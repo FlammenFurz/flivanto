@@ -1,3 +1,26 @@
+// Snapshot 129 (KI9, Aufgaben 8381-8390 + Hats-Regel 23:08):
+// Genau 8 Spiele, Mensch Safe/Pflichtwurf-Arschtritt/Blitz/
+// 10-s-Systemzug/Ziel tanzt dauerhaft wie 127/128. Repariert:
+// (1) Fake-Voice: Magic-Bytes + Null-Padding ging als WebM/Ogg/
+// MP4 durch - jetzt Strukturpflicht (WebM Segment/Tracks/A_OPUS/
+// Cluster/SimpleBlock, Ogg Seiten-CRC/Serial/OpusHead+Tags+Audio-
+// Seite, MP4 moov/mp4a/trak + echtes mdat). Kein Decode im Worker,
+// ein handgebauter Container mit allen Markern bleibt ehrlich
+// Restrisiko. (2) Voice-Pagination: Cursor/limit jenseits
+// MAX_SAFE_INTEGER wurden ungenau gebunden - ehrlich 400.
+// (3) Wallet-Overflow: Awards je Eintrag hart auf 0..1000 ganze
+// Punkte gekappt (legit max. Domino/Mau-Handwerte < 1000), Scores
+// waren schon gedeckelt. (4) NEUE RAUM-REGEL (Hats 23:08, nur
+// Spiele): Tabwechsel/App-Hintergrund/Back = Raum verlassen.
+// handleGameRoomLeave unten: Host geht -> Raum beendet UND
+// geloescht (Kinder-Zeilen + Raum, Liste zeigt ihn nie wieder),
+// Gast im Spiel -> Bot uebernimmt den Sitz (Spiel laeuft weiter),
+// Gast wartend/Zuschauer -> Platz frei, genau 1 Raum je Nutzer
+// (andere eigene Raeume werden gleich mit verlassen),
+// cleanupStaleGameRooms loescht alte wartende/laufende Raeume
+// (>2 h ohne Aktivitaet), damit die Liste keine alten Raeume
+// zeigt. Verdrahtung Router/Frontend s. AUDIT129-KI9.md.
+//
 // Snapshot 127 (KI4, Aufgaben 8131-8140): Genau 8 Spiele,
 // Server entscheidet, Mensch ein Wuerfel je Spieler bei den
 // Figuren, Animationen strikt nacheinander, Ziel tanzt
@@ -1657,6 +1680,23 @@ const seatMap = (obj) => Object.assign(Object.create(null),
 // (Snapshot 73) ehrlich durch ein eigenes Array ersetzt.
 const cleanAwards = (awards) => (Array.isArray(awards)
   && Object.isExtensible(awards) ? awards : []);
+// Snapshot 129 (KI9): Wallet-Overflow-Schutz an der Engine-Grenze.
+// Kein legitimer Award ist >1000 (Sieg 25/30, Arschtritt 3 je
+// Figur, Domino/Mau-Handwerte dreistellig) - Altbestand/Aufrufer
+// mit Riesen-/Negativ-/NaN-Punkten wird gekappt statt gemintet,
+// Wallet kann durch einen Award nie sinken oder ueberlaufen.
+export const GAME_AWARD_MAX_POINTS = 1000;
+export function sanitizeGameAwards(awards) {
+  if (!Array.isArray(awards)) return [];
+  for (let i = awards.length - 1; i >= 0; i--) {
+    const a = awards[i];
+    if (!Array.isArray(a) || a[0] == null || String(a[0]) === ''
+        || !Number.isFinite(a[1]) || a[1] <= 0) { awards.splice(i, 1); continue; }
+    awards[i] = [String(a[0]),
+      Math.min(GAME_AWARD_MAX_POINTS, Math.floor(a[1])), !!a[2]];
+  }
+  return awards;
+}
 const isActive = (st) => isActiveGameType(st?.type); // nur die 8 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
@@ -6151,6 +6191,7 @@ function storedMoveSemantic(st, canonical, fingerprint) {
   return null;
 }
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
+  const done129 = (r) => { sanitizeGameAwards(awards); return r; };
   let moveId = null;
   try {
     if (body && typeof body === 'object' && !Array.isArray(body)) {
@@ -6161,7 +6202,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     }
   } catch { moveId = null; } // werfender Getter: Innenpfad meldet ehrlich
   if (!moveId || !st || typeof st !== 'object' || Array.isArray(st)) {
-    return gamePlayInner(st, seat, isHost, action, body, awards);
+    return done129(gamePlayInner(st, seat, isHost, action, body, awards));
   }
   st = normalizeState(st);
   let effAction = action;
@@ -6178,7 +6219,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   const seatId = seatKey(seat);
   if (!canonical || !isActive(st) || !seatId
     || !st.players.some((p) => p.seat === seatId)) {
-    return gamePlayInner(st, seat, isHost, action, body, awards);
+    return done129(gamePlayInner(st, seat, isHost, action, body, awards));
   }
   // Snapshot 101 (KI4): Auch ein Retry wird ehrlich validiert,
   // BEVOR der Duplicate-Kurzschluss antwortet - Override-Felder
@@ -6191,17 +6232,17 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     let fieldCount = 0;
     for (const key in body) { if (++fieldCount > 32) break; }
     if (fieldCount > 32) {
-      return gamePlayInner(st, seat, isHost, action, body, awards);
+      return done129(gamePlayInner(st, seat, isHost, action, body, awards));
     }
     const copy = { ...body };
     const bodyError = validateMoveBody(st, effAction, copy,
       (m, c = 400, code) => ({ error: gameError(c, code, m) })); // 112: reason/retryable
-    if (bodyError) return bodyError;
+    if (bodyError) return done129(bodyError);
     semantic = moveSemantic(st, canonical, copy);
     legacyRaw = moveFingerprint(canonical, copy,
       MOVE_FIELDS[st.type]?.[canonical] || []);
   } catch {
-    return gamePlayInner(st, seat, isHost, action, body, awards);
+    return done129(gamePlayInner(st, seat, isHost, action, body, awards));
   }
   const fingerprint = `v2|${canonical}|${JSON.stringify(semantic)}`;
   // Snapshot 102 (KI4): In der ganzen Marker-Historie des Sitzes
@@ -6219,14 +6260,14 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     if (prevEntry.fingerprint === fingerprint
       || prevEntry.fingerprint === legacyRaw
       || moveSemanticEqual(st, canonical, prevSemantic, semantic)) {
-      return { ok: true, duplicate: true, action: canonical, seat: seatId,
+      return done129({ ok: true, duplicate: true, action: canonical, seat: seatId,
         ...(st.game_over ? { status: 'ended',
           winner_seat: st.winner_seat ?? null, draw: !!st.draw,
-          tied_seats: [...(st.tied_seats || [])] } : {}) };
+          tied_seats: [...(st.tied_seats || [])] } : {}) });
     }
-    return { error: gameError(409, 'move_id_conflict',
+    return done129({ error: gameError(409, 'move_id_conflict',
       'Diese move_id wurde schon für einen anderen Zug verwendet. '
-        + 'Es wurde nichts geändert.') }; // 112: retryable false
+        + 'Es wurde nichts geändert.') }); // 112: retryable false
   }
   const result = gamePlayInner(st, seat, isHost, action, body, awards);
   if (result && !result.error) {
@@ -6237,7 +6278,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       { id: moveId, fingerprint }].slice(-32);
     st.last_move_ids[seatId] = { id: moveId, fingerprint, history };
   }
-  return result;
+  return done129(result);
 }
 
 // awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
@@ -8971,7 +9012,7 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     // auch nicht Bot gegen Bot / Extra-Wurf bei 6).
     if (isLudo(st)) break;
   }
-  return { moves, awards, status };
+  return { moves, awards: sanitizeGameAwards(awards), status };
 }
 
 // Spieler uebernimmt Bot-Platz (oder Bot einen Menschen-Platz): Nur die
@@ -9247,8 +9288,17 @@ export function validateGameVoiceAudio(audio) {
   const b = (i) => bin.charCodeAt(i) & 0xff;
   let magicOk = false, hasMetadata = false;
   if (mime === 'audio/webm') {
+    // Snapshot 129 (KI9): Magic + 'webm' + Null-Padding war Fake-
+    // Voice. Echte MediaRecorder-WebM hat Segment/Tracks mit
+    // Audio-Codec und Cluster mit SimpleBlock (Audiodaten).
+    const head = bin.slice(0, 8192);
     magicOk = b(0) === 0x1a && b(1) === 0x45 && b(2) === 0xdf && b(3) === 0xa3
-      && bin.slice(0, 64).includes('webm');
+      && bin.slice(0, 64).includes('webm')
+      && head.includes('\x18S\x80g') // Segment
+      && head.includes('\x16T\xae\x6b') // Tracks
+      && (head.includes('A_OPUS') || head.includes('A_VORBIS'))
+      && bin.includes('\x1fC\xb6u') // Cluster
+      && bin.indexOf('\xa3', bin.indexOf('\x1fC\xb6u') + 4) !== -1;
     hasMetadata = bin.includes('\x12T\xc3g'); // WebM-Tags (GPS/Text)
     // Snapshot 93 (KI4): Video-Spur ist keine Sprachnachricht
     // (CodecID steht im Kopfbereich, A_OPUS ist der echte Fall).
@@ -9263,6 +9313,53 @@ export function validateGameVoiceAudio(audio) {
       && !bin.slice(0, 256).includes('\x03vorbis')
       && !bin.slice(0, 256).includes('\x80theora')
       && !bin.slice(0, 256).includes('fLaC');
+    // Snapshot 129 (KI9): OggS+OpusHead+Padding war Fake-Voice.
+    // Seiten echt parsen: Version 0, gleiche Serial, Sequenz
+    // lueckenlos, CRC32 (Ogg-Polynom) je Seite, OpusHead-Seite,
+    // OpusTags-Seite und mindestens eine Audio-Seite mit Daten.
+    if (magicOk) {
+      const crcTable = validateGameVoiceAudio._oggCrc
+        || (validateGameVoiceAudio._oggCrc = (() => {
+          const t = new Uint32Array(256);
+          for (let n = 0; n < 256; n++) { let c = n << 24;
+            for (let k = 0; k < 8; k++)
+              c = (c & 0x80000000) ? ((c << 1) ^ 0x04c11db7) : (c << 1);
+            t[n] = c >>> 0; }
+          return t; })());
+      let off = 0, serial = null, seq = null, pages = 0;
+      let sawHead = false, sawTags = false, sawAudio = false;
+      while (off + 27 <= bin.length) {
+        if (bin.slice(off, off + 4) !== 'OggS' || b(off + 4) !== 0) break;
+        const segCount = b(off + 26);
+        if (off + 27 + segCount > bin.length) break;
+        let dataLen = 0;
+        for (let i = 0; i < segCount; i++) dataLen += b(off + 27 + i);
+        const pageLen = 27 + segCount + dataLen;
+        if (off + pageLen > bin.length) break;
+        const pageSerial = bin.slice(off + 14, off + 18);
+        const pageSeq = (b(off + 18) | (b(off + 19) << 8)
+          | (b(off + 20) << 16) | (b(off + 21) << 24)) >>> 0;
+        if (serial === null) { serial = pageSerial; seq = pageSeq; }
+        if (pageSerial !== serial || pageSeq !== seq) break;
+        seq = (seq + 1) >>> 0;
+        const storedCrc = (b(off + 22) | (b(off + 23) << 8)
+          | (b(off + 24) << 16) | (b(off + 25) << 24)) >>> 0;
+        let crc = 0;
+        for (let i = 0; i < pageLen; i++) {
+          const byte = (i >= 22 && i < 26) ? 0 : b(off + i);
+          crc = (((crc << 8) >>> 0)
+            ^ crcTable[((crc >>> 24) ^ byte) & 0xff]) >>> 0;
+        }
+        if (crc !== storedCrc) break;
+        const data = bin.slice(off + 27 + segCount, off + pageLen);
+        if (pages === 0) sawHead = data.startsWith('OpusHead');
+        else if (data.startsWith('OpusTags')) sawTags = true;
+        else if (dataLen > 0) sawAudio = true;
+        pages++; off += pageLen;
+      }
+      magicOk = off === bin.length && pages >= 3
+        && sawHead && sawTags && sawAudio;
+    }
     const ti = bin.indexOf('OpusTags'); // Kommentare = freier Text/GPS
     if (ti !== -1) {
       const u32 = (i) => (b(i) | (b(i + 1) << 8) | (b(i + 2) << 16)
@@ -9281,6 +9378,10 @@ export function validateGameVoiceAudio(audio) {
     if (['avc1', 'hvc1', 'hev1', 'mp4v', 'vide'].some(
       (c) => bin.includes(c))) magicOk = false;
     let off = 0; // nur bekannte Top-Level-Boxen, kein Polyglot-Anhang
+    // Snapshot 129 (KI9): ftyp+free-Padding war Fake-Voice. Echt
+    // braucht es moov mit mp4a-Audiospur (trak/mdia/minf/stbl)
+    // und ein mdat mit echten Audiodaten (>8 Byte Box-Kopf).
+    let sawMoovAudio = false, sawMdatData = false;
     while (off + 8 <= bin.length) {
       const size = ((b(off) << 24) | (b(off + 1) << 16)
         | (b(off + 2) << 8) | b(off + 3)) >>> 0;
@@ -9289,9 +9390,15 @@ export function validateGameVoiceAudio(audio) {
           || !['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide'].includes(type)) {
         hasMetadata = true; break;
       }
+      const box = bin.slice(off, off + size);
+      if (type === 'moov' && box.includes('mp4a') && box.includes('trak')
+          && box.includes('mdia') && box.includes('minf')
+          && box.includes('stbl')) sawMoovAudio = true;
+      if (type === 'mdat' && size > 8 + 16) sawMdatData = true;
       off += size;
     }
     if (off !== bin.length) hasMetadata = true;
+    if (!sawMoovAudio || !sawMdatData) magicOk = false;
   }
   if (!magicOk)
     return bad('invalid_voice_type',
@@ -9700,7 +9807,12 @@ export async function handleGameVoice(request, env, path, options = {}) {
       const afterRaw = url.searchParams.get('after_id');
       const beforeRaw = url.searchParams.get('before_id');
       for (const raw of [afterRaw, beforeRaw]) {
-        if (raw !== null && raw !== '' && !/^[1-9]\d{0,15}$/.test(raw))
+        // Snapshot 129 (KI9): 16-stellige Cursor > MAX_SAFE_INTEGER
+        // wurden als ungenaue Zahl gebunden (falsche Seite statt
+        // ehrlich 400).
+        if (raw !== null && raw !== ''
+            && (!/^[1-9]\d{0,15}$/.test(raw)
+              || Number(raw) > Number.MAX_SAFE_INTEGER))
           return gvFail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
       }
       // Snapshot 92 (KI4): limit=abc/0/-1 wurde still zu 50 und
@@ -9710,7 +9822,8 @@ export async function handleGameVoice(request, env, path, options = {}) {
           'Bitte nur after_id oder before_id senden, nicht beides.');
       const limitParam = url.searchParams.get('limit');
       if (limitParam !== null && limitParam !== ''
-          && !/^[1-9]\d*$/.test(limitParam))
+          && (!/^[1-9]\d{0,15}$/.test(limitParam)
+            || Number(limitParam) > Number.MAX_SAFE_INTEGER))
         return gvFail(400, 'invalid_limit',
           'limit bitte als positive Zahl (max. 100).');
       const limit = limitParam
@@ -9902,6 +10015,249 @@ export async function handleGameVoice(request, env, path, options = {}) {
       voice_message: gvView(saved, me.id) }, 201);
   } catch (e) {
     console.error('game-voice', e && e.message);
+    return unavailable();
+  }
+}
+
+// ---------- Spiele-Raum verlassen (Snapshot 129, KI9) ----------
+// NEUE REGEL Hats 23:08, NUR Spiele: Tabwechsel / App in den
+// Hintergrund / Back = Spiele-Raum verlassen.
+//   Host geht   -> Raum beendet UND geloescht (Nachrichten/Voice/
+//                  Zustand/Mitglieder + Raumzeile), Liste zeigt
+//                  ihn nie wieder, Beitritt per Code/ID tot.
+//   Gast spielt -> Bot uebernimmt seinen Sitz (Punkte/Hand/Zug
+//                  bleiben), Platz ist fuer einen Menschen per
+//                  Bot-Uebernahme wieder frei, Spiel laeuft weiter.
+//   Gast wartet / Zuschauer -> Mitgliedschaft weg, Platz frei.
+//   Genau 1 Raum je Nutzer: wer einen Raum verlaesst, verlaesst
+//   gleich alle anderen eigenen Spielraeume mit (Host-Raeume
+//   werden dabei beendet/geloescht, Gast-Sitze an Bots gegeben).
+//   Alte Raeume: cleanupStaleGameRooms loescht wartende und
+//   laufende Raeume ohne Aktivitaet seit >2 h, damit die Liste
+//   keine alten Raeume zeigt (Tab zu ohne Leave-Beacon).
+// Vertrag: POST /api/game-rooms/<id>/leave (Alias
+// /api/games/<id>/leave), Body optional {reason} mit reason in
+// tab_switch|app_background|back|manual (Default manual),
+// Antwort {ok,left,room_ended,room_deleted,bot_took_seat,
+// seat_free,other_rooms_left,reason}. Idempotent: Retry/Beacon
+// nach schon geloeschtem Raum = ok already_left, kein Leak ob
+// der Raum je existierte. CSRF: x-flivanto-csrf-Header ODER
+// exakter Same-Origin-Origin (sendBeacon kann keinen Header,
+// Cross-Site-POST hat fremden Origin und wird abgelehnt).
+// Integration (Koordinator, fremde Dateien): im Router VOR app.js
+//   import { handleGameRoomLeave, cleanupStaleGameRooms }
+//     from './game-engine.js';
+//   if (/^(game-rooms|games)\/\d+\/leave$/.test(path))
+//     return handleGameRoomLeave(request, env, path);
+//   Liste (GET game-rooms): vorher cleanupStaleGameRooms(env).
+// Frontend (games.js): visibilitychange hidden / pagehide /
+// Back ruft Leave per fetch-keepalive oder sendBeacon auf.
+export const GAME_ROOM_LEAVE = deepFreeze({
+  triggers: ['tab_switch', 'app_background', 'back', 'manual'],
+  host: 'room_ended_and_deleted',
+  guest_playing: 'bot_takes_seat',
+  guest_waiting: 'seat_free',
+  spectator: 'member_removed',
+  rooms_per_user: 1,
+  stale_after_ms: 2 * 3600 * 1000,
+  list: 'no_ended_or_stale_rooms',
+});
+export function gameRoomLeavePlan({ isHost, status, role } = {}) {
+  if (isHost === true) return 'room_ended_and_deleted';
+  if (status === 'playing' && role === 'player') return 'bot_takes_seat';
+  if (role === 'spectator') return 'member_removed';
+  return 'seat_free';
+}
+const grNowIso = () => new Date().toISOString();
+async function grDeleteRoom(env, roomId) {
+  // Kinder explizit loeschen (FK-Cascade ist in D1 nicht in
+  // jedem Altbestand garantiert), Raum zuletzt.
+  for (const sql of [
+    'DELETE FROM game_voice_messages WHERE room_id=?',
+    'DELETE FROM game_room_messages WHERE room_id=?',
+    'DELETE FROM game_room_state WHERE room_id=?',
+    'DELETE FROM game_room_members WHERE room_id=?',
+    'DELETE FROM game_rooms WHERE id=?']) {
+    try { await env.DB.prepare(sql).bind(roomId).run(); }
+    catch (e) { if (!/no such table/i.test(String(e?.message || e))) throw e; }
+  }
+}
+export async function cleanupStaleGameRooms(env, now = Date.now()) {
+  if (!env?.DB) return { deleted: 0 };
+  const cutoff = new Date((Number.isFinite(now) ? now : Date.now())
+    - GAME_ROOM_LEAVE.stale_after_ms).toISOString();
+  let ids = [];
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT id FROM game_rooms
+        WHERE status IN ('waiting','playing')
+          AND replace(COALESCE(updated_at,created_at),' ','T') < ?
+        ORDER BY id ASC LIMIT 100`).bind(cutoff).all();
+    ids = (results || []).map((r) => r.id).filter((id) => gvPosInt(id));
+  } catch (e) {
+    if (/no such table/i.test(String(e?.message || e))) return { deleted: 0 };
+    throw e;
+  }
+  for (const id of ids) await grDeleteRoom(env, id);
+  return { deleted: ids.length, room_ids: ids };
+}
+async function grLeaveOne(env, me, room, role) {
+  const plan = gameRoomLeavePlan({
+    isHost: room.host_id === me.id, status: room.status, role });
+  if (plan === 'room_ended_and_deleted') {
+    await grDeleteRoom(env, room.id);
+    return { room_id: room.id, plan, room_ended: true,
+      room_deleted: true, bot_took_seat: false, seat_free: true };
+  }
+  let botSeat = null;
+  if (plan === 'bot_takes_seat') {
+    // Sitz an Bot geben, Zustand versioniert speichern (Retry bei
+    // parallelem Zug), Spiel laeuft ohne den Gast weiter.
+    for (let attempt = 0; attempt < 4 && !botSeat; attempt++) {
+      let row = null;
+      try {
+        row = await env.DB.prepare(
+          'SELECT state,version FROM game_room_state WHERE room_id=?')
+          .bind(room.id).first();
+      } catch (e) {
+        if (!/no such table/i.test(String(e?.message || e))) throw e;
+      }
+      if (!row) break;
+      const st = parseState(row.state);
+      const seat = st.players?.find((x) => !x.is_ai
+        && x.user_id != null && String(x.user_id) === String(me.id));
+      if (!seat) break;
+      const taken = seatToBot(st, seat.seat);
+      if (!taken) break; // Spiel schon vorbei/inaktiv: nur gehen
+      const saved = await env.DB.prepare(
+        `UPDATE game_room_state SET state=?,version=version+1,updated_at=?
+          WHERE room_id=? AND version=?`)
+        .bind(JSON.stringify(st), grNowIso(), room.id, row.version).run();
+      if (saved.meta?.changes) {
+        botSeat = taken;
+        const bots = st.players.filter((x) => x.is_ai && !x.left).length;
+        await env.DB.prepare(
+          'UPDATE game_rooms SET ai_fillers=?,updated_at=? WHERE id=?')
+          .bind(bots, grNowIso(), room.id).run().catch(() => {});
+        await env.DB.prepare(
+          `INSERT INTO game_room_messages(room_id,user_id,kind,body)
+           VALUES(?,NULL,'system',?)`)
+          .bind(room.id, `🤖 ${taken.bot_name} (KI) hat einen Platz übernommen – Spiel läuft weiter.`)
+          .run().catch(() => {});
+      }
+    }
+  }
+  await env.DB.prepare(
+    'DELETE FROM game_room_members WHERE room_id=? AND user_id=?')
+    .bind(room.id, me.id).run();
+  // Kein Mensch mehr im Raum (Host-Mitgliedschaft fehlt/Altbestand):
+  // Raum nicht als Geist in der Liste stehen lassen.
+  const left = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM game_room_members WHERE room_id=?) AS members,
+            host_id FROM game_rooms WHERE id=?`)
+    .bind(room.id, room.id).first().catch(() => null);
+  if (left && !left.members) {
+    await grDeleteRoom(env, room.id);
+    return { room_id: room.id, plan, room_ended: true,
+      room_deleted: true, bot_took_seat: !!botSeat,
+      bot_name: botSeat?.bot_name || null, seat_free: true };
+  }
+  return { room_id: room.id, plan, room_ended: false,
+    room_deleted: false, bot_took_seat: !!botSeat,
+    bot_name: botSeat?.bot_name || null, seat_free: true };
+}
+export async function handleGameRoomLeave(request, env, path, options = {}) {
+  const unavailable = () => gvFail(503, 'room_leave_unavailable',
+    'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+  try {
+    if (!env?.DB || !request) return unavailable();
+    const url = new URL(request.url);
+    let p = typeof path === 'string' && path ? path : url.pathname;
+    p = p.split('?')[0].replace(/^\/+/, '').replace(/^api\//, '')
+      .replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    const seg = p ? p.split('/') : [];
+    if (!((seg[0] === 'game-rooms' || seg[0] === 'games')
+        && gvPosInt(seg[1]) && seg[2] === 'leave' && seg.length === 3))
+      return gvFail(404, 'not_found', 'Route nicht gefunden');
+    const roomId = gvPosInt(seg[1]);
+    if (String(request.method || '').toUpperCase() !== 'POST')
+      return gvFail(405, 'method_not_allowed', 'Methode nicht erlaubt.');
+    // CSRF: Header (fetch) oder exakter Same-Origin-Origin
+    // (sendBeacon bei Tabwechsel/Hintergrund, kein Header moeglich).
+    const origin = request.headers.get('origin');
+    const beaconOk = !!origin
+      && origin.replace(/\/$/, '') === url.origin
+      && request.headers.get('sec-fetch-site') !== 'cross-site';
+    if (!gvCsrfOk(request, env) && !beaconOk)
+      return gvFail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+    const qErr = gvQueryError(url, []);
+    if (qErr) return qErr;
+    // Body klein + optional (Beacon sendet evtl. text/plain JSON).
+    let reason = 'manual';
+    const text = await request.text().catch(() => '');
+    if (text && text.length > 1024)
+      return gvFail(413, 'body_too_large', 'Anfrage zu groß.');
+    if (text && text.trim()) {
+      let body;
+      try { body = JSON.parse(text); } catch {
+        return gvFail(400, 'invalid_json', 'Ungültige Anfrage.');
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)
+          || Object.keys(body).some((k) => k !== 'reason'))
+        return gvFail(400, 'room_leave_unsupported',
+          'Verlassen übergibt den Raum nicht und löscht keine fremden Nachrichten. Du bist noch im Raum.');
+      if (body.reason !== undefined && body.reason !== null) {
+        if (!GAME_ROOM_LEAVE.triggers.includes(body.reason))
+          return gvFail(400, 'invalid_leave_reason',
+            'Grund bitte tab_switch, app_background, back oder manual.');
+        reason = body.reason;
+      }
+    }
+    await gvEnsureTables(env); // rate_limits-Tabelle
+    let me = options && typeof options === 'object' ? options.user : null;
+    const trusted = !!me;
+    if (!me) me = await sessionUser(env, request);
+    if (!me || !gvPosInt(me.id))
+      return gvFail(401, 'login_required', 'Bitte zuerst anmelden');
+    if (!gvEligible(me, { strictBirthdate: !trusted }))
+      return gvFail(403, 'account_not_eligible',
+        'Spiele gehen nur mit bestätigtem, nicht gesperrtem Konto (18 bis 120 Jahre).');
+    me = { ...me, id: gvPosInt(me.id) };
+    const rl = await gvRateLimit(env, me.id, 'room_leave', 60, 60);
+    if (rl) return rl;
+    const room = await env.DB.prepare(
+      'SELECT id,host_id,status,game_type FROM game_rooms WHERE id=?')
+      .bind(roomId).first().catch(() => null);
+    const mine = room ? await env.DB.prepare(
+      'SELECT role FROM game_room_members WHERE room_id=? AND user_id=?')
+      .bind(roomId, me.id).first().catch(() => null) : null;
+    if (!room || (!mine && room.host_id !== me.id)) {
+      // Idempotent + kein Existenz-Leak (Beacon-Retry nach Loeschung).
+      await cleanupStaleGameRooms(env).catch(() => {});
+      return gvJson({ ok: true, left: true, already_left: true,
+        room_id: roomId, room_ended: true, room_deleted: true,
+        bot_took_seat: false, seat_free: true,
+        other_rooms_left: 0, reason });
+    }
+    const result = await grLeaveOne(env, me, room, mine?.role || 'player');
+    // Genau 1 Raum: alle anderen eigenen Spielraeume mit verlassen.
+    let otherRoomsLeft = 0;
+    const others = await env.DB.prepare(
+      `SELECT r.id,r.host_id,r.status,r.game_type,m.role
+         FROM game_rooms r
+         LEFT JOIN game_room_members m
+           ON m.room_id=r.id AND m.user_id=?
+        WHERE r.id<>? AND (m.user_id IS NOT NULL OR r.host_id=?)`)
+      .bind(me.id, roomId, me.id).all().catch(() => ({ results: [] }));
+    for (const other of others.results || []) {
+      await grLeaveOne(env, me, other, other.role || 'player');
+      otherRoomsLeft++;
+    }
+    await cleanupStaleGameRooms(env).catch(() => {});
+    return gvJson({ ok: true, left: true, already_left: false,
+      ...result, other_rooms_left: otherRoomsLeft, reason });
+  } catch (e) {
+    console.error('game-room-leave', e && e.message);
     return unavailable();
   }
 }
