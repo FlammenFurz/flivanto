@@ -978,3 +978,29 @@ CREATE INDEX IF NOT EXISTS idx_voice_reports_reporter
   ON voice_reports(reporter_id,id);
 CREATE INDEX IF NOT EXISTS idx_voice_reports_reported
   ON voice_reports(reported_user_id,id);
+
+-- Snapshot 121 (KI7, 7561-7570, Zielversion 2027.01.01-117):
+-- Nur idempotente Indizes, keine Nutzer/Bots anlegen (50
+-- Test-Bots seedet nur Haupt-Admin in der App: echt DB,
+-- bestaetigte .invalid-Mail exakt je Bot, Zufallspasswort
+-- je Seed nur Hash + einmal in Seed-Antwort, 🤖 erkennbar,
+-- Support-Meldung je Bot, nie Dating/Anruf, Rotation
+-- loescht Sessions/Mail-Token/Social-Login). Bot-Seed/
+-- Liste/Status (Mail lower), Rotations-Cleanup, Dating-
+-- Signal-Polling, Spiel-Chat, Wallet-Verlauf. Wallet ohne
+-- Floor, alles bis 0, nie negativ (Code+CHECK).
+-- Bestand/Wallet wird nicht geaendert.
+CREATE INDEX IF NOT EXISTS idx_users_email_lower121
+  ON users(lower(trim(email)));
+CREATE INDEX IF NOT EXISTS idx_email_tokens_user121
+  ON email_tokens(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_social_identities_user121
+  ON social_identities(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_dating_call_match121
+  ON dating_call_signals(match_id,id);
+CREATE INDEX IF NOT EXISTS idx_game_room_messages_room121
+  ON game_room_messages(room_id,id);
+CREATE INDEX IF NOT EXISTS idx_support_bug_user121
+  ON support_bug_reports(user_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_wallets_user121
+  ON wallets(user_id);

@@ -1,3 +1,7 @@
+# Snapshot 121 (7571-7580, KI8): plus AUDIT120/121-KI8,
+# TESTS120(-KI7), KI3-120, snapshot121/deploy-snapshot121,
+# /*.map, /*.sha256, /functions/_src/* (Verteidigung,
+# echter Schutz ist make-deploy.sh-Allowlist).
 # Snapshot 120 (7471-7480, KI8): plus AUDIT118/119,
 # TESTS117-119, snapshot*-ki*/*, dockerfile/package-lock/
 # terraform.tfstate, /*.txt, /*.zip (Verteidigung, falls je
@@ -58,3 +62,13 @@
 /*.zip  /  302
 /*.tar.gz  /  302
 /schema/*  /  302
+/AUDIT120.md  /  302
+/AUDIT121-KI8.md  /  302
+/TESTS120.md  /  302
+/TESTS120-KI7.md  /  302
+/KI3-120.md  /  302
+/snapshot121-ki8/*  /  302
+/deploy-snapshot121/*  /  302
+/*.map  /  302
+/*.sha256  /  302
+/functions/_src/*  /  302

@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200"><title>Flivanto</title><defs>
-<linearGradient id="bg120" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1a0533"/><stop offset=".55" stop-color="#060218"/><stop offset="1" stop-color="#002b3a"/></linearGradient>
-<linearGradient id="f120" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff3d8a"/><stop offset=".55" stop-color="#8b2bff"/><stop offset="1" stop-color="#1e6bff"/></linearGradient>
-<linearGradient id="flame120" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff3d8a"/><stop offset=".55" stop-color="#ff7a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
-<linearGradient id="arm120" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2ee6c8"/><stop offset="1" stop-color="#2ee6a8"/></linearGradient>
-<radialGradient id="glow120"><stop offset="0" stop-color="#ff3d8a" stop-opacity=".28"/><stop offset="1" stop-color="#ff3d8a" stop-opacity="0"/></radialGradient>
-<radialGradient id="glow2120"><stop offset="0" stop-color="#06b6d4" stop-opacity=".26"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>
-<clipPath id="clip120"><rect width="512" height="512" rx="112"/></clipPath>
-</defs><g transform="translate(8 8) scale(.359375)"><g clip-path="url(#clip120)"><rect width="512" height="512" fill="url(#bg120)"/>
-<path d="M-40 380 L300 -40 L430 -40 L90 380 Z" fill="#0d3d3a"/>
-<path d="M180 552 L552 180 L552 330 L330 552 Z" fill="#40102c"/>
-<path d="M-40 140 L180 -40 L260 -40 L40 140 Z" fill="#261250"/>
-<circle cx="110" cy="430" r="200" fill="url(#glow120)"/><circle cx="450" cy="60" r="170" fill="url(#glow2120)"/></g><g id="chat120">
-<path d="M156 92 H356 a70 70 0 0 1 70 70 V322 a70 70 0 0 1-70 70 H240 L148 458 V392 H156 a70 70 0 0 1-70-70 V162 a70 70 0 0 1 70-70 Z" fill="#171040" stroke="#ffffff" stroke-width="14" stroke-linejoin="round"/>
-<g id="f120mark" stroke="#ffffff" stroke-width="10" stroke-linejoin="round">
-<path d="M172 140 H230 V320 H172 Z" fill="url(#f120)"/>
-<path d="M230 140 H362 L336 196 H230 Z" fill="url(#flame120)"/>
-<path d="M230 232 H322 L304 280 H230 Z" fill="url(#arm120)"/></g>
-<rect x="188" y="156" width="16" height="148" fill="#ffffff" opacity=".25"/>
-<path d="M122 352 H196 L220 324 L246 376 L268 352 H392" fill="none" stroke="#2ee6c8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-<g id="live120"><circle cx="426" cy="92" r="36" fill="none" stroke="#2ee6c8" stroke-width="6" opacity=".55"/><circle cx="426" cy="92" r="24" fill="none" stroke="#ff3d8a" stroke-width="6"/><circle cx="426" cy="92" r="13" fill="#ff2e4d" stroke="#ffffff" stroke-width="5"/></g>
-<g id="mic120"><circle cx="408" cy="392" r="46" fill="#1fbf5f" stroke="#ffffff" stroke-width="10"/><rect x="397" y="366" width="22" height="38" rx="11" fill="#ffffff"/><path d="M386 392a22 22 0 0 0 44 0" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/><path d="M408 414v12M394 426h28" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/></g>
-</g></g><text x="212" y="104" font-family="Arial,Helvetica,sans-serif" font-size="76" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#flame120)">vanto</tspan></text><path d="M218 140 H322 L340 116 L364 160 L384 140 H594" fill="none" stroke="#2ee6c8" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><circle cx="226" cy="178" r="7" fill="#ff3d8a"/><circle cx="252" cy="178" r="7" fill="#ff8a00"/><circle cx="278" cy="178" r="7" fill="#2ee6c8"/><circle cx="304" cy="178" r="7" fill="#ffd23f"/></svg>
+<linearGradient id="bg121" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d0640"/><stop offset=".55" stop-color="#060218"/><stop offset="1" stop-color="#00303d"/></linearGradient>
+<linearGradient id="f121" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff3d8a"/><stop offset=".55" stop-color="#8b2bff"/><stop offset="1" stop-color="#1e6bff"/></linearGradient>
+<linearGradient id="flame121" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff3d8a"/><stop offset=".55" stop-color="#ff7a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
+<linearGradient id="arm121" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2ee6c8"/><stop offset="1" stop-color="#2ee6a8"/></linearGradient>
+<radialGradient id="glow121"><stop offset="0" stop-color="#ff3d8a" stop-opacity=".30"/><stop offset="1" stop-color="#ff3d8a" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow2121"><stop offset="0" stop-color="#06b6d4" stop-opacity=".28"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>
+<clipPath id="clip121"><rect width="512" height="512" rx="112"/></clipPath>
+</defs><g transform="translate(8 8) scale(.359375)"><g clip-path="url(#clip121)"><rect width="512" height="512" fill="url(#bg121)"/>
+<circle cx="96" cy="452" r="210" fill="url(#glow121)"/><circle cx="452" cy="52" r="180" fill="url(#glow2121)"/>
+<path d="M-30 430 Q180 300 300 392 T560 300" fill="none" stroke="#2ee6c8" stroke-width="26" opacity=".14"/>
+<path d="M-30 96 Q200 190 340 96 T560 150" fill="none" stroke="#ff3d8a" stroke-width="22" opacity=".13"/></g><g id="chat121">
+<path d="M158 84 H354 a72 72 0 0 1 72 72 V312 a72 72 0 0 1-72 72 H238 L146 456 V384 H158 a72 72 0 0 1-72-72 V156 a72 72 0 0 1 72-72 Z" fill="#1b0f4a" stroke="#ffffff" stroke-width="14" stroke-linejoin="round"/>
+<g id="f121mark" stroke="#ffffff" stroke-width="10" stroke-linejoin="round">
+<path d="M150 140 H212 V300 H150 Z" fill="url(#f121)"/>
+<path d="M212 140 H352 L326 198 H212 Z" fill="url(#flame121)"/>
+<path d="M212 230 H318 L298 282 H212 Z" fill="url(#arm121)"/></g>
+<rect x="164" y="154" width="15" height="132" fill="#ffffff" opacity=".25"/>
+<path d="M118 340 H186 L210 314 L236 364 L258 340 H322" fill="none" stroke="#2ee6c8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="heart121" d="M362 362 C334 338 324 320 336 306 C348 293 362 300 362 312 C362 300 376 293 388 306 C400 320 390 338 362 362 Z" fill="#ff3d8a" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+<g id="live121"><circle cx="428" cy="92" r="37" fill="none" stroke="#2ee6c8" stroke-width="6" opacity=".55"/><circle cx="428" cy="92" r="25" fill="none" stroke="#ff3d8a" stroke-width="6"/><circle cx="428" cy="92" r="13" fill="#ff2e4d" stroke="#ffffff" stroke-width="5"/></g>
+<g id="mic121"><circle cx="414" cy="404" r="48" fill="#1fbf5f" stroke="#ffffff" stroke-width="10"/><rect x="403" y="377" width="22" height="40" rx="11" fill="#ffffff"/><path d="M391 404a23 23 0 0 0 46 0" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/><path d="M414 427v13M399 440h30" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/></g>
+</g></g><text x="212" y="104" font-family="Arial,Helvetica,sans-serif" font-size="76" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#flame121)">vanto</tspan></text><path d="M218 142 H300 L318 118 L342 162 L362 142 H520" fill="none" stroke="#2ee6c8" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M556 164 C536 147 529 134 538 124 C547 115 556 120 556 129 C556 120 565 115 574 124 C583 134 576 147 556 164 Z" fill="#ff3d8a" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/><circle cx="226" cy="180" r="7" fill="#ff3d8a"/><circle cx="252" cy="180" r="7" fill="#ff8a00"/><circle cx="278" cy="180" r="7" fill="#2ee6c8"/><circle cx="304" cy="180" r="7" fill="#ffd23f"/></svg>
