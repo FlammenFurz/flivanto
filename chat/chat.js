@@ -1,3 +1,21 @@
+/* Snapshot 119 / KI1 (7301-7310) - Chat wie WhatsApp,
+   eigenes Design, 100x kleinlich geprueft: 7301 eine Liste
+   Chats+Gruppen (Blockierte nie als Einzel/Match, Badge-/
+   Admin-Signatur vollstaendig), 7302 Kopf Avatar+Name ohne
+   verschachtelten Button, 7303 Video/Anruf echt (ICE-Queue,
+   Hangup auch nach 2 Min., kein Anruf nach Chat-Schliessen
+   waehrend Mikrofon-Frage, nicht parallel zur Aufnahme),
+   7304 dunkles Muster + Datum-Pille (Mitternacht frischt
+   Heute/Gestern auf), 7305 runde Leiste + gruener Mikro
+   (Aufnahme-Leiste schmal ohne Ueberlauf/Scroll-Sprung),
+   7306 Voice-only (Stopp-Race, Dauer ab Stopp-Klick, Anruf-
+   Audio wird von Voice-Playback nie pausiert), 7307
+   Auto-Live quasi live ohne Flackern (Block-Sync rendert
+   nur bei echter Aenderung, Badges ohne Ueberlappung,
+   Force-Tick geht nicht verloren), 7308 Scroll/Jump auch
+   bei gleicher Nachrichten-Zahl, 7309 keine Fake-Funktion,
+   kein YouTube, ?v=115 / 2027.01.01-115, 7310 Tests.
+   Backend nur gelesen, keine neuen Endpunkte. */
 /* Snapshot 117 / KI5 (7141-7150) - Chat wie WhatsApp,
    eigenes Design, 100x geprueft: 7141 Liste Chats+Gruppen
    (+Matches) neueste oben, 7142 geoeffnet Avatar+Name oben,
@@ -632,7 +650,7 @@
     roomVoiceDiscard: $('flvc-room-voice-discard'),
     roomMenuOpen: $('flvc-room-menu-open'), members: $('flvc-members'),
     membersTitle: $('flvc-members-title'),
-    tabs: $('flvc-tabs'), roomSort: $('flvc-room-sort'),
+    tabs: $('flvc-tabs'),
     friendsView: $('flvc-friends-view'), datingView: $('flvc-dating-view'),
     inboxView: $('flvc-inbox-view'), matchView: $('flvc-match-view'),
     friendsBody: $('flvc-friends-body'), datingBody: $('flvc-dating-body'),
@@ -694,7 +712,7 @@
     canModerateGlobal: false, // nur eigenes Recht (Admin-Sheet), nie fremde Rollen
     isAdminGlobal: false,     // eigenes is_admin aus der Raumliste (me.is_admin)
     reportCtx: null, confirmFn: null, lastFocus: null,
-    tab: 'rooms', roomSort: 'recommended', membersQuery: '',
+    tab: 'rooms', membersQuery: '', /* 119/7309 toter Sortier-Stand raus */
     friends: null, followRequests: null, friendsFilter: 'friends',
     peopleSeq: 0, blocks: null,
     datingProfile: undefined, // undefined=unbekannt, sonst echtes Profil-Objekt
@@ -770,7 +788,12 @@
        Aktualisieren), Render-Signaturen gegen Scroll-/Fokus-/
        Playback-Abbruch bei unveraendertem Stand. */
     liveSig: {}, autoLiveBusy: false, autoLiveQuiet: false,
-    autoLiveTick: 0, autoLiveLastAt: 0, autoDatingKey: null
+    autoLiveTick: 0, autoLiveLastAt: 0, autoDatingKey: null,
+    /* 119/7304-7307: Datum-Stand, Recorder-Stopp, Auto-Live. */
+    renderedDayKey: null, voiceStopping: false,
+    voiceStoppingRec: null,
+    voiceStopRequestedAt: 0, autoBadgesBusy: false,
+    autoLiveForcePending: false
   };
 
   /* 113/6742: Liste nur neu rendern, wenn sich echt etwas
@@ -783,6 +806,13 @@
     catch (e) { return 'x' + Date.now(); }
   }
   function liveMinute() { return Math.floor(Date.now() / 60000); }
+  /* 119/7304: Kalendertag-Schluessel – nach Mitternacht darf
+     die Datum-Pille nicht weiter "Heute" fuer gestern sagen,
+     nur weil der Poll keine neue Nachricht brachte. */
+  function chatDayKey() {
+    var d = new Date();
+    return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+  }
   function liveRenderSkip(key, container, sig) {
     if (!container || !container.childNodes.length) return false;
     if (!container.dataset || container.dataset.liveRendered !== key)
@@ -2335,6 +2365,7 @@
   }
   function waEntries(filter) {
     var out = [];
+    var blockedWa = blockedIdSet(); /* 119/7301 */
     if (filter === 'all' || filter === 'groups' ||
         filter === 'unread' || filter === 'invites') {
       state.rooms.forEach(function (r) {
@@ -2351,7 +2382,8 @@
     if (filter === 'all' || filter === 'single' ||
         filter === 'unread') {
       (state.friendThreads || []).forEach(function (t) {
-        if (!t || !t.user || !waQueryMatch(t.user)) return;
+        if (!t || !t.user || blockedWa[String(t.user.id)] ||
+            !waQueryMatch(t.user)) return; /* 119/7301 */
         var u = count(t.unread_count) || 0;
         if (filter === 'unread' && !u) return;
         out.push({ kind: 'single', thread: t, unread: u,
@@ -2364,7 +2396,8 @@
       state.inbox.forEach(function (c) {
         /* 114/6849: Bot-Match nie in der Chatliste/Dating. */
         if (!c || !c.user || isTestBot(c.user) ||
-            !waQueryMatch(c.user)) return;
+            blockedWa[String(c.user.id)] ||
+            !waQueryMatch(c.user)) return; /* 119/7301 */
         var u = count(c.unread) || 0;
         if (filter === 'unread' && !u) return;
         out.push({ kind: 'match', conv: c, unread: u,
@@ -2407,12 +2440,19 @@
     return row;
   }
   function renderRooms() {
-    var sig = liveSigOf([liveMinute(), state.filter, state.roomSort,
+    var sig = liveSigOf([liveMinute(), state.filter,
       state.query, state.roomsLoaded, state.roomsError,
       state.roomsHasMore, state.roomsBadgeUnknown, state.roomsBadgeSum,
       state.rooms, blockedIdSet(), state.myId,
       state.friendThreads, state.friendThreadsError,
-      state.inbox, state.inboxLoaded]); /* 114/6847 */
+      state.inbox, state.inboxLoaded,
+      /* 119/7301: Badge-Summen + Admin-/Moderations-Knoepfe
+         haengen an diesen Werten – ohne sie blieb die Liste
+         bei nur geaenderter Badge/Recht bis zur naechsten
+         Minute stehen (Sig-Skip). */
+      state.canModerateGlobal, state.isAdminGlobal,
+      state.friendUnread, state.inboxUnread,
+      state.roomsBadgePlus, state.friendBadgePlus]);
     if (liveRenderSkip('rooms', els.rooms, sig)) return;
     preserveListUi(els.listView, renderRoomsNow);
     liveRenderDone('rooms', els.rooms, sig);
@@ -2675,7 +2715,9 @@
         });
         /* 115/6941: Tastatur oeffnet wie Antippen (nur ohne
            eigene Aktions-Knoepfe in der Zeile). */
-        if (room.joined || isTrue(room.can_send_voice)) {
+        /* 119/7302: keine Aktions-Knoepfe in einem role=button. */
+        if ((room.joined || isTrue(room.can_send_voice)) &&
+            !actions.childNodes.length) {
           card.tabIndex = 0;
           card.setAttribute('role', 'button');
           card.setAttribute('aria-label', 'Gruppen-Chat ' +
@@ -3990,8 +4032,12 @@
   function renderMessages(forceScroll) {
     var keepPos = forceScroll === 'keep';
     var wasNear = (!keepPos && forceScroll) || state.nearBottom || isNearBottom();
-    var prevCount = els.messages.querySelectorAll('.flvc-msg-row').length;
+    var prevIds = {}; /* 119/7308: neu = neue ID, nicht nur mehr Zeilen */
+    els.messages.querySelectorAll('.flvc-msg-row').forEach(function (r) {
+      if (r.dataset && r.dataset.msgId) prevIds[r.dataset.msgId] = true;
+    });
     var prevHeight = els.messages.scrollHeight, prevTop = els.messages.scrollTop;
+    state.renderedDayKey = chatDayKey(); /* 119/7304 */
     var savedPlayback = captureVoicePlayback(els.messages); /* 4947 */
     var savedFocus = captureFocus(els.messages); /* 116/7047 */
     els.messages.replaceChildren();
@@ -4021,6 +4067,7 @@
         ? 'Hier sind gerade keine Nachrichten sichtbar (z. B. von blockierten Personen). Ältere kannst du oben laden.'
         : 'Noch keine Nachrichten in diesem Raum. Nimm die erste Sprachnachricht auf!'));
       els.messages.appendChild(empty);
+      els.jump.hidden = true; /* 119/7308: kein Jump ins Leere */
       restoreFocus(els.messages, savedFocus); /* 116/7047 */
       return;
     }
@@ -4048,6 +4095,8 @@
       prevMsg = m;
       var row = el('div', 'flvc-msg-row' + (mine ? ' mine' : '') +
         (grouped ? ' grouped' : ''));
+      row.dataset.msgId = String(m.kind === 'voice'
+        ? 'v' + m.voice_id : m.id); /* 119/7308 */
       row.appendChild(avatar(m, !mine && !grouped));
 
       var wrap = el('div', 'flvc-msg-wrap');
@@ -4151,7 +4200,10 @@
       els.messages.appendChild(row);
     });
 
-    var grew = combined.length > prevCount;
+    var grew = combined.some(function (m) {
+      return !prevIds[String(m.kind === 'voice'
+        ? 'v' + m.voice_id : m.id)];
+    }); /* 119/7308: Loeschen+Neu bei gleicher Zahl zaehlt */
     if (keepPos) {
       els.messages.scrollTop = prevTop + (els.messages.scrollHeight - prevHeight);
     } else if (wasNear) {
@@ -5879,7 +5931,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-114', /* 117/7150 */
+        app_version: '2027.01.01-115', /* 119/7309 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6311,12 +6363,6 @@
       b.addEventListener('click', function () {
         showTab(b.getAttribute('data-tab'));
       });
-    });
-  }
-  if (els.roomSort) {
-    els.roomSort.addEventListener('change', function () {
-      state.roomSort = els.roomSort.value;
-      renderRooms();
     });
   }
   var membersSearch = $('flvc-members-search');
@@ -9741,9 +9787,9 @@
         try { tr.stop(); } catch (e) {}
       });
       if (call.pc) { try { call.pc.close(); } catch (e) {} }
-      if (call.matchId != null && call.callId)
+      if (call.matchId != null && call.callId && !call.remoteEnded)
         callSignal(call.matchId, 'hangup', call.callId, null)
-          .catch(function () {});
+          .catch(function () {}); /* 119/7303: kein Hangup-Echo */
     }
     if (els.matchCallAudio) els.matchCallAudio.srcObject = null;
     if (els.matchVideoRemote) els.matchVideoRemote.srcObject = null;
@@ -9752,8 +9798,19 @@
     syncMatchCallBtn();
     if (notify) { setStatus(els.matchStatus, ''); toast('Anruf beendet.'); }
   }
+  function flushCallIce(call) { /* 119/7303 */
+    if (!call || !call.pc || !call.pc.remoteDescription) return;
+    var queued = call.pendingIce || [];
+    call.pendingIce = [];
+    queued.forEach(function (cand) {
+      call.pc.addIceCandidate(cand).catch(function () {});
+    });
+  }
   function wireCallPc(pc, matchId, callId) {
     pc.ontrack = function (ev) {
+      /* 119/7303: spaete Spur eines beendeten Anrufs darf
+         Audio/Video nicht wieder anhaengen. */
+      if (!state.matchCall || state.matchCall.pc !== pc) return;
       if (!ev.streams || !ev.streams[0]) return;
       if (els.matchCallAudio)
         els.matchCallAudio.srcObject = ev.streams[0];
@@ -9766,7 +9823,8 @@
       }
     };
     pc.onicecandidate = function (ev) {
-      if (!ev.candidate || !state.matchCall) return;
+      if (!ev.candidate || !state.matchCall ||
+          state.matchCall.pc !== pc) return; /* 119/7303 */
       callSignal(matchId, 'ice', callId,
         ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate)
         .catch(function () {});
@@ -9787,7 +9845,11 @@
     var tries = 0;
     call.poll = setInterval(function () {
       tries++;
-      if (!state.matchCall || state.matchCall !== call || tries > 60) {
+      /* 119/7303: 60 Versuche = Klingel-Timeout. Verbunden
+         muss weiter gepollt werden, sonst bleibt ein nach
+         >2 Min. aufgelegter Anruf mit offenem Mikro stehen. */
+      if (!state.matchCall || state.matchCall !== call ||
+          (tries > 60 && !call.connected)) {
         clearInterval(call.poll);
         if (state.matchCall === call && !call.connected) {
           endMatchCall(false);
@@ -9804,14 +9866,28 @@
           if (s.mine || s.call_id !== call.callId) return;
           if (s.kind === 'answer' && s.payload && s.payload.sdp &&
               !call.pc.currentRemoteDescription) {
-            call.connected = true;
+            /* 119/7303: "laeuft" erst nach echtem SDP-Erfolg,
+               fruehe ICE-Kandidaten danach anwenden. */
             call.pc.setRemoteDescription({ type: 'answer', sdp: s.payload.sdp })
-              .catch(function () {});
-            setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
+              .then(function () {
+                if (!state.matchCall || state.matchCall !== call) return;
+                call.connected = true;
+                flushCallIce(call);
+                setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
+              }).catch(function () {
+                if (!state.matchCall || state.matchCall !== call) return;
+                endMatchCall(false);
+                setStatus(els.matchStatus,
+                  'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder eine Sprachnachricht senden.', true);
+              });
           } else if (s.kind === 'ice' && s.payload) {
-            call.pc.addIceCandidate(s.payload).catch(function () {});
+            if (call.pc.remoteDescription)
+              call.pc.addIceCandidate(s.payload).catch(function () {});
+            else if ((call.pendingIce = call.pendingIce || []).length < 50)
+              call.pendingIce.push(s.payload); /* 119/7303 Cap */
           } else if (s.kind === 'hangup' || s.kind === 'decline' ||
                      s.kind === 'ended') {
+            call.remoteEnded = true; /* 119/7303 */
             endMatchCall(false);
             setStatus(els.matchStatus, 'Anruf beendet.', false);
           }
@@ -9830,6 +9906,13 @@
       toast('Anrufe gehen nur mit aktivem Dating (eigenes Profil + Stadt + grober Standort).');
       return;
     }
+    /* 119/7303: Anruf nicht parallel zur Aufnahme/Vorschau –
+       ein Mikrofon, keine zwei Stroeme, kein Playback-Streit. */
+    if (state.voiceRecorder || state.voicePending || state.voicePreviewData ||
+        state.voiceStopping || state.busy['voice-send']) {
+      toast('Bitte erst die Sprachnachricht beenden oder verwerfen – dann geht der Anruf.');
+      return;
+    }
     if (!window.RTCPeerConnection || !navigator.mediaDevices ||
         !navigator.mediaDevices.getUserMedia) {
       setStatus(els.matchStatus,
@@ -9838,6 +9921,15 @@
     }
     var matchId = conv.match_id;
     var pending = state.pendingCallOffer;
+    /* 119/7303: Angebot nach Klingel-Timeout nicht mehr
+       annehmen (Gegenseite hat schon aufgegeben). */
+    if (pending && pending.at && Date.now() - pending.at > 110000) {
+      state.pendingCallOffer = null;
+      pending = null;
+      setStatus(els.matchStatus,
+        'Der eingehende Anruf ist abgelaufen – Sprachnachricht geht weiter.', true);
+      return;
+    }
     var accepting = pending && String(pending.matchId) === String(matchId);
     /* 115/6943: Ton-Angebot kann nicht per Video-Knopf
        angenommen werden (keine Video-Spur im Angebot). */
@@ -9861,9 +9953,20 @@
                    height: { ideal: 480 }, frameRate: { ideal: 24 } } }
       : { audio: true, video: false })
       .then(function (stream) {
+        /* 119/7303: Chat waehrend Mikrofon/Kamera-Frage geschlossen
+           oder Match gewechselt = kein Anruf, Spuren sofort zu. */
+        if (!state.match || String(state.match.match_id) !== String(matchId) ||
+            els.matchView.hidden) {
+          stream.getTracks().forEach(function (tr) {
+            try { tr.stop(); } catch (e) {}
+          });
+          syncMatchCallBtn();
+          return null;
+        }
         var pc = new RTCPeerConnection({ iceServers: [{urls:'stun:stun.l.google.com:19302'}] });
         var call = { pc: pc, stream: stream, matchId: matchId,
           callId: callId, cursor: 0, connected: !!accepting,
+          pendingIce: [], remoteEnded: false,
           video: useVideo &&
             stream.getVideoTracks().length > 0 }; /* 115/6943 */
         state.matchCall = call;
@@ -9878,7 +9981,7 @@
         pollCallSignals(call);
         if (accepting) {
           return pc.setRemoteDescription({ type: 'offer', sdp: pending.sdp })
-            .then(function () { return pc.createAnswer(); })
+            .then(function () { flushCallIce(call); return pc.createAnswer(); })
             .then(function (answer) {
               return pc.setLocalDescription(answer).then(function () {
                 return callSignal(matchId, 'answer', callId,
@@ -9929,7 +10032,7 @@
           var offerVideo = /(^|\n)m=video/.test(s.payload.sdp);
           state.pendingCallOffer = { matchId: conv.match_id,
             callId: s.call_id, sdp: s.payload.sdp,
-            video: offerVideo }; /* 115/6943 */
+            video: offerVideo, at: Date.now() }; /* 119/7303 */
           setStatus(els.matchStatus, offerVideo
             ? '📹 Eingehender Videoanruf von deinem Match – 📹 tippen zum Annehmen (📞 nur Ton).'
             : '📞 Eingehender Anruf von deinem Match – 📞 tippen zum Annehmen.', false);
@@ -9984,6 +10087,11 @@
     /* Snapshot 65 (1952): Ungelesen-Stand beim Öffnen festhalten. */
     state.matchReadGate = { matchId: conv.match_id,
       unread: count(conv.unread) || 0, maxId: null };
+    /* 119/7303: Signal-Cursor/Angebot gehoeren zum Match –
+       ein Cursor vom vorigen Match darf ein frisches Angebot
+       hier nicht ueberspringen (Alter schuetzt vor Alt-Angeboten). */
+    state.matchCallCursor = 0;
+    state.pendingCallOffer = null;
     state.matchReadSentId = 0; state.voiceReadSentId = 0;
     state.match = conv;
     state.matchMessages = [];
@@ -9991,7 +10099,17 @@
     state.matchHasOlder = true;
     state.matchNearBottom = true;
     els.matchName.textContent = nameOf(conv.user);
-    if (els.matchAva) els.matchAva.replaceChildren(avatar(conv.user, true));
+    if (els.matchName.parentElement)
+      els.matchName.parentElement.setAttribute('aria-label',
+        'Profil von ' + nameOf(conv.user) + ' anzeigen'); /* 119/7302 */
+    /* 119/7302: kein Button im Button (doppelter Tab-Stopp) –
+       der Kopf-Knopf selbst oeffnet das Profil. */
+    if (els.matchAva) {
+      els.matchAva.replaceChildren(avatar(conv.user));
+      els.matchAva.setAttribute('aria-label',
+        'Profil von ' + nameOf(conv.user) + ' anzeigen');
+      els.matchAva.title = 'Profil von ' + nameOf(conv.user) + ' anzeigen';
+    }
     els.matchMeta.textContent = 'Ihr habt ein Match 💘' +
       (conv.user && usernameLabel(conv.user.username)
         ? ' · ' + usernameLabel(conv.user.username) : '');
@@ -10406,9 +10524,13 @@
     var wasNear = (!keepPos && forceScroll) || state.matchNearBottom ||
       box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     var prevHeight = box.scrollHeight, prevTop = box.scrollTop;
-    var prevCount = box.querySelectorAll('.flvc-msg-row').length;
+    var prevIds = {}; /* 119/7308 */
+    box.querySelectorAll('.flvc-msg-row').forEach(function (r) {
+      if (r.dataset && r.dataset.msgId) prevIds[r.dataset.msgId] = true;
+    });
     var savedPlayback = captureVoicePlayback(box); /* 4947 */
     var savedFocus = captureFocus(box); /* 116/7047 */
+    state.renderedDayKey = chatDayKey(); /* 119/7304 */
     box.replaceChildren();
     if (state.matchHasOlder &&
         (state.matchMessages.length ||
@@ -10424,6 +10546,7 @@
       empty.appendChild(el('div', null,
         'Ihr habt ein Match! Noch keine Sprachnachricht – nimm die erste auf. Bleib freundlich und respektvoll.'));
       box.appendChild(empty);
+      els.matchJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
       return;
     }
@@ -10437,6 +10560,7 @@
         box.appendChild(el('div', 'flvc-day', day));
       }
       var row = el('div', 'flvc-msg-row' + (isTrue(m.mine) ? ' mine' : ''));
+      row.dataset.msgId = String(m.id); /* 119/7308 */
       row.appendChild(avatar(isTrue(m.mine)
         ? (state.myPerson || { display_name: 'Du' })
         : state.match.user, !isTrue(m.mine)));
@@ -10498,7 +10622,9 @@
       row.appendChild(wrap);
       box.appendChild(row);
     });
-    var grew = state.matchMessages.length > prevCount;
+    var grew = state.matchMessages.some(function (m) {
+      return !prevIds[String(m.id)];
+    }); /* 119/7308 */
     if (keepPos) {
       box.scrollTop = prevTop + (box.scrollHeight - prevHeight);
     } else if (wasNear) {
@@ -10718,7 +10844,15 @@
     state.friendMessages = []; state.friendNearBottom = true;
     state.friendReadSentId = 0;
     els.friendName.textContent = nameOf(person);
-    if (els.friendAva) els.friendAva.replaceChildren(avatar(person, true));
+    if (els.friendName.parentElement)
+      els.friendName.parentElement.setAttribute('aria-label',
+        'Profil von ' + nameOf(person) + ' anzeigen'); /* 119/7302 */
+    if (els.friendAva) { /* 119/7302 s. Match-Kopf */
+      els.friendAva.replaceChildren(avatar(person));
+      els.friendAva.setAttribute('aria-label',
+        'Profil von ' + nameOf(person) + ' anzeigen');
+      els.friendAva.title = 'Profil von ' + nameOf(person) + ' anzeigen';
+    }
     /* 100x: „Ihr seid Freunde“ erst nach Mutual-Bestaetigung. */
     els.friendMeta.textContent = (state.friend.mutualConfirmed
         ? 'Ihr seid Freunde 🤝' : 'Freunde-Chat wird geprüft …') +
@@ -10934,7 +11068,11 @@
     var box = els.friendMessages;
     var wasNear = forceScroll || state.friendNearBottom ||
       box.scrollHeight - box.scrollTop - box.clientHeight < 90;
-    var prevCount = box.querySelectorAll('.flvc-msg-row').length;
+    var prevIds = {}; /* 119/7308 */
+    box.querySelectorAll('.flvc-msg-row').forEach(function (r) {
+      if (r.dataset && r.dataset.msgId) prevIds[r.dataset.msgId] = true;
+    });
+    state.renderedDayKey = chatDayKey(); /* 119/7304 */
     var prevTop = box.scrollTop; /* 115/6947 */
     var savedPlayback = captureVoicePlayback(box); /* 4947 */
     var savedFocus = captureFocus(box); /* 116/7047 */
@@ -10945,6 +11083,7 @@
       empty.appendChild(el('div', null,
         'Noch keine Sprachnachricht – nimm die erste auf. Text geht hier nicht.'));
       box.appendChild(empty);
+      els.friendJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
       return;
     }
@@ -10960,6 +11099,7 @@
         box.appendChild(el('div', 'flvc-day', day));
       }
       var row = el('div', 'flvc-msg-row' + (isTrue(m.mine) ? ' mine' : ''));
+      row.dataset.msgId = String(m.id); /* 119/7308 */
       row.appendChild(avatar(isTrue(m.mine)
         ? (state.myPerson || { display_name: 'Du' })
         : state.friend.user, !isTrue(m.mine)));
@@ -11027,8 +11167,9 @@
       els.friendJump.hidden = true;
     } else {
       box.scrollTop = prevTop; /* 115/6947 kein Scroll-Sprung */
-      if (state.friendMessages.length > prevCount && !forceScroll)
-        els.friendJump.hidden = false;
+      if (!forceScroll && state.friendMessages.some(function (m) {
+            return !prevIds[String(m.id)];
+          })) els.friendJump.hidden = false; /* 119/7308 */
     }
     restoreVoicePlayback(box, savedPlayback); /* 4947 */
     restoreFocus(box, savedFocus); /* 116/7047 */
@@ -11103,7 +11244,14 @@
     for (var i = 0; i < audios.length; i++) {
       var a = audios[i];
       if (a.getAttribute('src') !== saved.src) continue;
-      try { a.currentTime = saved.time; } catch (e) {}
+      /* 119/7306: preload=none – Seek vor Metadaten ging auf
+         manchen Geraeten auf 0 zurueck (Playback-Neustart). */
+      var seek = function () {
+        try { a.currentTime = saved.time; } catch (e) {}
+      };
+      if (saved.time > 0 && a.readyState === 0)
+        a.addEventListener('loadedmetadata', seek, { once: true });
+      else seek();
       if (saved.focused) { try { a.focus({ preventScroll: true }); } catch (e) { a.focus(); } }
       if (saved.playing) {
         var pr = a.play();
@@ -11117,7 +11265,11 @@
     audio.dataset.flvcVoiceBound = '1';
     audio.addEventListener('play', function () {
       document.querySelectorAll('#flv-chat-root audio').forEach(
-        function (other) { if (other !== audio) other.pause(); });
+        function (other) {
+          /* 119/7306: Anruf-Audio ist kein Voice-Playback. */
+          if (other !== audio && other.id !== 'flvc-match-call-audio')
+            other.pause();
+        });
     });
     return audio;
   }
@@ -11196,11 +11348,32 @@
       toast('Vorschau verworfen – Sprachnachrichten sind hier nicht verfügbar (z. B. gesperrt oder blockiert). Es wurde nichts gesendet.');
     }
   }
+  /* 119/7305: Leiste waechst/schrumpft (Timer/Vorschau) –
+     wer unten war, bleibt unten statt unter die Leiste zu
+     rutschen. rAF = erst nach dem Layout der neuen Hoehe. */
+  function scrollChatBottomIfNear(kind) {
+    var box = kind === 'room' ? els.messages
+      : kind === 'friend' ? els.friendMessages : els.matchMessages;
+    var view = kind === 'room' ? els.chatView
+      : kind === 'friend' ? els.friendView : els.matchView;
+    var near = kind === 'room' ? state.nearBottom
+      : kind === 'friend' ? state.friendNearBottom
+      : state.matchNearBottom;
+    if (!box || !near || (view && view.hidden)) return;
+    var go = function () { box.scrollTop = box.scrollHeight; };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(go);
+    else go();
+  }
   function syncVoiceUi() {
     dropVoiceIfGateLost();
     ['room', 'match', 'friend'].forEach(function (kind) {
       var ui = voiceUi(kind);
       var recording = !!(state.voiceRecorder &&
+        state.voiceRecordingTarget &&
+        state.voiceRecordingTarget.kind === kind);
+      /* 119/7306: Stopp ist async – bis zum stop-Event ist
+         die Aufnahme noch nicht Vorschau und nicht neu startbar. */
+      var stopping = !!(state.voiceStopping &&
         state.voiceRecordingTarget &&
         state.voiceRecordingTarget.kind === kind);
       var preview = !!(state.voicePreviewData &&
@@ -11215,19 +11388,22 @@
       if (ui.record) {
         /* 99/5348: Aufnahme/Pending in einer anderen Leiste
            sperrt diese ehrlich (kein toter aktiver Knopf). */
-        var otherBusy = !recording && !!(state.voiceRecorder ||
+        var otherBusy = !recording && !stopping && !!(state.voiceRecorder ||
+          state.voiceStopping ||
           (state.voicePending && state.voicePendingKind !== kind));
         ui.record.disabled = !!state.busy['voice-send'] || roomBlocked ||
-          !!state.busy['admin-room-join'] || otherBusy ||
+          !!state.busy['admin-room-join'] || otherBusy || stopping ||
           !!(state.voicePending && !recording);
         /* 114/6846: runder Mikro-Knopf wie WhatsApp, Zustand
            per Icon + aria-label + Puls-Klasse, Timer daneben. */
         ui.record.textContent = recording ? '⏹️'
+          : stopping ? '⏳'
           : state.busy['admin-room-join'] && kind === 'room' ? '…'
           : state.voicePending && state.voicePendingKind === kind
           ? '⏳' : '🎙️';
         ui.record.setAttribute('aria-label', recording
           ? 'Aufnahme stoppen'
+          : stopping ? 'Aufnahme wird beendet'
           : state.voicePending && state.voicePendingKind === kind
           ? 'Mikrofon wird geöffnet'
           : otherBusy ? 'Aufnahme läuft in einem anderen Chat'
@@ -11236,9 +11412,10 @@
         ui.record.setAttribute('aria-pressed',
           recording ? 'true' : 'false');
       }
-      if (ui.timer) ui.timer.hidden = !recording;
-      /* 5041: Mikrofon-Pending abbrechbar statt haengender UI. */
-      if (ui.cancel) ui.cancel.hidden = !recording &&
+      if (ui.timer) ui.timer.hidden = !recording && !stopping;
+      /* 5041: Mikrofon-Pending abbrechbar statt haengender UI.
+         119/7306: auch waehrend des Stopps verwerfbar. */
+      if (ui.cancel) ui.cancel.hidden = !recording && !stopping &&
         !(state.voicePending && state.voicePendingKind === kind);
       if (ui.preview) ui.preview.hidden = !preview || recording;
       if (ui.send) ui.send.disabled =
@@ -11276,15 +11453,36 @@
     if (kind && state.voiceRecordingTarget &&
         state.voiceRecordingTarget.kind !== kind) return;
     var rec = state.voiceRecorder;
-    if (discard) { state.voiceGen++; state.voicePending = false; state.voicePendingKind = null; }
+    var targetKind = kind || (state.voiceRecordingTarget &&
+      state.voiceRecordingTarget.kind);
+    if (discard) {
+      state.voiceGen++; state.voicePending = false;
+      state.voicePendingKind = null;
+      state.voiceStopping = false; state.voiceStopRequestedAt = 0;
+      state.voiceStoppingRec = null;
+    }
     if (!rec) {
       if (discard) state.voiceRecordingTarget = null;
-      stopVoiceStream(); syncVoiceUi(); return;
+      stopVoiceStream(); syncVoiceUi();
+      if (discard && targetKind) scrollChatBottomIfNear(targetKind);
+      return;
     }
     state.voiceRecorder = null;
     if (discard) { state.voiceChunks = []; state.voiceRecordingTarget = null; }
+    else if (!state.voiceStopping) {
+      /* 119/7306: Dauer zaehlt bis zum Stopp-Klick, nicht bis
+         zum (evtl. spaeten) stop-Event – sonst wurde eine
+         1:59,5-Aufnahme als "zu lang" verworfen. */
+      state.voiceStopping = true;
+      state.voiceStoppingRec = rec; /* 119/7306 */
+      state.voiceStopRequestedAt = Date.now();
+    }
     try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
-    stopVoiceStream();
+    /* 119/7306: Beim normalen Stopp Tracks erst im stop-Event
+       schliessen (dort stopVoiceStream) – sofortiges Track-Ende
+       konnte den finalen Chunk noch kappen. Timer aus. */
+    if (discard) stopVoiceStream();
+    else { clearInterval(state.voiceTimerInt); state.voiceTimerInt = null; }
     syncVoiceUi();
   }
   function discardVoicePreview(kind, force) {
@@ -11303,6 +11501,7 @@
       if (audio) { audio.pause(); audio.removeAttribute('src'); }
     });
     syncVoiceUi();
+    if (kind) scrollChatBottomIfNear(kind); /* 119/7305 */
   }
   /* 110/6472: Mikro-Fehler ehrlich unterscheiden statt
      pauschal 'abgelehnt oder nicht verfuegbar'. */
@@ -11323,7 +11522,12 @@
   }
   function startVoiceRecording(kind) {
     if (state.voicePending || state.voiceRecorder ||
+        state.voiceStopping || /* 119/7306 Stopp laeuft noch */
         state.busy['voice-send']) return; /* 4445/5041 */
+    if (state.matchCall) { /* 119/7303/7306 ein Mikrofon */
+      toast('Waehrend eines Anrufs geht keine Sprachnachricht – bitte erst auflegen.');
+      return;
+    }
     var targetId = null;
     if (kind === 'room') {
       if (!state.room || !voiceTargetCurrent('room', state.room.id)) {
@@ -11457,8 +11661,9 @@
            entzogen) verwirft sofort – keine stille Leer-Aufnahme
            als Vorschau/Sende-Erfolg. */
         var voiceFailed = function () {
-          if (gen !== state.voiceGen || state.voiceRecorder !== rec)
-            return;
+          if (gen !== state.voiceGen ||
+              (state.voiceRecorder !== rec &&
+               state.voiceStoppingRec !== rec)) return; /* 119/7306 */
           stopVoiceRecording(true, kind);
           toast('Aufnahme abgebrochen – Mikrofon nicht mehr verfügbar. Es wurde nichts gesendet.');
         };
@@ -11471,9 +11676,13 @@
         });
         rec.addEventListener('dataavailable', function (ev) {
           /* 102/5648: Spaete Chunks einer verworfenen Aufnahme
-             nie in die naechste Aufnahme mischen. */
-          if (gen !== state.voiceGen || state.voiceRecorder !== rec)
-            return;
+             nie in die naechste Aufnahme mischen.
+             119/7306: Der finale Chunk kommt erst NACH dem
+             Stopp-Klick (Recorder schon null) – er gehoert zur
+             Aufnahme, sonst fehlt das letzte Stueck Stimme. */
+          if (gen !== state.voiceGen ||
+              (state.voiceRecorder !== rec &&
+               state.voiceStoppingRec !== rec)) return;
           if (ev.data && ev.data.size) state.voiceChunks.push(ev.data);
           /* 4647: Hart max. 120 s auch wenn der Timer im
              Hintergrund gedrosselt wird. */
@@ -11483,7 +11692,11 @@
         rec.addEventListener('stop', function () {
           if (gen !== state.voiceGen) return; /* 4445: alte Aufnahme */
           var chunks = state.voiceChunks;
-          var durationMs = Date.now() - state.voiceStartedAt;
+          var durationMs = (state.voiceStopRequestedAt || Date.now()) -
+            state.voiceStartedAt; /* 119/7306 */
+          state.voiceStopping = false; state.voiceStopRequestedAt = 0;
+          state.voiceStoppingRec = null;
+          scrollChatBottomIfNear(kind); /* 119/7305 Vorschau-Hoehe */
           var target = state.voiceRecordingTarget;
           state.voiceRecorder = null; state.voiceChunks = [];
           state.voiceRecordingTarget = null;
@@ -11533,6 +11746,7 @@
         });
         try { rec.start(250); } catch (e) { voiceFailed(); return; }
         syncVoiceUi();
+        scrollChatBottomIfNear(kind); /* 119/7305 Timer-Hoehe */
         var tick = function () {
           var elapsed = Date.now() - state.voiceStartedAt;
           var timer = voiceUi(kind).timer;
@@ -11797,6 +12011,20 @@
     });
   });
   /* 4742: Seite verlassen = Mikrofon zu, nichts haengt weiter. */
+  /* 119/7307: bfcache-Rueckkehr – Anruf/Aufnahme wurden bei
+     pagehide beendet, UI/Stand ehrlich frischen statt
+     "Anruf laeuft" als Altstand zu zeigen. */
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    syncMatchCallBtn(); syncVoiceUi();
+    if (state.room && !els.chatView.hidden)
+      loadMessages(false).catch(function () {});
+    if (state.match && !els.matchView.hidden)
+      loadMatchMessages(false).catch(function () {});
+    if (state.friend && els.friendView && !els.friendView.hidden)
+      loadFriendMessages(false).catch(function () {});
+    autoLiveTick(true);
+  });
   window.addEventListener('pagehide', function () {
     endMatchCall(false); /* 112/6641 */
     stopVoiceRecording(true);
@@ -11988,116 +12216,147 @@
          die alte Raumliste falsch – ihre unread_count-Werte zählen
          Blockierte noch mit bzw. Entblockte noch nicht. Nur
          renderRooms() würde dieselbe falsche Summe neu zeigen. */
-      if (blockedSetChanged(blocksBeforeBadges, blockedIdSet())) {
+      var blocksChanged =
+        blockedSetChanged(blocksBeforeBadges, blockedIdSet());
+      if (blocksChanged) {
         if (state.query.trim()) state.roomsBadgeSum = null;
         loadRooms();
       }
+      /* 119/7307: Ohne echte Block-Aenderung rendert der
+         Badge-Tick (alle 8 s) NICHTS neu – vorher baute er
+         u. a. den offenen Raum-Verlauf + Mitgliederliste
+         jedes Mal neu (Flackern/Playback-/Fokus-Risiko),
+         obwohl sich nichts geaendert hatte. Erster Sync mit
+         Server-Blocks ist eine Aenderung (vorher leer) und
+         raeumt wie bisher sofort auf. */
       /* Snapshot 59: Sichtbare Listen sofort nachziehen – Räume/
          Dating-Karten/Postfach/Aktivitäten konnten vor der
          Blockliste gerendert sein und zeigten Blockierte weiter
          (Ersteller-Chip, Beitreten, Karte, Chat-Zeile). */
-      var syncedBlocked = blockedIdSet();
-      if (state.roomsLoaded && !state.roomsError) renderRooms();
-      if (state.datingCards.length) {
-        state.datingCards = state.datingCards.filter(function (c) {
-          return !syncedBlocked[String(c.id)];
-        });
-        if ($('flvc-dating-cards')) renderDatingCards();
-      }
-      if (Array.isArray(state.inbox)) {
-        state.inbox = state.inbox.filter(function (c) {
-          return !(c.user && syncedBlocked[String(c.user.id)]);
-        });
-        if (state.inboxLoaded) renderInbox();
-      }
-      if (state.activity && Array.isArray(state.activity.items)) {
-        state.activity.items = state.activity.items.filter(function (it) {
-          var aid = activityActorId(it); /* 3553 verschachtelt */
-          return !(aid != null && aid !== -1 &&
-            syncedBlocked[String(aid)]);
-        });
-        renderActivity();
-      }
-      if (state.room && !els.chatView.hidden) {
-        state.messages = state.messages.filter(function (m) {
-          return !(m.user_id != null && syncedBlocked[String(m.user_id)] &&
-            !(state.myId != null &&
-              String(m.user_id) === String(state.myId)));
-        });
-        renderMessages(false);
-        renderMembers();
-      }
-      /* Snapshot 60: Block-Sync zieht auch die übrigen sichtbaren
-         Stände nach (Block auf anderem Gerät): Freunde/Anfragen
-         raus statt nur markiert, Suchen frisch, offenes Profil ohne
-         Details, Match-Chat mit Blockierter geschlossen,
-         Mitglieder-Markierung und Zugang-Listen aktuell. */
-      if (state.friends) {
-        ['friends', 'following', 'followers'].forEach(function (k) {
-          state.friends[k] = (state.friends[k] || []).filter(function (x) {
-            return !syncedBlocked[String(x.user_id)];
+      if (blocksChanged) {
+        var syncedBlocked = blockedIdSet();
+        if (state.roomsLoaded && !state.roomsError) renderRooms();
+        if (state.datingCards.length) {
+          state.datingCards = state.datingCards.filter(function (c) {
+            return !syncedBlocked[String(c.id)];
           });
-        });
-      }
-      if (state.followRequests) {
-        ['incoming', 'outgoing'].forEach(function (k) {
-          state.followRequests[k] = (state.followRequests[k] || [])
-            .filter(function (x) {
+          if ($('flvc-dating-cards')) renderDatingCards();
+        }
+        if (Array.isArray(state.inbox)) {
+          state.inbox = state.inbox.filter(function (c) {
+            return !(c.user && syncedBlocked[String(c.user.id)]);
+          });
+          if (state.inboxLoaded) renderInbox();
+        }
+        if (Array.isArray(state.friendThreads)) {
+          /* 119/7301/7307: Einzel-Chat + Badge Blockierter raus. */
+          state.friendThreads = state.friendThreads.filter(function (t) {
+            return !(t && t.user && syncedBlocked[String(t.user.id)]);
+          });
+          state.friendUnread = state.friendThreads.reduce(function (sum, t) {
+            return sum + (count(t.unread_count) || 0);
+          }, 0);
+          updateInboxBadge();
+        }
+        if (state.activity && Array.isArray(state.activity.items)) {
+          state.activity.items = state.activity.items.filter(function (it) {
+            var aid = activityActorId(it); /* 3553 verschachtelt */
+            return !(aid != null && aid !== -1 &&
+              syncedBlocked[String(aid)]);
+          });
+          renderActivity();
+        }
+        if (state.room && !els.chatView.hidden) {
+          state.messages = state.messages.filter(function (m) {
+            return !(m.user_id != null && syncedBlocked[String(m.user_id)] &&
+              !(state.myId != null &&
+                String(m.user_id) === String(state.myId)));
+          });
+          /* 119/7307: auch Raum-Voice Blockierter sofort raus. */
+          state.roomVoice = state.roomVoice.filter(function (m) {
+            return !(m.user_id != null && syncedBlocked[String(m.user_id)] &&
+              !(state.myId != null &&
+                String(m.user_id) === String(state.myId)));
+          });
+          renderMessages(false);
+          renderMembers();
+        }
+        /* Snapshot 60: Block-Sync zieht auch die übrigen sichtbaren
+           Stände nach (Block auf anderem Gerät): Freunde/Anfragen
+           raus statt nur markiert, Suchen frisch, offenes Profil ohne
+           Details, Match-Chat mit Blockierter geschlossen,
+           Mitglieder-Markierung und Zugang-Listen aktuell. */
+        if (state.friends) {
+          ['friends', 'following', 'followers'].forEach(function (k) {
+            state.friends[k] = (state.friends[k] || []).filter(function (x) {
               return !syncedBlocked[String(x.user_id)];
             });
-        });
-        if (!(state.friendsErrors && state.friendsErrors.requests)) {
-          setFriendsBadge(state.followRequests.incoming.length,
-            state.friendsBadgePlus);
+          });
         }
-      }
-      if (state.friends) renderFriends();
-      refreshPeopleSearch(); refreshInviteSearch();
-      /* 5148: Block (auch anderes Geraet) entfernt Premium-
-         Likes-Zeilen sofort, nicht erst beim Neuladen. */
-      document.querySelectorAll('[data-flvc-like-user]').forEach(
-        function (row) {
-          if (syncedBlocked[row.getAttribute('data-flvc-like-user')])
-            row.remove();
-        });
-      if (state.matchNoticeId != null &&
-          syncedBlocked[String(state.matchNoticeId)]) {
-        state.matchNotice = null; state.matchNoticeId = null;
-        if ($('flvc-dating-cards')) renderDatingCards();
-      }
-      state.members.forEach(function (m) {
-        m.blocked_by_me = !!syncedBlocked[String(m.user_id)];
-      });
-      if (state.openSheet === 'members') renderMembers();
-      if (state.openSheet === 'manage') loadManageLists();
-      if (state.openSheet === 'person' && state.personProfileCurrent) {
-        var curPid = personIdOf(state.personProfileCurrent);
-        if (curPid != null && syncedBlocked[String(curPid)] &&
-            !isSelfPerson(state.personProfileCurrent)) {
-          renderPersonProfile(state.personProfileCurrent);
+        if (state.followRequests) {
+          ['incoming', 'outgoing'].forEach(function (k) {
+            state.followRequests[k] = (state.followRequests[k] || [])
+              .filter(function (x) {
+                return !syncedBlocked[String(x.user_id)];
+              });
+          });
+          if (!(state.friendsErrors && state.friendsErrors.requests)) {
+            setFriendsBadge(state.followRequests.incoming.length,
+              state.friendsBadgePlus);
+          }
         }
-      }
-      if (state.match && state.match.user &&
-          syncedBlocked[String(state.match.user.id)]) {
-        var matchWasOpen = !els.matchView.hidden;
-        closeMatch(true);
-        if (matchWasOpen) showTab('inbox');
-      }
-      if (state.friend && state.friend.user &&
-          syncedBlocked[String(state.friend.user.id)]) {
-        var friendWasOpen = els.friendView && !els.friendView.hidden;
-        closeFriendVoice();
-        if (friendWasOpen) showTab(state.friendReturnTab || 'friends');
+        if (state.friends) renderFriends();
+        refreshPeopleSearch(); refreshInviteSearch();
+        /* 5148: Block (auch anderes Geraet) entfernt Premium-
+           Likes-Zeilen sofort, nicht erst beim Neuladen. */
+        document.querySelectorAll('[data-flvc-like-user]').forEach(
+          function (row) {
+            if (syncedBlocked[row.getAttribute('data-flvc-like-user')])
+              row.remove();
+          });
+        if (state.matchNoticeId != null &&
+            syncedBlocked[String(state.matchNoticeId)]) {
+          state.matchNotice = null; state.matchNoticeId = null;
+          if ($('flvc-dating-cards')) renderDatingCards();
+        }
+        state.members.forEach(function (m) {
+          m.blocked_by_me = !!syncedBlocked[String(m.user_id)];
+        });
+        if (state.openSheet === 'members') renderMembers();
+        if (state.openSheet === 'manage') loadManageLists();
+        if (state.openSheet === 'person' && state.personProfileCurrent) {
+          var curPid = personIdOf(state.personProfileCurrent);
+          if (curPid != null && syncedBlocked[String(curPid)] &&
+              !isSelfPerson(state.personProfileCurrent)) {
+            renderPersonProfile(state.personProfileCurrent);
+          }
+        }
+        if (state.match && state.match.user &&
+            syncedBlocked[String(state.match.user.id)]) {
+          var matchWasOpen = !els.matchView.hidden;
+          closeMatch(true);
+          if (matchWasOpen) showTab('inbox');
+        }
+        if (state.friend && state.friend.user &&
+            syncedBlocked[String(state.friend.user.id)]) {
+          var friendWasOpen = els.friendView && !els.friendView.hidden;
+          closeFriendVoice();
+          if (friendWasOpen) showTab(state.friendReturnTab || 'friends');
+        }
       }
     }).catch(function () {
       /* Blockliste nicht ladbar: mit lokalem Stand weiterzählen. */
     }).then(function () {
       if (!fresh()) return;
+      /* 119/7307: Innen-Jobs zurueckgeben – sonst galt der
+         Badge-Lauf als fertig, waehrend Antworten noch liefen
+         (Ueberlappung + autoLiveQuiet zu frueh aus). */
+      var badgeJobs = [];
       /* Eigenes Profilbild/Name echt laden (Räume liefern kein
          eigenes Bild) – sonst zeigt der Match-Chat nur Initialen,
          obwohl ein Profilbild existiert. Fehler: still, Initialen
          bleiben ehrlich. */
-      api('/me/profile').then(function (data) {
+      badgeJobs.push(api('/me/profile').then(function (data) {
         if (!fresh() || !data || !data.profile) return;
         var before = state.myPerson && state.myPerson.avatar_url;
         rememberMe(data.profile);
@@ -12105,8 +12364,8 @@
         if (before !== after && state.match && !els.matchView.hidden) {
           renderMatchMessages(false);
         }
-      }).catch(function () { /* Initialen-Fallback bleibt */ });
-      apiGetShared('/follow-requests').then(function (data) {
+      }).catch(function () { /* Initialen-Fallback bleibt */ }));
+      badgeJobs.push(apiGetShared('/follow-requests').then(function (data) {
         if (!fresh() || friendsSeq !== state.friendsSeq) return;
         if (!Array.isArray(data.incoming)) throw unexpectedError();
         var rawIncoming = data.incoming;
@@ -12123,8 +12382,8 @@
         if (fresh() && friendsSeq === state.friendsSeq && e.status !== 401) {
           badgeUnknown('friends');
         }
-      });
-      api('/me/activity?type=all').then(function (data) {
+      }));
+      badgeJobs.push(api('/me/activity?type=all').then(function (data) {
         if (!fresh() || activitySeq !== state.activitySeq) return;
         if (!Array.isArray(data.activity)) throw unexpectedError();
         updateActivityBadge(data, true);
@@ -12134,10 +12393,10 @@
           state.activityBadgeUnknown = true;
           updateInboxBadge();
         }
-      });
-      loadFriendThreads(); /* 4549: Badge inkl. Freunde-Voice */
+      }));
+      badgeJobs.push(loadFriendThreads()); /* 4549 */
       var matchReadSeqAtBadges = state.matchReadSeq;
-      loadDatingProfile().then(function (p) {
+      badgeJobs.push(loadDatingProfile().then(function (p) {
         if (!fresh() || inboxSeq !== state.inboxSeq) return;
         if (!datingActive(p)) {
           clearMatchBadge();
@@ -12199,7 +12458,10 @@
           state.inboxBadgeUnknown = true;
           updateInboxBadge();
         }
-      });
+      }));
+      return Promise.all(badgeJobs.map(function (job) {
+        return Promise.resolve(job).catch(function () {});
+      }));
     });
   }
 
@@ -12217,18 +12479,55 @@
      zurueckgesetzt. Einladen-Kasten liegt ausserhalb der
      Freunde-Liste und wird nie wieder aufgeklappt. */
   var autoLiveLastScrollAt = 0;
+  var autoLiveForceTimer = null; /* 119/7307 */
   window.addEventListener('scroll', function () {
     autoLiveLastScrollAt = Date.now();
   }, { passive: true });
   function autoLiveTick(force) {
-    if (state.autoLiveBusy || state.sessionLost) return;
+    if (state.sessionLost) return;
     if (document.visibilityState !== 'visible') return;
     if (Date.now() < state.pollBackoffUntil) return;
-    if (force && Date.now() - state.autoLiveLastAt < 1500) return;
+    if (state.autoLiveBusy) {
+      /* 119/7307: Sichtbar/Online/Fokus waehrend eines Laufs
+         geht nicht verloren, laeuft direkt danach. */
+      if (force) state.autoLiveForcePending = true;
+      return;
+    }
+    if (force && Date.now() - state.autoLiveLastAt < 1500) {
+      /* 119/7307: Force knapp nach einem Tick nicht fallen
+         lassen (Online direkt nach Intervall-Tick). */
+      state.autoLiveForcePending = true;
+      if (!autoLiveForceTimer) {
+        autoLiveForceTimer = setTimeout(function () {
+          autoLiveForceTimer = null;
+          if (state.autoLiveForcePending) {
+            state.autoLiveForcePending = false;
+            autoLiveTick(true);
+          }
+        }, 1600);
+      }
+      return;
+    }
+    state.autoLiveForcePending = false;
+    /* 119/7304: Mitternacht – Datum-Pille offener Chats
+       frischen, auch ohne neue Nachricht. Render erhaelt
+       Scroll/Fokus/Playback und fasst die Voice-Leiste nicht an. */
+    if (state.renderedDayKey && state.renderedDayKey !== chatDayKey()) {
+      if (state.room && !els.chatView.hidden &&
+          (state.messages.length || state.roomVoice.length))
+        renderMessages(false);
+      else if (state.match && !els.matchView.hidden &&
+          state.matchMessages.length) renderMatchMessages(false);
+      else if (state.friend && els.friendView &&
+          !els.friendView.hidden && state.friendMessages.length)
+        renderFriendMessages(false);
+      else state.renderedDayKey = chatDayKey();
+    }
     state.autoLiveLastAt = Date.now();
     state.autoLiveTick++;
     var badgesDue = !!force || state.autoLiveTick % 2 === 0;
     var busyUi = !!(state.voiceRecorder || state.voicePending ||
+      state.voiceStopping || /* 119/7306/7307 */
       state.voicePreviewData || state.busy['voice-send'] ||
       state.matchCall || state.pendingCallOffer || state.openSheet);
     var scrolling = Date.now() - autoLiveLastScrollAt < 900;
@@ -12278,13 +12577,24 @@
           }).catch(function () {}));
         }
       }
-      if (badgesDue) jobs.push(loadBadges());
+      /* 119/7307: Badges laufen parallel zur Liste, aber nie
+         doppelt; ein haengender Badge-Endpunkt blockiert die
+         quasi-live Liste nicht, Quiet endet erst mit beiden. */
+      if (badgesDue && !state.autoBadgesBusy) {
+        state.autoBadgesBusy = true;
+        jobs.push(Promise.resolve(loadBadges()).catch(function () {})
+          .then(function () { state.autoBadgesBusy = false; }));
+      }
     } catch (e) { /* naechster Tick versucht es erneut */ }
     Promise.all(jobs.map(function (job) {
       return Promise.resolve(job).catch(function () {});
     })).then(function () {
       state.autoLiveBusy = false;
       state.autoLiveQuiet = false;
+      if (state.autoLiveForcePending) {
+        state.autoLiveForcePending = false;
+        autoLiveTick(true); /* 119/7307 */
+      }
     });
   }
   setInterval(function () { autoLiveTick(false); }, 4000);

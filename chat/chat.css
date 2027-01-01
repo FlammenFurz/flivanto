@@ -742,3 +742,25 @@ button.flvc-ava img{border-radius:50%}
  .flvc-btn.flvc-mic{width:54px;height:54px;min-width:54px}
  .flvc-msg-pill .flvc-voice-note{font-size:15px}
 }
+
+/* 119/7301-7310: WhatsApp-Gefuehl, eigenes Design.
+   Aufnahme-Leiste bleibt auch schmal einzeilig: Timer +
+   Verwerfen + gruener Mikro-Knopf sprengen die runde
+   Leiste nicht (Smiley/Anhang/Kamera treten dann zurueck,
+   sie erklaeren sich sonst ehrlich als nicht verfuegbar).
+   Lange Raum-Hinweise in der Pille max. 2 Zeilen statt
+   wachsender Leiste mit Scroll-Sprung. Datum-Pille Mitte
+   bleibt im Muster-Hintergrund lesbar und im Rahmen. */
+.flvc-voice-row:has(.flvc-voice-cancel:not([hidden])) .flvc-pill-act{display:none}
+.flvc-voice-row:has(.flvc-voice-cancel:not([hidden])) .flvc-voice-note{
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-voice-timer{white-space:nowrap;font-size:14px}
+.flvc-voice-cancel{min-height:48px;padding:8px 10px}
+.flvc-msg-pill .flvc-voice-note{display:-webkit-box;
+ -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.flvc-day{max-width:calc(100% - 24px);text-align:center}
+.flvc-voice-preview audio{min-width:120px}
+@media (max-width:380px){
+ .flvc-voice-timer{font-size:13px}
+ .flvc-voice-cancel{padding:8px 8px}
+}
