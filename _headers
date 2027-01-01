@@ -143,3 +143,12 @@
 /TESTS125.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
+/AUDIT126.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT127-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS126.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow

@@ -38,9 +38,11 @@ CREATE TABLE IF NOT EXISTS users (
   suspended_until TEXT, -- 117/7164 frisch im Schema (Alt-DB heilt Code)
   suspension_kind TEXT,
   deactivated_at TEXT,
-  is_main_admin INTEGER NOT NULL DEFAULT 0,
-  is_test_bot INTEGER NOT NULL DEFAULT 0, -- 110/6461: 50 Test-Bots erkennbar
-  admin_mode INTEGER NOT NULL DEFAULT 1,
+  is_main_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_main_admin IN (0,1)),
+  -- 127/8162: Flag strikt 0/1 (Alt-DB normalisiert Router selbst;
+  -- CHECK gilt fuer frische DB, Migration kann ihn nicht nachruesten).
+  is_test_bot INTEGER NOT NULL DEFAULT 0 CHECK(is_test_bot IN (0,1)), -- 110/6461: 50 Test-Bots erkennbar
+  admin_mode INTEGER NOT NULL DEFAULT 1 CHECK(admin_mode IN (0,1)),
   show_city INTEGER NOT NULL DEFAULT 0,
   show_distance INTEGER NOT NULL DEFAULT 0,
   visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','followers','private')),
@@ -127,14 +129,18 @@ CREATE TABLE IF NOT EXISTS likes (
   PRIMARY KEY (user_id, video_id)
 );
 
+-- 127/8168: Swipe strikt 0/1, nie Selbst-Swipe, Super-Like nur
+-- mit Like (Code schreibt nur so; frische DB, s. Migration).
 CREATE TABLE IF NOT EXISTS swipes (
   from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  liked INTEGER NOT NULL,
-  super_like INTEGER NOT NULL DEFAULT 0,
+  liked INTEGER NOT NULL CHECK(liked IN (0,1)),
+  super_like INTEGER NOT NULL DEFAULT 0 CHECK(super_like IN (0,1)),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT,
-  PRIMARY KEY (from_user_id, to_user_id)
+  PRIMARY KEY (from_user_id, to_user_id),
+  CHECK(from_user_id<>to_user_id),
+  CHECK(super_like=0 OR liked=1)
 );
 
 CREATE TABLE IF NOT EXISTS matches (
@@ -144,7 +150,10 @@ CREATE TABLE IF NOT EXISTS matches (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   unmatched_at TEXT,
   unmatched_by INTEGER,
-  UNIQUE (user_a_id, user_b_id)
+  UNIQUE (user_a_id, user_b_id),
+  -- 127/8168: kanonisch a<b (Code bindet min/max), sonst waere
+  -- dasselbe Paar verdreht ein zweites Match.
+  CHECK(user_a_id<user_b_id)
 );
 
 -- Chat nur nach gegenseitigem Match: match_id ist Pflicht, Empfaenger wird
@@ -154,13 +163,16 @@ CREATE TABLE IF NOT EXISTS messages (
   match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  body TEXT NOT NULL,
-  client_msg_id TEXT,
+  -- 127/8165: wie chatrooms-Ensure + Code-Limit (war im frischen
+  -- Schema unbegrenzt: 2000 Zeichen + Selbst-Nachricht gingen).
+  body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1000),
+  client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
   -- Design-Snapshot des Absenders beim Senden (Snapshot 22);
   -- NULL = Standard/Altbestand, wird nie nachtraeglich geaendert.
   bubble_design TEXT,
   read_at TEXT,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK(sender_id<>receiver_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client
   ON messages(sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL;
@@ -1159,3 +1171,31 @@ CREATE INDEX IF NOT EXISTS idx_chat_rooms_name_lower126
   ON chat_rooms(lower(trim(name)),id);
 CREATE INDEX IF NOT EXISTS idx_friend_voice_sender_deleted126
   ON friend_voice_messages(sender_id,deleted_at,id);
+
+-- Snapshot 127 (KI7, 8161-8170, Zielversion 2027.01.01-123):
+-- Kern nur Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
+-- Support/Admin/News. Text ist echt (Einzel friend_text_
+-- messages, Gruppe/Raum chat_room_messages, Match messages;
+-- loest die alte Voice-only-Notiz oben ab), Dating Swipe/
+-- Undo echt (swipes/matches, Undo loescht die Entscheidung).
+-- Keine Nutzer/Bots anlegen (50 Test-Bots seedet/loescht nur
+-- Haupt-Admin in der App: echt DB, bestaetigte .invalid-Mail,
+-- Zufallspasswort je Seed nur Hash, 🤖 erkennbar, Support-
+-- Meldung je Bot nur Haupt-Admin, nie Dating/Anruf). Wallet
+-- ohne Floor, alles bis 0, nie negativ. Admin versteckt in
+-- DB, Modus nur eigenes Konto MrFlammenfurz. Nur idempotente
+-- Indizes: Undo-letzte-Entscheidung, Wer-mag-mich-Ordnung,
+-- Text-Ungelesen Einzel/Match, Raum-Text ohne Geloeschte,
+-- Freund-Text-Absender (Vorschau/Bot-Cleanup).
+CREATE INDEX IF NOT EXISTS idx_swipes_undo127
+  ON swipes(from_user_id,COALESCE(updated_at,created_at) DESC,to_user_id DESC);
+CREATE INDEX IF NOT EXISTS idx_swipes_likes127
+  ON swipes(to_user_id,liked,super_like DESC,created_at DESC,from_user_id DESC);
+CREATE INDEX IF NOT EXISTS idx_friend_text_unread127
+  ON friend_text_messages(receiver_id,deleted_at,read_at,sender_id,id);
+CREATE INDEX IF NOT EXISTS idx_friend_text_sender127
+  ON friend_text_messages(sender_id,deleted_at,receiver_id,id);
+CREATE INDEX IF NOT EXISTS idx_messages_unread127
+  ON messages(receiver_id,read_at,match_id,id);
+CREATE INDEX IF NOT EXISTS idx_chat_room_messages_room_deleted127
+  ON chat_room_messages(room_id,deleted_at,id);
