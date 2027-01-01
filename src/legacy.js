@@ -1,3 +1,10 @@
+// Snapshot 118 / KI9 (7281-7290): ytshorts2/filterapp (auch
+// Segment) ehrlich 410 statt DB-503, Fehler ehrlich reason
+// (=Code)+retryable direkt im json-Helfer (410/Upload/Social-
+// aus retryable:false, temporaer 429/503 true, live/gifts/
+// effects bleibt echt). Kern unveraendert: Bots nie Dating/
+// erkennbar, Haupt-Admin nie Ban, Melder nie bestraft, kein
+// Suchtext/Koordinaten gespeichert.
 // Snapshot 117 / KI9 (7181-7190): YouTube/Filter-410 auch
 // ytmusic2/you-tube2/ytube2/youtubevideos/myyoutube/youtu.be/
 // youtube+music und ar-/skin-/camera-/kamera-/apply-filter/
@@ -305,7 +312,10 @@ function canonicalLiveGameType(raw){
 const availableLiveGames=()=>LIVE_GAME_ALLOWLIST.map(t=>canonicalLiveGameType(t)).filter(Boolean);
 const liveGamesError=()=>'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur '+availableLiveGames().map(t=>LIVE_GAMES[t].title).join(', ')+'.'; // Snapshot 59: ehrliche Liste aus Allowlist+Engine
 function responseHeaders(base,extraHeaders={}){const headers=new Headers(base);if(extraHeaders instanceof Headers){for(const [k,v] of extraHeaders.entries())headers.append(k,v)}else{for(const [k,v] of Object.entries(extraHeaders))headers.set(k,v)}return headers}
-function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'},extraHeaders)})}
+function json(data,status=200,extraHeaders={}){ // 118: ehrlich reason/retryable auch direkt; entfernt/aus = Retry hilft nie
+ if(data&&data.ok===false){const code=data.code||data.reason||({400:'invalid_request',401:'unauthorized',402:'payment_required',403:'forbidden',404:'not_found',405:'method_not_allowed',409:'conflict',410:'gone',413:'body_too_large',415:'unsupported_media_type',429:'rate_limited',503:'temporarily_unavailable'}[status]||'request_failed');
+  data={...data,code,reason:data.reason||code,retryable:typeof data.retryable==='boolean'?data.retryable:((status===429||status===408||status>=500)&&!/(?:_removed|_disabled|_not_activated|_not_enabled|_not_configured)$/.test(code))}}
+ return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'},extraHeaders)})}
 function html(body,status=200,extraHeaders={}){return new Response(body,{status,headers:responseHeaders({'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'},extraHeaders)})}
 async function sha256(text){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function randomToken(){const a=new Uint8Array(32);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -5736,10 +5746,10 @@ async function handleApiRequest(context){
  // ehrliche Antwort auch ohne DB/Session kommt; echte Routen
  // (live/*, games-Engine ueber Live, studio, shop/catalog|
  // purchase, dating/location, support/*, admin/*) unberuehrt.
- if(/^(filters?|effekte?|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111)
+ if(/^(filters?|filterapp|effektapp|beautyapp|effekte?|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111) // 118: filterapp
    ||/^(?:live|youtube|create|studio|profile|dating|chat|games?)\/(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|filters?|effekte?|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
-   ||gone111.split('/').some(seg=>/^(?:filters?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|effekte?|vorlagen?|templates?|stickers?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*$/.test(seg))) // 117/116: Filter-Segment ueberall (me/video), ar/beauty 410 (live/gifts/effects bleibt echt)
+   ||gone111.split('/').some(seg=>/^(?:filters?|filterapp|effektapp|beautyapp|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|effekte?|vorlagen?|templates?|stickers?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*$/.test(seg))) // 118 filterapp-Segment // 117/116 (live/gifts/effects bleibt echt)
   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
@@ -5766,8 +5776,8 @@ async function handleApiRequest(context){
  // 410 vor Auth/CSRF/DB statt 404/voice_only (Filter/Vorlagen
  // oben schon youtube_templates_removed).
  if(/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(\/|$|[-_.+])/.test(gone111)
-   ||/^(ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be)\d*(\/|$|[-_.+])/.test(gone111)
-   ||gone111.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos)\d*$/.test(seg))) // 117/116: ytmusic2/you-tube2/myyoutube/youtu.be/Segment ehrlich 410
+   ||/^(ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be|ytshorts|yt-shorts)\d*(\/|$|[-_.+])/.test(gone111) // 118: ytshorts2
+   ||gone111.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos|ytshorts)\d*$/.test(seg))) // 118 ytshorts-Segment // 117/116
   return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
  // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
  // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).

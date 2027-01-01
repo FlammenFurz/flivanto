@@ -1,3 +1,26 @@
+// Snapshot 118 (KI4, Aufgaben 7231-7240):
+// Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
+// Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
+// werfbar, Werfen-Pflicht (wer kann und nicht wirft oder die
+// 10 s verstreichen laesst: Blitz, eigene Figur ins Haus),
+// 10-s-System-Auto per tick/runBots/verspaeteter Aktion,
+// anderer erst nach Zug-/Animationsende, Bots klar
+// gekennzeichnet, versteckte Karten/Antworten nie in Views.
+// Repariert: (1) Quiz-Bot-Antworten in runBots/quizAdvance,
+// Quiz-Aufloesungs-Ergebnisse (Reveal/Host-Finish/Altbestand)
+// und takeoverSeat/seatToBot-Ergebnisse trugen kein
+// is_bot/bot_label - ein Bot war dort nur am Namen/is_ai
+// erkennbar, anders als View/Ranking/Winner/runBots sonst.
+// (2) runBots ignorierte die maxMoves-Kappe im Live-Kontext:
+// Kappe 0/kaputt (0/-1/'1'/true/null/NaN) fuehrte trotzdem
+// den Mensch-System-Timeout aus und mutierte den Zustand -
+// Kappe wird jetzt vor dem Live-Zweig geprueft. (3) Quiz-
+// History aus Altbestand konnte eine Aufloesung derselben
+// Frage aus einer Vorrunde enthalten und verriet in der
+// View die richtige Antwort der laufenden Frage - solche
+// Eintraege fallen jetzt in Normalize raus. Regeln sonst
+// wie Snapshot 117.
+//
 // Snapshot 117 (KI4, Aufgaben 7131-7140):
 // Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
 // Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
@@ -3556,6 +3579,7 @@ function quizReveal(st, now, awards, reason) {
       st.streaks[p.seat] = 0;
     }
     return { seat: p.seat, name: playerName(p), is_ai: !!p.is_ai,
+      is_bot: !!p.is_ai, bot_label: botLabel(p), // Snapshot 118
       is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot),
       answered: !!a, choice: a ? a.choice : null, correct, points,
       elapsed_ms: a ? a.elapsed_ms : null,
@@ -3674,6 +3698,7 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
         quizSubmit(st, p.seat, plan.choice, elapsed, now);
         // Wahl bleibt bis zur Aufloesung geheim (kein choice hier).
         moves.push({ seat: p.seat, name: playerName(p),
+          is_ai: true, is_bot: true, bot_label: botLabel(p), // 118
           action: 'answer', answered: true, round: st.round });
         changed = true; submitted = true;
       }
@@ -3715,9 +3740,14 @@ function quizSanitizeReveal(raw, seats) {
       const answered = !!r.answered && Number.isInteger(r.choice)
         && r.choice >= 0 && r.choice < QUIZ.options;
       const correct = answered && r.choice === raw.correct_index;
-      return { seat: String(r.seat),
-        name: cleanPlayerName(r.name), // Snapshot 93: kein Bidi/Steuerzeichen
-        is_ai: !!r.is_ai, is_test_bot: !r.is_ai && testBotFlag(r.is_test_bot), answered,
+      const name = cleanPlayerName(r.name); // Snapshot 93: kein Bidi
+      return { seat: String(r.seat), name,
+        // Snapshot 118: historische Identitaet (is_ai wie
+        // gespeichert, Sitz kann spaeter uebernommen sein),
+        // aber immer mit is_bot/bot_label gekennzeichnet.
+        is_ai: !!r.is_ai, is_bot: !!r.is_ai,
+        bot_label: r.is_ai ? `🤖 ${name || 'Bot'} (KI)` : null,
+        is_test_bot: !r.is_ai && testBotFlag(r.is_test_bot), answered,
         choice: answered ? r.choice : null,
         correct,
         points: correct && Number.isInteger(r.points)
@@ -3958,7 +3988,11 @@ function quizNormalize(st) {
   // (oder einer spaeteren) Runde enthalten - Altbestand mit
   // round >= aktueller Runde verriet sonst in der View die
   // richtige Antwort der laufenden Frage.
-  st.history = st.history.filter((h) => h.round < st.round);
+  // Snapshot 118: auch keine Vorrunden-Aufloesung derselben
+  // Frage (Altbestand/gefaelscht) - sie verriete die richtige
+  // Antwort der laufenden Frage in der View-History.
+  st.history = st.history.filter((h) => h.round < st.round
+    && h.question !== q.text);
   st.question = { text: q.text, question: q.text,
     category: typeof q.category === 'string' ? q.category.slice(0, 40) : 'Allgemein',
     difficulty: ['leicht', 'mittel', 'schwer'].includes(q.difficulty)
@@ -5870,7 +5904,9 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
           results: st.players.map((pl) => {
             const a = st.quiz_answers?.[pl.seat] || null;
             return { seat: pl.seat, name: playerName(pl),
-              is_ai: !!pl.is_ai, is_test_bot: !pl.is_ai && testBotFlag(pl.is_test_bot), answered: !!a,
+              is_ai: !!pl.is_ai, is_bot: !!pl.is_ai, // Snapshot 118
+              bot_label: botLabel(pl),
+              is_test_bot: !pl.is_ai && testBotFlag(pl.is_test_bot), answered: !!a,
               choice: a ? a.choice : null,
               correct: !!a && a.choice === correctIndex, points: 0,
               elapsed_ms: a ? a.elapsed_ms : null,
@@ -8317,13 +8353,6 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     if (st.game_over) takePendingAwards(st, awards);
     return { moves, awards, status: st.game_over ? 'ended' : null };
   }
-  if (isLiveGameContext(st)) { // 112: Live nur Host+Gaeste, keine Bots
-    if (isLudo(st) && ludoTurnExpired(st)) {
-      const out = ludoTimeoutAdvance(st, awards, 1, strength);
-      moves.push(...out.moves);
-    }
-    return { moves, awards, status: st.game_over ? 'ended' : null };
-  }
   // Snapshot 70 (KI4): Kappe vor dem Quiz-Zweig - maxMoves=0
   // darf auch im Quiz nichts bewegen (vorher lief die ganze
   // Bot-Partie trotz Kappe 0 durch).
@@ -8331,10 +8360,19 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
   // still zu 60 - Bots zogen weit ueber die verlangte Kappe.
   // Wie quizAdvance-Budget: nur echte Zahl zaehlt, Infinity
   // wird hart auf 500 gekappt (Snapshot 69), sonst 0 Zuege.
+  // Snapshot 118: Kappe auch vor dem Live-Zweig - Kappe 0/
+  // kaputt fuehrte dort trotzdem den System-Timeout aus.
   const cap = maxMoves === Infinity ? 500
     : (Number.isFinite(maxMoves)
       ? Math.max(0, Math.min(500, Math.floor(maxMoves))) : 0);
   if (cap === 0) return { moves, awards, status: null };
+  if (isLiveGameContext(st)) { // 112: Live nur Host+Gaeste, keine Bots
+    if (isLudo(st) && ludoTurnExpired(st)) {
+      const out = ludoTimeoutAdvance(st, awards, 1, strength);
+      moves.push(...out.moves);
+    }
+    return { moves, awards, status: st.game_over ? 'ended' : null };
+  }
   if (st.phase === 'waiting' || st.phase === 'lobby') {
     return { moves, awards, status: null }; // Snapshot 71: Lobby bleibt Lobby
   }
@@ -8358,6 +8396,7 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     && !st.players[st.turn]?.is_ai) {
     moves.push({ seat: st.players[st.turn]?.seat ?? null,
       name: playerName(st.players[st.turn]), action: 'tick',
+      is_ai: false, is_bot: false, bot_label: null, // 118
       deadline_initialized: true, timeout: false,
       turn_started_at: st.turn_started_at,
       turn_deadline_at: st.turn_deadline_at,
@@ -8535,7 +8574,9 @@ export function takeoverSeat(st, seat, user) {
   }
   if (isLudo(st) || isKniffel(st)) normalizeLastRolls(st); // Wuerfel-Name = neuer Spieler
   st.message = `${target.display_name} hat den Platz von ${replaced} übernommen`;
-  return { seat: target.seat, replaced_bot: replaced };
+  return { seat: target.seat, replaced_bot: replaced,
+    replaced_bot_label: `🤖 ${replaced} (KI)`, // Snapshot 118
+    is_ai: false, is_bot: false, bot_label: null };
 }
 export function seatToBot(st, seat) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
@@ -8566,7 +8607,9 @@ export function seatToBot(st, seat) {
   }
   if (isLudo(st) || isKniffel(st)) normalizeLastRolls(st); // Wuerfel-Name = Bot
   st.message = `${botName} (KI) spielt für ${replaced} weiter`;
-  return { seat: target.seat, bot_name: botName };
+  return { seat: target.seat, bot_name: botName,
+    is_ai: true, is_bot: true, // Snapshot 118
+    bot_label: `🤖 ${botName} (KI)` };
 }
 
 // ---------- Spiele-Chat-Voice (Snapshot 89, KI4) ----------

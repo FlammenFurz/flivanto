@@ -20,6 +20,20 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 118 (KI7, 7261-7270), Version 2027.01.01-114:
+// Dating-Anruf meldet ehrlich STUN (wie Live/Chat-Frontend,
+// oeffentliche STUN-Server, kein Secret) + weiter kein TURN
+// (turn_available:false). Bot-Liste erzwingt 🤖, Seed-ID-
+// Fallback per DB-Username (Batch-Meta kann fehlen), Support-
+// Meldung mit echter App-Version. Premium-Felder ehrlich:
+// Extras per Coins/Diamanten im Shop kaufbar, Echtgeld aus
+// (premium_real_money_purchase_enabled:false statt pauschal
+// premium_purchase_enabled:false). Auto-Status Snapshot 118.
+// 50 Bots echt DB/bestaetigt .invalid/Zufallspasswort je Seed
+// nur Hash+einmal Antwort, Support je Bot, nur Haupt-Admin
+// seed/loeschbar, nie Dating, Chatliste chatrooms.js,
+// Wallet alles bis 0 nie negativ, Admin versteckt Modus DB,
+// Registrierung ehrlich. Migration 7201-7300 nur Datei.
 // Snapshot 117 (KI7, 7161-7170), Version 2027.01.01-113:
 // Auto-Status zaehlt nur exakte TestBot1..50 (Name+Mail-
 // Nummer gleich, 🤖/18+/user/bestaetigt/nicht gesperrt/
@@ -326,7 +340,16 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-113'; // 117/7168, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-114'; // 118/7268, Health+Status (Name historisch)
+// 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
+// kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
+// symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
+const DATING_ICE_SERVERS_118 = [{ urls: ['stun:stun.cloudflare.com:3478',
+  'stun:stun.l.google.com:19302'] }];
+const datingWebrtc118 = () => ({ signaling_only: true,
+  turn_available: false, stun_available: true,
+  ice_servers: DATING_ICE_SERVERS_118,
+  note: 'STUN ist da, aber kein TURN-Server: Anruf geht als direkte Verbindung und kann in manchen Netzen (symmetrisches NAT/Firewall) scheitern.' });
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -2978,7 +3001,13 @@ function walletView(w, user) {
     diamonds_eur: Math.round(diamondsEur * 100) / 100,
     total_eur: totalEur,
     real_money_topup_enabled: false, // honest until PayPal/Stripe connected
-    premium_purchase_enabled: false,
+    // 118/7267: Premium-Extras sind im Shop per Coins/Diamanten
+    // kaufbar (legacy Shop), nur Echtgeld geht nicht - pauschal
+    // false war falsch (Audit117 P2).
+    premium_purchase_enabled: true,
+    premium_extras_purchase_enabled: true,
+    premium_purchase_currency: 'coins_or_diamonds',
+    premium_real_money_purchase_enabled: false,
     premium_extras_only: true, premium_required_for_basic: false, // 92/4667
   };
 }
@@ -4729,16 +4758,15 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
          VALUES(${cols.map((_, i) => '?' + (i + 1)).join(',')})`,
         matchId, user.id, gate.other_id, kind, body.call_id, payload, media,
         ...extra.map((c) => c.value));
-      // 115/6964 ehrlich: nur Signalisierung, KEIN TURN/STUN
-      // vom Server - direkte WebRTC-Verbindung kann in
-      // manchen Netzen (symmetrisches NAT/Firewall) scheitern.
+      // 118/7264 ehrlich: Signalisierung + STUN (wie Live),
+      // KEIN TURN - direkte Verbindung kann in manchen Netzen
+      // (symmetrisches NAT/Firewall) scheitern.
       return json(201, { ok: true, id: r.meta?.last_row_id, match_id: matchId,
         kind, call_id: body.call_id, media,
         media_defaulted: !(mediaBody || mediaPayload),
-        turn_available: false, ice_servers: [],
-        webrtc: { signaling_only: true, turn_available: false,
-          stun_available: false, ice_servers: [],
-          note: 'Kein TURN-Server: Anruf geht nur als direkte Verbindung und kann in manchen Netzen scheitern.' } });
+        turn_available: false, stun_available: true,
+        ice_servers: DATING_ICE_SERVERS_118,
+        webrtc: datingWebrtc118() });
     }
     if (action === 'call/signals' && method === 'GET') {
       if (!(await rateOk(env, user, `dating-call-poll:${user.id}`, 180, 60)))
@@ -4760,10 +4788,9 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       const nm = notModified(etag); if (nm) return nm;
       return json(200, { ok: true, match_id: matchId, other: gate.other,
         etag, has_more: rows.length > 100,
-        turn_available: false, ice_servers: [],
-        webrtc: { signaling_only: true, turn_available: false,
-          stun_available: false, ice_servers: [],
-          note: 'Kein TURN-Server: Anruf geht nur als direkte Verbindung und kann in manchen Netzen scheitern.' },
+        turn_available: false, stun_available: true,
+        ice_servers: DATING_ICE_SERVERS_118, // 118/7264
+        webrtc: datingWebrtc118(),
         next_after_id: page.length ? page[page.length - 1].id : after,
         signals: page.map((r) => { let pl = null;
           try { pl = r.payload ? JSON.parse(r.payload) : null; }
@@ -5048,6 +5075,28 @@ async function seedTestBots(env, actor, body) {
     b.id = existingByName.get(b.username.toLowerCase())
       || userResults[i]?.meta?.last_row_id;
   });
+  // 118/7265: Batch-Meta (last_row_id) kann fehlen (D1-Shim) -
+  // ID dann echt aus der DB per exaktem Username+Bot-Mail holen,
+  // statt mit undefined weiterzumachen (Sessions/Profil/Support
+  // liefen sonst ins Leere und der Seed meldete falsch 503).
+  if (specs.some((b) => !Number.isSafeInteger(b.id))) {
+    const idRows = await all(env,
+      `SELECT id,username,email,is_test_bot FROM users
+       WHERE lower(username) IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+      ...specs.map((b) => b.username.toLowerCase())).catch(() => []);
+    for (const b of specs) {
+      if (Number.isSafeInteger(b.id)) continue;
+      const r = idRows.find((x) =>
+        String(x.username || '').toLowerCase() === b.username.toLowerCase()
+        && String(x.email || '').trim().toLowerCase() === b.email
+        && strictFlag(x.is_test_bot));
+      if (r) b.id = r.id;
+    }
+  }
+  if (specs.some((b) => !Number.isSafeInteger(b.id)))
+    return fail(503, 'test_bots_incomplete',
+      'Test-Bots konnten in der Datenbank nicht bestätigt werden. Bitte erneut seeden (dabei gibt es neue Zufallspasswörter).',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
   // 115/6965 Rotation vollstaendig: alle alten Bot-Sessions
   // loeschen (auch Sessions aus der Zeit des alten, aus dem
   // Code ableitbaren Passworts). Scheitert das, ehrlich 503
@@ -5125,7 +5174,7 @@ async function seedTestBots(env, actor, body) {
   const missing = specs.filter((b) => !reportByUser.has(b.n));
   const reportResults = await runBatch(missing.map((b) => env.DB.prepare(
     `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
-     VALUES(?1,'bug',?2,?3,'test-bot','bot','open',?4)`)
+     VALUES(?1,'bug',?2,?3,'2027.01.01-114','bot','open',?4) /* 118/7265 echte Version */`)
     .bind(b.id, `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`,
       `Hallo, ich bin Test-Bot ${b.n} (ausgedachte E-Mail ${b.email}, bestätigt). ` +
       'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
@@ -5214,7 +5263,11 @@ async function listTestBots(env, actor) {
     && String(r.email || '').trim().toLowerCase()
       === `${String(r.username).toLowerCase()}@${TEST_BOT_DOMAIN}`) // 117/7165 exakt
     .map((r) => ({ id: r.id, username: r.username,
-      display_name: r.display_name, email: r.email,
+      // 118/7265: 🤖 auch in der Admin-Liste erzwingen (umbenannter
+      // Bot bleibt erkennbar, wie publicUser/safeDisplayName).
+      display_name: String(r.display_name || '').startsWith('🤖')
+        ? r.display_name : '🤖 ' + String(r.display_name || r.username || 'Test-Bot'),
+      email: r.email,
       email_verified: presentTs(r.email_verified_at),
       is_test_bot: true, bug_reports: Number(r.reports) || 0 }));
   // 115/6965: Liste gibt nie Passwoerter heraus (nur Hash in
@@ -5315,7 +5368,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 117, db: false, counts: null, test_bots_ready: false,
+    snapshot: 118, db: false, counts: null, test_bots_ready: false, // 118/7268
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -5524,7 +5577,10 @@ export async function handleRequest(req, env) {
         age_min: 18, age_max: 120, multi_device: true,
         // Nur wirklich startbare Spiele (Allowlist + Engine).
         games: availableGameTypes(),
-        real_money_topup_enabled: false, premium_purchase_enabled: false,
+        real_money_topup_enabled: false,
+        premium_purchase_enabled: true, // 118/7267 Extras per Coins/Diamanten
+        premium_extras_purchase_enabled: true,
+        premium_real_money_purchase_enabled: false,
         // 90/4464: Premium ehrlich nur Extras, Basis bleibt gratis.
         premium_extras_only: true, premium_required_for_basic: false,
         upload_enabled: false, // ehrlich: kein Video-Upload
@@ -5597,9 +5653,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         || /^\/api\/wallet\/(topup|top-up|aufladen|buy|kaufen|payment|bezahlen|purchase|premium|subscription|abo|vip|pro|plus|membership|mitgliedschaft|paywall|upgrade|stripe|paypal|klarna)(\/|$|[-_.])/.test(path)) {
       if (method === 'GET' && (/^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|kaufen|topup|top-up|aufladen|buy-coins|buy-diamonds|upgrade|stripe|paypal|klarna|credits?|guthaben)s?([-/_](status|info))?$/.test(path) || /^\/api\/me\/(premium|upgrade|abo|vip)([-/_](status|info))?$/.test(path))) // 102/5666
         return json(200, { ok: true, premium_extras_only: true,
-          premium_required_for_basic: false, premium_purchase_enabled: false,
+          premium_required_for_basic: false,
+          premium_purchase_enabled: true, // 118/7267 Shop per Coins/Diamanten
+          premium_extras_purchase_enabled: true,
+          premium_purchase_currency: 'coins_or_diamonds',
+          premium_real_money_purchase_enabled: false,
           real_money_topup_enabled: false,
-          message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
+          message: 'Premium ist nur ein Extra: im Shop per Coins/Diamanten kaufbar, per Echtgeld noch nicht. Die Basis bleibt gratis.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false }, { allow: 'GET, POST' });
       return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen|payment|bezahlen|purchase|zahlung|stripe|paypal|klarna|sepa|kreditkarte|credit|guthaben/.test(path) // 102/5666

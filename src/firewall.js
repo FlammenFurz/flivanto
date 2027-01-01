@@ -1,3 +1,14 @@
+// Flivanto eigene Firewall (Snapshot 118, KI8, 7271-7280,
+// Version 2027.01.01-114): SQLi auch OR EXISTS/IN(SELECT/
+// (1=1)/TRUE--/LIKE/BETWEEN/NOT-Vergleich + MySQL-Conditional-
+// Comment /*!50000UNION*/ + %u-Traversal, SSRF auch flache
+// Komposita (downloadlink/redirecturl/callbackurl/imageurl/
+// zieladresse/weiterleitung) + nackte Dezimal-/Hex-IP
+// (2130706433/0x7f000001) + *.local.gd, Scanner auch
+// credentials/secrets/service-account.json, passwd.txt,
+// id_rsa.pub, Auto-Live-Polling auch GET wallet/transactions.
+// Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine
+// rohe IP (nur Hash), ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 117, KI8, 7171-7180):
 // SSRF-URL-Felder auch video/media/datei/bild/foto/audio/
 // stream/file/attachment/webadresse (privates Ziel im
@@ -162,8 +173,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '117.1'; // 117/7171-7180 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-113'; // 117/7171
+export const FIREWALL_VERSION = '118.1'; // 118/7271-7280 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-114'; // 118/7271
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -225,6 +236,9 @@ const SCANNER_SEGMENTS = new Set([
   'config.json', 'composer.lock', 'id-rsa', 'shell', 'cmd', 'eval', // 115/6972
   'id-ed25519', 'id_ed25519', 'id-ecdsa', 'id_ecdsa',
   'authorized-keys', 'authorized_keys', '.npmrc', '.pypirc', // 116/7078
+  'credentials.json', 'secrets.json', 'secret.json', 'passwd.txt',
+  'shadow.txt', 'service-account.json', '.envrc', 'aws-credentials',
+  'id_rsa.pub', 'id_ed25519.pub', 'id_ecdsa.pub', // 118/7275
 ]);
 const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx)$/i; // 109, 114/6878, 116/7078 Secrets/DB-Dateien
 const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid)/i; // 112/6671
@@ -254,6 +268,13 @@ const PATTERNS = [
   ['sqli', /\b(or|and)\s+1\s*=\s*1\s*(--|#|\/\*)/i],
   ['sqli', /\b(information_schema|pg_catalog|xp_cmdshell|load_file\s*\(|into\s+(out|dump)file)\b/i],
   ['sqli', /['"]\s*(and|or)\s+\(?\s*select\b/i], // 110/6476 Subselect
+  ['sqli', /['"]\s*(or|and)\s+(not\s+)?exists\s*\(\s*select\b|\b(or|and)\s+exists\s*\(\s*select\b/i], // 118/7271 OR EXISTS(SELECT
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+in\s*\(\s*select\b/i], // 118/7271 OR 1 IN (SELECT
+  ['sqli', /['"]\s*(or|and)\s*\(\s*['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 118/7271 OR (1=1)
+  ['sqli', /['"]\s*(or|and)\s+(true|false)\s*(--|#|;|$)/i], // 118/7271 OR TRUE--
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w%]+['"]?\s+like\s+['"]/i], // 118/7271 OR 'a' LIKE 'a
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+between\s+['"]?[\w]+/i], // 118/7271 OR 2 BETWEEN 1 AND 3
+  ['sqli', /['"]\s*(or|and)\s+not\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)/i], // 118/7271 OR NOT 1=2
   ['sqli', /\b(extractvalue|updatexml|xmltype)\s*\(/i], // 110/6476
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 111/6572 ' OR 2>1-- / 'a'<'b
   ['sqli', /\b(sleep|benchmark|pg_sleep)\s*\(|\bwaitfor\s+delay\b/i], // 111 WAITFOR DELAY ohne Klammer
@@ -307,7 +328,14 @@ const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
   .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
   .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
   .replace(/(\D)\d+(?=_|$)/g, '$1'); // 109 url0/redirect1
-const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k));
+const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k))
+  // 118/7272: flache Komposita ohne Trenner/CamelCase
+  // (downloadlink/redirecturl/callbackurl/imageurl/
+  // zieladresse gingen durch, download_link war geblockt).
+  || (() => { const f = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+       return (/(url|uri|link|adresse)$/.test(f) && f.length > 7)
+         || ['weiterleitung', 'umleitung', 'rueckleitung',
+             'rückleitung', 'ziel'].includes(f); })();
 // 107/6173: Ziel-URL pruefen, auch protokoll-relativ (//host,
 // /\\host) und nackte IP/localhost ohne Schema - Handler, die
 // das gegen die eigene Origin aufloesen, landeten sonst intern.
@@ -322,6 +350,10 @@ function inspectUrlValue(cur) {
   // fiel in den URL-Parse-Fehler und ging durch - nur die
   // https://-Form war geblockt. Host-foermig = mit Schema
   // pruefen; normaler Text mit Leerzeichen bleibt Text.
+  // 118/7272: nackte Dezimal-/Hex-IP ohne Schema/Punkte
+  // (2130706433/0x7f000001 = 127.0.0.1, URL-Parser normalisiert).
+  else if (/^(0x[0-9a-f]+|\d{7,10})([:\/?#]|$)/i.test(v))
+    candidate = 'https://' + v;
   else if (/^(localhost|\[[0-9a-fA-F:]+\])([:\/?#]|$)/i.test(v)
       || /^[a-z0-9-]+(\.[a-z0-9-]+)+([:\/?#]|$)/i.test(v)
       || /^\d{1,3}(\.\d{1,3}){3}([:\/?#]|$)/.test(v))
@@ -519,7 +551,7 @@ export function classifyRoute(method, path) {
           // Shop-/Block-Stand pollt die App selbst - IP-Bann
           // Fremder darf das eingeloggte Auto-Live nicht
           // abwuergen (User-Limit 900 bleibt die Bremse).
-          'me', 'me/profile', 'me/stats', 'wallet', 'feed',
+          'me', 'me/profile', 'me/stats', 'wallet', 'wallet/transactions', 'feed', // 118/7278
           'profiles', 'home', 'dating/likes', 'dating/matches',
           'gifts/received', 'shop/catalog', 'me/blocks',
           'me/subscriptions'].includes(p)
@@ -590,7 +622,14 @@ export function inspectText(value) {
     const variants = [text, decoded, decodeEntities(decoded),
       decodeEntities(decoded).normalize('NFKC'), // 111/6571 Fullwidth-Script/UNION/Slash
       decodeEntities(decoded).replace(/\/\*[\s\S]*?\*\//g, ' ')
-        .replace(/[\t\n\r]/g, '')];
+        .replace(/[\t\n\r]/g, ''),
+      // 118/7271: MySQL-Conditional-Comment auspacken
+      // (/*!50000UNION*/ SELECT) + altes %uXXXX (%u2215 = /).
+      decodeEntities(decoded)
+        .replace(/\/\*!\d*([\s\S]*?)\*\//g, ' $1 ')
+        .replace(/%u([0-9a-f]{4})/gi, (m, h) =>
+          String.fromCharCode(parseInt(h, 16)))
+        .replace(/[\u2215\u2044\u2571\u29f5]/g, '/')]; // %u2215/∕ = Slash
     for (const [category, re] of PATTERNS) {
       for (const v of variants) if (re.test(v)) return category;
     }
@@ -612,7 +651,8 @@ function isPrivateHost(hostname) {
     || h === 'localtest.me' || h.endsWith('.localtest.me')
     || h === 'traefik.me' || h.endsWith('.traefik.me')
     || h === 'localho.st' || h.endsWith('.localho.st') // 117/7176
-    || h === 'vcap.me' || h.endsWith('.vcap.me')) return true;
+    || h === 'vcap.me' || h.endsWith('.vcap.me')
+    || h === 'local.gd' || h.endsWith('.local.gd')) return true; // 118/7272
   { const labels = h.split(/[.-]/);
     for (let i = 0; i + 3 < labels.length; i++) {
       const q = labels.slice(i, i + 4);

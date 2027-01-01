@@ -1,3 +1,12 @@
+// Snapshot 118 (KI7, 7261-7263), Version 2027.01.01-114:
+// Bot-Flag wie app/SQL ('1'/'true' zaehlt, 🤖 erzwingen -
+// Text-Flag-Bots waren ohne Roboter sichtbar), WhatsApp-
+// Liste: Dating-Kandidaten-Deckel ehrlich (kein Fake-
+// has_more bei >500 Matches), ETag inkl. offset/type/
+// next_offset (leere Seite != andere Seite), stabile
+// Sortierung (Typ+ID als Tiebreak). Dating-Eintrag meldet
+// STUN wie Live/Chat, TURN weiter ehrlich false. Bots nie
+// Dating, Voice-only, Anruf nur Match.
 // Snapshot 117 (KI7, 7161-7163), Version 2027.01.01-113:
 // WhatsApp-Chatliste: Dating-Gate VOR dem Limit (Kandidaten
 // bis 500, gueltige sammeln - ein Match ohne Gate verdraengt
@@ -608,7 +617,11 @@ const posInt = v => {
 // Snapshot 70 (2456): 'TRUE'/'True' aus Alt-/Hand-Daten zählt wie
 // 'true' – sonst war ein Konto für sich selbst aktiv (requireAdult),
 // für alle anderen aber unsichtbar (eligibleSql), oder umgekehrt.
-const strictBot104 = v => v === 1 || v === true; // 104: nur echtes Flag
+// 118/7262: wie strictFlag/app/SQL - auch Text '1'/'true' ist ein
+// Bot (Alt-DB), sonst fehlte 🤖 und is_test_bot meldete falsch
+// false, obwohl SQL ihn schon als Bot ausschloss (Dating).
+const strictBot104 = v => v === 1 || v === true || v === '1' ||
+  (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 const strictFlag = v => v === 1 || v === true || v === '1' ||
   (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 function clampLimit(v, def, max) {
@@ -3073,7 +3086,10 @@ const roomVoiceView = (r, meId) => ({
   id: r.id, kind: 'voice', room_id: r.room_id,
   sender_id: r.sender_id, mine: r.sender_id === meId,
   sender: { id: r.sender_id, username: safeUsername(r.sender_username || null),
-    display_name: safeDisplayName(r.sender_display_name, r.sender_username),
+    // 118/7262: Bot-Absender immer 🤖-erkennbar (auch umbenannt).
+    display_name: strictBot104(r.sender_is_test_bot)
+      ? '🤖 ' + String(safeDisplayName(r.sender_display_name, r.sender_username) || r.sender_username || 'Test-Bot').replace(/^🤖\s*/, '')
+      : safeDisplayName(r.sender_display_name, r.sender_username),
     avatar_url: safeAvatarUrl(r.sender_avatar_url, r.sender_username),
     is_test_bot: strictBot104(r.sender_is_test_bot) },
   is_test_bot: strictBot104(r.sender_is_test_bot),
@@ -3124,7 +3140,10 @@ const friendVoiceView = (r, meId) => ({
   sender_id: r.sender_id, receiver_id: r.receiver_id,
   mine: r.sender_id === meId,
   sender: { id: r.sender_id, username: safeUsername(r.sender_username || null),
-    display_name: safeDisplayName(r.sender_display_name, r.sender_username),
+    // 118/7262: Bot-Absender immer 🤖-erkennbar (auch umbenannt).
+    display_name: strictBot104(r.sender_is_test_bot)
+      ? '🤖 ' + String(safeDisplayName(r.sender_display_name, r.sender_username) || r.sender_username || 'Test-Bot').replace(/^🤖\s*/, '')
+      : safeDisplayName(r.sender_display_name, r.sender_username),
     avatar_url: safeAvatarUrl(r.sender_avatar_url, r.sender_username),
     is_test_bot: strictBot104(r.sender_is_test_bot) },
   is_test_bot: strictBot104(r.sender_is_test_bot),
@@ -3881,7 +3900,9 @@ async function handleChatRoomsInner(request, env, path) {
           .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
             // 117/7161: Gate erst nach SQL - Kandidaten holen,
             // gueltige bis fetchN+1 sammeln statt Limit vorher.
+            // 118/7261: Deckel als Variable (s. has_more unten).
             Math.max(fetchN + 1, 501)).all();
+        const datingCap118 = Math.max(fetchN + 1, 501);
         let datingKept = 0;
         for (const r of (results || [])) {
           if (datingKept > fetchN) { hasMore = true; break; }
@@ -3901,17 +3922,30 @@ async function handleChatRoomsInner(request, env, path) {
             unread_count: waUnread(r), voice_only: true,
             voice_url: `/api/chat-rooms/match-voice?match_id=${r.match_id}`,
             call_available: true, call_media: ['audio', 'video'],
-            turn_available: false, ice_servers: [], // 115 ehrlich kein TURN
+            // 118/7263: STUN wie Live/Chat-Frontend, TURN ehrlich aus.
+            turn_available: false, stun_available: true,
+            ice_servers: [{ urls: ['stun:stun.cloudflare.com:3478',
+              'stun:stun.l.google.com:19302'] }],
             call_signal_url: `/api/matches/${r.match_id}/call/signal`,
             call_signals_url: `/api/matches/${r.match_id}/call/signals` });
         }
         if (datingKept > fetchN) hasMore = true;
-        else if ((results || []).length >= 501 && datingKept <= fetchN)
+        // 118/7261: nur wenn der Deckel echt erreicht wurde UND
+        // noch nicht fetchN+1 Gueltige da sind - bei >500 Matches
+        // und grosser Seite meldete >=501 sonst Fake-has_more
+        // (next_offset lief endlos auf leere Seiten).
+        else if ((results || []).length >= datingCap118
+            && datingKept <= fetchN)
           hasMore = true; // Kandidaten-Deckel: Rest ehrlich melden
       }
+      // 118/7261: stabile Reihenfolge auch bei gleicher Zeit/ohne
+      // Voice (leere Chats) - sonst sprang die Liste je Poll und
+      // Offset-Seiten konnten Eintraege doppelt/nie zeigen.
       chats.sort((a, b) =>
         String(b.last_at || '').localeCompare(String(a.last_at || ''))
-        || ((b.last_voice?.id || 0) - (a.last_voice?.id || 0)));
+        || ((b.last_voice?.id || 0) - (a.last_voice?.id || 0))
+        || String(a.type).localeCompare(String(b.type))
+        || ((b.id || 0) - (a.id || 0)));
       // 116/7062: unread_total echt ueber ALLE Chats, nicht nur
       // die Seite (limit=1 meldete 3 statt 5). Drei Count-Queries
       // mit denselben Sichtbarkeits-Regeln wie die Liste.
@@ -4033,8 +4067,12 @@ async function handleChatRoomsInner(request, env, path) {
       const unreadTotal = out.unread_total; // 116 echt, nicht nur Seite
       // 116/7062: ETag ueber die ganze Antwort - Beschreibung/
       // Mitglieder/Avatar/Name aendern ihn (Polling nie stale).
+      // 118/7261: offset/type/next_offset in den ETag - eine leere
+      // Seite bei offset=100 ist nicht dieselbe Antwort wie offset=0
+      // (304 haette die falsche Seite bestaetigt).
       const etag = '"' + (await sha256(JSON.stringify(
-        [out.chats, out.has_more, unreadTotal]))).slice(0, 32) + '"';
+        [out.chats, out.has_more, out.next_offset, unreadTotal,
+         offset, typeFilter || 'all', limit]))).slice(0, 32) + '"';
       const inm = (request.headers.get('if-none-match') || '')
         .split(',').map(x => x.trim());
       if (inm.includes(etag) || inm.includes('*'))
