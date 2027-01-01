@@ -9,7 +9,7 @@
    (HTML), 8007 +/Pfeil als SVG statt Glyphen, 8008 keine
    Erklaertexte Klappbereich/Kontakte, Dating kurz,
    8009 geoeffneter Chat/Auto-Live/Kern/Loeschliste
-   Bestand geprueft, 8010 Tests, ?v=122 / 2027.01.01-122.
+   Bestand geprueft, 8010 Tests, ?v=123 / 2027.01.01-123.
    Backend nur gelesen. */
 /* Snapshot 125 / KI1 (7901-7910) - Chatliste kompakt wie
    WhatsApp (Hats-Screenshot): 7901 schmale Kopfzeile
@@ -910,7 +910,8 @@
     voiceStoppingRec: null,
     voiceStopRequestedAt: 0, autoBadgesBusy: false,
     callStarting: false, /* 120/7406 Anruf-Mikrofon-Frage laeuft */
-    autoLiveForcePending: false
+    autoLiveForcePending: false,
+    textDrafts: {}, textPendingIds: {} /* 127/8103-8105 Entwurf je Chat */
   };
 
   /* 125/7902: Oberer Bereich (Suche/Filter/Meldungen/
@@ -982,7 +983,10 @@
      ohne erneut zu speichern (keine Schleife). Auto-Live
      bleibt aussen vor. */
   window.addEventListener('storage', function (ev) {
-    if (!ev || ev.key !== TOP_PANEL_KEY) return;
+    if (!ev) return;
+    /* 127/8101: Speicher komplett geleert (key null) = Standard ZU. */
+    if (ev.key === null) { if (topPanelOpen) setTopPanelOpen(false, false); return; }
+    if (ev.key !== TOP_PANEL_KEY) return;
     if (ev.newValue !== '1' && ev.newValue !== '0') return;
     var open = ev.newValue === '1';
     if (open !== topPanelOpen) setTopPanelOpen(open, false);
@@ -990,6 +994,12 @@
   /* 126/8003: Esc schliesst den Klappbereich (Fokus geht
      zum Pfeil). In der Suche mit Text loescht Esc erst
      den Text (nativ), schliesst nicht gleich mit. */
+  /* 127/8101: Esc auch wenn der Fokus auf dem Pfeil selbst steht. */
+  if (els.topToggle) els.topToggle.addEventListener('keydown', function (ev) {
+    if (ev && ev.key === 'Escape' && topPanelOpen) {
+      ev.preventDefault(); setTopPanelOpen(false);
+    }
+  });
   if (els.topPanel) {
     els.topPanel.addEventListener('keydown', function (ev) {
       if (!ev || ev.key !== 'Escape' || !topPanelOpen) return;
@@ -2865,7 +2875,7 @@
       empty.appendChild(el('div', null, state.query.trim()
         ? 'Kein Chat passt zu deiner Suche.'
         : state.filter === 'single'
-          ? 'Noch keine Einzel-Chats. Freunde findest du unter Kontakte – dort auf 🎙️ tippen.'
+          ? 'Noch keine Einzel-Chats. Freunde findest du unter Kontakte.'
           : state.filter === 'matches'
             ? 'Noch keine Matches. Matches erscheinen hier automatisch als Chat.'
             : state.filter === 'unread'
@@ -2873,29 +2883,30 @@
               : state.filter === 'invites'
               ? 'Keine offenen Einladungen.'
               : state.filter === 'groups'
-              ? 'Noch keine Gruppen – erstelle die erste Gruppe.'
-              : 'Noch keine Chats – erstelle eine Gruppe oder schreibe einem Freund eine Sprachnachricht.')); /* 120/7401 */
+              ? 'Noch keine Gruppen – oben auf + tippen und die erste Gruppe erstellen.'
+              : 'Noch keine Chats – oben auf + tippen für eine Gruppe oder einem Freund schreiben.')); /* 120/7401 */
       /* 122/7601: Leer wegen Suche - Knopf muss die Suche
          loeschen, sonst blieb die Liste trotz "Alle Chats
          zeigen"/Gruppe-erstellen leer (Query blieb stehen). */
       var searching = !!state.query.trim();
-      var b = el('button', 'flvc-btn primary',
-        searching ? 'Suche löschen'
-          : state.filter === 'all' || state.filter === 'groups'
-          ? '+ Gruppe erstellen' : 'Alle Chats zeigen');
-      b.type = 'button';
-      b.addEventListener('click', function () {
-        if (searching) {
-          clearTimeout(searchTimer); /* 122/7609 */
-          els.search.value = ''; state.query = '';
-          syncSearchClear(); renderRooms(); loadRooms();
-          setTopPanelOpen(true); /* 125/7902 Fokus nie versteckt */
-          els.search.focus();
-        } else if (state.filter === 'all' ||
-            state.filter === 'groups') openCreate();
-        else { state.filter = 'all'; renderRooms(); }
-      });
-      empty.appendChild(b);
+      /* 127/8102: Gruppe erstellen NUR ueber das kleine + oben,
+         kein zweiter grosser Erstellen-Knopf im Leerstand. */
+      if (searching || (state.filter !== 'all' &&
+          state.filter !== 'groups')) {
+        var b = el('button', 'flvc-btn primary',
+          searching ? 'Suche löschen' : 'Alle Chats zeigen');
+        b.type = 'button';
+        b.addEventListener('click', function () {
+          if (searching) {
+            clearTimeout(searchTimer); /* 122/7609 */
+            els.search.value = ''; state.query = '';
+            syncSearchClear(); renderRooms(); loadRooms();
+            setTopPanelOpen(true); /* 125/7902 Fokus nie versteckt */
+            els.search.focus();
+          } else { state.filter = 'all'; renderRooms(); }
+        });
+        empty.appendChild(b);
+      }
       els.rooms.appendChild(empty);
       /* 123/7701: Einzel-Chat-Fehler auch bei leerer Liste
          ehrlich zeigen - "Noch keine Chats" allein war
@@ -3596,6 +3607,7 @@
     window.scrollTo(0, 0);
   }
   function showList() {
+    parkTextDraft('room'); /* 127/8104 Entwurf bleibt bei diesem Raum */
     /* 4342: Raum-Aufnahme/Vorschau nie in einen anderen Chat. */
     stopVoiceRecording(true, 'room'); discardVoicePreview('room');
     state.roomReadGate = null;
@@ -3657,6 +3669,7 @@
     state.roomReadGate = { roomId: room.id,
       unread: count(room.unread_count), maxId: null };
     state.room = room;
+    restoreTextDraft('room'); /* 127/8104 kein Fremd-Entwurf */
     state.membersQuery = '';
     if ($('flvc-members-search')) $('flvc-members-search').value = '';
     state.me = null; state.members = []; state.messages = [];
@@ -4543,7 +4556,7 @@
              ueber den echten Block-Pfad (Server-Bestaetigung). */
           vActs.appendChild(smallBtn('⛔ Blockieren', 'ghost', function () {
             confirmAction('Person blockieren?',
-              '„' + nameOf(m) + '“ wird blockiert – überall: Sprachnachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+              '„' + nameOf(m) + '“ wird blockiert – überall: Nachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
               'Ja, blockieren', function () {
                 return blockUser({ userId: m.user_id, name: nameOf(m) });
               });
@@ -6345,7 +6358,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-122', /* 126/8010 */
+        app_version: '2027.01.01-123', /* 126/8010 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -7757,7 +7770,7 @@
             (voiceUnread > 0 ? ' (' + (voiceUnread > 99 ? '99+' : voiceUnread) + ')' : ''),
             'primary', function () { openFriendVoice(p); });
           voiceBtn.setAttribute('aria-label',
-            'Sprachnachrichten mit ' + nameOf(p) + ' öffnen' +
+            'Nachrichten mit ' + nameOf(p) + ' öffnen' +
             (voiceUnread > 0 ? ', ' + voiceUnread + ' ungelesen' : ''));
           buttons.push(voiceBtn);
         } else if (state.friendsFilter === 'followers' && !following) {
@@ -8107,7 +8120,7 @@
       var paused = el('div', 'flvc-card');
       paused.appendChild(el('h2', null, '⏸️ Dating pausiert'));
       paused.appendChild(el('p', null,
-        'Dein Dating ist gerade von der Moderation pausiert. Du wirst nicht angezeigt und kannst keine Profile sehen oder Sprachnachrichten senden. Bitte wende dich an den Support.'));
+        'Dein Dating ist gerade von der Moderation pausiert. Du wirst nicht angezeigt und kannst keine Profile sehen oder Nachrichten senden. Bitte wende dich an den Support.'));
       if (isTrue(p.profile_created)) {
         var viewProfile = el('button', 'flvc-btn ghost', 'Profil ansehen / löschen');
         viewProfile.type = 'button';
@@ -8140,7 +8153,7 @@
       setup.appendChild(el('h2', null, '💘 Dating fast bereit'));
       setup.appendChild(el('p', null,
         'Dein Dating-Profil existiert, aber Dating ist noch nicht aktiv. ' +
-        'Solange ein Schritt unten fehlt, siehst du keine Profile und kannst keine Sprachnachrichten senden – ' +
+        'Solange ein Schritt unten fehlt, siehst du keine Profile und kannst keine Nachrichten senden – ' +
         'und andere sehen dich auch nicht.'));
       var edit = el('button', 'flvc-btn primary', 'Profil & Stadt bearbeiten');
       edit.type = 'button';
@@ -8181,7 +8194,7 @@
       var gate = el('div', 'flvc-card');
       gate.appendChild(el('h2', null, '🔒 Dating gerade nicht verfügbar'));
       gate.appendChild(el('p', null, safeUserMessage(state.datingGateError) +
-        ' Es werden keine Profile gezeigt und du kannst keine Sprachnachrichten senden.'));
+        ' Es werden keine Profile gezeigt und du kannst keine Nachrichten senden.'));
       var retryGate = el('button', 'flvc-btn primary', 'Erneut prüfen');
       retryGate.type = 'button';
       retryGate.addEventListener('click', loadDating);
@@ -9841,7 +9854,7 @@
         if (liveRenderSkip('datingMatches', box, emptySig)) return;
         box.replaceChildren();
         box.appendChild(emptyBox('💬',
-          'Noch keine Matches. Sobald ihr euch gegenseitig liked, steht der Chat hier in der Liste – vorher kann dir niemand eine Sprachnachricht senden.',
+          'Noch keine Matches. Sobald ihr euch gegenseitig liked, steht der Chat hier in der Liste – vorher kann dir niemand eine Nachricht senden.',
           '💘 Entdecken', function () {
             state.datingMode = 'discover'; renderDating(); loadDatingCards();
           }));
@@ -9966,7 +9979,7 @@
       body.appendChild(emptyBox('📬',
         state.inboxRawCapped
           ? 'In den 100 neuesten Match-Chats ist gerade keiner für dich sichtbar (z. B. blockiert). Ältere Matches können dahinter stehen.'
-          : 'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand eine Sprachnachricht senden.',
+          : 'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand eine Nachricht senden.',
         /* 107/6149: Dating-Knopf nur mit eigenem Profil. */
         state.datingProfile &&
           isTrue(state.datingProfile.profile_created) &&
@@ -10500,14 +10513,14 @@
                 pc.connectionState !== 'disconnected') return;
             endMatchCall(false);
             setStatus(els.matchStatus,
-              'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder eine Sprachnachricht senden.', true);
+              'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder schreiben/Sprachnachricht senden.', true);
           }, 15000);
         }
       } else if (pc.connectionState === 'failed' ||
                pc.connectionState === 'closed') {
         endMatchCall(false);
         setStatus(els.matchStatus,
-          'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder eine Sprachnachricht senden.', true);
+          'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder schreiben/Sprachnachricht senden.', true);
       }
     };
   }
@@ -10524,7 +10537,7 @@
         if (state.matchCall === call && !call.connected) {
           endMatchCall(false);
           setStatus(els.matchStatus,
-            'Dein Match hat nicht geantwortet – kein Anruf aufgebaut. Sprachnachricht geht weiter.', true);
+            'Dein Match hat nicht geantwortet – kein Anruf aufgebaut. Schreiben/Sprachnachricht geht weiter.', true);
         }
         return;
       }
@@ -10554,7 +10567,7 @@
                 if (!state.matchCall || state.matchCall !== call) return;
                 endMatchCall(false);
                 setStatus(els.matchStatus,
-                  'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder eine Sprachnachricht senden.', true);
+                  'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder schreiben/Sprachnachricht senden.', true);
               });
           } else if (s.kind === 'ice' && s.payload) {
             if (call.pc.remoteDescription)
@@ -10593,7 +10606,7 @@
     if (!window.RTCPeerConnection || !navigator.mediaDevices ||
         !navigator.mediaDevices.getUserMedia) {
       setStatus(els.matchStatus,
-        'Anruf geht auf diesem Gerät/Browser nicht (WebRTC oder Mikrofon fehlt). Sprachnachricht geht weiter.', true);
+        'Anruf geht auf diesem Gerät/Browser nicht (WebRTC oder Mikrofon fehlt). Schreiben/Sprachnachricht geht weiter.', true);
       return;
     }
     var matchId = conv.match_id;
@@ -10608,7 +10621,7 @@
       pending = null;
       if (wasThisMatch) {
         setStatus(els.matchStatus,
-          'Der eingehende Anruf ist abgelaufen – Sprachnachricht geht weiter.', true);
+          'Der eingehende Anruf ist abgelaufen – Schreiben/Sprachnachricht geht weiter.', true);
         return;
       }
     }
@@ -10697,11 +10710,11 @@
         var msg = (e && (e.name === 'NotAllowedError' ||
             e.name === 'NotFoundError'))
           ? (useVideo
-              ? 'Kamera/Mikrofon nicht verfügbar oder nicht erlaubt – Videoanruf nicht gestartet. Ton-Anruf (📞) oder Sprachnachricht geht weiter.'
+              ? 'Kamera/Mikrofon nicht verfügbar oder nicht erlaubt – Videoanruf nicht gestartet. Ton-Anruf (📞) oder Schreiben/Sprachnachricht geht weiter.'
               : 'Kein Mikrofon verfügbar oder nicht erlaubt – Anruf nicht gestartet.')
           : (useVideo
-              ? 'Videoanruf konnte nicht gestartet werden. Bitte Ton-Anruf (📞) oder Sprachnachricht versuchen.'
-              : 'Anruf konnte nicht gestartet werden. Bitte erneut versuchen oder eine Sprachnachricht senden.');
+              ? 'Videoanruf konnte nicht gestartet werden. Bitte Ton-Anruf (📞) oder Schreiben/Sprachnachricht versuchen.'
+              : 'Anruf konnte nicht gestartet werden. Bitte erneut versuchen oder schreiben/Sprachnachricht senden.');
         setStatus(els.matchStatus, msg, true);
       });
   }
@@ -10720,7 +10733,7 @@
       state.pendingCallOffer = null;
       if (conv && !els.matchView.hidden)
         setStatus(els.matchStatus,
-          'Der eingehende Anruf ist abgelaufen – Sprachnachricht geht weiter.', true);
+          'Der eingehende Anruf ist abgelaufen – Schreiben/Sprachnachricht geht weiter.', true);
     }
     /* 120/7409: wie alle Polls nur sichtbar + Chat offen +
        Backoff ehren, sonst Toast/Anruf im Hintergrund und
@@ -10824,6 +10837,7 @@
     state.pendingCallOffer = null;
     state.matchReadSentId = 0; state.voiceReadSentId = 0;
     state.match = conv;
+    restoreTextDraft('match'); /* 127/8105 */
     state.matchMessages = [];
     state.matchOldestFetchedId = null;
     state.matchHasOlder = true;
@@ -10843,7 +10857,7 @@
     els.matchMeta.textContent = 'Ihr habt ein Match 💘' +
       (conv.user && usernameLabel(conv.user.username)
         ? ' · ' + usernameLabel(conv.user.username) : '');
-    els.matchMessages.replaceChildren(loadingBox('Sprachnachrichten werden geladen …'));
+    els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
     setStatus(els.matchStatus, '');
     els.matchJump.hidden = true;
     syncVoiceUi(); syncMatchCallBtn(); /* 112/6641 */
@@ -10852,6 +10866,7 @@
     loadMatchMessages(true).then(startMatchPolling, startMatchPolling);
   }
   function closeMatch(clearDraft) {
+    parkTextDraft('match'); /* 127/8105 */
     endMatchCall(false); /* 112/6641 Anruf nie mitnehmen */
     /* Aufnahme/Vorschau nie in einen anderen Chat mitnehmen. */
     stopVoiceRecording(true, 'match'); discardVoicePreview('match');
@@ -11560,7 +11575,7 @@
     }
     if (!isMutualFriend(pid) && !(opts && opts.mutual) &&
         !(opts && opts.serverThread)) {
-      toast('Sprachnachrichten gehen nur mit gegenseitigen Freunden. Ihr müsst euch gegenseitig folgen.');
+      toast('Nachrichten gehen nur mit gegenseitigen Freunden. Ihr müsst euch gegenseitig folgen.');
       loadFriends(); return;
     }
     stopVoiceRecording(true, 'friend'); discardVoicePreview('friend');
@@ -11573,6 +11588,7 @@
     state.friend = { serverThread: !!(opts && opts.serverThread),
       mutualConfirmed: isMutualFriend(pid) || !!(opts && opts.mutual),
       user: Object.assign({}, person, { id: pid, user_id: pid }) };
+    restoreTextDraft('friend'); /* 127/8103 */
     state.friendMessages = []; state.friendNearBottom = true;
     state.friendReadSentId = 0;
     els.friendName.textContent = nameOf(person);
@@ -11591,7 +11607,7 @@
       (usernameLabel(person.username)
         ? ' · ' + usernameLabel(person.username) : '');
     els.friendMessages.replaceChildren(
-      loadingBox('Sprachnachrichten werden geladen …'));
+      loadingBox('Nachrichten werden geladen …'));
     setStatus(els.friendStatus, '');
     els.friendJump.hidden = true;
     syncVoiceUi();
@@ -11600,6 +11616,7 @@
     loadFriendMessages(true).then(startFriendPolling, startFriendPolling);
   }
   function closeFriendVoice() {
+    parkTextDraft('friend'); /* 127/8103 */
     stopVoiceRecording(true, 'friend'); discardVoicePreview('friend');
     stopFriendPolling();
     if (els.friendAva) els.friendAva.replaceChildren();
@@ -11719,7 +11736,8 @@
       if (!state.friend || String(state.friend.user.id) !== String(fid))
         return false;
       var list = Array.isArray(data.text_messages) ? data.text_messages
-        : Array.isArray(data.messages) ? data.messages : [];
+        : Array.isArray(data.messages) ? data.messages : null;
+      if (!list) throw unexpectedError(); /* 127 kaputt != leer */
       return mergeFriendMessages(list.map(function (m) {
         return Object.assign({}, m, { kind: 'text',
           text_id: m.id, id: 't' + m.id });
@@ -11785,50 +11803,68 @@
     }
     if (state.friendPolling) return Promise.resolve();
     state.friendPolling = true;
-    return api('/chat-rooms/friend-voice?user_id=' +
-      encodeURIComponent(fid)).then(function (data) {
+    /* 127/8103+8110: Text+Voice PARALLEL, ein Render erst mit
+       beiden Staenden (vorher Leer-Flash, dann Text hinterher;
+       Voice-Fehler versteckte vorhandenen Text komplett). */
+    var textPromise = loadFriendText(fid).then(function (tChanged) {
+      return { changed: !!tChanged };
+    }, function (e) { return { error: e }; });
+    return Promise.all([
+      api('/chat-rooms/friend-voice?user_id=' +
+        encodeURIComponent(fid)).then(function (data) {
+        var list = Array.isArray(data.voice_messages)
+          ? data.voice_messages
+          : Array.isArray(data.voice) ? data.voice
+          : Array.isArray(data.messages) ? data.messages : null;
+        if (!list) throw new Error(
+          'Sprachnachrichten konnten nicht geladen werden (unerwartete Server-Antwort).');
+        return list;
+      }, function (e) { return { __voiceError: e }; }),
+      textPromise
+    ]).then(function (pair) {
       if (!state.friend || String(state.friend.user.id) !== String(fid))
         return;
-      var list = Array.isArray(data.voice_messages)
-        ? data.voice_messages
-        : Array.isArray(data.voice) ? data.voice
-        : Array.isArray(data.messages) ? data.messages : null;
-      if (!list) throw new Error(
-        'Sprachnachrichten konnten nicht geladen werden (unerwartete Server-Antwort).');
-      /* 4642: Server hat den Thread geliefert (Mutual-Pruefung
-         serverseitig) – jetzt erst Voice freigeben. */
-      state.friend.mutualConfirmed = true;
-      els.friendMeta.textContent = 'Ihr seid Freunde 🤝' +
-        (usernameLabel(state.friend.user.username)
-          ? ' · ' + usernameLabel(state.friend.user.username) : '');
-      var changed = mergeFriendMessages(list);
-      /* 126 TEXT: Einzel-Text echt laden + mit Voice mergen
-         (id t<id>), Auto-Live ohne Flackern/Fokusverlust:
-         Render nur bei echter Änderung. */
-      loadFriendText(fid).then(function (tChanged) {
-        if (!state.friend || String(state.friend.user.id) !== String(fid)) return;
-        if (tChanged) renderFriendMessages(false);
-        if (state.friendNearBottom) markFriendRead();
-      }).catch(function () {});
-      setStatus(els.friendStatus, '');
+      var voiceError = pair[0] && pair[0].__voiceError;
+      var textError = pair[1] && pair[1].error;
+      var gateError = [voiceError, textError].filter(function (e) {
+        return e && (e.status === 403 || e.status === 404);
+      })[0];
+      if (gateError) {
+        friendGone(gateError.message ||
+          'Dieser Freunde-Chat ist gerade nicht verfügbar.');
+        return;
+      }
+      var changed = !!(pair[1] && pair[1].changed);
+      if (!voiceError || !textError) {
+        /* 4642/127: Voice- ODER Text-Thread vom Server =
+           Mutual serverseitig bestaetigt (Teilfehler sperrt
+           die andere Nachrichtenart nicht falsch zu). */
+        state.friend.mutualConfirmed = true;
+        els.friendMeta.textContent = 'Ihr seid Freunde 🤝' +
+          (usernameLabel(state.friend.user.username)
+            ? ' · ' + usernameLabel(state.friend.user.username) : '');
+        if (!voiceError)
+          changed = mergeFriendMessages(pair[0]) || changed;
+      }
+      if (voiceError && textError) throw voiceError;
+      setStatus(els.friendStatus, voiceError
+        ? 'Sprachnachrichten konnten nicht aktualisiert werden: ' +
+          voiceError.message + ' Textnachrichten sind aktuell.'
+        : textError
+        ? 'Textnachrichten konnten nicht aktualisiert werden: ' +
+          textError.message + ' Sprachnachrichten sind aktuell.'
+        : '', !!(voiceError || textError));
       syncVoiceUi();
       if (initial || changed) renderFriendMessages(initial);
       if (initial || state.friendNearBottom) markFriendRead();
     }).catch(function (e) {
       if (!state.friend || String(state.friend.user.id) !== String(fid))
         return;
-      if (e.status === 403 || e.status === 404) {
-        /* Ehrlich: kein Backend / keine Freundschaft = kein Chat,
-           keine erfundenen Nachrichten, keine Fake-Erfolge. */
-        friendGone(e.message ||
-          'Freunde-Sprachnachrichten sind gerade nicht verfügbar.');
-        return;
-      }
       if (initial) {
         els.friendMessages.replaceChildren(errorBox(e.message,
           function () {
             els.friendMessages.replaceChildren(
-              loadingBox('Sprachnachrichten werden geladen …'));
+              loadingBox('Nachrichten werden geladen …'));
             loadFriendMessages(true).catch(function () {});
           }));
       } else setStatus(els.friendStatus, e.message, true);
@@ -12204,6 +12240,7 @@
       /* 4942: Waehrend des Sendens Vorschau nicht verwerfbar –
          sonst 'geloescht', aber Server sendet sie trotzdem. */
       if (ui.discard) ui.discard.disabled = !!state.busy['voice-send'];
+      syncTextUi(kind); /* 127/8103-8105 Text-Gate wie Voice */
     });
     if (els.roomVoiceNote) {
       els.roomVoiceNote.textContent =
@@ -12945,7 +12982,7 @@
       openReport({ kind: 'match', userId: conv.user.id, name: nameOf(conv.user) });
     }));
     list.appendChild(actionButton('💔 Match aufheben',
-      'Der Chat wird für beide geschlossen. Ihr könnt euch danach keine Sprachnachrichten mehr senden.',
+      'Der Chat wird für beide geschlossen. Ihr könnt euch danach keine Nachrichten mehr senden.',
       false, function () {
         closeSheets();
         confirmAction('Match aufheben?',
@@ -13412,67 +13449,152 @@
     autoLiveTick(true);
   });
 
-  /* ================= 126 TEXT: schreiben wie WhatsApp ====
+  /* ================= 126 TEXT + 127/8103-8110 ============
      Einzel/Gruppe/Raum/Match: Nachrichtenfeld + grünes Mikro,
-     Senden-Knopf erscheint bei Text, Enter sendet. Feld wird
-     erst nach Server-Erfolg geleert, Fokus bleibt. */
+     Senden erscheint bei Text, Enter sendet. 127: Entwurf je
+     Chat (nie Fremd-Entwurf im naechsten Chat), Text-Gate wie
+     Voice (Nicht-Mitglied/Bann/Block/kein Match = Feld zu),
+     Sende-Race (Weitertippen/Chatwechsel loescht nichts,
+     Fokus nie in versteckte Ansicht), Retry mit gleicher
+     client_msg_id (keine Doppel-Nachricht nach Timeout). */
   function textUi(kind) {
     return { input: $('flvc-' + kind + '-text-input'),
              send: $('flvc-' + kind + '-text-send') };
   }
+  function textTargetId(kind) {
+    return kind === 'room' ? (state.room && state.room.id)
+      : kind === 'match' ? (state.match && state.match.match_id)
+      : (state.friend && state.friend.user && state.friend.user.id);
+  }
+  function textDraftKey(kind, id) {
+    return id == null ? null : kind + ':' + String(id);
+  }
+  function textGateOpen(kind) {
+    if (state.sessionLost) return false;
+    if (kind === 'room') {
+      /* Wie Backend: Mitglied oder Haupt-Admin (can_send_voice);
+         Moderations-Ansicht allein schreibt nicht. */
+      return !!(state.room && (isTrue(state.room.can_send_voice) ||
+        (!isTrue(state.room.room_banned) && isTrue(state.room.joined))));
+    }
+    var id = textTargetId(kind);
+    return id != null && voiceTargetCurrent(kind, id);
+  }
+  function saveTextDraft(kind) {
+    var ui = textUi(kind), key = textDraftKey(kind, textTargetId(kind));
+    if (!ui.input || !key) return;
+    if (ui.input.value) state.textDrafts[key] = ui.input.value;
+    else delete state.textDrafts[key];
+  }
+  function restoreTextDraft(kind) {
+    var ui = textUi(kind), key = textDraftKey(kind, textTargetId(kind));
+    if (!ui.input) return;
+    ui.input.value = (key && state.textDrafts[key]) || '';
+    syncTextUi(kind);
+  }
+  function parkTextDraft(kind) {
+    saveTextDraft(kind);
+    var ui = textUi(kind);
+    if (ui.input) ui.input.value = '';
+    syncTextUi(kind);
+  }
+  function textViewVisible(kind) {
+    var view = kind === 'room' ? els.chatView
+      : kind === 'match' ? els.matchView : els.friendView;
+    return !!(view && !view.hidden);
+  }
   function syncTextUi(kind) {
     var ui = textUi(kind);
     if (!ui.input || !ui.send) return;
-    ui.send.hidden = !ui.input.value.trim();
-    ui.send.disabled = !!state.busy['text-send-' + kind];
+    var gate = textGateOpen(kind);
+    var voiceBusy = !!((state.voiceRecorder || state.voiceStopping ||
+      state.voicePending || state.voicePreviewData) &&
+      ((state.voiceRecordingTarget &&
+        state.voiceRecordingTarget.kind === kind) ||
+       state.voicePendingKind === kind ||
+       (state.voicePreviewData && state.voicePreviewData.kind === kind)));
+    var busyKey = 'text-send-' + kind + ':' + String(textTargetId(kind));
+    ui.input.disabled = !gate || voiceBusy;
+    ui.input.placeholder = gate ? 'Nachricht schreiben …'
+      : 'Hier kannst du gerade nicht schreiben';
+    ui.send.hidden = !gate || voiceBusy || !ui.input.value.trim();
+    ui.send.disabled = !!state.busy[busyKey];
   }
   function sendTextMessage(kind) {
     var ui = textUi(kind);
     if (!ui.input) return;
-    var body = ui.input.value.trim();
-    if (!body || state.busy['text-send-' + kind]) return;
+    var targetId = textTargetId(kind);
+    var busyKey = 'text-send-' + kind + ':' + String(targetId);
+    var raw = ui.input.value, body = raw.trim();
+    if (!body || state.busy[busyKey]) return;
+    if (!textGateOpen(kind)) {
+      toast(kind === 'room'
+        ? 'Nur Teilnehmer können hier schreiben. Es wurde nichts gesendet.'
+        : kind === 'match'
+        ? 'Dieser Match-Chat ist nicht mehr verfügbar. Es wurde nichts gesendet.'
+        : 'Nachrichten gehen nur mit gegenseitigen Freunden. Es wurde nichts gesendet.');
+      syncTextUi(kind); return;
+    }
     var max = kind === 'room' ? 500 : 1000;
     if (codePointLen(body) > max) {
       toast('Nachricht zu lang (max. ' + max + ' Zeichen). Es wurde nichts gesendet.');
       return;
     }
+    var draftKey = textDraftKey(kind, targetId);
+    var pending = state.textPendingIds[draftKey];
+    if (!pending || pending.body !== body) {
+      pending = { body: body, id: clientMsgId() };
+      state.textPendingIds[draftKey] = pending;
+    }
     var path, payload, reload;
     if (kind === 'room') {
-      if (!state.room) { toast('Kein Raum geöffnet. Es wurde nichts gesendet.'); return; }
-      path = '/chat-rooms/' + encodeURIComponent(state.room.id) + '/messages';
-      payload = { body: body, client_msg_id: clientMsgId() };
+      path = '/chat-rooms/' + encodeURIComponent(targetId) + '/messages';
+      payload = { body: body, client_msg_id: pending.id };
       reload = function () { return loadMessages(false); };
     } else if (kind === 'match') {
-      if (!state.match) { toast('Kein Match geöffnet. Es wurde nichts gesendet.'); return; }
       path = '/messages';
-      payload = { match_id: idNum(state.match.match_id), body: body,
-                  client_msg_id: clientMsgId() };
+      payload = { match_id: idNum(targetId), body: body,
+                  client_msg_id: pending.id };
       reload = function () { return loadMatchMessages(false); };
     } else {
-      if (!state.friend || !state.friend.user) {
-        toast('Kein Chat geöffnet. Es wurde nichts gesendet.'); return;
-      }
       path = '/chat-rooms/friend-text';
-      payload = { user_id: idNum(state.friend.user.id), body: body,
-                  client_msg_id: clientMsgId() };
+      payload = { user_id: idNum(targetId), body: body,
+                  client_msg_id: pending.id };
       reload = function () { return loadFriendMessages(false); };
     }
-    state.busy['text-send-' + kind] = true; syncTextUi(kind);
+    state.busy[busyKey] = true; syncTextUi(kind);
     api(path, { method: 'POST', body: payload }).then(function () {
-      ui.input.value = ''; syncTextUi(kind);
-      ui.input.focus();
-      return reload();
+      delete state.textPendingIds[draftKey];
+      var stillHere = String(textTargetId(kind)) === String(targetId);
+      if (stillHere) {
+        /* Nur das Gesendete raus: waehrend des Sendens
+           Weitergetipptes bleibt als Entwurf stehen. */
+        if (ui.input.value === raw) ui.input.value = '';
+        else if (ui.input.value.indexOf(raw) === 0)
+          ui.input.value = ui.input.value.slice(raw.length)
+            .replace(/^\s+/, '');
+        saveTextDraft(kind); syncTextUi(kind);
+        if (textViewVisible(kind)) ui.input.focus();
+        return reload();
+      }
+      /* Chat gewechselt: dessen Entwurf/Fokus nie anfassen. */
+      if (state.textDrafts[draftKey] === raw)
+        delete state.textDrafts[draftKey];
     }).catch(function (e) {
+      /* Entwurf + client_msg_id bleiben fuer ehrlichen Retry. */
       toast(e.message || 'Nachricht konnte nicht gesendet werden.');
-      ui.input.focus();
+      if (String(textTargetId(kind)) === String(targetId) &&
+          textViewVisible(kind)) ui.input.focus();
     }).then(function () {
-      state.busy['text-send-' + kind] = false; syncTextUi(kind);
+      state.busy[busyKey] = false; syncTextUi(kind);
     });
   }
   ['room', 'match', 'friend'].forEach(function (kind) {
     var ui = textUi(kind);
     if (!ui.input || !ui.send) return;
-    ui.input.addEventListener('input', function () { syncTextUi(kind); });
+    ui.input.addEventListener('input', function () {
+      saveTextDraft(kind); syncTextUi(kind);
+    });
     ui.input.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
         ev.preventDefault(); sendTextMessage(kind);

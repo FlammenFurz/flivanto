@@ -4,11 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=122" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=122"><link rel="manifest" href="/manifest.webmanifest?v=122">
-<link rel="stylesheet" href="chat.css?v=122">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=123" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=123"><link rel="manifest" href="/manifest.webmanifest?v=123">
+<link rel="stylesheet" href="chat.css?v=123">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 127 / KI1 (8101-8110): Chatliste kompakt
+  auf-/zuklappbar standard ZU (auch Speicher-Leerung/Esc am
+  Pfeil, kein Aufblitzen), Gruppe nur kleines + (kein Leerstand-
+  Knopf), Text+Voice Einzel/Gruppe/Raum/Dating mit Entwurf je
+  Chat + Gate wie Voice + Sende-Race/Retry-Idempotenz, WhatsApp
+  Kopf Avatar+Name Video/Anruf nur Match echt, Muster/Datum,
+  Nachrichtenfeld+gruener Mikro (Aufnahme schmal einzeilig),
+  Auto-Live ohne Flackern (Einzel Text+Voice parallel, ein
+  Render). Version unveraendert.
   Flivanto Snapshot 126 / KI1 (8001-8010): Chatliste kompakt
   wie WhatsApp, oberer Bereich Suche/Filter/Gruppe(+ klein)/
   Meldungen/Support auf-/zuklappbar standard ZU, Zustand
@@ -21,7 +30,7 @@
   (Avatar+Name, Match Video/Anruf, Muster, Datum Mitte,
   runde Leiste, gruener Mikro, Voice-only, Gruppen),
   Auto-Live ohne Flackern/Scroll/Fokus, Kern/Loeschliste
-  Bestand geprueft, ?v=122, 2027.01.01-122.
+  Bestand geprueft, ?v=123, 2027.01.01-123.
   Flivanto Snapshot 125 / KI1 (7901-7910): Chatliste kompakt
   wie WhatsApp (Hats-Screenshot): kein grosser Flivanto/
   Chats-Kopf, keine langen Erklaertexte, nur schmale Zeile
@@ -34,7 +43,7 @@
   Platz fuer Navigation. Geoeffneter Chat unveraendert
   WhatsApp (Bild+Name, Video/Anruf Match, Muster, Datum
   Mitte, runde Leiste, gruener Mikro, Voice-only).
-  ?v=122, 2027.01.01-121.
+  ?v=123, 2027.01.01-121.
   Flivanto Snapshot 124 / KI1 (7801-7810): Chat wie WhatsApp
   eigenes Design, 100x kleinlich + Hats-Loeschliste komplett:
   Postfach-Alt-Tab raus (Chats+Gruppen+Matches eine Liste,
@@ -323,7 +332,7 @@
       </div>
     </header>
 
-    <script>/*126/8001 Zustand vor erstem Zeichnen: kein Aufblitzen/Springen*/try{var o=localStorage.getItem('flvc-chat-top-open-v1');if(o===null)o=sessionStorage.getItem('flvc-chat-top-open-v1');if(o==='1'){document.getElementById('flvc-top-panel').hidden=false;var t=document.getElementById('flvc-top-toggle');t.setAttribute('aria-expanded','true');t.setAttribute('aria-label','Suche, Filter und mehr ausblenden')}}catch(e){}</script>
+    <script>/*126/8001+127/8101 Zustand vor erstem Zeichnen: kein Aufblitzen/Springen, Session-Fallback auch wenn localStorage wirft*/try{var o=null;try{o=localStorage.getItem('flvc-chat-top-open-v1')}catch(e1){}if(o===null){try{o=sessionStorage.getItem('flvc-chat-top-open-v1')}catch(e2){}}if(o==='1'){document.getElementById('flvc-top-panel').hidden=false;var t=document.getElementById('flvc-top-toggle');t.setAttribute('aria-expanded','true');t.setAttribute('aria-label','Suche, Filter und mehr ausblenden')}}catch(e){}</script>
     <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
     <div id="flvc-rooms" class="flvc-rooms" aria-live="off"></div>
   </section>
@@ -502,7 +511,7 @@
     </div>
   </section>
 
-  <!-- ===== Freunde-Chat (1:1, nur gegenseitige Freunde, nur Voice) ===== -->
+  <!-- ===== Freunde-Chat (1:1, nur gegenseitige Freunde, Text + Voice) ===== -->
   <section id="flvc-friend-view" class="flvc-view flvc-chatview" aria-label="Freunde-Chat" hidden>
     <header class="flvc-chat-head">
       <button type="button" id="flvc-friend-back" class="flvc-icon flvc-head-back" aria-label="Zurück zu Freunde">‹</button>
@@ -814,6 +823,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=122" defer></script>
+<script src="chat.js?v=123" defer></script>
 </body>
 </html>

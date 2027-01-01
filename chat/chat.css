@@ -979,3 +979,18 @@ button.flvc-ava img{border-radius:50%}
  .flvc-btn.flvc-text-send{forced-color-adjust:none;background:#0e9f6e;
   color:#fff;border:1px solid ButtonText}
 }
+
+/* 127/8101-8110: Aufnahme-Leiste auch mit Textfeld schmal
+   einzeilig (Pille/Senden treten zurueck, Timer+Verwerfen+
+   gruener Mikro passen auf 320px, Entwurf bleibt erhalten);
+   gesperrtes Nachrichtenfeld ehrlich grau statt aktiv wirkend. */
+.flvc-voice-row:has(.flvc-voice-cancel:not([hidden])) .flvc-msg-pill,
+.flvc-voice-row:has(.flvc-voice-cancel:not([hidden])) .flvc-text-send{
+ display:none}
+.flvc-voice-row:has(.flvc-voice-cancel:not([hidden])){
+ justify-content:flex-end}
+.flvc-text-input:disabled{color:var(--mut);cursor:not-allowed}
+.flvc-msg-pill:has(.flvc-text-input:disabled){opacity:.65;
+ box-shadow:none}
+.flvc-msg-pill:has(.flvc-text-input:disabled):focus-within{
+ border-color:var(--line);box-shadow:none}
