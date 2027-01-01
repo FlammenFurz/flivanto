@@ -2975,3 +2975,91 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .ludo-token.in-goal .pawn3d{animation:none!important;
   transform:translateY(-6%)}}
 @media print{.mensch3d124-wrap{display:none!important}}
+
+/* ===== Snapshot 125 (KI4, 7931-7940, ?v=121) =====
+   Genau 8 Spiele kein neues, Mensch lustig+fluessig,
+   jeder genau EIN Wuerfel am Haus/Figuren (64px, nur
+   aktiver tippbar), Felder/Figuren/Ziele >=56px,
+   Animationen strikt nacheinander, Ziel-Tanz dauerhaft,
+   Scherben/Blitz ohne Tipp-Falle, mensch3d125.js.
+   NEU: Spieleliste kompakt auf Handy sichtbar. Vorher
+   1 Spalte (Snapshot-55-Regel) = 8 Riesen-Karten plus
+   ~600px Vorspann (Schritte/Suche/Chips/Zaehler/
+   Selbsttest), auf dem Handy war kaum ein Spiel zu
+   sehen. Jetzt 2 Spalten, Karte als Mini-Raster
+   (Symbol neben Titel, Meta, 3 Knoepfe >=44px in einer
+   Reihe), Regel-/Fit-Zeile auf Handy aus (steht im
+   Regeln-Detail), Schritte nur Titel in einer Reihe,
+   Kategorie-Chips eine Wisch-Reihe, Selbsttest-Knopf
+   unter die Liste (flex-order), Vorspann klein. */
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px}
+.ludo-house-die109 .dice-scene:not(.can-roll){
+ pointer-events:none}
+.ludo-token,.ludo-dest{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.mensch3d125-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl125-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.screen-shatter106,.blitz106,.screen-crack86{
+ position:fixed;inset:0;width:100dvw;height:100dvh;
+ pointer-events:none}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.in-goal .pawn3d{animation:none!important;
+  transform:translateY(-6%)}}
+@media print{.mensch3d125-wrap{display:none!important}}
+/* Kompakte Spieleliste (alle Breiten, Handy zuerst) */
+.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(min-width:560px){.grid{
+ grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:900px){.grid{
+ grid-template-columns:repeat(4,minmax(0,1fr))}}
+.game{display:grid;grid-template-columns:38px minmax(0,1fr);
+ align-items:center;gap:3px 8px;padding:10px;
+ border-radius:16px}
+.game .ico{font-size:21px;width:38px;height:38px;margin:0}
+.game .h{font-size:15px;line-height:1.15}
+.game .meta{grid-column:1/-1;font-size:11.5px}
+.game .rule,.game .fit{grid-column:1/-1}
+.cardbtns{grid-column:1/-1;margin-top:4px;padding-top:0;
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+ gap:6px;width:100%}
+.cardbtns .detailbtn,.cardbtns .playbtn{min-height:44px;
+ /* 125: alte min-width:44px sprengte bei 320px die
+    3er-Reihe (3x44+Gaps > Karten-Innenbreite, dritter
+    Knopf von overflow:hidden abgeschnitten). Hoehe
+    bleibt 44px Touch-Ziel, Breite darf schrumpfen. */
+ min-width:0;padding:6px 2px;font-size:12px;
+ white-space:normal;line-height:1.15}
+@media(max-width:360px){.cardbtns .detailbtn,
+ .cardbtns .playbtn{font-size:11px}}
+.firstgames{display:flex;flex-direction:column}
+.firstgames>.filterrow:has(#selfTest){order:9;margin-top:8px}
+.firstgames>.empty{order:8}
+@media(max-width:640px){
+ body{padding:10px 10px calc(20px + env(safe-area-inset-bottom))}
+ .hello{margin:0;font-size:13px}
+ h1{font-size:22px;margin:0 0 2px}
+ .sub{font-size:13px;line-height:1.35;margin:0 0 8px;
+  display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden}
+ .steps{grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:6px;margin:0 0 8px}
+ .steps li{padding:6px;border-radius:12px}
+ .steps strong{font-size:11px;line-height:1.25;margin:0}
+ .steps span{display:none}
+ .firstgames>h2{font-size:16px;margin:0 0 6px}
+ .tools{gap:6px;margin:0 0 4px}
+ #gameSearch{padding:10px 14px;min-height:44px}
+ .chips{flex-wrap:nowrap;overflow-x:auto;gap:6px;
+  padding-bottom:2px;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch}
+ .chips::-webkit-scrollbar{display:none}
+ .chip{flex:0 0 auto;min-height:44px;padding:8px 11px;
+  font-size:12.5px}
+ .count{font-size:12px;margin:0 0 6px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+ .game .rule,.game .fit{display:none}
+ .game .h{font-size:14.5px}
+}
