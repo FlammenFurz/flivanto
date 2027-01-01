@@ -836,3 +836,10 @@ html.embedded .flv-tabs{margin-top:0}
 @media(max-width:360px){
  .flv-support-actions .flv-btn{flex:1 1 100%}
  .flv-kv{flex-wrap:wrap}}
+
+/* Snapshot 114 (6858): Auto-Live-Zahlen ohne Flackern -
+   Tabellenziffern, feste Mindestbreite, kein Layout-Sprung. */
+.flv [data-stat],.flv [data-wallet-val],.flv [data-shop-balance]{
+  font-variant-numeric:tabular-nums}
+.flv [data-wallet-val]{min-width:3ch;text-align:right}
+.flv #flv-app-card .flv-btn{min-height:44px}

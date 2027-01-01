@@ -2732,10 +2732,14 @@
     if (statsAutoVisible()) statsAutoSchedule(800);
   }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) statsAutoKick();
+    if (!document.hidden) { statsAutoKick(); walletAutoKick(); }
   });
-  window.addEventListener('focus', statsAutoKick);
-  window.addEventListener('online', statsAutoKick);
+  window.addEventListener('focus', function () {
+    statsAutoKick(); walletAutoKick();
+  });
+  window.addEventListener('online', function () {
+    statsAutoKick(); walletAutoKick();
+  }); /* 114/6858 */
   function loadProfile() {
     var el = $('#flv-view-profile'); loading(el);
     /* Snapshot 66 (2065): aeltere parallele Profil-Antwort darf
@@ -2965,8 +2969,12 @@
       $('#flv-share-btn').addEventListener('click', function () {
         /* Keine oeffentliche /@-Profilseite: App-Link + Benutzername teilen,
            sonst waere der geteilte Link tot (404). */
-        var text = 'Ich bin @' + (me.username || '') + ' auf Flivanto 🔥 ' + location.origin + '/';
-        if (navigator.share) navigator.share({ title: 'Flivanto', text: text, url: location.origin + '/' })
+        /* 114/6859: immer die echte Adresse teilen, nie
+           location.origin (fremde/gespiegelte Domain wuerde
+           sonst weiterverbreitet; eigene Domain gibt es nicht). */
+        var shareUrl = 'https://flivanto.pages.dev/';
+        var text = 'Ich bin @' + (me.username || '') + ' auf Flivanto 🔥 ' + shareUrl;
+        if (navigator.share) navigator.share({ title: 'Flivanto', text: text, url: shareUrl })
           .catch(function () {});
         else if (navigator.clipboard) navigator.clipboard.writeText(text)
           .then(function () { toast('Profil-Link kopiert.'); })
@@ -3010,6 +3018,8 @@
       bindPosts();
       statsAuto.stopped = false; statsAuto.fails = 0;
       statsAuto.last = Date.now(); statsAutoSchedule(45000); /* 113/6755 */
+      walletAuto.stopped = false; walletAuto.fails = 0;
+      walletAuto.last = Date.now(); walletAutoSchedule(45000); /* 114/6858 */
       /* Kaputte Bild-URL ehrlich als leer zeigen statt kaputtem Icon.
          Snapshot 69 (2361/2362): erst die andere Quelle (pv/me)
          versuchen - ein kaputter Erstwert darf das gueltige Bild
@@ -4343,10 +4353,10 @@
     return prefix + '-' + Date.now().toString(36) + '-' +
       Math.random().toString(36).slice(2, 12);
   }
-  function kvRow(label, value) {
-    return '<div class="flv-kv"><span>' + esc(label) + '</span><b>' +
-      esc(value) + '</b></div>';
-  }
+  function kvRow(label, value, attr) {
+    return '<div class="flv-kv"><span>' + esc(label) + '</span><b' +
+      (attr ? ' ' + attr : '') + '>' + esc(value) + '</b></div>';
+  } /* 114/6858 attr = Auto-Live in place */
   var accLoaders = {};
   function lazyDetails(id, title, loader) {
     var d = document.getElementById(id);
@@ -4591,9 +4601,13 @@
     pv = pv || {};
     var info = '';
     if (me.username) info += kvRow('Benutzername', '@' + me.username);
+    /* 114/6851: fehlendes/kaputtes email_verified ist
+       unbekannt, nicht geraten '(nicht bestätigt)'. */
     if (strVal(me.email)) info += kvRow('E-Mail', me.email +
       (me.email_verified === true || me.email_verified === 1
-        ? ' ✓ bestätigt' : ' (nicht bestätigt)'));
+        ? ' ✓ bestätigt'
+        : (me.email_verified === false || me.email_verified === 0
+          ? ' (nicht bestätigt)' : '')));
     if (me.birthdate) {
       /* Snapshot 52 (658): Nur echte Kalenderdaten zeigen,
          kein 45.13.2026 aus kaputten Serverdaten. */
@@ -4676,6 +4690,27 @@
         : '') +
       '</div></details></div>' +
 
+      /* 114/6859: Download/Domain/Spam ehrlich im Profil -
+         APK nur auf flivanto.pages.dev, iOS Safari Home,
+         keine eigene Domain, Mail kann im Spam landen. */
+      '<div class="flv-card" id="flv-app-card"><h2>📲 App &amp; Adresse</h2>' +
+      '<p class="flv-note">Die echte Flivanto-Adresse ist ' +
+      '<b>flivanto.pages.dev</b> – eine eigene Domain gibt es noch ' +
+      'nicht. Adressen wie flivanto.de, flivanto.com oder ' +
+      'flivanto.app gehören nicht zu Flivanto: dort nie dein ' +
+      'Passwort eingeben.</p>' +
+      '<p class="flv-note">Android-App (APK) nur direkt hier ' +
+      'herunterladen, nie von anderen Seiten oder aus Chats ' +
+      '(Schadsoftware-Gefahr). iPhone/iOS: flivanto.pages.dev in ' +
+      'Safari öffnen, Teilen → „Zum Home-Bildschirm“ – eine ' +
+      'App-Store-App gibt es noch nicht.</p>' +
+      '<p class="flv-note">📧 Die Bestätigungsmail nach der ' +
+      'Registrierung kann im Spam-/Junk-Ordner landen – bitte ' +
+      'auch dort prüfen, bevor du dich erneut registrierst.</p>' +
+      '<div class="flv-row"><a class="flv-btn alt" ' +
+      'href="https://flivanto.pages.dev/flivanto.apk" ' +
+      'rel="noopener noreferrer">⬇️ Android-App (APK) ' +
+      'herunterladen</a></div></div>' +
       supportCardHtml() +
       adminModeSwitchHtml(me) +
       (canAdmin(me)
@@ -4842,15 +4877,24 @@
     var keepAmt = oldAmt && !walletState.clearExchange ? oldAmt.value : '';
     walletState.clearExchange = false;
     body.innerHTML =
-      kvRow('🪙 Coins gesamt', fmtNum(w.coins)) +
-      kvRow('💎 Diamanten gesamt', fmtNum(w.diamonds)) +
-      kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
+      kvRow('🪙 Coins gesamt', fmtNum(w.coins),
+        'data-wallet-val="coins"') +
+      kvRow('💎 Diamanten gesamt', fmtNum(w.diamonds),
+        'data-wallet-val="diamonds"') +
+      kvRow('Guthaben-Wert', fmtEur(w.total_eur),
+        'data-wallet-val="total"') +
       '<p class="flv-note">Alles benutzbar: tauschen ' +
       '(Max = voller Stand), im Shop und für Premium kaufen ' +
       'und im Live Geschenke senden. Dein Stand darf dabei ' +
-      '0 werden.</p>' +
-      '<div class="flv-row"><button type="button" class="flv-btn alt" ' +
-      'id="flv-wallet-refresh">🔄 Guthaben neu laden</button></div>' +
+      '0 werden – kein Schutz, kein Mindestguthaben.</p>' +
+      /* 114/6858: kein manuelles Neuladen noetig, Zahlen
+         kommen quasi live in place; Retry nur bei Fehler. */
+      '<p class="flv-note">Guthaben aktualisiert sich ' +
+      'automatisch und sanft im Hintergrund.</p>' +
+      (staleNote
+        ? '<div class="flv-row"><button type="button" ' +
+          'class="flv-btn alt" id="flv-wallet-refresh">' +
+          '🔄 Guthaben erneut laden</button></div>' : '') +
       '<p class="flv-note">Angezeigt wird nur der echte Serverstand – ' +
       'nichts wird lokal geschätzt oder optimistisch abgezogen.</p>' +
       (staleNote
@@ -4946,6 +4990,10 @@
         ? 'Guthaben gerade unbekannt – der Server entscheidet beim Tauschen. ' : '') +
         'Du gibst ' + fmtNum(n) + ' ' +
         (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') +
+        (have != null && n === have
+          ? ' (voller Stand – danach hast du 0 ' +
+            (dir.value === 'coins_to_diamonds'
+              ? 'Coins' : 'Diamanten') + ')' : '') + /* 114/6853 */
         ' und bekommst ' + fmtNum(got) + ' ' +
         (dir.value === 'coins_to_diamonds' ? 'Diamanten' : 'Coins') +
         (spread === 0
@@ -5193,6 +5241,135 @@
       var b = $('#flv-wallet-retry');
       if (b) bindRetryBackoff(b, e, loadWallet); /* 111/6552 */
     }
+  }
+  /* 114/6852+6854+6858: Wallet/Shop-Zahlen quasi live
+     ohne Flackern. Alle 45 s EIN stiller /wallet-Call, nur
+     Profil sichtbar, Dokument sichtbar/online, niemand
+     tippt, kein Tausch/Kauf laeuft. Geaenderte Werte werden
+     NUR in place als Text ersetzt (Coins/Diamanten/Wert,
+     Shop-Guthaben, Kauf-Knoepfe bezahlbar ja/nein,
+     Nicht-genug-Hinweis) - kein Neuaufbau, kein Scroll-
+     sprung, kein Toast, Eingaben bleiben stehen. Voller
+     Stand bleibt benutzbar bis 0 (kein Schutz/Floor),
+     Preis = Stand ist bezahlbar (Rest 0). Fehler: alter
+     bestaetigter Stand bleibt, Backoff 90/180/300 s,
+     429-Wartezeit respektiert, 401 stoppt. Fremdkonto-/
+     Widerspruchs-Antwort wird verworfen, nie geraten. */
+  var walletAuto = { timer: null, busy: false, fails: 0,
+    last: 0, stopped: false };
+  function walletAutoSchedule(ms) {
+    if (walletAuto.stopped) return;
+    clearTimeout(walletAuto.timer);
+    walletAuto.timer = setTimeout(walletAutoTick, ms);
+  }
+  function walletAutoVisible() {
+    var view = $('#flv-view-profile');
+    return navCurrentView === 'profile' && view && !view.hidden &&
+      !document.hidden && state.me &&
+      strVal(state.me.username).trim() &&
+      (typeof navigator === 'undefined' ||
+        navigator.onLine !== false) &&
+      !!view.querySelector('[data-wallet-val="coins"]');
+  }
+  function walletAutoApply(w) {
+    w = normWallet(Object.assign({}, w));
+    w.coins = balVal(w.coins, 'coins');
+    w.diamonds = balVal(w.diamonds, 'diamonds');
+    w.total_eur = walletTotalEur(w);
+    walletState.wallet = w;
+    if (typeof shopState !== 'undefined' && shopState.catalog &&
+        shopState.catalog._owner === ownKey()) {
+      shopState.catalog.wallet = w;
+    }
+    var setTxt = function (sel, txt) {
+      var el = document.querySelector(sel);
+      if (el && el.textContent !== txt) el.textContent = txt;
+    };
+    setTxt('[data-wallet-val="coins"]', fmtNum(w.coins));
+    setTxt('[data-wallet-val="diamonds"]', fmtNum(w.diamonds));
+    setTxt('[data-wallet-val="total"]', fmtEur(w.total_eur));
+    var balTxt = function (cur, icon) {
+      var total = usable(cur);
+      return total === null ? icon + ' –'
+        : icon + ' ' + fmtNum(total) + ' gesamt · alles benutzbar';
+    };
+    setTxt('[data-shop-balance]',
+      balTxt('coins', '🪙') + ' · ' + balTxt('diamonds', '💎'));
+    document.querySelectorAll('[data-buy][data-price]')
+      .forEach(function (b) {
+        var price = parseFloat(b.getAttribute('data-price'));
+        var can = shopUsable(b.getAttribute('data-cur'));
+        if (!isFinite(price) || can == null) return;
+        var off = price > can; /* Preis = Stand geht, Rest 0 */
+        b.disabled = off || shopState.buying;
+        if (off) b.setAttribute('title', 'Nicht genug Guthaben');
+        else b.removeAttribute('title');
+      });
+    document.querySelectorAll('.flv-shop-item')
+      .forEach(function (item) {
+        var note = item.querySelector('[data-too-dear]');
+        if (!note) return;
+        var anyOff = Array.prototype.some.call(
+          item.querySelectorAll('[data-buy][data-price]'),
+          function (b) {
+            var price = parseFloat(b.getAttribute('data-price'));
+            var can = shopUsable(b.getAttribute('data-cur'));
+            return isFinite(price) && can != null && price > can;
+          });
+        if (note.hidden === anyOff) note.hidden = !anyOff;
+      });
+    var amt = $('#flv-ex-amount');
+    if (amt && amt.value.trim() && !walletState.exchanging) {
+      amt.dispatchEvent(new Event('input'));
+    }
+  }
+  function walletAutoTick() {
+    if (walletAuto.stopped || walletAuto.busy) return;
+    if (!walletAutoVisible() || walletState.exchanging ||
+        (typeof shopState !== 'undefined' && shopState.buying)) {
+      walletAutoSchedule(45000); return;
+    }
+    if (statsAutoTyping()) { walletAutoSchedule(15000); return; }
+    walletAuto.busy = true; walletAuto.last = Date.now();
+    var owner = ownKey();
+    api('/wallet', { timeoutMs: 12000 }).then(function (r) {
+      walletAuto.busy = false;
+      if (ownKey() !== owner) { walletAutoSchedule(45000); return; }
+      var wCand = walletObj(wrapField(r, 'wallet')) ||
+        [wrapField(r, 'balances'), wrapField(r, 'balance'),
+         wrapField(r, 'funds'), wrapField(r, 'guthaben'),
+         r, r.data, r.result, r.response, r.payload]
+          .filter(function (o) {
+            return o && typeof o === 'object' &&
+              (balAlias(o, 'coins') != null ||
+               balAlias(o, 'diamonds') != null);
+          })[0] || null;
+      if (!readOk(r) || !wCand || echoForeignAccount(r) ||
+          !walletEchoConsistent(r) || !walletEchoOk(wCand)) {
+        throw new Error('wallet-unhealthy');
+      }
+      walletAuto.fails = 0;
+      if (walletAutoVisible() && !walletState.exchanging &&
+          !(typeof shopState !== 'undefined' && shopState.buying)) {
+        walletAutoApply(wCand);
+      }
+      walletAutoSchedule(45000);
+    }).catch(function (e) {
+      walletAuto.busy = false;
+      if (e && e.status === 401) { walletAuto.stopped = true; return; }
+      walletAuto.fails++;
+      var wait = Math.min(300000,
+        45000 * Math.pow(2, walletAuto.fails));
+      if (e && e.status === 429 && e.retryAfterSec) {
+        wait = Math.max(wait, e.retryAfterSec * 1000 + 100);
+      }
+      walletAutoSchedule(wait);
+    });
+  }
+  function walletAutoKick() {
+    if (walletAuto.stopped || walletAuto.busy) return;
+    if (Date.now() - walletAuto.last < 20000) return;
+    if (walletAutoVisible()) walletAutoSchedule(800);
   }
   /* Snapshot 75 (2966): Server-Text darf keinen Echtgeld-Kauf
      versprechen (auch SEPA/Klarna/Dollar/Schreibvarianten) -
@@ -5690,12 +5867,15 @@
         var off = can != null && pr > can;
         if (off) tooDear = true;
         btns += '<button class="flv-btn sm' + o[2] + '" data-buy="' + esc(item.id) +
-          '" data-cur="' + o[0] + '"' + (off || shopState.buying ? ' disabled' +
+          '" data-cur="' + o[0] + '" data-price="' +
+          esc(plainAmountString(pr)) + '"' + /* 114/6858 */
+          (off || shopState.buying ? ' disabled' +
             (off ? ' title="Nicht genug Guthaben"' : '') : '') +
           '>' + o[1] + ' ' + fmtNum(pr) + '</button>';
       });
-    if (tooDear) btns += '<p class="flv-note">Nicht genug ' +
-      'Guthaben für diesen Artikel.</p>';
+    btns += '<p class="flv-note" data-too-dear' +
+      (tooDear ? '' : ' hidden') + '>Nicht genug ' +
+      'Guthaben für diesen Artikel.</p>'; /* 114/6858 in place */
     return '<div class="flv-shop-item' +
       (isPremiumItem(item) ? ' flv-shop-premium' : '') +
       (freeBasis ? ' flv-shop-free' : '') +
@@ -6126,7 +6306,8 @@
       return icon + ' ' + fmtNum(total) + ' gesamt · alles benutzbar';
     };
     var shopBalanceHtml = '<div class="flv-kv" id="flv-shop-balance">' +
-      '<span>Dein Guthaben</span><b>' + esc(shopBal('coins', '🪙')) +
+      '<span>Dein Guthaben</span><b data-shop-balance>' +
+      esc(shopBal('coins', '🪙')) + /* 114/6858 */
       ' · ' + esc(shopBal('diamonds', '💎')) + '</b></div>';
     body.innerHTML = shopBalanceHtml + planBanner + topupHtml +
       '<input class="flv-search" id="flv-shop-q" type="search" ' +
@@ -7144,7 +7325,8 @@
     });
     saveDraft();
     var listSeq = 0; /* 104/5848: alte Liste ueberschreibt neue nie */
-    var renderList = function () {
+    var supportOwner = ownKey(); /* 114/6856 */
+    var renderList = function (quiet) {
       var list = body.querySelector('#flv-support-list');
       if (!list) return;
       var mySeq = ++listSeq;
@@ -7155,7 +7337,7 @@
           throw new Error(
             'Meldungen konnten nicht geladen werden.');
         }
-        list.innerHTML = (reports.length
+        var html = (reports.length
           ? reports.map(function (t) {
               return supportReportHtml(t, false);
             }).join('')
@@ -7163,8 +7345,12 @@
           (isTrunc(r)
             ? '<p class="flv-note">Nur die neuesten 100 ' +
               'Meldungen gezeigt.</p>' : '');
+        /* 114/6858: Auto-Live ohne Flackern - nur bei
+           echter Aenderung (z. B. neuer Status) ersetzen. */
+        if (list.innerHTML !== html) list.innerHTML = html;
       }).catch(function (e) {
         if (accStale(body, seq) || mySeq !== listSeq) return;
+        if (quiet) return; /* 114/6858: alter Stand bleibt */
         list.innerHTML = '<p class="flv-note">⚠️ ' +
           (e.status === 404 || e.status === 405 ||
            e.status === 501
@@ -7179,7 +7365,25 @@
       });
     };
     renderList();
+    /* 114/6856+6858: Status quasi live, sanft - alle 45 s
+       still neu laden, nur wenn Support offen+sichbar ist,
+       niemand tippt/sendet; ersetzt wird nur bei Aenderung. */
+    var supportTimer = setInterval(function () {
+      var acc = body.closest('details');
+      if (!document.contains(body) || ownKey() !== supportOwner ||
+          accStale(body, seq)) {
+        clearInterval(supportTimer); return;
+      }
+      if (!acc || !acc.open || document.hidden ||
+          navCurrentView !== 'profile' || send.disabled ||
+          document.activeElement === title ||
+          document.activeElement === desc ||
+          document.activeElement === cat) return;
+      renderList(true);
+    }, 45000);
+    var supportSending = false; /* 114/6856 kein Doppel-Send */
     send.addEventListener('click', function () {
+      if (supportSending) return;
       var t = title.value.trim(), d = desc.value.trim();
       if (t.length < 3) {
         return toast(
@@ -7215,7 +7419,7 @@
             'Bitte nicht doppelt senden.');
         }
       } catch (e) {}
-      send.disabled = true;
+      send.disabled = true; supportSending = true;
       var payload = { category: cat.value, title: t,
         description: d, platform: supportPlatform() };
       var ver = supportAppVersion();
@@ -7249,12 +7453,18 @@
            leer wieder anlegen - nur Zaehler aktualisieren. */
         title.value = ''; desc.value = '';
         count.textContent = '0/2000 Zeichen';
+        supportSending = false;
+        if (accStale(body, seq) || ownKey() !== supportOwner) {
+          return; /* 114/6856: Konto gewechselt, kein Fake-Toast */
+        }
         toast('✅ Meldung #' + intVal(rep.id) +
           ' gesendet – Status: ' +
           supportStatus(rep.status) + '.');
         send.disabled = false;
         renderList();
       }).catch(function (e) {
+        supportSending = false;
+        if (accStale(body, seq) || ownKey() !== supportOwner) return;
         send.disabled = false; saveDraft();
         toast(e.status === 404 || e.status === 405 ||
           e.status === 501
