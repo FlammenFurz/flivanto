@@ -22,13 +22,13 @@
  "prefer_related_applications": false,
  "icons": [
   {
-   "src": "/icon.svg?v=96",
+   "src": "/icon.svg?v=97",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "any"
   },
   {
-   "src": "/icon-maskable.svg?v=96",
+   "src": "/icon-maskable.svg?v=97",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "maskable"
