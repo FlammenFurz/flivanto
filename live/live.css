@@ -1606,3 +1606,14 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
    Flackern/Scroll-Sprung (Diff-Render in live.js). Kein
    YouTube/Gesichtsfilter/Vorlagen im Live; keine CSS-
    Aenderung noetig. */
+
+/* ===== Snapshot 121 KI2 (7511-7520), Version 2027.01.01-117 =====
+   Live bis 20 Host+Gaeste, Geschenke nur Live, Text/Voice
+   waehlbar, Auto-Live quasi live, kein Flackern (Diff-Render +
+   kein Neu-Attach gleicher Streams in live.js), Hintergrund
+   pausiert Kacheln. Kein YouTube/Filter/Vorlagen im Live.
+   Aufnahme-Puls/Herzen respektieren Reduced Motion. */
+@media (prefers-reduced-motion:reduce){
+  .overlay-icon-btn.recording{animation:none}
+  .flying-heart{animation-duration:.01s}
+}

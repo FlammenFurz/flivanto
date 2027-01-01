@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 120 (KI2, 7411-7420), Version 2027.01.01-116
+  const MAX_PEOPLE = 20; // Snapshot 121 (KI2, 7511-7520), Version 2027.01.01-117
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -647,13 +647,19 @@
         body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body
       });
     }catch(e){
+      if(timer) clearTimeout(timer);
       const err = new Error(e?.name === 'AbortError'
         ? 'Zeitüberschreitung. Bitte Verbindung prüfen und erneut tippen.'
         : 'Keine Verbindung zum Server. Bitte Internet prüfen und erneut tippen.');
       err.code = 'network'; throw err;
-    }finally{ if(timer) clearTimeout(timer); }
+    }
     let data = {};
-    try{ const parsed = await res.json(); if(parsed && typeof parsed === 'object') data = parsed; }catch(e){}
+    // 121 (7512): Zeitlimit gilt auch fuer den Body - sonst hing
+    // ein Poll bei halb offener Verbindung fuer immer (polling
+    // blieb true, Auto-Live stand still, kein Retry).
+    try{ const parsed = await res.json(); if(parsed && typeof parsed === 'object') data = parsed; }
+    catch(e){ if(e?.name === 'AbortError'){ const err = new Error('Zeitüberschreitung. Bitte Verbindung prüfen und erneut tippen.'); err.code = 'network'; throw err; } }
+    finally{ if(timer) clearTimeout(timer); }
     if(res.status === 429){
       const ra = Number(res.headers?.get?.('retry-after'));
       noteRateLimit(Number.isFinite(ra) ? ra : NaN);
@@ -849,6 +855,7 @@
   }
   const audioSend120 = { chain: Promise.resolve() };
   function replaceAudioTrack(track){
+    const chainGen121 = state.mediaGen; // 121 (7513) Alt-Kette nie auf neue Sitzung
     // 120 (7411/7413): Wie Video strikt nacheinander ueber eine
     // Kette - parallele Mikro-Wechsel (Neustart + Gast-Freigabe)
     // ueberholten sich auf den Sendern, der alte Track blieb
@@ -856,6 +863,7 @@
     // (Verlassen/Stopp dazwischen) oder Zuschauer/20. Gast
     // sendet nie Mikro, auch nicht ueber recvonly-Transceiver.
     const run = async () => {
+    if(chainGen121 !== state.mediaGen) return; // 121 sonst null auf neuem Mikro-Sender
     if(track && (!canSendMedia() || track.readyState !== 'live'
        || !(state.localStream?.getAudioTracks() || []).includes(track))) track = null;
     for(const peer of state.peers.values()){
@@ -1045,7 +1053,7 @@
         throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       return stream;
     }
-    state.mediaPromise = (async () => {
+    const ownPromise121 = (async () => {
       syncAvailability();
       if(forceRestart) return fullMediaRestart();
       if(state.cameraAvailable && state.micAvailable) return state.localStream;
@@ -1058,13 +1066,14 @@
       }
       return startSeparateMedia();
     })();
+    state.mediaPromise = ownPromise121; // 121 (7514)
     try{
-      const stream = await state.mediaPromise;
+      const stream = await ownPromise121;
       if(gen !== state.mediaGen){
         if(!(state.room && isPublisher() && state.localStream === stream)) stopMedia(); // 120 (7413) s.o.
         throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       return stream;
-    }finally{ state.mediaPromise = null; }
+    }finally{ if(state.mediaPromise === ownPromise121) state.mediaPromise = null; } // 121 Alt-Waiter loescht neuen Start nicht
   }
   async function retryMicrophone(){
     const retryGen = state.mediaGen; // Snapshot 85: kein Erfolgs-Toast nach Verlassen
@@ -1087,8 +1096,9 @@
   function attachPreview(){
     document.body.classList.toggle('rear-camera', state.facingMode !== 'user');
     const hasVideo = !!state.localStream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
-    els.preview.srcObject = hasVideo ? state.localStream : null;
-    if(els.previewBg) els.previewBg.srcObject = hasVideo ? state.localStream : null;
+    const previewStream121 = hasVideo ? state.localStream : null; // 121 (7515) gleicher Stream = kein Neu-Attach/Flackern
+    if(els.preview.srcObject !== previewStream121) els.preview.srcObject = previewStream121;
+    if(els.previewBg && els.previewBg.srcObject !== previewStream121) els.previewBg.srcObject = previewStream121;
     els.previewWrap?.classList.toggle('has-video', hasVideo);
     els.previewEmpty.hidden = hasVideo;
     if(els.previewWrap){
@@ -1104,7 +1114,7 @@
       els.previewEmptyTitle.textContent = audioOnly ? '🎙️' : '📷';
       els.previewEmptyText.textContent = audioOnly ? 'Nur Mikrofon' : 'Kamera antippen';
     }
-    if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
+    if(hasVideo && !document.hidden){ if(els.preview.paused) els.preview.play?.().catch(()=>{}); if(els.previewBg?.paused) els.previewBg.play?.().catch(()=>{}); } // 121
   }
   function updateMediaInfo(){
     // Ehrlich nach echtem Track-Zustand: aus/gemutet heisst aus, keine
@@ -1146,7 +1156,9 @@
      bei Ausfuehrung bestimmt - kein Ueberholen auf den Sendern. */
   const videoSend = { lastDesired: undefined, syncChain: Promise.resolve() };
   function syncVideoSendTrack(){
+    const chainGen121 = state.mediaGen; // 121 (7513)
     const run = async () => {
+      if(chainGen121 !== state.mediaGen) return; // neue Sitzung synct selbst
       const wanted119 = state.screenStream
         ? (state.screenStream.getVideoTracks()[0] || null)
         : !state.cameraOn ? null
@@ -1182,7 +1194,9 @@
     // den Sendern in falscher Reihenfolge ueberholen und der
     // falsche Track blieb drauf. Wunsch bei Ausfuehrung pruefen:
     // Kamera inzwischen aus / Screen inzwischen an gewinnt.
+    const chainGen121 = state.mediaGen; // 121 (7513)
     const run = async () => {
+      if(chainGen121 !== state.mediaGen) return; // Alt-Track/null nie ins neue Live
       let desired = track;
       if(state.screenStream && desired !== state.screenStream.getVideoTracks()[0]) return;
       // 120 (7413): Stopp/Verlassen waehrend die Kette wartet -
@@ -1241,6 +1255,7 @@
     const previous = state.facingMode;
     state.facingMode = previous === 'user' ? 'environment' : 'user';
     if(!state.localStream?.active){ try{ await enableMedia(); }catch(e){ state.facingMode = previous; toast(e.message); } return; }
+    const keepCameraOn121 = state.cameraOn; // 121 (7519) Wechsel schaltet aus-Kamera nie heimlich an
     // Nur Video neu holen, Mikro-Track behalten: ein zweiter Audio-Start
     // neben dem laufenden Mikrofon verursacht "Could not start audio source".
     stopTracks('video');
@@ -1251,10 +1266,10 @@
       if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} return; }
       if(!track) throw new Error('Kamera nicht gefunden.');
       state.localStream.addTrack(track);
-      state.cameraAvailable = true; state.cameraOn = true;
-      await replaceVideoTrack(track);
+      state.cameraAvailable = true; state.cameraOn = keepCameraOn121;
+      await replaceVideoTrack(keepCameraOn121 ? track : null);
       finishMedia(state.localStream);
-      toast(state.facingMode === 'user' ? 'Frontkamera an.' : 'Rückkamera an.');
+      toast((state.facingMode === 'user' ? 'Frontkamera' : 'Rückkamera') + (keepCameraOn121 ? ' an.' : ' gewählt, Kamera bleibt aus.'));
     }catch(e){
       state.facingMode = previous;
       if(gen !== state.mediaGen || document.hidden) return; // 100: kein Kamera-Neustart im Hintergrund
@@ -1263,7 +1278,7 @@
         // Snapshot 84: Live inzwischen verlassen - Fallback-Kamera
         // nicht nachtraeglich starten (Erfolgspfad pruefte das schon).
         if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} return; }
-        if(track){ state.localStream.addTrack(track); state.cameraAvailable = true; await replaceVideoTrack(track); finishMedia(state.localStream); }
+        if(track){ state.localStream.addTrack(track); state.cameraAvailable = true; state.cameraOn = keepCameraOn121; await replaceVideoTrack(keepCameraOn121 ? track : null); finishMedia(state.localStream); } // 121
       }catch(_){ attachPreview(); updateMediaInfo(); applyMediaState(); }
       toast('Kamerawechsel nicht möglich. ' + mediaError(e).message);
     }
@@ -2516,7 +2531,7 @@
       tile.classList.toggle('local',!!person.is_me);
       tile.classList.toggle('is-host', person.role === 'host');
       tile.classList.toggle('is-guest', person.role !== 'host');
-      tile.dataset.role = person.role;
+      if(tile.dataset.role !== person.role) tile.dataset.role = person.role; // 121 kein DOM-Schreiben im Poll
       tile.classList.toggle('arrange-pick', state.arrangePick === Number(person.user_id));
       const wantIndex = list.indexOf(person);
       if(els.grid.children[wantIndex] !== tile)
@@ -2546,10 +2561,12 @@
       tile.classList.toggle('has-video',!!stream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled));
       // Snapshot 70 (KI2, 2411): play() nur wenn pausiert, nicht
       // bei jedem Poll fuer alle 20 Kacheln neu anstossen.
-      if(video.paused) video.play?.().catch(()=>{});
-      if(bgStream && bg?.paused) bg.play?.().catch(()=>{});
+      if(!document.hidden && video.paused) video.play?.().catch(()=>{}); // 121 (7516) Hintergrund-Audio nie per Heartbeat neu starten
+      if(!document.hidden && bgStream && bg?.paused) bg.play?.().catch(()=>{});
     });
-    existing.forEach((tile,id)=>{ if(!keep.has(id)) tile.remove(); });
+    existing.forEach((tile,id)=>{ if(!keep.has(id)){
+      tile.querySelectorAll('video').forEach(v=>{ try{v.pause();}catch(e){} v.srcObject = null; }); // 121 (7517) Geister-Kachel gibt Decoder/Audio frei
+      tile.remove(); } });
   }
   /* 97: Melden/Blockieren direkt im Live (Backend live/report +
      live/block gab es, die Oberflaeche fehlte komplett - im Live
@@ -2788,7 +2805,7 @@
       const voiceRoomId = state.room?.id; // Raum der Nachricht, nicht spaeterer Raum
       const play=document.createElement('button');play.type='button';play.className='voice-play-btn';play.textContent='▶';play.setAttribute('aria-label','Sprachnachricht abspielen');
       let au=null, auUrl='';
-      const resetPlay=()=>{ if(au){ try{au.pause();}catch(e){} } if(activeVoiceAudio===au){activeVoiceAudio=null;activeVoiceReset=null;} if(auUrl)URL.revokeObjectURL(auUrl); au=null; auUrl=''; play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht abspielen'); delete play.dataset.busy; };
+      const resetPlay=()=>{ delete play.dataset.activeVoice121; if(au){ try{au.pause();}catch(e){} } if(activeVoiceAudio===au){activeVoiceAudio=null;activeVoiceReset=null;} if(auUrl)URL.revokeObjectURL(auUrl); au=null; auUrl=''; play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht abspielen'); delete play.dataset.busy; };
       play.onclick=async()=>{
         // 91: Wiedergabe gehoert zu dieser Sitzung. Verlassen/
         // Raumwechsel waehrend des Ladens darf sie nicht danach
@@ -2797,9 +2814,11 @@
         const voiceGen = state.roomGen;
         const stillHere = () => sameSession(voiceRoomId,voiceGen) && play.isConnected;
         if(au && !au.paused){ au.pause(); play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht weiter abspielen'); return; }
-        if(au){ if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; try{ await au.play(); if(!stillHere()){ resetPlay(); return; } play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); if(stillHere()) toast('Sprachnachricht nicht verfügbar.'); } return; }
+        if(au){ if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; play.dataset.activeVoice121='1'; try{ await au.play(); if(!stillHere()){ resetPlay(); return; } play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); if(stillHere()) toast('Sprachnachricht nicht verfügbar.'); } return; }
         if(play.dataset.busy)return; stopVoicePlayback(); play.dataset.busy='1';play.textContent='…';
-        try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store'}); // 91 apiBase statt hart /api
+        const voiceCtrl121 = typeof AbortController !== 'undefined' ? new AbortController() : null; // 121 (7518) Lade-Haenger sperrt Knopf nicht ewig
+        const voiceTimer121 = voiceCtrl121 ? setTimeout(()=>voiceCtrl121.abort(),15000) : null;
+        try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store',signal:voiceCtrl121?.signal}); // 91 apiBase statt hart /api
           if(!stillHere()){ resetPlay(); return; }
           if(r.status===429){ const ra=Number(r.headers?.get?.('retry-after'));
             noteRateLimit(Number.isFinite(ra)?ra:NaN); throw rateLimitError(); }
@@ -2807,11 +2826,12 @@
           const blob=await r.blob();
           if(!stillHere()){ resetPlay(); return; }
           if(!blob.size || (blob.type && !blob.type.startsWith('audio/')))throw new Error('Sprachnachricht nicht verfügbar.');
-          auUrl=URL.createObjectURL(blob); au=new Audio(auUrl); activeVoiceAudio=au; activeVoiceReset=resetPlay;
+          if(voiceTimer121) clearTimeout(voiceTimer121);
+          auUrl=URL.createObjectURL(blob); au=new Audio(auUrl); activeVoiceAudio=au; activeVoiceReset=resetPlay; play.dataset.activeVoice121='1'; // 121
           au.onended=resetPlay; au.onerror=()=>{ const here = stillHere(); resetPlay(); if(here) toast('Sprachnachricht nicht verfügbar.'); };
           await au.play(); if(!stillHere()){ resetPlay(); return; }
           play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren');
-        }catch(e){ const here = stillHere(); resetPlay(); if(here) toast(e.message||'Sprachnachricht nicht verfügbar.')} };
+        }catch(e){ if(voiceTimer121) clearTimeout(voiceTimer121); const here = stillHere(); resetPlay(); if(here) toast(e.message||'Sprachnachricht nicht verfügbar.')} }; // 121
       div.appendChild(play);
     }
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
@@ -2822,6 +2842,7 @@
     // Hoehe korrigieren, ausser man ist unten/eigene Nachricht).
     while(els.chatList.children.length > 120){
       const first120 = els.chatList.firstChild;
+      if(first120.querySelector?.('[data-active-voice121]')) stopVoicePlayback(); // 121 (7518) spielende Voice nicht unsichtbar weiterlaufen lassen
       const h120 = first120.offsetHeight || 0;
       first120.remove();
       if(!nearBottom && !own && h120)
@@ -2867,6 +2888,12 @@
       // Sender gesetzt - Gleichheits-Guard des Video-Syncs darf
       // das spaetere Einschalten fuer diesen Peer nicht schlucken.
       if(state.screenStream || !state.cameraOn) videoSend.lastDesired = undefined;
+      // 121 (7517): Fehlende Art als recvonly-Transceiver anlegen,
+      // sonst kann spaeter gestartete Kamera/Mikro per replaceTrack
+      // nie auf diesen Peer (addTrack ohne Renegotiation = stumm).
+      ['audio','video'].forEach(kind121=>{
+        if(!pc.getTransceivers().some(x=>x.receiver?.track?.kind === kind121))
+          pc.addTransceiver(kind121,{direction:'recvonly'}); });
       if(state.screenStream){
         const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
         sender?.replaceTrack(state.screenStream.getVideoTracks()[0]).catch(()=>{});
@@ -2880,7 +2907,12 @@
     }
     pc.ontrack = event => {
       if(state.peers.get(peerId) !== peer) return; // Snapshot 83: alter Peer (Raumwechsel/Restart) zeichnet nichts mehr
-      peer.stream = event.streams[0] || new MediaStream([event.track]);
+      const incoming121 = event.streams[0] || new MediaStream([event.track]); // 121 (7517)
+      if(peer.stream && peer.stream !== incoming121){
+        // Audio/Video in getrennten Streams: zusammenfuehren statt
+        // Video-Stream durch Audio-Stream zu ersetzen (Bild weg).
+        if(!peer.stream.getTracks().includes(event.track)) peer.stream.addTrack(event.track);
+      }else peer.stream = incoming121;
       renderTiles();
     };
     pc.onicecandidate = event => {
@@ -2889,13 +2921,18 @@
     };
     pc.onconnectionstatechange = () => {
       if(['failed','disconnected'].includes(pc.connectionState)){
-        setTimeout(()=>{ if(state.peers.get(peerId) === peer && pc.connectionState !== 'connected') restartPeer(peerId); },2500);
+        setTimeout(()=>{ if(state.peers.get(peerId) === peer && ['failed','disconnected'].includes(pc.connectionState)) restartPeer(peerId); },2500); // 121 connecting/new nicht abreissen
       }
       if(pc.connectionState === 'closed' && state.peers.get(peerId) === peer) state.peers.delete(peerId); // Snapshot 83: alter Close loescht nicht den neuen Peer derselben Person
       renderTiles();
     };
     pc.onnegotiationneeded = async () => {
-      if(state.peers.get(peerId) !== peer || !shouldInitiate(peerId) || peer.makingOffer) return; // Snapshot 83: nur aktueller Peer bietet an
+      // 121 (7517): Erst-Offer wie bisher (kleinere ID/Publisher),
+      // Renegotiation (Kamera/Mikro spaeter an, Richtung sendrecv)
+      // darf jeder Sender - sonst blieb spaetes Bild stumm, wenn
+      // die groessere ID es startete. Kollision regelt polite.
+      if(state.peers.get(peerId) !== peer || peer.makingOffer
+         || !(shouldInitiate(peerId) || (pc.localDescription && canSendMedia()))) return;
       try{
         peer.makingOffer = true;
         await pc.setLocalDescription();
@@ -2985,7 +3022,10 @@
     });
   }
   function closeAllPeers(){ // 120 (7413): werfender Peer stoppt die anderen nicht
-    state.peers.forEach(p=>{ try{ p.pc.close(); }catch(e){} }); state.peers.clear(); }
+    state.peers.forEach(p=>{ try{ p.pc.close(); }catch(e){} p.stream = null; }); state.peers.clear();
+    // 121 (7517): Remote-Kacheln sofort vom Stream loesen (kein
+    // Geister-Audio/Decoder in Lobby/neuem Live), lokale bleibt.
+    $$('.video-tile:not(.local) video',els.grid).forEach(v=>{ try{v.pause();}catch(e){} v.srcObject = null; }); }
   async function restartPeer(peerId){
     const old = state.peers.get(peerId);
     if(old){ try{ old.pc.close(); }catch(e){} state.peers.delete(peerId); } // 120 (7413)
@@ -4936,7 +4976,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=116" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=117" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -7829,6 +7869,7 @@
        den Platz. Rueckkehr: Host/Gast startet wieder mit altem
        Stumm-Stand, Lobby-Vorschau bleibt ehrlich aus (antippen). */
     const onBackground = ()=>{
+      $$('.video-tile video',els.grid).forEach(v=>{ try{v.pause();}catch(e){} }); // 121 (7516) Remote-Audio im Hintergrund aus
       stopRoomsAuto(); // 113 versteckter Tab = keine Listen-Anfragen
       if(!state.room) setRoomsAutoStatus('paused'); // 117 (7112) Pause ehrlich zeigen, Rueckkehr laedt sofort
       cancelVoiceRecording?.(true); stopVoicePlayback();
@@ -7849,7 +7890,7 @@
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){ onBackground(); return; }
       refreshPremiumExtras(); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
-      if(state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); }
+      if(state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); renderTiles(); } // 121 Rueckkehr: Kacheln spielen wieder
       else { state.bgMediaToggles = null;
         state.roomsRetryPending = false;
         const wait115 = (state.roomsNextAttemptAt || 0) - Date.now();
