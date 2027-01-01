@@ -1,3 +1,13 @@
+// Snapshot 103 / KI8 (5771-5780) + 'Gerade nicht moeglich':
+// Schema-Probe ohne pragma_table_info (wie Router-Compat 103:
+// D1 kann das ablehnen -> Ensure warf -> Chat pauschal 503,
+// Spalten jetzt aus sqlite_master-CREATE-SQL, 1 Call),
+// Ensure-Fehler nicht mehr vor Auth (ohne Login ehrlich 401
+// statt 503), Kern-Spalten (username/suspended_until/
+// admin_mode/creator_id/room_id/sender_id/...) per ALTER
+// heilen, Segmente +/;-Param/Endpunkt/Backslash/Fullwidth
+// ehrlich (send+text/friend+voice/text;foo), Redaktion
+// Paar mit ' - '. Voice-only/Admin/Wallet wie 102.
 // Snapshot 102 / KI8 (5671-5680): %-kodierte Routen-Segmente
 // ehrlich wie Klartext (%74ext voice_only statt 404, %76oice/
 // friend%2dvoice echte Voice-Route, Router-Body-Limit dazu),
@@ -472,6 +482,7 @@ function redactCoordinatesText(v) {
     .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
     .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
     .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad|breite|länge|laenge)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
+    .replace(/-?\d{1,3}[.,]\d{2,}\s+-\s+-?\d{1,3}[.,]\d{2,}/g, '[Standort entfernt]') // 103 '52.5200 - 13.4050'
     .replace(/-?\d{1,3}[.,]\d{4,}\s+-?\d{1,3}[.,]\d{4,}/g, '[Standort entfernt]')
     .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
     .replace(/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
@@ -1495,17 +1506,62 @@ const CHATROOM_UNIQUE_INDEXES = ['idx_chat_room_msg_client',
   'idx97_blocks_unique', 'idx97_follows_unique',
   'idx97_joinreq_unique', 'idx97_images_unique'];
 const CHATROOM_PROBE_TABLES = [...CHATROOM_TABLES, 'users', 'profiles'];
-const chatroomProbeSql = () =>
-  `SELECT 't:' || name AS k FROM sqlite_master
-     WHERE type IN ('table','index') AND name IN (${
-       [...CHATROOM_PROBE_TABLES, ...CHATROOM_UNIQUE_INDEXES]
-         .map(n => `'${n}'`).join(',')})` +
-  CHATROOM_PROBE_TABLES.map(t =>
-    ` UNION ALL SELECT 'c:${t}.' || name FROM pragma_table_info('${t}')`)
-    .join('');
+// 103: kein pragma_table_info (D1-Ablehnung = Ensure-503 wie
+// Router-Compat) - Spalten aus dem CREATE-SQL in
+// sqlite_master parsen (ALTER ADD COLUMN aktualisiert es).
+function chatroomStripComments(sql){
+  // 103: Kommentare im CREATE-SQL (schema.sql) mit Klammern/
+  // Kommas zerreissen sonst den Parser (birthdate/role galten
+  // als fehlend -> Duplicate-Alter-Sturm). Quote-sicher.
+  let out='',q=false;
+  for(let i=0;i<sql.length;i++){
+    const ch=sql[i],nx=sql[i+1]||'';
+    if(q){out+=ch;if(ch==="'"){if(nx==="'"){out+=nx;i++;}else q=false;}continue;}
+    if(ch==="'"){q=true;out+=ch;continue;}
+    if(ch==='-'&&nx==='-'){while(i<sql.length&&sql[i]!=='\n')i++;out+='\n';continue;}
+    if(ch==='/'&&nx==='*'){i+=2;while(i<sql.length&&!(sql[i]==='*'&&sql[i+1]==='/'))i++;i++;continue;}
+    out+=ch;}
+  return out;}
+function chatroomColumnsFromSql(sql) {
+  const cols = new Set(); const body = chatroomStripComments(String(sql || ''));
+  const start = body.indexOf('('); if (start < 0) return cols;
+  let depth = 0, end = -1;
+  for (let i = start; i < body.length; i++) {
+    if (body[i] === '(') depth++;
+    else if (body[i] === ')' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return cols;
+  let cur = '', d = 0; const parts = [];
+  for (const ch of body.slice(start + 1, end)) {
+    if (ch === '(') d++; else if (ch === ')') d--;
+    if (ch === ',' && d === 0) { parts.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  for (const part of parts) {
+    const m = part.trim().match(
+      /^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    if (!m) continue;
+    const name = (m[1] || m[2] || m[3] || m[4] || '').toLowerCase();
+    if (['constraint', 'primary', 'foreign', 'unique', 'check', 'key']
+        .includes(name)) continue;
+    if (name) cols.add(name);
+  }
+  return cols;
+}
 async function chatroomSchemaState(env) {
-  const { results } = await env.DB.prepare(chatroomProbeSql()).all();
-  const have = new Set((results || []).map(r => r.k));
+  const names = [...CHATROOM_PROBE_TABLES, ...CHATROOM_UNIQUE_INDEXES];
+  const { results } = await env.DB.prepare(
+    `SELECT name,type,sql FROM sqlite_master
+      WHERE type IN ('table','index') AND name IN (${
+        names.map(n => `'${n}'`).join(',')})`).all();
+  const have = new Set();
+  for (const r of results || []) {
+    have.add('t:' + r.name);
+    if (r.type === 'table')
+      for (const c of chatroomColumnsFromSql(r.sql))
+        have.add(`c:${r.name}.${c}`);
+  }
   const coreMissing = [];
   for (const t of CHATROOM_TABLES)
     if (!have.has('t:' + t)) coreMissing.push('t:' + t);
@@ -1935,6 +1991,41 @@ const CHATROOM_ADD_COLUMNS = [
     ['rate_limits', 'bucket', 'TEXT'],
     ['rate_limits', 'window_start', 'INTEGER NOT NULL DEFAULT 0'],
     ['rate_limits', 'count', 'INTEGER NOT NULL DEFAULT 0'],
+    // 103/5774: Kern-Spalten heilen statt Ensure-503 (Alt-
+    // Tabelle ohne username/creator_id/sender_id/...).
+    ['users', 'id', 'INTEGER'], ['users', 'username', 'TEXT'],
+    ['users', 'suspended_until', 'TEXT'],
+    ['users', 'admin_mode', 'INTEGER NOT NULL DEFAULT 1'],
+    ['chat_rooms', 'id', 'INTEGER'], ['chat_rooms', 'creator_id', 'INTEGER'],
+    ['chat_rooms', 'name', "TEXT NOT NULL DEFAULT ''"],
+    ['chat_rooms', 'visibility', "TEXT NOT NULL DEFAULT 'public'"],
+    ['chat_room_members', 'room_id', 'INTEGER'],
+    ['chat_room_members', 'user_id', 'INTEGER'],
+    ['chat_room_members', 'role', "TEXT NOT NULL DEFAULT 'member'"],
+    ['chat_room_bans', 'room_id', 'INTEGER'],
+    ['chat_room_bans', 'user_id', 'INTEGER'],
+    ['chat_room_messages', 'id', 'INTEGER'],
+    ['chat_room_messages', 'room_id', 'INTEGER'],
+    ['chat_room_messages', 'sender_id', 'INTEGER'],
+    ['chat_room_reports', 'id', 'INTEGER'],
+    ['chat_room_reports', 'reporter_id', 'INTEGER'],
+    ['chat_room_reports', 'room_id', 'INTEGER'],
+    ['chat_room_invites', 'room_id', 'INTEGER'],
+    ['chat_room_invites', 'user_id', 'INTEGER'],
+    ['chat_room_join_requests', 'room_id', 'INTEGER'],
+    ['chat_room_join_requests', 'user_id', 'INTEGER'],
+    ['chat_room_message_images', 'message_id', 'INTEGER'],
+    ['blocks', 'blocker_id', 'INTEGER'], ['blocks', 'blocked_id', 'INTEGER'],
+    ['follows', 'follower_id', 'INTEGER'],
+    ['follows', 'following_id', 'INTEGER'],
+    ['dating_voice_messages', 'id', 'INTEGER'],
+    ['dating_voice_messages', 'sender_id', 'INTEGER'],
+    ['chatroom_voice_messages', 'id', 'INTEGER'],
+    ['chatroom_voice_messages', 'sender_id', 'INTEGER'],
+    ['friend_voice_messages', 'id', 'INTEGER'],
+    ['friend_voice_messages', 'sender_id', 'INTEGER'],
+    ['voice_reports', 'id', 'INTEGER'],
+    ['voice_report_audit', 'id', 'INTEGER'],
   ];
 const CHATROOM_DEDUPE_INDEX_DDL = [
     `DELETE FROM chat_room_members WHERE rowid NOT IN
@@ -3301,8 +3392,11 @@ async function handleChatRoomsInner(request, env, path) {
   // unerreichbar, obwohl users/<name> kodiert schon ging.
   const seg = rest ? rest.split('/').flatMap(x => {
       try { x = decodeURIComponent(x); } catch (e) {}
-      return x.split('/');
-    }).map(x => x.toLowerCase().replace(/_/g, '-')) : [];
+      return x.split(/[\\/]/); // 103 Backslash trennt wie /
+    }).map(x => x.normalize('NFKC').toLowerCase()
+      .split(';')[0].replace(/\.+$/, '') // 103 text;foo/text.
+      .replace(/_/g, '-').replace(/\+/g, '-')) // 103 send+text/friend+voice
+      .filter(Boolean) : [];
   const method = request.method.toUpperCase();
 
   const TEXT_SEGS = ['text', 'message', 'messages', 'comment',
@@ -3352,6 +3446,12 @@ async function handleChatRoomsInner(request, env, path) {
     await ensureChatRoomTables(env);
     auth = await requireAdult(request, env);
   } catch (e) {
+    // 103/5774: Ensure-/DB-Fehler nicht vor Auth melden -
+    // ohne Login ehrlich 401 statt pauschal 503 'Gerade
+    // nicht moeglich' (Live-Muster), mit Login ehrlich 503.
+    try { auth = await requireAdult(request, env); }
+    catch (e2) { auth = null; }
+    if (auth && auth.error) return auth.error;
     console.error('chat-rooms db', e && e.message);
     return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4269
   }

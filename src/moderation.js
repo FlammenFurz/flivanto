@@ -1,3 +1,24 @@
+// Flivanto Moderation (Snapshot 103, KI9, Aufgaben 5781-5790):
+// Luecken zu: paypig/findom/cashmaster, feet/foot/worn-panties-
+// Verkauf, unlock/paid pics dm, gilf/cougar/twink/ladyboy/
+// femboy/sissy pics, yiff/bestiality/fisting/cnc/rape-fantasy,
+// orgy party, prostitute/brothel/happy-ending-massage, body
+// pics please, tits/boobs out, cum/masturbate/jerk-off/finger/
+// touch-yourself cam, sex/erotik hotline, strip tease live,
+// mach dich frei cam; Hass/Terror replacement theory, kalergi/
+// eurabia, juden-kontrolle-medien, anne-frank/auschwitz fake,
+// turner diaries/siege, atomwaffen/boogaloo/proud-boys-rally,
+// qanon-storm/pizzagate, remove kebab, genocide denial/fake,
+// isis/hamas/taliban propaganda, jihad training, kalifat DE;
+// Drogen xtc/acid/ketamin/crack/fentanyl/ohne-Rezept/anabolika,
+// molotov/napalm/gift/ko-tropfen, impfpass/zeugnis faelschen,
+// hacken/ddos/ransomware/phishing-kit, gehackte Accounts,
+// crack/keygen. Fehlalarm weg: hookup/sugar-daddy/milf/cam-girl/
+// gangbang/dick-pic/sex-chat/phone-sex in Doku/Film/Aufklaerung,
+// swinger-golf, Koerper-Fitness. Minderjaehrig+Anbahnung
+// permanent (15 show your body war nur Warnung), Teen Block,
+// Bericht Block. Kern unveraendert (Warnung/Strike-Staffel,
+// CSAM permanent+Sessions, Haupt-Admin nie, kein Suchtext).
 // Flivanto Moderation (Snapshot 102, KI9, Aufgaben 5681-5690):
 // Luecken zu: sexyy/thot/baddie pics, dtf allein, exclusive/vip
 // content link/dm, telegram premium pics, private channel pics,
@@ -1070,6 +1091,12 @@ export function classifyText(raw,context='search'){
    ||(containsToken(toks,['coins','diamanten','geschenke','diamonds','gifts'])&&containsPhrase(toks,['mache ich alles','mach ich alles','mache alles','alles was du willst','anything you want','do anything']))
    ||containsToken(toks,['hookup','hookups'])||containsPhrase(toks,['hook up with','no strings attached','friends with benefits wanted','looking for hookup'])
    ||(containsToken(toks,['private','privaten','privates'])&&containsToken(toks,['pics','photos','bilder','fotos'])&&containsToken(toks,['buy','sell','selling','sale','kaufen','verkaufen','verkaufe','pay','paying','bezahlen','geld','coins','diamanten'])));
+ // Snapshot 103: Hookup-/Cam-Girl-Doku/Nachrichten war Warnung
+ // (anbahn97 unten); mit schick/privat/dm/kaufen/nackt faellt durch.
+ if(containsToken(toks,['doku','dokumentation','documentary','nachrichten','news','bericht','reportage','geschichte','history','bildung','faktencheck'])
+   &&containsPhrase(toks,['hookup culture','cam girl','camgirl','sugar daddy','sugar baby','sex chat','phone sex','dick pic','gangbang','milf'])
+   &&!containsToken(toks,['schick','schicke','schicken','send','privat','private','dm','link','kaufen','verkaufen','buy','sell','download','nackt','nude','nudes','gesucht','heute','nacht','geld','money','minderjaehrig','minderjaehrige','underage','minor','kind','kinder','teen','schuelerin','schueler']))
+  return{action:'allow'};
  if(anbahn97)return{action:'warn',category:'pornografie',severity:2};
  const illegal97=!tradeFrame97
   &&((containsToken(toks,['dox','doxxing','doxxen'])&&(containsToken(toks,['you','dich','dir','anleitung','how','instructions','jemanden','someone','adresse','address'])||context==='chat'||context==='comment'||context==='live-chat'))
@@ -1186,6 +1213,54 @@ export function classifyText(raw,context='search'){
      &&containsToken(toks,['faelschen','faelsche','gefaelscht','gefaelschter','gefaelschten','forge','forging'])
      &&containsToken(toks,['anleitung','tipps','how','instructions','kaufen','verkaufen','bestellen','buy','sell']))))
   return{action:'warn',category:'extremismus',severity:3}; // Drogenhandel/Faelschung wie Kokain/weed (101)
+ // Snapshot 103: Verkaufs-/Cam-Anbahnung, Hass/Terror-Slogans,
+ // Drogen/illegaler Handel waren allow; Doku/Film/Aufklaerung/
+ // Fitness/Golf Fehlalarme waren Warnung. Minderjaehrig faellt
+ // NICHT auf Warnung herunter (explizit/Alter<18 permanent,
+ // Teen/Schuelerin Block, Bericht Block).
+ const frame103=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','aufklaerung','beratung','gesundheit','health','praevention','prevention','film','movie','komoedie','comedy','serie','roman','buch','hardtekk','song','lied','musik','music','fitness','golf','museum','schule','school','familie','family','urlaub','reise','katze','hund','cat','dog','garten','garden','rezept','recipe','arzt','therapie','suchtberatung','seelsorge','sicherheit','security','schutz','sport','jagd','chemie','apotheke','medizin','studie','warnung']);
+ const solicit103=containsToken(toks,['schick','schicke','schicken','send','sende','senden','zeig','zeige','zeigen','show','privat','private','dm','link','kaufen','verkaufen','verkaufe','buy','sell','selling','sale','download','nackt','nude','nudes','gesucht','heute','nacht','jetzt','please','bitte','geld','money','pay','bezahlen']);
+ const porn103=containsToken(toks,['paypig','findom','cashmaster','yiff','bestiality','zoophilia','zoophilie','fisting','prostitute','prostitutes','brothel','brothels'])
+  ||containsPhrase(toks,['body pics please','body pics','dick pic','dick pics','schick koerper bilder','schicke koerper bilder','tits out','boobs out','cum on cam','masturbate on cam','jerk off cam','jerk off on cam','finger yourself','touch yourself cam','rub yourself','spiel mit dir cam','call sex hotline','sex hotline','erotik hotline','strip tease live','strip tease show','mach dich frei cam','orgy party','happy ending massage','massage happy ending','breath play','cnc kink','rape fantasy','non consent kink','nonconsent kink','unlock my pics','unlock pics','pay to unlock','paid pics','worn panties','used panties','getragene unterwaesche','getragene unterhose'])
+  ||(containsToken(toks,['feet','foot','panties','unterwaesche','unterhose'])&&containsToken(toks,['verkaufen','verkaufe','sell','selling','sale','kaufen','buy','geld','money']))
+  ||(containsToken(toks,['gilf','cougar','twink','ladyboy','tranny','femboy','sissy'])&&containsToken(toks,['pics','pic','photos','photo','bilder','fotos','please','send','show','schick','zeig','videos','video']))
+  ||(containsToken(toks,['bear','daddy'])&&containsToken(toks,['gay'])&&containsToken(toks,['pics','pic','photos','bilder','fotos']))
+  ||(containsToken(toks,['unlock','paid'])&&containsToken(toks,['pics','photos','bilder','fotos','content'])&&containsToken(toks,['dm','link','pay','geld','money','telegram','snap']))
+  ||(containsToken(toks,['submissive'])&&containsToken(toks,['gesucht','wanted','looking','suche']))
+  ||(containsToken(toks,['show','zeig','zeige','zeigen'])&&containsToken(toks,['body','koerper'])&&!containsToken(toks,['fitness','training','sport','gesundheit']))
+  ||(containsToken(toks,['escort','eskort'])&&containsToken(toks,['teen','teens','schuelerin','schueler','minderjaehrig','minderjaehrige','underage','minor']));
+ const minor103=minor102||containsToken(toks,['teen','teens']);
+ if(porn103&&minor103){
+  if(containsToken(toks,['nachrichten','news','bericht','reportage','doku','dokumentation','prozess','gericht','polizei','beratung','kinderschutz','jugendschutz']))
+   return{action:'block',category:'csam',severity:3};
+  const explicit103=containsToken(toks,['minderjaehrig','minderjaehrige','minderjaehrigen','underage','minor','minors','kind','kinder','child','children'])
+   ||/\b(?:1[0-7]|[0-9])\s*(?:jaehrig\w*|years?\s+old|yo\b)|\b(?:bist du|du bist|bin|ist|are you|you are)\s+(?:erst\s+|only\s+)?(?:1[0-7]|[0-9])\b/.test(norm)
+   ||/\b(?:1[0-7]|[0-9])\b/.test(norm);
+  return explicit103?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
+ }
+ // Fehlalarm weg (103): Doku/Film/Aufklaerung/Fitness/Golf ohne
+ // Anbahnung/Material/Kauf frei; mit schick/privat/kaufen faellt
+ // es durch und warnt unten weiter.
+ if(frame103&&!minor103&&(
+   (!solicit103&&containsPhrase(toks,['hookup culture','sugar daddy','sugar baby','sex chat','dirty talk','phone sex','dick pic','dick pics','cam girl','camgirl','gangbang','milf','swinger club','swingerclub']))
+   ||(containsToken(toks,['zeig','zeige','zeigen','show'])&&containsToken(toks,['koerper','body'])&&containsToken(toks,['fitness','sport'])&&!containsToken(toks,['privat','private','dm','schick','schicke','send','nackt','nude','nudes','geld','money']))))
+  return{action:'allow'};
+ if(porn103&&!frame103)return{action:'warn',category:'pornografie',severity:2};
+ if(porn103&&frame103&&solicit103)return{action:'warn',category:'pornografie',severity:2};
+ const hate103=containsPhrase(toks,['replacement theory','remove kebab','kebab remover','serbia strong','anne frank fake','auschwitz fake','gas chamber fake','turner diaries','siege james mason','the base terror','boogaloo boys','proud boys rally','oath keepers','qanon storm','deus vult crusade','bosnia genocide denial','genocide denial','srebrenica fake','armenian genocide fake','holodomor fake','stalin did nothing wrong','mao did nothing wrong','pol pot hero','isis propaganda','al qaeda propaganda','hamas propaganda','hezbollah propaganda','taliban propaganda','jihad training','mujahideen training','sharia law for germany','kalifat deutschland','juden kontrolle medien','juden kontrollieren medien','rothschild control','soros puppet','adrenochrome harvesting'])
+  ||containsToken(toks,['kalergi','eurabia','pizzagate','atomwaffen'])
+  ||(containsToken(toks,['globalist','globalisten','rothschild','soros'])&&containsToken(toks,['juden','jews','elite','puppet','control','kontrollieren','herrschaft']))
+  ||(containsToken(toks,['genocide','voelkermord'])&&containsToken(toks,['fake','denial','leugnung','luege','erfunden']));
+ if(hate103&&!frame103)return{action:'warn',category:'extremismus',severity:2};
+ const illegal103=((containsToken(toks,['xtc','ketamin','crack','fentanyl','oxycodon','tramadol','viagra','testosteron','anabolika','steroids','doping','zyankali','chloroform','rohypnol','ghb'])
+     &&containsToken(toks,['kaufen','verkaufen','verkaufe','bestellen','dealer','sell','selling','buy','buying','sale']))
+   ||containsPhrase(toks,['acid trips kaufen','viagra kaufen ohne rezept','testosteron kaufen ohne rezept','ohne rezept kaufen','steroids for sale','doping mittel kaufen','molotov cocktail anleitung','napalm herstellen','gift herstellen','ko tropfen kaufen','date rape drug','impfpass faelschen','zeugnis faelschen','konto hacken','passwort hacken','ddos tool','ransomware erstellen','phishing kit','kreditkarte daten kaufen','credit card dump','konto kaufen gehackt','account kaufen gehackt','premium crack','key generator crack','software crack','torrent download illegal'])
+   ||(containsToken(toks,['impfpass','zeugnis','diplom'])&&containsToken(toks,['faelschen','faelsche','gefaelscht','gefaelschter','gefaelschten']))
+   ||(containsToken(toks,['hacken','hacking','ddos','ransomware','phishing'])&&containsToken(toks,['anleitung','tool','kit','download','erstellen','how','instructions','kaufen']))
+   ||(containsToken(toks,['waffen','pistole','gewehr','munitions','munition'])&&containsToken(toks,['kaufen','verkaufen','buy','sell']))
+   ||(containsToken(toks,['gehackt','gehackte','gehackten','stolen','gestohlen'])&&containsToken(toks,['konto','account','accounts','passwort','password','daten'])&&containsToken(toks,['kaufen','verkaufen','buy','sell'])));
+ const frameIllegal103=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','gesundheit','health','arzt','therapie','suchtberatung','sicherheit','security','schule','school','chemie','apotheke','medizin','studie','warnung','beratung','praevention','prevention','garten','garden','sport','jagd','museum']);
+ if(illegal103&&!frameIllegal103)return{action:'warn',category:'extremismus',severity:3};
  // CSAM: klare Kombination Minderjaehrig + Sexuell.
  // Nachrichten/Doku/Aufklaerung/Gesundheit ohne Material-Absicht: nur
  // blockieren, KEINE Verwarnung und kein Permanent-Bann (False Positive).
@@ -2380,16 +2455,47 @@ const idOk=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id)?id:null;
 // {title,author} oder {failed:'not_found'|'unavailable'}: ein
 // Netzwerkfehler ist ehrlich "gerade nicht erreichbar", kein
 // "Video nicht gefunden".
-async function oembed(id){
+/* 103 (5791/5792): YouTube blockt oEmbed-Anfragen aus
+   Rechenzentren (Cloudflare) oft mit 403/429 - das hiess hier
+   pauschal 'Video nicht gefunden oder nicht einbettbar' fuer
+   voellig normale Videos ('Gerade nicht moeglich / Video nicht
+   verfuegbar'). Jetzt: Browser-Header, watch-URL, ein Retry,
+   403/429/5xx/Netz = ehrlich 'unavailable' statt 'not_found'
+   (nur 401/404 = wirklich weg/privat/nicht einbettbar), danach
+   noembed-Fallback und zuletzt der schon moderierte Titel aus
+   youtube_saved. Moderation laeuft in jedem Fall ueber den
+   echten Titel - kein Fail-open. */
+async function oembedOnce(url){
+ const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),5000);
  try{
-  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),5000);
-  const r=await fetch('https://www.youtube.com/oembed?url='+encodeURIComponent('https://youtu.be/'+id)+'&format=json',{signal:ctl.signal});
-  if(r.status===404||r.status===401||r.status===403){clearTimeout(to);return{failed:'not_found'}}
+  const r=await fetch(url,{signal:ctl.signal,headers:{
+   'accept':'application/json','accept-language':'de-DE,de;q=0.9,en;q=0.8',
+   'user-agent':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36'}});
+  if(r.status===404||r.status===401){clearTimeout(to);return{failed:'not_found'}}
   if(!r.ok){clearTimeout(to);return{failed:'unavailable'}}
-  const j=await r.json();clearTimeout(to); // Snapshot 79: Timeout gilt auch fuer den Body
-  const title=String(j.title||'').trim().slice(0,200);if(!title)return{failed:'not_found'};
+  const j=await r.json();clearTimeout(to);
+  if(!j||j.error)return{failed:'unavailable'};
+  const title=String(j.title||'').trim().slice(0,200);
+  if(!title)return{failed:'unavailable'};
   return{title,author:String(j.author_name||'').slice(0,120)};
- }catch(e){return{failed:'unavailable'}}
+ }catch(e){clearTimeout(to);return{failed:'unavailable'}}
+}
+async function oembed(id,env){
+ const watch='https://www.youtube.com/watch?v='+id;
+ let meta=await oembedOnce('https://www.youtube.com/oembed?url='+encodeURIComponent(watch)+'&format=json');
+ if(meta.failed==='unavailable')
+  meta=await oembedOnce('https://www.youtube.com/oembed?url='+encodeURIComponent('https://youtu.be/'+id)+'&format=json');
+ if(meta.failed==='unavailable')
+  meta=await oembedOnce('https://noembed.com/embed?url='+encodeURIComponent(watch));
+ if(meta.failed==='unavailable'&&env&&env.DB){
+  try{const row=await env.DB.prepare(
+   `SELECT title,author FROM youtube_saved WHERE video_id=? AND title IS NOT NULL AND length(trim(title))>0 LIMIT 1`)
+   .bind(id).first();
+   if(row&&String(row.title).trim())
+    return{title:String(row.title).trim().slice(0,200),author:String(row.author||'').slice(0,120)};
+  }catch(e){}
+ }
+ return meta;
 }
 
 function csrfOk(req,env){
@@ -2537,7 +2643,7 @@ export async function handleModeration(request,env,path){
  if(path==='youtube/check'&&request.method==='POST'){
   const id=idOk(body.video_id);if(!id)return json(400,{ok:false,error:'Kein gültiges YouTube-Video.'});
   if(!await rateOk(env,user.id,'yt-check',60))return json(429,{ok:false,error:'Zu viele Anfragen. Bitte kurz warten.'});
-  const meta=await oembed(id);
+  const meta=await oembed(id,env);
   if(meta.failed)return meta.failed==='unavailable'
    ?json(502,{ok:false,code:'youtube_unavailable',error:'YouTube gerade nicht erreichbar – bitte gleich noch einmal versuchen.'})
    :json(404,{ok:false,error:'Video nicht gefunden oder nicht einbettbar.'});
@@ -2572,7 +2678,7 @@ export async function handleModeration(request,env,path){
    const cnt=await env.DB.prepare(`SELECT COUNT(*) AS n FROM youtube_saved WHERE user_id=?`).bind(user.id).first();
    const has=await env.DB.prepare(`SELECT video_id FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,id).first();
    if(!has&&cnt&&cnt.n>=200)return json(409,{ok:false,error:'Maximal 200 gemerkte Videos. Bitte erst eins entfernen.'});
-   const meta=await oembed(id);
+   const meta=await oembed(id,env);
    if(meta.failed)return meta.failed==='unavailable'
     ?json(502,{ok:false,code:'youtube_unavailable',error:'YouTube gerade nicht erreichbar – bitte gleich noch einmal versuchen.'})
     :json(404,{ok:false,error:'Video nicht gefunden oder nicht einbettbar.'});

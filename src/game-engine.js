@@ -1,3 +1,14 @@
+// Snapshot 103 (KI4, Aufgaben 5731-5740): Mensch/Bots tief
+// geprueft (alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot
+// normal + 25x leicht, Mensch-Regeln gegen unabhaengiges Modell,
+// Safe/Start/Schlagen/Ziel/Bot-Wahl/Takeover) - drei Luecken
+// repariert: dominoTileParts warf bei Symbol-Tiefe und liess
+// die Rekursions-Kappe mit NaN/'x'-Tiefe umgehen (Tiefe jetzt
+// nur Integer 0..3), ludoAbsolute aliasierte Spieler -1/4 auf
+// Spieler 3/0 statt null (nur 0..3, ludoMovable ebenso) und
+// roll_tries blieb am Spielende als offener Zug stehen (jetzt
+// 0 wie movable/can_*). Bericht: work/snapshot103/ki4.md.
+//
 // Snapshot 102 (KI4, Aufgaben 5631-5640): Idempotenz-Marker ist
 // jetzt eine begrenzte Historie (letzte 32 move_ids je Sitz, geheim
 // in last_move_ids, nie in der View) statt nur des letzten Zugs:
@@ -561,7 +572,7 @@ export const GAMES = {
   'tic-tac-toe': { title: 'Tic-Tac-Toe', icon: '❌', min: 2, max: 2 },
   kniffel: { title: 'Kniffel', icon: '🎲🎲🎲🎲🎲', min: 2, max: 4 },
   'mau-mau': { title: 'Mau-Mau', icon: '🃏', min: 2, max: 4 },
-  domino: { title: 'Domino', icon: '🁢', min: 2, max: 4 },
+  domino: { title: 'Domino', icon: '🀄', min: 2, max: 4 },
   memory: { title: 'Memory', icon: '🧠', min: 2, max: 4 },
   quiz: { title: 'Quiz', icon: '❓', min: 2, max: 4 },
 };
@@ -945,6 +956,10 @@ function clearEndedOpenMove(st) {
   if (Array.isArray(st.legal_columns)) st.legal_columns = [];
   if (Array.isArray(st.legal_cells)) st.legal_cells = [];
   if (Array.isArray(st.movable)) st.movable = [];
+  // Snapshot 103 (KI4): Mensch-Ende hat keine Haus-Versuche mehr
+  // offen (roll_tries stand sonst wie ein offener Zug im Ende-
+  // Zustand, z. B. Normalize-Sieger nach Versuch 1 von 3).
+  if ('roll_tries' in st) st.roll_tries = 0;
   for (const k of ['can_roll', 'can_score', 'can_draw', 'can_pass',
     'can_flip', 'can_move', 'awaiting_move']) {
     if (k in st) st[k] = false;
@@ -971,9 +986,13 @@ function clearEndedOpenMove(st) {
 
 export function ludoAbsolute(playerIdx, pos) {
   // Snapshot 75 (KI4): Nicht-Integer lieferten NaN/negative Felder.
-  if (!Number.isInteger(playerIdx) || !Number.isInteger(pos)
+  // Snapshot 103 (KI4): Nur Spieler 0..3 haben ein Startfeld -
+  // -1 aliasierte sonst Spieler 3 und 4 Spieler 0 (falsches
+  // Safe-/Schlag-Feld fuer einen Sitz, den es nicht gibt).
+  if (!Number.isInteger(playerIdx) || playerIdx < 0 || playerIdx > 3
+    || !Number.isInteger(pos)
     || pos < 0 || pos >= LUDO.track) return null;
-  return ((playerIdx * 10 + pos) % LUDO.track + LUDO.track) % LUDO.track;
+  return (playerIdx * 10 + pos) % LUDO.track;
 }
 function ludoDest(pos, dice) {
   if (pos === LUDO.house) return dice === 6 ? 0 : null; // Rauskommen nur bei 6
@@ -993,7 +1012,7 @@ export function ludoMovable(st, idx, dice) {
   // Snapshot 88 (KI4): Sitz-Index nur als echte Zahl (kein '0'-
   // Coercion), Figuren nur Integer -1..43 und nur die ersten 4;
   // Muell-Positionen (true/'5'/null) machten sonst Figuren ziehbar.
-  if (!Number.isInteger(idx) || idx < 0) return [];
+  if (!Number.isInteger(idx) || idx < 0 || idx > 3) return []; // Snapshot 103: s. ludoAbsolute
   const p = Array.isArray(st?.players) ? st.players[idx] : null;
   // Snapshot 75 (KI4): Bruch-Wuerfel (2.5) machte Figuren "ziehbar".
   if (!p || !Number.isInteger(dice) || dice < 1 || dice > 6) return [];
@@ -1650,7 +1669,10 @@ export function dominoTileParts(raw, depth = 0) {
   // Snapshot 74 (KI4): tief verschachtelter Client-Body
   // ({tile:{tile:{...}}}) sprengte per Rekursion den Stack
   // (gamePlay warf RangeError statt ehrlichem 400er).
-  if (depth > 3) return null;
+  // Snapshot 103 (KI4): Tiefe nur Integer 0..3 - Symbol warf
+  // bei depth > 3, NaN/'x' umgingen die Kappe (Vergleich
+  // immer false, Rekursion unbegrenzt).
+  if (!Number.isInteger(depth) || depth < 0 || depth > 3) return null;
   let a = null, b = null;
   if (typeof raw === 'string') {
     const m = raw.trim().match(/^([0-6])\s*[-|:]\s*([0-6])$/);
@@ -1851,7 +1873,7 @@ function dominoNormalize(st) {
       }
       st.boneyard = set;
       st.move_count = 0; st.consecutive_passes = 0; st.last_move = null;
-      st.message = '🁢 Domino wurde ehrlich neu ausgeteilt – höchster Pasch beginnt';
+      st.message = '🀄 Domino wurde ehrlich neu ausgeteilt – höchster Pasch beginnt';
     }
   }
   st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
@@ -3597,7 +3619,7 @@ function scrubMessage(st) {
     const secret = [...Object.values(st.hands || {}).flat(), ...(st.boneyard || [])]
       .filter((t) => !open.has(t));
     if (secret.some((t) => msg.includes(t) || msg.includes(dominoTileLabel(t)))) {
-      st.message = '🁢 Domino läuft – Stein anlegen, ziehen oder passen';
+      st.message = '🀄 Domino läuft – Stein anlegen, ziehen oder passen';
     }
   } else if (isMemory(st) && Array.isArray(st.memory_cards)) {
     const pub = new Set();
@@ -4857,7 +4879,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
       }
       dominoAdvance(st);
       dominoSync(st);
-      st.message = `🁢 ${playerName(me)} legt ${dominoTileLabel(parts.tile)}`
+      st.message = `🀄 ${playerName(me)} legt ${dominoTileLabel(parts.tile)}`
         + (move.end === 'start' ? ' als ersten Stein'
           : move.end === 'left' ? ' links an' : ' rechts an')
         + ` – offene Enden ${st.left_end} und ${st.right_end}, `
@@ -4879,7 +4901,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
       st.last_move = { seat: me.seat, action: 'draw_tile', tile: null, end: null };
       dominoSync(st);
       const nowLegal = dominoLegalMoves(st, me.seat);
-      st.message = `🁢 ${playerName(me)} zieht einen Stein vom Stapel`
+      st.message = `🀄 ${playerName(me)} zieht einen Stein vom Stapel`
         + (nowLegal.length ? ' und kann jetzt legen'
           : st.boneyard.length ? ' und muss weiter ziehen' : ' – Stapel leer, passen');
       return { ok: true, seat: me.seat, action: 'draw_tile', drawn_count: 1,
@@ -4914,7 +4936,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
     }
     dominoAdvance(st);
     dominoSync(st);
-    st.message = `🁢 ${playerName(me)} kann nicht legen und passt`
+    st.message = `🀄 ${playerName(me)} kann nicht legen und passt`
       + ` – ${playerName(st.players[st.turn])} ist am Zug`;
     return { ok: true, seat: me.seat, action: 'pass', hand_count: hand.length,
       consecutive_passes: st.consecutive_passes };
@@ -5362,6 +5384,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
       st.scores[me.seat] = (st.scores[me.seat] || 0) + 25;
       awards.push([me.seat, 25, true]);
       st.game_over = true; st.phase = 'ended'; st.movable = [];
+      st.roll_tries = 0; // Snapshot 103: kein offener Zug am Ende
       return { ok: true, status: 'ended', captured: captured.length,
         points, ...moveInfo };
     }
@@ -5417,11 +5440,11 @@ export function gameActions(st, seat, isHost) {
     if (st.players.length < 2 || st.players.length > 4) return finish;
     const seatId = st.players[idx].seat;
     const out = dominoLegalMoves(st, seatId).map((m) => A('play_tile',
-      `🁢 ${dominoTileLabel(m.tile)} `
+      `🀄 ${dominoTileLabel(m.tile)} `
       + (m.end === 'start' ? 'als ersten Stein legen'
         : m.end === 'left' ? 'links anlegen' : 'rechts anlegen'),
       { tile: m.tile, end: m.end }));
-    if (st.can_draw) out.push(A('draw_tile', '🁢 Stein vom Stapel ziehen', {}));
+    if (st.can_draw) out.push(A('draw_tile', '🀄 Stein vom Stapel ziehen', {}));
     if (st.can_pass) out.push(A('pass', 'Passen (kein passender Stein)', {}));
     return [...out, ...finish];
   }

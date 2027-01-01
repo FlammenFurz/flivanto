@@ -1,3 +1,8 @@
+// Snapshot 103 / KI9 (5781-5790): Wallet weiter OHNE Floor/
+// Schutz/Auto-Auffuellen (alles benutzbar bis 0, nie negativ,
+// Spread ehrlich 10 fuer alle inkl. Haupt-Admin), spendable/
+// exchangeable = voller Stand, protected/floor = 0. Kein toter
+// Code neu, ehrliche Anzeige. Haupt-Admin nie gesperrt.
 // Snapshot 102 / KI9 (5681-5690): Wallet weiter OHNE Floor/
 // Schutz/Auto-Auffuellen (alles benutzbar bis 0, nie negativ,
 // Spread ehrlich 10 fuer alle inkl. Haupt-Admin). Toter

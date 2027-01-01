@@ -1,3 +1,17 @@
+// Snapshot 103 / KI8 (5771-5780) + 'Gerade nicht moeglich'-Fix:
+// Live-Muster (Health ok, Chat/Live/Feed/YT/Dating 503, me/
+// Wallet 401/200) = Compat-Kern-Spalte in Alt-DB (z. B.
+// wallets.coins) warf und der Router sperrte JEDE nicht-exempte
+// Route pauschal 503 aus. Fix an der Wurzel: Kern-Spalten
+// (coins/diamonds/user_id/token_hash/expires_at/username/email/
+// id) per ALTER heilen, Compat ist Heilung statt Torwaechter
+// (Fehler loggen, Handler antwortet ehrlich 401/200/DB-503),
+// Gate-Fehler mit Sperr-Fallback (sessionUser+suspensionActive)
+// statt pauschal 503, Heil-Cooldown bei Kern-Fehlen 60s statt
+// 10 Min. Dazu Guard-Pfad Backslash/Fullwidth/;-Param/Endpunkt
+// (health%5c, dating\\location, location. echt statt 400/404/410),
+// Scrubber x/y+Paar mit einer Ganzzahl, PLZ/Hausnummer,
+// Fullwidth-Schluessel, Paar mit ' - '/' und '.
 // Snapshot 102 / KI8 (5671-5680): Scrubber-Luecken zu - x/y-
 // Objekt, street/anschrift/wohnadresse/position-Text/home-
 // Adresse, w3w-Punktform, Paar mit |/:/_, Unicode-Koordinaten
@@ -99,7 +113,7 @@
 import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
-import { handleModeration, suspensionGate, sessionUser } from './moderation.js';
+import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
@@ -271,6 +285,17 @@ const COMPAT_ADD_COLUMNS=[
     ['profiles','coarse_lat','REAL'],['profiles','coarse_lon','REAL'],
     ['profiles','location_updated_at','TEXT'],
     ['wallets','updated_at','TEXT'],
+    // 103 Backend-down: Kern-Spalten heilen statt unheilbar
+    // coreMissing. Fehlende Wallet-Spalte = kein Stand zu
+    // erhalten, ehrlich 0 (kein Floor/Auto-Auffuellen).
+    ['wallets','coins','INTEGER NOT NULL DEFAULT 0'],
+    ['wallets','diamonds','REAL NOT NULL DEFAULT 0'],
+    ['wallets','user_id','INTEGER'],
+    ['sessions','user_id','INTEGER'],['sessions','token_hash','TEXT'],
+    ['sessions','expires_at','TEXT'],
+    ['users','username','TEXT'],['users','email','TEXT'],
+    ['profiles','user_id','INTEGER'],
+    ['users','id','INTEGER'],['sessions','id','INTEGER'], // 103/5771
     ['users','is_banned','INTEGER NOT NULL DEFAULT 0']]; // 98: Normalisierung/Gate brauchen die Spalte
 const COMPAT_CORE={users:['id','username','email','password_hash','birthdate','email_verified_at','role','is_admin','is_main_admin','admin_mode'],
   sessions:['id','user_id','token_hash','expires_at'],wallets:['user_id','coins','diamonds'],
@@ -282,27 +307,75 @@ const COMPAT_PROBE_TABLES=[...new Set([...COMPAT_DDL.filter(d=>d[1]==='table').m
 // Normalisierung, keine MAX-Anhebung): der Stand in der DB
 // ist der Stand, ausgebbar/tauschen bis 0, nie negativ
 // (Abbuchungs-Guards coins/diamonds>=Preis in den Handlern).
-function compatProbeSql(withDirty){
-  let sql=`SELECT 't:'||name AS k FROM sqlite_master WHERE type IN ('table','index') AND name IN (${[...COMPAT_DDL.map(d=>d[0]),...COMPAT_PROBE_TABLES].map(n=>`'${n}'`).join(',')})`;
-  for(const t of COMPAT_PROBE_TABLES)sql+=` UNION ALL SELECT 'c:${t}.'||name FROM pragma_table_info('${t}')`;
-  if(withDirty){
-    // Alt-Text-Flags/Rolle = Normalisierung noetig (sonst 0
-    // Schreib-Calls auf gesunder DB). Wallet wird hier nie
-    // geprueft/angehoben (99: kein Mindestguthaben).
-    sql+=` UNION ALL SELECT 'n:dirty' WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (lower(trim(username))<>'mrflammenfurz' AND role IN ('admin','superadmin')) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`;
+// 103 Backend-down: Probe ohne pragma_table_info (D1 kann das
+// ablehnen -> Compat warf -> alles Nicht-Exempt 503). Spalten
+// stehen im CREATE-SQL in sqlite_master (ALTER ADD COLUMN
+// aktualisiert es), ein einziger Call, Parsing in JS.
+function compatStripComments(sql){
+  // 103: Kommentare im CREATE-SQL (schema.sql) mit Klammern/
+  // Kommas zerreissen sonst den Parser (birthdate/role galten
+  // als fehlend -> Duplicate-Alter-Sturm). Quote-sicher.
+  let out='',q=false;
+  for(let i=0;i<sql.length;i++){
+    const ch=sql[i],nx=sql[i+1]||'';
+    if(q){out+=ch;if(ch==="'"){if(nx==="'"){out+=nx;i++;}else q=false;}continue;}
+    if(ch==="'"){q=true;out+=ch;continue;}
+    if(ch==='-'&&nx==='-'){while(i<sql.length&&sql[i]!=='\n')i++;out+='\n';continue;}
+    if(ch==='/'&&nx==='*'){i+=2;while(i<sql.length&&!(sql[i]==='*'&&sql[i+1]==='/'))i++;i++;continue;}
+    out+=ch;}
+  return out;}
+function compatColumnsFromSql(sql){
+  const cols=new Set();
+  const body=compatStripComments(String(sql||''));
+  const start=body.indexOf('('); if(start<0)return cols;
+  let depth=0,end=-1;
+  for(let i=start;i<body.length;i++){
+    if(body[i]==='(')depth++;
+    else if(body[i]===')'&&--depth===0){end=i;break;}
   }
-  return sql;
+  if(end<0)return cols;
+  let cur='',d=0;const parts=[];
+  for(const ch of body.slice(start+1,end)){
+    if(ch==='(')d++; else if(ch===')')d--;
+    if(ch===','&&d===0){parts.push(cur);cur='';}else cur+=ch;
+  }
+  if(cur.trim())parts.push(cur);
+  for(const part of parts){
+    const m=part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    if(!m)continue;
+    const name=(m[1]||m[2]||m[3]||m[4]||'').toLowerCase();
+    if(['constraint','primary','foreign','unique','check','key'].includes(name))continue;
+    if(name)cols.add(name);
+  }
+  return cols;
 }
 async function compatState(env,withDirty){
-  const {results}=await env.DB.prepare(compatProbeSql(withDirty)).all();
-  const have=new Set((results||[]).map(r=>r.k));
+  const names=[...new Set([...COMPAT_DDL.map(d=>d[0]),...COMPAT_PROBE_TABLES])];
+  const {results}=await env.DB.prepare(
+    `SELECT name,type,sql FROM sqlite_master WHERE type IN ('table','index') AND name IN (${names.map(n=>`'${n}'`).join(',')})`).all();
+  const have=new Set();
+  for(const r of results||[]){
+    have.add('t:'+r.name);
+    if(r.type==='table')
+      for(const c of compatColumnsFromSql(r.sql))have.add(`c:${r.name}.${c}`);
+  }
+  let dirty=false;
+  if(withDirty&&have.has('t:users')){
+    // Alt-Text-Flags/Rolle = Normalisierung noetig. Wallet nie
+    // geprueft/angehoben (99: kein Mindestguthaben). Fehler
+    // (Spalte fehlt noch) = dirty, Batch ist tolerant.
+    try{
+      const row=await env.DB.prepare(`SELECT 1 AS d WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (lower(trim(username))<>'mrflammenfurz' AND role IN ('admin','superadmin')) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`).first();
+      dirty=!!row;
+    }catch(e){dirty=true;}
+  }
   const tablesMissing=COMPAT_DDL.filter(d=>d[1]==='table'&&!have.has('t:'+d[0])).map(d=>d[0]);
   const indexMissing=COMPAT_DDL.filter(d=>d[1]==='index'&&!have.has('t:'+d[0])).map(d=>d[0]);
   const colsMissing=COMPAT_ADD_COLUMNS.filter(([t,n])=>have.has('t:'+t)&&!have.has(`c:${t}.${n}`));
   const coreMissing=[];
   for(const [t,cols] of Object.entries(COMPAT_CORE))
     for(const c of cols)if(!have.has(`c:${t}.${c}`))coreMissing.push(`c:${t}.${c}`);
-  return {have,tablesMissing,indexMissing,colsMissing,coreMissing,dirty:have.has('n:dirty')};
+  return {have,tablesMissing,indexMissing,colsMissing,coreMissing,dirty};
 }
 // Batch = 1 D1-Call. Scheitert er (Alt-Duplikat am Unique-Index),
 // tolerant je Statement wie bisher (86), nie alles verlieren.
@@ -377,8 +450,9 @@ async function ensureCompat(env){
       if(ready===false)compatByDb.delete(env.DB);
       else{compatByDb.set(env.DB,{ready:true});compatFailByDb.delete(env.DB);}})
     .catch(e=>{compatByDb.delete(env.DB);
-      if(/compat core missing/.test(String(e&&e.message)))
-        compatFailByDb.set(env.DB,Date.now());
+      // 103: jeder Compat-Fehler 10s Cooldown statt Probe je
+      // Request; der Aufrufer blockiert deswegen nichts mehr.
+      compatFailByDb.set(env.DB,Date.now());
       throw e});
   compatByDb.set(env.DB,{promise});
   return promise;
@@ -400,7 +474,10 @@ async function ensureCompatOnce(env){
     return;
   }
   const lastHeal=compatHealByDb.get(env.DB)||0;
-  if(Date.now()-lastHeal<10*60*1000){
+  // 103: Kern fehlt = Heilung nach 60s erneut (transienter
+  // DDL-Fehler darf nicht 10 Min. alles blockieren), Wunsch-
+  // Spalten/Index weiter 10 Min. Cooldown gegen Sturm.
+  if(Date.now()-lastHeal<(state.coreMissing.length?60*1000:10*60*1000)){
     // Unheilbares nicht je Request erneut stuermen.
     if(state.coreMissing.length)throw new Error('compat core missing: '+state.coreMissing.join(','));
     if(state.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
@@ -438,8 +515,8 @@ const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','latlng','lat
 // bleiben (Token, kein Teilstring). Paare auch mit Leerzeichen,
 // beschriftete Einzelwerte (lat: 52.52) ebenfalls raus.
 const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng','latlon','lonlat','geo','breitengrad','laengengrad','längengrad','latdeg','londeg','standort']); // 93/95+96/5068 DE
-const isCoordKey=(k)=>COORD_KEYS.has(k.toLowerCase())
-  ||k.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
+const isCoordKey=(k)=>COORD_KEYS.has(k.normalize('NFKC').toLowerCase()) // 103/5777 Fullwidth-Schluessel
+  ||k.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
     .some(t=>COORD_TOKENS.has(t));
 const isCoordArray=(v)=>Array.isArray(v)&&(v.length===2||v.length===3)
   &&v.every(x=>typeof x==='number'&&Number.isFinite(x))
@@ -447,13 +524,14 @@ const isCoordArray=(v)=>Array.isArray(v)&&(v.length===2||v.length===3)
      ||(Math.abs(v[0])<=180&&Math.abs(v[1])<=90));
 // 93: verschachteltes Paar nur mit Dezimalen (Spiel-Brett [3,4] bleibt)
 // 95: auch GeoJSON-3er [lon,lat,hoehe] und Top-Level-Paar.
+const has2Decimals=x=>typeof x==='number'&&/\.\d{2,}/.test(String(x));
 const isDecimalCoordArray=(v)=>isCoordArray(v)
-  &&!Number.isInteger(v[0])&&!Number.isInteger(v[1]);
+  &&(has2Decimals(v[0])||has2Decimals(v[1])); // 103/5777 [52.52,13] war Leak (Brett [3,4] bleibt)
 const LOCATION_KEYS=new Set(['location','center','point','pos','geo','position','coordinates','coords','geo_point','geopoint','latlng','lat_lon','standort','ort','adresse','address']); // 96/5068, 101 pos
 const AMBIG_COORD_KEYS=new Set(['breite','laenge','länge','long','ort','standort']); // nur Zahlenwert
 const isCoordObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
   &&((typeof v.x==='number'&&typeof v.y==='number'
-      &&!Number.isInteger(v.x)&&!Number.isInteger(v.y)
+      &&(has2Decimals(v.x)||has2Decimals(v.y))
       &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180)
      ||Object.keys(v).some(k=>isCoordKey(k)));
 const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}(?:\s*[,;/|:_]\s*|\s+)-?\d{1,3}[.,]\d{2,}/g; // 102/5675 auch |/:/_ wie chatrooms
@@ -474,7 +552,7 @@ const isBase64Value=v=>typeof v==='string'&&v.length>=64
 const isXYObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
   &&Object.keys(v).every(k=>['x','y','z'].includes(k))
   &&typeof v.x==='number'&&typeof v.y==='number'
-  &&!Number.isInteger(v.x)&&!Number.isInteger(v.y)
+  &&(has2Decimals(v.x)||has2Decimals(v.y)) // 103/5777 {x:52.52,y:13}
   &&((Math.abs(v.x)<=90&&Math.abs(v.y)<=180)
      ||(Math.abs(v.x)<=180&&Math.abs(v.y)<=90)); // 102/5674 {x,y} ohne Schluesselwort
 export function scrubCoordinates(value){
@@ -486,7 +564,7 @@ export function scrubCoordinates(value){
  if(value&&typeof value==='object'){
    const out={};
    for(const [k,v] of Object.entries(value)){
-     const lk=k.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
+     const lk=k.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase(); // 103 Fullwidth
      // 95: Geo-/GPS-Flags (boolean) und Spiel-Brett-center
      // [3,4] bleiben, echte Koordinatenwerte fallen raus.
      const coordKey=(isCoordKey(k)||AMBIG_COORD_KEYS.has(lk))
@@ -502,7 +580,8 @@ export function scrubCoordinates(value){
      // position/home nur als Adresse/Koordinaten raus
      // (numerische Queue-/Spiel-Position und Bereich 'home'
      // ohne Ziffer bleiben).
-     const addrKey=lk.split('_').some(t=>['street','strasse','straße','anschrift','wohnadresse','residence'].includes(t));
+     const addrKey=lk.split('_').some(t=>['street','strasse','straße','anschrift','wohnadresse','residence','plz','postal','zip','hausnummer'].includes(t))
+       ||['postalcode','zipcode','housenumber'].includes(lk.replace(/_/g,'')); // 103/5777 PLZ/Hausnummer nie raus
      const posKey=(lk==='position'||lk.endsWith('_position')
        ||lk==='home'||lk.endsWith('_home'))
        &&(isXYObject(v)||isCoordObject(v)||isDecimalCoordArray(v)
@@ -540,6 +619,7 @@ export function scrubCoordinates(value){
    .replace(COORD_LABELED,'[Standort entfernt]')
    .replace(COORD_NE,'[Standort entfernt]') // 96/5068
    .replace(COORD_PAIR,'[Standort entfernt]')
+   .replace(/-?\d{1,3}[.,]\d{2,}(?:\s+-\s+|\s+(?:und|and)\s+)-?\d{1,3}[.,]\d{2,}/gi,'[Standort entfernt]') // 103/5777 '52.5200 - 13.4050'/'und'
    .replace(COORD_PAIR1,'[Standort entfernt]');} // 96/5068
  return value;}
 async function scrubJsonResponse(response){
@@ -550,7 +630,7 @@ async function scrubJsonResponse(response){
    // genau durchreichen (kein Parse/Stringify: grosse Zahlen
    // und Base64 bleiben exakt, weniger CPU je Antwort).
    const text=await response.clone().text();
-   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|position|center|point|"pos"|"home"|ort|°|\+|\d[.,]\d|[\uff10-\uff19\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 102/5674+5675 Hints neue Felder/Unicode
+   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 103 Hints PLZ/Fullwidth, 102/5674+5675
      return response;
    const data=JSON.parse(text);
    const headers=new Headers(response.headers);
@@ -598,9 +678,12 @@ export async function handleRequest(request,env){
   // selbst bleibt der Original-Pfad (Handler ehrlich 404).
   let guardPath=path;
   try{guardPath=decodeURIComponent(path)}catch(e){}
-  guardPath=guardPath.replace(/%2f/g,'/').replace(/%5c/g,'/')
+  guardPath=guardPath.normalize('NFKC') // 103/5775 Fullwidth-Slash/Buchstaben
+    .replace(/%2f/g,'/').replace(/%5c/g,'/').replace(/\\/g,'/')
     .replace(/_/g,'-').replace(/\/{2,}/g,'/')
-    .replace(/^\/+|\/+$/g,'');
+    .replace(/^\/+|\/+$/g,'')
+    .split('/').map(seg=>seg.split(';')[0].replace(/\.+$/,'')) // 103 health;foo/location. = Exakt-Route
+    .filter(Boolean).join('/');
   // 100/5471: Scanner-Guard sperrt Haupt-Admin (gueltige
   // Session) nie aus und Health/Logout/Einspruch nie per UA.
   const scan=scannerHit(new URL(request.url).pathname,request);
@@ -742,12 +825,13 @@ export async function handleRequest(request,env){
   // Handler meldet einen echten Wallet-DB-Fehler selbst ehrlich.
   const isWalletRead=method==='GET'&&['wallet','wallet/transactions'].includes(path);
   const compatExempt=isEntry||isProfileRead||isWalletRead;
+  // 103 Backend-down-Fix: Compat ist Heilung, kein Gate. Ein
+  // Compat-Fehler darf nie wieder das ganze Backend pauschal
+  // mit 503 'Gerade nicht moeglich' sperren (live: Health/Me/
+  // Wallet ok, alles andere 503). Handler melden echte Fehler
+  // selbst ehrlich, DB-Fehler mappt der Catch unten auf 503.
   try{await ensureCompat(env);}
-  catch(e){await new Promise(r=>setTimeout(r,250));
-   try{await ensureCompat(env);}
-   catch(e2){console.error('router compat',e2&&e2.message);
-    if(!compatExempt)
-    return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}}
+  catch(e){console.error('router compat (weiter zum Handler)',e&&e.message);}
   // Snapshot 55 (KI8): Gate-Fehler (DB weg) ehrlich 503 statt 500;
   // Unter-Handler muessen eine Response liefern, sonst JSON-500
   // statt Absturz/leerer Antwort beim Frontend.
@@ -756,14 +840,24 @@ export async function handleRequest(request,env){
   // (sessionUser=null) - ensureModeration-Sturm (~17 Calls kalt)
   // dann gar nicht erst ausloesen.
   if(request.headers.get('cookie')){
-  try{gate=await suspensionGate(request,env,path);}
+  try{gate=await suspensionGate(request,env,guardPath);} // 103 kodiert wie Routing
   catch(e){ // Snapshot 86: einmal erneut versuchen statt falschem DB-Fehler bei kurzem D1-Aussetzer.
     await new Promise(r=>setTimeout(r,250));
-    try{gate=await suspensionGate(request,env,path);}
-    catch(e2){console.error('router gate',e2&&e2.message);
-    if(!compatExempt)
-    return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
-    gate=null;}}
+    try{gate=await suspensionGate(request,env,guardPath);}
+    catch(e2){console.error('router gate (Fallback)',e2&&e2.message);
+    // 103/5773: Gate-Fehler (Ensure/DDL) sperrt nicht mehr
+    // pauschal alles 503 aus - Sperre direkt aus der Session
+    // pruefen (is_banned/suspended_until), sonst Handler.
+    gate=null;
+    if(!compatExempt){
+      try{const u=await sessionUser(env,request);
+        const susp=u&&suspensionActive(u);
+        if(susp)gate=errJson(403,susp.permanent?'permanent_ban':'suspended',
+          susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':'🚫 Konto ist gerade gesperrt.');
+      }catch(e3){console.error('router gate fallback',e3&&e3.message);
+        if(method!=='GET') // Mutation ohne Sperr-Pruefung: ehrlich 503
+          return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}
+    }}}
   }
   if(gate) return finalize(gate); // 98: Gate-Antwort mit Headern/Scrub
   // Snapshot 77 (KI8, 3174): youtube/check|saved video_id strikt Text.

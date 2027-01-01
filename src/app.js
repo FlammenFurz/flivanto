@@ -934,6 +934,8 @@ function publicUser(u, { self = false, canSee = null } = {}) {
       ? `/api/profile/banner/${u.username}?v=${u._banner_version}` : null,
     profile_links: visible ? parseProfileLinks(u._profile_links_json) : [],
     visibility,
+    // 103: Test-Bots sind oeffentlich als Bot erkennbar.
+    is_test_bot: strictFlag(u.is_test_bot),
     // Snapshot 68 (KI8, 2276): Stadt aus Altbestand nicht roh.
     city: (self || (visible && showCity)) ? safeCity(u.city) : null,
     show_city: showCity, show_distance: showDistance,
@@ -1228,6 +1230,12 @@ async function register(env, req, body) {
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
   if (isImpersonatingName(username) || isImpersonatingName(displayName, username)) return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
   if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
+  // 103: Test-Bot-Namen/-Domain nur fuer echte Test-Bots (Seed
+  // durch Haupt-Admin), oeffentlich nicht registrierbar.
+  if (/^testbot\d*$/i.test(username.replace(/[._\- ]/g, ''))
+      || /@flivanto-test\.invalid$/i.test(email)
+      || /\.invalid$/i.test(email))
+    return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
   if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
   // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
   // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
@@ -3956,6 +3964,141 @@ async function gameRooms(env, req, user, body, path, method, url) {
 }
 
 // ---------- router ----------
+
+// ---------- 103 Support/Bug-Reports + Test-Bots ----------
+// Support-Funktion: Bug-Reports von Nutzern (und Test-Bots) in
+// eigener Tabelle, eigene Liste + Admin-Liste (nur Haupt-Admin
+// mit Modus an, sonst versteckt 404 wie der ganze Admin-Bereich).
+const supportByDb = new WeakMap();
+async function ensureSupportTables(env) {
+  if (!env?.DB) throw new Error('db_unavailable');
+  const st = supportByDb.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = (async () => {
+    await run(env, `CREATE TABLE IF NOT EXISTS support_bug_reports(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+      category TEXT NOT NULL DEFAULT 'bug',title TEXT NOT NULL,
+      description TEXT NOT NULL,app_version TEXT,platform TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT)`);
+    await run(env, 'CREATE INDEX IF NOT EXISTS idx_support_bug_user ON support_bug_reports(user_id,id DESC)');
+    await run(env, 'CREATE INDEX IF NOT EXISTS idx_support_bug_status ON support_bug_reports(status,id DESC)');
+    // Test-Bot-Markierung an Alt-users heilen.
+    try {
+      const cols = await env.DB.prepare('PRAGMA table_info(users)').all();
+      if ((cols.results || []).length
+          && !(cols.results || []).some((c) => c.name === 'is_test_bot'))
+        await run(env, 'ALTER TABLE users ADD COLUMN is_test_bot INTEGER NOT NULL DEFAULT 0');
+    } catch { /* Insert/Select unten meldet ehrlich */ }
+  })().then(() => supportByDb.set(env.DB, { ready: true }))
+    .catch((e) => { supportByDb.delete(env.DB); throw e; });
+  supportByDb.set(env.DB, { promise });
+  return promise;
+}
+const SUPPORT_CATEGORIES = ['bug', 'login', 'wallet', 'live', 'chat', 'spiele', 'profil', 'sonstiges'];
+const cleanSupportText = (v, max) => String(v ?? '')
+  .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, ' ')
+  .replace(/\s+/g, ' ').trim().slice(0, max);
+function supportView(r) {
+  return { id: r.id, user_id: r.user_id,
+    username: r.username ? safeAltUsername(r.username) : null,
+    is_test_bot: strictFlag(r.is_test_bot),
+    category: SUPPORT_CATEGORIES.includes(r.category) ? r.category : 'bug',
+    title: cleanSupportText(r.title, 120),
+    description: cleanSupportText(r.description, 2000),
+    app_version: r.app_version ? cleanSupportText(r.app_version, 40) : null,
+    platform: r.platform ? cleanSupportText(r.platform, 40) : null,
+    status: ['open', 'reviewing', 'fixed', 'closed'].includes(r.status) ? r.status : 'open',
+    created_at: r.created_at, updated_at: r.updated_at || null };
+}
+async function createBugReport(env, user, body) {
+  if (hasForeignField(body, ['category', 'title', 'description', 'app_version', 'platform']))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es bei einer Bug-Meldung nicht. Es wurde nichts gesendet.');
+  const category = cleanSupportText(body.category || 'bug', 20).toLowerCase();
+  const title = cleanSupportText(body.title, 120);
+  const description = cleanSupportText(body.description, 2000);
+  if (!SUPPORT_CATEGORIES.includes(category))
+    return fail(400, 'invalid_category', 'Bitte eine Kategorie wählen: ' + SUPPORT_CATEGORIES.join(', ') + '.');
+  if (title.length < 3 || description.length < 5)
+    return fail(400, 'invalid_bug_report', 'Bitte Titel (mind. 3 Zeichen) und Beschreibung (mind. 5 Zeichen) angeben. Es wurde nichts gesendet.');
+  if (!(await rateOk(env, user, `support-bug:${user.id}`, 10, 3600)))
+    return fail(429, 'rate_limited', 'Zu viele Bug-Meldungen in kurzer Zeit. Bitte später erneut.');
+  await ensureSupportTables(env);
+  const r = await run(env,
+    `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
+     VALUES(?1,?2,?3,?4,?5,?6,'open',?7)`,
+    user.id, category, title, description,
+    cleanSupportText(body.app_version, 40) || null,
+    cleanSupportText(body.platform, 40) || null, nowIso());
+  const row = await first(env,
+    `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
+     LEFT JOIN users u ON u.id=b.user_id WHERE b.id=?1`, r.meta?.last_row_id);
+  return json(201, { ok: true, bug_report: supportView(row || { id: r.meta?.last_row_id, user_id: user.id, category, title, description, status: 'open' }) });
+}
+// Test-Bots: ausgedachte, bestaetigte E-Mail auf .invalid-Domain
+// (kann nie echt sein), Passwort als Bot erkennbar, oeffentlich
+// is_test_bot. Nur Haupt-Admin (Admin-Bereich) darf sie anlegen;
+// idempotent: erneutes Seed setzt Passwort/Bestaetigung zurueck
+// und legt keine doppelte Bot-Meldung an. Jeder Bot schreibt
+// seine Meldung in die Support-Bug-Reports.
+const TEST_BOT_DOMAIN = 'flivanto-test.invalid';
+const testBotPassword = (n) => `TestBot${n}!Flivanto-Bot`;
+async function seedTestBots(env, actor, body) {
+  if (hasForeignField(body, ['count']))
+    return fail(400, 'field_unsupported', 'Nur die Anzahl (count) geht hier. Es wurde nichts angelegt.');
+  const count = body.count === undefined ? 3 : body.count;
+  if (!Number.isSafeInteger(count) || count < 1 || count > 10)
+    return fail(400, 'invalid_count', 'Bitte 1 bis 10 Test-Bots wählen.');
+  await ensureAuthTables(env);
+  await ensureSupportTables(env);
+  const bots = [];
+  for (let n = 1; n <= count; n++) {
+    const username = `TestBot${n}`;
+    const email = `testbot${n}@${TEST_BOT_DOMAIN}`;
+    const password = testBotPassword(n);
+    const hash = await hashPassword(password);
+    let bot = await first(env, 'SELECT * FROM users WHERE lower(username)=?1', username.toLowerCase());
+    if (bot) {
+      await run(env,
+        `UPDATE users SET display_name=?1,email=?2,password_hash=?3,birthdate='2000-01-01',
+         email_verified_at=COALESCE(email_verified_at,?4),role='user',is_admin=0,
+         is_main_admin=0,is_banned=0,deactivated_at=NULL,is_test_bot=1 WHERE id=?5`,
+        `🤖 Test-Bot ${n}`, email, hash, nowIso(), bot.id);
+    } else {
+      const r = await run(env,
+        `INSERT INTO users(username,display_name,email,password_hash,birthdate,city,
+         email_verified_at,role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,created_at)
+         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,'user',0,0,1,0,1,?5)`,
+        username, `🤖 Test-Bot ${n}`, email, hash, nowIso());
+      bot = { id: r.meta?.last_row_id };
+    }
+    try { await ensureProfileRow(env, bot.id); } catch { /* Profil heilt beim Login */ }
+    // Bot schreibt seine Meldung in den Support (einmalig).
+    const title = `Test-Bot ${n} Meldung: Support-Funktion prüfen`;
+    const existing = await first(env,
+      'SELECT id FROM support_bug_reports WHERE user_id=?1 AND title=?2', bot.id, title);
+    let reportId = existing?.id || null;
+    if (!existing) {
+      const rr = await run(env,
+        `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
+         VALUES(?1,'bug',?2,?3,'test-bot','bot','open',?4)`,
+        bot.id, title,
+        `Hallo, ich bin Test-Bot ${n} (ausgedachte E-Mail ${email}, bestätigt). ` +
+        'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
+        nowIso());
+      reportId = rr.meta?.last_row_id;
+    }
+    bots.push({ id: bot.id, username, display_name: `🤖 Test-Bot ${n}`,
+      email, email_verified: true, password, is_test_bot: true,
+      bug_report_id: reportId });
+  }
+  try { await audit(env, actor, 'test_bots_seed', null, { count }); } catch { /* egal */ }
+  return json(200, { ok: true, test_bots: bots,
+    message: 'Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt, Passwort als Bot erkennbar, Meldung steht im Support.' });
+}
+
 export async function handleRequest(req, env) {
   try {
     // Snapshot 98: Firewall zuerst (Scanner/Muster/Rate/CSRF).
@@ -4143,6 +4286,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/me/sessions/revoke': ['POST'], '/api/wallet': ['GET'],
       '/api/wallet/transactions': ['GET'], '/api/wallet/exchange': ['POST'],
       '/api/report': ['POST'],
+      '/api/support/bug-reports': ['GET', 'POST'],
       '/api/profile/avatar': ['POST', 'DELETE'],
       '/api/profile/banner': ['POST', 'DELETE'],
       '/api/profile/links': ['PUT'],
@@ -4418,6 +4562,19 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // (Session oben + Sperr-Gate im Router).
     if (path === '/api/game-rooms' || path.startsWith('/api/game-rooms/')) return await gameRooms(env, req, user, body, path, method, url);
 
+    // 103 Support: Bug-Reports schreiben + eigene sehen.
+    if (path === '/api/support/bug-reports' && method === 'POST')
+      return await createBugReport(env, user, body);
+    if (path === '/api/support/bug-reports' && method === 'GET') {
+      await ensureSupportTables(env);
+      const rows = await all(env,
+        `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
+         LEFT JOIN users u ON u.id=b.user_id WHERE b.user_id=?1
+         ORDER BY b.id DESC LIMIT 101`, user.id);
+      return json(200, { ok: true, truncated: rows.length > 100,
+        bug_reports: rows.slice(0, 100).map(supportView) });
+    }
+
     // moderation (moderator+) and admin (admin+); invisible to everyone else
     if (path.startsWith('/api/moderation/') || path.startsWith('/api/admin/')) {
       const isAdminArea = path.startsWith('/api/admin/');
@@ -4474,6 +4631,37 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       if (!isAdminArea) return fail(404, 'not_found', 'Nicht gefunden.');
 
+      // 103 Support im Admin-Bereich + Test-Bots anlegen.
+      if (path === '/api/admin/test-bots/seed' && method === 'POST')
+        return await seedTestBots(env, user, body);
+      if (path === '/api/admin/support/bug-reports' && method === 'GET') {
+        await ensureSupportTables(env);
+        const status = (url.searchParams.get('status') || '').trim().toLowerCase();
+        if (status && !['open', 'reviewing', 'fixed', 'closed'].includes(status))
+          return fail(400, 'invalid_status', 'Status: open, reviewing, fixed oder closed.');
+        const rows = status
+          ? await all(env, `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
+              LEFT JOIN users u ON u.id=b.user_id WHERE b.status=?1
+              ORDER BY b.id DESC LIMIT 201`, status)
+          : await all(env, `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
+              LEFT JOIN users u ON u.id=b.user_id ORDER BY b.id DESC LIMIT 201`);
+        return json(200, { ok: true, truncated: rows.length > 200,
+          bug_reports: rows.slice(0, 200).map(supportView) });
+      }
+      const supportStatusMatch = /^\/api\/admin\/support\/bug-reports\/(\d+)\/status$/.exec(path);
+      if (supportStatusMatch && method === 'POST') {
+        if (!['open', 'reviewing', 'fixed', 'closed'].includes(body.status)
+            || hasForeignField(body, ['status']))
+          return fail(400, 'invalid_status', 'Status: open, reviewing, fixed oder closed. Es wurde nichts geändert.');
+        await ensureSupportTables(env);
+        const r = await run(env,
+          'UPDATE support_bug_reports SET status=?1,updated_at=?2 WHERE id=?3',
+          body.status, nowIso(), Number(supportStatusMatch[1]));
+        if (!r.meta?.changes) return fail(404, 'not_found', 'Bug-Meldung nicht gefunden.');
+        try { await audit(env, user, 'support_bug_status', null,
+          { bug_report_id: Number(supportStatusMatch[1]), status: body.status }); } catch { /* egal */ }
+        return json(200, { ok: true, status: body.status });
+      }
       if (path === '/api/admin/overview' && method === 'GET') {
         if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');

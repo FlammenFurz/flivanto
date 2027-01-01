@@ -359,18 +359,30 @@ export async function ensureFirewallTables(env) {
     // Kalt nur 1 Probe (alle Spalten + Indizes in einem Statement,
     // wie KI5/KI8); gesund = fertig, sonst 1 Batch Heilung
     // (Tabellen -> Spalten -> Indizes, Reihenfolge im Batch).
-    const probe = await env.DB.prepare(
-      `SELECT 'col' AS kind,'fw_buckets' AS tbl,name FROM pragma_table_info('fw_buckets')
-       UNION ALL SELECT 'col','fw_bans',name FROM pragma_table_info('fw_bans')
-       UNION ALL SELECT 'col','fw_events',name FROM pragma_table_info('fw_events')
-       UNION ALL SELECT 'idx','',name FROM sqlite_master
-         WHERE type='index' AND name IN ('idx_fw_events_ts','idx_fw_buckets_window')`).all();
+    // 103/KI2: D1 lehnt pragma_table_info() ab (SQLITE_AUTH,
+    // Firewall-Heilung lief live nie) - PRAGMA table_info gebatcht.
+    const fwTables = ['fw_buckets', 'fw_bans', 'fw_events'];
+    let fwOuts;
+    try {
+      fwOuts = await env.DB.batch([
+        ...fwTables.map(t => env.DB.prepare(`PRAGMA table_info(${t})`)),
+        env.DB.prepare(`SELECT name FROM sqlite_master
+          WHERE type='index' AND name IN ('idx_fw_events_ts','idx_fw_buckets_window')`),
+      ]);
+    } catch (e) {
+      fwOuts = [];
+      for (const t of fwTables)
+        fwOuts.push(await env.DB.prepare(`PRAGMA table_info(${t})`).all());
+      fwOuts.push(await env.DB.prepare(`SELECT name FROM sqlite_master
+        WHERE type='index' AND name IN ('idx_fw_events_ts','idx_fw_buckets_window')`).all());
+    }
     const haveCols = { fw_buckets: new Set(), fw_bans: new Set(), fw_events: new Set() };
     const haveIdx = new Set();
-    for (const r of probe.results || []) {
-      if (r.kind === 'col' && haveCols[r.tbl]) haveCols[r.tbl].add(r.name);
-      else if (r.kind === 'idx') haveIdx.add(r.name);
-    }
+    fwTables.forEach((t, i) => {
+      for (const r of fwOuts?.[i]?.results || [])
+        if (r?.name) haveCols[t].add(r.name);
+    });
+    for (const r of fwOuts?.[3]?.results || []) if (r?.name) haveIdx.add(r.name);
     const ddl = [];
     for (const [table, def] of Object.entries(FW_TABLES)) {
       if (!haveCols[table].size) { ddl.push(def.create); continue; }
