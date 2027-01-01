@@ -300,6 +300,7 @@
       if(same >= maxSame || animQueue108.length >= 12)
         return Promise.resolve(false);
     }
+    if(essential && animQueue108.length >= 32) return Promise.resolve(false); // 110/6477 Essential-Deckel, Server-Stand bleibt sichtbar
     return new Promise(resolve=>{
       const job = {label:name,essential,gen:animGen,guard:opts.guard,fn,resolve,
         ms:Math.max(0,Math.min(10000,Math.round(Number(ms) || 0))),endsAt:0};
@@ -314,6 +315,13 @@
     animGen++;
     const dropped = animQueue108; animQueue108 = [];
     dropped.forEach(j=>j.resolve(false));
+    // 110 (6416): Auch der laufende Schritt der alten Sitzung wird
+    // abgebrochen (Promise ehrlich false, Wartezeit faellt weg) -
+    // sonst blockierte er bis 2,4 s (Gluecksrad) die erste Animation
+    // des neuen Lives bzw. lief optisch in sie hinein. Sein Timer
+    // laeuft leer aus: pumpAnimQueue prueft animRunning === job.
+    if(animRunning){ const running = animRunning; animRunning = null;
+      running.resolve(false); }
   }
   function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); r?.catch?.(()=>{}); }catch(e){} }
   function setBusy(btn,on){
@@ -2981,7 +2989,7 @@
       heart.className = 'flying-heart'; heart.textContent = seasonalHeart();
       heart.style.left = x + 'px'; heart.style.top = y + 'px';
       heart.style.setProperty('--drift',(Math.random()*90-45) + 'px');
-      els.hearts.appendChild(heart); setTimeout(()=>heart.remove(),1250);
+      els.hearts.appendChild(heart); setTimeout(()=>heart.remove(),1200); // 110 (6416) exakt Queue-Ende, kein 50-ms-Ueberhang
     },{maxSame:3});
   }
   function queueLike(){
@@ -3800,10 +3808,19 @@
       if(!wid || ia.wheelQueued.has(wid) || ia.wheelAnimated.has(wid)) return;
       ia.wheelQueued.add(wid);
       enqueueAnim('wheel',2400,()=>{
-        ia.wheelQueued.delete(wid); ia.wheelAnimated.add(wid);
+        ia.wheelQueued.delete(wid);
         const cur = els.interactiveBody.querySelector(
           '.wheel-disc.wheel-queued[data-wheel-id="' + wid.replace(/"/g,'') + '"]');
-        if(cur) cur.classList.remove('wheel-queued');
+        // 110 (6416): Wurde das Panel waehrend des Wartens in der
+        // Queue geschlossen (oder Geschenk-Dialog geoeffnet), dreht
+        // das Rad nicht ungesehen durch und gilt nicht als animiert:
+        // Sig leeren, beim naechsten Oeffnen reiht es sich neu ein.
+        const visible110 = cur
+          && els.interactivePanel?.classList.contains('sheet-open')
+          && !els.giftDialog.open;
+        if(!visible110){ ia.sig = ''; return; }
+        ia.wheelAnimated.add(wid);
+        cur.classList.remove('wheel-queued');
       },{essential:true});
     });
     $$('[data-keep]',els.interactiveBody).forEach(el=>{
@@ -4595,7 +4612,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=105" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=106" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -4851,6 +4868,7 @@
     $$('.die3d.die-roll',els.activeGame).forEach(el=>{
       if(!el.animate || el.dataset.fluidDone) return;
       el.dataset.fluidDone = '1';
+      el.style.animation = 'none'; // 110 (6417) nur WAAPI, nicht CSS+WAAPI zeitgleich am selben Wuerfel
       const end = state.boardView.mode === '2d' ? 'none' : 'rotateX(14deg) rotateZ(-7deg)';
       try{ el.animate([
         {transform:'translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)'},
@@ -4921,7 +4939,7 @@
     bolt.className = 'blitz108'; bolt.setAttribute('aria-hidden','true');
     bolt.textContent = '⚡';
     board.appendChild(bolt);
-    setTimeout(()=>bolt.remove(),700);
+    setTimeout(()=>bolt.remove(),650); // 110 (6416) exakt Queue-Ende
   }
   /* Dauer wie animateLudoTokens: min(1400, 260 + Schritte*170). */
   function ludoTurnAnimMs(game,prevTokens){
@@ -7282,7 +7300,9 @@
       if(state.chatSending){ toast('Text wird gerade gesendet – einen Moment.'); return; } // 90
       if(els.chatInput.value.trim()){ toast('Text steht noch im Feld – erst ➤ senden oder löschen, dann 🎙️.'); els.chatInput.focus({preventScroll:true}); return; } // 90 Text ODER Sprache
       if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){
-        toast('Sprachnachricht geht auf diesem Gerät nicht. Text geht weiter.'); return; }
+        toast(window.isSecureContext === false /* 110/6472 */
+          ? 'Sprachnachricht geht nur über eine sichere Verbindung (https). Text geht weiter.'
+          : 'Sprachnachricht geht auf diesem Gerät nicht. Text geht weiter.'); return; }
       // Raum/Sitzung VOR dem Mikro-Dialog festhalten: Verlassen
       // waehrend der Erlaubnis darf weder crashen noch Mikro-Tracks
       // leaken noch in einen anderen Raum aufnehmen.
@@ -7302,7 +7322,15 @@
         // gestarteten Mikro-Dialog nicht entwaffnen (voiceStarting/
         // Zurueck-Ebene/Text-Sperre) und keinen falschen Toast zeigen.
         if(startSeq !== voiceStartSeq) return;
-        voiceStarting = false; syncVoiceUi(); toast('Mikrofon nicht erlaubt. Text geht weiter.'); return;
+        voiceStarting = false; syncVoiceUi();
+        toast((e?.name === 'NotAllowedError' || e?.name === 'SecurityError' /* 110/6472 ehrlich */
+          ? 'Mikrofon wurde nicht erlaubt. Bitte in der App erlauben.'
+          : e?.name === 'NotFoundError' || e?.name === 'DevicesNotFoundError'
+          ? 'Kein Mikrofon gefunden.'
+          : e?.name === 'NotReadableError' || e?.name === 'TrackStartError'
+          ? 'Mikrofon ist gerade belegt. Andere App schließen.'
+          : 'Mikrofon ist nicht verfügbar.') + ' Es wurde nichts aufgenommen. Text geht weiter.');
+        return;
       }
       if(startSeq !== voiceStartSeq || document.hidden){ stream.getTracks().forEach(tr=>tr.stop()); // 100: nie Aufnahme im Hintergrund
         if(startSeq === voiceStartSeq){ voiceStarting = false; syncVoiceUi(); } return; }
@@ -7310,6 +7338,11 @@
       if(!sameSession(roomId,gen)){
         stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
         toast('Live verlassen – Sprachnachricht nicht aufgenommen.'); return;
+      }
+      const audioTracks110 = stream.getAudioTracks ? stream.getAudioTracks() : []; /* 110/6472 */
+      if(!audioTracks110.length || audioTracks110.every(tr=>tr.readyState === 'ended' || tr.muted)){
+        stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
+        toast('Mikrofon ist nicht verfügbar. Es wurde nichts aufgenommen. Text geht weiter.'); return;
       }
       const mime = ['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus','audio/mp4']
         .find(x=>{ try{return MediaRecorder.isTypeSupported(x)}catch(e){return false} }) || '';

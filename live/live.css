@@ -1523,3 +1523,20 @@ button.ludo-token{min-width:48px;min-height:48px}
   .ludo-board [data-ludo-kick-badge]{opacity:1}
   .flying-heart,.blitz108,.ludo-token .pawn,.die3d.die-roll{will-change:auto}
 }
+
+/* ===== Snapshot 110 KI2 (6411-6420) ===== */
+/* 6416: Packer-Grab dauerte 0,95 s, der Kick-Queue-Schritt aber
+   nur 700 ms - die Figur packte noch, waehrend der Geschlagene
+   schon flog (zeitgleich). Jetzt exakt Kick-Schritt-Laenge. */
+.pawn.person85.grabbing85{animation-duration:.7s}
+/* 6416/6417: Generische .just-moved/.just-captured-Animationen
+   (movePop/captureFlash) haengen am Gate .anim-play-game, das es
+   im Mensch-Spiel nie gibt - sie blieben fuer immer pausiert auf
+   dem Start-Keyframes (Figur dauerhaft ueberbelichtet) stehen.
+   Die echte Mensch-Animation ist der gated Pawn-Hop/-Flug. */
+.ludo-token.just-moved,.ludo-token.just-captured{animation:none}
+/* 6417: min-48px machte bewegbare Figuren auf kleinen Brettern
+   groesser als 10,5 % Brettbreite; die Lauf-Animation rechnet
+   aber mit 10,5 % und ueberschoss jede Zelle um bis ~27 %.
+   Trefferflaeche bleibt >=48 px ueber .is-movable::after. */
+button.ludo-token{min-width:0;min-height:0}
