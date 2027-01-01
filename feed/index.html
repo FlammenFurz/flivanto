@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=92" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=92"><link rel="manifest" href="/manifest.webmanifest">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=93" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=93"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -16,7 +16,7 @@ body{padding:18px 14px calc(28px + env(safe-area-inset-bottom));background:#0703
 body::before{content:"";position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:0;pointer-events:none;animation:none;transform:none;will-change:auto;
  background:radial-gradient(45% 32% at 18% 8%,#ff2e8866,transparent 70%),radial-gradient(45% 32% at 88% 32%,#2255ff55,transparent 70%),radial-gradient(38% 28% at 55% 88%,#7b2bff44,transparent 70%)}
 main{max-width:560px;margin:0 auto;position:relative;z-index:1}
-.hello{color:#bcd6ff;margin:0 0 2px;font-size:15px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hello{color:#bcd6ff;margin:0 0 2px;font-size:15px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden} /* 97 (5194): langer Anzeigename nicht nach 2 Zeilen abschneiden */
 h1{font-size:clamp(24px,7vw,34px);margin:2px 0 6px;line-height:1.15}
 h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{color:#b9b3d9;margin:0 0 18px;font-size:14.5px;overflow-wrap:anywhere}
@@ -70,7 +70,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 #gamesMeta{-webkit-line-clamp:10}
 #ytMeta{-webkit-line-clamp:10} /* 87 (4189): laufender Titel + Gemerkt-Zahl nicht abschneiden */ /* 62 (1605): 8 Spiele mit Spielerzahlen, nichts abschneiden */
 /* 59 (1306): ehrliche Stand-Zahlen nie abschneiden (lange Host-/Freunde-Zeilen auf schmalen Handys) */
-.meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:10;-webkit-box-orient:vertical;overflow:hidden} /* 97 (5194): ehrliche Zahlen/Host-Namen nie visuell abschneiden (war 4 Zeilen, YT/Spiele schon 10) */
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
 .news{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
@@ -352,7 +352,10 @@ function hideDating(){const c=$('cDating');if(!c)return;
 // 53: Profilbild nur aus sicherer avatar_url (eigenes /api/media/…
 // oder https), nie fremde/relative Tricks; kaputtes Bild faellt auf
 // das Symbol bzw. den Anfangsbuchstaben zurueck.
-function safeAvatar(u){return typeof u==='string'&&/^(https:\/\/|\/(?!\/))[^\s"'<>\\]+$/.test(u.trim())?u.trim():null}
+function safeAvatar(u){const s=typeof u==='string'?u.trim():'';
+ /* 97 (5195): kein Userinfo in der Avatar-URL (https://user:pass@host
+    wuerde Zugangsdaten an einen fremden Host schicken). */
+ return /^(https:\/\/|\/(?!\/))[^\s"'<>\\]+$/.test(s)&&!/^https:\/\/[^/]*@/i.test(s)?s:null}
 let myAvatarUrl=null;
 function setMyAvatar(url){const ico=$('profilIco');if(!ico)return;
  const safe=safeAvatar(url);
