@@ -1,7 +1,7 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2027.01.01-95';
+const VERSION='2027.01.01-96';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=95','/icon.svg?v=95','/icon-maskable.svg?v=95'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=96','/icon.svg?v=96','/icon-maskable.svg?v=96'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -11,7 +11,12 @@ self.addEventListener('install',e=>{
     let shell=false;
     await Promise.all(CORE.map(u=>
       fetch(u,{cache:'reload'}).then(async r=>{
-        if(r.ok){await c.put(u,r);
+        /* 100 (5409): HTML-Fallback (SPA-Routing) nie als
+           Logo/Manifest cachen – sonst steht offline ein
+           kaputtes Logo, obwohl der Server gesund ist. */
+        const ct=r.headers.get('content-type')||'';
+        if(r.ok&&!(/\.(svg|webmanifest)(\?|$)/.test(u)
+          &&/text\/html/i.test(ct))){await c.put(u,r);
           if(u==='/'||u==='/index.html')shell=true}
       }).catch(()=>{})));
     if(shell)await self.skipWaiting();
@@ -53,8 +58,12 @@ self.addEventListener('fetch',e=>{
      schon immer ans Netz, bleibt also frisch). */
   e.waitUntil(net.then(r=>{
     const cc=r.headers.get('cache-control')||'';
+    const ct=r.headers.get('content-type')||'';
     if(r.ok&&r.status===200&&u.origin===self.location.origin&&
        !/no-store|private/i.test(cc)&&
+       /* 100 (5409): wie Install – kein HTML als Asset cachen. */
+       !(/\.(svg|css|js|webmanifest)$/.test(u.pathname)
+         &&/text\/html/i.test(ct))&&
        !e.request.headers.has('range')){
       const copy=r.clone();
       return caches.open(CACHE)

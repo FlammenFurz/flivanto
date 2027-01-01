@@ -5,11 +5,16 @@
   X-Frame-Options: SAMEORIGIN
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   Cross-Origin-Resource-Policy: same-site
-  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), display-capture=(self), fullscreen=(self "https://www.youtube.com" "https://www.youtube-nocookie.com"), autoplay=(self "https://www.youtube.com" "https://www.youtube-nocookie.com"), accelerometer=(self), gyroscope=(self), payment=(), usb=(), bluetooth=(), serial=(), hid=(), midi=(), magnetometer=(), browsing-topics=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
+  X-Permitted-Cross-Domain-Policies: none
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), display-capture=(self), fullscreen=(self "https://www.youtube-nocookie.com"), autoplay=(self "https://www.youtube-nocookie.com"), encrypted-media=(self "https://www.youtube-nocookie.com"), picture-in-picture=(self "https://www.youtube-nocookie.com"), accelerometer=(self), gyroscope=(self), clipboard-write=(self), web-share=(self), screen-wake-lock=(self), payment=(), usb=(), bluetooth=(), serial=(), hid=(), midi=(), magnetometer=(), xr-spatial-tracking=(), interest-cohort=(), browsing-topics=(), local-fonts=(), window-management=(), idle-detection=(), periodic-background-sync=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
 /
   Cache-Control: no-cache
-/index.html
+/*.html
+  Cache-Control: no-cache
+/*.js
+  Cache-Control: no-cache
+/*.css
   Cache-Control: no-cache
 /manifest.webmanifest
   Cache-Control: no-cache
@@ -22,4 +27,6 @@
 /sw.js
   Cache-Control: no-store
 /app-version.json
+  Cache-Control: no-store
+/api/*
   Cache-Control: no-store

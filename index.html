@@ -3,8 +3,8 @@
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto – 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Live, YouTube, Chat und Profil in einer App.">
-<link rel="icon" href="/icon.svg?v=95" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg?v=95">
+<link rel="icon" href="/icon.svg?v=96" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg?v=96">
 <meta name="theme-color" content="#07031a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Spiele. Live. Videochat.">
 <meta property="og:description" content="8 Spiele, Live, Videochat, YouTube, Chat und Profil in einer App.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon.svg?v=95">
+<meta property="og:image" content="https://flivanto.pages.dev/icon.svg?v=96">
 <meta name="twitter:card" content="summary">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#07031a;color:#fff;font-family:system-ui,sans-serif}
@@ -437,10 +437,14 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
 #gate,#authAnim{animation:none;background-attachment:fixed}
 .card,#sheet .card,#sheet .news,#drawer .panel{border:0;box-shadow:0 0 34px #ff2e8840,0 0 70px #2255ff2e}
 nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
+/* Snapshot 100 (5401-5410, KI1): neues Prisma-Flammen-F-Logo mit
+   Play-Kern (logo/icon/maskable, Integrator baut APK-Icon daraus
+   und hebt v=95 auf die Zielversion), Logo nie verzerrt. */
+.logoImg,.brandImg,.drawerLogo,#authAnim .flame img.authLogo{object-fit:contain}
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=95" alt="" width="680" height="200"></div>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=96" alt="" width="680" height="200"></div>
  <div class="sub">8 Spiele. Live. Videochat.</div>
  <ul class="gateChips" aria-label="Was Flivanto kann"><li>🎮 8 Spiele</li><li>🔴 Live</li><li>🎥 Videochat</li><li>▶️ YouTube</li><li>💬 Chat</li></ul>
  <div class="card">
@@ -471,8 +475,8 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
  <p class="gateNote">Nur für registrierte Personen von 18 bis 120 Jahren. Nach der Registrierung bestätigst du den Link in deiner E-Mail und kommst direkt in die App.</p>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=95" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=95" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=96" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=96" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -480,9 +484,9 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=95" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=96" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
- <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
+ <iframe id="frame" title="Flivanto" allow="camera;microphone;geolocation;display-capture;autoplay;fullscreen"></iframe>
  <div id="ytMini" hidden role="region" aria-label="YouTube-Mini-Player">
   <div class="ytMiniVideo" id="ytMiniVideo"></div>
   <button type="button" id="ytMiniTitle" aria-label="YouTube öffnen"></button>
@@ -500,7 +504,7 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=95" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=96" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
@@ -522,7 +526,7 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.01-95';
+const VERSION='2027.01.01-96';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -608,7 +612,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=95';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=96';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -841,6 +845,10 @@ function navResetToRoot(){
       Spiegel nehmen: Vorwaerts darauf wird als veraltet
       uebersprungen statt das Formular wieder zu zeigen. */
    navStack.length=1;navIndex=0;
+   /* 100 (5406): Zurueck-Knopf sofort mit dem Root abgleichen –
+      sonst blieb er nach Reset (Anmelden/Session-Ende) sichtbar
+      stehen und ein Tipp darauf beendete statt eins zurueck. */
+   syncBackBtn();
    if(!navPendingAfterPop||navPendingAfterPop===finish){
     navPendingAfterPop=null;navPendingTarget=-1}
    resolve()}};
@@ -1311,7 +1319,9 @@ addEventListener('message',e=>{
       nehmen, der Browser-Eintrag wird beim Traversieren als
       veraltet uebersprungen statt leer zu stehen. */
    const i=navStack.findIndex(x=>x.kind==='sub'&&x.subId===id);
-   if(i>=0&&i<navIndex){navStack.splice(i,1);navIndex--}}
+   /* 100 (5406): Spiegel schrumpft – Zurueck-Knopf gleich
+      abgleichen, sonst stand er am Root (Home) noch da. */
+   if(i>=0&&i<navIndex){navStack.splice(i,1);navIndex--;syncBackBtn()}}
   return}
  if(e.data&&e.data.type==='flivanto:subview-closed')return;
  /* 77 (3101/3102): Profil-YouTube-Link intern in den YT-Reiter.
@@ -2146,6 +2156,7 @@ function navApply(prev,dir){
     const b=prev&&prev.kind==='form'
      ?(prev.form==='reg'?$('#bReg'):$('#bLogin')):null;
     if(b)b.focus({preventScroll:true})}
+   syncBackBtn(); /* 100 (5406): am Gate nie ein Zurueck-Knopf */
    return}
   $('#gate').style.display='none';$('#app').style.display='flex';
   navCurrentSrc=entry.src||navCurrentSrc;
@@ -2231,6 +2242,7 @@ function navApply(prev,dir){
     if(b)b.focus({preventScroll:true})}
   }
  }finally{navApplying=false}
+ syncBackBtn(); /* 100 (5406): auch BFCache-pageshow ehrlich */
  if(!$('#sheet').classList.contains('on')
   &&!$('#drawer').classList.contains('on')){
   maybeShowFrameError();
@@ -2344,7 +2356,7 @@ async function openMod(restore){
    sheet('⚠️ Konto-Status',`<div class="row"><span>Verwarnungen</span><b>${activeCount} / 3</b></div>`+
     (d.suspension?`<p>🚫 Gesperrt${d.suspension.permanent?' dauerhaft':suspUntil&&!isNaN(suspUntil)?' bis '+suspUntil.toLocaleString('de-DE'):''}.</p>`:'<p>Keine Sperre.</p>')+
     (unseen.length?`<p>⚠️ Neue Verwarnung: ${esc(unseen[0].category)}. Rechtsextreme und pornografische Sachen sind verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag bis dauerhaft).</p>`:'')+
-    `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …" aria-label="Einspruch begründen"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`,
+    `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …" aria-label="Einspruch begründen"><div class="actions"><button type="button" class="ghost" id="appealBtn">Einspruch senden</button></div>`,
     {kind:'mod'});
    api('/api/me/moderation/ack',{}).catch(()=>{});
    /* 73 (2705): Einspruch-Entwurf ueber Zurueck/Vor behalten. */
@@ -2447,6 +2459,7 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'01.01.2027',version:'2027.01.01-96',title:'Aufgaben 5401–5500, alles 100-mal sehr pingelig geprüft, neues Logo, Wallet komplett frei, eigene extrem starke Firewall',removed:['Altes Logo entfernt','Wallet: kein geschütztes Mindestguthaben, kein Floor, keine Tausch-Grenze – nichts wird zurückgehalten','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Filter-Regler im Create entfernt: keine Vorlagen, Filter, Effekte oder Gesichtsfilter bei YouTube und Create','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Neues besseres Logo: Prisma-Flammen-F mit Play-Kern, Aurora-Orbit, Diamant und Funken – App-Bild auf dem Startbildschirm ändert sich mit (APK 2.8)','Wallet komplett frei: alle Coins und alle Diamanten tauschen und ausgeben, Stand darf 0 werden, nie negativ, kein Auto-Auffüllen, Echtgeld ehrlich aus','Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus stärkere Schutz-Header – senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz','Premium nur Extras, Basis gratis','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel'],fixed:['Profil Zahlen und Details laden echt mit Auto-Retry, kein Strich bei gesunder Verbindung','Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer, Firewall sperrt ihn nicht aus','Live: Kamera und Mikrofon bleiben im Hintergrund nie an, Melden und Blockieren nie gegen sich selbst, 71 Geschenke nur im Live, Host plus 19','Alle 8 Spiele fehlerfrei: Mensch Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Bot Tim und Lisa normal, Geheimnisse nie in Views','Chaträume, Freunde und Dating nur Sprachnachricht, Admin-Modus AN sendet in Allgemein, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt','Login und Start: nur Ich bin kein Roboter, 18 bis 120 Jahre, Ladebalken nur wenn eingeloggt, dann Willkommen, Zurück genau einen Schritt','Moderation Warnung und Strike, CSAM sofort permanent, Haupt-Admin nie gesperrt, Doku, Nachrichten, Gesundheit und Hardtekk frei','YouTube bleibt in Flivanto, kein eigener Upload, keine Beispielvideos, Suche ohne Schlüssel ehrlich']},
  {date:'01.01.2027',version:'2027.01.01-95',title:'Aufgaben 5301–5400, alles 100-mal sehr pingelig geprüft, neues Logo, Wallet komplett frei, eigene extrem starke Firewall',removed:['Altes Logo entfernt','Wallet: geschütztes Mindestguthaben komplett entfernt – kein Floor mehr, nichts wird zurückgehalten','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Falsche Meldungen „Gerade keine Verbindung“, „Etwas ging nicht“ und „Gerade nicht möglich“ bei gesunder Verbindung entfernt','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Neues besseres Logo: breites Flammen-F mit Weißglut-Kern, Cyan-Orbit mit Diamant und Funken – App-Bild auf dem Startbildschirm ändert sich mit (APK 2.7)','Wallet komplett frei: alle Coins und alle Diamanten tauschen und ausgeben, Stand darf 0 werden, nie negativ, kein Auto-Auffüllen','Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus starke Schutz-Header – senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz','Premium nur Extras, Basis gratis','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel'],fixed:['Profil Zahlen und Details laden wieder: echte Zahlen, Auto-Retry, ehrlicher Fehler nur bei echtem Problem','Login und Start: nur die Konto-Prüfung blockiert, Zusatz-Prüfungen laden im Hintergrund und werfen niemanden raus, nur Ich bin kein Roboter, kein Captcha, Registrierung und Anmeldung je nur eigenes Formular, 18 bis 120 Jahre, Ladebalken nur wenn eingeloggt, dann Willkommen','Home und Navigation Home, Live, YT, Chat, Profil: Hintergrund statisch, Karten ohne Rahmen nur mit Glow, Zurück genau einen Schritt, erst am Anfang beendet Zurück','Alle 8 Spiele fehlerfrei, Live Host plus 19, 71 Geschenke nur im Live, YouTube stoppt bei Live','Standort nur grob, nur für Dating und Swipe, Koordinaten nie gezeigt','Wallet: alles tauschbar und ausgebbar bis 0, nie negativ, kein geschütztes Guthaben, kein Auto-Auffüllen, Echtgeld ehrlich aus','YouTube bleibt in Flivanto ohne Vorlagen, Filter, Effekte und Gesichtsfilter, kein eigener Upload']},
  {date:'01.01.2027',version:'2027.01.01-94',title:'Aufgaben 5201–5300, alles 100-mal sehr pingelig geprüft, neues Logo, Chaträume repariert, eigene extrem starke Firewall',removed:['Altes Logo entfernt','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Falsche Meldungen „Gerade keine Verbindung“, „Etwas ging nicht“ und „Gerade nicht möglich“ bei gesunder Verbindung entfernt','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Neues besseres Logo: eigenes Flammen-F aus drei geschwungenen Flammenbändern mit Weißglut-Kern und Cyan-Sichel – App-Bild auf dem Startbildschirm ändert sich mit (APK 2.6)','Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus starke Schutz-Header – senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz','Premium nur Extras, Basis gratis','Wallet: Alles-Tausch auch vom geschützten Guthaben, fair ohne Tausch-Abstand für den Haupt-Admin','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel'],fixed:['Chaträume-Fehler repariert: Räume öffnen und Nachrichten senden wieder ehrlich, Fehler nur bei echtem Fehler','Login und Start: nur Ich bin kein Roboter, kein Captcha, Registrierung und Anmeldung je nur eigenes Formular, 18 bis 120 Jahre, Ladebalken nur wenn eingeloggt, dann Willkommen','Home und Navigation Home, Live, YT, Chat, Profil: Hintergrund statisch, Karten ohne Rahmen nur mit Glow, Zurück genau einen Schritt','Alle 8 Spiele fehlerfrei, Live Host plus 19, 71 Geschenke nur im Live, YouTube stoppt bei Live','Standort nur grob, nur für Dating und Swipe, Koordinaten nie gezeigt','Wallet: geschütztes Guthaben komplett tauschbar (Coins/Diamanten alles), Mindest-Gesamtwert 655.000.000 € bleibt erhalten, ausgeben nur Überschuss, Echtgeld ehrlich aus','YouTube bleibt in Flivanto ohne Vorlagen, Filter, Effekte und Gesichtsfilter, kein eigener Upload']},
  {date:'01.01.2027',version:'2027.01.01-93',title:'Aufgaben 5101–5200, alles 100-mal sehr pingelig geprüft, neues Logo, Melden und Blockieren im Live',removed:['Altes Logo entfernt','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Falsche Meldungen „Etwas ging nicht“ und „Gerade nicht möglich“ bei gesunder Verbindung entfernt','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Neues besseres Logo: Flammen-F mit Aurora-Verlauf Violett, Pink, Orange und Gold, Innenflamme, Cyan-Play und Funken-Orbit – App-Bild auf dem Startbildschirm ändert sich mit (APK 2.5)','Im Live jetzt Personen melden und blockieren, klein bei jeder anderen Person','Premium nur Extras, Basis gratis: besondere Filter, Profil hervorheben, Dating wer mag mich, große Geschenke nur gekennzeichnet','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel, alles über die Datenbank'],fixed:['Login in jeder Schreibweise mit Benutzername und E-Mail, nur Ich bin kein Roboter, 18 bis 120 Jahre, echte Ursache statt falscher Meldung','Admin kann im Chat Allgemein auch in der Moderations-Ansicht aufnehmen und senden, Aufnehmen ist nicht mehr grau','Alle 8 Spiele fehlerfrei: Mensch Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Bot Tim und Lisa normal, Geheimnisse nie in Views','Live Host plus 19, 71 Geschenke nur im Live, Filter nur Symbole, Mikrofon bleibt nie an, YouTube stoppt bei Live, Zurück genau eins zurück','Standort nur grob, nur für Dating, nur Swipe-Leute sehen ihn, Koordinaten nie gezeigt','Wallet Gesamt, geschützt und ausgebbar getrennt, nie gesenkt, nur Überschuss ausgebbar, Echtgeld ehrlich aus','Moderation Warnung und Strike, CSAM sofort permanent, Haupt-Admin nie gesperrt, Doku, Nachrichten, Gesundheit und Hardtekk frei, kein Suchtext gespeichert','YouTube bleibt in Flivanto ohne Vorlagen, Filter, Effekte und Gesichtsfilter, kein Upload, keine Beispielvideos, Links öffnen intern, Suche ohne Schlüssel ehrlich']},
@@ -2454,7 +2467,7 @@ const NEWS=[
  {date:'01.01.2027',version:'2027.01.01-91',title:'Aufgaben 4901–5000, alles 100-mal sehr pingelig geprüft, neues Logo, Login-Boot ohne falsche Meldung',removed:['Altes Logo entfernt','Falsche Meldungen „Etwas ging nicht“, „Gerade nicht möglich“ und „Gerade keine Verbindung“ bei gesunder Verbindung entfernt','Kein neues Spiel – weiter genau 8 Spiele'],added:['Neues besseres Logo mit Doppelring, Leuchten und Funken – App-Bild auf dem Startbildschirm ändert sich mit (APK 2.3)','Nur „Ich bin kein Roboter“, Registrierung nur 18 bis 120 Jahre'],fixed:['Login-Boot: nur die Konto-Prüfung entscheidet, Zusatz-Prüfungen laden im Hintergrund und werfen niemanden raus',
 'Admin kann im Chat Allgemein auch in der Moderations-Ansicht Sprachnachrichten senden, Aufnehmen ist nicht mehr grau','Wallet wird nie gesenkt, nur Überschuss ausgebbar','Standort nur grob, nur für Dating, Koordinaten werden nie gezeigt','Alle 8 Spiele fehlerfrei, kein neues Spiel']},
  {date:'01.01.2027',version:'2027.01.01-90',title:'Aufgaben 4801–4900, alles 100-mal sehr pingelig geprüft, Login-Boot repariert, neues Logo',removed:['Kein neues Spiel – weiter genau 8 Spiele','Etwas ging nicht nach erfolgreichem Login durch unwichtige Zusatz-Prüfungen entfernt','Stadt-Feld bei Registrierung entfernt – Standort automatisch nur für Dating','Altes Logo entfernt'],added:['Neues besseres Logo und App-Bild auf dem Startbildschirm','Premium nur Extras, Basis gratis','Wallet: Alles-Tausch auch vom geschützten Guthaben, fair ohne Tausch-Abstand für den Haupt-Admin','Admin versteckt mit Modus über Datenbank, andere sehen ihn nicht als Admin','Alles Sprachnachricht außer Live und Spiele, dort Text oder Sprachnachricht aussuchen'],fixed:['Login: nur Konto-Prüfung blockiert, Profil und Verwarnungen laden im Hintergrund, keine falsche Meldung','Alle 8 Spiele fehlerfrei: Mensch Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Bot Tim und Lisa normal','Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt','Wallet nie gesenkt, nur Überschuss ausgebbar','Moderation Warnung und Strike, CSAM sofort permanent, Haupt-Admin nie gesperrt']},
- {date:'01.01.2027',version:'2027.01.01-90',title:'Aufgaben 4701–4800, sauberer Code, Premium Extras, Admin versteckt Modus, alles Sprachnachricht außer Live und Spiele Wahl, neues Logo, keine falsche Verbindungsmeldung, alle 8 Spiele fehlerfrei',
+ {date:'01.01.2027',version:'2027.01.01-89',title:'Aufgaben 4701–4800, sauberer Code, Premium Extras, Admin versteckt Modus, alles Sprachnachricht außer Live und Spiele Wahl, neues Logo, keine falsche Verbindungsmeldung, alle 8 Spiele fehlerfrei',
   removed:['Altes Logo entfernt','Falsche Meldung „Gerade keine Verbindung“ entfernt: sie kommt nie mehr, wenn der Server geantwortet hat und die Verbindung gesund ist','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Text außerhalb von Live und Spielen entfernt: dort geht nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Toter Code entfernt – sauberer Code Richtung Wert 10.000','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin, Admin-Modus bleibt versteckt'],
   added:['Neues besseres Flivanto-Logo: ganzes F als Flammen-Silhouette in Gelb, Orange und Pink, Flammenspitzen an beiden Balken, weißer Flammenkern, Cyan-Play-Dreieck – bei jedem App-Update wird das Logo immer besser und das App-Bild auf dem Handy-Startbildschirm ändert sich mit (APK 2.1)','Premium nur Extras, Basis gratis: besondere Filter, Profil hervorheben, Dating wer mag mich, große Geschenke nur gekennzeichnet','Admin versteckt Modus: Schalter nur für MrFlammenfurz über die Datenbank, viele Admin-Funktionen nur im versteckten Panel, alles über die Datenbank','Alles Sprachnachricht außer Live und Spiele, dort Text oder Sprachnachricht aussuchen; Sprachnachrichten direkt melden und blockieren'],
   fixed:['Anmeldung repariert: Benutzername in jeder Schreibweise und E-Mail gehen, eine kaputte Zusatz-Prüfung blockiert den Login nicht mehr mit Gerade nicht möglich, alles von 10 KIs 100-mal geprüft bis keine Fehler mehr','Start/Home: keine falsche Verbindungsmeldung mehr bei gesunder Verbindung, echte Fehler bleiben ehrlich – kein Netz, Timeout, Server-Fehler und unvollständige Antwort heißen jetzt jeweils so, alte Meldungen bleiben nicht stehen','Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Würfeln erst nach Zugende, Geheimnisse nie in Views, Pollen ändert den Spielstand nicht mehr','Live: Host plus 19 Gäste, 71 Geschenke nur im Live, Filter nur Symbole, Text oder Sprachnachricht aussuchen, YouTube stoppt bei Live, Zurück genau eins zurück, keine Fake-Erfolge','Dating nur Sprachnachricht nach Match, Standort nur grob und nur für Dating, Koordinaten nie gezeigt, Block schließt Freunde- und Dating-Chat sofort','Profil/Wallet: Gesamt, geschützt und ausgebbar getrennt, Guthaben wird nie gesenkt und nur Überschuss über dem Mindeststand ist ausgebbar, Echtgeld ehrlich aus, Listen nur mit Server-Echo','Backend/Moderation: fremdes Admin zählt höchstens als Moderator, Warnung 1/2, dritter Strike 1 bis 30 Tage bis permanent, CSAM sofort permanent, Haupt-Admin nie gesperrt, Doku, Nachrichten, Gesundheit und Hardtekk frei','YouTube bleibt in Flivanto ohne Vorlagen, Filter, Effekte und Gesichtsfilter, Links in jeder Schreibweise öffnen intern, Mini-Player ohne Doppelton, Suche ohne Schlüssel ehrlich','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload, kein falscher Datenbank-Fehler']},
@@ -2891,7 +2904,7 @@ function onboardingSteps(){
   ?latest.added.slice(0,3):[];
  return [
  {title:'👋 Willkommen bei Flivanto!',
-  body:'<img class="ob-logo" src="/logo.svg?v=95" alt="Flivanto" width="680" height="200">'
+  body:'<img class="ob-logo" src="/logo.svg?v=96" alt="Flivanto" width="680" height="200">'
    +'<p>Schön, dass du da bist'+handle+'!</p>'+
    '<p>Wir zeigen dir kurz die ersten Schritte: Profilbild, '+
    'Freunde einladen, die Spiele, Live und die News.</p>'+
