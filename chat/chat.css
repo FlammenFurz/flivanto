@@ -581,3 +581,72 @@ button.flvc-ava img{border-radius:50%}
  .flvc-btn.flvc-mic.recording{animation:none}}
 .flvc-voice-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .flvc-voice-preview audio{flex:1;min-width:150px}
+
+/* 115/6941-6950: Chat wie WhatsApp-Screenshot, eigenes
+   Flivanto-Design (keine fremden Assets/kein fremdes
+   Wallpaper): dunkler Verlauf + eigenes dezentes Punkt-
+   raster, Datum-Pille Mitte klebend, Kopf Zurueck/Avatar/
+   grosser Name/Video/Anruf/Menue, runde Nachrichten-Pille
+   (Voice-only) + gruener runder Mikro-Knopf rechts. */
+.flvc-chat-head{gap:6px;padding:8px 0}
+.flvc-head-back{width:40px;height:48px;border:0;background:transparent;
+ font-size:30px;line-height:1}
+.flvc-head-ava{flex:0 0 auto;width:46px;height:46px;border-radius:50%;
+ border:0;cursor:pointer;display:grid;place-items:center;color:#fff;
+ font-size:20px;font-weight:900;
+ background:linear-gradient(135deg,var(--pink),var(--vio),var(--blue));
+ box-shadow:0 4px 14px rgba(139,61,255,.45)}
+.flvc-match-ava .flvc-ava,.flvc-chat-head .flvc-ava{width:46px;height:46px}
+.flvc-chat-title h2{font-size:19.5px}
+.flvc-head-act{width:44px;height:48px;border:0;background:transparent;
+ font-size:21px}
+.flvc-head-act:active{background:var(--card2)}
+.flvc-unavail{opacity:.55}
+#flvc-match-video[aria-pressed="true"],#flvc-match-call[aria-pressed="true"]{
+ background:#7a1226;color:#fff}
+.flvc-messages{background:
+ radial-gradient(circle at 1.2px 1.2px,rgba(139,61,255,.16) 1.2px,transparent 1.9px),
+ radial-gradient(420px 240px at 85% 0,rgba(139,61,255,.13),transparent 60%),
+ radial-gradient(420px 240px at 0 100%,rgba(255,46,136,.09),transparent 60%),
+ linear-gradient(180deg,#0a0a22,#07071a);
+ background-size:26px 26px,auto,auto,auto}
+.flvc-day{position:sticky;top:6px;z-index:3;align-self:center;
+ background:rgba(26,26,61,.94);color:var(--txt);
+ box-shadow:0 4px 14px rgba(0,0,0,.45);padding:6px 14px}
+.flvc-msg-row.mine .flvc-msg{background:linear-gradient(135deg,#14532d,#0f5132);
+ border-color:rgba(46,230,168,.35);color:#eafff3}
+.flvc-voice-bar{background:transparent;border-top:0;
+ padding:8px 4px calc(10px + env(safe-area-inset-bottom))}
+.flvc-voice-row{flex-wrap:nowrap;justify-content:flex-start}
+.flvc-msg-pill{flex:1;min-width:0;display:flex;align-items:center;gap:2px;
+ background:var(--card2);border:1px solid var(--line);border-radius:999px;
+ padding:5px 6px 5px 16px;min-height:54px;
+ box-shadow:0 6px 18px rgba(0,0,0,.4)}
+.flvc-msg-pill .flvc-voice-note{flex:1;min-width:0;text-align:left;
+ margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-pill-act{flex:0 0 auto;width:42px;height:42px;border:0;border-radius:50%;
+ background:transparent;color:var(--mut);font-size:19px;cursor:pointer;
+ display:grid;place-items:center}
+.flvc-pill-act:active{background:var(--card)}
+.flvc-btn.flvc-mic{background:linear-gradient(135deg,#22c55e,#0e9f6e);
+ box-shadow:0 6px 20px rgba(34,197,94,.45);color:#fff}
+.flvc-voice-cancel{flex:0 0 auto;border-radius:999px;padding:10px 12px}
+.flvc-video-stage{position:relative;flex:0 0 auto;margin:8px 0 0;
+ border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.flvc-video-stage video{display:block;width:100%;max-height:42dvh;
+ object-fit:cover;background:#000}
+#flvc-match-video-local{position:absolute;right:10px;bottom:10px;
+ width:96px;height:128px;border-radius:12px;border:2px solid rgba(255,255,255,.65);
+ object-fit:cover}
+@media (max-width:380px){
+ .flvc-head-act{width:40px}
+ .flvc-chat-title h2{font-size:17.5px}
+ .flvc-msg-pill{padding-left:12px}
+ .flvc-pill-act{width:38px;height:38px}
+ .flvc-btn.flvc-mic{width:54px;height:54px;min-width:54px}
+}
+@media (forced-colors:active){
+ .flvc-btn.flvc-mic{forced-color-adjust:none;
+  background:#0e9f6e;color:#fff;border:1px solid ButtonText}
+ .flvc-day{border:1px solid ButtonText}
+}

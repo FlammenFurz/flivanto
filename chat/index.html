@@ -4,16 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=110" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=110"><link rel="manifest" href="/manifest.webmanifest?v=110">
-<link rel="stylesheet" href="chat.css?v=110">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=111" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=111"><link rel="manifest" href="/manifest.webmanifest?v=111">
+<link rel="stylesheet" href="chat.css?v=111">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 115 / KI5 (6941-6950): Chat wie WhatsApp-
+  Screenshot im eigenen Flivanto-Design (keine fremden Assets/
+  kein fremdes Wallpaper): eine Chatliste neueste oben mit
+  Avatar/Name/Vorschau/Zeit/Ungelesen, Suche/Filter/Gruppe
+  erstellen; geoeffneter Chat mit Zurueck, Avatar, grossem
+  Namen, Video-/Anruf-Icon, Menue (Match: Anruf+Videoanruf
+  echt per WebRTC; Gruppe/Freunde: ehrlich deaktiviert
+  erklaert, kein Fake-Klingeln); dunkler Hintergrund mit
+  eigenem dezentem Punktmuster, Datum-Pille Mitte klebend,
+  Voice-Bubbles, unten runde Nachrichten-Leiste (Voice-only
+  Hinweis, Anhang/Kamera ehrlich deaktiviert erklaert, kein
+  Text-Senden ausser Live/Spiele), gruener runder Mikro-Knopf
+  rechts; Auto-Live-Poll ohne Flackern/Scroll-Sprung/
+  Aufnahme-Abbruch. Ziel 2027.01.01-111, ?v=111.
   Flivanto Snapshot 114 / KI5 (6841-6850): Chat wie WhatsApp - eine
   Chatliste (Einzel/Gruppen/Matches), Vorschau/Zeit/Badge,
   Filter+Suche, Gruppe erstellen/beitreten, Gruppeninfo,
   Voice-only Mikro-Knopf, Auto-Live, Einladen weg bleibt weg,
-  Bots erkennbar nie Dating, ?v=110.
+  Bots erkennbar nie Dating, ?v=111.
   Flivanto Snapshot 113 / KI5 (6741-6750): Auto-Live-Status:
   sichtbare Liste (Raeume/Freunde/Dating-Matches/Postfach+
   Aktivitaeten) alle 4 s, Badges/Counts alle 8 s, sofort bei
@@ -25,7 +39,7 @@
   Fehler-Toast nicht im Sekundentakt. Dating wie WhatsApp
   (Match-Liste, Match-Chat Voice + Anruf), Raeume/Freunde/
   Postfach, Voice ausser Live/Spiele, Einladen-X bleibt weg,
-  Bots erkennbar + nie Dating, ?v=110.
+  Bots erkennbar + nie Dating, ?v=111.
   Flivanto Snapshot 112 / KI5 (6641-6650): Dating wie WhatsApp
   (Matches = Chatliste im Dating + Match-Chat, nur Voice,
   Anruf-Knopf mit ehrlicher WebRTC-/Backend-Pruefung, kein
@@ -34,12 +48,12 @@
   Postfach, Einladen-X bleibt weg, Text nur Live/Spiele,
   keine Video-Funktion, doppelte Support-
   Hinweise raus, 50 Test-Bots erkennbar + nie Dating, Support/
-  Bug erreichbar, Fehler mit Retry, Zaehler nie '?', ?v=110.
+  Bug erreichbar, Fehler mit Retry, Zaehler nie '?', ?v=111.
   Flivanto Snapshot 111 / KI5 (6541-6550): Voice-only
   ausser Live/Spiele, Einladen X bleibt weg (Reload),
   Follow/Freunde-Fehler ehrlich, 50 Test-Bots 🤖 nie
   Dating, Standort nur grob Dating-Swipe, Touch >=48px,
-  ?v=110.
+  ?v=111.
   Flivanto Snapshot 110 / KI5 (6441-6450): Voice-only,
   Einladen X bleibt weg (auch anderer Tab), Dating nur
   eigenes Profil + Stadt/Distanz nur Swipe, Koordinaten
@@ -187,14 +201,21 @@
   <!-- ===== Chatansicht ===== -->
   <section id="flvc-chat-view" class="flvc-view flvc-chatview" aria-label="Chat" hidden>
     <header class="flvc-chat-head">
-      <button type="button" id="flvc-back" class="flvc-icon" aria-label="Zurück zur Chatliste">‹</button>
+      <button type="button" id="flvc-back" class="flvc-icon flvc-head-back" aria-label="Zurück zur Chatliste">‹</button>
+      <button type="button" id="flvc-members-open" class="flvc-head-ava" aria-haspopup="dialog"
+              aria-controls="flvc-members-sheet" aria-label="Gruppeninfo und Mitglieder anzeigen"
+              title="Gruppeninfo und Mitglieder"><span id="flvc-room-ava" aria-hidden="true">👥</span></button>
       <div class="flvc-chat-title">
         <h2 id="flvc-room-name">Chatraum</h2>
         <p id="flvc-room-meta"></p>
       </div>
-      <button type="button" id="flvc-members-open" class="flvc-icon wide" aria-haspopup="dialog"
-              aria-controls="flvc-members-sheet" aria-label="Gruppeninfo und Mitglieder anzeigen">👥 Info</button>
-      <button type="button" id="flvc-room-menu-open" class="flvc-icon" aria-haspopup="dialog"
+      <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="group-video"
+              aria-disabled="true" aria-label="Videoanruf (in Gruppen noch nicht verfügbar)"
+              title="Videoanruf in Gruppen noch nicht verfügbar">📹</button>
+      <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="group-call"
+              aria-disabled="true" aria-label="Anruf (in Gruppen noch nicht verfügbar)"
+              title="Anruf in Gruppen noch nicht verfügbar">📞</button>
+      <button type="button" id="flvc-room-menu-open" class="flvc-icon flvc-head-act" aria-haspopup="dialog"
               aria-controls="flvc-action-sheet" aria-label="Raum-Menü öffnen">⋯</button>
     </header>
 
@@ -208,12 +229,20 @@
     <!-- Snapshot 89: Chaträume nur Sprachnachricht – kein Textfeld,
          kein Emoji, kein Bild-Senden. Alt-Text/-Bild nur Verlauf. -->
     <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
-      <p class="flvc-voice-note" id="flvc-room-voice-note">🎙️ Nur Sprachnachricht – kein Text.</p>
       <div class="flvc-voice-row">
-        <button type="button" id="flvc-room-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
+        <div class="flvc-msg-pill">
+          <span class="flvc-voice-note" id="flvc-room-voice-note">🎙️ Nur Sprachnachricht – kein Text.</span>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="attach"
+                  aria-disabled="true" aria-label="Anhang (im Chat nicht verfügbar)"
+                  title="Anhänge gibt es im Chat nicht">📎</button>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="camera"
+                  aria-disabled="true" aria-label="Kamera (im Chat nicht verfügbar)"
+                  title="Kamera gibt es im Chat nicht">📷</button>
+        </div>
         <span id="flvc-room-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
-        <button type="button" id="flvc-room-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
+        <button type="button" id="flvc-room-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" hidden>Verwerfen</button>
+        <button type="button" id="flvc-room-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
       </div>
       <div id="flvc-room-voice-preview" class="flvc-voice-preview" hidden>
         <audio id="flvc-room-voice-preview-audio" controls preload="metadata"
@@ -306,30 +335,46 @@
   <!-- ===== Match-Chat (1:1, nur nach Match) ===== -->
   <section id="flvc-match-view" class="flvc-view flvc-chatview" aria-label="Match-Chat" hidden>
     <header class="flvc-chat-head">
-      <button type="button" id="flvc-match-back" class="flvc-icon" aria-label="Zurück zur Match-Liste">‹</button>
+      <button type="button" id="flvc-match-back" class="flvc-icon flvc-head-back" aria-label="Zurück zur Match-Liste">‹</button>
       <span id="flvc-match-ava" class="flvc-match-ava"></span>
       <div class="flvc-chat-title">
         <h2 id="flvc-match-name">Match</h2>
         <p id="flvc-match-meta">Ihr habt ein Match 💘</p>
       </div>
-      <button type="button" id="flvc-match-call" class="flvc-icon" aria-pressed="false"
+      <button type="button" id="flvc-match-video" class="flvc-icon flvc-head-act" aria-pressed="false"
+              aria-label="Videoanruf starten" title="Videoanruf starten">📹</button>
+      <button type="button" id="flvc-match-call" class="flvc-icon flvc-head-act" aria-pressed="false"
               aria-label="Anruf starten" title="Anruf starten">📞</button>
-      <button type="button" id="flvc-match-menu-open" class="flvc-icon" aria-haspopup="dialog"
+      <button type="button" id="flvc-match-menu-open" class="flvc-icon flvc-head-act" aria-haspopup="dialog"
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
     <p id="flvc-match-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
     <audio id="flvc-match-call-audio" autoplay hidden></audio>
+    <div id="flvc-match-video-stage" class="flvc-video-stage" hidden>
+      <video id="flvc-match-video-remote" autoplay playsinline
+             aria-label="Video deines Matchs"></video>
+      <video id="flvc-match-video-local" autoplay playsinline muted
+             aria-label="Dein eigenes Video"></video>
+    </div>
     <div id="flvc-match-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Nachrichten mit deinem Match"></div>
     <button type="button" id="flvc-match-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
     <!-- Dating nur Sprachnachricht: kein Textfeld, kein Emoji. -->
     <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
-      <p class="flvc-voice-note">🎙️ Im Dating geht nur Sprachnachricht – kein Text.</p>
       <div class="flvc-voice-row">
-        <button type="button" id="flvc-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
+        <div class="flvc-msg-pill">
+          <span class="flvc-voice-note">🎙️ Im Dating geht nur Sprachnachricht – kein Text.</span>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="attach"
+                  aria-disabled="true" aria-label="Anhang (im Chat nicht verfügbar)"
+                  title="Anhänge gibt es im Chat nicht">📎</button>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="camera"
+                  aria-disabled="true" aria-label="Kamera (im Chat nicht verfügbar)"
+                  title="Kamera gibt es im Chat nicht">📷</button>
+        </div>
         <span id="flvc-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
-        <button type="button" id="flvc-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
+        <button type="button" id="flvc-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" hidden>Verwerfen</button>
+        <button type="button" id="flvc-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
       </div>
       <div id="flvc-voice-preview" class="flvc-voice-preview" hidden>
         <audio id="flvc-voice-preview-audio" controls preload="metadata"
@@ -344,13 +389,19 @@
   <!-- ===== Freunde-Chat (1:1, nur gegenseitige Freunde, nur Voice) ===== -->
   <section id="flvc-friend-view" class="flvc-view flvc-chatview" aria-label="Freunde-Chat" hidden>
     <header class="flvc-chat-head">
-      <button type="button" id="flvc-friend-back" class="flvc-icon" aria-label="Zurück zu Freunde">‹</button>
+      <button type="button" id="flvc-friend-back" class="flvc-icon flvc-head-back" aria-label="Zurück zu Freunde">‹</button>
       <span id="flvc-friend-ava" class="flvc-match-ava"></span>
       <div class="flvc-chat-title">
         <h2 id="flvc-friend-name">Freund</h2>
         <p id="flvc-friend-meta">Ihr seid Freunde 🤝</p>
       </div>
-      <button type="button" id="flvc-friend-menu-open" class="flvc-icon" aria-haspopup="dialog"
+      <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="friend-video"
+              aria-disabled="true" aria-label="Videoanruf (mit Freunden noch nicht verfügbar)"
+              title="Videoanruf mit Freunden noch nicht verfügbar">📹</button>
+      <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="friend-call"
+              aria-disabled="true" aria-label="Anruf (mit Freunden noch nicht verfügbar)"
+              title="Anruf mit Freunden noch nicht verfügbar">📞</button>
+      <button type="button" id="flvc-friend-menu-open" class="flvc-icon flvc-head-act" aria-haspopup="dialog"
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
     <p id="flvc-friend-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
@@ -359,12 +410,20 @@
     <button type="button" id="flvc-friend-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
     <!-- Freunde nur Sprachnachricht: kein Textfeld, kein Emoji, kein Bild. -->
     <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
-      <p class="flvc-voice-note">🎙️ Mit Freunden geht nur Sprachnachricht – kein Text, kein Emoji, kein Bild.</p>
       <div class="flvc-voice-row">
-        <button type="button" id="flvc-friend-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
+        <div class="flvc-msg-pill">
+          <span class="flvc-voice-note">🎙️ Mit Freunden geht nur Sprachnachricht – kein Text, kein Emoji, kein Bild.</span>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="attach"
+                  aria-disabled="true" aria-label="Anhang (im Chat nicht verfügbar)"
+                  title="Anhänge gibt es im Chat nicht">📎</button>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="camera"
+                  aria-disabled="true" aria-label="Kamera (im Chat nicht verfügbar)"
+                  title="Kamera gibt es im Chat nicht">📷</button>
+        </div>
         <span id="flvc-friend-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
-        <button type="button" id="flvc-friend-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
+        <button type="button" id="flvc-friend-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" hidden>Verwerfen</button>
+        <button type="button" id="flvc-friend-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
       </div>
       <div id="flvc-friend-voice-preview" class="flvc-voice-preview" hidden>
         <audio id="flvc-friend-voice-preview-audio" controls preload="metadata"
@@ -647,6 +706,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=110" defer></script>
+<script src="chat.js?v=111" defer></script>
 </body>
 </html>

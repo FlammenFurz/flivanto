@@ -1,3 +1,21 @@
+/* Snapshot 115 / KI5 (6941-6950) - Chat wie WhatsApp-
+   Screenshot, eigenes Flivanto-Design, keine fremden Assets:
+   6941 eine Chatliste neueste oben (Gruppenzeile ohne
+   Oeffnen-Knopf, ganze Zeile + Tastatur, Ungelesen nur
+   rechts), 6942 Suche/Filter/Gruppe erstellen (Bestand),
+   6943 Kopf Zurueck/Avatar/grosser Name/Video/Anruf/Menue
+   in Gruppe/Match/Freund (Match Videoanruf echt WebRTC,
+   Gruppe/Freund ehrlich deaktiviert erklaert), 6944 dunkles
+   eigenes Punktmuster + Datum-Pille Mitte klebend (CSS),
+   6945 Voice-Bubbles, 6946 runde Nachrichten-Pille
+   Voice-only + Anhang/Kamera ehrlich deaktiviert erklaert
+   + gruener runder Mikro-Knopf rechts, kein Text-Senden
+   ausser Live/Spiele, 6947 Auto-Live-Poll ohne Flackern/
+   Scroll-Sprung (Scroll-Stand auch ohne neue Nachricht
+   erhalten) /Aufnahme-Abbruch, 6948 schmale Geraete,
+   6949 kein Fake-Anruf/-Video/-Anhang, Bots nie Dating,
+   6950 Tests jsdom 100x, ?v=111, Ziel 2027.01.01-111.
+   Backend nur gelesen, keine neuen Endpunkte. */
 /* Snapshot 114 / KI5 (6841-6850) - Chat wie WhatsApp:
    6841 EINE Chatliste (Einzel=Freunde, Gruppen=Raeume,
    Matches=Postfach) neueste oben, Entdecken darunter,
@@ -566,6 +584,7 @@
     chatStatus: $('flvc-chat-status'), messages: $('flvc-messages'),
     jump: $('flvc-jump-new'),
     back: $('flvc-back'), membersOpen: $('flvc-members-open'),
+    roomAva: $('flvc-room-ava'), /* 115/6943 */
     adminOpen: $('flvc-admin-open'),
     roomVoiceNote: $('flvc-room-voice-note'),
     roomVoiceRecord: $('flvc-room-voice-record'),
@@ -599,6 +618,10 @@
     matchStatus: $('flvc-match-status'), matchMessages: $('flvc-match-messages'),
     matchJump: $('flvc-match-jump'), matchAva: $('flvc-match-ava'),
     matchCall: $('flvc-match-call'), matchCallAudio: $('flvc-match-call-audio'), /* 112/6641 */
+    matchVideo: $('flvc-match-video'), /* 115/6943 */
+    matchVideoStage: $('flvc-match-video-stage'),
+    matchVideoRemote: $('flvc-match-video-remote'),
+    matchVideoLocal: $('flvc-match-video-local'),
     voiceRecord: $('flvc-voice-record'), voiceTimer: $('flvc-voice-timer'),
     voiceCancel: $('flvc-voice-cancel'),
     voicePreview: $('flvc-voice-preview'),
@@ -2435,11 +2458,7 @@
         memberCount >= maxMembers && !room.joined;
       if (roomFull) title.appendChild(el('span', 'flvc-badge full', 'Voll'));
       if (room.my_invite && !room.joined) title.appendChild(el('span', 'flvc-badge invite', '✉️ Eingeladen'));
-      var unread = count(room.unread_count);
-      if (room.joined && unread != null && unread > 0) {
-        title.appendChild(el('span', 'flvc-badge unread',
-          (unread > 99 ? '99+' : unread) + ' neu'));
-      }
+      /* 115/6941: Ungelesen nur als gruene Pille rechts. */
       main.appendChild(title);
       /* 114/6842: Voice-Vorschau wie WhatsApp. Backend liefert
          fuer Gruppen keinen letzten Absender/keine Dauer –
@@ -2453,7 +2472,7 @@
       main.appendChild(el('p', 'flvc-room-preview' +
         ((count(room.unread_count) || 0) > 0 && room.joined
           ? ' unread' : ''), waPreview));
-      if (str(room.description).trim()) {
+      if (!room.joined && str(room.description).trim()) {
         main.appendChild(el('p', 'flvc-room-desc', cleanDisplayText(room.description, 200)));
       }
       var meta = el('p', 'flvc-room-meta');
@@ -2493,7 +2512,7 @@
       if (creatorBlocked) {
         if (parts.length) meta.appendChild(document.createTextNode(' · '));
         meta.appendChild(el('span', 'pending', '⛔ Ersteller blockiert'));
-      } else if (creator && nameOf(creator) !== 'Unbekannt') {
+      } else if (!room.joined && creator && nameOf(creator) !== 'Unbekannt') {
         if (parts.length) meta.appendChild(document.createTextNode(' · von '));
         else meta.appendChild(document.createTextNode('von '));
         var chip = el('span', 'flvc-creator-chip');
@@ -2525,9 +2544,9 @@
         var bannedBtn = roomBtn('⛔ Du bist gesperrt', 'ghost', function () {});
         bannedBtn.disabled = true;
       } else if (isTrue(room.can_send_voice) && !room.joined) {
-        roomBtn('Öffnen (Admin)', 'primary', function () { openRoom(room); });
+        /* 115/6941: kein Oeffnen-Knopf, ganze Zeile oeffnet. */
       } else if (room.joined) {
-        roomBtn('Öffnen', 'primary', function () { openRoom(room); });
+        /* 115/6941: kein Oeffnen-Knopf, ganze Zeile oeffnet. */
       } else if (creatorBlocked) {
         /* Nur noch ehrlich ablehn-/zurückziehbar, kein toter Beitritt. */
         if (room.my_invite) {
@@ -2579,12 +2598,29 @@
         waUnread > 99 ? '99+' : String(waUnread)));
       card.appendChild(waSide);
       card.appendChild(actions);
-      if (room.joined || state.canModerateGlobal) {
+      if (room.joined || state.canModerateGlobal ||
+          isTrue(room.can_send_voice)) {
         card.classList.add('openable');
-        card.title = 'Raum öffnen';
+        card.title = 'Chat öffnen';
         card.addEventListener('click', function (ev) {
           if (!ev.target.closest('button')) openRoom(room);
         });
+        /* 115/6941: Tastatur oeffnet wie Antippen (nur ohne
+           eigene Aktions-Knoepfe in der Zeile). */
+        if (room.joined || isTrue(room.can_send_voice)) {
+          card.tabIndex = 0;
+          card.setAttribute('role', 'button');
+          card.setAttribute('aria-label', 'Gruppen-Chat ' +
+            (cleanDisplayText(room.name, 80) || 'Chatraum') + ' öffnen' +
+            ((count(room.unread_count) || 0) > 0 && room.joined
+              ? ', ' + count(room.unread_count) + ' ungelesen' : ''));
+          card.addEventListener('keydown', function (ev) {
+            if ((ev.key === 'Enter' || ev.key === ' ') &&
+                ev.target === card) {
+              ev.preventDefault(); openRoom(room);
+            }
+          });
+        }
       }
       cardByRoom[String(room.id)] = card;
     });
@@ -3117,6 +3153,8 @@
     state.oldestFetchedId = null;
     syncVoiceUi();
     els.roomName.textContent = cleanDisplayText(room.name, 80) || 'Chatraum';
+    if (els.roomAva) els.roomAva.textContent =
+      (Array.from(cleanDisplayText(room.name, 80))[0] || '👥').toUpperCase();
     els.roomMeta.textContent = cleanDisplayText(room.description, 200);
     els.messages.replaceChildren(el('div', 'flvc-load', 'Nachrichten werden geladen …'));
     setStatus(els.chatStatus, '');
@@ -3855,7 +3893,14 @@
     if (state.room && state.room.is_private) bits.push('🔒 Privat');
     if (state.room && cleanDisplayText(state.room.description, 200)) bits.push(cleanDisplayText(state.room.description, 200)); /* 2358 */
     els.roomMeta.textContent = bits.join(' · ');
-    els.membersOpen.textContent = total ? '👥 ' + total : '👥';
+    /* 115/6943: Avatar-Knopf bleibt Avatar, Zahl steht in der
+       Meta-Zeile + im aria-label. */
+    if (els.membersOpen) els.membersOpen.setAttribute('aria-label',
+      'Gruppeninfo und Mitglieder anzeigen' +
+      (total ? ' (' + total + ' Teilnehmer)' : ''));
+    if (els.roomAva && state.room) els.roomAva.textContent =
+      (Array.from(cleanDisplayText(state.room.name, 80))[0] || '👥')
+        .toUpperCase();
   }
 
   /* ================= Nachrichten rendern ================= */
@@ -4043,8 +4088,11 @@
       els.messages.scrollTop = els.messages.scrollHeight;
       state.nearBottom = true;
       els.jump.hidden = true;
-    } else if (grew && !forceScroll) {
-      els.jump.hidden = false;   // nicht wegscrollen, nur Hinweis zeigen
+    } else {
+      /* 115/6947: Re-Render (z. B. Gelesen/Loeschen per Poll)
+         darf nie an den Anfang springen. */
+      els.messages.scrollTop = prevTop;
+      if (grew && !forceScroll) els.jump.hidden = false;
     }
     restoreVoicePlayback(els.messages, savedPlayback); /* 4947 */
   }
@@ -9558,13 +9606,33 @@
      {match_id,sdp,type}, Antwort-SDP wird angewendet, ICE
      per POST .../ice, Auflegen per POST .../hangup. */
   function syncMatchCallBtn() {
-    if (!els.matchCall) return;
     var on = !!state.matchCall;
-    els.matchCall.textContent = on ? '📴' : '📞';
-    els.matchCall.setAttribute('aria-pressed', on ? 'true' : 'false');
-    els.matchCall.setAttribute('aria-label', on ? 'Anruf beenden' : 'Anruf starten');
-    els.matchCall.title = on ? 'Anruf beenden' : 'Anruf starten';
-    els.matchCall.disabled = !state.match;
+    var videoOn = !!(on && state.matchCall.video);
+    if (els.matchCall) {
+      els.matchCall.textContent = on ? '📴' : '📞';
+      els.matchCall.setAttribute('aria-pressed', on ? 'true' : 'false');
+      els.matchCall.setAttribute('aria-label',
+        on ? 'Anruf beenden' : 'Anruf starten');
+      els.matchCall.title = on ? 'Anruf beenden' : 'Anruf starten';
+      els.matchCall.disabled = !state.match;
+    }
+    /* 115/6943: Video-Knopf echt (WebRTC-Video ueber dieselbe
+       Signalisierung), im Ton-Anruf ehrlich gesperrt. */
+    if (els.matchVideo) {
+      els.matchVideo.textContent = videoOn ? '📴' : '📹';
+      els.matchVideo.setAttribute('aria-pressed',
+        videoOn ? 'true' : 'false');
+      els.matchVideo.setAttribute('aria-label', videoOn
+        ? 'Videoanruf beenden'
+        : on ? 'Videoanruf (Anruf läuft schon)'
+        : 'Videoanruf starten');
+      els.matchVideo.title = videoOn ? 'Videoanruf beenden'
+        : 'Videoanruf starten';
+      els.matchVideo.disabled = !state.match || (on && !videoOn);
+    }
+    if (els.matchVideoStage)
+      els.matchVideoStage.hidden = !(on && (videoOn ||
+        (els.matchVideoRemote && els.matchVideoRemote.srcObject)));
   }
   function callSignal(matchId, kind, callId, payload) {
     return api('/matches/' + encodeURIComponent(matchId) + '/call/signal',
@@ -9586,13 +9654,24 @@
           .catch(function () {});
     }
     if (els.matchCallAudio) els.matchCallAudio.srcObject = null;
+    if (els.matchVideoRemote) els.matchVideoRemote.srcObject = null;
+    if (els.matchVideoLocal) els.matchVideoLocal.srcObject = null;
+    if (els.matchVideoStage) els.matchVideoStage.hidden = true;
     syncMatchCallBtn();
     if (notify) { setStatus(els.matchStatus, ''); toast('Anruf beendet.'); }
   }
   function wireCallPc(pc, matchId, callId) {
     pc.ontrack = function (ev) {
-      if (els.matchCallAudio && ev.streams && ev.streams[0])
+      if (!ev.streams || !ev.streams[0]) return;
+      if (els.matchCallAudio)
         els.matchCallAudio.srcObject = ev.streams[0];
+      /* 115/6943: echtes Remote-Video nur wenn eine Video-Spur
+         ankommt, sonst bleibt die Buehne zu. */
+      if (ev.track && ev.track.kind === 'video' &&
+          els.matchVideoRemote) {
+        els.matchVideoRemote.srcObject = ev.streams[0];
+        if (els.matchVideoStage) els.matchVideoStage.hidden = false;
+      }
     };
     pc.onicecandidate = function (ev) {
       if (!ev.candidate || !state.matchCall) return;
@@ -9648,7 +9727,7 @@
       }).catch(function () {});
     }, 2000);
   }
-  function startMatchCall() {
+  function startMatchCall(wantVideo) { /* 115/6943 */
     var conv = state.match;
     if (!conv || !conv.user) return;
     if (isTestBot(conv.user)) {
@@ -9668,17 +9747,38 @@
     var matchId = conv.match_id;
     var pending = state.pendingCallOffer;
     var accepting = pending && String(pending.matchId) === String(matchId);
+    /* 115/6943: Ton-Angebot kann nicht per Video-Knopf
+       angenommen werden (keine Video-Spur im Angebot). */
+    if (accepting && wantVideo && !pending.video) {
+      toast('Der eingehende Anruf ist nur mit Ton – 📞 tippen zum Annehmen.');
+      return;
+    }
+    var useVideo = !!wantVideo;
     var callId = accepting ? pending.callId
       : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     if (els.matchCall) els.matchCall.disabled = true;
-    setStatus(els.matchStatus, accepting ? 'Anruf wird angenommen …'
-      : 'Anruf wird aufgebaut …');
-    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+    if (els.matchVideo) els.matchVideo.disabled = true;
+    setStatus(els.matchStatus, accepting
+      ? (useVideo ? 'Videoanruf wird angenommen …'
+                  : 'Anruf wird angenommen …')
+      : (useVideo ? 'Videoanruf wird aufgebaut …'
+                  : 'Anruf wird aufgebaut …'));
+    navigator.mediaDevices.getUserMedia(useVideo
+      ? { audio: true,
+          video: { facingMode: 'user', width: { ideal: 640 },
+                   height: { ideal: 480 }, frameRate: { ideal: 24 } } }
+      : { audio: true, video: false })
       .then(function (stream) {
         var pc = new RTCPeerConnection({ iceServers: [] });
         var call = { pc: pc, stream: stream, matchId: matchId,
-          callId: callId, cursor: 0, connected: !!accepting };
+          callId: callId, cursor: 0, connected: !!accepting,
+          video: useVideo &&
+            stream.getVideoTracks().length > 0 }; /* 115/6943 */
         state.matchCall = call;
+        if (call.video && els.matchVideoLocal) {
+          els.matchVideoLocal.srcObject = stream;
+          if (els.matchVideoStage) els.matchVideoStage.hidden = false;
+        }
         state.pendingCallOffer = null;
         syncMatchCallBtn();
         stream.getTracks().forEach(function (tr) { pc.addTrack(tr, stream); });
@@ -9701,16 +9801,21 @@
             return callSignal(matchId, 'offer', callId, { sdp: offer.sdp });
           });
         }).then(function () {
-          setStatus(els.matchStatus,
-            'Es klingelt beim Match – er muss den Match-Chat öffnen und 📞 tippen.');
+          setStatus(els.matchStatus, useVideo
+            ? 'Es klingelt beim Match – er muss den Match-Chat öffnen und 📹 tippen (📞 nimmt nur mit Ton an).'
+            : 'Es klingelt beim Match – er muss den Match-Chat öffnen und 📞 tippen.');
         });
       }).catch(function (e) {
         if (state.matchCall) endMatchCall(false);
         syncMatchCallBtn();
         var msg = (e && (e.name === 'NotAllowedError' ||
             e.name === 'NotFoundError'))
-          ? 'Kein Mikrofon verfügbar oder nicht erlaubt – Anruf nicht gestartet.'
-          : 'Anruf konnte nicht gestartet werden. Bitte erneut versuchen oder eine Sprachnachricht senden.';
+          ? (useVideo
+              ? 'Kamera/Mikrofon nicht verfügbar oder nicht erlaubt – Videoanruf nicht gestartet. Ton-Anruf (📞) oder Sprachnachricht geht weiter.'
+              : 'Kein Mikrofon verfügbar oder nicht erlaubt – Anruf nicht gestartet.')
+          : (useVideo
+              ? 'Videoanruf konnte nicht gestartet werden. Bitte Ton-Anruf (📞) oder Sprachnachricht versuchen.'
+              : 'Anruf konnte nicht gestartet werden. Bitte erneut versuchen oder eine Sprachnachricht senden.');
         setStatus(els.matchStatus, msg, true);
       });
   }
@@ -9729,11 +9834,16 @@
             return;
           var age = Date.now() - Date.parse(s.created_at || 0);
           if (!(age >= -60000 && age < 120000)) return;
+          var offerVideo = /(^|\n)m=video/.test(s.payload.sdp);
           state.pendingCallOffer = { matchId: conv.match_id,
-            callId: s.call_id, sdp: s.payload.sdp };
-          setStatus(els.matchStatus,
-            '📞 Eingehender Anruf von deinem Match – 📞 tippen zum Annehmen.', false);
-          toast('Eingehender Anruf – 📞 tippen zum Annehmen.');
+            callId: s.call_id, sdp: s.payload.sdp,
+            video: offerVideo }; /* 115/6943 */
+          setStatus(els.matchStatus, offerVideo
+            ? '📹 Eingehender Videoanruf von deinem Match – 📹 tippen zum Annehmen (📞 nur Ton).'
+            : '📞 Eingehender Anruf von deinem Match – 📞 tippen zum Annehmen.', false);
+          toast(offerVideo
+            ? 'Eingehender Videoanruf – 📹 tippen zum Annehmen.'
+            : 'Eingehender Anruf – 📞 tippen zum Annehmen.');
         });
       }).catch(function () {});
   }, 4000);
@@ -10301,8 +10411,9 @@
       box.scrollTop = box.scrollHeight;
       state.matchNearBottom = true;
       els.matchJump.hidden = true;
-    } else if (grew && !forceScroll) {
-      els.matchJump.hidden = false;
+    } else {
+      box.scrollTop = prevTop; /* 115/6947 kein Scroll-Sprung */
+      if (grew && !forceScroll) els.matchJump.hidden = false;
     }
     restoreVoicePlayback(box, savedPlayback); /* 4947 */
   }
@@ -10727,6 +10838,7 @@
     var wasNear = forceScroll || state.friendNearBottom ||
       box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     var prevCount = box.querySelectorAll('.flvc-msg-row').length;
+    var prevTop = box.scrollTop; /* 115/6947 */
     var savedPlayback = captureVoicePlayback(box); /* 4947 */
     box.replaceChildren();
     if (!state.friendMessages.length) {
@@ -10814,8 +10926,10 @@
       box.scrollTop = box.scrollHeight;
       state.friendNearBottom = true;
       els.friendJump.hidden = true;
-    } else if (state.friendMessages.length > prevCount && !forceScroll) {
-      els.friendJump.hidden = false;
+    } else {
+      box.scrollTop = prevTop; /* 115/6947 kein Scroll-Sprung */
+      if (state.friendMessages.length > prevCount && !forceScroll)
+        els.friendJump.hidden = false;
     }
     restoreVoicePlayback(box, savedPlayback); /* 4947 */
   }
@@ -11623,7 +11737,25 @@
         : state.matchReturnTab === 'rooms' ? 'rooms' : 'inbox'); /* 112/6641 */
   });
   if (els.matchCall) els.matchCall.addEventListener('click', function () {
-    if (state.matchCall) endMatchCall(true); else startMatchCall(); /* 112/6641 */
+    if (state.matchCall) endMatchCall(true); else startMatchCall(false);
+  });
+  if (els.matchVideo) els.matchVideo.addEventListener('click', function () {
+    if (state.matchCall && state.matchCall.video) endMatchCall(true);
+    else if (!state.matchCall) startMatchCall(true); /* 115/6943 */
+  });
+  /* 115/6943/6946: Ehrlich deaktivierte Icons erklaeren sich
+     beim Antippen, statt Fake-Funktion vorzutaueschen. */
+  document.querySelectorAll('.flvc-unavail').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-unavail');
+      toast(k === 'attach'
+        ? 'Anhänge gibt es im Chat nicht – hier geht nur Sprachnachricht.'
+        : k === 'camera'
+        ? 'Kamera gibt es im Chat nicht – hier geht nur Sprachnachricht.'
+        : k === 'group-video' || k === 'group-call'
+        ? 'Anrufe in Gruppen gibt es noch nicht – Sprachnachricht geht hier, Live geht im Live-Bereich.'
+        : 'Anrufe mit Freunden gibt es noch nicht – hier geht Sprachnachricht, Anruf geht im Match-Chat.');
+    });
   });
   $('flvc-match-menu-open').addEventListener('click', function () {
     if (!state.match || !state.match.user || state.match.user.id == null) return;
