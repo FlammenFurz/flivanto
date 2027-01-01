@@ -463,3 +463,44 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
 @media (prefers-reduced-motion:reduce){
  .flvc-dating-card{transition:none}
 }
+
+/* Snapshot 108 / KI5 (6242/6243): grosse Trefferflaechen
+   (>=48px) fuer alle Chat/Freunde/Dating/Postfach-Knoepfe,
+   Animationen nacheinander (Ziehen ohne Transition). */
+.flvc-btn{min-height:48px}
+.flvc-btn.sm{min-height:48px;padding:11px 16px}
+.flvc-icon{width:48px;height:48px}
+.flvc-tab{min-height:48px}
+.flvc-filter{min-height:48px;padding:11px 16px}
+.flvc-sort{min-height:48px}
+.flvc-search-clear{width:48px;height:48px;right:2px}
+.flvc-search-wrap .flvc-search{padding-right:56px}
+.flvc-msg-menu{width:48px;height:48px}
+.flvc-invite-close{width:48px;height:48px;top:6px;right:6px}
+.flvc-profile-link{min-height:48px;padding:11px 14px}
+.flvc-voice-actions .flvc-btn{min-height:48px;padding:11px 14px}
+.flvc-jump{min-height:48px;padding:12px 18px}
+.flvc-name-btn{min-height:48px;display:inline-flex;align-items:center;
+ padding:6px 4px}
+.flvc-member-who .flvc-name-btn{display:flex}
+.flvc-creator-chip .flvc-name-btn{min-height:48px}
+button.flvc-ava{position:relative}
+button.flvc-ava::after{content:"";position:absolute;inset:-8px;
+ border-radius:50%}
+.flvc-check,.flvc-radio{min-height:48px}
+.flvc-dating-card.dragging{transition:none}
+@media (prefers-reduced-motion:reduce){
+ .flvc-dating-card{transition:none}
+}
+button.flvc-ava{overflow:visible}
+button.flvc-ava img{border-radius:50%}
+.flvc-invite-card h2{margin-right:56px}
+
+/* 108/6278: grosse Trefferflaechen >=44px (Voice/Swipe/Chat).
+   Text-Knoepfe wachsen echt, Icon-Knoepfe per ::after ohne
+   Layout-Sprung. */
+.flvc-btn.sm,.flvc-voice-actions .flvc-btn{min-height:44px;padding:10px 14px}
+.flvc-msg-menu{position:relative}
+.flvc-msg-menu::after{content:"";position:absolute;inset:-5px}
+.flvc-voice-preview audio,.flvc-msg-voice audio{height:44px}
+.flvc-radio,.flvc-check{min-height:44px;display:flex;align-items:center}

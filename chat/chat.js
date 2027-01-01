@@ -1,4 +1,15 @@
-/* Snapshot 107 / KI5 (6141-6150) - Chat/Freunde/Dating/
+/* Snapshot 108 / KI5 (6241-6250) - Chat/Freunde/Dating/
+   Postfach: 6241 Bots nie Dating (Karte/Likes/Swipe/Postfach-
+   Match/eigenes Bot-Profil), 6242 grosse Trefferflaechen >=48
+   (chat.css), 6243 Animationen nacheinander (Swipe erst raus-
+   animieren, dann Entscheidung; Ziehen ohne Transition-Lag;
+   Einladen erst scrollen, dann Fokus; reduced-motion sofort),
+   6244 Voice-only Bestand, 6245 Interner Fehler auch ZW/
+   Homoglyph/gesperrt nie sichtbar, 6246 Profil-Zahlen dt.
+   Tausender + Aliase ohne Konflikt-Fake, 6247 Einladen bleibt
+   weg auch Cookie-Fallback, 6248 Stadt/Entfernung nur Swipe,
+   6249 Postfach Bot-Match zu, 6250 Tests. Kein ?v-Bump.
+   Vorher Snapshot 107 / KI5 (6141-6150) - Chat/Freunde/Dating/
    Postfach: 6141/6142 Einladen bleibt weg auch bei bfcache/
    anderem Tab/sessionStorage-Fallback + Freunde-Reentry,
    6143/6144 Interner Fehler in allen Schreibweisen nie
@@ -665,8 +676,14 @@
        (Number() machte daraus 0 bzw. Milliarden-Badges). */
     if (typeof v === 'string') {
       v = v.trim();
-      if (!/^\d+(\.\d+)?$/.test(v)) return null;
-      v = Number(v);
+      /* 108/6246: dt. Tausender "1.234"/"1 234" ist 1234,
+         nicht 1 (Profil-Zahlen). Dezimal "12,9"/"12.9" bleibt
+         abgerundet, "1.234.567" Tausender-Gruppen. */
+      if (/^\d{1,3}([.\u00a0 ]\d{3})+$/.test(v))
+        v = Number(v.replace(/[.\u00a0 ]/g, ''));
+      else if (/^\d+([.,]\d+)?$/.test(v))
+        v = Number(v.replace(',', '.'));
+      else return null;
     }
     if (typeof v !== 'number' || !isFinite(v)) return null;
     /* 102/5641: Absurde Zaehler deckeln – nie "1e+21 Teilnehmer". */
@@ -1266,7 +1283,27 @@
     /* 107/6143: auch Zeilenumbruch/Doppel-Leerzeichen/Homoglyph-
        Trenner zwischen Interner und Fehler darf nicht durch. */
     var norm = text.normalize ? text.normalize('NFKC') : text;
-    if (TECHNICAL_ERROR_RE.test(norm))
+    /* 108/6245: ZW/Bidi raus, Homoglyphen (kyrill./griech.
+       Lookalikes) auf lateinisch, gesperrte Schreibweise
+       "I n t e r n e r  F e h l e r" zusammenziehen. */
+    norm = norm.replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+      .replace(/[\u0430\u03b1]/g,'a').replace(/[\u0435\u0454\u03b5]/g,'e')
+      .replace(/[\u043e\u03bf]/g,'o').replace(/[\u0440\u03c1]/g,'p')
+      .replace(/[\u0441\u03f2]/g,'c').replace(/[\u0445\u03c7]/g,'x')
+      .replace(/[\u0456\u0458\u03b9]/g,'i').replace(/\u0442/g,'t')
+      .replace(/\u043d/g,'h').replace(/\u043c/g,'m')
+      .replace(/\u0432/g,'b').replace(/\u043a/g,'k')
+      .replace(/[\u0410]/g,'A').replace(/[\u0415]/g,'E')
+      .replace(/[\u041e]/g,'O').replace(/[\u0420]/g,'P')
+      .replace(/[\u0421]/g,'C').replace(/[\u0425]/g,'X')
+      .replace(/[\u0406]/g,'I').replace(/\u0422/g,'T')
+      .replace(/\u041d/g,'H').replace(/\u041c/g,'M')
+      .replace(/\u0412/g,'B').replace(/\u041a/g,'K')
+      .replace(/(?:\b\w[ \u00a0]){3,}\w\b/g, function (m) {
+        return m.replace(/[ \u00a0]/g, ''); });
+    if (TECHNICAL_ERROR_RE.test(norm) ||
+        /interner[\s_-]*fehler|internal[\s_-]*(server)?[\s_-]*error/i
+          .test(norm.replace(/[^a-z]/gi, '')))
       return 'Das hat gerade nicht geklappt. Bitte versuche es gleich erneut.';
     return text;
   }
@@ -1897,10 +1934,16 @@
     if (links) body.appendChild(links);
     if (!blockedProfile && p.stats && typeof p.stats === 'object') {
       var statBits = [];
-      [['following', 'Gefolgt'], ['followers', 'Follower'],
-       ['likes_received', 'Likes']].forEach(function (cfg) {
-        var n = count(p.stats[cfg[0]]);
-        if (n != null) statBits.push(n.toLocaleString('de-DE') + ' ' + cfg[1]);
+      /* 108/6246: Aliase sind dieselbe Zahl; widersprechen
+         sie sich, ehrlich weglassen statt Fake-Zahl. */
+      [[['following','following_count','followingCount'], 'Gefolgt'],
+       [['followers','followers_count','follower_count','followersCount'], 'Follower'],
+       [['likes_received','likes','likes_count','likesReceived'], 'Likes']]
+      .forEach(function (cfg) {
+        var vals = cfg[0].map(function (k) { return count(p.stats[k]); })
+          .filter(function (n) { return n != null; });
+        if (vals.length && vals.every(function (n) { return n === vals[0]; }))
+          statBits.push(vals[0].toLocaleString('de-DE') + ' ' + cfg[1]);
       });
       if (statBits.length) {
         body.appendChild(el('p', 'flvc-dating-meta', statBits.join(' · ')));
@@ -5729,7 +5772,8 @@
        Stand oeffnet den Bereich (Inhalt dann weiter Stadt+grober
        Standort-Gate in renderDating/datingActive). */
     if (name === 'dating' &&
-        !(state.datingProfile && isTrue(state.datingProfile.profile_created) &&
+        !(state.datingProfile && !isTestBot(state.datingProfile) &&
+          isTrue(state.datingProfile.profile_created) &&
           !nestedOptOut(state.datingProfile, 'profile_created') &&
           !ageOutOfRange(state.datingProfile) && /* 3651/3652 */
           !explicitlyIneligible(state.datingProfile))) {
@@ -6071,8 +6115,15 @@
         return true;
     } catch (e) {}
     try {
-      return window.sessionStorage.getItem(FRIEND_INVITE_KEY) === '1';
-    } catch (e2) { return false; }
+      if (window.sessionStorage.getItem(FRIEND_INVITE_KEY) === '1')
+        return true;
+    } catch (e2) {}
+    /* 108/6247: Beide Storages blockiert/voll -> Cookie
+       (keine Personendaten) haelt das X ueber Neuladen. */
+    try {
+      return /(?:^|;\s*)flvc-friend-invite-dismissed-v1=1(?:;|$)/.test(
+        document.cookie || '');
+    } catch (e3) { return false; }
   }
   function friendInviteIsDismissed() {
     if (friendInviteDismissed != null) return friendInviteDismissed;
@@ -6099,7 +6150,12 @@
     } catch (e) { /* 107/6141: Fallback unten */ }
     try {
       window.sessionStorage.setItem(FRIEND_INVITE_KEY, '1');
-    } catch (e2) { /* Sitzung merkt es sich trotzdem */ }
+    } catch (e2) { /* Cookie-Fallback unten */ }
+    try {
+      document.cookie = FRIEND_INVITE_KEY +
+        '=1; Max-Age=31536000; Path=/; SameSite=Lax' +
+        (window.location.protocol === 'https:' ? '; Secure' : '');
+    } catch (e3) { /* Sitzung merkt es sich trotzdem */ }
     syncFriendInviteVisibility();
     /* Fokus nicht ins Leere fallen lassen. */
     if (els.peopleSearch) els.peopleSearch.focus({ preventScroll: true });
@@ -6129,10 +6185,22 @@
       syncFriendInviteVisibility();
       syncFriendInvite();
     }
-    els.friendInvite.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    var target = els.friendInviteShare && !els.friendInviteShare.disabled
-      ? els.friendInviteShare : els.friendInviteLink;
-    if (target) target.focus({ preventScroll: true });
+    /* 108/6243: Animationen nacheinander - erst scrollen,
+       dann Fokus (nicht beides gleichzeitig); reduced-motion
+       sofort ohne Smooth-Scroll. */
+    var reduced = !!(window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    els.friendInvite.scrollIntoView({
+      behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    var focusInvite = function () {
+      if (!els.friendInvite || els.friendInvite.hidden) return;
+      var target = els.friendInviteShare &&
+          !els.friendInviteShare.disabled
+        ? els.friendInviteShare : els.friendInviteLink;
+      if (target) target.focus({ preventScroll: true });
+    };
+    if (reduced) focusInvite();
+    else setTimeout(focusInvite, 450);
   }
   function copyFriendInvite() {
     var link = friendInviteLink();
@@ -6861,6 +6929,7 @@
     /* 3652: Explizit unverifiziert/deaktiviert/suspendiert/
        gebannt ist auch das eigene Dating unsichtbar (Tab zu). */
     var created = !!(state.datingProfile &&
+      !isTestBot(state.datingProfile) && /* 108/6241 Bots nie Dating */
       isTrue(state.datingProfile.profile_created) &&
       !nestedOptOut(state.datingProfile, 'profile_created') && /* 3753 */
       !ageOutOfRange(state.datingProfile) &&
@@ -6929,7 +6998,8 @@
        (Profil/Sichtbarkeit/Stadt/Standort) oder pausiert ist
        kein aktives eigenes Dating – Top-Level-true allein
        öffnete Karten/Postfach trotz Aus-Stand darunter. */
-    return !!(p && isTrue(p.profile_created) && isTrue(p.dating_visible) &&
+    return !!(p && !isTestBot(p) && /* 108/6241 */
+      isTrue(p.profile_created) && isTrue(p.dating_visible) &&
       isTrue(p.show_city) && safeCity(p.city) && isTrue(p.has_location) &&
       !nestedOptOut(p, 'profile_created') &&
       !nestedOptOut(p, 'dating_visible') &&
@@ -6987,8 +7057,9 @@
     els.datingBody.replaceChildren(loadingBox('Dating wird geladen …'));
     loadDatingProfile().then(function (p) {
       if (loadSeq !== state.datingLoadSeq) return; /* neuerer Stand gewinnt */
-      if (!(p && isTrue(p.profile_created))) {
-        /* Ohne Profil kein Dating-Bereich (Tab ist schon versteckt). */
+      if (!(p && isTrue(p.profile_created)) || isTestBot(p)) {
+        /* Ohne Profil kein Dating-Bereich (Tab ist schon versteckt).
+           108/6241: Test-Bot-Profil oeffnet Dating nie. */
         toast('Dating erscheint erst, wenn du dein Dating-Profil in deinem Profil erstellt hast.');
         if (state.tab === 'dating') showTab('rooms');
         return;
@@ -7172,6 +7243,7 @@
   }
   function datingCardVisible(card, mode) {
     if (!card || validId(card.id) == null || state.swipedIds[String(card.id)]) return false; /* 2357 */
+    if (isTestBot(card)) return false; /* 108/6241 Bots nie Dating (Karte+Likes) */
     /* Snapshot 80 (3451/3452): ID-Konflikt (id/user_id/verschachtelt)
        oder explizit unverifiziert/deaktiviert/suspendiert: keine Karte,
        kein Swipe an eine andere Person als die gezeigte. */
@@ -7452,6 +7524,7 @@
       if (ev.target.closest('button, a, input, select, textarea')) return;
       dragging = true; dx = 0; startX = ev.clientX; startY = ev.clientY;
       activePointer = ev.pointerId;
+      wrap.classList.add('dragging'); /* 108/6243 kein Transition-Lag */
       try { wrap.setPointerCapture(ev.pointerId); } catch (e) {}
     });
     wrap.addEventListener('pointermove', function (ev) {
@@ -7459,6 +7532,7 @@
       dx = ev.clientX - startX;
       if (Math.abs(ev.clientY - startY) > 90 && Math.abs(dx) < 30) {
         dragging = false; activePointer = null;
+        wrap.classList.remove('dragging');
         wrap.style.transform = ''; return;
       }
       wrap.style.transform = 'translateX(' + dx + 'px) rotate(' +
@@ -7469,22 +7543,38 @@
     var end = function (ev) {
       if (!dragging || ev.pointerId !== activePointer) return;
       dragging = false; activePointer = null;
-      wrap.classList.remove('swipe-like', 'swipe-no');
-      wrap.style.transform = '';
+      wrap.classList.remove('swipe-like', 'swipe-no', 'dragging');
       /* 100/5445: Diagonales Scrollen ist keine Entscheidung.
          101/5545: Endposition frisch messen, nicht letztes Move. */
       dx = ev.clientX - startX; /* 101/5545 */
       if (Math.abs(dx) > 10) suppressClickUntil = Date.now() + 400;
       var dy = Math.abs(ev.clientY - startY);
-      if (dx > 90 && dy < Math.abs(dx)) swipeCard(card, true, false, null);
-      else if (dx < -90 && dy < Math.abs(dx)) swipeCard(card, false, false, null);
+      var decide = (dx > 90 && dy < Math.abs(dx)) ? true
+        : (dx < -90 && dy < Math.abs(dx)) ? false : null;
       dx = 0;
+      if (decide == null) { wrap.style.transform = ''; return; }
+      /* 108/6243: Animationen nacheinander - Karte erst
+         sichtbar raus/snap animieren, DANACH Entscheidung
+         senden (nicht zeitgleich). Reduced-motion: sofort. */
+      var reduced = !!(window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (reduced) { wrap.style.transform = ''; swipeCard(card, decide, false, null); return; }
+      wrap.style.transform = 'translateX(' + (decide ? 110 : -110) +
+        '%) rotate(' + (decide ? 8 : -8) + 'deg)';
+      var sent = false;
+      var sendOnce = function () {
+        if (sent) return; sent = true;
+        wrap.style.transform = '';
+        swipeCard(card, decide, false, null);
+      };
+      wrap.addEventListener('transitionend', sendOnce, { once: true });
+      setTimeout(sendOnce, 220); /* Fallback ohne transitionend */
     };
     /* 5044: Abbruch (Scroll/System) ist keine Entscheidung. */
     var cancelGesture = function (ev) {
       if (!dragging || ev.pointerId !== activePointer) return;
       dragging = false; activePointer = null; dx = 0;
-      wrap.classList.remove('swipe-like', 'swipe-no');
+      wrap.classList.remove('swipe-like', 'swipe-no', 'dragging');
       wrap.style.transform = '';
     };
     wrap.addEventListener('pointerup', end);
@@ -7668,12 +7758,15 @@
       toast('Dieses Profil geht gerade nicht. Bitte Ansicht aktualisieren.');
       return Promise.resolve(false);
     }
-    if (blockedIdSet()[String(card.id)]) {
+    if (blockedIdSet()[String(card.id)] || isTestBot(card)) {
+      /* 108/6241: Bot nie swipen, auch Alt-Karte nicht. */
       state.datingCards = state.datingCards.filter(function (c) {
         return String(c.id) !== String(card.id);
       });
       renderDatingCards();
-      toast('Diese Person ist blockiert und wurde entfernt.');
+      toast(isTestBot(card)
+        ? 'Test-Bots sind nie im Dating. Die Karte wurde entfernt.'
+        : 'Diese Person ist blockiert und wurde entfernt.');
       return Promise.resolve(false);
     }
     if (state.sessionLost || !datingActive(state.datingProfile)) {
@@ -8325,6 +8418,7 @@
           .filter(function (c) {
             if (!c) return false;
             if (blockedIdSet()[String(c.user.id)]) return false;
+            if (isTestBot(c.user)) return false; /* 108/6249 Bot-Match nie Postfach */
             if (c.user.age != null && strictAge(c.user.age) == null)
               return false; /* 3251: nur 18–120 im Postfach */
             if (state.myId != null && String(c.user.id) === String(state.myId)) return false;
@@ -8893,6 +8987,10 @@
     /* Snapshot 54 (860): nur ein Match öffnen, das noch im echten
        Postfach steht (gegenseitiges Match) – keine Alt-Zeile nach
        Unmatch/Block/Dating-Aus. Server prüft zusätzlich. */
+    if (conv.user && isTestBot(conv.user)) {
+      toast('Test-Bots sind nie im Dating. Der Match-Chat ist geschlossen.');
+      loadInbox(); return;
+    }
     if (conv.user && blockedIdSet()[String(conv.user.id)]) {
       toast('Diese Person ist blockiert. Der Match-Chat ist geschlossen.');
       loadInbox(); return;
