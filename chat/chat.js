@@ -1,3 +1,26 @@
+/* Snapshot 116 / KI5 (7041-7050) - Chat wie WhatsApp in
+   eigenem Flivanto-Stil, 100x kleinlich geprueft:
+   7041 Chatliste Chats+Gruppen neueste oben, Avatar/Name/
+   Vorschau/Zeit (Match-/Freunde-Zeit jetzt wie Gruppen
+   waTime statt relativ, Ungelesen-Zeit gruen, Match-Zeile
+   sofort beim Start statt erst Auto-Live)/Ungelesen,
+   7042 Suche filtert Einzel/Matches sofort (nicht erst
+   nach Server-Antwort), Filter-'+' nur wo Gruppen fehlen
+   koennen (nicht Einzel/Matches), Gruppe erstellen Bestand,
+   7043 geoeffnet Bild+Name oben, Video+Anruf-Symbole
+   (Match echt WebRTC, Gruppe/Freund ehrlich erklaert),
+   Touch-Kopf/Pille >=48px (CSS), 7044 dunkles Muster +
+   Datum Mitte (CSS Bestand), 7045 runde Nachrichten-Leiste
+   + gruener Mikro-Knopf, Voice-only Text ehrlich abgelehnt
+   (Pillen-Text bricht um statt abgeschnitten, CSS),
+   7046 Freunde-einladen weg bleibt weg (Bestand geprueft),
+   7047 Auto-Live 4s (Raum-Poll 3s->4s vereinheitlicht)
+   ohne Flackern/Scroll/Fokus (Fokus-Erhalt jetzt auch in
+   Raum-/Match-/Freunde-Verlauf + Zaehler-sicher in Listen)/
+   Aufnahmeabbruch, 7048 Dating-Match-Chat Name oben +
+   Voice + Anruf/Video, 7049 schmale Geraete/48px,
+   7050 Tests jsdom 100x, ?v=112, Ziel 2027.01.01-112,
+   Support app_version 109->112. Backend nur gelesen. */
 /* Snapshot 115 / KI5 (6941-6950) - Chat wie WhatsApp-
    Screenshot, eigenes Flivanto-Design, keine fremden Assets:
    6941 eine Chatliste neueste oben (Gruppenzeile ohne
@@ -765,32 +788,44 @@
   function invalidateLiveSig(key) { delete state.liveSig[key]; }
   /* 113/6743: Auch bei echter Aenderung Scroll-Position,
      Fokus (gleicher Knopf) und Voice-Playback erhalten. */
+  /* 116/7047: Fokus-Schluessel zaehler-sicher: Filter-Chip
+     "Alle (3)" -> "Alle (4)" und Zeile ", 2 ungelesen" ->
+     ", 3 ungelesen" duerfen den Fokus beim Auto-Live-
+     Re-Render nicht verlieren. */
+  function focusKeyOf(node) {
+    var key = node.getAttribute('aria-label') ||
+      (node.textContent || '').trim().slice(0, 80) || '';
+    return key.replace(/\s*\(\d+\+?\)$/, '')
+      .replace(/, \d+ ungelesen$/, '') || null;
+  }
+  function captureFocus(container) {
+    var ae = document.activeElement;
+    if (!ae || !container || !container.contains(ae)) return null;
+    var key = focusKeyOf(ae);
+    return key ? { el: ae, tag: ae.tagName, key: key } : null;
+  }
+  function restoreFocus(container, saved) {
+    if (!saved || !container || saved.el.isConnected) return;
+    var nodes = container.querySelectorAll(
+      'button,a,input,select,textarea,audio,[tabindex]');
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].tagName === saved.tag &&
+          focusKeyOf(nodes[i]) === saved.key) {
+        try { nodes[i].focus({ preventScroll: true }); }
+        catch (e) { nodes[i].focus(); }
+        return;
+      }
+    }
+  }
   function preserveListUi(container, fn) {
     var y = window.scrollY || 0;
     var visible = !!(container && container.getClientRects &&
       container.getClientRects().length);
-    var ae = document.activeElement, focusKey = null, focusTag = null;
-    if (ae && container && container.contains(ae)) {
-      focusTag = ae.tagName;
-      focusKey = ae.getAttribute('aria-label') ||
-        (ae.textContent || '').trim().slice(0, 80) || null;
-    }
+    var savedFocus = captureFocus(container); /* 116/7047 */
     var playback = container ? captureVoicePlayback(container) : null;
     var out = fn();
     if (visible && (window.scrollY || 0) !== y) window.scrollTo(0, y);
-    if (focusKey && ae && !ae.isConnected) {
-      var nodes = container.querySelectorAll(
-        'button,a,input,select,[tabindex]');
-      for (var i = 0; i < nodes.length; i++) {
-        var key = nodes[i].getAttribute('aria-label') ||
-          (nodes[i].textContent || '').trim().slice(0, 80);
-        if (nodes[i].tagName === focusTag && key === focusKey) {
-          try { nodes[i].focus({ preventScroll: true }); }
-          catch (e) { nodes[i].focus(); }
-          break;
-        }
-      }
-    }
+    restoreFocus(container, savedFocus);
     if (playback) restoreVoicePlayback(container, playback);
     return out;
   }
@@ -2225,7 +2260,12 @@
     ROOM_FILTERS.forEach(function (f) {
       var filterCount = waEntries(f[0]).length; /* 114/6843 */
       var b = el('button', 'flvc-filter' + (state.filter === f[0] ? ' on' : ''),
-                 f[1] + ' (' + filterCount + (state.roomsHasMore ? '+' : '') + ')');
+                 f[1] + ' (' + filterCount +
+                 /* 116/7042: '+' nur, wo weitere Gruppen-Seiten
+                    fehlen koennen - nicht bei Einzel/Matches. */
+                 (state.roomsHasMore &&
+                   ['all', 'groups', 'unread', 'invites'].indexOf(f[0]) !== -1
+                   ? '+' : '') + ')');
       b.type = 'button';
       b.setAttribute('aria-pressed', state.filter === f[0] ? 'true' : 'false');
       b.addEventListener('click', function () {
@@ -3172,7 +3212,7 @@
       if (document.visibilityState !== 'visible') return;  // nur sichtbar
       if (!state.room || els.chatView.hidden) return;
       loadMessages(false).catch(function () { /* Status zeigt den Fehler */ });
-    }, 3000);
+    }, 4000); /* 116/7047 Auto-Live einheitlich 4 s */
   }
   function stopPolling() {
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
@@ -3925,6 +3965,7 @@
     var prevCount = els.messages.querySelectorAll('.flvc-msg-row').length;
     var prevHeight = els.messages.scrollHeight, prevTop = els.messages.scrollTop;
     var savedPlayback = captureVoicePlayback(els.messages); /* 4947 */
+    var savedFocus = captureFocus(els.messages); /* 116/7047 */
     els.messages.replaceChildren();
     if (state.hasMoreOlder &&
         (state.messages.length || state.oldestFetchedId != null)) {
@@ -3952,6 +3993,7 @@
         ? 'Hier sind gerade keine Nachrichten sichtbar (z. B. von blockierten Personen). Ältere kannst du oben laden.'
         : 'Noch keine Nachrichten in diesem Raum. Nimm die erste Sprachnachricht auf!'));
       els.messages.appendChild(empty);
+      restoreFocus(els.messages, savedFocus); /* 116/7047 */
       return;
     }
 
@@ -4095,6 +4137,7 @@
       if (grew && !forceScroll) els.jump.hidden = false;
     }
     restoreVoicePlayback(els.messages, savedPlayback); /* 4947 */
+    restoreFocus(els.messages, savedFocus); /* 116/7047 */
   }
 
   function memberRole(userId) {
@@ -5801,7 +5844,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-109',
+        app_version: '2027.01.01-112', /* 116/7050 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6078,6 +6121,10 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(function () {
       state.query = els.search.value;
+      /* 116/7042: Einzel-/Match-Zeilen sofort lokal filtern,
+         nicht erst wenn die Server-Suche antwortet (bei
+         Fehler/langsam standen sonst unpassende Chats da). */
+      renderRooms();
       loadRooms();   /* serverseitig suchen, nicht nur die ersten 50 filtern */
     }, 300);
   });
@@ -9018,7 +9065,11 @@
     main.appendChild(el('div', 'flvc-inbox-preview' + (unread ? ' unread' : ''), preview));
     row.appendChild(main);
     var side = el('div', 'flvc-inbox-side');
-    side.appendChild(el('div', null, relativeLabel(conv.last_at || conv.matched_at)));
+    /* 116/7041: Zeit wie Gruppen/Einzel (Uhrzeit/Gestern/
+       Wochentag/Datum), ungelesen gruen - nicht relativ. */
+    side.appendChild(el('div',
+      'flvc-wa-time' + (unread ? ' unread' : ''),
+      waTime(conv.last_at || conv.matched_at)));
     if (unread) {
       side.appendChild(el('span', 'flvc-unread-dot',
         unread > 99 ? '99+' : String(unread))); /* 6649 nie '?' */
@@ -10316,6 +10367,7 @@
     var prevHeight = box.scrollHeight, prevTop = box.scrollTop;
     var prevCount = box.querySelectorAll('.flvc-msg-row').length;
     var savedPlayback = captureVoicePlayback(box); /* 4947 */
+    var savedFocus = captureFocus(box); /* 116/7047 */
     box.replaceChildren();
     if (state.matchHasOlder &&
         (state.matchMessages.length ||
@@ -10331,6 +10383,7 @@
       empty.appendChild(el('div', null,
         'Ihr habt ein Match! Noch keine Sprachnachricht – nimm die erste auf. Bleib freundlich und respektvoll.'));
       box.appendChild(empty);
+      restoreFocus(box, savedFocus); /* 116/7047 */
       return;
     }
     var lastMineId = null;
@@ -10416,6 +10469,7 @@
       if (grew && !forceScroll) els.matchJump.hidden = false;
     }
     restoreVoicePlayback(box, savedPlayback); /* 4947 */
+    restoreFocus(box, savedFocus); /* 116/7047 */
   }
   els.matchMessages.addEventListener('scroll', function () {
     var box = els.matchMessages;
@@ -10562,7 +10616,9 @@
         '🎙️ Sprachnachricht'));
       row.appendChild(main);
       var side = el('div', 'flvc-inbox-side');
-      side.appendChild(el('div', null, relativeLabel(t.last_at)));
+      side.appendChild(el('div',
+        'flvc-wa-time' + (unread ? ' unread' : ''),
+        waTime(t.last_at))); /* 116/7041 */
       if (unread) side.appendChild(el('span', 'flvc-unread-dot',
         unread > 99 ? '99+' : String(unread)));
       row.appendChild(side);
@@ -10840,6 +10896,7 @@
     var prevCount = box.querySelectorAll('.flvc-msg-row').length;
     var prevTop = box.scrollTop; /* 115/6947 */
     var savedPlayback = captureVoicePlayback(box); /* 4947 */
+    var savedFocus = captureFocus(box); /* 116/7047 */
     box.replaceChildren();
     if (!state.friendMessages.length) {
       var empty = el('div', 'flvc-chat-empty');
@@ -10847,6 +10904,7 @@
       empty.appendChild(el('div', null,
         'Noch keine Sprachnachricht – nimm die erste auf. Text geht hier nicht.'));
       box.appendChild(empty);
+      restoreFocus(box, savedFocus); /* 116/7047 */
       return;
     }
     var lastMineId = null;
@@ -10932,6 +10990,7 @@
         els.friendJump.hidden = false;
     }
     restoreVoicePlayback(box, savedPlayback); /* 4947 */
+    restoreFocus(box, savedFocus); /* 116/7047 */
   }
   function deleteFriendVoiceMessage(m, btn) {
     confirmAction('Sprachnachricht löschen?',
@@ -12035,6 +12094,11 @@
           state.inboxBadgePlus = state.inboxRawCapped;
           state.inboxBadgeUnknown = false;
           updateInboxBadge();
+          /* 116/7041: Matches sofort in die Chatliste rendern,
+             nicht erst beim naechsten Auto-Live-Tick (4 s) -
+             beim Start fehlte die Match-Zeile sonst. */
+          if (state.tab === 'rooms' && els.listView &&
+              !els.listView.hidden) renderRooms();
         });
       }).catch(function (e) {
         if (fresh() && inboxSeq === state.inboxSeq && e.status !== 401) {

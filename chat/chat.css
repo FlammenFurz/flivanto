@@ -650,3 +650,21 @@ button.flvc-ava img{border-radius:50%}
   background:#0e9f6e;color:#fff;border:1px solid ButtonText}
  .flvc-day{border:1px solid ButtonText}
 }
+
+/* 116/7043+7045+7049: Touch >=48px auch Kopf-Symbole
+   (Zurueck/Video/Anruf/Menue waren 40-44px) und Pillen-
+   Anhang/Kamera (38-42px); Voice-only-Text in der runden
+   Leiste bricht um statt per Ellipsis abgeschnitten zu
+   werden (Freunde-Hinweis war auf schmalen Geraeten
+   unlesbar gekuerzt). */
+.flvc-head-back{width:48px;min-width:48px;height:48px}
+.flvc-head-act{width:48px;min-width:48px;height:48px}
+.flvc-pill-act{width:48px;min-width:48px;height:48px}
+.flvc-msg-pill{border-radius:28px}
+.flvc-msg-pill .flvc-voice-note{white-space:normal;
+ overflow:visible;text-overflow:clip;line-height:1.35}
+@media (max-width:380px){
+ .flvc-head-act{width:48px;min-width:48px}
+ .flvc-pill-act{width:48px;min-width:48px}
+ .flvc-chat-head{gap:2px}
+}
