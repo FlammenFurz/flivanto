@@ -1,3 +1,15 @@
+// Snapshot 126 (KI4, Aufgaben 8031-8040, Ziel-Version
+// 2027.01.01-122, Refs ?v=122): genau 8 Spiele kein
+// neues, Mensch lustig+fluessig, jeder genau EIN
+// Wuerfel bei seinen Figuren/Haus, Felder gross
+// beruehrbar, Animationen NIE zeitgleich strikt
+// nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->
+// Bildschirm zerbricht/Scherben fallen->Jubel->Spruch;
+// Blitz->Flug->Spruch), Ziel-Tanz dauerhaft, 10s.
+// 126: mensch3d126.js bevorzugt (125/...-Aliase
+// bleiben), Wrap/CSS webgl126-on. Repariert: Sitz-0-
+// Wurf in Reduced Motion wurde nicht dedupliziert
+// (Truthiness statt !=null, Plan-ms war 0).
 // Snapshot 125 (KI4, Aufgaben 7931-7940, Ziel-Version
 // 2027.01.01-121, Refs ?v=121): genau 8 Spiele kein
 // neues, Mensch lustig+fluessig, jeder genau EIN
@@ -4530,6 +4542,82 @@
 
   // 124: keine Home-Knoepfe mehr (doppeltes Menue/Feed).
   $('reloadCatalog').onclick = function () { location.reload(); };
+  // 126 Zusatz (Hats-Screenshot): Suche/Filter kleiner
+  // auf-/zuklappbar wie im Chat - standardmaessig ZU,
+  // Zustand gemerkt (localStorage, Session-Fallback),
+  // anderer Tab zieht mit, Esc klappt zu, Fokus geht nie
+  // in ein verstecktes Panel verloren. Aktive Suche/
+  // Filter auch zugeklappt am Punkt + aria-label erkennbar.
+  var TOOLS_KEY126 = 'flivanto-games-tools-open-v1';
+  var toolsOpen126 = (function () {
+    try {
+      var v126 = window.localStorage.getItem(TOOLS_KEY126);
+      if (v126 === '1') return true;
+      if (v126 === '0') return false;
+    } catch (e126) {}
+    try { return window.sessionStorage.getItem(TOOLS_KEY126) === '1'; }
+    catch (e126b) { return false; }
+  })();
+  function syncToolsToggle126() {
+    var btn126 = $('toolsToggle126'), panel126 = $('toolsPanel126');
+    if (!btn126 || !panel126) return;
+    panel126.hidden = !toolsOpen126;
+    btn126.setAttribute('aria-expanded', String(toolsOpen126));
+    var q126 = $('gameSearch') ? $('gameSearch').value.trim() : '';
+    var active126 = !!(q126 || cat !== 'all');
+    if (btn126.classList) btn126.classList.toggle('has-active126',
+      active126 && !toolsOpen126);
+    btn126.setAttribute('aria-label',
+      (toolsOpen126 ? 'Suche und Filter ausblenden'
+        : 'Suche und Filter anzeigen') +
+      (active126 && !toolsOpen126 ? ' (Suche/Filter aktiv)' : ''));
+  }
+  function setToolsOpen126(open126, persist126) {
+    toolsOpen126 = !!open126;
+    if (persist126 !== false) {
+      try { window.localStorage.setItem(TOOLS_KEY126,
+        toolsOpen126 ? '1' : '0'); } catch (e126) {}
+      try { window.sessionStorage.setItem(TOOLS_KEY126,
+        toolsOpen126 ? '1' : '0'); } catch (e126b) {}
+    }
+    var panel126 = $('toolsPanel126'), btn126 = $('toolsToggle126');
+    if (!toolsOpen126 && panel126 && document.activeElement &&
+        panel126.contains && panel126.contains(document.activeElement) &&
+        btn126 && btn126.focus) {
+      try { btn126.focus({ preventScroll: true }); }
+      catch (e126c) { btn126.focus(); }
+    }
+    syncToolsToggle126();
+  }
+  (function wireTools126() {
+    var btn126 = $('toolsToggle126');
+    if (btn126) btn126.onclick = function () {
+      setToolsOpen126(!toolsOpen126);
+    };
+    if (window.addEventListener) {
+      window.addEventListener('storage', function (ev126) {
+        if (!ev126 || ev126.key !== TOOLS_KEY126) return;
+        if (ev126.newValue !== '1' && ev126.newValue !== '0') return;
+        var open126 = ev126.newValue === '1';
+        if (open126 !== toolsOpen126) setToolsOpen126(open126, false);
+      });
+      window.addEventListener('keydown', function (ev126) {
+        if (ev126.key !== 'Escape' || !toolsOpen126) return;
+        var panel126 = $('toolsPanel126');
+        var ae126 = document.activeElement;
+        // Nur zu, wenn Fokus im Panel/auf dem Knopf liegt -
+        // Detail-Escape und Suche-Leeren bleiben unberuehrt.
+        if (ae126 && (ae126.id === 'toolsToggle126' ||
+            (panel126 && panel126.contains &&
+             panel126.contains(ae126) && ae126.id !== 'gameSearch')))
+          setToolsOpen126(false);
+      });
+    }
+    syncToolsToggle126();
+  })();
+  window.FLIVANTO_GAMES_ROOM.tools126 = {
+    isOpen: function () { return toolsOpen126; },
+    setOpen: setToolsOpen126, key: TOOLS_KEY126 };
   // 226: Ein Reset für Leerzustand und Tools-Zeile.
   function resetFilters(focusSearch) {
     $('gameSearch').value = '';
@@ -4537,7 +4625,10 @@
     syncChips();
     closeDetail(false);
     render();
-    if (focusSearch) $('gameSearch').focus();
+    if (focusSearch) {
+      setToolsOpen126(true); // nie Fokus ins versteckte Panel
+      $('gameSearch').focus();
+    }
   }
   $('resetSearch').onclick = function () { resetFilters(true); };
   $('resetFilters').onclick = function () { resetFilters(false); };
@@ -4835,6 +4926,8 @@
       ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 8 Spielen sichtbar.'
       : '');
     $('resetFilters').hidden = !catalogOk || !active;
+    if (typeof syncToolsToggle126 === 'function')
+      syncToolsToggle126(); // 126 Zusatz: Aktiv-Punkt am Knopf
     $('gameEmpty').hidden = list.length > 0;
     // 177: Bei kaputtem Katalog ehrlich neu laden anbieten statt
     // eines Reset-Knopfs, der nichts reparieren kann.
@@ -4868,10 +4961,10 @@
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
         ' aria-controls="gameDetail" aria-expanded="' + (currentDetail === g.type) +
-        '" aria-label="Regeln und Details zu ' + esc(g.title) + '">Regeln</button>' +
+        '" aria-label="Regeln und Details zu ' + esc(g.title) + '">📖 Regeln</button>' +
         '<button type="button" class="playbtn" data-game="' + esc(g.type) + '"' +
         ' aria-label="' + esc(g.title) + ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler">' +
-        'Live →</button>' + // 125 kompakt (aria-label voll)
+        '🔴 Live</button>' + // 126 Zusatz Symbol (aria-label voll)
         // Snapshot 83: auch neu gerenderte Karten waehrend Busy
         // sperren (Suche/Filter), sonst Formular-Umstellung s. o.
         '<button type="button" class="detailbtn" data-room="' + esc(g.type) + '"' +
@@ -6099,7 +6192,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D125 || // 125
+  var mensch3d120 = window.FlivantoMensch3D126 || // 126
+    window.FlivantoMensch3D125 ||
     window.FlivantoMensch3D124 ||
     window.FlivantoMensch3D123 ||
     window.FlivantoMensch3D122 ||
@@ -7219,7 +7313,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d126-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d126="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -10968,7 +11062,7 @@
       // Animation bei reinem Textwechsel, s. Wurf-Sig).
       st.move_count != null ? '' : (st.message || '')].join('|');
     if ((plan107.ms > 0 || pendingBlitz106 ||
-        diceHist.justRolledSeat) &&
+        diceHist.justRolledSeat != null) && // 126 Sitz 0
         !ludoAnimOnce113(animSig113)) {
       plan107 = { steps: [], ms: 0,
         changes107: { changes: [], moves: [], victims: [] },
@@ -14648,12 +14742,35 @@
           .length === 8 &&
         games.length === 8;
     }
+    // Snapshot 126: mensch3d126 + Reihenfolge exakt +
+    // Blitz-Kette + genau 8 Spiele (nie zeitgleich).
+    var ludoOk126 = false;
+    if (mensch3d120) {
+      var plan126 = mensch3d120.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 2, cheer: true,
+        fun: true });
+      var blitz126 = mensch3d120.planSteps({ blitz: true,
+        fun: true });
+      ludoOk126 =
+        mensch3d120.version126 === 126 &&
+        mensch3d120.boardDice126 === false &&
+        mensch3d120.touch126.minPx >= 56 &&
+        mensch3d120.touch126.pawnPx >= 56 &&
+        mensch3d120.touch126.destPx >= 56 &&
+        mensch3d120.touch126.dicePx >= 56 &&
+        plan126.steps.map(function (s) { return s.name; })
+          .join(',') ===
+          'dice,hop0,kick,victim-fly0,victim-fly1,shatter,cheer,spruch' &&
+        blitz126.steps.map(function (s) { return s.name; })
+          .join(',') === 'blitz,blitz-fly,spruch' &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       ludoOk113 && ludoOk114 && ludoOk115 && ludoOk116 &&
       ludoOk117 && ludoOk118 && ludoOk119 && ludoOk120 &&
       ludoOk121 && ludoOk122 && ludoOk123 && ludoOk124 &&
-      ludoOk125 &&
+      ludoOk125 && ludoOk126 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -14677,6 +14794,7 @@
       ludoOk120: ludoOk120, ludoOk121: ludoOk121,
       ludoOk122: ludoOk122, ludoOk123: ludoOk123,
       ludoOk124: ludoOk124, ludoOk125: ludoOk125,
+      ludoOk126: ludoOk126,
       webgl107: mensch3d120 ? mensch3d120.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
@@ -14795,6 +14913,9 @@
       serverTimer: ludoClock106.serverTimer }; },
     shatter106: screenShatter106, blitz106: blitzStrike106,
     mensch3d120: mensch3d120 ? {
+      version126: mensch3d120.version126,
+      boardDice126: mensch3d120.boardDice126,
+      touch126: mensch3d120.touch126,
       version125: mensch3d120.version125,
       boardDice125: mensch3d120.boardDice125,
       touch125: mensch3d120.touch125,

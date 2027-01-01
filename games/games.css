@@ -3063,3 +3063,155 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .game .rule,.game .fit{display:none}
  .game .h{font-size:14.5px}
 }
+
+/* ===== Snapshot 126 (KI4, 8031-8040, ?v=122) =====
+   Genau 8 Spiele kein neues, Mensch lustig+fluessig,
+   jeder genau EIN Wuerfel bei seinen Figuren/Haus (64px,
+   nur aktiver tippbar), Animationen strikt nacheinander,
+   Ziel-Tanz dauerhaft, Scherben/Blitz ohne Tipp-Falle,
+   mensch3d126.js. Felder sichtbar groesser: 8,9% statt
+   8,4% Brettbreite (Mittenabstand 9,09%, kleine Fuge
+   bleibt), Treffer Figur/Ziel weiter 60px. */
+.ludo-field{width:8.9%}
+.pv-ludo-field{width:8.9%}
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px}
+.ludo-house-die109 .dice-scene:not(.can-roll){
+ pointer-events:none}
+.ludo-token,.ludo-dest{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.mensch3d126-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl126-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.screen-shatter106,.blitz106,.screen-crack86{
+ position:fixed;inset:0;width:100dvw;height:100dvh;
+ pointer-events:none}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.in-goal .pawn3d{animation:none!important;
+  transform:translateY(-6%)}}
+@media print{.mensch3d126-wrap{display:none!important}}
+
+/* ===== Snapshot 126 Zusatz (Hats-Screenshot Spiele) =====
+   Spieleliste schoener/ordentlicher, genau 8 Spiele:
+   - Kniffel-Vorschau (pv-kniffel) bleibt IN der Karte:
+     Wuerfel kleiner, EINE Reihe (5er-Raster, schrumpft
+     mit der Kartenbreite statt 5x52px fest), Vorschau +
+     Detail-Karte overflow:hidden, nichts laeuft ueber
+     Karte/Text (vorher 288px Wuerfelreihe in ~272px
+     Karten-Innenbreite bei 320px Handy).
+   - Alle Karten gleich hoch (grid-auto-rows:1fr, Knoepfe
+     unten buendig), schoene Farb-Symbole je Spiel,
+     Regeln/Live/Raum kompakt + exakt gleich gross.
+   - Suche/Filter kleiner, auf-/zuklappbar wie Chat
+     (standard zu, Zustand gemerkt, s. games.js).
+   - Unten Navigation frei: grosszuegiges padding-bottom
+     + Safe-Area, letzte Karte/Knopf nie unter der Leiste. */
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+/* Kopfzeile Liste + Klapp-Knopf */
+.listhead126{display:flex;align-items:center;gap:8px;
+ justify-content:space-between;margin:0 0 8px;min-width:0}
+.listhead126>h2{font-size:17px;margin:0;min-width:0;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toolstoggle126{position:relative;flex:0 0 auto;min-height:44px;
+ border:1px solid #ffffff2e;border-radius:999px;padding:8px 13px;
+ background:#ffffff14;color:#e6e1ff;font:inherit;font-size:13px;
+ font-weight:800;cursor:pointer;-webkit-tap-highlight-color:transparent;
+ touch-action:manipulation}
+.toolstoggle126:active{transform:scale(.97)}
+.toolstoggle126:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+.toolstoggle126 .toolschev126{display:inline-block;transition:transform .18s ease}
+.toolstoggle126[aria-expanded="true"] .toolschev126{transform:rotate(180deg)}
+.toolstoggle126.has-active126::after{content:"";position:absolute;
+ top:7px;right:9px;width:9px;height:9px;border-radius:50%;
+ background:#ffd60a;box-shadow:0 0 0 2px #12082e}
+.tools[hidden]{display:none!important}
+.tools{background:#ffffff0d;border:1px solid #ffffff22;
+ border-radius:16px;padding:10px;gap:8px;margin:0 0 8px;
+ overflow:hidden}
+.tools #gameSearch{min-height:44px;padding:9px 42px 9px 14px;
+ font-size:15px}
+.tools .chips{gap:6px}
+.tools .chip{min-height:44px;padding:7px 11px;font-size:12.5px}
+/* Karten: gleich hoch, ordentlich, Farb-Akzent je Spiel */
+.grid{grid-auto-rows:1fr;gap:10px}
+.game{height:100%;min-height:158px;overflow:hidden;
+ grid-template-columns:42px minmax(0,1fr);
+ grid-template-rows:42px minmax(0,auto) auto auto 1fr;
+ align-content:start;gap:4px 9px;padding:12px 11px 11px;
+ border:1px solid #ffffff24;border-radius:18px;
+ background:linear-gradient(150deg,#ffffff14,#12082e 58%);
+ box-shadow:inset 0 3px 0 var(--accent126,#7b2bff),
+  0 8px 20px #00000055}
+.game:nth-child(8n+1){--accent126:#ff2e55}
+.game:nth-child(8n+2){--accent126:#ffd60a}
+.game:nth-child(8n+3){--accent126:#22c8ff}
+.game:nth-child(8n+4){--accent126:#2ee66b}
+.game:nth-child(8n+5){--accent126:#ff7a1a}
+.game:nth-child(8n+6){--accent126:#c77dff}
+.game:nth-child(8n+7){--accent126:#ff5da2}
+.game:nth-child(8n+8){--accent126:#4cc9f0}
+.game .ico{width:42px;height:42px;font-size:23px;line-height:1;
+ border-radius:14px;background:linear-gradient(145deg,
+  color-mix(in srgb,var(--accent126,#7b2bff) 55%,#ffffff22),
+  #ffffff10);border:1px solid #ffffff2e;
+ box-shadow:0 4px 12px #00000066;overflow:hidden}
+.game .h{align-self:center;font-size:15px;line-height:1.18;
+ display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+ overflow:hidden;overflow-wrap:anywhere}
+.game .meta{font-size:11.5px;line-height:1.3;white-space:normal}
+.game .rule{display:-webkit-box;-webkit-line-clamp:3;
+ -webkit-box-orient:vertical;overflow:hidden}
+.game .fit{display:-webkit-box;-webkit-line-clamp:2;
+ -webkit-box-orient:vertical;overflow:hidden}
+.cardbtns{align-self:end;width:100%;margin-top:6px;
+ grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cardbtns .detailbtn,.cardbtns .playbtn{height:44px;min-height:44px;
+ min-width:0;width:100%;padding:4px 2px;font-size:12px;
+ line-height:1.15;display:flex;align-items:center;
+ justify-content:center;text-align:center;border-radius:13px;
+ overflow:hidden}
+/* Vorschauen: nie ueber Karte/Text, Kniffel eine Reihe */
+.detail{overflow:hidden}
+.preview{width:100%;max-width:100%;overflow:hidden}
+.preview>*{max-width:100%;min-width:0}
+.pv-kniffel{width:100%;max-width:340px;overflow:hidden;
+ justify-items:center;gap:8px}
+.pv-kniffel-dice{display:grid;width:min(300px,100%);
+ grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;
+ flex-wrap:nowrap;overflow:hidden}
+.pv-kniffel-die{width:100%;height:auto;aspect-ratio:1;
+ min-width:0;max-width:52px;justify-self:center;
+ border-radius:24%;font-size:0;overflow:hidden}
+.pv-kniffel-sheet{grid-template-columns:minmax(0,1fr) auto;
+ max-width:100%;overflow:hidden;font-size:12.5px}
+.pv-kniffel-sheet span,.pv-kniffel-sheet strong{
+ min-width:0;overflow-wrap:anywhere}
+.pv-kniffel-sheet strong{text-align:right}
+@media(max-width:640px){
+ .game{min-height:148px;padding:11px 10px 10px}
+ .game .rule,.game .fit{display:none}
+ .steps{margin-bottom:7px}
+ .sub{margin-bottom:7px}
+ .count{margin-bottom:7px}
+}
+@media(max-width:360px){
+ .cardbtns .detailbtn,.cardbtns .playbtn{font-size:11px}
+ .game .h{font-size:14px}
+ .listhead126>h2{font-size:15.5px}
+ .toolstoggle126{padding:8px 10px;font-size:12.5px}
+}
+@media(prefers-reduced-motion:reduce){
+ .toolstoggle126 .toolschev126{transition:none}
+ .toolstoggle126:active{transform:none}}
+@media print{.listhead126 .toolstoggle126{display:none!important}
+ .game{box-shadow:none}}
+/* 126 Zusatz: Knoepfe immer in der letzten (1fr-)Zeile,
+   auch wenn Regel/Fit auf dem Handy ausgeblendet sind -
+   sonst klebten sie bei kurzen Titeln oben statt unten
+   buendig in der gleich hohen Karte. */
+.cardbtns{grid-row:5}
+@media(max-width:640px){
+ .game{grid-template-rows:42px minmax(0,auto) 1fr}
+ .cardbtns{grid-row:3}}
