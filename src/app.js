@@ -18,6 +18,10 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 95 (KI7, 4961-4970): Login findet Alt-Dubletten per
+// Passwort statt exakter Schreibweise, leere Login-Felder blockieren
+// nicht, korrupte Ablaufdaten gelten nie als gueltig, DB-Flags/
+// Modus/Rang in weiteren Schreibweisen, Premium-Synonyme ehrlich 503.
 // Snapshot 93 (KI7, 4761-4770): Admin-Bereich auch vor CSRF/Auth
 // versteckt (404 statt 401/403-Oracle), Modus/Flags/Rang aus der DB
 // fail-closed normalisiert, Wallet-Overflow ehrlich statt 500 nach
@@ -59,7 +63,10 @@ const flagText = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : null);
 // (is_banned='on') wirkte nicht. '0'/'false'/'off' bleibt nie wahr.
 const strictFlag = (v) => v === true
   || (typeof v === 'number' && Number.isFinite(v) && v > 0)
-  || ['1', '1.0', 'true', 'yes', 'ja', 'on', 'an'].includes(flagText(v));
+  // 95/4964: '01'/'+1'/'2.0'/'enabled'/'aktiv'/'y' sind gesetzt wie
+  // in adminModeOn; '0'/'false'/'off'/'disabled' bleibt nie wahr.
+  || (/^[+]?\d+(\.\d+)?$/.test(flagText(v) || '') && Number(flagText(v)) > 0)
+  || ['true', 'yes', 'ja', 'on', 'an', 'enabled', 'aktiv', 'y'].includes(flagText(v));
 // 92/4661: Rang aus der DB auch als ' Admin '/'SUPERADMIN' lesen,
 // sonst verlor MrFlammenfurz Schutz/Floor an einer Schreibweise.
 // 93/4762: 'super-admin'/'super_admin'/'administrator'/'mod' und
@@ -73,7 +80,7 @@ const roleNorm = (u) => {
   const raw = u?.role;
   if (typeof raw === 'number' && Number.isInteger(raw))
     return ['user', 'moderator', 'admin', 'superadmin'][raw] || null;
-  const r = flagText(raw);
+  const r = (flagText(raw) || '').replace(/[._-]+$/, ''); // 95/4964: 'admin.'/'mod-'
   if (!r) return null;
   if (r in ROLES) return r;
   if (ROLE_ALIASES[r]) return ROLE_ALIASES[r];
@@ -84,7 +91,10 @@ function isMainAdmin(u) {
   // Snapshot 72 (KI7): Admin nur MrFlammenfurz - Flag an fremdem Namen
   // gibt weder Admin noch Wallet-Floor (Guthaben wird nie gesenkt).
   if (!u || typeof u.username !== 'string') return false;
-  return u.username.trim().toLowerCase() === MAIN_ADMIN_USERNAME
+  // 95/4964: jede Schreibweise (Vollbreite/Zero-Width/Leerzeichen),
+  // aber keine Lookalikes - NFKC faltet nur echte Zeichenformen.
+  return u.username.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+      .trim().toLowerCase() === MAIN_ADMIN_USERNAME
     && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
       || ROLES[roleNorm(u)] >= ROLES.admin);
 }
@@ -117,7 +127,7 @@ function adminModeOn(u) {
   const t = flagText(v);
   if (t === '') return true;
   if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t) > 0;
-  if (['1', '1.0', 'true', 'on', 'an', 'yes', 'ja'].includes(t)) return true;
+  if (['1', '1.0', 'true', 'on', 'an', 'yes', 'ja', 'enabled', 'aktiv', 'y'].includes(t)) return true; // 95/4965
   // 92/4661 + 93/4761: 'off'/'aus'/'disabled'/'hidden'/'versteckt'
   // ist AUS. Unbekannter Text ist fail-closed AUS (Admin versteckt),
   // der Schalter selbst bleibt erreichbar und schreibt sauber 1/0.
@@ -292,7 +302,7 @@ export function ageFromBirthdate(birthdate, today = berlinToday()) {
   // 93/4769: Altbestand mit Leerzeichen/Zeitanteil ('1990-01-01 ',
   // '1990-01-01T00:00:00') sperrte sonst als "nicht 18-120" aus;
   // nur das echte Kalenderdatum zaehlt, Muell bleibt null.
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]00:00(?::00(?:\.000)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]00:00(?::00(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
     .exec(birthdate.trim());
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -407,12 +417,20 @@ async function currentUser(env, req) {
   // bis ein Login heilte. Cache je DB, Fehler meldet Query ehrlich.
   try { await ensureAuthTables(env); } catch { /* Query unten ehrlich */ }
   const row = await first(env,
-    `SELECT u.*, s.id AS session_id, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
+    `SELECT u.*, s.id AS session_id, s.expires_at AS session_expires_at, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
             p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
      FROM sessions s JOIN users u ON u.id = s.user_id
      LEFT JOIN profiles p ON p.user_id = u.id
      WHERE s.token_hash = ?1 AND replace(s.expires_at,' ','T') > ?2`, await sha256hex(token), nowIso());
   if (!row) return null;
+  // 95/4968: korruptes expires_at ('false'/'9999-99-99') sortiert
+  // lexikografisch nach "jetzt" und galt ewig - echt parsen.
+  const expRaw = String(row.session_expires_at || '').trim().replace(' ', 'T');
+  const expMs = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(expRaw) ? expRaw : expRaw + 'Z');
+  if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+    try { await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id); } catch { /* egal */ }
+    return null;
+  }
   // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei gesetztem
   // is_banned/suspended_until). Gesperrte behalten ihre Sitzung fuer
   // den Einspruch (Snapshot 50) - sie hier zu loeschen machte den
@@ -772,6 +790,15 @@ function publicUser(u, { self = false, canSee = null } = {}) {
       email_verified: verifiedAt(u), // 92/4662
       can_moderate: rank >= ROLES.moderator && (rank < ROLES.admin || modeOn), // 89: Modus-Aus sperrt nur Haupt-Admin, nicht Moderatoren
       can_admin: rank >= ROLES.admin && modeOn, // Snapshot 88: Admin aus DB + Modus an
+      // 95/Zusatz: Chat-Contract (chatrooms.js/chat.js lesen diese
+      // Namen) - Haupt-Admin darf auch in der Moderations-Ansicht
+      // eines Raums (z. B. Allgemein, nicht "joined") senden/
+      // aufnehmen; Aufnehmen darf dafuer nicht grau sein. Nur
+      // eigenes Konto, fremde Payloads bleiben ohne Rang/Admin.
+      can_moderate_global: rank >= ROLES.moderator && (rank < ROLES.admin || modeOn),
+      can_admin_global: rank >= ROLES.admin && modeOn,
+      can_send_chat_room_voice: true,
+      admin_can_send_without_joining: isMainAdmin(u) && modeOn,
       admin_mode: isMainAdmin(u) ? modeOn : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
       role, // Snapshot 42: eigener Rang nur fuer das eigene Konto
       // 93/4766: Premium nur Extra, Basis gratis, Echtgeld ehrlich aus.
@@ -952,7 +979,9 @@ function csrfOk(req, env) {
 // Snapshot 73 (KI8, 2772): Honeypot strikt leer - website:0/false/null
 // ist ein ausgefuelltes Feld mit falschem Typ, kein leeres Honeypot.
 const humanOk = (body) => body.human === true
-  && (body.website === undefined || body.website === ''); // checkbox + honeypot, no captcha
+  // 95/4970: Honeypot nur mit Leerzeichen (Autofill) ist leer, kein
+  // falsches "Ich bin kein Roboter"; echter Inhalt bleibt Bot-Signal.
+  && (body.website === undefined || (typeof body.website === 'string' && body.website.trim() === ''));
 // 93/4768: Feld-Allowlist statt still ignorierter Angaben
 // (admin/premium/captcha_token/...): Fake-Erfolg fuer eine Angabe,
 // die es nicht gibt, ist verboten - ehrlich 400, nichts passiert.
@@ -1013,7 +1042,7 @@ async function register(env, req, body) {
   // nach dem Insert am Mail-Versand zu scheitern (email_failed).
   if (!emailConfigured(env) && !devMode) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
   if (emailConfigured(env) && !emailReady(env)) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
-  const existing = await first(env, 'SELECT id FROM users WHERE lower(username)=?1 OR lower(email)=?2', username, email); // 93/100x: Alt-Mischschreibung darf kein Doppelkonto geben
+  const existing = await first(env, 'SELECT id FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?2', username, email); // 93/100x: Alt-Mischschreibung darf kein Doppelkonto geben
   if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
   const passwordHash = await hashPassword(password);
   let user;
@@ -1074,11 +1103,17 @@ else{const s=document.getElementById('s');s.textContent=d.error||'Link ungültig
 async function peekEmailToken(env, token, purpose) {
   if (!token || typeof token !== 'string' || token.length > 200) return null;
   const hash = await sha256hex(token);
-  return first(env,
+  const row = await first(env,
     `SELECT t.*, u.username, u.is_admin, u.is_main_admin, u.role, u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at FROM email_tokens t
      JOIN users u ON u.id=t.user_id
      WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL AND replace(t.expires_at,' ','T')>?3`,
     hash, purpose, nowIso());
+  // 95/4968: korruptes expires_at ('false') galt lexikografisch als
+  // gueltig - Ablauf echt parsen, sonst Link ehrlich ungueltig.
+  if (!row) return null;
+  const raw = String(row.expires_at || '').trim().replace(' ', 'T');
+  const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : raw + 'Z');
+  return Number.isFinite(ms) && ms > Date.now() ? row : null;
 }
 async function consumeEmailToken(env, row) {
   // Atomic single use: only the request that flips used_at wins.
@@ -1215,7 +1250,10 @@ async function resendVerification(env, req, body) {
   try { await ensureAuthTables(env); } catch { return generic; }
   if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE lower(email)=?1 ORDER BY (email=?1) DESC, id ASC', email);
+  // 95/4962: Alt-Dublette gleicher E-Mail (exakt klein, aber schon
+  // bestaetigt/gesperrt) blockierte den Link fuer das echte Konto.
+  const cands = await all(env, 'SELECT * FROM users WHERE lower(trim(email))=?1 ORDER BY id ASC', email);
+  const user = cands.find((u) => !verifiedAt(u) && (!strictFlag(u.is_banned) || isMainAdmin(u))) || null;
   if (user && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
   return generic;
 }
@@ -1266,7 +1304,10 @@ async function login(env, req, body) {
   if (Object.keys(body).some((k) => !['login', 'email', 'username',
     'password', 'human', 'website'].includes(k)))
     return fail(400, 'login_field_unsupported', 'Diese Angabe gibt es bei der Anmeldung nicht (kein Captcha, nur „Ich bin kein Roboter“). Du wurdest nicht angemeldet.');
-  const loginRaw = body.login ?? body.email ?? body.username;
+  // 95/4961: leeres login:'' blockierte ein gueltiges username-Feld
+  // (?? greift nur bei null) - erstes nicht-leeres Feld zaehlt.
+  const loginRaw = [body.login, body.email, body.username]
+    .find((v) => isStr(v) && norm(v)) ?? body.login ?? body.email ?? body.username;
   if (!isStr(loginRaw) || !isStr(body.password)) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
   const loginId = norm(loginRaw);
   const password = body.password;
@@ -1280,11 +1321,22 @@ async function login(env, req, body) {
   if (!(await limitBy(env, req, 'login', loginId, 10, 900))) {
     return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
   }
-  const user = await first(env, 'SELECT * FROM users WHERE lower(username)=?1 OR lower(email)=?1 ORDER BY (username=?1) DESC, (email=?1) DESC, id ASC', loginId); // 93 Login: Alt-Username MrFlammenfurz gemischt, Eingabe normiert klein; 100x: exakter Treffer vor Alt-Dublette
-  // Same answer AND same PBKDF2 time for unknown user / wrong
-  // password (no enumeration, also not via timing).
-  const passwordOk = await verifyPassword(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
-  if (!user || !passwordOk) {
+  // 95/4961: Alt-Dubletten (MrFlammenfurz + mrflammenfurz, Leer-
+  // zeichen in der DB): exakte Schreibweise waehlte das falsche
+  // Konto und meldete trotz richtigem Passwort "falsch". Alle
+  // Treffer (gedeckelt) per Passwort pruefen; bei Gleichstand
+  // Haupt-Admin, dann bestaetigtes, dann aeltestes Konto.
+  const cands = await all(env,
+    'SELECT * FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?1 ORDER BY id ASC LIMIT 5', loginId);
+  let user = null;
+  for (const c of cands) {
+    if (await verifyPassword(password, c.password_hash)) {
+      if (!user || (isMainAdmin(c) && !isMainAdmin(user))
+          || (isMainAdmin(c) === isMainAdmin(user) && verifiedAt(c) && !verifiedAt(user))) user = c;
+    }
+  }
+  if (!cands.length) await verifyPassword(password, DUMMY_PASSWORD_HASH); // Timing wie falsches Passwort
+  if (!user) {
     return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
   }
   if (!verifiedAt(user)) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
@@ -1339,7 +1391,8 @@ async function passwordResetRequest(env, req, body) {
   try { await ensureAuthTables(env); } catch { return generic; }
   if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE lower(email)=?1 ORDER BY (email=?1) DESC, id ASC', email);
+  const cands = await all(env, 'SELECT * FROM users WHERE lower(trim(email))=?1 ORDER BY id ASC', email); // 95/4962
+  const user = cands.find((u) => verifiedAt(u)) || null;
   if (user && verifiedAt(user) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
   return generic;
 }
@@ -2146,7 +2199,7 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
 
 async function walletExchange(env, req, user, body) {
   // Snapshot 48: Betrag strikt als Zahl ("100"/true/[100] sind kein Betrag).
-  const direction = body.direction, amount = typeof body.amount === 'number' ? body.amount : NaN;
+  const direction = isStr(body.direction) ? body.direction.trim().toLowerCase() : body.direction, amount = typeof body.amount === 'number' ? body.amount : NaN;
   if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
@@ -3343,8 +3396,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // kein Fake-Abo, keine Fake-Zahlung (auch nicht per Webhook-/
     // Checkout-/Cancel-Synonym oder behauptetem Zahlungserfolg im
     // Body), Basis bleibt gratis. Status-GET behauptet kein Abo.
-    if (/^\/api\/(premium|subscription)(\/|$)/.test(path)
-        || /^\/api\/wallet\/topup(\/|$)/.test(path)) {
+    // 95/4966: Synonyme (checkout/billing/subscribe/topup-*) ehrlich
+    // 503 statt 404/405-Verwirrung oder gar Fake-Erfolg.
+    if (/^\/api\/(premium|subscription|subscribe|checkout|billing)(\/|$|-)/.test(path)
+        || /^\/api\/wallet\/topup(\/|$|-)/.test(path)) {
       if (method === 'GET' && ['/api/premium', '/api/premium/status',
         '/api/subscription', '/api/subscription/status'].includes(path))
         return json(200, { ok: true, premium_extras_only: true,
@@ -3353,7 +3408,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
-      return path.startsWith('/api/wallet/topup')
+      return path.startsWith('/api/wallet/topup') || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
         : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
     }
@@ -3821,12 +3876,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           // Strike-Sperre aufheben, sonst bleibt das Konto gesperrt.
           try { await run(env, 'UPDATE users SET suspended_until=NULL, suspension_kind=NULL WHERE id=?1', target.id); } catch { /* Spalten legt Router an */ }
         } else if (action === 'role') {
-          const role = isStr(body.role) ? body.role : '';
+          const role = isStr(body.role) ? body.role.trim().toLowerCase() : ''; // 95/4967: 'Moderator' ist kein falscher Rang
           // Snapshot 89: Admin-Eintrag in der DB nur Haupt-Admin
           // MrFlammenfurz, andere bekommen Admin nie (auch nicht von
           // ihm vergeben). Setzbar sind nur user/moderator; ein
           // Alt-'admin'-Eintrag wird dabei bereinigt (is_admin=0).
-          if (!['user', 'moderator', 'admin'].includes(role)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
+          if (!['user', 'moderator', 'admin', 'superadmin', 'administrator'].includes(role)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
+          if (['superadmin', 'administrator'].includes(role))
+            return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.');
           if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
           if (role === 'admin')
             return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.');

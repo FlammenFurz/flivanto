@@ -1,3 +1,14 @@
+// Snapshot 95 / KI8 (4971-4980): Haupt-Admin (MrFlammenfurz,
+// Admin-Modus AN) darf auch aus der Moderations-Ansicht ohne
+// Mitgliedschaft/Raum-Bann Voice senden+hoeren (can_send_voice
+// in roomView, Alter/Verifizierung/CSRF/Rate bleiben echt),
+// Voice-Felder Allowlist (Snake-Text/Meta/unbekannte Optionen
+// ehrlich voice_only), Text-Routen-Varianten ueberall ehrlich,
+// Match-Voice auch flach wie Freunde/Raum + after_id-Cursor,
+// Voice melden/blockieren auch nach Loeschen/Raum-Bann (Beweis)
+// mit Ziel-IDs in der Antwort, Block beendet Match beidseitig
+// (Alt-Reihenfolge/unmatched_by fehlt), Audio ohne Video-
+// Tarnung/Metadaten-Atome (WebM-Codec/Ogg-Opus/MP4-mp4a).
 // Snapshot 93 / KI8 (4771-4780): Admin-Modus-Schreibweisen
 // ('off'/'aus'/'no'/'nein'/'0.0') auch hier AUS, Voice-Reports/
 // Audit/Audio nur mit Admin-Modus AN (Mod mit Modus AUS = 404),
@@ -388,11 +399,11 @@ function redactCoordinatesText(v) {
     .replace(/\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/gi, '[Standort entfernt]')
     .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
     .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
-    .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
+    .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad|breite|länge|laenge)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
     .replace(/-?(?:[0-8]?\d|90)[.,]\d{2,}\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}/g, '[Standort entfernt]') // 93/4775: auch 52.52,13.40
     .replace(/-?\d{1,3}[.,]\d{4,}\s+-?\d{1,3}[.,]\d{4,}/g, '[Standort entfernt]')
     .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
-    .replace(/\b\d{1,3}[.,]\d{3,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
+    .replace(/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
 }
 function safeDisplayName(name, username) {
   if (!name) return name || null;
@@ -586,6 +597,9 @@ function effectiveRole(u) {
   return role;
 }
 const roleRank = role => Math.max(0, ROLES.indexOf(role));
+// 95/4971: Haupt-Admin nur mit Admin-Modus AN (Modus AUS =
+// normaler Nutzer, dann gelten Mitgliedschaft/Raum-Bann echt).
+const isMainAdminModeOn = u => isMainAdmin(u) && adminModeOn(u);
 
 // Snapshot 70 (2456): wie eligibleSql – ''/'0'/'false' ist kein
 // Verifiziert-Zeitstempel, '' keine Deaktivierung.
@@ -1623,7 +1637,7 @@ async function rateLimit(env, userId, action, limit, windowSec) {
 }
 
 // ---------- Ansichten / Laden ----------
-function roomView(r, meId) {
+function roomView(r, meId, me = null) {
   // Snapshot 50: Alt-Raeume (vor der Moderation angelegt) mit
   // verbotenem Namen/Beschreibung nicht weiter anzeigen. Nur
   // warn/permanent wird versteckt, Doku-/Gesundheits-Kontext bleibt.
@@ -1655,6 +1669,15 @@ function roomView(r, meId) {
     joined: ['creator', 'moderator', 'member'].includes(r.my_role),
     my_role: ['creator', 'moderator', 'member'].includes(r.my_role)
       ? r.my_role : null,
+    // 95/4971: Aufnehmen darf nicht grau bleiben, nur weil der
+    // Haupt-Admin (Modus AN) den Raum in Moderations-Ansicht
+    // ohne Mitgliedschaft oeffnet. Nur eigenes Recht, keine
+    // fremde Rolle; Raum-Bann/Block des Erstellers sperren ihn
+    // nicht (echte Sicherheit wie Alter/CSRF/Rate bleibt).
+    can_send_voice: ['creator', 'moderator', 'member'].includes(r.my_role) ||
+      isMainAdminModeOn(me),
+    moderation_view: !['creator', 'moderator', 'member'].includes(r.my_role) &&
+      isMainAdminModeOn(me),
     unread_count: Math.max(0, Math.floor(Number(r.unread_count) || 0)),
     last_message_at: r.last_message_at || null,
     created_at: r.created_at,
@@ -1819,7 +1842,7 @@ const canManageAccess = (power) => power.isCreator || power.isRoomMod || power.i
 
 // Atomarer Beitritt mit Sperr-/Kapazitätsprüfung (wie bisher join).
 // Gibt true zurück, wenn die Mitgliedschaft neu angelegt wurde.
-async function tryInsertMember(env, roomId, userId, creatorId) {
+async function tryInsertMember(env, roomId, userId, mainAdminBypass = false) {
   // Snapshot 79 (3354): Ersteller, dessen Mitgliedschaft fehlt
   // (Altbestand), tritt wieder als 'creator' bei statt als
   // 'member'; Kapazität wie Anzeige auf 2..200 geklemmt (Alt-Wert
@@ -1834,12 +1857,14 @@ async function tryInsertMember(env, roomId, userId, creatorId) {
                       THEN 'creator' ELSE 'member' END,
             COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0)
       WHERE EXISTS (SELECT 1 FROM chat_rooms WHERE id=?)
-        AND NOT EXISTS (SELECT 1 FROM chat_room_bans WHERE room_id=? AND user_id=?)
-        AND (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
+        AND (? = 1 OR NOT EXISTS (SELECT 1 FROM chat_room_bans WHERE room_id=? AND user_id=?))
+        AND (? = 1 OR (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
               WHERE m.room_id=? AND ${eligibleSql('mu')})
             < (SELECT MIN(MAX(COALESCE(CAST(max_members AS INTEGER),200),2),200)
-                 FROM chat_rooms WHERE id=?)`)
-    .bind(roomId, userId, userId, roomId, roomId, roomId, roomId, userId, roomId, roomId).run();
+                 FROM chat_rooms WHERE id=?))`)
+    .bind(roomId, userId, userId, roomId, roomId, roomId,
+      mainAdminBypass ? 1 : 0, roomId, userId,
+      mainAdminBypass ? 1 : 0, roomId, roomId).run();
   return !!(r.meta && r.meta.changes);
 }
 
@@ -1876,10 +1901,20 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
   if (mime === 'audio/webm') {
     magicOk = b(0) === 0x1a && b(1) === 0x45 && b(2) === 0xdf && b(3) === 0xa3 &&
       bin.slice(0, 64).includes('webm');
+    // 95/4976: Video-WebM (VP8/VP9/AV1) ist keine Sprachnachricht,
+    // Audio-Codec muss echt deklariert sein (MediaRecorder: Opus).
+    if (!bin.includes('A_OPUS') && !bin.includes('A_VORBIS'))
+      magicOk = false;
+    if (bin.includes('V_VP8') || bin.includes('V_VP9') ||
+        bin.includes('V_AV1') || bin.includes('V_MPEG4'))
+      hasMetadata = true;
     // WebM-Tags-Element (Metadaten/GPS-Text) nie durchlassen.
-    hasMetadata = bin.includes('\x12T\xc3g');
+    hasMetadata = hasMetadata || bin.includes('\x12T\xc3g');
   } else if (mime === 'audio/ogg') {
-    magicOk = bin.slice(0, 4) === 'OggS';
+    // 95/4976: Nur Ogg-Opus ist Voice - Vorbis-Kommentare und
+    // Ogg-Video (Theora) waren als Sprachnachricht tarnbar.
+    magicOk = bin.slice(0, 4) === 'OggS' && bin.includes('OpusHead') &&
+      !bin.includes('\x03vorbis') && !bin.includes('\x80theora');
     // OpusTags-Kommentare (freier Text/GPS) ablehnen; der reine
     // Vendor-String des Encoders bleibt erlaubt.
     const ti = bin.indexOf('OpusTags');
@@ -1890,14 +1925,27 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
       else {
         const vendorLen = u32(ti + 8);
         const countAt = ti + 12 + vendorLen;
-        if (countAt + 4 > bin.length || u32(countAt) !== 0)
+        // 95/4976: Vendor-String ist kein Freitext-Kanal (GPS in
+        // langem "Vendor"); echte Encoder sind kurz + druckbar.
+        const vendor = vendorLen <= 64
+          ? bin.slice(ti + 12, countAt) : '';
+        if (vendorLen > 64 || /[^\x20-\x7e]/.test(vendor) ||
+            countAt + 4 > bin.length || u32(countAt) !== 0)
           hasMetadata = true;
       }
     }
   } else { // audio/mp4 (Safari MediaRecorder)
     magicOk = bin.slice(4, 8) === 'ftyp';
+    // 95/4976: Nur MP4 mit Audio-Sample (mp4a), kein Video
+    // (avc1/hvc1/mp4v) und keine Text-/Meta-Atome (Titel/
+    // Kommentar/Beschreibung = GPS-Freitext) als Voice-Tarnung.
+    if (!bin.includes('mp4a')) magicOk = false;
+    hasMetadata = ['avc1', 'hvc1', 'hev1', 'mp4v', 'encv', 's263',
+      '\xa9nam', '\xa9cmt', '\xa9des', 'desc', 'ldes', '\xa9too',
+      'meta'].some(t => bin.includes(t));
     // Standort-Atome nie; Encoder-udta ohne Ort bleibt erlaubt.
-    hasMetadata = bin.includes('\xa9xyz') || bin.includes('loci');
+    hasMetadata = hasMetadata || bin.includes('\xa9xyz') ||
+      bin.includes('loci');
     // Nur bekannte Top-Level-Boxen, kein Anhang/Polyglot.
     let off = 0;
     while (off + 8 <= bin.length) {
@@ -2085,7 +2133,14 @@ function voiceOnlyViolation(body) {
        'filename', 'fileName', 'name', 'reaction', 'emoji',
        'reply_to', 'replyTo', 'reply_to_id', 'replyToId', 'quote',
        'quoted_id', 'forwarded_from', 'forwardedFrom', 'forward',
-       'mentions', 'mention', 'hashtags']
+       'mentions', 'mention', 'hashtags',
+       // 95/4972: Snake-/Kurz-/Meta-Textvarianten gingen still durch.
+       'body_text', 'message_text', 'caption_text', 'comment_text',
+       'transcript_text', 'subtitle_text', 'speech_text',
+       'spoken_text', 'plain_text', 'rich_text', 'body_html',
+       'text_body', 'alt_text', 'altText', 'aria_label', 'label',
+       'subject', 'note', 'notes', 'summary', 'html', 'markdown',
+       'msg', 'txt', 'voice_text', 'metadata', 'meta', 'extra']
         .some(f => has(body, f) || has(nested, f)) ||
       (body.image !== undefined && body.image !== null) ||
       (nested.image !== undefined && nested.image !== null))
@@ -2132,6 +2187,22 @@ function voiceOnlyViolation(body) {
          body[f] !== undefined && body[f] !== null && body[f] !== false))
     return fail(400, 'voice_option_unsupported',
       'Diese Option gibt es bei Sprachnachrichten nicht. Es wurde nichts gesendet.');
+  // 95/4972: Allowlist statt endloser Blocklist - unbekannte
+  // Felder (Waveform/Filter/Effekt/...) nie still ignorieren
+  // und Erfolg melden. Leer/null/false bleibt harmlos.
+  const allowedBody = new Set(['user_id', 'receiver_id', 'friend_id',
+    'match_id', 'room_id', 'client_msg_id', 'audio', 'audio_base64',
+    'mime', 'duration_ms', 'kind', 'type', 'message_type',
+    'messageType', 'content_type', 'contentType', 'media_type',
+    'mediaType']);
+  const allowedNested = new Set(['mime', 'data_base64',
+    'audio_base64', 'duration_ms', 'client_msg_id', 'kind', 'type']);
+  const unknown = (o, allowed) => Object.entries(o).some(([k, v]) =>
+    !allowed.has(k) && v !== undefined && v !== null &&
+    v !== false && v !== '');
+  if (unknown(body, allowedBody) || unknown(nested, allowedNested))
+    return fail(400, 'voice_option_unsupported',
+      'Diese Option gibt es bei Sprachnachrichten nicht. Es wurde nichts gesendet.');
   return null;
 }
 
@@ -2143,9 +2214,11 @@ async function blockUser(env, meId, targetId) {
   const r = await env.DB.prepare(
     'INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
     .bind(meId, targetId).run();
-  const a = Math.min(meId, targetId), b = Math.max(meId, targetId);
   for (const [sql, binds] of [
-    ['UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL', [meId, a, b]],
+    // 95/4975: Alt-Matches ohne a<b-Ordnung blieben aktiv;
+    // ohne unmatched_by-Spalte scheiterte das ganze Update.
+    ['UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE ((user_a_id=? AND user_b_id=?) OR (user_a_id=? AND user_b_id=?)) AND unmatched_at IS NULL', [meId, meId, targetId, targetId, meId]],
+    ['UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP WHERE ((user_a_id=? AND user_b_id=?) OR (user_a_id=? AND user_b_id=?)) AND unmatched_at IS NULL', [meId, targetId, targetId, meId]],
     ['DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)', [meId, targetId, targetId, meId]],
     ['DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)', [meId, targetId, targetId, meId]],
     ['DELETE FROM swipes WHERE (from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)', [meId, targetId, targetId, meId]],
@@ -2237,6 +2310,11 @@ async function reportVoiceCore(env, me, target, reason, details, wantBlock) {
   return json({ ok: true, reported: true, duplicate: !inserted,
     report_id: reportId, admin_queue: true,
     central_report_id: centralReportId,
+    // 95/4974: Ziel-IDs echt zurueckmelden (Client prueft, ob
+    // die Antwort diese Voice/Person meint, statt blind Erfolg).
+    context: target.context, voice_id: target.voiceId,
+    room_id: target.roomId || null, match_id: target.matchId || null,
+    reported_user_id: target.senderId,
     blocked_sender: !!wantBlock,
     block_duplicate: !!wantBlock && !blocked },
     inserted ? 201 : 200);
@@ -2257,13 +2335,31 @@ async function reportVoice(env, me, request, target) {
     return fail(400, 'invalid_details', 'Ungültige Ergänzung.');
   if (detailsRaw !== null && textLen(detailsRaw) > 500)
     return fail(400, 'invalid_details', 'Ergänzung: maximal 500 Zeichen.');
-  if (body.block !== undefined && typeof body.block !== 'boolean')
-    return fail(400, 'invalid_block', 'block muss true oder false sein.');
+  // 95/4974: block-Aliase nicht still ignorieren (Meldung ohne
+  // den gewollten Block), unbekannte Optionen ehrlich ablehnen.
+  const blockFields = ['block', 'block_sender', 'block_user',
+    'also_block'];
+  for (const f of blockFields)
+    if (body[f] !== undefined && typeof body[f] !== 'boolean')
+      return fail(400, 'invalid_block', 'block muss true oder false sein.');
+  if (Object.keys(body).some(k => !['reason', 'details',
+      ...blockFields].includes(k) && body[k] !== undefined &&
+      body[k] !== null && body[k] !== false && body[k] !== ''))
+    return fail(400, 'report_option_unsupported',
+      'Diese Option gibt es beim Melden nicht. Es wurde nichts gemeldet.');
   const details = detailsRaw ? redactCoordinatesText(detailsRaw) : null;
   return reportVoiceCore(env, me, target, reason, details,
-    body.block === true);
+    blockFields.some(f => body[f] === true));
 }
-async function blockVoiceSender(env, me, senderId) {
+async function blockVoiceSender(env, me, request, senderId) {
+  // 95/4974: Dauer/Mute-Optionen nicht still ignorieren und
+  // trotzdem dauerhaft blockieren.
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  if (Object.keys(body).some(k => body[k] !== undefined &&
+      body[k] !== null && body[k] !== false && body[k] !== ''))
+    return fail(400, 'block_option_unsupported',
+      'Blockieren gilt dauerhaft und komplett, bis du es aufhebst. Es wurde niemand blockiert.');
   const rl = await rateLimit(env, me.id, 'block', 20, 60);
   if (rl) return rl;
   const inserted = await blockUser(env, me.id, senderId);
@@ -2314,7 +2410,9 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'POST' && seg.length === 2 &&
         ['text', 'message', 'messages', 'image', 'images', 'comment',
          'comments', 'sticker', 'gif', 'location', 'poll', 'reaction',
-         'photo', 'video', 'file', 'attachment'].includes(seg[1]))
+         'photo', 'video', 'file', 'attachment', 'chat', 'send',
+         'reply', 'replies', 'react', 'reactions', 'typing', 'note',
+         'notes', 'caption', 'transcript', 'standort'].includes(seg[1]))
       return fail(400, 'voice_only',
         'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
     if (method === 'GET' && seg.length === 1 &&
@@ -2555,14 +2653,14 @@ export async function handleChatRooms(request, env, path) {
       if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       const row = await env.DB.prepare(
         `SELECT id,sender_id,receiver_id FROM friend_voice_messages
-          WHERE id=? AND deleted_at IS NULL AND (sender_id=? OR receiver_id=?)`)
+          WHERE id=? AND (sender_id=? OR receiver_id=?)`)
         .bind(voiceId, me.id, me.id).first();
       if (!row || row.sender_id === me.id)
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       // Melden/Blockieren auch nach Entfolgen/Block (Beweis), aber
       // nur Teilnehmer der Voice, nie Fremde per Direkt-ID.
       return seg[2] === 'block'
-        ? blockVoiceSender(env, me, row.sender_id)
+        ? blockVoiceSender(env, me, request, row.sender_id)
         : reportVoice(env, me, request,
             { context: 'friend', voiceId, senderId: row.sender_id });
     }
@@ -2598,7 +2696,9 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'POST' && seg.length === 2 &&
         ['text', 'message', 'messages', 'image', 'images', 'comment',
          'comments', 'sticker', 'gif', 'location', 'poll', 'reaction',
-         'photo', 'video', 'file', 'attachment'].includes(seg[1]))
+         'photo', 'video', 'file', 'attachment', 'chat', 'send',
+         'reply', 'replies', 'react', 'reactions', 'typing', 'note',
+         'notes', 'caption', 'transcript', 'standort'].includes(seg[1]))
       return fail(400, 'voice_only',
         'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
     if (method === 'POST' && seg.length === 3 &&
@@ -2607,12 +2707,12 @@ export async function handleChatRooms(request, env, path) {
       if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       const row = await env.DB.prepare(
         `SELECT id,match_id,sender_id,receiver_id FROM dating_voice_messages
-          WHERE id=? AND deleted_at IS NULL AND (sender_id=? OR receiver_id=?)`)
+          WHERE id=? AND (sender_id=? OR receiver_id=?)`)
         .bind(voiceId, me.id, me.id).first();
       if (!row || row.sender_id === me.id)
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       return seg[2] === 'block'
-        ? blockVoiceSender(env, me, row.sender_id)
+        ? blockVoiceSender(env, me, request, row.sender_id)
         : reportVoice(env, me, request,
             { context: 'dating', voiceId, senderId: row.sender_id,
               matchId: row.match_id });
@@ -2625,17 +2725,35 @@ export async function handleChatRooms(request, env, path) {
       if (!gate) return fail(404, 'match_not_found', 'Chat nicht gefunden');
       const rlList = await rateLimit(env, me.id, 'dating_voice_list', 120, 60);
       if (rlList) return rlList;
+      // 95/4973: after_id wurde still ignoriert (Polling bekam
+      // das neueste Fenster statt nur Neues), before_id=0 und
+      // Riesen-IDs waren inkonsistent zu Freunde/Raum.
+      const afterRaw = url.searchParams.get('after_id');
       const beforeRaw = url.searchParams.get('before_id');
-      if (beforeRaw !== null && !/^[1-9]\d*$/.test(beforeRaw))
-        return fail(400, 'invalid_before_id', 'Ungültiger Nachrichten-Cursor.');
-      const { results } = await env.DB.prepare(
-        `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
+      if (afterRaw !== null && beforeRaw !== null)
+        return fail(400, 'invalid_cursor', 'after_id und before_id nicht zusammen senden.');
+      for (const raw of [afterRaw, beforeRaw])
+        if (raw !== null && raw !== '0' && !posInt(raw))
+          return fail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
+      const base = `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
            FROM dating_voice_messages
-          WHERE match_id=? AND deleted_at IS NULL
-            AND (? IS NULL OR id<?)
-          ORDER BY id DESC LIMIT 51`)
-        .bind(matchId, beforeRaw === null ? null : Number(beforeRaw),
-              beforeRaw === null ? null : Number(beforeRaw)).all();
+          WHERE match_id=? AND deleted_at IS NULL`;
+      if (afterRaw !== null) {
+        const after = afterRaw === '0' ? 0 : posInt(afterRaw);
+        const { results } = await env.DB.prepare(
+          base + ' AND id>? ORDER BY id ASC LIMIT 51')
+          .bind(matchId, after).all();
+        const page = (results || []).slice(0, 50);
+        return json({ ok: true, has_more: (results || []).length > 50,
+          next_after_id: page.length ? page[page.length - 1].id : after,
+          voice_messages: page.map(r => voiceView(r, me.id)) });
+      }
+      const before = beforeRaw === null ? null
+        : beforeRaw === '0' ? 0 : posInt(beforeRaw);
+      const { results } = await env.DB.prepare(
+        base + (before !== null ? ' AND id<?' : '') +
+        ' ORDER BY id DESC LIMIT 51')
+        .bind(matchId, ...(before !== null ? [before] : [])).all();
       const rows = (results || []).slice(0, 50).reverse();
       return json({ ok: true, has_more: (results || []).length > 50,
         voice_messages: rows.map(r => voiceView(r, me.id)) });
@@ -2647,15 +2765,28 @@ export async function handleChatRooms(request, env, path) {
       if (violation) return violation;
       const matchId = posInt(body.match_id);
       if (!matchId) return fail(400, 'invalid_match', 'Match fehlt. Chat ist nur nach einem Match möglich.');
+      // 95/4973: Flach wie Freunde/Raum auch hier (audio_base64/
+      // mime/duration_ms), nicht nur verschachtelt body.audio.
+      const nested = body.audio && typeof body.audio === 'object' &&
+        !Array.isArray(body.audio) ? body.audio : {};
       let clientMsgId = null;
-      if (body.client_msg_id !== undefined && body.client_msg_id !== null &&
-          body.client_msg_id !== '') {
-        if (typeof body.client_msg_id !== 'string' ||
-            !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
+      const rawClient = body.client_msg_id !== undefined
+        ? body.client_msg_id : nested.client_msg_id;
+      if (rawClient !== undefined && rawClient !== null &&
+          rawClient !== '') {
+        if (typeof rawClient !== 'string' ||
+            !/^[A-Za-z0-9._:-]{1,64}$/.test(rawClient))
           return fail(400, 'invalid_client_msg_id', 'Ungültige client_msg_id.');
-        clientMsgId = body.client_msg_id;
+        clientMsgId = rawClient;
       }
-      const v = validateVoiceAudio(body.audio);
+      const v = validateVoiceAudio({
+        mime: body.mime !== undefined ? body.mime : nested.mime,
+        data_base64: body.audio_base64 !== undefined ? body.audio_base64
+          : (nested.data_base64 !== undefined ? nested.data_base64
+             : nested.audio_base64),
+        duration_ms: body.duration_ms !== undefined ? body.duration_ms
+          : nested.duration_ms,
+      });
       if (v.error) return v.error;
       const gate = await datingVoiceGate(env, me, matchId);
       if (gate && gate.unavailable) return voiceUnavailable();
@@ -2824,19 +2955,20 @@ export async function handleChatRooms(request, env, path) {
       const row = await env.DB.prepare(
         `SELECT v.id,v.room_id,v.sender_id,r.creator_id,r.visibility
            FROM chatroom_voice_messages v JOIN chat_rooms r ON r.id=v.room_id
-          WHERE v.id=? AND v.deleted_at IS NULL`).bind(voiceId).first();
+          WHERE v.id=?`).bind(voiceId).first();
       if (!row || row.sender_id === me.id)
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       const membership = await myMembership(env, row.room_id, me.id);
       const power = actorPower(me, { id: row.room_id,
         creator_id: row.creator_id, visibility: row.visibility }, membership);
-      if (!membership && !power.isGlobalMod)
+      // 95/4974: Bann entfernt die Mitgliedschaft - Gebannte
+      // (Bann-Zeile = Raum-Bezug) und geloeschte Voice bleiben
+      // meldbar/blockierbar, Fremde per Direkt-ID weiter 404.
+      if (!membership && !power.isGlobalMod &&
+          !(await isRoomBanned(env, row.room_id, me.id)))
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
-      // 93/4778: Raum-Bann schliesst Lesen/Senden/Audio, aber
-      // Melden/Blockieren bleibt fuer Mitglieder moeglich
-      // (Sicherheit, wie Freunde/Dating nach Block/Unmatch).
       return seg[2] === 'block'
-        ? blockVoiceSender(env, me, row.sender_id)
+        ? blockVoiceSender(env, me, request, row.sender_id)
         : reportVoice(env, me, request,
             { context: 'room', voiceId, senderId: row.sender_id,
               roomId: row.room_id });
@@ -2855,16 +2987,19 @@ export async function handleChatRooms(request, env, path) {
           roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0).first();
       if (!row) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       const membership = await myMembership(env, row.room_id, me.id);
-      if (!membership)
+      // 95/4971: Haupt-Admin (Modus AN) hoert auch in der
+      // Moderations-Ansicht ohne Mitgliedschaft (eigene Voice
+      // inklusive); normale Moderatoren/Fremde weiter nur Mitglieder.
+      if (!membership && !isMainAdminModeOn(me))
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       const room = { id: row.room_id, creator_id: row.creator_id,
                      visibility: row.visibility };
       const power = actorPower(me, room, membership);
-      // Raum-Bann echt (Ersteller ausgenommen wie sonst), Block
-      // beidseitig (ich blockiere Absender immer; Absender
+      // Raum-Bann echt (Ersteller/Haupt-Admin-Modus ausgenommen),
+      // Block beidseitig (ich blockiere Absender immer; Absender
       // blockiert mich ausser bei Moderation), privater Raum +
       // Block mit Ersteller schliesst auch Alt-Mitglieder aus.
-      if (row.creator_id !== me.id &&
+      if (row.creator_id !== me.id && !isMainAdminModeOn(me) &&
           await isRoomBanned(env, row.room_id, me.id))
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       if (row.sender_id !== me.id) {
@@ -2965,7 +3100,7 @@ export async function handleChatRooms(request, env, path) {
       const room = await loadRoom(env, iv.room_id, me);
       if (!room) continue;
       invites.push({
-        room: roomView(room, me.id), invited_at: iv.invited_at,
+        room: roomView(room, me.id, me), invited_at: iv.invited_at,
         invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name, iv.inviter_username), avatar_url: safeAvatarUrl(iv.inviter_avatar_url, iv.inviter_username) },
       });
     }
@@ -3120,6 +3255,8 @@ export async function handleChatRooms(request, env, path) {
         !adminModeOn(me))
       return fail(404, 'not_found', 'Route nicht gefunden');
     if (method === 'GET' && seg.length === 2) {
+      const rlList = await rateLimit(env, me.id, 'admin_voice_reports', 120, 60);
+      if (rlList) return rlList; // 95/4980
       const status = ['open', 'reviewing', 'actioned', 'dismissed']
         .includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'open';
       const limit = clampLimit(url.searchParams.get('limit'), 100, 200);
@@ -3155,6 +3292,8 @@ export async function handleChatRooms(request, env, path) {
       'SELECT * FROM voice_reports WHERE id=?').bind(reportId).first();
     if (!report) return fail(404, 'report_not_found', 'Meldung nicht gefunden');
     if (method === 'GET' && seg.length === 4 && seg[3] === 'audit') {
+      const rlAudit = await rateLimit(env, me.id, 'admin_voice_audit', 120, 60);
+      if (rlAudit) return rlAudit; // 95/4980
       const { results } = await env.DB.prepare(
         `SELECT a.id,a.action,a.old_status,a.new_status,a.created_at,
                 a.actor_id,u.username AS actor_username
@@ -3171,6 +3310,8 @@ export async function handleChatRooms(request, env, path) {
       const table = { room: 'chatroom_voice_messages',
         dating: 'dating_voice_messages',
         friend: 'friend_voice_messages' }[report.context];
+      if (!table) return fail(404, 'voice_not_found',
+        'Sprachnachricht nicht gefunden'); // 95/4980 Alt-Kontext
       const row = await env.DB.prepare(
         `SELECT mime,data_base64,byte_size,duration_ms FROM ${table}
           WHERE id=? AND deleted_at IS NULL`).bind(report.voice_id).first()
@@ -3356,7 +3497,7 @@ export async function handleChatRooms(request, env, path) {
       // die UI Zugang/Sichtbarkeit/Löschen/Raum-Mod für globale Admins
       // auch in fremden Räumen zeigt. Fremde Rollen stehen nie drin.
       return json({ ok: true, has_more: hasMore, truncated: hasMore,
-        rooms: (results || []).slice(0, limit).map(r => roomView(r, me.id)),
+        rooms: (results || []).slice(0, limit).map(r => roomView(r, me.id, me)),
         me: { id: me.id,
               is_admin: roleRank(effectiveRole(me)) >= roleRank('admin'),
               can_moderate_global: roleRank(effectiveRole(me)) >= roleRank('moderator') } });
@@ -3427,7 +3568,7 @@ export async function handleChatRooms(request, env, path) {
             return fail(409, 'client_room_conflict',
               'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
           const room = await loadRoom(env, dup.id, me);
-          return json({ ok: true, duplicate: true, room: roomView(room, me.id) });
+          return json({ ok: true, duplicate: true, room: roomView(room, me.id, me) });
         }
       }
       const modBlock = await moderationBlockFields(env, me, [name, description], 'room');
@@ -3457,7 +3598,7 @@ export async function handleChatRooms(request, env, path) {
               'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
           if (dup) {
             const room = await loadRoom(env, dup.id, me);
-            return json({ ok: true, duplicate: true, room: roomView(room, me.id) });
+            return json({ ok: true, duplicate: true, room: roomView(room, me.id, me) });
           }
         }
         throw e;
@@ -3471,7 +3612,7 @@ export async function handleChatRooms(request, env, path) {
         throw e;
       }
       const room = await loadRoom(env, roomIdRow.id, me);
-      return json({ ok: true, duplicate: false, room: roomView(room, me.id) }, 201);
+      return json({ ok: true, duplicate: false, room: roomView(room, me.id, me) }, 201);
     }
     return fail(404, 'not_found', 'Route nicht gefunden');
   }
@@ -3499,7 +3640,7 @@ export async function handleChatRooms(request, env, path) {
       if (await roomBanBlocks(env, room, membership, power, me) ||
           (!membership && !power.canModerate && await isRoomBanned(env, roomId, me.id)))
         return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
-      return json({ ok: true, room: roomView(room, me.id) });
+      return json({ ok: true, room: roomView(room, me.id, me) });
     }
     if (method === 'DELETE') {
       if (!room) return fail(404, 'room_not_found', 'Raum nicht gefunden');
@@ -3533,16 +3674,24 @@ export async function handleChatRooms(request, env, path) {
   if (method === 'POST' && seg.length === 2 &&
       ['comments', 'comment', 'text', 'message', 'image', 'images',
        'sticker', 'gif', 'location', 'poll', 'reaction', 'photo',
-       'video', 'file', 'attachment'].includes(action))
+       'video', 'file', 'attachment', 'chat', 'send', 'reply',
+       'replies', 'react', 'reactions', 'typing', 'note', 'notes',
+       'caption', 'transcript', 'standort'].includes(action))
     return fail(400, 'voice_only',
       'Hier geht nur Sprachnachricht. Text/Kommentar wurde nicht gesendet.');
+  // 95/4972: :id/voice/text etc. war generisch 404 statt ehrlich.
+  if (method === 'POST' && seg.length === 3 && action === 'voice' &&
+      ['text', 'message', 'messages', 'comment', 'comments',
+       'image', 'caption', 'transcript', 'reaction'].includes(seg[2]))
+    return fail(400, 'voice_only',
+      'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
 
   // ----- Beitreten / Verlassen -----
   if (method === 'POST' && action === 'join' && seg.length === 2) {
     if (membership) {
       if (await roomBanBlocks(env, room, membership, power, me))
         return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
-      return json({ ok: true, already_member: true, room: roomView(room, me.id) });
+      return json({ ok: true, already_member: true, room: roomView(room, me.id, me) });
     }
     const rl = await rateLimit(env, me.id, 'join', 30, 60);
     if (rl) return rl;
@@ -3567,13 +3716,13 @@ export async function handleChatRooms(request, env, path) {
       if (!invited)
         return fail(403, 'private_room',
           'Dieser Raum ist privat. Du brauchst eine Einladung oder eine freigegebene Beitrittsanfrage.');
-      if (!(await inviterEligible(env, iv.invited_by, room, me.id)))
+      if (!isMainAdminModeOn(me) && !(await inviterEligible(env, iv.invited_by, room, me.id)))
         return fail(403, 'invite_not_valid',
           'Diese Einladung ist gerade nicht gültig, weil die einladende Person nicht aktiv ist.');
       if (await blockedEither(env, me.id, room.creator_id))
         return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und dem Ersteller besteht eine Blockierung.');
     }
-    const inserted = await tryInsertMember(env, roomId, me.id);
+    const inserted = await tryInsertMember(env, roomId, me.id, isMainAdminModeOn(me));
     if (inserted && invited) {
       await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).run().catch(() => {});
@@ -3582,10 +3731,10 @@ export async function handleChatRooms(request, env, path) {
       if (await isRoomBanned(env, roomId, me.id))
         return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
       const again = await myMembership(env, roomId, me.id);
-      if (again) return json({ ok: true, already_member: true, room: roomView(await loadRoom(env, roomId, me), me.id) });
+      if (again) return json({ ok: true, already_member: true, room: roomView(await loadRoom(env, roomId, me), me.id, me) });
       return fail(409, 'room_full', 'Dieser Raum ist voll.');
     }
-    return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me), me.id) });
+    return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me), me.id, me) });
   }
   if (method === 'POST' && action === 'leave' && seg.length === 2) {
     if (!membership) return fail(409, 'not_member', 'Du bist nicht in diesem Raum.');
@@ -3620,7 +3769,7 @@ export async function handleChatRooms(request, env, path) {
     const currentVisibility = room.visibility === 'private' ? 'private' : 'public';
     if (body.visibility === currentVisibility)
       return json({ ok: true, changed: false,
-        room: roomView(await loadRoom(env, roomId, me), me.id) });
+        room: roomView(await loadRoom(env, roomId, me), me.id, me) });
     // 4146: Sichtbarkeits-Wechsel löscht Einladungen/Anfragen –
     // kein unbegrenztes Hin-und-Her (Retry ohne Wechsel oben frei).
     { const rl = await rateLimit(env, me.id, 'visibility', 10, 60);
@@ -3636,7 +3785,7 @@ export async function handleChatRooms(request, env, path) {
       ]);
     }
     return json({ ok: true, changed: true,
-      room: roomView(await loadRoom(env, roomId, me), me.id) });
+      room: roomView(await loadRoom(env, roomId, me), me.id, me) });
   }
 
   // ----- Einladungen (private Räume; in öffentlichen harmlos nutzbar) -----
@@ -3646,7 +3795,7 @@ export async function handleChatRooms(request, env, path) {
         'SELECT invited_by FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).first();
       if (!iv) return fail(404, 'invite_not_found', 'Keine offene Einladung für diesen Raum.');
-      if (seg[2] === 'accept' && iv.invited_by && iv.invited_by !== me.id &&
+      if (seg[2] === 'accept' && !isMainAdminModeOn(me) && iv.invited_by && iv.invited_by !== me.id &&
           await blockedEither(env, me.id, iv.invited_by))
         return fail(403, 'blocked', 'Einladung kann nicht angenommen werden: Zwischen dir und der einladenden Person besteht eine Blockierung.');
       if (seg[2] === 'decline') {
@@ -3661,16 +3810,16 @@ export async function handleChatRooms(request, env, path) {
           return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
         await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
           .bind(roomId, me.id).run();
-        return json({ ok: true, already_member: true, room: roomView(room, me.id) });
+        return json({ ok: true, already_member: true, room: roomView(room, me.id, me) });
       }
-      if (!(await inviterEligible(env, iv.invited_by, room, me.id)))
+      if (!isMainAdminModeOn(me) && !(await inviterEligible(env, iv.invited_by, room, me.id)))
         return fail(403, 'invite_not_valid',
           'Diese Einladung ist gerade nicht gültig, weil die einladende Person nicht aktiv ist.');
-      if (await blockedEither(env, me.id, room.creator_id))
+      if (!isMainAdminModeOn(me) && await blockedEither(env, me.id, room.creator_id))
         return fail(403, 'blocked', 'Einladung kann nicht angenommen werden: Zwischen dir und dem Ersteller besteht eine Blockierung.');
       const rl = await rateLimit(env, me.id, 'join', 30, 60);
       if (rl) return rl;
-      const inserted = await tryInsertMember(env, roomId, me.id);
+      const inserted = await tryInsertMember(env, roomId, me.id, isMainAdminModeOn(me));
       if (!inserted) {
         if (await isRoomBanned(env, roomId, me.id))
           return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
@@ -3678,7 +3827,7 @@ export async function handleChatRooms(request, env, path) {
       }
       await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).run().catch(() => {});
-      return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me), me.id) });
+      return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me), me.id, me) });
     }
     if (!canManageAccess(power))
       return fail(403, 'forbidden', 'Nur Ersteller oder Raum-Moderatoren können Einladungen verwalten.');
@@ -3774,7 +3923,7 @@ export async function handleChatRooms(request, env, path) {
       return fail(409, 'room_public', 'Dieser Raum ist öffentlich – du kannst direkt beitreten.');
     if (membership && await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
-    if (membership) return json({ ok: true, already_member: true, room: roomView(room, me.id) });
+    if (membership) return json({ ok: true, already_member: true, room: roomView(room, me.id, me) });
     if (await isRoomBanned(env, roomId, me.id))
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (await blockedEither(env, me.id, room.creator_id))
@@ -3931,7 +4080,12 @@ export async function handleChatRooms(request, env, path) {
         next_after_id: nextAfterId });
     }
     if (method === 'POST') {
-      if (!membership)
+      // 95/4971: Haupt-Admin (MrFlammenfurz, Modus AN) sendet
+      // auch aus der Moderations-Ansicht ohne Mitgliedschaft
+      // (Chat 'Allgemein': Aufnehmen war grau/blockiert). Modus
+      // AUS oder normaler Moderator: Mitgliedschaft bleibt Pflicht.
+      const mainAdminSend = isMainAdminModeOn(me);
+      if (!membership && !mainAdminSend)
         return fail(403, 'not_member', 'Nur Teilnehmer können Sprachnachrichten senden.');
       const { body, error } = await readBody(request, 1450000);
       if (error) return error;
@@ -3939,7 +4093,8 @@ export async function handleChatRooms(request, env, path) {
       if (violation) return violation;
       // Snapshot 90 (4476): Block mit dem Raum-Ersteller beendet
       // auch das Senden (Alt-Mitgliedschaft oeffnet nichts mehr).
-      if (!power.isCreator && !power.isGlobalMod &&
+      // Haupt-Admin-Modus ist davon ausgenommen (Moderation).
+      if (!power.isCreator && !power.isGlobalMod && !mainAdminSend &&
           await blockedEither(env, me.id, room.creator_id))
         return fail(403, 'blocked', 'In diesem Raum kannst du keine Sprachnachricht senden.');
       const nested = body.audio && typeof body.audio === 'object' &&
@@ -3992,14 +4147,17 @@ export async function handleChatRooms(request, env, path) {
       // Insert nur mit noch bestehender Mitgliedschaft und ohne
       // Raum-Bann (Kick-/Bann-Race-sicher; Ersteller/globale
       // Moderation wie bei roomBanBlocks ausgenommen).
-      const banExempt = (power.isCreator || power.isGlobalMod) ? 1 : 0;
+      // 95/4971: Haupt-Admin-Modus ersetzt die Mitgliedschaft
+      // atomar im Insert (kein Race, kein Zwangs-Beitritt).
+      const banExempt = (power.isCreator || power.isGlobalMod ||
+        mainAdminSend) ? 1 : 0;
       const inserted = await env.DB.prepare(
         `INSERT OR IGNORE INTO chatroom_voice_messages
            (room_id,sender_id,mime,data_base64,byte_size,duration_ms,
             client_msg_id,audio_hash)
          SELECT ?,?,?,?,?,?,?,?
-          WHERE EXISTS (SELECT 1 FROM chat_room_members
-                         WHERE room_id=? AND user_id=?)
+          WHERE (? = 1 OR EXISTS (SELECT 1 FROM chat_room_members
+                         WHERE room_id=? AND user_id=?))
             AND (? = 1 OR NOT EXISTS (SELECT 1 FROM chat_room_bans
                                        WHERE room_id=? AND user_id=?))
             AND (? = 1 OR NOT EXISTS (SELECT 1 FROM blocks bk
@@ -4007,7 +4165,8 @@ export async function handleChatRooms(request, env, path) {
                                           OR (bk.blocker_id=? AND bk.blocked_id=?)))`)
         .bind(roomId, me.id, v.audio.mime, v.audio.data_base64,
               v.audio.byte_size, v.audio.duration_ms, clientMsgId,
-              audioHash, roomId, me.id, banExempt, roomId, me.id,
+              audioHash, mainAdminSend ? 1 : 0, roomId, me.id,
+              banExempt, roomId, me.id,
               banExempt, me.id, room.creator_id, room.creator_id, me.id).run();
       if (!(inserted.meta && inserted.meta.changes)) {
         const dup2 = await duplicateResponse();
@@ -4169,12 +4328,12 @@ export async function handleChatRooms(request, env, path) {
       });
     }
     if (method === 'POST' && seg.length === 2) {
-      if (await roomBanBlocks(env, room, membership, power, me))
-        return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
-      if (!membership) return fail(403, 'not_member', 'Nur Teilnehmer können schreiben.');
       // Snapshot 88 (Hats): Ausserhalb Live/Spiele alles per
       // Sprachnachricht. Text/Bild im Chatraum ehrlich ablehnen;
       // Dating-Voice laeuft ueber match-voice.
+      // 95/4972: voice_only vor Mitgliedschaft/Bann - auch der
+      // Haupt-Admin in Moderations-Ansicht bekommt ehrlich
+      // voice_only statt irrefuehrend not_member.
       return fail(400, 'voice_only',
         'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
     }
@@ -4458,9 +4617,11 @@ export async function handleChatRooms(request, env, path) {
 
   // ----- Melden -----
   if (method === 'POST' && action === 'report' && seg.length === 2) {
-    if (await roomBanBlocks(env, room, membership, power, me))
-      return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
-    if (!membership && !power.canModerate)
+    // 95/4974: Raum-Bann schliesst Lesen/Senden, Melden bleibt
+    // (Sicherheit, wie voice/:id/report) - auch fuer Gebannte,
+    // deren Mitgliedschaft beim Bann entfernt wurde.
+    if (!membership && !power.canModerate &&
+        !(await isRoomBanned(env, roomId, me.id)))
       return fail(403, 'not_member', 'Nur Teilnehmer können hier melden.');
     // Rate-Limit vor jedem Lookup (Probes zählen mit, wie legacy report).
     const rl = (await rateLimit(env, me.id, 'report', 3, 60)) ||
@@ -4483,21 +4644,31 @@ export async function handleChatRooms(request, env, path) {
     if (body.voice_id !== undefined && body.voice_id !== null) {
       const voiceId = posInt(body.voice_id);
       if (!voiceId) return fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.');
-      if (body.block !== undefined && typeof body.block !== 'boolean')
-        return fail(400, 'invalid_block', 'block muss true oder false sein.');
+      const blockFields = ['block', 'block_sender', 'block_user',
+        'also_block'];
+      for (const f of blockFields)
+        if (body[f] !== undefined && typeof body[f] !== 'boolean')
+          return fail(400, 'invalid_block', 'block muss true oder false sein.');
+      // 95/4974: Auch schon geloeschte Voice meldbar (Absender
+      // loescht Beweis sonst vor der Meldung; Audio bleibt weg).
       const vrow = await env.DB.prepare(
         `SELECT sender_id FROM chatroom_voice_messages
-          WHERE id=? AND room_id=? AND deleted_at IS NULL`)
+          WHERE id=? AND room_id=?`)
         .bind(voiceId, roomId).first();
       if (!vrow || vrow.sender_id === me.id)
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      if (body.reported_user_id !== undefined &&
+          body.reported_user_id !== null &&
+          posInt(body.reported_user_id) !== vrow.sender_id)
+        return fail(400, 'invalid_user',
+          'Gemeldeter Nutzer passt nicht zur Sprachnachricht.');
       // 93/4772: derselbe Kern wie voice/:id/report (Audit Pflicht,
       // Duplikat mit echter ID, Zentral-Spiegel, Block-Audit).
       // Rate-Limit oben schon verbraucht, Body schon gelesen.
       return reportVoiceCore(env, me,
         { context: 'room', voiceId, senderId: vrow.sender_id, roomId },
         reason, details ? redactCoordinatesText(details) : null,
-        body.block === true);
+        blockFields.some(f => body[f] === true));
     }
     let messageId = null, reportedId = null;
     if (body.message_id !== undefined && body.message_id !== null) {

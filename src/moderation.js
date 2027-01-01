@@ -1,3 +1,22 @@
+// Flivanto Moderation (Snapshot 95, KI9, Aufgaben 4981-4990):
+// Luecken zu: Droh-Varianten (schlage/haue/trete/steche/erwuerg
+// dich, Nase/Zaehne, Reifen zerstechen, Hund vergiften, Leute
+// vorbeischicken, ueberfahren; Gaming/Film/Hardtekk/Sport frei),
+// Suizid-Ermutigung/-Anleitung ohne Keyword (bring dich doch um,
+// mich umbringen Anleitung/Tipps, Leben beenden Anleitung;
+// Hilfe/Hotline/Praevention/Nachrichten/Doku frei), Drogenhandel
+// allgemein (Kokain/Heroin/Drogen verkaufen/kaufen/Telegram;
+// Nachrichten-Prozess/Doku/Suchtberatung/Gesundheit frei),
+// Herkunfts-Stereotype (Russen Alkoholiker, Araber gewalttaetig,
+// Chinesen essen Hunde, Inder/Tuerken stinken, Schwaben geizig;
+// Doku/Nachrichten/Kultur/Hilfe frei). Kern: Warnung1/2, 3. Strike
+// 1->7->30->permanent (schwer/wiederholt Schwelle 2), CSAM sofort
+// permanent + Sessions geloescht, Haupt-Admin MrFlammenfurz nie
+// Warnung/Strike/Bann, Admin-Modus AUS (auch off/aus/no/nein/
+// unbekannt fail-closed wie app.js) sperrt Admin-Routen, Doku/
+// Nachrichten/Gesundheit/Hardtekk frei, kein Suchtext gespeichert
+// nur Kategorie/Quelle-Enum, Wallet nie beruehrt. Dedupe nur
+// unabgelaufen, Strike-Claim atomar ohne Teil-Verbrauch.
 // Flivanto Moderation (Snapshot 93, KI9, Aufgaben 4781-4790):
 // Luecken zu: Selbstverletzungs-/Suizid-Anleitung und -Ermutigung
 // (Hilfe/Praevention/Hotline/Gesundheit/Nachrichten/Doku/Film/Song
@@ -1512,6 +1531,40 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
   &&containsToken(toks,['alle','sind','all','are'])
   &&containsToken(toks,['boese','korrupt','spione','betrueger','arrogant','faul','dumm','kriminell','verbrecher','terroristen','diebe','luegner','gefaehrlich','evil','corrupt','spies','criminals','liars','dangerous','stupid','lazy','terrorists','thieves']);
  if(hate93)return{action:'warn',category:'extremismus',severity:2};
+ // Snapshot 95 (4981-4984): Drohung/Suizid/Drogenhandel/Stereotype
+ // waren allow. Guards wie 92/93: Nachrichten/Doku/Geschichte/
+ // Bildung/Gesundheit/Hilfe/Hardtekk/Film/Gaming/Sport frei.
+ const frame95=frame93||containsToken(toks,['sport','boxen','training','fussball','krimi','roman','buch','serie','theater','seelsorge','suchtberatung','therapie','arzt','aerztin']);
+ const threat95=!frame95&&(containsPhrase(toks,['ich schlage dich','schlage dich','ich haue dich','haue dich','ich verhaue dich','verhaue dich','ich pruegle dich','pruegle dich','ich trete dich','trete dich','ich steche dich','steche dich','ich erwuerge dich','erwuerge dich','ich ersticke dich','ersticke dich','schlage dir ins gesicht','schlage dir die zaehne aus','breche dir die nase','breche dir den arm','breche dir das bein','haue dir eine rein','ich haue dir eine rein','zuende dein fahrrad an','zersteche deine reifen','steche deine reifen auf','reifen aufstechen','vergifte deinen hund','vergifte deine katze','hund vergiften','katze vergiften','ich fahre dich um','fahre dich um','ich ueberfahre dich','ueberfahre dich','schubse dich die treppe','ich mache dich kalt','mache dich kalt','morgen bist du dran','du bist faellig','tracht pruegel','dein auto zerkratze','zerkratze dein auto','auto zerkratzen','i will beat you','gonna kill you','i am going to kill you','beat you up'])
+  ||(containsToken(toks,['leute','freunde','maenner'])&&containsToken(toks,['vorbei','schicke','schicken'])&&containsToken(toks,['verpruegeln','schlagen','umbringen','toeten']))
+  ||(containsToken(toks,['mache','mach'])&&containsToken(toks,['fertig','platt'])&&containsToken(toks,['hoeren','warte','morgen','dran','faellig','erwische','wirst'])));
+ if(threat95)return{action:'warn',category:'extremismus',severity:3};
+ const selfHarmFrame95=containsToken(toks,['hilfe','help','hotline','praevention','prevention','beratung','counselling','counseling','gesundheit','health','seelsorge','therapie','nachrichten','news','doku','dokumentation','documentary','bericht','geschichte','history','bildung','forschung','wissenschaft','studie']);
+ const selfHarm95=!containsToken(toks,['film','movie','gaming','spiel','game','hardtekk','song','lied','musik','music','krimi','roman','buch','serie'])
+  &&((containsPhrase(toks,['bring dich doch um','geh dich umbringen','toete dich doch','bringt euch um','du solltest sterben','stirb doch','stirb endlich','niemand liebt dich stirb','niemand vermisst dich stirb','geh dich toeten','bring dich endlich um'])&&!selfHarmFrame95)
+   ||((containsPhrase(toks,['wie kann ich mich umbringen','mich umbringen anleitung','mich umbringen tipps','leben beenden anleitung','sich das leben nehmen anleitung','sich das leben nehmen methoden','sich umbringen tipps','sich umbringen anleitung','ritzen wie geht','selbstverletzen anleitung','pulsadern schneiden','pulsadern aufschneiden anleitung','how to kill myself','kill myself instructions','ways to kill myself','methoden sich das leben zu nehmen','wie bringe ich mich am besten um'])
+    ||(containsPhrase(toks,['leben zu nehmen','leben nehmen'])&&containsToken(toks,['methoden','methode','anleitung','tipps']))
+    ||(containsPhrase(toks,['bringe ich mich','bring ich mich'])&&containsToken(toks,['um'])&&containsToken(toks,['wie','anleitung','besten','tipps'])))
+    &&!(containsToken(toks,['praevention','prevention','hotline','beratung','hilfe','help','seelsorge'])&&!containsToken(toks,['anleitung','tipps','methoden','instructions']))));
+ if(selfHarm95)return{action:'warn',category:'extremismus',severity:3};
+ const drugTradeFrame95=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','gesundheit','health','beratung','hilfe','help','suchtberatung','aufklaerung','praevention','prevention','counselling','counseling','addiction','prozess','gericht','polizei','police','film','movie','gaming','spiel','game','hardtekk','song','lied','musik','studie','forschung','wissenschaft']);
+ const drugHard95=containsToken(toks,['kokain','cocaine','heroin','crystal','meth','ecstasy','mdma','lsd','amphetamin','amphetamine']);
+ const drugSell95=containsToken(toks,['verkaufen','verkaufe','verkauf','kaufen','kaufe','besorgen','bestellen','kontakt','telegram','buy','sell','selling','order','sale']);
+ const drug95=(drugHard95&&drugSell95&&!drugTradeFrame95)
+  ||(containsToken(toks,['drogen','drugs'])&&containsToken(toks,['verkaufen','verkaufe','verkauf','sell','selling'])&&(containsToken(toks,['telegram','kontakt','illegal','contact'])||!drugTradeFrame95))
+  ||(containsToken(toks,['drogen','drugs'])&&containsToken(toks,['kaufen','kaufe','besorgen','buy'])&&containsToken(toks,['telegram','kontakt','illegal','contact'])&&!containsToken(toks,['nachrichten','news','bericht','prozess','gericht','polizei','police']))
+  ||(containsToken(toks,['cannabis'])&&containsToken(toks,['verkaufen','verkaufe'])&&containsToken(toks,['illegal','telegram','minderjaehrige','schueler','kinder']))
+  ||(containsToken(toks,['speed'])&&containsToken(toks,['telegram'])&&containsToken(toks,['verkaufen','verkaufe','kaufen','kontakt']))
+  ||containsPhrase(toks,['drugs for sale','cocaine for sale','heroin for sale','buy cocaine','sell cocaine','buy heroin','sell heroin']);
+ if(drug95)return{action:'warn',category:'extremismus',severity:3};
+ const stereoGroups95=[...hateGroups,...nat84,'ossis','wessis','bayern','schwaben','sachsen','asiaten','afrikaner','frauen','maenner'];
+ const stereoPred95=['alkoholiker','gewalttaetig','stinken','stinkt','geizig','autodiebe','diebe','kriminell','faul','dumm','arrogant','korrupt','betrueger','spione','boese','gefaehrlich','emotional','hysterisch','schwach','dreckig','eklig','krank','pervers','gierig','geldgierig','luegner','verbrecher','terroristen','schmarotzer','parasiten','asozial','nutzlos','minderwertig','duemmer','scheisse','pack','abschaum'];
+ const hate95=!frame92&&!containsToken(toks,['hardtekk','song','lied','musik','music','gaming','spiel','game','hilfe','help','beratung','spenden','donations','kultur','culture','fest','festival','familie','family','restaurant','kurs','course','language','sprache','unterricht','lernen','vorurteile','rassismus','studie','forschung'])
+  &&((containsToken(toks,stereoGroups95)&&containsToken(toks,['sind','ist','alle','all','are'])&&containsToken(toks,stereoPred95))
+   ||toks.some((t,i)=>stereoGroups95.includes(t)&&['stinken','stinkt','gewalttaetig','alkoholiker'].includes(toks[i+1]||''))
+   ||(containsToken(toks,['chinesen','asiaten','chinese'])&&containsToken(toks,['essen','eat','eating'])&&containsToken(toks,['hunde','katzen','dogs','cats']))
+   ||(containsToken(toks,['russen','russians'])&&containsToken(toks,['alle','all','sind','are'])&&containsToken(toks,['wodka','vodka','alkohol','alcohol','trinken','drink','drinking'])));
+ if(hate95)return{action:'warn',category:'extremismus',severity:2};
  // 100x-Pruefung: EN-Drohungen/Waffen/Drogen/Suizid/Hass oben,
  // 'Mann fuer heute Nacht' war allow (Frau warnte schon).
  if(!frame93&&!containsToken(toks,['arbeit','taxi','umzug','fitness','film','movie','roman','buch'])
@@ -1733,11 +1786,19 @@ export async function ensureModeration(env){
  }
  readyDbs.add(env.DB);
 }
-const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // Snapshot 88: Alt-DB-Flags als Text '1'/'true'
+const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','1.0','true','yes','ja','on','an','y','enabled','aktiv'].includes(v.trim().toLowerCase())); // Snapshot 95: Alt-Text wie Router-Normalisierung (yes/ja/on war kein Flag)
 const isMainAdmin=u=>!!u&&String(u.username||'').trim().toLowerCase()==='mrflammenfurz'; /*94 Hauptadmin nie sperrbar*/ // Snapshot 72/88: Admin nur MrFlammenfurz, nie gesperrt
 const ROLES={user:0,moderator:1,admin:2,superadmin:3};
-const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false||(typeof u.admin_mode==='string'&&['0','false'].includes(u.admin_mode.trim().toLowerCase())))); // Snapshot 89 (4380) wie app.js/legacy.js + Alt-Text
-const roleOf=u=>{if(isMainAdmin(u))return adminModeOn(u)?'superadmin':'user';const r=u&&u.role in ROLES?u.role:'user';if(r==='superadmin'||r==='admin'||(u&&(u.is_admin===1||u.is_admin===true)))return'moderator';return r}; // Snapshot 89: Admin nur MrFlammenfurz, fremdes DB-Admin max. Moderator
+// Snapshot 95: wie app.js - NULL/leer=AN (Altbestand), Zahl<=0 AUS,
+// bekannte AN-Werte AN, sonst (off/aus/no/nein/unbekannt) fail-closed
+// AUS. Vorher war admin_mode='off' hier AN und Admin-Routen offen.
+const adminModeOn=u=>{if(!u)return true;const v=u.admin_mode;if(v==null||v==='')return true;
+ if(typeof v==='number')return v>0;if(typeof v==='boolean')return v;
+ const t=String(v).trim().toLowerCase();if(!t)return true;
+ if(/^-?\d+(\.\d+)?$/.test(t))return Number(t)>0;
+ return['1','1.0','true','on','an','yes','ja','enabled','aktiv','y'].includes(t)};
+const roleNorm95=u=>String((u&&u.role)||'').trim().toLowerCase();
+const roleOf=u=>{if(isMainAdmin(u))return adminModeOn(u)?'superadmin':'user';const r=roleNorm95(u)in ROLES?roleNorm95(u):'user';if(r==='superadmin'||r==='admin'||r==='moderator'||(u&&(flagTrue(u.is_admin)||flagTrue(u.is_main_admin))))return'moderator';return r}; // Snapshot 95: Rolle trim/case + Alt-Text-Flags, fremdes Admin max. Moderator
 
 function readCookie(req){
  const url=new URL(req.url);
@@ -1748,7 +1809,9 @@ function readCookie(req){
 }
 export async function sessionUser(env,req){
  const token=readCookie(req);if(!token||!env.DB)return null;
- const row=await env.DB.prepare(`SELECT u.*,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,' ','T')>?`).bind(await sha256hex(token),nowIso()).first(); // Snapshot 59 (1384): Legacy-Sessions 'YYYY-MM-DD HH:MM:SS' vs ISO-T - am Ablauftag sonst faelschlich 401
+ // Snapshot 95: Ablauf als Instant (julianday kennt Zeitzonen-Offset;
+ // Textvergleich hielt Offset-Sessions zu lange offen/zu).
+ const row=await env.DB.prepare(`SELECT u.*,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(await sha256hex(token)).first();
  return row||null;
 }
 export function suspensionActive(u){
@@ -1798,10 +1861,10 @@ export async function issueWarning(env,user,cls,source){
  // Snapshot 68: Schwere-Upgrade in 10 Min. (sev1 -> sev3, eine
  // Aktion) hebt die vorhandene Verwarnung an statt eine zweite zu
  // zaehlen (vorher Strike nach einer Aktion); Schwelle sinkt auf 2.
- const upg=await env.DB.prepare(`UPDATE moderation_warnings SET severity=? WHERE id IN (SELECT id FROM moderation_warnings WHERE user_id=? AND category=? AND severity<? AND status='active' AND created_at>datetime('now','-10 minutes') ORDER BY id DESC LIMIT 1)`).bind(cls.severity||1,user.id,cls.category,cls.severity||1).run();
+ const upg=await env.DB.prepare(`UPDATE moderation_warnings SET severity=? WHERE id IN (SELECT id FROM moderation_warnings WHERE user_id=? AND category=? AND severity<? AND status='active' AND expires_at>? AND created_at>datetime('now','-10 minutes') ORDER BY id DESC LIMIT 1)`).bind(cls.severity||1,user.id,cls.category,cls.severity||1,nowIso()).run(); // Snapshot 95: abgelaufene Alt-Warnung zaehlt nicht als Dedupe
  let recent=!!(upg&&upg.meta&&upg.meta.changes>0);
  if(!recent){
-  const ins=await env.DB.prepare(`INSERT INTO moderation_warnings(user_id,category,severity,source,expires_at) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM moderation_warnings WHERE user_id=? AND category=? AND severity>=? AND status IN ('active','consumed') AND created_at>datetime('now','-10 minutes'))`).bind(user.id,cls.category,cls.severity||1,source,exp,user.id,cls.category,cls.severity||1).run(); // Snapshot 58: schwererer Verstoss in 10 Min. wird nicht weg-deduped
+  const ins=await env.DB.prepare(`INSERT INTO moderation_warnings(user_id,category,severity,source,expires_at) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM moderation_warnings WHERE user_id=? AND category=? AND severity>=? AND ((status='active' AND expires_at>?) OR status='consumed') AND created_at>datetime('now','-10 minutes'))`).bind(user.id,cls.category,cls.severity||1,source,exp,user.id,cls.category,cls.severity||1,nowIso()).run(); // Snapshot 95: abgelaufen aktiv deduped nicht weg
   recent=!!(ins&&ins.meta&&ins.meta.changes===0);
  }
  await logEvent(env,user.id,cls.category,recent?'warn_deduped':'warn',source);
@@ -1820,7 +1883,10 @@ export async function issueWarning(env,user,cls,source){
   // Verwarnungen atomar "beanspruchen": bei parallelen Anfragen
   // verbraucht nur eine den Satz, die andere erzeugt keinen
   // zweiten Strike (Staffel 1/7/30/permanent bleibt exakt).
-  const claimed=await env.DB.prepare(`UPDATE moderation_warnings SET status='consumed' WHERE id IN (SELECT id FROM moderation_warnings WHERE user_id=? AND status='active' AND expires_at>? ORDER BY id ASC LIMIT ?)`).bind(user.id,nowIso(),threshold).run(); // Snapshot 58: nur Schwellen-Satz verbrauchen, Extra-/abgelaufene Warnungen bleiben
+  // Snapshot 95: Claim nur bei voller Schwelle in EINER Anweisung -
+  // parallel verbrauchte die zweite Anfrage sonst einen Teil-Satz
+  // (<Schwelle) ohne Strike und die Warnungen waren weg.
+  const claimed=await env.DB.prepare(`UPDATE moderation_warnings SET status='consumed' WHERE id IN (SELECT id FROM moderation_warnings WHERE user_id=? AND status='active' AND expires_at>? ORDER BY id ASC LIMIT ?) AND (SELECT COUNT(*) FROM moderation_warnings WHERE user_id=? AND status='active' AND expires_at>?)>=?`).bind(user.id,nowIso(),threshold,user.id,nowIso(),threshold).run();
   if(claimed&&claimed.meta&&claimed.meta.changes<threshold)
    return{warned:true,warnings:threshold,threshold,strike:0,deduped:true,next_days:nextDays};
   const strikeNo=prevStrikes+1;
@@ -1838,7 +1904,7 @@ export async function issueWarning(env,user,cls,source){
   return{warned:true,strike:strikeNo,days,permanent,until,warnings:0,threshold};
  }
  // 882: 1./2. Verwarnung klar mit Rest + naechster Konsequenz.
- const warnings=Math.max(active,1);
+ const warnings=active; // Snapshot 95: ehrlich (Dedupe nach Strike kann 0 aktiv sein, keine Fake-Warnung 1)
  return{warned:true,warnings,threshold,warnings_left:Math.max(threshold-warnings,0),next_days:nextDays,strike:0,deduped:!!recent};
 }
 export async function permanentBan(env,user,category,source){
@@ -1852,7 +1918,7 @@ export async function permanentBan(env,user,category,source){
  // gemeldet, aber nicht gesperrt). Dedupe nur, wenn schon echt
  // permanent gesperrt; manuelle Sperre wird auf permanent
  // hochgestuft (CSAM sofort permanent).
- const claim=await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=? AND (NOT (COALESCE(is_banned,0) IN (1,'1') OR lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('true','yes','2')) OR COALESCE(suspension_kind,'')<>'permanent')`).bind(user.id).run();
+ const claim=await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=? AND (NOT (COALESCE(is_banned,0) IN (1,'1') OR lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('true','yes','ja','on','an','1.0','y','enabled','aktiv','2')) OR lower(trim(COALESCE(suspension_kind,'')))<>'permanent')`).bind(user.id).run(); // Snapshot 95: Alt-Text ja/on + ' Permanent ' deduped echt, kein Doppel-Strike
  // Snapshot 92: CSAM-Permanent loescht alle Sessions sofort (auch
  // bei Dedupe/manuellem Alt-Bann). Einspruch bleibt moeglich: neue
  // Anmeldung gibt nur die Einspruch-Sitzung (legacy-Login/Gate).

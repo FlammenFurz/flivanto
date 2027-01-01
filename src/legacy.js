@@ -1,3 +1,12 @@
+// Snapshot 95 (KI9, 4981-4990): Admin-Modus AUS auch als off/aus/
+// no/nein/unbekannt fail-closed wie app.js (war hier AN, Admin-
+// Routen offen), Haupt-Admin-Flags/Rolle Alt-Text (yes/ja/on/1.0,
+// ' Admin ') erkannt (nie gesperrt, Wallet-Floor), Session-Ablauf
+// als Instant (julianday/Offset), Admin-Bann setzt Grund/Art und
+// loescht Sessions, Entbannung widerruft Warnungen/Strikes/
+// Einspruch echt (nur wenn wirklich gesperrt), Meldungs-Bann auf
+// geloeschtes Ziel ehrlich 404 statt Fake-Erfolg. Wallet nie
+// gesenkt, kein Suchtext/Audio in Meldungen.
 // Legacy Live/Freunde/Posteingang/Dating API, übernommen aus der bisherigen Flivanto-API.
 // 100x/Pingelig (KI2-Fund): Live-Voice duration_ms bis 120000
 // wie Frontend/Kommentar-/Dating-Voice (vorher 60000 abgelehnt),
@@ -119,7 +128,7 @@ async function createSession(env,userId,request){
   const token=randomToken();
   await env.DB.prepare("INSERT INTO sessions (user_id,token_hash,expires_at,user_agent,last_seen_at) VALUES (?,?,datetime('now','+30 days'),?,CURRENT_TIMESTAMP)").bind(userId,await sha256(token),request?String(request.headers.get('user-agent')||'').slice(0,300):null).run();
   // Snapshot 72 (KI8): wie app.js - Abgelaufene weg, max. 100 Sessions (Multi-Device bleibt).
-  try{await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND replace(expires_at,'T',' ')<=datetime('now')").bind(userId).run();
+  try{await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND julianday(expires_at)<=julianday('now')").bind(userId).run();
   await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND id NOT IN (SELECT id FROM sessions WHERE user_id=? ORDER BY id DESC LIMIT 100)").bind(userId,userId).run();}catch(e){}
   return token;
 }
@@ -133,8 +142,8 @@ async function getSessionUser(request,env){
   // Snapshot 89: admin_mode aus der DB mitladen (fehlte in 88, darum
   // sperrte AUS Legacy-Admin-Routen nicht). Fehlende Spalte in Alt-DB
   // = NULL = Modus an (Standard), nie LocalStorage.
-  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}
-  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,NULL AS admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}catch(e2){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}catch(e3){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}}}
+  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}
+  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,NULL AS admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e2){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e3){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}}}
   if(!user)return null;
   if(!user.email_verified_at||user.deactivated_at)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run(); // Snapshot50: Gebannte behalten Sitzung nur fuer Einspruch, Gate blockiert Rest
   else{try{await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=datetime('now','-5 minutes'))").bind(tokenHash).run()}catch(e){}}
@@ -148,14 +157,21 @@ async function requireUser(request,env){
   if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
 }
-const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // Snapshot 90 (4487): wie moderation.js
+const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','1.0','true','yes','ja','on','an','y','enabled','aktiv'].includes(v.trim().toLowerCase())); // Snapshot 95: Alt-Text wie Router (yes/ja/on war kein Flag -> Haupt-Admin ungeschuetzt)
 // Snapshot 93: is_banned Alt-Text wie moderation.js suspensionActive:
 // '0'/'false'/''/'null'/NULL = frei, alles andere (1/'1'/'true'/2/
 // 'yes') = gesperrt (fail-closed). JS-truthy sperrte 'false' faelschlich.
 const bannedFlag=v=>v!=null&&!(v===0||v===false||(typeof v==='string'&&['','0','false','null'].includes(v.trim().toLowerCase())));
 const bannedSql=alias=>`lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) NOT IN ('','0','false','null')`;
-const flagSql=(alias,col)=>`lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT))) IN ('1','true')`;
-const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false||(typeof u.admin_mode==='string'&&['0','false'].includes(u.admin_mode.trim().toLowerCase())))); // Snapshot 88/90
+const flagSql=(alias,col)=>`lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT))) IN ('1','1.0','true','yes','ja','on','an','y','enabled','aktiv')`;
+// Snapshot 95: wie app.js - NULL/leer=AN, Zahl<=0 AUS, bekannte
+// AN-Werte AN, sonst (off/aus/no/nein/unbekannt) fail-closed AUS.
+const adminModeOn=u=>{if(!u)return true;const v=u.admin_mode;if(v==null||v==='')return true;
+ if(typeof v==='number')return v>0;if(typeof v==='boolean')return v;
+ const t=String(v).trim().toLowerCase();if(!t)return true;
+ if(/^-?\d+(\.\d+)?$/.test(t))return Number(t)>0;
+ return['1','1.0','true','on','an','yes','ja','enabled','aktiv','y'].includes(t)};
+const roleNorm95=u=>String((u&&u.role)||'').trim().toLowerCase();
 async function requireAdmin(request,env){
   // Admin nur mit Admin-Rang UND wie alle anderen: Session, E-Mail
   // bestaetigt, nicht gesperrt und Alter 18-120 nach Europe/Berlin
@@ -204,7 +220,7 @@ const MAIN_ADMIN_USERNAME='mrflammenfurz';
 // Einheitlich mit app.js/moderation.js (Snapshot 42): Haupt-Admin ist
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag ODER Admin-Rang).
 // Nur Flag zu pruefen liess einen Rang-Haupt-Admin am Wallet-Floor vorbei.
-const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.trim().toLowerCase()===MAIN_ADMIN_USERNAME&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||u.role==='admin'||u.role==='superadmin'); // Snapshot 72/90: Admin nur MrFlammenfurz, nie gesperrt
+const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.trim().toLowerCase()===MAIN_ADMIN_USERNAME&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||roleNorm95(u)==='admin'||roleNorm95(u)==='superadmin'); // Snapshot 95: Rolle trim/case + Alt-Flags, nie gesperrt
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
@@ -212,7 +228,7 @@ function effectiveRole(u){
   // kein LocalStorage. Admin nur Haupt-Admin MrFlammenfurz, andere
   // bekommen Admin nie: DB-'admin'/'superadmin'/is_admin=1 an fremdem
   // Konto zaehlt nicht, hoechstens Moderator per role='moderator'.
-  return u&&u.role==='moderator'?'moderator':'user';
+  return roleNorm95(u)==='moderator'?'moderator':'user'; // Snapshot 95: ' Moderator ' Alt-Text
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
 function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,admin_mode:isMainAdmin(u)?modeOn:false,capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
@@ -410,7 +426,7 @@ function eligibleTarget(alias='u',now=new Date()){
     throw new Error('eligibleTarget: ungueltiges Datumsfenster');
   // Snapshot 51+76: Haupt-Admin nie gesperrt/unsichtbar, Ausnahme
   // nur namensgebunden (fremdes Flag allein zaehlt nicht).
-  const mainAdmin=`(lower(${alias}.username)='mrflammenfurz' AND (${flagSql(alias,'is_main_admin')} OR ${flagSql(alias,'is_admin')} OR ${alias}.role IN ('admin','superadmin')))`; // Snapshot 93: Flags auch als Text 'true'
+  const mainAdmin=`(lower(trim(${alias}.username))='mrflammenfurz' AND (${flagSql(alias,'is_main_admin')} OR ${flagSql(alias,'is_admin')} OR lower(trim(COALESCE(${alias}.role,''))) IN ('admin','superadmin')))`; // Snapshot 95: Flags/Rolle Alt-Text
   return `${alias}.email_verified_at IS NOT NULL
   AND trim(CAST(${alias}.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
   AND (NOT (${bannedSql(alias)}) OR ${mainAdmin}) /* Snapshot 93: is_banned='false' ist frei, unbekannt fail-closed */
@@ -2849,7 +2865,7 @@ async function adminOverview(env,actor){
     (SELECT COALESCE(SUM(diamonds),0) FROM wallets) AS diamonds_total,
     (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS coins_total_excluding_main_admin,
     (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS diamonds_total_excluding_main_admin,
-    (SELECT COUNT(*) FROM sessions WHERE replace(expires_at,'T',' ')>datetime('now')) AS sessions_active,
+    (SELECT COUNT(*) FROM sessions WHERE julianday(expires_at)>julianday('now')) AS sessions_active,
     (SELECT COUNT(*) FROM users WHERE COALESCE(is_main_admin,0)=1 OR (lower(username)=? AND (is_admin=1 OR role IN ('admin','superadmin')))) AS main_admin_present`).bind(MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME).first();
   const stats={};
   for(const [k,v] of Object.entries(row||{}))stats[k]=Number(v||0);
@@ -3434,7 +3450,7 @@ async function handleSearchBuild(request,env,url,path){
  if(request.method==='GET'&&path==='me/sessions'){
   await ensureSessionsTable(env);
   const token=sessionToken(request);const currentHash=token?await sha256(token):'';
-  const rows=await env.DB.prepare(`SELECT id,created_at,expires_at,last_seen_at,user_agent,(token_hash=?) AS is_current FROM sessions WHERE user_id=? AND replace(expires_at,'T',' ')>datetime('now') ORDER BY is_current DESC,created_at DESC`).bind(currentHash,me.id).all();
+  const rows=await env.DB.prepare(`SELECT id,created_at,expires_at,last_seen_at,user_agent,(token_hash=?) AS is_current FROM sessions WHERE user_id=? AND julianday(expires_at)>julianday('now') ORDER BY is_current DESC,created_at DESC`).bind(currentHash,me.id).all();
   return json({ok:true,sessions:(rows.results||[]).map(s=>({id:s.id,device:deviceLabelFromUa(s.user_agent),created_at:s.created_at,last_seen_at:s.last_seen_at||s.created_at,expires_at:s.expires_at,is_current:!!s.is_current}))});
  }
  if(request.method==='POST'&&path==='me/sessions/revoke'){
@@ -6720,7 +6736,7 @@ async function handleApiRequest(context){
     if(auth.error)return auth.error;
     const admin=auth.user;
     const actorRole=effectiveRole(admin),actorRank=roleRank(actorRole);
-    await ensureAdminPanelSchema(env);
+    await ensureAdminPanelSchema(env);await ensureModeration(env); // Snapshot 95: Sperr-Spalten/Tabellen in Alt-DB sicher
     const audit=(action,targetId,details)=>adminAudit(env,admin,action,targetId,details);
 
     if(request.method==='GET'&&['admin/stats','admin/overview','admin/system'].includes(path)){
@@ -6763,7 +6779,7 @@ async function handleApiRequest(context){
         return json({ok:false,code:'admin_field_not_allowed',error:'Dieses Feld kann ein Admin nicht ändern. Die E-Mail-Bestätigung geht nur über den Bestätigungslink.'},400);
       const targetId=body.target_user_id??body.user_id; // Snapshot 73 (KI8): strikt, true ist nicht Nutzer 1
       const target=Number.isSafeInteger(targetId)&&targetId>0
-        ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_main_admin,is_banned FROM users WHERE id=?').bind(targetId).first():null;
+        ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_main_admin,is_banned,suspended_until,suspension_kind FROM users WHERE id=?').bind(targetId).first():null; // Snapshot 95: Sperr-Art fuer echte Entbannung
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
       let nextRole=targetRole;
@@ -6811,13 +6827,21 @@ async function handleApiRequest(context){
       // 89: toter Letzter-Superadmin-/Admin-Vergabe-Code entfernt (nur Haupt-Admin, oben geschuetzt).
       const stmts=[env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),role=?,is_admin=?,is_banned=COALESCE(?,is_banned) WHERE id=?')
         .bind(displayName,nextRole,nextRank>=2?1:0,isBanned,targetId)];
-      if(isBanned===1){stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId));stmts.push(...await revokeAccountArtifacts(env,targetId,false))}
-      // Snapshot 92: Entbannung muss die Sperre echt aufheben -
-      // sonst blieb suspended_until/suspension_kind aktiv und das
-      // Konto war trotz ok:true weiter gesperrt (Fake-Erfolg).
-      // Nur Haupt-Admin/Superadmin kommt hierher (requireAdmin),
-      // permanente Sperre hebt damit nur Superadmin auf.
-      if(isBanned===0){await ensureModeration(env);stmts.push(env.DB.prepare('UPDATE users SET suspended_until=NULL,suspension_kind=NULL,ban_reason=NULL WHERE id=?').bind(targetId))}
+      if(isBanned===1){await ensureModeration(env);
+        // Snapshot 95: manueller Bann mit Grund/Art (Moderation-
+        // Revoke erkennt manuell vs. permanent), Sessions weg.
+        stmts.push(env.DB.prepare("UPDATE users SET suspended_until=NULL,suspension_kind='manual',ban_reason='Manuelle Sperre (Admin)' WHERE id=?").bind(targetId));
+        stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId));stmts.push(...await revokeAccountArtifacts(env,targetId,false))}
+      // Snapshot 92/95: Entbannung hebt die Sperre echt auf und
+      // widerruft Warnungen/Strikes/offenen Einspruch wie
+      // moderation/revoke - sonst blieb Schwelle 2/Strike-Historie
+      // und der Einspruch fuer immer offen. Nur wenn wirklich
+      // gesperrt (is_banned=false bei freiem Konto loescht nichts).
+      if(isBanned===0&&(bannedFlag(target.is_banned)||target.suspended_until)){await ensureModeration(env);
+        stmts.push(env.DB.prepare('UPDATE users SET suspended_until=NULL,suspension_kind=NULL,ban_reason=NULL WHERE id=?').bind(targetId));
+        stmts.push(env.DB.prepare("UPDATE moderation_warnings SET status='revoked' WHERE user_id=? AND status IN ('active','consumed')").bind(targetId));
+        stmts.push(env.DB.prepare('UPDATE moderation_strikes SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL').bind(targetId));
+        stmts.push(env.DB.prepare("UPDATE moderation_appeals SET status='overturned',decided_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='open'").bind(targetId))}
       await env.DB.batch(stmts);
       await audit('update-user',targetId,{from_role:targetRole,to_role:nextRole,is_banned:isBanned,display_name_changed:!!displayName});
       return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?bannedFlag(target.is_banned):!!isBanned}});
@@ -6983,6 +7007,7 @@ async function handleApiRequest(context){
       if(!report)return json({ok:false,error:'Meldung nicht gefunden'},404);
       const targetId=report.reported_id;
       const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
+      if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404); // Snapshot 95: geloeschtes Ziel war Fake-Erfolg (Meldung actioned, nichts gesperrt)
       if((action==='ban'||action==='dating_suspend')&&isMainAdmin(target))
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
@@ -7004,8 +7029,9 @@ async function handleApiRequest(context){
           const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('','0','false','null')").first();
           if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht gesperrt werden'},400);
         }
+        await ensureModeration(env); // Snapshot 95: Grund/Art-Spalten sicher
         await env.DB.batch([
-          env.DB.prepare('UPDATE users SET is_banned=1 WHERE id=?').bind(targetId),
+          env.DB.prepare("UPDATE users SET is_banned=1,suspended_until=NULL,suspension_kind='manual',ban_reason='Manuelle Sperre (Meldung)' WHERE id=?").bind(targetId),
           env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId),
           ...await revokeAccountArtifacts(env,targetId,false)
         ]);

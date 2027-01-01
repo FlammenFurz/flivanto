@@ -53,6 +53,23 @@
 // Safe/Start-Stapel/Capture-Vertrag und Wuerfeln erst nach
 // Zugende erneut durchsimuliert ohne Befund.
 //
+// Snapshot 95 (KI4, Aufgaben 4931-4940): Alle 8 Spiele je 100x
+// Bot/Bot und 100x Mensch/Bot (normal, Spielerzahl 2-4 rotiert)
+// plus je 25x Bot/Bot leicht durchsimuliert (1800 Partien,
+// ueber 180000 Zuege, Invarianten/Geheimnis-Scan/Fehlerzug-Mutation/
+// Aktionen-Vertrag) ohne Befund ausser: Kniffel-roll ignorierte
+// held/kept-Muell (999/'x'/null) still, Skalar-Body ('dice=6'/
+// 42/true) wurde still {} und wuerfelte, werfender body.action-
+// Getter warf bei 'move' vor der Validierung, nicht enumerier-
+// bare Body-Felder umgingen die Override-Pruefung, isHost als
+// 'false'/1/{} beendete als Host, und takeoverSeat mit Muell-
+// Sitz ({}/[]/true) nahm still den ersten Bot-Platz. Alles
+// ehrlich abgelehnt bzw. strikt gelesen, Fehler ohne Mutation.
+// Mensch Safe/Start (alle 8 Felder), Mehrfach-Schlagen,
+// Packen/Werfen-last_move-Diff, Wuerfeln erst nach Zugende,
+// Bot-Platz-Uebernahme/Sitz->Bot mitten im Spiel (alle Spiele)
+// und 1496 Override-Faelle erneut geprueft.
+//
 // Snapshot 92 (KI4, Aufgaben 4631-4640): Zug-Bodies ehrlich
 // validiert (validateMoveBody): ignorierte Override-Felder
 // (Wuerfel/Punkte/Sieger/Richtigkeit/fremder Sitz), wider-
@@ -3800,7 +3817,10 @@ function validateMoveBody(st, action, body, fail) {
     }
     if (isKniffel(st)) {
       const normHeld = (v, indicesOk) => {
-        if (!Array.isArray(v)) return undefined;
+        // Snapshot 95 (KI4): Nicht-Array (999/'x'/null) war
+        // undefined = "nicht angegeben" und wurde beim Wuerfeln
+        // still ignoriert statt ehrlich abgelehnt.
+        if (!Array.isArray(v)) return null;
         if (v.length === KNIFFEL.dice
           && v.every((x) => typeof x === 'boolean' || x === 0 || x === 1)) {
           return v.map((x) => !!x);
@@ -3846,12 +3866,30 @@ function validateMoveBody(st, action, body, fail) {
 
 // awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
-  st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
-  if (!body || typeof body !== 'object') body = {}; // Snapshot 68: kein Throw bei null
-  if (!Array.isArray(awards)) awards = []; // Snapshot 73: kein Throw bei kaputtem awards
-  if (action === 'move' && typeof body?.action === 'string'
-    && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) action = body.action;
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
+  // Snapshot 95 (KI4): Host ist nur echtes true (Aufrufer liefern
+  // Boolean; 'false'/1/{} beendeten sonst als Host). Skalar-/
+  // Array-Body wird ehrlich abgelehnt statt still als {} zu
+  // wuerfeln, und der Body wird einmal als flache Kopie gelesen:
+  // werfende Getter/Proxies warfen sonst vor validateMoveBody
+  // (body.action bei 'move') bzw. erst im Spiel-Zweig, und nicht
+  // enumerierbare Felder umgingen die Override-Pruefung. Alles
+  // vor normalizeState, damit ein solcher Fehlerzug den Zustand
+  // gar nicht erst anfasst.
+  isHost = isHost === true;
+  if (body == null) body = {}; // Snapshot 68: kein Throw bei null
+  if (typeof body !== 'object' || Array.isArray(body)) {
+    return fail('Ungültiger Spielzug (Body muss ein Objekt sein). '
+      + 'Es wurde nichts geändert.', 400, 'unsupported_field');
+  }
+  try { body = { ...body }; } catch {
+    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+      400, 'invalid_move');
+  }
+  st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
+  if (!Array.isArray(awards)) awards = []; // Snapshot 73: kein Throw bei kaputtem awards
+  if (action === 'move' && typeof body.action === 'string'
+    && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) action = body.action;
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
   const bodyError = validateMoveBody(st, action, body, fail); // Snapshot 92
   if (bodyError) return bodyError;
@@ -4804,6 +4842,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
 
 // Erlaubte Aktionen fuer einen Sitz (Frontend-Knoepfe, body = Vorgaben).
 export function gameActions(st, seat, isHost) {
+  isHost = isHost === true; // Snapshot 95 (KI4): s. gamePlay
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   const A = (id, label, body) => ({ id, label, ...(body ? { body } : {}) });
   const finish = isHost && !st.game_over ? [A('finish', '🏁 Spiel beenden (Gewinner nach Punkten)')] : [];
@@ -5928,8 +5967,13 @@ export function takeoverSeat(st, seat, user) {
   } catch { return null; }
   if (userId == null) return null;
   if (!isActive(st) || st.game_over) return null;
-  const target = seatKey(seat)
-    ? st.players.find((x) => x.seat === seatKey(seat))
+  // Snapshot 95 (KI4): Nur fehlender Sitz (null/undefined/'')
+  // heisst "irgendein Bot-Platz"; Muell-Sitz ({}/[]/true) nahm
+  // sonst still den ersten Bot (seatKey null = Fallback).
+  const key = seatKey(seat);
+  if (seat != null && seat !== '' && !key) return null;
+  const target = key
+    ? st.players.find((x) => x.seat === key)
     : st.players.find((x) => x.is_ai && !x.left);
   if (!target || !target.is_ai || target.left) return null;
   // Snapshot 69 (KI4): user_id 5 und '5' sind derselbe Mensch.
