@@ -1150,7 +1150,15 @@
          'moderation', 'support', 'supporter', 'supporterin',
          'staff', 'official', 'officials', 'offiziell',
          'verified', 'verifiziert', 'adminteam', 'supportteam',
-         'moderatorteam', 'flivanto'].indexOf(compactLabel) >= 0) {
+         'moderatorteam', 'flivanto'].indexOf(compactLabel) >= 0 ||
+        /* 119/7345: Owner/Inhaber/Gruender/Chef/CEO taeuschen
+           Betreiber vor (Admin versteckt, kein Badge) und ein
+           reines Schild-/Kronen-/Haken-Zeichen ist ein Badge,
+           kein Name. 'Chefkoch'/'Ownerin des Herzens' mit
+           weiterem Text bleibt ehrliches Label. */
+        /(^|[^a-zäöüß])(owner|inhaber(in)?|gruender(in)?|gründer(in)?|founder|ceo)([^a-zäöüß]|$)/i.test(checkLabel) ||
+        /flivanto(chef|owner|inhaber|gruender|founder)|(chef|owner|inhaber|gruender|founder)flivanto/.test(compactLabel) ||
+        /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)+$/.test(label.replace(/\s/g, ''))) {
       label = '';
     }
     return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
@@ -3944,33 +3952,37 @@
       return /^(basis|basic|free|gratis)$/.test(x);
     });
     if (tierPrem && tierBasis) return false;
-    var cat = normField(i.category) || normField(i.category_id);
-    var id = (strVal(i.id) || strVal(i.item_id) ||
-      strVal(i.itemId) || strVal(i.sku) || strVal(i.slug))
-      .trim().toLowerCase();
+    /* 119/7344: category_id/sku/slug zaehlen auch NEBEN
+       category/id (nicht nur als Fallback) - sonst war ein
+       Premium-Extra als Basis/Gratis etikettiert. */
+    var cats = [i.category, i.category_id].map(normField)
+      .filter(Boolean);
+    var ids = [i.id, i.item_id, i.itemId, i.sku, i.slug]
+      .map(function (v) { return strVal(v).trim().toLowerCase(); })
+      .filter(Boolean);
     var tok0 = function (v) {
       return !/(^|[_\-+])(not|no|non)[_-]premium/.test(v) &&
         /(^|[_\-+\s])premium([_\-+\s]|\d|$)/.test(v);
     };
-    var named = tierPrem || tok0(cat) || tok0(id);
+    var named = tierPrem || cats.some(tok0) || ids.some(tok0);
+    var flagOn = flagTrue(i.premium) || flagTrue(i.is_premium) ||
+      flagTrue(i.premium_active);
     /* 118/7252: Basis-Tier + Premium-ID/Kategorie ist
        Widerspruch (110/6455) - nie Premium raten. */
-    if (tierBasis && named) return false;
+    /* 119/7344: Basis-Tier + Premium-Flag ist ebenso
+       Widerspruch, Premium-Aus neben Premium-An auch -
+       nie Premium raten, Basis bleibt gratis. */
+    if (tierBasis && (named || flagOn)) return false;
     var flagOff = [i.premium, i.is_premium, i.premium_active]
       .some(function (x) {
         return x === false || x === 0 ||
           (typeof x === 'string' &&
            /^(false|0|off|aus|no|nein|inactive|expired)$/i.test(x.trim()));
       });
-    if (flagOff && named) return false;
-    if (flagTrue(i.premium) || flagTrue(i.is_premium) ||
-        flagTrue(i.premium_active)) return true;
+    if (flagOff && (named || flagOn)) return false;
+    if (flagOn) return true;
     if (tierPrem) return true;
-    var tok = function (v) {
-      return !/(^|[_\-+])(not|no|non)[_-]premium/.test(v) &&
-        /(^|[_\-+\s])premium([_\-+\s]|\d|$)/.test(v);
-    };
-    return tok(cat) || tok(id);
+    return cats.some(tok0) || ids.some(tok0);
   }
   /* 110/6454: purchasable auch 'true'/'1'/1.0, Widerspruch
      mit buyable/is_purchasable = nicht kaufbar. */
@@ -4147,22 +4159,32 @@
     /* 108/6253: nur spendable_/exchangeable_ da = voller Stand
        (kein Schutz/Floor, alles bis 0). Steht der echte Stand
        daneben, gewinnt er oben - ein niedrigeres Split-Feld
-       senkt nie. Widerspruch der beiden = unbekannt. */
-    var alt = null, altBad = false;
+       senkt nie.
+       119/7341: auch Suffix-Formen (coins_available,
+       coins_spendable, free_coins) sind derselbe Stand, sonst
+       war die Wallet trotz Guthaben unbenutzbar. Mehrere
+       Split-Felder mit verschiedenen Werten vergiften nichts:
+       der groesste ist der benutzbare Stand (alles bis 0),
+       ein kaputtes Split-Feld neben einem gesunden ebenso
+       wenig (wie 118/7251 beim Gesamtstand). */
+    var alt = null;
+    var sing = cur === 'coins' ? 'coin' : 'diamond';
+    var cap = cur === 'coins' ? 'Coins' : 'Diamonds';
     ['spendable_' + cur, 'exchangeable_' + cur,
-     'spendable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
-     'exchangeable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
+     'spendable' + cap, 'exchangeable' + cap,
      'usable_' + cur, 'available_' + cur,
-     'usable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
-     'available' + (cur === 'coins' ? 'Coins' : 'Diamonds')]
+     'usable' + cap, 'available' + cap,
+     cur + '_available', cur + '_spendable',
+     cur + '_usable', cur + '_exchangeable',
+     sing + '_available', 'free_' + cur, 'unlocked_' + cur,
+     'available_balance_' + cur, 'spendable_balance_' + cur]
       .forEach(
       function (f) {
         if (!(f in w) || w[f] === undefined || w[f] === null) return;
         var n = balVal(w[f], cur);
-        if (n == null || (alt != null && n !== alt)) altBad = true;
-        else alt = n;
+        if (n != null && (alt == null || n > alt)) alt = n;
       });
-    return altBad ? null : alt;
+    return alt;
   }
   function normWallet(w) {
     if (!walletObj(w)) return w;
@@ -4738,7 +4760,12 @@
          Safari-Hinweis oben bleibt. */
       (/iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
         (navigator.platform === 'MacIntel' &&
-         navigator.maxTouchPoints > 1) ? '' :
+         navigator.maxTouchPoints > 1) ||
+        /* 119/7346: iOS auch per userAgentData erkennen,
+           APK-Knopf bleibt auf iPhone/iPad weg. */
+        /iOS|iPhone|iPad/i.test(
+          (navigator.userAgentData &&
+           navigator.userAgentData.platform) || '') ? '' :
       '<div class="flv-row"><a class="flv-btn alt" ' +
       'href="https://flivanto.pages.dev/flivanto.apk" ' +
       'download="flivanto.apk" ' +
@@ -5367,9 +5394,16 @@
         var can = shopUsable(b.getAttribute('data-cur'));
         if (!isFinite(price) || can == null) return;
         var off = price > can; /* Preis = Stand geht, Rest 0 */
-        b.disabled = off || shopState.buying;
-        if (off) b.setAttribute('title', 'Nicht genug Guthaben');
-        else b.removeAttribute('title');
+        /* 119/7348: nur bei echter Aenderung anfassen, sonst
+           mutiert jeder 45-s-Tick alle Kauf-Knoepfe. */
+        var wantDis = off || shopState.buying;
+        if (b.disabled !== wantDis) b.disabled = wantDis;
+        if (off && b.getAttribute('title') !==
+            'Nicht genug Guthaben') {
+          b.setAttribute('title', 'Nicht genug Guthaben');
+        } else if (!off && b.hasAttribute('title')) {
+          b.removeAttribute('title');
+        }
       });
     document.querySelectorAll('.flv-shop-item')
       .forEach(function (item) {
@@ -9121,6 +9155,61 @@
       });
     });
   }
+  /* 119/7343: Freunde einladen ist wegmachbar und bleibt
+     weg - pro Konto in localStorage gemerkt, nicht nur bis
+     zum naechsten Reiterwechsel/Neuladen. Ohne bekanntes
+     Konto wird die Karte gar nicht erst gezeigt, damit das
+     Wegmachen nie ein fremdes Konto auf dem Geraet trifft.
+     Einladung teilt nur die echte Adresse (keine eigene
+     Domain), wie Profil teilen (114/6859). */
+  function inviteKey() {
+    var k = ownKey();
+    return k ? 'flv-invite-dismissed:' + k : '';
+  }
+  function inviteCardHtml() {
+    var k = inviteKey();
+    if (!k) return '';
+    try {
+      if (localStorage.getItem(k) === '1') return '';
+    } catch (e) {}
+    return '<div class="flv-card" id="flv-invite-card">' +
+      '<b>👥 Freunde einladen</b>' +
+      '<p class="flv-note">Lade Freunde zu Flivanto ein: ' +
+      'flivanto.pages.dev – eine eigene Domain gibt es noch ' +
+      'nicht, nur diese Adresse ist echt.</p>' +
+      '<div class="flv-row">' +
+      '<button type="button" class="flv-btn sm" ' +
+      'id="flv-invite-btn">Freunde einladen</button>' +
+      '<button type="button" class="flv-btn sm alt" ' +
+      'id="flv-invite-dismiss" aria-label="Einladung ' +
+      'wegmachen" title="Wegmachen">✕ Wegmachen</button>' +
+      '</div></div>';
+  }
+  function bindInviteCard(el) {
+    var card = el.querySelector('#flv-invite-card');
+    if (!card) return;
+    var dis = card.querySelector('#flv-invite-dismiss');
+    if (dis) dis.addEventListener('click', function () {
+      try { localStorage.setItem(inviteKey(), '1'); }
+      catch (e) {}
+      card.remove(); /* bleibt weg: inviteCardHtml prueft es */
+    });
+    var btn = card.querySelector('#flv-invite-btn');
+    if (btn) btn.addEventListener('click', function () {
+      var shareUrl = 'https://flivanto.pages.dev/';
+      var uname = strVal(state.me && state.me.username).trim();
+      var text = 'Komm zu Flivanto 🔥 ' +
+        (uname ? 'Ich bin @' + uname + ' dort. ' : '') + shareUrl;
+      if (navigator.share) {
+        navigator.share({ title: 'Flivanto', text: text,
+          url: shareUrl }).catch(function () {});
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(text)
+          .then(function () { toast('Einladungs-Link kopiert.'); })
+          .catch(function () { toast(text); });
+      } else toast(text);
+    });
+  }
   function loadFriends() {
     var el = $('#flv-view-friends'); loading(el);
     api('/friends').then(function (r) {
@@ -9165,6 +9254,7 @@
         });
       });
       el.innerHTML =
+        inviteCardHtml() + /* 119/7343 wegmachbar, bleibt weg */
         '<p class="flv-note" style="margin-top:14px">👥 Freunde seid ihr, wenn ihr euch gegenseitig folgt.</p>' +
         '<input class="flv-search" id="flv-f-search" type="search" placeholder="🔎 Leute suchen …" autocomplete="off">' +
         '<div id="flv-f-results"></div>' +
@@ -9191,6 +9281,7 @@
         });
       });
       navPrune();
+      bindInviteCard(el); /* 119/7343 */
       bindFollow(el);
       var input = $('#flv-f-search'), timer = null, searchSeq = 0;
       input.addEventListener('input', function () {
@@ -9615,10 +9706,36 @@
               if (!echoOk(rv) || !Array.isArray(rv.voice_messages)) return;
               var freshV = arrOf(rv.voice_messages).filter(function (m) {
                 return validId(m.id) && !knownVoice[intVal(m.id)]; });
-              var busyVoice = $('#flv-voice-preview', el);
-              if (freshV.length && !(busyVoice && !busyVoice.hidden) &&
-                  !($('#flv-voice-timer', el) &&
-                    !$('#flv-voice-timer', el).hidden)) loadChat(el, conv);
+              /* 119/7348: Auto-Live ohne Flackern - neue
+                 Sprachnachrichten nur in place anhaengen statt
+                 loadChat-Neuaufbau (der stoppte laufende
+                 Wiedergabe, warf Scroll/Recorder-Stand weg und
+                 sprang ans Ende). Aufnahme/Vorschau bleibt
+                 unberuehrt, bekannte IDs werden gemerkt, damit
+                 nichts doppelt erscheint. */
+              if (freshV.length) {
+                var listEl = $('#flv-chat-list', el);
+                if (listEl) {
+                  var emptyEl = listEl.querySelector('.flv-empty');
+                  if (emptyEl) emptyEl.remove();
+                  var nearBottom = window.innerHeight +
+                    window.scrollY >=
+                    document.body.scrollHeight - 160;
+                  listEl.insertAdjacentHTML('beforeend',
+                    freshV.map(voiceMsgHtml).join(''));
+                  freshV.forEach(function (m) {
+                    knownVoice[intVal(m.id)] = true;
+                  });
+                  bindVoiceRecorder(el, conv, function () {
+                    loadChat(el, conv);
+                  });
+                  if (nearBottom) {
+                    window.scrollTo(0,
+                      document.body.scrollHeight);
+                  }
+                  markRead();
+                }
+              }
             }).catch(function () {});
         }, 5000);
         var olderBtn = $('#flv-chat-older');
@@ -10372,7 +10489,7 @@
          'Bug im Wallet' bei Wallet, APK-Frage nirgends). */
       [/support|bug|fehler melden|fehlerbericht|fehler report|meldung.*(status|schreiben|senden)/, 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
         { label: '👤 Profil / Support öffnen', view: 'profile' }],
-      [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ios|safari|home-bildschirm|domain|flivanto\.(de|com|app)|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht, flivanto.de/.com/.app gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
+      [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ios|safari|home-bildschirm|domain|flivanto\.(de|com|app|io|net|org|eu|info|online|site|xyz|me|gg)|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht, flivanto.de/.com/.app gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
@@ -10387,6 +10504,7 @@
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
+      [/freunde einladen|einladung.*(weg|ausblend|entfern)|einladen.*weg/, 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 */
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
