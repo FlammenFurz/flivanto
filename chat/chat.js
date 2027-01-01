@@ -1,4 +1,19 @@
-/* Snapshot 93 / KI5 (4741–4750) – Voice-only weiter gehaertet:
+/* Snapshot 95 / KI5 (4941–4950) – Admin-Voice + Voice-only:
+   4941 Admin (is_admin, Admin-Modus an) darf in der Moderations-
+   Ansicht aufnehmen/senden: Button aktiv, Beitritt wird vor der
+   Aufnahme serverbestaetigt nachgeholt (Backend-Voice braucht
+   Mitgliedschaft), Voice-Liste auch fuer Moderation geladen,
+   privater Raum fuer Admin direkt Beitreten statt Anfrage.
+   Nicht-Admin-Moderation bleibt sendegesperrt, Bann bleibt zu.
+   4942 Vorschau waehrend Senden nicht verwerfbar, client_msg_id-
+   Echo muss passen. 4943 api-Timeout deckt Body-Lesen ab.
+   4944/4945 Koordinaten nie: mehr Formen redigiert (auch Alt-
+   Text), Raum-/Dating-Eingaben mit Koordinaten abgelehnt.
+   4946 Kein aria-live-Spam (Timer/Liste/Verlauf). 4947 Laufende
+   Voice + Fokus ueberleben Re-Render. 4948 Block entfernt auch
+   Premium-Likes-Zeile. 4949 Create-/Aktivitaet-Echo geprueft.
+   4950 Tests. Wallet unberuehrt, nichts veroeffentlicht.
+   Vorher Snapshot 93 / KI5 (4741–4750) – Voice-only weiter gehaertet:
    4741 Recorder-Fehler/Track-Ende/kein Audio-Track verwirft ehrlich,
    4742 Hintergrund stoppt Aufnahme in Vorschau, pagehide/Tabwechsel
    Mikrofon+Vorschau weg, 4743 Premium-Likes Zaehler/Profile konsistent
@@ -671,11 +686,15 @@
          destination= …) auch mit nur 2 Dezimalstellen (~1 km)
          ist eine Koordinate; ein nacktes Zahlenpaar im Text
          (Größe/Gewicht) bleibt dagegen stehen. */
-      .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
+      .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*|\b(?:q|query|ll|center|destination|origin|coords?|location|place)=\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
       .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
       .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
       .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
-      .replace(/-?\d{1,3}[.,]\d{4,}\s+-?\d{1,3}[.,]\d{4,}/g, '[Standort entfernt]')
+      .replace(/-?\d{1,3}[.,]\d{3,}\s+-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
+      /* 4944: DMS auch ohne Himmelsrichtung + what3words-artige
+         Drei-Wort-Adresse (///wort.wort.wort) sind genaue Orte. */
+      .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g, '[Standort entfernt]')
+      .replace(/\/{3}[\p{L}]+\.[\p{L}]+\.[\p{L}]+/gu, '[Standort entfernt]')
       .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
       .replace(/\b\d{1,3}[.,]\d{3,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
   }
@@ -697,7 +716,8 @@
      Overrides/Steuerzeichen anzeigen – Zeilenumbrüche bleiben,
      Spoofing über unsichtbare Zeichen geht nicht. */
   function cleanMessageText(v) {
-    return str(v).replace(
+    /* 4944: Koordinaten nie zeigen – auch nicht im Alt-Text. */
+    return redactCoordinates(str(v)).replace(
       /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,
       '');
   }
@@ -897,6 +917,21 @@
   /* Globaler Admin (Backend: Ersteller ODER Admin darf Zugang/Sicht-
      barkeit/Löschen/Raum-Mod; globaler Moderator allein darf das nicht). */
   function isAdmin() { return !!state.isAdminGlobal; }
+  /* 4941: Admin (me.is_admin = effektive Rolle, Admin-Modus an)
+     darf auch in der Moderations-Ansicht Voice senden – die
+     Moderations-Ansicht allein sperrt ihn nicht. Globale
+     Moderation ohne Admin bleibt sendegesperrt, Raum-Bann zu.
+     Backend-Voice braucht Mitgliedschaft: Beitritt wird vor
+     der Aufnahme serverbestaetigt nachgeholt (s. u.). */
+  function roomVoiceGateOpen(room) {
+    /* Haupt-Admin (Admin-Modus an) sendet auch in Moderations-
+       Ansicht ohne Mitgliedschaft und trotz Raum-Bann (Backend
+       can_send_voice); alle anderen brauchen Mitgliedschaft. */
+    return !!(room && (state.isAdminGlobal ||
+      isTrue(room.can_send_voice) ||
+      (!isTrue(room.room_banned) &&
+       (isTrue(room.joined) || isTrue(room.is_creator)))));
+  }
   /* Wie Backend canManageAccess: Ersteller, Raum-Mod oder Admin
      (globaler Moderator allein verwaltet keinen Zugang). */
   function canManageAccess() {
@@ -950,17 +985,27 @@
     opts = opts || {};
     /* Haengende Anfrage darf Buttons/Polling nicht ewig sperren. */
     var ctrl = window.AbortController ? new AbortController() : null;
+    /* 4943: Timeout erst nach dem Body-Lesen loeschen – Header
+       allein beenden eine haengende Antwort nicht (Busy haengt). */
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 30000) : null;
     function clearTimer() { if (timer) clearTimeout(timer); }
+    var bodyText;
+    try {
+      bodyText = opts.body ? JSON.stringify(opts.body) : undefined;
+    } catch (e) {
+      clearTimer();
+      return Promise.reject(new Error(
+        'Die Angaben konnten nicht gesendet werden. Bitte versuche es erneut.'));
+    }
     return fetch(API + path, {
       method: opts.method || 'GET', credentials: 'same-origin',
       signal: ctrl ? ctrl.signal : undefined,
       headers: Object.assign({ 'x-flivanto-csrf': '1' },
         opts.body ? { 'Content-Type': 'application/json' } : {}),
-      body: opts.body ? JSON.stringify(opts.body) : undefined
+      body: bodyText
     }).then(function (r) {
-      clearTimer();
       return r.text().then(function (txt) {
+        clearTimer();
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { /* kein JSON */ }
         /* 4141: Nur echtes ok:true ist Erfolg – HTTP 200 mit
@@ -974,7 +1019,7 @@
           throw err;
         }
         return data;
-      });
+      }, function (e) { clearTimer(); throw e; });
     }, function (e) {
       clearTimer();
       if (e && e.name === 'AbortError') {
@@ -1808,6 +1853,10 @@
       } else if (room.my_invite) {
         roomBtn('Einladung annehmen', 'primary', function (b) { acceptInvite(room, b); });
         roomBtn('Ablehnen', 'ghost', function (b) { declineInvite(room, b); });
+      } else if (room.is_private && state.isAdminGlobal) {
+        /* 4941: Admin braucht keine Beitrittsanfrage (Backend
+           laesst Admin/Mod in private Raeume) – direkt beitreten. */
+        roomBtn('Beitreten (Admin)', 'primary', function (b) { joinRoom(room, b); });
       } else if (room.is_private && room.my_join_request) {
         roomBtn('Anfrage zurückziehen', 'ghost', function (b) { withdrawRequest(room, b); });
       } else if (room.is_private) {
@@ -1823,7 +1872,8 @@
       }
       /* Globale Moderation/Admin darf jeden Raum zur Moderation
          öffnen, ohne beitreten zu müssen (Backend canModerate;
-         Senden bleibt fuer Nicht-Teilnehmer gesperrt). */
+         4941: Admin darf darin Voice senden, reine Moderation
+         bleibt als Nicht-Teilnehmer sendegesperrt). */
       if (state.canModerateGlobal && !room.joined && !room.my_invite) {
         roomBtn('🛡️ Moderation', 'primary', function () { openRoom(room); });
       }
@@ -2616,7 +2666,11 @@
        (joined bekannt false = Moderations-/Vorschau-Ansicht: kein
        Call, ehrlicher Hinweis an der Voice-Leiste). Fehler der
        Voice-Liste löscht den Verlauf nicht, wird aber gezeigt. */
-    var voicePromise = (state.room && state.room.joined === false)
+    /* 4941: Voice-Liste auch in der Moderations-Ansicht laden
+       (Backend: Mitglieder + canModerate) – sonst sah der Admin
+       in 'Allgemein' keine Sprachnachrichten. */
+    var voicePromise = (state.room && state.room.joined === false &&
+        !state.canModerateGlobal && !state.isAdminGlobal)
       ? Promise.resolve({ voiceSkipped: true })
       : api(base + '/voice').then(function (vd) {
           var list = vd && (Array.isArray(vd.voice_messages)
@@ -2902,6 +2956,7 @@
     var wasNear = (!keepPos && forceScroll) || state.nearBottom || isNearBottom();
     var prevCount = els.messages.querySelectorAll('.flvc-msg-row').length;
     var prevHeight = els.messages.scrollHeight, prevTop = els.messages.scrollTop;
+    var savedPlayback = captureVoicePlayback(els.messages); /* 4947 */
     els.messages.replaceChildren();
     if (state.hasMoreOlder &&
         (state.messages.length || state.oldestFetchedId != null)) {
@@ -3068,6 +3123,7 @@
     } else if (grew && !forceScroll) {
       els.jump.hidden = false;   // nicht wegscrollen, nur Hinweis zeigen
     }
+    restoreVoicePlayback(els.messages, savedPlayback); /* 4947 */
   }
 
   function memberRole(userId) {
@@ -3391,6 +3447,14 @@
       $('flvc-create-name').focus();
       return;
     }
+    /* 4945: Genaue Koordinaten nie in oeffentlichem Raumname/
+       Beschreibung – ehrlich ablehnen statt speichern/zeigen. */
+    if (hasCoordinates(name) || hasCoordinates(desc)) {
+      errBox.textContent = 'Bitte keine genauen Koordinaten oder Standort-Links in Name/Beschreibung. Eine Stadt reicht.';
+      errBox.hidden = false;
+      $('flvc-create-name').focus();
+      return;
+    }
     errBox.hidden = true;
     var createSheetToken = state.sheetSeq;
     var createKey = null; /* auch im Fehlerpfad unten sichtbar */
@@ -3413,8 +3477,15 @@
                 max_members: maxMembers != null ? maxMembers : 200,
                 client_room_id: clientRoomId } })
         .then(function (data) {
-          delete state.pendingCreateRooms[createKey];
           var room = data.room || {};
+          /* 4949: Gelieferte client_room_id muss dieser Entwurf
+             sein – sonst kein fremder Raum als 'erstellt' offen. */
+          if ((data.client_room_id != null &&
+               String(data.client_room_id) !== String(clientRoomId)) ||
+              (room.client_room_id != null &&
+               String(room.client_room_id) !== String(clientRoomId)))
+            throw actionMismatchError();
+          delete state.pendingCreateRooms[createKey];
           room.joined = true;
           if ($('flvc-create-name').value.trim() === name) $('flvc-create-name').value = '';
           if ($('flvc-create-desc').value.trim() === desc) $('flvc-create-desc').value = '';
@@ -6353,14 +6424,15 @@
           yes.addEventListener('click', function () {
             /* 4643: Erst Server-Erfolg entfernt die Zeile. */
             swipeCard(c, true, false, yes).then(function (ok) {
-              if (ok) row.remove();
+              /* 4948: Blockierte Person bleibt in keiner Likes-Zeile. */
+              if (ok || blockedIdSet()[String(c.id)]) row.remove();
             }); });
           var no = el('button', 'flvc-btn ghost', '✕');
           no.type = 'button';
           no.setAttribute('aria-label', nameOf(c) + ' überspringen');
           no.addEventListener('click', function () {
             swipeCard(c, false, false, no).then(function (ok) {
-              if (ok) row.remove();
+              if (ok || blockedIdSet()[String(c.id)]) row.remove();
             }); });
           row.appendChild(yes); row.appendChild(no);
           list.appendChild(row);
@@ -6887,6 +6959,12 @@
     if (ageMin == null || ageMax == null || ageMin % 1 !== 0 || ageMax % 1 !== 0 ||
         ageMin < 18 || ageMax > 120 || ageMax < ageMin) {
       return fail('Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis).', 'flvc-dp-age-min');
+    }
+    /* 4945: Keine genauen Koordinaten in Bio/Interessen/Suche –
+       Swipe-Leute sehen nur Stadt + grobe Entfernung. */
+    if (hasCoordinates(bio) || hasCoordinates(interests) ||
+        hasCoordinates(looking)) {
+      return fail('Bitte keine genauen Koordinaten oder Standort-Links im Dating-Profil. Andere sehen nur deine Stadt und grobe Entfernung.', 'flvc-dp-bio');
     }
     if (visible && !showCity) {
       return fail('Für aktives Dating musst du „Stadt anzeigen“ einschalten.', 'flvc-dp-show-city');
@@ -7623,7 +7701,11 @@
       mark.addEventListener('click', function () {
         withBusy('activity-read', mark, '…', function () {
           return api('/me/activity/read', { method: 'POST', body: {} })
-            .then(function () {
+            .then(function (data) {
+              /* 4949: Gelieferter Ungelesen-Stand muss 0 sein –
+                 sonst keine falsche 0-Badge als Erfolg. */
+              if (data && data.unread != null && count(data.unread) !== 0)
+                throw actionMismatchError();
               /* Server hat bestaetigt: Badge sofort ehrlich auf 0,
                  auch wenn das Neuladen danach fehlschlaegt. */
               state.activityUnread = 0; state.activityBadgePlus = false;
@@ -8149,6 +8231,7 @@
       box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     var prevHeight = box.scrollHeight, prevTop = box.scrollTop;
     var prevCount = box.querySelectorAll('.flvc-msg-row').length;
+    var savedPlayback = captureVoicePlayback(box); /* 4947 */
     box.replaceChildren();
     if (state.matchHasOlder &&
         (state.matchMessages.length ||
@@ -8247,6 +8330,7 @@
     } else if (grew && !forceScroll) {
       els.matchJump.hidden = false;
     }
+    restoreVoicePlayback(box, savedPlayback); /* 4947 */
   }
   els.matchMessages.addEventListener('scroll', function () {
     var box = els.matchMessages;
@@ -8632,6 +8716,7 @@
     var wasNear = forceScroll || state.friendNearBottom ||
       box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     var prevCount = box.querySelectorAll('.flvc-msg-row').length;
+    var savedPlayback = captureVoicePlayback(box); /* 4947 */
     box.replaceChildren();
     if (!state.friendMessages.length) {
       var empty = el('div', 'flvc-chat-empty');
@@ -8721,6 +8806,7 @@
     } else if (state.friendMessages.length > prevCount && !forceScroll) {
       els.friendJump.hidden = false;
     }
+    restoreVoicePlayback(box, savedPlayback); /* 4947 */
   }
   function deleteFriendVoiceMessage(m, btn) {
     confirmAction('Sprachnachricht löschen?',
@@ -8760,6 +8846,37 @@
   /* Dating nur Sprachnachricht: Aufnahme (MediaRecorder),
      Vorschau, Senden nur mit Server-Bestätigung. Kein Textpfad. */
   /* 4446: Nur ein Audio gleichzeitig (Voice-Bubbles + Vorschau). */
+  /* 4947: Re-Render (Polling/neue Nachricht) darf eine laufende
+     Sprachnachricht nicht abbrechen und den Fokus nicht klauen:
+     spielendes/fokussiertes Audio merken, danach gleiches Audio
+     (kanonische src) an gleicher Stelle fortsetzen/fokussieren. */
+  function captureVoicePlayback(container) {
+    if (!container) return null;
+    var audios = container.querySelectorAll('audio');
+    for (var i = 0; i < audios.length; i++) {
+      var a = audios[i];
+      if (a.getAttribute('src') && (!a.paused || a === document.activeElement)) {
+        return { src: a.getAttribute('src'), time: a.currentTime || 0,
+                 playing: !a.paused, focused: a === document.activeElement };
+      }
+    }
+    return null;
+  }
+  function restoreVoicePlayback(container, saved) {
+    if (!container || !saved) return;
+    var audios = container.querySelectorAll('audio');
+    for (var i = 0; i < audios.length; i++) {
+      var a = audios[i];
+      if (a.getAttribute('src') !== saved.src) continue;
+      try { a.currentTime = saved.time; } catch (e) {}
+      if (saved.focused) { try { a.focus({ preventScroll: true }); } catch (e) { a.focus(); } }
+      if (saved.playing) {
+        var pr = a.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      }
+      return;
+    }
+  }
   function bindVoiceAudio(audio) {
     if (!audio || audio.dataset.flvcVoiceBound) return audio;
     audio.dataset.flvcVoiceBound = '1';
@@ -8803,8 +8920,9 @@
        Nicht-Mitglied und blockiertes/aufgehobenes Match
        schliessen Voice sofort, Server prueft zusaetzlich. */
     if (kind === 'room') {
+      /* 4941: Admin auch ohne joined (Moderations-Ansicht). */
       return !!(state.room && String(state.room.id) === String(id) &&
-        isTrue(state.room.joined) && !isTrue(state.room.room_banned));
+        roomVoiceGateOpen(state.room));
     }
     if (kind === 'friend') {
       /* 4543: frisch Mutual + nicht blockiert, sonst kein Voice. */
@@ -8850,8 +8968,7 @@
       var preview = !!(state.voicePreviewData &&
         state.voicePreviewData.kind === kind);
       var roomBlocked = kind === 'room'
-        ? !(state.room && isTrue(state.room.joined) &&
-            !isTrue(state.room.room_banned))
+        ? !roomVoiceGateOpen(state.room) /* 4941: Admin frei */
         : kind === 'friend'
         ? !!(state.voicePending ||
             (state.friend && !voiceTargetCurrent('friend',
@@ -8861,9 +8978,11 @@
               state.match.match_id)));
       if (ui.record) {
         ui.record.disabled = !!state.busy['voice-send'] || roomBlocked ||
+          !!state.busy['admin-room-join'] ||
           !!(state.voicePending && !recording);
         ui.record.textContent = recording
           ? '⏹️ Aufnahme stoppen'
+          : state.busy['admin-room-join'] ? 'Beitritt …'
           : state.voicePending ? '🎙️ Mikrofon wird geöffnet …'
           : '🎙️ Aufnehmen';
       }
@@ -8872,10 +8991,18 @@
       if (ui.preview) ui.preview.hidden = !preview || recording;
       if (ui.send) ui.send.disabled =
         !preview || !!state.busy['voice-send'] || roomBlocked;
+      /* 4942: Waehrend des Sendens Vorschau nicht verwerfbar –
+         sonst 'geloescht', aber Server sendet sie trotzdem. */
+      if (ui.discard) ui.discard.disabled = !!state.busy['voice-send'];
     });
     if (els.roomVoiceNote) {
       els.roomVoiceNote.textContent =
-        state.room && !isTrue(state.room.joined)
+        state.room && isTrue(state.room.room_banned)
+          ? '⛔ Du bist für diesen Raum gesperrt – Sprachnachrichten sind nicht möglich.'
+          : state.room && !isTrue(state.room.joined) &&
+            (state.isAdminGlobal || isTrue(state.room.is_creator))
+          ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden – beim Aufnehmen trittst du dem Raum bei.'
+          : state.room && !isTrue(state.room.joined)
           ? 'Moderations-Ansicht – nur Teilnehmer können Sprachnachrichten senden.'
           : '🎙️ In Chaträumen geht nur Sprachnachricht – kein Text, kein Emoji, kein Bild.';
     }
@@ -8923,6 +9050,42 @@
         return;
       }
       targetId = state.room.id;
+      /* 4941: Admin in Moderations-Ansicht (noch kein Teilnehmer):
+         erst serverbestaetigt beitreten, dann aufnehmen – Backend-
+         Voice verlangt Mitgliedschaft. Schlaegt der Beitritt fehl
+         (voll/gesperrt), ehrlich sagen und nichts aufnehmen. */
+      if (!isTrue(state.room.joined) &&
+          (state.isAdminGlobal || isTrue(state.room.is_creator))) {
+        if (state.busy['admin-room-join']) return;
+        var joinRoomId = state.room.id;
+        withBusy('admin-room-join', voiceUi('room').record,
+          'Beitritt …', function () {
+          return api('/chat-rooms/' + encodeURIComponent(joinRoomId) +
+            '/join', { method: 'POST', body: {} }).then(function (data) {
+            if (!roomEchoMatches(data, joinRoomId) ||
+                (data && 'joined' in data && data.joined != null &&
+                 !isTrue(data.joined) && !isTrue(data.already_member)))
+              throw actionMismatchError();
+            if (!state.room || String(state.room.id) !== String(joinRoomId) ||
+                !(state.isAdminGlobal || isTrue(state.room.is_creator)))
+              throw new Error('Raum gewechselt – es wurde nichts aufgenommen.');
+            state.room.joined = true;
+            state.room.my_invite = false;
+            state.room.my_join_request = false;
+            syncVoiceUi();
+            loadMessages(false).catch(function () {});
+          });
+        }).then(function () {
+          if (state.room && String(state.room.id) === String(joinRoomId) &&
+              isTrue(state.room.joined))
+            startVoiceRecording('room');
+        }, function (e) {
+          syncVoiceUi();
+          toast('Beitritt nicht möglich: ' + e.message +
+            ' Es wurde nichts aufgenommen.');
+        });
+        return;
+      }
     } else if (kind === 'friend') {
       if (!state.friend || !voiceTargetCurrent('friend',
           state.friend.user.id)) {
@@ -9137,6 +9300,12 @@
       }).then(function (data) {
         /* Erfolg nur mit passender Server-Bestätigung. */
         var vm = data && (data.voice_message || data.voice);
+        /* 4942: Gelieferte client_msg_id muss diese Aufnahme sein. */
+        if ((data && data.client_msg_id != null &&
+             String(data.client_msg_id) !== String(preview.clientMsgId)) ||
+            (vm && vm.client_msg_id != null &&
+             String(vm.client_msg_id) !== String(preview.clientMsgId)))
+          throw actionMismatchError();
         /* 4648: Gelieferter Absender/mine muss ich sein – eine
            Bestaetigung fuer eine fremde Nachricht ist kein Erfolg. */
         if (vm && ((vm.mine != null && !isTrue(vm.mine)) ||

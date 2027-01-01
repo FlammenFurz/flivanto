@@ -9,7 +9,12 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 93 / KI5 (4741–4750): Recorder-Fehler/Track-Ende
+  Flivanto Snapshot 95 / KI5 (4941–4950): Admin darf in der
+  Moderations-Ansicht Voice aufnehmen/senden (Beitritt wird
+  serverbestaetigt nachgeholt), Voice-Liste fuer Moderation,
+  Koordinaten nie (Eingaben/Alt-Text), kein aria-live-Spam
+  (Timer/Liste/Verlauf), Playback/Fokus ueberleben Re-Render.
+  Vorher Snapshot 93 / KI5 (4741–4750): Recorder-Fehler/Track-Ende
   ehrlich verwerfen, Hintergrund stoppt Aufnahme, Tabwechsel/pagehide
   Mikrofon+Vorschau weg, Premium-Likes konsistent (Basis gratis),
   Swipe/Melden/Unmatch nur passende Server-Bestaetigung, Admin nur
@@ -96,7 +101,7 @@
     </header>
 
     <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
-    <div id="flvc-rooms" class="flvc-rooms" aria-live="polite"></div>
+    <div id="flvc-rooms" class="flvc-rooms" aria-live="off"></div>
   </section>
 
   <!-- ===== Chatansicht ===== -->
@@ -115,7 +120,7 @@
 
     <p id="flvc-chat-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
 
-    <div id="flvc-messages" class="flvc-messages" role="log" aria-live="polite"
+    <div id="flvc-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Nachrichten im Chatraum"></div>
 
     <button type="button" id="flvc-jump-new" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
@@ -127,7 +132,7 @@
       <div class="flvc-voice-row">
         <button type="button" id="flvc-room-voice-record" class="flvc-btn primary">🎙️ Aufnehmen</button>
         <span id="flvc-room-voice-timer" class="flvc-voice-timer" role="timer"
-              aria-live="polite" hidden>0:00 / 2:00</span>
+              aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-room-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
       </div>
       <div id="flvc-room-voice-preview" class="flvc-voice-preview" hidden>
@@ -221,7 +226,7 @@
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
     <p id="flvc-match-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
-    <div id="flvc-match-messages" class="flvc-messages" role="log" aria-live="polite"
+    <div id="flvc-match-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Nachrichten mit deinem Match"></div>
     <button type="button" id="flvc-match-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
     <!-- Dating nur Sprachnachricht: kein Textfeld, kein Emoji. -->
@@ -230,7 +235,7 @@
       <div class="flvc-voice-row">
         <button type="button" id="flvc-voice-record" class="flvc-btn primary">🎙️ Aufnehmen</button>
         <span id="flvc-voice-timer" class="flvc-voice-timer" role="timer"
-              aria-live="polite" hidden>0:00 / 2:00</span>
+              aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
       </div>
       <div id="flvc-voice-preview" class="flvc-voice-preview" hidden>
@@ -256,7 +261,7 @@
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
     <p id="flvc-friend-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
-    <div id="flvc-friend-messages" class="flvc-messages" role="log" aria-live="polite"
+    <div id="flvc-friend-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Sprachnachrichten mit deinem Freund"></div>
     <button type="button" id="flvc-friend-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
     <!-- Freunde nur Sprachnachricht: kein Textfeld, kein Emoji, kein Bild. -->
@@ -265,7 +270,7 @@
       <div class="flvc-voice-row">
         <button type="button" id="flvc-friend-voice-record" class="flvc-btn primary">🎙️ Aufnehmen</button>
         <span id="flvc-friend-voice-timer" class="flvc-voice-timer" role="timer"
-              aria-live="polite" hidden>0:00 / 2:00</span>
+              aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-friend-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
       </div>
       <div id="flvc-friend-voice-preview" class="flvc-voice-preview" hidden>
