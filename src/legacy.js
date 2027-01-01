@@ -1,3 +1,11 @@
+// Snapshot 96 (KI9, 5081-5090): Manueller Bann (update-user/
+// Meldung) stuft CSAM-Permanent nicht mehr auf 'manual' herunter,
+// Entbannung auch bei kaputter Strike-/Permanent-Art ohne
+// suspended_until echt (Warnungen/Strikes/Einspruch widerrufen),
+// Einspruch-Sitzung auch unverifiziert/deaktiviert+gesperrt
+// (wurde geloescht/Reaktivierung), Strike-Sperre beim Login als
+// appeal_only mit until, Admin-Nutzerliste zeigt aktive Sperre.
+// Haupt-Admin nie gesperrt, Wallet nie gesenkt, kein Suchtext.
 // Snapshot 95 (KI9, 4981-4990): Admin-Modus AUS auch als off/aus/
 // no/nein/unbekannt fail-closed wie app.js (war hier AN, Admin-
 // Routen offen), Haupt-Admin-Flags/Rolle Alt-Text (yes/ja/on/1.0,
@@ -119,12 +127,15 @@ async function createSession(env,userId,request){
   try{user=await env.DB.prepare('SELECT username,is_admin,role,is_main_admin,admin_mode,is_banned,email_verified_at,birthdate,deactivated_at FROM users WHERE id=?').bind(userId).first()}
   catch(e){user=await env.DB.prepare('SELECT is_banned,email_verified_at,NULL AS birthdate FROM users WHERE id=?').bind(userId).first()}
   const age=user?ageFromBirthdate(user.birthdate):null;
+  const appealOnly96=!!user&&bannedFlag(user.is_banned)&&!isMainAdmin(user);
   // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei is_banned=1).
-  if(!user||!user.email_verified_at||age===null||age<18){ // Snapshot 59 (1383): Gesperrte bekommen Einspruch-Sitzung, Gate/requireUser blockieren den Rest
+  // Snapshot 96: unverifiziert+gesperrt bekommt Einspruch-Sitzung
+  // (moderation.js erlaubt den Einspruch, Login verweigerte sie).
+  if(!user||(!user.email_verified_at&&!appealOnly96)||age===null||age<18){ // Snapshot 59 (1383): Gesperrte bekommen Einspruch-Sitzung, Gate/requireUser blockieren den Rest
     const err=new Error('session_not_eligible');err.code='session_not_eligible';throw err;
   }
   await ensureSessionsTable(env);await ensureSearchBuildTables(env);
-  if(user.deactivated_at)await env.DB.prepare('UPDATE users SET deactivated_at=NULL WHERE id=?').bind(userId).run();
+  if(user.deactivated_at&&!appealOnly96)await env.DB.prepare('UPDATE users SET deactivated_at=NULL WHERE id=?').bind(userId).run(); // Snapshot 96: Einspruch-Login reaktiviert kein deaktiviertes gesperrtes Konto
   const token=randomToken();
   await env.DB.prepare("INSERT INTO sessions (user_id,token_hash,expires_at,user_agent,last_seen_at) VALUES (?,?,datetime('now','+30 days'),?,CURRENT_TIMESTAMP)").bind(userId,await sha256(token),request?String(request.headers.get('user-agent')||'').slice(0,300):null).run();
   // Snapshot 72 (KI8): wie app.js - Abgelaufene weg, max. 100 Sessions (Multi-Device bleibt).
@@ -145,7 +156,7 @@ async function getSessionUser(request,env){
   try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}
   catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,NULL AS admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e2){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e3){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}}}
   if(!user)return null;
-  if(!user.email_verified_at||user.deactivated_at)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run(); // Snapshot50: Gebannte behalten Sitzung nur fuer Einspruch, Gate blockiert Rest
+  if((!user.email_verified_at||user.deactivated_at)&&!(bannedFlag(user.is_banned)&&!isMainAdmin(user)))await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run(); // Snapshot 96: unverifiziert/deaktiviert+gesperrt behaelt Einspruch-Sitzung
   else{try{await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=datetime('now','-5 minutes'))").bind(tokenHash).run()}catch(e){}}
   return user;
 }
@@ -164,6 +175,21 @@ const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','1.0','true','yes'
 const bannedFlag=v=>v!=null&&!(v===0||v===false||(typeof v==='string'&&['','0','false','null'].includes(v.trim().toLowerCase())));
 const bannedSql=alias=>`lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) NOT IN ('','0','false','null')`;
 const flagSql=(alias,col)=>`lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT))) IN ('1','1.0','true','yes','ja','on','an','y','enabled','aktiv')`;
+// Snapshot 96: aktive Sperre wie moderation.js suspensionActive
+// (Instant/Offset, Sentinel frei, unlesbar fail-closed, Haupt-
+// Admin nie) fuer Login-Anzeige/Admin-Liste.
+function suspensionInfo96(u){
+ if(!u||isMainAdmin(u))return null;
+ if(bannedFlag(u.is_banned))return{permanent:true,until:null,kind:String(u.suspension_kind||'permanent').trim().toLowerCase()||'permanent'};
+ const raw=u.suspended_until==null?'':String(u.suspended_until).trim();
+ if(!raw||['0','false','null'].includes(raw.toLowerCase()))return null;
+ let norm=raw.replace(' ','T');
+ if(/^\d{4}-\d{2}-\d{2}$/.test(norm))norm+='T00:00:00Z';
+ else if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(norm))norm+='Z';
+ const ms=Date.parse(norm);
+ if(!Number.isFinite(ms))return{permanent:false,until:null,kind:'strike'};
+ return ms>Date.now()?{permanent:false,until:new Date(ms).toISOString(),kind:String(u.suspension_kind||'strike').trim().toLowerCase()||'strike'}:null;
+}
 // Snapshot 95: wie app.js - NULL/leer=AN, Zahl<=0 AUS, bekannte
 // AN-Werte AN, sonst (off/aus/no/nein/unbekannt) fail-closed AUS.
 const adminModeOn=u=>{if(!u)return true;const v=u.admin_mode;if(v==null||v==='')return true;
@@ -5889,8 +5915,8 @@ async function handleApiRequest(context){
       // die Spalte in einer Uralt-DB, ist birthdate NULL und der Check
       // lehnt fail-closed ab statt mit 500 zu enden (wie getSessionUser).
       let found=null;
-      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin,admin_mode FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
-      catch(e){try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin,NULL AS admin_mode FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}catch(e2){found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,NULL AS birthdate,NULL AS admin_mode FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}}
+      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin,admin_mode,suspended_until,suspension_kind FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
+      catch(e){try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin,NULL AS admin_mode,NULL AS suspended_until,NULL AS suspension_kind FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}catch(e2){found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,NULL AS birthdate,NULL AS admin_mode,NULL AS suspended_until,NULL AS suspension_kind FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}}
       if(found&&await checkPassword(loginPassword,found.password_hash)){user=found;passwordOk=true;break}
       if(found&&!user)user=found;
     }
@@ -5904,8 +5930,9 @@ async function handleApiRequest(context){
       try{await env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPassword(loginPassword),user.id).run()}catch(e){}
     }
     // Snapshot 59 (1383): kein 403 ohne Session mehr - Einspruch braucht eine (Gate laesst nur Moderation zu). Haupt-Admin nie gesperrt.
-    const appealOnly=bannedFlag(user.is_banned)&&!isMainAdmin(user); // Snapshot 93: 'false' ist keine Sperre
-    if(!user.email_verified_at)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403);
+    const susp96=suspensionInfo96(user); // Snapshot 96: auch Strike-Sperre ist appeal_only (vorher nur is_banned)
+    const appealOnly=!!susp96;
+    if(!user.email_verified_at&&!appealOnly)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403); // 96: unverifiziert+gesperrt -> Einspruch-Sitzung
     // Altbestand (Runde 20): ohne gueltiges Geburtsdatum mit Alter 18-120
     // nach Europe/Berlin (fehlend/ungueltig/<18/>120/Zukunft) keine
     // Session. Steht bewusst nach Passwort/Sperre/Verifizierung
@@ -5919,7 +5946,7 @@ async function handleApiRequest(context){
     // keine Geraetewechsel-E-Mail. Jede Anmeldung bekommt eine eigene
     // Session (HttpOnly-Cookie), bestehende bleiben gueltig.
     const sessionTokenValue=await createSession(env,user.id,request);
-    return json({ok:true,user:selfUser(user),session:{expires_in:SESSION_MAX_AGE},...(appealOnly?{appeal_only:true,suspension:{permanent:true,until:null},message:'🚫 Dieses Konto ist dauerhaft gesperrt. Du kannst in der App Einspruch einlegen.'}:{})},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
+    return json({ok:true,user:selfUser(user),session:{expires_in:SESSION_MAX_AGE},...(appealOnly?{appeal_only:true,suspension:susp96,message:susp96.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt. Du kannst in der App Einspruch einlegen.':`🚫 Konto gesperrt${susp96.until?` bis ${new Date(susp96.until).toLocaleString('de-DE')}`:''}. Du kannst in der App Einspruch einlegen.`}:{})},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
   }
   if(request.method==='GET'&&path==='confirm-device-change'){
     // Alt-Link aus frueheren E-Mails: nichts aendern, keine Sessions
@@ -6747,7 +6774,7 @@ async function handleApiRequest(context){
       const limit=adminLimit(url,100),offset=adminOffset(url),like=adminSearch(url);
       const canSearchEmail=actorRole==='superadmin';
       const where=like?(canSearchEmail?"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\' OR lower(COALESCE(u.email,'')) LIKE ? ESCAPE '\\'":"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\'"):'';
-      const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,u.is_banned,u.created_at,
+      const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,u.is_banned,u.suspended_until,u.suspension_kind,u.created_at,
           CASE WHEN u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS email_verified,
           CASE WHEN p.dating_profile_created_at IS NOT NULL THEN COALESCE(p.dating_visible,0) ELSE 0 END AS dating_visible,COALESCE(p.dating_suspended,0) AS dating_suspended,
           COALESCE(w.coins,0) AS coins,COALESCE(w.diamonds,0) AS diamonds
@@ -6761,7 +6788,7 @@ async function handleApiRequest(context){
         return {id:u.id,username:u.username,display_name:safeProfileName(u.display_name,u.username),role,
           is_moderator:roleRank(role)>=1,is_admin:roleRank(role)>=2,is_superadmin:role==='superadmin',
           ...(actorRole==='superadmin'?{is_main_admin:isMainAdmin(u)}:{}),
-          is_banned:bannedFlag(u.is_banned),email_verified:!!u.email_verified,
+          is_banned:bannedFlag(u.is_banned),is_suspended:!!suspensionInfo96(u),suspension:suspensionInfo96(u),email_verified:!!u.email_verified, // Snapshot 96: Strike-Sperre war in der Liste unsichtbar
           dating_visible:!!u.dating_visible,dating_suspended:!!u.dating_suspended,
           ...(maySeeWallet?{coins:wallet.coins,diamonds:wallet.diamonds,coins_eur:wallet.coins_eur,
             diamonds_eur:wallet.diamonds_eur,total_eur:wallet.total_eur}:{wallet_hidden:true}),
@@ -6830,21 +6857,21 @@ async function handleApiRequest(context){
       if(isBanned===1){await ensureModeration(env);
         // Snapshot 95: manueller Bann mit Grund/Art (Moderation-
         // Revoke erkennt manuell vs. permanent), Sessions weg.
-        stmts.push(env.DB.prepare("UPDATE users SET suspended_until=NULL,suspension_kind='manual',ban_reason='Manuelle Sperre (Admin)' WHERE id=?").bind(targetId));
+        stmts.push(env.DB.prepare("UPDATE users SET suspended_until=NULL,suspension_kind=CASE WHEN lower(trim(COALESCE(suspension_kind,'')))='permanent' THEN suspension_kind ELSE 'manual' END,ban_reason=CASE WHEN lower(trim(COALESCE(suspension_kind,'')))='permanent' THEN ban_reason ELSE 'Manuelle Sperre (Admin)' END WHERE id=?").bind(targetId)); // Snapshot 96: CSAM-Permanent nicht auf manual herunterstufen
         stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId));stmts.push(...await revokeAccountArtifacts(env,targetId,false))}
       // Snapshot 92/95: Entbannung hebt die Sperre echt auf und
       // widerruft Warnungen/Strikes/offenen Einspruch wie
       // moderation/revoke - sonst blieb Schwelle 2/Strike-Historie
       // und der Einspruch fuer immer offen. Nur wenn wirklich
       // gesperrt (is_banned=false bei freiem Konto loescht nichts).
-      if(isBanned===0&&(bannedFlag(target.is_banned)||target.suspended_until)){await ensureModeration(env);
+      if(isBanned===0&&(bannedFlag(target.is_banned)||target.suspended_until||['strike','permanent','manual'].includes(String(target.suspension_kind||'').trim().toLowerCase()))){await ensureModeration(env); // Snapshot 96: kaputte Art ohne until war Fake-Entbannung
         stmts.push(env.DB.prepare('UPDATE users SET suspended_until=NULL,suspension_kind=NULL,ban_reason=NULL WHERE id=?').bind(targetId));
         stmts.push(env.DB.prepare("UPDATE moderation_warnings SET status='revoked' WHERE user_id=? AND status IN ('active','consumed')").bind(targetId));
         stmts.push(env.DB.prepare('UPDATE moderation_strikes SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL').bind(targetId));
         stmts.push(env.DB.prepare("UPDATE moderation_appeals SET status='overturned',decided_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='open'").bind(targetId))}
       await env.DB.batch(stmts);
       await audit('update-user',targetId,{from_role:targetRole,to_role:nextRole,is_banned:isBanned,display_name_changed:!!displayName});
-      return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?bannedFlag(target.is_banned):!!isBanned}});
+      return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?bannedFlag(target.is_banned):!!isBanned,is_suspended:isBanned===0?false:!!suspensionInfo96({...target,is_banned:isBanned===null?target.is_banned:isBanned})}});
     }
 
     if(request.method==='POST'&&path==='admin/wallet-adjust'){
@@ -7031,7 +7058,7 @@ async function handleApiRequest(context){
         }
         await ensureModeration(env); // Snapshot 95: Grund/Art-Spalten sicher
         await env.DB.batch([
-          env.DB.prepare("UPDATE users SET is_banned=1,suspended_until=NULL,suspension_kind='manual',ban_reason='Manuelle Sperre (Meldung)' WHERE id=?").bind(targetId),
+          env.DB.prepare("UPDATE users SET is_banned=1,suspended_until=NULL,suspension_kind=CASE WHEN lower(trim(COALESCE(suspension_kind,'')))='permanent' THEN suspension_kind ELSE 'manual' END,ban_reason=CASE WHEN lower(trim(COALESCE(suspension_kind,'')))='permanent' THEN ban_reason ELSE 'Manuelle Sperre (Meldung)' END WHERE id=?").bind(targetId), // Snapshot 96: Permanent bleibt permanent
           env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId),
           ...await revokeAccountArtifacts(env,targetId,false)
         ]);

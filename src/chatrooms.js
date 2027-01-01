@@ -1,3 +1,15 @@
+// Snapshot 96 / KI8 (5071-5080): Text-Routen-Varianten ehrlich
+// voice_only (tief/Gross-Klein/PUT/PATCH/Klartext-Body/Query-Text),
+// Voice-Feld-Konflikte (kind+type, Ziel-IDs, flach vs. verschachtelt,
+// Raum-ID, Match-Duplikat Dauer/MIME), Alt-Mitgliedsrollen
+// (pending/banned) geben kein Mitglied-Gate, Dating-Gate ohne
+// Profil-Sentinel ('false')/Koordinaten als Stadt, Koordinaten-
+// Redaktion auch Leerzeichen/und/Unicode-Minus + Admin-Reports
+// redigiert/Whitelist, Audio-Metadaten (MP4 free/udta/Untertitel,
+// Ogg Extra-Stream/Sequenz/Anhang, WebM Untertitel/Info-Titel),
+// Read-Optionen ehrlich, Raum-Report block geehrt/keine Konflikte,
+// Admin-Audio nur echter Absender + Admin-Modus auch Raum-Reports,
+// Alt-Schema-Spalten nachgezogen (kein 500/Fake).
 // Snapshot 95 / KI8 (4971-4980): Haupt-Admin (MrFlammenfurz,
 // Admin-Modus AN) darf auch aus der Moderations-Ansicht ohne
 // Mitgliedschaft/Raum-Bann Voice senden+hoeren (can_send_voice
@@ -395,7 +407,14 @@ function isImpersonatingName(name, username) {
 // Paare, DMS, geo:, beschriftete Werte und Plus-Codes wie
 // chat.js redactCoordinates; Stadt/grobe Entfernung bleiben.
 function redactCoordinatesText(v) {
+  // 96/5075: Unicode-Minus/Fullwidth-Ziffern normalisieren,
+  // Leerzeichen-/und-Paare und beschriftete Geohash/Plus-Codes
+  // waren an der Redaktion vorbei auslieferbar.
   return String(v ?? '')
+    .replace(/[\u2212\u2010-\u2015\ufe58\ufe63\uff0d]/g, '-')
+    .replace(/[\uff10-\uff19]/g, c => String(c.charCodeAt(0) - 0xff10))
+    .replace(/\b(?:geohash|plus[ -]?code|what3words)\s*[:=]?\s*[a-z0-9][a-z0-9+.]{4,}\b/gi, '[Standort entfernt]')
+    .replace(/\b-?(?:[0-8]?\d|90)[.,]\d{2,}(?:\s+(?:und|and)\s+|\s+)-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}\b/g, '[Standort entfernt]')
     .replace(/\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/gi, '[Standort entfernt]')
     .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
     .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
@@ -1585,7 +1604,51 @@ async function ensureChatRoomTablesOnce(env) {
     ['voice_reports', 'resolved_by', 'INTEGER'],
     ['chat_room_reports', 'resolved_at', 'TEXT'],
     ['chat_room_reports', 'resolved_by', 'INTEGER'],
+    // 96/5080: Alt-Voice-Tabellen ohne diese Spalten endeten als
+    // 500/503 statt zu laufen (read_at/client_msg_id/byte_size).
+    ['dating_voice_messages', 'read_at', 'TEXT'],
+    ['dating_voice_messages', 'client_msg_id', 'TEXT'],
+    ['dating_voice_messages', 'byte_size', 'INTEGER NOT NULL DEFAULT 0'],
+    ['dating_voice_messages', 'created_at', 'TEXT'],
+    ['dating_voice_messages', 'match_id', 'INTEGER'],
+    ['friend_voice_messages', 'read_at', 'TEXT'],
+    ['friend_voice_messages', 'client_msg_id', 'TEXT'],
+    ['friend_voice_messages', 'byte_size', 'INTEGER NOT NULL DEFAULT 0'],
+    ['friend_voice_messages', 'created_at', 'TEXT'],
+    ['chatroom_voice_messages', 'client_msg_id', 'TEXT'],
+    ['chatroom_voice_messages', 'byte_size', 'INTEGER NOT NULL DEFAULT 0'],
+    ['chatroom_voice_messages', 'created_at', 'TEXT'],
+    ['chatroom_voice_messages', 'room_id', 'INTEGER'],
+    ['voice_reports', 'reason', 'TEXT'],
+    ['voice_reports', 'details', 'TEXT'],
+    ['voice_reports', 'room_id', 'INTEGER'],
+    ['voice_reports', 'match_id', 'INTEGER'],
+    ['voice_reports', 'status', "TEXT NOT NULL DEFAULT 'open'"],
+    ['voice_reports', 'created_at', 'TEXT'],
+    ['chat_room_reports', 'details', 'TEXT'],
+    ['chat_room_reports', 'status', "TEXT NOT NULL DEFAULT 'open'"],
+    ['chat_room_reports', 'created_at', 'TEXT'],
   ]) await addColumn(t, n, d).catch(() => {});
+  // 96/5080: Unique-Indizes nach dem Spalten-Nachzug erneut
+  // versuchen (Alt-Tabelle ohne client_msg_id: erster Versuch
+  // scheiterte, Idempotenz waere sonst nur behauptet).
+  for (const sql of [
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_voice_client
+       ON dating_voice_messages(sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_chatroom_voice_client
+       ON chatroom_voice_messages(room_id,sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_voice_client
+       ON friend_voice_messages(sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_reports_open_dedupe
+       ON voice_reports(reporter_id,context,voice_id)
+       WHERE status IN ('open','reviewing')`,
+  ]) {
+    try { await env.DB.prepare(sql).run(); }
+    catch (e) { console.error('chat-rooms ddl', e && e.message); }
+  }
   await addColumn('chat_rooms', 'visibility',
     "TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private'))").catch(() => {});
   await addColumn('chat_room_reports', 'central_report_id', 'INTEGER').catch(() => {});
@@ -1605,13 +1668,13 @@ async function ensureChatRoomTablesOnce(env) {
   await env.DB.prepare(
     'SELECT room_id,user_id,role FROM chat_room_members LIMIT 0').first();
   await env.DB.prepare(
-    'SELECT id,sender_id,mime,data_base64,duration_ms,audio_hash,deleted_at FROM chatroom_voice_messages LIMIT 0').first();
+    'SELECT id,room_id,sender_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash,deleted_at,created_at FROM chatroom_voice_messages LIMIT 0').first();
   await env.DB.prepare(
-    'SELECT id,sender_id,receiver_id,mime,data_base64,duration_ms,audio_hash,deleted_at FROM dating_voice_messages LIMIT 0').first();
+    'SELECT id,match_id,sender_id,receiver_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash,read_at,deleted_at,created_at FROM dating_voice_messages LIMIT 0').first();
   await env.DB.prepare(
-    'SELECT id,sender_id,receiver_id,mime,data_base64,duration_ms,audio_hash,deleted_at FROM friend_voice_messages LIMIT 0').first();
+    'SELECT id,sender_id,receiver_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash,read_at,deleted_at,created_at FROM friend_voice_messages LIMIT 0').first();
   await env.DB.prepare(
-    'SELECT id,reporter_id,reported_user_id,context,voice_id,status,central_report_id FROM voice_reports LIMIT 0').first();
+    'SELECT id,reporter_id,reported_user_id,context,voice_id,room_id,match_id,reason,details,status,central_report_id,created_at FROM voice_reports LIMIT 0').first();
   await env.DB.prepare(
     'SELECT id,report_id,actor_id,action FROM voice_report_audit LIMIT 0').first();
   await env.DB.prepare(
@@ -1733,10 +1796,12 @@ const ROOM_SELECT = `
                                OR (b.blocker_id=r.creator_id AND b.blocked_id=?))) AS my_join_request,
          cu.username AS creator_username,cu.display_name AS creator_display_name,cu.avatar_url AS creator_avatar_url,
          (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
-           WHERE m.room_id=r.id AND ${'ELIGIBLE_MU'}) AS member_count,
+           WHERE m.room_id=r.id AND m.role IN ('creator','moderator','member')
+             AND ${'ELIGIBLE_MU'}) AS member_count,
          (SELECT m.role FROM chat_room_members m WHERE m.room_id=r.id AND m.user_id=?) AS my_role,
          (SELECT COUNT(*) FROM chat_room_messages msg
             JOIN chat_room_members mm ON mm.room_id=r.id AND mm.user_id=?
+              AND mm.role IN ('creator','moderator','member')
             JOIN users su ON su.id=msg.sender_id
            WHERE msg.room_id=r.id AND msg.id>mm.last_read_message_id
              AND msg.sender_id<>? AND msg.deleted_at IS NULL
@@ -1766,7 +1831,11 @@ async function loadRoom(env, roomId, me) {
     .bind(...roomSelectBinds(meId, globalMod), roomId, meId, globalMod).first();
 }
 async function myMembership(env, roomId, userId) {
-  return env.DB.prepare('SELECT role,last_read_message_id,joined_at FROM chat_room_members WHERE room_id=? AND user_id=?')
+  // 96/5073: Alt-Rollen (pending/banned/invited ohne CHECK in
+  // Alt-Tabellen) sind keine Mitgliedschaft - sonst Voice
+  // senden/hoeren/Liste ohne echtes Mitglied-Gate.
+  return env.DB.prepare(`SELECT role,last_read_message_id,joined_at FROM chat_room_members
+    WHERE room_id=? AND user_id=? AND role IN ('creator','moderator','member')`)
     .bind(roomId, userId).first();
 }
 async function isRoomBanned(env, roomId, userId) {
@@ -1852,7 +1921,7 @@ async function tryInsertMember(env, roomId, userId, mainAdminBypass = false) {
   // Beitritt sagt „voll“). Lesestand startet bei der neuesten
   // Nachricht: alte Historie vor dem Beitritt ist nicht „neu“.
   const r = await env.DB.prepare(
-    `INSERT OR IGNORE INTO chat_room_members (room_id,user_id,role,last_read_message_id)
+    `INSERT INTO chat_room_members (room_id,user_id,role,last_read_message_id)
      SELECT ?,?,CASE WHEN ?=(SELECT creator_id FROM chat_rooms WHERE id=?)
                       THEN 'creator' ELSE 'member' END,
             COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0)
@@ -1861,7 +1930,9 @@ async function tryInsertMember(env, roomId, userId, mainAdminBypass = false) {
         AND (? = 1 OR (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
               WHERE m.room_id=? AND ${eligibleSql('mu')})
             < (SELECT MIN(MAX(COALESCE(CAST(max_members AS INTEGER),200),2),200)
-                 FROM chat_rooms WHERE id=?))`)
+                 FROM chat_rooms WHERE id=?))
+     ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role
+       WHERE chat_room_members.role NOT IN ('creator','moderator','member')`)
     .bind(roomId, userId, userId, roomId, roomId, roomId,
       mainAdminBypass ? 1 : 0, roomId, userId,
       mainAdminBypass ? 1 : 0, roomId, roomId).run();
@@ -1906,8 +1977,52 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
     if (!bin.includes('A_OPUS') && !bin.includes('A_VORBIS'))
       magicOk = false;
     if (bin.includes('V_VP8') || bin.includes('V_VP9') ||
-        bin.includes('V_AV1') || bin.includes('V_MPEG4'))
+        bin.includes('V_AV1') || bin.includes('V_MPEG4') ||
+        // 96/5076: Untertitel-/Button-Codecs sind Text, keine Voice.
+        bin.includes('S_TEXT') || bin.includes('S_VOBSUB') ||
+        bin.includes('S_HDMV') || bin.includes('S_KATE') ||
+        bin.includes('B_VOBBTN'))
       hasMetadata = true;
+    // 96/5076: Info-Element echt parsen - Title/DateUTC sind
+    // Metadaten, Muxing-/WritingApp nur kurz+druckbar (wie
+    // OpusTags-Vendor), sonst GPS-Freitext im App-Namen.
+    {
+      const infoAt = bin.indexOf('\x15I\xa9f');
+      if (infoAt !== -1 && infoAt < 65536) {
+        const vint = (at) => {
+          if (at >= bin.length) return null;
+          const first = b(at);
+          if (!first) return null;
+          let len = 1, mask = 0x80;
+          while (!(first & mask) && len <= 8) { len++; mask >>= 1; }
+          if (len > 8 || at + len > bin.length) return null;
+          let val = first & (mask - 1);
+          for (let i = 1; i < len; i++) val = val * 256 + b(at + i);
+          return { val, len, unknown: val === 2 ** (7 * len) - 1 };
+        };
+        const size = vint(infoAt + 4);
+        if (size && !size.unknown) {
+          let at = infoAt + 4 + size.len;
+          const end = Math.min(bin.length, at + size.val);
+          while (at + 2 <= end) {
+            const idLen = b(at) & 0x80 ? 1 : b(at) & 0x40 ? 2
+              : b(at) & 0x20 ? 3 : 4;
+            const id = bin.slice(at, at + idLen);
+            const cs = vint(at + idLen);
+            if (!cs || cs.unknown) break;
+            const dataAt = at + idLen + cs.len;
+            if (dataAt + cs.val > end) break;
+            const val = bin.slice(dataAt, dataAt + cs.val);
+            if (id === '\x7b\xa9' || id === 'Da') // Title/DateUTC
+              hasMetadata = true;
+            if ((id === 'M\x80' || id === 'WA') &&
+                (cs.val > 64 || /[^\x20-\x7e]/.test(val)))
+              hasMetadata = true;
+            at = dataAt + cs.val;
+          }
+        }
+      }
+    }
     // WebM-Tags-Element (Metadaten/GPS-Text) nie durchlassen.
     hasMetadata = hasMetadata || bin.includes('\x12T\xc3g');
   } else if (mime === 'audio/ogg') {
@@ -1917,6 +2032,35 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
       !bin.includes('\x03vorbis') && !bin.includes('\x80theora');
     // OpusTags-Kommentare (freier Text/GPS) ablehnen; der reine
     // Vendor-String des Encoders bleibt erlaubt.
+    // 96/5076: Seiten echt ablaufen - zweiter Stream (fremde
+    // Serial), Sequenz-Sprung oder Anhang hinter der letzten
+    // Seite waren ein Text-/GPS-Kanal neben der Voice.
+    {
+      let at = 0, serial = null, seq = null;
+      while (at < bin.length) {
+        if (at + 27 > bin.length || bin.slice(at, at + 4) !== 'OggS' ||
+            b(at + 4) !== 0) { hasMetadata = true; break; }
+        const pageSerial = (b(at + 14) | (b(at + 15) << 8) |
+          (b(at + 16) << 16) | (b(at + 17) << 24)) >>> 0;
+        const pageSeq = (b(at + 18) | (b(at + 19) << 8) |
+          (b(at + 20) << 16) | (b(at + 21) << 24)) >>> 0;
+        if (serial === null) {
+          serial = pageSerial;
+          if (!(b(at + 5) & 2)) hasMetadata = true; // BOS fehlt
+        } else if (pageSerial !== serial || pageSeq !== seq + 1)
+          hasMetadata = true;
+        seq = pageSeq;
+        const segCount = b(at + 26);
+        if (at + 27 + segCount > bin.length) { hasMetadata = true; break; }
+        let dataLen = 0;
+        for (let i = 0; i < segCount; i++) dataLen += b(at + 27 + i);
+        if (at + 27 + segCount + dataLen > bin.length) {
+          hasMetadata = true; break;
+        }
+        at += 27 + segCount + dataLen;
+      }
+      if (at !== bin.length) hasMetadata = true;
+    }
     const ti = bin.indexOf('OpusTags');
     if (ti !== -1) {
       const u32 = i => (b(i) | (b(i + 1) << 8) | (b(i + 2) << 16) |
@@ -1942,7 +2086,12 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
     if (!bin.includes('mp4a')) magicOk = false;
     hasMetadata = ['avc1', 'hvc1', 'hev1', 'mp4v', 'encv', 's263',
       '\xa9nam', '\xa9cmt', '\xa9des', 'desc', 'ldes', '\xa9too',
-      'meta'].some(t => bin.includes(t));
+      'meta',
+      // 96/5076: udta/Untertitel-Textspuren/Video-Codecs/Cover/
+      // Datum/UUID waren als Voice tarnbar (Text/GPS/Bild).
+      'udta', 'tx3g', 'text', 'sbtl', 'subt', 'vp08', 'vp09',
+      'av01', 'uuid', 'covr', '\xa9day', '\xa9gen', 'gnre',
+      'trkn', 'disk'].some(t => bin.includes(t));
     // Standort-Atome nie; Encoder-udta ohne Ort bleibt erlaubt.
     hasMetadata = hasMetadata || bin.includes('\xa9xyz') ||
       bin.includes('loci');
@@ -1956,6 +2105,11 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
           !['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide'].includes(type)) {
         hasMetadata = true; break;
       }
+      // 96/5076: free/skip/wide nur Null-Padding - Inhalt darin
+      // ist freier Metadaten-Text, den kein Player anzeigt.
+      if (['free', 'skip', 'wide'].includes(type) &&
+          /[^\0]/.test(bin.slice(off + 8, off + size)))
+        hasMetadata = true;
       off += size;
     }
     if (off !== bin.length) hasMetadata = true;
@@ -2016,10 +2170,18 @@ const VOICE_GATE_FROM = `
    AND (m.user_a_id = ? OR m.user_b_id = ?)
    AND ELIGIBLE_U
    AND op.dating_profile_created_at IS NOT NULL
+   AND trim(CAST(op.dating_profile_created_at AS TEXT))
+       NOT IN ('','0','false','FALSE','null','NULL')
    AND mp.dating_profile_created_at IS NOT NULL
+   AND trim(CAST(mp.dating_profile_created_at AS TEXT))
+       NOT IN ('','0','false','FALSE','null','NULL')
    AND ${'OPTIN_OP_CITY'} AND ${'OPTIN_MP_CITY'}
    AND u.city IS NOT NULL AND trim(u.city)<>''
    AND mu.city IS NOT NULL AND trim(mu.city)<>''
+   AND u.city NOT GLOB '*[0-9][.,][0-9]*' AND u.city NOT GLOB '*°*'
+   AND mu.city NOT GLOB '*[0-9][.,][0-9]*' AND mu.city NOT GLOB '*°*'
+   AND lower(u.city) NOT LIKE '%geo:%'
+   AND lower(mu.city) NOT LIKE '%geo:%'
    AND op.coarse_lat BETWEEN -90 AND 90 AND op.coarse_lon BETWEEN -180 AND 180
    AND mp.coarse_lat BETWEEN -90 AND 90 AND mp.coarse_lon BETWEEN -180 AND 180
    AND abs(op.coarse_lat*20-round(op.coarse_lat*20))<0.001
@@ -2118,7 +2280,46 @@ const friendVoiceView = (r, meId) => ({
 // Snapshot 90 (4474/4479): Text/Bild/Begleitfelder und nicht
 // existierende Optionen (Ablauf, stumm, anonym ...) nie still
 // ignorieren und trotzdem Erfolg melden.
-function voiceOnlyViolation(body) {
+function voiceOnlyViolation(body, opts = {}) {
+  // 96/5072: Ziel-/Feld-Konflikte nie still aufloesen (Voice an
+  // falsche Person / type='text' hinter kind='voice' / flach
+  // gegen verschachtelt). opts.targets = erlaubte Ziel-Felder.
+  {
+    const nested0 = body.audio && typeof body.audio === 'object' &&
+      !Array.isArray(body.audio) ? body.audio : {};
+    const present = (o, f) => o[f] !== undefined && o[f] !== null &&
+      o[f] !== '';
+    if (opts.targets) {
+      const stray = ['user_id', 'receiver_id', 'friend_id',
+        'match_id', 'room_id'].filter(f => present(body, f) &&
+          !opts.targets.includes(f));
+      if (stray.length) return fail(400, 'voice_option_unsupported',
+        'Diese Ziel-Angabe passt hier nicht. Es wurde nichts gesendet.');
+      const vals = [...new Set(opts.targets.filter(f => present(body, f))
+        .map(f => String(body[f])))];
+      if (vals.length > 1) return fail(400, 'voice_target_conflict',
+        'Widersprüchliche Ziel-Angaben. Es wurde nichts gesendet.');
+      if (opts.roomId !== undefined && present(body, 'room_id') &&
+          posInt(body.room_id) !== opts.roomId)
+        return fail(400, 'voice_target_conflict',
+          'Raum-Angabe passt nicht zum Raum. Es wurde nichts gesendet.');
+    }
+    const pairs = [['mime', 'mime'], ['duration_ms', 'duration_ms'],
+      ['client_msg_id', 'client_msg_id']];
+    for (const [bf, nf] of pairs)
+      if (present(body, bf) && present(nested0, nf) &&
+          String(body[bf]).toLowerCase() !==
+            String(nested0[nf]).toLowerCase())
+        return fail(400, 'voice_field_conflict',
+          'Widersprüchliche Angaben zur Sprachnachricht. Es wurde nichts gesendet.');
+    const flatData = present(body, 'audio_base64') ? body.audio_base64 : null;
+    const nestData = [nested0.data_base64, nested0.audio_base64]
+      .filter(v => v !== undefined && v !== null && v !== '');
+    if (new Set(nestData).size > 1 ||
+        (flatData !== null && nestData.some(v => v !== flatData)))
+      return fail(400, 'voice_field_conflict',
+        'Widersprüchliche Angaben zur Sprachnachricht. Es wurde nichts gesendet.');
+  }
   const nested = body.audio && typeof body.audio === 'object' &&
     !Array.isArray(body.audio) ? body.audio : {};
   const has = (o, f) => o[f] !== undefined && o[f] !== null &&
@@ -2151,17 +2352,13 @@ function voiceOnlyViolation(body) {
   // Voice trotzdem als Erfolg gemeldet. Ehrlich ablehnen;
   // kind/type='voice' bleibt erlaubt. Koordinaten nie senden/
   // speichern (Standort nur grob im Dating, nicht im Chat).
-  const kindRaw = body.kind !== undefined ? body.kind
-    : body.type !== undefined ? body.type
-    : body.message_type !== undefined ? body.message_type
-    : body.messageType !== undefined ? body.messageType
-    : body.content_type !== undefined ? body.content_type
-    : body.contentType !== undefined ? body.contentType
-    : body.media_type !== undefined ? body.media_type
-    : body.mediaType !== undefined ? body.mediaType
-    : nested.kind !== undefined ? nested.kind : nested.type;
-  if (kindRaw !== undefined && kindRaw !== null &&
-      String(kindRaw).trim().toLowerCase() !== 'voice')
+  // 96/5072: ALLE kind/type-Felder pruefen, nicht nur das erste
+  // (kind='voice' + type='text' ging als Voice durch).
+  const kindVals = ['kind', 'type', 'message_type', 'messageType',
+    'content_type', 'contentType', 'media_type', 'mediaType']
+    .flatMap(f => [body[f], nested[f]])
+    .filter(v => v !== undefined && v !== null && v !== '');
+  if (kindVals.some(v => String(v).trim().toLowerCase() !== 'voice'))
     return fail(400, 'voice_only',
       'Hier geht nur Sprachnachricht. Text/Bild wurde nicht gesendet.');
   if (['sticker', 'sticker_id', 'stickerId', 'gif', 'gif_url', 'gifUrl',
@@ -2342,6 +2539,12 @@ async function reportVoice(env, me, request, target) {
   for (const f of blockFields)
     if (body[f] !== undefined && typeof body[f] !== 'boolean')
       return fail(400, 'invalid_block', 'block muss true oder false sein.');
+  // 96/5078: block:false + block_sender:true widerspricht sich -
+  // nie trotzdem blockieren.
+  if (blockFields.some(f => body[f] === true) &&
+      blockFields.some(f => body[f] === false))
+    return fail(400, 'invalid_block',
+      'Widersprüchliche Block-Angaben. Es wurde nichts gemeldet.');
   if (Object.keys(body).some(k => !['reason', 'details',
       ...blockFields].includes(k) && body[k] !== undefined &&
       body[k] !== null && body[k] !== false && body[k] !== ''))
@@ -2375,11 +2578,39 @@ export async function handleChatRooms(request, env, path) {
   if (p !== 'chat-rooms' && !p.startsWith('chat-rooms/'))
     return fail(404, 'not_found', 'Route nicht gefunden');
   const rest = p === 'chat-rooms' ? '' : p.slice('chat-rooms/'.length);
-  const seg = rest ? rest.split('/') : [];
+  // 96/5071: Routen-Worte case-insensitiv (Segmente sind nur
+  // Worte/IDs) - 'Messages'/'Friend-Voice/text' war 404 statt
+  // ehrlich voice_only.
+  const seg = rest ? rest.split('/').map(x => x.toLowerCase()) : [];
   const method = request.method.toUpperCase();
 
-  if (method !== 'GET' && method !== 'POST' && method !== 'DELETE')
+  const TEXT_SEGS = ['text', 'message', 'messages', 'comment',
+    'comments', 'image', 'images', 'sticker', 'gif', 'location',
+    'poll', 'reaction', 'reactions', 'photo', 'video', 'file',
+    'attachment', 'chat', 'send', 'reply', 'replies', 'react',
+    'typing', 'note', 'notes', 'caption', 'transcript', 'standort',
+    'emoji', 'link', 'url', 'share', 'forward', 'quote', 'mention',
+    'subtitle', 'translation'];
+  const voiceOnlyErr = () => fail(400, 'voice_only',
+    'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
+  const isTextRoute =
+    (['friend-voice', 'match-voice'].includes(seg[0]) &&
+      seg.length >= 2 && seg.slice(1).some(x => TEXT_SEGS.includes(x)) &&
+      !(seg.length === 3 && ['report', 'block'].includes(seg[2]))) ||
+    (seg[0] === 'voice' && seg.length >= 3 &&
+      seg.slice(2).some(x => TEXT_SEGS.includes(x))) ||
+    (posInt(seg[0]) && seg[1] === 'messages') ||
+    (posInt(seg[0]) && seg[1] === 'voice' && seg.length >= 3 &&
+      seg.slice(2).some(x => TEXT_SEGS.includes(x))) ||
+    (posInt(seg[0]) && TEXT_SEGS.includes(seg[1]));
+  if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
+    // 96/5071: Text per PUT/PATCH ehrlich voice_only statt 405.
+    if ((method === 'PUT' || method === 'PATCH') &&
+        (isTextRoute || ['friend-voice', 'match-voice', 'voice']
+          .includes(seg[0])))
+      return voiceOnlyErr();
     return fail(405, 'method_not_allowed', 'Methode nicht erlaubt.');
+  }
   if (method !== 'GET' && !csrfOk(request, env))
     return fail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
 
@@ -2394,6 +2625,22 @@ export async function handleChatRooms(request, env, path) {
   }
   if (auth.error) return auth.error;
   const me = auth.user;
+
+  // 96/5071: Tiefe Text-Varianten (friend-voice/:id/text,
+  // :id/messages/:id, :id/voice/:id/text) ehrlich voice_only
+  // statt generisch 404. Report/Block/Audio/Loeschen bleiben.
+  if (method === 'POST' && isTextRoute &&
+      !(posInt(seg[0]) && seg[1] === 'messages' && seg.length === 2))
+    return voiceOnlyErr();
+  // Text/Standort in der Query einer Voice-Route nie still
+  // ignorieren und trotzdem Erfolg melden.
+  if (method === 'POST' &&
+      (['friend-voice', 'match-voice'].includes(seg[0]) && seg.length === 1 ||
+       (posInt(seg[0]) && seg[1] === 'voice' && seg.length === 2)) &&
+      ['text', 'body', 'message', 'caption', 'comment', 'location',
+       'lat', 'lon', 'lng', 'latitude', 'longitude', 'transcript']
+        .some(k => url.searchParams.has(k)))
+    return voiceOnlyErr();
 
   // ----- Freunde-Sprachnachrichten (nur Voice, 91/4561-4565) -----
   // POST   friend-voice {user_id,audio|audio_base64,mime,duration_ms,client_msg_id?}
@@ -2504,8 +2751,10 @@ export async function handleChatRooms(request, env, path) {
     }
     if (method === 'POST' && seg.length === 1) {
       const { body, error } = await readBody(request, 1450000);
-      if (error) return error;
-      const violation = voiceOnlyViolation(body);
+      // 96/5071: Klartext-Body ist ein Text-Versuch, ehrlich
+      // voice_only statt 415.
+      if (error) return error.status === 415 ? voiceOnlyErr() : error;
+      const violation = voiceOnlyViolation(body, { targets: ['user_id', 'receiver_id', 'friend_id'] });
       if (violation) return violation;
       const otherId = posInt(body.user_id ?? body.receiver_id ??
         body.friend_id);
@@ -2595,10 +2844,18 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'POST' && seg.length === 2 && seg[1] === 'read') {
       const { body, error } = await readBody(request);
       if (error) return error;
-      if (['hide_read_receipt', 'delete_after_read', 'mark_unread', 'silent']
-            .some(f => body[f] === true))
+      // 96/5077: Read-Optionen ehrlich - 'true'/1 statt true und
+      // up_to_id (markierte still ALLES gelesen) nie ignorieren.
+      if (Object.keys(body).some(k =>
+            !['user_id', 'friend_id'].includes(k) &&
+            body[k] !== undefined && body[k] !== null &&
+            body[k] !== false && body[k] !== ''))
         return fail(400, 'voice_option_unsupported',
           'Lesen wird offen als gelesen markiert. Es wurde nichts geändert.');
+      if (body.user_id != null && body.friend_id != null &&
+          String(body.user_id) !== String(body.friend_id))
+        return fail(400, 'voice_target_conflict',
+          'Widersprüchliche Ziel-Angaben. Es wurde nichts geändert.');
       const otherId = posInt(body.user_id ?? body.friend_id);
       if (!otherId || otherId === me.id) return notFriend();
       const gate = await friendVoiceGate(env, me, otherId);
@@ -2760,8 +3017,10 @@ export async function handleChatRooms(request, env, path) {
     }
     if (method === 'POST' && seg.length === 1) {
       const { body, error } = await readBody(request, 1450000);
-      if (error) return error;
-      const violation = voiceOnlyViolation(body);
+      // 96/5071: Klartext-Body ist ein Text-Versuch, ehrlich
+      // voice_only statt 415.
+      if (error) return error.status === 415 ? voiceOnlyErr() : error;
+      const violation = voiceOnlyViolation(body, { targets: ['match_id'] });
       if (violation) return violation;
       const matchId = posInt(body.match_id);
       if (!matchId) return fail(400, 'invalid_match', 'Match fehlt. Chat ist nur nach einem Match möglich.');
@@ -2801,7 +3060,9 @@ export async function handleChatRooms(request, env, path) {
             WHERE sender_id=? AND client_msg_id=?`)
           .bind(me.id, clientMsgId).first();
         if (!dup) return null;
-        if (dup.match_id !== matchId || dup.audio_hash !== audioHash)
+        if (dup.match_id !== matchId || dup.audio_hash !== audioHash ||
+            dup.mime !== v.audio.mime ||
+            dup.duration_ms !== v.audio.duration_ms)
           return fail(409, 'client_msg_conflict',
             'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
         return json({ ok: true, id: dup.id, duplicate: true,
@@ -2842,8 +3103,10 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'POST' && seg.length === 2 && seg[1] === 'read') {
       const { body, error } = await readBody(request);
       if (error) return error;
-      if (['hide_read_receipt', 'delete_after_read', 'mark_unread', 'silent']
-            .some(f => body[f] === true))
+      // 96/5077: wie Freunde-Read, keine still ignorierten Optionen.
+      if (Object.keys(body).some(k => k !== 'match_id' &&
+            body[k] !== undefined && body[k] !== null &&
+            body[k] !== false && body[k] !== ''))
         return fail(400, 'voice_option_unsupported',
           'Lesen wird offen als gelesen markiert. Es wurde nichts geändert.');
       const matchId = posInt(body.match_id);
@@ -3147,7 +3410,10 @@ export async function handleChatRooms(request, env, path) {
   if (seg[0] === 'admin' && seg[1] === 'reports') {
     // Nur globale Moderatoren/Admins; für alle anderen existiert die
     // Route nicht (Admins bleiben öffentlich unkenntlich).
-    if (roleRank(effectiveRole(me)) < roleRank('moderator'))
+    // 96/5079: Admin-Modus AUS = auch hier nichts (wie Voice-
+    // Reports 93/4771), reiner Moderator inklusive.
+    if (roleRank(effectiveRole(me)) < roleRank('moderator') ||
+        !adminModeOn(me))
       return fail(404, 'not_found', 'Route nicht gefunden');
     if (method === 'GET' && seg.length === 2) {
       const status = ['open', 'reviewing', 'actioned', 'dismissed']
@@ -3170,16 +3436,23 @@ export async function handleChatRooms(request, env, path) {
         .bind(status, limit + 1, offset).all(); // 2852: has_more echt
       const reportsHasMore = (results || []).length > limit;
       const reports = (results || []).slice(0, limit).map(r => ({
-        id: r.id, reason: r.reason, details: r.details, status: r.status,
+        // 96/5075: Alt-Details/Grund/Nachricht nie mit genauen
+        // Koordinaten ausliefern (Voice-Reports taten es schon).
+        id: r.id,
+        reason: r.reason ? redactCoordinatesText(r.reason) : r.reason,
+        details: r.details ? redactCoordinatesText(r.details) : r.details,
+        status: r.status,
         created_at: r.created_at, central_report_id: r.central_report_id || null,
-        room: { id: r.room_id, name: redactCoordinatesText(r.room_name || ''), visibility: r.room_visibility }, // 4147
+        room: { id: r.room_id, name: redactCoordinatesText(r.room_name || ''),
+          visibility: r.room_visibility === 'private' ? 'private' : 'public' }, // 4147
         reporter: { id: r.reporter_id, username: r.reporter_username, display_name: safeDisplayName(r.reporter_name, r.reporter_username) },
         reported_user: r.reported_user_id ? {
           id: r.reported_user_id, username: r.reported_username, display_name: safeDisplayName(r.reported_name, r.reported_username),
         } : null,
         message: r.message_id ? {
           id: r.message_id,
-          body: r.message_deleted_at ? null : (String(r.message_body || '').trim() || null),
+          body: r.message_deleted_at ? null
+            : (redactCoordinatesText(String(r.message_body || '')).trim() || null),
           deleted: !!r.message_deleted_at, has_image: !!r.message_has_image,
         } : null,
       }));
@@ -3275,8 +3548,12 @@ export async function handleChatRooms(request, env, path) {
       const hasMore = (results || []).length > limit;
       return json({ ok: true, has_more: hasMore, truncated: hasMore,
         voice_reports: (results || []).slice(0, limit).map(r => ({
-          id: r.id, context: r.context, voice_id: r.voice_id,
-          room_id: r.room_id, match_id: r.match_id, reason: r.reason,
+          id: r.id,
+          context: ['room', 'dating', 'friend'].includes(r.context)
+            ? r.context : 'unknown',
+          voice_id: r.voice_id,
+          room_id: r.room_id, match_id: r.match_id,
+          reason: r.reason ? redactCoordinatesText(r.reason) : r.reason,
           details: r.details ? redactCoordinatesText(r.details) : null,
           status: r.status, created_at: r.created_at,
           central_report_id: r.central_report_id || null,
@@ -3302,7 +3579,20 @@ export async function handleChatRooms(request, env, path) {
         .bind(reportId).all();
       return json({ ok: true, report_id: reportId,
         truncated: (results || []).length > 200,
-        audit: (results || []).slice(0, 200) });
+        // 96/5075: Audit-Felder Whitelist statt Alt-Rohtext
+        // (Koordinaten/Freitext aus Alt-/Hand-Daten).
+        audit: (results || []).slice(0, 200).map(a => ({
+          id: a.id,
+          action: ['created', 'dismiss', 'reviewing', 'actioned',
+            'audio_access', 'blocked_sender'].includes(a.action)
+            ? a.action : 'unknown',
+          old_status: ['open', 'reviewing', 'actioned', 'dismissed']
+            .includes(a.old_status) ? a.old_status : null,
+          new_status: ['open', 'reviewing', 'actioned', 'dismissed']
+            .includes(a.new_status) ? a.new_status : null,
+          created_at: a.created_at, actor_id: a.actor_id,
+          actor_username: a.actor_username,
+        })) });
     }
     if (method === 'GET' && seg.length === 4 && seg[3] === 'audio') {
       const rl = await rateLimit(env, me.id, 'admin_voice_audio', 60, 60);
@@ -3313,11 +3603,14 @@ export async function handleChatRooms(request, env, path) {
       if (!table) return fail(404, 'voice_not_found',
         'Sprachnachricht nicht gefunden'); // 95/4980 Alt-Kontext
       const row = await env.DB.prepare(
-        `SELECT mime,data_base64,byte_size,duration_ms FROM ${table}
+        `SELECT sender_id,mime,data_base64,byte_size,duration_ms FROM ${table}
           WHERE id=? AND deleted_at IS NULL`).bind(report.voice_id).first()
         .catch(() => null);
-      if (!row) return fail(404, 'voice_not_found',
-        'Sprachnachricht nicht mehr vorhanden (gelöscht).');
+      // 96/5079: Alt-Meldung mit falschem reported_user_id darf
+      // kein Audio einer anderen Person ausliefern.
+      if (!row || row.sender_id !== report.reported_user_id)
+        return fail(404, 'voice_not_found',
+          'Sprachnachricht nicht mehr vorhanden (gelöscht).');
       const recheck = validateVoiceAudio({ mime: row.mime,
         data_base64: row.data_base64, duration_ms: row.duration_ms });
       if (recheck.error || recheck.audio.byte_size !== row.byte_size)
@@ -4088,8 +4381,10 @@ export async function handleChatRooms(request, env, path) {
       if (!membership && !mainAdminSend)
         return fail(403, 'not_member', 'Nur Teilnehmer können Sprachnachrichten senden.');
       const { body, error } = await readBody(request, 1450000);
-      if (error) return error;
-      const violation = voiceOnlyViolation(body);
+      // 96/5071: Klartext-Body ist ein Text-Versuch, ehrlich
+      // voice_only statt 415.
+      if (error) return error.status === 415 ? voiceOnlyErr() : error;
+      const violation = voiceOnlyViolation(body, { targets: ['room_id'], roomId });
       if (violation) return violation;
       // Snapshot 90 (4476): Block mit dem Raum-Ersteller beendet
       // auch das Senden (Alt-Mitgliedschaft oeffnet nichts mehr).
@@ -4157,7 +4452,8 @@ export async function handleChatRooms(request, env, path) {
             client_msg_id,audio_hash)
          SELECT ?,?,?,?,?,?,?,?
           WHERE (? = 1 OR EXISTS (SELECT 1 FROM chat_room_members
-                         WHERE room_id=? AND user_id=?))
+                         WHERE room_id=? AND user_id=?
+                           AND role IN ('creator','moderator','member')))
             AND (? = 1 OR NOT EXISTS (SELECT 1 FROM chat_room_bans
                                        WHERE room_id=? AND user_id=?))
             AND (? = 1 OR NOT EXISTS (SELECT 1 FROM blocks bk
@@ -4208,7 +4504,8 @@ export async function handleChatRooms(request, env, path) {
       `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,m.role,m.joined_at,
               EXISTS(SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=u.id) AS blocked_by_me
          FROM chat_room_members m JOIN users u ON u.id=m.user_id
-        WHERE m.room_id=? AND (${eligibleSql('u')} OR u.id=? OR ?=1)
+        WHERE m.room_id=? AND m.role IN ('creator','moderator','member')
+          AND (${eligibleSql('u')} OR u.id=? OR ?=1)
         ORDER BY CASE m.role WHEN 'creator' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END,
                  m.joined_at ASC, u.id ASC
         LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id,
@@ -4641,14 +4938,32 @@ export async function handleChatRooms(request, env, path) {
     if (detailsRaw !== null && textLen(detailsRaw) > 500)
       return fail(400, 'invalid_details', 'Ergänzung: maximal 500 Zeichen.');
     const details = detailsRaw || null;
+    // 96/5078: Unbekannte Optionen/Konflikte ehrlich statt still
+    // ignoriert (block:true ohne voice_id blockierte niemanden,
+    // voice_id+message_id meldete nur die Voice).
+    const blockFields = ['block', 'block_sender', 'block_user',
+      'also_block'];
+    for (const f of blockFields)
+      if (body[f] !== undefined && typeof body[f] !== 'boolean')
+        return fail(400, 'invalid_block', 'block muss true oder false sein.');
+    if (blockFields.some(f => body[f] === true) &&
+        blockFields.some(f => body[f] === false))
+      return fail(400, 'invalid_block',
+        'Widersprüchliche Block-Angaben. Es wurde nichts gemeldet.');
+    if (Object.keys(body).some(k =>
+          !['reason', 'details', 'voice_id', 'message_id',
+            'reported_user_id', ...blockFields].includes(k) &&
+          body[k] !== undefined && body[k] !== null &&
+          body[k] !== false && body[k] !== ''))
+      return fail(400, 'report_option_unsupported',
+        'Diese Option gibt es beim Melden nicht. Es wurde nichts gemeldet.');
+    if (body.voice_id != null && body.message_id != null)
+      return fail(400, 'report_target_conflict',
+        'Bitte nur Sprachnachricht oder Nachricht melden, nicht beides.');
+    const wantBlock = blockFields.some(f => body[f] === true);
     if (body.voice_id !== undefined && body.voice_id !== null) {
       const voiceId = posInt(body.voice_id);
       if (!voiceId) return fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.');
-      const blockFields = ['block', 'block_sender', 'block_user',
-        'also_block'];
-      for (const f of blockFields)
-        if (body[f] !== undefined && typeof body[f] !== 'boolean')
-          return fail(400, 'invalid_block', 'block muss true oder false sein.');
       // 95/4974: Auch schon geloeschte Voice meldbar (Absender
       // loescht Beweis sonst vor der Meldung; Audio bleibt weg).
       const vrow = await env.DB.prepare(
@@ -4668,7 +4983,7 @@ export async function handleChatRooms(request, env, path) {
       return reportVoiceCore(env, me,
         { context: 'room', voiceId, senderId: vrow.sender_id, roomId },
         reason, details ? redactCoordinatesText(details) : null,
-        blockFields.some(f => body[f] === true));
+        wantBlock);
     }
     let messageId = null, reportedId = null;
     if (body.message_id !== undefined && body.message_id !== null) {
@@ -4701,6 +5016,9 @@ export async function handleChatRooms(request, env, path) {
         return fail(403, 'reported_not_in_room',
           'Diese Person ist nicht in diesem Raum und kann hier nicht gemeldet werden.');
     }
+    if (wantBlock && reportedId === null)
+      return fail(400, 'invalid_user',
+        'Blockieren geht nur mit gemeldeter Person. Es wurde nichts gemeldet.');
     // INSERT OR IGNORE + Dedupe-Index: offene Doppelmeldung wird
     // nicht vervielfacht, Antwort bleibt ehrlich (duplicate-Flag).
     // 93/4775: Koordinaten auch hier nie speichern/weitergeben.
@@ -4762,9 +5080,16 @@ export async function handleChatRooms(request, env, path) {
       reportId = dup.id;
       centralReportId = dup.central_report_id || null;
     }
+    // 96/5078: block:true auch ohne voice_id echt ausfuehren
+    // (Match/Follow/Swipes enden wie beim Voice-Report).
+    let blockedSender = false;
+    if (wantBlock) blockedSender = await blockUser(env, me.id, reportedId);
     return json({ ok: true, reported: true, duplicate: !inserted,
                   report_id: reportId,
                   admin_queue: true,
+                  reported_user_id: reportedId,
+                  blocked_sender: wantBlock,
+                  block_duplicate: wantBlock && !blockedSender,
                   central_report_id: centralReportId }, inserted ? 201 : 200);
   }
 

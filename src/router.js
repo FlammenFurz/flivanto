@@ -1,3 +1,10 @@
+// Snapshot 96 / KI7 (5061-5070): DB-Normalisierung spiegelt
+// App-Flags (enabled/aktiv/active/wahr/t/2/01/+1 nie auf 0
+// loeschen, admin_mode ''/2/aktiv bleibt AN, is_banned bleibt),
+// fremdes DB-Admin in der DB max Moderator, Haupt-Admin-Floor
+// mit allen Schreibweisen nur MAX, Koordinaten-Scrubber DE-
+// Schluessel/Standort-Objekte/1-Dezimal-/N-E-Paare, Standort-
+// Routen jede Schreibweise nur Dating, API-Pfad case-insensitiv.
 // Snapshot 95 / KI8 (4971-4980): Login-Eintritt auch me/
 // Einspruch (Compat-/Gate-Fehler sperrt niemanden aus/ein),
 // Haupt-Admin-Wallet-Zeile mit Floor anlegen falls fehlend
@@ -141,17 +148,30 @@ async function ensureCompatOnce(env){
   // Backends denselben Stand lesen (admin_mode 'off' war in
   // Legacy/Moderation sonst AN, Rolle ' Admin ' nirgends Admin).
   // Nur Schreibweisen angleichen, nie Rang/Modus inhaltlich drehen.
+  // 96/5062: Normalisierung darf App-Flags nie zerstoeren -
+  // vorher wurde is_admin/admin_mode/is_banned 'enabled'/'aktiv'/2
+  // hier auf 0 gesetzt (Admin/Floor weg, Bann aufgehoben), obwohl
+  // app.js sie seit 95 als gesetzt liest. Nur Schreibweise angleichen.
+  const flagPos=(c)=>`(typeof(${c}) IN ('integer','real') AND ${c}>0 OR lower(trim(CAST(COALESCE(${c},'') AS TEXT))) IN ('1','1.0','01','+1','+1.0','true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t') OR (lower(trim(CAST(COALESCE(${c},'') AS TEXT))) GLOB '[0-9]*' AND lower(trim(CAST(COALESCE(${c},'') AS TEXT))) NOT GLOB '*[^0-9.]*' AND CAST(${c} AS REAL)>0))`;
+  const mainPred=`(lower(trim(username))='mrflammenfurz' AND (${flagPos('is_main_admin')} OR ${flagPos('is_admin')} OR lower(trim(COALESCE(role,''))) IN ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','2','2.0','3','3.0')))`;
+  const roleCase=`CASE
+      WHEN lower(trim(username))='mrflammenfurz' AND lower(trim(COALESCE(role,''))) IN ('superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','3','3.0') THEN 'superadmin'
+      WHEN lower(trim(username))='mrflammenfurz' AND lower(trim(COALESCE(role,''))) IN ('admin','2','2.0') THEN 'admin'
+      WHEN lower(trim(COALESCE(role,''))) IN ('mod','moderator','1','1.0') THEN 'moderator'
+      WHEN lower(trim(COALESCE(role,''))) IN ('user','0','0.0','') THEN 'user'
+      WHEN username NOT GLOB '*[^a-zA-Z0-9._ -]*' AND lower(trim(COALESCE(role,''))) IN ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','2','2.0','3','3.0') THEN 'moderator'
+      ELSE role END`;
   for(const sql of [
-   `UPDATE users SET role=lower(trim(role)) WHERE role IS NOT NULL AND role<>lower(trim(role)) AND lower(trim(role)) IN ('user','moderator','admin','superadmin')`,
-   `UPDATE users SET is_admin=CASE WHEN lower(trim(CAST(is_admin AS TEXT))) IN ('1','true','yes','ja','on','an','1.0') THEN 1 ELSE 0 END WHERE typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1)`,
-   `UPDATE users SET is_main_admin=CASE WHEN lower(trim(CAST(is_main_admin AS TEXT))) IN ('1','true','yes','ja','on','an','1.0') THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
-   `UPDATE users SET is_banned=CASE WHEN lower(trim(CAST(is_banned AS TEXT))) IN ('1','true','yes','ja','on','an','1.0') THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
-   `UPDATE users SET admin_mode=CASE WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('0','0.0','false','off','aus','no','nein') THEN 0 WHEN admin_mode IS NULL THEN 1 WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('1','true','yes','ja','on','an','1.0') THEN 1 ELSE 0 END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
-   // 95/4979: Fehlende Haupt-Admin-Wallet-Zeile (Alt-DB) mit
-   // Floor anlegen statt 0 anzuzeigen; bestehende nie senken.
-   `INSERT OR IGNORE INTO wallets(user_id,coins,diamonds,updated_at) SELECT id,6711409396,55500000000,datetime('now') FROM users WHERE lower(trim(username))='mrflammenfurz' AND (is_main_admin=1 OR is_admin=1 OR role IN ('admin','superadmin'))`,
-   // 92/4666: Haupt-Admin-Floor nur MAX-anhebend, nie senkend.
-   `UPDATE wallets SET coins=MAX(CASE WHEN typeof(coins) IN ('integer','real') THEN coins ELSE COALESCE(CAST(coins AS INTEGER),0) END,6711409396),diamonds=MAX(CASE WHEN typeof(diamonds) IN ('integer','real') THEN diamonds ELSE COALESCE(CAST(diamonds AS INTEGER),0) END,55500000000),updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE lower(trim(username))='mrflammenfurz' AND (is_main_admin=1 OR is_admin=1 OR role IN ('admin','superadmin'))) AND (typeof(coins) NOT IN ('integer','real') OR coins<6711409396 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<55500000000)`,
+   // Rang kanonisch; fremdes DB-Admin max Moderator (auch in der
+   // DB), Haupt-Admin-Aliase auf superadmin. Nicht-ASCII-Username
+   // (Vollbreite-Variante) nie kappen - app.js entscheidet (NFKC).
+   `UPDATE users SET role=${roleCase} WHERE role IS NULL OR role<>${roleCase}`,
+   `UPDATE users SET is_admin=CASE WHEN ${flagPos('is_admin')} THEN 1 ELSE 0 END WHERE typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1)`,
+   `UPDATE users SET is_main_admin=CASE WHEN ${flagPos('is_main_admin')} THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
+   `UPDATE users SET is_banned=CASE WHEN ${flagPos('is_banned')} THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
+   `UPDATE users SET admin_mode=CASE WHEN admin_mode IS NULL OR trim(CAST(admin_mode AS TEXT))='' THEN 1 WHEN ${flagPos('admin_mode')} THEN 1 ELSE 0 END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
+   `INSERT OR IGNORE INTO wallets(user_id,coins,diamonds,updated_at) SELECT id,6711409396,55500000000,datetime('now') FROM users WHERE ${mainPred}`,
+   `UPDATE wallets SET coins=MAX(CASE WHEN typeof(coins) IN ('integer','real') THEN coins ELSE COALESCE(CAST(coins AS INTEGER),0) END,6711409396),diamonds=MAX(CASE WHEN typeof(diamonds) IN ('integer','real') THEN diamonds ELSE COALESCE(CAST(diamonds AS INTEGER),0) END,55500000000),updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE ${mainPred}) AND (typeof(coins) NOT IN ('integer','real') OR coins<6711409396 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<55500000000)`,
   ]){try{await env.DB.prepare(sql).run()}catch(e){console.error('router compat normalize',e&&e.message)}}
   // Snapshot 86: Echte DB-Probe - nur wenn sie scheitert, ist die
   // Datenbank wirklich nicht erreichbar (ehrlich 503 oben).
@@ -172,7 +192,7 @@ const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','latlng','lat
 // geolocation) statt nur exakter Namen; 'platform'/'relation'
 // bleiben (Token, kein Teilstring). Paare auch mit Leerzeichen,
 // beschriftete Einzelwerte (lat: 52.52) ebenfalls raus.
-const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng','latlon','lonlat','geo']); // 93/95
+const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng','latlon','lonlat','geo','breitengrad','laengengrad','längengrad','latdeg','londeg','standort']); // 93/95+96/5068 DE
 const isCoordKey=(k)=>COORD_KEYS.has(k.toLowerCase())
   ||k.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
     .some(t=>COORD_TOKENS.has(t));
@@ -184,13 +204,16 @@ const isCoordArray=(v)=>Array.isArray(v)&&(v.length===2||v.length===3)
 // 95: auch GeoJSON-3er [lon,lat,hoehe] und Top-Level-Paar.
 const isDecimalCoordArray=(v)=>isCoordArray(v)
   &&!Number.isInteger(v[0])&&!Number.isInteger(v[1]);
-const LOCATION_KEYS=new Set(['location','center','point','geo','position','coordinates','coords','geo_point','geopoint','latlng','lat_lon']);
+const LOCATION_KEYS=new Set(['location','center','point','geo','position','coordinates','coords','geo_point','geopoint','latlng','lat_lon','standort','ort','adresse','address']); // 96/5068
+const AMBIG_COORD_KEYS=new Set(['breite','laenge','länge','long','ort','standort']); // nur Zahlenwert
 const isCoordObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
   &&((typeof v.x==='number'&&typeof v.y==='number'
       &&!Number.isInteger(v.x)&&!Number.isInteger(v.y)
       &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180)
      ||Object.keys(v).some(k=>isCoordKey(k)));
 const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}(?:\s*[,;/]\s*|\s+)-?\d{1,3}[.,]\d{2,}/g;
+const COORD_PAIR1=/-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+/g; // 96/5068 52.5, 13.4
+const COORD_NE=/\b[NS]\s*-?\d{1,3}[.,]\d+\s*[, ]\s*[EW]\s*-?\d{1,3}[.,]\d+|\b-?\d{1,3}[.,]\d+\s*[NS]\b\s*[, ]\s*-?\d{1,3}[.,]\d+\s*[EW]\b/gi; // 96/5068 N52.52 E13.40
 const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps|breitengrad|längengrad|laengengrad|breite|länge|laenge)\b\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi; // 95: Breite/Laenge
 const COORD_DMS=/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?(?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi;
 const COORD_DEGREE=/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi; // 95: 52.52° N
@@ -207,10 +230,16 @@ export function scrubCoordinates(value){
      const lk=k.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
      // 95: Geo-/GPS-Flags (boolean) und Spiel-Brett-center
      // [3,4] bleiben, echte Koordinatenwerte fallen raus.
-     const coordKey=isCoordKey(k)&&typeof v!=='boolean';
+     const coordKey=(isCoordKey(k)||AMBIG_COORD_KEYS.has(lk))
+       &&typeof v!=='boolean'
+       &&(!AMBIG_COORD_KEYS.has(lk)||typeof v==='number'||isCoordObject(v)||isCoordArray(v));
      const locVal=LOCATION_KEYS.has(lk)
-       &&(isDecimalCoordArray(v)||isCoordObject(v));
-     if(!coordKey&&!locVal)out[k]=scrubCoordinates(v);}
+       &&(isDecimalCoordArray(v)||isCoordObject(v)
+          ||((lk==='standort'||lk==='ort')&&(isCoordArray(v)
+             ||(v&&typeof v==='object'&&typeof v.x==='number'&&typeof v.y==='number'
+                &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180))));
+     const keyIsPair=/^-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+$/.test(k.trim());
+     if(!coordKey&&!locVal&&!keyIsPair)out[k]=scrubCoordinates(v);}
    return out;}
  if(typeof value==='string')return value
    .replace(COORD_GEO_URI,'[Standort entfernt]')
@@ -218,7 +247,9 @@ export function scrubCoordinates(value){
    .replace(COORD_DMS,'[Standort entfernt]')
    .replace(COORD_DEGREE,'[Standort entfernt]')
    .replace(COORD_LABELED,'[Standort entfernt]')
-   .replace(COORD_PAIR,'[Standort entfernt]');
+   .replace(COORD_NE,'[Standort entfernt]') // 96/5068
+   .replace(COORD_PAIR,'[Standort entfernt]')
+   .replace(COORD_PAIR1,'[Standort entfernt]'); // 96/5068
  return value;}
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
@@ -239,7 +270,7 @@ export async function handleRequest(request,env){
  try{
   // Snapshot 49: doppelte Slashes normalisieren (/api//live war 404,
   // obwohl /api/live geht); Legacy normalisiert seinen Pfad gleich.
-  const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+  const path=new URL(request.url).pathname.replace(/^\/api\/?/i,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'').toLowerCase(); // 96/5061 jede Schreibweise (Legacy liest Original-Request)
   // Snapshot 88 (KI7, 4261): Methoden-Allowlist zentral. OPTIONS/
   // TRACE u. a. ehrlich 405 ohne CORS-Freigabe (nur Same-Origin-App)
   // statt je nach Handler 403/404/500-Mix. HEAD nur auf Health:
@@ -269,10 +300,11 @@ export async function handleRequest(request,env){
   // ist allgemein verboten - auch me/profile/location,
   // users/<id>/location, live/location, location/delete.
   // nearby/dating/discover bleiben Dating-Swipe mit Legacy-Gate.
-  const GENERAL_LOCATION=new Set(['location','location-info','me/location','me/location-info','profile/location','users/location','location/update','geolocation','gps','coordinates','geo','standort','geo-location','my-location','locationinfo']); // 92/4670, 95 Varianten
-  const isGeneralLocation=GENERAL_LOCATION.has(path)
-    ||(!path.startsWith('dating/')
-       &&/(^|\/)(location|location-info|locationinfo|geo-location|my-location|standort|geolocation|coordinates|gps)(\/|$)/.test(path));
+  const locPath=path.replace(/_/g,'-'); // 96/5069 my_location=user-location
+  const GENERAL_LOCATION=new Set(['location','location-info','me/location','me/location-info','profile/location','users/location','location/update','geolocation','gps','coordinates','geo','standort','geo-location','my-location','locationinfo','position','ort','gps-position','user-location','adresse']); // 92/4670, 95+96 Varianten
+  const isGeneralLocation=GENERAL_LOCATION.has(locPath)
+    ||(!locPath.startsWith('dating/')
+       &&/(^|\/)(location|location-info|locationinfo|geo-location|my-location|user-location|gps-position|standort|geolocation|coordinates|gps|position|ort)(\/|$)/.test(locPath));
   if(!env.DB&&path!=='health'&&!isGeneralLocation) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
   // fuer Dating-Swipe (dating/location, dating/discover, nearby

@@ -22,6 +22,21 @@
 // Uebernimmt ein Mensch einen Bot-Platz (oder umgekehrt), bleibt der
 // komplette Sitz-Zustand (Figuren/Punkte/Zug/Wuerfel) unveraendert.
 //
+// Snapshot 96 (KI4, Aufgaben 5031-5040): Alle 8 Spiele je 100x
+// Bot/Bot + 100x Mensch/Bot (normal) + 25x leicht durchsimuliert
+// (1800 Partien, Invarianten/Geheimnis-Scan nach jedem Zug) plus
+// Zielproben - vier Luecken repariert: derselbe Mensch auf zwei
+// Sitzen (gleiche user_id) konnte gegen sich selbst spielen und
+// Awards farmen (jetzt ist der zweite Sitz ehrlich 'left'),
+// Figuren Gegangener gaben beim Schlagen noch Punkte/Award
+// (Geist-Farming; Bot-Gefahrenwertung schloss Gegangene schon
+// aus, ludoCaptured jetzt auch), takeoverSeat akzeptierte nur
+// user.id statt wie gamePlayer auch user_id/name (Bot-Platz
+// sonst still nicht uebernehmbar, widerspruechliche IDs werden
+// abgelehnt) und ein eingefrorenes/versiegeltes awards-Array
+// warf mitten im Siegeszug nach schon mutiertem Zustand
+// (winner_seat gesetzt, game_over noch false).
+//
 // Snapshot 91 (KI4, Aufgaben 4531-4540): Normalize-Stabilitaet
 // aller 8 Spiele Schritt fuer Schritt geprueft (Bot/Bot, Mensch/
 // Bot, leicht/normal, JSON-Rundreise) - vier Diffs repariert:
@@ -780,6 +795,13 @@ const seatKey = (seat) => (typeof seat === 'string' && seat !== '' ? seat
 // Lesezugriffe auf fehlende Sitze duerfen nichts Ererbtes liefern.
 const seatMap = (obj) => Object.assign(Object.create(null),
   obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {});
+// Snapshot 96 (KI4): awards muss wirklich beschreibbar sein -
+// ein eingefrorenes/versiegeltes Array warf sonst erst beim
+// Award-push mitten im Zug (Zustand schon mutiert, game_over
+// noch false, Retry konnte doppelt werten). Wie Nicht-Array
+// (Snapshot 73) ehrlich durch ein eigenes Array ersetzt.
+const cleanAwards = (awards) => (Array.isArray(awards)
+  && Object.isExtensible(awards) ? awards : []);
 const isActive = (st) => isActiveGameType(st?.type); // nur die 8 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
@@ -920,7 +942,12 @@ function ludoCaptured(st, idx, dest) {
   // geworfen, fremde Figuren stehen daneben.
   if (ludoIsSafeField(abs)) return [];
   st.players.forEach((p, pi) => {
-    if (pi === idx) return;
+    // Snapshot 96 (KI4): Figuren Gegangener sind Geister - sie
+    // ziehen nie wieder (Bot-Gefahrenwertung schliesst sie schon
+    // aus) und duerfen beim Landen keine Punkte/Awards mehr
+    // geben (sonst Farmt man +3 je Geist-Figur). Sie bleiben
+    // stehen wie auf einem Safe-Feld, ohne Wurf-Animation.
+    if (pi === idx || p.left) return;
     (st.tokens?.[p.seat] || []).forEach((op, ot) => {
       if (op >= 0 && op < LUDO.track && ludoAbsolute(pi, op) === abs) out.push([p.seat, ot]);
     });
@@ -2314,7 +2341,7 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
   // Snapshot 73 (KI4): kaputte Parameter bewegen nichts/werfen nicht.
   // Infinity = unbegrenzt (tick/Antwort intern), NaN/String/null = 0.
   if (!Number.isFinite(now)) now = Date.now();
-  if (!Array.isArray(awards)) awards = [];
+  awards = cleanAwards(awards); // Snapshot 96 (KI4): s. cleanAwards
   budget = budget === Infinity ? Infinity
     : (Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : 0);
   const moves = [];
@@ -2882,6 +2909,21 @@ function normalizeStateInner(st) {
         p.display_name = BOT_NAMES.find((n) => !usedBotNames.has(n)) || 'Bot Tim';
       }
       usedBotNames.add(p.display_name);
+    }
+  }
+  // Snapshot 96 (KI4): Derselbe Mensch darf nie zwei Sitze haben
+  // (gleiche user_id, auch 5 vs '5') - sonst spielt er gegen sich
+  // selbst und farmt Sieger-Awards (takeoverSeat verbot das schon,
+  // gameInit/Altbestand nicht). Der zweite Sitz ist ehrlich
+  // gegangen; gameInit filtert ihn raus, laufende Spiele enden
+  // ggf. per Leave-Regel ohne Award. Bots (user_id null) nie.
+  {
+    const seenUsers = new Set();
+    for (const p of st.players) {
+      if (p.is_ai || p.user_id == null) continue;
+      const key = String(p.user_id);
+      if (seenUsers.has(key)) p.left = true;
+      else seenUsers.add(key);
     }
   }
   if (st.winner_seat === undefined) st.winner_seat = st.winner_id != null ? String(st.winner_id) : null;
@@ -3887,7 +3929,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       400, 'invalid_move');
   }
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
-  if (!Array.isArray(awards)) awards = []; // Snapshot 73: kein Throw bei kaputtem awards
+  awards = cleanAwards(awards); // Snapshot 73/96: kein Throw bei kaputtem awards
   if (action === 'move' && typeof body.action === 'string'
     && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) action = body.action;
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
@@ -5961,9 +6003,18 @@ export function takeoverSeat(st, seat, user) {
   let userId = null, username = null, displayName = null;
   try {
     if (!user || typeof user !== 'object') return null;
-    userId = validUserId(user.id);
+    // Snapshot 96 (KI4): Wie gamePlayer beide Formen lesen -
+    // Session-User hat id, DB-Zeile user_id; nur id zu lesen
+    // machte den Bot-Platz mit user_id still nicht uebernehmbar.
+    // Widerspruechliche IDs (id != user_id) sind keine Identitaet.
+    const byId = validUserId(user.id);
+    const byUserId = validUserId(user.user_id);
+    if (byId != null && byUserId != null
+      && String(byId) !== String(byUserId)) return null;
+    userId = byId ?? byUserId;
     username = cleanPlayerName(user.username);
-    displayName = cleanPlayerName(user.display_name);
+    displayName = cleanPlayerName(user.display_name)
+      || cleanPlayerName(user.name);
   } catch { return null; }
   if (userId == null) return null;
   if (!isActive(st) || st.game_over) return null;

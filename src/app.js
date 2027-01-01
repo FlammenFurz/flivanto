@@ -18,6 +18,13 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 96 (KI7, 5061-5070): Login/Register jede Schreibweise
+// (NFKC/Vollbreite/Zero-Width/E-Mail-Punkt), DB-Flags/Rang/Modus
+// active/wahr/t/haupt-admin/'2.0', Negativ-Zeitstempel nie
+// verifiziert, Geburtsdatum DE/ISO-Varianten kanonisch 18-120,
+// Premium-Synonyme ehrlich 503, Wallet-Alt-Tabellen heilen +
+// ehrlich 503 statt 500, Admin-Rang-Synonyme, Koordinaten/
+// Standort im Router breiter, Ablauf Unix/DE-Datum echt parsen.
 // Snapshot 95 (KI7, 4961-4970): Login findet Alt-Dubletten per
 // Passwort statt exakter Schreibweise, leere Login-Felder blockieren
 // nicht, korrupte Ablaufdaten gelten nie als gueltig, DB-Flags/
@@ -65,8 +72,8 @@ const strictFlag = (v) => v === true
   || (typeof v === 'number' && Number.isFinite(v) && v > 0)
   // 95/4964: '01'/'+1'/'2.0'/'enabled'/'aktiv'/'y' sind gesetzt wie
   // in adminModeOn; '0'/'false'/'off'/'disabled' bleibt nie wahr.
-  || (/^[+]?\d+(\.\d+)?$/.test(flagText(v) || '') && Number(flagText(v)) > 0)
-  || ['true', 'yes', 'ja', 'on', 'an', 'enabled', 'aktiv', 'y'].includes(flagText(v));
+  || (/^[+]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(flagText(v) || '') && Number(flagText(v)) > 0)
+  || ['true', 'yes', 'ja', 'on', 'an', 'enabled', 'aktiv', 'y', 'active', 'wahr', 't'].includes(flagText(v)); // 96/5063
 // 92/4661: Rang aus der DB auch als ' Admin '/'SUPERADMIN' lesen,
 // sonst verlor MrFlammenfurz Schutz/Floor an einer Schreibweise.
 // 93/4762: 'super-admin'/'super_admin'/'administrator'/'mod' und
@@ -75,17 +82,18 @@ const strictFlag = (v) => v === true
 const ROLE_ALIASES = { mod: 'moderator', administrator: 'admin',
   super_admin: 'superadmin', 'super-admin': 'superadmin',
   'super admin': 'superadmin', hauptadmin: 'superadmin',
-  main_admin: 'superadmin', 'main-admin': 'superadmin' };
+  'haupt-admin': 'superadmin', haupt_admin: 'superadmin',
+  mainadmin: 'superadmin', main_admin: 'superadmin', 'main-admin': 'superadmin' }; // 96/5063
 const roleNorm = (u) => {
   const raw = u?.role;
   if (typeof raw === 'number' && Number.isInteger(raw))
     return ['user', 'moderator', 'admin', 'superadmin'][raw] || null;
-  const r = (flagText(raw) || '').replace(/[._-]+$/, ''); // 95/4964: 'admin.'/'mod-'
+  const r = (flagText(raw) || '').replace(/^[._-]+|[._-]+$/g, ''); // 95/4964+96: '.admin'/'admin.'
   if (!r) return null;
   if (r in ROLES) return r;
   if (ROLE_ALIASES[r]) return ROLE_ALIASES[r];
-  return ['0', '1', '2', '3'].includes(r)
-    ? ['user', 'moderator', 'admin', 'superadmin'][Number(r)] : null;
+  return /^[+]?\d+(\.0+)?$/.test(r) && Number(r) <= 3
+    ? ['user', 'moderator', 'admin', 'superadmin'][Number(r)] : null; // 96/5063 '2.0'/'+2'
 };
 function isMainAdmin(u) {
   // Snapshot 72 (KI7): Admin nur MrFlammenfurz - Flag an fremdem Namen
@@ -102,13 +110,39 @@ function isMainAdmin(u) {
 // Zeitpunkt (vorher galt email_verified_at='0' als bestaetigt und
 // suspended_until='false' lexikografisch als Sperre fuer immer).
 const presentTs = (v) => (typeof v === 'string'
-  ? !['', '0', 'false', 'null'].includes(v.trim().toLowerCase())
+  // 96/5063: 'no'/'off'/'disabled'/'never' ist kein Zeitpunkt -
+  // email_verified_at='no' galt sonst als bestaetigt.
+  ? !['', '0', '0.0', 'false', 'null', 'no', 'nein', 'off', 'aus',
+      'disabled', 'never', '-', 'none', 'unverified'].includes(v.trim().toLowerCase())
   : !!v && v !== 0);
+// 96/5070: Ablauf/Sperre auch Unix-Sekunden/-Millisekunden und
+// DE-Datum (01.01.2028) echt parsen - vorher galt Unix-Sperre als
+// keine Sperre und Unix-Session wurde als korrupt geloescht.
+function parseTsMs(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0
+    ? (v < 1e11 ? v * 1000 : v) : NaN;
+  const raw = String(v ?? '').trim();
+  if (!raw) return NaN;
+  if (/^\d{9,13}$/.test(raw)) { const n = Number(raw); return n < 1e11 ? n * 1000 : n; }
+  const de = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(raw);
+  if (de) {
+    const ms = Date.UTC(+de[3], +de[2] - 1, +de[1], +(de[4] || 0), +(de[5] || 0), +(de[6] || 0));
+    const p = new Date(ms); // 31.02. rollt sonst auf Maerz = korrupt gueltig
+    return p.getUTCDate() === +de[1] && p.getUTCMonth() === +de[2] - 1
+      && p.getUTCHours() === +(de[4] || 0) ? ms : NaN;
+  }
+  const isoDate = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (isoDate) {
+    const p = new Date(Date.UTC(+isoDate[1], +isoDate[2] - 1, +isoDate[3]));
+    if (p.getUTCDate() !== +isoDate[3] || p.getUTCMonth() !== +isoDate[2] - 1) return NaN;
+  }
+  const iso = raw.replace(' ', 'T');
+  return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : iso + 'Z');
+}
 const verifiedAt = (u) => presentTs(u?.email_verified_at);
 function activeSuspensionUntil(u) {
   if (!presentTs(u?.suspended_until)) return null;
-  const raw = String(u.suspended_until).trim().replace(' ', 'T');
-  const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : raw + 'Z');
+  const ms = parseTsMs(u.suspended_until); // 96/5070
   return Number.isFinite(ms) && ms > Date.now() ? new Date(ms).toISOString() : null;
 }
 /* Snapshot 88: Admin-Modus-Schalter nur MrFlammenfurz. Standard AN
@@ -127,7 +161,7 @@ function adminModeOn(u) {
   const t = flagText(v);
   if (t === '') return true;
   if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t) > 0;
-  if (['1', '1.0', 'true', 'on', 'an', 'yes', 'ja', 'enabled', 'aktiv', 'y'].includes(t)) return true; // 95/4965
+  if (['1', '1.0', 'true', 'on', 'an', 'yes', 'ja', 'enabled', 'aktiv', 'y', 'active', 'wahr', 't'].includes(t)) return true; // 95/4965+96/5063
   // 92/4661 + 93/4761: 'off'/'aus'/'disabled'/'hidden'/'versteckt'
   // ist AUS. Unbekannter Text ist fail-closed AUS (Admin versteckt),
   // der Schalter selbst bleibt erreichbar und schreibt sauber 1/0.
@@ -171,7 +205,15 @@ const MAX_BODY = 32768;
 const enc = new TextEncoder();
 const nowIso = () => new Date().toISOString();
 const addMs = (ms) => new Date(Date.now() + ms).toISOString();
-const norm = (s) => String(s ?? '').trim().toLowerCase();
+// 96/5061: jede Schreibweise - NFKC (Vollbreite), Zero-Width raus,
+// E-Mail mit Leerzeichen um @/Punkt und Punkt am Domain-Ende.
+// Keine Lookalikes (Kyrillisch bleibt fremd, NFKC faltet es nicht).
+const norm = (s) => {
+  let v = String(s ?? '').normalize('NFKC')
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim().toLowerCase();
+  if (v.includes('@')) v = v.replace(/\s*@\s*/g, '@').replace(/\s*\.\s*/g, '.').replace(/\.+$/, '');
+  return v;
+};
 // Snapshot 66 (KI8, 2077): 'a@b..de'/'a..b@x.de' und '.name'/'name.'/
 // 'na..me' gingen durch (unzustellbar bzw. Identitaets-Verwechslung).
 const isEmail = (s) => s.length <= 254
@@ -297,19 +339,30 @@ export function berlinToday(date = new Date()) {
   const get = (t) => Number(parts.find((p) => p.type === t).value);
   return { y: get('year'), m: get('month'), d: get('day') };
 }
-export function ageFromBirthdate(birthdate, today = berlinToday()) {
-  if (typeof birthdate !== 'string') return null; // Snapshot 72 (KI8)
-  // 93/4769: Altbestand mit Leerzeichen/Zeitanteil ('1990-01-01 ',
-  // '1990-01-01T00:00:00') sperrte sonst als "nicht 18-120" aus;
-  // nur das echte Kalenderdatum zaehlt, Muell bleibt null.
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]00:00(?::00(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
-    .exec(birthdate.trim());
-  if (!m) return null;
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+// 96/5064: Geburtsdatum ISO (auch 1990-1-1, 1990/01/01, mit
+// Uhrzeit) und DE (01.01.1990) - nur das Kalenderdatum zaehlt,
+// Muell/unmoegliche Daten bleiben null. Registrierung speichert
+// kanonisch YYYY-MM-DD (Schema-CHECK), nie die Roh-Schreibweise.
+function parseBirthdate(birthdate) {
+  if (typeof birthdate !== 'string') return null;
+  const s = birthdate.trim();
+  let m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
+  let y, mo, d;
+  if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else {
+    m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(s);
+    if (!m) return null;
+    [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  }
   const probe = new Date(Date.UTC(y, mo - 1, d));
   if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null;
-  let age = today.y - y;
-  if (today.m < mo || (today.m === mo && today.d < d)) age--;
+  return { y, mo, d, iso: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` };
+}
+export function ageFromBirthdate(birthdate, today = berlinToday()) {
+  const p = parseBirthdate(birthdate);
+  if (!p) return null;
+  let age = today.y - p.y;
+  if (today.m < p.mo || (today.m === p.mo && today.d < p.d)) age--;
   return age;
 }
 const adultOk = (birthdate) => { const a = ageFromBirthdate(birthdate); return a !== null && a >= 18 && a <= 120; };
@@ -421,12 +474,11 @@ async function currentUser(env, req) {
             p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
      FROM sessions s JOIN users u ON u.id = s.user_id
      LEFT JOIN profiles p ON p.user_id = u.id
-     WHERE s.token_hash = ?1 AND replace(s.expires_at,' ','T') > ?2`, await sha256hex(token), nowIso());
+     WHERE s.token_hash = ?1`, await sha256hex(token)); // 96/5070 Ablauf in JS parsen (Unix/DE)
   if (!row) return null;
   // 95/4968: korruptes expires_at ('false'/'9999-99-99') sortiert
   // lexikografisch nach "jetzt" und galt ewig - echt parsen.
-  const expRaw = String(row.session_expires_at || '').trim().replace(' ', 'T');
-  const expMs = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(expRaw) ? expRaw : expRaw + 'Z');
+  const expMs = parseTsMs(row.session_expires_at); // 96/5070
   if (!Number.isFinite(expMs) || expMs <= Date.now()) {
     try { await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id); } catch { /* egal */ }
     return null;
@@ -445,8 +497,7 @@ async function currentUser(env, req) {
   }
   // Snapshot 48: last_seen_at ehrlich fortschreiben (gedrosselt auf
   // 1x/Stunde), sonst zeigte die Geraete-Liste immer die Anmeldezeit.
-  const seenRaw = String(row.session_last_seen_at || '').replace(' ', 'T');
-  const seenMs = seenRaw ? Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(seenRaw) ? seenRaw : seenRaw + 'Z') : 0;
+  const seenMs = parseTsMs(row.session_last_seen_at) || 0; // 96/5070
   if (!seenMs || Date.now() - seenMs > 3600e3) {
     try { await run(env, 'UPDATE sessions SET last_seen_at=?1 WHERE id=?2', nowIso(), row.session_id); } catch { /* egal */ }
   }
@@ -987,6 +1038,15 @@ const humanOk = (body) => body.human === true
 // die es nicht gibt, ist verboten - ehrlich 400, nichts passiert.
 const hasForeignField = (body, allowed) =>
   Object.keys(body).some((k) => !allowed.includes(k));
+// 96/5063: SQL-Spiegel von strictFlag (Alt-Text/Zahl >0) fuer
+// Login-Reihenfolge, Profil-Gate und Admin-Uebersicht.
+const FLAG_SQL = (col) => `((typeof(${col}) IN ('integer','real') AND ${col}>0)
+  OR lower(trim(CAST(COALESCE(${col},'') AS TEXT))) IN
+  ('1','1.0','01','+1','+1.0','2','2.0','true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t'))`;
+const MAIN_SQL = (alias) => `(lower(trim(${alias}.username))='mrflammenfurz'
+  AND (${FLAG_SQL(`${alias}.is_main_admin`)} OR ${FLAG_SQL(`${alias}.is_admin`)}
+  OR lower(trim(COALESCE(${alias}.role,''))) IN
+  ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','2','2.0','3','3.0')))`;
 
 // ---------- auth ----------
 async function register(env, req, body) {
@@ -1013,7 +1073,7 @@ async function register(env, req, body) {
     return fail(400, 'invalid_fields', 'Bitte alle Felder als Text eingeben.');
   }
   const username = norm(body.username), email = norm(body.email);
-  const displayName = (body.display_name || body.username).trim();
+  const displayName = (body.display_name || username).trim(); // 96/5061 kanonisch
   const password = body.password;
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
   if (isImpersonatingName(username) || isImpersonatingName(displayName, username)) return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
@@ -1049,7 +1109,7 @@ async function register(env, req, body) {
   try {
     const res = await run(env,
       `INSERT INTO users(username, display_name, email, password_hash, birthdate, city)
-       VALUES(?1,?2,?3,?4,?5,?6)`, username, displayName, email, passwordHash, body.birthdate, city);
+       VALUES(?1,?2,?3,?4,?5,?6)`, username, displayName, email, passwordHash, parseBirthdate(body.birthdate).iso, city); // 96/5064
     const id = res.meta?.last_row_id;
     try {
       await run(env, 'INSERT INTO wallets(user_id, coins, diamonds) VALUES(?1,0,0)', id);
@@ -1106,13 +1166,12 @@ async function peekEmailToken(env, token, purpose) {
   const row = await first(env,
     `SELECT t.*, u.username, u.is_admin, u.is_main_admin, u.role, u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at FROM email_tokens t
      JOIN users u ON u.id=t.user_id
-     WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL AND replace(t.expires_at,' ','T')>?3`,
-    hash, purpose, nowIso());
+     WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL`,
+    hash, purpose); // 96/5070
   // 95/4968: korruptes expires_at ('false') galt lexikografisch als
   // gueltig - Ablauf echt parsen, sonst Link ehrlich ungueltig.
   if (!row) return null;
-  const raw = String(row.expires_at || '').trim().replace(' ', 'T');
-  const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : raw + 'Z');
+  const ms = parseTsMs(row.expires_at); // 96/5070
   return Number.isFinite(ms) && ms > Date.now() ? row : null;
 }
 async function consumeEmailToken(env, row) {
@@ -1140,11 +1199,11 @@ async function peekLegacyVerifyToken(env, token) {
   if (!isStr(token) || !/^[a-f0-9]{64}$/.test(token)) return null;
   try {
     return await first(env,
-      `SELECT t.id, t.user_id, u.username, u.is_admin, u.is_main_admin, u.role,
+      `SELECT t.id, t.user_id, t.expires_at, u.username, u.is_admin, u.is_main_admin, u.role,
               u.is_banned, u.birthdate, u.deactivated_at
        FROM email_verification_tokens t JOIN users u ON u.id=t.user_id
-       WHERE t.token_hash=?1 AND t.used_at IS NULL AND t.expires_at>datetime('now')`,
-      await sha256hex(token));
+       WHERE t.token_hash=?1 AND t.used_at IS NULL`,
+      await sha256hex(token)).then((row) => row && parseTsMs(row.expires_at) > Date.now() ? row : null); // 96/5070
   } catch { return null; }
 }
 async function dropOtherVerifyTokens(env, userId) {
@@ -1177,7 +1236,7 @@ async function verifyEmail(env, req, body) {
         return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt, Token bleibt
       const usedAt = nowIso().replace('T', ' ').slice(0, 19);
       const claim = await run(env,
-        "UPDATE email_verification_tokens SET used_at=?1 WHERE id=?2 AND used_at IS NULL AND expires_at>datetime('now')",
+        "UPDATE email_verification_tokens SET used_at=?1 WHERE id=?2 AND used_at IS NULL",
         usedAt, legacyRow.id).catch(() => null);
       if (!claim?.meta?.changes) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
       try {
@@ -1326,8 +1385,15 @@ async function login(env, req, body) {
   // Konto und meldete trotz richtigem Passwort "falsch". Alle
   // Treffer (gedeckelt) per Passwort pruefen; bei Gleichstand
   // Haupt-Admin, dann bestaetigtes, dann aeltestes Konto.
+  // 96/5070: Haupt-Admin/bestaetigte Dubletten zuerst, sonst fiel
+  // das echte Konto bei >5 Alt-Dubletten aus dem LIMIT-5-Fenster.
   const cands = await all(env,
-    'SELECT * FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?1 ORDER BY id ASC LIMIT 5', loginId);
+    `SELECT * FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?1
+     ORDER BY CASE WHEN ${MAIN_SQL('users')} THEN 0 ELSE 1 END,
+       CASE WHEN email_verified_at IS NOT NULL
+         AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN
+         ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none','unverified')
+         THEN 0 ELSE 1 END, id ASC LIMIT 5`, loginId);
   let user = null;
   for (const c of cands) {
     if (await verifyPassword(password, c.password_hash)) {
@@ -2079,6 +2145,14 @@ async function ensureWalletTables(env) {
   const promise = (async () => {
     await run(env, "CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0,diamonds REAL NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     await run(env, "CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))");
+    // 96/5066: Alt-Tabellen ohne Spalten heilen statt Wallet-500.
+    for (const [table, cols] of [['wallets', [['coins', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds', 'REAL NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']]],
+      ['wallet_transactions', [['kind', "TEXT NOT NULL DEFAULT 'other'"], ['coins_delta', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds_delta', 'INTEGER NOT NULL DEFAULT 0'], ['coins_after', 'INTEGER'], ['diamonds_after', 'INTEGER'], ['idempotency_key', 'TEXT'], ['meta', 'TEXT'], ['created_at', 'TEXT']]]]) {
+      const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+      for (const [n, d] of cols)
+        if (!(have.results || []).some((c) => c.name === n))
+          await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
+    }
   })().then(() => walletTablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { walletTablesByDb.delete(env.DB); throw e; });
   walletTablesByDb.set(env.DB, { promise });
@@ -2199,7 +2273,16 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
 
 async function walletExchange(env, req, user, body) {
   // Snapshot 48: Betrag strikt als Zahl ("100"/true/[100] sind kein Betrag).
-  const direction = isStr(body.direction) ? body.direction.trim().toLowerCase() : body.direction, amount = typeof body.amount === 'number' ? body.amount : NaN;
+  // 96/5066: Richtung jede Schreibweise (Coins->Diamonds,
+  // coins-diamonds, coin_to_diamond) auf kanonisch abbilden.
+  const dirRaw = isStr(body.direction) ? body.direction.trim().toLowerCase()
+    .replace(/\s+/g, '').replace(/->/g, '_to_').replace(/-/g, '_') : body.direction;
+  const direction = { coins_to_diamonds: 'coins_to_diamonds', coin_to_diamond: 'coins_to_diamonds',
+    coins_to_diamond: 'coins_to_diamonds', coin_to_diamonds: 'coins_to_diamonds',
+    coins_diamonds: 'coins_to_diamonds', diamonds_to_coins: 'diamonds_to_coins',
+    diamond_to_coin: 'diamonds_to_coins', diamonds_to_coin: 'diamonds_to_coins',
+    diamond_to_coins: 'diamonds_to_coins', diamonds_coins: 'diamonds_to_coins' }[dirRaw] || dirRaw;
+  const amount = typeof body.amount === 'number' ? body.amount : NaN;
   if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
@@ -3299,7 +3382,10 @@ export async function handleRequest(req, env) {
   try {
     const url = new URL(req.url);
     // Snapshot 49: doppelte Slashes wie Router/Legacy normalisieren.
-    const path = url.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
+    // 96/5061: API-Pfad jede Schreibweise (/api/Login, /api/PREMIUM)
+    // - dynamische Segmente sind IDs/Username (lower ok).
+    const path = (url.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/')
+      .replace(/^\/api(?=\/|$)/i, '/api').replace(/^\/api\/.*/, (p) => p.toLowerCase());
     const method = req.method.toUpperCase();
 
     if (path === '/api/health' && (method === 'GET' || method === 'HEAD')) {
@@ -3398,17 +3484,22 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Body), Basis bleibt gratis. Status-GET behauptet kein Abo.
     // 95/4966: Synonyme (checkout/billing/subscribe/topup-*) ehrlich
     // 503 statt 404/405-Verwirrung oder gar Fake-Erfolg.
-    if (/^\/api\/(premium|subscription|subscribe|checkout|billing)(\/|$|-)/.test(path)
-        || /^\/api\/wallet\/topup(\/|$|-)/.test(path)) {
+    // 96/5065: Synonyme (abo/vip/pro/plus/membership/paywall/
+    // topup/buy-coins/aufladen, premium_buy) ehrlich 503 statt
+    // 401/404; Segmentgrenzen schuetzen /api/profiles u. ae.
+    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|paywall|topup|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy)(\/|$|[-_.])/.test(path)
+        || /^\/api\/wallet\/(topup|aufladen|buy)(\/|$|[-_.])/.test(path)) {
       if (method === 'GET' && ['/api/premium', '/api/premium/status',
-        '/api/subscription', '/api/subscription/status'].includes(path))
+        '/api/subscription', '/api/subscription/status', '/api/abo', '/api/abo/status',
+        '/api/vip', '/api/pro', '/api/plus', '/api/membership', '/api/membership/status'].includes(path))
         return json(200, { ok: true, premium_extras_only: true,
           premium_required_for_basic: false, premium_purchase_enabled: false,
           real_money_topup_enabled: false,
           message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
-      return path.startsWith('/api/wallet/topup') || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
+      return /topup|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy/.test(path)
+        || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
         : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
     }
@@ -3578,9 +3669,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return json(200, { ok: true, revoked: loa.meta?.changes || 0 }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
     if (path === '/api/me/sessions' && method === 'GET') {
-      const rows = await all(env,
-        "SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND replace(expires_at,' ','T')>?2 ORDER BY CASE WHEN id=?3 THEN 0 ELSE 1 END, id DESC LIMIT 101", user.id, nowIso(), user.session_id);
-      // Snapshot 47: begrenzt + ehrlich, aktuelles Geraet steht vorn.
+      const rows = (await all(env,
+        "SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 ORDER BY CASE WHEN id=?2 THEN 0 ELSE 1 END, id DESC LIMIT 201", user.id, user.session_id))
+        .filter((s) => parseTsMs(s.expires_at) > Date.now()); // 96/5070 korrupt/abgelaufen nie als aktiv
       return json(200, { ok: true, truncated: rows.length > 100,
         sessions: rows.slice(0, 100).map((s) => ({ ...s, user_agent: safeAltText(s.user_agent, 300, '', 'profile'), last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
     }
@@ -3604,14 +3695,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         `SELECT u.*, p.account_visibility AS account_visibility,
                 p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
          FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-         WHERE lower(u.username)=lower(?1) AND u.email_verified_at IS NOT NULL
-         AND trim(CAST(u.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
-         AND (lower(trim(CAST(COALESCE(u.is_banned,0) AS TEXT))) NOT IN ('1','1.0','true','yes','ja','on','an') OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin','super-admin','super_admin','administrator','hauptadmin'))))
+         WHERE lower(trim(u.username))=lower(trim(?1)) AND u.email_verified_at IS NOT NULL
+         AND lower(trim(CAST(u.email_verified_at AS TEXT))) NOT IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none','unverified')
+         AND (NOT ${FLAG_SQL('u.is_banned')} OR ${MAIN_SQL('u')})
          AND (u.suspended_until IS NULL
-           OR lower(trim(CAST(u.suspended_until AS TEXT))) IN ('','0','false','null')
+           OR lower(trim(CAST(u.suspended_until AS TEXT))) IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none')
            OR (julianday(u.suspended_until) IS NOT NULL AND julianday(u.suspended_until)<=julianday('now'))
-           OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin','super-admin','super_admin','administrator','hauptadmin'))))
-         AND (u.deactivated_at IS NULL OR lower(trim(CAST(u.deactivated_at AS TEXT))) IN ('','0','false','null'))`, userMatch[1]);
+           OR (trim(CAST(u.suspended_until AS TEXT)) GLOB '[0-9]*'
+               AND trim(CAST(u.suspended_until AS TEXT)) NOT GLOB '*[^0-9]*'
+               AND CAST(u.suspended_until AS INTEGER) < CAST(strftime('%s','now') AS INTEGER))
+           OR ${MAIN_SQL('u')})
+         AND (u.deactivated_at IS NULL OR lower(trim(CAST(u.deactivated_at AS TEXT))) IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none'))`, userMatch[1]);
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
       let canSee = target.id === user.id || (target.account_visibility || 'public') === 'public';
       if (!canSee && target.account_visibility === 'followers') {
@@ -3635,7 +3729,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // Snapshot 37: alle Buchungen an einer Stelle (Tausch/Admin, Shop,
       // Live-Geschenke gesendet/erhalten, Live-Extras). Jede Quelle einzeln
       // abgesichert, falls eine Tabelle in der Live-DB noch fehlt.
-      const kind = url.searchParams.get('kind');
+      const kind = (url.searchParams.get('kind') || '').trim().toLowerCase().replace(/-/g, '_') || null; // 96/5066
       // Snapshot 86 (KI6, 4057): unbekanntes kind lieferte eine
       // leere Liste wie "keine Buchungen", limit/offset/cursor
       // wurden still ignoriert (feste 200er-Liste).
@@ -3738,7 +3832,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                   rep.username AS reporter, tgt.username AS target
            FROM reports r JOIN users rep ON rep.id=r.reporter_id
            LEFT JOIN users tgt ON tgt.id=COALESCE(r.target_user_id,r.reported_id)
-           WHERE r.status='open' ORDER BY r.id DESC LIMIT 201`);
+           WHERE lower(trim(r.status))='open' ORDER BY r.id DESC LIMIT 201`); // 96/5067 Alt-'Open'
         return json(200, { ok: true, truncated: rows.length > 200,
           reports: rows.slice(0, 200).map((r) => ({ ...r,
             reason: safeAltText(r.reason, 300, 'Meldung', 'profile'),
@@ -3746,7 +3840,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             context: ['dating', 'chat', 'profile'].includes(r.context) ? r.context : 'profile',
             target_type: safeAltKind(r.target_type),
             target_id: r.target_id == null ? null : safeAltText(r.target_id, 80, '', 'profile'),
-            status: ['open', 'reviewing', 'actioned', 'dismissed'].includes(r.status) ? r.status : 'open',
+            status: ['open', 'reviewing', 'actioned', 'dismissed'].includes(String(r.status || '').trim().toLowerCase()) ? String(r.status).trim().toLowerCase() : 'open', // 96/5067
             reporter: safeAltUsername(r.reporter), target: r.target ? safeAltUsername(r.target) : null })) });
       }
       const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
@@ -3768,7 +3862,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const status = body.status;
         if (!Number.isSafeInteger(Number(reportMatch[1])))
           return fail(409, 'already_closed', 'Diese Meldung ist schon geschlossen.');
-        const r = await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
+        const r = await run(env, "UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND lower(trim(status))='open'", // 96/5067
           status, nowIso(), user.id, Number(reportMatch[1]));
         if (!r.meta?.changes) return fail(409, 'already_closed', 'Diese Meldung ist schon geschlossen.');
         const auditLogged = await auditSafe(env, user, 'report_resolve', null, { report_id: Number(reportMatch[1]), status });
@@ -3781,10 +3875,18 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         const stats = await first(env,
           `SELECT (SELECT COUNT(*) FROM users) AS users,
-                  (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN ('','0','false','null')) AS verified,
-                  (SELECT COUNT(*) FROM users WHERE lower(trim(CAST(COALESCE(is_banned,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an')) AS banned,
-                  (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports,
-                  (SELECT COUNT(*) FROM sessions WHERE replace(expires_at,' ','T')>?1) AS active_sessions`, nowIso());
+                  (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none','unverified')) AS verified,
+                  (SELECT COUNT(*) FROM users WHERE ${FLAG_SQL('is_banned')}) AS banned,
+                  (SELECT COUNT(*) FROM reports WHERE lower(trim(status))='open') AS open_reports,
+                  (SELECT COUNT(*) FROM sessions WHERE julianday(expires_at)>julianday('now')
+                    OR (trim(CAST(expires_at AS TEXT)) GLOB '[0-9]*'
+                        AND trim(CAST(expires_at AS TEXT)) NOT GLOB '*[^0-9]*'
+                        AND ((CAST(expires_at AS INTEGER)>CAST(strftime('%s','now') AS INTEGER)
+                             AND CAST(expires_at AS INTEGER)<100000000000)
+                          OR CAST(expires_at AS INTEGER)/1000>CAST(strftime('%s','now') AS INTEGER)))
+                    OR (CAST(expires_at AS TEXT) GLOB '[0-9][0-9].[0-9][0-9].[0-9][0-9][0-9][0-9]*'
+                        AND julianday(substr(expires_at,7,4)||'-'||substr(expires_at,4,2)||'-'||substr(expires_at,1,2))>julianday('now'))
+                  ) AS active_sessions`); // 96/5067+5070 ehrliche Zaehler, korrupt nie aktiv
         // Snapshot 55 (KI8): wie Health emailReady statt nur
         // emailConfigured (ungueltige APP_ORIGIN = nicht bereit).
         return json(200, { ok: true, stats, email_verification: emailReady(env), real_money_topup_enabled: false,
@@ -3876,17 +3978,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           // Strike-Sperre aufheben, sonst bleibt das Konto gesperrt.
           try { await run(env, 'UPDATE users SET suspended_until=NULL, suspension_kind=NULL WHERE id=?1', target.id); } catch { /* Spalten legt Router an */ }
         } else if (action === 'role') {
-          const role = isStr(body.role) ? body.role.trim().toLowerCase() : ''; // 95/4967: 'Moderator' ist kein falscher Rang
+          const role = isStr(body.role) ? (roleNorm({ role: body.role }) || '') : ''; // 95/4967+96/5067 jede Schreibweise
           // Snapshot 89: Admin-Eintrag in der DB nur Haupt-Admin
           // MrFlammenfurz, andere bekommen Admin nie (auch nicht von
           // ihm vergeben). Setzbar sind nur user/moderator; ein
           // Alt-'admin'-Eintrag wird dabei bereinigt (is_admin=0).
-          if (!['user', 'moderator', 'admin', 'superadmin', 'administrator'].includes(role)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
-          if (['superadmin', 'administrator'].includes(role))
-            return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.');
+          if (!['user', 'moderator', 'admin', 'superadmin'].includes(role)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
           if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
-          if (role === 'admin')
-            return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.');
+          if (role === 'admin' || role === 'superadmin')
+            return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.'); // 96/5067
           if (ROLES[role] >= ROLES[roleOf(user)]) return fail(403, 'rank_too_low', 'Rang zu hoch.');
           if (target.id === user.id && ROLES[role] < ROLES[roleOf(user)]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
           // 90/4462+4469: "unveraendert" nur bei exakt sauberem
@@ -3943,7 +4043,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           return json(200, { ok: true, duplicate: result.duplicate, audit_logged: auditLogged, user: { id: target.id, username: safeAltUsername(target.username) }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, target) }); // Snapshot 72: Ziel-Echo
         }
         const auditLogged = await auditSafe(env, user, action, target.id,
-          action === 'role' ? { role: body.role }
+          action === 'role' ? { role: roleNorm({ role: body.role }) || '' } // 96/5067 kanonisch auditieren
             : action === 'ban' ? { reason: safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile') } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
         if (!fresh) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 90/4469: kein adminUserView(null)-Fake/500
@@ -3954,6 +4054,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
 
     return fail(404, 'not_found', 'Nicht gefunden.');
   } catch (e) {
+    // 96/5066: kaputter Wallet-Altstand ehrlich 503, kein 500/
+    // falscher DB-Fehler; Guthaben wurde nicht gesenkt/geaendert.
+    if (e && e.message === 'wallet_unavailable')
+      return fail(503, 'wallet_unavailable', 'Guthaben gerade nicht verfügbar. Es wurde nichts geändert, bitte gleich erneut versuchen.');
     console.error('app', e && e.message);
     // Always JSON, never an empty/HTML error (that broke login once).
     return json(500, { ok: false, code: 'internal_error', error: 'Interner Fehler. Bitte versuche es gleich erneut.' });
