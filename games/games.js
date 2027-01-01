@@ -1,3 +1,21 @@
+// Snapshot 97 (KI3, Aufgaben 5121-5130): alle 8 Spiele
+// erneut durchgespielt, kein neues Spiel. Repariert:
+// Abort-Timer von roomApi/voiceApi wurde schon nach den
+// Antwort-Headern geraeumt - hing der Antwort-Koerper,
+// hing Busy/Senden fuer immer (Timer deckt jetzt json()).
+// Emoji-/Zeichen-Suche ohne Buchstaben zeigte alle 8.
+// Oeffentliche Liste: Server-Zahlen als String/kaputt
+// ergaben 'x Zuschauer'/String-Addition bei voll. KI-
+// Staerke 'stark' vom Server wurde angezeigt/zurueck-
+// gesendet - nur leicht/normal. Bot-Erfolgsmeldung nannte
+// angenommene Tim/Lisa statt der echten Bots im Raum.
+// Kopieren ohne/abgelehnte Clipboard-API fiel nicht aufs
+// Textfeld zurueck (Detail + Einladung). Bot Tim/Lisa
+// normal, Bot-Platz uebernehmbar, Brett passgenau, Drag
+// kein Scroll, 3D/2D von oben, Wuerfel Spielerfarbe,
+// alle Wuerfe sichtbar, Mensch Mitte Logo+Farbseiten,
+// Safe-Punkte, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Chat Text ODER Voice.
 // Snapshot 95 (KI3, Aufgaben 4921-4930): alle 8 Spiele
 // erneut durchgespielt, kein neues Spiel. Repariert:
 // Sperren, die erst im Hintergrund entstanden (Zug-Antwort
@@ -2764,6 +2782,29 @@
   function selAttr(v) {
     return String(v == null ? '' : v).replace(/["\\]/g, '\\$&');
   }
+  // Snapshot 97: Kopieren mit echtem Fallback. Clipboard-API
+  // fehlt (http/alte WebView) ODER lehnt ab (Rechte/iframe) -
+  // vorher gab es den Textfeld-Fallback nur bei fehlender API
+  // im Detail und gar keinen bei der Raum-Einladung.
+  async function copyText97(value) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard &&
+        navigator.clipboard.writeText) {
+      try { await navigator.clipboard.writeText(value); return true; }
+      catch (e97) { /* weiter zum Textfeld-Fallback */ }
+    }
+    var ta = document.createElement('textarea');
+    ta.value = value; ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    var ok97 = false;
+    try {
+      if (ta.select) ta.select();
+      ok97 = !!(document.execCommand &&
+        document.execCommand('copy'));
+    } catch (e97b) {}
+    if (ta.remove) ta.remove();
+    return ok97;
+  }
 
   // ---- Snapshot 58: Anti-Flacker (DOM-Morph/Diff) ----
   // Vorher baute jeder Poll (alle 3 s) Brett, Listen und Chat per
@@ -2938,8 +2979,12 @@
   // (vorher musste die ganze Phrase exakt im Text stehen).
   function matchesQuery(hay, q) {
     var h = norm(hay);
-    return norm(q).split(/\s+/).filter(Boolean)
-      .every(function (t) { return h.includes(t); });
+    var tokens = norm(q).split(/\s+/).filter(Boolean);
+    // Snapshot 97: Suche nur aus Emoji/Zeichen (z. B. 🎲)
+    // hat keine Woerter - every([]) war true und zeigte
+    // alle 8 statt ehrlich keins. Leere Suche = alle.
+    if (!tokens.length) return !String(q || '').trim();
+    return tokens.every(function (t) { return h.includes(t); });
   }
   // Suche/Kategorie über genau dieses eine Spiel.
   function filterGames(list, opt) {
@@ -3700,17 +3745,8 @@
     var gameLink = location.href && location.href.indexOf('http') === 0
       ? location.href.split('#')[0] + '#spiel=' + g.type : '';
     async function copyValue(value) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(value); return true;
-      }
-      var ta = document.createElement('textarea');
-      ta.value = value; ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      var ok = false;
-      try { ok = document.execCommand('copy'); } catch (e) {}
-      ta.remove();
-      return ok;
+      // Snapshot 97: gemeinsamer Fallback (s. copyText97).
+      return copyText97(value);
     }
     async function shareOrCopy(btn, label, text, url) {
       // Snapshot 84: Doppel-Tipp (auch Kopieren+Link zusammen)
@@ -4042,7 +4078,7 @@
     // 623: Zeitlimit, sonst haengt „busy“ bei totem Netz ewig.
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, 12000) : null;
-    var r;
+    var r, d = {};
     try {
       r = await fetch('/api/game-rooms' + path, {
         method: method || 'GET', credentials: 'same-origin', cache: 'no-store',
@@ -4050,12 +4086,17 @@
         body: body ? JSON.stringify(body) : undefined,
         signal: ctl ? ctl.signal : undefined
       });
+      // Snapshot 97: Timer erst nach dem Koerper raeumen -
+      // Header da + Koerper haengt liess Busy ewig stehen,
+      // und ein Abort beim Lesen wurde als leeres {} Erfolg.
+      try { d = await r.json(); } catch (e2) {
+        if (e2 && e2.name === 'AbortError') throw e2;
+      }
     } catch (e) {
       if (e && e.name === 'AbortError')
         throw new Error('Zeitüberschreitung – Verbindung prüfen und nochmal versuchen');
       throw e;
     } finally { if (timer) clearTimeout(timer); }
-    var d = {}; try { d = await r.json(); } catch (e) {}
     if (!r.ok || d.ok === false) {
       var err = new Error(d.error || ('Server-Antwort ' + r.status));
       err.status = r.status; err.code = d.code || '';
@@ -4211,7 +4252,10 @@
       aiFill: Number(r.ai_fillers) > 0,
       aiFillers: isFinite(Number(r.ai_fillers))
         ? Math.max(0, Math.floor(Number(r.ai_fillers))) : 0,
-      aiStrength: r.ai_strength || 'normal',
+      // Snapshot 97: nur leicht/normal - ein 'stark' vom
+      // Server wurde angezeigt und bei Bot-/Revanche-Aktion
+      // wieder zurueckgesendet (Bot nie ueber normal).
+      aiStrength: r.ai_strength === 'leicht' ? 'leicht' : 'normal',
       maxPlayers: isFinite(Number(r.max_players)) &&
           Number(r.max_players) >= 2
         ? Math.min(8, Math.floor(Number(r.max_players))) : 4,
@@ -9140,7 +9184,7 @@
       ? new AbortController() : null;
     var timer = ctl ? setTimeout(function () { ctl.abort(); },
       method === 'POST' ? 30000 : 12000) : null;
-    var r;
+    var r, d = {};
     try {
       r = await fetch('/api/games' + path, {
         method: method || 'GET', credentials: 'same-origin',
@@ -9150,12 +9194,16 @@
         body: body ? JSON.stringify(body) : undefined,
         signal: ctl ? ctl.signal : undefined
       });
+      // Snapshot 97: wie roomApi - Timer deckt den Koerper,
+      // Abort beim Lesen ist kein leeres Erfolgs-{}.
+      try { d = await r.json(); } catch (e2) {
+        if (e2 && e2.name === 'AbortError') throw e2;
+      }
     } catch (e) {
       if (e && e.name === 'AbortError')
         throw new Error('Zeitüberschreitung – Verbindung prüfen');
       throw e;
     } finally { if (timer) clearTimeout(timer); }
-    var d = {}; try { d = await r.json(); } catch (e) {}
     if (!r.ok || d.ok === false) {
       var err = new Error(d.error || ('Server-Antwort ' + r.status));
       err.status = r.status; err.code = d.code || '';
@@ -9512,12 +9560,22 @@
     var rooms = publicRoomsCache83 || [];
     setHtml($('publicRooms'), rooms.map(function (r) {
       var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
-      var bots = r.ai_fillers || 0;
+      // Snapshot 97: Zahlen ehrlich klemmen wie normalizeRoom
+      // (96) - Strings ergaben String-Addition bei 'voll'
+      // ('1'+'2'='12'), kaputte Werte 'x Zuschauer'/NaN.
+      var int97 = function (v, min97) {
+        var n97 = Number(v);
+        return isFinite(n97) ? Math.max(min97, Math.floor(n97)) : min97;
+      };
+      var bots = int97(r.ai_fillers, 0);
+      var playerCount97 = int97(r.players, 0);
+      var maxCount97 = int97(r.max_players, 0);
+      var specCount97 = int97(r.spectators, 0);
       // In der Liste kennt der Server nur die Bot-Zahl, nicht
       // welche (Tim/Lisa kann uebernommen sein) – ehrlich zaehlen.
       var botTxt = bots ? ' · 🤖 ' + bots + (bots === 1 ? ' Bot' : ' Bots') + ' (KI)' : '';
       var mine = currentRoom && currentRoom.id === r.id;
-      var full = (r.players || 0) + bots >= (r.max_players || 0);
+      var full = maxCount97 > 0 && playerCount97 + bots >= maxCount97;
       // Laufendes Spiel: Einstieg nur ueber Bot-Platz (Server-Regel).
       var canPlay = !mine && (r.status === 'playing' ? bots > 0 : (!full || bots > 0));
       return '<li><span>' + esc(g ? g.icon + ' ' + g.title : r.game_type) +
@@ -9527,8 +9585,8 @@
           avatar_url: r.host_avatar_url || r.avatar_url }, true) +
         '<span>👤 Host: ' + esc(r.host_display_name || r.host_username || '?') + '</span></span>' +
         ' · ' + (r.status === 'playing' ? '🎮 Spiel läuft' : '⏳ Warteraum') +
-        ' · ' + (r.players || 0) + ' Spieler' + botTxt + ' / ' + (r.max_players || '?') +
-        ' Plätze · 👁 ' + (r.spectators || 0) + ' Zuschauer' +
+        ' · ' + playerCount97 + ' Spieler' + botTxt + ' / ' + (maxCount97 || '?') +
+        ' Plätze · 👁 ' + specCount97 + ' Zuschauer' +
         (r.status === 'playing' && bots ? ' · Mitspielen übernimmt einen Bot-Platz'
           : r.status === 'playing' ? ' · läuft ohne Bot, nur Zuschauen'
           : full && bots ? ' · Mitspielen ersetzt einen Bot' : full ? ' · voll, nur Zuschauen' : '') +
@@ -9787,8 +9845,15 @@
         { ai_fillers: n, ai_strength: strength || currentRoom.aiStrength || 'normal' });
       if (!currentRoom || currentRoom.id !== botRoom76) return;
       setRoom(d, true);
-      roomMsg(n ? '🤖 ' + BOT_NAMES.slice(0, n).join(', ') + ' (KI, Stärke ' +
-        currentRoom.aiStrength + ') füllen Plätze – echte Spieler können jeden Bot-Platz übernehmen.'
+      // Snapshot 97: echte Bot-Namen aus dem Raum melden -
+      // BOT_NAMES.slice(0,n) nahm Tim/Lisa an, auch wenn im
+      // Raum laengst Bot Max/Mia sassen (falsche Meldung).
+      var realBots97 = (currentRoom.players || [])
+        .filter(function (p) { return p.kind === 'ai' && !p.spectator; })
+        .map(botName);
+      roomMsg(realBots97.length ? '🤖 ' + realBots97.join(', ') +
+        ' (KI, Stärke ' + currentRoom.aiStrength +
+        ') füllen Plätze – echte Spieler können jeden Bot-Platz übernehmen.'
         : 'Bots entfernt – nur echte Menschen im Raum.');
     } catch (e) {
       if (currentRoom && currentRoom.id === botRoom76) {
@@ -9839,7 +9904,9 @@
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       try {
-        await navigator.clipboard.writeText(text);
+        // Snapshot 97: Fallback auch ohne/abgelehnte
+        // Clipboard-API (s. copyText97) statt nur Code zeigen.
+        if (!(await copyText97(text))) throw new Error('copy failed');
         // Snapshot 84: nach Verlassen keine Geist-Meldung (und
         // kein Code, s. unten); im anderen Raum bleibt der alte
         // Code erlaubt (Snapshot 79).
