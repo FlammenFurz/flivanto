@@ -1599,3 +1599,10 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
    nur Live, Text/Voice waehlbar, Auto-Live quasi live, Mensch
    nie zeitgleich (Queue-Gates oben). Kein YouTube/Gesichts-
    filter/Vorlagen im Live; keine CSS-Aenderung noetig. */
+
+/* ===== Snapshot 120 KI2 (7411-7420), Version 2027.01.01-116 ===== */
+/* Erneut geprueft: Live bis 20, Spiele Host+Gaeste, Geschenke
+   nur Live, Text/Voice waehlbar, Auto-Live quasi live, kein
+   Flackern/Scroll-Sprung (Diff-Render in live.js). Kein
+   YouTube/Gesichtsfilter/Vorlagen im Live; keine CSS-
+   Aenderung noetig. */

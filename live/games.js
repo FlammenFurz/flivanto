@@ -1,4 +1,5 @@
-/* Snapshot 119 (KI2, 7314, Version 2027.01.01-115): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20, Tap-Fehler sendet nie doppelt (live.js).
+/* Snapshot 120 (KI2, 7417, Version 2027.01.01-116): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20, Doppel-Tap auf dieselbe Karte/Zelle ist ein Zug, Tap-Fehler sendet nie doppelt (live.js).
+   Snapshot 119 (KI2, 7314, Version 2027.01.01-115): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20, Tap-Fehler sendet nie doppelt (live.js).
    Snapshot 118 (KI2, 7214, Version 2027.01.01-114): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20, Text/Voice im Live-Chat daneben.
    Snapshot 117 (KI2, 7114, Version 2027.01.01-113): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20;
    20. Gast (kaputter Stand) spielt nicht mit, wird nicht eingeladen und startet keine Runde mit (live.js).

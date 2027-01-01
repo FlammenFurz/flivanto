@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 119 (KI2, 7311-7320), Version 2027.01.01-115
+  const MAX_PEOPLE = 20; // Snapshot 120 (KI2, 7411-7420), Version 2027.01.01-116
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -255,7 +255,15 @@
       catch(e){ ok = false; fnDone = Promise.resolve(); }
       const wait = reducedMotion() ? 0 : job.ms;
       const timer = wait > 0 ? new Promise(r=>setTimeout(r,wait)) : Promise.resolve();
-      Promise.all([fnDone,timer]).then(()=>{ if(animRunning === job) animRunning = null;
+      // 120 (7411): Ein haengender async Schritt (Promise loest nie
+      // auf) darf Queue + Spiel-Gates nicht fuer immer blockieren.
+      // Echte Schritte sind synchrone DOM-Animationen; nach
+      // Dauer + 4 s gilt der Schritt ehrlich als fehlgeschlagen
+      // und der naechste laeuft strikt danach, nie zeitgleich
+      // mit einem noch sichtbaren Schritt.
+      const fnCapped = Promise.race([fnDone,
+        new Promise(r=>setTimeout(()=>{ ok = false; r(); }, wait + 4000))]);
+      Promise.all([fnCapped,timer]).then(()=>{ if(animRunning === job) animRunning = null;
         job.resolve(ok); pumpAnimQueue(); }); // 108: async Schritt + Dauer, nie zeitgleich
       return;
     }
@@ -345,6 +353,11 @@
     if(on) btn.setAttribute('aria-busy','true'); else btn.removeAttribute('aria-busy');
   }
   function setImmersive(on){
+    // 120 (7419): Sanfter Neustart der Shell erkennt Live auch
+    // ohne navCurrentSrc/immersive-Klasse (data-in-call), nie
+    // mitten in Live/Spiel/Anruf neu laden.
+    if(on) document.documentElement.dataset.inCall = 'true';
+    else delete document.documentElement.dataset.inCall;
     document.documentElement.classList.toggle('in-room',!!on);
     document.body.classList.toggle('in-room',!!on);
     if(!on){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); syncBackStack(); }
@@ -805,7 +818,7 @@
     // Kamera/Mikro dort nicht anschalten. Tracks sofort stoppen,
     // kein Retry im Hintergrund (tryAudio/tryVideo brechen ab).
     if(document.hidden){
-      stream.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      stopAllTracks118(stream); // 120 (7413) jeder Track einzeln
       throw backgroundMediaError();
     }
     return stream;
@@ -834,12 +847,17 @@
     if(!kind || kind === 'audio') state.micAvailable = false;
     if(!kind || kind === 'video') state.cameraAvailable = false;
   }
-  async function replaceAudioTrack(track){
-    // Snapshot 83 (KI2, 3711-3720): Zuschauer/Gast jenseits Host+19
-    // sendet nie Mikro - auch nicht ueber den recvonly-Transceiver,
-    // dessen Sender sonst den Mikro-Track haette (Richtungswechsel
-    // bei Neuverhandlung koennte ihn dann doch senden).
-    if(track && !canSendMedia()) track = null;
+  const audioSend120 = { chain: Promise.resolve() };
+  function replaceAudioTrack(track){
+    // 120 (7411/7413): Wie Video strikt nacheinander ueber eine
+    // Kette - parallele Mikro-Wechsel (Neustart + Gast-Freigabe)
+    // ueberholten sich auf den Sendern, der alte Track blieb
+    // drauf. Wunsch erst bei Ausfuehrung pruefen: toter Track
+    // (Verlassen/Stopp dazwischen) oder Zuschauer/20. Gast
+    // sendet nie Mikro, auch nicht ueber recvonly-Transceiver.
+    const run = async () => {
+    if(track && (!canSendMedia() || track.readyState !== 'live'
+       || !(state.localStream?.getAudioTracks() || []).includes(track))) track = null;
     for(const peer of state.peers.values()){
       const transceiver = peer.pc.getTransceivers?.()
         .find(x=>x.sender && x.receiver?.track?.kind === 'audio');
@@ -851,9 +869,13 @@
       if(track && transceiver && sender === transceiver.sender
          && ['recvonly','inactive'].includes(transceiver.direction))
         transceiver.direction = 'sendrecv';
-      if(sender) await sender.replaceTrack(track).catch(()=>{});
+      if(sender) await Promise.race([sender.replaceTrack(track).catch(()=>{}),
+        delay(3000)]); // 120 (7411): haengender Peer blockiert die Kette nicht
       else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
     }
+    };
+    audioSend120.chain = audioSend120.chain.then(run,run);
+    return audioSend120.chain;
   }
   async function tryAudioTrack(){
     let last;
@@ -861,7 +883,9 @@
       try{
         const stream = await gum({video:false,audio:audioConstraints(level)});
         const track = stream.getAudioTracks()[0];
-        if(track) return track;
+        if(track){ // 120 (7413): Zusatz-Tracks nicht als Orphan laufen lassen
+          stream.getTracks().forEach(t=>{ if(t !== track){ try{t.stop();}catch(e){} } });
+          return track; }
         stopAllTracks118(stream);
       }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background' || document.hidden) break; await delay(250); }
     }
@@ -874,7 +898,8 @@
       try{
         const stream = await gum({video:videoConstraints(level),audio:false});
         const track = stream.getVideoTracks()[0];
-        if(track){ await resetCameraZoom(track); return track; }
+        if(track){ stream.getTracks().forEach(t=>{ if(t !== track){ try{t.stop();}catch(e){} } }); // 120 (7413)
+          await resetCameraZoom(track); return track; }
         stopAllTracks118(stream);
       }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background' || document.hidden) break; await delay(250); }
     }
@@ -889,7 +914,7 @@
     // 100 (5418): Auch direkte Wege (Flip/Neustart) enden hier -
     // im Hintergrund wird nichts als laufend uebernommen.
     if(document.hidden){
-      stream.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      stopAllTracks118(stream); // 120 (7413)
       if(state.localStream === stream) state.localStream = null;
       state.micAvailable = false; state.cameraAvailable = false;
       throw backgroundMediaError();
@@ -945,7 +970,7 @@
     // 100 (5418): Mikro schon da, Kamera-Start endet im Hintergrund
     // -> gesammelte Tracks nicht als Orphan weiterlaufen lassen.
     if(document.hidden || audioError?.code === 'background' || videoError?.code === 'background'){
-      stream.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      stopAllTracks118(stream); // 120 (7413)
       throw backgroundMediaError();
     }
     if(!stream.getTracks().length) throw mediaError(videoError || audioError);
@@ -965,14 +990,14 @@
       // Alle alten Tracks (auch Bildschirm) stoppen und Geraete freigeben
       // lassen, bevor getrennt neu gestartet wird.
       stopTracks();
-      state.screenStream?.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      stopAllTracks118(state.screenStream); // 120 (7413)
       state.screenStream = null;
       state.localStream = null;
       attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
       await delay(450);
       if(gen0 !== state.mediaGen) throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.');
       const stream = await startSeparateMedia();
-      if(gen0 !== state.mediaGen){ stream.getTracks().forEach(t=>{try{t.stop();}catch(e){}}); if(state.localStream===stream) state.localStream=null; throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
+      if(gen0 !== state.mediaGen){ stopAllTracks118(stream); if(state.localStream===stream) state.localStream=null; throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); } // 120 (7413)
       state.micOn = keepMicOn && state.micAvailable;
       state.cameraOn = keepCameraOn && state.cameraAvailable;
       await replaceAudioTrack(liveTrack('audio'));
@@ -1013,7 +1038,11 @@
     const gen = state.mediaGen;
     if(state.mediaPromise){
       const stream = await state.mediaPromise;
-      if(gen !== state.mediaGen){ stopMedia(); throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
+      if(gen !== state.mediaGen){
+        // 120 (7413): Alt-Start darf die Kamera eines inzwischen
+        // betretenen neuen Lives (Host/Gast) nicht stoppen.
+        if(!(state.room && isPublisher() && state.localStream === stream)) stopMedia();
+        throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       return stream;
     }
     state.mediaPromise = (async () => {
@@ -1031,7 +1060,9 @@
     })();
     try{
       const stream = await state.mediaPromise;
-      if(gen !== state.mediaGen){ stopMedia(); throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
+      if(gen !== state.mediaGen){
+        if(!(state.room && isPublisher() && state.localStream === stream)) stopMedia(); // 120 (7413) s.o.
+        throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       return stream;
     }finally{ state.mediaPromise = null; }
   }
@@ -1154,6 +1185,13 @@
     const run = async () => {
       let desired = track;
       if(state.screenStream && desired !== state.screenStream.getVideoTracks()[0]) return;
+      // 120 (7413): Stopp/Verlassen waehrend die Kette wartet -
+      // toter Track kommt nie auf einen Sender (Schwarzbild im
+      // neuen Live), ehrlich null senden.
+      if(desired && (desired.readyState !== 'live'
+         || !(state.screenStream?.getVideoTracks() || []).includes(desired)
+            && !(state.localStream?.getVideoTracks() || []).includes(desired)))
+        desired = null;
       if(desired && desired === liveTrack('video') && !state.screenStream && !state.cameraOn)
         desired = null;
       if(desired && !canSendMedia()) desired = null; // 119 (7318) s. syncVideoSendTrack
@@ -1175,7 +1213,8 @@
       if(track && transceiver && sender === transceiver.sender
          && ['recvonly','inactive'].includes(transceiver.direction))
         transceiver.direction = 'sendrecv';
-      if(sender) await sender.replaceTrack(track).catch(()=>{});
+      if(sender) await Promise.race([sender.replaceTrack(track).catch(()=>{}),
+        delay(3000)]); // 120 (7411): haengender Peer blockiert die Video-Kette nicht
       // Zuschauer senden nie Kamera/Mikro/Bildschirm: ohne Sender-Track
       // darf hier kein Track an die PeerConnection gehaengt werden.
       else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
@@ -1273,6 +1312,7 @@
     // wieder an), sonst naechster Start frisch mit Kamera+Mikro an.
     state.micOn = preserveToggles ? keepMic : true;
     state.cameraOn = preserveToggles ? keepCam : true;
+    videoSend.lastDesired = undefined; // 120 (7413): naechster Sync sendet wirklich, kein Gleichheits-Guard auf totem Track
     attachPreview(); updateMediaInfo(); applyMediaState();
   }
 
@@ -1315,6 +1355,7 @@
   }
   function setRoomsAutoStatus(mode){
     const el = els.roomsAutoStatus; if(!el) return;
+    if(mode === 'auto' && document.hidden) mode = 'paused'; // 120 (7418): im Hintergrund nie "Auto" behaupten
     const label = mode === 'stale' ? '● Veraltet'
       : mode === 'error' ? '● Fehler'
       : mode === 'paused' ? '● Pause' : '● Auto';
@@ -1670,8 +1711,12 @@
     if(host && host.role !== 'host') host = {...host,role:'host'};
     // 90 (4411): Nur echte Gaeste belegen die 19 Plaetze - eine
     // Zuschauer-/Fremdzeile in der Liste darf keinen Platz stehlen.
-    const guests = list.filter(p=>p.role === 'guest' && Number(p.user_id) !== Number(host?.user_id))
-      .slice(0,MAX_PEOPLE - 1);
+    // 120 (7412): Zweite Host-Zeile (kaputter Stand, andere ID)
+    // ist Gast in den 20, nicht unsichtbar und kein 21. Sender.
+    const guests = list.filter(p=>['guest','host'].includes(p.role)
+        && Number(p.user_id) !== Number(host?.user_id))
+      .slice(0,MAX_PEOPLE - 1)
+      .map(p=>p.role === 'host' ? {...p,role:'guest'} : p);
     return host ? [host,...guests] : guests;
   }
   function publishers(room = state.room){
@@ -1701,7 +1746,7 @@
     const hostId = Number(room?.host_id);
     // 4021: Erst deduplizieren (hoechste Rolle gewinnt) - eine alte
     // Gast-Doppelzeile des Hosts darf keinen der 19 Plaetze belegen.
-    const used = uniquePeople(Array.isArray(room?.participants) ? room.participants : []).filter(p=>p.role==='guest' && Number(p.user_id) !== hostId).length; // 102
+    const used = uniquePeople(Array.isArray(room?.participants) ? room.participants : []).filter(p=>['guest','host'].includes(p.role) && Number(p.user_id) !== hostId).length; // 102 + 120 (7412) Extra-Host belegt Gaesteplatz
     // 2712: Laufende Annehmen-Klicks reservieren ihren Platz sofort,
     // sonst ueberbucht schnelles Antippen mehrerer Anfragen die 19,
     // weil guestSlotsUsed bis zum naechsten Poll den alten Stand sieht.
@@ -1719,7 +1764,8 @@
       .filter(p=>p && typeof p === 'object'); // 102 Null-Zeile crasht Poll nicht
     const inVideo = new Set(players(room).map(p=>Number(p.user_id)));
     return uniquePeople(parts).filter(p=>!inVideo.has(Number(p.user_id))
-      && (p.role === 'viewer' || p.role === 'guest'));
+      && (p.role === 'viewer' || p.role === 'guest'
+          || (p.role === 'host' && Number(p.user_id) !== Number(room?.host_id)))); // 120 (7412) 20. Extra-Host schaut ehrlich zu
   }
   function viewerCountOf(room = state.room){
     // Ehrlich zaehlen: Zuschauer sind nur role='viewer' (Host/Gaeste
@@ -1880,7 +1926,7 @@
     clearLudoClock(); state.ludoBlitzSeen108 = undefined; state.diceAnimKey = ''; // 116 (7017/7018) alte 10s-Deadline/Wuerfel-Key nie ins neue Live
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; state.likeSince = 0; clearTimeout(state.likeTimer);
-    state.tapInFlight = 0; state.polling = false; state.pollGen = (state.pollGen || 0) + 1; // 2913/2914 alte Vorgaenge blockieren neuen Raum nicht
+    state.tapInFlight = 0; state.tapKeys120 = new Set(); state.polling = false; state.pollGen = (state.pollGen || 0) + 1; // 120 (7414) + 2913/2914 alte Vorgaenge blockieren neuen Raum nicht
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
     state.prevBoard = null; state.prevBoardType = ''; state.prevGameKey = ''; state.ludoCaptureSeen = null; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
@@ -2173,7 +2219,11 @@
       // darf nach Rejoin ins selbe Live keinen Peer mehr aufbauen.
       for(const signal of Array.isArray(data.signals) ? data.signals : []){ // 102 s. messages
         if(Number.isFinite(Number(signal.id))) state.afterSignal = Math.max(state.afterSignal,Number(signal.id)); // 93 s. afterMessage
-        state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId,gen)).catch(()=>{});
+        // 120 (7411): Signale strikt nacheinander, aber ein
+        // haengendes Offer/Answer blockiert die Kette nicht
+        // fuer immer (10 s sind fuer WebRTC grosszuegig).
+        state.signalChain = state.signalChain.then(()=>Promise.race([
+          handleSignal(signal,roomId,gen), delay(10000)])).catch(()=>{});
       }
       setConnection(true,'Live verbunden');
       state.pollFails = 0; state.lastPollErrorCode = ''; showReconnect(false);
@@ -2236,6 +2286,7 @@
     const beforeInVideo117 = !!state.me && (state.room?.participants || []).some(x=>Number(x?.user_id) === Number(state.me.user_id)) && inLiveVideo(state.me.user_id); // 117 (7111) nur echt vorher drin
     const beforeRole = state.me?.role || '';
     const beforeHost = isHost(); // Snapshot 82: Host-Wechsel im selben Raum, s. renderGifts unten
+    const beforeHostId120 = state.room?.host_id; // 120 (7415)
     state.room = room;
     // 2811: eigene Doppelzeile – hoechste Rolle gewinnt, sonst
     // schaltete eine alte Viewer-Zeile Gast/Host stumm.
@@ -2327,6 +2378,25 @@
     // Raum (Poll) - Geschenk-Karten/-Notiz folgten dem nicht und
     // blieben deaktiviert (Ex-Host) bzw. aktiv (neuer Host, Tipp
     // nur Fehler). renderGifts baut per Signatur nur dann neu.
+    // 120 (7415): Host-Person wechselt (auch wenn ich weder alter
+    // noch neuer Host bin): scharfe Bestaetigungen galten dem
+    // alten Host/alten Stand - Geschenk (>=100, Empfaenger neu),
+    // Entfernen, Melden/Blockieren (Folge aendert sich, wenn das
+    // Ziel Host wird) und Beenden-Arm nie ohne neuen Hinweis
+    // ausloesen. Gast-Anfrage als neuer Host ist erledigt.
+    if(beforeHostId120 != null && room.host_id != null
+       && Number(beforeHostId120) !== Number(room.host_id)){
+      disarmGift();
+      state.removeArm = {id:0,at:0}; clearTimeout(state.removeArmTimer); state.removeArmTimer = null;
+      state.safetyArm = {kind:'',id:0,at:0}; clearTimeout(state.safetyArmTimer); state.safetyArmTimer = null;
+      state.leaveArmAt = 0; state.playersSig = '';
+      if(isHost()){ state.guestRequested = false; state.guestRequestedAt = 0; }
+      if(state.interactive.formGift && !state.giftSending){
+        closeGiftActionForm();
+        toast('Der Host hat gewechselt – Geschenk bitte neu auswaehlen, nichts wurde gesendet.');
+      }
+      state.battleRoomsAt = 0; // Gegner-Liste als neuer Host frisch
+    }
     if(beforeHost !== isHost()){
       // 116 (7013): Scharfe >=100-Coins-Bestaetigung/Formular aus
       // der Zeit als Nicht-Host darf als neuer Host (oder nach
@@ -2423,8 +2493,11 @@
         return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy);
       });
     const list = (host ? [host, ...guests] : guests).slice(0,MAX_PEOPLE);
-    els.stage.dataset.count = String(Math.max(1,list.length || 1));
-    els.stage.dataset.guests = String(Math.max(0,list.length - (host ? 1 : 0)));
+    // 120 (7420): Nur echte Aenderung ins DOM (Poll-Flackern).
+    const count120 = String(Math.max(1,list.length || 1));
+    if(els.stage.dataset.count !== count120) els.stage.dataset.count = count120;
+    const guests120 = String(Math.max(0,list.length - (host ? 1 : 0)));
+    if(els.stage.dataset.guests !== guests120) els.stage.dataset.guests = guests120;
     const anyVideo = list.some(p=>{
       const st = p.is_me ? (state.screenStream || state.localStream) : state.peers.get(Number(p.user_id))?.stream; // Peers sind Number-keyed
       return !!st?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
@@ -2462,9 +2535,10 @@
       const video = tile.querySelector('.tile-video');
       const bg = tile.querySelector('.tile-bg');
       video.muted = !!person.is_me;
-      video.className = 'tile-video'; // 112 rohes Bild, keine Farb-Klasse
-      video.style.filter = '';
-      if(bg) bg.style.filter = 'blur(26px) saturate(1.25) brightness(.62)';
+      if(video.className !== 'tile-video') video.className = 'tile-video'; // 112 rohes Bild + 120 (7420)
+      if(video.style.filter) video.style.filter = '';
+      if(bg && bg.style.filter !== 'blur(26px) saturate(1.25) brightness(.62)')
+        bg.style.filter = 'blur(26px) saturate(1.25) brightness(.62)';
       const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(Number(person.user_id))?.stream;
       if(video.srcObject !== (stream || null)) video.srcObject = stream || null;
       const bgStream = list.length === 1 ? stream : null;
@@ -2578,6 +2652,18 @@
       reqsSorted.slice(0,50).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true]),reqsSorted.length,guestSlotsUsed() >= MAX_PEOPLE - 1]); // 102 Sig gedeckelt
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
+    // 120 (7420): Neuzeichnen (z. B. Geschenk-Coins im Poll) darf
+    // Scroll in Gaeste-/Zuschauerliste und Fokus nicht springen
+    // lassen. Stand merken, unten wiederherstellen.
+    const scroll120 = [els.playerList,els.viewerList,els.guestRequests]
+      .map(el=>el ? el.scrollTop : 0);
+    const focusBtn120 = document.activeElement?.closest?.('#playerList,#viewerList,#guestRequests,#guestReqBar')
+      ? document.activeElement : null;
+    const focusKey120 = focusBtn120 ? ['data-invite-game','data-remove-guest',
+      'data-safety-report','data-safety-block','data-approve','data-decline',
+      'data-approve-bar','data-decline-bar']
+      .map(a=>focusBtn120.getAttribute(a) ? a + '=' + focusBtn120.getAttribute(a) : '')
+      .find(Boolean) || '' : '';
     setText(els.playerCount,`${list.length}/20`);
     // Snapshot 68 (KI2, 2216): Einladen nur in der Spiel-Lobby, nur
     // Gaeste, die noch nicht mitspielen, und nur solange ein Platz
@@ -2647,6 +2733,14 @@
       + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
     $$('[data-approve-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.approveBar), true, 'approve'));
     $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false, 'decline'));
+    [els.playerList,els.viewerList,els.guestRequests].forEach((el,i)=>{
+      if(el && el.scrollTop !== scroll120[i]) el.scrollTop = scroll120[i]; }); // 120 (7420)
+    if(focusKey120){
+      const [attr,val] = focusKey120.split('=');
+      const again = document.querySelector('[' + attr + '="' + val + '"]');
+      if(again && !again.disabled && document.activeElement !== again)
+        again.focus({preventScroll:true}); // 120 (7420)
+    }
   }
   function renderRanking(){
     const rows = Array.isArray(state.room?.ranking) ? state.room.ranking.filter(p=>p && typeof p === 'object').slice(0,100) : []; // 96/100 kaputte/riesige Liste crasht Poll nicht
@@ -2723,7 +2817,16 @@
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
     const own = Number(m.user_id) === Number(state.me?.user_id);
     els.chatList.appendChild(div);
-    while(els.chatList.children.length > 120) els.chatList.firstChild.remove();
+    // 120 (7420): Alte Nachrichten oben wegwerfen darf den
+    // Lese-Stand nicht springen lassen (Scroll um entfernte
+    // Hoehe korrigieren, ausser man ist unten/eigene Nachricht).
+    while(els.chatList.children.length > 120){
+      const first120 = els.chatList.firstChild;
+      const h120 = first120.offsetHeight || 0;
+      first120.remove();
+      if(!nearBottom && !own && h120)
+        els.chatList.scrollTop = Math.max(0,els.chatList.scrollTop - h120);
+    }
     if(nearBottom || own){ const chatRoomId = state.room?.id, chatGen = state.roomGen; // 4029
       requestAnimationFrame(()=>{ if(sameSession(chatRoomId,chatGen)) els.chatList.scrollTop = els.chatList.scrollHeight; }); }
   }
@@ -2754,7 +2857,16 @@
     peer = {pc,stream:null,pendingIce:[],incoming,makingOffer:false,ignoreOffer:false,polite:Number(state.me?.user_id || 0) > peerId};
     state.peers.set(peerId,peer);
     if(canSendMedia() && state.localStream){ // Snapshot 69: 20er-Cap auch fuer Sender-Tracks
-      state.localStream.getTracks().forEach(track=>pc.addTrack(track,state.localStream));
+      // 120 (7413): Nur lebende Tracks, einer je Art - toter/
+      // doppelter Track auf neuem Peer = Schwarzbild/Stille.
+      const seenKind120 = new Set();
+      state.localStream.getTracks().forEach(track=>{
+        if(track.readyState !== 'live' || seenKind120.has(track.kind)) return;
+        seenKind120.add(track.kind); pc.addTrack(track,state.localStream); });
+      // 120 (7413): Kamera-aus/Bildschirm hier direkt auf den
+      // Sender gesetzt - Gleichheits-Guard des Video-Syncs darf
+      // das spaetere Einschalten fuer diesen Peer nicht schlucken.
+      if(state.screenStream || !state.cameraOn) videoSend.lastDesired = undefined;
       if(state.screenStream){
         const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
         sender?.replaceTrack(state.screenStream.getVideoTracks()[0]).catch(()=>{});
@@ -2862,7 +2974,7 @@
       // immer in desired, das schliesst keinen echten Peer.
       if(!participantIds.has(id) || !desired.has(id)
         || ['failed','closed'].includes(peer.pc.connectionState)){
-        peer.pc.close(); state.peers.delete(id);
+        try{ peer.pc.close(); }catch(e){} state.peers.delete(id); // 120 (7413)
       }else adaptBitrate(peer);
     }
     desired.forEach(id=>{
@@ -2872,10 +2984,11 @@
       }
     });
   }
-  function closeAllPeers(){ state.peers.forEach(p=>p.pc.close()); state.peers.clear(); }
+  function closeAllPeers(){ // 120 (7413): werfender Peer stoppt die anderen nicht
+    state.peers.forEach(p=>{ try{ p.pc.close(); }catch(e){} }); state.peers.clear(); }
   async function restartPeer(peerId){
     const old = state.peers.get(peerId);
-    if(old){ old.pc.close(); state.peers.delete(peerId); }
+    if(old){ try{ old.pc.close(); }catch(e){} state.peers.delete(peerId); } // 120 (7413)
     if((state.room?.participants || []).some(p=>Number(p.user_id) === peerId)) syncPeers();
   }
   async function sendSignal(recipientId,kind,payload,roomId,gen){
@@ -3261,7 +3374,8 @@
       const name = b.dataset.gift || b.dataset.stripGift;
       const small = b.querySelector('small'); if(!small) return;
       const armed = state.giftArm.name === name && Date.now() - state.giftArm.at < 4000;
-      small.textContent = armed ? 'Nochmal tippen zum Senden' : giftCoins(name).toLocaleString('de-DE') + ' Coins';
+      const label120 = armed ? 'Nochmal tippen zum Senden' : giftCoins(name).toLocaleString('de-DE') + ' Coins';
+      if(small.textContent !== label120) small.textContent = label120; // 120 (7420)
       b.classList.toggle('is-armed',armed);
     });
   }
@@ -3275,7 +3389,11 @@
     // das ist die ausdrueckliche Bestaetigung statt Doppel-Tippen.
     if(!opts.confirmed && coins >= 100 && !(state.giftArm.name === name && Date.now() - state.giftArm.at < 4000)){
       state.giftArm = {name,at:Date.now()}; renderGiftLabels();
-      clearTimeout(state.giftArmTimer); state.giftArmTimer = setTimeout(disarmGift,4000);
+      clearTimeout(state.giftArmTimer);
+      const armAt120 = state.giftArm.at, armRoom120 = state.room.id, armGen120 = state.roomGen;
+      state.giftArmTimer = setTimeout(()=>{ // 120 (7416): Alt-Timer entwaffnet keine neue Bestaetigung
+        if(sameSession(armRoom120,armGen120) && state.giftArm.at === armAt120) disarmGift();
+      },4000);
       const msg = name + ' kostet ' + coins.toLocaleString('de-DE') + ' Coins. Nochmal tippen zum Senden.';
       els.giftMessage.textContent = safeErrorText(msg); toast(msg);
       return false; // 114 (6813): Bestaetigung abwarten, NICHT sofort senden
@@ -4067,6 +4185,8 @@
       ? 'Tippe ein Spiel an, um zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
       : state.me?.role === 'guest' && inLiveVideo(state.me?.user_id)
       ? 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.'
+      : state.me?.role === 'guest'
+      ? 'Alle 19 Gästeplätze sind belegt – du siehst zu und spielst erst mit, wenn ein Platz frei wird.' // 120 (7412/7417) 20. Gast ehrlich
       : 'Nur Host und Gäste im Video (bis 20) spielen mit – du siehst zu. Tippe auf 🙋 Gast werden, wenn ein Platz frei ist.'; // 117 (7115)
     // 90 (4419): Karten aus games.js (einzige Quelle), gefiltert auf
     // genau die 8 Typen in Vertrags-Reihenfolge - ein 9./fremder
@@ -4116,6 +4236,10 @@
   }
   async function gameAction(action,extra = {}){
     if(!state.room) return;
+    // 120 (7414/7417): Nur bekannte Aktionen raus - fremde/
+    // kaputte data-game-action-Werte feuern keinen POST.
+    if(!['start','join','begin','invite','move','roll','score','tap',
+         'leave','finish','end','close','rematch'].includes(action)) return;
     const roomId = state.room.id, gameGen = state.roomGen; // Snapshot 84: Session statt nur Raum-ID
     const game = state.room.game;
     const gameType = game?.type === 'tictactoe' ? 'tic-tac-toe' : game?.type === 'maumau' ? 'mau-mau' : game?.type;
@@ -4192,6 +4316,12 @@
     if(action === 'tap'){
       if(!game?.is_player || (!isHost() && state.me?.role !== 'guest') || !inLiveVideo(state.me?.user_id)){ toast('Nur Host und Gäste im Video (bis 20) spielen mit – Zuschauer sehen zu.'); return; } // 114
       if(state.tapInFlight >= 3) return;
+      // 120 (7414): Doppel-Tipp auf dieselbe Karte/Zelle parallel
+      // ist ein Zug, nicht zwei (verschiedene Taps bleiben frei).
+      const tapKey120 = JSON.stringify(extra || {});
+      state.tapKeys120 = state.tapKeys120 || new Set();
+      if(state.tapKeys120.has(tapKey120)) return;
+      state.tapKeys120.add(tapKey120);
       state.tapInFlight++;
       try{
         const data = await api('/live/game/tap',{method:'POST',body:{...extra,room_id:roomId}});
@@ -4204,7 +4334,8 @@
        }catch(e){ if(sameSession(roomId,gameGen)){ // 105 unsicher (auch Server-500): Stand holen statt doppelt tippen
           toast(isUnsure(e) ? 'Nicht sicher, ob der Spielzug angekommen ist. Der Spielstand wird aktualisiert – bitte nicht doppelt tippen.' : e.message);
           if(isUnsure(e)) pollRoom(); } } // Snapshot 70/84: kein fremder Toast in neuer Sitzung
-      finally{ if(gameGen === state.roomGen) state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // Snapshot 84: Alt-Tap zaehlt neue Sitzung nicht runter
+      finally{ state.tapKeys120?.delete(tapKey120); // 120 (7414)
+        if(gameGen === state.roomGen) state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // Snapshot 84: Alt-Tap zaehlt neue Sitzung nicht runter
       // 119 (7315): Tap ist hier zu Ende - im Fehler-/Unsicher-
       // Pfad fiel der Code sonst in den generischen Zweig unten
       // und sendete denselben Spielzug ein zweites Mal an
@@ -4805,7 +4936,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=115" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=116" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -7396,6 +7527,12 @@
       // 90/92 (4416): Text ODER Sprachnachricht - waehrend Start/
       // Aufnahme/Vorschau/Senden ist die Textseite ehrlich gesperrt.
       const voiceBusy = recording || voiceStarting || sendingHere || previewHere;
+      // 120 (7419): Aufnahme/Start/Vorschau/Senden fuer den
+      // sanften Neustart der Shell sichtbar markieren - nie
+      // mitten in der Aufnahme neu laden, auch nicht in der
+      // Mikro-Startphase ohne .recording-Klasse.
+      if(voiceBusy) document.documentElement.dataset.recording = 'true';
+      else delete document.documentElement.dataset.recording;
       els.chatInput.disabled = voiceBusy;
       if(!recording) els.chatInput.placeholder = previewHere
         ? '🎙️ Vorschau: ▶ anhören, ➤ senden, ✕ verwerfen'
@@ -7661,6 +7798,8 @@
          dieselben Ebenen sehen); Panel-Klassen bleiben wie sie sind,
          nur Shell-Vollbild aus. */
       document.documentElement.classList.remove('in-room');
+      delete document.documentElement.dataset.inCall; // 120 (7419)
+      delete document.documentElement.dataset.recording;
       document.body.classList.remove('in-room');
       if(window.parent!==window)
         window.parent.postMessage({type:'flivanto:live-immersive',on:false},location.origin);
