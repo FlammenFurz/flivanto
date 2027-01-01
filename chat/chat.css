@@ -764,3 +764,11 @@ button.flvc-ava img{border-radius:50%}
  .flvc-voice-timer{font-size:13px}
  .flvc-voice-cancel{padding:8px 8px}
 }
+
+/* 120/7405: Gruppen-Kopf-Avatar (Mitglieder-Knopf) war
+   46px, schmal 42px - Touch-Ziel wie alle Kopf-Symbole
+   mindestens 48px, Bild darin bleibt rund. */
+.flvc-head-ava{width:48px;min-width:48px;height:48px;min-height:48px}
+@media (max-width:380px){
+ .flvc-head-ava{width:48px;min-width:48px;height:48px;min-height:48px}
+}

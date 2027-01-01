@@ -1,3 +1,22 @@
+/* Snapshot 120 / KI1 (7401-7410) - Chat wie WhatsApp,
+   eigenes Design, 100x kleinlich geprueft: 7401 eine Liste
+   Chats+Gruppen (Leertexte Eingeladen/Gruppen ehrlich),
+   7402 Suche Gruppen sofort lokal gefiltert (bis Server-
+   Antwort) + Umlaut/Akzent-Faltung Einzel/Match/Gruppe/
+   Postfach, 7403 Filter/Fokus (gleicher Knopf-Text mehrfach
+   = richtiges Vorkommen), 7404 Gruppe erstellen/beitreten
+   Bestand geprueft, 7405 Kopf Bild+Name (Gruppen-Avatar
+   Touch >=48px CSS), 7406 Video/Anruf ehrlich (kein
+   Doppelstart, keine Aufnahme waehrend Anruf-Mikrofon-
+   Frage, Angebot laeuft ab Angebots-Zeit ab, Fehler toetet
+   nur eigenen Anruf), 7407 dunkles Muster + Datum Mitte
+   Bestand, 7408 runde Leiste + gruener Mikro Voice-only
+   (Stopp-Timeout ehrlich, Track-Ende nach Stopp-Klick
+   verwirft Vorschau nicht), 7409 Auto-Live ohne Flackern
+   (eingehender Anruf pollt nur sichtbar/offen/Backoff,
+   kein Alt-Match-Cursor), 7410 Tests, ?v=116 /
+   2027.01.01-116. Backend nur gelesen (ETag whatsapp/
+   poll geprueft, Frontend nutzt ihn nicht - offen). */
 /* Snapshot 119 / KI1 (7301-7310) - Chat wie WhatsApp,
    eigenes Design, 100x kleinlich geprueft: 7301 eine Liste
    Chats+Gruppen (Blockierte nie als Einzel/Match, Badge-/
@@ -793,6 +812,7 @@
     renderedDayKey: null, voiceStopping: false,
     voiceStoppingRec: null,
     voiceStopRequestedAt: 0, autoBadgesBusy: false,
+    callStarting: false, /* 120/7406 Anruf-Mikrofon-Frage laeuft */
     autoLiveForcePending: false
   };
 
@@ -844,19 +864,34 @@
     var ae = document.activeElement;
     if (!ae || !container || !container.contains(ae)) return null;
     var key = focusKeyOf(ae);
-    return key ? { el: ae, tag: ae.tagName, key: key } : null;
+    if (!key) return null;
+    /* 120/7403: Gleicher Text mehrfach in der Liste (z. B.
+       "Ablehnen" bei mehreren Einladungen) - das Vorkommen
+       zaehlen, sonst sprang der Fokus zur ersten Zeile. */
+    var nodes = container.querySelectorAll(
+      'button,a,input,select,textarea,audio,[tabindex]');
+    var nth = 0;
+    for (var i = 0; i < nodes.length && nodes[i] !== ae; i++) {
+      if (nodes[i].tagName === ae.tagName &&
+          focusKeyOf(nodes[i]) === key) nth++;
+    }
+    return { el: ae, tag: ae.tagName, key: key, nth: nth };
   }
   function restoreFocus(container, saved) {
     if (!saved || !container || saved.el.isConnected) return;
     var nodes = container.querySelectorAll(
       'button,a,input,select,textarea,audio,[tabindex]');
+    var seen = 0, fallback = null;
     for (var i = 0; i < nodes.length; i++) {
       if (nodes[i].tagName === saved.tag &&
           focusKeyOf(nodes[i]) === saved.key) {
-        try { nodes[i].focus({ preventScroll: true }); }
-        catch (e) { nodes[i].focus(); }
-        return;
+        if (!fallback) fallback = nodes[i];
+        if (seen++ === (saved.nth || 0)) { fallback = nodes[i]; break; }
       }
+    }
+    if (fallback) {
+      try { fallback.focus({ preventScroll: true }); }
+      catch (e) { fallback.focus(); }
     }
   }
   function preserveListUi(container, fn) {
@@ -2343,12 +2378,41 @@
     return d.toLocaleDateString('de-DE',
       { day: '2-digit', month: '2-digit', year: '2-digit' });
   }
+  /* 120/7402: Suche wie gewohnt auch ohne Umlaute/Akzente
+     ("jose" findet "José", "mueller" findet "Müller"). */
+  function foldSearchText(v) {
+    return str(v).toLowerCase()
+      .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
+      .replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/đ/g, 'd')
+      .replace(/ð/g, 'd').replace(/þ/g, 'th').replace(/ħ/g, 'h')
+      .replace(/ŋ/g, 'n').replace(/ı/g, 'i') /* 120/7402 */
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
+  }
   function waQueryMatch(user) {
-    var q = normalizeSearchQuery(state.query).toLowerCase();
+    var q = foldSearchText(normalizeSearchQuery(state.query));
     if (!q) return true;
-    return nameOf(user).toLowerCase().indexOf(q) !== -1 ||
-      usernameLabel(user && user.username).toLowerCase()
+    return foldSearchText(nameOf(user)).indexOf(q) !== -1 ||
+      foldSearchText(usernameLabel(user && user.username))
         .indexOf(q) !== -1;
+  }
+  /* 120/7402: Gruppen standen bis zur Server-Antwort ungefiltert
+     in der Liste, waehrend Einzel/Matches schon gefiltert waren.
+     Lokal sofort wie der Server (Name/Beschreibung/Ersteller)
+     filtern - aber nur solange die geladene Liste noch zur alten
+     Suche gehoert; die Server-Antwort zur aktuellen Suche gilt
+     unveraendert (sie kennt z. B. den Ersteller-Usernamen). */
+  function waRoomQueryMatch(room) {
+    var rawQ = normalizeSearchQuery(state.query);
+    if (!rawQ) return true;
+    if (state.roomsQueryLoaded === rawQ) return true;
+    var q = foldSearchText(rawQ);
+    var creator = room.creator || {};
+    return [room.name, room.description, room.owner_name,
+      creator.display_name, creator.username]
+      .some(function (v) {
+        return foldSearchText(v).indexOf(q) !== -1;
+      });
   }
   /* 118/7241: Zukunfts-Zeit (Uhr/Server) klemmt auf jetzt,
      sonst klebt ein Chat fuer immer oben; Gleichstand stabil
@@ -2371,6 +2435,7 @@
       state.rooms.forEach(function (r) {
         if (!roomMatchesFilter(r, filter === 'all' ? 'all' : filter))
           return;
+        if (!waRoomQueryMatch(r)) return; /* 120/7402 */
         var u = r.joined ? (count(r.unread_count) || 0) : 0;
         if (filter === 'unread' && !u) return;
         out.push({ kind: 'group', room: r, unread: u,
@@ -2528,7 +2593,11 @@
             ? 'Noch keine Matches. Matches erscheinen hier automatisch als Chat.'
             : state.filter === 'unread'
               ? 'Alles gelesen. 🎉'
-              : 'Noch keine Chats – erstelle eine Gruppe oder schreibe einem Freund eine Sprachnachricht.'));
+              : state.filter === 'invites'
+              ? 'Keine offenen Einladungen.'
+              : state.filter === 'groups'
+              ? 'Noch keine Gruppen – erstelle die erste Gruppe.'
+              : 'Noch keine Chats – erstelle eine Gruppe oder schreibe einem Freund eine Sprachnachricht.')); /* 120/7401 */
       var b = el('button', 'flvc-btn primary',
         state.filter === 'all' || state.filter === 'groups'
           ? '＋ Gruppe erstellen' : 'Alle Chats zeigen');
@@ -5931,7 +6000,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-115', /* 119/7309 */
+        app_version: '2027.01.01-116', /* 120/7410 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -9298,7 +9367,8 @@
       return;
     }
     renderFriendThreads(body);
-    var q = normalizeSearchQuery(els.inboxSearch.value).toLowerCase();
+    var q = foldSearchText(normalizeSearchQuery(
+      els.inboxSearch.value)); /* 120/7402 */
     var unreadOnly = els.inboxUnreadOnly.checked;
     var list = (state.inbox || []).filter(function (c) {
       var unread = count(c.unread) || 0;
@@ -9306,9 +9376,11 @@
       if (!q) return true;
       /* 4449: Suche nur Name/@Name – Alt-Text ist nur Verlauf
          im Chat, keine durchsuchbare Nachricht mehr. */
-      return nameOf(c.user).toLowerCase().indexOf(q) !== -1 ||
-        usernameOf(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
-        usernameLabel(c.user && c.user.username).toLowerCase().indexOf(q) !== -1;
+      return foldSearchText(nameOf(c.user)).indexOf(q) !== -1 ||
+        foldSearchText(usernameOf(c.user && c.user.username))
+          .indexOf(q) !== -1 ||
+        foldSearchText(usernameLabel(c.user && c.user.username))
+          .indexOf(q) !== -1;
     });
     /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
        War die rohe Seite voll (100) und alles davon blockiert/
@@ -9897,7 +9969,8 @@
   }
   function startMatchCall(wantVideo) { /* 115/6943 */
     var conv = state.match;
-    if (!conv || !conv.user) return;
+    if (!conv || !conv.user || state.callStarting ||
+        state.matchCall) return; /* 120/7406 kein Doppelstart */
     if (isTestBot(conv.user)) {
       toast('Test-Bots sind nie im Dating – mit ihnen geht kein Anruf.');
       return;
@@ -9940,6 +10013,8 @@
     var useVideo = !!wantVideo;
     var callId = accepting ? pending.callId
       : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    state.callStarting = true; /* 120/7406 */
+    var myCall = null;
     if (els.matchCall) els.matchCall.disabled = true;
     if (els.matchVideo) els.matchVideo.disabled = true;
     setStatus(els.matchStatus, accepting
@@ -9964,7 +10039,7 @@
           return null;
         }
         var pc = new RTCPeerConnection({ iceServers: [{urls:'stun:stun.l.google.com:19302'}] });
-        var call = { pc: pc, stream: stream, matchId: matchId,
+        var call = myCall = { pc: pc, stream: stream, matchId: matchId,
           callId: callId, cursor: 0, connected: !!accepting,
           pendingIce: [], remoteEnded: false,
           video: useVideo &&
@@ -10000,9 +10075,16 @@
             ? 'Es klingelt beim Match – er muss den Match-Chat öffnen und 📹 tippen (📞 nimmt nur mit Ton an).'
             : 'Es klingelt beim Match – er muss den Match-Chat öffnen und 📞 tippen.');
         });
-      }).catch(function (e) {
-        if (state.matchCall) endMatchCall(false);
+      }).then(function () { state.callStarting = false; },
+      function (e) {
+        state.callStarting = false; /* 120/7406 */
+        /* Nur den eigenen, noch laufenden Anruf beenden - ein
+           spaeter Fehler darf keinen neueren Anruf toeten, und
+           nach Chat-Schliessen keine Statusmeldung zeigen. */
+        if (myCall && state.matchCall === myCall) endMatchCall(false);
         syncMatchCallBtn();
+        if (!state.match || String(state.match.match_id) !==
+            String(matchId) || els.matchView.hidden) return;
         var msg = (e && (e.name === 'NotAllowedError' ||
             e.name === 'NotFoundError'))
           ? (useVideo
@@ -10018,21 +10100,38 @@
      per Polling; Annahme per 📞-Tippen, kein Fake-Klingeln. */
   setInterval(function () {
     var conv = state.match;
-    if (!conv || state.matchCall || state.pendingCallOffer) return;
+    /* 120/7409: wie alle Polls nur sichtbar + Chat offen +
+       Backoff ehren, sonst Toast/Anruf im Hintergrund und
+       Request-Sturm bei 429/503. */
+    if (!conv || state.matchCall || state.pendingCallOffer ||
+        state.callStarting) return;
+    if (document.visibilityState !== 'visible' ||
+        els.matchView.hidden ||
+        Date.now() < state.pollBackoffUntil) return;
     if (!datingActive(state.datingProfile)) return;
     api('/matches/' + encodeURIComponent(conv.match_id) +
       '/call/signals?after_id=' + (state.matchCallCursor || 0))
       .then(function (data) {
+        /* 120/7406: Match inzwischen gewechselt/geschlossen -
+           Cursor/Angebot des alten Matches hier nie setzen. */
+        if (!state.match || String(state.match.match_id) !==
+            String(conv.match_id) || els.matchView.hidden) return;
         state.matchCallCursor = data.next_after_id || state.matchCallCursor;
         (data.signals || []).forEach(function (s) {
           if (s.mine || s.kind !== 'offer' || !s.payload || !s.payload.sdp)
             return;
-          var age = Date.now() - Date.parse(s.created_at || 0);
+          var offerAt = Date.parse(s.created_at || 0);
+          var age = Date.now() - offerAt;
           if (!(age >= -60000 && age < 120000)) return;
           var offerVideo = /(^|\n)m=video/.test(s.payload.sdp);
+          /* 120/7406: Ablauf ab Angebots-Zeit, nicht ab Entdeckung
+             - sonst war ein fast 2 Min. altes Angebot noch
+             110 s "annehmbar", obwohl der Anrufer schon
+             aufgegeben hatte ("Anruf laeuft" ohne Gegenseite). */
           state.pendingCallOffer = { matchId: conv.match_id,
             callId: s.call_id, sdp: s.payload.sdp,
-            video: offerVideo, at: Date.now() }; /* 119/7303 */
+            video: offerVideo,
+            at: Math.min(offerAt, Date.now()) };
           setStatus(els.matchStatus, offerVideo
             ? '📹 Eingehender Videoanruf von deinem Match – 📹 tippen zum Annehmen (📞 nur Ton).'
             : '📞 Eingehender Anruf von deinem Match – 📞 tippen zum Annehmen.', false);
@@ -10758,13 +10857,14 @@
         ' Angezeigt wird der letzte bekannte Stand.'));
     }
     var q = els.inboxSearch
-      ? normalizeSearchQuery(els.inboxSearch.value).toLowerCase() : '';
+      ? foldSearchText(normalizeSearchQuery(els.inboxSearch.value)) : '';
     var unreadOnly = !!(els.inboxUnreadOnly && els.inboxUnreadOnly.checked);
     var shown = threads.filter(function (t) {
       if (unreadOnly && !(count(t.unread_count) > 0)) return false;
       if (!q) return true;
-      return nameOf(t.user).toLowerCase().indexOf(q) !== -1 ||
-        usernameLabel(t.user.username).toLowerCase().indexOf(q) !== -1;
+      return foldSearchText(nameOf(t.user)).indexOf(q) !== -1 ||
+        foldSearchText(usernameLabel(t.user.username))
+          .indexOf(q) !== -1; /* 120/7402 */
     });
     if (!shown.length) {
       body.appendChild(el('p', 'flvc-note',
@@ -11478,6 +11578,22 @@
       state.voiceStopRequestedAt = Date.now();
     }
     try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+    if (!discard) {
+      /* 120/7408: Bleibt das stop-Event aus (Recorder haengt),
+         hing die Leiste fuer immer im Stopp-Zustand (Mikro-Knopf
+         tot). Nach 5 s ehrlich verwerfen statt Fake-Warten. */
+      var stopRec = rec, stopGen = state.voiceGen;
+      setTimeout(function () {
+        if (state.voiceStoppingRec !== stopRec ||
+            stopGen !== state.voiceGen) return;
+        state.voiceGen++;
+        state.voiceStopping = false; state.voiceStopRequestedAt = 0;
+        state.voiceStoppingRec = null; state.voiceChunks = [];
+        state.voiceRecordingTarget = null;
+        stopVoiceStream(); syncVoiceUi();
+        toast('Aufnahme konnte nicht beendet werden und wurde verworfen. Es wurde nichts gesendet, bitte erneut aufnehmen.');
+      }, 5000);
+    }
     /* 119/7306: Beim normalen Stopp Tracks erst im stop-Event
        schliessen (dort stopVoiceStream) – sofortiges Track-Ende
        konnte den finalen Chunk noch kappen. Timer aus. */
@@ -11524,7 +11640,9 @@
     if (state.voicePending || state.voiceRecorder ||
         state.voiceStopping || /* 119/7306 Stopp laeuft noch */
         state.busy['voice-send']) return; /* 4445/5041 */
-    if (state.matchCall) { /* 119/7303/7306 ein Mikrofon */
+    if (state.matchCall || state.callStarting) {
+      /* 119/7303/7306 + 120/7406: auch waehrend der Anruf-
+         Mikrofon-Frage kein zweiter Mikrofon-Strom. */
       toast('Waehrend eines Anrufs geht keine Sprachnachricht – bitte erst auflegen.');
       return;
     }
@@ -11664,6 +11782,12 @@
           if (gen !== state.voiceGen ||
               (state.voiceRecorder !== rec &&
                state.voiceStoppingRec !== rec)) return; /* 119/7306 */
+          /* 120/7408: Track mute/ended NACH dem Stopp-Klick ist
+             normal (System schliesst das Mikrofon) und darf die
+             fertige Aufnahme nicht mehr verwerfen - das
+             stop-Event liefert die Vorschau (Timeout oben
+             faengt einen haengenden Recorder ehrlich ab). */
+          if (state.voiceStoppingRec === rec) return;
           stopVoiceRecording(true, kind);
           toast('Aufnahme abgebrochen – Mikrofon nicht mehr verfügbar. Es wurde nichts gesendet.');
         };
@@ -12529,7 +12653,8 @@
     var busyUi = !!(state.voiceRecorder || state.voicePending ||
       state.voiceStopping || /* 119/7306/7307 */
       state.voicePreviewData || state.busy['voice-send'] ||
-      state.matchCall || state.pendingCallOffer || state.openSheet);
+      state.matchCall || state.pendingCallOffer ||
+      state.callStarting || state.openSheet); /* 120/7409 */
     var scrolling = Date.now() - autoLiveLastScrollAt < 900;
     var jobs = [];
     state.autoLiveBusy = true;
