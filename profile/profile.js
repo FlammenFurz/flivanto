@@ -10511,32 +10511,31 @@
      Knoepfe bleiben. Start auf Knopf/Link zieht nicht. */
   function bindSwipeGesture(card, swipe) {
     if (!card) return;
-    var startX = 0, startY = 0, dx = 0, dragging = false;
-    card.style.touchAction = 'pan-y';
+    var startX = 0, startY = 0, dx = 0, dy = 0, dragging = false;
+    card.style.touchAction = 'none'; // 127: hoch = Super-Like
     card.addEventListener('pointerdown', function (ev) {
       if (ev.target.closest('button, a, input, select, textarea')) return;
-      dragging = true; dx = 0; startX = ev.clientX; startY = ev.clientY;
+      dragging = true; dx = 0; dy = 0; startX = ev.clientX; startY = ev.clientY;
       try { card.setPointerCapture(ev.pointerId); } catch (e) {}
     });
     card.addEventListener('pointermove', function (ev) {
       if (!dragging) return;
-      dx = ev.clientX - startX;
-      if (Math.abs(ev.clientY - startY) > 90 && Math.abs(dx) < 30) {
-        dragging = false; card.style.transform = ''; return;
-      }
-      card.style.transform = 'translateX(' + dx + 'px) rotate(' +
+      dx = ev.clientX - startX; dy = ev.clientY - startY;
+      card.style.transform = 'translate(' + dx + 'px,' + Math.min(0, dy) + 'px) rotate(' +
         (dx / 18) + 'deg)';
       card.classList.toggle('swipe-like', dx > 40);
       card.classList.toggle('swipe-no', dx < -40);
+      card.classList.toggle('swipe-super', dy < -40 && Math.abs(dx) < 60);
     });
     var end = function () {
       if (!dragging) return;
       dragging = false;
-      card.classList.remove('swipe-like', 'swipe-no');
-      if (dx > 90) { card.style.transform = ''; swipe(true); }
+      card.classList.remove('swipe-like', 'swipe-no', 'swipe-super');
+      if (dy < -90 && Math.abs(dx) < 60) { card.style.transform = ''; swipe(true, true); }
+      else if (dx > 90) { card.style.transform = ''; swipe(true); }
       else if (dx < -90) { card.style.transform = ''; swipe(false); }
       else card.style.transform = '';
-      dx = 0;
+      dx = 0; dy = 0;
     };
     card.addEventListener('pointerup', end);
     card.addEventListener('pointercancel', end);
@@ -10823,6 +10822,7 @@
       .replace(/[\u3002\uff0e\u2024]/g, '.')
       .replace(/\[\s*(\.|dot)\s*\]|\(\s*(\.|dot)\s*\)/g, '.')
       .replace(/\s+(dot|punkt)\s+/g, '.') /* 126/8050 */
+      .replace(/\bflivanto\s+minus\s+/g, 'flivanto-') /* 127/8150 */
       .replace(/\bwww\s+(?=flivanto)/g, 'www.')
       .replace(/flivanto\s+(de|com|app|net|org|io|dev)\b/g, 'flivanto.$1')
       .replace(/flivanto\s*[.-]\s*/g, 'flivanto.') + ' ';
@@ -10837,12 +10837,12 @@
          'Bug im Wallet' bei Wallet, APK-Frage nirgends). */
       [/support|bug|fehler melden|fehlerbericht|fehler report|meldung.*(status|schreiben|senden|kategorie)|kategorie.*meldung/, /* 126/8047 */ 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
         { label: '👤 Profil / Support öffnen', view: 'profile' }],
-      [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ios|safari|home-bildschirm|domain|flivanto[.-][a-z]{2,}|flivantoapp|flivanto\.pages\.dev\.[a-z]|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht – nur genau flivanto.pages.dev ist echt, flivanto.de/.com/.app, flivanto-de.com oder flivanto.pages.dev mit Anhang gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
+      [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ipad|ios|safari|home-bildschirm|play ?store|app ?store|(mail|e-mail|bestätigungsmail|bestaetigungsmail).*(nicht angekommen|fehlt|kommt nicht)|domain|flivanto[.-][a-z]{2,}|flivantoapp|flivanto\.pages\.dev\.[a-z]|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht – nur genau flivanto.pages.dev ist echt, flivanto.de/.com/.app, flivanto-de.com oder flivanto.pages.dev mit Anhang gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
       [/registrier|anmeld|login|konto erstellen|geburtstag.*18|18.*geburtstag|roboter/, 'Es gibt zwei getrennte Wege: „Registrierung“ und „Anmeldung“. Registrierung nur 18+ mit Geburtstag und „Ich bin kein Roboter“; der Link in der Bestätigungs-E-Mail meldet dich direkt an. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen. Anmelden geht nur mit E-Mail oder Benutzername, kein Social-Login.', null], /* 126/8049 */
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
-      [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang|krone|sichtbar)|(badge|abzeichen|krone).*(admin|owner|chef)/, /* 126/8045 */ 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
+      [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang|krone|sichtbar|symbol|zeichen|stern|schild)|(badge|abzeichen|krone|symbol).*(admin|owner|chef)/ /* 127/8145 */, /* 126/8045 */ 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
       /* 118/7257: 'Betrueger/Spam im Chat melden' ist
          Melden, nicht Posteingang/Dating (Mail-Spam steht
          oben bei Download/Domain). */

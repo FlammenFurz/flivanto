@@ -843,3 +843,12 @@ html.embedded .flv-tabs{margin-top:0}
 @media(max-width:360px){.flv-hero{padding-inline:11px}
  .flv-banner{margin-inline:-11px}
  #flv-hero-banner-btn{width:calc(100% + 22px)}}
+
+/* 127/8141: Profil kompakt - Reiter fuellen die Breite
+   auch wenn Dating versteckt ist (kein leeres 4. Feld),
+   Trefferflaechen bleiben >=48px. */
+.flv-tabs{display:flex}
+.flv-tabs button{flex:1 1 0;min-height:48px}
+.flv-tabs button[hidden]{display:none!important}
+
+.flv-dcard.swipe-super{outline:3px solid #ffd60a}
