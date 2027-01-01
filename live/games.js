@@ -1,4 +1,5 @@
-/* Snapshot 114 (KI2, 6814): erneut geprueft - genau 8 Spiele,
+/* Snapshot 115 (KI2, 6915, Version 2027.01.01-111): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20.
+   Snapshot 114 (KI2, 6814): erneut geprueft - genau 8 Spiele,
    im Live nur Host+Gaeste innerhalb der 20 (live.js inLiveVideo
    sperrt Zuschauer und einen 20. Gast bei Einladen/Beitreten/Zug).
    Snapshot 112 (KI2, 6615): Katalog erneut geprueft - genau

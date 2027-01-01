@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20;
+  const MAX_PEOPLE = 20; // Snapshot 115 (KI2, 6911-6920), Version 2027.01.01-111
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -1201,8 +1201,7 @@
       state.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
       // 100 (5418): Freigabe, die erst im Hintergrund startet, sofort aus.
       if(gen !== state.mediaGen || document.hidden){ state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null; return; }
-      stopFaceComposite();
-      const track = state.screenStream.getVideoTracks()[0];
+      const track = state.screenStream.getVideoTracks()[0]; // 115 (6917) kein Gesichtsfilter/Composite
       const screenStream = state.screenStream;
       // Snapshot 84: Spaetes onended einer alten Freigabe darf eine
       // inzwischen neu gestartete Freigabe nicht beenden.
@@ -1214,8 +1213,7 @@
   }
   function stopMedia(preserveToggles = false){
     const keepMic = state.micOn, keepCam = state.cameraOn;
-    state.mediaGen++;
-    stopFaceComposite();
+    state.mediaGen++; // 115 (6917) rohes Bild, kein Filter-Stopp noetig
     clearTimeout(state.videoWatchdog);
     detachLocalVideos();
     state.localStream?.getTracks().forEach(t=>{ t.onended=null; t.onmute=null; t.onunmute=null; try{t.stop();}catch(e){} });
@@ -2521,7 +2519,7 @@
     // ueber max (2 bzw. 4) hinaus, die beim Beitritt scheitern.
     syncGameInvited(inviteGame,inviteType);
     const invitedIds = new Set([...state.gameInvited].filter(id=>!inviteIds.has(id)));
-    const canInvite = p => isHost() && !p.is_me && p.role === 'guest'
+    const canInvite = p => isHost() && !p.is_me && p.role === 'guest' && inLiveVideo(p.user_id) // 115 (6915) 20. Gast nicht einladbar
       && inviteGame?.status === 'lobby' && LIVE_GAME_TYPES.includes(inviteType)
       && inviteIds.size + invitedIds.size < inviteMax
       && !inviteIds.has(Number(p.user_id)) && !invitedIds.has(Number(p.user_id));
@@ -3729,8 +3727,8 @@
       + (activeWheels.length ? 1 : 0);
     if(els.interactiveChip){
       els.interactiveChip.hidden = chipCount === 0;
-      els.interactiveChip.textContent = poll ? '🗳️ Abstimmen'
-        : activeWheels.length ? '🎡 Ergebnis'
+      els.interactiveChip.textContent = poll ? '🗳️' // 115 (6918) nur kleines Symbol
+        : activeWheels.length ? '🎡'
         : songQueue.length ? '🎵 ' + songQueue.length
         : '❓ ' + chipCount;
       els.interactiveChip.setAttribute('aria-label',
@@ -4695,7 +4693,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=110" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=111" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -6210,7 +6208,7 @@
     // Zuschauer), aber noch Spieler im laufenden Spiel: Steuerung
     // unten ehrlich aus statt aktiver Knoepfe, die jeder Tipp nur
     // mit Fehler beantwortet (Server laesst nur Host/Gaeste ziehen).
-    if(game.status === 'active' && game.is_player && !isHost() && state.me?.role !== 'guest')
+    if(game.status === 'active' && game.is_player && !isHost() && (state.me?.role !== 'guest' || !inLiveVideo(state.me?.user_id))) // 115 (6915)
       body += '<p class="panel-note">👁 Du bist kein Gast mehr in diesem Live und siehst nur zu. Wirst du wieder Gast, kannst du weiterspielen.</p>';
     if(game.status === 'active' && TURN_GAMES.includes(game.type)){
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
@@ -6291,7 +6289,7 @@
       // Snapshot 68 (KI2, 2216): Gast = Rolle, nicht Kamera an.
       // Ein Gast ohne Kamera (publishing=false) spielt trotzdem mit;
       // Zuschauer nie, keine Bots. Volle Lobby ehrlich melden.
-      const isGuestRole = state.me?.role === 'guest';
+      const isGuestRole = state.me?.role === 'guest' && inLiveVideo(state.me?.user_id); // 115 (6915)
       if(!game.is_player && !isHost() && isGuestRole && meta && count >= meta.max)
         body += '<p class="panel-note">Die Spiel-Lobby ist voll (' + count + '/' + meta.max + ' Spieler). Du siehst zu.</p>';
       else if(!game.is_player && !isHost() && isGuestRole) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
@@ -6446,7 +6444,7 @@
     // Snapshot 79 (KI2, 3311-3320): Gast-Status verloren, noch
     // Spieler: wie Zuschauer aus (Verlassen + Picker-Abbrechen
     // bleiben moeglich), sonst tote aktive Knoepfe am eigenen Zug.
-    if(game.status === 'active' && game.is_player && !isHost() && state.me?.role !== 'guest')
+    if(game.status === 'active' && game.is_player && !isHost() && (state.me?.role !== 'guest' || !inLiveVideo(state.me?.user_id))) // 115 (6915)
       $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)
           && !b.hasAttribute('data-mau-cancel') && !b.hasAttribute('data-domino-cancel')) b.disabled = true; });
@@ -6907,7 +6905,9 @@
     // Gast-Werden fuehren. Host/Gast (auch mit Kamera-Fehler) duerfen
     // jederzeit neu starten.
     const viewerMediaBlocked = (allowBecome = false) => {
-      if(!state.room || isHost() || state.me?.role === 'guest') return false;
+      if(!state.room || isHost()) return false;
+      if(state.me?.role === 'guest' && inLiveVideo(state.me?.user_id)) return false;
+      if(state.me?.role === 'guest'){ toast('Alle 19 Gästeplätze sind belegt – du siehst zu, Kamera und Mikrofon bleiben aus.'); return true; } // 115 (6913) 20. Gast keine unsichtbare Kamera
       // Snapshot 77 (KI2): Freigabe kam erst nach Abbruch/Timeout -
       // Rolle ist noch Zuschauer, der Toast verspricht aber
       // "tippe auf 📷 oder 🎙️, Mitspielen geht auch ohne Kamera".
@@ -7590,7 +7590,9 @@
       if(state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); }
       else { state.bgMediaToggles = null;
         state.roomsRetryPending = false;
-        loadRooms(); } // 113 Rueckkehr: Liste sofort frisch, Takt startet im finally neu
+        const wait115 = (state.roomsNextAttemptAt || 0) - Date.now();
+        if(wait115 > 0 && (state.roomsAuthBlocked || state.roomsErrorShown || state.roomsStale)) scheduleRoomsAuto(wait115); // 115 (6911) Pause respektieren
+        else loadRooms(); } // 113 Rueckkehr: Liste sofort frisch
     });
     document.addEventListener('freeze', onBackground);
     window.addEventListener('focus',()=>{ // 113
@@ -7610,7 +7612,9 @@
     // weiter "nicht verbunden" zu zeigen (Retry ohne Doppel-Senden).
     window.addEventListener('online',()=>{ refreshPremiumExtras();
       if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); }
-      else loadRooms(); });
+      else { const wait115 = (state.roomsNextAttemptAt || 0) - Date.now();
+        if(wait115 > 0 && (state.roomsAuthBlocked || state.roomsErrorShown || state.roomsStale)) scheduleRoomsAuto(wait115); // 115 (6911)
+        else loadRooms(); } });
     applyHash();
   }
 

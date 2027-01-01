@@ -1571,3 +1571,14 @@ button.ludo-token{min-width:0;min-height:0}
    bleibt ruhig. Ziel-Tanz/Movable-Puls bleiben Ambient. */
 .ludo-token.just-moved .pawn,
 .ludo-token.just-captured .pawn{animation:none!important}
+
+/* ===== Snapshot 115 KI2 (6911-6920), Version 2027.01.01-111 ===== */
+/* 6918: Vollbild Chat-Overlay kleine textfreie Symbole, Chips
+   kompakt; Trefferflaeche bleibt >=48px ueber min-height. */
+body.in-room .rank-chip,body.in-room .guest-req-chip,
+body.in-room .interactive-chip{padding:4px 9px;font-size:12px}
+body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:17px}
+@media(max-width:420px){
+  body.in-room .overlay-icon-btn{flex-basis:36px;width:36px;height:36px;font-size:16px}
+  body.in-room .overlay-chat-list{width:min(62%,270px)}
+}
