@@ -1528,7 +1528,7 @@
     /* Snapshot 93 (4751): validId ist bool - echte ID fuer Audio-URL. */
     var id = validId(c && c.id) ? intVal(c.id) : null;
     if (id == null) return '';
-    var who = strVal(c.display_name) || strVal(c.username) || 'Jemand';
+    var who = safeDisplayName(c, 'Jemand'); /* 118/7256 */
     var dur = intVal(c.duration_ms);
     return '<div class="flv-vc-item"><span>🎙️ ' + esc(who) +
       (strVal(c.username) ? ' @' + esc(c.username) : '') +
@@ -3953,6 +3953,9 @@
         /(^|[_\-+\s])premium([_\-+\s]|\d|$)/.test(v);
     };
     var named = tierPrem || tok0(cat) || tok0(id);
+    /* 118/7252: Basis-Tier + Premium-ID/Kategorie ist
+       Widerspruch (110/6455) - nie Premium raten. */
+    if (tierBasis && named) return false;
     var flagOff = [i.premium, i.is_premium, i.premium_active]
       .some(function (x) {
         return x === false || x === 0 ||
@@ -4013,7 +4016,8 @@
     /* 107/6159: Basis-Kategorie ohne positiven Preis ist in der
        Basis gratis enthalten (auch purchasable:false = kein
        Kauf noetig, nicht unsichtbar). Premium/Geschenk nie. */
-    var cat = normField(i.category);
+    var cat = normField(i.category) ||
+      normField(i.category_id); /* 118/7253 */
     var basisCat = /^(basis|basic|free|gratis|grundfunktionen|included|standard)$/.test(cat) ||
       flagTrue(i.included_in_basis) || flagTrue(i.free_basis);
     if (!purchasableOk(i) && !basisCat) return false; /* 110/6454 */
@@ -4111,14 +4115,25 @@
      derselbe volle Stand - sonst war die Wallet unbenutzbar
      ('konnte nicht geladen'), obwohl alles bis 0 gehen muss.
      Widerspruch zwischen Aliasen = unbekannt (null). */
+  /* 118/7251: available_* ist ein Split-Feld (wie spendable),
+     kein Gesamtstand - es steht nur im Alt-Fallback unten,
+     sonst loeschte ein niedrigeres Split-Feld neben dem
+     vollen Stand die ganze Wallet als 'Widerspruch'
+     (alles benutzbar bis 0, kein Schutz/Floor). Dazu die
+     Aliase, die walletEchoConsistent schon kannte
+     (balanceCoins/walletCoins/coin/coins_total), sonst war
+     ein gesunder Stand nur unter Alias unbenutzbar. */
   var BAL_ALIAS = { coins: ['coins', 'coins_balance', 'coin_balance',
-      'balance_coins', 'coinsBalance', 'coinBalance', 'total_coins',
-      'totalCoins', 'wallet_coins', 'available_coins', 'current_coins',
+      'balance_coins', 'coinsBalance', 'coinBalance', 'balanceCoins',
+      'total_coins', 'totalCoins', 'coins_total', 'coin',
+      'wallet_coins', 'walletCoins', 'current_coins',
       'remaining_coins'],
     diamonds: ['diamonds', 'diamonds_balance', 'diamond_balance',
       'balance_diamonds', 'diamondsBalance', 'diamondBalance',
-      'total_diamonds', 'totalDiamonds', 'wallet_diamonds',
-      'available_diamonds', 'current_diamonds', 'remaining_diamonds'] };
+      'balanceDiamonds', 'total_diamonds', 'totalDiamonds',
+      'diamonds_total', 'diamond', 'wallet_diamonds',
+      'walletDiamonds', 'current_diamonds',
+      'remaining_diamonds'] };
   function balAlias(w, cur) {
     if (!walletObj(w) || !BAL_ALIAS[cur]) return null;
     var seen = null, bad = false;
@@ -4137,7 +4152,9 @@
     ['spendable_' + cur, 'exchangeable_' + cur,
      'spendable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
      'exchangeable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
-     'usable_' + cur, 'available' + (cur === 'coins' ? 'Coins' : 'Diamonds')]
+     'usable_' + cur, 'available_' + cur,
+     'usable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
+     'available' + (cur === 'coins' ? 'Coins' : 'Diamonds')]
       .forEach(
       function (f) {
         if (!(f in w) || w[f] === undefined || w[f] === null) return;
@@ -4217,7 +4234,7 @@
           'coinBalance', 'balanceCoins', 'total_coins',
           'totalCoins', 'wallet_coins', 'walletCoins',
           /* 3865: Singular/Total-/Verfuegbar-Aliase ebenso. */
-          'coin', 'coins_total', 'available_coins',
+          'coin', 'coins_total', /* 118/7251 Split ignorieren */
           'current_coins', 'remaining_coins', 'coins_amount',
           'coin_amount', 'new_coins', 'coins_after',
           /* 3965: Stand-Aliase (now/current/final/updated). */
@@ -4229,7 +4246,7 @@
           'diamondsBalance', 'diamondBalance',
           'balanceDiamonds', 'total_diamonds', 'totalDiamonds',
           'wallet_diamonds', 'walletDiamonds',
-          'diamond', 'diamonds_total', 'available_diamonds',
+          'diamond', 'diamonds_total', /* 118/7251 */
           'current_diamonds', 'remaining_diamonds',
           'diamonds_amount', 'diamond_amount', 'new_diamonds',
           'diamonds_after', 'diamonds_now', 'diamonds_current',
@@ -6889,7 +6906,7 @@
         return '<div class="flv-person" data-block-row data-search="' +
           esc((strVal(u.display_name) + ' ' + strVal(u.username)).toLowerCase()) + '">' +
           avatar(u, true) +
-          '<div class="who"><b>' + esc(strVal(u.display_name) || strVal(u.username)) +
+          '<div class="who"><b>' + esc(safeDisplayName(u)) + /* 118/7256 */
           '</b>' + testBotBadge(u) + '<span>@' + esc(strVal(u.username)) +
           (u.created_at ? ' · blockiert seit ' + esc(fmtDate(u.created_at).split(',')[0]) : '') +
           '</span></div>' +
@@ -7010,7 +7027,8 @@
            Vertrag), Namen nur Text - kein '[object Object]'-Kündigen. */
         var kindOk = m.kind === 'fanclub' || m.kind === 'subscription';
         html += '<div class="flv-person"><div class="who"><b>' +
-          esc(strVal(m.host_display_name) || strVal(m.host_username)) + '</b><span>@' +
+          esc(safeDisplayName({ display_name: m.host_display_name,
+            username: m.host_username })) + '</b><span>@' + /* 118/7256 */
           esc(strVal(m.host_username)) + ' · ' + esc(kindOk ? m.kind : '') +
           (subCancelled(m) ? ' · gekündigt'
             : subActive(m) ? ' · aktiv' : ' · nicht aktiv') +
@@ -7152,7 +7170,10 @@
       /* 110/6457: wie Backend. */
       premium: 'wallet', abo: 'wallet', zahlung: 'wallet',
       payment: 'wallet', dating: 'chat', fehlerbericht: 'bug',
-      spiel: 'spiele', lives: 'live', chats: 'chat' };
+      spiel: 'spiele', lives: 'live', chats: 'chat',
+      /* 118/7254: Server-/Alt-Schreibweisen derselben Art. */
+      bug_report: 'bug', bug_reports: 'bug',
+      fehler_meldung: 'bug', problem: 'bug' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -7286,6 +7307,13 @@
             supportStatusKey(t.status)) seen[k].status = 'unknown';
         if (supportCatKey(seen[k].category) !==
             supportCatKey(t.category)) seen[k].category = 'unknown';
+        /* 118/7255: Dublette mit anderem Titel/Text zeigt
+           keinen der beiden als echt (wie Status/Art). */
+        if (strVal(seen[k].title) !== strVal(t.title)) {
+          seen[k].title = '';
+        }
+        if (strVal(seen[k].description) !==
+            strVal(t.description)) seen[k].description = '';
         return false;
       }
       seen[k] = t; return true;
@@ -7297,7 +7325,12 @@
     var ua = '';
     try { ua = String(navigator.userAgent || ''); } catch (e) {}
     if (/android/i.test(ua)) return 'Android';
-    if (/iphone|ipad|ipod/i.test(ua)) return 'iOS';
+    if (/iphone|ipad|ipod/i.test(ua) ||
+        /* 118/7254: iPadOS mit Desktop-Kennung wie beim
+           Download-Knopf (117/7158) - sonst 'Web'. */
+        (typeof navigator !== 'undefined' &&
+         navigator.platform === 'MacIntel' &&
+         navigator.maxTouchPoints > 1)) return 'iOS';
     return 'Web';
   }
   function supportAppVersion() {
@@ -7449,6 +7482,8 @@
         clearInterval(supportTimer); return;
       }
       if (!acc || !acc.open || document.hidden ||
+          (typeof navigator !== 'undefined' &&
+           navigator.onLine === false) || /* 118/7255 */
           Date.now() < supportNextAt ||
           navCurrentView !== 'profile' || send.disabled ||
           document.activeElement === title ||
@@ -9279,7 +9314,7 @@
           : '<div class="flv-card">' + (convs.length ? convs.map(function (c) {
               return '<div class="flv-person" data-chat="' + intVal(c.match_id) + '" style="cursor:pointer">' +
                 avatar(c.user, true) + '<div class="who"><b>' +
-                esc(strVal(c.user.display_name) || c.user.username) + '</b><span>' +
+                esc(safeDisplayName(c.user)) + '</b><span>' + /* 118/7256 */
                 /* 4654: Dating nur Voice - alte Textvorschau nie zeigen */
                 esc(c.last_kind === 'voice' || flagTrue(c.last_voice)
                   ? '🎙️ Sprachnachricht'
@@ -9533,8 +9568,7 @@
           '<button class="flv-btn sm alt" id="flv-chat-back">←</button>' +
           avatar(conv.user || {}, true) +
           '<div class="who"><b>' +
-          esc(strVal((conv.user || {}).display_name) ||
-            strVal((conv.user || {}).username) || 'Chat') +
+          esc(safeDisplayName(conv.user, 'Chat')) + /* 118/7256 */
           '</b><span>Match-Chat · nur Sprachnachricht</span></div>' +
           '<button class="flv-btn sm alt" id="flv-chat-report" title="Melden" aria-label="Melden">⚠️</button>' +
           '<button class="flv-btn sm alt" id="flv-chat-block" title="Blockieren" aria-label="Blockieren">🚫</button>' +
@@ -10343,7 +10377,11 @@
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/admin.*(badge|abzeichen|erkennen|schalter|versteckt|rang)|(badge|abzeichen).*admin/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
-      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
+      /* 118/7257: 'Betrueger/Spam im Chat melden' ist
+         Melden, nicht Posteingang/Dating (Mail-Spam steht
+         oben bei Download/Domain). */
+      [/melden|blockier|betrug|betrüger|spam|scam|phishing/, 'Spam, Betrug oder störende Leute: Melde die Person bzw. den Inhalt und blockiere sie – dann kann sie dich nicht mehr anschreiben. Klicke keine verdächtigen Links an und lade nichts von Fremden herunter; die echte App gibt es nur auf flivanto.pages.dev. Flivanto fragt dich nie im Chat nach Passwort, Adresse oder Geld – wer das tut, ist ein Betrüger, auch wenn er sich „Admin“ oder „Support“ nennt (Admins sind öffentlich nicht erkennbar).', null],
+      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.', /* 118/7258 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
         { label: '👤 Profil öffnen', view: 'profile' }],
@@ -10361,7 +10399,7 @@
       [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-Anzeige nur fürs Dating (nie im Profil), Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https, öffnen in einem neuen Tab; Video-Plattform-Links sind nicht möglich) ändern. Beiträge, Highlights (max. 3 angepinnt), Empfohlen, Gelikt, Gemerkt und Privat stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername und Geburtstag sind fest; Standort steht nie im Profil.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
-      [/melden|blockier|unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
+      [/unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
       [/^( hallo| hi| hey| moin| servus)/, 'Hi! 🔥 Frag mich zum Beispiel: „Wie erstelle ich ein Dating-Profil?“, „Wie finde ich Freunde?“ oder „Was sehe ich im Posteingang?“', null],
       [/danke/, 'Gern geschehen! 🔥 Wenn noch etwas ist, frag einfach.', null],
       [/hilfe|was kannst du|wer bist du/, 'Ich bin Flivo, dein Flivanto-Assistent. Ich helfe dir hier zu Dating, Freunden, Posteingang und Profil – tippe unten auf einen Vorschlag oder schreib deine Frage.', null]
