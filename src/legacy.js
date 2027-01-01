@@ -1,3 +1,8 @@
+// Snapshot 134 / KI7 (8861-8870): Version -130. Profil-
+// zahlen ohne Bots, Premium-Abo/Shop nur Katalog+gueltiges
+// Ablaufdatum+Menge ganzzahlig (Basis frei, echtes Geld
+// aus), Bruch-Coins nie spendable (Migration rundet auf,
+// alles bis 0 kein Schutz/Refill). S. AUDIT134-KI7.md.
 // Snapshot 133 / KI8 (8771-8780): Version -129,
 // mensch3d133 erlaubt. 50 Test-Dating-Profile (is_test_bot,
 // klar TEST) nur Haupt-Admin: Discover/Likes/Nearby/
@@ -1740,8 +1745,9 @@ async function followableUser(env,meId,targetId){
 // Zaehler nur von echt berechtigten Personen (Altlasten zaehlen nicht).
 async function eligibleFollowerCount(env,targetId){
   // 130/8469: Duplikate/Selbst-Follow (Alt-DB) nicht doppelt.
+  // 134/8868: Zahl nur echte Nutzer, Bots (🤖 Liste) zaehlen nicht.
   const r=await env.DB.prepare(`SELECT COUNT(DISTINCT fu.id) AS count FROM follows f
-    JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND fu.id<>? AND ${eligibleTarget('fu')}`)
+    JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND ${notBotSql104('fu')}`)
     .bind(targetId,targetId).first();return r?r.count:0;
 }
 // Strikt: nur {<idField>,action}, echte Integer, Action-Enum. Fremde IDs
@@ -1782,7 +1788,7 @@ async function getDatingPrefs(env,meId){
   // Keine automatische Dating-Einstellung: Zeile entsteht erst beim
   // ausdruecklichen Erstellen des Dating-Profils durch den Nutzer.
   const prefs=await env.DB.prepare('SELECT * FROM dating_preferences WHERE user_id=?').bind(meId).first();
-  return normalizeAgePrefs(prefs||{looking_for_gender:'all',age_min:18,age_max:120,max_distance_km:50});
+  const p134=prefs||{looking_for_gender:'all',age_min:18,age_max:120,max_distance_km:50};p134.looking_for_gender={weiblich:'female','männlich':'male',divers:'diverse',female:'female',male:'male',diverse:'diverse',all:'all'}[p134.looking_for_gender]||'all';return normalizeAgePrefs(p134); // 134 DB weiblich/männlich/divers <-> UI female/male/diverse
 }
 // 130/8412: Undo-Stand aus DB (Reload verliert ihn nicht). Nur die
 // letzte Entscheidung; Match mit Text/Voice/Anruf = nicht undo-faehig.
@@ -2031,7 +2037,7 @@ function walletView(w,user){ // 110/6453: user nur fuer Spread wie Tausch-API
  // rief walletView roh) - unbekannt=null, Stand unveraendert.
  // Alles benutzbar bis exakt 0, kein Schutz/Floor/Refill.
  const balOk=v=>(typeof v==='number'&&Number.isFinite(v))||(typeof v==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()));
- const okC=balOk(w?.coins)&&Number(w.coins)>=0&&Number(w.coins)<=Number.MAX_SAFE_INTEGER;
+ const okC=balOk(w?.coins)&&Number.isInteger(Number(w.coins))&&Number(w.coins)>=0&&Number(w.coins)<=Number.MAX_SAFE_INTEGER; // 134/8863 Bruch-Coins unbekannt, nie spendable
  const okD=balOk(w?.diamonds)&&Number(w.diamonds)>=0&&Number(w.diamonds)<=Number.MAX_SAFE_INTEGER;
  const coins=okC?Number(w.coins):null,diamonds=okD?Number(w.diamonds):null;
  const coinsEur=coins==null?null:Math.round(coins*COIN_EUR*100)/100,diamondsEur=diamonds==null?null:Math.round(diamonds*DIAMOND_EUR*100)/100;
@@ -2066,6 +2072,7 @@ async function loadWallet(env,userId,user){ // 110/6453: user nur Spread, Wallet
  const balOk108=v=>(typeof v==='number'&&Number.isFinite(v))
    ||(typeof v==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()));
  if(!w||!balOk108(w.coins)||!balOk108(w.diamonds)
+   ||!Number.isInteger(Number(w.coins)) // 134/8863
    ||Number(w.coins)<0||Number(w.diamonds)<0
    ||Number(w.coins)>Number.MAX_SAFE_INTEGER
    ||Number(w.diamonds)>Number.MAX_SAFE_INTEGER)
@@ -2121,7 +2128,8 @@ async function loadWalletTransactions(env,userId){
 }
 async function loadInventory(env,userId){
  await ensureShopTables(env);
- const rows=await env.DB.prepare("SELECT item_id,category,quantity,expires_at,updated_at,(typeof(quantity) IN ('integer','real') AND quantity>0 AND (CASE WHEN category IN ('premium','boosts','profile_effects','live_effects') THEN datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now') ELSE expires_at IS NULL OR (datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now')) END)) AS active FROM user_entitlements WHERE user_id=? AND typeof(quantity) IN ('integer','real') AND quantity>0 ORDER BY active DESC,category,item_id").bind(userId).all();
+ // 134/8864: Bruch-Menge/'Premium'-Kategorie nie aktiv.
+ const rows=await env.DB.prepare("SELECT item_id,category,quantity,expires_at,updated_at,(typeof(quantity) IN ('integer','real') AND quantity>=1 AND quantity=CAST(quantity AS INTEGER) AND category IN ('premium','boosts','profile_effects','live_effects','gifts') AND (CASE WHEN category IN ('premium','boosts','profile_effects','live_effects') THEN datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now') ELSE expires_at IS NULL OR (datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now')) END)) AS active FROM user_entitlements WHERE user_id=? AND typeof(quantity) IN ('integer','real') AND quantity>0 ORDER BY active DESC,category,item_id").bind(userId).all();
  return (rows.results||[]).map(x=>({...x,active:!!x.active}));
 }
 // --- Runde 25: echte Berechtigungen (Premium/Effekte/Boosts) ---
@@ -2140,7 +2148,7 @@ async function activeEffectsFor(env,userIds){
  for(let i123=0;i123<ids.length;i123+=50){
   const chunk123=ids.slice(i123,i123+50);
   const part123=await env.DB.prepare(`SELECT user_id,item_id,category FROM user_entitlements
-   WHERE user_id IN (${chunk123.map(()=>'?').join(',')}) AND typeof(quantity) IN ('integer','real') AND quantity>0
+   WHERE user_id IN (${chunk123.map(()=>'?').join(',')}) AND typeof(quantity) IN ('integer','real') AND quantity>=1 AND quantity=CAST(quantity AS INTEGER) /* 134/8864 */
      AND (CASE WHEN category IN ('premium','boosts','profile_effects','live_effects') THEN datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now') ELSE expires_at IS NULL OR (datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now')) END)`).bind(...chunk123).all();
   rows123.push(...(part123.results||[]));
  }
@@ -3091,7 +3099,9 @@ async function handleSearchBuild(request,env,url,path){
  if(request.method==='GET'&&path==='me/subscriptions'){
   await ensureShopTables(env);try{await ensureLiveTables(env)}catch(e){}
   await ensureSearchBuildTables(env);
-  const premium=await env.DB.prepare(`SELECT item_id,expires_at,updated_at,(expires_at IS NULL OR expires_at>datetime('now')) AS active FROM user_entitlements WHERE user_id=? AND category='premium' AND quantity>0 ORDER BY expires_at DESC`).bind(me.id).all().catch(()=>({results:[]}));
+  // 134/8865: nur Katalog-Premium, Menge ganzzahlig, Ablauf
+  // echt (NULL/Junk war 'aktiv fuer immer'). Basis frei.
+  const premium=await env.DB.prepare(`SELECT item_id,expires_at,updated_at,(datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now')) AS active FROM user_entitlements WHERE user_id=? AND category='premium' AND item_id IN ('premium_7d','premium_30d','premium_90d') AND typeof(quantity) IN ('integer','real') AND quantity>=1 AND quantity=CAST(quantity AS INTEGER) AND datetime(expires_at) IS NOT NULL ORDER BY expires_at DESC`).bind(me.id).all().catch(()=>({results:[]}));
   const memberships=await env.DB.prepare(`SELECT m.host_id,m.kind,m.expires_at,m.cancelled_at,m.created_at,u.username,u.display_name,u.is_test_bot FROM live_memberships m JOIN users u ON u.id=m.host_id WHERE m.user_id=? ORDER BY m.created_at DESC`).bind(me.id).all().catch(()=>({results:[]}));
   return json({ok:true,
    premium:(premium.results||[]).map(x=>({item_id:x.item_id,expires_at:x.expires_at,active:!!x.active,auto_renew:false})),
@@ -3110,10 +3120,10 @@ async function handleSearchBuild(request,env,url,path){
   // (Premium ohne Marker, Abo per COALESCE), host_id wurde koerziert.
   if(kind==='premium'){
    await ensureShopTables(env);
-   const active=await env.DB.prepare(`SELECT cancelled_at FROM user_entitlements WHERE user_id=? AND category='premium' AND quantity>0 AND (expires_at IS NULL OR expires_at>datetime('now'))`).bind(me.id).all();
+   const active=await env.DB.prepare(`SELECT cancelled_at FROM user_entitlements WHERE user_id=? AND category='premium' AND item_id IN ('premium_7d','premium_30d','premium_90d') AND typeof(quantity) IN ('integer','real') AND quantity>=1 AND quantity=CAST(quantity AS INTEGER) AND datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now')`).bind(me.id).all(); // 134/8865
    if(!(active.results||[]).length)return json({ok:false,error:'Kein aktives Premium gefunden.'},404);
    if((active.results||[]).every(x=>x.cancelled_at))return json({ok:false,code:'already_cancelled',error:'Premium ist schon gekündigt. Deine bezahlte Zeit läuft bis zum Ablaufdatum weiter.'},409);
-   await env.DB.prepare(`UPDATE user_entitlements SET cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND category='premium' AND quantity>0 AND (expires_at IS NULL OR expires_at>datetime('now'))`).bind(me.id).run();
+   await env.DB.prepare(`UPDATE user_entitlements SET cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND category='premium' AND item_id IN ('premium_7d','premium_30d','premium_90d') AND typeof(quantity) IN ('integer','real') AND quantity>=1 AND quantity=CAST(quantity AS INTEGER) AND datetime(expires_at) IS NOT NULL AND datetime(expires_at)>datetime('now')`).bind(me.id).run(); // 134/8865 bezahlte Zeit laeuft weiter
    return json({ok:true,message:'Premium verlängert sich nicht automatisch. Deine bezahlte Zeit läuft bis zum Ablaufdatum weiter.'});
   }
   if(kind==='fanclub'||kind==='subscription'){
@@ -3179,7 +3189,7 @@ async function handleSearchBuild(request,env,url,path){
     ||(target.account_visibility==='followers'&&following);
   // 130/8469: distinct, kein Selbst-Follow, Blockierte (beide
   // Richtungen zum Ziel) zaehlen nicht - wie eigene Zahlen.
-  const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS following,(SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS followers`).bind(target.id,target.id,target.id,target.id,target.id,target.id,target.id,target.id).first():null; // 124 kein Video-Like-Zaehler
+  const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND ${notBotSql104('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS following,(SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND ${notBotSql104('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS followers`).bind(target.id,target.id,target.id,target.id,target.id,target.id,target.id,target.id).first():null; // 124 kein Video-Like-Zaehler
   const media=canSee?await loadProfileMediaView(env,target.id,target.username):{banner_url:null,links:[]};
   const effects=await activeEffectsFor(env,[target.id]);
   return json({ok:true,profile:{user_id:target.id,username:safeUsername(target.username),display_name:safeProfileName(target.display_name,target.username),is_test_bot:strictBot104(target.is_test_bot),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:isSelf?safeCity(target.city):null /* 110/6444 Stadt nur Dating-Swipe, nie Profil */,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0}:null,...effectView(effects.get(target.id))}});
@@ -5214,8 +5224,8 @@ async function handleApiRequest(context){
     await ensureVisibilityColumns(env);
     const me=auth.user.id;
     const row=await env.DB.prepare(`SELECT
-      (SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS following,
-      (SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS followers`).bind(me,me,me,me,me,me,me,me).first(); // 124 keine Video-Zaehler, 130/8469 distinct
+      (SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND ${notBotSql104('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS following,
+      (SELECT COUNT(DISTINCT fu.id) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND fu.id<>? AND ${eligibleTarget('fu')} AND ${notBotSql104('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS followers`).bind(me,me,me,me,me,me,me,me).first(); // 124 keine Video-Zaehler, 130/8469 distinct
     return json({ok:true,stats:{following:row?.following||0,followers:row?.followers||0}});
   }
   if(request.method==='POST'&&path==='resend-verification'){
@@ -5643,7 +5653,7 @@ async function handleApiRequest(context){
           ON CONFLICT(user_id) DO UPDATE SET looking_for_gender=excluded.looking_for_gender,
             age_min=excluded.age_min,age_max=excluded.age_max,
             max_distance_km=excluded.max_distance_km,goal=excluded.goal,updated_at=CURRENT_TIMESTAMP`)
-        .bind(me.id,['female','male','diverse','all'].includes(lookingForGender)?lookingForGender:'all',
+        .bind(me.id,{female:'weiblich',male:'männlich',diverse:'divers',all:'all'}[lookingForGender]||'all', // 134 Schema-Werte
           Number.isSafeInteger(ageMin)&&Number.isSafeInteger(ageMax)&&ageMin>=18&&ageMax<=120&&ageMax>=ageMin?ageMin:18,
           Number.isSafeInteger(ageMin)&&Number.isSafeInteger(ageMax)&&ageMin>=18&&ageMax<=120&&ageMax>=ageMin?ageMax:120,
           [0,5,10,25,50,100].includes(maxDistance)?maxDistance:50,lookingFor),
@@ -5752,7 +5762,7 @@ async function handleApiRequest(context){
             age_min=excluded.age_min,age_max=excluded.age_max,max_distance_km=excluded.max_distance_km,
             goal=excluded.goal,interests=excluded.interests,smoking=excluded.smoking,
             alcohol=excluded.alcohol,children=excluded.children,updated_at=CURRENT_TIMESTAMP`)
-        .bind(auth.user.id,gender,ageMin,ageMax,dist,
+        .bind(auth.user.id,{female:'weiblich',male:'männlich',diverse:'divers',all:'all'}[gender]||'all',ageMin,ageMax,dist, // 134 Schema-Werte
           prefText('goal'),prefText('interests'),
           prefText('smoking'),prefText('alcohol'),
           prefText('children')).run();
@@ -5775,7 +5785,7 @@ async function handleApiRequest(context){
       const lLimit=Math.min(50,Number(lLimRaw)||50);
       const lOffset=Math.min(10000,Number(lOffRaw)||0);
       const premium=await hasActivePremium(env,me.id);
-      const likesWhere=`sw.to_user_id=? AND sw.liked=1 AND u.id<>? AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')} // 133
+      const likesWhere=`sw.to_user_id=? AND sw.liked=1 AND u.id<>? AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')}
           AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND NOT EXISTS (SELECT 1 FROM swipes mine WHERE mine.from_user_id=? AND mine.to_user_id=u.id)

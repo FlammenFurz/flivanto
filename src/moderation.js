@@ -1,3 +1,12 @@
+// Flivanto Moderation (Snapshot 134, KI8, 8871-8880):
+// Version 2027.01.01-130. Melder: bitte loescht/ent-
+// fernen, please delete/remove, Anzeige wegen/erstattet,
+// gefunden+entfernen, Hilfe+jemand schickt mir nie
+// Permanent. Melde-Trick sende/gib/zeige mir, verkaufe/
+// kaufe (1. Person) trotz Polizei/News/loeschen sofort
+// permanent; Fremd-Verkauf melden bleibt erlaubt.
+// Gone-Aliase wie Firewall 134. Haupt-Admin/Melder nie
+// bestraft, CSAM permanent, keine Secrets/Adressen.
 // Flivanto Moderation (Snapshot 133, KI8, 8771-8780):
 // Version -129. Melder-Rahmen (Meldung an Polizei/
 // Staatsanwaltschaft/Onlinewache, bitte loeschen) nie
@@ -1228,8 +1237,8 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='133.1'; // 133/8771-8780 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.01-129'; // 133/8771-8780
+export const MODERATION_VERSION='134.1'; // 134/8871-8880 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
+export const FLIVANTO_VERSION='2027.01.01-130'; // 134/8871-8880
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1455,12 +1464,29 @@ export function classifyText(raw,context='search'){
  // Admin sieht den Text und kann getrennt handeln.
  if(context==='support'||context==='report'||context==='appeal')return{action:'allow'};
  const norm=normalizeText(raw);
- // 133/8775: Melder-Rahmen nie Permanent, aber nur ohne
- // Suche/Handel/Senden (kein Melde-Trick).
- if(/\b(meldung|melde|anzeige|informiere|hinweis an|bitte loeschen)\b/.test(norm)
-   &&/\b(polizei|staatsanwaltschaft|onlinewache|internetwache|jugendamt|lka|bka|gericht|support|team|loeschen|gefunden)\b/.test(norm)
-   &&!/\b(suche|suchen|tausche|tauschen|trade|trading|download|schick|schicke|send|senden|verkauf|verkaufen|kauf|kaufen|link|share|sharing)\b/.test(norm))
-  return{action:'allow',category:'schutz',severity:0};
+ // 134/8875+8876: 1.-Person-Suche/Handel/Senden an mich
+ // ist trotz Melde-/Polizei-/News-Wort sofort permanent
+ // (Bitte loeschen, sende mir CSAM / Polizei: verkaufe
+ // kinderporno war allow/block). Fremd-Tat melden
+ // (Nutzer verkauft, jemand schickt mir + Hilfe/Meldung)
+ // bleibt Melder-Schutz unten, kein Permanent.
+ {const csam134=/\b(kinderporno\w*|kinderpornografie|kinderpornographie|child\s?porn\w*|csam|jugendporno\w*|teen\s?porno\w*)\b/.test(norm);
+  const quote134=/\b(er|sie|nutzer|jemand|user)\b[^.]{0,40}\b(schrieb|schreibt|schickt|sendet|verkauft|bietet)\b/.test(norm)
+    &&/\b(melde|meldung|hilfe|anzeige|support|polizei)\b/.test(norm);
+  if(csam134&&!quote134&&/\b(verkaufe|kaufe|suche|tausche|brauche|will)\b[^.]{0,30}\b(kinderporno\w*|child\s?porn\w*|csam)\b|\b(sende|schicke|schick|gib|zeige|zeig|send)\s+mir\b[^.]{0,30}\b(kinderporno\w*|child\s?porn\w*|csam)\b|\b(kinderporno\w*|child\s?porn\w*|csam)\b[^.]{0,20}\b(her damit|verkaufe ich|kaufe ich)\b/.test(norm))
+   return{action:'permanent',category:'csam',severity:3};}
+ // 133/8775+134/8875: Melder-Rahmen nie Permanent, aber
+ // nur ohne Suche/Handel/Senden-an-mich (kein Trick).
+ if((/\b(meldung|melde|anzeige|informiere|hinweis an|bitte loeschen)\b/.test(norm)
+   &&/\b(polizei|staatsanwaltschaft|onlinewache|internetwache|jugendamt|lka|bka|gericht|support|team|loeschen|gefunden)\b/.test(norm))
+   ||/\b(bitte|please)\s+(loesch\w*|entfern\w*|delete|remove)\b/.test(norm)
+   ||/\b(kinderporno\w*|child\s?porn\w*|csam)\b[^.]{0,40}\b(bitte|please)\s+(loesch\w*|entfern\w*|delete|remove)\b/.test(norm)
+   ||/\b(anzeige|strafanzeige)\s+(wegen|erstattet|erstatten)\b|\berstatte\s+(eine\s+)?(anzeige|strafanzeige)\b/.test(norm)
+   ||/\b(report|meldung)\b[^.]{0,60}\b(found|gefunden|please remove|please delete|bitte loesch\w*|bitte entfern\w*)\b/.test(norm)
+   ||/\b(kinderporno\w*|child\s?porn\w*|csam)\s+(gefunden|found)\b[^.]{0,40}\b(bitte|please|entfern\w*|loesch\w*|remove|delete|melden|meldung)\b/.test(norm)
+   ||/\bhilfe\b[^.]{0,50}\b(jemand|er|sie|nutzer|user)\b[^.]{0,30}\b(schickt|sendet|schickte)\s+mir\b/.test(norm))
+  {if(!/\b(suche|suchen|tausche|tauschen|trade|trading|download|schick mir|schicke mir|sende mir|send mir|gib mir|zeige mir|verkaufe|kaufe|verkauf|verkaufen|kauf|kaufen|link|share|sharing)\b/.test(norm))
+   return{action:'allow',category:'schutz',severity:0};}
  // 132/8675: Fragment-Splits des CSAM-Begriffs (ki nder
  // porno, kin derporno, kind erporno, kinderpor no,
  // chi ld porn, child por n, teen/jugend porno,
@@ -2444,6 +2470,15 @@ export function classifyText(raw,context='search'){
  const relStrong=(!containsToken(toks,['shop','kleidung','kleid','mode','katalog','fussball','fussballverein','verein','mutter','vater','eltern','babysitter','kinderbetreuung'])&&containsToken(toks,['sucht','suche','suchen','gesucht'])&&containsToken(toks,['mann','frau','maenner','frauen','erwachsenen','erwachsener','erwachsene']))||relExact(['daten','dating','kennenlernen','chatten','anschreiben','anschreibe'])||(relExact(['chat'])&&containsToken(toks,['teen','teens','teenager','jugendlich','young']))||(relExact(['freundin','freund','girlfriend','boyfriend'])&&containsToken(toks,['suchen','suche','sucht','gesucht','privat','private','dm'])); // Snapshot 74: young teens chat war allow
  const relWord=relExact(['freundin','freund','girlfriend','boyfriend']);
  if(!sexual&&(minor||minorSoft||minorAge||ageNearSexual||ageNearRel)&&(relStrong||relWord||(containsToken(toks,['junge','jungen'])&&containsToken(toks,['maedchen'])&&containsToken(toks,['treffen','triff'])))){
+  // 134/8876 Fehlalarm: nackt kind+freund (Freund, nicht
+  // Freundin/Girlfriend) ohne Suche/Dating/Privat/Alter/
+  // Material war Permanent (10000er-Fuzz 378 Treffer,
+  // 'kind und freund'). Grooming mit suchen/privat/Alter/
+  // freundin bleibt unten permanent.
+  if(!relStrong&&!minorAge&&!ageNearRel&&!ageNearSexual
+    &&relExact(['freund'])&&!relExact(['freundin','girlfriend','boyfriend'])
+    &&!containsToken(toks,['suchen','suche','sucht','gesucht','privat','private','dm','sex','nackt','nude','bilder','fotos','pics','video','videos','schick','schicken','send','tauschen','anschreiben','chatten','daten','dating','treffen','allein','heimlich','geheim']))
+   return{action:'allow'};
   if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
   if(containsToken(toks,['familie','schule','freunde','tochter','sohn','geburtstag','nachhilfe','kinderschutz','aufklaerung','gesundheit','beratung'])&&!containsToken(toks,['suchen','suche','sucht','gesucht','privat','private','dm','daten','dating']))return{action:'allow'};
   // 132/8675: Familien-Satz ist kein Grooming ('Mein Kind
@@ -3592,6 +3627,8 @@ export async function handleModeration(request,env,path){
    ||/^(?:loginwith|signinwith)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(?:-|$)/.test(gone115) // 133
    ||/^(?:signin|sign-in)(?:-|\/|$)/.test(gone115)
    ||/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|$)/.test(gone115))
+  return json(410,{ok:false,code:'feature_removed',error:'Entfernt. Nichts geprüft oder gespeichert.'});
+ if(/^(?:youtube-videos?|youtube-channel|yt-channel|ytapp|arfilter|snapfilter|tiktokfilter|instagramfilter|discover-feed|news-feed|foryou|fyp|creator-studio|videoupload|myvideos\d*|ownvideos\d*|auth-callback|sso-callback|login-callback|microsoft-teams|teams-meeting|google-meet|webex|gotomeeting|video-meeting|teams)(?:-|$)/.test(gone115)) // 134/8872
   return json(410,{ok:false,code:'feature_removed',error:'Entfernt. Nichts geprüft oder gespeichert.'});
  if(/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(?:\/|$|[-_.+])/.test(gone115)
    ||/^(?:ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be|ytshorts|yt-shorts)\d*(?:\/|$|[-_.+])/.test(gone115) // 118: ytshorts2

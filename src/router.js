@@ -1,3 +1,6 @@
+// Snapshot 134 / KI5 (8841-8850), Zielversion 2027.01.01-130:
+// Test-Bot-Match-Guard kennt alle Bot-Flag-Schreibweisen
+// (yes/ja/on/2/aktiv wie Handler, vorher nur 1/true).
 // Snapshot 129 / KI7 (8361-8370) + Hats-Spiele-Regel 23:08:
 // Fake-Voice an der Match-Route ehrlich 400 + Fake-Altzeilen
 // geloescht, Koordinaten-Strip auch ohne Content-Length +
@@ -440,8 +443,8 @@ import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
-import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-129'; // 133/8771-8780 KI8
+import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
+export const FLIVANTO_VERSION = '2027.01.01-130'; // 134/8851-8860 KI6
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -719,7 +722,9 @@ async function compatState(env,withDirty){
     // geprueft/angehoben (99: kein Mindestguthaben). Fehler
     // (Spalte fehlt noch) = dirty, Batch ist tolerant.
     try{
-      const row=await env.DB.prepare(`SELECT 1 AS d WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (lower(trim(username))<>'mrflammenfurz' AND role IN ('admin','superadmin')) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`).first();
+      // 134/8866: fremdes is_admin/is_main_admin/admin_mode=1
+      // und Bot-Flag-Junk sind auch dirty (blieben sonst stehen).
+      const row=await env.DB.prepare(`SELECT 1 AS d WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (lower(trim(username))<>'mrflammenfurz' AND (role IN ('admin','superadmin') OR is_admin<>0 OR is_main_admin<>0)) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1) OR typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid')))`).first();
       dirty=!!row;
     }catch(e){dirty=true;}
   }
@@ -781,10 +786,17 @@ function compatNormalizeSqls(){
    // DB), Haupt-Admin-Aliase auf superadmin. Nicht-ASCII-Username
    // (Vollbreite-Variante) nie kappen - app.js entscheidet (NFKC).
    `UPDATE users SET role=${roleCase} WHERE role IS NULL OR role<>${roleCase}`,
-   `UPDATE users SET is_admin=CASE WHEN ${flagPos('is_admin')} THEN 1 ELSE 0 END WHERE typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1)`,
-   `UPDATE users SET is_main_admin=CASE WHEN ${flagPos('is_main_admin')} THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
+   // 134/8866/8867: Admin versteckt DB - nur MrFlammenfurz
+   // mit DB-Signal kanonisch superadmin+Flags (Name allein
+   // nichts), fremd Flags/admin_mode immer 0 (Rolle max.
+   // Moderator oben; admin_mode fremd=Default egal), Bot-Flag exakt TestBot1..50+.invalid.
+   `UPDATE users SET role='superadmin',is_admin=1,is_main_admin=1 WHERE ${mainPred}`,
+   `UPDATE users SET is_admin=0,is_main_admin=0 WHERE ${mainName}<>'mrflammenfurz' AND (COALESCE(is_admin,0)<>0 OR COALESCE(is_main_admin,0)<>0)`,
+   `UPDATE users SET is_admin=CASE WHEN ${flagPos('is_admin')} THEN 1 ELSE 0 END WHERE ${mainName}='mrflammenfurz' AND (typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1))`,
+   `UPDATE users SET is_main_admin=CASE WHEN ${flagPos('is_main_admin')} THEN 1 ELSE 0 END WHERE ${mainName}='mrflammenfurz' AND (typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1))`,
    `UPDATE users SET is_banned=CASE WHEN ${flagPos('is_banned')} THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
-   `UPDATE users SET admin_mode=CASE WHEN admin_mode IS NULL OR trim(CAST(admin_mode AS TEXT))='' THEN 1 WHEN ${flagPos('admin_mode')} THEN 1 ELSE 0 END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
+   `UPDATE users SET admin_mode=CASE WHEN admin_mode IS NULL OR trim(CAST(admin_mode AS TEXT))='' THEN 1 WHEN ${flagPos('admin_mode')} THEN 1 ELSE 0 END WHERE ${mainName}='mrflammenfurz' AND (typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`,
+   `UPDATE users SET is_test_bot=CASE WHEN lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(username)) NOT GLOB 'testbot*[^0-9]*' AND CAST(substr(lower(trim(username)),8) AS INTEGER) BETWEEN 1 AND 50 AND lower(trim(username))='testbot'||CAST(substr(lower(trim(username)),8) AS INTEGER) AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid' AND ${flagPos('is_test_bot')} THEN 1 ELSE 0 END WHERE typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid'))`,
   ];
 }
 async function ensureCompat(env){
@@ -1394,68 +1406,17 @@ async function purgeFakeMatchVoice129(env,matchId){
     return n;
   }catch(e){return 0}
 }
-// Spiele-Raum komplett loeschen (Kinder selbst, FK-Cascade auf
-// D1 nicht vorausgesetzt). Fehlende Tabellen ehrlich ignorieren.
-async function deleteGameRoom129(env,id){
-  // 130/KI6: Erfolg nur geprueft (vorher Fake-room_deleted bei
-  // DB-Fehler). Fehlende Kind-Tabelle ist ok, Raum muss weg sein.
-  for(const t of ['game_voice_messages','game_room_messages',
-                  'game_room_state','game_room_members','game_rooms'])
-    try{await env.DB.prepare(`DELETE FROM ${t} WHERE ${t==='game_rooms'?'id':'room_id'}=?`)
-      .bind(id).run()}catch(e){
-      if(!/no such table/i.test(String(e&&e.message||e)))return false;}
-  try{const left=await env.DB.prepare(
-    'SELECT id FROM game_rooms WHERE id=?').bind(id).first();
-    return !left;}catch(e){return false}
-}
-// Auto-live Aufraeumen NUR Spiele-Raeume: alte Warteraeume
-// (>24h), alte Spiele (Raum+State >24h unberuehrt), Raeume
-// ohne Mitglieder, Raeume deren Host weg ist (Host-Regel),
-// beendete Raeume >24h, Doppelraeume desselben Hosts ohne
-// andere echte Spieler (neuesten behalten). Raeume mit
-// anderen echten Spielern werden nie grundlos geloescht.
+// 134/KI6: Cleanup nur noch Engine (cleanupStaleGameRooms).
+// Vorher loeschte der Router Raeume ohne Host-Mitglied SOFORT
+// (Erstell-Race: Raum vor Mitgliedschaft = frischer Raum weg)
+// und wartende Raeume erst >24h statt >2h ohne Menschen.
+// Engine: 15-Min.-Gnade, beendete >24h, Doppel-Host aeltere
+// ohne Gaeste, stale 2h/24h. Rueckgabe = echt geloeschte Zahl.
 async function cleanupGameRooms129(env){
   if(!env.DB)return 0;
-  const dayAgo=new Date(Date.now()-24*3600e3).toISOString();
-  let ids=[];
-  const q=async(sql,...binds)=>{try{
-    const {results}=await env.DB.prepare(sql).bind(...binds).all();
-    ids.push(...(results||[]).map(r=>r.id));}catch(e){}};
-  await q(`SELECT id FROM game_rooms WHERE status='waiting'
-    AND replace(created_at,' ','T')<? LIMIT 200`,dayAgo);
-  await q(`SELECT r.id FROM game_rooms r
-    LEFT JOIN game_room_state st ON st.room_id=r.id
-    WHERE r.status='playing'
-      AND replace(COALESCE(r.updated_at,r.created_at),' ','T')<?
-      AND replace(COALESCE(st.updated_at,r.created_at),' ','T')<?
-    LIMIT 200`,dayAgo,dayAgo);
-  await q(`SELECT id FROM game_rooms WHERE status='ended'
-    AND replace(COALESCE(ended_at,updated_at,created_at),' ','T')<?
-    LIMIT 200`,dayAgo);
-  await q(`SELECT r.id FROM game_rooms r
-    WHERE r.status IN ('waiting','playing')
-      AND NOT EXISTS(SELECT 1 FROM game_room_members m
-                     WHERE m.room_id=r.id) LIMIT 200`);
-  await q(`SELECT r.id FROM game_rooms r
-    WHERE r.status IN ('waiting','playing')
-      AND NOT EXISTS(SELECT 1 FROM game_room_members m
-                     WHERE m.room_id=r.id AND m.user_id=r.host_id)
-    LIMIT 200`);
-  await q(`SELECT r.id FROM game_rooms r
-    WHERE r.status IN ('waiting','playing')
-      AND EXISTS(SELECT 1 FROM game_rooms n
-                 WHERE n.host_id=r.host_id AND n.id>r.id
-                   AND n.status IN ('waiting','playing'))
-      AND NOT EXISTS(SELECT 1 FROM game_room_members m
-                     WHERE m.room_id=r.id AND m.user_id<>r.host_id)
-    LIMIT 200`);
-  ids=[...new Set(ids)].slice(0,200);
-  let gone130=0;
-  for(const id of ids)if(await deleteGameRoom129(env,id))gone130++;
-  return gone130; // 130 nur echt geloeschte zaehlen
+  const r=await cleanupStaleGameRooms(env);
+  return (r&&r.deleted)||0;
 }
-const BOT_NAMES129=['Bot Tim','Bot Lisa','Bot Max','Bot Mia',
-  'Bot Ben','Bot Emma','Bot Paul','Bot Anna'];
 export async function handleRequest(request,env){
   {const p131=new URL(request.url).pathname.toLowerCase(); if(/^\/api\/(?:games?\/)?(?:roulette|slots?|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(?:\/|$)/.test(p131)) return new Response(JSON.stringify({ok:false,error:'feature_removed',code:'feature_removed'}),{status:410,headers:{'content-type':'application/json'}});}
  const errJson=(status,code,error,retryAfter)=>{ // 120/7475: 429 immer, 503-voruebergehend 5 s ehrlich
@@ -2412,113 +2373,22 @@ export async function handleRequest(request,env){
   // 105/5971: bekannte Routen oben auf Guard-Form umgeschrieben,
   // Nutzername-Segmente (users/<name> u. a.) bleiben exakt.
 
-  // ---- 129/KI7 Intercepts (nur Spiele-Raeume + Match-Voice) ----
-  const gameLeave129=/^game-rooms\/(\d+)\/leave$/.exec(guardPath);
+  // ---- 134/KI6: Leave nur Engine (eine Wahrheit) ----
+  // Vorher eigene Router-Logik: Host loeschte auch beendeten
+  // Raum samt Chat fuer alle, andere eigene Raeume blieben
+  // (genau-1 verletzt), Gast-Bot ohne seatToBot-Regeln.
+  // Engine: Host=beendet+geloescht, Gast spielend=Bot-Sitz,
+  // Gast wartend/Zuschauer=Platz frei, beendet=nur Mitglied
+  // weg, andere eigene Raeume mit verlassen, idempotent,
+  // CSRF-Header ODER Same-Origin-Beacon, Body nur {reason}.
+  const gameLeave129=/^(?:game-rooms|games)\/(\d+)\/leave$/.exec(guardPath);
   if(method==='POST'&&gameLeave129&&env.DB){
-    // Hats 23:08: Tabwechsel/Hintergrund/Back = Leave. Leave ist
-    // idempotent (Doppel-Leave/Beacon-Retry = ok already_left,
-    // war 403 not_a_member). Host geht = Raum beendet UND
-    // geloescht. Gast geht = Mitgliedschaft weg, Platz frei;
-    // laeuft das Spiel, uebernimmt ein Bot den Sitz (State).
-    // Andere echte Spieler bleiben (ausser Host-Ende-Regel).
-    const roomId129=Number(gameLeave129[1]);
-    let body129={};
-    try{const t129=await request.clone().text();
-      if(t129)body129=JSON.parse(t129);}catch(e){body129={};}
-    if(body129&&typeof body129==='object'
-       &&(body129.delete_messages===true||body129.block_host===true
-          ||body129.block===true
-          ||['transfer_host_to','new_host_id'].some(f=>
-            body129[f]!==undefined&&body129[f]!==null)))
-      return finalize(errJson(400,'room_leave_unsupported',
-        'Verlassen übergibt den Raum nicht, löscht keine Nachrichten und blockiert niemanden. Du bist noch im Raum.'));
-    const me129=await sessionUser(env,request).catch(()=>null);
-    if(!me129)return finalize(errJson(401,'login_required',
-      'Bitte zuerst anmelden'));
-    let room129=null,mine129=null;
-    try{room129=await env.DB.prepare(
-      'SELECT * FROM game_rooms WHERE id=?').bind(roomId129).first();
-      if(room129)mine129=await env.DB.prepare(
-        'SELECT role FROM game_room_members WHERE room_id=? AND user_id=?')
-        .bind(roomId129,me129.id).first();}
-    catch(e){ // 130: DB-Fehler war Fake-room_deleted/already_left
-      return finalize(errJson(503,'temporarily_unavailable',
-        'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.'));}
-    const leaveJson129=(extra)=>finalize(new Response(JSON.stringify(
-      {ok:true,...extra}),{status:200,headers:{
-        'content-type':'application/json; charset=utf-8',
-        'cache-control':'no-store'}}));
-    if(!room129)return leaveJson129({room_ended:true,
-      room_deleted:true,already_left:true});
-    if(room129.host_id===me129.id){
-      if(!(await deleteGameRoom129(env,roomId129)))
-        return finalize(errJson(503,'temporarily_unavailable',
-          'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.'));
-      return leaveJson129({room_ended:true,room_deleted:true,
-        already_left:!mine129});}
-    if(!mine129)return leaveJson129({room_ended:false,
-      room_deleted:false,already_left:true});
-    let botTook129=false;
-    if(room129.status==='playing'&&mine129.role==='player'){
-      try{
-        const stRow=await env.DB.prepare(
-          'SELECT state,version FROM game_room_state WHERE room_id=?')
-          .bind(roomId129).first();
-        // 130: Versionskonflikt (paralleler Zug) 1x frisch
-        // wiederholen statt Sitz ohne Bot zu lassen; left-Sitz
-        // nie wiederbeleben; ai_fillers = echte Bot-Zahl im
-        // Zustand statt blind +1 auf evtl. veralteten Wert.
-        for(let attempt130=0;attempt130<3&&!botTook129;attempt130++){
-          const row130=attempt130===0?stRow:await env.DB.prepare(
-            'SELECT state,version FROM game_room_state WHERE room_id=?')
-            .bind(roomId129).first();
-          if(!row130)break;
-          const st=JSON.parse(row130.state);
-          const seat=(st.players||[]).find(x=>!x.is_ai&&x.user_id===me129.id);
-          if(!seat||seat.left)break;
-          const used=new Set((st.players||[])
-            .filter(x=>x.is_ai).map(x=>x.display_name));
-          const botName=BOT_NAMES129.find(n=>!used.has(n))
-            ||('Bot '+(1+(st.players||[]).filter(x=>x.is_ai).length));
-          seat.is_ai=true;seat.is_test_bot=false;seat.user_id=null;
-          seat.username=null;seat.display_name=botName;seat.left=false;
-          st.message=`${botName} (KI) spielt für ${me129.display_name||me129.username} weiter`;
-          const upd=await env.DB.prepare(
-            `UPDATE game_room_state SET state=?,version=version+1,
-               updated_at=datetime('now')
-              WHERE room_id=? AND version=?`)
-            .bind(JSON.stringify(st),roomId129,row130.version).run();
-          botTook129=!!(upd.meta&&upd.meta.changes);
-          if(botTook129){
-            const bots130=(st.players||[]).filter(x=>x.is_ai&&!x.left).length;
-            await env.DB.prepare(
-              `UPDATE game_rooms SET ai_fillers=?,
-                 updated_at=datetime('now') WHERE id=?`)
-              .bind(bots130,roomId129).run().catch(()=>{});
-            await env.DB.prepare(
-              `INSERT INTO game_room_messages(room_id,user_id,kind,body)
-               VALUES(?,NULL,'system',?)`)
-              .bind(roomId129,`🤖 ${botName} (KI) hat einen Platz übernommen – Spiel läuft weiter.`)
-              .run().catch(()=>{});
-          }
-        }
-      }catch(e){/* Sitz bleibt ehrlich, Mitgliedschaft geht trotzdem */}
-    }
-    try{await env.DB.prepare(
-      'DELETE FROM game_room_members WHERE room_id=? AND user_id=?')
-      .bind(roomId129,me129.id).run();}
-    catch(e){return finalize(errJson(503,'temporarily_unavailable',
-      'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.'));}
-    // Letzter Mensch raus / Host weg = Raum weg (keine Leiche).
-    await cleanupGameRooms129(env).catch(()=>0);
-    return leaveJson129({room_ended:false,room_deleted:false,
-      already_left:false,bot_took_seat:botTook129,seat_free:!botTook129});
+    return finalize(await handleGameRoomLeave(request,env,guardPath));
   }
   if(method==='GET'&&guardPath==='game-rooms'&&env.DB){
-    // 129: Liste auto-live (Cleanup) + echte Pagination statt
-    // fixer 50 ohne Weg zur naechsten Seite; Doppelraum je
-    // Host+Spiel nur der neueste (andere mit echten Spielern
-    // werden nicht gekickt, nur nicht doppelt gelistet).
+    // 129/134: Liste auto-live (Cleanup) + Pagination;
+    // genau 1 Raum je Host, nur der neueste gelistet (andere
+    // mit echten Spielern nicht gekickt, nur nicht doppelt).
     const me129=await sessionUser(env,request).catch(()=>null);
     if(me129){
       await cleanupGameRooms129(env).catch(()=>0);
@@ -2568,7 +2438,8 @@ export async function handleRequest(request,env){
            ORDER BY r.id DESC LIMIT 501`).all());
         const seen129=new Set(),dedup129=[];
         for(const r of results||[]){
-          const key=r.host_id+'|'+r.game_type;
+          // 134: genau 1 Raum je Host (nicht je Host+Spiel).
+          const key=String(r.host_id);
           if(seen129.has(key))continue;
           seen129.add(key);dedup129.push(r);}
         const page129=dedup129.slice(offset129,offset129+limit129);
@@ -2578,7 +2449,7 @@ export async function handleRequest(request,env){
           truncated:hasMore129,has_more:hasMore129,
           limit:limit129,offset:offset129,
           next_offset:hasMore129?offset129+limit129:null,
-          rooms:page129.map(r=>({id:r.id,game_type:r.game_type,
+          rooms:page129.map(r=>({id:r.id,game_type:r.game_type==='tictactoe'?'tic-tac-toe':r.game_type, // 134 Alias kanonisch, genau 8
             title:String(r.title||'').slice(0,80),status:r.status,
             waiting_room:r.status==='waiting',
             host_username:r.host_username,
@@ -2634,8 +2505,11 @@ export async function handleRequest(request,env){
           JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
           WHERE m.id=? AND (m.user_a_id=? OR m.user_b_id=?)`)
           .bind(me133.id,Number(testMatch133[1]),me133.id,me133.id).first();
-        const bot133=row133&&(row133.is_test_bot===1||row133.is_test_bot===true
-          ||['1','true'].includes(String(row133.is_test_bot).trim().toLowerCase()));
+        // 134/8818: Bot-Flag alle Alt-Schreibweisen (yes/2/+1/...).
+        const bv133=row133&&row133.is_test_bot;
+        const bot133=bv133===true||(typeof bv133==='number'&&bv133>0)
+          ||(typeof bv133==='string'&&(['true','yes','ja','on','an','enabled','aktiv','active','wahr','t','y'].includes(bv133.trim().toLowerCase())
+            ||(/^[+]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(bv133.trim())&&Number(bv133)>0)));
         if(bot133)return finalize(errJson(404,'not_found','Nicht gefunden.'));
       }
     }catch(e){/* Handler prueft selbst weiter */}

@@ -1,4 +1,8 @@
-// Snapshot 133 (KI6, Aufgaben 8751-8760), Version 2027.01.01-129,
+// Snapshot 134 (KI6, Aufgaben 8851-8860), Version 2027.01.01-130,
+// Router delegiert Leave/Cleanup hierher (eine Wahrheit, s.
+// AUDIT134-KI6). Leave ohne Eligibility-Gate: wer drin ist,
+// muss immer raus koennen (sonst bleibt Host-Raum als Leiche).
+// Snapshot 133 (KI6, Aufgaben 8751-8760), Version 2027.01.01-130,
 // Frontend games/mensch3d133.js: Genau 8 Spiele, Server entscheidet,
 // Mensch Safe/Arschtritt/Blitz/10s/Ziel-Tanz. Repariert: Cleanup
 // loescht auch beendete Raeume >24h, verwaiste Raeume ohne Host-
@@ -10140,12 +10144,13 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   await collect(
     `SELECT r.id FROM game_rooms r
       WHERE r.status IN ('waiting','playing')
+        AND replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
         AND EXISTS(SELECT 1 FROM game_rooms n
                    WHERE n.host_id=r.host_id AND n.id>r.id
                      AND n.status IN ('waiting','playing'))
         AND NOT EXISTS(SELECT 1 FROM game_room_members m
                        WHERE m.room_id=r.id AND m.user_id<>r.host_id)
-      ORDER BY r.id ASC LIMIT 200`, []);
+      ORDER BY r.id ASC LIMIT 200`, [orphanCutoff]); // 134 Gnade wie Orphan
   const list = [...ids].slice(0, 200);
   let deleted = 0;
   for (const id of list) { await grDeleteRoom(env, id); deleted++; }
@@ -10277,9 +10282,9 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
     if (!me) me = await sessionUser(env, request);
     if (!me || !gvPosInt(me.id))
       return gvFail(401, 'login_required', 'Bitte zuerst anmelden');
-    if (!gvEligible(me, { strictBirthdate: !trusted }))
-      return gvFail(403, 'account_not_eligible',
-        'Spiele nur mit bestätigtem Konto (18–120).');
+    // 134: Kein Eligibility-Gate beim Verlassen (Bann/unbestaetigt/
+    // fehlendes Geburtsdatum darf Host-Raum nicht einfrieren).
+    void trusted;
     me = { ...me, id: gvPosInt(me.id) };
     const rl = await gvRateLimit(env, me.id, 'room_leave', 60, 60);
     if (rl) return rl;

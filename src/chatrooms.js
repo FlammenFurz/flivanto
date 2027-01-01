@@ -1,4 +1,9 @@
-// Snapshot 133 (KI6, 8751-8760), Version 2027.01.01-129: Raum
+// Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.01-130:
+// WhatsApp-Liste sortiert/kappt nach Text UND Voice (neuer
+// Text mit alter/keiner Voice fiel sonst aus Seite 1),
+// unread_total Text mit denselben Sichtbarkeits-Gates wie
+// Liste/Voice (Dating-Pause/Block/Bot zaehlte sonst mit).
+// Snapshot 133 (KI6, 8751-8760), Version 2027.01.01-130: Raum
 // genau 1 Ersteller-Mitglied echt geheilt (falsche creator-Rollen
 // demotet, Ersteller promoviert/eingetragen), Doppel-Allgemein mit
 // ALLEN Kindern geloescht (Banns/Einladungen/Anfragen/Reports/
@@ -4216,15 +4221,21 @@ async function handleChatRoomsInner(request, env, path) {
                     OR EXISTS (SELECT 1 FROM chat_room_messages tm
                                 WHERE tm.room_id=r.id AND tm.deleted_at IS NULL
                                   AND ${sqlLower125('tm.body')} LIKE ? ESCAPE '\\'))` : ''}
-            ORDER BY COALESCE(julianday(lv.created_at),
-                       julianday(r.created_at),0) DESC,
-                     COALESCE(lv.id,0) DESC,r.id DESC -- 123 Instant, 121 Tiebreak
+            ORDER BY MAX(COALESCE(julianday(lv.created_at),0),
+                       COALESCE((SELECT MAX(julianday(tm.created_at))
+                         FROM chat_room_messages tm
+                         WHERE tm.room_id=r.id AND tm.deleted_at IS NULL
+                           AND trim(tm.body)<>''
+                           AND NOT EXISTS (SELECT 1 FROM blocks bk
+                             WHERE bk.blocker_id=? AND bk.blocked_id=tm.sender_id)),0),
+                       COALESCE(julianday(r.created_at),0)) DESC,
+                     COALESCE(lv.id,0) DESC,r.id DESC -- 134 Text+Voice, 123 Instant
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, mainOn, mainOn, me.id, me.id,
             mainOn, me.id, me.id,
             ...(like124 ? [like124, like124, like124, like124, like124, like124] : []),
-            fetchN + 1).all();
+            me.id, fetchN + 1).all();
         // 121/7582: fetchN+1 je Typ behalten, NICHT auf fetchN
         // kappen - die globale Sortierung + Offset-Seite braucht
         // den (fetchN+1)-ten Chat, sonst duplizierte/fehlten
@@ -4297,11 +4308,17 @@ async function handleChatRoomsInner(request, env, path) {
                                   AND ((tm.sender_id=? AND tm.receiver_id=u.id)
                                     OR (tm.sender_id=u.id AND tm.receiver_id=?))
                                   AND ${sqlLower125('tm.body')} LIKE ? ESCAPE '\\'))` : ''}
-            ORDER BY COALESCE(julianday(lv.created_at),0) DESC,
-                     COALESCE(lv.id,0) DESC,u.id DESC LIMIT ?`) // 123 Instant
+            ORDER BY MAX(COALESCE(julianday(lv.created_at),0),
+                       COALESCE((SELECT MAX(julianday(tm.created_at))
+                         FROM friend_text_messages tm
+                         WHERE tm.deleted_at IS NULL
+                           AND ((tm.sender_id=? AND tm.receiver_id=u.id)
+                             OR (tm.sender_id=u.id AND tm.receiver_id=?))),0)) DESC,
+                     COALESCE(lv.id,0) DESC,u.id DESC LIMIT ?`) // 134 Text+Voice
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, me.id,
-            ...(like124 ? [like124, like124, me.id, me.id, like124] : []), fetchN + 1).all();
+            ...(like124 ? [like124, like124, me.id, me.id, like124] : []),
+            me.id, me.id, fetchN + 1).all();
         if ((results || []).length > fetchN) hasMore = true;
         for (const r of (results || [])) { // 121/7582 fetchN+1 behalten
           const other = waPerson(r.user_id, r.username, r.display_name,
@@ -4365,9 +4382,11 @@ async function handleChatRoomsInner(request, env, path) {
                     OR EXISTS (SELECT 1 FROM messages tm
                                 WHERE tm.match_id=mt.id
                                   AND ${sqlLower125('tm.body')} LIKE ? ESCAPE '\\'))` : ''}
-            ORDER BY COALESCE(julianday(lv.created_at),
-                       julianday(mt.created_at),0) DESC,
-                     COALESCE(lv.id,0) DESC,mt.id DESC -- 123 Instant
+            ORDER BY MAX(COALESCE(julianday(lv.created_at),0),
+                       COALESCE((SELECT MAX(julianday(tm.created_at))
+                         FROM messages tm WHERE tm.match_id=mt.id),0),
+                       COALESCE(julianday(mt.created_at),0)) DESC,
+                     COALESCE(lv.id,0) DESC,mt.id DESC -- 134 Text+Voice
             LIMIT ? OFFSET ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
             ...(like124 ? [like124, like124, like124] : []),
@@ -4658,18 +4677,31 @@ async function handleChatRoomsInner(request, env, path) {
             `SELECT COUNT(*) AS n FROM chat_room_messages t
                JOIN chat_room_members m ON m.room_id=t.room_id AND m.user_id=?
                     AND m.role IN ('creator','moderator','member')
+               JOIN chat_rooms r ON r.id=t.room_id
+               JOIN users cu ON cu.id=r.creator_id
+               JOIN users su ON su.id=t.sender_id
               WHERE t.id>COALESCE(m.last_read_message_id,0)
                 AND t.sender_id<>? AND t.deleted_at IS NULL
                 AND trim(t.body)<>''
+                AND (${eligibleSql('su')} OR t.sender_id=?)
+                AND (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)
+                AND (?=1 OR r.creator_id=? OR NOT EXISTS
+                      (SELECT 1 FROM chat_room_bans bn
+                        WHERE bn.room_id=r.id AND bn.user_id=?))
                 AND NOT EXISTS (SELECT 1 FROM blocks bk
-                                 WHERE bk.blocker_id=? AND bk.blocked_id=t.sender_id)`,
-            me.id, me.id, me.id);
+                                 WHERE bk.blocker_id=? AND bk.blocked_id=t.sender_id)
+                AND (?=1 OR NOT EXISTS (SELECT 1 FROM blocks bk
+                      WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id)
+                         OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))`,
+            me.id, me.id, me.id, me.id, mainOn, mainOn, me.id, me.id,
+            me.id, mainOn, me.id, me.id); // 134 Gate wie Voice/Liste
         if (!typeFilter || typeFilter === 'direct')
           unreadTotal116 += await countQ116(
             `SELECT COUNT(*) AS n FROM friend_text_messages t
                JOIN users u ON u.id=t.sender_id
               WHERE t.receiver_id=? AND t.read_at IS NULL
                 AND t.deleted_at IS NULL AND u.id<>?
+                AND ${eligibleSql('u')} -- 134 Gate wie Voice/Liste
                 AND EXISTS (SELECT 1 FROM follows f1
                              WHERE f1.follower_id=? AND f1.following_id=u.id)
                 AND EXISTS (SELECT 1 FROM follows f2
@@ -4683,10 +4715,44 @@ async function handleChatRoomsInner(request, env, path) {
           unreadTotal116 += await countQ116(
             `SELECT COUNT(*) AS n FROM messages t
                JOIN matches mt ON mt.id=t.match_id
+               JOIN users u ON u.id=t.sender_id
+               JOIN profiles op ON op.user_id=u.id
+               JOIN profiles mp ON mp.user_id=?
+               JOIN users mu ON mu.id=?
               WHERE t.receiver_id=? AND t.read_at IS NULL
+                AND t.sender_id IN (mt.user_a_id,mt.user_b_id)
+                AND t.sender_id<>t.receiver_id
                 AND mt.unmatched_at IS NULL
-                AND (mt.user_a_id=? OR mt.user_b_id=?)`,
-            me.id, me.id, me.id);
+                AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
+                AND ${eligibleSql('u')}
+                AND ${notBotSql119('u.is_test_bot')}
+                AND datetime(op.dating_profile_created_at)>='2000-01-01'
+                AND datetime(mp.dating_profile_created_at)>='2000-01-01'
+                AND ${optInSql('op.dating_visible')}
+                AND ${optInSql('mp.dating_visible')}
+                AND ${optInSql('op.show_city')} AND ${optInSql('mp.show_city')}
+                AND ${notSuspendedSql('op.dating_suspended')}
+                AND ${notSuspendedSql('mp.dating_suspended')}
+                AND ${cityOkSql('u.city')} AND ${cityOkSql('mu.city')}
+                AND op.coarse_lat BETWEEN -90 AND 90
+                AND op.coarse_lon BETWEEN -180 AND 180
+                AND mp.coarse_lat BETWEEN -90 AND 90
+                AND mp.coarse_lon BETWEEN -180 AND 180
+                AND abs(op.coarse_lat*20-round(op.coarse_lat*20))<0.001
+                AND abs(op.coarse_lon*20-round(op.coarse_lon*20))<0.001
+                AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001
+                AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001
+                AND COALESCE(op.account_visibility,'public')
+                      IN ('public','followers')
+                AND COALESCE(mp.account_visibility,'public')
+                      IN ('public','followers')
+                AND ${notBotSql119('mu.is_test_bot')}
+                AND mt.user_a_id<>mt.user_b_id
+                AND NOT EXISTS (SELECT 1 FROM blocks bk
+                      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                         OR (bk.blocker_id=u.id AND bk.blocked_id=?))`,
+            me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id);
+            // 134 Gate wie Voice-Count (Pause/Block/Bot zaehlt nie)
       } catch (e) { /* Ensure heilt Text-Tabellen; Voice-Badge bleibt */ }
       const page125 = chats.slice(offset, offset + limit);
       // 125/7952: Mitglieder-Vorschau kompakt (max. 8 Avatar-
