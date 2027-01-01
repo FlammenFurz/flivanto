@@ -1,3 +1,24 @@
+// Snapshot 102 (KI3, Aufgaben 5621-5630): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Repariert: Listen-Flut vom Server fror das Handy ein -
+// Rangliste 5000 Duplikate = ~686 KB HTML je Spiel mit
+// '1e+308 Punkte'/Rang, 5000 Bots+5000 Zuschauer = 49 KB
+// Hinweis-Text (alle Bot-Namen), Chat/Voice je 20000
+// Zeilen = 11,9 s quadratisches Suchen. Jetzt Rangliste
+// dedup/max. 8 + Zahlen geklemmt, Mitglieder dedup +
+// Anzeige gedeckelt (Gesamtzahlen bleiben echt), Chat/
+// Voice nur neueste 400 je Poll + Schluessel-Map statt
+// Suche je Zeile, Public-Cache gedeckelt (Zahl echt).
+// Unsichtbare Zeichen (Soft-Hyphen, Tag-Zeichen, Filler
+// u. a.) und Zalgo-Kombinations-Tuerme in Namen/Chat
+// raus, kaputte Chat-Zeiten ohne 'Invalid Date'.
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe 5/15/25/35 + Start 0/10/20/30
+// fangfrei, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Geheimnisse nie in Views, Text ODER Voice,
+// move_id-Idempotenz bleibt.
 // Snapshot 101 (KI3, Aufgaben 5521-5530): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Repariert: Riesen-Namen/Titel vom Server (50k Zeichen)
@@ -2890,7 +2911,19 @@
   // halbe Surrogatpaare raus. Tab/Zeilenumbruch bleiben,
   // Emoji-ZWJ (U+200D) bleibt.
   function stripDirty101(t) {
-    return t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '')
+    // Snapshot 102: auch unsichtbare Format-/Tag-Zeichen
+    // (Soft-Hyphen, arab. Mark, Filler, unsichtbare
+    // Operatoren, Tag-Zeichen E0000-E007F, Shorthand-
+    // Controls) raus - sie verstecken Text in Namen/Chat
+    // (Spoofing) und sprengen Zeilen. Zeilen-/Absatz-
+    // Trenner werden Leerzeichen, Zalgo-Tuerme aus
+    // Kombinationszeichen auf 4 je Buchstabe gedeckelt
+    // (sonst ueberlappt der Name das ganze Brett).
+    // Emoji-VS16/ZWJ und ZWNJ (Persisch) bleiben.
+    return t.replace(/[\u2028\u2029]/g, ' ')
+      .replace(/\uDB40[\uDC00-\uDC7F\uDD00-\uDDEF]|\uD82F[\uDCA0-\uDCAF]/g, '')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFFA0\uFFF0-\uFFFB\uFFFC\uFEFF]/g, '')
+      .replace(/([\u0300-\u036F\u0483-\u0489\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]{4})[\u0300-\u036F\u0483-\u0489\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]+/g, '$1')
       .replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g,
         function (m101, pair101) { return pair101 || ''; });
   }
@@ -4396,18 +4429,27 @@
     var raw98 = (room && room.ranking) || (st && st.ranking);
     if (!Array.isArray(raw98)) return [];
     var seats98 = knownSeats98(room, st);
-    return raw98.filter(function (r98) {
-      return r98 && typeof r98 === 'object' && r98.seat != null &&
-        seats98[String(r98.seat)];
-    }).map(function (r98, i98) {
+    // Snapshot 102: Ranglisten-Flut (5000 Duplikate =
+    // ~686 KB HTML je Spiel, '1e+308 Punkte') - je Sitz
+    // nur ein Eintrag, max. 8 (mehr Spieler gibt es
+    // nicht), Rang/Punkte wie sonst geklemmt.
+    var seen102 = Object.create(null), out102 = [];
+    raw98.forEach(function (r98) {
+      if (out102.length >= 8 || !r98 || typeof r98 !== 'object' ||
+          r98.seat == null || !seats98[String(r98.seat)] ||
+          seen102[String(r98.seat)]) return;
+      seen102[String(r98.seat)] = true;
       var rank98 = Math.floor(Number(r98.rank));
       var score98 = Number(r98.score);
-      return { seat: r98.seat, name: capText100(r98.name, 80),
+      out102.push({ seat: r98.seat, name: capText100(r98.name, 80),
         username: capText100(r98.username, 80),
         is_ai: r98.is_ai, avatar_url: r98.avatar_url,
-        rank: isFinite(rank98) && rank98 >= 1 ? rank98 : i98 + 1,
-        score: isFinite(score98) ? score98 : 0 };
+        rank: isFinite(rank98) && rank98 >= 1
+          ? Math.min(99, rank98) : out102.length + 1,
+        score: isFinite(score98)
+          ? Math.max(-1000000000, Math.min(1000000000, score98)) : 0 });
     });
+    return out102;
   }
   function safeWinner98(room, st) {
     var seats98 = knownSeats98(room, st);
@@ -4479,6 +4521,7 @@
   // aus dem Hash waehrend Busy merken statt Formular/Meldung
   // zu ueberschreiben.
   var publicRoomsCache83 = null, pendingInvite83 = '';
+  var publicRoomsTotal102 = 0; // Snapshot 102: echte Zahl trotz Cache-Deckel
   // Snapshot 84: Raum-Teilen eigenes Busy (Doppel-Tipp s. o.).
   var roomShareBusy84 = false;
   function showInvite84(code) {
@@ -4564,9 +4607,42 @@
   function normalizeRoom(r) {
     if (!r) return null;
     var aiIdx = 0, usedBotNames = Object.create(null);
-    var players = (Array.isArray(r.members) ? r.members : [])
-      .filter(function (m) { return m && typeof m === 'object'; })
-      .map(function (m) {
+    // Snapshot 102: Mitglieder-Flut (5000 Bots + 5000
+    // Zuschauer) baute 49 KB Hinweis-Text und Riesen-
+    // Objekte je Poll; Duplikate zaehlten doppelt.
+    // Jetzt dedup (User/Sitz/Bot-Slot), Anzeige-Objekte
+    // gedeckelt (24 Sitze/120 Zuschauer, Host+ich immer
+    // dabei), Gesamtzahlen ehrlich in counts102.
+    var counts102 = { seated: 0, spectators: 0, humans: 0, bots: 0 };
+    var seenM102 = Object.create(null);
+    var keptSeated102 = 0, keptSpec102 = 0, keptPrio102 = 0;
+    var players = [];
+    (Array.isArray(r.members) ? r.members : [])
+      .forEach(function (m, idxM102) {
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return;
+      var aiM102 = !!m.is_ai;
+      var keyM102 = aiM102
+        ? 'ai:' + (cleanText99(m.ai_slot).slice(0, 64) ||
+            cleanText99(m.seat).slice(0, 64) || idxM102)
+        : m.user_id != null ? 'u:' + String(m.user_id).slice(0, 64)
+        : cleanText99(m.seat)
+          ? 's:' + cleanText99(m.seat).slice(0, 64)
+          : 'i:' + idxM102;
+      if (seenM102[keyM102]) return;
+      seenM102[keyM102] = true;
+      var specM102 = m.role === 'spectator';
+      if (specM102) counts102.spectators++;
+      else {
+        counts102.seated++;
+        if (aiM102) counts102.bots++; else counts102.humans++;
+      }
+      var prioM102 = !!m.is_host ||
+        (r.my_user_id != null && m.user_id === r.my_user_id);
+      if (prioM102 && keptPrio102 < 8) keptPrio102++;
+      else if (specM102 ? keptSpec102 >= 120 : keptSeated102 >= 24)
+        return;
+      if (specM102) keptSpec102++; else keptSeated102++;
+      players.push((function (m) {
       var ai = !!m.is_ai;
       var rawBot = ai ? cleanText99(m.display_name)
         .replace(/ \((Computer|KI)\)$/, '').trim() : '';
@@ -4598,14 +4674,15 @@
         score: m.score == null || !isFinite(Number(m.score))
           ? null : Math.max(-1000000000,
               Math.min(1000000000, Number(m.score))) };
-    });
+      })(m));
+      });
     return { id: r.id, code: cleanText99(r.join_code).slice(0, 32),
       gameType: canonicalGameType(r.game_type),
       title: capText100(r.title, 120),
       visibility: cleanText99(r.visibility) || 'code',
       status: r.status === 'ended' ? 'finished'
         : (cleanText99(r.status) || 'waiting'),
-      players: players, hostId: r.host_id,
+      players: players, counts102: counts102, hostId: r.host_id,
       // Snapshot 96: Zahlen ehrlich ganzzahlig klemmen -
       // 'x' als max_players ergab 'NaN frei' und Bot-Knoepfe
       // ohne Sperre (Vergleich mit NaN ist immer falsch).
@@ -4623,8 +4700,11 @@
       state: r.state || null,
       // Snapshot 98: nur echte Listen, sonst null
       // (String-Rangliste stuerzte im Endstand ab).
-      ranking: Array.isArray(r.ranking) ? r.ranking
-        : (r.state && Array.isArray(r.state.ranking) ? r.state.ranking : null),
+      // Snapshot 102: Roh-Rangliste deckeln (Poll-Signatur
+      // stringifiziert den Raum sonst mit MB-Listen).
+      ranking: Array.isArray(r.ranking) ? r.ranking.slice(0, 64)
+        : (r.state && Array.isArray(r.state.ranking)
+            ? r.state.ranking.slice(0, 64) : null),
       winner: r.winner || (r.state && r.state.winner) || null,
       round: r.round == null ? (r.state && r.state.round) : r.round,
       mySeat: r.my_seat || null };
@@ -4871,8 +4951,15 @@
   }
   function chatTime89(m) {
     var v = m && m.created_at;
+    // Snapshot 102: kaputte Zeiten (1e20, Monat 13, Tag 40)
+    // zeigten 'Invalid Date' bzw. sortierten ins Jahr
+    // 10000 - nur echte Zeiten 1970-2100 zaehlen.
+    var okT102 = function (t102) {
+      return isFinite(t102) && t102 > 0 && t102 < 4102444800000
+        ? t102 : 0;
+    };
     if (typeof v === 'number' && isFinite(v))
-      return v < 1e12 ? v * 1000 : v;
+      return okT102(v < 1e12 ? v * 1000 : v);
     // Snapshot 96: Server-Textnachrichten kommen aus SQLite
     // datetime('now') = 'JJJJ-MM-TT HH:MM:SS' in UTC OHNE
     // Zone. Date.parse liest das als Ortszeit: Anzeige war
@@ -4881,12 +4968,22 @@
     if (typeof v === 'string') {
       var sql96 = /^(\d{4})-(\d{2})-(\d{2})[ ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/
         .exec(v.trim());
-      if (sql96) return Date.UTC(+sql96[1], +sql96[2] - 1,
-        +sql96[3], +sql96[4], +sql96[5], +(sql96[6] || 0),
-        +(sql96[7] ? (sql96[7] + '00').slice(0, 3) : 0));
+      if (sql96) {
+        var tSql102 = Date.UTC(+sql96[1], +sql96[2] - 1,
+          +sql96[3], +sql96[4], +sql96[5], +(sql96[6] || 0),
+          +(sql96[7] ? (sql96[7] + '00').slice(0, 3) : 0));
+        var dSql102 = new Date(tSql102);
+        // Ueberlauf (13. Monat/40. Tag/25 Uhr) ehrlich verwerfen
+        if (dSql102.getUTCFullYear() !== +sql96[1] ||
+            dSql102.getUTCMonth() !== +sql96[2] - 1 ||
+            dSql102.getUTCDate() !== +sql96[3] ||
+            dSql102.getUTCHours() !== +sql96[4] ||
+            dSql102.getUTCMinutes() !== +sql96[5]) return 0;
+        return okT102(tSql102);
+      }
     }
-    var t = v ? Date.parse(v) : NaN;
-    return isNaN(t) ? 0 : t;
+    var t = typeof v === 'string' && v ? Date.parse(v) : NaN;
+    return okT102(t);
   }
   function renderChat() {
     // 625 + Snapshot 89: Text und Sprachnachrichten in einem
@@ -4894,7 +4991,12 @@
     // Sortierung wuerde Voice falsch einsortieren), Verlauf
     // auf die letzten 300 deckeln (Cursor bleibt vorn).
     chatMsgs.sort(function (a, b) {
-      var dt = chatTime89(a) - chatTime89(b);
+      // Snapshot 102: Nachricht ohne gueltige Zeit ans Ende
+      // statt an den Anfang - sonst fiel die neueste beim
+      // 300er-Deckel raus (Zeit wird nicht angezeigt).
+      var ta102 = chatTime89(a) || Infinity;
+      var tb102 = chatTime89(b) || Infinity;
+      var dt = ta102 === tb102 ? 0 : ta102 - tb102;
       if (dt) return dt;
       var ka = a.kind === 'voice' ? 1 : 0, kb = b.kind === 'voice' ? 1 : 0;
       if (ka !== kb) return ka - kb;
@@ -4998,18 +5100,25 @@
     var spectators = players.filter(function (p) { return p.spectator; });
     var humans = seated.filter(function (p) { return p.kind !== 'ai'; }).length;
     var bots = seated.filter(function (p) { return p.kind === 'ai'; });
-    var free = Math.max(0, room.maxPlayers - seated.length);
+    // Snapshot 102: echte Gesamtzahlen aus normalizeRoom
+    // (Anzeige-Objekte sind gedeckelt), Bot-Namen im
+    // Hinweis max. 8 statt aller 5000.
+    var cnt102 = room.counts102 || { seated: seated.length,
+      spectators: spectators.length, humans: humans, bots: bots.length };
+    var botNames102 = bots.slice(0, 8).map(botName).join(', ') +
+      (cnt102.bots > 8 ? ', …' : '');
+    var free = Math.max(0, room.maxPlayers - cnt102.seated);
     var me = meInRoom(), isHost = room.hostId === roomMeId;
     setText($('waitingHint'),
-      seated.length + ' von ' + room.maxPlayers + ' Spielerplätzen besetzt (' + humans +
-      (humans === 1 ? ' echter Mensch' : ' echte Menschen') +
-      (bots.length ? ', ' + bots.length + ' Bots: ' + bots.map(botName).join(', ') : ', keine Bots') +
-      ', ' + free + ' frei) · ' + spectators.length + ' Zuschauer' +
+      cnt102.seated + ' von ' + room.maxPlayers + ' Spielerplätzen besetzt (' + cnt102.humans +
+      (cnt102.humans === 1 ? ' echter Mensch' : ' echte Menschen') +
+      (cnt102.bots ? ', ' + cnt102.bots + ' Bots: ' + botNames102 : ', keine Bots') +
+      ', ' + free + ' frei) · ' + cnt102.spectators + ' Zuschauer' +
       (room.visibility === 'public' ? ' · 🌍 öffentlich' : ' · 🔒 nur mit Code') +
       (room.aiFill ? ' · KI-Stärke: ' + room.aiStrength : '') +
       (me && me.spectator ? ' · Du bist Zuschauer: zusehen + Chat, nicht mitspielen.' : '') +
       (!me ? ' · Du bist noch nicht Mitglied dieses Raums.' : '') +
-      (room.status === 'waiting' && seated.length < 2
+      (room.status === 'waiting' && cnt102.seated < 2
         ? ' · Zum Starten fehlen Spieler: Code teilen, öffentlichen Beitritt abwarten oder Bot hinzufügen.' : '') +
       (room.status === 'finished' ? ' · Dieser Raum ist beendet, Chat und Start sind aus.' : ''));
     setText($('roomStale'), pollFails >= 2
@@ -5051,8 +5160,9 @@
       return '<li><span class="person">' + avatarHtml(p) + '<span>' +
         esc(displayName(p)) + ' 👁 Zuschauer' +
         (p.id === roomMeId ? ' (du)' : '') + '</span></span></li>';
-    }).join('') + (spectators.length > 100
-      ? '<li>… und ' + (spectators.length - 100) + ' weitere Zuschauer.</li>'
+    }).join('') + (cnt102.spectators > Math.min(100, spectators.length)
+      ? '<li>… und ' + (cnt102.spectators -
+          Math.min(100, spectators.length)) + ' weitere Zuschauer.</li>'
       : '') || '<li>Noch keine Zuschauer.</li>');
     $('playerList').querySelectorAll('[data-takeover-seat]').forEach(function (b) {
       b.onclick = function () { return takeoverSeat(b.dataset.takeoverSeat, b.dataset.takeoverBot); };
@@ -5061,12 +5171,12 @@
     var hostBots = $('hostBots');
     hostBots.hidden = !(isHost && room.status === 'waiting');
     if (!hostBots.hidden) {
-      setText($('botCount'), bots.length + (bots.length === 1 ? ' Bot' : ' Bots') +
-        (bots.length ? ' (' + bots.map(botName).join(', ') + ')' : ''));
+      setText($('botCount'), cnt102.bots + (cnt102.bots === 1 ? ' Bot' : ' Bots') +
+        (cnt102.bots ? ' (' + botNames102 + ')' : ''));
       // Snapshot 81: Render waehrend Busy (Poll/Chat) darf die
       // Sperre nicht wieder aufheben (Tipp liefe still ins Leere).
-      $('botMinus').disabled = bots.length <= 0 || roomBusy;
-      $('botPlus').disabled = seated.length >= room.maxPlayers || roomBusy;
+      $('botMinus').disabled = cnt102.bots <= 0 || roomBusy;
+      $('botPlus').disabled = cnt102.seated >= room.maxPlayers || roomBusy;
       $('hostAiStrength').value = room.aiStrength === 'leicht' ? 'leicht' : 'normal';
       // Snapshot 80: waehrend Busy gesperrt wie botPlus/botMinus -
       // eine Aenderung wurde sonst von setBots still verworfen
@@ -5074,12 +5184,12 @@
       $('hostAiStrength').disabled = roomBusy;
     }
     var startBtn = $('roomStart');
-    startBtn.disabled = roomBusy || !isKnownGameType(room.gameType) || room.status !== 'waiting' || !isHost || seated.length < 2;
+    startBtn.disabled = roomBusy || !isKnownGameType(room.gameType) || room.status !== 'waiting' || !isHost || cnt102.seated < 2;
     setText(startBtn, room.status === 'playing' ? 'Spiel läuft'
       : room.status === 'finished' ? 'Raum beendet'
       : !isHost ? 'Nur der Host startet'
       : !isKnownGameType(room.gameType) ? 'Spiel entfernt – neuen Raum erstellen'
-      : seated.length < 2 ? 'Spiel starten (noch zu wenige Spieler)' : 'Spiel starten');
+      : cnt102.seated < 2 ? 'Spiel starten (noch zu wenige Spieler)' : 'Spiel starten');
     // 525: Rollenwechsel ehrlich nach Server-Regeln.
     var sw = $('roomRoleSwitch'), swLabel = '';
     if (room.status !== 'finished') {
@@ -9745,10 +9855,15 @@
   }
   function mergeVoice89(list, roomId) {
     var changed = false;
-    (list || []).forEach(function (raw) {
+    // Snapshot 102: Voice-Flut (20000 Zeilen) suchte je
+    // Zeile linear im Verlauf (quadratisch, Sekunden).
+    // Nur neueste 400 (Verlauf zeigt max. 300) + Map.
+    var byKey102 = Object.create(null);
+    chatMsgs.forEach(function (x) { byKey102[x.key] = x; });
+    (list || []).slice(-400).forEach(function (raw) {
       var m = normalizeVoice89(raw, roomId);
       if (!m) return;
-      var old = chatMsgs.find(function (x) { return x.key === m.key; });
+      var old = byKey102[m.key];
       if (old) {
         // Server-Zeile ersetzt die Sende-Bestaetigung (echte
         // Zeit/Name), Audio-Knoten bleibt per data-voice-id.
@@ -9757,7 +9872,7 @@
             old[k] = m[k]; changed = true;
           }
         });
-      } else { chatMsgs.push(m); changed = true; }
+      } else { chatMsgs.push(m); byKey102[m.key] = m; changed = true; }
     });
     if (changed) renderChat();
     return changed;
@@ -9972,14 +10087,22 @@
       for (var page = 0; page < 5; page++) {
         var md = await roomApi('/' + roomId + '/messages?after=' + chatAfter, 'GET');
         if (!currentRoom || currentRoom.id !== roomId) return;
-        (Array.isArray(md.messages) ? md.messages : [])
-          .forEach(function (m) {
+        // Snapshot 102: Chat-Flut (20000 Zeilen) war
+        // quadratisch (some() je Zeile). Cursor ueber alle
+        // IDs ehrlich weiter, verarbeitet nur die neuesten
+        // 400 (Verlauf zeigt max. 300), Dedup per Map.
+        var msgs102 = Array.isArray(md.messages) ? md.messages : [];
+        msgs102.forEach(function (m) {
+          if (m && typeof m.id === 'number' && isFinite(m.id) &&
+              m.id > chatAfter) chatAfter = m.id;
+        });
+        var have102 = Object.create(null);
+        chatMsgs.forEach(function (x) { have102[x.key] = true; });
+        msgs102.slice(-400).forEach(function (m) {
           var cm99 = normalizeChatMsg99(m, null);
-          if (!cm99) return;
-          if (typeof cm99.id === 'number' && cm99.id > chatAfter)
-            chatAfter = cm99.id;
-          if (!chatMsgs.some(function (x) { return x.key === cm99.key; }))
-            chatMsgs.push(cm99);
+          if (!cm99 || have102[cm99.key]) return;
+          have102[cm99.key] = true;
+          chatMsgs.push(cm99);
         });
         if (!md.truncated) break;
       }
@@ -10126,6 +10249,7 @@
     // fror das Handy ein - erste 100 zeigen, Rest ehrlich
     // als gekuerzt ausweisen (Zaehler im Hinweis bleibt echt).
     var shownRooms100 = rooms.slice(0, 100);
+    var totalRooms102 = Math.max(rooms.length, publicRoomsTotal102);
     setHtml($('publicRooms'), shownRooms100.map(function (r) {
       var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
       // Snapshot 97: Zahlen ehrlich klemmen wie normalizeRoom
@@ -10165,8 +10289,8 @@
         (canPlay && !roomBusy ? '' : ' disabled') + '>' + (mine ? 'Du bist drin' : 'Mitspielen') + '</button>' +
         '<button type="button" class="detailbtn" data-join-room="' + esc(cleanText99(r.id).slice(0, 128)) + '" data-join-mode="spectator"' +
         (mine || roomBusy ? ' disabled' : '') + '>Zuschauen</button></span></li>';
-    }).join('') + (rooms.length > shownRooms100.length
-      ? '<li>… und ' + (rooms.length - shownRooms100.length) +
+    }).join('') + (totalRooms102 > shownRooms100.length
+      ? '<li>… und ' + (totalRooms102 - shownRooms100.length) +
         ' weitere Räume (Liste gekürzt, damit das Handy nicht hängt).</li>'
       : ''));
     $('publicRooms').querySelectorAll('[data-join-room]').forEach(function (b) {
@@ -10204,11 +10328,15 @@
           return r && typeof r === 'object' &&
             isKnownGameType(r.game_type) && cleanText99(r.id) !== '';
         });
+      // Snapshot 102: Cache deckeln (20000 Raeume blieben
+      // sonst im Speicher + jeder Busy-Render filterte
+      // alles), Gesamtzahl im Hinweis bleibt echt.
+      publicRoomsTotal102 = rooms.length;
       setText($('publicRoomsHint'), rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
-          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz' + (d.truncated || rooms.length > 500 ? ', Liste gekürzt' : '') + ').'
         : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
-      publicRoomsCache83 = rooms; // Snapshot 83: s. renderPublicRooms83
+      publicRoomsCache83 = rooms.slice(0, 500); // Snapshot 83/102
       renderPublicRooms83();
     } catch (e) {
       setText($('publicRoomsHint'), roomErrorText(e, 'Öffentliche Räume laden'));
