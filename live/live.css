@@ -13,9 +13,6 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:18px;padding:10px 0;background:linear-gradient(180deg,rgba(8,7,22,.96),rgba(8,7,22,.78));backdrop-filter:blur(16px)}
 .brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:900;font-size:22px}
 .brand-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--pink),var(--violet),var(--blue));box-shadow:0 0 28px rgba(255,46,136,.45)}
-.top-tabs{display:flex;gap:8px;margin-inline:auto;padding:5px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.05)}
-.tab{border:0;border-radius:999px;padding:9px 16px;background:transparent;color:var(--muted);font-weight:800}
-.tab.is-active{color:#fff;background:linear-gradient(90deg,var(--pink),var(--violet));box-shadow:0 0 24px rgba(124,58,237,.5)}
 .top-status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
 .dot{width:10px;height:10px;border-radius:50%;background:#64748b}.dot.ok{background:var(--green);box-shadow:0 0 14px var(--green)}.dot.bad{background:var(--red)}
 .title-field{display:grid;gap:7px;text-align:left;color:var(--muted);font-size:13px;font-weight:800}
@@ -107,7 +104,7 @@ input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,20
 .toast{position:fixed;left:50%;bottom:24px;z-index:60;transform:translate(-50%,20px);max-width:min(92vw,620px);padding:13px 18px;border-radius:999px;background:#fff;color:#111;font-weight:900;opacity:0;pointer-events:none;transition:.22s;box-shadow:var(--shadow)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 @media(max-width:980px){.room-layout{grid-template-columns:1fr}.side-column{grid-template-columns:1fr 1fr}.stage{aspect-ratio:4/5;min-height:520px}.stage[data-count="2"] .video-grid{grid-template-columns:1fr;grid-template-rows:1fr 1fr}.stage[data-count="5"] .video-grid,.stage[data-count="6"] .video-grid{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(3,1fr)}.stage[data-count="17"] .video-grid,.stage[data-count="18"] .video-grid,.stage[data-count="19"] .video-grid,.stage[data-count="20"] .video-grid{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(5,1fr)}}
-@media(max-width:640px){.topbar{gap:8px}.brand span:last-child,.top-status span:last-child{display:none}.top-tabs{margin-inline:auto}.tab{padding:8px 10px;font-size:13px}.side-column{grid-template-columns:1fr}.stage{min-height:0;height:min(72vh,680px);aspect-ratio:auto}.room-head{flex-wrap:wrap}.room-title{flex:1}.title-field{width:100%}.chat-list{height:260px}}
+@media(max-width:640px){.topbar{gap:8px}.brand span:last-child,.top-status span:last-child{display:none}.side-column{grid-template-columns:1fr}.stage{min-height:0;height:min(72vh,680px);aspect-ratio:auto}.room-head{flex-wrap:wrap}.room-title{flex:1}.title-field{width:100%}.chat-list{height:260px}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 /* Alle Live-Funktionen sichtbar */
@@ -178,9 +175,6 @@ img,video,canvas,iframe{max-width:100%}
 .room-layout{grid-template-columns:minmax(0,1fr) minmax(0,360px)}
 .topbar{min-width:0;max-width:100%}
 .brand{flex:0 0 auto;min-width:0}
-.top-tabs{min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none}
-.top-tabs::-webkit-scrollbar{display:none}
-.tab{flex:0 0 auto}
 .top-status{flex:0 0 auto;min-width:0}
 .controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible;max-width:100%}
 .control{flex:none;min-width:0;width:100%;padding:8px 2px}
@@ -204,8 +198,6 @@ img,video,canvas,iframe{max-width:100%}
   .live-app{padding:8px 10px 28px}
   .topbar{gap:6px;padding:8px 0}
   .brand-mark{width:32px;height:32px;border-radius:10px}
-  .top-tabs{flex:1 1 auto;margin-inline:0;padding:4px}
-  .tab{padding:7px 9px;font-size:12px}
   .panel{padding:14px;border-radius:18px}
   .side-column{grid-template-columns:minmax(0,1fr)}
   .stage{width:min(100%,calc(72dvh * 9 / 16));max-height:72dvh;border-radius:18px}
@@ -589,7 +581,6 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
    sichtbar (im Raum ist die Topbar aus) und fuehrten dort nur zu einem
    Hinweis – raus aus der Lobby, DOM/Hash-Handler bleiben. Vorschau
    ist antippbar (Kamera/Mikro fuer die Vorschau, noch nicht live). */
-.top-tabs{display:none}
 .preview-wrap{cursor:pointer}
 .preview-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .preview-wrap.has-video{cursor:default}
@@ -1403,7 +1394,7 @@ body.in-room .stage{background:transparent}
    56 px). Kleine Symbole bleiben klein: runde Symbol-Knoepfe
    bekommen eine unsichtbare Treffer-Erweiterung (::after),
    Panel-/Spiel-Knoepfe echte Mindesthoehe. */
-.mini,.compact,.tab,.tool-item,.poll-option,
+.mini,.compact,.tool-item,.poll-option,
 .qa-actions button,.follow-btn,.viewer-pill,.rank-chip,
 .guest-req-chip,.interactive-chip,.safety-btn{min-height:48px}
 .safety-btn{min-width:48px}
@@ -1468,7 +1459,7 @@ body.in-room .stage{background:transparent}
 /* 6314: Felder/Buttons gross beruehrbar >=48px. Der spaetere
    6278-Block senkte vieles auf 44px - hier wieder 48px. Kleine
    Symbole bleiben klein, Trefferflaeche per ::after >=48px. */
-.mini,.compact,.tab,.tool-item,.poll-option,
+.mini,.compact,.tool-item,.poll-option,
 .qa-actions button,.follow-btn,.viewer-pill,.rank-chip,
 .guest-req-chip,.interactive-chip,.safety-btn,.board-view-switch button{min-height:48px}
 .safety-btn,.follow-btn,.viewer-pill,.rank-chip,.guest-req-chip,.interactive-chip{min-width:48px}
@@ -1633,3 +1624,14 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
    stumm, keine Animationen zeitgleich (Queue in live.js).
    Kein YouTube/Gesichtsfilter/Vorlagen im Live; keine CSS-
    Aenderung noetig (Reduced Motion oben deckt Puls/Herzen ab). */
+
+/* ===== Snapshot 124 KI2 (7811-7820), Version 2027.01.01-120 =====
+   Entfernt: Alt-Tab-Menue (Live/Spiele/Battle/Geschenke/
+   Videochat) samt CSS oben - Live ist der eine Video-Weg,
+   Dating-Anruf bleibt Kern ausserhalb. Doppelte Wege im
+   Werkzeug-Menue (Geschenk/Chat/Herzen/Gaeste/Rangliste)
+   raus, Overlay/Chip bleiben der eine Weg. Live-Kern voll:
+   bis 20 Host+Gaeste, Grid, Chat-Overlay Text/Voice, 71
+   Geschenke nur Live, Spiele Host+Gaeste, Auto-Live ohne
+   Flackern, Hintergrund stoppt Kamera/Mikro/Remote-Audio.
+   Kein YouTube/Gesichtsfilter/Vorlagen im Live. */

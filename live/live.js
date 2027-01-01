@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 123 (KI2, 7711-7720), Version 2027.01.01-119
+  const MAX_PEOPLE = 20; // Snapshot 124 (KI2, 7811-7820), Version 2027.01.01-120
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -73,7 +73,7 @@
     activeGame: $('#activeGame'), gameStatus: $('#gameStatus'), giftDialog: $('#giftDialog'),
     giftGrid: $('#giftGrid'), giftMessage: $('#giftMessage'), toast: $('#toast'),
     battleBody: $('#battleBody'), battleStatus: $('#battleStatus'), giftStrip: $('#giftStrip'),
-    guestCount: $('#guestCount'), gameHint: $('#gameHint'),
+    gameHint: $('#gameHint'),
     micBtn: $('#micBtn'), cameraBtn: $('#cameraBtn'), guestBtn: $('#guestBtn'), endBtn: $('#endBtn'),
     hostAvatar: $('#hostAvatar'), hostName: $('#hostName'), hostHearts: $('#hostHearts'),
     followHostBtn: $('#followHostBtn'), viewerPill: $('#viewerPill'),
@@ -397,7 +397,8 @@
   let cancelVoiceRecording = null; // 89: bind() setzt den Recorder-Abbruch (Zurueck/Verlassen/pagehide)
   let syncChatMode116 = null; // 116 (7015) bind() setzt Text/Voice-Sync, enterRoom ruft ihn
   let activeVoiceAudio = null, activeVoiceReset = null; // 90: nur eine Sprachnachricht gleichzeitig, Stopp bei Raumwechsel
-  function stopVoicePlayback(){ if(activeVoiceReset) activeVoiceReset(); }
+  let voicePlaySeq124 = 0; // 124 (7813) Lade-Rennen: Alt-Ladevorgang spielt nie
+  function stopVoicePlayback(){ voicePlaySeq124++; if(activeVoiceReset) activeVoiceReset(); }
   function backLevels(){
     if(!state.room) return [];
     const lv = ['room:' + state.room.id];
@@ -672,12 +673,18 @@
     // ist nie Erfolg/Verbunden - alle Live-Endpunkte liefern ok:true.
     if(!res.ok || data.ok !== true || echoBad(data)){
       const info = apiErrorInfo(res.status,data); // 105 s. oben
-      const err = new Error(res.status === 429
+      // 124 (7812): 410 = Funktion entfernt (Videochat/Filter/
+      // Vorlagen/YouTube/eigene Videos) - ehrlich sagen, nie
+      // "erneut tippen" raten, Ausgang ist sicher (nichts lief).
+      const err = new Error(res.status === 410
+        ? 'Diese Funktion gibt es nicht mehr (410). Live, Spiele und Geschenke im Live gehen weiter.'
+        : res.status === 429
         ? 'Zu viele Anfragen gerade. Bitte ' + Math.max(1,Math.ceil(rateLimitWaitMs()/1000)) + ' s warten und dann erneut tippen.'
         : info.message ? info.message
         : res.ok ? 'Nicht bestätigt. Bitte erneut tippen.'
         : 'Aktion gerade nicht möglich. Bitte erneut tippen.');
-      err.status = res.status; err.code = res.status === 429 ? 'rate_limited'
+      err.status = res.status; err.code = res.status === 410 ? 'gone'
+        : res.status === 429 ? 'rate_limited'
         : info.code || (res.ok ? 'unconfirmed' : undefined); err.data = data;
       err.serverError = info.serverError;
       if(res.status === 429) err.retryAfterMs = rateLimitWaitMs();
@@ -875,9 +882,14 @@
       if(track && transceiver && sender === transceiver.sender
          && ['recvonly','inactive'].includes(transceiver.direction))
         transceiver.direction = 'sendrecv';
-      if(sender) await Promise.race([sender.replaceTrack(track).catch(()=>{}),
-        delay(3000)]); // 120 (7411): haengender Peer blockiert die Kette nicht
-      else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
+      // 124 (7815): Werfender/geschlossener Peer (addTrack auf
+      // closed pc) bricht die Kette nicht ab - restliche Peers
+      // bekommen ihren Track trotzdem.
+      try{
+        if(sender) await Promise.race([sender.replaceTrack(track).catch(()=>{}),
+          delay(3000)]); // 120 (7411): haengender Peer blockiert die Kette nicht
+        else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
+      }catch(e){}
     }
     };
     audioSend120.chain = audioSend120.chain.then(run,run);
@@ -1019,6 +1031,7 @@
     if(state.mediaRestarting) return state.localStream;
     state.mediaRestarting = true;
     const gen0 = state.mediaGen; // vor der Wartezeit: Live-Ende waehrenddessen darf keine Kamera mehr starten
+    let addedRestart124 = null; // 124 (7816)
     try{
       if(!state.localStream) state.localStream = new MediaStream();
       stopTracks(kind);               // alte/tote Tracks dieser Art stoppen
@@ -1028,13 +1041,18 @@
       const track = kind === 'audio' ? await tryAudioTrack() : await tryVideoTrack();
       if(gen0 !== state.mediaGen){ try{track?.stop();}catch(e){} throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       if(!track) throw new Error(kind === 'audio' ? 'Mikrofon nicht gefunden.' : 'Kamera nicht gefunden.');
-      state.localStream.addTrack(track);
+      state.localStream.addTrack(track); addedRestart124 = track;
       if(kind === 'audio'){ state.micOn = true; await replaceAudioTrack(track); }
       else { state.cameraOn = true; await replaceVideoTrack(track); }
       state.mediaNotice = '';
       finishMedia(state.localStream);
       return state.localStream;
     }catch(e){
+      // 124 (7816): Neuer Track ohne finishMedia (Handler/enabled)
+      // darf nicht im Stream bleiben (Geister-Mikro/-Kamera).
+      if(addedRestart124 && state.localStream?.getTracks().includes(addedRestart124)){
+        try{addedRestart124.stop();}catch(_){}
+        try{state.localStream.removeTrack(addedRestart124);}catch(_){} }
       // Getrennt ging nicht (belegt): einmal alles stoppen und getrennt neu.
       state.mediaRestarting = false;
       // Snapshot 85: Nach Verlassen (mediaGen gewechselt) kein Voll-Neustart - Kamera bliebe sonst in der Lobby an.
@@ -1228,11 +1246,16 @@
       if(track && transceiver && sender === transceiver.sender
          && ['recvonly','inactive'].includes(transceiver.direction))
         transceiver.direction = 'sendrecv';
-      if(sender) await Promise.race([sender.replaceTrack(track).catch(()=>{}),
-        delay(3000)]); // 120 (7411): haengender Peer blockiert die Video-Kette nicht
-      // Zuschauer senden nie Kamera/Mikro/Bildschirm: ohne Sender-Track
-      // darf hier kein Track an die PeerConnection gehaengt werden.
-      else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
+      // 124 (7815): s. Audio; Bildschirm-Track gehoert zum
+      // Screen-Stream (auch ohne lokalen Stream sendbar statt
+      // Toast-Luege "wird geteilt").
+      try{
+        if(sender) await Promise.race([sender.replaceTrack(track).catch(()=>{}),
+          delay(3000)]); // 120 (7411): haengender Peer blockiert die Video-Kette nicht
+        else if(track && canSendMedia())
+          peer.pc.addTrack(track, state.screenStream?.getVideoTracks().includes(track)
+            ? state.screenStream : state.localStream);
+      }catch(e){}
     }
     attachPreview(); renderTiles();
   }
@@ -1270,16 +1293,22 @@
     stopTracks('video');
     attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
     await delay(400);
+    let addedFlip124 = null; // 124 (7816)
     try{
       const track = await tryVideoTrack();
       if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} return; }
       if(!track) throw new Error('Kamera nicht gefunden.');
-      state.localStream.addTrack(track);
+      state.localStream.addTrack(track); addedFlip124 = track;
       state.cameraAvailable = true; state.cameraOn = keepCameraOn121;
       await replaceVideoTrack(keepCameraOn121 ? track : null);
       finishMedia(state.localStream);
       toast((state.facingMode === 'user' ? 'Frontkamera' : 'Rückkamera') + (keepCameraOn121 ? ' an.' : ' gewählt, Kamera bleibt aus.'));
     }catch(e){
+      // 124 (7816): Replace/Finish scheiterte nach addTrack -
+      // Track (enabled!) raus, sonst zwei Video-Tracks bzw.
+      // Kamera an trotz "aus" + Fallback daneben.
+      if(addedFlip124){ try{addedFlip124.stop();}catch(_){}
+        try{state.localStream?.removeTrack(addedFlip124);}catch(_){} }
       state.facingMode = previous;
       if(gen !== state.mediaGen || document.hidden) return; // 100: kein Kamera-Neustart im Hintergrund
       try{
@@ -1288,7 +1317,7 @@
         // nicht nachtraeglich starten (Erfolgspfad pruefte das schon).
         if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} return; }
         if(track){ state.localStream.addTrack(track); state.cameraAvailable = true; state.cameraOn = keepCameraOn121; await replaceVideoTrack(keepCameraOn121 ? track : null); finishMedia(state.localStream); } // 121
-      }catch(_){ attachPreview(); updateMediaInfo(); applyMediaState(); }
+      }catch(_){ try{stopTracks('video');}catch(__){} attachPreview(); updateMediaInfo(); applyMediaState(); } // 124 (7816) Fallback-Track nicht als Orphan
       toast('Kamerawechsel nicht möglich. ' + mediaError(e).message);
     }
   }
@@ -1562,7 +1591,7 @@
     const hasParts = Array.isArray(room.participants);
     const viewersTxt = hasParts || (room.viewer_count != null && Number.isFinite(Number(room.viewer_count)))
       ? ' · ' + viewerCountOf(room) + ' Zuschauer' : '';
-    const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Videochat' : '';
+    const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Live' : '';
     const hostPerson = {display_name: room.host_display_name, username: room.host_username,
       is_test_bot: room.host_is_test_bot,
       avatar_url: room.host_avatar_url
@@ -1765,7 +1794,10 @@
     const id = Number(userId);
     if(!(Number.isSafeInteger(id) && id > 0)) return false;
     const parts = Array.isArray(room?.participants) ? room.participants : [];
-    if(!parts.length || !parts.some(p=>Number(p?.user_id) === id)) return true; // 114 unvollstaendig
+    if(!parts.length) return true; // 114 leere Liste = unvollstaendig
+    // 124 (7820): Wer in der echten Liste fehlt, ist nicht in
+    // den 20 (Geister-Spieler/Einladung) - vorher true fuer jeden.
+    if(!parts.some(p=>Number(p?.user_id) === id)) return false;
     return players(room).some(p=>Number(p.user_id) === id);
   }
   function guestSlotsUsed(room = state.room){
@@ -1876,11 +1908,14 @@
       state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable;
       applyMediaState(); attachPreview();
       els.lobbyMessage.textContent = 'Live wird geöffnet …';
-      await api('/moderation/check-text',{method:'POST',body:{text:els.title.value.trim()||'Flivanto Live',context:'live-title'}});
-      const data = await api('/live/start',{method:'POST',body:{title:els.title.value.trim() || 'Flivanto Live',force_new:!!ownLiveRunning}});
+      // 124 (7817): Titel einmal festhalten - gepruefter Titel
+      // ist der gesendete (Tippen waehrend Moderation aendert nichts).
+      const title124 = els.title.value.trim() || 'Flivanto Live';
+      await api('/moderation/check-text',{method:'POST',body:{text:title124,context:'live-title'}});
+      const data = await api('/live/start',{method:'POST',body:{title:title124,force_new:!!ownLiveRunning}});
       if(echoBad(data) || !data.room?.id
         || (Array.isArray(data.room.participants) && data.room.participants.length
-          && !data.room.participants.some(x=>x.is_me && (x.role === 'host' || Number(x.user_id) === Number(data.room.host_id)))))
+          && !data.room.participants.some(x=>x?.is_me && (x.role === 'host' || Number(x.user_id) === Number(data.room.host_id)))))
         throw new Error('Live-Start nicht bestätigt. Bitte erneut tippen.'); // 4117
       rememberIce(data); enterRoom(data.room); toast(state.mediaNotice || 'Du bist live.');
       els.lobbyMessage.textContent = '';
@@ -1916,7 +1951,9 @@
       if(state.room && !(await leaveRoom(false,false))) return; // Host: erst bestaetigen, eigenes Live endet sonst still
       else if(state.leavePromise) await state.leavePromise;
       const known = state.rooms.find(r=>String(r.id) === String(roomId));
-      const myRole = known?.participants?.find(x=>x.is_me)?.role;
+      // 124 (7817): Nicht-Array/Null-Zeile crashte Beitritt roh.
+      const myRole = (Array.isArray(known?.participants) ? known.participants : [])
+        .find(x=>x?.is_me)?.role;
       const data = await api('/live/join',{method:'POST',body:{room_id:roomId,role:myRole === 'guest' || myRole === 'host' ? 'guest' : 'viewer'}});
       if(echoBad(data) || !sameRoomId(data.room?.id,roomId)) throw new Error('Beitritt nicht bestätigt. Bitte erneut tippen.'); // 4117 kein fremder Raum als Beitritt
       rememberIce(data); enterRoom(data.room);
@@ -1948,7 +1985,7 @@
     // raumfest, damit sie eine neue Sperre nicht loesen.
     state.shareBusy = false; state.reconnectBusy = false;
     state.rejoining = false; state.rejoinToken = null; // Snapshot 83: alter Recover sperrt/kickt den neuen Raum nicht
-    setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false);
+    setBusy($('#overlayShareBtn'),false); // 124 ein Teilen-Weg (Overlay)
     setBusy($('#reconnectBtn'),false); setBusy($('#overlaySendBtn'),false);
     els.hearts.innerHTML = ''; clearAnimQueue(); // 92/107: Herzen + Animations-Queue der alten Sitzung nicht ins neue Live mitnehmen
     clearLudoClock(); state.ludoBlitzSeen108 = undefined; state.diceAnimKey = ''; // 116 (7017/7018) alte 10s-Deadline/Wuerfel-Key nie ins neue Live
@@ -2230,7 +2267,13 @@
       // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
       // nicht im neuen Raum landen und afterMessage nicht verstellen.
       if(!sameSession(roomId,gen) || state.leaving) return;
-      for(const message of (Array.isArray(data.messages) ? data.messages : []).slice(0,200)){ // 102 + 123 (7713) Riesenliste friert Poll nicht ein, Rest naechster Poll (Cursor nur Verarbeitetes)
+      // 124 (7814): Null-Zeilen crashen den Poll nicht mehr,
+      // Sortierung vor dem 200er-Deckel, sonst uebersprang der
+      // Cursor unsortierte Rest-Nachrichten fuer immer.
+      const msgs124 = (Array.isArray(data.messages) ? data.messages : [])
+        .filter(m=>m && typeof m === 'object')
+        .sort((a,b)=>(Number(a.id)||0)-(Number(b.id)||0)).slice(0,200);
+      for(const message of msgs124){ // 102 + 123 (7713)
         if(Number.isFinite(Number(message.id))) state.afterMessage = Math.max(state.afterMessage,Number(message.id)); // 93 NaN-ID vergiftet den Cursor nicht
         addChat(message);
         // Kein Host-Auto-Start mehr: Interaktive Geschenk-Effekte
@@ -2245,7 +2288,10 @@
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
       // Snapshot 84: Session mitgeben - ein angestautes Alt-Signal
       // darf nach Rejoin ins selbe Live keinen Peer mehr aufbauen.
-      for(const signal of (Array.isArray(data.signals) ? data.signals : []).slice(0,200)){ // 102 + 123 (7713) s. messages
+      const sigs124 = (Array.isArray(data.signals) ? data.signals : [])
+        .filter(x=>x && typeof x === 'object')
+        .sort((a,b)=>(Number(a.id)||0)-(Number(b.id)||0)).slice(0,200); // 124 (7814) s. messages
+      for(const signal of sigs124){ // 102 + 123 (7713)
         if(Number.isFinite(Number(signal.id))) state.afterSignal = Math.max(state.afterSignal,Number(signal.id)); // 93 s. afterMessage
         // 120 (7411): Signale strikt nacheinander, aber ein
         // haengendes Offer/Answer blockiert die Kette nicht
@@ -2325,7 +2371,7 @@
     else if(state.me && Array.isArray(room.participants))
       state.me = {...state.me, role:'viewer', publishing:false}; // nicht mehr gelistet = nicht mehr senden
     setText(els.roomTitle,capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80)); // 104/114
-    setText(els.roomMeta,`${nameOf({display_name:room.host_display_name,username:room.host_username,is_test_bot:room.host_is_test_bot})} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`); // 114
+    setText(els.roomMeta,`${nameOf({display_name:room.host_display_name,username:room.host_username,is_test_bot:room.host_is_test_bot})} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Live`); // 114
     setText(els.roleBadge,isHost() ? 'Host' : state.me?.role === 'guest' && inLiveVideo(state.me?.user_id,room) ? 'Gast' : 'Zuschauer'); // 117 (7111) Gast jenseits Host+19 schaut zu
     state.likesShown = Math.max(state.likesShown,countOf(room.likes_count)); // 93
     setText(els.likeCount,'♥ ' + state.likesShown.toLocaleString('de-DE'));
@@ -2401,7 +2447,6 @@
         ? '⏳ Anfrage läuft · Warten abbrechen'
         : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden'));
     }
-    setText(els.guestCount,players(room).length + '/20');
     // Snapshot 82 (KI2, 3611-3620): Host-Status wechselt im selben
     // Raum (Poll) - Geschenk-Karten/-Notiz folgten dem nicht und
     // blieben deaktiviert (Ex-Host) bzw. aktiv (neuer Host, Tipp
@@ -2413,7 +2458,7 @@
     // Ziel Host wird) und Beenden-Arm nie ohne neuen Hinweis
     // ausloesen. Gast-Anfrage als neuer Host ist erledigt.
     if(beforeHostId120 != null && room.host_id != null
-       && Number(beforeHostId120) !== Number(room.host_id)){
+       && String(beforeHostId120) !== String(room.host_id)){ // 124 (7819) NaN-IDs galten als gleich
       disarmGift();
       state.removeArm = {id:0,at:0}; clearTimeout(state.removeArmTimer); state.removeArmTimer = null;
       state.safetyArm = {kind:'',id:0,at:0}; clearTimeout(state.safetyArmTimer); state.safetyArmTimer = null;
@@ -2463,8 +2508,10 @@
       is_test_bot:room.host_is_test_bot}); // 104 Test-Bot-Host erkennbar
     setText(els.hostName,name + (room.host_premium === true ? ' ⭐' : '')); // 4216/114
     setText(els.hostHearts,'♥ ' + Math.max(state.likesShown,countOf(room.likes_count)).toLocaleString('de-DE')); // 93/114
-    const hostPart = (room.participants || []).find(x=>x.role === 'host'
-      || String(x.user_id) === String(room.host_id));
+    // 124 (7819): Echte Host-Zeile zuerst - Extra-Host-Zeile
+    // davor zeigte sonst fremdes Avatar als Host.
+    const hostPart = (room.participants || []).find(x=>String(x.user_id) === String(room.host_id))
+      || (room.participants || []).find(x=>x.role === 'host');
     const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart);
     const hostAvatarKey122 = url + '|' + initial({display_name:name}); // 122 (7618)
     if(url){
@@ -2493,6 +2540,7 @@
   }
   async function toggleFollowHost(){
     const room = state.room; if(!room || isHost() || state.followBusy) return;
+    if(!(Number.isSafeInteger(Number(room.host_id)) && Number(room.host_id) > 0)) return; // 124 (7819) kein NaN-Follow
     const followGen = state.roomGen; // Snapshot 84: Session statt nur Raum-ID
     state.followBusy = true; renderHostPill(room);
     const unfollow = els.followHostBtn.dataset.following === '1';
@@ -2535,7 +2583,14 @@
       return !!st?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
     });
     els.stageEmpty.hidden = list.length > 0 || anyVideo;
-    const existing = new Map($$('.video-tile',els.grid).map(el=>[String(el.dataset.userId),el]));
+    // 124 (7820): Doppelte DOM-Kacheln derselben ID: erste
+    // behalten, Geister-Duplikate sofort loesen/entfernen.
+    const existing = new Map();
+    $$('.video-tile',els.grid).forEach(el=>{
+      const k = String(el.dataset.userId);
+      if(existing.has(k)){ el.querySelectorAll('video').forEach(v=>{ try{v.pause();}catch(e){} v.srcObject = null; }); el.remove(); }
+      else existing.set(k,el);
+    });
     const keep = new Set();
     list.forEach(person=>{
       const id = String(person.user_id); keep.add(id);
@@ -2832,16 +2887,16 @@
         const stillHere = () => sameSession(voiceRoomId,voiceGen) && play.isConnected;
         if(au && !au.paused){ au.pause(); play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht weiter abspielen'); return; }
         if(au){ if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; play.dataset.activeVoice121='1'; try{ await au.play(); if(!stillHere()){ resetPlay(); return; } play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); if(stillHere()) toast('Sprachnachricht nicht verfügbar.'); } return; }
-        if(play.dataset.busy)return; stopVoicePlayback(); play.dataset.busy='1';play.textContent='…';
+        if(play.dataset.busy)return; stopVoicePlayback(); const voiceSeq124 = ++voicePlaySeq124; play.dataset.busy='1';play.textContent='…'; // 124 (7813)
         const voiceCtrl121 = typeof AbortController !== 'undefined' ? new AbortController() : null; // 121 (7518) Lade-Haenger sperrt Knopf nicht ewig
         const voiceTimer121 = voiceCtrl121 ? setTimeout(()=>voiceCtrl121.abort(),15000) : null;
         try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store',signal:voiceCtrl121?.signal}); // 91 apiBase statt hart /api
-          if(!stillHere()){ resetPlay(); return; }
+          if(!stillHere() || voiceSeq124 !== voicePlaySeq124){ resetPlay(); return; } // 124 (7813)
           if(r.status===429){ const ra=Number(r.headers?.get?.('retry-after'));
             noteRateLimit(Number.isFinite(ra)?ra:NaN); throw rateLimitError(); }
           if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
           const blob=await r.blob();
-          if(!stillHere()){ resetPlay(); return; }
+          if(!stillHere() || voiceSeq124 !== voicePlaySeq124){ resetPlay(); return; } // 124 (7813)
           // 122 (7616): Server nimmt max. 1 MB Voice an - groesser
           // ist kaputt/fremd und darf den Handy-Speicher nicht fuellen.
           if(!blob.size || blob.size > 2000000 || (blob.type && !blob.type.startsWith('audio/')))throw new Error('Sprachnachricht nicht verfügbar.');
@@ -2914,8 +2969,14 @@
         if(!pc.getTransceivers().some(x=>x.receiver?.track?.kind === kind121))
           pc.addTransceiver(kind121,{direction:'recvonly'}); });
       if(state.screenStream){
-        const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
-        sender?.replaceTrack(state.screenStream.getVideoTracks()[0]).catch(()=>{});
+        // 124 (7815): Ohne Kamera-Track ist der Video-Sender der
+        // recvonly-Transceiver (track=null) - Bildschirm sonst
+        // nie auf neuen Peer.
+        const sender = pc.getSenders().find(s=>s.track?.kind === 'video')
+          || pc.getTransceivers().find(x=>x.receiver?.track?.kind === 'video')?.sender;
+        const tr124 = pc.getTransceivers().find(x=>x.sender === sender);
+        if(tr124 && ['recvonly','inactive'].includes(tr124.direction)) tr124.direction = 'sendrecv';
+        sender?.replaceTrack(state.screenStream.getVideoTracks()[0] || null).catch(()=>{});
       }else if(!state.cameraOn){
         const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
         sender?.replaceTrack(null).catch(()=>{});
@@ -3192,7 +3253,7 @@
       // darf nicht abstuerzen (updateRoom(undefined)); Poll holt ihn.
       if(data.room) updateRoom(data.room); else pollRoom();
       toast(mediaError ? 'Du bist Gast ohne Kamera und kannst mitspielen. Kamera/Mikro geht hier gerade nicht.'
-        : (state.mediaNotice || 'Du bist jetzt Gast im Videochat.'));
+        : (state.mediaNotice || 'Du bist jetzt Gast im Live.'));
     }catch(e){
       if(sameSession(roomId,guestGen)) toast(isUnsure(e) // Snapshot 85/90
         ? 'Nicht sicher, ob die Gast-Anfrage angekommen ist. Tippe erneut auf „Gast werden“ – doppelt anfragen geht nicht.'
@@ -3546,7 +3607,7 @@
       // gebucht sein – Key behalten, Retry bucht nie doppelt ab.
       const unsure = e.code === 'network' || e.code === 'gift_in_progress'
         || e.code === 'idempotency_conflict'
-        || ![400,401,402,403,404,422].includes(Number(e.status));
+        || ![400,401,402,403,404,410,422].includes(Number(e.status)); // 124 (7812) 410 sicher nichts gebucht
       if(!unsure && state.giftPending[pendingKey] === pendingObj) delete state.giftPending[pendingKey]; // 2911
       // 99 Wallet: Kompletter Stand nutzbar, darf 0 werden, nie
       // negativ, kein Auto-Auffuellen. Bei 402 immer eigener
@@ -3878,6 +3939,7 @@
   }
   async function votePoll(choice){
     const poll = state.room?.poll;
+    if(poll && !Array.isArray(poll.options)) return; // 124 (7818)
     if(!poll || !state.room || state.interactive.busy) return;
     // 2713: Geschenk-Abstimmung ist keine freie Stimme – abstimmen
     // heisst das Geschenk senden (Coins zaehlen), nie poll/vote gratis.
@@ -3923,7 +3985,7 @@
     // am Zeiger oben. Einmalige Dreh-Animation pro Effekt, danach
     // statisch – Ergebnis wird nie neu gezogen.
     let disc = '';
-    if(segments.length && idx >= 0 && idx < segments.length){
+    if(segments.length && segments.length <= 24 && idx >= 0 && idx < segments.length){ // 124 (7818) Riesen-Segmente = Riesen-CSS/Freeze, Ergebnis bleibt Text
       const step = 360 / segments.length;
       const colors = ['#ff2e88','#7c3aed','#00cfff','#ffb020','#22c55e','#f43f5e','#38bdf8','#a3e635'];
       const stops = segments.map((s,i)=>
@@ -4059,8 +4121,8 @@
       html += wheelEffectHtml(e,animate);
     });
     if(poll){
-      const options = Array.isArray(poll.options) ? poll.options : [];
-      const counts = Array.isArray(poll.counts) ? poll.counts : [];
+      const options = (Array.isArray(poll.options) ? poll.options : []).slice(0,8); // 124 (7818) Riesen-Optionen deckeln
+      const counts = (Array.isArray(poll.counts) ? poll.counts : []).slice(0,8); // 124 (7818)
       const total = counts.reduce((a,c)=>a + countOf(c),0); // 93 kein NaN-%-Balken
       const mine = ia.myVotes[poll.id];
       const pollEffect = effects.find(e=>(effectType(e) === 'poll' || effectType(e) === 'vote')
@@ -5014,7 +5076,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=119" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=120" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -7221,7 +7283,7 @@
       if(e.target !== els.previewWrap) return;
       if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); previewTap(e); }
     });
-    $('#leaveBtn').onclick = () => leaveRoom(false);
+    // 124: Verlassen nur ueber x in der Buehne (closeLiveBtn)
     els.endBtn.onclick = () => leaveRoom(true);
     const viewerHint = () => { if(state.room && !isPublisher() && !state.guestRequested) toast('Nur für dich sichtbar. Tippe auf ⋯ → „Gast werden“, damit dich alle sehen.'); };
     // Zuschauer: Kamera/Mikro/Bildschirm wuerden nur unsichtbar lokal
@@ -7325,11 +7387,10 @@
       document.addEventListener('webkitfullscreenchange',syncFs);
       syncFs();
     }
+    // 124 (7811): Spiele/Battle/Aktion ueber ⋯; Geschenke/
+    // Herzen/Chat/Gaeste nur Overlay (doppelte Wege entfernt).
     $('#gamesBtn').onclick = () => goFeature('games');
-    $('#giftBtn').onclick = () => goFeature('gifts');
     $('#battleBtn').onclick = () => goFeature('battle');
-    $('#chatBtn').onclick = () => goFeature('chat');
-    $('#heartBtn').onclick = sendHearts;
     $('#allGiftsBtn').onclick = openGiftDialog;
     $$('[data-feature]').forEach(b=>b.onclick=()=>goFeature(b.dataset.feature));
     async function shareLive(){
@@ -7339,7 +7400,7 @@
       // Snapshot 81 (KI2, 3511-3520): Beide Teilen-Knoepfe sichtbar
       // sperren, sonst wirkten sie aktiv und der Tipp lief stumm
       // in den shareBusy-Guard.
-      setBusy($('#shareBtn'),true); setBusy($('#overlayShareBtn'),true);
+      setBusy($('#overlayShareBtn'),true);
       const shareRoomId = state.room.id, shareGen = state.roomGen; // Snapshot 82/84: altes Teilen loest keine neue Sperre
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room.id);
       try{
@@ -7347,9 +7408,8 @@
         else if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); }
         else toast('Live-Link: ' + url);
       }catch(e){ if(e?.name !== 'AbortError') toast('Live-Link: ' + url); }
-      finally{ if(!state.room || sameSession(shareRoomId,shareGen)){ state.shareBusy = false; setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false); } } // Snapshot 82
+      finally{ if(!state.room || sameSession(shareRoomId,shareGen)){ state.shareBusy = false; setBusy($('#overlayShareBtn'),false); } } // Snapshot 82
     }
-    $('#shareBtn').onclick = shareLive;
     $('#overlayShareBtn').onclick = shareLive;
     $('#overlayGuestsBtn').onclick = () => goFeature('guests');
     $('#overlayGiftBtn').onclick = () => goFeature('gifts');
@@ -7489,7 +7549,7 @@
       syncBackStack(); // 71: manuell geschlossen = Eintrag verbraucht
     });
     /* 71 (2511-2516): Basis-Eintrag der Lobby markieren (URL bleibt,
-       z. B. #live/#videochat/Direktlink), Zurueck hoeren. Kein
+       z. B. #live/Direktlink), Zurueck hoeren. Kein
        Eintrag fuer die Lobby selbst: von hier geht Zurueck in den
        Shell-Verlauf und beendet erst am Anfang. Dialog-Schliessen
        per X/Esc meldet sich ueber 'close' (Formular-Ebene faellt
@@ -7853,25 +7913,14 @@
         if(!sameRoomId(state.room?.id,id)) joinRoom(id); // 112 Hash zurueck ins laufende Live: nichts neu starten
         return;
       }
-      const t = $$('.tab').find(x=>x.dataset.view===h); if(t) t.click();
+      // 124 (7811): Alt-Hashes (#videochat/#live/#games/#battle/
+      // #gifts) landen ehrlich im Live-Kern - kein Videochat-/
+      // Tab-Menue mehr, Live ist der eine Video-Weg.
+      if(['games','battle','gifts'].includes(h)) goFeature(h);
+      else if(h === 'live' || h === 'videochat')
+        (state.room ? els.stage : els.previewWrap)?.scrollIntoView({behavior:'smooth'});
     }
     addEventListener('hashchange',applyHash);
-  $$('.tab').forEach(tab=>tab.onclick=()=>{
-      // Snapshot 70 (KI2, 2415): Auch #live/#videochat-Hash oder
-      // Spiele/Battle/Geschenke ueber goFeature).
-      // Snapshot 50 (KI2): Geschenke/Spiele/Battle nur im Live. In der
-      // Lobby ehrlich auf dem Live-Tab bleiben statt einen Bereich als
-      // aktiv zu zeigen, der gar nicht offen ist (goFeature meldet es).
-      const onlyInLive = ['games','battle','gifts'].includes(tab.dataset.view);
-      const active = onlyInLive && !state.room
-        ? $$('.tab').find(t=>t.dataset.view === 'live') : tab;
-      $$('.tab').forEach(t=>{ t.classList.toggle('is-active',t===active); t.setAttribute('aria-pressed',String(t===active)); });
-      if(tab.dataset.view === 'games') goFeature('games');
-      if(tab.dataset.view === 'battle') goFeature('battle');
-      if(tab.dataset.view === 'gifts') goFeature('gifts');
-      if(tab.dataset.view === 'videochat') (state.room ? els.stage : els.previewWrap)?.scrollIntoView({behavior:'smooth'});
-      if(tab.dataset.view === 'live') window.scrollTo({top:0,behavior:'smooth'});
-    });
     // Seite weg (Reload, App-Wechsel, Bfcache): Kamera/Mikro sofort aus,
     // aber KEIN Leave senden. Sonst beendete ein Reload das eigene Host-Live
     // und Rejoin waere unmoeglich. Der Server raeumt Teilnehmer nach 45 s
@@ -7980,4 +8029,4 @@ b.addEventListener('click',function(){
   if(parent!==window)parent.postMessage(
     {type:'flivanto:open-src',src:'profile/index.html#support'},location.origin);
   else location.href='../profile/index.html#support';});})();
-(function(){var b=document.getElementById('brandHome');if(!b)return;b.addEventListener('click',function(e){e.preventDefault();if(parent!==window)parent.postMessage('flivanto:open-feed',location.origin);else location.href='../';});})();
+(function(){var b=document.getElementById('brandHome');if(!b)return;b.addEventListener('click',function(e){e.preventDefault();if(parent!==window)parent.postMessage('flivanto:open-home',location.origin);else location.href='../';});})();

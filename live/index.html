@@ -4,22 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#080716">
-  <title>Flivanto Live · Spiele · Videochat</title>
-  <link rel="icon" href="/icon.svg?v=119" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=119"><link rel="manifest" href="/manifest.webmanifest?v=119">
-  <link rel="stylesheet" href="./live.css?v=119">
-  <!-- Snapshot 123 (KI2, 7711-7720), Version 2027.01.01-119: Live auto quasi live ohne manuelles Aktualisieren, bis 20 Host+Gaeste, Geschenke nur Live, Text/Voice waehlbar, kein Flackern, Kamera/Mikro/Hintergrund-Audio sauber aus (Stumm bleibt stumm), keine Geister/Tracks, kein YouTube/Filter/Vorlagen -->
+  <title>Flivanto Live · Spiele</title>
+  <link rel="icon" href="/icon.svg?v=120" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=120"><link rel="manifest" href="/manifest.webmanifest?v=120">
+  <link rel="stylesheet" href="./live.css?v=120">
+  <!-- Snapshot 124 (KI2, 7811-7820), Version 2027.01.01-120: Live ist der eine Video-Weg (kein Videochat-Menue/Alt-Tabs, keine doppelten Wege), bis 20 Host+Gaeste, 71 Geschenke nur Live, Text/Voice waehlbar, Auto-Live ohne manuelles Aktualisieren, kein Flackern, Kamera/Mikro/Hintergrund aus, kein YouTube/Filter/Vorlagen (410 ehrlich) -->
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
     <header class="topbar">
       <a class="brand" href="#" id="brandHome" aria-label="Flivanto Start"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><defs><linearGradient id="flvFlame" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ffb020"/><stop offset=".48" stop-color="#ff2e88"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><path fill="url(#flvFlame)" d="M24 3c2 8-7 11-7 19a7 7 0 0 0 14 0c0-3-1.6-5.2-3.2-7.4C30 17 34 20.6 34 27a10 10 0 1 1-20 0C14 16 22 12 24 3z"/><path fill="#fff" opacity=".92" d="M24 25c1.2 3.4-3 4.6-3 7.6a3.4 3.4 0 0 0 6.8 0C27.8 29.4 25.4 28 24 25z"/></svg></span><span class="brand-word">Fli<span>vanto</span></span></a>
-      <nav class="top-tabs" aria-label="Live Bereiche">
-        <button type="button" class="tab is-active" data-view="live" aria-pressed="true">🔴 Live</button>
-        <button type="button" class="tab" data-view="games" aria-pressed="false">🎮 Spiele</button>
-        <button type="button" class="tab" data-view="battle" aria-pressed="false">⚔️ Battle</button>
-        <button type="button" class="tab" data-view="gifts" aria-pressed="false">🎁 Geschenke</button>
-        <button type="button" class="tab" data-view="videochat" aria-pressed="false">🎥 Videochat</button>
-      </nav>
+      <!-- 124 (7811): Kein Alt-Tab-Menue mehr (Live/Spiele/Battle/
+           Geschenke/Videochat doppelt) - Live ist der eine Weg,
+           Spiele/Battle/Aktion ueber ⋯, Geschenke/Herzen/Gaeste/
+           Teilen ueber die Overlay-Leiste, Rangliste ueber 🏆. -->
       <div class="top-status"><span id="connectionDot" class="dot"></span><span id="connectionText">Bereit</span></div>
     </header>
 
@@ -66,17 +63,15 @@
 
       <section id="roomView" class="room" hidden>
         <div class="room-head">
-          <button id="leaveBtn" class="icon-button" type="button" aria-label="Live verlassen">←</button>
           <div class="room-title"><strong id="roomTitle">Flivanto Live</strong><span id="roomMeta">0 Zuschauer</span></div>
           <span id="roleBadge" class="badge live-badge">Live</span>
           <span id="likeCount" class="badge">♥ 0</span>
-          <button id="shareBtn" class="secondary compact" type="button">Teilen</button>
         </div>
 
 
         <div class="room-layout">
           <section class="stage-column">
-            <div id="stage" class="stage" data-count="1" data-layout="host-right" aria-label="Videochat">
+            <div id="stage" class="stage" data-count="1" data-layout="host-right" aria-label="Live-Video">
               <div id="videoGrid" class="video-grid"></div>
               <div id="heartLayer" class="heart-layer" aria-hidden="true"></div>
               <div class="stage-top" aria-label="Live-Info">
@@ -146,12 +141,7 @@
                 <button id="guestBtn" type="button" class="tool-item" role="menuitem">🙋<span>Gast werden</span></button>
                 <button id="gamesBtn" type="button" class="tool-item" role="menuitem">🎮<span>Spiele</span></button>
                 <button id="battleBtn" type="button" class="tool-item" role="menuitem">⚔️<span>Battle</span></button>
-                <button id="giftBtn" type="button" class="tool-item" role="menuitem">🎁<span>Geschenk</span></button>
                 <button type="button" class="tool-item" role="menuitem" data-feature="interactive">🗳️<span>Aktion</span><small id="interactiveCount"></small></button>
-                <button id="chatBtn" type="button" class="tool-item" role="menuitem">💬<span>Chat</span></button>
-                <button id="heartBtn" type="button" class="tool-item" role="menuitem">💖<span>Herzen</span></button>
-                <button type="button" class="tool-item" role="menuitem" data-feature="guests">👥<span>Gäste</span><small id="guestCount">0/20</small></button>
-                <button type="button" class="tool-item" role="menuitem" data-feature="ranking">🏆<span>Rangliste</span></button>
                 <div class="tools-sep" role="separator" aria-label="Layout" title="Layout">▦</div>
                 <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-right" aria-checked="true">🪟<span>Host groß</span><small data-layout-check>✓</small></button>
                 <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="grid" aria-checked="false">▦<span>Raster</span><small data-layout-check></small></button>
@@ -243,7 +233,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=119"></script>
-  <script src="./live.js?v=119"></script>
+  <script src="./games.js?v=120"></script>
+  <script src="./live.js?v=120"></script>
 </body>
 </html>
