@@ -1,3 +1,21 @@
+// Flivanto eigene Firewall (Snapshot 120, KI8, 7471-7480,
+// Version 2027.01.01-116): SQLi auch ') OR ('1'='1 / ''='' /
+// 1 LIKE 1 / numerisch 1 AND 1=2 (Satzende) / CHAR() / '||1=1 /
+// EXECUTE IMMEDIATE, XSS expr/**/ession (Kommentar ohne
+// Leerzeichen), XXE XInclude, Command ;cat/;ls/;pwd/;ps/
+// ;wget <host>/;ping/;python3 -c//bin/sh/& id &/${IFS}/$(<datei),
+// SSRF-Schemata redis/mongodb/mysql/sftp/telnet/ws-privat,
+// private Hosts 6to4/Teredo/SIIT mit eingebetteter IPv4 +
+// *.svc/*.consul/*.localdomain/*.arpa, Proto-/NoSQL-Keys auch
+// in der Query (__proto__[x]/$where/a[$gt]), Scanner auch
+// Dockerfile/package-lock.json/terraform.tfstate/solr/jenkins/
+// *.rdb/*.crt/*.lock + Dotfile in jedem Segment + Ziffern-Form
+// (wp2admin), Scanner-UA Burp Suite/Palo Alto/Detectify u. a.,
+// Polling auch GET shop/dating-preferences/comments/users/<name>
+// + POST */heartbeat + Call-Signale Live-Klasse, IP-Hash-Salt
+// auch TURN_CREDENTIAL. Haupt-Admin/Health/Appeal/Logout nie
+// ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter
+// Schutz.
 // Flivanto eigene Firewall (Snapshot 119, KI8, 7371-7380,
 // Version 2027.01.01-115): SQLi auch REGEXP/XOR/CASE WHEN/
 // IS NOT NULL/NOT FALSE/IN-Liste/SOUNDS LIKE + admin'#,
@@ -186,8 +204,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '119.1'; // 119/7371-7380 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-115'; // 119/7371
+export const FIREWALL_VERSION = '120.1'; // 120/7471-7480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-116'; // 120/7471
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -252,9 +270,16 @@ const SCANNER_SEGMENTS = new Set([
   'credentials.json', 'secrets.json', 'secret.json', 'passwd.txt',
   'shadow.txt', 'service-account.json', '.envrc', 'aws-credentials',
   'id_rsa.pub', 'id_ed25519.pub', 'id_ecdsa.pub', // 118/7275
+  'dockerfile', 'jenkinsfile', 'vagrantfile', 'gemfile', 'rakefile',
+  'procfile', 'package-lock.json', 'cargo.lock', 'gemfile.lock',
+  'poetry.lock', 'pipfile.lock', 'terraform.tfstate', '.terraform',
+  'solr', 'jenkins', 'grafana', 'kibana', 'prometheus', 'server-info',
+  'settings.json', 'appsettings.json', 'env.local', 'wpadmin',
+  'wplogin', 'idrsa', 'ided25519', 'awscredentials',
+  'serviceaccount.json', 'requirements.txt', // 120/7473 wie Router 119
 ]);
-const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx)$/i; // 109, 114/6878, 116/7078 Secrets/DB-Dateien
-const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid)/i; // 112/6671
+const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx|rdb|crt|cer|der|lock|tfstate|har|pcap|mdb|accdb)$/i; // 109, 114/6878, 116/7078, 120/7473 rdb/crt/lock/tfstate
+const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid|burp\s?suite|palo\s?alto|detectify|probely|hostedscan|upguard|bitsight|securityscorecard|greynoise|naabu|dnsx|interactsh|tlsx|securitytrails)/i; // 112/6671, 120/7473
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
 // 113/6775: reine Crawler/Scraper (keine In-App-Browser wie
 // WhatsApp/Telegram/Discord) - nur Mutation/Auth/Unbekannt
@@ -285,7 +310,7 @@ const PATTERNS = [
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+in\s*\(\s*select\b/i], // 118/7271 OR 1 IN (SELECT
   ['sqli', /['"]\s*(or|and)\s*\(\s*['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 118/7271 OR (1=1)
   ['sqli', /['"]\s*(or|and)\s+(true|false)\s*(--|#|;|$)/i], // 118/7271 OR TRUE--
-  ['sqli', /['"]\s*(or|and)\s+['"]?[\w%]+['"]?\s+like\s+['"]/i], // 118/7271 OR 'a' LIKE 'a
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w%]+['"]?\s+like\s+['"]?[\w%]/i], // 118/7271, 120/7471 OR 1 LIKE 1
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+between\s+['"]?[\w]+/i], // 118/7271 OR 2 BETWEEN 1 AND 3
   ['sqli', /['"]\s*(or|and)\s+not\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)/i], // 118/7271 OR NOT 1=2
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+(regexp|sounds\s+like)\s+['"]/i], // 119/7371 OR 'x' REGEXP 'x
@@ -295,6 +320,12 @@ const PATTERNS = [
   ['sqli', /['"]\s*(or|and)\s+not\s+(true|false)\b/i], // 119/7371 OR NOT FALSE
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+in\s*\(\s*['"]?[\w]+/i], // 119/7371 OR 1 IN (1,2)
   ['sqli', /\w['"]#($|\s)/], // 119/7371 admin'# Kommentar-Abschneiden
+  ['sqli', /['"]\s*\)\s*(or|and)\s*\(\s*['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 120/7471 ') OR ('1'='1
+  ['sqli', /['"]\s*(or|and)\s+(['"])\2\s*=\s*['"]/i], // 120/7471 ' OR ''='
+  ['sqli', /\b\d+\s+(or|and)\s+\d+\s*(>=|<=|<>|!=|=|>|<)\s*\d+\s*(--|#|;|$|\blimit\b|\bunion\b|\border\s+by\b|\bgroup\s+by\b)/i], // 120/7471 numerisch 1 AND 1=2, Satz-Text bleibt
+  ['sqli', /['"]\s*(or|and)\s+(char|chr|ascii|unhex)\s*\(/i], // 120/7471 OR CHAR(49)=
+  ['sqli', /['"]\s*\|\|\s*['"]?\d+['"]?\s*=\s*['"]?\d+/], // 120/7471 '||1=1 MySQL-OR
+  ['sqli', /\bexecute\s+immediate\b|\bexec\s*\(/i], // 120/7471 EXECUTE IMMEDIATE
   ['sqli', /\b(extractvalue|updatexml|xmltype)\s*\(/i], // 110/6476
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 111/6572 ' OR 2>1-- / 'a'<'b
   ['sqli', /\b(sleep|benchmark|pg_sleep)\s*\(|\bwaitfor\s+delay\b/i], // 111 WAITFOR DELAY ohne Klammer
@@ -311,11 +342,18 @@ const PATTERNS = [
   ['traversal', /(\.|%2e|%c0%ae|%c0%2e){2}(\/|%2f|%5c|%c0%af|%c1%9c)/i], // 109/6371 Overlong-UTF8 ..%c0%af
   ['traversal', /(\/etc\/(passwd|shadow)|\/proc\/self|boot\.ini|win\.ini)\b/i],
   ['xxe', /<!\s*(doctype|entity)\b/i],
+  ['xxe', /<\s*xi:include\b|xmlns:xi\s*=/i], // 120/7472 XInclude
   ['command_injection', /(;\s*|\|\s*|&&\s*|\$\()\s*(rm\s+-rf|cat\s+\/etc|wget\s+https?:|curl\s+https?:|nc\s+-|bash\s+-|sh\s+-c|powershell\b)/i],
-  ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm|id|whoami|uname|hostname|env|printenv)\b/i], // 110/6476 Backtick, 113 `id`
-  ['command_injection', /(;|\|\||&&|\|)\s*(id|whoami|uname|hostname)(\s+-\w+)?\s*(;|&&|\|\||\||$)/i], // 113 ||id/&&whoami, normaler Text bleibt
-  ['command_injection', /(;|\|\||&&|\$\()\s*(ls\s+-[a-z]|env\s*($|;|\|)|printenv\b|curl\s+[\w-]+\.[a-z]{2,}\b)/i], // 119/7372 ;ls -la/;env/;curl host (Doku-Text ohne Trenner frei)
-  ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|ldaps|smb|afp|jar|netdoc|php|expect|phar|zip|rar|ssh2|data):\/\//i], // 111/6573 Wrapper, 113 ldaps/smb/afp
+  ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm|id|whoami|uname|hostname|env|printenv|cat|ls|pwd|ps|ping)\b/i], // 110/6476, 113, 120/7472 `cat
+  ['command_injection', /(;|\|\||&&|\||&)\s*(id|whoami|uname|hostname|ls|pwd|ps|env|printenv|history|mount|uptime|df|free)(\s+-\w+)?\s*(;|&&|\|\||\||&|$)/i], // 113, 120/7472 ;ls/& id & (Text '; id ist egal' bleibt)
+  ['command_injection', /(;|\|\||&&|\$\()\s*(ls\s+-[a-z]|env\s*($|;|\|)|printenv\b|(?:curl|wget)\s+[\w-]+\.[a-z]{2,}\b)/i], // 119/7372, 120/7472 ;wget host
+  ['command_injection', /(;|\|\||&&|\||&)\s*(cat|ls|pwd|ps|netstat|ifconfig|ping|nslookup|dig|history|mount|uptime)\s+[-/\w.]/i], // 120/7472 ;cat flag/;ls //;ps aux
+  ['command_injection', /(;|\|\||&&|\||&)\s*(python3?|perl|ruby|node|php)\s+-[cer]\b/i], // 120/7472 ;python3 -c
+  ['command_injection', /(;|\|\||&&|\||&)\s*\/(bin|sbin|usr\/bin|usr\/sbin)\/(sh|bash|dash|zsh|ksh)\b/i], // 120/7472 ;/bin/sh
+  ['command_injection', /\b(cat|ls|rm|curl|wget|ping|nc|bash|sh)\$\{?IFS\b/i], // 120/7472 ls${IFS}-la
+  ['command_injection', /\$\(\s*</], // 120/7472 $(<flag.txt)
+  ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|ldaps|smb|afp|jar|netdoc|php|expect|phar|zip|rar|ssh2|data|redis|rediss|mongodb(?:\+srv)?|mysql|postgres(?:ql)?|amqp|sftp|ssh|telnet|smtp|pop3|imap|mqtt):\/\//i], // 111/6573, 113, 120/7472 DB-/Mail-Schemata
+  ['ssrf', /\bwss?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[::1\])/i], // 120/7472 ws nur privat (oeffentlicher WS-Link bleibt)
   ['ssrf', /\bphp:(filter|input|memory|temp)\b/i], // 111 php:filter ohne //
   ['ssrf', /\b(jar|netdoc):(https?|file):/i], // 110/6476 jar:http: ohne //
   ['ssrf', /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/i],
@@ -324,7 +362,7 @@ const PATTERNS = [
   ['crlf', /(%0d%0a|%0a|%0d|\r\n|\n|\r)\s*(set-cookie|location|content-type|content-length|transfer-encoding)\s*:/i], // 112 Header-Injection
   ['ldap_injection', /\)\s*\(\s*[|&!]\s*\(?\s*[\w-]+\s*=|\*\s*\)\s*\(\s*[\w-]+\s*=/], // 112 LDAP-Filter
   ['xpath_injection', /['"]\s*(or|and)\s+(count|substring|string-length)\s*\(|\/\/\w+\[\s*@?[\w-]+\s*=/i], // 112 XPath
-  ['command_injection', /\$\(\s*(curl|wget|nc|bash|sh|powershell|id|whoami|uname)\b|\|\|\s*(curl|wget|nc|bash|sh)\b/i], // 112
+  ['command_injection', /\$\(\s*(curl|wget|nc|bash|sh|powershell|id|whoami|uname|cat|ls|pwd|ps|ping)\b|\|\|\s*(curl|wget|nc|bash|sh|cat|ls)\b/i], // 112, 120/7472 $(cat
   ['ssti', /(\$\{|#\{)[^}]{0,80}(class\.forname|java\.lang\.runtime|processbuilder|\bt\s*\()/i], // 113 Java-EL ${T(Runtime)}
   ['ssti', /\{\{[^}]{0,80}(cycler|joiner|namespace|lipsum)\s*(\.|\()/i], // 113 Jinja-Globals, {{name}} bleibt
   ['ssti', /(\{\{|\$\{|#\{)[^}]{0,80}(constructor|prototype|__proto__|process\.|require\s*\()/i], // 116/7078 {{constructor.constructor}}
@@ -579,9 +617,16 @@ export function classifyRoute(method, path) {
           'gifts/received', 'shop/catalog', 'me/blocks',
           'notifications', 'me/notifications', // 119/7375 Badge-Poll
           'inbox/unread', 'me/unread',
-          'me/subscriptions'].includes(p)
+          'me/subscriptions',
+          // 120/7474 Bildschirm-Auto-Live: Shop/Dating-Einstellung/
+          // Kommentare/Fremdprofil (User-Limit bleibt 900, nur
+          // IP-Bann Fremder wuergt eingeloggtes Polling nicht ab;
+          // Avatar-Bild bleibt read, anonym/CGNAT).
+          'shop', 'dating/preferences', 'comments'].includes(p)
+      || /^users\/[^/]+$/.test(p)
       || p === 'messages' || /^matches\/\d+\/call\/signals$/.test(p)))
-    || (m === 'POST' && p === 'live/heartbeat')) routeClass = 'polling';
+    || (m === 'POST' && /(^|\/)heartbeat$/.test(p)) // 120/7474
+    || (m === 'POST' && /^matches\/\d+\/call\/signals$/.test(p))) routeClass = 'polling'; // 120 Call-Signale ICE-Burst
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
     || p.startsWith('game-rooms')) routeClass = mutation ? 'live' : 'read';
   else if (!KNOWN_PREFIXES.some((k) => p === k || p.startsWith(`${k}/`)
@@ -648,6 +693,7 @@ export function inspectText(value) {
       decodeEntities(decoded).normalize('NFKC'), // 111/6571 Fullwidth-Script/UNION/Slash
       decodeEntities(decoded).replace(/\/\*[\s\S]*?\*\//g, ' ')
         .replace(/[\t\n\r]/g, ''),
+      decodeEntities(decoded).replace(/\/\*[\s\S]*?\*\//g, ''), // 120/7471 expr/**/ession
       // 118/7271: MySQL-Conditional-Comment auspacken
       // (/*!50000UNION*/ SELECT) + altes %uXXXX (%u2215 = /).
       decodeEntities(decoded)
@@ -681,7 +727,9 @@ function isPrivateHost(hostname) {
     || h === 'localhost.localdomain' || h === 'broadcasthost' // 119/7374
     || h === 'ip6-localhost' || h === 'ip6-loopback'
     || h.endsWith('.home.arpa') || h.endsWith('.corp')
-    || h.endsWith('.intranet') || h.endsWith('.private')) return true;
+    || h.endsWith('.intranet') || h.endsWith('.private')
+    || h.endsWith('.svc') || h.endsWith('.consul') // 120/7472 K8s/Consul
+    || h.endsWith('.localdomain') || h.endsWith('.arpa')) return true;
   { const labels = h.split(/[.-]/);
     for (let i = 0; i + 3 < labels.length; i++) {
       const q = labels.slice(i, i + 4);
@@ -692,7 +740,7 @@ function isPrivateHost(hostname) {
           || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
       }
     } }
-  if (h === '::1' || h === '::' || /^fe[89ab]:/.test(h)
+  if (h === '::1' || h === '::' || /^fe[89ab][0-9a-f]:/.test(h) // 120/7472 fe80::1 war durch (fe8+0)
       || (h.startsWith('fc') || h.startsWith('fd')) && h.includes(':')) return true;
   // 117/7176: IPv6-Spezialbereiche (URL-Parser liefert
   // komprimierte Hextets): Doku 2001:db8::/32, Discard
@@ -727,6 +775,18 @@ function isPrivateHost(hostname) {
       || (a === 169 && b === 254) || (a === 198 && (b === 18 || b === 19 || b === 51 || b === 97))
       || (a === 203 && b === 0) // 102/5668 Doku-/Spezialbereiche
       || (a === 100 && b >= 64 && b <= 127) || a >= 224; // Multicast+reserviert
+  }
+  // 120/7472: 6to4 2002:<IPv4>::, Teredo 2001:0:<Server-IPv4>:,
+  // SIIT ::ffff:0:<IPv4> mit eingebetteter privater IPv4.
+  const embedded120 = /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/.exec(h)
+    || /^2001:0:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/.exec(h)
+    || /^::ffff:0:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (embedded120) {
+    const a = parseInt(embedded120[1], 16) >> 8;
+    const b = parseInt(embedded120[1], 16) & 255;
+    if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 168 || b === 0)) || (a === 169 && b === 254)
+      || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
   }
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
@@ -1267,7 +1327,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // (nur Hash-Ausgabe, Secret verlaesst den Worker nie);
   // FIREWALL_SALT setzen bleibt der saubere Weg.
   const salt = [env.FIREWALL_SALT, env.SESSION_SECRET,
-    env.BREVO_API_KEY, env.RESEND_API_KEY]
+    env.BREVO_API_KEY, env.RESEND_API_KEY, env.TURN_CREDENTIAL] // 120/7477
     .find((v) => typeof v === 'string' && v.length >= 16)
     || 'flivanto-fw-v1';
   const ipHash = (await sha256hex(`${salt}:${ip}`)).slice(0, 32);
@@ -1343,11 +1403,14 @@ export async function firewallGuard(request, env, opts = {}) {
         && ['avatar', 'banner'].includes(effective[i - 1])) return false;
     const n = s.replace(/\.+$/, '').replace(/[_+]/g, '-');
     return SCANNER_SEGMENTS.has(n) || SCANNER_SEGMENTS.has(s.replace(/\.+$/, '')) // 115 id_rsa roh
+      || SCANNER_SEGMENTS.has(n.replace(/\d+/g, '')) // 120/7473 wp2admin
+      || /^\.[a-z]/.test(n) // 120/7473 Dotfile in jedem Segment
       || SCANNER_SUFFIX.test(n);
   });
   if (!neverBlock && (segments.some((s) => s === '..') || laterScanner
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
         && (SCANNER_SEGMENTS.has(firstSeg) || SCANNER_SEGMENTS.has((effective[0] || '').replace(/\.+$/, '')) // 115 id_rsa
+        || SCANNER_SEGMENTS.has(firstSeg.replace(/\d+/g, '')) // 120/7473 wp2admin/php2info
         || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento)/.test(firstSeg) // 109 Scanner-Praefixe
         || SCANNER_SUFFIX.test(firstSeg)
         || /^\.[a-z]/i.test(firstSeg))))) {
@@ -1375,6 +1438,16 @@ export async function firewallGuard(request, env, opts = {}) {
     return block(414, 'query_too_large', 'url_too_long', 'Anfrage zu groß.');
   }
   for (const [k, v] of neverBlock ? [] : params) { // 110/6465 Query-Muster auch Haupt-Admin/Login, Token bleibt frei
+    // 120/7472: Proto-/NoSQL-Keys auch in der Query
+    // (__proto__[x]=, $where=, a[$gt]= gingen durch, Body war zu).
+    const keySegs120 = k.normalize('NFKC')
+      .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+      .split(/[.\[\]]/).map((s) => s.trim().replace(/^['"]+|['"]+$/g, ''));
+    if (keySegs120.some((s) => ['__proto__', 'constructor', 'prototype',
+        '__defineGetter__', '__defineSetter__'].includes(s)))
+      return block(403, 'proto_pollution', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
+    if (keySegs120.some((s) => s.startsWith('$')))
+      return block(403, 'nosql_injection', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     const c = inspectText(k) || (k.toLowerCase() === 'token' ? null : inspectText(v));
     if (c) return block(403, c, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     if (isUrlKey(k) && v) { // 107/6173 CamelCase + protokoll-relativ wie Body
@@ -1522,7 +1595,8 @@ export async function firewallGuard(request, env, opts = {}) {
   // allein reichte nicht, wenn app.js den Guard direkt ruft).
   // Login-Behauptung bleibt CSRF-pflichtig (unauthentifiziert).
   if (mutation && !appleCallback && !neverBlock && !mainAdmin) {
-    const secFetchSite = request.headers.get('sec-fetch-site');
+    const secFetchSite = (request.headers.get('sec-fetch-site') || '')
+      .trim().toLowerCase() || null; // 120/7475 Proxy-Schreibweise
     if (secFetchSite === 'cross-site') {
       return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }

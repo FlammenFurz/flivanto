@@ -20,6 +20,25 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 120 (KI7, 7461-7470), Zielversion 2027.01.01-116
+// (Versions-/News-/Logo-Bump macht der Integrator): Seed-
+// Antwort liefert is_test_bot:true (Frontend-Vertrag, sonst
+// warf die UI den Erfolg weg und die Einmal-Passwoerter waren
+// verloren), Bot-Anzeigename bleibt beim Aendern 🤖, Support-
+// Filter kennt Alt-Schreibweisen mit Leerzeichen/Bindestrich
+// wie die Zaehler, Support-Listen mit before_id-Cursor (Admin
+// erreicht auch Meldungen jenseits der neuesten 200), Bot-
+// Loeschen raeumt Voice/Anruf/Dating/Spiel/Chat-Orphans mit,
+// kein Mail-Token an Test-Bots/.invalid (Reset/Resend bleibt
+// generisch), Seed-Meldung ehrlich nur fuer die geseedeten
+// Bots. 50 Bots echt DB/bestaetigt .invalid/Zufallspasswort
+// je Seed nur Hash+einmal Antwort, nie Dating/Anruf.
+// Snapshot 120 (KI9, 7481-7490), Ziel-Version 2027.01.01-116:
+// Dating-Match-Text-Varianten (antwort/reply/nachricht/beitrag/
+// kommentieren/schreiben/tippen/sms/txt u. a.) ehrlich voice_only
+// statt 404 (Route+Handler); Live/Spiele Text-oder-Voice bleibt,
+// Admin versteckt DB/Modus nur eigenes Konto/AUS sperrt, fremder
+// DB-Admin max Moderator unveraendert geprueft.
 // Snapshot 119 (KI7, 7361-7370), Version 2027.01.01-115:
 // Bot-Flag-Schreibweisen ('yes'/'on'/2) in chatrooms wie hier
 // (🤖 + nie Dating, SQL-Spiegel), Support-Anzeige erzwingt 🤖
@@ -352,7 +371,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-115'; // 119/7361, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-116'; // 120, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -1884,7 +1903,10 @@ async function resendVerification(env, req, body) {
     if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
     if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
   }
-  if (user && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)
+  // 120/7466: nie Mail-Token an Test-Bot/.invalid (unzustellbar,
+  // Bot-Zugang nur per Seed-Rotation durch Haupt-Admin).
+  if (user && !strictFlag(user.is_test_bot) && !/\.invalid$/i.test(email)
+      && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)
       && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'verify'))) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
   return generic;
 }
@@ -2151,7 +2173,8 @@ async function passwordResetRequest(env, req, body) {
     if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
     if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
   }
-  if (user && (verifiedAt(user) || isMainAdmin(user)) && emailConfigured(env)
+  if (user && !strictFlag(user.is_test_bot) && !/\.invalid$/i.test(email)
+      && (verifiedAt(user) || isMainAdmin(user)) && emailConfigured(env) // 120/7466
       && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'password_reset'))) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
   return generic;
 }
@@ -2211,7 +2234,11 @@ async function patchProfile(env, req, user, body) {
     const v = body.display_name.trim();
     if (!v || [...v].length > 50 || hasControlChars(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
     if (isImpersonatingName(v, user.username) && !isMainAdmin(user)) return fail(400, 'name_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
-    sets.push(`display_name=?${i++}`); vals.push(v);
+    // 120/7462: Test-Bot bleibt 🤖-erkennbar, auch nach
+    // eigenem Umbenennen (nie als echter Mensch auftreten).
+    const vBot = strictFlag(user.is_test_bot) && !v.startsWith('🤖')
+      ? [...('🤖 ' + v)].slice(0, 50).join('') : v;
+    sets.push(`display_name=?${i++}`); vals.push(vBot);
   }
   if ('bio' in body) {
     if (body.bio !== null && typeof body.bio !== 'string') return fail(400, 'invalid_bio', 'Bio: bitte Text eingeben.');
@@ -3036,7 +3063,7 @@ async function ensureWalletTables(env) {
       'idx_wallets_user_unique', 'idx_wallet_tx_user_key_unique']);
     const ddl = [];
     if (!probe.tables.has('wallets')) ddl.push({ sql:
-      'CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0,diamonds REAL NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)' });
+      'CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)' /* 120/7444 nie negativ auch frische DB, Bestand unveraendert */ });
     if (!probe.tables.has('wallet_transactions')) ddl.push({ sql:
       'CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))' });
     ddl.push(...alterMissing105(probe, 'wallets',
@@ -4575,7 +4602,7 @@ async function matchGate112(env, user, matchId) {
   } catch { /* keine blocks-Tabelle = kein Block */ }
   return { match_id: row.id, other_id: row.other_id,
     other: { id: row.other_id, username: safeAltUsername(row.other_username),
-      display_name: row.other_display_name || null, is_test_bot: false } };
+      display_name: safeDisplayName({ display_name: row.other_display_name, username: row.other_username }), is_test_bot: false } }; // 120/7429 Name nie roh
 }
 const datingUnavailable112 = () => fail(503, 'temporarily_unavailable',
   'Dating-Chat ist gerade nicht verfügbar. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.',
@@ -4596,7 +4623,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
     return fail(410, 'dating_location_only',
       'Standort gibt es nur grob im Dating (Swipe), nicht im Match-Chat oder Anruf. Es wurde nichts gespeichert oder gezeigt.',
       { reason: 'dating_location_only', retryable: false });
-  if (['text', 'message', 'messages'].includes(action) && method !== 'GET')
+  if (['text', 'message', 'messages', 'antwort', 'antworten', 'reply', 'replies', 'nachricht', 'nachrichten', 'textnachricht', 'chatnachricht', 'privatnachricht', 'direktnachricht', 'kurznachricht', 'beitrag', 'kommentieren', 'posten', 'schreiben', 'tippen', 'typing', 'tastatur', 'keyboard', 'sms', 'txt', 'texting'].includes(action) && method !== 'GET') // 120/7488 Dating-Text-Varianten ehrlich voice_only statt 404
     return fail(400, 'voice_only',
       'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.',
       { reason: 'voice_only', retryable: false });
@@ -4730,34 +4757,71 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         return fail(400, 'invalid_media',
           'Anruf-Typ bitte audio oder video. Es wurde nichts gesendet.',
           { reason: 'invalid_media', retryable: false });
-      const media = mediaBody || mediaPayload || 'audio';
+      // 120/7425-7428: Payload strikt je Signal-Art. Vorher wurde
+      // beliebiges JSON/Text bis 8 KB gespeichert und ans Match
+      // weitergegeben - ein Text-/Koordinaten-Kanal am Voice-only
+      // und Standort-Verbot vorbei (nur Objekt-Keys lat/lon wurden
+      // erkannt, Klartext "50.97,10.31" oder {note:"..."} ging durch).
+      // Jetzt nur echte WebRTC-Formen: offer/answer {sdp[,type]},
+      // ice {candidate,sdpMid,sdpMLineIndex,usernameFragment},
+      // ring/accept/decline/hangup/ended ohne Payload (nur media).
       const payloadRaw = body.payload !== undefined ? body.payload
         : (body.sdp !== undefined ? { sdp: body.sdp }
           : (body.candidate !== undefined ? { candidate: body.candidate } : null));
-      let payload = null;
-      if (payloadRaw !== null && payloadRaw !== undefined) {
-        // Koordinaten nie speichern/weitergeben, auch nicht im Payload.
-        const hasCoord = (v, depth) => depth > 6 || (v && typeof v === 'object'
-          && Object.entries(v).some(([k, val]) =>
-            /^(lat|lon|lng|latitude|longitude|coords?|coordinates|location|standort|gps)$/i.test(k)
-            || hasCoord(val, depth + 1)));
-        // 116/7064: Koordinaten auch als JSON-Text/String-Payload
-        // erkennen (vorher nur Objekt-Keys, String wurde gespeichert).
-        let coord116 = hasCoord(payloadRaw, 0);
-        if (!coord116 && isStr(payloadRaw)) {
-          try { coord116 = hasCoord(JSON.parse(payloadRaw), 0); } catch { /* kein JSON */ }
-          if (!coord116 && /"(lat|lon|lng|latitude|longitude|coords?|coordinates|location|standort|gps)"\s*:/i.test(payloadRaw))
-            coord116 = true;
-        }
-        if (coord116)
-          return fail(410, 'dating_location_only',
-            'Standort gibt es nur grob im Dating (Swipe). Das Signal wurde nicht gesendet.',
-            { reason: 'dating_location_only', retryable: false });
-        payload = isStr(payloadRaw) ? payloadRaw : JSON.stringify(payloadRaw);
-        if (!payload || payload.length > 8192)
-          return fail(400, 'invalid_signal',
-            'Anruf-Signal zu groß. Es wurde nichts gesendet.');
+      const coordText120 = (t) => /"(lat|lon|lng|latitude|longitude|coords?|coordinates|location|standort|gps)"\s*:/i.test(t)
+        || /\b(lat|lon|lng|latitude|longitude|standort|gps)\s*[:=]/i.test(t)
+        || /-?\d{1,2}\.\d{4,}\s*[,;]\s*-?\d{1,3}\.\d{4,}/.test(t);
+      let payload = null, media = mediaBody || mediaPayload || null;
+      const badSignal120 = () => fail(400, 'invalid_signal',
+        'Ungültiges Anruf-Signal. Es wurde nichts gesendet.');
+      if (['ring', 'accept', 'decline', 'hangup', 'ended'].includes(kind)) {
+        if (payloadRaw !== null && payloadRaw !== undefined
+            && !(typeof payloadRaw === 'object' && !Array.isArray(payloadRaw)
+              && Object.keys(payloadRaw).every((k) => ['media', 'call_type'].includes(k))))
+          return badSignal120();
+      } else if (kind === 'offer' || kind === 'answer') {
+        if (!payloadRaw || typeof payloadRaw !== 'object' || Array.isArray(payloadRaw)
+            || !Object.keys(payloadRaw).every((k) =>
+              ['sdp', 'type', 'media', 'call_type'].includes(k))
+            || (payloadRaw.type !== undefined && payloadRaw.type !== kind)
+            || !isStr(payloadRaw.sdp) || payloadRaw.sdp.length > 32768
+            || !/^v=0\r?\n/.test(payloadRaw.sdp)
+            || !/(^|\n)m=audio \d+ /.test(payloadRaw.sdp)
+            || coordText120(payloadRaw.sdp))
+          return badSignal120();
+        // 120/7428: media ehrlich aus aktiven m-Zeilen (Port != 0);
+        // Frontend sendet kein media, Video stand sonst als audio
+        // in der DB. Explizites media gegen SDP = ehrlich 400.
+        const sdpMedia = /(^|\n)m=video [1-9]\d* /.test(payloadRaw.sdp)
+          ? 'video' : 'audio';
+        if (media && media !== sdpMedia)
+          return fail(400, 'invalid_media',
+            'Anruf-Typ passt nicht zum Angebot. Es wurde nichts gesendet.',
+            { reason: 'invalid_media', retryable: false });
+        media = sdpMedia;
+        payload = JSON.stringify({ sdp: payloadRaw.sdp });
+      } else if (kind === 'ice') {
+        const c = payloadRaw;
+        if (!c || typeof c !== 'object' || Array.isArray(c)
+            || !Object.keys(c).every((k) => ['candidate', 'sdpMid',
+              'sdpMLineIndex', 'usernameFragment', 'media', 'call_type'].includes(k))
+            || !isStr(c.candidate) || c.candidate.length > 1024
+            || !/^candidate:[A-Za-z0-9+/=_-]+ \d+ (udp|tcp) \d+ \S+ \d+ typ (host|srflx|prflx|relay)( |$)/i.test(c.candidate)
+            || coordText120(c.candidate)
+            || (c.sdpMid !== undefined && c.sdpMid !== null
+              && !(isStr(c.sdpMid) && c.sdpMid.length <= 64))
+            || (c.sdpMLineIndex !== undefined && c.sdpMLineIndex !== null
+              && !(Number.isSafeInteger(c.sdpMLineIndex)
+                && c.sdpMLineIndex >= 0 && c.sdpMLineIndex <= 16))
+            || (c.usernameFragment !== undefined && c.usernameFragment !== null
+              && !(isStr(c.usernameFragment) && c.usernameFragment.length <= 64
+                && /^[A-Za-z0-9+/=_-]+$/.test(c.usernameFragment))))
+          return badSignal120();
+        payload = JSON.stringify({ candidate: c.candidate,
+          sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null,
+          usernameFragment: c.usernameFragment ?? null });
       }
+      if (!media) media = 'audio';
       if (!(await rateOk(env, user, `dating-call-signal:${user.id}`, 120, 60)))
         return fail(429, 'rate_limited', 'Zu viele Anruf-Signale in kurzer Zeit. Bitte kurz warten.');
       const extra = await extraNotNullCols(env, 'dating_call_signals',
@@ -4775,7 +4839,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       // (symmetrisches NAT/Firewall) scheitern.
       return json(201, { ok: true, id: r.meta?.last_row_id, match_id: matchId,
         kind, call_id: body.call_id, media,
-        media_defaulted: !(mediaBody || mediaPayload),
+        media_defaulted: !(mediaBody || mediaPayload) && !['offer','answer'].includes(kind), // 120: SDP-media ist echt, kein Default
         turn_available: false, stun_available: true,
         ice_servers: DATING_ICE_SERVERS_118,
         webrtc: datingWebrtc118() });
@@ -4915,6 +4979,15 @@ function supportView(r) {
     status: supportStatusKey(r.status) || 'unknown', /* 108/6256 */
     created_at: r.created_at, updated_at: r.updated_at || null };
 }
+// 120/7464: before_id-Cursor (nur positive Ganzzahl), sonst
+// ehrlich 400 statt still erste Seite zu zeigen.
+const supportCursor120 = (url) => {
+  const raw = url.searchParams.get('before_id');
+  if (raw === null || raw === '') return { id: null };
+  if (!/^[1-9]\d{0,15}$/.test(raw.trim())) return { error: true };
+  const id = Number(raw.trim());
+  return Number.isSafeInteger(id) ? { id } : { error: true };
+};
 async function createBugReport(env, user, body) {
   if (hasForeignField(body, ['category', 'title', 'description', 'app_version', 'platform']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es bei einer Bug-Meldung nicht. Es wurde nichts gesendet.');
@@ -5265,6 +5338,9 @@ async function seedTestBots(env, actor, body) {
     return fail(503, 'test_bots_incomplete', `Nur ${verifiedBots.length} von ${count} Test-Bots konnten in der Datenbank bestätigt werden. Bitte erneut seeden.`,
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30, verified: verifiedBots.length, count });
   const bots = specs.map((b) => ({ id: b.id, username: b.username,
+    // 120/7461: Frontend-Vertrag (profile.js) verlangt
+    // is_test_bot:true je Bot - fehlte, UI warf Erfolg weg.
+    is_test_bot: true,
     display_name: `🤖 Test-Bot ${b.n}`, email: b.email, email_verified: true,
     password: b.password, is_test_bot: true,
     bug_report_id: reportByUser.get(b.n) || null }));
@@ -5272,7 +5348,7 @@ async function seedTestBots(env, actor, body) {
   try { await audit(env, actor, 'test_bots_seed', null, { count, password_rotation: true }); } catch { /* egal */ }
   return json(200, { ok: true, test_bots: bots, verified: verifiedBots.length, count,
     password_shown_once: true, password_rotation: 'every_seed',
-    message: `${count} Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt. Die Zufallspasswörter stehen nur in dieser Antwort (sicher aufbewahren) - erneutes Seeden erzeugt neue und meldet alle Bots überall ab. Meldung steht im Support.` });
+    message: `${count} Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt. Die Zufallspasswörter stehen nur in dieser Antwort (sicher aufbewahren) - erneutes Seeden erzeugt für diese Bots neue und meldet sie überall ab. Meldung steht im Support.` });
 }
 
 // 105: Test-Bots auflisten + loeschen (nur Haupt-Admin mit
@@ -5351,18 +5427,58 @@ async function deleteTestBots(env, actor, body) {
   // 110/6461: Zwei-Spalten-Beziehungen der Bots mitloeschen, sonst
   // bleiben verwaiste Matches/Swipes/Follows/Blocks in der DB
   // (FK-Cascade greift auf D1 nicht zuverlaessig ohne PRAGMA).
-  for (const [t, a, b] of [['matches', 'user_a_id', 'user_b_id'],
-      ['swipes', 'from_user_id', 'to_user_id'],
-      ['follows', 'follower_id', 'following_id'],
-      ['follow_requests', 'requester_id', 'target_id'],
-      ['blocks', 'blocker_id', 'blocked_id']]) {
-    const probe = await schemaProbe105(env, [t]);
-    if (probe.tables.has(t)) {
-      const inList2 = ids.map((_, i) => '?' + (ids.length + i + 1)).join(',');
-      stmts.push(env.DB.prepare(
-        `DELETE FROM ${t} WHERE ${a} IN (${inList}) OR ${b} IN (${inList2})`)
-        .bind(...ids, ...ids)); // 110: Platzhalter nicht doppelt binden
+  // 120/7465: auch Voice/Anruf/Dating/Spiel/Chat/Live/Kommentar-
+  // Orphans (geloeschter Bot klingelte/kommentierte sonst als
+  // Geist weiter). Nur vorhandene Tabelle+Spalte (Probe), Raeume
+  // mit echten Mitgliedern (chat/live/game_rooms) bleiben stehen.
+  const orphan120 = [
+    ['matches', ['user_a_id', 'user_b_id']],
+    ['swipes', ['from_user_id', 'to_user_id']],
+    ['follows', ['follower_id', 'following_id']],
+    ['follow_requests', ['requester_id', 'target_id']],
+    ['blocks', ['blocker_id', 'blocked_id']],
+    ['friend_voice_messages', ['sender_id', 'receiver_id']],
+    ['chatroom_voice_messages', ['sender_id']],
+    ['dating_voice_messages', ['sender_id', 'receiver_id']],
+    ['dating_call_signals', ['sender_id', 'receiver_id']],
+    ['dating_calls', ['caller_id', 'callee_id']],
+    ['game_voice_messages', ['sender_id']],
+    ['game_room_messages', ['user_id']],
+    ['game_room_members', ['user_id']],
+    ['chat_room_members', ['user_id']],
+    ['comment_voice_messages', ['user_id']],
+    ['live_voice_messages', ['user_id']],
+    ['live_signals', ['sender_id', 'recipient_id']],
+    ['live_participants', ['user_id']],
+    ['live_guest_requests', ['user_id']],
+    ['comments', ['user_id']],
+    ['video_likes', ['user_id']], ['likes', ['user_id']],
+    ['video_reposts', ['user_id']], ['video_saves', ['user_id']],
+    ['video_shares', ['user_id']], ['feed_feedback', ['user_id']],
+    ['reports', ['reporter_id', 'reported_id', 'target_user_id']],
+    ['voice_reports', ['reporter_id', 'reported_user_id']],
+    ['email_verification_tokens', ['user_id']],
+    ['wallet_transactions', ['user_id']],
+    ['shop_purchases', ['user_id']],
+    ['user_entitlements', ['user_id']],
+    ['studio_interests', ['user_id']],
+    ['device_accounts', ['user_id']],
+  ];
+  const probe120 = await schemaProbe105(env,
+    orphan120.map(([t]) => t));
+  for (const [t, cols] of orphan120) {
+    if (!probe120.tables.has(t)) continue;
+    const have = colNames105(probe120, t);
+    const use = cols.filter((c) => have.has(c));
+    if (!use.length) continue;
+    const binds = [], parts = [];
+    for (const c of use) {
+      parts.push(`${c} IN (${ids.map((_, i) =>
+        '?' + (binds.length + i + 1)).join(',')})`);
+      binds.push(...ids);
     }
+    stmts.push(env.DB.prepare(
+      `DELETE FROM ${t} WHERE ${parts.join(' OR ')}`).bind(...binds));
   }
   let reportsDeleted = 0;
   if (body.keep_reports !== true) {
@@ -6034,17 +6150,28 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/support/bug-reports' && method === 'POST')
       return await createBugReport(env, user, body);
     if (path === '/api/support/bug-reports' && method === 'GET') {
+      const cursor120 = supportCursor120(url); // 120/7464
+      if (cursor120.error)
+        return fail(400, 'invalid_cursor', 'Ungültiger Meldungs-Cursor.');
       await ensureSupportTables(env);
-      const rows = await all(env,
-        `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
-         LEFT JOIN users u ON u.id=b.user_id WHERE b.user_id=?1
-         ORDER BY b.id DESC LIMIT 101`, user.id);
+      const rows = cursor120.id
+        ? await all(env,
+          `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
+           LEFT JOIN users u ON u.id=b.user_id WHERE b.user_id=?1 AND b.id<?2
+           ORDER BY b.id DESC LIMIT 101`, user.id, cursor120.id)
+        : await all(env,
+          `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
+           LEFT JOIN users u ON u.id=b.user_id WHERE b.user_id=?1
+           ORDER BY b.id DESC LIMIT 101`, user.id);
+      const page120 = rows.slice(0, 100);
       return json(200, { ok: true, truncated: rows.length > 100,
-        bug_reports: rows.slice(0, 100).map(supportView) });
+        next_before_id: rows.length > 100 && page120.length
+          ? page120[page120.length - 1].id : null,
+        bug_reports: page120.map(supportView) });
     }
 
     // 112/6665: Dating-Match-Chat (Voice-only) + Anruf-Signale.
-    const datingMatchRoute = /^\/api\/(?:dating\/)?matches\/(\d+)\/(voice|chat|text|message|messages|call\/signal|call\/signals|location|standort)$/.exec(path);
+    const datingMatchRoute = /^\/api\/(?:dating\/)?matches\/(\d+)\/(voice|chat|text|message|messages|antwort|antworten|reply|replies|nachricht|nachrichten|textnachricht|chatnachricht|privatnachricht|direktnachricht|kurznachricht|beitrag|kommentieren|posten|schreiben|tippen|typing|tastatur|keyboard|sms|txt|texting|call\/signal|call\/signals|location|standort)$/.exec(path); // 120/7488
     if (datingMatchRoute)
       return await datingMatch112(env, user, Number(datingMatchRoute[1]),
         datingMatchRoute[2], method, body, url, req); // 114 ETag
@@ -6127,9 +6254,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         if (categoryRaw && !category)
           return fail(400, 'invalid_category',
             'Kategorie: ' + SUPPORT_CATEGORIES.join(', ') + '.');
-        const categorySql = { bug: "lower(trim(b.category)) IN ('bug','fehler','fehlerbericht')",
-          login: "lower(trim(b.category)) IN ('login','anmeldung','konto','account','anmeldung_konto')",
-          wallet: "lower(trim(b.category)) IN ('wallet','shop','guthaben','premium','abo','zahlung','payment','wallet_shop')",
+        // 120/7463: Leerzeichen-/Bindestrich-Altformen zaehlen
+        // im Filter wie in supportCatKey/status_counts (sonst
+        // zaehlte 'Wallet Shop' mit, war aber unauffindbar).
+        const categorySql = { bug: "lower(trim(b.category)) IN ('bug','fehler','fehlerbericht','fehler bericht','fehler-bericht')",
+          login: "lower(trim(b.category)) IN ('login','anmeldung','konto','account','anmeldung_konto','anmeldung konto','anmeldung-konto')",
+          wallet: "lower(trim(b.category)) IN ('wallet','shop','guthaben','premium','abo','zahlung','payment','wallet_shop','wallet shop','wallet-shop')",
           live: "lower(trim(b.category)) IN ('live','lives')",
           chat: "lower(trim(b.category)) IN ('chat','chats','dating')",
           spiele: "lower(trim(b.category)) IN ('spiele','games','game','spiel')",
@@ -6138,11 +6268,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         /* 108/6258: Alt-Status in DB ('Open'/'pending') zaehlt
            zum kanonischen Filter, nicht unsichtbar. */
         const statusSql = { open: "lower(trim(b.status)) IN ('open','offen','new','neu')",
-          reviewing: "lower(trim(b.status)) IN ('reviewing','pending','in_progress','in-progress','in progress','in_review','in_bearbeitung','in bearbeitung','wird_geprueft','wird geprüft','in_pruefung','in prüfung','pending_review','awaiting_review')",
+          reviewing: "lower(trim(b.status)) IN ('reviewing','pending','in_progress','in-progress','in progress','in_review','in-review','in review','in_bearbeitung','in-bearbeitung','in bearbeitung','wird_geprueft','wird-geprueft','wird geprüft','wird_geprüft','in_pruefung','in-prüfung','in prüfung','in_prüfung','pending_review','pending-review','pending review','awaiting_review','awaiting-review','awaiting review')",
           fixed: "lower(trim(b.status)) IN ('fixed','done','resolved','behoben','erledigt','fertig')",
-          closed: "lower(trim(b.status)) IN ('closed','geschlossen','abgeschlossen')" }[status]; /* 110/6458 */
+          closed: "lower(trim(b.status)) IN ('closed','geschlossen','abgeschlossen')" }[status]; /* 110/6458+120/7463 */
+        const cursor120 = supportCursor120(url); // 120/7464
+        if (cursor120.error)
+          return fail(400, 'invalid_cursor', 'Ungültiger Meldungs-Cursor.');
         const where112 = [status ? statusSql : null,
-          category ? categorySql : null].filter(Boolean);
+          category ? categorySql : null,
+          cursor120.id ? `b.id < ${cursor120.id}` : null].filter(Boolean);
         const rows = await all(env,
           `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
            LEFT JOIN users u ON u.id=b.user_id
@@ -6154,9 +6288,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const statusCounts = { open: 0, reviewing: 0, fixed: 0, closed: 0, unknown: 0 };
         for (const c of countRows)
           statusCounts[supportStatusKey(c.status) || 'unknown'] += Number(c.n) || 0;
+        const page120 = rows.slice(0, 200);
         return json(200, { ok: true, truncated: rows.length > 200,
+          next_before_id: rows.length > 200 && page120.length
+            ? page120[page120.length - 1].id : null, // 120/7464
           status_counts: statusCounts,
-          bug_reports: rows.slice(0, 200).map(supportView) });
+          bug_reports: page120.map(supportView) });
       }
       const supportStatusMatch = /^\/api\/admin\/support\/bug-reports\/(\d+)\/status$/.exec(path);
       if (supportStatusMatch && method === 'POST') {
