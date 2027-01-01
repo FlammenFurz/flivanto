@@ -540,3 +540,44 @@ button.flvc-ava img{border-radius:50%}
 .flvc-match-list .flvc-inbox-row{min-height:64px}
 #flvc-match-call[aria-pressed="true"]{background:#7a1226;border-color:#e5484d;color:#fff}
 #flvc-match-call:disabled{opacity:.45;cursor:default}
+
+/* 114/6841-6850: WhatsApp-Chatliste in Flivanto-Farben.
+   Eine Liste: Einzel/Gruppen/Matches, flache Zeilen mit
+   Trennlinie, runde Avatare, Zeit rechts, gruene Ungelesen-
+   Pille, Filter-Chips, runder Mikro-Knopf wie WhatsApp. */
+.flvc-rooms{gap:0;margin-top:6px}
+.flvc-room,.flvc-wa-row{border:0;border-bottom:1px solid var(--line);
+ border-radius:0;background:transparent;padding:12px 4px;align-items:center}
+.flvc-room.openable:active,.flvc-wa-row:active{background:var(--card2)}
+.flvc-room-ava{border-radius:50%;width:52px;height:52px}
+.flvc-room-name{font-size:16.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.flvc-room-preview{margin:2px 0 0;color:var(--mut);font-size:14px;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-room-preview.unread,.flvc-inbox-preview.unread{color:var(--txt);font-weight:800}
+.flvc-room-desc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-wa-time{font-size:12px;color:var(--mut);white-space:nowrap}
+.flvc-wa-time.unread{color:var(--ok);font-weight:900}
+.flvc-unread-dot{background:var(--ok);color:#04240f}
+.flvc-inbox-side{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:0 0 auto}
+.flvc-room-actions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end}
+.flvc-rooms .flvc-subhead{margin:18px 4px 4px}
+.flvc-filter.on{background:linear-gradient(90deg,var(--pink),var(--vio))}
+.flvc-search{border-radius:999px}
+.flvc-messages{background:
+ radial-gradient(420px 240px at 85% 0,rgba(139,61,255,.14),transparent 60%),
+ radial-gradient(420px 240px at 0 100%,rgba(255,46,136,.10),transparent 60%)}
+.flvc-voice-row{display:flex;align-items:center;gap:10px;justify-content:flex-end}
+.flvc-btn.flvc-mic{width:58px;height:58px;min-width:58px;border-radius:50%;
+ font-size:25px;padding:0;display:grid;place-items:center;flex:0 0 auto;
+ box-shadow:0 6px 20px rgba(255,46,136,.45)}
+.flvc-voice-note{flex:1}
+.flvc-voice-timer{font-variant-numeric:tabular-nums;font-weight:900}
+@keyframes flvc-rec-pulse{0%{box-shadow:0 0 0 0 rgba(255,84,112,.55)}
+ 100%{box-shadow:0 0 0 16px rgba(255,84,112,0)}}
+.flvc-btn.flvc-mic.recording,.flvc-btn.flvc-mic[aria-pressed="true"]{
+ background:linear-gradient(135deg,#ff5470,#ff2e88);
+ animation:flvc-rec-pulse 1.1s ease-out infinite}
+@media (prefers-reduced-motion:reduce){
+ .flvc-btn.flvc-mic.recording{animation:none}}
+.flvc-voice-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.flvc-voice-preview audio{flex:1;min-width:150px}

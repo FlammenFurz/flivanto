@@ -1,3 +1,17 @@
+/* Snapshot 114 / KI5 (6841-6850) - Chat wie WhatsApp:
+   6841 EINE Chatliste (Einzel=Freunde, Gruppen=Raeume,
+   Matches=Postfach) neueste oben, Entdecken darunter,
+   6842 Avatar/Name/Voice-Vorschau/Zeit/Ungelesen-Badge,
+   6843 Filter Alle/Einzel/Gruppen/Matches/Ungelesen/
+   Eingeladen + Suche, 6844 Gruppe erstellen/beitreten/
+   Einladung/Anfrage, 6845 Gruppeninfo+Mitglieder (Kopf
+   antippen), 6846 Voice-only, runder Mikro-Knopf,
+   Aufnahme-Timer/Puls/Vorschau/Senden, kein Text,
+   6847 Auto-Live alle Chatarten ohne Scroll-Sprung/
+   Aufnahme-Abbruch, 6848 Freunde-einladen weg bleibt weg,
+   6849 Bots \u{1F916} erkennbar, nie Dating/Match,
+   6850 Tests, ?v=110. Backend nur gelesen, keine neuen
+   Endpunkte. */
 /* Snapshot 112 / KI5 (6641-6650) - Dating+Chat Umbau:
    6641 Dating wie WhatsApp (Matches-Modus = Chatliste wie
    Postfach, Match-Chat nur Voice, Anruf-Knopf: WebRTC nur
@@ -2155,12 +2169,15 @@
   /* Snapshot 32: Filter-Chips + klare Reihenfolge (Ungelesen/Einladung
      zuerst, dann eigene Räume, dann Rest alphabetisch). Gefiltert wird
      nur die bereits geladene echte Liste, Suche bleibt serverseitig. */
+  /* 114/6843: WhatsApp-Filter ueber der einen Chatliste. */
   var ROOM_FILTERS = [
-    ['all', 'Alle'], ['mine', 'Meine'], ['unread', '🔔 Ungelesen'],
-    ['public', '🌍 Öffentlich'], ['private', '🔒 Privat'],
+    ['all', 'Alle'], ['single', '👤 Einzel'], ['groups', '👥 Gruppen'],
+    ['matches', '💘 Matches'], ['unread', '🔔 Ungelesen'],
     ['invites', '✉️ Eingeladen']
   ];
   function roomMatchesFilter(room, filter) {
+    if (filter === 'single' || filter === 'matches') return false;
+    if (filter === 'groups') return true;
     if (filter === 'mine') return !!room.joined;
     if (filter === 'unread') {
       var u = count(room.unread_count);
@@ -2183,9 +2200,7 @@
     if (!els.filters) return;
     els.filters.replaceChildren();
     ROOM_FILTERS.forEach(function (f) {
-      var filterCount = state.rooms.filter(function (r) {
-        return roomMatchesFilter(r, f[0]);
-      }).length;
+      var filterCount = waEntries(f[0]).length; /* 114/6843 */
       var b = el('button', 'flvc-filter' + (state.filter === f[0] ? ' on' : ''),
                  f[1] + ' (' + filterCount + (state.roomsHasMore ? '+' : '') + ')');
       b.type = 'button';
@@ -2203,11 +2218,112 @@
     if (state.roomsBadgeSum == null || !delta) return;
     state.roomsBadgeSum = Math.max(0, state.roomsBadgeSum + delta);
   }
+  /* 114/6841-6842: EINE Chatliste wie WhatsApp: Gruppen
+     (Raeume), Einzel-Chats (Freunde-Voice-Threads) und Matches
+     (Postfach) gemischt, neueste Nachricht oben. Einladungen
+     zuerst (Aktion noetig), Gruppen ohne Beitritt darunter als
+     Entdecken. Nur echte Backend-Felder: Gruppen liefern
+     last_message_at/unread_count (kein Absender/keine Dauer),
+     Freunde-Threads last_at/unread_count (kein Absender),
+     Matches last_kind/last_at/unread. Nichts erfunden. */
+  function waTime(ts) {
+    var d = parseDate(ts); if (!d) return '';
+    var today = new Date(); today.setHours(0,0,0,0);
+    var that = new Date(d); that.setHours(0,0,0,0);
+    var diff = Math.round((today - that) / 86400000);
+    if (diff === 0) return timeLabel(ts);
+    if (diff === 1) return 'Gestern';
+    if (diff > 1 && diff < 7)
+      return d.toLocaleDateString('de-DE', { weekday: 'short' });
+    return d.toLocaleDateString('de-DE',
+      { day: '2-digit', month: '2-digit', year: '2-digit' });
+  }
+  function waQueryMatch(user) {
+    var q = normalizeSearchQuery(state.query).toLowerCase();
+    if (!q) return true;
+    return nameOf(user).toLowerCase().indexOf(q) !== -1 ||
+      usernameLabel(user && user.username).toLowerCase()
+        .indexOf(q) !== -1;
+  }
+  function waTs(v) { var d = parseDate(v); return d ? d.getTime() : 0; }
+  function waEntries(filter) {
+    var out = [];
+    if (filter === 'all' || filter === 'groups' ||
+        filter === 'unread' || filter === 'invites') {
+      state.rooms.forEach(function (r) {
+        if (!roomMatchesFilter(r, filter === 'all' ? 'all' : filter))
+          return;
+        var u = r.joined ? (count(r.unread_count) || 0) : 0;
+        if (filter === 'unread' && !u) return;
+        out.push({ kind: 'group', room: r, unread: u,
+          invite: !!(r.my_invite && !r.joined),
+          discover: !r.joined && !(r.my_invite && !r.joined),
+          ts: waTs(r.last_message_at || r.created_at) });
+      });
+    }
+    if (filter === 'all' || filter === 'single' ||
+        filter === 'unread') {
+      (state.friendThreads || []).forEach(function (t) {
+        if (!t || !t.user || !waQueryMatch(t.user)) return;
+        var u = count(t.unread_count) || 0;
+        if (filter === 'unread' && !u) return;
+        out.push({ kind: 'single', thread: t, unread: u,
+          ts: waTs(t.last_at) });
+      });
+    }
+    if ((filter === 'all' || filter === 'matches' ||
+        filter === 'unread') && state.inboxLoaded &&
+        Array.isArray(state.inbox)) {
+      state.inbox.forEach(function (c) {
+        /* 114/6849: Bot-Match nie in der Chatliste/Dating. */
+        if (!c || !c.user || isTestBot(c.user) ||
+            !waQueryMatch(c.user)) return;
+        var u = count(c.unread) || 0;
+        if (filter === 'unread' && !u) return;
+        out.push({ kind: 'match', conv: c, unread: u,
+          ts: waTs(c.last_at || c.matched_at) });
+      });
+    }
+    function rank(e) { return e.invite ? 0 : e.discover ? 2 : 1; }
+    out.sort(function (a, b) {
+      return rank(a) - rank(b) || b.ts - a.ts ||
+        (b.unread - a.unread);
+    });
+    return out;
+  }
+  function waFriendRow(t) {
+    var unread = count(t.unread_count) || 0;
+    var row = el('button', 'flvc-inbox-row flvc-wa-row');
+    row.type = 'button';
+    row.appendChild(avatar(t.user));
+    var main = el('div', 'flvc-inbox-main');
+    /* nameOf haengt bei Bots immer \u{1F916} Test-Bot an (6849). */
+    main.appendChild(el('div', 'flvc-inbox-name', nameOf(t.user)));
+    main.appendChild(el('div',
+      'flvc-inbox-preview' + (unread ? ' unread' : ''),
+      '🎙️ Sprachnachricht'));
+    row.appendChild(main);
+    var side = el('div', 'flvc-inbox-side');
+    side.appendChild(el('div',
+      'flvc-wa-time' + (unread ? ' unread' : ''), waTime(t.last_at)));
+    if (unread) side.appendChild(el('span', 'flvc-unread-dot',
+      unread > 99 ? '99+' : String(unread)));
+    row.appendChild(side);
+    row.setAttribute('aria-label', 'Einzel-Chat mit ' +
+      nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : ''));
+    row.addEventListener('click', function () {
+      openFriendVoice(t.user, { serverThread: true,
+        mutual: !!t.mutualConfirmed, returnTab: 'rooms' });
+    });
+    return row;
+  }
   function renderRooms() {
     var sig = liveSigOf([liveMinute(), state.filter, state.roomSort,
       state.query, state.roomsLoaded, state.roomsError,
       state.roomsHasMore, state.roomsBadgeUnknown, state.roomsBadgeSum,
-      state.rooms, blockedIdSet(), state.myId]);
+      state.rooms, blockedIdSet(), state.myId,
+      state.friendThreads, state.friendThreadsError,
+      state.inbox, state.inboxLoaded]); /* 114/6847 */
     if (liveRenderSkip('rooms', els.rooms, sig)) return;
     preserveListUi(els.listView, renderRoomsNow);
     liveRenderDone('rooms', els.rooms, sig);
@@ -2215,29 +2331,17 @@
   function renderRoomsNow() {
     els.rooms.replaceChildren();
     renderFilters();
-    var rooms = state.rooms.filter(function (r) {
-      return roomMatchesFilter(r, state.filter);
-    }).sort(function (a, b) {
-      if (state.roomSort === 'name') {
-        return str(a.name).localeCompare(str(b.name), 'de');
-      }
-      if (state.roomSort === 'members') {
-        return (count(b.member_count) || 0) - (count(a.member_count) || 0) ||
-          str(a.name).localeCompare(str(b.name), 'de');
-      }
-      if (state.roomSort === 'active') {
-        var da = parseDate(a.last_message_at || a.created_at);
-        var db = parseDate(b.last_message_at || b.created_at);
-        return (db ? db.getTime() : 0) - (da ? da.getTime() : 0) ||
-          str(a.name).localeCompare(str(b.name), 'de');
-      }
-      return roomPriority(a) - roomPriority(b) ||
-        str(a.name).localeCompare(str(b.name), 'de');
-    });
+    var entries = waEntries(state.filter); /* 114/6841 */
+    var rooms = entries.filter(function (e) {
+      return e.kind === 'group';
+    }).map(function (e) { return e.room; });
     if (els.roomCount) {
       els.roomCount.textContent = !state.roomsLoaded ? ''
-        : (rooms.length === 1 ? '1 Raum' : rooms.length + ' Räume') +
-          (state.roomsHasMore ? ' geladen – mehr verfügbar' : '');
+        : (entries.length === 1 ? '1 Chat'
+            : entries.length + ' Chats') +
+          (state.roomsHasMore &&
+            (state.filter === 'all' || state.filter === 'groups')
+            ? ' – mehr Gruppen verfügbar' : '');
     }
     /* Echte Badge: ungelesene Nachrichten + offene Einladungen.
        Nicht aus Suchergebnissen rechnen (gefilterte Teilmenge). */
@@ -2250,7 +2354,9 @@
         var u = count(r.unread_count);
         return sum + (r.joined && u != null && u > 0 ? u : 0) +
           (r.my_invite && !r.joined ? 1 : 0);
-      }, 0);
+      }, 0) + (count(state.friendUnread) || 0) +
+        (state.inboxLoaded ? (count(state.inboxUnread) || 0) : 0);
+      /* 114/6842: Chats-Badge zaehlt alle Chatarten. */
       state.roomsBadgeSum = badgeSum;
       state.roomsBadgePlus = !!state.roomsHasMore;
       /* Weitere Seiten sind nicht mitgezaehlt: '+' statt falscher
@@ -2272,52 +2378,45 @@
          Leer statt echter naechster Seite. */
       if (!state.roomsHasMore) return;
       var more = el('button', 'flvc-btn ghost flvc-load-more',
-        'Mehr Räume laden');
+        'Mehr Gruppen laden');
       more.type = 'button';
       more.addEventListener('click', function () { loadRooms(more, true); });
       els.rooms.appendChild(more);
     }
-    if (!state.roomsLoaded) {
-      els.rooms.appendChild(el('div', 'flvc-load', 'Chaträume werden geladen …'));
+    if (!state.roomsLoaded && !entries.length) {
+      els.rooms.appendChild(el('div', 'flvc-load', 'Chats werden geladen …'));
       return;
     }
-    if (state.rooms.length === 0 && state.query.trim()) {
-      var noneQ = el('div', 'flvc-empty');
-      noneQ.appendChild(el('span', 'big', '🔎'));
-      noneQ.appendChild(el('div', null, 'Kein Chatraum passt zu deiner Suche.'));
-      els.rooms.appendChild(noneQ);
-      appendLoadMore();
-      return;
-    }
-    if (state.rooms.length === 0) {
+    if (!entries.length) {
       var empty = el('div', 'flvc-empty');
-      empty.appendChild(el('span', 'big', '💬'));
-      empty.appendChild(el('div', null, 'Noch keine Chaträume – erstelle den ersten.'));
-      var b = el('button', 'flvc-btn primary', '＋ Raum erstellen');
+      empty.appendChild(el('span', 'big',
+        state.query.trim() ? '🔎' : '💬'));
+      empty.appendChild(el('div', null, state.query.trim()
+        ? 'Kein Chat passt zu deiner Suche.'
+        : state.filter === 'single'
+          ? 'Noch keine Einzel-Chats. Freunde findest du unter Kontakte – dort auf 🎙️ tippen.'
+          : state.filter === 'matches'
+            ? 'Noch keine Matches. Matches erscheinen hier automatisch als Chat.'
+            : state.filter === 'unread'
+              ? 'Alles gelesen. 🎉'
+              : 'Noch keine Chats – erstelle eine Gruppe oder schreibe einem Freund eine Sprachnachricht.'));
+      var b = el('button', 'flvc-btn primary',
+        state.filter === 'all' || state.filter === 'groups'
+          ? '＋ Gruppe erstellen' : 'Alle Chats zeigen');
       b.type = 'button';
-      b.addEventListener('click', openCreate);
+      b.addEventListener('click', function () {
+        if (state.filter === 'all' || state.filter === 'groups')
+          openCreate();
+        else { state.filter = 'all'; renderRooms(); }
+      });
       empty.appendChild(b);
       els.rooms.appendChild(empty);
-      appendLoadMore(); /* 100/5441 */
-      return;
-    }
-    if (rooms.length === 0) {
-      var none = el('div', 'flvc-empty');
-      none.appendChild(el('span', 'big', '🔎'));
-      none.appendChild(el('div', null,
-        'In dieser Auswahl ist kein Chatraum.'));
-      var all = el('button', 'flvc-btn primary', 'Alle Räume zeigen');
-      all.type = 'button';
-      all.addEventListener('click', function () {
-        state.filter = 'all'; renderRooms();
-      });
-      none.appendChild(all);
-      els.rooms.appendChild(none);
       appendLoadMore();
       return;
     }
 
     var blockedCreators = blockedIdSet();
+    var cardByRoom = Object.create(null); /* 114/6841 */
     rooms.forEach(function (room) {
       var card = el('article', 'flvc-room');
       /* Erstes Zeichen graphem-sicher (Emoji-Raumname nicht zerreißen). */
@@ -2342,6 +2441,18 @@
           (unread > 99 ? '99+' : unread) + ' neu'));
       }
       main.appendChild(title);
+      /* 114/6842: Voice-Vorschau wie WhatsApp. Backend liefert
+         fuer Gruppen keinen letzten Absender/keine Dauer –
+         ehrlich nur Art + Zeit, nichts erfunden. */
+      var waPreview = room.joined
+        ? (room.last_message_at ? '🎙️ Sprachnachricht'
+            : 'Noch keine Sprachnachricht – tippe und nimm die erste auf.')
+        : room.my_invite ? '✉️ Du bist eingeladen'
+        : room.my_join_request ? '⏳ Beitrittsanfrage läuft'
+        : '👥 Gruppe – beitreten und Sprachnachrichten hören';
+      main.appendChild(el('p', 'flvc-room-preview' +
+        ((count(room.unread_count) || 0) > 0 && room.joined
+          ? ' unread' : ''), waPreview));
       if (str(room.description).trim()) {
         main.appendChild(el('p', 'flvc-room-desc', cleanDisplayText(room.description, 200)));
       }
@@ -2459,6 +2570,14 @@
           !isTrue(room.can_send_voice)) { /* 5042: kein Doppel-Knopf */
         roomBtn('🛡️ Moderation', 'primary', function () { openRoom(room); });
       }
+      var waSide = el('div', 'flvc-inbox-side');
+      var waUnread = room.joined ? (count(room.unread_count) || 0) : 0;
+      waSide.appendChild(el('div',
+        'flvc-wa-time' + (waUnread ? ' unread' : ''),
+        waTime(room.last_message_at || room.created_at)));
+      if (waUnread) waSide.appendChild(el('span', 'flvc-unread-dot',
+        waUnread > 99 ? '99+' : String(waUnread)));
+      card.appendChild(waSide);
       card.appendChild(actions);
       if (room.joined || state.canModerateGlobal) {
         card.classList.add('openable');
@@ -2467,8 +2586,35 @@
           if (!ev.target.closest('button')) openRoom(room);
         });
       }
-      els.rooms.appendChild(card);
+      cardByRoom[String(room.id)] = card;
     });
+    /* 114/6841: gemischt anhaengen, Entdecken abgesetzt. */
+    var discoverHeadDone = false, chatHeadDone = false;
+    entries.forEach(function (e) {
+      if (e.discover && !discoverHeadDone &&
+          (state.filter === 'all' || state.filter === 'groups')) {
+        els.rooms.appendChild(sectionHead(
+          '👥 Gruppen entdecken / beitreten'));
+        discoverHeadDone = true;
+      } else if (!e.discover && !chatHeadDone && discoverHeadDone) {
+        chatHeadDone = true;
+      }
+      if (e.kind === 'group') {
+        var card = cardByRoom[String(e.room.id)];
+        if (card) els.rooms.appendChild(card);
+      } else if (e.kind === 'single') {
+        els.rooms.appendChild(waFriendRow(e.thread));
+      } else if (e.kind === 'match') {
+        els.rooms.appendChild(matchChatRow(e.conv, 'rooms'));
+      }
+    });
+    if (state.friendThreadsError &&
+        (state.filter === 'all' || state.filter === 'single')) {
+      els.rooms.appendChild(el('p', 'flvc-note',
+        'Einzel-Chats konnten nicht aktualisiert werden: ' +
+        safeUserMessage(state.friendThreadsError) +
+        ' Angezeigt wird der letzte bekannte Stand.'));
+    }
     appendLoadMore();
   }
 
@@ -4109,8 +4255,10 @@
   function performBackAction(action) {
     if (action === 'img') closeImageViewer();
     else if (action === 'sheet') closeSheets();
-    else if (action === 'friend') { closeFriendVoice(); showTab('friends'); }
-    else if (action === 'match') { closeMatch(); showTab(state.matchReturnTab === 'dating' ? 'dating' : 'inbox'); } /* 112/6641 */
+    else if (action === 'friend') { closeFriendVoice();
+      showTab(state.friendReturnTab || 'friends'); }
+    else if (action === 'match') { closeMatch(); showTab(state.matchReturnTab === 'dating' ? 'dating'
+        : state.matchReturnTab === 'rooms' ? 'rooms' : 'inbox'); } /* 112/6641 */
     else if (action === 'roomchat') { showList(); loadRooms(); }
     else if (action === 'tab') showTab('rooms');
   }
@@ -4365,6 +4513,15 @@
         row.appendChild(menu);
       }
       els.members.appendChild(row);
+    });
+  }
+  if (els.roomName && els.roomName.parentElement) {
+    els.roomName.parentElement.style.cursor = 'pointer';
+    els.roomName.parentElement.setAttribute('role', 'button');
+    els.roomName.parentElement.setAttribute('aria-label',
+      'Gruppeninfo und Mitglieder anzeigen');
+    els.roomName.parentElement.addEventListener('click', function () {
+      if (els.membersOpen) els.membersOpen.click(); /* 114/6845 */
     });
   }
   els.membersOpen.addEventListener('click', function () {
@@ -5866,7 +6023,7 @@
   }
   if (els.searchClear) els.searchClear.addEventListener('click', function () {
     els.search.value = ''; state.query = ''; syncSearchClear();
-    loadRooms(); els.search.focus();
+    renderRooms(); loadRooms(); els.search.focus(); /* 114/6843 */
   });
   els.search.addEventListener('input', function () {
     syncSearchClear();
@@ -5876,7 +6033,10 @@
       loadRooms();   /* serverseitig suchen, nicht nur die ersten 50 filtern */
     }, 300);
   });
-  els.refresh.addEventListener('click', function () { loadRooms(els.refresh); });
+  els.refresh.addEventListener('click', function () {
+    loadRooms(els.refresh); loadFriendThreads(); /* 114/6847 */
+    if (datingActive(state.datingProfile)) loadInbox();
+  });
   els.back.addEventListener('click', function () { showList(); loadRooms(); });
 
   /* Zeichenzähler im Erstellen-Formular (Snapshot 32). */
@@ -5963,18 +6123,17 @@
   function updateInboxBadge() {
     /* Ein unbekannter Teil macht die Summe unbekannt (Badge weg),
        nicht falsch exakt. */
-    if (state.activityBadgeUnknown || state.inboxBadgeUnknown) {
+    if (state.activityBadgeUnknown) {
       badgeUnknown('inbox');
       return;
     }
-    var sum = (count(state.inboxUnread) || 0) +
-      (count(state.activityUnread) || 0) +
-      (count(state.friendUnread) || 0); /* 4549 */
+    /* 114/6842: Einzel-/Match-Ungelesen zaehlt die Chats-Badge,
+       Postfach nur noch Aktivitaeten (kein Doppelzaehlen). */
+    var sum = count(state.activityUnread) || 0;
     /* Gekappte Quellen (100 Match-Chats / 30 Aktivitäten je Typ)
        koennen weitere Ungelesene verbergen: '+' statt falscher
        exakter Zahl, auch wenn die sichtbare Summe klein ist. */
-    setTabBadge('inbox', (state.inboxBadgePlus || state.activityBadgePlus ||
-      state.friendBadgePlus) ? sum + '+' : sum);
+    setTabBadge('inbox', state.activityBadgePlus ? sum + '+' : sum);
   }
   function clearMatchBadge() {
     state.inboxUnread = 0;
@@ -6010,7 +6169,9 @@
     if (name !== 'rooms') stopPolling();
     setView(name);
     window.scrollTo(0, 0);
-    if (name === 'rooms') { renderRooms(); loadRooms(); }
+    if (name === 'rooms') { renderRooms(); loadRooms();
+      loadFriendThreads(); /* 114/6841 */
+      if (datingActive(state.datingProfile)) loadInbox(); }
     if (name === 'friends') loadFriends();
     if (name === 'dating') loadDating();
     if (name === 'inbox') { loadInbox(); loadActivity(); }
@@ -8721,7 +8882,9 @@
         state.inboxBadgePlus = state.inboxRawCapped;
         state.inboxBadgeUnknown = false;
         updateInboxBadge();
+          if (state.tab === 'rooms') renderRooms(); /* 114/6847 */
         renderInbox();
+        if (state.tab === 'rooms') renderRooms(); /* 114/6847 */
       });
     }).catch(function (e) {
       if (seq !== state.inboxSeq) return;
@@ -8816,7 +8979,8 @@
     row.setAttribute('aria-label', 'Chat mit ' + nameOf(conv.user) +
       (unread ? ', ' + unread + ' ungelesen' : ''));
     row.addEventListener('click', function () {
-      state.matchReturnTab = origin === 'dating' ? 'dating' : 'inbox';
+      state.matchReturnTab = origin === 'dating' ? 'dating'
+        : origin === 'rooms' ? 'rooms' : 'inbox'; /* 114/6841 */
       openMatch(conv);
     });
     return row;
@@ -9587,11 +9751,15 @@
        Unmatch/Block/Dating-Aus. Server prüft zusätzlich. */
     if (conv.user && isTestBot(conv.user)) {
       toast('Test-Bots sind nie im Dating. Der Match-Chat ist geschlossen.');
-      if (state.matchReturnTab === 'dating') showTab('dating'); else loadInbox(); /* 112/6641 */ return;
+      if (state.matchReturnTab === 'dating') showTab('dating');
+      else if (state.matchReturnTab === 'rooms') showTab('rooms');
+      else loadInbox(); /* 112/6641 */ return;
     }
     if (conv.user && blockedIdSet()[String(conv.user.id)]) {
       toast('Diese Person ist blockiert. Der Match-Chat ist geschlossen.');
-      if (state.matchReturnTab === 'dating') showTab('dating'); else loadInbox(); /* 112/6641 */ return;
+      if (state.matchReturnTab === 'dating') showTab('dating');
+      else if (state.matchReturnTab === 'rooms') showTab('rooms');
+      else loadInbox(); /* 112/6641 */ return;
     }
     /* Snapshot 61: Frische Inbox-Zeile mit Match UND Person muss
        stimmen – eine Alt-Zeile mit gleicher Match-ID, aber anderer
@@ -9605,7 +9773,9 @@
       })[0] : null;
     if (!freshConv) {
       toast('Dieser Match-Chat ist nicht mehr verfügbar.');
-      if (state.matchReturnTab === 'dating') showTab('dating'); else loadInbox(); /* 112/6641 */ return;
+      if (state.matchReturnTab === 'dating') showTab('dating');
+      else if (state.matchReturnTab === 'rooms') showTab('rooms');
+      else loadInbox(); /* 112/6641 */ return;
     }
     conv = freshConv;
     stopVoiceRecording(true, 'match'); discardVoicePreview('match');
@@ -10206,6 +10376,8 @@
     }, 0);
     state.friendThreadsError = null;
     updateInboxBadge();
+    if (state.tab === 'rooms' && els.listView && !els.listView.hidden)
+      renderRooms(); /* 114/6847 */
   }
   function loadFriendThreads() {
     var seq = ++state.friendThreadsSeq;
@@ -10225,6 +10397,8 @@
       if (seq !== state.friendThreadsSeq) return;
       state.friendThreadsError = e.message;
       if (state.friendThreads == null) state.friendThreads = [];
+      if (state.tab === 'rooms' && els.listView && !els.listView.hidden)
+        renderRooms(); /* 114/6847 */
       /* 100/5445: Fehler auch sichtbar machen (Altstand bleibt). */
       if (state.tab === 'inbox' && els.inboxView &&
           !els.inboxView.hidden) {
@@ -10328,6 +10502,8 @@
        Aufnehmen/Senden erst nach Mutual-Bestaetigung (Freunde-
        Liste, Thread-Flag oder erfolgreicher Server-Ladevorgang,
        der Mutual serverseitig prueft). */
+    state.friendReturnTab = (opts && opts.returnTab) ||
+      (state.tab === 'rooms' ? 'rooms' : 'friends'); /* 114/6841 */
     state.friend = { serverThread: !!(opts && opts.serverThread),
       mutualConfirmed: isMutualFriend(pid) || !!(opts && opts.mutual),
       user: Object.assign({}, person, { id: pid, user_id: pid }) };
@@ -10830,14 +11006,21 @@
         ui.record.disabled = !!state.busy['voice-send'] || roomBlocked ||
           !!state.busy['admin-room-join'] || otherBusy ||
           !!(state.voicePending && !recording);
-        ui.record.textContent = recording
-          ? '⏹️ Aufnahme stoppen'
-          : state.busy['admin-room-join'] && kind === 'room'
-          ? 'Beitritt …'
+        /* 114/6846: runder Mikro-Knopf wie WhatsApp, Zustand
+           per Icon + aria-label + Puls-Klasse, Timer daneben. */
+        ui.record.textContent = recording ? '⏹️'
+          : state.busy['admin-room-join'] && kind === 'room' ? '…'
           : state.voicePending && state.voicePendingKind === kind
-          ? '🎙️ Mikrofon wird geöffnet …'
-          : otherBusy ? '🎙️ Aufnahme läuft …'
-          : '🎙️ Aufnehmen';
+          ? '⏳' : '🎙️';
+        ui.record.setAttribute('aria-label', recording
+          ? 'Aufnahme stoppen'
+          : state.voicePending && state.voicePendingKind === kind
+          ? 'Mikrofon wird geöffnet'
+          : otherBusy ? 'Aufnahme läuft in einem anderen Chat'
+          : 'Sprachnachricht aufnehmen');
+        ui.record.classList.toggle('recording', recording);
+        ui.record.setAttribute('aria-pressed',
+          recording ? 'true' : 'false');
       }
       if (ui.timer) ui.timer.hidden = !recording;
       /* 5041: Mikrofon-Pending abbrechbar statt haengender UI. */
@@ -10865,7 +11048,7 @@
           ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden – beim Aufnehmen trittst du dem Raum bei.'
           : state.room && !isTrue(state.room.joined)
           ? 'Moderations-Ansicht – nur Teilnehmer können Sprachnachrichten senden.'
-          : '🎙️ In Chaträumen geht nur Sprachnachricht – kein Text, kein Emoji, kein Bild.';
+          : '🎙️ Nur Sprachnachricht – kein Text.';
     }
   }
   function stopVoiceStream() {
@@ -11409,7 +11592,7 @@
   });
   $('flvc-friend-back').addEventListener('click', function () {
     closeFriendVoice();
-    showTab('friends');
+    showTab(state.friendReturnTab || 'friends'); /* 114/6841 */
   });
   $('flvc-friend-menu-open').addEventListener('click', function () {
     if (!state.friend || !state.friend.user) return;
@@ -11436,7 +11619,8 @@
   });
   $('flvc-match-back').addEventListener('click', function () {
     closeMatch();
-    showTab(state.matchReturnTab === 'dating' ? 'dating' : 'inbox'); /* 112/6641 */
+    showTab(state.matchReturnTab === 'dating' ? 'dating'
+        : state.matchReturnTab === 'rooms' ? 'rooms' : 'inbox'); /* 112/6641 */
   });
   if (els.matchCall) els.matchCall.addEventListener('click', function () {
     if (state.matchCall) endMatchCall(true); else startMatchCall(); /* 112/6641 */
@@ -11475,7 +11659,8 @@
                     String(state.match.match_id) === String(conv.match_id)) {
                   closeMatch(true);
                 }
-                if (wasInMatch) showTab(state.matchReturnTab === 'dating' ? 'dating' : 'inbox'); else loadInbox(); /* 112/6641 */
+                if (wasInMatch) showTab(state.matchReturnTab === 'dating' ? 'dating'
+        : state.matchReturnTab === 'rooms' ? 'rooms' : 'inbox'); else loadInbox(); /* 112/6641 */
               });
           });
       }));
@@ -11617,7 +11802,7 @@
           syncedBlocked[String(state.friend.user.id)]) {
         var friendWasOpen = els.friendView && !els.friendView.hidden;
         closeFriendVoice();
-        if (friendWasOpen) showTab('friends');
+        if (friendWasOpen) showTab(state.friendReturnTab || 'friends');
       }
     }).catch(function () {
       /* Blockliste nicht ladbar: mit lokalem Stand weiterzählen. */
@@ -11669,7 +11854,13 @@
       var matchReadSeqAtBadges = state.matchReadSeq;
       loadDatingProfile().then(function (p) {
         if (!fresh() || inboxSeq !== state.inboxSeq) return;
-        if (!datingActive(p)) { clearMatchBadge(); return; }
+        if (!datingActive(p)) {
+          clearMatchBadge();
+          if (state.inboxLoaded) { state.inbox = null;
+            state.inboxLoaded = false; }
+          if (state.tab === 'rooms') renderRooms(); /* 114/6849 */
+          return;
+        }
         return apiGetShared('/inbox').then(function (data) {
           if (!fresh() || inboxSeq !== state.inboxSeq) return;
           if (!Array.isArray(data.conversations)) {
@@ -11682,6 +11873,28 @@
             loadBadges();
             return;
           }
+          /* 114/6841: gleiche Bereinigung wie loadInbox, damit
+             Matches in der Chatliste stehen (Bots nie, 6849). */
+          var seenM = Object.create(null), seenU = Object.create(null);
+          state.inbox = data.conversations.map(function (c) {
+            var ids = inboxConvIds(c);
+            if (!ids) return null;
+            return Object.assign({}, c, { match_id: ids.matchId,
+              user: Object.assign({}, ids.user, { id: ids.userId }) });
+          }).filter(function (c) {
+            if (!c || blockedIdSet()[String(c.user.id)] ||
+                isTestBot(c.user) ||
+                (c.user.age != null && strictAge(c.user.age) == null) ||
+                (state.myId != null &&
+                  String(c.user.id) === String(state.myId)) ||
+                seenM[String(c.match_id)] || seenU[String(c.user.id)])
+              return false;
+            seenM[String(c.match_id)] = true;
+            seenU[String(c.user.id)] = true;
+            c.unread = count(c.unread) || 0;
+            return true;
+          });
+          state.inboxLoaded = true;
           state.inboxUnread = inboxUnreadTotal(data);
           /* Snapshot 74 (2858): wie loadInbox Server-truncated. */
           state.inboxRawCapped = typeof data.truncated === 'boolean'
@@ -11735,8 +11948,14 @@
     try {
       if (!busyUi && !scrolling) {
         if (state.tab === 'rooms' && els.listView &&
-            !els.listView.hidden && state.roomsOffset <= 100) {
-          jobs.push(loadRooms());
+            !els.listView.hidden) {
+          /* 114/6847: quasi live alle Chatarten; Aufnahme/
+             Vorschau/Scroll sperren oben (busyUi/scrolling),
+             liveSig+preserveListUi verhindern Scroll-Sprung. */
+          if (state.roomsOffset <= 100) jobs.push(loadRooms());
+          jobs.push(loadFriendThreads());
+          if (datingActive(state.datingProfile))
+            jobs.push(loadInbox());
         } else if (state.tab === 'friends' && els.friendsView &&
             !els.friendsView.hidden) {
           jobs.push(loadFriends());
@@ -11793,5 +12012,6 @@
   setView('rooms');
   renderRooms();          // zeigt ehrlich „werden geladen …“
   loadRooms();
+  loadFriendThreads();    /* 114/6841 Einzel-Chats in der Liste */
   loadBadges();           // echte Zähler: Follow-Anfragen + Match-Postfach
 })();
