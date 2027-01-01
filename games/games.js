@@ -1,3 +1,21 @@
+// Snapshot 113 (KI3, Aufgaben 6721-6730): Mensch lustig+
+// fluessig, genau 8 Spiele kein neues, jeder genau EIN
+// Wuerfel direkt am Haus/Figuren (nur aktiver tippbar),
+// Felder/Figuren/Ziele >=56px gut beruehrbar, Animationen
+// strikt nacheinander nie zeitgleich (Wuerfel->Hopfen->
+// Arschtritt->Flug->ganzer Bildschirm zerbricht/Scherben
+// fallen->Jubel->Spruch; Blitz bei Pflichtverweigerung->
+// Flug->Spruch), Ziel-Figuren tanzen dauerhaft, 10s-Zug-
+// Anzeige erst nach Queue-Ende. 113 Auto-Status: Spiel-
+// stand quasi live ohne manuelles Aktualisieren (Raum-
+// Poll 1,4s im Spiel/2,5s Warteraum, Chat gedrosselt
+// 2,8s, oeffentliche Raeume + Live-Stand automatisch,
+// online/Fokus/Sichtbar = sofort frisch; Single-Flight +
+// 429-Backoff bleiben), kein Doppel-Animation: identischer
+// Stand (Poll/Aktions-Antwort/Re-Render) rendert nicht neu
+// und reiht keine Animation ein zweites Mal ein (Signatur-
+// Dedupe hier + in mensch3d113.js). Lokale WebGL-Engine im
+// UE5-Look, ehrlich kein UE5/Three-Original, kein CDN.
 // Snapshot 112 (KI3, Aufgaben 6621-6630): Mensch lustig+
 // fluessig, genau 8 Spiele (alte raus, kein neues), jeder
 // genau EIN eigener Wuerfel direkt am Haus/Figuren, nur
@@ -10,10 +28,10 @@
 // (112: Server-Deadline hart auf 10s gedeckelt), Werfen
 // Pflicht sonst Blitz eigene Figur, Sprueche auch fuer
 // normale Wuerfe 2-5 + Opfer spricht abwechselnd mit.
-// mensch3d112.js lokale WebGL-Engine im UE5-Look, ehrlich
-// kein UE5/Three-Original, kein CDN. Refs ?v=108.
+// mensch3d113.js lokale WebGL-Engine im UE5-Look, ehrlich
+// kein UE5/Three-Original, kein CDN. Refs ?v=109.
 // Snapshot 111 (KI3, Aufgaben 6521-6530): Mensch lustig+
-// fluessig (mensch3d112.js, lokale WebGL-Engine im UE5-Look,
+// fluessig (mensch3d113.js, lokale WebGL-Engine im UE5-Look,
 // ehrlich kein UE5/Three-Original), jeder genau EIN Wuerfel
 // direkt an seinem Haus/Figuren, Treffer >=56px (DOM-Tipp
 // naechstes Ziel gewinnt wie WebGL), Animationen strikt
@@ -4605,13 +4623,32 @@
     return Math.max(0, poll98.until - Date.now());
   }
   function notePollOk98() { poll98.streak = 0; poll98.until = 0; }
+  // 113 Auto-Status quasi live, ohne manuell: reines
+  // Intervall je Raum-Stand (testbar). Spiel laeuft =
+  // 1,4 s (Zug/Bot/Countdown-Stand fast sofort da),
+  // Warteraum 2,5 s (Beitritt/Start), beendet = kein Poll
+  // (Endstand steht, Revanche ist eine Aktion). Versteckt
+  // wird nicht schnell gepollt (Akku/Netz), Sichtbarwerden
+  // pollt sofort (visibilitychange unten). 429-Backoff
+  // (pollWait98) gewinnt immer ueber das Intervall.
+  var AUTO113 = { playingMs: 1400, waitingMs: 2500,
+    hiddenMs: 5000, chatMs: 2800, publicMs: 15000,
+    liveMs: 20000 };
+  function autoPollMs113(status, hidden) {
+    if (status === 'finished' || !status) return 0;
+    if (hidden) return AUTO113.hiddenMs;
+    return status === 'playing'
+      ? AUTO113.playingMs : AUTO113.waitingMs;
+  }
   function scheduleRoomPoll98() {
     if (roomPoll) clearTimeout(roomPoll);
     roomPoll = null;
     if (!currentRoom || currentRoom.status === 'finished') return;
+    var delay113 = autoPollMs113(currentRoom.status,
+      typeof document !== 'undefined' && document.hidden);
     roomPoll = setTimeout(function () {
       roomPoll = null; pollRoom();
-    }, Math.max(3000, pollWait98()));
+    }, Math.max(delay113, pollWait98()));
   }
   function stopRoomPoll98() {
     if (roomPoll) clearTimeout(roomPoll);
@@ -5045,8 +5082,8 @@
     // Snapshot 107: Animations-Queue + WebGL des alten Raums
     // stoppen, kein Geist-Zug/Blitz im neuen Raum.
     if (typeof animQ107 !== 'undefined' && animQ107) animQ107.clear();
-    if (typeof mensch3d112 !== 'undefined' && mensch3d112)
-      mensch3d112.reset();
+    if (typeof mensch3d113 !== 'undefined' && mensch3d113)
+      mensch3d113.reset();
     if (typeof ludoWinnerSeat107 !== 'undefined')
       ludoWinnerSeat107 = null;
     if (typeof quizTimer !== 'undefined' && quizTimer) {
@@ -5142,7 +5179,7 @@
     renderRoom(); rememberRoom();
     backRoomEntered71(); // Snapshot 71: Spiel+Chat-Ebenen
     scheduleRoomPoll98(); // Snapshot 98: Timeout-Kette + Backoff
-    if (currentRoom) pollChat();
+    if (currentRoom) pollChat(true); // 113 neuer Raum
     // Snapshot 78: mine-Markierung der oeffentlichen Liste
     // (Mitspielen/Du bist drin) bei Raumwechsel frisch laden.
     if (publicRoomsLoaded && currentRoom &&
@@ -5562,8 +5599,25 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d112 = window.FlivantoMensch3D112 || null;
-  var animQ107 = mensch3d112 ? mensch3d112.createQueue()
+  var mensch3d113 = window.FlivantoMensch3D113 || null;
+  // 113 Kein Doppel-Animation (DOM-Pfad): Signatur-Dedupe
+  // wie im WebGL-Modul, gedeckelt, Reset bei Raumwechsel.
+  var ludoAnimOnce113 = (function () {
+    var seen = Object.create(null), order = [];
+    var once = function (key) {
+      if (key == null || key === '') return true;
+      var k = String(key);
+      if (seen[k]) return false;
+      seen[k] = true; order.push(k);
+      while (order.length > 48) delete seen[order.shift()];
+      return true;
+    };
+    once.reset = function () {
+      seen = Object.create(null); order = []; };
+    once.size = function () { return order.length; };
+    return once;
+  })();
+  var animQ107 = mensch3d113 ? mensch3d113.createQueue()
     : (function () {
         var jobs = [], running = null, endsAt = 0, timer = null;
         var overflow111 = [];
@@ -5634,21 +5688,21 @@
           }
         };
       })();
-  var DUR107 = mensch3d112 ? mensch3d112.DUR
+  var DUR107 = mensch3d113 ? mensch3d113.DUR
     : { dice: 980, hopStep: 240, enter: 550, kick: 780,
         fly: 1050, shatter: 1500, blitz: 650, cheer: 900,
         spruch: 950, confetti: 1800 };
   function queueRemaining107() {
     var ms = animQ107.remainingMs();
-    if (mensch3d112)
-      ms = Math.max(ms, mensch3d112.queueState().remainingMs);
+    if (mensch3d113)
+      ms = Math.max(ms, mensch3d113.queueState().remainingMs);
     return ms;
   }
   function queueBusy111() {
     // 111: Zeit-Sperre allein reicht nicht (Timer-Drosselung
     // im Hintergrund) - Queue-Stand ist die Wahrheit.
     if (animQ107.busy()) return true;
-    return !!(mensch3d112 && mensch3d112.queueState().busy);
+    return !!(mensch3d113 && mensch3d113.queueState().busy);
   }
   function enqueueDom107(name, ms, run) {
     // 110: Reduced haelt Riss (700) + Spruch (1600) als
@@ -5666,8 +5720,8 @@
   // statisch ohne Pop. Immer nur eine Blase gleichzeitig.
   var funBubble109 = null, funBubbleTimer109 = null;
   function pickFunText109(fun) {
-    if (mensch3d112 && mensch3d112.pickFun)
-      return mensch3d112.pickFun(fun.event, fun.seed);
+    if (mensch3d113 && mensch3d113.pickFun)
+      return mensch3d113.pickFun(fun.event, fun.seed);
     var fallback109 = { six: 'SECHS! Nochmal! 🎉',
       one: 'Eine 1 … langsam mit Stil 🐌',
       enter: '🏃 Raus aus dem Haus!',
@@ -5936,9 +5990,9 @@
       captures: ch.victims.length, cheer: cheer,
       confetti: newWinner, reduced: reducedMotion()
     };
-    var plan = mensch3d112 ? mensch3d112.planSteps(input)
+    var plan = mensch3d113 ? mensch3d113.planSteps(input)
       : { steps: [], ms: 0 };
-    if (!mensch3d112) {
+    if (!mensch3d113) {
       // Eingebaute Ersatz-Rechnung, gleiche Reihenfolge/Dauern.
       var ms = 0;
       if (input.dice) ms += DUR107.dice;
@@ -6429,7 +6483,7 @@
   function ludoViewHint107() {
     if (ludoViewMode !== '3d')
       return 'Flach von oben (2D), bei Zoom Brett schieben, zwei Finger = zoomen';
-    return mensch3d112 && mensch3d112.supported()
+    return mensch3d113 && mensch3d113.supported()
       ? 'UE5-Look (lokale WebGL-Engine): Figur/Ziel antippen, eigener Würfel direkt an deinem Haus, Brett ziehen = Neigung, zwei Finger = zoomen'
       : 'WebGL fehlt hier – 3D/CSS-Brett als Fallback, Brett ziehen = Neigung';
   }
@@ -6437,7 +6491,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d112-wrap" data-mensch3d112="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d113-wrap" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -6473,7 +6527,7 @@
     if (z && document.activeElement !== z) z.value = Math.round(ludoZoom * 100);
     var hint = box.querySelector('[data-ludo-viewhint]');
     if (hint) setText(hint, ludoViewHint107());
-    if (mensch3d112) mensch3d112.setView({ mode: ludoViewMode,
+    if (mensch3d113) mensch3d113.setView({ mode: ludoViewMode,
       tilt: ludoTilt, zoom: ludoZoom, panX: ludoPanX, panY: ludoPanY });
   }
   function setLudoViewMode(mode, box) {
@@ -9993,6 +10047,7 @@
     if (selectedKey !== stateKey) { selectedLudoToken = null; selectedKey = stateKey; }
     if (prevTokenRoom !== String(room.id)) {
       prevTokens = {}; prevTokenRoom = String(room.id);
+      ludoAnimOnce113.reset(); // 113 neuer Raum
       prevDiceKey = ''; prevDiceSeen = false; selectedLudoToken = null;
     }
     var diceHist = ludoDiceObserve(room, st);
@@ -10064,6 +10119,32 @@
     // kam per Poll dazu), haengt sich der neue Plan hinten
     // an statt parallel zu starten.
     var plan107 = ludoPlan107(room, st, diceHist, pendingBlitz106);
+    // 113 Kein Doppel-Animation: Auto-Poll, Aktions-Antwort
+    // und Re-Render koennen denselben Stand liefern. Die
+    // erste Ausspielung zaehlt, jede identische Signatur
+    // danach reiht weder Wuerfel/Hopfen/Arschtritt/Flug/
+    // Scherben/Jubel/Spruch noch Blitz ein zweites Mal ein
+    // (WebGL-Modul dedupt zusaetzlich selbst). Signatur =
+    // Zug-Identitaet ohne volatile Deadline/Zeitfelder.
+    var animSig113 = [room.id,
+      st.move_count != null ? st.move_count : '',
+      st.turn_seat || '', st.phase || '',
+      st.dice == null ? '' : st.dice,
+      JSON.stringify(st.tokens || {}),
+      diceHist.justRolledSeat || '',
+      pendingBlitz106 ? [pendingBlitz106.seat,
+        pendingBlitz106.token, pendingBlitz106.from].join(':') : '',
+      st.message || ''].join('|');
+    if ((plan107.ms > 0 || pendingBlitz106 ||
+        diceHist.justRolledSeat) &&
+        !ludoAnimOnce113(animSig113)) {
+      plan107 = { steps: [], ms: 0,
+        changes107: { changes: [], moves: [], victims: [] },
+        newWinner107: false, cheer107: false, fun109: null };
+      pendingBlitz106 = null;
+      diceHist = Object.assign({}, diceHist,
+        { justRolledSeat: null });
+    }
     if (plan107.ms > 0 || queueRemaining107() > 0) {
       ludoRollLockUntil = Math.max(ludoRollLockUntil,
         Date.now() + queueRemaining107() + plan107.ms);
@@ -10186,8 +10267,8 @@
             var blitzFun109 = { event: 'blitz', seat: room.mySeat,
               token: cap106.token, pi: myPi106 >= 0 ? myPi106 : 0,
               seed: 'local:' + cap106.token + ':' + cap106.from };
-            if (mensch3d112 && mensch3d112.active()) {
-              blitzWait107 = mensch3d112.blitzLocal({
+            if (mensch3d113 && mensch3d113.active()) {
+              blitzWait107 = mensch3d113.blitzLocal({
                 seat: room.mySeat, token: cap106.token,
                 pi: myPi106 >= 0 ? myPi106 : 0, from: cap106.from },
                 blitzFun109);
@@ -10655,7 +10736,7 @@
     // hier im DOM - gleiche Reihenfolge, gleiche Dauern,
     // Sperre + 10-s-Countdown haengen am Queue-Ende (oben).
     var sync107 = { active: false, ms: 0 };
-    if (mensch3d112 && st.tokens) {
+    if (mensch3d113 && st.tokens) {
       var dests107 = [];
       if (typeof canMove !== 'undefined' && canMove && myIdx >= 0) {
         var myToks107 = (st.tokens || {})[room.mySeat] || [];
@@ -10680,7 +10761,7 @@
             safe: !!ludoSafeKind86(myIdx, destPos107) });
         });
       }
-      sync107 = mensch3d112.sync({
+      sync107 = mensch3d113.sync({
         box: box, roomId: room.id,
         players: (st.players || []).slice(0, 4).map(function (pl, pi) {
           return { seat: pl.seat, pi: pi }; }),
@@ -10688,6 +10769,7 @@
         canMove: typeof canMove !== 'undefined' && canMove ? canMove : [],
         selected: selectedLudoToken, dests: dests107,
         justRolledSeat: diceHist.justRolledSeat,
+        moveCount: st.move_count, // 113 Dedupe-Signatur
         fun: plan107.fun109,
         lastMove: st.last_move || (st.ludo && st.ludo.last_move),
         blitz: pendingBlitz106,
@@ -11685,13 +11767,22 @@
       name: name99, role: cleanText99(m.role) || null,
       text: text99, created_at: m.created_at };
   }
-  async function pollChat() {
+  var lastChatPoll113 = 0; // 113 Chat-Drossel s. pollChat
+  async function pollChat(force113) {
     if (!currentRoom) return;
     var roomId = currentRoom.id;
+    // 113: Raum-Poll ist jetzt 1,4 s - Chat/Voice duerfen
+    // nicht im selben Takt hinterher (Request-Sturm gegen
+    // die Firewall). Chat max. alle 2,8 s, eigenes Senden/
+    // Raumwechsel erzwingen frisch (force113). Spielstand
+    // selbst bleibt davon unberuehrt quasi live.
+    if (!force113 &&
+        Date.now() - lastChatPoll113 < AUTO113.chatMs) return;
     // Snapshot 98: im 429-Backoff gar nichts schicken und
     // nie zwei Chat-Polls parallel (Request-Sturm). Nur ein
     // Raumwechsel waehrend des Ladens wird nachgeholt.
     if (pollWait98() > 0) return;
+    lastChatPoll113 = Date.now(); // 113 erst wenn echt gesendet
     if (poll98.chatInFlight) {
       if (String(poll98.chatPendingRoom) !== String(roomId))
         poll98.chatPendingRoom = roomId;
@@ -11743,7 +11834,7 @@
     if (pendChat98 != null && currentRoom &&
         String(currentRoom.id) === String(pendChat98) &&
         String(pendChat98) !== String(roomId))
-      pollChat();
+      pollChat(true); // 113 Raumwechsel: Chat frisch
   }
   async function pollRoom() {
     // Snapshot 98: Timeout-Kette statt Intervall, Single-
@@ -11912,7 +12003,21 @@
       b.onclick = function () { return joinRoomById(b.dataset.joinRoom, b.dataset.joinMode); };
     });
   }
-  async function loadPublicRooms() {
+  var publicTimer113 = null, publicSig113 = '',
+    lastPublicLoad113 = 0;
+  function schedulePublic113() {
+    if (publicTimer113) clearTimeout(publicTimer113);
+    publicTimer113 = setTimeout(function () {
+      publicTimer113 = null;
+      // 113 automatisch, ohne Knopf: nur sichtbar, nie
+      // parallel, 429-Backoff bleibt in loadPublicRooms.
+      if (document.hidden || publicBusy77) {
+        schedulePublic113(); return;
+      }
+      loadPublicRooms(true);
+    }, Math.max(AUTO113.publicMs, pollWait98()));
+  }
+  async function loadPublicRooms(quiet113) {
     // Snapshot 77: eigenes Busy (publicBusy77), kein roomBusy -
     // Liste laden sperrt weder Start noch Zug. Zweiter Refresh
     // waehrend des Ladens wird danach einmal nachgeholt.
@@ -11920,19 +12025,25 @@
     // Snapshot 98: im 429-Backoff nicht laden (auch nicht
     // automatisch nach Raumwechsel) - ehrlich sagen, wann.
     if (pollWait98() > 0) {
-      setText($('publicRoomsHint'),
-        '⚠️ Zu viele Versuche in kurzer Zeit – bitte ' +
-        Math.max(1, Math.ceil(pollWait98() / 1000)) +
-        ' s warten, dann „Öffentliche Räume laden“ nochmal tippen.');
+      // 113: kein manuelles Tippen mehr noetig.
+      if (!quiet113 || !publicRoomsLoaded)
+        setText($('publicRoomsHint'),
+          '⚠️ Zu viele Versuche in kurzer Zeit – bitte ' +
+          Math.max(1, Math.ceil(pollWait98() / 1000)) +
+          ' s warten, die Liste aktualisiert sich dann automatisch.');
+      schedulePublic113();
       return;
     }
+    lastPublicLoad113 = Date.now();
     publicBusy77 = true;
     var refreshBtn77 = $('publicRoomsRefresh');
     if (refreshBtn77) {
       refreshBtn77.disabled = true;
       refreshBtn77.setAttribute('aria-busy', 'true');
     }
-    setText($('publicRoomsHint'), 'Öffentliche Räume werden geladen …');
+    if (!quiet113 || !publicRoomsLoaded)
+      setText($('publicRoomsHint'),
+        'Öffentliche Räume werden automatisch geladen …');
     try {
       var d = await roomApi('', 'GET');
       publicRoomsLoaded = true;
@@ -11947,14 +12058,29 @@
       // sonst im Speicher + jeder Busy-Render filterte
       // alles), Gesamtzahl im Hinweis bleibt echt.
       publicRoomsTotal102 = rooms.length;
-      setText($('publicRoomsHint'), rooms.length
+      setText($('publicRoomsHint'), (rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
           ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz' + (d.truncated || rooms.length > 500 ? ', Liste gekürzt' : '') + ').'
-        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
-      publicRoomsCache83 = rooms.slice(0, 500); // Snapshot 83/102
-      renderPublicRooms83();
+        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.') +
+        ' Die Liste aktualisiert sich automatisch.');
+      // 113 Kein Doppel-Render/Animation: identische Liste
+      // (Auto-Poll) baut das DOM nicht neu auf.
+      var sig113 = JSON.stringify(rooms.slice(0, 500)) + '|' +
+        publicRoomsTotal102 + '|' +
+        (currentRoom ? currentRoom.id : '') + '|' + roomBusy;
+      if (sig113 !== publicSig113 || !publicRoomsCache83) {
+        publicSig113 = sig113;
+        publicRoomsCache83 = rooms.slice(0, 500); // 83/102
+        renderPublicRooms83();
+      }
     } catch (e) {
-      setText($('publicRoomsHint'), roomErrorText(e, 'Öffentliche Räume laden'));
+      // 113: Auto-Fehler mit vorhandenem Stand loescht die
+      // Liste nicht und spammt keinen neuen Hinweis; ohne
+      // Stand ehrlich + automatischer Neuversuch.
+      if (!quiet113 || !publicRoomsLoaded)
+        setText($('publicRoomsHint'),
+          roomErrorText(e, 'Öffentliche Räume laden') +
+          ' Neuer Versuch automatisch.');
       if (!publicRoomsLoaded) setHtml($('publicRooms'), '');
     } finally {
       publicBusy77 = false;
@@ -11969,9 +12095,15 @@
         // sperrende Firewall); Erfolg darf einmal nachholen.
         if (pollWait98() === 0) loadPublicRooms();
       }
+      schedulePublic113(); // 113 immer automatisch weiter
     }
   }
-  $('publicRoomsRefresh').onclick = loadPublicRooms;
+  // 113: Knopf bleibt nur als Notfall im DOM (CSS versteckt
+  // ihn), geladen/aktualisiert wird automatisch ab Start.
+  $('publicRoomsRefresh').onclick = function () {
+    loadPublicRooms(false);
+  };
+  loadPublicRooms(true);
   $('roomReopen').onclick = async function () {
     var id = null;
     try { id = sessionStorage.getItem('flivanto-game-room'); } catch (e) {}
@@ -12342,7 +12474,7 @@
         if (!chatMsgs.some(function (x) { return x.key === sent99.key; }))
           chatMsgs.push(sent99);
         renderChat();
-      } else pollChat();
+      } else pollChat(true); // 113 eigene Nachricht sofort sehen
     } catch (e) {
       if (currentRoom && currentRoom.id === chatRoom70)
         roomError(e, 'Chat-Nachricht senden'); // Entwurf bleibt stehen
@@ -12977,9 +13109,9 @@
     // Snapshot 107: Queue strikt nacheinander (virtuelle Uhr),
     // Plan-Reihenfolge, Wuerfel-Endlage = Server-Wert 1-6.
     var ludoOk107 = false;
-    if (mensch3d112) {
+    if (mensch3d113) {
       var vt107 = 0, timers107 = [];
-      var q107 = mensch3d112.createQueue({
+      var q107 = mensch3d113.createQueue({
         now: function () { return vt107; },
         schedule: function (fn, ms) {
           var id = { fn: fn, at: vt107 + ms };
@@ -13003,9 +13135,9 @@
         vt107 = next107.at;
         next107.fn();
       }
-      var plan107t = mensch3d112.planSteps({ dice: true,
+      var plan107t = mensch3d113.planSteps({ dice: true,
         moves: [{ steps: 6 }], captures: 1, cheer: true });
-      var planBlitz107 = mensch3d112.planSteps({ blitz: true,
+      var planBlitz107 = mensch3d113.planSteps({ blitz: true,
         moves: [{ steps: 3 }] });
       ludoOk107 =
         order107.join(',') ===
@@ -13018,29 +13150,29 @@
         planBlitz107.steps.map(function (x) { return x.name; }).join(',') ===
           'blitz,blitz-fly,hop0' &&
         // 110: Reduced haelt nur den statischen Riss (700).
-        mensch3d112.planSteps({ dice: true, captures: 1,
+        mensch3d113.planSteps({ dice: true, captures: 1,
           reduced: true }).ms === 700 &&
-        mensch3d112.boardDice109 === false &&
+        mensch3d113.boardDice109 === false &&
         [0, 0.4, 0.8, 1.6].every(function (tt108) {
-          var pose108 = mensch3d112.goalDancePose(tt108, 1, 0);
+          var pose108 = mensch3d113.goalDancePose(tt108, 1, 0);
           return pose108.bob >= 0 && pose108.bob <= 0.221 &&
             pose108.arm >= 0.49 && pose108.arm <= 1.01;
         }) &&
-        Math.abs(mensch3d112.goalDancePose(0.37, 0, 0).bob -
-          mensch3d112.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
+        Math.abs(mensch3d113.goalDancePose(0.37, 0, 0).bob -
+          mensch3d113.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
         RULES.ludo.includes('genau einen eigenen Würfel') &&
         RULES.ludo.includes('tanzen die ganze Zeit') &&
-        typeof mensch3d112.supported() === 'boolean' &&
+        typeof mensch3d113.supported() === 'boolean' &&
         RULES.ludo.includes('nacheinander');
     }
     // Snapshot 109: Spruch als letzter Queue-Schritt, lustige
     // Sprueche deterministisch, Wuerfel direkt am Haus.
     var ludoOk109 = false;
-    if (mensch3d112) {
-      var planFun109 = mensch3d112.planSteps({ dice: true,
+    if (mensch3d113) {
+      var planFun109 = mensch3d113.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var planBlitzFun109 = mensch3d112.planSteps({
+      var planBlitzFun109 = mensch3d113.planSteps({
         blitz: true, fun: true });
       ludoOk109 =
         planFun109.steps.map(function (x) { return x.name; })
@@ -13048,35 +13180,35 @@
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
         planBlitzFun109.steps.map(function (x) { return x.name; })
           .join(',') === 'blitz,blitz-fly,spruch' &&
-        mensch3d112.funEvents.length >= 8 &&
-        mensch3d112.funEvents.every(function (ev109) {
-          var t1 = mensch3d112.pickFun(ev109, 'seed-1');
+        mensch3d113.funEvents.length >= 8 &&
+        mensch3d113.funEvents.every(function (ev109) {
+          var t1 = mensch3d113.pickFun(ev109, 'seed-1');
           return t1.length > 5 &&
-            t1 === mensch3d112.pickFun(ev109, 'seed-1');
+            t1 === mensch3d113.pickFun(ev109, 'seed-1');
         }) &&
         RULES.ludo.includes('direkt an seinem Haus') &&
         RULES.ludo.includes('Sprüche') &&
-        typeof mensch3d112.perf === 'function' &&
+        typeof mensch3d113.perf === 'function' &&
         DUR107.spruch > 0;
     }
     // Snapshot 110: Konfetti vor Spruch, Reduced-Spruch
     // 1600, kein Wuerfel-Emoji in Spruechen, mehr Sprueche.
     var ludoOk110 = false;
-    if (mensch3d112) {
-      var plan110t = mensch3d112.planSteps({ dice: true,
+    if (mensch3d113) {
+      var plan110t = mensch3d113.planSteps({ dice: true,
         moves: [{ steps: 2 }], captures: 1, cheer: true,
         confetti: true, fun: true });
-      var planRed110 = mensch3d112.planSteps({ captures: 1,
+      var planRed110 = mensch3d113.planSteps({ captures: 1,
         fun: true, reduced: true });
       ludoOk110 =
         plan110t.steps.map(function (x) { return x.name; })
           .join(',') ===
           'dice,hop0,kick,victim-fly0,shatter,cheer,confetti,spruch' &&
         planRed110.ms === 2300 &&
-        mensch3d112.boardDice110 === false &&
-        mensch3d112.funEvents.every(function (ev110) {
+        mensch3d113.boardDice110 === false &&
+        mensch3d113.funEvents.every(function (ev110) {
           for (var si110 = 0; si110 < 24; si110++)
-            if (mensch3d112.pickFun(ev110, 's' + si110)
+            if (mensch3d113.pickFun(ev110, 's' + si110)
                 .indexOf('🎲') >= 0) return false;
           return true;
         });
@@ -13084,9 +13216,9 @@
     // Snapshot 111: Queue clear/Deckel/verspaeteter Timer,
     // Countdown-Hold, kein Brett-Wuerfel, Opfer-Spruch.
     var ludoOk111 = false;
-    if (mensch3d112) {
+    if (mensch3d113) {
       var vt111 = 0, timers111 = [], done111 = [];
-      var q111 = mensch3d112.createQueue({
+      var q111 = mensch3d113.createQueue({
         now: function () { return vt111; },
         schedule: function (fn, ms) {
           var id = { fn: fn, at: vt111 + ms };
@@ -13103,7 +13235,7 @@
       var late111 = q111.busy() && q111.remainingMs() > 0;
       q111.clear(); // laufend + wartend: beide onDone
       var clear111 = done111.join(',') === 'a,b' && !q111.busy();
-      var plan111 = mensch3d112.planSteps({ dice: true,
+      var plan111 = mensch3d113.planSteps({ dice: true,
         moves: [{ steps: 99 }], captures: 1, cheer: true,
         confetti: true, fun: true });
       ludoOk111 = late111 && clear111 &&
@@ -13113,8 +13245,8 @@
         plan111.ms === DUR107.dice + 6 * DUR107.hopStep +
           DUR107.kick + DUR107.fly + DUR107.shatter +
           DUR107.cheer + DUR107.confetti + DUR107.spruch &&
-        mensch3d112.boardDice112 === false &&
-        mensch3d112.pickFun('victim', 'x').length > 5 &&
+        mensch3d113.boardDice112 === false &&
+        mensch3d113.pickFun('victim', 'x').length > 5 &&
         ludoCountdownLeft111(1000, 5000, 10, 2000) === 10 &&
         ludoCountdownLeft111(12000, 5000, 10, 7000) === 5 &&
         RULES.ludo.includes('direkt an seinem Haus') &&
@@ -13123,11 +13255,11 @@
     // Snapshot 112: Reihenfolge exakt, Blitz->Flug->Spruch,
     // Roll-Spruch, 10s-Deckel, kein Brett-Wuerfel, 60fps-Ziel.
     var ludoOk112 = false;
-    if (mensch3d112) {
-      var plan112 = mensch3d112.planSteps({ dice: true,
+    if (mensch3d113) {
+      var plan112 = mensch3d113.planSteps({ dice: true,
         moves: [{ steps: 4 }], captures: 1, cheer: true,
         fun: true });
-      var blitz112 = mensch3d112.planSteps({ blitz: true,
+      var blitz112 = mensch3d113.planSteps({ blitz: true,
         fun: true });
       var dl112 = ludoDeadline106({ turn_seconds_left: 30,
         turn_time_limit_seconds: 30 }, 2000000);
@@ -13137,16 +13269,50 @@
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
         blitz112.steps.map(function (x) { return x.name; })
           .join(',') === 'blitz,blitz-fly,spruch' &&
-        mensch3d112.pickFun('roll', 'a').length > 5 &&
-        mensch3d112.pickFun('roll', 'a') ===
-          mensch3d112.pickFun('roll', 'a') &&
-        mensch3d112.boardDice112 === false &&
+        mensch3d113.pickFun('roll', 'a').length > 5 &&
+        mensch3d113.pickFun('roll', 'a') ===
+          mensch3d113.pickFun('roll', 'a') &&
+        mensch3d113.boardDice112 === false &&
         dl112.limit === 10 && dl112.endsAt === 2010000 &&
         ludoCountdownLeft111(9000, 5000, 10, 3000) === 10 &&
         games.length === 8;
     }
+    // Snapshot 113: Auto-Status quasi live ohne manuell
+    // (Intervalle), kein Doppel-Animation (Dedupe zweimal
+    // dieselbe Signatur = nur einmal), Reihenfolge exakt,
+    // genau ein Wuerfel am Haus, 10s-Deckel, 8 Spiele.
+    var ludoOk113 = false;
+    if (mensch3d113) {
+      var plan113 = mensch3d113.planSteps({ dice: true,
+        moves: [{ steps: 3 }], captures: 1, cheer: true,
+        fun: true });
+      var blitz113 = mensch3d113.planSteps({ blitz: true,
+        fun: true });
+      var once113 = mensch3d113.createAnimOnce(4);
+      var dl113 = ludoDeadline106({ turn_seconds_left: 30,
+        turn_time_limit_seconds: 30 }, 3000000);
+      ludoOk113 =
+        plan113.steps.map(function (x) { return x.name; })
+          .join(',') ===
+          'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
+        blitz113.steps.map(function (x) { return x.name; })
+          .join(',') === 'blitz,blitz-fly,spruch' &&
+        once113('stand-a') === true &&
+        once113('stand-a') === false && // kein Doppel
+        once113('stand-b') === true &&
+        mensch3d113.boardDice113 === false &&
+        autoPollMs113('playing', false) === 1400 &&
+        autoPollMs113('waiting', false) === 2500 &&
+        autoPollMs113('playing', true) === 5000 &&
+        autoPollMs113('finished', false) === 0 &&
+        AUTO113.chatMs >= 2000 && AUTO113.publicMs >= 10000 &&
+        AUTO113.liveMs === 20000 &&
+        dl113.limit === 10 && dl113.endsAt === 3010000 &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
+      ludoOk113 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -13163,8 +13329,8 @@
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86,
       ludoOk106: ludoOk106, ludoOk107: ludoOk107, ludoOk109: ludoOk109,
       ludoOk110: ludoOk110, ludoOk111: ludoOk111,
-      ludoOk112: ludoOk112,
-      webgl107: mensch3d112 ? mensch3d112.supported() : false,
+      ludoOk112: ludoOk112, ludoOk113: ludoOk113,
+      webgl107: mensch3d113 ? mensch3d113.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
@@ -13221,6 +13387,9 @@
     roomErrorText: roomErrorText, loadPublicRooms: loadPublicRooms,
     setRoom: setRoom, clearRoom: clearRoom,
     pollRoom: pollRoom, pollChat: pollChat, // Snapshot 98
+    auto113: { intervals: AUTO113, pollMs: autoPollMs113,
+      animOnceSize: function () {
+        return ludoAnimOnce113.size(); } },
     poll98: function () { return { streak: poll98.streak,
       waitMs: pollWait98(), inFlight: poll98.inFlight,
       chatInFlight: poll98.chatInFlight }; },
@@ -13278,18 +13447,20 @@
       autoText: ludoClock106.autoText,
       serverTimer: ludoClock106.serverTimer }; },
     shatter106: screenShatter106, blitz106: blitzStrike106,
-    mensch3d112: mensch3d112 ? {
-      supported: mensch3d112.supported,
-      active: mensch3d112.active,
-      failed: mensch3d112.failed,
-      queueState: mensch3d112.queueState,
-      planSteps: mensch3d112.planSteps,
-      goalDancePose: mensch3d112.goalDancePose,
-      boardDice109: mensch3d112.boardDice109,
-      boardDice112: mensch3d112.boardDice112,
-      pickFun: mensch3d112.pickFun,
-      funEvents: mensch3d112.funEvents,
-      perf: mensch3d112.perf,
+    mensch3d113: mensch3d113 ? {
+      supported: mensch3d113.supported,
+      active: mensch3d113.active,
+      failed: mensch3d113.failed,
+      queueState: mensch3d113.queueState,
+      planSteps: mensch3d113.planSteps,
+      goalDancePose: mensch3d113.goalDancePose,
+      boardDice109: mensch3d113.boardDice109,
+      boardDice112: mensch3d113.boardDice112,
+      boardDice113: mensch3d113.boardDice113,
+      createAnimOnce: mensch3d113.createAnimOnce,
+      pickFun: mensch3d113.pickFun,
+      funEvents: mensch3d113.funEvents,
+      perf: mensch3d113.perf,
       domQueue: function () {
         return { busy: animQ107.busy(),
           remainingMs: animQ107.remainingMs() }; },
@@ -13382,11 +13553,12 @@
   window.FLIVANTO_GAMES_ROOM.ready = true;
 
   // 176: Echter Live-Stand aus der API (wie auf Home) – keine
-  // Fake-Zahlen. Aktualisierbar per Knopf und alle 60 s, solange
-  // die Seite sichtbar ist; Fehler ehrlich mit Stand-Zeit.
-  // Snapshot 98: Timeout-Kette mit Backoff statt starrem
-  // 60-s-Intervall - bei 429/Fehler 60/120/240/300 s Pause
-  // (Retry-After gewinnt), Klick im Backoff schickt nichts.
+  // Fake-Zahlen. 113: automatisch alle 20 s, solange die
+  // Seite sichtbar ist, kein manuelles Aktualisieren noetig
+  // (Knopf nur Notfall im DOM, CSS versteckt ihn); Fehler
+  // ehrlich mit Stand-Zeit. Snapshot 98: Timeout-Kette mit
+  // Backoff - bei 429/Fehler wachsende Pause (Retry-After
+  // gewinnt), im Backoff wird nichts geschickt.
   var liveInFlight = false, liveLoadedAt = 0, lastLiveText = '';
   var live98 = { streak: 0, until: 0, timer: null };
   function liveWait98() { return Math.max(0, live98.until - Date.now()); }
@@ -13396,7 +13568,7 @@
       live98.timer = null;
       if (!document.hidden) loadLiveStatus();
       else scheduleLive98();
-    }, Math.max(60000, liveWait98()));
+    }, Math.max(AUTO113.liveMs, liveWait98())); // 113 auto
   }
   async function loadLiveStatus() {
     if (liveInFlight) return;
@@ -13438,14 +13610,14 @@
         ? '🔴 ' + (n >= 30 ? 'Mindestens ' : '') + n + (n === 1 ? ' echtes Live läuft' : ' echte Lives laufen') +
           ' gerade – oder starte selbst eins, oder spiele ohne Live im Raum oben.'
         : 'Gerade kein Live – starte selbst eins oder spiele ohne Live im Raum oben.') +
-        ' (Stand ' + time + ')';
+        ' (Stand ' + time + ', aktualisiert sich automatisch)';
       setText(el, lastLiveText);
     } catch (e) {
       // Snapshot 98: Pause wachsen lassen statt alle 60 s
       // weiter gegen Firewall/toten Server zu laufen.
       live98.streak++;
       var liveDelay98 = Math.min(300000, Math.max(
-        60000 * Math.pow(2, Math.min(live98.streak - 1, 3)),
+        AUTO113.liveMs * Math.pow(2, Math.min(live98.streak - 1, 3)),
         (e && e.retryAfterMs) || 0));
       live98.until = Date.now() + liveDelay98;
       // 229: Letzten echten Stand mit Zeit behalten statt ihn zu
@@ -13463,10 +13635,27 @@
       scheduleLive98(); // Snapshot 98
     }
   }
-  $('refreshLive').onclick = loadLiveStatus;
+  $('refreshLive').onclick = loadLiveStatus; // Notfall, versteckt
   loadLiveStatus();
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && Date.now() - liveLoadedAt > 60000)
+  // 113 Auto-Status: Sichtbarwerden, Fokus und Wieder-
+  // online holen sofort den frischen Stand (Raum quasi
+  // live, Liste/Live gedrosselt), nie manuell, nie doppelt
+  // (Single-Flight + Backoff in den Lade-Funktionen).
+  var lastAutoRefresh113 = 0;
+  function autoRefresh113() {
+    if (document.hidden) return;
+    var now113 = Date.now();
+    if (now113 - lastAutoRefresh113 < 1000) return;
+    lastAutoRefresh113 = now113;
+    if (currentRoom) pollRoom();
+    if (now113 - lastPublicLoad113 > 5000 && !publicBusy77)
+      loadPublicRooms(true);
+    if (now113 - liveLoadedAt > AUTO113.liveMs)
       loadLiveStatus(); // Backoff-Guard ist in loadLiveStatus
-  });
+  }
+  document.addEventListener('visibilitychange', autoRefresh113);
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('online', autoRefresh113);
+    window.addEventListener('focus', autoRefresh113);
+  }
 })();

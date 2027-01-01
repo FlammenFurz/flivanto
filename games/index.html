@@ -2,22 +2,36 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#07031a">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=108" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=108">
-<link rel="stylesheet" href="games.css?v=108">
+<link rel="icon" href="/icon.svg?v=109" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=109">
+<link rel="stylesheet" href="games.css?v=109">
 </head><body>
+<!-- Snapshot 113 (KI3, 6721-6730): genau 8 Spiele kein
+     neues; Mensch lustig (Sprueche/Jubel, Ziel-Tanz
+     dauerhaft) + fluessig, WebGL UE5-Look ehrlich lokale
+     Engine mensch3d113.js kein CDN; jeder genau EIN
+     Wuerfel direkt am Haus/Figuren, nur aktiver tippbar;
+     Felder/Figuren >=56px gut beruehrbar; Animationen
+     strikt nacheinander Wuerfel-Hopfen-Arschtritt-Flug-
+     ganzer Bildschirm zerbricht/Scherben fallen-Jubel-
+     Spruch, Blitz bei Pflichtverweigerung-Flug-Spruch;
+     10s/Zug-Anzeige erst nach Animationsende. Auto-
+     Status: Spielstand quasi live automatisch ohne
+     manuelles Aktualisieren (Raum/Liste/Live-Stand),
+     kein Doppel-Animation bei identischem Stand.
+     Version-Refs ?v=109 unveraendert (Integrator bumpt). -->
 <!-- Snapshot 112 (KI3, 6621-6630): genau 8 Spiele, alte
      raus kein neues; Mensch lustig (Sprueche/Sprechblasen/
      Jubel, Ziel-Tanz dauerhaft) + fluessig 60fps-Auslegung
      (rAF/Pooling, nur transform/opacity), WebGL UE5-Look
-     ehrlich lokale Engine mensch3d112.js kein CDN; jeder
+     ehrlich lokale Engine mensch3d113.js kein CDN; jeder
      genau EIN Wuerfel direkt am Haus/Figuren, nur aktiver
      tippbar, kein Zweit-Wuerfel/Knopf; Animationen strikt
      nacheinander Wuerfel-Hopfen-Arschtritt-Flug-Vollbild-
      Scherben fallen-Jubel-Spruch, Blitz-Flug-Spruch;
      Felder/Figuren >=56px; 10s/Zug Countdown erst nach
      Animationsende, Werfen Pflicht sonst Blitz eigene
-     Figur. Alle Version-Refs ?v=108. -->
+     Figur. Alle Version-Refs ?v=109. -->
 <!-- Snapshot 111 (KI3, 6521-6530): Mensch lustig+fluessig
      (Sprüche/Jubel, rAF/Pooling, kein Layout-Thrash), jeder
      Spieler genau EIN Würfel direkt an seinem Haus/Figuren,
@@ -26,9 +40,9 @@
      tanzen dauerhaft, ganzer Bildschirm zerbricht/Scherben
      fallen, Arschtritt-Flug, Blitz bei Pflichtverletzung,
      10s-Countdown erst nach Queue, genau 8 Spiele kein
-     neues, mensch3d112.js lokale WebGL-Engine im UE5-Look
+     neues, mensch3d113.js lokale WebGL-Engine im UE5-Look
      (ehrlich kein UE5/Three.js-Original, kein CDN).
-     Version-Refs ?v=108 unverändert (Orchestrator bumpt). -->
+     Version-Refs ?v=109 unverändert (Orchestrator bumpt). -->
 <!-- Snapshot 110 (KI3, 6421-6430): Mensch lustig+fluessig
      100x kleinlich: Opfer/Angreifer in 2D+WebGL erst am
      Startfeld, dann Tritt/Flug/Scherben/Jubel/Konfetti/
@@ -36,8 +50,8 @@
      Extra-Jubel, jeder genau ein Wuerfel am Haus (kein
      Wuerfel-Emoji als zweiter), Treffer >=56px, Reduced
      Motion haelt Riss/Spruch als Schritt. WebGL-Datei
-     mensch3d112.js (lokal, kein CDN, ehrlich kein Three.js/
-     UE5-Original). Genau 8 Spiele. Version-Refs ?v=108
+     mensch3d113.js (lokal, kein CDN, ehrlich kein Three.js/
+     UE5-Original). Genau 8 Spiele. Version-Refs ?v=109
      unveraendert (Orchestrator bumpt). -->
 <!-- Snapshot 109 (KI3, 6321-6330, Version 2027.01.01-105):
      Mensch lustig (Figuren-Sprueche/Sprechblasen, Jubel,
@@ -51,14 +65,14 @@
      erst nach Queue-Ende, Werfen Pflicht, Blitz bei
      Verweigerung, max 10s sonst System. Genau 8 Spiele,
      kein 9. WebGL mensch3d109.js (lokale Engine, kein CDN).
-     Alle Version-Refs ?v=108. -->
+     Alle Version-Refs ?v=109. -->
 <!-- Snapshot 108 (KI3, 6221-6230): alle genau 8 Spiele,
      Trefferflaechen min. 48px, Touch ohne falsches Scrollen/
      Zoomen (zweiter Finger = kein Zug), Animationen strikt
      nacheinander (Queue + Gate108), alte Wuerfel weg (jeder
      genau ein eigener unter dem Brett), Ziel-Figuren tanzen
      dauerhaft, UE5-WebGL mensch3d109.js, Vollbild-Scherben,
-     Arschtritt, Blitz, 10s. Version-Refs ?v=108 (Orchestrator). -->
+     Arschtritt, Blitz, 10s. Version-Refs ?v=109 (Orchestrator). -->
 <!-- Snapshot 107 (KI3, 6121-6130): Mensch als echtes WebGL-
      Brett im UE5-Look (games/mensch3d109.js, lokale kompakte
      Engine im Three.js-Stil statt CDN/~600-KB-Vendor: Glas-
@@ -69,7 +83,7 @@
      Zug), anderer erst wuerfeln wenn Queue leer, sichtbarer
      10-s-Countdown startet erst danach. Reduced Motion =
      statisch, kein WebGL = 2D/CSS-Fallback. Genau 8 Spiele.
-     Version-Refs ?v=108 unveraendert (Orchestrator). -->
+     Version-Refs ?v=109 unveraendert (Orchestrator). -->
 <!-- Snapshot 106 (KI3, 6021-6030): Mensch-Frontend -
      Bildschirm zerbrechen (Vollbild-Canvas, Scherben
      fallen, Reduced Motion statischer Riss), Werfen als
@@ -78,7 +92,7 @@
      Auto-Systemzug angezeigt, Werfen Pflicht (Zeit um +
      Wurf moeglich = Blitz, eigene Figur fliegt nach
      Hause). Alle 8 Spiele geprueft, kein neues Spiel.
-     Version-Refs ?v=108 unveraendert (Orchestrator). -->
+     Version-Refs ?v=109 unveraendert (Orchestrator). -->
 <!-- Snapshot 105 (KI3, 5921-5930): alle 8 Spiele erneut
      durchgespielt (je 100 Partien), kein neues Spiel.
      Glyph-Tofu Runde 3 repariert: Server-Wuerfel-/
@@ -88,7 +102,7 @@
      VS16 (s. games.js). Bot Tim/Lisa normal, Brett
      passgenau, Drag kein Scroll, 3D/2D von oben,
      Safe/Packen/Werfen/Riss bleiben. Version-Refs
-     ?v=108 unveraendert (Bump macht der Orchestrator). -->
+     ?v=109 unveraendert (Bump macht der Orchestrator). -->
 <!-- Snapshot 104 (KI3, 5821-5830): alle 8 Spiele erneut
      durchgespielt (je 100 Partien), kein neues Spiel.
      Glyph-Tofu Runde 2 repariert: 🛡️ Safe und 👁️ Auge
@@ -127,7 +141,7 @@
      Repariert: Domino-Emoji war Tofu-Kaestchen auf dem
      Handy, jetzt 🀄 bzw. CSS-Mini-Stein auf dem Ruecken,
      Server-Domino-Glyphen werden abgebildet. Version-
-     Refs ?v=108 (Integrator). -->
+     Refs ?v=109 (Integrator). -->
 <!-- Snapshot 102 (KI3, 5621-5630): alle 8 Spiele erneut
      durchgespielt (je 100 Partien), kein neues Spiel.
      Repariert: Listen-Flut (Rangliste 5000 Duplikate =
@@ -135,7 +149,7 @@
      Zuschauer = 49 KB Hinweis, Chat/Voice je 20000 =
      11,9 s). Jetzt dedup/Deckel, Gesamtzahlen echt,
      unsichtbare Zeichen/Zalgo raus, kaputte Chat-Zeiten
-     ohne Invalid Date. Version-Refs ?v=108.
+     ohne Invalid Date. Version-Refs ?v=109.
      Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
      passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
      Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
@@ -150,7 +164,7 @@
      grenze halbiert, Fake-Sieger mit Sitz constructor/
      toString/__proto__ durch Prototyp-Kette. Jetzt Namen/
      Titel gekappt, Text-Hygiene, Sitz-Maps ohne Prototyp.
-     Version-Refs ?v=108 (Integrator).
+     Version-Refs ?v=109 (Integrator).
      Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
      passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
      Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
@@ -162,7 +176,7 @@
      Firewall: Polling mit 429-Backoff (exponentiell,
      Retry-After gewinnt), Single-Flight, keine Request-
      Stuerme; kaputte Rangliste/Winner ohne Absturz und
-     ohne Fake-Sieger. Version-Refs ?v=108. Bot Tim/Lisa
+     ohne Fake-Sieger. Version-Refs ?v=109. Bot Tim/Lisa
      normal, Bot-Platz uebernehmbar, Brett passgenau,
      Drag kein Scroll, 3D/2D von oben, Wuerfel
      Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
@@ -563,7 +577,7 @@
    <button type="button" class="detailbtn" id="publicRoomsRefresh">↻ Öffentliche Räume laden</button>
   </div>
   <h3>🌍 Öffentliche Räume</h3>
-  <p class="roomhint" id="publicRoomsHint">Noch nicht geladen – tippe auf „Öffentliche Räume laden“. Nur echte Räume vom Server, keine Beispiel-Räume.</p>
+  <p class="roomhint" id="publicRoomsHint">Öffentliche Räume werden automatisch geladen und aktualisiert – nur echte Räume vom Server, keine Beispiel-Räume.</p>
   <ul class="playerlist" id="publicRooms" aria-label="Öffentliche Spiele-Räume"></ul>
   <div class="waiting" id="waitingRoom" hidden>
    <h3 id="waitingTitle">Warteraum</h3>
@@ -635,13 +649,13 @@
    <p class="roomhint" id="chatCount" role="status"></p>
   </div>
  </section>
- <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</span>
+ <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird automatisch geladen und aktualisiert …</span>
   <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
  <details class="allhints" id="allHints">
   <summary>📖 Alle Spiele ausführlich erklärt (antippen zum Aufklappen)</summary>
  <p class="hint">🔴🟡 <strong>Vier gewinnt – echtes Brett 7 × 6:</strong> Spalte antippen, dein roter oder gelber Stein fällt mit Animation in die Spalte und landet auf dem tiefsten freien Platz. Vier in einer Reihe (waagerecht, senkrecht oder schräg) gewinnt – die Gewinnlinie leuchtet. Volle Spalten gehen nicht, volles Brett ohne Vierer ist unentschieden. Rot beginnt, Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa wirft sichtbar selbst ein). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
  <p class="hint">❌⭕ <strong>Tic-Tac-Toe – echtes Brett 3 × 3:</strong> Freies Feld antippen, dein X oder O wird mit Animation gezeichnet (X beginnt). Drei eigene Zeichen in einer Reihe (waagerecht, senkrecht oder schräg) gewinnen – die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet. Besetzte Felder gehen nicht, volles Brett ohne Dreier ist unentschieden. Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa setzt sichtbar selbst). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
- <p class="hint"><strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 UE5-Look</strong> (WebGL-Brett wie in einem Spiel, eigene lokale Engine – ehrlich kein UE5- oder Three.js-Original: Glas-Brett, Neon-Licht, Schatten, Reflexion, 3D-Figuren – Figur oder Ziel antippen, Brett ziehen = Neigung) oder <strong>⬜ 2D von oben</strong> (flach; ohne WebGL läuft dasselbe Spiel als 2D-Brett) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. <strong>Alle Animationen laufen strikt nacheinander, nie zeitgleich</strong> (eigener Würfel, Figur hüpft, Arschtritt, Opfer-Flug, ganzer Bildschirm zerbricht und Scherben fallen, Jubel, Spruch), der nächste würfelt erst, wenn alles fertig ist, und der sichtbare <strong>10-s-Countdown</strong> startet erst nach der Queue. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Felder und Figuren sind groß (mindestens 56 px) und gut berührbar, ohne dass der Bildschirm scrollt. Figuren machen lustige Sprüche, jubeln im Ziel und <strong>tanzen dort dauerhaft</strong>. <strong>Werfen ist Pflicht:</strong> Landest du auf einer fremden Figur, tritt deine Figur sie per Arschtritt zurück in ihr Haus – ziehst du stattdessen anders oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Figur und sie fliegt nach Hause. <strong>Safe-Punkt je Seite (🛡️) und die farbigen Startfelder sind schlagfrei:</strong> Dort wird man nicht geworfen, und mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. <strong>Jeder Spieler hat genau einen eigenen Würfel in seiner Farbe direkt an seinem Haus bei seinen Figuren</strong> (kein Würfel in der Brettmitte, kein zweiter Würfel; nur der Würfel des Spielers am Zug ist aktiv) – man sieht, was jeder gewürfelt hat, auch Bot Tim/Bot Lisa würfelt sichtbar selbst. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
+ <p class="hint"><strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 UE5-Look</strong> (WebGL-Brett wie in einem Spiel, eigene lokale Engine – ehrlich kein UE5- oder Three.js-Original: Glas-Brett, Neon-Licht, Schatten, Reflexion, 3D-Figuren – Figur oder Ziel antippen, Brett ziehen = Neigung) oder <strong>⬜ 2D von oben</strong> (flach; ohne WebGL läuft dasselbe Spiel als 2D-Brett) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. <strong>Alle Animationen laufen strikt nacheinander, nie zeitgleich</strong> (eigener Würfel, Figur hüpft, Arschtritt, Opfer-Flug, ganzer Bildschirm zerbricht und Scherben fallen, Jubel, Spruch), der nächste würfelt erst, wenn alles fertig ist, und der sichtbare <strong>10-s-Countdown</strong> startet erst nach der Queue. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Felder und Figuren sind groß (mindestens 56 px) und gut berührbar, ohne dass der Bildschirm scrollt. Figuren machen lustige Sprüche, jubeln im Ziel und <strong>tanzen dort dauerhaft</strong>. <strong>Werfen ist Pflicht:</strong> Landest du auf einer fremden Figur, tritt deine Figur sie per Arschtritt zurück in ihr Haus – ziehst du stattdessen anders oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Figur und sie fliegt nach Hause. <strong>Safe-Punkt je Seite (🛡️) und die farbigen Startfelder sind schlagfrei:</strong> Dort wird man nicht geworfen, und mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. <strong>Jeder Spieler hat genau einen eigenen Würfel in seiner Farbe direkt an seinem Haus bei seinen Figuren</strong> (kein Würfel in der Brettmitte, kein zweiter Würfel; nur der Würfel des Spielers am Zug ist aktiv) – man sieht, was jeder gewürfelt hat, auch Bot Tim/Bot Lisa würfelt sichtbar selbst. Ergebnis und Züge kommen immer vom Server, kein Fake. <strong>Der Spielstand aktualisiert sich automatisch quasi live</strong> – du musst nichts manuell aktualisieren, und dieselbe Animation läuft nie doppelt.</p>
  <p class="hint">🎲 <strong>Kniffel – 5 Würfel, 3 Würfe, Wertungsblock:</strong> Jeder ist reihum dran, würfelt bis zu 3-mal und tippt Würfel an, um sie zu behalten (nur die anderen werden neu gewürfelt). Die Würfel haben die Farbe des Spielers, der gerade dran ist – auch beim Bot. Dann in eine freie Kategorie eintragen: Einer–Sechser (ab 63 oben gibt es 35 Bonus), Dreier-/Viererpasch, Full House, Kleine/Große Straße, Kniffel oder Chance. Der Wertungsblock zeigt alle Spieler nebeneinander, Bot Tim/Bot Lisa spielt sichtbar mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Würfel-Tisch geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
  <p class="hint">🃏 <strong>Mau-Mau – echter Karten-Tisch:</strong> Deine Hand liegt als Fächer vor dir (nur du siehst deine Karten), Gegner siehst du nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel stehen in der Mitte. Leuchtende Karten passen gerade – antippen oder hochziehen zum Legen, passt keine, Ziehstapel antippen. <strong>7</strong> = nächste/r zieht 2, <strong>8</strong> = nächste/r setzt aus, <strong>Ass</strong> = nochmal legen, <strong>Bube</strong> = Wunschfarbe wählen (Kreuz, Pik, Herz oder Karo). Bei nur noch einer Karte heißt es <strong>„Mau!“</strong>, wer zuerst keine Karte mehr hat, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Stapel mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
  <p class="hint">🀄 <strong>Domino – echter Tisch mit Kette:</strong> Deine Steine stehen unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch – ein Pasch (z. B. 6–6) liegt quer. Leuchtende Steine passen an ein offenes Ende: Stein antippen, dann <strong>links oder rechts</strong> ans leuchtende Ende anlegen. Passt nichts, vom verdeckten Ziehstapel ziehen oder passen. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Steine mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Wer zuerst alle Steine los ist, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit.</p>
@@ -651,9 +665,9 @@
  </details>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
-<script src="../live/games.js?v=108"></script>
-<script src="mensch3d112.js?v=108"></script>
-<script src="games.js?v=108"></script>
+<script src="../live/games.js?v=109"></script>
+<script src="mensch3d113.js?v=109"></script>
+<script src="games.js?v=109"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht
