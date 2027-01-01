@@ -1,5 +1,13 @@
 'use strict';
-/* Snapshot 122 (7651-7660, KI6, Version 2027.01.01-118,
+/* Snapshot 123 (7751-7760, KI6, Version 2027.01.01-119,
+   Ziel ?v=119; Basis 122): News-Knopf Snapshot 123,
+   Hub Dating/Chat/Live/Gaming/Profil, Dating nur mit
+   eigenem Profil, Auto-Live 20 s + Stand 60 s nur
+   sichtbar, 429/Offline ehrlich, kein Doppel-Poll,
+   Fokus ohne Scroll-Sprung. Geprueft, keine Logik-
+   Aenderung noetig (Offline/429/Bann/Session-Races
+   aus 121/122 halten).
+   Snapshot 122 (7651-7660, KI6, Version 2027.01.01-118,
    Ziel ?v=118; Basis 121): News Snapshot 122, Offline
    schlaegt 429-Text und raeumt alten Stand weg, Sperre erst
    nach gueltiger Profil-Antwort aufgehoben, Fokus ohne Scroll.
@@ -56,7 +64,7 @@
     });
   });
   /* 121: News wie auf Home - Shell zeigt das News-Sheet
-     (Entfernt/Hinzugefügt/Repariert Snapshot 122), allein
+     (Entfernt/Hinzugefügt/Repariert Snapshot 123), allein
      geöffnet ehrlich zur Startseite mit #news. Kein Karten-
      Schloss: der Hub bleibt dahinter, Fokus bleibt hier. */
   var newsBtn = document.getElementById('newsHint');
@@ -65,7 +73,7 @@
       newsBtn.removeAttribute('aria-haspopup');
       var nt = newsBtn.querySelector('.newsText');
       if (nt) nt.innerHTML =
-        '<b>Neuigkeiten (Snapshot 122):</b> Entfernt · ' +
+        '<b>Neuigkeiten (Snapshot 123):</b> Entfernt · ' +
         'Hinzugefügt · Repariert – tippe hier zur Startseite, ' +
         'dort steht alles oben im <b>☰ Menü</b> unter ' +
         '<b>📰 News</b>.';
