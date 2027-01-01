@@ -1,3 +1,14 @@
+// Snapshot 101 / KI8 (5571-5580): Profil/Wallet-Router-Ursache:
+// GET me/profile+me/stats ans selbstheilende app.js (99) statt
+// Legacy (war unerreichbar -> Profil-Fehler), PATCH bleibt Legacy
+// (Echo-Form), Wallet-Lesen Compat-/Gate-Fehler-exempt wie Profil
+// (fremder Kern-Fehler != Wallet 'Gerade nicht moeglich', Handler
+// meldet echten Wallet-Fehler selbst). Haupt-Admin-Rettung auch
+// Alt-Rolle/Flag (haupt-admin/super admin/wahr/t), Standort-
+// Varianten (koordinaten/locations/-update/.json/%2f) ehrlich 410
+// auch ohne DB, Avatar-Name gps/ort kein Standort/Scanner,
+// Scrubber Adress-/Geohash-/pos-x-y-Felder, Ensure-Cooldown ohne
+// falsches Ready (Probe statt Sturm, Heilung nach Cooldown erneut).
 // Snapshot 100 / KI8 (5471-5480): Scrubber zerstoert kein
 // Base64 mehr (Plus-Code nur als eigenes Token, Base64-Felder
 // unangetastet, Fast-Path ohne Koordinaten-Hinweis), Voice-
@@ -128,12 +139,19 @@ async function isMainAdminSession(request,env){
     if(env.DB&&request.headers.get('cookie')){
       const u=await sessionUser(env,request);
       // 99: Name allein vergibt nichts - Flag/Rang wie Firewall.
+      // 101/5571: Alt-Schreibweisen wie Compat-Normalisierung
+      // (haupt-admin/super admin/main-admin, Flag wahr/t/aktiv/
+      // '+2'/'2.0') - Firewall laeuft VOR Compat, Rettung darf
+      // nicht enger sein als die Kanonisierung danach.
       const flag=v=>v===1||v===true||(typeof v==='number'&&v>0)
-        ||(typeof v==='string'&&['1','true','yes','ja','on','an','enabled','aktiv','2','3','+2','02'].includes(v.trim().toLowerCase()));
-      const role=String(u?.role||'').trim().toLowerCase().replace(/^[._\- ]+|[._\- ]+$/g,'');
+        ||(typeof v==='string'&&(['true','yes','ja','on','an','enabled','aktiv','active','wahr','t','y'].includes(v.trim().toLowerCase())
+          ||(/^[+]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(v.trim())&&Number(v)>0)));
+      const roleRaw=String(u?.role||'').trim().toLowerCase();
+      const role=/^[+]?[0-9]+(\.[0-9]+)?$/.test(roleRaw)&&Number(roleRaw)>=2?'admin'
+        :roleRaw.replace(/[._\- ]+/g,''); // '2.0' nicht zu '20'
       if(u&&normMainName(u.username)==='mrflammenfurz'
         &&(flag(u.is_main_admin)||flag(u.is_admin)
-          ||['admin','superadmin','super-admin','super_admin','administrator','hauptadmin','mainadmin'].includes(role)))return true;
+          ||['admin','superadmin','administrator','hauptadmin','mainadmin','2','02','+2','3','03','+3','2.0','3.0'].includes(role)))return true;
     }
   }catch(e){/* DB-Fehler: Blockade steht ehrlich */}
   return false;
@@ -152,6 +170,8 @@ function scannerHit(rawPath,request){
   const segs=decoded.toLowerCase().split('/').filter(Boolean);
   for(let i=0;i<segs.length;i++){const seg=segs[i];
     if(segs[i-1]==='users')continue; // Nutzername ist kein Scanner-Pfad
+    // 101/5573: profile/avatar|banner/<name> - Name ist kein Scanner
+    if(segs[i-2]==='profile'&&['avatar','banner'].includes(segs[i-1]))continue; // api-Praefix egal
     if(seg==='..'||SCANNER_SEGMENTS.has(seg))return 'path';
     if(/\.(php|asp|aspx|jsp|cgi|env|sql|bak|ini|conf)$/.test(seg))return 'path';
   }
@@ -185,6 +205,7 @@ const LEGACY_ADMIN_EXACT=new Set(['admin/stats','admin/system','admin/update-use
 // sonst ueberspraenge eine zweite DB im selben Prozess/Isolate das DDL.
 const compatByDb=new WeakMap();
 const compatHealByDb=new WeakMap(); // 98: Heilungs-Cooldown je DB
+const compatFailByDb=new WeakMap(); // 101: Kern-Fehler-Cooldown (kein Probe-Sturm)
 // 98/KI8 Ensure-Sturm-Kur (wie KI5 chatrooms): vorher ~109
 // sequenzielle D1-Calls je kaltem Request (21 DDL + ~44x PRAGMA
 // addColumn + 7 Normalisierung + 5 Proben + Gate), Gesamtliste
@@ -335,9 +356,20 @@ async function ensureCompat(env){
   const st=compatByDb.get(env.DB);
   if(st?.ready) return;
   if(st?.promise) return st.promise;
+  // 101/5578: Kern fehlt unheilbar -> 10s ehrlich 503 ohne
+  // erneute Probe je Request (Retry im Aufrufer inklusive);
+  // Eintritt/Profil/Wallet-Lesen bleiben exempt und laufen.
+  const failAt=compatFailByDb.get(env.DB)||0;
+  if(Date.now()-failAt<10000)throw new Error('compat core missing (cooldown)');
   const promise=ensureCompatOnce(env)
-    .then(()=>compatByDb.set(env.DB,{ready:true}))
-    .catch(e=>{compatByDb.delete(env.DB);throw e});
+    .then(ready=>{ // 101: Cooldown-Heilung offen = nicht ready,
+      // naechster Request 1 Probe, Heilung nach Cooldown erneut
+      if(ready===false)compatByDb.delete(env.DB);
+      else{compatByDb.set(env.DB,{ready:true});compatFailByDb.delete(env.DB);}})
+    .catch(e=>{compatByDb.delete(env.DB);
+      if(/compat core missing/.test(String(e&&e.message)))
+        compatFailByDb.set(env.DB,Date.now());
+      throw e});
   compatByDb.set(env.DB,{promise});
   return promise;
 }
@@ -362,7 +394,7 @@ async function ensureCompatOnce(env){
     // Unheilbares nicht je Request erneut stuermen.
     if(state.coreMissing.length)throw new Error('compat core missing: '+state.coreMissing.join(','));
     if(state.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
-    return;
+    return false; // 101: Heilung offen, nicht fuer immer ready
   }
   compatHealByDb.set(env.DB,Date.now());
   // users-Tabelle kann Compat nicht heilen (kein DDL dafuer):
@@ -381,6 +413,11 @@ async function ensureCompatOnce(env){
   if(after.coreMissing.length)
     throw new Error('compat core missing: '+after.coreMissing.join(','));
   if(after.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
+  // 101: Index/Spalte trotz Heilung offen (Alt-Duplikat o. ae.) -
+  // nicht ready melden, sonst heilt dieses Isolate nie wieder.
+  const still=await compatState(env,false);
+  if(still.tablesMissing.length||still.indexMissing.length||still.colsMissing.length)
+    return false;
 }
 // Snapshot 90 (4475): Koordinaten nie in Antworten - explizite
 // Schluessel rekursiv raus, Koordinatenpaare in Texten redigiert
@@ -402,7 +439,7 @@ const isCoordArray=(v)=>Array.isArray(v)&&(v.length===2||v.length===3)
 // 95: auch GeoJSON-3er [lon,lat,hoehe] und Top-Level-Paar.
 const isDecimalCoordArray=(v)=>isCoordArray(v)
   &&!Number.isInteger(v[0])&&!Number.isInteger(v[1]);
-const LOCATION_KEYS=new Set(['location','center','point','geo','position','coordinates','coords','geo_point','geopoint','latlng','lat_lon','standort','ort','adresse','address']); // 96/5068
+const LOCATION_KEYS=new Set(['location','center','point','pos','geo','position','coordinates','coords','geo_point','geopoint','latlng','lat_lon','standort','ort','adresse','address']); // 96/5068, 101 pos
 const AMBIG_COORD_KEYS=new Set(['breite','laenge','länge','long','ort','standort']); // nur Zahlenwert
 const isCoordObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
   &&((typeof v.x==='number'&&typeof v.y==='number'
@@ -415,6 +452,7 @@ const COORD_NE=/\b[NS]\s*-?\d{1,3}[.,]\d+\s*[, ]\s*[EW]\s*-?\d{1,3}[.,]\d+|\b-?\
 const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps|breitengrad|längengrad|laengengrad|breite|länge|laenge)\b\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi; // 95: Breite/Laenge
 const COORD_DMS=/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?(?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi;
 const COORD_DEGREE=/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi; // 95: 52.52° N
+const COORD_GEOHASH=/\b(?:(?:geohash|what3words|w3w)\s*[:=]?|(?:standort|location|ort)\s*[:=])\s*[0-9bcdefghjkmnpqrstuvwxyz]{6,}\b/gi; // 101/5574
 const COORD_GEO_URI=/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi;
 // 100/5473: Plus-Code nur als eigenes Token (nicht in Base64:
 // dort steht '+' mitten im Strom, das alte Muster zerstoerte
@@ -437,11 +475,18 @@ export function scrubCoordinates(value){
      const coordKey=(isCoordKey(k)||AMBIG_COORD_KEYS.has(lk))
        &&typeof v!=='boolean'
        &&(!AMBIG_COORD_KEYS.has(lk)||typeof v==='number'||isCoordObject(v)||isCoordArray(v));
-     const locVal=LOCATION_KEYS.has(lk)
+     // 101/5574: Adress-/Standort-Felder auch als Text/Objekt
+     // raus (home_address/exactLocation/user_location/location_
+     // data/geohash/what3words); location_updated_at bleibt.
+     const locKey=lk==='location'||lk.endsWith('_location')
+       ||lk==='location_data'||lk==='location_info'
+       ||lk.split('_').some(t=>['address','adresse','geohash','what3words'].includes(t));
+     const locVal=(locKey&&typeof v!=='boolean'&&v!==null)
+       ||(LOCATION_KEYS.has(lk)
        &&(isDecimalCoordArray(v)||isCoordObject(v)
           ||((lk==='standort'||lk==='ort')&&(isCoordArray(v)
              ||(v&&typeof v==='object'&&typeof v.x==='number'&&typeof v.y==='number'
-                &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180))));
+                &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180)))));
      const keyIsPair=/^-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+$/.test(k.trim());
      if(!coordKey&&!locVal&&!keyIsPair)
       out[k]=(BASE64_KEY.test(k)||isBase64Value(v))&&typeof v==='string'
@@ -450,6 +495,7 @@ export function scrubCoordinates(value){
  if(typeof value==='string'){
    if(isBase64Value(value))return value; // 100/5473
    return value
+   .replace(COORD_GEOHASH,'[Standort entfernt]')
    .replace(COORD_GEO_URI,'[Standort entfernt]')
    .replace(COORD_PLUS,'[Standort entfernt]')
    .replace(COORD_DMS,'[Standort entfernt]')
@@ -467,7 +513,7 @@ async function scrubJsonResponse(response){
    // genau durchreichen (kein Parse/Stringify: grosse Zahlen
    // und Base64 bleiben exakt, weniger CPU je Antwort).
    const text=await response.clone().text();
-   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|position|center|point|ort|°|\+|\d[.,]\d/i.test(text))
+   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|geohash|what3words|position|center|point|"pos"|ort|°|\+|\d[.,]\d/i.test(text))
      return response;
    const data=JSON.parse(text);
    const headers=new Headers(response.headers);
@@ -584,28 +630,29 @@ export async function handleRequest(request,env){
   // ist allgemein verboten - auch me/profile/location,
   // users/<id>/location, live/location, location/delete.
   // nearby/dating/discover bleiben Dating-Swipe mit Legacy-Gate.
-  const locPath=path.replace(/_/g,'-'); // 96/5069 my_location=user-location
-  const GENERAL_LOCATION=new Set(['location','location-info','me/location','me/location-info','profile/location','users/location','location/update','geolocation','gps','coordinates','geo','standort','geo-location','my-location','locationinfo','position','ort','gps-position','user-location','adresse']); // 92/4670, 95+96 Varianten
-  // 100/5474: users/<name> ist ein Profil, kein Standort -
-  // Nutzer gps/ort/position bleiben erreichbar (users/<id>/
-  // location bleibt unten verboten).
-  const isUserProfile=/^users\/[^/]+$/.test(locPath);
-  const isGeneralLocation=!isUserProfile&&(GENERAL_LOCATION.has(locPath)
-    ||(!locPath.startsWith('dating/')
-       &&/(^|\/)(location|location-info|locationinfo|geo-location|my-location|user-location|gps-position|gps-location|standort|standort-info|geolocation|coordinates|coordinate|gps|geo|position|ort|adresse|address|exact-location|location-exact|location-data|geo-data|lat|lon|lng|latitude|longitude)(\/|$)/.test(locPath)));
-  if(!env.DB&&path!=='health'&&!isGeneralLocation) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
-  // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
-  // fuer Dating-Swipe (dating/location, dating/discover, nearby
-  // mit Dating-Gate im Legacy) - nicht fuer alle Nutzer/Konten.
-  // 98: Auch unter dating/ gibt es nur dating/location (grob,
-  // 0,05-Grad-Raster im Handler) - keine geo/gps/exact-Varianten.
-  // 100/5474: Unter dating/* gibt es nur dating/location
-  // (grob) und Swipe (discover/nearby) - jede andere Standort-
-  // Variante ehrlich 410 statt Legacy-404/live_ended.
-  if(/^dating\/(location\/.+|location-info|locationinfo|geo|geo-location|gps|gps-position|gps-location|coordinates|coordinate|exact-location|location-exact|location-data|geo-data|standort|standort-info|geolocation|position|ort|adresse|address|my-location|user-location|lat|lon|lng|latitude|longitude)(\/.+)?$/.test(locPath))
+  // 101/5572: Segment-Regel statt Variantenliste - koordinaten/
+  // locations/location-update/location.json/geo-location-info/
+  // breitengrad/lat-lon/nearby-location/%2f ehrlich 410 statt
+  // Legacy-404. Nur dating/location (grob) + Swipe bleibt.
+  const locPath=path.replace(/%2f/g,'/').replace(/%5c/g,'/')
+    .replace(/_/g,'-'); // 96/5069 my_location=user-location
+  const locSegs=locPath.split('/').filter(Boolean);
+  const LOC_SEG=/^(location|locations|standort|standorte|geo|gps|koordinaten|coordinate|coordinates|geolocation|position|ort|adresse|address|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude)([-.].*)?$/;
+  const isLocSeg=seg=>LOC_SEG.test(seg)||/-(location|standort|geo|gps|koordinaten)$/.test(seg);
+  // 100/5474+101/5573: users/<name> und profile/avatar|banner/
+  // <name> sind Profile/Bilder, kein Standort (users/<id>/
+  // location bleibt verboten).
+  const isUserProfile=locSegs.length===2&&locSegs[0]==='users';
+  const isAvatarName=locSegs.length===3&&locSegs[0]==='profile'
+    &&['avatar','banner'].includes(locSegs[1]);
+  const isDatingLocationVariant=locSegs[0]==='dating'&&locSegs.length>1
+    &&!(locSegs.length===2&&locSegs[1]==='location')
+    &&locSegs.slice(1).some(isLocSeg);
+  const isGeneralLocation=!isUserProfile&&!isAvatarName
+    &&locSegs[0]!=='dating'&&locSegs.some(isLocSeg);
+  if(isDatingLocationVariant||isGeneralLocation)
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
-  if(isGeneralLocation)
-    return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
+  if(!env.DB&&path!=='health') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
   if(path==='health'){
@@ -637,7 +684,11 @@ export async function handleRequest(request,env){
   // eine echte Sperr-Antwort des Gates gelten weiter.
   const isProfileRead=method==='GET'&&(['me/profile','me/stats','me/activity','me/visibility','me/profile-videos','profile','friends'].includes(path)
     ||path.startsWith('profile/')||/^users\/[^/]+$/.test(path));
-  const compatExempt=isEntry||isProfileRead;
+  // 101 Zusatz Wallet: Lesen wie Profil - Compat-/Gate-FEHLER
+  // (fremder Kern) darf Wallet nicht pauschal 503 geben; der
+  // Handler meldet einen echten Wallet-DB-Fehler selbst ehrlich.
+  const isWalletRead=method==='GET'&&['wallet','wallet/transactions'].includes(path);
+  const compatExempt=isEntry||isProfileRead||isWalletRead;
   try{await ensureCompat(env);}
   catch(e){await new Promise(r=>setTimeout(r,250));
    try{await ensureCompat(env);}
@@ -683,6 +734,11 @@ export async function handleRequest(request,env){
   if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') response=await handleModeration(request,env,path);
   else if(/^games\/(\d+\/voice|voice\/)/.test(path)||/^game-rooms\/\d+\/voice/.test(path)) response=await handleGameVoice(request,env,path); // Snapshot 89
   else if(path==='chat-rooms'||path.startsWith('chat-rooms/')) response=await handleChatRooms(request,env,path);
+  // 101 Zusatz Profil: GET me/profile+me/stats selbstheilend in
+  // app.js (99), war per LEGACY_EXACT unerreichbar -> Legacy fiel
+  // bei fehlenden Tabellen/Spalten auf Fehler. PATCH bleibt
+  // Legacy (Frontend-Echo-Form profile.*), GET-Form identisch.
+  else if(method==='GET'&&['me/profile','me/stats'].includes(path)) response=await handleNew(request,env);
   else if(LEGACY_EXACT.has(path)||LEGACY_ADMIN_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) response=await handleLegacy({request,env});
   else response=await handleNew(request,env);
   if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
@@ -696,7 +752,7 @@ export async function handleRequest(request,env){
   if(e&&e.code==='invalid_json') return errJson(400,'invalid_json','Ungültige Anfrage.');
   if(e&&e.code==='unsupported_media_type') return errJson(415,'unsupported_media_type','Bitte JSON senden.'); // Snapshot 60 (KI8, 1475)
   // 97/5167: DB-Fehler ehrlich 503 statt generisch 500.
-  if(/D1_ERROR|database is locked|no such table|no such column|SQLITE|readonly database|database disk image/i.test(String(e&&e.message||''))){
+  if(/D1_ERROR|database is locked|database table is locked|no such table|no such column|has no column|no such function|SQLITE|readonly database|database disk image|constraint failed|datatype mismatch/i.test(String(e&&e.message||''))){ // 101: mehr D1-Fehler ehrlich 503 statt 500
     console.error('router db',e&&e.message);
     return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}
   console.error('router',e&&e.message);

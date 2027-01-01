@@ -1,4 +1,9 @@
-// Flivanto eigene Firewall (Snapshot 100, KI7, Aufgaben 5461-5470).
+// Flivanto eigene Firewall (Snapshot 101, KI7, Aufgaben 5561-5570).
+// 101: Haupt-Admin-Session + Login-Pfade strukturell nie blockiert
+// (URL/Query/Header/Muster), Health/Appeal/Logout auch bei kaputtem
+// Body nie Firewall-blockiert, E-Mail-Claim findet Zero-Width-
+// Username in der DB, Alt-fw-Tabellen ohne Unique heilen (Dedupe
+// + Unique-Index, Strike/Rate greifen wieder).
 // App-Schicht-Schutz VOR allen API-Handlern. Echte DDoS-Abwehr auf
 // Netzwerk-Ebene macht Cloudflare davor; diese Firewall stoppt
 // Scanner, Angriffsmuster, Credential-Stuffing, Floods und kaputte
@@ -37,7 +42,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '99.1';
+export const FIREWALL_VERSION = '101.1';
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -370,11 +375,31 @@ export async function ensureFirewallTables(env) {
     for (const [name, sql] of Object.entries(FW_INDEXES)) {
       if (!haveIdx.has(name)) ddl.push(sql);
     }
-    if (!ddl.length) return;
-    if (typeof env.DB.batch === 'function') {
-      await env.DB.batch(ddl.map((sql) => env.DB.prepare(sql)));
-    } else {
-      for (const sql of ddl) await env.DB.prepare(sql).run();
+    if (ddl.length) {
+      if (typeof env.DB.batch === 'function') {
+        await env.DB.batch(ddl.map((sql) => env.DB.prepare(sql)));
+      } else {
+        for (const sql of ddl) await env.DB.prepare(sql).run();
+      }
+    }
+    // 101/5568: Alt-Tabellen ohne PK/Unique liessen Strike-Upsert
+    // und Rate-Upsert hart scheitern (fail-open, kein Bann/Limit).
+    // Duplikate zusammenfuehren, dann Unique-Index heilen.
+    const heals = [
+      `DELETE FROM fw_bans WHERE subject IS NULL OR subject=''`,
+      `DELETE FROM fw_bans WHERE EXISTS(SELECT 1 FROM fw_bans o
+         WHERE o.subject=fw_bans.subject AND (o.until>fw_bans.until
+           OR (o.until=fw_bans.until AND o.rowid>fw_bans.rowid)))`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_fw_bans_subject_unique ON fw_bans(subject)`,
+      `DELETE FROM fw_buckets WHERE bucket IS NULL OR bucket=''`,
+      `DELETE FROM fw_buckets WHERE EXISTS(SELECT 1 FROM fw_buckets o
+         WHERE o.bucket=fw_buckets.bucket AND o.window_start=fw_buckets.window_start
+           AND (o.count>fw_buckets.count
+             OR (o.count=fw_buckets.count AND o.rowid>fw_buckets.rowid)))`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_fw_buckets_unique ON fw_buckets(bucket,window_start)`,
+    ];
+    for (const sql of heals) {
+      try { await env.DB.prepare(sql).run(); } catch { /* Tabelle ohne rowid o. ae.: Guard bleibt fail-open lesend */ }
     }
   })().then(() => tablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { tablesByDb.delete(env.DB); throw e; });
@@ -482,12 +507,12 @@ async function countRequest(env, bucket, windowSec, nowSec) {
      ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1`)
     .bind(bucket, windowStart).run();
   const rows = await env.DB.prepare(
-    'SELECT window_start,count FROM fw_buckets WHERE bucket=?1 AND window_start IN (?2,?3)')
+    'SELECT CAST(window_start AS INTEGER) AS window_start,CAST(count AS INTEGER) AS count FROM fw_buckets WHERE bucket=?1 AND CAST(window_start AS INTEGER) IN (?2,?3)')
     .bind(bucket, windowStart, windowStart - windowSec).all();
   let current = 0, previous = 0;
   for (const r of rows.results || []) {
-    if (r.window_start === windowStart) current = r.count;
-    else previous = r.count;
+    if (Number(r.window_start) === windowStart) current = Number(r.count) || 0;
+    else previous = Number(r.count) || 0;
   }
   const elapsed = nowSec - windowStart;
   return current + previous * (1 - elapsed / windowSec);
@@ -598,9 +623,23 @@ async function isMainLoginClaim(env, path, parsedBody) {
   const emails = ids.filter((v) => v.includes('@')).map(emailNorm);
   if (!emails.length || !env?.DB) return false;
   try {
+    // 101/5561: DB-E-Mail/Username jede Schreibweise (Zero-Width,
+    // NBSP, Vollbreite) - LIKE '%flammenfurz%' fand
+    // 'mr<ZW>flammenfurz' nie, E-Mail-Login blieb IP-gebannt.
+    let e = `CAST(COALESCE(email,'') AS TEXT)`;
+    for (const cp of [8203,8204,8205,8206,8207,8288,65279,160,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288])
+      e = `replace(${e},char(${cp}),'')`;
+    for (let i = 0; i < 26; i++) {
+      e = `replace(${e},'${String.fromCharCode(0xff41+i)}','${String.fromCharCode(97+i)}')`;
+      e = `replace(${e},'${String.fromCharCode(0xff21+i)}','${String.fromCharCode(97+i)}')`;
+    }
+    for (let i = 0; i < 10; i++)
+      e = `replace(${e},'${String.fromCharCode(0xff10+i)}','${i}')`;
+    e = `lower(trim(replace(replace(replace(replace(${e},' ',''),char(9),''),'＠','@'),'．','.')))`;
     const rows = await env.DB.prepare(
       `SELECT username,email,role,is_admin,is_main_admin FROM users
-       WHERE lower(username) LIKE '%flammenfurz%' LIMIT 20`).all();
+       WHERE ${e} IN (${emails.map((_, i) => '?' + (i + 1)).join(',')}) LIMIT 20`)
+      .bind(...emails).all();
     return (rows.results || []).some((u) => isFirewallMainAdmin(u)
       && emails.includes(emailNorm(u.email)));
   } catch { return false; }
@@ -635,7 +674,15 @@ export async function firewallGuard(request, env, opts = {}) {
     ? env.FIREWALL_SALT : 'flivanto-fw-v1';
   const ipHash = (await sha256hex(`${salt}:${ip}`)).slice(0, 32);
 
-  const block = async (status, category, code, error, { strikeIt = false, retryAfter = null, mainAdmin = false } = {}) => {
+  // 101/5567: Identitaet VOR strukturellen Blocks aufloesen -
+  // Haupt-Admin-Session wurde sonst an langer URL/Query-Muster/
+  // Header-Limit blockiert und bekam sogar einen Strike.
+  const earlyUser = isApi ? await resolveUser(env, request, url, opts) : null;
+  const earlyMain = isFirewallMainAdmin(earlyUser);
+  const claimPath = isApi && ['login', 'password-reset/request',
+    'resend-verification'].includes(path);
+  const structuralExempt = neverBlock || earlyMain || claimPath;
+  const block = async (status, category, code, error, { strikeIt = false, retryAfter = null, mainAdmin = earlyMain } = {}) => {
     let retry = retryAfter;
     if (env.DB) {
       try {
@@ -656,10 +703,10 @@ export async function firewallGuard(request, env, opts = {}) {
   if (method === 'HEAD' && path !== 'health') {
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
-  if (!neverBlock && request.url.length > MAX_URL_LENGTH) { // 100/5467 Health/Appeal/Logout nie blockiert
+  if (!structuralExempt && request.url.length > MAX_URL_LENGTH) { // 100/5467+101 Haupt-Admin/Login nie blockiert
     return block(414, 'url_too_long', 'url_too_long', 'Anfrage zu groß.');
   }
-  if (!neverBlock && (/[\u0000-\u001f\u007f\\]/.test(request.url) || /%00/i.test(request.url))) {
+  if (!structuralExempt && (/[\u0000-\u001f\u007f\\]/.test(request.url) || /%00/i.test(request.url))) {
     return block(400, 'null_byte', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
   const decodedPath = decodeRepeated(rawPath);
@@ -669,7 +716,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // Segment zaehlt: ein Username "wordpress"/"foo.php" in
   // profile/avatar/<name> ist kein Scanner. Traversal immer.
   const effective = isApi && segments[0] === 'api' ? segments.slice(1) : segments;
-  if (!neverBlock && (segments.some((s) => s === '..')
+  if (!structuralExempt && (segments.some((s) => s === '..')
       || (effective.length && (SCANNER_SEGMENTS.has(effective[0])
         || SCANNER_SUFFIX.test(effective[0])
         || /^\.[a-z]/i.test(effective[0]))))) {
@@ -680,21 +727,21 @@ export async function firewallGuard(request, env, opts = {}) {
     checkedRequests.add(request);
     return { ok: true, request, routeClass, ipHash, userId: null, mainAdmin: false };
   }
-  if (!neverBlock && segments.some((s) => !/^[\p{L}\p{N}._~-]+$/u.test(s))) {
+  if (!structuralExempt && segments.some((s) => !/^[\p{L}\p{N}._~-]+$/u.test(s))) {
     return block(400, 'bad_path', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
-  const pathCategory = neverBlock ? null : inspectText(decodedPath);
+  const pathCategory = structuralExempt ? null : inspectText(decodedPath);
   if (pathCategory) {
     return block(403, pathCategory, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
   // Query: Anzahl/Werte begrenzen, Angriffsmuster blocken.
   // Suchtexte selbst werden nie geloggt (nur Kategorie).
   const params = [...url.searchParams.entries()];
-  if (!neverBlock && (params.length > MAX_QUERY_PARAMS
+  if (!structuralExempt && (params.length > MAX_QUERY_PARAMS
       || params.some(([, v]) => v.length > MAX_QUERY_VALUE))) {
     return block(414, 'query_too_large', 'url_too_long', 'Anfrage zu groß.');
   }
-  for (const [k, v] of neverBlock ? [] : params) {
+  for (const [k, v] of structuralExempt ? [] : params) {
     const c = inspectText(k) || (k.toLowerCase() === 'token' ? null : inspectText(v));
     if (c) return block(403, c, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     if (URL_KEYS.test(k.toLowerCase()) && v) {
@@ -714,18 +761,18 @@ export async function firewallGuard(request, env, opts = {}) {
     const cap = name === 'user-agent' ? 1024
       : name === 'cookie' ? 8192
         : (name === 'origin' || name === 'referer') ? 2048 : MAX_HEADER_VALUE;
-    if (!neverBlock && (value.length > cap || /[\u0000-\u001f\u007f]/.test(value))) {
+    if (!structuralExempt && (value.length > cap || /[\u0000-\u001f\u007f]/.test(value))) {
       return block(431, 'header_too_large', 'bad_request', 'Ungültige Anfrage.');
     }
   }
-  if (!neverBlock && headerCount > MAX_HEADERS) {
+  if (!structuralExempt && headerCount > MAX_HEADERS) {
     return block(431, 'too_many_headers', 'bad_request', 'Ungültige Anfrage.');
   }
   if (!neverBlock && request.headers.has('transfer-encoding')
       && request.headers.has('content-length')) {
     return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
-  if (!neverBlock && ip !== 'local' && !/^[0-9a-fA-F:.]{3,45}$/.test(ip)) {
+  if (!structuralExempt && ip !== 'local' && !/^[0-9a-fA-F:.%]{3,50}$/.test(ip)) {
     return block(403, 'bad_ip', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
   // --- Body: Kappe je Routenklasse, Content-Type, Muster ---
@@ -735,7 +782,7 @@ export async function firewallGuard(request, env, opts = {}) {
   let bodyError = null;
   let parsedBody = null;
   if (!mutation) {
-    if (!neverBlock && Number(request.headers.get('content-length') || 0) > 0) { // 100/5467
+    if (!structuralExempt && Number(request.headers.get('content-length') || 0) > 0) { // 100/5467+101
       return block(400, 'get_body', 'bad_request', 'Ungültige Anfrage.');
     }
   } else {
@@ -777,8 +824,8 @@ export async function firewallGuard(request, env, opts = {}) {
   // 100/5462: vor UA/CSRF/Bann/Rate aufgeloest, damit Haupt-Admin
   // (Session oder Login-Claim per Username/E-Mail) nie durch
   // UA-Heuristik, IP-Bann oder Firewall-Rate ausgesperrt wird.
-  const user = await resolveUser(env, request, url, opts);
-  const mainAdmin = isFirewallMainAdmin(user);
+  const user = earlyUser;
+  const mainAdmin = earlyMain;
   const loginClaim = await isMainLoginClaim(env, path, parsedBody);
 
   const ua = request.headers.get('user-agent') || '';
@@ -852,7 +899,7 @@ export async function firewallGuard(request, env, opts = {}) {
       await ensureFirewallTables(env);
       {
         const ban = await env.DB.prepare(
-          'SELECT until FROM fw_bans WHERE subject=?1').bind(`ip:${ipHash}`).first();
+          'SELECT CAST(until AS INTEGER) AS until FROM fw_bans WHERE subject=?1').bind(`ip:${ipHash}`).first();
         if (ban && ban.until > nowSec) {
           await logEvent(env, nowSec, 'banned', routeClass, ipHash);
           return { ok: false, category: 'banned', routeClass, ipHash,
@@ -887,7 +934,10 @@ export async function firewallGuard(request, env, opts = {}) {
     }
   }
 
-  if (bodyError) {
+  // 101/5567: Health/Appeal/Logout nie Firewall-blockiert, auch
+  // nicht bei kaputtem/zu grossem Body oder falschem Content-Type
+  // (Handler meldet das ehrlich bzw. Logout wirkt trotzdem).
+  if (bodyError && !neverBlock) {
     return block(bodyError.status, bodyError.category, bodyError.code,
       bodyError.error, { mainAdmin });
   }

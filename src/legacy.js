@@ -1,3 +1,9 @@
+// Snapshot 101 / KI9 (5581-5590): Wallet weiter OHNE Floor/
+// Schutz/Auto-Auffuellen (alle Coins/Diamanten benutzbar bis 0,
+// nie negativ). Ehrlich: exchange_spread_percent ist fuer alle
+// 10 (Katalogpreise gelten auch fuer Haupt-Admin, war faelschlich
+// 0 fuer ihn), tote COIN_WEIGHT/DIAMOND_WEIGHT entfernt.
+// Haupt-Admin nie gesperrt, kein Suchtext.
 // Snapshot 100 / KI9 (5481-5490): Wallet weiter OHNE Floor/
 // Schutz/Auto-Auffuellen (alles benutzbar bis 0, nie negativ;
 // walletView zeigt kaputten Negativ-Altbestand ehrlich als 0
@@ -2474,7 +2480,6 @@ const COIN_EUR=0.0149,DIAMOND_EUR=0.01;
 // Stand ist voll ausgebbar/tauschen bis exakt 0; Abbuchungen
 // pruefen nur noch Stand>=Preis (nie negativ), Admin-Senkung
 // nur Stand+Delta>=0. Keine Heilung/MAX-Anhebung irgendwo.
-const COIN_WEIGHT=149,DIAMOND_WEIGHT=100; // Wert*10.000 je Stueck (nur Anzeige/Umrechnung)
 const SHOP_CATEGORIES=[
  {id:'coins',label:'Coins aufladen',icon:'🪙'},
  {id:'diamonds',label:'Diamanten',icon:'💎'},
@@ -2566,7 +2571,6 @@ function walletView(w,user){
  // Felder bleiben fuer Frontend-Kompatibilitaet, Werte ehrlich:
  // spendable/exchangeable = voller Stand (nie negativ angezeigt),
  // protected/floor = 0.
- const main=isMainAdminName(user||w);
  const spendableCoins=Math.max(0,coins),spendableDiamonds=Math.max(0,diamonds);
  return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false,
   spendable_coins:spendableCoins,spendable_diamonds:spendableDiamonds,
@@ -2574,7 +2578,7 @@ function walletView(w,user){
   exchangeable_coins:spendableCoins,exchangeable_diamonds:spendableDiamonds,
   floor_total_eur:0,protected_total_eur:0,
   spendable_total_eur:Math.round((Math.max(0,coinsEur)+Math.max(0,diamondsEur))*100)/100,
-  exchange_spread_percent:main?0:10};
+  exchange_spread_percent:10}; // Snapshot 101: Katalog-Spread gilt fuer alle, auch Haupt-Admin
 }
 async function loadWallet(env,userId,user){
  await ensureShopTables(env);

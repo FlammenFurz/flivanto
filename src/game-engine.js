@@ -1,3 +1,17 @@
+// Snapshot 101 (KI4, Aufgaben 5531-5540): Idempotenz-Fingerabdruck
+// ist jetzt semantisch kanonisch statt rohe Feldnamen/Werte: derselbe
+// Zug per Alias-Form (col statt column, answer_index/Antwort-Text
+// statt choice, Reihe/Spalte statt Karten-Index, kept-Indizes statt
+// held-Array, card_id/tile_id/Links statt card/tile/left, Kategorie-
+// Alias, Zahl als String) gab bei Retry mit gleicher move_id einen
+// 409 move_id_conflict statt duplicate. Ausserdem umging ein
+// Duplicate die Body-Validierung (Override-Felder/Riesen-Werte im
+// Retry wurden mit ok/duplicate beantwortet statt ehrlich abgelehnt;
+// keine Mutation, aber kein ehrlicher Fehler). Jetzt validiert der
+// Wrapper vor dem Duplicate-Kurzschluss und vergleicht kanonische
+// Zug-Semantik (Alt-Fingerabdruecke aus Snapshot <=100 werden beim
+// Vergleich noch gelesen). Bericht: work/snapshot101/ki4.md.
+//
 // Snapshot 100 (KI4, Aufgaben 5431-5440): Memory-Ende wird per
 // Normalize/View nicht mehr wiederbelebt (gameInit-Abbruch bei
 // Spielerzahl ausserhalb 2-4 ohne Deck und Ende-Zustaende mit
@@ -4058,6 +4072,8 @@ function validateMoveBody(st, action, body, fail) {
 // gameInit loescht ihn); fehlgeschlagene Zuege speichern nichts,
 // ein korrigierter Retry mit gleicher ID geht also durch.
 const MOVE_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+// Roher Fingerabdruck (Snapshot 98) - nur noch, um gespeicherte
+// Alt-Marker (Snapshot <=100) exakt wiederzuerkennen.
 function moveFingerprint(canonical, body, fields) {
   let nodes = 0;
   const safe = (v, depth) => {
@@ -4079,6 +4095,163 @@ function moveFingerprint(canonical, body, fields) {
   for (const f of fields) if (body[f] !== undefined) picked[f] = body[f];
   const raw = `${canonical}|${safe(picked, 0)}`;
   return raw.length <= 1024 ? raw : `big:${repairHash(raw)}:${raw.length}`;
+}
+// Snapshot 101 (KI4): Kanonische Zug-Semantik fuer die Idempotenz.
+// Alle vom Server akzeptierten Alias-Formen desselben Zugs muessen
+// denselben Fingerabdruck geben, sonst meldet ein ehrlicher Retry
+// (gleiches move_id, gleicher Zug, andere Feldform) faelschlich
+// 409 move_id_conflict statt duplicate. Nur kleine, schon
+// validierte Werte; Unlesbares bleibt als Roh-Marker stehen und
+// kann nie mit einem echten Zug kollidieren.
+function moveSemantic(st, canonical, body) {
+  const intOf = (v) => (typeof v === 'number' && Number.isInteger(v) ? v
+    : (typeof v === 'string' && /^-?\d+$/.test(v.trim())
+      ? Number(v.trim()) : null));
+  const rawOf = (v) => (v === undefined || v === null ? null
+    : `s:${String(v).slice(0, 64)}`);
+  const intOrRaw = (v) => intOf(v) ?? rawOf(v);
+  const first = (fields) => {
+    for (const f of fields) {
+      if (body[f] !== undefined && body[f] !== null) return body[f];
+    }
+    return undefined;
+  };
+  const heldOf = () => {
+    const norm = (v, indicesOk) => {
+      if (!Array.isArray(v) || v.length > KNIFFEL.dice) return null;
+      if (v.length === KNIFFEL.dice
+        && v.every((x) => typeof x === 'boolean' || x === 0 || x === 1)) {
+        return v.map((x) => !!x);
+      }
+      if (indicesOk && v.every((x) => intOf(x) !== null
+        && intOf(x) >= 0 && intOf(x) < KNIFFEL.dice)) {
+        return [0, 1, 2, 3, 4].map((i) => v.map(intOf).includes(i));
+      }
+      return null;
+    };
+    if (body.held !== undefined) return norm(body.held, false);
+    if (body.kept !== undefined) return norm(body.kept, true);
+    if (body.indices !== undefined) return norm(body.indices, true);
+    if (body.keep !== undefined) return norm(body.keep, true);
+    return undefined;
+  };
+  if (canonical === 'finish' || canonical === 'next'
+    || canonical === 'tick' || canonical === 'draw_card'
+    || canonical === 'draw_tile' || canonical === 'pass') return {};
+  if (isLudo(st)) {
+    return canonical === 'move' ? { token: intOrRaw(body.token) } : {};
+  }
+  if (isVier(st)) {
+    return { column: intOrRaw(first(['column', 'col', 'spalte'])) };
+  }
+  if (isTtt(st)) {
+    const cell = first(['cell', 'index', 'feld']);
+    if (cell !== undefined) return { cell: intOrRaw(cell) };
+    const row = intOf(first(['row', 'reihe']));
+    const col = intOf(first(['column', 'col', 'spalte']));
+    return { cell: row !== null && col !== null
+      ? row * TTT.size + col : rawOf(`${row}/${col}`) };
+  }
+  if (isKniffel(st)) {
+    if (canonical === 'roll') return { held: heldOf() ?? null };
+    if (canonical === 'hold') {
+      const held = heldOf();
+      if (held !== undefined) return { held };
+      return { toggle: intOrRaw(first(['index', 'die', 'wuerfel'])) };
+    }
+    if (canonical === 'score') {
+      const raw = first(['category', 'kategorie']);
+      return { category: kniffelCategory(raw) ?? rawOf(raw) };
+    }
+    return {};
+  }
+  if (isMau(st)) {
+    if (canonical !== 'play_card') return {};
+    return { card: rawOf(first(['card', 'card_id'])),
+      wish: rawOf(first(['wish', 'wished_suit', 'suit'])) };
+  }
+  if (isDomino(st)) {
+    if (canonical !== 'play_tile') return {};
+    const form = first(['tile', 'tile_id', 'domino', 'stone']);
+    const parts = form !== undefined ? dominoTileParts(form)
+      : dominoTileParts(body);
+    const endMap = { left: 'left', links: 'left', right: 'right',
+      rechts: 'right', start: 'start', center: 'start', centre: 'start',
+      middle: 'start', mitte: 'start' };
+    const rawEnd = first(['end', 'side', 'position', 'ende']);
+    const endKey = rawEnd === undefined ? null
+      : String(rawEnd).trim().toLowerCase();
+    return { tile: parts ? parts.tile : rawOf(form),
+      end: endKey && Object.prototype.hasOwnProperty.call(endMap, endKey)
+        ? endMap[endKey] : (rawEnd === undefined ? null : rawOf(rawEnd)) };
+  }
+  if (isMemory(st)) {
+    const index = first(['index', 'card_index', 'position', 'cell',
+      'card', 'karte', 'pos']);
+    if (index !== undefined) return { index: intOrRaw(index) };
+    const row = intOf(first(['row', 'reihe']));
+    const col = intOf(first(['column', 'col', 'spalte']));
+    return { index: row !== null && col !== null
+      ? row * MEMORY.cols + col : rawOf(`${row}/${col}`) };
+  }
+  if (isQuiz(st)) {
+    if (canonical !== 'answer') return {};
+    let choice = intOf(first(['choice', 'answer_index', 'index',
+      'option', 'option_index', 'antwort_index', 'answer_id']));
+    let text = null;
+    const rawText = first(['answer', 'antwort', 'text']);
+    if (rawText !== undefined) {
+      if (intOf(rawText) !== null) choice = choice ?? intOf(rawText);
+      else if (typeof rawText === 'string') text = rawText.trim();
+    }
+    // Antwort-Text des gewaehlten Index mitfuehren, damit ein Retry
+    // per Text (oder umgekehrt) als derselbe Zug erkannt wird.
+    if (text === null && choice !== null
+      && typeof st.question?.options?.[choice] === 'string') {
+      text = st.question.options[choice];
+    }
+    return { choice, text };
+  }
+  return {};
+}
+function moveSemanticEqual(st, canonical, a, b) {
+  if (!a || !b) return false;
+  if (isQuiz(st) && canonical === 'answer') {
+    return (a.choice !== null && a.choice !== undefined
+        && a.choice === b.choice)
+      || (!!a.text && a.text === b.text);
+  }
+  if (isDomino(st) && canonical === 'play_tile') {
+    // Ende weggelassen (Server waehlt das einzig passende) oder
+    // Eroeffnung (jedes Ende heisst start) ist derselbe Zug wie
+    // die explizite Angabe.
+    return a.tile === b.tile
+      && (a.end === b.end || a.end === null || b.end === null
+        || a.end === 'start' || b.end === 'start');
+  }
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+// Gespeicherten Marker lesen: v2 (Snapshot 101) direkt, Alt-Format
+// (Snapshot <=100, rohe Feldnamen) ueber seine Feld-JSON in dieselbe
+// Semantik uebersetzt. big:-Hash-Marker sind nicht uebersetzbar und
+// werden nur exakt verglichen (legacyRaw).
+function storedMoveSemantic(st, canonical, fingerprint) {
+  if (typeof fingerprint !== 'string') return null;
+  const v2 = `v2|${canonical}|`;
+  if (fingerprint.startsWith(v2)) {
+    try { return JSON.parse(fingerprint.slice(v2.length)); }
+    catch { return null; }
+  }
+  const legacy = `${canonical}|`;
+  if (fingerprint.startsWith(legacy)) {
+    try {
+      const body = JSON.parse(fingerprint.slice(legacy.length));
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        return moveSemantic(st, canonical, body);
+      }
+    } catch { /* big:-Hash oder kaputt: nur Exakt-Vergleich */ }
+  }
+  return null;
 }
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   let moveId = null;
@@ -4110,22 +4283,39 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     || !st.players.some((p) => p.seat === seatId)) {
     return gamePlayInner(st, seat, isHost, action, body, awards);
   }
-  // Firewall: Fingerabdruck nur aus kleinen Werten; Riesen-Werte
-  // lehnt validateMoveBody im Innenpfad ab (nichts wird gespeichert).
-  let fingerprint;
+  // Snapshot 101 (KI4): Auch ein Retry wird ehrlich validiert,
+  // BEVOR der Duplicate-Kurzschluss antwortet - Override-Felder
+  // (Wuerfel/Sieger/Richtigkeit), widerspruechliche Aliase,
+  // Riesen-Werte oder zu viele Felder im Retry sind ein Fehler
+  // ohne Mutation, kein ok/duplicate. validateMoveBody mutiert
+  // nichts; Feldzahl-Kappe wie im Innenpfad.
+  let semantic, legacyRaw;
   try {
-    const fields = MOVE_FIELDS[st.type]?.[canonical] || [];
-    if (fields.some((f) => (typeof body[f] === 'string' && body[f].length > 128)
-      || (Array.isArray(body[f]) && body[f].length > 5))) {
+    let fieldCount = 0;
+    for (const key in body) { if (++fieldCount > 32) break; }
+    if (fieldCount > 32) {
       return gamePlayInner(st, seat, isHost, action, body, awards);
     }
-    fingerprint = moveFingerprint(canonical, body, fields);
+    const copy = { ...body };
+    const bodyError = validateMoveBody(st, effAction, copy,
+      (m, c = 400, code) => ({ error: { status: c,
+        code: code || (c === 403 ? 'forbidden' : 'invalid_move'),
+        error: m } }));
+    if (bodyError) return bodyError;
+    semantic = moveSemantic(st, canonical, copy);
+    legacyRaw = moveFingerprint(canonical, copy,
+      MOVE_FIELDS[st.type]?.[canonical] || []);
   } catch {
     return gamePlayInner(st, seat, isHost, action, body, awards);
   }
+  const fingerprint = `v2|${canonical}|${JSON.stringify(semantic)}`;
   const prev = st.last_move_ids?.[seatId];
   if (prev && prev.id === moveId) {
-    if (prev.fingerprint === fingerprint) {
+    const prevSemantic = storedMoveSemantic(st, canonical,
+      prev.fingerprint);
+    if (prev.fingerprint === fingerprint
+      || prev.fingerprint === legacyRaw
+      || moveSemanticEqual(st, canonical, prevSemantic, semantic)) {
       return { ok: true, duplicate: true, action: canonical, seat: seatId,
         ...(st.game_over ? { status: 'ended',
           winner_seat: st.winner_seat ?? null, draw: !!st.draw,

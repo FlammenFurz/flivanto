@@ -1,3 +1,9 @@
+// Snapshot 101 / KI8 (5571-5580): Text-Routen auch Bindestrich-
+// Varianten (send-text/text-message/nachricht-senden/schreiben)
+// + DELETE ehrlich voice_only statt 404, Ensure-Cooldown meldet
+// nicht falsches Ready (1 Probe/Request, Heilung nach Cooldown
+// erneut statt nie wieder im Isolate), Geohash auch hinter
+// 'Standort:' redigiert. Voice-only/Admin-AN/Wallet wie 100.
 // Snapshot 100 / KI8 (5471-5480): Allgemein heilt auch bei
 // gesperrtem/unberechtigtem Ersteller (Uebergabe an Haupt-
 // Admin + Ersteller-Mitgliedschaft) und fehlender Ersteller-
@@ -454,6 +460,7 @@ function redactCoordinatesText(v) {
     .replace(/-?(?:[0-8]?\d|90)[.,]\d+\s*[:|]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d+/g, '[Standort entfernt]')
     .replace(/-?(?:[0-8]?\d|90)[.,]\d\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d\b/g, '[Standort entfernt]')
     .replace(/\b(?:geohash|plus[ -]?code|what3words)\s*[:=]?\s*[a-z0-9][a-z0-9+.]{4,}\b/gi, '[Standort entfernt]')
+    .replace(/\b(?:standort|location|ort)\s*[:=]\s*[0-9bcdefghjkmnpqrstuvwxyz]{6,}\b/gi, '[Standort entfernt]') // 101/5574
     .replace(/-?(?:[0-8]?\d|90)[.,]\d{2,}\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}/g, '[Standort entfernt]') // 93/4775: auch 52.52,13.40
     .replace(/\b-?(?:[0-8]?\d|90)[.,]\d{2,}(?:\s+(?:und|and)\s+|\s+)-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}\b/g, '[Standort entfernt]')
     .replace(/(?<![A-Za-z0-9+/=])[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?![A-Za-z0-9+/=])/gi, '[Standort entfernt]') // 100/5473 nur eigenes Token
@@ -1527,7 +1534,9 @@ async function ensureChatRoomTables(env) {
   if (st?.ready) return;
   if (st?.promise) return st.promise;
   const promise = ensureChatRoomTablesOnce(env)
-    .then(() => tablesByDb.set(env.DB, { ready: true }))
+    .then(ready => { // 101/5578: Cooldown-Heilung offen != ready
+      if (ready === false) tablesByDb.delete(env.DB);
+      else tablesByDb.set(env.DB, { ready: true }); })
     .catch(e => { tablesByDb.delete(env.DB); throw e; });
   tablesByDb.set(env.DB, { promise });
   return promise;
@@ -1542,7 +1551,7 @@ async function ensureChatRoomTablesOnce(env) {
   // je Isolate versuchen statt bei jedem Request zu stuermen.
   const heal = chatroomHealByDb.get(env.DB) || {};
   if (!state.coreMissing.length &&
-      Date.now() - (heal.lastAt || 0) < 10 * 60 * 1000) return;
+      Date.now() - (heal.lastAt || 0) < 10 * 60 * 1000) return false; // 101: Probe statt Sturm, Heilung spaeter erneut
   // 100/5477: Unheilbarer Kern (Heilung lief, Kern fehlt
   // weiter) nicht je Request erneut mit Batches stuermen -
   // 60s ehrlich 503 nach nur der einen Probe, dann neuer
@@ -1602,6 +1611,10 @@ async function healChatRoomTables(env, state) {
   if (finalState.coreMissing.length)
     throw new Error('chat-rooms core schema missing: ' +
       finalState.coreMissing.slice(0, 5).join(','));
+  // 101: Index/Wunsch-Spalte trotz Heilung offen - nicht ready,
+  // sonst ON CONFLICT ohne Unique-Index fuer immer 503 im Isolate.
+  if (finalState.desiredMissing.length || finalState.indexMissing.length)
+    return false;
 }
 const CHATROOM_DDL = [
     `CREATE TABLE IF NOT EXISTS chat_rooms (
@@ -3294,20 +3307,24 @@ async function handleChatRoomsInner(request, env, path) {
     'foto', 'fotos', 'kommentar', 'kommentare', 'anhang', 'datei',
     'umfrage', 'reaktion', 'reaktionen', 'ort', 'gps', 'geo',
     'geolocation', 'position', 'adresse', 'uebersetzung',
-    'untertitel', 'weiterleitung', 'antwort', 'antworten'];
+    'untertitel', 'weiterleitung', 'antwort', 'antworten',
+    'schreiben', 'schrift', 'tippen', 'sprachtext']; // 101/5575
   const voiceOnlyErr = () => fail(400, 'voice_only',
     'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
+  // 101/5575: Bindestrich-Teile zaehlen (send-text, text-message,
+  // nachricht-senden war 404 statt voice_only).
+  const segText = x => !!x && x.split('-').some(t => TEXT_SEGS.includes(t));
   const isTextRoute =
-    TEXT_SEGS.includes(seg[0]) ||
+    segText(seg[0]) ||
     (['friend-voice', 'match-voice'].includes(seg[0]) &&
-      seg.length >= 2 && seg.slice(1).some(x => TEXT_SEGS.includes(x)) &&
+      seg.length >= 2 && seg.slice(1).some(segText) &&
       !(seg.length === 3 && ['report', 'block'].includes(seg[2]))) ||
     (seg[0] === 'voice' && seg.length >= 2 &&
-      seg.slice(1).some(x => TEXT_SEGS.includes(x))) ||
+      seg.slice(1).some(segText)) ||
     (posInt(seg[0]) && seg[1] === 'messages') ||
     (posInt(seg[0]) && seg[1] === 'voice' && seg.length >= 3 &&
-      seg.slice(2).some(x => TEXT_SEGS.includes(x))) ||
-    (posInt(seg[0]) && TEXT_SEGS.includes(seg[1]));
+      seg.slice(2).some(segText)) ||
+    (posInt(seg[0]) && segText(seg[1]));
   if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
     // 96/5071: Text per PUT/PATCH ehrlich voice_only statt 405.
     if ((method === 'PUT' || method === 'PATCH') &&
@@ -3334,9 +3351,11 @@ async function handleChatRoomsInner(request, env, path) {
   // 96/5071: Tiefe Text-Varianten (friend-voice/:id/text,
   // :id/messages/:id, :id/voice/:id/text) ehrlich voice_only
   // statt generisch 404. Report/Block/Audio/Loeschen bleiben.
-  if (method === 'POST' && isTextRoute &&
-      !(posInt(seg[0]) && seg[1] === 'messages' && seg.length === 2))
-    return voiceOnlyErr();
+  if ((method === 'POST' || method === 'DELETE') && isTextRoute &&
+      !(posInt(seg[0]) && seg[1] === 'messages' &&
+        ((method === 'POST' && seg.length === 2) ||
+         (method === 'DELETE' && seg.length === 3 && posInt(seg[2])))))
+    return voiceOnlyErr(); // 101: DELETE Text-Route ehrlich voice_only
   // 97/5171: Query-Optionen an Mutationen nie still ignorieren
   // (kind=text/silent/expires_at/user_id-Konflikt an Voice-POST,
   // block=true an Report, visibility=private an Raum-Erstellung

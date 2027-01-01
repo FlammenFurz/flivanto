@@ -20,6 +20,11 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 101 (KI7, 5561-5570): Haupt-Admin richtiges Passwort
+// nie ausgesperrt (Verifizierung/Alter/Session/Rate), Wallet-
+// Kleinstbetraege alles tauschen bis 0, Profil/Wallet Alt-Schema
+// (NOT-NULL-Spalten, rate_limits ohne bucket) selbst heilen,
+// Handler awaiten (DB-Fehler = ehrlich 503 statt Interner Fehler).
 // Snapshot 100 (KI7, 5461-5470): Login-Schreibweisen auch bei
 // Mehrfachfeldern/E-Mail-Leerzeichen/NBSP in der DB, Haupt-Admin
 // per E-Mail nie Firewall-/Rate-ausgesperrt, Wallet-Bruchteile
@@ -442,12 +447,53 @@ const first = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).first();
 const all = async (env, sql, ...bind) => (await env.DB.prepare(sql).bind(...bind).all()).results ?? [];
 const run = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).run();
 
+// 101/5564+Zusatz: Alt-Tabellen (Migrationen nicht ausgefuehrt)
+// mit zusaetzlichen NOT-NULL-Spalten ohne Default liessen
+// INSERT OR IGNORE profiles/wallets still ins Leere laufen
+// (Wallet 'gerade nicht verfuegbar', Profil ohne Zeile) und
+// wallet_transactions/rate_limits hart scheitern ('Gerade nicht
+// moeglich'). Zusatzspalten mit Typ-Default mitfuellen.
+const extraColsByDb = new WeakMap();
+async function extraNotNullCols(env, table, known) {
+  let perDb = extraColsByDb.get(env.DB);
+  if (!perDb) { perDb = new Map(); extraColsByDb.set(env.DB, perDb); }
+  if (perDb.has(table)) return perDb.get(table);
+  let cols = [];
+  try {
+    const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    cols = (have.results || [])
+      .filter((c) => !known.includes(c.name) && c.notnull && c.dflt_value == null && !c.pk
+        && /^[A-Za-z_][A-Za-z0-9_]*$/.test(c.name))
+      .map((c) => ({ name: c.name,
+        value: /INT|REAL|NUM|DEC|DOUB|FLOA|BOOL/i.test(c.type || '') ? 0 : '' }));
+  } catch { cols = []; }
+  perDb.set(table, cols);
+  return cols;
+}
+async function insertRowWithDefaults(env, table, knownCols, knownVals) {
+  const extra = await extraNotNullCols(env, table, knownCols);
+  const cols = [...knownCols, ...extra.map((c) => c.name)];
+  const vals = [...knownVals, ...extra.map((c) => c.value)];
+  return run(env,
+    `INSERT OR IGNORE INTO ${table}(${cols.join(',')}) VALUES(${cols.map((_, i) => '?' + (i + 1)).join(',')})`,
+    ...vals);
+}
+const ensureProfileRow = (env, userId) =>
+  insertRowWithDefaults(env, 'profiles', ['user_id'], [userId]);
+
 async function rateLimit(env, bucket, limit, windowSec) {
+  // 101 Zusatz: Kern-Tabellen/Spalten (rate_limits.bucket) erst
+  // heilen - sonst scheiterte Profil-PATCH/Wallet-Tausch an
+  // Alt-DB mit 'has no column named bucket' als Interner Fehler.
+  try { await ensureAuthTables(env); } catch { /* Insert unten ehrlich */ }
   const windowStart = Math.floor(Date.now() / 1000 / windowSec) * windowSec;
   const key = `${bucket}`;
+  const extra = await extraNotNullCols(env, 'rate_limits', ['bucket', 'window_start', 'count']);
   await run(env,
-    `INSERT INTO rate_limits(bucket, window_start, count) VALUES(?1,?2,1)
-     ON CONFLICT(bucket, window_start) DO UPDATE SET count = count + 1`, key, windowStart);
+    `INSERT INTO rate_limits(bucket, window_start, count${extra.map((c) => ',' + c.name).join('')})
+     VALUES(?1,?2,1${extra.map((_, i) => ',?' + (i + 3)).join('')})
+     ON CONFLICT(bucket, window_start) DO UPDATE SET count = count + 1`,
+    key, windowStart, ...extra.map((c) => c.value));
   const row = await first(env, 'SELECT count FROM rate_limits WHERE bucket=?1 AND window_start=?2', key, windowStart);
   // Snapshot 48: alte Sekunden-Fenster (>2 Tage) weg, sonst waechst die
   // Tabelle mit jedem IP-/E-Mail-Hash ewig. window_start>1e9 schont die
@@ -467,6 +513,10 @@ async function limitBy(env, req, name, subject, limit, windowSec) {
   const h = await sha256hex(`${name}:${ipOf(env, req)}:${subject}`);
   return rateLimit(env, `${name}:${h}`, limit, windowSec);
 }
+// 101/5562: Haupt-Admin sperrt sich nie selbst per Rate-Limit aus
+// (Wallet-Tausch/Admin/Schalter); alle anderen bleiben gedrosselt.
+const rateOk = (env, user, bucket, limit, windowSec) =>
+  isMainAdmin(user) ? Promise.resolve(true) : rateLimit(env, bucket, limit, windowSec);
 
 // ---------- sessions ----------
 function cookieName(req) {
@@ -547,7 +597,9 @@ async function currentUser(env, req) {
   // geben statt null (vorher 401 auf /api/me, Einspruch-Anzeige tot);
   // das Banned-Gate im Router-Handler unten blockiert alles ausser
   // /api/me, Logout und Profilbild-GET ehrlich mit 403.
-  if ((presentTs(row.deactivated_at) && !strictFlag(row.is_banned) && !activeSuspensionUntil(row)) || !verifiedAt(row) || !adultOk(row.birthdate)) { // Snapshot 59: Einspruch-Sitzung nicht loeschen
+  // 101/5562: Haupt-Admin-Session wird nie geloescht/ausgesperrt
+  // (fehlende Verifizierung/Alter/Deaktivierung in Alt-DB).
+  if (!isMainAdmin(row) && ((presentTs(row.deactivated_at) && !strictFlag(row.is_banned) && !activeSuspensionUntil(row)) || !verifiedAt(row) || !adultOk(row.birthdate))) { // Snapshot 59: Einspruch-Sitzung nicht loeschen
     await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
     return null;
   }
@@ -1415,6 +1467,17 @@ async function resendVerification(env, req, body) {
 }
 
 const authTablesByDb = new WeakMap();
+// 101 Zusatz: Alt-Tabellen ohne PK/Unique liessen ON CONFLICT
+// (rate_limits) hart scheitern und INSERT OR IGNORE
+// (wallets/profiles) Duplikate anlegen. Dedupe + Unique-Index.
+async function healUniqueIndex(env, index, table, cols, dedupeSqls) {
+  for (const sql of dedupeSqls) {
+    try { await run(env, sql); } catch { /* ohne rowid o. ae. */ }
+  }
+  try {
+    await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS ${index} ON ${table}(${cols})`);
+  } catch { /* Duplikate bleiben, Handler melden ehrlich */ }
+}
 async function ensureAuthTables(env) {
   if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = authTablesByDb.get(env.DB);
@@ -1451,7 +1514,10 @@ async function ensureAuthTables(env) {
     }
     for (const [table, cols] of [['sessions', [['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
       ['rate_limits', [['window_start', 'INTEGER NOT NULL DEFAULT 0'], ['count', 'INTEGER NOT NULL DEFAULT 0']]],
-      ['profiles', [['account_visibility', 'TEXT'], ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]],
+      ['profiles', [['user_id', 'INTEGER'], ['account_visibility', 'TEXT'], ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]],
+      ['sessions', [['user_id', 'INTEGER'], ['token_hash', 'TEXT'], ['expires_at', 'TEXT']]],
+      ['rate_limits', [['bucket', 'TEXT']]],
+      ['email_tokens', [['user_id', 'INTEGER'], ['purpose', 'TEXT'], ['token_hash', 'TEXT'], ['expires_at', 'TEXT'], ['used_at', 'TEXT']]],
       ['reports', [['status', "TEXT NOT NULL DEFAULT 'open'"], ['target_user_id', 'INTEGER'],
         ['target_type', 'TEXT'], ['target_id', 'TEXT'], ['context', 'TEXT'],
         ['reason', 'TEXT'], ['details', 'TEXT']]],
@@ -1462,6 +1528,16 @@ async function ensureAuthTables(env) {
         if (!(have.results || []).some((c) => c.name === n))
           await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
     }
+    await healUniqueIndex(env, 'idx_rate_limits_bucket_window', 'rate_limits',
+      'bucket,window_start', [
+        `DELETE FROM rate_limits WHERE EXISTS(SELECT 1 FROM rate_limits o
+           WHERE o.bucket=rate_limits.bucket AND o.window_start=rate_limits.window_start
+             AND (o.count>rate_limits.count
+               OR (o.count=rate_limits.count AND o.rowid>rate_limits.rowid)))`]);
+    await healUniqueIndex(env, 'idx_profiles_user_unique', 'profiles', 'user_id', [
+      `DELETE FROM profiles WHERE user_id IS NOT NULL AND EXISTS(
+         SELECT 1 FROM profiles o WHERE o.user_id=profiles.user_id
+           AND o.rowid<profiles.rowid)`]);
   })().then(() => authTablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { authTablesByDb.delete(env.DB); throw e; });
   authTablesByDb.set(env.DB, { promise });
@@ -1564,7 +1640,9 @@ async function login(env, req, body) {
       return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
     }
   }
-  if (!verifiedAt(user)) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
+  // 101/5562: richtiges Passwort des Haupt-Admins sperrt nie aus
+  // (Verifizierung/Alter in Alt-DB verloren = trotzdem rein).
+  if (!isMainAdmin(user) && !verifiedAt(user)) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
   // Snapshot 59 (KI9, 1383): Gesperrte (Strike/permanent) bekommen
   // eine Einspruch-Sitzung statt 403 ohne Session - Strike loescht
   // alle Sessions, danach war der Einspruch unerreichbar. Das
@@ -1573,7 +1651,7 @@ async function login(env, req, body) {
   // Haupt-Admin wird nie gesperrt (appealOnly bleibt false).
   const suspendedUntil = !isMainAdmin(user) ? activeSuspensionUntil(user) : null; // 92/4662
   const appealOnly = !isMainAdmin(user) && (strictFlag(user.is_banned) || !!suspendedUntil);
-  if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.'); // 90/4467: ehrlich auch die Obergrenze
+  if (!isMainAdmin(user) && !adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.'); // 90/4467: ehrlich auch die Obergrenze
   // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
   // wieder aktiviert" (legacy createSession tut das), der App-Login
   // blockierte aber fuer immer. Nach Passwort+allen Checks oben
@@ -1706,7 +1784,7 @@ async function patchProfile(env, req, user, body) {
   // Kanonisch ist profiles.* (Einstellungen/legacy schreiben dorthin):
   // Alt-Feld-Schreibzugriff darf keinen veralteten Stand hinterlassen.
   try {
-    await run(env, 'INSERT OR IGNORE INTO profiles(user_id) VALUES(?1)', user.id);
+    await ensureProfileRow(env, user.id); // 101 Zusatz Alt-Schema
     if ('visibility' in body) await run(env, 'UPDATE profiles SET account_visibility=?1 WHERE user_id=?2', body.visibility, user.id);
     if ('show_city' in body) await run(env, 'UPDATE profiles SET show_city=?1 WHERE user_id=?2', body.show_city ? 1 : 0, user.id);
     if ('show_distance' in body) await run(env, 'UPDATE profiles SET show_distance=?1 WHERE user_id=?2', body.show_distance ? 1 : 0, user.id);
@@ -1809,7 +1887,7 @@ async function ensureProfileReadTables(env) {
 }
 async function ownProfile(env, user) {
   await ensureProfileReadTables(env);
-  await run(env, 'INSERT OR IGNORE INTO profiles(user_id) VALUES(?1)', user.id);
+  await ensureProfileRow(env, user.id); // 101 Zusatz Alt-Schema
   const row = await first(env,
     `SELECT u.username, u.email, u.display_name, u.bio, u.city, u.avatar_url,
             p.interests, p.gender, p.dating_visible, p.dating_suspended,
@@ -1822,9 +1900,11 @@ async function ownProfile(env, user) {
   const datingCreated = presentTs(row.dating_profile_created_at);
   const links = parseProfileLinks(mediaUser._profile_links_json);
   return json(200, { ok: true, profile: {
-    username: row.username, email: row.email || null,
-    display_name: row.display_name, bio: row.bio || null,
-    interests: row.interests || null, gender: row.gender || null,
+    username: safeAltUsername(row.username) || 'entfernter-nutzer',
+    email: typeof row.email === 'string' ? row.email : null,
+    display_name: safeDisplayName(row), bio: safeBio(row) || null,
+    interests: typeof row.interests === 'string' ? row.interests.slice(0, 500) : null,
+    gender: typeof row.gender === 'string' ? row.gender.slice(0, 50) : null,
     dating_profile_created: datingCreated,
     dating_visible: datingCreated && strictFlag(row.dating_visible),
     dating_suspended: strictFlag(row.dating_suspended),
@@ -1832,7 +1912,7 @@ async function ownProfile(env, user) {
     show_distance: strictFlag(row.show_distance),
     account_visibility: ['public', 'followers', 'private'].includes(row.account_visibility)
       ? row.account_visibility : 'public',
-    city: row.city || null, city_editable: false, birthdate_editable: false,
+    city: safeCity(row.city), city_editable: false, birthdate_editable: false,
     username_editable: false, email_editable: false,
     avatar_url: mediaUser._avatar_version
       ? `/api/profile/avatar/${row.username}?v=${mediaUser._avatar_version}`
@@ -2483,13 +2563,29 @@ async function ensureWalletTables(env) {
     await run(env, "CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0,diamonds REAL NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     await run(env, "CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))");
     // 96/5066: Alt-Tabellen ohne Spalten heilen statt Wallet-500.
-    for (const [table, cols] of [['wallets', [['coins', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds', 'REAL NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']]],
-      ['wallet_transactions', [['kind', "TEXT NOT NULL DEFAULT 'other'"], ['coins_delta', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds_delta', 'INTEGER NOT NULL DEFAULT 0'], ['coins_after', 'INTEGER'], ['diamonds_after', 'INTEGER'], ['idempotency_key', 'TEXT'], ['meta', 'TEXT'], ['created_at', 'TEXT']]]]) {
+    for (const [table, cols] of [['wallets', [['user_id', 'INTEGER'], ['coins', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds', 'REAL NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']]],
+      ['wallet_transactions', [['user_id', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT 'other'"], ['coins_delta', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds_delta', 'INTEGER NOT NULL DEFAULT 0'], ['coins_after', 'INTEGER'], ['diamonds_after', 'INTEGER'], ['idempotency_key', 'TEXT'], ['meta', 'TEXT'], ['created_at', 'TEXT']]]]) {
       const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
       for (const [n, d] of cols)
         if (!(have.results || []).some((c) => c.name === n))
           await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
     }
+    // Duplikat-Wallets nie senken: Max je Waehrung uebernehmen.
+    await healUniqueIndex(env, 'idx_wallets_user_unique', 'wallets', 'user_id', [
+      `UPDATE wallets SET
+         coins=(SELECT MAX(coins) FROM wallets o WHERE o.user_id=wallets.user_id),
+         diamonds=(SELECT MAX(diamonds) FROM wallets o WHERE o.user_id=wallets.user_id)
+       WHERE user_id IS NOT NULL`,
+      `DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
+         SELECT 1 FROM wallets o WHERE o.user_id=wallets.user_id
+           AND o.rowid<wallets.rowid)`]);
+    await healUniqueIndex(env, 'idx_wallet_tx_user_key_unique',
+      'wallet_transactions', 'user_id,idempotency_key', [
+        `DELETE FROM wallet_transactions WHERE idempotency_key IS NOT NULL
+           AND EXISTS(SELECT 1 FROM wallet_transactions o
+             WHERE o.user_id=wallet_transactions.user_id
+               AND o.idempotency_key=wallet_transactions.idempotency_key
+               AND o.rowid<wallet_transactions.rowid)`]);
   })().then(() => walletTablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { walletTablesByDb.delete(env.DB); throw e; });
   walletTablesByDb.set(env.DB, { promise });
@@ -2500,7 +2596,7 @@ async function getWallet(env, user) {
   // Nur fehlende Zeile = neues leeres Wallet (0/0). Ein BESTEHENDER
   // Stand wird nie erhoeht/gesenkt/geheilt (Snapshot 99: kein
   // MAX, kein Auffuellen auf irgendeinen Wert, fuer niemanden).
-  await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id);
+  await insertRowWithDefaults(env, 'wallets', ['user_id'], [user.id]); // 101 Zusatz
   let wallet;
   try {
     wallet = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
@@ -2570,14 +2666,20 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   if (before.coins + coinsDelta > Number.MAX_SAFE_INTEGER
       || before.diamonds + diamondsDelta > Number.MAX_SAFE_INTEGER)
     return { overflow: true, wallet: before };
+  // 101 Zusatz: Alt-Ledger mit NOT-NULL-Zusatzspalten fuellen,
+  // sonst scheiterte jeder Tausch mit 'Gerade nicht moeglich'.
+  const txExtra = await extraNotNullCols(env, 'wallet_transactions',
+    ['id', 'user_id', 'kind', 'coins_delta', 'diamonds_delta',
+     'coins_after', 'diamonds_after', 'idempotency_key', 'meta', 'created_at']);
   const results = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
-       SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6 FROM wallets w
+      `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta${txExtra.map((c) => ',' + c.name).join('')})
+       SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6${txExtra.map((_, i) => ',?' + (i + 8)).join('')} FROM wallets w
        WHERE w.user_id=?1 AND w.coins+?3>=0 AND w.diamonds+?4>=0
          AND w.coins+?3<=?7 AND w.diamonds+?4<=?7
          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
-      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), Number.MAX_SAFE_INTEGER),
+      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), Number.MAX_SAFE_INTEGER,
+        ...txExtra.map((c) => c.value)),
     env.DB.prepare(
       `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
        WHERE user_id=?4 AND coins+?1>=0 AND diamonds+?2>=0
@@ -2753,10 +2855,19 @@ async function walletExchange(env, req, user, body) {
     if (amount <= 0)
       return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts getauscht.');
   }
-  const gotAmount = convert(amount);
-  if (!Number.isSafeInteger(gotAmount))
+  let gotAmount = convert(amount);
+  // 101/5564: Kleinstbetrag (1 Diamant / 0,5 Coins) rundete auf
+  // 0 und war gar nicht tauschbar - Quelle wurde nie 0. Dann
+  // exakt bruchteilig gutschreiben (Diamanten/Coins REAL),
+  // alles tauschen bis 0 geht immer, nie negativ.
+  if (gotAmount <= 0) {
+    gotAmount = direction === 'coins_to_diamonds'
+      ? amount * (main ? 149 / 100 : 1341 / 1000)
+      : amount * (main ? 100 / 149 : 90 / 149);
+  }
+  if (!Number.isFinite(gotAmount) || gotAmount > Number.MAX_SAFE_INTEGER)
     return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
-  if (gotAmount <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
+  if (!(gotAmount > 0)) return fail(400, 'amount_too_small', 'Betrag zu klein.');
   const coinsDelta = direction === 'coins_to_diamonds' ? -amount : gotAmount;
   const diamondsDelta = direction === 'coins_to_diamonds' ? gotAmount : -amount;
   const expFail = expectedFail(gotAmount);
@@ -2780,7 +2891,7 @@ async function walletExchange(env, req, user, body) {
         wallet: walletView(await getWallet(env, user), user) });
     }
   }
-  if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
+  if (!(await rateOk(env, user, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
   if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
@@ -3938,16 +4049,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Status-GET statt 401/404/405. /api/profiles bleibt frei
     // (Segmentgrenze hinter pro).
     // 100/5466: auch buy/coins, kaufen/*, wallet/premium u. ae.
-    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|paywall|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/(premium|coins|diamonds|diamanten)|kaufen\/(premium|coins|diamonds|diamanten)|premium\/kaufen)s?(\/|$|[-_.])/.test(path)
-        || /^\/api\/wallet\/(topup|top-up|aufladen|buy|premium|subscription|abo|vip|pro|plus|membership|paywall)(\/|$|[-_.])/.test(path)) {
-      if (method === 'GET' && /^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|paywall|topup|top-up|aufladen|buy-coins|buy-diamonds)s?([-/_](status|info))?$/.test(path))
+    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|pay|purchase|kaufen|bezahlen|zahlung|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/(premium|coins|diamonds|diamanten)|kaufen\/(premium|coins|diamonds|diamanten)|premium\/kaufen|shop\/(premium|coins|diamonds|diamanten|topup|top-up|aufladen|kaufen|buy))s?(\/|$|[-_.])/.test(path)
+        || /^\/api\/(premium|abo|vip)(kaufen|buy)(\/|$|[-_.])/.test(path)
+        || /^\/api\/wallet\/(topup|top-up|aufladen|buy|kaufen|payment|bezahlen|purchase|premium|subscription|abo|vip|pro|plus|membership|mitgliedschaft|paywall)(\/|$|[-_.])/.test(path)) {
+      if (method === 'GET' && /^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|kaufen|topup|top-up|aufladen|buy-coins|buy-diamonds)s?([-/_](status|info))?$/.test(path))
         return json(200, { ok: true, premium_extras_only: true,
           premium_required_for_basic: false, premium_purchase_enabled: false,
           real_money_topup_enabled: false,
           message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
-      return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen\/(coins|diamonds|diamanten)/.test(path)
+      return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen|payment|bezahlen|purchase|zahlung/.test(path)
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
         : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
@@ -4013,8 +4125,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const bodyCap = method === 'POST' && path === '/api/profile/avatar' ? PROFILE_IMAGE_BODY_MAX.avatar
         : method === 'POST' && path === '/api/profile/banner' ? PROFILE_IMAGE_BODY_MAX.banner : MAX_BODY;
       const parsed = await readBody(req, bodyCap);
-      if (parsed.error) return parsed.error;
-      body = parsed.body;
+      // 101/5567: Logout/Appeal nie blockiert - kaputter Body
+      // zaehlt als leer, der Handler entscheidet ehrlich.
+      if (parsed.error) {
+        if (!['/api/logout', '/api/logout-all', '/api/me/moderation',
+          '/api/me/moderation/appeal', '/api/me/moderation/ack'].includes(path))
+          return parsed.error;
+      } else body = parsed.body;
     }
 
     // public auth
@@ -4055,7 +4172,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // immer wieder an. Haupt-Admin-Schutz bleibt in beiden Modi.
     if (path === '/api/me/admin-mode' && method === 'POST') {
       if (!isMainAdmin(user)) return fail(404, 'not_found', 'Nicht gefunden.');
-      if (!(await rateLimit(env, `admin-mode:${user.id}`, 30, 60)))
+      if (!(await rateOk(env, user, `admin-mode:${user.id}`, 30, 60)))
         return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
       if (typeof body.enabled !== 'boolean'
           || Object.keys(body).some((k) => k !== 'enabled'))
@@ -4086,20 +4203,20 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     // Snapshot 53 (KI2): Profilbild/Banner/Links (Session+CSRF oben,
     // Rate-Limits in den Handlern; Bild-GET nur fuer Angemeldete).
-    if (path === '/api/profile/avatar' && method === 'POST') return setProfileImage(env, user, 'avatar', body);
-    if (path === '/api/profile/avatar' && method === 'DELETE') return deleteProfileImage(env, user, 'avatar');
-    if (path === '/api/profile/banner' && method === 'POST') return setProfileImage(env, user, 'banner', body);
-    if (path === '/api/profile/banner' && method === 'DELETE') return deleteProfileImage(env, user, 'banner');
-    if (path === '/api/profile/links' && method === 'PUT') return putProfileLinks(env, user, body);
+    if (path === '/api/profile/avatar' && method === 'POST') return await setProfileImage(env, user, 'avatar', body);
+    if (path === '/api/profile/avatar' && method === 'DELETE') return await deleteProfileImage(env, user, 'avatar');
+    if (path === '/api/profile/banner' && method === 'POST') return await setProfileImage(env, user, 'banner', body);
+    if (path === '/api/profile/banner' && method === 'DELETE') return await deleteProfileImage(env, user, 'banner');
+    if (path === '/api/profile/links' && method === 'PUT') return await putProfileLinks(env, user, body);
     const mediaMatch = /^\/api\/profile\/(avatar|banner)\/([A-Za-z0-9._-]+)$/.exec(path);
-    if (mediaMatch && method === 'GET') return serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
-    if (path === '/api/me/profile' && method === 'GET') return ownProfile(env, user);
-    if (path === '/api/me/stats' && method === 'GET') return ownStats(env, user);
-    if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
-    if (path === '/api/me/password' && method === 'POST') return changePassword(env, req, user, body);
-    if (path === '/api/me/export' && method === 'GET') return exportData(env, user, url);
-    if (path === '/api/me/deactivate' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'deactivate');
-    if (path === '/api/me/delete' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'delete');
+    if (mediaMatch && method === 'GET') return await serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
+    if (path === '/api/me/profile' && method === 'GET') return await ownProfile(env, user);
+    if (path === '/api/me/stats' && method === 'GET') return await ownStats(env, user);
+    if (path === '/api/me/profile' && method === 'PATCH') return await patchProfile(env, req, user, body);
+    if (path === '/api/me/password' && method === 'POST') return await changePassword(env, req, user, body);
+    if (path === '/api/me/export' && method === 'GET') return await exportData(env, user, url);
+    if (path === '/api/me/deactivate' && method === 'POST') return await deactivateOrDelete(env, req, user, body, 'deactivate');
+    if (path === '/api/me/delete' && method === 'POST') return await deactivateOrDelete(env, req, user, body, 'delete');
     if (path === '/api/logout' && method === 'POST') {
       // Snapshot 85 (KI8, 3974/3977): all:true wurde still
       // ignoriert - nur dieses Geraet wurde abgemeldet.
@@ -4174,7 +4291,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/wallet/transactions' && method === 'GET') {
       // Snapshot 62 (KI8, 1676): schwerer Mehrquellen-Verlauf war
       // ungedrosselt (9 Abfragen je Aufruf) - grosszuegig 60/Min.
-      if (!(await rateLimit(env, `wallet-transactions:${user.id}`, 60, 60)))
+      if (!(await rateOk(env, user, `wallet-transactions:${user.id}`, 60, 60)))
         return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
       // Snapshot 37: alle Buchungen an einer Stelle (Tausch/Admin, Shop,
       // Live-Geschenke gesendet/erhalten, Live-Extras). Jede Quelle einzeln
@@ -4258,11 +4375,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         ...(unavailable.length ? { partial: true,
           unavailable_sources: [...new Set(unavailable)] } : {}) });
     }
-    if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
-    if (path === '/api/report' && method === 'POST') return createReport(env, req, user, body);
+    if (path === '/api/wallet/exchange' && method === 'POST') return await walletExchange(env, req, user, body);
+    if (path === '/api/report' && method === 'POST') return await createReport(env, req, user, body);
     // Spielraeume ohne Live: nur registrierte, verifizierte 18+ Nutzer
     // (Session oben + Sperr-Gate im Router).
-    if (path === '/api/game-rooms' || path.startsWith('/api/game-rooms/')) return gameRooms(env, req, user, body, path, method, url);
+    if (path === '/api/game-rooms' || path.startsWith('/api/game-rooms/')) return await gameRooms(env, req, user, body, path, method, url);
 
     // moderation (moderator+) and admin (admin+); invisible to everyone else
     if (path.startsWith('/api/moderation/') || path.startsWith('/api/admin/')) {
@@ -4275,7 +4392,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (path === '/api/moderation/reports' && method === 'GET') {
         // Snapshot 62 (KI8, 1676): Admin-/Mod-Lesezugriffe waren
         // ungedrosselt - grosszuegig, Panel laedt mehrere auf einmal.
-        if (!(await rateLimit(env, `admin-read:${user.id}`, 120, 60)))
+        if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         const rows = await all(env,
           `SELECT r.id,r.reason,r.details,r.context,r.target_type,r.target_id,r.status,r.created_at,
@@ -4296,7 +4413,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
       if (reportMatch && method === 'POST') {
         // Snapshot 54 (KI8): Resolve teilt das Admin-Aktions-Limit.
-        if (!(await rateLimit(env, `admin-action:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Aktionen in kurzer Zeit.');
+        if (!(await rateOk(env, user, `admin-action:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Aktionen in kurzer Zeit.');
         // Schema-CHECK kennt nur open/reviewing/actioned/dismissed.
         // Snapshot 48: ungueltiger Status ehrlich 400 statt still als
         // 'actioned' zu schliessen (Tippfehler = falsche Entscheidung).
@@ -4321,7 +4438,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (!isAdminArea) return fail(404, 'not_found', 'Nicht gefunden.');
 
       if (path === '/api/admin/overview' && method === 'GET') {
-        if (!(await rateLimit(env, `admin-read:${user.id}`, 120, 60)))
+        if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         const stats = await first(env,
           `SELECT (SELECT COUNT(*) FROM users) AS users,
@@ -4353,7 +4470,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       if (path === '/api/admin/users' && method === 'GET') {
         // Snapshot 62 (KI8, 1676): LIKE-Vollsuche eigenes Limit.
-        if (!(await rateLimit(env, `admin-users-search:${user.id}`, 60, 60)))
+        if (!(await rateOk(env, user, `admin-users-search:${user.id}`, 60, 60)))
           return fail(429, 'rate_limited', 'Zu viele Suchen in kurzer Zeit. Bitte kurz warten.');
         // Escape LIKE wildcards: q is a literal search, not a pattern.
         const q = `%${norm(url.searchParams.get('q') || '').slice(0, 80).replace(/[%_\\]/g, '\\$&')}%`;
@@ -4363,7 +4480,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           users: rows.slice(0, 100).map((u) => adminUserView(u, user)) });
       }
       if (path === '/api/admin/audit' && method === 'GET') {
-        if (!(await rateLimit(env, `admin-read:${user.id}`, 120, 60)))
+        if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         // Akteur nur innerhalb des Admin-Panels (nie oeffentlich).
         const rows = await all(env,
@@ -4382,7 +4499,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (actionMatch && method === 'POST') {
         const { target, error } = await adminTarget(env, user, actionMatch[1]);
         if (error) return error;
-        if (!(await rateLimit(env, `admin-action:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Admin-Aktionen in kurzer Zeit.');
+        if (!(await rateOk(env, user, `admin-action:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Admin-Aktionen in kurzer Zeit.');
         const action = actionMatch[2];
         // Snapshot 85 (KI8, 3974/3977): Befristung/Inhalte loeschen/
         // Benachrichtigen/Wiederherstellen wurden still ignoriert -
@@ -4512,7 +4629,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
               coins_delta: coinsDelta, diamonds_delta: diamondsDelta,
               wallet: walletView(await getWallet(env, target), target) });
           }
-          if (!(await rateLimit(env, `admin-wallet-adjust:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit.');
+          if (!(await rateOk(env, user, `admin-wallet-adjust:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit.');
           const result = await applyWalletDelta(env, target, coinsDelta, diamondsDelta, 'admin_adjust',
             adjustKey, { by: user.username });
           if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
@@ -4547,7 +4664,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // 97/5167: echter DB-Fehler (Lock/fehlende Tabelle) ehrlich
     // 503 statt 500 - Login meldet dann nie faelschlich "falsches
     // Passwort"/Interner Fehler bei gesunder Health.
-    if (/D1_ERROR|database is locked|no such table|no such column|SQLITE|readonly database|database disk image/i.test(String(e && e.message || ''))) {
+    if (/D1_ERROR|database is locked|no such table|no such column|has no column|constraint|no such function|datatype mismatch|foreign key|already exists|ambiguous|readonly|database disk image|unable to open|not a table/i.test(String(e && e.message || ''))) {
       console.error('app db', e && e.message);
       return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
     }
