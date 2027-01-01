@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=116" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=116"><link rel="manifest" href="/manifest.webmanifest?v=116">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=117" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=117"><link rel="manifest" href="/manifest.webmanifest?v=117">
 <meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, Chaträume, Freunde, Dating, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -93,7 +93,6 @@ button.news:focus-visible{outline:none;box-shadow:0 0 42px 8px #22c8ff88,0 0 38p
 button.news:active{transform:scale(.99)}
 #retryStand{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:999px;min-height:44px;padding:11px 16px;margin:0 0 14px;background:linear-gradient(90deg,#c2185b,#6a1bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
 #retryStand[hidden]{display:none}#retryStand:focus-visible{outline:none;box-shadow:0 0 38px 8px #22c8ff88,0 0 32px #ff2e8870} /* 86 (4097) */
-#retryStand:disabled{opacity:.55;cursor:default}
 /* 51 (501): Spezifitaet schlaegt .js-anim .card.in, sonst blieb die Abdunklung wirkungslos */
 .js-anim .card.in[aria-disabled="true"],.card[aria-disabled="true"]{opacity:.82;cursor:default}
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px;overflow-wrap:anywhere}
@@ -135,6 +134,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 button,.betaInfo a{min-width:48px}
 .news .newsGo{min-width:48px;justify-content:center}
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
+<!-- Snapshot 121 (7551-7560, KI6, Version 2027.01.01-117, Ziel ?v=117): News Snapshot 121 sichtbar Entfernt/Hinzugefügt/Repariert (Shell-NEWS-Inhalt = Integrator), kaputtes Profilbild wird nicht jede Minute neu geladen (Flackern), Status-Zeile ohne DOM-Neuschreiben bei gleichem Text, Gaming-aria-label bleibt Gaming, Spiele-Katalog-Fehler ehrlich statt Stand-Stopp. -->
 <!-- Snapshot 120 (7451-7460, KI6, Version 2027.01.01-116, Ziel ?v=116): Home/Feed News sichtbar Entfernt/Hinzugefügt/Repariert (Snapshot 120); Shell-NEWS-Inhalt = Integrator. Auto-Live quasi live (20 s sichtbar, ohne Flackern/Fokus-Verlust bei gleichem Stand), Gaming sichtbar, Voice ausser Live/Spiele, Download/Domain/Spam ehrlich unten, 429/Offline ehrlich. -->
 <!-- Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112, ?v=114).
      Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
@@ -146,7 +146,7 @@ button,.betaInfo a{min-width:48px}
 <p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 120? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 120):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 121? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 121):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -194,7 +194,7 @@ button,.betaInfo a{min-width:48px}
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  if(ios){const l=document.getElementById('apkLine');if(l)l.hidden=true}})();
 </script>
-<script src="../live/games.js?v=116"></script>
+<script src="../live/games.js?v=117"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -217,13 +217,15 @@ addEventListener('dragover',e=>{
 const noUploadHome=e=>{e.preventDefault();
  const s=document.getElementById('homeStatus');
  if(s){s.setAttribute('aria-live','polite');
-  s.textContent='Kein Upload in Flivanto – hier gibt es Live, Chaträume, Dating und Spiele.'}};
+  const t='Kein Upload in Flivanto – hier gibt es Live, Chaträume, Dating und Spiele.';
+  if(s.textContent!==t)s.textContent=t}}; /* 121: gleicher Text kein DOM-Flackern */
 addEventListener('drop',e=>{
  if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length)noUploadHome(e)});
 addEventListener('paste',e=>{
  if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length)noUploadHome(e)});
 if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 120):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
+ document.getElementById('newsHint').removeAttribute('aria-haspopup'); /* 121: allein geöffnet kein Dialog, es geht zur Startseite */
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 121):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
@@ -291,6 +293,7 @@ document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../pr
 // sofort, der Stand laedt daneben (max. 6s je Anfrage, parallel).
 const $=id=>document.getElementById(id);
 function meta(id,text){const el=$(id);const t=text||'';if(el&&el.textContent!==t)el.textContent=t} /* 119: gleicher Stand = kein DOM-/Aria-Flackern */
+function setHomeStatus(t){const el=$('homeStatus');if(el&&el.textContent!==t)el.textContent=t} /* 121: Status wie Meta - gleicher Text wird nicht neu geschrieben */
 // 81 (3546): Retry verstecken darf den Fokus nicht auf body werfen.
 function setRetryHidden(h){const b=$('retryStand');if(!b)return;
  if(h&&document.activeElement===b){const n=$('newsHint');if(n)n.focus()}
@@ -309,14 +312,20 @@ function safeAvatar(u){const s=typeof u==='string'?u.trim():'';if(s.length>2048)
     wuerde Zugangsdaten an einen fremden Host schicken). */
  /* 102 (5697): auch keine Steuerzeichen/DEL in der URL. */
  return /^(https:\/\/|\/(?!\/))[^\s"'<>\\\u0000-\u001f\u007f]+$/.test(s)&&!/^https:\/\/[^/]*@/i.test(s)?s:null}
-let myAvatarUrl=null;
+let myAvatarUrl=null,myAvatarFailed=null;
 function setMyAvatar(url){const ico=$('profilIco');if(!ico)return;
  const safe=safeAvatar(url);
  if(safe===myAvatarUrl&&ico.querySelector('img'))return;
+ /* 121: kaputte Avatar-URL nicht bei jedem 60-s-Stand neu
+    laden - das flackerte jede Minute Symbol/Bild und feuerte
+    einen Extra-Request. Erst eine andere URL wird versucht. */
+ if(safe&&safe===myAvatarFailed){myAvatarUrl=null;
+  if(ico.textContent!=='👤')ico.textContent='👤';return}
+ if(!safe)myAvatarFailed=null;
  myAvatarUrl=safe;ico.textContent='👤';
  if(!safe)return;
  const img=document.createElement('img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.src=safe; // 68: kein Referrer an fremde Avatar-Hosts
- img.onerror=()=>{if(myAvatarUrl===safe){myAvatarUrl=null;ico.textContent='👤'}};
+ img.onerror=()=>{if(myAvatarUrl===safe){myAvatarUrl=null;myAvatarFailed=safe;ico.textContent='👤'}};
  ico.textContent='';ico.appendChild(img)}
 // 54 (803): dieselbe echte Avatar-Reihe fuer Live-Hosts und Freunde
 // (avatar_url bzw. host_avatar_url, sonst Anfangsbuchstabe).
@@ -381,7 +390,9 @@ function renderLive(d){
 // Jeder Treffer muss ein eigener Eintrag sein. Quiz-/Memory-
 // Hoechstzahl wird nicht geraten: echter Katalogwert wird
 // uebernommen (Memory 2-4, Quiz mindestens 2).
-(function(){const raw=Array.isArray(window.FLIVANTO_LIVE_GAMES)?window.FLIVANTO_LIVE_GAMES:[];
+(function(){try{const raw=Array.isArray(window.FLIVANTO_LIVE_GAMES)?window.FLIVANTO_LIVE_GAMES:[];
+ $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🀄, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.';
+ $('cGames').setAttribute('aria-label','Gaming Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele'); /* 121: Gaming nicht verlieren */
  const used=new Set();
  const findGame=(typeRe,titleRe)=>{const g=raw.find(x=>x&&!used.has(x)
   &&(typeRe.test(String(x.type||''))
@@ -395,8 +406,6 @@ function renderLive(d){
  const domino=findGame(/domino/i,/domino/i);
  const memory=findGame(/memory/i,/memory/i);
  const quiz=findGame(/quiz/i,/quiz/i);
- $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🀄, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.';
- $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele');
  const expect=[[mensch,4],[vier,2],[tic,2],[kniffel,4],[mau,4],[domino,4]];
  const memoryMax=memory?+memory.max:0;
  const quizMax=quiz?+quiz.max:0;
@@ -411,7 +420,10 @@ function renderLive(d){
   +' · '+part('Mau-Mau',mau)
   +' · '+part('Domino',domino)
   +' · '+part('Memory',memory)
-  +' · '+part('Quiz',quiz));})();
+  +' · '+part('Quiz',quiz));
+ /* 121: Katalog-Fehler darf den echten Stand unten nicht
+    stoppen - ehrlich sagen, Spiele-Raum geht trotzdem. */
+ }catch(e){meta('gamesMeta','8 Spiele · Spiele-Katalog gerade nicht vollständig ladbar – Spiele-Raum geht trotzdem')}})();
 /* 98 (5293): 429-Backoff statt Request-Sturm (Firewall) -
    nach 429 bis Retry-After (sonst exponentiell 5/10/20/40,
    max. 60 s) keine weiteren Stand-Anfragen; Retry-Knopf und
@@ -462,7 +474,7 @@ async function loadStand(manual,queueIfLoading){
   const sec=Math.ceil((rateUntil-Date.now())/1000);
   $('homeStatus').removeAttribute('aria-busy');
   if(manual)$('homeStatus').setAttribute('aria-live','polite');
-  $('homeStatus').textContent='Zu viele Anfragen – echter Stand lädt in '+sec+' Sek. wieder. Alle Bereiche bleiben nutzbar.';
+  setHomeStatus('Zu viele Anfragen – echter Stand lädt in '+sec+' Sek. wieder. Alle Bereiche bleiben nutzbar.');
   setRetryHidden(false);standFirst=false;scheduleRateWake();return}
  if(manual)announceStand=true; // 52 (606): Retry-Ergebnis ansagen
  if(standLoading){if(manual||queueIfLoading)standQueued=true;return} // 49 (335): Wunsch nicht verlieren
@@ -483,7 +495,7 @@ async function loadStand(manual,queueIfLoading){
   meta('chatMeta','Chat-Stand offline nicht ladbar');meta('freundeMeta','Freunde-Stand offline nicht ladbar');
   meta('profilMeta','Profil-Stand offline nicht ladbar');
   if(announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
-  $('homeStatus').textContent='Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.';
+  setHomeStatus('Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.');
   setRetryHidden(false);
   standFirst=false;return}
  if(wasOffline)announce=true; // 52 (605): Wieder-online wird angesagt
@@ -565,8 +577,9 @@ async function loadStand(manual,queueIfLoading){
   $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').removeAttribute('aria-busy');
   setRetryHidden(true);setLeaving(true);setMyAvatar(null);setLiveHosts([]);
+  standQueued=false;clearTimeout(livePollTimer); /* 121: Session-Ende stoppt Poll/Queue */
   setPeopleStack('friendStack',[]);hideDating();meta('datingMeta',''); // 51 (505), 54 (810)
-  $('homeStatus').textContent=sessionText;
+  setHomeStatus(sessionText);
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
   else location.href='../index.html';
   return}
@@ -578,19 +591,19 @@ async function loadStand(manual,queueIfLoading){
   ['chatMeta','freundeMeta','profilMeta'].forEach(id=>meta(id,''));
   setPeopleStack('friendStack',[]);hideDating();meta('datingMeta',''); // 54 (810)
   if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
-  $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
+  setHomeStatus('Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.');
   return}
  if(wasBlocked)announce=true; // Sperre aufgehoben: ansagen
  $('homeStatus').removeAttribute('aria-busy');
  if(announce||standFirst)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
  const time=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
- $('homeStatus').textContent=!fail
+ setHomeStatus(!fail
   ?'Echter Stand von '+time+' Uhr – Live aktualisiert sich automatisch, alles andere jede Minute.'
   :Date.now()<rateUntil?'Zu viele Anfragen – echter Stand lädt in '
     +Math.ceil((rateUntil-Date.now())/1000)+' Sek. wieder. Alle Bereiche bleiben nutzbar.' /* 120 */
   :!navigator.onLine?'Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.'
   :ok?'Stand von '+time+' Uhr teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
-      :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
+      :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.');
  setRetryHidden(!fail);
  // 93 (4794): Mini-Zustand frisch statt alter Anzeige
  standFirst=false;
@@ -601,8 +614,7 @@ async function loadStand(manual,queueIfLoading){
    bis das Ergebnis ihn ehrlich versteckt (dann News-Fokus). */
 $('retryStand').onclick=()=>{
  $('homeStatus').setAttribute('aria-live','polite');
- if($('homeStatus').textContent!=='Echter Stand wird geladen …')
-  $('homeStatus').textContent='Echter Stand wird geladen …';
+ setHomeStatus('Echter Stand wird geladen …');
  loadStand(true)};
 loadStand();
 setInterval(()=>{if(!document.hidden)loadStand()},60000);
