@@ -1,5 +1,19 @@
+// Snapshot 112 (KI3, Aufgaben 6621-6630): Mensch lustig+
+// fluessig, genau 8 Spiele (alte raus, kein neues), jeder
+// genau EIN eigener Wuerfel direkt am Haus/Figuren, nur
+// aktiver tippbar (112: kein doppelter Wuerfel-Knopf und
+// keine doppelten Roll/Move-Aktionen neben dem Brett),
+// Treffer >=56px, Animationen strikt nacheinander
+// (Wuerfel->Hopfen->Arschtritt->Flug->Vollbild-Scherben
+// fallen->Jubel->Spruch; Blitz->Flug->Spruch), Ziel-Tanz
+// dauerhaft, 10s/Zug Countdown erst nach Animationsende
+// (112: Server-Deadline hart auf 10s gedeckelt), Werfen
+// Pflicht sonst Blitz eigene Figur, Sprueche auch fuer
+// normale Wuerfe 2-5 + Opfer spricht abwechselnd mit.
+// mensch3d112.js lokale WebGL-Engine im UE5-Look, ehrlich
+// kein UE5/Three-Original, kein CDN. Refs ?v=108.
 // Snapshot 111 (KI3, Aufgaben 6521-6530): Mensch lustig+
-// fluessig (mensch3d111.js, lokale WebGL-Engine im UE5-Look,
+// fluessig (mensch3d112.js, lokale WebGL-Engine im UE5-Look,
 // ehrlich kein UE5/Three-Original), jeder genau EIN Wuerfel
 // direkt an seinem Haus/Figuren, Treffer >=56px (DOM-Tipp
 // naechstes Ziel gewinnt wie WebGL), Animationen strikt
@@ -763,7 +777,7 @@
   var PLAYER_COLORS = ['#ff2e55', '#2255ff', '#1fae4e', '#f5b800'];
   var LUDO_COLOR_NAMES = ['Rot', 'Blau', 'Grün', 'Gelb'];
   // Snapshot 58: Eigene 3D-Spielfigur, original in CSS gebaut
-  // (keine fremden Bilder/Assets). Vorlage-Recherche: Der
+  // (keine fremden Bilder/Assets). Form-Recherche: Der
   // klassische Mensch-aergere-dich-nicht-Poeppel ist ein
   // Halma-Kegel - runder Kopf zum Greifen, schmaler Hals/Kragen,
   // kegelfoermiger Koerper, breiter runder Fuss, Hoehe ca.
@@ -5031,8 +5045,8 @@
     // Snapshot 107: Animations-Queue + WebGL des alten Raums
     // stoppen, kein Geist-Zug/Blitz im neuen Raum.
     if (typeof animQ107 !== 'undefined' && animQ107) animQ107.clear();
-    if (typeof mensch3d111 !== 'undefined' && mensch3d111)
-      mensch3d111.reset();
+    if (typeof mensch3d112 !== 'undefined' && mensch3d112)
+      mensch3d112.reset();
     if (typeof ludoWinnerSeat107 !== 'undefined')
       ludoWinnerSeat107 = null;
     if (typeof quizTimer !== 'undefined' && quizTimer) {
@@ -5548,8 +5562,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d111 = window.FlivantoMensch3D111 || null;
-  var animQ107 = mensch3d111 ? mensch3d111.createQueue()
+  var mensch3d112 = window.FlivantoMensch3D112 || null;
+  var animQ107 = mensch3d112 ? mensch3d112.createQueue()
     : (function () {
         var jobs = [], running = null, endsAt = 0, timer = null;
         var overflow111 = [];
@@ -5620,21 +5634,21 @@
           }
         };
       })();
-  var DUR107 = mensch3d111 ? mensch3d111.DUR
+  var DUR107 = mensch3d112 ? mensch3d112.DUR
     : { dice: 980, hopStep: 240, enter: 550, kick: 780,
         fly: 1050, shatter: 1500, blitz: 650, cheer: 900,
         spruch: 950, confetti: 1800 };
   function queueRemaining107() {
     var ms = animQ107.remainingMs();
-    if (mensch3d111)
-      ms = Math.max(ms, mensch3d111.queueState().remainingMs);
+    if (mensch3d112)
+      ms = Math.max(ms, mensch3d112.queueState().remainingMs);
     return ms;
   }
   function queueBusy111() {
     // 111: Zeit-Sperre allein reicht nicht (Timer-Drosselung
     // im Hintergrund) - Queue-Stand ist die Wahrheit.
     if (animQ107.busy()) return true;
-    return !!(mensch3d111 && mensch3d111.queueState().busy);
+    return !!(mensch3d112 && mensch3d112.queueState().busy);
   }
   function enqueueDom107(name, ms, run) {
     // 110: Reduced haelt Riss (700) + Spruch (1600) als
@@ -5652,8 +5666,8 @@
   // statisch ohne Pop. Immer nur eine Blase gleichzeitig.
   var funBubble109 = null, funBubbleTimer109 = null;
   function pickFunText109(fun) {
-    if (mensch3d111 && mensch3d111.pickFun)
-      return mensch3d111.pickFun(fun.event, fun.seed);
+    if (mensch3d112 && mensch3d112.pickFun)
+      return mensch3d112.pickFun(fun.event, fun.seed);
     var fallback109 = { six: 'SECHS! Nochmal! 🎉',
       one: 'Eine 1 … langsam mit Stil 🐌',
       enter: '🏃 Raus aus dem Haus!',
@@ -5662,7 +5676,8 @@
       goal: '⭐ ZIEL! Tanzparty! 💃',
       safe: '🛡️ Safe! Hier tritt mich keiner 😌',
       blitz: '⚡ BLITZ! Werfen war Pflicht! 😱',
-      winner: '🏆 GEWONNEN! Alle tanzen! 🎉' };
+      winner: '🏆 GEWONNEN! Alle tanzen! 🎉',
+      roll: '😄 Guter Wurf! Jetzt wird gehüpft!' };
     return fallback109[fun.event] || '😄 Weiter gehts!';
   }
   function showFunBubble109(box, fun) {
@@ -5869,9 +5884,18 @@
       fun109 = funFor109('winner', winner.seat, null,
         (st.players || []).findIndex(function (pl) {
           return String(pl.seat) === String(winner.seat); }));
-    else if (ch.victims.length && ch.moves.length)
-      fun109 = funFor109('capture', ch.moves[0].seat,
-        ch.moves[0].ti, ch.moves[0].pi);
+    else if (ch.victims.length && ch.moves.length) {
+      // 112: Angreifer und Opfer sprechen abwechselnd
+      // (deterministisch je Seed), nicht immer nur der Treter.
+      var parity112 = 0;
+      for (var pi112 = 0; pi112 < seed109.length; pi112++)
+        parity112 += seed109.charCodeAt(pi112);
+      fun109 = parity112 % 2
+        ? funFor109('victim', ch.victims[0].seat,
+            ch.victims[0].ti, ch.victims[0].pi)
+        : funFor109('capture', ch.moves[0].seat,
+            ch.moves[0].ti, ch.moves[0].pi);
+    }
     else if (ch.victims.length)
       // 111: Opfer-Spruch auch ohne sichtbaren Angreifer-Zug.
       fun109 = funFor109('victim', ch.victims[0].seat,
@@ -5892,6 +5916,10 @@
       fun109 = funFor109('six', diceHist.justRolledSeat, null, -1);
     else if (diceVal109 === 1)
       fun109 = funFor109('one', diceHist.justRolledSeat, null, -1);
+    else if (diceVal109 >= 2 && diceVal109 <= 5)
+      // 112: auch normale Wuerfe bekommen einen Spruch
+      // (eigener letzter Queue-Schritt, nie zeitgleich).
+      fun109 = funFor109('roll', diceHist.justRolledSeat, null, -1);
     else if (ch.moves.some(function (m) {
         return ludoSafeKind86(m.pi, m.to) === 'safe'; })) {
       var sm109 = ch.moves.filter(function (m) {
@@ -5908,9 +5936,9 @@
       captures: ch.victims.length, cheer: cheer,
       confetti: newWinner, reduced: reducedMotion()
     };
-    var plan = mensch3d111 ? mensch3d111.planSteps(input)
+    var plan = mensch3d112 ? mensch3d112.planSteps(input)
       : { steps: [], ms: 0 };
-    if (!mensch3d111) {
+    if (!mensch3d112) {
       // Eingebaute Ersatz-Rechnung, gleiche Reihenfolge/Dauern.
       var ms = 0;
       if (input.dice) ms += DUR107.dice;
@@ -6034,7 +6062,9 @@
       st.turn_limit_seconds, st.turn_seconds, st.time_limit_seconds,
       nest.turn_time_limit_seconds, nest.time_limit_seconds);
     var limit = Number(limitRaw);
-    if (!isFinite(limit) || limit < 3 || limit > 60)
+    // 112: hart 10 s pro Zug - auch eine laengere Server-
+    // Deadline wird auf 10 s gedeckelt (Anzeige + Timeout).
+    if (!isFinite(limit) || limit < 3 || limit > 10)
       limit = LUDO_TURN_SECONDS106;
     var remMs = pick106(st.turn_remaining_ms, st.remaining_ms,
       nest.turn_remaining_ms, nest.remaining_ms);
@@ -6066,6 +6096,8 @@
         if (dl > now - 60000 && dl < now + 120000) endsAt = dl;
       }
     }
+    if (endsAt > now + limit * 1000)
+      endsAt = now + limit * 1000; // 112: max. 10 s
     return { endsAt: endsAt, limit: limit, server: !!endsAt };
   }
   // Auto-Systemzug aus dem Server-Stand erkennen (Anzeige):
@@ -6397,7 +6429,7 @@
   function ludoViewHint107() {
     if (ludoViewMode !== '3d')
       return 'Flach von oben (2D), bei Zoom Brett schieben, zwei Finger = zoomen';
-    return mensch3d111 && mensch3d111.supported()
+    return mensch3d112 && mensch3d112.supported()
       ? 'UE5-Look (lokale WebGL-Engine): Figur/Ziel antippen, eigener Würfel direkt an deinem Haus, Brett ziehen = Neigung, zwei Finger = zoomen'
       : 'WebGL fehlt hier – 3D/CSS-Brett als Fallback, Brett ziehen = Neigung';
   }
@@ -6405,7 +6437,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d111-wrap" data-mensch3d111="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d112-wrap" data-mensch3d112="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -6441,7 +6473,7 @@
     if (z && document.activeElement !== z) z.value = Math.round(ludoZoom * 100);
     var hint = box.querySelector('[data-ludo-viewhint]');
     if (hint) setText(hint, ludoViewHint107());
-    if (mensch3d111) mensch3d111.setView({ mode: ludoViewMode,
+    if (mensch3d112) mensch3d112.setView({ mode: ludoViewMode,
       tilt: ludoTilt, zoom: ludoZoom, panX: ludoPanX, panY: ludoPanY });
   }
   function setLudoViewMode(mode, box) {
@@ -10154,8 +10186,8 @@
             var blitzFun109 = { event: 'blitz', seat: room.mySeat,
               token: cap106.token, pi: myPi106 >= 0 ? myPi106 : 0,
               seed: 'local:' + cap106.token + ':' + cap106.from };
-            if (mensch3d111 && mensch3d111.active()) {
-              blitzWait107 = mensch3d111.blitzLocal({
+            if (mensch3d112 && mensch3d112.active()) {
+              blitzWait107 = mensch3d112.blitzLocal({
                 seat: room.mySeat, token: cap106.token,
                 pi: myPi106 >= 0 ? myPi106 : 0, from: cap106.from },
                 blitzFun109);
@@ -10352,14 +10384,18 @@
           : canRoll
           ? '<strong>Du bist dran – würfle selbst!</strong> Deinen ' +
             colorName100(myIdx >= 0 ? myIdx : 0) +
-            'en Würfel direkt an deinem Haus antippen/ziehen oder Knopf tippen. Ergebnis kommt vom Server.'
+            'en Würfel direkt an deinem Haus antippen oder ziehen. Ergebnis kommt vom Server.'
           : diceVal && st.phase === 'move'
             ? esc(turnSeat ? seatLabel(room, turnSeat) : '') +
               ' hat <strong>' + esc(diceVal) + '</strong> gewürfelt und zieht jetzt.'
             : turnSeat ? esc(seatLabel(room, turnSeat)) + ' würfelt …' +
                 (turnIsBot ? ' (Bot würfelt selbst sichtbar mit seinem Würfel am Haus)' : '')
               : 'Warten aufs Würfeln …') + '</p>' +
-        (rollAction && isPlayer && room.status === 'playing'
+        // 112: genau EIN Wuerfel je Spieler - kein zweiter
+        // Wuerfel-Knopf neben dem Haus-Wuerfel. Nur falls ich
+        // (kaputter Stand) kein Haus habe, bleibt der Knopf.
+        (rollAction && isPlayer && room.status === 'playing' &&
+            myIdx < 0
           ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1" ' +
             'data-focus-key="roll-btn" style="background:' +
             playerColor100(myIdx >= 0 ? myIdx : 0) + '"' +
@@ -10398,14 +10434,27 @@
     else if (room.status === 'playing' && !me)
       html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
         'dann kannst du einen Bot-Platz übernehmen.</p>';
-    else if (room.status === 'playing' && actions.length)
-      html += '<div class="roombtns">' + actions.map(function (a, i) {
-        return '<button type="button" class="detailbtn" data-game-action="' + i +
-          '" data-focus-key="action-' + esc(a.id) + '-' + i + '"' +
-          (roomBusy || rollLocked69 || (a.id === 'roll' && !canRoll)
-            ? ' disabled' : '') +
-          '>' + esc(a.label || a.id) + '</button>';
-      }).join('') + '</div>';
+    else if (room.status === 'playing' && actions.length) {
+      // 112: Wuerfeln/Ziehen nur ueber den eigenen Haus-
+      // Wuerfel bzw. die Figuren (genau ein Wuerfel, nur
+      // aktiver tippbar) - keine doppelten Aktions-Knoepfe.
+      var onBoard112 = !!(st.tokens && (st.players || []).some(
+        function (pl) { return pl.seat === room.mySeat; }));
+      var shown112 = actions.map(function (a, i) {
+        return { a: a, i: i }; }).filter(function (x) {
+          return !(onBoard112 &&
+            (x.a.id === 'roll' || x.a.id === 'move')); });
+      html += shown112.length
+        ? '<div class="roombtns">' + shown112.map(function (x) {
+            var a = x.a, i = x.i;
+            return '<button type="button" class="detailbtn" data-game-action="' + i +
+              '" data-focus-key="action-' + esc(a.id) + '-' + i + '"' +
+              (roomBusy || rollLocked69 || (a.id === 'roll' && !canRoll)
+                ? ' disabled' : '') +
+              '>' + esc(a.label || a.id) + '</button>';
+          }).join('') + '</div>'
+        : '<p class="roomhint">Würfeln nur mit deinem eigenen Würfel an deinem Haus, Ziehen nur über deine Figuren.</p>';
+    }
     else if (room.status === 'playing')
       html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
     html += '</div>';
@@ -10606,7 +10655,7 @@
     // hier im DOM - gleiche Reihenfolge, gleiche Dauern,
     // Sperre + 10-s-Countdown haengen am Queue-Ende (oben).
     var sync107 = { active: false, ms: 0 };
-    if (mensch3d111 && st.tokens) {
+    if (mensch3d112 && st.tokens) {
       var dests107 = [];
       if (typeof canMove !== 'undefined' && canMove && myIdx >= 0) {
         var myToks107 = (st.tokens || {})[room.mySeat] || [];
@@ -10631,7 +10680,7 @@
             safe: !!ludoSafeKind86(myIdx, destPos107) });
         });
       }
-      sync107 = mensch3d111.sync({
+      sync107 = mensch3d112.sync({
         box: box, roomId: room.id,
         players: (st.players || []).slice(0, 4).map(function (pl, pi) {
           return { seat: pl.seat, pi: pi }; }),
@@ -12928,9 +12977,9 @@
     // Snapshot 107: Queue strikt nacheinander (virtuelle Uhr),
     // Plan-Reihenfolge, Wuerfel-Endlage = Server-Wert 1-6.
     var ludoOk107 = false;
-    if (mensch3d111) {
+    if (mensch3d112) {
       var vt107 = 0, timers107 = [];
-      var q107 = mensch3d111.createQueue({
+      var q107 = mensch3d112.createQueue({
         now: function () { return vt107; },
         schedule: function (fn, ms) {
           var id = { fn: fn, at: vt107 + ms };
@@ -12954,9 +13003,9 @@
         vt107 = next107.at;
         next107.fn();
       }
-      var plan107t = mensch3d111.planSteps({ dice: true,
+      var plan107t = mensch3d112.planSteps({ dice: true,
         moves: [{ steps: 6 }], captures: 1, cheer: true });
-      var planBlitz107 = mensch3d111.planSteps({ blitz: true,
+      var planBlitz107 = mensch3d112.planSteps({ blitz: true,
         moves: [{ steps: 3 }] });
       ludoOk107 =
         order107.join(',') ===
@@ -12969,29 +13018,29 @@
         planBlitz107.steps.map(function (x) { return x.name; }).join(',') ===
           'blitz,blitz-fly,hop0' &&
         // 110: Reduced haelt nur den statischen Riss (700).
-        mensch3d111.planSteps({ dice: true, captures: 1,
+        mensch3d112.planSteps({ dice: true, captures: 1,
           reduced: true }).ms === 700 &&
-        mensch3d111.boardDice109 === false &&
+        mensch3d112.boardDice109 === false &&
         [0, 0.4, 0.8, 1.6].every(function (tt108) {
-          var pose108 = mensch3d111.goalDancePose(tt108, 1, 0);
+          var pose108 = mensch3d112.goalDancePose(tt108, 1, 0);
           return pose108.bob >= 0 && pose108.bob <= 0.221 &&
             pose108.arm >= 0.49 && pose108.arm <= 1.01;
         }) &&
-        Math.abs(mensch3d111.goalDancePose(0.37, 0, 0).bob -
-          mensch3d111.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
+        Math.abs(mensch3d112.goalDancePose(0.37, 0, 0).bob -
+          mensch3d112.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
         RULES.ludo.includes('genau einen eigenen Würfel') &&
         RULES.ludo.includes('tanzen die ganze Zeit') &&
-        typeof mensch3d111.supported() === 'boolean' &&
+        typeof mensch3d112.supported() === 'boolean' &&
         RULES.ludo.includes('nacheinander');
     }
     // Snapshot 109: Spruch als letzter Queue-Schritt, lustige
     // Sprueche deterministisch, Wuerfel direkt am Haus.
     var ludoOk109 = false;
-    if (mensch3d111) {
-      var planFun109 = mensch3d111.planSteps({ dice: true,
+    if (mensch3d112) {
+      var planFun109 = mensch3d112.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var planBlitzFun109 = mensch3d111.planSteps({
+      var planBlitzFun109 = mensch3d112.planSteps({
         blitz: true, fun: true });
       ludoOk109 =
         planFun109.steps.map(function (x) { return x.name; })
@@ -12999,35 +13048,35 @@
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
         planBlitzFun109.steps.map(function (x) { return x.name; })
           .join(',') === 'blitz,blitz-fly,spruch' &&
-        mensch3d111.funEvents.length >= 8 &&
-        mensch3d111.funEvents.every(function (ev109) {
-          var t1 = mensch3d111.pickFun(ev109, 'seed-1');
+        mensch3d112.funEvents.length >= 8 &&
+        mensch3d112.funEvents.every(function (ev109) {
+          var t1 = mensch3d112.pickFun(ev109, 'seed-1');
           return t1.length > 5 &&
-            t1 === mensch3d111.pickFun(ev109, 'seed-1');
+            t1 === mensch3d112.pickFun(ev109, 'seed-1');
         }) &&
         RULES.ludo.includes('direkt an seinem Haus') &&
         RULES.ludo.includes('Sprüche') &&
-        typeof mensch3d111.perf === 'function' &&
+        typeof mensch3d112.perf === 'function' &&
         DUR107.spruch > 0;
     }
     // Snapshot 110: Konfetti vor Spruch, Reduced-Spruch
     // 1600, kein Wuerfel-Emoji in Spruechen, mehr Sprueche.
     var ludoOk110 = false;
-    if (mensch3d111) {
-      var plan110t = mensch3d111.planSteps({ dice: true,
+    if (mensch3d112) {
+      var plan110t = mensch3d112.planSteps({ dice: true,
         moves: [{ steps: 2 }], captures: 1, cheer: true,
         confetti: true, fun: true });
-      var planRed110 = mensch3d111.planSteps({ captures: 1,
+      var planRed110 = mensch3d112.planSteps({ captures: 1,
         fun: true, reduced: true });
       ludoOk110 =
         plan110t.steps.map(function (x) { return x.name; })
           .join(',') ===
           'dice,hop0,kick,victim-fly0,shatter,cheer,confetti,spruch' &&
         planRed110.ms === 2300 &&
-        mensch3d111.boardDice110 === false &&
-        mensch3d111.funEvents.every(function (ev110) {
+        mensch3d112.boardDice110 === false &&
+        mensch3d112.funEvents.every(function (ev110) {
           for (var si110 = 0; si110 < 24; si110++)
-            if (mensch3d111.pickFun(ev110, 's' + si110)
+            if (mensch3d112.pickFun(ev110, 's' + si110)
                 .indexOf('🎲') >= 0) return false;
           return true;
         });
@@ -13035,9 +13084,9 @@
     // Snapshot 111: Queue clear/Deckel/verspaeteter Timer,
     // Countdown-Hold, kein Brett-Wuerfel, Opfer-Spruch.
     var ludoOk111 = false;
-    if (mensch3d111) {
+    if (mensch3d112) {
       var vt111 = 0, timers111 = [], done111 = [];
-      var q111 = mensch3d111.createQueue({
+      var q111 = mensch3d112.createQueue({
         now: function () { return vt111; },
         schedule: function (fn, ms) {
           var id = { fn: fn, at: vt111 + ms };
@@ -13054,7 +13103,7 @@
       var late111 = q111.busy() && q111.remainingMs() > 0;
       q111.clear(); // laufend + wartend: beide onDone
       var clear111 = done111.join(',') === 'a,b' && !q111.busy();
-      var plan111 = mensch3d111.planSteps({ dice: true,
+      var plan111 = mensch3d112.planSteps({ dice: true,
         moves: [{ steps: 99 }], captures: 1, cheer: true,
         confetti: true, fun: true });
       ludoOk111 = late111 && clear111 &&
@@ -13064,15 +13113,40 @@
         plan111.ms === DUR107.dice + 6 * DUR107.hopStep +
           DUR107.kick + DUR107.fly + DUR107.shatter +
           DUR107.cheer + DUR107.confetti + DUR107.spruch &&
-        mensch3d111.boardDice111 === false &&
-        mensch3d111.pickFun('victim', 'x').length > 5 &&
+        mensch3d112.boardDice112 === false &&
+        mensch3d112.pickFun('victim', 'x').length > 5 &&
         ludoCountdownLeft111(1000, 5000, 10, 2000) === 10 &&
         ludoCountdownLeft111(12000, 5000, 10, 7000) === 5 &&
         RULES.ludo.includes('direkt an seinem Haus') &&
         RULES.ludo.includes('UE5-Look');
     }
+    // Snapshot 112: Reihenfolge exakt, Blitz->Flug->Spruch,
+    // Roll-Spruch, 10s-Deckel, kein Brett-Wuerfel, 60fps-Ziel.
+    var ludoOk112 = false;
+    if (mensch3d112) {
+      var plan112 = mensch3d112.planSteps({ dice: true,
+        moves: [{ steps: 4 }], captures: 1, cheer: true,
+        fun: true });
+      var blitz112 = mensch3d112.planSteps({ blitz: true,
+        fun: true });
+      var dl112 = ludoDeadline106({ turn_seconds_left: 30,
+        turn_time_limit_seconds: 30 }, 2000000);
+      ludoOk112 =
+        plan112.steps.map(function (x) { return x.name; })
+          .join(',') ===
+          'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
+        blitz112.steps.map(function (x) { return x.name; })
+          .join(',') === 'blitz,blitz-fly,spruch' &&
+        mensch3d112.pickFun('roll', 'a').length > 5 &&
+        mensch3d112.pickFun('roll', 'a') ===
+          mensch3d112.pickFun('roll', 'a') &&
+        mensch3d112.boardDice112 === false &&
+        dl112.limit === 10 && dl112.endsAt === 2010000 &&
+        ludoCountdownLeft111(9000, 5000, 10, 3000) === 10 &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
-      ludoOk109 && ludoOk110 && ludoOk111 &&
+      ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -13089,7 +13163,8 @@
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86,
       ludoOk106: ludoOk106, ludoOk107: ludoOk107, ludoOk109: ludoOk109,
       ludoOk110: ludoOk110, ludoOk111: ludoOk111,
-      webgl107: mensch3d111 ? mensch3d111.supported() : false,
+      ludoOk112: ludoOk112,
+      webgl107: mensch3d112 ? mensch3d112.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
@@ -13203,18 +13278,18 @@
       autoText: ludoClock106.autoText,
       serverTimer: ludoClock106.serverTimer }; },
     shatter106: screenShatter106, blitz106: blitzStrike106,
-    mensch3d111: mensch3d111 ? {
-      supported: mensch3d111.supported,
-      active: mensch3d111.active,
-      failed: mensch3d111.failed,
-      queueState: mensch3d111.queueState,
-      planSteps: mensch3d111.planSteps,
-      goalDancePose: mensch3d111.goalDancePose,
-      boardDice109: mensch3d111.boardDice109,
-      boardDice111: mensch3d111.boardDice111,
-      pickFun: mensch3d111.pickFun,
-      funEvents: mensch3d111.funEvents,
-      perf: mensch3d111.perf,
+    mensch3d112: mensch3d112 ? {
+      supported: mensch3d112.supported,
+      active: mensch3d112.active,
+      failed: mensch3d112.failed,
+      queueState: mensch3d112.queueState,
+      planSteps: mensch3d112.planSteps,
+      goalDancePose: mensch3d112.goalDancePose,
+      boardDice109: mensch3d112.boardDice109,
+      boardDice112: mensch3d112.boardDice112,
+      pickFun: mensch3d112.pickFun,
+      funEvents: mensch3d112.funEvents,
+      perf: mensch3d112.perf,
       domQueue: function () {
         return { busy: animQ107.busy(),
           remainingMs: animQ107.remainingMs() }; },
