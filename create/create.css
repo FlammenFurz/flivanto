@@ -1,3 +1,4 @@
+/* Snapshot 121 (7551-7560, KI6, Version 2027.01.01-117, Ziel ?v=117): News-Knopf wie Home (48px, nur Glow), Status-Zeile auf schmalen Handys zweizeilig reserviert (kein Karten-Sprung), totes .retry:disabled raus (Retry wird nie deaktiviert, sonst Fokus-Verlust). */
 /* Snapshot 119 (7381-7390, KI9, Version 2027.01.01-115, Ziel ?v=115; Basis 118): Create ehrlich schlank (Start-Hub
    Dating/Chat/Live/Gaming/Profil), Karten ohne Rand, nur Glow,
    Hintergrund statisch, Tippziele mind. 48px. */
@@ -14,8 +15,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .hint{color:#b9b3d9;font-size:14px;padding:16px;overflow-wrap:anywhere}
 .retry{border:0;border-radius:999px;min-height:48px;min-width:48px;padding:11px 16px;margin:0 0 14px;background:linear-gradient(90deg,#c2185b,#6a1bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation;max-width:100%;overflow-wrap:anywhere}
 .retry[hidden]{display:none}
-.retry:disabled{opacity:.55;cursor:default}
-.retry:focus-visible,.card:focus-visible{outline:none;box-shadow:0 0 42px 8px #22c8ff88,0 0 34px var(--glow,#ff2e8870)}
+.retry:focus-visible,.card:focus-visible,button.news:focus-visible{outline:none;box-shadow:0 0 42px 8px #22c8ff88,0 0 34px var(--glow,#ff2e8870)}
 .card{display:block;width:100%;min-height:48px;text-align:left;border:0;border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .2s ease}
 .card[hidden]{display:none}
 .card:active{transform:scale(.985)}
@@ -36,6 +36,12 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .beta{border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 .beta p{margin:0 0 8px}
 .beta p:last-child{margin:0}
+.news{display:flex;flex-wrap:wrap;gap:10px;align-items:center;width:100%;min-height:48px;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.news .nico{font-size:22px;flex:0 0 auto}.news b{color:#fff}
+.news .newsText{flex:1 1 180px;min-width:0}
+.news .newsGo{display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:48px;flex:0 0 auto;margin-left:auto;border:0;border-radius:999px;padding:9px 14px;font-weight:800;font-size:13.5px;color:#fff;background:linear-gradient(90deg,#c2185b,#6a1bff,#1a3fd6);text-shadow:0 1px 2px #0009}
+button.news:active{transform:scale(.99)}
+@media (max-width:520px){.status{min-height:36px}}
 @media (max-width:360px){.hub{padding-inline:10px}.card{padding:15px;border-radius:19px}.card .h{font-size:22px}.card .ico{width:50px;height:50px;font-size:26px}}
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important}

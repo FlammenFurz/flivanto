@@ -1,5 +1,11 @@
 'use strict';
-/* Snapshot 120 (7451-7460, KI6, Version 2027.01.01-116,
+/* Snapshot 121 (7551-7560, KI6, Version 2027.01.01-117,
+   Ziel ?v=117; Basis 120): News-Knopf Snapshot 121, Stand-
+   Takt 60 s sichtbar (Dating quasi live ohne manuell, gleicher
+   Stand = kein DOM-/Fokus-Flackern), Bann verwirft parallele
+   Antworten (zeigte Dating/Live sonst wieder), Session stoppt
+   Timer, Online-Ladung nicht versteckt.
+   Snapshot 120 (7451-7460, KI6, Version 2027.01.01-116,
    Ziel ?v=116; Basis 119): Create ist ein ehrlich
    schlanker Start-Hub (Dating/Chat/Live/Spiele/Profil).
    Kein Video-Upload, kein Video-Plattform-Bereich, keine
@@ -45,6 +51,29 @@
       go(c.getAttribute('data-go'));
     });
   });
+  /* 121: News wie auf Home - Shell zeigt das News-Sheet
+     (Entfernt/Hinzugefügt/Repariert Snapshot 121), allein
+     geöffnet ehrlich zur Startseite mit #news. Kein Karten-
+     Schloss: der Hub bleibt dahinter, Fokus bleibt hier. */
+  var newsBtn = document.getElementById('newsHint');
+  if (newsBtn) {
+    if (parent === window) {
+      newsBtn.removeAttribute('aria-haspopup');
+      var nt = newsBtn.querySelector('.newsText');
+      if (nt) nt.innerHTML =
+        '<b>Neuigkeiten (Snapshot 121):</b> Entfernt · ' +
+        'Hinzugefügt · Repariert – tippe hier zur Startseite, ' +
+        'dort steht alles oben im <b>☰ Menü</b> unter ' +
+        '<b>📰 News</b>.';
+    }
+    newsBtn.addEventListener('click', function () {
+      if (parent !== window)
+        parent.postMessage(
+          { type: 'flivanto:open-news', fromHash: false },
+          location.origin);
+      else location.href = '../index.html#news';
+    });
+  }
   addEventListener('pageshow', function () {
     if (!sessionGone) setLeaving(false); /* 116: Session-Sperre bleibt */
     if (Date.now() - standAt > 15000) loadStand(false);
@@ -125,6 +154,11 @@
   function handleSession(e) {
     if (sessionGone) return;
     sessionGone = true; standSeq++; liveSeq++;
+    /* 121: keine Timer/Queue mehr - Seite geht zur Anmeldung,
+       ein Poll dürfte danach nichts mehr anfassen. */
+    clearTimeout(liveTimer); clearTimeout(wakeTimer);
+    wakeTimer = null; standQueued = false;
+    standManualQueued = false;
     hideDating(); clearLive('');
     setStatusText(sessionTextFor(e));
     setRetry(true); setLeaving(true);
@@ -134,6 +168,12 @@
   }
   function handleBanned() {
     authBlocked = true;
+    /* 121: parallele zweite Antwort (Profil/Live) darf die
+       Sperre nicht wieder aufheben und Dating/Live zeigen -
+       Sequenzen verwerfen wie bei Session-Ende. Der 60-s-Takt
+       prüft ehrlich neu, ob die Sperre aufgehoben ist. */
+    standSeq++; liveSeq++;
+    standQueued = false; standManualQueued = false;
     hideDating(); clearLive('');
     setStatusText(
       'Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.');
@@ -197,6 +237,7 @@
       return;
     }
     loading = true; standAt = Date.now();
+    var wasBlocked = authBlocked;
     var seq = ++standSeq;
     /* 120: Retry nicht deaktivieren - das warf den Fokus auf
        body. Doppel-Tipps reiht loadStand ein (standQueued). */
@@ -248,7 +289,10 @@
           'Dating ist erst sichtbar, wenn du selbst ein Dating-Profil erstellt hast (im Profil). Alle anderen Bereiche gehen schon.');
       }
       setRetry(true);
-      loadLive(); /* 120: nach Sperr-Ende Live sofort frisch */
+      /* 120/121: nach Sperr-Ende Live sofort frisch, sonst nur
+         wenn der Live-Stand alt ist - der 20-s-Poll läuft schon,
+         ein Extra-Fetch alle 60 s wäre nur Last/429-Risiko. */
+      if (wasBlocked || Date.now() - liveAt > 15000) loadLive();
     }).catch(function (e) {
       if (seq !== standSeq) return;
       if (isSessionError(e)) { handleSession(e); return; }
@@ -273,7 +317,9 @@
       if (standQueued) {
         var m = standManualQueued;
         standQueued = false; standManualQueued = false;
-        loadStand(m);
+        /* 121: nach Session-/Bann-Ende keine sofortige Neuladung
+           aus der Queue (Bann prüft der 60-s-Takt neu). */
+        if (!sessionGone && !authBlocked) loadStand(m);
       }
     });
   }
@@ -414,5 +460,16 @@
   });
   loadStand(false);
   loadLive();
-  addEventListener('online', function () { loadStand(false); loadLive(); });
+  /* 121: Stand-Takt wie Home (60 s, nur sichtbar) - Dating-
+     Sichtbarkeit/Sperre aktualisiert sich quasi live ohne
+     manuell; gleicher Stand schreibt nichts neu (kein
+     Flackern/Fokus-Verlust), Auto-Takt reiht sich nicht ein. */
+  setInterval(function () {
+    if (!document.hidden && !sessionGone && !loading)
+      loadStand(false);
+  }, 60000);
+  addEventListener('online', function () {
+    if (document.hidden) return; /* Sichtbar-Werden lädt frisch */
+    loadStand(false); loadLive();
+  });
 })();
