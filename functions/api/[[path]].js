@@ -1,10 +1,15 @@
-// Cloudflare Pages Functions entry (Snapshot 115, KI8,
-// Version 2027.01.01-111). Bind D1 as DB; set APP_ORIGIN,
+// Cloudflare Pages Functions entry (Snapshot 116, KI8,
+// Version 2027.01.01-112). Bind D1 as DB; set APP_ORIGIN,
+// FIREWALL_SALT (eigener IP-Hash-Salt, sonst Server-Secret-
+// Fallback in firewall.js),
 // EMAIL_FROM and BREVO_API_KEY (or RESEND_API_KEY) as Pages
 // secrets - never in code. Router/Firewall do all checks;
 // this entry only guarantees an honest JSON error (reason/
 // retryable, no internals, no raw IP) if the router itself
-// ever throws before answering.
+// ever throws before answering. Deploy (make-deploy.sh)
+// kopiert src/ nach functions/_src/ (Unterstrich = keine
+// Route, nie oeffentlich /src) und schreibt den Import
+// unten im Deploy-Ordner auf ../_src/router.js um.
 import { handleRequest } from '../../src/router.js';
 export const onRequest = async ({ request, env }) => {
   try {
@@ -24,6 +29,11 @@ export const onRequest = async ({ request, env }) => {
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
       'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
+      'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      'cross-origin-opener-policy': 'same-origin-allow-popups',
+      'cross-origin-resource-policy': 'same-site',
+      'x-permitted-cross-domain-policies': 'none',
+      'x-robots-tag': 'noindex, nofollow',
     } });
   }
 };
