@@ -1,4 +1,19 @@
-/* Snapshot 96 / KI5 (5041–5050) – Voice-only 100x:
+/* Snapshot 97 / KI5 (5141–5150) – Voice-only 100x:
+   5141 Polling holt Raum-Detail frisch (Admin-Modus AN: Aufnehmen
+   in 'Allgemein'/Moderations-Ansicht aktiv, AUS: normal/grau;
+   Bann/Beitritt ohne Neuoeffnen aktuell), Hinweis widerspricht
+   can_send_voice nie. 5142 Detail-null loescht kein Recht,
+   Bann schlaegt Mitgliederliste, loadRooms synct Voice-UI.
+   5143 Koordinaten nie: Unicode-Minus, Grad-Paar, und/&-Paar,
+   GPS-/Koordinaten-Label. 5144 Standort/Dating-aktiv nur ohne
+   Moderations-Pause/Unberechtigung. 5145 Recorder stoppt vor
+   120 s, Vorschau nie ueber 120 s gekappt gesendet. 5146
+   Hintergrund bricht Mikrofon-Pending ab (kein Leak).
+   5147 Premium-Likes Zaehler/Profile konsistent, ohne Premium
+   nur Anzahl. 5148 Block-Sync entfernt Premium-Likes-Zeilen.
+   5149 Sende-Echo: Empfaenger-user_id ist kein Absender.
+   5150 Tests. Wallet unberuehrt, nichts veroeffentlicht.
+   Vorher Snapshot 96 / KI5 (5041–5050) – Voice-only 100x:
    5041 Vorschau waehrend Senden zentral unverwerfbar (nur Server-
    Erfolg verwirft), Mikrofon-Pending abbrechbar, kein Record
    waehrend Senden. 5042 can_send_voice (Haupt-Admin) konsistent:
@@ -692,6 +707,7 @@
      Nachrichtentexte (cleanMessageText) bleiben außen vor. */
   function redactCoordinates(text) {
     return str(text)
+      .replace(/[\u2212\u2013\u2014](?=\d)/g, '-') /* 5143 zuerst */
       /* 4142: Open Location Code (Plus-Code) ist eine genaue
          Koordinate ohne Zahlenpaar – voll (8+2) und kurz (4+2,
          braucht die Stadt daneben) nie zeigen. Alphabet des
@@ -710,6 +726,12 @@
       .replace(/\b-?\d{1,3}[.,]\d{3,}\s*[NSEW]\b/gi, '[Standort entfernt]')
       .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/|]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
       .replace(/-?\d{1,3}[.,]\d{3,}\s+-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
+      /* 5143: Unicode-Minus, Grad-Paar ohne Himmelsrichtung,
+         Paar mit und/& und GPS-/Koordinaten-Label (auch 2
+         Dezimalstellen) sind genaue Koordinaten. */
+      .replace(/-?\d{1,3}[.,]\d{2,}\s*°\s*[,;/|]?\s*-?\d{1,3}[.,]\d{2,}\s*°/g, '[Standort entfernt]')
+      .replace(/-?\d{1,3}[.,]\d{3,}\s+(?:und|&|\+)\s+-?\d{1,3}[.,]\d{3,}/gi, '[Standort entfernt]')
+      .replace(/\b(?:gps|koordinaten|coordinates?|position|standort)\s*[:=]\s*-?\d{1,3}[.,]\d{2,}\s*[,;/| ]\s*-?\d{1,3}[.,]\d{2,}/gi, '[Standort entfernt]')
       /* 4944: DMS auch ohne Himmelsrichtung + what3words-artige
          Drei-Wort-Adresse (///wort.wort.wort) sind genaue Orte. */
       .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g, '[Standort entfernt]')
@@ -2032,8 +2054,8 @@
       room_banned: roomBanned,
       joined: !roomBanned && (['creator', 'moderator', 'member']
           .indexOf(detailRoom.my_role) !== -1 ? true
-        : 'joined' in detailRoom ? isTrue(detailRoom.joined)
-        : isTrue(current.joined)),
+        : detailRoom.joined != null ? isTrue(detailRoom.joined)
+        : isTrue(current.joined)), /* 5142: null = keine Angabe */
       is_private: detailRoom.visibility === 'private' ? true
         : detailRoom.visibility === 'public' ? false
         : detailRoom.visibility != null ? true
@@ -2046,20 +2068,21 @@
               function (cid) {
                 return String(cid) === String(state.myId);
               }))
-          : 'is_creator' in detailRoom
+          : detailRoom.is_creator != null
             ? isTrue(detailRoom.is_creator)
             : isTrue(current.is_creator)),
-      my_invite: !roomBanned && ('my_invite' in detailRoom
+      my_invite: !roomBanned && (detailRoom.my_invite != null
         ? isTrue(detailRoom.my_invite) : isTrue(current.my_invite)),
-      my_join_request: !roomBanned && ('my_join_request' in detailRoom
+      my_join_request: !roomBanned &&
+        (detailRoom.my_join_request != null
         ? isTrue(detailRoom.my_join_request)
         : isTrue(current.my_join_request)),
       my_role: !roomBanned &&
         ['creator', 'moderator', 'member'].indexOf(detailRoom.my_role) !== -1
         ? detailRoom.my_role : null,
-      can_send_voice: 'can_send_voice' in detailRoom
+      can_send_voice: detailRoom.can_send_voice != null
         ? isTrue(detailRoom.can_send_voice)
-        : isTrue(current.can_send_voice), /* 5042 */
+        : isTrue(current.can_send_voice), /* 5042/5142 */
       unread_count: roomBanned ? 0
         : detailRoom.unread_count != null ? detailRoom.unread_count
         : current.unread_count
@@ -2137,6 +2160,7 @@
         }
         setStatus(els.listStatus, '');
         renderRooms();
+        syncVoiceUi(); /* 5142: Admin-Modus/Bann sofort in Voice-UI */
       }).catch(function (e) {
         /* 4747: Fehler/401 bestaetigt kein Admin-Recht – alter
            Knopf/Stand darf nicht sichtbar stehen bleiben. */
@@ -2335,8 +2359,11 @@
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible') {
       /* 4742: Mikrofon laeuft nicht im Hintergrund weiter –
-         Aufnahme endet als Vorschau (oder ehrlich zu kurz). */
-      if (state.voiceRecorder) stopVoiceRecording(false);
+         Aufnahme endet als Vorschau (oder ehrlich zu kurz).
+         5146: Auch Pending abbrechen – sonst oeffnet das
+         Mikrofon erst im Hintergrund und nimmt dort auf. */
+      if (state.voicePending) stopVoiceRecording(true);
+      else if (state.voiceRecorder) stopVoiceRecording(false);
       return;
     }
     if (state.room && !els.chatView.hidden) {
@@ -2730,7 +2757,18 @@
       api(url),
       api(base + '/members?limit=200').catch(function (e) { return { membersError: e.message }; }),
       initial ? api(base).catch(function(){return null;})
-              : api(base + '/messages?limit=100').catch(function(){return null;}),
+              : Promise.all([
+                  api(base + '/messages?limit=100').catch(function(){return null;}),
+                  /* 5141: Detail frisch je Poll – Admin-Modus AN/AUS,
+                     Bann/Beitritt wirken ohne Neuoeffnen (Aufnehmen
+                     in 'Allgemein' nicht falsch grau/aktiv). */
+                  api(base).catch(function(){return null;})
+                ]).then(function (pair) {
+                  var fresh = pair[0] || { __freshFailed: true };
+                  fresh.__detail = pair[1];
+                  if (!pair[1]) fresh.__detailFailed = true;
+                  return fresh;
+                }),
       voicePromise
     ]).then(function (all) {
       var data = all[0] || {};
@@ -2765,13 +2803,15 @@
       if (all[1] && count(all[1].member_count) != null && state.room) {
         state.room.member_count = count(all[1].member_count);
       }
-      if (initial && all[2] && all[2].room &&
+      var detailResp = initial ? all[2]
+        : (all[2] && all[2].__detail);
+      if (detailResp && detailResp.room &&
           /* Snapshot 80 (3459): Detail-Antwort eines ANDEREN Raums
              (id/room_id-Konflikt) übernimmt den offenen Chat nicht. */
           !conflictingIds([roomId, all[2].room.id, all[2].room.room_id])) {
         /* Snapshot 79 (3354): Detail-Antwort darf normalisierte
            Flags nicht roh überschreiben ("false" wäre wahr). */
-        var detailRoom = all[2].room;
+        var detailRoom = detailResp.room;
         /* 3557/3657/3955: Merge ehrlich + fail-closed (s. o.). */
         state.room = mergeRoomDetail(state.room, detailRoom);
         els.roomName.textContent = cleanDisplayText(state.room.name, 80) || 'Chatraum'; /* 2358 */
@@ -2786,8 +2826,10 @@
           (state.myId == null || String(m.user_id) === String(state.myId));
       })[0];
       if (mine) rememberMe(mine);
-      if (mine && !(state.room && state.room.room_banned &&
-          !state.canModerateGlobal)) { /* 3955 */
+      if (mine && !(state.room && state.room.room_banned)) {
+        /* 5142: Raum-Bann schlaegt Mitgliederliste immer –
+           joined bleibt false, can_send_voice (Haupt-Admin)
+           oeffnet allein; kein Widerspruch Hinweis/Button. */
         state.me = { id: mine.user_id, role: mine.role };
         if (state.room) state.room.joined = true;
       } else if (state.canModerateGlobal && state.myId != null) {
@@ -2831,7 +2873,9 @@
       changed = changed || voiceChanged;
       /* Teilfehler nicht als „alles aktuell“ verkaufen: Mitglieder-,
          Frisch-Fenster- oder Voice-Fehler ehrlich als Hinweis. */
-      if (state.membersError || !all[2] || voiceError) {
+      if (state.membersError || !all[2] ||
+          (all[2] && (all[2].__freshFailed ||
+            all[2].__detailFailed)) || voiceError) { /* 5141 */
         setStatus(els.chatStatus,
           voiceError
             ? 'Sprachnachrichten konnten nicht aktualisiert werden: ' +
@@ -6428,8 +6472,7 @@
             (isTrue(r && r.premium) &&
              (!Array.isArray(r.profiles) ||
               (likeCount > 0 && !r.profiles.length) ||
-              (!isTrue(r.truncated) &&
-               r.profiles.length > likeCount))))
+              r.profiles.length > likeCount))) /* 5147 */
           throw new Error('„Wer mag mich“ konnte nicht sicher geladen werden.');
         var label = isTrue(r && r.truncated) ? '50+' : String(likeCount);
         if (!isTrue(r && r.premium)) {
@@ -6930,7 +6973,10 @@
        beim Start, nie fuer alle Nutzer, nie ohne Profil. */
     if (!(state.datingProfile &&
         isTrue(state.datingProfile.profile_created) &&
-        !nestedOptOut(state.datingProfile, 'profile_created'))) {
+        !nestedOptOut(state.datingProfile, 'profile_created') &&
+        !nestedFlagTrue(state.datingProfile, 'dating_suspended') &&
+        !ageOutOfRange(state.datingProfile) &&
+        !explicitlyIneligible(state.datingProfile))) {
       toast('Grober Standort geht nur mit selbst erstelltem Dating-Profil. Es wurde kein Standort geholt.');
       return;
     }
@@ -6949,6 +6995,7 @@
         if (!(state.datingProfile &&
             isTrue(state.datingProfile.profile_created) &&
             !nestedOptOut(state.datingProfile, 'profile_created') &&
+            !nestedFlagTrue(state.datingProfile, 'dating_suspended') &&
             !ageOutOfRange(state.datingProfile) &&
             !explicitlyIneligible(state.datingProfile)))
           throw new Error('Grober Standort geht nur mit selbst erstelltem Dating-Profil. Es wurde kein Standort gespeichert.');
@@ -7046,6 +7093,10 @@
     }
     if (visible && !(state.datingProfile && isTrue(state.datingProfile.has_location))) {
       return fail('Für aktives Dating fehlt dein grober Standort. Bitte zuerst oben aktivieren.');
+    }
+    if (visible && state.datingProfile &&
+        nestedFlagTrue(state.datingProfile, 'dating_suspended')) {
+      return fail('Dein Dating ist von der Moderation pausiert – „Dating aktiv“ ist gesperrt.');
     }
     if (visible && !(state.datingProfile && safeCity(state.datingProfile.city))) {
       return fail('Für aktives Dating fehlt deine Stadt. Sie wird automatisch ermittelt und ist hier nicht änderbar – Dating bleibt ohne Stadt aus.');
@@ -9101,7 +9152,8 @@
         state.room && isTrue(state.room.can_send_voice) &&
           !isTrue(state.room.joined)
           ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden.'
-          : state.room && isTrue(state.room.room_banned)
+          : state.room && isTrue(state.room.room_banned) &&
+            !isTrue(state.room.can_send_voice) /* 5141 */
           ? '⛔ Du bist für diesen Raum gesperrt – Sprachnachrichten sind nicht möglich.'
           : state.room && !isTrue(state.room.joined) &&
             (state.isAdminGlobal || isTrue(state.room.is_creator))
@@ -9295,7 +9347,7 @@
           if (ev.data && ev.data.size) state.voiceChunks.push(ev.data);
           /* 4647: Hart max. 120 s auch wenn der Timer im
              Hintergrund gedrosselt wird. */
-          if (Date.now() - state.voiceStartedAt >= 120000)
+          if (Date.now() - state.voiceStartedAt >= 119500) /* 5145 */
             stopVoiceRecording(false, kind);
         });
         rec.addEventListener('stop', function () {
@@ -9314,7 +9366,7 @@
             toast('Zu kurz – bitte mindestens eine halbe Sekunde sprechen.');
             syncVoiceUi(); return;
           }
-          if (durationMs > 121000) {
+          if (durationMs > 120000) { /* 5145: nie gekappt senden */
             toast('Zu lang – Sprachnachrichten gehen nur bis 2 Minuten. Es wurde nichts gesendet.');
             syncVoiceUi(); return;
           }
@@ -9350,7 +9402,7 @@
           var timer = voiceUi(kind).timer;
           if (timer) timer.textContent =
             '🔴 ' + voiceDurationLabel(elapsed) + ' / 2:00';
-          if (elapsed >= 120000) stopVoiceRecording(false, kind);
+          if (elapsed >= 119500) stopVoiceRecording(false, kind);
         };
         tick();
         state.voiceTimerInt = setInterval(tick, 250);
@@ -9421,8 +9473,12 @@
         /* 4648: Gelieferter Absender/mine muss ich sein – eine
            Bestaetigung fuer eine fremde Nachricht ist kein Erfolg. */
         if (vm && ((vm.mine != null && !isTrue(vm.mine)) ||
-            (state.myId != null && senderIdCandidates(vm)
-              .some(function (sid) {
+            (state.myId != null &&
+             /* 5149: user_id kann Empfaenger sein (Freunde/Match)
+                – Absender nur echte Sender-Felder. */
+             [vm.sender_id, vm.author_id, vm.from_user_id,
+              vm.sender && vm.sender.id,
+              vm.sender && vm.sender.user_id].some(function (sid) {
                 return sid != null &&
                   String(sid) !== String(state.myId);
               }))))
@@ -9753,6 +9809,13 @@
       }
       if (state.friends) renderFriends();
       refreshPeopleSearch(); refreshInviteSearch();
+      /* 5148: Block (auch anderes Geraet) entfernt Premium-
+         Likes-Zeilen sofort, nicht erst beim Neuladen. */
+      document.querySelectorAll('[data-flvc-like-user]').forEach(
+        function (row) {
+          if (syncedBlocked[row.getAttribute('data-flvc-like-user')])
+            row.remove();
+        });
       if (state.matchNoticeId != null &&
           syncedBlocked[String(state.matchNoticeId)]) {
         state.matchNotice = null; state.matchNoticeId = null;
