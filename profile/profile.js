@@ -1882,7 +1882,8 @@
           url = src.toDataURL('image/jpeg', qualities[i]);
         }
         if (url.length <= maxChars) return url;
-        if (i === qualities.length - 1 && round === 6) return url;
+        /* 104/5847: zu gross bleibt zu gross - nie oversize senden. */
+        if (i === qualities.length - 1 && round === 6) return null;
       }
       var smaller = document.createElement('canvas');
       smaller.width = Math.max(64, Math.round(src.width * 0.75));
@@ -1893,7 +1894,8 @@
       sctx.drawImage(src, 0, 0, smaller.width, smaller.height);
       src = smaller;
     }
-    return src.toDataURL('image/jpeg', 0.45);
+    var lastUrl = src.toDataURL('image/jpeg', 0.45);
+    return lastUrl.length <= maxChars ? lastUrl : null; /* 104/5847 */
   }
   function bindImagePicker(kind, outW, outH, onUpload) {
     var wrap = $('#flv-img-' + kind);
@@ -1930,6 +1932,7 @@
       ctx.restore();
     }
     var rotateBtn = wrap.querySelector('[data-crop-rotate]');
+    var cropInputs = wrap.querySelectorAll('[data-crop]'); /* 104/5847 */
     if (rotateBtn) rotateBtn.addEventListener('click', function () {
       if (!img || busy) return;
       rot = (rot + 90) % 360; draw();
@@ -1968,6 +1971,7 @@
     }
     function clearPick(msg) {
       navRemove('crop:' + kind);
+      if (img && img.close) { try { img.close(); } catch (e) {} } /* 104/5847 */
       img = null; rot = 0; cropBox.hidden = true; file.value = '';
       if (camFile) camFile.value = '';
       if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
@@ -2021,6 +2025,9 @@
           clearPick('⚠️ Bildmaße unpassend (100–12000 px je Seite). ' +
             'Nichts wurde geändert.');
           return;
+        }
+        if (img && img !== source && img.close) {
+          try { img.close(); } catch (e) {} /* 104/5847 */
         }
         img = source; imgW = w; imgH = h; rot = 0;
         resetSliders();
@@ -2086,6 +2093,9 @@
       if (imgOpBusy) return toast('Bitte kurz warten – ein Bild wird gerade gespeichert/entfernt.');
       busy = true; imgOpBusy = true;
       saveBtn.disabled = true; cancelBtn.disabled = true; file.disabled = true;
+      /* 104/5847: Vorschau darf sich waehrend Upload nicht vom
+         Gesendeten entfernen (Zoom/Position-Regler sperren). */
+      cropInputs.forEach(function (x) { x.disabled = true; });
       if (camFile) camFile.disabled = true;
       if (rotateBtn) rotateBtn.disabled = true;
       /* 1818: waehrend des Uploads kein Entfernen/Speichern/Abbrechen
@@ -2102,14 +2112,19 @@
       try {
         dataUrl = canvasDataUrl(canvas,
           kind === 'avatar' ? 390000 : 780000);
+        if (!dataUrl || dataUrl.length >
+            (kind === 'avatar' ? 390000 : 780000))
+          throw new Error('zu gross'); /* 104/5847 */
       } catch (e) {
         busy = false; imgOpBusy = false;
         saveBtn.disabled = false; cancelBtn.disabled = false;
         file.disabled = false;
         if (camFile) camFile.disabled = false;
         if (rotateBtn) rotateBtn.disabled = false;
+        cropInputs.forEach(function (x) { x.disabled = false; }); /* 104/5847 */
         locked.forEach(function (x) { x.disabled = false; });
-        status.textContent = '⚠️ Zuschnitt fehlgeschlagen. ' +
+        status.textContent = '⚠️ Bild konnte nicht klein genug ' +
+          'vorbereitet werden. ' + /* 104/5847 */
           'Nichts wurde gespeichert.';
         return;
       }
@@ -2128,6 +2143,7 @@
         file.disabled = false;
         if (camFile) camFile.disabled = false;
         if (rotateBtn) rotateBtn.disabled = false;
+        cropInputs.forEach(function (x) { x.disabled = false; }); /* 104/5847 */
         locked.forEach(function (x) { x.disabled = false; });
       });
     });
@@ -2331,7 +2347,11 @@
       return null;
     }
     var cands = [r.user, r.me, r.account,
-      r.data && r.data.user, r.data, r].filter(function (o) {
+      r.data && r.data.user, r.result && r.result.user,
+      r.response && r.response.user,
+      r.payload && r.payload.user,
+      r.data, r.result, r.response, r.payload, r]
+      .filter(function (o) { /* 5851 */
         return o && typeof o === 'object' && !Array.isArray(o) &&
           strVal(o.username).trim();
       });
@@ -2362,7 +2382,10 @@
       return null;
     }
     var cands = [r.profile, r.data && r.data.profile,
-      r.result && r.result.profile, r.data, r];
+      r.result && r.result.profile,
+      r.response && r.response.profile,
+      r.payload && r.payload.profile,
+      r.data, r.result, r.response, r.payload, r]; /* 5851 */
     var found = null, mergedP = {};
     for (var i = cands.length - 1; i >= 0; i--) {
       var o = cands[i];
@@ -2393,7 +2416,12 @@
         'comments_count', 'received_comments'] };
     var boxes = [r.stats, r.counts, r.data && r.data.stats,
       r.data && r.data.counts, r.result && r.result.stats,
-      r.data, r];
+      r.result && r.result.counts,
+      r.response && r.response.stats,
+      r.response && r.response.counts,
+      r.payload && r.payload.stats,
+      r.payload && r.payload.counts,
+      r.data, r.result, r.response, r.payload, r]; /* 5851 */
     /* Snapshot 101 (5556): Zahlen aus allen gesunden Quellen
        feldweise zusammenfuehren - eine Teil-Quelle (nur
        following) darf die vollstaendige zweite Quelle nicht
@@ -3270,6 +3298,15 @@
   }
   function fmtDate(ts) {
     if (!ts) return '';
+    /* 5859: Zahlen-Zeitstempel (Sekunden/Millisekunden) ist
+       ein echtes Datum, kein leeres Feld. */
+    if (typeof ts === 'number' && isFinite(ts) && ts > 0) {
+      var nd = new Date(ts < 1e12 ? ts * 1000 : ts);
+      return isNaN(nd) ? '' : nd.toLocaleString('de-DE',
+        { day: '2-digit', month: '2-digit', year: 'numeric',
+          hour: '2-digit', minute: '2-digit' });
+    }
+    if (typeof ts !== 'string') return '';
     var d = new Date(String(ts).replace(' ', 'T') +
       (/Z|[+-]\d\d:?\d\d$/.test(ts) ? '' : 'Z'));
     return isNaN(d) ? '' : d.toLocaleString('de-DE',
@@ -3292,11 +3329,6 @@
     }
     return typeof v === 'number' && isFinite(v) &&
       Math.abs(v) <= Number.MAX_SAFE_INTEGER ? v : null;
-  }
-  function deltaVal(v, cur) {
-    /* 5651: beide Waehrungen koennen Bruchteil sein (Kleinst-
-       Tausch schreibt Bruchteil-Coins gut, Admin ebenso). */
-    return (cur === 'diamonds' || cur === 'coins') ? decVal(v) : null;
   }
   /* 5653: deutscher Betrag: Tausender-Punkte/Leerzeichen und
      Komma-Dezimal (1.000 = 1000, 1.000,5 = 1000,5, 10,5 = 10,5);
@@ -3378,21 +3410,33 @@
     return v === null || v === undefined ||
       expiryTime(v) > Date.now();
   }
-  function isTrunc(r) { return !!r && flagTrue(r.truncated); }
+  /* 5851-5856: gesunde Wrapper-Formen (data/result/response/
+     payload) gelten ueberall gleich - vorher kannten nur Abos
+     response/payload, Profil/Wallet/Shop/Admin/Support zeigten
+     bei gesunder Antwort einen Ladefehler. Oberes Feld gewinnt,
+     Wrapper fuellt nur Fehlendes. */
+  function wrapField(r, field) {
+    if (!r || typeof r !== 'object') return undefined;
+    if (r[field] !== undefined) return r[field];
+    var wraps = [r.data, r.result, r.response, r.payload];
+    for (var i = 0; i < wraps.length; i++) {
+      var w = wraps[i];
+      if (w && typeof w === 'object' && !Array.isArray(w) &&
+          w[field] !== undefined) return w[field];
+    }
+    return undefined;
+  }
+  function wrapList(r, field) {
+    var v = wrapField(r, field);
+    return Array.isArray(v) ? v : null;
+  }
+  function isTrunc(r) { return flagTrue(wrapField(r, 'truncated')); }
   /* Snapshot 88 (4251/4252): Premium hebt das Profil hervor,
      die Basis bleibt gratis. Plan nur aus echten Serverdaten
      (/me/subscriptions bzw. premium-Flag) - Ladefehler oder
      fremdes Echo heisst unbekannt (null), nie 'Basis' geraten.
      Aktiv nur true/1, nicht abgelaufen, bekanntes Premium-Item. */
-  function subsPremiumList(r) {
-    if (!r || typeof r !== 'object') return null;
-    if (Array.isArray(r.premium)) return r.premium;
-    if (r.data && Array.isArray(r.data.premium)) return r.data.premium;
-    if (r.result && Array.isArray(r.result.premium)) return r.result.premium;
-    if (r.response && Array.isArray(r.response.premium)) return r.response.premium; /* 5758 */
-    if (r.payload && Array.isArray(r.payload.premium)) return r.payload.premium;
-    return null;
-  }
+  function subsPremiumList(r) { return wrapList(r, 'premium'); } /* 5852 */
   function planStateFromSubs(r) {
     var premList = subsPremiumList(r); /* 5557 */
     if (!readOk(r) || !premList) return null;
@@ -4467,11 +4511,13 @@
         throw new Error('Wallet konnte nicht geladen werden.');
       }
       /* 5558: Wallet darf in data/result oder flach stehen. */
-      var wCand = walletObj(r.wallet) ||
-        walletObj(r.data && r.data.wallet) ||
-        walletObj(r.result && r.result.wallet) ||
-        (balVal(r.coins, 'coins') != null ||
-         balVal(r.diamonds, 'diamonds') != null ? r : null);
+      var wCand = walletObj(wrapField(r, 'wallet')) || /* 5853 */
+        [r, r.data, r.result, r.response, r.payload]
+          .filter(function (o) {
+            return o && typeof o === 'object' &&
+              (balVal(o.coins, 'coins') != null ||
+               balVal(o.diamonds, 'diamonds') != null);
+          })[0] || null;
       if (readOk(r) && wCand && walletEchoConsistent(r) &&
           walletEchoOk(wCand)) {
         renderWallet(wCand, { booked: true }); /* frischer Serverstand exakt, darf 0 sein */
@@ -4487,10 +4533,11 @@
       if (!e || e.status !== 401) {
         return apiRetry('/shop/catalog', 2).then(function (cat) {
           if (seq !== walletState.seq) return;
-          if (readOk(cat) && walletObj(cat.wallet) &&
+          if (readOk(cat) && walletObj(wrapField(cat, 'wallet')) &&
               walletEchoConsistent(cat) && !echoForeignAccount(cat) &&
-              walletEchoOk(cat.wallet)) {
-            renderWallet(cat.wallet, { booked: true });
+              walletEchoOk(wrapField(cat, 'wallet'))) {
+            renderWallet(wrapField(cat, 'wallet'),
+              { booked: true }); /* 5853 */
             return;
           }
           throw e;
@@ -4612,7 +4659,7 @@
     apiRetry('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : ''), 2) /* 5559 */
       .then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !Array.isArray(r.transactions)) { /* 4555 */
+      if (!echoOk(r) || !wrapList(r, 'transactions')) { /* 5858 */
         throw new Error('Buchungen konnten nicht geladen werden.');
       }
       /* Snapshot 61 (1563): dieselbe Buchung (Quelle+Nr.) nur
@@ -4624,7 +4671,7 @@
           : (typeof t.id === 'string' && t.id.trim() &&
              !/^-?\d+$/.test(t.id.trim()) ? t.id.trim() : '');
       };
-      var txs = arrOf(r.transactions).filter(function (t) {
+      var txs = arrOf(wrapList(r, 'transactions')).filter(function (t) {
         var tid = txIdOf(t);
         if (!tid) return true;
         var k = strVal(t.source) + '|' + tid;
@@ -4732,9 +4779,10 @@
           var n = intVal(v);
           return n == null ? '""' : '"' + n + '"';
         };
-        var qd = function (v) { /* 5554 */
+        var qd = function (v) { /* 5858: kein 1e-7 im CSV */
           var n = decVal(v);
-          return n == null ? '""' : '"' + n + '"';
+          return n == null ? '""'
+            : '"' + plainAmountString(n) + '"';
         };
         var lines = [['Beleg', 'Datum', 'Art', 'Titel', 'Details',
           'Coins', 'Diamanten', 'Coins danach', 'Diamanten danach']
@@ -4791,11 +4839,11 @@
     var seq = accSeq(body);
     apiRetry('/gifts/received', 2).then(function (r) { /* 5559 */
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !Array.isArray(r.gifts)) { /* 4555 */
+      if (!echoOk(r) || !wrapList(r, 'gifts')) { /* 5858 */
         throw new Error('Geschenke konnten nicht geladen werden.');
       }
       var seenGift = {};
-      var gifts = arrOf(r.gifts).filter(function (g) {
+      var gifts = arrOf(wrapList(r, 'gifts')).filter(function (g) {
         /* Snapshot 62 (1665): dasselbe Geschenk (Nr.) nur einmal. */
         if (!validId(g.id)) return true;
         var k = String(intVal(g.id));
@@ -4830,8 +4878,8 @@
       body.innerHTML = giftSummary + (gifts.length ? gifts.map(function (g) {
         var from = strVal((g.from && typeof g.from === 'object'
           ? g.from : {}).username);
-        var val = (validPrice(g.coins)
-            ? ' · ' + fmtNum(intVal(g.coins)) + ' 🪙' : '') +
+        var val = (balVal(g.coins, 'coins') > 0 /* 5858 Bruchteil */
+            ? ' · ' + fmtNum(balVal(g.coins, 'coins')) + ' 🪙' : '') +
           (balVal(g.diamonds, 'diamonds') > 0
             ? ' · +' + fmtNum(balVal(g.diamonds, 'diamonds')) + ' 💎' : ''); /* 5554 */
         var gName = strVal(g.name) && !realMoneyText(g.name)
@@ -5616,12 +5664,21 @@
     var owner = ownKey(); /* 87 (4155) */
     apiRetry('/shop/catalog', 3).then(function (r) { /* 5558 */
       if (accStale(body, aseq)) return;
-      /* 5558: gesunde Wrapper-Form (data/result) ist kein Fehler. */
-      if (r && !Array.isArray(r.items)) {
-        var wrapCat = [r.data, r.result].filter(function (o) {
-          return o && Array.isArray(o.items);
-        })[0];
-        if (wrapCat) r = Object.assign({}, wrapCat, { ok: r.ok });
+      /* 5854: gesunde Wrapper-Form (data/result/response/
+         payload) ist kein Fehler; Wrapper fuellt Fehlendes
+         (Inventar/Kategorien/Wallet), oberes Feld gewinnt. */
+      if (r && typeof r === 'object') {
+        var wrapCat = [r.data, r.result, r.response, r.payload]
+          .filter(function (o) {
+            return o && typeof o === 'object' &&
+              (Array.isArray(o.items) ||
+               Array.isArray(o.inventory) ||
+               Array.isArray(o.categories) || o.wallet);
+          })[0];
+        if (wrapCat) {
+          r = Object.assign({}, wrapCat, r,
+            { ok: r.ok !== undefined ? r.ok : wrapCat.ok });
+        }
       }
       if (!readOk(r) || !Array.isArray(r.items)) { /* 5453 */
         throw new Error('Shop konnte nicht geladen werden.');
@@ -5652,16 +5709,18 @@
     var seq = accSeq(body);
     api('/me/visibility').then(function (r) {
       if (accStale(body, seq)) return;
-      if (['public', 'followers', 'private'].indexOf(r.account_visibility) < 0 ||
+      if (['public', 'followers', 'private']
+            .indexOf(wrapField(r, 'account_visibility')) < 0 ||
           echoForeignAccount(r) ||
           /* 3766: Widerspruch im Wrapper = kein Lade-Beweis. */
           echoSources(r).some(function (o) {
             return 'account_visibility' in o &&
-              o.account_visibility !== r.account_visibility;
-          })) {
+              o.account_visibility !==
+                wrapField(r, 'account_visibility');
+          })) { /* 5855 */
         throw new Error('Sichtbarkeit konnte nicht geladen werden.');
       }
-      var cur = r.account_visibility;
+      var cur = wrapField(r, 'account_visibility'); /* 5855 */
       body.innerHTML =
         '<label class="flv-label" for="flv-vis-sel">Wer darf mein Konto sehen?</label>' +
         '<select class="flv-select" id="flv-vis-sel">' +
@@ -5693,7 +5752,7 @@
                ein anderer gueltiger Wert ist kein Erfolg. */
             if (!r2 || echoForeignAccount(r2) ||
                 !echoNoContradiction(r2, ['ok']) ||
-                r2.account_visibility !== wantVis ||
+                wrapField(r2, 'account_visibility') !== wantVis ||
                 /* 3363: verschachtelter Widerspruch = kein Erfolg */
                 /* Snapshot 82 (3662): Widerspruch auch in
                    owner/konto/Wrappern = kein Erfolg. */
@@ -5705,7 +5764,7 @@
               visSel.value = visSaved;
               throw new Error('Server hat die Sichtbarkeit nicht bestätigt.');
             }
-            visSaved = r2.account_visibility;
+            visSaved = wrapField(r2, 'account_visibility');
             visSel.value = visSaved;
             visSel.disabled = false;
             visSave.disabled = visSel.value === visSaved;
@@ -5723,10 +5782,11 @@
     var seq = accSeq(body);
     api('/me/moderation').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.warnings)) {
+      if (!wrapList(r, 'warnings')) { /* 5855 */
         throw new Error('Konto-Status konnte nicht geladen werden.');
       }
-      var warnings = arrOf(r.warnings).filter(function (w) {
+      var warnings = arrOf(wrapList(r, 'warnings'))
+        .filter(function (w) {
         /* Wie Server-Zaehlung: abgelaufene aktive Zeilen nicht zeigen. */
         /* Snapshot 60 (1464): kaputtes Ablaufdatum versteckt keine
            aktive Verwarnung; nur ein echtes vergangenes Datum. */
@@ -5734,11 +5794,14 @@
           .replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(w.expires_at) ? '' : 'Z')) : NaN;
         return w.status === 'active' && !(isFinite(expT) && expT <= Date.now());
       });
-      var susp = r.suspension && typeof r.suspension === 'object'
-        ? r.suspension : null;
-      var nextStrike = r.next_strike && typeof r.next_strike === 'object' ? r.next_strike : null;
+      var susp = wrapField(r, 'suspension') &&
+        typeof wrapField(r, 'suspension') === 'object'
+        ? wrapField(r, 'suspension') : null; /* 5855 */
+      var nextStrike = wrapField(r, 'next_strike') &&
+        typeof wrapField(r, 'next_strike') === 'object'
+        ? wrapField(r, 'next_strike') : null;
       body.innerHTML =
-        kvRow('Aktive Verwarnungen', fmtCount(r.active_warnings) + ' / 3') +
+        kvRow('Aktive Verwarnungen', fmtCount(wrapField(r, 'active_warnings')) + ' / 3') +
         kvRow('Sperre', susp
           ? (flagTrue(susp.permanent) ? 'dauerhaft'
             : fmtDate(susp.until) ? 'bis ' + fmtDate(susp.until)
@@ -5754,13 +5817,13 @@
               ? '<br><small>läuft ab: ' + esc(fmtDate(w.expires_at).split(',')[0]) + '</small>' : '') +
             '</span><b>' + esc(fmtDate(w.created_at).split(',')[0] || '–') + '</b></div>';
         }).join('') : '<p class="flv-note">Keine aktiven Verwarnungen. 👍</p>') +
-        (r.appeal_status === 'rejected'
+        (wrapField(r, 'appeal_status') === 'rejected'
           ? '<p class="flv-note">✉️ Dein letzter Einspruch wurde abgelehnt. ' +
             'Du kannst unten einen neuen senden.</p>' : '') +
-        (r.appeal_status === 'overturned'
+        (wrapField(r, 'appeal_status') === 'overturned'
           ? '<p class="flv-note">✉️ Dein Einspruch hatte Erfolg – ' +
             'Verwarnungen/Sperre wurden aufgehoben.</p>' : '') +
-        (flagTrue(r.appeal_open)
+        (flagTrue(wrapField(r, 'appeal_open'))
           ? '<p class="flv-note">✉️ Dein Einspruch ist gesendet und wird geprüft.</p>'
           : '<label class="flv-label" for="flv-appeal-text">Einspruch (kurz begründen) ' +
             '<span class="flv-count" data-count-for="flv-appeal-text"></span></label>' +
@@ -5779,7 +5842,7 @@
             if (!r2 || r2.ok !== true ||
                 echoForeignAccount(r2) ||
                 !echoNoContradiction(r2, ['ok']) ||
-                r2.appeal_status !== 'open') {
+                wrapField(r2, 'appeal_status') !== 'open') {
               throw new Error('Server hat den Einspruch nicht bestätigt.');
             }
             toast('Einspruch gesendet.');
@@ -5793,8 +5856,8 @@
     var seq = accSeq(body);
     api('/me/blocks').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.blocks)) throw new Error('Blockierte konnten nicht geladen werden.');
-      var blocks = arrOf(r.blocks);
+      if (!wrapList(r, 'blocks')) throw new Error('Blockierte konnten nicht geladen werden.'); /* 5855 */
+      var blocks = arrOf(wrapList(r, 'blocks'));
       body.innerHTML = (blocks.length
         ? '<p class="flv-note">' + blocks.length + ' blockierte Person(en). ' +
           'Blockierte sehen dich nicht und können dir nicht schreiben.</p>' +
@@ -5850,15 +5913,7 @@
       /* 5557: fehlende memberships-Liste verdeckt kein
          gesundes Premium; Wrapper-Form ebenso gesund. */
       var premList2 = subsPremiumList(r);
-      var memList = Array.isArray(r.memberships) ? r.memberships
-        : (r.data && Array.isArray(r.data.memberships)
-          ? r.data.memberships
-          : (r.result && Array.isArray(r.result.memberships)
-            ? r.result.memberships
-            : (r.response && Array.isArray(r.response.memberships)
-              ? r.response.memberships
-              : (r.payload && Array.isArray(r.payload.memberships)
-                ? r.payload.memberships : [])))); /* 5659/5758 */
+      var memList = wrapList(r, 'memberships') || []; /* 5852 */
       if (!readOk(r) || !premList2) {
         throw new Error('Abos konnten nicht geladen werden.');
       }
@@ -5964,8 +6019,10 @@
                     ['cancelled', 'canceled', 'ok'])) {
                 throw new Error('Server hat die Kündigung nicht bestätigt.');
               }
-              toast(strVal(r2.message) && !realMoneyText(r2.message)
-            ? r2.message : 'Gekündigt.'); loadSubs(body);
+              toast(strVal(wrapField(r2, 'message')) &&
+                !realMoneyText(wrapField(r2, 'message'))
+                ? wrapField(r2, 'message')
+                : 'Gekündigt.'); loadSubs(body); /* 5852 */
             })
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
@@ -5999,7 +6056,8 @@
     reviewing: 'wird geprüft', fixed: 'behoben',
     closed: 'geschlossen' };
   function supportStatus(v) {
-    return SUPPORT_STATUS[strVal(v)] || 'offen';
+    /* 5857: unbekannter Status ist nicht ehrlich 'offen'. */
+    return SUPPORT_STATUS[strVal(v)] || 'Status unbekannt';
   }
   /* Test-Bots erkennbar: Badge nur bei echtem true/1, ein
      String 'false'/'true' aus Altbestand macht niemanden
@@ -6011,7 +6069,9 @@
   }
   function supportReportHtml(t, admin) {
     var meta = [];
-    if (t.created_at) meta.push(esc(fmtDate(t.created_at)));
+    if (fmtDate(t.created_at)) {
+      meta.push(esc(fmtDate(t.created_at))); /* 5859 */
+    }
     if (strVal(t.app_version)) meta.push('Version ' +
       esc(strVal(t.app_version).slice(0, 40)));
     if (strVal(t.platform)) meta.push(esc(
@@ -6036,7 +6096,8 @@
       (flagTrue(t.is_test_bot) ? ' bot' : '') +
       '"><div class="flv-kv"><span>' +
       esc(SUPPORT_CATS[t.category] || '🐞 Bug / Fehler') +
-      ' · <b>' + esc(strVal(t.title) || 'Meldung') + '</b>' +
+      ' · <b>' + esc(Array.from(strVal(t.title) || 'Meldung')
+        .slice(0, 120).join('')) + '</b>' + /* 104/5849 */
       (validId(t.id) ? ' <small>#' + intVal(t.id) + '</small>'
         : '') +
       (admin && strVal(t.username)
@@ -6046,17 +6107,14 @@
       '</b></div>' +
       (strVal(t.description)
         ? '<p class="flv-support-desc">' +
-          esc(t.description) + '</p>' : '') +
+          esc(Array.from(t.description).slice(0, 2000)
+            .join('')) + '</p>' : '') + /* 104/5849 */
       (meta.length ? '<p class="flv-note"><small>' +
         meta.join(' · ') + '</small></p>' : '') +
       btns + '</div>';
   }
   function supportList(r) {
-    var list = Array.isArray(r && r.bug_reports) ? r.bug_reports
-      : (r && r.data && Array.isArray(r.data.bug_reports)
-        ? r.data.bug_reports
-        : (r && r.result && Array.isArray(r.result.bug_reports)
-          ? r.result.bug_reports : null));
+    var list = wrapList(r, 'bug_reports'); /* 5856 */
     if (!list) return null;
     var seen = {};
     return arrOf(list).filter(function (t) {
@@ -6085,9 +6143,17 @@
   }
   function loadSupport(body) {
     var seq = accSeq(body);
+    /* 5857: Entwurf nur fuer das eigene Konto - ein gemeinsamer
+       Schluessel zeigte den Text dem naechsten Konto auf
+       demselben Geraet. Alter Gemeinschafts-Entwurf wird
+       geloescht, nicht uebernommen (koennte fremd sein). */
+    var draftKey = 'flv-support-draft:' + (ownKey() || '?');
     var draft = {};
-    try { draft = JSON.parse(sessionStorage.getItem(
-      'flv-support-draft') || '{}') || {}; } catch (e) {}
+    try {
+      sessionStorage.removeItem('flv-support-draft');
+      draft = JSON.parse(sessionStorage.getItem(
+        draftKey) || '{}') || {};
+    } catch (e) {}
     /* Alt-Entwurf (subject/message) uebernehmen statt loeschen. */
     var dTitle = strVal(draft.title) || strVal(draft.subject);
     var dDesc = strVal(draft.description) ||
@@ -6135,7 +6201,7 @@
     var count = body.querySelector('#flv-support-count');
     var saveDraft = function () {
       count.textContent = desc.value.length + '/2000 Zeichen';
-      try { sessionStorage.setItem('flv-support-draft',
+      try { sessionStorage.setItem(draftKey,
         JSON.stringify({ category: cat.value,
           title: title.value, description: desc.value })); }
       catch (e) {}
@@ -6145,11 +6211,13 @@
       el.addEventListener('change', saveDraft);
     });
     saveDraft();
+    var listSeq = 0; /* 104/5848: alte Liste ueberschreibt neue nie */
     var renderList = function () {
       var list = body.querySelector('#flv-support-list');
       if (!list) return;
+      var mySeq = ++listSeq;
       apiRetry('/support/bug-reports', 2).then(function (r) {
-        if (accStale(body, seq)) return;
+        if (accStale(body, seq) || mySeq !== listSeq) return;
         var reports = supportList(r);
         if (!echoOk(r) || !reports) {
           throw new Error(
@@ -6160,11 +6228,11 @@
               return supportReportHtml(t, false);
             }).join('')
           : '<p class="flv-note">Noch keine Meldungen.</p>') +
-          (flagTrue(r.truncated)
+          (isTrunc(r)
             ? '<p class="flv-note">Nur die neuesten 100 ' +
               'Meldungen gezeigt.</p>' : '');
       }).catch(function (e) {
-        if (accStale(body, seq)) return;
+        if (accStale(body, seq) || mySeq !== listSeq) return;
         list.innerHTML = '<p class="flv-note">⚠️ ' +
           (e.status === 404 || e.status === 405 ||
            e.status === 501
@@ -6191,14 +6259,17 @@
       if (ver) payload.app_version = ver;
       api('/support/bug-reports', { method: 'POST',
         body: payload }).then(function (r) {
-        var rep = r && r.bug_report;
+        var rep = wrapField(r, 'bug_report'); /* 5856 */
         if (!echoOk(r) || !rep || !validId(rep.id)) {
           throw new Error('Server hat die Meldung nicht ' +
             'bestätigt – dein Text bleibt stehen.');
         }
-        try { sessionStorage.removeItem('flv-support-draft'); }
+        try { sessionStorage.removeItem(draftKey); }
         catch (e) {}
-        title.value = ''; desc.value = ''; saveDraft();
+        /* 5857: saveDraft() wuerde den geloeschten Entwurf
+           leer wieder anlegen - nur Zaehler aktualisieren. */
+        title.value = ''; desc.value = '';
+        count.textContent = '0/2000 Zeichen';
         toast('✅ Meldung #' + intVal(rep.id) +
           ' gesendet – Status: ' +
           supportStatus(rep.status) + '.');
@@ -6227,12 +6298,12 @@
       'Passwort/Bestätigung zurück und legt keine doppelte ' +
       'Bot-Meldung an.</p>' +
       '<label class="flv-label" for="flv-testbot-count">' +
-      'Anzahl Test-Bots (1–10)</label>' +
+      'Anzahl Test-Bots (1–50)</label>' + /* 5856: Backend 104 max 50 */
       '<div class="flv-row">' +
       '<select class="flv-select" id="flv-testbot-count">' +
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) {
+      [1, 2, 3, 5, 10, 15, 20, 25, 30, 40, 50].map(function (n) {
         return '<option value="' + n + '"' +
-          (n === 3 ? ' selected' : '') + '>' + n + '</option>';
+          (n === 50 ? ' selected' : '') + '>' + n + '</option>';
       }).join('') + '</select>' +
       '<button type="button" class="flv-btn" ' +
       'id="flv-testbot-seed">🤖 Test-Bots anlegen + ' +
@@ -6252,15 +6323,18 @@
       '<p class="flv-note">Lädt …</p></div>';
     var filter = body.querySelector(
       '#flv-admin-support-filter');
+    var listSeq = 0; /* 104/5848: Filter-Race */
     var renderList = function () {
       var list = body.querySelector(
         '#flv-admin-support-list');
       if (!list || !canAdmin(state.me)) return;
+      var mySeq = ++listSeq;
       var st = filter.value;
       apiRetry('/admin/support/bug-reports' +
         (st ? '?status=' + encodeURIComponent(st) : ''), 2)
       .then(function (r) {
-        if (accStale(body, seq) || !canAdmin(state.me)) return;
+        if (accStale(body, seq) || mySeq !== listSeq ||
+            !canAdmin(state.me)) return;
         var reports = supportList(r);
         if (!echoOk(r) || !reports) {
           throw new Error('Support-Meldungen konnten ' +
@@ -6272,7 +6346,7 @@
             }).join('')
           : '<p class="flv-note">Keine Support-/Bug-' +
             'Meldungen. 👍</p>') +
-          (flagTrue(r.truncated)
+          (isTrunc(r)
             ? '<p class="flv-note">Nur die neuesten 200 ' +
               'Meldungen gezeigt.</p>' : '');
         list.querySelectorAll('[data-support-status-btn]')
@@ -6287,7 +6361,8 @@
               '/status', { method: 'POST',
               body: { status: want } })
             .then(function (r2) {
-              if (!echoOk(r2) || r2.status !== want) {
+              if (!echoOk(r2) ||
+                  wrapField(r2, 'status') !== want) { /* 5856 */
                 throw new Error(
                   'Server hat das nicht bestätigt.');
               }
@@ -6300,7 +6375,7 @@
           });
         });
       }).catch(function (e) {
-        if (!accStale(body, seq)) {
+        if (!accStale(body, seq) && mySeq === listSeq) {
           list.innerHTML = '<p class="flv-note">⚠️ ' +
             esc(e.message) + '</p>';
         }
@@ -6313,8 +6388,8 @@
       var count = Number(body.querySelector(
         '#flv-testbot-count').value);
       if (!Number.isSafeInteger(count) || count < 1 ||
-          count > 10) {
-        return toast('Bitte 1 bis 10 Test-Bots wählen.');
+          count > 50) {
+        return toast('Bitte 1 bis 50 Test-Bots wählen.');
       }
       if (!confirm(count + ' Test-Bot(s) anlegen/' +
           'aktualisieren? Jeder schreibt seine Meldung in ' +
@@ -6324,13 +6399,20 @@
       api('/admin/test-bots/seed', { method: 'POST',
         body: { count: count } }).then(function (r) {
         if (accStale(body, seq) || !canAdmin(state.me)) return;
-        var bots = arrOf(r && r.test_bots);
+        var bots = arrOf(wrapList(r, 'test_bots')); /* 5856 */
         if (!echoOk(r) || bots.length !== count ||
             bots.some(function (b) {
               return !flagTrue(b.is_test_bot) ||
-                !strVal(b.username) ||
+                !strVal(b.username) || !strVal(b.email) ||
+                !strVal(b.password) || /* 104/5846 kein leerer Erfolg */
                 !validId(b.bug_report_id);
-            })) {
+            }) ||
+            new Set(bots.map(function (b) {
+              return strVal(b.username).toLowerCase();
+            })).size !== bots.length ||
+            new Set(bots.map(function (b) {
+              return String(intVal(b.bug_report_id));
+            })).size !== bots.length) {
           throw new Error('Server hat die Test-Bots nicht ' +
             'vollständig bestätigt.');
         }
@@ -6368,9 +6450,9 @@
     var seq = accSeq(body);
     api('/me/sessions').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !Array.isArray(r.sessions)) throw new Error('Geräte konnten nicht geladen werden.'); /* 4555 */
+      if (!echoOk(r) || !wrapList(r, 'sessions')) throw new Error('Geräte konnten nicht geladen werden.'); /* 5855 */
       var seenSess = {};
-      var sessions = arrOf(r.sessions).filter(function (x) {
+      var sessions = arrOf(wrapList(r, 'sessions')).filter(function (x) {
         if (!validId(x.id)) return true;
         var k = String(intVal(x.id));
         if (seenSess[k]) return false;
@@ -6686,12 +6768,15 @@
     if (!r || typeof r !== 'object') return null;
     var cands = [r.firewall, r.security && r.security.firewall,
       r.stats && r.stats.firewall, r.firewall_status,
-      r.stats && r.stats.firewall_status];
+      r.stats && r.stats.firewall_status,
+      wrapField(r, 'firewall'),
+      wrapField(r, 'firewall_status')]; /* 5855 */
     for (var i = 0; i < cands.length; i++) {
       if (cands[i] !== undefined && cands[i] !== null) return cands[i];
     }
     var flat = {};
-    [r, r.stats].forEach(function (o) {
+    [r, r.stats, r.data, r.result, r.response, r.payload,
+     wrapField(r, 'stats')].forEach(function (o) { /* 5855 */
       if (!o || typeof o !== 'object') return;
       ['firewall_enabled', 'firewall_active', 'blocked_ips_count',
        'blocked_count', 'blocks_count', 'blockaden_count',
@@ -6806,12 +6891,13 @@
          sonst ehrlicher Fehler statt geratener Admin-Statistik.
          5258: fehlende stats brechen nichts, wenn Firewall da ist
          (fehlende Zahlen ehrlich '–'), und umgekehrt. */
-      var hasStats = r && r.stats && typeof r.stats === 'object' &&
-        !Array.isArray(r.stats);
+      var hasStats = wrapField(r, 'stats') &&
+        typeof wrapField(r, 'stats') === 'object' &&
+        !Array.isArray(wrapField(r, 'stats')); /* 5855 */
       if (!echoOk(r) || (!hasStats && firewallSource(r) === null)) {
         throw new Error('Admin-Übersicht konnte nicht geladen werden.');
       }
-      var s = hasStats ? r.stats : {};
+      var s = hasStats ? wrapField(r, 'stats') : {};
       el.innerHTML =
         kvRow('Nutzer gesamt', fmtCount(s.users)) +
         kvRow('E-Mail bestätigt', fmtCount(s.verified)) +
@@ -6828,10 +6914,11 @@
         kvRow('Basis', 'gratis · Premium optional') +
         /* Snapshot 58 (1270): fehlendes Feld = unbekannt ('–'),
            nicht ehrlich als 'nicht aktiviert' behauptet. */
-        kvRow('Echtgeld-Aufladung', flagTrue(r.real_money_topup_enabled)
+        kvRow('Echtgeld-Aufladung',
+          flagTrue(wrapField(r, 'real_money_topup_enabled'))
           ? 'laut Server aktiv – Kauf hier nicht verfügbar'
-          : (r.real_money_topup_enabled === false ||
-             r.real_money_topup_enabled === 0)
+          : (wrapField(r, 'real_money_topup_enabled') === false ||
+             wrapField(r, 'real_money_topup_enabled') === 0)
           ? 'nicht aktiviert' : '–') +
         /* 5258: Firewall nur hier im Admin-Panel, wenn vorhanden. */
         firewallHtml(r);
@@ -7010,9 +7097,9 @@
       apiRetry('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''), 2) /* 5751 */
         .then(function (r) {
           if (mySeq !== seq) return;
-          if (!echoOk(r) || !Array.isArray(r.users)) throw new Error('Nutzer konnten nicht geladen werden.'); /* 4555 */
+          if (!echoOk(r) || !wrapList(r, 'users')) throw new Error('Nutzer konnten nicht geladen werden.'); /* 5855 */
           var seenUser = {};
-          var users = arrOf(r.users).filter(function (u) {
+          var users = arrOf(wrapList(r, 'users')).filter(function (u) {
             if (!validId(u.id)) return true;
             var k = String(intVal(u.id));
             if (seenUser[k]) return false;
@@ -7221,9 +7308,9 @@
     var seq = accSeq(body);
     apiRetry('/moderation/reports', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !Array.isArray(r.reports)) throw new Error('Meldungen konnten nicht geladen werden.'); /* 4555 */
+      if (!echoOk(r) || !wrapList(r, 'reports')) throw new Error('Meldungen konnten nicht geladen werden.'); /* 5855 */
       var seenRep = {};
-      var reports = arrOf(r.reports).filter(function (rep) {
+      var reports = arrOf(wrapList(r, 'reports')).filter(function (rep) {
         /* Snapshot 62 (1669): dieselbe Meldung nur einmal. */
         if (!validId(rep.id)) return true;
         var k = String(intVal(rep.id));
@@ -7290,8 +7377,9 @@
     var seq = accSeq(body);
     apiRetry('/admin/moderation', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !Array.isArray(r.warnings) || !Array.isArray(r.strikes) || /* 4555 */
-          !Array.isArray(r.appeals)) {
+      if (!echoOk(r) || !wrapList(r, 'warnings') ||
+          !wrapList(r, 'strikes') ||
+          !wrapList(r, 'appeals')) { /* 5855 */
         throw new Error('Moderation konnte nicht geladen werden.');
       }
       /* Snapshot 62 (1669): Dubletten (gleiche Nr.) nur einmal. */
@@ -7304,8 +7392,9 @@
           seenIds[k] = true; return true;
         });
       };
-      var warnings = dedupeById(r.warnings), strikes = dedupeById(r.strikes),
-          appeals = dedupeById(r.appeals);
+      var warnings = dedupeById(wrapList(r, 'warnings')),
+          strikes = dedupeById(wrapList(r, 'strikes')),
+          appeals = dedupeById(wrapList(r, 'appeals'));
       var isMainMod = function (uid, uname) {
         /* Snapshot 70 (2470): Sperre auch ueber die bekannte
            Haupt-Admin-ID, falls der Name in der Zeile fehlt.
@@ -7383,7 +7472,7 @@
                  muss das Ziel sein (Pflicht-Echo: KI8). */
               if (!r || r.ok !== true ||
                   !echoNoContradiction(r, ['ok']) ||
-                  r.appeal_status !== 'rejected' ||
+                  wrapField(r, 'appeal_status') !== 'rejected' ||
                   (r.user_id !== undefined &&
                    intVal(r.user_id) !==
                      Number(b.getAttribute('data-mod-reject')))) {
@@ -7537,9 +7626,9 @@
     var seq = accSeq(body);
     apiRetry('/admin/audit', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !Array.isArray(r.audit)) throw new Error('Protokoll konnte nicht geladen werden.'); /* 4555 */
+      if (!echoOk(r) || !wrapList(r, 'audit')) throw new Error('Protokoll konnte nicht geladen werden.'); /* 5855 */
       var seenAudit = {};
-      var rows = arrOf(r.audit).filter(function (a) {
+      var rows = arrOf(wrapList(r, 'audit')).filter(function (a) {
         if (!validId(a.id)) return true;
         var k = String(intVal(a.id));
         if (seenAudit[k]) return false;
@@ -8526,7 +8615,7 @@
         } /* 4656 */
         var count = countN;
         /* 5056: '50+' nur bei echt >50, nicht bei truncated+3. */
-        var countLabel = (flagTrue(r.truncated) && count > 50
+        var countLabel = (isTrunc(r) && count > 50
           ? '50+' : String(count));
         if (!flagTrue(r.premium)) {
           list.innerHTML = '<p class="flv-note">🔒 ' + (count
@@ -8540,7 +8629,7 @@
           throw new Error('Server hat das nicht bestätigt.');
         }
         var profiles = datingCards(r.profiles); /* 4656 */
-        if (profiles.length > count && !flagTrue(r.truncated)) {
+        if (profiles.length > count && !isTrunc(r)) {
           count = profiles.length; countLabel = String(count);
         }
         if (!profiles.length) {
@@ -8556,7 +8645,7 @@
         }
         /* 4758/5056/5156: gezeigte Zahl = gezeigte Profile;
            '50+' nur, wenn auch wirklich 50 gezeigt werden. */
-        countLabel = (flagTrue(r.truncated) && count > 50 &&
+        countLabel = (isTrunc(r) && count > 50 &&
           profiles.length >= 50) ? '50+' : String(profiles.length);
         list.innerHTML = '<p class="flv-note">⭐ Premium: ' + countLabel +
           ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.</p>' +
