@@ -750,3 +750,32 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-bot-badge{display:inline-block;padding:1px 8px;border-radius:999px;
  border:1px solid var(--pink);color:var(--pink);font-size:12px;
  font-weight:700;white-space:nowrap;vertical-align:middle}
+
+/* Snapshot 108 (6260, KI6): grosse Trefferflaechen Profil/
+   Premium/Wallet/Shop/Admin/Support - alles Tippbare mind.
+   48px hoch, kleine Knoepfe auch mind. 48px breit (320px:
+   Zeilen umbrechen statt quetschen). */
+.flv-tabs button,.flv-seg button,.flv-post-seg button,
+.flv-btn,.flv-btn.sm,.flv-chip-btn,.flv-flivo-chips button,
+.flv-stat-btn,.flv-acc summary,.flv-cam-btn{
+ min-height:48px}
+.flv-btn.sm,.flv-chip-btn,.flv-flivo-chips button{
+ min-width:48px;padding-inline:14px}
+.flv-flivo-chips button{padding-block:12px}
+.flv-links a{display:inline-flex;align-items:center;
+ min-height:48px;padding-block:10px}
+.flv-check{min-height:48px;cursor:pointer}
+.flv-check input{width:24px;height:24px}
+.flv-input,.flv-select,.flv-textarea,.flv-search{
+ min-height:48px}
+.flv-support-actions .flv-btn.sm{flex:1 1 40%}
+.flv-shop-item .flv-btn.sm{flex:1 1 40%}
+.flv-post-act .flv-btn{min-height:48px;
+ display:inline-flex;align-items:center;justify-content:center}
+.flv-person>.flv-btn.sm{min-height:48px}
+.flv-chat-card .flv-btn.sm{min-width:48px;min-height:48px}
+.flv-link-tools .flv-btn.sm{min-width:48px;min-height:48px}
+@media(max-width:360px){
+ .flv-tabs button{padding-inline:2px}
+ .flv-seg button{padding-inline:3px}
+ .flv-btn.sm{padding-inline:10px}}

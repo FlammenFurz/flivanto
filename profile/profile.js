@@ -1456,8 +1456,13 @@
         esc(thumb) + '">' : '<div class="flv-post-thumb flv-post-noimg">🎬</div>') +
       '<div class="flv-post-tx"><b>' + esc(strVal(v.title) || 'Ohne Titel') + '</b>' +
       (pinned ? ' <span class="flv-pin-badge">⭐ Highlight</span>' : '') +
-      '<span class="flv-post-meta">👁️ ' + postNum(v.views) + ' · ❤️ ' +
-      postNum(v.likes_count) + ' · 💬 ' + postNum(v.comments_count) +
+      '<span class="flv-post-meta">👁️ ' +
+      postNum(v.views != null ? v.views : v.view_count) + /* 108/6252 */
+      ' · ❤️ ' +
+      postNum(v.likes_count != null ? v.likes_count : v.likes) +
+      ' · 💬 ' +
+      postNum(v.comments_count != null ? v.comments_count
+        : v.comments) +
       (strVal(v.username) ? ' · @' + esc(strVal(v.username)) : '') + '</span></div>' + /* 106/6052 */
       '<div class="flv-post-act">' +
       (id
@@ -1720,29 +1725,39 @@
        Liste (gelikte Beitraege anderer, Admin-Support) sind
        kein Fremdkonto-Echo - geprueft wird die Antwort ohne
        die Listenfelder, Widerspruch/ok:false bleibt Fehler. */
-    var clean = {};
-    Object.keys(r).forEach(function (k) {
-      if (fields.indexOf(k) >= 0) return;
-      var v = r[k];
-      if (['data', 'result', 'response', 'payload'].indexOf(k) >= 0 &&
-          v && typeof v === 'object' && !Array.isArray(v)) {
-        var sub = {};
-        Object.keys(v).forEach(function (k2) {
-          if (fields.indexOf(k2) < 0) sub[k2] = v[k2];
-        });
-        clean[k] = sub;
-      } else if (!Array.isArray(v)) clean[k] = v;
-    });
+    var stripLists = function (o, depth) { /* 108/6252 */
+      if (!o || typeof o !== 'object' || Array.isArray(o) ||
+          depth > 4) return o;
+      var out = {};
+      Object.keys(o).forEach(function (k) {
+        if (fields.indexOf(k) >= 0) return;
+        var v = o[k];
+        if (Array.isArray(v)) return;
+        out[k] = (v && typeof v === 'object' &&
+          ['data', 'result', 'response', 'payload'].indexOf(k) >= 0)
+          ? stripLists(v, depth + 1) : v;
+      });
+      return out;
+    };
+    var clean = stripLists(r, 0);
     if (!readOk(clean)) return null;
-    for (var i = 0; i < fields.length; i++) {
-      var v = wrapList(r, fields[i]);
-      if (v) return v;
-    }
-    var wraps = [r.data, r.result, r.response, r.payload];
-    for (var j = 0; j < wraps.length; j++) {
-      if (Array.isArray(wraps[j])) return wraps[j];
-    }
-    return null;
+    /* 108/6252: auch doppelt verschachtelt
+       ({data:{result:[...]}}/{data:{videos:[...]}}) ist dieselbe
+       Liste; Widerspruch/Fremdkonto oben bleibt Fehler. */
+    var findList = function (o, depth) {
+      if (!o || typeof o !== 'object' || depth > 4) return null;
+      if (Array.isArray(o)) return o;
+      for (var i = 0; i < fields.length; i++) {
+        if (Array.isArray(o[fields[i]])) return o[fields[i]];
+      }
+      var wraps = [o.data, o.result, o.response, o.payload];
+      for (var j = 0; j < wraps.length; j++) {
+        var found = findList(wraps[j], depth + 1);
+        if (found) return found;
+      }
+      return null;
+    };
+    return findList(r, 0);
   }
   function loadPosts(tab) {
     var body = $('#flv-posts-body');
@@ -1768,7 +1783,8 @@
     };
     if (tab === 'youtube') {
       apiRetry('/youtube/saved', 2).then(function (r) { /* 105/5954 */
-        var savedList = readList(r, ['saved', 'items', 'videos']);
+        var savedList = readList(r, ['saved', 'items', 'videos',
+          'entries', 'results', 'list']); /* 108/6252 */
         if (!savedList) {
           throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
         }
@@ -1836,7 +1852,8 @@
     apiRetry('/me/profile-videos?tab=' + apiTab, 3).then(function (r) {
       /* Snapshot 55 (KI7): fehlende Liste ist ein Fehler, kein leeres
          Profil - sonst Fake-"Noch keine Beiträge". */
-      var videoList = readList(r, ['videos', 'items', 'posts']);
+      var videoList = readList(r, ['videos', 'items', 'posts',
+        'entries', 'results', 'list']); /* 108/6252 */
       var tabEcho = wrapField(r, 'tab');
       if (!videoList ||
           (typeof tabEcho === 'string' && tabEcho &&
@@ -2511,6 +2528,17 @@
       r.stats && r.stats.counts, r.counts && r.counts.stats,
       r.data && r.data.stats && r.data.stats.counts,
       r.data && r.data.counts && r.data.counts.stats,
+      /* 108/6251: Zahlen auch in data.user/me/profile.stats */
+      r.data && r.data.user && r.data.user.stats,
+      r.data && r.data.user && r.data.user.counts,
+      r.data && r.data.me && r.data.me.stats,
+      r.data && r.data.me && r.data.me.counts,
+      r.data && r.data.profile && r.data.profile.stats,
+      r.data && r.data.profile && r.data.profile.counts,
+      r.result && r.result.user && r.result.user.stats,
+      r.result && r.result.user && r.result.user.counts,
+      r.response && r.response.user && r.response.user.stats,
+      r.payload && r.payload.user && r.payload.user.stats,
       r.data, r.result, r.response, r.payload, r]; /* 5851 */
     /* Snapshot 101 (5556): Zahlen aus allen gesunden Quellen
        feldweise zusammenfuehren - eine Teil-Quelle (nur
@@ -2526,8 +2554,20 @@
            spruch vergiften - nur Skalare zaehlen als Zahl. */
         var vals = alias[k].filter(function (f) {
           return f in b && b[f] !== undefined && b[f] !== null &&
-            typeof b[f] !== 'object' && typeof b[f] !== 'boolean';
-        }).map(function (f) { return b[f]; });
+            typeof b[f] !== 'boolean' && !Array.isArray(b[f]);
+        }).map(function (f) {
+          var v = b[f];
+          /* 108/6251: {total:5}/{count:5} ist derselbe Zaehler,
+             Liste bleibt kein Zaehler (106/6051). */
+          if (v && typeof v === 'object') {
+            var inner = ['total', 'count', 'value'].filter(
+              function (g) { return v[g] !== undefined &&
+                v[g] !== null && typeof v[g] !== 'object' &&
+                typeof v[g] !== 'boolean'; });
+            return inner.length ? v[inner[0]] : undefined;
+          }
+          return v;
+        }).filter(function (v) { return v !== undefined; });
         if (!vals.length) return;
         any = true;
         var first = countVal(vals[0]); /* 107/6151 */
@@ -3559,7 +3599,12 @@
      (/me/subscriptions bzw. premium-Flag) - Ladefehler oder
      fremdes Echo heisst unbekannt (null), nie 'Basis' geraten.
      Aktiv nur true/1, nicht abgelaufen, bekanntes Premium-Item. */
-  function subsPremiumList(r) { return wrapList(r, 'premium'); } /* 5852 */
+  function subsPremiumList(r) {
+    /* 108/6255: Abo-Liste auch subscriptions/items/nackter
+       Wrapper - sonst galt Premium als Basis/unbekannt. */
+    return readList(r, ['premium', 'subscriptions', 'items',
+      'entitlements', 'memberships_premium']);
+  }
   function planStateFromSubs(r) {
     var premList = subsPremiumList(r); /* 5557 */
     if (!readOk(r) || !premList) return null;
@@ -3582,7 +3627,22 @@
      und zukuenftig sein, sonst kein Goldring (Basis gratis). */
   function premiumFlagPlan(me, pv) {
     var vals = [me && me.premium, me && me.is_premium,
-      pv && pv.premium, pv && pv.is_premium];
+      pv && pv.premium, pv && pv.is_premium,
+      /* 108/6255: dieselben Premium-Extras-Flags wie Shop */
+      me && me.premium_active, pv && pv.premium_active,
+      me && me.extras_premium, pv && pv.extras_premium,
+      me && me.has_premium, pv && pv.has_premium];
+    [me, pv].forEach(function (o) {
+      if (!o) return;
+      ['plan', 'tier', 'premium_plan', 'subscription_plan']
+        .forEach(function (f) {
+          var v = normField(o[f]);
+          if (/^premium([_\-+\s]|\d|$)/.test(v)) vals.push(true);
+          else if (/^(basis|basic|free|gratis)$/.test(v)) {
+            vals.push(false);
+          }
+        });
+    });
     var off = vals.some(function (v) {
       return v === false || v === 0 || v === -1 ||
         (typeof v === 'string' &&
@@ -3673,6 +3733,16 @@
   function isFreeBasisItem(i) {
     if (!i || typeof i !== 'object' || isPremiumItem(i)) return false;
     if (isLiveGiftItem(i)) return false;
+    /* 108/6259: Basis gratis heisst kein Echtgeld-Preis -
+       price_eur/fiat/stripe-Feld macht nie 'gratis enthalten'
+       (Echtgeld aus, Premium nur Extras). */
+    if (Object.keys(i).some(function (k) {
+      var v = i[k];
+      return v !== undefined && v !== null && v !== 0 &&
+        v !== '0' && v !== false && v !== '' &&
+        /(eur|usd|gbp|chf|fiat|cash|stripe|paypal|klarna|sepa|billing|checkout|payment)/i
+          .test(k);
+    })) return false;
     /* 107/6159: Basis-Kategorie ohne positiven Preis ist in der
        Basis gratis enthalten (auch purchasable:false = kein
        Kauf noetig, nicht unsichtbar). Premium/Geschenk nie. */
@@ -3703,10 +3773,11 @@
     if (n != null) return n;
     if (typeof v === 'string') {
       var t = v.trim();
-      if (/^\d{1,3}([. ]\d{3})+$/.test(t)) {
-        return intVal(t.replace(/[. ]/g, ''));
+      if (/^\d{1,3}([. \u00a0\u202f]\d{3})+$/.test(t)) { /* 108/6251 */
+        return intVal(t.replace(/[. \u00a0\u202f]/g, ''));
       }
-      if (/^\d+\.0+$/.test(t)) return intVal(t.split('.')[0]);
+      if (/^\+\d+$/.test(t)) return intVal(t.slice(1)); /* 108/6251 */
+      if (/^\d+[.,]0+$/.test(t)) return intVal(t.split(/[.,]/)[0]);
     }
     return null;
   }
@@ -3748,7 +3819,20 @@
       if (n == null || (seen != null && n !== seen)) bad = true;
       else seen = n;
     });
-    return bad ? null : seen;
+    if (bad || seen != null) return bad ? null : seen;
+    /* 108/6253: nur spendable_/exchangeable_ da = voller Stand
+       (kein Schutz/Floor, alles bis 0). Steht der echte Stand
+       daneben, gewinnt er oben - ein niedrigeres Split-Feld
+       senkt nie. Widerspruch der beiden = unbekannt. */
+    var alt = null, altBad = false;
+    ['spendable_' + cur, 'exchangeable_' + cur].forEach(
+      function (f) {
+        if (!(f in w) || w[f] === undefined || w[f] === null) return;
+        var n = balVal(w[f], cur);
+        if (n == null || (alt != null && n !== alt)) altBad = true;
+        else alt = n;
+      });
+    return altBad ? null : alt;
   }
   function normWallet(w) {
     if (!walletObj(w)) return w;
@@ -4717,7 +4801,10 @@
       }
       /* 5558: Wallet darf in data/result oder flach stehen. */
       var wCand = walletObj(wrapField(r, 'wallet')) || /* 5853 */
-        [r, r.data, r.result, r.response, r.payload]
+        /* 108/6253: Stand auch im balance/balances-Container */
+        [wrapField(r, 'balances'), wrapField(r, 'balance'),
+         wrapField(r, 'funds'), wrapField(r, 'guthaben'),
+         r, r.data, r.result, r.response, r.payload]
           .filter(function (o) {
             return o && typeof o === 'object' &&
               (balAlias(o, 'coins') != null ||
@@ -5316,19 +5403,31 @@
      Widerspruch zwischen Aliasen = kein Preis. */
   var PRICE_ALIAS = { coins: ['price_coins', 'coins_price',
       'priceCoins', 'cost_coins', 'coins_cost', 'coin_price',
-      'price_coin'],
+      'price_coin', 'coins_amount', 'amount_coins'],
     diamonds: ['price_diamonds', 'diamonds_price', 'priceDiamonds',
       'cost_diamonds', 'diamonds_cost', 'diamond_price',
-      'price_diamond'] };
+      'price_diamond', 'diamonds_amount', 'amount_diamonds'] };
+  /* 108/6254: Preis auch verschachtelt {price:{coins:5}} /
+     {prices:{diamonds:5}} - Widerspruch = kein Preis. */
+  function priceSources(item, cur) {
+    var out = PRICE_ALIAS[cur].map(function (f) { return item[f]; });
+    ['price', 'prices', 'cost', 'costs'].forEach(function (k) {
+      var o = item[k];
+      if (o && typeof o === 'object' && !Array.isArray(o)) {
+        out.push(o[cur]);
+        out.push(o[cur === 'coins' ? 'coin' : 'diamond']);
+      }
+    });
+    return out;
+  }
   function priceOf(item, cur) {
     if (!item || typeof item !== 'object' || !PRICE_ALIAS[cur]) {
       return null;
     }
     var seen = null, bad = false;
-    PRICE_ALIAS[cur].forEach(function (f) {
-      if (!(f in item) || item[f] === undefined ||
-          item[f] === null) return;
-      var n = decVal(item[f]);
+    priceSources(item, cur).forEach(function (raw) {
+      if (raw === undefined || raw === null) return;
+      var n = decVal(raw);
       if (n == null || n < 0 || (seen != null && n !== seen)) {
         bad = true;
       } else seen = n;
@@ -5339,9 +5438,9 @@
     if (!item || typeof item !== 'object' || !PRICE_ALIAS[cur]) {
       return false;
     }
-    return PRICE_ALIAS[cur].some(function (f) {
-      return f in item && decVal(item[f]) === 0;
-    }) && priceOf(item, cur) == null;
+    return priceSources(item, cur).some(function (raw) {
+      return decVal(raw) === 0;
+    }) && priceOf(item, cur) == null; /* 108/6254 */
   }
   /* Snapshot 61 (1567): Euro-Paketpreis nur echte Cent-Betraege
      ab 0,01 - 0,001 wuerde als 0,00 EUR-Paket gezeigt. */
@@ -5368,8 +5467,18 @@
       return typeof v === 'string' && v.trim() ? v
         : intVal(v) != null ? String(intVal(v)) : null;
     };
-    var allItems = arrOf(data.items).filter(function (i) {
-      var k = idKey(i.id);
+    var allItems = arrOf(data.items).map(function (i) {
+      /* 108/6254: item_id/category_id sind dieselbe ID. */
+      if (!i || typeof i !== 'object') return i;
+      var o = Object.assign({}, i);
+      if (o.id === undefined && o.item_id !== undefined) {
+        o.id = o.item_id;
+      }
+      if (o.category === undefined &&
+          o.category_id !== undefined) o.category = o.category_id;
+      return o;
+    }).filter(function (i) {
+      var k = i && idKey(i.id);
       if (!k || seenItem[k]) return false;
       seenItem[k] = true; return true;
     });
@@ -6339,18 +6448,42 @@
   var SUPPORT_STATUS = { open: 'offen',
     reviewing: 'wird geprüft', fixed: 'behoben',
     closed: 'geschlossen' };
-  function supportStatus(v) {
-    /* 5857: unbekannter Status ist nicht ehrlich 'offen'.
-       106/6055: 'constructor'/'toString' sind keine Status -
-       Prototyp-Werte duerfen nie als Text im Profil stehen. */
-    var k = strVal(v);
-    return Object.prototype.hasOwnProperty.call(SUPPORT_STATUS, k)
-      ? SUPPORT_STATUS[k] : 'Status unbekannt';
+  /* 108/6256: Alt-Schreibweisen sind derselbe Status/dieselbe
+     Art; wirklich Unbekanntes bleibt ehrlich unbekannt. */
+  function supportStatusKey(v) {
+    var k = strVal(v).trim().toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    var alias = { open: 'open', offen: 'open', new: 'open',
+      pending: 'reviewing', in_progress: 'reviewing',
+      reviewing: 'reviewing', in_review: 'reviewing',
+      wird_geprüft: 'reviewing', wird_geprueft: 'reviewing',
+      fixed: 'fixed', done: 'fixed', resolved: 'fixed',
+      behoben: 'fixed', closed: 'closed',
+      geschlossen: 'closed' };
+    return Object.prototype.hasOwnProperty.call(alias, k)
+      ? alias[k] : null;
   }
-  function supportCatLabel(v) { /* 106/6055 */
-    var k = strVal(v);
-    return Object.prototype.hasOwnProperty.call(SUPPORT_CATS, k)
-      ? SUPPORT_CATS[k] : '💬 Meldung (Art unbekannt)';
+  function supportStatus(v) {
+    var k = supportStatusKey(v);
+    return k ? SUPPORT_STATUS[k] : 'Status unbekannt';
+  }
+  function supportCatKey(v) {
+    var k = strVal(v).trim().toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    var alias = { bug: 'bug', fehler: 'bug', login: 'login',
+      anmeldung: 'login', konto: 'login', account: 'login',
+      wallet: 'wallet', shop: 'wallet', guthaben: 'wallet',
+      live: 'live', chat: 'chat', spiele: 'spiele',
+      games: 'spiele', game: 'spiele', profil: 'profil',
+      profile: 'profil', sonstiges: 'sonstiges',
+      other: 'sonstiges', sonstige: 'sonstiges' };
+    return Object.prototype.hasOwnProperty.call(alias, k)
+      ? alias[k] : null;
+  }
+  function supportCatLabel(v) {
+    var k = supportCatKey(v);
+    return k ? SUPPORT_CATS[k]
+      : '💬 Meldung (Art unbekannt)';
   }
   /* Test-Bots erkennbar: Badge nur bei echtem true/1, ein
      String 'false'/'true' aus Altbestand macht niemanden
@@ -6385,7 +6518,7 @@
         closed: 'Schließen' };
       btns = '<div class="flv-row flv-support-actions">' +
         Object.keys(SUPPORT_STATUS).filter(function (s) {
-          return s !== t.status;
+          return s !== supportStatusKey(t.status); /* 108/6256 */
         }).map(function (s) {
           return '<button type="button" class="flv-btn sm' +
             (s === 'fixed' ? '' : ' alt') +
@@ -6592,7 +6725,7 @@
            stimmen, eine fremde/alte Meldung ist kein Erfolg
            und loescht den Entwurf nicht. */
         if (!echoOk(r) || !rep || !validId(rep.id) ||
-            rep.category !== payload.category ||
+            supportCatKey(rep.category) !== payload.category || /* 108/6256 */
             strVal(rep.title).replace(/\s+/g, ' ').trim() !==
               t.replace(/\s+/g, ' ') ||
             strVal(rep.description).replace(/\s+/g, ' ').trim() !==
