@@ -1099,7 +1099,18 @@
         var visible = filterId !== 'none' && !isLockedFilter(f) && anchor && /* 97 gesperrt = nie zeigen */
           (typeof o.surface.visible !== 'function' || o.surface.visible());
         if (!visible) { o.div.hidden = true; return; }
-        var a = anchor.getBoundingClientRect(), p = o.parent.getBoundingClientRect();
+        /* 109 (6315): Rects nur 4x/s lesen statt je rAF-Frame
+           (Layout-Thrash); relative Lage Anker/Eltern aendert sich
+           nur bei Resize/Layout, 250 ms Cache reicht dafuer.
+           Transform wird weiter je Frame geschrieben (Compositor). */
+        var now109 = Date.now();
+        if (!o.rect109 || now109 - o.rect109.at > 250 || o.rect109.anchor !== anchor) {
+          var ar = anchor.getBoundingClientRect(), pr = o.parent.getBoundingClientRect();
+          o.rect109 = { at: now109, anchor: anchor,
+            a: { left: ar.left, top: ar.top, width: ar.width, height: ar.height },
+            p: { left: pr.left, top: pr.top } };
+        }
+        var a = o.rect109.a, p = o.rect109.p;
         if (!a.width || !a.height) { o.div.hidden = true; return; }
         var scale = o.surface.fit === 'cover'
           ? Math.max(a.width / vw, a.height / vh)
@@ -1120,8 +1131,10 @@
         if (Math.abs((o.lastH || 0) - r.h) > .5) { o.div.style.height = r.h + 'px'; o.lastH = r.h; }
         /* Drehung um die Gesichtsmitte; gespiegelt kehrt overlayTransform
            die Neigung um, passend zum gespiegelten Vorschaubild. */
-        o.div.style.transformOrigin = r.originX + 'px ' + r.originY + 'px';
-        o.div.style.transform = 'translate(' + r.x + 'px,' + r.y + 'px) rotate(' + r.rotateDeg + 'deg)';
+        var origin109 = r.originX + 'px ' + r.originY + 'px';
+        if (o.lastOrigin109 !== origin109) { o.div.style.transformOrigin = origin109; o.lastOrigin109 = origin109; }
+        var tf109 = 'translate(' + r.x + 'px,' + r.y + 'px) rotate(' + r.rotateDeg + 'deg)';
+        if (o.lastTf109 !== tf109) { o.div.style.transform = tf109; o.lastTf109 = tf109; } // 109 nur bei Aenderung schreiben
       });
     }
     function loop() {

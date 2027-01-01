@@ -1653,7 +1653,7 @@
       const msg = isUnsure(e)
         ? 'Nicht sicher, ob das Live gestartet ist. Die Liste wird aktualisiert – läuft es, tippe auf „Zurück ins Live“ statt neu zu starten.'
         : e.message;
-      toast(msg); els.lobbyMessage.textContent = msg;
+      toast(msg); els.lobbyMessage.textContent = safeErrorText(msg); // 109 (6311)
       if(isUnsure(e) || e.code === 'already_live' || e.status === 409) loadRooms();
     }
     finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
@@ -1684,7 +1684,7 @@
       const msg = isUnsure(e)
         ? 'Beitritt nicht sicher angekommen. Die Liste wird aktualisiert – bist du schon drin, tippe auf „Zurück ins Live“.'
         : e.message;
-      toast(msg); els.lobbyMessage.textContent = msg;
+      toast(msg); els.lobbyMessage.textContent = safeErrorText(msg); // 109 (6311)
       if(isUnsure(e)) loadRooms();
     }
     finally{
@@ -3114,7 +3114,7 @@
       state.giftArm = {name,at:Date.now()}; renderGiftLabels();
       clearTimeout(state.giftArmTimer); state.giftArmTimer = setTimeout(disarmGift,4000);
       const msg = name + ' kostet ' + coins.toLocaleString('de-DE') + ' Coins. Nochmal tippen zum Senden.';
-      els.giftMessage.textContent = msg; toast(msg); return false;
+      els.giftMessage.textContent = safeErrorText(msg); toast(msg); // 109 (6311) return false;
     }
     disarmGift();
     // Optionale Effekt-Eingaben (poll_question/poll_options/question/
@@ -3134,7 +3134,7 @@
       // Vorgang mit den urspruenglichen Angaben klaeren.
       const msg = 'Der erste Sende-Versuch ist noch nicht sicher geklärt. '
         + 'Sende bitte zuerst mit denselben Angaben erneut – so wird nichts doppelt abgebucht.';
-      els.giftMessage.textContent = msg; toast(msg); return false;
+      els.giftMessage.textContent = safeErrorText(msg); toast(msg); // 109 (6311) return false;
     }
     const key = pending?.key
       || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
@@ -3152,7 +3152,7 @@
       if(echoBad(data) || data.gift_name !== name || Number(data.coins) !== coins
         || !(Number(data.gift_event_id) > 0)){
         const msg = 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.';
-        if(sameSession(giftRoomId,giftGen)) els.giftMessage.textContent = msg;
+        if(sameSession(giftRoomId,giftGen)) els.giftMessage.textContent = safeErrorText(msg); // 109 (6311)
         toast(msg); return false;
       }
       // 2911: Nur eigenen Vorgang loeschen – bei Rejoin ins selbe Live
@@ -3201,7 +3201,7 @@
           : notEnough
             ? 'Nicht genug Coins für dieses Geschenk (' + coins.toLocaleString('de-DE') + ' Coins). Dein kompletter Stand ist nutzbar und darf bis 0 gehen – es wurde nichts abgebucht.'
             : e.message;
-      if(sameSession(giftRoomId,giftGen)) els.giftMessage.textContent = msg; // Snapshot 84
+      if(sameSession(giftRoomId,giftGen)) els.giftMessage.textContent = safeErrorText(msg); // 109 (6311) // Snapshot 84
       toast(msg);
     }
     finally{
@@ -4131,7 +4131,7 @@
      nicht gewuerfelt hat, zeigt ehrlich "noch kein Wurf". */
   function observeDice(game){
     const players = game.players || [];
-    const key = (state.room?.id || '') + '|' + game.type + '|' + players.map(p=>p.seat ?? p.user_id).join(',');
+    const key = (state.room?.id || '') + '|' + game.type + '|' + (game.id ?? '') + '|' + players.map(p=>p.seat ?? p.user_id).join(','); // 109 (6313) neues Spiel, alte Wuerfel weg
     if(state.lastDice.key !== key) state.lastDice = {key,bySeat:{}};
     const bySeat = state.lastDice.bySeat;
     // 108 (6213): Alte Wuerfel weg - Sitze, die nicht mehr im
@@ -4177,10 +4177,10 @@
       const color = playerColor(game,pi);
       const vals = bySeat[String(p.seat)] || [];
       const turn = String(game.turn_seat) === String(p.seat) && game.status === 'active';
-      const hideDie = bigDieShown && String(game.turn_seat) === String(p.seat);
+      const hideDie = game.type === 'ludo' || (bigDieShown && String(game.turn_seat) === String(p.seat)); // 109 (6313) Mensch: Wuerfel bei den Figuren am Haus
       const dice = hideDie ? '' : Array.from({length:count},(_,i)=>dieHtml(vals[i],'die-small',color)).join('');
       const result = hideDie
-        ? (vals.length ? 'Ergebnis: ' + vals.join(' · ') + ' · Würfel oben groß' : 'Würfel oben groß')
+        ? (vals.length ? 'Ergebnis: ' + vals.join(' · ') + (game.type === 'ludo' ? ' · Würfel bei den Figuren am Haus' : ' · Würfel oben groß') : game.type === 'ludo' ? 'Würfel bei den Figuren am Haus' : 'Würfel oben groß')
         : vals.length
           ? 'Ergebnis: ' + vals.join(' · ') + (game.type === 'kniffel' ? ' = ' + vals.reduce((a,b)=>a+b,0) : '')
           : 'noch kein Wurf';
@@ -4595,7 +4595,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=104" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=105" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -4664,11 +4664,25 @@
         ? (game.your_turn ? 'Du hast' : esc(nameOf(turnPlayer)) + ' hat') + ' ' + game.dice + ' gewürfelt'
           + (game.your_turn ? ' – leuchtende Figur ziehen' : '')
         : 'Gewürfelt: ' + game.dice;
-      dice = `<div class="dice-row ludo-dice">${dieHtml(game.dice,diceAnimClass(game,[game.dice]),turnColor)}<span>${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel' : ''}</span></div>`;
+      dice = `<div class="dice-row ludo-dice"><span>🎲 ${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus' : ''}</span></div>`; // 109 (6313) genau ein Wuerfel je Spieler
     }else if(game.status === 'active' && game.phase === 'roll' && turnPlayer){
-      dice = `<div class="dice-row ludo-dice">${dieHtml(null,'',turnColor)}<span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel)' : ''}</span></div>`;
+      dice = `<div class="dice-row ludo-dice"><span>🎲 ${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus)' : ''}</span></div>`; // 109 (6313)
     }
-    return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}</div>`,'Mensch ärgere dich nicht Brett')
+    /* 109 (6313): Jeder Spieler genau EIN Wuerfel, bei seinen
+       Figuren an seiner Haus-Ecke, in seiner Farbe, auch fuer
+       Zuschauer in der Live-Ansicht. Der Zug-Wuerfel rollt dort
+       (die-roll, Queue-Gate anim-play-dice), kein zweiter unten. */
+    const diceBySeat109 = observeDice(game);
+    const corner109 = [[4.6,4.6],[95.4,4.6],[95.4,95.4],[4.6,95.4]];
+    const cornerDice109 = (game.players || []).slice(0,4).map((p,pi)=>{
+      const vals109 = diceBySeat109[String(p.seat)] || [];
+      const isTurn109 = turnPlayer && String(game.turn_seat) === String(p.seat);
+      const anim109 = isTurn109 && game.dice && game.phase !== 'roll'
+        ? diceAnimClass(game,[game.dice]) : '';
+      const val109 = isTurn109 && game.dice && game.phase !== 'roll' ? game.dice : vals109[0];
+      return `<span class="ludo-home-die${isTurn109 && game.status === 'active' ? ' is-turn' : ''}" data-home-die="${pi}" style="left:${corner109[pi][0]}%;top:${corner109[pi][1]}%" role="img" aria-label="${esc(nameOf(p))} (${LUDO_NAMES[pi % 4]}) Würfel bei den Figuren${val109 ? ': ' + val109 : ', noch kein Wurf'}">${dieHtml(val109,'die-small ' + anim109,playerColor(game,pi))}</span>`;
+    }).join('');
+    return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}${cornerDice109}</div>`,'Mensch ärgere dich nicht Brett')
       + dice + ludoClockHtml(game) + ludoRulesHtml(game,captured);
   }
   /* Schritt-Animation ziehen/schlagen: Figuren laufen sichtbar
@@ -4948,11 +4962,22 @@
           for(let q=before;q<=pos;q++) steps.push(q);
         }
         if(steps.length < 2) return;
+        /* 109 (6315): Nur transform/opacity animieren (60 fps,
+           kein Layout-Thrash durch left/top je Frame). Endposition
+           steht schon im DOM (Server-Stand), der Lauf ist ein
+           transform-Versatz von der alten zur neuen Zelle in
+           Element-% (Figur = 10,5 % Brettbreite, Zelle = 100/11 %),
+           Stapel-Versatz/Skalierung der Basis bleibt erhalten. */
+        const base109 = el.style.transform || 'translate(-50%,-58%)';
+        const scale109 = Number((base109.match(/scale\(([\d.]+)\)/) || [])[1]) || 1;
+        const [fx109,fy109] = ludoXY(pi,steps[steps.length - 1],ti);
+        const cellPct109 = (100 / 11) / 10.5 * 100 / scale109;
         const frames = steps.map((q,i)=>{
           const [x,y] = ludoXY(pi,q,ti);
-          return { left:ludoPct(x), top:ludoPct(y),
-            offset: steps.length === 1 ? 1 : i/(steps.length-1),
-            transform:'translate(-50%,-' + (i % 2 ? 82 : 58) + '%) scale(' + (i % 2 ? 1.12 : 1) + ')' };
+          const hop109 = i > 0 && i < steps.length - 1 ? -24 : 0;
+          return { offset: steps.length === 1 ? 1 : i/(steps.length-1),
+            transform: base109 + ' translate(' + ((x - fx109) * cellPct109).toFixed(1)
+              + '%,' + ((y - fy109) * cellPct109 + hop109).toFixed(1) + '%)' };
         });
         try{ el.animate(frames,{duration:Math.min(1400,260 + steps.length*170),easing:'ease-in-out'}); }catch(e){}
       });
@@ -5867,7 +5892,7 @@
     }
     els.activeGame.dataset.boardView = state.boardView.mode;
     els.gameStatus.textContent = game ? `${LIVE_GAME_TITLES[game.type] || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
-    if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = '';
+    if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = ''; els.activeGame.classList.remove('anim-play-dice','anim-play-game','anim-play-win'); // 109 (6312)
       state.prevBoard = null; state.prevBoardType = ''; state.prevGameKey = '';
       state.ludoCaptureSeen = null; clearLudoClock(); return; }
     syncLudoClock(game); // 106: 10s-Uhr je Phase, sonst aus
@@ -6149,9 +6174,10 @@
       ? [...document.activeElement.attributes].find(a=>a.name.startsWith('data-')) : null;
     const focusSel = focusKey && typeof CSS !== 'undefined' && CSS.escape
       ? `[${focusKey.name}="${CSS.escape(focusKey.value)}"]` : ''; // 2918 alte WebViews ohne CSS.escape
+    els.activeGame.classList.remove('anim-play-dice','anim-play-game','anim-play-win'); // 109 (6312) Gates neu, sonst liefen Wuerfel/Spiel/Gewinn sofort zeitgleich
     els.activeGame.innerHTML = `
       <h3>${esc(LIVE_GAME_TITLES[game.type] || 'Spiel')}</h3>
-      <p class="game-message">${esc(game.message || (game.status === 'lobby' ? 'Warte auf Mitspieler. Nur Host und Gäste spielen.' : 'Spiel läuft.'))}</p>
+      <p class="game-message">${esc(safeErrorText(game.message || '') || (game.status === 'lobby' ? 'Warte auf Mitspieler. Nur Host und Gäste spielen.' : 'Spiel läuft.'))}</p>
       <div class="game-players">${playersHtml || '<span class="empty">Noch keine Spieler.</span>'}</div>
       ${body}
       <div class="game-actions">${actions.join('')}</div>`;

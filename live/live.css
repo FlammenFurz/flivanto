@@ -1475,3 +1475,51 @@ body.in-room .stage{background:transparent}
 .emoji-picker button{min-width:44px;min-height:44px}
 .overlay-input-wrap input{min-height:44px}
 .voice-preview .overlay-icon-btn{min-width:44px;min-height:44px}
+
+/* ===== Snapshot 109 KI2 (6311-6320) ===== */
+/* 6312/6316: Scherben + Flug + Schild strikt nacheinander.
+   Alte Regeln liessen Scherben/Flug schon im Tritt-Schritt laufen
+   (.anim-play-kick) und das Schild war sofort sichtbar; jetzt
+   pausiert/unsichtbar, bis ihr eigener Queue-Schritt kommt. */
+.ludo-board:not(.anim-play-shatter) .screen-crack85,
+.ludo-board:not(.anim-play-shatter):has(.screen-crack85){animation-play-state:paused!important}
+.ludo-board:not(.anim-play-fly) .ludo-token.just-captured .pawn{animation-play-state:paused!important}
+.ludo-board [data-ludo-kick-badge]{opacity:0}
+.ludo-board.anim-play-kick [data-ludo-kick-badge],
+.ludo-board.anim-play-blitz [data-ludo-kick-badge],
+.ludo-board.anim-play-shatter [data-ludo-kick-badge]{opacity:1}
+/* 6313: Wuerfel bei den Figuren an der Haus-Ecke (genau einer
+   je Spieler, Spielerfarbe, Zug-Spieler leuchtet). */
+.ludo-home-die{position:absolute;z-index:7;transform:translate(-50%,-50%);pointer-events:none;line-height:0}
+.ludo-home-die .die3d.die-small{width:40px;height:40px}
+.ludo-home-die.is-turn{filter:drop-shadow(0 0 10px #4ade80)}
+.die3d.die-small{width:48px;height:48px}
+/* 6314: Felder/Buttons gross beruehrbar >=48px. Der spaetere
+   6278-Block senkte vieles auf 44px - hier wieder 48px. Kleine
+   Symbole bleiben klein, Trefferflaeche per ::after >=48px. */
+.mini,.compact,.tab,.tool-item,.gift-filter-chip,.poll-option,
+.qa-actions button,.follow-btn,.viewer-pill,.rank-chip,
+.guest-req-chip,.interactive-chip,.safety-btn,.board-view-switch button{min-height:48px}
+.safety-btn,.follow-btn,.viewer-pill,.rank-chip,.guest-req-chip,.interactive-chip{min-width:48px}
+.board-view-switch button{height:48px}
+.c4-drop{min-height:48px;min-width:48px}
+.c4-wrap{overflow-x:auto}
+.c4-drops,.c4-board{min-width:380px}
+button.ludo-token{min-width:48px;min-height:48px}
+.ttt-cell,.memory-tile{min-width:48px;min-height:48px}
+.overlay-input-wrap input,input,select,textarea{min-height:48px}
+.emoji-picker button{width:48px;height:48px;min-width:48px;min-height:48px}
+.voice-preview .overlay-icon-btn{min-width:48px;min-height:48px}
+.overlay-icon-btn::after,body.in-room .control::before{inset:-9px}
+.voice-play-btn,.overlay-emoji-btn,.close-live,.board-tools button{position:relative}
+.voice-play-btn::after,.overlay-emoji-btn::after,.close-live::after,.board-tools button::after{content:"";position:absolute;inset:-9px}
+/* 6315: 60fps - nur transform/opacity, Compositor-Hinweis fuer
+   laufende Einmal-Animationen, kein Layout in Keyframes. */
+.flying-heart,.blitz108,.ludo-token .pawn,.die3d.die-roll{will-change:transform,opacity}
+.ludo-token.is-goal-dance .pawn.person85 .p-arm-l,
+.ludo-token.is-goal-dance .pawn.person85 .p-arm-r,
+.ludo-token.is-goal-dance .pawn.person85 .p-head{will-change:transform}
+@media (prefers-reduced-motion:reduce){
+  .ludo-board [data-ludo-kick-badge]{opacity:1}
+  .flying-heart,.blitz108,.ludo-token .pawn,.die3d.die-roll{will-change:auto}
+}
