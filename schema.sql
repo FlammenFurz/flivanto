@@ -1,4 +1,6 @@
-PRAGMA foreign_keys = ON;
+-- 110/6468: Kein PRAGMA (D1 lehnt PRAGMA ab, SQLITE_AUTH) -
+-- Schema laeuft D1-sicher ohne PRAGMA-Gate. FK-Cascade wird
+-- nirgends vorausgesetzt (App loescht Kind-Zeilen selbst).
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -35,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   is_banned INTEGER NOT NULL DEFAULT 0 CHECK(is_banned IN (0,1)),
   deactivated_at TEXT,
   is_main_admin INTEGER NOT NULL DEFAULT 0,
+  is_test_bot INTEGER NOT NULL DEFAULT 0, -- 110/6461: 50 Test-Bots erkennbar
   admin_mode INTEGER NOT NULL DEFAULT 1,
   show_city INTEGER NOT NULL DEFAULT 0,
   show_distance INTEGER NOT NULL DEFAULT 0,
@@ -615,7 +618,8 @@ CREATE INDEX IF NOT EXISTS idx_reports_open_id ON reports(status,id DESC);
 -- users.avatar_url existiert bereits im Schema und wird von der App
 -- synchron auf /api/profile/avatar/<username>?v=<etag> gehalten;
 -- fehlt die Spalte in einer Alt-DB, ergaenzt die App sie per
--- PRAGMA-Pruefung (SQLite kennt kein ADD COLUMN IF NOT EXISTS).
+-- sqlite_master-Probe (SQLite kennt kein ADD COLUMN IF NOT EXISTS,
+-- D1 kein PRAGMA).
 
 CREATE TABLE IF NOT EXISTS profile_media (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -635,3 +639,20 @@ CREATE TABLE IF NOT EXISTS profile_links (
   links_json TEXT NOT NULL DEFAULT '[]' CHECK(length(links_json) <= 4096),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Snapshot 110 (KI7, 6461-6470): Support-Bug-Reports + Firewall-
+-- Tabellen auch im frischen Schema (App heilt sie sonst selbst).
+-- Keine rohe IP: fw_events/fw_bans/fw_buckets nur SHA-256-Hash.
+CREATE TABLE IF NOT EXISTS support_bug_reports(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+  category TEXT NOT NULL DEFAULT 'bug',title TEXT NOT NULL,
+  description TEXT NOT NULL,app_version TEXT,platform TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_support_bug_user ON support_bug_reports(user_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_support_bug_status ON support_bug_reports(status,id DESC);
+CREATE TABLE IF NOT EXISTS fw_buckets(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start));
+CREATE TABLE IF NOT EXISTS fw_bans(subject TEXT PRIMARY KEY,until INTEGER NOT NULL DEFAULT 0,strikes INTEGER NOT NULL DEFAULT 0,last_strike INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS fw_events(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER NOT NULL,category TEXT NOT NULL,route_class TEXT NOT NULL,ip_hash TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_fw_events_ts ON fw_events(ts);
+CREATE INDEX IF NOT EXISTS idx_fw_buckets_window ON fw_buckets(window_start);
