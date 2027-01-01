@@ -1,3 +1,13 @@
+// Flivanto Firewall (Snapshot 134, KI8, 8871-8880):
+// Version 2027.01.01-130, mensch3d134.js erlaubt (nie
+// 410), 133/alt 410. Neue Gone-Aliase youtube-videos/
+// channel, ar-/snap-/tiktokfilter, discover-/news-feed,
+// foryou/fyp, creator-studio, videoupload, auth-/sso-
+// callback, Teams/Meet/Webex. inspectText constructor-
+// Kette/Deno/Bun/Reflect-eval/Timer-Funktion/Escape-
+// Script/RLIKE-Select/Backslash-SSRF. Kern nie Gone,
+// Haupt-Admin nie gebannt, kein Captcha (nur Roboter-
+// Haken in App), keine Secrets/Adressen.
 // Flivanto Firewall (Snapshot 133, KI8, 8771-8780):
 // Version -129, mensch3d133.js erlaubt (nie 410), alte
 // Mensch-Dateien 410. Gone-Aliase login-/auth-<Provider>,
@@ -319,8 +329,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '133.1'; // 133/8771-8780 // 130/8471-8480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-129'; // 133/8771-8780
+export const FIREWALL_VERSION = '134.1'; // 134/8871-8880 // 130/8471-8480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-130'; // 134/8871-8880
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -437,6 +447,12 @@ const PATTERNS = [
   ['xss', /\\u00(?:3c|3e)\s*\/?\s*(?:script|svg|img|iframe)\b/i], // 133 unicode-escape script
   ['command', /\b(?:os\.system|os\.popen|subprocess\.(?:run|Popen|call)|__import__\s*\(\s*['"]os['"]|child_process|process\.env\b[^\n]{0,40}(?:secret|key|token|password))/i], // 133
   ['command_injection', /\bchmod\s+\+x\s+\S+\s*(?:&&|;|\|\|)\s*\S/i], // 133
+  // 134/8874: Sandbox-/Runtime-Ausbruch + Escape-Script.
+  ['xss', /\bconstructor\s*\.\s*constructor\s*\(|\bReflect\s*\.\s*apply\s*\(\s*(?:eval|Function)\b|\bset(?:Timeout|Interval)\s*\(\s*(?:alert|eval|Function|prompt|confirm)\b/i],
+  ['command', /\b(?:Deno\s*\.\s*Command|Bun\s*\.\s*(?:spawn|spawnSync|\$)|globalThis\s*\.\s*process|process\s*\.\s*mainModule)\s*\(?/i],
+  ['xss', /\\(?:x3c|u\{0*3c\}|u003c)\s*\/?\s*(?:script|svg|img|iframe)\b|String\.fromCharCode\s*\(\s*(?:60|0x3c)\s*,/i],
+  ['sqli', /\b(?:rlike|regexp)\s*\(\s*select\b|\b\d+\s+(?:rlike|regexp)\s*\(\s*select\b/i],
+  ['ssrf', /(?:^|[\s"'(])\/\\(?:127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.169\.254|localhost)(?:[:\/?#\s]|$)/i],
   // 132/8673: nackte Oktal-/Hex-/Dezimal-IP als Host in
   // URL-Form (017700000001 = 127.0.0.1) auch im Text.
   ['ssrf', /https?:\/\/(?:0[0-7]{7,11}|0x[0-9a-f]{6,8}|\d{7,10})(?::\d+)?(?:[/?#]|$)/i],
@@ -776,12 +792,30 @@ export function isStaticGonePath(pathname) {
   if (/^(?:facefilter|beautyfilter|gesichtsfilter|vorlage|effekte|templates|sticker|upload|media|highlights|recaptcha|hcaptcha|zoom|skype|facetime|face-time|saml|oidc|openid|videochat|create-menu|own-videos|my-videos)\d+$/.test(first)) return true;
   if (/^(?:youtube|filter|create-menu|feed|videochat|social|captcha|turnstile|upload|media|videos|posts|highlights|stories|reels|shorts|explore|studio|creator|comments)-(?:app|beta|alpha|pro|plus|new|test|dev)\d+$/.test(first)) return true;
   if (/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)(?:-[a-z]+)?-(?:login|signin|sign-in|auth|oauth|sso)$/.test(first)) return true; // 133 apple-id-login
-  // 133/8771: aktuelle mensch3d133.js erlaubt, nie 410.
-  // Alte/Alt-Formen (132, Grossschreibung, .min.js, ohne
-  // Punkt, Extra-Segment) ehrlich 410.
+  // 134/8872: Rest-Aliase geloeschter Bereiche (Kern nie:
+  // chat/live/games/profile/dating/wallet/support/admin/
+  // news/login/register, chat-rooms/whatsapp bleibt Kern,
+  // darum whatsapp/discord/meet/callback nackt NICHT Gone).
+  if (['youtube-videos','youtube-video','youtube-channel',
+      'yt-channel','ytapp','arfilter','snapfilter',
+      'tiktokfilter','instagramfilter','discover-feed',
+      'news-feed','foryou','fyp','creator-studio',
+      'videoupload','auth-callback','sso-callback',
+      'login-callback','microsoft-teams','teams-meeting',
+      'google-meet','webex','gotomeeting','video-meeting',
+      'teams'].includes(first)) return true;
+  if (/^(?:youtube|yt|youtu-be)-[a-z0-9-]+$/.test(first)) return true;
+  if (/^(?:face|beauty|ar|snap|tiktok|instagram|camera|kamera|gesichts?)-?filters?\d*$/.test(first)) return true;
+  if (/^(?:own|my)-?videos?\d*$/.test(first)
+      || /^video-?upload\d*$/.test(first)
+      || /^upload-?video\d*$/.test(first)) return true;
+  if (/^(?:youtube|yt|filter|filters|vorlagen|templates|effekte|sticker|feed|create|posts|videos|upload|media|highlights|stories|reels|shorts|explore|studio|creator|comments|videochat|social|captcha|turnstile)\d+(?:app|beta|alpha|pro|plus|new|test|dev)\d*$/.test(first)) return true;
+  // 134/8871: aktuelle mensch3d134.js erlaubt, nie 410.
+  // Alte/Alt-Formen (133/132, Grossschreibung, .min.js,
+  // ohne Punkt, Extra-Segment) ehrlich 410.
   if (first === 'games' && rawSegs[1]
       && /^mensch3d\d+(?:\.min)?(?:\.js|js)$/i.test(rawSegs[1])
-      && !(rawSegs[1] === 'mensch3d133.js' && rawSegs.length === 2))
+      && !(rawSegs[1] === 'mensch3d134.js' && rawSegs.length === 2))
     return true;
   return false;
 }
