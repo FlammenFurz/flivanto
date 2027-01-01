@@ -1,3 +1,13 @@
+// Snapshot 129 / KI7 (8361-8370) + Hats-Spiele-Regel 23:08:
+// Fake-Voice an der Match-Route ehrlich 400 + Fake-Altzeilen
+// geloescht, Koordinaten-Strip auch ohne Content-Length +
+// exakte Alt-Spalten in der DB genullt, Spiele-Raum-Leave
+// idempotent (Host = Raum beendet+geloescht, Gast = Platz
+// frei/Bot uebernimmt Sitz, andere echte Spieler bleiben),
+// Spiele-Liste auto-live ohne alte/Doppelraeume mit echter
+// Pagination, kein zweiter aktiver Host-Raum (Dedup),
+// Auto-Live-Status raeumt Spiele-Raeume auf + zaehlt sie.
+// Siehe AUDIT129-KI7.md.
 // Snapshot 127 / KI9 (8181-8190): Text+Voice Chat/Dating,
 // Swipe/Undo/Matches/Filter, Standort nur grob nur Dating
 // (nearby-<Personen>/in-der-naehe/umkreis ehrlich 410 statt
@@ -1323,6 +1333,122 @@ async function scrubJsonResponse(response){
    return new Response(JSON.stringify(scrubCoordinates(data)),
      {status:response.status,statusText:response.statusText,headers});
  }catch(e){return response;}}
+
+// ---- 129/KI7: Fake-Voice, Koordinaten-DB, Spiele-Raeume ----
+// Match-Route (app.js) pruefte nur Base64-Laenge: 600 Zufalls-
+// bytes als audio/webm wurden 201 + in der Liste gezeigt
+// (Probe). Hier echtes Container-Format wie chatrooms/legacy
+// pruefen, bevor der Handler speichert; Fake-Altzeilen eines
+// Matches werden beim Lesen/Senden geloescht (Daten weg).
+function voiceMagicOk129(mime,b64){
+  if(!['audio/webm','audio/ogg','audio/mp4'].includes(mime)
+     ||typeof b64!=='string')return false;
+  const clean=b64.replace(/\s/g,'');
+  if(!/^[A-Za-z0-9+/]+={0,2}$/.test(clean)||clean.length<16)return false;
+  let bin;try{bin=atob(clean)}catch(e){return false}
+  if(bin.length<512||bin.length>1000000)return false;
+  const b=i=>bin.charCodeAt(i);
+  if(mime==='audio/webm')
+    return b(0)===0x1a&&b(1)===0x45&&b(2)===0xdf&&b(3)===0xa3
+      &&bin.slice(0,128).includes('webm');
+  if(mime==='audio/ogg')
+    return bin.slice(0,4)==='OggS'&&bin.slice(0,512).includes('OpusHead');
+  // mp4: ftyp zuerst, danach nur bekannte Boxen, moov+mdat da.
+  if(bin.slice(4,8)!=='ftyp')return false;
+  let off=0,moov=false,mdat=false;
+  while(off+8<=bin.length){
+    let size=(b(off)<<24|b(off+1)<<16|b(off+2)<<8|b(off+3))>>>0;
+    const type=bin.slice(off+4,off+8);
+    if(size===1){if(off+16>bin.length)return false;
+      size=Number(BigInt('0x'+[...bin.slice(off+8,off+16)]
+        .map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('')));}
+    if(size===0)size=bin.length-off;
+    if(size<8||off+size>bin.length
+       ||!['ftyp','moov','mdat','free','skip','wide'].includes(type))
+      return false;
+    if(type==='moov')moov=true;
+    if(type==='mdat')mdat=size>8;
+    off+=size;}
+  return off===bin.length&&moov&&mdat;
+}
+async function purgeFakeMatchVoice129(env,matchId){
+  if(!env.DB||!matchId)return 0;
+  try{
+    const {results}=await env.DB.prepare(
+      `SELECT id,mime,data_base64,byte_size,duration_ms
+         FROM dating_voice_messages
+        WHERE match_id=? AND deleted_at IS NULL LIMIT 200`)
+      .bind(matchId).all();
+    let n=0;
+    for(const r of results||[]){
+      const clean=String(r.data_base64||'').replace(/\s/g,'');
+      const bytes=Math.floor(clean.length*3/4)
+        -(clean.endsWith('==')?2:clean.endsWith('=')?1:0);
+      if(r.byte_size===bytes&&r.duration_ms>=500&&r.duration_ms<=120000
+         &&voiceMagicOk129(r.mime,r.data_base64))continue;
+      const u=await env.DB.prepare(
+        `UPDATE dating_voice_messages
+            SET deleted_at=CURRENT_TIMESTAMP,data_base64='',byte_size=0
+          WHERE id=? AND deleted_at IS NULL`).bind(r.id).run();
+      n+=(u.meta&&u.meta.changes)||0;}
+    return n;
+  }catch(e){return 0}
+}
+// Spiele-Raum komplett loeschen (Kinder selbst, FK-Cascade auf
+// D1 nicht vorausgesetzt). Fehlende Tabellen ehrlich ignorieren.
+async function deleteGameRoom129(env,id){
+  for(const t of ['game_room_messages','game_room_state',
+                  'game_room_members','game_rooms'])
+    try{await env.DB.prepare(`DELETE FROM ${t} WHERE ${t==='game_rooms'?'id':'room_id'}=?`)
+      .bind(id).run()}catch(e){}
+}
+// Auto-live Aufraeumen NUR Spiele-Raeume: alte Warteraeume
+// (>24h), alte Spiele (Raum+State >24h unberuehrt), Raeume
+// ohne Mitglieder, Raeume deren Host weg ist (Host-Regel),
+// beendete Raeume >24h, Doppelraeume desselben Hosts ohne
+// andere echte Spieler (neuesten behalten). Raeume mit
+// anderen echten Spielern werden nie grundlos geloescht.
+async function cleanupGameRooms129(env){
+  if(!env.DB)return 0;
+  const dayAgo=new Date(Date.now()-24*3600e3).toISOString();
+  let ids=[];
+  const q=async(sql,...binds)=>{try{
+    const {results}=await env.DB.prepare(sql).bind(...binds).all();
+    ids.push(...(results||[]).map(r=>r.id));}catch(e){}};
+  await q(`SELECT id FROM game_rooms WHERE status='waiting'
+    AND replace(created_at,' ','T')<? LIMIT 200`,dayAgo);
+  await q(`SELECT r.id FROM game_rooms r
+    LEFT JOIN game_room_state st ON st.room_id=r.id
+    WHERE r.status='playing'
+      AND replace(COALESCE(r.updated_at,r.created_at),' ','T')<?
+      AND replace(COALESCE(st.updated_at,r.created_at),' ','T')<?
+    LIMIT 200`,dayAgo,dayAgo);
+  await q(`SELECT id FROM game_rooms WHERE status='ended'
+    AND replace(COALESCE(ended_at,updated_at,created_at),' ','T')<?
+    LIMIT 200`,dayAgo);
+  await q(`SELECT r.id FROM game_rooms r
+    WHERE r.status IN ('waiting','playing')
+      AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                     WHERE m.room_id=r.id) LIMIT 200`);
+  await q(`SELECT r.id FROM game_rooms r
+    WHERE r.status IN ('waiting','playing')
+      AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                     WHERE m.room_id=r.id AND m.user_id=r.host_id)
+    LIMIT 200`);
+  await q(`SELECT r.id FROM game_rooms r
+    WHERE r.status IN ('waiting','playing')
+      AND EXISTS(SELECT 1 FROM game_rooms n
+                 WHERE n.host_id=r.host_id AND n.id>r.id
+                   AND n.status IN ('waiting','playing'))
+      AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                     WHERE m.room_id=r.id AND m.user_id<>r.host_id)
+    LIMIT 200`);
+  ids=[...new Set(ids)].slice(0,200);
+  for(const id of ids)await deleteGameRoom129(env,id);
+  return ids.length;
+}
+const BOT_NAMES129=['Bot Tim','Bot Lisa','Bot Max','Bot Mia',
+  'Bot Ben','Bot Emma','Bot Paul','Bot Anna'];
 export async function handleRequest(request,env){
  const errJson=(status,code,error,retryAfter)=>{ // 120/7475: 429 immer, 503-voruebergehend 5 s ehrlich
    const ra120=retryAfter!==undefined&&retryAfter!==null?Math.min(3600,Math.max(1,Math.ceil(Number(retryAfter)||60)))
@@ -1760,10 +1886,13 @@ export async function handleRequest(request,env){
         try{if(cfQ113)request.cf=cfQ113;}catch(e){}
         if(fwChecked)markFirewallChecked(request);}}catch(e){}
     if(guardPath==='dating/location'
-       &&['POST','PUT','PATCH'].includes(method)
-       &&request.headers.get('content-length')!==null // 113 kein unbegrenztes Clone-Lesen
-       &&Number(request.headers.get('content-length'))<=524288){
+       &&['POST','PUT','PATCH'].includes(method)){
+      // 129/8362: ohne Content-Length (chunked) lief der Strip
+      // gar nicht - exakte Alias-Felder erreichten Handler/DB.
+      // Clone lesen, Kappe danach ehrlich (Handler lehnt zu
+      // grosse Bodies selbst ab, hier nur nicht strippen).
       try{const text113=await request.clone().text();
+        if(text113.length>524288)throw new Error('too large');
         const body113=text113?JSON.parse(text113):null;
         if(body113&&typeof body113==='object'&&!Array.isArray(body113)){
           const coarse113=v=>Number((Math.round(v/0.05)*0.05).toFixed(2));
@@ -2180,8 +2309,23 @@ export async function handleRequest(request,env){
   if(!env.DB&&!['health','status','live-status'].includes(guardPath)) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
-  if(guardPath==='status'||guardPath==='live-status'){ // 113 Auto-Live, read-only, kein Compat/DDL
-    const sr=await handleNew(request,env); return finalize(sr);}
+  if(guardPath==='status'||guardPath==='live-status'){ // 113 Auto-Live
+    // 129/8368: Auto-Live raeumt alte Spiele-Raeume auf (nur
+    // Spiele-Raeume, s. cleanupGameRooms129) und meldet die
+    // aktive Zahl ehrlich dazu (null = Tabelle fehlt noch).
+    await cleanupGameRooms129(env).catch(()=>0);
+    const sr=await handleNew(request,env);
+    if(method==='GET'&&sr.status===200&&env.DB){
+      try{const row=await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM game_rooms
+          WHERE status IN ('waiting','playing')`).first();
+        const data=await sr.clone().json();
+        data.game_rooms_active=Math.max(0,Math.floor(Number(row?.n)||0));
+        const headers=new Headers(sr.headers);headers.delete('content-length');
+        return finalize(new Response(JSON.stringify(data),
+          {status:200,headers}));}catch(e){/* Status bleibt ehrlich */}
+    }
+    return finalize(sr);}
   if(guardPath==='health'){ // 102 kodiert
     // 97/5165: heilbare DB erst heilen (Compat), sonst falscher
     // DB-Fehler bei ok Login. Echter Ausfall: Compat wirft, App-
@@ -2256,6 +2400,219 @@ export async function handleRequest(request,env){
   // z. B. dating%252flocation -> app.js-404 statt Legacy).
   // 105/5971: bekannte Routen oben auf Guard-Form umgeschrieben,
   // Nutzername-Segmente (users/<name> u. a.) bleiben exakt.
+
+  // ---- 129/KI7 Intercepts (nur Spiele-Raeume + Match-Voice) ----
+  const gameLeave129=/^game-rooms\/(\d+)\/leave$/.exec(guardPath);
+  if(method==='POST'&&gameLeave129&&env.DB){
+    // Hats 23:08: Tabwechsel/Hintergrund/Back = Leave. Leave ist
+    // idempotent (Doppel-Leave/Beacon-Retry = ok already_left,
+    // war 403 not_a_member). Host geht = Raum beendet UND
+    // geloescht. Gast geht = Mitgliedschaft weg, Platz frei;
+    // laeuft das Spiel, uebernimmt ein Bot den Sitz (State).
+    // Andere echte Spieler bleiben (ausser Host-Ende-Regel).
+    const roomId129=Number(gameLeave129[1]);
+    let body129={};
+    try{const t129=await request.clone().text();
+      if(t129)body129=JSON.parse(t129);}catch(e){body129={};}
+    if(body129&&typeof body129==='object'
+       &&(body129.delete_messages===true||body129.block_host===true
+          ||body129.block===true
+          ||['transfer_host_to','new_host_id'].some(f=>
+            body129[f]!==undefined&&body129[f]!==null)))
+      return finalize(errJson(400,'room_leave_unsupported',
+        'Verlassen übergibt den Raum nicht, löscht keine Nachrichten und blockiert niemanden. Du bist noch im Raum.'));
+    const me129=await sessionUser(env,request).catch(()=>null);
+    if(!me129)return finalize(errJson(401,'login_required',
+      'Bitte zuerst anmelden'));
+    let room129=null,mine129=null;
+    try{room129=await env.DB.prepare(
+      'SELECT * FROM game_rooms WHERE id=?').bind(roomId129).first();
+      if(room129)mine129=await env.DB.prepare(
+        'SELECT role FROM game_room_members WHERE room_id=? AND user_id=?')
+        .bind(roomId129,me129.id).first();}catch(e){}
+    const leaveJson129=(extra)=>finalize(new Response(JSON.stringify(
+      {ok:true,...extra}),{status:200,headers:{
+        'content-type':'application/json; charset=utf-8',
+        'cache-control':'no-store'}}));
+    if(!room129)return leaveJson129({room_ended:true,
+      room_deleted:true,already_left:true});
+    if(room129.host_id===me129.id){
+      await deleteGameRoom129(env,roomId129);
+      return leaveJson129({room_ended:true,room_deleted:true,
+        already_left:!mine129});}
+    if(!mine129)return leaveJson129({room_ended:false,
+      room_deleted:false,already_left:true});
+    let botTook129=false;
+    if(room129.status==='playing'&&mine129.role==='player'){
+      try{
+        const stRow=await env.DB.prepare(
+          'SELECT state,version FROM game_room_state WHERE room_id=?')
+          .bind(roomId129).first();
+        if(stRow){
+          const st=JSON.parse(stRow.state);
+          const seat=(st.players||[]).find(x=>x.user_id===me129.id);
+          if(seat){
+            const used=new Set((st.players||[])
+              .filter(x=>x.is_ai).map(x=>x.display_name));
+            const botName=BOT_NAMES129.find(n=>!used.has(n))||'Bot Tim';
+            seat.is_ai=true;seat.is_test_bot=false;seat.user_id=null;
+            seat.username=null;seat.display_name=botName;seat.left=false;
+            st.message=`${botName} (KI) spielt für ${me129.display_name||me129.username} weiter`;
+            const upd=await env.DB.prepare(
+              `UPDATE game_room_state SET state=?,version=version+1,
+                 updated_at=datetime('now')
+                WHERE room_id=? AND version=?`)
+              .bind(JSON.stringify(st),roomId129,stRow.version).run();
+            botTook129=!!(upd.meta&&upd.meta.changes);
+            if(botTook129)await env.DB.prepare(
+              `UPDATE game_rooms SET ai_fillers=MIN(max_players,
+                 ai_fillers+1),updated_at=datetime('now') WHERE id=?`)
+              .bind(roomId129).run().catch(()=>{});
+          }}}
+      catch(e){/* Sitz bleibt ehrlich, Mitgliedschaft geht trotzdem */}
+    }
+    await env.DB.prepare(
+      'DELETE FROM game_room_members WHERE room_id=? AND user_id=?')
+      .bind(roomId129,me129.id).run().catch(()=>{});
+    // Letzter Mensch raus / Host weg = Raum weg (keine Leiche).
+    await cleanupGameRooms129(env).catch(()=>0);
+    return leaveJson129({room_ended:false,room_deleted:false,
+      already_left:false,bot_took_seat:botTook129,seat_free:!botTook129});
+  }
+  if(method==='GET'&&guardPath==='game-rooms'&&env.DB){
+    // 129: Liste auto-live (Cleanup) + echte Pagination statt
+    // fixer 50 ohne Weg zur naechsten Seite; Doppelraum je
+    // Host+Spiel nur der neueste (andere mit echten Spielern
+    // werden nicht gekickt, nur nicht doppelt gelistet).
+    const me129=await sessionUser(env,request).catch(()=>null);
+    if(me129){
+      await cleanupGameRooms129(env).catch(()=>0);
+      const u129=new URL(request.url);
+      const limRaw=u129.searchParams.get('limit');
+      const offRaw=u129.searchParams.get('offset');
+      if((limRaw!==null&&!/^[1-9]\d{0,5}$/.test(limRaw))
+         ||(offRaw!==null&&!/^\d{1,6}$/.test(offRaw)))
+        return finalize(errJson(400,'invalid_pagination',
+          'Limit/Offset bitte als ganze Zahlen angeben.'));
+      const limit129=Math.min(50,Math.max(1,Number(limRaw)||50));
+      const offset129=Math.min(10000,Number(offRaw)||0);
+      try{
+        const {results}=await env.DB.prepare(
+          `SELECT r.*,u.username AS host_username,
+             u.avatar_url AS host_avatar_url,
+             (SELECT COUNT(*) FROM game_room_members m
+               WHERE m.room_id=r.id AND m.role='player') AS players,
+             (SELECT COUNT(*) FROM game_room_members m
+               WHERE m.room_id=r.id AND m.role='spectator') AS spectators
+            FROM game_rooms r JOIN users u ON u.id=r.host_id
+           WHERE r.visibility='public'
+             AND r.status IN ('waiting','playing')
+             AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe',
+               'tictactoe','kniffel','mau-mau','domino','memory','quiz')
+             AND EXISTS(SELECT 1 FROM game_room_members hm
+                        WHERE hm.room_id=r.id AND hm.user_id=r.host_id)
+             AND NOT EXISTS(SELECT 1 FROM blocks bl
+               WHERE (bl.blocker_id=? AND bl.blocked_id=r.host_id)
+                  OR (bl.blocker_id=r.host_id AND bl.blocked_id=?))
+           ORDER BY r.id DESC LIMIT 501`)
+          .bind(me129.id,me129.id).all().catch(async()=>
+            env.DB.prepare(
+          `SELECT r.*,u.username AS host_username,
+             u.avatar_url AS host_avatar_url,
+             (SELECT COUNT(*) FROM game_room_members m
+               WHERE m.room_id=r.id AND m.role='player') AS players,
+             (SELECT COUNT(*) FROM game_room_members m
+               WHERE m.room_id=r.id AND m.role='spectator') AS spectators
+            FROM game_rooms r JOIN users u ON u.id=r.host_id
+           WHERE r.visibility='public'
+             AND r.status IN ('waiting','playing')
+             AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe',
+               'tictactoe','kniffel','mau-mau','domino','memory','quiz')
+             AND EXISTS(SELECT 1 FROM game_room_members hm
+                        WHERE hm.room_id=r.id AND hm.user_id=r.host_id)
+           ORDER BY r.id DESC LIMIT 501`).all());
+        const seen129=new Set(),dedup129=[];
+        for(const r of results||[]){
+          const key=r.host_id+'|'+r.game_type;
+          if(seen129.has(key))continue;
+          seen129.add(key);dedup129.push(r);}
+        const page129=dedup129.slice(offset129,offset129+limit129);
+        const hasMore129=dedup129.length>offset129+limit129
+          ||(results||[]).length>500;
+        return finalize(new Response(JSON.stringify({ok:true,
+          truncated:hasMore129,has_more:hasMore129,
+          limit:limit129,offset:offset129,
+          next_offset:hasMore129?offset129+limit129:null,
+          rooms:page129.map(r=>({id:r.id,game_type:r.game_type,
+            title:String(r.title||'').slice(0,80),status:r.status,
+            waiting_room:r.status==='waiting',
+            host_username:r.host_username,
+            host_avatar_url:(typeof r.host_avatar_url==='string'
+              &&/^\/api\/profile\/avatar\/[A-Za-z0-9._-]{1,64}$/
+                .test(r.host_avatar_url))?r.host_avatar_url:null,
+            max_players:r.max_players,players:r.players,
+            spectators:r.spectators,ai_fillers:r.ai_fillers,
+            ai_strength:r.ai_strength,created_at:r.created_at}))}),
+          {status:200,headers:{'content-type':
+            'application/json; charset=utf-8',
+            'cache-control':'private, no-cache'}}));
+      }catch(e){/* App-Liste als Fallback unten */}
+    }
+  }
+  if(method==='POST'&&guardPath==='game-rooms'&&env.DB){
+    // 129: kein Doppelraum - wer schon einen aktiven Spiele-
+    // Raum hostet, bekommt keinen zweiten. Nur-Host-Alt-Raum
+    // wird geloescht (Neustart), Raum mit anderen echten
+    // Spielern ehrlich 409 (niemand wird gekickt); Retry mit
+    // gleicher client_room_id bleibt App-Dedup.
+    const me129=await sessionUser(env,request).catch(()=>null);
+    if(me129){
+      let client129=null;
+      try{const b129=await request.clone().json();
+        client129=typeof b129?.client_room_id==='string'
+          ?b129.client_room_id:null;}catch(e){}
+      await cleanupGameRooms129(env).catch(()=>0);
+      try{
+        const {results}=await env.DB.prepare(
+          `SELECT r.id,r.client_room_id,
+             EXISTS(SELECT 1 FROM game_room_members m
+                    WHERE m.room_id=r.id AND m.user_id<>r.host_id)
+               AS has_others
+            FROM game_rooms r WHERE r.host_id=?
+             AND r.status IN ('waiting','playing') ORDER BY r.id DESC`)
+          .bind(me129.id).all();
+        const active129=(results||[]).filter(r=>
+          !client129||r.client_room_id!==client129);
+        const withOthers=active129.find(r=>r.has_others);
+        if(withOthers)return finalize(new Response(JSON.stringify(
+          {ok:false,code:'duplicate_room',reason:'duplicate_room',
+           error:'Du hast schon einen offenen Spielraum. Bitte erst verlassen – als Host wird er dann beendet und gelöscht.',
+           retryable:false,room_id:withOthers.id}),
+          {status:409,headers:{'content-type':
+            'application/json; charset=utf-8','cache-control':'no-store'}}));
+        for(const r of active129)await deleteGameRoom129(env,r.id);
+      }catch(e){/* App entscheidet ehrlich weiter */}
+    }
+  }
+  const matchVoice129=/^(?:dating\/)?matches\/(\d+)\/(voice|chat)$/
+    .exec(guardPath);
+  if(matchVoice129&&env.DB&&['GET','POST'].includes(method)){
+    await purgeFakeMatchVoice129(env,Number(matchVoice129[1]));
+    if(method==='POST'){
+      try{
+        const b129=await request.clone().json();
+        const audio129=(b129&&typeof b129.audio==='object'
+          &&!Array.isArray(b129.audio))?b129.audio:b129;
+        const data129=audio129?.data_base64||audio129?.audio_base64;
+        const hasText129=['text','body','message'].some(f=>
+          b129?.[f]!==undefined&&b129?.[f]!==null&&b129?.[f]!=='');
+        if(data129!==undefined&&!hasText129
+           &&!voiceMagicOk129(audio129?.mime,data129))
+          return finalize(errJson(400,'invalid_voice',
+            'Die Datei ist keine gültige Sprachnachricht dieses Typs. Es wurde nichts gesendet.'));
+      }catch(e){/* kaputtes JSON meldet der Handler ehrlich */}
+    }
+  }
   const dispatch=async(req)=>{
     if(guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') return handleModeration(req,env,guardPath);
     if(/^games\/(\d+\/voice|voice\/)/.test(guardPath)||/^game-rooms\/\d+\/voice/.test(guardPath)) return handleGameVoice(req,env,guardPath); // Snapshot 89

@@ -1,3 +1,18 @@
+// Flivanto eigene Firewall (Snapshot 129, KI6, 8351-8360,
+// Version 2027.01.01-124): Audit128-Restformen + 128-Fehlalarme
+// repariert: Operator-SQLi nur noch mit Zahl/Quote/Kommentar
+// ('and songs like this'/'or music like hardtekk'/'show tables
+// at the restaurant' waren sqli-403), Rest 1 OR a=a/NOT a/
+// GROUP BY 1,2/CHAR/CONVERT/(CASE WHEN)/REGEXP/BETWEEN/(1=1)
+// + XSS eval(atob)/setTimeout('..')/Function('..') + weitere
+// Handler, Scanner swagger-ui.html/telescope/horizon/graphql/
+// wp-*-spaeter + Crawler googlebot u. a. (nur Mutation),
+// Open-Redirect next/return/continue/goto absolut, geloeschte
+// statische Pfade (create/feed/youtube/filter/vorlagen/Upload/
+// mensch3d-alt) ehrlich 410 im Guard statt 302 auf / (Pages
+// _redirects kann kein 410, s. _redirects/AUDIT129-KI6).
+// Kein Captcha/Turnstile: nur 'Ich bin kein Roboter' (App).
+// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt, keine IP.
 // Flivanto eigene Firewall (Snapshot 127, KI8, 8171-8180,
 // Version 2027.01.01-123): SQLi OR 1=1 (Satzende)/1 OR CASE
 // WHEN/IS NOT NULL/NOT 1/Hex-Vergleich/Blind-Substring/
@@ -278,8 +293,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '128.1'; // 127/8171-8180 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-123'; // 127/8171
+export const FIREWALL_VERSION = '129.1'; // 129/8351-8360 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-124'; // 129/8351 wie Moderation/Audit128 (Integrator: 129-Version)
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -362,6 +377,10 @@ const SCANNER_SEGMENTS = new Set([
   'elmah.axd', 'trace.axd', 'redoc', 'playground', // 126/8075
   'debug', 'console', 'h2-console', 'jmx-console', 'manager',
   'metrics', // 127/8175
+  'telescope', 'horizon', 'graphql', 'graphiql', '__debug__',
+  'debugbar', 'clockwork', '_ignition', 'ignition', 'swagger-ui.html',
+  'openapi.yaml', 'openapi.yml', 'api-docs.json', 'v2-api-docs',
+  'wp-json', 'wp-content', 'wp-includes', 'xmlrpc', // 129/8353
 ]);
 const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx|rdb|crt|cer|der|lock|tfstate|har|pcap|mdb|accdb|md|txt|sha256|map|htm|xhtml|json|xml|csv|tfvars|tf|axd|properties|cfg|config|bz2|xz|war|jar|ear|class|pyc|swo|orig|dist|sample|tfplan|iso|img|vmdk|bin|dat|dmp|keytab)$/i; // 127/8175 cfg/bz2/war/swo // 126/8075 tfvars/axd // 109, 114/6878, 116/7078, 120/7473, 121/7573 md/txt/sha256/map/htm/json (keine API-Route endet so, Username ausgenommen)
 const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid|burp\s?suite|palo\s?alto|detectify|probely|hostedscan|upguard|bitsight|securityscorecard|greynoise|naabu|dnsx|interactsh|tlsx|securitytrails|httpx|ferox|dirsearch|gau|waybackurls|hakrawler|gospider|linkfinder|secretfinder|trufflehog|gitleaks|gitdumper|gittools|commix|sqliv|dork|recon-ng|theharvester|sherlock|holehe|maigret|invicti|appcheck|intruder|sslyze|zmap|rustscan|linpeas|winpeas|mimikatz|bloodhound|crackmapexec|evil-winrm|dirb|wapiti|w3af|sqlsus|bbqsql|jaeles|crlfuzz|smuggler|graphw00f|clairvoyance|eyewitness|aquatone|gowitness|subjack|subover|dnsrecon|dnsenum|dnsmap|spiderfoot|maltego|grabber|paros|webscarab|ratproxy|kxss|inql|batchql|h2csmuggler)/i; // 127/8175 // 126/8075 // 112/6671, 120/7473, 121/7573
@@ -369,7 +388,7 @@ const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|w
 // 113/6775: reine Crawler/Scraper (keine In-App-Browser wie
 // WhatsApp/Telegram/Discord) - nur Mutation/Auth/Unbekannt
 // blockiert, Lesen/Link-Vorschau bleibt frei (s. Guard).
-const CRAWLER_UA = /(gptbot|chatgpt-user|ccbot|bytespider|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|amazonbot|claudebot|anthropic-ai|meta-externalagent|facebookexternalhit|twitterbot|linkedinbot|pinterestbot|applebot|bingbot|yandexbot|baiduspider|sogou|exabot|ia_archiver|dataforseo|serpstatbot|blexbot)/i;
+const CRAWLER_UA = /(gptbot|chatgpt-user|ccbot|bytespider|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|amazonbot|claudebot|anthropic-ai|meta-externalagent|facebookexternalhit|twitterbot|linkedinbot|pinterestbot|applebot|bingbot|yandexbot|baiduspider|sogou|exabot|ia_archiver|dataforseo|serpstatbot|blexbot|googlebot|google-inspectiontool|adsbot-google|mediapartners-google|duckduckbot|duckduckgo|slurp|archive\.org_bot|diffbot|perplexitybot|cohere-ai|ai2bot|youbot|imagesiftbot|omgili|proximic|trendictionbot|webzio|deepseekbot|kangaroo bot)/i; // 129/8353 googlebot fehlte (POST ging durch), Lesen/Vorschau bleibt frei
 
 // Angriffsmuster mit wenigen Fehlalarmen. Normale deutsche Texte,
 // Apostrophe ("geht's"), Mathe ("1=1"), Code-Woerter einzeln
@@ -384,10 +403,21 @@ const PATTERNS = [
   ['xss', /\bbehavior\s*:\s*url\s*\(/i], // 126/8074 CSS behavior:url(.htc) // 113 data:text/html;base64 (war nur mit Doppelpunkt)
   ['xss', /style\s*=\s*["'][^"']*expression\s*\(|\bexpression\s*\(\s*(alert|document|eval|window)\b/i], // 113 CSS-expression, Mathe-Text bleibt
   ['xss', /document\s*\.\s*(cookie|location|write)\b/i],
-  ['sqli', /\b(or|and|xor)\s+['"]?[\w]+['"]?\s*(<=>|<=|>=|<>|!=|<|>|like|regexp|rlike|sounds\s+like|is\s+(not\s+)?)\s*['"]?[\w]+/i], // 128 Operator-Formen
-  ['sqli', /\b(having|group\s+by)\s+\d+\s*=\s*\d+/i], // 128
-  ['sqli', /\b(copy\s+\w+\s+(to|from)|set\s+password\s+for|show\s+(tables|databases|columns)|describe\s+\w+|pragma\s+(table_info|database_list|integrity_check)|vacuum\s+into)\b/i], // 128
-  ['xss', /\bon(repeat|activate|beforeactivate|beforecopy|beforecut|beforepaste|command|interest)\s*=\s*["'`\w(]/i], // 128
+  // 129/8351: 128-Operator-Form war Fehlalarm-Generator
+  // ('and songs like this', 'or music like hardtekk', 'this and
+  // that is fine', 'show tables at the restaurant' = sqli-403).
+  // Jetzt Zahl/Quote/Klammer vor OR/AND/XOR oder Zahl/Quote als
+  // Operand noetig; Restformen 1 OR a=a/NOT a/(1=1)/REGEXP/
+  // BETWEEN/CHAR/CONVERT/(CASE WHEN) bleiben zu, Satz-Text frei.
+  ['sqli', /(?:\d|['")]|\))\s*(?:or|and|xor)\s+['"]?[\w]+['"]?\s*(?:<=>|<=|>=|<>|!=|<|>|=)\s*['"]?[\w]+/i], // 129 1 OR a=a/x>y, ' OR a=a
+  ['sqli', /\b(?:or|and|xor)\s+(?:\d+\s*(?:<=>|<=|>=|<>|!=|<|>|=)\s*\d+\s*(?:--|#|;|\/\*|\)|$|\blimit\b|\bunion\b|\border\s+by\b|\bgroup\s+by\b)|['"][\w%]*['"]\s*(?:<=>|<=|>=|<>|!=|<|>|=|like|regexp|rlike)\s*['"][\w%]*)/i], // 129 nackt Zahl nur Ende/Kommentar ('or 1=1 ist Mathe' frei), Quote-Operand immer
+  ['sqli', /(?:\d|['")])\s*(?:or|and|xor)\s+(?:['"]?[\w%]+['"]?\s+(?:like|regexp|rlike|sounds\s+like)\s+['"]?[\w%]|['"]?[\w]+['"]?\s+is\s+(?:not\s+)?(?:null|true|false)\b|not\s+['"]?[\w]+['"]?\s*(?:--|#|;|\/\*|\)|$)|['"]?[\w]+['"]?\s+between\s+['"]?[\w]+)/i], // 129 LIKE/IS-NULL/NOT a/BETWEEN nur mit Zahl/Quote davor
+  ['sqli', /(?:\d|['")])\s*(?:or|and|xor)\s*\(\s*(?:case\s+when\b|['"]?[\w]+['"]?\s*(?:<=>|<=|>=|<>|!=|<|>|=)\s*['"]?[\w]+|select\b)/i], // 129 1 OR (1=1)/(CASE WHEN..)
+  ['sqli', /(?:\d|['")])\s*(?:or|and|xor)\s+(?:char|chr|convert|cast|ascii|ord|unhex|hex)\s*\(/i], // 129 1 OR CHAR(49)=/CONVERT(int,..)
+  ['sqli', /(?:\d|['")])\s*(?:having|group\s+by|order\s+by)\s+\d+(?:\s*,\s*\d+)*\s*(?:=\s*\d+\s*)?(?:--|#|;|\/\*|$)/i], // 129 1 GROUP BY 1,2 / 1 HAVING 1=1, 'group by 1=1 ist Mathe' frei
+  ['sqli', /\b(?:show\s+(?:tables|databases|columns)(?:\s+(?:from|in)\s+\w+)?\s*(?:;|--|#|$)|describe\s+(?:users|accounts|admins|sessions|tokens|credentials|passwords|messages|profiles)\s*(?:;|--|#|$)|pragma\s+(?:table_info|database_list|integrity_check|foreign_key_list)\s*\(|vacuum\s+into\s+['"]|copy\s+(?:users|accounts|admins|sessions|tokens|credentials)\s+(?:to|from)\b|copy\s+\w+\s+(?:to|from)\s+(?:['"(]|program\b|stdin\b|stdout\b)|set\s+password\s+for\s+(?:['"]|\w+\s*(?:=|@)))/i], // 129 DDL nur echt, Restaurant/Copy-Text/Passwort-Hilfe frei
+  ['xss', /\bon(repeat|activate|beforeactivate|beforecopy|beforecut|beforepaste|command|interest|open|animationiteration|transitionrun|transitionstart|transitioncancel|scrollend|selectstart|selectionchange|fullscreenerror|webkitfullscreenchange|mozfullscreenchange|orientationchange|devicemotion|deviceorientation|languagechange|unhandledrejection|rejectionhandled|enterpictureinpicture|leavepictureinpicture|beforexrselect|scrollsnapchange|scrollsnapchanging)\s*=\s*["'`\w(]/i], // 128+129/8352 Handler-Rest
+  ['xss', /\b(?:eval\s*\(\s*(?:atob|unescape|decodeURIComponent|String\.fromCharCode)\s*\(|set(?:Timeout|Interval)\s*\(\s*['"`]|Function\s*\(\s*['"`][^'"`]{0,120}(?:alert|document|cookie|location|fetch|eval))/i], // 129/8352 eval(atob)/setTimeout('..')/Function('alert..'), 'eval ist Englisch' frei
   ['sqli', /\bunion[\s(]+(all[\s(]+)?select\b/i], // 111/6572 UNION(SELECT
   ['sqli', /\b(drop|truncate)\s+table\b/i],
   ['sqli', /;\s*(delete\s+from|insert\s+into|update\s+\w+\s+set|drop\s+|alter\s+table|create\s+table)\b/i],
@@ -580,6 +610,59 @@ const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k))
          || ['weiterleitung', 'umleitung', 'rueckleitung',
              'rückleitung', 'ziel', 'rueckruf', 'rückruf',
              'domainname', 'webcam'].includes(f); })();
+// 129/8353: Open-Redirect-Felder (next/return/continue/goto)
+// duerfen nur intern zeigen - absolut/protokoll-relativ extern
+// war frei (//evil.example/phish). Profil-Website/Link extern
+// bleibt frei (kein Redirect-Feld), intern /pfad bleibt frei.
+const REDIRECT_KEYS129 = new Set(['next', 'return', 'return_url',
+  'returnurl', 'continue', 'continue_url', 'goto', 'redirect',
+  'redirect_url', 'redirecturl', 'weiterleitung', 'umleitung']);
+function isOpenRedirect129(key, value) {
+  if (!REDIRECT_KEYS129.has(urlKeyNorm(key))) return false;
+  const v = String(value).normalize('NFKC')
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '')
+    .trim().replace(/[\t\n\r]/g, '');
+  return /^(?:https?:)?\/\//i.test(v) || /^\/\\/.test(v)
+    || /^\\\\/.test(v) || /^[a-z][a-z0-9+.-]*:/i.test(v);
+}
+// 129/8357: geloeschte Bereiche bleiben 410, auch statisch.
+// Pages-_redirects kann nur 200/301/302/303/307/308 (410 waere
+// ungueltig und wuerde die Datei kippen) - create/feed standen
+// dort als 302 auf / und maskierten das Geloeschtsein. Guard
+// antwortet jetzt ehrlich 410, sobald er vor statischen Routen
+// haengt; Integrator muss statische Gone-Pfade per Function/
+// Middleware hierher routen (functions/ ist nicht KI6-Datei),
+// sonst faellt Pages auf die SPA zurueck (s. AUDIT129-KI6).
+// Aktuelle Dateien (mensch3d128.js, chat/live/games/profile)
+// und Kern-Routen sind nie Gone.
+export function isStaticGonePath(pathname) {
+  let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/');
+  for (let i = 0; i < 8; i++) {
+    try { const d = decodeURIComponent(p); if (d === p) break; p = d; }
+    catch { break; }
+  }
+  const segs = p.toLowerCase().split('/')
+    .map((x) => x.split(';')[0].replace(/\.+$/, '')
+      .replace(/[_+]/g, '-')).filter(Boolean);
+  if (!segs.length || segs[0] === 'api') return false;
+  const first = segs[0];
+  if (['create', 'feed', 'youtube', 'yt', 'you-tube', 'ytmusic',
+      'youtubemusic', 'youtubeshorts', 'ytshorts', 'shorts',
+      'filter', 'filters', 'vorlagen', 'templates', 'effekte',
+      'effects', 'sticker', 'stickers', 'video-upload',
+      'upload-video', 'own-videos', 'my-videos', 'captcha',
+      'turnstile', 'recaptcha', 'hcaptcha'].includes(first)) return true;
+  if (/^(?:youtube|yt|filter|vorlagen|template|effekt|effect|sticker|captcha|turnstile)\d+$/.test(first)) return true;
+  // Alte Mensch-3D-Dateien geloescht, aktuelle 128 bleibt.
+  if (first === 'games' && /^mensch3d\d+\.js$/.test(segs[1] || '')
+      && segs[1] !== 'mensch3d128.js') return true;
+  return false;
+}
+export function staticGoneResponse(pathname) {
+  if (!isStaticGonePath(pathname)) return null;
+  return jsonResponse(410, 'feature_removed',
+    'Dieser Bereich wurde entfernt und kommt nicht zurück.');
+}
 // 107/6173: Ziel-URL pruefen, auch protokoll-relativ (//host,
 // /\\host) und nackte IP/localhost ohne Schema - Handler, die
 // das gegen die eigene Origin aufloesen, landeten sonst intern.
@@ -1047,6 +1130,7 @@ function inspectJson(value, depth, state) {
             }
             continue; }
           if (typeof cur !== 'string') continue;
+          if (isOpenRedirect129(k, cur)) return 'open_redirect'; // 129/8353
           const c = inspectUrlValue(cur);
           if (c) return c;
         }
@@ -1594,6 +1678,8 @@ export async function firewallGuard(request, env, opts = {}) {
     const n = s.replace(/\.+$/, '').replace(/[_+]/g, '-');
     return SCANNER_SEGMENTS.has(n) || SCANNER_SEGMENTS.has(s.replace(/\.+$/, '')) // 115 id_rsa roh
       || SCANNER_SEGMENTS.has(n.replace(/\d+/g, '')) // 120/7473 wp2admin
+      || SCANNER_SEGMENTS.has(n.replace(/\.[a-z0-9]+$/, '')) // 129/8353 swagger-ui.html/telescope.json
+      || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento)/.test(n) // 129 wp-json spaeter im Pfad
       || /^\.[a-z]/.test(n) // 120/7473 Dotfile in jedem Segment
       || SCANNER_SUFFIX.test(n);
   });
@@ -1601,10 +1687,15 @@ export async function firewallGuard(request, env, opts = {}) {
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
         && (SCANNER_SEGMENTS.has(firstSeg) || SCANNER_SEGMENTS.has((effective[0] || '').replace(/\.+$/, '')) // 115 id_rsa
         || SCANNER_SEGMENTS.has(firstSeg.replace(/\d+/g, '')) // 120/7473 wp2admin/php2info
+        || SCANNER_SEGMENTS.has(firstSeg.replace(/\.[a-z0-9]+$/, '')) // 129/8353 swagger-ui.html
         || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento|audit|tests|snapshot|deploy-)/.test(firstSeg) // 109 Scanner-Praefixe, 121/7573 AUDIT121-KI8/TESTS120
         || SCANNER_SUFFIX.test(firstSeg)
         || /^\.[a-z]/i.test(firstSeg))))) {
     return block(403, 'scanner_path', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
+  }
+  if (!isApi && isStaticGonePath(rawPath)) { // 129/8357 geloescht bleibt 410, nie 302/SPA
+    return block(410, 'feature_removed', 'feature_removed',
+      'Dieser Bereich wurde entfernt und kommt nicht zurück.');
   }
   if (!isApi) {
     // Statische App-Dateien liefert Pages; Firewall ist API-Schicht.
@@ -1641,6 +1732,9 @@ export async function firewallGuard(request, env, opts = {}) {
     const c = inspectText(k) || (k.normalize('NFKC').trim().toLowerCase() === 'token' ? null : inspectText(v)); // 122
     if (c) return block(403, c, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     if (isUrlKey(k) && v) { // 107/6173 CamelCase + protokoll-relativ wie Body
+      if (isOpenRedirect129(k, v)) { // 129/8353 ?next=//evil.example
+        return block(403, 'open_redirect', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
+      }
       if (inspectUrlValue(v) === 'ssrf') {
         return block(403, 'ssrf', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
       }
