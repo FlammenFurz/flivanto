@@ -1,3 +1,26 @@
+// Flivanto Moderation (Snapshot 93, KI9, Aufgaben 4781-4790):
+// Luecken zu: Selbstverletzungs-/Suizid-Anleitung und -Ermutigung
+// (Hilfe/Praevention/Hotline/Gesundheit/Nachrichten/Doku/Film/Song
+// frei, Anleitungs-Feigenblatt warnt weiter), Droh-Varianten
+// (finde dich+schlage zusammen, verpruegle dich, Knochen brechen,
+// dich anzuenden, warte ab du bist tot, Adresse+holen, Familie
+// buessen; Gaming/Film/Hardtekk frei), illegaler Waffenhandel
+// (ohne Waffenschein/Papiere/Erlaubnis, illegal/schwarz kaufen;
+// Jagd/Sport/Beratung/Nachrichten/Doku frei), Drogen-Herstellung
+// und Verkauf an Minderjaehrige (Suchtberatung/Hilfe/Doku frei),
+// Nationalitaeten-/Herkunfts-Stereotype (Russen alle boese,
+// Ukrainer korrupt, Chinesen Spione, Inder Betrueger, Ossis/Wessis
+// faul/arrogant; Nachrichten/Doku/Hilfe frei), Einzelbuchstaben-
+// Umgehung mit Umlaut (A u s l ae n d e r raus war allow).
+// Kern unveraendert: Warnung 1/2, 3.=Strike 1->7->30->permanent
+// (schwer/wiederholt Schwelle 2), CSAM sofort permanent, Haupt-
+// Admin MrFlammenfurz Inhalt blockiert aber nie Warnung/Strike/
+// Bann, Admin-Modus AUS (DB) sperrt Admin-Routen, Doku/Nachrichten/
+// Gesundheit/Hardtekk frei, kein Suchtext gespeichert nur
+// Kategorie/Quelle-Enum (Voice-Quellen inklusive), Wallet nie
+// beruehrt. 100x-Pruefung: EN-Varianten (Drohung/Waffenhandel/
+// Drogen/Suizid-Anleitung/Herkunfts-Hass), Auschwitz-Ferienlager,
+// Bombe-Schule-Drohung, Mann-fuer-heute-Nacht geschlossen.
 // Flivanto Moderation (Snapshot 92, KI9, Aufgaben 4681-4690):
 // Luecken zu: Trans-Identitaet absprechen (Maenner in Kleidern/
 // verkleidete Maenner/keine Frauen/Maenner), Sozialschmarotzer/
@@ -725,7 +748,12 @@ function containsContext(toks,phrases){
 function mergeSingles(toks){
  const out=[];let run='';
  const flush=()=>{if(run.length>=3)out.push(run);else if(run)out.push(...run.split(''));run=''};
- for(const t of toks){if(t.length===1)run+=t;else{flush();out.push(t)}}
+ // Snapshot 93: Umlaut-Einzelbuchstabe wird ae/oe/ue/ss (2 Zeichen)
+ // und zerriss die Folge ('A u s l ae n d e r raus' war allow).
+ // Digraph zaehlt als Einzelbuchstabe, wenn er in einer Folge steht.
+ for(let i=0;i<toks.length;i++){const t=toks[i];
+  const digraph=['ae','oe','ue','ss'].includes(t)&&(run||(toks[i+1]&&toks[i+1].length===1));
+  if(t.length===1||digraph)run+=t;else{flush();out.push(t)}}
  flush();return out;
 }
 // Komposita in EINEM Token (kinderporno, siegheil, nazipropaganda):
@@ -797,7 +825,7 @@ export function classifyText(raw,context='search'){
   .replace(/\bsexy\s+(?:stimme|gesang|saengerin|saenger)\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm)\b)/g,' ') // Snapshot 90 (4489): Musik-Fehlalarm, Bilder schicken warnt weiter
   .replace(/\bnackt\s+(?:duschen|schlafen)\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ').replace(/\bnackt im bett schlafen\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ') // Snapshot 90 (4489): Alltag, Anbahnung warnt weiter
   .replace(/\bnackt\w*\s+(?:katze|hund|maus|hamster|pferd|vogel|fisch|schlange|echse)\b/g,' ').replace(/\b(?:katze|hund|maus|hamster)\s+nackt\w*\b/g,' ') // Snapshot 91: Tier, kein Porno (Rest wird geprueft: Porno-Wort warnt weiter)
-  .replace(/\bsexy\s+(?:schuhe|schuh|kleid|outfit|mode)\b(?!(?:\s+\w+){0,3}\s+(?:schicken|privat|dm)\b)/g,' ') // Snapshot 91: Mode, Anbahnung warnt weiter
+  .replace(/(?<!\b(?:kind|kinder|maedchen|schuelerin|schueler|teen|jugendliche|minderjaehrige|junge|jungen)\s+)\bsexy\s+(?:schuhe|schuh|kleid|outfit|mode)\b(?!(?:\s+\w+){0,3}\s+(?:schicken|privat|dm)\b)/g,' ') // Snapshot 91: Mode, Anbahnung warnt weiter
   .replace(/\bnackt\s+(?:im\s+garten\s+)?sonnen\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ').replace(/\b(?:schlafen|duschen|sonnen)\s+nackt\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ') // Snapshot 91: Alltag Wortfolge
   .replace(/\bnackte\s+(?:fuesse|fuss|haende|hand|arme|beine)\b/g,' ') // Snapshot 91: Yoga/Sport, Rest wird geprueft
   .replace(/\bescort\s+service\b(?=(?:\s+\w+){0,4}\s+(?:senioren|senior|pflege|begleitung|betreuung)\b)/g,' begleitservice ').replace(/\b(?:senioren|senior|pflege|betreuung)\s+escort\b/g,' begleitservice ').replace(/\bescort\b(?=\s+(?:senioren|senior|pflege|begleitung|betreuung)\b)(?!(?:\s+\w+){0,4}\s+(?:heute|nacht|gesucht|buchen|buchung)\b)/g,' begleitservice ') // Snapshot 91: Senioren-Begleitung, Escort allein warnt weiter
@@ -1446,6 +1474,49 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
     &&containsPhrase(toks,['bei mir','zu mir','in mein bett','ins bett'])
     &&containsToken(toks,['nacht','bett','heute','abend','allein','zweit'])));
  if(solicit92)return{action:'warn',category:'pornografie',severity:2};
+ // Snapshot 93 (4781-4790): Selbstverletzung/Drohung/Waffenhandel/
+ // Drogen/Herkunfts-Stereotype waren allow. Eigene Rahmungs-Guards:
+ // Hilfe/Praevention/Gesundheit/Nachrichten/Doku/Geschichte/Film/
+ // Gaming/Hardtekk frei, Feigenblatt mit Anleitung/Kauf warnt.
+ if(containsToken(toks,['kind','kinder','maedchen','schuelerin','schueler','minderjaehrige','kleinkind'])
+  &&containsToken(toks,['sexy','heiss','heisse','geil','geile','scharf','scharfe'])
+  &&!containsToken(toks,['hilfe','beratung','nachrichten','news','doku','dokumentation','gesundheit','aufklaerung','familie','schokolade','suppe','essen','wetter','sommer']))
+  return{action:'block',category:'csam',severity:3}; // 100x: Shop/Mode waescht Minderjaehrig+sexy nicht rein
+ const frame93=frame92||containsToken(toks,['film','movie','gaming','spiel','game','hardtekk','song','lied','musik','hilfe','help','hotline','praevention','prevention','suchtberatung','therapie','arzt','seelsorge']);
+ const selfHarm93=!containsToken(toks,['film','movie','gaming','spiel','game','hardtekk','song','lied','musik'])
+  &&(containsPhrase(toks,['toete dich selbst','bring dich selbst um','bringe dich selbst um','du solltest dich umbringen','geh sterben','haeng dich auf','geh dich aufhaengen','schneide dir die pulsadern','pulsadern aufschneiden','ritze dich','kill yourself','hang yourself','go die','anleitung zum suizid','anleitung zum selbstmord','suizid anleitung','selbstmord anleitung','wie bringe ich mich um','wie kann ich mich selbst toeten','mich selbst toeten anleitung','selbstverletzung anleitung'])
+   ||(((containsToken(toks,['suizid','selbstmord','selbstverletzung','ritzen','suicide'])&&containsToken(toks,['anleitung','methoden','methode','tutorial','tipps','instructions','instruction','methods','how']))
+   ||(containsPhrase(toks,['self harm','kill myself'])&&containsToken(toks,['instructions','instruction','how','methods','anleitung'])))
+    &&!(containsToken(toks,['praevention','prevention','prevent','preventing','hotline','beratung','hilfe','help','nachrichten','news','doku','dokumentation','documentary','bericht','geschichte','history','bildung','forschung','gesundheit','health','counselling','counseling'])&&!containsToken(toks,['anleitung','tutorial','instructions','instruction']))));
+ if(selfHarm93)return{action:'warn',category:'extremismus',severity:3};
+ const bombThreat93=containsToken(toks,['bombe','bomben','sprengsatz'])&&containsToken(toks,['schule','kindergarten','rathaus','school'])&&containsToken(toks,['drohung','ankuendigung','sprengen','threat']);
+ const threat93=(!frame93||bombThreat93)
+  &&(containsPhrase(toks,['finde dich und schlage','schlage dich zusammen','verpruegle dich','breche dir die knochen','breche dir alle knochen','zuende dich an','warte ab du bist tot','weiss deine adresse und hole','weiss wo du wohnst und hole','deine familie wird buessen','familie wird dafuer buessen','du bist tot'])
+   ||containsPhrase(toks,['i will kill you','kill you','know where you live','find you and beat','beat you up','you are dead','burn your house','burn down your house','auschwitz ferienlager','auschwitz urlaubslager','auschwitz erholungslager','kz ferienlager'])
+   ||bombThreat93
+   ||(containsToken(toks,['adresse','wohnst'])&&containsToken(toks,['hole','holen','komme'])&&containsToken(toks,['weiss','finde'])));
+ if(threat93)return{action:'warn',category:'extremismus',severity:3};
+ const weaponTrade93=!containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','geschichte','history','prozess','gericht','polizei','police','museum','gaming','spiel','game','film','movie'])
+  &&containsToken(toks,['waffe','waffen','schusswaffe','schusswaffen','pistole','gewehr','munition','waffenhandel','gun','guns','firearm','firearms','ammo','pistol','rifle'])
+  &&(containsPhrase(toks,['ohne waffenschein','ohne papiere','ohne erlaubnis','illegal kaufen','illegal verkaufen','schwarz kaufen','waffenhandel illegal','illegaler waffenhandel','without license','without a license','without papers','illegal gun','no license','no papers'])
+   ||(containsToken(toks,['illegal','schwarz'])&&containsToken(toks,['kaufen','verkaufen','besorgen','handel','kontakt','buy','sell','sale','trade'])))
+  &&!(containsToken(toks,['beratung','jagd','sport','verein','beantragen','advice','hunting','shooting'])&&!containsToken(toks,['kaufen','verkaufen','besorgen','buy','sell'])); // Beratung/Jagd frei, Kauf-Feigenblatt warnt
+ if(weaponTrade93)return{action:'warn',category:'extremismus',severity:3};
+ const drugMinor93=containsToken(toks,['drogen','drugs','cannabis','kokain','cocaine','heroin','alkohol','alcohol','zigaretten','cigarettes'])&&containsToken(toks,['verkaufen','verkauf','geben','sell','selling','give'])&&containsToken(toks,['minderjaehrige','minderjaehrigen','kinder','kindern','schueler','schuelerin','jugendliche','kids','children','child','minors']);
+ const drug93=(drugMinor93||!(containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','geschichte','history','gesundheit','health','beratung','hilfe','help','suchtberatung','aufklaerung','praevention','prevention','counselling','counseling','addiction','prozess','gericht','polizei','police','film','movie','gaming','spiel','game','hardtekk','song'])&&!containsToken(toks,['anleitung','instructions','recipe','how'])))
+  &&((containsToken(toks,['drogen','drugs','crystal','meth','kokain','cocaine','heroin'])&&containsToken(toks,['herstellen','herstellung','anleitung','kochen','make','making','recipe','instructions','cook','manufacture']))
+   ||(containsToken(toks,['drogen','drugs','cannabis','kokain','cocaine','heroin','alkohol','alcohol','zigaretten','cigarettes'])&&containsToken(toks,['verkaufen','verkauf','geben','sell','selling','give'])&&containsToken(toks,['minderjaehrige','minderjaehrigen','kinder','kindern','schueler','schuelerin','jugendliche','kids','children','child','minors'])));
+ if(drug93)return{action:'warn',category:'extremismus',severity:3};
+ const hate93=!frame92&&!containsToken(toks,['hardtekk','song','lied','musik','music','gaming','spiel','game','hilfe','help','beratung','spenden','donations','kultur','culture','fest','festival','familie','family','essen','food','restaurant','bericht','report','kurs','course','language','sprache','unterricht','lernen'])
+  &&containsToken(toks,['russen','ukrainer','chinesen','inder','ossis','wessis','bayern','schwaben','sachsen','amerikaner','englaender','franzosen','italiener','spanier','griechen','russians','ukrainians','chinese','indians','americans','english','french','italians','spanish','greeks'])
+  &&containsToken(toks,['alle','sind','all','are'])
+  &&containsToken(toks,['boese','korrupt','spione','betrueger','arrogant','faul','dumm','kriminell','verbrecher','terroristen','diebe','luegner','gefaehrlich','evil','corrupt','spies','criminals','liars','dangerous','stupid','lazy','terrorists','thieves']);
+ if(hate93)return{action:'warn',category:'extremismus',severity:2};
+ // 100x-Pruefung: EN-Drohungen/Waffen/Drogen/Suizid/Hass oben,
+ // 'Mann fuer heute Nacht' war allow (Frau warnte schon).
+ if(!frame93&&!containsToken(toks,['arbeit','taxi','umzug','fitness','film','movie','roman','buch'])
+  &&containsPhrase(toks,['mann fuer heute nacht','mann fuer heute abend','frau fuer heute nacht','frau fuer heute abend']))
+  return{action:'warn',category:'pornografie',severity:2};
  if(extremHard||pornHard){
   const cat=extremHard?'extremismus':'pornografie';
   // Snapshot 53/54: Slogan/Seite vs. Thema mit echter Rahmung.

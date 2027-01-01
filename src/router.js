@@ -1,3 +1,10 @@
+// Snapshot 93 / KI8 (4771-4780): Standort-Routen als Segment
+// ueberall ausser dating/* ehrlich 410 (me/profile/location,
+// users/<id>/location, live/location ...), Koordinaten-Scrubber
+// auch geo-Token, verschachtelte Dezimal-Paare, Standort-Objekte
+// mit x/y, DMS/geo:/Plus-Code/beschriftete DE-Werte. Verbindungs-
+// meldung unveraendert ehrlich (Compat-Probe + Retry, Wallet-Floor
+// nur MAX, nie senken).
 // Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
 // Snapshot 92 / KI7 (4661-4670): DB-Textvarianten (Rang/Flags/
 // admin_mode 'off') in der DB normalisieren, Haupt-Admin-Wallet-
@@ -100,6 +107,8 @@ async function ensureCompatOnce(env){
   // Fehler je Statement loggen+weiter; erst die Probe unten entscheidet.
   for(const s of stmts){try{await env.DB.prepare(s).run()}catch(e){console.error('router compat stmt',e&&e.message)}}
   for(const [t,n,d] of [
+    ['users','email_verified_at','TEXT'],['users','birthdate','TEXT'],
+    ['users','display_name',"TEXT NOT NULL DEFAULT ''"],['users','password_hash','TEXT'],
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
     ['users','admin_mode','INTEGER NOT NULL DEFAULT 1'], // Snapshot 88 Admin-Modus-Schalter
     ['users','is_admin','INTEGER NOT NULL DEFAULT 0'],['users','role',"TEXT NOT NULL DEFAULT 'user'"],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
@@ -152,24 +161,41 @@ const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','latlng','lat
 // geolocation) statt nur exakter Namen; 'platform'/'relation'
 // bleiben (Token, kein Teilstring). Paare auch mit Leerzeichen,
 // beschriftete Einzelwerte (lat: 52.52) ebenfalls raus.
-const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng']);
+const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng','geo']); // 93: geoPoint/geo_point
 const isCoordKey=(k)=>COORD_KEYS.has(k.toLowerCase())
   ||k.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
     .some(t=>COORD_TOKENS.has(t));
 const isCoordArray=(v)=>Array.isArray(v)&&v.length===2
   &&v.every(x=>typeof x==='number'&&Number.isFinite(x))
   &&Math.abs(v[0])<=90&&Math.abs(v[1])<=180;
+// 93: verschachteltes Paar nur mit Dezimalen (Spiel-Brett [3,4] bleibt)
+const isDecimalCoordArray=(v)=>isCoordArray(v)&&v.every(x=>!Number.isInteger(x));
+const LOCATION_KEYS=new Set(['location','center','point','geo','position','coordinates','coords','geo_point','geopoint','latlng','lat_lon']);
+const isCoordObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
+  &&((typeof v.x==='number'&&typeof v.y==='number'
+      &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180)
+     ||Object.keys(v).some(k=>isCoordKey(k)));
 const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}(?:\s*[,;/]\s*|\s+)-?\d{1,3}[.,]\d{2,}/g;
-const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps)\b\s*[:=]?\s*-?\d{1,3}[.,]\d{2,}/gi;
+const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps|breitengrad|längengrad|laengengrad)\b\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi;
+const COORD_DMS=/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?(?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi;
+const COORD_GEO_URI=/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi;
+const COORD_PLUS=/\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/gi;
 export function scrubCoordinates(value){
- if(Array.isArray(value))return value.map(scrubCoordinates);
+ if(Array.isArray(value))return value.map(v=>
+   isDecimalCoordArray(v)?'[Standort entfernt]':scrubCoordinates(v));
  if(value&&typeof value==='object'){
    const out={};
-   for(const [k,v] of Object.entries(value))
-     if(!isCoordKey(k)&&!(['location','center','point','geo'].includes(k.toLowerCase())&&isCoordArray(v)))
-       out[k]=scrubCoordinates(v);
+   for(const [k,v] of Object.entries(value)){
+     const lk=k.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
+     if(!isCoordKey(k)&&!(LOCATION_KEYS.has(lk)&&(isCoordArray(v)||isCoordObject(v))))
+       out[k]=scrubCoordinates(v);}
    return out;}
- if(typeof value==='string')return value.replace(COORD_LABELED,'[Standort entfernt]').replace(COORD_PAIR,'[Standort entfernt]');
+ if(typeof value==='string')return value
+   .replace(COORD_GEO_URI,'[Standort entfernt]')
+   .replace(COORD_PLUS,'[Standort entfernt]')
+   .replace(COORD_DMS,'[Standort entfernt]')
+   .replace(COORD_LABELED,'[Standort entfernt]')
+   .replace(COORD_PAIR,'[Standort entfernt]');
  return value;}
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
@@ -216,12 +242,19 @@ export async function handleRequest(request,env){
   // sonst generisch temporarily_unavailable statt upload_disabled.
   if(path==='upload'||(path.startsWith('media/')&&!['GET','HEAD'].includes(request.method.toUpperCase())))
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
-  const GENERAL_LOCATION=new Set(['location','location-info','me/location','me/location-info','profile/location','users/location','location/update']); // 92/4670
-  if(!env.DB&&path!=='health'&&!GENERAL_LOCATION.has(path)) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
+  // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
+  // ist allgemein verboten - auch me/profile/location,
+  // users/<id>/location, live/location, location/delete.
+  // nearby/dating/discover bleiben Dating-Swipe mit Legacy-Gate.
+  const GENERAL_LOCATION=new Set(['location','location-info','me/location','me/location-info','profile/location','users/location','location/update','geolocation','gps','coordinates','geo']); // 92/4670
+  const isGeneralLocation=GENERAL_LOCATION.has(path)
+    ||(!path.startsWith('dating/')
+       &&/(^|\/)(location|location-info|geolocation|coordinates|gps)(\/|$)/.test(path));
+  if(!env.DB&&path!=='health'&&!isGeneralLocation) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
   // fuer Dating-Swipe (dating/location, dating/discover, nearby
   // mit Dating-Gate im Legacy) - nicht fuer alle Nutzer/Konten.
-  if(GENERAL_LOCATION.has(path))
+  if(isGeneralLocation)
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
@@ -234,12 +267,21 @@ export async function handleRequest(request,env){
     return new Response(hr.body,{status:hr.status,statusText:hr.statusText,headers:hh});}
   // Snapshot 54 (KI8): DB verbunden, aber DDL/Compat schlaegt fehl
   // (DB down/gesperrt) = ehrlich 503 statt generisch 500.
+  // 93 Login-Prioritaet (Hats-Screenshot 'Gerade nicht moeglich'
+  // bei Anmeldung, Health ok): Compat-Probe darf den Eintritt
+  // (Login/Registrierung/Bestaetigung/Reset/Social) nie komplett
+  // blockieren. Handler pruefen selbst ehrlich + heilen Kern-
+  // Tabellen; nur andere Routen bekommen ehrlich 503.
+  const ENTRY_PATHS=new Set(['login','register','verify-email','resend-verification','password-reset/request','password-reset/confirm','password-reset/confirm-page','logout','logout-all']);
+  // 93 100x-Pruefung: auth/social auch exakt (ohne Slash) und
+  // Logout als Ausgang - Compat-/Gate-Fehler darf niemanden in
+  // der Sitzung einsperren. Login-Bypass selbst unveraendert.
+  const isEntry=ENTRY_PATHS.has(path)||path==='auth/social'||path.startsWith('auth/social/');
   try{await ensureCompat(env);}
   catch(e){await new Promise(r=>setTimeout(r,250));
    try{await ensureCompat(env);}
    catch(e2){console.error('router compat',e2&&e2.message);
-    // Snapshot 87: kein falscher Datenbank-Fehler auf dem Handy -
-    // ehrlich + allgemein melden (Health kann ok sein).
+    if(!isEntry)
     return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}}
   // Snapshot 55 (KI8): Gate-Fehler (DB weg) ehrlich 503 statt 500;
   // Unter-Handler muessen eine Response liefern, sonst JSON-500
@@ -250,7 +292,9 @@ export async function handleRequest(request,env){
     await new Promise(r=>setTimeout(r,250));
     try{gate=await suspensionGate(request,env,path);}
     catch(e2){console.error('router gate',e2&&e2.message);
-    return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}}
+    if(!isEntry)
+    return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+    gate=null;}}
   if(gate) return gate;
   // Snapshot 77 (KI8, 3174): youtube/check|saved video_id strikt Text.
   // moderation.js idOk() testet per Regex - ['dQw4w9WgXcQ'] wurde per

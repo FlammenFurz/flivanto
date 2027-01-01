@@ -1,3 +1,15 @@
+// Snapshot 93 / KI8 (4771-4780): Admin-Modus-Schreibweisen
+// ('off'/'aus'/'no'/'nein'/'0.0') auch hier AUS, Voice-Reports/
+// Audit/Audio nur mit Admin-Modus AN (Mod mit Modus AUS = 404),
+// Audit echt (kein Audio/keine Aktion ohne Audit-Zeile, Report-
+// Kern zentral inkl. Raum-voice_id, Duplikat mit echter ID statt
+// Fake-Erfolg), Voice-only auch CamelCase/Reaktion/Antwort/
+// Weiterleitung/Mentions, Text-Routen-Varianten ehrlich
+// voice_only, Koordinatenpaare ab 2 Dezimalen in Melde-Details
+// redigiert, Raum-Gebannte duerfen Voice weiter melden/blockieren
+// (Sicherheit), Loeschen mit echter Aenderungspruefung, DDL je
+// Statement tolerant + Kern-Probe (kein falscher DB-Fehler bei
+// gesundem Bestand, fehlende Voice-Spalten nachgezogen).
 // Snapshot 92 / KI8 (4671-4680): Voice melden/blockieren in allen
 // drei Kontexten (Raum/Dating/Freunde, POST .../voice/:id/report|
 // block bzw. match-/friend-voice/:id/report|block, block:true im
@@ -377,7 +389,7 @@ function redactCoordinatesText(v) {
     .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
     .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
     .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
-    .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
+    .replace(/-?(?:[0-8]?\d|90)[.,]\d{2,}\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}/g, '[Standort entfernt]') // 93/4775: auch 52.52,13.40
     .replace(/-?\d{1,3}[.,]\d{4,}\s+-?\d{1,3}[.,]\d{4,}/g, '[Standort entfernt]')
     .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
     .replace(/\b\d{1,3}[.,]\d{3,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
@@ -556,7 +568,8 @@ const isMainAdmin = u => !!u && typeof u.username === 'string'
 // Haupt-Admin-Schutz (nie gesperrt) und Wallet bleiben unberührt.
 const adminModeOn = u => !(u && (u.admin_mode === 0 || u.admin_mode === false ||
   (typeof u.admin_mode === 'string' &&
-    ['0', 'false'].includes(u.admin_mode.trim().toLowerCase()))));
+    ['0', '0.0', 'false', 'off', 'aus', 'no', 'nein']
+      .includes(u.admin_mode.trim().toLowerCase())))); // 93/4771 wie app.js
 function effectiveRole(u) {
   if (isMainAdmin(u)) return adminModeOn(u) ? 'superadmin' : 'user';
   // Snapshot 88: Admin aus der Datenbank (role/is_admin), eintragen
@@ -1524,7 +1537,14 @@ async function ensureChatRoomTablesOnce(env) {
        token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL,
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   ];
-  for (const sql of stmts) await env.DB.prepare(sql).run();
+  // 93/4777: Einzelnes DDL (z. B. Unique-Index bei Alt-Duplikaten)
+  // darf nicht die ganze Chat-API als Verbindungsfehler melden,
+  // wenn die DB gesund ist (wie router.js Snapshot 86). Erst die
+  // Kern-Probe unten entscheidet ehrlich ueber 503.
+  for (const sql of stmts) {
+    try { await env.DB.prepare(sql).run(); }
+    catch (e) { console.error('chat-rooms ddl', e && e.message); }
+  }
   // Snapshot-28-Spalten für Bestands-DBs (SQLite kennt kein
   // ADD COLUMN IF NOT EXISTS, daher PRAGMA-Prüfung wie router.js).
   const addColumn = async (table, name, def) => {
@@ -1541,15 +1561,47 @@ async function ensureChatRoomTablesOnce(env) {
     'INTEGER NOT NULL DEFAULT 1').catch(() => {});
   await addColumn('chatroom_voice_messages', 'audio_hash', 'TEXT').catch(() => {});
   await addColumn('chatroom_voice_messages', 'deleted_by', 'INTEGER').catch(() => {});
+  // 93/4777: fehlende Voice-/Report-Spalten auf Alt-DBs nachziehen
+  // (sonst 500 beim Duplikat-Check/Admin statt ehrlich zu laufen).
+  for (const [t, n, d] of [
+    ['dating_voice_messages', 'audio_hash', 'TEXT'],
+    ['friend_voice_messages', 'audio_hash', 'TEXT'],
+    ['voice_reports', 'central_report_id', 'INTEGER'],
+    ['voice_reports', 'resolved_at', 'TEXT'],
+    ['voice_reports', 'resolved_by', 'INTEGER'],
+    ['chat_room_reports', 'resolved_at', 'TEXT'],
+    ['chat_room_reports', 'resolved_by', 'INTEGER'],
+  ]) await addColumn(t, n, d).catch(() => {});
   await addColumn('chat_rooms', 'visibility',
-    "TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private'))");
-  await addColumn('chat_room_reports', 'central_report_id', 'INTEGER');
+    "TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private'))").catch(() => {});
+  await addColumn('chat_room_reports', 'central_report_id', 'INTEGER').catch(() => {});
   // Snapshot 54 (859): Idempotenz-Schlüssel für Raum-Erstellung –
   // Retry nach Timeout erzeugt keinen zweiten Raum.
-  await addColumn('chat_rooms', 'client_room_id', 'TEXT');
+  await addColumn('chat_rooms', 'client_room_id', 'TEXT').catch(() => {});
+  try {
+    await env.DB.prepare(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_client
+         ON chat_rooms(creator_id,client_room_id) WHERE client_room_id IS NOT NULL`).run();
+  } catch (e) { console.error('chat-rooms ddl', e && e.message); }
+  // 93/4777: Kern-Schema wirklich proben - fehlt es, ehrlich 503
+  // (Handler-Fang), statt je Route 500 oder falschem Erfolg.
+  await env.DB.prepare('SELECT 1 AS ok').first();
   await env.DB.prepare(
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_client
-       ON chat_rooms(creator_id,client_room_id) WHERE client_room_id IS NOT NULL`).run();
+    'SELECT id,creator_id,name,visibility FROM chat_rooms LIMIT 0').first();
+  await env.DB.prepare(
+    'SELECT room_id,user_id,role FROM chat_room_members LIMIT 0').first();
+  await env.DB.prepare(
+    'SELECT id,sender_id,mime,data_base64,duration_ms,audio_hash,deleted_at FROM chatroom_voice_messages LIMIT 0').first();
+  await env.DB.prepare(
+    'SELECT id,sender_id,receiver_id,mime,data_base64,duration_ms,audio_hash,deleted_at FROM dating_voice_messages LIMIT 0').first();
+  await env.DB.prepare(
+    'SELECT id,sender_id,receiver_id,mime,data_base64,duration_ms,audio_hash,deleted_at FROM friend_voice_messages LIMIT 0').first();
+  await env.DB.prepare(
+    'SELECT id,reporter_id,reported_user_id,context,voice_id,status,central_report_id FROM voice_reports LIMIT 0').first();
+  await env.DB.prepare(
+    'SELECT id,report_id,actor_id,action FROM voice_report_audit LIMIT 0').first();
+  await env.DB.prepare(
+    'SELECT blocker_id,blocked_id FROM blocks LIMIT 0').first();
 }
 
 // ---------- Rate-Limits (rate_limits-Tabelle, festes Zeitfenster) ----------
@@ -1638,7 +1690,8 @@ const ROOM_SELECT = `
                OR COALESCE(iu.is_main_admin,0) IN (1,'1')
                OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')
              AND COALESCE(iu.admin_mode,1) NOT IN (0,'0')
-             AND lower(trim(CAST(COALESCE(iu.admin_mode,'') AS TEXT)))<>'false'))
+             AND lower(trim(CAST(COALESCE(iu.admin_mode,'') AS TEXT)))
+                   NOT IN ('false','off','aus','no','nein','0.0')))
            AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?)
            AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn2 WHERE bn2.room_id=r.id
                             AND bn2.user_id=iv.invited_by AND iv.invited_by<>r.creator_id)
@@ -2022,8 +2075,17 @@ function voiceOnlyViolation(body) {
     !Array.isArray(body.audio) ? body.audio : {};
   const has = (o, f) => o[f] !== undefined && o[f] !== null &&
     String(o[f]).trim() !== '';
+  // 93/4773: CamelCase-/Titel-/Dateiname-Varianten und
+  // Reaktion/Antwort/Weiterleitung/Mentions wurden still
+  // ignoriert und die Voice als Erfolg gemeldet.
   if (['body', 'text', 'message', 'caption', 'comment', 'content',
-       'transcript', 'transcription', 'subtitle', 'subtitles']
+       'transcript', 'transcription', 'subtitle', 'subtitles',
+       'bodyText', 'messageText', 'captionText', 'commentText',
+       'transcriptText', 'voiceTranscript', 'title', 'description',
+       'filename', 'fileName', 'name', 'reaction', 'emoji',
+       'reply_to', 'replyTo', 'reply_to_id', 'replyToId', 'quote',
+       'quoted_id', 'forwarded_from', 'forwardedFrom', 'forward',
+       'mentions', 'mention', 'hashtags']
         .some(f => has(body, f) || has(nested, f)) ||
       (body.image !== undefined && body.image !== null) ||
       (nested.image !== undefined && nested.image !== null))
@@ -2036,23 +2098,37 @@ function voiceOnlyViolation(body) {
   // speichern (Standort nur grob im Dating, nicht im Chat).
   const kindRaw = body.kind !== undefined ? body.kind
     : body.type !== undefined ? body.type
+    : body.message_type !== undefined ? body.message_type
+    : body.messageType !== undefined ? body.messageType
+    : body.content_type !== undefined ? body.content_type
+    : body.contentType !== undefined ? body.contentType
+    : body.media_type !== undefined ? body.media_type
+    : body.mediaType !== undefined ? body.mediaType
     : nested.kind !== undefined ? nested.kind : nested.type;
   if (kindRaw !== undefined && kindRaw !== null &&
       String(kindRaw).trim().toLowerCase() !== 'voice')
     return fail(400, 'voice_only',
       'Hier geht nur Sprachnachricht. Text/Bild wurde nicht gesendet.');
-  if (['sticker', 'gif', 'file', 'attachment', 'video', 'photo',
-       'location', 'latitude', 'longitude', 'lat', 'lon', 'lng',
-       'coords', 'coordinates', 'place', 'poll', 'link', 'url']
+  if (['sticker', 'sticker_id', 'stickerId', 'gif', 'gif_url', 'gifUrl',
+       'file', 'file_url', 'fileUrl', 'attachment', 'attachments',
+       'video', 'video_url', 'videoUrl', 'photo', 'photo_url',
+       'photoUrl', 'image_url', 'imageUrl', 'images',
+       'location', 'location_name', 'locationName', 'geo', 'gps',
+       'geolocation', 'position', 'latitude', 'longitude', 'lat',
+       'lon', 'lng', 'coords', 'coordinates', 'place', 'poll',
+       'poll_id', 'link', 'url', 'link_url', 'linkUrl']
         .some(f => (body[f] !== undefined && body[f] !== null &&
                     body[f] !== false && body[f] !== '') ||
                    (nested[f] !== undefined && nested[f] !== null &&
                     nested[f] !== false && nested[f] !== '')))
     return fail(400, 'voice_only',
       'Hier geht nur Sprachnachricht. Text/Bild/Standort wurde nicht gesendet.');
-  if (['expires_at', 'expire_at', 'delete_after', 'delete_after_read',
-       'ttl_seconds', 'silent', 'anonymous', 'hide_sender',
-       'hide_read_receipt', 'mark_unread'].some(f =>
+  if (['expires_at', 'expiresAt', 'expire_at', 'delete_after',
+       'deleteAfter', 'delete_after_read', 'deleteAfterRead',
+       'ttl_seconds', 'ttlSeconds', 'self_destruct', 'selfDestruct',
+       'view_once', 'viewOnce', 'silent', 'anonymous', 'hide_sender',
+       'hideSender', 'hide_read_receipt', 'hideReadReceipt',
+       'mark_unread', 'markUnread'].some(f =>
          body[f] !== undefined && body[f] !== null && body[f] !== false))
     return fail(400, 'voice_option_unsupported',
       'Diese Option gibt es bei Sprachnachrichten nicht. Es wurde nichts gesendet.');
@@ -2083,12 +2159,87 @@ async function blockUser(env, meId, targetId) {
   }
   return !!(r.meta && r.meta.changes);
 }
+// 93/4772: Audit ist Pflicht, kein Best-effort - Fehler wird
+// gemeldet (false), Aufrufer liefern dann kein Audio/keinen
+// Fake-Erfolg. Vorher wurde er still geschluckt.
 async function auditVoiceReport(env, reportId, actorId, action, oldS, newS) {
-  await env.DB.prepare(
-    `INSERT INTO voice_report_audit
-       (report_id,actor_id,action,old_status,new_status) VALUES (?,?,?,?,?)`)
-    .bind(reportId, actorId, action, oldS || null, newS || null).run()
-    .catch(() => {});
+  try {
+    const r = await env.DB.prepare(
+      `INSERT INTO voice_report_audit
+         (report_id,actor_id,action,old_status,new_status) VALUES (?,?,?,?,?)`)
+      .bind(reportId, actorId, action, oldS || null, newS || null).run();
+    return !!(r.meta && r.meta.changes);
+  } catch (e) {
+    console.error('voice report audit', e && e.message);
+    return false;
+  }
+}
+const voiceAuditUnavailable = () => fail(503, 'voice_audit_unavailable',
+  'Meldung gerade nicht möglich. Es wurde nichts geändert. Bitte gleich noch einmal versuchen.');
+// Kern fuer alle Voice-Meldungen (Raum/Dating/Freunde inkl.
+// Raum-Report mit voice_id). target bereits berechtigt geprueft.
+async function reportVoiceCore(env, me, target, reason, details, wantBlock) {
+  const r = await env.DB.prepare(
+    `INSERT OR IGNORE INTO voice_reports
+       (reporter_id,reported_user_id,context,voice_id,room_id,match_id,reason,details)
+     VALUES (?,?,?,?,?,?,?,?)`)
+    .bind(me.id, target.senderId, target.context, target.voiceId,
+          target.roomId || null, target.matchId || null, reason, details).run();
+  const inserted = !!(r.meta && r.meta.changes);
+  let reportId = inserted ? r.meta.last_row_id : null;
+  let centralReportId = null;
+  if (!inserted) {
+    const dup = await env.DB.prepare(
+      `SELECT id,central_report_id FROM voice_reports
+        WHERE reporter_id=? AND context=? AND voice_id=?
+          AND status IN ('open','reviewing') LIMIT 1`)
+      .bind(me.id, target.context, target.voiceId).first().catch(() => null);
+    // 93/4779: kein Fake-Erfolg ohne echte Meldung (z. B. Insert
+    // per Constraint ignoriert, aber keine offene Meldung da).
+    if (!dup) return fail(503, 'report_unavailable',
+      'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.');
+    reportId = dup.id;
+    centralReportId = dup.central_report_id || null;
+  }
+  if (inserted) {
+    if (!(await auditVoiceReport(env, reportId, me.id, 'created', null, 'open'))) {
+      // Ohne Audit keine Meldung behaupten: Zeile zuruecknehmen.
+      await env.DB.prepare('DELETE FROM voice_reports WHERE id=?')
+        .bind(reportId).run().catch(() => {});
+      return voiceAuditUnavailable();
+    }
+    try {
+      const cr = await env.DB.prepare(
+        `INSERT INTO reports (reporter_id,reported_id,context,reason,details)
+         VALUES (?,?,?,?,?) RETURNING id`)
+        .bind(me.id, target.senderId,
+              target.context === 'dating' ? 'dating' : 'chat', reason,
+              (`[Sprachnachricht ${target.context} #${target.voiceId}]` +
+               (details ? ' ' + details : '')).slice(0, 1000)).first();
+      centralReportId = cr ? cr.id : null;
+      if (centralReportId)
+        await env.DB.prepare(
+          'UPDATE voice_reports SET central_report_id=? WHERE id=?')
+          .bind(centralReportId, reportId).run().catch(() => {});
+    } catch (e) { centralReportId = null; /* Admin-Queue bleibt echt */ }
+  }
+  let blocked = false;
+  if (wantBlock) {
+    blocked = await blockUser(env, me.id, target.senderId);
+    // Audit nur bei wirklich neuem Block (kein Audit-Spam bei
+    // Wiederholung), dafuer dann Pflicht.
+    if (blocked && !(await auditVoiceReport(env, reportId, me.id,
+        'blocked_sender', null, null)))
+      return json({ ok: false, code: 'voice_audit_unavailable',
+        error: 'Blockiert, aber die Meldung konnte nicht vollständig gespeichert werden.',
+        reported: true, report_id: reportId, blocked_sender: true }, 503);
+  }
+  return json({ ok: true, reported: true, duplicate: !inserted,
+    report_id: reportId, admin_queue: true,
+    central_report_id: centralReportId,
+    blocked_sender: !!wantBlock,
+    block_duplicate: !!wantBlock && !blocked },
+    inserted ? 201 : 200);
 }
 // target: {context, voiceId, senderId, roomId?, matchId?} bereits
 // berechtigt geprueft (Teilnehmer/Mitglied, nicht eigene Voice).
@@ -2109,50 +2260,8 @@ async function reportVoice(env, me, request, target) {
   if (body.block !== undefined && typeof body.block !== 'boolean')
     return fail(400, 'invalid_block', 'block muss true oder false sein.');
   const details = detailsRaw ? redactCoordinatesText(detailsRaw) : null;
-  const r = await env.DB.prepare(
-    `INSERT OR IGNORE INTO voice_reports
-       (reporter_id,reported_user_id,context,voice_id,room_id,match_id,reason,details)
-     VALUES (?,?,?,?,?,?,?,?)`)
-    .bind(me.id, target.senderId, target.context, target.voiceId,
-          target.roomId || null, target.matchId || null, reason, details).run();
-  const inserted = !!(r.meta && r.meta.changes);
-  let reportId = inserted ? r.meta.last_row_id : null;
-  if (!inserted) {
-    const dup = await env.DB.prepare(
-      `SELECT id FROM voice_reports WHERE reporter_id=? AND context=?
-         AND voice_id=? AND status IN ('open','reviewing') LIMIT 1`)
-      .bind(me.id, target.context, target.voiceId).first().catch(() => null);
-    reportId = dup ? dup.id : null;
-  }
-  let centralReportId = null;
-  if (inserted && reportId) {
-    await auditVoiceReport(env, reportId, me.id, 'created', null, 'open');
-    try {
-      const cr = await env.DB.prepare(
-        `INSERT INTO reports (reporter_id,reported_id,context,reason,details)
-         VALUES (?,?,?,?,?) RETURNING id`)
-        .bind(me.id, target.senderId,
-              target.context === 'dating' ? 'dating' : 'chat', reason,
-              (`[Sprachnachricht ${target.context} #${target.voiceId}]` +
-               (details ? ' ' + details : '')).slice(0, 1000)).first();
-      centralReportId = cr ? cr.id : null;
-      if (centralReportId)
-        await env.DB.prepare(
-          'UPDATE voice_reports SET central_report_id=? WHERE id=?')
-          .bind(centralReportId, reportId).run().catch(() => {});
-    } catch (e) { centralReportId = null; /* Admin-Queue bleibt echt */ }
-  }
-  let blocked = false;
-  if (body.block === true) {
-    blocked = await blockUser(env, me.id, target.senderId);
-    if (reportId) await auditVoiceReport(env, reportId, me.id,
-      'blocked_sender', null, null);
-  }
-  return json({ ok: true, reported: true, duplicate: !inserted,
-    report_id: reportId, admin_queue: true,
-    central_report_id: centralReportId,
-    blocked_sender: body.block === true, block_duplicate: body.block === true && !blocked },
-    inserted ? 201 : 200);
+  return reportVoiceCore(env, me, target, reason, details,
+    body.block === true);
 }
 async function blockVoiceSender(env, me, senderId) {
   const rl = await rateLimit(env, me.id, 'block', 20, 60);
@@ -2203,7 +2312,9 @@ export async function handleChatRooms(request, env, path) {
     const notFriend = () => fail(404, 'friend_not_found',
       'Freundschaft nicht gefunden. Sprachnachrichten gehen nur an gegenseitige Freunde.');
     if (method === 'POST' && seg.length === 2 &&
-        ['text', 'message', 'messages', 'image', 'comment', 'comments'].includes(seg[1]))
+        ['text', 'message', 'messages', 'image', 'images', 'comment',
+         'comments', 'sticker', 'gif', 'location', 'poll', 'reaction',
+         'photo', 'video', 'file', 'attachment'].includes(seg[1]))
       return fail(400, 'voice_only',
         'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
     if (method === 'GET' && seg.length === 1 &&
@@ -2485,7 +2596,9 @@ export async function handleChatRooms(request, env, path) {
     const voiceUnavailable = () => fail(503, 'voice_unavailable',
       'Dating-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet.');
     if (method === 'POST' && seg.length === 2 &&
-        ['text', 'message', 'messages', 'image', 'comment', 'comments'].includes(seg[1]))
+        ['text', 'message', 'messages', 'image', 'images', 'comment',
+         'comments', 'sticker', 'gif', 'location', 'poll', 'reaction',
+         'photo', 'video', 'file', 'attachment'].includes(seg[1]))
       return fail(400, 'voice_only',
         'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
     if (method === 'POST' && seg.length === 3 &&
@@ -2667,12 +2780,14 @@ export async function handleChatRooms(request, env, path) {
       if (rl) return rl;
       // Eigene Sprachnachricht echt löschen (Audiodaten weg), auch
       // nach Match-Ende/Dating-Aus.
-      await env.DB.prepare(
+      const upd = await env.DB.prepare(
         `UPDATE dating_voice_messages
             SET deleted_at=CURRENT_TIMESTAMP,data_base64='',byte_size=0
           WHERE id=? AND sender_id=? AND deleted_at IS NULL`)
         .bind(voiceId, me.id).run();
-      return json({ ok: true, deleted_voice_id: voiceId, already_deleted: false });
+      // 93/4779: Race ehrlich als already_deleted melden.
+      return json({ ok: true, deleted_voice_id: voiceId,
+        already_deleted: !(upd.meta && upd.meta.changes) });
     }
     return fail(404, 'not_found', 'Route nicht gefunden');
   }
@@ -2695,12 +2810,13 @@ export async function handleChatRooms(request, env, path) {
         return json({ ok: true, deleted_voice_id: voiceId, already_deleted: true });
       const rl = await rateLimit(env, me.id, 'chatroom_voice_delete', 30, 60);
       if (rl) return rl;
-      await env.DB.prepare(
+      const upd = await env.DB.prepare(
         `UPDATE chatroom_voice_messages
             SET deleted_at=CURRENT_TIMESTAMP,deleted_by=?,data_base64='',byte_size=0
           WHERE id=? AND sender_id=? AND deleted_at IS NULL`)
         .bind(me.id, voiceId, me.id).run();
-      return json({ ok: true, deleted_voice_id: voiceId, already_deleted: false });
+      return json({ ok: true, deleted_voice_id: voiceId,
+        already_deleted: !(upd.meta && upd.meta.changes) });
     }
     if (method === 'POST' && seg.length === 3 &&
         ['report', 'block'].includes(seg[2])) {
@@ -2716,9 +2832,9 @@ export async function handleChatRooms(request, env, path) {
         creator_id: row.creator_id, visibility: row.visibility }, membership);
       if (!membership && !power.isGlobalMod)
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
-      if (row.creator_id !== me.id && !power.isGlobalMod &&
-          await isRoomBanned(env, row.room_id, me.id))
-        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      // 93/4778: Raum-Bann schliesst Lesen/Senden/Audio, aber
+      // Melden/Blockieren bleibt fuer Mitglieder moeglich
+      // (Sicherheit, wie Freunde/Dating nach Block/Unmatch).
       return seg[2] === 'block'
         ? blockVoiceSender(env, me, row.sender_id)
         : reportVoice(env, me, request,
@@ -2819,7 +2935,8 @@ export async function handleChatRooms(request, env, path) {
               OR COALESCE(iu.is_main_admin,0) IN (1,'1')
               OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')
             AND COALESCE(iu.admin_mode,1) NOT IN (0,'0')
-            AND lower(trim(CAST(COALESCE(iu.admin_mode,'') AS TEXT)))<>'false'))
+            AND lower(trim(CAST(COALESCE(iu.admin_mode,'') AS TEXT)))
+                  NOT IN ('false','off','aus','no','nein','0.0')))
           AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn2
                            WHERE bn2.room_id=iv.room_id
                              AND bn2.user_id=iv.invited_by
@@ -2996,7 +3113,11 @@ export async function handleChatRooms(request, env, path) {
 
   // ----- Admin: Voice-Meldungen + Audit (92/4672) -----
   if (seg[0] === 'admin' && seg[1] === 'voice-reports') {
-    if (roleRank(effectiveRole(me)) < roleRank('moderator'))
+    // 93/4771: Liste/Aktion/Audio/Audit nur mit Admin-Modus AN -
+    // auch ein reiner Moderator mit Modus AUS sieht hier nichts
+    // (404, Admin bleibt unkenntlich).
+    if (roleRank(effectiveRole(me)) < roleRank('moderator') ||
+        !adminModeOn(me))
       return fail(404, 'not_found', 'Route nicht gefunden');
     if (method === 'GET' && seg.length === 2) {
       const status = ['open', 'reviewing', 'actioned', 'dismissed']
@@ -3060,8 +3181,10 @@ export async function handleChatRooms(request, env, path) {
         data_base64: row.data_base64, duration_ms: row.duration_ms });
       if (recheck.error || recheck.audio.byte_size !== row.byte_size)
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
-      await auditVoiceReport(env, reportId, me.id, 'audio_access',
-        report.status, report.status);
+      // 93/4772: kein Audio ohne Audit-Zeile.
+      if (!(await auditVoiceReport(env, reportId, me.id, 'audio_access',
+          report.status, report.status)))
+        return voiceAuditUnavailable();
       const bin = atob(row.data_base64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -3096,18 +3219,42 @@ export async function handleChatRooms(request, env, path) {
       }
       const rl = await rateLimit(env, me.id, 'admin_report_action', 30, 60);
       if (rl) return rl;
-      await env.DB.prepare(
-        `UPDATE voice_reports SET status=?,resolved_by=?,
-           resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
-          WHERE id=?`).bind(newStatus, me.id, newStatus, reportId).run();
+      // 93/4772: Status + Audit atomar (batch) und Aenderung echt
+      // geprueft - keine Aktion ohne Audit, kein Fake-Erfolg,
+      // wenn die Meldung zwischendurch weg/geaendert ist.
+      let batchRes;
+      try {
+        batchRes = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE voice_reports SET status=?,resolved_by=?,
+               resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
+              WHERE id=? AND status=?`)
+            .bind(newStatus, me.id, newStatus, reportId, report.status),
+          env.DB.prepare(
+            `INSERT INTO voice_report_audit
+               (report_id,actor_id,action,old_status,new_status)
+             VALUES (?,?,?,?,?)`)
+            .bind(reportId, me.id, action, report.status, newStatus),
+        ]);
+      } catch (e) {
+        console.error('voice report action', e && e.message);
+        return voiceAuditUnavailable();
+      }
+      if (!(batchRes[0] && batchRes[0].meta && batchRes[0].meta.changes)) {
+        // Audit-Zeile zuruecknehmen, Stand ehrlich melden.
+        await env.DB.prepare(
+          `DELETE FROM voice_report_audit WHERE id=?`)
+          .bind(batchRes[1] && batchRes[1].meta
+            ? batchRes[1].meta.last_row_id : null).run().catch(() => {});
+        return fail(409, 'report_changed',
+          'Diese Meldung wurde gerade geändert. Bitte Liste aktualisieren.');
+      }
       if (report.central_report_id)
         await env.DB.prepare(
           `UPDATE reports SET status=?,resolved_by=?,
              resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
             WHERE id=?`).bind(newStatus, me.id, newStatus,
             report.central_report_id).run().catch(() => {});
-      await auditVoiceReport(env, reportId, me.id, action,
-        report.status, newStatus);
       return json({ ok: true, report_id: reportId, status: newStatus });
     }
     return fail(404, 'not_found', 'Route nicht gefunden');
@@ -3384,7 +3531,9 @@ export async function handleChatRooms(request, env, path) {
       'Zwischen dir und dem Ersteller besteht eine Blockierung. Dieser private Raum ist für dich geschlossen.');
 
   if (method === 'POST' && seg.length === 2 &&
-      ['comments', 'comment', 'text'].includes(action))
+      ['comments', 'comment', 'text', 'message', 'image', 'images',
+       'sticker', 'gif', 'location', 'poll', 'reaction', 'photo',
+       'video', 'file', 'attachment'].includes(action))
     return fail(400, 'voice_only',
       'Hier geht nur Sprachnachricht. Text/Kommentar wurde nicht gesendet.');
 
@@ -4334,34 +4483,21 @@ export async function handleChatRooms(request, env, path) {
     if (body.voice_id !== undefined && body.voice_id !== null) {
       const voiceId = posInt(body.voice_id);
       if (!voiceId) return fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.');
+      if (body.block !== undefined && typeof body.block !== 'boolean')
+        return fail(400, 'invalid_block', 'block muss true oder false sein.');
       const vrow = await env.DB.prepare(
         `SELECT sender_id FROM chatroom_voice_messages
           WHERE id=? AND room_id=? AND deleted_at IS NULL`)
         .bind(voiceId, roomId).first();
       if (!vrow || vrow.sender_id === me.id)
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
-      // reportVoice liest Body/Rate-Limit selbst - hier schon
-      // verbraucht; daher direkt ueber denselben Kern ohne Re-Read:
-      const details2 = details ? redactCoordinatesText(details) : null;
-      const rr = await env.DB.prepare(
-        `INSERT OR IGNORE INTO voice_reports
-           (reporter_id,reported_user_id,context,voice_id,room_id,reason,details)
-         VALUES (?,?, 'room', ?,?,?,?)`)
-        .bind(me.id, vrow.sender_id, voiceId, roomId, reason, details2).run();
-      const ins = !!(rr.meta && rr.meta.changes);
-      if (ins) await auditVoiceReport(env, rr.meta.last_row_id, me.id,
-        'created', null, 'open');
-      let blockedSender = false;
-      if (body.block === true) {
-        blockedSender = await blockUser(env, me.id, vrow.sender_id);
-        if (ins) await auditVoiceReport(env, rr.meta.last_row_id, me.id,
-          'blocked_sender', null, null);
-      }
-      return json({ ok: true, reported: true, duplicate: !ins,
-        report_id: ins ? rr.meta.last_row_id : null, admin_queue: true,
-        blocked_sender: body.block === true,
-        block_duplicate: body.block === true && !blockedSender },
-        ins ? 201 : 200);
+      // 93/4772: derselbe Kern wie voice/:id/report (Audit Pflicht,
+      // Duplikat mit echter ID, Zentral-Spiegel, Block-Audit).
+      // Rate-Limit oben schon verbraucht, Body schon gelesen.
+      return reportVoiceCore(env, me,
+        { context: 'room', voiceId, senderId: vrow.sender_id, roomId },
+        reason, details ? redactCoordinatesText(details) : null,
+        body.block === true);
     }
     let messageId = null, reportedId = null;
     if (body.message_id !== undefined && body.message_id !== null) {
@@ -4396,11 +4532,13 @@ export async function handleChatRooms(request, env, path) {
     }
     // INSERT OR IGNORE + Dedupe-Index: offene Doppelmeldung wird
     // nicht vervielfacht, Antwort bleibt ehrlich (duplicate-Flag).
+    // 93/4775: Koordinaten auch hier nie speichern/weitergeben.
+    const safeDetails = details ? redactCoordinatesText(details) : null;
     const r = await env.DB.prepare(
       `INSERT OR IGNORE INTO chat_room_reports
          (reporter_id,room_id,reported_user_id,message_id,reason,details)
        VALUES (?,?,?,?,?,?)`)
-      .bind(me.id, roomId, reportedId, messageId, reason, details).run();
+      .bind(me.id, roomId, reportedId, messageId, reason, safeDetails).run();
     const inserted = !!(r.meta && r.meta.changes);
     let centralReportId = null;
     if (inserted && reportedId !== null) {
@@ -4413,8 +4551,8 @@ export async function handleChatRooms(request, env, path) {
       // stehen in chat-rooms/admin/reports für Mod/Admin bereit.
       const roomRow = room;
       const centralDetails =
-        `[Chatraum #${roomId} „${roomRow.name}“${messageId ? `, Nachricht #${messageId}` : ''}]` +
-        (details ? ' ' + details : '');
+        `[Chatraum #${roomId} „${redactCoordinatesText(roomRow.name || '')}“${messageId ? `, Nachricht #${messageId}` : ''}]` +
+        (safeDetails ? ' ' + safeDetails : '');
       try {
         const cr = await env.DB.prepare(
           `INSERT INTO reports (reporter_id,reported_id,context,reason,details)
@@ -4438,8 +4576,23 @@ export async function handleChatRooms(request, env, path) {
         centralReportId = null;
       }
     }
+    let reportId = inserted ? r.meta.last_row_id : null;
+    if (!inserted) {
+      const dup = await env.DB.prepare(
+        `SELECT id,central_report_id FROM chat_room_reports
+          WHERE reporter_id=? AND room_id=?
+            AND COALESCE(reported_user_id,0)=COALESCE(?,0)
+            AND COALESCE(message_id,0)=COALESCE(?,0)
+            AND status IN ('open','reviewing') LIMIT 1`)
+        .bind(me.id, roomId, reportedId, messageId).first()
+        .catch(() => null);
+      if (!dup) return fail(503, 'report_unavailable',
+        'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.');
+      reportId = dup.id;
+      centralReportId = dup.central_report_id || null;
+    }
     return json({ ok: true, reported: true, duplicate: !inserted,
-                  report_id: inserted ? r.meta.last_row_id : null,
+                  report_id: reportId,
                   admin_queue: true,
                   central_report_id: centralReportId }, inserted ? 201 : 200);
   }

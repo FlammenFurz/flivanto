@@ -36,6 +36,23 @@
 // Vierer-Fenster als das des gelegten Steins (Animation flackerte
 // beim Pollen). Gueltige gespeicherte Linien bleiben jetzt stehen.
 //
+// Snapshot 93 (KI4, Aufgaben 4731-4740): Spiele-Chat-Voice
+// Altbestand-Tabelle ohne client_msg_id & Co. liess jeden
+// Request mit 503 sterben (Unique-Index vor dem ALTER TABLE),
+// Listen-Pagination hing an ausgeblendeten (gesperrten)
+// Absendern fest (leere Seite + has_more, neuere Nachrichten
+// unerreichbar), unbekannte/doppelte Query-Parameter wurden
+// still ignoriert, Ogg-Vorbis-Kommentare (freier Text/GPS)
+// und Video-Spuren in WebM/MP4 gingen als "Voice" durch.
+// Engine: Zug-Ergebnisse teilten winning_line/last_reveal/
+// Quiz-results Referenzen mit dem Zustand, Bot-Platz-
+// Uebernahme akzeptierte user_id 0/-1/1.5/NaN und Namen mit
+// Steuer-/Bidi-Zeichen, runBots ignorierte eine kaputte
+// Kappe ('1'/true) und zog bis 60 statt gar nicht.
+// Aktionen-Vertrag (angebotene Aktion = spielbar), Mensch-
+// Safe/Start-Stapel/Capture-Vertrag und Wuerfeln erst nach
+// Zugende erneut durchsimuliert ohne Befund.
+//
 // Snapshot 92 (KI4, Aufgaben 4631-4640): Zug-Bodies ehrlich
 // validiert (validateMoveBody): ignorierte Override-Felder
 // (Wuerfel/Punkte/Sieger/Richtigkeit/fremder Sitz), wider-
@@ -681,25 +698,57 @@ function repairShuffle(list, material) {
   }
   return out;
 }
+// Snapshot 93 (KI4): Namen ohne Steuer-/Bidi-/Zero-Width-
+// Zeichen (Anzeige-Spoofing ueber Altbestand/Uebernahme, wie
+// gvSafeDisplayName bei Voice), user_id nur echte positive
+// IDs (0/-1/1.5/NaN/Infinity wurden sonst ein Mensch-Sitz
+// ohne gueltige ID, NaN wurde per JSON zu null).
+const cleanPlayerName = (v, max = 80) => {
+  if (typeof v !== 'string') return null;
+  const out = [...v.replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
+  return out || null;
+};
+const validUserId = (v) => {
+  if (typeof v === 'number')
+    return Number.isSafeInteger(v) && v >= 1 ? v : null;
+  if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v.trim())) {
+    const n = Number(v.trim());
+    return Number.isSafeInteger(n) ? v.trim() : null;
+  }
+  return null;
+};
+const cleanSeatId = (v) => {
+  if (typeof v === 'string' && v.trim() !== '') return v.slice(0, 128);
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v).slice(0, 128);
+  return null;
+};
 export function gamePlayer(u, i) {
   // Snapshot 70 (KI4): kaputte Eingabe wirft nicht und erzeugt nie
   // den Sitz 'undefined'/'null' (Zuschauer-Sitz-Kollision); Bots
   // ohne Namen heissen Bot Tim/Lisa/... in Sitz-Reihenfolge.
-  const src = u && typeof u === 'object' ? u : {};
   const idx = Number.isInteger(i) && i >= 0 ? i : 0;
-  const name = (v) => (typeof v === 'string' && v.trim() ? v.slice(0, 80) : null);
-  const seat = (src.seat != null && String(src.seat).trim() !== ''
-    ? String(src.seat)
-    : (src.id != null && String(src.id).trim() !== '' ? String(src.id) : `seat-${idx}`)).slice(0, 128); // Snapshot 80: keine MB-Sitz-IDs
-  return { seat,
-    // Snapshot 72 (KI4): Bot ist nie ein Mensch (user_id/username null).
-    user_id: src.is_ai ? null : ('user_id' in src
-      ? (typeof src.user_id === 'number' ? src.user_id : typeof src.user_id === 'string' ? src.user_id.slice(0, 128) : null)
-      : (typeof src.id === 'number' ? src.id : typeof src.id === 'string' ? src.id.slice(0, 128) : null)),
-    username: src.is_ai ? null : name(src.username),
-    display_name: name(src.display_name) || name(src.name)
-      || (src.is_ai ? BOT_NAMES[0] : name(src.username) || 'Spieler'), // Snapshot 78: erster Bot = Bot Tim, normalizeState vergibt Lisa/... an weitere
-    is_ai: !!src.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
+  let src = {};
+  try { src = u && typeof u === 'object' ? u : {}; } catch { src = {}; }
+  try {
+    const userId = src.is_ai ? null
+      : validUserId('user_id' in src ? src.user_id : src.id);
+    const seat = cleanSeatId(src.seat)
+      || (userId != null ? String(userId) : `seat-${idx}`);
+    return { seat,
+      // Snapshot 72 (KI4): Bot ist nie ein Mensch (user_id/username null).
+      user_id: userId,
+      username: src.is_ai ? null : cleanPlayerName(src.username),
+      display_name: cleanPlayerName(src.display_name)
+        || cleanPlayerName(src.name)
+        || (src.is_ai ? BOT_NAMES[0]
+          : cleanPlayerName(src.username) || 'Spieler'), // Snapshot 78: erster Bot = Bot Tim, normalizeState vergibt Lisa/... an weitere
+      is_ai: !!src.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
+  } catch { // werfende Getter (Snapshot 83): ehrlicher Leer-Sitz
+    return { seat: `seat-${idx}`, user_id: null, username: null,
+      display_name: 'Spieler', is_ai: false,
+      color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
+  }
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
 // Snapshot 69 (KI4): Kein Sitz (null/undefined/'') ist NIE ein Spieler -
@@ -1773,7 +1822,9 @@ function dominoFinish(st, winner, awards, blocked) {
     .reduce((sum, p) => sum + st.hand_points[p.seat], 0);
   st.winner_seat = winner.seat; st.draw = false; st.tied_seats = [];
   st.scores[winner.seat] = Number(st.scores[winner.seat] || 0) + points;
-  awards.push([winner.seat, points, true]);
+  // Snapshot 93 (KI4): Kein 0-Punkte-Award (Gegner nur mit
+  // 0-0-Reststein) - Awards sind immer positiv.
+  if (points > 0) awards.push([winner.seat, points, true]);
   dominoSync(st);
   st.message = blocked
     ? `🏆 Blockiert – ${playerName(winner)} gewinnt Domino mit den wenigsten Restpunkten (${st.hand_points[winner.seat]}) und bekommt ${points} Punkte!`
@@ -2285,7 +2336,7 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
         moves.push({ seat: null, name: null, action: 'reveal',
           round: st.round, correct_index: st.last_reveal?.correct_index ?? null,
           correct_answer: st.last_reveal?.correct_answer ?? null,
-          results: st.last_reveal?.results || [] });
+          results: (st.last_reveal?.results || []).map((r) => ({ ...r })) }); // Snapshot 93: Kopie
         changed = true;
         break;
       }
@@ -2340,7 +2391,7 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
       moves.push({ seat: null, name: null, action: 'reveal',
         round: reveal.round, correct_index: reveal.correct_index,
         correct_answer: reveal.correct_answer,
-        results: reveal.results });
+        results: reveal.results.map((r) => ({ ...r })) }); // Snapshot 93: Kopie
       changed = true;
       if (st.game_over) break;
       continue; // Aufloesung: mit Menschen warten, ohne weiter
@@ -2367,7 +2418,7 @@ function quizSanitizeReveal(raw, seats) {
         && r.choice >= 0 && r.choice < QUIZ.options;
       const correct = answered && r.choice === raw.correct_index;
       return { seat: String(r.seat),
-        name: typeof r.name === 'string' ? r.name.slice(0, 80) : null,
+        name: cleanPlayerName(r.name), // Snapshot 93: kein Bidi/Steuerzeichen
         is_ai: !!r.is_ai, answered,
         choice: answered ? r.choice : null,
         correct,
@@ -2769,24 +2820,27 @@ function normalizeStateInner(st) {
       return { seat: `seat-${i}`, user_id: null, username: null,
         display_name: null, is_ai: false, left: true };
     }
-    const name = (v) => (typeof v === 'string' && v ? v.slice(0, 80) : null);
+    // Snapshot 93 (KI4): Namen/IDs wie gamePlayer bereinigen
+    // (Steuer-/Bidi-Zeichen raus, user_id nur positiv-ganzzahlig,
+    // Sitz-Objekte werden nicht mehr '[object Object]').
+    const userId = p.is_ai ? null : validUserId(p.user_id);
     const clean = {
-      seat: (p.seat == null || String(p.seat).trim() === ''
-        ? String(!p.is_ai && p.user_id != null && String(p.user_id).trim() !== '' ? p.user_id : `seat-${i}`)
-        : String(p.seat)).slice(0, 128), // Snapshot 80: keine MB-Sitz-IDs in jeder View
+      seat: cleanSeatId(p.seat)
+        || (userId != null ? String(userId) : `seat-${i}`),
       // Snapshot 73 (KI4): Bot ist nie ein Mensch - auch Altbestand
       // mit user_id/username am KI-Sitz wird hier ehrlich genullt
       // (gamePlayer tat das schon, normalizeState nicht).
-      user_id: p.is_ai ? null
-        : (typeof p.user_id === 'number' ? p.user_id
-          : typeof p.user_id === 'string' ? p.user_id.slice(0, 128) : null),
-      username: p.is_ai ? null : name(p.username),
-      display_name: name(p.display_name) || name(p.name), // Snapshot 78: Bot-Name unten nach Bot-Reihenfolge (Tim/Lisa), nicht Sitz-Index
+      user_id: userId,
+      username: p.is_ai ? null : cleanPlayerName(p.username),
+      display_name: cleanPlayerName(p.display_name)
+        || cleanPlayerName(p.name), // Snapshot 78: Bot-Name unten nach Bot-Reihenfolge (Tim/Lisa), nicht Sitz-Index
       is_ai: !!p.is_ai,
     };
     if (p.left) clean.left = true;
-    if (typeof p.color === 'string' && p.color) clean.color = p.color.slice(0, 20);
-    if (typeof p.symbol === 'string' && p.symbol) clean.symbol = p.symbol.slice(0, 4);
+    const color = cleanPlayerName(p.color, 20);
+    if (color) clean.color = color;
+    const symbol = cleanPlayerName(p.symbol, 4);
+    if (symbol) clean.symbol = symbol;
     return clean;
   });
   const seenSeats = new Set();
@@ -2841,7 +2895,11 @@ function normalizeStateInner(st) {
   // darf View/gamePlay nicht werfen lassen (Spread auf Objekt).
   st.tied_seats = Array.isArray(st.tied_seats)
     ? [...new Set(st.tied_seats.filter((x) => typeof x === 'string'))].slice(0, 64) : []; // Snapshot 80: keine Duplikat-Flut
-  st.message = typeof st.message === 'string' ? st.message.slice(0, 500) : '';
+  // Snapshot 93 (KI4): Meldung ohne Steuer-/Bidi-Zeichen
+  // (Altbestand konnte damit die Anzeige umdrehen/spoofen).
+  st.message = typeof st.message === 'string'
+    ? st.message.replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, ' ')
+      .slice(0, 500) : '';
   st.disabled = !isActive(st);
   // Snapshot 71 (KI4): Lobby/Warteraum erkennen und erhalten.
   // Vorher erfand die Bereinigung unten Brett/Figuren/Block und
@@ -4031,7 +4089,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
         points: myResult.points, score: myResult.score,
         correct_index: st.last_reveal.correct_index,
         correct_answer: st.last_reveal.correct_answer,
-        last_reveal: st.last_reveal } : {}),
+        last_reveal: JSON.parse(JSON.stringify(st.last_reveal)) } : {}), // Snapshot 93: Kopie
       ...(out.moves.length ? { moves: out.moves } : {}),
       ...(st.game_over ? { status: 'ended', winner_seat: st.winner_seat,
         draw: !!st.draw, tied_seats: [...(st.tied_seats || [])] } : {}) };
@@ -4337,7 +4395,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
             .reduce((a, c) => a + mauCardValue(c), 0), 0);
         st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
         st.scores[me.seat] = Number(st.scores[me.seat] || 0) + points;
-        awards.push([me.seat, points, true]);
+        if (points > 0) awards.push([me.seat, points, true]); // Snapshot 93: kein 0-Award
         st.game_over = true; st.pending_draw = 0;
         mauSync(st);
         st.message = `🏆 ${playerName(me)} legt ${mauCardLabel(card)} und gewinnt Mau-Mau mit ${points} Punkten!`;
@@ -4567,7 +4625,8 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       st.game_over = true; st.phase = 'ended'; st.legal_cells = [];
       st.message = `🏆 ${playerName(me)} gewinnt Tic-Tac-Toe!`;
       return { ok: true, status: 'ended', seat: me.seat, row, column, cell: row * TTT.size + column,
-        symbol, points: 15, winner_seat: me.seat, winning_line: line };
+        symbol, points: 15, winner_seat: me.seat,
+        winning_line: line.map((c) => ({ ...c })) }; // Snapshot 93: Kopie, keine Zustands-Referenz
     }
     if (st.move_count >= TTT.size * TTT.size) { // volles Brett: Unentschieden
       st.winner_seat = null; st.winning_line = null; st.draw = true;
@@ -4615,7 +4674,8 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       awards.push([me.seat, 25, true]);
       st.game_over = true; st.phase = 'ended'; st.legal_columns = [];
       st.message = `🏆 ${playerName(me)} gewinnt Vier gewinnt!`;
-      return { ok: true, status: 'ended', seat: me.seat, column, row, points: 25, winner_seat: me.seat, winning_line: line };
+      return { ok: true, status: 'ended', seat: me.seat, column, row, points: 25, winner_seat: me.seat,
+        winning_line: line.map((c) => ({ ...c })) }; // Snapshot 93: Kopie, keine Zustands-Referenz
     }
     if (st.move_count >= VIER.rows * VIER.cols) { // volles Brett: Unentschieden
       st.winner_seat = null; st.winning_line = null; st.draw = true;
@@ -5789,8 +5849,13 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
   // Snapshot 70 (KI4): Kappe vor dem Quiz-Zweig - maxMoves=0
   // darf auch im Quiz nichts bewegen (vorher lief die ganze
   // Bot-Partie trotz Kappe 0 durch).
-  const cap = Number.isFinite(maxMoves)
-    ? Math.max(0, Math.min(500, Math.floor(maxMoves))) : 60;
+  // Snapshot 93 (KI4): Kaputte Kappe ('1'/true/null/NaN) wurde
+  // still zu 60 - Bots zogen weit ueber die verlangte Kappe.
+  // Wie quizAdvance-Budget: nur echte Zahl zaehlt, Infinity
+  // wird hart auf 500 gekappt (Snapshot 69), sonst 0 Zuege.
+  const cap = maxMoves === Infinity ? 500
+    : (Number.isFinite(maxMoves)
+      ? Math.max(0, Math.min(500, Math.floor(maxMoves))) : 0);
   if (cap === 0) return { moves, awards, status: null };
   if (st.phase === 'waiting' || st.phase === 'lobby') {
     return { moves, awards, status: null }; // Snapshot 71: Lobby bleibt Lobby
@@ -5849,10 +5914,18 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
 export function takeoverSeat(st, seat, user) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   // Snapshot 68 (KI4): ohne gueltigen User nichts mutieren
-  // (vorher warf user.id erst NACH is_ai=false).
-  if (!user || typeof user !== 'object'
-    || (typeof user.id !== 'number' && typeof user.id !== 'string')
-    || String(user.id).trim() === '') return null;
+  // (vorher warf user.id erst NACH is_ai=false). Snapshot 93:
+  // ID nur positiv-ganzzahlig (0/-1/1.5/NaN/Infinity/Riesen-
+  // String erzeugten einen Mensch-Sitz ohne gueltige ID),
+  // werfende Getter mutieren nichts und werfen nicht.
+  let userId = null, username = null, displayName = null;
+  try {
+    if (!user || typeof user !== 'object') return null;
+    userId = validUserId(user.id);
+    username = cleanPlayerName(user.username);
+    displayName = cleanPlayerName(user.display_name);
+  } catch { return null; }
+  if (userId == null) return null;
   if (!isActive(st) || st.game_over) return null;
   const target = seatKey(seat)
     ? st.players.find((x) => x.seat === seatKey(seat))
@@ -5860,15 +5933,13 @@ export function takeoverSeat(st, seat, user) {
   if (!target || !target.is_ai || target.left) return null;
   // Snapshot 69 (KI4): user_id 5 und '5' sind derselbe Mensch.
   if (st.players.some((x) => !x.is_ai && x.user_id != null
-    && String(x.user_id) === String(user.id))) return null;
+    && String(x.user_id) === String(userId))) return null;
   const replaced = target.display_name;
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = false;
-  target.user_id = user.id;
-  // Snapshot 70: Namen nur als saubere Strings (kein [object Object]).
-  const cleanName = (v) => (typeof v === 'string' && v.trim() ? v.slice(0, 80) : null);
-  target.username = cleanName(user.username);
-  target.display_name = cleanName(user.display_name) || target.username || 'Spieler';
+  target.user_id = userId;
+  target.username = username;
+  target.display_name = displayName || target.username || 'Spieler';
   delete target.left;
   if (isLudo(st) || isKniffel(st)) normalizeLastRolls(st); // Wuerfel-Name = neuer Spieler
   st.message = `${target.display_name} hat den Platz von ${replaced} übernommen`;
@@ -6040,8 +6111,19 @@ export function validateGameVoiceAudio(audio) {
     magicOk = b(0) === 0x1a && b(1) === 0x45 && b(2) === 0xdf && b(3) === 0xa3
       && bin.slice(0, 64).includes('webm');
     hasMetadata = bin.includes('\x12T\xc3g'); // WebM-Tags (GPS/Text)
+    // Snapshot 93 (KI4): Video-Spur ist keine Sprachnachricht
+    // (CodecID steht im Kopfbereich, A_OPUS ist der echte Fall).
+    if (['V_VP8', 'V_VP9', 'V_AV1', 'V_MPEG4'].some(
+      (c) => bin.slice(0, 8192).includes(c))) magicOk = false;
   } else if (mime === 'audio/ogg') {
-    magicOk = bin.slice(0, 4) === 'OggS';
+    // Snapshot 93 (KI4): Nur Ogg-Opus (MediaRecorder). Vorbis
+    // brachte einen freien Kommentar-Header (Text/GPS) mit,
+    // Theora/FLAC sind gar keine Voice-Aufnahme der App.
+    magicOk = bin.slice(0, 4) === 'OggS'
+      && bin.slice(0, 128).includes('OpusHead')
+      && !bin.slice(0, 256).includes('\x03vorbis')
+      && !bin.slice(0, 256).includes('\x80theora')
+      && !bin.slice(0, 256).includes('fLaC');
     const ti = bin.indexOf('OpusTags'); // Kommentare = freier Text/GPS
     if (ti !== -1) {
       const u32 = (i) => (b(i) | (b(i + 1) << 8) | (b(i + 2) << 16)
@@ -6055,6 +6137,10 @@ export function validateGameVoiceAudio(audio) {
   } else { // audio/mp4 (Safari MediaRecorder)
     magicOk = bin.slice(4, 8) === 'ftyp';
     hasMetadata = bin.includes('\xa9xyz') || bin.includes('loci');
+    // Snapshot 93 (KI4): Video-Spur (avc1/hvc1/mp4v/vide-
+    // Handler) ist keine Sprachnachricht; Safari-Audio ist mp4a.
+    if (['avc1', 'hvc1', 'hev1', 'mp4v', 'vide'].some(
+      (c) => bin.includes(c))) magicOk = false;
     let off = 0; // nur bekannte Top-Level-Boxen, kein Polyglot-Anhang
     while (off + 8 <= bin.length) {
       const size = ((b(off) << 24) | (b(off + 1) << 16)
@@ -6083,7 +6169,7 @@ async function gvEnsureTables(env) {
   if (st?.ready) return;
   if (st?.promise) return st.promise;
   const promise = (async () => {
-    const stmts = [
+    await env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS game_voice_messages (
          id INTEGER PRIMARY KEY AUTOINCREMENT,
          room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,
@@ -6094,7 +6180,29 @@ async function gvEnsureTables(env) {
          duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
          client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
          audio_hash TEXT, deleted_at TEXT,
-         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+    // Altbestand: fehlende Spalten ergaenzen statt jeden Request
+    // zu brechen (SQLite kennt kein ADD COLUMN IF NOT EXISTS).
+    // Snapshot 93 (KI4): ERST die Spalten, DANN die Indizes -
+    // vorher scheiterte der Unique-Index auf client_msg_id bei
+    // einer Alt-Tabelle ohne diese Spalte und jeder Voice-
+    // Request endete fuer immer mit 503, bevor das ALTER lief.
+    const cols = await env.DB.prepare('PRAGMA table_info(game_voice_messages)').all();
+    const have = new Set((cols.results || []).map((c) => c.name));
+    for (const [name, def] of [
+        ['room_id', 'INTEGER NOT NULL DEFAULT 0'],
+        ['sender_id', 'INTEGER NOT NULL DEFAULT 0'],
+        ['mime', "TEXT NOT NULL DEFAULT 'audio/webm'"],
+        ['data_base64', "TEXT NOT NULL DEFAULT ''"],
+        ['byte_size', 'INTEGER NOT NULL DEFAULT 0'],
+        ['duration_ms', 'INTEGER NOT NULL DEFAULT 500'],
+        ['client_msg_id', 'TEXT'], ['audio_hash', 'TEXT'],
+        ['deleted_at', 'TEXT'],
+        ['created_at', "TEXT NOT NULL DEFAULT ''"]]) {
+      if (!have.has(name))
+        await env.DB.prepare(`ALTER TABLE game_voice_messages ADD COLUMN ${name} ${def}`).run();
+    }
+    const stmts = [
       `CREATE INDEX IF NOT EXISTS idx_game_voice_room
          ON game_voice_messages(room_id,id)`,
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_voice_client
@@ -6110,15 +6218,6 @@ async function gvEnsureTables(env) {
          count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket,window_start))`,
     ];
     for (const sql of stmts) await env.DB.prepare(sql).run();
-    // Altbestand: fehlende Spalten ergaenzen statt jeden Request
-    // zu brechen (SQLite kennt kein ADD COLUMN IF NOT EXISTS).
-    const cols = await env.DB.prepare('PRAGMA table_info(game_voice_messages)').all();
-    const have = new Set((cols.results || []).map((c) => c.name));
-    for (const [name, def] of [['client_msg_id', 'TEXT'], ['audio_hash', 'TEXT'],
-        ['deleted_at', 'TEXT'], ['byte_size', 'INTEGER NOT NULL DEFAULT 0']]) {
-      if (!have.has(name))
-        await env.DB.prepare(`ALTER TABLE game_voice_messages ADD COLUMN ${name} ${def}`).run();
-    }
   })().then(() => gvTablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { gvTablesByDb.delete(env.DB); throw e; });
   gvTablesByDb.set(env.DB, { promise });
@@ -6201,6 +6300,22 @@ async function gvSha256(text) {
     new TextEncoder().encode(text));
   return [...new Uint8Array(digest)]
     .map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+// Snapshot 93 (KI4): Query-Vertrag wie Body-Vertrag (Snapshot
+// 92) - unbekannte Parameter (room_id eines anderen Raums,
+// sender_id, download, force) und doppelte Parameter (erster
+// gewann still) ehrlich ablehnen statt still ignorieren.
+function gvQueryError(url, allowed) {
+  const seen = new Set();
+  for (const key of url.searchParams.keys()) {
+    if (!allowed.includes(key) || seen.has(key))
+      return gvFail(400, 'invalid_query',
+        `Query-Parameter „${key.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}“ `
+        + 'wird hier nicht verwendet und nicht still ignoriert. '
+        + 'Es wurde nichts geändert.');
+    seen.add(key);
+  }
+  return null;
 }
 const gvCanonicalGame = (t) => ({ tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe',
   maumau: 'mau-mau', mau_mau: 'mau-mau' }[t] || t);
@@ -6304,6 +6419,8 @@ export async function handleGameVoice(request, env, path, options = {}) {
 
     // ----- DELETE eigene (auch ohne Mitgliedschaft/Raumende) -----
     if (method === 'DELETE') {
+      const qErr = gvQueryError(url, []); // Snapshot 93
+      if (qErr) return qErr;
       const row = await env.DB.prepare(
         'SELECT id,sender_id,deleted_at FROM game_voice_messages WHERE id=?')
         .bind(voiceId).first();
@@ -6324,6 +6441,8 @@ export async function handleGameVoice(request, env, path, options = {}) {
 
     // ----- GET Audio: nur aktuelle Raum-Mitglieder -----
     if (isAudio) {
+      const qErr = gvQueryError(url, []); // Snapshot 93
+      if (qErr) return qErr;
       const rl = await gvRateLimit(env, me.id, 'audio',
         GAME_VOICE.audio_per_minute, 60);
       if (rl) return rl;
@@ -6389,6 +6508,9 @@ export async function handleGameVoice(request, env, path, options = {}) {
       return gvFail(400, 'game_rebuilding', GAME_REBUILDING_MESSAGE);
 
     if (method === 'GET') {
+      const qErr = gvQueryError(url,
+        ['after_id', 'before_id', 'limit']); // Snapshot 93
+      if (qErr) return qErr;
       const rl = await gvRateLimit(env, me.id, 'list',
         GAME_VOICE.list_per_minute, 60);
       if (rl) return rl;
@@ -6416,45 +6538,66 @@ export async function handleGameVoice(request, env, path, options = {}) {
           SELECT 1 FROM blocks bl
            WHERE (bl.blocker_id=? AND bl.blocked_id=v.sender_id)
               OR (bl.blocker_id=v.sender_id AND bl.blocked_id=?)))`;
-      let rows;
+      const senderVisible = (r) => r.sender_id === me.id || gvEligible({
+        id: r.sender_id, username: r.username, is_banned: r.is_banned,
+        suspended_until: r.suspended_until,
+        email_verified_at: r.email_verified_at,
+        deactivated_at: r.deactivated_at, birthdate: r.birthdate,
+        is_admin: r.is_admin, is_main_admin: r.is_main_admin,
+        role: r.user_role });
+      // Snapshot 93 (KI4): Erst limit+1 Zeilen holen und DANN
+      // gesperrte Absender herausfiltern liess die Seite leer/
+      // kurz zurueck (has_more=true, aber kein neuer Cursor) -
+      // Polling kam nie an den ausgeblendeten Nachrichten
+      // vorbei, neuere sichtbare blieben unerreichbar. Jetzt
+      // in wachsenden Chargen nachladen, bis limit+1 sichtbare
+      // da sind oder der Bestand erschoepft ist; has_more =
+      // es gibt wirklich eine weitere sichtbare Nachricht.
+      const collect = async (forward) => {
+        const found = [];
+        let cursor = forward ? Number(afterRaw)
+          : (beforeRaw ? Number(beforeRaw) : null);
+        let batch = limit + 1;
+        while (found.length <= limit) {
+          const sql = forward
+            ? `SELECT ${gvSenderCols} ${gvSenderFrom}
+                WHERE ${visible} AND v.id>? ORDER BY v.id ASC LIMIT ?`
+            : `SELECT ${gvSenderCols} ${gvSenderFrom}
+                WHERE ${visible} AND (? IS NULL OR v.id<?)
+                ORDER BY v.id DESC LIMIT ?`;
+          const binds = forward
+            ? [roomId, me.id, me.id, me.id, cursor, batch]
+            : [roomId, me.id, me.id, me.id, cursor, cursor, batch];
+          const { results } = await env.DB.prepare(sql).bind(...binds).all();
+          const rows = results || [];
+          if (!rows.length) break;
+          for (const r of rows) {
+            cursor = r.id;
+            if (senderVisible(r)) found.push(r);
+            if (found.length > limit) break;
+          }
+          if (rows.length < batch) break; // Bestand erschoepft
+          batch = Math.min(batch * 2, 1000);
+        }
+        return found;
+      };
       if (afterRaw) { // Polling vorwaerts
-        const { results } = await env.DB.prepare(
-          `SELECT ${gvSenderCols} ${gvSenderFrom}
-            WHERE ${visible} AND v.id>? ORDER BY v.id ASC LIMIT ?`)
-          .bind(roomId, me.id, me.id, me.id, Number(afterRaw), limit + 1).all();
-        rows = results || [];
-        const page = rows.slice(0, limit)
-          .filter((r) => r.sender_id === me.id || gvEligible({
-            id: r.sender_id, username: r.username, is_banned: r.is_banned,
-            suspended_until: r.suspended_until,
-            email_verified_at: r.email_verified_at,
-            deactivated_at: r.deactivated_at, birthdate: r.birthdate,
-            is_admin: r.is_admin, is_main_admin: r.is_main_admin,
-            role: r.user_role }));
-        return gvJson({ ok: true, room_id: roomId, has_more: rows.length > limit,
-          voice_messages: page.map((r) => gvView(r, me.id)) });
+        const found = await collect(true);
+        return gvJson({ ok: true, room_id: roomId,
+          has_more: found.length > limit,
+          voice_messages: found.slice(0, limit)
+            .map((r) => gvView(r, me.id)) });
       }
-      const { results } = await env.DB.prepare(
-        `SELECT ${gvSenderCols} ${gvSenderFrom}
-          WHERE ${visible} AND (? IS NULL OR v.id<?)
-          ORDER BY v.id DESC LIMIT ?`)
-        .bind(roomId, me.id, me.id, me.id,
-          beforeRaw ? Number(beforeRaw) : null,
-          beforeRaw ? Number(beforeRaw) : null, limit + 1).all();
-      rows = results || [];
-      const page = rows.slice(0, limit).reverse()
-        .filter((r) => r.sender_id === me.id || gvEligible({
-          id: r.sender_id, username: r.username, is_banned: r.is_banned,
-          suspended_until: r.suspended_until,
-          email_verified_at: r.email_verified_at,
-          deactivated_at: r.deactivated_at, birthdate: r.birthdate,
-          is_admin: r.is_admin, is_main_admin: r.is_main_admin,
-          role: r.user_role }));
-      return gvJson({ ok: true, room_id: roomId, has_more: rows.length > limit,
-        voice_messages: page.map((r) => gvView(r, me.id)) });
+      const found = await collect(false);
+      return gvJson({ ok: true, room_id: roomId,
+        has_more: found.length > limit,
+        voice_messages: found.slice(0, limit).reverse()
+          .map((r) => gvView(r, me.id)) });
     }
 
     // ----- POST senden (Text-Chat bleibt daneben erlaubt) -----
+    const qErr = gvQueryError(url, []); // Snapshot 93
+    if (qErr) return qErr;
     const { body, error } = await gvReadBody(request);
     if (error) return error;
     if (['body', 'text', 'message', 'caption'].some((f) =>
@@ -6567,6 +6710,11 @@ export async function handleGameVoice(request, env, path, options = {}) {
     const saved = await env.DB.prepare(
       `SELECT ${gvSenderCols} ${gvSenderFrom} WHERE v.id=?`)
       .bind(inserted.meta.last_row_id).first();
+    // Snapshot 93 (KI4): Parallel schon wieder geloescht -
+    // gesendet war sie, kein falsches 503 ("nichts gesendet").
+    if (!saved)
+      return gvJson({ ok: true, id: inserted.meta.last_row_id,
+        duplicate: false, deleted: true, voice_message: null }, 201);
     return gvJson({ ok: true, id: saved.id, duplicate: false,
       voice_message: gvView(saved, me.id) }, 201);
   } catch (e) {

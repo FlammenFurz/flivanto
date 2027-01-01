@@ -1,4 +1,22 @@
 // Legacy Live/Freunde/Posteingang/Dating API, übernommen aus der bisherigen Flivanto-API.
+// 100x/Pingelig (KI2-Fund): Live-Voice duration_ms bis 120000
+// wie Frontend/Kommentar-/Dating-Voice (vorher 60000 abgelehnt),
+// dazu Body-Kappe (262144 haette 120 s praktisch verhindert) und
+// Byte-Kappe 1 MB wie andere Voice, Zeitanzeige m:ss statt 0:90.
+// Snapshot 93 (KI9, 4781-4790): is_banned als Alt-Text ('false'/
+// '0'/'' = nicht gesperrt, '1'/'true' und unbekannte Werte wie
+// 2/'yes' = gesperrt, fail-closed wie moderation.js
+// suspensionActive) wird jetzt ueberall gleich gelesen - vorher
+// sperrte 'false' in requireUser/Login/Social/Verify (JS-truthy)
+// und in eligibleTarget/Admin-Zaehlung (COALESCE(is_banned,0)=0
+// falsch fuer Text), Haupt-Admin-Flags in SQL auch als 'true'.
+// Voice-/Report-Gruende: Aliase (threats/violence/hate->harassment,
+// csam/underage->underage_suspected, sexual->sexual_content,
+// fraud->scam, fake->fake_profile) werden auf das Enum abgebildet
+// statt still generisch 202 ohne Meldung (Fake-Erfolg); Voice-ID
+// auch als message_id akzeptiert, Dedupe/Oracle unveraendert.
+// Admin nur Haupt-Admin MrFlammenfurz, Modus aus DB (admin_mode),
+// versteckt; Wallet nie gesenkt, kein Suchtext/Audio in Meldungen.
 // Snapshot 92 (KI9, 4681-4690): Admin-Entbannung (update-user
 // is_banned=false) loescht jetzt auch suspended_until/
 // suspension_kind/ban_reason - vorher meldete sie Erfolg, die
@@ -125,12 +143,18 @@ async function getSessionUser(request,env){
 async function requireUser(request,env){
   const user=await getSessionUser(request,env);
   if(!user)return {error:json({ok:false,code:'unauthorized',error:'Bitte zuerst anmelden'},401)};
-  if(user.is_banned&&!isMainAdmin(user))return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)}; // Haupt-Admin nie gesperrt
+  if(bannedFlag(user.is_banned)&&!isMainAdmin(user))return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)}; // Haupt-Admin nie gesperrt
   if(!user.email_verified_at)return {error:json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse.'},403)};
   if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
 }
 const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // Snapshot 90 (4487): wie moderation.js
+// Snapshot 93: is_banned Alt-Text wie moderation.js suspensionActive:
+// '0'/'false'/''/'null'/NULL = frei, alles andere (1/'1'/'true'/2/
+// 'yes') = gesperrt (fail-closed). JS-truthy sperrte 'false' faelschlich.
+const bannedFlag=v=>v!=null&&!(v===0||v===false||(typeof v==='string'&&['','0','false','null'].includes(v.trim().toLowerCase())));
+const bannedSql=alias=>`lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) NOT IN ('','0','false','null')`;
+const flagSql=(alias,col)=>`lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT))) IN ('1','true')`;
 const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false||(typeof u.admin_mode==='string'&&['0','false'].includes(u.admin_mode.trim().toLowerCase())))); // Snapshot 88/90
 async function requireAdmin(request,env){
   // Admin nur mit Admin-Rang UND wie alle anderen: Session, E-Mail
@@ -386,10 +410,10 @@ function eligibleTarget(alias='u',now=new Date()){
     throw new Error('eligibleTarget: ungueltiges Datumsfenster');
   // Snapshot 51+76: Haupt-Admin nie gesperrt/unsichtbar, Ausnahme
   // nur namensgebunden (fremdes Flag allein zaehlt nicht).
-  const mainAdmin=`(lower(${alias}.username)='mrflammenfurz' AND (COALESCE(${alias}.is_main_admin,0)=1 OR COALESCE(${alias}.is_admin,0)=1 OR ${alias}.role IN ('admin','superadmin')))`;
+  const mainAdmin=`(lower(${alias}.username)='mrflammenfurz' AND (${flagSql(alias,'is_main_admin')} OR ${flagSql(alias,'is_admin')} OR ${alias}.role IN ('admin','superadmin')))`; // Snapshot 93: Flags auch als Text 'true'
   return `${alias}.email_verified_at IS NOT NULL
   AND trim(CAST(${alias}.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
-  AND (COALESCE(${alias}.is_banned,0)=0 OR ${mainAdmin})
+  AND (NOT (${bannedSql(alias)}) OR ${mainAdmin}) /* Snapshot 93: is_banned='false' ist frei, unbekannt fail-closed */
   AND (${alias}.suspended_until IS NULL
     OR lower(trim(CAST(${alias}.suspended_until AS TEXT))) IN ('','0','false','null')
     OR (julianday(${alias}.suspended_until) IS NOT NULL
@@ -2033,12 +2057,12 @@ async function handleSocialCallback(request,env,url,providerId){
       // nur ueber bereits verknuepfte Identitaet, nicht per E-Mail).
       const matches=await env.DB.prepare('SELECT id,is_admin,is_banned FROM users WHERE lower(email)=? AND email_verified_at IS NOT NULL').bind(profileEmail).all();
       const matchRows=(matches&&matches.results)||[];
-      if(matchRows.length===1&&!matchRows[0].is_admin&&!matchRows[0].is_banned)
+      if(matchRows.length===1&&!flagTrue(matchRows[0].is_admin)&&!bannedFlag(matchRows[0].is_banned))
         existingUserId=matchRows[0].id;
     }
     if(existingUserId){
       const existing=await env.DB.prepare('SELECT is_banned FROM users WHERE id=?').bind(existingUserId).first();
-      if(!existing||existing.is_banned)return socialRedirect(env,url,'error',providerId,clearState);
+      if(!existing||bannedFlag(existing.is_banned))return socialRedirect(env,url,'error',providerId,clearState);
     }
     const pendingToken=randomToken();
     await env.DB.prepare(`INSERT INTO social_pending_logins (token_hash,provider,provider_user_id,existing_user_id,email,email_verified,display_name,username_hint,avatar_url,device_hash,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now','+${SOCIAL_PENDING_MINUTES} minutes'))`)
@@ -2807,10 +2831,10 @@ async function adminOverview(env,actor){
   const row=await env.DB.prepare(`SELECT
     (SELECT COUNT(*) FROM users) AS users_total,
     (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS users_verified,
-    (SELECT COUNT(*) FROM users WHERE COALESCE(is_banned,0)=1) AS users_banned,
+    (SELECT COUNT(*) FROM users WHERE lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) NOT IN ('','0','false','null')) AS users_banned, -- Snapshot 93
     (SELECT COUNT(*) FROM users WHERE role='moderator') AS moderators_total,
-    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (COALESCE(is_main_admin,0)=1 OR COALESCE(is_admin,0)=1 OR role IN ('admin','superadmin'))) AS admins_total, -- 89: Admin nur Haupt-Admin
-    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (COALESCE(is_main_admin,0)=1 OR COALESCE(is_admin,0)=1 OR role IN ('admin','superadmin'))) AS superadmins_total,
+    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (lower(trim(CAST(COALESCE(is_main_admin,'') AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(is_admin,'') AS TEXT))) IN ('1','true') OR role IN ('admin','superadmin'))) AS admins_total, -- 89: Admin nur Haupt-Admin
+    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (lower(trim(CAST(COALESCE(is_main_admin,'') AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(is_admin,'') AS TEXT))) IN ('1','true') OR role IN ('admin','superadmin'))) AS superadmins_total,
     (SELECT COUNT(*) FROM reports WHERE status='open') AS reports_open,
     (SELECT COUNT(*) FROM reports WHERE status='reviewing') AS reports_reviewing,
     (SELECT COUNT(*) FROM reports WHERE status='open' AND context='dating') AS dating_reports_open,
@@ -3771,7 +3795,7 @@ async function handleLive(request,env,url,path){
   const mine=live.find(r=>r.participants.some(p=>p.is_me))||null;
   return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
  }
- const body=request.method==='POST'?await safeBody(request):{};
+ const body=request.method==='POST'?await safeBody(request,path==='live/voice'?COMMENT_VOICE_BODY_CAP:MAX_BODY_BYTES):{}; // 100x: Live-Voice 120 s braucht Voice-Body-Kappe
  // Snapshot 75 (KI8, 2971): room_id/live_session_id strikt Text -
  // String([roomId]) wirkte echt im Raum (Chat/Join/Geschenk).
  if(path.startsWith('live/')&&((body.room_id!==undefined&&body.room_id!==null&&typeof body.room_id!=='string')
@@ -4090,11 +4114,11 @@ async function handleLive(request,env,url,path){
   const mime=typeof a.mime==='string'?a.mime.toLowerCase().split(';')[0].trim():'';
   if(!['audio/webm','audio/ogg','audio/mp4'].includes(mime))return json({ok:false,code:'invalid_voice_type',error:'Nur Sprachnachrichten (WebM/Ogg/MP4).'},400);
   const dur=a.duration_ms;
-  if(!Number.isSafeInteger(dur)||dur<500||dur>60000)return json({ok:false,code:'invalid_voice_duration',error:'Sprachnachricht im Live: 0,5 bis 60 Sekunden.'},400);
+  if(!Number.isSafeInteger(dur)||dur<500||dur>120000)return json({ok:false,code:'invalid_voice_duration',error:'Sprachnachricht im Live: 0,5 bis 120 Sekunden.'},400); // 100x: Frontend 120 s
   const b64=typeof a.data_base64==='string'?a.data_base64:'';
   if(!b64||b64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(b64))return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400);
   let bin;try{bin=atob(b64)}catch(e){return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400)}
-  if(btoa(bin)!==b64||bin.length<512||bin.length>524288||bin.length>16384+dur*40)return json({ok:false,code:'voice_too_large',error:'Sprachnachricht zu groß. Bitte kürzer aufnehmen.'},413);
+  if(btoa(bin)!==b64||bin.length<512||bin.length>1000000||bin.length>16384+dur*40)return json({ok:false,code:'voice_too_large',error:'Sprachnachricht zu groß. Bitte kürzer aufnehmen.'},413);
   const magicOk=mime==='audio/webm'?(bin.charCodeAt(0)===0x1a&&bin.charCodeAt(1)===0x45&&bin.slice(0,64).includes('webm')):mime==='audio/ogg'?bin.slice(0,4)==='OggS':bin.slice(4,8)==='ftyp';
   if(!magicOk)return json({ok:false,code:'invalid_voice_type',error:'Keine gültige Sprachnachricht dieses Typs.'},400);
   if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''&&(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9_-]{8,80}$/.test(body.client_msg_id)))return json({ok:false,error:'Ungültige Nachrichten-ID.'},400);
@@ -4104,7 +4128,7 @@ async function handleLive(request,env,url,path){
   const vr=await env.DB.prepare('INSERT INTO live_voice_messages (room_id,user_id,mime,data_base64,byte_size,duration_ms,client_msg_id) VALUES (?,?,?,?,?,?,?)').bind(roomId,me.id,mime,b64,bin.length,dur,cmid).run();
   const voiceId=vr.meta?.last_row_id;
   const secs=Math.max(1,Math.round(dur/1000));
-  const mr=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,voice_id,voice_duration_ms) VALUES (?,?,'chat',?,?,?)").bind(roomId,me.id,'🎙️ Sprachnachricht · 0:'+String(secs).padStart(2,'0'),voiceId,dur).run().catch(async()=>env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'chat',?)").bind(roomId,me.id,'🎙️ Sprachnachricht').run());
+  const mr=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,voice_id,voice_duration_ms) VALUES (?,?,'chat',?,?,?)").bind(roomId,me.id,'🎙️ Sprachnachricht · '+Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0'),voiceId,dur).run().catch(async()=>env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'chat',?)").bind(roomId,me.id,'🎙️ Sprachnachricht').run());
   return json({ok:true,id:mr.meta?.last_row_id||null,voice_id:voiceId,duration_ms:dur});
  }
  if(request.method==='POST'&&path==='live/like'){
@@ -5294,7 +5318,7 @@ async function handleApiRequest(context){
  // Snapshot 49: ehrlich 413 statt still {} bei Riesen-Body (Apple-
  // Callback ist ein Formular des Anbieters, kein JSON von uns).
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')
-    &&Number(request.headers.get('content-length')||0)>(request.method==='POST'&&path==='comments/voice'?COMMENT_VOICE_BODY_CAP:MAX_BODY_BYTES)) // 89
+    &&Number(request.headers.get('content-length')||0)>(request.method==='POST'&&(path==='comments/voice'||path==='live/voice')?COMMENT_VOICE_BODY_CAP:MAX_BODY_BYTES)) // 89/100x: Voice 120 s
    return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
  // Alte Echtgeld-/Payout-Routen bleiben blockiert. Der neue Shop verkauft
  // nur mit vorhandenem Coins-/Diamanten-Guthaben ueber /shop/purchase;
@@ -5799,7 +5823,7 @@ async function handleApiRequest(context){
     // Snapshot 54 (KI8): erst Berechtigung pruefen, dann Token
     // verbrauchen (wie app.js) - sonst verbrannte ein gesperrtes/
     // deaktiviertes Konto seinen Link. Haupt-Admin nie gesperrt.
-    if(row.is_banned&&!isMainAdmin(row))
+    if(bannedFlag(row.is_banned)&&!isMainAdmin(row))
       return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt. Es wurde keine Anmeldung erstellt.'},403);
     if(row.deactivated_at)
       return json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert. Es wurde keine Anmeldung erstellt.'},403);
@@ -5864,7 +5888,7 @@ async function handleApiRequest(context){
       try{await env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPassword(loginPassword),user.id).run()}catch(e){}
     }
     // Snapshot 59 (1383): kein 403 ohne Session mehr - Einspruch braucht eine (Gate laesst nur Moderation zu). Haupt-Admin nie gesperrt.
-    const appealOnly=!!user.is_banned&&!isMainAdmin(user);
+    const appealOnly=bannedFlag(user.is_banned)&&!isMainAdmin(user); // Snapshot 93: 'false' ist keine Sperre
     if(!user.email_verified_at)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403);
     // Altbestand (Runde 20): ohne gueltiges Geburtsdatum mit Alter 18-120
     // nach Europe/Berlin (fehlend/ungueltig/<18/>120/Zukunft) keine
@@ -6631,7 +6655,12 @@ async function handleApiRequest(context){
        return json({ok:false,code:'report_priority_unsupported',error:'Meldungen werden in Reihenfolge geprüft; Dringend/Eskalation gibt es hier nicht. Es wurde keine Meldung gesendet.'},400);
       const voiceType=voiceReportKind(body.voice_type)||voiceReportKind(body.context);
       const context=voiceType||(['dating','chat','profile'].includes(body.context)?body.context:null); // Snapshot 90 (4485)
-      const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(body.reason)?body.reason:null;
+      // Snapshot 93: Grund-Aliase aufs Enum abbilden statt still
+      // generisch 202 ohne Meldung (Voice-Drohung = harassment,
+      // CSAM-Verdacht = underage_suspected). Unbekannt bleibt null.
+      const reasonAlias={threat:'harassment',threats:'harassment',violence:'harassment',hate:'harassment',hate_speech:'harassment',csam:'underage_suspected',underage:'underage_suspected',minor:'underage_suspected',sexual:'sexual_content',fraud:'scam',fake:'fake_profile'};
+      const reasonRaw=typeof body.reason==='string'?body.reason.trim().toLowerCase():null;
+      const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(reasonRaw)?reasonRaw:(reasonAlias[reasonRaw]||null);
       // Rate-Limit VOR jedem Ziel-/Nachrichten-/Dedupe-Lookup: auch
       // Probes auf nicht existierende IDs zaehlen mit (3/Minute, 10/Tag).
       if(!await rateLimit(env,me.id,'report_min',3,'minute')
@@ -6640,7 +6669,7 @@ async function handleApiRequest(context){
       if(!Number.isSafeInteger(targetId)||targetId<1||targetId===me.id||!context||!reason)
         return reportAccepted();
       if(voiceType){ // Snapshot 90 (4485): Voice-Meldung, Ziel = Voice-Autor
-        const voiceId=body.voice_id;
+        const voiceId=body.voice_id??body.message_id; // Snapshot 93: Voice-ID auch als message_id
         if(!Number.isSafeInteger(voiceId)||voiceId<1)return reportAccepted();
         const details=(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500):'')||null;
         const inserted=await insertVoiceReport(env,me.id,targetId,voiceType,voiceId,reason,details).catch(()=>false);
@@ -6716,7 +6745,7 @@ async function handleApiRequest(context){
         return {id:u.id,username:u.username,display_name:safeProfileName(u.display_name,u.username),role,
           is_moderator:roleRank(role)>=1,is_admin:roleRank(role)>=2,is_superadmin:role==='superadmin',
           ...(actorRole==='superadmin'?{is_main_admin:isMainAdmin(u)}:{}),
-          is_banned:!!u.is_banned,email_verified:!!u.email_verified,
+          is_banned:bannedFlag(u.is_banned),email_verified:!!u.email_verified,
           dating_visible:!!u.dating_visible,dating_suspended:!!u.dating_suspended,
           ...(maySeeWallet?{coins:wallet.coins,diamonds:wallet.diamonds,coins_eur:wallet.coins_eur,
             diamonds_eur:wallet.diamonds_eur,total_eur:wallet.total_eur}:{wallet_hidden:true}),
@@ -6791,7 +6820,7 @@ async function handleApiRequest(context){
       if(isBanned===0){await ensureModeration(env);stmts.push(env.DB.prepare('UPDATE users SET suspended_until=NULL,suspension_kind=NULL,ban_reason=NULL WHERE id=?').bind(targetId))}
       await env.DB.batch(stmts);
       await audit('update-user',targetId,{from_role:targetRole,to_role:nextRole,is_banned:isBanned,display_name_changed:!!displayName});
-      return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?!!target.is_banned:!!isBanned}});
+      return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?bannedFlag(target.is_banned):!!isBanned}});
     }
 
     if(request.method==='POST'&&path==='admin/wallet-adjust'){
@@ -6893,7 +6922,7 @@ async function handleApiRequest(context){
       if(isMainAdmin(target))return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gelöscht werden'},403);
       if(roleRank(effectiveRole(target))>=actorRank)return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang löschen'},403);
       if(effectiveRole(target)==='superadmin'){
-        const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
+        const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('','0','false','null')").first();
         if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht gelöscht werden'},400);
       }
       await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId),...await revokeAccountArtifacts(env,targetId,true),env.DB.prepare('DELETE FROM users WHERE id=?').bind(targetId)]);
@@ -6972,7 +7001,7 @@ async function handleApiRequest(context){
             ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
             :json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang sperren'},403);
         if(target&&effectiveRole(target)==='superadmin'){
-          const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
+          const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('','0','false','null')").first();
           if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht gesperrt werden'},400);
         }
         await env.DB.batch([

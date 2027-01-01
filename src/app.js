@@ -18,6 +18,11 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 93 (KI7, 4761-4770): Admin-Bereich auch vor CSRF/Auth
+// versteckt (404 statt 401/403-Oracle), Modus/Flags/Rang aus der DB
+// fail-closed normalisiert, Wallet-Overflow ehrlich statt 500 nach
+// Buchung, Audit nach Commit best-effort mit audit_logged-Echo,
+// Premium/Topup immer ehrlich 503, Feld-Allowlists auch Auth/Report.
 // Snapshot 92 (KI7, 4661-4670): DB-Textvarianten (Rang/Flags/
 // Modus/Zeitstempel '0'/'false'/'off') ehrlich normalisieren,
 // Feld-Allowlists statt still ignorierter Angaben, Wallet-
@@ -48,13 +53,32 @@ const MAIN_ADMIN_USERNAME = 'mrflammenfurz';
 // (kein !!-Coercion: '0'/'false' darf nie Admin machen).
 const flagText = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : null);
 // 92/4661: ' 1 '/'TRUE' ist gesetzt, '0'/'false' nie (kein !!).
-const strictFlag = (v) => v === 1 || v === true
-  || ['1', 'true'].includes(flagText(v));
+// 93/4761: Alt-DB-Schreibweisen 'yes'/'ja'/'on'/'an'/'1.0' und
+// positive Zahlen zaehlen ebenso als gesetzt - sonst verlor
+// MrFlammenfurz Schutz/Floor (is_admin='yes') bzw. ein Bann
+// (is_banned='on') wirkte nicht. '0'/'false'/'off' bleibt nie wahr.
+const strictFlag = (v) => v === true
+  || (typeof v === 'number' && Number.isFinite(v) && v > 0)
+  || ['1', '1.0', 'true', 'yes', 'ja', 'on', 'an'].includes(flagText(v));
 // 92/4661: Rang aus der DB auch als ' Admin '/'SUPERADMIN' lesen,
 // sonst verlor MrFlammenfurz Schutz/Floor an einer Schreibweise.
+// 93/4762: 'super-admin'/'super_admin'/'administrator'/'mod' und
+// Zahlen-Raenge (1/2/3) ebenso; fremde Admin-Raenge deckelt
+// roleOf() weiter auf Moderator, vergeben wird Admin nie.
+const ROLE_ALIASES = { mod: 'moderator', administrator: 'admin',
+  super_admin: 'superadmin', 'super-admin': 'superadmin',
+  'super admin': 'superadmin', hauptadmin: 'superadmin',
+  main_admin: 'superadmin', 'main-admin': 'superadmin' };
 const roleNorm = (u) => {
-  const r = flagText(u?.role);
-  return r && r in ROLES ? r : null;
+  const raw = u?.role;
+  if (typeof raw === 'number' && Number.isInteger(raw))
+    return ['user', 'moderator', 'admin', 'superadmin'][raw] || null;
+  const r = flagText(raw);
+  if (!r) return null;
+  if (r in ROLES) return r;
+  if (ROLE_ALIASES[r]) return ROLE_ALIASES[r];
+  return ['0', '1', '2', '3'].includes(r)
+    ? ['user', 'moderator', 'admin', 'superadmin'][Number(r)] : null;
 };
 function isMainAdmin(u) {
   // Snapshot 72 (KI7): Admin nur MrFlammenfurz - Flag an fremdem Namen
@@ -85,9 +109,19 @@ function activeSuspensionUntil(u) {
    chatrooms.js - vorher blieb der Modus in app.js faelschlich AN. */
 function adminModeOn(u) {
   if (!u) return true;
-  // 92/4661: 'off'/'aus'/'0.0' in der DB ist AUS, nicht AN.
-  return !(u.admin_mode === 0 || u.admin_mode === false
-    || ['0', '0.0', 'false', 'off', 'aus', 'no', 'nein'].includes(flagText(u.admin_mode)));
+  const v = u.admin_mode;
+  // Fehlend/NULL/leer = AN (Altbestand, Spalte legt Router an).
+  if (v == null || v === '') return true;
+  if (typeof v === 'number') return v > 0; // 93/4761: -1 ist AUS
+  if (typeof v === 'boolean') return v;
+  const t = flagText(v);
+  if (t === '') return true;
+  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t) > 0;
+  if (['1', '1.0', 'true', 'on', 'an', 'yes', 'ja'].includes(t)) return true;
+  // 92/4661 + 93/4761: 'off'/'aus'/'disabled'/'hidden'/'versteckt'
+  // ist AUS. Unbekannter Text ist fail-closed AUS (Admin versteckt),
+  // der Schalter selbst bleibt erreichbar und schreibt sauber 1/0.
+  return false;
 }
 function roleOf(u) {
   if (isMainAdmin(u)) return 'superadmin';
@@ -255,7 +289,11 @@ export function berlinToday(date = new Date()) {
 }
 export function ageFromBirthdate(birthdate, today = berlinToday()) {
   if (typeof birthdate !== 'string') return null; // Snapshot 72 (KI8)
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthdate);
+  // 93/4769: Altbestand mit Leerzeichen/Zeitanteil ('1990-01-01 ',
+  // '1990-01-01T00:00:00') sperrte sonst als "nicht 18-120" aus;
+  // nur das echte Kalenderdatum zaehlt, Muell bleibt null.
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]00:00(?::00(?:\.000)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
+    .exec(birthdate.trim());
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const probe = new Date(Date.UTC(y, mo - 1, d));
@@ -342,10 +380,17 @@ async function createSession(env, req, userId) {
   // Snapshot 48: abgelaufene Sitzungen des Kontos gleich mit raeumen.
   try { await run(env, "DELETE FROM sessions WHERE user_id=?1 AND replace(expires_at,' ','T')<=?2", userId, nowIso()); } catch { /* egal */ }
   const token = randomToken();
-  await run(env,
-    'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at, last_seen_at) VALUES(?1,?2,?3,?4,?5)',
-    userId, await sha256hex(token), (req.headers.get('user-agent') || '').slice(0, 200),
-    addMs(SESSION_DAYS * 86400e3), nowIso());
+  try {
+    await run(env,
+      'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at, last_seen_at) VALUES(?1,?2,?3,?4,?5)',
+      userId, await sha256hex(token), (req.headers.get('user-agent') || '').slice(0, 200),
+      addMs(SESSION_DAYS * 86400e3), nowIso());
+  } catch (e) {
+    // 93: Alt-Sessions ohne user_agent/last_seen_at darf Login nicht kippen.
+    if (!/no such column/i.test(String(e && e.message || ''))) throw e;
+    await run(env, 'INSERT INTO sessions(user_id, token_hash, expires_at) VALUES(?1,?2,?3)',
+      userId, await sha256hex(token), addMs(SESSION_DAYS * 86400e3));
+  }
   // Snapshot 50: Multi-Device bleibt, aber kein unbegrenztes
   // Session-Wachstum per Login-Schleife (aelteste ueber 100 weg).
   try {
@@ -356,7 +401,11 @@ async function createSession(env, req, userId) {
 }
 async function currentUser(env, req) {
   const token = readCookie(req);
-  if (!token) return null;
+  if (!token) return null; // anonym: keine DB-Abfrage (Admin versteckt)
+  // 93/100x: Alt-Sitzung (Legacy) + sessions ohne last_seen_at/
+  // profiles-Tabelle kippten sonst jede Route inkl. /api/me mit 500,
+  // bis ein Login heilte. Cache je DB, Fehler meldet Query ehrlich.
+  try { await ensureAuthTables(env); } catch { /* Query unten ehrlich */ }
   const row = await first(env,
     `SELECT u.*, s.id AS session_id, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
             p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
@@ -725,6 +774,9 @@ function publicUser(u, { self = false, canSee = null } = {}) {
       can_admin: rank >= ROLES.admin && modeOn, // Snapshot 88: Admin aus DB + Modus an
       admin_mode: isMainAdmin(u) ? modeOn : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
       role, // Snapshot 42: eigener Rang nur fuer das eigene Konto
+      // 93/4766: Premium nur Extra, Basis gratis, Echtgeld ehrlich aus.
+      premium_extras_only: true, premium_required_for_basic: false,
+      real_money_topup_enabled: false,
     });
   }
   return base;
@@ -901,6 +953,11 @@ function csrfOk(req, env) {
 // ist ein ausgefuelltes Feld mit falschem Typ, kein leeres Honeypot.
 const humanOk = (body) => body.human === true
   && (body.website === undefined || body.website === ''); // checkbox + honeypot, no captcha
+// 93/4768: Feld-Allowlist statt still ignorierter Angaben
+// (admin/premium/captcha_token/...): Fake-Erfolg fuer eine Angabe,
+// die es nicht gibt, ist verboten - ehrlich 400, nichts passiert.
+const hasForeignField = (body, allowed) =>
+  Object.keys(body).some((k) => !allowed.includes(k));
 
 // ---------- auth ----------
 async function register(env, req, body) {
@@ -947,6 +1004,7 @@ async function register(env, req, body) {
   // gesetzte Produktions-Variable darf die Auto-Stadt nicht ersetzen.
   const city = String(req.cf?.city || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 100);
   if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Bitte später erneut versuchen.');
+  try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* ehrlicher Fehler unten */ }
   if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const devMode = env.DEV_MODE === '1';
@@ -955,7 +1013,7 @@ async function register(env, req, body) {
   // nach dem Insert am Mail-Versand zu scheitern (email_failed).
   if (!emailConfigured(env) && !devMode) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
   if (emailConfigured(env) && !emailReady(env)) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
-  const existing = await first(env, 'SELECT id FROM users WHERE username=?1 OR email=?2', username, email);
+  const existing = await first(env, 'SELECT id FROM users WHERE lower(username)=?1 OR lower(email)=?2', username, email); // 93/100x: Alt-Mischschreibung darf kein Doppelkonto geben
   if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
   const passwordHash = await hashPassword(password);
   let user;
@@ -1065,6 +1123,8 @@ async function verifyEmail(env, req, body) {
   // Snapshot 86 (KI6, 4053): Passwort setzen / auto_login:false
   // wurden still ignoriert - bestaetigt UND eingeloggt wurde
   // trotzdem. Vor dem Token-Verbrauch ablehnen, Link bleibt gueltig.
+  if (hasForeignField(body, ['token', 'password', 'new_password', 'auto_login', 'login']))
+    return fail(400, 'verify_field_unsupported', 'Dieser Link bestätigt nur die E-Mail und meldet dich direkt an. Der Link bleibt gültig.');
   if ((body.password !== undefined && body.password !== null)
       || (body.new_password !== undefined && body.new_password !== null)
       || body.auto_login === false || body.login === false)
@@ -1072,6 +1132,7 @@ async function verifyEmail(env, req, body) {
   // Snapshot 49: Token-Endpunkte waren ungedrosselt (Token-Raten/
   // Session-Erzeugung per Direkt-API). Grosszuegig pro IP, echte
   // Mail-Klicks treffen das nie.
+  try { await ensureAuthTables(env); } catch { /* ehrlicher Fehler unten */ }
   if (!(await limitBy(env, req, 'verify-email', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const row = await peekEmailToken(env, body.token, 'verify');
   if (!row) {
@@ -1139,6 +1200,8 @@ async function resendVerification(env, req, body) {
   // Snapshot 57 (KI8): Checkbox ist auch hier echt (Frontend sendet
   // human:true), kein Captcha/Turnstile - nur "Ich bin kein Roboter".
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  if (hasForeignField(body, ['email', 'username', 'login', 'human', 'website']))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht (kein Captcha, nur „Ich bin kein Roboter“). Es wurde nichts gesendet.');
   // Snapshot 86 (KI6, 4054): nur Benutzername statt E-Mail wurde
   // mit der generischen Erfolgsmeldung beantwortet, obwohl gar
   // nichts gesendet werden konnte (Formfehler, kein Konto-Leak).
@@ -1149,11 +1212,36 @@ async function resendVerification(env, req, body) {
   if (!isEmail(email)) return generic;
   // Snapshot 50: auch pro IP, sonst Mail-Bombing vieler Adressen /
   // Brevo-Kontingent per Direkt-API (Antwort bleibt generisch).
+  try { await ensureAuthTables(env); } catch { return generic; }
   if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE email=?1', email);
+  const user = await first(env, 'SELECT * FROM users WHERE lower(email)=?1 ORDER BY (email=?1) DESC, id ASC', email);
   if (user && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
   return generic;
+}
+
+const authTablesByDb = new WeakMap();
+async function ensureAuthTables(env) {
+  const st = authTablesByDb.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = (async () => {
+    await run(env, 'CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))');
+    await run(env, "CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+    // profiles fehlt -> currentUser-JOIN kippt jede Route inkl. /api/me.
+    await run(env, "CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,account_visibility TEXT,show_city INTEGER,show_distance INTEGER)");
+    for (const [table, cols] of [['sessions', [['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
+      ['rate_limits', [['window_start', 'INTEGER NOT NULL DEFAULT 0'], ['count', 'INTEGER NOT NULL DEFAULT 0']]],
+      ['profiles', [['account_visibility', 'TEXT'], ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]]]) {
+      const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+      for (const [n, d] of cols)
+        if (!(have.results || []).some((c) => c.name === n))
+          await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
+    }
+  })().then(() => authTablesByDb.set(env.DB, { ready: true }))
+    .catch((e) => { authTablesByDb.delete(env.DB); throw e; });
+  authTablesByDb.set(env.DB, { promise });
+  return promise;
 }
 
 async function login(env, req, body) {
@@ -1183,13 +1271,16 @@ async function login(env, req, body) {
   const loginId = norm(loginRaw);
   const password = body.password;
   if (!loginId || !password) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
+  // 93 Login-Prioritaet: Kern-Tabellen selbst heilen, falls Router-
+  // Compat scheiterte (Health ok, Anmeldung 'Gerade nicht moeglich').
+  try { await ensureAuthTables(env); } catch { /* Handler unten meldet echten DB-Fehler ehrlich */ }
   if (!(await limitBy(env, req, 'login-ip', '', 50, 900))) {
     return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
   }
   if (!(await limitBy(env, req, 'login', loginId, 10, 900))) {
     return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
   }
-  const user = await first(env, 'SELECT * FROM users WHERE username=?1 OR email=?1', loginId);
+  const user = await first(env, 'SELECT * FROM users WHERE lower(username)=?1 OR lower(email)=?1 ORDER BY (username=?1) DESC, (email=?1) DESC, id ASC', loginId); // 93 Login: Alt-Username MrFlammenfurz gemischt, Eingabe normiert klein; 100x: exakter Treffer vor Alt-Dublette
   // Same answer AND same PBKDF2 time for unknown user / wrong
   // password (no enumeration, also not via timing).
   const passwordOk = await verifyPassword(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
@@ -1236,6 +1327,8 @@ async function login(env, req, body) {
 
 async function passwordResetRequest(env, req, body) {
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  if (hasForeignField(body, ['email', 'username', 'login', 'human', 'website']))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht (kein Captcha, nur „Ich bin kein Roboter“). Es wurde nichts gesendet.');
   // Snapshot 86 (KI6, 4054): wie Resend - Benutzername allein
   // bekam die generische Meldung, ohne dass etwas gesendet wurde.
   if (!isStr(body.email) && (isStr(body.username) || isStr(body.login)))
@@ -1243,9 +1336,10 @@ async function passwordResetRequest(env, req, body) {
   const email = isStr(body.email) ? norm(body.email) : ''; // Snapshot 72 (KI8)
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein Link gesendet.' });
   if (!isEmail(email)) return generic;
+  try { await ensureAuthTables(env); } catch { return generic; }
   if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE email=?1', email);
+  const user = await first(env, 'SELECT * FROM users WHERE lower(email)=?1 ORDER BY (email=?1) DESC, id ASC', email);
   if (user && verifiedAt(user) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
   return generic;
 }
@@ -1258,6 +1352,9 @@ async function passwordResetConfirm(env, req, body) {
   // Token-Verbrauch ablehnen, der Link bleibt gueltig.
   if (body.keep_sessions === true || body.keep_other_sessions === true || body.logout_all === false)
     return fail(400, 'password_reset_unsupported', 'Nach dem Zurücksetzen werden alle Geräte abgemeldet; Sitzungen behalten gibt es nicht. Das Passwort wurde nicht geändert.');
+  if (hasForeignField(body, ['token', 'password', 'human', 'website',
+    'keep_sessions', 'keep_other_sessions', 'logout_all']))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Das Passwort wurde nicht geändert, der Link bleibt gültig.');
   if (!(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const password = isStr(body.password) ? body.password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
@@ -1698,7 +1795,7 @@ async function serveProfileImage(env, req, user, kind, username, url) {
      FROM users u
      JOIN profile_media m ON m.user_id = u.id AND m.kind = ?2
      LEFT JOIN profiles p ON p.user_id = u.id
-     WHERE u.username = ?1`, username, kind);
+     WHERE lower(u.username) = lower(?1)`, username, kind); // 93/100x
   // Nur echte, verifizierte, erwachsene, aktive Konten (Haupt-Admin
   // nie gesperrt) - sonst 404 wie ein nicht existierendes Profil.
   if (!row || !verifiedAt(row) || presentTs(row.deactivated_at) || !adultOk(row.birthdate)
@@ -1774,6 +1871,10 @@ async function changePassword(env, req, user, body) {
   if (body.keep_other_sessions === true || body.logout_all === false
       || body.scheduled_at !== undefined && body.scheduled_at !== null)
     return fail(400, 'password_change_unsupported', 'Passwortwechsel wirkt sofort und meldet andere Geräte ab; Behalten oder Planen gibt es nicht. Das Passwort wurde nicht geändert.');
+  if (hasForeignField(body, ['current_password', 'new_password',
+    'notify_email', 'email_notification', 'logout_current', 'keep_current',
+    'keep_other_sessions', 'logout_all', 'scheduled_at']))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Das Passwort wurde nicht geändert.');
   if (!(await rateLimit(env, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(isStr(body.current_password) ? body.current_password : '', user.password_hash))) {
     return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
@@ -1826,6 +1927,9 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       || (body.duration_days !== undefined && body.duration_days !== null)
       || body.keep_matches === true || body.keep_data === true || body.export_first === true)
     return fail(400, 'account_remove_unsupported', 'Deaktivieren/Löschen wirkt sofort und vollständig; Planen, Befristen, Behalten oder Export vorher gibt es hier nicht. Es wurde nichts geändert.');
+  if (hasForeignField(body, ['password', 'confirm', 'scheduled_at',
+    'duration_days', 'keep_matches', 'keep_data', 'export_first']))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts geändert.');
   if (!(await rateLimit(env, `account-remove:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(isStr(body.password) ? body.password : '', user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
   // Snapshot 47: Bestaetigungswort auch serverseitig erzwingen (wie
@@ -1910,10 +2014,25 @@ function walletView(w, user) {
     diamonds_eur: Math.round(diamondsEur * 100) / 100,
     total_eur: Math.round((coinsEur + diamondsEur) * 100) / 100,
     real_money_topup_enabled: false, // honest until PayPal/Stripe connected
+    premium_purchase_enabled: false,
     premium_extras_only: true, premium_required_for_basic: false, // 92/4667
   };
 }
+const walletTablesByDb = new WeakMap();
+async function ensureWalletTables(env) {
+  const st = walletTablesByDb.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = (async () => {
+    await run(env, "CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0,diamonds REAL NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+    await run(env, "CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))");
+  })().then(() => walletTablesByDb.set(env.DB, { ready: true }))
+    .catch((e) => { walletTablesByDb.delete(env.DB); throw e; });
+  walletTablesByDb.set(env.DB, { promise });
+  return promise;
+}
 async function getWallet(env, user) {
+  await ensureWalletTables(env); // 93/100x: fehlende Tabelle heilen statt 500
   await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id);
   if (isMainAdmin(user)) {
     // Floor auch ohne Migration durchsetzen: nur MAX-anhebend, nie
@@ -1959,17 +2078,30 @@ const idemKeyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(
 async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idempotencyKey, meta = {}) {
   if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta)) return null;
   const key = idempotencyKey || `sys-${randomToken(16)}`;
+  await ensureWalletTables(env);
   const existing = await first(env,
     'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
   if (existing) {
+    // 93/4763: gleicher Key, gleicher Betrag, aber anderer Akteur
+    // (Admin-Adjust meta.by) ist kein Duplicate des eigenen Vorgangs.
+    let existingBy = null;
+    try { existingBy = JSON.parse(existing.meta || '{}').by || null; } catch { /* Alt-Meta */ }
     const same = existing.kind === kind
       && Number(existing.coins_delta) === coinsDelta
-      && Number(existing.diamonds_delta) === diamondsDelta;
+      && Number(existing.diamonds_delta) === diamondsDelta
+      && (!meta.by || !existingBy || existingBy === meta.by);
     return same
       ? { duplicate: true, tx: existing, wallet: await getWallet(env, user) }
       : { conflict: true, tx: existing, wallet: await getWallet(env, user) };
   }
-  await getWallet(env, user); // row exists, main-admin floor raised first
+  const before = await getWallet(env, user); // row exists, floor raised first
+  // 93/4763: Ueberlauf ehrlich VOR der Buchung ablehnen - sonst
+  // buchte die DB, getWallet() meldete danach wallet_unavailable
+  // (500 nach Erfolg, falscher DB-Fehler) und JS-Praezision koennte
+  // den Floor-Stand scheinbar senken. Nur MAX, nie senken.
+  if (before.coins + coinsDelta > Number.MAX_SAFE_INTEGER
+      || before.diamonds + diamondsDelta > Number.MAX_SAFE_INTEGER)
+    return { overflow: true, wallet: before };
   const floorCoins = isMainAdmin(user) ? WALLET_FLOOR.coins : 0;
   const floorDiamonds = isMainAdmin(user) ? WALLET_FLOOR.diamonds : 0;
   const results = await env.DB.batch([
@@ -1977,8 +2109,9 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
       `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
        SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6 FROM wallets w
        WHERE w.user_id=?1 AND w.coins+?3>=?7 AND w.diamonds+?4>=?8
+         AND w.coins+?3<=?9 AND w.diamonds+?4<=?9
          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
-      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), floorCoins, floorDiamonds),
+      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), floorCoins, floorDiamonds, Number.MAX_SAFE_INTEGER),
     env.DB.prepare(
       `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
        WHERE user_id=?4 AND coins+?1>=?5 AND diamonds+?2>=?6
@@ -1997,8 +2130,11 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
     const raced = await first(env,
       'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
     if (raced) {
+      let racedBy = null;
+      try { racedBy = JSON.parse(raced.meta || '{}').by || null; } catch { /* Alt-Meta */ }
       const same = raced.kind === kind && Number(raced.coins_delta) === coinsDelta
-        && Number(raced.diamonds_delta) === diamondsDelta;
+        && Number(raced.diamonds_delta) === diamondsDelta
+        && (!meta.by || !racedBy || racedBy === meta.by);
       return same
         ? { duplicate: true, tx: raced, wallet: await getWallet(env, user) }
         : { conflict: true, tx: raced, wallet: await getWallet(env, user) };
@@ -2080,6 +2216,7 @@ async function walletExchange(env, req, user, body) {
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
+  if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
   if (!result) {
     return isMainAdmin(user)
       ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.')
@@ -2090,6 +2227,10 @@ async function walletExchange(env, req, user, body) {
 
 // ---------- reports / moderation / admin ----------
 async function createReport(env, req, user, body) {
+  if (hasForeignField(body, ['reason', 'details', 'target_username',
+    'target_type', 'target_id', 'context', 'block_target', 'block',
+    'anonymous', 'urgent', 'escalate', 'priority']))
+    return fail(400, 'report_field_unsupported', 'Diese Angabe gibt es bei einer Meldung nicht. Es wurde keine Meldung gesendet.');
   // Snapshot 82 (KI8, 3674/3677): block_target/anonymous wie im
   // Legacy-Report ehrlich ablehnen statt still zu ignorieren.
   if (body.block_target === true || body.block === true || body.anonymous === true)
@@ -2122,7 +2263,7 @@ async function createReport(env, req, user, body) {
   if (!(await limitBy(env, req, 'report', String(user.id), 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Meldungen.');
   let targetId = null;
   if (body.target_username) {
-    const t = await first(env, 'SELECT id FROM users WHERE username=?1', norm(body.target_username));
+    const t = await first(env, 'SELECT id FROM users WHERE lower(username)=?1', norm(body.target_username)); // 93/100x
     if (!t || t.id === user.id) return json(202, { ok: true }); // generic, no leak
     targetId = t.id;
   }
@@ -2142,8 +2283,18 @@ async function createReport(env, req, user, body) {
 }
 
 async function audit(env, actor, action, targetId, details = {}) {
+  // 93/100x: Audit-Tabelle heilen, damit audit_logged echt true wird.
+  await run(env, "CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
   await run(env, 'INSERT INTO admin_audit(actor_id, action, target_user_id, details) VALUES(?1,?2,?3,?4)',
     actor.id, action, targetId ?? null, JSON.stringify(details));
+}
+// 93/4764: Audit laeuft NACH dem Commit (Ban/Rang/Buchung/Resolve).
+// Fehlende/kaputte Audit-Tabelle darf daraus keinen 500 machen
+// (falscher DB-Fehler nach Erfolg, Retry saehe already_banned /
+// duplicate). Ehrlich als audit_logged:false im Echo melden.
+async function auditSafe(env, actor, action, targetId, details = {}) {
+  try { await audit(env, actor, action, targetId, details); return true; }
+  catch { return false; }
 }
 function adminUserView(u, actor) {
   // Admin list: no email/city/birthdate/wallet sums of others by default.
@@ -3138,7 +3289,7 @@ export async function handleRequest(req, env) {
         age_min: 18, age_max: 120, multi_device: true,
         // Nur wirklich startbare Spiele (Allowlist + Engine).
         games: availableGameTypes(),
-        real_money_topup_enabled: false,
+        real_money_topup_enabled: false, premium_purchase_enabled: false,
         // 90/4464: Premium ehrlich nur Extras, Basis bleibt gratis.
         premium_extras_only: true, premium_required_for_basic: false,
         upload_enabled: false, // ehrlich: kein Video-Upload (YouTube-Bereich statt Upload)
@@ -3188,6 +3339,45 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     if (!path.startsWith('/api/')) return fail(404, 'not_found', 'Nicht gefunden.');
 
+    // 93/4766: Premium/Topup ehrlich aus, BEVOR CSRF/Body/Auth -
+    // kein Fake-Abo, keine Fake-Zahlung (auch nicht per Webhook-/
+    // Checkout-/Cancel-Synonym oder behauptetem Zahlungserfolg im
+    // Body), Basis bleibt gratis. Status-GET behauptet kein Abo.
+    if (/^\/api\/(premium|subscription)(\/|$)/.test(path)
+        || /^\/api\/wallet\/topup(\/|$)/.test(path)) {
+      if (method === 'GET' && ['/api/premium', '/api/premium/status',
+        '/api/subscription', '/api/subscription/status'].includes(path))
+        return json(200, { ok: true, premium_extras_only: true,
+          premium_required_for_basic: false, premium_purchase_enabled: false,
+          real_money_topup_enabled: false,
+          message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
+      if (method !== 'POST')
+        return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
+      return path.startsWith('/api/wallet/topup')
+        ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
+        : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
+    }
+
+    // 93/4767: Admin-/Moderationsbereich und Admin-Modus-Schalter
+    // sind versteckt - fuer alle ohne DB-Rang (und bei Modus AUS
+    // auch fuer den Haupt-Admin) ehrlich 404 wie eine unbekannte
+    // Route, statt 401/403-CSRF/405 als Existenz-Oracle. Anonyme
+    // ohne Cookie loesen nicht einmal eine DB-Abfrage aus. Die
+    // eigentlichen Handler pruefen unten erneut (Defense in Depth).
+    if (path.startsWith('/api/admin/') || path.startsWith('/api/moderation/')
+        || path === '/api/me/admin-mode') {
+      const probe = await currentUser(env, req);
+      const rank = probe ? ROLES[roleOf(probe)] : -1;
+      const blocked = probe && !isMainAdmin(probe)
+        && (strictFlag(probe.is_banned) || !!activeSuspensionUntil(probe));
+      const allowed = !!probe && !blocked && (path === '/api/me/admin-mode'
+        ? isMainAdmin(probe)
+        : path.startsWith('/api/admin/')
+          ? rank >= ROLES.admin && adminModeOn(probe)
+          : rank >= ROLES.moderator && (rank < ROLES.admin || adminModeOn(probe)));
+      if (!allowed) return fail(404, 'not_found', 'Nicht gefunden.');
+    }
+
     // Snapshot 48: bekannter Pfad + falsche Methode ehrlich 405 mit
     // Allow statt irrefuehrend 401/404. Admin/Moderation bewusst NICHT
     // hier: ohne Rang bleibt der Bereich unsichtbar (404).
@@ -3232,20 +3422,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
 
     // public auth
-    if (path === '/api/register' && method === 'POST') return register(env, req, body);
-    if (path === '/api/login' && method === 'POST') return login(env, req, body);
-    if (path === '/api/verify-email' && method === 'POST') return verifyEmail(env, req, body);
-    if (path === '/api/resend-verification' && method === 'POST') return resendVerification(env, req, body);
-    if (path === '/api/password-reset/request' && method === 'POST') return passwordResetRequest(env, req, body);
-    if (path === '/api/password-reset/confirm' && method === 'POST') return passwordResetConfirm(env, req, body);
-    if (path === '/api/wallet/topup' && method === 'POST') {
-      return fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.');
-    }
-    // 92/4667: Premium ist nur Extra, Basis bleibt gratis; ein
-    // Echtgeld-Premium-Kauf ist ehrlich aus (kein Fake-Abo).
-    if (['/api/premium', '/api/premium/subscribe', '/api/premium/buy'].includes(path) && method === 'POST') {
-      return fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
-    }
+    if (path === '/api/register' && method === 'POST') return await register(env, req, body);
+    if (path === '/api/login' && method === 'POST') return await login(env, req, body);
+    if (path === '/api/verify-email' && method === 'POST') return await verifyEmail(env, req, body);
+    if (path === '/api/resend-verification' && method === 'POST') return await resendVerification(env, req, body);
+    if (path === '/api/password-reset/request' && method === 'POST') return await passwordResetRequest(env, req, body);
+    if (path === '/api/password-reset/confirm' && method === 'POST') return await passwordResetConfirm(env, req, body);
+    // Premium/Topup: ehrlich 503/Status oben vor CSRF/Auth (93/4766).
 
     // everything below needs a verified adult session
     const user = await currentUser(env, req);
@@ -3324,6 +3507,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // ignoriert - nur dieses Geraet wurde abgemeldet.
       if (body.all === true || body.all_sessions === true || body.all_devices === true || body.other_devices === true)
         return fail(400, 'logout_unsupported', 'Hier wird nur dieses Gerät abgemeldet; alle Geräte geht über „Überall abmelden“. Du bist noch angemeldet.');
+      if (hasForeignField(body, ['all', 'all_sessions', 'all_devices', 'other_devices']))
+        return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Du bist noch angemeldet.');
       const lo = await run(env, 'DELETE FROM sessions WHERE id=?1', user.session_id); // 88/4265 ehrliches revoked-Echo
       return json(200, { ok: true, revoked: lo.meta?.changes || 0 }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
@@ -3332,6 +3517,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // ignoriert und auch dieses Geraet abgemeldet.
       if (body.keep_current === true || body.except_current === true || body.keep_this_device === true)
         return fail(400, 'logout_all_unsupported', '„Überall abmelden“ meldet auch dieses Gerät ab; dieses Gerät behalten gibt es hier nicht. Es wurde nichts abgemeldet.');
+      if (hasForeignField(body, ['keep_current', 'except_current', 'keep_this_device']))
+        return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts abgemeldet.');
       const loa = await run(env, 'DELETE FROM sessions WHERE user_id=?1', user.id); // 88/4265
       return json(200, { ok: true, revoked: loa.meta?.changes || 0 }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
@@ -3348,6 +3535,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // ignoriert - nur die eine Sitzung wurde abgemeldet.
       if (body.all === true || body.all_sessions === true || body.revoke_all === true)
         return fail(400, 'session_revoke_unsupported', 'Hier wird nur die angegebene Sitzung abgemeldet; alle Geräte geht über „Überall abmelden“. Es wurde nichts abgemeldet.');
+      if (hasForeignField(body, ['id', 'all', 'all_sessions', 'revoke_all']))
+        return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts abgemeldet.');
       if (!Number.isSafeInteger(body.id) || body.id <= 0) return fail(400, 'invalid_id', 'Ungültige Sitzung.');
       const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', body.id, user.id);
       if (!r.meta?.changes) return fail(404, 'not_found', 'Sitzung nicht gefunden.');
@@ -3360,13 +3549,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         `SELECT u.*, p.account_visibility AS account_visibility,
                 p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
          FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-         WHERE u.username=?1 AND u.email_verified_at IS NOT NULL
+         WHERE lower(u.username)=lower(?1) AND u.email_verified_at IS NOT NULL
          AND trim(CAST(u.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
-         AND (lower(trim(CAST(COALESCE(u.is_banned,0) AS TEXT))) NOT IN ('1','true') OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin'))))
+         AND (lower(trim(CAST(COALESCE(u.is_banned,0) AS TEXT))) NOT IN ('1','1.0','true','yes','ja','on','an') OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin','super-admin','super_admin','administrator','hauptadmin'))))
          AND (u.suspended_until IS NULL
            OR lower(trim(CAST(u.suspended_until AS TEXT))) IN ('','0','false','null')
            OR (julianday(u.suspended_until) IS NOT NULL AND julianday(u.suspended_until)<=julianday('now'))
-           OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin'))))
+           OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin','super-admin','super_admin','administrator','hauptadmin'))))
          AND (u.deactivated_at IS NULL OR lower(trim(CAST(u.deactivated_at AS TEXT))) IN ('','0','false','null'))`, userMatch[1]);
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
       let canSee = target.id === user.id || (target.account_visibility || 'public') === 'public';
@@ -3401,43 +3590,49 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if ((kind && !TX_KINDS.includes(kind))
           || ['limit', 'offset', 'cursor', 'page'].some((f) => url.searchParams.has(f)))
         return fail(400, 'transactions_unsupported', 'Unbekannte Buchungsart oder Seitenangabe; die Liste zeigt fest die neuesten 200 Buchungen.');
-      const src = async (sql, ...a) => { try { return await all(env, sql, ...a); } catch (e) { return []; } };
+      // 93/4765: fehlende Quelle nicht als "keine Buchungen"
+      // verkaufen - Teilstand ehrlich als partial melden.
+      const unavailable = [];
+      const src = async (name, sql, ...a) => {
+        try { return await all(env, sql, ...a); }
+        catch (e) { unavailable.push(name); return []; }
+      };
       // Snapshot 47: kind-Filter in die Quellen druecken, sonst fallen
       // aeltere Buchungen der gesuchten Art hinter die 201er-Kappung
       // anderer Arten und fehlen trotz truncated-Hinweis ganz.
       const want = (...kinds) => !kind || kinds.includes(kind);
       let rows = kind
-        ? await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 AND kind=?2 ORDER BY id DESC LIMIT 201', user.id, kind)
-        : await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 201', user.id);
-      const shop = want('shop') ? await src(`SELECT id,'shop' AS kind,
+        ? await src('wallet', 'SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 AND kind=?2 ORDER BY id DESC LIMIT 201', user.id, kind)
+        : await src('wallet', 'SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 201', user.id);
+      const shop = want('shop') ? await src('shop', `SELECT id,'shop' AS kind,
         (CASE WHEN pay_currency='coins' THEN -price_amount ELSE 0 END)
           + (CASE WHEN grant_type='coins' THEN grant_amount ELSE 0 END) AS coins_delta,
         (CASE WHEN pay_currency='diamonds' THEN -price_amount ELSE 0 END)
           + (CASE WHEN grant_type='diamonds' THEN grant_amount ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
         FROM shop_purchases WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
-      const sent = want('live_gift_sent') ? await src(`SELECT id,'live_gift_sent' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
+      const sent = want('live_gift_sent') ? await src('live-gift', `SELECT id,'live_gift_sent' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
         FROM live_gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
-      const recv = want('live_gift_received') ? await src(`SELECT id,'live_gift_received' AS kind,0 AS coins_delta,diamonds AS diamonds_delta,
+      const recv = want('live_gift_received') ? await src('live-gift', `SELECT id,'live_gift_received' AS kind,0 AS coins_delta,diamonds AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
         FROM live_gift_events WHERE host_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
-      const extra = want('live_extra') ? await src(`SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
+      const extra = want('live_extra') ? await src('live-extra', `SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,action AS detail
         FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
-      const treasure = want('live_treasure') ? await src(`SELECT id,'live_treasure' AS kind,coins AS coins_delta,
+      const treasure = want('live_treasure') ? await src('treasure', `SELECT id,'live_treasure' AS kind,coins AS coins_delta,
         0 AS diamonds_delta,NULL AS coins_after,NULL AS diamonds_after,created_at,
         'Schatztruhe' AS detail
         FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
       // Snapshot 42: Geschenk-Events (0 Delta, Entitlement) und alte
       // Legacy-Admin-Anpassungen gehoeren auch in den Verlauf.
-      const giftSent = want('gift_sent') ? await src(`SELECT id,'gift_sent' AS kind,0 AS coins_delta,0 AS diamonds_delta,
+      const giftSent = want('gift_sent') ? await src('gift', `SELECT id,'gift_sent' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
         FROM gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
-      const giftRecv = want('gift_received') ? await src(`SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
+      const giftRecv = want('gift_received') ? await src('gift', `SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
         FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
-      const legacyAdj = want('admin_adjust') ? await src(`SELECT id,'admin_adjust' AS kind,
+      const legacyAdj = want('admin_adjust') ? await src('admin', `SELECT id,'admin_adjust' AS kind,
         (CASE WHEN currency='coins' THEN delta ELSE 0 END) AS coins_delta,
         (CASE WHEN currency='diamonds' THEN delta ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,'Legacy' AS detail
@@ -3460,7 +3655,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // Snapshot 46: Abschneiden ehrlich melden statt still kappen.
       const truncated = sourceTruncated || rows.length > 200;
       rows = rows.slice(0, 200).map((r) => ({ ...r, kind: safeAltKind(r.kind), ...(r.detail ? { detail: safeTxDetail(r.detail) } : {}) }));
-      return json(200, { ok: true, transactions: rows, truncated });
+      return json(200, { ok: true, transactions: rows, truncated,
+        ...(unavailable.length ? { partial: true,
+          unavailable_sources: [...new Set(unavailable)] } : {}) });
     }
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
     if (path === '/api/report' && method === 'POST') return createReport(env, req, user, body);
@@ -3519,8 +3716,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const r = await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
           status, nowIso(), user.id, Number(reportMatch[1]));
         if (!r.meta?.changes) return fail(409, 'already_closed', 'Diese Meldung ist schon geschlossen.');
-        await audit(env, user, 'report_resolve', null, { report_id: Number(reportMatch[1]), status });
-        return json(200, { ok: true });
+        const auditLogged = await auditSafe(env, user, 'report_resolve', null, { report_id: Number(reportMatch[1]), status });
+        return json(200, { ok: true, audit_logged: auditLogged });
       }
       if (!isAdminArea) return fail(404, 'not_found', 'Nicht gefunden.');
 
@@ -3530,12 +3727,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const stats = await first(env,
           `SELECT (SELECT COUNT(*) FROM users) AS users,
                   (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN ('','0','false','null')) AS verified,
-                  (SELECT COUNT(*) FROM users WHERE lower(trim(CAST(COALESCE(is_banned,0) AS TEXT))) IN ('1','true')) AS banned,
+                  (SELECT COUNT(*) FROM users WHERE lower(trim(CAST(COALESCE(is_banned,0) AS TEXT))) IN ('1','1.0','true','yes','ja','on','an')) AS banned,
                   (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports,
                   (SELECT COUNT(*) FROM sessions WHERE replace(expires_at,' ','T')>?1) AS active_sessions`, nowIso());
         // Snapshot 55 (KI8): wie Health emailReady statt nur
         // emailConfigured (ungueltige APP_ORIGIN = nicht bereit).
-        return json(200, { ok: true, stats, email_verification: emailReady(env), real_money_topup_enabled: false });
+        return json(200, { ok: true, stats, email_verification: emailReady(env), real_money_topup_enabled: false,
+          premium_extras_only: true, premium_required_for_basic: false });
       }
       if (path === '/api/admin/users' && method === 'GET') {
         // Snapshot 62 (KI8, 1676): LIKE-Vollsuche eigenes Limit.
@@ -3556,7 +3754,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           `SELECT a.*, u.username AS actor_username FROM admin_audit a
            LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.id DESC LIMIT 201`);
         return json(200, { ok: true, truncated: rows.length > 200,
-          audit: rows.slice(0, 200).map((a) => ({ ...a, action: safeAltKind(a.action),
+          // 93/4770: Feld-Allowlist statt ...a (kein Leak kuenftiger
+          // Spalten wie IP/UA, auch nicht ins Admin-Panel).
+          audit: rows.slice(0, 200).map((a) => ({ id: a.id,
+            actor_id: a.actor_id, target_user_id: a.target_user_id ?? null,
+            created_at: a.created_at, action: safeAltKind(a.action),
             details: safeAuditDetails(a.details),
             actor_username: a.actor_username ? safeAltUsername(a.actor_username) : null })) });
       }
@@ -3607,7 +3809,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           const banReason = safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile');
           const banUpd = await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', banReason, target.id);
           if (!banUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts gesperrt.'); // 90/4469
-          await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
+          // Sitzungen weg best-effort: Bann steht schon, das Gate
+          // blockiert Alt-Sitzungen ohnehin (nur /api/me + Logout).
+          try { await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id); } catch { /* Gate greift */ }
         } else if (action === 'unban') {
           if (!strictFlag(target.is_banned) && !presentTs(target.suspended_until))
             return fail(409, 'not_banned', 'Dieses Konto ist nicht gesperrt.');
@@ -3675,16 +3879,18 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           const result = await applyWalletDelta(env, target, coinsDelta, diamondsDelta, 'admin_adjust',
             adjustKey, { by: user.username });
           if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
+          if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts gebucht, das Guthaben bleibt unverändert.');
           if (!result) return fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.');
-          if (!result.duplicate) await audit(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
-          return json(200, { ok: true, duplicate: result.duplicate, user: { id: target.id, username: target.username }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, target) }); // Snapshot 72: Ziel-Echo
+          const auditLogged = result.duplicate ? true
+            : await auditSafe(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
+          return json(200, { ok: true, duplicate: result.duplicate, audit_logged: auditLogged, user: { id: target.id, username: safeAltUsername(target.username) }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, target) }); // Snapshot 72: Ziel-Echo
         }
-        await audit(env, user, action, target.id,
+        const auditLogged = await auditSafe(env, user, action, target.id,
           action === 'role' ? { role: body.role }
             : action === 'ban' ? { reason: safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile') } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
         if (!fresh) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 90/4469: kein adminUserView(null)-Fake/500
-        return json(200, { ok: true, user: adminUserView(fresh, user) });
+        return json(200, { ok: true, audit_logged: auditLogged, user: adminUserView(fresh, user) });
       }
       return fail(404, 'not_found', 'Nicht gefunden.');
     }
