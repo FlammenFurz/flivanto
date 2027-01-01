@@ -1,8 +1,8 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=107" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=107"><link rel="manifest" href="/manifest.webmanifest?v=107">
-<meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=108" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=108"><link rel="manifest" href="/manifest.webmanifest?v=108">
+<meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, Chaträume, Freunde, Dating, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
 *{box-sizing:border-box}html{background:#07031a;color-scheme:dark}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;overscroll-behavior-y:contain;overflow-x:hidden;overflow-x:clip}
@@ -68,9 +68,9 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .js-anim .badge:not(.neutral):not([hidden]){animation:badgePulse 1.8s ease-in-out infinite}
 @keyframes badgePulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ff003366}50%{transform:scale(1.05);box-shadow:0 0 0 7px #ff003300}}
 #gamesMeta{-webkit-line-clamp:10}
-#ytMeta{-webkit-line-clamp:10} /* 87 (4189): laufender Titel + Gemerkt-Zahl nicht abschneiden */ /* 62 (1605): 8 Spiele mit Spielerzahlen, nichts abschneiden */
+/* 62 (1605): 8 Spiele mit Spielerzahlen, nichts abschneiden */
 /* 59 (1306): ehrliche Stand-Zahlen nie abschneiden (lange Host-/Freunde-Zeilen auf schmalen Handys) */
-.meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:10;-webkit-box-orient:vertical;overflow:hidden} /* 97 (5194): ehrliche Zahlen/Host-Namen nie visuell abschneiden (war 4 Zeilen, YT/Spiele schon 10) */
+.meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:10;-webkit-box-orient:vertical;overflow:hidden} /* 97 (5194): ehrliche Zahlen/Host-Namen nie visuell abschneiden */
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
 .news{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
@@ -98,10 +98,8 @@ button.news:active{transform:scale(.99)}
 .js-anim .card.in[aria-disabled="true"],.card[aria-disabled="true"]{opacity:.82;cursor:default}
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px;overflow-wrap:anywhere}
 @media (max-width:520px){.statusline{min-height:34px}} /* 52 (609): kein Sprung */
-/* 54 (801/802/805): Reihenfolge Live/YouTube/Chatraeume/Freunde/
-   Dating/Spiele/Profil, Einflug gestaffelt ueber --d, nur Glow. */
-.yt{--d:.14s;--glow:#ff003359;background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
-.yt .btn{background:#c40000}
+/* 112 (6656): Reihenfolge Live/Chatraeume/Freunde/Dating/
+   Spiele/Profil, Einflug gestaffelt ueber --d, nur Glow. */
 .chat{--d:.23s;--glow:#2255ff59;background:linear-gradient(120deg,#06203d,#12082e 65%);box-shadow:0 0 24px #2255ff44}
 .chat .btn{background:linear-gradient(90deg,#1a3fd6,#0077b6)}
 .freunde{--d:.32s;--glow:#2bffb359;background:linear-gradient(120deg,#063d2a,#12082e 65%);box-shadow:0 0 24px #2bffb344}
@@ -111,17 +109,6 @@ button.news:active{transform:scale(.99)}
 .games{--d:.5s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
 .games .btn{background:linear-gradient(90deg,#6a1bff,#0077b6)}
 .profil{--d:.59s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
-.ytmark{width:38px;height:27px} /* 90 (4491): kein Filter/Effekt am YouTube-Zeichen */
-/* 91 (4581): keine Effekt-Animation an der YouTube-Karte
-   (kein Glow-Puls/Schweben/Leuchten/Lichtstreifen) - keine
-   Vorlagen/Filter/Effekte/Gesichtsfilter bei YouTube. */
-.js-anim .card.yt,.js-anim .card.yt.in{opacity:1;animation:none}
-.js-anim .card.yt.in .ico,.js-anim .card.yt.in .btn{animation:none}
-.js-anim .card.yt.in .btn::after{display:none}
-/* 95 (4993): auch kein Hover-/Tipp-Transform und keine
-   Transition an der YouTube-Karte (keine Effekte bei YT). */
-.card.yt{transition:none}
-.card.yt:active,.card.yt:hover{transform:none}
 /* Snapshot 49 (332): Animationen pausieren, wenn Karte ausserhalb
    des Bildschirms ist oder der Tab versteckt ist (Akku/Ruhe). */
 /* 52 (608): 1. Animation = Einfliegen laeuft zu Ende (sonst unsichtbar eingefroren), 2. = Glow pausiert */
@@ -144,7 +131,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 /* Snapshot 109 (6394, KI10): alle Tippziele mind. 48px */
 .card,button.news,#retryStand,.card .btn,.betaInfo a{min-height:48px}
 .news .newsGo{display:inline-flex;align-items:center;min-height:48px}
-/* Snapshot 111 (6594, KI10): Tippziele auch mind. 48px breit */
+/* Snapshot 112 (6594, KI10): Tippziele auch mind. 48px breit */
 button,.betaInfo a{min-width:48px}
 .news .newsGo{min-width:48px;justify-content:center}
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
@@ -157,17 +144,12 @@ button,.betaInfo a{min-width:48px}
 <p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 111? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 111):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 112? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 112):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
  <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
-<button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
- <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
- <span class="h">YouTube</span>
- <span class="p">YouTube-Link in jeder Schreibweise (auch Kids/TV/Live-Chat) einfügen, suchen und Videos merken – direkt in Flivanto, ohne App-Wechsel. Kein Upload, keine Beispielvideos, keine Vorlagen/Filter/Effekte/Gesichtsfilter, Kommentare nur per Sprachnachricht, YouTube-Videos werden nicht heruntergeladen. Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich und täuscht keine Suche vor – Link einfügen und Merken geht trotzdem. Läuft beim Reiterwechsel weiter, Live stoppt es.</span><span class="meta" id="ytMeta"></span>
- <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
  <span class="p">Sprachnachrichten in Räumen – öffentlich oder privat. Außerhalb von Live und Spielen geht Kommunikation nur per Sprachnachricht, kein Text-Chat.</span><span class="meta" id="chatMeta"></span>
@@ -192,7 +174,7 @@ button,.betaInfo a{min-width:48px}
      hier, iOS noch keine eigene App, noch keine eigene Domain,
      Bestaetigungsmail kann im Spam landen. Kein Store-Fake. -->
 <section class="betaInfo" aria-label="Beta und App-Download">
- <p><b>Flivanto ist Beta.</b> Alles wird noch geprüft und verbessert – Echtgeld ist aus, nichts ist ein Fake-Kauf. Premium wäre nur für Extras – die Basis (Live, YouTube, Chat, Spiele, Profil) bleibt frei und wird nicht hinter einer Paywall versteckt.</p>
+ <p><b>Flivanto ist Beta.</b> Alles wird noch geprüft und verbessert – Echtgeld ist aus, nichts ist ein Fake-Kauf. Premium wäre nur für Extras – die Basis (Live, Chat, Dating, Spiele, Profil) bleibt frei und wird nicht hinter einer Paywall versteckt.</p>
  <p id="apkLine"><b>Android:</b> <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Flivanto Android-App als APK herunterladen">Flivanto-App als APK herunterladen</a> <span id="apkVersion"></span>Direkt hier, nicht im Play Store. Android fragt beim Installieren ggf., ob Apps aus dieser Quelle erlaubt sind. Nur diese Datei von flivanto.pages.dev installieren – eine APK von einer anderen Adresse ist nicht Flivanto. Updates genauso nur von dort; für Download und Installation ist keine Zahlung nötig, wer Geld dafür verlangt, ist nicht Flivanto.</p>
  <p><b>iPhone/iOS:</b> Noch keine eigene iOS-App und kein App-Store-Eintrag. Flivanto im Browser öffnen und über Teilen → „Zum Home-Bildschirm“ ablegen.</p>
  <p><b>Adresse:</b> Noch keine eigene Domain – die echte Adresse ist <b>flivanto.pages.dev</b>. Nur von dort laden; andere Adressen sind nicht Flivanto.</p>
@@ -210,7 +192,7 @@ button,.betaInfo a{min-width:48px}
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  if(ios){const l=document.getElementById('apkLine');if(l)l.hidden=true}})();
 </script>
-<script src="../live/games.js?v=107"></script>
+<script src="../live/games.js?v=108"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -234,17 +216,17 @@ addEventListener('drop',e=>{
   /* 90 (4492): ehrlich sagen statt still nichts tun. */
   const s=document.getElementById('homeStatus');
   if(s){s.setAttribute('aria-live','polite');
-   s.textContent='Kein Upload in Flivanto – YouTube-Link im YouTube-Bereich einfügen, er öffnet sich hier.'}}});
+   s.textContent='Kein Upload in Flivanto – hier gibt es Live, Chaträume, Dating und Spiele.'}}});
 /* 91 (4582): auch eine eingefuegte Datei (Strg+V) laedt auf
-   Home nichts hoch und oeffnet nichts - wie in create. */
+   Home nichts hoch und oeffnet nichts. */
 addEventListener('paste',e=>{
  if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length){
   e.preventDefault();
   const s=document.getElementById('homeStatus');
   if(s){s.setAttribute('aria-live','polite');
-   s.textContent='Kein Upload in Flivanto – YouTube-Link im YouTube-Bereich einfügen, er öffnet sich hier.'}}});
+   s.textContent='Kein Upload in Flivanto – hier gibt es Live, Chaträume, Dating und Spiele.'}}});
 if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 111):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 112):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
@@ -277,12 +259,9 @@ addEventListener('hashchange',()=>{
  if(location.hash==='#news'){newsFromHash(true);return}
  newsHashDone=false});
 newsFromHash();
-/* YT-Anzeige nur aus Shell-Zustand (gleiche Herkunft, Parent),
-   Live-Stopp/Schliessen/Session raeumen sie ab; Tipp oeffnet den
-   YT-Reiter in Flivanto, nie extern. Snapshot 92: Historie raus. */
-let ytSavedMeta='',ytNow=null,ytAccountBlocked=false; // 69 (2347)
+/* 112 (6656): Video-Plattform-Bereich komplett entfernt. */
 /* 85 (3943): nur Zero-Width/Steuerzeichen ist ehrlich leer
-   (unsichtbarer Titel/Name auf Home) - wie in create. */
+   (unsichtbarer Titel/Name auf Home). */
 /* 102 (5697): Anzeige-Text gedeckelt (200, ohne lone Surrogate) -
    ein riesiger Name/Titel aus der API blaehte Home sonst auf. */
 const cleanText=v=>{if(typeof v!=='string')return'';
@@ -290,66 +269,6 @@ const cleanText=v=>{if(typeof v!=='string')return'';
    .replace(/\s+/g,' ').trim().slice(0,200);
  if(/[\ud800-\udbff]$/.test(t))t=t.slice(0,-1);
  return t.trimEnd()};
-function renderYtMeta(){
- const btn=document.getElementById('ytBtn'),card=document.getElementById('cYt');
- if(ytNow){
-  const label=ytNow.error?'⚠️ Nicht abspielbar: ':ytNow.ended?'⏹️ Zu Ende: '
-   :(ytNow.unknown?'▶ Im Mini-Player: '
-   :ytNow.playing?'▶ Läuft gerade: ':'⏸️ Pausiert: '); // 73: unbekannt != laeuft
-  meta('ytMeta',label+ytNow.title
-   +(ytSavedMeta?' · '+ytSavedMeta:'')
-   +(ytNow.error?' · Tippen öffnet es in Flivanto':ytNow.ended?' · Tippen startet es in Flivanto wieder'
-     :' · Reiterwechsel geht, Live stoppt'));
-  if(btn)btn.textContent=ytNow.error?'▶ In Flivanto öffnen →':ytNow.ended?'▶ Nochmal ansehen →':'▶ Zum Video →';
-  if(card)card.setAttribute('aria-label','YouTube in Flivanto öffnen: '
-   +(ytNow.error?'nicht abspielbar: ':ytNow.ended?'zu Ende: ':ytNow.unknown?'im Mini-Player: '
-    :ytNow.playing?'läuft gerade: ':'pausiert: ')
-   +ytNow.title)}
- else{
-  meta('ytMeta',ytSavedMeta);
-  if(btn)btn.textContent='▶ In Flivanto ansehen →';
-  if(card)card.setAttribute('aria-label',
-   'YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken')}}
-function setYtSavedMeta(text){ytSavedMeta=text||'';renderYtMeta()}
-function askYtState(){if(parent!==window)
- try{parent.postMessage({type:'flivanto:yt-query'},location.origin)}catch(e){}}
-addEventListener('message',e=>{
- if(e.origin!==location.origin||e.source!==parent||parent===window)return;
- const d=e.data;if(!d||typeof d!=='object')return;
- if(d.type==='flivanto:yt-state'
-  &&/^[A-Za-z0-9_-]{11}$/.test(d.videoId||'')){
-  // 68 (2247): nach Session-Ende/Konto-Sperre darf eine erneute
-  // Zustands-Abfrage (pageshow/Refresh) kein „laeuft gerade“
-  // wieder auf die Karte holen - Anzeige bleibt abgeraeumt.
-  if(sessionGone||authBlocked||ytAccountBlocked){ytNow=null;renderYtMeta();return}
-  ytNow={id:d.videoId,
-   /* 84 (3848): Titel-Kuerzung ohne lone Surrogate. */
-   title:(()=>{let t=cleanText(d.title); // 85 (3943)
-    t=t.slice(0,200);if(/[\ud800-\udbff]$/.test(t))t=t.slice(0,-1);
-    return t.trimEnd()||'YouTube-Video'})(),
-   // 69/73: wie in create - nur ausdrueckliches false ist Pause
-   // und nur ausdrueckliches true ist „laeuft“; fehlendes
-   // playing ist ehrlich unbekannt statt falschem „laeuft“.
-   playing:d.playing===true,unknown:typeof d.playing!=='boolean',
-   ended:d.ended===true&&d.error!==true,error:d.error===true};
-  renderYtMeta()}
- else if(d.type==='flivanto:yt-stopped'){
-  // 67: Stopp mit fremder Video-ID ist veraltet (neues Lied laeuft
-  // schon) - Anzeige bleibt. Ohne ID raeumt er ab.
-  // 74 (2841): Live/Session stoppt IMMER (wie in create
-  // ytMiniStopped) - die Shell meldet dabei die ID des gestoppten
-  // Mini-Videos mit; wich die Home-Anzeige davon ab (veralteter
-  // Zustand), blieb „laeuft gerade“ stehen, obwohl Live den
-  // Mini-Player beendet hatte.
-  // 75 (2942): Mini-Schliessen (close) und Konto-Sperre
-  // (account) genauso - die Home-Anzeige ist reiner Mini-
-  // Zustand, ist der Mini-Player weg, darf kein „laeuft
-  // gerade“ stehen bleiben, auch bei veralteter Anzeige-ID.
-  if(d.videoId&&ytNow&&d.videoId!==ytNow.id
-   &&d.reason!=='live'&&d.reason!=='session'
-   &&d.reason!=='close'&&d.reason!=='account')return;
-  ytNow=null;renderYtMeta()}});
-askYtState();
 /* 103 (5796): echte APK-Version aus app-version.json zeigen statt
    geratener Zahl; Fehler = einfach nichts anzeigen. */
 fetch('/app-version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
@@ -357,17 +276,6 @@ fetch('/app-version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d
  if(el&&d&&typeof d.versionName==='string'&&/^[0-9A-Za-z.-]{1,20}$/.test(d.versionName))
   el.textContent='Version '+d.versionName+' · '}).catch(()=>{}); /* 107 (6193) */
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
-/* Snapshot 78 (3241, KI5): „Zum Video“/„Nochmal ansehen“ oeffnet
-   genau das Mini-Video (Shell-Protokoll open-youtube-video aus
-   77, create prueft + spielt in Flivanto, laufendes Video startet
-   nicht neu). Vorher ging es nur in den YT-Reiter - war dort ein
-   anderes Video geladen, spielte das rote Play-Zeichen das
-   falsche statt des auf Home versprochenen. Ohne Mini wie bisher
-   nur der Reiter. Nie extern. */
-document.getElementById('cYt').onclick=()=>ytNow
- ?go({type:'flivanto:open-youtube-video',videoId:ytNow.id},
-     '../create/index.html#youtube&v='+ytNow.id)
- :go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
 // 54 (801/802): Freunde/Dating sind echte Profil-Ansichten der Shell
 // ({type:'flivanto:open-profile',view}), allein geoeffnet dieselbe URL.
@@ -516,10 +424,7 @@ async function loadStand(manual){
   // 54 (810): offline keine alten Freunde-Zahlen/Avatare, Dating-Karte
   // ohne frischen Beleg verstecken statt alten Stand zu zeigen.
   setPeopleStack('friendStack',[]);hideDating();meta('datingMeta','');
-  /* 93 (4794): offline ist der Mini-Zustand unbekannt, kein
-     falsches „laeuft gerade“ (Shell fragt beim Online frisch). */
-  if(ytNow&&!ytNow.ended&&!ytNow.error){ytNow.unknown=true;ytNow.playing=false}
-  meta('liveMeta','Live-Stand offline nicht ladbar');setYtSavedMeta('Gemerkt-Stand offline nicht ladbar');
+  meta('liveMeta','Live-Stand offline nicht ladbar');
   meta('chatMeta','Chat-Stand offline nicht ladbar');meta('freundeMeta','Freunde-Stand offline nicht ladbar');
   meta('profilMeta','Profil-Stand offline nicht ladbar');
   if(announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
@@ -604,49 +509,6 @@ async function loadStand(manual){
    const b=$('liveBadge');b.hidden=true;b.textContent='';
    $('liveBtn').textContent='Jetzt live gehen →';setLiveHosts([]);
    meta('liveMeta','Live-Stand gerade nicht ladbar')}),
-  getJson('/api/youtube/saved').then(d=>{
-   if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
-   // 69 (2347): kaputter Eintrag = Stand nicht ladbar, nicht
-   // ehrlich aussehendes „Noch nichts gemerkt“ (0).
-   if(d.saved.some(x=>!x||!/^[A-Za-z0-9_-]{11}$/.test(x.video_id||'')))
-    throw new Error('YouTube-Antwort unvollständig');
-   if(ytAccountBlocked){ytAccountBlocked=false;askYtState()} // 69: wieder frei, Zustand frisch
-   // Snapshot 57 (KI5): offline nur auf diesem Geraet gemerkte
-   // Videos (localOnly) zaehlen ehrlich mit, ausstehende
-   // Loeschungen nicht. Server deckelt die Liste auf 200.
-   // 67 (2147): ausstehende Loeschungen (offline entfernt / moderiert)
-   // zaehlen nicht mit, auch wenn der Server sie noch listet - sonst
-   // stand ein entferntes Video weiter in der Merk-Zahl auf Home.
-   let pend=new Set();
-   try{const raw=JSON.parse(localStorage.getItem('flivantoYoutubePendingDelete')||'[]');
-    if(Array.isArray(raw))pend=new Set(raw.filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')))}catch(e){}
-   const ids=new Set(d.saved.map(x=>x&&x.video_id)
-    .filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')&&!pend.has(id)));
-   let localOnly=0;
-   try{const local=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
-    (Array.isArray(local)?local:[])
-     .forEach(x=>{if(x&&x.localOnly&&/^[A-Za-z0-9_-]{11}$/.test(x.id||'')
-       &&!pend.has(x.id)&&!ids.has(x.id)){ids.add(x.id);localOnly++}})}catch(e){}
-   const n=ids.size;
-   setYtSavedMeta(n?(n===1?'1 Video gemerkt'
-     :(d.saved.length>=200?'Mindestens ':'')+n+' Videos gemerkt')
-     +(localOnly?' · davon '+localOnly+' nur auf diesem Gerät':'')
-     :'Noch nichts gemerkt');ok++;
-  }).catch(e=>{note401(e);fail++;
-   // 69 (2347): Konto-Sperre stoppt den Mini-Player wirklich
-   // (nicht nur Anzeige weg) und sperrt die Zustands-Anzeige,
-   // bis der Merk-Stand wieder erfolgreich laedt. Merkliste
-   // selbst wird nicht angefasst.
-   if(['suspended','permanent_ban','account_banned'].includes(e.apiCode)){
-    ytAccountBlocked=true;ytNow=null;
-    // 69 (2347): Stopp OHNE videoId - mit der hier bekannten ID
-    // wuerde die Shell ihn als veraltet ignorieren, wenn ihr
-    // Mini-Player schon ein anderes Video zeigt (lief dann
-    // trotz Konto-Sperre weiter). Wie Live: unbedingt.
-    if(parent!==window)try{parent.postMessage(
-     {type:'flivanto:yt-stop',reason:'account'},location.origin)}catch(err){} // 74: Grund ehrlich wie in create (70)
-    setYtSavedMeta('YouTube für dein Konto gesperrt')}
-   else setYtSavedMeta('Gemerkt-Stand gerade nicht ladbar')}),
   // Snapshot 48 (201/202): Server deckelt die Raumliste auf 100
   // (chatrooms.js clampLimit max 100) – „mindestens“ also ab 100,
   // nicht erst ab 200. Liste enthaelt auch private Raeume, darum
@@ -665,12 +527,6 @@ async function loadStand(manual){
   $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').removeAttribute('aria-busy');
   setRetryHidden(true);setLeaving(true);setMyAvatar(null);setLiveHosts([]);
-  ytNow=null;setYtSavedMeta('');renderYtMeta(); // 67: kein „laeuft“ nach Session-Ende
-  // 79 (3341, KI5): Session-Ende stoppt den Mini-Player wirklich
-  // (ohne videoId, wie Live/Konto) statt nur die Anzeige zu
-  // raeumen - sonst klang er hinter der Anmeldung weiter.
-  if(parent!==window)try{parent.postMessage(
-   {type:'flivanto:yt-stop',reason:'session'},location.origin)}catch(e){}
   setPeopleStack('friendStack',[]);hideDating();meta('datingMeta',''); // 51 (505), 54 (810)
   $('homeStatus').textContent=sessionText;
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
@@ -682,15 +538,7 @@ async function loadStand(manual){
   // Badge, Zahlen, Avatare) – wie offline, nur die Meldung erklaert.
   const bb=$('liveBadge');bb.hidden=true;bb.textContent='';
   $('liveBtn').textContent='Jetzt live gehen →';
-  ['liveMeta','chatMeta','freundeMeta','profilMeta'].forEach(id=>meta(id,''));setYtSavedMeta('');ytNow=null;renderYtMeta();
-  // 74 (2842): Konto-Sperre stoppt den Mini-Player wirklich, auch
-  // wenn sie nur ein anderer Stand-Job gemeldet hat und der
-  // Merk-Stand noch erfolgreich war (sonst lief das Video trotz
-  // Sperre weiter, nur die Anzeige war weg). Wie 69 ohne videoId,
-  // und erst ein erfolgreicher Merk-Stand gibt YT wieder frei.
-  if(!ytAccountBlocked){ytAccountBlocked=true;
-   if(parent!==window)try{parent.postMessage(
-    {type:'flivanto:yt-stop',reason:'account'},location.origin)}catch(e){}}
+  ['liveMeta','chatMeta','freundeMeta','profilMeta'].forEach(id=>meta(id,''));
   setPeopleStack('friendStack',[]);hideDating();meta('datingMeta',''); // 54 (810)
   if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
@@ -704,7 +552,7 @@ async function loadStand(manual){
   :ok?'Stand von '+time+' Uhr teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
       :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
  setRetryHidden(!fail);
- askYtState(); // 93 (4794): Mini-Zustand frisch statt alter Anzeige
+ // 93 (4794): Mini-Zustand frisch statt alter Anzeige
  standFirst=false;
  if(standQueued){standQueued=false;await loadStand()} // 49 (335), 52 (606): Retry wartet die Queue ab
 }
@@ -716,13 +564,13 @@ $('retryStand').onclick=()=>{const b=$('retryStand');if(b.disabled)return;
 loadStand();
 setInterval(()=>{if(!document.hidden)loadStand()},60000);
 document.addEventListener('visibilitychange',()=>{
- if(!document.hidden){askYtState(); // 65 (1943): Mini-Zustand frisch
+ if(!document.hidden){ // 65 (1943): Mini-Zustand frisch
   if(Date.now()-standAt>15000)loadStand()}});
 // Snapshot 48 (207): Rueckkehr aus dem Browser-Cache (pageshow) und
 // wiederhergestellte Verbindung laden den Stand frisch statt bis zu
 // einer Minute alten Stand zu zeigen. pageshow gibt auch die Karten
 // nach einem Bereichswechsel wieder frei (205).
-addEventListener('pageshow',()=>{setLeaving(false);askYtState();
+addEventListener('pageshow',()=>{setLeaving(false);
  if(Date.now()-standAt>15000)loadStand()});
 addEventListener('online',()=>{
  if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand(wasOffline)});
@@ -730,14 +578,14 @@ addEventListener('online',()=>{
 // zum naechsten Minuten-Takt "Echter Stand" mit alten Zahlen
 // (inkl. Gemerkt-Stand) stehen zu lassen. Mini-Zustand frisch
 // von der Shell (postMessage geht auch offline).
-addEventListener('offline',()=>{askYtState();loadStand()});
+addEventListener('offline',()=>{loadStand()});
 // Snapshot 58 (1210, KI1): Home-Reiter erneut angetippt (Shell
 // meldet es) – nach oben scrollen und echten Stand frisch laden,
 // statt auf altem Stand stehen zu bleiben. Nur von der Shell.
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||parent===window)return;
  if(e.data!=='flivanto:refresh-home')return;
- setLeaving(false);askYtState();
+ setLeaving(false);
  scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  if(!sessionGone)loadStand()});
 
