@@ -842,4 +842,7 @@ html.embedded .flv-tabs{margin-top:0}
 .flv [data-stat],.flv [data-wallet-val],.flv [data-shop-balance]{
   font-variant-numeric:tabular-nums}
 .flv [data-wallet-val]{min-width:3ch;text-align:right}
-.flv #flv-app-card .flv-btn{min-height:44px}
+.flv #flv-app-card .flv-btn{min-height:48px}
+/* 116/7058: Zahlenwechsel ohne Hoehen-/Breiten-Sprung. */
+.flv-stats b{min-height:1.2em;line-height:1.2}
+.flv [data-shop-balance]{overflow-wrap:anywhere}

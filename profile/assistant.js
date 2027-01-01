@@ -333,7 +333,7 @@
     { id: 'support', keys: ['support', 'bug', 'bug melden', 'fehler melden', 'problem melden', 'fehler im profil', 'interner fehler', 'bug-report', 'bugreport', 'test-bot', 'testbot', 'meldung schreiben', 'hilfe fehler', 'support melden', 'meldung status', 'bug status', 'support status', 'profil laedt nicht', 'profil lädt nicht', 'zahlen strich', 'zahlen fehlen', 'meldung erledigt', 'status unbekannt', 'bug behoben', 'zahlen strich', 'zahlen sind strich', 'zahlen fehlen', 'beitraege laden nicht', 'beiträge laden nicht', 'profil zahlen', 'follower zahl falsch'] /* 111/6560 */ /* 110/6460 */ /* 107/6160 + 108/6260 + 109/6360 */,
       title: 'Support & Bug-Reports',
       text: 'Im Profil unter „Support & Bug-Reports“ (oder per #support am Profil-Link) schreibst du eine Meldung: Art wählen (Bug, Anmeldung, Wallet/Shop, Live, Chat, Spiele, Profil, Sonstiges), kurzer Titel, Beschreibung, was passiert ist. Sie landet im Support, und du siehst deine Meldungen dort mit Status: offen, wird geprüft, behoben oder geschlossen. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Ein angefangener Entwurf bleibt nur für dein Konto auf diesem Gerät erhalten, bis du ihn sendest. Test-Bots, die die Funktion prüfen, schreiben ihre eigene Meldung in diese Liste und sind überall als 🤖 Test-Bot gekennzeichnet (Name und Abzeichen) – kein Bot tut so, als wäre er ein Mensch oder Support, und kein Bot antwortet in deiner Meldung.' },
-    { id: 'profile', keys: ['profil', 'bio', 'profilbild', 'banner', 'links', 'highlight', 'beitrag', 'beiträge', 'konto', 'account', 'banner verdeckt', 'profilbild verdeckt', 'banner aendern', 'banner ändern', 'highlight anpinnen', 'beitraege', 'zahlen im profil', 'zahlen aktualisieren', 'zahlen automatisch', 'follower zahl aktualisiert', 'zahlen live', 'profil zahlen neu laden', 'zahlen neu laden'] /* 113/6759 */, /* 109/6360 */
+    { id: 'profile', keys: ['profil', 'bio', 'profilbild', 'banner', 'links', 'highlight', 'beitrag', 'beiträge', 'konto', 'account', 'banner verdeckt', 'profilbild verdeckt', 'banner aendern', 'banner ändern', 'highlight anpinnen', 'beitraege', 'zahlen im profil', 'zahlen aktualisieren', 'zahlen automatisch', 'follower zahl aktualisiert', 'zahlen live', 'profil zahlen neu laden', 'zahlen neu laden', 'zahlen flackern', 'flackern', 'zahlen automatisch aktualisieren', 'guthaben automatisch', 'support status automatisch'] /* 116/7058 */ /* 113/6759 */, /* 109/6360 */
       title: 'Profil',
       text: 'Im Profil siehst du Banner, Profilbild, Bio, Interessen, Links (wenn gespeichert) und deine echten Zahlen (Gefolgt/Follower/Videos/Likes/Kommentare) – Follower/Gefolgt antippen öffnet die echten Listen. Die Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – du musst nichts manuell neu laden; „–“ heißt unbekannt, nicht 0. Darunter stehen Beiträge, Highlights (bis zu 3 angepinnte eigene Videos), Empfohlen, Gelikt, Gemerkt, Privat. Über „Profil bearbeiten“ änderst du Name, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (antippen oder „Profilbild einrichten“, Bild auswählen oder direkt fotografieren, Zuschnitt mit Vorschau – ziehen, zoomen, drehen –, hochladen oder entfernen; gespeichert ist es erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 eigene Links (nur https://, keine Kurzlinks, die das Ziel verstecken, Domain ohne https:// wird ergänzt, mit Live-Vorschau/Testen, Name und Adresse, Reihenfolge änderbar; Video-Plattform-Links sind nicht möglich, andere öffnen in einem neuen Tab). Banner ist voll sichtbar und wird nicht vom Profilbild verdeckt (das sitzt darunter); beide kannst du direkt im Profilkopf antippen, und bei einem kurzen Ladefehler lädt das Bild automatisch erneut; offene Punkte der Profil-Stärke sind Knöpfe zum Einrichten. Spiele-Statistiken stehen dort nur für die 8 Spiele (Mensch ärgere Dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz) und nur mit echten Server-Zahlen. Darunter Wallet mit Buchungen, Shop, Einstellungen und Support & Bug-Reports: dort schreibst du eine Meldung (Art, Titel, Beschreibung), sie landet im Support und du siehst deine Meldungen mit Status (offen, wird geprüft, behoben, geschlossen). Test-Bots, die die Funktion prüfen, schreiben ihre eigene Meldung dort und sind überall als 🤖 Test-Bot gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support, und kein Bot antwortet in deiner Meldung. Direkt dorthin geht es per #support am Profil-Link. Im Shop, beim Tauschen, für Premium und für Geschenke im Live sind alle deine Coins und Diamanten benutzbar, Max ist der volle Stand. Deine Stadt wird nur im Dating gezeigt, wenn du das ausdrücklich einschaltest – nie im Profil. Admin ist öffentlich nicht erkennbar – es gibt kein sichtbares Admin-Abzeichen und keinen Rang am Profil.' },
     { id: 'friends', keys: ['freund', 'folgen', 'follower', 'posteingang', 'nachricht', 'inbox'],
@@ -363,6 +363,22 @@
   ];
 
   function findHelp(q) {
+    /* 116/7055: klare Absicht schlaegt Schluessel-Summe -
+       'Bug im Wallet melden' ist Support (nicht Wallet),
+       'Premium mit Guthaben kaufen' ist Premium (nicht
+       Geschenke). Basis gratis/Premium nur Extra und
+       Wallet-alles-bis-0 stehen in beiden Texten. */
+    var byId = function (id) {
+      for (var i = 0; i < HELP.length; i++) {
+        if (HELP[i].id === id) return HELP[i];
+      }
+      return null;
+    };
+    if (/\b(support|bug|fehler melden|bugreport|bug-report)\b/.test(q) ||
+        /meldung (schreiben|senden|status)/.test(q)) {
+      return byId('support');
+    }
+    if (/\bpremium\b/.test(q)) return byId('premium');
     var best = null, bestScore = 0;
     HELP.forEach(function (h) {
       var score = 0;
@@ -434,7 +450,10 @@
         'Hashtags: #Flivanto #' + topic.split(/\s+/).slice(0, 2).join(' #').replace(/[^#\wäöüÄÖÜß ]/g, '') + ' #Community\n' +
         'Mehr als 5 Hashtags lohnen sich meist nicht.';
     }
-    if (has(q, ['nachricht schreiben', 'was soll ich schreiben', 'anschreiben', 'dating nachricht'])) {
+    /* 116/7055: 'Support Nachricht schreiben' ist keine
+       Dating-Nachricht-Idee. */
+    if (!/support|bug/.test(q) &&
+        has(q, ['nachricht schreiben', 'was soll ich schreiben', 'anschreiben', 'dating nachricht'])) {
       return 'Ein ehrlicher, druckfreier Vorschlag (in deinen Worten anpassen):\n' +
         '„Hey, ich fand dein Profil sympathisch. Ich suche erstmal nette Gespräche ohne Druck – magst du dich ein bisschen austauschen?“\n' +
         'Tipp: Geh auf etwas Konkretes aus dem Profil ein und akzeptiere ein Nein oder keine Antwort respektvoll.';
@@ -565,12 +584,15 @@
       result.text = 'Ich bin Flivo, der eingebaute Assistent von Flivanto. Ehrlich: Ich bin kein großes Online-KI-Modell, sondern eine lokale Logik auf deinem Gerät – ohne Internet, ohne Kosten. Ich helfe dir mit den Angaben zum Video, das du gerade ansiehst (wenn der Feed sie mir übergibt), mit Erklärungen zu Flivanto-Funktionen und mit Ideen/Plänen als Textvorschlägen. Was ich nicht weiß, sage ich ehrlich, statt es zu erfinden.';
       return result;
     }
-    if (/^(hi|hallo|hey|moin|servus|guten (tag|morgen|abend))\b/.test(q)) {
+    /* 116/7055: Begrussung/Dank nur pur - 'Hallo, wie
+       tausche ich alles bis 0?' ist eine Wallet-Frage und
+       darf nicht mit nur 'Hallo' beantwortet werden. */
+    if (/^(hi|hallo|hey|moin|servus|guten (tag|morgen|abend))[!.\s]*$/.test(q)) {
       result.kind = 'greeting';
       result.text = 'Hallo! 👋 Ich bin Flivo. Frag mich zum Video, das du gerade ansiehst, zu Flivanto-Funktionen (z. B. Live, Dating, Geschenke) oder bitte mich um Ideen, z. B. einen Urlaubsplan.';
       return result;
     }
-    if (has(q, ['danke', 'vielen dank'])) {
+    if (/^(vielen )?dank(e|eschoen|eschön)?[!.\s]*$/.test(q)) {
       result.kind = 'thanks';
       result.text = 'Gerne! 😊 Wenn du noch etwas brauchst – einfach fragen.';
       return result;

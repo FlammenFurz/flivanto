@@ -2668,34 +2668,23 @@
   function statsAutoApply(st) {
     var view = $('#flv-view-profile');
     if (!view) return;
+    /* 116/7058: Teilantwort (Feld fehlt) loescht keine
+       bekannte Zahl zu '–' und schiebt keine Notiz ein -
+       sonst flackert die Zahl alle 45 s hin und her.
+       Nur echt gelieferte Zahlen werden in place ersetzt;
+       die Lade-Notiz vom Erstladen bleibt, bis ALLE
+       Zahlen echt da sind. */
     var missing = false;
     STAT_KEYS.forEach(function (k) {
       var b = view.querySelector('[data-stat="' + k + '"]');
       if (!b) return;
       var n = st ? countVal(st[k]) : null;
-      if (n == null || n < 0) missing = true;
-      var txt = n != null && n >= 0
-        ? n.toLocaleString('de-DE') : '–';
+      if (n == null || n < 0) { missing = true; return; }
+      var txt = n.toLocaleString('de-DE');
       if (b.textContent !== txt) b.textContent = txt;
     });
     var note = view.querySelector('#flv-stats-note');
     if (!missing && note) note.remove();
-    if (missing && !note) {
-      var box = view.querySelector('.flv-stats');
-      if (box) {
-        note = document.createElement('p');
-        note.className = 'flv-note'; note.id = 'flv-stats-note';
-        note.innerHTML = '⚠️ Einige Zahlen konnten nicht ' +
-          'geladen werden – „–“ heißt unbekannt, nicht 0. ' +
-          '<button type="button" class="flv-btn sm alt" ' +
-          'data-profile-retry>Erneut versuchen</button>';
-        box.parentNode.insertBefore(note, box.nextSibling);
-        var rb = note.querySelector('[data-profile-retry]');
-        if (rb) rb.addEventListener('click', function () {
-          rb.disabled = true; loadProfile();
-        });
-      }
-    }
   }
   function statsAutoTick() {
     if (statsAuto.stopped || statsAuto.busy) return;
@@ -4875,6 +4864,24 @@
        ehrlich unbekannt ('-'), nie ein alter Stand. */
     w.coins = balVal(w.coins, 'coins');
     w.diamonds = balVal(w.diamonds, 'diamonds'); /* 5551 */
+    /* 116/7052: Echo ohne Spread/Echtgeld-Flag darf den
+       bestaetigten Wert nicht auf Default 10 zuruecksetzen
+       (Vorschau waere falsch, Max-Tausch bis 0 bliebe
+       moeglich, aber Gutschrift-Vorschau luege). Konto-
+       Wechsel leert walletState.wallet vorher. */
+    var prevW = walletState.wallet;
+    if (prevW) {
+      if (numVal(w.exchange_spread_percent) == null &&
+          numVal(prevW.exchange_spread_percent) != null) {
+        w.exchange_spread_percent =
+          prevW.exchange_spread_percent;
+      }
+      if (w.real_money_topup_enabled === undefined &&
+          prevW.real_money_topup_enabled !== undefined) {
+        w.real_money_topup_enabled =
+          prevW.real_money_topup_enabled;
+      }
+    }
     w.total_eur = walletTotalEur(w);
     walletState.wallet = w;
     var staleNote = walletState.loadError; walletState.loadError = '';
@@ -5294,6 +5301,20 @@
     w = normWallet(Object.assign({}, w));
     w.coins = balVal(w.coins, 'coins');
     w.diamonds = balVal(w.diamonds, 'diamonds');
+    /* 116/7052: wie renderWallet - Spread/Flag erhalten. */
+    var prevAW = walletState.wallet;
+    if (prevAW) {
+      if (numVal(w.exchange_spread_percent) == null &&
+          numVal(prevAW.exchange_spread_percent) != null) {
+        w.exchange_spread_percent =
+          prevAW.exchange_spread_percent;
+      }
+      if (w.real_money_topup_enabled === undefined &&
+          prevAW.real_money_topup_enabled !== undefined) {
+        w.real_money_topup_enabled =
+          prevAW.real_money_topup_enabled;
+      }
+    }
     w.total_eur = walletTotalEur(w);
     walletState.wallet = w;
     if (typeof shopState !== 'undefined' && shopState.catalog &&
@@ -5338,7 +5359,13 @@
         if (note.hidden === anyOff) note.hidden = !anyOff;
       });
     var amt = $('#flv-ex-amount');
-    if (amt && amt.value.trim() && !walletState.exchanging) {
+    /* 116/7058: Vorschau nur bei echter Stand-Aenderung
+       neu rechnen, nicht bei jedem 45-s-Tick. */
+    var balChanged = !prevAW ||
+      balVal(prevAW.coins, 'coins') !== w.coins ||
+      balVal(prevAW.diamonds, 'diamonds') !== w.diamonds;
+    if (balChanged && amt && amt.value.trim() &&
+        !walletState.exchanging) {
       amt.dispatchEvent(new Event('input'));
     }
   }
@@ -7345,6 +7372,7 @@
     saveDraft();
     var listSeq = 0; /* 104/5848: alte Liste ueberschreibt neue nie */
     var supportOwner = ownKey(); /* 114/6856 */
+    var supportFails = 0, supportNextAt = 0; /* 116/7056 */
     var renderList = function (quiet) {
       var list = body.querySelector('#flv-support-list');
       if (!list) return;
@@ -7364,11 +7392,28 @@
           (isTrunc(r)
             ? '<p class="flv-note">Nur die neuesten 100 ' +
               'Meldungen gezeigt.</p>' : '');
-        /* 114/6858: Auto-Live ohne Flackern - nur bei
-           echter Aenderung (z. B. neuer Status) ersetzen. */
-        if (list.innerHTML !== html) list.innerHTML = html;
+        /* 114/6858 + 116/7056: Auto-Live ohne Flackern -
+           nur bei echter Aenderung ersetzen. Vergleich
+           gegen das zuletzt gesetzte HTML, nicht gegen
+           list.innerHTML: der Browser serialisiert
+           &quot;/&#39; in Textknoten anders, sonst wurde
+           die Liste bei Titeln mit Anfuehrungszeichen
+           alle 45 s neu aufgebaut (Flackern/Auswahl weg). */
+        supportFails = 0; supportNextAt = 0;
+        if (list._flvHtml !== html) {
+          list._flvHtml = html; list.innerHTML = html;
+        }
       }).catch(function (e) {
         if (accStale(body, seq) || mySeq !== listSeq) return;
+        /* 116/7056: stiller Auto-Lauf mit Backoff statt
+           alle 45 s gegen 429/Fehler zu laufen. */
+        supportFails++;
+        var swait = Math.min(300000,
+          45000 * Math.pow(2, supportFails));
+        if (e && e.status === 429 && e.retryAfterSec) {
+          swait = Math.max(swait, e.retryAfterSec * 1000 + 100);
+        }
+        supportNextAt = Date.now() + swait;
         if (quiet) return; /* 114/6858: alter Stand bleibt */
         list.innerHTML = '<p class="flv-note">⚠️ ' +
           (e.status === 404 || e.status === 405 ||
@@ -7379,6 +7424,7 @@
           '<div class="flv-row"><button type="button" ' +
           'class="flv-btn alt" data-support-retry>' +
           'Erneut versuchen</button></div>'; /* 111/6554 */
+        list._flvHtml = null; /* 116/7056 Fehler-HTML != Liste */
         var srb = list.querySelector('[data-support-retry]');
         if (srb) bindRetryBackoff(srb, e, renderList);
       });
@@ -7394,6 +7440,7 @@
         clearInterval(supportTimer); return;
       }
       if (!acc || !acc.open || document.hidden ||
+          Date.now() < supportNextAt ||
           navCurrentView !== 'profile' || send.disabled ||
           document.activeElement === title ||
           document.activeElement === desc ||
@@ -10274,6 +10321,15 @@
   function flivoLocalAnswer(text) {
     var t = ' ' + String(text).toLowerCase() + ' ';
     var rules = [
+      /* 116/7055+7059: Support/Bug und Download/Domain/
+         Spam fehlten im Fallback (ohne assistant.js landete
+         'Bug im Wallet' bei Wallet, APK-Frage nirgends). */
+      [/support|bug|fehler melden|meldung.*(status|schreiben|senden)/, 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
+        { label: '👤 Profil / Support öffnen', view: 'profile' }],
+      [/download|herunterladen|apk|app installieren|iphone|ios|safari|home-bildschirm|domain|flivanto\.(de|com|app)|pages\.dev|spam|junk|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht, flivanto.de/.com/.app gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungsmail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
+        { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
+      [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
+        { label: '👤 Profil öffnen', view: 'profile' }],
       [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
