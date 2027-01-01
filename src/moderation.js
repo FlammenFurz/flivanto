@@ -1,3 +1,15 @@
+// Flivanto Moderation (Snapshot 122, KI8, Aufgaben 7671-7680,
+// Ziel-Version 2027.01.01-118): Kontext-/Quellen-Normalisierung
+// (NFKC/Zero-Width/Umlaut - Melder-Kanal auch in diesen
+// Schreibweisen nie bestraft), Sperr-/Session-Zeiten auch
+// Epoch/DE-Datum (korrupt fail-closed, Alt-False-Werte frei),
+// CSRF Origin strikt + Sec-Fetch-Case, Rate atomar per
+// RETURNING, Strike-Insert gegen Parallel-Doppel-Strike
+// abgesichert, Einspruch-Gate auch Status/Alias-Pfade.
+// Kern unveraendert: Warnung 1/2, 3. Strike 1->7->30->
+// permanent, schwerste Kategorie sofort permanent,
+// Haupt-Admin/Melder nie bestraft, kein Suchtext (nur Enum),
+// harmlose News/Doku/Gesundheit/Musik nicht auto bestraft.
 // Flivanto Moderation (Snapshot 121, KI8, Aufgaben 7571-7580,
 // Ziel-Version 2027.01.01-117): CSAM Oberteil-runter/Top-down/
 // Shirt-up/Pants-down, schoolkid/schoolchild/Schulkind-
@@ -1116,6 +1128,15 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
+export const MODERATION_VERSION='122.1'; // 122/7671
+export const FLIVANTO_VERSION='2027.01.01-118'; // 122/7671
+// 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
+// Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
+// einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
+const normCtx122=v=>String(v??'').normalize('NFKC')
+ .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'')
+ .trim().toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe')
+ .replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[\s_./:]+/g,'-');
 const json=(s,o)=>{ // 118: ehrlich reason/retryable auch direkt (Router ergaenzt sonst nur); entfernt/aus = Retry hilft nie
  if(o&&o.ok===false){const code=o.code||o.reason||({400:'invalid_request',401:'unauthorized',403:'forbidden',404:'not_found',405:'method_not_allowed',409:'conflict',413:'body_too_large',415:'unsupported_media_type',429:'rate_limited',503:'temporarily_unavailable'}[s]||'request_failed');
   o={...o,code,reason:o.reason||code,retryable:typeof o.retryable==='boolean'?o.retryable:((s===429||s===408||s>=500)&&!/(?:_removed|_disabled|_not_activated|_not_enabled|_not_configured)$/.test(code))}}
@@ -1148,7 +1169,8 @@ export function normalizeText(s){
  t=t.replace(/ᛋᛋ|⚡⚡/g,' ss runen '); // Snapshot 50: SS-Runen als Symbol
  t=t.replace(/ᛟ/g,' odal rune ').replace(/ᛋ/g,' sigrune '); // Snapshot 55: Einzel-Runen-Symbole
  t=t.replace(/[аеорсухіјѕһкмнтвαορτυχικνε]/g,c=>HOMOGLYPH[c]||c);
- t=t.replace(/[\u200b-\u200f\ufeff]/g,'');
+ t=t.normalize('NFKC').toLowerCase(); // 122 Dekodiertes (Fullwidth/Gross) erneut falten
+ t=t.replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,''); // 122 Bidi/Soft-Hyphen
  t=t.replace(/(?<=[a-z])!(?=[a-z])/g,'i').replace(/(?<=[a-z])€(?=[a-z])/g,'e'); // h!tler, h€il
  // Snapshot 51: Stern-Zensur (p*rn, s*x, f*ck, n*zi) war allow.
  // Snapshot 61: Stern auch im Kompositum (kinderp*rno war allow =
@@ -1298,7 +1320,7 @@ const PROFILE_FRAME=['ueber','about','thema','gegen','praevention','beratung','j
 export function classifyText(raw,context='search'){
  // Snapshot 54: Aliase, damit Raeume/Live/Links nicht als 'chat'
  // durchrutschen bzw. ihre eigene (oeffentliche) Strenge bekommen.
- context=String(context??'search').trim().toLowerCase().replace(/[\s_./:]+/g,'-');
+ context=normCtx122(context??'search')||'search'; // 122/7679
  // 113 (6784/6785): Team-Kanal auch mit Suffix/ID/Alias (Melder
  // nie bestrafen), Voice/YT/Live kanonisch statt still Chat,
  // entfernte Filter/Vorlagen/Sticker streng wie Profil (nie
@@ -3068,23 +3090,41 @@ function readCookie(req){
  const url=new URL(req.url);
  const wanted=url.protocol==='https:'?'__Host-flivanto_session':(['localhost','127.0.0.1','[::1]'].includes(url.hostname)?'flivanto_session':null);
  if(!wanted)return null;
- for(const part of(req.headers.get('cookie')||'').split(';')){const[k,...v]=part.trim().split('=');if(k===wanted)return v.join('=')}
+ for(const part of(req.headers.get('cookie')||'').split(';')){const[k,...v]=part.trim().split('='); // 122 Duplikat: erste gueltige Session
+  if(k===wanted&&/^[A-Za-z0-9_-]{20,100}$/.test(v.join('=')))return v.join('=')}
  return null;
 }
 export async function sessionUser(env,req){
  const token=readCookie(req);if(!token||!env.DB)return null;
  // Snapshot 95: Ablauf als Instant (julianday kennt Zeitzonen-Offset;
  // Textvergleich hielt Offset-Sessions zu lange offen/zu).
- const row=await env.DB.prepare(`SELECT u.*,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(await sha256hex(token)).first();
- return row||null;
+ const row=await env.DB.prepare(`SELECT u.*,s.id AS session_id,s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`).bind(await sha256hex(token)).first();
+ if(!row)return null;
+ // 122/7677: Ablauf in JS wie app.js parseTsMs - julianday(Epoch)
+ // galt als ferner Julianischer Tag (Session nie abgelaufen),
+ // DE-Datum/korrupt ebenso falsch. Korrupt = keine Session.
+ const expMs=parseTs122(row.session_expires_at);
+ return Number.isFinite(expMs)&&expMs>Date.now()?row:null;
 }
+// 122/7677 Zeitformate wie app.js: Epoch s/ms, DE-Datum, ISO.
+function parseTs122(v){
+ if(typeof v==='number')return Number.isFinite(v)&&v>0?(v<1e11?v*1000:v):NaN;
+ const raw=String(v??'').trim();if(!raw)return NaN;
+ if(/^[+]?\d{9,13}(\.\d+)?$/.test(raw)){const n=Number(raw);return n<1e11?n*1000:n}
+ const de=/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(raw);
+ if(de){const ms=Date.UTC(+de[3],+de[2]-1,+de[1],+(de[4]||0),+(de[5]||0),+(de[6]||0));
+  const d=new Date(ms);return d.getUTCDate()===+de[1]&&d.getUTCMonth()===+de[2]-1?ms:NaN}
+ let norm=raw.replace(' ','T');
+ if(/^\d{4}-\d{2}-\d{2}$/.test(norm))norm+='T00:00:00Z';
+ else if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(norm))norm+='Z';
+ return Date.parse(norm);}
+const falseFlag122=v=>v===0||v===false||(typeof v==='string'&&['','0','0.0','00','false','null','no','nein','off','aus','n','f'].includes(v.trim().toLowerCase())); // 122 Alt-False
 export function suspensionActive(u){
  if(!u||isMainAdmin(u))return null; // Haupt-Admin wird nie gesperrt
  // Snapshot 89: unbekannte is_banned-Werte (2/'yes') fail-closed
  // wie chatrooms requireAdult/eligibleSql - vorher kam so ein
  // Konto durchs Router-Gate, war in Chatraeumen aber gesperrt.
- const banned=u.is_banned!=null&&!(u.is_banned===0||u.is_banned===false||
-  (typeof u.is_banned==='string'&&['','0','false','null'].includes(u.is_banned.trim().toLowerCase())));
+ const banned=u.is_banned!=null&&!falseFlag122(u.is_banned); // 122 '0.0'/'no'/'off' ist kein Bann
  if(banned)return{permanent:true,until:null,kind:u.suspension_kind||'permanent',reason:u.ban_reason||null};
  // Snapshot 51/89: 'YYYY-MM-DD HH:MM:SS' und Werte mit
  // Zeitzonen-Offset als Instant vergleichen (Textvergleich
@@ -3092,11 +3132,8 @@ export function suspensionActive(u){
  // chatrooms 3351); Sentinel = keine Sperre, unlesbar =
  // fail-closed statt offen.
  const raw=u.suspended_until==null?'':String(u.suspended_until).trim();
- if(!raw||['0','false','null'].includes(raw.toLowerCase()))return null;
- let norm=raw.replace(' ','T');
- if(/^\d{4}-\d{2}-\d{2}$/.test(norm))norm+='T00:00:00Z';
- else if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(norm))norm+='Z';
- const untilMs=Date.parse(norm);
+ if(!raw||falseFlag122(raw))return null; // 122
+ const untilMs=parseTs122(u.suspended_until); // 122 Epoch/DE/ISO
  if(!Number.isFinite(untilMs))
   return{permanent:false,until:null,kind:u.suspension_kind||'strike'};
  if(untilMs>Date.now())
@@ -3107,7 +3144,7 @@ export function suspensionActive(u){
 // + Quelle als Enum, nie Such-/Chattext - auch wenn ein Aufrufer
 // versehentlich Freitext als source/category uebergibt.
 const MOD_SOURCES=new Set(['firewall','search','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','song-title','gift','support','report','appeal','other']); // Snapshot 104: Support/Meldung/Einspruch Enum // Snapshot 65 // Snapshot 64
-const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');
+const modSource=src=>{const c=normCtx122(src); // 122/7679
  // 114 (6883/6885): Team-Segment/Kompositum wie classifyText,
  // Gruppenchat-Quelle als Enum 'group' statt 'other'.
  const seg114=c.split('-');
@@ -3133,7 +3170,7 @@ const modCategory=cat=>['extremismus','pornografie','csam'].includes(cat)?cat:'p
 // ausserhalb der Moderation - nie Verwarnung/Strike/Bann daraus,
 // sonst doppelte/fehlerhafte Bestrafung (Firewall-Bann zaehlt
 // nicht als Moderations-Strike und umgekehrt).
-const isFirewallSource=src=>/^(?:firewall|scanner|attack|waf|rate[-_ ]?limit|abuse[-_ ]?firewall)(?:[-_ ./:].*)?$/i.test(String(src||'').trim()); // 113: auch firewall/block, scanner:attack
+const isFirewallSource=src=>/^(?:firewall|scanner|attack|waf|rate-?limit|abuse-?firewall)(?:-.*)?$/.test(normCtx122(src)); // 113, 122 Normalisierung
 // Snapshot 104 (5883): privater Team-Kanal bestraft nie, auch wenn
 // ein Aufrufer direkt issueWarning/permanentBan mit Warn-Klasse
 // ruft. Quelle wird als Enum geloggt, Text nie gespeichert.
@@ -3178,7 +3215,8 @@ const isMainActor106=(user,actor)=>mainNameKey111({username:actor&&actor.usernam
 export async function issueWarning(env,user,cls,source){
  await ensureModeration(env);
  if(isFirewallSource(source)){await logEvent(env,user&&user.id,null,'firewall_block','firewall');return{warned:false,firewall:true,blocked:true,strike:0}} // Snapshot 98: Firewall nie Strike
- source=modSource(source);cls={...cls,category:modCategory(cls.category),severity:Math.min(3,Math.max(1,Number(cls.severity)||1))}; // Snapshot 106: Severity-Spoof 99 klemmen
+ source=modSource(source);cls=cls&&typeof cls==='object'?cls:{}; // 122 kein Crash bei leerer Klasse
+ cls={...cls,category:modCategory(cls.category),severity:Math.min(3,Math.max(1,Number(cls.severity)||1))}; // Snapshot 106: Severity-Spoof 99 klemmen
  if(isTeamSource(source)){await logEvent(env,user&&user.id,cls.category,'team_channel',source);return{warned:false,team_channel:true,blocked:false,strike:0}} // Snapshot 104 (5883): Melden/Einspruch/Support nie Verwarnung
  const actor106=await dbActor106(env,user); // Snapshot 106: DB-Wahrheit statt Objekt-Spoof
  if(actor106.missing){await logEvent(env,null,cls.category,'block',source);return{warned:false,blocked:true,missing_user:true,strike:0}}
@@ -3190,7 +3228,7 @@ export async function issueWarning(env,user,cls,source){
  // Permanent mehr, Dedup/Revoke lasen falsch). Inhalt bleibt
  // blockiert, nur Kategorie-Event, keine neue Warnung/Strike.
  const cur97=actor106.row||await env.DB.prepare(`SELECT is_banned,suspension_kind FROM users WHERE id=?`).bind(user.id).first().catch(()=>null); // Snapshot 106: Zeile schon geladen
- const banned97=cur97&&cur97.is_banned!=null&&!(cur97.is_banned===0||cur97.is_banned===false||(typeof cur97.is_banned==='string'&&['','0','false','null'].includes(cur97.is_banned.trim().toLowerCase())));
+ const banned97=cur97&&cur97.is_banned!=null&&!falseFlag122(cur97.is_banned); // 122
  if(banned97){const kind97=String(cur97.suspension_kind||'').trim().toLowerCase();await logEvent(env,user.id,cls.category,kind97==='permanent'?'blocked_permanent':'blocked_banned',source);return{warned:false,permanent:kind97==='permanent',banned:true,suspension_kind:kind97||'manual',warnings:0,threshold:2,strike:0,next_days:null}} // Snapshot 98: auch manual/firewall-Bann nicht per Warnung/Strike herunterstufen
  // Dedupe: gleiche Kategorie in 10 Minuten nur einmal (eine Aktion,
  // z. B. Link pruefen + merken, darf nicht doppelt verwarnen).
@@ -3232,7 +3270,12 @@ export async function issueWarning(env,user,cls,source){
   const days=strikeNo===1?1:strikeNo===2?7:strikeNo===3?30:null;
   const permanent=days===null;
   const until=permanent?null:new Date(Date.now()+days*86400e3).toISOString();
-  await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) VALUES(?,?,?,?,?,?)`).bind(user.id,cls.category,cls.severity||1,days,permanent?1:0,until).run();
+  // 122/7678: nur einfuegen, wenn die Strike-Zahl noch die gelesene
+  // ist - parallele Saetze erzeugten sonst zwei Strikes gleicher
+  // Stufe und die Staffel sprang beim naechsten Mal zu weit.
+  const strikeIns=await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM moderation_strikes WHERE user_id=? AND revoked_at IS NULL)=?`).bind(user.id,cls.category,cls.severity||1,days,permanent?1:0,until,user.id,prevStrikes).run();
+  if(strikeIns&&strikeIns.meta&&strikeIns.meta.changes===0)
+   return{warned:true,warnings:Math.max(active-threshold,0),threshold,strike:0,deduped:true,next_days:nextDays};
   if(permanent)await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Wiederholte Verstoesse (Strike)',suspension_kind='permanent',suspended_until=NULL WHERE id=?`).bind(user.id).run();
   else await env.DB.prepare(`UPDATE users SET suspended_until=?,suspension_kind='strike' WHERE id=?`).bind(until,user.id).run();
   // Snapshot 50: bei permanent Session NICHT loeschen - Login ist fuer
@@ -3343,7 +3386,7 @@ function modError(r){
 
 function csrfOk(req,env){
  if(req.headers.get('x-flivanto-csrf')!=='1')return false;
- if(req.headers.get('sec-fetch-site')==='cross-site')return false; // Snapshot 55: wie chatrooms.js
+ if((req.headers.get('sec-fetch-site')||'').trim().toLowerCase()==='cross-site')return false; // 122 Case wie Firewall
  const allowed=new Set([new URL(req.url).origin]);
  // Snapshot 59 (1384): APP_ORIGIN strikt wie app.js (nur https bzw.
  // lokales http, keine Zugangsdaten/Pfad) statt roh uebernehmen,
@@ -3353,24 +3396,26 @@ function csrfOk(req,env){
   if(!u.username&&!u.password&&!u.search&&!u.hash&&(u.pathname==='/'||u.pathname==='')
    &&(u.protocol==='https:'||(u.protocol==='http:'&&local)))allowed.add(u.origin);}catch(e){}
  const origin=req.headers.get('origin');
- if(origin)return allowed.has(origin.replace(/\/$/,''));
+ if(origin){try{const ou=new URL(origin); // 122 strikt: kein Pfad/Userinfo/Query, Host-Case egal
+   return !ou.username&&!ou.password&&!ou.search&&!ou.hash
+    &&(ou.pathname==='/'||ou.pathname==='')&&allowed.has(ou.origin)}catch(e){return false}}
  const referer=req.headers.get('referer');
- if(referer){try{return allowed.has(new URL(referer).origin)}catch(e){return false}}
+ if(referer){try{const ru=new URL(referer);return !ru.username&&!ru.password&&allowed.has(ru.origin)}catch(e){return false}} // 122
  return true;
 }
 // Einfaches Minuten-Limit pro Nutzer (Quota-/Missbrauchsschutz).
 async function rateOk(env,userId,bucket,limit){
  try{
   const win=Math.floor(Date.now()/60000),key=bucket+':'+userId;
-  await env.DB.prepare(`INSERT INTO rate_limits(bucket,window_start,count) VALUES(?,?,1) ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1`).bind(key,win).run();
-  const r=await env.DB.prepare(`SELECT count FROM rate_limits WHERE bucket=? AND window_start=?`).bind(key,win).first();
-  return!r||r.count<=limit;
+  // 122 atomar zaehlen+lesen (parallele Checks lasen sonst denselben Stand)
+  const r=await env.DB.prepare(`INSERT INTO rate_limits(bucket,window_start,count) VALUES(?,?,1) ON CONFLICT(bucket,window_start) DO UPDATE SET count=COALESCE(count,0)+1 RETURNING count`).bind(key,win).first();
+  return!r||Number(r.count)<=limit;
  }catch(e){return true}
 }
 export async function handleModeration(request,env,path){
  // 115 (6986-6988): YouTube/Filter/Vorlagen komplett raus -
  // ehrlich 410 vor DB/Auth, nichts geprueft/gespeichert.
- const gone115=String(path||'').trim().toLowerCase().replace(/^\/+|\/+$/g,'');
+ const gone115=normCtx122(String(path||'').replace(/^\/+|\/+$/g,'')); // 122
  if(/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(?:\/|$|[-_.+])/.test(gone115)
    ||/^(?:ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be|ytshorts|yt-shorts)\d*(?:\/|$|[-_.+])/.test(gone115) // 118: ytshorts2
    ||gone115.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos)\d*$/.test(seg))) // 117/116: ytmusic2/you-tube2/myyoutube/youtu.be/Segment ehrlich 410
@@ -3428,7 +3473,8 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':susp.until?`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`:'🚫 Dieses Konto ist gesperrt. Einspruch ist in der App möglich.',suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$|\d+$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','einspruch','einsprueche','appeal','appeals','support','hilfe','abuse','safety','kinderschutz','jugendschutz','notfall','emergency','hotline','krisenhotline','opferhilfe','opferberatung','sicherheit','notruf','missbrauch','beratung','kontakt','anzeige','strafanzeige','hinweisgeber','whistleblower','opfer','ombudsstelle','seelsorge','telefonseelsorge','hilfetelefon','frauenhaus','krisenintervention'].includes(x.replace(/\d+$/,'')))||/(meldung|beschwerde|einspruch|meldeformular|hinweisformular|hinweis-formular|supportanfrage|supportticket|hilfeanfrage|hilfeticket|hilfeformular|hilfe-formular|help-form|helpform|feedback-form|feedbackform|feedbackformular|feedback-formular|hotline|opferhilfe|opferberatung|kundensupport|helpdesk|anzeige|sicherheits-?(?:team|zentrum)|(?:kinderschutz|jugendschutz|moderations)-?team|meldestelle|hinweisgeber|whistleblower|ombuds|notfallkontakt|krisen|seelsorge|hilfetelefon|beratung|kontaktformular|contactform)/.test(ctxRaw) ||/(?:melde|meldungs|beschwerde|report|support|hilfe|feedback|kontakt|contact|notfall|krisen|sicherheits|jugendschutz|kinderschutz|ombuds|anzeige|strafanzeige|einspruchs|widerspruchs|missbrauchs|beratungs|seelsorge|opfer|hinweis|help|abuse|safety)-?formular\d*|(?:support|hilfe|beratungs|melde|beschwerde)-?stelle\d*|widerspruch/.test(ctxRaw) /* 120/7484+119/7377 Melder-Formulare nie still Chat */||['notfall','emergency','hotline','opferhilfe','sicherheit','moderation','moderationsteam','team'].includes(ctxRaw.replace(/-?\d+$/,''))||/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(ctxRaw)?ctxRaw:'chat'; // 114: Team-Segment/Gruppenchat nie still Chat // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
+  const ctxRaw=normCtx122(body.context??''); // 122/7679
+  const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$|\d+$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','einspruch','einsprueche','appeal','appeals','support','hilfe','abuse','safety','kinderschutz','jugendschutz','notfall','emergency','hotline','krisenhotline','opferhilfe','opferberatung','sicherheit','notruf','missbrauch','beratung','kontakt','anzeige','strafanzeige','hinweisgeber','whistleblower','opfer','ombudsstelle','seelsorge','telefonseelsorge','hilfetelefon','frauenhaus','krisenintervention'].includes(x.replace(/\d+$/,'')))||/(meldung|beschwerde|einspruch|meldeformular|hinweisformular|hinweis-formular|supportanfrage|supportticket|hilfeanfrage|hilfeticket|hilfeformular|hilfe-formular|help-form|helpform|feedback-form|feedbackform|feedbackformular|feedback-formular|hotline|opferhilfe|opferberatung|kundensupport|helpdesk|anzeige|sicherheits-?(?:team|zentrum)|(?:kinderschutz|jugendschutz|moderations)-?team|meldestelle|hinweisgeber|whistleblower|ombuds|notfallkontakt|krisen|seelsorge|hilfetelefon|beratung|kontaktformular|contactform)/.test(ctxRaw) ||/(?:melde|meldungs|beschwerde|report|support|hilfe|feedback|kontakt|contact|notfall|krisen|sicherheits|jugendschutz|kinderschutz|ombuds|anzeige|strafanzeige|einspruchs|widerspruchs|missbrauchs|beratungs|seelsorge|opfer|hinweis|help|abuse|safety)-?formular\d*|(?:support|hilfe|beratungs|melde|beschwerde)-?stelle\d*|widerspruch/.test(ctxRaw) /* 120/7484+119/7377 Melder-Formulare nie still Chat */||['notfall','emergency','hotline','opferhilfe','sicherheit','moderation','moderationsteam','team'].includes(ctxRaw.replace(/-?\d+$/,''))||/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(ctxRaw)?ctxRaw:'chat'; // 114: Team-Segment/Gruppenchat nie still Chat // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
   // 113 (6785): entfernte Filter/Vorlagen/Sticker ehrlich 410
   // statt still als Chat zu pruefen (nichts wird gespeichert).
   if(/^(?:youtube|yt|youtu-be|you-tube|yt-music|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|youtube-music|youtube-musik|yt-app|youtube-app|youtubeapp|ytube|youtubevideos|ytvideos|myyoutube|youtu-be)\d*(?:-|$)/.test(ctxRaw)||/(?:youtube|youtu-be)/.test(ctxRaw)) // 117/116
@@ -3515,7 +3561,7 @@ export async function handleModeration(request,env,path){
    await env.DB.prepare(`UPDATE moderation_strikes SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL`).bind(targetId).run();
    // Snapshot 58: nur Moderation-Sperre aufheben - eine manuelle
    // Admin-Sperre (is_banned ohne suspension_kind='permanent') bleibt.
-   const bannedAlt=target.is_banned!=null&&!(target.is_banned===0||target.is_banned===false||(typeof target.is_banned==='string'&&['','0','false','null'].includes(target.is_banned.trim().toLowerCase())));
+   const bannedAlt=target.is_banned!=null&&!falseFlag122(target.is_banned); // 122
    const manualBan=bannedAlt&&String(target.suspension_kind||'').trim().toLowerCase()!=='permanent'; // Snapshot 96: 'false'/' Manual ' Alt-Text echt lesen
    if(manualBan)await env.DB.prepare(`UPDATE users SET suspended_until=NULL,suspension_kind=NULL WHERE id=? AND lower(trim(COALESCE(suspension_kind,'')))='strike'`).bind(targetId).run();
    else await env.DB.prepare(`UPDATE users SET is_banned=0,ban_reason=NULL,suspended_until=NULL,suspension_kind=NULL WHERE id=?`).bind(targetId).run();
@@ -3531,8 +3577,19 @@ export async function handleModeration(request,env,path){
 export async function suspensionGate(request,env,path){
  if(!env.DB)return null;
  // Anmeldung/Einspruch/eigenes Profil (fuer Sperr-Anzeige) bleiben offen.
- const gatePath106=String(path||'').trim().toLowerCase().replace(/^\/+|\/+$/g,''); // Snapshot 106 (6088): Slash/Case darf Support/Meldung nicht zusperren
- if(['login','logout','logout-all','register','health','me/moderation','me/moderation/appeal','me/moderation/ack','verify-email','resend-verification','password-reset/request','password-reset/confirm','password-reset/confirm-page','support/bug-reports','support/bug-report','support/bugreports','bug-report','support/report','support/meldung','report','meldung','beschwerde','einspruch','anzeige','strafanzeige','sicherheitsteam','meldestelle','hinweisgeber','whistleblower','ombudsstelle','seelsorge','hilfetelefon'].includes(gatePath106)||gatePath106.startsWith('support/bug-reports/')||gatePath106.startsWith('support/bug-report/'))return null; // 116: Melde-/Bug-Varianten fuer Gesperrte offen // Snapshot 104 (5885): gesperrt/Bot-Alt-Strike darf Bug melden + melden, Admin-Support (admin/...) bleibt zu // Snapshot 59 (1383): Reset/Bestaetigung mit alter Session nicht vom Gate blocken (Einspruch-Weg)
+ let gateRaw122=String(path||''); // 122 Alias-/Encoding-Formen wie Router
+ for(let i=0;i<4;i++){try{const d=decodeURIComponent(gateRaw122);if(d===gateRaw122)break;gateRaw122=d}catch(e){break}}
+ let gatePath106=gateRaw122.normalize('NFKC')
+  .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'')
+  .trim().toLowerCase().replace(/^\/+|\/+$/g,'')
+  .split('/').map(seg=>seg.split(';')[0].replace(/\.+$/,'')).filter(Boolean).join('/');
+ gatePath106={'me+moderation':'me/moderation','me_moderation':'me/moderation',
+  'me+moderation+appeal':'me/moderation/appeal','me_moderation_appeal':'me/moderation/appeal',
+  'me+moderation+ack':'me/moderation/ack','me_moderation_ack':'me/moderation/ack',
+  'support_bug_reports':'support/bug-reports','support+bug+reports':'support/bug-reports',
+  'support/bug_reports':'support/bug-reports','support/bug_report':'support/bug-report',
+  'support_bug_report':'support/bug-report'}[gatePath106]||gatePath106; // 122 Einspruch/Meldung nie zusperren
+ if(['login','logout','logout-all','register','health','status','live-status','me/moderation','me/moderation/appeal','me/moderation/ack','verify-email','resend-verification','password-reset/request','password-reset/confirm','password-reset/confirm-page','support/bug-reports','support/bug-report','support/bugreports','bug-report','support/report','support/meldung','report','meldung','beschwerde','einspruch','anzeige','strafanzeige','sicherheitsteam','meldestelle','hinweisgeber','whistleblower','ombudsstelle','seelsorge','hilfetelefon'].includes(gatePath106)||gatePath106.startsWith('support/bug-reports/')||gatePath106.startsWith('support/bug-report/'))return null; // 116: Melde-/Bug-Varianten fuer Gesperrte offen // Snapshot 104 (5885): gesperrt/Bot-Alt-Strike darf Bug melden + melden, Admin-Support (admin/...) bleibt zu // Snapshot 59 (1383): Reset/Bestaetigung mit alter Session nicht vom Gate blocken (Einspruch-Weg)
  if(gatePath106.startsWith('auth/social/'))return null; // Snapshot 59: Social-Login = Einspruch-Sitzung
  if(gatePath106==='me'&&request.method==='GET')return null;
  // Snapshot 47: erst Spalten sicherstellen, dann Nutzer laden -

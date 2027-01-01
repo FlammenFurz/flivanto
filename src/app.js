@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 122 (KI7, 7661-7670), Zielversion 2027.01.01-118
+// (Versions-/News-/Logo-/APK-Bump macht der Integrator):
+// Bot-Flag Spiel strict, Bot-Standort/Sichtbarkeit/Dating-
+// Anzeige ehrlich, Seed Trenner-Imitatoren 409 + Bio/Avatar/
+// Links/Media-Reset + Support-Dubletten aktuell, Bot-Loeschung
+// Trim/Trenner-Dubletten + volle Orphan-Liste, Bot loescht
+// sich nie selbst, Wallet-Race ohne Batch kein Doppelbuchen +
+// Float-No-op ehrlich, Support Query-Allowlist/Unicode/kein
+// Fake-🤖, Admin-Uebersicht ohne Bots getrennt, Bot nie
+// Moderator, Audit-Echo bei Duplicate echt geprueft, Status
+// 122/-118. 50 Bots echt DB/bestaetigt .invalid/Zufalls-
+// passwort je Seed, nie Dating/Anruf, Wallet alles bis 0.
 // Snapshot 121 (KI7, 7561-7570), Zielversion 2027.01.01-117
 // (Versions-/News-/Logo-/APK-Bump macht der Integrator):
 // Bot 🤖 auch eigenes Profil/Spiel-Chat/-Start, Seed kanonisch
@@ -383,7 +395,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-117'; // 121, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-118'; // 122, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -1263,8 +1275,10 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     city: self ? safeCity(u.city) : null, /* 110/6444 Stadt fremd nur Dating-Swipe, nie Profil/Suche/Feed */
     // 121/7568: Standort-Opt-in ist selbst eine Standort-Info -
     // fremd nie (grob nur Dating-Swipe), eigenes Konto echt.
-    show_city: self ? showCity : false,
-    show_distance: self ? showDistance : false,
+    // 122/7661: Bot auch im eigenen /me nie Standort-Opt-in
+    // (Alt-Stand 1 zeigte sonst Bot-Stadt-Opt-in als echt).
+    show_city: self && !strictFlag(u.is_test_bot) ? showCity : false,
+    show_distance: self && !strictFlag(u.is_test_bot) ? showDistance : false,
     created_at: u.created_at,
   };
   if (self) {
@@ -1967,7 +1981,8 @@ async function ensureAuthTables(env) {
       ['suspended_until', 'TEXT'], ['city', 'TEXT'], ['bio', 'TEXT'], ['avatar_url', 'TEXT'],
       ['visibility', 'TEXT'], ['show_city', 'INTEGER NOT NULL DEFAULT 0'],
       ['show_distance', 'INTEGER NOT NULL DEFAULT 0'], ['updated_at', 'TEXT'],
-      ['is_test_bot', 'INTEGER NOT NULL DEFAULT 0']]));
+      ['is_test_bot', 'INTEGER NOT NULL DEFAULT 0'], ['ban_reason', 'TEXT'],
+      ['suspension_kind', 'TEXT']])); // 122/7662 Seed/Bann-Spalten heilen
     for (const [table, cols] of [['sessions', [['user_id', 'INTEGER'], ['token_hash', 'TEXT'],
         ['expires_at', 'TEXT'], ['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
       ['rate_limits', [['bucket', 'TEXT'], ['window_start', 'INTEGER NOT NULL DEFAULT 0'],
@@ -2245,6 +2260,11 @@ async function patchProfile(env, req, user, body) {
       && (body.show_city === true || body.show_distance === true))
     return fail(400, 'dating_location_only', 'Test-Bots haben kein Dating und keinen Standort. Es wurde nichts geändert.',
       { reason: 'dating_location_only', retryable: false });
+  // 122/7661: Test-Bot bleibt oeffentlich erkennbar - privat/
+  // followers versteckte den Bot wie einen echten Menschen.
+  if (strictFlag(user.is_test_bot) && 'visibility' in body
+      && body.visibility !== 'public')
+    return fail(400, 'test_bot_public_only', 'Test-Bots bleiben öffentlich als Bot erkennbar. Es wurde nichts geändert.');
   const sets = [], vals = [];
   let i = 1;
   // Snapshot 47: strikt wie Legacy-Validierung - keine Typ-Coercion
@@ -2424,7 +2444,7 @@ async function ownProfile(env, user) {
     gender: typeof row.gender === 'string' ? row.gender.slice(0, 50) : null,
     dating_profile_created: datingCreated,
     dating_visible: datingCreated && strictFlag(row.dating_visible),
-    dating_suspended: strictFlag(row.dating_suspended),
+    dating_suspended: datingCreated && strictFlag(row.dating_suspended), // 122/7661 Bot nie Dating-Status
     show_city: !strictFlag(row.is_test_bot) && strictFlag(row.show_city), // 121/7568
     show_distance: !strictFlag(row.is_test_bot) && strictFlag(row.show_distance),
     account_visibility: ['public', 'followers', 'private'].includes(row.account_visibility)
@@ -2968,6 +2988,11 @@ async function exportData(env, user, url) {
 
 async function deactivateOrDelete(env, req, user, body, mode) {
   if (isMainAdmin(user)) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
+  // 122/7663: Test-Bots loescht nur der Haupt-Admin (Seed/
+  // Loeschen nur Haupt-Admin) - Bot loeschte sich sonst selbst
+  // und der Bestand war ohne Re-Seed unvollstaendig.
+  if (mode === 'delete' && strictFlag(user.is_test_bot))
+    return fail(403, 'test_bot_delete_main_admin_only', 'Test-Bots kann nur der Haupt-Admin löschen. Es wurde nichts gelöscht.');
   // Snapshot 84 (KI8, 3874/3877): geplanter/befristeter Vorgang,
   // Matches/Daten behalten oder Export vorher wurden still
   // ignoriert - Konto wurde sofort deaktiviert/geloescht.
@@ -3032,9 +3057,30 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM moderation_warnings WHERE user_id=?1',
       'DELETE FROM moderation_strikes WHERE user_id=?1',
       'DELETE FROM moderation_appeals WHERE user_id=?1',
-      'DELETE FROM youtube_saved WHERE user_id=?1',
       'DELETE FROM profile_media WHERE user_id=?1',
       'DELETE FROM profile_links WHERE user_id=?1',
+      // 122/7663: Orphans wie Bot-Loeschung (FK-Cascade auf D1
+      // nicht vorausgesetzt) - Social/Chat/Dating/Live/Mod.
+      'DELETE FROM social_identities WHERE user_id=?1',
+      'DELETE FROM social_link_events WHERE user_id=?1',
+      'DELETE FROM social_pending_logins WHERE existing_user_id=?1',
+      'DELETE FROM device_change_tokens WHERE user_id=?1',
+      'DELETE FROM chat_room_bans WHERE user_id=?1',
+      'DELETE FROM chat_room_invites WHERE user_id=?1 OR invited_by=?1',
+      'DELETE FROM chat_room_join_requests WHERE user_id=?1',
+      'DELETE FROM chat_room_messages WHERE sender_id=?1',
+      'DELETE FROM chat_room_reports WHERE reporter_id=?1 OR reported_user_id=?1',
+      'DELETE FROM messages WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM gift_events WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM moderation_events WHERE user_id=?1',
+      'DELETE FROM rate_limit_counters WHERE user_id=?1',
+      'DELETE FROM comments WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
+      'DELETE FROM video_likes WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
+      'DELETE FROM video_reposts WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
+      'DELETE FROM video_saves WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
+      'DELETE FROM video_shares WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
+      'DELETE FROM video_view_events WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
+      'DELETE FROM videos WHERE user_id=?1',
     ];
     for (const sql of cleanup) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
     const delUser = await run(env, 'DELETE FROM users WHERE id=?1', user.id); // cascades wallet/sessions/tokens
@@ -3197,6 +3243,13 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
       : { conflict: true, tx: existing, wallet: await getWallet(env, user) };
   }
   const before = await getWallet(env, user); // row exists, stand unveraendert
+  // 122/7664: Float-No-op (winziges Delta an Riesenstand) war
+  // Fake-Erfolg mit Ledger-Zeile, Stand bewegte sich nie.
+  // Nur wenn JEDES Delta wirkungslos ist (all_in-Quelle leert
+  // echt auf 0 und bleibt erlaubt, nie negativ).
+  if ((coinsDelta === 0 || before.coins + coinsDelta === before.coins)
+      && (diamondsDelta === 0 || before.diamonds + diamondsDelta === before.diamonds))
+    return { too_small: true, wallet: before };
   // 93/4763: Ueberlauf ehrlich VOR der Buchung ablehnen - sonst
   // buchte die DB und getWallet() meldete danach unavailable.
   if (before.coins + coinsDelta > Number.MAX_SAFE_INTEGER
@@ -3229,7 +3282,15 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   let results;
   try {
     if (typeof env.DB.batch === 'function') results = await env.DB.batch(walletStmts);
-    else { results = []; for (const st of walletStmts) results.push(await st.run()); }
+    else {
+      // 122/7664: ohne Batch Claim ZUERST allein - lief die
+      // Buchung auch bei verlorenem Idempotenz-Race (Claim
+      // changes=0, UPDATE sah den fremden Claim per EXISTS),
+      // wurde derselbe Vorgang doppelt gebucht.
+      const claim122 = await walletStmts[0].run();
+      results = [claim122, claim122.meta?.changes
+        ? await walletStmts[1].run() : { meta: { changes: 0 } }];
+    }
   } catch (e) {
     // 117/7167: Ohne Batch ist Claim+Buchung nicht atomar.
     // Wirft die Buchung nach dem Claim, Claim entfernen,
@@ -3449,6 +3510,7 @@ async function walletExchange(env, req, user, body) {
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
   if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
+  if (result?.too_small) return fail(400, 'amount_too_small', 'Betrag zu klein für diesen Guthabenstand. Es wurde nichts getauscht.'); // 122/7664
   // Kein Floor blockiert den Tausch (Snapshot 99) - Fehlschlag
   // heisst nur: echter Stand reicht nicht (z. B. paralleler
   // Tausch war schneller), nie negativ.
@@ -3527,6 +3589,17 @@ async function audit(env, actor, action, targetId, details = {}) {
 async function auditSafe(env, actor, action, targetId, details = {}) {
   try { await audit(env, actor, action, targetId, details); return true; }
   catch { return false; }
+}
+// 122/7667: Duplicate-Echo meldete audit_logged:true pauschal,
+// auch wenn das Original-Audit fehlschlug. Echt nachsehen.
+async function walletAdjustAuditLogged122(env, actor, targetId, coinsDelta, diamondsDelta) {
+  try {
+    const row = await first(env,
+      `SELECT id FROM admin_audit WHERE actor_id=?1 AND action='wallet_adjust'
+       AND target_user_id=?2 AND details=?3 LIMIT 1`,
+      actor.id, targetId, JSON.stringify({ coinsDelta, diamondsDelta }));
+    return !!row;
+  } catch { return false; }
 }
 function adminUserView(u, actor) {
   // Admin list: no email/city/birthdate/wallet sums of others by default.
@@ -3841,7 +3914,7 @@ async function gameRoomView(env, room, viewer) {
       const seat = st ? seatOfUser(st, m.user_id) : null;
       return {
         user_id: m.user_id, username: safeAltUsername(m.username), display_name: safeDisplayName(m), avatar_url: safeOwnAvatarUrl(m),
-        role: m.role, is_ai: false, is_test_bot: m.is_test_bot === 1 || m.is_test_bot === true, is_host: m.user_id === room.host_id,
+        role: m.role, is_ai: false, is_test_bot: strictFlag(m.is_test_bot), // 122/7661 Alt-Flag-Schreibweisen wie ueberall is_host: m.user_id === room.host_id,
         ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
         seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
       };
@@ -3886,7 +3959,7 @@ async function takeoverBotSeat(env, user, room, seat) {
     }
     taken = { seat: target.seat, botName: target.display_name };
     target.is_ai = false;
-    target.is_test_bot = user.is_test_bot === 1 || user.is_test_bot === true; // 104: Bot-Platz-Uebernahme behaelt Markierung
+    target.is_test_bot = strictFlag(user.is_test_bot); // 122/7661 // 104: Bot-Platz-Uebernahme behaelt Markierung
     target.user_id = user.id;
     target.username = user.username;
     target.display_name = user.display_name;
@@ -5007,16 +5080,22 @@ async function ensureSupportTables(env) {
   return promise;
 }
 const SUPPORT_CATEGORIES = ['bug', 'login', 'wallet', 'live', 'chat', 'spiele', 'profil', 'sonstiges'];
-const cleanSupportText = (v, max) => String(v ?? '')
+// 122/7666: Kappen nie mitten in einem Surrogat-Paar (Emoji
+// am Rand wurde sonst kaputtes Zeichen in Liste/JSON).
+const sliceSafe122 = (v, max) => {
+  const t = String(v ?? '').slice(0, max);
+  return /[\ud800-\udbff]$/.test(t) ? t.slice(0, -1) : t;
+};
+const cleanSupportText = (v, max) => sliceSafe122(String(v ?? '')
   .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, ' ')
-  .replace(/\s+/g, ' ').trim().slice(0, max);
+  .replace(/\s+/g, ' ').trim(), max);
 /* 108/6256: Beschreibung behaelt Absaetze (CSS pre-wrap),
    Titel bleibt einzeilig. Steuer-/Bidi-Zeichen weiter raus. */
-const cleanSupportDesc = (v, max) => String(v ?? '')
+const cleanSupportDesc = (v, max) => sliceSafe122(String(v ?? '')
   .replace(/\r\n?/g, '\n')
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, ' ')
   .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n')
-  .trim().slice(0, max);
+  .trim(), max); // 122/7666 sliceSafe122 unten
 /* 108/6256/6258: Alt-Schreibweisen kanonisch, Unbekannt ehrlich
    'unknown' statt Fake-'open'/'bug'. */
 const SUPPORT_CAT_ALIAS = { bug: 'bug', fehler: 'bug',
@@ -5049,14 +5128,21 @@ const supportCatKey = (v) => SUPPORT_CAT_ALIAS[supportKeyNorm(v)] || null;
 const supportStatusKey = (v) => SUPPORT_STATUS_ALIAS[supportKeyNorm(v)] || null;
 function supportView(r) {
   const bot119 = strictFlag(r.is_test_bot);
-  return { id: r.id, user_id: r.user_id,
+  const id122 = Number(r.id), uid122 = Number(r.user_id);
+  return { id: Number.isSafeInteger(id122) ? id122 : null,
+    user_id: Number.isSafeInteger(uid122) ? uid122 : null, // 122/7666 Alt-Text-IDs nie roh
     username: r.username ? safeAltUsername(r.username) : null,
     // 119/7364: Bot auch in Support-Listen klar 🤖 erkennbar,
     // selbst wenn Anzeigename geaendert wurde (wie publicUser).
     display_name: bot119
       ? '🤖 ' + String(cleanSupportText(r.display_name, 60)
           || r.username || 'Test-Bot').replace(/^🤖\s*/, '')
-      : (r.display_name ? cleanSupportText(r.display_name, 60) : null),
+      // 122/7666: Nicht-Bot mit 🤖-Anzeigename taeuschte in der
+      // Support-Liste einen Test-Bot vor (is_test_bot:false
+      // daneben reicht kleinlich nicht) - 🤖 nur echte Bots.
+      : (r.display_name
+        ? cleanSupportText(r.display_name, 60).replace(/^🤖\s*/, '') || null
+        : null),
     is_test_bot: bot119,
     category: supportCatKey(r.category) || 'unknown', /* 108/6256 */
     title: cleanSupportText(r.title, 120),
@@ -5082,7 +5168,9 @@ async function createBugReport(env, user, body) {
   if (['category', 'title', 'description', 'app_version', 'platform']
       .some((f) => body[f] !== undefined && body[f] !== null && typeof body[f] !== 'string'))
     return fail(400, 'invalid_bug_report', 'Bitte Kategorie, Titel und Beschreibung als Text angeben. Es wurde nichts gesendet.');
-  const category = supportCatKey(body.category || 'bug');
+  // 122/7666: category:''/null war still 'bug' - nur fehlend
+  // darf Default sein, explizit leer ist ehrlich 400 unten.
+  const category = supportCatKey(body.category === undefined ? 'bug' : body.category);
   const title = cleanSupportText(body.title, 100000);
   const description = cleanSupportDesc(body.description, 100000);
   if (title.length > 120 || description.length > 2000
@@ -5152,10 +5240,14 @@ async function deleteSupportReports(env, actor, ids) {
   // deleted_ids nur, was wirklich weg ist, Rest = not_found.
   let deletedIds = found;
   if (deleted !== found.length) {
+    // 122/7666: Rest-Abfrage-Fehler war [] = alle als geloescht
+    // gemeldet, obwohl evtl. noch welche stehen. Dann ehrlich
+    // keine IDs behaupten (deleted-Zahl bleibt echt).
     const remaining = await all(env,
       `SELECT id FROM support_bug_reports WHERE id IN (${found.map((_, i) => '?' + (i + 1)).join(',')})`,
-      ...found).then((rows) => rows.map((x) => x.id)).catch(() => []);
-    deletedIds = found.filter((id) => !remaining.includes(id));
+      ...found).then((rows) => rows.map((x) => x.id)).catch(() => null);
+    deletedIds = remaining === null ? []
+      : found.filter((id) => !remaining.includes(id));
   }
   try { await audit(env, actor, 'support_bug_delete', null,
     { bug_report_ids: deletedIds, deleted }); } catch { /* egal */ }
@@ -5204,9 +5296,13 @@ async function seedTestBots(env, actor, body) {
   // 104: Bestand in EINER Abfrage statt 50x SELECT; Schreiben per
   // D1-Batch (1 Subrequest je Block statt ~250 Einzel-Queries,
   // die am Subrequest-Limit scheiterten). Ohne batch: sequenziell.
+  // 122/7662: Trenner-Imitator (test.bot1/test_bot1) + Mail mit
+  // Leerzeichen (Login normiert beides) zaehlte nicht als
+  // Dublette - Login war mehrdeutig, Seed meldete trotzdem ok.
   const existingRows = await all(env,
-    `SELECT id,username,email,is_test_bot FROM users WHERE lower(trim(username)) IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
-     OR lower(trim(email)) IN (${specs.map((_, i) => '?' + (specs.length + i + 1)).join(',')})`,
+    `SELECT id,username,email,is_test_bot FROM users
+     WHERE ${USERNAME_KEY_SQL('username')} IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
+     OR ${NORM_SQL('email')} IN (${specs.map((_, i) => '?' + (specs.length + i + 1)).join(',')})`,
     ...specs.map((b) => b.username.toLowerCase()), ...specs.map((b) => b.email));
   // 121/7562: Alt-Dubletten (TestBot1 + testbot1) - find()
   // nahm die erste Zeile, die andere blieb als zweites Konto
@@ -5216,8 +5312,11 @@ async function seedTestBots(env, actor, body) {
     const nameRows = existingRows.filter((r) =>
       String(r.username || '').trim().toLowerCase() === b.username.toLowerCase());
     const mailRows = existingRows.filter((r) =>
-      String(r.email || '').trim().toLowerCase() === b.email);
-    if (nameRows.length > 1 || mailRows.length > 1)
+      norm(r.email || '') === b.email); // 122/7662 Mail-Schreibweisen
+    const keyRows122 = existingRows.filter((r) =>
+      usernameKey(r.username || '') === b.username.toLowerCase());
+    if (nameRows.length > 1 || mailRows.length > 1
+        || keyRows122.length > nameRows.length) // 122 Trenner-Dublette
       return fail(409, 'test_bot_duplicate',
         `${b.username} steht mehrfach in der Datenbank. Es wurde nichts angelegt oder geändert, bitte erst die Dublette entfernen.`);
   }
@@ -5231,7 +5330,7 @@ async function seedTestBots(env, actor, body) {
     // Passwort/Bann-Reset eines echten Kontos).
     if (byName && !strictFlag(byName.is_test_bot))
       return fail(409, 'test_bot_name_taken', `${b.username} ist ein echtes Konto und wird nicht uebernommen. Es wurde nichts angelegt.`);
-    const byMail = existingRows.find((r) => String(r.email || '').trim().toLowerCase() === b.email);
+    const byMail = existingRows.find((r) => norm(r.email || '') === b.email); // 122/7662
     if (byMail && (!byName || byMail.id !== byName.id || !strictFlag(byMail.is_test_bot)))
       return fail(409, 'test_bot_email_taken', `Die Bot-E-Mail fuer ${b.username} gehoert einem anderen Konto. Es wurde nichts angelegt.`);
   }
@@ -5254,7 +5353,9 @@ async function seedTestBots(env, actor, body) {
         // 121/7562: Username kanonisch (Alt-'testbot1' scheiterte
         // sonst ewig an der Verifizierung, Passwort rotierte
         // ungesehen), Sichtbarkeit public, Standort-Opt-in aus.
-        `UPDATE users SET username=?1,display_name=?2,email=?3,password_hash=?4,birthdate='2000-01-01',city='Bot-Stadt',
+        // 122/7662: Bio/Avatar-URL eines Alt-Bots (Menschen-Foto/
+        // -Text) blieben stehen - Bot sah aus wie echter Mensch.
+        `UPDATE users SET username=?1,display_name=?2,email=?3,password_hash=?4,birthdate='2000-01-01',city='Bot-Stadt',bio=NULL,avatar_url=NULL,ban_reason=NULL,
          email_verified_at=?5,role='user',is_admin=0,is_main_admin=0,admin_mode=0,
          visibility='public',show_city=0,show_distance=0,
          is_banned=0,deactivated_at=NULL,suspended_until=NULL,is_test_bot=1 WHERE id=?6`) // 107/6163 Sperre zurueck, Bot kann sich einloggen+testen
@@ -5342,7 +5443,9 @@ async function seedTestBots(env, actor, body) {
       const pSets121 = [
         ['dating_visible', '0'], ['dating_profile_created_at', 'NULL'],
         ['dating_suspended', '0'], ['dating_bio', 'NULL'],
-        ['dating_photos', 'NULL'], ['show_city', '0'],
+        ['dating_photos', 'NULL'], ['looking_for', 'NULL'],
+        ['interests', 'NULL'], ['gender', 'NULL'],
+        ['is_visible', '0'], ['show_city', '0'], // 122/7662
         ['show_distance', '0'], ['coarse_lat', 'NULL'],
         ['coarse_lon', 'NULL'], ['location_updated_at', 'NULL'],
         ['account_visibility', "'public'"],
@@ -5352,6 +5455,16 @@ async function seedTestBots(env, actor, body) {
         await run(env, `UPDATE profiles SET ${pSets121.join(',')}
           WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
           ...specs.map((b) => b.id));
+      // 122/7662: Profilbild/Banner/Links des Alt-Bots weg
+      // (Menschen-Foto/Links machten Bot zum Fake-Menschen).
+      const mediaProbe122 = await schemaProbe105(env,
+        ['profile_media', 'profile_links']);
+      for (const t of ['profile_media', 'profile_links']) {
+        if (mediaProbe122.tables.has(t)
+            && colNames105(mediaProbe122, t).has('user_id'))
+          await run(env, `DELETE FROM ${t} WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+            ...specs.map((b) => b.id));
+      }
     } catch { /* keine Profil-Spalten */ }
     // 110/6464: Bots nie Dating - auch Alt-Matches/-Swipes/-Prefs
     // eines Bots beim (Re-)Seed echt aufloesen/loeschen, nicht nur
@@ -5376,27 +5489,37 @@ async function seedTestBots(env, actor, body) {
     } catch { /* Alt-DB ohne Dating-Tabellen = kein Dating */ }
   } catch { /* Profil/Wallet heilen beim Bot-Login */ }
   // Jeder Bot schreibt seine Meldung in den Support (einmalig).
+  // 122/7662: nur Seed-Titel laden (Bot kann tausende eigene
+  // Meldungen haben - unbegrenzt lud der Seed alle).
   const reportRows = await all(env,
     `SELECT id,user_id,title FROM support_bug_reports
-     WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+     WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
+       AND title LIKE 'Test-Bot % Meldung: Support-Funktion prüfen'`,
     ...specs.map((b) => b.id));
   const reportByUser = new Map();
+  const reportIds122 = new Map(); // 122: Dubletten alle aktuell
   for (const r of reportRows) {
     const b = specs.find((x) => x.id === r.user_id);
-    if (b && r.title === `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`)
-      reportByUser.set(b.n, r.id);
+    if (b && r.title === `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`) {
+      if (!reportByUser.has(b.n)) reportByUser.set(b.n, r.id);
+      reportIds122.set(b.n, [...(reportIds122.get(b.n) || []), r.id]);
+    }
   }
   // 119/7365: vorhandene Bot-Meldung auf echte Version/
   // Kategorie/Plattform/Beschreibung bringen (Alt-Meldung mit
   // alter Version zaehlte sonst als aktuell). Status bleibt
   // (fixed/closed wird nie still wieder geoeffnet).
   const existing119 = specs.filter((b) => reportByUser.has(b.n));
-  if (existing119.length) await runBatch(existing119.map((b) => env.DB.prepare(
-    `UPDATE support_bug_reports SET category='bug',description=?1,
-     app_version=?2,platform='bot' WHERE id=?3 AND user_id=?4`)
-    .bind(`Hallo, ich bin Test-Bot ${b.n} (ausgedachte E-Mail ${b.email}, bestätigt). ` +
-      'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
-      APP_VERSION_113, reportByUser.get(b.n), b.id)));
+  // 122/7662: auch doppelte Seed-Meldungen auf echte Version
+  // bringen (nur die erste wurde aktuell, Rest blieb Altstand).
+  if (existing119.length) await runBatch(existing119.flatMap((b) =>
+    (reportIds122.get(b.n) || [reportByUser.get(b.n)]).map((rid) =>
+      env.DB.prepare(
+        `UPDATE support_bug_reports SET category='bug',description=?1,
+         app_version=?2,platform='bot' WHERE id=?3 AND user_id=?4`)
+        .bind(`Hallo, ich bin Test-Bot ${b.n} (ausgedachte E-Mail ${b.email}, bestätigt). ` +
+          'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
+          APP_VERSION_113, rid, b.id))));
   const missing = specs.filter((b) => !reportByUser.has(b.n));
   const reportResults = await runBatch(missing.map((b) => env.DB.prepare(
     `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
@@ -5411,8 +5534,9 @@ async function seedTestBots(env, actor, body) {
   if (specs.some((b) => !reportByUser.get(b.n))) {
     const again = await all(env,
       `SELECT id,user_id,title FROM support_bug_reports
-       WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
-      ...specs.map((b) => b.id)).catch(() => []);
+       WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
+         AND title LIKE 'Test-Bot % Meldung: Support-Funktion prüfen'`,
+      ...specs.map((b) => b.id)).catch(() => []); // 122/7662 begrenzt
     for (const r of again) {
       const b = specs.find((x) => x.id === r.user_id);
       if (b && r.title === `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`)
@@ -5499,7 +5623,7 @@ async function listTestBots(env, actor) {
      FROM users u WHERE ${FLAG_SQL('u.is_test_bot')}
        AND lower(trim(u.username)) IN (${botNames119})
        AND lower(trim(u.email)) = lower(trim(u.username)) || '@${TEST_BOT_DOMAIN}'
-     ORDER BY u.id ASC LIMIT ${TEST_BOT_MAX}`);
+     ORDER BY u.id ASC LIMIT ${TEST_BOT_MAX * 10 + 1}`); // 122/7662 Dubletten verdraengen keine Bots mehr still
   const bots = rows.filter((r) => /^testbot([1-9]|[1-4]\d|50)$/.test(String(r.username || '').toLowerCase())
     && String(r.email || '').trim().toLowerCase()
       === `${String(r.username).toLowerCase()}@${TEST_BOT_DOMAIN}`) // 117/7165 exakt
@@ -5513,7 +5637,9 @@ async function listTestBots(env, actor) {
       is_test_bot: true, bug_reports: Number(r.reports) || 0 }));
   // 115/6965: Liste gibt nie Passwoerter heraus (nur Hash in
   // der DB, Klartext nur einmal in der Seed-Antwort).
-  return json(200, { ok: true, test_bots: bots, count: bots.length,
+  return json(200, { ok: true, test_bots: bots.slice(0, TEST_BOT_MAX * 10),
+    count: Math.min(bots.length, TEST_BOT_MAX * 10),
+    truncated: bots.length > TEST_BOT_MAX * 10, // 122/7662 ehrlich
     password_available: false, password_shown_once: true,
     password_rotation: 'every_seed' });
 }
@@ -5529,14 +5655,20 @@ async function deleteTestBots(env, actor, body) {
   await ensureAuthTables(env);
   await ensureSupportTables(env);
   const specs = Array.from({ length: count }, (_, i) => i + 1);
+  // 122/7663: Trim fehlte (' TestBot1 ' nie loeschbar) und
+  // Trenner-Dublette (test.bot1, Bot-Flag + exakte Bot-Mail)
+  // blieb fuer immer stehen und blockierte den Seed (409).
   const rows = await all(env,
     `SELECT id,username,email,is_test_bot FROM users
-     WHERE lower(username) IN (${specs.map((n, i) => '?' + (i + 1)).join(',')})`,
+     WHERE ${USERNAME_KEY_SQL('username')} IN (${specs.map((n, i) => '?' + (i + 1)).join(',')})`,
     ...specs.map((n) => `testbot${n}`));
-  // Nur echte Bots: Flag + Name + .invalid-Mail muessen stimmen.
-  const bots = rows.filter((r) => strictFlag(r.is_test_bot)
-    && String(r.email || '').trim().toLowerCase()
-      === `testbot${String(r.username).toLowerCase().replace('testbot', '')}@${TEST_BOT_DOMAIN}`);
+  // Nur echte Bots: Flag + Name-Nummer + .invalid-Mail stimmen.
+  const bots = rows.filter((r) => {
+    const m = /^testbot([1-9]|[1-4]\d|50)$/.exec(usernameKey(r.username || ''));
+    return strictFlag(r.is_test_bot) && m
+      && Number(m[1]) <= count
+      && norm(r.email || '') === `testbot${m[1]}@${TEST_BOT_DOMAIN}`;
+  });
   if (!bots.length)
     return json(200, { ok: true, deleted: 0, test_bots: [],
       message: 'Keine Test-Bots gefunden. Es wurde nichts gelöscht.' });
@@ -5547,9 +5679,10 @@ async function deleteTestBots(env, actor, body) {
   const childTables = ['sessions', 'profiles', 'wallets', 'profile_media',
     'profile_links', 'email_tokens', 'dating_preferences'];
   const stmts = [];
+  const childProbe122 = await schemaProbe105(env, childTables); // 122/7663 1 Probe statt 7
   for (const t of childTables) {
-    const probe = await schemaProbe105(env, [t]);
-    if (probe.tables.has(t))
+    if (childProbe122.tables.has(t)
+        && colNames105(childProbe122, t).has('user_id'))
       stmts.push(env.DB.prepare(`DELETE FROM ${t} WHERE user_id IN (${inList})`).bind(...ids));
   }
   // 110/6461: Zwei-Spalten-Beziehungen der Bots mitloeschen, sonst
@@ -5591,6 +5724,45 @@ async function deleteTestBots(env, actor, body) {
     ['user_entitlements', ['user_id']],
     ['studio_interests', ['user_id']],
     ['device_accounts', ['user_id']],
+    // 122/7663: Rest-Orphans (Social-Login blieb gueltig,
+    // Live-/Chat-/Mod-Geister, Videos des Bots blieben).
+    ['social_identities', ['user_id']],
+    ['social_link_events', ['user_id']],
+    ['social_pending_logins', ['existing_user_id']],
+    ['device_change_tokens', ['user_id']],
+    ['chat_room_bans', ['user_id']],
+    ['chat_room_invites', ['user_id', 'invited_by']],
+    ['chat_room_join_requests', ['user_id']],
+    ['chat_room_messages', ['sender_id']],
+    ['chat_room_reports', ['reporter_id', 'reported_user_id']],
+    ['messages', ['sender_id', 'receiver_id']],
+    ['gift_events', ['sender_id', 'receiver_id']],
+    ['live_messages', ['user_id']],
+    ['live_gift_events', ['sender_id', 'host_id']],
+    ['live_gift_effects', ['sender_id', 'host_id']],
+    ['live_memberships', ['user_id', 'host_id']],
+    ['live_moderators', ['user_id']], ['live_mutes', ['user_id']],
+    ['live_questions', ['user_id']], ['live_poll_votes', ['user_id']],
+    ['live_team_members', ['user_id']],
+    ['live_game_scores', ['user_id']],
+    ['live_battle_scores', ['user_id']],
+    ['live_treasure_claims', ['user_id']],
+    ['live_reports', ['reporter_id', 'reported_user_id']],
+    ['live_events', ['host_id']],
+    ['live_event_reminders', ['user_id']],
+    ['live_games', ['host_id']], ['live_extra_charges', ['user_id']],
+    ['live_play_queue', ['user_id']], ['live_wishes', ['host_id']],
+    ['live_sessions', ['user_id']],
+    ['follow_events', ['follower_id', 'following_id']],
+    ['moderation_warnings', ['user_id']],
+    ['moderation_strikes', ['user_id']],
+    ['moderation_appeals', ['user_id']],
+    ['moderation_events', ['user_id']],
+    ['video_view_events', ['viewer_id']],
+    ['feed_feedback', ['creator_id']],
+    ['admin_wallet_adjustments', ['target_user_id']],
+    ['rate_limit_counters', ['user_id']],
+    ['videos', ['user_id']],
   ];
   const probe120 = await schemaProbe105(env,
     orphan120.map(([t]) => t));
@@ -5608,11 +5780,25 @@ async function deleteTestBots(env, actor, body) {
     stmts.push(env.DB.prepare(
       `DELETE FROM ${t} WHERE ${parts.join(' OR ')}`).bind(...binds));
   }
-  let reportsDeleted = 0;
+  // 122/7663: Abhaengige an Bot-Videos zuerst (sonst Orphans
+  // an geloeschtem Video), nur vorhandene Tabellen/Spalten.
+  const videoDep122 = ['comments', 'video_likes', 'video_reposts',
+    'video_saves', 'video_shares', 'video_view_events', 'feed_feedback'];
+  const videoProbe122 = await schemaProbe105(env, ['videos', ...videoDep122]);
+  if (videoProbe122.tables.has('videos')) {
+    for (const t of videoDep122) {
+      if (videoProbe122.tables.has(t)
+          && colNames105(videoProbe122, t).has('video_id'))
+        stmts.push(env.DB.prepare(
+          `DELETE FROM ${t} WHERE video_id IN
+           (SELECT id FROM videos WHERE user_id IN (${inList}))`).bind(...ids));
+    }
+  }
+  // 122/7663: reportsDeleted aus echtem Batch-Ergebnis statt
+  // Vorher-Zaehlung (Race meldete sonst zu viele).
+  let reportsStmtIdx122 = -1;
   if (body.keep_reports !== true) {
-    const before = await first(env,
-      `SELECT COUNT(*) AS n FROM support_bug_reports WHERE user_id IN (${inList})`, ...ids);
-    reportsDeleted = Number(before?.n) || 0;
+    reportsStmtIdx122 = stmts.length;
     stmts.push(env.DB.prepare(
       `DELETE FROM support_bug_reports WHERE user_id IN (${inList})`).bind(...ids));
   }
@@ -5622,13 +5808,16 @@ async function deleteTestBots(env, actor, body) {
   if (typeof env.DB.batch === 'function') results = await env.DB.batch(stmts);
   else { results = []; for (const st of stmts) results.push(await st.run()); }
   const deleted = Number(results[results.length - 1]?.meta?.changes) || 0;
+  const reportsDeleted = reportsStmtIdx122 >= 0
+    ? Number(results[reportsStmtIdx122]?.meta?.changes) || 0 : 0;
   // 111/6561: Race ehrlich - nur wirklich geloeschte Bots listen.
   let deletedBots = bots;
   if (deleted !== bots.length) {
     const remaining = await all(env,
       `SELECT id FROM users WHERE id IN (${inList})`, ...ids)
-      .then((rows) => rows.map((x) => x.id)).catch(() => []);
-    deletedBots = bots.filter((b) => !remaining.includes(b.id));
+      .then((rows) => rows.map((x) => x.id)).catch(() => null);
+    deletedBots = remaining === null ? [] // 122/7663 nie Fake-Liste
+      : bots.filter((b) => !remaining.includes(b.id));
   }
   try { await audit(env, actor, 'test_bots_delete', null, { count: deleted }); } catch { /* egal */ }
   return json(200, { ok: true, deleted,
@@ -5649,7 +5838,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 121, db: false, counts: null, test_bots_ready: false, // 121/7569
+    snapshot: 122, db: false, counts: null, test_bots_ready: false, // 122/7669
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -6310,6 +6499,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/support/bug-reports' && method === 'POST')
       return await createBugReport(env, user, body);
     if (path === '/api/support/bug-reports' && method === 'GET') {
+      // 122/7666: ?status=/limit= wurden still ignoriert und
+      // die volle Liste gezeigt (Fake-Filter).
+      if ([...url.searchParams.keys()].some((k) => k !== 'before_id'))
+        return fail(400, 'field_unsupported', 'Diese Angabe gibt es bei deinen Bug-Meldungen nicht; die Liste zeigt neueste zuerst.');
       const cursor120 = supportCursor120(url); // 120/7464
       if (cursor120.error)
         return fail(400, 'invalid_cursor', 'Ungültiger Meldungs-Cursor.');
@@ -6407,6 +6600,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return await deleteTestBots(env, user, body);
       if (path === '/api/admin/support/bug-reports' && method === 'GET') {
         if (!mainAdminModeOk117(user)) return fail(404, 'not_found', 'Nicht gefunden.'); // 117/7166
+        // 122/7666: unbekannte Filter (q/user_id/limit) ehrlich
+        // 400 statt still ungefilterte Liste.
+        if ([...url.searchParams.keys()].some((k) =>
+          !['status', 'category', 'before_id'].includes(k)))
+          return fail(400, 'field_unsupported', 'Filter gibt es nur als status, category und before_id.');
         await ensureSupportTables(env);
         const statusRaw = (url.searchParams.get('status') || '').trim();
         const status = statusRaw ? supportStatusKey(statusRaw) : '';
@@ -6503,6 +6701,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                   (SELECT COUNT(*) FROM users WHERE NOT ${FLAG_SQL('is_test_bot')}) AS users_without_test_bots,
                   (SELECT COUNT(*) FROM users WHERE ${VERIFIED_SQL('email_verified_at')}) AS verified,
                   (SELECT COUNT(*) FROM users WHERE ${FLAG_SQL('is_banned')}) AS banned,
+                  -- 122/7667: 50 Bots verfaelschten verified/banned
+                  -- als echte Nutzerzahlen in der Uebersicht.
+                  (SELECT COUNT(*) FROM users WHERE ${VERIFIED_SQL('email_verified_at')}
+                    AND NOT ${FLAG_SQL('is_test_bot')}) AS verified_without_test_bots,
+                  (SELECT COUNT(*) FROM users WHERE ${FLAG_SQL('is_banned')}
+                    AND NOT ${FLAG_SQL('is_test_bot')}) AS banned_without_test_bots,
                   (SELECT COUNT(*) FROM reports WHERE lower(trim(status))='open') AS open_reports,
                   (SELECT COUNT(*) FROM sessions WHERE julianday(expires_at)>julianday('now')
                     OR (trim(CAST(expires_at AS TEXT)) GLOB '[0-9]*'
@@ -6622,6 +6826,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
           if (role === 'admin' || role === 'superadmin')
             return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.'); // 96/5067
+          // 122/7667: Test-Bot nie Moderator (Bot-Rolle ist
+          // immer user, Status-ready prueft das; Moderations-
+          // Rechte fuer einen Test-Account sind ein Leck).
+          if (strictFlag(target.is_test_bot) && role !== 'user')
+            return fail(403, 'test_bot_role_user_only', 'Test-Bots bleiben immer normale Nutzer ohne Rang. Es wurde nichts geändert.');
           if (ROLES[role] >= ROLES[roleOf(user)]) return fail(403, 'rank_too_low', 'Rang zu hoch.');
           if (target.id === user.id && ROLES[role] < ROLES[roleOf(user)]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
           // 90/4462+4469: "unveraendert" nur bei exakt sauberem
@@ -6683,7 +6892,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                 || Number(exAdj.diamonds_delta) !== diamondsDelta
                 || (exBy && exBy !== user.username))
               return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
-            return json(200, { ok: true, duplicate: true, audit_logged: true,
+            return json(200, { ok: true, duplicate: true,
+              audit_logged: await walletAdjustAuditLogged122(env, user, target.id, coinsDelta, diamondsDelta),
               user: { id: target.id, username: safeAltUsername(target.username) },
               coins_delta: coinsDelta, diamonds_delta: diamondsDelta,
               wallet: walletView(await getWallet(env, target), target) });
@@ -6693,14 +6903,16 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             adjustKey, { by: user.username });
           if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
           if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts gebucht, das Guthaben bleibt unverändert.');
+          if (result?.too_small) return fail(400, 'amount_too_small', 'Betrag zu klein für diesen Guthabenstand. Es wurde nichts gebucht.'); // 122/7664
           if (!result) {
             // Snapshot 99: kein Floor mehr - Fehlschlag ist nur
             // echter Stand zu klein (Post waere negativ).
             return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts gebucht.',
               { reason: 'insufficient_balance', retryable: false, balance_unchanged: true }); // 112/6663
           }
-          const auditLogged = result.duplicate ? true
-            : await auditSafe(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
+          const auditLogged = result.duplicate
+            ? await walletAdjustAuditLogged122(env, user, target.id, coinsDelta, diamondsDelta)
+            : await auditSafe(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta }); // 122/7667
           return json(200, { ok: true, duplicate: result.duplicate, audit_logged: auditLogged, user: { id: target.id, username: safeAltUsername(target.username) }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, target) }); // Snapshot 72: Ziel-Echo
         }
         const auditLogged = await auditSafe(env, user, action, target.id,

@@ -1,3 +1,8 @@
+// Snapshot 122 / KI9 (7681-7690, Version 2027.01.01-118):
+// Dating-Flags wie app.js/chatrooms strictFlag - Bot 'yes'/2/
+// 'enabled' war in Discover/Nearby/Swipe KEIN Bot (zeigte sich
+// im Dating, Swipe ok), suspended 'off' schloss, Opt-in 'yes'
+// unsichtbar. Jetzt JS+SQL einheitlich (flagSql122).
 // Snapshot 120 / KI9 (7481-7490, Ziel-Version 2027.01.01-116):
 // Voice-Text unter Freundschaft/Kontakte/Partner/Date/Swipe/
 // Community/Forum/Pinwand/Gaestebuch/Fragen und Segmente
@@ -391,8 +396,24 @@ async function tableInfo104(env, table) {
   return { results: row ? tableInfo104FromSql(row.sql) : [] };
 }
 
-const strictBot104=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // 105: DB-Alt-Text '1'/'true' ist echter Bot (erkennbar+geschuetzt wie notBotSql), 'false'/2 nie Bot
-const notBotSql104=a=>`NOT (COALESCE(${a}.is_test_bot,0)=1 OR lower(trim(CAST(COALESCE(${a}.is_test_bot,'') AS TEXT))) IN ('1','true'))`;
+// 122/7689: exakt wie app.js strictFlag/chatrooms flagSql119 -
+// 'yes'/'on'/'ja'/2/'2.0'/'+1'/'enabled' ist gesetzt,
+// '0'/'false'/'off' nie. Vorher nur 1/'true': Alt-Bot 'yes'/2
+// stand im Dating-Discover und konnte geswiped werden.
+const strictFlag122=v=>v===true||(typeof v==='number'&&Number.isFinite(v)&&v>0)
+  ||(typeof v==='string'&&(()=>{const t=v.trim().toLowerCase();
+    return (/^[+]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t)&&Number(t)>0)
+      ||['true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t'].includes(t);})());
+const flagSql122=col=>{const t=`lower(trim(CAST(COALESCE(${col},'') AS TEXT)))`;
+  return `((typeof(${col}) IN ('integer','real') AND ${col}>0)
+    OR ${t} IN ('true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t')
+    OR ((${t} GLOB '[0-9]*' OR ${t} GLOB '+[0-9]*')
+      AND ${t} NOT GLOB '*[^0-9.+eE-]*' AND ${t} NOT GLOB '*[0-9][+-]*'
+      AND ${t} NOT GLOB '*.*.*'
+      AND length(${t})-length(replace(${t},'e',''))<=1
+      AND CAST(${col} AS REAL)>0))`;};
+const strictBot104=strictFlag122;
+const notBotSql104=a=>`(NOT ${flagSql122(a+'.is_test_bot')})`;
 const legacyEnsureByDb=new WeakMap();
 function legacyEnsureState(env,key){
   let m=legacyEnsureByDb.get(env.DB);
@@ -614,7 +635,7 @@ function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminMod
 // erscheint nie in
 // Profil/Feed/Dating/Chat anderer Nutzer und es gibt kein Admin-Badge;
 // Fremde bekommen die Stadt nur ueber Feed/Dating/Nearby mit show_city=1.
-const isOptIn=v=>v===1||v===true;
+const isOptIn=strictFlag122; // 122/7689 wie app/chatrooms
 // Konfiguration (Runde 21, P1-4/P1-6): Secret-/Config-Werte werden
 // getrimmt verwendet (ein Wert mit Leerzeichen aktiviert nichts halb).
 // APP_ORIGIN ist die kanonische HTTPS-Origin der App; Social Login ist
@@ -841,13 +862,13 @@ async function requireDatingOptIn(request,env){
   if(!hasDatingProfile(profile))return {error:datingProfileRequiredError()};
   if(profile.account_visibility==='private')
     return {error:json({ok:false,code:'dating_private_account',error:'Mit einem privaten Konto ist Dating nicht nutzbar.'},403)};
-  if(profile.dating_suspended)
+  if(strictFlag122(profile.dating_suspended))
     return {error:json({ok:false,error:'Dein Dating ist gerade pausiert.',code:'dating_suspended'},403)};
   // users.city nicht leer (Snapshot 43): ohne echte Stadt kein Dating,
   // selbst mit show_city-Opt-in und grobem Standort.
   if(!hasDatingCity(profile))return {error:datingLocationRequiredError()};
   if(!hasDatingLocation(profile))return {error:datingLocationRequiredError()};
-  if(!profile.dating_visible)
+  if(!strictFlag122(profile.dating_visible))
     return {error:json({ok:false,error:'Aktiviere zuerst Dating in deinem Dating-Profil',code:'dating_not_active'},403)};
   return {user:auth.user,profile};
 }
@@ -1153,7 +1174,7 @@ function validateProfilePatch(body,current,requestUrl){
     return profileError('dating_location_required','Für Dating musst du Standort/Stadt aktivieren. Ohne aktivierte Stadt und groben Standort bleibt Dating gesperrt.',403);
   if(next.dating_visible&&!next.gender)
     return profileError('gender_required','Bitte zuerst dein Geschlecht fürs Dating wählen oder Dating ausschalten.');
-  if(body.dating_visible===true&&current.dating_suspended)
+  if(body.dating_visible===true&&strictFlag122(current.dating_suspended))
     return profileError('dating_suspended','Dein Dating ist gerade pausiert und kann nicht eingeschaltet werden. Bitte wende dich an den Support.',403);
   return {next};
 }
@@ -1174,7 +1195,7 @@ async function readProfileJson(request){
 function profileEditView(u,p,isBot108=false){
   return {username:u.username,email:u.email||null,display_name:isBot108&&!String(u.display_name||'').startsWith('🤖')?'🤖 '+(u.display_name||u.username):u.display_name,is_test_bot:!!isBot108, /* 120/7462 */ // 110: Bot erkennbar, dating_visible unten fuer Bots aus
     bio:u.bio||null,interests:p.interests||null,gender:p.gender||null,
-    dating_profile_created:hasDatingProfile(p),dating_visible:!isBot108&&hasDatingProfile(p)&&!!p.dating_visible,dating_suspended:!!p.dating_suspended,
+    dating_profile_created:hasDatingProfile(p),dating_visible:!isBot108&&hasDatingProfile(p)&&strictFlag122(p.dating_visible),dating_suspended:strictFlag122(p.dating_suspended),
     show_city:isOptIn(p.show_city),show_distance:isOptIn(p.show_distance),account_visibility:['public','followers','private'].includes(p.account_visibility)?p.account_visibility:'public',
     city:safeCity(u.city),city_editable:false,birthdate_editable:false, // 116: keine Koordinaten/Adresse als Stadt
     username_editable:false,email_editable:false,
@@ -1734,10 +1755,10 @@ async function myActiveMatch(env,meId,matchId){
     LEFT JOIN profiles p ON p.user_id=u.id
     LEFT JOIN profiles mp ON mp.user_id=?
     WHERE m.id=? AND m.unmatched_at IS NULL AND (m.user_a_id=? OR m.user_b_id=?)
-      AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Alt-Match mit Bot kein Dating-Chat */
-      AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001 AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001 AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
+      AND ${eligibleTarget()} AND ${notBotSql104('u')} AND (NOT ${flagSql122('p.dating_suspended')}) /* 106: Alt-Match mit Bot kein Dating-Chat */
+      AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND ${flagSql122('mp.show_city')} AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001 AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND ${flagSql122('mp.dating_visible')}
       AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
-      AND COALESCE(mp.dating_suspended,0)=0
+      AND (NOT ${flagSql122('mp.dating_suspended')})
       AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE
         (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))`)
     .bind(meId,meId,meId,matchId,meId,meId,meId,meId).first();
@@ -1804,7 +1825,7 @@ async function ensureVisibilityColumns(env){return legacyEnsureOnce(env,'visibil
 // Richtungen, abspielbare URL, Konto-/Video-Sichtbarkeit. 'friends' =
 // gegenseitiges Folgen. Eigenes Video ist fuer den Creator sichtbar.
 function visibleVideoWhere(){
-  return `${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}
+  return `${eligibleTarget()} AND (NOT ${flagSql122('p.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}
     AND (substr(v.video_url,1,8)='https://' OR substr(v.video_url,1,11)='/api/media/')
     AND (u.id=? OR ((COALESCE(p.account_visibility,'public')='public'
         OR (p.account_visibility='followers' AND EXISTS(SELECT 1 FROM follows af
@@ -1821,7 +1842,7 @@ function visibleVideoWhere(){
 // auf followers/private wuerde sich selbst Zugang verschaffen, deshalb
 // generisch 404 wie nicht existent, bis Follow-Anfragen existieren.
 function followableWhere(){
-  return `${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0
+  return `${eligibleTarget()} AND (NOT ${flagSql122('p.dating_suspended')})
     AND COALESCE(p.account_visibility,'public')='public' AND ${NO_BLOCK_WITH_ME}`;
 }
 async function visibleRealVideo(env,meId,videoId){
@@ -4194,7 +4215,7 @@ async function handleSearchBuild(request,env,url,path){
   if(parts.length>2||(parts.length===2&&parts[1]!=='videos'))return json({ok:false,error:'Profil nicht gefunden.'},404);
   const username=normalizeUsername(decodedName);
   if(!username)return json({ok:false,error:'Profil nicht gefunden.'},404);
-  const target=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.avatar_url,u.city,u.is_test_bot,COALESCE(p.account_visibility,'public') AS account_visibility,COALESCE(p.show_city,0) AS show_city,p.interests FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE lower(u.username)=? AND ${eligibleTarget('u')} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}`)
+  const target=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.avatar_url,u.city,u.is_test_bot,COALESCE(p.account_visibility,'public') AS account_visibility,COALESCE(p.show_city,0) AS show_city,p.interests FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE lower(u.username)=? AND ${eligibleTarget('u')} AND (NOT ${flagSql122('p.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}`)
    .bind(username,me.id,me.id).first();
   if(!target)return json({ok:false,error:'Profil nicht gefunden.'},404);
   const isSelf=target.id===me.id;
@@ -5885,7 +5906,7 @@ async function handleApiRequest(context){
       username:loaded.u.username,
       display_name:loaded.u.display_name,bio:loaded.u.bio||null,
       interests:loaded.p.interests||null,gender:loaded.p.gender||null,
-      dating_visible:!strictBot104(auth.user.is_test_bot)&&hasDatingProfile(loaded.p)&&hasDatingLocation(loaded.p)&&!!loaded.p.dating_visible,dating_profile_created:hasDatingProfile(loaded.p),has_dating_location:hasDatingLocation(loaded.p),
+      dating_visible:!strictBot104(auth.user.is_test_bot)&&hasDatingProfile(loaded.p)&&hasDatingLocation(loaded.p)&&strictFlag122(loaded.p.dating_visible),dating_profile_created:hasDatingProfile(loaded.p),has_dating_location:hasDatingLocation(loaded.p),
       show_city:isOptIn(loaded.p.show_city),
       show_distance:isOptIn(loaded.p.show_distance),
       avatar_url:safeStoredAvatarUrl(loaded.u.avatar_url,loaded.u.username),
@@ -6115,7 +6136,7 @@ async function handleApiRequest(context){
     if(!await rateLimit(env,auth.user.id,'search',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Suchen. Bitte kurz warten.'},429);
     {const modErr=await moderateLiveText(env,auth.user,q,'search','Die Suche wurde nicht ausgeführt.');if(modErr)return modErr}
     const like='%'+q.replace(/[%_\\]/g,'\\$&').toLowerCase()+'%';
-    const users=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,COALESCE(p.account_visibility,'public') AS account_visibility,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AS following_by_me,EXISTS(SELECT 1 FROM follow_requests fr WHERE fr.requester_id=? AND fr.target_id=u.id AND fr.status='pending') AS requested_by_me FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id<>? AND ${eligibleTarget('u')} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME} AND (lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\') ORDER BY u.display_name LIMIT 30`).bind(me,me,me,me,me,like,like).all();
+    const users=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,COALESCE(p.account_visibility,'public') AS account_visibility,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AS following_by_me,EXISTS(SELECT 1 FROM follow_requests fr WHERE fr.requester_id=? AND fr.target_id=u.id AND fr.status='pending') AS requested_by_me FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id<>? AND ${eligibleTarget('u')} AND (NOT ${flagSql122('p.dating_suspended')}) AND ${NO_BLOCK_WITH_ME} AND (lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\') ORDER BY u.display_name LIMIT 30`).bind(me,me,me,me,me,like,like).all();
     const videos=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,u.id AS user_id,u.username,u.display_name,u.is_test_bot FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible' AND (lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\') ORDER BY v.created_at DESC LIMIT 30`).bind(me,me,me,me,me,me,me,like,like,like).all();
     const userList=(users.results||[]).map(x=>({...x,is_test_bot:strictBot104(x.is_test_bot),username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),following_by_me:!!x.following_by_me,requested_by_me:!!x.requested_by_me}));
     // Snapshot 67 (KI8, 2171): Such-Videos waren roh (Titel/Beschreibung/
@@ -6443,7 +6464,7 @@ async function handleApiRequest(context){
       return json({ok:true,following:false,
         followers:visible?await eligibleFollowerCount(env,targetId):null});
     }
-    const target=await env.DB.prepare(`SELECT u.id,COALESCE(p.account_visibility,'public') AS account_visibility FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id=? AND ${eligibleTarget('u')} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}`).bind(targetId,me.id,me.id).first();
+    const target=await env.DB.prepare(`SELECT u.id,COALESCE(p.account_visibility,'public') AS account_visibility FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id=? AND ${eligibleTarget('u')} AND (NOT ${flagSql122('p.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}`).bind(targetId,me.id,me.id).first();
     if(!target)return json({ok:false,code:'target_not_found',error:'Nutzer nicht gefunden'},404);
     if(target.account_visibility!=='public'){
       const already=await env.DB.prepare('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?').bind(me.id,targetId).first();
@@ -6552,14 +6573,14 @@ async function handleApiRequest(context){
         // Nichts vom Dating zeigen: keine Altwerte, keine Profile, keine
         // Matches. Nur der Erstellen-Hinweis ist im Frontend sichtbar.
         return json({ok:true,profile:{profile_created:false,dating_visible:false,
-          dating_suspended:!!p.dating_suspended,show_city:false,show_distance:false,
+          dating_suspended:strictFlag122(p.dating_suspended),show_city:false,show_distance:false,
           city:safeCity(p.own_city),has_location:false,photos:[]}});
       }
       const prefs=await getDatingPrefs(env,auth.user.id);
       return json({ok:true,profile:{profile_created:true,gender:p.gender||null,
         looking_for:p.looking_for||null,bio:p.dating_bio||null,photos:parseDatingPhotos(p.dating_photos),
-        interests:p.interests||null,dating_visible:!!p.dating_visible,
-        dating_suspended:!!p.dating_suspended,show_city:isOptIn(p.show_city),
+        interests:p.interests||null,dating_visible:strictFlag122(p.dating_visible),
+        dating_suspended:strictFlag122(p.dating_suspended),show_city:isOptIn(p.show_city),
         show_distance:isOptIn(p.show_distance),city:safeCity(p.own_city),
         has_location:validCoarse116(p.coarse_lat,p.coarse_lon), // 116: Junk ist kein Standort
         preferences:{looking_for_gender:prefs.looking_for_gender,age_min:prefs.age_min,
@@ -6599,10 +6620,10 @@ async function handleApiRequest(context){
       // Sichtbar nur mit ausdruecklichem Opt-in (dating_visible:true im
       // Erstellen-/Speichern-Schritt); ohne Angabe bleibt es beim
       // bisherigen Zustand, beim Erstellen also unsichtbar.
-      let visible=creating?false:(body.dating_visible===undefined?!!p.dating_visible:body.dating_visible);
+      let visible=creating?false:(body.dating_visible===undefined?strictFlag122(p.dating_visible):body.dating_visible);
       if(visible&&p.account_visibility==='private')
         return json({ok:false,code:'dating_private_account',error:'Mit einem privaten Konto ist Dating nicht nutzbar.'},403);
-      if(body.dating_visible===true&&p.dating_suspended)return json({ok:false,code:'dating_suspended',error:'Dein Dating ist gerade pausiert und kann nicht eingeschaltet werden. Bitte wende dich an den Support.'},403);
+      if(body.dating_visible===true&&strictFlag122(p.dating_suspended))return json({ok:false,code:'dating_suspended',error:'Dein Dating ist gerade pausiert und kann nicht eingeschaltet werden. Bitte wende dich an den Support.'},403);
       let bio=creating?null:(p.dating_bio||null);
       if(body.bio!==undefined){
         if(body.bio!==null&&(typeof body.bio!=='string'||codePoints(body.bio.trim())>300||BIDI_OR_INVISIBLE.test(body.bio)))
@@ -6808,12 +6829,12 @@ async function handleApiRequest(context){
       const me=auth.user,myProfile=auth.profile;
       if(!await rateLimit(env,me.id,'dating_likes',60,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const premium=await hasActivePremium(env,me.id);
-      const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+      const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN ${flagSql122('p.show_city')} THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at,
           sw.super_like AS liked_super,sw.created_at AS liked_at
         FROM swipes sw JOIN users u ON u.id=sw.from_user_id JOIN profiles p ON p.user_id=u.id
         WHERE sw.to_user_id=? AND sw.liked=1 AND u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating */
-          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND NOT EXISTS (SELECT 1 FROM swipes mine WHERE mine.from_user_id=? AND mine.to_user_id=u.id)
           AND ${NO_BLOCK_WITH_ME}
@@ -6835,11 +6856,11 @@ async function handleApiRequest(context){
       await env.DB.prepare('UPDATE profiles SET last_active_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(me.id).run();
       const prefs=await getDatingPrefs(env,me.id);
       const ageWin=birthdateWindowForAge(prefs.age_min,prefs.age_max);
-      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN ${flagSql122('p.show_city')} THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating-Discover/Nearby */
-          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND (?='all' OR p.gender=?)
           AND u.birthdate BETWEEN ? AND ?
@@ -6898,7 +6919,7 @@ async function handleApiRequest(context){
           return json({ok:false,error:'Super-Herz-Limit für heute erreicht (ohne Premium 1, mit Premium 5 pro Tag)'},429);
         const ins=await env.DB.prepare(`INSERT INTO swipes (from_user_id,to_user_id,liked,super_like,updated_at)
           SELECT ?,u.id,?,?,CURRENT_TIMESTAMP FROM users u JOIN profiles p ON p.user_id=u.id
-          WHERE u.id=? AND ${notBotSql104('u')} AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          WHERE u.id=? AND ${notBotSql104('u')} AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
             AND COALESCE(p.account_visibility,'public') IN ('public','followers')
             AND ${eligibleTarget()} AND ${NO_BLOCK_WITH_ME}
           ON CONFLICT(from_user_id,to_user_id) DO NOTHING`)
@@ -6908,18 +6929,18 @@ async function handleApiRequest(context){
       let match=null;
       if(liked){
         const other=await env.DB.prepare(`SELECT u.id FROM users u JOIN profiles p ON p.user_id=u.id
-          WHERE u.id=? AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Alt-Swipe auf Bot kein Match */
+          WHERE u.id=? AND ${eligibleTarget()} AND ${notBotSql104('u')} AND (NOT ${flagSql122('p.dating_suspended')}) /* 106: Alt-Swipe auf Bot kein Match */
             AND COALESCE(p.account_visibility,'public')<>'private'
-            AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND p.dating_visible=1`).bind(toId).first();
+            AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')}`).bind(toId).first();
         if(other){
           const a=Math.min(me.id,toId),b=Math.max(me.id,toId);
           await env.DB.prepare(`INSERT INTO matches (user_a_id,user_b_id)
             SELECT ?,? WHERE EXISTS (SELECT 1 FROM swipes WHERE from_user_id=? AND to_user_id=? AND liked=1)
-              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND COALESCE(show_city,0)=1 AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND abs(coarse_lat*20-round(coarse_lat*20))<0.001 AND abs(coarse_lon*20-round(coarse_lon*20))<0.001 AND dating_visible=1 AND COALESCE(dating_suspended,0)=0 AND COALESCE(account_visibility,'public')<>'private')
-              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND COALESCE(show_city,0)=1 AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND abs(coarse_lat*20-round(coarse_lat*20))<0.001 AND abs(coarse_lon*20-round(coarse_lon*20))<0.001 AND dating_visible=1 AND COALESCE(dating_suspended,0)=0 AND COALESCE(account_visibility,'public')<>'private')
+              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND ${flagSql122('show_city')} AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND abs(coarse_lat*20-round(coarse_lat*20))<0.001 AND abs(coarse_lon*20-round(coarse_lon*20))<0.001 AND ${flagSql122('dating_visible')} AND (NOT ${flagSql122('dating_suspended')}) AND COALESCE(account_visibility,'public')<>'private')
+              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND ${flagSql122('show_city')} AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND abs(coarse_lat*20-round(coarse_lat*20))<0.001 AND abs(coarse_lon*20-round(coarse_lon*20))<0.001 AND ${flagSql122('dating_visible')} AND (NOT ${flagSql122('dating_suspended')}) AND COALESCE(account_visibility,'public')<>'private')
               AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE
                 (bl.blocker_id=? AND bl.blocked_id=?) OR (bl.blocker_id=? AND bl.blocked_id=?))
-              AND NOT EXISTS (SELECT 1 FROM users bu WHERE bu.id IN (?,?) AND (COALESCE(bu.is_test_bot,0)=1 OR lower(trim(CAST(COALESCE(bu.is_test_bot,'') AS TEXT))) IN ('1','true'))) /* 106: kein Bot-Match */
+              AND NOT EXISTS (SELECT 1 FROM users bu WHERE bu.id IN (?,?) AND ${flagSql122('bu.is_test_bot')}) /* 106: kein Bot-Match */
             ON CONFLICT(user_a_id,user_b_id) DO NOTHING`)
             .bind(a,b,toId,me.id,me.id,toId,me.id,toId,toId,me.id,me.id,toId).run(); // 106: Bot-Check-Binds
           match=await env.DB.prepare('SELECT id FROM matches WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL').bind(a,b).first();
@@ -6981,11 +7002,11 @@ async function handleApiRequest(context){
       // Entfernungsgrenze (max_distance_km gilt weiter nur in Discover).
       const prefs=await getDatingPrefs(env,me.id);
       const ageWin=birthdateWindowForAge(prefs.age_min,prefs.age_max);
-      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN ${flagSql122('p.show_city')} THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating-Discover/Nearby */
-          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND (?='all' OR p.gender=?)
           AND u.birthdate BETWEEN ? AND ?
@@ -7023,10 +7044,10 @@ async function handleApiRequest(context){
         LEFT JOIN profiles p ON p.user_id=u.id
         LEFT JOIN profiles mp ON mp.user_id=?
         WHERE (m.user_a_id=? OR m.user_b_id=?) AND m.unmatched_at IS NULL
-          AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Alt-Match mit Bot nicht in Inbox */
-          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001 AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001 AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
+          AND ${eligibleTarget()} AND ${notBotSql104('u')} AND (NOT ${flagSql122('p.dating_suspended')}) /* 106: Alt-Match mit Bot nicht in Inbox */
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND ${flagSql122('mp.show_city')} AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001 AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND ${flagSql122('mp.dating_visible')}
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
-          AND COALESCE(mp.dating_suspended,0)=0
+          AND (NOT ${flagSql122('mp.dating_suspended')})
           AND ${NO_BLOCK_WITH_ME}
         ORDER BY COALESCE(last_at,m.created_at) DESC LIMIT 100`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id).all();
@@ -7064,10 +7085,10 @@ async function handleApiRequest(context){
         FROM matches m JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
         LEFT JOIN profiles p ON p.user_id=u.id LEFT JOIN profiles mp ON mp.user_id=?
         WHERE (m.user_a_id=? OR m.user_b_id=?) AND m.unmatched_at IS NULL
-          AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Bot-Match zaehlt nicht */
-          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001 AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001 AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
+          AND ${eligibleTarget()} AND ${notBotSql104('u')} AND (NOT ${flagSql122('p.dating_suspended')}) /* 106: Bot-Match zaehlt nicht */
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND ${flagSql122('mp.show_city')} AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001 AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND ${flagSql122('mp.dating_visible')}
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
-          AND COALESCE(mp.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}`)
+          AND (NOT ${flagSql122('mp.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,me.id).first(); /* 110/6447 +Voice-Bind */
        if(agg){unreadTotal=Number(agg.unread||0);totalConv=Number(agg.conv||0)}}catch(e){}
       return json({ok:true,conversations,unread_total:unreadTotal,truncated:totalConv>conversations.length,total_conversations:totalConv});

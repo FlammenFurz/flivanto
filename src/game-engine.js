@@ -1,3 +1,20 @@
+// Snapshot 122 (KI3, Aufgaben 7621-7630), Ziel 2027.01.01-118:
+// Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
+// Sieger, versteckte Karten/Quiz-Antworten nie in Views,
+// Bots klar Bot Tim/Lisa + Platz uebernehmbar, Live nur
+// Host+Gaeste ohne Bots, Mensch ein Wuerfel je Spieler/
+// Animationen nacheinander/Ziel-Tanz/10s/Pflicht-Werfen/
+// Blitz/Safe. Engine erneut sehr kleinlich geprueft:
+// 320 Partien alle 8 (Bot/Bot + Mensch/Bot, Legalzuege,
+// Normalize-Idempotenz, View-Leaks je Schritt), Regel-
+// Proben Mau (7-Stapel/8/Ass/Bube-Wunsch/letzte Karte),
+// Domino-Blocked, Memory/Quiz/Kniffel-Fehlerzuege, Ludo
+// 6=nochmal, Finish/Awards genau einmal, Live-runBots
+// bewegt keine Bots, takeover/seatToBot alle 8 - keine
+// Engine-Aenderung noetig. Frontend-Fixes s. games.js
+// (Vier/TTT last_move ohne Reihe/Bruch crashte Render,
+// Ludo-tokens falscher Typ). Refs ?v=118, mensch3d122.js.
+//
 // Snapshot 121 (KI4, Aufgaben 7531-7540), Ziel 2027.01.01-117:
 // Genau 8 Spiele, Server entscheidet, Mensch Safe/Pflichtwurf/
 // Blitz/10-s-Auto/Ziel-Tanz wie 120, keine versteckten Karten/

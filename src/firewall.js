@@ -1,3 +1,14 @@
+// Flivanto eigene Firewall (Snapshot 122, KI8, 7671-7680,
+// Version 2027.01.01-118): SSRF-Spezialbereiche praezise /24
+// (oeffentliche Nachbar-Netze nicht mehr falsch blockiert),
+// nackter Host auch mit Punkt am Ende/Userinfo/Underscore,
+// Encoding-/Case-/Zero-Width-Normalisierung in Text + Keys,
+// Health/Status/Logout/Einspruch auch HEAD/OPTIONS nie
+// Firewall-blockiert, Rate-Zaehler summiert Alt-Duplikate und
+// NULL-Counts, Strike-COALESCE, Session-Cookie-Duplikate,
+// Origin/APP_ORIGIN strikt. Haupt-Admin/Health/Appeal/Logout
+// nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein
+// absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 121, KI8, 7571-7580,
 // Version 2027.01.01-117): SQLi auch ohne Anfuehrungszeichen
 // 1 OR 1 IN (1,2)/1 AND (SELECT/1 OR NOT 1=2/1 OR 'a'='a'/
@@ -221,8 +232,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '121.1'; // 121/7571-7580 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-117'; // 121/7571
+export const FIREWALL_VERSION = '122.1'; // 122/7671-7680 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-118'; // 122/7671
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -433,7 +444,9 @@ const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
 const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|ip|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover|forward|postback|pingback|notify|outbound|relay|video|videos|media|datei|file|files|attachment|anhang|bild|bilder|foto|fotos|audio|stream|clip|song|musik|webadresse|internetadresse|profilseite)($|_)/i; // 116/7072, 117/7175 video/media/datei/bild/audio/stream // 109/6371, 110/6476, 114/6878 ip/ip_address (private IP im Feld = SSRF-Ziel, oeffentliche bleibt)
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
-const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
+const urlKeyNorm = (k) => String(k).normalize('NFKC') // 122/7673 Fullwidth-Key wie ASCII
+  .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+  .replace(/\[[^\]]*\]/g, '') // 109 links[0]
   .replace(/[-.\s]+/g, '_') // 111/6574 website-url/callback.url/website url
   .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
   .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
@@ -442,7 +455,7 @@ const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k))
   // 118/7272: flache Komposita ohne Trenner/CamelCase
   // (downloadlink/redirecturl/callbackurl/imageurl/
   // zieladresse gingen durch, download_link war geblockt).
-  || (() => { const f = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+  || (() => { const f = String(k).normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g, ''); // 122/7673
        return (/(url|uri|link|adresse|bild|foto|datei|pfad|album|galerie)$/.test(f) && f.length > 7) // 119/7373 profilbild/videodatei/dateipfad
          || ['weiterleitung', 'umleitung', 'rueckleitung',
              'rückleitung', 'ziel', 'rueckruf', 'rückruf',
@@ -452,8 +465,12 @@ const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k))
 // das gegen die eigene Origin aufloesen, landeten sonst intern.
 function inspectUrlValue(cur) {
   const c = inspectText(cur); if (c) return c;
-  const v = cur.trim().replace(/[\t\n\r]/g, '') // 119/7374 Browser strippt Tab/Newline im Host
-    .replace(/%09|%0a|%0d/gi, '');
+  const v = cur.normalize('NFKC') // 122/7673 Fullwidth-Host/Punkt wie ASCII
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\u3002\uff0e\uff61]/g, '.')
+    .trim().replace(/[\t\n\r]/g, '') // 119/7374 Browser strippt Tab/Newline im Host
+    .replace(/%09|%0a|%0d/gi, '')
+    .replace(/^[\u0000-\u0020]+/, ''); // 122 Browser strippt fuehrende C0/Spaces
   if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(v)) return null; // 110/6476 Bild-Data-URL kein SSRF
   let candidate = null;
   if (/^(\/\/|\/\\|\\\\\\)/.test(v)) candidate = 'https:' + v.replace(/\\/g, '/');
@@ -466,9 +483,9 @@ function inspectUrlValue(cur) {
   // (2130706433/0x7f000001 = 127.0.0.1, URL-Parser normalisiert).
   else if (/^(0x[0-9a-f]+|\d{7,10}|0[0-7]{7,11})([:\/?#]|$)/i.test(v)) // 119/7374 nackte Oktal-IP 017700000001
     candidate = 'https://' + v;
-  else if (/^(localhost|\[[0-9a-fA-F:]+\])([:\/?#]|$)/i.test(v)
-      || /^[a-z0-9-]+(\.[a-z0-9-]+)+([:\/?#]|$)/i.test(v)
-      || /^\d{1,3}(\.\d{1,3}){3}([:\/?#]|$)/.test(v))
+  else if (/^(?:[^\s/@:]+(?::[^\s/@]*)?@)?(localhost|\[[0-9a-fA-F:]+\])\.?([:\/?#]|$)/i.test(v) // 122 Userinfo/Punkt am Ende
+      || /^(?:[^\s/@:]+(?::[^\s/@]*)?@)?[a-z0-9_-]+(\.[a-z0-9_-]+)+\.?([:\/?#]|$)/i.test(v) // 122 Underscore-Label
+      || /^\d{1,3}(\.\d{1,3}){3}\.?([:\/?#]|$)/.test(v))
     candidate = 'https://' + v;
   else candidate = v;
   try {
@@ -632,7 +649,7 @@ export function classifyRoute(method, path) {
   else if (mutation && (/(^|[/+-])(voice(-audio|-note|-chat)?|voice2(note|audio)|friend2voice|sprach2nachricht|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(p) // 108/6275 // 104 friend-/match-voice, 107 friend+voice
     || p === 'profile/avatar' || p === 'profile/banner'
     || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
-    || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
+    || p === 'upload' || p.startsWith('upload/') || p.startsWith('media/'))) routeClass = 'upload'; // 122 uploadXYZ ist keine Upload-Route
   else if (p === 'search' || p.startsWith('search/')) routeClass = 'search'; // 112 youtube raus
   // 113/6771: Auto-Poll-Endpunkte eigene Klasse (s. Limits) -
   // Live-Raum/Heartbeat/Lobby, Spiele-Raum/Chat, Chat-Raum-
@@ -680,6 +697,7 @@ export function classifyRoute(method, path) {
     || (m === 'POST' && /^matches\/\d+\/call\/signals$/.test(p))) routeClass = 'polling'; // 120 Call-Signale ICE-Burst
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
     || p.startsWith('game-rooms')) routeClass = mutation ? 'live' : 'read';
+  else if (/^(health|status|live-status|logout|login|register)-/.test(p)) routeClass = 'unknown'; // 122 health-foo erbt kein Write-Limit
   else if (!KNOWN_PREFIXES.some((k) => p === k || p.startsWith(`${k}/`)
     || p.startsWith(`${k}-`))) routeClass = 'unknown';
   else routeClass = mutation ? 'write' : 'read';
@@ -719,7 +737,7 @@ function decodeEntities(s) {
       .replace(/&#(\d{1,7});?/g, (m, d) => {
         const n = +d;
         return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; })
-      .replace(/&(lt|gt|quot|apos|colon|tab|newline);/gi, (m, n) =>
+      .replace(/&(lt|gt|quot|apos|colon|tab|newline);?/gi, (m, n) => // 122 auch ohne Semikolon
         ({ lt: '<', gt: '>', quot: '"', apos: "'", colon: ':',
            tab: '\t', newline: '\n' })[n.toLowerCase()] || m)
       .replace(/&amp;/gi, '&');
@@ -742,6 +760,8 @@ export function inspectText(value) {
     // Newlines in javascript: heraus.
     const variants = [text, decoded, decodeEntities(decoded),
       decodeEntities(decoded).normalize('NFKC'), // 111/6571 Fullwidth-Script/UNION/Slash
+      decodeEntities(decoded).normalize('NFKC') // 122/7673 Zero-Width/Bidi im Wort
+        .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, ''),
       decodeEntities(decoded).replace(/\/\*[\s\S]*?\*\//g, ' ')
         .replace(/[\t\n\r]/g, ''),
       decodeEntities(decoded).replace(/\/\*[\s\S]*?\*\//g, ''), // 120/7471 expr/**/ession
@@ -760,6 +780,23 @@ export function inspectText(value) {
   return null;
 }
 
+// 122/7672: Spezialbereiche praezise (IANA /24 bzw. /15) statt
+// ganzer /16 - oeffentliche Nachbar-Adressen (z. B. neben den
+// Doku-Netzen) waren falsch als SSRF blockiert. AS112/AMT /24
+// bleiben blockiert (kein normales Link-Ziel), 198.97 ist kein
+// Spezialbereich und faellt raus.
+function specialV4(a, b, c = 0) {
+  return a === 0 || a === 10 || a === 127
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+    || (a === 192 && ((b === 0 && (c === 0 || c === 2))
+      || (b === 31 && c === 196) || (b === 52 && c === 193)
+      || (b === 88 && c === 99) || (b === 175 && c === 48)))
+    || (a === 198 && ((b === 18 || b === 19) || (b === 51 && c === 100)))
+    || (a === 203 && b === 0 && c === 113)
+    || (a === 169 && b === 254)
+    || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+}
 function isPrivateHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, ''); // 106 localhost./internal.
   if (!h || h === 'localhost' || h === 'metadata.google' || h === 'metadata'
@@ -785,14 +822,13 @@ function isPrivateHost(hostname) {
     for (let i = 0; i + 3 < labels.length; i++) {
       const q = labels.slice(i, i + 4);
       if (q.every((x) => /^\d{1,3}$/.test(x) && +x <= 255)) {
-        const [a, b] = [+q[0], +q[1]];
-        if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-          || (a === 192 && b === 168) || (a === 169 && b === 254)
-          || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
+        if (specialV4(+q[0], +q[1], +q[2])) return true; // 122 praezise
       }
     } }
   if (h === '::1' || h === '::' || /^fe[89ab][0-9a-f]:/.test(h) // 120/7472 fe80::1 war durch (fe8+0)
-      || (h.startsWith('fc') || h.startsWith('fd')) && h.includes(':')) return true;
+      || /^fe[cdef][0-9a-f]:/.test(h) // 122 fec0::/10 Site-Local (deprecated)
+      || /^3fff:(?:[0-9a-f]{1,3}|0[0-9a-f]{3})?(?::|$)/.test(h) // 122 3fff::/20 Doku, nicht ganz 3fff::/16
+      || ((h.startsWith('fc') || h.startsWith('fd')) && h.includes(':'))) return true;
   // 117/7176: IPv6-Spezialbereiche (URL-Parser liefert
   // komprimierte Hextets): Doku 2001:db8::/32, Discard
   // 100::/64, Multicast ff00::/8, Benchmark 2001:2::/48,
@@ -801,31 +837,20 @@ function isPrivateHost(hostname) {
       || /^ff[0-9a-f]{2}:/.test(h) || /^2001:2(?::|$)/.test(h)) return true;
   const compat = /^::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
   if (compat) {
-    const a = parseInt(compat[1], 16) >> 8, b = parseInt(compat[1], 16) & 255;
-    if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 169 && b === 254)
-      || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
+    if (specialV4(parseInt(compat[1], 16) >> 8, parseInt(compat[1], 16) & 255, parseInt(compat[2], 16) >> 8)) return true; // 122
   }
   // 119/7374: NAT64 64:ff9b::/96 + local-use 64:ff9b:1::/48
   // mit eingebetteter privater IPv4 (a9fe:a9fe=169.254.169.254).
   const nat64 = (h.startsWith('64:ff9b::') || h.startsWith('64:ff9b:1:'))
     ? /:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h) : null;
   if (nat64) {
-    const a = parseInt(nat64[1], 16) >> 8, b = parseInt(nat64[1], 16) & 255;
-    if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 169 && b === 254)
-      || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
+    if (specialV4(parseInt(nat64[1], 16) >> 8, parseInt(nat64[1], 16) & 255, parseInt(nat64[2], 16) >> 8)) return true; // 122
   }
   // 100/5468: IPv4-mapped IPv6 (::ffff:7f00:1 = 127.0.0.1,
   // URL-Parser normalisiert so) war kein privates Ziel.
   const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
   if (mapped) {
-    const a = parseInt(mapped[1], 16) >> 8, b = parseInt(mapped[1], 16) & 255;
-    return a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && (b === 168 || b === 0 || b === 31 || b === 52 || b === 88 || b === 175))
-      || (a === 169 && b === 254) || (a === 198 && (b === 18 || b === 19 || b === 51 || b === 97))
-      || (a === 203 && b === 0) // 102/5668 Doku-/Spezialbereiche
-      || (a === 100 && b >= 64 && b <= 127) || a >= 224; // Multicast+reserviert
+    return specialV4(parseInt(mapped[1], 16) >> 8, parseInt(mapped[1], 16) & 255, parseInt(mapped[2], 16) >> 8); // 122 praezise
   }
   // 120/7472: 6to4 2002:<IPv4>::, Teredo 2001:0:<Server-IPv4>:,
   // SIIT ::ffff:0:<IPv4> mit eingebetteter privater IPv4.
@@ -833,21 +858,11 @@ function isPrivateHost(hostname) {
     || /^2001:0:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/.exec(h)
     || /^::ffff:0:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
   if (embedded120) {
-    const a = parseInt(embedded120[1], 16) >> 8;
-    const b = parseInt(embedded120[1], 16) & 255;
-    if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && (b === 168 || b === 0)) || (a === 169 && b === 254)
-      || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
+    if (specialV4(parseInt(embedded120[1], 16) >> 8, parseInt(embedded120[1], 16) & 255, parseInt(embedded120[2], 16) >> 8)) return true; // 122
   }
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
-    const [a, b] = [+v4[1], +v4[2]];
-    return a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && (b === 168 || b === 0 || b === 31 || b === 52 || b === 88 || b === 175))
-      || (a === 198 && (b === 18 || b === 19 || b === 51 || b === 97))
-      || (a === 203 && b === 0) // 102/5668 Doku-/Spezialbereiche
-      || (a === 169 && b === 254)
-      || (a === 100 && b >= 64 && b <= 127) || a >= 224; // Multicast+reserviert
+    return specialV4(+v4[1], +v4[2], +v4[3]); // 122 praezise
   }
   return false;
 }
@@ -880,7 +895,9 @@ function inspectJson(value, depth, state) {
       if (keySegs.some((s) => s.startsWith('$'))) return 'nosql_injection'; // 102/5668
       // 100/5468: Angriffsmuster auch im Feldnamen, nicht nur Wert.
       const kc = inspectText(k); if (kc) return kc;
-      const lk = k.toLowerCase();
+      const lk = k.normalize('NFKC') // 122/7673 Fullwidth-/Zero-Width-Key wie ASCII
+        .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+        .trim().toLowerCase();
       // 106/6075: CamelCase wie Snake (newPassword/audioBase64
       // wurden gescannt, Passwort mit <script = Login-403).
       // 107/6174: Skip nur fuer skalare Werte - {token:{url:...}}
@@ -1139,7 +1156,7 @@ async function maybeCleanup(env, nowSec) {
 async function strike(env, subject, nowSec) {
   // 100/5468: atomar in einem Upsert - Read-Modify-Write verlor
   // parallele Strikes (zwei gleichzeitige Angriffe = 1 Strike).
-  const S = '(CASE WHEN ?2-last_strike>86400 THEN 1 ELSE strikes+1 END)';
+  const S = '(CASE WHEN ?2-COALESCE(last_strike,0)>86400 THEN 1 ELSE COALESCE(strikes,0)+1 END)'; // 122 NULL-Altwerte
   const row = await env.DB.prepare(
     `INSERT INTO fw_bans(subject,until,strikes,last_strike) VALUES(?1,?2+60,1,?2)
      ON CONFLICT(subject) DO UPDATE SET
@@ -1158,15 +1175,16 @@ async function countRequest(env, bucket, windowSec, nowSec) {
   const windowStart = Math.floor(nowSec / windowSec) * windowSec;
   await env.DB.prepare(
     `INSERT INTO fw_buckets(bucket,window_start,count) VALUES(?1,?2,1)
-     ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1`)
+     ON CONFLICT(bucket,window_start) DO UPDATE SET count=COALESCE(count,0)+1`) // 122 NULL-Count
     .bind(bucket, windowStart).run();
   const rows = await env.DB.prepare(
     'SELECT CAST(window_start AS INTEGER) AS window_start,CAST(count AS INTEGER) AS count FROM fw_buckets WHERE bucket=?1 AND CAST(window_start AS INTEGER) IN (?2,?3)')
     .bind(bucket, windowStart, windowStart - windowSec).all();
   let current = 0, previous = 0;
   for (const r of rows.results || []) {
-    if (Number(r.window_start) === windowStart) current = Number(r.count) || 0;
-    else previous = Number(r.count) || 0;
+    // 122/7675 Alt-Duplikate summieren statt ueberschreiben
+    if (Number(r.window_start) === windowStart) current += Number(r.count) || 0;
+    else previous += Number(r.count) || 0;
   }
   const elapsed = nowSec - windowStart;
   return { weighted: current + previous * (1 - elapsed / windowSec),
@@ -1196,9 +1214,9 @@ function sessionToken(req, url) {
   if (!wanted) return null;
   for (const part of (req.headers.get('cookie') || '').split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === wanted) {
+    if (k === wanted) { // 122 Duplikat: erste GUELTIGE Session zaehlt
       const token = v.join('=');
-      return /^[A-Za-z0-9_-]{20,100}$/.test(token) ? token : null;
+      if (/^[A-Za-z0-9_-]{20,100}$/.test(token)) return token;
     }
   }
   return null;
@@ -1416,10 +1434,11 @@ export async function firewallGuard(request, env, opts = {}) {
   };
 
   // --- (a) Methoden-/Pfad-/URL-Validierung ---
-  if (!METHODS.has(method)) {
+  if (!METHODS.has(method) && !neverBlock) { // 122 Health/Logout/Einspruch nie Firewall-blockiert (auch OPTIONS)
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
-  if (method === 'HEAD' && !['health', 'status', 'live-status'].includes(path)) { // 114/6877
+  if (method === 'HEAD' && !neverBlock && !earlyMain
+      && !['health', 'status', 'live-status'].includes(path)) { // 114/6877, 122 Logout/Einspruch/Haupt-Admin frei
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
   if (!structuralExempt && request.url.length > MAX_URL_LENGTH) { // 100/5467+101 Haupt-Admin/Login nie blockiert
@@ -1499,7 +1518,7 @@ export async function firewallGuard(request, env, opts = {}) {
       return block(403, 'proto_pollution', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     if (keySegs120.some((s) => s.startsWith('$')))
       return block(403, 'nosql_injection', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
-    const c = inspectText(k) || (k.toLowerCase() === 'token' ? null : inspectText(v));
+    const c = inspectText(k) || (k.normalize('NFKC').trim().toLowerCase() === 'token' ? null : inspectText(v)); // 122
     if (c) return block(403, c, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     if (isUrlKey(k) && v) { // 107/6173 CamelCase + protokoll-relativ wie Body
       if (inspectUrlValue(v) === 'ssrf') {
@@ -1655,7 +1674,8 @@ export async function firewallGuard(request, env, opts = {}) {
     try {
       const appOrigin = new URL(String(env.APP_ORIGIN || '').trim().replace(/\/+$/, ''));
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(appOrigin.hostname);
-      if (!appOrigin.username && !appOrigin.password
+      if (!appOrigin.username && !appOrigin.password && !appOrigin.search && !appOrigin.hash
+          && (appOrigin.pathname === '/' || appOrigin.pathname === '') // 122 strikt wie Moderation
           && (appOrigin.protocol === 'https:' || (appOrigin.protocol === 'http:' && local))) {
         allowed.add(appOrigin.origin);
       }

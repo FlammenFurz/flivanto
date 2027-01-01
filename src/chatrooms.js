@@ -1,3 +1,6 @@
+// Snapshot 122 (KI9, 7681-7690), Version 2027.01.01-118:
+// WhatsApp-ETag quotiert-Gross/Weak-klein anerkannt (304 statt
+// 200), Offset bis 10000 (next_offset>1000 war Sackgasse 400).
 // Snapshot 121 (KI9, 7581-7590), Version 2027.01.01-117:
 // WhatsApp-Pagination echt (fetchN+1 je Typ behalten + SQL-
 // Tiebreak wie JS-Sort; Seite 2+ duplizierte/verlor Chats),
@@ -4107,9 +4110,12 @@ async function handleChatRoomsInner(request, env, path) {
       const offsetRaw = q121.offset ?? null;
       const offset = offsetRaw === null || offsetRaw === '' ? 0
         : (/^\d{1,5}$/.test(offsetRaw) ? Number(offsetRaw) : NaN);
-      if (!Number.isSafeInteger(offset) || offset > 1000)
+      // 122/7686: next_offset kann bei >1100 Chats 1100+ sein -
+      // Offset-Deckel 1000 machte die naechste Seite zur 400-
+      // Sackgasse. 10000 deckt jede reale Chatliste ab.
+      if (!Number.isSafeInteger(offset) || offset > 10000)
         return fail(400, 'invalid_offset',
-          'Offset bitte als ganze Zahl von 0 bis 1000 angeben.');
+          'Offset bitte als ganze Zahl von 0 bis 10000 angeben.');
       const typeFilter = q121.type === undefined ? null
         : q121.type.trim().toLowerCase();
       if (typeFilter !== null && typeFilter !== ''
@@ -4146,7 +4152,8 @@ async function handleChatRoomsInner(request, env, path) {
          offset, typeFilter || 'all', limit]))).slice(0, 32) + '"';
       const inm = (request.headers.get('if-none-match') || '')
         .split(',').map(x => { const t = x.trim().replace(/^W\//i, '');
-          return /^"[0-9a-f]{32}"$/i.test(t) ? t
+          // 122/7686: quotiert-Grossbuchstaben zaehlt wie klein.
+          return /^"[0-9a-f]{32}"$/i.test(t) ? t.toLowerCase()
             : (/^[0-9a-f]{32}$/i.test(t) ? '"' + t.toLowerCase() + '"' : t); });
       if (inm.includes(etag) || inm.includes('*'))
         return new Response(null, { status: 304, headers: {
