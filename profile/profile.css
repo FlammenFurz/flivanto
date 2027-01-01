@@ -846,3 +846,9 @@ html.embedded .flv-tabs{margin-top:0}
 /* 116/7058: Zahlenwechsel ohne Hoehen-/Breiten-Sprung. */
 .flv-stats b{min-height:1.2em;line-height:1.2}
 .flv [data-shop-balance]{overflow-wrap:anywhere}
+
+/* 121/7547: Auto-Live/Reload ohne Flackern - aria-busy
+   dimmt nichts weg, lange Adressen/Zahlen brechen um. */
+.flv [aria-busy="true"]{opacity:1}
+#flv-invite-card,#flv-app-card{overflow-wrap:anywhere}
+#flv-invite-card .flv-btn,#flv-app-card .flv-btn{min-height:48px}

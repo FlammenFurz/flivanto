@@ -1075,6 +1075,9 @@
     var v = strVal(raw) /* 1562: Objekt-Label ist kein Label */
       .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
       .replace(/\s+/g, ' ').trim();
+    /* 121/7544: Imitations-Pruefung auf dem VOLLEN Text,
+       nicht erst nach 40 Zeichen - sonst rutschte
+       'aaaa...(41) Admin' als ehrliches Label durch. */
     var label = Array.from(v).slice(0, 40).join('').trim();
     /* Snapshot 80 (3464): Link-Name darf keinen Admin-/Support-/
        Offiziell-Rang vortaeuschen - Admins sind oeffentlich nie
@@ -1089,7 +1092,7 @@
        vor; Homoglyphen (kyrillisches a, Vollbreite) ebenso -
        geprueft wird eine normalisierte Kopie, angezeigt
        bleibt sonst das echte Label ('Modellbau' bleibt). */
-    var checkLabel = label.normalize('NFKD')
+    var checkLabel = v.normalize('NFKD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[аА]/g, 'a').replace(/[еЕ]/g, 'e')
       .replace(/[оО]/g, 'o').replace(/[рР]/g, 'p')
@@ -1156,9 +1159,13 @@
            reines Schild-/Kronen-/Haken-Zeichen ist ein Badge,
            kein Name. 'Chefkoch'/'Ownerin des Herzens' mit
            weiterem Text bleibt ehrliches Label. */
-        /(^|[^a-zäöüß])(owner|inhaber(in)?|gruender(in)?|gründer(in)?|founder|ceo)([^a-zäöüß]|$)/i.test(checkLabel) ||
+        /(^|[^a-zäöüß])(owner|inhaber(in)?|gruender(in)?|gründer(in)?|founder|ceo|chef|boss)([^a-zäöüß]|$)/i.test(checkLabel) ||
+        /* 121/7544: Schild/Krone/Haken als Namens-Praefix
+           ist ein Badge ('🛡️ Max'), kein Name - Admin
+           versteckt, kein Badge. 'Chefkoch' bleibt ehrlich. */
+        /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)/.test(v) ||
         /flivanto(chef|owner|inhaber|gruender|founder)|(chef|owner|inhaber|gruender|founder)flivanto/.test(compactLabel) ||
-        /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)+$/.test(label.replace(/\s/g, ''))) {
+        /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)+$/.test(v.replace(/\s/g, ''))) {
       label = '';
     }
     return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
@@ -2864,6 +2871,25 @@
       var bio = bioText(me, pv);
       var banner = bannerUrl(pv, me);
       var strength = p ? profileStrength(me, pv, interestList, links) : null;
+      /* 121/7547: Neuaufbau (Retry/Aktualisieren) klappt
+         offene Bereiche nicht zu und wirft Fokus/Scroll
+         nicht weg - sonst Flackern + Support/Wallet/Shop
+         mussten jedes Mal neu geoeffnet werden. Nur bei
+         gleichem Konto (Wechsel leert oben die Caches). */
+      var keepOpen = [], keepFocusId = '', keepSel = null;
+      var keepScroll = window.scrollY || 0;
+      if (!prevMe || mainNameKey(prevMe.username) ===
+          mainNameKey(me.username)) {
+        el.querySelectorAll('details.flv-acc[open]')
+          .forEach(function (d) { if (d.id) keepOpen.push(d.id); });
+        var ae = document.activeElement;
+        if (ae && el.contains(ae) && ae.id) {
+          keepFocusId = ae.id;
+          if (typeof ae.selectionStart === 'number') {
+            keepSel = [ae.selectionStart, ae.selectionEnd];
+          }
+        }
+      }
       el.innerHTML =
         '<div class="flv-card flv-hero' +
           (plan && plan.premium ? ' flv-hero-premium' : '') + '">' +
@@ -2979,12 +3005,11 @@
            sonst weiterverbreitet; eigene Domain gibt es nicht). */
         var shareUrl = 'https://flivanto.pages.dev/';
         var text = 'Ich bin @' + (me.username || '') + ' auf Flivanto 🔥 ' + shareUrl;
-        if (navigator.share) navigator.share({ title: 'Flivanto', text: text, url: shareUrl })
-          .catch(function () {});
-        else if (navigator.clipboard) navigator.clipboard.writeText(text)
-          .then(function () { toast('Profil-Link kopiert.'); })
-          .catch(function () { toast(text); });
-        else toast(text);
+        /* 121/7542: wie Einladung - Fehler nicht stumm. */
+        if (typeof shareOrCopy === 'function') {
+          shareOrCopy('Flivanto', text, shareUrl,
+            'Profil-Link kopiert.');
+        } else toast(text);
       });
       el.querySelectorAll('[data-profile-retry]').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -3058,6 +3083,29 @@
         });
       });
       bindAccountSections(me);
+      /* 121/7547: offene Bereiche wieder oeffnen (Lazy-
+         Loader laufen ueber toggle), Fokus/Scroll halten.
+         Deep-Link/Editor unten darf danach bewusst
+         scrollen/fokussieren. */
+      keepOpen.forEach(function (id) {
+        var d = document.getElementById(id);
+        if (d && !d.open) d.open = true;
+      });
+      if (keepOpen.length) navSyncAccordions();
+      if (keepFocusId) {
+        var kf = document.getElementById(keepFocusId);
+        if (kf && !kf.disabled) {
+          kf.focus({ preventScroll: true });
+          if (keepSel && kf.setSelectionRange) {
+            try { kf.setSelectionRange(keepSel[0], keepSel[1]); }
+            catch (e) {}
+          }
+        }
+      }
+      if (keepScroll && window.scrollY !== keepScroll &&
+          !pendingSetup && !pendingSection && !editDraftRestore) {
+        window.scrollTo(0, keepScroll);
+      }
       navPrune();
       /* Snapshot 64 (1811/1818): erst Entwurf/Deep-Link, dann der
          alte section-Scroll - sonst scrollen zwei Ziele gegeneinander. */
@@ -3961,8 +4009,13 @@
     /* 110/6455: ausdrueckliches Premium-Aus + Premium-ID/
        Kategorie ist Widerspruch, nie Premium raten; Basis-
        Tier + Premium-ID ebenso. category_id/sku/slug zaehlen. */
-    var tiers = [i.tier, i.plan, i.type].map(normField)
-      .filter(Boolean);
+    /* 121/7543: dieselben Premium-Felder wie
+       premiumFlagPlan (extras_premium/has_premium/
+       premium_plan/subscription_plan) - sonst war ein
+       Premium-Extra mit nur diesem Flag kein Premium
+       und konnte als Gratis-Basis etikettiert werden. */
+    var tiers = [i.tier, i.plan, i.type, i.premium_plan,
+      i.subscription_plan].map(normField).filter(Boolean);
     var tierPrem = tiers.some(function (x) {
       return /^premium([_\-+\s]|$)/.test(x);
     });
@@ -3984,14 +4037,16 @@
     };
     var named = tierPrem || cats.some(tok0) || ids.some(tok0);
     var flagOn = flagTrue(i.premium) || flagTrue(i.is_premium) ||
-      flagTrue(i.premium_active);
+      flagTrue(i.premium_active) || flagTrue(i.extras_premium) ||
+      flagTrue(i.has_premium); /* 121/7543 */
     /* 118/7252: Basis-Tier + Premium-ID/Kategorie ist
        Widerspruch (110/6455) - nie Premium raten. */
     /* 119/7344: Basis-Tier + Premium-Flag ist ebenso
        Widerspruch, Premium-Aus neben Premium-An auch -
        nie Premium raten, Basis bleibt gratis. */
     if (tierBasis && (named || flagOn)) return false;
-    var flagOff = [i.premium, i.is_premium, i.premium_active]
+    var flagOff = [i.premium, i.is_premium, i.premium_active,
+      i.extras_premium, i.has_premium] /* 121/7543 */
       .some(function (x) {
         return x === false || x === 0 ||
           (typeof x === 'string' &&
@@ -4313,11 +4368,22 @@
     return srcs.every(function (w) {
       if (!walletObj(w)) return false;
       return ['coins', 'diamonds'].every(function (cur) {
-        if (!(cur in w) || w[cur] === undefined) return true;
-        var n = balVal(w[cur], cur); /* 5551 */
-        if (n == null) return false;
-        if (seen[cur] === undefined) { seen[cur] = n; return true; }
-        return seen[cur] === n;
+        /* 121/7541: Gesamtstand-Aliase IM Container
+           (wallet:{coins_balance:0} neben wallet:{coins:100})
+           melden denselben Stand - vorher wurde nur das
+           Feld 'coins' selbst verglichen und der niedrigere
+           Alias-Echo galt als Buchungsbeweis. Split-Felder
+           (spendable/available) bleiben ignoriert (118/7251),
+           darum nur BAL_ALIAS (Gesamtstand), nicht balAlias. */
+        return BAL_ALIAS[cur].every(function (f) {
+          if (!(f in w) || w[f] === undefined || w[f] === null) {
+            return true;
+          }
+          var n = balVal(w[f], cur); /* 5551 */
+          if (n == null) return false;
+          if (seen[cur] === undefined) { seen[cur] = n; return true; }
+          return seen[cur] === n;
+        });
       });
     });
   }
@@ -4761,9 +4827,10 @@
       '<div class="flv-card" id="flv-app-card"><h2>📲 App &amp; Adresse</h2>' +
       '<p class="flv-note">Die echte Flivanto-Adresse ist ' +
       '<b>flivanto.pages.dev</b> – eine eigene Domain gibt es noch ' +
-      'nicht. Adressen wie flivanto.de, flivanto.com oder ' +
-      'flivanto.app gehören nicht zu Flivanto: dort nie dein ' +
-      'Passwort eingeben.</p>' +
+      'nicht. Nur genau diese Adresse ist echt: Adressen wie ' +
+      'flivanto.de, flivanto.com, flivanto.app, flivanto-de.com ' +
+      'oder flivanto.pages.dev mit Anhang dahinter gehören ' +
+      'nicht zu Flivanto: dort nie dein Passwort eingeben.</p>' +
       '<p class="flv-note">Android-App (APK) nur direkt hier ' +
       'herunterladen, nie von anderen Seiten oder aus Chats ' +
       '(Schadsoftware-Gefahr). iPhone/iOS: flivanto.pages.dev in ' +
@@ -4972,6 +5039,12 @@
     var oldDir = $('#flv-ex-dir'), oldAmt = $('#flv-ex-amount');
     var keepDir = oldDir ? oldDir.value : null;
     var keepAmt = oldAmt && !walletState.clearExchange ? oldAmt.value : '';
+    /* 121/7547: Fokus/Cursor im Tausch-Formular halten. */
+    var keepExFocus = document.activeElement === oldAmt
+      ? 'amt' : document.activeElement === oldDir ? 'dir' : '';
+    var keepExSel = oldAmt &&
+      typeof oldAmt.selectionStart === 'number'
+      ? [oldAmt.selectionStart, oldAmt.selectionEnd] : null;
     walletState.clearExchange = false;
     body.innerHTML =
       kvRow('🪙 Coins gesamt', fmtNum(w.coins),
@@ -5123,6 +5196,15 @@
       preview();
     });
     if (keepAmt) preview(true); /* Vorschau zum erhaltenen Betrag zeigen */
+    if (keepExFocus && !walletState.exchanging) { /* 121/7547 */
+      (keepExFocus === 'dir' ? dir : amt)
+        .focus({ preventScroll: true });
+      if (keepExSel && amt.setSelectionRange &&
+          keepExFocus === 'amt') {
+        try { amt.setSelectionRange(keepExSel[0], keepExSel[1]); }
+        catch (e) {}
+      }
+    }
     /* Snapshot 67 (2165): wurde die Wallet waehrend eines Tauschs
        neu gezeichnet (z. B. Shop-Kauf/Admin), bleibt das neue
        Formular gesperrt, bis der Tausch fertig ist. */
@@ -6437,6 +6519,14 @@
       '<span>Dein Guthaben</span><b data-shop-balance>' +
       esc(shopBal('coins', '🪙')) + /* 114/6858 */
       ' · ' + esc(shopBal('diamonds', '💎')) + '</b></div>';
+    /* 121/7547: Fokus (Suche/Sortierung/Filter) ueber
+       Neuaufbau halten statt ins Leere zu fallen. */
+    var shopAe = document.activeElement;
+    var shopFocusId = shopAe && body.contains(shopAe) && shopAe.id
+      ? shopAe.id : '';
+    var shopSel = shopAe &&
+      typeof shopAe.selectionStart === 'number'
+      ? [shopAe.selectionStart, shopAe.selectionEnd] : null;
     body.innerHTML = shopBalanceHtml + planBanner + topupHtml +
       '<input class="flv-search" id="flv-shop-q" type="search" ' +
       'placeholder="🔎 Shop durchsuchen …" autocomplete="off" ' +
@@ -6498,7 +6588,31 @@
               'Suche &amp; Filter zurücksetzen</button></div>' : '')) +
       '<p class="flv-note">🎁 Geschenke kaufst du nicht als Inventar – sie werden nur im Live gesendet.</p>';
     var shopQ = body.querySelector('#flv-shop-q');
-    if (shopQ) shopQ.addEventListener('input', function () {
+    if (shopFocusId) {
+      var sf = body.querySelector('#' + shopFocusId);
+      if (sf && !sf.disabled) {
+        sf.focus({ preventScroll: true });
+        if (shopSel && sf.setSelectionRange) {
+          try { sf.setSelectionRange(shopSel[0], shopSel[1]); }
+          catch (e) {}
+        }
+      }
+    }
+    if (shopQ) {
+      /* 121/7547: IME-Komposition (Umlaute/Tastatur) nicht
+         durch Neuaufbau abbrechen. */
+      shopQ.addEventListener('compositionstart', function () {
+        shopQ._flvComposing = true;
+      });
+      shopQ.addEventListener('compositionend', function () {
+        shopQ._flvComposing = false;
+        shopQ.dispatchEvent(new Event('input'));
+      });
+    }
+    if (shopQ) shopQ.addEventListener('input', function (ev) {
+      if (shopQ._flvComposing || (ev && ev.isComposing)) {
+        shopState.q = shopQ.value; return;
+      }
       shopState.q = shopQ.value;
       var pos = shopQ.selectionStart;
       renderShop(body);
@@ -7248,7 +7362,17 @@
   function safeDisplayName(u, fallback) {
     var name = strVal(u && u.display_name).trim();
     var user = strVal(u && u.username).trim();
-    if (name && cleanLinkLabel(name, '')) return name;
+    /* 121/7544: bereinigten Namen zeigen (Steuer-/Bidi-/
+       Zero-Width raus, Whitespace kollabiert, max. 50
+       Zeichen wie Backend), nicht den Rohwert - sonst
+       stand ein verstecktes Zeichen im sichtbaren Namen,
+       obwohl die Pruefung es schon entfernt hatte. */
+    if (name && cleanLinkLabel(name, '')) {
+      return Array.from(name
+        .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+        .replace(/\s+/g, ' ').trim()).slice(0, 50).join('').trim() ||
+        user || fallback || '';
+    }
     return user || fallback || '';
   }
   function testBotBadge(u) {
@@ -7383,10 +7507,17 @@
     if (/android/i.test(ua)) return 'Android';
     if (/iphone|ipad|ipod/i.test(ua) ||
         /* 118/7254: iPadOS mit Desktop-Kennung wie beim
-           Download-Knopf (117/7158) - sonst 'Web'. */
+           Download-Knopf (117/7158) - sonst 'Web'.
+           121/7546: auch userAgentData wie dort (119/7346),
+           sonst meldete dieselbe iOS-Ansicht 'Web'. */
         (typeof navigator !== 'undefined' &&
-         navigator.platform === 'MacIntel' &&
-         navigator.maxTouchPoints > 1)) return 'iOS';
+         ((navigator.platform === 'MacIntel' &&
+           navigator.maxTouchPoints > 1) ||
+          /iOS|iPhone|iPad/i.test(
+            (navigator.userAgentData &&
+             navigator.userAgentData.platform) || '')))) {
+      return 'iOS';
+    }
     return 'Web';
   }
   function supportAppVersion() {
@@ -7404,11 +7535,17 @@
        Schluessel zeigte den Text dem naechsten Konto auf
        demselben Geraet. Alter Gemeinschafts-Entwurf wird
        geloescht, nicht uebernommen (koennte fremd sein). */
-    var draftKey = 'flv-support-draft:' + (ownKey() || '?');
+    /* 121/7545: ohne bekanntes Konto KEIN gemeinsamer
+       '?'-Entwurf - der Text des vorigen Kontos auf dem
+       Geraet stand sonst im Formular des naechsten (wie
+       Freunde-einladen 119/7343: ohne Konto nichts). */
+    var draftKey = ownKey()
+      ? 'flv-support-draft:' + ownKey() : '';
     var draft = {};
     try {
       sessionStorage.removeItem('flv-support-draft');
-      draft = JSON.parse(sessionStorage.getItem(
+      sessionStorage.removeItem('flv-support-draft:?');
+      if (draftKey) draft = JSON.parse(sessionStorage.getItem(
         draftKey) || '{}') || {};
     } catch (e) {}
     /* Alt-Entwurf (subject/message) uebernehmen statt loeschen. */
@@ -7458,6 +7595,7 @@
     var count = body.querySelector('#flv-support-count');
     var saveDraft = function () {
       count.textContent = desc.value.length + '/2000 Zeichen';
+      if (!draftKey) return; /* 121/7545 */
       try { sessionStorage.setItem(draftKey,
         JSON.stringify({ category: cat.value,
           title: title.value, description: desc.value })); }
@@ -7563,7 +7701,8 @@
          hintereinander (Doppel-Tipp/Spam) - erst nach 60 s
          oder mit geaendertem Text wieder. Nur eigener Hash
          im eigenen Konto-Schluessel, kein Text gespeichert. */
-      var spamKey = 'flv-support-last:' + (ownKey() || '?');
+      var spamKey = ownKey() /* 121/7545 kein '?'-Konto */
+        ? 'flv-support-last:' + ownKey() : '';
       var spamSig = cat.value + '|' +
         t.toLowerCase().replace(/\s+/g, ' ') + '|' +
         d.toLowerCase().replace(/\s+/g, ' '); /* 111/6556 */
@@ -7575,8 +7714,8 @@
           spamSig.charCodeAt(si)) | 0;
       }
       try {
-        var lastSpam = JSON.parse(
-          sessionStorage.getItem(spamKey) || 'null');
+        var lastSpam = spamKey ? JSON.parse(
+          sessionStorage.getItem(spamKey) || 'null') : null;
         if (lastSpam && lastSpam.h === spamHash &&
             lastSpam.h2 === spamHash2 &&
             Date.now() - lastSpam.at < 60000) {
@@ -7611,9 +7750,10 @@
             'bestätigt – dein Text bleibt stehen.');
         }
         try {
-          sessionStorage.removeItem(draftKey);
-          sessionStorage.setItem(spamKey, JSON.stringify(
-            { h: spamHash, h2: spamHash2, at: Date.now() }));
+          if (draftKey) sessionStorage.removeItem(draftKey);
+          if (spamKey) sessionStorage.setItem(spamKey,
+            JSON.stringify(
+              { h: spamHash, h2: spamHash2, at: Date.now() }));
         } catch (e) {}
         /* 5857: saveDraft() wuerde den geloeschten Entwurf
            leer wieder anlegen - nur Zaehler aktualisieren. */
@@ -7770,6 +7910,16 @@
         });
       }).catch(function (e) {
         if (!accStale(body, seq) && mySeq === listSeq) {
+          /* 121/7545: 'Aeltere laden' fehlgeschlagen wischt
+             die schon geladene Liste nicht weg (Flackern/
+             Verlust) - Bestand bleibt, Knopf wieder frei. */
+          if (append && adminReports.length) {
+            var ob = list.querySelector('[data-support-older]');
+            if (ob) ob.disabled = false;
+            toast('Ältere Meldungen konnten nicht geladen ' +
+              'werden – Liste bleibt stehen.');
+            return;
+          }
           list.innerHTML = '<p class="flv-note">⚠️ ' +
             esc(e.message) + '</p><div class="flv-row">' +
             '<button type="button" class="flv-btn alt" ' +
@@ -9236,6 +9386,24 @@
       'wegmachen" title="Wegmachen">✕ Wegmachen</button>' +
       '</div></div>';
   }
+  /* 121/7542: Teilen-Fehler (ausser Abbrechen) darf nicht
+     stumm enden - dann Link kopieren bzw. ehrlich zeigen.
+     Abbrechen (AbortError) bleibt still. */
+  function shareOrCopy(title, text, url, okMsg) {
+    var copy = function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(function () { toast(okMsg); })
+          .catch(function () { toast(text); });
+      } else toast(text);
+    };
+    if (navigator.share) {
+      navigator.share({ title: title, text: text, url: url })
+        .catch(function (e) {
+          if (!e || e.name !== 'AbortError') copy();
+        });
+    } else copy();
+  }
   function bindInviteCard(el) {
     var card = el.querySelector('#flv-invite-card');
     if (!card) return;
@@ -9253,6 +9421,9 @@
         stored = localStorage.getItem(k) === '1';
       } catch (e) {}
       card.remove();
+      /* 121/7542: Fokus nicht ins Leere fallen lassen. */
+      var fs = el.querySelector('#flv-f-search');
+      if (fs) fs.focus({ preventScroll: true });
       if (!stored) toast('Einladung weg – auf diesem Gerät ' +
         'ist Speichern blockiert, darum nur für diese Sitzung.');
     });
@@ -9262,18 +9433,19 @@
       var uname = strVal(state.me && state.me.username).trim();
       var text = 'Komm zu Flivanto 🔥 ' +
         (uname ? 'Ich bin @' + uname + ' dort. ' : '') + shareUrl;
-      if (navigator.share) {
-        navigator.share({ title: 'Flivanto', text: text,
-          url: shareUrl }).catch(function () {});
-      } else if (navigator.clipboard) {
-        navigator.clipboard.writeText(text)
-          .then(function () { toast('Einladungs-Link kopiert.'); })
-          .catch(function () { toast(text); });
-      } else toast(text);
+      shareOrCopy('Flivanto', text, shareUrl,
+        'Einladungs-Link kopiert.'); /* 121/7542 */
     });
   }
   function loadFriends() {
     var el = $('#flv-view-friends');
+    /* 121/7542: Suche (Text+Fokus) ueberlebt Reiterwechsel/
+       Folgen-Reload - vorher wischte der Neuaufbau die
+       Eingabe weg (Flackern/Verlust). */
+    var prevSearch = el.querySelector('#flv-f-search');
+    var keepQuery = prevSearch ? prevSearch.value : '';
+    var keepFocus = prevSearch &&
+      document.activeElement === prevSearch;
     /* 120/7446/7447: Reiterwechsel/Neuladen wischt Liste +
        Einladungskarte nicht zu 'Laedt …' (Flackern, Karte
        sprang kurz wieder rein); Bestand bleibt bis Antwort. */
@@ -9352,6 +9524,7 @@
       bindInviteCard(el); /* 119/7343 */
       bindFollow(el);
       var input = $('#flv-f-search'), timer = null, searchSeq = 0;
+      if (keepQuery) input.value = keepQuery; /* 121/7542 */
       input.addEventListener('input', function () {
         clearTimeout(timer);
         var q = input.value.trim();
@@ -9392,6 +9565,10 @@
           }).catch(function (e) { if (seq === searchSeq) toast(e.message); });
         }, 350);
       });
+      if (keepQuery) { /* 121/7542 Suche ehrlich neu laufen */
+        input.dispatchEvent(new Event('input'));
+        if (keepFocus) input.focus({ preventScroll: true });
+      }
     }).catch(function (e) {
       el.removeAttribute('aria-busy');
       /* 120/7446: Fehler wischt Freunde/Einladungs-Stand
@@ -10567,11 +10744,11 @@
          'Bug im Wallet' bei Wallet, APK-Frage nirgends). */
       [/support|bug|fehler melden|fehlerbericht|fehler report|meldung.*(status|schreiben|senden)/, 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
         { label: '👤 Profil / Support öffnen', view: 'profile' }],
-      [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ios|safari|home-bildschirm|domain|flivanto\.(de|com|app|io|net|org|eu|info|online|site|xyz|me|gg)|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht, flivanto.de/.com/.app gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
+      [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ios|safari|home-bildschirm|domain|flivanto[.-][a-z]{2,}|flivantoapp|flivanto\.pages\.dev\.[a-z]|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht – nur genau flivanto.pages.dev ist echt, flivanto.de/.com/.app, flivanto-de.com oder flivanto.pages.dev mit Anhang gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
-      [/admin.*(badge|abzeichen|erkennen|schalter|versteckt|rang)|(badge|abzeichen).*admin/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
+      [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang)|(badge|abzeichen).*(admin|owner|chef)/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
       /* 118/7257: 'Betrueger/Spam im Chat melden' ist
          Melden, nicht Posteingang/Dating (Mail-Spam steht
          oben bei Download/Domain). */
@@ -10582,7 +10759,7 @@
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
-      [/freunde einladen|einladung.*(weg|ausblend|entfern)|einladen.*weg/, 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 */
+      [/freunde einladen|einladung.*(weg|ausblend|entfern|wieder|zurueck|zurück)|einladen.*weg/, 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – einen Knopf, sie wieder anzuzeigen, gibt es ehrlich nicht.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
