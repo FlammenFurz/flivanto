@@ -2826,3 +2826,71 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .mensch3d118-wrap,.mensch3d117-wrap,.mensch3d116-wrap,
  .mensch3d115-wrap,.mensch3d114-wrap,
  .mensch3d113-wrap{display:none!important}}
+
+/* ===== Snapshot 119 (KI3, 7321-7330, ?v=115) =====
+   Genau 8 Spiele, Mensch lustig+fluessig (60fps), jeder
+   genau EIN Wuerfel am Haus/Figuren (64px, nur aktiver
+   tippbar), Felder/Figuren/Ziele >=56px, Animationen
+   strikt nacheinander (Queue), Ziel-Tanz dauerhaft
+   (einzige Dauer-Animation; in 2D tanzt die DOM-Figur,
+   in WebGL die 3D-Figur - webgl119-on wird beim Wechsel
+   zu 2D entfernt), Vollbild-Scherben/Blitz ohne Tipp-
+   Falle, mensch3d119.js. 118: Ziel-Button selbst ist
+   jetzt echte 60px Trefferflaeche (vorher 9,6% Brett-
+   Breite ~33px, nur das ::before war 60px), Stapel-
+   Figuren behalten 60px Treffer (Sichtgroesse per scale
+   kleiner), Idle-Pulse an Ziel/ziehbarer Figur aus
+   (nichts animiert zeitgleich zur Queue ausser Ziel-
+   Tanz). */
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px}
+.ludo-house-die109 .dice-scene:not(.can-roll){
+ pointer-events:none}
+.ludo-token{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.ludo-token.stack86,.ludo-token.stack3,.ludo-token.stack4,
+.ludo-token.stack5,.ludo-token.stack6,.ludo-token.stack7,
+.ludo-token.stack8,.ludo-token.stack9{
+ width:60px;height:60px;min-width:56px;min-height:56px}
+.ludo-token.stack86 .pawn3d{scale:.72}
+.ludo-token .pawn3d{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.ludo-dest{width:60px;height:60px;min-width:56px;
+ min-height:56px;background:transparent;border:0;
+ box-shadow:none;animation:none}
+.ludo-dest::before{content:"";position:absolute;left:50%;
+ top:50%;width:60px;height:60px;min-width:56px;
+ min-height:56px;transform:translate(-50%,-50%);
+ border-radius:50%;border:3px dashed #128a4d;
+ background:#2ee66b40;box-sizing:border-box}
+.ludo-dest.selected::before{background:#2ee66b88;
+ border-style:solid;box-shadow:0 0 0 4px #fff,0 0 24px #2ee66b}
+.ludo-dest.safe-dest86::before{background:#2ee66bd9;
+ border-style:solid}
+.ludo-dest.capture-dest106::before{background:#ff2e55e6;
+ border-style:solid;box-shadow:0 0 0 3px #ffe600,0 0 18px #ff2e55}
+.ludo-token.movable .pawn3d{animation:none}
+.ludo-token.in-goal.movable .pawn3d:not(.cheer):not(.hop):not(.tumble):not(.entering),
+.ludo-token.in-goal.selected .pawn3d:not(.cheer):not(.hop):not(.tumble):not(.entering){
+ animation:goalDance109 .55s ease-in-out infinite alternate!important}
+.screen-shatter106,.blitz106,.screen-crack86{
+ position:fixed;inset:0;width:100dvw;height:100dvh;
+ pointer-events:none}
+.mensch3d119-canvas,.mensch3d118-canvas,.mensch3d117-canvas,.mensch3d116-canvas,
+.mensch3d115-canvas,.mensch3d114-canvas,.mensch3d113-canvas{
+ touch-action:none;overscroll-behavior:contain}
+.board3d-scene.webgl119-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl118-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl117-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl116-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl115-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl114-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl113-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.in-goal .pawn3d{animation:none!important;
+  transform:translateY(-6%)}}
+@media print{.ludo-dice-layer109,.fun-bubble109,
+ .mensch3d119-wrap,.mensch3d118-wrap,.mensch3d117-wrap,.mensch3d116-wrap,
+ .mensch3d115-wrap,.mensch3d114-wrap,
+ .mensch3d113-wrap{display:none!important}}
