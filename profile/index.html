@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#07071a">
+<meta name="theme-color" content="#060218">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=124" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=124"><link rel="manifest" href="/manifest.webmanifest?v=124">
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=125" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=125"><link rel="manifest" href="/manifest.webmanifest?v=125">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
-<link rel="stylesheet" href="profile.css?v=124">
+<link rel="stylesheet" href="profile.css?v=125">
 </head>
 <body>
 <!-- Flivanto neu: Profil / Freunde / Posteingang / Dating.
@@ -20,7 +20,16 @@
      Hook fuer Backend: window.setBubbleDesign(id) bzw.
      FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
      optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
-<!-- Snapshot 127 (8141-8150, ?v=124, Version
+<!-- Snapshot 129 (8341-8350, ?v=125): Wallet-Overflow
+     Legacy (Exponent-Stand/Ziel-Limit ehrlich, alles
+     Coins+Diamanten bis exakt 0 keine Schutzgrenze),
+     Admin-Legacy-Flags versteckt kein Badge, Bot-Namen/
+     Legacy-Flags immer 🤖 nie Dating, Premium nur
+     Extras Basis frei, Freunde einladen wegmachbar
+     bleibt weg, Download/Domain/Spam ehrlich (nur
+     flivanto.pages.dev, keine eigene Domain, Mail
+     kann Spam). Erfolg nur Server-Echo. -->
+<!-- Snapshot 127 (8141-8150, ?v=125, Version
      2027.01.01-123): Profil kompakt (Reiter volle
      Breite auch ohne Dating), Wallet alles Coins+
      Diamanten bis exakt 0 kein Schutz/Floor,
@@ -29,7 +38,7 @@
      bleibt weg, Download Android/iOS/iPad ehrlich
      keine eigene Domain Mail kann Spam/fehlen.
      Erfolg nur Server-Echo. -->
-<!-- Snapshot 126 (8041-8050, ?v=124, Version
+<!-- Snapshot 126 (8041-8050, ?v=125, Version
      2027.01.01-123): Profil/Wallet alles Coins+
      Diamanten bis exakt 0 kein Schutz/Floor,
      Premium nur Extras Basis frei ehrlich, Admin
@@ -184,7 +193,7 @@
      Spam-Hinweise ehrlich. Erfolg nur mit Server-Echo. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo"><img src="/logo.svg?v=124" alt="Flivanto" width="680" height="200"></div>
+    <div class="flv-logo"><img src="/logo.svg?v=125" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
@@ -277,10 +286,10 @@
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
-<script src="profile.js?v=124" defer></script>
+<script src="profile.js?v=125" defer></script>
 <!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
      profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
      #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
-<script src="assistant.js?v=124" defer></script>
+<script src="assistant.js?v=125" defer></script>
 </body>
 </html>

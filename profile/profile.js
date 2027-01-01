@@ -2523,7 +2523,7 @@
           '<div class="flv-name">' + esc(heroName) + '</div>' +
           '<p class="flv-user">@' + esc(me.username || '') +
           testBotBadge(me) + '</p>' +
-          (flagTrue(me.is_test_bot)
+          (isTestBotUser(me)
             ? '<p class="flv-note">🤖 Test-Bot-Konto – kein echter Nutzer.</p>'
             : '') +
           '<div id="flv-plan-slot">' + planHeroHtml(plan) + '</div>' +
@@ -3271,6 +3271,8 @@
   }
   function fmtNum(v) {
     var n = numVal(v);
+    /* 129/8341 Overflow: >MAX_SAFE ehrlich unbekannt statt gerundeter Riesen-Zahl */
+    if (n != null && Math.abs(n) > Number.MAX_SAFE_INTEGER) return '–';
     if (n === 0) n = 0; /* 125/7942: -0 ist 0, nie negativ zeigen */
     if (n == null) return '–';
     var s = n.toLocaleString('de-DE',
@@ -3282,6 +3284,7 @@
   }
   function fmtEur(v) {
     var n = numVal(v);
+    if (n != null && Math.abs(n) > Number.MAX_SAFE_INTEGER) return '–'; /* 129/8341 */
     if (n === 0 || Math.round(n * 100) === 0) n = 0; /* 125/7942 + 126/8042 kein -0,00 */
     return n == null ? '–' : n.toLocaleString('de-DE',
       { style: 'currency', currency: 'EUR' });
@@ -3327,8 +3330,16 @@
           .test(dt)) {
         v = parseAmountInput(dt, true);
         if (!isFinite(v)) return null;
+      } else if (/^[+-]?(\d+(\.\d*)?|\.\d+)[eE][+-]?\d+$/.test(dt)) {
+        /* 129/8341 Legacy-Exponent-Text ('6.711409396e9') = derselbe
+           volle Stand wenn exakt sicher; Overflow unbekannt. */
+        v = Number(dt);
+        if (!isFinite(v) || Math.abs(v) > Number.MAX_SAFE_INTEGER) return null;
       } else {
         if (!/^[+-]?\d+(\.\d+)?$/.test(dt)) return null;
+        /* 129/8341 Bruchteil an Safe-Grenze rundete still -> unbekannt */
+        var intPart = dt.replace(/^[+-]/, '').split('.')[0];
+        if (intPart.length >= 15 && /\.\d*[1-9]/.test(dt)) return null;
         v = Number(dt);
       }
     }
@@ -3387,6 +3398,38 @@
   /* Snapshot 60 (1463-1466): Flags nur als echtes true/1 - ein
      String 'false' ist nie aktiv/offen/aktuell/gekuerzt. */
   function flagTrue(v) { return v === true || v === 1; }
+  /* 129/8342+8343 Legacy-DB-Flags wie Backend: '1'/'true'/'yes'/
+     'ja'/'on'/'aktiv' gesetzt, '0'/'false'/'off' nie. Nur Admin/
+     Bot-Erkennung, Premium/Dating bleiben strikt true/1. */
+  function legacyAdminFlag(v) {
+    return v === true || v === 1 || (typeof v === 'string' &&
+      ['1','1.0','true','yes','ja','on','an','y','enabled','aktiv']
+        .indexOf(v.trim().toLowerCase()) !== -1);
+  }
+  function legacyBotFlag(v) {
+    if (v === true || (typeof v === 'number' && isFinite(v) && v > 0)) return true;
+    if (typeof v !== 'string') return false;
+    var t = v.trim().toLowerCase();
+    return ['true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t']
+        .indexOf(t) !== -1 ||
+      (/^[+]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t) && Number(t) > 0);
+  }
+  /* 129/8343 Bot nie verstecken: Legacy-Flag, Alias-Felder,
+     verschachtelte Person, reservierte Seed-Namen TestBot1..50/
+     FlivantoTestBot (Trenner/Vollbreite/Zero-Width egal). */
+  function isTestBotUser(u, depth) {
+    if (!u || typeof u !== 'object' || (depth || 0) > 3) return false;
+    if (['is_test_bot','test_bot','is_bot','host_is_test_bot',
+         'sender_is_test_bot','owner_is_test_bot','creator_is_test_bot']
+        .some(function (f) { return legacyBotFlag(u[f]); })) return true;
+    var nameKey = strVal(u.username).normalize('NFKC')
+      .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+      .toLowerCase().replace(/[._\-\s]+/g, '');
+    if (/^(testbot|flivantotestbot)\d*$/.test(nameKey)) return true;
+    return ['user','profile','sender','author','host','owner','creator',
+      'from','partner','other_user'].some(function (k) {
+        return isTestBotUser(u[k], (depth || 0) + 1); });
+  }
   /* Snapshot 95 (4953): Ablauf nur als echtes Zukunftsdatum oder
      ausdruecklich null/fehlend (unbefristet). 0/false/''/Zahl ist
      kein Lifetime-Beweis - sonst waere Premium/Inventar ewig aktiv. */
@@ -4363,14 +4406,18 @@
     var isOff = function (v) {
       return v === false || v === 0 || v === -1 ||
         (typeof v === 'string' &&
-         /^(false|0|off|aus|no|nein)$/i.test(v.trim()));
+         /^(false|0|0\.0|-1|off|aus|no|nein|disabled|inactive)$/i.test(v.trim()));
     };
-    var admOn = flagTrue(me && me.is_admin) ||
-      flagTrue(me && me.isAdmin);
-    var mainOn = flagTrue(me && me.is_main_admin) ||
-      flagTrue(me && me.isMainAdmin);
-    var admOff = isOff(me && me.is_admin) ||
-      isOff(me && me.isAdmin);
+    /* 129/8342 Legacy-Text-Flags = Admin-Beweis wie Backend;
+       Namens-Gate + Widerspruch fail-closed bleiben. */
+    var admOn = legacyAdminFlag(me && me.is_admin) ||
+      legacyAdminFlag(me && me.isAdmin);
+    var mainOn = legacyAdminFlag(me && me.is_main_admin) ||
+      legacyAdminFlag(me && me.isMainAdmin) ||
+      legacyAdminFlag(me && me.is_super_admin) ||
+      legacyAdminFlag(me && me.isSuperAdmin);
+    var admOff = isOff(me && me.is_admin) || isOff(me && me.isAdmin) ||
+      isOff(me && me.is_super_admin) || isOff(me && me.isSuperAdmin);
     /* is_main_admin=0 allein ist kein Aus (Admin ohne
        Haupt-Status); Haupt-An + Admin-Aus widerspricht. */
     if (mainOn && admOff && !admOn) return 'conflict';
@@ -4714,7 +4761,7 @@
   function isMainAdminMe() {
     var me = state.me || {};
     return mainNameKey(me.username) === 'mrflammenfurz' &&
-      (flagTrue(me.is_main_admin) || flagTrue(me.is_admin) || canAdmin(me));
+      (adminFlag(me) === true || canAdmin(me)); /* 129/8342 */
   }
   /* Gesamtwert centgenau ohne Float-Drift (Einheiten/10000=EUR). */
   function walletTotalEur(w) {
@@ -4998,7 +5045,20 @@
          verbindlich ist nur die Server-Antwort nach dem Tausch. */
       var got = exchangeGot(dir.value, n);
       if (!isFinite(got) || got > Number.MAX_SAFE_INTEGER) {
-        out.textContent = 'Betrag zu groß für einen Tausch in einem Schritt.';
+        out.textContent = 'Betrag zu groß für einen Tausch in einem Schritt – ' +
+          'bitte kleiner tauschen. Es wurde nichts getauscht, dein Stand bleibt unverändert.';
+        if (exBtn) exBtn.disabled = true;
+        return null;
+      }
+      /* 129/8341 Ziel-Overflow vorher sperren (Server: wallet_limit).
+         Keine Schutzgrenze: Quelle geht komplett bis 0. */
+      var dstHave = exchangeable(dir.value === 'coins_to_diamonds'
+        ? 'diamonds' : 'coins');
+      if (dstHave != null && dstHave + got > Number.MAX_SAFE_INTEGER) {
+        out.textContent = 'Guthaben-Limit in der Zielwährung: so viel passt ' +
+          'nicht mehr dazu – bitte kleiner tauschen. Es wurde nichts ' +
+          'getauscht, dein Stand bleibt unverändert (keine Schutzgrenze, ' +
+          'deine Quelle darf komplett bis 0 gehen).';
         if (exBtn) exBtn.disabled = true;
         return null;
       }
@@ -7309,7 +7369,7 @@
     return user || fallback || '';
   }
   function testBotBadge(u) {
-    return u && flagTrue(u.is_test_bot)
+    return isTestBotUser(u) /* 129/8343 */
       ? ' <span class="flv-bot-badge">🤖 Test-Bot</span>' : '';
   }
   /* 109/6357: Feld-Aliase sind dieselbe Meldung (eigene +
@@ -7383,7 +7443,7 @@
     o.app_version = vers.length && !vers.some(function (x) { return x !== vers[0]; }) ? vers[0] : '';
     var plats = [o.platform, o.device_platform, o.os].map(strVal).filter(function (x) { return x.trim(); });
     o.platform = plats.length && !plats.some(function (x) { return x !== plats[0]; }) ? plats[0] : '';
-    if (flagTrue(o.test_bot) || flagTrue(o.is_bot)) o.is_test_bot = true;
+    if (isTestBotUser(o)) o.is_test_bot = true; /* 129/8343 */
     return o;
   }
   function supportReportHtml(t, admin) {
@@ -7413,7 +7473,7 @@
         }).join('') + '</div>';
     }
     return '<div class="flv-support-ticket' +
-      (flagTrue(t.is_test_bot) ? ' bot' : '') +
+      (isTestBotUser(t) ? ' bot' : '') /* 129/8343 */ +
       '"><div class="flv-kv"><span>' +
       esc(supportCatLabel(t.category)) + /* 106/6055 */
       ' · <b>' + esc(Array.from(strVal(t.title) || 'Meldung')
@@ -7463,7 +7523,7 @@
         if (strVal(seen[k].username) !== strVal(t.username)) {
           seen[k].username = '';
         }
-        if (flagTrue(t.is_test_bot)) seen[k].is_test_bot = true; /* 124/7847 Bot nie verstecken */
+        if (isTestBotUser(t)) seen[k].is_test_bot = true; /* 124/7847 Bot nie verstecken */
         if (String(seen[k].created_at || '') !==
             String(t.created_at || '')) seen[k].created_at = null;
         if (strVal(seen[k].app_version) !==
@@ -7957,7 +8017,7 @@
         var bots = arrOf(wrapList(r, 'test_bots')); /* 5856 */
         if (!echoOk(r) || bots.length !== count ||
             bots.some(function (b) {
-              return !flagTrue(b.is_test_bot) ||
+              return !isTestBotUser(b) || /* 129/8343 Legacy-Seed-Echo */
                 !strVal(b.username) || !strVal(b.email) ||
                 !strVal(b.password) || /* 104/5846 kein leerer Erfolg */
                 !validId(b.bug_report_id);
@@ -8509,7 +8569,8 @@
        Sperre bleibt serverseitig (Sperre/Rang -> 403). */
     /* Snapshot 68 (2270): exakter Name sperrt auch ohne Flag -
        Panel sieht nur der Haupt-Admin selbst, nichts wird oeffentlich. */
-    var isMain = u.is_main_admin === true || u.is_main_admin === 1 ||
+    var isMain = legacyAdminFlag(u.is_main_admin) ||
+      legacyAdminFlag(u.is_super_admin) || /* 129/8342 */
       mainNameKey(u.username) === 'mrflammenfurz' ||
       (isSelf && isMainAdminMe()); /* nur im Admin-Bereich sichtbar */
     /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
@@ -10169,9 +10230,19 @@
       var id = validId(c.id) ? intVal(c.id)
         : validId(c.user_id) ? intVal(c.user_id) : null;
       var age = intVal(c.age);
-      if (!id || seen[id] || !strVal(c.username).trim() ||
-          (c.age !== undefined && c.age !== null &&
-           (age == null || age < 18 || age > 120))) return false;
+      /* 129/8343 Bot/ohne Alter 18-120/ohne Stadt/pausiert/
+         suspendiert/blockiert = keine Karte (Audit128-KI2 F11) */
+      var explicitOff = ['dating_visible','profile_created',
+        'show_city','has_location'].some(function (f) {
+          return f in c && c[f] != null && !flagTrue(c[f]) &&
+            !legacyBotFlag(c[f]); });
+      var ineligible = isTestBotUser(c) || explicitOff ||
+        legacyBotFlag(c.dating_suspended) || legacyBotFlag(c.suspended) ||
+        legacyBotFlag(c.is_banned) || legacyBotFlag(c.blocked) ||
+        legacyBotFlag(c.blocked_by_me) || legacyBotFlag(c.is_blocked);
+      if (!id || seen[id] || !strVal(c.username).trim() || ineligible ||
+          age == null || age < 18 || age > 120 ||
+          !datingCardCity(c)) return false;
       seen[id] = true; c.id = id; return true;
     });
   }
@@ -10179,21 +10250,28 @@
      Stadt nur ohne ausdrueckliches Aus und nie als Adresse/
      Koordinate, Entfernung nur grob gerundet, Alter 18-120. */
   function datingCardCity(c) {
-    if (!c || ('show_city' in c && !flagTrue(c.show_city))) return '';
+    if (!c || ('show_city' in c && c.show_city != null &&
+        !flagTrue(c.show_city) && !legacyBotFlag(c.show_city))) return ''; /* 129/8343 Legacy-'1' */
     return safeCityName(c.city); /* 3361: nie Adresse/Koordinate */
   }
   function datingCardDistance(c) {
     /* Snapshot 80 (3470): Entfernung wie Stadt nur ohne
        ausdrueckliches Aus - show_distance=false/0/'false'
        versteckt sie, auch wenn ein Wert mitgeliefert wird. */
-    if (!c || ('show_distance' in c && !flagTrue(c.show_distance))) {
+    if (!c || ('show_distance' in c && c.show_distance != null &&
+        !flagTrue(c.show_distance) && !legacyBotFlag(c.show_distance))) { /* 129/8343 */
       return '';
     }
-    var n = numVal(c.distance_km);
-    if (n == null && typeof c.distance_label === 'string') {
-      var m = c.distance_label.match(/(\d+(?:[.,]\d+)?)\s*km/i);
-      if (m) n = Number(m[1].replace(',', '.'));
+    /* 129/8343 grobes Server-Label unveraendert ('Weniger als
+       ca. 10 km'/'über 50 km' nicht zu 'ca. .. km' faelschen) */
+    if (typeof c.distance_label === 'string') {
+      var lab = c.distance_label.trim().replace(/\s+/g, ' ');
+      if (/^(weniger als\s+)?(ca\.?\s*)?\d{1,4}\s*km$/i.test(lab) ||
+          /^(unter|über|ueber)\s+(ca\.?\s*)?\d{1,4}\s*km$/i.test(lab)) {
+        return lab.replace(/^ueber/i, 'über');
+      }
     }
+    var n = numVal(c.distance_km);
     if (n == null || !isFinite(n) || n < 0) return '';
     if (n <= 5) return 'unter 5 km';
     if (n > 500) return 'über 500 km';
@@ -10512,14 +10590,17 @@
   function bindSwipeGesture(card, swipe) {
     if (!card) return;
     var startX = 0, startY = 0, dx = 0, dy = 0, dragging = false;
-    card.style.touchAction = 'none'; // 127: hoch = Super-Like
+    var dragId = null; /* 129/8344 ein Finger, Cancel != Entscheidung */
+    card.style.touchAction = 'pan-y'; /* 129/8344 Seite scrollt weiter */
     card.addEventListener('pointerdown', function (ev) {
+      if (dragging) return;
       if (ev.target.closest('button, a, input, select, textarea')) return;
-      dragging = true; dx = 0; dy = 0; startX = ev.clientX; startY = ev.clientY;
+      dragging = true; dragId = ev.pointerId;
+      dx = 0; dy = 0; startX = ev.clientX; startY = ev.clientY;
       try { card.setPointerCapture(ev.pointerId); } catch (e) {}
     });
     card.addEventListener('pointermove', function (ev) {
-      if (!dragging) return;
+      if (!dragging || ev.pointerId !== dragId) return;
       dx = ev.clientX - startX; dy = ev.clientY - startY;
       card.style.transform = 'translate(' + dx + 'px,' + Math.min(0, dy) + 'px) rotate(' +
         (dx / 18) + 'deg)';
@@ -10527,18 +10608,20 @@
       card.classList.toggle('swipe-no', dx < -40);
       card.classList.toggle('swipe-super', dy < -40 && Math.abs(dx) < 60);
     });
-    var end = function () {
-      if (!dragging) return;
-      dragging = false;
+    var end = function (ev, cancelled) {
+      if (!dragging || (ev && ev.pointerId !== dragId)) return;
+      if (!cancelled && ev) { dx = ev.clientX - startX; dy = ev.clientY - startY; }
+      dragging = false; dragId = null;
       card.classList.remove('swipe-like', 'swipe-no', 'swipe-super');
-      if (dy < -90 && Math.abs(dx) < 60) { card.style.transform = ''; swipe(true, true); }
-      else if (dx > 90) { card.style.transform = ''; swipe(true); }
-      else if (dx < -90) { card.style.transform = ''; swipe(false); }
-      else card.style.transform = '';
+      card.style.transform = '';
+      /* 129/8344 Achsen-Dominanz, Cancel entscheidet nie */
+      if (!cancelled && dy < -90 && Math.abs(dy) > Math.abs(dx)) swipe(true, true);
+      else if (!cancelled && dx > 90 && Math.abs(dx) > Math.abs(dy)) swipe(true);
+      else if (!cancelled && dx < -90 && Math.abs(dx) > Math.abs(dy)) swipe(false);
       dx = 0; dy = 0;
     };
-    card.addEventListener('pointerup', end);
-    card.addEventListener('pointercancel', end);
+    card.addEventListener('pointerup', function (ev) { end(ev, false); });
+    card.addEventListener('pointercancel', function (ev) { end(ev, true); });
   }
   function datingDiscover(el) {
     loading(el);
@@ -10613,6 +10696,10 @@
         }).catch(function (e) {
           if (e.status === 409) {
             toast('Deine Entscheidung zu diesem Profil steht schon.');
+            state.cardIdx++; renderCard(el); return;
+          }
+          if (e.status === 404) { /* 129/8344 veraltete Karte weg */
+            toast('Dieses Profil ist nicht mehr verfügbar.');
             state.cardIdx++; renderCard(el); return;
           }
           if (e.code === 'dating_profile_required' || e.code === 'dating_not_active' ||

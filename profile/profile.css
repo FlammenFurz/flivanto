@@ -852,3 +852,12 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-tabs button[hidden]{display:none!important}
 
 .flv-dcard.swipe-super{outline:3px solid #ffd60a}
+
+/* 129/8341+8344: Wallet-Riesenstand/Bot-Badge/Dating-Name
+   brechen um statt Layout-Overflow (320px). */
+.flv-kv{min-width:0}
+.flv-kv b{min-width:0;overflow-wrap:anywhere;text-align:right}
+.flv [data-wallet-val]{overflow-wrap:anywhere}
+.flv-bot-badge{white-space:nowrap}
+.flv-dcard .flv-name,.flv-dcard .flv-user{overflow-wrap:anywhere}
+.flv-dcard{touch-action:pan-y}
