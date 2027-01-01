@@ -1,4 +1,14 @@
-/* Snapshot 109 / KI5 (6341-6350) - Chat/Freunde/Dating/
+/* Snapshot 110 / KI5 (6441-6450) - Chat/Freunde/Dating/
+   Postfach: 6441 Voice-only Varianten Backend ehrlich,
+   6442 Einladen-X auch Cookie-anderer-Tab (Fokus/visibility
+   Recheck, Temp-Open endet), 6443 Dating nur eigenes echtes
+   Profil, 6444 Stadt fremd nur Swipe (Backend Feed/Profil
+   null), 6445 Koordinaten nie (grob 0,05/Bucket Bestand),
+   6446 Interner Fehler nie (Router jeder Status + hier
+   friendlyError normalisiert), 6447 Postfach-Badge Voice
+   mitgezaehlt, 6448 Freunde Voice Bestand, 6449 Raeume
+   Voice Bestand, 6450 Tests. Wallet unberuehrt.
+   Vorher Snapshot 109 / KI5 (6341-6350) - Chat/Freunde/Dating/
    Postfach: 6341 Raeume laden (Retry/Altstand, transienter
    Fehler loescht Admin-Recht nicht -> Aufnehmen nicht falsch
    grau, Interner Fehler/Gerade-nicht-moeglich nie sichtbar),
@@ -10,7 +20,7 @@
    6346 Support/Bug-Sheet echt erreichbar + eigene Meldungen,
    50 Test-Bots immer 🤖 (auch Profil-Merge), 6347 Dating nur
    eigenes Profil, Stadt/Distanz nur Swipe, 6348 Touch>=48/
-   Scroll (chat.css), 6349 ?v=105, 6350 Tests. Wallet unberuehrt.
+   Scroll (chat.css), 6349 ?v=106, 6350 Tests. Wallet unberuehrt.
    Vorher Snapshot 108 / KI5 (6241-6250) - Chat/Freunde/Dating/
    Postfach: 6241 Bots nie Dating (Karte/Likes/Swipe/Postfach-
    Match/eigenes Bot-Profil), 6242 grosse Trefferflaechen >=48
@@ -1346,6 +1356,7 @@
        zeigen – ehrliche eigene Meldung mit Retry-Hinweis unten. */
     if (status < 500 && typeof serverMsg === 'string' &&
         !TECHNICAL_ERROR_RE.test(serverMsg) && /* 106/6043 */
+        safeUserMessage(serverMsg) === serverMsg && /* 110/6446 gesperrt/Homoglyph */
         /[ äöüÄÖÜß]/.test(serverMsg) &&
         serverMsg.length <= 200 && !/[_<>{}\[\]]|:\/\//.test(serverMsg) &&
         /* Snapshot 66 (2056): Keine Koordinatenpaare, E-Mails oder
@@ -5542,7 +5553,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-105',
+        app_version: '2027.01.01-106',
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6476,6 +6487,19 @@
     friendInviteTempOpen = false;
     if (friendInviteStored()) friendInviteDismissed = true;
     syncFriendInviteVisibility();
+  });
+  /* 110/6442: Wegklicken per Cookie in anderem Tab loest kein
+     storage-Event aus - bei Rueckkehr (Fokus/sichtbar) Stand
+     frisch pruefen, Temp-Open endet, Kasten bleibt weg. */
+  function friendInviteRecheck() {
+    if (!friendInviteStored()) return;
+    friendInviteDismissed = true;
+    friendInviteTempOpen = false;
+    syncFriendInviteVisibility();
+  }
+  window.addEventListener('focus', friendInviteRecheck);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) friendInviteRecheck();
   });
 
   /* ================= Freunde ================= */
@@ -10477,6 +10501,23 @@
     });
     syncVoiceUi();
   }
+  /* 110/6472: Mikro-Fehler ehrlich unterscheiden statt
+     pauschal 'abgelehnt oder nicht verfuegbar'. */
+  function micErrorText110(err, suffix) {
+    var name = err && err.name;
+    var base = name === 'NotAllowedError' || name === 'SecurityError'
+      ? 'Mikrofon wurde nicht erlaubt. Bitte in der App erlauben und erneut tippen.'
+      : name === 'NotFoundError' || name === 'DevicesNotFoundError'
+      ? 'Kein Mikrofon gefunden.'
+      : name === 'NotReadableError' || name === 'TrackStartError'
+      ? 'Mikrofon ist gerade belegt. Andere App schließen und erneut tippen.'
+      : name === 'OverconstrainedError'
+      ? 'Diese Mikrofon-Einstellung geht auf dem Gerät nicht.'
+      : name === 'AbortError'
+      ? 'Mikrofon-Start wurde abgebrochen. Bitte erneut tippen.'
+      : 'Mikrofon ist nicht verfügbar.';
+    return base + ' Es wurde nichts aufgenommen. ' + suffix;
+  }
   function startVoiceRecording(kind) {
     if (state.voicePending || state.voiceRecorder ||
         state.busy['voice-send']) return; /* 4445/5041 */
@@ -10550,6 +10591,10 @@
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
         typeof MediaRecorder === 'undefined') {
+      if (window.isSecureContext === false) { /* 110/6472 */
+        toast('Sprachnachricht geht nur über eine sichere Verbindung (https). Es wurde nichts aufgenommen.');
+        return;
+      }
       toast(kind === 'room'
         ? 'Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. In Chaträumen geht nur Sprachnachricht – Text ist deaktiviert.'
         : kind === 'friend'
@@ -10694,14 +10739,14 @@
         };
         tick();
         state.voiceTimerInt = setInterval(tick, 250);
-      }, function () {
+      }, function (err) { /* 110/6472 ehrlich je Fehlerart */
         if (gen !== state.voiceGen) return;
         state.voicePending = false; state.voicePendingKind = null; syncVoiceUi();
-        toast(kind === 'room'
-          ? 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Chatraum nichts – Text ist deaktiviert.'
+        toast(micErrorText110(err, kind === 'room'
+          ? 'Ohne Sprachnachricht geht im Chatraum nichts – Text ist deaktiviert.'
           : kind === 'friend'
-          ? 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht mit Freunden nichts – Text ist deaktiviert.'
-          : 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
+          ? 'Ohne Sprachnachricht geht mit Freunden nichts – Text ist deaktiviert.'
+          : 'Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.'));
       });
   }
   function blobToBase64(blob) {
