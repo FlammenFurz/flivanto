@@ -1,4 +1,4 @@
-/* Flivanto - Flivo Assistent (Snapshot 132, KI9 (8681-8690))
+/* Flivanto - Flivo Assistent (Snapshot 133, KI9 (8781-8790))
    Ehrliche lokale Logik, kein externes KI-Modell.
    Kern nur: Dating, Chat, Live, Spiele, Profil, Wallet,
    Geschenke, Support, Admin, News. Feed/Beitraege/
@@ -44,7 +44,7 @@
   var HELP = [
     { id: 'core', keys: ['beitrag', 'beitraege', 'beiträge', 'highlight', 'feed', 'entdecken', 'create', 'video hochladen', 'eigenes video', 'videochat', 'social login', 'google anmelden', 'apple anmelden', 'facebook anmelden', 'tiktok anmelden', 'youtube', 'vorlage', 'vorlagen', 'textchat'],
       title: 'Kern-Bereiche',
-      text: 'Das gibt es in Flivanto nicht mehr – Beiträge/Highlights, Feed, Create-Menü, extra Videochat, Social-Login, eigene Videos, YouTube, Vorlagen und Textchat außerhalb von Live/Spielen sind entfernt. Kern bleibt: Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Anmelden geht nur mit E-Mail oder Benutzername; Chat/Dating nur per Sprachnachricht, in Live und Spielen geht Text oder Voice.' },
+      text: 'Das gibt es in Flivanto nicht mehr – Beiträge/Highlights, Feed, Create-Menü, extra Videochat, Social-Login, eigene Videos, YouTube, Vorlagen und Textchat außerhalb von Live/Spielen sind entfernt. Kern bleibt: Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Anmelden geht nur mit E-Mail oder Benutzername; Im Chat und Dating-Match geht Schreiben und Sprachnachricht, in Live und Spielen Text oder Voice.' },
     { id: 'news', keys: ['news', 'neuigkeiten', 'was ist neu', 'updates'],
       title: 'News',
       text: 'Die News stehen im News-Bereich der App – dort steht, was sich in Flivanto geändert hat (was entfernt, hinzugefügt oder repariert wurde).' },
@@ -59,7 +59,7 @@
       text: 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.' }, /* 118/7258 + 122/7649 */
     { id: 'dating', keys: ['dating', 'match', 'flirt', 'kennenlernen', 'partner'],
       title: 'Dating',
-      text: 'Dating ist nur für Erwachsene (18+) und funktioniert erst, wenn du selbst ein Dating-Profil erstellt und deine Stadt nur im Dating zeigst – im Profil steht nie ein Standort und genaue Koordinaten werden nie gezeigt. Nach einem Match geht es nur per Sprachnachricht – Text gibt es im Dating nicht. Ohne eigenes Dating-Profil ist Dating unsichtbar – auch oben in der Navigation.' },
+      text: 'Dating ist nur für Erwachsene (18+) und funktioniert erst, wenn du selbst ein Dating-Profil erstellt und deine Stadt nur im Dating zeigst – im Profil steht nie ein Standort und genaue Koordinaten werden nie gezeigt. Nach einem Match geht Text und Sprachnachricht. Ohne eigenes Dating-Profil ist Dating unsichtbar – auch oben in der Navigation.' },
     { id: 'settings', keys: ['einstellung', 'passwort aendern', 'passwort ändern', 'sichtbarkeit', 'blockiert', 'abo', 'mitgliedschaft', 'sitzung', 'geraet', 'gerät', 'daten export', 'konto loeschen', 'konto löschen', 'deaktivieren', 'abmelden', 'verwarnung', 'einspruch'],
       title: 'Einstellungen & Konto',
       text: 'Im Profil unter „Einstellungen“ stellst du die Sichtbarkeit deines Kontos und die Stadt-Anzeige nur fürs Dating ein/aus (nie im Profil steht ein Standort), siehst Konto-Status und Verwarnungen (mit Einspruch), Blockierte (mit Suche und Entblocken), Abos/Mitgliedschaften und angemeldete Geräte (einzeln oder alle anderen auf einmal abmelden), änderst dein Passwort, exportierst deine Daten und meldest dich ab. Konto deaktivieren/löschen geht dort nur mit Passwort und Bestätigungswort (DEAKTIVIEREN bzw. LÖSCHEN).' },

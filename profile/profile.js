@@ -2417,6 +2417,12 @@
         adminState.adjustKeys = {}; adminState.mainIds = {};
         adminState.busyIds = {}; adminState.overviewSeq++;
         txKind = ''; editDraftRestore = null; editInitial = null;
+        /* 133/8785: Dating-Stand/Tab des vorigen Kontos nie
+           fuer das neue Konto zeigen (sonst Dating sichtbar
+           ohne eigenes Dating-Profil). */
+        state.dating = null; state.chat = null; stopChatPoll();
+        state.loaded.dating = false; state.loaded.inbox = false;
+        var dt133 = $('#flv-dating-tab'); if (dt133) dt133.hidden = true;
       }
       /* Gesund = api() hat aufgeloest (HTTP ok, kein ok:false/
          Widerspruch) und ein Profil-Objekt ist da - ein
@@ -2571,9 +2577,7 @@
             : '📷 Profilbild einrichten') +
           '</button></div>' +
           (!(avatarUrlOf(pv) || avatarUrlOf(me))
-            ? '<p class="flv-note flv-hint">👋 Noch kein Profilbild – ' +
-              'mit Bild erkennen dich andere in Live, Chat und Dating ' +
-              'sofort. Einrichten dauert eine Minute.</p>' : '') +
+            ? '<p class="flv-note flv-hint">👋 Noch kein Profilbild.</p>' : '') +
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
           ((state.dating && flagTrue(state.dating.profile_created)) || flagTrue(pv.dating_profile_created) ? 'Dating öffnen' : 'Dating-Profil erstellen') +
           '</button></div>' +
@@ -2585,8 +2589,8 @@
           '<p class="flv-note">' +
           (!p ? '⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt. <button type="button" class="flv-btn sm alt" data-profile-retry>Erneut versuchen</button>'
             : flagTrue(pv.dating_profile_created)
-            ? '💘 Dating-Profil vorhanden – ob Dating an ist, siehst du im Dating-Bereich.'
-            : '💘 Noch kein Dating-Profil. Dating geht nur mit eigenem Profil und Stadt nur im Dating (nie im Profil).') +
+            ? '💘 Dating-Profil da.'
+            : '💘 Kein Dating-Profil – Dating unsichtbar.') +
           '</p>' +
           (strength ? '<div class="flv-strength"><div class="flv-strength-head">' +
             '<span>Profil-Stärke</span><b>' + strength.pct + ' %</b></div>' +
@@ -2905,10 +2909,7 @@
       '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(strVal(p.interests)) + '">' +
       '<label class="flv-label">🔗 Links <span class="flv-count" ' +
       'id="flv-links-count"></span></label>' +
-      '<p class="flv-note">Max. 5 Links, nur https://-Adressen ' +
-      '(Domain ohne https:// geht auch, wird ergänzt). Sie stehen ' +
-      'in deinem Profil und öffnen in einem neuen Tab. ' +
-      'Video-Plattform-Links sind nicht möglich.</p>' +
+      '<p class="flv-note">Max. 5, nur https, neuer Tab.</p>' +
       '<div id="flv-link-rows">' +
       (curLinks.length ? curLinks.map(linkRowHtml).join('') : linkRowHtml(null)) +
       '</div>' +
@@ -2923,7 +2924,7 @@
       '<label class="flv-check"><input type="checkbox" id="flv-f-distance"' +
       (optInFlag([p, me], 'show_distance') ? ' checked' : '') +
       '> Grobe Entfernung anderen zeigen (sonst versteckt)</label>' +
-      '<p class="flv-note">Benutzername und Geburtstag sind fest und können nicht geändert werden. Standort steht nie im Profil.</p>' +
+      '<p class="flv-note">Benutzername/Geburtstag fest. Standort nie im Profil.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-f-save">Speichern</button>' +
       '<button class="flv-btn alt" id="flv-f-cancel">Abbrechen</button></div>'));
     /* Snapshot 83 (3770): Editor neu geoeffnet ersetzt den
@@ -3145,7 +3146,7 @@
       $('#flv-f-city').checked = !!opts.draft.city;
       $('#flv-f-distance').checked = !!opts.draft.distance;
       rowsBox.innerHTML = opts.draft.links && opts.draft.links.length
-        ? opts.draft.links.map(linkRowHtml).join('') : linkRowHtml(null);
+        ? opts.draft.links.slice(0, 5).map(linkRowHtml).join('') : linkRowHtml(null); /* 133/8781 max 5 */
       syncLinkTools();
       ['flv-f-name', 'flv-f-bio', 'flv-f-interests'].forEach(function (id) {
         var f = document.getElementById(id);
@@ -4494,7 +4495,21 @@
     if (roleList(me).some(function (x) {
       var rr = normRole(x);
       return rr === 'admin' || rr === 'superadmin';
-    })) return true;
+    })) {
+      /* 133/8786: roles-Admin + ausdrueckliches Aus
+         (is_admin/can_admin/capabilities) = Widerspruch,
+         Panel zu wie beim Rang-Weg (fail-closed). */
+      if (adminFlag(me) === false ||
+          adminFlag(me) === 'conflict') return false;
+      var canF133 = adminField(me, ['can_admin', 'canAdmin']);
+      var capF133 = me.capabilities &&
+        typeof me.capabilities === 'object'
+        ? adminField(me.capabilities,
+            ['admin_panel', 'adminPanel']) : undefined;
+      if (canF133 === false || canF133 === 0 ||
+          capF133 === false || capF133 === 0) return false;
+      return true;
+    }
     /* Snapshot 86 (4047): ausdrueckliche Nicht-Admin-Rangliste
        (user/moderator) schlaegt ein widersprechendes
        can_admin-Flag - wie ein bekannter Rang oben. Nur
@@ -4558,6 +4573,13 @@
     }
     if ((r === 'admin' || r === 'superadmin') &&
         adminFlag(me) === false) return false;
+    /* 133/8786: roles-Admin + is_admin aus = Widerspruch,
+       auch kein Schalter (wie Rang-Weg). */
+    if (roleList(me).some(function (x) {
+          var c133 = normRole(x);
+          return c133 === 'admin' || c133 === 'superadmin'; }) &&
+        (adminFlag(me) === false ||
+         adminFlag(me) === 'conflict')) return false;
     return r === 'admin' || r === 'superadmin' ||
       adminFlag(me) === true || /* 125/7945 Schalter erreichbar */
       /* 5060: roles-Admin (canAdmin-Weg) braucht den Schalter
@@ -4592,17 +4614,15 @@
       '<label class="flv-check"><input type="checkbox" id="flv-admin-mode-toggle" role="switch" ' +
       'aria-checked="' + on + '"' + (on ? ' checked' : '') + '> Admin-Modus ' +
       '<strong id="flv-admin-mode-state">' + (on ? 'AN' : 'AUS') + '</strong></label>' +
-      '<p class="flv-note">Nur für dich, MrFlammenfurz. AUS versteckt den Admin-Bereich ' +
-      'und sperrt Admin-Aktionen – du bist dann normaler Nutzer. Dein Guthaben ' +
-      'bleibt unverändert, und du kannst hier jederzeit wieder einschalten.</p></div>';
+      '<p class="flv-note">Nur für dich. AUS = normaler Nutzer, ' +
+      'Guthaben bleibt. Jederzeit wieder an.</p></div>';
   }
   /* 107/6156: eine Support-Karte fuer Profil + Fehleransicht. */
   function supportCardHtml() {
     return '<div class="flv-card" id="flv-support-card">' +
       '<h2>🛟 Support &amp; Bug-Reports</h2>' +
-      '<p class="flv-note">Fehler oder Problem? Schreib eine Meldung – ' +
-      'sie landet im Support und du siehst hier ihren Status. ' +
-      'Test-Bots sind als 🤖 Test-Bot gekennzeichnet.</p>' +
+      '<p class="flv-note">Meldung schreiben, Status hier sehen. ' +
+      '🤖 = Test-Bot.</p>' +
       '<details class="flv-acc" id="flv-support-acc">' +
       '<summary>🐞 Fehler melden / Support</summary>' +
       '<div class="flv-acc-body"><p class="flv-note">Lädt …</p>' +
@@ -4707,8 +4727,8 @@
       '<button class="flv-btn alt" id="flv-logout-all-btn">🚪 Überall abmelden</button></div>' +
       '<details class="flv-acc danger" id="flv-danger-acc"><summary>⚠️ Konto deaktivieren / löschen</summary>' +
       '<div class="flv-acc-body">' +
-      '<p class="flv-note">Deaktivieren versteckt dein Profil und beendet Matches/Chats. ' +
-      'Löschen entfernt Konto und Daten endgültig. Beides braucht dein Passwort.</p>' +
+      '<p class="flv-note">Beides braucht dein Passwort. ' +
+      'Löschen ist endgültig.</p>' +
       '<label class="flv-label" for="flv-danger-pw">Passwort</label>' +
       '<input class="flv-input" type="password" id="flv-danger-pw" autocomplete="current-password">' +
       '<label class="flv-label" for="flv-danger-confirm">Zum Deaktivieren DEAKTIVIEREN, zum Löschen LÖSCHEN eingeben</label>' +
@@ -4727,21 +4747,12 @@
          APK nur auf flivanto.pages.dev, iOS Safari Home,
          keine eigene Domain, Mail kann im Spam landen. */
       '<div class="flv-card" id="flv-app-card"><h2>📲 App &amp; Adresse</h2>' +
-      '<p class="flv-note">Die echte Flivanto-Adresse ist ' +
-      '<b>flivanto.pages.dev</b> – eine eigene Domain gibt es noch ' +
-      'nicht. Nur genau diese Adresse ist echt: Adressen wie ' +
-      'flivanto.de, flivanto.com, flivanto.app, flivanto-de.com ' +
-      'oder flivanto.pages.dev mit Anhang dahinter gehören ' +
-      'nicht zu Flivanto: dort nie dein Passwort eingeben.</p>' +
-      '<p class="flv-note">Android-App (APK) nur direkt hier ' +
-      'herunterladen, nie von anderen Seiten oder aus Chats ' +
-      '(Schadsoftware-Gefahr). iPhone/iOS: flivanto.pages.dev in ' +
-      'Safari öffnen, Teilen → „Zum Home-Bildschirm“ – eine ' +
-      'App im App Store oder Play Store gibt es noch nicht.</p>' + /* 126/8050 */
-      '<p class="flv-note">📧 Die Bestätigungs- und ' +
-      'Passwort-E-Mail kann im Spam-/Junk-Ordner landen – ' +
-      'bitte auch dort prüfen, bevor du dich erneut ' +
-      'registrierst.</p>' +
+      '<p class="flv-note">Echt nur <b>flivanto.pages.dev</b> ' +
+      '(keine eigene Domain). Dort nie Passwort auf ' +
+      'ähnlichen Adressen eingeben.</p>' +
+      '<p class="flv-note">Android: APK nur hier. iOS: Safari ' +
+      '→ Teilen → „Zum Home-Bildschirm“. Kein Store.</p>' +
+      '<p class="flv-note">📧 Mail kann im Spam landen.</p>' +
       /* 117/7158: APK-Knopf wie Feed/Create auf iPhone/iPad
          (auch iPadOS Desktop-Kennung + Touch) weg, iOS-
          Safari-Hinweis oben bleibt. */
@@ -4763,8 +4774,7 @@
       adminModeSwitchHtml(me) +
       (canAdmin(me)
         ? '<div class="flv-card" id="flv-admin-card"><h2>🛡️ Admin</h2>' +
-          '<p class="flv-note">Nur für dich sichtbar – öffentlich ist kein Rang erkennbar. ' +
-          'Für den Haupt-Admin sind Sperre und Rangwechsel durch andere gesperrt.</p>' +
+          '<p class="flv-note">Nur für dich – öffentlich kein Rang.</p>' +
           '<div id="flv-admin-overview"><p class="flv-note">Lädt …</p></div>' +
           '<details class="flv-acc" id="flv-admin-users-acc"><summary>👥 Nutzer verwalten</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
@@ -4911,6 +4921,7 @@
     return parseAmountInput(raw, false);
   }
   function renderWallet(w, opts) {
+    var walletOwner133 = ownKey(); /* 133/8783 Konto-Bindung */
     if (!w || typeof w !== 'object') w = {};
     /* 132/8682: Alias-Widerspruch (coins:100 neben
        coins_balance:0) ist unbekannt - normWallet liess
@@ -4989,30 +5000,21 @@
         'data-wallet-val="diamonds"') +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur),
         'data-wallet-val="total"') +
-      '<p class="flv-note">Alles benutzbar: tauschen ' +
-      '(Max = voller Stand), im Shop und für Premium kaufen ' +
-      'und im Live Geschenke senden. Dein Stand darf dabei ' +
-      '0 werden – kein Schutz, kein Mindestguthaben.</p>' +
+      '<p class="flv-note">Alles benutzbar bis 0 – kein ' +
+      'Schutz, kein Mindestguthaben. Max = voller Stand.</p>' +
       /* 114/6858: kein manuelles Neuladen noetig, Zahlen
          kommen quasi live in place; Retry nur bei Fehler. */
-      '<p class="flv-note">Guthaben aktualisiert sich ' +
-      'automatisch und sanft im Hintergrund.</p>' +
+      '<p class="flv-note">Stand aktualisiert sich automatisch.</p>' +
       (staleNote
         ? '<div class="flv-row"><button type="button" ' +
           'class="flv-btn alt" id="flv-wallet-refresh">' +
           '🔄 Guthaben erneut laden</button></div>' : '') +
-      '<p class="flv-note">Angezeigt wird nur der echte Serverstand – ' +
-      'nichts wird lokal geschätzt oder optimistisch abgezogen.</p>' +
+      '<p class="flv-note">Nur echter Serverstand.</p>' +
       (staleNote
         ? '<p class="flv-note">⚠️ ' + esc(staleNote) +
           ' Letzter bestätigter Stand bleibt stehen.</p>' : '') +
-      '<p class="flv-note">' + (flagTrue(w.real_money_topup_enabled)
-        ? 'Echtgeld-Kauf ist in dieser Ansicht nicht verfügbar – ' +
-          'hier wird nichts abgebucht.'
-        : 'Echtgeld-Aufladung ist noch nicht aktiviert – ' +
-          'es wird nichts abgebucht.') +
-        ' Kaufen geht mit Coins/Diamanten im Shop unten, ' +
-        'Geschenke gibt es nur im Live.</p>' +
+      '<p class="flv-note">Echtgeld aus – nichts wird ' +
+      'abgebucht. Shop: Coins/Diamanten. Geschenke nur Live.</p>' +
       '<h3>🔁 Coins ⇄ Diamanten tauschen</h3>' +
       '<label class="flv-label" for="flv-ex-dir">Richtung</label>' +
       '<select class="flv-select" id="flv-ex-dir">' +
@@ -5178,6 +5180,12 @@
       }
       if (walletState.exchanging) { /* 106/6053: kein Doppel-Tausch */
         return toast('Bitte kurz warten – ein Tausch läuft gerade.');
+      }
+      /* 133/8783: Konto-Wechsel seit Anzeige - nie fuer das
+         neue Konto mit altem Stand tauschen (bis 0 ehrlich
+         nur fuer das angezeigte Konto). */
+      if (!walletOwner133 || ownKey() !== walletOwner133) {
+        return toast('Konto gewechselt – bitte Wallet neu laden. Es wurde nichts getauscht.');
       }
       var n = parseExchangeAmount(amt.value, dir.value), got = preview(true); /* 5552 */
       if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
@@ -7667,13 +7675,8 @@
       '<div class="flv-row"><button type="button" ' +
       'class="flv-btn" id="flv-support-send">' +
       '🐞 Meldung senden</button></div>' +
-      '<p class="flv-note">Deine Meldung landet im Support ' +
-      'und du siehst hier ihren Status (offen / wird ' +
-      'geprüft / behoben / geschlossen). Test-Bots, die die ' +
-      'Funktion prüfen, sind als 🤖 Test-Bot gekennzeichnet ' +
-      '– kein Bot tut so, als wäre er ein Mensch. Bitte ' +
-      'keine Passwörter oder genaue Adresse in die Meldung ' +
-      'schreiben.</p>' +
+      '<p class="flv-note">Status unten. Keine Passwörter/Adresse. ' +
+      '🤖 = Test-Bot.</p>' +
       '<h3>Deine Meldungen</h3><div id="flv-support-list">' +
       '<p class="flv-note">Lädt …</p></div>';
     var cat = body.querySelector('#flv-support-cat');
@@ -7779,6 +7782,11 @@
     var supportSending = false; /* 114/6856 kein Doppel-Send */
     send.addEventListener('click', function () {
       if (supportSending) return;
+      /* 133/8784: Entwurf des vorigen Kontos nie unter dem
+         neuen Konto senden. */
+      if (!supportOwner || ownKey() !== supportOwner) {
+        return toast('Konto gewechselt – bitte Support neu laden. Es wurde nichts gesendet.');
+      }
       var t = title.value.trim(), d = desc.value.trim();
       if (t.length < 3) {
         return toast(
@@ -7816,13 +7824,26 @@
         }
       } catch (e) {}
       send.disabled = true; supportSending = true;
+      /* 133/8784: Idempotenz-Key nur fuer DIESEN Versuch:
+         Retry nach verlorener Antwort nutzt denselben
+         Pending-Key (kein Doppel), nach Erfolg wird er
+         geloescht - dieselbe Meldung spaeter (nach 60 s)
+         ist dann eine neue Meldung statt ewig duplicate
+         mit falschem 'gesendet'. */
+      var pendKey133 = 'flv-support-pending:' + supportOwner +
+        ':' + (spamHash >>> 0).toString(16) + '-' +
+        (spamHash2 >>> 0).toString(16);
+      var idem133 = '';
+      try { idem133 = sessionStorage.getItem(pendKey133) || ''; }
+      catch (e) {}
+      if (!idem133) {
+        idem133 = idemKey('support133');
+        try { sessionStorage.setItem(pendKey133, idem133); }
+        catch (e) {}
+      }
       var payload = { category: cat.value, title: t,
         description: d, platform: supportPlatform(),
-        /* 130/8468: Retry derselben Meldung = duplicate,
-           keine zweite Meldung (Backend-Idempotenz). */
-        idempotency_key: 'support130-' +
-          (spamHash >>> 0).toString(16) + '-' +
-          (spamHash2 >>> 0).toString(16) };
+        idempotency_key: idem133 };
       var ver = supportAppVersion();
       if (ver) payload.app_version = ver;
       api('/support/bug-reports', { method: 'POST',
@@ -7846,6 +7867,7 @@
             'bestätigt – dein Text bleibt stehen.');
         }
         try {
+          sessionStorage.removeItem(pendKey133); /* 133/8784 */
           if (draftKey) sessionStorage.removeItem(draftKey);
           if (spamKey) sessionStorage.setItem(spamKey,
             JSON.stringify(
@@ -7880,15 +7902,23 @@
     if (!canAdmin(state.me)) return;
     var seq = accSeq(body);
     body.innerHTML =
+      /* 133 Zusatz: 50 Test-Dating-Profile nur Hauptadmin/
+         Beta, normale nie, klar TEST, keine echten Fotos,
+         loeschbar/Support. Backend-Seed/Loeschen dafuer
+         existiert noch nicht (nur /admin/test-bots/seed) -
+         ehrlich offen statt totem Knopf, siehe Audit. */
+      '<h3>🧪 Test-Dating (nur Haupt-Admin)</h3>' +
+      '<p class="flv-note">🤖 50 TEST-Profile, keine echten ' +
+      'Fotos. Normale Nutzer sehen sie nie.</p>' +
+      '<div class="flv-row">' +
+      '<button type="button" class="flv-btn" ' +
+      'id="flv-datingtest-seed">50 TEST-Profile anlegen</button>' +
+      '<button type="button" class="flv-btn" ' +
+      'id="flv-datingtest-delete">TEST-Profile löschen</button>' +
+      '</div><div id="flv-datingtest-result"></div>' +
       '<h3>🤖 Test-Bots</h3>' +
-      '<p class="flv-note">Test-Bots sind ausgedachte ' +
-      'Test-Konten (E-Mail auf .invalid, bestätigt), klar ' +
-      'als 🤖 Test-Bot erkennbar. Jeder Bot schreibt seine ' +
-      'Meldung in diese Support-Liste, damit du die ' +
-      'Funktion prüfen kannst. Erneutes Anlegen erzeugt ' +
-      'jedes Mal neue Zufallspasswörter (nur einmal hier ' +
-      'gezeigt, alte Sitzungen der Bots enden) und legt ' +
-      'keine doppelte Bot-Meldung an.</p>' + /* 120/7467 */
+      '<p class="flv-note">🤖 Test-Konten, klar erkennbar. ' +
+      'Jeder schreibt eine Support-Meldung.</p>' +
       '<label class="flv-label" for="flv-testbot-count">' +
       'Anzahl Test-Bots (1–50)</label>' + /* 5856: Backend 104 max 50 */
       '<div class="flv-row">' +
@@ -7913,6 +7943,125 @@
       }).join('') + '</select>' +
       '<div id="flv-admin-support-list">' +
       '<p class="flv-note">Lädt …</p></div>';
+    /* 133 Integrator: TEST-Dating Swipe/Match/Chat/Call */
+    var dtBox = body.querySelector('#flv-datingtest-result');
+    var dtLoad = function () {
+      if (!canAdmin(state.me) || !dtBox) return;
+      apiRetry('/admin/dating-test/profiles?only_unswiped=1', 1)
+      .then(function (r) {
+        if (accStale(body, seq) || !canAdmin(state.me)) return;
+        var list = (r && r.profiles) || [];
+        if (!list.length) {
+          dtBox.innerHTML = '<p class="flv-note">Keine ' +
+            'TEST-Profile offen. Anlegen oder Undo.</p>' +
+            '<button type="button" class="flv-btn" ' +
+            'id="flv-dt-undo">↩️ Undo</button>';
+        } else {
+          var pr = list[0];
+          dtBox.innerHTML =
+            '<p><strong>' + esc(pr.display_name || '🤖 TEST') +
+            '</strong>, ' + esc(pr.age) + ' · ' +
+            esc(pr.city || 'Test-Stadt') + ' · ' +
+            esc(pr.distance_km) + ' km</p>' +
+            '<p class="flv-note">' + esc(pr.bio || '') + '</p>' +
+            '<div class="flv-row">' +
+            '<button type="button" class="flv-btn" data-dt="left">✕ Nein</button>' +
+            '<button type="button" class="flv-btn" data-dt="up">⭐ Super</button>' +
+            '<button type="button" class="flv-btn" data-dt="right">❤️ Ja</button>' +
+            '<button type="button" class="flv-btn" id="flv-dt-undo">↩️</button></div>' +
+            '<div id="flv-dt-match"></div>';
+          dtBox.querySelectorAll('[data-dt]').forEach(
+            function (b) {
+              b.addEventListener('click', function () {
+                api('/admin/dating-test/swipe', { method: 'POST',
+                  body: { profile_id: pr.id,
+                    direction: b.getAttribute('data-dt') } })
+                .then(function (res) {
+                  if (res && res.matched && res.match_id) {
+                    dtMatch(res.match_id);
+                  } else dtLoad();
+                }).catch(function (e) {
+                  toast(e.message || '⚠️ Geht gerade nicht.');
+                });
+              });
+            });
+        }
+        var ub = dtBox.querySelector('#flv-dt-undo');
+        if (ub) ub.addEventListener('click', function () {
+          api('/admin/dating-test/undo', { method: 'POST',
+            body: {} }).then(dtLoad).catch(function (e) {
+            toast(e.message || 'Nichts rückgängig.');
+          });
+        });
+      }).catch(function () { /* noch nicht geseedet */ });
+    };
+    var dtMatch = function (matchId) {
+      var box = dtBox.querySelector('#flv-dt-match') || dtBox;
+      box.innerHTML = '<p>🤖 TEST Match!</p>' +
+        '<div class="flv-row">' +
+        '<input class="flv-input" id="flv-dt-text" ' +
+        'placeholder="Nachricht schreiben">' +
+        '<button type="button" class="flv-btn" ' +
+        'id="flv-dt-send">Senden</button>' +
+        '<button type="button" class="flv-btn" ' +
+        'id="flv-dt-call">📞 Test-Call</button>' +
+        '<button type="button" class="flv-btn" ' +
+        'id="flv-dt-next">Weiter</button></div>' +
+        '<div id="flv-dt-chat"></div>';
+      box.querySelector('#flv-dt-next')
+        .addEventListener('click', dtLoad);
+      box.querySelector('#flv-dt-send')
+        .addEventListener('click', function () {
+          var t = box.querySelector('#flv-dt-text').value.trim();
+          if (!t) return;
+          api('/admin/dating-test/matches/' + matchId + '/chat',
+            { method: 'POST', body: { text: t } })
+          .then(function () {
+            box.querySelector('#flv-dt-chat').textContent =
+              'Du: ' + t + ' · 🤖 TEST Antwort erhalten.';
+          }).catch(function (e) { toast(e.message); });
+        });
+      box.querySelector('#flv-dt-call')
+        .addEventListener('click', function () {
+          api('/admin/dating-test/matches/' + matchId +
+            '/call/signal', { method: 'POST', body: {
+              kind: 'ring', call_id: 'test' + Date.now(),
+              media: 'audio' } })
+          .then(function () {
+            toast('📞 🤖 TEST nimmt an (simuliert).');
+          }).catch(function (e) { toast(e.message); });
+        });
+    };
+    dtLoad();
+    /* 133 Integrator: Test-Dating Seed/Loeschen verdrahtet */
+    ['seed','delete'].forEach(function (act) {
+      var btn = body.querySelector('#flv-datingtest-' + act);
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        if (!canAdmin(state.me)) return;
+        if (act === 'delete' && !confirm(
+          'Alle TEST-Dating-Profile löschen?')) return;
+        btn.disabled = true;
+        api('/admin/dating-test/' + act, { method: 'POST',
+          body: {} }).then(function (r) {
+          if (accStale(body, seq) || !canAdmin(state.me)) return;
+          var n = r && (r.count != null ? r.count :
+            (r.profiles && r.profiles.length));
+          body.querySelector('#flv-datingtest-result')
+            .textContent = act === 'seed'
+              ? '✅ ' + (n != null ? n : 50) +
+                ' TEST-Profile bereit.'
+              : '✅ TEST-Profile gelöscht.';
+          btn.disabled = false;
+          if (act === 'seed') dtLoad();
+        }).catch(function (e) {
+          if (accStale(body, seq)) return;
+          btn.disabled = false;
+          toast(e && e.message ? e.message :
+            '⚠️ Geht gerade nicht.');
+        });
+      });
+    });
     var filter = body.querySelector(
       '#flv-admin-support-filter');
     var listSeq = 0; /* 104/5848: Filter-Race */
@@ -9520,9 +9669,7 @@
     } catch (e) {}
     return '<div class="flv-card" id="flv-invite-card">' +
       '<b>👥 Freunde einladen</b>' +
-      '<p class="flv-note">Lade Freunde zu Flivanto ein: ' +
-      'flivanto.pages.dev – eine eigene Domain gibt es noch ' +
-      'nicht, nur diese Adresse ist echt.</p>' +
+      '<p class="flv-note">Nur flivanto.pages.dev ist echt.</p>' +
       '<div class="flv-row">' +
       '<button type="button" class="flv-btn sm" ' +
       'id="flv-invite-btn">Freunde einladen</button>' +
@@ -9598,10 +9745,18 @@
        Sitzungs-Memory nur bei blockiertem Speicher, sonst
        gewinnt der gespeicherte Stand (anderer Tab). */
     var boundKey = inviteKey();
+    /* 133/8782: gebundener Konto-Schluessel muss beim Klick
+       noch das aktuelle Konto sein - sonst traf Wegmachen/
+       Wieder-Anzeigen (DB + state.me) das neue Konto. */
+    var inviteStale133 = function () {
+      if (boundKey && inviteKey() === boundKey) return false;
+      toast('Konto gewechselt – bitte Freunde neu laden.');
+      refresh('friends'); return true;
+    };
     var reopen = el.querySelector('#flv-invite-reopen');
     if (reopen) reopen.addEventListener('click', function () {
       var k = boundKey;
-      if (!k) return;
+      if (!k || inviteStale133()) return;
       delete inviteDismissedMem[k];
       /* 123/7746: Wieder-Anzeigen ehrlich pruefen -
          blockiert der Speicher das Loeschen, kommt die
@@ -9636,7 +9791,7 @@
          wenigstens diese Sitzung weg + ehrlicher Hinweis,
          statt nach Neuladen kommentarlos wieder da zu sein. */
       var k = boundKey, stored = false;
-      if (!k) return;
+      if (!k || inviteStale133()) return; /* 133/8782 */
       delete inviteShownMem[k]; /* 124/7846 weg bleibt weg */
       try {
         localStorage.setItem(k, '1');
@@ -9658,6 +9813,7 @@
     });
     var btn = card.querySelector('#flv-invite-btn');
     if (btn) btn.addEventListener('click', function () {
+      if (inviteStale133()) return; /* 133/8782 */
       var shareUrl = 'https://flivanto.pages.dev/';
       var uname = strVal(state.me && state.me.username).trim();
       var text = 'Komm zu Flivanto 🔥 ' +
@@ -9917,7 +10073,10 @@
                 /* 4654: Dating nur Voice - alte Textvorschau nie zeigen */
                 esc(c.last_kind === 'voice' || flagTrue(c.last_voice)
                   ? '🎙️ Sprachnachricht'
-                  : '💘 Match! Nimm die erste Sprachnachricht auf.') + '</span></div>' +
+                  : c.last_kind === 'text'
+                  ? '💬 ' + (strVal(c.preview_text) ||
+                      strVal(c.last_body) || 'Textnachricht')
+                  : '💘 Match! Schreib oder nimm eine Sprachnachricht auf.') + '</span></div>' + /* 133/8785 */
                 (unreadN(c.unread) ? '<span class="flv-badge">' +
                   unreadN(c.unread) + '</span>' : '') +
                 '<time style="color:var(--mut);font-size:12px">' + when(c.last_at || c.matched_at) + '</time></div>';
@@ -10014,7 +10173,7 @@
       if (rec) { try { rec.stop(); } catch (e) {} return; }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
           typeof MediaRecorder === 'undefined') {
-        toast('Dein Gerät kann keine Sprachnachricht aufnehmen. Im Dating geht nur Sprachnachricht – Text ist deaktiviert.');
+        toast('Keine Aufnahme möglich – du kannst stattdessen schreiben.'); /* 133/8785 */
         return;
       }
       navigator.mediaDevices.getUserMedia({ audio: true, video: false })
@@ -10085,7 +10244,7 @@
             : n110 === 'NotReadableError' || n110 === 'TrackStartError'
             ? 'Mikrofon ist gerade belegt. Andere App schließen und erneut tippen.'
             : 'Mikrofon ist nicht verfügbar.')
-            + ' Es wurde nichts aufgenommen. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
+            + ' Es wurde nichts aufgenommen – Schreiben geht weiter.');
         });
     });
     var discard = $('#flv-voice-discard', el);
@@ -10135,7 +10294,82 @@
       });
     });
   }
-  /* Snapshot 92 (4654): Dating-Chat NUR Sprachnachricht.
+  /* 133/8785: Match-Chat Text UND Voice (Backend
+     /chat-rooms/match-text echt), Erfolg nur mit Echo. */
+  function textMsgHtml(m) {
+    var id = validId(m.id) ? intVal(m.id) : null;
+    if (id == null) return '';
+    var body = typeof m.body === 'string' && m.body
+      ? esc(m.body) : '⚠️ Nachricht moderiert';
+    return '<div class="flv-msg' + (m.mine ? ' me' : '') +
+      '" data-text-id="' + id + '">' + body +
+      (m.mine ? ' <button type="button" class="flv-btn sm alt" ' +
+        'data-text-del="' + id + '">Löschen</button>' : '') +
+      '</div>';
+  }
+  function bindMatchText(el, conv, reload) {
+    var input = $('#flv-match-text', el);
+    var sendBtn = $('#flv-match-text-send', el);
+    if (sendBtn && !sendBtn.getAttribute('data-text-bound')) {
+      sendBtn.setAttribute('data-text-bound', '1');
+      var pendingId = '', pendingBody = '';
+      var doSend = function () {
+        var text = input.value.trim();
+        if (!text || sendBtn.disabled) return;
+        if (text.length > 1000) {
+          return toast('Max. 1000 Zeichen.');
+        }
+        if (pendingBody !== text || !pendingId) {
+          pendingBody = text;
+          pendingId = 't' + Date.now() +
+            Math.random().toString(36).slice(2, 10);
+        }
+        sendBtn.disabled = true; input.disabled = true;
+        api('/chat-rooms/match-text', { method: 'POST', body: {
+          match_id: Number(conv.match_id), body: text,
+          client_msg_id: pendingId } }).then(function (r) {
+          var tm = r && (r.text_message || r.message);
+          if (!echoOk(r) || !tm || !validId(tm.id) ||
+              tm.body !== text ||
+              (tm.match_id !== undefined &&
+               intVal(tm.match_id) !== intVal(conv.match_id))) {
+            throw new Error('Server hat die Nachricht nicht bestätigt.');
+          }
+          pendingId = ''; pendingBody = ''; input.value = '';
+          reload();
+        }).catch(function (e) {
+          sendBtn.disabled = false; input.disabled = false;
+          toast(e.message + ' Dein Text bleibt stehen.');
+        });
+      };
+      sendBtn.addEventListener('click', doSend);
+      input.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault(); doSend();
+        }
+      });
+    }
+    el.querySelectorAll('[data-text-del]').forEach(function (b) {
+      if (b.getAttribute('data-text-bound')) return;
+      b.setAttribute('data-text-bound', '1');
+      b.addEventListener('click', function () {
+        if (!confirm('Nachricht löschen? Sie wird für beide entfernt.')) return;
+        b.disabled = true;
+        var delId = b.getAttribute('data-text-del');
+        api('/chat-rooms/match-text/' + delId,
+          { method: 'DELETE' }).then(function (r) {
+            if (!echoOk(r) ||
+                intVal(r.deleted_text_id) !== intVal(delId)) {
+              throw new Error('Server hat das Löschen nicht bestätigt.');
+            }
+            toast('Nachricht gelöscht.'); reload();
+          }).catch(function (e) {
+            b.disabled = false; toast(e.message);
+          });
+      });
+    });
+  }
+  /* Snapshot 92 (4654): Dating-Chat Text+Voice (133).
      Kein Textverlauf, kein /messages, kein Blasen-Design hier.
      Liste nur mit ok-Echo, aeltere Voice per before_id/has_more,
      gelesen nur ueber match-voice/read mit Echo. */
@@ -10149,8 +10383,12 @@
       return !!state.chat;
     });
     loading(el);
-    api('/chat-rooms/match-voice?match_id=' + matchId)
-      .then(function (r) {
+    Promise.all([
+      api('/chat-rooms/match-voice?match_id=' + matchId),
+      api('/chat-rooms/match-text?match_id=' + matchId)
+        .catch(function (e) { return { __textError: e }; })
+    ]).then(function (both) {
+        var r = both[0], rt = both[1]; /* 133/8785 */
         if (!state.chat || intVal(state.chat.match_id) !== matchId) return;
         if (!echoOk(r) || !Array.isArray(r.voice_messages)) {
           throw new Error('Sprachnachrichten konnten nicht geladen werden.');
@@ -10161,6 +10399,29 @@
           seenVoice[intVal(m.id)] = true; return true;
         });
         var hasMore = flagTrue(r.has_more);
+        var textErr133 = !rt || rt.__textError ||
+          !echoOk(rt) || !Array.isArray(rt.text_messages);
+        var seenText133 = {};
+        var texts133 = textErr133 ? [] :
+          arrOf(rt.text_messages).filter(function (m) {
+            if (!validId(m.id) || seenText133[intVal(m.id)]) {
+              return false;
+            }
+            seenText133[intVal(m.id)] = true; return true;
+          });
+        var merged133 = voices.map(function (m) {
+            return { m: m, html: voiceMsgHtml(m) }; })
+          .concat(texts133.map(function (m) {
+            return { m: m, html: textMsgHtml(m) }; }))
+          .sort(function (a, b) {
+            var ta = Date.parse(String(a.m.created_at || '')
+              .replace(' ', 'T')), tb = Date.parse(
+              String(b.m.created_at || '').replace(' ', 'T'));
+            if (isFinite(ta) && isFinite(tb) && ta !== tb) {
+              return ta - tb;
+            }
+            return intVal(a.m.id) - intVal(b.m.id);
+          });
         el.innerHTML =
           '<div class="flv-card flv-chat-card" id="flv-chat-card">' +
           '<div class="flv-person" style="border:0;padding:0">' +
@@ -10168,17 +10429,27 @@
           avatar(conv.user || {}, true) +
           '<div class="who"><b>' +
           esc(safeDisplayName(conv.user, 'Chat')) + /* 118/7256 */
-          '</b><span>Match-Chat · nur Sprachnachricht</span></div>' +
+          '</b><span>Match-Chat · Text + Sprachnachricht</span></div>' +
           '<button class="flv-btn sm alt" id="flv-chat-report" title="Melden" aria-label="Melden">⚠️</button>' +
           '<button class="flv-btn sm alt" id="flv-chat-block" title="Blockieren" aria-label="Blockieren">🚫</button>' +
           '<button class="flv-btn sm alt" id="flv-chat-menu" title="Match aufheben" aria-label="Match aufheben">•••</button></div>' +
           (hasMore && voices.length
             ? '<div class="flv-row"><button class="flv-btn alt" id="flv-chat-older">Ältere Sprachnachrichten laden</button></div>'
             : '') +
-          '<p class="flv-note">🎙️ Im Dating geht nur Sprachnachricht – Text ist deaktiviert.</p>' +
-          '<div class="flv-chat" id="flv-chat-list">' + (voices.length
-            ? voices.map(voiceMsgHtml).join('')
-            : '<div class="flv-empty">💘 Ihr habt ein Match! Noch keine Sprachnachricht – nimm die erste auf.</div>') + '</div>' +
+          (textErr133
+            ? '<p class="flv-note">⚠️ Textnachrichten laden gerade nicht – Sprachnachrichten gehen.</p>'
+            : '') +
+          '<div class="flv-chat" id="flv-chat-list">' +
+          (merged133.length
+            ? merged133.map(function (x) { return x.html; }).join('')
+            : '<div class="flv-empty">💘 Match! Schreib oder nimm eine Sprachnachricht auf.</div>') +
+          '</div>' +
+          '<div class="flv-row"><input class="flv-input" ' +
+          'id="flv-match-text" maxlength="1000" ' +
+          'placeholder="Nachricht schreiben …" ' +
+          'aria-label="Nachricht schreiben" autocomplete="off">' +
+          '<button type="button" class="flv-btn" ' +
+          'id="flv-match-text-send">Senden</button></div>' + /* 133/8785 */
           '<div class="flv-voice-box"><button type="button" class="flv-btn" id="flv-voice-rec">🎙️ Aufnehmen</button>' +
           '<span id="flv-voice-timer" hidden></span>' +
           '<div id="flv-voice-preview" hidden><audio id="flv-voice-audio" controls preload="none"></audio>' +
@@ -10202,9 +10473,15 @@
             }).catch(function () {});
         };
         markRead();
+        api('/chat-rooms/match-text/read', { method: 'POST',
+          body: { match_id: matchId } }).catch(function () {});
         bindVoiceRecorder(el, conv, function () { loadChat(el, conv); });
+        bindMatchText(el, conv, function () { loadChat(el, conv); });
         var knownVoice = {};
         voices.forEach(function (m) { knownVoice[intVal(m.id)] = true; });
+        var knownText133 = {};
+        texts133.forEach(function (m) {
+          knownText133[intVal(m.id)] = true; });
         state.chatPoll = setInterval(function () {
           if (document.visibilityState !== 'visible' || !state.chat ||
               intVal(state.chat.match_id) !== matchId) return;
@@ -10221,6 +10498,29 @@
                  sprang ans Ende). Aufnahme/Vorschau bleibt
                  unberuehrt, bekannte IDs werden gemerkt, damit
                  nichts doppelt erscheint. */
+              api('/chat-rooms/match-text?match_id=' + matchId)
+                .then(function (rt2) {
+                  if (!state.chat ||
+                      intVal(state.chat.match_id) !== matchId ||
+                      !echoOk(rt2) ||
+                      !Array.isArray(rt2.text_messages)) return;
+                  var freshT = arrOf(rt2.text_messages)
+                    .filter(function (m) {
+                      return validId(m.id) &&
+                        !knownText133[intVal(m.id)]; });
+                  if (!freshT.length) return;
+                  var listT = $('#flv-chat-list', el);
+                  if (!listT) return;
+                  var emptyT = listT.querySelector('.flv-empty');
+                  if (emptyT) emptyT.remove();
+                  listT.insertAdjacentHTML('beforeend',
+                    freshT.map(textMsgHtml).join(''));
+                  freshT.forEach(function (m) {
+                    knownText133[intVal(m.id)] = true; });
+                  bindMatchText(el, conv, function () {
+                    loadChat(el, conv); });
+                  markRead();
+                }).catch(function () {});
               if (freshV.length) {
                 var listEl = $('#flv-chat-list', el);
                 if (listEl) {
@@ -10268,6 +10568,7 @@
                 older.map(voiceMsgHtml).join(''));
               window.scrollTo(0, y + (document.body.scrollHeight - h));
               bindVoiceRecorder(el, conv, function () { loadChat(el, conv); });
+              bindMatchText(el, conv, function () { loadChat(el, conv); });
               if (!flagTrue(r2.has_more)) olderBtn.remove();
               else { olderBtn.disabled = false;
                 olderBtn.textContent = 'Ältere Sprachnachrichten laden'; }
@@ -10405,10 +10706,8 @@
     el.innerHTML =
       '<div class="flv-card"><h2 style="margin:0 0 6px">💘 ' +
       (exists ? 'Dating ist aus' : 'Dating-Profil erstellen') + '</h2>' +
-      '<p class="flv-note">Dating geht nur mit eigenem Dating-Profil. Dafür musst du deine ' +
-      'Stadt zeigen und deinen groben Standort nur für Dating aktivieren. Genaue Adresse oder Koordinaten ' +
-      'sieht niemand – nur Stadt und ungefähre Entfernung. Ohne aktives Dating sieht man ' +
-      'nichts vom Dating.</p>' +
+      '<p class="flv-note">Nur mit eigenem Profil, Stadt + ' +
+      'grober Standort nur im Dating. Genaue Daten: nie.</p>' +
       '<ol class="flv-steps" aria-label="Schritte zum Dating">' +
       '<li id="flv-d-step-profile">1. Profil ausfüllen</li>' +
       '<li id="flv-d-step-city">2. Stadt zeigen</li>' +
@@ -10425,19 +10724,23 @@
       }).join('') + '</select>' +
       '<label class="flv-label">Über mich (Pflicht) <span class="flv-count" data-count-for="flv-d-bio"></span></label>' +
       '<textarea class="flv-textarea" id="flv-d-bio" maxlength="300" placeholder="Kurz über dich …">' +
-      esc(p.bio || '') + '</textarea>' +
+      esc(strVal(p.bio)) + '</textarea>' + /* 133/8785 kein [object Object] */
       '<label class="flv-label">Interessen (Pflicht, mit Komma trennen) <span class="flv-count" data-count-for="flv-d-interests"></span></label>' +
       '<input class="flv-input" id="flv-d-interests" maxlength="200" placeholder="z. B. Musik, Spiele, Natur" value="' +
-      esc(p.interests || '') + '">' +
+      esc(strVal(p.interests)) + '">' +
       '<label class="flv-label">Ich suche … (Pflicht, kurz) <span class="flv-count" data-count-for="flv-d-looking"></span></label>' +
       '<input class="flv-input" id="flv-d-looking" maxlength="60" placeholder="z. B. Ernsthaftes Kennenlernen" value="' +
-      esc(p.looking_for || '') + '">' +
+      esc(strVal(p.looking_for)) + '">' +
       '<div class="flv-row"><div style="flex:1"><label class="flv-label">Alter von</label>' +
       '<input class="flv-input" id="flv-d-agemin" type="number" min="18" max="120" value="' +
-      esc((p.preferences || {}).age_min || 18) + '"></div>' +
+      esc(intVal((p.preferences || {}).age_min) >= 18 &&
+        intVal((p.preferences || {}).age_min) <= 120
+        ? intVal((p.preferences || {}).age_min) : 18) + '"></div>' + /* 133/8785 */
       '<div style="flex:1"><label class="flv-label">bis</label>' +
       '<input class="flv-input" id="flv-d-agemax" type="number" min="18" max="120" value="' +
-      esc((p.preferences || {}).age_max || 120) + '"></div>' +
+      esc(intVal((p.preferences || {}).age_max) >= 18 &&
+        intVal((p.preferences || {}).age_max) <= 120
+        ? intVal((p.preferences || {}).age_max) : 120) + '"></div>' +
       '<div style="flex:1"><label class="flv-label">Umkreis</label>' +
       '<select class="flv-select" id="flv-d-dist">' +
       [[5, '5 km'], [10, '10 km'], [25, '25 km'], [50, '50 km'], [100, '100 km'], [0, 'Überall']]
@@ -10642,7 +10945,7 @@
         countLabel = (isTrunc(r) && count > 50 &&
           profiles.length >= 50) ? '50+' : String(profiles.length);
         list.innerHTML = '<p class="flv-note">⭐ Premium: ' + countLabel +
-          ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.</p>' +
+          ' mögen dich. ❤️ zurück = Match, dann Text und Sprachnachricht.</p>' +
           profiles.map(function (c) {
             var meta = [intVal(c.age) != null && intVal(c.age) >= 18 &&
               intVal(c.age) <= 120 ? intVal(c.age) + ' Jahre' : '',
@@ -11047,9 +11350,9 @@
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/premium|basis.*(gratis|kostenlos|frei)|(gratis|kostenlos).*basis/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
-      [/kommentar|textchat/, 'Textchat/Kommentare außerhalb von Live und Spielen gibt es nicht. Chat und Dating gehen nur per Sprachnachricht 🎙️; in Live und Spielen geht Text oder Voice.',
+      [/kommentar|textchat/, 'Im Chat und im Dating-Match kannst du schreiben UND Sprachnachrichten senden 🎙️; in Live und Spielen geht Text oder Voice.' /* 133/8785 */,
         { label: '👤 Profil öffnen', view: 'profile' }],
-      [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
+      [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang mit Text und Sprachnachricht weiter. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
       [/freunde einladen|einladungskarte|invite.*karte|einladen.*karte|einladung|invite|einladen.*weg/, /* 126/8046 */ 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto weg, auch nach Neuladen und auf anderen Geräten – nur der ausdrueckliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
@@ -11225,6 +11528,9 @@
   $('#flv-dating-tab').hidden = true;
   api('/dating/profile').then(function (r) {
     if (!echoOk(r)) return; /* 4655: Tab nur mit ok-Echo */
+    /* 133/8785: spaete Start-Antwort ueberschreibt keinen
+       neueren Stand (Loeschen/Erstellen/Konto-Wechsel). */
+    if (state.dating) return;
     state.dating = (r.profile && typeof r.profile === 'object' &&
       !Array.isArray(r.profile)) ? r.profile : {};
     /* Snapshot 66 (2061): nur echtes true/1 zeigt Dating - ein
