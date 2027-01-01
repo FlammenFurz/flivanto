@@ -7,7 +7,7 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let state={stream:null,facing:'user',duration:60,speed:1,timer:0,
  recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,draftId:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null,timerIv:null,discardRec:false,camGen:0,camStarting:false};
-function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3400)}
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,Math.min(8000,Math.max(3400,String(m).length*70)))} /* 107 (6198) */
 let currentView='hubView';
 function rawShow(id){currentView=id;
  ['hubView','cameraView','editView','draftsView'].forEach(v=>$('#'+v).hidden=v!==id);
@@ -285,6 +285,7 @@ function setBlob(blob,kind,name){state.blob=blob;state.kind=kind;if(name)state.f
 /* ---------- Bearbeiten ---------- */
 function openEdit(){stopTracks();const cv=$('#camVideo');if(cv)cv.srcObject=null;
  $('#metaInfo').textContent='Kamera aus';show('editView');const v=$('#editVideo'),img=$('#editImg');
+ const es=$('#editStage');if(es)es.hidden=state.kind==='text'; /* 107 (6196) */
  v.hidden=state.kind!=='video';img.hidden=state.kind!=='image';
  if(state.kind==='video'&&state.blobUrl){v.src=state.blobUrl;v.playbackRate=state.speed;
   v.onloadedmetadata=()=>fitStage(v,'62dvh');fitStage(v,'62dvh')}
@@ -1979,6 +1980,11 @@ function ytClearForbiddenSearch(flightKey){
  const recent=ytRecentList().filter(x=>norm(x)!==flightKey);
  try{localStorage.setItem('flivantoYoutubeRecent',JSON.stringify(recent))}catch(e){}
  ytRenderRecent()}
+/* 107 (6191): Kein-Schluessel/Quota bleibt als kurze Statuszeile
+   unter der Suche stehen, auch wenn der Hinweis geschlossen wird -
+   die Suche verspricht dann nichts, Link/Merken geht weiter. */
+function ytSetSearchStatus(msg){const el=$('#ytSearchStatus');if(!el)return;
+ el.textContent=msg||'';el.hidden=!msg}
 async function ytOpenSearch(q){
  /* 85 (3944): Zero-Width/Steuerzeichen sind kein Suchbegriff
     (ging sonst an den Server und in den Verlauf) und zerreissen
@@ -2084,12 +2090,15 @@ async function ytOpenSearch(q){
      :j.code==='youtube_quota'
        ?'YouTube-Suche heute ausgeschöpft. Link oben einfügen, ansehen und ♥ Merken geht schon.'
      :(j.code==='youtube_rate'||r.status===429)
-       ?'Zu viele Anfragen – bitte '+(ytRateWaitSec()||'kurz')+(ytRateWaitSec()?' Sek.':'')+' warten, dann geht die Suche wieder. Nichts wurde gesendet.'
+       ?(()=>{const w=ytRateWaitSec();return 'Zu viele Anfragen – bitte '+(w?w+' Sek.':'kurz')+' warten, dann geht die Suche wieder. Nichts wurde gesendet.'})()
      :((typeof j.error==='string'&&j.error)||'Suche gerade nicht möglich. Link einfügen und Merken geht weiter.'),r.status===403?'err':'info');
    // Snapshot 57: bei keinem Fehler eine Kategorie als aktiv zeigen,
    // wenn keine Treffer kamen (keine vorgetaeuschte Suche).
    // Snapshot 59: kein Fokus-Klau ins Link-Feld (Tastatur sprang
    // bei jedem Kategorie-Tipp auf), der Hinweis erklaert es.
+   if(noKey||j.code==='youtube_quota')ytSetSearchStatus(noKey
+     ?'Suche noch nicht freigeschaltet (kein YouTube-Schlüssel) – Link oben einfügen, ansehen und ♥ Merken geht schon. Keine Suche wird vorgetäuscht.'
+     :'YouTube-Suche heute ausgeschöpft – Link oben einfügen, ansehen und ♥ Merken geht schon.'); /* 107 (6191) */
    ytSyncPills(null);ytStopForAccount(r,j); // 69: Sperre stoppt Laufendes
    // 68 (2249): verbotenen Begriff aus dem Feld nehmen, sonst
    // gibt ein versehentliches Enter eine zweite Verwarnung fuer
@@ -2103,6 +2112,7 @@ async function ytOpenSearch(q){
   // „keine Treffer“ und kein Verlauf-Eintrag - Fehler zeigen.
   if(!Array.isArray(j.results)){box.innerHTML='';ytSyncPills(null);
    ytNoticeFresh(flight.noticeGen,'Suche gerade nicht möglich. Link einfügen und Merken geht weiter.','info');return}
+  ytSetSearchStatus(''); /* 107 (6191): echte Suche ging = Status weg */
   if(!noticeStale())ytNotice('');ytRecentAdd(t);box.innerHTML='';
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
    // Nur echte Treffer mit Titel zeigen - kein titelloser Platzhalter
@@ -2544,7 +2554,9 @@ function safeDownloadName(name,kind){
  const base=String(name||'').split(/[\\/]/).pop()
   .replace(/[\u0000-\u001f\u007f]/g,'').replace(/^\.+/,'').trim();
  const m=base.match(/^(.*?)(\.[A-Za-z0-9]{1,8})?$/);
- const stem=(m&&m[1]||'').trim().slice(0,80).trim();
+ let stem=(m&&m[1]||'').trim().slice(0,80).trim();
+ if(/[\ud800-\udbff]$/.test(stem))stem=stem.slice(0,-1);
+ stem=stem.replace(/[. ]+$/,''); /* 107 (6200) */
  if(!stem)return kind==='image'?'flivanto-foto.jpg':'flivanto-video.webm';
  return stem+((m&&m[2])||(kind==='image'?'.jpg':'.webm'))}
 $('#downloadBtn').onclick=()=>{if(!state.blob)return toast('Text-Entwurf: nichts zum Herunterladen – Entwurf speichern.');
