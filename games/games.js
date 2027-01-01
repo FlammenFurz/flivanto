@@ -1,3 +1,21 @@
+// Snapshot 93 (KI3, Aufgaben 4721-4730): alle 8 Spiele
+// erneut durchgespielt, kein neues Spiel. Repariert:
+// Doppeltipp auf Figur/Spalte/Feld/Karte/Stein setzte
+// per dblclick die Brett-/Tisch-Ansicht zurueck (Reset
+// nur noch auf freier Flaeche, nicht auf Spiel-Elementen).
+// Voice-Stopp ohne onstop (Browser-Fehler) liess Mikrofon
+// an und Aufnahme fuer immer im Stopp-Zustand haengen -
+// Watchdog schaltet Mikrofon aus + ehrlicher Status.
+// Mensch-/Kniffel-Wuerfel-Sperre und Memory-Aufdeckung
+// liefen per Uhrzeit im Hintergrund ab, waehrend die
+// Animation gedrosselt stand - Restzeit wird bei
+// Rueckkehr verlaengert (Wuerfeln erst nach Zugende,
+// Aufdeckung sichtbar zu Ende). Totes CSS entfernt.
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag ohne Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe-Punkte, Packen/Werfen+Riss,
+// Chat Text ODER Voice.
 // Snapshot 92 (KI3, Aufgaben 4621-4630): alle 8 Spiele
 // erneut durchgespielt, kein neues Spiel. Repariert:
 // Vorlesen lief bei App im Hintergrund versteckt weiter
@@ -5190,7 +5208,14 @@
         if (ev === 'pointercancel') st8.dragged = false;
       });
     });
-    scene.addEventListener('dblclick', function () {
+    scene.addEventListener('dblclick', function (e) {
+      // Snapshot 93: Doppeltipp auf ein Spiel-Element (Figur
+      // waehlen+ziehen, Spalte/Feld antippen) ist ein Zug,
+      // kein Ansichts-Reset - Reset nur auf freier Flaeche.
+      if (e.target && e.target.closest &&
+          e.target.closest('button,input,a')) return;
+      if (st8.ignoreSelector && e.target && e.target.closest &&
+          e.target.closest(st8.ignoreSelector)) return;
       if (isLudo()) { ludoZoom = 1; ludoTilt = 30; ludoPanX = 0; ludoPanY = 0; }
       else boardView = { tilt: BOARD_DEFAULT.tilt,
         zoom: BOARD_DEFAULT.zoom, panX: 0, panY: 0 };
@@ -7412,7 +7437,12 @@
     scene.addEventListener('click', function (e) {
       if (st74.dragged) { e.preventDefault(); e.stopPropagation(); st74.dragged = false; }
     }, true);
-    scene.addEventListener('dblclick', function () {
+    scene.addEventListener('dblclick', function (e) {
+      // Snapshot 93: wie Brett - Doppeltipp auf Karte/Stein
+      // (aufdecken, waehlen/abwaehlen) setzt die Tisch-
+      // Ansicht nicht zurueck, nur freie Flaeche tut das.
+      if (e.target && e.target.closest &&
+          e.target.closest('button,input,a')) return;
       if (kind === 'domino') { dominoZoom = 1; dominoPanX = 0; dominoPanY = 0; }
       else { memoryZoom = 1; memoryPanX = 0; memoryPanY = 0; }
       apply();
@@ -8792,12 +8822,34 @@
       clearInterval(voice89.timerInt); voice89.timerInt = null;
     }
   }
+  function clearVoiceStopWatch93() {
+    if (voice89.stopWatch93) {
+      clearTimeout(voice89.stopWatch93); voice89.stopWatch93 = null;
+    }
+  }
   function stopVoiceRecording89(discard) {
     var rec = voice89.recorder;
     if (!rec) { stopVoiceStream89(); syncVoiceUi89(); return; }
     if (voice89.stopping && !discard) return;
     voice89.discardNext = !!discard;
     voice89.stopping = true;
+    clearVoiceStopWatch93();
+    if (!discard && typeof setTimeout === 'function') {
+      // Snapshot 93: Kommt onstop nie (Browser-Fehler), blieb
+      // das Mikrofon an und die Aufnahme fuer immer im
+      // Stopp-Zustand (Knopf gesperrt, keine Vorschau).
+      // Watchdog: Mikrofon aus, ehrlich melden, nichts
+      // gesendet - neu aufnehmen geht dann wieder.
+      voice89.stopWatch93 = setTimeout(function () {
+        voice89.stopWatch93 = null;
+        if (voice89.recorder !== rec || !voice89.stopping) return;
+        voice89.recorder = null; voice89.chunks = [];
+        voice89.discardNext = false; voice89.stopping = false;
+        stopVoiceStream89();
+        setVoiceStatus89('⚠️ Aufnahme konnte nicht beendet werden – Mikrofon ist aus, nichts wurde gesendet. Bitte neu aufnehmen oder Text schicken.', 'error');
+        syncVoiceUi89();
+      }, 2500);
+    }
     if (voice89.timerInt) {
       clearInterval(voice89.timerInt); voice89.timerInt = null;
     }
@@ -8807,6 +8859,7 @@
     // onstop raeumt Stream/Timer und baut ggf. die Vorschau;
     // falls onstop nie kommt, Mikrofon trotzdem sofort aus.
     if (discard) {
+      clearVoiceStopWatch93();
       voice89.recorder = null; voice89.stopping = false;
       stopVoiceStream89();
     }
@@ -8814,6 +8867,7 @@
   }
   function cleanupVoice89() {
     if (!voice89) return;
+    clearVoiceStopWatch93();
     voice89.gen++; voice89.sendGen90++; // spaete Antworten wertlos
     voice89.starting = false; voice89.sending = false;
     voice89.stopping = false;
@@ -8904,6 +8958,7 @@
         });
         rec.addEventListener('error', function () {
           if (voice89.recorder !== rec) return;
+          clearVoiceStopWatch93();
           voice89.discardNext = true; voice89.chunks = [];
           voice89.recorder = null; voice89.stopping = false;
           stopVoiceStream89();
@@ -8915,6 +8970,7 @@
           // frei; das spaete stop der alten Aufnahme darf
           // eine neue Aufnahme nicht stoppen/auswerten.
           if (voice89.recorder !== rec) return;
+          clearVoiceStopWatch93();
           var chunks = voice89.chunks, discard = voice89.discardNext;
           var durationMs = Math.min(VOICE_MAX_MS89,
             (voice89.stoppedAt || Date.now()) - voice89.startedAt);
@@ -9868,13 +9924,57 @@
   }
   applyRoomHash();
   window.addEventListener('hashchange', applyRoomHash);
+  // Snapshot 93: Animations-Sperren (Mensch-/Kniffel-
+  // Wuerfel bis Zug-/Wurfende, Memory-Aufdeckung) laufen
+  // per Uhrzeit, ihre Animation/Timer werden im
+  // Hintergrund aber gedrosselt/angehalten. Ohne
+  // Verlaengerung war die Sperre bei Rueckkehr abgelaufen,
+  // waehrend Figur/Wuerfel/Karten sichtbar noch liefen -
+  // Wuerfeln vor Zugende bzw. Aufdeckung ungesehen weg.
+  // Restzeit ab Hintergrund-Beginn wird angehaengt (nicht
+  // die ganze Hintergrunddauer als neue Sperre). Quiz-
+  // Timer ist Server-Deadline und wird NICHT verlaengert.
+  var hiddenAt93 = 0;
+  function extendAnimLocks93() {
+    if (!hiddenAt93) return false;
+    var delta93 = Date.now() - hiddenAt93, since93 = hiddenAt93;
+    hiddenAt93 = 0;
+    if (delta93 <= 0) return false;
+    var extended93 = false;
+    if (typeof ludoRollLockUntil !== 'undefined' &&
+        ludoRollLockUntil > since93) {
+      ludoRollLockUntil += delta93; extended93 = true;
+    }
+    if (typeof kniffelPrev !== 'undefined' && kniffelPrev &&
+        kniffelPrev.rollLockUntil > since93) {
+      kniffelPrev.rollLockUntil += delta93; extended93 = true;
+    }
+    if (typeof memoryPrev !== 'undefined' && memoryPrev) {
+      if (memoryPrev.revealUntil > since93) {
+        memoryPrev.revealUntil += delta93; extended93 = true;
+      }
+      Object.keys(memoryPrev.closingUntil || {}).forEach(function (k93) {
+        if (memoryPrev.closingUntil[k93] > since93) {
+          memoryPrev.closingUntil[k93] += delta93; extended93 = true;
+        }
+      });
+    }
+    return extended93;
+  }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && currentRoom) pollRoom();
+    if (!document.hidden) {
+      // Erst Sperren verlaengern + frisch rendern (Poll ohne
+      // Aenderung rendert nicht, Knopf bliebe sonst frei),
+      // dann echten Stand pollen.
+      if (extendAnimLocks93() && currentRoom) renderRoom();
+      if (currentRoom) pollRoom();
+    }
     // Snapshot 91: App/Tab versteckt = kein verstecktes
     // Weiterlaufen von Sprachnachricht oder Mikrofon.
     // Snapshot 92: gleiches fuer Vorlesen (Geist-Stimme)
     // und Zieh-Reste (Geist-Zug nach Rueckkehr).
     if (document.hidden) {
+      if (!hiddenAt93) hiddenAt93 = Date.now();
       pauseVoiceAudios91();
       stopSpeak91();
       clearDragState92();

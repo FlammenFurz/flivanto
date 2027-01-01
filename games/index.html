@@ -277,6 +277,18 @@
      Bot Tim/Lisa normal, Bot-Platz uebernehmbar, 3D/2D
      von oben, eigener Wuerfel Spielerfarbe, alle Wuerfe
      sichtbar, Ziehen scrollt nicht, kein Flackern. -->
+<!-- Snapshot 93 (KI3, 4721-4730): alle 8 Spiele erneut
+     durchgespielt + fehlerfrei, kein neues Spiel. Bot
+     Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+     passgenau Handy, Drag kein Scroll, 3D/2D von oben,
+     Wuerfel Spielerfarbe, alle Wuerfe sichtbar, Mensch
+     Mitte Logo+Farbseiten, Safe-Punkte, Menschen
+     packen/werfen, Bildschirm-Riss, Wuerfeln erst nach
+     Zugende, Spiele-Chat Text ODER Sprachnachricht.
+     Repariert: Doppeltipp auf Spiel-Element setzt
+     Ansicht nicht zurueck, Voice-Stopp-Watchdog
+     (Mikrofon aus ohne onstop), Animations-Sperren
+     laufen im Hintergrund nicht ab (s. games.js). -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
@@ -383,7 +395,7 @@
    </div>
    <div class="roombtns">
     <button type="button" class="playbtn" id="roomStart">Spiel starten</button>
-    <button type="button" class="detailbtn" id="roomRoleSwitch" hidden></button>
+    <button type="button" class="detailbtn" id="roomRoleSwitch" hidden>Rolle wechseln</button>
     <button type="button" class="detailbtn" id="roomEnd" hidden>Raum beenden (Host)</button>
     <button type="button" class="playbtn" id="roomRematch" hidden>🔁 Revanche: neuen Raum, gleiches Spiel</button>
     <button type="button" class="detailbtn" id="roomLeave">Raum verlassen</button>
