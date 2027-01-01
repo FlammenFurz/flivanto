@@ -4632,8 +4632,15 @@ async function gameRooms(env, req, user, body, path, method, url) {
 
 
 // ---------- 112 Dating-Match-Chat + Anruf-Signalisierung ----------
-// Nur nach echtem, aktivem Match; Voice-only (Text ehrlich
-// voice_only); Test-Bots nie Dating (auch Alt-Match unsichtbar);
+// Nur nach echtem, aktivem Match; Text UND Voice (126);
+// Test-Bots nie Dating (auch Alt-Match unsichtbar);
+// 129/8317-8318 (Audit128 F10): Text/Voice/Anruf-Insert nur
+// atomar mit noch offenem Gate (Unmatch/Block/Pause zwischen
+// Gate-Pruefung und Insert sendet nichts mehr, kein Fake-201);
+// Text-/Voice-Verlauf mit before_id fuer aeltere Nachrichten
+// (Audit128 F15, App-Teil). Swipe/Undo/Filter/Rematch liegen
+// in legacy.js, die zwei Dating-UIs in chat/profile+index.html
+// (Koordinator/andere KI, hier nicht angefasst).
 // kein Standort/keine Stadt/keine Koordinaten in Antworten
 // (grober Standort bleibt allein Dating-Swipe in legacy.js).
 // Routen: /api/matches/:id/voice|chat (GET Liste, POST Voice),
@@ -4796,6 +4803,61 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
   if (!gate) return fail(404, 'match_not_found',
     'Chat nicht gefunden. Chat und Anruf gehen nur nach einem Match.',
     { reason: 'match_not_found', retryable: false });
+  // 129/8317: Insert nur, wenn das Gate im selben Statement noch
+  // offen ist (Audit128 F10). Flag-SQL wie strictFlag/chatrooms.
+  const flag129 = FLAG_SQL; // vorhandener strictFlag-Spiegel
+  const gatedInsert129 = async (table, cols, vals) => {
+    let blockSql = '';
+    try {
+      const probe = await schemaProbe105(env, ['blocks']);
+      if (probe.tables.has('blocks')) blockSql =
+        ` AND NOT EXISTS (SELECT 1 FROM blocks bk`
+        + ` WHERE (bk.blocker_id=? AND bk.blocked_id=?)`
+        + ` OR (bk.blocker_id=? AND bk.blocked_id=?))`;
+    } catch { /* keine blocks-Tabelle = kein Block wie Gate */ }
+    const binds = [...vals, gate.other_id, user.id, matchId,
+      user.id, gate.other_id, gate.other_id, user.id];
+    if (blockSql) binds.push(user.id, gate.other_id,
+      gate.other_id, user.id);
+    return run(env,
+      `INSERT OR IGNORE INTO ${table}(${cols.join(',')})`
+      + ` SELECT ${cols.map(() => '?').join(',')}`
+      + ` FROM matches m`
+      + ` JOIN users o ON o.id=? JOIN users me ON me.id=?`
+      + ` LEFT JOIN profiles op ON op.user_id=o.id`
+      + ` LEFT JOIN profiles mp ON mp.user_id=me.id`
+      + ` WHERE m.id=? AND m.user_a_id<>m.user_b_id`
+      + ` AND ((m.user_a_id=? AND m.user_b_id=?)`
+      + ` OR (m.user_a_id=? AND m.user_b_id=?))`
+      + ` AND ${TS_ABSENT_SQL('m.unmatched_at')}`
+      + ` AND NOT ${flag129('o.is_test_bot')}`
+      + ` AND NOT ${flag129('me.is_test_bot')}`
+      + ` AND NOT ${flag129('o.is_banned')}`
+      + ` AND ${TS_ABSENT_SQL('o.deactivated_at')}`
+      + ` AND NOT ${TS_ABSENT_SQL('o.email_verified_at')}`
+      + ` AND NOT ${TS_ABSENT_SQL('op.dating_profile_created_at')}`
+      + ` AND NOT ${TS_ABSENT_SQL('mp.dating_profile_created_at')}`
+      + ` AND ${flag129('op.dating_visible')}`
+      + ` AND ${flag129('mp.dating_visible')}`
+      + ` AND NOT ${flag129('op.dating_suspended')}`
+      + ` AND NOT ${flag129('mp.dating_suspended')}`
+      + ` AND ${flag129('op.show_city')}`
+      + ` AND ${flag129('mp.show_city')}`
+      + ` AND COALESCE(op.account_visibility,'public') IN ('public','followers')`
+      + ` AND COALESCE(mp.account_visibility,'public') IN ('public','followers')`
+      + ` AND op.coarse_lat BETWEEN -90 AND 90`
+      + ` AND op.coarse_lon BETWEEN -180 AND 180`
+      + ` AND mp.coarse_lat BETWEEN -90 AND 90`
+      + ` AND mp.coarse_lon BETWEEN -180 AND 180`
+      + ` AND abs(op.coarse_lat*20-round(op.coarse_lat*20))<0.001`
+      + ` AND abs(op.coarse_lon*20-round(op.coarse_lon*20))<0.001`
+      + ` AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001`
+      + ` AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001`
+      + blockSql, ...binds);
+  };
+  const gateClosed129 = () => fail(404, 'match_not_found',
+    'Chat nicht gefunden. Chat und Anruf gehen nur nach einem Match.',
+    { reason: 'match_not_found', retryable: false });
   try {
     // 126 TEXT: Match-Text senden/lesen echt in messages.
     const sendMatchText126 = async (b) => {
@@ -4861,14 +4923,29 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         return fail(429, 'rate_limited',
           'Zu viele Nachrichten in kurzer Zeit. Bitte kurz warten.',
           { retry_after_seconds: 60 });
-      const r = await run(env,
-        `INSERT OR IGNORE INTO messages
-           (match_id,sender_id,receiver_id,body,client_msg_id)
-         VALUES (?1,?2,?3,?4,?5)`,
-        matchId, user.id, gate.other_id, stored, clientMsgId);
-      if (!(r.meta && r.meta.changes))
-        return fail(409, 'client_msg_conflict',
-          'Diese Nachricht wurde schon gesendet.');
+      const r = await gatedInsert129('messages',
+        ['match_id', 'sender_id', 'receiver_id', 'body', 'client_msg_id'],
+        [matchId, user.id, gate.other_id, stored, clientMsgId]);
+      if (!(r.meta && r.meta.changes)) {
+        // 129: Duplikat (Retry) ehrlich wie oben, sonst Gate zu.
+        if (clientMsgId) {
+          const dup2 = await first(env,
+            `SELECT id,match_id,body,created_at,read_at FROM messages
+              WHERE sender_id=?1 AND client_msg_id=?2`,
+            user.id, clientMsgId).catch(() => null);
+          if (dup2 && dup2.match_id === matchId && dup2.body === stored)
+            return json(200, { ok: true, id: dup2.id, duplicate: true,
+              match_id: matchId, voice_only: false, text_and_voice: true,
+              message: { id: dup2.id, kind: 'text', match_id: matchId,
+                sender_id: user.id, receiver_id: gate.other_id,
+                mine: true, body: dup2.body,
+                created_at: dup2.created_at,
+                read_at: dup2.read_at || null } });
+          if (dup2) return fail(409, 'client_msg_conflict',
+            'Diese Nachricht wurde mit anderem Inhalt schon gesendet.');
+        }
+        return gateClosed129();
+      }
       const saved = await first(env,
         'SELECT id,body,created_at,read_at FROM messages WHERE id=?1',
         r.meta.last_row_id);
@@ -4884,14 +4961,23 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       if (method === 'GET') {
         if (!(await rateOk(env, user, `dating-text-list:${user.id}`, 180, 60)))
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 });
+        const beforeRaw129 = url.searchParams.get('before_id');
+        const before129 = beforeRaw129 === null ? null
+          : (/^\d{1,15}$/.test(beforeRaw129) && Number(beforeRaw129) > 0
+            ? Number(beforeRaw129) : NaN);
+        if (before129 !== null && !Number.isSafeInteger(before129))
+          return fail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
         const rows = await all(env,
           `SELECT id,match_id,sender_id,receiver_id,body,created_at,read_at
-             FROM messages WHERE match_id=?1
-            ORDER BY id DESC LIMIT 101`, matchId);
+             FROM messages WHERE match_id=?1`
+          + (before129 ? ' AND id<?2' : '')
+          + ` ORDER BY id DESC LIMIT 101`,
+          ...(before129 ? [matchId, before129] : [matchId]));
         const page = rows.slice(0, 100).reverse();
         return json(200, { ok: true, match_id: matchId,
           other: gate.other, voice_only: false, text_and_voice: true,
           has_more: rows.length > 100,
+          next_before_id: page.length ? page[0].id : null,
           text_messages: page.map((r) => ({ id: r.id, kind: 'text',
             match_id: matchId, sender_id: r.sender_id,
             receiver_id: r.receiver_id, mine: r.sender_id === user.id,
@@ -4916,28 +5002,38 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         const afterRaw = url.searchParams.get('after_id');
         const after = afterRaw === null || afterRaw === '0' ? 0
           : (/^\d{1,15}$/.test(afterRaw) ? Number(afterRaw) : NaN);
-        if (!Number.isSafeInteger(after))
+        const beforeRaw129 = url.searchParams.get('before_id');
+        const before129 = beforeRaw129 === null ? null
+          : (/^\d{1,15}$/.test(beforeRaw129) && Number(beforeRaw129) > 0
+            ? Number(beforeRaw129) : NaN);
+        if (!Number.isSafeInteger(after)
+            || (before129 !== null && !Number.isSafeInteger(before129))
+            || (before129 !== null && after > 0))
           return fail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
         const rows = await all(env,
           `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
-           FROM dating_voice_messages WHERE match_id=?1 AND id>?2
-             AND deleted_at IS NULL
+           FROM dating_voice_messages WHERE match_id=?1`
+          + (before129 ? ' AND id<?2' : ' AND id>?2')
+          + ` AND deleted_at IS NULL
              AND mime IN ('audio/webm','audio/ogg','audio/mp4')
              AND duration_ms BETWEEN 500 AND 120000
              AND byte_size BETWEEN 512 AND 1000000
              AND length(data_base64)>0
-             ORDER BY id ASC LIMIT 51`, matchId, after); // 116/7064 keine Fake-Voice
-        const page = rows.slice(0, 50);
+             ORDER BY id ${before129 ? 'DESC' : 'ASC'} LIMIT 51`,
+          matchId, before129 || after); // 116/7064 keine Fake-Voice
+        const page = before129 ? rows.slice(0, 50).reverse()
+          : rows.slice(0, 50);
         // 125/7954: user.id (mine/other unterscheiden sich je
         // Konto - Konto-Wechsel bekam fremdes 304) + has_more
         // (51. Voice aenderte sonst nichts am ETag).
-        const etag = await pollEtag(['dating-voice', user.id, matchId, after,
+        const etag = await pollEtag(['dating-voice', user.id, matchId, after, before129,
           rows.length > 50,
           page.map((r) => [r.id, r.read_at || null])]);
         const nm = notModified(etag); if (nm) return nm;
         return json(200, { ok: true, match_id: matchId, other: gate.other,
           voice_only: false, text_and_voice: true, etag, has_more: rows.length > 50,
           next_after_id: page.length ? page[page.length - 1].id : after,
+          next_before_id: page.length ? page[0].id : null,
           voice_messages: page.map((r) => ({ id: r.id, match_id: r.match_id,
             sender_id: r.sender_id, mine: r.sender_id === user.id,
             mime: r.mime, byte_size: r.byte_size, duration_ms: r.duration_ms,
@@ -5027,11 +5123,23 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
            'read_at', 'deleted_at', 'created_at']);
         const cols = ['match_id', 'sender_id', 'receiver_id', 'mime', 'data_base64',
           'byte_size', 'duration_ms', 'client_msg_id', ...extra.map((c) => c.name)];
-        const r = await run(env,
-          `INSERT INTO dating_voice_messages(${cols.join(',')})
-           VALUES(${cols.map((_, i) => '?' + (i + 1)).join(',')})`,
-          matchId, user.id, gate.other_id, mime, cleanData, byteSize,
-          duration, clientMsgId, ...extra.map((c) => c.value));
+        const r = await gatedInsert129('dating_voice_messages', cols,
+          [matchId, user.id, gate.other_id, mime, cleanData, byteSize,
+           duration, clientMsgId, ...extra.map((c) => c.value)]);
+        if (!(r.meta && r.meta.changes)) {
+          if (clientMsgId) {
+            const dup2 = await first(env,
+              `SELECT id,match_id FROM dating_voice_messages
+               WHERE sender_id=?1 AND client_msg_id=?2`,
+              user.id, clientMsgId).catch(() => null);
+            if (dup2) return dup2.match_id === matchId
+              ? json(200, { ok: true, id: dup2.id, duplicate: true,
+                  voice_only: false, text_and_voice: true })
+              : fail(409, 'client_msg_conflict',
+                  'Diese Sprachnachricht wurde schon in einem anderen Chat gesendet.');
+          }
+          return gateClosed129();
+        }
         return json(201, { ok: true, id: r.meta?.last_row_id, duplicate: false,
           match_id: matchId, voice_only: false, text_and_voice: true,
           voice_message: { id: r.meta?.last_row_id, match_id: matchId,
@@ -5142,11 +5250,10 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
          'payload', 'media', 'created_at']);
       const cols = ['match_id', 'sender_id', 'receiver_id', 'kind', 'call_id',
         'payload', 'media', ...extra.map((c) => c.name)];
-      const r = await run(env,
-        `INSERT INTO dating_call_signals(${cols.join(',')})
-         VALUES(${cols.map((_, i) => '?' + (i + 1)).join(',')})`,
-        matchId, user.id, gate.other_id, kind, body.call_id, payload, media,
-        ...extra.map((c) => c.value));
+      const r = await gatedInsert129('dating_call_signals', cols,
+        [matchId, user.id, gate.other_id, kind, body.call_id, payload,
+         media, ...extra.map((c) => c.value)]);
+      if (!(r.meta && r.meta.changes)) return gateClosed129();
       // 118/7264 ehrlich: Signalisierung + STUN (wie Live),
       // KEIN TURN - direkte Verbindung kann in manchen Netzen
       // (symmetrisches NAT/Firewall) scheitern.

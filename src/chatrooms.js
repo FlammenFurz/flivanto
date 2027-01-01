@@ -1,4 +1,10 @@
 // Snapshot 126 TEXT+DATING (Hats Hilfe-Chat/Dating leer),
+// Snapshot 129 / KI7 (8361-8370): Pagination ehrlich mit
+// next_before_id/next_offset + limit auch Match-Voice,
+// Raum genau 1 Ersteller-Mitglied (Allgemein-Uebergabe
+// demotet Alt-Ersteller, Heilung dedupliziert Allgemein +
+// Creator-Rollen), Match-Text ohne Leer-Altzeilen,
+// Freunde-Threads/User-Suche mit Offset. S. AUDIT129-KI7.md.
 // Zielversion 2027.01.01-123: Chat (Einzel/Gruppe/Raum) UND
 // Dating-Match wie WhatsApp Text UND Sprachnachricht.
 // friend-text/match-text + Raum :id/messages POST echt in DB
@@ -1825,6 +1831,36 @@ async function healChatRoomTables(env, state) {
   await runDdlBatch(env, alters);
   // 96/5080 + 97/5180: Unique-Indizes nach Spalten-Nachzug,
   // Dedupe nur, wenn die idx97-Indizes wirklich fehlen.
+  // 129/8366-8367: Doppel-Allgemein aus Altbestand/Race liess
+  // den Unique-Index unten scheitern (Heilung = 503 fuer alle).
+  // Aeltesten oeffentlichen Allgemein behalten, Duplikate mit
+  // Kindern loeschen; Creator-Rolle nur noch creator_id
+  // (Allgemein-Uebergabe liess 2 creator-Mitglieder stehen).
+  await runDdlBatch(env, [
+    `DELETE FROM chat_room_messages WHERE room_id IN
+       (SELECT id FROM chat_rooms WHERE name='Allgemein'
+          AND visibility='public'
+          AND id<>(SELECT MIN(id) FROM chat_rooms
+                    WHERE name='Allgemein' AND visibility='public'))`,
+    `DELETE FROM chatroom_voice_messages WHERE room_id IN
+       (SELECT id FROM chat_rooms WHERE name='Allgemein'
+          AND visibility='public'
+          AND id<>(SELECT MIN(id) FROM chat_rooms
+                    WHERE name='Allgemein' AND visibility='public'))`,
+    `DELETE FROM chat_room_members WHERE room_id IN
+       (SELECT id FROM chat_rooms WHERE name='Allgemein'
+          AND visibility='public'
+          AND id<>(SELECT MIN(id) FROM chat_rooms
+                    WHERE name='Allgemein' AND visibility='public'))`,
+    `DELETE FROM chat_rooms WHERE name='Allgemein'
+       AND visibility='public'
+       AND id<>(SELECT MIN(id) FROM chat_rooms
+                  WHERE name='Allgemein' AND visibility='public')`,
+    `UPDATE chat_room_members SET role='member'
+      WHERE role='creator' AND EXISTS(
+        SELECT 1 FROM chat_rooms r WHERE r.id=chat_room_members.room_id
+          AND r.creator_id<>chat_room_members.user_id)`,
+  ]).catch(()=>{});
   await runDdlBatch(env, [
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_voice_client
        ON dating_voice_messages(sender_id,client_msg_id)
@@ -5130,7 +5166,7 @@ async function handleChatRoomsInner(request, env, path) {
                   su.avatar_url AS sender_avatar_url,
                   su.is_test_bot AS sender_is_test_bot
              FROM messages t JOIN users su ON su.id=t.sender_id
-            WHERE t.match_id=?`
+            WHERE t.match_id=? AND trim(t.body)<>''`
         : `SELECT t.id,t.sender_id,t.receiver_id,t.body,
                   t.client_msg_id,t.read_at,t.created_at,
                   su.username AS sender_username,
@@ -5168,6 +5204,9 @@ async function handleChatRoomsInner(request, env, path) {
         const page = rows.length > limit
           ? rows.slice(rows.length - limit) : rows;
         return json({ ok: true, has_more: rows.length > limit,
+          // 129/8363: Cursor fuer aeltere Seite ehrlich dazu.
+          next_before_id: page.length ? page[0].id : null,
+          next_after_id: page.length ? page[page.length - 1].id : null,
           text_messages: page.map(r => textView(r, me.id,
             isMatch ? { match_id: id } : {})),
           messages: page.map(r => textView(r, me.id,
@@ -5460,8 +5499,14 @@ async function handleChatRoomsInner(request, env, path) {
         threads.sort((a, b) =>
           String(b.last_at || '').localeCompare(String(a.last_at || '')));
       } catch (e) { /* Voice-Threads bleiben echt */ }
-      return json({ ok: true, threads: threads.slice(0, 100),
-        has_more: results.length > 100 || threads.length > 100,
+      // 129/8363: Offset/Limit echt statt fixer 100 ohne Weg.
+      const tLimit = clampLimit(url.searchParams.get('limit'), 100, 100);
+      const tOffset = clampOffset(url.searchParams.get('offset'));
+      const tHasMore = threads.length > tOffset + tLimit;
+      return json({ ok: true,
+        threads: threads.slice(tOffset, tOffset + tLimit),
+        has_more: tHasMore, limit: tLimit, offset: tOffset,
+        next_offset: tHasMore ? tOffset + tLimit : null,
         unread_total: threads.reduce((s, t) => s + t.unread_count, 0) });
     }
     if (method === 'GET' && seg.length === 1) {
@@ -5511,6 +5556,8 @@ async function handleChatRoomsInner(request, env, path) {
       rows = (results || []).reverse();
       const page = rows.length > limit ? rows.slice(rows.length - limit) : rows;
       return json({ ok: true, has_more: rows.length > limit,
+        next_before_id: page.length ? page[0].id : null,
+        next_after_id: page.length ? page[page.length - 1].id : null,
         voice_messages: page.map(r => friendVoiceView(r, me.id)) });
     }
     if (method === 'POST' && seg.length === 1) {
@@ -5751,6 +5798,8 @@ async function handleChatRoomsInner(request, env, path) {
       for (const raw of [afterRaw, beforeRaw])
         if (raw !== null && raw !== '0' && !posInt(raw))
           return fail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
+      // 129/8363: limit wurde still ignoriert (fix 50).
+      const limit = clampLimit(url.searchParams.get('limit'), 50, 100);
       const base = `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
            FROM dating_voice_messages
           WHERE match_id=? AND deleted_at IS NULL
@@ -5758,21 +5807,24 @@ async function handleChatRoomsInner(request, env, path) {
       if (afterRaw !== null) {
         const after = afterRaw === '0' ? 0 : posInt(afterRaw);
         const { results } = await env.DB.prepare(
-          base + ' AND id>? ORDER BY id ASC LIMIT 51')
-          .bind(matchId, after).all();
-        const page = (results || []).slice(0, 50);
-        return json({ ok: true, has_more: (results || []).length > 50,
+          base + ' AND id>? ORDER BY id ASC LIMIT ?')
+          .bind(matchId, after, limit + 1).all();
+        const page = (results || []).slice(0, limit);
+        return json({ ok: true, has_more: (results || []).length > limit,
           next_after_id: page.length ? page[page.length - 1].id : after,
+          next_before_id: page.length ? page[0].id : null,
           voice_messages: page.map(r => voiceView(r, me.id)) });
       }
       const before = beforeRaw === null ? null
         : beforeRaw === '0' ? 0 : posInt(beforeRaw);
       const { results } = await env.DB.prepare(
         base + (before !== null ? ' AND id<?' : '') +
-        ' ORDER BY id DESC LIMIT 51')
-        .bind(matchId, ...(before !== null ? [before] : [])).all();
-      const rows = (results || []).slice(0, 50).reverse();
-      return json({ ok: true, has_more: (results || []).length > 50,
+        ' ORDER BY id DESC LIMIT ?')
+        .bind(matchId, ...(before !== null ? [before] : []), limit + 1).all();
+      const rows = (results || []).slice(0, limit).reverse();
+      return json({ ok: true, has_more: (results || []).length > limit,
+        next_before_id: rows.length ? rows[0].id : null,
+        next_after_id: rows.length ? rows[rows.length - 1].id : null,
         voice_messages: rows.map(r => voiceView(r, me.id)) });
     }
     if (method === 'POST' && seg.length === 1) {
@@ -6156,13 +6208,16 @@ async function handleChatRoomsInner(request, env, path) {
           AND NOT EXISTS (SELECT 1 FROM blocks b
                            WHERE (b.blocker_id=? AND b.blocked_id=u.id)
                               OR (b.blocker_id=u.id AND b.blocked_id=?))
-        ORDER BY u.username ASC LIMIT 11`)
-      .bind(me.id, like, like, like, me.id, me.id).all();
+        ORDER BY u.username ASC LIMIT 11 OFFSET ?`)
+      .bind(me.id, like, like, like, me.id, me.id,
+        clampOffset(url.searchParams.get('offset'))).all();
     // Snapshot 75 (2952): Kappung ehrlich (LIMIT+1) - genau 10
     // Treffer sind komplett, der 11. wird nicht still verschluckt.
     const searchTruncated = (results || []).length > 10;
+    const searchOffset = clampOffset(url.searchParams.get('offset'));
     return json({ ok: true, truncated: searchTruncated,
-      has_more: searchTruncated,
+      has_more: searchTruncated, offset: searchOffset,
+      next_offset: searchTruncated ? searchOffset + 10 : null,
       users: (results || []).slice(0, 10).map(u => ({
       user_id: u.user_id, username: safeUsername(u.username),
       display_name: botDisplay126(u.display_name, u.username, u.is_test_bot), avatar_url: safeAvatarUrl(u.avatar_url, u.username),
@@ -6223,7 +6278,8 @@ async function handleChatRoomsInner(request, env, path) {
           deleted: !!r.message_deleted_at, has_image: !!r.message_has_image,
         } : null,
       }));
-      return json({ ok: true, reports,
+      return json({ ok: true, reports, limit, offset,
+        next_offset: reportsHasMore ? offset + limit : null,
         has_more: reportsHasMore, truncated: reportsHasMore });
     }
     if (method === 'POST' && seg.length === 4 && seg[3] === 'action') {
@@ -6318,6 +6374,7 @@ async function handleChatRoomsInner(request, env, path) {
           LIMIT ? OFFSET ?`).bind(status, limit + 1, offset).all();
       const hasMore = (results || []).length > limit;
       return json({ ok: true, has_more: hasMore, truncated: hasMore,
+        limit, offset, next_offset: hasMore ? offset + limit : null,
         voice_reports: (results || []).slice(0, limit).map(r => ({
           id: r.id,
           context: ['room', 'dating', 'friend'].includes(r.context)
@@ -6623,9 +6680,17 @@ async function handleChatRoomsInner(request, env, path) {
               `UPDATE chat_rooms SET creator_id=?,
                  updated_at=CURRENT_TIMESTAMP WHERE id=?`)
               .bind(mainAdmin.id, existing.id).run().catch(() => {});
+            // 129/8366: genau 1 Ersteller-Mitglied - Alt-
+            // Ersteller wird member, nicht zweiter creator.
             await env.DB.prepare(
-              `INSERT OR IGNORE INTO chat_room_members
-                 (room_id,user_id,role) VALUES (?,?,'creator')`)
+              `UPDATE chat_room_members SET role='member'
+                WHERE room_id=? AND role='creator' AND user_id<>?`)
+              .bind(existing.id, mainAdmin.id).run().catch(() => {});
+            await env.DB.prepare(
+              `INSERT INTO chat_room_members
+                 (room_id,user_id,role) VALUES (?,?,'creator')
+               ON CONFLICT(room_id,user_id)
+               DO UPDATE SET role='creator'`)
               .bind(existing.id, mainAdmin.id).run().catch(() => {});
             ({ results } = await env.DB.prepare(sql).bind(...binds).all());
           }
@@ -6658,6 +6723,7 @@ async function handleChatRoomsInner(request, env, path) {
       // die UI Zugang/Sichtbarkeit/Löschen/Raum-Mod für globale Admins
       // auch in fremden Räumen zeigt. Fremde Rollen stehen nie drin.
       return json({ ok: true, has_more: hasMore, truncated: hasMore,
+        limit, offset, next_offset: hasMore ? offset + limit : null,
         rooms: (results || []).slice(0, limit).map(r => roomView(r, me.id, me)),
         me: { id: me.id,
               is_admin: roleRank(effectiveRole(me)) >= roleRank('admin'),
@@ -7309,6 +7375,7 @@ async function handleChatRoomsInner(request, env, path) {
       }
       return json({ ok: true, voice_messages: voiceMessages,
         messages: voiceMessages, has_more: hasMore,
+        next_before_id: voiceMessages.length ? voiceMessages[0].id : null,
         next_after_id: nextAfterId });
     }
     if (method === 'POST') {
@@ -7458,6 +7525,8 @@ async function handleChatRoomsInner(request, env, path) {
       is_me: m.user_id === me.id, blocked_by_me: !!m.blocked_by_me,
     }));
     return json({ ok: true, members, member_count: room.member_count,
+      limit, offset,
+      next_offset: membersTruncated ? offset + limit : null,
       has_more: membersTruncated, truncated: membersTruncated });
   }
 
@@ -7562,6 +7631,7 @@ async function handleChatRoomsInner(request, env, path) {
       }
       return json({
         ok: true, messages, has_more: hasMore,
+        next_before_id: messages.length ? messages[0].id : null,
         next_after_id: nextAfterId,
       });
     }
@@ -7825,7 +7895,8 @@ async function handleChatRoomsInner(request, env, path) {
         ORDER BY bn.created_at DESC, u.id ASC
         LIMIT ? OFFSET ?`).bind(roomId, limit + 1, offset).all();
     return json({ ok: true, has_more: (results || []).length > limit,
-      truncated: (results || []).length > limit,
+      truncated: (results || []).length > limit, limit, offset,
+      next_offset: (results || []).length > limit ? offset + limit : null,
       bans: (results || []).slice(0, limit).map(b => ({
       user_id: b.user_id, username: safeUsername(b.username), display_name: botDisplay126(b.display_name, b.username, b.is_test_bot),
       avatar_url: safeAvatarUrl(b.avatar_url, b.username), is_test_bot: strictBot104(b.is_test_bot),
