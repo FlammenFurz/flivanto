@@ -1,21 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200"><title>Flivanto</title><defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#30076b"/><stop offset=".52" stop-color="#060218"/><stop offset="1" stop-color="#00303d"/></linearGradient>
-<linearGradient id="stem" x1="0" y1="1" x2=".3" y2="0"><stop offset="0" stop-color="#6d28ff"/><stop offset=".48" stop-color="#e0009a"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a0560"/><stop offset=".55" stop-color="#050118"/><stop offset="1" stop-color="#002b3a"/></linearGradient>
+<linearGradient id="stem" x1="0" y1="1" x2=".25" y2="0"><stop offset="0" stop-color="#7c1dff"/><stop offset=".5" stop-color="#e0009a"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>
 <linearGradient id="wing" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2e7e"/><stop offset=".55" stop-color="#ff7a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
-<linearGradient id="prism" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7b2bff"/><stop offset=".55" stop-color="#0284c7"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="bar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7b2bff"/><stop offset=".55" stop-color="#0284c7"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
 <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff5a00"/><stop offset=".6" stop-color="#ff9a00"/><stop offset="1" stop-color="#ffe45e"/></linearGradient>
-<radialGradient id="glow"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".55"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
-<radialGradient id="glow2"><stop offset="0" stop-color="#06b6d4" stop-opacity=".5"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>
-</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="180" cy="330" r="245" fill="url(#glow)"/><circle cx="460" cy="455" r="195" fill="url(#glow2)"/>
-<path d="M54 398Q256 502 458 384" fill="none" stroke="#22d3ee" stroke-width="16" stroke-linecap="round" stroke-dasharray="310 48 92 48" opacity=".92"/>
-<path d="M158 132C132 92 168 48 202 4c12 40 46 58 38 104-16-20-44-24-58-4-10 12-18 20-24 28z" fill="url(#flame)"/>
-<path d="M132 458L172 104l96-20-32 374z" fill="url(#stem)"/>
-<path d="M172 104l276-44-56 118-208 18z" fill="url(#wing)"/>
-<path d="M172 104l276-44-16 22-252 30z" fill="#fff3c4"/>
-<path d="M190 254l210-24-46 102-168 14z" fill="url(#prism)"/>
-<path d="M190 254l210-24-14 22-190 20z" fill="#cffafe"/>
-<path d="M178 362l62 36-62 36z" fill="#ffffff" stroke="#16043a" stroke-width="9" stroke-linejoin="round"/>
-<path d="M436 296l14 40 40 14-40 14-14 40-14-40-40-14 40-14z" fill="#ffd23f"/>
-<path d="M436 320l7 23 23 7-23 7-7 23-7-23-23-7 23-7z" fill="#fffef5"/>
-<circle cx="78" cy="202" r="12" fill="#ffd23f"/><circle cx="468" cy="222" r="10" fill="#22d3ee"/>
-<path d="M84 58l9 20 20 9-20 9-9 20-9-20-20-9 20-9z" fill="#ffffff"/></g><text x="212" y="110" font-family="Arial,Helvetica,sans-serif" font-size="78" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#wing)">vanto</tspan></text><path d="M218 142Q400 108 592 142" fill="none" stroke="#22d3ee" stroke-width="10" stroke-linecap="round"/><path d="M604 110l10 28 28 10-28 10-10 28-10-28-28-10 28-10z" fill="#ffd23f"/><circle cx="224" cy="168" r="6" fill="#ff2e7e"/><circle cx="248" cy="168" r="6" fill="#ff8a00"/><circle cx="272" cy="168" r="6" fill="#22d3ee"/></svg>
+<radialGradient id="glow"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".5"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow2"><stop offset="0" stop-color="#06b6d4" stop-opacity=".45"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>
+</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="175" cy="335" r="240" fill="url(#glow)"/><circle cx="465" cy="455" r="190" fill="url(#glow2)"/>
+<path d="M58 414Q256 504 454 396" fill="none" stroke="#22d3ee" stroke-width="19" stroke-linecap="round" stroke-dasharray="300 52 88 52" opacity=".95"/>
+<path d="M148 128C118 84 160 42 204 6c10 42 48 60 38 110-16-22-46-26-62-6-12 10-22 16-32 18z" fill="url(#flame)"/>
+<path d="M124 464L166 104l104-22-34 382z" fill="url(#stem)"/>
+<path d="M166 104l290-52-60 128-214 16z" fill="url(#wing)"/>
+<path d="M166 104l290-52-20 26-262 38z" fill="#fff3c4"/>
+<path d="M186 254l222-26-50 106-176 12z" fill="url(#bar)"/>
+<path d="M186 254l222-26-16 24-200 22z" fill="#cffafe"/>
+<path d="M172 368l72 42-72 42z" fill="#ffffff" stroke="#16043a" stroke-width="10" stroke-linejoin="round"/>
+<path d="M440 288l16 46 46 16-46 16-16 46-16-46-46-16 46-16z" fill="#ffd23f"/>
+<path d="M440 316l8 26 26 8-26 8-8 26-8-26-26-8 26-8z" fill="#fffef5"/>
+<path d="M76 64l11 26 26 11-26 11-11 26-11-26-26-11 26-11z" fill="#ffffff"/></g><text x="212" y="110" font-family="Arial,Helvetica,sans-serif" font-size="78" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#wing)">vanto</tspan></text><path d="M218 144Q400 110 594 144" fill="none" stroke="#22d3ee" stroke-width="11" stroke-linecap="round"/><path d="M608 104l11 30 30 11-30 11-11 30-11-30-30-11 30-11z" fill="#ffd23f"/><circle cx="226" cy="170" r="7" fill="#ff2e7e"/><circle cx="252" cy="170" r="7" fill="#ff8a00"/><circle cx="278" cy="170" r="7" fill="#22d3ee"/></svg>
