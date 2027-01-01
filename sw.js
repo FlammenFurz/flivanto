@@ -1,7 +1,7 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2027.01.01-100';
+const VERSION='2027.01.01-101';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=100','/icon.svg?v=100','/icon-maskable.svg?v=100','/icon-192.png?v=100','/icon-512.png?v=100','/icon-maskable-512.png?v=100','/icon-180.png?v=100'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=101','/icon.svg?v=101','/icon-maskable.svg?v=101','/icon-192.png?v=101','/icon-512.png?v=101','/icon-maskable-512.png?v=101','/icon-180.png?v=101'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
