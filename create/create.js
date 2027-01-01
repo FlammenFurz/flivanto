@@ -1,5 +1,9 @@
 'use strict';
-/* Snapshot 121 (7551-7560, KI6, Version 2027.01.01-117,
+/* Snapshot 122 (7651-7660, KI6, Version 2027.01.01-118,
+   Ziel ?v=118; Basis 121): News Snapshot 122, Offline
+   schlaegt 429-Text und raeumt alten Stand weg, Sperre erst
+   nach gueltiger Profil-Antwort aufgehoben, Fokus ohne Scroll.
+   Snapshot 121 (7551-7560, KI6, Version 2027.01.01-117,
    Ziel ?v=117; Basis 120): News-Knopf Snapshot 121, Stand-
    Takt 60 s sichtbar (Dating quasi live ohne manuell, gleicher
    Stand = kein DOM-/Fokus-Flackern), Bann verwirft parallele
@@ -52,7 +56,7 @@
     });
   });
   /* 121: News wie auf Home - Shell zeigt das News-Sheet
-     (Entfernt/Hinzugefügt/Repariert Snapshot 121), allein
+     (Entfernt/Hinzugefügt/Repariert Snapshot 122), allein
      geöffnet ehrlich zur Startseite mit #news. Kein Karten-
      Schloss: der Hub bleibt dahinter, Fokus bleibt hier. */
   var newsBtn = document.getElementById('newsHint');
@@ -61,7 +65,7 @@
       newsBtn.removeAttribute('aria-haspopup');
       var nt = newsBtn.querySelector('.newsText');
       if (nt) nt.innerHTML =
-        '<b>Neuigkeiten (Snapshot 121):</b> Entfernt · ' +
+        '<b>Neuigkeiten (Snapshot 122):</b> Entfernt · ' +
         'Hinzugefügt · Repariert – tippe hier zur Startseite, ' +
         'dort steht alles oben im <b>☰ Menü</b> unter ' +
         '<b>📰 News</b>.';
@@ -197,7 +201,7 @@
     if (!retryBtn) return;
     if (hidden && document.activeElement === retryBtn) {
       var first = document.querySelector('.card:not([hidden])');
-      if (first) first.focus();
+      if (first) first.focus({ preventScroll: true });
     }
     retryBtn.hidden = hidden;
   }
@@ -209,7 +213,7 @@
       /* 119: naechste Karte in Hub-Reihenfolge ist Chat. */
       var g = document.querySelector('[data-go="chat"]') ||
         document.querySelector('.card:not([hidden])');
-      if (g && g !== datingCard) g.focus();
+      if (g && g !== datingCard) g.focus({ preventScroll: true });
     }
     datingCard.hidden = true;
   }
@@ -221,6 +225,17 @@
       return;
     }
     if (Date.now() < rateUntil) {
+      /* 122: Offline schlaegt den 429-Text - sonst ueberschrieb
+         der Minuten-Takt die Offline-Meldung und alter Dating-/
+         Live-Stand blieb als frisch stehen. */
+      if (!navigator.onLine) {
+        standAt = Date.now();
+        hideDating(); clearLive('Live-Stand offline nicht ladbar');
+        setStatusText(
+          'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.');
+        setRetry(false); scheduleWake();
+        return;
+      }
       var sec = Math.ceil((rateUntil - Date.now()) / 1000);
       setStatusText(
         'Zu viele Anfragen – echter Stand lädt in ' + sec +
@@ -267,11 +282,14 @@
         });
     }).then(function (d) {
       if (seq !== standSeq) return; /* 116: alter Stand verworfen */
-      authBlocked = false;
       var p = d.profile;
       if (!p || typeof p !== 'object' || Array.isArray(p)) {
         throw new Error('Profil-Antwort unvollständig');
       }
+      /* 122: Sperre erst nach gueltiger Profil-Antwort aufheben -
+         vorher loeschte schon eine kaputte Antwort authBlocked
+         und der Live-Poll lief trotz Sperre wieder. */
+      authBlocked = false;
       if (p.dating_profile_created === true) {
         if (datingCard) datingCard.hidden = false;
         var dm = document.getElementById('datingMeta');
