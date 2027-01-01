@@ -1,3 +1,23 @@
+// Snapshot 105 (KI3, Aufgaben 5921-5930): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Repariert: Glyph-Tofu Runde 3 - Server-Text (Chat/Name/
+// Nachricht) mit Wuerfel-Glyphen U+2680-2685, Schach
+// U+2654-265F und Mahjong U+1F000-1F02F (ausser U+1F004)
+// fehlt in Handy-Fonts = Tofu; VS15 (U+FE0E) erzwang
+// Text-Praesentation (monochrom statt Farb-Emoji).
+// stripDirty101 bildet jetzt auf 🎲+Augenzahl (Wert bleibt
+// echt), ♟️ und 🀄 ab, entfernt VS15 und ergaenzt VS16
+// bei nackten ↩️/⏱️/⏹️/🏷️/❤️/☀️/✈️/✍️/ℹ️ aus Server-Text.
+// Im eigenen UI standen ↩️/⏱️/⏹️/🏷️ noch ohne VS16
+// (Quiz-Timer/Kategorie, Vorlesen-Stopp, Raum-Liste) -
+// jetzt ueberall mit VS16 wie Schild/Auge in Snapshot 104.
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe 5/15/25/35 + Start 0/10/20/30
+// fangfrei, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Geheimnisse nie in Views, Text ODER Voice,
+// move_id-Idempotenz bleibt.
 // Snapshot 104 (KI3, Aufgaben 5821-5830): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Repariert: Glyph-Tofu Runde 2 - Schild (Safe) und Auge
@@ -2964,7 +2984,22 @@
     // Schild/Auge ohne VS16 sind Text-Praesentation
     // (monochrom/Tofu statt Farb-Emoji) - VS16 ergaenzen,
     // vorhandenes VS16 nicht verdoppeln.
-    return t.replace(/\uD83C[\uDCA0-\uDCCE\uDCD0-\uDCFF]/g, '🃏')
+    // Snapshot 105: Wuerfel-Glyphen U+2680-2685 aus Server-
+    // Text auf 🎲+Augenzahl (Wert bleibt lesbar statt Tofu),
+    // Schach U+2654-265F auf ♟️, Mahjong U+1F000-1F02F
+    // (ausser U+1F004) auf 🀄. VS15 (U+FE0E) raus - es
+    // erzwingt monochrome Text-Praesentation. Nackte
+    // Text-Praesentations-Glyphen bekommen VS16 (Farb-Emoji
+    // statt monochrom/Tofu), vorhandenes VS16 bleibt einfach.
+    return t.replace(/[\u2680-\u2685]/g, function (d105) {
+        return '🎲' + (d105.charCodeAt(0) - 0x267F);
+      })
+      .replace(/[\u2654-\u265F]/g, '♟️')
+      .replace(/\uD83C[\uDC00-\uDC03\uDC05-\uDC2F]/g, '🀄')
+      .replace(/\uFE0E/g, '')
+      .replace(/([\u21A9\u23F1\u23F9\u2600\u2708\u270D\u2139\u2764])(?!\uFE0F)/g, '$1️')
+      .replace(/\uD83C\uDFF7(?!\uFE0F)/g, '🏷️')
+      .replace(/\uD83C[\uDCA0-\uDCCE\uDCD0-\uDCFF]/g, '🃏')
       .replace(/\uD83D\uDEE1(?!\uFE0F)/g, '🛡️')
       .replace(/\uD83D\uDC41(?!\uFE0F)/g, '👁️')
       .replace(/\uD83C[\uDC30-\uDC93]/g, '🀄')
@@ -3609,7 +3644,7 @@
     }
     if (typeof updateReopenBtn === 'function') updateReopenBtn();
     if (typeof roomMsg === 'function')
-      roomMsg('↩ Zurück zur Raumliste – der Raum läuft weiter. ' +
+      roomMsg('↩️ Zurück zur Raumliste – der Raum läuft weiter. ' +
         '„Letzten Raum wieder öffnen“ bringt dich zurück ins Spiel.');
     var panel = $('roomPanel');
     if (panel && panel.scrollIntoView)
@@ -4053,7 +4088,7 @@
         });
       var mySpeakGen80 = ++speakGen80;
       speaking = true;
-      btn.textContent = '⏹ Vorlesen stoppen';
+      btn.textContent = '⏹️ Vorlesen stoppen';
       (function speakNext95(i95) {
         if (mySpeakGen80 !== speakGen80) return; // alte Stimme (80)
         if (i95 >= chunks95.length) {
@@ -8713,7 +8748,7 @@
         (quiz.questionNumber != null
           ? '<span>Frage <strong>' + quiz.questionNumber +
             (quiz.total ? ' von ' + quiz.total : '') + '</strong></span>' : '') +
-        (quiz.category ? '<span>🏷 ' + esc(quiz.category) + '</span>' : '') +
+        (quiz.category ? '<span>🏷️ ' + esc(quiz.category) + '</span>' : '') +
         (quiz.difficulty ? '<span>' + esc(quiz.difficulty) + '</span>' : '') +
         (quiz.pointsPerCorrect != null
           ? '<span>Richtig: <strong>500–1000 Punkte</strong> (schnell = mehr)</span>' : '') +
@@ -8726,14 +8761,14 @@
       html += '<div class="quiz-timer' + (secondsLeft <= 5 && secondsLeft > 0
           ? ' urgent' : '') + '" data-quiz-timerwrap="1" role="timer" ' +
         'aria-label="Restzeit für diese Frage">' +
-        '<span class="quiz-timer-num">⏱ <strong data-quiz-timer="1">' +
+        '<span class="quiz-timer-num">⏱️ <strong data-quiz-timer="1">' +
         Math.ceil(secondsLeft) + '</strong> s</span>' +
         '<span class="quiz-timer-track"><span data-quiz-timerbar="1" style="width:' +
         (quizTimer.limit > 0
           ? Math.max(0, Math.min(100, secondsLeft / quizTimer.limit * 100))
           : 100) + '%"></span></span></div>';
     else if (room.status === 'playing' && !quiz.revealed && !finished)
-      html += '<p class="roomhint">⏱ Timer kommt vom Server …</p>';
+      html += '<p class="roomhint">⏱️ Timer kommt vom Server …</p>';
     // Frage + 4 Antworten.
     if (!quiz.questionText && !quiz.answers)
       html += '<p class="roomhint">❓ Nächste Frage wird vom Server geladen …</p>';
@@ -10273,7 +10308,7 @@
       catch (e) {}
     }
     updateReopenBtn();
-    roomMsg('↩ Zurück zur Raumliste – der Raum läuft weiter. ' +
+    roomMsg('↩️ Zurück zur Raumliste – der Raum läuft weiter. ' +
       '„Letzten Raum wieder öffnen“ bringt dich ins Spiel.');
   }
   async function joinRoomById(id, mode) {
@@ -10432,7 +10467,7 @@
         try { sessionStorage.setItem('flivanto-game-room', String(id)); }
         catch (e3) {}
         updateReopenBtn();
-        roomMsg('↩ Zurück zur Raumliste – der Raum läuft weiter.');
+        roomMsg('↩️ Zurück zur Raumliste – der Raum läuft weiter.');
         return;
       }
       setRoom(d);
