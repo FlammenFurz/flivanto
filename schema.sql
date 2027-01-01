@@ -749,6 +749,26 @@ CREATE INDEX IF NOT EXISTS idx_friend_voice_pair ON friend_voice_messages(sender
 CREATE INDEX IF NOT EXISTS idx_friend_voice_inbox ON friend_voice_messages(receiver_id,read_at,id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_voice_client
   ON friend_voice_messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL;
+-- Snapshot 126 TEXT: Einzel-Text (gegenseitige Freunde,
+-- wie friend_voice_messages; Match=messages, Raum=
+-- chat_room_messages). Limit 1000, Idempotenz client_msg_id.
+CREATE TABLE IF NOT EXISTS friend_text_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1000),
+  client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+  read_at TEXT, deleted_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK(sender_id<>receiver_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friend_text_pair
+  ON friend_text_messages(sender_id,receiver_id,id);
+CREATE INDEX IF NOT EXISTS idx_friend_text_inbox
+  ON friend_text_messages(receiver_id,read_at,id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_text_client
+  ON friend_text_messages(sender_id,client_msg_id)
+  WHERE client_msg_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS dating_call_signals(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
@@ -1112,3 +1132,30 @@ CREATE INDEX IF NOT EXISTS idx_live_signals_sender125
   ON live_signals(sender_id,id);
 CREATE INDEX IF NOT EXISTS idx_live_signals_created125
   ON live_signals(created_at,id);
+
+-- Snapshot 126 (KI7, 8061-8070, Zielversion 2027.01.01-122):
+-- Kern nur Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
+-- Support/Admin/News. Entfernte Funktionen bleiben entfernt
+-- (Routen 410/voice_only), Alt-Tabellen werden NICHT
+-- geloescht, keine Daten angefasst. Nur idempotente Indizes:
+-- Bot-/Nutzer-Suche ueber Anzeigename, Support je Konto+Status
+-- (Bot-Support-Meldungen nur Haupt-Admin, Code), gegenseitige
+-- Freunde fuer Einzel-Chat, Dating-Voice-Ungelesen, Gruppen-
+-- Name-Suche, Freund-Voice-Absender (Bot-Cleanup). Keine
+-- Nutzer/Bots anlegen (50 Test-Bots seedet/loescht nur
+-- Haupt-Admin: echt DB, bestaetigte .invalid-Mail,
+-- Zufallspasswort je Seed, 🤖 erkennbar, nie Dating/Anruf).
+-- Wallet ohne Floor, alles bis 0, nie negativ. Admin
+-- versteckt in DB, Modus nur eigenes Konto MrFlammenfurz.
+CREATE INDEX IF NOT EXISTS idx_users_display_lower126
+  ON users(lower(trim(display_name)),id);
+CREATE INDEX IF NOT EXISTS idx_support_bug_user_status126
+  ON support_bug_reports(user_id,status,id DESC);
+CREATE INDEX IF NOT EXISTS idx_follows_following_follower126
+  ON follows(following_id,follower_id);
+CREATE INDEX IF NOT EXISTS idx_dating_voice_receiver_deleted126
+  ON dating_voice_messages(receiver_id,deleted_at,read_at,id);
+CREATE INDEX IF NOT EXISTS idx_chat_rooms_name_lower126
+  ON chat_rooms(lower(trim(name)),id);
+CREATE INDEX IF NOT EXISTS idx_friend_voice_sender_deleted126
+  ON friend_voice_messages(sender_id,deleted_at,id);

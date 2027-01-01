@@ -1,3 +1,6 @@
+# Snapshot 126 (8091-8100, KI10): plus AUDIT125/
+# AUDIT126-KI10/TESTS125, snapshot126/deploy-snapshot126
+# (Verteidigung, echter Schutz ist make-deploy.sh).
 # Snapshot 125 (7991-8000, KI10): plus AUDIT124/
 # AUDIT125-KI10/TESTS124, snapshot125/deploy-snapshot125,
 # mensch3d124 (alt) -> / (Verteidigung, echter Schutz
@@ -110,3 +113,8 @@
 /snapshot125-ki10/*  /  302
 /deploy-snapshot125/*  /  302
 /games/mensch3d124.js  /  302
+/AUDIT125.md  /  302
+/AUDIT126-KI10.md  /  302
+/TESTS125.md  /  302
+/snapshot126-ki10/*  /  302
+/deploy-snapshot126/*  /  302

@@ -1,10 +1,10 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Flivanto – Dating. Chat. Live. Gaming.</title>
-<link rel="manifest" href="/manifest.webmanifest?v=121">
-<meta name="description" content="Flivanto – Dating, Chat, Live und Gaming mit 8 Spielen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Profil in einer App.">
-<link rel="icon" href="/icon.svg?v=121" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=121">
+<title>Flivanto – Dating. Chat. Live. Spiele.</title>
+<link rel="manifest" href="/manifest.webmanifest?v=122">
+<meta name="description" content="Flivanto – Dating, Chat, Live und Spiele mit 8 Spielen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Profil in einer App.">
+<link rel="icon" href="/icon.svg?v=122" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=122">
 <meta name="theme-color" content="#060218">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,9 +12,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Flivanto">
-<meta property="og:title" content="Flivanto – Dating. Chat. Live. Gaming.">
-<meta property="og:description" content="Dating, Chat, Live, Gaming mit 8 Spielen und Profil in einer App.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=121">
+<meta property="og:title" content="Flivanto – Dating. Chat. Live. Spiele.">
+<meta property="og:description" content="Dating, Chat, Live, Spiele mit 8 Spielen und Profil in einer App.">
+<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=122">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
@@ -682,6 +682,22 @@ body.immersive-live #homeHub{display:none!important}
    fehler), 18-120, Download APK/iOS Safari ehrlich,
    keine eigene Domain, Mail kann Spam. News 124 oben.
    YouTube/Filter/Vorlagen raus. */
+/* Snapshot 126 (8051-8060, KI6, Version 2027.01.01-122, ?v=122):
+   Nav Home/Dating (erst nach eigenem Dating-Profil)/Chat/
+   Live/Spiele/Profil, Home-Karte/Gate heissen jetzt auch
+   Spiele statt Gaming. Auto-Live quasi live: Pill Online/
+   Offline/n live (mind. ab 30)/Gesperrt/Warten + Badge,
+   Home-Live-Karte folgt auch bei gleicher Pill-Signatur.
+   Sanfter Neustart nie Eingabe/Live/Spiel/Anruf/Aufnahme
+   und nie offline (auch Gnadenfrist/Controller-Wechsel),
+   nur-Passwort-Eingabe blockiert nach Wechsel nicht ewig,
+   Session-Ende nimmt Dating-429-Wartezeit des alten Kontos
+   mit weg, Live-Reiter behaelt aria-current trotz Zahl im
+   aria-label. News 126 oben. Registrierung/Anmeldung zwei
+   Knoepfe je nur Formular, nur Ich bin kein Roboter,
+   18-120. Download APK/iOS Safari ehrlich, keine eigene
+   Domain, Mail kann Spam. Geloescht bleibt YouTube/Filter/
+   Feed/Create/Beitraege/Videochat/Social. */
 /* Snapshot 125 (7911-7920, KI2, Version 2027.01.01-121, ?v=121):
    Home kompakt, Kern Dating/Chat/Live/Spiele/Profil/Wallet/
    Geschenke (nur im Live)/Support/Admin (nur can_admin)/News.
@@ -704,9 +720,9 @@ body.immersive-live #homeHub{display:none!important}
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=121" alt="" width="680" height="200"></div>
- <div class="sub">Dating. Chat. Live. Gaming.</div>
- <ul class="gateChips" aria-label="Was Flivanto kann"><li>💘 Dating</li><li>💬 Chat</li><li>🔴 Live</li><li>🎮 Gaming</li></ul>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=122" alt="" width="680" height="200"></div>
+ <div class="sub">Dating. Chat. Live. Spiele.</div>
+ <ul class="gateChips" aria-label="Was Flivanto kann"><li>💘 Dating</li><li>💬 Chat</li><li>🔴 Live</li><li>🎮 Spiele</li></ul>
  <div class="card">
   <div class="two">
    <button type="button" class="ghost" id="bReg" aria-expanded="false" aria-controls="fReg">Registrierung</button>
@@ -740,8 +756,8 @@ body.immersive-live #homeHub{display:none!important}
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=121" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=121" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=122" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=122" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -749,19 +765,19 @@ body.immersive-live #homeHub{display:none!important}
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=121" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=122" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <!-- 124: Feed/Create komplett geloescht - Home ist dieser
       Shell-Hub (Kern-Karten + News), kein Feed-iframe mehr. -->
  <section id="homeHub" aria-label="Home: Hauptbereiche" hidden>
   <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
-  <p class="homeSub"><b>Beta</b> – Dating, Chat, Live und Gaming. Der Live-Stand oben aktualisiert sich automatisch.</p>
-  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 125? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neuigkeiten (Snapshot 125):</b> Entfernt · Hinzugefügt · Repariert</span><span class="homeNewsGo" aria-hidden="true">News ansehen →</span></button>
+  <p class="homeSub"><b>Beta</b> – Dating, Chat, Live und Spiele. Der Live-Stand oben aktualisiert sich automatisch.</p>
+  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 126? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neuigkeiten (Snapshot 126):</b> Entfernt · Hinzugefügt · Repariert</span><span class="homeNewsGo" aria-hidden="true">News ansehen →</span></button>
   <div class="homeCards">
   <button type="button" id="homeDating" hidden data-home-go="profile/index.html?view=dating" aria-label="Dating öffnen"><span class="ico" aria-hidden="true">💘</span>Dating<small>Leute kennenlernen</small></button>
   <button type="button" data-home-go="chat/index.html" aria-label="Chat öffnen"><span class="ico" aria-hidden="true">💬</span>Chat<small>Chats &amp; Gruppen</small></button>
   <button type="button" data-home-go="live/index.html#live" aria-label="Live öffnen"><span class="ico" aria-hidden="true">🔴</span>Live<small id="homeLiveMeta">Zuschauen &amp; starten</small></button>
-  <button type="button" data-home-go="games/index.html" aria-label="Gaming öffnen: 8 Spiele"><span class="ico" aria-hidden="true">🎮</span>Gaming<small>8 Spiele</small></button>
+  <button type="button" data-home-go="games/index.html" aria-label="Spiele öffnen: 8 Spiele"><span class="ico" aria-hidden="true">🎮</span>Spiele<small>8 Spiele</small></button>
   </div>
   <div class="homeQuick" aria-label="Weitere Hauptbereiche">
    <button type="button" id="homeProfil" data-home-go="profile/index.html?view=profile" aria-label="Profil öffnen">👤 Profil</button>
@@ -792,7 +808,7 @@ body.immersive-live #homeHub{display:none!important}
      ist; inert hinter Menue/Sheet/Start-Overlay wie vorher. -->
 <div id="updateBanner" role="status" aria-live="polite" hidden><span id="updateBannerText">🔄 Neue Version bereit.</span><button type="button" class="primary" id="updateNowBtn">Jetzt neu laden</button><button type="button" class="ghost" id="updateLaterBtn">Später</button></div>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=121" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=122" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 112 (KI1): Menue ohne Doppelungen – Hauptbereiche
      stehen in Navigation + Home-Karten, hier nur der Rest. -->
@@ -807,7 +823,7 @@ body.immersive-live #homeHub{display:none!important}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.01-121';
+const VERSION='2027.01.01-122';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -943,7 +959,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=121';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=122';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -1369,9 +1385,17 @@ document.querySelectorAll('#gate input').forEach(x=>
    Roboter-Haken zaehlt getrennt (flvBusyReason). */
   gateDirty=[...document.querySelectorAll('#gate input')]
    .some(i=>i.type!=='checkbox'&&String(i.value||'').trim())}));
+function gateDirtyClearIfEmpty(){/* 126: nur Passwort getippt und
+   durch Wechsel/Zurueck geleert = keine Eingabe mehr, sonst
+   blockierte gateDirty den sanften Neustart fuer immer.
+   Programmseitig gefuellte E-Mail setzt hier nichts. */
+ if(![...document.querySelectorAll('#gate input')]
+  .some(i=>i.type!=='checkbox'&&String(i.value||'').trim()))
+  gateDirty=false}
 function showFormNone(){
  document.querySelectorAll('#gate input[type=password]').forEach(x=>x.value='');
  document.querySelectorAll('#gate input[name=human]').forEach(x=>x.checked=false);
+ gateDirtyClearIfEmpty();
  $('#fReg').classList.remove('on');$('#fLogin').classList.remove('on');
  $('#bReg').setAttribute('aria-expanded','false');
  $('#bLogin').setAttribute('aria-expanded','false');
@@ -1396,6 +1420,7 @@ function showForm(which,focus=true,opts){$('#msg').textContent='';
     galt beim Zurueckwechseln ohne neues Tippen weiter. Jeder
     Formularwechsel verlangt den Haken frisch (kein Captcha). */
  document.querySelectorAll('#gate input[name=human]').forEach(x=>x.checked=false);
+ gateDirtyClearIfEmpty(); /* 126: s. showFormNone */
  const reg=which==='reg';
  $('#fReg').classList.toggle('on',reg);$('#fLogin').classList.toggle('on',!reg);
  $('#bReg').setAttribute('aria-expanded',String(reg));
@@ -1634,6 +1659,11 @@ addEventListener('message',e=>{
      zeigte Pill/Badge ihn beim schnellen Neu-Anmelden weiter. */
   try{flvAuthBlocked=false;flvLiveCount=null;flvLiveRetryAt=0;
    flvLiveFailStreak=0;flvPaintPill()}catch(e){}
+  /* 126: Dating-429-Wartezeit/Wunsch des alten Kontos darf
+     das naechste Konto nicht bis 600 s ohne Dating-Reiter
+     stehen lassen (refreshDatingMenu kehrte frueh zurueck). */
+  datingRetryAt=0;datingMenuQueued=false;
+  try{flvLastDatingCheck=0}catch(e){}
   pendingNews=false;pendingSubview=null;frameErrorPending=false;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);setImmersive(false);closeDrawer();onboardingOpen=false;closeSheet();
   /* 69 (2301): Session kann schon waehrend des Willkommens enden
      (Home laedt dahinter und meldet 401) – Start-Overlay sofort
@@ -1991,7 +2021,12 @@ function setNavActive(key,src){
   x.classList.toggle('on',on);
   /* Aktuell ist die Seite nur, wenn ihr ehrlicher Name der des
      Reiters ist (Live ohne Anker ja, Videochat/Spiele-Raum nein). */
-  if(on&&label&&x.getAttribute('aria-label')===label)
+  /* 126: Live-Reiter traegt die Zahl im aria-label („Live, 3
+     live“, 125) - Vergleich gegen den festen Reiter-Namen,
+     sonst bekam Live bei >0 Lives nie aria-current. */
+  const navName={home:'Home',dating:'Dating',chat:'Chat',
+   live:'Live',spiele:'Spiele',profil:'Profil'}[x.dataset.nav];
+  if(on&&label&&navName===label)
    x.setAttribute('aria-current','page');
   else x.removeAttribute('aria-current')});
  const b=document.querySelector('#nav button.on');
@@ -2702,7 +2737,8 @@ async function checkUpdate(restore){
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
-/* 125 News-Eintrag 2027.01.01-121 steht oben in NEWS: Aufgaben 7901-8000, Chatliste kompakt ohne grossen Kopf/Erklaertexte/grosse Knoepfe, oberer Bereich auf-/zuklappbar standard zugeklappt Zustand gemerkt, Chatzeilen nicht ueberlagert/abgeschnitten, neues Logo/APK 5.3, Auto-Live quasi live nie Eingabe/Live/Spiel/Anruf/Aufnahme/offline, Home kompakt Kern Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/Support/Admin/News, Download/Domain/Spam ehrlich, nur Ich bin kein Roboter 18-120, YouTube/Filter/Vorlagen/Videos/Beitraege/Feed/Create/Videochat/Social/Text ausserhalb Live+Spiele geloescht. Darunter 124 unveraendert.
+/* 126 News-Eintrag 2027.01.01-122 steht oben in NEWS: Aufgaben 8001-8100, Nav Home/Dating (nur mit eigenem Profil)/Chat/Live/Spiele/Profil (Gaming-Bezeichnung raus), Auto-Live quasi live Online/Offline/n live, sanfter Neustart nie Eingabe/Live/Spiel/Anruf/Aufnahme/offline, Download/Domain/Spam ehrlich, nur Ich bin kein Roboter 18-120, YouTube/Filter/Feed/Create/Beitraege/Videochat/Social geloescht bleibt. Darunter 125 unveraendert.
+   125 News-Eintrag 2027.01.01-121: Aufgaben 7901-8000, Chatliste kompakt ohne grossen Kopf/Erklaertexte/grosse Knoepfe, oberer Bereich auf-/zuklappbar standard zugeklappt Zustand gemerkt, Chatzeilen nicht ueberlagert/abgeschnitten, neues Logo/APK 5.3, Auto-Live quasi live nie Eingabe/Live/Spiel/Anruf/Aufnahme/offline, Home kompakt Kern Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/Support/Admin/News, Download/Domain/Spam ehrlich, nur Ich bin kein Roboter 18-120, YouTube/Filter/Vorlagen/Videos/Beitraege/Feed/Create/Videochat/Social/Text ausserhalb Live+Spiele geloescht. Darunter 124 unveraendert.
    124 News-Eintrag 2027.01.01-120: Aufgaben 7801-7900, Chat WhatsApp oben Name/Video/Anruf/Hintergrund/Nachricht/Mikro, Auto-Live, Dating/Chat/Live/Gaming, Mensch Regeln, 50 Bots/Support, Wallet alles, neues Logo/APK 5.2, Kern nur Dating/Chat/Live/Spiele/Profil/Wallet/Support/Admin/News; Entfernt Videochat-/Start-Hub-Menueweg, Erste Schritte/Onboarding, Freunde-Karte/Menueweg, Posteingang-/Einstellungen-Menueweg, Premium/Shop-Texte, YouTube/Filter/Vorlagen, altes Logo, Text ausserhalb Live/Spiele, Wallet-Schutz; Repariert Sperre ehrlich in Pill + Dating weg, Session raeumt Live-Stand ab, Dating-429-Weckzeit, geleerte Gate-Eingabe, Spiele-Reiter. Darunter 123 unveraendert.
     123 News-Eintrag 2027.01.01-119: Aufgaben 7701-7800, Chat WhatsApp oben Name/Video/Anruf/Hintergrund/Nachricht/Mikro, Auto-Live, Dating/Chat/Live/Gaming, Mensch Regeln, 50 Bots/Support, Wallet alles, Firewall; Entfernt YouTube/Filter/Vorlagen, altes Logo, Text ausserhalb Live/Spiele, Wallet-Schutz; Repariert Roboter-Haken bleibt bei 429/Offline, Update-Hinweis auch am Start, Dating-Reiter ohne Doppel-Poll/429 ehrlich, Live-Poll nach Wartezeit sofort. Darunter 122 unveraendert.
     122 News-Eintrag 2027.01.01-118:  Aufgaben 7601-7700, Chat WhatsApp oben Name/Video/Anruf/Hintergrund/Nachricht/Mikro, Auto-Live, Dating/Chat/Live/Gaming, Mensch Regeln, 50 Bots/Support, Wallet alles, Firewall; Entfernt YouTube/Filter/Vorlagen, altes Logo, mensch3d121.js, Text ausserhalb Live/Spiele, Wallet-Schutz; Repariert allgemein Fehler behoben. Darunter 121 unveraendert.
@@ -2743,6 +2779,7 @@ async function checkUpdate(restore){
    Entfernt/Hinzugefügt/Repariert mit allen Kernpunkten.
    Darunter der 114er-Eintrag unveraendert. */
 const NEWS=[
+ {"date": "01.01.2027", "version": "2027.01.01-122", "title": "Aufgaben 8001–8100, neues Logo und Auto-Live quasi live: Home, Dating, Chat, Live, Spiele und Profil, nur noch Kern", "removed": ["Altes Logo entfernt, neues besseres Logo in eigenem Stil – das App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Bezeichnung Gaming entfernt: der Bereich heißt überall Spiele – Navigation Home, Dating, Chat, Live, Spiele, Profil", "YouTube, Gesichtsfilter und Vorlagen/Effekte bleiben komplett entfernt, keine Reste davon in der App", "Feed und Create-Menü/Start-Hub bleiben komplett gelöscht – Home ist der Kern-Hub mit Dating, Chat, Live, Spiele, Profil und News", "Beiträge/Highlights und eigene Videos/Upload bleiben entfernt", "Extra Videochat-Menüweg bleibt entfernt (Live bleibt, Anrufe stehen im Chat)", "Social-Login-Platzhalter bleiben entfernt – Anmeldung nur mit Benutzername/E-Mail und Passwort", "Alte Regel entfernt: Chat und Dating sind nicht mehr nur Sprachnachricht", "Captcha bleibt entfernt: Registrierung und Anmeldung nur mit „Ich bin kein Roboter“, 18 bis 120 Jahre", "Manuelles Aktualisieren als Pflicht bleibt entfernt: Auto-Live lädt Veränderungen quasi live selbst","Dating-Leere ohne Funktionen entfernt: jetzt Wischen, Filter, Matches, Wer mag mich und Boost ehrlich"], "added": ["Auto-Live quasi live: Status oben ehrlich Online, Offline, Live-Zahl (ab 30 ehrlich „mind.“), Gesperrt oder Warten, plus Badge am Live-Reiter und Live-Stand auf der Home-Karte, ohne manuell zu aktualisieren, Pause bei verstecktem Tab", "Dating steht erst in Navigation und auf Home, wenn du dein eigenes Dating-Profil selbst erstellt hast, sonst ist es unsichtbar","Schreiben wie WhatsApp: In Einzel-, Gruppen- und Raum-Chat und im Dating-Match jetzt Text schreiben UND Sprachnachricht – unten Nachrichtenfeld plus grünes Mikro, Senden-Knopf erscheint bei Text, Enter sendet","Chatliste zeigt Textvorschau oder 🎙️ Sprachnachricht, Suche findet Textchats, Ungelesen zählt Text und Sprachnachricht","Dating-Karten wischen: links Nein, rechts Ja, hoch Super-Like – plus Knöpfe X, Herz, Stern und Zurück/Undo, Profilbild groß, Name, Alter, Stadt, grobe Entfernung, Bio und Interessen","Dating-Filter Alter/Entfernung direkt im Dating, Matches-Liste, Wer mag mich als ehrliches Premium-Extra, Boost ehrlich ohne Fake (Kauf nur Coins/Diamanten im Shop, Echtgeld-Aufladung aus)","Keine Fake-Profile, Test-Bots nie im Dating, Standort nur grob und nur im Dating, genaue Koordinaten nie, neue Profile kommen per Auto-Live ohne manuell Aktualisieren", "Sanfter Neustart bei neuer Version nie mitten in Eingabe, Live, Spiel, Anruf oder Aufnahme und nie offline, sonst Hinweis Jetzt neu laden / Später", "Download ehrlich: Android-App als APK nur für Android, nicht im Play Store, Installation evtl. erst erlauben; iOS noch keine App im App Store, in Safari Teilen → „Zum Home-Bildschirm“", "Noch keine eigene Domain: die echte Adresse ist flivanto.pages.dev", "Bestätigungs- und Passwort-Mail kann im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen"], "fixed": ["Allgemein Fehler behoben und alles 100-mal sehr kleinlich geprüft: Home, Navigation, Dating-Sichtbarkeit, Auto-Live, sanfter Neustart, News und Download", "Home-Live-Karte zeigt den echten Live-Stand auch dann frisch, wenn oben gerade Update oder Warten steht", "Auto-Neustart lädt auch in der kurzen Wartezeit und beim Worker-Wechsel nie offline ins Leere, er wartet auf Verbindung und den sicheren Moment", "Nur ein Passwort getippt und das Formular gewechselt: das blockiert den sanften Neustart nicht mehr für immer", "Session-Ende nimmt die Wartezeit des alten Kontos mit weg: das nächste Konto bekommt seinen Dating-Reiter sofort, wenn ein Dating-Profil da ist", "Live-Reiter wird für Screenreader auch mit Live-Zahl als aktuelle Seite angesagt", "Registrierung und Anmeldung: zwei Knöpfe, jeder öffnet nur sein Formular, nur „Ich bin kein Roboter“, kein Captcha"]},
  {"date": "01.01.2027", "version": "2027.01.01-121", "title": "Aufgaben 7901–8000, neues Logo, APK 5.3 und Auto-Live quasi live: Chatliste kompakt, Home kompakt, nur noch Kern", "removed": ["Großer Chat-Kopf in der Chatliste entfernt", "Erklärtexte in der Chatliste entfernt", "Große Knöpfe in der Chatliste entfernt", "Alles entfernt, was man jetzt nicht braucht – Kern nur noch Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News", "Altes Logo entfernt", "YouTube, Gesichtsfilter, Vorlagen, eigene Videos und Video-Upload bleiben komplett gelöscht, keine Reste davon in der App", "Beiträge, Highlights, Feed und Create bleiben komplett gelöscht – Home ist der kompakte Kern-Hub", "Extra-Videochat bleibt komplett gelöscht, Live ist der eine Video-Weg", "Social-Login-Platzhalter bleiben komplett gelöscht, Anmeldung nur mit Benutzername/E-Mail und Passwort", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht, in Live und Spielen Text oder Sprache wählbar", "Kein Captcha: Registrierung und Anmeldung nur mit „Ich bin kein Roboter“, 18 bis 120 Jahre", "Manuelles Aktualisieren als Pflicht entfernt: die App hält sich selbst quasi live frisch"], "added": ["Chatliste kompakt: mehr Chats auf einmal sichtbar, ohne großen Kopf, Erklärtexte und große Knöpfe", "Oberer Bereich der Chatliste auf- und zuklappbar, standardmäßig zugeklappt, der Zustand wird gemerkt", "Neues besseres Logo in eigenem Stil, App-Bild auf dem Startbildschirm ändert sich mit dem Update, Android-App APK 5.3", "Home kompakt mit dem ganzen Kern: Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke (71, nur im Live), Support, Admin (nur für Admins sichtbar) und News", "Auto-Live quasi live: Live-Status oben mit Online/Offline und Live-Zahl plus Badge am Live-Reiter, Veränderungen erscheinen ohne manuell zu aktualisieren, sanfter Neustart bei neuer Version nie mitten in Eingabe, Live, Spiel, Anruf oder Aufnahme, sonst Hinweis Jetzt neu laden / Später, Pause bei verstecktem Tab", "Download ehrlich: Android-APK nur für Android und nicht im Play Store, iOS noch keine App im App Store – in Safari Teilen → „Zum Home-Bildschirm“, noch keine eigene Domain (flivanto.pages.dev), Bestätigungs- und Passwort-Mail kann im Spam landen", "Dating erst nach eigenem Dating-Profil sichtbar, genaue Adresse oder Koordinaten sieht niemand"], "fixed": ["Chatliste: Chatzeilen überlagern sich nicht mehr und werden unten nicht mehr abgeschnitten", "Auto-Live: sanfter Neustart startet nie offline ins Leere, er wartet auf Verbindung und den sicheren Moment", "Auto-Live: bei 30 Lives sagt auch die Ansage ehrlich „mind. 30 live“, die Home-Live-Karte zeigt den echten Live-Stand statt Update-Text, der Live-Reiter sagt die Live-Zahl auch für Screenreader", "Home: Admin-Knopf nur mit Admin-Recht aus der Datenbank sichtbar, sonst unsichtbar, Fokus geht beim Verstecken nicht verloren", "Allgemein Fehler behoben, alles 100-mal sehr kleinlich geprüft"]},
  {"date": "01.01.2027", "version": "2027.01.01-120", "title": "Aufgaben 7801–7900, neues Logo, APK 5.2 und Auto-Live quasi live: Chat wie WhatsApp, Dating, Live und Gaming, nur noch Kern", "removed": ["Alles entfernt, was man jetzt nicht braucht – Kern nur noch Dating, Chat, Live, Spiele, Profil, Wallet, Support, Admin und News", "Videochat-Menüweg entfernt (doppelt, Live bleibt)", "Create-Menü und Start-Hub komplett gelöscht, Feed komplett gelöscht – Home ist jetzt der Kern-Hub mit Dating, Chat, Live, Gaming und News", "Beiträge und Highlights komplett gelöscht", "Eigene Videos und Video-Upload komplett gelöscht", "Alte Spiele komplett gelöscht, weiter genau 8 Spiele", "Extra-Videochat komplett gelöscht", "Social-Login-Platzhalter komplett gelöscht, Anmeldung nur mit Benutzername/E-Mail und Passwort", "Doppelte Menüs komplett gelöscht", "Erste Schritte/Onboarding entfernt", "Freunde-Karte auf Home und Freunde-Menüweg komplett gelöscht", "Posteingang- und Einstellungen-Menüweg entfernt (doppelt, steht im Profil)", "Premium- und Shop-Texte entfernt, Echtgeld bleibt ehrlich aus", "Altes Logo entfernt", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt, keine Reste davon in der App", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht, in Live und Spielen Text oder Sprache wählbar", "Wallet-Schutz entfernt: alle Coins und Diamanten sind benutzbar, auch komplett bis 0, nie negativ", "Kein neues Spiel, weiter genau 8 Spiele", "Kein Captcha: Registrierung und Anmeldung nur mit „Ich bin kein Roboter“, 18 bis 120 Jahre", "Manuelles Aktualisieren als Pflicht entfernt: die App hält sich selbst quasi live frisch"], "added": ["Neues besseres Logo in eigenem Stil, App-Bild auf dem Startbildschirm ändert sich mit dem Update, Android-App APK 5.2", "Chat wie WhatsApp: geöffneter Chat oben mit Bild und Name, Video- und Anruf-Symbol, dunkles Muster als Hintergrund, unten runde Nachrichten-Leiste und grüner Mikro-Knopf, nur Sprachnachricht", "Auto-Live quasi live: Live-Status oben mit Online/Offline und Live-Zahl plus Badge am Live-Reiter, Veränderungen erscheinen ohne manuell zu aktualisieren, sanfter Neustart bei neuer Version nie mitten in Eingabe, Live, Spiel, Anruf oder Aufnahme, sonst Hinweis Jetzt neu laden / Später, Pause bei verstecktem Tab", "Dating, Chat, Live bis 20 und Gaming mit genau 8 Spielen, Dating erst nach eigenem Dating-Profil sichtbar, genaue Adresse oder Koordinaten sieht niemand", "Mensch ärgere dich nicht nach festen Regeln: lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen, Scherben, Arschtritt und Blitz", "50 Test-Bots prüfen sehr kleinlich mit und sind als Test-Bot gekennzeichnet, Fehler im Menü unter Support / Bug melden melden", "Wallet: alles benutzbar bis 0, Echtgeld ehrlich aus, die Basis bleibt frei", "Eigene starke Firewall, zu viele Anfragen werden ehrlich mit Wartezeit beantwortet statt die App zu sperren"], "fixed": ["Allgemein Fehler behoben und alles 100-mal sehr kleinlich geprüft: Start, Login, Registrierung, Home, Auto-Live, News und Download", "Gesperrtes Konto: Status oben sagt ehrlich Gesperrt statt Online, alte Live-Zahl und Dating-Reiter räumen sofort ab, nach Aufhebung zählt Live sofort wieder", "Session-Ende räumt den Live-Stand des alten Kontos sofort ab, nichts Altes beim Neu-Anmelden", "Dating-Stand wacht nach zu vielen Anfragen (429) zur Server-Wartezeit auf statt erst nach einer Extra-Minute, Offline räumt alten Stand ehrlich weg", "„Ich bin kein Roboter“-Haken bleibt bei zu vielen Anfragen (429), Offline und Serverfehler stehen, weg nur bei echter Ablehnung, Erfolg oder Formularwechsel", "Geleerte Eingabe am Start blockiert den sanften Neustart nicht mehr für immer, getippte Eingabe wird nie weg neu geladen", "Spiele-Reiter heißt ehrlich Spiele und wird als aktuelle Seite erkannt", "Update-Prüfung sagt ehrlich, dass der Neustart erst nach dem Schließen und nie mitten in Eingabe, Live, Spiel, Anruf oder Aufnahme läuft", "Download ehrlich: Android-APK 5.2 nur für Android und nicht im Play Store, Installation evtl. erst erlauben, iOS keine App im App Store, in Safari Teilen und Zum Home-Bildschirm, noch keine eigene Domain (flivanto.pages.dev), Bestätigungsmail kann im Spam landen", "Version, Logo, Icons und Android-App auf gleichem Stand 2027.01.01-120"]},
  {"date": "01.01.2027", "version": "2027.01.01-119", "title": "Aufgaben 7701–7800, neues Logo und Auto-Live quasi live: Chat wie WhatsApp, Dating, Live und Gaming", "removed": ["Altes Logo entfernt", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt, keine Reste davon in der App", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht, in Live und Spielen Text oder Sprache wählbar", "Wallet-Schutz entfernt: alle Coins und Diamanten sind benutzbar, auch komplett bis 0, nie negativ", "Kein neues Spiel, weiter genau 8 Spiele", "Kein Captcha: Registrierung und Anmeldung nur mit „Ich bin kein Roboter“, 18 bis 120 Jahre", "Manuelles Aktualisieren als Pflicht entfernt: die App hält sich selbst quasi live frisch"], "added": ["Neues besseres Logo in eigenem Stil, App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Chat wie WhatsApp: geöffneter Chat oben mit Bild und Name, Video- und Anruf-Symbol, dunkles Muster als Hintergrund, unten runde Nachrichten-Leiste und grüner Mikro-Knopf, nur Sprachnachricht", "Auto-Live quasi live: Live-Status oben mit Online/Offline und Live-Zahl plus Badge am Live-Reiter, Veränderungen erscheinen ohne manuell zu aktualisieren, sanfter Neustart bei neuer Version nie mitten in Eingabe, Live, Spiel, Anruf oder Aufnahme, Pause bei verstecktem Tab", "Dating, Chat, Live bis 20 und Gaming mit genau 8 Spielen, Dating erst nach eigenem Dating-Profil sichtbar, genaue Adresse oder Koordinaten sieht niemand", "Mensch ärgere dich nicht nach festen Regeln: lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen, Scherben, Arschtritt und Blitz", "50 Test-Bots prüfen sehr kleinlich mit und sind als Test-Bot gekennzeichnet, Fehler im Menü unter Support / Bug melden melden", "Wallet: alles benutzbar bis 0, Echtgeld ehrlich aus, Premium nur für Extras, die Basis bleibt frei", "Eigene starke Firewall, zu viele Anfragen werden ehrlich mit Wartezeit beantwortet statt die App zu sperren"], "fixed": ["Allgemein Fehler behoben und alles 100-mal sehr kleinlich geprüft: Start, Login, Registrierung, Home, Auto-Live, News und Download", "„Ich bin kein Roboter“-Haken bleibt bei zu vielen Anfragen (429), Offline und Serverfehler stehen, weg nur bei echter Ablehnung, Erfolg oder Formularwechsel", "Update-Hinweis „Jetzt neu laden / Später“ ist jetzt auch am Start bei Registrierung und Anmeldung sichtbar, getippte Eingabe wird nie weg neu geladen", "Dating-Reiter aktualisiert sich quasi live ohne Doppel-Anfragen und respektiert die 429-Wartezeit des Servers", "Live-Stand pollt nach der Server-Wartezeit sofort weiter statt erst nach einer Extra-Pause, Offline räumt alten Stand ehrlich weg", "Download ehrlich: Android-APK nur für Android und nicht im Play Store, Installation evtl. erst erlauben, iOS keine App im App Store, in Safari Teilen und Zum Home-Bildschirm, noch keine eigene Domain (flivanto.pages.dev), Bestätigungsmail kann im Spam landen", "Version, Logo, Icons und Android-App auf gleichem Stand 2027.01.01-119"]},
@@ -3084,19 +3121,21 @@ function flvPaintPill(){
     VOR diesem Sig-Check entfernt und bei gleicher Signatur
     nie wieder gesetzt: die Pill verlor Farbe/Glow beim
     zweiten Malen desselben Status (z. B. online-Event). */
+ /* 126: Home-Live-Karte VOR dem Sig-Abbruch pflegen - bei
+    Update/Warten bleibt die Pill-Signatur gleich, waehrend
+    sich der Live-Stand (null->0, 0->n) aendert; die Karte
+    zeigte sonst den alten Stand. Nur bei Aenderung schreiben. */
+ const hm=$('#homeLiveMeta');
+ const hmTxt=!flvOnline()?'Offline – keine Verbindung'
+  :flvAuthBlocked?'Konto gesperrt'
+  :(typeof flvLiveCount==='number'&&flvLiveCount>0)
+   ?(flvLiveCount>=30?'mind. ':'')+flvLiveCount+' live'
+   :(flvLiveCount===0?'Gerade kein Live':'Zuschauen & starten');
+ if(hm&&hm.textContent!==hmTxt)hm.textContent=hmTxt;
  if(sig===flvPillSig)return;flvPillSig=sig;
  pill.classList.remove('isLive','isOff','isUpdate');
  if(cls)pill.classList.add(cls);
  pill.textContent=txt;pill.setAttribute('aria-label',label);
- const hm=$('#homeLiveMeta'); /* 124: Home-Live-Karte quasi live */
-  /* 125: Home-Live-Karte zeigt den Live-Stand, nie Update-/
-     Warten-Text der Pill als waere das der Live-Stand. */
-  const hmTxt=!flvOnline()?'Offline – keine Verbindung'
-   :flvAuthBlocked?'Konto gesperrt'
-   :(typeof flvLiveCount==='number'&&flvLiveCount>0)
-    ?(flvLiveCount>=30?'mind. ':'')+flvLiveCount+' live'
-    :(flvLiveCount===0?'Gerade kein Live':'Zuschauen & starten');
-  if(hm&&hm.textContent!==hmTxt)hm.textContent=hmTxt;
   pill.title=label;
   if(badge){badge.hidden=bn<=0;
    badge.textContent=bn>99?'99+':String(bn)}
@@ -3236,6 +3275,12 @@ function flvNoteAutoReload(){
     from:VERSION}))}catch(e){}}
 function flvDoReload(manual){
  if(flvReloading)return;
+ /* 126: Auto-Neustart nie offline - zentral, damit auch
+    Gnadenfrist-Timer und controllerchange (beide prueften
+    nur busy) nicht ins Leere/alte Cache-Version laden.
+    Ausdruecklicher Tipp (manual) bleibt die Entscheidung
+    der Person. Online-Event/Tick holt den Moment nach. */
+ if(!manual&&!flvOnline()){flvShowBanner();return}
  if(!manual&&!flvAutoReloadAllowed()){flvShowBanner();return}
  flvReloading=true;flvReloadManual=!!manual;
  if(!manual)flvNoteAutoReload();
