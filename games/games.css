@@ -2478,3 +2478,31 @@ body.playing-room .ludo-house-die109{touch-action:none;
    (900ms/1800ms), nichts laeuft in den naechsten Schritt. */
 .pawn3d.cheer{animation:pawnCheer .45s ease-in-out 2}
 .confetti span{animation-duration:1.5s}
+
+/* ===== Snapshot 110 (KI3, 6421-6430) =====
+   Mensch lustig+fluessig, 100x kleinlich nachgeprueft. */
+/* 6424: Vier-gewinnt-Spalte hatte min-width verloren
+   (109 setzte nur min-height) - wieder >=56px breit.
+   Mensch Figur/Ziel 60px, Wuerfel am Haus 64px bleiben. */
+.c4-col{min-width:56px;min-height:56px}
+.ludo-token::before,.ludo-dest::before{width:60px;height:60px}
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px}
+/* 6425/6426: Jubel schlaegt Ziel-Tanz fuer seine 900 ms
+   (Spezifitaet: .in-goal .pawn3d.cheer > Tanz-Regeln,
+   vorher gewann der Dauertanz und Jubel war unsichtbar).
+   Danach tanzt die Ziel-Figur dauerhaft weiter. */
+.ludo-token.in-goal .pawn3d.cheer{
+ animation:pawnCheer .45s ease-in-out 2}
+.board3d-scene.webgl109-on .ludo-token.in-goal .pawn3d.cheer{
+ animation:none!important}
+/* 6421: Sprechblase nie breiter als Bildschirm minus Rand
+   (Position klemmt games.js gemessen). */
+.fun-bubble109{max-width:min(78vw,330px);box-sizing:border-box}
+/* 6429: Reduced Motion - Ziel-Tanz statische Jubel-Pose,
+   kein Jubel-Hupfer, Blase ohne will-change. */
+@media (prefers-reduced-motion:reduce){
+ .ludo-token.in-goal .pawn3d,
+ .ludo-token.in-goal .pawn3d.cheer{
+  animation:none!important;transform:translateY(-6%)}
+ .fun-bubble109{will-change:auto}}

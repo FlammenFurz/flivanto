@@ -1,3 +1,13 @@
+// Snapshot 110 (KI3, Aufgaben 6421-6430): Mensch lustig +
+// fluessig, 100x kleinlich. Repariert: 2D-Figuren standen
+// waehrend Wuerfel/Hopfen schon am Ziel bzw. Opfer schon im
+// Haus (jetzt am Startfeld vorgehalten, bis ihr Schritt
+// laeuft), Sprechblase ragte an Raendern aus dem Bildschirm
+// (jetzt gemessen geklemmt), Reduced-Spruch/Riss laenger als
+// Queue-Schritt, Wuerfel-Emoji als zweiter Wuerfel aus der
+// Mensch-UI entfernt, Countdown ohne querySelector je Tick,
+// Scherben-Loop ohne forEach-Closures, Wuerfel-will-change
+// endet mit dem Wuerfel-Schritt (980 statt 1050 ms).
 // Snapshot 109 (KI3, Aufgaben 6321-6330, Version
 // 2027.01.01-105): Mensch lustig + fluessig, genau 8 Spiele.
 // - 6321 Lustig: Figuren-Sprueche/Reaktionen (Sprechblase am
@@ -697,7 +707,7 @@
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
     quiz: 'Alle beantworten dieselbe Frage gleichzeitig: Du siehst eine Frage mit 4 Antworten (A, B, C, D) und einen Timer. Tippe die Antwort an, die du für richtig hältst, bevor die Zeit abläuft – deine Wahl steht dann fest und kann nicht mehr geändert werden. Richtig gibt Punkte, schnell richtig gibt noch mehr Punkte, falsch oder keine Antwort gibt keine Punkte. Nach jeder Frage zeigt die Auflösung die richtige Antwort und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt.',
-    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – dann sind nur die Wurf-Figuren ziehbar. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln. Jeder Spieler hat genau einen eigenen Würfel direkt an seinem Haus in der Brettecke (kein Würfel in der Brettmitte, kein zweiter Würfel) und nur der Würfel des Spielers am Zug ist aktiv. Die Figuren machen Sprüche und reagieren lustig: bei einer 6, beim Rauskommen, beim Arschtritt, im Ziel und beim Blitz gibt es eine Sprechblase. Alle Animationen laufen nacheinander: erst der eigene Würfel, dann Figur, dann Arschtritt, Flug und Bildschirm-Scherben – der nächste würfelt erst, wenn alles fertig ist, und der 10-s-Countdown startet erst dann. Figuren im Ziel tanzen die ganze Zeit. In der 3D-Ansicht steht das Brett als WebGL-Brett im UE5-Look da (Glas, Neon-Licht, Schatten, Reflexion); ohne WebGL oder in 2D-Ansicht läuft dasselbe Spiel als 2D-Brett.'
+    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – ziehst du stattdessen eine andere Figur oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück ins Haus. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln. Jeder Spieler hat genau einen eigenen Würfel direkt an seinem Haus in der Brettecke (kein Würfel in der Brettmitte, kein zweiter Würfel) und nur der Würfel des Spielers am Zug ist aktiv. Die Figuren machen Sprüche und reagieren lustig: bei einer 6, beim Rauskommen, beim Arschtritt, im Ziel und beim Blitz gibt es eine Sprechblase. Alle Animationen laufen nacheinander: erst der eigene Würfel, dann Figur, dann Arschtritt, Flug und Bildschirm-Scherben – der nächste würfelt erst, wenn alles fertig ist, und der 10-s-Countdown startet erst dann. Figuren im Ziel tanzen die ganze Zeit. In der 3D-Ansicht steht das Brett als WebGL-Brett im UE5-Look da (Glas, Neon-Licht, Schatten, Reflexion); ohne WebGL oder in 2D-Ansicht läuft dasselbe Spiel als 2D-Brett.'
   };
 
   // Snapshot 64 (1831-1840): Kurzregel je Spiel fuer die
@@ -4336,7 +4346,7 @@
                     ? '🧠 Memory-Tisch · Paare finden · Karten aufdecken · 2–4 Spieler'
                     : g.type === 'quiz'
                       ? '❓ Quiz · 4 Antworten · Timer · Punkte · 2–4 Spieler'
-                : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
+                : 'Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
         ' aria-controls="gameDetail" aria-expanded="' + (currentDetail === g.type) +
@@ -5526,7 +5536,7 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d109 = window.FlivantoMensch3D109 || null;
+  var mensch3d109 = window.FlivantoMensch3D110 || null;
   var animQ107 = mensch3d109 ? mensch3d109.createQueue()
     : (function () {
         var jobs = [], running = null, endsAt = 0, timer = null;
@@ -5543,7 +5553,8 @@
         }
         return {
           enqueue: function (name, ms, run) {
-            ms = Math.max(0, Math.round(Number(ms) || 0));
+            ms = Math.min(10000, Math.max(0, Math.round(Number(ms) || 0))); /* 110/6477 */
+            if (jobs.length >= 32) return Math.max(0, endsAt - Date.now()); /* 110/6477 Queue-Deckel, Server-Stand bleibt */
             var t = Date.now();
             endsAt = Math.max(t, endsAt || t) + ms;
             jobs.push({ name: name, ms: ms, run: run });
@@ -5570,7 +5581,13 @@
     return ms;
   }
   function enqueueDom107(name, ms, run) {
-    return animQ107.enqueue(name, reducedMotion() ? 0 : ms, run);
+    // 110: Reduced haelt Riss (700) + Spruch (1600) als
+    // eigenen Schritt, Bewegung bleibt aus.
+    var eff110 = ms;
+    if (reducedMotion())
+      eff110 = name === 'shatter' ? 700
+        : name === 'spruch' ? 1600 : 0;
+    return animQ107.enqueue(name, eff110, run);
   }
   // 6321: Sprechblase der Figur (eigener Queue-Schritt, wird
   // erst aufgerufen, wenn alles davor fertig ist). Position
@@ -5581,8 +5598,8 @@
   function pickFunText109(fun) {
     if (mensch3d109 && mensch3d109.pickFun)
       return mensch3d109.pickFun(fun.event, fun.seed);
-    var fallback109 = { six: '🎲 SECHS! Nochmal! 🎉',
-      one: '🎲 Eine 1 … langsam mit Stil 🐌',
+    var fallback109 = { six: 'SECHS! Nochmal! 🎉',
+      one: 'Eine 1 … langsam mit Stil 🐌',
       enter: '🏃 Raus aus dem Haus!',
       capture: '🦶💥 ARSCHTRITT! Ab nach Hause! 😂',
       goal: '⭐ ZIEL! Tanzparty! 💃',
@@ -5612,9 +5629,17 @@
     bubble.className = 'fun-bubble109';
     bubble.setAttribute('role', 'status');
     bubble.textContent = pickFunText109(fun);
-    bubble.style.left = Math.max(8, Math.min(w - 8, cx)) + 'px';
-    bubble.style.top = Math.max(8, cy - 14) + 'px';
+    bubble.style.left = cx + 'px';
+    bubble.style.top = (cy - 14) + 'px';
     document.body.appendChild(bubble);
+    // 110: einmal messen + klemmen (kein Loop-Read): Blase
+    // ragte an linken/rechten/oberen Raendern halb aus dem
+    // Bildschirm (translate -50%,-100% ohne Klemmung).
+    var bw110 = bubble.offsetWidth || 220;
+    var bh110 = bubble.offsetHeight || 64;
+    bubble.style.left = Math.max(bw110 / 2 + 8,
+      Math.min(w - bw110 / 2 - 8, cx)) + 'px';
+    bubble.style.top = Math.max(bh110 + 22, cy - 14) + 'px';
     funBubble109 = bubble;
     if (!reducedMotion() && bubble.animate)
       bubble.animate([
@@ -5695,6 +5720,29 @@
           ? 'cubic-bezier(.25,.7,.35,1)' : 'ease-in-out',
         fill: 'backwards' });
     return true;
+  }
+  // 110: Figur bis zu ihrem Queue-Schritt am STARTFELD
+  // vorhalten. Das DOM zeigt sonst sofort den Endstand:
+  // Angreifer stand waehrend des Wuerfelns schon am Ziel,
+  // Opfer waehrend Hopfen/Tritt schon im Haus. Nur ein
+  // transform-Versatz (kein Layout), Schritt raeumt ihn weg.
+  function preplaceToken110(tok, fromPct, endPct) {
+    if (!tok || !fromPct || !endPct) return;
+    var board = tok.closest ? tok.closest('.ludo-board') : null;
+    var rect = board && board.getBoundingClientRect
+      ? board.getBoundingClientRect() : null;
+    var bw = rect && rect.width > 10 ? rect.width : 340;
+    var bh = rect && rect.height > 10 ? rect.height : bw;
+    var dx = (fromPct[0] - endPct[0]) / 100 * bw;
+    var dy = (fromPct[1] - endPct[1]) / 100 * bh;
+    tok.style.transform = 'translate(-50%,-82%) translate(' +
+      dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+    tok.dataset.preplaced110 = '1';
+  }
+  function clearPreplace110(tok) {
+    if (!tok) return;
+    tok.style.transform = '';
+    if (tok.dataset) delete tok.dataset.preplaced110;
   }
   // Snapshot 107: Animations-Plan aus dem Stand-Wechsel -
   // strikt nacheinander, Summe = Sperrzeit fuer den naechsten
@@ -5809,9 +5857,12 @@
         ms += DUR107.kick + input.captures * DUR107.fly +
           DUR107.shatter;
       if (input.cheer) ms += DUR107.cheer;
-      if (input.fun) ms += DUR107.spruch;
       if (input.confetti) ms += DUR107.confetti;
-      plan = { steps: [], ms: input.reduced ? 0 : ms };
+      if (input.fun) ms += DUR107.spruch;
+      // 110: Reduced = nur Riss 700 + Spruch 1600 Sperrzeit.
+      plan = { steps: [], ms: input.reduced
+        ? (input.captures ? 700 : 0) + (input.fun ? 1600 : 0)
+        : ms };
     }
     plan.changes107 = ch;
     plan.newWinner107 = newWinner;
@@ -6001,14 +6052,25 @@
     ludoClock106.endsAt = 0; ludoClock106.onTimeout = null;
     ludoClock106.serverTimer = false;
   }
+  var clockNodes110 = null; // 110: Knoten-Cache je Tick
   function ludoClockTick106() {
     if (!ludoClock106.endsAt || !document.querySelector) return;
     var leftMs = ludoClock106.endsAt - Date.now();
     var left = Math.max(0, Math.min(ludoClock106.limit,
       leftMs / 1000));
-    var num = document.querySelector('[data-ludo-countdown106]');
-    var bar = document.querySelector('[data-ludo-countbar106]');
-    var wrap = document.querySelector('[data-ludo-countwrap106]');
+    // 110: keine 3 querySelector je 100-ms-Tick mehr; Cache
+    // wird verworfen, sobald ein Knoten aus dem DOM faellt.
+    if (!clockNodes110 || !clockNodes110.num ||
+        !clockNodes110.num.isConnected ||
+        !clockNodes110.bar || !clockNodes110.bar.isConnected) {
+      clockNodes110 = {
+        num: document.querySelector('[data-ludo-countdown106]'),
+        bar: document.querySelector('[data-ludo-countbar106]'),
+        wrap: document.querySelector('[data-ludo-countwrap106]') };
+    }
+    var num = clockNodes110.num;
+    var bar = clockNodes110.bar;
+    var wrap = clockNodes110.wrap;
     if (num) setText(num, String(Math.ceil(left)));
     // 109: nur transform (scaleX), kein Layout je Tick.
     if (bar) bar.style.transform = 'scaleX(' +
@@ -6041,24 +6103,34 @@
   }
   // ---- Vollbild-Effekte: Scherben + Blitz (Canvas/DOM) ----
   var ludoFx106 = { raf: 0 };
-  function ludoFxCleanup106() {
+  function ludoFxCleanup106(keepPreplace110) {
     if (funBubble109 && funBubble109.remove) funBubble109.remove();
     funBubble109 = null;
     if (funBubbleTimer109) clearTimeout(funBubbleTimer109);
     if (ludoFx106.raf && typeof cancelAnimationFrame === 'function')
       cancelAnimationFrame(ludoFx106.raf);
     ludoFx106.raf = 0;
-    if (document.querySelectorAll)
+    if (document.querySelectorAll) {
       document.querySelectorAll(
         '.screen-shatter106,.blitz106,.screen-crack86')
         .forEach(function (c) { if (c.remove) c.remove(); });
+      // 110: vorgehaltene Figuren (Startfeld-Versatz) bei
+      // Raumwechsel/Abbruch zuruecksetzen, sonst klebt eine
+      // Figur versetzt auf dem Brett.
+      // Nicht beim Scherben-Start (keepPreplace110): ein
+      // schon vorgehaltener naechster Zug bliebe sonst nicht
+      // am Startfeld stehen.
+      if (!keepPreplace110)
+        document.querySelectorAll('.ludo-token[data-preplaced110]')
+          .forEach(function (t110) { clearPreplace110(t110); });
+    }
   }
   // Ganzer Bildschirm zerbrechen: Risse vom Einschlagpunkt,
   // dann fallen die Scherben (Canvas, Vollbild, pointer-
   // events aus). Reduced Motion: nur statischer Riss.
   function screenShatter106(clientX, clientY) {
     if (!document.body || !document.createElement) return;
-    ludoFxCleanup106();
+    ludoFxCleanup106(true);
     var w = window.innerWidth || 360, h = window.innerHeight || 640;
     var ix = clientX != null ? clientX : w / 2;
     var iy = clientY != null ? clientY : h / 2;
@@ -6122,12 +6194,14 @@
         ctx.strokeStyle = 'rgba(255,255,255,' +
           (0.9 * (1 - t / 0.45)) + ')';
         ctx.lineWidth = 1.4;
-        cracks.forEach(function (end) {
+        var crackF110 = Math.min(1, t * 4);
+        for (var ci110 = 0; ci110 < cracks.length; ci110++) {
+          var end110 = cracks[ci110];
           ctx.beginPath(); ctx.moveTo(ix, iy);
-          ctx.lineTo(ix + (end[0] - ix) * Math.min(1, t * 4),
-            iy + (end[1] - iy) * Math.min(1, t * 4));
+          ctx.lineTo(ix + (end110[0] - ix) * crackF110,
+            iy + (end110[1] - iy) * crackF110);
           ctx.stroke();
-        });
+        }
       }
       var alpha = t < 0.55 ? 0.92 : 0.92 * (1 - (t - 0.55) / 0.45);
       // 109: Farben vorgerechnet, Alpha ueber globalAlpha
@@ -6135,22 +6209,25 @@
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.1;
-      shards.forEach(function (sh) {
+      // 110: for-Schleifen statt forEach-Closures je Frame.
+      for (var shi110 = 0; shi110 < shards.length; shi110++) {
+        var sh = shards[shi110];
         if (t > 0.08) {
           sh.vy += 1500 * dt; sh.x += sh.vx * dt;
           sh.y += sh.vy * dt; sh.rot += sh.vr * dt;
         }
         ctx.save(); ctx.translate(sh.x, sh.y); ctx.rotate(sh.rot);
         ctx.beginPath();
-        sh.pts.forEach(function (pt, pi3) {
-          if (pi3 === 0) ctx.moveTo(pt[0], pt[1]);
-          else ctx.lineTo(pt[0], pt[1]);
-        });
+        for (var pi3 = 0; pi3 < sh.pts.length; pi3++) {
+          var pt110 = sh.pts[pi3];
+          if (pi3 === 0) ctx.moveTo(pt110[0], pt110[1]);
+          else ctx.lineTo(pt110[0], pt110[1]);
+        }
         ctx.closePath();
         ctx.fillStyle = sh.fill;
         ctx.fill();
         ctx.stroke(); ctx.restore();
-      });
+      }
       ctx.globalAlpha = 1;
       ludoFx106.raf = requestAnimationFrame(frame);
     }
@@ -6402,7 +6479,9 @@
         fill: 'forwards' });
       if (el._rollAnim106)
         el._rollAnim106.onfinish = done106;
-      setTimeout(done106, 1050); // Sicherheitsnetz
+      // 110: endet mit dem Wuerfel-Schritt (980), nicht
+      // 70 ms in den Hopfen hinein (will-change/Klasse).
+      setTimeout(done106, 980);
     } else {
       setTimeout(done106, reducedMotion() ? 60 : 980);
     }
@@ -6595,8 +6674,8 @@
   function stateLines(room, st) {
     if (room.gameType !== 'ludo' || !st.tokens) return '';
     return '<p class="roomhint state-line">' + (st.phase === 'move'
-      ? '🎲 Gewürfelt: <strong>' + esc(st.dice) + '</strong> – Figur wählen und ziehen.'
-      : '🎲 Es wird gewürfelt – jeder würfelt selbst, wenn er dran ist.') + '</p>';
+      ? 'Gewürfelt: <strong>' + esc(st.dice) + '</strong> – Figur wählen und ziehen.'
+      : 'Es wird gewürfelt – jeder würfelt selbst, wenn er dran ist.') + '</p>';
   }
 
   // Ansicht verdrahten (Umschalter/Slider/Presets, Brett ziehen,
@@ -9786,14 +9865,14 @@
       return;
     }
     if (room.status === 'waiting') {
-      setHtml(box, '<p class="roomhint">🎲 Nach dem Start steht hier das echte ' +
+      setHtml(box, '<p class="roomhint">Nach dem Start steht hier das echte ' +
         'Mensch-ärgere-dich-nicht-Kreuzbrett in 3D von oben oder 2D von oben: ' +
         'jeder hat seinen eigenen Würfel in seiner Farbe, Figuren, Punkte und ' +
         'Gewinner kommen vom Server, Bot Tim/Bot Lisa würfelt und zieht selbst mit.</p>');
       return;
     }
     if (!st) {
-      setHtml(box, '<p class="roomhint">🎲 Spielstand wird vom Server geladen …</p>');
+      setHtml(box, '<p class="roomhint">Spielstand wird vom Server geladen …</p>');
       return;
     }
     var actions = Array.isArray(st.actions) ? st.actions : [];
@@ -10089,10 +10168,10 @@
     }
     if (mustCapture106 && myTurn106 && !rollLocked69)
       html += '<p class="ludo-must106">⚔️ <strong>Werfen ist ' +
-        'Pflicht!</strong> Dein Fuß juckt schon 🦶 Nur die ' +
-        'leuchtende Wurf-Figur geht – Arschtritt ins Haus 💥 ' +
-        'Arschtritt oder Blitz, such dir was aus: Zeit um = ' +
-        '⚡ Blitz auf deine Figur.</p>';
+        'Pflicht!</strong> Dein Fuß juckt schon 🦶 Die ' +
+        'leuchtende Wurf-Figur wirft per Arschtritt ins Haus 💥 ' +
+        'Andere Figur ziehen oder Zeit um = ' +
+        '⚡ Blitz auf deine eigene Wurf-Figur, sie fliegt nach Hause.</p>';
     if (ludoClock106.autoText && room.status === 'playing')
       html += '<p class="ludo-auto106" role="status">' +
         esc(ludoClock106.autoText) + '</p>';
@@ -10107,14 +10186,15 @@
       // Snapshot 81: waehrend Busy (Zug sendet) keine Figur
       // ziehbar - sonst Ziehen ohne Wirkung wie bei den anderen.
       // Snapshot 106: Ziehen erst, wenn Wuerfel/Zug-Animation
-      // fertig ist; Werfen Pflicht = nur Wurf-Figuren.
+      // fertig ist; Werfen Pflicht, andere Figur = Blitz (110).
       var canMove = isPlayer && room.status === 'playing' && !roomBusy &&
           !rollLocked69
         ? actions.filter(function (a) { return a.id === 'move' && a.body; })
             .map(function (a) { return a.body.token; }) : [];
-      if (mustCapture106)
-        canMove = canMove.filter(function (ti106) {
-          return captureTokens106.indexOf(ti106) >= 0; });
+      // Snapshot 110 (KI4): Andere Figuren bleiben ziehbar wie
+      // in der Engine/Live - sie loesen die Blitz-Strafe aus,
+      // statt in der UI blockiert zu sein (Server-Aktion war
+      // angeboten, aber deaktiviert = Vertragsbruch).
       if (selectedLudoToken != null && canMove.indexOf(selectedLudoToken) < 0)
         selectedLudoToken = null;
       var turnSeat = st.turn_seat;
@@ -10155,7 +10235,7 @@
             esc(colorName100(pi) + ' · ' + seatLabel(room, pl.seat)) +
             (mine ? ' (du)' : '') +
             (isTurn ? ' · ' + (st.phase === 'move' && diceVal
-              ? '🎲 ' + esc(diceVal) : 'dran!') : '') +
+              ? esc(diceVal) + ' Augen' : 'dran!') : '') +
             '</span></div>';
         }).join('') + '</div>';
       html += boardWrap(ludoBoard(room, st, canMove),
@@ -10189,7 +10269,7 @@
             colorName100(myIdx >= 0 ? myIdx : 0) +
             'en Würfel direkt an deinem Haus antippen/ziehen oder Knopf tippen. Ergebnis kommt vom Server.'
           : diceVal && st.phase === 'move'
-            ? '🎲 ' + esc(turnSeat ? seatLabel(room, turnSeat) : '') +
+            ? esc(turnSeat ? seatLabel(room, turnSeat) : '') +
               ' hat <strong>' + esc(diceVal) + '</strong> gewürfelt und zieht jetzt.'
             : turnSeat ? esc(seatLabel(room, turnSeat)) + ' würfelt …' +
                 (turnIsBot ? ' (Bot würfelt selbst sichtbar mit seinem Würfel am Haus)' : '')
@@ -10199,8 +10279,8 @@
             'data-focus-key="roll-btn" style="background:' +
             playerColor100(myIdx >= 0 ? myIdx : 0) + '"' +
             (canRoll ? '' : ' disabled aria-disabled="true"') + '>' +
-            (rollLocked69 ? '🎲 Warten – Zug läuft noch …'
-              : roomBusy ? '🎲 Würfeln …' : '🎲 Selbst würfeln') + '</button>' : '') +
+            (rollLocked69 ? 'Warten – Zug läuft noch …'
+              : roomBusy ? 'Würfeln …' : 'Selbst würfeln') + '</button>' : '') +
         '</div>';
     }
     var winner = safeWinner98(room, st);
@@ -10237,9 +10317,7 @@
       html += '<div class="roombtns">' + actions.map(function (a, i) {
         return '<button type="button" class="detailbtn" data-game-action="' + i +
           '" data-focus-key="action-' + esc(a.id) + '-' + i + '"' +
-          (roomBusy || rollLocked69 || (a.id === 'roll' && !canRoll) ||
-            (mustCapture106 && a.id === 'move' &&
-              captureTokens106.indexOf(a.body && a.body.token) < 0)
+          (roomBusy || rollLocked69 || (a.id === 'roll' && !canRoll)
             ? ' disabled' : '') +
           '>' + esc(a.label || a.id) + '</button>';
       }).join('') + '</div>';
@@ -10268,7 +10346,7 @@
       // und kein zweiter Wuerfel - der eigene Wuerfel rollt
       // genau einmal, sobald das Server-Ergebnis da ist, als
       // erster Schritt der Animations-Queue (WebGL wie 2D).
-      roomMsg('🎲 Dein Würfel rollt – Ergebnis kommt vom Server …');
+      roomMsg('Dein Würfel rollt – Ergebnis kommt vom Server …');
       sendGameAction(rollAction);
     }
     currentLudoRoll = doRoll;
@@ -10320,10 +10398,8 @@
     // hier parallel zum Rest.
     function moveToken(ti) {
       if (roomBusy || Date.now() < ludoRollLockUntil) return;
-      if (mustCapture106 && captureTokens106.indexOf(ti) < 0) {
-        roomMsg('⚔️ Werfen ist Pflicht – nur die Wurf-Figur geht!');
-        return;
-      }
+      // Snapshot 110 (KI4): Nicht-Wurf-Figur ist erlaubt und
+      // loest serverseitig die Blitz-Strafe aus (wie Live).
       var act = actions.find(function (a) {
         return a.id === 'move' && a.body && a.body.token === ti;
       });
@@ -10469,6 +10545,26 @@
         return box.querySelector('.ludo-token[data-seat="' +
           selAttr(seat) + '"][data-token="' + ti + '"]');
       }
+      // 110: alle geaenderten Figuren SOFORT am Startfeld
+      // vorhalten (DOM zeigt sonst Endstand waehrend Wuerfel/
+      // Hopfen/Tritt). Ihr Queue-Schritt raeumt den Versatz weg.
+      if (pendingBlitz106 && pendingBlitz106.from >= 0)
+        preplaceToken110(
+          tokEl107(pendingBlitz106.seat, pendingBlitz106.token),
+          ludoPct(ludoXY(pendingBlitz106.pi,
+            pendingBlitz106.from, pendingBlitz106.token)),
+          ludoPct(ludoXY(pendingBlitz106.pi, -1,
+            pendingBlitz106.token)));
+      ch107.moves.forEach(function (m110) {
+        preplaceToken110(tokEl107(m110.seat, m110.ti),
+          ludoPct(ludoXY(m110.pi, m110.from, m110.ti)),
+          ludoPct(ludoXY(m110.pi, m110.to, m110.ti)));
+      });
+      ch107.victims.forEach(function (v110) {
+        preplaceToken110(tokEl107(v110.seat, v110.ti),
+          ludoPct(ludoXY(v110.pi, v110.from, v110.ti)),
+          ludoPct(ludoXY(v110.pi, -1, v110.ti)));
+      });
       if (diceHist.justRolledSeat)
         enqueueDom107('dice', DUR107.dice, function () {
           if (reducedMotion()) return;
@@ -10486,6 +10582,12 @@
           blitzStrike106(box, pendingBlitz106.seat,
             pendingBlitz106.token, pendingBlitz106.pi,
             pendingBlitz106.from, 'fly');
+          var bTok110 = tokEl107(pendingBlitz106.seat,
+            pendingBlitz106.token);
+          if (reducedMotion()) clearPreplace110(bTok110);
+          else ludoAnimTimers85.push(setTimeout(function () {
+            clearPreplace110(bTok110);
+          }, DUR107.fly));
         });
       }
       ch107.moves.forEach(function (m107) {
@@ -10493,7 +10595,8 @@
           : Math.max(1, m107.to - m107.from) * DUR107.hopStep;
         enqueueDom107('hop', ms107, function () {
           var tok = tokEl107(m107.seat, m107.ti);
-          if (!tok || reducedMotion()) return;
+          if (!tok) return;
+          if (reducedMotion()) { clearPreplace110(tok); return; }
           // 109: Hopfen als WAAPI-transform ueber alle Schritte
           // (lustig: Wackeln je Schritt), kein setInterval/
           // left/top/Reflow mehr. Endpunkt = Token-Position.
@@ -10512,6 +10615,7 @@
           animateTokenPath109(tok, pts109, ms107, 'hop');
           ludoAnimTimers85.push(setTimeout(function () {
             tok.classList.remove('hopping');
+            clearPreplace110(tok); // 110 Versatz weg am Ziel
           }, ms107));
         });
       });
@@ -10535,7 +10639,8 @@
         ch107.victims.forEach(function (v107) {
           enqueueDom107('victim-fly', DUR107.fly, function () {
             var tok = tokEl107(v107.seat, v107.ti);
-            if (!tok || reducedMotion()) return;
+            if (!tok) return;
+            if (reducedMotion()) { clearPreplace110(tok); return; }
             var pawn = tok.querySelector('.pawn3d');
             var fp = ludoPct(ludoXY(v107.pi, v107.from, v107.ti));
             var tp = ludoPct(ludoXY(v107.pi, -1, v107.ti));
@@ -10546,6 +10651,7 @@
             ludoAnimTimers85.push(setTimeout(function () {
               tok.classList.remove('captured');
               if (pawn) pawn.classList.remove('tumble');
+              clearPreplace110(tok); // 110 im Haus angekommen
             }, DUR107.fly));
           });
         });
@@ -10590,10 +10696,7 @@
             }, DUR107.cheer));
           });
         });
-      if (plan107.fun109)
-        enqueueDom107('spruch', DUR107.spruch, function () {
-          showFunBubble109(box, plan107.fun109);
-        });
+      // 110: Konfetti (Jubel) vor dem Spruch, Spruch zuletzt.
       if (plan107.newWinner107 && winner)
         enqueueDom107('confetti', DUR107.confetti, function () {
           if (reducedMotion()) return;
@@ -10609,6 +10712,10 @@
           }
           document.body.appendChild(conf);
           setTimeout(function () { conf.remove(); }, DUR107.confetti);
+        });
+      if (plan107.fun109)
+        enqueueDom107('spruch', DUR107.spruch, function () {
+          showFunBubble109(box, plan107.fun109);
         });
     }
     if (winner && room.status === 'finished')
@@ -10922,7 +11029,9 @@
       return;
     }
     if (!canRecord89()) {
-      setVoiceStatus89('⚠️ Dieses Gerät/der Browser kann hier keine Sprachnachricht aufnehmen. Text geht weiter – oben „✍️ Text“ aussuchen.', 'error');
+      setVoiceStatus89(window.isSecureContext === false /* 110/6472 */
+        ? '⚠️ Sprachnachricht geht nur über eine sichere Verbindung (https). Text geht weiter – oben „✍️ Text“ aussuchen.'
+        : '⚠️ Dieses Gerät/der Browser kann hier keine Sprachnachricht aufnehmen. Text geht weiter – oben „✍️ Text“ aussuchen.', 'error');
       return;
     }
     discardVoicePreview89();
@@ -10943,6 +11052,15 @@
           stream.getTracks().forEach(function (tr) { tr.stop(); });
           syncVoiceUi89(); return;
         }
+        /* 110/6472: Kein lebender Audio-Track = keine Aufnahme. */
+        var audioTracks110 = stream.getAudioTracks ? stream.getAudioTracks() : [];
+        if (!audioTracks110.length || audioTracks110.every(function (tr) {
+              return tr.readyState === 'ended' || tr.muted;
+            })) {
+          stream.getTracks().forEach(function (tr) { tr.stop(); });
+          setVoiceStatus89('⚠️ Mikrofon ist nicht verfügbar. Es wurde nichts aufgenommen – Text geht weiter.', 'error');
+          syncVoiceUi89(); return;
+        }
         var mime = ['audio/webm;codecs=opus', 'audio/webm',
           'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
           .filter(function (m) {
@@ -10958,6 +11076,16 @@
           setVoiceStatus89('⚠️ Sprachnachricht konnte nicht gestartet werden. Es wurde nichts gesendet.', 'error');
           syncVoiceUi89(); return;
         }
+        audioTracks110.forEach(function (tr) { /* 110/6472 */
+          var micGone110 = function () {
+            if (voice89.recorder !== rec) return;
+            voice89.discardNext = true; voice89.chunks = [];
+            try { rec.stop(); } catch (e) {}
+            setVoiceStatus89('⚠️ Aufnahme abgebrochen – Mikrofon nicht mehr verfügbar. Es wurde nichts gesendet – Text geht weiter.', 'error');
+          };
+          tr.addEventListener('ended', micGone110);
+          tr.addEventListener('mute', micGone110);
+        });
         voice89.stream = stream; voice89.recorder = rec;
         voice89.chunks = []; voice89.roomId = roomId;
         voice89.discardNext = false; voice89.stopping = false;
@@ -11041,10 +11169,19 @@
         tick89();
         voice89.timerInt = setInterval(tick89, 250);
         syncVoiceUi89();
-      }, function () {
+      }, function (err) { /* 110/6472 ehrlich je Fehlerart */
         voice89.starting = false;
-        if (gen === voice89.gen)
-          setVoiceStatus89('⚠️ Mikrofon wurde abgelehnt oder ist nicht verfügbar. Es wurde nichts aufgenommen – Text geht weiter.', 'error');
+        if (gen === voice89.gen) {
+          var n110 = err && err.name;
+          setVoiceStatus89('⚠️ ' + (n110 === 'NotAllowedError' || n110 === 'SecurityError'
+            ? 'Mikrofon wurde nicht erlaubt. Bitte in der App erlauben und erneut tippen.'
+            : n110 === 'NotFoundError' || n110 === 'DevicesNotFoundError'
+            ? 'Kein Mikrofon gefunden.'
+            : n110 === 'NotReadableError' || n110 === 'TrackStartError'
+            ? 'Mikrofon ist gerade belegt. Andere App schließen und erneut tippen.'
+            : 'Mikrofon ist nicht verfügbar.')
+            + ' Es wurde nichts aufgenommen – Text geht weiter.', 'error');
+        }
         syncVoiceUi89();
       });
   }
@@ -12676,8 +12813,9 @@
           DUR107.kick + DUR107.fly + DUR107.shatter + DUR107.cheer &&
         planBlitz107.steps.map(function (x) { return x.name; }).join(',') ===
           'blitz,blitz-fly,hop0' &&
+        // 110: Reduced haelt nur den statischen Riss (700).
         mensch3d109.planSteps({ dice: true, captures: 1,
-          reduced: true }).ms === 0 &&
+          reduced: true }).ms === 700 &&
         mensch3d109.boardDice109 === false &&
         [0, 0.4, 0.8, 1.6].every(function (tt108) {
           var pose108 = mensch3d109.goalDancePose(tt108, 1, 0);
@@ -12717,8 +12855,30 @@
         typeof mensch3d109.perf === 'function' &&
         DUR107.spruch > 0;
     }
+    // Snapshot 110: Konfetti vor Spruch, Reduced-Spruch
+    // 1600, kein Wuerfel-Emoji in Spruechen, mehr Sprueche.
+    var ludoOk110 = false;
+    if (mensch3d109) {
+      var plan110t = mensch3d109.planSteps({ dice: true,
+        moves: [{ steps: 2 }], captures: 1, cheer: true,
+        confetti: true, fun: true });
+      var planRed110 = mensch3d109.planSteps({ captures: 1,
+        fun: true, reduced: true });
+      ludoOk110 =
+        plan110t.steps.map(function (x) { return x.name; })
+          .join(',') ===
+          'dice,hop0,kick,victim-fly0,shatter,cheer,confetti,spruch' &&
+        planRed110.ms === 2300 &&
+        mensch3d109.boardDice110 === false &&
+        mensch3d109.funEvents.every(function (ev110) {
+          for (var si110 = 0; si110 < 24; si110++)
+            if (mensch3d109.pickFun(ev110, 's' + si110)
+                .indexOf('🎲') >= 0) return false;
+          return true;
+        });
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
-      ludoOk109 &&
+      ludoOk109 && ludoOk110 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -12734,6 +12894,7 @@
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86,
       ludoOk106: ludoOk106, ludoOk107: ludoOk107, ludoOk109: ludoOk109,
+      ludoOk110: ludoOk110,
       webgl107: mensch3d109 ? mensch3d109.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
