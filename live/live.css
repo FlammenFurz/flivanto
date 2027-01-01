@@ -1572,7 +1572,9 @@ button.ludo-token{min-width:0;min-height:0}
 .ludo-token.just-moved .pawn,
 .ludo-token.just-captured .pawn{animation:none!important}
 
-/* ===== Snapshot 115 KI2 (6911-6920), Version 2027.01.01-111 ===== */
+/* ===== Snapshot 116 KI2 (7011-7020), Version 2027.01.01-112 ===== */
+/* 7019: 115er Kompakt-Regeln unten bleiben; Trefferflaeche der
+   Overlay-Symbole weiter ueber ::after (inset:-9px) >= 48px. */
 /* 6918: Vollbild Chat-Overlay kleine textfreie Symbole, Chips
    kompakt; Trefferflaeche bleibt >=48px ueber min-height. */
 body.in-room .rank-chip,body.in-room .guest-req-chip,

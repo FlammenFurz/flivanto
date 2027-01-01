@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 115 (KI2, 6911-6920), Version 2027.01.01-111
+  const MAX_PEOPLE = 20; // Snapshot 116 (KI2, 7011-7020), Version 2027.01.01-112
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -275,7 +275,16 @@
         return keep;
       });
       if(animQueue108.length >= 32){
-        try{ opts.onReject?.(); }catch(e){}
+        // 116 (7017): Gate NICHT sofort oeffnen - das liefe
+        // zeitgleich zur laufenden Animation. Erst nach dem
+        // Queue-Ende und nur, wenn der Schritt noch aktuell ist
+        // (Guard), sonst bleibt das neue Brett der Wahrheit.
+        const reject116 = opts.onReject, guard116 = opts.guard;
+        if(reject116) setTimeout(()=>{
+          let ok116 = true;
+          try{ ok116 = !guard116 || !!guard116(); }catch(e){ ok116 = false; }
+          if(ok116){ try{ reject116(); }catch(e){} }
+        }, animRemainingMs() + 50);
         return Promise.resolve(false); // 110/6477 Essential-Deckel
       }
     }
@@ -346,6 +355,7 @@
      neutralisiert statt sie wieder zu oeffnen. */
   let backStack = [], backClosing = false, backLeftRoomId = null;
   let cancelVoiceRecording = null; // 89: bind() setzt den Recorder-Abbruch (Zurueck/Verlassen/pagehide)
+  let syncChatMode116 = null; // 116 (7015) bind() setzt Text/Voice-Sync, enterRoom ruft ihn
   let activeVoiceAudio = null, activeVoiceReset = null; // 90: nur eine Sprachnachricht gleichzeitig, Stopp bei Raumwechsel
   function stopVoicePlayback(){ if(activeVoiceReset) activeVoiceReset(); }
   function backLevels(){
@@ -1822,6 +1832,7 @@
     setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false);
     setBusy($('#reconnectBtn'),false); setBusy($('#overlaySendBtn'),false);
     els.hearts.innerHTML = ''; clearAnimQueue(); // 92/107: Herzen + Animations-Queue der alten Sitzung nicht ins neue Live mitnehmen
+    clearLudoClock(); state.ludoBlitzSeen108 = undefined; state.diceAnimKey = ''; // 116 (7017/7018) alte 10s-Deadline/Wuerfel-Key nie ins neue Live
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; state.likeSince = 0; clearTimeout(state.likeTimer);
     state.tapInFlight = 0; state.polling = false; state.pollGen = (state.pollGen || 0) + 1; // 2913/2914 alte Vorgaenge blockieren neuen Raum nicht
@@ -1845,6 +1856,7 @@
     clearRoomsRetry(); stopRoomsAuto(); // 105/113 im Live kein Lobby-Auto-Takt
     if(state.hostFollow && !sameRoomId(state.hostFollow.hostId,room.host_id)) state.hostFollow = null;
     els.chatInput.value = '';
+    syncChatMode116?.(); // 116 (7015) leer = Voice waehlbar, kein alter Text-Modus/Dimmen im neuen Live
     const ep0 = $('#emojiPicker'); if(ep0) ep0.hidden = true;
     $('#emojiBtn')?.setAttribute('aria-expanded','false');
     const sb0 = $('#overlaySendBtn'); if(sb0) sb0.hidden = true;
@@ -1886,6 +1898,7 @@
     if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
     stopPolling(); closeAllPeers(); stopMedia();
     clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0; els.hearts.innerHTML = ''; clearAnimQueue(); // 92/107
+    clearLudoClock(); state.ludoBlitzSeen108 = undefined; // 116 (7018) Uhr laeuft in der Lobby nicht weiter
     if(els.giftDialog.open) els.giftDialog.close();
     // Toast/Dialog koennen im Vollbild in den Raum umgehaengt sein:
     // zurueck in die App, sonst bleibt der "Live beendet"-Toast im
@@ -2268,7 +2281,14 @@
     // Raum (Poll) - Geschenk-Karten/-Notiz folgten dem nicht und
     // blieben deaktiviert (Ex-Host) bzw. aktiv (neuer Host, Tipp
     // nur Fehler). renderGifts baut per Signatur nur dann neu.
-    if(beforeHost !== isHost()) renderGifts();
+    if(beforeHost !== isHost()){
+      // 116 (7013): Scharfe >=100-Coins-Bestaetigung/Formular aus
+      // der Zeit als Nicht-Host darf als neuer Host (oder nach
+      // Rueckwechsel innerhalb der 4 s) nie ohne neuen Warnhinweis
+      // senden. Geschenke nur im Live und nie an sich selbst.
+      disarmGift(); if(isHost()) closeGiftActionForm();
+      renderGifts();
+    }
     renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); renderInteractive(); syncPeers();
     // Snapshot 80 (KI2, 3411-3420): Rollenverlust zaehlt, nicht nur
     // publishing. Ein Gast mit publishing=false (Kamera aus/ohne
@@ -2727,7 +2747,12 @@
     // Publisher -> Zuschauer immer, Publisher <-> Publisher die kleinere ID.
     if(!state.me || !canSendMedia()) return false; // Snapshot 69: jenseits Host+19 keine Offers
     const peer = uniquePeople(state.room?.participants || []).find(p=>Number(p.user_id) === Number(peerId)); // 4021 Doppelzeile: hoechste Rolle
-    if(!peer || !(peer.publishing && ['host','guest'].includes(peer.role))) return true;
+    // 116 (7011): Gast jenseits Host+19 ist Empfaenger wie ein
+    // Zuschauer - Publisher bieten ihm an, er selbst sendet nie
+    // (canSendMedia/createPeer recvonly). Sonst sah er gar nichts,
+    // weil beide Seiten aufs Offer der anderen warteten.
+    if(!peer || !(peer.publishing && ['host','guest'].includes(peer.role)
+      && cappedPublisherIds().has(Number(peerId)))) return true;
     return Number(state.me.user_id) < Number(peerId);
   }
   function adaptBitrate(peer){
@@ -2773,7 +2798,7 @@
       // nur bis Host+19 – sonst publizierte ein 20. Gast unsichtbar mit.
       // 4021: uniquePeople zuerst - sonst bekam ein 20. Gast mit alter
       // Viewer-Doppelzeile doch einen Peer (unsichtbar ueber Host+19).
-      ? uniquePeople(state.room.participants || []).filter(p=>p.role === 'viewer' || capped.has(Number(p.user_id)))
+      ? uniquePeople(state.room.participants || []).filter(p=>p.role === 'viewer' || p.role === 'guest' || capped.has(Number(p.user_id))) // 116 (7011) 20. Gast als Empfaenger dabei, Sender bleibt er nie
       : publishers()).filter(p=>!p.is_me && validId(p)).map(p=>Number(p.user_id)));
     const participantIds = new Set((state.room.participants || []).filter(validId).map(p=>Number(p.user_id)));
     for(const [id,peer] of [...state.peers]){
@@ -4015,8 +4040,8 @@
     // einladen und eine 2er-Lobby nie starten. Nur mit echter
     // Teilnehmerliste urteilen, ohne Liste nichts wegwerfen.
     if(Array.isArray(state.room?.participants)){
-      const guestIds = new Set(state.room.participants
-        .filter(p=>p.role === 'guest').map(p=>Number(p.user_id)));
+      const guestIds = new Set(players().filter(p=>p.role === 'guest')
+        .map(p=>Number(p.user_id))); // 116 (7014) nur Gaeste IN den 20 reservieren einen Spielplatz
       [...state.gameInvited].forEach(id=>{ if(!guestIds.has(id)) state.gameInvited.delete(id); });
     }
   }
@@ -4693,7 +4718,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=111" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=112" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -4904,7 +4929,7 @@
   function ludoClockHtml(game){
     if(!game || game.status !== 'active') return '';
     const left = state.ludoClock.key === ludoClockKey(game) ? ludoClockLeftMs() : LUDO_TURN_MS;
-    const secs = Math.ceil(left / 1000);
+    const secs = Math.min(10,Math.ceil(left / 1000)); // 116 (7018) Animations-Verlaengerung zeigt nie 11-14s
     const roll = game.phase === 'roll';
     const label = roll
       ? (game.your_turn ? '⚡ Pflichtwurf in ' + secs + 's – oder selbst würfeln!' : '⚡ Pflichtwurf in ' + secs + 's')
@@ -4913,7 +4938,7 @@
       + 'style="display:flex;align-items:center;gap:8px;margin:8px 0;font-weight:1000">'
       + '<span data-ludo-clock-text>⏱️ ' + secs + 's</span>'
       + '<span aria-hidden="true" style="flex:1;height:10px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden">'
-      + '<i data-ludo-clock-bar style="display:block;height:100%;width:' + Math.round(left / LUDO_TURN_MS * 100)
+      + '<i data-ludo-clock-bar style="display:block;height:100%;width:' + Math.min(100,Math.round(left / LUDO_TURN_MS * 100))
       + '%;border-radius:999px;background:linear-gradient(90deg,#22c55e,#eab308,#ef4444)"></i></span>'
       + '<span data-ludo-clock-label>' + esc(label) + '</span></div>';
   }
@@ -4925,13 +4950,13 @@
     // Hintergrund: Uhr ehrlich anhalten (mind. 3s Gnadenfrist bei
     // Rueckkehr), kein Ueberraschungs-Wurf aus dem Hintergrund.
     if(document.hidden){ state.ludoClock.deadline = Math.max(state.ludoClock.deadline,now + 3000); return; }
-    const left = ludoClockLeftMs(), secs = Math.ceil(left / 1000);
+    const left = ludoClockLeftMs(), secs = Math.min(10,Math.ceil(left / 1000)); // 116 (7018) s. ludoClockHtml
     const box = $('[data-ludo-clock]',els.activeGame);
     if(box){
       const txt = $('[data-ludo-clock-text]',box), bar = $('[data-ludo-clock-bar]',box),
         lab = $('[data-ludo-clock-label]',box);
       if(txt) txt.textContent = (left <= 3000 ? '⚡ ' : '⏱️ ') + secs + 's';
-      if(bar) bar.style.width = Math.round(left / LUDO_TURN_MS * 100) + '%';
+      if(bar) bar.style.width = Math.min(100,Math.round(left / LUDO_TURN_MS * 100)) + '%'; // 116 (7018)
       box.setAttribute('aria-label','10 Sekunden Zug-Uhr, noch ' + secs + ' Sekunden');
       if(lab && left > 0) lab.textContent = game.phase === 'roll'
         ? (game.your_turn ? '⚡ Pflichtwurf in ' + secs + 's – oder selbst würfeln!' : '⚡ Pflichtwurf in ' + secs + 's')
@@ -4954,7 +4979,8 @@
       && (state.ludoClock.retries = (state.ludoClock.retries || 0) + 1) <= 3){
         state.ludoClock.firedKey = '';
         state.ludoClock.deadline = Date.now() + 3000; } }; // 111 max 3x, kein Toast-Spam
-    const autoAllowed111 = game.is_player && (isHost() || state.me?.role === 'guest');
+    const autoAllowed111 = game.is_player && (isHost() || state.me?.role === 'guest')
+      && inLiveVideo(state.me?.user_id); // 116 (7014/7018) 20. Gast: kein Blitz, kein Auto-Zug, keine Retry-Spam-Schleife
     if(game.phase === 'roll' && game.your_turn && autoAllowed111){
       if(!ludoCanRoll(game) || state.gameBusy) return; // naechster Tick
       state.ludoClock.firedKey = key;
@@ -6034,7 +6060,7 @@
       : v && typeof v === 'object'
         ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
         : v;
-    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + (state.me?.role || '') + '|' // Snapshot 69 (2316): Rollenwechsel Zuschauer->Gast muss Beitreten zeigen
+    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + (state.me?.role || '') + '|' + inLiveVideo(state.me?.user_id) + '|' // 116 (7014) Gast faellt aus den 20 / kommt zurueck: Steuerung muss folgen, sonst tote aktive Knoepfe // Snapshot 69 (2316): Rollenwechsel Zuschauer->Gast muss Beitreten zeigen
       + (state.mauWishCard || '') + '|' + (state.dominoPick || '') + '|' + state.gameBusy // Snapshot 80: Busy-Wechsel muss neu zeichnen (Sperre/Freigabe)
       + '#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''); // Snapshot 68: Marker am Ende, sonst traf das Ersetzen unten nie zu
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
@@ -7093,6 +7119,7 @@
       els.chatInput.setAttribute('aria-label', textMode
         ? 'Live-Chat Nachricht, Text-Modus, ➤ sendet'
         : 'Live-Chat Nachricht, Text tippen oder 🎙️ Sprachnachricht wählen'); };
+    syncChatMode116 = syncSendBtn; // 116 (7015)
     els.chatInput.addEventListener('input',syncSendBtn); syncSendBtn(); // 111 (6516) wiederhergestellter Text = Text-Modus ab Start
     emojiBtn.onclick = () => {
       emojiPicker.hidden = !emojiPicker.hidden;
@@ -7553,7 +7580,12 @@
       stopPolling(); closeAllPeers(); stopMedia();
     });
     window.addEventListener('pageshow',e=>{
-      if(e.persisted && !state.room) loadRooms(); // 113 Bfcache-Rueckkehr: Stand sofort frisch
+      if(e.persisted && !state.room){ // 113 Bfcache-Rueckkehr: Stand sofort frisch
+        const wait116 = (state.roomsNextAttemptAt || 0) - Date.now();
+        if(wait116 > 0 && (state.roomsAuthBlocked || state.roomsErrorShown || state.roomsStale))
+          scheduleRoomsAuto(wait116); // 116 (7012) 429/Auth/Fehler-Pause auch hier respektieren
+        else loadRooms();
+      }
       if(e.persisted && state.room){
         setImmersive(true); startPolling();
         const roomId = state.room.id;
