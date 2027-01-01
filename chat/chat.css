@@ -1004,3 +1004,21 @@ textarea.flvc-text-input{resize:none;max-height:120px;overflow-y:auto;line-heigh
 .flvc-test-hero{display:flex;align-items:center;justify-content:center;
  min-height:180px;border-radius:16px;background:rgba(250,204,21,.14);
  border:2px dashed #facc15}
+
+/* 135/KI4: volle Breite Handy, keine weissen Raender.
+   Ursache: body-Standardmargin + weisser Body-Hintergrund
+   um die dunkle .flvc (max-width 640). */
+html,body{margin:0;padding:0;width:100%;max-width:100%;
+ overflow-x:clip;background:#07071a}
+body{min-height:100dvh}
+.flvc{width:100%}
+.flvc img{max-width:100%}
+.flvc-ava img{width:100%;height:100%;object-fit:cover;display:block}
+.flvc-dating-card,.flvc-card{max-width:100%}
+.flvc-load .flvc-btn{margin-top:12px}
+.flvc-dating-filters input,.flvc-dating-filters select{min-width:0}
+@media (max-width:700px){
+ .flvc{max-width:none;margin:0}
+ .flvc-sheet{width:100%}
+ .flvc-view{padding-left:10px;padding-right:10px}
+}

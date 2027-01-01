@@ -4,313 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=130" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=130"><link rel="manifest" href="/manifest.webmanifest?v=130">
-<link rel="stylesheet" href="chat.css?v=130">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=131" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=131"><link rel="manifest" href="/manifest.webmanifest?v=131">
+<link rel="stylesheet" href="chat.css?v=131">
 </head>
 <body>
-<!--
-  Flivanto Snapshot 133 / KI2 (8711-8720 + Zusatz): Chat
-  WhatsApp kompakt, Klappbereich standard ZU, Gruppe nur +,
-  Name oben, Text+Voice Einzel/Gruppe/Raum/Dating-Match,
-  Entwurf/Vorschau/Ungelesen auch Postfach/Gruppen-Suche,
-  Dating-Swipe, 50 🤖 TEST-Datingprofile nur Haupt-Admin/
-  Beta (Server entscheidet, explizites Test-Flag, keine
-  echten Fotos), lange Erklaertexte entfernt/gekuerzt.
-  Version 2027.01.01-130, ?v=130. Kein mensch in chat/.
-  Flivanto Snapshot 130 / KI1 (8401-8410): Chat kompakt
-  WhatsApp, Klappbereich standard ZU, Gruppe nur kleines +,
-  Name oben, Text (mehrzeilig, Enter sendet, Shift+Enter
-  Zeile) UND Voice Einzel/Gruppe/Raum/Match, Entwurf-
-  Vorschau in der Liste, Text-Bubbles Melden/Blockieren/
-  Loeschen wie Voice, Moderation Server. Version unveraendert.
-  Flivanto Snapshot 129 / KI1 (8301-8310): kompakt
-  zuklappbar standard ZU (Session-Fallback nur bei
-  localStorage-Fehler, removeItem/clear = zu), WhatsApp
-  Name oben, Text+Voice Einzel/Gruppe/Raum (maxlength
-  = 2x Codepoint-Limit, Emoji nicht abgeschnitten),
-  Audit128-Detailfehler gefixt (Reload-Toast/Read-ID/
-  Gate+Join/Draft), Auto-Live ohne Flackern, Moderation
-  Bestand. Version/?v unveraendert.
-  Flivanto Snapshot 127 / KI1 (8101-8110): Chatliste kompakt
-  auf-/zuklappbar standard ZU (auch Speicher-Leerung/Esc am
-  Pfeil, kein Aufblitzen), Gruppe nur kleines + (kein Leerstand-
-  Knopf), Text+Voice Einzel/Gruppe/Raum/Dating mit Entwurf je
-  Chat + Gate wie Voice + Sende-Race/Retry-Idempotenz, WhatsApp
-  Kopf Avatar+Name Video/Anruf nur Match echt, Muster/Datum,
-  Nachrichtenfeld+gruener Mikro (Aufnahme schmal einzeilig),
-  Auto-Live ohne Flackern (Einzel Text+Voice parallel, ein
-  Render). Version unveraendert.
-  Flivanto Snapshot 126 / KI1 (8001-8010): Chatliste kompakt
-  wie WhatsApp, oberer Bereich Suche/Filter/Gruppe(+ klein)/
-  Meldungen/Support auf-/zuklappbar standard ZU, Zustand
-  gemerkt (schon vor erstem Zeichnen, kein Aufblitzen/
-  Springen; andere Tabs synchron), Esc schliesst, keine
-  Erklaertexte im Klappbereich/Kontakte, Trefferflaechen
-  48px bei kleiner Optik, unten in allen Listen Platz fuer
-  Navigation (letzte Zeile komplett sichtbar), Zaehler
-  kurz ohne Live-Ansage-Spam, geoeffneter Chat Bestand
-  (Avatar+Name, Match Video/Anruf, Muster, Datum Mitte,
-  runde Leiste, gruener Mikro, Voice-only, Gruppen),
-  Auto-Live ohne Flackern/Scroll/Fokus, Kern/Loeschliste
-  Bestand geprueft, ?v=128, 2027.01.01-123.
-  Flivanto Snapshot 125 / KI1 (7901-7910): Chatliste kompakt
-  wie WhatsApp (Hats-Screenshot): kein grosser Flivanto/
-  Chats-Kopf, keine langen Erklaertexte, nur schmale Zeile
-  Chats + Zaehler + kleines + (Gruppe) + Pfeil. Oberer
-  Bereich (Suche/Filter/Gruppe/Meldungen/Support) auf-/
-  zuklappbar, standardmaessig zu, Zustand in localStorage,
-  Auto-Live setzt ihn nie zurueck/flackert nicht. Zeilen
-  kompakt Avatar 48/Name/Vorschau 1 Zeile/Zeit/Ungelesen,
-  Kopf klebt nicht mehr ueber Zeilen (Erfurt-Fix), unten
-  Platz fuer Navigation. Geoeffneter Chat unveraendert
-  WhatsApp (Bild+Name, Video/Anruf Match, Muster, Datum
-  Mitte, runde Leiste, gruener Mikro, Voice-only).
-  ?v=128, 2027.01.01-121.
-  Flivanto Snapshot 124 / KI1 (7801-7810): Chat wie WhatsApp
-  eigenes Design, 100x kleinlich + Hats-Loeschliste komplett:
-  Postfach-Alt-Tab raus (Chats+Gruppen+Matches eine Liste,
-  Dating-Match ein Weg), Fake-Video/Anruf Gruppe/Freund raus
-  (nur echter Match-Anruf/Video), Emoji/Anhang/Kamera-Fake
-  in der runden Leiste raus (nur Voice, gruener Mikro),
-  doppelte Support-Knoepfe raus (Support bleibt in Chats),
-  kein Textchat/Feed/Create-Link/Beitrag/Highlight/Social-
-  Login in chat/ (Formular-Textfelder Support/Profil/Gruppe
-  sind kein Textchat), oben Bild+Name, dunkles Muster,
-  Datum Mitte, Auto-Live/ETag ohne manuell aktualisieren,
-  ?v=120, 2027.01.01-120.
-  Flivanto Snapshot 123 / KI1 (7701-7710): Chat wie WhatsApp
-  eigenes Design, 100x kleinlich: eine Liste Chats+Gruppen
-  (Einzel-Fehler auch leer ehrlich), Suche Umlaut/NFKC/
-  Wortreihenfolge auch Mitglieder, oben Bild+Name (kein
-  Doppel-Handler Gruppeninfo), Video/Anruf ehrlich
-  (Angebot laeuft von selbst ab, Disconnect-Frist neu
-  stellbar), dunkles Muster, Datum Mitte, runde Leiste +
-  gruener Mikro Voice-only, Auto-Live/ETag ohne manuell
-  aktualisieren, Touch >=48px, keine Fake-Funktion,
-  kein YouTube, ?v=119, 2027.01.01-119.
-  Flivanto Snapshot 122 / KI1 (7601-7610): Chat wie WhatsApp
-  eigenes Design, 100x kleinlich: eine Liste Chats+Gruppen
-  (Leerstand bei Suche loescht Suche), Suche-Faltung
-  idempotent, oben Bild+Name (Gruppenname antippen =
-  Gruppeninfo wie Match/Freund), Video/Anruf ehrlich
-  (disconnected-Frist statt Mikro offen), dunkles Muster,
-  Datum Mitte, runde Leiste + gruener Mikro Voice-only
-  (unbekannte Absender nie gruppiert, Vorschau-Fehler
-  ehrlich), Auto-Live ohne manuell aktualisieren (kein
-  Doppel-Load nach Suche-Loeschen), Touch >=48px auch
-  kurze Namen/Kopf-Titel/Voice-Note, keine Fake-Funktion,
-  kein YouTube, ?v=118, 2027.01.01-118.
-  Flivanto Snapshot 121 / KI1 (7501-7510): Chat wie WhatsApp
-  eigenes Design, 100x kleinlich: eine Liste Chats+Gruppen
-  (kein Button im Button bei Admin-Voice-Karte, Fokus sichtbar),
-  oben Bild+Name User/Gruppe, Video/Anruf ehrlich (Match echt),
-  dunkles Muster, Datum Mitte (Pillen kleben nicht uebereinander),
-  runde Nachrichtenleiste + gruener Mikro, Voice-only
-  (Recorder-Startfehler laesst UI nicht haengen), Auto-Live
-  ohne manuell aktualisieren (kein Refresh-Knopf; >100 Gruppen
-  Seite 1 frisch + Rest bleibt, kein Flackern/Scroll/Fokus/
-  Aufnahmeabbruch), Nachrichten-Gleichstand numerisch sortiert,
-  keine Fake-Funktion, kein YouTube/keine Filter-UI ausser
-  Chat-Filtern, ?v=117, 2027.01.01-117.
-  Flivanto Snapshot 120 / KI1 (7401-7410): Chat wie WhatsApp
-  eigenes Design, 100x kleinlich: eine Liste Chats+Gruppen
-  (Leertexte ehrlich), Suche Gruppen sofort + Umlaut-Faltung,
-  Filter/Fokus richtiges Vorkommen, Gruppe erstellen/beitreten
-  Bestand, oben Bild+Name (Touch >=48px), Video/Anruf ehrlich
-  ohne Fake-Klingeln (kein Doppelstart, Angebot laeuft ab
-  Angebots-Zeit ab), dunkles Muster, Datum Mitte, unten runde
-  Leiste + gruener Mikro Voice-only (Stopp-Timeout ehrlich),
-  Auto-Live ohne Flackern (Anruf-Poll nur sichtbar/offen),
-  keine Fake-Funktion, kein YouTube, ?v=116, 2027.01.01-116.
-  Flivanto Snapshot 119 / KI1 (7301-7310): Chat wie WhatsApp
-  eigenes Design, 100x kleinlich: eine Liste Chats+Gruppen
-  (Blockierte nie Einzel/Match, Badge/Admin-Sig vollstaendig),
-  oben Avatar+Name vom User (kein Button im Button), Video/
-  Anruf echt (ICE-Queue, Hangup nach 2 Min., kein Anruf nach
-  Schliessen waehrend Mikrofon-Frage/nicht parallel zur
-  Aufnahme), dunkles Muster, Datum Mitte (Mitternacht frisch),
-  unten runde Leiste + gruener Mikro (schmal ohne Ueberlauf/
-  Scroll-Sprung), Voice-only (Stopp-Race/Dauer), Auto-Live
-  quasi live ohne Flackern (Block-Sync nur bei Aenderung,
-  Badges ohne Ueberlappung, Force geht nicht verloren),
-  keine Fake-Funktion, kein YouTube, ?v=115, 2027.01.01-115.
-  Flivanto Snapshot 118 / KI5 (7241-7250): Chat wie WhatsApp
-  Screenshot-Wunsch eigenes Design: eine Liste Chats+Gruppen
-  (+Einzel/Matches) stabile Sortierung, oben Bild+Name vom
-  User (Profil/Gruppeninfo antippen, Tastatur), Video+Telefon
-  eigene SVG-Symbole, dunkles eigenes Muster, Datum-Pille
-  Mitte, unten runde Nachrichten-Leiste (Smiley/Anhang/Kamera
-  ehrlich erklaert, Text abgelehnt Voice-only) + gruener
-  Mikro-Knopf, Auto-Live ohne Flackern/Scroll/Aufnahme-
-  Abbruch, Freunde einladen X bleibt weg, ?v=114.
-  Flivanto Snapshot 117 / KI5 (7141-7150): Chat wie WhatsApp
-  (eigenes Design): Liste Chats+Gruppen (+Matches) neueste
-  oben Avatar/Name/Vorschau/Zeit/Ungelesen; geoeffnet oben
-  Avatar+Name vom User, Video+Anruf-Symbole (Match echt,
-  Gruppe/Freund ehrlich erklaert), dunkler Muster-Hintergrund
-  randlos, Datum-Pille Mitte, unten runde Nachrichten-Leiste
-  (Antippen erklaert Voice-only ausser Live/Spiele) + gruener
-  runder Mikro-Knopf, Freunde einladen X bleibt weg, Dating-
-  Match wie WhatsApp, Auto-Live 4s ohne Flackern (Sig-Skip/
-  Scroll/Fokus/Playback Bestand), Touch >=48px, ?v=113.
-  Flivanto Snapshot 116 / KI5 (7041-7050): Chat wie WhatsApp
-  in eigenem Stil: Chatliste Chats+Gruppenchats neueste oben
-  Avatar/Name/Vorschau/Zeit/Ungelesen, Suche (Einzel/Matches
-  sofort gefiltert)/Filter ('+' nur Gruppen)/Gruppe erstellen;
-  geoeffnet oben Bild+Name vom User, Video+Anruf-Symbole
-  (Match echt, Gruppe/Freund ehrlich erklaert), dunkler
-  Muster-Hintergrund, Datum Mitte, unten runde Nachrichten-
-  Leiste (Text ehrlich abgelehnt, Voice-only ausser Live/
-  Spiele) + gruener Mikro-Knopf, Freunde einladen wegmachbar
-  bleibt weg, Auto-Live 4s ohne Flackern/Scroll/Fokus/
-  Aufnahmeabbruch, Dating-Match-Chat Name oben Voice
-  Anruf/Video, Touch >=48px. Ziel 2027.01.01-112, ?v=113.
-  Flivanto Snapshot 115 / KI5 (6941-6950): Chat wie WhatsApp-
-  Screenshot im eigenen Flivanto-Design (keine fremden Assets/
-  kein fremdes Wallpaper): eine Chatliste neueste oben mit
-  Avatar/Name/Vorschau/Zeit/Ungelesen, Suche/Filter/Gruppe
-  erstellen; geoeffneter Chat mit Zurueck, Avatar, grossem
-  Namen, Video-/Anruf-Icon, Menue (Match: Anruf+Videoanruf
-  echt per WebRTC; Gruppe/Freunde: ehrlich deaktiviert
-  erklaert, kein Fake-Klingeln); dunkler Hintergrund mit
-  eigenem dezentem Punktmuster, Datum-Pille Mitte klebend,
-  Voice-Bubbles, unten runde Nachrichten-Leiste (Voice-only
-  Hinweis, Anhang/Kamera ehrlich deaktiviert erklaert, kein
-  Text-Senden ausser Live/Spiele), gruener runder Mikro-Knopf
-  rechts; Auto-Live-Poll ohne Flackern/Scroll-Sprung/
-  Aufnahme-Abbruch. Ziel 2027.01.01-111, ?v=111.
-  Flivanto Snapshot 114 / KI5 (6841-6850): Chat wie WhatsApp - eine
-  Chatliste (Einzel/Gruppen/Matches), Vorschau/Zeit/Badge,
-  Filter+Suche, Gruppe erstellen/beitreten, Gruppeninfo,
-  Voice-only Mikro-Knopf, Auto-Live, Einladen weg bleibt weg,
-  Bots erkennbar nie Dating, ?v=111.
-  Flivanto Snapshot 113 / KI5 (6741-6750): Auto-Live-Status:
-  sichtbare Liste (Raeume/Freunde/Dating-Matches/Postfach+
-  Aktivitaeten) alle 4 s, Badges/Counts alle 8 s, sofort bei
-  Sichtbar/Online/Fokus, ohne manuelles Aktualisieren; offene
-  Chats pollen weiter selbst. Kein Scroll-/Aufnahme-Abbruch:
-  unveraenderte Listen werden nicht neu gebaut, bei Aenderung
-  Scroll/Fokus/Playback erhalten, bei Aufnahme/Vorschau/Anruf/
-  Sheet/Scrollen nur Badges, Swipe-Karten nie auto ersetzt,
-  Fehler-Toast nicht im Sekundentakt. Dating wie WhatsApp
-  (Match-Liste, Match-Chat Voice + Anruf), Raeume/Freunde/
-  Postfach, Voice ausser Live/Spiele, Einladen-X bleibt weg,
-  Bots erkennbar + nie Dating, ?v=111.
-  Flivanto Snapshot 112 / KI5 (6641-6650): Dating wie WhatsApp
-  (Matches = Chatliste im Dating + Match-Chat, nur Voice,
-  Anruf-Knopf mit ehrlicher WebRTC-/Backend-Pruefung, kein
-  Fake-Klingeln), Dating nur eigenes Profil + grober Standort,
-  Stadt/Distanz nur Swipe, Koordinaten nie, Raeume/Freunde/
-  Postfach, Einladen-X bleibt weg, Text nur Live/Spiele,
-  keine Video-Funktion, doppelte Support-
-  Hinweise raus, 50 Test-Bots erkennbar + nie Dating, Support/
-  Bug erreichbar, Fehler mit Retry, Zaehler nie '?', ?v=111.
-  Flivanto Snapshot 111 / KI5 (6541-6550): Voice-only
-  ausser Live/Spiele, Einladen X bleibt weg (Reload),
-  Follow/Freunde-Fehler ehrlich, 50 Test-Bots 🤖 nie
-  Dating, Standort nur grob Dating-Swipe, Touch >=48px,
-  ?v=111.
-  Flivanto Snapshot 110 / KI5 (6441-6450): Voice-only,
-  Einladen X bleibt weg (auch anderer Tab), Dating nur
-  eigenes Profil + Stadt/Distanz nur Swipe, Koordinaten
-  nie, Interner Fehler nie, Postfach-Badge mit Voice.
-  Flivanto Snapshot 109 / KI5 (6341-6350): Raeume/Freunde/
-  Postfach laden (Retry, kein Interner Fehler/Gerade-nicht-
-  moeglich), Zaehler nie ?, Einladen X bleibt weg + fester
-  Knopf oeffnet wieder, Voice-only, Support/Bug-Sheet,
-  Bots 🤖, Dating nur eigenes Profil + Stadt/Distanz Swipe,
-  Touch >=48px, (alte Version).
-  Flivanto Snapshot 108 / KI5 (6241-6250): Voice-only ausser
-  Live/Spiele, Freunde-einladen X bleibt weg (Cookie-Fallback),
-  Follow/Profil-Zahlen ohne Interner Fehler, Dating nur eigenes
-  Profil + Stadt/grober Standort nur Swipe, Bots nie Dating,
-  Trefferflaechen >=48px, Animationen nacheinander.
-  Flivanto Snapshot 106 / KI5 (6041-6050): Voice-only Chat/
-  Freunde/Dating/Postfach, Freunde-einladen X bleibt weg
-  (Wieder-Oeffnen nur temporaer), Interner Fehler nie sichtbar,
-  50 Test-Bots gekennzeichnet + Support-Hinweise.
-  Flivanto Snapshot 103 / KI5 (5741–5750): Gerade-nicht-moeglich
-  (503) toetet Chat/Freunde/Postfach/Dating nicht mehr sofort:
-  GET-Retry fuer alle Tabs + In-Flight-Dedupe gegen Burst,
-  Koordinaten North/degrees/is-ist/DMS-Worte nie, Voice-only.
-  Flivanto Snapshot 102 / KI5 (5641–5650): Voice-only 100x –
-  Datum ohne Zeit echt, Koordinaten Geohash/Grad/Emoji nie,
-  Swipe ab Foto, Admin AN sendet in Allgemein, Liste ehrlich.
-  Flivanto Snapshot 101 / KI5 (5541–5550): Voice-only 100x –
-  Raumliste ohne me kein falsch grau (Admin AN sendet in
-  Allgemein), Koordinaten JSON/%2C/Keycap nie, Standort nur
-  Dating/Klick/grob, Block/Bann/Melden echt, Liste ehrlich.
-  Flivanto Snapshot 100 / KI5 (5441–5450): Voice-only 100x –
-  Raumliste Retry 500/408+Online, Koordinaten fremde Ziffern
-  nie, Session-Race kein falsch grau/aktiv, Admin AN sendet
-  in Allgemein/Moderation, Listen bleiben bei Fehler.
-  Flivanto Snapshot 99 / KI5 (5341–5350): Voice-only 100x –
-  kaputter Erfolg ist Fehler statt leerer Liste, echte Listen
-  bleiben bei Fehler (gleiche Suche/Filter), Admin-Modus AN in
-  Allgemein Aufnehmen aktiv / AUS normal+grau, 401 graut Voice,
-  Koordinaten nie (Fullwidth/ZW/UTM), Sende-Gate frisch.
-  Flivanto Snapshot 98 / KI5 (5241–5250): Chaträume-Fehler
-  repariert (Ensure-Sturm Backend, Liste lädt, Allgemein
-  selbstheilend, Retry/Backoff statt Alle (0)), Voice-only.
-  Flivanto Snapshot 97 / KI5 (5141–5150): Voice-only 100x –
-  Polling holt Raum-Detail frisch (Admin-Modus AN in Allgemein/
-  Moderations-Ansicht Aufnehmen aktiv, AUS normal), Detail-null
-  loescht kein Recht, Koordinaten nie (Unicode-Minus/Grad/GPS),
-  Standort nur Dating ohne Pause, Recorder <120s, Mikro-Pending
-  im Hintergrund abgebrochen, Premium-Likes konsistent/Block-Sync.
-  Vorher Snapshot 96 / KI5 (5041–5050): Voice-only 100x –
-  Vorschau waehrend Senden unverwerfbar, Mikrofon-Pending
-  abbrechbar, can_send_voice/Admin-Bann konsistent, Koordinaten
-  nie (N/E, Breite/Laenge, Link-Fragment, Bild-URL), Swipe-Abbruch
-  keine Entscheidung, Block entfernt Premium-Likes-Zeile.
-  Vorher Snapshot 95 / KI5 (4941–4950): Admin darf in der
-  Moderations-Ansicht Voice aufnehmen/senden (Beitritt wird
-  serverbestaetigt nachgeholt), Voice-Liste fuer Moderation,
-  Koordinaten nie (Eingaben/Alt-Text), kein aria-live-Spam
-  (Timer/Liste/Verlauf), Playback/Fokus ueberleben Re-Render.
-  Vorher Snapshot 93 / KI5 (4741–4750): Recorder-Fehler/Track-Ende
-  ehrlich verwerfen, Hintergrund stoppt Aufnahme, Tabwechsel/pagehide
-  Mikrofon+Vorschau weg, Premium-Likes konsistent (Basis gratis),
-  Swipe/Melden/Unmatch nur passende Server-Bestaetigung, Admin nur
-  mit bestaetigtem Recht sichtbar, Standort-Gate nach Berechtigung
-  erneut, keine falsche Verbindungsmeldung.
-  Vorher Snapshot 92 / KI5 (4641–4650): Voice-only gehaertet –
-  Gate-Verlust verwirft Aufnahme/Vorschau, Freunde-Voice nur
-  bestaetigt gegenseitig, Premium-Likes erst nach Server-Erfolg,
-  Dating-Navigation auch bei unbekanntem Profil zu, Standort nur
-  mit eigenem Dating-Profil per Klick, Voice-Kommentar melden/
-  blockieren, Recorder hart max. 120s, Sende-Bestaetigung von mir.
-  Vorher Snapshot 91 / KI5 (4541–4550): Freunde direkt nur
-  Sprachnachricht (4541-4546, Vertrag /chat-rooms/friend-voice*),
-  Stadt/grobe Entfernung nur Swipe-Karten (4547), kein Bild-/
-  EXIF-Upload in Chat/Freunde/Dating/Postfach (4548), Freunde-
-  Ungelesen nur aus Server-Feld (4549), Zurück Freunde-Chat
-  genau ein Schritt zu Freunde (4550). Alt-Text nur Verlauf.
-  Vorher Snapshot 90 / KI5 (4441–4450): Alles Sprachnachricht
-  ausser Live/Spiele – Chatraeume/Freunde/Dating/Kommentare nur
-  Voice, kein Textfeld wo Voice-only, Dating nur eigenes Profil
-  + Stadt + grober Standort im Swipe, Koordinaten nie, Block/
-  Bann echt, Bilder ohne EXIF/GPS (kein Upload hier).
-  Vorher Snapshot 71 / KI6 (2551–2560): Zurück genau ein Schritt
-  (Bild/Sheet/Emoji zuerst, Chat→Liste/Postfach, Bereich→Räume,
-  erst an der Raumliste zur Shell/App), kein Doppel-Zurück.
-  Vorher Snapshot 66 / KI6 (2051–2060): Chaträume/Freunde/Dating/Postfach
-  (strikte Wahrheitswerte für Dating/Match/Badges, keine [object Object],
-  Fehler ohne Koordinaten-Leak, Profil-Links nur öffentlich, Bild-Checks).
-  Vorher Snapshot 65 / KI6 (1951–1960), davor Snapshot 64 / KI3 (1821–1830): Freunde leicht einladen
-  (Link teilen/kopieren, ehrlich ohne Fake-Freunde/Referral), Freunde
-  finden, Chaträume, Dating nur eigenes Profil+Stadt, Block/Badges ehrlich.
-  Vorher Snapshot 60 / KI6 (1451–1460): Chaträume + Freunde + Dating + Postfach
-  (eigenständige Seite). Nur echte Daten aus der API, ehrlich leer,
-  keine Fake-Nachrichten/-Personen. Dating nur nach selbst erstelltem
-  Dating-Profil + aktivierter Stadt/grobem Standort, 1:1-Chat nur nach
-  gegenseitigem Match. Keine Videos, kein Datei-Upload in Dating/Postfach.
-  Profilbilder (avatar_url) mit Initialen-Fallback in Räumen, Freunden,
-  Dating und Postfach; fremdes Profil per Antippen mit Banner/Links,
-  falls die API sie liefert (sonst ehrlich ohne).
-  API-Basis Standard /api, änderbar über data-api-base am Root.
-  Auth: bestehende Flivanto-Session (Cookie, same-origin) + x-flivanto-csrf.
--->
+<!-- Flivanto Chat/Dating. Dating nur eigenes Profil, TEST nur Haupt-Admin, Text+Voice. -->
 <main id="flv-chat-root" class="flvc" data-api-base="/api">
   <noscript><p class="flvc-status err">Bitte JavaScript aktivieren.</p></noscript>
 
@@ -646,7 +344,7 @@
     </header>
     <form id="flvc-report-form" novalidate>
       <p id="flvc-report-who" class="flvc-note"></p>
-      <p class="flvc-note">Geht an Moderation/Admin.</p>
+      
       <label class="flvc-label" for="flvc-report-reason">Grund *</label>
       <select id="flvc-report-reason" class="flvc-input" required>
         <option value="">Bitte auswählen …</option>
@@ -733,7 +431,7 @@
       <h2 id="flvc-admin-title">🛡️ Meldungen</h2>
       <button type="button" id="flvc-admin-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <p class="flvc-note">Nur Moderation/Admin. Älteste zuerst.</p>
+    
     <div id="flvc-admin-list" class="flvc-admin-list"></div>
   </section>
 
@@ -844,6 +542,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=130" defer></script>
+<script src="chat.js?v=131" defer></script>
 </body>
 </html>
