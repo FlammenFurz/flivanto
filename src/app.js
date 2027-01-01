@@ -428,7 +428,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-123'; // 126/8081, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-124'; // 126/8081, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -3971,7 +3971,7 @@ async function gameRoomView(env, room, viewer) {
       const seat = st ? seatOfUser(st, m.user_id) : null;
       return {
         user_id: m.user_id, username: safeAltUsername(m.username), display_name: safeDisplayName(m), avatar_url: safeOwnAvatarUrl(m),
-        role: m.role, is_ai: false, is_test_bot: strictFlag(m.is_test_bot), // 122/7661 Alt-Flag-Schreibweisen wie ueberall is_host: m.user_id === room.host_id,
+        role: m.role, is_ai: false, is_test_bot: strictFlag(m.is_test_bot), is_host: m.user_id === room.host_id, // 128
         ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
         seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
       };
@@ -4229,7 +4229,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         if (dup.game_type !== gameType || dup.title !== title || dup.visibility !== visibility
             || dup.max_players !== maxPlayers || dup.ai_fillers !== aiFillers || dup.ai_strength !== aiStrength)
           return fail(409, 'client_room_conflict', 'Dieser Spielraum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
-        return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) });
+        await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{}); return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung
       }
     }
     if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.');
@@ -4237,6 +4237,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
       const mod = await moderate(env, user, title, 'room'); // Snapshot 57: oeffentlicher Titel wie Raum, nicht Chat
       if (!mod.allowed) return moderationFail(mod);
     }
+    // 128: eigene alte leere Raeume (nur Host, keine anderen Menschen) beenden
+    try { await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE host_id=?2 AND status IN ('waiting','playing') AND NOT EXISTS (SELECT 1 FROM game_room_members m WHERE m.room_id=game_rooms.id AND m.user_id<>?2)`, nowIso(), user.id); } catch {}
     let room = null;
     for (let attempt = 0; attempt < 5 && !room; attempt++) {
       try {
@@ -4256,14 +4258,14 @@ async function gameRooms(env, req, user, body, path, method, url) {
             if (dup.game_type !== gameType || dup.title !== title || dup.visibility !== visibility
                 || dup.max_players !== maxPlayers || dup.ai_fillers !== aiFillers || dup.ai_strength !== aiStrength)
               return fail(409, 'client_room_conflict', 'Dieser Spielraum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
-            return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) });
+            await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{}); return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung
           }
         }
       }
     }
     if (!room) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
-    await run(env, `INSERT INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id);
+    await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id); // 128
     return json(201, { ok: true, room: await gameRoomView(env, room, user) });
   }
   if (path === '/api/game-rooms/catalog' && method === 'GET') {

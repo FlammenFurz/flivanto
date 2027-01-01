@@ -39,7 +39,7 @@
 // TypedArray) wurden mutiert zurueckgegeben (JSON davon ist
 // String/Zahl, gespeicherter Zustand wechselte beim Lesen) -
 // jetzt ein vollstaendiger, idempotenter Leer-Zustand.
-// Regeln sonst wie Snapshot 125. Refs ?v=123, mensch3d127.js.
+// Regeln sonst wie Snapshot 125. Refs ?v=124, mensch3d128.js.
 //
 // Snapshot 125 (KI9, Aufgaben 7981-7990), Version 2027.01.01-121:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/

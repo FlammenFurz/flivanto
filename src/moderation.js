@@ -1185,8 +1185,8 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='127.1'; // 127/8171
-export const FLIVANTO_VERSION='2027.01.01-123'; // 127/8171
+export const MODERATION_VERSION='128.1'; // 127/8171
+export const FLIVANTO_VERSION='2027.01.01-124'; // 127/8171
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.

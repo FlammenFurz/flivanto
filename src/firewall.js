@@ -278,7 +278,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '127.1'; // 127/8171-8180 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FIREWALL_VERSION = '128.1'; // 127/8171-8180 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
 export const FLIVANTO_VERSION = '2027.01.01-123'; // 127/8171
 
 // Routenklassen: limit = Requests je windowSec und User-ID
@@ -384,6 +384,10 @@ const PATTERNS = [
   ['xss', /\bbehavior\s*:\s*url\s*\(/i], // 126/8074 CSS behavior:url(.htc) // 113 data:text/html;base64 (war nur mit Doppelpunkt)
   ['xss', /style\s*=\s*["'][^"']*expression\s*\(|\bexpression\s*\(\s*(alert|document|eval|window)\b/i], // 113 CSS-expression, Mathe-Text bleibt
   ['xss', /document\s*\.\s*(cookie|location|write)\b/i],
+  ['sqli', /\b(or|and|xor)\s+['"]?[\w]+['"]?\s*(<=>|<=|>=|<>|!=|<|>|like|regexp|rlike|sounds\s+like|is\s+(not\s+)?)\s*['"]?[\w]+/i], // 128 Operator-Formen
+  ['sqli', /\b(having|group\s+by)\s+\d+\s*=\s*\d+/i], // 128
+  ['sqli', /\b(copy\s+\w+\s+(to|from)|set\s+password\s+for|show\s+(tables|databases|columns)|describe\s+\w+|pragma\s+(table_info|database_list|integrity_check)|vacuum\s+into)\b/i], // 128
+  ['xss', /\bon(repeat|activate|beforeactivate|beforecopy|beforecut|beforepaste|command|interest)\s*=\s*["'`\w(]/i], // 128
   ['sqli', /\bunion[\s(]+(all[\s(]+)?select\b/i], // 111/6572 UNION(SELECT
   ['sqli', /\b(drop|truncate)\s+table\b/i],
   ['sqli', /;\s*(delete\s+from|insert\s+into|update\s+\w+\s+set|drop\s+|alter\s+table|create\s+table)\b/i],
