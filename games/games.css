@@ -2876,9 +2876,10 @@ body.playing-room .ludo-house-die109{touch-action:none;
 .screen-shatter106,.blitz106,.screen-crack86{
  position:fixed;inset:0;width:100dvw;height:100dvh;
  pointer-events:none}
-.mensch3d119-canvas,.mensch3d118-canvas,.mensch3d117-canvas,.mensch3d116-canvas,
+.mensch3d120-canvas,.mensch3d119-canvas,.mensch3d118-canvas,.mensch3d117-canvas,.mensch3d116-canvas,
 .mensch3d115-canvas,.mensch3d114-canvas,.mensch3d113-canvas{
  touch-action:none;overscroll-behavior:contain}
+.board3d-scene.webgl120-on .ludo-token.in-goal .pawn3d,
 .board3d-scene.webgl119-on .ludo-token.in-goal .pawn3d,
 .board3d-scene.webgl118-on .ludo-token.in-goal .pawn3d,
 .board3d-scene.webgl117-on .ludo-token.in-goal .pawn3d,
@@ -2891,6 +2892,23 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .ludo-token.in-goal .pawn3d{animation:none!important;
   transform:translateY(-6%)}}
 @media print{.ludo-dice-layer109,.fun-bubble109,
- .mensch3d119-wrap,.mensch3d118-wrap,.mensch3d117-wrap,.mensch3d116-wrap,
+ .mensch3d120-wrap,.mensch3d119-wrap,.mensch3d118-wrap,.mensch3d117-wrap,.mensch3d116-wrap,
  .mensch3d115-wrap,.mensch3d114-wrap,
  .mensch3d113-wrap{display:none!important}}
+
+/* ===== Snapshot 120 (KI4, 7431-7440, ?v=116) =====
+   Genau 8 Spiele, Mensch lustig+fluessig (60fps-Ziel,
+   ehrlich nicht gemessen), jeder genau EIN Wuerfel am
+   Haus/Figuren (64px, nur aktiver tippbar), Felder/
+   Figuren/Ziele >=56px, Animationen strikt nacheinander
+   (Queue), Ziel-Tanz dauerhaft, Vollbild-Scherben/Blitz
+   ohne Tipp-Falle, mensch3d120.js (119-Aliase bleiben). */
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px}
+.ludo-token,.ludo-dest{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.mensch3d120-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl120-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+@media print{.mensch3d120-wrap{display:none!important}}
