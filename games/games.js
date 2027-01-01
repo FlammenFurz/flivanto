@@ -1,3 +1,31 @@
+// Snapshot 118 (KI3, Aufgaben 7221-7230, Ziel-Version
+// 2027.01.01-114, Refs ?v=114): Mensch lustig+fluessig
+// (60fps-Auslegung), genau 8 Spiele kein neues, jeder
+// genau EIN Wuerfel direkt am Haus/Figuren (nur aktiver
+// tippbar), Felder/Figuren/Ziele >=56px, Animationen NIE
+// zeitgleich strikt nacheinander (Wuerfel->Hopfen->
+// Arschtritt->Flug->ganzer Bildschirm zerbricht/Scherben
+// fallen->Jubel->Spruch; Blitz->Flug->Spruch), Ziel-
+// Figuren tanzen dauerhaft, 10s-Countdown erst nach
+// Queue-Ende. 118 repariert: mensch3d118.js (117/116/
+// 115/114/113-Aliase bleiben); Sitz-Vergleiche streng
+// (Zahl vs String = mein Wuerfel/Figuren tot, doppelter
+// Roll-Knopf); Wurf-/Animations-Signatur enthielt die
+// Server-Meldung (Meldung wechselt, gleicher Stand =
+// Wuerfel+Animation doppelt; jetzt move_count); Auto-
+// Blitz-Token als String ergab "Figur 21", Blitz ohne
+// Spieler warf auf falsches Haus; Zielfelder fuer
+// fehlende Figuren/Ueberschuss (Geister-Ziel); DOM-
+// Queue-Endposen per setTimeout liefen einen Tick in
+// den naechsten Schritt (jetzt onDone vor Pump);
+// Scherben-Canvas ohne harte Deadline blieb bei Frame-
+// Drop in den Jubel stehen; lokaler Blitz-Autozug
+// sendete bei Reduced Motion mitten im Spruch-Schritt;
+// Drag-Klick-Sperre blieb ohne Click fuer immer stehen
+// (naechster Tipp geschluckt); Engine-Wurf-Felder
+// ungedeckelt gescannt; prevTokens-Geister geloeschter
+// Spieler; Naechstes-Ziel-Tipp hoerte auf fremden
+// zweiten Finger. Refs ?v=114 in games/index.html.
 // Snapshot 117 (KI3, Aufgaben 7121-7130): Mensch lustig+
 // fluessig, genau 8 Spiele kein neues, jeder genau EIN
 // Wuerfel direkt am Haus/Figuren (nur aktiver tippbar),
@@ -873,7 +901,9 @@
   // hier: Kopf + Kragen + Kegel + Fuss + Schatten + Glanz,
   // in Spielerfarbe (--pawn).
   function pawnHtml(colorIdx) {
-    var c = PLAYER_COLORS[((colorIdx % 4) + 4) % 4];
+    // 118: NaN-Index ergab --pawn:undefined (Figur farblos)
+    var c = PLAYER_COLORS[Number.isInteger(colorIdx)
+      ? ((colorIdx % 4) + 4) % 4 : 0];
     return '<span class="pawn3d person85" style="--pawn:' + c + '" aria-hidden="true">' +
       '<span class="pawn-shadow"></span><span class="pawn-leg pawn-leg-l"></span>' +
       '<span class="pawn-leg pawn-leg-r"></span><span class="pawn-base"></span>' +
@@ -956,6 +986,11 @@
   // Figur bekommt einen eigenen Platz, keine liegt exakt auf
   // einer anderen (bis 16 Figuren auf einem Safe-Punkt).
   function ludoStackOffset86(n, idx) {
+    // 118: Index ausserhalb ergab undefined = Crash beim
+    // Stapeln (off[0] von undefined).
+    n = Math.max(0, Math.min(16, Math.floor(Number(n)) || 0));
+    idx = Math.max(0, Math.min(Math.max(0, n - 1),
+      Math.floor(Number(idx)) || 0));
     if (n <= 1) return [0, 0];
     if (n === 2) return [idx ? 0.23 : -0.23, 0.02];
     if (n === 3) return [[-0.24, 0.17], [0.24, 0.17], [0, -0.2]][idx];
@@ -5162,8 +5197,8 @@
     // Snapshot 107: Animations-Queue + WebGL des alten Raums
     // stoppen, kein Geist-Zug/Blitz im neuen Raum.
     if (typeof animQ107 !== 'undefined' && animQ107) animQ107.clear();
-    if (typeof mensch3d117 !== 'undefined' && mensch3d117)
-      mensch3d117.reset();
+    if (typeof mensch3d118 !== 'undefined' && mensch3d118)
+      mensch3d118.reset();
     if (typeof ludoWinnerSeat107 !== 'undefined')
       ludoWinnerSeat107 = null;
     if (typeof quizTimer !== 'undefined' && quizTimer) {
@@ -5679,11 +5714,12 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d117 = window.FlivantoMensch3D117 ||
+  var mensch3d118 = window.FlivantoMensch3D118 ||
+    window.FlivantoMensch3D117 ||
     window.FlivantoMensch3D116 ||
     window.FlivantoMensch3D115 ||
     window.FlivantoMensch3D114 ||
-    window.FlivantoMensch3D113 || null; // 117
+    window.FlivantoMensch3D113 || null; // 118
   // 113 Kein Doppel-Animation (DOM-Pfad): Signatur-Dedupe
   // wie im WebGL-Modul, gedeckelt, Reset bei Raumwechsel.
   var ludoAnimOnce113 = (function () {
@@ -5708,7 +5744,7 @@
     once.size = function () { return order.length; };
     return once;
   })();
-  var animQ107 = mensch3d117 ? mensch3d117.createQueue()
+  var animQ107 = mensch3d118 ? mensch3d118.createQueue()
     : (function () {
         // 115: gleiche Queue-Regeln wie mensch3d115.js
         // (reentrancy-sicher, ehrliche Restzeit), damit der
@@ -5807,30 +5843,32 @@
           }
         };
       })();
-  var DUR107 = mensch3d117 ? mensch3d117.DUR
+  var DUR107 = mensch3d118 ? mensch3d118.DUR
     : { dice: 980, hopStep: 240, enter: 550, kick: 780,
         fly: 1050, shatter: 1500, blitz: 650, cheer: 900,
         spruch: 950, confetti: 1800 };
   function queueRemaining107() {
     var ms = animQ107.remainingMs();
-    if (mensch3d117)
-      ms = Math.max(ms, mensch3d117.queueState().remainingMs);
+    if (mensch3d118)
+      ms = Math.max(ms, mensch3d118.queueState().remainingMs);
     return ms;
   }
   function queueBusy111() {
     // 111: Zeit-Sperre allein reicht nicht (Timer-Drosselung
     // im Hintergrund) - Queue-Stand ist die Wahrheit.
     if (animQ107.busy()) return true;
-    return !!(mensch3d117 && mensch3d117.queueState().busy);
+    return !!(mensch3d118 && mensch3d118.queueState().busy);
   }
-  function enqueueDom107(name, ms, run) {
+  function enqueueDom107(name, ms, run, onDone118) {
     // 110: Reduced haelt Riss (700) + Spruch (1600) als
     // eigenen Schritt, Bewegung bleibt aus.
     var eff110 = ms;
     if (reducedMotion())
       eff110 = name === 'shatter' ? 700
         : name === 'spruch' ? 1600 : 0;
-    return animQ107.enqueue(name, eff110, run);
+    // 118: Endpose als onDone (laeuft vor dem naechsten
+    // Job), nicht per setTimeout einen Tick danach.
+    return animQ107.enqueue(name, eff110, run, onDone118);
   }
   // 6321: Sprechblase der Figur (eigener Queue-Schritt, wird
   // erst aufgerufen, wenn alles davor fertig ist). Position
@@ -5839,8 +5877,8 @@
   // statisch ohne Pop. Immer nur eine Blase gleichzeitig.
   var funBubble109 = null, funBubbleTimer109 = null;
   function pickFunText109(fun) {
-    if (mensch3d117 && mensch3d117.pickFun)
-      return mensch3d117.pickFun(fun.event, fun.seed);
+    if (mensch3d118 && mensch3d118.pickFun)
+      return mensch3d118.pickFun(fun.event, fun.seed);
     var fallback109 = { six: 'SECHS! Nochmal! 🎉',
       one: 'Eine 1 … langsam mit Stil 🐌',
       enter: '🏃 Raus aus dem Haus!',
@@ -5850,7 +5888,8 @@
       safe: '🛡️ Safe! Hier tritt mich keiner 😌',
       blitz: '⚡ BLITZ! Werfen war Pflicht! 😱',
       winner: '🏆 GEWONNEN! Alle tanzen! 🎉',
-      roll: '😄 Guter Wurf! Jetzt wird gehüpft!' };
+      roll: '😄 Guter Wurf! Jetzt wird gehüpft!',
+      mustCapture: '⚔️ Werfen ist Pflicht! Mein Fuß juckt schon 🦶' }; // 118
     // 117: 'constructor' gab die Funktion als Spruch-Text
     return Object.prototype.hasOwnProperty.call(
       fallback109, fun.event) ? fallback109[fun.event]
@@ -5923,7 +5962,8 @@
   // transform ist nur der Versatz dorthin zurueck).
   function animateTokenPath109(tok, pointsPct, ms, mode) {
     if (!tok || reducedMotion() || !tok.animate ||
-        !pointsPct || pointsPct.length < 2) return false;
+        !Array.isArray(pointsPct) || pointsPct.length < 2 ||
+        pointsPct.length > 16) return false; // 118
     // 117: NaN-Punkte/Dauer = transform NaN, Figur weg
     ms = Math.max(1, Math.min(10000, Number(ms) || 1));
     for (var pi117 = 0; pi117 < pointsPct.length; pi117++)
@@ -6018,12 +6058,15 @@
   var ludoWinnerSeat107 = null;
   function ludoChanges107(st, pendingBlitz) {
     var changes = [];
-    (st.players || []).forEach(function (pl) {
-      ((st.tokens || {})[pl.seat] || []).forEach(function (pos, ti) {
+    // 118: nur die 4 Brett-Spieler (5.+ baute Geist-Zuege
+    // ohne Haus/Wuerfel), pi direkt aus dem Index.
+    (st.players || []).slice(0, 4).forEach(function (pl, pi118) {
+      ((st.tokens || {})[pl.seat] || []).slice(0, 4)
+        .forEach(function (pos, ti) {
         var before = prevTokens[pl.seat + ':' + ti];
-        if (before != null && before !== pos)
-          changes.push({ seat: pl.seat, pi: (st.players || [])
-            .findIndex(function (p2) { return p2.seat === pl.seat; }),
+        if (before != null && before !== pos &&
+            Number.isInteger(pos) && pos >= -1 && pos <= 43)
+          changes.push({ seat: pl.seat, pi: pi118,
             ti: ti, from: before, to: pos });
       });
     });
@@ -6066,7 +6109,7 @@
     var diceVal109 = diceHist && diceHist.justRolledSeat
       ? diceHist.bySeat[diceHist.justRolledSeat] : null;
     var seed109 = (st.move_count != null ? st.move_count : '') +
-      ':' + (st.players || []).map(function (pl) {
+      ':' + (st.players || []).slice(0, 4).map(function (pl) { // 118
         return ((st.tokens || {})[pl.seat] || []).join(',');
       }).join('|');
     function funFor109(event, seat, token, pi) {
@@ -6075,8 +6118,8 @@
     }
     if (newWinner && winner)
       fun109 = funFor109('winner', winner.seat, null,
-        (st.players || []).findIndex(function (pl) {
-          return String(pl.seat) === String(winner.seat); }));
+        (st.players || []).slice(0, 4).findIndex(function (pl) {
+          return String(pl.seat) === String(winner.seat); })); // 118
     else if (ch.victims.length && ch.moves.length) {
       // 112: Angreifer und Opfer sprechen abwechselnd
       // (deterministisch je Seed), nicht immer nur der Treter.
@@ -6129,9 +6172,9 @@
       captures: ch.victims.length, cheer: cheer,
       confetti: newWinner, reduced: reducedMotion()
     };
-    var plan = mensch3d117 ? mensch3d117.planSteps(input)
+    var plan = mensch3d118 ? mensch3d118.planSteps(input)
       : { steps: [], ms: 0 };
-    if (!mensch3d117) {
+    if (!mensch3d118) {
       // Eingebaute Ersatz-Rechnung, gleiche Reihenfolge/Dauern.
       var ms = 0;
       if (input.dice) ms += DUR107.dice;
@@ -6200,27 +6243,36 @@
   // Alle legalen Zuege eines Sitzes aus den Server-Aktionen,
   // inkl. wen sie werfen wuerden (Safe/Start = fangfrei).
   function ludoMoveList106(room, st, actions, seat) {
-    var players = (st && st.players) || [];
+    var players = ((st && st.players) || []).slice(0, 4); // 118
     var pi = players.findIndex(function (pl) {
       return String(pl.seat) === String(seat); });
     if (pi < 0 || !st.tokens) return [];
     var dice = Array.isArray(st.dice) ? st.dice[0] : st.dice;
     if (!Number.isInteger(dice) || dice < 1 || dice > 6) return [];
     var my = st.tokens[seat] || [];
+    var seenTok118 = {};
     return (actions || []).filter(function (a) {
-      return a && a.id === 'move' && a.body &&
-        Number.isInteger(a.body.token);
+      // 118: nur echte Figuren 0-3, keine Doppel-Aktionen
+      if (!a || a.id !== 'move' || !a.body ||
+          !Number.isInteger(a.body.token) || a.body.token < 0 ||
+          a.body.token > 3 || seenTok118[a.body.token])
+        return false;
+      seenTok118[a.body.token] = true;
+      return true;
     }).map(function (a) {
       var ti = a.body.token, from = my[ti];
-      if (!Number.isInteger(from)) return null;
+      if (!Number.isInteger(from) || from < -1 || from > 43)
+        return null;
       var to = from === -1 ? 0 : from + dice;
+      if (to > 43) return null; // 118 Ueberschuss = kein Zug
       var captures = [];
       if (to >= 0 && to < 40 && !ludoSafeKind86(pi, to)) {
         var abs = ludoAbs86(pi, to);
         players.forEach(function (p2, pi2) {
           if (pi2 === pi || p2.left) return;
-          ((st.tokens || {})[p2.seat] || []).forEach(function (pos2, ti2) {
-            if (pos2 >= 0 && pos2 < 40 &&
+          ((st.tokens || {})[p2.seat] || []).slice(0, 4)
+            .forEach(function (pos2, ti2) {
+            if (Number.isInteger(pos2) && pos2 >= 0 && pos2 < 40 &&
                 ludoAbs86(pi2, pos2) === abs)
               captures.push({ seat: p2.seat, token: ti2 });
           });
@@ -6240,7 +6292,8 @@
   // (Werfen verpasst = Blitz statt Belohnung).
   function ludoAutoPick106(moves) {
     var list = (moves || []).filter(function (m) {
-      return !m.captures.length; });
+      return m && Array.isArray(m.captures) &&
+        !m.captures.length; }); // 118
     if (!list.length) return null;
     return list.slice().sort(function (a, b) {
       var sa = (a.from === -1 ? 1000 : 0) + (a.to >= 40 ? 500 : 0) + a.to;
@@ -6269,8 +6322,13 @@
       limit = LUDO_TURN_SECONDS106;
     var remMs = pick106(st.turn_remaining_ms, st.remaining_ms,
       nest.turn_remaining_ms, nest.remaining_ms);
+    // 118: true/[5000] wurde per Number() zu 1/5000 ms
+    if (typeof remMs !== 'number' && typeof remMs !== 'string')
+      remMs = null;
     var secLeft = pick106(st.turn_seconds_left, st.seconds_left,
       st.time_left, nest.turn_seconds_left, nest.seconds_left);
+    if (typeof secLeft !== 'number' &&
+        typeof secLeft !== 'string') secLeft = null; // 118
     var endsAt = 0;
     if (remMs != null && isFinite(Number(remMs)) &&
         Number(remMs) >= 0 && Number(remMs) <= 120000)
@@ -6286,8 +6344,15 @@
       if (typeof raw === 'number' && raw > 0)
         dl = raw < 1e12 ? raw * 1000 : raw;
       else if (typeof raw === 'string' && raw) {
-        var parsed = Date.parse(raw);
-        if (!isNaN(parsed)) dl = parsed;
+        // 118: numerischer String ist Epoch, kein Datum
+        // (Date.parse('1735...') ergab ein Jahr-Muell).
+        if (/^\d+(\.\d+)?$/.test(raw.trim())) {
+          var numRaw118 = Number(raw);
+          dl = numRaw118 < 1e12 ? numRaw118 * 1000 : numRaw118;
+        } else {
+          var parsed = Date.parse(raw);
+          if (!isNaN(parsed)) dl = parsed;
+        }
       }
       if (dl) {
         var serverNow = pick106(st.server_now, nest.server_now);
@@ -6327,11 +6392,18 @@
     if (!blitz && !timeout && !auto) return null;
     var token = src.penalty_token != null ? src.penalty_token
       : src.blitz_token != null ? src.blitz_token : src.token;
+    // 118: Token "2" ergab "Figur 21", Figur 99/NaN baute
+    // Geister-Blitz; nur echte Figur 0-3 zaehlt.
+    token = Number.isInteger(token) && token >= 0 && token <= 3
+      ? token : null;
+    function pos118(x) {
+      return Number.isInteger(x) && x >= -1 && x <= 43
+        ? x : null; }
     return { kind: blitz ? 'blitz' : timeout ? 'timeout' : 'auto',
-      seat: src.seat != null ? src.seat : st.turn_seat,
+      seat: typeof src.seat === 'string' ||
+          typeof src.seat === 'number' ? src.seat : st.turn_seat,
       token: Number.isInteger(token) ? token : null,
-      from: src.from != null ? src.from : null,
-      to: src.to != null ? src.to : null,
+      from: pos118(src.from), to: pos118(src.to), // 118
       dice: Number.isInteger(src.dice) ? src.dice
         : Number.isInteger(st.dice) ? st.dice : null,
       sig: [blitz ? 'blitz' : timeout ? 'timeout' : 'auto',
@@ -6557,6 +6629,12 @@
         iy + Math.sin(ca) * Math.max(w, h)]);
     }
     var start = performance.now(), DUR = 1500, last = start;
+    // 118: harte Deadline - bei Frame-Drop/Hintergrund
+    // blieb das Scherben-Canvas sonst in den Jubel stehen
+    // (Animationen nie zeitgleich).
+    ludoAnimTimers85.push(setTimeout(function () {
+      if (canvas.remove) canvas.remove();
+    }, DUR));
     function frame(now) {
       var t = (now - start) / DUR;
       var dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -6616,6 +6694,10 @@
   // ruft beide Phasen strikt nacheinander auf, nie zugleich.
   // Ohne Phase (alter Aufruf) laufen beide wie bisher.
   function blitzStrike106(box, seat, tokenIdx, pi, fromPos, phase107) {
+    // 118: kaputte Figur/Position = kein Geister-Blitz
+    if (!Number.isInteger(tokenIdx) || tokenIdx < 0 ||
+        tokenIdx > 3) return;
+    pi = Number.isInteger(pi) && pi >= 0 && pi <= 3 ? pi : 0;
     var tok = box && box.querySelector
       ? box.querySelector('.ludo-token[data-seat="' +
           selAttr(seat) + '"][data-token="' + tokenIdx + '"]')
@@ -6703,7 +6785,7 @@
   function ludoViewHint107() {
     if (ludoViewMode !== '3d')
       return 'Flach von oben (2D), bei Zoom Brett schieben, zwei Finger = zoomen';
-    return mensch3d117 && mensch3d117.supported()
+    return mensch3d118 && mensch3d118.supported()
       ? 'UE5-Look (lokale WebGL-Engine): Figur/Ziel antippen, eigener Würfel direkt an deinem Haus, Brett ziehen = Neigung, zwei Finger = zoomen'
       : 'WebGL fehlt hier – 3D/CSS-Brett als Fallback, Brett ziehen = Neigung';
   }
@@ -6711,7 +6793,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -6747,7 +6829,7 @@
     if (z && document.activeElement !== z) z.value = Math.round(ludoZoom * 100);
     var hint = box.querySelector('[data-ludo-viewhint]');
     if (hint) setText(hint, ludoViewHint107());
-    if (mensch3d117) mensch3d117.setView({ mode: ludoViewMode,
+    if (mensch3d118) mensch3d118.setView({ mode: ludoViewMode,
       tilt: ludoTilt, zoom: ludoZoom, panX: ludoPanX, panY: ludoPanY });
   }
   function setLudoViewMode(mode, box) {
@@ -6959,10 +7041,24 @@
       '<span class="ludo-center-name">Fli<b>vanto</b></span>' +
       '</span></span>';
     // Weg-Vorschau + Zielfelder der bewegbaren Figuren.
-    var myIdx = players.findIndex(function (p) { return p.seat === room.mySeat; });
+    // 118: Sitz Zahl vs String darf meine Figuren/Ziele
+    // nicht unsichtbar machen.
+    var myIdx = players.findIndex(function (p) {
+      return room.mySeat != null &&
+        String(p.seat) === String(room.mySeat); });
     var myTokens = myIdx >= 0 ? ((st.tokens || {})[players[myIdx].seat] || []) : [];
+    var diceBoard118 = Array.isArray(st.dice) ? st.dice[0] : st.dice;
+    diceBoard118 = Number.isInteger(diceBoard118) &&
+      diceBoard118 >= 1 && diceBoard118 <= 6 ? diceBoard118 : null;
     canMoveTokens.forEach(function (ti) {
-      var pos = myTokens[ti], destPos = pos === -1 ? 0 : pos + (st.dice || 0);
+      var pos = myTokens[ti];
+      // 118: fehlende Figur / kein Wuerfel / Ueberschuss
+      // baute Geister-Zielfeld im Haus bzw. am Zielende.
+      if (!Number.isInteger(ti) || ti < 0 || ti > 3 ||
+          !Number.isInteger(pos) || pos < -1 || pos > 43 ||
+          (pos >= 0 && !diceBoard118)) return;
+      var destPos = pos === -1 ? 0 : pos + diceBoard118;
+      if (destPos > 43) return;
       var selected = selectedLudoToken === ti;
       if (selected && pos >= 0) {
         for (var step = pos + 1; step < destPos; step++) {
@@ -7003,7 +7099,7 @@
     // Safe), dann bekommt jede ihren eigenen Gruppenplatz.
     var occupied = {}, occupiedTotal86 = {};
     players.forEach(function (p0, pi0) {
-      ((st.tokens || {})[p0.seat] || []).forEach(function (pos0, ti0) {
+      ((st.tokens || {})[p0.seat] || []).slice(0, 4).forEach(function (pos0, ti0) { // 118
         if (pos0 === -1) return;
         var xy0 = ludoXY(pi0, pos0, ti0);
         var k0 = Math.round(xy0[0] * 10) + ',' + Math.round(xy0[1] * 10);
@@ -7011,7 +7107,7 @@
       });
     });
     players.forEach(function (p, pi3) {
-      ((st.tokens || {})[p.seat] || []).forEach(function (pos, ti) {
+      ((st.tokens || {})[p.seat] || []).slice(0, 4).forEach(function (pos, ti) { // 118
         var xy = ludoXY(pi3, pos, ti);
         var occKey = Math.round(xy[0] * 10) + ',' + Math.round(xy[1] * 10);
         var occ = occupied[occKey] || 0; occupied[occKey] = occ + 1;
@@ -7022,7 +7118,9 @@
           xy = [xy[0] + off86[0], xy[1] + off86[1]];
         }
         var pct = ludoPct(xy);
-        var movable = p.seat === room.mySeat && canMoveTokens.indexOf(ti) >= 0;
+        var movable = room.mySeat != null &&
+          String(p.seat) === String(room.mySeat) &&
+          canMoveTokens.indexOf(ti) >= 0; // 118
         var where = pos === -1 ? 'im Haus ' + colorName100(pi3)
           : pos >= 40 ? 'in der Zielreihe ' + colorName100(pi3) + ', Feld ' + (pos - 39) + ' von 4'
           : safeKind86 === 'safe' ? 'auf einem Safe-Punkt – dort wird sie nicht geworfen'
@@ -7751,34 +7849,51 @@
       } catch (e) {}
     }
     var valid = function (seat, v) {
-      return seat != null && seats[seat] && Number.isInteger(Number(v)) &&
+      // 118: true/[6] wurde per Number() zum Wurf 1/6
+      return (typeof seat === 'string' ||
+          typeof seat === 'number') && seats[seat] &&
+        (typeof v === 'number' || typeof v === 'string') &&
+        Number.isInteger(Number(v)) &&
         Number(v) >= 1 && Number(v) <= 6;
     };
     var prevBySeat = Object.assign(Object.create(null), ludoDiceHist.bySeat);
     var engineChangedSeat = null;
     // Engine-Felder (KI4: dice_by_player + last_rolls je Sitz,
     // dazu defensiv weitere Schreibweisen).
-    if (Array.isArray(st.dice_by_player)) st.dice_by_player.forEach(function (e) {
+    // 118: Engine-Felder gedeckelt scannen (Riesen-Array/
+    // Objekt fror das Handy ein, nur 4 Wuerfel zaehlen).
+    if (Array.isArray(st.dice_by_player))
+      st.dice_by_player.slice(0, 16).forEach(function (e) {
       if (e && valid(e.seat, e.value)) ludoDiceHist.bySeat[e.seat] = Number(e.value);
     });
-    if (st.last_rolls && typeof st.last_rolls === 'object' && !Array.isArray(st.last_rolls))
-      Object.keys(st.last_rolls).forEach(function (seat) {
-        var e = st.last_rolls[seat];
+    if (st.last_rolls && typeof st.last_rolls === 'object' && !Array.isArray(st.last_rolls)) {
+      var nLr118 = 0;
+      for (var seatLr118 in st.last_rolls) {
+        if (++nLr118 > 16) break;
+        var e = st.last_rolls[seatLr118];
         var v = e && typeof e === 'object' ? e.value : e;
-        if (valid(seat, v)) ludoDiceHist.bySeat[seat] = Number(v);
-      });
+        if (valid(seatLr118, v))
+          ludoDiceHist.bySeat[seatLr118] = Number(v);
+      }
+    }
     var bySeatRaw = st.dice_by_seat || st.diceBySeat || st.last_dice_by_seat || null;
-    if (bySeatRaw && typeof bySeatRaw === 'object')
-      Object.keys(bySeatRaw).forEach(function (seat) {
-        if (valid(seat, bySeatRaw[seat])) ludoDiceHist.bySeat[seat] = Number(bySeatRaw[seat]);
-      });
+    if (bySeatRaw && typeof bySeatRaw === 'object' &&
+        !Array.isArray(bySeatRaw)) {
+      var nBs118 = 0;
+      for (var seatBs118 in bySeatRaw) {
+        if (++nBs118 > 16) break;
+        if (valid(seatBs118, bySeatRaw[seatBs118]))
+          ludoDiceHist.bySeat[seatBs118] =
+            Number(bySeatRaw[seatBs118]);
+      }
+    }
     players.forEach(function (p) {
       var v = p.last_dice != null ? p.last_dice : p.dice;
       if (valid(p.seat, v)) ludoDiceHist.bySeat[p.seat] = Number(v);
     });
     var lastRolls = st.last_rolls || st.roll_history || st.rolls || null;
     if (Array.isArray(lastRolls) && lastRolls.length) {
-      var mapped = lastRolls.map(function (r) {
+      var mapped = lastRolls.slice(-16).map(function (r) { // 118
         if (!r || typeof r !== 'object') return null;
         var seat = r.seat != null ? r.seat : r.player_seat;
         var v = r.value != null ? r.value : r.dice != null ? r.dice : r.roll;
@@ -7803,7 +7918,9 @@
     // serverseitig schon gewuerfelt UND gezogen hat, bevor der
     // naechste Stand beim Frontend ankommt.
     function prevPlayerSeat() {
-      var idx = players.findIndex(function (pl) { return pl.seat === st.turn_seat; });
+      var idx = players.findIndex(function (pl) {
+        return st.turn_seat != null &&
+          String(pl.seat) === String(st.turn_seat); }); // 118
       if (idx < 0 || players.length < 2) return null;
       for (var k = 1; k <= players.length; k++) {
         var cand = players[(idx - k + players.length * k) % players.length];
@@ -7825,8 +7942,13 @@
     }
     var justRolledSeat = null;
     if (seat && value) {
+      // 118: Meldung in der Signatur = gleicher Wurf rollte
+      // erneut, wenn nur der Server-Text wechselte.
+      // move_count unterscheidet echte Folgewuerfe.
       var sig = room.id + ':' + seat + ':' + value + ':' + (st.phase || '') +
-        ':' + (st.message || '') + ':' + JSON.stringify(st.tokens || {});
+        ':' + (st.move_count != null ? st.move_count
+          : (st.message || '')) +
+        ':' + JSON.stringify(st.tokens || {});
       if (sig !== ludoDiceHist.seenSig) {
         var isFirst = ludoDiceHist.first;
         ludoDiceHist.seenSig = sig;
@@ -8235,7 +8357,9 @@
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
           '<span>' + esc(r.rank) + '. ' + esc(seatLabel(room, r.seat)) +
-          ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
+          ' – ' + esc(r.score) + ' Punkte' +
+          (room.mySeat != null && String(r.seat) ===
+            String(room.mySeat) ? ' (du)' : '') + // 118
           '</span></span></li>';
       }).join('') + '</ol>';
     if (room.status === 'finished')
@@ -10354,6 +10478,9 @@
         var blitzFrom106 = autoInfo106.from != null
           ? autoInfo106.from
           : ((st.tokens || {})[autoInfo106.seat] || [])[autoInfo106.token];
+        // 118: Blitz-Sitz ohne Brett-Spieler (pi=-1) flog
+        // sonst vom falschen Haus (pi modulo 4).
+        if (blitzPi106 >= 0)
         pendingBlitz106 = { seat: autoInfo106.seat,
           token: autoInfo106.token, pi: blitzPi106 >= 0 ? blitzPi106 : 0,
           from: Number.isInteger(blitzFrom106) && blitzFrom106 >= 0
@@ -10383,7 +10510,9 @@
       diceHist.justRolledSeat || '',
       pendingBlitz106 ? [pendingBlitz106.seat,
         pendingBlitz106.token, pendingBlitz106.from].join(':') : '',
-      st.message || ''].join('|');
+      // 118: Meldung nur ohne move_count (sonst Doppel-
+      // Animation bei reinem Textwechsel, s. Wurf-Sig).
+      st.move_count != null ? '' : (st.message || '')].join('|');
     if ((plan107.ms > 0 || pendingBlitz106 ||
         diceHist.justRolledSeat) &&
         !ludoAnimOnce113(animSig113)) {
@@ -10516,8 +10645,8 @@
             var blitzFun109 = { event: 'blitz', seat: room.mySeat,
               token: cap106.token, pi: myPi106 >= 0 ? myPi106 : 0,
               seed: 'local:' + cap106.token + ':' + cap106.from };
-            if (mensch3d117 && mensch3d117.active()) {
-              blitzWait107 = mensch3d117.blitzLocal({
+            if (mensch3d118 && mensch3d118.active()) {
+              blitzWait107 = mensch3d118.blitzLocal({
                 seat: room.mySeat, token: cap106.token,
                 pi: myPi106 >= 0 ? myPi106 : 0, from: cap106.from },
                 blitzFun109);
@@ -10548,7 +10677,7 @@
                     String(currentRoom.id) === pickRoom106 &&
                     !roomBusy)
                   sendGameAction(pickAction106);
-              }, reducedMotion() ? 60 : blitzWait107 + 40));
+              }, blitzWait107 + 40)); // 118 nie im Spruch-Schritt
             }
             return true;
           }
@@ -10657,7 +10786,9 @@
         turnIsBot = !!(tp && (tp.kind === 'ai' || tp.is_ai));
       }
       var players = (st.players || []).slice(0, 4); // 111 max 4 Haeuser/Wuerfel
-      var myIdx = players.findIndex(function (pl) { return pl.seat === room.mySeat; });
+      var myIdx = players.findIndex(function (pl) {
+        return room.mySeat != null &&
+          String(pl.seat) === String(room.mySeat); }); // 118
       // 6323: Jeder Spieler genau EIN eigener Wuerfel direkt
       // an seinem Haus (Brettecke pi: 0 oben links, 1 oben
       // rechts, 2 unten rechts, 3 unten links = Hauslage).
@@ -10667,10 +10798,13 @@
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
         'aria-label="Würfel an den Häusern – jeder Spieler hat genau einen eigenen Würfel an seinem Haus">' +
         players.map(function (pl, pi) {
-          var isTurn = pl.seat === turnSeat && room.status === 'playing';
+          var isTurn = turnSeat != null &&
+            String(pl.seat) === String(turnSeat) &&
+            room.status === 'playing'; // 118
           var shown = isTurn && st.phase === 'move' && diceVal ? diceVal
             : diceHist.bySeat[pl.seat] != null ? diceHist.bySeat[pl.seat] : null;
-          var mine = pl.seat === room.mySeat;
+          var mine = room.mySeat != null &&
+            String(pl.seat) === String(room.mySeat); // 118
           var activeDie109 = !!(canRoll && mine && isTurn);
           return '<div class="ludo-house-die109 die-' + pi +
             (isTurn ? ' active' : ' inactive') +
@@ -10697,10 +10831,13 @@
       // nur Name + Wurf-Status, der Wuerfel steht am Haus.
       html += '<div class="player-status109" aria-label="Spieler-Status">' +
         players.map(function (pl, pi) {
-          var isTurn = pl.seat === turnSeat && room.status === 'playing';
+          var isTurn = turnSeat != null &&
+            String(pl.seat) === String(turnSeat) &&
+            room.status === 'playing'; // 118
           var shown = isTurn && st.phase === 'move' && diceVal ? diceVal
             : diceHist.bySeat[pl.seat] != null ? diceHist.bySeat[pl.seat] : null;
-          var mine = pl.seat === room.mySeat;
+          var mine = room.mySeat != null &&
+            String(pl.seat) === String(room.mySeat); // 118
           var status = isTurn
             ? (st.phase === 'move' && diceVal
               ? 'hat <strong>' + esc(diceVal) + '</strong> gewürfelt, zieht jetzt'
@@ -10774,8 +10911,10 @@
       // 112: Wuerfeln/Ziehen nur ueber den eigenen Haus-
       // Wuerfel bzw. die Figuren (genau ein Wuerfel, nur
       // aktiver tippbar) - keine doppelten Aktions-Knoepfe.
-      var onBoard112 = !!(st.tokens && (st.players || []).some(
-        function (pl) { return pl.seat === room.mySeat; }));
+      var onBoard112 = !!(st.tokens && room.mySeat != null &&
+        (st.players || []).slice(0, 4).some(function (pl) {
+          return String(pl.seat) === String(room.mySeat);
+        })); // 118 kein Doppel-Knopf bei Sitz-Typwechsel
       var shown112 = actions.map(function (a, i) {
         return { a: a, i: i }; }).filter(function (x) {
           return !(onBoard112 &&
@@ -10831,7 +10970,11 @@
           // Erst beim Loslassen (wie normaler Klick), Wegziehen
           // bricht ab statt sofort zu ziehen.
           var sx111 = e.clientX, sy111 = e.clientY;
+          var pid118 = e.pointerId; // 118
           var up111 = function (ev) {
+            // 118: zweiter Finger darf den Tipp nicht
+            // abbrechen (sein pointerup kam zuerst).
+            if (ev.pointerId !== pid118) return;
             board111.removeEventListener('pointerup', up111, true);
             board111.removeEventListener('pointercancel',
               up111, true);
@@ -10907,6 +11050,9 @@
         if (Math.abs(e.clientX + e.clientY - drag80.sum) > 24 &&
             currentLudoRoll) {
           d._dragRolled66 = true; // Click danach nicht doppelt wuerfeln
+          // 118: ohne folgenden Click blieb die Sperre stehen
+          // und schluckte den naechsten echten Tipp.
+          setTimeout(function () { d._dragRolled66 = false; }, 400);
           currentLudoRoll();
         }
       });
@@ -10973,6 +11119,8 @@
         tok.classList.remove('dragging'); tok.style.transform = '';
         if (moved && currentMoveToken) {
           tok._dragged58 = true;
+          setTimeout(function () { tok._dragged58 = false; },
+            400); // 118 s. Wuerfel oben
           currentMoveToken(Number(tok.dataset.token));
         } else tok._dragged58 = false;
       });
@@ -10991,24 +11139,32 @@
     // hier im DOM - gleiche Reihenfolge, gleiche Dauern,
     // Sperre + 10-s-Countdown haengen am Queue-Ende (oben).
     var sync107 = { active: false, ms: 0 };
-    if (mensch3d117 && st.tokens) {
+    if (mensch3d118 && st.tokens) {
       var dests107 = [];
       if (typeof canMove !== 'undefined' && canMove && myIdx >= 0) {
         var myToks107 = (st.tokens || {})[room.mySeat] || [];
         canMove.forEach(function (ti107) {
           var pos107 = myToks107[ti107];
-          var destPos107 = pos107 === -1 ? 0 : pos107 + (diceVal || 0);
+          // 118: Geister-Ziel fuer fehlende Figur/Ueberschuss
+          if (!Number.isInteger(pos107) || pos107 < -1 ||
+              pos107 > 43 || (pos107 >= 0 &&
+              !(Number.isInteger(diceVal) && diceVal >= 1 &&
+                diceVal <= 6))) return;
+          var destPos107 = pos107 === -1 ? 0 : pos107 + diceVal;
+          if (destPos107 > 43) return;
           var capture107 = false;
           if (destPos107 >= 0 && destPos107 < 40 &&
               !ludoSafeKind86(myIdx, destPos107)) {
             var abs107 = ludoAbs86(myIdx, destPos107);
-            (st.players || []).forEach(function (p3, pi5) {
+            (st.players || []).slice(0, 4).forEach(function (p3, pi5) {
               if (pi5 === myIdx || p3.left) return;
-              ((st.tokens || {})[p3.seat] || []).forEach(function (pos3) {
-                if (pos3 >= 0 && pos3 < 40 &&
+              ((st.tokens || {})[p3.seat] || []).slice(0, 4)
+                .forEach(function (pos3) {
+                if (Number.isInteger(pos3) && pos3 >= 0 &&
+                    pos3 < 40 &&
                     ludoAbs86(pi5, pos3) === abs107) capture107 = true;
               });
-            });
+            }); // 118
           }
           dests107.push({ token: ti107,
             xy: ludoXY(myIdx, destPos107, ti107),
@@ -11016,7 +11172,7 @@
             safe: !!ludoSafeKind86(myIdx, destPos107) });
         });
       }
-      sync107 = mensch3d117.sync({
+      sync107 = mensch3d118.sync({
         box: box, roomId: room.id,
         players: (st.players || []).slice(0, 4).map(function (pl, pi) {
           return { seat: pl.seat, pi: pi }; }),
@@ -11057,6 +11213,9 @@
     }
     if (st.tokens) {
       // Stand merken, egal welcher Pfad animiert.
+      // 118: neu aufbauen statt mergen - Figuren gegangener
+      // Spieler blieben sonst als Diff-Geister stehen.
+      prevTokens = {};
       box.querySelectorAll('.ludo-token').forEach(function (tok) {
         prevTokens[tok.dataset.seat + ':' + tok.dataset.token] =
           Number(tok.dataset.pos);
@@ -11111,12 +11270,12 @@
           blitzStrike106(box, pendingBlitz106.seat,
             pendingBlitz106.token, pendingBlitz106.pi,
             pendingBlitz106.from, 'fly');
-          var bTok110 = tokEl107(pendingBlitz106.seat,
-            pendingBlitz106.token);
-          if (reducedMotion()) clearPreplace110(bTok110);
-          else ludoAnimTimers85.push(setTimeout(function () {
-            clearPreplace110(bTok110);
-          }, DUR107.fly));
+          if (reducedMotion()) clearPreplace110(
+            tokEl107(pendingBlitz106.seat,
+              pendingBlitz106.token));
+        }, function () { // 118 Endpose vor naechstem Job
+          clearPreplace110(tokEl107(pendingBlitz106.seat,
+            pendingBlitz106.token));
         });
       }
       ch107.moves.forEach(function (m107) {
@@ -11156,10 +11315,13 @@
           }
           tok.classList.add('hopping');
           animateTokenPath109(tok, pts109, ms107, 'hop');
-          ludoAnimTimers85.push(setTimeout(function () {
-            tok.classList.remove('hopping');
-            clearPreplace110(tok); // 110 Versatz weg am Ziel
-          }, ms107));
+        }, function () { // 118 Endpose vor naechstem Job
+          var tok118 = tokEl107(m107.seat, m107.ti);
+          if (tok118) {
+            tok118.classList.remove('hopping');
+            tok118.classList.remove('entering');
+            clearPreplace110(tok118);
+          }
         });
       });
       if (ch107.victims.length) {
@@ -11175,10 +11337,12 @@
             // grabbing85 (0,95s) lief sonst zeitgleich auf
             // derselben Figur und in den Opfer-Flug hinein.
             atk.classList.add('kicking106');
-            ludoAnimTimers85.push(setTimeout(function () {
-              atk.classList.remove('kicking106');
-            }, DUR107.kick));
           }
+        }, function () { // 118
+          var atkMove118 = ch107.moves[0];
+          var atk118 = atkMove118 &&
+            tokEl107(atkMove118.seat, atkMove118.ti);
+          if (atk118) atk118.classList.remove('kicking106');
         });
         ch107.victims.forEach(function (v107) {
           enqueueDom107('victim-fly', DUR107.fly, function () {
@@ -11192,11 +11356,13 @@
             if (pawn) pawn.classList.add('tumble');
             // 109: Arschtritt-Flug nur transform (Salto ins Haus).
             animateTokenPath109(tok, [fp, tp], DUR107.fly, 'fly');
-            ludoAnimTimers85.push(setTimeout(function () {
-              tok.classList.remove('captured');
-              if (pawn) pawn.classList.remove('tumble');
-              clearPreplace110(tok); // 110 im Haus angekommen
-            }, DUR107.fly));
+          }, function () { // 118 Endpose vor Scherben
+            var tok118 = tokEl107(v107.seat, v107.ti);
+            if (!tok118) return;
+            tok118.classList.remove('captured');
+            var pawn118 = tok118.querySelector('.pawn3d');
+            if (pawn118) pawn118.classList.remove('tumble');
+            clearPreplace110(tok118);
           });
         });
         enqueueDom107('shatter', DUR107.shatter, function () {
@@ -11235,10 +11401,11 @@
               }).filter(Boolean);
           targets.forEach(function (pawn) {
             pawn.classList.add('cheer');
-            ludoAnimTimers85.push(setTimeout(function () {
-              pawn.classList.remove('cheer');
-            }, DUR107.cheer));
           });
+        }, function () { // 118 Jubel endet vor Konfetti/Spruch
+          box.querySelectorAll('.ludo-token .pawn3d.cheer')
+            .forEach(function (pawn118) {
+              pawn118.classList.remove('cheer'); });
         });
       // 110: Konfetti (Jubel) vor dem Spruch, Spruch zuletzt.
       if (plan107.newWinner107 && winner)
@@ -13382,9 +13549,9 @@
     // Snapshot 107: Queue strikt nacheinander (virtuelle Uhr),
     // Plan-Reihenfolge, Wuerfel-Endlage = Server-Wert 1-6.
     var ludoOk107 = false;
-    if (mensch3d117) {
+    if (mensch3d118) {
       var vt107 = 0, timers107 = [];
-      var q107 = mensch3d117.createQueue({
+      var q107 = mensch3d118.createQueue({
         now: function () { return vt107; },
         schedule: function (fn, ms) {
           var id = { fn: fn, at: vt107 + ms };
@@ -13408,9 +13575,9 @@
         vt107 = next107.at;
         next107.fn();
       }
-      var plan107t = mensch3d117.planSteps({ dice: true,
+      var plan107t = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 6 }], captures: 1, cheer: true });
-      var planBlitz107 = mensch3d117.planSteps({ blitz: true,
+      var planBlitz107 = mensch3d118.planSteps({ blitz: true,
         moves: [{ steps: 3 }] });
       ludoOk107 =
         order107.join(',') ===
@@ -13423,29 +13590,29 @@
         planBlitz107.steps.map(function (x) { return x.name; }).join(',') ===
           'blitz,blitz-fly,hop0' &&
         // 110: Reduced haelt nur den statischen Riss (700).
-        mensch3d117.planSteps({ dice: true, captures: 1,
+        mensch3d118.planSteps({ dice: true, captures: 1,
           reduced: true }).ms === 700 &&
-        mensch3d117.boardDice109 === false &&
+        mensch3d118.boardDice109 === false &&
         [0, 0.4, 0.8, 1.6].every(function (tt108) {
-          var pose108 = mensch3d117.goalDancePose(tt108, 1, 0);
+          var pose108 = mensch3d118.goalDancePose(tt108, 1, 0);
           return pose108.bob >= 0 && pose108.bob <= 0.221 &&
             pose108.arm >= 0.49 && pose108.arm <= 1.01;
         }) &&
-        Math.abs(mensch3d117.goalDancePose(0.37, 0, 0).bob -
-          mensch3d117.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
+        Math.abs(mensch3d118.goalDancePose(0.37, 0, 0).bob -
+          mensch3d118.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
         RULES.ludo.includes('genau einen eigenen Würfel') &&
         RULES.ludo.includes('tanzen die ganze Zeit') &&
-        typeof mensch3d117.supported() === 'boolean' &&
+        typeof mensch3d118.supported() === 'boolean' &&
         RULES.ludo.includes('nacheinander');
     }
     // Snapshot 109: Spruch als letzter Queue-Schritt, lustige
     // Sprueche deterministisch, Wuerfel direkt am Haus.
     var ludoOk109 = false;
-    if (mensch3d117) {
-      var planFun109 = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var planFun109 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var planBlitzFun109 = mensch3d117.planSteps({
+      var planBlitzFun109 = mensch3d118.planSteps({
         blitz: true, fun: true });
       ludoOk109 =
         planFun109.steps.map(function (x) { return x.name; })
@@ -13453,35 +13620,35 @@
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
         planBlitzFun109.steps.map(function (x) { return x.name; })
           .join(',') === 'blitz,blitz-fly,spruch' &&
-        mensch3d117.funEvents.length >= 8 &&
-        mensch3d117.funEvents.every(function (ev109) {
-          var t1 = mensch3d117.pickFun(ev109, 'seed-1');
+        mensch3d118.funEvents.length >= 8 &&
+        mensch3d118.funEvents.every(function (ev109) {
+          var t1 = mensch3d118.pickFun(ev109, 'seed-1');
           return t1.length > 5 &&
-            t1 === mensch3d117.pickFun(ev109, 'seed-1');
+            t1 === mensch3d118.pickFun(ev109, 'seed-1');
         }) &&
         RULES.ludo.includes('direkt an seinem Haus') &&
         RULES.ludo.includes('Sprüche') &&
-        typeof mensch3d117.perf === 'function' &&
+        typeof mensch3d118.perf === 'function' &&
         DUR107.spruch > 0;
     }
     // Snapshot 110: Konfetti vor Spruch, Reduced-Spruch
     // 1600, kein Wuerfel-Emoji in Spruechen, mehr Sprueche.
     var ludoOk110 = false;
-    if (mensch3d117) {
-      var plan110t = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var plan110t = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 2 }], captures: 1, cheer: true,
         confetti: true, fun: true });
-      var planRed110 = mensch3d117.planSteps({ captures: 1,
+      var planRed110 = mensch3d118.planSteps({ captures: 1,
         fun: true, reduced: true });
       ludoOk110 =
         plan110t.steps.map(function (x) { return x.name; })
           .join(',') ===
           'dice,hop0,kick,victim-fly0,shatter,cheer,confetti,spruch' &&
         planRed110.ms === 2300 &&
-        mensch3d117.boardDice110 === false &&
-        mensch3d117.funEvents.every(function (ev110) {
+        mensch3d118.boardDice110 === false &&
+        mensch3d118.funEvents.every(function (ev110) {
           for (var si110 = 0; si110 < 24; si110++)
-            if (mensch3d117.pickFun(ev110, 's' + si110)
+            if (mensch3d118.pickFun(ev110, 's' + si110)
                 .indexOf('🎲') >= 0) return false;
           return true;
         });
@@ -13489,9 +13656,9 @@
     // Snapshot 111: Queue clear/Deckel/verspaeteter Timer,
     // Countdown-Hold, kein Brett-Wuerfel, Opfer-Spruch.
     var ludoOk111 = false;
-    if (mensch3d117) {
+    if (mensch3d118) {
       var vt111 = 0, timers111 = [], done111 = [];
-      var q111 = mensch3d117.createQueue({
+      var q111 = mensch3d118.createQueue({
         now: function () { return vt111; },
         schedule: function (fn, ms) {
           var id = { fn: fn, at: vt111 + ms };
@@ -13508,7 +13675,7 @@
       var late111 = q111.busy() && q111.remainingMs() > 0;
       q111.clear(); // laufend + wartend: beide onDone
       var clear111 = done111.join(',') === 'a,b' && !q111.busy();
-      var plan111 = mensch3d117.planSteps({ dice: true,
+      var plan111 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 99 }], captures: 1, cheer: true,
         confetti: true, fun: true });
       ludoOk111 = late111 && clear111 &&
@@ -13518,8 +13685,8 @@
         plan111.ms === DUR107.dice + 6 * DUR107.hopStep +
           DUR107.kick + DUR107.fly + DUR107.shatter +
           DUR107.cheer + DUR107.confetti + DUR107.spruch &&
-        mensch3d117.boardDice112 === false &&
-        mensch3d117.pickFun('victim', 'x').length > 5 &&
+        mensch3d118.boardDice112 === false &&
+        mensch3d118.pickFun('victim', 'x').length > 5 &&
         ludoCountdownLeft111(1000, 5000, 10, 2000) === 10 &&
         ludoCountdownLeft111(12000, 5000, 10, 7000) === 5 &&
         RULES.ludo.includes('direkt an seinem Haus') &&
@@ -13528,11 +13695,11 @@
     // Snapshot 112: Reihenfolge exakt, Blitz->Flug->Spruch,
     // Roll-Spruch, 10s-Deckel, kein Brett-Wuerfel, 60fps-Ziel.
     var ludoOk112 = false;
-    if (mensch3d117) {
-      var plan112 = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var plan112 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 4 }], captures: 1, cheer: true,
         fun: true });
-      var blitz112 = mensch3d117.planSteps({ blitz: true,
+      var blitz112 = mensch3d118.planSteps({ blitz: true,
         fun: true });
       var dl112 = ludoDeadline106({ turn_seconds_left: 30,
         turn_time_limit_seconds: 30 }, 2000000);
@@ -13542,10 +13709,10 @@
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
         blitz112.steps.map(function (x) { return x.name; })
           .join(',') === 'blitz,blitz-fly,spruch' &&
-        mensch3d117.pickFun('roll', 'a').length > 5 &&
-        mensch3d117.pickFun('roll', 'a') ===
-          mensch3d117.pickFun('roll', 'a') &&
-        mensch3d117.boardDice112 === false &&
+        mensch3d118.pickFun('roll', 'a').length > 5 &&
+        mensch3d118.pickFun('roll', 'a') ===
+          mensch3d118.pickFun('roll', 'a') &&
+        mensch3d118.boardDice112 === false &&
         dl112.limit === 10 && dl112.endsAt === 2010000 &&
         ludoCountdownLeft111(9000, 5000, 10, 3000) === 10 &&
         games.length === 8;
@@ -13555,13 +13722,13 @@
     // dieselbe Signatur = nur einmal), Reihenfolge exakt,
     // genau ein Wuerfel am Haus, 10s-Deckel, 8 Spiele.
     var ludoOk113 = false;
-    if (mensch3d117) {
-      var plan113 = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var plan113 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var blitz113 = mensch3d117.planSteps({ blitz: true,
+      var blitz113 = mensch3d118.planSteps({ blitz: true,
         fun: true });
-      var once113 = mensch3d117.createAnimOnce(4);
+      var once113 = mensch3d118.createAnimOnce(4);
       var dl113 = ludoDeadline106({ turn_seconds_left: 30,
         turn_time_limit_seconds: 30 }, 3000000);
       ludoOk113 =
@@ -13573,7 +13740,7 @@
         once113('stand-a') === true &&
         once113('stand-a') === false && // kein Doppel
         once113('stand-b') === true &&
-        mensch3d117.boardDice113 === false &&
+        mensch3d118.boardDice113 === false &&
         autoPollMs113('playing', false) === 1000 &&
         autoPollMs113('waiting', false) === 2500 &&
         autoPollMs113('playing', true) === 5000 &&
@@ -13587,19 +13754,19 @@
     // Treffer >=56px, Queue-Reihenfolge, Blitz->Flug,
     // Auto-Poll 1,0s quasi live, 10s-Deckel, 8 Spiele.
     var ludoOk114 = false;
-    if (mensch3d117) {
-      var plan114 = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var plan114 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var blitz114 = mensch3d117.planSteps({ blitz: true,
+      var blitz114 = mensch3d118.planSteps({ blitz: true,
         fun: true });
       ludoOk114 =
-        mensch3d117.version114 === 114 &&
-        mensch3d117.boardDice114 === false &&
-        mensch3d117.touch114.minPx >= 56 &&
-        mensch3d117.touch114.pawnPx >= 56 &&
-        mensch3d117.touch114.destPx >= 56 &&
-        mensch3d117.touch114.dicePx >= 56 &&
+        mensch3d118.version114 === 114 &&
+        mensch3d118.boardDice114 === false &&
+        mensch3d118.touch114.minPx >= 56 &&
+        mensch3d118.touch114.pawnPx >= 56 &&
+        mensch3d118.touch114.destPx >= 56 &&
+        mensch3d118.touch114.dicePx >= 56 &&
         plan114.steps.map(function (x) { return x.name; })
           .join(',') ===
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
@@ -13611,14 +13778,14 @@
     // Snapshot 115: mensch3d117, Queue-Reentrancy,
     // Countdown-Hold, Ziel-Tanz NaN-sicher, 8 Spiele.
     var ludoOk115 = false;
-    if (mensch3d117) {
-      var plan115 = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var plan115 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var blitz115 = mensch3d117.planSteps({ blitz: true,
+      var blitz115 = mensch3d118.planSteps({ blitz: true,
         fun: true });
-      var pose115 = mensch3d117.goalDancePose(NaN, NaN, NaN);
-      var q115 = mensch3d117.createQueue({
+      var pose115 = mensch3d118.goalDancePose(NaN, NaN, NaN);
+      var q115 = mensch3d118.createQueue({
         now: function () { return 1000; },
         schedule: function () { return 1; },
         cancel: function () {} });
@@ -13627,11 +13794,11 @@
         q115.enqueue('dice', 980, function () { q115.clear(); });
       } catch (e115) { clearOk115 = false; }
       ludoOk115 =
-        mensch3d117.version115 === 115 &&
-        mensch3d117.boardDice115 === false &&
-        mensch3d117.touch115.minPx >= 56 &&
-        mensch3d117.touch115.pawnPx >= 56 &&
-        mensch3d117.touch115.dicePx >= 56 &&
+        mensch3d118.version115 === 115 &&
+        mensch3d118.boardDice115 === false &&
+        mensch3d118.touch115.minPx >= 56 &&
+        mensch3d118.touch115.pawnPx >= 56 &&
+        mensch3d118.touch115.dicePx >= 56 &&
         plan115.steps.map(function (x) { return x.name; })
           .join(',') ===
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
@@ -13646,16 +13813,16 @@
     // Snapshot 116: mensch3d117, Queue-Endposen busy,
     // Enter-Hopfen, pickFun-Prototyp, 8 Spiele.
     var ludoOk116 = false;
-    if (mensch3d117) {
-      var plan116 = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var plan116 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var blitz116 = mensch3d117.planSteps({ blitz: true,
+      var blitz116 = mensch3d118.planSteps({ blitz: true,
         fun: true });
-      var enter116 = mensch3d117.planSteps({
+      var enter116 = mensch3d118.planSteps({
         moves: [{ enter: true, steps: 4 }] });
       var busyDuring116 = false;
-      var q116 = mensch3d117.createQueue({
+      var q116 = mensch3d118.createQueue({
         now: function () { return 1000; },
         schedule: function () { return 1; },
         cancel: function () {} });
@@ -13665,35 +13832,35 @@
       q116.enqueue('hop', 240, function () {}, function () {});
       q116.clear();
       ludoOk116 =
-        mensch3d117.version116 === 116 &&
-        mensch3d117.boardDice116 === false &&
-        mensch3d117.touch116.minPx >= 56 &&
-        mensch3d117.touch116.pawnPx >= 56 &&
-        mensch3d117.touch116.destPx >= 56 &&
-        mensch3d117.touch116.dicePx >= 56 &&
+        mensch3d118.version116 === 116 &&
+        mensch3d118.boardDice116 === false &&
+        mensch3d118.touch116.minPx >= 56 &&
+        mensch3d118.touch116.pawnPx >= 56 &&
+        mensch3d118.touch116.destPx >= 56 &&
+        mensch3d118.touch116.dicePx >= 56 &&
         plan116.steps.map(function (x) { return x.name; })
           .join(',') ===
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
         blitz116.steps.map(function (x) { return x.name; })
           .join(',') === 'blitz,blitz-fly,spruch' &&
-        enter116.ms === mensch3d117.DUR.enter +
-          3 * mensch3d117.DUR.hopStep &&
+        enter116.ms === mensch3d118.DUR.enter +
+          3 * mensch3d118.DUR.hopStep &&
         busyDuring116 && !q116.busy() &&
-        mensch3d117.pickFun('constructor', 'x').length > 5 &&
+        mensch3d118.pickFun('constructor', 'x').length > 5 &&
         games.length === 8;
     }
     // Snapshot 117: mensch3d117, Hex-Prototyp, Ziel-Tanz
     // riesig, Overflow-Deckel, Countdown-NaN, 8 Spiele.
     var ludoOk117 = false;
-    if (mensch3d117) {
-      var plan117 = mensch3d117.planSteps({ dice: true,
+    if (mensch3d118) {
+      var plan117 = mensch3d118.planSteps({ dice: true,
         moves: [{ steps: 3 }], captures: 1, cheer: true,
         fun: true });
-      var blitz117 = mensch3d117.planSteps({ blitz: true,
+      var blitz117 = mensch3d118.planSteps({ blitz: true,
         fun: true });
-      var pose117 = mensch3d117.goalDancePose(1e308, 1e308,
+      var pose117 = mensch3d118.goalDancePose(1e308, 1e308,
         1e308);
-      var q117 = mensch3d117.createQueue({
+      var q117 = mensch3d118.createQueue({
         now: function () { return 1000; },
         schedule: function () { return 1; },
         cancel: function () {} });
@@ -13706,12 +13873,12 @@
       // 117: kein Clock-Arm im Selbsttest (wuerde echten
       // Countdown stoppen) - nur reine Rechnung pruefen.
       ludoOk117 =
-        mensch3d117.version117 === 117 &&
-        mensch3d117.boardDice117 === false &&
-        mensch3d117.touch117.minPx >= 56 &&
-        mensch3d117.touch117.pawnPx >= 56 &&
-        mensch3d117.touch117.destPx >= 56 &&
-        mensch3d117.touch117.dicePx >= 56 &&
+        mensch3d118.version117 === 117 &&
+        mensch3d118.boardDice117 === false &&
+        mensch3d118.touch117.minPx >= 56 &&
+        mensch3d118.touch117.pawnPx >= 56 &&
+        mensch3d118.touch117.destPx >= 56 &&
+        mensch3d118.touch117.dicePx >= 56 &&
         plan117.steps.map(function (x) { return x.name; })
           .join(',') ===
           'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
@@ -13719,18 +13886,63 @@
           .join(',') === 'blitz,blitz-fly,spruch' &&
         isFinite(pose117.bob) && isFinite(pose117.sway) &&
         isFinite(pose117.arm) &&
-        Array.isArray(mensch3d117._test.hexRgb('__proto__')) &&
-        mensch3d117._test.hexRgb('constructor')[0] === 1 &&
-        mensch3d117.pickFun('constructor', 'x').length > 5 &&
+        Array.isArray(mensch3d118._test.hexRgb('__proto__')) &&
+        mensch3d118._test.hexRgb('constructor')[0] === 1 &&
+        mensch3d118.pickFun('constructor', 'x').length > 5 &&
         ov117 <= 64 && !q117.busy() &&
         ludoCountdownLeft111(NaN, NaN, NaN, NaN) === 10 &&
         cleanPlayers100(new Array(100000).fill(null)).length === 0 &&
         games.length === 8;
     }
+    // Snapshot 118: mensch3d118, Sitz-/Signatur-/Ziel-/
+    // Blitz-Validierung, Stapel-Offset, genau 8 Spiele.
+    var ludoOk118 = false;
+    if (mensch3d118) {
+      var plan118 = mensch3d118.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 1, cheer: true,
+        fun: true });
+      var blitz118 = mensch3d118.planSteps({ blitz: true,
+        fun: true });
+      var st118 = { players: [{ seat: 'a' }, { seat: 'b' }],
+        tokens: { a: [40, -1, 10, 0], b: [5, -1, -1, -1] },
+        dice: 6, phase: 'move', turn_seat: 'a' };
+      var moves118 = ludoMoveList106({}, st118, [
+        { id: 'move', body: { token: 0 } },
+        { id: 'move', body: { token: 0 } },
+        { id: 'move', body: { token: 99 } },
+        { id: 'move', body: { token: 2 } }], 'a');
+      var auto118 = ludoAutoInfo106({ blitz_move: {
+        seat: 'a', token: '2', from: 99, blitz: true },
+        move_count: 7 });
+      var dl118 = ludoDeadline106({
+        turn_deadline_at: String(Date.now() + 5000) },
+        Date.now());
+      ludoOk118 =
+        mensch3d118.version118 === 118 &&
+        mensch3d118.boardDice118 === false &&
+        mensch3d118.touch118.minPx >= 56 &&
+        mensch3d118.touch118.pawnPx >= 56 &&
+        mensch3d118.touch118.destPx >= 56 &&
+        mensch3d118.touch118.dicePx >= 56 &&
+        plan118.steps.map(function (x) { return x.name; })
+          .join(',') ===
+          'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
+        blitz118.steps.map(function (x) { return x.name; })
+          .join(',') === 'blitz,blitz-fly,spruch' &&
+        Array.isArray(ludoStackOffset86(3, 99)) &&
+        pawnHtml(NaN).indexOf('undefined') < 0 &&
+        moves118.length === 1 && moves118[0].token === 2 &&
+        auto118 && auto118.token === null &&
+        auto118.from === null &&
+        dl118.server && dl118.limit === 10 &&
+        ludoCountdownLeft111(Date.now() + 99999, 0, 99,
+          Date.now()) === 10 &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       ludoOk113 && ludoOk114 && ludoOk115 && ludoOk116 &&
-      ludoOk117 &&
+      ludoOk117 && ludoOk118 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -13750,7 +13962,8 @@
       ludoOk112: ludoOk112, ludoOk113: ludoOk113,
       ludoOk114: ludoOk114, ludoOk115: ludoOk115,
       ludoOk116: ludoOk116, ludoOk117: ludoOk117,
-      webgl107: mensch3d117 ? mensch3d117.supported() : false,
+      ludoOk118: ludoOk118,
+      webgl107: mensch3d118 ? mensch3d118.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
@@ -13867,54 +14080,63 @@
       autoText: ludoClock106.autoText,
       serverTimer: ludoClock106.serverTimer }; },
     shatter106: screenShatter106, blitz106: blitzStrike106,
-    mensch3d117: mensch3d117 ? {
-      version117: mensch3d117.version117,
-      boardDice117: mensch3d117.boardDice117,
-      touch117: mensch3d117.touch117,
-      version116: mensch3d117.version116,
-      boardDice116: mensch3d117.boardDice116,
-      touch116: mensch3d117.touch116,
-      version115: mensch3d117.version115,
-      boardDice115: mensch3d117.boardDice115,
-      touch115: mensch3d117.touch115,
-      queueState: mensch3d117.queueState,
-      planSteps: mensch3d117.planSteps } : null,
-    mensch3d116: mensch3d117 ? {
-      version116: mensch3d117.version116,
-      boardDice116: mensch3d117.boardDice116,
-      touch116: mensch3d117.touch116,
-      queueState: mensch3d117.queueState,
-      planSteps: mensch3d117.planSteps } : null,
-    mensch3d115: mensch3d117 ? {
-      version115: mensch3d117.version115,
-      boardDice115: mensch3d117.boardDice115,
-      touch115: mensch3d117.touch115,
-      queueState: mensch3d117.queueState,
-      planSteps: mensch3d117.planSteps } : null,
-    mensch3d114: mensch3d117 ? {
-      version114: mensch3d117.version114,
-      boardDice114: mensch3d117.boardDice114,
-      touch114: mensch3d117.touch114,
-      queueState: mensch3d117.queueState,
-      planSteps: mensch3d117.planSteps } : null,
-    mensch3d113: mensch3d117 ? {
-      supported: mensch3d117.supported,
-      active: mensch3d117.active,
-      failed: mensch3d117.failed,
-      queueState: mensch3d117.queueState,
-      planSteps: mensch3d117.planSteps,
-      goalDancePose: mensch3d117.goalDancePose,
-      boardDice109: mensch3d117.boardDice109,
-      boardDice112: mensch3d117.boardDice112,
-      boardDice113: mensch3d117.boardDice113,
-      boardDice114: mensch3d117.boardDice114,
-      boardDice115: mensch3d117.boardDice115,
-      touch114: mensch3d117.touch114,
-      touch115: mensch3d117.touch115,
-      createAnimOnce: mensch3d117.createAnimOnce,
-      pickFun: mensch3d117.pickFun,
-      funEvents: mensch3d117.funEvents,
-      perf: mensch3d117.perf,
+    mensch3d118: mensch3d118 ? {
+      version118: mensch3d118.version118,
+      boardDice118: mensch3d118.boardDice118,
+      touch118: mensch3d118.touch118,
+      version117: mensch3d118.version117,
+      boardDice117: mensch3d118.boardDice117,
+      touch117: mensch3d118.touch117,
+      version116: mensch3d118.version116,
+      boardDice116: mensch3d118.boardDice116,
+      touch116: mensch3d118.touch116,
+      version115: mensch3d118.version115,
+      boardDice115: mensch3d118.boardDice115,
+      touch115: mensch3d118.touch115,
+      queueState: mensch3d118.queueState,
+      planSteps: mensch3d118.planSteps } : null,
+    mensch3d117: mensch3d118 ? {
+      version117: mensch3d118.version117,
+      boardDice117: mensch3d118.boardDice117,
+      touch117: mensch3d118.touch117,
+      queueState: mensch3d118.queueState,
+      planSteps: mensch3d118.planSteps } : null,
+    mensch3d116: mensch3d118 ? {
+      version116: mensch3d118.version116,
+      boardDice116: mensch3d118.boardDice116,
+      touch116: mensch3d118.touch116,
+      queueState: mensch3d118.queueState,
+      planSteps: mensch3d118.planSteps } : null,
+    mensch3d115: mensch3d118 ? {
+      version115: mensch3d118.version115,
+      boardDice115: mensch3d118.boardDice115,
+      touch115: mensch3d118.touch115,
+      queueState: mensch3d118.queueState,
+      planSteps: mensch3d118.planSteps } : null,
+    mensch3d114: mensch3d118 ? {
+      version114: mensch3d118.version114,
+      boardDice114: mensch3d118.boardDice114,
+      touch114: mensch3d118.touch114,
+      queueState: mensch3d118.queueState,
+      planSteps: mensch3d118.planSteps } : null,
+    mensch3d113: mensch3d118 ? {
+      supported: mensch3d118.supported,
+      active: mensch3d118.active,
+      failed: mensch3d118.failed,
+      queueState: mensch3d118.queueState,
+      planSteps: mensch3d118.planSteps,
+      goalDancePose: mensch3d118.goalDancePose,
+      boardDice109: mensch3d118.boardDice109,
+      boardDice112: mensch3d118.boardDice112,
+      boardDice113: mensch3d118.boardDice113,
+      boardDice114: mensch3d118.boardDice114,
+      boardDice115: mensch3d118.boardDice115,
+      touch114: mensch3d118.touch114,
+      touch115: mensch3d118.touch115,
+      createAnimOnce: mensch3d118.createAnimOnce,
+      pickFun: mensch3d118.pickFun,
+      funEvents: mensch3d118.funEvents,
+      perf: mensch3d118.perf,
       domQueue: function () {
         return { busy: animQ107.busy(),
           remainingMs: animQ107.remainingMs() }; },
