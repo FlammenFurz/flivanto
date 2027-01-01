@@ -1,4 +1,5 @@
-/* Snapshot 117 (KI2, 7114, Version 2027.01.01-113): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20;
+/* Snapshot 118 (KI2, 7214, Version 2027.01.01-114): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20, Text/Voice im Live-Chat daneben.
+   Snapshot 117 (KI2, 7114, Version 2027.01.01-113): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20;
    20. Gast (kaputter Stand) spielt nicht mit, wird nicht eingeladen und startet keine Runde mit (live.js).
    Snapshot 114 (KI2, 6814): erneut geprueft - genau 8 Spiele,
    im Live nur Host+Gaeste innerhalb der 20 (live.js inLiveVideo

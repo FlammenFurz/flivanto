@@ -1585,3 +1585,11 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
   body.in-room .overlay-icon-btn{flex-basis:36px;width:36px;height:36px;font-size:16px}
   body.in-room .overlay-chat-list{width:min(62%,270px)}
 }
+
+/* ===== Snapshot 118 KI2 (7211-7220), Version 2027.01.01-114 ===== */
+/* 7215: Spiel-Sheet darf Text/Voice-Zeile auch auf kurzen
+   Bildschirmen nicht verdecken (Host+Gaeste: Text ODER Voice
+   waehrend des Spiels). Kein YouTube/Filter/Vorlagen im Live. */
+@media(max-height:560px){
+  body.in-room .panel{max-height:46dvh}
+}

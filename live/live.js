@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 117 (KI2, 7111-7120), Version 2027.01.01-113
+  const MAX_PEOPLE = 20; // Snapshot 118 (KI2, 7211-7220), Version 2027.01.01-114
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -85,7 +85,7 @@
     giftAction: $('#giftAction'), giftActionTitle: $('#giftActionTitle'),
     giftActionNote: $('#giftActionNote'), giftActionForm: $('#giftActionForm'),
     giftActionError: $('#giftActionError'), giftDialogNote: $('#giftDialogNote'),
-    reconnectBar: $('#reconnectBar'), reconnectText: $('#reconnectText'), rejoinBtn: $('#rejoinLiveBtn'), lobbyRetryBtn: $('#lobbyRetryBtn'),
+    reconnectBar: $('#reconnectBar'), reconnectText: $('#reconnectText'), rejoinBtn: $('#rejoinLiveBtn'),
     toolsBtn: $('#toolsBtn'), toolsMenu: $('#toolsMenu'),
     fullscreenBtn: $('#fullscreenBtn'), guestRequestBtn: $('#guestRequestBtn'), stageHint: $('#stageHint')
   };
@@ -96,6 +96,15 @@
      damit nichts Unsichtbares weiterwirkt. */
   try{ localStorage.removeItem('flivantoCameraFilter'); }catch(e){}
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  /* 118 (7217): Jeden Track einzeln stoppen - ein werfender Track
+     darf die restlichen (Kamera/Mikro/Bildschirm/Voice) nicht
+     weiterlaufen lassen. */
+  function stopAllTracks118(stream){
+    try{ (stream?.getTracks?.() || []).forEach(t=>{
+      try{ t.onended = null; t.onmute = null; t.onunmute = null; }catch(e){}
+      try{ t.stop(); }catch(e){}
+    }); }catch(e){}
+  }
   // 104 (5812): Test-Bots gehen zum Testen live - sie muessen
   // ueberall als Bot erkennbar sein (Kachel/Liste/Chat/Spiel/
   // Anfrage/Rangliste laufen alle ueber nameOf), nie als Mensch
@@ -288,15 +297,21 @@
         // das Gate direkt, damit nichts pausiert haengen bleibt.
         const reject117 = opts.onReject, guard117 = opts.guard;
         const retry117 = Math.max(0, Math.floor(Number(opts._rejectRetry) || 0));
+        const gen118 = animGen; // 118: Clear/Raumwechsel verwirft auch wartende Reject-Timer
         if(reject117) setTimeout(()=>{
+          if(gen118 !== animGen) return;
           let ok117 = true;
           try{ ok117 = !guard117 || !!guard117(); }catch(e){ ok117 = false; }
           if(!ok117) return;
-          if(retry117 >= 5){ try{ reject117(); }catch(e){} return; }
+          // 118 (7218): Gate NIE direkt oeffnen (auch nicht nach
+          // vielen Versuchen) - das liefe zeitgleich zur laufenden
+          // Animation. Immer wieder essential einreihen; die Queue
+          // fliesst ab (jeder Schritt gedeckelt), Guard verwirft
+          // Veraltetes. Abstand waechst gedeckelt gegen Timer-Spam.
           enqueueAnim(name,ms,()=>reject117(),
             {essential:true,guard:guard117,onReject:reject117,
              _rejectRetry:retry117 + 1});
-        }, animRemainingMs() + 50);
+        }, animRemainingMs() + 50 + Math.min(2000, retry117 * 250));
         return Promise.resolve(false); // 110/6477 Essential-Deckel
       }
     }
@@ -844,7 +859,7 @@
         const stream = await gum({video:false,audio:audioConstraints(level)});
         const track = stream.getAudioTracks()[0];
         if(track) return track;
-        stream.getTracks().forEach(t=>t.stop());
+        stopAllTracks118(stream);
       }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background' || document.hidden) break; await delay(250); }
     }
     if(last) throw last;
@@ -857,7 +872,7 @@
         const stream = await gum({video:videoConstraints(level),audio:false});
         const track = stream.getVideoTracks()[0];
         if(track){ await resetCameraZoom(track); return track; }
-        stream.getTracks().forEach(t=>t.stop());
+        stopAllTracks118(stream);
       }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background' || document.hidden) break; await delay(250); }
     }
     if(last) throw last;
@@ -1213,7 +1228,8 @@
   async function toggleScreenInner(){
     const gen = state.mediaGen;
     if(state.screenStream){
-      state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null;
+      const deadScreen118 = state.screenStream; state.screenStream = null;
+      stopAllTracks118(deadScreen118);
       await replaceVideoTrack(state.localStream?.getVideoTracks()[0] || null);
       if(gen === state.mediaGen) toast('Bildschirmfreigabe beendet.'); return; // Snapshot 85
     }
@@ -1222,8 +1238,10 @@
     try{
       state.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
       // 100 (5418): Freigabe, die erst im Hintergrund startet, sofort aus.
-      if(gen !== state.mediaGen || document.hidden){ state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null; return; }
+      if(gen !== state.mediaGen || document.hidden){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118); return; }
       const track = state.screenStream.getVideoTracks()[0]; // 115 (6917) kein Gesichtsfilter/Composite
+      if(!track){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118);
+        if(gen === state.mediaGen) toast('Bildschirmfreigabe nicht möglich.'); return; } // 118 kein Crash ohne Video-Track
       const screenStream = state.screenStream;
       // Snapshot 84: Spaetes onended einer alten Freigabe darf eine
       // inzwischen neu gestartete Freigabe nicht beenden.
@@ -1238,9 +1256,9 @@
     state.mediaGen++; // 115 (6917) rohes Bild, kein Filter-Stopp noetig
     clearTimeout(state.videoWatchdog);
     detachLocalVideos();
-    state.localStream?.getTracks().forEach(t=>{ t.onended=null; t.onmute=null; t.onunmute=null; try{t.stop();}catch(e){} });
-    state.screenStream?.getTracks().forEach(t=>t.stop());
-    state.localStream = null; state.screenStream = null; state.micAvailable = false; state.cameraAvailable = false; state.mediaNotice = '';
+    const deadLocal118 = state.localStream, deadScreen118 = state.screenStream;
+    state.localStream = null; state.screenStream = null; // 118 erst loesen, dann stoppen
+    stopAllTracks118(deadLocal118); stopAllTracks118(deadScreen118); state.micAvailable = false; state.cameraAvailable = false; state.mediaNotice = '';
     // 98: Hintergrund-Stopp behaelt Stumm/Kamera-aus (nie heimlich
     // wieder an), sonst naechster Start frisch mit Kamera+Mikro an.
     state.micOn = preserveToggles ? keepMic : true;
@@ -1307,7 +1325,6 @@
   function clearRoomsRetry(){
     clearTimeout(state.roomsRetryTimer); state.roomsRetryTimer = null;
     state.roomsRetryCount = 0; state.roomsRetryPending = false;
-    if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = true;
   }
   async function loadRooms(manual = false, opts = {}){
     const auto = !!(opts && opts.auto);
@@ -1336,7 +1353,6 @@
       if(!state.room){
         setConnection(false,'Kurze Pause');
         setRoomsAutoStatus(state.roomsLoadedOnce ? 'stale' : 'error');
-        if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = true; // Pause abwarten, kein Retry in die Firewall
         if(!state.busy){
           els.lobbyMessage.textContent = 'Zu viele Anfragen gerade. Die Liste versucht es in '
             + Math.max(1, Math.ceil(rateLimitWaitMs() / 1000))
@@ -1424,8 +1440,6 @@
         setRoomsAutoStatus(authError || !state.roomsLoadedOnce ? 'error' : 'stale');
       if(!state.room && !state.busy){ // Snapshot 82: Fehler der Liste ueberschreibt keinen laufenden Start/Beitritt
         setConnection(false, e.code === 'server_error' ? 'Server-Fehler' : 'Nicht verbunden'); // 105 ehrlich statt "deine Verbindung"
-        const retryable = isUnsure(e) && !authError && e.status !== 429;
-        if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = !retryable;
         const sec = Math.max(1, Math.round(state.roomsNextDelay / 1000));
         els.lobbyMessage.textContent = authError
           ? 'Bitte zuerst registrieren oder anmelden. Live ist ab 18.'
@@ -1439,7 +1453,7 @@
               ? ' Die zuletzt geladene Live-Liste bleibt sichtbar, kann aber veraltet sein.'
               : '')
             + ' Automatischer neuer Versuch in ' + sec + ' s'
-            + (retryable ? ' – oder tippe auf „Erneut versuchen“.' : '.');
+            + '.'; // 118 kein manueller Knopf, Auto-Versuch laeuft
         state.roomsErrorShown = true;
       }
     }finally{
@@ -1521,6 +1535,7 @@
     const list = els.roomList;
     const shown = state.rooms.slice(0,100); // 102 Anzeige deckeln, Rest steht in der Zahl oben
     const wantedIds = new Set(shown.map(r=>String(r.id)));
+    const focusEl118 = list.contains(document.activeElement) ? document.activeElement : null; // 118 Fokus ueberlebt Umsortieren
     const activeJoinId = document.activeElement?.dataset?.join;
     const focusWillDrop = activeJoinId != null && !wantedIds.has(String(activeJoinId))
       && list.contains(document.activeElement);
@@ -1595,6 +1610,9 @@
       const next = list.querySelector('[data-join]:not([disabled])')
         || $('#roomsHeading');
       next?.focus({preventScroll:true});
+    }else if(focusEl118 && focusEl118.isConnected && !focusEl118.disabled
+        && document.activeElement !== focusEl118){
+      focusEl118.focus({preventScroll:true}); // 118 insertBefore darf Fokus nicht an den Anfang werfen
     }
     state.roomsRenderedOnce = true;
   }
@@ -3199,7 +3217,10 @@
     // 4022/4025: Sitzung in die Signatur - Rejoin ins selbe Live baut
     // die 71 Karten frisch (keine deaktivierten Karten aus dem Verlassen).
     const sig = (state.room?.id || '') + '|' + state.roomGen + '|' + isHost(); // 113 keine Filter: immer alle Geschenke
-    if(!force && sig === state.giftSig && els.giftGrid.children.length){ renderGiftLabels(); return; }
+    if(!force && sig === state.giftSig && els.giftGrid.children.length){
+      // 118: Sperre immer frisch (nur Live/Host/Senden), auch ohne Neuzeichnen
+      $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = !state.room || isHost() || state.giftSending);
+      renderGiftLabels(); return; }
     state.giftSig = sig;
     renderGiftStrip();
     const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length + ' Geschenke';
@@ -4769,7 +4790,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=113" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=114" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -6919,8 +6940,7 @@
     const agb = $('#allGiftsBtn');
     if(agb) agb.textContent = 'Alle ' + giftCountTxt + ' Geschenke';
     $('#startLiveBtn').onclick = startLive;
-    // 113: Kein "Aktualisieren"-Knopf mehr - die Liste laeuft automatisch.
-    if(els.lobbyRetryBtn) els.lobbyRetryBtn.onclick = () => loadRooms(true);
+    // 118: Kein manueller Aktualisieren-/Retry-Knopf - Liste laeuft automatisch.
     $('#flipCameraBtn').onclick = flipCamera;
     // Lobby-Vorschau antippen = Kamera+Mikro nur fuer die Vorschau an
     // (noch nicht live). Ehrlicher Fehler statt toter Flaeche; der
@@ -7384,7 +7404,7 @@
     const finishVoiceRec = () => { // Tracks/Timer/UI immer sauber zu
       const rec = voiceRec; voiceRec = null;
       if(rec){ clearTimeout(rec.timer); clearInterval(rec.tick);
-        try{ rec.stream.getTracks().forEach(tr=>tr.stop()); }catch(e){} }
+        stopAllTracks118(rec.stream); } // 118 jeder Track einzeln
       syncVoiceUi(); syncBackStack();
       return rec;
     };
@@ -7406,7 +7426,7 @@
       // bei Verlassen/pagehide/Zurueck blieb die Mikro-Anzeige sonst
       // bis zum onstop an (Leak-Fenster). Abgebrochen heisst: die
       // Chunks werden nie gebraucht, Tracks duerfen gleich sterben.
-      try{ voiceRec?.stream.getTracks().forEach(tr=>tr.stop()); }catch(e){}
+      stopAllTracks118(voiceRec?.stream); // 118
       if(!silent) toast('🎙️ Aufnahme abgebrochen – nichts gesendet.');
     };
     if(voiceCancelBtn) voiceCancelBtn.onclick = () => cancelVoiceRecording();
@@ -7480,7 +7500,7 @@
       }finally{ voiceSending = false; voiceSendingGen = null; syncVoiceUi(); syncBackStack(); }
     };
     if(voiceBtn) voiceBtn.onclick = async () => {
-      if(voiceRec && voiceRec.rec.state === 'recording'){ voiceRec.rec.stop(); return; }
+      if(voiceRec && voiceRec.rec.state === 'recording'){ try{ voiceRec.rec.stop(); }catch(e){ finishVoiceRec(); } return; } // 118 Mikro nie haengen lassen
       if(voiceRec){ toast('Einen Moment, Sprachnachricht wird gerade abgeschlossen …'); return; } // 89 kein Parallel-Recorder
       if(voicePreview){ toast('Vorschau offen – erst ➤ senden oder ✕ verwerfen.'); return; }
       if(voiceStarting || voiceSending){ toast('Einen Moment, Sprachnachricht läuft schon …'); return; }
@@ -7521,16 +7541,16 @@
           : 'Mikrofon ist nicht verfügbar.') + ' Es wurde nichts aufgenommen. Text geht weiter.');
         return;
       }
-      if(startSeq !== voiceStartSeq || document.hidden){ stream.getTracks().forEach(tr=>tr.stop()); // 100: nie Aufnahme im Hintergrund
+      if(startSeq !== voiceStartSeq || document.hidden){ stopAllTracks118(stream); // 100: nie Aufnahme im Hintergrund
         if(startSeq === voiceStartSeq){ voiceStarting = false; syncVoiceUi(); } return; }
       voiceStarting = false;
       if(!sameSession(roomId,gen)){
-        stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
+        stopAllTracks118(stream); syncVoiceUi();
         toast('Live verlassen – Sprachnachricht nicht aufgenommen.'); return;
       }
       const audioTracks110 = stream.getAudioTracks ? stream.getAudioTracks() : []; /* 110/6472 */
       if(!audioTracks110.length || audioTracks110.every(tr=>tr.readyState === 'ended' || tr.muted)){
-        stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
+        stopAllTracks118(stream); syncVoiceUi();
         toast('Mikrofon ist nicht verfügbar. Es wurde nichts aufgenommen. Text geht weiter.'); return;
       }
       const mime = ['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus','audio/mp4']
@@ -7542,7 +7562,7 @@
         // Maximal-Laenge immer erst beim Senden.
         rec = new MediaRecorder(stream, {...(mime ? {mimeType:mime} : {}),audioBitsPerSecond:24000});
       }catch(e){
-        stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
+        stopAllTracks118(stream); syncVoiceUi();
         toast('Sprachnachricht geht auf diesem Gerät nicht. Text geht weiter.'); return;
       }
       const chunks = [], started = Date.now();
@@ -7574,7 +7594,7 @@
       showTick();
       voiceRec.tick = setInterval(showTick,250);
       toast('🎙️ Aufnahme läuft (max. 2 Min.) – ⏹ Vorschau, ✕ abbrechen.');
-      voiceRec.timer = setTimeout(()=>{ if(rec.state==='recording') rec.stop(); }, VOICE_MAX_MS);
+      voiceRec.timer = setTimeout(()=>{ if(rec.state==='recording'){ try{ rec.stop(); }catch(e){ finishVoiceRec(); } } }, VOICE_MAX_MS); // 118
     };
     const titleCount = $('#liveTitleCount');
     const syncTitleCount = () => { if(titleCount) titleCount.textContent = els.title.value.length + '/80'; };
