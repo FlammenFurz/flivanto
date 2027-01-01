@@ -22,19 +22,19 @@
  "prefer_related_applications": false,
  "icons": [
   {
-   "src": "/icon.svg?v=90",
+   "src": "/icon.svg?v=91",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "any"
   },
   {
-   "src": "/icon-maskable.svg?v=90",
+   "src": "/icon-maskable.svg?v=91",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "maskable"
   },
   {
-   "src": "/logo.svg?v=90",
+   "src": "/logo.svg?v=91",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "any"
