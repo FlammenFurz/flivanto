@@ -427,7 +427,10 @@
       : new Date(NaN);
     if (isNaN(d)) return '';
     var diff = (Date.now() - d.getTime()) / 1000;
-    if (diff >= 0 && diff < 60) return 'jetzt';
+    /* 132/8681: Zukunft ist kein '-1 Min.' - ehrlich Datum. */
+    if (diff < 0) return d.toLocaleDateString('de-DE',
+      { day: '2-digit', month: '2-digit', year: 'numeric' });
+    if (diff < 60) return 'jetzt';
     if (diff < 3600) return Math.floor(diff / 60) + ' Min.';
     if (diff < 86400) return Math.floor(diff / 3600) + ' Std.';
     return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -2550,8 +2553,7 @@
             '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b data-stat="following" title="' + num(st && st.following) + '">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
             '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b data-stat="followers" title="' + num(st && st.followers) + '">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
           '</div>' +
-          ((!st || ['following', 'followers', 'videos_count',
-              'likes_received', 'comments_received'].some(
+          ((!st || ['following', 'followers'].some( /* 132/8681: geloeschte Beitrags-Zahlen loesen keine Warnung aus */
               function (k) { return !st || st[k] === undefined; }))
             ? '<p class="flv-note" id="flv-stats-note">⚠️ ' + (st
               ? 'Einige Zahlen konnten nicht geladen werden'
@@ -3271,6 +3273,8 @@
   }
   function fmtNum(v) {
     var n = numVal(v);
+    /* 132/8682: negativ ist kein Stand/Preis/Zaehler. */
+    if (n != null && n < 0) return '–';
     /* 129/8341 Overflow: >MAX_SAFE ehrlich unbekannt statt gerundeter Riesen-Zahl */
     if (n != null && Math.abs(n) > Number.MAX_SAFE_INTEGER) return '–';
     if (n === 0) n = 0; /* 125/7942: -0 ist 0, nie negativ zeigen */
@@ -3284,9 +3288,12 @@
   }
   function fmtEur(v) {
     var n = numVal(v);
-    if (n != null && Math.abs(n) > Number.MAX_SAFE_INTEGER) return '–'; /* 129/8341 */
+    /* 132/8682: unbekannt (null/NaN/Text) war 0,00 EUR,
+       weil Math.round(null*100)===0 - nie Fake-0. */
+    if (n == null || n < 0) return '–';
+    if (Math.abs(n) > Number.MAX_SAFE_INTEGER) return '–'; /* 129/8341 */
     if (n === 0 || Math.round(n * 100) === 0) n = 0; /* 125/7942 + 126/8042 kein -0,00 */
-    return n == null ? '–' : n.toLocaleString('de-DE',
+    return n.toLocaleString('de-DE',
       { style: 'currency', currency: 'EUR' });
   }
   function fmtDate(ts) {
@@ -4608,9 +4615,13 @@
     /* 114/6851: fehlendes/kaputtes email_verified ist
        unbekannt, nicht geraten '(nicht bestätigt)'. */
     if (strVal(me.email)) info += kvRow('E-Mail', me.email +
-      (me.email_verified === true || me.email_verified === 1
+      /* 132/8687: Legacy-'true'/'1' bzw. 'false'/'0' ehrlich,
+         alles andere unbekannt (kein geratenes Bestaetigt). */
+      (me.email_verified === true || me.email_verified === 1 ||
+          me.email_verified === 'true' || me.email_verified === '1'
         ? ' ✓ bestätigt'
-        : (me.email_verified === false || me.email_verified === 0
+        : (me.email_verified === false || me.email_verified === 0 ||
+            me.email_verified === 'false' || me.email_verified === '0'
           ? ' (nicht bestätigt)' : '')));
     if (me.birthdate) {
       /* Snapshot 52 (658): Nur echte Kalenderdaten zeigen,
@@ -4620,11 +4631,29 @@
       var bd = /^\d{4}-\d{2}-\d{2}$/.test(bdRaw) ? bdRaw.split('-') : [];
       var bdDate = bd.length === 3
         ? new Date(Date.UTC(+bd[0], +bd[1] - 1, +bd[2])) : null;
+      /* 132/8686: Alter nach Berlin-Datum (Registrierung
+         18-120), 29.2. in Nicht-Schaltjahren auf 28.2.
+         geklemmt wie Server. Zukunft/>120 = unbekannt,
+         <18 ehrlich markiert statt normal gezeigt. */
+      var berlin = new Intl.DateTimeFormat('en-CA',
+        { timeZone: 'Europe/Berlin', year: 'numeric',
+          month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date()).reduce(function (o, x) {
+          o[x.type] = +x.value; return o; }, {});
+      var bdDay = Math.min(+bd[2], +bd[1] === 2 &&
+        !((berlin.year % 4 === 0 && berlin.year % 100 !== 0) ||
+          berlin.year % 400 === 0) ? 28 : +bd[2]);
+      var bdAge = bd.length === 3 ? berlin.year - +bd[0] -
+        ((berlin.month < +bd[1] ||
+          (berlin.month === +bd[1] && berlin.day < bdDay)) ? 1 : 0)
+        : -1;
       var bdOk = bdDate && bdDate.getUTCFullYear() === +bd[0] &&
         bdDate.getUTCMonth() === +bd[1] - 1 &&
-        bdDate.getUTCDate() === +bd[2] && bdDate.getTime() <= Date.now();
+        bdDate.getUTCDate() === +bd[2] && bdAge >= 0 && bdAge <= 120;
       info += kvRow('Geburtstag', bdOk
-        ? bd[2] + '.' + bd[1] + '.' + bd[0] : '–');
+        ? bd[2] + '.' + bd[1] + '.' + bd[0] +
+          (bdAge < 18 ? ' (unter 18 – bitte Support melden)' : '')
+        : '–');
     }
     var cityShown = optInFlag([pv, me], 'show_city'); /* 3261 */
     /* 4951: kein Stadtname/Standort in den Profil-Einstellungen. */
@@ -4883,7 +4912,13 @@
   }
   function renderWallet(w, opts) {
     if (!w || typeof w !== 'object') w = {};
+    /* 132/8682: Alias-Widerspruch (coins:100 neben
+       coins_balance:0) ist unbekannt - normWallet liess
+       sonst den einen Wert als Stand stehen. */
+    var wCoins132 = balAlias(w, 'coins');
+    var wDia132 = balAlias(w, 'diamonds');
     w = normWallet(Object.assign({}, w)); /* 107/6153 */
+    w.coins = wCoins132; w.diamonds = wDia132;
     /* Snapshot 99: Serverstand exakt zeigen - auch 0 und auch
        niedriger als vorher. Nichts wird angehoben, aufgefuellt
        oder aus einem alten Stand geheilt; fehlend/kaputt ist
@@ -5371,7 +5406,10 @@
       !!view.querySelector('[data-wallet-val="coins"]');
   }
   function walletAutoApply(w) {
+    var wCoins132 = balAlias(w, 'coins'); /* 132/8682 */
+    var wDia132 = balAlias(w, 'diamonds');
     w = normWallet(Object.assign({}, w));
+    w.coins = wCoins132; w.diamonds = wDia132;
     w.coins = balVal(w.coins, 'coins');
     w.diamonds = balVal(w.diamonds, 'diamonds');
     /* 116/7052: wie renderWallet - Spread/Flag erhalten. */
@@ -7779,7 +7817,12 @@
       } catch (e) {}
       send.disabled = true; supportSending = true;
       var payload = { category: cat.value, title: t,
-        description: d, platform: supportPlatform() };
+        description: d, platform: supportPlatform(),
+        /* 130/8468: Retry derselben Meldung = duplicate,
+           keine zweite Meldung (Backend-Idempotenz). */
+        idempotency_key: 'support130-' +
+          (spamHash >>> 0).toString(16) + '-' +
+          (spamHash2 >>> 0).toString(16) };
       var ver = supportAppVersion();
       if (ver) payload.app_version = ver;
       api('/support/bug-reports', { method: 'POST',
@@ -8077,12 +8120,21 @@
     apiRetry('/me/sessions', 2).then(function (r) { /* 105/5957 */
       if (accStale(body, seq)) return;
       if (!readOk(r) || !wrapList(r, 'sessions')) throw new Error('Geräte konnten nicht geladen werden.'); /* 105/5957 */
-      var seenSess = {};
+      var seenSess = {}, seenCurrent132 = false;
+      /* 132/8687: ohne gueltige ID keine zaehl-/abmeld-
+         bare Sitzung (vorher Dubletten ohne ID mitgezaehlt);
+         genau ein 'Dieses Geraet', Legacy-'true'/'1' zaehlt. */
       var sessions = arrOf(wrapList(r, 'sessions')).filter(function (x) {
-        if (!validId(x.id)) return true;
+        if (!validId(x.id)) return false;
         var k = String(intVal(x.id));
         if (seenSess[k]) return false;
         seenSess[k] = true; return true;
+      }).map(function (x) {
+        var cur132 = (x.current === true || x.current === 1 ||
+          x.current === 'true' || x.current === '1') &&
+          !seenCurrent132;
+        if (cur132) seenCurrent132 = true;
+        return Object.assign({}, x, { current: cur132 });
       });
       var others = sessions.filter(function (s) { return !flagTrue(s.current) && validId(s.id); });
       body.innerHTML = '<p class="flv-note">' + sessions.length +
@@ -9436,6 +9488,8 @@
      Domain), wie Profil teilen (114/6859). */
   var inviteDismissedMem = {}; /* 120/7446 Speicher-Blockade */
   var inviteShownMem = {}; /* 124/7846 */
+  var inviteSeq132 = 0; /* 132/8684 letzte Aktion gewinnt */
+  var inviteChain132 = Promise.resolve(); /* Reihenfolge */
   function inviteKey() {
     var k = ownKey();
     return k ? 'flv-invite-dismissed:' + k : '';
@@ -9451,6 +9505,12 @@
   function inviteCardHtml() {
     var k = inviteKey();
     if (!k) return '';
+    /* 132/8684: DB-Stand auch als 1/'true'/'1' (Legacy/
+       Roh-Zeile) - sonst kam die weg- Karte wieder. */
+    var dbDis132 = state.me && state.me.friend_invite_dismissed;
+    if (dbDis132 === true || dbDis132 === 1 ||
+        dbDis132 === 'true' || dbDis132 === '1')
+      return inviteReopenHtml(); /* 130/8468 DB-Stand */
     if (inviteDismissedMem[k]) return inviteReopenHtml();
     if (inviteShownMem[k]) { /* 124/7846 diese Sitzung wieder da */ }
     else try {
@@ -9489,6 +9549,49 @@
         });
     } else copy();
   }
+  /* 132/8684: DB-Stand (130/8468) ehrlich speichern -
+     Erfolg nur mit exaktem Echo, letzte Aktion gewinnt
+     (spaete Antwort einer aelteren Aktion ueberschreibt
+     den neuen Stand nie), Fehler wird gesagt statt
+     still 'bleibt weg/wieder da' zu versprechen. */
+  function inviteSave132(want, localOk) {
+    var seq = ++inviteSeq132;
+    var owner = ownKey();
+    /* 132/8684: nacheinander senden (Server-Reihenfolge =
+       Klick-Reihenfolge) und nie fuer ein inzwischen
+       gewechseltes Konto senden. */
+    var run132 = function () {
+      if (ownKey() !== owner) return;
+      return api('/me/preferences', { method: 'PATCH', body:
+      { friend_invite_dismissed: want } }).then(function (r) {
+      if (seq !== inviteSeq132 || ownKey() !== owner) return;
+      if (!echoOk(r) || !r.preferences ||
+          r.preferences.friend_invite_dismissed !== want ||
+          (r.friend_invite_dismissed !== undefined &&
+           r.friend_invite_dismissed !== want)) {
+        throw new Error('not-confirmed');
+      }
+      if (state.me) state.me.friend_invite_dismissed = want;
+    }).catch(function () {
+      if (seq !== inviteSeq132 || ownKey() !== owner) return;
+      toast(want
+        ? (localOk
+          ? 'Einladung auf diesem Gerät weg – im Konto ' +
+            'konnte es nicht gespeichert werden, auf ' +
+            'anderen Geräten kann sie wieder da sein.'
+          : 'Einladung nur für diese Sitzung weg – ' +
+            'Speichern hat nicht geklappt.')
+        : (localOk
+          ? 'Karte wieder da – im Konto konnte es nicht ' +
+            'gespeichert werden, nach Neuladen kann sie ' +
+            'wieder weg sein.'
+          : 'Karte nur für diese Sitzung wieder da – ' +
+            'Speichern hat nicht geklappt.'));
+    });
+    };
+    inviteChain132 = inviteChain132.then(run132, run132);
+    return inviteChain132;
+  }
   function bindInviteCard(el) {
     /* 126/8046: Konto-Schluessel beim Rendern festhalten -
        Konto-Wechsel vor dem Klick trifft nie das neue Konto.
@@ -9509,11 +9612,14 @@
         localStorage.removeItem(k);
         reopenStored = localStorage.getItem(k) !== '1';
       } catch (e) {}
+      /* 132/8684: DB-Stand sofort lokal umstellen, sonst
+         lieferte inviteCardHtml() gleich wieder nur den
+         Wieder-Anzeigen-Knopf (Klick tat sichtbar nichts,
+         wenn friend_invite_dismissed in der DB true war). */
+      if (state.me) state.me.friend_invite_dismissed = false;
+      inviteSave132(false, reopenStored);
       if (reopenStored) delete inviteShownMem[k];
       else inviteShownMem[k] = true; /* 124/7846 + 126/8046 */
-      if (!reopenStored) toast('Karte wieder da – Speichern ' +
-        'ist auf diesem Gerät blockiert, nach Neuladen ' +
-        'ist sie wieder weg.');
       var row = el.querySelector('#flv-invite-reopen-row');
       if (row) row.outerHTML = inviteCardHtml();
       bindInviteCard(el);
@@ -9538,14 +9644,17 @@
       } catch (e) {}
       if (stored) delete inviteDismissedMem[k];
       else inviteDismissedMem[k] = true; /* 126/8046 */
+      if (state.me) state.me.friend_invite_dismissed = true;
+      inviteSave132(true, stored); /* 132/8684 */
       /* 122/7646: nur Wieder-Anzeigen-Knopf bleibt. */
       card.outerHTML = inviteReopenHtml();
       bindInviteCard(el);
       /* 121/7542: Fokus nicht ins Leere fallen lassen. */
       var fs = el.querySelector('#flv-f-search');
       if (fs) fs.focus({ preventScroll: true });
-      if (!stored) toast('Einladung weg – auf diesem Gerät ' +
-        'ist Speichern blockiert, darum nur für diese Sitzung.');
+      /* 132/8684: Speicher-Blockade allein ist kein
+         Fehler mehr, wenn die DB den Stand traegt -
+         inviteSave132 meldet nur echtes Scheitern. */
     });
     var btn = card.querySelector('#flv-invite-btn');
     if (btn) btn.addEventListener('click', function () {
@@ -10926,7 +11035,7 @@
         { label: '👤 Profil / Support öffnen', view: 'profile' }],
       [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ipad|ios|safari|home-bildschirm|play ?store|app ?store|(mail|e-mail|bestätigungsmail|bestaetigungsmail).*(nicht angekommen|fehlt|kommt nicht)|domain|flivanto[.-][a-z]{2,}|flivantoapp|flivanto\.pages\.dev\.[a-z]|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht – nur genau flivanto.pages.dev ist echt, flivanto.de/.com/.app, flivanto-de.com oder flivanto.pages.dev mit Anhang gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
-      [/registrier|anmeld|login|konto erstellen|geburtstag.*18|18.*geburtstag|roboter/, 'Es gibt zwei getrennte Wege: „Registrierung“ und „Anmeldung“. Registrierung nur 18+ mit Geburtstag und „Ich bin kein Roboter“; der Link in der Bestätigungs-E-Mail meldet dich direkt an. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen. Anmelden geht nur mit E-Mail oder Benutzername, kein Social-Login.', null], /* 126/8049 */
+      [/registrier|anmeld|login|konto erstellen|geburtstag.*18|18.*geburtstag|roboter|captcha|turnstile|passwort vergessen/, 'Es gibt zwei getrennte Wege: „Registrierung“ und „Anmeldung“ – jeder Knopf öffnet nur sein Formular. Registrierung nur 18 bis 120 Jahre mit Geburtstag und nur dem Haken „Ich bin kein Roboter“ (kein Captcha, kein Turnstile); erst nach der Registrierung geht es weiter, der Link in der Bestätigungs-E-Mail meldet dich direkt an. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen. Anmelden geht nur mit E-Mail oder Benutzername, kein Social-Login, auch auf mehreren Geräten. Passwort vergessen? Nutze „Passwort vergessen“ bei der Anmeldung.', null], /* 126/8049 + 132/8686 */
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang|krone|sichtbar|symbol|zeichen|stern|schild)|(badge|abzeichen|krone|symbol).*(admin|owner|chef)/ /* 127/8145 */, /* 126/8045 */ 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
@@ -10936,13 +11045,13 @@
       [/melden|blockier|betrug|betrüger|spam|scam|phishing/, 'Spam, Betrug oder störende Leute: Melde die Person bzw. den Inhalt und blockiere sie – dann kann sie dich nicht mehr anschreiben. Klicke keine verdächtigen Links an und lade nichts von Fremden herunter; die echte App gibt es nur auf flivanto.pages.dev. Flivanto fragt dich nie im Chat nach Passwort, Adresse oder Geld – wer das tut, ist ein Betrüger, auch wenn er sich „Admin“ oder „Support“ nennt (Admins sind öffentlich nicht erkennbar).', null],
       [/(gesichts|beauty|face)[- ]?filter|filter.*(kaufen|extra|premium|gibt es)|premium.*filter/, 'Filter-Extras gibt es nicht – Filter sind raus. Die Basis bleibt gratis (Profil, Chat, Live), ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating „Wer mag mich“. Echtgeld ist aus.', /* 123/7749 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
-      [/premium|basis.*(gratis|kostenlos|frei)|(gratis|kostenlos).*basis/, 'Die Basis bleibt gratis /* 126/8043 */ (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
+      [/premium|basis.*(gratis|kostenlos|frei)|(gratis|kostenlos).*basis/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar|textchat/, 'Textchat/Kommentare außerhalb von Live und Spielen gibt es nicht. Chat und Dating gehen nur per Sprachnachricht 🎙️; in Live und Spielen geht Text oder Voice.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
-      [/freunde einladen|einladungskarte|invite.*karte|einladen.*karte|einladung|invite|einladen.*weg/, /* 126/8046 */ 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – nur der ausdrueckliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
+      [/freunde einladen|einladungskarte|invite.*karte|einladen.*karte|einladung|invite|einladen.*weg/, /* 126/8046 */ 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto weg, auch nach Neuladen und auf anderen Geräten – nur der ausdrueckliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',

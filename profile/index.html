@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=125" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=125"><link rel="manifest" href="/manifest.webmanifest?v=125">
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=128" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=128"><link rel="manifest" href="/manifest.webmanifest?v=128">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
-<link rel="stylesheet" href="profile.css?v=125">
+<link rel="stylesheet" href="profile.css?v=128">
 </head>
 <body>
 <!-- Flivanto neu: Profil / Freunde / Posteingang / Dating.
@@ -20,7 +20,16 @@
      Hook fuer Backend: window.setBubbleDesign(id) bzw.
      FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
      optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
-<!-- Snapshot 129 (8341-8350, ?v=125): Wallet-Overflow
+<!-- Snapshot 132 (8681-8690, KI9): Profil/Wallet-
+     Anzeige (unbekannter EUR-Wert nie 0,00, Alias-
+     Widerspruch unbekannt, Zukunft nie '-1 Min.',
+     Zahlen-Warnung nur Gefolgt/Follower, Geburtstag
+     Berlin 18-120), Freunde einladen wegmachbar
+     bleibt weg (DB-Wieder-Anzeigen repariert, Echo/
+     Reihenfolge/Konto-Wechsel ehrlich), Registrierung
+     nur 'Ich bin kein Roboter' kein Captcha/Turnstile
+     18+, Login E-Mail/Benutzername. Erfolg Server-Echo. -->
+<!-- Snapshot 129 (8341-8350, ?v=128): Wallet-Overflow
      Legacy (Exponent-Stand/Ziel-Limit ehrlich, alles
      Coins+Diamanten bis exakt 0 keine Schutzgrenze),
      Admin-Legacy-Flags versteckt kein Badge, Bot-Namen/
@@ -29,7 +38,7 @@
      bleibt weg, Download/Domain/Spam ehrlich (nur
      flivanto.pages.dev, keine eigene Domain, Mail
      kann Spam). Erfolg nur Server-Echo. -->
-<!-- Snapshot 127 (8141-8150, ?v=125, Version
+<!-- Snapshot 127 (8141-8150, ?v=128, Version
      2027.01.01-123): Profil kompakt (Reiter volle
      Breite auch ohne Dating), Wallet alles Coins+
      Diamanten bis exakt 0 kein Schutz/Floor,
@@ -38,7 +47,7 @@
      bleibt weg, Download Android/iOS/iPad ehrlich
      keine eigene Domain Mail kann Spam/fehlen.
      Erfolg nur Server-Echo. -->
-<!-- Snapshot 126 (8041-8050, ?v=125, Version
+<!-- Snapshot 126 (8041-8050, ?v=128, Version
      2027.01.01-123): Profil/Wallet alles Coins+
      Diamanten bis exakt 0 kein Schutz/Floor,
      Premium nur Extras Basis frei ehrlich, Admin
@@ -193,7 +202,7 @@
      Spam-Hinweise ehrlich. Erfolg nur mit Server-Echo. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo"><img src="/logo.svg?v=125" alt="Flivanto" width="680" height="200"></div>
+    <div class="flv-logo"><img src="/logo.svg?v=128" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
@@ -286,10 +295,10 @@
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
-<script src="profile.js?v=125" defer></script>
+<script src="profile.js?v=128" defer></script>
 <!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
      profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
      #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
-<script src="assistant.js?v=125" defer></script>
+<script src="assistant.js?v=128" defer></script>
 </body>
 </html>
