@@ -668,3 +668,41 @@ button.flvc-ava img{border-radius:50%}
  .flvc-pill-act{width:48px;min-width:48px}
  .flvc-chat-head{gap:2px}
 }
+
+/* 117/7141-7150: WhatsApp-Gefuehl, eigenes Flivanto-Design.
+   Liste: flache Zeilen, runder Avatar, Name/Vorschau einzeilig
+   mit Ellipsis, Zeit+Ungelesen rechts. Geoeffnet: dunkle
+   Kopfleiste randlos (Avatar+Name, Video/Anruf/Menue),
+   dunkler eigener Muster-Hintergrund randlos, Datum-Pille
+   Mitte, unten runde Leiste + gruener runder Mikro-Knopf. */
+.flvc-room,.flvc-wa-row{min-height:72px}
+.flvc-room-name{display:block;white-space:nowrap;overflow:hidden;
+ text-overflow:ellipsis}
+.flvc-room-name .flvc-badge{flex:0 0 auto}
+.flvc-room-main,.flvc-inbox-main{min-width:0}
+.flvc-chatview{padding-left:14px;padding-right:14px}
+.flvc-chat-head{margin:0 -14px;padding:6px 4px;
+ background:#12122b;border-bottom:1px solid var(--line)}
+.flvc-chat-title h2{white-space:nowrap;overflow:hidden;
+ text-overflow:ellipsis}
+.flvc-match-ava{width:46px;height:46px;display:grid;
+ place-items:center;flex:0 0 auto}
+.flvc-messages{margin:0 -14px;padding:16px 14px;
+ background:
+ radial-gradient(circle at 1.2px 1.2px,rgba(139,61,255,.18) 1.2px,transparent 1.9px),
+ repeating-linear-gradient(45deg,rgba(34,200,255,.035) 0 2px,transparent 2px 26px),
+ radial-gradient(420px 240px at 85% 0,rgba(139,61,255,.13),transparent 60%),
+ radial-gradient(420px 240px at 0 100%,rgba(255,46,136,.09),transparent 60%),
+ linear-gradient(180deg,#0a0a22,#07071a);
+ background-size:26px 26px,auto,auto,auto,auto}
+.flvc-day{align-self:center;text-align:center;margin:2px auto}
+.flvc-voice-bar{margin:0 -14px;padding:8px 8px calc(10px + env(safe-area-inset-bottom))}
+.flvc-msg-pill{cursor:pointer}
+.flvc-btn.flvc-mic{flex:0 0 auto;background:linear-gradient(135deg,#22c55e,#0e9f6e)}
+.flvc-voice-bar .flvc-btn.flvc-mic:disabled{background:#3a3a55;
+ background-image:none;box-shadow:none;color:#b9b9d6}
+@media (max-width:380px){
+ .flvc-chat-head{gap:1px}
+ .flvc-match-ava,.flvc-head-ava{width:42px;height:42px}
+ .flvc-match-ava .flvc-ava,.flvc-chat-head .flvc-ava{width:42px;height:42px}
+}

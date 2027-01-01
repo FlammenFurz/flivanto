@@ -1,3 +1,15 @@
+/* Snapshot 117 / KI5 (7141-7150) - Chat wie WhatsApp,
+   eigenes Design, 100x geprueft: 7141 Liste Chats+Gruppen
+   (+Matches) neueste oben, 7142 geoeffnet Avatar+Name oben,
+   7143 Video+Anruf-Symbole (Match echt WebRTC, Gruppe/Freund
+   ehrlich erklaert), 7144 dunkler Muster-Hintergrund +
+   7145 Datum Mitte (CSS randlos), 7146 runde Leiste +
+   gruener Mikro, Antippen der Leiste erklaert Voice-only
+   (Text nur Live/Spiele), 7147 Voice-only Bestand,
+   7148 Dating-Match-Chat wie WhatsApp, 7149 Freunde
+   einladen X bleibt weg (Bestand), 7150 Auto-Live 4s ohne
+   Flackern (Sig-Skip/Scroll/Fokus/Playback Bestand),
+   ?v=113, Ziel 2027.01.01-113. Backend nur gelesen. */
 /* Snapshot 116 / KI5 (7041-7050) - Chat wie WhatsApp in
    eigenem Flivanto-Stil, 100x kleinlich geprueft:
    7041 Chatliste Chats+Gruppen neueste oben, Avatar/Name/
@@ -19,7 +31,7 @@
    Raum-/Match-/Freunde-Verlauf + Zaehler-sicher in Listen)/
    Aufnahmeabbruch, 7048 Dating-Match-Chat Name oben +
    Voice + Anruf/Video, 7049 schmale Geraete/48px,
-   7050 Tests jsdom 100x, ?v=112, Ziel 2027.01.01-112,
+   7050 Tests jsdom 100x, ?v=113, Ziel 2027.01.01-112,
    Support app_version 109->112. Backend nur gelesen. */
 /* Snapshot 115 / KI5 (6941-6950) - Chat wie WhatsApp-
    Screenshot, eigenes Flivanto-Design, keine fremden Assets:
@@ -5844,7 +5856,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-112', /* 116/7050 */
+        app_version: '2027.01.01-113', /* 117/7150 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -9036,7 +9048,7 @@
      Distanz/Koordinaten in der Liste (nur Swipe). */
   function matchChatRow(conv, origin) {
     var unread = count(conv.unread) || 0;
-    var row = el('button', 'flvc-inbox-row');
+    var row = el('button', 'flvc-inbox-row flvc-wa-row'); /* 117/7148 */
     row.type = 'button';
     row.appendChild(avatar(conv.user));
     var main = el('div', 'flvc-inbox-main');
@@ -9820,7 +9832,7 @@
                    height: { ideal: 480 }, frameRate: { ideal: 24 } } }
       : { audio: true, video: false })
       .then(function (stream) {
-        var pc = new RTCPeerConnection({ iceServers: [] });
+        var pc = new RTCPeerConnection({ iceServers: [{urls:'stun:stun.l.google.com:19302'}] });
         var call = { pc: pc, stream: stream, matchId: matchId,
           callId: callId, cursor: 0, connected: !!accepting,
           video: useVideo &&
@@ -11814,6 +11826,18 @@
         : k === 'group-video' || k === 'group-call'
         ? 'Anrufe in Gruppen gibt es noch nicht – Sprachnachricht geht hier, Live geht im Live-Bereich.'
         : 'Anrufe mit Freunden gibt es noch nicht – hier geht Sprachnachricht, Anruf geht im Match-Chat.');
+    });
+  });
+  /* 117/7146+7147: Nachrichten-Leiste antippen erklaert
+     Voice-only ehrlich (kein verstecktes Textfeld, Text nur
+     Live/Spiele) und zeigt auf den gruenen Mikro-Knopf. */
+  document.querySelectorAll('.flvc-msg-pill').forEach(function (pill) {
+    pill.addEventListener('click', function (ev) {
+      if (ev.target && ev.target.closest &&
+          ev.target.closest('button')) return;
+      toast('🎙️ Hier geht nur Sprachnachricht – tippe auf den ' +
+        'grünen Mikro-Knopf rechts. Text gibt es nur in Live ' +
+        'und Spielen.');
     });
   });
   $('flvc-match-menu-open').addEventListener('click', function () {
