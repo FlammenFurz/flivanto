@@ -1,4 +1,12 @@
-// Snapshot 129 (KI9, Aufgaben 8381-8390 + Hats-Regel 23:08):
+// Snapshot 133 (KI6, Aufgaben 8751-8760), Version 2027.01.01-129,
+// Frontend games/mensch3d133.js: Genau 8 Spiele, Server entscheidet,
+// Mensch Safe/Arschtritt/Blitz/10s/Ziel-Tanz. Repariert: Cleanup
+// loescht auch beendete Raeume >24h, verwaiste Raeume ohne Host-
+// Mitglied (>15 Min. Gnade fuer Erstell-Race) und aeltere Doppel-
+// Raeume desselben Hosts ohne andere Menschen (neuester bleibt);
+// Leave eines schon beendeten Raums loescht Chat/Verlauf nicht mehr
+// (nur Mitgliedschaft weg, Cleanup nach 24h). Nutzerttexte kurz.
+// Regeln sonst wie Snapshot 129 (KI9, Aufgaben 8381-8390):
 // Genau 8 Spiele, Mensch Safe/Pflichtwurf-Arschtritt/Blitz/
 // 10-s-Systemzug/Ziel tanzt dauerhaft wie 127/128. Repariert:
 // (1) Fake-Voice: Magic-Bytes + Null-Padding ging als WebM/Ogg/
@@ -1092,7 +1100,7 @@ export const ACTIVE_GAME_TYPES = Object.freeze(['ludo', 'vier-gewinnt', 'tic-tac
 Object.freeze(BOT_NAMES);
 for (const meta of Object.values(GAMES)) Object.freeze(meta);
 Object.freeze(GAMES);
-export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.';
+export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel ist gerade nicht spielbar.';
 export function isActiveGameType(type) { return typeof type === 'string' // Snapshot 80: ['ludo']/{toString} coercierte sonst zu true
   && Object.prototype.hasOwnProperty.call(GAMES, type); }
 // Snapshot 112 (KI4, 6639): Ehrliche Fehler an jeder Stelle -
@@ -1126,7 +1134,7 @@ export function gameError(status, code, error, extra = {}) {
     retryable: safeStatus === 429 || safeStatus >= 503
       || GAME_RETRYABLE_REASONS.includes(reason),
     error: typeof error === 'string' && error ? error
-      : 'Ungültiger Spielzug. Es wurde nichts geändert.' };
+      : 'Ungültiger Spielzug.' };
 }
 // Snapshot 112 (KI4, 6636): Live nur Host+Gaeste, keine Bots.
 // Der Live-Pfad (legacy.js) erstellt nur echte Host/Gast-Sitze
@@ -1179,84 +1187,84 @@ export function ludoAnimationDuration(kind, steps = 1,
 // rendert den Text frisch ({name} = aktueller Spielername).
 export const LUDO_SPRUECHE = {
   capture: [
-    '🍑💥 Arschtritt! {name} schickt die Figur im hohen Bogen nach Hause!',
-    '💨 Weg da! {name} macht den Weg frei – Abflug ins Haus!',
-    '🎯 Volltreffer! {name} wirft, die Scherben fliegen, die Figur auch!',
-    '🚀 {name} startet die Figur Richtung Haus – ohne Rückflugticket!',
-    '😂 Autsch! {name} hat getroffen, das gibt einen schönen Arschtritt!',
-    '🏠 Hausbesuch gefällig? {name} schickt die Figur direkt nach Hause!',
+    '🍑💥 Arschtritt! {name} wirft eine Figur nach Hause!',
+    '💨 {name} wirft eine Figur ins Haus!',
+    '🎯 Volltreffer von {name} – Figur fliegt nach Hause!',
+    '🚀 {name} schickt eine Figur nach Hause!',
+    '😂 Arschtritt von {name}!',
+    '🏠 {name} schickt eine Figur direkt nach Hause!',
   ],
   lightning: [
-    '⚡ Blitz! {name} hat den Pflichtwurf verpasst – eigene Figur ab ins Haus!',
-    '🌩️ Zapp! Der Blitz bestraft {name} fürs Nicht-Werfen!',
-    '⚡ Wer kann und nicht wirft, den trifft der Blitz – {name} weiß es jetzt!',
-    '💥 Scherben und Blitz! {name} fliegt selbst nach Hause!',
-    '😱 Oh nein, {name}! Pflichtwurf verpasst, Blitz kassiert die Figur!',
-    '⚡ Donnerwetter! {name} hätte werfen müssen – Haus, wir kommen!',
+    '⚡ Blitz! {name} verpasst den Pflichtwurf – Figur ins Haus!',
+    '🌩️ Blitz für {name} – nicht geworfen!',
+    '⚡ Nicht geworfen, {name} – Blitz!',
+    '💥 Blitz! {name} fliegt selbst nach Hause!',
+    '😱 Pflichtwurf verpasst, {name} – Blitz!',
+    '⚡ {name} hätte werfen müssen – Blitz!',
   ],
   goal: [
-    '💃 Ziel erreicht! Die Figur von {name} tanzt jetzt für immer!',
-    '🕺 {name} ist im Ziel – Tanzfläche eröffnet, die Figur tanzt dauerhaft!',
-    '🎉 Rein ins Ziel! {name} lässt die Figur tanzen, tanzen, tanzen!',
-    '🏁 Geschafft! Die Figur von {name} tanzt im Ziel weiter!',
-    '✨ Ziel-Tanz! {name} hat eine Figur sicher nach Hause getanzt!',
-    '🎶 Musik an! Die Ziel-Figur von {name} tanzt ohne Pause!',
+    '💃 Ziel! {name} tanzt dauerhaft!',
+    '🕺 {name} ist im Ziel und tanzt!',
+    '🎉 Ziel erreicht – {name} tanzt!',
+    '🏁 {name} tanzt im Ziel weiter!',
+    '✨ Ziel-Tanz für {name}!',
+    '🎶 {name} tanzt im Ziel ohne Pause!',
   ],
   safe: [
-    '🛡️ Safe! {name} steht sicher – hier wirft niemand!',
-    '😎 Entspannt auf dem Safe-Punkt: {name} kann keiner was!',
-    '🏝️ Insel der Ruhe für {name} – schlagfrei und stolz!',
-    '🛡️ {name} parkt auf Safe und grinst alle an!',
-    '🍀 Glück gehabt, {name}! Safe-Punkt erreicht!',
-    '🧘 {name} chillt auf dem Safe-Feld – kein Arschtritt weit und breit!',
+    '🛡️ Safe! {name} ist sicher!',
+    '😎 Safe-Punkt für {name}!',
+    '🏝️ {name} steht schlagfrei auf Safe!',
+    '🛡️ {name} parkt auf Safe!',
+    '🍀 Safe-Punkt für {name}!',
+    '🧘 {name} ist auf dem Safe-Feld sicher!',
   ],
   out: [
-    '🚪 Raus aus dem Haus! {name} ist endlich im Spiel!',
-    '🎲 Sechs! {name} kommt raus und mischt mit!',
-    '👋 Hallo Brett! Die Figur von {name} ist da!',
-    '🏃 {name} startet durch – Haus war gestern!',
-    '✨ Auftritt {name}: Figur raus, Bühne frei!',
-    '🚀 {name} verlässt das Haus Richtung Abenteuer!',
+    '🚪 {name} kommt aus dem Haus!',
+    '🎲 Sechs! {name} kommt raus!',
+    '👋 {name} ist auf dem Brett!',
+    '🏃 {name} startet durch!',
+    '✨ {name} bringt eine Figur raus!',
+    '🚀 {name} verlässt das Haus!',
   ],
   six: [
-    '🎲 Sechs! {name} darf nochmal – der Würfel liebt {name}!',
-    '🔥 Nochmal würfeln, {name}! Die Sechs sitzt!',
-    '😎 {name} würfelt eine Sechs und grinst breit!',
-    '🎉 Sechs für {name} – Extra-Zug, Extra-Spaß!',
-    '💪 Stark, {name}! Sechs gewürfelt, weiter geht es!',
-    '🍀 {name} hat den Sechser-Flow!',
+    '🎲 Sechs! {name} darf nochmal!',
+    '🔥 Sechs, {name} – nochmal würfeln!',
+    '😎 Sechs für {name}!',
+    '🎉 Sechs für {name} – Extra-Zug!',
+    '💪 Sechs, {name} – weiter!',
+    '🍀 Sechs für {name}!',
   ],
   stuck: [
-    '🙈 Keine Sechs, kein Rauskommen – {name} wartet im Haus!',
-    '🎲 Der Würfel sagt Nein zu {name} – Versuch verpufft!',
-    '😅 {name} sitzt fest, das Haus lässt nicht los!',
-    '🐌 Geduld, {name}! Keine Figur kann ziehen!',
-    '🙃 Würfelpech für {name} – nächster Versuch!',
-    '🏠 Hausarrest für {name}, der Würfel bleibt stur!',
+    '🙈 Keine Sechs – {name} bleibt im Haus!',
+    '🎲 Keine Sechs für {name}!',
+    '😅 {name} sitzt im Haus fest!',
+    '🐌 {name} kann nicht ziehen!',
+    '🙃 Würfelpech für {name}!',
+    '🏠 {name} bleibt im Haus!',
   ],
   must_capture: [
-    '⚠️ Pflichtwurf, {name}! Werfen oder Blitz kassiert deine Figur!',
-    '🍑💥 {name}, da steht einer – Arschtritt ist Pflicht!',
-    '👀 {name} sieht das Opfer – jetzt muss geworfen werden!',
-    '⚡ Achtung {name}: Nicht werfen heißt Blitz ins eigene Haus!',
-    '🎯 Ziel in Reichweite, {name} – Pflichtwurf, keine Ausrede!',
-    '😈 {name} muss werfen, sonst wird es blitzig!',
+    '⚠️ Pflichtwurf, {name} – sonst Blitz!',
+    '🍑💥 {name} muss werfen!',
+    '👀 {name}: Pflichtwurf!',
+    '⚡ {name}: Werfen oder Blitz!',
+    '🎯 Pflichtwurf für {name}!',
+    '😈 {name} muss werfen – sonst Blitz!',
   ],
   timeout: [
-    '⏰ Zeit um! Das System würfelt und zieht für {name}!',
-    '🤖 Zu langsam, {name} – das System übernimmt den Zug!',
-    '⏱️ 10 Sekunden sind rum, {name}! System zieht automatisch!',
-    '🐢 {name} hat getrödelt – System am Steuer!',
-    '⚙️ Automatik an: Das System zieht für {name} zu Ende!',
-    '😴 Aufwachen, {name}! Die Deadline war schneller!',
+    '⏰ Zeit um! System zieht für {name}!',
+    '🤖 System übernimmt für {name}!',
+    '⏱️ 10 Sekunden um, {name} – System zieht!',
+    '🐢 Zu langsam, {name} – System zieht!',
+    '⚙️ System zieht für {name}!',
+    '😴 Zeit um, {name} – System zieht!',
   ],
   win: [
-    '🏆 {name} gewinnt! Alle Figuren tanzen im Ziel!',
-    '👑 Königlich, {name}! Sieg und Ziel-Tanz für alle Figuren!',
-    '🎉 {name} hat alle ins Ziel getanzt – Champion!',
-    '🥇 Gold für {name}! Mensch ärgere dich nicht ist entschieden!',
-    '💃🕺 Sieg! Die Figuren von {name} tanzen die ganze Nacht!',
-    '🏆 Unschlagbar, {name}! Das Ziel gehört dir!',
+    '🏆 {name} gewinnt – alle tanzen im Ziel!',
+    '👑 Sieg für {name} – Ziel-Tanz!',
+    '🎉 {name} gewinnt!',
+    '🥇 {name} gewinnt!',
+    '💃🕺 Sieg für {name} – alle tanzen!',
+    '🏆 {name} gewinnt!',
   ],
 };
 export const LUDO_SPRUCH_KINDS = Object.keys(LUDO_SPRUECHE);
@@ -3411,8 +3419,8 @@ function dominoFinish(st, winner, awards, blocked) {
   if (points > 0) awards.push([winner.seat, points, true]);
   dominoSync(st);
   st.message = blocked
-    ? `🏆 Blockiert – ${playerName(winner)} gewinnt Domino mit den wenigsten Restpunkten (${st.hand_points[winner.seat]}) und bekommt ${points} Punkte!`
-    : `🏆 ${playerName(winner)} legt den letzten Stein und gewinnt Domino mit ${points} Punkten!`;
+    ? `🏆 ${playerName(winner)} gewinnt Domino (+${points} Punkte)`
+    : `🏆 ${playerName(winner)} gewinnt Domino (+${points} Punkte)`;
   return points;
 }
 
@@ -5555,7 +5563,7 @@ export function gameInit(st) {
     st.players.forEach((pl) => { st.scores[pl.seat] = 0; });
     st.turn = Math.max(0, st.players.findIndex((pl) => !pl.left));
     memorySync(st);
-    st.message = `🧠 ${playerName(st.players[st.turn])} beginnt – zwei gleiche Karten finden (Paar = ${MEMORY.points_per_pair} Punkte und nochmal dran)`;
+    st.message = `🧠 ${playerName(st.players[st.turn])} beginnt – Paare finden`;
     return st;
   }
   if (isDomino(st)) {
@@ -5614,7 +5622,7 @@ export function gameInit(st) {
     st.roll_number = 0; st.rolls_left = KNIFFEL.rolls_per_turn;
     st.phase = 'roll'; st.can_roll = true; st.can_score = false;
     st.last_rolls = seatMap(); st.last_roll = null; st.round = 1;
-    st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (bis 3 Würfe, dann eintragen)`;
+    st.message = `${playerName(st.players[st.turn])} beginnt – würfeln`;
     return st;
   }
   if (isTtt(st)) {
@@ -5648,7 +5656,7 @@ export function gameInit(st) {
   ludoClearAnimation(st); st.animation_seq = 0; st.animation_queue = []; // 107/113
   ludoSyncGoalDance(st); // Snapshot 109: leerer Ziel-Tanz im State
   ludoSetTurnDeadline(st); // Snapshot 106: 10 s ab Spielstart
-  st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (6 zum Rauskommen, 10 Sekunden je Zug)`;
+  st.message = `${playerName(st.players[st.turn])} beginnt – würfeln`;
   return st;
 }
 
@@ -5764,12 +5772,9 @@ function validateMoveBody(st, action, body, fail) {
       ? aliases[action] : (action === 'finish' ? 'finish' : null);
     if (!canonical) return null; // unbekannt: Zweig meldet 404/410
     const bad = (field) => fail(
-      `Feld „${String(field).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'unbekannt'}“ `
-      + 'wird bei diesem Zug nicht verwendet und nicht still ignoriert. '
-      + 'Es wurde nichts geändert.', 400, 'unsupported_field');
+      `Feld „${String(field).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'unbekannt'}“ ist hier nicht erlaubt.`, 400, 'unsupported_field');
     const conflict = (what) => fail(
-      `Widersprüchliche Angaben (${what}) – bitte nur eine Angabe senden. `
-      + 'Es wurde nichts geändert.', 400, 'conflicting_fields');
+      `Widersprüchliche Angaben (${what}). Bitte nur eine senden.`, 400, 'conflicting_fields');
     if (Array.isArray(body)) return bad('body');
     // body.action ist Transport (Raum-Fallback) oder die
     // verschachtelte Live-Aktion (schon in action uebernommen);
@@ -5794,7 +5799,7 @@ function validateMoveBody(st, action, body, fail) {
         .filter((v) => v !== undefined && v !== null);
       for (const id of ids) {
         if (typeof id !== 'string' || !/^[A-Za-z0-9._:-]{1,64}$/.test(id)) {
-          return fail('Ungültige move_id. Es wurde nichts geändert.',
+          return fail('Ungültige move_id.',
             400, 'invalid_move_id');
         }
       }
@@ -5962,7 +5967,7 @@ function validateMoveBody(st, action, body, fail) {
     }
     return null;
   } catch {
-    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+    return fail('Ungültiger Spielzug.',
       400, 'invalid_move');
   }
 }
@@ -6266,8 +6271,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
           tied_seats: [...(st.tied_seats || [])] } : {}) });
     }
     return done129({ error: gameError(409, 'move_id_conflict',
-      'Diese move_id wurde schon für einen anderen Zug verwendet. '
-        + 'Es wurde nichts geändert.') }); // 112: retryable false
+      'move_id schon für anderen Zug verwendet.') }); // 112: retryable false
   }
   const result = gamePlayInner(st, seat, isHost, action, body, awards);
   if (result && !result.error) {
@@ -6297,14 +6301,13 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
   isHost = isHost === true;
   if (body == null) body = {}; // Snapshot 68: kein Throw bei null
   if (typeof body !== 'object' || Array.isArray(body)) {
-    return fail('Ungültiger Spielzug (Body muss ein Objekt sein). '
-      + 'Es wurde nichts geändert.', 400, 'unsupported_field');
+    return fail('Ungültiger Spielzug.', 400, 'unsupported_field');
   }
   // Snapshot 98 (KI4) Firewall: Aktion/Feldzahl kappen, BEVOR
   // kopiert/normalisiert wird (50k Body-Keys kosteten sonst
   // Spread + Validierung je Request; legitime Zuege haben <10).
   if (typeof action === 'string' && action.length > 32) {
-    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+    return fail('Ungültiger Spielzug.',
       400, 'invalid_action');
   }
   try {
@@ -6313,15 +6316,14 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     let fieldCount = 0;
     for (const key in body) { if (++fieldCount > 32) break; }
     if (fieldCount > 32) {
-      return fail('Ungültiger Spielzug (zu viele Felder). '
-        + 'Es wurde nichts geändert.', 400, 'unsupported_field');
+      return fail('Ungültiger Spielzug: zu viele Felder.', 400, 'unsupported_field');
     }
   } catch {
-    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+    return fail('Ungültiger Spielzug.',
       400, 'invalid_move');
   }
   try { body = { ...body }; } catch {
-    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+    return fail('Ungültiger Spielzug.',
       400, 'invalid_move');
   }
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
@@ -6516,7 +6518,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
           deadline_at: st.deadline_at, time_limit_ms: QUIZ.time_limit_ms };
       }
       if (st.phase !== 'reveal') {
-        return fail('Die Frage läuft noch – Auflösung erst, wenn alle geantwortet haben oder die Zeit um ist.',
+        return fail('Frage läuft noch.',
           409, 'question_running');
       }
       st.round = Math.min(QUIZ.rounds, st.round + 1);
@@ -6611,7 +6613,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       return fail('Dieses Paar ist schon gefunden.', 409, 'card_matched');
     }
     if (st.flipped.includes(index)) {
-      return fail('Diese Karte liegt schon offen – bitte eine zweite verdeckte Karte wählen.',
+      return fail('Karte liegt schon offen. Bitte andere wählen.',
         409, 'card_already_open');
     }
     const symbol = st.memory_cards[index];
@@ -6722,7 +6724,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       }
       if (!end) {
         if (options.length > 1) {
-          return fail('Dieser Stein passt an beide Enden – bitte Ende wählen (left oder right).',
+          return fail('Stein passt an beide Enden – bitte Ende wählen.',
             400, 'end_required');
         }
         end = options[0].end;
@@ -6799,7 +6801,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         409, 'cannot_pass');
     }
     if (st.boneyard.length) {
-      return fail('Bitte erst vom Stapel ziehen, bis ein Stein passt oder der Stapel leer ist.',
+      return fail('Bitte erst vom Stapel ziehen.',
         409, 'cannot_pass');
     }
     st.move_count++;
@@ -6844,20 +6846,20 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         return fail('Diese Karte hast du nicht auf der Hand.', 409, 'card_not_in_hand');
       }
       if (st.after_draw && card !== st.drawn_card) {
-        return fail('Nach dem Ziehen darf nur die gezogene Karte gelegt werden – oder passen.',
+        return fail('Nur die gezogene Karte legen – oder passen.',
           409, 'drawn_card_only');
       }
       if (!mauIsLegal(st, card)) {
         return fail(st.pending_draw > 0
-          ? `Auf die 7 geht nur eine weitere 7 – sonst ${st.pending_draw} Karten ziehen und aussetzen.`
-          : 'Diese Karte passt nicht: Farbe oder Wert muss stimmen (Bube geht immer, außer auf Bube).',
+          ? `Auf 7 nur 7 – sonst ${st.pending_draw} Karten ziehen.`
+          : 'Karte passt nicht: Farbe oder Wert muss stimmen.',
           409, 'illegal_card');
       }
       let wish = null;
       if (parts.rank === 'bube') {
         wish = body.wish ?? body.wished_suit ?? body.suit;
         if (!MAU_MAU.suits.includes(wish)) {
-          return fail('Beim Buben bitte eine Wunschfarbe wählen (kreuz, pik, herz oder karo).',
+          return fail('Beim Buben Wunschfarbe wählen.',
             400, 'invalid_wish');
         }
       }
@@ -7200,9 +7202,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     }
     if (action === 'roll' || action === 'move') {
       return { error: gameError(409, 'animation_pending',
-        'Die Animation des vorigen Zugs läuft noch – '
-          + 'der nächste Zug startet erst danach. '
-          + 'Es wurde nichts geändert.',
+        'Animation läuft noch. Bitte kurz warten.',
         { ...ludoGoalDanceState(st), // 117: Tanz auch im Fehler
           ...ludoDeadlineView(st) }) }; // 112: retryable
     }
@@ -7292,7 +7292,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       if (!opts.system) ludoShiftDeadlineForRollAnimation(st, me.seat); // 110
       st.phase = 'move';
       st.message = (captureMoves.length
-        ? `🎲 ${st.dice} – ⚠️ Pflichtwurf! ${playerName(me)} muss werfen, sonst trifft der Blitz die eigene Figur`
+        ? `🎲 ${st.dice} – ⚠️ Pflichtwurf, ${playerName(me)}! Sonst Blitz`
         : `🎲 ${st.dice} – ${playerName(me)} wählt eine Figur`)
         + (rollSpruch ? ` „${rollSpruch.text}“` : ''); // Snapshot 111
       // Snapshot 88 (KI4): Kopie - die Antwort teilte sonst die
@@ -7483,7 +7483,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     // Extra-Wurf nur bei 6 (nicht fuer Schlagen/Ziel-Einlauf).
     const extra = st.dice === 6;
     const what = penalty
-      ? `⚡ Blitz! Pflichtwurf verpasst – eigene Figur von ${playerName(me)} geht zurück ins Haus. `
+      ? `⚡ Blitz! Figur von ${playerName(me)} geht ins Haus. `
       : captured.length ? '🍑💥 Arschtritt – Figur geschlagen! '
       : cameOut ? 'Figur rausgekommen. '
       : enteredGoal ? 'Figur im Ziel! '
@@ -8751,7 +8751,7 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     durationMs: ludoAnimationDuration('penalty') });
   st.last_move.animation = ludoStoredAnimation(animation); // 108
   ludoSetTurnDeadline(st);
-  st.message = `⚡ Blitz! Zeit um und Pflichtwurf verpasst – eigene Figur von ${playerName(me)} geht zurück ins Haus. ${playerName(st.players[st.turn])} ist am Zug`
+  st.message = `⚡ Blitz! Figur von ${playerName(me)} geht ins Haus. ${playerName(st.players[st.turn])} ist am Zug`
     + (spruch ? ` „${spruch.text}“` : ''); // Snapshot 111
   const copy = JSON.parse(JSON.stringify(st.last_move));
   return { ok: true, seat: me.seat, token: penalty.token,
@@ -9405,7 +9405,7 @@ export function validateGameVoiceAudio(audio) {
       'Die Datei ist keine gültige Sprachnachricht dieses Typs.');
   if (hasMetadata)
     return bad('voice_metadata',
-      'Diese Sprachnachricht enthält Metadaten und wurde nicht gesendet. Bitte in der App aufnehmen.');
+      'Sprachnachricht enthält Metadaten. Bitte in der App aufnehmen.');
   return { audio: { mime, data_base64: b64, byte_size: bin.length,
     duration_ms: durationMs } };
 }
@@ -9600,9 +9600,7 @@ function gvQueryError(url, allowed) {
   for (const key of url.searchParams.keys()) {
     if (!allowed.includes(key) || seen.has(key))
       return gvFail(400, 'invalid_query',
-        `Query-Parameter „${key.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}“ `
-        + 'wird hier nicht verwendet und nicht still ignoriert. '
-        + 'Es wurde nichts geändert.');
+        `Query-Parameter „${key.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}“ ist hier nicht erlaubt.`);
     seen.add(key);
   }
   return null;
@@ -9662,7 +9660,7 @@ const gvSenderFrom = `FROM game_voice_messages v
     ON m.room_id=v.room_id AND m.user_id=v.sender_id`;
 export async function handleGameVoice(request, env, path, options = {}) {
   const unavailable = () => gvFail(503, 'voice_unavailable',
-    'Sprachnachrichten im Spiel sind gerade nicht verfügbar. Es wurde nichts gesendet.');
+    'Sprachnachrichten im Spiel sind gerade nicht verfügbar.');
   try {
     if (!env || !env.DB || !request) return unavailable();
     const url = new URL(request.url);
@@ -9704,7 +9702,7 @@ export async function handleGameVoice(request, env, path, options = {}) {
       return gvFail(401, 'login_required', 'Bitte zuerst anmelden');
     if (!gvEligible(me, { strictBirthdate: !trusted }))
       return gvFail(403, 'account_not_eligible',
-        'Sprachnachrichten gehen nur mit bestätigtem, nicht gesperrtem Konto (18 bis 120 Jahre).');
+        'Nur mit bestätigtem Konto (18–120).');
     me = { ...me, id: gvPosInt(me.id) };
 
     // ----- DELETE eigene (auch ohne Mitgliedschaft/Raumende) -----
@@ -9900,12 +9898,12 @@ export async function handleGameVoice(request, env, path, options = {}) {
           body[f] !== undefined && body[f] !== null
           && String(body[f]).trim() !== ''))
       return gvFail(400, 'voice_text_unsupported',
-        'Text gehört in den Spiel-Textchat (bleibt erlaubt) – hier nur Sprachnachricht. Es wurde nichts gesendet.');
+        'Hier nur Sprachnachricht. Text in den Spiel-Chat.');
     if (['recipient_id', 'recipient_user_id', 'pinned', 'anonymous',
         'scheduled_at', 'price', 'price_coins'].some((f) =>
           body[f] !== undefined && body[f] !== null && body[f] !== false))
       return gvFail(400, 'voice_unsupported',
-        'Sprachnachrichten im Spiel gehen offen an den ganzen Raum – kein Flüstern/Anpinnen/Planen/Bezahlen. Es wurde nichts gesendet.');
+        'Sprachnachrichten gehen an den ganzen Raum.');
     // Snapshot 92 (KI4): Unbekannte Felder (sender_id, room_id
     // eines anderen Raums, id, created_at, ...) wurden still
     // ignoriert - ehrlich ablehnen, nichts senden. Erlaubt ist
@@ -9919,14 +9917,13 @@ export async function handleGameVoice(request, env, path, options = {}) {
       return gvFail(400, 'voice_unsupported_field',
         `Feld \u201e${voiceUnknown[0].replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}\u201c `
         + 'wird bei Sprachnachrichten nicht verwendet und nicht still '
-        + 'ignoriert. Es wurde nichts gesendet.');
+        + 'ignoriert.');
     if (body.audio !== undefined && body.audio !== null
         && (typeof body.audio !== 'object' || Array.isArray(body.audio)
           || Object.keys(body.audio).some((f) => !['audio_base64',
             'data_base64', 'mime', 'duration_ms'].includes(f))))
       return gvFail(400, 'voice_unsupported_field',
-        'audio darf nur audio_base64, mime und duration_ms enthalten. '
-        + 'Es wurde nichts gesendet.');
+        'audio: nur audio_base64, mime, duration_ms erlaubt.');
     if (access.status === 'ended')
       return gvFail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
     let clientMsgId = null;
@@ -9948,7 +9945,7 @@ export async function handleGameVoice(request, env, path, options = {}) {
     if (aliasConflict)
       return gvFail(400, 'voice_conflicting_fields',
         'Widersprüchliche Angaben zur Sprachnachricht – bitte nur eine '
-        + 'Angabe je Wert senden. Es wurde nichts gesendet.');
+        + 'Angabe je Wert senden.');
     const v = validateGameVoiceAudio({
       audio_base64: body.audio_base64 ?? body.data_base64
         ?? nested.audio_base64 ?? nested.data_base64,
@@ -9966,7 +9963,7 @@ export async function handleGameVoice(request, env, path, options = {}) {
       if (dup.audio_hash !== audioHash || dup.mime !== v.audio.mime
           || dup.duration_ms !== v.audio.duration_ms)
         return gvFail(409, 'client_msg_conflict',
-          'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+          'Schon mit anderem Inhalt gesendet. Bitte neu aufnehmen.');
       return gvJson({ ok: true, id: dup.id, duplicate: true,
         deleted: !!dup.deleted_at,
         voice_message: dup.deleted_at ? null : gvView(dup, me.id) });
@@ -10060,9 +10057,15 @@ export const GAME_ROOM_LEAVE = deepFreeze({
   spectator: 'member_removed',
   rooms_per_user: 1,
   stale_after_ms: 2 * 3600 * 1000, // 130 nur Nur-Host/ohne Mitglied; mit Gaesten 24h
+  ended_after_ms: 24 * 3600 * 1000, // 133 beendete Raeume weg
+  orphan_grace_ms: 15 * 60 * 1000, // 133 ohne Host-Mitglied (Erstell-Race)
+  duplicate_host: 'keep_newest_without_guests', // 133
   list: 'no_ended_or_stale_rooms',
 });
 export function gameRoomLeavePlan({ isHost, status, role } = {}) {
+  // 133: Schon beendet = nur Mitgliedschaft weg, Chat/Verlauf
+  // bleibt bis Cleanup (>24h) fuer die anderen lesbar.
+  if (status === 'ended') return 'member_removed';
   if (isHost === true) return 'room_ended_and_deleted';
   if (status === 'playing' && role === 'player') return 'bot_takes_seat';
   if (role === 'spectator') return 'member_removed';
@@ -10084,37 +10087,81 @@ async function grDeleteRoom(env, roomId) {
 }
 export async function cleanupStaleGameRooms(env, now = Date.now()) {
   if (!env?.DB) return { deleted: 0 };
-  const cutoff = new Date((Number.isFinite(now) ? now : Date.now())
+  const nowMs = Number.isFinite(now) ? now : Date.now();
+  const cutoff = new Date(nowMs
     - GAME_ROOM_LEAVE.stale_after_ms).toISOString();
-  let ids = [];
-  try {
-    // 130/KI6: >2h loeschte Raeume MIT Gaesten (Join/Chat
-    // aktualisieren updated_at nicht). Jetzt: >2h nur ohne
-    // Mitglieder/ohne Host-Mitglied/nur Host; mit anderen
-    // Menschen erst >24h ohne Raum-/State-Aktivitaet.
-    const dayCutoff130 = new Date((Number.isFinite(now) ? now : Date.now())
-      - 24 * 3600 * 1000).toISOString();
-    const { results } = await env.DB.prepare(
-      `SELECT r.id FROM game_rooms r
-        LEFT JOIN game_room_state st ON st.room_id=r.id
-        WHERE r.status IN ('waiting','playing')
-          AND ((replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
-                AND NOT EXISTS(SELECT 1 FROM game_room_members m
-                               WHERE m.room_id=r.id AND m.user_id<>r.host_id))
-               OR (replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
-                   AND replace(COALESCE(st.updated_at,r.created_at),' ','T') < ?))
-        ORDER BY r.id ASC LIMIT 100`).bind(cutoff, dayCutoff130, dayCutoff130).all();
-    ids = (results || []).map((r) => r.id).filter((id) => gvPosInt(id));
-  } catch (e) {
-    if (/no such table/i.test(String(e?.message || e))) return { deleted: 0 };
-    throw e;
-  }
-  for (const id of ids) await grDeleteRoom(env, id);
-  return { deleted: ids.length, room_ids: ids };
+  const dayCutoff = new Date(nowMs
+    - GAME_ROOM_LEAVE.ended_after_ms).toISOString();
+  const orphanCutoff = new Date(nowMs
+    - GAME_ROOM_LEAVE.orphan_grace_ms).toISOString();
+  const ids = new Set();
+  // Jede Abfrage einzeln tolerant: Alt-Schema ohne ended_at darf
+  // nicht den ganzen Cleanup (und damit die Liste) kippen.
+  const collect = async (sql, binds) => {
+    try {
+      const { results } = await env.DB.prepare(sql).bind(...binds).all();
+      for (const r of results || []) if (gvPosInt(r.id)) ids.add(r.id);
+    } catch (e) {
+      if (!/no such (table|column)/i.test(String(e?.message || e)))
+        throw e;
+    }
+  };
+  // 130/KI6: >2h nur ohne andere Menschen; mit Gaesten erst
+  // >24h ohne Raum-/State-Aktivitaet (aktive Spiele nie weg).
+  await collect(
+    `SELECT r.id FROM game_rooms r
+      LEFT JOIN game_room_state st ON st.room_id=r.id
+      WHERE r.status IN ('waiting','playing')
+        AND ((replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+              AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                             WHERE m.room_id=r.id AND m.user_id<>r.host_id))
+             OR (replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+                 AND replace(COALESCE(st.updated_at,r.created_at),' ','T') < ?))
+      ORDER BY r.id ASC LIMIT 200`, [cutoff, dayCutoff, dayCutoff]);
+  // 133: Beendete Raeume >24h endgueltig weg (Liste/DB keine Leichen).
+  await collect(
+    `SELECT id FROM game_rooms WHERE status='ended'
+      AND replace(COALESCE(ended_at,updated_at,created_at),' ','T') < ?
+      ORDER BY id ASC LIMIT 200`, [dayCutoff]);
+  // 133: Kein Host-Mitglied (Host weg ohne Beacon / gar keine
+  // Mitglieder) = Raum beendet. 15 Min. Gnade, damit die
+  // Erstell-Race (Raum vor Mitgliedschaft) nie geloescht wird;
+  // die Liste zeigt solche Raeume ohnehin nicht (Host-Filter).
+  await collect(
+    `SELECT r.id FROM game_rooms r
+      WHERE r.status IN ('waiting','playing')
+        AND replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+        AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                       WHERE m.room_id=r.id AND m.user_id=r.host_id)
+      ORDER BY r.id ASC LIMIT 200`, [orphanCutoff]);
+  // 133: Doppelraeume desselben Hosts: neuester bleibt, aeltere
+  // ohne andere Menschen weg. Mit Gaesten wird niemand gekickt
+  // (Liste dedupliziert Anzeige, Leave raeumt den Rest).
+  await collect(
+    `SELECT r.id FROM game_rooms r
+      WHERE r.status IN ('waiting','playing')
+        AND EXISTS(SELECT 1 FROM game_rooms n
+                   WHERE n.host_id=r.host_id AND n.id>r.id
+                     AND n.status IN ('waiting','playing'))
+        AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                       WHERE m.room_id=r.id AND m.user_id<>r.host_id)
+      ORDER BY r.id ASC LIMIT 200`, []);
+  const list = [...ids].slice(0, 200);
+  let deleted = 0;
+  for (const id of list) { await grDeleteRoom(env, id); deleted++; }
+  return { deleted, room_ids: list.slice(0, deleted) };
 }
 async function grLeaveOne(env, me, room, role) {
   const plan = gameRoomLeavePlan({
     isHost: room.host_id === me.id, status: room.status, role });
+  if (plan === 'member_removed' && room.status === 'ended') {
+    // 133: Beendeten Raum nicht loeschen (Chat fuer andere).
+    await env.DB.prepare(
+      'DELETE FROM game_room_members WHERE room_id=? AND user_id=?')
+      .bind(room.id, me.id).run();
+    return { room_id: room.id, plan, room_ended: true,
+      room_deleted: false, bot_took_seat: false, seat_free: true };
+  }
   if (plan === 'room_ended_and_deleted') {
     await grDeleteRoom(env, room.id);
     return { room_id: room.id, plan, room_ended: true,
@@ -10153,7 +10200,7 @@ async function grLeaveOne(env, me, room, role) {
         await env.DB.prepare(
           `INSERT INTO game_room_messages(room_id,user_id,kind,body)
            VALUES(?,NULL,'system',?)`)
-          .bind(room.id, `🤖 ${taken.bot_name} (KI) hat einen Platz übernommen – Spiel läuft weiter.`)
+          .bind(room.id, `🤖 ${taken.bot_name} (KI) übernimmt einen Platz.`)
           .run().catch(() => {});
       }
     }
@@ -10167,7 +10214,7 @@ async function grLeaveOne(env, me, room, role) {
     `SELECT (SELECT COUNT(*) FROM game_room_members WHERE room_id=?) AS members,
             host_id FROM game_rooms WHERE id=?`)
     .bind(room.id, room.id).first().catch(() => null);
-  if (left && !left.members) {
+  if (left && !left.members && room.status !== 'ended') {
     await grDeleteRoom(env, room.id);
     return { room_id: room.id, plan, room_ended: true,
       room_deleted: true, bot_took_seat: !!botSeat,
@@ -10179,7 +10226,7 @@ async function grLeaveOne(env, me, room, role) {
 }
 export async function handleGameRoomLeave(request, env, path, options = {}) {
   const unavailable = () => gvFail(503, 'room_leave_unavailable',
-    'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+    'Verlassen gerade nicht möglich. Bitte erneut versuchen.');
   try {
     if (!env?.DB || !request) return unavailable();
     const url = new URL(request.url);
@@ -10216,7 +10263,7 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
       if (!body || typeof body !== 'object' || Array.isArray(body)
           || Object.keys(body).some((k) => k !== 'reason'))
         return gvFail(400, 'room_leave_unsupported',
-          'Verlassen übergibt den Raum nicht und löscht keine fremden Nachrichten. Du bist noch im Raum.');
+          'Raum nicht übergeben. Du bist noch im Raum.');
       if (body.reason !== undefined && body.reason !== null) {
         if (!GAME_ROOM_LEAVE.triggers.includes(body.reason))
           return gvFail(400, 'invalid_leave_reason',
@@ -10232,7 +10279,7 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
       return gvFail(401, 'login_required', 'Bitte zuerst anmelden');
     if (!gvEligible(me, { strictBirthdate: !trusted }))
       return gvFail(403, 'account_not_eligible',
-        'Spiele gehen nur mit bestätigtem, nicht gesperrtem Konto (18 bis 120 Jahre).');
+        'Spiele nur mit bestätigtem Konto (18–120).');
     me = { ...me, id: gvPosInt(me.id) };
     const rl = await gvRateLimit(env, me.id, 'room_leave', 60, 60);
     if (rl) return rl;

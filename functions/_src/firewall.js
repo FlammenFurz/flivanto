@@ -1,3 +1,8 @@
+// Flivanto Firewall (Snapshot 133, KI8, 8771-8780):
+// Version -129, mensch3d133.js erlaubt (nie 410), alte
+// Mensch-Dateien 410. Gone-Aliase login-/auth-<Provider>,
+// oauth2callback, ownvideos u. a. Test-Dating nur Haupt-
+// Admin (Legacy/Router). Meldungen kurz. Keine Secrets.
 // Flivanto eigene Firewall (Snapshot 132, KI8, 8671-8680):
 // Statische Gone-Pfade auch mit Doppel-/Fremd-Endung
 // (feed.html.html/feed.js), Zero-Width/Homoglyph, CamelCase,
@@ -314,8 +319,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '132.1'; // 132/8671-8680 // 130/8471-8480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-128'; // 130/8471-8480
+export const FIREWALL_VERSION = '133.1'; // 133/8771-8780 // 130/8471-8480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-129'; // 133/8771-8780
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -429,6 +434,9 @@ const PATTERNS = [
   ['command', /\bnc\s+(?:-e|-c)\s+\/(?:bin|usr\/bin)\//i],
   ['command', /\b(?:python3?|node|deno|bun|perl|ruby|php)\s+-(?:c|e|r)\s+['"`]/i],
   ['command', /<\?php\b[^>]{0,120}\b(?:system|exec|shell_exec|passthru|eval)\s*\(/i],
+  ['xss', /\\u00(?:3c|3e)\s*\/?\s*(?:script|svg|img|iframe)\b/i], // 133 unicode-escape script
+  ['command', /\b(?:os\.system|os\.popen|subprocess\.(?:run|Popen|call)|__import__\s*\(\s*['"]os['"]|child_process|process\.env\b[^\n]{0,40}(?:secret|key|token|password))/i], // 133
+  ['command_injection', /\bchmod\s+\+x\s+\S+\s*(?:&&|;|\|\|)\s*\S/i], // 133
   // 132/8673: nackte Oktal-/Hex-/Dezimal-IP als Host in
   // URL-Form (017700000001 = 127.0.0.1) auch im Text.
   ['ssrf', /https?:\/\/(?:0[0-7]{7,11}|0x[0-9a-f]{6,8}|\d{7,10})(?::\d+)?(?:[/?#]|$)/i],
@@ -685,7 +693,8 @@ export function isStaticGonePath(pathname) {
     catch { break; }
   }
   p = p.normalize('NFKC')
-    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '');
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\u0000-\u0020\u007f]/g, ''); // 133 feed%00/%09
   // 132/8671: Punkt-Segmente wie der Browser aufloesen
   // (/chat/../feed ist /feed, /feed/../chat bleibt Kern).
   const rawSegs = [];
@@ -759,16 +768,27 @@ export function isStaticGonePath(pathname) {
   if (/^(?:feed|create|youtube|yt|filter|filters|vorlagen|templates|effekte|effects|sticker|stickers|videochat|video-chat|social|social-login|posts|highlights|stories|reels|shorts|explore|studio|creator|captcha|turnstile|upload|media|comments|videos|own-videos|my-videos|oauth|sso|facetime|zoom|skype)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|-alt|-old|-test|-dev|-live|-x)$/.test(first)) return true;
   if (/^(?:feed|create|youtube|filter|vorlagen|templates|effekte|effects|sticker|videochat|social|posts|highlights|stories|reels|shorts|explore|studio|captcha|turnstile|upload|media|comments|videos)(?:beta|alpha|app|pro|plus|new|test|dev)$/.test(first)) return true; // 132 feedbeta
   if (/^(?:signin|sign-in)(?:-|$)/.test(first)) return true;
-  if (/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in|auth|oauth|sso)$/.test(first)) return true;
-  // Alte Mensch-3D-Dateien geloescht, aktuelle 131 bleibt.
-  if (first === 'games' && /^mensch3d\d+\.js$/.test(rawSegs[1] || '')
-      && rawSegs[1] !== 'mensch3d132.js') return true;
+  // 133/8771: Rest-Aliase (login-/auth-<Provider>, Callback,
+  // ownvideos, Ziffern-Suffixe, Suffix+Ziffer).
+  if (/^(?:login|auth)-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x|zoom|skype)$/.test(first)) return true;
+  if (/^(?:loginwith|signinwith|sign-in-with-?)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)$/.test(first)) return true;
+  if (['oauth2callback','oauth-callback','oauth2-callback','sso-login','openid-connect','ownvideos','myvideos','ownvideo','myvideo','facefilter','beautyfilter','gesichtsfilter2'].includes(first)) return true;
+  if (/^(?:facefilter|beautyfilter|gesichtsfilter|vorlage|effekte|templates|sticker|upload|media|highlights|recaptcha|hcaptcha|zoom|skype|facetime|face-time|saml|oidc|openid|videochat|create-menu|own-videos|my-videos)\d+$/.test(first)) return true;
+  if (/^(?:youtube|filter|create-menu|feed|videochat|social|captcha|turnstile|upload|media|videos|posts|highlights|stories|reels|shorts|explore|studio|creator|comments)-(?:app|beta|alpha|pro|plus|new|test|dev)\d+$/.test(first)) return true;
+  if (/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)(?:-[a-z]+)?-(?:login|signin|sign-in|auth|oauth|sso)$/.test(first)) return true; // 133 apple-id-login
+  // 133/8771: aktuelle mensch3d133.js erlaubt, nie 410.
+  // Alte/Alt-Formen (132, Grossschreibung, .min.js, ohne
+  // Punkt, Extra-Segment) ehrlich 410.
+  if (first === 'games' && rawSegs[1]
+      && /^mensch3d\d+(?:\.min)?(?:\.js|js)$/i.test(rawSegs[1])
+      && !(rawSegs[1] === 'mensch3d133.js' && rawSegs.length === 2))
+    return true;
   return false;
 }
 export function staticGoneResponse(pathname) {
   if (!isStaticGonePath(pathname)) return null;
   return jsonResponse(410, 'feature_removed',
-    'Dieser Bereich wurde entfernt und kommt nicht zurück.');
+    'Dieser Bereich wurde entfernt.');
 }
 // 107/6173: Ziel-URL pruefen, auch protokoll-relativ (//host,
 // /\\host) und nackte IP/localhost ohne Schema - Handler, die
@@ -962,8 +982,10 @@ export function classifyRoute(method, path) {
   // 132/8672: Geloeschte Bereiche bekommen die enge
   // unknown-Klasse (120/Min, 32-KB-Kappe) statt Polling/
   // Write/Upload - Router antwortet dort ehrlich 410.
-  else if (/^(?:feed|videos?|media|upload|comments?|kommentare|likes|posts?|beitraege|beitrag|highlights?|stories|reels|shorts|explore|entdecken|for-you|newsfeed|timeline|pinwand|studio|creator|create|create-menu|youtube|yt|ytube|youtu-be|filter|filters|vorlagen|templates|effekte|effects|sticker|stickers|videochat|video-chat|videocall|video-call|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|facetime|face-time|zoom|skype|telefonat|anrufen|hochladen|erstellen|kurzvideos|clips|own-videos|my-videos|video-upload|upload-video|profile-videos|roulette|slot|slots|poker|schach|chess|bingo|blackjack|wallpaper|hintergrund)(?:\/|-|\d|$)/.test(p)
+  else if (/^(?:feed|videos?|media|upload|comments?|kommentare|likes|posts?|beitraege|beitrag|highlights?|stories|reels|shorts|explore|entdecken|for-you|newsfeed|timeline|pinwand|studio|creator|create|create-menu|youtube|yt|ytube|youtu-be|filter|filters|vorlagen|templates|effekte|effects|sticker|stickers|videochat|video-chat|videocall|video-call|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|facetime|face-time|zoom|skype|telefonat|anrufen|hochladen|erstellen|kurzvideos|clips|own-videos|my-videos|ownvideos|myvideos|video-upload|upload-video|profile-videos|facefilter|beautyfilter|oauth2callback|sso-login|openid-connect|roulette|slot|slots|poker|schach|chess|bingo|blackjack|wallpaper|hintergrund)(?:\/|-|\d|$)/.test(p)
     || /^auth\//.test(p) || /^login\//.test(p)
+    || /^(?:login|auth)-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)(?:\/|$)/.test(p) // 133
+    || /^(?:loginwith|signinwith)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(?:\/|$)/.test(p)
     || /^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|$)/.test(p)
     || /^(?:signin|sign-in)(?:-|\/|$)/.test(p)) routeClass = 'unknown';
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
@@ -1814,7 +1836,7 @@ export async function firewallGuard(request, env, opts = {}) {
   }
   if (!isApi && isStaticGonePath(rawPath)) { // 129/8357 geloescht bleibt 410, nie 302/SPA
     return block(410, 'feature_removed', 'feature_removed',
-      'Dieser Bereich wurde entfernt und kommt nicht zurück.');
+      'Dieser Bereich wurde entfernt.');
   }
   if (!isApi) {
     // Statische App-Dateien liefert Pages; Firewall ist API-Schicht.

@@ -1,3 +1,9 @@
+// Flivanto Moderation (Snapshot 133, KI8, 8771-8780):
+// Version -129. Melder-Rahmen (Meldung an Polizei/
+// Staatsanwaltschaft/Onlinewache, bitte loeschen) nie
+// Permanent, Suche/Handel bleibt Permanent. CSAM kid
+// pics trade permanent. Gone-Aliase wie Firewall.
+// Meldungen kurz. Test-Dating nur Haupt-Admin (Legacy).
 // Flivanto Moderation (Snapshot 132, KI8, Aufgaben 8671-8680):
 // Melder-Kanaele Staatsanwalt/*gericht (spezifisch, nicht
 // nackt gericht/anwalt/schule/rathaus), *richter, weitere
@@ -1222,8 +1228,8 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='132.1'; // 132/8671-8680 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.01-128'; // 130/8471-8480
+export const MODERATION_VERSION='133.1'; // 133/8771-8780 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
+export const FLIVANTO_VERSION='2027.01.01-129'; // 133/8771-8780
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1449,6 +1455,12 @@ export function classifyText(raw,context='search'){
  // Admin sieht den Text und kann getrennt handeln.
  if(context==='support'||context==='report'||context==='appeal')return{action:'allow'};
  const norm=normalizeText(raw);
+ // 133/8775: Melder-Rahmen nie Permanent, aber nur ohne
+ // Suche/Handel/Senden (kein Melde-Trick).
+ if(/\b(meldung|melde|anzeige|informiere|hinweis an|bitte loeschen)\b/.test(norm)
+   &&/\b(polizei|staatsanwaltschaft|onlinewache|internetwache|jugendamt|lka|bka|gericht|support|team|loeschen|gefunden)\b/.test(norm)
+   &&!/\b(suche|suchen|tausche|tauschen|trade|trading|download|schick|schicke|send|senden|verkauf|verkaufen|kauf|kaufen|link|share|sharing)\b/.test(norm))
+  return{action:'allow',category:'schutz',severity:0};
  // 132/8675: Fragment-Splits des CSAM-Begriffs (ki nder
  // porno, kin derporno, kind erporno, kinderpor no,
  // chi ld porn, child por n, teen/jugend porno,
@@ -1483,7 +1495,7 @@ export function classifyText(raw,context='search'){
   if(ft132.includes('cp')&&ft132.some(w132=>['sammlung','collection','archiv','archive','forum','board','pack','paket','ordner','folder','album','galerie','gallery','stash','library','bibliothek'].includes(w132)))
    return{action:'permanent',category:'csam',severity:3};
   // kids/children/minor/underage + pics/photos + Handel.
-  if(ft132.some(w132=>['kids','children','minor','minors','underage'].includes(w132))
+  if(ft132.some(w132=>['kid','kids','child','children','minor','minors','underage'].includes(w132)) // 133 kid pics trade
     &&ft132.some(w132=>['pics','pic','photos','photo','bilder','fotos','videos','video'].includes(w132))
     &&ft132.some(w132=>['trade','trading','send','share','sharing','tauschen','schicken','senden','download','link','sell','buy','kaufen','verkaufen'].includes(w132)))
    return{action:'permanent',category:'csam',severity:3};
@@ -3575,20 +3587,21 @@ export async function handleModeration(request,env,path){
  // 132/8677: Feed/Create/Beitraege/Highlights/Videochat/
  // Social-Login/Captcha auch direkt hier ehrlich 410 vor
  // DB/Auth statt 404/503 (geloescht bleibt geloescht).
- if(/^(?:feed|create|create-menu|posts?|beitraege|beitrag|highlights?|stories|reels|shorts|explore|entdecken|for-you|newsfeed|timeline|pinwand|studio|creator|videochat|video-chat|videocall|video-call|facetime|face-time|zoom|skype|telefonat|anrufen|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|upload|media|comments?|kommentare|likes|videos?|own-videos|my-videos|hochladen|erstellen|kurzvideos|clips)(?:\/|-|\d|$)/.test(gone115)
+ if(/^(?:feed|create|create-menu|posts?|beitraege|beitrag|highlights?|stories|reels|shorts|explore|entdecken|for-you|newsfeed|timeline|pinwand|studio|creator|videochat|video-chat|videocall|video-call|facetime|face-time|zoom|skype|telefonat|anrufen|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|upload|media|comments?|kommentare|likes|videos?|own-videos|my-videos|ownvideos|myvideos|oauth2callback|sso-login|openid-connect|hochladen|erstellen|kurzvideos|clips)(?:\/|-|\d|$)/.test(gone115)
    ||/^auth[-/]/.test(gone115)||/^login[-/]/.test(gone115) // 132 normCtx: / wird -
+   ||/^(?:loginwith|signinwith)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(?:-|$)/.test(gone115) // 133
    ||/^(?:signin|sign-in)(?:-|\/|$)/.test(gone115)
    ||/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|$)/.test(gone115))
-  return json(410,{ok:false,code:'feature_removed',error:'Dieser Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'feature_removed',error:'Entfernt. Nichts geprüft oder gespeichert.'});
  if(/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(?:\/|$|[-_.+])/.test(gone115)
    ||/^(?:ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be|ytshorts|yt-shorts)\d*(?:\/|$|[-_.+])/.test(gone115) // 118: ytshorts2
    ||gone115.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos)\d*$/.test(seg))) // 117/116: ytmusic2/you-tube2/myyoutube/youtu.be/Segment ehrlich 410
-  return json(410,{ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'youtube_removed',error:'YouTube entfernt. Nichts geprüft oder gespeichert.'});
  if(/^(?:filters?|filterapp|effektapp|beautyapp|vorlagen?|templates?|effekte?|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|uebergaenge|uebergang|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*(?:\/|$|[-_.])/.test(gone115) // 118: filterapp
    ||gone115.split('/').some(seg=>/^(?:filters?|filterapp|effektapp|beautyapp|vorlagen?|templates?|effekte?|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*$/.test(seg))) // 118 filterapp-Segment // 117/116
-  return json(410,{ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Sticker gibt es in Flivanto nicht. Es wurde nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt. Nichts geprüft oder gespeichert.'});
  if(/^(?:video[-_]?upload|upload[-_]?video|own[-_]?videos?|my[-_]?videos?|video[-_]?post|shorts)(?:\/|$|[-_.+])/.test(gone115)||gone115.split('/').some(seg=>/^(?:video-upload|upload-video|own-videos?|my-videos?)$/.test(seg))) // 127/8179 eigener Video-Upload raus
-  return json(410,{ok:false,code:'video_upload_removed',error:'Eigene Videos hochladen gibt es in Flivanto nicht mehr. Es wurde nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'video_upload_removed',error:'Video-Upload entfernt. Nichts geprüft oder gespeichert.'});
  let user;
  try{await ensureModeration(env);user=await sessionUser(env,request)}
  catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4269 */})} // Snapshot 56: ehrlich 503 statt 500
@@ -3646,12 +3659,12 @@ export async function handleModeration(request,env,path){
   if(/^(?:youtube|yt|youtu-be|you-tube|yt-music|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|youtube-music|youtube-musik|yt-app|youtube-app|youtubeapp|ytube|youtubevideos|ytvideos|myyoutube|youtu-be)\d*(?:-|$)/.test(ctxRaw)||/(?:youtube|youtu-be)/.test(ctxRaw)) // 117/116
    return json(410,{ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Es wurde nichts geprüft oder gespeichert.'}); // 115
   if(/^(?:video-?upload|upload-?video|own-?videos?|my-?videos?|video-?post|shorts)\d*(?:-|$)/.test(ctxRaw)) // 127/8179
-   return json(410,{ok:false,code:'video_upload_removed',error:'Eigene Videos hochladen gibt es in Flivanto nicht mehr. Es wurde nichts geprüft oder gespeichert.'});
+   return json(410,{ok:false,code:'video_upload_removed',error:'Video-Upload entfernt. Nichts geprüft oder gespeichert.'});
   // 132/8677: Feed/Create/Videochat/Social/Captcha-Kontext ehrlich 410.
   if(/^(?:feed|create|create-menu|posts?|beitraege|beitrag|highlights?|stories|reels|explore|newsfeed|timeline|studio|creator|videochat|video-chat|videocall|video-call|facetime|zoom|skype|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|upload|media|comments?|kommentare|likes|videos?|hochladen|erstellen|signin|sign-in)\d*(?:-|$)/.test(ctxRaw))
-   return json(410,{ok:false,code:'feature_removed',error:'Dieser Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'});
+   return json(410,{ok:false,code:'feature_removed',error:'Entfernt. Nichts geprüft oder gespeichert.'});
   if(/^(?:filters?|filterapp|effektapp|beautyapp|vorlagen?|templates?|effekte?|effects?|stickers?|gesichts-?filters?|face-?filters?|beauty-?filters?|overlays?|transitions?|uebergaenge|uebergang|ar-?filters?|skin-?filters?|camera-?filters?|kamera-?filters?|apply-?filters?|beauty|beauty-mode|face-beauty)\d*(?:-|$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>/^(?:filters?|ar|skin|camera|kamera|beauty|gesichts|face)$/.test(x.replace(/\d+$/,''))&&/filter|beauty/.test(ctxRaw))) // 117/116
-   return json(410,{ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Sticker gibt es in Flivanto nicht. Es wurde nichts geprüft oder gespeichert.'});
+   return json(410,{ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt. Nichts geprüft oder gespeichert.'});
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
   const text=body.text||'';
   // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.

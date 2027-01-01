@@ -1,4 +1,10 @@
-// Snapshot 126 TEXT+DATING (Hats Hilfe-Chat/Dating leer),
+// Snapshot 133 (KI6, 8751-8760), Version 2027.01.01-129: Raum
+// genau 1 Ersteller-Mitglied echt geheilt (falsche creator-Rollen
+// demotet, Ersteller promoviert/eingetragen), Doppel-Allgemein mit
+// ALLEN Kindern geloescht (Banns/Einladungen/Anfragen/Reports/
+// Bilder blockierten sonst FK + Unique-Index), Name 'Allgemein'
+// reserviert (kein zweiter/gefakter Allgemein-Raum), Nutzerttexte
+// kurz. Regeln sonst wie Snapshot 126 TEXT+DATING,
 // Snapshot 129 / KI7 (8361-8370): Pagination ehrlich mit
 // next_before_id/next_offset + limit auch Match-Voice,
 // Raum genau 1 Ersteller-Mitglied (Allgemein-Uebergabe
@@ -487,6 +493,11 @@ const MAX_BODY_BYTES = 16384;
 const MAX_IMAGE_BYTES = 262144;
 const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 const ROOM_NAME_MIN = 3, ROOM_NAME_MAX = 60;
+// 133: 'Allgemein' ist der eine offizielle Raum - kein Nutzerraum/
+// keine Gruppe mit dem Namen (Doppel/Fake, Unique-Index-Konflikt).
+const isReservedRoomName133 = (name) => typeof name === 'string'
+  && name.normalize('NFKC').replace(/[\u200b-\u200d\ufeff\s]+/g, '')
+    .toLowerCase() === 'allgemein';
 const ROOM_DESC_MAX = 200;
 const MAX_MEMBERS_CAP = 200, MAX_MEMBERS_MIN = 2;
 const REPORT_REASONS = ['spam', 'harassment', 'fake_profile', 'underage_suspected', 'sexual_content', 'scam', 'other'];
@@ -977,7 +988,7 @@ async function requireAdult(request, env) {
     } catch (e) { /* Ablehnung bleibt bestehen */ }
     return {
       error: json(
-        { ok: false, code: 'age_not_eligible', error: 'Flivanto ist nur für Personen von 18 bis 120 Jahren. Mit diesem Konto ist keine Anmeldung möglich.' },
+        { ok: false, code: 'age_not_eligible', error: 'Nur für 18 bis 120 Jahre.' },
         403, { 'set-cookie': sessionClearCookie(new URL(request.url)) }),
     };
   }
@@ -1609,7 +1620,7 @@ export function validateImage(img) {
     return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
   if (real.hasMetadata)
     return { error: fail(400, 'image_metadata',
-      'Dieses Bild enthält Standort-/Kamera-Metadaten (EXIF) und wurde nicht gesendet. Bitte lade es über die App hoch – dort wird es ohne Metadaten verkleinert.') };
+      'Bild enthält Metadaten. Bitte über die App hochladen.') };
   if (real.width !== width || real.height !== height ||
       real.width > 4096 || real.height > 4096 ||
       real.width * real.height > 16777216)
@@ -1846,30 +1857,81 @@ async function healChatRoomTables(env, state) {
   // Aeltesten oeffentlichen Allgemein behalten, Duplikate mit
   // Kindern loeschen; Creator-Rolle nur noch creator_id
   // (Allgemein-Uebergabe liess 2 creator-Mitglieder stehen).
+  // 133: Alle Kinder der Doppel-Allgemein-Raeume loeschen -
+  // Banns/Einladungen/Anfragen/Reports/Bilder fehlten und
+  // blockierten per FK das Loeschen + den Unique-Index unten
+  // (Doppelraum blieb, Heilung meldete fuer immer offen).
+  // Voice-Reports bleiben als Beweis (room_id=NULL wie Schema).
   await runDdlBatch(env, [
-    `DELETE FROM chat_room_messages WHERE room_id IN
-       (SELECT id FROM chat_rooms WHERE name='Allgemein'
-          AND visibility='public'
-          AND id<>(SELECT MIN(id) FROM chat_rooms
-                    WHERE name='Allgemein' AND visibility='public'))`,
-    `DELETE FROM chatroom_voice_messages WHERE room_id IN
-       (SELECT id FROM chat_rooms WHERE name='Allgemein'
-          AND visibility='public'
-          AND id<>(SELECT MIN(id) FROM chat_rooms
-                    WHERE name='Allgemein' AND visibility='public'))`,
-    `DELETE FROM chat_room_members WHERE room_id IN
-       (SELECT id FROM chat_rooms WHERE name='Allgemein'
-          AND visibility='public'
-          AND id<>(SELECT MIN(id) FROM chat_rooms
-                    WHERE name='Allgemein' AND visibility='public'))`,
-    `DELETE FROM chat_rooms WHERE name='Allgemein'
-       AND visibility='public'
-       AND id<>(SELECT MIN(id) FROM chat_rooms
-                  WHERE name='Allgemein' AND visibility='public')`,
+    `DELETE FROM chat_room_message_images WHERE message_id IN
+       (SELECT id FROM chat_room_messages WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public')))`,
+    `DELETE FROM chat_room_reports WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `DELETE FROM chat_room_bans WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `DELETE FROM chat_room_invites WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `DELETE FROM chat_room_join_requests WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `UPDATE voice_reports SET room_id=NULL WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `DELETE FROM chat_room_messages WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `DELETE FROM chatroom_voice_messages WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `DELETE FROM chat_room_members WHERE room_id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    `DELETE FROM chat_rooms WHERE id IN (SELECT id FROM chat_rooms WHERE name='Allgemein'
+                    AND visibility='public'
+                    AND id<>(SELECT MIN(id) FROM chat_rooms
+                              WHERE name='Allgemein'
+                                AND visibility='public'))`,
+    // 133: Genau 1 Ersteller-Mitglied je Raum: falsche creator-
+    // Rollen demotieren, echten Ersteller promovieren (Alt-Rolle
+    // member/moderator/pending) und fehlende Mitgliedschaft
+    // eintragen (nur wenn der Ersteller noch existiert).
     `UPDATE chat_room_members SET role='member'
       WHERE role='creator' AND EXISTS(
         SELECT 1 FROM chat_rooms r WHERE r.id=chat_room_members.room_id
           AND r.creator_id<>chat_room_members.user_id)`,
+    `UPDATE chat_room_members SET role='creator'
+      WHERE role<>'creator' AND EXISTS(
+        SELECT 1 FROM chat_rooms r WHERE r.id=chat_room_members.room_id
+          AND r.creator_id=chat_room_members.user_id)`,
+    `INSERT INTO chat_room_members (room_id,user_id,role)
+       SELECT r.id,r.creator_id,'creator' FROM chat_rooms r
+         JOIN users u ON u.id=r.creator_id
+        WHERE NOT EXISTS(SELECT 1 FROM chat_room_members m
+                         WHERE m.room_id=r.id
+                           AND m.user_id=r.creator_id)`,
   ]).catch(()=>{});
   await runDdlBatch(env, [
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_voice_client
@@ -3197,7 +3259,7 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
       'Die Datei ist keine gültige Sprachnachricht dieses Typs.') };
   if (hasMetadata)
     return { error: fail(400, 'voice_metadata',
-      'Diese Sprachnachricht enthält Metadaten und wurde nicht gesendet. Bitte in der App aufnehmen.') };
+      'Sprachnachricht enthält Metadaten. Bitte in der App aufnehmen.') };
   if (!durationOk(actualMs))
     return { error: fail(400, 'invalid_voice_duration',
       'Die Dauer der Sprachnachricht passt nicht zur Aufnahme. Bitte erneut aufnehmen.') };
@@ -3393,16 +3455,16 @@ function textBodyOf(body, max) {
     .map(f => body ? body[f] : undefined)
     .filter(v => v !== undefined && v !== null && v !== '');
   if (!vals.length) return { error: fail(400, 'invalid_text',
-    'Bitte eine Nachricht schreiben. Es wurde nichts gesendet.') };
+    'Bitte eine Nachricht schreiben.') };
   if (vals.some(v => typeof v !== 'string') ||
       new Set(vals.map(v => v.trim())).size > 1)
     return { error: fail(400, 'invalid_text',
-      'Widersprüchliche Nachricht. Es wurde nichts gesendet.') };
+      'Widersprüchliche Nachricht.') };
   const raw = rawClean(vals[0]);
   if (!raw) return { error: fail(400, 'invalid_text',
-    'Bitte eine Nachricht schreiben. Es wurde nichts gesendet.') };
+    'Bitte eine Nachricht schreiben.') };
   if (textLen(raw) > max) return { error: fail(400, 'text_too_long',
-    `Nachricht zu lang: maximal ${max} Zeichen. Es wurde nichts gesendet.`) };
+    `Nachricht zu lang: maximal ${max} Zeichen.`) };
   return { text: redactCoordinatesText(raw), raw };
 }
 function textClientId(body) {
@@ -3410,14 +3472,14 @@ function textClientId(body) {
   if (v === undefined || v === null || v === '') return { id: null };
   if (typeof v !== 'string' || !/^[A-Za-z0-9._:-]{1,64}$/.test(v))
     return { error: fail(400, 'invalid_client_msg_id',
-      'Ungültige client_msg_id. Es wurde nichts gesendet.') };
+      'Ungültige client_msg_id.') };
   return { id: v };
 }
 function textOptionViolation(body, allowed) {
   // Bild/Sticker/Standort/Ablauf etc. nie still ignorieren.
   return unknownOption(body, allowed)
     ? fail(400, 'text_option_unsupported',
-        'Diese Option gibt es bei Textnachrichten nicht (nur Text oder Sprachnachricht). Es wurde nichts gesendet.')
+        'Diese Option gibt es bei Textnachrichten nicht (nur Text oder Sprachnachricht).')
     : null;
 }
 const textView = (r, meId, extra = {}) => ({
@@ -3472,7 +3534,7 @@ const unknownOption = (body, allowed) => Object.keys(body).some(k =>
   !allowed.includes(k) && body[k] !== undefined && body[k] !== null &&
   body[k] !== false && body[k] !== '');
 const optionUnsupported = (what = 'Diese Option gibt es hier nicht.') =>
-  fail(400, 'option_unsupported', what + ' Es wurde nichts geändert.');
+  fail(400, 'option_unsupported', what + '');
 async function emptyBodyViolation(request) {
   const { body, error } = await readBody(request);
   if (error) return error;
@@ -3499,15 +3561,15 @@ function voiceOnlyViolation(body, opts = {}) {
         'match_id', 'room_id'].filter(f => present(body, f) &&
           !opts.targets.includes(f));
       if (stray.length) return fail(400, 'voice_option_unsupported',
-        'Diese Ziel-Angabe passt hier nicht. Es wurde nichts gesendet.');
+        'Diese Ziel-Angabe passt hier nicht.');
       const vals = [...new Set(opts.targets.filter(f => present(body, f))
         .map(f => String(body[f])))];
       if (vals.length > 1) return fail(400, 'voice_target_conflict',
-        'Widersprüchliche Ziel-Angaben. Es wurde nichts gesendet.');
+        'Widersprüchliche Ziel-Angaben.');
       if (opts.roomId !== undefined && present(body, 'room_id') &&
           posInt(body.room_id) !== opts.roomId)
         return fail(400, 'voice_target_conflict',
-          'Raum-Angabe passt nicht zum Raum. Es wurde nichts gesendet.');
+          'Raum-Angabe passt nicht zum Raum.');
     }
     const pairs = [['mime', 'mime'], ['duration_ms', 'duration_ms'],
       ['client_msg_id', 'client_msg_id']];
@@ -3516,14 +3578,14 @@ function voiceOnlyViolation(body, opts = {}) {
           String(body[bf]).toLowerCase() !==
             String(nested0[nf]).toLowerCase())
         return fail(400, 'voice_field_conflict',
-          'Widersprüchliche Angaben zur Sprachnachricht. Es wurde nichts gesendet.');
+          'Widersprüchliche Angaben zur Sprachnachricht.');
     const flatData = present(body, 'audio_base64') ? body.audio_base64 : null;
     const nestData = [nested0.data_base64, nested0.audio_base64]
       .filter(v => v !== undefined && v !== null && v !== '');
     if (new Set(nestData).size > 1 ||
         (flatData !== null && nestData.some(v => v !== flatData)))
       return fail(400, 'voice_field_conflict',
-        'Widersprüchliche Angaben zur Sprachnachricht. Es wurde nichts gesendet.');
+        'Widersprüchliche Angaben zur Sprachnachricht.');
   }
   const nested = body.audio && typeof body.audio === 'object' &&
     !Array.isArray(body.audio) ? body.audio : {};
@@ -3551,7 +3613,7 @@ function voiceOnlyViolation(body, opts = {}) {
       (body.image !== undefined && body.image !== null) ||
       (nested.image !== undefined && nested.image !== null))
     return fail(400, 'unsupported_content',
-      'Text bitte als eigene Nachricht im Chat senden, Bild geht hier nicht. Es wurde nichts gesendet.');
+      'Text bitte als eigene Nachricht im Chat senden, Bild geht hier nicht.');
   // 91/4566: kind/type='text'/'image'..., Sticker/GIF/Datei/
   // Anhang und Standortfelder wurden still ignoriert und die
   // Voice trotzdem als Erfolg gemeldet. Ehrlich ablehnen;
@@ -3565,7 +3627,7 @@ function voiceOnlyViolation(body, opts = {}) {
     .filter(v => v !== undefined && v !== null && v !== '');
   if (kindVals.some(v => String(v).trim().toLowerCase() !== 'voice'))
     return fail(400, 'unsupported_content',
-      'Text bitte als eigene Nachricht im Chat senden, Bild geht hier nicht. Es wurde nichts gesendet.');
+      'Text bitte als eigene Nachricht im Chat senden, Bild geht hier nicht.');
   if (['sticker', 'sticker_id', 'stickerId', 'gif', 'gif_url', 'gifUrl',
        'file', 'file_url', 'fileUrl', 'attachment', 'attachments',
        'video', 'video_url', 'videoUrl', 'photo', 'photo_url',
@@ -3579,7 +3641,7 @@ function voiceOnlyViolation(body, opts = {}) {
                    (nested[f] !== undefined && nested[f] !== null &&
                     nested[f] !== false && nested[f] !== '')))
     return fail(400, 'unsupported_content',
-      'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.');
+      'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden.');
   if (['expires_at', 'expiresAt', 'expire_at', 'delete_after',
        'deleteAfter', 'delete_after_read', 'deleteAfterRead',
        'ttl_seconds', 'ttlSeconds', 'self_destruct', 'selfDestruct',
@@ -3588,7 +3650,7 @@ function voiceOnlyViolation(body, opts = {}) {
        'mark_unread', 'markUnread'].some(f =>
          body[f] !== undefined && body[f] !== null && body[f] !== false))
     return fail(400, 'voice_option_unsupported',
-      'Diese Option gibt es bei Sprachnachrichten nicht. Es wurde nichts gesendet.');
+      'Diese Option gibt es bei Sprachnachrichten nicht.');
   // 95/4972: Allowlist statt endloser Blocklist - unbekannte
   // Felder (Waveform/Filter/Effekt/...) nie still ignorieren
   // und Erfolg melden. Leer/null/false bleibt harmlos.
@@ -3604,7 +3666,7 @@ function voiceOnlyViolation(body, opts = {}) {
     v !== false && v !== '');
   if (unknown(body, allowedBody) || unknown(nested, allowedNested))
     return fail(400, 'voice_option_unsupported',
-      'Diese Option gibt es bei Sprachnachrichten nicht. Es wurde nichts gesendet.');
+      'Diese Option gibt es bei Sprachnachrichten nicht.');
   return null;
 }
 
@@ -3650,7 +3712,7 @@ async function auditVoiceReport(env, reportId, actorId, action, oldS, newS) {
   }
 }
 const voiceAuditUnavailable = () => fail(503, 'voice_audit_unavailable',
-  'Meldung gerade nicht möglich. Es wurde nichts geändert. Bitte gleich noch einmal versuchen.',
+  'Meldung gerade nicht möglich. Bitte erneut versuchen.',
   { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
 // Kern fuer alle Voice-Meldungen (Raum/Dating/Freunde inkl.
 // Raum-Report mit voice_id). target bereits berechtigt geprueft.
@@ -3673,7 +3735,7 @@ async function reportVoiceCore(env, me, target, reason, details, wantBlock) {
     // 93/4779: kein Fake-Erfolg ohne echte Meldung (z. B. Insert
     // per Constraint ignoriert, aber keine offene Meldung da).
     if (!dup) return fail(503, 'report_unavailable',
-      'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.',
+      'Meldung gerade nicht möglich. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     reportId = dup.id;
     centralReportId = dup.central_report_id || null;
@@ -3751,12 +3813,12 @@ async function reportVoice(env, me, request, target) {
   if (blockFields.some(f => body[f] === true) &&
       blockFields.some(f => body[f] === false))
     return fail(400, 'invalid_block',
-      'Widersprüchliche Block-Angaben. Es wurde nichts gemeldet.');
+      'Widersprüchliche Block-Angaben.');
   if (Object.keys(body).some(k => !['reason', 'details',
       ...blockFields].includes(k) && body[k] !== undefined &&
       body[k] !== null && body[k] !== false && body[k] !== ''))
     return fail(400, 'report_option_unsupported',
-      'Diese Option gibt es beim Melden nicht. Es wurde nichts gemeldet.');
+      'Diese Option gibt es beim Melden nicht.');
   const details = detailsRaw ? [...redactCoordinatesText(detailsRaw)].slice(0, 500).join('') : null; // 97/5175 Redaktion kann verlaengern
   return reportVoiceCore(env, me, target, reason, details,
     blockFields.some(f => body[f] === true));
@@ -3771,7 +3833,7 @@ async function blockVoiceSender(env, me, request, senderId) {
   if (blockFields.some(f => body[f] === false) ||
       unknownOption(body, blockFields))
     return fail(400, 'block_option_unsupported',
-      'Blockieren gilt dauerhaft und komplett, bis du es aufhebst. Es wurde niemand blockiert.');
+      'Blockieren gilt, bis du es aufhebst.');
   const rl = await rateLimit(env, me.id, 'block', 20, 60);
   if (rl) return rl;
   const inserted = await blockUser(env, me.id, senderId);
@@ -3824,7 +3886,7 @@ async function handleChatRoomsInner(request, env, path) {
   // statt 404 (Router ist erste Schicht, Handler gleich).
   if (/^(youtube|you-tube|yt|filter|filters|vorlagen|templates|effects|effekte|videos?|feed|create|videochat|video-chat|videocall|social|oauth|oauth2|sso|upload|studio|shorts|reels|stories|explore|nearby-(users?|people|persons?|profiles?|members?)|(users?|people|profiles?)-nearby|in-der-naehe|umkreis|suchradius|radius|gps|standort|location|koordinaten)\d*$/.test(seg[0] || ''))
     return fail(410, 'feature_removed',
-      'Diese Funktion wurde komplett entfernt. Im Chat gehen Text und Sprachnachricht. Es wurde nichts gesendet oder gespeichert.');
+      'Entfernt. Im Chat gehen Text und Sprachnachricht.');
 
   const TEXT_SEGS = ['text', 'message', 'messages', 'comment',
     'comments', 'image', 'images', 'sticker', 'gif', 'location',
@@ -3857,7 +3919,7 @@ async function handleChatRoomsInner(request, env, path) {
   // fuer Inhalte, die es hier wirklich nicht gibt (Bild/
   // Sticker/Standort in Text-/Voice-Endpunkten).
   const voiceOnlyErr = () => fail(400, 'unsupported_content',
-    'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.');
+    'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden.');
   // Kanonische Text-Routen (126): Einzel/Match/Raum echt.
   const canonicalText126 =
     (['friend-text', 'match-text'].includes(seg[0]) &&
@@ -3894,7 +3956,7 @@ async function handleChatRoomsInner(request, env, path) {
         && (method === 'GET'
           || (method === 'DELETE' && seg.length === 3 && posInt(seg[2])))))
     return voiceOnlyErr();
-  if (!env || !env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.',
+  if (!env || !env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte erneut versuchen.',
     { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 88/4269 + 109/6367
   if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
     // 96/5071: Text per PUT/PATCH ehrlich voice_only statt 405.
@@ -3902,7 +3964,7 @@ async function handleChatRoomsInner(request, env, path) {
         (isTextRoute || ['friend-voice', 'match-voice', 'voice']
           .includes(seg[0])))
       return fail(405, 'method_not_allowed',
-        'Text senden geht per POST im Chat. Es wurde nichts gesendet.');
+        'Text senden geht per POST im Chat.');
     return fail(405, 'method_not_allowed', 'Methode nicht erlaubt.');
   }
   if (method !== 'GET' && !csrfOk(request, env))
@@ -3921,7 +3983,7 @@ async function handleChatRoomsInner(request, env, path) {
     catch (e2) { auth = null; }
     if (auth && auth.error) return auth.error;
     console.error('chat-rooms db', e && e.message);
-    return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.',
+    return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 88/4269 + 109/6367
   }
   if (auth.error) return auth.error;
@@ -3976,7 +4038,7 @@ async function handleChatRoomsInner(request, env, path) {
             'media_type'].includes(nk) &&
            String(url.searchParams.get(k)).toLowerCase() !== 'voice'))
         return fail(400, 'unsupported_content',
-          'Text bitte im Chat als Nachricht senden, nicht als Zusatz zur Sprachnachricht. Es wurde nichts gesendet.');
+          'Text bitte im Chat als Nachricht senden, nicht als Zusatz zur Sprachnachricht.');
     }
   }
   // 97/5171: Query-Optionen an Mutationen nie still ignorieren
@@ -4002,7 +4064,7 @@ async function handleChatRoomsInner(request, env, path) {
       });
       return textKey ? voiceOnlyErr()
         : fail(400, 'query_option_unsupported',
-            'Diese Option gibt es hier nicht. Es wurde nichts geändert.');
+            'Diese Option gibt es hier nicht.');
     }
   }
 
@@ -4014,7 +4076,7 @@ async function handleChatRoomsInner(request, env, path) {
       || (seg[0] === 'whatsapp'
         && ['support', 'bug', 'bug-reports'].includes(seg[1])))
     return fail(404, 'support_not_chat',
-      'Support/Bug-Reports laufen nicht im Chat. Bitte /api/support/bug-reports verwenden. Es wurde nichts gesendet.');
+      'Support/Bug-Reports laufen nicht im Chat. Bitte /api/support/bug-reports verwenden.');
   // 126/8066: Anruf nur Dating-Match (app.js matches/:id/
   // call/*), Gruppe/Einzel/Bot nie - ehrlich 400 statt 404.
   if (['call', 'anruf', 'videoanruf'].includes(seg[0])
@@ -4022,7 +4084,7 @@ async function handleChatRoomsInner(request, env, path) {
         'videoanruf', 'telefon', 'voice-call', 'video-call']
         .includes(seg[1])))
     return fail(400, 'call_dating_only',
-      'Anrufe gehen nur im Dating-Match. In Gruppe und Einzel-Chat gehen Text und Sprachnachricht. Es wurde kein Anruf gestartet.');
+      'Anrufe nur im Dating-Match.');
 
   // ----- 114/6861-6863 WhatsApp-Chatliste -----
   // GET    whatsapp?limit=&type=group|direct|dating
@@ -4035,7 +4097,7 @@ async function handleChatRoomsInner(request, env, path) {
   // /api/matches/:id/call/signal|signals. Nur Voice.
   if (seg[0] === 'whatsapp') { // 124 nur Kern-Chatliste
     const waUnavailable = () => fail(503, 'chat_list_unavailable',
-      'Chatliste gerade nicht verfügbar. Es wurde nichts geändert. Bitte gleich noch einmal versuchen.',
+      'Chatliste gerade nicht verfügbar. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
     const waPerson = (id, username, display, avatar, bot, role) => ({
       id, username: safeUsername(username),
@@ -4786,26 +4848,29 @@ async function handleChatRoomsInner(request, env, path) {
         const nameRaw = rawClean(body.name);
         if (nameRaw && redactCoordinatesText(nameRaw) !== nameRaw)
           return fail(400, 'invalid_name',
-            'Bitte keine genauen Koordinaten im Gruppennamen. Es wurde keine Gruppe erstellt.');
+            'Keine genauen Koordinaten im Gruppennamen.');
         if (!nameRaw || textLen(nameRaw.replace(/[\u200c\u200d\s]/g, '')) < ROOM_NAME_MIN
             || textLen(nameRaw) > ROOM_NAME_MAX)
           return fail(400, 'invalid_name',
-            `Gruppenname: ${ROOM_NAME_MIN} bis ${ROOM_NAME_MAX} Zeichen. Es wurde keine Gruppe erstellt.`);
+            `Gruppenname: ${ROOM_NAME_MIN} bis ${ROOM_NAME_MAX} Zeichen.`);
+        if (isReservedRoomName133(nameRaw))
+          return fail(400, 'reserved_name',
+            '„Allgemein“ ist reserviert. Bitte anderen Namen wählen.');
         const descRaw = body.description === undefined || body.description === null
           ? '' : rawClean(body.description);
         if (descRaw === null || textLen(descRaw) > ROOM_DESC_MAX
             || (descRaw && redactCoordinatesText(descRaw) !== descRaw))
           return fail(400, 'invalid_description',
-            `Beschreibung: maximal ${ROOM_DESC_MAX} Zeichen, keine genauen Koordinaten. Es wurde keine Gruppe erstellt.`);
+            `Beschreibung: maximal ${ROOM_DESC_MAX} Zeichen, keine genauen Koordinaten.`);
         if (!Array.isArray(body.member_ids) || body.member_ids.length < 1
             || body.member_ids.length > MAX_MEMBERS_CAP - 1)
           return fail(400, 'invalid_members',
-            `Bitte 1 bis ${MAX_MEMBERS_CAP - 1} Mitglieder wählen. Es wurde keine Gruppe erstellt.`);
+            `Bitte 1 bis ${MAX_MEMBERS_CAP - 1} Mitglieder wählen.`);
         const memberIds = [...new Set(body.member_ids.map(posInt))];
         if (memberIds.includes(null) || memberIds.includes(me.id)
             || memberIds.length !== body.member_ids.length)
           return fail(400, 'invalid_members',
-            'Mitglieder ungültig oder doppelt. Es wurde keine Gruppe erstellt.');
+            'Mitglieder ungültig oder doppelt.');
         let clientRoomId = null;
         if (body.client_room_id !== undefined && body.client_room_id !== null
             && body.client_room_id !== '') {
@@ -4820,7 +4885,7 @@ async function handleChatRoomsInner(request, env, path) {
           if (dup && (dup.name !== nameRaw
               || (dup.description || '') !== descRaw))
             return fail(409, 'client_room_conflict',
-              'Diese Gruppe wurde mit anderem Namen schon erstellt. Bitte Liste aktualisieren.');
+              'Diese Gruppe wurde mit anderem Namen schon erstellt. Liste aktualisieren.');
           if (dup) { // 116/7063 andere Mitglieder nie still ok
             const mem116 = await env.DB.prepare(
               `SELECT user_id FROM chat_room_members
@@ -4832,7 +4897,7 @@ async function handleChatRoomsInner(request, env, path) {
                 || !have116.has(me.id)
                 || memberIds.some((id) => !have116.has(id)))
               return fail(409, 'client_room_conflict',
-                'Diese Gruppe wurde mit anderen Mitgliedern schon erstellt. Es wurde nichts geändert. Bitte Liste aktualisieren.');
+                'Diese Gruppe wurde mit anderen Mitgliedern schon erstellt. Liste aktualisieren.');
           }
           if (dup) return json({ ok: true, duplicate: true, type: 'group',
             id: dup.id, room_id: dup.id, voice_only: false, text_and_voice: true,
@@ -4858,7 +4923,7 @@ async function handleChatRoomsInner(request, env, path) {
         } catch (e) { return waUnavailable(); }
         if (memberRows.length !== memberIds.length)
           return fail(400, 'invalid_members',
-            'Mindestens ein Mitglied ist nicht verfügbar (nicht registriert/bestätigt, gesperrt oder blockiert). Es wurde keine Gruppe erstellt.',
+            'Mindestens ein Mitglied ist nicht verfügbar.',
             { invalid_member_ids: memberIds.filter(id =>
                 !memberRows.some(r => r.id === id)) });
         const modBlock = await moderationBlockFields(env, me,
@@ -4897,7 +4962,7 @@ async function handleChatRoomsInner(request, env, path) {
             if (dup119 && (dup119.name !== nameRaw
                 || (dup119.description || '') !== descRaw))
               return fail(409, 'client_room_conflict',
-                'Diese Gruppe wurde mit anderem Namen schon erstellt. Bitte Liste aktualisieren.');
+                'Diese Gruppe wurde mit anderem Namen schon erstellt. Liste aktualisieren.');
             if (dup119) {
               const mem119 = await env.DB.prepare(
                 `SELECT user_id FROM chat_room_members
@@ -4912,7 +4977,7 @@ async function handleChatRoomsInner(request, env, path) {
               if (have119.size > memberIds.length + 1
                   || [...have119].some(id => id !== me.id && !memberIds.includes(id)))
                 return fail(409, 'client_room_conflict',
-                  'Diese Gruppe wurde mit anderen Mitgliedern schon erstellt. Es wurde nichts geändert. Bitte Liste aktualisieren.');
+                  'Diese Gruppe wurde mit anderen Mitgliedern schon erstellt. Liste aktualisieren.');
               // Mitglieder des Gewinners noch nicht fertig: 503 unten (Retry = duplicate)
             }
           }
@@ -4946,7 +5011,7 @@ async function handleChatRoomsInner(request, env, path) {
             && pickPresent(body.friend_id) !== undefined
             && String(body.user_id) !== String(body.friend_id))
           return fail(400, 'chat_target_conflict',
-            'Widersprüchliche Ziel-Angaben. Es wurde kein Chat geöffnet.');
+            'Widersprüchliche Ziel-Angaben.');
         const otherId = posInt(pickPresent(body.user_id, body.friend_id));
         if (!otherId || otherId === me.id)
           return fail(404, 'friend_not_found',
@@ -5009,14 +5074,14 @@ async function handleChatRoomsInner(request, env, path) {
       if (pickPresent(typeA121) !== undefined
           && pickPresent(typeB121) !== undefined && typeA121 !== typeB121)
         return fail(400, 'chat_target_conflict',
-          'Widersprüchliche Typ-Angaben. Es wurde nichts markiert.');
+          'Widersprüchliche Typ-Angaben.');
       const type = pickPresent(typeA121, typeB121);
       const idVals121 = [...new Set(['id', 'room_id', 'user_id', 'match_id']
         .filter(f => pickPresent(body[f]) !== undefined)
         .map(f => String(body[f])))];
       if (idVals121.length > 1)
         return fail(400, 'chat_target_conflict',
-          'Widersprüchliche ID-Angaben. Es wurde nichts markiert.');
+          'Widersprüchliche ID-Angaben.');
       const id = posInt(pickPresent(body.id, body.room_id,
         body.user_id, body.match_id));
       if (!['group', 'direct', 'dating'].includes(type) || !id)
@@ -5143,7 +5208,7 @@ async function handleChatRoomsInner(request, env, path) {
        seg.length === 2 && seg[1] === 'text' && method === 'POST')) {
     const isMatch = seg[0].startsWith('match');
     const unavailable = () => fail(503, 'text_unavailable',
-      'Textnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet. Bitte gleich noch einmal versuchen.',
+      'Textnachrichten sind gerade nicht verfügbar. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
     const notFound = () => isMatch
       ? fail(404, 'match_not_found', 'Chat nicht gefunden. Text geht nur nach einem Match.')
@@ -5418,7 +5483,7 @@ async function handleChatRoomsInner(request, env, path) {
   // Text-Routen (text/message/messages) ehrlich voice_only.
   if (seg[0] === 'friend-voice') {
     const unavailable = () => fail(503, 'voice_unavailable',
-      'Freunde-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet. Bitte gleich noch einmal versuchen.',
+      'Freunde-Sprachnachrichten sind gerade nicht verfügbar. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     const notFriend = () => fail(404, 'friend_not_found',
       'Freundschaft nicht gefunden. Sprachnachrichten gehen nur an gegenseitige Freunde.');
@@ -5429,7 +5494,7 @@ async function handleChatRoomsInner(request, env, path) {
          'reply', 'replies', 'react', 'reactions', 'typing', 'note',
          'notes', 'caption', 'transcript', 'standort'].includes(seg[1]))
       return fail(400, 'unsupported_content',
-        'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.');
+        'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden.');
     if (method === 'GET' && seg.length === 1 &&
         url.searchParams.get('user_id') === null) {
       const rlT = await rateLimit(env, me.id, 'friend_voice_threads', 120, 60);
@@ -5638,7 +5703,7 @@ async function handleChatRoomsInner(request, env, path) {
         if (dup.receiver_id !== otherId || dup.audio_hash !== audioHash ||
             dup.mime !== v.audio.mime || dup.duration_ms !== v.audio.duration_ms)
           return fail(409, 'client_msg_conflict',
-            'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+            'Schon mit anderem Inhalt gesendet. Bitte neu aufnehmen.');
         const view = dup.deleted_at ? null : friendVoiceView(dup, me.id);
         return json({ ok: true, id: dup.id, duplicate: true,
           deleted: !!dup.deleted_at, voice_message: view, message: view });
@@ -5691,11 +5756,11 @@ async function handleChatRoomsInner(request, env, path) {
             body[k] !== undefined && body[k] !== null &&
             body[k] !== false && body[k] !== ''))
         return fail(400, 'voice_option_unsupported',
-          'Lesen wird offen als gelesen markiert. Es wurde nichts geändert.');
+          'Lesen wird offen als gelesen markiert.');
       if (body.user_id != null && body.friend_id != null &&
           String(body.user_id) !== String(body.friend_id))
         return fail(400, 'voice_target_conflict',
-          'Widersprüchliche Ziel-Angaben. Es wurde nichts geändert.');
+          'Widersprüchliche Ziel-Angaben.');
       const otherId = posInt(pickPresent(body.user_id, body.friend_id));
       if (!otherId || otherId === me.id) return notFriend();
       const gate = await friendVoiceGate(env, me, otherId);
@@ -5790,7 +5855,7 @@ async function handleChatRoomsInner(request, env, path) {
   // ----- Dating-Sprachnachrichten (nur Voice nach Match) -----
   if (seg[0] === 'match-voice') {
     const voiceUnavailable = () => fail(503, 'voice_unavailable',
-      'Dating-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet. Bitte gleich noch einmal versuchen.',
+      'Dating-Sprachnachrichten sind gerade nicht verfügbar. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     if (method === 'POST' && seg.length === 2 &&
         ['image', 'images', 'comment',
@@ -5799,7 +5864,7 @@ async function handleChatRoomsInner(request, env, path) {
          'reply', 'replies', 'react', 'reactions', 'typing', 'note',
          'notes', 'caption', 'transcript', 'standort'].includes(seg[1]))
       return fail(400, 'unsupported_content',
-        'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.');
+        'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden.');
     if (method === 'POST' && seg.length === 3 &&
         ['report', 'block'].includes(seg[2])) {
       const voiceId = posInt(seg[1]);
@@ -5904,7 +5969,7 @@ async function handleChatRoomsInner(request, env, path) {
             dup.mime !== v.audio.mime ||
             dup.duration_ms !== v.audio.duration_ms)
           return fail(409, 'client_msg_conflict',
-            'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+            'Schon mit anderem Inhalt gesendet. Bitte neu aufnehmen.');
         return json({ ok: true, id: dup.id, duplicate: true,
           deleted: !!dup.deleted_at,
           voice_message: dup.deleted_at ? null : voiceView(dup, me.id) });
@@ -5948,7 +6013,7 @@ async function handleChatRoomsInner(request, env, path) {
             body[k] !== undefined && body[k] !== null &&
             body[k] !== false && body[k] !== ''))
         return fail(400, 'voice_option_unsupported',
-          'Lesen wird offen als gelesen markiert. Es wurde nichts geändert.');
+          'Lesen wird offen als gelesen markiert.');
       const matchId = posInt(body.match_id);
       if (!matchId) return fail(400, 'invalid_match', 'Chat nicht gefunden');
       const gate = await datingVoiceGate(env, me, matchId);
@@ -6546,7 +6611,7 @@ async function handleChatRoomsInner(request, env, path) {
           .bind(batchRes[1] && batchRes[1].meta
             ? batchRes[1].meta.last_row_id : null).run().catch(() => {});
         return fail(409, 'report_changed',
-          'Diese Meldung wurde gerade geändert. Bitte Liste aktualisieren.');
+          'Diese Meldung wurde gerade geändert. Liste aktualisieren.');
       }
       if (report.central_report_id)
         await env.DB.prepare(
@@ -6597,7 +6662,7 @@ async function handleChatRoomsInner(request, env, path) {
           unknownOption(body, ['target_user_id', 'user_id', 'friend_id',
             'receiver_id', 'permanent', 'mute_only', 'mute', 'only_mute']))
         return fail(400, 'block_option_unsupported',
-          'Blockieren gilt dauerhaft und komplett, bis du es aufhebst. Es wurde niemand blockiert.');
+          'Blockieren gilt, bis du es aufhebst.');
       const targetId = posInt(pickPresent(body.target_user_id,
         body.user_id, body.friend_id, body.receiver_id));
       if (!targetId || targetId === me.id) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
@@ -6779,18 +6844,21 @@ async function handleChatRoomsInner(request, env, path) {
       // ablehnen wie das Frontend, nie speichern/zeigen.
       if (nameRaw && redactCoordinatesText(nameRaw) !== nameRaw)
         return fail(400, 'invalid_name',
-          'Bitte keine genauen Koordinaten im Raumnamen. Eine Stadt reicht. Es wurde kein Raum erstellt.');
+          'Keine genauen Koordinaten im Namen. Eine Stadt reicht.');
       // Snapshot 68 (2258/2260): mindestens 3 sichtbare Zeichen
       // (nicht nur ZWJ/Leerzeichen), Länge in Codepoints.
       if (!name || textLen(name.replace(/[\u200c\u200d\s]/g, '')) < ROOM_NAME_MIN ||
           textLen(name) > ROOM_NAME_MAX)
         return fail(400, 'invalid_name', `Raumname: ${ROOM_NAME_MIN} bis ${ROOM_NAME_MAX} Zeichen.`);
+      if (isReservedRoomName133(name))
+        return fail(400, 'reserved_name',
+          '„Allgemein“ ist reserviert. Bitte anderen Namen wählen.');
       const descriptionRaw = body.description === undefined || body.description === null
         ? '' : rawClean(body.description);
       const description = descriptionRaw;
       if (descriptionRaw && redactCoordinatesText(descriptionRaw) !== descriptionRaw)
         return fail(400, 'invalid_description',
-          'Bitte keine genauen Koordinaten in der Beschreibung. Eine Stadt reicht. Es wurde kein Raum erstellt.');
+          'Keine genauen Koordinaten. Eine Stadt reicht.');
       if (description === null || textLen(description) > ROOM_DESC_MAX)
         return fail(400, 'invalid_description', `Beschreibung: maximal ${ROOM_DESC_MAX} Zeichen.`);
       let visibility = 'private'; /* 132: Standard privat wie UI/WhatsApp-Gruppe */
@@ -6805,14 +6873,14 @@ async function handleChatRoomsInner(request, env, path) {
       if (body.password !== undefined && body.password !== null &&
           body.password !== '')
         return fail(400, 'room_password_unsupported',
-          'Passwort-Räume gibt es nicht. Bitte privat wählen. Es wurde kein Raum erstellt.');
+          'Passwort-Räume gibt es nicht. Bitte privat wählen.');
       // 97/5177: private:true erstellte still oeffentlich.
       const privateAlias = pickPresent(body.is_private, body.private);
       if (body.is_private !== undefined && body.is_private !== null &&
           body.private !== undefined && body.private !== null &&
           body.is_private !== body.private)
         return fail(400, 'invalid_visibility',
-          'Sichtbarkeit widersprüchlich. Es wurde kein Raum erstellt.');
+          'Sichtbarkeit widersprüchlich.');
       if (privateAlias !== undefined) {
         if (typeof privateAlias !== 'boolean')
           return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
@@ -6820,7 +6888,7 @@ async function handleChatRoomsInner(request, env, path) {
         if (body.visibility !== undefined && body.visibility !== null &&
             visibility !== wanted)
           return fail(400, 'invalid_visibility',
-            'Sichtbarkeit widersprüchlich. Es wurde kein Raum erstellt.');
+            'Sichtbarkeit widersprüchlich.');
         visibility = wanted;
       }
       let maxMembers = MAX_MEMBERS_CAP;
@@ -6851,7 +6919,7 @@ async function handleChatRoomsInner(request, env, path) {
           if (dup.name !== name || dup.description !== description ||
               dup.max_members !== maxMembers)
             return fail(409, 'client_room_conflict',
-              'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
+              'Dieser Raum wurde mit anderen Angaben schon erstellt. Liste aktualisieren.');
           const room = await loadRoom(env, dup.id, me);
           return json({ ok: true, duplicate: true, room: roomView(room, me.id, me) });
         }
@@ -6880,7 +6948,7 @@ async function handleChatRoomsInner(request, env, path) {
           if (dup && (dup.name !== name || dup.description !== description ||
               dup.max_members !== maxMembers)) // 2959 wie oben
             return fail(409, 'client_room_conflict',
-              'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
+              'Dieser Raum wurde mit anderen Angaben schon erstellt. Liste aktualisieren.');
           if (dup) {
             const room = await loadRoom(env, dup.id, me);
             return json({ ok: true, duplicate: true, room: roomView(room, me.id, me) });
@@ -6957,7 +7025,7 @@ async function handleChatRoomsInner(request, env, path) {
       !power.isGlobalMod && action !== 'leave' && action !== 'report' &&
       await blockedEither(env, me.id, room.creator_id))
     return fail(403, 'blocked',
-      'Zwischen dir und dem Ersteller besteht eine Blockierung. Dieser private Raum ist für dich geschlossen.');
+      'Blockierung – privater Raum geschlossen.');
 
   if (method === 'POST' && seg.length === 2 &&
       ['comments', 'comment', 'image', 'images',
@@ -6966,13 +7034,13 @@ async function handleChatRoomsInner(request, env, path) {
        'replies', 'react', 'reactions', 'typing', 'note', 'notes',
        'caption', 'transcript', 'standort'].includes(action))
     return fail(400, 'unsupported_content',
-      'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.');
+      'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden.');
   // 95/4972: :id/voice/text etc. war generisch 404 statt ehrlich.
   if (method === 'POST' && seg.length === 3 && action === 'voice' &&
       ['comment', 'comments',
        'image', 'caption', 'transcript', 'reaction'].includes(seg[2]))
     return fail(400, 'unsupported_content',
-      'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.');
+      'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden.');
 
   if (method === 'POST' && seg.length === 3 && action === 'voice' &&
       ['text', 'message', 'messages'].includes(seg[2])) {
@@ -7006,10 +7074,10 @@ async function handleChatRoomsInner(request, env, path) {
       invited = !!iv;
       if (invited && iv.invited_by && iv.invited_by !== me.id &&
           await blockedEither(env, me.id, iv.invited_by))
-        return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und der einladenden Person besteht eine Blockierung.');
+        return fail(403, 'blocked', 'Blockierung – Beitritt nicht möglich.');
       if (!invited)
         return fail(403, 'private_room',
-          'Dieser Raum ist privat. Du brauchst eine Einladung oder eine freigegebene Beitrittsanfrage.');
+          'Privater Raum – Einladung nötig.');
       if (!isMainAdminModeOn(me) && !(await inviterEligible(env, iv.invited_by, room, me.id)))
         return fail(403, 'invite_not_valid',
           'Diese Einladung ist gerade nicht gültig, weil die einladende Person nicht aktiv ist.');
@@ -7080,6 +7148,11 @@ async function handleChatRoomsInner(request, env, path) {
     if (!['public', 'private'].includes(wantedVisibility))
       return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
     body.visibility = wantedVisibility;
+    // 133: Alt-Raum namens Allgemein (privat) nicht oeffentlich -
+    // sonst zweiter Allgemein-Raum / Unique-Index-Fehler.
+    if (wantedVisibility === 'public' && isReservedRoomName133(room.name))
+      return fail(400, 'reserved_name',
+        '„Allgemein“ ist reserviert und kann nicht öffentlich werden.');
     // Snapshot 75 (2957): Kein Wechsel = idempotent. Ein Retry
     // oder zweites Geraet mit altem Stand (public->public) darf
     // keine Einladungen/Anfragen loeschen, die danach entstanden.
@@ -7115,7 +7188,7 @@ async function handleChatRoomsInner(request, env, path) {
       if (!iv) return fail(404, 'invite_not_found', 'Keine offene Einladung für diesen Raum.');
       if (seg[2] === 'accept' && !isMainAdminModeOn(me) && iv.invited_by && iv.invited_by !== me.id &&
           await blockedEither(env, me.id, iv.invited_by))
-        return fail(403, 'blocked', 'Einladung kann nicht angenommen werden: Zwischen dir und der einladenden Person besteht eine Blockierung.');
+        return fail(403, 'blocked', 'Blockierung – Einladung nicht möglich.');
       if (seg[2] === 'decline') {
         { const rl = await rateLimit(env, me.id, 'membership', 30, 60);
           if (rl) return rl; } // 4146
@@ -7134,7 +7207,7 @@ async function handleChatRoomsInner(request, env, path) {
         return fail(403, 'invite_not_valid',
           'Diese Einladung ist gerade nicht gültig, weil die einladende Person nicht aktiv ist.');
       if (!isMainAdminModeOn(me) && await blockedEither(env, me.id, room.creator_id))
-        return fail(403, 'blocked', 'Einladung kann nicht angenommen werden: Zwischen dir und dem Ersteller besteht eine Blockierung.');
+        return fail(403, 'blocked', 'Blockierung – Einladung nicht möglich.');
       const rl = await rateLimit(env, me.id, 'join', 30, 60);
       if (rl) return rl;
       const inserted = await tryInsertMember(env, roomId, me.id, isMainAdminModeOn(me));
@@ -7258,7 +7331,7 @@ async function handleChatRoomsInner(request, env, path) {
     if (await isRoomBanned(env, roomId, me.id))
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (await blockedEither(env, me.id, room.creator_id))
-      return fail(403, 'blocked', 'Beitrittsanfrage nicht möglich: Zwischen dir und dem Ersteller besteht eine Blockierung.');
+      return fail(403, 'blocked', 'Blockierung – Anfrage nicht möglich.');
     const rl = await rateLimit(env, me.id, 'join_request', 10, 60);
     if (rl) return rl;
     const r = await env.DB.prepare(
@@ -7312,7 +7385,7 @@ async function handleChatRoomsInner(request, env, path) {
         return fail(409, 'room_banned', 'Diese Person ist in diesem Raum gesperrt.');
       if ((await blockedEither(env, targetId, room.creator_id)) ||
           (await blockedEither(env, targetId, me.id)))
-        return fail(403, 'blocked', 'Freigabe nicht möglich: Zwischen dieser Person und Ersteller/Moderation besteht eine Blockierung.');
+        return fail(403, 'blocked', 'Blockierung – Freigabe nicht möglich.');
       // Snapshot 68 (2254): Freigabe holte auch inzwischen
       // gesperrte/deaktivierte/unverifizierte/minderjährige Konten
       // als Mitglied hinein (Einladung/Beitritt prüfen das über
@@ -7464,7 +7537,7 @@ async function handleChatRoomsInner(request, env, path) {
         if (dup.audio_hash !== audioHash || dup.mime !== v.audio.mime ||
             dup.duration_ms !== v.audio.duration_ms)
           return fail(409, 'client_msg_conflict',
-            'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+            'Schon mit anderem Inhalt gesendet. Bitte neu aufnehmen.');
         const view = dup.deleted_at ? null : roomVoiceView(dup, me.id);
         return json({ ok: true, id: dup.id, duplicate: true,
           deleted: !!dup.deleted_at, voice_message: view, message: view });
@@ -7690,7 +7763,7 @@ async function handleChatRoomsInner(request, env, path) {
       if (body.room_id !== undefined && body.room_id !== null &&
           posInt(body.room_id) !== roomId)
         return fail(400, 'text_target_conflict',
-          'Raum-Angabe passt nicht zum Raum. Es wurde nichts gesendet.');
+          'Raum-Angabe passt nicht zum Raum.');
       const tb = textBodyOf(body, ROOM_TEXT_MAX);
       if (tb.error) return tb.error;
       const ci = textClientId(body);
@@ -7771,7 +7844,7 @@ async function handleChatRoomsInner(request, env, path) {
            JOIN users su ON su.id=msg.sender_id WHERE msg.id=?`)
         .bind(inserted.meta.last_row_id).first();
       if (!saved) return fail(503, 'text_unavailable',
-        'Textnachrichten sind gerade nicht verfügbar. Bitte gleich noch einmal versuchen.',
+        'Textnachrichten sind gerade nicht verfügbar. Bitte erneut versuchen.',
         { reason: 'database_unavailable', retryable: true,
           retry_after_seconds: 30 });
       const view = textView(saved, me.id, { room_id: roomId });
@@ -8135,14 +8208,14 @@ async function handleChatRoomsInner(request, env, path) {
     if (blockFields.some(f => body[f] === true) &&
         blockFields.some(f => body[f] === false))
       return fail(400, 'invalid_block',
-        'Widersprüchliche Block-Angaben. Es wurde nichts gemeldet.');
+        'Widersprüchliche Block-Angaben.');
     if (Object.keys(body).some(k =>
           !['reason', 'details', 'voice_id', 'message_id',
             'reported_user_id', ...blockFields].includes(k) &&
           body[k] !== undefined && body[k] !== null &&
           body[k] !== false && body[k] !== ''))
       return fail(400, 'report_option_unsupported',
-        'Diese Option gibt es beim Melden nicht. Es wurde nichts gemeldet.');
+        'Diese Option gibt es beim Melden nicht.');
     if (body.voice_id != null && body.message_id != null)
       return fail(400, 'report_target_conflict',
         'Bitte nur Sprachnachricht oder Nachricht melden, nicht beides.');
@@ -8204,7 +8277,7 @@ async function handleChatRoomsInner(request, env, path) {
     }
     if (wantBlock && reportedId === null)
       return fail(400, 'invalid_user',
-        'Blockieren geht nur mit gemeldeter Person. Es wurde nichts gemeldet.');
+        'Blockieren geht nur mit gemeldeter Person.');
     // INSERT OR IGNORE + Dedupe-Index: offene Doppelmeldung wird
     // nicht vervielfacht, Antwort bleibt ehrlich (duplicate-Flag).
     // 93/4775: Koordinaten auch hier nie speichern/weitergeben.
@@ -8262,7 +8335,7 @@ async function handleChatRoomsInner(request, env, path) {
         .bind(me.id, roomId, reportedId, messageId).first()
         .catch(() => null);
       if (!dup) return fail(503, 'report_unavailable',
-        'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.',
+        'Meldung gerade nicht möglich. Bitte erneut versuchen.',
         { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
       reportId = dup.id;
       centralReportId = dup.central_report_id || null;
@@ -8291,7 +8364,7 @@ export async function handleChatRooms(request, env, path) {
   } catch (e) {
     console.error('chat-rooms unavailable', e && e.name);
     return fail(503, 'temporarily_unavailable',
-      'Chat ist gerade nicht verfügbar. Es wurde nichts gesendet oder geändert. Bitte gleich noch einmal versuchen.',
+      'Chat ist gerade nicht verfügbar. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
   }
 }
