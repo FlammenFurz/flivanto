@@ -11,11 +11,54 @@
 // Route, nie oeffentlich /src) und schreibt den Import
 // unten im Deploy-Ordner auf ../_src/router.js um.
 import { handleRequest } from '../../src/router.js';
+// Snapshot 129 (KI9): Spiele-Raum-Regel (Hats 23:08) - Tabwechsel/
+// App-Hintergrund/Back = Raum verlassen, Host geht = Raum beendet/
+// geloescht, Gast = Bot uebernimmt Sitz/Platz frei, genau 1 Raum,
+// Liste keine alten Raeume. Leave-Handler: handleGameRoomLeave in
+// src/game-engine.js (Router verdrahtet ihn VOR app.js, Firewall
+// bleibt davor - hier KEIN zweiter Import, make-deploy schreibt
+// nur den Router-Import auf ../_src/ um, ein Engine-Import hier
+// wuerde im Deploy brechen). Was hier live geht: vor der Raum-
+// Liste alte Raeume (>2 h ohne Aktivitaet, Schwelle wie
+// GAME_ROOM_LEAVE.stale_after_ms in der Engine) loeschen, damit
+// die Liste keine alten Raeume zeigt, auch wenn ein Leave-Beacon
+// nie ankam. Feste SQL ohne Nutzereingabe, best effort, Router/
+// Firewall/Auth entscheiden danach wie bisher ueber die Antwort.
+async function cleanupStaleGameRooms129(env) {
+  if (!env?.DB) return;
+  const cutoff = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  const { results } = await env.DB.prepare(
+    `SELECT id FROM game_rooms
+      WHERE status IN ('waiting','playing')
+        AND replace(COALESCE(updated_at,created_at),' ','T') < ?
+      ORDER BY id ASC LIMIT 100`).bind(cutoff).all();
+  for (const row of results || []) {
+    for (const sql of [
+      'DELETE FROM game_voice_messages WHERE room_id=?',
+      'DELETE FROM game_room_messages WHERE room_id=?',
+      'DELETE FROM game_room_state WHERE room_id=?',
+      'DELETE FROM game_room_members WHERE room_id=?',
+      'DELETE FROM game_rooms WHERE id=?']) {
+      try { await env.DB.prepare(sql).bind(row.id).run(); }
+      catch (e) {
+        if (!/no such table/i.test(String(e?.message || e))) throw e;
+      }
+    }
+  }
+}
 // 123/7787: fehlender Context darf nicht vor dem try werfen -
 // ehrlich 503 retryable statt unformatiertem Runtime-Fehler.
 export const onRequest = async (context) => {
   const { request, env } = context || {};
   try {
+    // 129/KI9: nur die Spiele-Raum-Liste, keine anderen Routen.
+    if (request?.method === 'GET' && env?.DB) {
+      try {
+        if (new URL(request.url).pathname.replace(/\/+$/, '')
+            === '/api/game-rooms')
+          await cleanupStaleGameRooms129(env);
+      } catch { /* Liste selbst meldet DB-Fehler ehrlich */ }
+    }
     const response = await handleRequest(request, env);
     // 114/6879: nie eine Nicht-Response an Pages durchreichen.
     if (!(response instanceof Response)) throw new Error('no response');
