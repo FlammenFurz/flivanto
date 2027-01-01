@@ -804,3 +804,21 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-stat-btn{min-width:48px;min-height:48px}
 .flv-send button,.flv-flivo-send button{min-width:48px;min-height:48px}
 .flv-swipe button{min-width:48px;min-height:48px}
+
+/* Snapshot 110 (6460, KI6): Trefferflaechen Profil/Premium/
+   Wallet/Shop/Admin/Support durchgaengig >=48px, auch
+   Support-Aktionen, Shop-Kauf, Beitrags-Aktionen, Admin-
+   Schalter-Zeile, Flivo-Senden; 320px umbricht statt quetscht. */
+.flv-support-actions .flv-btn,.flv-shop-item .flv-btn,
+.flv-post-act .flv-btn,.flv-post-act a.flv-btn,
+#flv-admin-mode-card .flv-check,.flv-ex-quick .flv-chip-btn{
+ min-height:48px}
+.flv-support-actions .flv-btn,.flv-shop-item .flv-btn{
+ flex:1 1 40%;min-width:48px}
+#flv-admin-mode-card .flv-check{align-items:center;cursor:pointer}
+#flv-admin-mode-toggle{width:24px;height:24px;flex:0 0 auto}
+.flv-post-act a.flv-btn{display:inline-flex;align-items:center;
+ justify-content:center;text-decoration:none}
+@media(max-width:360px){
+ .flv-support-actions .flv-btn,.flv-shop-item .flv-btn{
+  flex:1 1 100%}}

@@ -1464,15 +1464,39 @@
      sonst fehlten Highlights/Ansehen/Pin trotz gesunder Liste. */
   function postIdOf(v) {
     if (!v || typeof v !== 'object') return null;
-    var raw = validId(v.id) ? v.id
-      : validId(v.video_id) ? v.video_id
-      : validId(v.post_id) ? v.post_id : null;
-    return raw == null ? null : intVal(raw);
+    /* 110/6452: id!=video_id ist Widerspruch - kein Ansehen/
+       Pin auf den falschen Beitrag. */
+    var ids = [v.id, v.video_id, v.post_id].filter(validId)
+      .map(intVal);
+    if (!ids.length || ids.some(function (x) { return x !== ids[0]; })) {
+      return null;
+    }
+    return ids[0];
   }
   function postPinned(v) {
-    return !!v && (flagTrue(v.pinned) || flagTrue(v.is_pinned) ||
-      flagTrue(v.highlight) || flagTrue(v.is_highlight) ||
-      flagTrue(v.featured) || flagTrue(v.is_featured));
+    if (!v) return false;
+    /* 110/6452: pinned:false + is_pinned:true = unbekannt,
+       nie Highlight raten. */
+    var fs = ['pinned', 'is_pinned', 'highlight', 'is_highlight',
+      'featured', 'is_featured'].map(function (f) { return v[f]; })
+      .filter(function (x) { return x !== undefined && x !== null; });
+    var on = fs.some(flagTrue);
+    var off = fs.some(function (x) {
+      return x === false || x === 0 ||
+        (typeof x === 'string' &&
+         /^(false|0|off|aus|no|nein)$/i.test(x.trim()));
+    });
+    return on && !off;
+  }
+  /* 110/6452: Zaehler-Alias-Widerspruch = '-' statt erster Wert. */
+  function postCount(v, fields) {
+    var vals = fields.map(function (f) { return v && v[f]; })
+      .filter(function (x) { return x !== undefined && x !== null; })
+      .map(countVal);
+    if (!vals.length || vals.some(function (x) {
+      return x == null || x < 0 || x !== vals[0];
+    })) return '–';
+    return vals[0].toLocaleString('de-DE');
   }
   function videoCardHtml(v, ownTab) {
     var thumb = safeImgUrl(v.thumbnail_url) ||
@@ -1488,12 +1512,11 @@
       '<div class="flv-post-tx"><b>' + esc(strVal(v.title) || strVal(v.name) || strVal(v.caption) || 'Ohne Titel') + '</b>' +
       (pinned ? ' <span class="flv-pin-badge">⭐ Highlight</span>' : '') +
       '<span class="flv-post-meta">👁️ ' +
-      postNum(v.views != null ? v.views : v.view_count) + /* 108/6252 */
+      postCount(v, ['views', 'view_count', 'views_count']) +
       ' · ❤️ ' +
-      postNum(v.likes_count != null ? v.likes_count : v.likes) +
+      postCount(v, ['likes_count', 'likes', 'like_count']) +
       ' · 💬 ' +
-      postNum(v.comments_count != null ? v.comments_count
-        : v.comments) +
+      postCount(v, ['comments_count', 'comments', 'comment_count']) +
       ((strVal(v.username) ||
         strVal(v.author && v.author.username) ||
         strVal(v.user && v.user.username))
@@ -1678,6 +1701,10 @@
                   sync(); return;
                 }
                 var blob = new Blob(chunks, { type: type }); chunks = [];
+                if (!blob.size) { /* 110/6472 */
+                  toast('Aufnahme war leer – Mikrofon hat keine Daten geliefert. Es wurde nichts gesendet, bitte erneut aufnehmen.');
+                  sync(); return;
+                }
                 if (blob.size > 1000000) {
                   toast('Sprach-Kommentar zu groß. Bitte kürzer aufnehmen (max. 1 Minute).');
                   sync(); return;
@@ -1705,8 +1732,16 @@
                 if (el2 >= 60000 && rec) { try { rec.stop(); } catch (e) {} }
               };
               tick(); tickInt = setInterval(tick, 250);
-            }, function () {
-              toast('Mikrofon wurde abgelehnt oder ist nicht verfügbar. Kommentare gehen nur als Sprachnachricht – Text ist deaktiviert.');
+            }, function (err) { /* 110/6472 ehrlich je Fehlerart */
+              var n110 = err && err.name;
+              toast((n110 === 'NotAllowedError' || n110 === 'SecurityError'
+                ? 'Mikrofon wurde nicht erlaubt. Bitte in der App erlauben und erneut tippen.'
+                : n110 === 'NotFoundError' || n110 === 'DevicesNotFoundError'
+                ? 'Kein Mikrofon gefunden.'
+                : n110 === 'NotReadableError' || n110 === 'TrackStartError'
+                ? 'Mikrofon ist gerade belegt. Andere App schließen und erneut tippen.'
+                : 'Mikrofon ist nicht verfügbar.')
+                + ' Es wurde nichts aufgenommen. Kommentare gehen nur als Sprachnachricht – Text ist deaktiviert.');
             });
         });
         slot.querySelector('[data-vc-discard]')
@@ -1912,9 +1947,18 @@
       var videoList = readList(r, ['videos', 'items', 'posts',
         'entries', 'results', 'list']); /* 108/6252 */
       var tabEcho = wrapField(r, 'tab');
+      /* 110/6452: Tab-Echo-Aliase sind derselbe Reiter. */
+      var tabCanon = { videos: 'videos', beitraege: 'videos',
+        posts: 'videos', highlights: 'highlights',
+        highlight: 'highlights', pinned: 'highlights',
+        reposts: 'reposts', recommended: 'reposts',
+        empfohlen: 'reposts', liked: 'liked', likes: 'liked',
+        saved: 'saved', bookmarked: 'saved', gemerkt: 'saved',
+        private: 'private', privat: 'private',
+        youtube: 'youtube' }[strVal(tabEcho).trim().toLowerCase()];
       if (!videoList ||
           (typeof tabEcho === 'string' && tabEcho &&
-           tabEcho !== apiTab && tabEcho !== tab)) {
+           tabCanon !== apiTab && tabCanon !== tab)) {
         throw new Error('Beiträge konnten nicht geladen werden.');
       }
       var seenVid = {};
@@ -2647,7 +2691,12 @@
               function (g) { return v[g] !== undefined &&
                 v[g] !== null && typeof v[g] !== 'object' &&
                 typeof v[g] !== 'boolean'; });
-            return inner.length ? v[inner[0]] : undefined;
+            /* 110/6451: {total:5,count:6} ist Widerspruch,
+               kein Zaehler (Sentinel vergiftet das Feld). */
+            if (!inner.length) return undefined;
+            var iv = inner.map(function (g) { return countVal(v[g]); });
+            return iv.some(function (x) { return x == null || x !== iv[0]; })
+              ? '__bad__' : v[inner[0]];
           }
           return v;
         }).filter(function (v) { return v !== undefined; });
@@ -2661,12 +2710,15 @@
         }
         if (!bad[k]) out[k] = vals[0];
       });
-      if (b.game_stats !== undefined && out.game_stats === undefined) {
-        out.game_stats = b.game_stats;
-      }
-      if (b.games !== undefined && out.games === undefined) {
-        out.games = b.games;
-      }
+      /* 110/6451: widersprechende Spiel-Zahlen sind unbekannt,
+         nicht die erste Quelle. */
+      ['game_stats', 'games'].forEach(function (gk) {
+        if (b[gk] === undefined || bad[gk]) return;
+        if (out[gk] === undefined) out[gk] = b[gk];
+        else if (JSON.stringify(out[gk]) !== JSON.stringify(b[gk])) {
+          bad[gk] = true; delete out[gk];
+        }
+      });
     });
     return any && Object.keys(out).length ? out : null;
   }
@@ -3684,9 +3736,25 @@
      Aktiv nur true/1, nicht abgelaufen, bekanntes Premium-Item. */
   function subsPremiumList(r) {
     /* 108/6255: Abo-Liste auch subscriptions/items/nackter
-       Wrapper - sonst galt Premium als Basis/unbekannt. */
-    return readList(r, ['premium', 'subscriptions', 'items',
-      'entitlements', 'memberships_premium']);
+       Wrapper - sonst galt Premium als Basis/unbekannt.
+       110/6455: zwei Listen mit Widerspruch (premium:[] +
+       subscriptions:[aktiv]) = unbekannt, nie Basis raten. */
+    var fields = ['premium', 'subscriptions', 'items',
+      'entitlements', 'memberships_premium'];
+    var list = readList(r, fields);
+    if (!list) return null;
+    var sigs = [];
+    [r, r && r.data, r && r.result, r && r.response, r && r.payload]
+      .forEach(function (o) {
+        if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+        fields.forEach(function (f) {
+          if (Array.isArray(o[f])) {
+            var s = JSON.stringify(o[f]);
+            if (sigs.indexOf(s) < 0) sigs.push(s);
+          }
+        });
+      });
+    return sigs.length > 1 ? null : list;
   }
   function planStateFromSubs(r) {
     var premList = subsPremiumList(r); /* 5557 */
@@ -3694,11 +3762,21 @@
     var until = null, active = false;
     arrOf(premList).forEach(function (x) {
       var known = isPremiumItem(x); /* 5051 + 107/6155 */
-      if (!known || !flagTrue(x.active)) return;
-      /* 4953: Menge 0/krumm ist kein Besitz (wie Shop-Inventar). */
-      if (x.quantity != null && !(intVal(x.quantity) > 0)) return;
-      if (!expiryOk(x.expires_at)) return;
-      var t = expiryTime(x.expires_at);
+      /* 110/6455: aktiv/Ablauf/Menge auch unter Alias
+         (is_active/status, ends_at/until, count) - Basis
+         bleibt gratis, Premium nur Extra. */
+      var act = flagTrue(x.active) || flagTrue(x.is_active) ||
+        /^(active|aktiv|premium)$/.test(normField(x.status));
+      var exp = x.expires_at !== undefined ? x.expires_at
+        : x.ends_at !== undefined ? x.ends_at
+        : x.until !== undefined ? x.until
+        : x.valid_until !== undefined ? x.valid_until : x.expiry;
+      var qty = x.quantity !== undefined ? x.quantity
+        : x.count !== undefined ? x.count : x.amount;
+      if (!known || !act) return;
+      if (qty != null && !(intVal(qty) > 0)) return;
+      if (!expiryOk(exp)) return;
+      var t = expiryTime(exp);
       active = true;
       if (isFinite(t) && (until == null || t > until)) until = t;
     });
@@ -3729,8 +3807,8 @@
     var off = vals.some(function (v) {
       return v === false || v === 0 || v === -1 ||
         (typeof v === 'string' &&
-         /^(false|0|-1|no|nein|off|aus|disabled)$/i.test(v.trim()));
-    });
+         /^(false|0|0\.0|-1|no|nein|off|aus|disabled|inactive|expired|none|basis|basic|free|gratis)$/i.test(v.trim()));
+    }); /* 110/6455 */
     if (off || !vals.some(flagTrue)) return null;
     var until = null, bad = false;
     [me, pv].forEach(function (o) {
@@ -3800,18 +3878,70 @@
        107/6155: auch extras_premium/goldring-premium, tier/plan
        'premium' und echtes premium-Flag am Artikel/Abo. */
     if (!i || typeof i !== 'object') return false;
+    /* 110/6455: ausdrueckliches Premium-Aus + Premium-ID/
+       Kategorie ist Widerspruch, nie Premium raten; Basis-
+       Tier + Premium-ID ebenso. category_id/sku/slug zaehlen. */
+    var tiers = [i.tier, i.plan, i.type].map(normField)
+      .filter(Boolean);
+    var tierPrem = tiers.some(function (x) {
+      return /^premium([_\-+\s]|$)/.test(x);
+    });
+    var tierBasis = tiers.some(function (x) {
+      return /^(basis|basic|free|gratis)$/.test(x);
+    });
+    if (tierPrem && tierBasis) return false;
+    var cat = normField(i.category) || normField(i.category_id);
+    var id = (strVal(i.id) || strVal(i.item_id) ||
+      strVal(i.itemId) || strVal(i.sku) || strVal(i.slug))
+      .trim().toLowerCase();
+    var tok0 = function (v) {
+      return !/(^|[_\-+])(not|no|non)[_-]premium/.test(v) &&
+        /(^|[_\-+\s])premium([_\-+\s]|\d|$)/.test(v);
+    };
+    var named = tierPrem || tok0(cat) || tok0(id);
+    var flagOff = [i.premium, i.is_premium, i.premium_active]
+      .some(function (x) {
+        return x === false || x === 0 ||
+          (typeof x === 'string' &&
+           /^(false|0|off|aus|no|nein|inactive|expired)$/i.test(x.trim()));
+      });
+    if (flagOff && named) return false;
     if (flagTrue(i.premium) || flagTrue(i.is_premium) ||
         flagTrue(i.premium_active)) return true;
-    var tier = normField(i.tier) || normField(i.plan) ||
-      normField(i.type);
-    if (/^premium([_\-+\s]|$)/.test(tier)) return true;
-    var cat = normField(i.category);
-    var id = (strVal(i.id) || strVal(i.item_id)).trim().toLowerCase();
+    if (tierPrem) return true;
     var tok = function (v) {
       return !/(^|[_\-+])(not|no|non)[_-]premium/.test(v) &&
         /(^|[_\-+\s])premium([_\-+\s]|\d|$)/.test(v);
     };
     return tok(cat) || tok(id);
+  }
+  /* 110/6454: purchasable auch 'true'/'1'/1.0, Widerspruch
+     mit buyable/is_purchasable = nicht kaufbar. */
+  function purchasableOk(i) {
+    var vals = [i && i.purchasable, i && i.buyable,
+      i && i.is_purchasable].filter(function (x) {
+        return x !== undefined && x !== null;
+      });
+    if (!vals.length) return true;
+    var on = vals.some(function (x) {
+      return x === true || x === 1 ||
+        (typeof x === 'string' && /^(true|1|yes|ja)$/i.test(x.trim()));
+    });
+    var off = vals.some(function (x) {
+      return !(x === true || x === 1 ||
+        (typeof x === 'string' && /^(true|1|yes|ja)$/i.test(x.trim())));
+    });
+    return on && !off;
+  }
+  /* 110/6459: kaputter/negativer Preis ist nie Gratis-Basis. */
+  function priceBad(item, cur) {
+    return priceSources(item, cur).some(function (raw) {
+      if (raw === undefined || raw === null) return false;
+      var r = (typeof raw === 'string' && /^\d+,\d+$/.test(raw.trim()))
+        ? raw.trim().replace(',', '.') : raw;
+      var n = decVal(r);
+      return n == null || n < 0;
+    });
   }
   function isFreeBasisItem(i) {
     if (!i || typeof i !== 'object' || isPremiumItem(i)) return false;
@@ -3832,8 +3962,21 @@
     var cat = normField(i.category);
     var basisCat = /^(basis|basic|free|gratis|grundfunktionen|included|standard)$/.test(cat) ||
       flagTrue(i.included_in_basis) || flagTrue(i.free_basis);
-    if (!(i.purchasable === undefined || i.purchasable === true ||
-        i.purchasable === 1) && !basisCat) return false;
+    if (!purchasableOk(i) && !basisCat) return false; /* 110/6454 */
+    /* 110/6459: verschachteltes Fiat ({price:{eur:5}}) und
+       kaputter Preis machen nie 'gratis enthalten'. */
+    var nestedFiat = ['price', 'prices', 'cost', 'costs'].some(
+      function (k) {
+        var o = i[k];
+        return o && typeof o === 'object' && !Array.isArray(o) &&
+          Object.keys(o).some(function (g) {
+            return o[g] !== undefined && o[g] !== null &&
+              o[g] !== 0 && o[g] !== '0' && o[g] !== false &&
+              /(eur|usd|gbp|chf|fiat|cash|stripe|paypal|klarna|sepa|billing|checkout|payment|cents?)/i.test(g);
+          });
+      });
+    if (nestedFiat || priceBad(i, 'coins') ||
+        priceBad(i, 'diamonds')) return false;
     return priceOf(i, 'coins') == null &&
       priceOf(i, 'diamonds') == null &&
       (priceZero(i, 'coins') || priceZero(i, 'diamonds') ||
@@ -3860,7 +4003,16 @@
         return intVal(t.replace(/[. \u00a0\u202f]/g, ''));
       }
       if (/^\+\d+$/.test(t)) return intVal(t.slice(1)); /* 108/6251 */
-      if (/^\d+[.,]0+$/.test(t)) return intVal(t.split(/[.,]/)[0]);
+      /* 110/6451: '+12,0'/'1.000,0'/'12.' sind dieselbe ganze
+         Zahl, sonst '-' trotz gesunder Zahl. */
+      if (/^\+?\d+[.,]0+$/.test(t)) {
+        return intVal(t.replace(/^\+/, '').split(/[.,]/)[0]);
+      }
+      if (/^\+?\d{1,3}([. \u00a0\u202f]\d{3})+[.,]0+$/.test(t)) {
+        return intVal(t.replace(/^\+/, '').split(/[.,]0+$/)[0]
+          .replace(/[. \u00a0\u202f]/g, ''));
+      }
+      if (/^\+?\d+\.$/.test(t)) return intVal(t.replace(/^\+|\.$/g, ''));
     }
     return null;
   }
@@ -3880,8 +4032,14 @@
     if (v && typeof v === 'object' && !Array.isArray(v)) {
       var inner = ['total', 'count', 'value', 'amount'].filter(
         function (g) { return v[g] !== undefined && v[g] !== null; });
-      if (inner.length !== 1) return null;
-      v = v[inner[0]];
+      /* 110/6453: {total:5,count:5} ist derselbe volle Stand;
+         Widerspruch bleibt unbekannt, nie Fake-0. */
+      if (!inner.length) return null;
+      var ivals = inner.map(function (g) { return balVal(v[g], cur); });
+      if (ivals.some(function (x) { return x == null || x !== ivals[0]; })) {
+        return null;
+      }
+      return ivals[0];
     }
     if (typeof v === 'string' && /^[+-]?\d+,\d+$/.test(v.trim())) {
       v = v.trim().replace(',', '.');
@@ -4055,8 +4213,17 @@
      Premium, Geschenke), Max = voller Stand, Stand darf 0
      werden, nie negativ, kein Auto-Auffuellen. Server-Split-
      Felder werden ignoriert. */
+  /* 110/6456: Name wie Backend (app.js isMainAdmin): NFKC
+     (Vollbreite) + Zero-Width/Bidi raus, sonst sperrte das
+     Profil Panel/Schalter aus, obwohl die API Admin ist.
+     Trenner/Lookalikes bleiben fremd. Name allein = kein Recht. */
+  function mainNameKey(v) {
+    return strVal(v).normalize('NFKC')
+      .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+      .trim().toLowerCase();
+  }
   function isMainAdminName() {
-    return strVal(state.me && state.me.username).trim().toLowerCase() ===
+    return mainNameKey(state.me && state.me.username) ===
       'mrflammenfurz';
   }
   function walletTotalUnits(v) {
@@ -4214,10 +4381,18 @@
      Panel/Badge, Namens-Gate in canAdmin/isMain bleibt. */
   function adminField(me, names) {
     if (!me) return undefined;
-    for (var i = 0; i < names.length; i++) {
-      if (me[names[i]] !== undefined) return me[names[i]];
-    }
-    return undefined;
+    /* 110/6456: Alias-Widerspruch (admin_mode:false +
+       adminMode:true, role:user + rank:admin) ist kein
+       Beweis - Sentinel, den alle Gates fail-closed lesen
+       (Modus aus, kein Panel, kein Schalter). */
+    var seen = [], vals = [];
+    names.forEach(function (n) {
+      if (me[n] === undefined) return;
+      var k = typeof me[n] + ':' + String(me[n]).trim().toLowerCase();
+      if (seen.indexOf(k) < 0) { seen.push(k); vals.push(me[n]); }
+    });
+    if (vals.length > 1) return '__flv_conflict__';
+    return vals.length ? vals[0] : undefined;
   }
   function adminModeOff(me) {
     /* Snapshot 95 (4952): wie Backend adminModeOn (app.js) -
@@ -4254,8 +4429,7 @@
        Moderator). Ein fremdes Konto mit DB-'admin'/can_admin/
        capabilities sieht hier kein Panel, das der Server dann
        mit 404 sperrt - oeffentlich kein Rang, kein Badge. */
-    if (strVal(me.username).trim().toLowerCase() !==
-        'mrflammenfurz') return false;
+    if (mainNameKey(me.username) !== 'mrflammenfurz') return false;
     /* Snapshot 59 (1371): Admin nur mit Rang. Ist der eigene Rang
        bekannt, entscheidet er allein - ein widersprechendes
        can_admin-Flag (z. B. bei moderator/user) oeffnet nichts.
@@ -4312,7 +4486,7 @@
      Konto: Rang admin/superadmin oder admin_mode-Stand vom Server).
      Fremde Konten sehen nie einen Admin-Schalter. */
   function isMainAdminAccount(me) {
-    if (!me || strVal(me.username).trim().toLowerCase() !== 'mrflammenfurz') return false;
+    if (!me || mainNameKey(me.username) !== 'mrflammenfurz') return false;
     var roleRaw2 = adminField(me, ['role', 'user_role', 'rank']);
     var r = typeof roleRaw2 === 'string' ? normRole(roleRaw2) : ''; /* 109/6356 */
     /* 4352: ausdruecklicher Nicht-Admin-Rang versteckt auch den
@@ -4345,7 +4519,9 @@
       (typeof adminField(me, ['admin_mode', 'adminMode',
         'admin_enabled', 'adminEnabled']) === 'string' &&
        !!adminField(me, ['admin_mode', 'adminMode',
-        'admin_enabled', 'adminEnabled']).trim()) ||
+        'admin_enabled', 'adminEnabled']).trim() &&
+       adminField(me, ['admin_mode', 'adminMode',
+        'admin_enabled', 'adminEnabled']) !== '__flv_conflict__') ||
       adminField(me, ['can_admin', 'canAdmin']) === true ||
       adminField(me, ['can_admin', 'canAdmin']) === 1; /* 109/6356 */
   }
@@ -4456,7 +4632,7 @@
       '<p class="flv-note" id="flv-danger-hint">Knopf wird erst aktiv, wenn Passwort und das passende Bestätigungswort eingetragen sind.</p>' +
       /* Snapshot 93 (4756): Hinweis nur im DOM des Haupt-Admins,
          nie versteckt bei anderen Konten. */
-      (strVal(me.username).trim().toLowerCase() === 'mrflammenfurz'
+      (mainNameKey(me.username) === 'mrflammenfurz'
         ? '<p class="flv-note" id="flv-danger-main" hidden>🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt.</p>'
         : '') +
       '</div></details></div>' +
@@ -4487,11 +4663,11 @@
      Diamanten gesamt, Wert, alles benutzbar, keine
      Trennung in Teile, kein Auffuellen. */
   function ownKey() {
-    return strVal(state.me && state.me.username).trim().toLowerCase();
+    return mainNameKey(state.me && state.me.username); /* 110/6456 */
   }
   function isMainAdminMe() {
     var me = state.me || {};
-    return strVal(me.username).trim().toLowerCase() === 'mrflammenfurz' &&
+    return mainNameKey(me.username) === 'mrflammenfurz' &&
       (flagTrue(me.is_main_admin) || flagTrue(me.is_admin) || canAdmin(me));
   }
   /* Gesamtwert centgenau ohne Float-Drift (Einheiten/10000=EUR). */
@@ -4552,7 +4728,10 @@
        ueberschrieb per renderWallet die Vorschau - der Tausch
        buchte fair, das Echo galt als falsch. Name entscheidet
        fuer den Haupt-Admin, sonst der Server-Wert. */
-    if (isMainAdminName()) return 0;
+    /* 110/6453: fair (0) nur Haupt-Admin mit DB-Flag/Rang
+       (isMainAdminMe), nie Name allein; Katalog meldet jetzt
+       denselben Spread wie die Tausch-API. */
+    if (isMainAdminMe()) return 0;
     var v = numVal(effectiveWallet().exchange_spread_percent);
     if (v != null && Number.isInteger(v) && v >= 0 && v < 100) {
       return v;
@@ -5491,8 +5670,11 @@
           ? item.id : 'Artikel')) + '</b> ' + tierBadge + '</span>' +
       /* Snapshot 58 (1268): Dauer/Gutschrift nur als echte positive
          ganze Zahl - 'false'/negativ/kaputt ist keine Angabe. */
-      (validPrice(item.duration_days) ? '<span class="flv-note">' +
-        fmtNum(item.duration_days) + ' Tage</span>' : '') + '</div>' +
+      (validPrice(item.duration_days || item.durationDays ||
+          item.days)
+        ? '<span class="flv-note">' +
+          fmtNum(item.duration_days || item.durationDays ||
+            item.days) + ' Tage</span>' : '') + '</div>' +
       /* Snapshot 74 (2866): Server-Beschreibung darf keinen
          Echtgeld-Kauf versprechen (PayPal/Stripe/Euro) - hier
          wird nur mit Coins/Diamanten gekauft, Text faellt weg. */
@@ -5590,9 +5772,17 @@
         : intVal(v) != null ? String(intVal(v)) : null;
     };
     var allItems = arrOf(data.items).map(function (i) {
-      /* 108/6254: item_id/category_id sind dieselbe ID. */
+      /* 108/6254: item_id/category_id sind dieselbe ID.
+         110/6454: Widerspruch (id!=item_id) = Artikel weg,
+         nie den falschen kaufen. */
       if (!i || typeof i !== 'object') return i;
       var o = Object.assign({}, i);
+      if (o.id !== undefined && o.item_id !== undefined &&
+          String(o.id) !== String(o.item_id)) o._idConflict = true;
+      if (o.category !== undefined && o.category_id !== undefined &&
+          String(o.category) !== String(o.category_id)) {
+        o._idConflict = true;
+      }
       if (o.id === undefined && o.item_id !== undefined) {
         o.id = o.item_id;
       }
@@ -5600,9 +5790,19 @@
           o.category_id !== undefined) o.category = o.category_id;
       return o;
     }).filter(function (i) {
-      var k = i && idKey(i.id);
-      if (!k || seenItem[k]) return false;
-      seenItem[k] = true; return true;
+      var k = i && !i._idConflict && idKey(i.id);
+      if (!k) return false;
+      /* 110/6454: Dublette mit anderem Preis/Namen/Kategorie
+         ist Widerspruch - beide weg statt erster gewinnt. */
+      var sig = JSON.stringify([i.category, i.name,
+        priceOf(i, 'coins'), priceOf(i, 'diamonds')]);
+      if (seenItem[k]) {
+        if (seenItem[k] !== sig) seenItem[k] = '__conflict__';
+        return false;
+      }
+      seenItem[k] = sig; return true;
+    }).filter(function (i) {
+      return seenItem[idKey(i.id)] !== '__conflict__';
     });
     var allCats = arrOf(data.categories).map(function (c) {
       if (!c || typeof c !== 'object') return c;
@@ -5656,8 +5856,7 @@
          bleiben Live-only und tauchen nicht als Kauf auf). */
       /* Snapshot 68 (2267): Geschenke/Live-only nie als Shop-Kauf,
          auch wenn purchasable fehlt (effect_status/Kategorie). */
-      return (i.purchasable === undefined || i.purchasable === true ||
-        i.purchasable === 1) && !realMoneyPriced(i) &&
+      return purchasableOk(i) && !realMoneyPriced(i) && /* 110/6454 */
         normField(i.effect_status) !== 'live_only' &&
         normField(i.category) !== 'gifts' && !isLiveGiftItem(i) &&
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
@@ -6592,7 +6791,11 @@
       fixed: 'fixed', done: 'fixed', resolved: 'fixed',
       behoben: 'fixed', erledigt: 'fixed', closed: 'closed',
       open_: 'open', neu: 'open', in_bearbeitung: 'reviewing',
-      geschlossen: 'closed' };
+      geschlossen: 'closed',
+      /* 110/6457: wie Backend (app.js) - dieselben Aliase. */
+      pending_review: 'reviewing', awaiting_review: 'reviewing',
+      in_pruefung: 'reviewing', in_prüfung: 'reviewing',
+      abgeschlossen: 'closed', fertig: 'fixed' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -6610,7 +6813,11 @@
       games: 'spiele', game: 'spiele', profil: 'profil',
       profile: 'profil', sonstiges: 'sonstiges',
       other: 'sonstiges', sonstige: 'sonstiges',
-      wallet_shop: 'wallet', anmeldung_konto: 'login' };
+      wallet_shop: 'wallet', anmeldung_konto: 'login',
+      /* 110/6457: wie Backend. */
+      premium: 'wallet', abo: 'wallet', zahlung: 'wallet',
+      payment: 'wallet', dating: 'chat', fehlerbericht: 'bug',
+      spiel: 'spiele', lives: 'live', chats: 'chat' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -6642,18 +6849,29 @@
   function supportNorm(t) {
     if (!t || typeof t !== 'object') return t;
     var o = Object.assign({}, t);
-    if (!validId(o.id)) {
-      o.id = validId(o.report_id) ? o.report_id
-        : validId(o.ticket_id) ? o.ticket_id
-        : validId(o.bug_report_id) ? o.bug_report_id : o.id;
-    }
+    /* 110/6457: Alias-Widerspruch = unbekannt, nie Admin-
+       Aktion auf falscher Meldung / falschem Status. */
+    var ids = [o.id, o.report_id, o.ticket_id, o.bug_report_id]
+      .filter(validId).map(intVal);
+    o.id = ids.length &&
+      !ids.some(function (x) { return x !== ids[0]; }) ? ids[0] : null;
     if (!strVal(o.title)) o.title = strVal(o.subject) || strVal(o.name);
     if (!strVal(o.description)) {
       o.description = strVal(o.message) || strVal(o.body) ||
         strVal(o.text) || strVal(o.details);
     }
-    if (!strVal(o.category)) o.category = strVal(o.type) || strVal(o.kind);
-    if (!strVal(o.status)) o.status = strVal(o.state);
+    var cats = [o.category, o.type, o.kind].map(supportCatKey)
+      .filter(Boolean);
+    o.category = cats.length &&
+      !cats.some(function (x) { return x !== cats[0]; })
+      ? cats[0] : (strVal(o.category) || strVal(o.type) ||
+        strVal(o.kind) ? 'unknown' : o.category);
+    var stats = [o.status, o.state].map(supportStatusKey)
+      .filter(Boolean);
+    o.status = stats.length &&
+      !stats.some(function (x) { return x !== stats[0]; })
+      ? stats[0] : (strVal(o.status) || strVal(o.state)
+        ? 'unknown' : o.status);
     if (!strVal(o.username)) {
       o.username = strVal(o.author && o.author.username) ||
         strVal(o.user && o.user.username) || strVal(o.reporter);
@@ -6715,10 +6933,19 @@
       'support_reports', 'items']); /* 5856 */
     if (!list) return null;
     var seen = {};
-    return arrOf(list).map(supportNorm).filter(function (t) { /* 109/6357 */
+    /* 110/6458: Dublette mit anderem Status/Art = Status
+       unbekannt statt erster gewinnt (Admin-Aktion sicher). */
+    return arrOf(list).map(supportNorm).filter(function (t) {
       if (!validId(t.id)) return true;
       var k = String(intVal(t.id));
-      if (seen[k]) return false; seen[k] = true; return true;
+      if (seen[k]) {
+        if (supportStatusKey(seen[k].status) !==
+            supportStatusKey(t.status)) seen[k].status = 'unknown';
+        if (supportCatKey(seen[k].category) !==
+            supportCatKey(t.category)) seen[k].category = 'unknown';
+        return false;
+      }
+      seen[k] = t; return true;
     });
   }
   /* Nur grobe Plattform (Android/iOS/Web), nie User-Agent,
@@ -7593,7 +7820,7 @@
     /* Snapshot 68 (2270): exakter Name sperrt auch ohne Flag -
        Panel sieht nur der Haupt-Admin selbst, nichts wird oeffentlich. */
     var isMain = u.is_main_admin === true || u.is_main_admin === 1 ||
-      strVal(u.username).trim().toLowerCase() === 'mrflammenfurz' ||
+      mainNameKey(u.username) === 'mrflammenfurz' ||
       (isSelf && isMainAdminMe()); /* nur im Admin-Bereich sichtbar */
     /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
        Höherrang-Ziele sperrt der Server - Buttons gleich ehrlich sperren.
@@ -8052,7 +8279,7 @@
            Haupt-Admin-ID, falls der Name in der Zeile fehlt.
            Snapshot 75 (2968): eigene Zeile ist der Haupt-Admin
            (Panel sieht nur er), auch ohne Name/mainIds. */
-        return strVal(uname).trim().toLowerCase() === 'mrflammenfurz' ||
+        return mainNameKey(uname) === 'mrflammenfurz' ||
           (validId(uid) && !!adminState.mainIds[intVal(uid)]) ||
           (validId(uid) && state.me && validId(state.me.id) &&
            intVal(uid) === intVal(state.me.id) && isMainAdminName());
@@ -8772,6 +8999,10 @@
               toast('Dieses Audioformat wird nicht unterstützt. Es wurde nichts gesendet.'); sync(); return;
             }
             var blob = new Blob(chunks, { type: type }); chunks = [];
+            if (!blob.size) { /* 110/6472 */
+              toast('Aufnahme war leer – Mikrofon hat keine Daten geliefert. Es wurde nichts gesendet, bitte erneut aufnehmen.');
+              sync(); return;
+            }
             if (blob.size > 1000000) {
               toast('Sprachnachricht zu groß. Bitte kürzer aufnehmen (max. 2 Minuten).'); sync(); return;
             }
@@ -8794,8 +9025,16 @@
             if (el2 >= 120000 && rec) { try { rec.stop(); } catch (e) {} }
           };
           tick(); tickInt = setInterval(tick, 250);
-        }, function () {
-          toast('Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
+        }, function (err) { /* 110/6472 ehrlich je Fehlerart */
+          var n110 = err && err.name;
+          toast((n110 === 'NotAllowedError' || n110 === 'SecurityError'
+            ? 'Mikrofon wurde nicht erlaubt. Bitte in der App erlauben und erneut tippen.'
+            : n110 === 'NotFoundError' || n110 === 'DevicesNotFoundError'
+            ? 'Kein Mikrofon gefunden.'
+            : n110 === 'NotReadableError' || n110 === 'TrackStartError'
+            ? 'Mikrofon ist gerade belegt. Andere App schließen und erneut tippen.'
+            : 'Mikrofon ist nicht verfügbar.')
+            + ' Es wurde nichts aufgenommen. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
         });
     });
     var discard = $('#flv-voice-discard', el);
@@ -9201,8 +9440,13 @@
             stage = 1;
             // Snapshot 72 (KI6): genaue Koordinate verlaesst Geraet nie, 0,05-Raster wie Chat.
             var coarse = function (v) { return Number((Math.round(v / 0.05) * 0.05).toFixed(2)); };
+            var lat110 = pos && pos.coords ? Number(pos.coords.latitude) : NaN; /* 110/6473 */
+            var lon110 = pos && pos.coords ? Number(pos.coords.longitude) : NaN;
+            if (!isFinite(lat110) || !isFinite(lon110) ||
+                lat110 < -90 || lat110 > 90 || lon110 < -180 || lon110 > 180)
+              throw new Error('Standort gerade nicht verfügbar. Es wurde kein Standort gespeichert.');
             return api('/dating/location', { method: 'POST', body: {
-              latitude: coarse(pos.coords.latitude), longitude: coarse(pos.coords.longitude) } });
+              latitude: coarse(lat110), longitude: coarse(lon110) } });
           })
           .then(function (r) {
             if (!echoOk(r)) {
@@ -9225,10 +9469,14 @@
             if (stage > 0) refresh('dating');
             else { btn.disabled = false; btn.textContent = label; }
           });
-      }, function () {
+      }, function (err) { /* 110/6473 ehrlich je Fehlerart */
         btn.disabled = false; btn.textContent = label;
-        toast('Standort wurde nicht erlaubt. Ohne Standort kein Dating.');
-      }, { timeout: 12000, maximumAge: 600000, enableHighAccuracy: false }); // Snapshot 87: Standort nur grob, nur fuer Dating, nur auf Klick - nie fuer alle Nutzer/beim Start
+        toast(err && err.code === 1
+          ? 'Standort wurde abgelehnt. Ohne groben Standort kein Dating.'
+          : err && err.code === 3
+          ? 'Standort hat zu lange gedauert. Bitte erneut versuchen – ohne Standort kein Dating.'
+          : 'Standort gerade nicht verfügbar. Bitte draußen oder später erneut versuchen – ohne Standort kein Dating.');
+      }, { timeout: 12000, maximumAge: 60000, enableHighAccuracy: false }); /* 110/6473 max. 1 Min. alt statt 10 */ // Snapshot 87: Standort nur grob, nur fuer Dating, nur auf Klick - nie fuer alle Nutzer/beim Start
     });
     var del = $('#flv-d-delete');
     if (del) del.addEventListener('click', function () {
