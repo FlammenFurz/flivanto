@@ -1,3 +1,12 @@
+// Snapshot 106 / KI8 (6071-6080): Kodierte Upload-/Media-/
+// YouTube-Routen ehrlich wie Klartext (guardPath statt path:
+// %75pload war generisch 503 statt upload_disabled, youtube%2f-
+// check umging die video_id-Typpruefung), Scrubber auch w3w-/
+// Plus-Code-Felder, exakte Distanz (distance_km/m, nicht
+// max_distance_km/Bucket-Label) und Strasse+Hausnummer/PLZ+Stadt
+// in Texten (Stadt-Feld war Adress-Kanal im Swipe), Rewrite/
+// GET-500-Retry zaehlt Firewall-Rate nicht doppelt (Markierung
+// aus firewall.js). Voice/Standort/Firewall wie 105.
 // Snapshot 105 / KI8 (5971-5980): Interner Fehler Live/Freunde/
 // Profil Router-Seite: kodierte/Gross-/;-Routen (LIVE, me%2fprofile,
 // dating%2fdiscover, friends%2f) erreichten den Handler mit der
@@ -145,14 +154,19 @@ import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat 
 // Fehlt die Datei oder wirft sie, laeuft die App unveraendert
 // weiter (Lesen/Eintritt wird nie durch Firewall-Fehler getoetet);
 // der eingebaute Scanner-Guard unten bleibt trotzdem aktiv.
-let firewallFnPromise=null, firewallOverride=null;
-export function __setFirewallForTests(fn){firewallOverride=fn;firewallFnPromise=null}
+let firewallFnPromise=null, firewallOverride=null, firewallMark=null;
+export function __setFirewallForTests(fn){firewallOverride=fn;firewallFnPromise=null;firewallMark=null}
+// 106/6073: Rewrite/Retry erzeugt neue Request-Objekte - ohne
+// Markierung zaehlte app.js die Firewall-Rate doppelt.
+const markFirewallChecked=req=>{try{if(firewallMark)firewallMark(req)}catch(e){}};
 async function loadFirewall(){
   if(firewallOverride!==null)return firewallOverride;
   if(!firewallFnPromise){
     firewallFnPromise=(async()=>{
       try{
         const mod=await import('./firewall.js');
+        if(mod&&typeof mod.markFirewallChecked==='function')
+          firewallMark=mod.markFirewallChecked;
         for(const name of ['firewallGuard','checkFirewall','firewallCheck','firewall','handleFirewall','guardRequest','onRequest','default']){
           const v=mod&&mod[name];
           if(typeof v==='function')return v;
@@ -602,7 +616,16 @@ export function scrubCoordinates(value){
      // data/geohash/what3words); location_updated_at bleibt.
      const locKey=lk==='location'||lk.endsWith('_location')
        ||lk==='location_data'||lk==='location_info'
+       ||['w3w','plus_code','pluscode','open_location_code','olc',
+          'geohash','what3words','what_3_words'].includes(lk) // 106/6072
        ||lk.split('_').some(t=>['address','adresse','geohash','what3words'].includes(t));
+     // 106/6072: exakte Distanz ist Standort (Triangulation),
+     // nur Bucket-Label + eigene max_distance_km-Einstellung bleiben.
+     const distKey=(['distance_km','distance_m','distance_metres',
+       'distance_meters','exact_distance','dist_km','dist_m',
+       'entfernung_km','entfernung_m'].includes(lk)
+       ||(lk==='distance'&&typeof v==='number'))
+       &&typeof v!=='boolean'&&v!==null;
      // 102/5674: Strasse/Anschrift/Wohnadresse nie raus;
      // position/home nur als Adresse/Koordinaten raus
      // (numerische Queue-/Spiel-Position und Bereich 'home'
@@ -628,7 +651,7 @@ export function scrubCoordinates(value){
        'remote_address','cf_connecting_ip','x_forwarded_for',
        'forwarded_for','user_ip','login_ip','last_ip'].includes(lk)
        &&typeof v!=='boolean'&&v!==null;
-     if(!coordKey&&!locVal&&!keyIsPair&&!ipKey)
+     if(!coordKey&&!locVal&&!keyIsPair&&!ipKey&&!distKey)
       out[k]=(BASE64_KEY.test(k)||isBase64Value(v))&&typeof v==='string'
         ?v:scrubCoordinates(v);} // 100/5473 Base64 nie anfassen
    return out;}
@@ -644,6 +667,8 @@ export function scrubCoordinates(value){
    .replace(/[\u06f0-\u06f9]/g,c=>String(c.charCodeAt(0)-0x06f0))
    .replace(/[\uff0e\u3002\u00b7]/g,'.')
    .replace(/\uff1a/g,':')
+   .replace(/\b(?:[^\s,;]{2,}(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer)|(?:[A-ZÄÖÜ][a-zäöüß-]+\s+)?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer))\s+\d{1,4}[a-z]?\b/gi,'[Adresse entfernt]') // 106/6072
+   .replace(/\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß-]{2,}\b/g,'[Adresse entfernt]') // 106/6072 PLZ+Stadt
    .replace(COORD_GEOHASH,'[Standort entfernt]')
    .replace(COORD_GEO_URI,'[Standort entfernt]')
    .replace(COORD_PLUS,'[Standort entfernt]')
@@ -671,7 +696,7 @@ async function scrubJsonResponse(response){
    // genau durchreichen (kein Parse/Stringify: grosse Zahlen
    // und Base64 bleiben exakt, weniger CPU je Antwort).
    const text=await response.clone().text();
-   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 103 Hints PLZ/Fullwidth, 102/5674+5675, 105 IP
+   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 103 Hints PLZ/Fullwidth, 102/5674+5675, 105 IP
      return response;
    const data=JSON.parse(text);
    const headers=new Headers(response.headers);
@@ -731,11 +756,13 @@ export async function handleRequest(request,env){
   if(scan&&!(scan==='ua'&&FW_EXEMPT.has(guardPath))
       &&!(await isMainAdminSession(request,env)))
     return errJson(403,'forbidden','Anfrage abgelehnt.');
+  let fwChecked=false; // 106/6073
   if(!FW_EXEMPT.has(guardPath)){
     try{
       const fw=await loadFirewall();
       if(fw){
         const verdict=await fw(request,env,{path,method});
+        fwChecked=true;
         // KI7-Vertrag: {ok:true,request} (Body schon gelesen, diese
         // Request-Instanz weiterverwenden) / {ok:false,response}.
         if(verdict&&verdict.ok===true&&verdict.request instanceof Request)
@@ -815,7 +842,8 @@ export async function handleRequest(request,env){
         '/api/'+rewriteSegs.map(encodeURIComponent).join('/')
         +u.search,request.url),request);
       try{if(request.cf)rewritten.cf=request.cf;}catch(e){}
-      request=rewritten;}catch(e){}
+      request=rewritten;
+      if(fwChecked)markFirewallChecked(request);}catch(e){} // 106/6073 keine Doppelzaehlung in app.js
   }
   // 98: Body-Limit je Route + Voice-/Standort-Format ehrlich.
   if(['POST','PUT','PATCH'].includes(method)){
@@ -846,7 +874,7 @@ export async function handleRequest(request,env){
   // (GET media/* bleibt Legacy-404, videos/*-Aktionen bleiben echt.)
   // Snapshot 91 (KI10, 4595): vor der DB-Pruefung - ohne DB kam
   // sonst generisch temporarily_unavailable statt upload_disabled.
-  if(path==='upload'||(path.startsWith('media/')&&!['GET','HEAD'].includes(request.method.toUpperCase())))
+  if(guardPath==='upload'||(guardPath.startsWith('media/')&&!['GET','HEAD'].includes(method))) // 106/6071 kodiert ehrlich
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
   // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
   // ist allgemein verboten - auch me/profile/location,
@@ -903,12 +931,12 @@ export async function handleRequest(request,env){
   // Compat-/Gate-FEHLER scheitern (Handler lesen selbst ehrlich
   // aus der DB und melden echte Fehler selbst). Firewall und
   // eine echte Sperr-Antwort des Gates gelten weiter.
-  const isProfileRead=method==='GET'&&(['me/profile','me/stats','me/activity','me/visibility','me/profile-videos','profile','friends'].includes(path)
-    ||path.startsWith('profile/')||/^users\/[^/]+$/.test(path));
+  const isProfileRead=method==='GET'&&(['me/profile','me/stats','me/activity','me/visibility','me/profile-videos','profile','friends'].includes(guardPath)
+    ||guardPath.startsWith('profile/')||/^users\/[^/]+$/.test(guardPath)); // 106/6071 kodiert wie Klartext
   // 101 Zusatz Wallet: Lesen wie Profil - Compat-/Gate-FEHLER
   // (fremder Kern) darf Wallet nicht pauschal 503 geben; der
   // Handler meldet einen echten Wallet-DB-Fehler selbst ehrlich.
-  const isWalletRead=method==='GET'&&['wallet','wallet/transactions'].includes(path);
+  const isWalletRead=method==='GET'&&['wallet','wallet/transactions'].includes(guardPath); // 106/6071
   const compatExempt=isEntry||isProfileRead||isWalletRead;
   // 103 Backend-down-Fix: Compat ist Heilung, kein Gate. Ein
   // Compat-Fehler darf nie wieder das ganze Backend pauschal
@@ -951,7 +979,7 @@ export async function handleRequest(request,env){
   // youtube_saved mit 500 statt ehrlich 400. Guard hier im Router
   // (Defense in Depth, Body nur als Clone lesen, Original bleibt fuer
   // moderation.js; kaputtes/fehlendes JSON meldet moderation.js selbst).
-  if(request.method.toUpperCase()==='POST'&&(path==='youtube/check'||path==='youtube/saved')){
+  if(method==='POST'&&(guardPath==='youtube/check'||guardPath==='youtube/saved')){ // 106/6071 kodiert umgeht Typpruefung nicht
     try{
       const raw=await request.clone().text();
       if(raw.trim()&&raw.length<=16384){
@@ -1001,6 +1029,7 @@ export async function handleRequest(request,env){
       const retryReq=new Request(request.url,
         {method:'GET',headers:request.headers});
       try{if(request.cf)retryReq.cf=request.cf;}catch(e){}
+      if(fwChecked)markFirewallChecked(retryReq); // 106/6073
       const again=await dispatch(retryReq);
       if(again instanceof Response&&again.status!==500)response=again;
       else if(again instanceof Response){

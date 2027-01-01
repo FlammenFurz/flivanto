@@ -1,4 +1,13 @@
-// Flivanto eigene Firewall (Snapshot 102, KI7, Aufgaben 5661-5670).
+// Flivanto eigene Firewall (Snapshot 106, KI8, Aufgaben 6071-6080).
+// 106: Dating-Profil-Fotos Upload-Kappe wie Router (1,6 MB statt
+// falscher Write-413 ab 256 KB), SSRF auch in URL-Arrays/links,
+// CamelCase-Passwortfelder nicht als Angriff gescannt (Login-
+// Fehlalarm), Entity-/Kommentar-Verschleierung (&#x3c;script,
+// UNION/**/SELECT, 'or'a'='a) erkannt, markFirewallChecked gegen
+// Doppelzaehlung nach Router-Rewrite/Retry. Ehrlich: Netzwerk-
+// DDoS macht Cloudflare, DNS-Rebinding/echte IP-Herkunft kann
+// diese App-Schicht nicht beweisen.
+// Snapshot 102, KI7, Aufgaben 5661-5670.
 // 102: Smuggling-Header sperrt Haupt-Admin/Login nie aus, kein
 // Strike aus Haupt-Admin-Login-Claim, SSRF auch Multicast/Doku-
 // Bereiche, NoSQL-Operator-Keys blockiert, DB-E-Mail mit Punkt
@@ -46,7 +55,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '105.1'; // 105: 1-Probe-Ensure, gesund 0 Writes
+export const FIREWALL_VERSION = '106.1'; // 106: Dating-Kappe/SSRF-Array/Entity-Muster
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -104,13 +113,15 @@ const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|w
 const PATTERNS = [
   ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html)[\s/>]/i],
   ['xss', /<\s*img[^>]+on\w+\s*=/i],
-  ['xss', /\bon(error|load|click|mouseover|focus|toggle|animationstart|pointerover)\s*=\s*["'`]/i],
+  ['xss', /\bon(error|load|click|mouseover|focus|toggle|animationstart|animationend|pointerover|begin|end)\s*=\s*["'`]/i], // 106 onbegin/onend
+  ['xss', /\bformaction\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html)\s*:/i], // 106
   ['xss', /(javascript|vbscript|data\s*:\s*text\/html)\s*:/i],
   ['xss', /document\s*\.\s*(cookie|location|write)\b/i],
   ['sqli', /\bunion\s+(all\s+)?select\b/i],
   ['sqli', /\b(drop|truncate)\s+table\b/i],
   ['sqli', /;\s*(delete\s+from|insert\s+into|update\s+\w+\s+set|drop\s+|alter\s+table|create\s+table)\b/i],
   ['sqli', /['"]\s*(or|and)\s+['"]?\d+['"]?\s*=\s*['"]?\d+/i],
+  ['sqli', /['"]\s*(or|and)\s+['"][a-z0-9_]+['"]\s*=\s*['"][a-z0-9_]+['"]?/i], // 106 'or'a'='a
   ['sqli', /\b(or|and)\s+1\s*=\s*1\s*(--|#|\/\*)/i],
   ['sqli', /\b(information_schema|pg_catalog|xp_cmdshell|load_file\s*\(|into\s+(out|dump)file)\b/i],
   ['sqli', /\b(sleep|benchmark|pg_sleep|waitfor\s+delay)\s*\(/i],
@@ -131,10 +142,20 @@ const SKIP_SCAN_KEYS = new Set([
   'image_base64', 'avatar_data', 'banner_data', 'idempotency_key',
   'client_msg_id', 'audio_hash', 'join_code',
 ]);
-const URL_KEYS = /(^|_)(url|link|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto)($|_)/i; // 102/5668
+const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
+  .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
+const URL_KEYS = /(^|_)(url|urls|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto)($|_)/i; // 102/5668, 106 links/urls
 
 const enc = new TextEncoder();
 const checkedRequests = new WeakSet();
+// 106/6073: Router-Rewrite/GET-500-Retry baut neue Request-
+// Objekte aus einem schon geprueften Request - Markierung
+// verhindert doppelte Rate-Zaehlung in app.js (Defense in Depth
+// bleibt, nur nicht doppelt fuer denselben echten Request).
+export function markFirewallChecked(req) {
+  if (req && (typeof req === 'object' || typeof req === 'function'))
+    checkedRequests.add(req);
+}
 const tablesByDb = new WeakMap();
 let cleanupCounter = 0;
 
@@ -235,6 +256,7 @@ export function classifyRoute(method, path) {
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
   else if (mutation && (/(^|[/-])voice(-audio)?(\/|$)/.test(p) // 104/5871 friend-/match-voice Upload-Kappe
     || p === 'profile/avatar' || p === 'profile/banner'
+    || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
     || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
   else if (p === 'search' || p.startsWith('search/') || p.startsWith('youtube')) routeClass = 'search';
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
@@ -264,6 +286,27 @@ function decodeRepeated(s) {
 
 // Einzelnen Text auf Angriffsmuster pruefen. Rueckgabe nur die
 // Kategorie, nie der Inhalt (Logs duerfen keine Inhalte sehen).
+// 106/6076: HTML-Entities dekodieren (&#x3c;script, jav&#x09;
+// ascript) - sonst ging verschleiertes XSS an den Mustern vorbei.
+function decodeEntities(s) {
+  let out = s;
+  for (let i = 0; i < 2; i++) {
+    const next = out
+      .replace(/&#x([0-9a-f]{1,6});?/gi, (m, h) => {
+        const n = parseInt(h, 16);
+        return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; })
+      .replace(/&#(\d{1,7});?/g, (m, d) => {
+        const n = +d;
+        return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; })
+      .replace(/&(lt|gt|quot|apos|colon|tab|newline);/gi, (m, n) =>
+        ({ lt: '<', gt: '>', quot: '"', apos: "'", colon: ':',
+           tab: '\t', newline: '\n' })[n.toLowerCase()] || m)
+      .replace(/&amp;/gi, '&');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
 export function inspectText(value) {
   if (typeof value !== 'string' || !value) return null;
   if (value.includes('\u0000')) return 'null_byte';
@@ -273,8 +316,14 @@ export function inspectText(value) {
   for (let off = 0; off < value.length; off += 64512) {
     const text = value.slice(off, off + 65536);
     const decoded = decodeRepeated(text);
+    // 106/6076: Varianten gegen Verschleierung - Entities,
+    // SQL-Kommentare als Leerzeichen (UNION/**/SELECT), Tabs/
+    // Newlines in javascript: heraus.
+    const variants = [text, decoded, decodeEntities(decoded),
+      decodeEntities(decoded).replace(/\/\*[\s\S]*?\*\//g, ' ')
+        .replace(/[\t\n\r]/g, '')];
     for (const [category, re] of PATTERNS) {
-      if (re.test(text) || (decoded !== text && re.test(decoded))) return category;
+      for (const v of variants) if (re.test(v)) return category;
     }
     if (off + 65536 >= value.length) break;
   }
@@ -282,7 +331,7 @@ export function inspectText(value) {
 }
 
 function isPrivateHost(hostname) {
-  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, ''); // 106 localhost./internal.
   if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')
     || h.endsWith('.lan') || h.endsWith('.home')) return true;
   if (h === '::1' || h === '::' || /^fe[89ab]:/.test(h)
@@ -333,14 +382,23 @@ function inspectJson(value, depth, state) {
       // 100/5468: Angriffsmuster auch im Feldnamen, nicht nur Wert.
       const kc = inspectText(k); if (kc) return kc;
       const lk = k.toLowerCase();
-      if (SKIP_SCAN_KEYS.has(lk)) continue;
-      if (typeof v === 'string' && URL_KEYS.test(lk)) {
-        const c = inspectText(v);
-        if (c) return c;
-        try {
-          const u = new URL(v);
-          if (!['http:', 'https:'].includes(u.protocol) || isPrivateHost(u.hostname)) return 'ssrf';
-        } catch { /* kein URL-Wert, Handler meldet das ehrlich */ }
+      // 106/6075: CamelCase wie Snake (newPassword/audioBase64
+      // wurden gescannt, Passwort mit <script = Login-403).
+      if (SKIP_SCAN_KEYS.has(lk) || SKIP_SCAN_KEYS_FLAT.has(lk.replace(/[^a-z0-9]/g, ''))) continue;
+      if (URL_KEYS.test(lk) && (typeof v === 'string' || Array.isArray(v))) {
+        // 106/6075: SSRF auch in URL-Arrays (links:[...] ging durch).
+        const stack = [v];
+        while (stack.length) {
+          const cur = stack.pop();
+          if (Array.isArray(cur)) { stack.push(...cur); continue; }
+          if (typeof cur !== 'string') continue;
+          const c = inspectText(cur);
+          if (c) return c;
+          try {
+            const u = new URL(cur);
+            if (!['http:', 'https:'].includes(u.protocol) || isPrivateHost(u.hostname)) return 'ssrf';
+          } catch { /* kein URL-Wert, Handler meldet das ehrlich */ }
+        }
         continue;
       }
       const c = inspectJson(v, depth + 1, state);

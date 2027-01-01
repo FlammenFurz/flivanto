@@ -1,3 +1,20 @@
+// Snapshot 106 (KI4, Aufgaben 6031-6040): Mensch-Serverregeln -
+// Zug (Wuerfeln+Ziehen zusammen) max. 10 s (turn_started_at/
+// turn_deadline_at, nur Serverzeit); Timeout loest serverseitig
+// aus (runBots-Poll/tick/verspaetete Aktion): System wuerfelt und
+// zieht automatisch zu Ende, erst danach ist der naechste dran.
+// Werfen ist Pflicht, aber nur bei legalem Wurf auf einen Gegner
+// auf Nicht-Safe-Feld (Safe-Punkte 5/15/25/35 und Startfelder
+// 0/10/20/30 schuetzen weiter, Gegangene/Haus-Zwang/Ziel geben
+// keine Pflicht): Wer stattdessen anders zieht oder in der
+// Zieh-Phase die Zeit verstreichen laesst, dessen Wurf-Figur wird
+// vom Blitz getroffen und geht zurueck ins Haus (serverautoritativ,
+// Event lightning/selfThrow + screenShatter + buttKick in
+// last_move.event/View/Ergebnis/runBots-Eintrag). Wuerfelt erst
+// das System per Timeout, fuehrt es den Pflichtwurf selbst aus
+// (keine Strafe fuer eine Wahl, die der Spieler nie hatte).
+// Bericht: work/snapshot106/ki4.md.
+//
 // Snapshot 105 (KI4, Aufgaben 5931-5940): Alle 8 Spiele je
 // 100x Bot/Bot + 100x Mensch/Bot (normal) + 25x leicht =
 // 1800 Partien plus Zielproben/Fuzz - zwei Luecken repariert:
@@ -437,6 +454,25 @@
 // falscher Phase wird in normalizeState wieder 'move'). Die View
 // liefert dafuer can_roll/can_move/awaiting_move je Betrachter:
 // can_roll ist nur fuer den Spieler am Zug in phase 'roll' true.
+// Snapshot 106: Ein Zug (Wuerfeln+Ziehen) hat max. 10 s
+// (st.turn_started_at/turn_deadline_at/turn_deadline_seat,
+// turn_system_rolled = System hat per Timeout gewuerfelt; View:
+// deadline_at/server_now/remaining_ms/seconds_left/turn_expired/
+// must_capture/capture_tokens/capture_moves/last_event). Timeout
+// wird NICHT in normalizeState/View ausgefuehrt (Pollen mutiert
+// nicht, Awards gingen verloren), sondern in runBots (App-Poll),
+// per action 'tick' (jeder Sitz/Host) und bei verspaeteter
+// roll/move-Aktion statt dieser. Extra-Wurf (6) und Zugwechsel
+// starten ein neues 10-s-Fenster, Haus-Versuche bleiben im selben.
+// Werfen-Pflicht: last_move.mandatory_capture_required/satisfied,
+// capture_tokens, missed_capture_moves/missed_captures, penalty
+// ({token,from,to:-1,...} oder null) und event
+// ({type:'capture_throw'|'lightning_self_throw',
+// kind:'buttKick'|'selfThrow', effects:[...], token=betroffene
+// Figur, move_token=gezogene Figur|null}); normaler Wurf =
+// buttKick+screenShatter, Blitz-Strafe = lightning+selfThrow+
+// screenShatter+buttKick. Strafe: die (progress-staerkste)
+// Wurf-Figur geht ins Haus, Gegner bleibt, keine Punkte/Awards.
 //
 // --- Brett-Kodierung Vier gewinnt (Frontend: 7x6-Raster) ---
 // st.board = 6 Reihen x 7 Spalten, board[reihe][spalte]:
@@ -602,7 +638,9 @@ export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffe
 export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.';
 export function isActiveGameType(type) { return typeof type === 'string' // Snapshot 80: ['ludo']/{toString} coercierte sonst zu true
   && Object.prototype.hasOwnProperty.call(GAMES, type); }
+export const LUDO_TURN_MS = 10000; // Snapshot 106: max. 10 s je Zug
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43,
+  turn_time_ms: LUDO_TURN_MS, turn_seconds: 10,
   starts: [0, 10, 20, 30],
   // Snapshot 85 (Hats): je Seite ein Safe-Punkt (Mitte der Seite,
   // absolut +5 ab Farb-Start) - dort wird niemand geworfen/
@@ -971,7 +1009,9 @@ const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
   'quiz_secret', 'quiz_used', 'remaining_pairs', 'reveal_until',
   'right_end', 'roll_number', 'roll_tries', 'rolls_left',
   'rounds_total', 'sheets', 'stock_count', 'streaks', 'time_limit_ms',
-  'tokens', 'total_pairs', 'total_rounds', 'totals', 'winning_line',
+  'tokens', 'total_pairs', 'total_rounds', 'totals',
+  'turn_deadline_at', 'turn_deadline_seat', 'turn_started_at',
+  'turn_system_rolled', 'winning_line',
   'wished_suit'];
 function clearGameFields(st) { for (const k of GAME_FIELDS) delete st[k]; }
 // Snapshot 84 (KI4): Beendetes Spiel hat keinen offenen Zug mehr.
@@ -991,6 +1031,11 @@ function clearEndedOpenMove(st) {
   // offen (roll_tries stand sonst wie ein offener Zug im Ende-
   // Zustand, z. B. Normalize-Sieger nach Versuch 1 von 3).
   if ('roll_tries' in st) st.roll_tries = 0;
+  // Snapshot 106: Ende hat keine offene Zug-Deadline mehr.
+  if ('turn_started_at' in st) st.turn_started_at = null;
+  if ('turn_deadline_at' in st) st.turn_deadline_at = null;
+  if ('turn_deadline_seat' in st) st.turn_deadline_seat = null;
+  if ('turn_system_rolled' in st) st.turn_system_rolled = false;
   for (const k of ['can_roll', 'can_score', 'can_draw', 'can_pass',
     'can_flip', 'can_move', 'awaiting_move']) {
     if (k in st) st[k] = false;
@@ -1090,6 +1135,144 @@ function ludoCaptured(st, idx, dest) {
     });
   });
   return out;
+}
+
+// Snapshot 106: Legale Pflichtwurf-Optionen eines Wurfs. Nur
+// Figuren aus ludoMovable (Haus-Zwang bei 6 geht vor, eigene
+// Stapel/Ziel-Regeln gelten) und nur Gegner auf Nicht-Safe-Feld
+// (ludoCaptured: Safe-Punkte/Startfelder schuetzen, Gegangene sind
+// Geister). Leere Liste = keine Werfen-Pflicht.
+export function ludoCaptureMoves(st, idx, dice) {
+  if (!Number.isInteger(idx) || idx < 0 || idx > 3) return [];
+  const me = Array.isArray(st?.players) ? st.players[idx] : null;
+  if (!me || !Number.isInteger(dice) || dice < 1 || dice > 6) return [];
+  const tokens = Array.isArray(st.tokens?.[me.seat]) ? st.tokens[me.seat] : [];
+  return ludoMovable(st, idx, dice).flatMap((token) => {
+    const from = tokens[token], to = ludoDest(from, dice);
+    const captured = ludoCaptured(st, idx, to);
+    if (!captured.length) return [];
+    const toAbsolute = ludoAbsolute(idx, to);
+    return [{ token, from, to, from_absolute: ludoAbsolute(idx, from),
+      to_absolute: toAbsolute,
+      captured_tokens: captured.map(([seatId, ot]) => ({
+        seat: seatId, token: ot, from_absolute: toAbsolute })) }];
+  });
+}
+// Straf-Figur bei verpasstem Pflichtwurf: die progress-staerkste
+// Wurf-Figur (deterministisch, bei Gleichstand niedrigster Index).
+function ludoPenaltyMove(captureMoves) {
+  return [...captureMoves].sort((a, b) => b.from - a.from
+    || a.token - b.token)[0] || null;
+}
+function ludoMissedCaptures(captureMoves) {
+  const seen = new Set(), out = [];
+  for (const move of captureMoves) {
+    for (const c of move.captured_tokens) {
+      const key = `${c.seat}:${c.token}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ ...c, capture_token: move.token,
+        to_absolute: move.to_absolute });
+    }
+  }
+  return out;
+}
+// Frontend-Event (Animation): normaler Wurf = Arschtritt +
+// Bildschirm bricht; Blitz-Strafe = Blitz trifft die eigene
+// Wurf-Figur (selfThrow), Bildschirm bricht, Arschtritt ins Haus.
+function ludoThrowEvent({ seat, token, moveToken = null, from, to,
+  fromAbsolute = null, toAbsolute = null, capturedTokens = [],
+  penalty = null, auto = false, timeout = false, moveCount = 0,
+  at = Date.now() }) {
+  const lightning = !!penalty;
+  return { id: `ludo-${moveCount}-${seat}-${token}-`
+      + (lightning ? 'lightning' : 'capture'),
+    type: lightning ? 'lightning_self_throw' : 'capture_throw',
+    kind: lightning ? 'selfThrow' : 'buttKick',
+    effects: lightning
+      ? ['lightning', 'selfThrow', 'screenShatter', 'buttKick']
+      : ['buttKick', 'screenShatter'],
+    seat, token, move_token: moveToken, from, to,
+    from_absolute: fromAbsolute, to_absolute: toAbsolute,
+    captured_tokens: capturedTokens.map((c) => ({ ...c })),
+    penalty: penalty ? { ...penalty,
+      missed_captures: (penalty.missed_captures || []).map((c) => ({ ...c })),
+      effects: [...penalty.effects] } : null,
+    auto: !!auto, timeout: !!timeout, at };
+}
+function ludoSetTurnDeadline(st, now = Date.now()) {
+  const seat = st.players?.[st.turn]?.seat ?? null;
+  st.turn_started_at = seat ? now : null;
+  st.turn_deadline_at = seat ? now + LUDO_TURN_MS : null;
+  st.turn_deadline_seat = seat;
+  st.turn_system_rolled = false;
+}
+function ludoClearTurnDeadline(st) {
+  st.turn_started_at = null; st.turn_deadline_at = null;
+  st.turn_deadline_seat = null; st.turn_system_rolled = false;
+}
+function ludoTurnExpired(st, now = Date.now()) {
+  return isLudo(st) && !st.game_over
+    && st.phase !== 'waiting' && st.phase !== 'lobby'
+    && st.players.length >= 2 && st.players.length <= 4
+    && !!st.players[st.turn] && !st.players[st.turn].left
+    && st.turn_deadline_seat === st.players[st.turn].seat
+    && Number.isSafeInteger(st.turn_deadline_at)
+    && now >= st.turn_deadline_at;
+}
+// Deadline aus Altbestand ehrlich lesen: gueltiges Fenster (genau
+// 10 s, gleicher Sitz) bleibt inkl. abgelaufener Deadline (Timeout
+// feuert dann in runBots/tick); fehlend/kaputt/falscher Sitz =
+// frisches Fenster ab jetzt (Altspiel bekommt seine 10 s, kein
+// Client kann sich per Riesen-Deadline mehr Zeit schenken).
+function ludoNormalizeDeadline(st, isLobby, now = Date.now()) {
+  const current = st.players[st.turn];
+  if (st.game_over || isLobby || st.players.length < 2
+    || st.players.length > 4 || !current || current.left) {
+    ludoClearTurnDeadline(st);
+    return;
+  }
+  const started = Number.isSafeInteger(st.turn_started_at)
+    ? st.turn_started_at : null;
+  const deadline = Number.isSafeInteger(st.turn_deadline_at)
+    ? st.turn_deadline_at : null;
+  const sameSeat = st.turn_deadline_seat === current.seat;
+  if (sameSeat && started !== null && deadline === started + LUDO_TURN_MS
+    && started <= now + 1000) {
+    // Kleine Uhr-Skew (<=1 s Zukunft) kappen, sonst Fenster lassen.
+    st.turn_started_at = Math.min(started, now);
+    st.turn_deadline_at = st.turn_started_at + LUDO_TURN_MS;
+  } else if (sameSeat && deadline !== null && deadline > 0
+    && deadline <= now + LUDO_TURN_MS) {
+    st.turn_started_at = deadline - LUDO_TURN_MS;
+    st.turn_deadline_at = deadline;
+  } else if (sameSeat && started !== null && started > 0 && started <= now) {
+    st.turn_started_at = started;
+    st.turn_deadline_at = started + LUDO_TURN_MS;
+  } else {
+    ludoSetTurnDeadline(st, now);
+    return;
+  }
+  st.turn_deadline_seat = current.seat;
+  st.turn_system_rolled = st.turn_system_rolled === true;
+}
+function ludoDeadlineView(st, now = Date.now()) {
+  const active = isLudo(st) && !st.game_over
+    && st.phase !== 'waiting' && st.phase !== 'lobby'
+    && st.players.length >= 2 && st.players.length <= 4
+    && !!st.players[st.turn] && !st.players[st.turn].left
+    && Number.isSafeInteger(st.turn_deadline_at);
+  const deadline = active ? st.turn_deadline_at : null;
+  const remaining = deadline === null ? 0 : Math.max(0, deadline - now);
+  return { turn_started_at: active ? st.turn_started_at : null,
+    turn_deadline_at: deadline, deadline_at: deadline,
+    turn_deadline_seat: active ? st.turn_deadline_seat : null,
+    turn_seat: st.players?.[st.turn]?.seat ?? null,
+    server_now: now, remaining_ms: remaining,
+    seconds_left: Math.ceil(remaining / 1000),
+    time_limit_ms: LUDO_TURN_MS, turn_time_limit_ms: LUDO_TURN_MS,
+    turn_seconds: 10, turn_expired: ludoTurnExpired(st, now),
+    system_rolled: active && st.turn_system_rolled === true };
 }
 
 // ---------- Vier gewinnt: Brett-Helfer (rein, ohne Zustand) ----------
@@ -3274,6 +3457,7 @@ function normalizeStateInner(st) {
         st.phase = 'roll'; st.movable = [];
         if (st.dice === 6) {
           st.roll_tries = 0;
+          st.turn_deadline_seat = null; // Snapshot 106: Extra-Wurf = neues 10-s-Fenster
           st.message = `🎲 6 – keine Figur kann ziehen, ${playerName(me)} würfelt nochmal`;
         } else if (noTrack && st.roll_tries < 2) {
           st.roll_tries++;
@@ -3281,6 +3465,7 @@ function normalizeStateInner(st) {
         } else {
           st.message = `🎲 ${st.dice} – keine Figur kann ziehen, nächster Spieler`;
           if (st.players.length >= 2) nextTurn(st);
+          st.turn_deadline_seat = null; // Snapshot 106: neuer Spieler, neues Fenster
         }
       }
     } else {
@@ -3308,27 +3493,40 @@ function normalizeStateInner(st) {
       const lm = st.last_move;
       const idx = lm ? st.players.findIndex((x) => x.seat === String(lm.seat)) : -1;
       const posOk = (v) => Number.isInteger(v) && v >= -1 && v <= LUDO.goalEnd;
-      const diceOk = lm && (lm.dice == null
-        || (Number.isInteger(lm.dice) && lm.dice >= 1 && lm.dice <= 6
-          && (lm.from === LUDO.house
-            ? lm.to === 0 && lm.dice === 6
-            : lm.to - lm.from === lm.dice)));
-      const moveOk = idx >= 0 && Number.isInteger(lm.token) && lm.token >= 0
-        && lm.token < LUDO.tokens && posOk(lm.from) && posOk(lm.to)
-        && lm.to > lm.from && lm.to - Math.max(lm.from, 0) <= 6
-        && (lm.from !== LUDO.house || lm.to === 0)
-        && st.tokens[st.players[idx].seat]?.[lm.token] === lm.to
-        && diceOk;
+      const tokenOk = (v) => Number.isInteger(v) && v >= 0 && v < LUDO.tokens;
+      const diceVal = lm && Number.isInteger(lm.dice)
+        && lm.dice >= 1 && lm.dice <= 6 ? lm.dice : null;
+      // Snapshot 106: Blitz-Strafe ohne Figurenzug (Timeout, nur
+      // Pflichtwurf waere moeglich gewesen): token = Straf-Figur,
+      // from = Laufstrecke, to = Haus, dice = verpasster Wurf.
+      const penaltyOnly = !!(lm?.penalty && lm.to === LUDO.house
+        && tokenOk(lm.token) && Number.isInteger(lm.from)
+        && lm.from >= 0 && lm.from < LUDO.track && diceVal !== null
+        && lm.penalty.token === lm.token && lm.penalty.from === lm.from);
+      const diceOk = lm && (lm.dice == null || (diceVal !== null
+        && (penaltyOnly
+          ? lm.from + diceVal < LUDO.track
+            && !ludoIsSafeField(ludoAbsolute(idx, lm.from + diceVal))
+          : lm.from === LUDO.house
+            ? lm.to === 0 && diceVal === 6
+            : lm.to - lm.from === diceVal)));
+      const moveOk = idx >= 0 && tokenOk(lm.token)
+        && posOk(lm.from) && posOk(lm.to) && diceOk
+        && (penaltyOnly
+          ? st.tokens[st.players[idx].seat]?.[lm.token] === LUDO.house
+          : lm.to > lm.from && lm.to - Math.max(lm.from, 0) <= 6
+            && (lm.from !== LUDO.house || lm.to === 0)
+            && st.tokens[st.players[idx].seat]?.[lm.token] === lm.to);
       if (moveOk) {
+        const seatId = st.players[idx].seat;
         const toAbs = ludoAbsolute(idx, lm.to);
         const safe = ludoIsSafeField(toAbs);
         const seenCaptured = new Set();
-        const capturedTokens = safe || toAbs === null ? []
+        const capturedTokens = penaltyOnly || safe || toAbs === null ? []
           : (Array.isArray(lm.captured_tokens) ? lm.captured_tokens : [])
             .filter((c) => {
-              if (!c || String(c.seat) === st.players[idx].seat
-                || !Number.isInteger(c.token) || c.token < 0
-                || c.token >= LUDO.tokens
+              if (!c || String(c.seat) === seatId
+                || !tokenOk(c.token)
                 || c.from_absolute !== toAbs
                 || st.tokens[String(c.seat)]?.[c.token] !== LUDO.house
                 || seenCaptured.has(`${c.seat}:${c.token}`)) return false;
@@ -3338,14 +3536,116 @@ function normalizeStateInner(st) {
             .slice(0, 12)
             .map((c) => ({ seat: String(c.seat), token: c.token,
               from_absolute: toAbs }));
-        st.last_move = { seat: st.players[idx].seat, token: lm.token,
+        // Snapshot 106: Verpasste Pflichtwuerfe/Blitz nur echt -
+        // Wurf-Figur steht noch auf 'from' (Straf-Figur im Haus),
+        // Ziel Nicht-Safe und Gegner steht noch dort. Gefaelschte
+        // Blitz-Events aus Altbestand fallen raus, der Zug bleibt.
+        const opponentsAt = (abs) => st.players.flatMap((p, pi) => {
+          if (pi === idx || p.left) return [];
+          return (st.tokens[p.seat] || []).flatMap((op, ot) =>
+            op >= 0 && op < LUDO.track && ludoAbsolute(pi, op) === abs
+              ? [{ seat: p.seat, token: ot, from_absolute: abs }] : []);
+        });
+        const rawMissed = Array.isArray(lm.missed_capture_moves)
+          ? lm.missed_capture_moves : [];
+        const missedMoves = [];
+        const seenMissed = new Set();
+        for (const m of rawMissed.slice(0, 4)) {
+          if (!m || !tokenOk(m.token) || seenMissed.has(m.token)
+            || !Number.isInteger(m.from) || m.from < 0
+            || m.from >= LUDO.track || diceVal === null
+            || m.to !== m.from + diceVal || m.to >= LUDO.track
+            || ludoIsSafeField(ludoAbsolute(idx, m.to))) continue;
+          const stands = st.tokens[seatId]?.[m.token] === m.from
+            || (lm.penalty?.token === m.token
+              && st.tokens[seatId]?.[m.token] === LUDO.house);
+          const victims = opponentsAt(ludoAbsolute(idx, m.to));
+          if (!stands || !victims.length) continue;
+          seenMissed.add(m.token);
+          missedMoves.push({ token: m.token, from: m.from, to: m.to,
+            from_absolute: ludoAbsolute(idx, m.from),
+            to_absolute: ludoAbsolute(idx, m.to),
+            captured_tokens: victims });
+        }
+        let penalty = null;
+        const rawPenalty = lm.penalty;
+        if (rawPenalty && tokenOk(rawPenalty.token)
+          && Number.isInteger(rawPenalty.from) && rawPenalty.from >= 0
+          && rawPenalty.from < LUDO.track && diceVal !== null
+          && st.tokens[seatId]?.[rawPenalty.token] === LUDO.house
+          && (penaltyOnly || rawPenalty.token !== lm.token)
+          && !capturedTokens.length) {
+          const missedTo = rawPenalty.from + diceVal;
+          const missedAbs = ludoAbsolute(idx, missedTo);
+          const victims = missedTo < LUDO.track
+            && !ludoIsSafeField(missedAbs) ? opponentsAt(missedAbs) : [];
+          if (victims.length) {
+            if (!missedMoves.some((m) => m.token === rawPenalty.token)) {
+              missedMoves.push({ token: rawPenalty.token,
+                from: rawPenalty.from, to: missedTo,
+                from_absolute: ludoAbsolute(idx, rawPenalty.from),
+                to_absolute: missedAbs, captured_tokens: victims });
+            }
+            penalty = { type: 'lightning_self_throw', kind: 'selfThrow',
+              reason: lm.timeout === true
+                ? 'timeout_mandatory_capture_missed'
+                : 'mandatory_capture_missed',
+              seat: seatId, token: rawPenalty.token,
+              from: rawPenalty.from, to: LUDO.house,
+              from_absolute: ludoAbsolute(idx, rawPenalty.from),
+              to_absolute: null, missed_to: missedTo,
+              missed_to_absolute: missedAbs,
+              missed_captures: victims.map((c) => ({ ...c,
+                capture_token: rawPenalty.token, to_absolute: missedAbs })),
+              effects: ['lightning', 'selfThrow', 'screenShatter', 'buttKick'] };
+          }
+        }
+        const missedCaptures = ludoMissedCaptures(missedMoves);
+        const required = capturedTokens.length > 0 || !!penalty;
+        const eventAt = Number.isSafeInteger(lm.event?.at)
+          ? lm.event.at : null;
+        const event = penalty
+          ? ludoThrowEvent({ seat: seatId, token: penalty.token,
+              moveToken: penaltyOnly ? null : lm.token,
+              from: penalty.from, to: LUDO.house,
+              fromAbsolute: penalty.from_absolute, toAbsolute: null,
+              penalty, auto: lm.auto === true,
+              timeout: lm.timeout === true,
+              moveCount: st.move_count, at: eventAt })
+          : capturedTokens.length
+            ? ludoThrowEvent({ seat: seatId, token: lm.token,
+                moveToken: lm.token, from: lm.from, to: lm.to,
+                fromAbsolute: ludoAbsolute(idx, lm.from),
+                toAbsolute: toAbs, capturedTokens,
+                auto: lm.auto === true, timeout: lm.timeout === true,
+                moveCount: st.move_count, at: eventAt })
+            : null;
+        st.last_move = { seat: seatId, token: lm.token,
+          move_token: penaltyOnly ? null : lm.token,
           from: lm.from, to: lm.to,
           from_absolute: ludoAbsolute(idx, lm.from), to_absolute: toAbs,
-          dice: Number.isInteger(lm.dice) ? lm.dice : null,
-          safe, captured: capturedTokens.length,
-          captured_tokens: capturedTokens };
+          dice: diceVal, safe: penaltyOnly ? false : safe,
+          captured: capturedTokens.length,
+          captured_tokens: capturedTokens,
+          auto: lm.auto === true, timeout: lm.timeout === true,
+          system: lm.system === true,
+          mandatory_capture_required: required,
+          mandatory_capture_satisfied: capturedTokens.length > 0,
+          capture_tokens: [...new Set([
+            ...(capturedTokens.length ? [lm.token] : []),
+            ...missedMoves.map((m) => m.token)])],
+          missed_capture_tokens: missedMoves.map((m) => m.token),
+          missed_capture_moves: missedMoves,
+          missed_captures: missedCaptures,
+          penalty, penalty_token: penalty?.token ?? null, event };
+        if (penaltyOnly && !penalty) st.last_move = null;
       } else st.last_move = null;
+      ludoNormalizeDeadline(st, isLobby); // Snapshot 106
     }
+  }
+  if (!isLudo(st)) { // Snapshot 106: Zug-Deadline nur Mensch
+    delete st.turn_started_at; delete st.turn_deadline_at;
+    delete st.turn_deadline_seat; delete st.turn_system_rolled;
   }
   if (isVier(st)) {
     // Feste Stein-Farben je Sitz: Spieler 1 rot (beginnt), Spieler 2 gelb.
@@ -3842,7 +4142,8 @@ export function gameInit(st) {
   st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
   st.phase = 'roll'; st.dice = null; st.movable = []; st.roll_tries = 0;
   st.last_rolls = seatMap(); st.last_roll = null;
-  st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (6 zum Rauskommen)`;
+  ludoSetTurnDeadline(st); // Snapshot 106: 10 s ab Spielstart
+  st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (6 zum Rauskommen, 10 Sekunden je Zug)`;
   return st;
 }
 
@@ -3906,7 +4207,7 @@ function takePendingAwards(st, awards) {
 // Wuerfel, Punkte, Richtigkeit, Sieger stehen nie im Body.
 const MOVE_TRANSPORT = ['action', 'room_id', 'expected_version', 'move_id', 'client_move_id']; // Snapshot 98: Idempotenz-ID ist Transport
 const MOVE_FIELDS = {
-  ludo: { roll: [], move: ['token'], finish: [] },
+  ludo: { roll: [], move: ['token'], tick: [], finish: [] }, // Snapshot 106: tick = Timeout ausloesen
   'vier-gewinnt': { drop: ['column', 'col', 'spalte'], finish: [] },
   'tic-tac-toe': { place: ['row', 'reihe', 'column', 'col', 'spalte',
     'cell', 'index', 'feld'], finish: [] },
@@ -3926,7 +4227,7 @@ const MOVE_FIELDS = {
     next: [], tick: [], finish: [] },
 };
 const MOVE_ALIASES = {
-  ludo: { roll: 'roll', move: 'move', finish: 'finish' },
+  ludo: { roll: 'roll', move: 'move', tick: 'tick', finish: 'finish' },
   'vier-gewinnt': { drop: 'drop', move: 'drop', finish: 'finish' },
   'tic-tac-toe': { place: 'place', move: 'place', mark: 'place', finish: 'finish' },
   kniffel: { roll: 'roll', hold: 'hold', toggle_hold: 'hold', keep: 'hold',
@@ -4472,7 +4773,8 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
 }
 
 // awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
-function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
+function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
+  opts = {}) { // Snapshot 106: opts nur intern (System-Timeout)
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
   // Snapshot 95 (KI4): Host ist nur echtes true (Aufrufer liefern
   // Boolean; 'false'/1/{} beendeten sonst als Host). Skalar-/
@@ -4529,7 +4831,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
     }
     return fail(GAME_REBUILDING_MESSAGE, 410, 'game_rebuilding');
   }
-  if (idx < 0 && !(isHost && (action === 'finish' || (isQuiz(st) && action === 'tick')))) return fail('Du hast keinen Spielplatz in diesem Spiel.', 403, 'not_a_player');
+  if (idx < 0 && !(isHost && (action === 'finish' || ((isQuiz(st) || isLudo(st)) && action === 'tick')))) return fail('Du hast keinen Spielplatz in diesem Spiel.', 403, 'not_a_player');
   // Snapshot 68 (KI4): pending Award (Kniffel) vor dem game_over-
   // Fehler ausliefern, sonst geht er verloren.
   if (st.game_over && takePendingAwards(st, awards)) {
@@ -4548,7 +4850,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
     return fail('Das Spiel ist schon beendet.', 409, 'game_over');
   }
   const me = st.players[idx];
-  if (me?.left && action !== 'finish') return fail('Du hast dieses Spiel verlassen.', 403, 'player_left');
+  if (me?.left && action !== 'finish'
+    && !(isLudo(st) && action === 'tick')) return fail('Du hast dieses Spiel verlassen.', 403, 'player_left');
   // Snapshot 71 (KI4): In der Lobby wird nicht gespielt (Zuschauer/
   // Zurueck/Leave duerfen keinen Zug ausloesen); nur Host-Finish
   // schliesst den Warteraum ehrlich ohne Sieger/Awards.
@@ -5367,13 +5670,44 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
   // Snapshot 69 (KI4): Ludo-Spielerzahl 2-4 auch im Altbestand
   // erzwingen (alle anderen Spiele prueften das schon; 1 oder 5+
   // Spieler liefen sonst als kaputtes Solo-/Kollisionsspiel).
-  if ((action === 'roll' || action === 'move')
+  if ((action === 'roll' || action === 'move' || action === 'tick')
     && (st.players.length < 2 || st.players.length > 4)) {
     return fail('Mensch ärgere dich nicht braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+  }
+  // Snapshot 106: Timeout serverseitig ausloesen - per tick (jeder
+  // Sitz/Host, auch Zuschauer-Host) oder statt einer verspaeteten
+  // roll/move-Aktion. Der andere Spieler ist erst nach diesem
+  // abgeschlossenen System-Zug dran, nie davor. System-Zuege
+  // (opts.system, nur intern aus ludoTimeoutAdvance) laufen durch.
+  if (action === 'tick') {
+    if (!ludoTurnExpired(st)) {
+      return { ok: true, action: 'tick', tick: true, timeout: false,
+        changed: false, moves: [], ...ludoDeadlineView(st) };
+    }
+    const out = ludoTimeoutAdvance(st, awards, 12, 'normal');
+    return { ok: true, action: 'tick', tick: true, timeout: true,
+      auto: true, system: true, changed: out.moves.length > 0,
+      moves: out.moves, event: out.event, penalty: out.penalty,
+      ...(out.status ? { status: out.status,
+        winner_seat: st.winner_seat ?? null } : {}),
+      ...ludoDeadlineView(st) };
+  }
+  if ((action === 'roll' || action === 'move') && !opts.system
+    && ludoTurnExpired(st)) {
+    const out = ludoTimeoutAdvance(st, awards, 12, 'normal');
+    return { ok: true, action: 'timeout', timeout: true, auto: true,
+      system: true, late_action: action, changed: out.moves.length > 0,
+      moves: out.moves, event: out.event, penalty: out.penalty,
+      ...(out.status ? { status: out.status,
+        winner_seat: st.winner_seat ?? null } : {}),
+      ...ludoDeadlineView(st) };
   }
   if (action === 'roll') {
     if (st.turn !== idx || st.phase !== 'roll') return fail('Du bist nicht am Würfeln.', 409);
     st.dice = 1 + gameRandom(6);
+    // Snapshot 106: System-Wurf per Timeout merken - dann fuehrt
+    // das System auch den Pflichtwurf aus (keine Blitz-Strafe).
+    st.turn_system_rolled = opts.system === true;
     // Eigener Wuerfel je Spieler: letzter Wurf dieses Sitzes bleibt
     // in der View stehen, bis er wieder wuerfelt.
     const entry = { seat: me.seat, name: playerName(me), value: st.dice, dice: st.dice,
@@ -5381,12 +5715,23 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
     st.last_rolls = st.last_rolls || {};
     st.last_rolls[me.seat] = entry; st.last_roll = entry;
     st.movable = ludoMovable(st, idx, st.dice);
+    const captureMoves = ludoCaptureMoves(st, idx, st.dice);
+    const rollInfo = { auto: opts.auto === true,
+      timeout: opts.timeout === true, system: opts.system === true,
+      must_capture: captureMoves.length > 0,
+      mandatory_capture_required: captureMoves.length > 0,
+      capture_tokens: captureMoves.map((m) => m.token),
+      capture_moves: captureMoves };
     if (st.movable.length) {
       st.phase = 'move';
-      st.message = `🎲 ${st.dice} – ${playerName(me)} wählt eine Figur`;
+      st.message = captureMoves.length
+        ? `🎲 ${st.dice} – ⚠️ Pflichtwurf! ${playerName(me)} muss werfen, sonst trifft der Blitz die eigene Figur`
+        : `🎲 ${st.dice} – ${playerName(me)} wählt eine Figur`;
       // Snapshot 88 (KI4): Kopie - die Antwort teilte sonst die
-      // movable-Referenz mit dem gespeicherten Zustand.
-      return { ok: true, seat: me.seat, dice: st.dice, value: st.dice, movable: [...st.movable] };
+      // movable-Referenz mit dem gespeicherten Zustand. Deadline
+      // laeuft weiter (10 s fuer Wuerfeln+Ziehen zusammen).
+      return { ok: true, seat: me.seat, dice: st.dice, value: st.dice,
+        movable: [...st.movable], ...rollInfo, ...ludoDeadlineView(st) };
     }
     // Keine Figur kann ziehen. Bei 6: nochmal wuerfeln. Steht keine
     // eigene Figur auf der Laufstrecke (alle im Haus/Ziel): bis zu
@@ -5396,6 +5741,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
     st.phase = 'roll';
     if (st.dice === 6) {
       st.roll_tries = 0;
+      ludoSetTurnDeadline(st); // Extra-Wurf = neues 10-s-Fenster
       st.message = `🎲 6 – keine Figur kann ziehen, ${playerName(me)} würfelt nochmal`;
     } else if (noTrack && st.roll_tries < 2) {
       st.roll_tries++;
@@ -5403,8 +5749,10 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
     } else {
       st.message = `🎲 ${st.dice} – keine Figur kann ziehen, nächster Spieler`;
       nextTurn(st);
+      ludoSetTurnDeadline(st); // naechster Spieler, neues Fenster
     }
-    return { ok: true, seat: me.seat, dice: st.dice, value: st.dice, movable: [] };
+    return { ok: true, seat: me.seat, dice: st.dice, value: st.dice,
+      movable: [], ...rollInfo, ...ludoDeadlineView(st) };
   }
   if (action === 'move') {
     const rawToken = body.token;
@@ -5421,31 +5769,84 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
     const from = tokens[t];
     const dest = ludoDest(from, st.dice);
     const captured = ludoCaptured(st, idx, dest);
+    // Snapshot 106: Werfen-Pflicht vor dem Zug bestimmen (nur
+    // legaler Wurf auf Nicht-Safe-Gegner). Wer anders zieht,
+    // verliert die Wurf-Figur per Blitz ans Haus.
+    const captureMoves = ludoCaptureMoves(st, idx, st.dice);
+    const missedMoves = captured.length ? [] : captureMoves;
+    const penaltyMove = missedMoves.length
+      ? ludoPenaltyMove(missedMoves) : null;
     // Snapshot 85: Animations-Vertrag - wer wurde von wo ins eigene
     // Haus geworfen (Frontend/Koordinator animiert die Person).
     const capturedTokens = captured.map(([seatId, ot]) => ({
       seat: seatId, token: ot, from_absolute: ludoAbsolute(idx, dest) }));
     tokens[t] = dest;
     for (const [seatId, ot] of captured) st.tokens[seatId][ot] = LUDO.house; // geschlagen: zurueck ins Haus
+    let penalty = null;
+    if (penaltyMove) {
+      tokens[penaltyMove.token] = LUDO.house; // ⚡ Blitz: eigene Figur ins Haus
+      penalty = { type: 'lightning_self_throw', kind: 'selfThrow',
+        reason: opts.timeout === true
+          ? 'timeout_mandatory_capture_missed'
+          : 'mandatory_capture_missed',
+        seat: me.seat, token: penaltyMove.token,
+        from: penaltyMove.from, to: LUDO.house,
+        from_absolute: penaltyMove.from_absolute, to_absolute: null,
+        missed_to: penaltyMove.to,
+        missed_to_absolute: penaltyMove.to_absolute,
+        missed_captures: ludoMissedCaptures(missedMoves),
+        effects: ['lightning', 'selfThrow', 'screenShatter', 'buttKick'] };
+    }
     let points = 0;
     if (captured.length) { points = 3 * captured.length; st.scores[me.seat] = (st.scores[me.seat] || 0) + points; awards.push([me.seat, points, false]); }
     const cameOut = from === LUDO.house;
     const enteredGoal = from < LUDO.goalStart && dest >= LUDO.goalStart;
     const toAbsolute = ludoAbsolute(idx, dest);
-    st.last_move = { seat: me.seat, token: t, from, to: dest,
+    st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
+    const event = penalty
+      ? ludoThrowEvent({ seat: me.seat, token: penalty.token,
+          moveToken: t, from: penalty.from, to: LUDO.house,
+          fromAbsolute: penalty.from_absolute, penalty,
+          auto: opts.auto === true, timeout: opts.timeout === true,
+          moveCount: st.move_count })
+      : capturedTokens.length
+        ? ludoThrowEvent({ seat: me.seat, token: t, moveToken: t,
+            from, to: dest, fromAbsolute: ludoAbsolute(idx, from),
+            toAbsolute, capturedTokens,
+            auto: opts.auto === true, timeout: opts.timeout === true,
+            moveCount: st.move_count })
+        : null;
+    st.last_move = { seat: me.seat, token: t, move_token: t, from, to: dest,
       from_absolute: ludoAbsolute(idx, from), to_absolute: toAbsolute,
       dice: st.dice, safe: ludoIsSafeField(toAbsolute),
       captured: capturedTokens.length, // Snapshot 90 (KI4): Zaehler + Liste
-      captured_tokens: capturedTokens };
-    st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
+      captured_tokens: capturedTokens,
+      auto: opts.auto === true, timeout: opts.timeout === true,
+      system: opts.system === true,
+      mandatory_capture_required: captureMoves.length > 0,
+      mandatory_capture_satisfied: capturedTokens.length > 0,
+      capture_tokens: captureMoves.map((m) => m.token),
+      missed_capture_tokens: missedMoves.map((m) => m.token),
+      missed_capture_moves: missedMoves,
+      missed_captures: ludoMissedCaptures(missedMoves),
+      penalty, penalty_token: penalty?.token ?? null, event };
     // Snapshot 88 (KI4): Kopien - Antwort/last_move/captured_tokens
     // teilten sonst Referenzen mit dem gespeicherten Zustand.
+    const lastMoveCopy = JSON.parse(JSON.stringify(st.last_move));
     const moveInfo = { token: t, from, to: dest,
       from_absolute: st.last_move.from_absolute, to_absolute: toAbsolute,
       safe: st.last_move.safe,
       captured_tokens: capturedTokens.map((c) => ({ ...c })),
-      last_move: { ...st.last_move,
-        captured_tokens: capturedTokens.map((c) => ({ ...c })) } };
+      auto: opts.auto === true, timeout: opts.timeout === true,
+      system: opts.system === true,
+      mandatory_capture_required: captureMoves.length > 0,
+      mandatory_capture_satisfied: capturedTokens.length > 0,
+      must_capture: captureMoves.length > 0,
+      capture_tokens: captureMoves.map((m) => m.token),
+      missed_capture_tokens: missedMoves.map((m) => m.token),
+      missed_captures: lastMoveCopy.missed_captures,
+      penalty: lastMoveCopy.penalty, penalty_token: penalty?.token ?? null,
+      event: lastMoveCopy.event, last_move: lastMoveCopy };
     if (tokens.every((x) => x >= LUDO.goalStart)) { // alle 4 im Ziel
       st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
       st.message = `🏆 ${playerName(me)} gewinnt Mensch ärgere dich nicht!`;
@@ -5453,19 +5854,24 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
       awards.push([me.seat, 25, true]);
       st.game_over = true; st.phase = 'ended'; st.movable = [];
       st.roll_tries = 0; // Snapshot 103: kein offener Zug am Ende
+      ludoClearTurnDeadline(st); // Snapshot 106
       return { ok: true, status: 'ended', captured: captured.length,
-        points, ...moveInfo };
+        points, ...moveInfo, ...ludoDeadlineView(st) };
     }
     // Extra-Wurf nur bei 6 (nicht fuer Schlagen/Ziel-Einlauf).
     const extra = st.dice === 6;
-    const what = captured.length ? '💥 Figur geschlagen! '
+    const what = penalty
+      ? `⚡ Blitz! Pflichtwurf verpasst – eigene Figur von ${playerName(me)} geht zurück ins Haus. `
+      : captured.length ? '🍑💥 Arschtritt – Figur geschlagen! '
       : cameOut ? 'Figur rausgekommen. '
       : enteredGoal ? 'Figur im Ziel! '
       : st.last_move.safe ? '🛡️ Safe-Punkt – hier wird niemand geworfen. ' : '';
     st.phase = 'roll'; st.movable = []; st.roll_tries = 0;
     if (!extra) nextTurn(st);
+    ludoSetTurnDeadline(st); // Snapshot 106: Extra/naechster = neues Fenster
     st.message = what + (extra ? `${playerName(me)} würfelt nochmal (6)` : `${playerName(st.players[st.turn])} ist am Zug`);
-    return { ok: true, captured: captured.length, points, ...moveInfo };
+    return { ok: true, captured: captured.length, points, ...moveInfo,
+      ...ludoDeadlineView(st) };
   }
   return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
 }
@@ -5479,6 +5885,14 @@ export function gameActions(st, seat, isHost) {
   if (!isActive(st)) return finish; // deaktiviert: nur Host kann alten Raum schliessen
   if (st.phase === 'waiting' || st.phase === 'lobby') return finish; // Snapshot 71: Lobby ohne Spielzuege
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
+  // Snapshot 106: Abgelaufene Mensch-Deadline bietet nur noch den
+  // System-Tick an (jeder Sitz/Host) - kein verspaeteter Eigenzug.
+  if (isLudo(st) && !st.game_over && st.players.length >= 2
+    && st.players.length <= 4 && ludoTurnExpired(st)
+    && (idx >= 0 || isHost)) {
+    return [A('tick', '⏰ Zeit um – System würfelt/zieht automatisch'),
+      ...finish];
+  }
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (isQuiz(st)) {
     // Gleichzeitig antworten: kein Zugwechsel, jeder aktive Sitz
@@ -5570,8 +5984,17 @@ export function gameActions(st, seat, isHost) {
     return [...vierLegalColumns(st.board).map((c) => A('drop', `Spalte ${c + 1}`, { column: c })), ...finish];
   }
   if (st.players.length < 2 || st.players.length > 4) return finish; // Ludo 2-4
-  if (st.phase === 'roll') return [A('roll', '🎲 Würfeln'), ...finish];
-  return [...(st.movable || []).map((x) => A('move', `Figur ${x + 1} ziehen`, { token: x })), ...finish];
+  if (st.phase === 'roll') return [A('roll', '🎲 Würfeln (10 Sekunden je Zug)'), ...finish];
+  // Snapshot 106: Pflichtwurf sichtbar - Wurf-Figur wirft, jede
+  // andere Wahl loest die Blitz-Strafe aus (Body bleibt {token}).
+  const captureTokens = new Set(
+    ludoCaptureMoves(st, idx, st.dice).map((m) => m.token));
+  return [...(st.movable || []).map((x) => A('move',
+    captureTokens.has(x)
+      ? `🍑💥 Figur ${x + 1} wirft Gegner (Pflichtwurf)`
+      : captureTokens.size
+        ? `⚠️ Figur ${x + 1} ziehen (Blitz-Strafe: Pflichtwurf verpasst)`
+        : `Figur ${x + 1} ziehen`, { token: x })), ...finish];
 }
 
 // Bereinigte Ansicht: keine Geheimnisse. Ludo hat keine geheimen
@@ -5588,7 +6011,9 @@ const VIEW_KEYS = new Set(['type', 'title', 'players', 'scores', 'round',
   'phase', 'turn', 'move_count', 'attempts', 'closed']);
 const VIEW_KEYS_BY_GAME = {
   ludo: ['tokens', 'dice', 'movable', 'roll_tries', 'last_rolls', 'last_roll', 'dice_seat',
-    'can_roll', 'can_move', 'awaiting_move', 'last_move'],
+    'can_roll', 'can_move', 'awaiting_move', 'last_move',
+    'turn_started_at', 'turn_deadline_at', 'turn_deadline_seat',
+    'turn_system_rolled'], // Snapshot 106
   'vier-gewinnt': ['board', 'last_move', 'winning_line', 'legal_columns'],
   'tic-tac-toe': ['board', 'last_move', 'winning_line', 'legal_cells'],
   kniffel: ['sheets', 'totals', 'held', 'roll_number', 'rolls_left',
@@ -5866,9 +6291,18 @@ export function gameView(st, meSeat, status, isHost = false) {
   const ludoMine = isLudo(st) && base.is_player && canPlay && ludoTurnSeat === me
     && st.players.length >= 2 && st.players.length <= 4
     && !st.players[st.turn]?.left;
-  const ludoCanRoll = ludoMine && st.phase === 'roll';
-  const ludoCanMove = ludoMine && st.phase === 'move' && (st.movable || []).length > 0;
+  // Snapshot 106: Nach Deadline kein Eigenzug mehr (System zieht
+  // per tick/runBots), Pflichtwurf + Event fuer das Frontend.
+  const ludoDeadline = isLudo(st) ? ludoDeadlineView(st) : null;
+  const ludoExpired = !!ludoDeadline?.turn_expired;
+  const ludoCanRoll = ludoMine && st.phase === 'roll' && !ludoExpired;
+  const ludoCanMove = ludoMine && st.phase === 'move'
+    && (st.movable || []).length > 0 && !ludoExpired;
   const ludoAwaitingMove = isLudo(st) && !ended && st.phase === 'move';
+  const ludoCapture = isLudo(st) && canPlay && st.phase === 'move'
+    ? ludoCaptureMoves(st, st.turn, st.dice) : [];
+  const ludoEvent = isLudo(st) ? (view.last_move?.event ?? null) : null;
+  const ludoPenalty = isLudo(st) ? (view.last_move?.penalty ?? null) : null;
   // Snapshot 71 (KI4): Kniffel can_roll/can_score wie bei allen
   // anderen Spielen nur fuer den Betrachter am eigenen Zug -
   // vorher standen sie fuer Zuschauer/Nicht-am-Zug auf true.
@@ -5880,6 +6314,16 @@ export function gameView(st, meSeat, status, isHost = false) {
     ...view, ...base, disabled: false, dice_by_player, last_rolls, last_roll,
     ...(isLudo(st) ? {
       can_roll: ludoCanRoll, can_move: ludoCanMove, awaiting_move: ludoAwaitingMove,
+      movable: ludoExpired ? [] : (view.movable || []),
+      // Snapshot 106: 10-s-Deadline + Pflichtwurf + Blitz-Event
+      // top-level und im Nest (Frontend-Countdown/Animation).
+      ...ludoDeadline,
+      must_capture: ludoCapture.length > 0,
+      mandatory_capture_required: ludoCapture.length > 0,
+      capture_tokens: ludoCapture.map((m) => m.token),
+      mandatory_capture_tokens: ludoCapture.map((m) => m.token),
+      capture_moves: ludoCapture,
+      last_event: ludoEvent, event: ludoEvent, penalty: ludoPenalty,
       // Snapshot 87 (KI4): Safe-Vertrag auch top-level (nicht nur
       // view.ludo.*), damit das Frontend Safe-Punkte/Startfelder
       // direkt markieren kann; tokens_absolute = absolute Felder
@@ -5892,9 +6336,17 @@ export function gameView(st, meSeat, status, isHost = false) {
         safe_points: [...LUDO.safe_points], safe_fields: [...LUDO.safe_fields],
         last_move: view.last_move ?? null,
         dice: view.dice ?? null, phase: st.phase,
-        turn_seat: ludoTurnSeat, movable: view.movable || [],
+        turn_seat: ludoTurnSeat,
+        movable: ludoExpired ? [] : (view.movable || []),
         can_roll: ludoCanRoll, can_move: ludoCanMove,
-        awaiting_move: ludoAwaitingMove, dice_by_player, last_rolls, last_roll },
+        awaiting_move: ludoAwaitingMove, dice_by_player, last_rolls, last_roll,
+        ...ludoDeadline,
+        must_capture: ludoCapture.length > 0,
+        mandatory_capture_required: ludoCapture.length > 0,
+        capture_tokens: ludoCapture.map((m) => m.token),
+        mandatory_capture_tokens: ludoCapture.map((m) => m.token),
+        capture_moves: ludoCapture,
+        last_event: ludoEvent, event: ludoEvent, penalty: ludoPenalty },
     } : {}),
     ...(isKniffel(st) ? {
       can_roll: kniffelCanRoll, can_score: kniffelCanScore,
@@ -6469,10 +6921,22 @@ export function botMove(st, seat, strength = 'normal') {
     return column === null ? null : { action: 'drop', body: { column } };
   }
   if (st.players.length < 2 || st.players.length > 4) return null; // Ludo 2-4
+  if (ludoTurnExpired(st)) return null; // Snapshot 106: System-Timeout statt Bot-Wahl
   if (st.phase === 'roll') return { action: 'roll', body: {} };
   const movable = st.dice ? ludoMovable(st, idx, st.dice) : [];
   if (!movable.length) return null;
-  if (strength === 'leicht') return { action: 'move', body: { token: movable[gameRandom(movable.length)] } };
+  return { action: 'move',
+    body: { token: ludoChooseToken(st, idx, movable, strength) } };
+}
+
+// Snapshot 106: Figurenwahl (Bot + System-Timeout teilen sie).
+// normal bevorzugt sinnvoll Rauskommen/Schlagen/Ziel und weicht
+// Gefahr aus, mit Zufalls-Anteil; leicht zieht zufaellig erlaubt
+// (und kann den Pflichtwurf verpassen = Blitz-Strafe wie jeder).
+function ludoChooseToken(st, idx, movable, strength = 'normal') {
+  if (!movable.length) return null;
+  if (strength === 'leicht') return movable[gameRandom(movable.length)];
+  const me = st.players[idx];
   const tokens = st.tokens[me.seat];
   // Snapshot 88 (KI4): Gegangene ziehen nie wieder - ihre Figuren
   // sind keine Gefahr mehr (vorher wich der Bot vor Geistern aus).
@@ -6505,12 +6969,142 @@ export function botMove(st, seat, strength = 'normal') {
     if (dest < LUDO.track && inDanger(ludoAbsolute(idx, dest))) score -= 12; // nicht in Gefahr stellen
     if (score > bestScore) { bestScore = score; best = t; }
   }
-  return { action: 'move', body: { token: best } };
+  return best;
+}
+
+// Snapshot 106: Timeout-Zug zu Ende fuehren (serverautoritativ).
+// Wuerfel-Phase: System wuerfelt (inkl. Haus-Versuche) und zieht
+// danach selbst - Pflichtwurf wird dann ausgefuehrt. Zieh-Phase
+// (Spieler hatte Wuerfel+Wahl): System zieht eine Nicht-Wurf-
+// Figur, die Wurf-Figur trifft der Blitz; ist nur der Pflichtwurf
+// moeglich, gibt es keinen Figurenzug, nur Blitz + Zugwechsel
+// (auch bei 6 kein Extra-Wurf). Jeder Schritt = ein Eintrag.
+function ludoTimeoutEntry(st, seat, action, r) {
+  const player = st.players.find((p) => p.seat === seat);
+  return { seat, name: playerName(player), action,
+    auto: true, timeout: true, system: true,
+    dice: r.dice ?? st.dice ?? null, value: r.dice ?? st.dice ?? null,
+    movable: [...(r.movable || [])],
+    token: r.token ?? null, from: r.from ?? null, to: r.to ?? null,
+    from_absolute: r.from_absolute ?? null,
+    to_absolute: r.to_absolute ?? null, safe: !!r.safe,
+    captured: r.captured || 0,
+    captured_tokens: (r.captured_tokens || []).map((c) => ({ ...c })),
+    mandatory_capture_required: !!r.mandatory_capture_required,
+    mandatory_capture_satisfied: !!r.mandatory_capture_satisfied,
+    capture_tokens: [...(r.capture_tokens || [])],
+    missed_capture_tokens: [...(r.missed_capture_tokens || [])],
+    missed_captures: r.missed_captures
+      ? JSON.parse(JSON.stringify(r.missed_captures)) : [],
+    penalty: r.penalty ? JSON.parse(JSON.stringify(r.penalty)) : null,
+    penalty_token: r.penalty_token ?? r.penalty?.token ?? null,
+    event: r.event ? JSON.parse(JSON.stringify(r.event)) : null,
+    last_move: r.last_move
+      ? JSON.parse(JSON.stringify(r.last_move)) : null };
+}
+function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
+  const me = st.players[idx];
+  const penaltyMove = ludoPenaltyMove(captureMoves);
+  st.tokens[me.seat][penaltyMove.token] = LUDO.house;
+  const penalty = { type: 'lightning_self_throw', kind: 'selfThrow',
+    reason: 'timeout_mandatory_capture_missed',
+    seat: me.seat, token: penaltyMove.token,
+    from: penaltyMove.from, to: LUDO.house,
+    from_absolute: penaltyMove.from_absolute, to_absolute: null,
+    missed_to: penaltyMove.to,
+    missed_to_absolute: penaltyMove.to_absolute,
+    missed_captures: ludoMissedCaptures(captureMoves),
+    effects: ['lightning', 'selfThrow', 'screenShatter', 'buttKick'] };
+  st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
+  const event = ludoThrowEvent({ seat: me.seat, token: penalty.token,
+    moveToken: null, from: penalty.from, to: LUDO.house,
+    fromAbsolute: penalty.from_absolute, penalty,
+    auto: true, timeout: true, moveCount: st.move_count });
+  st.last_move = { seat: me.seat, token: penalty.token, move_token: null,
+    from: penalty.from, to: LUDO.house,
+    from_absolute: penalty.from_absolute, to_absolute: null,
+    dice: st.dice, safe: false, captured: 0, captured_tokens: [],
+    auto: true, timeout: true, system: true,
+    mandatory_capture_required: true,
+    mandatory_capture_satisfied: false,
+    capture_tokens: captureMoves.map((m) => m.token),
+    missed_capture_tokens: captureMoves.map((m) => m.token),
+    missed_capture_moves: captureMoves,
+    missed_captures: ludoMissedCaptures(captureMoves),
+    penalty, penalty_token: penalty.token, event };
+  st.phase = 'roll'; st.movable = []; st.roll_tries = 0;
+  nextTurn(st); // kein Extra-Wurf bei 6: Strafe beendet den Zug
+  ludoSetTurnDeadline(st);
+  st.message = `⚡ Blitz! Zeit um und Pflichtwurf verpasst – eigene Figur von ${playerName(me)} geht zurück ins Haus. ${playerName(st.players[st.turn])} ist am Zug`;
+  const copy = JSON.parse(JSON.stringify(st.last_move));
+  return { ok: true, seat: me.seat, token: penalty.token,
+    from: penalty.from, to: LUDO.house,
+    from_absolute: penalty.from_absolute, to_absolute: null,
+    safe: false, captured: 0, captured_tokens: [], dice: st.dice,
+    mandatory_capture_required: true,
+    mandatory_capture_satisfied: false,
+    capture_tokens: copy.capture_tokens,
+    missed_capture_tokens: copy.missed_capture_tokens,
+    missed_captures: copy.missed_captures,
+    penalty: copy.penalty, penalty_token: penalty.token,
+    event: copy.event, last_move: copy };
+}
+function ludoTimeoutAdvance(st, awards, maxSteps = 12,
+  strength = 'normal') {
+  const moves = [];
+  while (moves.length < maxSteps && ludoTurnExpired(st)) {
+    const idx = st.turn, seat = st.players[idx].seat;
+    if (st.phase === 'roll') {
+      const r = gamePlayInner(st, seat, false, 'roll', {}, awards,
+        { auto: true, timeout: true, system: true });
+      if (!r || r.error) break;
+      moves.push(ludoTimeoutEntry(st, seat, 'roll', r));
+      continue; // Deadline laeuft weiter oder ist neu (Extra/Wechsel)
+    }
+    if (st.phase !== 'move') break;
+    const movable = ludoMovable(st, idx, st.dice);
+    if (!movable.length) break;
+    const captureMoves = ludoCaptureMoves(st, idx, st.dice);
+    const captureTokens = new Set(captureMoves.map((m) => m.token));
+    let token = null;
+    if (captureMoves.length && st.turn_system_rolled) {
+      // System hat gewuerfelt: Pflichtwurf selbst ausfuehren.
+      token = ludoChooseToken(st, idx,
+        captureMoves.map((m) => m.token), strength);
+    } else if (captureMoves.length) {
+      const nonCapture = movable.filter((t) => !captureTokens.has(t));
+      if (!nonCapture.length) {
+        const r = ludoTimeoutPenaltyOnly(st, idx, captureMoves);
+        moves.push(ludoTimeoutEntry(st, seat, 'timeout', r));
+        break;
+      }
+      token = ludoChooseToken(st, idx, nonCapture, strength);
+    } else {
+      token = ludoChooseToken(st, idx, movable, strength);
+    }
+    const r = gamePlayInner(st, seat, false, 'move', { token }, awards,
+      { auto: true, timeout: true, system: true });
+    if (!r || r.error) break;
+    moves.push(ludoTimeoutEntry(st, seat, 'move', r));
+    break; // Zug beendet (Extra/Wechsel = neues Fenster) oder Ende
+  }
+  const last = moves[moves.length - 1] || null;
+  return { moves, changed: moves.length > 0,
+    status: st.game_over ? 'ended' : null,
+    event: last?.event ?? null, penalty: last?.penalty ?? null };
 }
 
 // Bots ziehen selbst, sobald sie am Zug sind (Spiele-Raum ohne Stream
 // und Live nutzen dieselbe Engine). Stoppt am menschlichen Zug.
 export function runBots(st, strength = 'normal', maxMoves = 60) {
+  // Snapshot 106: Roh-Deadline merken - wird sie erst hier fuer ein
+  // Altspiel gesetzt, braucht der Poll einen Eintrag zum Speichern
+  // (sonst setzt jeder Poll das Fenster neu, Timeout feuert nie).
+  let rawDeadline = null, rawDeadlineSeat = null;
+  try {
+    rawDeadline = st?.turn_deadline_at ?? null;
+    rawDeadlineSeat = st?.turn_deadline_seat ?? null;
+  } catch { /* normalizeState meldet ehrlich leer */ }
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   strength = normalizeStrength(strength);
   const moves = [], awards = [];
@@ -6546,8 +7140,30 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     return { moves, awards, status: st.game_over ? 'ended' : null };
   }
   let status = null;
+  if (isLudo(st) && st.players.length >= 2 && st.players.length <= 4
+    && st.turn_deadline_at && !ludoTurnExpired(st)
+    && (rawDeadline !== st.turn_deadline_at
+      || rawDeadlineSeat !== st.turn_deadline_seat)
+    && !st.players[st.turn]?.is_ai) {
+    moves.push({ seat: st.players[st.turn]?.seat ?? null,
+      name: playerName(st.players[st.turn]), action: 'tick',
+      deadline_initialized: true, timeout: false,
+      turn_started_at: st.turn_started_at,
+      turn_deadline_at: st.turn_deadline_at,
+      deadline_at: st.turn_deadline_at });
+  }
   // Kappe s. oben (Snapshot 69: Infinity/riesig hart begrenzen).
-  for (let step = 0; step < cap && !status; step++) {
+  for (let step = moves.length; step < cap && !status; step++) {
+    // Snapshot 106: Abgelaufene Mensch-Deadline zuerst - System
+    // wuerfelt/zieht den Zug zu Ende (auch Mensch-Sitz), danach
+    // ziehen Bots normal weiter. Jeder Schritt zaehlt zur Kappe.
+    if (isLudo(st) && ludoTurnExpired(st)) {
+      const out = ludoTimeoutAdvance(st, awards, 1, strength);
+      if (!out.moves.length) break;
+      moves.push(...out.moves);
+      if (out.status === 'ended' || st.game_over) status = 'ended';
+      continue;
+    }
     const current = st.players[st.turn];
     if (!current?.is_ai || current.left) break;
     const move = botMove(st, current.seat, strength);
@@ -6568,15 +7184,28 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
       // (Snapshot 88: dice fehlte im Bot-Wurf-Eintrag komplett).
       ...(isLudo(st) && move.action === 'roll'
         ? { dice: r.dice ?? null, value: r.dice ?? null,
-            movable: [...(r.movable || [])] } : {}),
+            movable: [...(r.movable || [])],
+            must_capture: !!r.must_capture,
+            capture_tokens: [...(r.capture_tokens || [])],
+            turn_deadline_at: r.turn_deadline_at ?? null } : {}),
       ...(isLudo(st) && move.action === 'move'
         ? { token: r.token, from: r.from, to: r.to, dice: st.dice ?? null,
             from_absolute: r.from_absolute, to_absolute: r.to_absolute,
             safe: !!r.safe, captured: r.captured || 0,
             captured_tokens: (r.captured_tokens || []).map((c) => ({ ...c })),
-            last_move: r.last_move ? { ...r.last_move,
-              captured_tokens: (r.last_move.captured_tokens || [])
-                .map((c) => ({ ...c })) } : null } : {}) });
+            auto: false, timeout: false, system: false,
+            mandatory_capture_required: !!r.mandatory_capture_required,
+            mandatory_capture_satisfied: !!r.mandatory_capture_satisfied,
+            capture_tokens: [...(r.capture_tokens || [])],
+            missed_capture_tokens: [...(r.missed_capture_tokens || [])],
+            missed_captures: r.missed_captures
+              ? JSON.parse(JSON.stringify(r.missed_captures)) : [],
+            penalty: r.penalty
+              ? JSON.parse(JSON.stringify(r.penalty)) : null,
+            penalty_token: r.penalty_token ?? null,
+            event: r.event ? JSON.parse(JSON.stringify(r.event)) : null,
+            last_move: r.last_move
+              ? JSON.parse(JSON.stringify(r.last_move)) : null } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';
   }
   return { moves, awards, status };
@@ -6632,6 +7261,11 @@ export function takeoverSeat(st, seat, user) {
   target.username = username;
   target.display_name = displayName || target.username || 'Spieler';
   delete target.left;
+  // Snapshot 106: Neuer Besitzer am Zug bekommt sein 10-s-Fenster.
+  if (isLudo(st) && st.players[st.turn]?.seat === target.seat
+    && st.phase !== 'waiting' && st.phase !== 'lobby') {
+    ludoSetTurnDeadline(st);
+  }
   if (isLudo(st) || isKniffel(st)) normalizeLastRolls(st); // Wuerfel-Name = neuer Spieler
   st.message = `${target.display_name} hat den Platz von ${replaced} übernommen`;
   return { seat: target.seat, replaced_bot: replaced };
@@ -6657,6 +7291,10 @@ export function seatToBot(st, seat) {
   target.username = null;
   target.display_name = botName;
   delete target.left;
+  if (isLudo(st) && st.players[st.turn]?.seat === target.seat
+    && st.phase !== 'waiting' && st.phase !== 'lobby') {
+    ludoSetTurnDeadline(st); // Snapshot 106: s. takeoverSeat
+  }
   if (isLudo(st) || isKniffel(st)) normalizeLastRolls(st); // Wuerfel-Name = Bot
   st.message = `${botName} (KI) spielt für ${replaced} weiter`;
   return { seat: target.seat, bot_name: botName };

@@ -1,3 +1,11 @@
+// Snapshot 106 / KI8 (6071-6080): Text-Routen auch per GET
+// ehrlich voice_only (friend-voice/text war 404, Alt-Nachrichten-
+// Liste/Bild bleibt lesbar), Text-/Standort-Query an Voice-GET
+// ehrlich statt still ignoriert, Redaktion Strasse+Hausnummer/
+// PLZ+Stadt, Dating-Stadt keine Adresse (Ziffer/Strasse im
+// city-Feld oeffnet Voice-Gate nicht mehr und ist kein Swipe-
+// Adress-Kanal), Voice-Metadaten-Kanaele CodecPrivate/esds/
+// MP4-url-Box gedeckelt. Voice-only/Admin/Wallet wie 105.
 // Snapshot 103 / KI8 (5771-5780) + 'Gerade nicht moeglich':
 // Schema-Probe ohne pragma_table_info (wie Router-Compat 103:
 // D1 kann das ablehnen -> Ensure warf -> Chat pauschal 503,
@@ -468,6 +476,8 @@ function redactCoordinatesText(v) {
     .replace(/[\uff0e\u3002\u00b7]/g, '.') // Fullwidth-/Mittel-Punkt als Dezimalpunkt
     // 97/5175: DMS-Paar ohne Richtung, Grad-Paar, N/E-Paar,
     // Doppelpunkt-/Pipe-Paar und 1-Dezimal-Paar waren auslieferbar.
+    .replace(/\b(?:[^\s,;]{2,}(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer)|(?:[A-ZÄÖÜ][a-zäöüß-]+\s+)?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer))\s+\d{1,4}[a-z]?\b/gi, '[Adresse entfernt]') // 106/6078
+    .replace(/\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß-]{2,}\b/g, '[Adresse entfernt]') // 106/6078 PLZ+Stadt
     .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[,;]?\s*\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g, '[Standort entfernt]')
     .replace(/\b-?\d{1,3}[.,]\d+\s*°\s*[,;]?\s*-?\d{1,3}[.,]\d+\s*°/g, '[Standort entfernt]')
     .replace(/\b-?\d{1,3}[.,]\d+\s*[NS]\b\s*[,;]?\s*-?\d{1,3}[.,]\d+\s*[EW]\b/gi, '[Standort entfernt]')
@@ -2482,7 +2492,7 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
       const headOk = headEnd <= bin.length && children(
         ebml.len + ebmlSize.len, headEnd, (id, at, len) => {
           if (id === '4282') { docType = ascii(at, len); return true; }
-          return ['4286', '42f7', '42f3', '4287', '4285'].includes(id) &&
+          return ['4286', '42f7', '42f2', '42f3', '4287', '4285'].includes(id) && // 106/6077 EBMLMaxIDLength (Chrome) fehlte
             len <= 4;
         });
       const seg = headOk && readId(headEnd);
@@ -2537,9 +2547,13 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
                   return ['73c5', 'b9', '88', '55aa', '9c', '23e383',
                     '23314f', '56aa', '56bb'].includes(eid) && elen <= 8;
                 });
+                // 106/6077: CodecPrivate gedeckelt (OpusHead ist
+                // 19 B, Vorbis-Header klein) - Rest war freier
+                // Metadaten-/GPS-Kanal hinter gueltigem Kopf.
                 const privOk = !priv || (codec === 'A_VORBIS'
-                  ? priv[1] >= 7 && ascii(priv[0] + 1, 6) === 'vorbis'
-                  : priv[1] >= 8 && ascii(priv[0], 8) === 'OpusHead');
+                  ? priv[1] >= 7 && priv[1] <= 128 &&
+                    ascii(priv[0] + 1, 6) === 'vorbis'
+                  : priv[1] === 19 && ascii(priv[0], 8) === 'OpusHead');
                 if (ok && privOk && type === 2 &&
                     (codec === 'A_OPUS' || codec === 'A_VORBIS'))
                   trackNumber = number;
@@ -2734,7 +2748,7 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
           const childAt = dAt + 8 + 36;
           return childAt === dAt + dLen ||
             boxChildren(childAt, dAt + dLen,
-              (cType, cAt, cLen) => cType === 'esds' ||
+              (cType, cAt, cLen) => (cType === 'esds' && cLen <= 64) || // 106/6077
                 (cType === 'btrt' && cLen === 12));
         }
         if (type === 'stsz') {
@@ -2767,8 +2781,8 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
             cType === 'dref' && cLen >= 8 &&
             boxChildren(cAt + 8, cAt + cLen,
               (uType, uAt, uLen) =>
-                (uType === 'url ' || uType === 'urn ') && uLen <= 64 &&
-                printableNoCoords(uAt + 4, Math.max(0, uLen - 4))));
+                // 106/6077: url/urn nur Flags (4 B), kein Textkanal.
+                (uType === 'url ' || uType === 'urn ') && uLen === 4));
         if (type === 'stbl') return stblOk(dAt, dLen);
         return false;
       });
@@ -2919,6 +2933,8 @@ const notSuspendedSql = col =>
 const cityOkSql = col => `(${col} IS NOT NULL
   AND lower(trim(CAST(${col} AS TEXT))) NOT IN ('','0','false','null','true','none','-')
   AND ${col} NOT GLOB '*[0-9][.,][0-9]*' AND ${col} NOT GLOB '*°*'
+  AND ${col} NOT GLOB '*[0-9]*' -- 106/6078 Stadt ohne Ziffer (PLZ/Hausnummer)
+  AND lower(${col}) NOT LIKE '%straße%' AND lower(${col}) NOT LIKE '%strasse%'
   AND ${col} NOT GLOB '*+*' AND ${col} NOT GLOB '*:*'
   AND lower(${col}) NOT LIKE '%geo:%'
   AND trim(${col}) NOT GLOB '[0-9]* [0-9]*'
@@ -3472,6 +3488,31 @@ async function handleChatRoomsInner(request, env, path) {
         ((method === 'POST' && seg.length === 2) ||
          (method === 'DELETE' && seg.length === 3 && posInt(seg[2])))))
     return voiceOnlyErr(); // 101: DELETE Text-Route ehrlich voice_only
+  // 106/6079: Text-Route auch per GET ehrlich voice_only statt
+  // 404 (friend-voice/text, voice/:id/text, :id/voice/:id/text).
+  // Alt-Nachrichten-Liste/Bild (:id/messages...) bleibt lesbar.
+  if (method === 'GET' && isTextRoute &&
+      !(posInt(seg[0]) && seg[1] === 'messages'))
+    return voiceOnlyErr();
+  // 106/6079: Text-/Standort-Query an Voice-GET nie still
+  // ignorieren (?text=... an friend-voice-Liste war Erfolg).
+  if (method === 'GET' &&
+      (['friend-voice', 'match-voice', 'voice'].includes(seg[0]) ||
+       (posInt(seg[0]) && seg[1] === 'voice'))) {
+    for (const k of url.searchParams.keys()) {
+      const nk = k.toLowerCase().replace(/-/g, '_');
+      if (['text', 'body', 'body_text', 'message', 'message_text',
+           'caption', 'comment', 'location', 'standort', 'ort',
+           'gps', 'geo', 'geolocation', 'position', 'adresse',
+           'lat', 'lon', 'lng', 'latitude', 'longitude',
+           'transcript', 'nachricht', 'bild', 'image', 'sticker',
+           'emoji'].includes(nk) ||
+          (['kind', 'type', 'message_type', 'content_type',
+            'media_type'].includes(nk) &&
+           String(url.searchParams.get(k)).toLowerCase() !== 'voice'))
+        return voiceOnlyErr();
+    }
+  }
   // 97/5171: Query-Optionen an Mutationen nie still ignorieren
   // (kind=text/silent/expires_at/user_id-Konflikt an Voice-POST,
   // block=true an Report, visibility=private an Raum-Erstellung

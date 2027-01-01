@@ -20,6 +20,16 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 106 (KI7, 6061-6070): Support-Meldungen loeschbar
+// (einzeln+Bulk) NUR Haupt-Admin mit Modus an, sonst versteckt
+// 404 - auch eigene Meldungen kann kein normaler Nutzer loeschen.
+// Registrierung 'Server nicht erreichbar': Frontend zeigt das bei
+// jedem HTTP>=500, Register gab aber 503 fuer Stadt/Mail/DB. Jetzt
+// Stadt-Fallback cf.region/country (weiter nur server-erkannt),
+// Mail-Versand 1 Retry bei transientem Fehler, DB-Fehler ehrlich
+// 503 retryable+account_created:false statt 500. 50 Test-Bots
+// echt DB/bestaetigt .invalid/Login, Wallet alles bis 0, Admin
+// nur MrFlammenfurz Modus DB, Firewall Haupt-Admin nie ausgesperrt.
 // Snapshot 105 (KI7, 5961-5970): 'Interner Fehler' Live/Freunde/
 // Profil Backend-Ursache: ensure* feuerte je kaltem Request
 // dutzende Queries+Heal-Writes (WeakMap-Cache trifft Produktion
@@ -1123,30 +1133,43 @@ function emailReady(env) {
   return emailConfigured(env) && !!canonicalAppOrigin(env);
 }
 async function sendEmail(env, to, subject, html) {
-  // Snapshot 58 (KI8, 1276): Timeout wie legacy.js (8 s) - ein
-  // haengender Mail-Anbieter darf Registrierung/Reset nicht endlos
-  // blockieren; Fehler bleibt ehrlich 503 bzw. generisch.
+  // Snapshot 58 (KI8, 1276): Timeout wie legacy.js - ein haengender
+  // Mail-Anbieter darf Registrierung/Reset nicht endlos blockieren.
+  // 106: EIN Retry bei transientem Fehler (Netz/Timeout/429/5xx),
+  // sonst wurde aus einem Brevo-Schluckauf 'Server nicht
+  // erreichbar' + Konto-Rollback. 4xx (Key/Absender falsch) ist
+  // nicht transient: sofort ehrlich fehlschlagen, kein Retry.
+  // 6 s je Versuch haelt die Gesamtzeit unter Frontend-Timeouts.
   const brevoKey = envTrim(env, 'BREVO_API_KEY'), resendKey = envTrim(env, 'RESEND_API_KEY');
   const from = envTrim(env, 'EMAIL_FROM');
-  if (brevoKey) {
-    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST', signal: AbortSignal.timeout(8000),
-      headers: { 'api-key': brevoKey, 'content-type': 'application/json' },
-      body: JSON.stringify({ sender: { email: from, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html }),
-    });
-    if (!r.ok) throw new Error('brevo_failed');
-    return;
+  const attempt = brevoKey
+    ? () => fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST', signal: AbortSignal.timeout(6000),
+        headers: { 'api-key': brevoKey, 'content-type': 'application/json' },
+        body: JSON.stringify({ sender: { email: from, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html }),
+      })
+    : resendKey
+      ? () => fetch('https://api.resend.com/emails', {
+          method: 'POST', signal: AbortSignal.timeout(6000),
+          headers: { authorization: `Bearer ${resendKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ from, to, subject, html }),
+        })
+      : null;
+  if (!attempt) throw new Error('email_not_configured');
+  let lastErr = null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await attempt();
+      if (r.ok) return;
+      lastErr = new Error(brevoKey ? 'brevo_failed' : 'resend_failed');
+      if (r.status !== 429 && r.status < 500) throw lastErr;
+    } catch (e) {
+      if (e === lastErr) throw e; // nicht-transientes 4xx
+      lastErr = e; // Netz/Timeout: transient
+    }
+    if (i === 0) await new Promise((res) => setTimeout(res, 350));
   }
-  if (resendKey) {
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST', signal: AbortSignal.timeout(8000),
-      headers: { authorization: `Bearer ${resendKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from, to, subject, html }),
-    });
-    if (!r.ok) throw new Error('resend_failed');
-    return;
-  }
-  throw new Error('email_not_configured');
+  throw lastErr || new Error('email_failed');
 }
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Snapshot 50: JSON in <script> muss </script> im Wert entschaerfen -
@@ -1373,18 +1396,35 @@ async function register(env, req, body) {
   const devHost = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(req.url).hostname);
   // Snapshot 52 (KI7): DEV_CITY nur lokal im Dev-Modus - eine falsch
   // gesetzte Produktions-Variable darf die Auto-Stadt nicht ersetzen.
-  const city = String(req.cf?.city || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 100);
-  if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Bitte später erneut versuchen.');
+  // 106: cf.city fehlt auf manchen Netzen/Geraeten, obwohl der
+  // Server Region/Land kennt - das gab 503 und im Frontend
+  // 'Server nicht erreichbar', Registrierung war unmoeglich.
+  // Fallback bleibt rein server-erkannt (nie Client-Angabe) und
+  // privat wie die Stadt (Opt-in-Anzeige unveraendert).
+  const city = String(req.cf?.city || req.cf?.region || req.cf?.country
+    || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 100);
+  if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
+    { retryable: true, account_created: false });
   try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* ehrlicher Fehler unten */ }
-  if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
-  if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  // 106: DB-/Limit-Fehler ehrlich 503 retryable statt 500
+  // 'Interner Fehler' (Frontend: 'Server nicht erreichbar').
+  let existing;
+  try {
+    if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+    if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+    existing = await first(env, `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2`, usernameKey(username), email); // 93+97/5161: keine Doppelkonten per Schreibweise/Trenner
+  } catch (e) {
+    console.error('register db', e && e.message);
+    return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
+      { retryable: true, account_created: false });
+  }
   const devMode = env.DEV_MODE === '1';
   // Snapshot 55 (KI8): ungueltige APP_ORIGIN (z. B. http ohne
   // localhost) ehrlich VOR dem Anlegen als 503 melden statt erst
   // nach dem Insert am Mail-Versand zu scheitern (email_failed).
-  if (!emailConfigured(env) && !devMode) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
-  if (emailConfigured(env) && !emailReady(env)) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
-  const existing = await first(env, `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2`, usernameKey(username), email); // 93+97/5161: keine Doppelkonten per Schreibweise/Trenner
+  if ((!emailConfigured(env) && !devMode) || (emailConfigured(env) && !emailReady(env)))
+    return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert. Es wurde kein Konto angelegt.',
+      { retryable: false, account_created: false });
   if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
   const passwordHash = await hashPassword(password);
   let user;
@@ -1409,7 +1449,10 @@ async function register(env, req, body) {
     }
   } catch (e) {
     if (String(e?.message || '').includes('UNIQUE')) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
-    throw e;
+    // 106: ehrlich 503 retryable statt 500 (s. oben).
+    console.error('register insert', e && e.message);
+    return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
+      { retryable: true, account_created: false });
   }
   let devToken = null;
   try {
@@ -1419,9 +1462,13 @@ async function register(env, req, body) {
     const host = new URL(req.url).hostname;
     if (devMode && !emailConfigured(env) && ['localhost', '127.0.0.1', '[::1]'].includes(host)) devToken = token;
   } catch {
-    // Roll back: no orphan unverified account the user can never confirm.
-    await run(env, 'DELETE FROM users WHERE id=?1', user.id);
-    return fail(503, 'email_failed', 'Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte erneut versuchen.');
+    // Roll back: no orphan unverified account the user can never
+    // confirm. 106: Retry-Versand lief schon in sendEmail; hier
+    // ehrlich sagen, dass KEIN Konto angelegt wurde und ein
+    // erneuter Versuch mit denselben Daten geht (kein 409).
+    try { await run(env, 'DELETE FROM users WHERE id=?1', user.id); } catch { /* egal */ }
+    return fail(503, 'email_failed', 'Bestätigungs-E-Mail konnte gerade nicht gesendet werden. Es wurde kein Konto angelegt – bitte gleich noch einmal versuchen.',
+      { retryable: true, account_created: false });
   }
   return json(201, { ok: true, message: 'Bitte bestätige deine E-Mail-Adresse. Der Link meldet dich direkt in der App an.', ...(devToken ? { dev_token: devToken } : {}) });
 }
@@ -4213,6 +4260,36 @@ async function createBugReport(env, user, body) {
      LEFT JOIN users u ON u.id=b.user_id WHERE b.id=?1`, r.meta?.last_row_id);
   return json(201, { ok: true, bug_report: supportView(row || { id: r.meta?.last_row_id, user_id: user.id, category, title, description, status: 'open' }) });
 }
+// 106: Support-Meldungen loeschen - NUR Haupt-Admin (Admin-
+// Bereich-Gate oben: nur MrFlammenfurz + Modus an, sonst 404;
+// hier zusaetzlich isMainAdmin als Defense in Depth). Auch die
+// eigene Meldung kann ein normaler Nutzer nicht loeschen (keine
+// Nutzer-Route). Ehrliche Zahl: nur wirklich vorhandene IDs
+// zaehlen als geloescht, unbekannte werden gemeldet, nicht
+// still als Erfolg verkauft.
+async function deleteSupportReports(env, actor, ids) {
+  if (!isMainAdmin(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
+  const clean = [...new Set(ids)];
+  if (!clean.length || clean.length > 200
+      || clean.some((id) => !Number.isSafeInteger(id) || id <= 0))
+    return fail(400, 'invalid_id', 'Bitte 1 bis 200 gültige Meldungs-Nummern wählen. Es wurde nichts gelöscht.');
+  await ensureSupportTables(env);
+  const inList = clean.map((_, i) => '?' + (i + 1)).join(',');
+  const found = (await all(env,
+    `SELECT id FROM support_bug_reports WHERE id IN (${inList})`, ...clean))
+    .map((r) => r.id);
+  if (!found.length)
+    return fail(404, 'not_found', 'Bug-Meldung nicht gefunden. Es wurde nichts gelöscht.');
+  const r = await run(env,
+    `DELETE FROM support_bug_reports WHERE id IN (${found.map((_, i) => '?' + (i + 1)).join(',')})`,
+    ...found);
+  const deleted = Number(r.meta?.changes) || 0;
+  try { await audit(env, actor, 'support_bug_delete', null,
+    { bug_report_ids: found, deleted }); } catch { /* egal */ }
+  return json(200, { ok: true, deleted, deleted_ids: found,
+    not_found_ids: clean.filter((id) => !found.includes(id)),
+    message: deleted === 1 ? 'Meldung gelöscht.' : `${deleted} Meldungen gelöscht.` });
+}
 // Test-Bots: ausgedachte, bestaetigte E-Mail auf .invalid-Domain
 // (kann nie echt sein), Passwort als Bot erkennbar, oeffentlich
 // is_test_bot. Nur Haupt-Admin (Admin-Bereich) darf sie anlegen;
@@ -4974,6 +5051,25 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         try { await audit(env, user, 'support_bug_status', null,
           { bug_report_id: Number(supportStatusMatch[1]), status: body.status }); } catch { /* egal */ }
         return json(200, { ok: true, status: body.status });
+      }
+      // 106: Meldungen loeschen, nur Haupt-Admin (Gate oben +
+      // isMainAdmin in deleteSupportReports). Einzel per POST
+      // .../delete oder DELETE ..., mehrere per Bulk-POST.
+      const supportDeleteMatch = /^\/api\/admin\/support\/bug-reports\/(\d+)\/delete$/.exec(path);
+      if (supportDeleteMatch && method === 'POST') {
+        if (hasForeignField(body, []))
+          return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts gelöscht.');
+        return await deleteSupportReports(env, user, [Number(supportDeleteMatch[1])]);
+      }
+      const supportDeleteIdMatch = /^\/api\/admin\/support\/bug-reports\/(\d+)$/.exec(path);
+      if (supportDeleteIdMatch && method === 'DELETE')
+        return await deleteSupportReports(env, user, [Number(supportDeleteIdMatch[1])]);
+      if (path === '/api/admin/support/bug-reports/delete' && method === 'POST') {
+        if (hasForeignField(body, ['ids', 'id']))
+          return fail(400, 'field_unsupported', 'Nur ids (Liste) oder id geht hier. Es wurde nichts gelöscht.');
+        const ids = Array.isArray(body.ids) ? body.ids
+          : (body.id !== undefined ? [body.id] : []);
+        return await deleteSupportReports(env, user, ids);
       }
       if (path === '/api/admin/overview' && method === 'GET') {
         if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
