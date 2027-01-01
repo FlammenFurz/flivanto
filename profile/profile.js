@@ -248,8 +248,17 @@
       return Promise.reject(rateLimitError(
         Math.ceil((until - Date.now()) / 1000)));
     }
+    /* 111/6551: haengender Lese-Call darf Profil/Zahlen/
+       Beitraege nicht ewig auf 'Laedt' lassen - nur apiRetry
+       setzt ein Timeout, Mutationen nie (Buchung unklar). */
+    var ctrl = opts.timeoutMs && typeof AbortController !== 'undefined'
+      ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () {
+      try { ctrl.abort(); } catch (e) {}
+    }, opts.timeoutMs) : null;
     return fetch(API + path, {
       method: method, credentials: 'same-origin',
+      signal: ctrl ? ctrl.signal : undefined,
       headers: Object.assign({ 'x-flivanto-csrf': '1' }, opts.body ? { 'Content-Type': 'application/json' } : {}),
       body: opts.body ? JSON.stringify(opts.body) : undefined
     }).then(function (r) {
@@ -319,7 +328,8 @@
       });
     }, function () {
       throw new Error('Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.');
-    });
+    }).then(function (v) { clearTimeout(timer); return v; },
+      function (e) { clearTimeout(timer); throw e; });
   }
   /* Snapshot 99: Sekundaere Profil-Daten (Details/Zahlen/Abo)
      bei kurzem Netz-/Serverfehler automatisch erneut laden,
@@ -327,7 +337,7 @@
      429 wird respektiert: nur retryen, wenn die Wartezeit
      kurz ist, und nie vor Ablauf der Wartezeit. */
   function apiRetry(path, tries, attempt) {
-    return api(path).catch(function (e) {
+    return api(path, { timeoutMs: 12000 }).catch(function (e) {
       /* Snapshot 100 (5451): nur voruebergehende Fehler erneut
          versuchen (Netz, 408/425/429-kurz/5xx). 400/401/403/
          404/409/422 sind endgueltig - kein sinnloses Warten
@@ -806,13 +816,15 @@
     var idBad = objs.some(function (o) {
       if (!o || typeof o !== 'object') return false;
       return idFields.some(function (f) {
-        return f in o && (!validId(o[f]) || !validId(ownId) ||
-          intVal(o[f]) !== intVal(ownId));
+        /* 111/6555: eigene ID unbekannt (Profil-Fallback ohne
+           id) vergiftet gesundes Echo nicht; kaputte ID schon. */
+        return f in o && (!validId(o[f]) ||
+          (validId(ownId) && intVal(o[f]) !== intVal(ownId)));
       });
     }) || idObjs.some(function (o) {
         return !!(o && typeof o === 'object' && 'id' in o &&
-          (!validId(o.id) || !validId(ownId) ||
-           intVal(o.id) !== intVal(ownId)));
+          (!validId(o.id) ||
+           (validId(ownId) && intVal(o.id) !== intVal(ownId))));
       });
     if (idBad) return true;
     var nameFields = ['username', 'user_name', 'owner_username',
@@ -832,8 +844,8 @@
         return nameFields.some(function (f) {
           if (!(f in o)) return false;
           return typeof o[f] !== 'string' ||
-            !o[f].trim() || !own ||
-            o[f].trim().toLowerCase() !== own;
+            !o[f].trim() ||
+            (!!own && o[f].trim().toLowerCase() !== own);
         });
       });
   }
@@ -1208,7 +1220,7 @@
              Profil-Link (APK/EXE/...) ist Spam/Malware-Weg -
              die echte App gibt es nur auf flivanto.pages.dev. */
           (host !== 'flivanto.pages.dev' &&
-           /\.(apk|exe|msi|dmg|pkg|bat|cmd|scr|jar|ps1|sh|deb|rpm|appimage)$/i
+           /\.(apk|exe|msi|dmg|pkg|bat|cmd|scr|jar|ps1|sh|deb|rpm|appimage|zip|rar|7z|iso|img|com|pif|vbs|js|wsf|hta)$/i
              .test(u.pathname))) return null;
       /* Snapshot 70 (2463): normalisierte href (Punycode/%-Kodierung)
          darf die Eingabe-Grenze nicht sprengen - das Backend lehnt
@@ -1253,9 +1265,13 @@
       if (out.length >= 5) return;
       /* Snapshot 62 (1662): erste echte Zeichenkette gewinnt - ein
          Objekt in url/label darf href/title nicht verdecken. */
+      /* 111/6556: url!=href ist Widerspruch, kein Link. */
       var urlRaw = typeof l === 'string' ? l
         : l && typeof l === 'object'
-          ? (typeof l.url === 'string' && l.url.trim() ? l.url : l.href) : null;
+          ? (typeof l.url === 'string' && l.url.trim() &&
+             typeof l.href === 'string' && l.href.trim() &&
+             l.url.trim() !== l.href.trim() ? null
+             : typeof l.url === 'string' && l.url.trim() ? l.url : l.href) : null;
       var url = safeProfileLink(urlRaw, 1000);
       if (!url || seen[url]) return;
       seen[url] = true;
@@ -1556,8 +1572,18 @@
             : intVal(wrapField(r, 'id'));
           var pinEchoVal = wrapField(r, 'pinned') !== undefined
             ? wrapField(r, 'pinned') : wrapField(r, 'is_pinned');
+          /* 111/6551: Pin-/ID-Alias-Widerspruch im Echo. */
+          var pinContra = echoSources(r).some(function (o) {
+            return (o.pinned !== undefined && o.pinned !== pin) ||
+              (o.is_pinned !== undefined && o.is_pinned !== pin) ||
+              (o.video_id !== undefined &&
+               intVal(o.video_id) !== pinId) ||
+              (o.post_id !== undefined &&
+               intVal(o.post_id) !== pinId);
+          });
           if (!r || r.ok !== true || pinEchoId !== pinId ||
-              pinEchoVal !== pin || echoForeignAccount(r) ||
+              pinEchoVal !== pin || pinContra ||
+              echoForeignAccount(r) ||
               !echoNoContradiction(r, ['ok'])) {
             loadPosts(postState.tab);
             throw new Error('Server hat den Highlight-Stand nicht bestätigt.');
@@ -1818,6 +1844,19 @@
     };
     var clean = stripLists(r, 0);
     if (!readOk(clean)) return null;
+    /* 111/6551: zwei verschiedene Listenfelder im selben
+       Objekt (videos!=items) sind Widerspruch, nicht erste. */
+    var conflict = [r, r.data, r.result, r.response, r.payload]
+      .some(function (o) {
+        if (!o || typeof o !== 'object' || Array.isArray(o)) {
+          return false;
+        }
+        var sigs = fields.filter(function (f) {
+          return Array.isArray(o[f]);
+        }).map(function (f) { return JSON.stringify(o[f]); });
+        return sigs.some(function (x) { return x !== sigs[0]; });
+      });
+    if (conflict) return null;
     /* 108/6252: auch doppelt verschachtelt
        ({data:{result:[...]}}/{data:{videos:[...]}}) ist dieselbe
        Liste; Widerspruch/Fremdkonto oben bleibt Fehler. */
@@ -1866,7 +1905,14 @@
           throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
         }
         var seenYt = {};
-        var saved = arrOf(savedList).map(function (s) {
+        var saved = arrOf(savedList).filter(function (s) {
+          /* 111/6551: video_id!=youtube_id = Widerspruch. */
+          var ids = [s.video_id, s.youtube_id, s.youtubeId]
+            .filter(function (x) {
+              return /^[A-Za-z0-9_-]{11}$/.test(strVal(x));
+            });
+          return !ids.some(function (x) { return x !== ids[0]; });
+        }).map(function (s) {
           /* 109/6352: youtube_id/id + name/channel-Aliase. */
           var o = Object.assign({}, s);
           if (!/^[A-Za-z0-9_-]{11}$/.test(strVal(o.video_id))) {
@@ -1955,7 +2001,10 @@
         empfohlen: 'reposts', liked: 'liked', likes: 'liked',
         saved: 'saved', bookmarked: 'saved', gemerkt: 'saved',
         private: 'private', privat: 'private',
-        youtube: 'youtube' }[strVal(tabEcho).trim().toLowerCase()];
+        youtube: 'youtube', own: 'videos', mine: 'videos',
+        my_videos: 'videos', favorites: 'liked',
+        favourites: 'liked', bookmarks: 'saved' }[
+        strVal(tabEcho).trim().toLowerCase()]; /* 111/6551 */
       if (!videoList ||
           (typeof tabEcho === 'string' && tabEcho &&
            tabCanon !== apiTab && tabCanon !== tab)) {
@@ -1965,8 +2014,20 @@
       var videos = arrOf(videoList).filter(function (v) {
         if (postIdOf(v) == null) return true;
         var k = String(postIdOf(v)); /* 109/6352 */
-        if (seenVid[k]) return false;
-        seenVid[k] = true; return true;
+        /* 111/6551: Dublette mit anderem Titel/Pin/Zaehler
+           ist Widerspruch - beide weg statt erster gewinnt. */
+        var sig = JSON.stringify([strVal(v.title),
+          postPinned(v),
+          postCount(v, ['views', 'view_count']),
+          postCount(v, ['likes_count', 'likes'])]);
+        if (seenVid[k]) {
+          if (seenVid[k] !== sig) seenVid[k] = '__conflict__';
+          return false;
+        }
+        seenVid[k] = sig; return true;
+      }).filter(function (v) {
+        return postIdOf(v) == null ||
+          seenVid[String(postIdOf(v))] !== '__conflict__';
       });
       if (tab === 'highlights') {
         var pinned = videos.filter(postPinned); /* 109/6352 */
@@ -2666,6 +2727,13 @@
       r.result && r.result.user && r.result.user.counts,
       r.response && r.response.user && r.response.user.stats,
       r.payload && r.payload.user && r.payload.user.stats,
+      /* 111/6551: auch me/account-Container oben+Wrapper. */
+      r.me && r.me.stats, r.me && r.me.counts,
+      r.account && r.account.stats, r.account && r.account.counts,
+      r.data && r.data.account && r.data.account.stats,
+      r.data && r.data.account && r.data.account.counts,
+      r.result && r.result.me && r.result.me.stats,
+      r.payload && r.payload.account && r.payload.account.stats,
       r.data, r.result, r.response, r.payload, r]; /* 5851 */
     /* Snapshot 101 (5556): Zahlen aus allen gesunden Quellen
        feldweise zusammenfuehren - eine Teil-Quelle (nur
@@ -2687,7 +2755,7 @@
           /* 108/6251: {total:5}/{count:5} ist derselbe Zaehler,
              Liste bleibt kein Zaehler (106/6051). */
           if (v && typeof v === 'object') {
-            var inner = ['total', 'count', 'value'].filter(
+            var inner = ['total', 'count', 'value', 'amount'].filter(
               function (g) { return v[g] !== undefined &&
                 v[g] !== null && typeof v[g] !== 'object' &&
                 typeof v[g] !== 'boolean'; });
@@ -3622,8 +3690,19 @@
      Exponent/Hex ist nie ein Stand. */
   function decVal(v) {
     if (typeof v === 'string') {
-      if (!/^[+-]?\d+(\.\d+)?$/.test(v.trim())) return null;
-      v = Number(v.trim());
+      var dt = v.trim();
+      /* 111/6552: eindeutige dt. Schreibweise ist derselbe
+         volle Stand/Preis (6.711.409.396, 1.000,5, 1 000,
+         10,5, ,5) - sonst Wallet unbenutzbar/'-'. Ein
+         einzelner Punkt bleibt Dezimalpunkt (10.500=10,5). */
+      if (/^[+-]?(\d{1,3}([.\u00a0\u202f ]\d{3}){2,}|\d{1,3}([.\u00a0\u202f ]\d{3})+,\d+|\d{1,3}([\u00a0\u202f ]\d{3})+|\d+,\d+|[,\.]\d+)$/
+          .test(dt)) {
+        v = parseAmountInput(dt, true);
+        if (!isFinite(v)) return null;
+      } else {
+        if (!/^[+-]?\d+(\.\d+)?$/.test(dt)) return null;
+        v = Number(dt);
+      }
     }
     return typeof v === 'number' && isFinite(v) &&
       Math.abs(v) <= Number.MAX_SAFE_INTEGER ? v : null;
@@ -3681,6 +3760,11 @@
      ausdruecklich null/fehlend (unbefristet). 0/false/''/Zahl ist
      kein Lifetime-Beweis - sonst waere Premium/Inventar ewig aktiv. */
   function expiryTime(v) {
+    /* 111/6553: echter Epoch-Zeitstempel (s/ms) ist ein
+       Ablauf; kleine Zahlen/0 bleiben kein Beweis. */
+    if (typeof v === 'number' && isFinite(v) && v > 1e9) {
+      return v < 1e12 ? v * 1000 : v;
+    }
     /* 5052: nur echtes ISO/SQLite-Datum mit gueltigem Kalender-
        tag - '2999', 'Jan 1 2999', '2028-02-30' (wird sonst
        01.03.), '2999-01-01junk' ist kein Ablauf-Beweis. */
@@ -3765,14 +3849,32 @@
       /* 110/6455: aktiv/Ablauf/Menge auch unter Alias
          (is_active/status, ends_at/until, count) - Basis
          bleibt gratis, Premium nur Extra. */
-      var act = flagTrue(x.active) || flagTrue(x.is_active) ||
-        /^(active|aktiv|premium)$/.test(normField(x.status));
-      var exp = x.expires_at !== undefined ? x.expires_at
-        : x.ends_at !== undefined ? x.ends_at
-        : x.until !== undefined ? x.until
-        : x.valid_until !== undefined ? x.valid_until : x.expiry;
-      var qty = x.quantity !== undefined ? x.quantity
-        : x.count !== undefined ? x.count : x.amount;
+      /* 111/6553: Alias-Widerspruch (active:false +
+         is_active:true, Status expired, Ablauf-Aliase
+         verschieden) ist kein Premium-Beweis. Basis gratis. */
+      var actVals = [x.active, x.is_active].filter(
+        function (a) { return a !== undefined && a !== null; });
+      var actOff = actVals.some(function (a) {
+        return a === false || a === 0 ||
+          (typeof a === 'string' &&
+           /^(false|0|off|aus|no|nein|inactive|expired)$/i
+             .test(a.trim()));
+      }) || /^(expired|inactive|cancelled|canceled|closed|aus|off)$/
+        .test(normField(x.status));
+      var act = !actOff && (actVals.some(flagTrue) ||
+        /^(active|aktiv|premium)$/.test(normField(x.status)));
+      var expVals = [x.expires_at, x.ends_at, x.until,
+        x.valid_until, x.expiry].filter(function (a) {
+          return a !== undefined && a !== null; });
+      var expTimes = expVals.map(expiryTime);
+      if (expTimes.some(function (t) {
+            return !isFinite(t) || t !== expTimes[0]; })) return;
+      var exp = expVals.length ? expVals[0] : undefined;
+      var qtyVals = [x.quantity, x.count, x.amount].filter(
+        function (a) { return a !== undefined && a !== null; });
+      if (qtyVals.some(function (a) {
+            return intVal(a) !== intVal(qtyVals[0]); })) return;
+      var qty = qtyVals.length ? qtyVals[0] : undefined;
       if (!known || !act) return;
       if (qty != null && !(intVal(qty) > 0)) return;
       if (!expiryOk(exp)) return;
@@ -3999,8 +4101,10 @@
     if (n != null) return n;
     if (typeof v === 'string') {
       var t = v.trim();
-      if (/^\d{1,3}([. \u00a0\u202f]\d{3})+$/.test(t)) { /* 108/6251 */
-        return intVal(t.replace(/[. \u00a0\u202f]/g, ''));
+      if (/^\+?\d{1,3}([. \u00a0\u202f]\d{3})+$/.test(t)) {
+        /* 108/6251 + 111/6551: auch '+1.000'. */
+        return intVal(t.replace(/^\+/, '')
+          .replace(/[. \u00a0\u202f]/g, ''));
       }
       if (/^\+\d+$/.test(t)) return intVal(t.slice(1)); /* 108/6251 */
       /* 110/6451: '+12,0'/'1.000,0'/'12.' sind dieselbe ganze
@@ -4338,7 +4442,8 @@
       '<div class="flv-row"><button class="flv-btn alt" data-acc-retry>' +
       'Erneut versuchen</button></div>';
     var b = body.querySelector('[data-acc-retry]');
-    if (b && d && accLoaders[d.id]) b.addEventListener('click', function () {
+    /* 111/6552: Retry respektiert 429-Backoff. */
+    if (b && d && accLoaders[d.id]) bindRetryBackoff(b, e, function () {
       d.setAttribute('data-loaded', '1');
       body.innerHTML = '<p class="flv-note">Lädt …</p>';
       accLoaders[d.id](body);
@@ -5152,7 +5257,7 @@
         '</p><div class="flv-row"><button class="flv-btn alt" id="flv-wallet-retry">' +
         'Erneut versuchen</button></div>';
       var b = $('#flv-wallet-retry');
-      if (b) b.addEventListener('click', loadWallet);
+      if (b) bindRetryBackoff(b, e, loadWallet); /* 111/6552 */
     }
   }
   /* Snapshot 75 (2966): Server-Text darf keinen Echtgeld-Kauf
@@ -5749,10 +5854,10 @@
   /* Snapshot 61 (1567): Euro-Paketpreis nur echte Cent-Betraege
      ab 0,01 - 0,001 wuerde als 0,00 EUR-Paket gezeigt. */
   function eurVal(v) {
-    if (typeof v === 'string' && !/^\d+(\.\d{1,2})?$/.test(v.trim())) {
-      return null;
-    }
-    var n = numVal(v);
+    if (typeof v === 'string' &&
+        !/^\d+([.,]\d{1,2})?$/.test(v.trim())) return null;
+    var n = typeof v === 'string'
+      ? numVal(v.trim().replace(',', '.')) : numVal(v); /* 111 */
     return n != null && n >= 0.01 && n <= 100000 &&
       Math.abs(n * 100 - Math.round(n * 100)) < 1e-9 ? n : null;
   }
@@ -5961,7 +6066,27 @@
        aktive Zeile gewinnt, sonst die erste; nicht aktiv UND
        abgelaufen zugleich zeigen. */
     var seenInv = {};
-    var invAll = arrOf(data.inventory).filter(function (i) {
+    var invAll = arrOf(data.inventory).map(function (i) {
+      /* 111/6557: id/itemId ist dieselbe Inventar-Zeile,
+         Widerspruch id!=item_id = Zeile weg. */
+      var o = Object.assign({}, i);
+      var iid = o.item_id !== undefined ? o.item_id
+        : o.itemId !== undefined ? o.itemId : o.id;
+      if ((o.id !== undefined && o.item_id !== undefined &&
+           String(o.id) !== String(o.item_id)) ||
+          (o.itemId !== undefined && o.item_id !== undefined &&
+           String(o.itemId) !== String(o.item_id))) {
+        o.item_id = null;
+      } else o.item_id = iid;
+      if (o.expires_at === undefined) {
+        o.expires_at = o.ends_at !== undefined ? o.ends_at
+          : o.until !== undefined ? o.until : o.valid_until;
+      }
+      if (o.active === undefined && o.is_active !== undefined) {
+        o.active = o.is_active;
+      }
+      return o;
+    }).filter(function (i) {
       /* Snapshot 75 (2965): Live-Geschenke sind kein Inventar. */
       var it0 = allItems.filter(function (x) {
         return String(x.id) === String(i.item_id); })[0];
@@ -6185,8 +6310,7 @@
         /* Snapshot 62 (1667): beim Klick erneut pruefen, ob der
            Artikel noch kaufbar ist (Katalog kann sich geaendert
            haben) - Geschenke bleiben Live-only. */
-        if (!(item.purchasable === undefined || item.purchasable === true ||
-              item.purchasable === 1) || isLiveGiftItem(item) ||
+        if (!purchasableOk(item) || isLiveGiftItem(item) || /* 111 */
             realMoneyPriced(item)) { /* 4754 */
           return toast('Dieser Artikel ist gerade nicht kaufbar.');
         }
@@ -6233,10 +6357,14 @@
             var buyPaid = wrapField(r, 'paid');
             var buyInv = wrapList(r, 'inventory');
             var itemEchoOk = buyItem && typeof buyItem === 'object' &&
-              String(buyItem.id !== undefined ? buyItem.id : buyItem.item_id) === String(item.id); /* 109/6355 */
-            var paidOk = !!(buyPaid && // Snapshot 72: Paid-Echo Pflicht
-              buyPaid.currency === cur &&
-              decVal(buyPaid.amount) === price);
+              String(buyItem.id !== undefined ? buyItem.id : buyItem.item_id) === String(item.id) &&
+              !(buyItem.id !== undefined &&
+                buyItem.item_id !== undefined &&
+                String(buyItem.id) !== String(buyItem.item_id)); /* 111 */
+            var paidOk = !!(buyPaid &&
+              (buyPaid.currency || buyPaid.pay_currency ||
+               buyPaid.currency_code) === cur &&
+              Math.abs(decVal(buyPaid.amount) - price) < 1e-9); /* 111 */
             /* Snapshot 69 (2367): Besitz-Echo muss aktiv sein -
                eine alte abgelaufene Zeile beweist keinen Kauf;
                Grant-Echo darf dem Artikel nicht widersprechen. */
@@ -6274,7 +6402,12 @@
                 return !w || typeof w !== 'object' ||
                   ((w.item === undefined ||
                     (w.item && typeof w.item === 'object' &&
-                     String(w.item.id) === String(item.id))) &&
+                     String(w.item.id !== undefined ? w.item.id
+                       : w.item.item_id) === String(item.id) &&
+                     !(w.item.id !== undefined &&
+                       w.item.item_id !== undefined &&
+                       String(w.item.id) !==
+                         String(w.item.item_id)))) && /* 111 */
                    (w.paid === undefined ||
                     (w.paid && w.paid.currency === cur &&
                      decVal(w.paid.amount) === price)) && /* 5656 */
@@ -6640,10 +6773,28 @@
       /* Snapshot 60 (1463): aktiv nur true/1 und nicht abgelaufen -
          'false'/gestern abgelaufen ist kein aktives Abo. */
       var subActive = function (x) {
-        /* 4953/4954: Menge 0 und Ablauf 0/false sind nicht aktiv. */
-        return flagTrue(x.active) &&
-          !(x.quantity != null && !(intVal(x.quantity) > 0)) &&
-          expiryOk(x.expires_at);
+        /* 111/6553: dieselben Aliase wie planStateFromSubs,
+           Widerspruch = nicht aktiv. Basis bleibt gratis. */
+        var av = [x.active, x.is_active].filter(function (a) {
+          return a !== undefined && a !== null; });
+        var off = av.some(function (a) {
+          return a === false || a === 0 ||
+            (typeof a === 'string' &&
+             /^(false|0|off|aus|inactive|expired)$/i.test(a.trim()));
+        }) || /^(expired|inactive|cancelled|canceled)$/
+          .test(normField(x.status));
+        var exp = x.expires_at !== undefined ? x.expires_at
+          : x.ends_at !== undefined ? x.ends_at
+          : x.until !== undefined ? x.until : x.valid_until;
+        var qty = x.quantity !== undefined ? x.quantity : x.count;
+        return !off && (av.some(flagTrue) ||
+            /^(active|aktiv|premium)$/.test(normField(x.status))) &&
+          !(qty != null && !(intVal(qty) > 0)) && expiryOk(exp);
+      };
+      var subExpiry = function (x) {
+        return x.expires_at !== undefined ? x.expires_at
+          : x.ends_at !== undefined ? x.ends_at
+          : x.until !== undefined ? x.until : x.valid_until;
       };
       var subCancelled = function (x) {
         /* 5057: nur echtes Kuendigungsdatum, nicht '0'/'null'. */
@@ -6666,8 +6817,8 @@
             ? ' (' + esc(strVal(p.item_id) && !realMoneyText(p.item_id)
                 ? p.item_id : String(intVal(p.item_id))) + ')' : '') + '' +
           (subActive(p) ? '' : ' – nicht aktiv') + '</span><b>' +
-          esc(subActive(p) && p.expires_at && fmtDate(p.expires_at)
-            ? 'bis ' + fmtDate(p.expires_at).split(',')[0]
+          esc(subActive(p) && subExpiry(p) && fmtDate(subExpiry(p))
+            ? 'bis ' + fmtDate(subExpiry(p)).split(',')[0]
             : subActive(p) ? 'aktiv' : 'nicht aktiv') +
           '</b></div>';
       });
@@ -6693,8 +6844,8 @@
           esc(strVal(m.host_username)) + ' · ' + esc(kindOk ? m.kind : '') +
           (subCancelled(m) ? ' · gekündigt'
             : subActive(m) ? ' · aktiv' : ' · nicht aktiv') +
-          (subActive(m) && m.expires_at && fmtDate(m.expires_at)
-            ? ' · bis ' + fmtDate(m.expires_at).split(',')[0] : '') +
+          (subActive(m) && subExpiry(m) && fmtDate(subExpiry(m))
+            ? ' · bis ' + fmtDate(subExpiry(m)).split(',')[0] : '') +
           '</span></div>' +
           (subActive(m) && !subCancelled(m)
             ? '<button class="flv-btn sm alt" data-sub-cancel="' + esc(kindOk ? m.kind : '') +
@@ -6738,7 +6889,21 @@
             kind: b.getAttribute('data-sub-cancel'),
             host_id: Number(b.getAttribute('data-host')) } })
             .then(function (r2) {
-              if (!r2 || r2.ok !== true || echoForeignAccount(r2) ||
+              /* 111/6553: Kuendigung nur mit echtem
+                 cancelled-Echo + passender Art/Host. */
+              var cancelOk = flagTrue(wrapField(r2, 'cancelled')) ||
+                flagTrue(wrapField(r2, 'canceled')) ||
+                /^(cancelled|canceled|gekuendigt|gekündigt)$/i
+                  .test(strVal(wrapField(r2, 'status')));
+              var kindEcho = wrapField(r2, 'kind');
+              var hostEcho = wrapField(r2, 'host_id');
+              if (!r2 || r2.ok !== true || !cancelOk ||
+                  (kindEcho !== undefined &&
+                   kindEcho !== b.getAttribute('data-sub-cancel')) ||
+                  (hostEcho !== undefined &&
+                   intVal(hostEcho) !==
+                     Number(b.getAttribute('data-host'))) ||
+                  echoForeignAccount(r2) ||
                   !echoNoContradiction(r2,
                     ['cancelled', 'canceled', 'ok'])) {
                 throw new Error('Server hat die Kündigung nicht bestätigt.');
@@ -6855,11 +7020,19 @@
       .filter(validId).map(intVal);
     o.id = ids.length &&
       !ids.some(function (x) { return x !== ids[0]; }) ? ids[0] : null;
-    if (!strVal(o.title)) o.title = strVal(o.subject) || strVal(o.name);
-    if (!strVal(o.description)) {
-      o.description = strVal(o.message) || strVal(o.body) ||
-        strVal(o.text) || strVal(o.details);
-    }
+    /* 111/6554: Titel-/Text-Alias-Widerspruch = unbekannt
+       statt erster gewinnt. */
+    var titles = [o.title, o.subject, o.name].map(strVal)
+      .filter(function (x) { return x.trim(); });
+    o.title = titles.length &&
+      !titles.some(function (x) { return x !== titles[0]; })
+      ? titles[0] : '';
+    var descs = [o.description, o.message, o.body, o.text,
+      o.details].map(strVal).filter(function (x) {
+        return x.trim(); });
+    o.description = descs.length &&
+      !descs.some(function (x) { return x !== descs[0]; })
+      ? descs[0] : '';
     var cats = [o.category, o.type, o.kind].map(supportCatKey)
       .filter(Boolean);
     o.category = cats.length &&
@@ -7063,7 +7236,12 @@
            e.status === 501
             ? 'Support-Server noch nicht aktiv – deine ' +
               'Meldungen können gerade nicht geladen werden.'
-            : esc(e.message)) + '</p>';
+            : esc(e.message)) + '</p>' +
+          '<div class="flv-row"><button type="button" ' +
+          'class="flv-btn alt" data-support-retry>' +
+          'Erneut versuchen</button></div>'; /* 111/6554 */
+        var srb = list.querySelector('[data-support-retry]');
+        if (srb) bindRetryBackoff(srb, e, renderList);
       });
     };
     renderList();
@@ -7082,17 +7260,21 @@
          oder mit geaendertem Text wieder. Nur eigener Hash
          im eigenen Konto-Schluessel, kein Text gespeichert. */
       var spamKey = 'flv-support-last:' + (ownKey() || '?');
-      var spamSig = cat.value + '|' + t.toLowerCase() + '|' +
-        d.toLowerCase();
-      var spamHash = 0;
+      var spamSig = cat.value + '|' +
+        t.toLowerCase().replace(/\s+/g, ' ') + '|' +
+        d.toLowerCase().replace(/\s+/g, ' '); /* 111/6556 */
+      var spamHash = 0, spamHash2 = 5381;
       for (var si = 0; si < spamSig.length; si++) {
         spamHash = ((spamHash << 5) - spamHash +
+          spamSig.charCodeAt(si)) | 0;
+        spamHash2 = ((spamHash2 * 33) ^
           spamSig.charCodeAt(si)) | 0;
       }
       try {
         var lastSpam = JSON.parse(
           sessionStorage.getItem(spamKey) || 'null');
         if (lastSpam && lastSpam.h === spamHash &&
+            lastSpam.h2 === spamHash2 &&
             Date.now() - lastSpam.at < 60000) {
           return toast('Diese Meldung hast du gerade schon ' +
             'gesendet – sie steht unten in deiner Liste. ' +
@@ -7118,16 +7300,16 @@
               t.replace(/\s+/g, ' ') ||
             strVal(rep.description).replace(/\s+/g, ' ').trim() !==
               d.replace(/\s+/g, ' ') ||
-            (rep.username !== undefined &&
+            (strVal(rep.username).trim() &&
              strVal(rep.username).trim().toLowerCase() !==
-               ownKey())) {
+               ownKey())) { /* 111/6554: fehlend != fremd */
           throw new Error('Server hat die Meldung nicht ' +
             'bestätigt – dein Text bleibt stehen.');
         }
         try {
           sessionStorage.removeItem(draftKey);
           sessionStorage.setItem(spamKey, JSON.stringify(
-            { h: spamHash, at: Date.now() })); /* 106/6059 */
+            { h: spamHash, h2: spamHash2, at: Date.now() }));
         } catch (e) {}
         /* 5857: saveDraft() wuerde den geloeschten Entwurf
            leer wieder anlegen - nur Zaehler aktualisieren. */
@@ -7224,9 +7406,21 @@
               '/status', { method: 'POST',
               body: { status: want } })
             .then(function (r2) {
+              /* 111/6554: Status-Alias + Meldungs-ID muessen
+                 passen, sonst Aktion auf falscher Meldung. */
+              var stEcho = wrapField(r2, 'status') !== undefined
+                ? wrapField(r2, 'status') : wrapField(r2, 'state');
+              var repEcho = supportNorm(wrapField(r2, 'bug_report') ||
+                wrapField(r2, 'report') || wrapField(r2, 'ticket'));
+              var idEcho = wrapField(r2, 'id') !== undefined
+                ? wrapField(r2, 'id')
+                : repEcho && repEcho.id;
               if (!echoOk(r2) ||
-                  (wrapField(r2, 'status') !== undefined
-                  ? wrapField(r2, 'status') : wrapField(r2, 'state')) !== want) { /* 5856 + 109/6357 */
+                  supportStatusKey(stEcho) !== want ||
+                  (idEcho !== undefined && idEcho !== null &&
+                   intVal(idEcho) !== id) ||
+                  (repEcho && repEcho.status &&
+                   supportStatusKey(repEcho.status) !== want)) {
                 throw new Error(
                   'Server hat das nicht bestätigt.');
               }
@@ -7241,8 +7435,12 @@
       }).catch(function (e) {
         if (!accStale(body, seq) && mySeq === listSeq) {
           list.innerHTML = '<p class="flv-note">⚠️ ' +
-            esc(e.message) + '</p>';
-        }
+            esc(e.message) + '</p><div class="flv-row">' +
+            '<button type="button" class="flv-btn alt" ' +
+            'data-support-retry>Erneut versuchen</button></div>';
+          var srb2 = list.querySelector('[data-support-retry]');
+          if (srb2) bindRetryBackoff(srb2, e, renderList);
+        } /* 111/6554 */
       });
     };
     filter.addEventListener('change', renderList);
