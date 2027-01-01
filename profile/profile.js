@@ -2738,7 +2738,14 @@
     statsAutoKick(); walletAutoKick();
   }); /* 114/6858 */
   function loadProfile() {
-    var el = $('#flv-view-profile'); loading(el);
+    var el = $('#flv-view-profile');
+    /* 120/7447: Zahlen ohne Flackern - steht das Profil schon
+       (Zahlen/Wallet sichtbar), beim Neuladen NICHT zu
+       'Laedt …' wischen; alte Zahlen bleiben, bis die neue
+       Antwort sie ersetzt. Erstladen wie bisher. */
+    if (!(state.me && el.querySelector('.flv-stats [data-stat]'))) {
+      loading(el);
+    } else el.setAttribute('aria-busy', 'true');
     /* Snapshot 66 (2065): aeltere parallele Profil-Antwort darf
        neueren Stand (z. B. nach Bild-/Links-Refresh) nicht
        ueberschreiben. */
@@ -2751,6 +2758,7 @@
       apiRetry('/me/subscriptions', 2) /* 5559 */.catch(function () { return null; })
     ]).then(function (r) {
       if (mySeq !== profileSeq) return;
+      el.removeAttribute('aria-busy'); /* 120/7447 */
       /* Snapshot 100 (5451): Profilkopf aus gesunder Antwort
          (api() aufgeloest, kein Widerspruch) - fehlendes ok/
          ok:1 ist kein Fehler. Nutzer darf in user/me/data
@@ -3068,7 +3076,17 @@
         pendingSection = null; cleanSetupUrl();
       }
     }).catch(function (e) {
-      if (mySeq === profileSeq) fail(el, e, 'profile');
+      if (mySeq !== profileSeq) return;
+      el.removeAttribute('aria-busy');
+      /* 120/7447: Aktualisieren fehlgeschlagen wischt Zahlen
+         nicht weg (ausser 401 = abgemeldet); ehrlich veraltet. */
+      if (e && e.status !== 401 &&
+          el.querySelector('.flv-stats [data-stat]')) {
+        toast('Profil konnte nicht aktualisiert werden – ' +
+          'Anzeige kann veraltet sein.');
+        return;
+      }
+      fail(el, e, 'profile');
     });
   }
   /* Snapshot 64 (1818): Ungespeicherte Editor-Eingaben (Name/Bio/
@@ -5375,8 +5393,12 @@
       shopState.catalog.wallet = w;
     }
     var setTxt = function (sel, txt) {
-      var el = document.querySelector(sel);
-      if (el && el.textContent !== txt) el.textContent = txt;
+      /* 120/7448: ALLE Anzeige-Knoten in place (nicht nur der
+         erste), nur bei echter Aenderung - kein Flackern,
+         kein veralteter Zweitstand. */
+      document.querySelectorAll(sel).forEach(function (el) {
+        if (el.textContent !== txt) el.textContent = txt;
+      });
     };
     setTxt('[data-wallet-val="coins"]', fmtNum(w.coins));
     setTxt('[data-wallet-val="diamonds"]', fmtNum(w.diamonds));
@@ -7627,9 +7649,10 @@
       'Test-Konten (E-Mail auf .invalid, bestätigt), klar ' +
       'als 🤖 Test-Bot erkennbar. Jeder Bot schreibt seine ' +
       'Meldung in diese Support-Liste, damit du die ' +
-      'Funktion prüfen kannst. Erneutes Anlegen setzt nur ' +
-      'Passwort/Bestätigung zurück und legt keine doppelte ' +
-      'Bot-Meldung an.</p>' +
+      'Funktion prüfen kannst. Erneutes Anlegen erzeugt ' +
+      'jedes Mal neue Zufallspasswörter (nur einmal hier ' +
+      'gezeigt, alte Sitzungen der Bots enden) und legt ' +
+      'keine doppelte Bot-Meldung an.</p>' + /* 120/7467 */
       '<label class="flv-label" for="flv-testbot-count">' +
       'Anzahl Test-Bots (1–50)</label>' + /* 5856: Backend 104 max 50 */
       '<div class="flv-row">' +
@@ -7657,14 +7680,24 @@
     var filter = body.querySelector(
       '#flv-admin-support-filter');
     var listSeq = 0; /* 104/5848: Filter-Race */
-    var renderList = function () {
+    /* 120/7464: Cursor-Pagination - Admin erreicht auch
+       Meldungen jenseits der neuesten 200 (50 Bot-Meldungen
+       + Spam verdraengten sonst echte Meldungen). */
+    var adminReports = [], adminCursor = null;
+    var renderList = function (appendArg) {
+      var append = appendArg === true; /* 120: Event != append */
       var list = body.querySelector(
         '#flv-admin-support-list');
       if (!list || !canAdmin(state.me)) return;
+      if (!append) { adminReports = []; adminCursor = null; }
       var mySeq = ++listSeq;
       var st = filter.value;
+      var qs = [];
+      if (st) qs.push('status=' + encodeURIComponent(st));
+      if (append && adminCursor)
+        qs.push('before_id=' + adminCursor);
       apiRetry('/admin/support/bug-reports' +
-        (st ? '?status=' + encodeURIComponent(st) : ''), 2)
+        (qs.length ? '?' + qs.join('&') : ''), 2)
       .then(function (r) {
         if (accStale(body, seq) || mySeq !== listSeq ||
             !canAdmin(state.me)) return;
@@ -7673,15 +7706,30 @@
           throw new Error('Support-Meldungen konnten ' +
             'nicht geladen werden.');
         }
-        list.innerHTML = (reports.length
-          ? reports.map(function (t) {
+        var seen = {};
+        adminReports.forEach(function (t) { seen[t.id] = 1; });
+        reports.forEach(function (t) {
+          if (!seen[t.id]) adminReports.push(t);
+        });
+        var nextCur = intVal(wrapField(r, 'next_before_id'));
+        adminCursor = isTrunc(r) && nextCur > 0 ? nextCur : null;
+        list.innerHTML = (adminReports.length
+          ? adminReports.map(function (t) {
               return supportReportHtml(t, true);
             }).join('')
           : '<p class="flv-note">Keine Support-/Bug-' +
             'Meldungen. 👍</p>') +
-          (isTrunc(r)
-            ? '<p class="flv-note">Nur die neuesten 200 ' +
-              'Meldungen gezeigt.</p>' : '');
+          (adminCursor
+            ? '<div class="flv-row"><button type="button" ' +
+              'class="flv-btn alt" data-support-older>' +
+              'Ältere Meldungen laden</button></div>'
+            : '');
+        var olderBtn = list.querySelector(
+          '[data-support-older]');
+        if (olderBtn) olderBtn.addEventListener('click',
+          function () {
+            olderBtn.disabled = true; renderList(true);
+          });
         list.querySelectorAll('[data-support-status-btn]')
         .forEach(function (b) {
           b.addEventListener('click', function () {
@@ -7743,8 +7791,9 @@
       }
       if (!confirm(count + ' Test-Bot(s) anlegen/' +
           'aktualisieren? Jeder schreibt seine Meldung in ' +
-          'die Support-Liste. Bestehende Bots bekommen ihr ' +
-          'Bot-Passwort zurückgesetzt.')) return;
+          'die Support-Liste. Bestehende Bots bekommen neue ' +
+          'Zufallspasswörter (nur einmal gezeigt) und werden ' +
+          'überall abgemeldet.')) return; /* 120/7467 */
       seedBtn.disabled = true;
       body.querySelector('#flv-testbot-result').innerHTML = ''; /* 106/6056 */
       api('/admin/test-bots/seed', { method: 'POST',
@@ -9162,6 +9211,7 @@
      Wegmachen nie ein fremdes Konto auf dem Geraet trifft.
      Einladung teilt nur die echte Adresse (keine eigene
      Domain), wie Profil teilen (114/6859). */
+  var inviteDismissedMem = {}; /* 120/7446 Speicher-Blockade */
   function inviteKey() {
     var k = ownKey();
     return k ? 'flv-invite-dismissed:' + k : '';
@@ -9169,6 +9219,7 @@
   function inviteCardHtml() {
     var k = inviteKey();
     if (!k) return '';
+    if (inviteDismissedMem[k]) return ''; /* 120/7446 */
     try {
       if (localStorage.getItem(k) === '1') return '';
     } catch (e) {}
@@ -9190,9 +9241,20 @@
     if (!card) return;
     var dis = card.querySelector('#flv-invite-dismiss');
     if (dis) dis.addEventListener('click', function () {
-      try { localStorage.setItem(inviteKey(), '1'); }
-      catch (e) {}
-      card.remove(); /* bleibt weg: inviteCardHtml prueft es */
+      /* 120/7446: Wegmachen muss bleiben - Speicher echt
+         pruefen (setItem kann still/werfend scheitern, z. B.
+         privater Modus). Scheitert er, bleibt die Karte
+         wenigstens diese Sitzung weg + ehrlicher Hinweis,
+         statt nach Neuladen kommentarlos wieder da zu sein. */
+      var k = inviteKey(), stored = false;
+      inviteDismissedMem[k] = true;
+      try {
+        localStorage.setItem(k, '1');
+        stored = localStorage.getItem(k) === '1';
+      } catch (e) {}
+      card.remove();
+      if (!stored) toast('Einladung weg – auf diesem Gerät ' +
+        'ist Speichern blockiert, darum nur für diese Sitzung.');
     });
     var btn = card.querySelector('#flv-invite-btn');
     if (btn) btn.addEventListener('click', function () {
@@ -9211,7 +9273,12 @@
     });
   }
   function loadFriends() {
-    var el = $('#flv-view-friends'); loading(el);
+    var el = $('#flv-view-friends');
+    /* 120/7446/7447: Reiterwechsel/Neuladen wischt Liste +
+       Einladungskarte nicht zu 'Laedt …' (Flackern, Karte
+       sprang kurz wieder rein); Bestand bleibt bis Antwort. */
+    if (!el.querySelector('.flv-seg')) loading(el);
+    else el.setAttribute('aria-busy', 'true');
     api('/friends').then(function (r) {
       /* Snapshot 55 (KI7): fehlende Listen sind ein Ladefehler, keine
          echten 0 Follower/Gefolgt. Dubletten nur einmal zeigen. */
@@ -9253,6 +9320,7 @@
             .localeCompare(String(b.display_name || b.username || ''), 'de');
         });
       });
+      el.removeAttribute('aria-busy'); /* 120/7446 */
       el.innerHTML =
         inviteCardHtml() + /* 119/7343 wegmachbar, bleibt weg */
         '<p class="flv-note" style="margin-top:14px">👥 Freunde seid ihr, wenn ihr euch gegenseitig folgt.</p>' +
@@ -9324,7 +9392,17 @@
           }).catch(function (e) { if (seq === searchSeq) toast(e.message); });
         }, 350);
       });
-    }).catch(function (e) { fail(el, e, 'friends'); });
+    }).catch(function (e) {
+      el.removeAttribute('aria-busy');
+      /* 120/7446: Fehler wischt Freunde/Einladungs-Stand
+         nicht weg (ausser 401); ehrlich als veraltet melden. */
+      if (e && e.status !== 401 && el.querySelector('.flv-seg')) {
+        toast('Freunde konnten nicht aktualisiert werden – ' +
+          'Liste kann veraltet sein.');
+        return;
+      }
+      fail(el, e, 'friends');
+    });
   }
 
   /* ---------- Posteingang ---------- */
