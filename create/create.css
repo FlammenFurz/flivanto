@@ -315,3 +315,11 @@ input[type=range]{min-height:44px}
    nicht, YT-Knoepfe werden beim Tippen nicht durchsichtig. */
 .ytBigPlay:active{transform:translate(-50%,-50%)}
 .ytCard button:active{opacity:1}
+
+/* 96 (5093): 93-Tippziel-Regel galt nicht fuer die kleinen
+   YT-Knoepfe (32-42px) - jetzt alle mind. 44px. */
+.ytCardBtns button{min-height:44px}
+.ytRecent button{min-height:44px}
+.ytResultsHead button{min-height:44px}
+.ytNotice button{min-width:44px;min-height:44px}
+.ytGoBtn{width:44px;height:44px}

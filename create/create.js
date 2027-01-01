@@ -1022,7 +1022,7 @@ function ytRejectLink(raw){const t=ytLinkNorm(raw); // 86 (4095) + 90 (4499)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941) + 82 (3646): auch /user//c/
   ?'Das ist eine Live-Übersicht eines Kanals ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/(?:streams|videos|shorts|playlists|community|featured|about)(?:[/?#.]|$)|(?:gaming|podcasts|music)(?:[/?#.]|$))/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/(?:streams|videos|shorts|playlists|community|featured|about|podcasts|releases)(?:[/?#.]|$)|(?:gaming|podcasts|music)(?:[/?#.]|$))/i.test(t)
   ?'Das ist eine Kanal-/Themen-Übersicht ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:channel\/|c\/|user\/|@)/i.test(t)
   ?'Das ist ein Kanal-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
@@ -1034,7 +1034,8 @@ function ytRejectLink(raw){const t=ytLinkNorm(raw); // 86 (4095) + 90 (4499)
   ?'Die Video-ID in diesem Link ist ungültig (11 Zeichen) – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|embed\?[^\s]*\blist=|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:results\?|feed\/|trending|subscriptions|history|library|hashtag\/)/i.test(t) // 90 (4493): Hashtag-Seite ehrlich als Uebersicht
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be)\.?\/?(?:[?#]\S*)?$/i.test(t) /* 96 (5092): Startseite ehrlich als Uebersicht */
+  ||/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:results(?:[/?#]|$)|feed(?:[/?#]|$)|trending|subscriptions|history|library|hashtag\/|account(?:[/?#]|$)|premium(?:[/?#]|$))/i.test(t) // 90 (4493): Hashtag-Seite ehrlich als Uebersicht
   ?'Das ist eine YouTube-Übersichts-/Suchseite – Suchbegriff unten in Flivanto eingeben oder einen einzelnen Video-Link einfügen.'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:live|shorts)(?:[/?#.]|$)/i.test(t)
   ?'Das ist eine Live-/Shorts-Übersicht ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
