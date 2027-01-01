@@ -48,7 +48,7 @@
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
-    premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', cameraFilter:'none', bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
+    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', cameraFilter:'none', bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -85,7 +85,7 @@
     giftAction: $('#giftAction'), giftActionTitle: $('#giftActionTitle'),
     giftActionNote: $('#giftActionNote'), giftActionForm: $('#giftActionForm'),
     giftActionError: $('#giftActionError'), giftDialogNote: $('#giftDialogNote'),
-    reconnectBar: $('#reconnectBar'), reconnectText: $('#reconnectText'), rejoinBtn: $('#rejoinLiveBtn'),
+    reconnectBar: $('#reconnectBar'), reconnectText: $('#reconnectText'), rejoinBtn: $('#rejoinLiveBtn'), lobbyRetryBtn: $('#lobbyRetryBtn'),
     toolsBtn: $('#toolsBtn'), toolsMenu: $('#toolsMenu'),
     fullscreenBtn: $('#fullscreenBtn'), guestRequestBtn: $('#guestRequestBtn'), stageHint: $('#stageHint')
   };
@@ -503,6 +503,27 @@
     err.status = 429; err.code = 'rate_limited'; err.retryAfterMs = rateLimitWaitMs();
     return err;
   }
+  /* 105 (5911-5920): "Interner Fehler" (Server-500) nie roh zeigen -
+     kein toter Text, keine Server-Interna, ehrlich: Server-Fehler,
+     nicht die Schuld des Nutzers, erneut versuchen. Ausgang einer
+     Aktion ist bei 500 genauso unsicher wie bei Netzfehler (kann
+     schon gebucht/gesendet/gestartet sein): isUnsure() steuert
+     ueberall denselben sicheren Retry (gleiche Idempotency-ID,
+     Liste/Spielstand aktualisieren) statt Doppel-Aktion. Andere
+     Server-Texte (4xx: Grund steht drin) bleiben, aber gedeckelt
+     und ohne Steuerzeichen. */
+  function apiErrorInfo(status,data){
+    const raw = typeof data?.error === 'string' ? data.error : '';
+    const server = Number(status) >= 500 || data?.code === 'internal_error'
+      || /interner fehler|internal (server )?error/i.test(raw);
+    if(server) return {code:'server_error',serverError:true,
+      message:'Der Live-Server hat gerade einen Fehler – nicht deine Schuld. Bitte gleich erneut tippen.'};
+    const clean = capText(raw.replace(/[\u0000-\u001f\u007f]+/g,' ').trim(),200);
+    const code = typeof data?.code === 'string' && /^[a-z0-9_:-]{1,64}$/i.test(data.code)
+      ? data.code : undefined;
+    return {code,serverError:false,message:clean};
+  }
+  function isUnsure(e){ return ['network','unconfirmed','server_error'].includes(e?.code); }
   async function api(path, options = {}){
     if(rateLimitWaitMs() > 0 && !/^\/live\/(leave|end)$/.test(path))
       throw rateLimitError();
@@ -538,13 +559,15 @@
     // 93 (4718/4719): Leere/kaputte 200-Antwort ({}, HTML, kein ok)
     // ist nie Erfolg/Verbunden - alle Live-Endpunkte liefern ok:true.
     if(!res.ok || data.ok !== true || echoBad(data)){
+      const info = apiErrorInfo(res.status,data); // 105 s. oben
       const err = new Error(res.status === 429
         ? 'Zu viele Anfragen gerade. Bitte ' + Math.max(1,Math.ceil(rateLimitWaitMs()/1000)) + ' s warten und dann erneut tippen.'
-        : typeof data.error === 'string' && data.error ? data.error
+        : info.message ? info.message
         : res.ok ? 'Nicht bestätigt. Bitte erneut tippen.'
         : 'Aktion gerade nicht möglich. Bitte erneut tippen.');
       err.status = res.status; err.code = res.status === 429 ? 'rate_limited'
-        : data.code || (res.ok ? 'unconfirmed' : undefined); err.data = data;
+        : info.code || (res.ok ? 'unconfirmed' : undefined); err.data = data;
+      err.serverError = info.serverError;
       if(res.status === 429) err.retryAfterMs = rateLimitWaitMs();
       // Snapshot 69 (KI2, 2319): Block gilt im Live. Meldet der Server
       // eine Personen-Blockierung, sofort raus aus dem Raum
@@ -1243,12 +1266,23 @@
     attachPreview(); updateMediaInfo(); applyMediaState();
   }
 
-  async function loadRooms(){
+  // 105: Lobby-Retry ehrlich - Auto-Versuch mit Abstand (4/8/16 s,
+  // max. 3, nie im Hintergrund/in einen Start hinein, Firewall-
+  // Pause und Anmeldung werden nicht auto-wiederholt) plus
+  // sichtbarer "Erneut versuchen"-Knopf. Erfolg/Manuell setzt zurueck.
+  function clearRoomsRetry(){
+    clearTimeout(state.roomsRetryTimer); state.roomsRetryTimer = null;
+    state.roomsRetryCount = 0; state.roomsRetryPending = false;
+    if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = true;
+  }
+  async function loadRooms(manual = false){
+    if(manual === true) clearRoomsRetry();
     // Snapshot 85 (KI2, 3912): Laeuft schon ein Laden, nicht verwerfen -
     // Verlassen/Start-Fehler waehrenddessen brauchen danach eine frische
     // Liste/Rejoin, sonst blieb der alte Stand (falscher Rejoin-Knopf).
     if(rateLimitWaitMs() > 0){ // 98: keine Anfrage in die Firewall-Pause
       if(!state.room){ setConnection(false,'Kurze Pause');
+        if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = true; // 105 Pause abwarten, kein Retry in die Firewall
         els.lobbyMessage.textContent = rateLimitError().message; }
       return;
     }
@@ -1264,6 +1298,7 @@
          || (data.current_live != null && (typeof data.current_live !== 'object' || data.current_live.id == null)))
         throw Object.assign(new Error('Live-Liste nicht bestätigt. Bitte erneut tippen.'),{code:'unconfirmed'});
       rememberIce(data); state.rooms = data.live;
+      clearRoomsRetry(); // 105 Liste da: kein Auto-Retry/Knopf mehr
       // Rennen: Hash-Link/Beitritt kann inzwischen im Raum sein –
       // dann Lobby-Status/Rejoin nicht ueber den Raum schreiben.
       // Snapshot 82 (KI2, 3611-3620): Liste darf waehrend Start/
@@ -1289,12 +1324,30 @@
       // bekannte Lives als "niemand live" zu loeschen; Stand ist alt.
       renderRooms();
       if(!state.room && !state.busy){ // Snapshot 82: Fehler der Liste ueberschreibt keinen laufenden Start/Beitritt
-        setConnection(false,'Nicht verbunden');
+        setConnection(false, e.code === 'server_error' ? 'Server-Fehler' : 'Nicht verbunden'); // 105 ehrlich statt "deine Verbindung"
+        const retryable = isUnsure(e) && !authError && e.status !== 429;
+        let retryNote = '';
+        if(retryable && state.roomsRetryCount < 3){
+          state.roomsRetryCount++;
+          const delay = [4000,8000,16000][state.roomsRetryCount - 1];
+          retryNote = ' Automatischer neuer Versuch in ' + (delay / 1000)
+            + ' s – oder tippe auf „Erneut versuchen“.';
+          clearTimeout(state.roomsRetryTimer);
+          state.roomsRetryTimer = setTimeout(()=>{
+            state.roomsRetryTimer = null;
+            if(state.room || state.busy) return; // Start/Beitritt laeuft: dessen Ergebnis entscheidet
+            if(document.hidden){ state.roomsRetryPending = true; return; } // nie im Hintergrund feuern
+            loadRooms();
+          }, delay);
+        }else if(retryable){
+          retryNote = ' Tippe auf „Erneut versuchen“, wenn du es nochmal probieren willst.';
+        }
+        if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = !retryable;
         els.lobbyMessage.textContent = authError
           ? 'Bitte zuerst registrieren oder anmelden. Live ist ab 18.'
           : e.message + (state.rooms.length
               ? ' Die zuletzt geladene Live-Liste bleibt sichtbar, kann aber veraltet sein.'
-              : '');
+              : '') + retryNote;
       }
     }finally{
       state.roomsLoading = false;
@@ -1506,11 +1559,11 @@
       // kann das Live serverseitig laufen – dann entscheidet die
       // aktualisierte Liste/Rejoin, die Kamera geht hier trotzdem aus.
       if(!hadMedia && !state.room) stopMedia();
-      const msg = ['network','unconfirmed'].includes(e.code)
+      const msg = isUnsure(e)
         ? 'Nicht sicher, ob das Live gestartet ist. Die Liste wird aktualisiert – läuft es, tippe auf „Zurück ins Live“ statt neu zu starten.'
         : e.message;
       toast(msg); els.lobbyMessage.textContent = msg;
-      if(['network','unconfirmed'].includes(e.code) || e.code === 'already_live' || e.status === 409) loadRooms();
+      if(isUnsure(e) || e.code === 'already_live' || e.status === 409) loadRooms();
     }
     finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
       setBusy(els.rejoinBtn,false); setBusy($('#flipCameraBtn'),false); // Snapshot 81/82: Sperren loesen
@@ -1537,11 +1590,11 @@
       if(echoBad(data) || !sameRoomId(data.room?.id,roomId)) throw new Error('Beitritt nicht bestätigt. Bitte erneut tippen.'); // 4117 kein fremder Raum als Beitritt
       rememberIce(data); enterRoom(data.room);
     }catch(e){
-      const msg = ['network','unconfirmed'].includes(e.code)
+      const msg = isUnsure(e)
         ? 'Beitritt nicht sicher angekommen. Die Liste wird aktualisiert – bist du schon drin, tippe auf „Zurück ins Live“.'
         : e.message;
       toast(msg); els.lobbyMessage.textContent = msg;
-      if(['network','unconfirmed'].includes(e.code)) loadRooms();
+      if(isUnsure(e)) loadRooms();
     }
     finally{
       state.busy = false;
@@ -1588,6 +1641,7 @@
       formGift:'',busy:'',sig:'',lastEffect:null,lastEffectAt:0};
     closeGiftActionForm();
     if(els.rejoinBtn) els.rejoinBtn.hidden = true;
+    clearRoomsRetry(); // 105 im Live kein Lobby-Auto-Retry
     if(state.hostFollow && !sameRoomId(state.hostFollow.hostId,room.host_id)) state.hostFollow = null;
     els.chatInput.value = '';
     const ep0 = $('#emojiPicker'); if(ep0) ep0.hidden = true;
@@ -1807,9 +1861,12 @@
         setConnection(false,'Kurze Pause');
         showReconnect(true,'Zu viele Anfragen gerade – kurze Pause, es geht automatisch weiter.');
       }
-      else if(['network','unconfirmed'].includes(e.code)){
-        state.pollFails++; setConnection(false,'Verbindung prüfen'); // 93 nie weiter "Live verbunden" zeigen
-        if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
+      else if(isUnsure(e)){
+        state.pollFails++; state.lastPollErrorCode = e.code; // 105
+        setConnection(false, e.code === 'server_error' ? 'Server-Fehler' : 'Verbindung prüfen'); // 93/105 ehrlich
+        if(state.pollFails >= 2) showReconnect(true, e.code === 'server_error'
+          ? 'Live-Server-Fehler – nicht deine Schuld. Wir versuchen es automatisch weiter, oder tippe auf „Erneut verbinden“.'
+          : 'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
       }
     }
     })();
@@ -1863,7 +1920,7 @@
         state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId,gen)).catch(()=>{});
       }
       setConnection(true,'Live verbunden');
-      state.pollFails = 0; showReconnect(false);
+      state.pollFails = 0; state.lastPollErrorCode = ''; showReconnect(false);
       // 93: Premium-Ablauf/Kauf im laufenden Live spaetestens nach
       // 5 Min. neu pruefen (Basis-Filter bleiben immer gratis).
       if(Date.now() - state.premiumCheckedAt > 300000) refreshPremiumExtras();
@@ -1877,10 +1934,12 @@
           + ' s), es geht automatisch weiter.');
         return;
       }
-      setConnection(false,'Verbindung prüfen');
-      if(['network','unconfirmed'].includes(e.code)){
-        state.pollFails++;
-        if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
+      setConnection(false, e.code === 'server_error' ? 'Server-Fehler' : 'Verbindung prüfen'); // 105
+      if(isUnsure(e)){ // 105 Server-500 zaehlt jetzt mit: Backoff statt 2-s-Hammern, Reconnect-Bar statt Schweigen
+        state.pollFails++; state.lastPollErrorCode = e.code;
+        if(state.pollFails >= 2) showReconnect(true, e.code === 'server_error'
+          ? 'Live-Server-Fehler – nicht deine Schuld. Wir versuchen es automatisch weiter, oder tippe auf „Erneut verbinden“.'
+          : 'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
       }
       // 77: live_unavailable = Personen-Block, ehrlich melden statt "beendet".
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
@@ -2223,7 +2282,7 @@
         pollRoom();
       }
     }catch(e){
-      if(sameSession(roomId,gen)) toast(['network','unconfirmed'].includes(e.code)
+      if(sameSession(roomId,gen)) toast(isUnsure(e)
         ? (kind === 'report'
             ? 'Nicht sicher, ob die Meldung angekommen ist. Erneut melden erzeugt keine zweite Meldung.'
             : 'Nicht sicher, ob das Blockieren angekommen ist. Bitte erneut tippen.')
@@ -2684,7 +2743,7 @@
       toast(mediaError ? 'Du bist Gast ohne Kamera und kannst mitspielen. Kamera/Mikro geht hier gerade nicht.'
         : (state.mediaNotice || 'Du bist jetzt Gast im Videochat.'));
     }catch(e){
-      if(sameSession(roomId,guestGen)) toast(['network','unconfirmed'].includes(e.code) // Snapshot 85/90
+      if(sameSession(roomId,guestGen)) toast(isUnsure(e) // Snapshot 85/90
         ? 'Nicht sicher, ob die Gast-Anfrage angekommen ist. Tippe erneut auf „Gast werden“ – doppelt anfragen geht nicht.'
         : e.message);
     }
@@ -2742,7 +2801,7 @@
       if(!sameSession(roomId,guestGen)) return; // Snapshot 85 // 2919 alter Fehler loescht keine neue Anfrage
       if(e.code === 'guest_slots_full'){ state.guestRequested = false; toast('Alle 19 Gästeplätze sind belegt.'); }
       else if(e.status === 403 || e.code === 'guest_not_approved'){ /* noch nicht freigegeben: still weiter warten, Kamera bleibt aus */ }
-      else if(['network','unconfirmed'].includes(e.code)){ /* Netzfehler/unbestätigt: weiter warten, naechster Versuch kommt */ }
+      else if(isUnsure(e)){ /* Netzfehler/unbestätigt: weiter warten, naechster Versuch kommt */ }
       else { state.guestRequested = false; toast(e.message); }
     }finally{
       if(!state.room || sameSession(roomId,guestGen)){ // Snapshot 85
@@ -2793,7 +2852,7 @@
         : kind === 'remove' ? 'Gast entfernt. Die Person ist jetzt Zuschauer.'
         : 'Gast-Anfrage abgelehnt.');
     }catch(e){
-      if(sameSession(decideRoomId,decideGen)) toast(['network','unconfirmed'].includes(e.code)
+      if(sameSession(decideRoomId,decideGen)) toast(isUnsure(e)
         ? 'Nicht sicher, ob die Entscheidung angekommen ist. Die Liste wird aktualisiert.'
         : e.message);
     }
@@ -3831,7 +3890,9 @@
           throw Object.assign(new Error('Spielzug nicht bestätigt.'),{code:'unconfirmed'});
         if(sameSession(roomId,gameGen)){ state.room.game = normalizeGamePlayers(data.game); renderGame(); } // Snapshot 84 + 102
         return data;
-      }catch(e){ if(sameSession(roomId,gameGen)) toast(e.message); } // Snapshot 70/84: kein fremder Toast in neuer Sitzung
+       }catch(e){ if(sameSession(roomId,gameGen)){ // 105 unsicher (auch Server-500): Stand holen statt doppelt tippen
+          toast(isUnsure(e) ? 'Nicht sicher, ob der Spielzug angekommen ist. Der Spielstand wird aktualisiert – bitte nicht doppelt tippen.' : e.message);
+          if(isUnsure(e)) pollRoom(); } } // Snapshot 70/84: kein fremder Toast in neuer Sitzung
       finally{ if(gameGen === state.roomGen) state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // Snapshot 84: Alt-Tap zaehlt neue Sitzung nicht runter
     }
     // Snapshot 69 (Hats): Mensch-Wuerfeln erst nach Zugende -
@@ -3871,7 +3932,9 @@
       if(state.gameBusy === action) state.gameBusy = '';
       if(data.game){ state.room.game = normalizeGamePlayers(data.game); if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
-    }catch(e){ if(sameSession(roomId,gameGen)) toast(e.message); } // Snapshot 70/84
+     }catch(e){ if(sameSession(roomId,gameGen)){ // 105 s. Tap oben
+          toast(isUnsure(e) ? 'Nicht sicher, ob die Spiel-Aktion angekommen ist. Der Spielstand wird aktualisiert – bitte nicht doppelt tippen.' : e.message);
+          if(isUnsure(e)) pollRoom(); } } // Snapshot 70/84
     finally{
       // 2816: Altes Spiel darf Busy derselben Aktion im neuen Live nicht loeschen.
       if(state.gameBusy === action && (!state.room || sameSession(roomId,gameGen))) state.gameBusy = ''; // Snapshot 84
@@ -4380,7 +4443,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=100" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=101" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     if(captured && captured.size) cells += '<span class="screen-crack85" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 50 L50 4 M50 50 L86 14 M50 50 L97 48 M50 50 L82 88 M50 50 L48 97 M50 50 L14 84 M50 50 L3 46 M50 50 L18 12 M38 30 L62 28 L70 44 L58 62 L40 64 L30 46 Z"/></svg></span>';
     // Zielfeld-Markierung fuer jede bewegbare eigene Figur.
@@ -6103,7 +6166,8 @@
     const egc = $('#explainerGiftCount'); if(egc) egc.textContent = giftCountTxt;
     const gc = $('#giftCount'); if(gc) gc.textContent = giftCountTxt;
     $('#startLiveBtn').onclick = startLive;
-    $('#refreshRoomsBtn').onclick = loadRooms;
+    $('#refreshRoomsBtn').onclick = () => loadRooms(true); // 105 manuell = Auto-Retry-Zaehlung frisch
+    if(els.lobbyRetryBtn) els.lobbyRetryBtn.onclick = () => loadRooms(true);
     $('#flipCameraBtn').onclick = flipCamera;
     // Lobby-Vorschau antippen = Kamera+Mikro nur fuer die Vorschau an
     // (noch nicht live). Ehrlicher Fehler statt toter Flaeche; der
@@ -6315,7 +6379,9 @@
       state.reconnectBusy = true; setBusy(reconnectBtn,true);
       try{
         await heartbeat(); await pollRoom();
-        if(state.pollFails && sameSession(reconnectRoomId,reconnectGen)) toast('Immer noch keine Verbindung. Internet prüfen, wir versuchen es weiter.');
+        if(state.pollFails && sameSession(reconnectRoomId,reconnectGen)) toast(state.lastPollErrorCode === 'server_error'
+          ? 'Immer noch Server-Fehler – nicht deine Schuld. Wir versuchen es automatisch weiter.'
+          : 'Immer noch keine Verbindung. Internet prüfen, wir versuchen es weiter.'); // 105
       }finally{ if(!state.room || sameSession(reconnectRoomId,reconnectGen)){ state.reconnectBusy = false; setBusy(reconnectBtn,false); } }
     };
     els.guestReqChip.onclick = () => goFeature('guests');
@@ -6491,9 +6557,9 @@
         if(data.duplicate && sameSession(roomId,chatGen)) toast('Nachricht war schon gesendet.');
         if(sameSession(roomId,chatGen)) pollRoom(); // Snapshot 84
       }catch(err){
-        if(!['network','unconfirmed'].includes(err.code) && state.chatPending === chatPendingObj) state.chatPending = null; // 2912/90
+        if(!isUnsure(err) && state.chatPending === chatPendingObj) state.chatPending = null; // 2912/90
         if(!sameSession(roomId,chatGen)) return; // Snapshot 84: Alt-Text nicht in neue Sitzung
-        toast(['network','unconfirmed'].includes(err.code)
+        toast(isUnsure(err)
           ? 'Nicht sicher, ob die Nachricht angekommen ist. Sie steht wieder im Feld – sende sie erneut.'
           : err.message);
         if(sameSession(roomId,chatGen) && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
@@ -6662,7 +6728,7 @@
         // Vorschau + msgId bleiben fuer den sicheren Retry, ausser
         // die Sitzung ist weg (dann nichts in ein neues Live tragen).
         if(!sameSession(pv.roomId,pv.gen) && voicePreview === pv) discardVoicePreview();
-        toast(['network','unconfirmed'].includes(err.code)
+        toast(isUnsure(err)
           ? 'Nicht sicher, ob die Sprachnachricht angekommen ist. ➤ sendet mit derselben ID erneut – kein Duplikat.'
           : err.message || 'Sprachnachricht nicht gesendet.');
       }finally{ voiceSending = false; voiceSendingGen = null; syncVoiceUi(); syncBackStack(); }
@@ -6844,13 +6910,15 @@
       if(document.hidden){ onBackground(); return; }
       refreshPremiumExtras(); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
       if(state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); }
-      else state.bgMediaToggles = null;
+      else { state.bgMediaToggles = null;
+        if(state.roomsRetryPending){ state.roomsRetryPending = false; loadRooms(); } } // 105 verpasster Auto-Retry erst sichtbar
     });
     document.addEventListener('freeze', onBackground);
     // 93 (4718): Offline sofort ehrlich zeigen statt bis zum naechsten
     // Poll-Timeout weiter "Live verbunden"/"Verbunden" stehen zu lassen.
     window.addEventListener('offline',()=>{
       setConnection(false,'Nicht verbunden');
+      state.lastPollErrorCode = 'network'; // 105
       if(state.room) showReconnect(true,'Keine Verbindung. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
     });
     // 2718: Fokus zurueck ins laufende Live (Shell-Overlay/App-Wechsel
@@ -6860,7 +6928,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml}};
+  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml}};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
