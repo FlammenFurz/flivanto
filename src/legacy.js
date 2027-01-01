@@ -1,3 +1,17 @@
+// Snapshot 126 / KI9 (8081-8090, Version 2027.01.01-122):
+// 410-Aliase wie Router auch direkt: Segment-Regel (me/feed,
+// dating/create, upload/x, media, studio, kommentar,
+// hochladen, erstellen, shortvideos, videoclips, repost,
+// telefonat/facetime/zoom/skype/videotelefonie/anrufen/
+// sprachanruf/audio-call, social/oauth/sso/openid/oidc/
+// saml als Segment, like/likes/comment(s)/call(s) ausser
+// dating/likes + matches/<id>/call, Live/Spiele/Support/
+// Admin + profile/social-links + Namens-Segment bleiben),
+// Provider twitter/twitch/spotify/telegram/linkedin/
+// snapchat/reddit/steam/paypal/signal/whatsapp/zoom/skype
+// in auth/<p>, <p>-login, login/<p>. Kern Dating/Chat/
+// Live/Spiele/Profil/Wallet/Geschenke/Support/Admin/News,
+// Bots nie Dating, Standort nur grob nur Dating unveraendert.
 // Snapshot 125 / KI7 (7961-7970, Version 2027.01.01-121):
 // 410-Aliase wie Router (Explore/Entdecken/For-You/Newsfeed/
 // Timeline/Pinwand/Kurzvideos/Clips, Calls/Anruf, Social-
@@ -4605,7 +4619,10 @@ async function handleApiRequest(context){
  const {request,env}=context;const url=new URL(request.url);
  // Snapshot 49: doppelte Slashes/Trailing-Slash wie im Router
  // normalisieren, sonst 404 fuer /api//live bzw. /api/live/.
- const path=url.pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+ let path=url.pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+ // 126 TEXT+DATING: Match-Text-Aliase kanonisch auf messages,
+ // Dating-Undo/Boost sind Kern-Routen (unten echt).
+ if(['messages/text','messages/send','dating/messages','dating/messages/text','dating/chat'].includes(path))path='messages';
  // Snapshot 49: ehrlich 413 statt still {} bei Riesen-Body (Apple-
  // Callback ist ein Formular des Anbieters, kein JSON von uns).
  if(request.method!=='GET'
@@ -4636,15 +4653,46 @@ async function handleApiRequest(context){
  // 124: komplett geloeschte Funktionen ehrlich 410 vor CSRF/DB
  // (Hats). Kern Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
  // Support/Admin/News bleibt; users/<name> bleibt Profil.
- if(/^(auth\/social|social-login|social|oauth|sso|feed|videos?|comments?|kommentare|like|likes|upload|media|studio|create|highlights?|posts?|beitraege|beitrag|stories|story|reels?|shorts|kurzvideos?|clips?|video-clips|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|videochat|video-chat|videocall|video-call|calls?|anruf|videoanruf|confirm-device-change|profile-videos)\d*(\/|$)/.test(gone111) // 125/7962
-   ||/^auth\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(\/|$)/.test(gone111)
-   ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord)-login(\/|$)/.test(gone111)
-   ||/^login\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(\/|$)/.test(gone111)
+ if(/^(auth\/social|social-login|sociallogin|social|oauth|oauth2|sso|openid|oidc|saml|feed|videos?|comments?|kommentare?|like|likes|upload|media|studio|create|highlights?|posts?|beitraege|beitrag|stories|story|reels?|shorts|shortvideos|kurzvideos?|clips?|videoclips|video-clips|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|videochat|video-chat|videocall|video-call|calls?|anruf|videoanruf|hochladen|videoupload|uploadvideo|erstellen|reposts?|telefonat|facetime|face-time|zoom|skype|videotelefonie|videotelefonat|anrufen|sprachanruf|telefonanruf|audiocall|audio-call|google-meet|creators?|confirm-device-change|profile-videos)\d*(\/|$)/.test(gone111) // 125/7962
+   ||/^auth\/(social|social-login|oauth|oauth2|sso|openid|google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(gone111)
+   ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login(\/|$)/.test(gone111)
+   ||/^login\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(gone111)
    ||/^me\/(videos|profile-videos|highlights)(\/|$)/.test(gone111)
    ||/^profile\/(videos|video|highlights|posts|beitrag|kommentare)(\/|$)/.test(gone111) // 125 profile/videos war 503
    ||(/^admin\/content(\/|$)/.test(gone111)&&gone111!=='admin/content/voice-audio')
    ||/^users\/[^/]+\/(videos|video|highlights|posts|beitrag|kommentare)(\/|$)/.test(gone111))
   return json({ok:false,code:'feature_removed',error:'Diese Funktion wurde komplett entfernt. Flivanto ist jetzt Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Es wurde nichts gesendet, gespeichert oder abgebucht.'},410);
+ // 126/8082: Segment-Aliase wie Router (me/feed, dating/
+ // create, me/social, upload/x, media, telefonat u. a.
+ // waren direkt 503 statt 410). Kern-Ausnahmen wie Router.
+ {const segs126=gone111.split('/').filter(Boolean);
+  const GONE126=new Set(['highlights','highlight','stories','story',
+   'posts','post','beitraege','beiträge','reels','reel','beitrag',
+   'kommentare','kommentar','videos','video','feed','create',
+   'explore','entdecken','foryou','for-you','newsfeed','timeline',
+   'pinwand','studio','upload','media','videochat','video-chat',
+   'videocall','video-call','anruf','videoanruf','social','oauth',
+   'oauth2','sso','social-login','sociallogin','openid','oidc',
+   'saml','shortvideos','kurzvideo','kurzvideos','clip','clips',
+   'videoclips','video-clips','hochladen','videoupload',
+   'uploadvideo','erstellen','meine-videos','meine-beitraege',
+   'profilvideos','profil-videos','repost','reposts','telefonat',
+   'facetime','face-time','zoom','skype','videotelefonie',
+   'videotelefonat','anrufen','sprachanruf','telefonanruf',
+   'audiocall','audio-call','google-meet','creator','creators','meet','telefonieren','voicechat','voice-chat','sprachchat','audiochat','audio-chat','auth']);
+  const name126=i=>(segs126[0]==='users'&&i===1)
+   ||(segs126[0]==='profile'&&['avatar','banner'].includes(segs126[1])&&i===2);
+  if(!['live','games','game-rooms','support','admin'].includes(segs126[0])
+   &&segs126.some((seg,i)=>!name126(i)&&(GONE126.has(seg)
+     ||((seg==='like'||seg==='likes')&&gone111!=='dating/likes')
+     ||seg==='comment'||seg==='comments'
+     ||((seg==='call'||seg==='calls')
+       &&!/^(dating\/)?matches\/\d+\//.test(gone111))
+     ||/^(video-?hochladen|beitrag-?erstellen|neuer-?beitrag|video-?erstellen|create-?video|video-?create)$/.test(seg)
+     ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login$/.test(seg))
+     &&!(segs126[0]==='profile'
+       &&['social','oauth','oauth2','sso'].includes(seg))))
+   return json({ok:false,code:'feature_removed',error:'Diese Funktion wurde komplett entfernt. Flivanto ist jetzt Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Es wurde nichts gesendet, gespeichert oder abgebucht.'},410);}
  if(gone111==='stats'||gone111.startsWith('stats/'))
   return json({ok:false,code:'stats_removed',error:'Diese Statistik gibt es nicht mehr. Eigene Zahlen stehen unter Mein Profil.',redirect:'/api/me/stats'},410);
  if(gone111==='profiles'||gone111.startsWith('profiles/'))
@@ -4753,8 +4801,10 @@ async function handleApiRequest(context){
  // 125/7968: doppelte Menues/Aliase auch direkt 410 statt
  // DB-503 (Router tat es schon; messages nur GET, Text-
  // Mutationen oben voice_only, chat-rooms/games/live echt).
- if(/^(chat|chats|chatroom|chatrooms|game|spiel|spiele|game-room|spielraum|livestream|livestreams|live-rooms|stream|streams|dating-app|menu|menue|navigation|nav|inbox)(\/|$)/.test(gone111)
-    ||(request.method==='GET'&&/^messages(\/|$)/.test(gone111))
+ // 126/8087 Kern-Fix: GET inbox + GET messages?match_id +
+ // POST messages/read sind Frontend-Match-Chat (Handler
+ // unten), waren seit 124/125 faelschlich 410/voice_only.
+ if(/^(chat|chats|chatroom|chatrooms|game|spiel|spiele|game-room|spielraum|livestream|livestreams|live-rooms|stream|streams|dating-app|menu|menue|navigation|nav)(\/|$)/.test(gone111)
     ||['home/menu','me/menu','profile/menu'].includes(gone111)
     ||/^chat-rooms\/(chatliste|inbox|threads)(\/|$)/.test(gone111)
     ||gone111==='chat-rooms/whatsapp/group')
@@ -5300,21 +5350,21 @@ async function handleApiRequest(context){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
   }
-  if(request.method!=='GET'&&((path==='messages'&&['PUT','PATCH','DELETE'].includes(request.method))||path==='messages/text'||path==='messages/send'||path==='dating/messages'||path==='dating/messages/text'||path==='dating/chat'||(['POST','PUT','PATCH'].includes(request.method)&&(/^(?:dating\/)?messages\/[1-9]\d*$/.test(path))))){ // 110: Text-Varianten ehrlich voice_only, Bot test_bot_not_dating
+  if(request.method!=='GET'&&((path==='messages'&&['PUT','PATCH','DELETE'].includes(request.method))||(['POST','PUT','PATCH'].includes(request.method)&&(/^(?:dating\/)?messages\/[1-9]\d*$/.test(path))))){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
-    return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+    return json({ok:false,code:'method_not_allowed',error:'Text senden geht per POST an den Match-Chat. Es wurde nichts gesendet.'},405);
   }
   // 110/6441: Text-Varianten unter comments/messages/dating/
   // friends/inbox (z. B. comments/5/text, dating/text,
   // friends/message, inbox/text) ehrlich voice_only statt
   // generisch 404. Alt-Listen (GET) und Voice-Routen bleiben.
-  if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox|chat|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(path.toLowerCase()) // 113: Synonyme + Case
+  if(request.method!=='GET'&&path.toLowerCase()!=='messages/read'&&/^(comments|messages|dating|friends|inbox|chat|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(path.toLowerCase()) // 113: Synonyme + Case, 126/8087 messages/read Kern
      &&path.toLowerCase().split('/').some(seg=>{try{seg=decodeURIComponent(seg)}catch(e){}return['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms','typing','tastatur','txt','texting','schreibnachricht','send-message','message-send','nachricht-senden','eingabe'].includes(seg.replace(/\.[a-z0-9]+$/,''))})){ // 117/116/113: kodierte Segmente + typing/txt
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     if(path.startsWith('dating/')&&strictBot104(auth.user.is_test_bot))
       return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
-    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+    return json({ok:false,code:'unsupported_content',error:'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.'},400);
   }
   // --- Dating/Match/Chat-Routen (Runde 6) ---
   if(path.startsWith('dating/')||path==='inbox'||path==='messages'||path==='messages/read'||path==='block'||path==='unmatch'||path==='report'||path==='nearby'){
@@ -5702,6 +5752,53 @@ async function handleApiRequest(context){
       }
       return json({ok:true,matched:!!match,match_id:match?match.id:null});
     }
+    if(request.method==='POST'&&(path==='dating/swipe/undo'||path==='dating/undo')){
+      // 126 DATING: Zurueck/Undo echt in DB. Letzte eigene
+      // Entscheidung loeschen; Match nur loesen, wenn noch
+      // keine Nachricht (Text/Voice) lief - sonst ehrlich 409.
+      // Super-Like-Tageslimit wird nicht erstattet (ehrlich).
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      const body=await safeBody(request);
+      if(!await rateLimit(env,me.id,'swipe_undo',60,'minute'))
+        return json({ok:false,error:'Bitte kurz warten'},429);
+      let toId=body.to_user_id;
+      if(toId!==undefined&&toId!==null&&(!Number.isSafeInteger(toId)||toId<1||toId===me.id))
+        return json({ok:false,error:'Ungültiges Profil'},400);
+      const prev=toId
+        ? await env.DB.prepare('SELECT to_user_id,liked,super_like,created_at FROM swipes WHERE from_user_id=? AND to_user_id=?').bind(me.id,toId).first()
+        : await env.DB.prepare('SELECT to_user_id,liked,super_like,created_at FROM swipes WHERE from_user_id=? ORDER BY COALESCE(updated_at,created_at) DESC,to_user_id DESC LIMIT 1').bind(me.id).first();
+      if(!prev)return json({ok:false,code:'nothing_to_undo',error:'Keine Entscheidung zum Zurücknehmen.'},404);
+      toId=prev.to_user_id;
+      const a=Math.min(me.id,toId),b=Math.max(me.id,toId);
+      const match=await env.DB.prepare('SELECT id FROM matches WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL').bind(a,b).first();
+      if(match){
+        const msgCount=await env.DB.prepare(`SELECT
+          (SELECT COUNT(*) FROM messages WHERE match_id=?) +
+          (SELECT COUNT(*) FROM dating_voice_messages WHERE match_id=? AND deleted_at IS NULL) AS n`)
+          .bind(match.id,match.id).first().catch(()=>({n:1}));
+        if(Number(msgCount?.n||0)>0)
+          return json({ok:false,code:'undo_match_started',error:'Zurück geht nicht mehr: Ihr habt schon Nachrichten geschrieben. Du kannst das Match im Chat beenden oder blockieren.'},409);
+      }
+      await env.DB.prepare('DELETE FROM swipes WHERE from_user_id=? AND to_user_id=?').bind(me.id,toId).run();
+      let unmatched=false;
+      if(match){
+        const upd=await env.DB.prepare('UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE id=? AND unmatched_at IS NULL').bind(me.id,match.id).run().catch(()=>null);
+        unmatched=!!(upd&&upd.meta&&upd.meta.changes);
+      }
+      return json({ok:true,undone:true,to_user_id:toId,liked:!!prev.liked,super_like:!!prev.super_like,unmatched,super_like_refunded:false});
+    }
+    if(request.method==='GET'&&path==='dating/boost'){
+      // 126 DATING: Boost ehrlich - echter Entitlement-Stand,
+      // Kauf nur mit Coins/Diamanten im Shop, Echtgeld aus.
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      const eff=(await activeEffectsFor(env,[me.id])).get(me.id)||{};
+      const items=SHOP_CATALOG.filter(x=>['boost_profile_24h','boost_dating_7d'].includes(x.id)).map(shopItemView);
+      return json({ok:true,boost_active:!!(eff.profile_boost||eff.dating_boost),
+        profile_boost:!!eff.profile_boost,dating_boost:!!eff.dating_boost,
+        premium:!!eff.premium,topup_enabled:false,
+        note:'Boost sortiert dein Profil in Entdecken innerhalb derselben Entfernungsstufe nach vorne. Kauf geht mit Coins oder Diamanten im Shop – Echtgeld-Aufladung ist aus, es wird nichts abgebucht.',
+        items});
+    }
     if((request.method==='POST'||request.method==='PUT'||request.method==='PATCH')&&path==='dating/location'){ // 111: PUT/PATCH echt statt 404, Bot-Sperre unten
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
       if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 106
@@ -5809,7 +5906,7 @@ async function handleApiRequest(context){
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:safeUsername(r.username),display_name:safeProfileName(r.display_name,r.username),is_test_bot:strictBot104(r.is_test_bot),
           avatar_url:safeStoredAvatarUrl(r.avatar_url,r.username),...effectView(inboxEffects.get(r.id))},
-        last_body:r.last_body?safePublicText(r.last_body,200,'','chat'):r.last_body,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
+        last_body:r.last_body?safePublicText(r.last_body,200,'','chat'):r.last_body,last_kind:r.last_body?'text':null,preview_text:r.last_body?safePublicText(r.last_body,80,'','chat'):null,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
       // Snapshot 87: Dating-Voice in Inbox mitzaehlen (Badge/Vorschau).
       // Tabelle legt chatrooms.js an; fehlt sie, bleibt Alt-Text ehrlich.
       try{
@@ -5830,7 +5927,7 @@ async function handleApiRequest(context){
           c.unread=(c.unread||0)+Number(v.unread_voice||0);
           if(v.voice_at&&(!c.last_at||String(v.voice_at)>=String(c.last_at))){
             c.last_at=v.voice_at;c.last_sender_id=v.voice_sender??c.last_sender_id;
-            c.last_kind='voice';c.last_voice=true;c.last_body=null}}
+            c.last_kind='voice';c.last_voice=true;c.last_body=null;c.preview_text='🎙️ Sprachnachricht'}}
         conversations.sort((a,b)=>String(b.last_at||b.matched_at||'').localeCompare(String(a.last_at||a.matched_at||'')));
       }catch(e){}
       // Snapshot 72 (KI6): unread_total ueber alle Matches, truncated ehrlich.
@@ -5867,15 +5964,58 @@ async function handleApiRequest(context){
       return json({ok:true,messages,has_more:hasMore,other_user_id:match.other_id});
     }
     if(request.method==='POST'&&path==='messages'){
-      const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 109: Bot nie Dating
-      // Snapshot 87 (Hats): Dating ausschliesslich per Sprachnachricht.
-      // Neue Textnachrichten ehrlich ablehnen, kein Insert, keine
-      // Verwarnung. Alt-Verlauf (GET) + gelesen bleiben. Voice laeuft
-      // ueber chat-rooms/match-voice (chatrooms.js).
-      // 109: auch ohne Dating-Profil ehrlich voice_only (war
-      // dating_profile_required), Code einheitlich voice_only.
-      return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+      // 126 TEXT: Match-Text echt wie WhatsApp (Text+Voice).
+      // Gate wie Lesen: aktives Dating beidseitig, echtes Match,
+      // kein Block, Bots nie. Limit 1000, Moderation echt
+      // (Melder nie bestraft, CSAM permanent), Idempotenz.
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
+      const me=auth.user;
+      const body=await safeBody(request);
+      if(Object.keys(body).some(k=>!['match_id','body','text','message','client_msg_id'].includes(k)&&body[k]!==undefined&&body[k]!==null&&body[k]!==false&&body[k]!==''))
+        return json({ok:false,code:'text_option_unsupported',error:'Diese Option gibt es bei Textnachrichten nicht (nur Text oder Sprachnachricht). Es wurde nichts gesendet.'},400);
+      const matchId=body.match_id;
+      if(!Number.isSafeInteger(matchId)||matchId<1)
+        return json({ok:false,code:'invalid_match',error:'Chat nicht gefunden. Text geht nur nach einem Match.'},400);
+      const vals=['body','text','message'].map(f=>body[f]).filter(v=>v!==undefined&&v!==null&&v!=='');
+      if(!vals.length||vals.some(v=>typeof v!=='string')||new Set(vals.map(v=>v.trim())).size>1)
+        return json({ok:false,code:'invalid_text',error:'Bitte eine Nachricht schreiben. Es wurde nichts gesendet.'},400);
+      const raw=vals[0].replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g,'').trim();
+      if(!raw)return json({ok:false,code:'invalid_text',error:'Bitte eine Nachricht schreiben. Es wurde nichts gesendet.'},400);
+      if([...raw].length>1000)return json({ok:false,code:'text_too_long',error:'Nachricht zu lang: maximal 1000 Zeichen. Es wurde nichts gesendet.'},400);
+      const clientMsgId=body.client_msg_id??null;
+      if(clientMsgId!==null&&(typeof clientMsgId!=='string'||!/^[A-Za-z0-9._:-]{1,64}$/.test(clientMsgId)))
+        return json({ok:false,code:'invalid_client_msg_id',error:'Ungültige client_msg_id. Es wurde nichts gesendet.'},400);
+      const match=await myActiveMatch(env,me.id,matchId);
+      if(!match)return json({ok:false,code:'match_not_found',error:'Chat nicht gefunden. Text geht nur nach einem Match.'},404);
+      const stored=(safePublicText(raw,1000,'','chat')||raw)
+        .replace(/-?(?:[0-8]?\d|90)[.,]\d{2,}\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}/g,'[Standort entfernt]')
+        .replace(/\b(?:lat(?:itude)?|lon|lng|longitude|breitengrad|längengrad)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi,'[Standort entfernt]'); // 126 Koordinaten nie speichern
+      if(clientMsgId){
+        const dup=await env.DB.prepare('SELECT id,match_id,body,created_at,read_at FROM messages WHERE sender_id=? AND client_msg_id=?').bind(me.id,clientMsgId).first().catch(()=>null);
+        if(dup){
+          if(dup.match_id!==matchId||dup.body!==stored)
+            return json({ok:false,code:'client_msg_conflict',error:'Diese Nachricht wurde mit anderem Inhalt schon gesendet.'},409);
+          return json({ok:true,id:dup.id,duplicate:true,match_id:matchId,
+            message:{id:dup.id,kind:'text',match_id:matchId,sender_id:me.id,receiver_id:match.other_id,mine:true,body:dup.body,created_at:dup.created_at,read_at:dup.read_at||null}});
+        }
+      }
+      const modErr=await moderateLiveText(env,me,raw,'dating','Die Nachricht wurde nicht gesendet.');
+      if(modErr)return modErr;
+      if(!await rateLimit(env,me.id,'text_send',30,'minute')||!await rateLimit(env,me.id,'text_send_day',1000,'day'))
+        return json({ok:false,code:'rate_limited',error:'Zu viele Nachrichten in kurzer Zeit. Bitte kurz warten.'},429);
+      const ins=await env.DB.prepare(`INSERT OR IGNORE INTO messages (match_id,sender_id,receiver_id,body,client_msg_id) VALUES (?,?,?,?,?)`)
+        .bind(matchId,me.id,match.other_id,stored,clientMsgId).run();
+      if(!(ins.meta&&ins.meta.changes)){
+        if(clientMsgId){
+          const dup2=await env.DB.prepare('SELECT id,body,created_at,read_at FROM messages WHERE sender_id=? AND client_msg_id=?').bind(me.id,clientMsgId).first().catch(()=>null);
+          if(dup2&&dup2.body===stored)return json({ok:true,id:dup2.id,duplicate:true,match_id:matchId,
+            message:{id:dup2.id,kind:'text',match_id:matchId,sender_id:me.id,receiver_id:match.other_id,mine:true,body:dup2.body,created_at:dup2.created_at,read_at:dup2.read_at||null}});
+        }
+        return json({ok:false,code:'match_not_found',error:'Chat nicht gefunden. Text geht nur nach einem Match.'},404);
+      }
+      const saved=await env.DB.prepare('SELECT id,body,created_at,read_at FROM messages WHERE id=?').bind(ins.meta.last_row_id).first();
+      return json({ok:true,id:saved.id,duplicate:false,match_id:matchId,
+        message:{id:saved.id,kind:'text',match_id:matchId,sender_id:me.id,receiver_id:match.other_id,mine:true,body:saved.body,created_at:saved.created_at,read_at:saved.read_at||null}},201);
     }
     if(request.method==='POST'&&path==='messages/read'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;

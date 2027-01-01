@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 126 (KI9, 8081-8090), Version 2027.01.01-122:
+// Routenmatrix: Version/Status -122/Snapshot 126, Vorlagen/
+// Filter-Aliase (filters/effects/effekte/stickers/overlays/
+// transitions/uebergang/facefilter/beautyfilter/
+// gesichtsfilter/greenscreen/chromakey/wallpaper/beauty/
+// skin/makeup) direkt 410 wie Router, Match-Text-Aliase
+// dm/kommentar(e)/comment(s)/chatten/texten/schriftlich/
+// kurzmitteilung/note/notiz voice_only. Kern Dating/Chat
+// (WhatsApp/Match-Voice/Anruf WebRTC-STUN, TURN ehrlich
+// false)/Live/Spiele/Profil/Wallet/Geschenke/Support/
+// Admin versteckt DB/Modus/News, Bots nie Dating,
+// Standort nur grob nur Dating unveraendert geprueft.
 // Snapshot 125 (KI6, 7951-7960), Version 2027.01.01-121:
 // Dating-Poll-ETag konto-gebunden (user.id) + has_more im
 // ETag, If-None-Match '*' gibt nie 304 (wie Chatliste 124),
@@ -416,7 +428,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-121'; // 125, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-122'; // 126/8081, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -4769,10 +4781,12 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
     return fail(410, 'dating_location_only',
       'Standort gibt es nur grob im Dating (Swipe), nicht im Match-Chat oder Anruf. Es wurde nichts gespeichert oder gezeigt.',
       { reason: 'dating_location_only', retryable: false });
-  if (['text', 'message', 'messages', 'antwort', 'antworten', 'reply', 'replies', 'nachricht', 'nachrichten', 'textnachricht', 'chatnachricht', 'privatnachricht', 'direktnachricht', 'kurznachricht', 'beitrag', 'kommentieren', 'posten', 'schreiben', 'tippen', 'typing', 'tastatur', 'keyboard', 'sms', 'txt', 'texting'].includes(action) && method !== 'GET') // 120/7488 Dating-Text-Varianten ehrlich voice_only statt 404
-    return fail(400, 'voice_only',
-      'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.',
-      { reason: 'voice_only', retryable: false });
+  // 126 TEXT: Match-Text echt (text/message/messages/chat/
+  // nachricht unten), andere Aliase ehrlich unsupported.
+  if (['antwort', 'antworten', 'reply', 'replies', 'nachrichten', 'textnachricht', 'chatnachricht', 'privatnachricht', 'direktnachricht', 'kurznachricht', 'beitrag', 'kommentieren', 'posten', 'schreiben', 'tippen', 'typing', 'tastatur', 'keyboard', 'sms', 'txt', 'texting'].includes(action) && method !== 'GET')
+    return fail(400, 'unsupported_content',
+      'Text bitte direkt im Match-Chat senden. Es wurde nichts gesendet.',
+      { reason: 'unsupported_content', retryable: false });
   let gate;
   try { gate = await matchGate112(env, user, matchId); }
   catch (e) { console.error('dating gate', e && e.message); return datingUnavailable112(); }
@@ -4780,7 +4794,119 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
     'Chat nicht gefunden. Chat und Anruf gehen nur nach einem Match.',
     { reason: 'match_not_found', retryable: false });
   try {
-    if (action === 'voice' || action === 'chat' || action === 'messages') {
+    // 126 TEXT: Match-Text senden/lesen echt in messages.
+    const sendMatchText126 = async (b) => {
+      if (['location', 'standort', 'lat', 'lon', 'latitude',
+           'longitude', 'coords', 'coordinates'].some(
+             (f) => b[f] !== undefined))
+        return fail(410, 'dating_location_only',
+          'Standort gibt es nur grob im Dating (Swipe). Es wurde nichts gesendet.',
+          { reason: 'dating_location_only', retryable: false });
+      if (Object.keys(b).some((k) => !['body', 'text', 'message',
+          'client_msg_id', 'match_id'].includes(k) &&
+          b[k] !== undefined && b[k] !== null && b[k] !== false &&
+          b[k] !== ''))
+        return fail(400, 'text_option_unsupported',
+          'Diese Option gibt es bei Textnachrichten nicht (nur Text oder Sprachnachricht). Es wurde nichts gesendet.');
+      const vals = ['body', 'text', 'message'].map((f) => b[f])
+        .filter((v) => v !== undefined && v !== null && v !== '');
+      if (!vals.length || vals.some((v) => typeof v !== 'string') ||
+          new Set(vals.map((v) => v.trim())).size > 1)
+        return fail(400, 'invalid_text',
+          'Bitte eine Nachricht schreiben. Es wurde nichts gesendet.');
+      const raw = vals[0].replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').trim();
+      if (!raw) return fail(400, 'invalid_text',
+        'Bitte eine Nachricht schreiben. Es wurde nichts gesendet.');
+      if ([...raw].length > 1000) return fail(400, 'text_too_long',
+        'Nachricht zu lang: maximal 1000 Zeichen. Es wurde nichts gesendet.');
+      const clientMsgId = b.client_msg_id ?? null;
+      if (clientMsgId !== null && !(isStr(clientMsgId) &&
+          /^[A-Za-z0-9._:-]{1,64}$/.test(clientMsgId)))
+        return fail(400, 'invalid_client_msg_id',
+          'Ungültige client_msg_id. Es wurde nichts gesendet.');
+      const stored = raw
+        .replace(/-?(?:[0-8]?\d|90)[.,]\d{2,}\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}/g,
+          '[Standort entfernt]');
+      if (clientMsgId) {
+        const dup = await first(env,
+          `SELECT id,match_id,body,created_at,read_at FROM messages
+            WHERE sender_id=?1 AND client_msg_id=?2`,
+          user.id, clientMsgId).catch(() => null);
+        if (dup) {
+          if (dup.match_id !== matchId || dup.body !== stored)
+            return fail(409, 'client_msg_conflict',
+              'Diese Nachricht wurde mit anderem Inhalt schon gesendet.');
+          return json(200, { ok: true, id: dup.id, duplicate: true,
+            match_id: matchId, voice_only: false, text_and_voice: true,
+            message: { id: dup.id, kind: 'text', match_id: matchId,
+              sender_id: user.id, receiver_id: gate.other_id,
+              mine: true, body: dup.body,
+              created_at: dup.created_at, read_at: dup.read_at || null } });
+        }
+      }
+      const mod = await moderate(env, user, raw, 'dating');
+      if (!mod.allowed) {
+        const cat = mod.cls?.category === 'csam'
+          ? 'schwer verbotene Inhalte'
+          : mod.cls?.category === 'extremismus'
+            ? 'rechtsextreme Inhalte' : 'pornografische Inhalte';
+        return fail(403, mod.permanent ? 'permanent_ban'
+          : mod.warned ? 'warning' : 'blocked',
+          `🚫 Blockiert: ${cat} sind in Flivanto verboten. Die Nachricht wurde nicht gesendet.`);
+      }
+      if (!(await rateOk(env, user, `dating-text:${user.id}`, 30, 60)))
+        return fail(429, 'rate_limited',
+          'Zu viele Nachrichten in kurzer Zeit. Bitte kurz warten.',
+          { retry_after_seconds: 60 });
+      const r = await run(env,
+        `INSERT OR IGNORE INTO messages
+           (match_id,sender_id,receiver_id,body,client_msg_id)
+         VALUES (?1,?2,?3,?4,?5)`,
+        matchId, user.id, gate.other_id, stored, clientMsgId);
+      if (!(r.meta && r.meta.changes))
+        return fail(409, 'client_msg_conflict',
+          'Diese Nachricht wurde schon gesendet.');
+      const saved = await first(env,
+        'SELECT id,body,created_at,read_at FROM messages WHERE id=?1',
+        r.meta.last_row_id);
+      return json(201, { ok: true, id: saved.id, duplicate: false,
+        match_id: matchId, voice_only: false, text_and_voice: true,
+        message: { id: saved.id, kind: 'text', match_id: matchId,
+          sender_id: user.id, receiver_id: gate.other_id, mine: true,
+          body: saved.body, created_at: saved.created_at,
+          read_at: saved.read_at || null } });
+    };
+    if (['text', 'message', 'messages', 'chat', 'nachricht']
+        .includes(action)) {
+      if (method === 'GET') {
+        if (!(await rateOk(env, user, `dating-text-list:${user.id}`, 180, 60)))
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 });
+        const rows = await all(env,
+          `SELECT id,match_id,sender_id,receiver_id,body,created_at,read_at
+             FROM messages WHERE match_id=?1
+            ORDER BY id DESC LIMIT 101`, matchId);
+        const page = rows.slice(0, 100).reverse();
+        return json(200, { ok: true, match_id: matchId,
+          other: gate.other, voice_only: false, text_and_voice: true,
+          has_more: rows.length > 100,
+          text_messages: page.map((r) => ({ id: r.id, kind: 'text',
+            match_id: matchId, sender_id: r.sender_id,
+            receiver_id: r.receiver_id, mine: r.sender_id === user.id,
+            body: ['warn', 'permanent'].includes(
+                classifyText(r.body || '', 'chat').action)
+              ? null : r.body,
+            created_at: r.created_at, read_at: r.read_at || null })),
+          messages: page.map((r) => ({ id: r.id, kind: 'text',
+            match_id: matchId, sender_id: r.sender_id,
+            receiver_id: r.receiver_id, mine: r.sender_id === user.id,
+            body: ['warn', 'permanent'].includes(
+                classifyText(r.body || '', 'chat').action)
+              ? null : r.body,
+            created_at: r.created_at, read_at: r.read_at || null })) });
+      }
+      if (method === 'POST') return sendMatchText126(body || {});
+    }
+    if (action === 'voice') {
       if (method === 'GET') {
         if (!(await rateOk(env, user, `dating-voice-list:${user.id}`, 120, 60)))
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
@@ -4807,7 +4933,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           page.map((r) => [r.id, r.read_at || null])]);
         const nm = notModified(etag); if (nm) return nm;
         return json(200, { ok: true, match_id: matchId, other: gate.other,
-          voice_only: true, etag, has_more: rows.length > 50,
+          voice_only: false, text_and_voice: true, etag, has_more: rows.length > 50,
           next_after_id: page.length ? page[page.length - 1].id : after,
           voice_messages: page.map((r) => ({ id: r.id, match_id: r.match_id,
             sender_id: r.sender_id, mine: r.sender_id === user.id,
@@ -4817,12 +4943,22 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           { etag, 'cache-control': 'private, no-cache' });
       }
       if (method === 'POST') {
-        // Text-/Standort-Felder ehrlich ablehnen statt ignorieren.
-        if (['text', 'body', 'message', 'caption', 'transcript'].some(
+        // 126 TEXT: Text ohne Audio ist eine Textnachricht;
+        // Text+Audio zusammen ehrlich ablehnen (getrennt senden).
+        if (['text', 'body', 'message'].some(
+            (f) => body[f] !== undefined && body[f] !== null && body[f] !== '')) {
+          const hasAudio126 = !!(body.audio || body.audio_base64 ||
+            body.data_base64);
+          if (!hasAudio126) return sendMatchText126(body);
+          return fail(400, 'unsupported_content',
+            'Text und Sprachnachricht bitte getrennt senden. Es wurde nichts gesendet.',
+            { reason: 'unsupported_content', retryable: false });
+        }
+        if (['caption', 'transcript'].some(
             (f) => body[f] !== undefined && body[f] !== null && body[f] !== ''))
-          return fail(400, 'voice_only',
-            'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.',
-            { reason: 'voice_only', retryable: false });
+          return fail(400, 'unsupported_content',
+            'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.',
+            { reason: 'unsupported_content', retryable: false });
         if (['location', 'standort', 'lat', 'lon', 'latitude', 'longitude',
              'coords', 'coordinates'].some((f) => body[f] !== undefined))
           return fail(410, 'dating_location_only',
@@ -4836,9 +4972,9 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         if (audio !== body) {
           if (['text', 'body', 'message', 'caption', 'transcript'].some(
               (f) => audio[f] !== undefined && audio[f] !== null && audio[f] !== ''))
-            return fail(400, 'voice_only',
-              'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.',
-              { reason: 'voice_only', retryable: false });
+            return fail(400, 'unsupported_content',
+              'Text bitte als eigene Nachricht im Chat senden. Es wurde nichts gesendet.',
+              { reason: 'unsupported_content', retryable: false });
           if (['location', 'standort', 'lat', 'lon', 'latitude', 'longitude',
                'coords', 'coordinates'].some((f) => audio[f] !== undefined))
             return fail(410, 'dating_location_only',
@@ -4876,7 +5012,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
              WHERE sender_id=?1 AND client_msg_id=?2`, user.id, clientMsgId)
             .catch(() => null);
           if (dup) return dup.match_id === matchId
-            ? json(200, { ok: true, id: dup.id, duplicate: true, voice_only: true })
+            ? json(200, { ok: true, id: dup.id, duplicate: true, voice_only: false, text_and_voice: true })
             : fail(409, 'client_msg_conflict',
                 'Diese Sprachnachricht wurde schon in einem anderen Chat gesendet.');
         }
@@ -4894,7 +5030,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           matchId, user.id, gate.other_id, mime, cleanData, byteSize,
           duration, clientMsgId, ...extra.map((c) => c.value));
         return json(201, { ok: true, id: r.meta?.last_row_id, duplicate: false,
-          match_id: matchId, voice_only: true,
+          match_id: matchId, voice_only: false, text_and_voice: true,
           voice_message: { id: r.meta?.last_row_id, match_id: matchId,
             sender_id: user.id, mine: true, mime, byte_size: byteSize,
             duration_ms: duration, has_audio: true } });
@@ -6049,7 +6185,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 125, db: false, counts: null, test_bots_ready: false, // 125/7960
+    snapshot: 126, db: false, counts: null, test_bots_ready: false, // 126/8081
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -6203,11 +6339,16 @@ export async function handleRequest(req, env) {
     // YouTube-Route (Suche/Link/Merken/Vorlagen/Filter/Effekte/
     // Upload) 410 statt Fake/503/404, vor CSRF/Auth/DB. Stand-
     // alone Vorlagen ebenso; Live-Gesichtsfilter bleiben Live.
-    if (/^\/api\/(youtube|yt)(\/|$|[-_.])/.test(path)
-        || /^\/api\/(templates|vorlagen)(\/|$|[-_.])/.test(path))
+    if (/^\/api\/(youtube|yt)(\/|$|[-_.])/.test(path))
       return fail(410, 'youtube_removed',
         'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen, Merken, Vorlagen und Filter gibt es dort nicht mehr.',
         { reason: 'youtube_removed', retryable: false, youtube_enabled: false });
+    // 126/8084: Vorlagen/Filter-Aliase direkt 410 wie Router
+    // (filters/effects/beauty/makeup u. a. waren 404/503).
+    if (/^\/api\/(templates?|vorlagen?|filters?|effects?|effekte?|stickers?|overlays?|transitions?|uebergang|uebergaenge|face-?filters?|beauty-?filters?|gesichtsfilter|greenscreen|chromakey|wallpapers?|hintergrund|beauty|skin|make-?up)(\/|$|[-_.])/.test(path))
+      return fail(410, 'templates_removed',
+        'Vorlagen, Filter und Effekte wurden entfernt.',
+        { reason: 'templates_removed', retryable: false, youtube_enabled: false });
     // 113/6763: Auto-Live-Status (Version/Bot-Counts, s. oben).
     if ((path === '/api/status' || path === '/api/live-status')
         && (method === 'GET' || method === 'HEAD'))
@@ -6273,7 +6414,7 @@ export async function handleRequest(req, env) {
         app_version: APP_VERSION_113, // 113/6768
         captcha: false, human_checkbox_only: true,
         // 91/4570: ehrliche Kommunikations-Regel (Backend-Stand).
-        voice_only: { friends: true, chat_rooms: true, dating: true },
+        voice_only: { friends: false, chat_rooms: false, dating: false }, text_and_voice: { friends: true, chat_rooms: true, dating: true }, // 126 TEXT
         whatsapp_chat_list: true, // 114/6861 chat-rooms/whatsapp
         chat_list_polling_etag: true, dating_call_signaling: true,
         text_or_voice: { live: true, games: true },
@@ -6733,7 +6874,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
 
     // 112/6665: Dating-Match-Chat (Voice-only) + Anruf-Signale.
-    const datingMatchRoute = /^\/api\/(?:dating\/)?matches\/(\d+)\/(voice|chat|text|message|messages|antwort|antworten|reply|replies|nachricht|nachrichten|textnachricht|chatnachricht|privatnachricht|direktnachricht|kurznachricht|beitrag|kommentieren|posten|schreiben|tippen|typing|tastatur|keyboard|sms|txt|texting|call\/signal|call\/signals|location|standort)$/.exec(path); // 120/7488
+    const datingMatchRoute = /^\/api\/(?:dating\/)?matches\/(\d+)\/(voice|chat|dm|text|message|messages|antwort|antworten|reply|replies|nachricht|nachrichten|textnachricht|chatnachricht|privatnachricht|direktnachricht|kurznachricht|beitrag|kommentar|kommentare|comment|comments|kommentieren|posten|schreiben|chatten|texten|schriftlich|kurzmitteilung|note|notiz|tippen|typing|tastatur|keyboard|sms|txt|texting|call\/signal|call\/signals|location|standort)$/.exec(path); // 120/7488, 126/8085 dm/kommentar/chatten/note
     if (datingMatchRoute)
       return await datingMatch112(env, user, Number(datingMatchRoute[1]),
         datingMatchRoute[2], method, body, url, req); // 114 ETag

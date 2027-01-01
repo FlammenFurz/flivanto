@@ -1,3 +1,33 @@
+// Snapshot 126 / KI9 (8081-8090), Version 2027.01.01-122:
+// Routenmatrix 100x pingelig: geloeschte Aliase auch als
+// Segment (me/feed, dating/create, me/explore, upload/x,
+// media jede Methode, studio, kommentar, hochladen,
+// videoupload, erstellen, shortvideos, videoclips, repost,
+// telefonat/facetime/zoom/skype/videotelefonie/anrufen/
+// sprachanruf/audio-call, social/oauth/sso/openid/oidc/saml
+// als Segment, Provider twitter/twitch/spotify/telegram/
+// linkedin/snapchat/reddit/steam/paypal/signal/whatsapp in
+// auth/<p>, <p>-login, login/<p>) ehrlich 410 vor DB.
+// Kern-Ausnahmen bleiben echt: dating/likes, live/like,
+// live/poll/create, matches/<id>/call|voice, Live/Spiele/
+// Support/Admin-Segmente, users/<name> + avatar/banner-Name.
+// like/likes/comment(s)/call(s) als Segment 410 ausser Kern
+// (POST Kommentar/Text weiter voice_only, s. Text-Regel).
+// Text-Aliase sms/txt/chatten/texten/schriftlich/
+// kurzmitteilung/keyboard/antwort/reply/message/send-message
+// + generisches Segment message(s)/nachricht/chat/dm/
+// kommentar/comment/antwort/sms/txt ausser Live/Spiele/
+// Support/Admin/Moderation/Report ehrlich voice_only.
+// Kern-Fix: GET inbox + GET messages?match_id + POST
+// messages/read sind Frontend-Match-Chat (Legacy-Handler),
+// waren seit 124 faelschlich 410 - wieder echt; Text-
+// Senden messages/messages/text bleibt voice_only.
+// Standort-Segmente plz/postal/zip/strasse/street/
+// hausnummer/distanz/entfernung/distance 410 (nur Dating
+// grob). Makeup/make-up als Filter-Alias 410 ausser Live/
+// Spiele. Kern Dating/Chat(WhatsApp/Match-Voice)/Live/
+// Spiele/Profil/Wallet/Geschenke/Support/Admin/News,
+// Bots nie Dating, Admin versteckt DB/Modus unveraendert.
 // Snapshot 125 / KI7 (7961-7970), Version 2027.01.01-121:
 // 410-Aliase Beitrag/Kommentare/Videos-Segment (Profil/
 // Nutzer), Explore/Entdecken/For-You/Newsfeed/Timeline/
@@ -395,7 +425,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-121'; // 125/7961
+export const FLIVANTO_VERSION = '2027.01.01-122'; // 126/8081
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -1790,7 +1820,7 @@ export async function handleRequest(request,env){
   // (GET media/* bleibt Legacy-404, videos/*-Aktionen bleiben echt.)
   // Snapshot 91 (KI10, 4595): vor der DB-Pruefung - ohne DB kam
   // sonst generisch temporarily_unavailable statt upload_disabled.
-  if(/^upload\d*$/.test(guardPath)||/^media\/upload\d*(\/|$)/.test(guardPath) // 125/7962 media/upload auch GET, upload2
+  if(/^upload\d*(\/|$)/.test(guardPath)||/^media\/upload\d*(\/|$)/.test(guardPath) // 125/7962 media/upload auch GET, 126/8083 upload/x
      ||(guardPath.startsWith('media/')&&!['GET','HEAD'].includes(method))) // 124/7862 eigene Videos komplett geloescht: 410 statt 503
     return errJson(410,'feature_removed','Eigene Videos und Video-Upload wurden entfernt.');
   // 109/6377: Vorlagen/Filter/Effekte gibt es bei YouTube nicht
@@ -1890,7 +1920,7 @@ export async function handleRequest(request,env){
        ||/^(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?)\.[a-z0-9]+$/.test(seg)
        // 125/7963: beauty/skin plain (Legacy kannte beauty,
        // Router gab 503) ausserhalb Live/Spiele 410.
-       ||/^(beauty|skin)(mode|filter|filters|app|apps|pro|plus|max)?\d*$/.test(seg));
+       ||/^(beauty|skin|make-?up)(mode|filter|filters|app|apps|pro|plus|max)?\d*$/.test(seg)); // 126/8084 makeup
   if(!/^(live|games|game-rooms)(\/|$)/.test(guardPath)
      &&routeSegs113.some((seg,i)=>!isNameSeg113(i)
        &&(filterSeg120(seg)||filterSeg120(seg.replace(/\d+/g,''))
@@ -1915,7 +1945,7 @@ export async function handleRequest(request,env){
   // Legacy-404. Nur dating/location (grob) + Swipe bleibt.
   const locPath=guardPath; // 102/5673 auch %6cocation/doppelt kodiert
   const locSegs=locPath.split('/').filter(Boolean);
-  const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|coord|latlng|geolocation|geojson|geofence|geocode|geocoding|track|tracking|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation|wohnstadt|heimatstadt|hometown|birthplace|venue|town|gemeinde|city|stadt|heimat|umgebung|naehe|nähe)([-.;].*)?$/; // 113 city/stadt/heimat/umgebung // 111/6579
+  const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|coord|latlng|geolocation|geojson|geofence|geocode|geocoding|track|tracking|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation|wohnstadt|heimatstadt|hometown|birthplace|venue|town|gemeinde|city|stadt|heimat|umgebung|naehe|nähe|plz|postal|zip|strasse|straße|street|hausnummer|distanz|entfernung|distance)([-.;].*)?$/; // 126/8086 plz/strasse/distanz // 113 city/stadt/heimat/umgebung // 111/6579
   // 108/6271: whereami/locateme/findme standen im Kommentar
   // hinter // und waren nie aktiv (503 statt ehrlich 410).
   const isLocSeg=seg=>LOC_SEG.test(seg)
@@ -1988,8 +2018,20 @@ export async function handleRequest(request,env){
   // comments/send, videos/:id/comments, send-text/beitrag...);
   // DELETE eigene Raumnachricht bleibt echt (110 blockierte sie),
   // messages/read + comments/voice + Live/Spiele-Text bleiben.
-  if(['POST','PUT','PATCH','DELETE'].includes(method)
-     &&(['messages','messages/text','dating/messages','dating/chat','friends/messages','inbox/messages','comments','comments/text'].includes(guardPath)
+  // 126 TEXT+DATING: kanonische Text-Routen sind echt
+  // (Einzel/Gruppe/Raum/Match), Undo/Boost Kern. Kommentare
+  // bleiben Voice-only, Aliase ehrlich unsupported unten.
+  const canonicalText126 =
+    (method==='POST'&&['messages','messages/text','messages/send',
+      'dating/messages','dating/messages/text','dating/chat',
+      'dating/swipe/undo','dating/undo'].includes(guardPath)) ||
+    (/^chat-rooms\/(friend-text|match-text)(\/read|\/\d+)?$/.test(guardPath)) ||
+    (/^chat-rooms\/(friend-voice|match-voice)\/text$/.test(guardPath)&&method==='POST') ||
+    (/^chat-rooms\/\d+\/(messages|text)$/.test(guardPath)&&['POST','GET'].includes(method)) ||
+    (/^chat-rooms\/\d+\/voice\/(text|message|messages)$/.test(guardPath)&&method==='POST') ||
+    (/^(dating\/)?matches\/\d+\/(text|message|messages|chat|nachricht|voice)$/.test(guardPath)&&['POST','GET'].includes(method));
+  if(['POST','PUT','PATCH','DELETE'].includes(method)&&!canonicalText126
+     &&(['friends/messages','inbox/messages','comments','comments/text'].includes(guardPath)
         ||/^(messages|comments|dating\/messages|dating\/chat|friends\/messages|inbox\/messages)\/(text|send|send-text|text-message|nachricht|nachrichten|schreiben)$/.test(guardPath)
         ||/^comments\/\d+\/text$/.test(guardPath)
         ||/^videos\/\d+\/comments(\/text)?$/.test(guardPath)
@@ -2000,7 +2042,18 @@ export async function handleRequest(request,env){
         // bzw. Wahl); Voice-Segmente bleiben echt.
         ||(!/^(live|games|game-rooms|support|admin|moderation|report)(\/|$)/.test(guardPath)
           &&guardPath.split('/').some(seg=>
-            /^(text|send-text|text-send|sendtext|text-message|textnachricht\d*|schreiben|beitrag-schreiben|nachricht-senden|chattext|textchat|message-text|nachrichten-text|dm-text|privattext|text-beitrag|beitrag-text|send\d*text|text\d*send|nachricht\d*senden|chat\d*text|text\d*chat|dm\d*text|message\d*text|privat\d*text|nachricht\d*text|text\d*nachricht|chat\d*nachricht|nachricht\d*chat|privat\d*nachricht|dm\d*nachricht|message\d*send|send\d*message|kommentar\d*senden|antwort\d*senden|nachricht\d*schreiben)$/.test(seg))) // 115/6976, 118/7276, 119/7354, 121/7589 chat2nachricht u. a.
+            /^(text|send-text|text-send|sendtext|text-message|textnachricht\d*|schreiben|beitrag-schreiben|nachricht-senden|chattext|textchat|message-text|nachrichten-text|dm-text|privattext|text-beitrag|beitrag-text|send\d*text|text\d*send|nachricht\d*senden|chat\d*text|text\d*chat|dm\d*text|message\d*text|privat\d*text|nachricht\d*text|text\d*nachricht|chat\d*nachricht|nachricht\d*chat|privat\d*nachricht|dm\d*nachricht|message\d*send|send\d*message|kommentar\d*senden|antwort\d*senden|nachricht\d*schreiben)$/.test(seg)
+            // 126/8085: generisches Text-Segment (me/message,
+            // dating/dm, chat-rooms/<id>/chat|kommentar,
+            // matches/<id>/antwort, sms/txt/chatten u. a.)
+            // ausser Live/Spiele/Support/Admin/Moderation/
+            // Report (dort Text/Wahl erlaubt) voice_only.
+            ||(/^(messages?|nachrichten?|chat|dm|kommentare?|comments?|antwort|antworten|reply|replies|sms|txt|chatten|texten|schriftlich|kurzmitteilung|keyboard|tastatur|tippen|typing|send-message|message-send|kommentar-senden)\d*$/.test(seg)
+              // Kern bleibt: messages/read (gelesen) +
+              // eigene Raumnachricht loeschen (DELETE).
+              &&guardPath!=='messages/read'
+              &&!(method==='DELETE'
+                &&/^chat-rooms\/\d+\/messages\/\d+$/.test(guardPath))))) // 115/6976, 118/7276, 119/7354, 121/7589 chat2nachricht u. a.
         ||/^(users\/[^/]+|profile|me)\/(message|messages|chat|dm)(\/(text|send))?$/.test(guardPath)
         ||/^(dating|friends|inbox)\/\d+\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|antworten|reply|replies|typing|schreiben|schriftlich|chatten|texten|kurzmitteilung|text|sms|txt|texting|kurznachricht)$/.test(guardPath) // 124/7868 schriftlich/chatten/texten
         // 121/7589: Match-Text auch ohne DB ehrlich voice_only
@@ -2018,7 +2071,7 @@ export async function handleRequest(request,env){
         // typing, private-message oben waren 503 statt voice_only.
         ||/^whatsapp\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|reply|typing|schreiben|schriftlich|chatten|texten|kurzmitteilung|tippen|text|note|notiz|text-message|send-text)\d*$/.test(guardPath)
         ||/^(dm|nachricht|nachrichten|tippen|typing|tastatur|private-message|direktnachricht|kurznachricht|textnachricht)\d*$/.test(guardPath)))
-    return errJson(400,'voice_only','Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
+    return errJson(400,'unsupported_content','Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden, Kommentare gehen als Sprachnachricht. Es wurde nichts gesendet.');
   // 122/7687: Dating-Call-Signal ist kein Text-Kanal - SDP
   // s=<Text>/i=/u=/e=/p=/a=x-<custom> und Candidate-Freitext
   // hinter 'typ host' wurden gespeichert + ans Match geliefert
@@ -2067,19 +2120,49 @@ export async function handleRequest(request,env){
        'streams':1,'dating-app':1,'menu':1,'menue':1,
        'navigation':1,'nav':1},origFirst124)
     ||['home/menu','me/menu','profile/menu'].includes(origPath124);
+  // 126/8082: geloeschte Aliase auch als Segment (me/feed,
+  // dating/create, me/explore|studio|social|oauth, upload/x,
+  // media jede Methode, kommentar, hochladen, erstellen,
+  // shortvideos, videoclips, repost, telefonat/facetime/
+  // zoom/skype/videotelefonie/anrufen/sprachanruf/audio-call
+  // waren 503 statt ehrlich 410). Kern-Ausnahmen: Live/
+  // Spiele/Support/Admin-Segmente (live/like, live/poll/
+  // create), dating/likes, matches/<id>/call|voice,
+  // profile/social|oauth (Profil-Links), Namens-Segmente.
+  const GONE_SEG126=new Set(['highlights','highlight','stories',
+    'story','posts','post','beitraege','beiträge','reels','reel',
+    'beitrag','kommentare','kommentar','videos','video','feed',
+    'create','explore','entdecken','foryou','for-you','newsfeed',
+    'timeline','pinwand','studio','upload','media','videochat',
+    'video-chat','videocall','video-call','anruf','videoanruf',
+    'social','oauth','oauth2','sso','social-login','sociallogin',
+    'openid','oidc','saml','shortvideos','kurzvideo','kurzvideos',
+    'clip','clips','videoclips','video-clips','hochladen',
+    'videoupload','uploadvideo','erstellen','meine-videos',
+    'meine-beitraege','profilvideos','profil-videos','repost',
+    'reposts','telefonat','facetime','face-time','zoom','skype',
+    'videotelefonie','videotelefonat','anrufen','sprachanruf',
+    'telefonanruf','audiocall','audio-call','google-meet',
+    'creator','creators','meet','telefonieren','voicechat','voice-chat','sprachchat','audiochat','audio-chat','auth']);
   const segGone124=routeSegs113.some((seg,i)=>!isNameSeg113(i)
-    &&['highlights','highlight','stories','story','posts','post',
-       'beitraege','beiträge','reels','reel',
-       // 125/7962: beitrag/kommentare + videos/video als
-       // Segment (me/videos, profile/videos, users/<n>/videos
-       // waren 503; Live/Spiele/Support/Admin ausgenommen).
-       'beitrag','kommentare','videos','video'].includes(seg)
-    &&!['live','games','game-rooms','support','admin'].includes(routeSegs113[0]));
+    &&(GONE_SEG126.has(seg)
+      // like/likes/comment(s)/call(s) als Segment geloescht,
+      // ausser Kern dating/likes + Match-Anruf.
+      ||((seg==='like'||seg==='likes')&&guardPath!=='dating/likes')
+      ||seg==='comment'||seg==='comments'
+      ||((seg==='call'||seg==='calls')
+        &&!/^(dating\/)?matches\/\d+\//.test(guardPath))
+      // 126/8082 Komposita + Provider-Login als Segment.
+      ||/^(video-?hochladen|beitrag-?erstellen|neuer-?beitrag|video-?erstellen|create-?video|video-?create)$/.test(seg)
+      ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login$/.test(seg))
+    &&!['live','games','game-rooms','support','admin'].includes(routeSegs113[0])
+    &&!(routeSegs113[0]==='profile'
+      &&['social','oauth','oauth2','sso'].includes(seg)));
   if(aliasGone124||segGone124
-     ||/^(feed|create|videos?|comments?|kommentare|like|likes|inbox|messages|profiles|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|kurzvideos?|clips?|video-clips|videochat|video-chat|videocall|video-call|call|calls|anruf|videoanruf|social|oauth|sso|social-login)\d*(\/|$)/.test(guardPath) // 125/7962 Aliase+Ziffern-Suffix
-     ||/^auth\/(social|google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(\/|$)/.test(guardPath) // 125 Social-Login-Anbieter
-     ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord)-login(\/|$)/.test(guardPath)
-     ||/^login\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(\/|$)/.test(guardPath)
+     ||/^(feed|create|videos?|comments?|kommentare?|like|likes|profiles|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|kurzvideos?|shortvideos|clips?|videoclips|video-clips|videochat|video-chat|videocall|video-call|call|calls|anruf|videoanruf|social|oauth|oauth2|sso|social-login|sociallogin|openid|oidc|saml|studio|upload|media|hochladen|videoupload|uploadvideo|erstellen|reposts?|telefonat|facetime|face-time|zoom|skype|videotelefonie|videotelefonat|anrufen|sprachanruf|telefonanruf|audiocall|audio-call|google-meet|creators?)\d*(\/|$)/.test(guardPath) // 125/7962 Aliase+Ziffern-Suffix
+     ||/^auth\/(social|social-login|oauth|oauth2|sso|openid|google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(guardPath) // 125+126/8082 Social-Login-Anbieter
+     ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login(\/|$)/.test(guardPath) // 126/8082
+     ||/^login\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(guardPath) // 126/8082
      ||guardPath==='me/profile-videos'||guardPath.startsWith('me/videos/')
      ||/^chat-rooms\/(chatliste|inbox|threads)(\/|$)/.test(guardPath)
      ||guardPath==='chat-rooms/whatsapp/group')

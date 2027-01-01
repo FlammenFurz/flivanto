@@ -1,3 +1,27 @@
+// Snapshot 126 (KI3, Aufgaben 8021-8030), Version 2027.01.01-122:
+// Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
+// Sieger, versteckte Karten/Quiz-Antworten nie in Views,
+// Mensch Safe 5/15/25/35 + Start 0/10/20/30 schlagfrei, Werfen-
+// Pflicht sonst Blitz eigene Figur ins Haus, 10-s-Deadline
+// System automatisch, Ziel tanzt dauerhaft (dancing_tokens),
+// Bots klar Bot Tim/Lisa + Platz uebernehmbar, Live nur
+// Host+Gaeste ohne Bots. Repariert: (1) Bot-Lookalike-Spoofs
+// ("🤖️ Bot Tim (KI)" mit Variation-Selector, "[KI] Bot Tim",
+// "Bot-Tim"/"BotTim"/"Bot Tim.", Vollbreite, kyrillische
+// Homoglyphen, "Böt Tím") standen optisch doppelt neben dem
+// echten Bot, weil der Namensvergleich nur Case/(KI)/🤖 sah -
+// Schluessel jetzt NFKC-/Diakritika-/Homoglyph-gefaltet,
+// eingeklammerte KI/AI/Bot-Marker werden entfernt, der echte
+// Bot weicht aus (gamePlayer/normalize/takeover/seatToBot).
+// (2) Junk-Wurzel nicht idempotent: Leer-Fallback fehlten
+// type/move_count/attempts/title/bot_last (Felder kamen erst
+// beim zweiten Poll dazu), parseState-Fehler lieferte nur
+// {players,scores}, und Nicht-Plain-Wurzeln (Date/Map/Number/
+// TypedArray) wurden mutiert zurueckgegeben (JSON davon ist
+// String/Zahl, gespeicherter Zustand wechselte beim Lesen) -
+// jetzt ein vollstaendiger, idempotenter Leer-Zustand.
+// Regeln sonst wie Snapshot 125. Refs ?v=122, mensch3d126.js.
+//
 // Snapshot 125 (KI9, Aufgaben 7981-7990), Version 2027.01.01-121:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
 // Sieger, versteckte Karten/Quiz-Antworten nie in Views,
@@ -1461,7 +1485,11 @@ function repairShuffle(list, material) {
 // ohne gueltige ID, NaN wurde per JSON zu null).
 const cleanPlayerName = (v, max = 80) => {
   if (typeof v !== 'string') return null;
-  const out = [...v.replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+  // Snapshot 126 (KI3): Variation-Selector (\ufe0f in "🤖️")
+  // und weitere unsichtbare Formatzeichen (\u034f\u061c\u180e)
+  // ebenfalls raus - sie blieben als unsichtbarer Namensanfang
+  // stehen und brachen den Bot-Namen-Vergleich (s. botNameKey).
+  const out = [...v.replace(/[\u0000-\u001f\u007f-\u009f\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufe00-\ufe0f\ufeff]/g, '')
     .replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
   return out || null;
 };
@@ -1497,15 +1525,50 @@ const testBotFlag = strictFlag;
 // Marker 🤖/(KI) werden bei Menschen entfernt (Test-Bot-Konten
 // behalten ihr 🤖 als ehrliche Kennzeichnung), Bot-Namen
 // werden case-/marker-insensitiv verglichen (Bot weicht aus).
-const botNameKey = (name) => (typeof name === 'string'
-  ? name.replace(/🤖/g, '').replace(/\(\s*ki\s*\)/gi, '')
-    .replace(/\s+/g, ' ').trim().toLowerCase() : '');
+// Snapshot 126 (KI3): Lookalike-Spoofs kamen noch durch -
+// "🤖️ Bot Tim (KI)" (Variation-Selector blieb stehen, Bot
+// wich nicht aus), "[KI] Bot Tim"/"Daniel (K.I.)"/"[Bot] Tim"
+// (Marker nur in runden Klammern erkannt), "Bot-Tim"/"BotTim"/
+// "Bot Tim." (Satzzeichen), Vollbreite "Ｂｏｔ Ｔｉｍ",
+// kyrillisches "Bot Tіm"/"Bоt Tim" und "Böt Tím" standen
+// optisch doppelt neben dem echten Bot Tim (Anzeige/Ranking/
+// Takeover/seatToBot). Der Vergleichsschluessel ist jetzt
+// NFKC + Kleinschreibung + Diakritika-/Homoglyph-Faltung +
+// nur Buchstaben/Ziffern, KI/AI-Marker-Token fallen weg und
+// ein doppeltes Schluss-"Bot" zaehlt nicht; eingeklammerte
+// KI/AI/Bot-Marker jeder Klammerart werden bei Menschen wie
+// bisher "(KI)" entfernt. Ein Mensch darf weiter schlicht
+// "Bot Tim" heissen - dann weicht der echte Bot aus (105/125).
+const BOT_NAME_HOMOGLYPHS = { 'а': 'a', 'в': 'b', 'е': 'e',
+  'і': 'i', 'ї': 'i', 'ј': 'j', 'к': 'k', 'м': 'm', 'н': 'h',
+  'о': 'o', 'р': 'p', 'с': 'c', 'т': 't', 'х': 'x', 'у': 'y',
+  'ѕ': 's', 'һ': 'h', 'α': 'a', 'ε': 'e', 'ι': 'i', 'κ': 'k',
+  'μ': 'u', 'ν': 'v', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u',
+  'χ': 'x', 'ı': 'i', 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ß': 'ss' };
+const botNameKey = (name) => {
+  if (typeof name !== 'string') return '';
+  const folded = name.normalize('NFKC').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[авеіїјкмнорстхуѕһαεικμνορτυχıłøđß]/g,
+      (c) => BOT_NAME_HOMOGLYPHS[c] || c);
+  const tokens = folded.split(/[^a-z0-9]+/).filter(Boolean)
+    .filter((t) => t !== 'ki' && t !== 'ai');
+  if (tokens.length > 2 && tokens[0] === 'bot'
+    && tokens[tokens.length - 1] === 'bot') tokens.pop();
+  let key = tokens.join('');
+  if (/^(ki|ai)bot/.test(key)) key = key.slice(2);
+  if (/^bot.*(ki|ai)$/.test(key) && key.length > 5) {
+    key = key.slice(0, -2);
+  }
+  return key;
+};
 const canonicalBotName = (name) => BOT_NAMES
   .find((n) => botNameKey(n) === botNameKey(name)) || null;
 const cleanHumanName = (name, isTestBot) => {
   if (!name || isTestBot) return name;
-  const out = name.replace(/🤖/g, '')
-    .replace(/\(\s*ki\s*\)/gi, '')
+  const out = name.replace(/🤖[\ufe00-\ufe0f]?/g, '')
+    .replace(/[\ufe00-\ufe0f]/g, '')
+    .replace(/[\[(<{]\s*(?:k\s*\.?\s*i|a\s*\.?\s*i|bot)\s*\.?\s*[\])>}]/gi, '')
     .replace(/\s+/g, ' ').trim();
   return out || null;
 };
@@ -4264,6 +4327,23 @@ export function diceByPlayer(st) {
   });
 }
 
+// Snapshot 126 (KI3): Leer-/Disabled-Ersatzzustand vollstaendig
+// und idempotent. Dem alten Fallback (null/Primitive/Array/
+// werfende Getter, parseState-Fehler nur {players,scores})
+// fehlten type/move_count/attempts/title/bot_last - gespeichert
+// und erneut normalisiert kamen die Felder erst beim zweiten
+// Poll dazu (nicht idempotent, DB-Schreib-Churn wie Snapshot
+// 108). Nicht-Plain-Wurzeln (Date/Map/Set/RegExp/Number/
+// TypedArray/Klassen) galten als Zustand und wurden mutiert
+// zurueckgegeben: JSON.stringify(Date/Number) liefert nur
+// einen String/eine Zahl, der gespeicherte "Zustand" war beim
+// naechsten Lesen ein anderer (leer/disabled). Echte Zustaende
+// kommen immer als Plain-Objekt aus JSON/DB.
+const emptyDisabledState = () => ({ players: [], scores: seatMap(),
+  game_over: true, disabled: true, winner_seat: null, draw: false,
+  tied_seats: [], round: 1, message: GAME_REBUILDING_MESSAGE,
+  type: null, move_count: 0, attempts: 0, title: 'Spiel',
+  bot_last: seatMap() });
 // Altbestand normalisieren (idempotent): Sitz-IDs, kaputte Ludo-/
 // Vier-gewinnt-Werte reparieren, entschiedene Spiele ehrlich beenden.
 export function normalizeState(st) {
@@ -4271,19 +4351,18 @@ export function normalizeState(st) {
   // aufruf, aus JSON/DB unmoeglich) liessen jeden Export werfen -
   // ehrlich leerer End-Zustand wie bei parseState statt Crash.
   try { return normalizeStateInner(st); } catch {
-    return { players: [], scores: seatMap(), game_over: true, disabled: true,
-      winner_seat: null, draw: false, tied_seats: [], round: 1,
-      message: GAME_REBUILDING_MESSAGE };
+    return emptyDisabledState(); // Snapshot 126: s. oben
   }
 }
 function normalizeStateInner(st) {
   // Snapshot 70 (KI4): null/Primitive/Arrays sind kein Zustand.
   // Aufrufer muessen den Rueckgabewert uebernehmen (alle Exporte
   // unten tun das), sonst warfen gameView/gamePlay/runBots.
-  if (!st || typeof st !== 'object' || Array.isArray(st)) {
-    return { players: [], scores: seatMap(), game_over: true, disabled: true,
-      winner_seat: null, draw: false, tied_seats: [], round: 1,
-      message: GAME_REBUILDING_MESSAGE };
+  // Snapshot 126 (KI3): Nicht-Plain-Wurzeln ebenso (s. oben).
+  if (!st || typeof st !== 'object' || Array.isArray(st)
+    || (Object.getPrototypeOf(st) !== Object.prototype
+      && Object.getPrototypeOf(st) !== null)) {
+    return emptyDisabledState();
   }
   // Snapshot 78 (KI4): Sparse-Arrays (Loecher, z. B. players[1]
   // geloescht) liessen Array.map Sitze ueberspringen - danach warf
@@ -5274,7 +5353,11 @@ function scrubMessage(st) {
   }
 }
 export function parseState(raw) {
-  try { return normalizeState(JSON.parse(raw)); } catch { return { players: [], scores: {} }; }
+  // Snapshot 126 (KI3): Fehler = derselbe vollstaendige, idem-
+  // potente Leer-Zustand wie normalizeState (s. oben), nicht
+  // nur {players,scores} ohne game_over/disabled/title/...
+  try { return normalizeState(JSON.parse(raw)); }
+  catch { return emptyDisabledState(); }
 }
 
 export function gameInit(st) {
