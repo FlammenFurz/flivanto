@@ -1,4 +1,4 @@
-// Snapshot 126 / KI9 (8081-8090, Version 2027.01.01-122):
+// Snapshot 126 / KI9 (8081-8090, Version 2027.01.01-123):
 // 410-Aliase wie Router auch direkt: Segment-Regel (me/feed,
 // dating/create, upload/x, media, studio, kommentar,
 // hochladen, erstellen, shortvideos, videoclips, repost,
@@ -4726,8 +4726,8 @@ async function handleApiRequest(context){
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)\d*(\/|$)/.test(gone111)) // 119/7379 checkout2
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
- if(gone111!=='dating/location'&&gone111!=='location-info'&&(/^(gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some((seg,i)=>!(gone111.split('/').length===2&&gone111.split('/')[0]==='users'&&i===1)
-     &&/^(?:location|gps|coordinates?|koordinaten|geolocation|latlng|lat-lng|latitude|longitude|standort|position|distance|distanz|entfernung|map|karte)\d*$/.test(seg)))) // 117/116 + 125 users/location=Nutzername
+ if(gone111!=='dating/location'&&gone111!=='location-info'&&(/^(nearby[-_]?(users?|people|persons?|profiles?|members?|leute|nutzer|personen)|(users?|people|persons?|profiles?|members?|leute|nutzer|personen)[-_]nearby|in[-_]?der[-_]?naehe|umkreis|suchradius|radius|gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some((seg,i)=>!(gone111.split('/').length===2&&gone111.split('/')[0]==='users'&&i===1)
+     &&/^(?:nearby[-_]?(users?|people|persons?|profiles?|members?|leute|nutzer|personen)|(users?|people|persons?|profiles?|members?|leute|nutzer|personen)[-_]nearby|in[-_]?der[-_]?naehe|umkreis|suchradius|radius|location|gps|coordinates?|koordinaten|geolocation|latlng|lat-lng|latitude|longitude|standort|position|distance|distanz|entfernung|map|karte)\d*$/.test(seg)))) // 117/116 + 125 users/location=Nutzername
   return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
  if(/^(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
   return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);

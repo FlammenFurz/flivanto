@@ -1,4 +1,23 @@
-// Snapshot 126 (KI3, Aufgaben 8021-8030), Version 2027.01.01-122:
+// Snapshot 127 (KI4, Aufgaben 8131-8140): Genau 8 Spiele,
+// Server entscheidet, Mensch ein Wuerfel je Spieler bei den
+// Figuren, Animationen strikt nacheinander, Ziel tanzt
+// dauerhaft, Scherben/Arschtritt/Blitz, 10 s/Zug System
+// automatisch, Werfen-Pflicht sonst Blitz eigene Figur, Safe-
+// Felder schlagfrei. Repariert: (1) Sitz "__proto__" fehlte in
+// goal_tokens_by_seat/dancing_by_seat/goal_counts (plain {}
+// setzte den Prototyp statt eines Eintrags) - Ziel-Tanz je
+// Sitz jetzt in Sitz-Maps ohne Prototyp, JSON-Roundtrip ok.
+// (2) Normalize schrumpfte last_move: capture_tokens verlor
+// weitere echte Wurf-Figuren, wenn eine andere Figur schon
+// geworfen hatte, und penalty.missed_captures verlor alle
+// verpassten Opfer ausser denen der Straf-Figur - erster Poll
+// zeigte weniger Arschtritt/Blitz-Infos als der Zug selbst.
+// Jetzt bleiben alle geprueften Wurf-Optionen/Opfer stehen.
+// (3) diceByPlayer (Direktaufruf) gab Junk-Wuerfel weiter
+// (99, Kniffel [1,2,3,4,99]) - nur echte Wuerfel 1..6 je Sitz.
+// Regeln sonst wie Snapshot 126.
+//
+// Snapshot 126 (KI3, Aufgaben 8021-8030), Version 2027.01.01-123:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
 // Sieger, versteckte Karten/Quiz-Antworten nie in Views,
 // Mensch Safe 5/15/25/35 + Start 0/10/20/30 schlagfrei, Werfen-
@@ -20,7 +39,7 @@
 // TypedArray) wurden mutiert zurueckgegeben (JSON davon ist
 // String/Zahl, gespeicherter Zustand wechselte beim Lesen) -
 // jetzt ein vollstaendiger, idempotenter Leer-Zustand.
-// Regeln sonst wie Snapshot 125. Refs ?v=122, mensch3d126.js.
+// Regeln sonst wie Snapshot 125. Refs ?v=123, mensch3d127.js.
 //
 // Snapshot 125 (KI9, Aufgaben 7981-7990), Version 2027.01.01-121:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
@@ -2112,8 +2131,8 @@ function ludoAnimationView(st, now = Date.now()) {
 // Figuren tanzen sofort und ohne Endzeit weiter.
 export function ludoGoalDanceState(st, now = Date.now()) {
   const empty = () => ({ goal_tokens: [], dancing_tokens: [],
-    dance_pending_tokens: [], goal_tokens_by_seat: {},
-    dancing_by_seat: {}, goal_counts: {},
+    dance_pending_tokens: [], goal_tokens_by_seat: seatMap(),
+    dancing_by_seat: seatMap(), goal_counts: seatMap(),
     goal_complete_seats: [],
     goal_dance: { state: 'dancing', permanent: true,
       positions: [...LUDO.goal_dance.positions], tokens: [],
@@ -2124,8 +2143,11 @@ export function ludoGoalDanceState(st, now = Date.now()) {
     const animating = ludoAnimationPending(st, at);
     const lm = st.last_move && typeof st.last_move === 'object'
       ? st.last_move : null;
-    const goalTokens = [], bySeat = {}, dancingBySeat = {},
-      counts = {}, complete = [];
+    // Snapshot 127 (KI4): Sitz-Maps ohne Prototyp - Sitz
+    // "__proto__" setzte sonst den Prototyp statt eines
+    // Eintrags und fehlte in Tanz-Maps/Zaehlern (JSON auch).
+    const goalTokens = [], bySeat = seatMap(),
+      dancingBySeat = seatMap(), counts = seatMap(), complete = [];
     for (const player of st.players.slice(0, 4)) {
       const seat = player?.seat != null ? String(player.seat) : null;
       if (!seat) continue;
@@ -4278,8 +4300,11 @@ function normalizeLastRolls(st) {
       out[p.seat] = { seat: p.seat, name: playerName(p),
         is_ai: !!p.is_ai, is_bot: !!p.is_ai, bot_label: botLabel(p), // 119
         value: e.value, dice: e.value,
-        roll_tries: Number.isInteger(e.roll_tries) ? e.roll_tries : null,
-        round: Number.isInteger(e.round) ? e.round : null };
+        // Snapshot 127 (KI4): Versuche/Runde gekappt wie sonst.
+        roll_tries: Number.isInteger(e.roll_tries)
+          ? Math.max(0, Math.min(2, e.roll_tries)) : null,
+        round: Number.isInteger(e.round)
+          ? Math.max(1, Math.min(10000000, e.round)) : null };
     } else if (isKniffel(st) && Array.isArray(e.dice) && e.dice.length === KNIFFEL.dice
       && e.dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6)) {
       out[p.seat] = { seat: p.seat, name: playerName(p),
@@ -4287,7 +4312,8 @@ function normalizeLastRolls(st) {
         dice: [...e.dice],
         held: [0, 1, 2, 3, 4].map((i) => !!(Array.isArray(e.held) && e.held[i])),
         roll_number: Number.isInteger(e.roll_number) ? Math.max(1, Math.min(3, e.roll_number)) : null,
-        round: Number.isInteger(e.round) ? e.round : null };
+        round: Number.isInteger(e.round)
+          ? Math.max(1, Math.min(10000000, e.round)) : null };
     }
   }
   // Altbestand Mensch ohne last_rolls: In der Zug-Phase hat der
@@ -4310,20 +4336,54 @@ export function diceByPlayer(st) {
   if (!isLudo(st) && !isKniffel(st)) return [];
   // Snapshot 74 (KI4): Direktaufruf mit kaputtem State warf
   // (players kein Array/null-Sitz, last_rolls-Wuerfel kein Array).
-  const players = Array.isArray(st.players) ? st.players : [];
+  // Snapshot 127 (KI4): Junk-Werte kamen trotzdem durch (Mensch
+  // value 99, Kniffel [1,2,3,4,99], roll_tries "x") - je Sitz
+  // genau ein echter Wuerfel 1..6 (Kniffel fuenf), sonst null.
+  const players = (Array.isArray(st.players) ? st.players : [])
+    .slice(0, 4);
+  const die = (v) => (Number.isInteger(v) && v >= 1 && v <= 6
+    ? v : null);
+  const capped = (v, lo, hi) => (Number.isInteger(v)
+    ? Math.max(lo, Math.min(hi, v)) : null);
   return players.map((p, i) => {
-    const seat = p && typeof p === 'object' ? p.seat ?? null : null;
-    const raw = seat != null ? st.last_rolls?.[seat] : null;
-    const e = raw && typeof raw === 'object' ? raw : null;
-    return { seat, name: playerName(p), is_ai: !!p?.is_ai,
-      is_bot: !!p?.is_ai, bot_label: botLabel(p), // Snapshot 119
-      is_test_bot: !p?.is_ai && testBotFlag(p?.is_test_bot), is_turn: st.turn === i && !st.game_over,
-      value: isLudo(st) ? (e?.value ?? null) : null,
-      dice: isKniffel(st) ? (Array.isArray(e?.dice) ? [...e.dice] : null) : (e?.value ?? null),
-      held: isKniffel(st) ? (Array.isArray(e?.held) ? [...e.held] : null) : null,
-      roll_number: isKniffel(st) ? (e?.roll_number ?? null) : null,
-      roll_tries: isLudo(st) ? (e?.roll_tries ?? null) : null,
-      round: e?.round ?? null };
+    let seat = null, clean = null;
+    try {
+      seat = p && typeof p === 'object'
+        ? cleanSeatId(p.seat) : null;
+      clean = gamePlayer(p, i); // Name/Bot-Flag ehrlich lesen
+    } catch { seat = null; clean = null; }
+    let e = null;
+    try {
+      const rolls = st.last_rolls && typeof st.last_rolls === 'object'
+        ? st.last_rolls : null;
+      const raw = seat != null && rolls
+        && Object.prototype.hasOwnProperty.call(rolls, seat)
+        ? rolls[seat] : null;
+      e = raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? raw : null;
+    } catch { e = null; }
+    const value = isLudo(st) ? die(e?.value) : null;
+    const dice = isKniffel(st)
+      ? (Array.isArray(e?.dice) && e.dice.length === KNIFFEL.dice
+          && e.dice.every((d) => die(d) !== null)
+          ? [...e.dice] : null)
+      : value;
+    return { seat, name: clean ? playerName(clean) : 'Spieler',
+      is_ai: !!clean?.is_ai, is_bot: !!clean?.is_ai,
+      bot_label: botLabel(clean), // Snapshot 119
+      is_test_bot: !!clean?.is_test_bot,
+      is_turn: st.turn === i && !st.game_over,
+      value, dice,
+      held: isKniffel(st) && dice
+        ? (Array.isArray(e?.held) && e.held.length === KNIFFEL.dice
+            ? e.held.map((h) => strictFlag(h))
+            : [false, false, false, false, false]) : null,
+      roll_number: isKniffel(st) && dice
+        ? capped(e?.roll_number, 1, KNIFFEL.rolls_per_turn) : null,
+      roll_tries: isLudo(st) && value !== null
+        ? capped(e?.roll_tries, 0, 2) : null,
+      round: (isLudo(st) ? value !== null : !!dice)
+        ? capped(e?.round, 1, 10000000) : null };
   });
 }
 
@@ -4866,13 +4926,54 @@ function normalizeStateInner(st) {
               from_absolute: ludoAbsolute(idx, rawPenalty.from),
               to_absolute: null, missed_to: missedTo,
               missed_to_absolute: missedAbs,
-              missed_captures: victims.map((c) => ({ ...c,
-                capture_token: rawPenalty.token, to_absolute: missedAbs })),
+              // Snapshot 127 (KI4): alle verpassten Opfer, nicht
+              // nur die der Straf-Figur (wie im echten Zug).
+              missed_captures: ludoMissedCaptures(missedMoves),
               effects: ['lightning', 'selfThrow', 'screenShatter', 'buttKick'] };
           }
         }
         const missedCaptures = ludoMissedCaptures(missedMoves);
         const required = capturedTokens.length > 0 || !!penalty;
+        // Snapshot 127 (KI4): capture_tokens = alle Figuren, die
+        // mit diesem Wurf haetten werfen koennen. Hatte eine
+        // Figur schon geworfen, fielen die anderen Optionen in
+        // Normalize raus (missed_* ist dann leer) - erster Poll
+        // zeigte weniger Pflichtwurf-Infos als der Zug selbst.
+        // Erhalten nur geprueft: Figur steht noch, Ziel Lauf-
+        // strecke/Nicht-Safe, kein eigener Stapel-Block, und ein
+        // Gegner steht dort noch oder wurde von dort geworfen.
+        const captureTokenSet = new Set([
+          ...(capturedTokens.length ? [lm.token] : []),
+          ...missedMoves.map((m) => m.token)]);
+        if (capturedTokens.length && diceVal !== null
+          && Array.isArray(lm.capture_tokens)
+          // Bei 6 mit Haus-Figur war Rauskommen Pflicht: eine
+          // Laufstrecken-Figur konnte dann nicht werfen.
+          && !(diceVal === 6
+            && st.tokens[seatId].includes(LUDO.house))) {
+          for (const t of lm.capture_tokens.slice(0, 4)) {
+            if (!tokenOk(t) || captureTokenSet.has(t)) continue;
+            const pos = st.tokens[seatId]?.[t];
+            if (!Number.isInteger(pos) || pos < 0
+              || pos >= LUDO.track) continue;
+            const dest = pos + diceVal;
+            if (dest >= LUDO.track) continue;
+            const destAbs = ludoAbsolute(idx, dest);
+            if (ludoIsSafeField(destAbs)) continue;
+            // Eigener Block zaehlt nicht, wenn es die Zug-Figur
+            // ist: sie stand vor dem Zug noch nicht auf dest
+            // (beide Figuren konnten dasselbe Opfer werfen).
+            if (st.tokens[seatId].some((other, ot) => ot !== t
+              && ot !== lm.token && other === dest)) continue;
+            if (opponentsAt(destAbs).length
+              || capturedTokens.some((c) =>
+                c.from_absolute === destAbs)) {
+              captureTokenSet.add(t);
+            }
+          }
+        }
+        const captureTokensAll = [...captureTokenSet]
+          .sort((a, b) => a - b);
         const eventAt = Number.isSafeInteger(lm.event?.at)
           ? lm.event.at : null;
         // Snapshot 111: Spruch nur echt zum Ereignis - Art muss
@@ -4921,9 +5022,7 @@ function normalizeStateInner(st) {
           system: lm.system === true,
           mandatory_capture_required: required,
           mandatory_capture_satisfied: capturedTokens.length > 0,
-          capture_tokens: [...new Set([
-            ...(capturedTokens.length ? [lm.token] : []),
-            ...missedMoves.map((m) => m.token)])],
+          capture_tokens: captureTokensAll, // Snapshot 127
           missed_capture_tokens: missedMoves.map((m) => m.token),
           missed_capture_moves: missedMoves,
           missed_captures: missedCaptures,

@@ -1,4 +1,10 @@
-// Snapshot 126 / KI9 (8081-8090), Version 2027.01.01-122:
+// Snapshot 127 / KI9 (8181-8190): Text+Voice Chat/Dating,
+// Swipe/Undo/Matches/Filter, Standort nur grob nur Dating
+// (nearby-<Personen>/in-der-naehe/umkreis ehrlich 410 statt
+// 404, Kern nearby bleibt), Bots nie Dating, WhatsApp-
+// Chatliste ETag/Pagination/Ungelesen, geloeschte Routen
+// 410, Admin versteckt DB. Siehe AUDIT127-KI9.md.
+// Snapshot 126 / KI9 (8081-8090), Version 2027.01.01-123:
 // Routenmatrix 100x pingelig: geloeschte Aliase auch als
 // Segment (me/feed, dating/create, me/explore, upload/x,
 // media jede Methode, studio, kommentar, hochladen,
@@ -425,7 +431,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-122'; // 126/8081
+export const FLIVANTO_VERSION = '2027.01.01-123'; // 126/8081
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -1996,7 +2002,11 @@ export async function handleRequest(request,env){
     ||/^(geo|gps|position|location|standort)\d*name\d*$/.test(seg)
     ||/^(home|karte|map)\d+$/.test(seg)
     ||['karte','map'].includes(seg) // home bleibt echte Route, dating/home faellt ueber isLocSeg unten
-    ||['latlon','lonlat'].includes(seg.replace(/\d+/g,''));
+    ||['latlon','lonlat'].includes(seg.replace(/\d+/g,''))
+    // 127/8186: nearby-<Personen>/in-der-naehe/umkreis waren
+    // 404 statt ehrlich 410 (Standort nur grob nur Dating;
+    // Kern nearby + dating/location bleiben echt).
+    ||/^(nearby[-_]?(users?|people|persons?|profiles?|members?|leute|nutzer|personen)|(users?|people|persons?|profiles?|members?|leute|nutzer|personen)[-_]nearby|in[-_]?der[-_]?naehe|umkreis|suchradius|radius)\d*$/.test(seg);
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
   // <name> sind Profile/Bilder, kein Standort (users/<id>/
   // location bleibt verboten).

@@ -20,7 +20,7 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
-// Snapshot 126 (KI9, 8081-8090), Version 2027.01.01-122:
+// Snapshot 126 (KI9, 8081-8090), Version 2027.01.01-123:
 // Routenmatrix: Version/Status -122/Snapshot 126, Vorlagen/
 // Filter-Aliase (filters/effects/effekte/stickers/overlays/
 // transitions/uebergang/facefilter/beautyfilter/
@@ -428,7 +428,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-122'; // 126/8081, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-123'; // 126/8081, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -3125,6 +3125,7 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM chat_room_invites WHERE user_id=?1 OR invited_by=?1',
       'DELETE FROM chat_room_join_requests WHERE user_id=?1',
       'DELETE FROM chat_room_messages WHERE sender_id=?1',
+      'DELETE FROM friend_text_messages WHERE sender_id=?1 OR receiver_id=?1', // 127 Integrator KI7
       'DELETE FROM chat_room_reports WHERE reporter_id=?1 OR reported_user_id=?1',
       'DELETE FROM messages WHERE sender_id=?1 OR receiver_id=?1',
       'DELETE FROM gift_events WHERE sender_id=?1 OR receiver_id=?1',
@@ -5906,6 +5907,7 @@ async function deleteTestBots(env, actor, body) {
     ['follow_requests', ['requester_id', 'target_id']],
     ['blocks', ['blocker_id', 'blocked_id']],
     ['friend_voice_messages', ['sender_id', 'receiver_id']],
+    ['friend_text_messages', ['sender_id', 'receiver_id']], // 127 Integrator KI7
     ['chatroom_voice_messages', ['sender_id']],
     ['dating_voice_messages', ['sender_id', 'receiver_id']],
     ['dating_call_signals', ['sender_id', 'receiver_id']],

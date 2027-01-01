@@ -1,5 +1,19 @@
+// Flivanto eigene Firewall (Snapshot 127, KI8, 8171-8180,
+// Version 2027.01.01-123): SQLi OR 1=1 (Satzende)/1 OR CASE
+// WHEN/IS NOT NULL/NOT 1/Hex-Vergleich/Blind-Substring/
+// SELECT Sensibel-Spalten bzw. User-Tabelle/TRUNCATE users/
+// DROP INDEX/ALTER USER/REVOKE/MERGE offen, XSS onclose/
+// oncancel u. a. Handler + Quote-/Backtick-Plus-alert +
+// -moz-binding offen, SSRF-Text CGNAT/Spezialbereiche/
+// lvh.me/localho.st/vcap.me/[100::]/[2001:db8::]/expandiert
+// mapped offen, Command deno/bun/pwsh/cmd/certutil/mshta/
+// regsvr32/DB-Clients/base64/xxd/tar/dd/unshare/nsenter
+// offen, Scanner config.cfg/backup.bz2/app.war/debug/
+// console/manager + UA wapiti/w3af/jaeles u. a. offen.
+// Harmloses bleibt Text (s. AUDIT127-KI8). Haupt-Admin/
+// Health/Appeal/Logout nie ausgesperrt, keine rohe IP.
 // Flivanto eigene Firewall (Snapshot 126, KI8, 8071-8080,
-// Version 2027.01.01-122): SQLi 1) OR (1=1/1 OR TRUE--/
+// Version 2027.01.01-123): SQLi 1) OR (1=1/1 OR TRUE--/
 // ' OR 1--/DROP DATABASE/GRANT ALL/CREATE USER/REPLACE
 // INTO/SELECT * FROM..WHERE offen, Command openssl
 // s_client/busybox/xterm/awk-system/find-exec/host/
@@ -264,8 +278,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '126.1'; // 126/8071-8080 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-122'; // 126/8071
+export const FIREWALL_VERSION = '127.1'; // 127/8171-8180 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-123'; // 127/8171
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -346,9 +360,11 @@ const SCANNER_SEGMENTS = new Set([
   'snapshot121-ki8', 'deploy-snapshot121',
   'terraform.tfvars', 'webshell', 'graphiql', 'api-docs',
   'elmah.axd', 'trace.axd', 'redoc', 'playground', // 126/8075
+  'debug', 'console', 'h2-console', 'jmx-console', 'manager',
+  'metrics', // 127/8175
 ]);
-const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx|rdb|crt|cer|der|lock|tfstate|har|pcap|mdb|accdb|md|txt|sha256|map|htm|xhtml|json|xml|csv|tfvars|tf|axd|properties)$/i; // 126/8075 tfvars/axd // 109, 114/6878, 116/7078, 120/7473, 121/7573 md/txt/sha256/map/htm/json (keine API-Route endet so, Username ausgenommen)
-const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid|burp\s?suite|palo\s?alto|detectify|probely|hostedscan|upguard|bitsight|securityscorecard|greynoise|naabu|dnsx|interactsh|tlsx|securitytrails|httpx|ferox|dirsearch|gau|waybackurls|hakrawler|gospider|linkfinder|secretfinder|trufflehog|gitleaks|gitdumper|gittools|commix|sqliv|dork|recon-ng|theharvester|sherlock|holehe|maigret|invicti|appcheck|intruder|sslyze|zmap|rustscan|linpeas|winpeas|mimikatz|bloodhound|crackmapexec|evil-winrm|dirb)/i; // 126/8075 // 112/6671, 120/7473, 121/7573
+const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx|rdb|crt|cer|der|lock|tfstate|har|pcap|mdb|accdb|md|txt|sha256|map|htm|xhtml|json|xml|csv|tfvars|tf|axd|properties|cfg|config|bz2|xz|war|jar|ear|class|pyc|swo|orig|dist|sample|tfplan|iso|img|vmdk|bin|dat|dmp|keytab)$/i; // 127/8175 cfg/bz2/war/swo // 126/8075 tfvars/axd // 109, 114/6878, 116/7078, 120/7473, 121/7573 md/txt/sha256/map/htm/json (keine API-Route endet so, Username ausgenommen)
+const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid|burp\s?suite|palo\s?alto|detectify|probely|hostedscan|upguard|bitsight|securityscorecard|greynoise|naabu|dnsx|interactsh|tlsx|securitytrails|httpx|ferox|dirsearch|gau|waybackurls|hakrawler|gospider|linkfinder|secretfinder|trufflehog|gitleaks|gitdumper|gittools|commix|sqliv|dork|recon-ng|theharvester|sherlock|holehe|maigret|invicti|appcheck|intruder|sslyze|zmap|rustscan|linpeas|winpeas|mimikatz|bloodhound|crackmapexec|evil-winrm|dirb|wapiti|w3af|sqlsus|bbqsql|jaeles|crlfuzz|smuggler|graphw00f|clairvoyance|eyewitness|aquatone|gowitness|subjack|subover|dnsrecon|dnsenum|dnsmap|spiderfoot|maltego|grabber|paros|webscarab|ratproxy|kxss|inql|batchql|h2csmuggler)/i; // 127/8175 // 126/8075 // 112/6671, 120/7473, 121/7573
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs|python-requests|python-urllib|curl\/|wget\/|go-http-client|libwww-perl|axios\/|postmanruntime|insomnia|okhttp|apache-httpclient|httpie|aiohttp|httplib|node-fetch|undici|reqwest|guzzlehttp|restsharp|httpclient)/i; // 121/7573 Skript-Clients nur Mutation/Auth/Unbekannt (Lesen/Polling frei, Haupt-Admin/Login nie)
 // 113/6775: reine Crawler/Scraper (keine In-App-Browser wie
 // WhatsApp/Telegram/Discord) - nur Mutation/Auth/Unbekannt
@@ -504,6 +520,31 @@ const PATTERNS = [
   ['ssrf', /\bhttps?:\/\/(?:0177(?:\.0+){2}\.0*1|0177\.0*1|0x7f(?:\.0+){0,2}\.0*1|0x7f\.0*1|012(?:\.\d{1,3}){3}|0300\.0250(?:\.\d{1,3}){2}|127\.0\.0*1)([:\/?#\s]|$)/i],
   // 126/8074: JS-Injection auch Backtick-Minus (124 nur Quote).
   ['xss', /['"`]\s*-\s*(alert|prompt|confirm|eval)\s*\(/i],
+  // 127/8171: SQLi nacktes OR-Vergleich am Satzende, CASE/
+  // IS-NULL/NOT/Hex/Blind numerisch, sensible SELECT-Form,
+  // TRUNCATE/DROP/ALTER/REVOKE/MERGE (Satz-Text bleibt frei:
+  // 'select music from playlist'/'truncate ist Englisch').
+  ['sqli', /(^|[\s(])(or|and)\s+\d+\s*(>=|<=|<>|!=|=|>|<)\s*\d+\s*(--|#|;|\/\*|$)/i],
+  ['sqli', /\b\d+\s+(or|and)\s+(case\s+when\b|['"]?[\w]+['"]?\s+is\s+(not\s+)?(null|true|false)\b|not\s+\d+\s*(--|#|;|$)|0x[0-9a-f]+\s*=\s*0x[0-9a-f]+|(substring|substr|mid|left|right|ascii|ord|length|char_length)\s*\()/i],
+  ['sqli', /\b\d+\s+(or|and)\s+(['"])[a-z0-9_%]*\2\s+like\s+(['"])[a-z0-9_%]*(\3|$)/i],
+  ['sqli', /\bselect\s+(password|passwd|pwd|email|token|secret|hash|api_key|session|is_admin)\b[^;]{0,60}\bfrom\s+\w+|\bselect\s+[\w]+(?:\s*,\s*[\w]+)*\s+from\s+(users|accounts|admins|sessions|tokens|credentials|passwords)\b/i],
+  ['sqli', /\b(truncate\s+(users|accounts|sessions|tokens|admins|messages|posts|comments|profiles)\b|drop\s+(index|view|procedure|function|trigger|user)\s+\w+|alter\s+user\s+\S+\s+identified\s+by|revoke\s+\w+(\s+\w+)?\s+on\s+\w+\s+from|merge\s+into\s+\w+\s+using\b)/i],
+  // 127/8174: XSS weitere Handler, Quote-Plus-JS, moz-binding
+  // ('onclose ist Englisch'/'dialog ist Fenster' bleibt frei).
+  ['xss', /\bon(close|cancel|beforematch|messageerror|securitypolicyviolation|storage|show|mousewheel|fullscreenchange|contextlost|contextrestored|pointerrawupdate|contentvisibilityautostatechange|webkitanimationend|webkittransitionend)\s*=\s*["'`\w(]/i],
+  ['xss', /['"`]\s*\+\s*(alert|prompt|confirm|eval)\s*\(|-moz-binding\s*:\s*url\s*\(/i],
+  // 127/8173: SSRF-Text Spezialbereiche (wie isPrivateHost),
+  // Localhost-DNS-Namen, IPv6 Discard/Doku/Multicast/mapped.
+  ['ssrf', /\bhttps?:\/\/(?:[^\s/@:]+(?::[^\s/@]*)?@)?(?:100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|192\.0\.[02]\.\d+|198\.(?:1[89]\.\d+\.\d+|51\.100\.\d+)|203\.0\.113\.\d+|(?:22[4-9]|23\d|24\d|25[0-5])\.\d+\.\d+\.\d+)([:\/?#\s]|$)/i],
+  ['ssrf', /\bhttps?:\/\/[^\s/]+\.(?:lvh\.me|localtest\.me|traefik\.me|localho\.st|vcap\.me|local\.gd)([:\/?#\s]|$)|\bhttps?:\/\/(?:lvh\.me|localtest\.me|traefik\.me|localho\.st|vcap\.me|local\.gd)([:\/?#\s]|$)/i],
+  ['ssrf', /\bhttps?:\/\/\[(?:100::[0-9a-f:]*|2001:db8(?::[0-9a-f:]*)?|ff[0-9a-f]{2}:[0-9a-f:]*|0(?::0){4}:ffff:(?:127|10)\.\d+\.\d+\.\d+|0(?::0){4}:ffff:192\.168\.\d+\.\d+|::ffff:100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)\]/i],
+  // 127/8172: Command Interpreter/LOLBins/DB-Clients/Datei-
+  // Tools nach Trenner (Flag/Host/Pfad noetig, '; cmd ist
+  // Abkuerzung'/'; sqlite ist Datenbank' bleibt Text).
+  ['command_injection', /(;|\|\||&&|\||&)\s*(deno\s+(eval|run)|bun\s+(-e|run)|pwsh\s+-|cmd\s+\/[ck]\b|certutil\s+-(urlcache|decode|encode)|mshta\s+\S+|regsvr32\s+\/|rundll32\s+\S+|wmic\s+\w+\s+call|bitsadmin\s+\/transfer)/i],
+  ['command_injection', /(;|\|\||&&|\||&)\s*(sqlite3\s+\S+\.(db|sqlite)|mysql\s+-[hup]|psql\s+-[hUc]|redis-cli\s+(-h|flushall|flushdb|config)|mongosh?\s+\S+|smbclient\s+\/\/|ldapsearch\s+-)/i],
+  ['command_injection', /(;|\|\||&&|\||&)\s*(base64\s+(?:-\w+\s+)?[\/~.]|xxd\s+\S+\.\w+|tar\s+-[a-z]*[cx]|dd\s+if=|mkfifo\s+\/|unshare\s+-\w|nsenter\s+-|gdb\s+-ex|tee\s+\/(tmp|etc|var)\/|xargs\s+-\w+\s+(rm|sh|bash)|at\s+(now|\d{1,2}:\d{2})\b)/i],
+  ['command_injection', /(?:`|\$\()\s*(base64|xxd)\b/i],
 ];
 
 // Felder, deren Inhalt nie als Text gescannt wird (Passwoerter

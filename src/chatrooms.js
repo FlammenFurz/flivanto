@@ -1,5 +1,5 @@
 // Snapshot 126 TEXT+DATING (Hats Hilfe-Chat/Dating leer),
-// Zielversion 2027.01.01-122: Chat (Einzel/Gruppe/Raum) UND
+// Zielversion 2027.01.01-123: Chat (Einzel/Gruppe/Raum) UND
 // Dating-Match wie WhatsApp Text UND Sprachnachricht.
 // friend-text/match-text + Raum :id/messages POST echt in DB
 // (friend_text_messages neu, messages/chat_room_messages
@@ -8,7 +8,7 @@
 // Bestand-CHECK), Block/Bot-Regeln unveraendert (Bots nie
 // Dating), Chatliste Vorschau Text oder Voice, Suche findet
 // Text, Ungelesen Text+Voice, voice_only hier raus.
-// Snapshot 126 (KI7, 8061-8070), Zielversion 2027.01.01-122:
+// Snapshot 126 (KI7, 8061-8070), Zielversion 2027.01.01-123:
 // 50 Test-Bots echt DB (Seed/Loeschen nur Haupt-Admin in
 // app.js, bestaetigte .invalid-Mail, Zufallspasswort je Seed,
 // Support-Meldung je Bot nur Haupt-Admin) hier ueberall 🤖-
@@ -3772,6 +3772,11 @@ async function handleChatRoomsInner(request, env, path) {
             'chat-liste', 'conversations'].includes(seg[1]))) // 125/7960
     return fail(410, 'feature_removed',
       'Diese Chatliste wurde entfernt. Bitte die Chatliste (whatsapp) verwenden.');
+  // 127/8186: Geloeschte Bereiche auch direkt ehrlich 410
+  // statt 404 (Router ist erste Schicht, Handler gleich).
+  if (/^(youtube|you-tube|yt|filter|filters|vorlagen|templates|effects|effekte|videos?|feed|create|videochat|video-chat|videocall|social|oauth|oauth2|sso|upload|studio|shorts|reels|stories|explore|nearby-(users?|people|persons?|profiles?|members?)|(users?|people|profiles?)-nearby|in-der-naehe|umkreis|suchradius|radius|gps|standort|location|koordinaten)\d*$/.test(seg[0] || ''))
+    return fail(410, 'feature_removed',
+      'Diese Funktion wurde komplett entfernt. Im Chat gehen Text und Sprachnachricht. Es wurde nichts gesendet oder gespeichert.');
 
   const TEXT_SEGS = ['text', 'message', 'messages', 'comment',
     'comments', 'image', 'images', 'sticker', 'gif', 'location',
