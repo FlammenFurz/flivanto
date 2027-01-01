@@ -4,11 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=108" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=108"><link rel="manifest" href="/manifest.webmanifest?v=108">
-<link rel="stylesheet" href="chat.css?v=108">
+<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=109" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=109"><link rel="manifest" href="/manifest.webmanifest?v=109">
+<link rel="stylesheet" href="chat.css?v=109">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 113 / KI5 (6741-6750): Auto-Live-Status:
+  sichtbare Liste (Raeume/Freunde/Dating-Matches/Postfach+
+  Aktivitaeten) alle 4 s, Badges/Counts alle 8 s, sofort bei
+  Sichtbar/Online/Fokus, ohne manuelles Aktualisieren; offene
+  Chats pollen weiter selbst. Kein Scroll-/Aufnahme-Abbruch:
+  unveraenderte Listen werden nicht neu gebaut, bei Aenderung
+  Scroll/Fokus/Playback erhalten, bei Aufnahme/Vorschau/Anruf/
+  Sheet/Scrollen nur Badges, Swipe-Karten nie auto ersetzt,
+  Fehler-Toast nicht im Sekundentakt. Dating wie WhatsApp
+  (Match-Liste, Match-Chat Voice + Anruf), Raeume/Freunde/
+  Postfach, Voice ausser Live/Spiele, Einladen-X bleibt weg,
+  Bots erkennbar + nie Dating, ?v=109.
   Flivanto Snapshot 112 / KI5 (6641-6650): Dating wie WhatsApp
   (Matches = Chatliste im Dating + Match-Chat, nur Voice,
   Anruf-Knopf mit ehrlicher WebRTC-/Backend-Pruefung, kein
@@ -17,12 +29,12 @@
   Postfach, Einladen-X bleibt weg, Text nur Live/Spiele,
   keine Video-Funktion, doppelte Support-
   Hinweise raus, 50 Test-Bots erkennbar + nie Dating, Support/
-  Bug erreichbar, Fehler mit Retry, Zaehler nie '?', ?v=108.
+  Bug erreichbar, Fehler mit Retry, Zaehler nie '?', ?v=109.
   Flivanto Snapshot 111 / KI5 (6541-6550): Voice-only
   ausser Live/Spiele, Einladen X bleibt weg (Reload),
   Follow/Freunde-Fehler ehrlich, 50 Test-Bots 🤖 nie
   Dating, Standort nur grob Dating-Swipe, Touch >=48px,
-  ?v=108.
+  ?v=109.
   Flivanto Snapshot 110 / KI5 (6441-6450): Voice-only,
   Einladen X bleibt weg (auch anderer Tab), Dating nur
   eigenes Profil + Stadt/Distanz nur Swipe, Koordinaten
@@ -274,7 +286,7 @@
     <header class="flvc-top">
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Postfach</h1>
-      <p class="flvc-sub">Deine Freunde- und Match-Chats (nur Sprachnachricht) und Aktivitäten inkl. Sprachnachricht-Kommentare. Ohne aktives Dating-Profil mit Stadt bleiben nur Match-Chats ehrlich geschlossen – Freunde-Voice geht unabhängig davon.</p>
+      <p class="flvc-sub">Deine Freunde- und Match-Chats (nur Sprachnachricht) und Aktivitäten inkl. Sprachnachricht-Kommentare. Neue Nachrichten und Zähler erscheinen automatisch – du musst nicht manuell aktualisieren. Ohne aktives Dating-Profil mit Stadt bleiben nur Match-Chats ehrlich geschlossen – Freunde-Voice geht unabhängig davon.</p>
       <div class="flvc-top-actions"><button type="button" class="flvc-btn ghost flvc-support-open">🛟 Support / Bug melden</button></div>
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
@@ -636,6 +648,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=108" defer></script>
+<script src="chat.js?v=109" defer></script>
 </body>
 </html>

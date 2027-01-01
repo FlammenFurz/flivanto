@@ -11,7 +11,7 @@
    6645 Video-Funktion + doppelte Menues/
    Hinweise raus (Profil-Links nur noch sicher extern),
    6646 50 Test-Bots erkennbar, Bots nie Dating/Match/Anruf,
-   6647 Support/Bug in jedem Bereich erreichbar, 6648 ?v=108,
+   6647 Support/Bug in jedem Bereich erreichbar, 6648 ?v=109,
    6649 Fehler ehrlich mit Retry, Zaehler nie '?',
    6650 Tests (node --check, Grep, 100x). Wallet unberuehrt.
    Vorher Snapshot 111 / KI5 (6541-6550) - Chat/Freunde/Dating/
@@ -22,7 +22,7 @@
    auch mit DB-Text-Flag '1'/'true' immer 🤖 + nie Dating
    (Standort-Gate auch Bot-zu), 6545 Standort nur grob
    Dating-Swipe, Koordinaten nie, 6546 Touch >=48px
-   (chat.css), 6547-6549 100x geprueft, 6550 Tests, ?v=108.
+   (chat.css), 6547-6549 100x geprueft, 6550 Tests, ?v=109.
    Vorher Snapshot 110 / KI5 (6441-6450) - Chat/Freunde/Dating/
    Postfach: 6441 Voice-only Varianten Backend ehrlich,
    6442 Einladen-X auch Cookie-anderer-Tab (Fokus/visibility
@@ -693,8 +693,70 @@
     /* Snapshot 65 (1951/1952/1960): Lesestand-Gate je geöffnetem
        Chat (Ungelesen beim Öffnen + größte ID des ersten Fensters)
        und Entwürfe je Raum/Match (nur diese Sitzung, nie gesendet). */
-    roomReadGate: null, matchReadGate: null
+    roomReadGate: null, matchReadGate: null,
+    /* 113/6741: Auto-Live (Listen/Badges ohne manuelles
+       Aktualisieren), Render-Signaturen gegen Scroll-/Fokus-/
+       Playback-Abbruch bei unveraendertem Stand. */
+    liveSig: {}, autoLiveBusy: false, autoLiveQuiet: false,
+    autoLiveTick: 0, autoLiveLastAt: 0, autoDatingKey: null
   };
+
+  /* 113/6742: Liste nur neu rendern, wenn sich echt etwas
+     geaendert hat (Minuten-Bucket fuer relative Zeiten).
+     Unveraendert = DOM bleibt stehen: kein Scroll-Sprung,
+     kein Fokus-Verlust, laufende Sprachnachricht spielt weiter,
+     Aufnahme/Vorschau werden nie angefasst. */
+  function liveSigOf(v) {
+    try { return JSON.stringify(v); }
+    catch (e) { return 'x' + Date.now(); }
+  }
+  function liveMinute() { return Math.floor(Date.now() / 60000); }
+  function liveRenderSkip(key, container, sig) {
+    if (!container || !container.childNodes.length) return false;
+    if (!container.dataset || container.dataset.liveRendered !== key)
+      return false;
+    var prev = state.liveSig[key];
+    return !!(prev && prev.sig === sig &&
+      prev.count === container.childNodes.length);
+  }
+  function liveRenderDone(key, container, sig) {
+    if (!container) return;
+    if (container.dataset) delete container.dataset.liveError;
+    state.liveSig[key] = { sig: sig, count: container.childNodes.length };
+    if (container.dataset) container.dataset.liveRendered = key;
+  }
+  function invalidateLiveSig(key) { delete state.liveSig[key]; }
+  /* 113/6743: Auch bei echter Aenderung Scroll-Position,
+     Fokus (gleicher Knopf) und Voice-Playback erhalten. */
+  function preserveListUi(container, fn) {
+    var y = window.scrollY || 0;
+    var visible = !!(container && container.getClientRects &&
+      container.getClientRects().length);
+    var ae = document.activeElement, focusKey = null, focusTag = null;
+    if (ae && container && container.contains(ae)) {
+      focusTag = ae.tagName;
+      focusKey = ae.getAttribute('aria-label') ||
+        (ae.textContent || '').trim().slice(0, 80) || null;
+    }
+    var playback = container ? captureVoicePlayback(container) : null;
+    var out = fn();
+    if (visible && (window.scrollY || 0) !== y) window.scrollTo(0, y);
+    if (focusKey && ae && !ae.isConnected) {
+      var nodes = container.querySelectorAll(
+        'button,a,input,select,[tabindex]');
+      for (var i = 0; i < nodes.length; i++) {
+        var key = nodes[i].getAttribute('aria-label') ||
+          (nodes[i].textContent || '').trim().slice(0, 80);
+        if (nodes[i].tagName === focusTag && key === focusKey) {
+          try { nodes[i].focus({ preventScroll: true }); }
+          catch (e) { nodes[i].focus(); }
+          break;
+        }
+      }
+    }
+    if (playback) restoreVoicePlayback(container, playback);
+    return out;
+  }
 
   /* ---------- kleine Helfer ---------- */
   function el(tag, cls, text) {
@@ -2142,6 +2204,15 @@
     state.roomsBadgeSum = Math.max(0, state.roomsBadgeSum + delta);
   }
   function renderRooms() {
+    var sig = liveSigOf([liveMinute(), state.filter, state.roomSort,
+      state.query, state.roomsLoaded, state.roomsError,
+      state.roomsHasMore, state.roomsBadgeUnknown, state.roomsBadgeSum,
+      state.rooms, blockedIdSet(), state.myId]);
+    if (liveRenderSkip('rooms', els.rooms, sig)) return;
+    preserveListUi(els.listView, renderRoomsNow);
+    liveRenderDone('rooms', els.rooms, sig);
+  }
+  function renderRoomsNow() {
     els.rooms.replaceChildren();
     renderFilters();
     var rooms = state.rooms.filter(function (r) {
@@ -2691,6 +2762,13 @@
             e.status !== 401) {
           renderRooms();
           syncVoiceUi();
+          /* 113/6747: Auto-Live baut Status/Retry nicht staendig
+             neu (Fokus auf Retry bliebe sonst weg). */
+          if (state.autoLiveQuiet &&
+              els.listStatus.querySelector('.flvc-list-retry')) {
+            badgeUnknown('rooms');
+            throw e;
+          }
           setStatus(els.listStatus,
             'Aktualisieren hat nicht geklappt: ' + e.message +
             ' Angezeigt wird der letzte bekannte Stand.', true);
@@ -2719,6 +2797,7 @@
         retry.type = 'button';
         retry.addEventListener('click', function () { loadRooms(retry); });
         box.appendChild(retry);
+        invalidateLiveSig('rooms'); /* 113/6744 */
         els.rooms.replaceChildren(box);
         throw e;
       });
@@ -5517,7 +5596,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-108',
+        app_version: '2027.01.01-109',
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6599,6 +6678,7 @@
     /* 99/5345: Echte Liste beim Aktualisieren nicht durch
        Lade-/Fehleransicht ersetzen. */
     if (!state.friends) {
+      invalidateLiveSig('friends'); /* 113/6744 */
       els.friendsBody.replaceChildren(loadingBox('Freunde werden geladen …'));
     }
     return Promise.all([
@@ -6814,6 +6894,14 @@
     });
   }
   function renderFriends() {
+    var sig = liveSigOf([liveMinute(), state.friendsFilter,
+      state.friends, state.followRequests, state.friendsErrors,
+      state.friendsCapped, blockedIdSet()]);
+    if (liveRenderSkip('friends', els.friendsBody, sig)) return;
+    preserveListUi(els.friendsView, renderFriendsNow);
+    liveRenderDone('friends', els.friendsBody, sig);
+  }
+  function renderFriendsNow() {
     var blocked = blockedIdSet();
     var body = els.friendsBody;
     body.replaceChildren();
@@ -8553,7 +8641,13 @@
     /* 99/5345: Echtes Postfach beim Aktualisieren behalten. */
     if (!state.inboxLoaded || !Array.isArray(state.inbox)) {
       state.inboxLoaded = false;
-      els.inboxBody.replaceChildren(loadingBox('Postfach wird geladen …'));
+      /* 113/6744: Gesperrte Ansicht nicht je Auto-Tick durch
+         Ladebox ersetzen (Fokus/Scroll-Abbruch). */
+      if (!(els.inboxBody.dataset &&
+          els.inboxBody.dataset.liveRendered === 'inboxLocked')) {
+        invalidateLiveSig('inbox');
+        els.inboxBody.replaceChildren(loadingBox('Postfach wird geladen …'));
+      }
     }
     syncInboxControls();
     /* Immer frisch pruefen: kein veralteter Profil-Stand (z. B. Dating
@@ -8637,6 +8731,10 @@
         state.inboxBadgeUnknown = true;
         updateInboxBadge();
         renderInbox();
+        /* 113/6747: Auto-Live wiederholt Fehler-Toast/-Kasten
+           nicht alle paar Sekunden; Badge ehrlich unbekannt,
+           letzter Stand bleibt, manuelles Laden zeigt Fehler. */
+        if (state.autoLiveQuiet) return;
         /* 105/5944: Fehler + Retry sichtbar ueber dem letzten
            Stand, nicht nur ein weggehender Toast. */
         els.inboxBody.prepend(errorBox(
@@ -8653,14 +8751,25 @@
         state.datingProfile = undefined;
         loadDatingProfile().then(function (p) {
           renderInboxLocked(p, e.message);
-        }).catch(function () {
-          els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
+          if (!(els.inboxBody.dataset &&
+              els.inboxBody.dataset.liveError === e.message)) {
+            invalidateLiveSig('inbox');
+            els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
+            if (els.inboxBody.dataset)
+              els.inboxBody.dataset.liveError = e.message;
+          }
         });
         return;
       }
       state.inboxBadgeUnknown = true; /* Badge nicht falsch exakt stehen lassen */
       updateInboxBadge();
-      els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
+      if (!(els.inboxBody.dataset &&
+          els.inboxBody.dataset.liveError === e.message)) {
+        invalidateLiveSig('inbox');
+        els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
+        if (els.inboxBody.dataset)
+          els.inboxBody.dataset.liveError = e.message;
+      }
     });
   }
   /* 112/6641: Eine Match-Zeile wie in der Chatliste - gleich
@@ -8718,39 +8827,80 @@
      Fehler = ehrlich mit Retry statt leerer Fake-Liste. */
   function loadDatingMatches(box) {
     var seq = ++state.datingMatchesSeq;
-    if (!datingActive(state.datingProfile)) { renderDating(); return; }
-    loadInbox().then(function () {
+    if (!datingActive(state.datingProfile)) {
+      renderDating(); return Promise.resolve();
+    }
+    return loadInbox().then(function () {
       if (seq !== state.datingMatchesSeq || !box.isConnected ||
           state.datingMode !== 'matches') return;
       if (!datingActive(state.datingProfile)) { renderDating(); return; }
-      box.replaceChildren();
       if (!state.inboxLoaded || !Array.isArray(state.inbox)) {
+        /* 113/6746: Auto-Live-Fehler ersetzt echte Match-Liste
+           nicht durch Fehlerkasten (letzter Stand bleibt). */
+        if (state.autoLiveQuiet && box.dataset &&
+            box.dataset.liveRendered === 'datingMatches') return;
+        var errSig = liveSigOf(['error']);
+        if (liveRenderSkip('datingMatches', box, errSig)) return;
+        box.replaceChildren();
         box.appendChild(errorBox(
           'Deine Matches konnten gerade nicht geladen werden. Bitte versuche es erneut.',
           function () { renderDating(); }));
+        liveRenderDone('datingMatches', box, errSig);
         return;
       }
-      if (state.inboxRawCapped) {
-        box.appendChild(el('p', 'flvc-note',
-          'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
-      }
       if (!state.inbox.length) {
+        var emptySig = liveSigOf(['empty', state.inboxRawCapped]);
+        if (liveRenderSkip('datingMatches', box, emptySig)) return;
+        box.replaceChildren();
         box.appendChild(emptyBox('💬',
           'Noch keine Matches. Sobald ihr euch gegenseitig liked, steht der Chat hier in der Liste – vorher kann dir niemand eine Sprachnachricht senden.',
           '💘 Entdecken', function () {
             state.datingMode = 'discover'; renderDating(); loadDatingCards();
           }));
+        liveRenderDone('datingMatches', box, emptySig);
         return;
       }
-      state.inbox.forEach(function (conv) {
-        box.appendChild(matchChatRow(conv, 'dating'));
+      /* 113/6746: unveraenderte Match-Liste nicht neu bauen. */
+      var sig = liveSigOf([liveMinute(), state.inbox,
+        state.inboxRawCapped]);
+      if (liveRenderSkip('datingMatches', box, sig)) return;
+      preserveListUi(els.datingView, function () {
+        box.replaceChildren();
+        if (state.inboxRawCapped) {
+          box.appendChild(el('p', 'flvc-note',
+            'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
+        }
+        state.inbox.forEach(function (conv) {
+          box.appendChild(matchChatRow(conv, 'dating'));
+        });
       });
+      liveRenderDone('datingMatches', box, sig);
     }).catch(function (e) {
       if (seq !== state.datingMatchesSeq || !box.isConnected) return;
+      if (state.autoLiveQuiet && box.dataset &&
+          box.dataset.liveRendered === 'datingMatches') return;
+      invalidateLiveSig('datingMatches');
       box.replaceChildren(errorBox(e && e.message, function () { renderDating(); }));
     });
   }
   function renderInboxLocked(p, gateMessage) {
+    /* 113/6744: unveraenderte gesperrte Ansicht (inkl.
+       Freunde-Chats darunter) nicht je Auto-Tick neu bauen. */
+    var sig = liveSigOf([liveMinute(),
+      !!(p && isTrue(p.profile_created)), datingActive(p),
+      !!(p && isTrue(p.dating_suspended)), gateMessage || '',
+      state.friendThreads, state.friendThreadsError,
+      state.friendBadgePlus, blockedIdSet()]);
+    if (liveRenderSkip('inboxLocked', els.inboxBody, sig)) {
+      syncInboxControls(); return;
+    }
+    invalidateLiveSig('inbox');
+    preserveListUi(els.inboxView, function () {
+      renderInboxLockedNow(p, gateMessage);
+    });
+    liveRenderDone('inboxLocked', els.inboxBody, sig);
+  }
+  function renderInboxLockedNow(p, gateMessage) {
     syncInboxControls();
     var body = els.inboxBody;
     body.replaceChildren();
@@ -8773,15 +8923,34 @@
     renderFriendThreads(body);
   }
   function renderInbox() {
+    var sig = liveSigOf([liveMinute(), state.inboxLoaded, state.inbox,
+      state.inboxRawCapped, state.friendThreads,
+      state.friendThreadsError, state.friendBadgePlus,
+      els.inboxSearch ? els.inboxSearch.value : '',
+      !!(els.inboxUnreadOnly && els.inboxUnreadOnly.checked),
+      datingActive(state.datingProfile),
+      !!(state.datingProfile &&
+        isTrue(state.datingProfile.profile_created)),
+      blockedIdSet()]);
+    if (liveRenderSkip('inbox', els.inboxBody, sig)) {
+      syncInboxControls(); return;
+    }
+    preserveListUi(els.inboxView, renderInboxNow);
+    if (!(els.inboxBody.dataset &&
+        els.inboxBody.dataset.liveRendered === 'inboxLocked'))
+      liveRenderDone('inbox', els.inboxBody, sig);
+  }
+  function renderInboxNow() {
+    if (!state.inboxLoaded && state.datingProfile !== undefined &&
+        !datingActive(state.datingProfile)) {
+      renderInboxLocked(state.datingProfile); /* 113/6744 */
+      return;
+    }
     syncInboxControls();
     var body = els.inboxBody;
     body.replaceChildren();
     if (!state.inboxLoaded) {
-      if (state.datingProfile !== undefined && !datingActive(state.datingProfile)) {
-        renderInboxLocked(state.datingProfile);
-      } else {
-        body.appendChild(loadingBox('Postfach wird geladen …'));
-      }
+      body.appendChild(loadingBox('Postfach wird geladen …'));
       return;
     }
     renderFriendThreads(body);
@@ -8853,6 +9022,15 @@
     gift: '🎁', repost: '🔁'
   };
   function renderActivityFilters() {
+    /* 113/6745: Filter-Chips nicht bei jedem Auto-Live ersetzen
+       (Fokus auf dem Chip bliebe sonst weg). */
+    var sig = liveSigOf([state.activityFilter]);
+    if (liveRenderSkip('activityFilters', els.activityFilters, sig))
+      return;
+    renderActivityFiltersNow();
+    liveRenderDone('activityFilters', els.activityFilters, sig);
+  }
+  function renderActivityFiltersNow() {
     els.activityFilters.replaceChildren();
     ACTIVITY_FILTERS.forEach(function (f) {
       var b = el('button', 'flvc-filter' +
@@ -8983,6 +9161,7 @@
     renderActivityFilters();
     /* 99/5345: Echte Liste gleichen Filters behalten. */
     if (!(state.activity && state.activity.filter === filterAtStart)) {
+      invalidateLiveSig('activity'); /* 113/6744 */
       els.activityBody.replaceChildren(loadingBox('Aktivitäten werden geladen …'));
     }
     return apiGetShared('/me/activity?type=' + encodeURIComponent(state.activityFilter))
@@ -9055,6 +9234,7 @@
         if (state.activity && state.activity.filter === filterAtStart &&
             state.activity.items.length) {
           renderActivity();
+          if (state.autoLiveQuiet) return; /* 113/6747 */
           /* 105/5944: Retry sichtbar, alter Stand bleibt. */
           els.activityBody.prepend(errorBox(
             'Aktualisieren hat nicht geklappt: ' + e.message +
@@ -9063,10 +9243,25 @@
             ' Angezeigt wird der letzte bekannte Stand.');
           return;
         }
-        els.activityBody.replaceChildren(errorBox(e.message, loadActivity));
+        if (!(els.activityBody.dataset &&
+            els.activityBody.dataset.liveError === e.message)) {
+          invalidateLiveSig('activity');
+          els.activityBody.replaceChildren(errorBox(e.message, loadActivity));
+          if (els.activityBody.dataset)
+            els.activityBody.dataset.liveError = e.message;
+        }
       });
   }
   function renderActivity() {
+    var sig = liveSigOf([liveMinute(), state.activity,
+      state.activityFilter, state.activityBadgePlus, blockedIdSet()]);
+    if (liveRenderSkip('activity', els.activityBody, sig)) {
+      renderActivityFilters(); return;
+    }
+    preserveListUi(els.inboxView, renderActivityNow);
+    liveRenderDone('activity', els.activityBody, sig);
+  }
+  function renderActivityNow() {
     renderActivityFilters();
     var body = els.activityBody;
     body.replaceChildren();
@@ -11504,6 +11699,95 @@
       });
     });
   }
+
+  /* ================= Auto-Live (113/6748-6750) =================
+     Neue Nachrichten/Zaehler quasi live ohne manuelles
+     Aktualisieren: sichtbare Liste alle 4 s, Bereichs-Badges
+     (Freunde-Anfragen, Match-/Freunde-Voice, Aktivitaeten,
+     Dating-Stand) alle 8 s, sofort bei Sichtbar/Online/Fokus.
+     Offene Chats pollen schon selbst (Raum 3 s, Match/Freund
+     4 s, Anruf-Signale 4 s). Schutz: nur sichtbar, Backoff bei
+     429/503, kein Ueberlappen, bei Aufnahme/Pending/Vorschau/
+     Anruf/offenem Sheet/aktivem Scrollen nur Badges (Liste
+     danach), Dating-Entdecken-Karten/Swipe nie auto ersetzt,
+     Raumliste mit >100 geladenen Raeumen nicht auf Seite 1
+     zurueckgesetzt. Einladen-Kasten liegt ausserhalb der
+     Freunde-Liste und wird nie wieder aufgeklappt. */
+  var autoLiveLastScrollAt = 0;
+  window.addEventListener('scroll', function () {
+    autoLiveLastScrollAt = Date.now();
+  }, { passive: true });
+  function autoLiveTick(force) {
+    if (state.autoLiveBusy || state.sessionLost) return;
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() < state.pollBackoffUntil) return;
+    if (force && Date.now() - state.autoLiveLastAt < 1500) return;
+    state.autoLiveLastAt = Date.now();
+    state.autoLiveTick++;
+    var badgesDue = !!force || state.autoLiveTick % 2 === 0;
+    var busyUi = !!(state.voiceRecorder || state.voicePending ||
+      state.voicePreviewData || state.busy['voice-send'] ||
+      state.matchCall || state.pendingCallOffer || state.openSheet);
+    var scrolling = Date.now() - autoLiveLastScrollAt < 900;
+    var jobs = [];
+    state.autoLiveBusy = true;
+    state.autoLiveQuiet = true;
+    try {
+      if (!busyUi && !scrolling) {
+        if (state.tab === 'rooms' && els.listView &&
+            !els.listView.hidden && state.roomsOffset <= 100) {
+          jobs.push(loadRooms());
+        } else if (state.tab === 'friends' && els.friendsView &&
+            !els.friendsView.hidden) {
+          jobs.push(loadFriends());
+        } else if (state.tab === 'inbox' && els.inboxView &&
+            !els.inboxView.hidden) {
+          jobs.push(loadInbox());
+          jobs.push(loadActivity());
+        } else if (state.tab === 'dating' && els.datingView &&
+            !els.datingView.hidden) {
+          if (state.datingMode === 'matches') {
+            var matchBox = $('flvc-dating-matches');
+            if (matchBox) jobs.push(loadDatingMatches(matchBox));
+          }
+          /* Dating-Stand (anderes Geraet: pausiert/aktiviert)
+             live nachziehen, Karten nur bei echtem Wechsel. */
+          jobs.push(loadDatingProfile().then(function (prof) {
+            var key = liveSigOf([!!(prof &&
+              isTrue(prof.profile_created)), datingActive(prof),
+              !!(prof && isTrue(prof.dating_suspended))]);
+            var changed = state.autoDatingKey != null &&
+              key !== state.autoDatingKey;
+            state.autoDatingKey = key;
+            if (changed && state.tab === 'dating' &&
+                els.datingView && !els.datingView.hidden &&
+                !state.openSheet && !busyUi) {
+              renderDating();
+              if (datingActive(prof) &&
+                  state.datingMode !== 'matches') loadDatingCards();
+            }
+          }).catch(function () {}));
+        }
+      }
+      if (badgesDue) jobs.push(loadBadges());
+    } catch (e) { /* naechster Tick versucht es erneut */ }
+    Promise.all(jobs.map(function (job) {
+      return Promise.resolve(job).catch(function () {});
+    })).then(function () {
+      state.autoLiveBusy = false;
+      state.autoLiveQuiet = false;
+    });
+  }
+  setInterval(function () { autoLiveTick(false); }, 4000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') autoLiveTick(true);
+  });
+  window.addEventListener('online', function () {
+    autoLiveTick(true);
+  });
+  window.addEventListener('focus', function () {
+    autoLiveTick(true);
+  });
 
   /* ================= Start ================= */
   setView('rooms');
