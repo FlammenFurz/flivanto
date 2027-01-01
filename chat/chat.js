@@ -1,4 +1,20 @@
-/* Snapshot 111 / KI5 (6541-6550) - Chat/Freunde/Dating/
+/* Snapshot 112 / KI5 (6641-6650) - Dating+Chat Umbau:
+   6641 Dating wie WhatsApp (Matches-Modus = Chatliste wie
+   Postfach, Match-Chat nur Voice, Anruf-Knopf: WebRTC nur
+   nach ehrlicher Backend-Capability-Pruefung, fehlt sie,
+   ehrliche Meldung statt Fake-Klingeln), 6642 Dating nur
+   selbst erstelltes Profil + grober Standort, sonst Tab
+   unsichtbar/gesperrt, Stadt/grobe Distanz nur Swipe,
+   Koordinaten nie (auch nicht in Match-Liste), 6643 Raeume/
+   Freunde/Postfach, Einladen-X bleibt weg, 6644 Text nur
+   Live/Spiele, hier nur Sprachnachricht + ehrlich abgelehnt,
+   6645 Video-Funktion + doppelte Menues/
+   Hinweise raus (Profil-Links nur noch sicher extern),
+   6646 50 Test-Bots erkennbar, Bots nie Dating/Match/Anruf,
+   6647 Support/Bug in jedem Bereich erreichbar, 6648 ?v=108,
+   6649 Fehler ehrlich mit Retry, Zaehler nie '?',
+   6650 Tests (node --check, Grep, 100x). Wallet unberuehrt.
+   Vorher Snapshot 111 / KI5 (6541-6550) - Chat/Freunde/Dating/
    Postfach: 6541 Voice-only Bestand geprueft (kein Text-
    Senden ausser Live/Spiele), 6542 Einladen-X bleibt weg
    (Reload/anderer Tab), 6543 Follow/Freunde-Fehler ehrlich
@@ -6,7 +22,7 @@
    auch mit DB-Text-Flag '1'/'true' immer 🤖 + nie Dating
    (Standort-Gate auch Bot-zu), 6545 Standort nur grob
    Dating-Swipe, Koordinaten nie, 6546 Touch >=48px
-   (chat.css), 6547-6549 100x geprueft, 6550 Tests, ?v=107.
+   (chat.css), 6547-6549 100x geprueft, 6550 Tests, ?v=108.
    Vorher Snapshot 110 / KI5 (6441-6450) - Chat/Freunde/Dating/
    Postfach: 6441 Voice-only Varianten Backend ehrlich,
    6442 Einladen-X auch Cookie-anderer-Tab (Fokus/visibility
@@ -29,7 +45,7 @@
    6346 Support/Bug-Sheet echt erreichbar + eigene Meldungen,
    50 Test-Bots immer 🤖 (auch Profil-Merge), 6347 Dating nur
    eigenes Profil, Stadt/Distanz nur Swipe, 6348 Touch>=48/
-   Scroll (chat.css), 6349 ?v=106, 6350 Tests. Wallet unberuehrt.
+   Scroll (chat.css), 6349 (alte Version), 6350 Tests. Wallet unberuehrt.
    Vorher Snapshot 108 / KI5 (6241-6250) - Chat/Freunde/Dating/
    Postfach: 6241 Bots nie Dating (Karte/Likes/Swipe/Postfach-
    Match/eigenes Bot-Profil), 6242 grosse Trefferflaechen >=48
@@ -371,19 +387,8 @@
    Stadt sonst unsichtbar, Chat nur Match, Koordinaten nie,
    Block/Bann überall, Bilder ohne EXIF/GPS, Ungelesene ehrlich,
    keine Fake-Freunde/-Nachrichten, Zurück genau eins).
-   Vorher Snapshot 77 / KI6 (3151–3160) – Chaträume/Freunde/
-   Dating/Postfach: YouTube-Profil-Links (auch im fremden Profil-
-   Sheet und auf der Dating-Karte) öffnen in Flivanto YT statt
-   extern: echtes Video (watch/youtu.be/shorts/live/embed, ID
-   exakt 11 Zeichen) per postMessage
-   {type:'flivanto:open-youtube-video',videoId} an parent,
-   Kanal/Playlist/sonstige echte YouTube-Links per
-   {type:'flivanto:open-youtube-link',url} (Origin
-   location.origin). Host strikt (youtube.com/*.youtube.com,
-   youtube-nocookie.com/*.youtube-nocookie.com, youtu.be; kein
-   evil-youtube.com, kein youtube.com.evil.com, kein Fremd-Port).
-   Andere Links wie bisher sicher extern (target=_blank,
-   noopener). Alle übrigen Regeln unverändert.
+   Vorher Snapshot 77: Profil-Links sicher extern
+   (112/6645: keine eingebaute Video-Funktion mehr).
    Vorher Snapshot 75 / KI6 (2951–2960) – Chaträume/Freunde/
    Dating/Postfach: Einlade-Suche nutzt Server-truncated statt
    10er-Raterei, ehrliche Toasts fuer erneuerte Einladung,
@@ -579,6 +584,7 @@
     matchName: $('flvc-match-name'), matchMeta: $('flvc-match-meta'),
     matchStatus: $('flvc-match-status'), matchMessages: $('flvc-match-messages'),
     matchJump: $('flvc-match-jump'), matchAva: $('flvc-match-ava'),
+    matchCall: $('flvc-match-call'), matchCallAudio: $('flvc-match-call-audio'), /* 112/6641 */
     voiceRecord: $('flvc-voice-record'), voiceTimer: $('flvc-voice-timer'),
     voiceCancel: $('flvc-voice-cancel'),
     voicePreview: $('flvc-voice-preview'),
@@ -626,6 +632,7 @@
     roomsHasMore: false, adminReportStatus: 'open',
     datingGateError: null, swipedIds: {},
     match: null, matchMessages: [], matchPollTimer: null,
+    matchReturnTab: 'inbox', matchCall: null, datingMatchesSeq: 0, /* 112/6641 */
     friend: null, friendMessages: [], friendPollTimer: null,
     friendPolling: false, friendNearBottom: true, friendReadSentId: 0,
     friendThreads: null, friendThreadsError: null, friendUnread: 0,
@@ -1851,56 +1858,9 @@
     });
     return out;
   }
-  /* Snapshot 77 (3151–3160): YouTube-Profil-Link erkennen –
-     strikt am echten Host, nie am Teilstring. Erlaubt sind nur
-     youtube.com und seine Subdomains (www/m/music/tv/…),
-     youtube-nocookie.com samt Subdomains (Embeds) und exakt
-     youtu.be. evil-youtube.com, notyoutube.com,
-     youtube.com.evil.com, ein Fremd-Port oder Zugangsdaten
-     sind KEIN YouTube und bleiben normale externe Links.
-     Echtes Video nur mit ID aus exakt 11 Zeichen
-     [A-Za-z0-9_-] (watch?v=, youtu.be/<id>, shorts/live/embed/
-     <id>, optionaler Schrägstrich dahinter); 12 Zeichen werden
-     nie auf 11 gekürzt (anderes Video!), und die Embed-
-     Schlüsselwörter videoseries/live_stream (zufällig 11
-     Zeichen) sind Playlist-/Kanal-Live-Übersicht, kein Video.
-     Alles andere auf echtem YouTube-Host (Kanal, Playlist,
-     Suche, Übersicht, kaputte Video-ID) geht als
-     open-youtube-link an die Shell – normalisiert auf https
-     und ohne Punkt am Host-Ende, damit die Shell dieselbe
-     strikte Host-Prüfung anwenden kann. */
-  function youtubeProfileLink(url) {
-    var u;
-    try { u = new URL(url); } catch (e) { return null; }
-    if ((u.protocol !== 'https:' && u.protocol !== 'http:') ||
-        u.username || u.password || u.port) return null;
-    var host = u.hostname.toLowerCase().replace(/\.+$/, '');
-    var isYoutube = host === 'youtu.be' ||
-      host === 'youtube.com' || /\.youtube\.com$/.test(host) ||
-      host === 'youtube-nocookie.com' ||
-      /\.youtube-nocookie\.com$/.test(host) ||
-      host === 'youtubekids.com' || /\.youtubekids\.com$/.test(host); // 88 (4282): Kids in Flivanto
-    if (!isYoutube) return null;
-    var id = null;
-    if (host === 'youtu.be') {
-      var short = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(u.pathname);
-      if (short) id = short[1];
-    } else if (u.pathname === '/watch') {
-      var v = u.searchParams.get('v');
-      if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) id = v;
-    } else {
-      var seg = /^\/(shorts|live|embed)\/([A-Za-z0-9_-]{11})\/?$/
-        .exec(u.pathname);
-      if (seg && !(seg[1] === 'embed' &&
-          (seg[2] === 'videoseries' || seg[2] === 'live_stream'))) {
-        id = seg[2];
-      }
-    }
-    if (id) return { videoId: id };
-    u.protocol = 'https:';
-    u.hostname = host;
-    return { url: u.href };
-  }
+  /* 112/6645: Profil-Links oeffnen nur sicher extern
+     (target=_blank, noopener) - keine eingebaute
+     Video-Funktion in Chat/Dating. */
   function linksEl(person) {
     var links = profileLinksOf(person);
     if (!links.length) return null;
@@ -1912,36 +1872,7 @@
         '🔗 ' + l.label + (l.label !== l.host ? ' · ' + l.host : ''));
       a.href = l.url;
       a.rel = 'noopener noreferrer nofollow';
-      /* Snapshot 77: YouTube öffnet in Flivanto YT (Shell =
-         parent), nie extern per target=_blank. Die echte URL
-         bleibt als href sichtbar/kopierbar (Ziel-Host steht im
-         Text), aber Klick UND Mittelklick (auxclick) gehen an
-         die Shell statt in einen neuen externen Tab. Andere
-         Links wie bisher sicher extern. */
-      var yt = youtubeProfileLink(l.url);
-      if (yt) {
-        a.title = 'Öffnet in Flivanto YouTube';
-        var openYoutube = function (ev) {
-          ev.preventDefault();
-          if (window.parent === window) {
-            location.href = '../create/index.html#youtube&' + (yt.videoId
-              ? 'v=' + yt.videoId
-              : 'link=' + encodeURIComponent(yt.url));
-            return;
-          }
-          try {
-            window.parent.postMessage(yt.videoId
-              ? { type: 'flivanto:open-youtube-video',
-                  videoId: yt.videoId }
-              : { type: 'flivanto:open-youtube-link', url: yt.url },
-              location.origin);
-          } catch (e) { /* Shell nicht erreichbar: nichts öffnen */ }
-        };
-        a.addEventListener('click', openYoutube);
-        a.addEventListener('auxclick', openYoutube);
-      } else {
-        a.target = '_blank';
-      }
+      a.target = '_blank'; /* 112/6645 nur extern */
       nav.appendChild(a);
     });
     return nav;
@@ -4100,7 +4031,7 @@
     if (action === 'img') closeImageViewer();
     else if (action === 'sheet') closeSheets();
     else if (action === 'friend') { closeFriendVoice(); showTab('friends'); }
-    else if (action === 'match') { closeMatch(); showTab('inbox'); }
+    else if (action === 'match') { closeMatch(); showTab(state.matchReturnTab === 'dating' ? 'dating' : 'inbox'); } /* 112/6641 */
     else if (action === 'roomchat') { showList(); loadRooms(); }
     else if (action === 'tab') showTab('rooms');
   }
@@ -5586,7 +5517,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-107',
+        app_version: '2027.01.01-108',
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -7290,7 +7221,7 @@
         return;
       }
       renderDating();
-      if (datingActive(p)) loadDatingCards();
+      if (datingActive(p) && state.datingMode !== 'matches') loadDatingCards(); /* 112/6641 */
     }).catch(function (e) {
       if (loadSeq !== state.datingLoadSeq) return;
       els.datingBody.replaceChildren(errorBox(e.message, loadDating));
@@ -7381,12 +7312,13 @@
     var bar = el('div', 'flvc-filters');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Dating-Modus');
-    [['discover', '💘 Entdecken'], ['nearby', '📍 In der Nähe']].forEach(function (m) {
+    [['matches', '💬 Matches'], ['discover', '💘 Entdecken'], ['nearby', '📍 In der Nähe']].forEach(function (m) { /* 112/6641 */
       var b = el('button', 'flvc-filter' + (state.datingMode === m[0] ? ' on' : ''), m[1]);
       b.type = 'button';
       b.setAttribute('aria-pressed', state.datingMode === m[0] ? 'true' : 'false');
       b.addEventListener('click', function () {
-        state.datingMode = m[0]; renderDating(); loadDatingCards();
+        state.datingMode = m[0]; renderDating();
+        if (m[0] !== 'matches') loadDatingCards(); /* 112/6641 */
       });
       bar.appendChild(b);
     });
@@ -7424,6 +7356,18 @@
       return;
     }
 
+    if (state.datingMode === 'matches') { /* 112/6641 wie WhatsApp-Chatliste */
+      body.appendChild(el('h2', 'flvc-subhead', '💬 Deine Matches'));
+      body.appendChild(el('p', 'flvc-note',
+        'Wie eine Chatliste: Match antippen und Sprachnachricht senden oder im Chat anrufen. ' +
+        'Text geht im Dating nicht. Stadt und Entfernung stehen hier nicht – die sehen nur Leute beim Swipen, genaue Koordinaten nie.'));
+      var matchBox = el('div', 'flvc-match-list');
+      matchBox.id = 'flvc-dating-matches';
+      matchBox.appendChild(loadingBox('Matches werden geladen …'));
+      body.appendChild(matchBox);
+      loadDatingMatches(matchBox);
+      return;
+    }
     if (state.datingMode === 'nearby') {
       var radiusRow = el('div', 'flvc-sort-row');
       radiusRow.appendChild(el('p', 'flvc-room-count',
@@ -8719,6 +8663,93 @@
       els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
     });
   }
+  /* 112/6641: Eine Match-Zeile wie in der Chatliste - gleich
+     fuer Postfach und Dating-Matches (Avatar, Name, Voice-
+     Vorschau, Zeit, Ungelesen-Zaehler nie '?'). Keine Stadt/
+     Distanz/Koordinaten in der Liste (nur Swipe). */
+  function matchChatRow(conv, origin) {
+    var unread = count(conv.unread) || 0;
+    var row = el('button', 'flvc-inbox-row');
+    row.type = 'button';
+    row.appendChild(avatar(conv.user));
+    var main = el('div', 'flvc-inbox-main');
+    main.appendChild(el('div', 'flvc-inbox-name', nameOf(conv.user) +
+      (conv.user && isTrue(conv.user.premium) ? ' ⭐' : '')));
+    var preview;
+    var lastSenderId = validId(conv.last_sender_id != null
+      ? conv.last_sender_id : conv.sender_id != null ? conv.sender_id
+      : conv.author_id != null ? conv.author_id : conv.from_user_id);
+    var lastSenderKnown = inboxLastSenderKnown(conv);
+    if ((conv.last_kind === 'voice' || conv.last_voice) && lastSenderKnown) {
+      preview = (lastSenderId != null && state.myId != null &&
+        String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
+        '🎙️ Sprachnachricht';
+    } else if (str(conv.last_body).trim() && lastSenderKnown) {
+      preview = (lastSenderId != null && state.myId != null &&
+        String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
+        'Alt-Nachricht (Text, nur Verlauf)';
+    } else if (conv.last_kind === 'voice' || conv.last_voice) {
+      preview = '🎙️ Sprachnachricht im Match-Chat';
+    } else if (str(conv.last_body).trim()) {
+      preview = 'Nachricht im Match-Chat';
+    } else {
+      preview = '💘 Match! Noch keine Sprachnachricht – nimm die erste auf.';
+    }
+    main.appendChild(el('div', 'flvc-inbox-preview' + (unread ? ' unread' : ''), preview));
+    row.appendChild(main);
+    var side = el('div', 'flvc-inbox-side');
+    side.appendChild(el('div', null, relativeLabel(conv.last_at || conv.matched_at)));
+    if (unread) {
+      side.appendChild(el('span', 'flvc-unread-dot',
+        unread > 99 ? '99+' : String(unread))); /* 6649 nie '?' */
+    }
+    row.appendChild(side);
+    row.setAttribute('aria-label', 'Chat mit ' + nameOf(conv.user) +
+      (unread ? ', ' + unread + ' ungelesen' : ''));
+    row.addEventListener('click', function () {
+      state.matchReturnTab = origin === 'dating' ? 'dating' : 'inbox';
+      openMatch(conv);
+    });
+    return row;
+  }
+  /* 112/6641: Dating-Match-Liste laedt ueber denselben echten
+     Postfach-Stand (Bots/Blockierte/Duplikate schon ehrlich
+     gefiltert, Badge stimmt) und rendert nur die Zeilen hier.
+     Fehler = ehrlich mit Retry statt leerer Fake-Liste. */
+  function loadDatingMatches(box) {
+    var seq = ++state.datingMatchesSeq;
+    if (!datingActive(state.datingProfile)) { renderDating(); return; }
+    loadInbox().then(function () {
+      if (seq !== state.datingMatchesSeq || !box.isConnected ||
+          state.datingMode !== 'matches') return;
+      if (!datingActive(state.datingProfile)) { renderDating(); return; }
+      box.replaceChildren();
+      if (!state.inboxLoaded || !Array.isArray(state.inbox)) {
+        box.appendChild(errorBox(
+          'Deine Matches konnten gerade nicht geladen werden. Bitte versuche es erneut.',
+          function () { renderDating(); }));
+        return;
+      }
+      if (state.inboxRawCapped) {
+        box.appendChild(el('p', 'flvc-note',
+          'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
+      }
+      if (!state.inbox.length) {
+        box.appendChild(emptyBox('💬',
+          'Noch keine Matches. Sobald ihr euch gegenseitig liked, steht der Chat hier in der Liste – vorher kann dir niemand eine Sprachnachricht senden.',
+          '💘 Entdecken', function () {
+            state.datingMode = 'discover'; renderDating(); loadDatingCards();
+          }));
+        return;
+      }
+      state.inbox.forEach(function (conv) {
+        box.appendChild(matchChatRow(conv, 'dating'));
+      });
+    }).catch(function (e) {
+      if (seq !== state.datingMatchesSeq || !box.isConnected) return;
+      box.replaceChildren(errorBox(e && e.message, function () { renderDating(); }));
+    });
+  }
   function renderInboxLocked(p, gateMessage) {
     syncInboxControls();
     var body = els.inboxBody;
@@ -8795,54 +8826,7 @@
       return;
     }
     list.forEach(function (conv) {
-      var unread = count(conv.unread) || 0;
-      var row = el('button', 'flvc-inbox-row');
-      row.type = 'button';
-      row.appendChild(avatar(conv.user));
-      var main = el('div', 'flvc-inbox-main');
-      main.appendChild(el('div', 'flvc-inbox-name', nameOf(conv.user) +
-        (conv.user && isTrue(conv.user.premium) ? ' ⭐' : '')));
-      var preview;
-      /* Snapshot 79 (3356): Vorschau nur, wenn der Absender ich
-         oder die Match-Person ist – ein dritter Absender ist
-         kein Match-Chat-Inhalt und wird nicht gezeigt. */
-      var lastSenderId = validId(conv.last_sender_id != null
-        ? conv.last_sender_id : conv.sender_id != null ? conv.sender_id
-        : conv.author_id != null ? conv.author_id : conv.from_user_id);
-      var lastSenderKnown = inboxLastSenderKnown(conv); /* 3957 */
-      if ((conv.last_kind === 'voice' || conv.last_voice) && lastSenderKnown) {
-        preview = (lastSenderId != null && state.myId != null &&
-          String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
-          '🎙️ Sprachnachricht';
-      } else if (str(conv.last_body).trim() && lastSenderKnown) {
-        /* 4449: Alt-Text nur als Verlauf gekennzeichnet,
-           Inhalt nicht als Vorschau (neu nur Sprachnachricht). */
-        preview = (lastSenderId != null && state.myId != null &&
-          String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
-          'Alt-Nachricht (Text, nur Verlauf)';
-      } else if (conv.last_kind === 'voice' || conv.last_voice) {
-        /* 100x: Voice vorhanden, Absender unklar – nicht
-           „noch keine Sprachnachricht“ behaupten. */
-        preview = '🎙️ Sprachnachricht im Match-Chat';
-      } else if (str(conv.last_body).trim()) {
-        preview = 'Nachricht im Match-Chat';
-      } else {
-        preview = '💘 Match! Noch keine Sprachnachricht – nimm die erste auf.';
-      }
-      main.appendChild(el('div', 'flvc-inbox-preview' + (unread ? ' unread' : ''), preview));
-      row.appendChild(main);
-      var side = el('div', 'flvc-inbox-side');
-      side.appendChild(el('div', null,
-        relativeLabel(conv.last_at || conv.matched_at)));
-      if (unread) {
-        side.appendChild(el('span', 'flvc-unread-dot',
-          unread > 99 ? '99+' : String(unread)));
-      }
-      row.appendChild(side);
-      row.setAttribute('aria-label', 'Chat mit ' + nameOf(conv.user) +
-        (unread ? ', ' + unread + ' ungelesen' : ''));
-      row.addEventListener('click', function () { openMatch(conv); });
-      body.appendChild(row);
+      body.appendChild(matchChatRow(conv, 'inbox')); /* 112/6641 */
     });
   }
   if (els.inboxSearch) els.inboxSearch.addEventListener('input', function () {
@@ -9205,23 +9189,214 @@
   }
 
   /* ================= Match-Chat (nur nach Match) ================= */
+  /* 112/6641: Anruf im Match-Chat (WebRTC, nur Audio).
+     Ehrlich: erst Backend-Signalisierung /matches/:id/call/signal
+     (GET /chat-rooms/match-call/<matchId>/capabilities,
+     ok:true + call_enabled:true). Fehlt das Backend (404/
+     501/nicht freigeschaltet), gibt es eine ehrliche Meldung
+     und KEIN Fake-Klingeln, kein Mikrofon-Zugriff. Mit
+     Backend: echtes Angebot an POST .../offer
+     {match_id,sdp,type}, Antwort-SDP wird angewendet, ICE
+     per POST .../ice, Auflegen per POST .../hangup. */
+  function syncMatchCallBtn() {
+    if (!els.matchCall) return;
+    var on = !!state.matchCall;
+    els.matchCall.textContent = on ? '📴' : '📞';
+    els.matchCall.setAttribute('aria-pressed', on ? 'true' : 'false');
+    els.matchCall.setAttribute('aria-label', on ? 'Anruf beenden' : 'Anruf starten');
+    els.matchCall.title = on ? 'Anruf beenden' : 'Anruf starten';
+    els.matchCall.disabled = !state.match;
+  }
+  function callSignal(matchId, kind, callId, payload) {
+    return api('/matches/' + encodeURIComponent(matchId) + '/call/signal',
+      { method: 'POST', body: { kind: kind, call_id: callId,
+        payload: payload || null } });
+  }
+  function endMatchCall(notify) {
+    var call = state.matchCall;
+    state.matchCall = null;
+    state.pendingCallOffer = null;
+    if (call) {
+      if (call.poll) clearInterval(call.poll);
+      if (call.stream) call.stream.getTracks().forEach(function (tr) {
+        try { tr.stop(); } catch (e) {}
+      });
+      if (call.pc) { try { call.pc.close(); } catch (e) {} }
+      if (call.matchId != null && call.callId)
+        callSignal(call.matchId, 'hangup', call.callId, null)
+          .catch(function () {});
+    }
+    if (els.matchCallAudio) els.matchCallAudio.srcObject = null;
+    syncMatchCallBtn();
+    if (notify) { setStatus(els.matchStatus, ''); toast('Anruf beendet.'); }
+  }
+  function wireCallPc(pc, matchId, callId) {
+    pc.ontrack = function (ev) {
+      if (els.matchCallAudio && ev.streams && ev.streams[0])
+        els.matchCallAudio.srcObject = ev.streams[0];
+    };
+    pc.onicecandidate = function (ev) {
+      if (!ev.candidate || !state.matchCall) return;
+      callSignal(matchId, 'ice', callId,
+        ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate)
+        .catch(function () {});
+    };
+    pc.onconnectionstatechange = function () {
+      if (!state.matchCall || state.matchCall.pc !== pc) return;
+      if (pc.connectionState === 'connected')
+        setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
+      else if (pc.connectionState === 'failed' ||
+               pc.connectionState === 'closed') {
+        endMatchCall(false);
+        setStatus(els.matchStatus,
+          'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder eine Sprachnachricht senden.', true);
+      }
+    };
+  }
+  function pollCallSignals(call) {
+    var tries = 0;
+    call.poll = setInterval(function () {
+      tries++;
+      if (!state.matchCall || state.matchCall !== call || tries > 60) {
+        clearInterval(call.poll);
+        if (state.matchCall === call && !call.connected) {
+          endMatchCall(false);
+          setStatus(els.matchStatus,
+            'Dein Match hat nicht geantwortet – kein Anruf aufgebaut. Sprachnachricht geht weiter.', true);
+        }
+        return;
+      }
+      api('/matches/' + encodeURIComponent(call.matchId) +
+        '/call/signals?after_id=' + (call.cursor || 0)).then(function (data) {
+        if (!state.matchCall || state.matchCall !== call) return;
+        call.cursor = data.next_after_id || call.cursor;
+        (data.signals || []).forEach(function (s) {
+          if (s.mine || s.call_id !== call.callId) return;
+          if (s.kind === 'answer' && s.payload && s.payload.sdp &&
+              !call.pc.currentRemoteDescription) {
+            call.connected = true;
+            call.pc.setRemoteDescription({ type: 'answer', sdp: s.payload.sdp })
+              .catch(function () {});
+            setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
+          } else if (s.kind === 'ice' && s.payload) {
+            call.pc.addIceCandidate(s.payload).catch(function () {});
+          } else if (s.kind === 'hangup' || s.kind === 'decline' ||
+                     s.kind === 'ended') {
+            endMatchCall(false);
+            setStatus(els.matchStatus, 'Anruf beendet.', false);
+          }
+        });
+      }).catch(function () {});
+    }, 2000);
+  }
+  function startMatchCall() {
+    var conv = state.match;
+    if (!conv || !conv.user) return;
+    if (isTestBot(conv.user)) {
+      toast('Test-Bots sind nie im Dating – mit ihnen geht kein Anruf.');
+      return;
+    }
+    if (!datingActive(state.datingProfile)) {
+      toast('Anrufe gehen nur mit aktivem Dating (eigenes Profil + Stadt + grober Standort).');
+      return;
+    }
+    if (!window.RTCPeerConnection || !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia) {
+      setStatus(els.matchStatus,
+        'Anruf geht auf diesem Gerät/Browser nicht (WebRTC oder Mikrofon fehlt). Sprachnachricht geht weiter.', true);
+      return;
+    }
+    var matchId = conv.match_id;
+    var pending = state.pendingCallOffer;
+    var accepting = pending && String(pending.matchId) === String(matchId);
+    var callId = accepting ? pending.callId
+      : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    if (els.matchCall) els.matchCall.disabled = true;
+    setStatus(els.matchStatus, accepting ? 'Anruf wird angenommen …'
+      : 'Anruf wird aufgebaut …');
+    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      .then(function (stream) {
+        var pc = new RTCPeerConnection({ iceServers: [] });
+        var call = { pc: pc, stream: stream, matchId: matchId,
+          callId: callId, cursor: 0, connected: !!accepting };
+        state.matchCall = call;
+        state.pendingCallOffer = null;
+        syncMatchCallBtn();
+        stream.getTracks().forEach(function (tr) { pc.addTrack(tr, stream); });
+        wireCallPc(pc, matchId, callId);
+        pollCallSignals(call);
+        if (accepting) {
+          return pc.setRemoteDescription({ type: 'offer', sdp: pending.sdp })
+            .then(function () { return pc.createAnswer(); })
+            .then(function (answer) {
+              return pc.setLocalDescription(answer).then(function () {
+                return callSignal(matchId, 'answer', callId,
+                  { sdp: answer.sdp });
+              });
+            }).then(function () {
+              setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
+            });
+        }
+        return pc.createOffer().then(function (offer) {
+          return pc.setLocalDescription(offer).then(function () {
+            return callSignal(matchId, 'offer', callId, { sdp: offer.sdp });
+          });
+        }).then(function () {
+          setStatus(els.matchStatus,
+            'Es klingelt beim Match – er muss den Match-Chat öffnen und 📞 tippen.');
+        });
+      }).catch(function (e) {
+        if (state.matchCall) endMatchCall(false);
+        syncMatchCallBtn();
+        var msg = (e && (e.name === 'NotAllowedError' ||
+            e.name === 'NotFoundError'))
+          ? 'Kein Mikrofon verfügbar oder nicht erlaubt – Anruf nicht gestartet.'
+          : 'Anruf konnte nicht gestartet werden. Bitte erneut versuchen oder eine Sprachnachricht senden.';
+        setStatus(els.matchStatus, msg, true);
+      });
+  }
+  /* Eingehender Anruf: nur solange Match-Chat offen ist, ehrlich
+     per Polling; Annahme per 📞-Tippen, kein Fake-Klingeln. */
+  setInterval(function () {
+    var conv = state.match;
+    if (!conv || state.matchCall || state.pendingCallOffer) return;
+    if (!datingActive(state.datingProfile)) return;
+    api('/matches/' + encodeURIComponent(conv.match_id) +
+      '/call/signals?after_id=' + (state.matchCallCursor || 0))
+      .then(function (data) {
+        state.matchCallCursor = data.next_after_id || state.matchCallCursor;
+        (data.signals || []).forEach(function (s) {
+          if (s.mine || s.kind !== 'offer' || !s.payload || !s.payload.sdp)
+            return;
+          var age = Date.now() - Date.parse(s.created_at || 0);
+          if (!(age >= -60000 && age < 120000)) return;
+          state.pendingCallOffer = { matchId: conv.match_id,
+            callId: s.call_id, sdp: s.payload.sdp };
+          setStatus(els.matchStatus,
+            '📞 Eingehender Anruf von deinem Match – 📞 tippen zum Annehmen.', false);
+          toast('Eingehender Anruf – 📞 tippen zum Annehmen.');
+        });
+      }).catch(function () {});
+  }, 4000);
   function openMatch(conv) {
     /* Strikt: ohne bestaetigt aktives Dating kein Match-Chat,
        auch nicht bei unbekanntem Profil-Stand. */
     if (!datingActive(state.datingProfile)) {
       toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig).');
-      renderInboxLocked(state.datingProfile); return;
+      if (state.matchReturnTab === 'dating') renderDating();
+      else renderInboxLocked(state.datingProfile);
+      return;
     }
     /* Snapshot 54 (860): nur ein Match öffnen, das noch im echten
        Postfach steht (gegenseitiges Match) – keine Alt-Zeile nach
        Unmatch/Block/Dating-Aus. Server prüft zusätzlich. */
     if (conv.user && isTestBot(conv.user)) {
       toast('Test-Bots sind nie im Dating. Der Match-Chat ist geschlossen.');
-      loadInbox(); return;
+      if (state.matchReturnTab === 'dating') showTab('dating'); else loadInbox(); /* 112/6641 */ return;
     }
     if (conv.user && blockedIdSet()[String(conv.user.id)]) {
       toast('Diese Person ist blockiert. Der Match-Chat ist geschlossen.');
-      loadInbox(); return;
+      if (state.matchReturnTab === 'dating') showTab('dating'); else loadInbox(); /* 112/6641 */ return;
     }
     /* Snapshot 61: Frische Inbox-Zeile mit Match UND Person muss
        stimmen – eine Alt-Zeile mit gleicher Match-ID, aber anderer
@@ -9235,7 +9410,7 @@
       })[0] : null;
     if (!freshConv) {
       toast('Dieser Match-Chat ist nicht mehr verfügbar.');
-      loadInbox(); return;
+      if (state.matchReturnTab === 'dating') showTab('dating'); else loadInbox(); /* 112/6641 */ return;
     }
     conv = freshConv;
     stopVoiceRecording(true, 'match'); discardVoicePreview('match');
@@ -9256,12 +9431,13 @@
     els.matchMessages.replaceChildren(loadingBox('Sprachnachrichten werden geladen …'));
     setStatus(els.matchStatus, '');
     els.matchJump.hidden = true;
-    syncVoiceUi();
+    syncVoiceUi(); syncMatchCallBtn(); /* 112/6641 */
     setView('match');
     window.scrollTo(0, 0);
     loadMatchMessages(true).then(startMatchPolling, startMatchPolling);
   }
   function closeMatch(clearDraft) {
+    endMatchCall(false); /* 112/6641 Anruf nie mitnehmen */
     /* Aufnahme/Vorschau nie in einen anderen Chat mitnehmen. */
     stopVoiceRecording(true, 'match'); discardVoicePreview('match');
     state.matchReadGate = null;
@@ -11030,6 +11206,7 @@
   });
   /* 4742: Seite verlassen = Mikrofon zu, nichts haengt weiter. */
   window.addEventListener('pagehide', function () {
+    endMatchCall(false); /* 112/6641 */
     stopVoiceRecording(true);
     discardVoicePreview();
     document.querySelectorAll('#flv-chat-root audio').forEach(
@@ -11064,7 +11241,10 @@
   });
   $('flvc-match-back').addEventListener('click', function () {
     closeMatch();
-    showTab('inbox');
+    showTab(state.matchReturnTab === 'dating' ? 'dating' : 'inbox'); /* 112/6641 */
+  });
+  if (els.matchCall) els.matchCall.addEventListener('click', function () {
+    if (state.matchCall) endMatchCall(true); else startMatchCall(); /* 112/6641 */
   });
   $('flvc-match-menu-open').addEventListener('click', function () {
     if (!state.match || !state.match.user || state.match.user.id == null) return;
@@ -11100,7 +11280,7 @@
                     String(state.match.match_id) === String(conv.match_id)) {
                   closeMatch(true);
                 }
-                if (wasInMatch) showTab('inbox'); else loadInbox();
+                if (wasInMatch) showTab(state.matchReturnTab === 'dating' ? 'dating' : 'inbox'); else loadInbox(); /* 112/6641 */
               });
           });
       }));

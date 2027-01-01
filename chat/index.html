@@ -4,16 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=107" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=107"><link rel="manifest" href="/manifest.webmanifest?v=107">
-<link rel="stylesheet" href="chat.css?v=107">
+<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=108" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=108"><link rel="manifest" href="/manifest.webmanifest?v=108">
+<link rel="stylesheet" href="chat.css?v=108">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 112 / KI5 (6641-6650): Dating wie WhatsApp
+  (Matches = Chatliste im Dating + Match-Chat, nur Voice,
+  Anruf-Knopf mit ehrlicher WebRTC-/Backend-Pruefung, kein
+  Fake-Klingeln), Dating nur eigenes Profil + grober Standort,
+  Stadt/Distanz nur Swipe, Koordinaten nie, Raeume/Freunde/
+  Postfach, Einladen-X bleibt weg, Text nur Live/Spiele,
+  keine Video-Funktion, doppelte Support-
+  Hinweise raus, 50 Test-Bots erkennbar + nie Dating, Support/
+  Bug erreichbar, Fehler mit Retry, Zaehler nie '?', ?v=108.
   Flivanto Snapshot 111 / KI5 (6541-6550): Voice-only
   ausser Live/Spiele, Einladen X bleibt weg (Reload),
   Follow/Freunde-Fehler ehrlich, 50 Test-Bots 🤖 nie
   Dating, Standort nur grob Dating-Swipe, Touch >=48px,
-  ?v=107.
+  ?v=108.
   Flivanto Snapshot 110 / KI5 (6441-6450): Voice-only,
   Einladen X bleibt weg (auch anderer Tab), Dating nur
   eigenes Profil + Stadt/Distanz nur Swipe, Koordinaten
@@ -23,7 +32,7 @@
   moeglich), Zaehler nie ?, Einladen X bleibt weg + fester
   Knopf oeffnet wieder, Voice-only, Support/Bug-Sheet,
   Bots 🤖, Dating nur eigenes Profil + Stadt/Distanz Swipe,
-  Touch >=48px, ?v=106.
+  Touch >=48px, (alte Version).
   Flivanto Snapshot 108 / KI5 (6241-6250): Voice-only ausser
   Live/Spiele, Freunde-einladen X bleibt weg (Cookie-Fallback),
   Follow/Profil-Zahlen ohne Interner Fehler, Dating nur eigenes
@@ -211,7 +220,6 @@
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Freunde</h1>
       <p class="flvc-sub">Freunde sind Personen, denen ihr gegenseitig folgt. Mit Freunden geht direkt nur Sprachnachricht – tippe bei einem Freund auf 🎙️ Voice. Einen Text-Chat, Emoji- oder Bild-Senden gibt es nicht.</p>
-      <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
       <!-- Snapshot 64 (1821): Freunde leicht einladen. Der Link führt
            nur zur Flivanto-Startseite (Registrierung/Anmeldung) –
            kein Referral-Code, keine Belohnung, kein automatischer
@@ -255,8 +263,7 @@
     <header class="flvc-top">
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Dating</h1>
-      <p class="flvc-sub">Nur für Erwachsene (18–120). Dating geht nur mit selbst erstelltem Dating-Profil und aktivierter Stadt samt grobem Standort – genaue Koordinaten werden nie gezeigt. Sprachnachrichten gehen erst nach gegenseitigem Match, Text geht im Dating nicht.</p>
-      <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
+      <p class="flvc-sub">Nur für Erwachsene (18–120). Dating geht nur mit selbst erstelltem Dating-Profil und aktivierter Stadt samt grobem Standort – genaue Koordinaten werden nie gezeigt. Sprachnachrichten gehen erst nach gegenseitigem Match, Text geht im Dating nicht. Deine Matches stehen wie eine Chatliste unter „💬 Matches“ – antippen öffnet den Match-Chat mit Sprachnachricht und Anruf-Knopf.</p>
       <div class="flvc-top-actions"><button type="button" class="flvc-btn ghost flvc-support-open">🛟 Support / Bug melden</button></div>
     </header>
     <div id="flvc-dating-body"></div>
@@ -268,7 +275,6 @@
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Postfach</h1>
       <p class="flvc-sub">Deine Freunde- und Match-Chats (nur Sprachnachricht) und Aktivitäten inkl. Sprachnachricht-Kommentare. Ohne aktives Dating-Profil mit Stadt bleiben nur Match-Chats ehrlich geschlossen – Freunde-Voice geht unabhängig davon.</p>
-      <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
       <div class="flvc-top-actions"><button type="button" class="flvc-btn ghost flvc-support-open">🛟 Support / Bug melden</button></div>
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
@@ -289,16 +295,19 @@
   <!-- ===== Match-Chat (1:1, nur nach Match) ===== -->
   <section id="flvc-match-view" class="flvc-view flvc-chatview" aria-label="Match-Chat" hidden>
     <header class="flvc-chat-head">
-      <button type="button" id="flvc-match-back" class="flvc-icon" aria-label="Zurück zum Postfach">‹</button>
+      <button type="button" id="flvc-match-back" class="flvc-icon" aria-label="Zurück zur Match-Liste">‹</button>
       <span id="flvc-match-ava" class="flvc-match-ava"></span>
       <div class="flvc-chat-title">
         <h2 id="flvc-match-name">Match</h2>
         <p id="flvc-match-meta">Ihr habt ein Match 💘</p>
       </div>
+      <button type="button" id="flvc-match-call" class="flvc-icon" aria-pressed="false"
+              aria-label="Anruf starten" title="Anruf starten">📞</button>
       <button type="button" id="flvc-match-menu-open" class="flvc-icon" aria-haspopup="dialog"
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
     <p id="flvc-match-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+    <audio id="flvc-match-call-audio" autoplay hidden></audio>
     <div id="flvc-match-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Nachrichten mit deinem Match"></div>
     <button type="button" id="flvc-match-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
@@ -627,6 +636,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=107" defer></script>
+<script src="chat.js?v=108" defer></script>
 </body>
 </html>

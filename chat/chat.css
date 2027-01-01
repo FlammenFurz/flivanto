@@ -533,3 +533,10 @@ button.flvc-ava img{border-radius:50%}
 .flvc-check input,.flvc-radio input{width:24px;height:24px}
 .flvc-search,.flvc-input,select.flvc-input,textarea.flvc-input{min-height:48px}
 .flvc-action,.flvc-inbox-row{min-height:48px}
+
+/* 112/6641: Dating-Matches wie Chatliste + Anruf-Knopf.
+   Zeilen nutzen .flvc-inbox-row (wie Postfach), >=48px. */
+.flvc-match-list{display:grid;gap:2px}
+.flvc-match-list .flvc-inbox-row{min-height:64px}
+#flvc-match-call[aria-pressed="true"]{background:#7a1226;border-color:#e5484d;color:#fff}
+#flvc-match-call:disabled{opacity:.45;cursor:default}
