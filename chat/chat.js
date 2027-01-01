@@ -1,4 +1,13 @@
-/* Snapshot 110 / KI5 (6441-6450) - Chat/Freunde/Dating/
+/* Snapshot 111 / KI5 (6541-6550) - Chat/Freunde/Dating/
+   Postfach: 6541 Voice-only Bestand geprueft (kein Text-
+   Senden ausser Live/Spiele), 6542 Einladen-X bleibt weg
+   (Reload/anderer Tab), 6543 Follow/Freunde-Fehler ehrlich
+   per Code, Interner Fehler nie pauschal, 6544 50 Test-Bots
+   auch mit DB-Text-Flag '1'/'true' immer 🤖 + nie Dating
+   (Standort-Gate auch Bot-zu), 6545 Standort nur grob
+   Dating-Swipe, Koordinaten nie, 6546 Touch >=48px
+   (chat.css), 6547-6549 100x geprueft, 6550 Tests, ?v=107.
+   Vorher Snapshot 110 / KI5 (6441-6450) - Chat/Freunde/Dating/
    Postfach: 6441 Voice-only Varianten Backend ehrlich,
    6442 Einladen-X auch Cookie-anderer-Tab (Fokus/visibility
    Recheck, Temp-Open endet), 6443 Dating nur eigenes echtes
@@ -1205,11 +1214,18 @@
     if (nestedOptOut(card, 'show_distance')) return '';
     return coarseDistanceLabel(card.distance_label);
   }
-  /* 104/5846: Test-Bot nur bei echtem true/1 (Backend-bool/D1),
-     String 'true'/'false' macht niemanden zum Bot. */
+  /* 111/6544: Test-Bot bei echtem true/1 UND DB-Text-Flag
+     '1'/'true' (Legacy-Backend wertet Alt-Text so, sonst
+     stuende ein der 50 Bots ohne 🤖 da / im Dating).
+     'false'/'0'/2/'yes' macht niemanden zum Bot. */
+  function isBotFlagValue(v) {
+    return v === true || v === 1 ||
+      (typeof v === 'string' &&
+        ['1', 'true'].indexOf(v.trim().toLowerCase()) !== -1);
+  }
   function isTestBot(u) {
     var p = personLike(u);
-    return !!(p && (p.is_test_bot === true || p.is_test_bot === 1));
+    return !!(p && isBotFlagValue(p.is_test_bot));
   }
   function nameOf(u) {
     var p = personLike(u);
@@ -1223,7 +1239,7 @@
        Profil/Meldung), ohne Doppelung bei Bot-Anzeigename. */
     /* 109/6346: 🤖 immer sichtbar - ein Anzeigename mit
        "Test-Bot" ohne Emoji reichte nicht als Kennzeichnung. */
-    if ((p.is_test_bot === true || p.is_test_bot === 1) &&
+    if (isBotFlagValue(p.is_test_bot) &&
         name.indexOf('\u{1F916}') === -1) name += ' \u{1F916} Test-Bot';
     return name;
   }
@@ -1366,6 +1382,25 @@
         !/\+?\d[\d\s/-]{6,}\d/.test(serverMsg)) {
       return serverMsg;
     }
+    /* 111/6543: Bekannter Fehler-Code ehrlich benennen statt
+       pauschal (Folgen/Freunde/Dating) - auch wenn der rohe
+       Servertext oben gefiltert wurde. Nie "Interner Fehler". */
+    var codeMsg = {
+      self_follow: 'Du kannst dir nicht selbst folgen.',
+      target_not_found: 'Diese Person wurde nicht gefunden – vielleicht ist sie nicht mehr verfügbar.',
+      follow_declined_recently: 'Diese Follow-Anfrage wurde abgelehnt. Bitte versuche es in ein paar Tagen erneut.',
+      rate_limited: 'Zu viele Anfragen. Bitte warte kurz und versuche es dann erneut.',
+      test_bot_not_dating: 'Test-Bots nehmen nicht am Dating teil. Es wurde nichts gespeichert.',
+      dating_profile_required: 'Dating geht nur mit selbst erstelltem Dating-Profil.',
+      dating_location_required: 'Für Dating fehlt dein grober Standort.',
+      dating_city_required: 'Für Dating fehlt deine Stadt.',
+      dating_suspended: 'Dein Dating ist von der Moderation pausiert.',
+      blocked: 'Das geht nicht, weil eine Blockierung besteht.',
+      already_blocked: 'Diese Person ist bereits blockiert.'
+    };
+    if (data && typeof data.code === 'string' &&
+        Object.prototype.hasOwnProperty.call(codeMsg, data.code))
+      return codeMsg[data.code];
     if (status === 401) return 'Bitte melde dich an, um Flivanto zu nutzen.';
     if (status === 403) return 'Das ist gerade nicht erlaubt – vielleicht fehlt dir der Zugang oder die Berechtigung.';
     /* 4749: 404/413 nicht pauschal als Raum/Text/Bild deuten –
@@ -1612,7 +1647,7 @@
       if (senderLike && senderActorId == null) {
         senderActorId = n.user_id != null ? n.user_id : n.id;
       }
-      if (n.is_test_bot === true || n.is_test_bot === 1) botFlag = true;
+      if (isBotFlagValue(n.is_test_bot)) botFlag = true;
       if (nestedOptOut(n, 'show_city')) cityOptOut = true;
       if (nestedOptOut(n, 'show_distance')) distanceOptOut = true;
       fields.forEach(function (f) {
@@ -1622,7 +1657,7 @@
     fields.forEach(function (f) { if (u[f] != null) out[f] = u[f]; });
     /* 106/6046: Ein top-level is_test_bot:false darf ein
        verschachteltes true nicht loeschen (Bot nie als Mensch). */
-    if (botFlag || u.is_test_bot === true || u.is_test_bot === 1)
+    if (botFlag || isBotFlagValue(u.is_test_bot))
       out.is_test_bot = true;
     if (cityOptOut) out.show_city = false; /* 3752 */
     if (distanceOptOut) out.show_distance = false; /* 3752 */
@@ -2324,10 +2359,8 @@
       meta.textContent = parts.join(' · ');
       var creator = room.creator || (str(room.owner_name).trim()
         ? { id: room.owner_id, display_name: room.owner_name,
-            is_test_bot: (room.owner_is_test_bot === true ||
-              room.owner_is_test_bot === 1 ||
-              room.creator_is_test_bot === true ||
-              room.creator_is_test_bot === 1) } : null); /* 106/6046 */
+            is_test_bot: (isBotFlagValue(room.owner_is_test_bot) ||
+              isBotFlagValue(room.creator_is_test_bot)) } : null); /* 111/6544 */
       var creatorId = validId(creator && creator.id != null ? creator.id : room.owner_id);
       /* Snapshot 58: Block gilt auch in der Raumliste – Ersteller-
          Chip (Bild/Name/Profil) einer blockierten Person nicht
@@ -3213,7 +3246,7 @@
     return JSON.stringify(list.map(function (m) {
       return [m.voice_id, m.user_id, m.duration_ms, m.created_at,
         m.display_name, m.username, m.avatar_url, !!m.mine,
-        m.is_test_bot === true || m.is_test_bot === 1]; /* 104/5846 */
+        isBotFlagValue(m.is_test_bot)]; /* 111/6544 */
     }));
   }
   /* Server-Liste ersetzt den Stand (Löschungen verschwinden);
@@ -5553,7 +5586,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-106',
+        app_version: '2027.01.01-107',
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -8169,6 +8202,7 @@
        beim Start, nie fuer alle Nutzer, nie ohne Profil. */
     if (!(!state.sessionLost && state.datingProfile && /* 101/5547 */
         isTrue(state.datingProfile.profile_created) &&
+        !isTestBot(state.datingProfile) && /* 111/6544 Bots nie Dating/Standort */
         !nestedOptOut(state.datingProfile, 'profile_created') &&
         !nestedFlagTrue(state.datingProfile, 'dating_suspended') &&
         !ageOutOfRange(state.datingProfile) &&
@@ -8190,6 +8224,7 @@
            sonst wuerde ein spaeter Standort Dating wieder oeffnen. */
         if (!(!state.sessionLost && state.datingProfile &&
             isTrue(state.datingProfile.profile_created) &&
+            !isTestBot(state.datingProfile) && /* 111/6544 */
             !nestedOptOut(state.datingProfile, 'profile_created') &&
             !nestedFlagTrue(state.datingProfile, 'dating_suspended') &&
             !ageOutOfRange(state.datingProfile) &&

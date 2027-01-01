@@ -522,3 +522,14 @@ button.flvc-ava img{border-radius:50%}
 .flvc-filters{touch-action:pan-x pan-y}
 
 .flvc-support-desc{white-space:pre-wrap;color:var(--mut)}
+
+/* 111/6546: Felder/Buttons >=48px beruehrbar - auch schmale
+   Knoepfe (nur Emoji/X), Profil-Links, Filter/Tabs und
+   antippbare Bilder (Alt-Bild/Dating-Foto) mindestens
+   48x48; Checkbox/Radio im >=48px-Label groesser sichtbar. */
+.flvc-btn,.flvc-filter,.flvc-tab,.flvc-profile-link{min-width:48px}
+.flvc-profile-link{justify-content:center}
+.flvc-msg-img{min-width:48px;min-height:48px;object-fit:cover}
+.flvc-check input,.flvc-radio input{width:24px;height:24px}
+.flvc-search,.flvc-input,select.flvc-input,textarea.flvc-input{min-height:48px}
+.flvc-action,.flvc-inbox-row{min-height:48px}
