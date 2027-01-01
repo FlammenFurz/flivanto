@@ -1,3 +1,18 @@
+// Snapshot 114 (KI3, Aufgaben 6821-6830): Mensch lustig+
+// fluessig 60fps, genau 8 Spiele kein neues, jeder genau
+// EIN Wuerfel direkt am Haus/Figuren (nur aktiver tippbar),
+// Felder/Figuren/Ziele >=56px, Animationen NIE zeitgleich
+// strikt nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->
+// ganzer Bildschirm zerbricht/Scherben fallen->Jubel->
+// Spruch; Blitz->Flug->Spruch), Ziel-Figuren tanzen
+// dauerhaft, 10s-Countdown erst nach Queue-Ende. 114
+// Auto-Refresh quasi live (Raum-Poll 1,0s im Spiel), ohne
+// Animation zu stoeren: kommt ein neuer Stand waehrend
+// laufender Queue an, bleibt das Brett-DOM unveraendert,
+// der Stand wird erst nach Queue-Ende gerendert und seine
+// Animation dann hinten eingereiht (kein Teleport, kein
+// Doppel, Countdown startet erst danach). mensch3d114.js
+// lokale WebGL-Engine im UE5-Look, kein CDN. Refs ?v=110.
 // Snapshot 113 (KI3, Aufgaben 6721-6730): Mensch lustig+
 // fluessig, genau 8 Spiele kein neues, jeder genau EIN
 // Wuerfel direkt am Haus/Figuren (nur aktiver tippbar),
@@ -4631,7 +4646,7 @@
   // wird nicht schnell gepollt (Akku/Netz), Sichtbarwerden
   // pollt sofort (visibilitychange unten). 429-Backoff
   // (pollWait98) gewinnt immer ueber das Intervall.
-  var AUTO113 = { playingMs: 1400, waitingMs: 2500,
+  var AUTO113 = { playingMs: 1000, waitingMs: 2500, // 114 quasi live
     hiddenMs: 5000, chatMs: 2800, publicMs: 15000,
     liveMs: 20000 };
   function autoPollMs113(status, hidden) {
@@ -5599,7 +5614,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d113 = window.FlivantoMensch3D113 || null;
+  var mensch3d113 = window.FlivantoMensch3D114 ||
+    window.FlivantoMensch3D113 || null; // 114
   // 113 Kein Doppel-Animation (DOM-Pfad): Signatur-Dedupe
   // wie im WebGL-Modul, gedeckelt, Reset bei Raumwechsel.
   var ludoAnimOnce113 = (function () {
@@ -6491,7 +6507,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d113-wrap" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d114-wrap mensch3d113-wrap" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -10040,6 +10056,28 @@
       setHtml(box, '<p class="roomhint">Spielstand wird vom Server geladen …</p>');
       return;
     }
+    // 114 Auto-Refresh ohne Animations-Stoerung: Laeuft die
+    // Queue (Wuerfel/Hopfen/Arschtritt/Flug/Scherben/Jubel/
+    // Spruch bzw. Blitz/Flug), darf ein frischer Poll-Stand
+    // das Brett-DOM nicht umbauen (Figur wuerde ans Ziel
+    // teleportieren / Preplace-Versatz verlieren). Stand ist
+    // in currentRoom schon gespeichert; erst nach Queue-Ende
+    // rendern, dann reiht sich seine Animation strikt hinten
+    // ein und der 10s-Countdown startet erst danach. Poll
+    // laeuft weiter quasi live (1,0s), nur das Rendern wartet.
+    if (room.status === 'playing' && st.tokens &&
+        prevTokenRoom === String(room.id) &&
+        box.querySelector && box.querySelector('.ludo-board') &&
+        typeof queueBusy111 === 'function' && queueBusy111()) {
+      if (ludoRollLockTimer) clearTimeout(ludoRollLockTimer);
+      var deferRoom114 = String(room.id);
+      ludoRollLockTimer = setTimeout(function () {
+        ludoRollLockTimer = null;
+        if (currentRoom && String(currentRoom.id) === deferRoom114)
+          renderRoom();
+      }, Math.max(30, queueRemaining107() + 30));
+      return;
+    }
     var actions = Array.isArray(st.actions) ? st.actions : [];
     var isPlayer = !!(me && !me.spectator);
     var stateKey = room.id + ':' + (st.turn_seat || '') + ':' +
@@ -13301,7 +13339,7 @@
         once113('stand-a') === false && // kein Doppel
         once113('stand-b') === true &&
         mensch3d113.boardDice113 === false &&
-        autoPollMs113('playing', false) === 1400 &&
+        autoPollMs113('playing', false) === 1000 &&
         autoPollMs113('waiting', false) === 2500 &&
         autoPollMs113('playing', true) === 5000 &&
         autoPollMs113('finished', false) === 0 &&
@@ -13310,9 +13348,34 @@
         dl113.limit === 10 && dl113.endsAt === 3010000 &&
         games.length === 8;
     }
+    // Snapshot 114: mensch3d114, genau ein Wuerfel/Haus,
+    // Treffer >=56px, Queue-Reihenfolge, Blitz->Flug,
+    // Auto-Poll 1,0s quasi live, 10s-Deckel, 8 Spiele.
+    var ludoOk114 = false;
+    if (mensch3d113) {
+      var plan114 = mensch3d113.planSteps({ dice: true,
+        moves: [{ steps: 3 }], captures: 1, cheer: true,
+        fun: true });
+      var blitz114 = mensch3d113.planSteps({ blitz: true,
+        fun: true });
+      ludoOk114 =
+        mensch3d113.version114 === 114 &&
+        mensch3d113.boardDice114 === false &&
+        mensch3d113.touch114.minPx >= 56 &&
+        mensch3d113.touch114.pawnPx >= 56 &&
+        mensch3d113.touch114.destPx >= 56 &&
+        mensch3d113.touch114.dicePx >= 56 &&
+        plan114.steps.map(function (x) { return x.name; })
+          .join(',') ===
+          'dice,hop0,kick,victim-fly0,shatter,cheer,spruch' &&
+        blitz114.steps.map(function (x) { return x.name; })
+          .join(',') === 'blitz,blitz-fly,spruch' &&
+        autoPollMs113('playing', false) === 1000 &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
-      ludoOk113 &&
+      ludoOk113 && ludoOk114 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -13330,6 +13393,7 @@
       ludoOk106: ludoOk106, ludoOk107: ludoOk107, ludoOk109: ludoOk109,
       ludoOk110: ludoOk110, ludoOk111: ludoOk111,
       ludoOk112: ludoOk112, ludoOk113: ludoOk113,
+      ludoOk114: ludoOk114,
       webgl107: mensch3d113 ? mensch3d113.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
@@ -13447,6 +13511,12 @@
       autoText: ludoClock106.autoText,
       serverTimer: ludoClock106.serverTimer }; },
     shatter106: screenShatter106, blitz106: blitzStrike106,
+    mensch3d114: mensch3d113 ? {
+      version114: mensch3d113.version114,
+      boardDice114: mensch3d113.boardDice114,
+      touch114: mensch3d113.touch114,
+      queueState: mensch3d113.queueState,
+      planSteps: mensch3d113.planSteps } : null,
     mensch3d113: mensch3d113 ? {
       supported: mensch3d113.supported,
       active: mensch3d113.active,
@@ -13457,6 +13527,8 @@
       boardDice109: mensch3d113.boardDice109,
       boardDice112: mensch3d113.boardDice112,
       boardDice113: mensch3d113.boardDice113,
+      boardDice114: mensch3d113.boardDice114,
+      touch114: mensch3d113.touch114,
       createAnimOnce: mensch3d113.createAnimOnce,
       pickFun: mensch3d113.pickFun,
       funEvents: mensch3d113.funEvents,
