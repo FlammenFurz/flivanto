@@ -1324,3 +1324,15 @@ body.in-room .panel{overscroll-behavior:contain}
 .face-filter-menu .ff-row{max-width:100%}
 .viewer-row,.player{content-visibility:auto;contain-intrinsic-size:auto 48px}
 .request .safety-btn{flex:0 0 auto}
+
+/* 103/KI2 (5711, Hats: schwarze Leiste im Live): Fehlermeldung in
+   der Lobby als helle, lesbare Pille statt dunkler Leiste; Kopf-
+   leiste nicht mehr fast schwarz; Vollbild-Hintergrund Farbverlauf
+   statt reinem Schwarz (keine schwarze Letterbox-Leiste). */
+.message:not(:empty){display:block;padding:10px 14px;border-radius:14px;
+  background:rgba(255,46,136,.16);border:1px solid rgba(255,46,136,.45);
+  color:#ffd7e8;font-weight:800}
+.topbar{background:linear-gradient(180deg,rgba(24,20,54,.92),rgba(24,20,54,.55))}
+body.in-room,html.in-room{background:var(--bg)}
+body.in-room #roomView{background:radial-gradient(700px 500px at 20% 0%,rgba(255,46,136,.25),transparent 60%),radial-gradient(700px 500px at 90% 100%,rgba(0,207,255,.2),transparent 55%),var(--bg)}
+body.in-room .stage{background:transparent}

@@ -17,7 +17,7 @@ window.FLIVANTO_LIVE_GAMES = Object.freeze([
   {type:'tic-tac-toe',title:'Tic-Tac-Toe',icon:'❌',min:2,max:2,category:'board',desc:'X beginnt, drei in einer Reihe'},
   {type:'kniffel',title:'Kniffel',icon:'🎲🎲🎲🎲🎲',min:2,max:4,category:'dice',desc:'5 Würfel, jeder in seiner Farbe'},
   {type:'mau-mau',title:'Mau-Mau',icon:'🃏',min:2,max:4,category:'cards',desc:'Karten legen, Bube = Wunschfarbe'},
-  {type:'domino',title:'Domino',icon:'🁢',min:2,max:4,category:'tiles',desc:'Stein an ein offenes Ende legen'},
+  {type:'domino',title:'Domino',icon:'🀄',min:2,max:4,category:'tiles',desc:'Stein an ein offenes Ende legen'},
   {type:'memory',title:'Memory',icon:'🧠',min:2,max:4,category:'memory',desc:'Paare finden, Paar = nochmal dran'},
   {type:'quiz',title:'Quiz',icon:'❓',min:2,max:4,category:'quiz',desc:'alle antworten gleichzeitig, Punkte sammeln'}
 ].map((g) => Object.freeze(g)));

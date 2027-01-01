@@ -4857,7 +4857,7 @@
     const canPass = myTurn && (view.can_pass !== undefined && view.can_pass !== null
       ? !!view.can_pass : (!hasLegal && view.draw_count === 0));
     const boneyard = `<button type="button" class="domino-pile${lastMoveChanged && view.last_move?.action === 'draw_tile' ? ' just-drawn' : ''}" data-domino="1" data-domino-move="draw_tile" ${canDraw ? '' : 'disabled'} aria-label="Stein vom Stapel ziehen${view.draw_count == null ? '' : ', noch ' + view.draw_count + ' Steine'}">
-        <span class="domino-back" aria-hidden="true">🁢</span>
+        <span class="domino-back" aria-hidden="true">🀄</span>
         <small>Stapel${view.draw_count == null ? '' : ' · ' + view.draw_count}</small>
       </button>`;
     const chainHtml = view.chain.length
@@ -4885,7 +4885,7 @@
     }
     const pickTile = state.dominoPick ? view.hand.find(t=>t.id === state.dominoPick) : null;
     const sidePicker = pickTile ? `<div class="domino-side" role="group" aria-label="Seite für ${esc(dominoTileLabel(pickTile))} wählen">
-        <strong>🁢 ${esc(dominoTileLabel(pickTile))} legen – an welches Ende?</strong>
+        <strong>🀄 ${esc(dominoTileLabel(pickTile))} legen – an welches Ende?</strong>
         <div class="domino-side-btns">
           <button type="button" class="domino-side-btn" data-domino="1" data-domino-side="left" aria-label="Links an die ${view.left_end} legen">◀ Links<small>an die ${view.left_end}</small></button>
           <button type="button" class="domino-side-btn" data-domino="1" data-domino-side="right" aria-label="Rechts an die ${view.right_end} legen">Rechts ▶<small>an die ${view.right_end}</small></button>
@@ -4909,13 +4909,13 @@
         handHtml = `<h4 class="domino-hand-title">Deine Steine (${view.hand.length})${view.hand.length === 1 && active ? ' · Nur noch ein Stein!' : ''}${myTurn ? ' · leuchtende Steine kannst du legen' : ''}</h4>
           <div class="hand-fan domino-hand" aria-label="Deine Domino-Steine">${tiles}</div>`;
       }else if(active && !ended){
-        handHtml = '<p class="panel-note">🁢 Keine Steine mehr auf der Hand.</p>';
+        handHtml = '<p class="panel-note">🀄 Keine Steine mehr auf der Hand.</p>';
       }
     }else if(active){
       handHtml = '<p class="panel-note">👁 Du siehst zu: Die Steine der Spieler bleiben verdeckt, sichtbar ist nur die Anzahl.</p>';
     }
     const moveButtons = myTurn ? `<div class="game-actions domino-actions">
-        <button type="button" class="primary compact" data-domino="1" data-domino-move="draw_tile" ${canDraw ? '' : 'disabled'}>🁢 Stein ziehen${view.draw_count == null ? '' : ' (' + view.draw_count + ' übrig)'}</button>
+        <button type="button" class="primary compact" data-domino="1" data-domino-move="draw_tile" ${canDraw ? '' : 'disabled'}>🀄 Stein ziehen${view.draw_count == null ? '' : ' (' + view.draw_count + ' übrig)'}</button>
         ${canPass ? '<button type="button" data-domino="1" data-domino-move="pass">⏭️ Aussetzen</button>' : ''}
       </div>` : '';
     let endHtml = '';
@@ -4925,7 +4925,7 @@
       else if(view.blocked) endHtml = '<p class="win-banner"><span aria-hidden="true">🧱</span><strong>Blockiert – es gewinnt, wer die wenigsten Augen auf der Hand hat.</strong></p>';
     }
     const lobbyNote = game.status === 'lobby'
-      ? '<p class="panel-note">🁢 Domino für 2–4 Spieler. Stein an ein offenes Ende legen, sonst ziehen oder aussetzen. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+      ? '<p class="panel-note">🀄 Domino für 2–4 Spieler. Stein an ein offenes Ende legen, sonst ziehen oder aussetzen. Nur Host und Gäste spielen, keine Bots.</p>' : '';
     return lobbyNote + endHtml
       + `<div class="card-table domino-table" aria-label="Domino Tisch">
           ${othersHtml ? `<div class="domino-opponents">${othersHtml}</div>` : ''}
@@ -6711,7 +6711,7 @@
         if(!sameSession(roomId,gen)){ toast('Live verlassen – Sprachnachricht nicht gesendet.'); return; }
         const blob = new Blob(chunks,{type:(rec.mimeType||mime||'audio/webm').split(';')[0]});
         if(blob.size < 512){ toast('Sprachnachricht leer. Bitte nochmal aufnehmen.'); return; }
-        if(blob.size > 524288){ toast('Sprachnachricht zu groß. Bitte kürzer aufnehmen.'); return; }
+        if(blob.size > 1000000 /* 103/KI2: wie Server, 120s auch bei ignorierter Bitrate */){ toast('Sprachnachricht zu groß. Bitte kürzer aufnehmen.'); return; }
         voicePreview = {blob, dur, roomId, gen, url:'', audio:null,
           msgId:'voice-'+Date.now()+'-'+Math.random().toString(36).slice(2,10)};
         syncVoiceUi(); syncBackStack(); // Vorschau = eigene Zurueck-Ebene
