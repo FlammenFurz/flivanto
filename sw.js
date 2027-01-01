@@ -1,11 +1,11 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-// Snapshot 121 (KI10 7591-7600): Version 2027.01.01-117,
-// neues Logo/Icon (?v=117, F/Chat/Live-Puls/Mikro/Herz),
+// Snapshot 122 (KI10 7691-7700): Version 2027.01.01-118,
+// neues Logo/Icon (?v=118, F/Chat/Herz/Live-Puls/Mikro/Wuerfel),
 // Auto-Live quasi live, sanfter Neustart nie Eingabe/Live/
 // Spiel/Anruf/Aufnahme (API/Version/Worker immer frisch).
-const VERSION='2027.01.01-117';
+const VERSION='2027.01.01-118';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=117','/icon.svg?v=117','/icon-maskable.svg?v=117','/icon-192.png?v=117','/icon-512.png?v=117','/icon-maskable-512.png?v=117','/icon-180.png?v=117'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=118','/icon.svg?v=118','/icon-maskable.svg?v=118','/icon-192.png?v=118','/icon-512.png?v=118','/icon-maskable-512.png?v=118','/icon-180.png?v=118'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

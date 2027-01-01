@@ -473,7 +473,6 @@ INSERT OR IGNORE INTO wallets(user_id, coins, diamonds) SELECT id, 0, 0 FROM use
 CREATE INDEX IF NOT EXISTS idx_live_gift_events_host_applied ON live_gift_events(host_id,applied,id DESC);
 CREATE INDEX IF NOT EXISTS idx_shop_purchases_applied ON shop_purchases(user_id,applied,id DESC);
 CREATE INDEX IF NOT EXISTS idx_live_guest_requests_status ON live_guest_requests(room_id,status);
-CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start);
 
 -- Snapshot 26 (KI4): Claim-Tabellen fuer bezahlte Live-Extras
@@ -764,8 +763,6 @@ CREATE TABLE IF NOT EXISTS dating_call_signals(
 CREATE INDEX IF NOT EXISTS idx_dating_call_match ON dating_call_signals(match_id,id);
 CREATE INDEX IF NOT EXISTS idx_dating_call_receiver ON dating_call_signals(receiver_id,id);
 -- 115/6965: Bot-Passwoerter Zufall je Seed, nur Hash in DB, Rotation loescht Sessions.
-CREATE INDEX IF NOT EXISTS idx_chat_room_members_user_room
-  ON chat_room_members(user_id,room_id);
 
 -- Snapshot 116 (KI7, 7061-7070, Version 2027.01.01-112):
 -- WhatsApp-Ungelesen echt ueber alle Chats + Dating-Gate
@@ -992,15 +989,46 @@ CREATE INDEX IF NOT EXISTS idx_voice_reports_reported
 -- Bestand/Wallet wird nicht geaendert.
 CREATE INDEX IF NOT EXISTS idx_users_email_lower121
   ON users(lower(trim(email)));
-CREATE INDEX IF NOT EXISTS idx_email_tokens_user121
-  ON email_tokens(user_id,id);
-CREATE INDEX IF NOT EXISTS idx_social_identities_user121
-  ON social_identities(user_id,id);
-CREATE INDEX IF NOT EXISTS idx_dating_call_match121
-  ON dating_call_signals(match_id,id);
-CREATE INDEX IF NOT EXISTS idx_game_room_messages_room121
-  ON game_room_messages(room_id,id);
-CREATE INDEX IF NOT EXISTS idx_support_bug_user121
-  ON support_bug_reports(user_id,id DESC);
-CREATE INDEX IF NOT EXISTS idx_wallets_user121
-  ON wallets(user_id);
+-- 122/7669: exakte Duplikate (121) entfernt - idx_email_tokens_
+-- user/social_identities_user/dating_call_match/game_room_
+-- messages_room/support_bug_user decken das ab, wallets ist PK.
+
+-- Snapshot 122 (KI7, 7661-7670, Zielversion 2027.01.01-118):
+-- Nur idempotente Indizes, keine Nutzer/Bots anlegen (50
+-- Test-Bots seedet nur Haupt-Admin in der App: echt DB,
+-- bestaetigte .invalid-Mail exakt je Bot, Zufallspasswort
+-- je Seed nur Hash + einmal in Seed-Antwort, 🤖 erkennbar,
+-- Support-Meldung je Bot, nie Dating/Anruf, Rotation
+-- loescht Sessions/Mail-Token/Social-Login, Bot-Loeschung
+-- nur Haupt-Admin raeumt Orphans). Indizes fuer Orphan-
+-- Cleanup (Bot-/Konto-Loeschung), Admin-Audit-Ziel und
+-- Dating-Anrufer. Wallet ohne Floor, alles bis 0, nie
+-- negativ (Code+CHECK). Bestand/Wallet unveraendert.
+CREATE INDEX IF NOT EXISTS idx_comments_user122
+  ON comments(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_videos_user122
+  ON videos(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_live_messages_user122
+  ON live_messages(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_live_memberships_user122
+  ON live_memberships(user_id,host_id);
+CREATE INDEX IF NOT EXISTS idx_chat_room_bans_user122
+  ON chat_room_bans(user_id,room_id);
+CREATE INDEX IF NOT EXISTS idx_chat_room_messages_sender122
+  ON chat_room_messages(sender_id,id);
+CREATE INDEX IF NOT EXISTS idx_messages_sender122
+  ON messages(sender_id,id);
+CREATE INDEX IF NOT EXISTS idx_messages_receiver122
+  ON messages(receiver_id,id);
+CREATE INDEX IF NOT EXISTS idx_moderation_appeals_user122
+  ON moderation_appeals(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_follow_events_follower122
+  ON follow_events(follower_id,id);
+CREATE INDEX IF NOT EXISTS idx_video_view_viewer122
+  ON video_view_events(viewer_id,id);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_target122
+  ON admin_audit(target_user_id,id);
+CREATE INDEX IF NOT EXISTS idx_email_verif_user122
+  ON email_verification_tokens(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_dating_calls_caller122
+  ON dating_calls(caller_id,id);
