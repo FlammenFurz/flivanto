@@ -1,4 +1,8 @@
-/* Snapshot 124 (KI2, 7811-7820, Version 2027.01.01-120):
+/* Snapshot 125 (KI3, 7921-7930, Version 2027.01.01-121):
+   erneut geprueft - genau 8 Spiele kein neues, nur Host+
+   Gaeste in den 20 (Extra-Host-Zeile = Gast, live.js),
+   keine Bots im Live, Katalog unveraendert.
+   Snapshot 124 (KI2, 7811-7820, Version 2027.01.01-120):
    erneut geprueft - genau 8 Spiele kein neues, nur Host+
    Gaeste in den 20, keine Bots im Live, kein Videochat-
    Doppelweg (Live ist der eine Weg), Katalog unveraendert.
