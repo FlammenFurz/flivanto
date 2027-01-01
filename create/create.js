@@ -1,6 +1,6 @@
 'use strict';
-/* Snapshot 118 (7291-7300, KI10, Ziel ?v=114; Basis 116,
-   ?v=114): Create ist ein ehrlich
+/* Snapshot 119 (7381-7390, KI9, Version 2027.01.01-115,
+   Ziel ?v=115; Basis 118): Create ist ein ehrlich
    schlanker Start-Hub (Dating/Chat/Live/Spiele/Profil).
    Kein Video-Upload, kein Video-Plattform-Bereich, keine
    Filter/Vorlagen, keine Bearbeitung, kein doppeltes Menue,
@@ -55,8 +55,8 @@
   function noUpload(e) {
     e.preventDefault();
     var s = document.getElementById('hubStatus');
-    if (s) s.textContent =
-      'Kein Upload in Flivanto – hier gibt es Live, Chaträume, Dating und Spiele.';
+    var t = 'Kein Upload in Flivanto – hier gibt es Live, Chaträume, Dating und Spiele.';
+    if (s && s.textContent !== t) s.textContent = t;
   }
   addEventListener('dragover', function (e) {
     if (e.dataTransfer &&
@@ -86,6 +86,9 @@
      ohne dating_profile_created bleibt die Karte unsichtbar.
      Fehler/offline = ehrlich sagen + Retry, nichts raten. */
   var statusEl = document.getElementById('hubStatus');
+  function setStatusText(t) {
+    if (statusEl && statusEl.textContent !== t) statusEl.textContent = t;
+  }
   var retryBtn = document.getElementById('retryStand');
   var datingCard = document.getElementById('datingCard');
   var loading = false, rateUntil = 0, rateStep = 0, standAt = 0;
@@ -123,7 +126,7 @@
     if (sessionGone) return;
     sessionGone = true; standSeq++; liveSeq++;
     hideDating(); clearLive('');
-    if (statusEl) statusEl.textContent = sessionTextFor(e);
+    setStatusText(sessionTextFor(e));
     setRetry(true); setLeaving(true);
     if (parent !== window)
       parent.postMessage('flivanto:session-expired', location.origin);
@@ -132,15 +135,16 @@
   function handleBanned() {
     authBlocked = true;
     hideDating(); clearLive('');
-    if (statusEl) statusEl.textContent =
-      'Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
+    setStatusText(
+      'Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.');
     setRetry(true);
   }
   function noteRate(r) {
     if (r.status === 429) {
       var ra = r.headers && r.headers.get
         ? r.headers.get('retry-after') : null;
-      var ms = /^\d+$/.test(String(ra || '').trim()) ? +ra * 1000 : 0;
+      var ms = /^\d+$/.test(String(ra || '').trim()) ? +ra * 1000
+        : (ra && Date.parse(ra) > Date.now() ? Date.parse(ra) - Date.now() : 0);
       if (!ms) ms = Math.min(60000, 5000 * Math.pow(2, rateStep));
       rateUntil = Date.now() + Math.min(Math.max(ms, 1000), 300000);
       rateStep = Math.min(rateStep + 1, 4);
@@ -157,11 +161,13 @@
   }
   function hideDating() {
     var dm = document.getElementById('datingMeta');
-    if (dm) dm.textContent = '';
+    if (dm && dm.textContent) dm.textContent = '';
     if (!datingCard) return;
     if (document.activeElement === datingCard) {
-      var g = document.querySelector('[data-go="games"]');
-      if (g) g.focus();
+      /* 119: naechste Karte in Hub-Reihenfolge ist Chat. */
+      var g = document.querySelector('[data-go="chat"]') ||
+        document.querySelector('.card:not([hidden])');
+      if (g && g !== datingCard) g.focus();
     }
     datingCard.hidden = true;
   }
@@ -174,17 +180,17 @@
     }
     if (Date.now() < rateUntil) {
       var sec = Math.ceil((rateUntil - Date.now()) / 1000);
-      if (statusEl) statusEl.textContent =
+      setStatusText(
         'Zu viele Anfragen – echter Stand lädt in ' + sec +
-        ' Sek. wieder. Alle Bereiche bleiben nutzbar.';
+        ' Sek. wieder. Alle Bereiche bleiben nutzbar.');
       setRetry(false); scheduleWake();
       return;
     }
     if (!navigator.onLine) {
       standAt = Date.now();
       hideDating(); clearLive('Live-Stand offline nicht ladbar');
-      if (statusEl) statusEl.textContent =
-        'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.';
+      setStatusText(
+        'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.');
       setRetry(false);
       return;
     }
@@ -193,7 +199,7 @@
     if (retryBtn) retryBtn.disabled = true;
     if (statusEl) {
       statusEl.setAttribute('aria-busy', 'true');
-      if (manual) statusEl.textContent = 'Echter Stand wird geladen …';
+      if (manual) setStatusText('Echter Stand wird geladen …');
     }
     var ctrl = ('AbortController' in window) ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
@@ -224,17 +230,18 @@
       if (p.dating_profile_created === true) {
         if (datingCard) datingCard.hidden = false;
         var dm = document.getElementById('datingMeta');
-        if (dm) dm.textContent = p.dating_suspended === true
+        var dt = p.dating_suspended === true
           ? 'Dating ist für dein Konto gesperrt'
           : p.dating_visible === true
             ? 'Dein Dating-Profil ist sichtbar geschaltet'
             : 'Dein Dating-Profil ist gerade nicht sichtbar';
-        if (statusEl) statusEl.textContent =
-          'Echter Stand geladen – tippe auf einen Bereich.';
+        if (dm && dm.textContent !== dt) dm.textContent = dt;
+        setStatusText(
+          'Echter Stand geladen – tippe auf einen Bereich.');
       } else {
         hideDating();
-        if (statusEl) statusEl.textContent =
-          'Dating ist erst sichtbar, wenn du selbst ein Dating-Profil erstellt hast (im Profil). Alle anderen Bereiche gehen schon.';
+        setStatusText(
+          'Dating ist erst sichtbar, wenn du selbst ein Dating-Profil erstellt hast (im Profil). Alle anderen Bereiche gehen schon.');
       }
       setRetry(true);
     }).catch(function (e) {
@@ -244,13 +251,13 @@
       hideDating();
       if (e && e.code === 429) {
         var sec = Math.max(1, Math.ceil((rateUntil - Date.now()) / 1000));
-        if (statusEl) statusEl.textContent =
+        setStatusText(
           'Zu viele Anfragen – echter Stand lädt in ' + sec +
-          ' Sek. wieder. Alle Bereiche bleiben nutzbar.';
+          ' Sek. wieder. Alle Bereiche bleiben nutzbar.');
         setRetry(false); scheduleWake(); return;
       }
-      if (statusEl) statusEl.textContent =
-        'Echter Stand gerade nicht ladbar – Dating bleibt versteckt, bis er da ist. Alle anderen Bereiche bleiben nutzbar.';
+      setStatusText(
+        'Echter Stand gerade nicht ladbar – Dating bleibt versteckt, bis er da ist. Alle anderen Bereiche bleiben nutzbar.');
       setRetry(false);
     }).finally(function () {
       if (timer) clearTimeout(timer);
@@ -272,7 +279,7 @@
   var liveBadge = document.getElementById('liveBadge');
   var liveMeta = document.getElementById('liveMeta');
   var liveBtn = document.getElementById('liveBtn');
-  var liveSeq = 0, liveLoading = false;
+  var liveSeq = 0, liveLoading = false, liveSig = null, liveTimer = null;
   function cleanText(v) {
     if (typeof v !== 'string') return '';
     var s = v.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\ufeff\u2060\u2066-\u2069]/g, ' ')
@@ -281,6 +288,9 @@
     return s.trimEnd();
   }
   function clearLive(text) {
+    var sig = 'clear:' + (text || '');
+    if (sig === liveSig) return; /* 119: gleicher Stand, kein Flackern */
+    liveSig = sig;
     var lc = document.getElementById('liveCard');
     if (lc) lc.setAttribute('aria-label',
       'Live öffnen: live gehen oder echte Lives ansehen');
@@ -297,35 +307,48 @@
     var mine = !!(d.current_live &&
       typeof d.current_live === 'object' &&
       !Array.isArray(d.current_live));
-    var lc = document.getElementById('liveCard');
-    if (lc) lc.setAttribute('aria-label', mine
-      ? 'Live öffnen: zurück in dein Live'
-      : 'Live öffnen: live gehen oder echte Lives ansehen');
-    if (liveBtn) liveBtn.textContent =
-      mine ? 'Zur\u00fcck ins Live \u2192' : 'Jetzt live gehen \u2192';
-    if (liveBadge) {
-      liveBadge.hidden = false;
-      liveBadge.classList.toggle('neutral', n === 0);
-      liveBadge.textContent = n
-        ? ('\u25cf ' + (n >= 30 ? 'mind. ' : '') + n + ' LIVE')
-        : 'Gerade kein Live';
-    }
     var names = d.live.slice(0, 2).map(function (r) {
       return cleanText(r && (r.host_display_name || r.host_username));
     }).filter(Boolean);
-    if (liveMeta) liveMeta.textContent = mine
+    var aria = mine ? 'Live öffnen: zurück in dein Live'
+      : 'Live öffnen: live gehen oder echte Lives ansehen';
+    var btn = mine ? 'Zur\u00fcck ins Live \u2192' : 'Jetzt live gehen \u2192';
+    var badge = n ? ('\u25cf ' + (n >= 30 ? 'mind. ' : '') + n + ' LIVE')
+      : 'Gerade kein Live';
+    var meta = mine
       ? 'Du bist gerade in einem Live dabei \u2013 tippe, um zur\u00fcckzugehen'
       : n ? (n === 1 ? '1 echtes Live wird dir gezeigt'
               : (n >= 30 ? 'Mindestens ' : '') + n + ' echte Lives werden dir gezeigt')
             + (names.length ? ' \u00b7 mit ' + names.join(', ')
                + (n > names.length ? ' und mehr' : '') : '')
       : 'Starte selbst ein Live oder schau gleich wieder rein';
+    var sig = [aria, btn, badge, meta].join('|');
+    if (sig === liveSig) return; /* 119: gleicher Stand, kein Flackern */
+    liveSig = sig;
+    var lc = document.getElementById('liveCard');
+    if (lc) lc.setAttribute('aria-label', aria);
+    if (liveBtn) liveBtn.textContent = btn;
+    if (liveBadge) {
+      liveBadge.hidden = false;
+      liveBadge.classList.toggle('neutral', n === 0);
+      liveBadge.textContent = badge;
+    }
+    if (liveMeta) liveMeta.textContent = meta;
+  }
+  /* 119: Poll-Timer startet bei jeder echten Live-Ladung neu -
+     kein Doppel-Poll 1 s nach Sichtbar-/Online-Ladung, und der
+     20-s-Takt auf der Karte bleibt trotzdem ehrlich. */
+  function scheduleLivePoll() {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(function () {
+      loadLive(); scheduleLivePoll();
+    }, 20000);
   }
   function loadLive() {
     if (liveLoading || document.hidden || !navigator.onLine ||
         sessionGone || authBlocked) return;
     if (Date.now() < rateUntil) { scheduleWake(); return; }
-    liveLoading = true; liveAt = Date.now();
+    liveLoading = true; liveAt = Date.now(); scheduleLivePoll();
     var seq = ++liveSeq;
     var ctrl = ('AbortController' in window) ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
@@ -357,7 +380,7 @@
       liveLoading = false;
     });
   }
-  setInterval(loadLive, 20000);
+  scheduleLivePoll();
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) {
       if (Date.now() - standAt > 15000) loadStand(false);
@@ -367,8 +390,8 @@
   addEventListener('offline', function () {
     liveSeq++; standSeq++; liveAt = 0;
     clearLive('Live-Stand offline nicht ladbar'); hideDating();
-    if (statusEl && !sessionGone) statusEl.textContent =
-      'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.';
+    if (!sessionGone) setStatusText(
+      'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.');
     if (!sessionGone) setRetry(false);
     loadStand(false);
   });
