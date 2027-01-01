@@ -1,3 +1,17 @@
+// Snapshot 117 / KI9 (7181-7190): YouTube/Filter-410 auch
+// ytmusic2/you-tube2/ytube2/youtubevideos/myyoutube/youtu.be/
+// youtube+music und ar-/skin-/camera-/kamera-/apply-filter/
+// beauty(-mode)/face-beauty, Filter-Segment auch me|video/*
+// (live/gifts/effects bleibt echt). Standort-Altrouten mit
+// Ziffern-Suffix und Segment ueberall (users/5/location,
+// dating/users/5/gps, me/position, distance/distanz/map/karte)
+// ehrlich 410, dating/location + location-info + nearby echt,
+// Stadt-Feld mit Kurz-Koordinaten (50.9 10.3)/Strassen-Kompo-
+// situm (Hauptstrasse 5) wird nie gezeigt. Voice-Text auch
+// sprachnachricht/audio/chat-/room-/group-/dating-voice +
+// typing/tastatur/txt/texting ehrlich voice_only (Live-Text
+// bleibt). Bots nie Dating/erkennbar, Melder nie bestraft,
+// kein Suchtext, keine Koordinaten.
 // Snapshot 116 / KI9 (7081-7090): Strike-Sperre im Legacy-
 // Direktpfad echt (Session laedt suspended_until, requireUser
 // blockiert Gesperrte; Melden/Me/Logout-All bleiben offen,
@@ -983,7 +997,7 @@ function safeCity(v){
  if(!c)return null;
  // 116 (7086): Stadt-Feld mit Koordinaten/Adresse/PLZ-Strasse
  // aus Altbestand wird nie gezeigt (nur grobe Stadt im Swipe).
- if(/-?\d{1,3}[.,]\d{3,}/.test(c)||/\b(?:strasse|straße|str\.|weg|allee|platz|gasse|ring|damm)\s+\d/i.test(c)||/^\d{4,5}\s+\S/.test(c)||/\b(?:lat|lng|lon|gps|koordinaten)\b/i.test(c))return null;
+ if(/-?\d{1,3}[.,]\d+/.test(c)||/-?\d{1,3}\s*[,;]\s*-?\d{1,3}\b/.test(c)||/(?:strasse|straße|str\.?|weg|allee|platz|gasse|ring|damm|ufer|chaussee|promenade)\s*\d/i.test(c)||/^\d{4,5}\s+\S/.test(c)||/\b(?:lat|lng|lon|gps|koordinaten|latitude|longitude)\b/i.test(c)||/^[a-z0-9]{4,}\+[a-z0-9]{2,}$/i.test(c))return null; // 117: Kurz-Koordinaten/Hauptstrasse 5/Plus-Code nie als Stadt
  return ['warn','permanent'].includes(classifyText(c,'profile').action)?null:c;
 }
 function safeUsername(v){ // Snapshot 70 (KI8, 2476): Alt-Username nicht roh (Bidi/Verbotenes/Leerzeichen)
@@ -5725,13 +5739,13 @@ async function handleApiRequest(context){
  if(/^(filters?|effekte?|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:live|youtube|create|studio|profile|dating|chat|games?)\/(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|filters?|effekte?|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
-   ||gone111.split('/').some(seg=>/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|effekte?|vorlagen?|templates?|stickers?)\d*$/.test(seg))) // 116: effekt/gesichts-filter/Ziffern/Segment 410 (live/gifts/effects bleibt echt: effects nur als Segment unter live? s. u.)
+   ||gone111.split('/').some(seg=>/^(?:filters?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|effekte?|vorlagen?|templates?|stickers?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*$/.test(seg))) // 117/116: Filter-Segment ueberall (me/video), ar/beauty 410 (live/gifts/effects bleibt echt)
   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)(\/|$)/.test(gone111))
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
- if(/^(gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location)(\/|$|[-_.])/.test(gone111)||/^(?:me|profile|users?)\/(?:location|gps|coordinates?|koordinaten|geolocation|latlng|latitude|longitude|standort)(\/|$)/.test(gone111)||/^dating\/(?:gps|coordinates?|koordinaten|geolocation|latlng|latitude|longitude|standort)(\/|$)/.test(gone111)) // 116: Standort-Altrouten ehrlich 410, dating/location bleibt echt
+ if(gone111!=='dating/location'&&gone111!=='location-info'&&(/^(gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some(seg=>/^(?:location|gps|coordinates?|koordinaten|geolocation|latlng|lat-lng|latitude|longitude|standort|position|distance|distanz|entfernung|map|karte)\d*$/.test(seg)))) // 117/116: Standort-Segment/Ziffern ehrlich 410, dating/location+location-info+nearby echt
   return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
  if(/^(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
   return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
@@ -5751,8 +5765,9 @@ async function handleApiRequest(context){
  // 115 (6986): YouTube komplett raus - jede Variante ehrlich
  // 410 vor Auth/CSRF/DB statt 404/voice_only (Filter/Vorlagen
  // oben schon youtube_templates_removed).
- if(/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(\/|$|[-_.])/.test(gone111)
-   ||gone111.split('/').some(seg=>/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-music|ytmusic|youtubemusic|youtubeshorts|yt-shorts|youtube-shorts|youtube-music)$/.test(seg))) // 116: yt-music/youtubemusic/Segment 410
+ if(/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(\/|$|[-_.+])/.test(gone111)
+   ||/^(ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be)\d*(\/|$|[-_.+])/.test(gone111)
+   ||gone111.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos)\d*$/.test(seg))) // 117/116: ytmusic2/you-tube2/myyoutube/youtu.be/Segment ehrlich 410
   return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
  // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
  // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).
@@ -5760,7 +5775,14 @@ async function handleApiRequest(context){
  // Support (Meldung ans Team), Admin, Auth und Dating (dort
  // Bot-/Profil-Codes) bleiben wie sie sind.
  if(request.method!=='GET'&&/^(rooms|groups|group|gruppen|chat|chat-rooms|chatroom|gruppenchat|groupchat|inbox|postfach|friends|freunde|freund|match|matches|kommentare|nachrichten|comments|messages|voice|friend-voice|match-voice|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls|dm|direct|private|privat|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(gone111) // 116/114: Text-Varianten ehrlich voice_only
-    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
+    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms','typing','tastatur','txt','texting','schreibnachricht','send-message','message-send','nachricht-senden','eingabe'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
+  return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+ // 117 (7186): Text unter Voice-Praefix (sprachnachricht/audio/
+ // chat-/room-/group-/dating-voice) ehrlich voice_only statt
+ // CSRF/404; Senden der Sprachnachricht selbst (send/voice)
+ // und Live-Text bleiben unberuehrt.
+ if(request.method!=='GET'&&/^(sprachnachricht|sprachnachrichten|audio|audionachricht|chat-voice|room-voice|group-voice|dating-voice|voice-message|voice-messages)\//.test(gone111)
+    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','nachricht','nachrichten','textnachricht','txt','typing','tastatur','keyboard','schreiben','tippen','texten','chatten','sms'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
@@ -6472,7 +6494,7 @@ async function handleApiRequest(context){
   // friends/message, inbox/text) ehrlich voice_only statt
   // generisch 404. Alt-Listen (GET) und Voice-Routen bleiben.
   if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox|chat|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(path.toLowerCase()) // 113: Synonyme + Case
-     &&path.toLowerCase().split('/').some(seg=>{try{seg=decodeURIComponent(seg)}catch(e){}return['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms'].includes(seg.replace(/\.[a-z0-9]+$/,''))})){ // 116/113: kodierte Segmente
+     &&path.toLowerCase().split('/').some(seg=>{try{seg=decodeURIComponent(seg)}catch(e){}return['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms','typing','tastatur','txt','texting','schreibnachricht','send-message','message-send','nachricht-senden','eingabe'].includes(seg.replace(/\.[a-z0-9]+$/,''))})){ // 117/116/113: kodierte Segmente + typing/txt
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     if(path.startsWith('dating/')&&strictBot104(auth.user.is_test_bot))
       return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);

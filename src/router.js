@@ -1,3 +1,18 @@
+// Snapshot 117 / KI8 (7171-7180), Version 2027.01.01-113:
+// YouTube-Komposita youtubekidsapp/ytshort/youtubeshort +
+// youtube-/yt-Praefix ehrlich 410, Filter/Vorlagen-Komposita
+// videofilter/photofilter/filterapps/stickerpacks/effects-
+// pack/videotemplate/templatesapp 410 ausser Live/Spiele,
+// Standort standortkarte/locationhistory/whereabouts/
+// heimat-/privatadresse/bewegungsdaten/ortungsdienst 410,
+// Scrubber miles_away/entfernung_in_km/wohnstadt_name/
+// whereabouts/bewegungsdaten/clientip + Paar mit +/&,
+// Dating-Standort-Body strippt dieselben Alias-Felder,
+// finalize strippt CORS-/Server-/weitere IP-Header und
+// scrubbt Location, errJson mit HSTS/COOP/CORP/Robots wie
+// finalize. Firewall 117 (SSRF-Felder/IPv6/Proto/Polling).
+// Haupt-Admin nie ausgesperrt, keine rohe IP, ehrlich kein
+// absoluter Schutz.
 // Snapshot 116 / KI8 (7071-7080), Version 2027.01.01-112:
 // YouTube-Komposita ohne Trenner (youtubekids/ytmusic/
 // myyoutube/youtubehd) + Punkt-Segmente (m.youtube/
@@ -258,7 +273,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-112'; // 116/7071, wie firewall.js
+export const FLIVANTO_VERSION = '2027.01.01-113'; // 117/7171, wie firewall.js
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -775,14 +790,27 @@ export function scrubCoordinates(value,depth=0){
        ||['w3w','plus_code','pluscode','open_location_code','olc',
           'geohash','what3words','what_3_words','three_words',
           'grid_ref','gridref','os_grid','map_ref','mgrs_ref'].includes(lk) // 106/6072, 109 Grid-Ref
-       ||lk.split('_').some(t=>['address','adresse','geohash','what3words'].includes(t));
+       ||lk.split('_').some(t=>['address','adresse','geohash','what3words'].includes(t))
+       // 117/7173: whereabouts/Bewegungs-/Aufenthaltsdaten +
+       // wohnstadt_name (Stadt-Kompositum) gingen roh durch.
+       ||['whereabouts','bewegungsdaten','bewegungsprofil',
+          'aufenthaltsdaten','standortverlauf','location_history',
+          'locationhistory','wohnstadt_name','heimatstadt_name']
+          .includes(lk)
+       ||/(?:^|_)(?:wohnstadt|heimatstadt)(?:_(?:name|label|text|display|formatted))+$/.test(lk);
      // 106/6072: exakte Distanz ist Standort (Triangulation),
      // nur Bucket-Label + eigene max_distance_km-Einstellung bleiben.
     const distKey=(['distance_km','distance_m','distance_metres',
        'distance_meters','exact_distance','dist_km','dist_m','dist',
        'entfernung_km','entfernung_m','distance_in_km','distance_in_m',
        'nearby_km','nearby_m','km_away','meters_away','metres_away',
-       'away_km','away_m','away','range_km','range_m'].includes(lk) // 107/6175, 108/6274 dist/away/range
+       'away_km','away_m','away','range_km','range_m',
+       // 117/7173: miles_away/entfernung_in_km/naehe_km/
+       // nearby_distance_km/distanz_in_km/away_miles exakt.
+       'miles_away','away_miles','entfernung_in_km',
+       'entfernung_in_m','distanz_in_km','distanz_in_m',
+       'distance_in_miles','naehe_km','naehe_m','nähe_km',
+       'nearby_distance_km','nearby_distance_m'].includes(lk) // 107/6175, 108/6274 dist/away/range
        ||((lk==='distance'||lk==='entfernung')
          &&(typeof v==='number'
            ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m|metern?|kilometern?)?$/i.test(v.trim())))) // 108/6274 '2.3 km' exakt
@@ -829,12 +857,18 @@ export function scrubCoordinates(value,depth=0){
        'remote_address','cf_connecting_ip','x_forwarded_for',
        'forwarded_for','user_ip','login_ip','last_ip',
        'ipaddress','ipaddr','ipv4','ipv6','remote_ip'].includes(lk) // 109/6372
-       ||(lk.split('_').includes('ip')&&lk!=='ip_hash'&&lk!=='iphash')) // 109, 110/6474 nur Hash darf bleiben (Firewall-Status)
+       ||(lk.split('_').includes('ip')&&lk!=='ip_hash'&&lk!=='iphash')
+       ||['clientip','remoteip','userip','loginip','lastip',
+          'ipadresse','hostip'].includes(lk.replace(/_/g,''))) // 109, 110/6474, 117/7173 clientip flach
        &&typeof v!=='boolean'&&v!==null;
      if(!coordKey&&!locVal&&!keyIsPair&&!ipKey&&!distKey){
       // 109/6374: Koordinaten/IP auch im Schluessel ('pos 52.52,13.40').
-      const outKey=/°|\d[.,]\d|(?:\d{1,3}\.){3}\d{1,3}|::|\b(lat|lon|gps|standort|location)\b/i.test(k)
-        ?scrubCoordinates(k,depth+1):k;
+      // 117/7173: Dezimalzahl mit >=4 Stellen im Key ist
+      // eine Koordinaten-Komponente (52.5200_me), im Wert
+      // bleibt sie (Betrag/Version moeglich).
+      const outKey=(/°|\d[.,]\d|(?:\d{1,3}\.){3}\d{1,3}|::|\b(lat|lon|gps|standort|location)\b/i.test(k)
+        ?scrubCoordinates(k,depth+1):k)
+        .replace(/-?\d{1,3}[.,]\d{4,}/g,'[Standort entfernt]');
       out[outKey]=(BASE64_KEY.test(k)||isBase64Value(v))&&typeof v==='string'
         ?v:scrubCoordinates(v,depth+1);}} // 100/5473 Base64 nie anfassen
    return out;}
@@ -878,22 +912,25 @@ export function scrubCoordinates(value,depth=0){
    .replace(COORD_LABELED,'[Standort entfernt]')
    .replace(COORD_NE,'[Standort entfernt]') // 96/5068
    .replace(/-?\d{1,3}[.,]\d{2,}\s*\)\s*\(\s*-?\d{1,3}[.,]\d{2,}/g,'[Standort entfernt]') // 108/6273 (52.52)(13.40)
-   .replace(/-?\d{1,3}[.,]\d{2,}\s*[_x]\s*-?\d{1,3}[.,]\d{2,}/g,'[Standort entfernt]') // 112/6675 Paar mit _/x
+   .replace(/-?\d{1,3}[.,]\d{2,}\s*[_x+&]\s*-?\d{1,3}[.,]\d{2,}/g,'[Standort entfernt]') // 112/6675 Paar mit _/x, 117/7174 +/&
    .replace(COORD_PAIR,'[Standort entfernt]')
    .replace(/-?\d{1,3}[.,]\d{2,}(?:\s+-\s+|\s+(?:und|and)\s+)-?\d{1,3}[.,]\d{2,}/gi,'[Standort entfernt]') // 103/5777 '52.5200 - 13.4050'/'und'
    .replace(COORD_PAIR1,'[Standort entfernt]') // 96/5068
    // 105/5977: rohe IPv4/IPv6 in Texten raus (Versionen wie
    // 2027.01.01 bleiben: Oktette <=255, Wortgrenzen).
    .replace(/::ffff:(?:\d{1,3}\.){3}\d{1,3}\b/gi,'[IP entfernt]') // 113 mapped IPv6 voll, nicht ::ffff:[IP].2.1
-   .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,m=>
+   // 117/7173: \b scheiterte nach '_' (x_1.2.3.4 im Key/
+   // Wert ging roh durch); Lookbehind statt Wortgrenze,
+   // Version 2027.01.01.5 bleibt (Start mitten in Zahl zu).
+   .replace(/(?<![0-9A-Za-z.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])/g,m=>
      m.split('.').every(o=>Number(o)<=255)?'[IP entfernt]':m)
    .replace(/\b[0-9a-fA-F:]*::[0-9a-fA-F:]+(?:%[a-zA-Z0-9]+)?\b/g,'[IP entfernt]') // 113 Zone fe80::1%eth0
-   .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
+   .replace(/(?<![0-9A-Za-z:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![0-9A-Za-z_:])/g,m=>
      // 114/6876: volle IPv6 auch rein numerisch (2001:0:0:0:0:0:0:1
      // hat 7 Doppelpunkte); Uhrzeit 12:30:45 (2) bleibt.
      /[a-fA-F]/.test(m)||(m.match(/:/g)||[]).length>=4?'[IP entfernt]':m);}
  return value;}
-const SCRUB_HINT=/stadt|entfernung|distanz|luftlinie|proximity|range|residence|quarter|neighborhood|neighbourhood|lokation|three_words|gridref|os_grid|map_ref|"long"|city_name|_city|stadtname|ortsname|wohnort_name|heimatort_name|city_label|stadt_label|position_label|district_name|stadtteil_name|ungefaehr|(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F]{1,4}|koordinaten|standortdaten|gpsdaten|geodaten|positionsdaten|position_[xy]|stadtteil|district|neighborhood|neighbourhood|quarter|current_position|last_position|gps_position|lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|town|village|gemeinde|birth|entfernt|markt|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
+const SCRUB_HINT=/whereabouts|bewegungs|aufenthaltsdaten|standortverlauf|location_?history|miles_away|away_miles|naehe_|nähe_|clientip|remoteip|userip|loginip|lastip|ipadresse|hostip|stadt|entfernung|distanz|luftlinie|proximity|range|residence|quarter|neighborhood|neighbourhood|lokation|three_words|gridref|os_grid|map_ref|"long"|city_name|_city|stadtname|ortsname|wohnort_name|heimatort_name|city_label|stadt_label|position_label|district_name|stadtteil_name|ungefaehr|(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F]{1,4}|koordinaten|standortdaten|gpsdaten|geodaten|positionsdaten|position_[xy]|stadtteil|district|neighborhood|neighbourhood|quarter|current_position|last_position|gps_position|lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|town|village|gemeinde|birth|entfernt|markt|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
  if(!response.body)return response;
@@ -927,7 +964,7 @@ async function scrubJsonResponse(response){
      {status:response.status,statusText:response.statusText,headers});
  }catch(e){return response;}}
 export async function handleRequest(request,env){
- const errJson=(status,code,error,retryAfter)=>new Response(JSON.stringify({ok:false,code,reason:code,error,retryable:status===429||status===408||status>=500,...(retryAfter?{retry_after:retryAfter}:{})}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()','cross-origin-opener-policy':'same-origin-allow-popups','cross-origin-resource-policy':'same-site','x-permitted-cross-domain-policies':'none',...(status===405?{allow:'GET, POST, PUT, PATCH, DELETE, HEAD'}:{}),...(retryAfter?{'retry-after':String(retryAfter)}:{})}}); // 109/6375/6376/6378
+ const errJson=(status,code,error,retryAfter)=>new Response(JSON.stringify({ok:false,code,reason:code,error,retryable:status===429||status===408||status>=500,...(retryAfter?{retry_after:retryAfter}:{})}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()','cross-origin-opener-policy':'same-origin-allow-popups','cross-origin-resource-policy':'same-site','x-permitted-cross-domain-policies':'none','x-robots-tag':'noindex, nofollow',...(String(request.url).startsWith('https:')?{'strict-transport-security':'max-age=31536000; includeSubDomains'}:{}),...(status===405?{allow:'GET, POST, PUT, PATCH, DELETE, HEAD'}:{}),...(retryAfter?{'retry-after':String(retryAfter)}:{})}}); // 109/6375/6376/6378
  // 98: Security-Header + Koordinaten-Scrub + Retry-After zentral
  // fuer JEDE Antwort (auch Gate/Health/Firewall, die frueher am
  // Header-/Scrub-Pfad vorbeiliefen).
@@ -1013,10 +1050,24 @@ export async function handleRequest(request,env){
    if(!headers.has('x-permitted-cross-domain-policies'))headers.set('x-permitted-cross-domain-policies','none');
    try{if(new URL(request.url).protocol==='https:'&&!headers.has('strict-transport-security'))
      headers.set('strict-transport-security','max-age=31536000; includeSubDomains');}catch(e){}
-   // 109/6372: rohe IP nie in Antwort-Headern.
+   // 109/6372: rohe IP nie in Antwort-Headern. 117/7179:
+   // weitere IP-/Proxy-Header, Server-Fingerprint und jede
+   // CORS-Freigabe (nur Same-Origin-App, Handler darf keine
+   // fremde Origin freigeben) raus; Location mit IP/
+   // Koordinaten wird redigiert statt roh durchgereicht.
    for(const h of ['x-forwarded-for','cf-connecting-ip','x-real-ip','x-client-ip','forwarded',
+     'x-forwarded','forwarded-for','true-client-ip','cf-pseudo-ipv4',
+     'x-azure-clientip','fastly-client-ip','x-cluster-client-ip',
+     'x-original-forwarded-for','server',
+     'access-control-allow-origin','access-control-allow-credentials',
+     'access-control-allow-methods','access-control-allow-headers',
+     'access-control-expose-headers','access-control-max-age',
      'x-powered-by','x-aspnet-version','x-aspnetmvc-version']) // 113 Fingerprinting raus
      headers.delete(h);
+   const loc117=headers.get('location');
+   if(loc117&&SCRUB_HINT.test(loc117)){
+     const clean117=scrubCoordinates(loc117);
+     if(clean117!==loc117)headers.set('location',clean117);}
    if(response.status===405&&!headers.has('allow'))headers.set('allow','GET, POST, PUT, PATCH, DELETE, HEAD');
    if(response.status===429&&!headers.has('retry-after'))headers.set('retry-after','60');
    return scrubJsonResponse(new Response(response.body,{status:response.status,statusText:response.statusText,headers}));};
@@ -1226,7 +1277,11 @@ export async function handleRequest(request,env){
       'stadt','geohash','pluscode','what3words','w3w','position','pos',
       'center','point','ort','district','stadtteil','venue','place',
       'wohnort','heimatort','aufenthaltsort','town','village','gemeinde',
-      'breitengrad','laengengrad','längengrad','x','y']);
+      'breitengrad','laengengrad','längengrad','x','y',
+      // 117/7172: Alias-Felder wie Scrubber/410-Routen.
+      'whereabouts','bewegungsdaten','bewegungsprofil',
+      'aufenthaltsdaten','standortverlauf','locationhistory',
+      'heimatadresse','privatadresse','wohnstadt','heimatstadt']);
     const isLocKey114=k=>locTok114(k).some(t=>LOC_TOK114.has(t)
       ||/^(lat|lon|lng|latitude|longitude)\d+$/.test(t));
     try{const u113=new URL(request.url);
@@ -1337,7 +1392,8 @@ export async function handleRequest(request,env){
       .test(seg.replace(/\.[a-z0-9]+$/,''))
       // 116/7072 Komposita ohne Trenner + Punkt-Segmente
       // (youtubekids/ytmusic/myyoutube/m.youtube waren 503).
-      ||/^(youtube|yt)(kids|music|shorts|hd|app|premium|tv|live|search|videos?|channel|studio|gaming|movies?)\d*$/.test(seg)
+      ||/^(youtube|yt)(kids|music|shorts?|hd|app|premium|tv|live|search|videos?|channel|studio|gaming|movies?)(app|apps|pack|packs)?\d*$/.test(seg) // 117/7171 youtubekidsapp/ytshort
+      ||/^(youtube|yt)[a-z]+\d*$/.test(seg) // 117/7171 youtube-/yt-Praefix-Kompositum (Name-Segment bleibt Profil)
       ||/^(my|the|official|google)(youtube|yt)\d*$/.test(seg)
       ||/(^|\.)(youtube|yt)(\.|$)/.test(seg)));
   if(ytAt113>=0){
@@ -1360,7 +1416,12 @@ export async function handleRequest(request,env){
        ||/^(template|vorlage|effect|effekt|filter|sticker|overlay)-/.test(seg)
        ||/^(effektfilter|vorlagenfilter|filtervorlage|gesichts-filter|beauty-filter|face-filter)\d*$/.test(seg) // 114/6873 Komposita
        ||/-(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?)\d*$/.test(seg) // 115/6974
-       ||/^(filter|template|vorlage|effect|effekt|sticker|overlay|facefilter|beautyfilter|gesichtsfilter)(app|pack|set|bundle|studio|editor)\d*$/.test(seg)))) // 116/7073 filterapp/stickerpack
+       ||/^(filter|template|vorlage|effect|effekt|sticker|overlay|facefilter|beautyfilter|gesichtsfilter)(app|pack|set|bundle|studio|editor)\d*$/.test(seg) // 116/7073 filterapp/stickerpack
+       // 117/7171: Komposita ohne Trenner + Plural-Pack
+       // (videofilter/photofilter/filterapps/stickerpacks/
+       // effects-pack/videotemplate/templatesapp waren 503).
+       ||/^[a-z0-9-]*(filters?|templates?|vorlagen?|stickers?|overlays?|facefilters?|beautyfilters?|gesichtsfilter)(app|apps|pack|packs|set|bundle|studio|editor)?\d*$/.test(seg)
+       ||/^(effects?|effekte?)-(app|apps|pack|packs|set|bundle|studio|editor)\d*$/.test(seg))))
     return errJson(410,'templates_removed','Vorlagen, Filter und Effekte wurden entfernt.');
   // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
   // ist allgemein verboten - auch me/profile/location,
@@ -1381,7 +1442,17 @@ export async function handleRequest(request,env){
     ||/^(standort|gps|geo|location|positions|adress|koordinaten)(daten|data)$/.test(seg) // 113 standortdaten/gpsdaten/geodaten/locationdata
     ||/^(location|locations|standort|geo|gps|position|coords|coord|lat|lon|lng|latitude|longitude|breitengrad|laengengrad|längengrad|ortung|ort|adresse|address|city|stadt|heimatstadt|wohnstadt|koordinaten|koordinate|geodaten|gpsdaten|standortdaten|town|venue|place|district|stadtteil|gemeinde|village|heimat|geolocation|track|tracking|umgebung|naehe|nähe|lokation|aufenthalt|wohnort|heimatort|aufenthaltsort)\d+$/.test(seg) // 108, 114/6874, 115/6975 lat2/coord2/heimatstadt2
     ||/(standort|wohnort|heimatort|aufenthaltsort)$/.test(seg) // 115/6975 kartenstandort
-    ||/^(breiten|laengen|längen)-(grad|grade)$/.test(seg); // 114/6874 breiten-grad
+    ||/^(breiten|laengen|längen)-(grad|grade)$/.test(seg) // 114/6874 breiten-grad
+    // 117/7172: Karten-/Verlaufs-/Dienst-/Adress-Komposita
+    // (standortkarte/locationhistory/whereabouts/heimat-/
+    // privatadresse/bewegungsdaten/ortungsdienst waren 503).
+    ||['standortkarte','locationhistory','whereabouts',
+       'bewegungsdaten','bewegungsprofil','aufenthaltsdaten',
+       'standortverlauf','gpsverlauf','ortungsdienst',
+       'standortdienst','locationservice','geodienst']
+       .includes(seg.replace(/-/g,''))
+    ||/(adresse|anschrift)$/.test(seg.replace(/-/g,''))
+    ||/^(standort|gps|location|ortungs?|geo)-(karte|verlauf|dienst|history|service|daten|data)$/.test(seg);
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
   // <name> sind Profile/Bilder, kein Standort (users/<id>/
   // location bleibt verboten).

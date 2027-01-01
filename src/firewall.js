@@ -1,3 +1,17 @@
+// Flivanto eigene Firewall (Snapshot 117, KI8, 7171-7180):
+// SSRF-URL-Felder auch video/media/datei/bild/foto/audio/
+// stream/file/attachment/webadresse (privates Ziel im
+// video-Feld ging durch), private Hosts auch localho.st/
+// vcap.me + IPv6 Doku 2001:db8::/32, Discard 100::/64,
+// Multicast ff00::/8, IPv4-kompatibel ::7f00:1, Proto-/
+// NoSQL-Keys auch Zero-Width/Leerzeichen/Klammern
+// (__pro<ZW>to__, ' __proto__ ', [$where]), Auto-Live-
+// Polling fair auch GET me/me-profile/me-stats/wallet/
+// feed/profiles/dating-likes+matches/gifts-received/
+// shop-catalog/me-blocks (IP-Bann Fremder wuergt Profil-/
+// Wallet-/Home-Auto-Live nicht ab, User-Limit bleibt).
+// Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine
+// rohe IP (nur Hash), ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 116, KI8, 7071-7080,
 // Version 2027.01.01-112): SSRF auch nackte Hosts ohne Schema
 // (foo.localhost/sub.lvh.me/127.0.0.1.nip.io/foo.internal
@@ -148,8 +162,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '116.1'; // 116/7071-7080 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-112'; // 116/7071
+export const FIREWALL_VERSION = '117.1'; // 117/7171-7180 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-113'; // 117/7171
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -285,7 +299,7 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|ip|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover|forward|postback|pingback|notify|outbound|relay)($|_)/i; // 116/7072 forward/postback/notify // 109/6371, 110/6476, 114/6878 ip/ip_address (private IP im Feld = SSRF-Ziel, oeffentliche bleibt)
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|ip|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover|forward|postback|pingback|notify|outbound|relay|video|videos|media|datei|file|files|attachment|anhang|bild|bilder|foto|fotos|audio|stream|clip|song|musik|webadresse|internetadresse|profilseite)($|_)/i; // 116/7072, 117/7175 video/media/datei/bild/audio/stream // 109/6371, 110/6476, 114/6878 ip/ip_address (private IP im Feld = SSRF-Ziel, oeffentliche bleibt)
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
 const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
@@ -499,7 +513,16 @@ export function classifyRoute(method, path) {
       || ['chat-rooms', 'chat-rooms/blocks', 'friends',
           'follow-requests', 'inbox', 'me/activity',
           'dating/profile', 'chat-rooms/whatsapp', // 115/6977 WhatsApp-Liste Auto-Live
-          'support/bug-reports'].includes(p) // 115/6977 Support-Status-Poll 45 s
+          'support/bug-reports', // 115/6977 Support-Status-Poll 45 s
+          // 117/7178 Auto-Live Home/Profil/Dating: Session-/
+          // Profil-/Wallet-/Feed-/Likes-/Match-/Geschenke-/
+          // Shop-/Block-Stand pollt die App selbst - IP-Bann
+          // Fremder darf das eingeloggte Auto-Live nicht
+          // abwuergen (User-Limit 900 bleibt die Bremse).
+          'me', 'me/profile', 'me/stats', 'wallet', 'feed',
+          'profiles', 'home', 'dating/likes', 'dating/matches',
+          'gifts/received', 'shop/catalog', 'me/blocks',
+          'me/subscriptions'].includes(p)
       || p === 'messages' || /^matches\/\d+\/call\/signals$/.test(p)))
     || (m === 'POST' && p === 'live/heartbeat')) routeClass = 'polling';
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
@@ -587,7 +610,9 @@ function isPrivateHost(hostname) {
     // Labels (127.0.0.1.nip.io, 10-0-0-5.sslip.io).
     || h.endsWith('.localhost') || h === 'lvh.me' || h.endsWith('.lvh.me')
     || h === 'localtest.me' || h.endsWith('.localtest.me')
-    || h === 'traefik.me' || h.endsWith('.traefik.me')) return true;
+    || h === 'traefik.me' || h.endsWith('.traefik.me')
+    || h === 'localho.st' || h.endsWith('.localho.st') // 117/7176
+    || h === 'vcap.me' || h.endsWith('.vcap.me')) return true;
   { const labels = h.split(/[.-]/);
     for (let i = 0; i + 3 < labels.length; i++) {
       const q = labels.slice(i, i + 4);
@@ -600,6 +625,19 @@ function isPrivateHost(hostname) {
     } }
   if (h === '::1' || h === '::' || /^fe[89ab]:/.test(h)
       || (h.startsWith('fc') || h.startsWith('fd')) && h.includes(':')) return true;
+  // 117/7176: IPv6-Spezialbereiche (URL-Parser liefert
+  // komprimierte Hextets): Doku 2001:db8::/32, Discard
+  // 100::/64, Multicast ff00::/8, Benchmark 2001:2::/48,
+  // IPv4-kompatibel ::a.b.c.d (Parser: ::7f00:1) privat.
+  if (/^2001:db8(?::|$)/.test(h) || /^100::/.test(h)
+      || /^ff[0-9a-f]{2}:/.test(h) || /^2001:2(?::|$)/.test(h)) return true;
+  const compat = /^::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (compat) {
+    const a = parseInt(compat[1], 16) >> 8, b = parseInt(compat[1], 16) & 255;
+    if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 169 && b === 254)
+      || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
+  }
   // 100/5468: IPv4-mapped IPv6 (::ffff:7f00:1 = 127.0.0.1,
   // URL-Parser normalisiert so) war kein privates Ziel.
   const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
@@ -641,7 +679,12 @@ function inspectJson(value, depth, state) {
   if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
       // 109/6371: auch Punkt-Segmente (a.__proto__, a.$gt).
-      const keySegs = k.normalize('NFKC').split('.'); // 114/6878 Fullwidth ＿＿proto＿＿/＄gt
+      // 117/7177: Zero-Width/Leerzeichen/Klammern im Key
+      // (__pro<ZW>to__, ' __proto__ ', [$where]) wie der
+      // nackte Key - Merge-Handler strippt sonst anders.
+      const keySegs = k.normalize('NFKC')
+        .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+        .split('.').map((s) => s.trim().replace(/^[\[\]'"]+|[\]\]'"]+$/g, '')); // 114/6878 Fullwidth
       if (keySegs.some((s) => ['__proto__', 'constructor', 'prototype',
           '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
       if (keySegs.some((s) => s.startsWith('$'))) return 'nosql_injection'; // 102/5668
@@ -666,7 +709,9 @@ function inspectJson(value, depth, state) {
             // 111/6574: Proto-/NoSQL-Keys auch in URL-Objekten
             // (links:{__proto__:...} ging sonst ungeprueft durch).
             for (const [ok, ov] of Object.entries(cur)) {
-              const segs2 = ok.normalize('NFKC').split('.'); // 114/6878
+              const segs2 = ok.normalize('NFKC') // 114/6878, 117/7177 wie oben
+                .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+                .split('.').map((s) => s.trim().replace(/^[\[\]'"]+|[\]\]'"]+$/g, ''));
               if (segs2.some((s) => ['__proto__', 'constructor', 'prototype',
                   '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
               if (segs2.some((s) => s.startsWith('$'))) return 'nosql_injection';

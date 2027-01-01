@@ -20,6 +20,20 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 117 (KI7, 7161-7170), Version 2027.01.01-113:
+// Auto-Status zaehlt nur exakte TestBot1..50 (Name+Mail-
+// Nummer gleich, 🤖/18+/user/bestaetigt/nicht gesperrt/
+// deaktiviert/suspendiert/Admin, Support-Titel exakt) -
+// fremde is_test_bot-Flag-Konten machten ready sonst wahr.
+// Seed-Erfolg nur mit exakter Mail je Bot, Passwort-Hash,
+// Profil+Wallet-Zeile in DB. Bot-/Support-Admin-Funktionen
+// pruefen Haupt-Admin+Modus selbst (Defense in Depth, 404).
+// Dating-Gate (app) auch Suspendierung beider Seiten.
+// Wallet: sequenzieller Claim wird bei Buchungsfehler
+// entfernt (Retry nie Fake-Duplicate). Chatliste s.
+// chatrooms.js (Dating-Gate vor Limit, Offset, Mitglieder
+// je Raum, Ungelesen = Gate). Wallet alles bis 0, nie
+// negativ. Migration 7101-7200 nur Datei, nicht ausfuehren.
 // Snapshot 115 (KI7, 6961-6970), Version 2027.01.01-111:
 // Audit-P1 aus 114 gefixt: Bot-Passwort NICHT mehr aus der
 // Bot-Nummer/Code ableitbar. Jeder Seed erzeugt je Bot ein
@@ -312,7 +326,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-112'; // 116/7068, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-113'; // 117/7168, Health+Status (Name historisch)
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -3117,8 +3131,19 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   // denselben >=0-Guards (bis 0, nie negativ) statt 500;
   // Claim-ohne-Buchung raeumt die Pruefung unten weg.
   let results;
-  if (typeof env.DB.batch === 'function') results = await env.DB.batch(walletStmts);
-  else { results = []; for (const st of walletStmts) results.push(await st.run()); }
+  try {
+    if (typeof env.DB.batch === 'function') results = await env.DB.batch(walletStmts);
+    else { results = []; for (const st of walletStmts) results.push(await st.run()); }
+  } catch (e) {
+    // 117/7167: Ohne Batch ist Claim+Buchung nicht atomar.
+    // Wirft die Buchung nach dem Claim, Claim entfernen,
+    // sonst meldet der Retry duplicate ohne je gebucht zu
+    // haben (Guthaben unveraendert, ehrlich 503 oben).
+    if (typeof env.DB.batch !== 'function') {
+      try { await run(env, 'DELETE FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key); } catch { /* egal */ }
+    }
+    throw e;
+  }
   if (results[0].meta?.changes && !results[1].meta?.changes) {
     // Snapshot 52 (KI7): Ledger-Claim ohne Wallet-Buchung darf nicht
     // stehen bleiben - ein Retry saehe sonst 'duplicate', ohne dass
@@ -4457,6 +4482,7 @@ async function matchGate112(env, user, matchId) {
        o.id AS other_id,o.username AS other_username,
        o.display_name AS other_display_name,o.is_test_bot AS other_is_bot,
        o.is_banned AS other_banned,o.deactivated_at AS other_deactivated,
+       o.suspended_until AS other_suspended,me.suspended_until AS my_suspended,
        o.email_verified_at AS other_verified,o.birthdate AS other_birthdate,
        o.city AS other_city,me.city AS my_city,
        op.dating_profile_created_at AS o_created,
@@ -4487,6 +4513,8 @@ async function matchGate112(env, user, matchId) {
     && Math.abs(lon * 20 - Math.round(lon * 20)) < 0.001;
   if (!row || presentTs(row.unmatched_at) || strictFlag(row.other_is_bot)
       || strictFlag(row.other_banned) || presentTs(row.other_deactivated)
+      || activeSuspensionUntil({ suspended_until: row.other_suspended })
+      || activeSuspensionUntil({ suspended_until: row.my_suspended }) // 117/7164 wie chatrooms eligible
       || !presentTs(row.other_verified) || !adultOk(row.other_birthdate)
       || !presentTs(row.o_created) || !presentTs(row.m_created)
       || !strictFlag(row.o_vis) || !strictFlag(row.m_vis)
@@ -4891,7 +4919,7 @@ async function createBugReport(env, user, body) {
 // zaehlen als geloescht, unbekannte werden gemeldet, nicht
 // still als Erfolg verkauft.
 async function deleteSupportReports(env, actor, ids) {
-  if (!isMainAdmin(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
+  if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.'); // 117/7166 Modus dazu
   const clean = [...new Set(ids)];
   if (!clean.length || clean.length > 200
       || clean.some((id) => !Number.isSafeInteger(id) || id <= 0))
@@ -4944,10 +4972,15 @@ async function deleteSupportReports(env, actor, ids) {
 // alle Bot-Sessions loeschen, altes Passwort gilt nie weiter.
 // Wer das Passwort verliert, seedet neu (bekommt neue).
 // Jeder Bot schreibt seine Meldung in die Support-Bug-Reports.
+// 117/7166: Bot-/Support-Admin nie nur am Router-Gate -
+// jede Funktion prueft selbst Haupt-Admin + Modus an (DB),
+// sonst versteckt 404 wie der ganze Admin-Bereich.
+const mainAdminModeOk117 = (u) => !!u && isMainAdmin(u) && adminModeOn(u);
 const TEST_BOT_DOMAIN = 'flivanto-test.invalid';
 const TEST_BOT_MAX = 50; // 104/5861: 50 Test-Bots
 const newTestBotPassword = (n) => `TestBot${n}-🤖-${randomToken(24)}`;
 async function seedTestBots(env, actor, body) {
+  if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
   if (hasForeignField(body, ['count']))
     return fail(400, 'field_unsupported', 'Nur die Anzahl (count) geht hier. Es wurde nichts angelegt.');
   const count = body.count === undefined ? TEST_BOT_MAX : body.count;
@@ -5115,21 +5148,36 @@ async function seedTestBots(env, actor, body) {
   // Bots bestaetigt, als Bot markiert, .invalid-Mail, nicht
   // gesperrt. Sonst ehrlich 503 statt Fake-'50 angelegt'.
   const verifyRows = await all(env,
-    `SELECT id,username,display_name,email,birthdate,role,email_verified_at,is_test_bot,is_banned,suspended_until,deactivated_at,is_admin,is_main_admin
+    `SELECT id,username,display_name,email,password_hash,birthdate,role,email_verified_at,is_test_bot,is_banned,suspended_until,deactivated_at,is_admin,is_main_admin,
+            EXISTS(SELECT 1 FROM profiles p WHERE p.user_id=users.id) AS has_profile,
+            EXISTS(SELECT 1 FROM wallets w WHERE w.user_id=users.id) AS has_wallet
      FROM users WHERE id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
-    ...specs.map((b) => b.id));
+    ...specs.map((b) => b.id)).catch(async () => all(env,
+    // Alt-DB ohne profiles/wallets-Tabelle: ehrlich ohne
+    // Profil/Wallet verifizieren -> unten 503 statt Fake-ok.
+    `SELECT id,username,display_name,email,password_hash,birthdate,role,email_verified_at,is_test_bot,is_banned,suspended_until,deactivated_at,is_admin,is_main_admin,
+            0 AS has_profile,0 AS has_wallet
+     FROM users WHERE id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+    ...specs.map((b) => b.id)));
   // 113/6761: Erfolg nur, wenn der Bot auch 🤖-erkennbar,
   // 18-120, Rolle user und nicht deaktiviert in der DB steht
   // (einloggen/alles testen muss wirklich gehen).
-  const verifiedBots = verifyRows.filter((r) => strictFlag(r.is_test_bot)
-    && /^TestBot([1-9]|[1-4]\d|50)$/.test(String(r.username || ''))
-    && String(r.display_name || '').startsWith('🤖')
-    && presentTs(r.email_verified_at) && adultOk(r.birthdate)
-    && roleNorm(r) === 'user' && !presentTs(r.deactivated_at)
-    && !strictFlag(r.is_banned)
-    && !activeSuspensionUntil(r) && !strictFlag(r.is_admin)
-    && !strictFlag(r.is_main_admin)
-    && String(r.email || '').trim().toLowerCase().endsWith('@' + TEST_BOT_DOMAIN));
+  // 117/7165: exakt je Bot (TestBot1 != testbot99@.invalid),
+  // Hash vorhanden, Profil+Wallet echt in DB (alles testen).
+  const verifiedBots = specs.filter((b) => {
+    const r = verifyRows.find((x) => x.id === b.id);
+    return r && strictFlag(r.is_test_bot)
+      && String(r.username || '') === b.username
+      && String(r.display_name || '').startsWith('🤖')
+      && presentTs(r.email_verified_at) && adultOk(r.birthdate)
+      && roleNorm(r) === 'user' && !presentTs(r.deactivated_at)
+      && !strictFlag(r.is_banned)
+      && !activeSuspensionUntil(r) && !strictFlag(r.is_admin)
+      && !strictFlag(r.is_main_admin)
+      && String(r.email || '').trim().toLowerCase() === b.email
+      && /^pbkdf2\$\d+\$[^$]+\$[^$]+$/.test(String(r.password_hash || ''))
+      && Number(r.has_profile) === 1 && Number(r.has_wallet) === 1;
+  });
   // 112/6661: Erfolg nur, wenn JEDER Bot auch seine Support-
   // Meldung wirklich in der DB hat (kein Fake-'50 bereit').
   if (verifiedBots.length !== count
@@ -5154,7 +5202,8 @@ async function seedTestBots(env, actor, body) {
 // versehentlich gesetztem Flag) wird nie angefasst, der
 // Haupt-Admin schon gar nicht. Support-Meldungen der Bots
 // werden mitgeloescht, ausser keep_reports=true.
-async function listTestBots(env) {
+async function listTestBots(env, actor) {
+  if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
   await ensureSupportTables(env);
   const rows = await all(env,
     `SELECT u.id,u.username,u.display_name,u.email,u.email_verified_at,
@@ -5162,7 +5211,8 @@ async function listTestBots(env) {
      FROM users u WHERE ${FLAG_SQL('u.is_test_bot')}
      ORDER BY u.id ASC LIMIT 201`);
   const bots = rows.filter((r) => /^testbot([1-9]|[1-4]\d|50)$/.test(String(r.username || '').toLowerCase())
-    && String(r.email || '').trim().toLowerCase().endsWith('@' + TEST_BOT_DOMAIN))
+    && String(r.email || '').trim().toLowerCase()
+      === `${String(r.username).toLowerCase()}@${TEST_BOT_DOMAIN}`) // 117/7165 exakt
     .map((r) => ({ id: r.id, username: r.username,
       display_name: r.display_name, email: r.email,
       email_verified: presentTs(r.email_verified_at),
@@ -5174,6 +5224,7 @@ async function listTestBots(env) {
     password_rotation: 'every_seed' });
 }
 async function deleteTestBots(env, actor, body) {
+  if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
   if (hasForeignField(body, ['count', 'keep_reports']))
     return fail(400, 'field_unsupported', 'Nur count (1-50) und keep_reports gehen hier. Es wurde nichts gelöscht.');
   const count = body.count === undefined ? TEST_BOT_MAX : body.count;
@@ -5264,21 +5315,40 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 116, db: false, counts: null, test_bots_ready: false,
+    snapshot: 117, db: false, counts: null, test_bots_ready: false,
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
       retryable: true, retry_after_seconds: 30 });
+  // 117/7168: nur exakte TestBot1..50 (Name-Nummer =
+  // Mail-Nummer), kein fremdes Flag-Konto zaehlt ready.
+  const botNames117 = Array.from({ length: TEST_BOT_MAX },
+    (_, i) => `'testbot${i + 1}'`).join(',');
   const botSql = `${FLAG_SQL('u.is_test_bot')}
-    AND lower(trim(u.email)) LIKE '%@${TEST_BOT_DOMAIN}'`;
+    AND lower(trim(u.username)) IN (${botNames117})
+    AND lower(trim(u.email)) = lower(trim(u.username)) || '@${TEST_BOT_DOMAIN}'`;
   let row;
-  try {
-    row = await first(env,
-      `SELECT
+  // 117/7168: suspended_until fehlt in frischer/Alt-DB bis
+  // ensureAuthTables heilt - Status ist read-only (kein DDL),
+  // also Fallback ohne die Spalte statt ehrlich-falschem 503.
+  const statusSql117 = (susp) => `SELECT
         (SELECT COUNT(*) FROM users u WHERE ${botSql}) AS test_bots,
-        (SELECT COUNT(*) FROM users u WHERE ${botSql}
+        (SELECT COUNT(DISTINCT lower(trim(u.username))) FROM users u WHERE ${botSql}
           AND ${VERIFIED_SQL('u.email_verified_at')}
-          AND NOT ${FLAG_SQL('u.is_banned')}) AS test_bots_verified`);
+          AND NOT ${FLAG_SQL('u.is_banned')}
+          AND NOT ${FLAG_SQL('u.is_admin')}
+          AND NOT ${FLAG_SQL('u.is_main_admin')}
+          AND lower(trim(COALESCE(u.role,'user')))='user'
+          AND u.display_name LIKE '🤖%'
+          AND u.deactivated_at IS NULL
+          ${susp ? `AND (u.suspended_until IS NULL
+            OR datetime(u.suspended_until)<=datetime('now'))` : ''}
+          AND date(u.birthdate) BETWEEN date('now','-120 years')
+            AND date('now','-18 years')) AS test_bots_verified`;
+  try {
+    row = await first(env, statusSql117(true))
+      .catch((e) => /no such column/i.test(String(e && e.message || ''))
+        ? first(env, statusSql117(false)) : Promise.reject(e));
   } catch (e) {
     console.error('live status', e && e.message);
     return json(503, { ...base, reason: 'database_unavailable',
@@ -5288,9 +5358,12 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   let withReport = null;
   try {
     const r = await first(env,
-      `SELECT COUNT(DISTINCT b.user_id) AS n
+      `SELECT COUNT(DISTINCT lower(trim(u.username))) AS n
        FROM support_bug_reports b JOIN users u ON u.id=b.user_id
-       WHERE ${botSql}`);
+       WHERE ${botSql}
+         AND b.title = 'Test-Bot ' ||
+           substr(lower(trim(u.username)),8) ||
+           ' Meldung: Support-Funktion prüfen'`); // 117 exakt
     withReport = count113(r?.n);
   } catch { /* Support-Tabelle fehlt noch: ehrlich null */ }
   const counts = { test_bots: count113(row?.test_bots),
@@ -5938,10 +6011,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return await seedTestBots(env, user, body);
       // 105: Bots sehen + loeschen, nur Haupt-Admin/Modus (Gate oben).
       if (path === '/api/admin/test-bots' && method === 'GET')
-        return await listTestBots(env);
+        return await listTestBots(env, user);
       if (path === '/api/admin/test-bots/delete' && method === 'POST')
         return await deleteTestBots(env, user, body);
       if (path === '/api/admin/support/bug-reports' && method === 'GET') {
+        if (!mainAdminModeOk117(user)) return fail(404, 'not_found', 'Nicht gefunden.'); // 117/7166
         await ensureSupportTables(env);
         const statusRaw = (url.searchParams.get('status') || '').trim();
         const status = statusRaw ? supportStatusKey(statusRaw) : '';
@@ -5987,6 +6061,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       const supportStatusMatch = /^\/api\/admin\/support\/bug-reports\/(\d+)\/status$/.exec(path);
       if (supportStatusMatch && method === 'POST') {
+        if (!mainAdminModeOk117(user)) return fail(404, 'not_found', 'Nicht gefunden.'); // 117/7166
         const wantStatus = supportStatusKey(body.status); /* 108/6258 */
         if (!wantStatus || hasForeignField(body, ['status']))
           return fail(400, 'invalid_status', 'Status: open, reviewing, fixed oder closed. Es wurde nichts geändert.');

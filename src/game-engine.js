@@ -1,3 +1,25 @@
+// Snapshot 117 (KI4, Aufgaben 7131-7140):
+// Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
+// Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
+// werfbar, Werfen-Pflicht (wer kann und nicht wirft oder die
+// 10 s verstreichen laesst: Blitz, eigene Figur ins Haus),
+// 10-s-System-Auto per tick/runBots/verspaeteter Aktion,
+// Animation-Queue strikt nacheinander (anderer erst nach
+// Animationsende), Ziel-Figuren tanzen dauerhaft, Bots klar
+// gekennzeichnet (BOT_NAMES/is_bot/bot_label, Live ohne Bots).
+// Repariert: Ziel-Tanz-Vertrag war in Zug-Ergebnissen luecken-
+// haft - Move (auch Sieg), Bot-Move/-Roll, System-Timeout
+// (Eintrag + top-level), Timeout-Tick/verspaetete Aktion und
+// animation_pending-Fehler trugen nur goal_dance/goal_tokens
+// oder gar keine Tanz-Felder, dancing_tokens/dance_pending_
+// tokens/by_seat/counts/complete fehlten dort, obwohl State,
+// View, Roll und Warte-Tick sie lieferten (Frontend, das das
+// Ergebnis liest, sah die ankommende Ziel-Figur nicht als
+// dance_pending und schon tanzende Figuren gar nicht). Jetzt
+// liefern alle Mensch-Ergebnis-Pfade den vollstaendigen,
+// frisch abgeleiteten Tanz-Zustand als Kopie (keine State-
+// Referenz). Regeln sonst wie Snapshot 116.
+//
 // Snapshot 116 (KI4, Aufgaben 7031-7040), Version 2027.01.01-112:
 // Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
 // Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
@@ -6648,7 +6670,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         'Die Animation des vorigen Zugs läuft noch – '
           + 'der nächste Zug startet erst danach. '
           + 'Es wurde nichts geändert.',
-        ludoDeadlineView(st)) }; // 112: retryable, Restzeit echt
+        { ...ludoGoalDanceState(st), // 117: Tanz auch im Fehler
+          ...ludoDeadlineView(st) }) }; // 112: retryable
     }
   }
   // Snapshot 106: Timeout serverseitig ausloesen - per tick (jeder
@@ -6674,6 +6697,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       spruch_text: out.spruch_text,
       ...(out.status ? { status: out.status,
         winner_seat: st.winner_seat ?? null } : {}),
+      ...ludoGoalDanceState(st), // 117: s. Kopf
       ...ludoDeadlineView(st) };
   }
   if ((action === 'roll' || action === 'move') && !opts.system
@@ -6690,6 +6714,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       spruch_text: out.spruch_text,
       ...(out.status ? { status: out.status,
         winner_seat: st.winner_seat ?? null } : {}),
+      ...ludoGoalDanceState(st), // 117: s. Kopf
       ...ludoDeadlineView(st) };
   }
   if (action === 'roll') {
@@ -6913,9 +6938,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         durationMs: animMs });
       st.last_move.animation = ludoStoredAnimation(animation); // 108
       moveInfo.animation = animation;
-      const gd = ludoSyncGoalDance(st); // Snapshot 109: State + Ergebnis gleich
-      moveInfo.goal_dance = gd.goal_dance;
-      moveInfo.goal_tokens = gd.goal_tokens;
+      const gd = ludoSyncGoalDance(st); // Snapshot 109/117: State + Ergebnis gleich, komplett als Kopie
+      Object.assign(moveInfo, JSON.parse(JSON.stringify(gd)));
       moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
       ludoClearTurnDeadline(st); // Snapshot 106
       return { ok: true, status: 'ended', captured: captured.length,
@@ -6939,9 +6963,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       startsTurn: true, durationMs: animMs });
     st.last_move.animation = ludoStoredAnimation(animation); // 108
     moveInfo.animation = animation;
-    const gd = ludoSyncGoalDance(st); // Snapshot 109: s. oben
-    moveInfo.goal_dance = gd.goal_dance;
-    moveInfo.goal_tokens = gd.goal_tokens;
+    const gd = ludoSyncGoalDance(st); // Snapshot 109/117: s. oben
+    Object.assign(moveInfo, JSON.parse(JSON.stringify(gd)));
     moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
     ludoSetTurnDeadline(st);
     st.message = what + (extra ? `${playerName(me)} würfelt nochmal (6)` : `${playerName(st.players[st.turn])} ist am Zug`)
@@ -8137,10 +8160,18 @@ function ludoTimeoutEntry(st, seat, action, r) {
     animation_until: r.animation_until ?? null,
     animation_kind: r.animation_kind ?? null,
     entered_goal: !!r.entered_goal, in_goal: !!r.in_goal,
-    goal_dance: r.goal_dance
-      ? JSON.parse(JSON.stringify(r.goal_dance)) : null,
-    goal_tokens: r.goal_tokens
-      ? JSON.parse(JSON.stringify(r.goal_tokens)) : [],
+    // Snapshot 117: vollstaendiger Tanz-Zustand (s. Kopf), aus
+    // dem Schritt-Ergebnis oder frisch aus den Positionen.
+    ...JSON.parse(JSON.stringify(
+      r.dancing_tokens ? { goal_tokens: r.goal_tokens || [],
+        dancing_tokens: r.dancing_tokens,
+        dance_pending_tokens: r.dance_pending_tokens || [],
+        goal_tokens_by_seat: r.goal_tokens_by_seat || {},
+        dancing_by_seat: r.dancing_by_seat || {},
+        goal_counts: r.goal_counts || {},
+        goal_complete_seats: r.goal_complete_seats || [],
+        goal_dance: r.goal_dance || null }
+        : ludoGoalDanceState(st))),
     last_move: r.last_move
       ? JSON.parse(JSON.stringify(r.last_move)) : null };
 }
@@ -8260,7 +8291,8 @@ function ludoTimeoutAdvance(st, awards, maxSteps = 1,
     event: last?.event ?? null, penalty: last?.penalty ?? null,
     spruch: last?.spruch ?? null, // Snapshot 111
     last_spruch: st.last_spruch ? { ...st.last_spruch } : null,
-    spruch_text: last?.spruch?.text ?? null };
+    spruch_text: last?.spruch?.text ?? null,
+    ...ludoGoalDanceState(st) }; // Snapshot 117: s. Kopf
 }
 
 // Bots ziehen selbst, sobald sie am Zug sind - nur im Spiele-Raum
@@ -8374,7 +8406,24 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
             animation_queue: r.animation_queue ?? [], // 113
             animation_pending: !!r.animation_pending,
             animation_until: r.animation_until ?? null,
-            turn_deadline_at: r.turn_deadline_at ?? null } : {}),
+            turn_deadline_at: r.turn_deadline_at ?? null,
+            // Snapshot 117: Tanz-Zustand auch im Bot-Wurf.
+            goal_tokens: r.goal_tokens
+              ? JSON.parse(JSON.stringify(r.goal_tokens)) : [],
+            dancing_tokens: r.dancing_tokens
+              ? JSON.parse(JSON.stringify(r.dancing_tokens)) : [],
+            dance_pending_tokens: r.dance_pending_tokens
+              ? JSON.parse(JSON.stringify(r.dance_pending_tokens)) : [],
+            goal_tokens_by_seat: r.goal_tokens_by_seat
+              ? JSON.parse(JSON.stringify(r.goal_tokens_by_seat)) : {},
+            dancing_by_seat: r.dancing_by_seat
+              ? JSON.parse(JSON.stringify(r.dancing_by_seat)) : {},
+            goal_counts: r.goal_counts
+              ? JSON.parse(JSON.stringify(r.goal_counts)) : {},
+            goal_complete_seats: r.goal_complete_seats
+              ? [...r.goal_complete_seats] : [],
+            goal_dance: r.goal_dance
+              ? JSON.parse(JSON.stringify(r.goal_dance)) : null } : {}),
       ...(isLudo(st) && move.action === 'move'
         ? { token: r.token, from: r.from, to: r.to, dice: st.dice ?? null,
             from_absolute: r.from_absolute, to_absolute: r.to_absolute,
@@ -8404,6 +8453,19 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
               ? JSON.parse(JSON.stringify(r.goal_dance)) : null,
             goal_tokens: r.goal_tokens
               ? JSON.parse(JSON.stringify(r.goal_tokens)) : [],
+            // Snapshot 117: vollstaendiger Tanz-Zustand (s. Kopf).
+            dancing_tokens: r.dancing_tokens
+              ? JSON.parse(JSON.stringify(r.dancing_tokens)) : [],
+            dance_pending_tokens: r.dance_pending_tokens
+              ? JSON.parse(JSON.stringify(r.dance_pending_tokens)) : [],
+            goal_tokens_by_seat: r.goal_tokens_by_seat
+              ? JSON.parse(JSON.stringify(r.goal_tokens_by_seat)) : {},
+            dancing_by_seat: r.dancing_by_seat
+              ? JSON.parse(JSON.stringify(r.dancing_by_seat)) : {},
+            goal_counts: r.goal_counts
+              ? JSON.parse(JSON.stringify(r.goal_counts)) : {},
+            goal_complete_seats: r.goal_complete_seats
+              ? [...r.goal_complete_seats] : [],
             last_move: r.last_move
               ? JSON.parse(JSON.stringify(r.last_move)) : null } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';

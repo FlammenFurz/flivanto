@@ -1,3 +1,12 @@
+// Snapshot 117 (KI7, 7161-7163), Version 2027.01.01-113:
+// WhatsApp-Chatliste: Dating-Gate VOR dem Limit (Kandidaten
+// bis 500, gueltige sammeln - ein Match ohne Gate verdraengt
+// kein gueltiges mehr), Ungelesen-Count = volles Gate
+// (Stadt/grob/sichtbar/privat/Bots beide Seiten wie Liste),
+// Gruppen-Mitglieder-Vorschau je Raum (Window, kein globales
+// LIMIT 1000, das spaete Raeume leer meldete), Offset-
+// Pagination (?offset=, next_offset) statt has_more ohne Weg
+// an den Rest. Bots nie Dating, Voice-only, Anruf nur Match.
 // Snapshot 115 (KI7, 6961-6970), Version 2027.01.01-111:
 // WhatsApp-Chatliste wie 114, Dating-Eintrag meldet ehrlich
 // call_media=[audio,video] + turn_available:false (nur
@@ -3684,8 +3693,9 @@ async function handleChatRoomsInner(request, env, path) {
       created_at: safeTimestamp(r.last_voice_at),
       audio_url: audioUrl(r.last_voice_id) } : null;
     const waUnread = r => Math.max(0, Math.floor(Number(r.unread_count) || 0));
-    async function waList(limit, typeFilter) {
+    async function waList(limit, typeFilter, offset = 0) {
       const chats = []; let hasMore = false;
+      const fetchN = limit + offset; // 117/7163 Offset-Seite echt
       const mainOn = isMainAdminModeOn(me) ? 1 : 0;
       if (!typeFilter || typeFilter === 'group') {
         const { results } = await env.DB.prepare(
@@ -3740,23 +3750,27 @@ async function handleChatRoomsInner(request, env, path) {
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, mainOn, mainOn, me.id, me.id,
-            mainOn, me.id, me.id, limit + 1).all();
-        const rows = (results || []).slice(0, limit);
-        if ((results || []).length > limit) hasMore = true;
+            mainOn, me.id, me.id, fetchN + 1).all();
+        const rows = (results || []).slice(0, fetchN);
+        if ((results || []).length > fetchN) hasMore = true;
         let membersByRoom = new Map();
         if (rows.length) {
           const ids = rows.map(r => r.id);
+          // 117/7162: Vorschau je Raum (max. 50), nicht global
+          // LIMIT 1000 - spaete Raeume zeigten sonst 0 Mitglieder.
           const mem = await env.DB.prepare(
-            `SELECT mm.room_id,mm.role,u.id AS user_id,u.username,
-                    u.display_name,u.avatar_url,u.is_test_bot
-               FROM chat_room_members mm JOIN users u ON u.id=mm.user_id
-              WHERE mm.room_id IN (${ids.map(() => '?').join(',')})
-                AND mm.role IN ('creator','moderator','member')
-                AND (${eligibleSql('u')} OR u.id=?)
-              ORDER BY mm.room_id,
-                CASE mm.role WHEN 'creator' THEN 0
-                             WHEN 'moderator' THEN 1 ELSE 2 END,u.id
-              LIMIT 1000`).bind(...ids, me.id).all();
+            `SELECT room_id,role,user_id,username,display_name,
+                    avatar_url,is_test_bot FROM (
+               SELECT mm.room_id,mm.role,u.id AS user_id,u.username,
+                      u.display_name,u.avatar_url,u.is_test_bot,
+                      ROW_NUMBER() OVER (PARTITION BY mm.room_id
+                        ORDER BY CASE mm.role WHEN 'creator' THEN 0
+                          WHEN 'moderator' THEN 1 ELSE 2 END,u.id) AS rn
+                 FROM chat_room_members mm JOIN users u ON u.id=mm.user_id
+                WHERE mm.room_id IN (${ids.map(() => '?').join(',')})
+                  AND mm.role IN ('creator','moderator','member')
+                  AND (${eligibleSql('u')} OR u.id=?))
+              WHERE rn<=50 ORDER BY room_id,rn`).bind(...ids, me.id).all();
           for (const x of mem.results || []) {
             if (!membersByRoom.has(x.room_id)) membersByRoom.set(x.room_id, []);
             const arr = membersByRoom.get(x.room_id);
@@ -3818,9 +3832,9 @@ async function handleChatRoomsInner(request, env, path) {
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
             ORDER BY COALESCE(lv.created_at,'1970-01-01') DESC,COALESCE(lv.id,0) DESC LIMIT ?`) // 116 leer unten
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
-            me.id, me.id, limit + 1).all();
-        if ((results || []).length > limit) hasMore = true;
-        for (const r of (results || []).slice(0, limit)) {
+            me.id, me.id, fetchN + 1).all();
+        if ((results || []).length > fetchN) hasMore = true;
+        for (const r of (results || []).slice(0, fetchN)) {
           const other = waPerson(r.user_id, r.username, r.display_name,
             r.avatar_url, r.is_test_bot);
           chats.push({ type: 'direct', id: r.user_id, user_id: r.user_id,
@@ -3865,14 +3879,18 @@ async function handleChatRoomsInner(request, env, path) {
             ORDER BY COALESCE(lv.created_at,mt.created_at) DESC,mt.id DESC
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
-            limit + 1).all();
-        if ((results || []).length > limit) hasMore = true;
-        for (const r of (results || []).slice(0, limit)) {
+            // 117/7161: Gate erst nach SQL - Kandidaten holen,
+            // gueltige bis fetchN+1 sammeln statt Limit vorher.
+            Math.max(fetchN + 1, 501)).all();
+        let datingKept = 0;
+        for (const r of (results || [])) {
+          if (datingKept > fetchN) { hasMore = true; break; }
           // Echtes Dating-Gate (beide Profil/Stadt/grob, kein
           // Bot/Block): Match ohne Gate nicht als Chat zeigen.
           const gate = await datingVoiceGate(env, me, r.match_id);
           if (gate && gate.unavailable) throw new Error('dating_unavailable');
           if (!gate) continue;
+          datingKept++;
           const other = waPerson(r.user_id, r.username, r.display_name,
             r.avatar_url, r.is_test_bot);
           chats.push({ type: 'dating', id: r.match_id, match_id: r.match_id,
@@ -3887,6 +3905,9 @@ async function handleChatRoomsInner(request, env, path) {
             call_signal_url: `/api/matches/${r.match_id}/call/signal`,
             call_signals_url: `/api/matches/${r.match_id}/call/signals` });
         }
+        if (datingKept > fetchN) hasMore = true;
+        else if ((results || []).length >= 501 && datingKept <= fetchN)
+          hasMore = true; // Kandidaten-Deckel: Rest ehrlich melden
       }
       chats.sort((a, b) =>
         String(b.last_at || '').localeCompare(String(a.last_at || ''))
@@ -3959,19 +3980,44 @@ async function handleChatRoomsInner(request, env, path) {
               AND ${optInSql('op.show_city')} AND ${optInSql('mp.show_city')}
               AND ${notSuspendedSql('op.dating_suspended')}
               AND ${notSuspendedSql('mp.dating_suspended')}
+              AND ${cityOkSql('u.city')} AND ${cityOkSql('mu.city')}
+              AND op.coarse_lat BETWEEN -90 AND 90
+              AND op.coarse_lon BETWEEN -180 AND 180
+              AND mp.coarse_lat BETWEEN -90 AND 90
+              AND mp.coarse_lon BETWEEN -180 AND 180
+              AND abs(op.coarse_lat*20-round(op.coarse_lat*20))<0.001
+              AND abs(op.coarse_lon*20-round(op.coarse_lon*20))<0.001
+              AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001
+              AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001
+              AND COALESCE(op.account_visibility,'public')
+                    IN ('public','followers')
+              AND COALESCE(mp.account_visibility,'public')
+                    IN ('public','followers')
+              AND COALESCE(mu.is_test_bot,0) NOT IN (1,'1')
+              AND lower(trim(CAST(COALESCE(mu.is_test_bot,'') AS TEXT)))<>'true'
+              AND mt.user_a_id<>mt.user_b_id -- 117/7161 Count=Gate
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))`,
           me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id);
-      return { chats: chats.slice(0, limit), unread_total: unreadTotal116,
-        has_more: hasMore || chats.length > limit };
+      return { chats: chats.slice(offset, offset + limit),
+        unread_total: unreadTotal116,
+        has_more: hasMore || chats.length > offset + limit,
+        next_offset: (hasMore || chats.length > offset + limit)
+          ? offset + limit : null }; // 117/7163
     }
     if (method === 'GET' && (seg.length === 1
         || (seg.length === 2 && seg[1] === 'poll'))) {
       for (const k of url.searchParams.keys())
-        if (!['limit', 'type', 'v', '_'].includes(k.toLowerCase()))
+        if (!['limit', 'type', 'offset', 'v', '_'].includes(k.toLowerCase()))
           return fail(400, 'query_option_unsupported',
             'Diese Option gibt es in der Chatliste nicht.');
+      const offsetRaw = url.searchParams.get('offset');
+      const offset = offsetRaw === null || offsetRaw === '' ? 0
+        : (/^\d{1,5}$/.test(offsetRaw) ? Number(offsetRaw) : NaN);
+      if (!Number.isSafeInteger(offset) || offset > 1000)
+        return fail(400, 'invalid_offset',
+          'Offset bitte als ganze Zahl von 0 bis 1000 angeben.');
       const typeFilter = url.searchParams.get('type');
       if (typeFilter !== null && typeFilter !== ''
           && !['group', 'direct', 'dating', 'all'].includes(typeFilter))
@@ -3982,7 +4028,7 @@ async function handleChatRoomsInner(request, env, path) {
       const limit = clampLimit(url.searchParams.get('limit'), 100, 100);
       let out;
       try { out = await waList(limit,
-        typeFilter && typeFilter !== 'all' ? typeFilter : null); }
+        typeFilter && typeFilter !== 'all' ? typeFilter : null, offset); }
       catch (e) { console.error('whatsapp list', e && e.message); return waUnavailable(); }
       const unreadTotal = out.unread_total; // 116 echt, nicht nur Seite
       // 116/7062: ETag ueber die ganze Antwort - Beschreibung/
@@ -3996,6 +4042,7 @@ async function handleChatRoomsInner(request, env, path) {
           etag, 'cache-control': 'private, no-cache',
           'x-content-type-options': 'nosniff' } });
       return json({ ok: true, chats: out.chats, has_more: out.has_more,
+        offset, next_offset: out.next_offset,
         unread_total: unreadTotal, voice_only: true, etag,
         poll: seg[1] === 'poll', next_poll_after_ms: 5000 },
         200, { etag, 'cache-control': 'private, no-cache' });
