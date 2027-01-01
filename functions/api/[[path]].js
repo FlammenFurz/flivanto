@@ -1,5 +1,5 @@
-// Cloudflare Pages Functions entry (Snapshot 122, KI9,
-// Version 2027.01.01-118). Bind D1 as DB; set APP_ORIGIN,
+// Cloudflare Pages Functions entry (Snapshot 123, KI9,
+// Version 2027.01.01-119). Bind D1 as DB; set APP_ORIGIN,
 // FIREWALL_SALT (eigener IP-Hash-Salt, sonst Server-Secret-
 // Fallback in firewall.js),
 // EMAIL_FROM and BREVO_API_KEY (or RESEND_API_KEY) as Pages
@@ -11,7 +11,10 @@
 // Route, nie oeffentlich /src) und schreibt den Import
 // unten im Deploy-Ordner auf ../_src/router.js um.
 import { handleRequest } from '../../src/router.js';
-export const onRequest = async ({ request, env }) => {
+// 123/7787: fehlender Context darf nicht vor dem try werfen -
+// ehrlich 503 retryable statt unformatiertem Runtime-Fehler.
+export const onRequest = async (context) => {
+  const { request, env } = context || {};
   try {
     const response = await handleRequest(request, env);
     // 114/6879: nie eine Nicht-Response an Pages durchreichen.
