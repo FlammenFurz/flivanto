@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=94" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=94"><link rel="manifest" href="/manifest.webmanifest?v=94">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
-<link rel="stylesheet" href="profile.css">
+<link rel="stylesheet" href="profile.css?v=94">
 </head>
 <body>
 <!-- Flivanto neu: Profil / Freunde / Posteingang / Dating.
@@ -190,6 +190,20 @@
      grosse Geschenke gekennzeichnet), Echtgeld ehrlich aus,
      Admin-Schalter/Panel nur MrFlammenfurz, kein Badge,
      Links max. 5 nur https, Erfolg nur Server-Echo.
+     Snapshot 98 (5251-5260): Firewall-Status/Blockaden wenn
+     vorhanden nur im Admin-Panel (defensiv, fehlende Felder
+     brechen nichts, IPs maskiert), 429-Backoff ehrlich mit
+     Retry-After-Wartezeit und gesperrtem Retry-Knopf, Wallet
+     Gesamt/geschuetzt/ausgebbar exakt (Floor = Mindest-
+     Gesamtwert 655.000.000 EUR, kein Stand je Waehrung:
+     geschuetztes Guthaben komplett tauschbar mit Max (alles),
+     Haupt-Admin fair ohne Spread, Coins 0 nach Alles-Tausch
+     ok, Ausgeben/Shop nur vom Ueberschuss), Shop im Konto
+     mit Guthaben, Premium nur Extras (Filter/
+     Goldring/Wer-mag-mich, grosse Geschenke ⭐), Basis gratis,
+     Echtgeld ehrlich aus, Admin-Schalter/Panel nur
+     MrFlammenfurz, kein Badge, Links max. 5 nur https,
+     Erfolg nur Server-Echo, Version 2027.01.01-94 (?v=94).
      Snapshot 71: Zurueck einmal = genau eine Ebene zurueck
      (Flivo-Overlay/Design-Auswahl/Zuschnitt/Editor/Akkordeon
      Shop-Wallet-Admin/Chat/Suche/Unter-Reiter/Ansicht), erst
@@ -197,7 +211,7 @@
      FlivantoProfile.back() meldet false am Anfang. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo"><img src="/logo.svg" alt="Flivanto" width="680" height="200"></div>
+    <div class="flv-logo"><img src="/logo.svg?v=94" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
@@ -290,10 +304,10 @@
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
-<script src="profile.js" defer></script>
+<script src="profile.js?v=94" defer></script>
 <!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
      profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
      #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
-<script src="assistant.js" defer></script>
+<script src="assistant.js?v=94" defer></script>
 </body>
 </html>

@@ -193,10 +193,63 @@
     var t = $('#flv-toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(t._h); t._h = setTimeout(function () { t.hidden = true; }, 3400);
   }
+  /* Snapshot 98 (5259): 429-Backoff ehrlich - Retry-After (Header
+     Sekunden/HTTP-Datum oder retry_after-Felder) wird gelesen,
+     die Wartezeit ehrlich genannt und derselbe Aufruf bis dahin
+     lokal gestoppt statt den Server weiter zu haemmmern. Kein
+     automatischer Retry, kein Fake-Erfolg. Ohne Server-Angabe
+     gelten ehrliche 5 Sekunden Mindestpause. */
+  var apiBackoffUntil = {};
+  function parseRetryAfterSec(headerVal, data, nowMs) {
+    var cap = function (n) {
+      return isFinite(n) && n > 0 ? Math.min(3600, Math.ceil(n)) : null;
+    };
+    if (data && typeof data === 'object') {
+      var fields = ['retry_after_seconds', 'retry_after_sec',
+        'retry_after', 'retryAfterSeconds', 'retryAfter'];
+      for (var i = 0; i < fields.length; i++) {
+        var v = data[fields[i]];
+        if (typeof v === 'number') { var n = cap(v); if (n) return n; }
+        if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim())) {
+          var n2 = cap(Number(v.trim())); if (n2) return n2;
+        }
+      }
+    }
+    if (typeof headerVal === 'string' && headerVal.trim()) {
+      var h = headerVal.trim();
+      if (/^\d+(\.\d+)?$/.test(h)) return cap(Number(h));
+      var t = Date.parse(h);
+      if (isFinite(t)) return cap((t - (nowMs || Date.now())) / 1000);
+    }
+    if (typeof headerVal === 'number') return cap(headerVal);
+    return null;
+  }
+  function waitText(sec) {
+    var s = Math.max(1, Math.ceil(Number(sec) || 0));
+    if (s < 60) return s + (s === 1 ? ' Sekunde' : ' Sekunden');
+    var m = Math.ceil(s / 60);
+    return m + (m === 1 ? ' Minute' : ' Minuten');
+  }
+  function rateLimitError(sec) {
+    var wait = sec || 5;
+    var e = new Error('Zu viele Versuche. Bitte ' + waitText(wait) +
+      ' warten und dann erneut versuchen – es wurde nichts ' +
+      'als gespeichert bestätigt.');
+    e.status = 429; e.code = 'rate_limited';
+    e.retryAfterSec = wait; e.retryAt = Date.now() + wait * 1000;
+    return e;
+  }
   function api(path, opts) {
     opts = opts || {};
+    var method = opts.method || 'GET';
+    var backoffKey = method + ' ' + path;
+    var until = apiBackoffUntil[backoffKey] || 0;
+    if (until > Date.now()) {
+      return Promise.reject(rateLimitError(
+        Math.ceil((until - Date.now()) / 1000)));
+    }
     return fetch(API + path, {
-      method: opts.method || 'GET', credentials: 'same-origin',
+      method: method, credentials: 'same-origin',
       headers: Object.assign({ 'x-flivanto-csrf': '1' }, opts.body ? { 'Content-Type': 'application/json' } : {}),
       body: opts.body ? JSON.stringify(opts.body) : undefined
     }).then(function (r) {
@@ -204,8 +257,13 @@
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { /* kein JSON */ }
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          if (r.status === 429) { /* 5259: Backoff auch ohne JSON */
+            var rl1 = rateLimitError(parseRetryAfterSec(
+              r.headers && r.headers.get
+                ? r.headers.get('retry-after') : null, null));
+            apiBackoffUntil[backoffKey] = rl1.retryAt; throw rl1;
+          }
           var httpErr = new Error(r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
-            : r.status === 429 ? 'Zu viele Versuche. Bitte kurz warten und erneut versuchen.'
             : r.status >= 500 ? 'Serverfehler (' + r.status + '). Bitte erneut versuchen.'
             : 'Server-Antwort nicht lesbar (' + r.status + '). Bitte erneut versuchen.');
           httpErr.status = r.status; throw httpErr;
@@ -237,9 +295,17 @@
             /[<>\u0000-\u001f\u007f]/.test(rawErr) ||
             /\b(d1|sqlite|sql|database|datenbank|no such (table|column)|syntax error|constraint failed|foreign key|unique constraint|internal server|stack|traceback|cloudflare|worker|exception|undefined|null is not|cannot read propert|econn|fetch failed)\b/i
               .test(rawErr);
+          if (r.status === 429 || data.code === 'rate_limited') {
+            /* 5259: ehrliche Wartezeit statt 'kurz warten',
+               Server-Text darf sie nicht verkuerzen. */
+            var rl2 = rateLimitError(parseRetryAfterSec(
+              r.headers && r.headers.get
+                ? r.headers.get('retry-after') : null, data));
+            apiBackoffUntil[backoffKey] = rl2.retryAt;
+            rl2.data = data; throw rl2;
+          }
           var err = new Error(internalErr
             ? (r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
-              : r.status === 429 ? 'Zu viele Versuche. Bitte kurz warten und erneut versuchen.'
               : 'Das hat gerade nicht geklappt. Bitte erneut versuchen – es wurde nichts als gespeichert bestätigt.')
             : rawErr);
           err.code = data.code || null; err.status = r.status; err.data = data; throw err;
@@ -286,7 +352,24 @@
         '">Erneut versuchen</button></div>' : '');
     navPrune(); /* 3670: Fehleransicht ersetzt tote Ebenen */
     var b = el.querySelector('[data-retry]');
-    if (b) b.addEventListener('click', function () { refresh(view); });
+    if (b) bindRetryBackoff(b, e, function () { refresh(view); });
+  }
+  /* 5259: Retry-Knopf bleibt waehrend des 429-Backoffs ehrlich
+     gesperrt (Restzeit im Knopf), danach wieder aktiv. */
+  function bindRetryBackoff(btn, e, fn) {
+    var left = e && e.status === 429 && e.retryAt
+      ? Math.ceil((e.retryAt - Date.now()) / 1000) : 0;
+    if (left > 0) {
+      btn.disabled = true;
+      btn.textContent = 'Bitte warten (' + waitText(left) + ')';
+      setTimeout(function () {
+        if (!btn.isConnected) return;
+        btn.disabled = false; btn.textContent = 'Erneut versuchen';
+      }, left * 1000 + 50);
+    }
+    btn.addEventListener('click', function () {
+      if (!btn.disabled) fn();
+    });
   }
 
   /* Snapshot 32: Zeichenzähler an Formularfeldern (data-count-for). */
@@ -3257,18 +3340,28 @@
     });
   }
   /* Snapshot 68 (2264/2270): exakter Haupt-Admin-Name (Schutz-Gate,
-     keine Anzeige) + Floor-Echo: Erfolg nur, wenn der Serverstand
-     den Floor wirklich haelt - die MAX-Anzeige darf einen Bruch
-     nicht als Erfolg schoenen. WALLET_FLOOR steht unten (var). */
+     keine Anzeige). Snapshot 98 Wallet: Floor ist KEIN Stand je
+     Waehrung mehr, sondern Gesamtwerterhalt - geschuetztes
+     Guthaben ist komplett tauschbar (Coins duerfen auf 0 gehen),
+     nur der Gesamtwert bleibt: coins*149 + diamonds*100 >=
+     6550000000004 (= 655.000.000 EUR, Einheiten /10000 = EUR).
+     Erfolg nur, wenn das Server-Echo diesen Gesamtwert haelt. */
+  var WALLET_FLOOR_TOTAL_UNITS = 6550000000004n;
+  var WALLET_FLOOR_TOTAL_EUR = 655000000;
   function isMainAdminName() {
     return strVal(state.me && state.me.username).trim().toLowerCase() ===
       'mrflammenfurz';
   }
-  function walletFloorOk(v) {
+  function walletTotalUnits(v) {
     var w = walletObj(v);
-    return walletEchoOk(v) &&
-      balVal(w.coins) >= WALLET_FLOOR.coins &&
-      balVal(w.diamonds) >= WALLET_FLOOR.diamonds;
+    if (!w) return null;
+    var c = balVal(w.coins), d = balVal(w.diamonds);
+    return c == null || d == null ? null
+      : BigInt(c) * 149n + BigInt(d) * 100n;
+  }
+  function walletFloorOk(v) {
+    var u = walletTotalUnits(v);
+    return u != null && u >= WALLET_FLOOR_TOTAL_UNITS;
   }
   function normField(v) {
     return typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -3652,13 +3745,16 @@
 
   /* --- Wallet --- */
   var walletState = { wallet: null, exchangeKey: null, exchangeSig: '', seq: 0, exchanging: false };
-  /* Snapshot 48: Haupt-Admin-Floor auch in der Anzeige nur MAX-anhebend
-     (Server setzt ihn per MAX durch; hier reine Schutzanzeige, keine
-     lokale Senkung). Andere Konten: exakt der Serverstand. */
-  var WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 };
-  /* Snapshot 87 (4155): Katalog-Owner immer gleich normalisiert
-     (trim+klein) setzen UND vergleichen - sonst gilt der eigene
-     Katalog als fremd (oder umgekehrt) und Ausgebbares fehlt. */
+  /* Snapshot 98 Wallet: kein Floor je Waehrung, keine MAX-
+     Anhebung einzelner Staende. Geschuetzt ist nur der Mindest-
+     Gesamtwert (WALLET_FLOOR_TOTAL_UNITS oben): komplett
+     tauschbar, ausgebbar ist nur der Ueberschuss darueber.
+     Serverfelder (walletView): spendable_* = Ueberschuss,
+     protected_*, exchangeable_* = voller Stand, floor_total_eur,
+     protected_total_eur, spendable_total_eur,
+     exchange_spread_percent (Haupt-Admin 0, sonst 10). Fehlen
+     sie (alter Server), rechnet das Frontend denselben
+     Gesamtwert-Fallback - nie einen Stand je Waehrung. */
   function ownKey() {
     return strVal(state.me && state.me.username).trim().toLowerCase();
   }
@@ -3673,105 +3769,183 @@
     return strVal(me.username).trim().toLowerCase() === 'mrflammenfurz' &&
       (flagTrue(me.is_main_admin) || flagTrue(me.is_admin) || canAdmin(me));
   }
-  /* Snapshot 70 (2464): Floor-Sperre fuer Ausgebbares auch ueber
-     den exakten Namen, wenn Rang/Flag in /me fehlen - Schutz ist
-     keine Anzeige-Gutschrift (MAX-Anhebung bleibt isMainAdminMe),
-     aber Tausch/Shop duerfen den Floor nie als ausgebbar zeigen. */
+  /* Snapshot 70 (2464): Gesamtwert-Schutz auch ueber den exakten
+     Namen, wenn Rang/Flag in /me fehlen - Schutz ist keine
+     Anzeige-Gutschrift, aber Shop/Ausgeben duerfen nur den
+     Ueberschuss zeigen; Tauschen geht immer komplett. */
   function floorProtected() {
     return isMainAdminMe() || isMainAdminName();
   }
-  /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
-     Anzeige bleibt Serverstand (per MAX angehoben), Tausch/Shop duerfen
-     den Floor nie antasten - Vorschau/Knoepfe sperren das vorher. */
-  /* Snapshot 95 (4957): Gesamtwert centgenau ohne Float-Drift
-     bei Floor-Betraegen (Coins*149 + Diamanten*100, /100 Cent). */
+  /* Gesamtwert centgenau ohne Float-Drift (Einheiten/10000=EUR,
+     auf Cent gerundet; Floor-Einheiten ergeben 655.000.000,00). */
   function walletTotalEur(w) {
-    var c = balVal(w && w.coins), d = balVal(w && w.diamonds);
-    return c == null || d == null ? null
-      : Math.round((c * 149 + d * 100) / 100) / 100;
+    var u = walletTotalUnits(w);
+    return u == null ? null : Number((u + 50n) / 100n) / 100;
+  }
+  function surplusUnitsOf(w) {
+    var u = walletTotalUnits(w);
+    if (u == null) return null;
+    return u > WALLET_FLOOR_TOTAL_UNITS
+      ? u - WALLET_FLOOR_TOTAL_UNITS : 0n;
+  }
+  /* Wirksame Wallet: bestaetigter Stand, kaputte/fehlende Felder
+     aus dem eigenen Katalog-Stand ergaenzt (nie Fremdkatalog). */
+  function effectiveWallet() {
+    var out = {};
+    var cat = (typeof shopState !== 'undefined' && shopState.catalog &&
+        shopState.catalog.wallet &&
+        shopState.catalog._owner === ownKey())
+      ? shopState.catalog.wallet : null;
+    [cat, walletState.wallet].forEach(function (w) {
+      if (!w || typeof w !== 'object') return;
+      ['coins', 'diamonds', 'spendable_coins', 'spendable_diamonds',
+       'protected_coins', 'protected_diamonds', 'exchangeable_coins',
+       'exchangeable_diamonds'].forEach(function (f) {
+        if (balVal(w[f]) != null) out[f] = balVal(w[f]);
+      });
+      ['floor_total_eur', 'protected_total_eur',
+       'spendable_total_eur', 'exchange_spread_percent',
+       'total_eur'].forEach(function (f) {
+        if (numVal(w[f]) != null) out[f] = numVal(w[f]);
+      });
+      if (w.real_money_topup_enabled !== undefined) {
+        out.real_money_topup_enabled = w.real_money_topup_enabled;
+      }
+    });
+    return out;
+  }
+  /* Ausgebbar = nur Ueberschuss ueber dem Mindest-Gesamtwert,
+     in jeder Waehrung bis zu deren Stand. Server-spendable_*
+     wird bevorzugt, aber nie ueber den Gesamtwert-Ueberschuss
+     hinaus (alter/kaputter Server macht Geschuetztes nicht
+     ausgebbar); ohne Serverfeld gilt der Gesamtwert-Fallback. */
+  function spendableOf(w, cur) {
+    if (cur !== 'coins' && cur !== 'diamonds') return null;
+    w = walletObj(w) || {};
+    var bal = balVal(w[cur]);
+    var server = balVal(w['spendable_' + cur]);
+    var cap = null;
+    if (!floorProtected()) cap = bal;
+    else {
+      var surplus = surplusUnitsOf(w);
+      if (surplus != null && bal != null) {
+        cap = Math.min(bal,
+          Number(surplus / (cur === 'coins' ? 149n : 100n)));
+      }
+    }
+    if (server != null) {
+      return cap != null ? Math.min(server, cap)
+        : (bal != null ? Math.min(server, bal) : server);
+    }
+    return cap;
   }
   function spendable(cur) {
-    if (cur !== 'coins' && cur !== 'diamonds') return null; /* 5153 */
-    var w = walletState.wallet || {};
-    var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
-    /* Snapshot 75 (2964): kaputte Wallet-Waehrung darf den echten
-       eigenen Katalog-Stand nicht verdecken - sonst zeigt die
-       Tausch-Vorschau 'unbekannt' und Max geht nicht, obwohl der
-       Stand bekannt ist. Floor wird unten weiter abgezogen. */
-    if (bal == null && typeof shopState !== 'undefined' &&
-        shopState.catalog && shopState.catalog.wallet &&
-        shopState.catalog._owner === ownKey()) {
-      bal = balVal(cur === 'coins'
-        ? shopState.catalog.wallet.coins
-        : shopState.catalog.wallet.diamonds);
+    if (cur !== 'coins' && cur !== 'diamonds') return null;
+    return spendableOf(effectiveWallet(), cur);
+  }
+  /* Tauschbar = voller Stand, auch das geschuetzte Guthaben
+     komplett. exchangeable_* ist laut Vertrag der volle Stand;
+     ein niedrigeres/veraltetes Feld blockiert den Tausch nie,
+     ein hoeheres erfindet kein Guthaben ueber dem Stand. */
+  function exchangeable(cur) {
+    if (cur !== 'coins' && cur !== 'diamonds') return null;
+    var w = effectiveWallet();
+    var bal = balVal(w[cur]);
+    return bal != null ? bal : balVal(w['exchangeable_' + cur]);
+  }
+  function protectedOf(w, cur) {
+    if (cur !== 'coins' && cur !== 'diamonds') return null;
+    w = walletObj(w) || {};
+    var bal = balVal(w[cur]);
+    var server = balVal(w['protected_' + cur]);
+    if (server != null) {
+      return bal != null ? Math.min(server, bal) : server;
     }
-    if (bal == null) return null;
-    var floor = floorProtected() ? WALLET_FLOOR[cur] : 0;
-    return Math.max(0, bal - floor);
+    var spend = spendableOf(w, cur);
+    return bal != null && spend != null ? bal - spend : null;
+  }
+  function protectedTotalEurOf(w) {
+    w = walletObj(w) || {};
+    var u = walletTotalUnits(w);
+    if (u == null) return null;
+    var raw = Number(u) / 10000;
+    var cap = floorProtected()
+      ? Math.min(raw, Number(WALLET_FLOOR_TOTAL_UNITS) / 10000)
+      : raw;
+    var server = numVal(w.protected_total_eur);
+    if (server != null && server >= 0) return Math.min(server, cap);
+    return cap;
+  }
+  function spendableTotalEurOf(w) {
+    w = walletObj(w) || {};
+    var u = walletTotalUnits(w);
+    if (u == null) return null;
+    var surplus = floorProtected() ? surplusUnitsOf(w) : u;
+    var cap = Number(surplus) / 10000;
+    var server = numVal(w.spendable_total_eur);
+    if (server != null && server >= 0) return Math.min(server, cap);
+    return cap;
+  }
+  /* Kurs exakt per exchange_spread_percent: 0 = fair gerundet
+     (Coins (n*149+50)/100, Diamanten (n*100+74)/149), sonst
+     Spread-Abzug wie bisher (10 %: n*1341/1000 bzw. n*90/149).
+     Fehlt das Feld, gilt der Haupt-Admin-Name als fair (0),
+     alle anderen 10. Alles BigInt, kein Float. */
+  function exchangeSpreadPercent() {
+    var v = numVal(effectiveWallet().exchange_spread_percent);
+    if (v != null && Number.isInteger(v) && v >= 0 && v < 100) {
+      return v;
+    }
+    return isMainAdminName() ? 0 : 10;
+  }
+  function exchangeGot(dir, n) {
+    var p = exchangeSpreadPercent(), bn = BigInt(n);
+    if (dir === 'coins_to_diamonds') {
+      return Number(p === 0 ? (bn * 149n + 50n) / 100n
+        : bn * 149n * BigInt(100 - p) / 10000n);
+    }
+    return Number(p === 0 ? (bn * 100n + 74n) / 149n
+      : bn * BigInt(100 - p) / 149n);
   }
   function renderWallet(w, opts) {
     if (!w || typeof w !== 'object') w = {};
-    /* Snapshot 74 (2863): Floor-MAX auch, wenn Rang/Flag in /me
-       fehlen - der exakte Haupt-Admin-Name darf nie unter
-       6711409396 Coins / 55500000000 Diamanten gezeigt werden
-       (Ausgebbares bleibt floorProtected, Anzeige nur MAX). */
-    if (floorProtected()) {
-      /* Snapshot 49 (362): Floor je Waehrung einzeln per MAX - ist ein
-         Wert kaputt/fehlend, wird der andere trotzdem nie zu niedrig
-         gezeigt; der kaputte bleibt ehrlich "–". Nie senken. */
-      var c = balVal(w.coins), d = balVal(w.diamonds), raised = false;
-      var next = Object.assign({}, w);
-      if (c != null && c < WALLET_FLOOR.coins) {
-        next.coins = WALLET_FLOOR.coins; raised = true;
-      }
-      if (d != null && d < WALLET_FLOOR.diamonds) {
-        next.diamonds = WALLET_FLOOR.diamonds; raised = true;
-      }
-      if (raised) {
-        w = next;
-        /* Snapshot 59 (1372): Gesamtwert nur aus beiden echten
-           (angehobenen) Staenden - fehlt eine Waehrung, ist der
-           Server-Gesamtwert veraltet/falsch und wird ehrlich '–'. */
-        w.total_eur = walletTotalEur(w); /* 4957 */
-      }
-    }
-    /* Snapshot 65 (1961): Wallet nie senken (MAX) - ein kaputtes/
-       fehlendes Echo loescht keinen bestaetigten Stand auf '–',
-       der letzte echte Serverstand bleibt stehen (ehrlich als
-       solcher markiert). Floor oben bleibt per MAX angehoben. */
+    w = Object.assign({}, w);
+    /* Snapshot 98 Wallet: KEINE MAX-Anhebung je Waehrung - nach
+       einem Alles-Tausch sind Coins 0 ein echter Stand und
+       bleiben 0. Geschuetzt ist nur der Gesamtwert. */
     var prevWallet = walletState.wallet || {};
     var staleCur = [];
+    /* Kaputtes/fehlendes Feld loescht keinen bestaetigten Stand
+       (0 ist dagegen ein echter Stand und bleibt stehen). */
     ['coins', 'diamonds'].forEach(function (cur) {
       if (balVal(w[cur]) == null && balVal(prevWallet[cur]) != null) {
-        w = Object.assign({}, w);
         w[cur] = balVal(prevWallet[cur]);
         staleCur.push(cur === 'coins' ? 'Coins' : 'Diamanten');
       }
     });
-    /* Snapshot 74 (2864): veraltete Antwort (Laden/Katalog/Fehler)
-       senkt den bestaetigten Haupt-Admin-Stand nie - nur MAX.
-       Nur ein gebuchtes Echo (Tausch/Kauf/Admin, opts.booked)
-       darf den Stand ueber dem Floor echt senken. */
+    /* Veraltetes/nicht gebuchtes Echo senkt den Gesamtwert nie:
+       liegt sein Gesamtwert unter dem bestaetigten, bleibt der
+       bestaetigte Stand komplett stehen. Ein gebuchtes Echo
+       (Tausch/Kauf/Admin/frischer Serverstand, opts.booked)
+       darf dagegen eine Waehrung echt senken - auch auf 0 -
+       solange der Gesamtwert den Floor haelt (walletFloorOk
+       prueft das vor jeder Erfolgsmeldung). */
     if (floorProtected() && !(opts && opts.booked)) {
-      ['coins', 'diamonds'].forEach(function (cur) {
-        var nv = balVal(w[cur]), pv2 = balVal(prevWallet[cur]);
-        if (nv != null && pv2 != null && nv < pv2) {
-          w = Object.assign({}, w); w[cur] = pv2;
-          var lbl = cur === 'coins' ? 'Coins' : 'Diamanten';
-          if (staleCur.indexOf(lbl) < 0) staleCur.push(lbl);
+      var newUnits = walletTotalUnits(w);
+      var prevUnits = walletTotalUnits(prevWallet);
+      if (newUnits != null && prevUnits != null &&
+          newUnits < prevUnits) {
+        w = Object.assign({}, prevWallet);
+        if (staleCur.indexOf('Gesamtwert') < 0) {
+          staleCur.push('Gesamtwert');
         }
-      });
+      }
     }
-    /* Snapshot 60 (1470): ohne bestaetigten Vorstand bleibt ein
-       kaputter Stand ehrlich unbekannt statt erfunden. */
-    if (balVal(w.coins) == null) w = Object.assign({}, w, { coins: null });
-    if (balVal(w.diamonds) == null) w = Object.assign({}, w, { diamonds: null });
-    /* Snapshot 62 (1664): Gesamtwert immer aus beiden echten
-       Staenden (Server-Saetze) - ein widersprechender/'1e3'-Wert
-       vom Server ist kein Guthaben-Wert; fehlt eine Waehrung,
-       ist der Gesamtwert ehrlich unbekannt. Nie senken: Staende
-       oben bleiben per MAX angehoben. */
-    w = Object.assign({}, w, { total_eur: walletTotalEur(w) });
+    if (balVal(w.coins) == null) w.coins = null;
+    if (balVal(w.diamonds) == null) w.diamonds = null;
+    /* Gesamtwert immer aus beiden echten Staenden; fehlt eine
+       Waehrung, ist er ehrlich unbekannt statt geraten. */
+    w.total_eur = walletTotalEur(w);
     walletState.wallet = w;
     var staleNote = walletState.loadError; walletState.loadError = '';
     /* Snapshot 51 (574): Shop darf keinen aelteren Katalog-Stand nutzen. */
@@ -3796,34 +3970,48 @@
     var keepDir = oldDir ? oldDir.value : null;
     var keepAmt = oldAmt && !walletState.clearExchange ? oldAmt.value : '';
     walletState.clearExchange = false;
+    var protTotalEur = protectedTotalEurOf(w);
+    var spendTotalEur = spendableTotalEurOf(w);
+    var surplusUnits = surplusUnitsOf(w);
+    var totalUnits = walletTotalUnits(w);
+    var belowFloor = floorProtected() && totalUnits != null &&
+      totalUnits < WALLET_FLOOR_TOTAL_UNITS;
     body.innerHTML =
       kvRow('🪙 Coins gesamt', fmtNum(w.coins)) +
       kvRow('💎 Diamanten gesamt', fmtNum(w.diamonds)) +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
       (floorProtected()
-        /* 4455: geschuetzt/ausgebbar exakt aus dem gezeigten
-           Gesamtstand (min(Gesamt,Floor) + Ueberschuss), nie aus
-           einem anderen Katalog-Stand - Summe = Gesamt. */
-        ? kvRow('Davon geschützt (Mindestguthaben, wird nie gesenkt)',
-            fmtNum(balVal(w.coins) == null ? null
-              : Math.min(balVal(w.coins), WALLET_FLOOR.coins)) +
-            ' 🪙 · ' +
-            fmtNum(balVal(w.diamonds) == null ? null
-              : Math.min(balVal(w.diamonds), WALLET_FLOOR.diamonds)) +
-            ' 💎') +
-          kvRow('Davon ausgebbar (nur Überschuss über dem Floor)',
-            fmtNum(balVal(w.coins) == null ? null
-              : Math.max(0, balVal(w.coins) - WALLET_FLOOR.coins)) +
-            ' 🪙 · ' +
-            fmtNum(balVal(w.diamonds) == null ? null
-              : Math.max(0, balVal(w.diamonds) -
-                  WALLET_FLOOR.diamonds)) + ' 💎') +
-          (balVal(w.coins) != null && balVal(w.diamonds) != null &&
-           balVal(w.coins) <= WALLET_FLOOR.coins &&
-           balVal(w.diamonds) <= WALLET_FLOOR.diamonds
-            ? '<p class="flv-note">Gerade kein Überschuss – der ' +
-              'geschützte Floor wird nie gesenkt oder ausgegeben.</p>'
-            : '')
+        /* Geschuetzt = Mindest-Gesamtwert bleibt erhalten (nicht
+           ein Stand je Waehrung); ausgebbar nur der Ueberschuss.
+           Serverfelder bevorzugt, sonst Gesamtwert-Fallback. */
+        ? kvRow('Davon geschützt (Mindest-Gesamtwert bleibt erhalten)',
+            fmtEur(protTotalEur) +
+            (protectedOf(w, 'coins') != null &&
+             protectedOf(w, 'diamonds') != null
+              ? ' · ' + fmtNum(protectedOf(w, 'coins')) + ' 🪙 · ' +
+                fmtNum(protectedOf(w, 'diamonds')) + ' 💎'
+              : '')) +
+          kvRow('Davon ausgebbar (nur Überschuss über dem ' +
+              'Mindest-Gesamtwert)',
+            fmtNum(spendableOf(w, 'coins')) + ' 🪙 · ' +
+            fmtNum(spendableOf(w, 'diamonds')) + ' 💎' +
+            (spendTotalEur != null
+              ? ' · ' + fmtEur(spendTotalEur) : '')) +
+          (belowFloor
+            ? '<p class="flv-note">⚠️ Der Serverstand liegt unter ' +
+              'dem Mindest-Gesamtwert von ' +
+              fmtEur(WALLET_FLOOR_TOTAL_EUR) +
+              ' – bitte Guthaben neu laden.</p>'
+            : '<p class="flv-note">Dein geschütztes Guthaben ist ' +
+              'komplett tauschbar – auch alles auf einmal ' +
+              '(Max (alles)). Beim Tauschen bleibt der Mindest-' +
+              'Gesamtwert von ' + fmtEur(WALLET_FLOOR_TOTAL_EUR) +
+              ' erhalten; ausgeben geht nur vom Überschuss über ' +
+              'diesem Gesamtwert.' +
+              (surplusUnits === 0n
+                ? ' Gerade kein Überschuss zum Ausgeben – ' +
+                  'tauschen geht trotzdem komplett.'
+                : '') + '</p>')
         : '') +
       '<div class="flv-row"><button type="button" class="flv-btn alt" ' +
       'id="flv-wallet-refresh">🔄 Guthaben neu laden</button></div>' +
@@ -3831,8 +4019,9 @@
       'nichts wird lokal geschätzt oder optimistisch abgezogen.</p>' +
       (staleCur.length
         ? '<p class="flv-note">⚠️ ' + esc(staleCur.join(' und ')) +
-          ': neue Antwort war unvollständig – letzter bestätigter ' +
-          'Stand bleibt stehen und wird nie gesenkt. ' +
+          ': neue Antwort war unvollständig oder veraltet – ' +
+          'letzter bestätigter Stand bleibt stehen, der ' +
+          'Gesamtwert wird nie gesenkt. ' +
           '„Guthaben neu laden“ versucht es erneut.</p>' : '') +
       (staleNote
         ? '<p class="flv-note">⚠️ ' + esc(staleNote) +
@@ -3852,14 +4041,16 @@
       '<label class="flv-label" for="flv-ex-amount">Betrag (ganze Zahl)</label>' +
       '<input class="flv-input" id="flv-ex-amount" type="number" min="1" step="1" inputmode="numeric">' +
       /* Snapshot 65 (1965): Schnellbetraege + Richtung tauschen.
-         'Max' = nur Ausgebbares, Floor bleibt immer stehen. */
+         Snapshot 98: 'Max (alles)' = voller Stand, auch das
+         geschuetzte Guthaben komplett - der Mindest-Gesamtwert
+         bleibt beim Tausch erhalten, er blockiert ihn nie. */
       '<div class="flv-chips flv-ex-quick">' +
       [10, 100, 1000].map(function (q) {
         return '<button type="button" class="flv-chip-btn" ' +
           'data-ex-quick="' + q + '">' + fmtNum(q) + '</button>';
       }).join('') +
       '<button type="button" class="flv-chip-btn" data-ex-quick="max">' +
-      'Max (ausgebbar)</button>' +
+      'Max (alles)</button>' +
       '<button type="button" class="flv-chip-btn" id="flv-ex-swap">' +
       '⇄ Richtung tauschen</button></div>' +
       '<p class="flv-note" id="flv-ex-preview">Betrag eingeben – du siehst vorher genau, was du bekommst.</p>' +
@@ -3895,36 +4086,39 @@
       /* Snapshot 49 (363): ueber dem bekannten Guthaben gleich ehrlich
          warnen und sperren, statt erst den Server ablehnen zu lassen.
          Unbekanntes Guthaben entscheidet weiter der Server. */
+      /* Snapshot 98: Sperre nur ueber dem VOLLEN Stand - auch
+         geschuetztes Guthaben ist komplett tauschbar, der
+         Mindest-Gesamtwert blockiert keinen Tausch. */
       var cur = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
-      var have = spendable(cur);
+      var have = exchangeable(cur);
       if (have != null && n > have) {
-        out.textContent = (floorProtected()
-          ? 'Das würde dein geschütztes Mindestguthaben unterschreiten. Ausgebbar: '
-          : 'So viel hast du nicht: dein Guthaben ist ') +
-          fmtNum(have) + ' ' +
-          (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') + '.';
+        out.textContent = 'So viel hast du nicht: dein voller ' +
+          'Stand ist ' + fmtNum(have) + ' ' +
+          (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') +
+          '. Tauschen geht komplett, auch geschütztes Guthaben.';
         if (exBtn) exBtn.disabled = true;
         return null;
       }
-      /* Vorschau exakt wie Server (10 % Tausch-Abstand), verbindlich
-         ist nur die Server-Antwort nach dem Tausch. */
-      /* 5153: exakt ganzzahlig (Coins*1341/1000 bzw.
-         Diamanten*90/149), kein Float/NaN in Vorschau/Echo. */
-      var got = dir.value === 'coins_to_diamonds'
-        ? Number(BigInt(n) * 1341n / 1000n)
-        : Number(BigInt(n) * 90n / 149n);
+      /* Vorschau exakt wie Server per exchange_spread_percent
+         (Haupt-Admin 0 = fair gerundet, sonst Spread, BigInt),
+         verbindlich ist nur die Server-Antwort nach dem Tausch. */
+      var got = exchangeGot(dir.value, n);
       if (got <= 0) {
         out.textContent = 'Betrag zu klein – dafür bekämst du 0. Bitte mehr eingeben.';
         if (exBtn) exBtn.disabled = true;
         return got;
       }
       if (exBtn) exBtn.disabled = walletState.exchanging;
+      var spread = exchangeSpreadPercent();
       out.textContent = (have == null
         ? 'Guthaben gerade unbekannt – der Server entscheidet beim Tauschen. ' : '') +
         'Du gibst ' + fmtNum(n) + ' ' +
         (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') +
         ' und bekommst ' + fmtNum(got) + ' ' +
-        (dir.value === 'coins_to_diamonds' ? 'Diamanten' : 'Coins') + '.';
+        (dir.value === 'coins_to_diamonds' ? 'Diamanten' : 'Coins') +
+        (spread === 0
+          ? ' (fairer Kurs, ohne Tausch-Abstand).'
+          : ' (' + spread + ' % Tausch-Abstand).');
       return got;
     };
     dir.addEventListener('change', preview);
@@ -3935,11 +4129,9 @@
         var q = b.getAttribute('data-ex-quick');
         if (q === 'max') {
           var cur2 = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
-          var have2 = spendable(cur2);
+          var have2 = exchangeable(cur2); /* Max (alles): voller Stand */
           if (have2 == null) return toast('Guthaben gerade unbekannt – bitte neu laden.');
-          if (have2 <= 0) return toast(floorProtected()
-            ? 'Nichts ausgebbar – dein geschütztes Mindestguthaben bleibt stehen.'
-            : 'Kein Guthaben zum Tauschen.');
+          if (have2 <= 0) return toast('Kein Guthaben zum Tauschen.');
           amt.value = String(Math.min(have2, 1e12));
         } else amt.value = q;
         preview();
@@ -4097,7 +4289,7 @@
         throw new Error('Wallet konnte nicht geladen werden.');
       }
       if (echoOk(r) && walletObj(r.wallet) && walletEchoConsistent(r)) {
-        renderWallet(r.wallet, { booked: true }); /* 93 (4755): frischer Serverstand exakt - Ueberschuss darf echt sinken, Floor bleibt MAX */
+        renderWallet(r.wallet, { booked: true }); /* frischer Serverstand exakt - Waehrung darf sinken (auch auf 0), Gesamtwert-Floor bleibt */
       }
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
@@ -4198,10 +4390,11 @@
     return '🧾 ' + s.charAt(0).toUpperCase() + s.slice(1);
   }
   var txKind = '';
+  /* Stand danach exakt wie gebucht - keine Anhebung je
+     Waehrung (Coins 0 nach Alles-Tausch ist echt, geschuetzt
+     ist nur der Mindest-Gesamtwert). */
   function floorAfter(cur, v) {
-    var n = balVal(v);
-    if (n == null) return null;
-    return floorProtected() ? Math.max(n, WALLET_FLOOR[cur]) : n;
+    return balVal(v);
   }
   function loadTransactions(body) {
     /* 4554: alte, vom Backend unbekannte Filterart nie senden. */
@@ -4286,8 +4479,7 @@
         var visSource = strVal(t.source) && !realMoneyText(t.source)
           ? t.source : '';
         if (visTid) meta.push('Nr. ' + (visSource ? visSource + '-' : '') + visTid);
-        /* Snapshot 78 (3266): Stand danach nie unter dem Floor
-           zeigen - nur MAX-anhebend wie die Wallet selbst. */
+        /* Stand danach exakt zeigen (0 bleibt 0, s. floorAfter). */
         if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(floorAfter('coins', t.coins_after)));
         if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(floorAfter('diamonds', t.diamonds_after)));
         return '<div class="flv-kv" data-tx-row data-search="' +
@@ -4462,22 +4654,12 @@
   /* --- Shop (Kauf nur mit Coins/Diamanten, kein Echtgeld) --- */
   var shopState = { catalog: null, category: 'all', buyKeys: {}, buying: false,
     q: '', sort: 'default', affordable: false }; /* 65 (1966) */
+  /* Snapshot 98: Shop-Ausgebbares ist nur der Ueberschuss ueber
+     dem Mindest-Gesamtwert - Server-spendable_* bevorzugt,
+     sonst Gesamtwert-Fallback (spendableOf). Geschuetztes
+     Guthaben ist tauschbar, aber nie im Shop ausgebbar. */
   function shopSpendable(cur) {
-    if (cur !== 'coins' && cur !== 'diamonds') return null; /* 5153 */
-    var w = walletState.wallet || {};
-    var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
-    /* Snapshot 69 (2364): kaputte Waehrung in der Wallet darf den
-       echten Katalog-Stand derselben Waehrung nicht verdecken. */
-    /* Snapshot 74 (2869): Katalog-Guthaben nur vom eigenen Konto. */
-    if (bal == null && shopState.catalog && shopState.catalog.wallet &&
-        shopState.catalog._owner === ownKey()) {
-      bal = balVal(cur === 'coins'
-        ? shopState.catalog.wallet.coins
-        : shopState.catalog.wallet.diamonds);
-    }
-    if (bal == null) return null;
-    var floor = floorProtected() ? WALLET_FLOOR[cur] : 0;
-    return Math.max(0, bal - floor);
+    return spendable(cur);
   }
   /* Snapshot 70 (2467): Geschenke nur Live - auch Kategorie-/
      Effect-Schreibvarianten (live-gifts, live only) und gift_-IDs
@@ -4616,7 +4798,11 @@
           '>' + o[2] + ' ' + fmtNum(o[1]) + '</button>';
       });
     if (tooDear) btns += '<p class="flv-note">Nicht genug ausgebbares Guthaben' +
-      (floorProtected() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
+      (floorProtected()
+        ? ' – ausgeben geht nur vom Überschuss, dein geschützter ' +
+          'Mindest-Gesamtwert bleibt erhalten (tauschen geht ' +
+          'trotzdem komplett).'
+        : '.') + '</p>';
     return '<div class="flv-shop-item' +
       (isPremiumItem(item) ? ' flv-shop-premium' : '') +
       (freeBasis ? ' flv-shop-free' : '') +
@@ -4746,7 +4932,7 @@
          String(i.category) === String(shopState.category));
     });
     /* Snapshot 65 (1966): Suche/Sortierung/'nur bezahlbare'.
-       Bezahlbar = Preis <= ausgebbar (Floor bleibt stehen);
+       Bezahlbar = Preis <= ausgebbar (nur Ueberschuss ueber dem Mindest-Gesamtwert);
        unbekanntes Guthaben beweist nichts und wird ausgeblendet. */
     var minPrice = function (i) {
       /* 5155: Preisvergleich in EUR-Wert (Coin=1,49 Cent,
@@ -4910,7 +5096,21 @@
       'nicht Premium-gesperrt) – optional, hier nur mit ' +
       'Coins/Diamanten (Echtgeld ist aus), verlängert sich nie ' +
       'automatisch.</span></div>';
-    body.innerHTML = planBanner + topupHtml +
+    /* Snapshot 98 (5255): Shop im Konto MIT Guthaben - Gesamt und
+       ausgebbar direkt im Shop, nur aus bestaetigtem Stand,
+       sonst ehrlich '–'. Ausgebbar ist nur der Ueberschuss ueber
+       dem Mindest-Gesamtwert (Server-spendable_* bevorzugt,
+       sonst Gesamtwert-Fallback) - nie ein Floor je Waehrung. */
+    var shopBal = function (cur, icon) {
+      var total = balVal(effectiveWallet()[cur]);
+      if (total === null) return icon + ' –';
+      return icon + ' ' + fmtNum(total) + ' gesamt · ' +
+        fmtNum(shopSpendable(cur)) + ' ausgebbar';
+    };
+    var shopBalanceHtml = '<div class="flv-kv" id="flv-shop-balance">' +
+      '<span>Dein Guthaben</span><b>' + esc(shopBal('coins', '🪙')) +
+      ' · ' + esc(shopBal('diamonds', '💎')) + '</b></div>';
+    body.innerHTML = shopBalanceHtml + planBanner + topupHtml +
       '<input class="flv-search" id="flv-shop-q" type="search" ' +
       'placeholder="🔎 Shop durchsuchen …" autocomplete="off" ' +
       'aria-label="Shop durchsuchen" value="' + esc(shopState.q) + '">' +
@@ -4928,7 +5128,10 @@
       '<p class="flv-note" role="status" aria-live="polite">' +
       items.length + ' von ' + itemsInCat.length + ' Artikeln' +
       (shopState.affordable
-        ? ' (bezahlbar mit ausgebbarem Guthaben, Mindestguthaben bleibt)' : '') +
+        ? (floorProtected()
+            ? ' (bezahlbar nur mit dem Überschuss über dem ' +
+              'Mindest-Gesamtwert)'
+            : ' (bezahlbar mit ausgebbarem Guthaben)') : '') +
       '.</p>' +
       '<div class="flv-chips">' + cats.map(function (c) {
         return '<button type="button" class="flv-chip-btn' +
@@ -5032,7 +5235,9 @@
         if (canNow != null && Number(price) > canNow) {
           return toast('Nicht genug ausgebbares Guthaben' +
             (floorProtected()
-              ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.'));
+              ? ' – ausgeben geht nur vom Überschuss, dein ' +
+                'geschützter Mindest-Gesamtwert bleibt erhalten.'
+              : '.'));
         }
         if (!confirm((strVal(item.name) && !realMoneyText(item.name) ? item.name : 'Artikel') + ' für ' + fmtNum(intVal(price)) + ' ' +
             (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
@@ -5859,6 +6064,124 @@
      schon hier generisch gestoppt (Server schuetzt zusaetzlich). */
   var adminState = { adjustKeys: {}, overviewSeq: 0, mainIds: {},
     busyIds: {} }; /* Snapshot 70 (2469): keine Parallel-Aktion je Nutzer */
+  /* Snapshot 98 (5258): Firewall-Status/Blockaden NUR hier im
+     Admin-Panel (loadAdminOverview ist canAdmin-gegatet, also nur
+     MrFlammenfurz, kein Badge). Vertrag mit dem Backend defensiv:
+     firewall, security.firewall, stats.firewall als Objekt,
+     bool oder Status-String, flache firewall-/blocked-Felder,
+     Blockaden als Zaehler oder Liste. Fehlende/kaputte
+     Felder zeigen '–' oder fallen weg - sie brechen die UI nie,
+     geraten wird nichts. IPs nur maskiert, keine Adresse, keine
+     Koordinaten, kein roher Server-Text. */
+  function firewallSource(r) {
+    if (!r || typeof r !== 'object') return null;
+    var cands = [r.firewall, r.security && r.security.firewall,
+      r.stats && r.stats.firewall, r.firewall_status,
+      r.stats && r.stats.firewall_status];
+    for (var i = 0; i < cands.length; i++) {
+      if (cands[i] !== undefined && cands[i] !== null) return cands[i];
+    }
+    var flat = {};
+    [r, r.stats].forEach(function (o) {
+      if (!o || typeof o !== 'object') return;
+      ['firewall_enabled', 'firewall_active', 'blocked_ips_count',
+       'blocked_count', 'blocks_count', 'blockaden_count',
+       'active_blocks', 'blocked_ips', 'blocked', 'blockaden']
+        .forEach(function (f) {
+          if (o[f] !== undefined && flat[f] === undefined) flat[f] = o[f];
+        });
+    });
+    return Object.keys(flat).length ? flat : null;
+  }
+  function firewallStatusText(fw) {
+    var v = fw && typeof fw === 'object'
+      ? (fw.enabled !== undefined ? fw.enabled
+        : fw.active !== undefined ? fw.active
+        : fw.firewall_enabled !== undefined ? fw.firewall_enabled
+        : fw.firewall_active !== undefined ? fw.firewall_active
+        : fw.status !== undefined ? fw.status : fw.state)
+      : fw;
+    if (v === true || v === 1) return 'aktiv 🛡️';
+    if (v === false || v === 0) return 'aus';
+    if (typeof v === 'string') {
+      var s = v.trim().toLowerCase();
+      if (/^(active|enabled|on|ok|healthy|aktiv|an)$/.test(s)) {
+        return 'aktiv 🛡️';
+      }
+      if (/^(disabled|inactive|off|aus|inaktiv)$/.test(s)) return 'aus';
+      if (/^(degraded|warning|warn|eingeschraenkt|eingeschränkt)$/
+        .test(s)) return 'eingeschränkt ⚠️';
+    }
+    return '–';
+  }
+  function maskIp(v) {
+    var s = strVal(v).trim();
+    var m4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(s);
+    if (m4) return m4[1] + '.' + m4[2] + '.•.•';
+    if (/^[0-9a-f]{1,4}(:[0-9a-f]{0,4}){2,}$/i.test(s)) {
+      return s.split(':')[0] + ':•';
+    }
+    return '';
+  }
+  function firewallBlockText(x) {
+    if (!x || typeof x !== 'object') return '';
+    var parts = [];
+    var ip = maskIp(x.ip || x.ip_address || x.address_ip);
+    if (ip) parts.push(ip);
+    var user = strVal(x.username).trim();
+    if (/^[A-Za-z0-9_.-]{1,30}$/.test(user)) parts.push('@' + user);
+    var reason = strVal(x.reason || x.code || x.category).trim();
+    /* Nur harmlose Kurz-Gruende, nie Adresse/Koordinaten/Rohtext. */
+    if (/^[A-Za-z0-9][A-Za-z0-9 _\-./]{0,59}$/.test(reason) &&
+        !/\d{1,3}[.,]\d{3,}/.test(reason) &&
+        !/(strasse|straße|str\.|platz|weg|allee|ring)\b/i
+          .test(reason)) parts.push(reason);
+    var hits = intVal(x.hits != null ? x.hits : x.count);
+    if (hits != null && hits > 0) parts.push(hits + '×');
+    var until = fmtDate(x.until || x.expires_at || x.blocked_until);
+    if (until) parts.push('bis ' + until);
+    else {
+      var since = fmtDate(x.created_at || x.blocked_at || x.at);
+      if (since) parts.push('seit ' + since);
+    }
+    return parts.join(' · ');
+  }
+  function firewallHtml(r) {
+    var fw = firewallSource(r);
+    if (fw === null) return '';
+    var o = fw && typeof fw === 'object' ? fw : {};
+    var list = null;
+    ['blocked', 'blocked_ips', 'blocks', 'blockaden', 'entries',
+     'recent_blocks', 'recent'].forEach(function (f) {
+      if (!list && Array.isArray(o[f])) list = o[f];
+    });
+    var count = null;
+    ['blocked_count', 'blocked_ips_count', 'blocks_count',
+     'blockaden_count', 'active_blocks', 'blocked_total', 'total',
+     'count'].forEach(function (f) {
+      var n = intVal(o[f]);
+      if (count === null && n != null && n >= 0) count = n;
+    });
+    if (count === null && list) count = list.length;
+    var html = '<div class="flv-firewall" id="flv-admin-firewall">' +
+      kvRow('🧱 Firewall', firewallStatusText(fw)) +
+      (count !== null
+        ? kvRow('Blockaden aktiv', fmtCount(count)) : '');
+    if (list && list.length) {
+      var rows = list.slice(0, 5).map(firewallBlockText)
+        .filter(function (t) { return !!t; });
+      if (rows.length) {
+        html += '<ul class="flv-firewall-list">' + rows.map(
+          function (t) { return '<li>' + esc(t) + '</li>'; }
+        ).join('') + '</ul>';
+      }
+      if (list.length > 5) {
+        html += '<p class="flv-note">… und ' +
+          fmtCount(list.length - 5) + ' weitere in der Liste.</p>';
+      }
+    }
+    return html + '</div>';
+  }
   function loadAdminOverview() {
     /* Snapshot 75 (2967): Admin nur MrFlammenfurz mit Rang -
        auch beim Laden/Aktion erneut pruefen (Konto-Wechsel). */
@@ -5867,12 +6190,19 @@
     var seq = ++adminState.overviewSeq;
     api('/admin/overview').then(function (r) {
       if (seq !== adminState.overviewSeq) return;
+      /* 5258: Konto-Wechsel waehrend des Ladens - Firewall/Admin-
+         Zahlen nie in ein fremdes Konto zeichnen. */
+      if (!canAdmin(state.me)) { el.innerHTML = ''; return; }
       /* 4456: Zahlen nur mit ok-Echo ohne Widerspruch/Fremdkonto,
-         sonst ehrlicher Fehler statt geratener Admin-Statistik. */
-      if (!echoOk(r) || !r.stats || typeof r.stats !== 'object') {
+         sonst ehrlicher Fehler statt geratener Admin-Statistik.
+         5258: fehlende stats brechen nichts, wenn Firewall da ist
+         (fehlende Zahlen ehrlich '–'), und umgekehrt. */
+      var hasStats = r && r.stats && typeof r.stats === 'object' &&
+        !Array.isArray(r.stats);
+      if (!echoOk(r) || (!hasStats && firewallSource(r) === null)) {
         throw new Error('Admin-Übersicht konnte nicht geladen werden.');
       }
-      var s = r.stats;
+      var s = hasStats ? r.stats : {};
       el.innerHTML =
         kvRow('Nutzer gesamt', fmtCount(s.users)) +
         kvRow('E-Mail bestätigt', fmtCount(s.verified)) +
@@ -5893,14 +6223,16 @@
           ? 'laut Server aktiv – Kauf hier nicht verfügbar'
           : (r.real_money_topup_enabled === false ||
              r.real_money_topup_enabled === 0)
-          ? 'nicht aktiviert' : '–');
+          ? 'nicht aktiviert' : '–') +
+        /* 5258: Firewall nur hier im Admin-Panel, wenn vorhanden. */
+        firewallHtml(r);
     }).catch(function (e) {
       if (seq !== adminState.overviewSeq) return;
       el.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) + '</p>' +
         '<div class="flv-row"><button class="flv-btn alt" ' +
         'id="flv-admin-overview-retry">Erneut versuchen</button></div>';
       var b = $('#flv-admin-overview-retry');
-      if (b) b.addEventListener('click', loadAdminOverview);
+      if (b) bindRetryBackoff(b, e, loadAdminOverview);
     });
   }
   var RANK = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -6001,7 +6333,8 @@
       '<button class="flv-btn sm alt" data-admin-act="wallet-adjust"' +
       (walletLocked ? ' disabled' : '') + '>Guthaben ändern</button></div>' +
       (showMain ? '<p class="flv-note">Haupt-Admin: keine Sperre, kein Rangwechsel ' +
-        'durch andere, Guthaben wird nie unter die geschützte Grenze gesenkt.</p>' : '') +
+        'durch andere, der Gesamtwert wird nie unter den geschützten ' +
+        'Mindest-Gesamtwert gesenkt.</p>' : '') +
       '</div>';
   }
   function loadAdminUsers(body, me) {
@@ -6158,7 +6491,7 @@
           var c = Number(cRaw || 0), d = Number(dRaw || 0);
           if (targetMain && (c < 0 || d < 0)) {
             return toast(wrap.getAttribute('data-main-admin') === '1'
-              ? 'Haupt-Admin-Guthaben wird nie gesenkt – nur erhöhen ist erlaubt.'
+              ? 'Haupt-Admin-Gesamtwert wird per Admin-Anpassung nie gesenkt – nur erhöhen ist erlaubt.'
               : 'Dieses Guthaben wird nicht gesenkt – nur erhöhen ist erlaubt.');
           }
           if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d) ||
@@ -6172,8 +6505,8 @@
           payload = { coins_delta: c, diamonds_delta: d,
             idempotency_key: adminState.adjustKeys[sig] };
           confirmText = 'Guthaben ändern: ' + (signed(c) || '0') + ' Coins, ' +
-            (signed(d) || '0') + ' Diamanten? Geschützte Mindestguthaben ' +
-            'werden serverseitig nie unterschritten.';
+            (signed(d) || '0') + ' Diamanten? Der geschützte Mindest-' +
+            'Gesamtwert wird serverseitig nie unterschritten.';
           b._adjustSig = sig;
         }
         if (!confirm(confirmText)) return;
@@ -7985,7 +8318,7 @@
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
         { label: '📥 Posteingang öffnen', view: 'inbox' }],
-      [/wallet|coins|diamant|shop|guthaben|tauschen|aufladen|paypal|stripe|echtgeld|kreditkarte|sepa|klarna|geschenk/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie auch tauschen und im Shop mit Coins/Diamanten kaufen. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
+      [/wallet|coins|diamant|shop|guthaben|tauschen|aufladen|paypal|stripe|echtgeld|kreditkarte|sepa|klarna|geschenk/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie mit „Max (alles)“ auch komplett auf einmal tauschen und im Shop mit Coins/Diamanten kaufen. Falls ein Teil deines Guthabens geschützt ist, ist auch der komplett tauschbar: Beim Tauschen bleibt der Mindest-Gesamtwert erhalten, ausgeben geht nur vom Überschuss darüber. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
         { label: '👤 Profil / Wallet öffnen', view: 'profile' }],
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
