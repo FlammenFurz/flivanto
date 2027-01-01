@@ -3064,12 +3064,12 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .game .h{font-size:14.5px}
 }
 
-/* ===== Snapshot 126 (KI4, 8031-8040, ?v=123) =====
+/* ===== Snapshot 126 (KI4, 8031-8040, ?v=124) =====
    Genau 8 Spiele kein neues, Mensch lustig+fluessig,
    jeder genau EIN Wuerfel bei seinen Figuren/Haus (64px,
    nur aktiver tippbar), Animationen strikt nacheinander,
    Ziel-Tanz dauerhaft, Scherben/Blitz ohne Tipp-Falle,
-   mensch3d127.js. Felder sichtbar groesser: 8,9% statt
+   mensch3d128.js. Felder sichtbar groesser: 8,9% statt
    8,4% Brettbreite (Mittenabstand 9,09%, kleine Fuge
    bleibt), Treffer Figur/Ziel weiter 60px. */
 .ludo-field{width:8.9%}
@@ -3080,7 +3080,7 @@ body.playing-room .ludo-house-die109{touch-action:none;
  pointer-events:none}
 .ludo-token,.ludo-dest{width:60px;height:60px;
  min-width:56px;min-height:56px}
-.mensch3d127-canvas{touch-action:none;
+.mensch3d128-canvas{touch-action:none;
  overscroll-behavior:contain}
 .board3d-scene.webgl126-on .ludo-token.in-goal .pawn3d{
  animation:none!important}
@@ -3090,7 +3090,7 @@ body.playing-room .ludo-house-die109{touch-action:none;
 @media(prefers-reduced-motion:reduce){
  .ludo-token.in-goal .pawn3d{animation:none!important;
   transform:translateY(-6%)}}
-@media print{.mensch3d127-wrap{display:none!important}}
+@media print{.mensch3d128-wrap{display:none!important}}
 
 /* ===== Snapshot 126 Zusatz (Hats-Screenshot Spiele) =====
    Spieleliste schoener/ordentlicher, genau 8 Spiele:
@@ -3274,3 +3274,25 @@ html{scroll-padding-bottom:calc(112px +
 @media print{
  body,main{padding-bottom:0}
  html{scroll-padding-bottom:0}}
+
+/* Snapshot 128 Handy-Fix: Wuerfel klein an Hausecke,
+   verdeckt keine Figuren/Haeuser/Namen. Sichtbar 40px,
+   Trefferflaeche 56px ueber Padding des Containers. */
+.ludo-house-die109{gap:1px;padding:8px}
+.ludo-house-die109.die-0{left:-14px;top:-14px}
+.ludo-house-die109.die-1{right:-14px;top:-14px}
+.ludo-house-die109.die-2{right:-14px;bottom:-14px}
+.ludo-house-die109.die-3{left:-14px;bottom:-14px}
+.ludo-house-die109 .dice-scene{width:40px!important;height:40px!important;
+ min-width:40px!important;min-height:40px!important}
+.ludo-house-die109 .dice-front{transform:translateZ(20px)}
+.ludo-house-die109 .dice-back{transform:rotateY(180deg) translateZ(20px)}
+.ludo-house-die109 .dice-right{transform:rotateY(90deg) translateZ(20px)}
+.ludo-house-die109 .dice-left{transform:rotateY(-90deg) translateZ(20px)}
+.ludo-house-die109 .dice-top{transform:rotateX(90deg) translateZ(20px)}
+.ludo-house-die109 .dice-bottom{transform:rotateX(-90deg) translateZ(20px)}
+.die-name109{max-width:86px;font-size:9px;padding:1px 5px;border-width:1px}
+/* Spruch klein am Rand, nicht ueber dem Brett */
+.fun-bubble109{max-width:min(62vw,240px);font-size:12px;
+ padding:5px 9px;border-width:2px;border-radius:12px;line-height:1.25}
+@media print{.ludo-dice-layer109,.fun-bubble109{display:none!important}}

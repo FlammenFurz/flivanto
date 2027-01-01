@@ -1,5 +1,5 @@
 // Snapshot 127 (KI3, Aufgaben 8121-8130): Spieleliste
-// schoener, genau 8 Spiele kein neues, mensch3d127.js
+// schoener, genau 8 Spiele kein neues, mensch3d128.js
 // unveraendert (Umbenennen macht der Integrator).
 // Repariert: Live-Katalog liefert Kniffel-Icon als
 // 5 Wuerfel - in der 42px-Kartenkachel abgeschnitten/
@@ -12,14 +12,14 @@
 // Esc schliesst auch aus leerem Suchfeld, Storage-
 // Loeschung in anderem Tab klappt ehrlich zu.
 // Snapshot 126 (KI4, Aufgaben 8031-8040, Ziel-Version
-// 2027.01.01-123, Refs ?v=123): genau 8 Spiele kein
+// 2027.01.01-123, Refs ?v=124): genau 8 Spiele kein
 // neues, Mensch lustig+fluessig, jeder genau EIN
 // Wuerfel bei seinen Figuren/Haus, Felder gross
 // beruehrbar, Animationen NIE zeitgleich strikt
 // nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->
 // Bildschirm zerbricht/Scherben fallen->Jubel->Spruch;
 // Blitz->Flug->Spruch), Ziel-Tanz dauerhaft, 10s.
-// 126: mensch3d127.js bevorzugt (125/...-Aliase
+// 126: mensch3d128.js bevorzugt (125/...-Aliase
 // bleiben), Wrap/CSS webgl126-on. Repariert: Sitz-0-
 // Wurf in Reduced Motion wurde nicht dedupliziert
 // (Truthiness statt !=null, Plan-ms war 0).
@@ -5806,7 +5806,7 @@
         chatDraft78.room === String(currentRoom.id) ? chatDraft78.text : '';
     }
     lastRoomSig = currentRoom ? JSON.stringify(currentRoom) : '';
-    if (currentRoom && d.room.my_user_id) roomMeId = d.room.my_user_id;
+    if (currentRoom && d.room.my_user_id != null) roomMeId = seatText123(d.room.my_user_id); // 128 ID-Typ
     if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
     pollFails = 0;
     // Snapshot 84: Einladung genau zu diesem Raum ist erledigt.
@@ -5932,7 +5932,7 @@
       return '<p data-chat-key="' + esc(m.key || ((m.kind === 'voice' ? 'v:' : 't:') + m.id)) +
         '" class="chatmsg' + (m.is_system ? ' system' : '') +
         (m.kind === 'voice' ? ' voice89' : '') +
-        (roomMeId != null && m.user_id === roomMeId ? ' mine' : '') + '">' +
+        (roomMeId != null && seatText123(m.user_id) === roomMeId ? ' mine' : '') + '">' +
         avatarHtml(who, true) + '<span><strong>' + esc(displayName(m)) +
         (m.role === 'spectator' ? ' 👁️' : '') + ':</strong> ' + body89 + time + '</span></p>';
     }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste oder nimm eine Sprachnachricht auf!</p>');
@@ -7363,7 +7363,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d127-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d127="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -13029,7 +13029,7 @@
       // In der Liste kennt der Server nur die Bot-Zahl, nicht
       // welche (Tim/Lisa kann uebernommen sein) – ehrlich zaehlen.
       var botTxt = bots ? ' · 🤖 ' + bots + (bots === 1 ? ' Bot' : ' Bots') + ' (KI)' : '';
-      var mine = currentRoom && currentRoom.id === r.id;
+      var mine = currentRoom && seatText123(currentRoom.id) === seatText123(r.id); // 128
       var full = maxCount97 > 0 && playerCount97 + bots >= maxCount97;
       // Laufendes Spiel: Einstieg nur ueber Bot-Platz (Server-Regel).
       var canPlay = !mine && (r.status === 'playing' ? bots > 0 : (!full || bots > 0));
@@ -13104,8 +13104,11 @@
     try {
       var d = await roomApi('', 'GET');
       publicRoomsLoaded = true;
+      var seenRoom128 = Object.create(null);
       var rooms = (Array.isArray(d.rooms) ? d.rooms : [])
-        .filter(function (r) {
+        .filter(function (r) { // 128 Dedup nach Raum-ID
+          if (r && typeof r === 'object') { var k128 = seatText123(r.id);
+            if (k128) { if (seenRoom128[k128]) return false; seenRoom128[k128] = true; } }
           // Snapshot 99: eine kaputte Zeile (null/String)
           // riss vorher die ganze Liste in den Fehlerpfad.
           return r && typeof r === 'object' &&
@@ -13244,7 +13247,14 @@
     try {
       var gg = games.find(function (x) { return x.type === $('roomGame').value; });
       var maxP = Number($('roomMax').value) || (gg ? gg.max : 4);
+      // 128: stabile client_room_id je Erstell-Absicht (Retry=gleicher Raum)
+      var payload128 = [$('roomGame').value,$('roomTitle').value.trim(),$('roomVisibility').value,$('roomMax').value,$('roomAi').value,strength81].join('|');
+      if (window.__flivCreateKey128For !== payload128) {
+        window.__flivCreateKey128For = payload128;
+        window.__flivCreateKey128 = 'r128-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,12);
+      }
       var d = await roomApi('', 'POST', {
+        client_room_id: window.__flivCreateKey128,
         game_type: $('roomGame').value,
         title: $('roomTitle').value.trim(),
         visibility: $('roomVisibility').value === 'public' ? 'public' : 'code',
@@ -13275,6 +13285,7 @@
           entryStaleMsg77(d.room && d.room.id); return;
         }
       }
+      window.__flivCreateKey128For = null; window.__flivCreateKey128 = null;
       setRoom(d);
       roomMsg('✓ Raum erstellt' + (currentRoom.visibility === 'public'
         ? ' und öffentlich in der Liste sichtbar' : '') + '. Code ' + currentRoom.code +
@@ -14792,7 +14803,7 @@
           .length === 8 &&
         games.length === 8;
     }
-    // Snapshot 126: mensch3d127 + Reihenfolge exakt +
+    // Snapshot 126: mensch3d128 + Reihenfolge exakt +
     // Blitz-Kette + genau 8 Spiele (nie zeitgleich).
     var ludoOk126 = false;
     if (mensch3d120) {
