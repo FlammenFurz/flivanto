@@ -1,3 +1,23 @@
+/* Snapshot 125 / KI1 (7901-7910) - Chatliste kompakt wie
+   WhatsApp (Hats-Screenshot): 7901 schmale Kopfzeile
+   (Chats+Zaehler+kleines +/Pfeil, kein grosser Flivanto-
+   Kopf/Erklaertext), 7902 oberer Bereich Suche/Filter/
+   Meldungen/Support auf-/zuklappbar, standardmaessig zu,
+   Zustand localStorage (Session-Fallback), Auto-Live-
+   Polling fasst Panel/Pfeil nie an (kein Flackern/Zurueck-
+   setzen/Scroll-Sprung; Filter-Chips werden nur IM Panel
+   neu gebaut), aktive Suche/Filter am Pfeil markiert,
+   7903 Zeilen kompakt (Avatar 48 CSS, Name/Vorschau
+   1 Zeile/Zeit/Ungelesen, keine Beschreibung/Meta bei
+   beigetretenen Gruppen, Aktionen nur wenn vorhanden
+   als schmale Zeile darunter statt Name zu quetschen),
+   7904 Kopf klebt nicht ueber Zeilen (CSS static,
+   Erfurt-Zeile frei), unten Platz fuer Navigation,
+   7905 geoeffneter Chat Bestand (Bild+Name, Match
+   Video/Anruf, Muster, Datum Mitte, runde Leiste,
+   gruener Mikro, Voice-only), 7906-7909 Kern/Loesch-
+   liste Bestand geprueft, 7910 Tests, ?v=121 /
+   2027.01.01-121. Backend nur gelesen. */
 /* Snapshot 124 / KI1 (7801-7810) - Chat wie WhatsApp,
    eigenes Design, 100x kleinlich + Loeschliste: 7801
    Liste (Keep-Tail nur bei vollen 100 gemappten Gruppen,
@@ -715,6 +735,7 @@
     search: $('flvc-search'), searchClear: $('flvc-search-clear'),
     filters: $('flvc-filters'), roomCount: $('flvc-room-count'),
     createOpen: $('flvc-create-open'),
+    topToggle: $('flvc-top-toggle'), topPanel: $('flvc-top-panel'), /* 125/7902 */
     roomName: $('flvc-room-name'), roomMeta: $('flvc-room-meta'),
     chatStatus: $('flvc-chat-status'), messages: $('flvc-messages'),
     jump: $('flvc-jump-new'),
@@ -878,6 +899,73 @@
     callStarting: false, /* 120/7406 Anruf-Mikrofon-Frage laeuft */
     autoLiveForcePending: false
   };
+
+  /* 125/7902: Oberer Bereich (Suche/Filter/Meldungen/
+     Support) auf-/zuklappbar, standardmaessig ZU kompakt.
+     Zustand wird gemerkt (localStorage, Session-Fallback
+     falls blockiert). Das Panel steht ausserhalb von
+     #flvc-rooms: Auto-Live baut nur Liste/Filter-Chips
+     neu und fasst hidden/Pfeil nie an - kein Flackern,
+     kein Zuruecksetzen, kein Scroll-Sprung durch Polling.
+     Nur der Pfeil (oder Suche-Loeschen aus der Leerliste)
+     aendert den Zustand. */
+  var TOP_PANEL_KEY = 'flvc-chat-top-open-v1';
+  var topPanelOpen = (function () {
+    try {
+      var v = window.localStorage.getItem(TOP_PANEL_KEY);
+      if (v === '1') return true;
+      if (v === '0') return false;
+    } catch (e) {}
+    try { return window.sessionStorage.getItem(TOP_PANEL_KEY) === '1'; }
+    catch (e2) { return false; }
+  })();
+  function applyTopPanel() {
+    if (els.topPanel) els.topPanel.hidden = !topPanelOpen;
+    if (els.topToggle) {
+      els.topToggle.setAttribute('aria-expanded',
+        topPanelOpen ? 'true' : 'false');
+      syncTopPanelActive();
+    }
+  }
+  function setTopPanelOpen(open, persist) {
+    topPanelOpen = !!open;
+    if (persist !== false) {
+      try { window.localStorage.setItem(TOP_PANEL_KEY,
+        topPanelOpen ? '1' : '0'); } catch (e) {}
+      try { window.sessionStorage.setItem(TOP_PANEL_KEY,
+        topPanelOpen ? '1' : '0'); } catch (e2) {}
+    }
+    /* Fokus nie in verstecktem Panel verlieren. */
+    if (!topPanelOpen && els.topPanel && document.activeElement &&
+        els.topPanel.contains(document.activeElement) &&
+        els.topToggle) {
+      try { els.topToggle.focus({ preventScroll: true }); }
+      catch (e3) { els.topToggle.focus(); }
+    }
+    applyTopPanel();
+  }
+  /* Aktive Suche/Filter auch zugeklappt erkennbar (Punkt
+     am Pfeil + aria-Label), sonst wirkt die Liste grundlos
+     gefiltert. */
+  function syncTopPanelActive() {
+    if (!els.topToggle) return;
+    var active = false;
+    try {
+      active = !!(state && ((state.query || '').trim() ||
+        (state.filter && state.filter !== 'all')));
+    } catch (e) { active = false; }
+    els.topToggle.classList.toggle('has-active', active);
+    els.topToggle.setAttribute('aria-label',
+      (topPanelOpen ? 'Suche, Filter und mehr ausblenden'
+        : 'Suche, Filter und mehr anzeigen') +
+      (active && !topPanelOpen ? ' (Suche/Filter aktiv)' : ''));
+  }
+  if (els.topToggle) {
+    els.topToggle.addEventListener('click', function () {
+      setTopPanelOpen(!topPanelOpen);
+    });
+  }
+  applyTopPanel();
 
   /* 113/6742: Liste nur neu rendern, wenn sich echt etwas
      geaendert hat (Minuten-Bucket fuer relative Zeiten).
@@ -2484,6 +2572,7 @@
       });
       els.filters.appendChild(b);
     });
+    syncTopPanelActive(); /* 125/7902 Punkt am Pfeil */
   }
   /* Snapshot 55: Raum-Badge bleibt auch waehrend einer Suche ehrlich:
      letzter ungefilterter Stand wird gemerkt und bei Gelesen/Einladung
@@ -2763,6 +2852,7 @@
           clearTimeout(searchTimer); /* 122/7609 */
           els.search.value = ''; state.query = '';
           syncSearchClear(); renderRooms(); loadRooms();
+          setTopPanelOpen(true); /* 125/7902 Fokus nie versteckt */
           els.search.focus();
         } else if (state.filter === 'all' ||
             state.filter === 'groups') openCreate();
@@ -2813,16 +2903,16 @@
          ehrlich nur Art + Zeit, nichts erfunden. */
       var waPreview = room.joined
         ? (room.last_message_at ? '🎙️ Sprachnachricht'
-            : 'Noch keine Sprachnachricht – tippe und nimm die erste auf.')
+            : 'Noch keine Sprachnachricht') /* 125/7903 einzeilig */
         : room.my_invite ? '✉️ Du bist eingeladen'
         : room.my_join_request ? '⏳ Beitrittsanfrage läuft'
         : '👥 Gruppe – beitreten und Sprachnachrichten hören';
       main.appendChild(el('p', 'flvc-room-preview' +
         ((count(room.unread_count) || 0) > 0 && room.joined
           ? ' unread' : ''), waPreview));
-      if (!room.joined && str(room.description).trim()) {
-        main.appendChild(el('p', 'flvc-room-desc', cleanDisplayText(room.description, 200)));
-      }
+      /* 125/7903: Beschreibung nicht in der kompakten Liste
+         (steht im geoeffneten Chat oben als Meta) - sonst
+         war jede Entdecken-Zeile 4-5 Zeilen hoch. */
       var meta = el('p', 'flvc-room-meta');
       var parts = [];
       if (memberCount != null) {
@@ -2875,7 +2965,11 @@
         if (meta.childNodes.length) meta.appendChild(document.createTextNode(' · '));
         meta.appendChild(el('span', 'pending', 'Anfrage läuft'));
       }
-      if (meta.childNodes.length) main.appendChild(meta);
+      /* 125/7903: Meta (Teilnehmer/Ersteller) nur bei nicht
+         beigetretenen Gruppen bzw. blockiertem Ersteller;
+         beigetreten = Name+Vorschau wie WhatsApp. */
+      if (meta.childNodes.length && (!room.joined || creatorBlocked))
+        main.appendChild(meta);
       card.appendChild(main);
 
       var actions = el('div', 'flvc-room-actions');
@@ -2945,7 +3039,9 @@
       if (waUnread) waSide.appendChild(el('span', 'flvc-unread-dot',
         waUnread > 99 ? '99+' : String(waUnread)));
       card.appendChild(waSide);
-      card.appendChild(actions);
+      /* 125/7903: leere Aktionen gar nicht anhaengen (Gap/
+         Breite ohne Inhalt quetschte Name und Zeit). */
+      if (actions.childNodes.length) card.appendChild(actions);
       if (room.joined || state.canModerateGlobal ||
           isTrue(room.can_send_voice)) {
         card.classList.add('openable');
@@ -6210,7 +6306,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-120', /* 124/7810 */
+        app_version: '2027.01.01-121', /* 125/7910 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -9424,7 +9520,7 @@
     } else if (str(conv.last_body).trim()) {
       preview = 'Nachricht im Match-Chat';
     } else {
-      preview = '💘 Match! Noch keine Sprachnachricht – nimm die erste auf.';
+      preview = '💘 Match! Noch keine Sprachnachricht'; /* 125/7903 */
     }
     main.appendChild(el('div', 'flvc-inbox-preview' + (unread ? ' unread' : ''), preview));
     row.appendChild(main);
