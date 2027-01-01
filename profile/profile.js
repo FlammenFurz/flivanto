@@ -1129,6 +1129,18 @@
       .replace(/7/g, 't').replace(/@/g, 'a');
     var compactLabel = checkLabel.toLowerCase()
       .replace(/[^a-zäöüß0-9]/g, '');
+    /* 123/7741+7750: Fake-Domain als Label (auch
+       'flivanto . de', 'flivanto[.]de', Unicode-Punkt)
+       taeuscht die echte Adresse vor, wenn das Ziel
+       eine andere ist; echtes Label zur echten
+       Adresse bleibt. */
+    var domainLabel = v.toLowerCase()
+      .replace(/[\u3002\uff0e\u2024]/g, '.')
+      .replace(/\[\.\]|\(\.\)/g, '.')
+      .replace(/\s*\.\s*/g, '.');
+    var fakeDomainLabel =
+      /(^|[^a-z0-9-])(www\.)?flivanto[.-][a-z]{2,}/.test(domainLabel) &&
+      domainLabel.trim() !== String(hostname || '').toLowerCase();
     if (/(^|[^a-zäöüß])(admins?|administrator(in|en)?|super[\s_-]*admins?|haupt[\s_-]*admins?|moderator(in|en)?|moderation|mods?|support(er(in|en)?)?|staff|offiziell(e|er|es|em|en)?|officials?|verified|verifiziert(e|er|es|em|en)?)([^a-zäöüß]|$)/i.test(checkLabel) ||
         /(admin|moderator(en)?|support|moderation)[\s_-]*team/i.test(checkLabel) ||
         /* 3861: Kundenservice/-dienst, Service-/Hilfe-/
@@ -1178,6 +1190,15 @@
            bleibt ehrlich, chef steht hier nicht). */
         /^(superadmin|hauptadmin|sysadmin|admin|moderator)/.test(compactLabel) ||
         /(superadmin|hauptadmin|sysadmin|admin|moderator)$/.test(compactLabel) ||
+        /* 123/7745: SupportMax/MaxSupport/OfficialMax
+           und Badge-Zeichen am Namensende ('Max \u{1F451}')
+           sind dieselbe Imitation wie am Anfang;
+           'Chefkoch'/'Staffel' bleiben ehrlich. */
+        /^(support|supporter|official|verified|owner|inhaber|founder)/.test(compactLabel) ||
+        /(support|supporter|staff|official|verified|owner|inhaber|founder)$/.test(compactLabel) ||
+        /(^|[^a-zäöüß])staff[A-ZÄÖÜ]/.test(checkLabel) ||
+        fakeDomainLabel ||
+        /(🛡️|🛡|👑|✔️|☑️|✅|🔰)\s*$/.test(v) ||
         /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)+$/.test(v.replace(/\s/g, ''))) {
       label = '';
     }
@@ -2704,12 +2725,20 @@
        Zahlen echt da sind. */
     var missing = false;
     STAT_KEYS.forEach(function (k) {
-      var b = view.querySelector('[data-stat="' + k + '"]');
-      if (!b) return;
+      var nodes = view.querySelectorAll('[data-stat="' + k + '"]');
+      if (!nodes.length) return;
       var n = st ? countVal(st[k]) : null;
       if (n == null || n < 0) { missing = true; return; }
       var txt = n.toLocaleString('de-DE');
-      if (b.textContent !== txt) b.textContent = txt;
+      /* 123/7741+7748: alle Anzeige-Knoten in place,
+         Titel traegt die volle Zahl (Ellipsis bei
+         Overflow versteckt keine Ziffern endgueltig). */
+      nodes.forEach(function (b) {
+        if (b.textContent !== txt) b.textContent = txt;
+        if (b.getAttribute('title') !== txt) {
+          b.setAttribute('title', txt);
+        }
+      });
     });
     var note = view.querySelector('#flv-stats-note');
     if (!missing && note) note.remove();
@@ -2879,7 +2908,8 @@
       var subsPlan = planStateFromSubs(r[3]);
       var flagPlan = premiumFlagPlan(me, pv);
       var plan = (subsPlan && subsPlan.premium) ? subsPlan
-        : (flagPlan || subsPlan);
+        : (flagPlan && flagPlan.unknown) ? null
+        : (flagPlan || subsPlan); /* 123/7744 */
       var links = profileLinks(pv, me);
       var bio = bioText(me, pv);
       var banner = bannerUrl(pv, me);
@@ -2959,11 +2989,11 @@
           /* 113/6755: data-stat = Auto-Aktualisierung tauscht
              nur die Zahl in place (kein Neuaufbau/Scrollsprung). */
           '<div class="flv-stats" data-auto-stats="1">' +
-            '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b data-stat="following">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
-            '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b data-stat="followers">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
-            '<div><b data-stat="videos_count">' + num(st && st.videos_count) + '</b><span>Videos</span></div>' +
-            '<div><b data-stat="likes_received">' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
-            '<div><b data-stat="comments_received">' + num(st && st.comments_received) + '</b><span>Kommentare</span></div>' +
+            '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b data-stat="following" title="' + num(st && st.following) + '">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
+            '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b data-stat="followers" title="' + num(st && st.followers) + '">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
+            '<div><b data-stat="videos_count" title="' + num(st && st.videos_count) + '">' + num(st && st.videos_count) + '</b><span>Videos</span></div>' +
+            '<div><b data-stat="likes_received" title="' + num(st && st.likes_received) + '">' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
+            '<div><b data-stat="comments_received" title="' + num(st && st.comments_received) + '">' + num(st && st.comments_received) + '</b><span>Kommentare</span></div>' +
           '</div>' +
           ((!st || ['following', 'followers', 'videos_count',
               'likes_received', 'comments_received'].some(
@@ -3882,7 +3912,7 @@
   function planStateFromSubs(r) {
     var premList = subsPremiumList(r); /* 5557 */
     if (!readOk(r) || !premList) return null;
-    var until = null, active = false;
+    var until = null, active = false, uncertain = false; /* 123/7744 */
     arrOf(premList).forEach(function (x) {
       var known = isPremiumItem(x); /* 5051 + 107/6155 */
       /* 110/6455: aktiv/Ablauf/Menge auch unter Alias
@@ -3907,20 +3937,38 @@
           return a !== undefined && a !== null; });
       var expTimes = expVals.map(expiryTime);
       if (expTimes.some(function (t) {
-            return !isFinite(t) || t !== expTimes[0]; })) return;
+            return !isFinite(t) || t !== expTimes[0]; })) {
+        if (known) uncertain = true; return;
+      }
       var exp = expVals.length ? expVals[0] : undefined;
       var qtyVals = [x.quantity, x.count, x.amount].filter(
         function (a) { return a !== undefined && a !== null; });
       if (qtyVals.some(function (a) {
-            return intVal(a) !== intVal(qtyVals[0]); })) return;
+            return intVal(a) !== intVal(qtyVals[0]); })) {
+        if (known) uncertain = true; return;
+      }
       var qty = qtyVals.length ? qtyVals[0] : undefined;
-      if (!known || !act) return;
-      if (qty != null && !(intVal(qty) > 0)) return;
+      /* 123/7744: Premium-Zeile ohne klares An/Aus
+         (fehlend/'maybe'/An+Aus zugleich) ist
+         unbekannt, nicht Basis geraten. Klar
+         abgelaufen/aus bleibt Basis. */
+      if (known && actOff && actVals.some(flagTrue)) {
+        uncertain = true; return;
+      }
+      if (!known || !act) {
+        if (known && !actOff) uncertain = true;
+        return;
+      }
+      if (qty != null && !(intVal(qty) > 0)) {
+        if (intVal(qty) == null) uncertain = true;
+        return;
+      }
       if (!expiryOk(exp)) return;
       var t = expiryTime(exp);
       active = true;
       if (isFinite(t) && (until == null || t > until)) until = t;
     });
+    if (!active && uncertain) return null; /* 123/7744 */
     return { premium: active, until: until };
   }
   /* 5151: 'false'/'0'/'off'/-1 in me ODER Profil ist ein
@@ -3950,6 +3998,10 @@
         (typeof v === 'string' &&
          /^(false|0|0\.0|-1|no|nein|off|aus|disabled|inactive|expired|none|basis|basic|free|gratis)$/i.test(v.trim()));
     }); /* 110/6455 */
+    /* 123/7744: An + Aus zugleich ist Widerspruch =
+       unbekannt, nie still Basis (planHeroHtml zeigt
+       ehrlich 'unbekannt' statt leer/Basis geraten). */
+    if (off && vals.some(flagTrue)) return { unknown: true };
     if (off || !vals.some(flagTrue)) return null;
     var until = null, bad = false;
     [me, pv].forEach(function (o) {
@@ -3969,7 +4021,7 @@
        Widerspruch) ehrlich zeigen statt leer - nie 'Basis'
        oder 'Premium' raten. Basis bleibt gratis, Premium
        nur Extra, Echtgeld aus; Retry laedt das Profil neu. */
-    if (!plan) return '<div class="flv-plan flv-plan-basis">' +
+    if (!plan || plan.unknown) return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Premium-Status unbekannt</span>' +
       '<span>Dein Premium-Stand konnte nicht geladen werden. ' +
       'Die Basis bleibt gratis, Premium ist nur Extra und ' +
@@ -4088,6 +4140,21 @@
     if (flagOn) return true;
     if (tierPrem) return true;
     return cats.some(tok0) || ids.some(tok0);
+  }
+  /* 123/7743: Filter-Extras sind raus - ein Katalog-
+     Artikel als (Gesichts-/Beauty-/Face-)Filter ist
+     nie kaufbar/Inventar/Premium-Extra, Basis bleibt
+     gratis. Shop-Suche/Sortierung ist kein Artikel. */
+  function isFilterItem(i) {
+    if (!i || typeof i !== 'object') return false;
+    var fields = [i.category, i.category_id, i.id, i.item_id,
+      i.sku, i.slug, i.type, i.tier, i.name, i.title]
+      .map(function (v) { return strVal(v).toLowerCase(); })
+      .join(' ');
+    return /(^|[^a-zäöüß])(gesichts|beauty|face)?[\s_-]*filters?([^a-zäöüß]|$)/
+      .test(fields) ||
+      /(^|[\s_-])(gesichtsfilter|beautyfilter|facefilter)([\s_-]|$)/
+        .test(fields);
   }
   /* 110/6454: purchasable auch 'true'/'1'/1.0, Widerspruch
      mit buyable/is_purchasable = nicht kaufbar. */
@@ -4282,7 +4349,14 @@
      cur + '_available', cur + '_spendable',
      cur + '_usable', cur + '_exchangeable',
      sing + '_available', 'free_' + cur, 'unlocked_' + cur,
-     'available_balance_' + cur, 'spendable_balance_' + cur]
+     'available_balance_' + cur, 'spendable_balance_' + cur,
+     /* 123/7742: camelCase-/Free-Split (coinsAvailable,
+        freeDiamonds, coins_free) ist derselbe volle
+        Stand, sonst Wallet trotz Guthaben unbenutzbar;
+        Gesamtstand oben gewinnt weiter, alles bis 0. */
+     cur + 'Available', cur + 'Spendable', cur + 'Usable',
+     cur + 'Exchangeable', 'free' + cap, 'unlocked' + cap,
+     cur + '_free', sing + '_free', 'free_' + sing]
       .forEach(
       function (f) {
         if (!(f in w) || w[f] === undefined || w[f] === null) return;
@@ -4602,18 +4676,35 @@
       if (me[n] === undefined) return;
       /* 122/7645: true/1/'true'/'on' ist derselbe Stand,
          kein Alias-Widerspruch (DB-1 neben JSON-true). */
-      var rawV = me[n], k;
-      if (rawV === true || rawV === 1 ||
+      var rawV = me[n], k, canon = rawV;
+      /* 123/7745: dieselbe Aussage in anderer Form ist
+         kein Widerspruch: admin=superadmin (gleiche
+         Stufe), Modus 2/'1.0'/'aktiv'=true, -1/'0.0'=
+         false. Echter Widerspruch (admin vs user,
+         an vs aus) bleibt fail-closed Sentinel. */
+      var roleNorm = typeof rawV === 'string'
+        ? normRole(rawV) : '';
+      if (roleNorm === 'admin' || roleNorm === 'superadmin') {
+        k = 'role:admin'; canon = 'admin';
+      } else if (rawV === true ||
+          (typeof rawV === 'number' && rawV > 0) ||
           (typeof rawV === 'string' &&
-           /^(true|1|on|an|yes|ja|enabled|aktiv|y)$/i
-             .test(rawV.trim()))) k = 'bool:1';
-      else if (rawV === false || rawV === 0 ||
+           (/^(true|on|an|yes|ja|enabled|aktiv|y)$/i
+             .test(rawV.trim()) ||
+            (/^-?\d+(\.\d+)?$/.test(rawV.trim()) &&
+             Number(rawV.trim()) > 0)))) {
+        k = 'bool:1'; canon = true;
+      } else if (rawV === false ||
+          (typeof rawV === 'number' && rawV <= 0) ||
           (typeof rawV === 'string' &&
-           /^(false|0|off|aus|no|nein|disabled|inactive)$/i
-             .test(rawV.trim()))) k = 'bool:0';
-      else k = typeof rawV + ':' +
+           (/^(false|off|aus|no|nein|disabled|inactive)$/i
+             .test(rawV.trim()) ||
+            (/^-?\d+(\.\d+)?$/.test(rawV.trim()) &&
+             Number(rawV.trim()) <= 0)))) {
+        k = 'bool:0'; canon = false;
+      } else k = typeof rawV + ':' +
         String(rawV).trim().toLowerCase();
-      if (seen.indexOf(k) < 0) { seen.push(k); vals.push(me[n]); }
+      if (seen.indexOf(k) < 0) { seen.push(k); vals.push(canon); }
     });
     if (vals.length > 1) return '__flv_conflict__';
     return vals.length ? vals[0] : undefined;
@@ -4940,6 +5031,16 @@
     if (u == null) return null;
     /* Wie Server: 100 Coins = 1,49 EUR, 100 Diamanten = 1 EUR,
        centgenau gerundet, Bruchteil-Diamanten zaehlen mit. */
+    /* 123/7742: ganze Staende centgenau per BigInt -
+       Float rundete bei grossem Stand um Cent falsch
+       (Overflow-Anzeige), Bruchteil bleibt Float. */
+    if (Number.isInteger(u.coins) &&
+        Number.isInteger(u.diamonds)) {
+      var centsBig = (BigInt(u.coins) * 149n +
+        BigInt(u.diamonds) * 100n + 50n) / 100n;
+      return centsBig <= BigInt(Number.MAX_SAFE_INTEGER)
+        ? Number(centsBig) / 100 : null;
+    }
     var cents = Math.round(u.coins * 1.49 + u.diamonds);
     /* 122/7642: jenseits MAX_SAFE waere der EUR-Wert
        gerundet falsch - ehrlich unbekannt statt Fake. */
@@ -6199,11 +6300,14 @@
      (auch Premium) unkaufbar, obwohl Stand bis 0 reicht.
      Widerspruch zwischen Aliasen = kein Preis. */
   var PRICE_ALIAS = { coins: ['price_coins', 'coins_price',
-      'priceCoins', 'cost_coins', 'coins_cost', 'coin_price',
-      'price_coin', 'coins_amount', 'amount_coins'],
+      'priceCoins', 'coinsPrice', 'cost_coins', 'coins_cost',
+      'costCoins', 'coin_price', 'coinPrice', 'price_coin',
+      'coins_amount', 'amount_coins'],
     diamonds: ['price_diamonds', 'diamonds_price', 'priceDiamonds',
-      'cost_diamonds', 'diamonds_cost', 'diamond_price',
+      'diamondsPrice', 'cost_diamonds', 'diamonds_cost',
+      'costDiamonds', 'diamond_price', 'diamondPrice',
       'price_diamond', 'diamonds_amount', 'amount_diamonds'] };
+  /* 123/7743: coinsPrice & Co. sind derselbe Preis. */
   /* 108/6254: Preis auch verschachtelt {price:{coins:5}} /
      {prices:{diamonds:5}} - Widerspruch = kein Preis. */
   function priceSources(item, cur) {
@@ -6213,6 +6317,8 @@
       if (o && typeof o === 'object' && !Array.isArray(o)) {
         out.push(o[cur]);
         out.push(o[cur === 'coins' ? 'coin' : 'diamond']);
+        /* 123/7743: {price:{coins_price:5}} ebenso. */
+        PRICE_ALIAS[cur].forEach(function (f) { out.push(o[f]); });
       }
     });
     return out;
@@ -6290,7 +6396,14 @@
       if (!k) return false;
       /* 110/6454: Dublette mit anderem Preis/Namen/Kategorie
          ist Widerspruch - beide weg statt erster gewinnt. */
-      var sig = JSON.stringify([i.category, i.name,
+      /* 123/7743: Dublette mit anderer Beschreibung/
+         Dauer/Gutschrift/Premium-/Filter-Art ist
+         Widerspruch - beide weg statt erster gewinnt. */
+      var sig = JSON.stringify([i.category, i.category_id,
+        i.name, i.description, i.icon, i.tier, i.plan, i.type,
+        i.duration_days, i.durationDays, i.days,
+        i.grant_type, i.grant_amount, i.premium, i.is_premium,
+        i.purchasable, i.effect_status,
         priceOf(i, 'coins'), priceOf(i, 'diamonds')]);
       if (seenItem[k]) {
         if (seenItem[k] !== sig) seenItem[k] = '__conflict__';
@@ -6352,7 +6465,8 @@
          bleiben Live-only und tauchen nicht als Kauf auf). */
       /* Snapshot 68 (2267): Geschenke/Live-only nie als Shop-Kauf,
          auch wenn purchasable fehlt (effect_status/Kategorie). */
-      return purchasableOk(i) && !realMoneyPriced(i) && /* 110/6454 */
+      return purchasableOk(i) && !realMoneyPriced(i) &&
+        !isFilterItem(i) && /* 123/7743 Filter raus */
         normField(i.effect_status) !== 'live_only' &&
         normField(i.category) !== 'gifts' && !isLiveGiftItem(i) &&
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
@@ -6484,6 +6598,8 @@
       /* Snapshot 79 (3367): Inventar-Zeile selbst (gift-ID/
          Felder) ist auch ohne Katalog-Treffer kein Inventar. */
       return idKey(i.item_id) != null && !(it0 && isLiveGiftItem(it0)) &&
+        !(it0 && isFilterItem(it0)) && /* 123/7743 */
+        !isFilterItem(Object.assign({}, i, { id: i.item_id })) &&
         !isLiveGiftItem(Object.assign({}, i, { id: i.item_id }));
     }).sort(function (a, b) {
       return (isActive(b) ? 1 : 0) - (isActive(a) ? 1 : 0);
@@ -6751,7 +6867,8 @@
         /* Snapshot 62 (1667): beim Klick erneut pruefen, ob der
            Artikel noch kaufbar ist (Katalog kann sich geaendert
            haben) - Geschenke bleiben Live-only. */
-        if (!purchasableOk(item) || isLiveGiftItem(item) || /* 111 */
+        if (!purchasableOk(item) || isLiveGiftItem(item) ||
+            isFilterItem(item) || /* 123/7743 */
             realMoneyPriced(item)) { /* 4754 */
           return toast('Dieser Artikel ist gerade nicht kaufbar.');
         }
@@ -7578,6 +7695,20 @@
         }
         if (strVal(seen[k].description) !==
             strVal(t.description)) seen[k].description = '';
+        /* 123/7747: Dublette mit anderem Autor/Bot/
+           Datum/Version zeigt keinen davon als echt
+           (Admin-Aktion nie auf falscher Person). */
+        if (strVal(seen[k].username) !== strVal(t.username)) {
+          seen[k].username = '';
+        }
+        if (flagTrue(seen[k].is_test_bot) !==
+            flagTrue(t.is_test_bot)) seen[k].is_test_bot = false;
+        if (String(seen[k].created_at || '') !==
+            String(t.created_at || '')) seen[k].created_at = null;
+        if (strVal(seen[k].app_version) !==
+            strVal(t.app_version)) seen[k].app_version = '';
+        if (strVal(seen[k].platform) !==
+            strVal(t.platform)) seen[k].platform = '';
         return false;
       }
       seen[k] = t; return true;
@@ -7635,10 +7766,21 @@
     /* Alt-Entwurf (subject/message) uebernehmen statt loeschen. */
     /* 122/7647: Alt-Entwurf ueber maxlength ehrlich
        kuerzen, sonst Zaehler >2000 + Server-Ablehnung. */
-    var dTitle = Array.from(strVal(draft.title) ||
-      strVal(draft.subject)).slice(0, 120).join('');
-    var dDesc = Array.from(strVal(draft.description) ||
-      strVal(draft.message)).slice(0, 2000).join('');
+    /* 123/7747: maxlength zaehlt UTF-16-Einheiten -
+       120/2000 Emoji (Codepoints) sprengten das Feld
+       und den Zaehler; am Codepoint kuerzen, bis die
+       Feldlaenge ehrlich passt. */
+    var cutDraft = function (txt, max) {
+      var out = '';
+      Array.from(txt).forEach(function (ch) {
+        if (out.length + ch.length <= max) out += ch;
+      });
+      return out;
+    };
+    var dTitle = cutDraft(strVal(draft.title) ||
+      strVal(draft.subject), 120);
+    var dDesc = cutDraft(strVal(draft.description) ||
+      strVal(draft.message), 2000);
     var dCat = Object.prototype.hasOwnProperty.call(
         SUPPORT_CATS, draft.category) ? draft.category : 'bug'; /* 106/6055 */
     body.innerHTML =
@@ -9418,7 +9560,9 @@
     return '<div class="flv-person">' + avatar(u, true) +
       '<div class="who"><b>' + esc(safeDisplayName(u)) + '</b>' +
       testBotBadge(u) + /* 107/6157 */
-      '<span>@' + esc(strVal(u.username)) + (u.mutual ? ' · Freunde' : '') + '</span></div>' +
+      '<span>@' + esc(strVal(u.username)) +
+      (flagTrue(u.mutual) ? ' · Freunde' : '') + /* 123/7746 'false' ist keine Freundschaft */
+      '</span></div>' +
       '<button class="flv-btn sm ' + (st !== 'none' ? 'alt' : '') + '" data-follow="' +
       (pid || '') + '"' + (pid ? '' : ' disabled') + ' data-state="' + st + '">' +
       (st === 'requested' ? 'Angefragt' : st === 'following' ? 'Folge ich' : 'Folgen') +
@@ -9527,7 +9671,18 @@
       var k = inviteKey();
       if (!k) return;
       delete inviteDismissedMem[k];
-      try { localStorage.removeItem(k); } catch (e) {}
+      /* 123/7746: Wieder-Anzeigen ehrlich pruefen -
+         blockiert der Speicher das Loeschen, kommt die
+         Karte nach Neuladen wieder weg; das sagen
+         statt still versprechen. */
+      var reopenStored = false;
+      try {
+        localStorage.removeItem(k);
+        reopenStored = localStorage.getItem(k) !== '1';
+      } catch (e) {}
+      if (!reopenStored) toast('Karte wieder da – Speichern ' +
+        'ist auf diesem Gerät blockiert, nach Neuladen ' +
+        'ist sie wieder weg.');
       var row = el.querySelector('#flv-invite-reopen-row');
       if (row) row.outerHTML = inviteCardHtml();
       bindInviteCard(el);
@@ -9577,6 +9732,13 @@
     var keepQuery = prevSearch ? prevSearch.value : '';
     var keepFocus = prevSearch &&
       document.activeElement === prevSearch;
+    /* 123/7748: Fokus auf Reiter-Knopf ueberlebt
+       Neuaufbau statt ins Leere zu fallen. */
+    var prevFtab = document.activeElement &&
+      el.contains(document.activeElement) &&
+      document.activeElement.getAttribute &&
+      document.activeElement.getAttribute('data-ftab')
+      ? document.activeElement.getAttribute('data-ftab') : '';
     /* 120/7446/7447: Reiterwechsel/Neuladen wischt Liste +
        Einladungskarte nicht zu 'Laedt …' (Flackern, Karte
        sprang kurz wieder rein); Bestand bleibt bis Antwort. */
@@ -9591,14 +9753,18 @@
       }
       var dedupe = function (arr) {
         var seen = Object.create(null); /* 122/7646 constructor-Name */
+        var seenName = Object.create(null);
         return arrOf(arr).filter(function (u) {
           /* Snapshot 56 (1075): Eintraege ohne echten Benutzernamen
              sind keine echten Follower - nicht als Leerzeile zeigen. */
           var uname = String(u.username || '').trim().toLowerCase();
           if (!uname) return false;
+          /* 123/7746: gleiche ID oder gleicher Name ist
+             dieselbe Person - nie doppelt mit zwei
+             Folge-Knoepfen zeigen. */
           var k = personId(u) || ('@' + uname);
-          if (seen[k]) return false;
-          seen[k] = true; return true;
+          if (seen[k] || seenName[uname]) return false;
+          seen[k] = true; seenName[uname] = true; return true;
         });
       };
       var lists = { friends: dedupe(r.friends),
@@ -9619,8 +9785,11 @@
         }).join('');
       ['friends', 'followers', 'following'].forEach(function (k) {
         lists[k] = lists[k].slice().sort(function (a, b) {
-          return String(a.display_name || a.username || '')
-            .localeCompare(String(b.display_name || b.username || ''), 'de');
+          /* 123/7746: sortieren wie angezeigt (sicherer
+             Name), Objekt-Name nie '[object Object]'. */
+          return (safeDisplayName(a) || strVal(a.username))
+            .localeCompare(safeDisplayName(b) ||
+              strVal(b.username), 'de');
         });
       });
       el.removeAttribute('aria-busy'); /* 120/7446 */
@@ -9652,6 +9821,11 @@
         });
       });
       navPrune();
+      if (prevFtab && !keepFocus) { /* 123/7748 */
+        var ftb = el.querySelector(
+          '[data-ftab="' + prevFtab.replace(/"/g, '') + '"]');
+        if (ftb) ftb.focus({ preventScroll: true });
+      }
       bindInviteCard(el); /* 119/7343 */
       bindFollow(el);
       var input = $('#flv-f-search'), timer = null, searchSeq = 0;
@@ -9680,10 +9854,15 @@
               throw new Error('Suche konnte nicht geladen werden.');
             }
             var seenSearch = Object.create(null); /* 122/7646 */
+            var seenSearchId = Object.create(null);
             var users = arrOf(r2.users).filter(function (u) {
               var uname = strVal(u.username).trim().toLowerCase();
-              if (!uname || seenSearch[uname]) return false;
-              seenSearch[uname] = true; return true;
+              var pid2 = personId(u);
+              if (!uname || seenSearch[uname] ||
+                  (pid2 && seenSearchId[pid2])) return false;
+              seenSearch[uname] = true;
+              if (pid2) seenSearchId[pid2] = true;
+              return true; /* 123/7746 */
             });
             var box = $('#flv-f-results');
             box.innerHTML = '<div class="flv-card"><b>Suche</b>' + (users.length
@@ -10865,7 +11044,12 @@
   }
   /* Eingebaute Hilfe: nur echte Funktionen dieser Seite, keine Zahlen. */
   function flivoLocalAnswer(text) {
-    var t = ' ' + String(text).toLowerCase() + ' ';
+    /* 123/7750: Fake-Domain auch 'flivanto . de',
+       'flivanto[.]de', Unicode-Punkt erkennen. */
+    var t = ' ' + String(text).toLowerCase()
+      .replace(/[\u3002\uff0e\u2024]/g, '.')
+      .replace(/\[\.\]|\(\.\)/g, '.')
+      .replace(/flivanto\s*[.-]\s*/g, 'flivanto.') + ' ';
     var rules = [
       /* 117/7152+7155+7156+7159: tausche/bis-0, Fehler-
          bericht, Admin-Badge vor Premium, Mail-Spam nur
@@ -10884,6 +11068,8 @@
          Melden, nicht Posteingang/Dating (Mail-Spam steht
          oben bei Download/Domain). */
       [/melden|blockier|betrug|betrüger|spam|scam|phishing/, 'Spam, Betrug oder störende Leute: Melde die Person bzw. den Inhalt und blockiere sie – dann kann sie dich nicht mehr anschreiben. Klicke keine verdächtigen Links an und lade nichts von Fremden herunter; die echte App gibt es nur auf flivanto.pages.dev. Flivanto fragt dich nie im Chat nach Passwort, Adresse oder Geld – wer das tut, ist ein Betrüger, auch wenn er sich „Admin“ oder „Support“ nennt (Admins sind öffentlich nicht erkennbar).', null],
+      [/(gesichts|beauty|face)[- ]?filter|filter.*(kaufen|extra|premium|gibt es)|premium.*filter/, 'Filter-Extras gibt es nicht – Filter sind raus. Die Basis bleibt gratis (Profil, Chat, Live), ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating „Wer mag mich“. Echtgeld ist aus.', /* 123/7749 */
+        { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',

@@ -375,6 +375,12 @@
   ];
 
   function findHelp(q) {
+    /* 123/7750: Fake-Domain auch 'flivanto . de',
+       'flivanto[.]de', Unicode-Punkt erkennen. */
+    q = String(q || '')
+      .replace(/[\u3002\uff0e\u2024]/g, '.')
+      .replace(/\[\.\]|\(\.\)/g, '.')
+      .replace(/flivanto\s*[.-]\s*/g, 'flivanto.');
     /* 116/7055: klare Absicht schlaegt Schluessel-Summe -
        'Bug im Wallet melden' ist Support (nicht Wallet),
        'Premium mit Guthaben kaufen' ist Premium (nicht
@@ -405,6 +411,12 @@
     if (/(spam|junk)/.test(q) &&
         /(mail|e-mail|bestaetig|bestätig|passwort|ordner)/.test(q)) {
       return byId('domain');
+    }
+    /* 123/7749: Filter-Extras gibt es nicht (Filter
+       sind raus) - nicht bei Wallet/Shop landen.
+       Shop-Suche/Sortierung ist kein Filter-Extra. */
+    if (/(gesichts|beauty|face)[- ]?filter|filter.*(kaufen|extra|premium|gibt es)|premium.*filter/.test(q)) {
+      return byId('premium');
     }
     if (/\bpremium\b/.test(q)) return byId('premium');
     var best = null, bestScore = 0;
