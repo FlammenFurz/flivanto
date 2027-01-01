@@ -1,4 +1,7 @@
-/* Snapshot 134 KI1 (8801-8810, Version 2027.01.01-130):
+/* Snapshot 135 KI6 (8951-8960, Version 2027.01.01-131):
+   erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den
+   20, Zauber-Wuerfel Mitte rollt (live.js), Katalog gleich.
+   Snapshot 134 KI1 (8801-8810, Version 2027.01.01-130):
    genau 8 Spiele, nur Host+Gaeste in den 20, keine Bots
    im Live, Katalog unveraendert. Mensch im Live wie im
    Raum: EIN Zauber-Wuerfel Brettmitte, aktive Farbe

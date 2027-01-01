@@ -1814,3 +1814,10 @@ body.in-room .video-tile.local.screen-share .tile-bg{transform:none}
 .rules134{margin:6px 0}
 .rules134 summary{cursor:pointer;font-weight:800;min-height:36px;display:flex;align-items:center}
 .panel-note{margin:0 0 8px}
+
+/* 135 KI6: Profilbild statt nur F - Avatar-Bilder fuellen
+   ihren Kreis immer (Host-Pille/Kachel/Liste/Lobby/Chat),
+   Ladezustand zeigt den Farbverlauf statt leerem Kreis,
+   kein Broken-Image-Rahmen waehrend Retry (live.js). */
+.host-avatar img,.player-avatar img,.chat-avatar img,
+.video-tile .avatar img{background:linear-gradient(135deg,var(--pink),var(--violet),var(--blue))}

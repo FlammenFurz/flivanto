@@ -5,13 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#060218">
   <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=130" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=130"><link rel="manifest" href="/manifest.webmanifest?v=130">
-  <link rel="stylesheet" href="./live.css?v=130">
-  <!-- Snapshot 134 (KI6, 8851-8860), Version ?v=130: Liste genau 1 Live je Host, sonst wie 133 mensch133: Live fullscreen + Chat-Overlay kleine Symbole, Grid 20, 71 Geschenke nur Live, Gastplatz Host+19, Text/Voice, Spiele nur Host/Gaeste, Zauber-Wuerfel Mitte rollt echt (kein Kreisen), TURN ehrlich fehlt, Kamera/Mikro Hintergrund aus, nur kurze Hinweise -->
+  <link rel="icon" href="/icon.svg?v=131" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=131"><link rel="manifest" href="/manifest.webmanifest?v=131">
+  <link rel="stylesheet" href="./live.css?v=131">
+  <!-- Snapshot 135 (KI6, 8951-8960), Version ?v=131: Avatar-Fallback (Profilbild statt nur F, Retry statt Cache-F), sonst wie 134: Live fullscreen + Chat-Overlay kleine Symbole, Grid 20, 71 Geschenke nur Live, Gastplatz Host+19, Text/Voice, Spiele nur Host/Gaeste, Zauber-Wuerfel Mitte rollt echt (kein Kreisen), TURN ehrlich fehlt, Kamera/Mikro Hintergrund aus, nur kurze Hinweise -->
 </head>
-  <link rel="icon" href="/icon.svg?v=130" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=130"><link rel="manifest" href="/manifest.webmanifest?v=130">
-  <link rel="stylesheet" href="./live.css?v=130">
-  </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
     <header class="topbar">
@@ -24,15 +21,12 @@
         <section id="liveExplainer" class="live-explainer" aria-labelledby="liveExplainerHeading">
           <div class="live-explainer-head"><h2 id="liveExplainerHeading">🔴 Live kurz erklärt</h2><button id="liveExplainerHideBtn" class="secondary compact" type="button">Verstanden</button></div>
           <ul class="live-explainer-list">
-                        <li>🔴 <strong>Starten:</strong> Kamera antippen, Titel, „Live starten“.</li>
-            <li>👁 <strong>Zuschauen:</strong> Live antippen. Kamera/Mikro bleiben aus.</li>
-            <li>🙋 <strong>Gast:</strong> anfragen, Host entscheidet. Host + 19 Gäste = 20.</li>
-            <li>💬 <strong>Chat:</strong> Text + ➤ oder 🎙️ Sprache (max. 2 Min.).</li>
-            <li>🎁 <strong>Geschenke:</strong> <span id="explainerGiftCount">71</span>, nur im Live an den Host. Coins bis 0 nutzbar.</li>
+            <li>🔴 <strong>Starten:</strong> Kamera antippen, Titel, „Live starten“. Zuschauen: Live antippen, Kamera/Mikro bleiben aus.</li>
+            <li>🙋 <strong>Gast:</strong> anfragen, Host entscheidet. Host + 19 Gäste = 20, nur sie spielen.</li>
+            <li>💬 <strong>Chat:</strong> Text + ➤ oder 🎙️ Sprache (max. 2 Min.). 🎁 <span id="explainerGiftCount">71</span> Geschenke, nur im Live an den Host.</li>
             <li>🎲 <strong>Mensch:</strong> Zauber-Würfel in der Mitte, nur wer dran ist tippt ihn an. 6 = raus + nochmal, ⏱️ 10 s, 🦶 Pflichtwurf sonst ⚡.</li>
-            <li>📡 <strong>Verbindung:</strong> noch kein TURN-Server – Video kann in manchen Netzen scheitern.</li>
-            <li>📵 <strong>Hintergrund:</strong> Kamera + Mikro gehen aus.</li>
-            <li>🤖 Test-Bots sind als „🤖 Test-Bot“ gekennzeichnet.</li>
+            <li>📡 <strong>Verbindung:</strong> <span id="explainerTurn">noch kein TURN-Server – Video kann in manchen Netzen scheitern.</span></li>
+            <li>📵 Hintergrund: Kamera + Mikro gehen aus. 🤖 Test-Bots sind gekennzeichnet.</li>
             <li>🛟 Fehler: ⋯ → „Support / Fehler melden“.</li>
           </ul>
         </section>
@@ -228,7 +222,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=130"></script>
-  <script src="./live.js?v=130"></script>
+  <script src="./games.js?v=131"></script>
+  <script src="./live.js?v=131"></script>
 </body>
 </html>

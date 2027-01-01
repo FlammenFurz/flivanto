@@ -158,7 +158,25 @@
       return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? v : '';
     }catch(e){ return ''; }
   }
-  function avatarUrlOf(p){ return safeAvatarUrl(p?.avatar_url || p?.host_avatar_url); }
+  /* 135 (8951, Hats: Profilbild nur F): Live-Payload traegt
+     avatar_url nur aus users.avatar_url (Alt-Spalte); das echte
+     Bild liegt in profile_media und wird per Username serviert
+     (/api/profile/avatar/<name>, Server prueft Block/Alter/
+     Verifizierung, 404 ohne Bild). Fehlt avatar_url, ist der
+     Username der ehrliche Fallback statt nur Initialen/F.
+     404 (kein Bild) wird 5 Min. negativ gecacht, damit Listen
+     nicht bei jedem Poll erneut anfragen; danach neuer Versuch
+     (Bild kann inzwischen hochgeladen sein). Test-Bots ohne
+     Bild fragen gar nicht erst an. */
+  const avatarMiss135 = new Map(); // username -> bis wann kein Bild
+  function avatarFallback135(p){
+    const u = typeof p?.username === 'string' ? p.username.trim() : '';
+    if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(u) || isTestBot(p)) return '';
+    if((avatarMiss135.get(u) || 0) > Date.now()) return '';
+    return '/api/profile/avatar/' + u;
+  }
+  function avatarUrlOf(p){ return safeAvatarUrl(p?.avatar_url || p?.host_avatar_url)
+    || avatarFallback135(p); }
   /* Gast-Anfragen/Spiele-Rangliste liefert der Server ohne avatar_url:
      echtes Bild dann aus der Teilnehmerliste holen, sonst Initialen. */
   function withAvatar(p){
@@ -167,7 +185,8 @@
     const part = parts.find(x=>x && typeof x === 'object'
       && String(x.user_id) === String(p.user_id)); // 104 Null-Zeile crasht nicht
     if(!part) return p;
-    return {...p, avatar_url: avatarUrlOf(p) ? p.avatar_url : part.avatar_url,
+    return {...p, username: p.username || part.username,
+      avatar_url: avatarUrlOf(p) ? p.avatar_url : part.avatar_url,
       is_test_bot: isTestBot(p) || isTestBot(part), // 104 Bot-Kennzeichnung mitnehmen
       premium: p.premium === true || part.premium === true}; // 4216
   }
@@ -182,8 +201,40 @@
      Broken-Image-Symbol. Capture, weil img-error nicht bubbelt. */
   document.addEventListener('error', e=>{
     const img = e.target;
-    if(img?.tagName === 'IMG' && img.hasAttribute('data-avatar-img') && img.parentElement)
-      img.parentElement.textContent = img.dataset.initial || 'F';
+    if(img?.tagName !== 'IMG' || !img.hasAttribute('data-avatar-img')
+       || !img.parentElement) return;
+    /* 135: Ein Ladefehler (Netz weg, Avatar-Endpunkt kurz 404,
+       gecachte Fehlerantwort) wurde als Initialen/F fest
+       gecacht: dataset.key/url + Render-Signaturen blieben
+       gleich, also kam das Profilbild nie wieder, obwohl es
+       da ist. Jetzt: bis 2 Retrys mit Cache-Bust (versionierte
+       URL bleibt versioniert, nur r= umgeht die Fehler-Cache),
+       erst dann Initialen - und Eltern-Key loeschen +
+       Retry-Zeit setzen, damit Host-Pille/Kachel/Lobby-Karte
+       beim naechsten Poll nach 30 s echt neu laden. */
+    const tries = Number(img.dataset.avatarRetry || 0);
+    const src = img.getAttribute('src') || '';
+    /* Unversionierter Fallback in Listen/Chat: 404 heisst fast
+       immer echt kein Bild - kein Retry-Spam fuer 100 Zuschauer,
+       Negativ-Cache unten genuegt. Host/Kachel/Lobby + echte
+       versionierte URLs bekommen die Retrys. */
+    const maxTries135 = /[?&]v=/.test(src)
+      || img.parentElement.matches('.host-avatar,.room-avatar,.avatar') ? 2 : 0;
+    if(tries < maxTries135 && src){
+      img.dataset.avatarRetry = String(tries + 1);
+      const base = src.replace(/([?&])r=\d+&?/,'$1').replace(/[?&]$/,'');
+      setTimeout(()=>{ if(img.isConnected)
+        img.src = base + (base.includes('?') ? '&' : '?')
+          + 'r=' + Date.now(); }, tries ? 3000 : 800);
+      return;
+    }
+    const m135 = /^\/api\/profile\/avatar\/([A-Za-z0-9][A-Za-z0-9._-]*)(\?|$)/.exec(src);
+    if(m135 && !/[?&]v=/.test(src)) // unversionierter Fallback: kein Bild (5 Min. Ruhe)
+      avatarMiss135.set(m135[1],Date.now() + 300000);
+    const parent = img.parentElement;
+    parent.textContent = img.dataset.initial || 'F';
+    delete parent.dataset.url; delete parent.dataset.key;
+    parent.dataset.avatarRetryAt = String(Date.now() + 30000);
   }, true);
   /* 107 (6118): "Interner Fehler" nie roh zeigen, egal aus welcher
      Quelle (API, Medien, Alt-Code): zentral im Toast entschaerfen,
@@ -758,6 +809,13 @@
       return unlocked;
     }finally{ state.premiumCheckBusy = false; }
   }
+  function syncTurnHint135(){ // 135 Explainer folgt Server-Wahrheit
+    const el = document.getElementById('explainerTurn');
+    if(el && state.turnConfigured !== null)
+      el.textContent = state.turnConfigured
+        ? 'TURN-Server aktiv.'
+        : 'noch kein TURN-Server – Video kann in manchen Netzen scheitern.';
+  }
   function rememberIce(data){
     // 102 (5612): ICE-Liste pruefen, bevor sie in RTCPeerConnection
     // geht - ein kaputter Server-Stand (Riesenliste, Fremd-Schema,
@@ -775,6 +833,7 @@
             .some(u=>/^turns?:/.test(String(u))));
         if(!state.iceServers.length)
           state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
+        syncTurnHint135();
       }
       return;
     }
@@ -804,6 +863,20 @@
     state.turnConfigured = kept133.some(srv=>
       (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
         .some(u=>/^turns?:/.test(u)) && srv.username && srv.credential);
+    /* 135: Server sagt ausdruecklich turn_configured:false,
+       liefert aber (Alt-/Fremd-)Liste mit TURN+Credentials:
+       seine Aussage gewinnt, TURN-Eintraege raus - sonst
+       meldete die App TURN als vorhanden, obwohl der Server
+       es verneint (und Peers versuchten tote Relay-Server). */
+    if(data?.turn_configured === false){
+      state.turnConfigured = false;
+      state.iceServers = state.iceServers.filter(srv=>
+        !(Array.isArray(srv.urls) ? srv.urls : [srv.urls])
+          .some(u=>/^turns?:/.test(String(u))));
+      if(!state.iceServers.length)
+        state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
+    }
+    syncTurnHint135();
   }
 
   function mediaError(e){
@@ -1765,6 +1838,10 @@
         else card.btn.removeAttribute('aria-busy');
         card.sig = sig;
       }
+      if(data.avatarUrl && !card.avatar.querySelector('img') // 135 Fehler-F nicht cachen
+         && Date.now() >= Number(card.avatar.dataset.avatarRetryAt || 0)
+         && card.avatar.dataset.avatarRetryAt)
+        fillRoomAvatar(card.avatar, data);
       // Reihenfolge nur anfassen, wenn sie sich wirklich aendert.
       if(list.children[i] !== card.el)
         list.insertBefore(card.el, list.children[i] || null);
@@ -2645,13 +2722,17 @@
     // davor zeigte sonst fremdes Avatar als Host.
     const hostPart = (room.participants || []).find(x=>String(x.user_id) === String(room.host_id))
       || (room.participants || []).find(x=>x.role === 'host');
-    const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart);
+    const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart)
+      || avatarFallback135({username:room.host_username,
+        is_test_bot:room.host_is_test_bot}); // 135 Profilbild statt nur F
     const hostAvatarKey122 = url + '|' + initial({display_name:name}); // 122 (7618)
     if(url){
       // Nur URL als Schluessel liess nach Bild-Fehler (Initialen im
       // DOM) bei Namenswechsel alte Initialen stehen; URL+Initialen
       // zeichnet dann frisch, gleicher Stand flackert nie.
-      if(els.hostAvatar.dataset.url !== hostAvatarKey122){
+      if(els.hostAvatar.dataset.url !== hostAvatarKey122
+         || (!els.hostAvatar.querySelector('img') // 135 Fehler-F nicht cachen
+             && Date.now() >= Number(els.hostAvatar.dataset.avatarRetryAt || 0))){
         els.hostAvatar.dataset.url = hostAvatarKey122;
         els.hostAvatar.innerHTML = '<img alt="" data-avatar-img data-initial="'
           + esc(initial({display_name:name})) + '" src="' + esc(url) + '">';
@@ -2745,7 +2826,9 @@
       const tileAvatar = tile.querySelector('.avatar');
       const tileUrl = avatarUrlOf(person);
       const tileKey = tileUrl + '|' + initial(person);
-      if(tileAvatar.dataset.key !== tileKey){
+      if(tileAvatar.dataset.key !== tileKey
+         || (tileUrl && !tileAvatar.querySelector('img') // 135 s. Host-Pille
+             && Date.now() >= Number(tileAvatar.dataset.avatarRetryAt || 0))){
         tileAvatar.dataset.key = tileKey;
         tileAvatar.innerHTML = tileUrl
           ? `<img src="${esc(tileUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial(person))}">`
@@ -5271,7 +5354,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=130" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=131" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -8502,7 +8585,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,turnConfigured:()=>state.turnConfigured,rememberIce,queueLike,players,publishers,guestSlotsUsed,capPeople,inLiveVideo,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,centerRoll:ludoCenterRoll133,rollMs:LUDO_ROLL_MS129,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
+  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,turnConfigured:()=>state.turnConfigured,rememberIce,avatarUrlOf,queueLike,players,publishers,guestSlotsUsed,capPeople,inLiveVideo,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,centerRoll:ludoCenterRoll133,rollMs:LUDO_ROLL_MS129,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
