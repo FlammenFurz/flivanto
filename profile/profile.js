@@ -323,7 +323,14 @@
      kurz ist, und nie vor Ablauf der Wartezeit. */
   function apiRetry(path, tries) {
     return api(path).catch(function (e) {
-      if (!tries || (e && e.status === 401)) throw e;
+      /* Snapshot 100 (5451): nur voruebergehende Fehler erneut
+         versuchen (Netz, 408/425/429-kurz/5xx). 400/401/403/
+         404/409/422 sind endgueltig - kein sinnloses Warten
+         und kein Haemmern, ehrlicher Fehler sofort. */
+      var st = e && e.status;
+      var transient = !st || st === 408 || st === 425 ||
+        st === 429 || st >= 500;
+      if (!tries || !transient) throw e;
       var wait = 700;
       if (e && e.status === 429) {
         var ra = Number(e.retryAfterSec) || 0;
@@ -838,6 +845,20 @@
      kein Erfolg (Dating/Follow/Block/Meldung/Unmatch). */
   function echoOk(data) {
     return !!data && data.ok === true && !echoForeignAccount(data) &&
+      echoNoContradiction(data, ['ok']);
+  }
+  /* Snapshot 100 (5451/5453/5458): reine Lese-Antworten
+     (Profil/Wallet/Shop/Abos) sind gesund, wenn api()
+     aufgeloest hat (HTTP ok, kein ok:false/Widerspruch oben)
+     und die Form stimmt - ein fehlendes ok oder ok:1 ist
+     kein Ladefehler und darf keine '-'/'konnte nicht
+     geladen'-Anzeige erzeugen. Fremdkonto/Widerspruch in
+     irgendeiner Quelle bleibt ein Fehler. Mutationen
+     brauchen weiter das strenge echoOk/ok:true-Echo. */
+  function readOk(data, ownAccount) {
+    return !!data && typeof data === 'object' &&
+      !Array.isArray(data) && data.ok !== false &&
+      !echoForeignAccount(data, ownAccount) &&
       echoNoContradiction(data, ['ok']);
   }
   /* Snapshot 78 (3261): Stadt/Entfernung nur bei ausdruecklichem
@@ -2261,6 +2282,89 @@
   }
 
   /* ---------- Profil ---------- */
+  /* Snapshot 100 (5451/5452): gesunde Lese-Formen tolerant
+     erkennen, Widersprueche/Fremdkonto weiter ablehnen. */
+  function meFrom(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) ||
+        r.ok === false || !echoNoContradiction(r, ['ok'])) {
+      return null;
+    }
+    var cands = [r.user, r.me, r.account,
+      r.data && r.data.user, r.data, r].filter(function (o) {
+        return o && typeof o === 'object' && !Array.isArray(o) &&
+          strVal(o.username).trim();
+      });
+    if (!cands.length) return null;
+    var name = strVal(cands[0].username).trim().toLowerCase();
+    var clash = cands.some(function (o) {
+      return strVal(o.username).trim().toLowerCase() !== name;
+    });
+    return clash ? null : cands[0];
+  }
+  function profileFrom(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) ||
+        r.ok === false || !echoNoContradiction(r, ['ok'])) {
+      return null;
+    }
+    var cands = [r.profile, r.data && r.data.profile,
+      r.result && r.result.profile, r.data, r];
+    for (var i = 0; i < cands.length; i++) {
+      var o = cands[i];
+      /* Leeres Profil-Objekt ist kein Lade-Beweis. */
+      if (o && typeof o === 'object' && !Array.isArray(o) &&
+          Object.keys(o).length &&
+          (strVal(o.username).trim() ||
+           'dating_profile_created' in o || 'interests' in o ||
+           'bio' in o || 'avatar_url' in o || 'links' in o ||
+           'show_city' in o)) {
+        return o;
+      }
+    }
+    return null;
+  }
+  function statsFrom(r, me) {
+    if (!readOk(r, me)) return null;
+    var alias = { following: ['following', 'following_count',
+        'follows', 'following_total'],
+      followers: ['followers', 'followers_count',
+        'follower_count', 'followers_total'],
+      videos_count: ['videos_count', 'videos', 'video_count',
+        'posts_count', 'posts'],
+      likes_received: ['likes_received', 'likes',
+        'likes_count', 'received_likes'],
+      comments_received: ['comments_received', 'comments',
+        'comments_count', 'received_comments'] };
+    var boxes = [r.stats, r.counts, r.data && r.data.stats,
+      r.data && r.data.counts, r.result && r.result.stats,
+      r.data, r];
+    for (var i = 0; i < boxes.length; i++) {
+      var b = boxes[i];
+      if (!b || typeof b !== 'object' || Array.isArray(b)) continue;
+      var out = {}, any = false, clash = false;
+      Object.keys(alias).forEach(function (k) {
+        var vals = alias[k].filter(function (f) {
+          return f in b && b[f] !== undefined && b[f] !== null;
+        }).map(function (f) { return b[f]; });
+        if (!vals.length) return;
+        any = true;
+        /* Alias-Widerspruch (following=1, following_count=2)
+           ist kein Zahlen-Beweis - Feld bleibt unbekannt. */
+        var first = intVal(vals[0]);
+        if (vals.some(function (v) { return intVal(v) !== first; })) {
+          clash = true; return;
+        }
+        out[k] = vals[0];
+      });
+      if (any) {
+        if (clash && !Object.keys(out).length) return null;
+        /* Spiele-Statistiken aus derselben Quelle mitnehmen. */
+        if (b.game_stats !== undefined) out.game_stats = b.game_stats;
+        if (b.games !== undefined) out.games = b.games;
+        return out;
+      }
+    }
+    return null;
+  }
   var profileSeq = 0;
   function loadProfile() {
     var el = $('#flv-view-profile'); loading(el);
@@ -2269,20 +2373,22 @@
        ueberschreiben. */
     var mySeq = ++profileSeq;
     Promise.all([
-      api('/me'),
+      apiRetry('/me', 2),
       apiRetry('/me/profile', 2).catch(function () { return null; }),
       apiRetry('/me/stats', 2).catch(function () { return null; }),
       /* Premium-Stand echt laden; Fehler = unbekannt. */
       apiRetry('/me/subscriptions', 1).catch(function () { return null; })
     ]).then(function (r) {
       if (mySeq !== profileSeq) return;
-      /* 4651: Profilkopf nur mit ok-Echo ohne Widerspruch;
-         Details/Stats mit Fremdkonto/Widerspruch = unbekannt. */
-      if (!r[0] || r[0].ok !== true ||
-          !echoNoContradiction(r[0], ['ok'])) {
+      /* Snapshot 100 (5451): Profilkopf aus gesunder Antwort
+         (api() aufgeloest, kein Widerspruch) - fehlendes ok/
+         ok:1 ist kein Fehler. Nutzer darf in user/me/data
+         oder flach oben stehen; widersprechende Benutzer-
+         namen in den Quellen sind dagegen kein Beweis. */
+      var me = meFrom(r[0]);
+      if (!me) {
         throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
       }
-      var me = r[0].user || {};
       if (!strVal(me.username).trim()) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
       /* Snapshot 66 (2065): Konto-Wechsel in derselben Ansicht -
          Wallet/Shop/Admin-Caches des vorigen Kontos duerfen nie
@@ -2309,8 +2415,7 @@
          Widerspruch) und ein Profil-Objekt ist da - ein
          fehlendes/1-ok ist kein Fehler. Profil darf auch
          flach oben stehen. */
-      var p = (r[1] && (r[1].profile ||
-        (strVal(r[1].username).trim() ? r[1] : null))) || null;
+      var p = profileFrom(r[1]);
       var pv = p || {};
       /* Snapshot 55 (KI7): erst nach pv-Zuweisung merken, sonst bleibt
          state.profileView undefined und die Stadt/Dating-Warnung in den
@@ -2321,13 +2426,7 @@
       pv = p || {};
       state.profileView = pv;
       state.lastProfile = p; /* 1811: null = Details fehlgeschlagen */
-      var stRaw = r[2] && (r[2].stats || r[2].counts ||
-        (['following', 'followers', 'videos_count',
-          'likes_received', 'comments_received'].some(
-            function (k) { return k in r[2]; }) ? r[2] : null));
-      var st = (stRaw && typeof stRaw === 'object' &&
-        !Array.isArray(stRaw) && !echoForeignAccount(r[2], me) &&
-        echoNoContradiction(r[2], ['ok'])) ? stRaw : null;
+      var st = statsFrom(r[2], me);
       var num = function (v) { var n = st ? intVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* Snapshot 62 (1663) */
       /* Snapshot 95 (4951): Standort nie im Profil (auch nicht
          Opt-in-Stadt im Kopf) - Stadt nur im Dating-Bereich. */
@@ -3135,8 +3234,7 @@
      fremdes Echo heisst unbekannt (null), nie 'Basis' geraten.
      Aktiv nur true/1, nicht abgelaufen, bekanntes Premium-Item. */
   function planStateFromSubs(r) {
-    if (!r || r.ok !== true || !Array.isArray(r.premium) || echoForeignAccount(r) ||
-        !echoNoContradiction(r, ['ok'])) return null;
+    if (!readOk(r) || !Array.isArray(r.premium)) return null;
     var until = null, active = false;
     arrOf(r.premium).forEach(function (x) {
       var known = isPremiumItem({ id: x.item_id, category: x.category }); /* 5051 */
@@ -3755,7 +3853,7 @@
       (canAdmin(me)
         ? '<div class="flv-card" id="flv-admin-card"><h2>🛡️ Admin</h2>' +
           '<p class="flv-note">Nur für dich sichtbar – öffentlich ist kein Rang erkennbar. ' +
-          'Der Haupt-Admin ist gegen Sperre und Rangwechsel durch andere geschützt.</p>' +
+          'Für den Haupt-Admin sind Sperre und Rangwechsel durch andere gesperrt.</p>' +
           '<div id="flv-admin-overview"><p class="flv-note">Lädt …</p></div>' +
           '<details class="flv-acc" id="flv-admin-users-acc"><summary>👥 Nutzer verwalten</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
@@ -3795,7 +3893,11 @@
         shopState.catalog.wallet &&
         shopState.catalog._owner === ownKey())
       ? shopState.catalog.wallet : null;
-    [cat, walletState.wallet].forEach(function (w) {
+    /* Snapshot 100 (5456): nur EINE Quelle - der bestaetigte
+       Wallet-Stand, sonst der eigene Katalog-Stand. Fehlende
+       Felder werden nie aus einer zweiten (aelteren) Quelle
+       aufgefuellt; unbekannt bleibt unbekannt, 0 bleibt 0. */
+    [walletState.wallet || cat].forEach(function (w) {
       if (!w || typeof w !== 'object') return;
       ['coins', 'diamonds', 'exchangeable_coins',
        'exchangeable_diamonds'].forEach(function (fld) {
@@ -3932,10 +4034,11 @@
       var n = /^\+?\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN;
       var out = $('#flv-ex-preview');
       var exBtn = $('#flv-ex-btn');
-      if (!Number.isSafeInteger(n) || n <= 0 || n > 1e12) {
-        out.textContent = n > 1e12
-          ? 'Betrag zu groß (max. 1.000.000.000.000).'
-          : amt.value.trim() !== ''
+      /* Snapshot 100 (5454): kein kuenstlicher Deckel - der
+         volle Stand ist tauschbar (Max = alles), auch ueber
+         einer Billion. Nur sichere ganze Zahlen. */
+      if (!Number.isSafeInteger(n) || n <= 0) {
+        out.textContent = amt.value.trim() !== ''
           ? 'Bitte eine ganze Zahl ab 1 eingeben (keine Kommazahl).'
           : 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
         if (exBtn) exBtn.disabled = true;
@@ -3959,6 +4062,11 @@
          (Haupt-Admin 0 = fair gerundet, sonst Spread, BigInt),
          verbindlich ist nur die Server-Antwort nach dem Tausch. */
       var got = exchangeGot(dir.value, n);
+      if (!Number.isSafeInteger(got)) {
+        out.textContent = 'Betrag zu groß für einen Tausch in einem Schritt.';
+        if (exBtn) exBtn.disabled = true;
+        return null;
+      }
       if (got <= 0) {
         out.textContent = 'Betrag zu klein – dafür bekämst du 0. Bitte mehr eingeben.';
         if (exBtn) exBtn.disabled = true;
@@ -3988,7 +4096,7 @@
           var have2 = exchangeable(cur2); /* Max (alles): voller Stand */
           if (have2 == null) return toast('Guthaben gerade unbekannt – bitte neu laden.');
           if (have2 <= 0) return toast('Kein Guthaben zum Tauschen.');
-          amt.value = String(Math.min(have2, 1e12));
+          amt.value = String(have2); /* Max = voller Stand, ohne Deckel */
         } else amt.value = q;
         preview();
         amt.focus();
@@ -4132,7 +4240,7 @@
       walletState.reloadAfterBusy = true; return;
     }
     var seq = ++walletState.seq; /* neuester Ladevorgang gewinnt */
-    api('/wallet').then(function (r) {
+    apiRetry('/wallet', 2).then(function (r) {
       if (seq !== walletState.seq) return; /* neuerer Stand gewinnt */
       if (walletState.exchanging ||
         (typeof shopState !== 'undefined' && shopState.buying)) {
@@ -4143,7 +4251,7 @@
       if (echoForeignAccount(r)) {
         throw new Error('Wallet konnte nicht geladen werden.');
       }
-      if (echoOk(r) && walletObj(r.wallet) && walletEchoConsistent(r)) {
+      if (readOk(r) && walletObj(r.wallet) && walletEchoConsistent(r)) {
         renderWallet(r.wallet, { booked: true }); /* frischer Serverstand exakt, darf 0 sein */
       }
       else throw new Error('Wallet konnte nicht geladen werden.');
@@ -5247,9 +5355,9 @@
   function loadShop(body) {
     var seq = walletState.seq, aseq = accSeq(body);
     var owner = ownKey(); /* 87 (4155) */
-    api('/shop/catalog').then(function (r) {
+    apiRetry('/shop/catalog', 2).then(function (r) {
       if (accStale(body, aseq)) return;
-      if (!echoOk(r) || !Array.isArray(r.items)) { /* 4555 */
+      if (!readOk(r) || !Array.isArray(r.items)) { /* 5453 */
         throw new Error('Shop konnte nicht geladen werden.');
       }
       /* 2869: Konto-Wechsel waehrend des Ladens - alter Katalog
@@ -5469,11 +5577,11 @@
   }
   function loadSubs(body) {
     var seq = accSeq(body);
-    api('/me/subscriptions').then(function (r) {
+    apiRetry('/me/subscriptions', 2).then(function (r) {
       if (accStale(body, seq)) return;
       /* 4457: Abo-Liste nur mit ok-Echo ohne Fremdkonto/
          Widerspruch - sonst kein Premium-Stand aus fremden Daten. */
-      if (!echoOk(r) ||
+      if (!readOk(r) ||
           !Array.isArray(r.premium) || !Array.isArray(r.memberships)) {
         throw new Error('Abos konnten nicht geladen werden.');
       }
@@ -5816,7 +5924,7 @@
     });
     var danger = function (mode, word, path, btn) {
       if (isMainAdminMe() || isMainAdminName()) {
-        return toast('🛡️ Haupt-Admin-Konto ist geschützt – Deaktivieren/Löschen ist gesperrt.');
+        return toast('🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt.');
       }
       var pwv = $('#flv-danger-pw').value;
       var conf = $('#flv-danger-confirm').value.trim().toUpperCase();
@@ -5892,7 +6000,7 @@
   /* --- Admin (nur can_admin, Server prüft jeden Aufruf erneut) --- */
   /* mainIds nur im Speicher, nie im DOM: einfacher Admin soll den
      Haupt-Admin nicht erkennen, Senkung/Sperre wird trotzdem
-     schon hier generisch gestoppt (Server schuetzt zusaetzlich). */
+     schon hier generisch gestoppt (Server sperrt das zusaetzlich). */
   var adminState = { adjustKeys: {}, overviewSeq: 0, mainIds: {},
     busyIds: {} }; /* Snapshot 70 (2469): keine Parallel-Aktion je Nutzer */
   /* Snapshot 98 (5258): Firewall-Status/Blockaden NUR hier im
@@ -6072,8 +6180,8 @@
     /* Snapshot 58 (1266): Haupt-Admin NICHT per Benutzername
        markieren - das Backend gibt is_main_admin nur an Superadmins,
        ein einfacher Admin soll ihn nicht heraussuchen koennen.
-       Schutz bleibt serverseitig (Sperre/Rang/Senkung -> 403). */
-    /* Snapshot 68 (2270): exakter Name schuetzt auch ohne Flag -
+       Sperre bleibt serverseitig (Sperre/Rang -> 403). */
+    /* Snapshot 68 (2270): exakter Name sperrt auch ohne Flag -
        Panel sieht nur der Haupt-Admin selbst, nichts wird oeffentlich. */
     var isMain = u.is_main_admin === true || u.is_main_admin === 1 ||
       strVal(u.username).trim().toLowerCase() === 'mrflammenfurz' ||
@@ -6088,18 +6196,22 @@
     var targetRank = knownRole ? RANK[uRole] : 99;
     /* Snapshot 60 (1462): Haupt-Admin nur sich selbst/Superadmin
        kenntlich machen - einfacher Admin sieht weder Marke noch
-       Attribut (Sperren bleiben trotzdem zu, Server schuetzt). */
+       Attribut (Sperren bleiben trotzdem zu, Server sperrt das). */
     var showMain = isMain && (isSelf || myRank >= 3);
     if (isMain && validId(u.id)) adminState.mainIds[intVal(u.id)] = true;
     /* Snapshot 52 (654): Unbekannter Rang ist kein 'user' - nicht
        versehentlich per Vorauswahl herabstufen/entsperren. */
     var locked = !validId(u.id) || isSelf || isMain || !knownRole ||
       (!isSelf && targetRank >= myRank);
-    /* Snapshot 57 (1166): Haupt-Admin darf entsperrt werden (Schutz
-       gilt gegen Sperre/Rang/Senkung, nicht gegen Wiederherstellung). */
+    /* Snapshot 57 (1166): Haupt-Admin darf entsperrt werden (Sperre
+       gilt gegen Sperre/Rang, nicht gegen Wiederherstellung). */
     var unbanLocked = !validId(u.id) || !knownRole ||
       (!isMain && !isSelf && targetRank >= myRank);
-    var walletLocked = !validId(u.id) || !knownRole ||
+    var walletLocked = !validId(u.id) ||
+      /* Snapshot 100 (5455): eigene Haupt-Admin-Zeile bleibt
+         auch ohne Rang-Angabe in der Liste aenderbar (Identitaet
+         ueber /me + Panel-Gate bewiesen), fremde Zeilen nicht. */
+      (!knownRole && !(isSelf && isMainAdminName())) ||
       /* 3370: fremde Haupt-Admin-Zeile nie per Guthaben aendern;
          eigene Zeile bleibt nur Erhoehen (Bind-Pruefung). */
       (isMain && !isSelf) ||
@@ -6123,7 +6235,7 @@
       ((u.email_verified === false || u.email_verified === 0)
         ? ' · E-Mail offen' : '') +
       (isSelf ? ' · du' : '') +
-      (showMain ? ' · Haupt-Admin (geschützt)' : '') +
+      (showMain ? ' · Haupt-Admin' : '') +
       '</span></div></div>' +
       '<div class="flv-row">' +
       ((u.is_banned === true || u.is_banned === 1)
@@ -6278,11 +6390,11 @@
         var targetMain = wrap.getAttribute('data-main-admin') === '1' ||
           !!adminState.mainIds[id] ||
           /* Snapshot 74 (2868): eigene Zeile des Haupt-Admins ist
-             auch ohne Flag/Name in der Zeile geschuetzt. */
+             auch ohne Flag/Name in der Zeile gesperrt. */
           (validId(me.id) && intVal(me.id) === id && isMainAdminName());
         if (targetMain && (act === 'ban' || act === 'role')) {
           return toast(wrap.getAttribute('data-main-admin') === '1'
-            ? 'Haupt-Admin ist gegen Sperre und Rangwechsel geschützt.'
+            ? 'Sperre und Rangwechsel sind für den Haupt-Admin gesperrt.'
             : 'Diese Änderung ist für dieses Konto gesperrt.');
         }
         var payload = {}, confirmText = '';
@@ -6322,9 +6434,11 @@
           /* Snapshot 99: Senken ist erlaubt, auch eigenes
              Guthaben bis 0; negativ entscheidet/verbietet
              der Server. */
-          if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d) ||
-              Math.abs(c) > 1e12 || Math.abs(d) > 1e12) {
-            return toast('Bitte ganze Beträge eingeben (mind. einer ≠ 0, max. 1.000.000.000.000).');
+          /* Snapshot 100 (5455): kein Deckel - auch der volle
+             Stand darf in einem Schritt auf 0 gesenkt werden,
+             nie negativ (Server prueft). */
+          if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d)) {
+            return toast('Bitte ganze Beträge eingeben (mind. einer ≠ 0).');
           }
           var sig = id + ':' + c + ':' + d;
           if (!adminState.adjustKeys[sig]) {
@@ -6371,7 +6485,7 @@
                      : normRole(r.user.role) === payload.role));
             /* Snapshot 82 (3666): widersprechendes Ziel-/
                Delta-Echo in einem Wrapper ist kein Erfolg
-               (Haupt-Admin-Schutz unveraendert). */
+               (Haupt-Admin-Sperre unveraendert). */
             var adminWrapOk = [r && r.data, r && r.result,
               r && r.response, r && r.payload].every(function (w) {
                 if (!w || typeof w !== 'object') return true;
@@ -6521,7 +6635,7 @@
       var warnings = dedupeById(r.warnings), strikes = dedupeById(r.strikes),
           appeals = dedupeById(r.appeals);
       var isMainMod = function (uid, uname) {
-        /* Snapshot 70 (2470): Schutz auch ueber die bekannte
+        /* Snapshot 70 (2470): Sperre auch ueber die bekannte
            Haupt-Admin-ID, falls der Name in der Zeile fehlt.
            Snapshot 75 (2968): eigene Zeile ist der Haupt-Admin
            (Panel sieht nur er), auch ohne Name/mainIds. */
@@ -6532,9 +6646,9 @@
       };
       var seen = {}, revokeBtn = function (uid, uname) {
         /* Snapshot 69 (2370): Haupt-Admin auch in der Mod-Liste
-           geschuetzt (Panel sieht nur er selbst). */
+           gesperrt fuer andere (Panel sieht nur er selbst). */
         if (isMainMod(uid, uname)) {
-          return '<span class="flv-note">🛡️ Haupt-Admin geschützt</span>';
+          return '<span class="flv-note">🛡️ Haupt-Admin</span>';
         }
         if (seen[uid]) return '';
         seen[uid] = true;
@@ -6615,7 +6729,7 @@
         b.addEventListener('click', function () {
           if (!canAdmin(state.me)) return; /* 2967 */
           if (!confirm('Verwarnungen/Sperre für diesen Nutzer aufheben? ' +
-              'Der Haupt-Admin ist geschützt.')) return;
+              'Sperre/Rangwechsel sind für den Haupt-Admin gesperrt.')) return;
           var modBtns2 = lockModBtns();
           api('/admin/moderation/revoke', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-mod-revoke')) } })

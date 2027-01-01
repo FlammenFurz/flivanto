@@ -338,7 +338,7 @@
       text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über „Folgen“ an seinem Profil.' },
     { id: 'create', keys: ['youtube', 'yt', 'video ansehen', 'aufnehmen', 'kamera', 'filter', 'erstellen'],
       title: 'YouTube & Kamera',
-      text: 'Unten bei „YT“ fügst du einen YouTube-Link ein und siehst das Video offiziell eingebettet in Flivanto an, kannst es merken und teilen. Video-Upload gibt es nicht mehr. Mit der Kamera nimmst du eigene Videos mit Gesichtsfiltern auf und speicherst Entwürfe auf deinem Gerät.' },
+      text: 'Unten bei „YT“ fügst du einen YouTube-Link ein und siehst das Video offiziell eingebettet in Flivanto an, kannst es merken und teilen. Video-Upload gibt es nicht mehr. Gesichtsfilter gibt es nur im Live, nicht bei YouTube oder Create.' },
     { id: 'games', keys: ['spiel', 'games', 'videochat'],
       title: 'Spiele & Videochat im Live',
       text: 'Die Live-Spiele sind Mehrspieler-Spiele: Mitspielen können Host und Gäste im Live, Zuschauer schauen zu und feuern an. Videochat läuft ebenfalls über die Live-/Gäste-Funktion – Kamera und Mikrofon müssen dafür erlaubt sein.' },
