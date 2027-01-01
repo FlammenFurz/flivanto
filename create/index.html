@@ -1,5 +1,5 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070714"><meta name="color-scheme" content="dark">
-<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=105" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=105"><link rel="manifest" href="/manifest.webmanifest?v=105"><link rel="stylesheet" href="create.css?v=105">
+<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=106" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=106"><link rel="manifest" href="/manifest.webmanifest?v=106"><link rel="stylesheet" href="create.css?v=106">
 <style>
 /* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
    Hintergrund statisch/stabil (feste lvh-Hoehe, keine Animation).
@@ -21,7 +21,7 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
 </style></head><body>
 <noscript><p class="hint">Bitte JavaScript aktivieren – sonst gehen YouTube, Kamera und Entwürfe hier nicht. Es wird nichts heruntergeladen oder hochgeladen.</p></noscript>
 <div class="create-app">
-<header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>YouTube &amp; Kamera</b></h1><button type="button" class="iconbtn" id="draftsBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">▦</button></header>
+<header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>YouTube &amp; Kamera</b></h1><button type="button" class="iconbtn" id="draftsBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">🗂️</button></header>
 <main>
 <section id="hubView">
  <div class="tools">
@@ -41,20 +41,20 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   </div>
   <p class="ytTitle" id="ytTitle" hidden></p>
   <p class="ytChannel" id="ytChannel" hidden></p>
-  <p class="ytMiniHint" id="ytMiniHint" role="status" hidden>▶ Läuft im Mini-Player weiter, auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp. ⛶ am Mini-Player macht Vollbild, der Balken darunter zeigt den Fortschritt.</p>
+  <p class="ytMiniHint" id="ytMiniHint" role="status" hidden>▶ Läuft im Mini-Player weiter, auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp. Der Vollbild-Knopf am Mini-Player macht Vollbild, der Balken darunter zeigt den Fortschritt.</p>
   <div class="ytRow" id="ytActions" hidden>
    <button type="button" class="ghost" id="ytSaveBtn" aria-pressed="false">♥ Merken</button>
    <button type="button" class="ghost" id="ytShareBtn">Link kopieren</button>
-   <button type="button" class="ghost" id="ytStopBtn" hidden>⏹ Stopp</button>
+   <button type="button" class="ghost" id="ytStopBtn" hidden>⏹️ Stopp</button>
   </div>
   <div class="ytNotice" id="ytNotice" role="alert" hidden><p id="ytNoticeText"></p><button type="button" id="ytNoticeClose" aria-label="Hinweis schließen">✕</button></div>
   <div class="ytRow"><input type="url" id="ytLinkInput" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="YouTube-Link einfügen …" aria-label="YouTube-Link" aria-describedby="ytHint">
   <button type="button" class="ytGhostBtn" id="ytPasteBtn" title="Link aus Zwischenablage einfügen">Einfügen</button>
   <button type="button" class="ytBtn" id="ytWatchBtn">Ansehen</button></div>
-  <div class="ytSearchRow"><span class="ytSearchIco" aria-hidden="true">⌕</span>
+  <div class="ytSearchRow"><span class="ytSearchIco" aria-hidden="true">🔍</span>
    <!-- 53: kein maxlength=120 mehr – ein eingefuegter YouTube-Link wurde sonst abgeschnitten; Suchbegriff kuerzt create.js selbst -->
    <input type="search" id="ytSearchInput" autocomplete="off" enterkeyhint="search" placeholder="YouTube in Flivanto durchsuchen …" aria-label="YouTube in Flivanto durchsuchen" aria-describedby="ytHint" autocapitalize="off" spellcheck="false">
-   <button type="button" class="ytGoBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">⌕</button></div>
+   <button type="button" class="ytGoBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">🔍</button></div>
   <p class="hint ytSearchStatus" id="ytSearchStatus" hidden></p>
   <div class="ytCats" id="ytCats" role="group" aria-label="YouTube-Kategorien"></div>
   <div class="ytRecent" id="ytRecent" hidden></div>
@@ -71,9 +71,9 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   <video id="camVideo" autoplay muted playsinline aria-label="Kamera-Vorschau"></video>
   <div class="meta" id="metaInfo" aria-live="polite">Kamera aus</div><div class="overlayText" id="overlayText"></div>
   <div class="sideTools">
-   <button type="button" id="flipBtn" title="Kamera wechseln" aria-label="Kamera wechseln">⟳</button>
+   <button type="button" id="flipBtn" title="Kamera wechseln" aria-label="Kamera wechseln">🔄</button>
    <button type="button" id="flashBtn" title="Blitz/Taschenlampe" aria-label="Blitz/Taschenlampe" aria-pressed="false">⚡</button>
-   <button type="button" id="timerBtn" title="Timer" aria-label="Timer aus" aria-pressed="false">⏱</button>
+   <button type="button" id="timerBtn" title="Timer" aria-label="Timer aus" aria-pressed="false">⏱️</button>
    <button type="button" id="speedBtn" title="Geschwindigkeit" aria-label="Geschwindigkeit">1×</button>
    <button type="button" id="soundBtn" title="Sound von diesem Gerät hinzufügen (kein Video-Upload)" aria-label="Sound von diesem Gerät hinzufügen, kein Video-Upload">🎵</button>
   </div>
@@ -84,7 +84,7 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   <button type="button" class="chip" data-dur="photo" aria-pressed="false">Foto</button><button type="button" class="chip" data-dur="text" aria-pressed="false">Text</button>
  </div>
  <div class="recordRow">
-  <button type="button" class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">▦</button>
+  <button type="button" class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">🗂️</button>
   <button type="button" id="recordBtn" aria-label="Aufnehmen" aria-pressed="false"></button>
   <button type="button" class="smallBtn" id="stopCamBtn" title="Kamera stoppen" aria-label="Kamera stoppen">■</button>
  </div>
@@ -109,4 +109,4 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
 <section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><p class="hint">Entwürfe liegen nur hier im Geräte-Speicher. Löschen entfernt sie endgültig von diesem Gerät.</p><div id="draftList"></div><button type="button" class="ghost" id="draftsBackBtn">← Zurück</button></section>
 </main>
 </div><div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
-<script src="create.js?v=105"></script></body></html>
+<script src="create.js?v=106"></script></body></html>

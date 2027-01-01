@@ -618,7 +618,7 @@ function ytSetMiniHint(on){const h=$('#ytMiniHint');if(!h)return;h.hidden=!on;
  const other=ytMiniTitle&&(!ytCurrent||ytCurrent.id!==ytPlayingId)
   ?' „'+ytMiniTitle+'“':''; // 65 (1947): ehrlich, welches Lied laeuft
  h.textContent=ytMiniPaused
-  ?'⏸ Pausiert im Mini-Player unten'+other+' – ▶ dort startet weiter. Reiterwechsel geht, Live (anschauen oder selbst starten) stoppt.'
+  ?'⏸️ Pausiert im Mini-Player unten'+other+' – ▶ dort startet weiter. Reiterwechsel geht, Live (anschauen oder selbst starten) stoppt.'
   :ytMiniUnknown // 70 (2442): Shell meldete kein playing - nicht „laeuft“ behaupten
   ?'▶ Im Mini-Player unten'+other+' – Reiterwechsel geht. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp.'
   :'▶ Läuft im Mini-Player weiter'+other+', auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp.'}
@@ -2484,7 +2484,7 @@ $('#flashBtn').onclick=async()=>{if(!state.stream)return toast('Erst Kamera star
  else{syncFlashBtn(null);toast('Blitz umgeschaltet – Gerät meldet keinen Zustand.')}};
 $('#timerBtn').onclick=e=>{state.timer=state.timer===0?3:state.timer===3?10:0;
  const b=e.currentTarget; /* 87 (4187): Timer am Symbol sichtbar */
- b.textContent=state.timer?'⏱'+state.timer:'⏱';
+ b.textContent=state.timer?'⏱️'+state.timer:'⏱️'; /* 110/6499 VS16 */
  b.setAttribute('aria-pressed',String(!!state.timer));
  b.setAttribute('aria-label',state.timer?'Timer: '+state.timer+' Sekunden':'Timer aus');
  b.classList.toggle('active',!!state.timer);
