@@ -1,3 +1,8 @@
+// Snapshot 129 / KI7 (8361-8370): Dating-Pagination ehrlich
+// (Discover/Nearby/Inbox Offset+Limit+next_offset, Match-
+// Text next_before_id), Standort-Setzen nullt ALLE exakten
+// Alt-Koordinaten-Spalten (nicht nur latitude/longitude),
+// Inbox zaehlt keine Fake-Voice mehr. S. AUDIT129-KI7.md.
 // Snapshot 126 / KI9 (8081-8090, Version 2027.01.01-123):
 // 410-Aliase wie Router auch direkt: Segment-Regel (me/feed,
 // dating/create, upload/x, media, studio, kommentar,
@@ -5684,9 +5689,21 @@ async function handleApiRequest(context){
         .filter(c=>c.age!==null&&c.age>=prefs.age_min&&c.age<=prefs.age_max)
         .filter(c=>!(prefs.max_distance_km>0&&(c._km===null||c._km>prefs.max_distance_km))) // 116: unbekannte Distanz nicht im Radius-Filter zeigen
         .sort((a,b)=>bucketRank(a._km)-bucketRank(b._km)||(b._boost?1:0)-(a._boost?1:0));
-      const cards=filteredCards.slice(0,myPremium?50:20).map(({_km,_boost,...c})=>c);
-      const hasMore76=truncated76||filteredCards.length>cards.length;
-      return json({ok:true,profiles:cards,truncated:hasMore76,has_more:hasMore76});
+      // 129/8363: Offset/Limit echt (vorher has_more ohne Weg).
+      const dOffRaw=url.searchParams.get('offset');
+      const dLimRaw=url.searchParams.get('limit');
+      if((dOffRaw!==null&&!/^\d{1,6}$/.test(dOffRaw))
+         ||(dLimRaw!==null&&!/^[1-9]\d{0,5}$/.test(dLimRaw)))
+        return json({ok:false,code:'invalid_pagination',error:'Limit/Offset bitte als ganze Zahlen angeben.'},400);
+      const dLimit=Math.min(myPremium?50:20,Number(dLimRaw)||(myPremium?50:20));
+      const dOffset=Math.min(10000,Number(dOffRaw)||0);
+      const cards=filteredCards.slice(dOffset,dOffset+dLimit)
+        .map(({_km,_boost,...c})=>c);
+      const hasMore76=truncated76
+        ||filteredCards.length>dOffset+cards.length;
+      return json({ok:true,profiles:cards,truncated:hasMore76,
+        has_more:hasMore76,limit:dLimit,offset:dOffset,
+        next_offset:hasMore76?dOffset+cards.length:null});
     }
     if(request.method==='POST'&&path==='dating/swipe'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
@@ -5745,7 +5762,7 @@ async function handleApiRequest(context){
               AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE
                 (bl.blocker_id=? AND bl.blocked_id=?) OR (bl.blocker_id=? AND bl.blocked_id=?))
               AND NOT EXISTS (SELECT 1 FROM users bu WHERE bu.id IN (?,?) AND ${flagSql122('bu.is_test_bot')}) /* 106: kein Bot-Match */
-            ON CONFLICT(user_a_id,user_b_id) DO NOTHING`)
+            ON CONFLICT(user_a_id,user_b_id) DO UPDATE SET unmatched_at=NULL,unmatched_by=NULL`)
             .bind(a,b,toId,me.id,me.id,toId,me.id,toId,toId,me.id,me.id,toId).run(); // 106: Bot-Check-Binds
           match=await env.DB.prepare('SELECT id FROM matches WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL').bind(a,b).first();
         }
@@ -5821,8 +5838,14 @@ async function handleApiRequest(context){
         return json({ok:false,code:'dating_not_active',error:'Standort wird nur mit aktivierter Stadt-Anzeige im Dating-Profil gespeichert. Es wurde nichts gespeichert.'},403);
       if(!await rateLimit(env,auth.user.id,'location',5,'day'))
         return json({ok:false,error:'Standort kann heute nicht öfter aktualisiert werden'},429);
-      const clearExact=(datingProfileColumns.has('latitude')&&datingProfileColumns.has('longitude'))
-        ?'latitude=NULL,longitude=NULL,':'';
+      // 129/8362: ALLE exakten Alt-Spalten nullen (exact_lat,
+      // gps_lon, lat, lng u. a. blieben sonst in der DB stehen).
+      const clearExact=['latitude','longitude','lat','lon','lng',
+        'exact_lat','exact_lon','exact_latitude','exact_longitude',
+        'gps_lat','gps_lon','gps_latitude','gps_longitude',
+        'coords','coordinates','latlng','geohash','plus_code']
+        .filter(c=>datingProfileColumns.has(c))
+        .map(c=>c+'=NULL,').join('');
       await env.DB.prepare(`UPDATE profiles SET coarse_lat=?,coarse_lon=?,${clearExact}location_updated_at=CURRENT_TIMESTAMP WHERE user_id=?`)
         .bind(coarseCoord(lat),coarseCoord(lon),auth.user.id).run();
       return json({ok:true});
@@ -5876,9 +5899,20 @@ async function handleApiRequest(context){
         .filter(c=>c.age!==null&&c.age>=prefs.age_min&&c.age<=prefs.age_max)
         .filter(c=>c._km!==null&&c._km<=radius)
         .sort((a,b)=>bucketRank(a._km)-bucketRank(b._km)||(b._boost?1:0)-(a._boost?1:0)||a._km-b._km);
-      const people=filteredPeople.slice(0,50).map(({_km,_boost,...c})=>c);
-      const hasMore76=truncated76||filteredPeople.length>people.length;
-      return json({ok:true,people,truncated:hasMore76,has_more:hasMore76});
+      const nOffRaw=url.searchParams.get('offset');
+      const nLimRaw=url.searchParams.get('limit');
+      if((nOffRaw!==null&&!/^\d{1,6}$/.test(nOffRaw))
+         ||(nLimRaw!==null&&!/^[1-9]\d{0,5}$/.test(nLimRaw)))
+        return json({ok:false,code:'invalid_pagination',error:'Limit/Offset bitte als ganze Zahlen angeben.'},400);
+      const nLimit=Math.min(50,Number(nLimRaw)||50);
+      const nOffset=Math.min(10000,Number(nOffRaw)||0);
+      const people=filteredPeople.slice(nOffset,nOffset+nLimit)
+        .map(({_km,_boost,...c})=>c);
+      const hasMore76=truncated76
+        ||filteredPeople.length>nOffset+people.length;
+      return json({ok:true,people,truncated:hasMore76,
+        has_more:hasMore76,limit:nLimit,offset:nOffset,
+        next_offset:hasMore76?nOffset+people.length:null});
     }
     if(request.method==='GET'&&path==='inbox'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
@@ -5900,7 +5934,7 @@ async function handleApiRequest(context){
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
           AND (NOT ${flagSql122('mp.dating_suspended')})
           AND ${NO_BLOCK_WITH_ME}
-        ORDER BY COALESCE(last_at,m.created_at) DESC LIMIT 100`)
+        ORDER BY COALESCE(last_at,m.created_at) DESC LIMIT 501`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id).all();
       const inboxEffects=await activeEffectsFor(env,results.map(r=>r.id));
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
@@ -5911,15 +5945,15 @@ async function handleApiRequest(context){
       // Tabelle legt chatrooms.js an; fehlt sie, bleibt Alt-Text ehrlich.
       try{
         const vq=await env.DB.prepare(`SELECT match_id,COUNT(*) AS unread_voice,
-          (SELECT created_at FROM dating_voice_messages v2 WHERE v2.match_id=v.match_id AND v2.deleted_at IS NULL ORDER BY v2.id DESC LIMIT 1) AS voice_at,
-          (SELECT sender_id FROM dating_voice_messages v3 WHERE v3.match_id=v.match_id AND v3.deleted_at IS NULL ORDER BY v3.id DESC LIMIT 1) AS voice_sender
-          FROM dating_voice_messages v WHERE v.receiver_id=? AND v.read_at IS NULL AND v.deleted_at IS NULL
+          (SELECT created_at FROM dating_voice_messages v2 WHERE v2.match_id=v.match_id AND v2.deleted_at IS NULL AND v2.mime IN ('audio/webm','audio/ogg','audio/mp4') AND v2.duration_ms BETWEEN 500 AND 120000 AND v2.byte_size BETWEEN 512 AND 1000000 AND length(v2.data_base64)>0 ORDER BY v2.id DESC LIMIT 1) AS voice_at,
+          (SELECT sender_id FROM dating_voice_messages v3 WHERE v3.match_id=v.match_id AND v3.deleted_at IS NULL AND v3.mime IN ('audio/webm','audio/ogg','audio/mp4') AND v3.duration_ms BETWEEN 500 AND 120000 AND v3.byte_size BETWEEN 512 AND 1000000 AND length(v3.data_base64)>0 ORDER BY v3.id DESC LIMIT 1) AS voice_sender
+          FROM dating_voice_messages v WHERE v.receiver_id=? AND v.read_at IS NULL AND v.deleted_at IS NULL AND v.mime IN ('audio/webm','audio/ogg','audio/mp4') AND v.duration_ms BETWEEN 500 AND 120000 AND v.byte_size BETWEEN 512 AND 1000000 AND length(v.data_base64)>0
           GROUP BY v.match_id`).bind(me.id).all();
         const vmap=new Map((vq.results||[]).map(r=>[r.match_id,r]));
         // Auch Matches ohne ungelesene Voice: letzte Voice fuer Vorschau.
         const vq2=await env.DB.prepare(`SELECT match_id,
-          (SELECT created_at FROM dating_voice_messages v2 WHERE v2.match_id=v.match_id AND v2.deleted_at IS NULL ORDER BY v2.id DESC LIMIT 1) AS voice_at,
-          (SELECT sender_id FROM dating_voice_messages v3 WHERE v3.match_id=v.match_id AND v3.deleted_at IS NULL ORDER BY v3.id DESC LIMIT 1) AS voice_sender
+          (SELECT created_at FROM dating_voice_messages v2 WHERE v2.match_id=v.match_id AND v2.deleted_at IS NULL AND v2.mime IN ('audio/webm','audio/ogg','audio/mp4') AND v2.duration_ms BETWEEN 500 AND 120000 AND v2.byte_size BETWEEN 512 AND 1000000 AND length(v2.data_base64)>0 ORDER BY v2.id DESC LIMIT 1) AS voice_at,
+          (SELECT sender_id FROM dating_voice_messages v3 WHERE v3.match_id=v.match_id AND v3.deleted_at IS NULL AND v3.mime IN ('audio/webm','audio/ogg','audio/mp4') AND v3.duration_ms BETWEEN 500 AND 120000 AND v3.byte_size BETWEEN 512 AND 1000000 AND length(v3.data_base64)>0 ORDER BY v3.id DESC LIMIT 1) AS voice_sender
           FROM dating_voice_messages v WHERE (v.sender_id=? OR v.receiver_id=?) AND v.deleted_at IS NULL
           GROUP BY v.match_id`).bind(me.id,me.id).all();
         for(const r of (vq2.results||[])){const e=vmap.get(r.match_id)||{};e.voice_at=r.voice_at;e.voice_sender=r.voice_sender;vmap.set(r.match_id,e)}
@@ -5932,7 +5966,7 @@ async function handleApiRequest(context){
       }catch(e){}
       // Snapshot 72 (KI6): unread_total ueber alle Matches, truncated ehrlich.
       let unreadTotal=conversations.reduce((n,c)=>n+c.unread,0),totalConv=conversations.length;
-      try{const agg=await env.DB.prepare(`SELECT COUNT(*) AS conv,COALESCE(SUM((SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL)+(SELECT COUNT(*) FROM dating_voice_messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL AND deleted_at IS NULL)),0) AS unread /* 110/6447 Voice-Ungelesene in Badge */
+      try{const agg=await env.DB.prepare(`SELECT COUNT(*) AS conv,COALESCE(SUM((SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL)+(SELECT COUNT(*) FROM dating_voice_messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL AND deleted_at IS NULL AND mime IN ('audio/webm','audio/ogg','audio/mp4') AND duration_ms BETWEEN 500 AND 120000 AND byte_size BETWEEN 512 AND 1000000 AND length(data_base64)>0)),0) AS unread /* 110/6447 Voice-Ungelesene in Badge */
         FROM matches m JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
         LEFT JOIN profiles p ON p.user_id=u.id LEFT JOIN profiles mp ON mp.user_id=?
         WHERE (m.user_a_id=? OR m.user_b_id=?) AND m.unmatched_at IS NULL
@@ -5942,7 +5976,21 @@ async function handleApiRequest(context){
           AND (NOT ${flagSql122('mp.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,me.id).first(); /* 110/6447 +Voice-Bind */
        if(agg){unreadTotal=Number(agg.unread||0);totalConv=Number(agg.conv||0)}}catch(e){}
-      return json({ok:true,conversations,unread_total:unreadTotal,truncated:totalConv>conversations.length,total_conversations:totalConv});
+      // 129/8363: Offset/Limit echt statt fixer 100 ohne Weg.
+      const iOffRaw=url.searchParams.get('offset');
+      const iLimRaw=url.searchParams.get('limit');
+      if((iOffRaw!==null&&!/^\d{1,6}$/.test(iOffRaw))
+         ||(iLimRaw!==null&&!/^[1-9]\d{0,5}$/.test(iLimRaw)))
+        return json({ok:false,code:'invalid_pagination',error:'Limit/Offset bitte als ganze Zahlen angeben.'},400);
+      const iLimit=Math.min(100,Number(iLimRaw)||100);
+      const iOffset=Math.min(10000,Number(iOffRaw)||0);
+      const iPage=conversations.slice(iOffset,iOffset+iLimit);
+      const iHasMore=totalConv>iOffset+iPage.length
+        ||conversations.length>iOffset+iPage.length;
+      return json({ok:true,conversations:iPage,unread_total:unreadTotal,
+        truncated:iHasMore,has_more:iHasMore,limit:iLimit,offset:iOffset,
+        next_offset:iHasMore?iOffset+iPage.length:null,
+        total_conversations:totalConv});
     }
     if(request.method==='GET'&&path==='messages'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
@@ -5955,13 +6003,13 @@ async function handleApiRequest(context){
         return json({ok:false,code:'invalid_before_id',error:'Ungültiger Nachrichten-Cursor.'},400);
       const beforeId=beforeRaw===null?null:Number(beforeRaw);
       const {results}=await env.DB.prepare(`SELECT id,sender_id,body,created_at,read_at,bubble_design FROM messages
-        WHERE match_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 51`)
+        WHERE match_id=? AND trim(body)<>'' AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 51`)
         .bind(matchId,beforeId,beforeId).all();
       const hasMore=results.length>50;
       const messages=results.slice(0,50).reverse().map(m=>({id:m.id,body:safePublicText(m.body,1000,'🚫 Entfernte Nachricht','chat'),created_at:m.created_at,
         read_at:m.read_at,mine:m.sender_id===me.id,sender_id:m.sender_id,
         bubble_design:parseBubbleDesign(m.bubble_design)}));
-      return json({ok:true,messages,has_more:hasMore,other_user_id:match.other_id});
+      return json({ok:true,messages,has_more:hasMore,next_before_id:messages.length?messages[0].id:null,next_after_id:messages.length?messages[messages.length-1].id:null,other_user_id:match.other_id});
     }
     if(request.method==='POST'&&path==='messages'){
       // 126 TEXT: Match-Text echt wie WhatsApp (Text+Voice).
