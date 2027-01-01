@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 126 (KI2, 8011-8020), Version 2027.01.01-122
+  const MAX_PEOPLE = 20; // Snapshot 127 (KI2, 8111-8120), Version 2027.01.01-123 (unveraendert)
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -403,6 +403,7 @@
   let syncChatMode116 = null; // 116 (7015) bind() setzt Text/Voice-Sync, enterRoom ruft ihn
   let activeVoiceAudio = null, activeVoiceReset = null; // 90: nur eine Sprachnachricht gleichzeitig, Stopp bei Raumwechsel
   let voicePlaySeq124 = 0; // 124 (7813) Lade-Rennen: Alt-Ladevorgang spielt nie
+  let stopVoicePreview127 = null; // 127 (8113) bind() setzt Vorschau-Pause (Chat-Voice/Vorschau nie zeitgleich)
   function stopVoicePlayback(){ voicePlaySeq124++; if(activeVoiceReset) activeVoiceReset(); }
   function backLevels(){
     if(!state.room) return [];
@@ -2935,8 +2936,8 @@
         const voiceGen = state.roomGen;
         const stillHere = () => sameSession(voiceRoomId,voiceGen) && play.isConnected;
         if(au && !au.paused){ au.pause(); play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht weiter abspielen'); return; }
-        if(au){ if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; play.dataset.activeVoice121='1'; try{ await au.play(); if(!stillHere()){ resetPlay(); return; } play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); if(stillHere()) toast('Sprachnachricht nicht verfügbar.'); } return; }
-        if(play.dataset.busy)return; stopVoicePlayback(); const voiceSeq124 = ++voicePlaySeq124; play.dataset.busy='1';play.textContent='…'; // 124 (7813)
+        if(au){ stopVoicePreview127?.(); if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; play.dataset.activeVoice121='1'; try{ await au.play(); if(!stillHere()){ resetPlay(); return; } play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); if(stillHere()) toast('Sprachnachricht nicht verfügbar.'); } return; }
+        if(play.dataset.busy)return; stopVoicePreview127?.(); stopVoicePlayback(); const voiceSeq124 = ++voicePlaySeq124; play.dataset.busy='1';play.textContent='…'; // 124 (7813)
         const voiceCtrl121 = typeof AbortController !== 'undefined' ? new AbortController() : null; // 121 (7518) Lade-Haenger sperrt Knopf nicht ewig
         const voiceTimer121 = voiceCtrl121 ? setTimeout(()=>voiceCtrl121.abort(),15000) : null;
         try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store',signal:voiceCtrl121?.signal}); // 91 apiBase statt hart /api
@@ -4648,7 +4649,7 @@
   }
   function kniffelDiceOf(game){
     const raw = game?.dice ?? game?.dice_values ?? game?.current_dice ?? game?.kniffel?.dice;
-    return Array.isArray(raw) ? raw.map(Number).filter(v=>v >= 1 && v <= 6).slice(0,5) : [];
+    return Array.isArray(raw) ? raw.map(Number).filter(v=>Number.isInteger(v) && v >= 1 && v <= 6).slice(0,5) : []; // 127 (8115) 2.5 ist kein Wuerfel
   }
   function kniffelRollsLeft(game){
     const v = Number(game?.rolls_left ?? game?.rollsLeft ?? game?.rolls_remaining ?? game?.kniffel?.rolls_left ?? 3);
@@ -4679,7 +4680,7 @@
       // Server-Formen: Zahl, Liste oder Objekt {value} / {dice:[...]}
       let v = vals;
       if(v && typeof v === 'object' && !Array.isArray(v)) v = v.dice ?? v.value ?? v.values ?? v.roll;
-      const list = (Array.isArray(v) ? v : [v]).map(Number).filter(x=>x >= 1 && x <= 6).slice(0,maxDice);
+      const list = (Array.isArray(v) ? v : [v]).map(Number).filter(x=>Number.isInteger(x) && x >= 1 && x <= 6).slice(0,maxDice); // 127 (8115)
       if(seat != null && list.length) bySeat[String(seat)] = list; };
     const maps = [game?.dice_by_player,game?.kniffel?.dice_by_player,game?.ludo?.dice_by_player,
       game?.last_dice,game?.last_rolls,game?.kniffel?.last_rolls,game?.ludo?.last_rolls,game?.rolls_by_player];
@@ -5168,7 +5169,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=122" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=123" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5683,14 +5684,14 @@
       : (game.maumau && typeof game.maumau === 'object') ? game.maumau : null;
     const pick = k => (nest && nest[k] !== undefined) ? nest[k] : game[k];
     return {
-      hand:Array.isArray(pick('hand')) ? pick('hand').map(mauCardId).filter(Boolean) : [],
+      hand:Array.isArray(pick('hand')) ? pick('hand').slice(0,32).map(mauCardId).filter(Boolean) : [], // 127 (8115) Mau-Deck=32, Junk-Liste friert kein Handy ein
       hand_counts:pick('hand_counts') || {},
       discard_top:mauCardId(pick('discard_top')) || null,
       discard_count:pick('discard_count'), draw_count:pick('draw_count'),
       current_suit:pick('current_suit') || null, wished_suit:pick('wished_suit') || null,
       pending_draw:Number(pick('pending_draw') || 0),
       phase:pick('phase') || (game.status === 'ended' ? 'ended' : 'play'),
-      legal_cards:Array.isArray(pick('legal_cards')) ? pick('legal_cards').map(mauCardId).filter(Boolean) : [],
+      legal_cards:Array.isArray(pick('legal_cards')) ? pick('legal_cards').slice(0,32).map(mauCardId).filter(Boolean) : [], // 127 (8115)
       can_draw:!!pick('can_draw'), can_pass:!!pick('can_pass'),
       last_move:pick('last_move') || null
     };
@@ -5877,7 +5878,7 @@
   function dominoView(game){
     const nest = (game.domino && typeof game.domino === 'object' && !Array.isArray(game.domino)) ? game.domino : null;
     const pick = k => (nest && nest[k] !== undefined) ? nest[k] : game[k];
-    const tiles = v => Array.isArray(v) ? v.map(parseDominoTile).filter(x=>x.valid) : [];
+    const tiles = v => Array.isArray(v) ? v.slice(0,28).map(parseDominoTile).filter(x=>x.valid) : []; // 127 (8115) Domino-Satz=28
     const chainRaw = pick('chain') ?? pick('line') ?? pick('table') ?? pick('placed')
       ?? pick('played_tiles') ?? pick('tiles_on_table') ?? pick('board');
     const chain = tiles(chainRaw);
@@ -5890,7 +5891,7 @@
     if(!Number.isInteger(left) && chain.length) left = chain[0].a;
     if(!Number.isInteger(right) && chain.length) right = chain[chain.length - 1].b;
     const legalRaw = pick('legal_tiles') ?? pick('legal_moves') ?? pick('playable_tiles') ?? pick('playable');
-    const legal = Array.isArray(legalRaw) ? legalRaw.map(e=>{
+    const legal = Array.isArray(legalRaw) ? legalRaw.slice(0,28).map(e=>{ // 127 (8115)
       const tile = parseDominoTile(e && typeof e === 'object' && e.tile !== undefined ? e.tile : e);
       const side = e && typeof e === 'object' ? (e.side || e.end || null) : null;
       return tile.valid ? {tile,side:['left','right'].includes(side) ? side : null} : null;
@@ -6106,7 +6107,7 @@
     const raw = pick('cards') ?? pick('board') ?? pick('deck') ?? pick('tiles');
     const flippedSet = memoryIndexList(pick('flipped') ?? pick('open_cards') ?? pick('face_up_cards') ?? pick('revealed'));
     const matchedSet = memoryIndexList(pick('matched') ?? pick('found') ?? pick('paired') ?? pick('matched_cards'));
-    const cards = (Array.isArray(raw) ? raw : []).map((c,i)=>{
+    const cards = (Array.isArray(raw) ? raw.slice(0,48) : []).map((c,i)=>{ // 127 (8115) Memory max. 48 Karten
       let symbol = '', faceUp = flippedSet.has(i), matched = matchedSet.has(i), owner = null;
       if(typeof c === 'string') symbol = c;
       else if(c && typeof c === 'object'){
@@ -6295,7 +6296,7 @@
           text:String(o.text ?? o.label ?? o.title ?? o.value ?? o.name ?? '').trim()};
       }
       return {index:i,text:String(o ?? '').trim()};
-    }).filter(o=>o.text);
+    }).filter(o=>o.text).slice(0,6); // 127 (8115) Quiz A-F, Junk-Optionen deckeln
     const phase = String(pick('phase') || qObj?.phase
       || (game.status === 'ended' ? 'ended' : 'question')).toLowerCase();
     const ended = phase === 'ended' || phase === 'finished' || game.status === 'ended';
@@ -6680,7 +6681,7 @@
       : Array.isArray(game.board) ? [...game.board]
       : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
     state.prevBoardType = game.type || ''; state.prevGameKey = gameKey; // 91
-    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${countOf(game.scores?.[p.seat] ?? game.scores?.[p.user_id]) ? ' · ' + countOf(game.scores?.[p.seat] ?? game.scores?.[p.user_id]).toLocaleString('de-DE') + ' Punkte' : ''}</span>`).join('');
+    const playersHtml = /* 127 (8115) max. 4 Spieler */ (game.players || []).slice(0,4).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${countOf(game.scores?.[p.seat] ?? game.scores?.[p.user_id]) ? ' · ' + countOf(game.scores?.[p.seat] ?? game.scores?.[p.user_id]).toLocaleString('de-DE') + ' Punkte' : ''}</span>`).join('');
     let body = '';
     if(!LIVE_GAME_TYPES.includes(game.type)){
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
@@ -6715,7 +6716,7 @@
     if(game.type === 'ludo'){
       body += ludoHtml(game,changedTokens,capturedTokens,ludoGrabber,blitzTokens108);
       const myPlayer = (game.players || []).find(p=>Number(p.user_id) === Number(state.me?.user_id));
-      const myTokens = (myPlayer && (game.tokens?.[myPlayer.seat] || game.tokens?.[myPlayer.user_id])) || [];
+      const myTokens = ((myPlayer && (game.tokens?.[myPlayer.seat] || game.tokens?.[myPlayer.user_id])) || []).slice(0,4); // 127 (8115) genau 4 Figuren
       body += playerDiceHtml(game);
       if(myTokens.length){ const cap111 = ludoCaptureSet(game);
         body += '<div class="answer-grid">' + myTokens.map((rawPos,i)=>{
@@ -6763,7 +6764,7 @@
         + (!game.is_player && game.status === 'active' ? '<p class="panel-note">👁 Zuschauer sehen alle Würfel und Punkte, spielen aber nicht mit.</p>'
           : game.is_player && !game.your_turn && game.status === 'active' ? '<p class="panel-note">⏳ Warte auf deinen Zug – die Würfel des Spielers siehst du oben in seiner Farbe.</p>'
           : game.your_turn && !rolled ? '<p class="panel-note">Erst würfeln, dann eine Kategorie wählen.</p>' : '')
-        + '<div class="kniffel-totals">' + (game.players || []).map((p,pi)=>{
+        + '<div class="kniffel-totals">' + (game.players || []).slice(0,4).map((p,pi)=>{ // 127 (8115)
             const card = sheets[p.seat] || sheets[p.user_id] || {};
             const filled = cats.filter(c=>card[c.id] !== undefined && card[c.id] !== null).length;
             const total = game.scores?.[p.seat] ?? game.scores?.[p.user_id]
@@ -7809,6 +7810,11 @@
       syncVoiceUi(); syncBackStack();
       return true;
     };
+    stopVoicePreview127 = () => { // 127 (8113) nur Pause, Vorschau bleibt sendbar
+      if(voicePreview?.audio && !voicePreview.audio.paused){
+        try{ voicePreview.audio.pause(); }catch(e){}
+        if(voicePlayBtn){ voicePlayBtn.textContent = '▶';
+          voicePlayBtn.setAttribute('aria-label','Vorschau anhören'); } } };
     const finishVoiceRec = () => { // Tracks/Timer/UI immer sauber zu
       const rec = voiceRec; voiceRec = null;
       if(rec){ clearTimeout(rec.timer); clearInterval(rec.tick);
@@ -7916,6 +7922,7 @@
       if(document.hidden) return; // 102 (5618): Mikro nie im Hintergrund starten, auch nicht per Alt-Tipp
       if(state.chatSending){ toast('Text wird gerade gesendet – einen Moment.'); return; } // 90
       if(els.chatInput.value.trim()){ toast('Text steht noch im Feld – erst ➤ senden oder löschen, dann 🎙️.'); els.chatInput.focus({preventScroll:true}); return; } // 90 Text ODER Sprache
+      stopVoicePlayback(); // 127 (8116) Aufnahme nie ueber laufender Sprachnachricht (Echo)
       if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){
         toast(window.isSecureContext === false /* 110/6472 */
           ? 'Sprachnachricht geht nur über eine sichere Verbindung (https). Text geht weiter.'

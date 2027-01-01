@@ -1,4 +1,5 @@
-/* Snapshot 126 (KI2, 8011-8020, Version 2027.01.01-122):
+/* Snapshot 127 (KI2, 8111-8120): erneut geprueft - genau 8 Spiele kein neues, nur Host+Gaeste in den 20, keine Bots im Live, Katalog unveraendert.
+   Snapshot 126 (KI2, 8011-8020, Version 2027.01.01-123):
    erneut geprueft - genau 8 Spiele kein neues, nur Host+
    Gaeste in den 20, keine Bots im Live, Mensch-Wuerfel je
    Spieler sanitisiert (live.js), Katalog unveraendert.

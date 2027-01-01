@@ -1643,7 +1643,7 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
    Hintergrund stoppt Kamera/Mikro, Herz-Flug 1,2 s = Queue.
    Kein YouTube/Gesichtsfilter/Vorlagen im Live (410 ehrlich). */
 
-/* ===== Snapshot 126 KI2 (8011-8020), Version 2027.01.01-122 =====
+/* ===== Snapshot 126 KI2 (8011-8020), Version 2027.01.01-123 =====
    Live bis 20 Host+Gaeste, 71 Geschenke nur Live, Text/Voice
    waehlbar, Spiele Host+Gaeste, Auto-Live ohne manuelles
    Aktualisieren, Mensch: ein Wuerfel je Spieler am Haus,
@@ -1651,3 +1651,11 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
    Queue-voll-Pfad in live.js), Ziel-Tanz, Scherben/Arschtritt/
    Blitz/10s. Kein YouTube/Filter/Vorlagen/Videochat-extra.
    Keine CSS-Aenderung noetig (Dauern = Queue-Schritte). */
+
+/* ===== Snapshot 127 KI2 (8111-8120), Version 2027.01.01-123 =====
+   Erneut geprueft: Live bis 20 Host+Gaeste, 71 Geschenke nur
+   Live, Text/Voice waehlbar (nie zwei Voice zeitgleich, live.js),
+   Auto-Live ohne manuelles Aktualisieren, Spiele Host+Gaeste,
+   Hintergrund stoppt Kamera/Mikro, Animationen strikt
+   nacheinander (Queue-Gates oben). Kein YouTube/Filter/
+   Vorlagen/Videochat-extra. Keine CSS-Aenderung noetig. */
