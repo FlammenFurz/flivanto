@@ -1,5 +1,6 @@
 'use strict';
-/* Snapshot 115 (6991-7000, KI10, ?v=111): Create ist ein ehrlich
+/* Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112,
+   ?v=112): Create ist ein ehrlich
    schlanker Start-Hub (Dating/Chat/Live/Spiele/Profil).
    Kein Video-Upload, kein Video-Plattform-Bereich, keine
    Filter/Vorlagen, keine Bearbeitung, kein doppeltes Menue,
@@ -44,7 +45,11 @@
       go(c.getAttribute('data-go'));
     });
   });
-  addEventListener('pageshow', function () { setLeaving(false); });
+  addEventListener('pageshow', function () {
+    if (!sessionGone) setLeaving(false); /* 116: Session-Sperre bleibt */
+    if (Date.now() - standAt > 15000) loadStand(false);
+    else if (Date.now() - liveAt > 15000) loadLive();
+  });
 
   /* Kein Upload: gezogene/eingefuegte Dateien laden nichts. */
   function noUpload(e) {
@@ -84,6 +89,53 @@
   var retryBtn = document.getElementById('retryStand');
   var datingCard = document.getElementById('datingCard');
   var loading = false, rateUntil = 0, rateStep = 0, standAt = 0;
+  var standSeq = 0, standQueued = false, standManualQueued = false;
+  var sessionGone = false, authBlocked = false, wakeTimer = null;
+  var liveAt = 0;
+  function scheduleWake() {
+    if (wakeTimer || Date.now() >= rateUntil) return;
+    wakeTimer = setTimeout(function () {
+      wakeTimer = null;
+      if (!document.hidden && navigator.onLine) {
+        loadStand(false); loadLive();
+      }
+    }, Math.min(rateUntil - Date.now() + 50, 300050));
+  }
+  function sessionTextFor(e) {
+    if (e && e.apiCode === 'age_not_eligible')
+      return 'Mit diesem Konto ist keine Anmeldung möglich (nur 18 bis 120 Jahre).';
+    if (e && e.apiCode === 'email_not_verified')
+      return 'Bitte bestätige zuerst deine E-Mail-Adresse – du wirst zur Anmeldung gebracht.';
+    if (e && e.apiCode === 'deactivated')
+      return 'Dieses Konto ist deaktiviert.';
+    return 'Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
+  }
+  function isSessionError(e) {
+    return !!(e && (e.code === 401 ||
+      ['age_not_eligible', 'email_not_verified', 'deactivated']
+        .indexOf(e.apiCode) >= 0));
+  }
+  function isBannedError(e) {
+    return !!(e && ['account_banned', 'suspended', 'permanent_ban']
+      .indexOf(e.apiCode) >= 0);
+  }
+  function handleSession(e) {
+    if (sessionGone) return;
+    sessionGone = true; standSeq++; liveSeq++;
+    hideDating(); clearLive('');
+    if (statusEl) statusEl.textContent = sessionTextFor(e);
+    setRetry(true); setLeaving(true);
+    if (parent !== window)
+      parent.postMessage('flivanto:session-expired', location.origin);
+    else location.href = '../index.html';
+  }
+  function handleBanned() {
+    authBlocked = true;
+    hideDating(); clearLive('');
+    if (statusEl) statusEl.textContent =
+      'Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
+    setRetry(true);
+  }
   function noteRate(r) {
     if (r.status === 429) {
       var ra = r.headers && r.headers.get
@@ -92,6 +144,7 @@
       if (!ms) ms = Math.min(60000, 5000 * Math.pow(2, rateStep));
       rateUntil = Date.now() + Math.min(Math.max(ms, 1000), 300000);
       rateStep = Math.min(rateStep + 1, 4);
+      scheduleWake();
     } else if (r.ok) rateStep = 0;
   }
   function setRetry(hidden) {
@@ -103,6 +156,8 @@
     retryBtn.hidden = hidden;
   }
   function hideDating() {
+    var dm = document.getElementById('datingMeta');
+    if (dm) dm.textContent = '';
     if (!datingCard) return;
     if (document.activeElement === datingCard) {
       var g = document.querySelector('[data-go="games"]');
@@ -111,16 +166,22 @@
     datingCard.hidden = true;
   }
   function loadStand(manual) {
-    if (loading) return;
+    if (sessionGone) return;
+    if (loading) { /* 116: Wunsch nicht verlieren (wie Feed) */
+      standQueued = true;
+      if (manual) standManualQueued = true;
+      return;
+    }
     if (Date.now() < rateUntil) {
       var sec = Math.ceil((rateUntil - Date.now()) / 1000);
       if (statusEl) statusEl.textContent =
         'Zu viele Anfragen – echter Stand lädt in ' + sec +
         ' Sek. wieder. Alle Bereiche bleiben nutzbar.';
-      setRetry(false);
+      setRetry(false); scheduleWake();
       return;
     }
     if (!navigator.onLine) {
+      standAt = Date.now();
       hideDating(); clearLive('Live-Stand offline nicht ladbar');
       if (statusEl) statusEl.textContent =
         'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.';
@@ -128,6 +189,7 @@
       return;
     }
     loading = true; standAt = Date.now();
+    var seq = ++standSeq;
     if (retryBtn) retryBtn.disabled = true;
     if (statusEl) {
       statusEl.setAttribute('aria-busy', 'true');
@@ -153,12 +215,20 @@
           return d;
         });
     }).then(function (d) {
+      if (seq !== standSeq) return; /* 116: alter Stand verworfen */
+      authBlocked = false;
       var p = d.profile;
       if (!p || typeof p !== 'object' || Array.isArray(p)) {
         throw new Error('Profil-Antwort unvollständig');
       }
       if (p.dating_profile_created === true) {
         if (datingCard) datingCard.hidden = false;
+        var dm = document.getElementById('datingMeta');
+        if (dm) dm.textContent = p.dating_suspended === true
+          ? 'Dating ist für dein Konto gesperrt'
+          : p.dating_visible === true
+            ? 'Dein Dating-Profil ist sichtbar geschaltet'
+            : 'Dein Dating-Profil ist gerade nicht sichtbar';
         if (statusEl) statusEl.textContent =
           'Echter Stand geladen – tippe auf einen Bereich.';
       } else {
@@ -168,19 +238,30 @@
       }
       setRetry(true);
     }).catch(function (e) {
+      if (seq !== standSeq) return;
+      if (isSessionError(e)) { handleSession(e); return; }
+      if (isBannedError(e)) { handleBanned(); return; }
       hideDating();
+      if (e && e.code === 429) {
+        var sec = Math.max(1, Math.ceil((rateUntil - Date.now()) / 1000));
+        if (statusEl) statusEl.textContent =
+          'Zu viele Anfragen – echter Stand lädt in ' + sec +
+          ' Sek. wieder. Alle Bereiche bleiben nutzbar.';
+        setRetry(false); scheduleWake(); return;
+      }
       if (statusEl) statusEl.textContent =
-        (e && (e.code === 401 ||
-          ['age_not_eligible', 'email_not_verified', 'deactivated']
-            .indexOf(e.apiCode) >= 0))
-          ? 'Anmeldung abgelaufen – bitte neu anmelden. Alle Bereiche bleiben antippbar.'
-          : 'Echter Stand gerade nicht ladbar – Dating bleibt versteckt, bis er da ist. Alle anderen Bereiche bleiben nutzbar.';
+        'Echter Stand gerade nicht ladbar – Dating bleibt versteckt, bis er da ist. Alle anderen Bereiche bleiben nutzbar.';
       setRetry(false);
     }).finally(function () {
       if (timer) clearTimeout(timer);
       loading = false;
       if (retryBtn) retryBtn.disabled = false;
       if (statusEl) statusEl.removeAttribute('aria-busy');
+      if (standQueued) {
+        var m = standManualQueued;
+        standQueued = false; standManualQueued = false;
+        loadStand(m);
+      }
     });
   }
 
@@ -200,14 +281,26 @@
     return s.trimEnd();
   }
   function clearLive(text) {
-    if (liveBadge) { liveBadge.hidden = true; liveBadge.textContent = ''; }
+    var lc = document.getElementById('liveCard');
+    if (lc) lc.setAttribute('aria-label',
+      'Live öffnen: live gehen oder echte Lives ansehen');
+    if (liveBadge) {
+      liveBadge.hidden = true; liveBadge.textContent = '';
+      liveBadge.classList.remove('neutral');
+    }
     if (liveBtn) liveBtn.textContent = 'Jetzt live gehen \u2192';
     if (liveMeta) liveMeta.textContent = text || '';
   }
   function renderLive(d) {
     if (!d || !Array.isArray(d.live)) throw new Error('Live-Antwort unvollstaendig');
     var n = d.live.length;
-    var mine = !!(d.current_live && typeof d.current_live === 'object');
+    var mine = !!(d.current_live &&
+      typeof d.current_live === 'object' &&
+      !Array.isArray(d.current_live));
+    var lc = document.getElementById('liveCard');
+    if (lc) lc.setAttribute('aria-label', mine
+      ? 'Live öffnen: zurück in dein Live'
+      : 'Live öffnen: live gehen oder echte Lives ansehen');
     if (liveBtn) liveBtn.textContent =
       mine ? 'Zur\u00fcck ins Live \u2192' : 'Jetzt live gehen \u2192';
     if (liveBadge) {
@@ -230,8 +323,9 @@
   }
   function loadLive() {
     if (liveLoading || document.hidden || !navigator.onLine ||
-        Date.now() < rateUntil) return;
-    liveLoading = true;
+        sessionGone || authBlocked) return;
+    if (Date.now() < rateUntil) { scheduleWake(); return; }
+    liveLoading = true; liveAt = Date.now();
     var seq = ++liveSeq;
     var ctrl = ('AbortController' in window) ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
@@ -243,13 +337,21 @@
       noteRate(r);
       return r.json().catch(function () { return {}; })
         .then(function (d) {
-          if (!r.ok || !d || d.ok === false) throw new Error('Live nicht ladbar');
+          if (!r.ok || !d || d.ok === false) {
+            var e = new Error('Live nicht ladbar');
+            e.code = r.status;
+            e.apiCode = d && typeof d.code === 'string' ? d.code : '';
+            throw e;
+          }
           return d;
         });
     }).then(function (d) {
       if (seq === liveSeq) renderLive(d);
-    }).catch(function () {
-      if (seq === liveSeq) clearLive('Live-Stand gerade nicht ladbar');
+    }).catch(function (e) {
+      if (seq !== liveSeq) return;
+      if (isSessionError(e)) { handleSession(e); return; }
+      if (isBannedError(e)) { handleBanned(); return; }
+      clearLive('Live-Stand gerade nicht ladbar');
     }).finally(function () {
       if (timer) clearTimeout(timer);
       liveLoading = false;
@@ -258,12 +360,17 @@
   setInterval(loadLive, 20000);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) {
-      loadLive();
       if (Date.now() - standAt > 15000) loadStand(false);
+      else if (Date.now() - liveAt > 15000) loadLive();
     }
   });
   addEventListener('offline', function () {
-    liveSeq++; clearLive('Live-Stand offline nicht ladbar'); loadStand(false);
+    liveSeq++; standSeq++; liveAt = 0;
+    clearLive('Live-Stand offline nicht ladbar'); hideDating();
+    if (statusEl && !sessionGone) statusEl.textContent =
+      'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.';
+    if (!sessionGone) setRetry(false);
+    loadStand(false);
   });
   if (retryBtn) retryBtn.addEventListener('click', function () {
     loadStand(true);
