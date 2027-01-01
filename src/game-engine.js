@@ -1,3 +1,17 @@
+// Snapshot 110 (KI4, Aufgaben 6431-6440): Wuerfel-Animation
+// frisst die Ziehzeit nicht mehr - wer spaet im 10-s-Fenster
+// wuerfelte, hatte nach der 980-ms-Animation remaining_ms=0
+// und das System zog (bei Pflichtwurf: Blitz), bevor er die
+// Figur waehlen konnte. Jetzt verschiebt ein eigener/Bot-Wurf
+// (nicht System-Timeout-Wurf) das Fenster um die Animations-
+// dauer: nutzbar bleibt 10 s minus Zeit vor dem Wurf, der
+// Countdown laeuft erst nach Animationsende weiter (auch bei
+// Haus-Versuchen). Normal-Bot verpasst den Pflichtwurf nicht
+// mehr (konstruiert 9/200: Ziel-Bonus schlug Wurf-Bonus);
+// leicht bleibt dokumentiert fehlbar (Blitz wie jeder).
+// Genau 8 Spiele, Safe 5/15/25/35 + Start 0/10/20/30,
+// Werfen-Pflicht/Blitz, Ziel-Tanz dauerhaft, Bots erkennbar.
+//
 // Snapshot 109 (KI4, Aufgaben 6331-6340): dancing_tokens & Co.
 // stehen jetzt dauerhaft im gespeicherten State (ludoSyncGoalDance
 // bei Normalize/Zug/Blitz-Strafe/Spielstart, immer frisch aus den
@@ -1501,6 +1515,20 @@ function ludoNormalizeAnimation(st, isLobby, now = Date.now()) {
     st.animation_id = `ludo-anim-${st.animation_seq}-${st.animation_kind}`;
   }
 }
+// Snapshot 110: Eigener/Bot-Wurf - die Wuerfel-Animation (980 ms)
+// ist keine Denkzeit. Fenster um ihre Dauer verschieben, damit
+// nach Animationsende noch die Restzeit von vor dem Wurf bleibt
+// (max. 10 s nutzbar je Zug). System-Timeout-Wurf verschiebt nie:
+// seine Deadline bleibt abgelaufen, das System zieht danach selbst
+// zu Ende (Pflichtwurf inklusive, keine Blitz-Strafe dafuer).
+function ludoShiftDeadlineForRollAnimation(st, seat) {
+  if (!Number.isSafeInteger(st.turn_started_at)
+    || !Number.isSafeInteger(st.turn_deadline_at)
+    || st.turn_deadline_seat !== seat
+    || !Number.isSafeInteger(st.animation_duration_ms)) return;
+  st.turn_started_at += st.animation_duration_ms;
+  st.turn_deadline_at += st.animation_duration_ms;
+}
 function ludoSetTurnDeadline(st, now = Date.now(), startAt = null) {
   const seat = st.players?.[st.turn]?.seat ?? null;
   // Snapshot 107: Neues 10-s-Fenster startet nie waehrend einer
@@ -1557,6 +1585,16 @@ function ludoNormalizeDeadline(st, isLobby, now = Date.now()) {
     return;
   }
   if (sameSeat && started !== null && deadline === started + LUDO_TURN_MS
+    && ludoAnimationPending(st, now)
+    && st.animation_kind === 'roll'
+    && st.animation_starts_turn !== true
+    && started <= st.animation_until
+    && deadline > st.animation_until) {
+    // Snapshot 110: Fenster wurde beim Wurf um die Wuerfel-
+    // Animation verschoben (started darf bis Animationsende in
+    // der Zukunft liegen) - nicht auf now kappen, sonst frisst
+    // die Animation die Ziehzeit doch wieder.
+  } else if (sameSeat && started !== null && deadline === started + LUDO_TURN_MS
     && started <= now + 1000) {
     // Kleine Uhr-Skew (<=1 s Zukunft) kappen, sonst Fenster lassen.
     st.turn_started_at = Math.min(started, now);
@@ -6093,11 +6131,12 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       capture_tokens: captureMoves.map((m) => m.token),
       capture_moves: captureMoves };
     if (st.movable.length) {
-      // Snapshot 107: Erst Wuerfel-Animation fertig, dann ziehen
-      // (Deadline laeuft im selben 10-s-Fenster weiter).
+      // Snapshot 107: Erst Wuerfel-Animation fertig, dann ziehen.
+      // Snapshot 110: Animation zaehlt nicht gegen die 10 s (s. oben).
       ludoSetAnimation(st, { kind: 'roll', seat: me.seat,
         nextSeat: me.seat, startsTurn: false,
         durationMs: ludoAnimationDuration('roll') });
+      if (!opts.system) ludoShiftDeadlineForRollAnimation(st, me.seat); // 110
       st.phase = 'move';
       st.message = captureMoves.length
         ? `🎲 ${st.dice} – ⚠️ Pflichtwurf! ${playerName(me)} muss werfen, sonst trifft der Blitz die eigene Figur`
@@ -6126,11 +6165,12 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       st.message = `🎲 6 – keine Figur kann ziehen, ${playerName(me)} würfelt nochmal`;
     } else if (noTrack && st.roll_tries < 2) {
       st.roll_tries++;
-      // Haus-Versuch: gleiches Fenster, naechster Wurf erst nach
-      // der Wuerfel-Animation.
+      // Haus-Versuch: gleiches Fenster (110: Animation zaehlt
+      // nicht dagegen), naechster Wurf erst nach der Animation.
       ludoSetAnimation(st, { kind: 'roll', seat: me.seat,
         nextSeat: me.seat, startsTurn: false,
         durationMs: ludoAnimationDuration('roll') });
+      if (!opts.system) ludoShiftDeadlineForRollAnimation(st, me.seat); // 110
       st.message = `🎲 ${st.dice} – keine 6, Versuch ${st.roll_tries + 1} von 3 für ${playerName(me)}`;
     } else {
       st.message = `🎲 ${st.dice} – keine Figur kann ziehen, nächster Spieler`;
@@ -7380,6 +7420,15 @@ export function botMove(st, seat, strength = 'normal') {
 function ludoChooseToken(st, idx, movable, strength = 'normal') {
   if (!movable.length) return null;
   if (strength === 'leicht') return movable[gameRandom(movable.length)];
+  // Snapshot 110: Normal-Bot haelt die Werfen-Pflicht immer -
+  // vorher konnte ein Ziel-/Safe-Bonus den Wurf-Bonus schlagen
+  // (konstruiert 9/200) und der Bot blitzte sich selbst ins
+  // Haus. Nur unter Wurf-Figuren waehlen, wenn eine dabei ist
+  // (Timeout-Nichtwurf-Liste enthaelt keine: dann unveraendert).
+  const captureTokens110 = new Set(
+    ludoCaptureMoves(st, idx, st.dice).map((m) => m.token));
+  const mustThrow110 = movable.filter((t) => captureTokens110.has(t));
+  if (mustThrow110.length) movable = mustThrow110;
   const me = st.players[idx];
   const tokens = st.tokens[me.seat];
   // Snapshot 88 (KI4): Gegangene ziehen nie wieder - ihre Figuren

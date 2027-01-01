@@ -1,3 +1,14 @@
+// Snapshot 110 / KI5 (6446): 'Interner Fehler' auch bei 502/
+// 503/504/200-ok:false/4xx nie raus (finalize ersetzt ehrlich
+// 503 bzw. Text bei 4xx), nicht nur 500. Rest wie 109.
+// Snapshot 110 / KI8 (6471-6480): Scrubber Distanz-Text mit
+// ca.-Praefix/nearby-/away-/range-Text/km-/meters-Felder,
+// Wohn-/Heimat-/Aufenthaltsort-Text + Grid-Ref-Felder raus,
+// DMS-Paar mit Sekunden vollstaendig (Reihenfolge), ip_hash
+// bleibt (nur rohe IP raus), Standort-Routen track/geojson/
+// geofence/coord/latlng/geocode/home-address ehrlich 410,
+// Text-Senden ausserhalb Live/Spiele ehrlich voice_only auch
+// ohne DB (Alt-Verlauf-Lesen bleibt). Voice/Standort wie 109.
 // Snapshot 109 / KI8 (6371-6380), Version 2027.01.01-105:
 // Logout-all nie blockiert (fehlte in FW_EXEMPT), Plus-Aliase
 // (chat+rooms/dating+location/me+moderation+appeal) echt statt
@@ -167,7 +178,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-105'; // 109/6376, wie firewall.js
+export const FLIVANTO_VERSION = '2027.01.01-106'; // 109/6376, wie firewall.js
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -662,7 +673,7 @@ export function scrubCoordinates(value,depth=0){
     const locKey=lk==='location'||lk.endsWith('_location')
       ||(lk.startsWith('location_')&&lk!=='location_updated_at') // 108 Zeitstempel bleibt
       ||lk==='place'||lk.startsWith('place_') // 108/6272 location_name/place_name
-      ||['venue','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text'].includes(lk) // 108/6272 Stadt nur Dating-Swipe (city bleibt)
+      ||['venue','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text','wohnort','heimatort','aufenthaltsort','lokation','ortung','grid_reference','os_grid_ref','utm_zone'].includes(lk) // 108/6272, 110/6474 Wohnort-Text/Grid-Ref raus (city bleibt Swipe)
        ||lk==='location_data'||lk==='location_info'
        ||['w3w','plus_code','pluscode','open_location_code','olc',
           'geohash','what3words','what_3_words','three_words',
@@ -684,9 +695,11 @@ export function scrubCoordinates(value,depth=0){
        // 109/6374: Distanz als Text/Label/Wert + Distanz/Luftlinie
        // (distance_text '2,3 km' ging roh durch); Bucket-Label mit
        // 'unter 5 km'/'5-10 km' bleibt (kein exakter Zahlenwert).
-       ||(/^(distance|entfernung|distanz|luftlinie|proximity|nearby[-_]?distance)([-_](text|label|display|formatted|value|km|m|meters?|metres?))?$/.test(lk)
+       ||(/^(distance|entfernung|distanz|luftlinie|proximity|nearby|away|range)([-_](text|label|display|formatted|value|km|m|meters?|metres?|distance))?$/.test(lk)
          &&(typeof v==='number'
-           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m|metern?|kilometern?)?$/i.test(v.trim())))))
+           ||(typeof v==='string'&&/^(ca\.|circa|approx\.?|about|ungefähr|~)?\s*-?\d+([.,]\d+)?\s*(km|m|metern?|kilometern?|miles?)?(\s+(entfernt|away|von dir|von hier))?$/i.test(v.trim())))) // 110/6474 ca.-Text/nearby/away/range exakt raus, Bucket bleibt
+       ||(['km','meters','metres','meter','miles','mile','yards'].includes(lk)
+         &&(typeof v==='number'||(typeof v==='string'&&/^-?\d+([.,]\d+)?$/.test(v.trim())))))
        &&typeof v!=='boolean'&&v!==null; // Bucket-Label ('unter 5 km')/max_distance_km bleiben
      // 102/5674: Strasse/Anschrift/Wohnadresse nie raus;
      // position/home nur als Adresse/Koordinaten raus
@@ -716,7 +729,7 @@ export function scrubCoordinates(value,depth=0){
        'remote_address','cf_connecting_ip','x_forwarded_for',
        'forwarded_for','user_ip','login_ip','last_ip',
        'ipaddress','ipaddr','ipv4','ipv6','remote_ip'].includes(lk) // 109/6372
-       ||lk.split('_').includes('ip')) // 109 remoteIp/userIpAddress/last_login_ip
+       ||(lk.split('_').includes('ip')&&lk!=='ip_hash'&&lk!=='iphash')) // 109, 110/6474 nur Hash darf bleiben (Firewall-Status)
        &&typeof v!=='boolean'&&v!==null;
      if(!coordKey&&!locVal&&!keyIsPair&&!ipKey&&!distKey){
       // 109/6374: Koordinaten/IP auch im Schluessel ('pos 52.52,13.40').
@@ -753,8 +766,8 @@ export function scrubCoordinates(value,depth=0){
    .replace(COORD_PLUS,'[Standort entfernt]')
    .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[,;]?\s*\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g,'[Standort entfernt]') // 107 DMS-Paar ohne Richtung
    .replace(/-?\d[.,]\d{2,}e[+-]?\d+\s*[,;]\s*-?\d[.,]\d{2,}e[+-]?\d+/gi,'[Standort entfernt]') // 107 wissenschaftlich
+   .replace(COORD_DMS,'[Standort entfernt]') // 110/6474 vor Praefix: Paar mit Sekunden sonst halb geleakt
    .replace(/\b[NSEW]\s*\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/gi,'[Standort entfernt]') // 109 DMS-Praefix N 52° 31′
-   .replace(COORD_DMS,'[Standort entfernt]')
    .replace(/-?\d{1,3}[.,]\d{2,}\s*°\s*[,; ]\s*-?\d{1,3}[.,]\d{2,}\s*°/g,'[Standort entfernt]') // 104/5873 Grad-Paar
    .replace(COORD_DEGREE,'[Standort entfernt]')
    .replace(COORD_LABELED,'[Standort entfernt]')
@@ -771,7 +784,7 @@ export function scrubCoordinates(value,depth=0){
    .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
      /[a-fA-F]/.test(m)?'[IP entfernt]':m);} // Uhrzeit 12:30:45 bleibt
  return value;}
-const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range_km|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
+const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
  if(!response.body)return response;
@@ -813,11 +826,36 @@ export async function handleRequest(request,env){
    // 109/6378: JEDER 500 ehrlich 503 statt 'Interner Fehler' -
    // auch fremde Codes/Texte (server_error, Text-500), nicht nur
    // internal_error (107). Set-Cookie bleibt erhalten.
-   if(response.status===500){
-     const honest=errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');
+   // 110/6446: Interner Fehler in jeder Schreibweise/Status
+   // (502/503/504/200-ok:false/4xx/Text) nie an Nutzer.
+   const internalText=async()=>{
+     try{const cl=Number(response.headers.get('content-length')||0);
+       if(cl>262144)return false; // Voice/Base64 nie anfassen
+       const t=await response.clone().text();
+       if(t.length>262144)return false;
+       let probe=t;
+       try{const d=JSON.parse(t);
+         if(d&&typeof d==='object'){
+           if(d.ok===true)return false; // Nutzertext ist kein Fehler
+           probe=[d.error,d.message,d.code].filter(x=>typeof x==='string').join(' ');
+           if(!probe)return false;}}catch(e){
+         if(response.status<400)return false;} // Text-Fehler nur ab 400
+       const norm=probe.normalize('NFKC')
+         .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'')
+         .replace(/[\u0435\u0454\u03b5]/g,'e').replace(/[\u0456\u0458\u03b9]/g,'i')
+         .replace(/[\u043e\u03bf]/g,'o').replace(/[\u0440\u03c1]/g,'p');
+       return /internerfehler|internal(server)?error/i
+         .test(norm.replace(/[^a-z]/gi,''));
+     }catch(e){return false}};
+   if(response.status===500||await internalText()){
+     // 4xx bleibt 4xx (ehrlicher Status), nur Text ersetzt;
+     // 5xx/200-ok:false ehrlich 503. Set-Cookie bleibt.
+     const status=(response.status>=400&&response.status<500)
+       ?response.status:503;
+     const honest=errJson(status,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');
      const cookie=response.headers.get('set-cookie');
      if(cookie){const h=new Headers(honest.headers);h.set('set-cookie',cookie);
-       return new Response(honest.body,{status:503,headers:h});}
+       return new Response(honest.body,{status,headers:h});}
      return honest;}
    const headers=new Headers(response.headers);
    if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
@@ -1040,11 +1078,20 @@ export async function handleRequest(request,env){
   // Suche/Link/Merken (youtube/search|check|saved) bleibt echt;
   // ohne YOUTUBE_API_KEY meldet moderation.js ehrlich
   // youtube_key_missing (Moderation der Suche laeuft davor).
-  if(guardPath.startsWith('youtube/')
-     &&guardPath.split('/').slice(1).some(seg=>
-       ['templates','template','vorlagen','vorlage','filters','filter',
-        'effects','effect','effekte','effekt','stickers','sticker'].includes(seg)))
-    return errJson(410,'youtube_templates_removed','Vorlagen, Filter und Effekte gibt es im YouTube-Bereich nicht. Suche, Link einfügen und Merken geht dort.');
+  // 110/6493+6496: Varianten ehrlich statt generisch 404 -
+  // face-filters/gesichtsfilter/beauty-filter/templates.json/
+  // vorlagen-foo/effekt2 fielen durch die exakte Liste (109) in
+  // moderation.js-404, youtube/upload ebenso statt 503. Segment
+  // normalisieren (Endung/Ziffern/Trennzeichen weg), echte Routen
+  // search|check|saved enthalten keines der Woerter.
+  if(guardPath.startsWith('youtube/')){
+    const ytSegs110=guardPath.split('/').slice(1)
+      .map(seg=>seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,''));
+    if(ytSegs110.some(seg=>/(upload|hochladen)/.test(seg))) // 110: auch video-upload
+      return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
+    if(ytSegs110.some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang|übergang)/.test(seg)))
+      return errJson(410,'youtube_templates_removed','Vorlagen, Filter und Effekte gibt es im YouTube-Bereich nicht. Suche, Link einfügen und Merken geht dort.');
+  }
   // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
   // ist allgemein verboten - auch me/profile/location,
   // users/<id>/location, live/location, location/delete.
@@ -1055,11 +1102,11 @@ export async function handleRequest(request,env){
   // Legacy-404. Nur dating/location (grob) + Swipe bleibt.
   const locPath=guardPath; // 102/5673 auch %6cocation/doppelt kodiert
   const locSegs=locPath.split('/').filter(Boolean);
-  const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|geolocation|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation)([-.;].*)?$/; // 102/5673 DE-/Kurz-Varianten
+  const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|coord|latlng|geolocation|geojson|geofence|geocode|geocoding|track|tracking|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation)([-.;].*)?$/; // 102/5673, 110/6473 track/geojson/geofence/coord/latlng/geocode
   // 108/6271: whereami/locateme/findme standen im Kommentar
   // hinter // und waren nie aktiv (503 statt ehrlich 410).
   const isLocSeg=seg=>LOC_SEG.test(seg)
-    ||/[-+](location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse)$/.test(seg) // 107 +location
+    ||/[-+](location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse|address|anschrift)$/.test(seg) // 107 +location, 110 home-address
     ||['whereami','locateme','findme','standortlive','livelocation','livestandort','gpslive','livegps'].includes(seg.replace(/-/g,''))
     ||/^(location|locations|standort|geo|gps|position|coords|ortung)\d+$/.test(seg); // 108 location2/geo2
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
@@ -1075,6 +1122,14 @@ export async function handleRequest(request,env){
     &&locSegs[0]!=='dating'&&locSegs.some(isLocSeg);
   if(isDatingLocationVariant||isGeneralLocation)
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
+  // 110/6471: Text-Senden ausserhalb Live/Spiele ehrlich
+  // voice_only, auch ohne DB/kodiert (war generisch 503).
+  // Alt-Verlauf lesen (GET messages/comments) bleibt, Live-/
+  // Spiele-Text (Wahl) bleibt, Support/Report-Text bleibt.
+  if(['POST','PUT','PATCH','DELETE'].includes(method)
+     &&(['messages','messages/text','dating/messages','comments','comments/text'].includes(guardPath)
+        ||/^chat-rooms\/(\d+|friend-voice|match-voice)\/(messages|text)(\/|$)/.test(guardPath)))
+    return errJson(400,'voice_only','Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
   if(!env.DB&&guardPath!=='health') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.

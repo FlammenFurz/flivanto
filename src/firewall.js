@@ -1,3 +1,8 @@
+// Flivanto eigene Firewall (Snapshot 110, KI8, 6471-6480):
+// XSS marquee/onstart, SQLi Subselect/EXTRACTVALUE, jar:-Schema,
+// Backtick-Command, SSRF auch photo/image/avatar-Felder
+// (data:image bleibt), Origin-Grossschreibung kein CSRF-Fehl-
+// alarm, Sec-Fetch-Site same-site bei Mutation = CSRF.
 // Flivanto eigene Firewall (Snapshot 109, KI8, Aufgaben 6371-6380,
 // Version 2027.01.01-105). 109: SSRF auch Objekt in URL-Feld +
 // host/domain/download/import-Keys + links[0]/url0, XSS on*-
@@ -83,8 +88,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '109.1'; // 109 s. Kopf
-export const FLIVANTO_VERSION = '2027.01.01-105'; // 109/6376
+export const FIREWALL_VERSION = '110.1'; // 110/6465: unveraendert stark, Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-106'; // 109/6376
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -140,9 +145,9 @@ const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|w
 // Apostrophe ("geht's"), Mathe ("1=1"), Code-Woerter einzeln
 // ("select" allein) oder Voice-Metadaten loesen nichts aus.
 const PATTERNS = [
-  ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html|animate|set|handler)[\s/>]/i], // 108/6276 animate/set
+  ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html|animate|set|handler|marquee|isindex|keygen)[\s/>]/i], // 108/6276, 110/6476 marquee/isindex/keygen
   ['xss', /<\s*img[^>]+on\w+\s*=/i],
-  ['xss', /\bon(error|load|click|dblclick|mouseover|mouseenter|mouseleave|mousedown|mouseup|focus|focusin|focusout|blur|toggle|animationstart|animationend|transitionend|pointerover|pointerenter|pointerdown|keydown|keyup|keypress|input|change|submit|contextmenu|wheel|scroll|resize|dragstart|drop|play|canplay|loadeddata|begin|end)\s*=\s*["'`\w(]/i], // 106/108, 109/6371 Handler-Liste vollstaendig
+  ['xss', /\bon(error|load|click|dblclick|mouseover|mouseenter|mouseleave|mousedown|mouseup|focus|focusin|focusout|blur|toggle|start|begin|animationstart|animationend|transitionend|pointerover|pointerenter|pointerdown|keydown|keyup|keypress|input|change|submit|contextmenu|wheel|scroll|resize|dragstart|drop|play|canplay|loadeddata|begin|end)\s*=\s*["'`\w(]/i], // 106/108, 109/6371 Handler-Liste vollstaendig
   ['xss', /\b(srcdoc|xlink:href)\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html|<)/i], // 109/6371
   ['xss', /\bformaction\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html)\s*:/i], // 106
   ['xss', /(javascript|vbscript|data\s*:\s*text\/html)\s*:/i],
@@ -154,6 +159,8 @@ const PATTERNS = [
   ['sqli', /['"]\s*(or|and)\s+['"][a-z0-9_]+['"]\s*=\s*['"][a-z0-9_]+['"]?/i], // 106 'or'a'='a
   ['sqli', /\b(or|and)\s+1\s*=\s*1\s*(--|#|\/\*)/i],
   ['sqli', /\b(information_schema|pg_catalog|xp_cmdshell|load_file\s*\(|into\s+(out|dump)file)\b/i],
+  ['sqli', /['"]\s*(and|or)\s+\(?\s*select\b/i], // 110/6476 Subselect
+  ['sqli', /\b(extractvalue|updatexml|xmltype)\s*\(/i], // 110/6476
   ['sqli', /\b(sleep|benchmark|pg_sleep|waitfor\s+delay)\s*\(/i],
   ['sqli', /['"]\s*;\s*--/],
   ['sqli', /['"]\s*--(\s|$)/], // 109/6371 admin'--
@@ -163,7 +170,9 @@ const PATTERNS = [
   ['traversal', /(\/etc\/(passwd|shadow)|\/proc\/self|boot\.ini|win\.ini)\b/i],
   ['xxe', /<!\s*(doctype|entity)\b/i],
   ['command_injection', /(;\s*|\|\s*|&&\s*|\$\()\s*(rm\s+-rf|cat\s+\/etc|wget\s+https?:|curl\s+https?:|nc\s+-|bash\s+-|sh\s+-c|powershell\b)/i],
+  ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm)\b/i], // 110/6476 Backtick
   ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|jar|netdoc):\/\//i],
+  ['ssrf', /\b(jar|netdoc):(https?|file):/i], // 110/6476 jar:http: ohne //
   ['ssrf', /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/i],
 ];
 
@@ -177,7 +186,7 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss)($|_)/i; // 109/6371 host/domain/download/import/rss dazu
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover)($|_)/i; // 109/6371, 110/6476 Bild-Felder
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
 const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
@@ -191,6 +200,7 @@ const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k));
 function inspectUrlValue(cur) {
   const c = inspectText(cur); if (c) return c;
   const v = cur.trim();
+  if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(v)) return null; // 110/6476 Bild-Data-URL kein SSRF
   let candidate = null;
   if (/^(\/\/|\/\\|\\\\\\)/.test(v)) candidate = 'https:' + v.replace(/\\/g, '/');
   else if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:]+\])([:\/?#]|$)/i.test(v))
@@ -981,7 +991,10 @@ export async function firewallGuard(request, env, opts = {}) {
   // profile/avatar/<name> ist kein Scanner. Traversal immer.
   const effective = isApi && segments[0] === 'api' ? segments.slice(1) : segments;
   const firstSeg = (effective[0] || '').replace(/\.+$/, '').replace(/[_+]/g, '-'); // 109 wp_admin/wp+admin
-  if (!structuralExempt && (segments.some((s) => s === '..')
+  // 110/6465: Scanner/Traversal auch mit Haupt-Admin-Session
+  // blockiert (403 ohne Strike/Bann, block() kennt earlyMain) -
+  // structuralExempt liess Angriffsmuster in Pfad/Query durch.
+  if (!neverBlock && (segments.some((s) => s === '..')
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
         && (SCANNER_SEGMENTS.has(firstSeg)
         || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento)/.test(firstSeg) // 109 Scanner-Praefixe
@@ -999,7 +1012,7 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!structuralExempt && segments.some((s) => !/^[\p{L}\p{N}._~+-]+$/u.test(s))) {
     return block(400, 'bad_path', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
-  const pathCategory = structuralExempt ? null : inspectText(decodedPath);
+  const pathCategory = neverBlock ? null : inspectText(decodedPath); // 110/6465 Muster auch Haupt-Admin
   if (pathCategory) {
     return block(403, pathCategory, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
@@ -1010,7 +1023,7 @@ export async function firewallGuard(request, env, opts = {}) {
       || params.some(([, v]) => v.length > MAX_QUERY_VALUE))) {
     return block(414, 'query_too_large', 'url_too_long', 'Anfrage zu groß.');
   }
-  for (const [k, v] of structuralExempt ? [] : params) {
+  for (const [k, v] of neverBlock ? [] : params) { // 110/6465 Query-Muster auch Haupt-Admin/Login, Token bleibt frei
     const c = inspectText(k) || (k.toLowerCase() === 'token' ? null : inspectText(v));
     if (c) return block(403, c, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     if (isUrlKey(k) && v) { // 107/6173 CamelCase + protokoll-relativ wie Body
@@ -1128,7 +1141,8 @@ export async function firewallGuard(request, env, opts = {}) {
   // allein reichte nicht, wenn app.js den Guard direkt ruft).
   // Login-Behauptung bleibt CSRF-pflichtig (unauthentifiziert).
   if (mutation && !appleCallback && !neverBlock && !mainAdmin) {
-    if (request.headers.get('sec-fetch-site') === 'cross-site') {
+    const secFetchSite = request.headers.get('sec-fetch-site');
+    if (secFetchSite === 'cross-site' || secFetchSite === 'same-site') { // 110/6476 App ist same-origin, Subdomain-Mutation = CSRF
       return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
     const allowed = new Set([url.origin]);
@@ -1141,7 +1155,9 @@ export async function firewallGuard(request, env, opts = {}) {
       }
     } catch { /* keine APP_ORIGIN gesetzt */ }
     const origin = request.headers.get('origin');
-    if (origin && !allowed.has(origin.replace(/\/+$/, ''))) {
+    let originNorm = origin ? origin.replace(/\/+$/, '') : origin;
+    try { if (origin) originNorm = new URL(origin).origin; } catch { /* kaputt = nicht erlaubt */ }
+    if (origin && !allowed.has(originNorm)) { // 110/6476 Host-Grossschreibung ist dieselbe Origin
       return block(403, 'csrf_origin', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
     if (!origin) {

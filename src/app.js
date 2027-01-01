@@ -1101,7 +1101,7 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     // 103: Test-Bots sind oeffentlich als Bot erkennbar.
     is_test_bot: strictFlag(u.is_test_bot),
     // Snapshot 68 (KI8, 2276): Stadt aus Altbestand nicht roh.
-    city: (self || (visible && showCity)) ? safeCity(u.city) : null,
+    city: self ? safeCity(u.city) : null, /* 110/6444 Stadt fremd nur Dating-Swipe, nie Profil/Suche/Feed */
     show_city: showCity, show_distance: showDistance,
     created_at: u.created_at,
   };
@@ -1124,7 +1124,9 @@ function publicUser(u, { self = false, canSee = null } = {}) {
       can_admin_global: rank >= ROLES.admin && modeOn,
       can_send_chat_room_voice: true,
       admin_can_send_without_joining: isMainAdmin(u) && modeOn,
-      admin_mode: isMainAdmin(u) ? modeOn : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
+      // 110/6456: admin_mode nur Haupt-Admin (DB) - kein
+      // false-Feld an alle, das wie ein Schalter-Stand aussieht.
+      ...(isMainAdmin(u) ? { admin_mode: modeOn } : {}),
       role, // Snapshot 42: eigener Rang nur fuer das eigene Konto
       // 93/4766: Premium nur Extra, Basis gratis, Echtgeld ehrlich aus.
       premium_extras_only: true, premium_required_for_basic: false,
@@ -1405,7 +1407,7 @@ const MAIN_SQL = (alias) => `(${MAIN_NAME_SQL(`${alias}.username`)}='mrflammenfu
 
 // ---------- auth ----------
 async function register(env, req, body) {
-  if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.', { reason: 'human_required', retryable: false, account_created: false }); // 110/6466
   // Snapshot 86 (KI6, 4051): Stadt/Rang/Admin/Wallet/Verifizierung
   // sind Server-Sache - mitgesendete Werte wurden still ignoriert
   // und das Konto trotzdem angelegt (Fake-Erfolg fuer die Angabe).
@@ -1419,35 +1421,39 @@ async function register(env, req, body) {
   // Nur "Ich bin kein Roboter" (human) + Honeypot, kein Captcha.
   if (Object.keys(body).some((k) => !['username', 'email', 'password',
     'display_name', 'birthdate', 'human', 'website'].includes(k)))
-    return fail(400, 'register_field_unsupported', 'Stadt wird automatisch ermittelt; Rang, Admin, Premium, Standort und Guthaben kann man bei der Registrierung nicht setzen. Es wurde kein Konto angelegt.');
+    return fail(400, 'register_field_unsupported', 'Stadt wird automatisch ermittelt; Rang, Admin, Premium, Standort und Guthaben kann man bei der Registrierung nicht setzen. Es wurde kein Konto angelegt.', { reason: 'register_field_unsupported', retryable: false, account_created: false }); // 110/6466
   // Snapshot 48: strikt wie Profil-PATCH - keine Typ-Coercion
   // ({} wurde "[object Object]", Zahl-Passwort wurde Text) und kein
   // stilles Abschneiden ueberlanger Namen.
   if (!isStr(body.username) || !isStr(body.email) || !isStr(body.password)
       || (body.display_name != null && !isStr(body.display_name)) || !isStr(body.birthdate)) {
-    return fail(400, 'invalid_fields', 'Bitte alle Felder als Text eingeben.');
+    return fail(400, 'invalid_fields', 'Bitte alle Felder als Text eingeben. Es wurde kein Konto angelegt.', { reason: 'invalid_fields', retryable: false, account_created: false }); // 110/6466
   }
   const username = norm(body.username), email = norm(body.email);
   const displayName = (body.display_name || username).trim(); // 96/5061 kanonisch
   const password = body.password;
-  if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
-  if (isImpersonatingName(username) || isImpersonatingName(displayName, username)) return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
-  if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
+  if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-', { reason: 'invalid_username', retryable: false, account_created: false }); // 110/6466
+  if (isImpersonatingName(username) || isImpersonatingName(displayName, username)) return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.', { reason: 'username_reserved', retryable: false, account_created: false }); // 110/6466
+  if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.', { reason: 'invalid_email', retryable: false, account_created: false }); // 110/6466
   // 103: Test-Bot-Namen/-Domain nur fuer echte Test-Bots (Seed
   // durch Haupt-Admin), oeffentlich nicht registrierbar.
-  if (/^testbot\d*$/i.test(username.replace(/[._\- ]/g, ''))
-      || /@flivanto-test\.invalid$/i.test(email)
-      || /\.invalid$/i.test(email))
-    return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
-  if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
+  // 110/6466: Bot-Name und .invalid-Mail getrennt ehrlich melden
+  // (vorher meldete eine .invalid-Mail faelschlich 'Name reserviert').
+  if (/^testbot\d*$/i.test(username.replace(/[._\- ]/g, '')))
+    return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.',
+      { reason: 'username_reserved', retryable: false, account_created: false });
+  if (/\.invalid$/i.test(email))
+    return fail(400, 'invalid_email', 'Ausgedachte .invalid-Adressen sind nur für Test-Bots. Bitte eine echte E-Mail-Adresse eingeben. Es wurde kein Konto angelegt.',
+      { reason: 'invalid_email', retryable: false, account_created: false });
+  if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.', { reason: 'invalid_name', retryable: false, account_created: false }); // 110/6466
   // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
   // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
   if (classifyText(username + ' ' + displayName, 'profile').action !== 'allow')
-    return fail(400, 'name_not_allowed', 'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.');
-  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+    return fail(400, 'name_not_allowed', 'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.', { reason: 'name_not_allowed', retryable: false, account_created: false }); // 110/6466
+  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.', { reason: 'weak_password', retryable: false, account_created: false }); // 110/6466
   const age = ageFromBirthdate(body.birthdate);
-  if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.');
-  if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.');
+  if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.', { reason: 'invalid_birthdate', retryable: false, account_created: false }); // 110/6466
+  if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.', { reason: 'age_not_eligible', retryable: false, account_created: false }); // 110/6466
   // City: server-side only. Body city is ignored on purpose.
   const devHost = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(req.url).hostname);
   // Snapshot 52 (KI7): DEV_CITY nur lokal im Dev-Modus - eine falsch
@@ -1478,10 +1484,13 @@ async function register(env, req, body) {
   // Snapshot 55 (KI8): ungueltige APP_ORIGIN (z. B. http ohne
   // localhost) ehrlich VOR dem Anlegen als 503 melden statt erst
   // nach dem Insert am Mail-Versand zu scheitern (email_failed).
+  // 110/6466: Duplikat zuerst ehrlich melden - sonst bekam ein
+  // bereits registrierter Name bei deaktivierter Mail den falschen
+  // Grund email_not_configured und erst nach Mail-Aktivierung 409.
+  if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
   if ((!emailConfigured(env) && !devMode) || (emailConfigured(env) && !emailReady(env)))
     return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert. Es wurde kein Konto angelegt.',
       { reason: 'email_not_configured', retryable: false, account_created: false }); // 107/6161
-  if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
   const passwordHash = await hashPassword(password);
   let user;
   try {
@@ -1919,7 +1928,7 @@ async function login(env, req, body) {
         await new Promise((r) => setTimeout(r, 1500));
         return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' }); // 107/6162
       }
-      return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
+      return fail(401, 'invalid_login', 'Login oder Passwort falsch.', { reason: 'invalid_credentials', retryable: false }); // 110/6467
     }
     if (!isMainAdmin(user) && !strictFlag(user.is_test_bot) && await loginRateLimited()) {
       return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' }); // 107/6162
@@ -1934,7 +1943,7 @@ async function login(env, req, body) {
     if (!user || !strictFlag(user.is_test_bot)) {
       if (await loginRateLimited())
         return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' }); // 107/6162
-      return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
+      return fail(401, 'invalid_login', 'Login oder Passwort falsch.', { reason: 'invalid_credentials', retryable: false }); // 110/6467
     }
   } else {
     if (await loginRateLimited()) {
@@ -1943,12 +1952,12 @@ async function login(env, req, body) {
     await pickUser();
     if (!cands.length) await verifyPassword(password, DUMMY_PASSWORD_HASH); // Timing wie falsches Passwort
     if (!user) {
-      return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
+      return fail(401, 'invalid_login', 'Login oder Passwort falsch.', { reason: 'invalid_credentials', retryable: false }); // 110/6467
     }
   }
   // 101/5562: richtiges Passwort des Haupt-Admins sperrt nie aus
   // (Verifizierung/Alter in Alt-DB verloren = trotzdem rein).
-  if (!isMainAdmin(user) && !verifiedAt(user)) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
+  if (!isMainAdmin(user) && !verifiedAt(user)) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.', { reason: 'email_not_verified', retryable: false }); // 110/6467
   // Snapshot 59 (KI9, 1383): Gesperrte (Strike/permanent) bekommen
   // eine Einspruch-Sitzung statt 403 ohne Session - Strike loescht
   // alle Sessions, danach war der Einspruch unerreichbar. Das
@@ -1957,7 +1966,7 @@ async function login(env, req, body) {
   // Haupt-Admin wird nie gesperrt (appealOnly bleibt false).
   const suspendedUntil = !isMainAdmin(user) ? activeSuspensionUntil(user) : null; // 92/4662
   const appealOnly = !isMainAdmin(user) && (strictFlag(user.is_banned) || !!suspendedUntil);
-  if (!isMainAdmin(user) && !adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.'); // 90/4467: ehrlich auch die Obergrenze
+  if (!isMainAdmin(user) && !adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.', { reason: 'age_not_eligible', retryable: false }); // 90/4467 + 110/6467: ehrlich auch die Obergrenze
   // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
   // wieder aktiviert" (legacy createSession tut das), der App-Login
   // blockierte aber fuer immer. Nach Passwort+allen Checks oben
@@ -4337,16 +4346,28 @@ const SUPPORT_CAT_ALIAS = { bug: 'bug', fehler: 'bug',
   guthaben: 'wallet', live: 'live', chat: 'chat',
   spiele: 'spiele', games: 'spiele', game: 'spiele',
   profil: 'profil', profile: 'profil',
-  sonstiges: 'sonstiges', sonstige: 'sonstiges', other: 'sonstiges' };
+  sonstiges: 'sonstiges', sonstige: 'sonstiges', other: 'sonstiges',
+  /* 110/6457: wie Profil-FE. */
+  premium: 'wallet', abo: 'wallet', zahlung: 'wallet',
+  payment: 'wallet', dating: 'chat', fehlerbericht: 'bug',
+  spiel: 'spiele', lives: 'live', chats: 'chat',
+  wallet_shop: 'wallet', anmeldung_konto: 'login' };
 const SUPPORT_STATUS_ALIAS = { open: 'open', offen: 'open',
   new: 'open', pending: 'reviewing', in_progress: 'reviewing',
   reviewing: 'reviewing', in_review: 'reviewing',
   fixed: 'fixed', done: 'fixed', resolved: 'fixed',
-  behoben: 'fixed', closed: 'closed', geschlossen: 'closed' };
-const supportCatKey = (v) => SUPPORT_CAT_ALIAS[
-  String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')] || null;
-const supportStatusKey = (v) => SUPPORT_STATUS_ALIAS[
-  String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')] || null;
+  behoben: 'fixed', closed: 'closed', geschlossen: 'closed',
+  /* 110/6457: wie Profil-FE (erledigt/neu/in Bearbeitung...). */
+  erledigt: 'fixed', fertig: 'fixed', neu: 'open',
+  in_bearbeitung: 'reviewing', wird_geprueft: 'reviewing',
+  in_pruefung: 'reviewing', pending_review: 'reviewing',
+  awaiting_review: 'reviewing', abgeschlossen: 'closed' };
+const supportKeyNorm = (v) => String(v ?? '').normalize('NFKC')
+  .replace(/[\u200b-\u200f\ufeff]/g, '').trim().toLowerCase()
+  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+  .replace(/ß/g, 'ss').replace(/[\s-]+/g, '_'); /* 110/6457 */
+const supportCatKey = (v) => SUPPORT_CAT_ALIAS[supportKeyNorm(v)] || null;
+const supportStatusKey = (v) => SUPPORT_STATUS_ALIAS[supportKeyNorm(v)] || null;
 function supportView(r) {
   return { id: r.id, user_id: r.user_id,
     username: r.username ? safeAltUsername(r.username) : null,
@@ -4534,6 +4555,27 @@ async function seedTestBots(env, actor, body) {
         WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
         ...specs.map((b) => b.id));
     } catch { /* keine Dating-Spalten */ }
+    // 110/6464: Bots nie Dating - auch Alt-Matches/-Swipes/-Prefs
+    // eines Bots beim (Re-)Seed echt aufloesen/loeschen, nicht nur
+    // das Profil verstecken (Alt-Match blieb sonst in der DB).
+    try {
+      const ids = specs.map((b) => b.id);
+      const inL = ids.map((_, i) => '?' + (i + 1)).join(',');
+      const inL2 = ids.map((_, i) => '?' + (ids.length + i + 1)).join(','); // 110: Platzhalter nicht doppelt binden
+      const probe110 = await schemaProbe105(env,
+        ['matches', 'swipes', 'dating_preferences']);
+      const clean110 = [];
+      if (probe110.tables.has('matches')) clean110.push(env.DB.prepare(
+        `UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP
+         WHERE unmatched_at IS NULL AND (user_a_id IN (${inL}) OR user_b_id IN (${inL2}))`)
+        .bind(...ids, ...ids));
+      if (probe110.tables.has('swipes')) clean110.push(env.DB.prepare(
+        `DELETE FROM swipes WHERE from_user_id IN (${inL}) OR to_user_id IN (${inL2})`)
+        .bind(...ids, ...ids));
+      if (probe110.tables.has('dating_preferences')) clean110.push(env.DB.prepare(
+        `DELETE FROM dating_preferences WHERE user_id IN (${inL})`).bind(...ids));
+      if (clean110.length) await runBatch(clean110);
+    } catch { /* Alt-DB ohne Dating-Tabellen = kein Dating */ }
   } catch { /* Profil/Wallet heilen beim Bot-Login */ }
   // Jeder Bot schreibt seine Meldung in den Support (einmalig).
   const reportRows = await all(env,
@@ -4628,12 +4670,28 @@ async function deleteTestBots(env, actor, body) {
   // Kind-Tabellen best-effort (Alt-DB ohne Tabelle darf das
   // Loeschen nicht kippen), users-Zeile zuletzt und geprueft.
   const childTables = ['sessions', 'profiles', 'wallets', 'profile_media',
-    'profile_links', 'email_tokens'];
+    'profile_links', 'email_tokens', 'dating_preferences'];
   const stmts = [];
   for (const t of childTables) {
     const probe = await schemaProbe105(env, [t]);
     if (probe.tables.has(t))
       stmts.push(env.DB.prepare(`DELETE FROM ${t} WHERE user_id IN (${inList})`).bind(...ids));
+  }
+  // 110/6461: Zwei-Spalten-Beziehungen der Bots mitloeschen, sonst
+  // bleiben verwaiste Matches/Swipes/Follows/Blocks in der DB
+  // (FK-Cascade greift auf D1 nicht zuverlaessig ohne PRAGMA).
+  for (const [t, a, b] of [['matches', 'user_a_id', 'user_b_id'],
+      ['swipes', 'from_user_id', 'to_user_id'],
+      ['follows', 'follower_id', 'following_id'],
+      ['follow_requests', 'requester_id', 'target_id'],
+      ['blocks', 'blocker_id', 'blocked_id']]) {
+    const probe = await schemaProbe105(env, [t]);
+    if (probe.tables.has(t)) {
+      const inList2 = ids.map((_, i) => '?' + (ids.length + i + 1)).join(',');
+      stmts.push(env.DB.prepare(
+        `DELETE FROM ${t} WHERE ${a} IN (${inList}) OR ${b} IN (${inList2})`)
+        .bind(...ids, ...ids)); // 110: Platzhalter nicht doppelt binden
+    }
   }
   let reportsDeleted = 0;
   if (body.keep_reports !== true) {
@@ -5258,10 +5316,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           return fail(400, 'invalid_status', 'Status: open, reviewing, fixed oder closed.');
         /* 108/6258: Alt-Status in DB ('Open'/'pending') zaehlt
            zum kanonischen Filter, nicht unsichtbar. */
-        const statusSql = { open: "lower(trim(b.status)) IN ('open','offen','new')",
-          reviewing: "lower(trim(b.status)) IN ('reviewing','pending','in_progress','in-progress','in progress','in_review')",
-          fixed: "lower(trim(b.status)) IN ('fixed','done','resolved','behoben')",
-          closed: "lower(trim(b.status)) IN ('closed','geschlossen')" }[status];
+        const statusSql = { open: "lower(trim(b.status)) IN ('open','offen','new','neu')",
+          reviewing: "lower(trim(b.status)) IN ('reviewing','pending','in_progress','in-progress','in progress','in_review','in_bearbeitung','in bearbeitung','wird_geprueft','wird geprüft','in_pruefung','in prüfung','pending_review','awaiting_review')",
+          fixed: "lower(trim(b.status)) IN ('fixed','done','resolved','behoben','erledigt','fertig')",
+          closed: "lower(trim(b.status)) IN ('closed','geschlossen','abgeschlossen')" }[status]; /* 110/6458 */
         const rows = status
           ? await all(env, `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
               LEFT JOIN users u ON u.id=b.user_id WHERE ${statusSql}
@@ -5544,6 +5602,6 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     console.error('app', e && e.message);
     // Always JSON, never an empty/HTML error (that broke login once).
-    return json(500, { ok: false, code: 'internal_error', error: 'Interner Fehler. Bitte versuche es gleich erneut.' });
+    return fail(503, 'temporarily_unavailable', 'Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.', { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 110/6446 nie Interner Fehler
   }
 }

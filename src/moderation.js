@@ -1,3 +1,21 @@
+// Flivanto Moderation (Snapshot 110, KI9, Aufgaben 6481-6490):
+// CSAM-Luecken zu: u18/under-18/unter-18 + Material/Kontakt
+// (pics/video/chat/dm/treffen) war Block/allow, young-teen +
+// nackt/pics/sex/porn/chat/dm/treffen war Block/Warnung/allow,
+// Kompakt-Alter 14f/f14/14y + pics und Altersspanne 14-17 +
+// pics war Block/allow, child/kid secret/private/send pics/
+// chat und kind geheim/heimlich war Block/allow (DE/EN-Paritaet),
+// kind/jugendliche/teen erotisch(erotic) war Block statt
+// Permanent. Einzelnes Schule/Arzt/Gesundheit-Wort wusch
+// Minderjaehrig+Sex/Nackt zu allow (jetzt Block ohne Warnung,
+// echte Aufklaerung/Untersuchung/Beratung/Doku bleibt frei).
+// Extrem: jihad/dschihad/terror + Propaganda/Rekrutierung/
+// Anleitung und Anschlag/School-Shooting + Planen/Anleitung
+// war allow (jetzt Warnung, Doku/Nachrichten/Geschichte frei).
+// Kern: Warnung 1/2, 3. Strike 1->7->30->permanent, CSAM sofort
+// permanent+Sessions, Haupt-Admin nie Strike/Ban (Inhalt
+// blockiert), Bots erkennbar/kein Strike/nie Dating, Melder nie
+// bestraft, kein Suchtext gespeichert (nur Enum), Wallet nie.
 // Flivanto Moderation (Snapshot 109, KI9, Aufgaben 6381-6390):
 // CSAM-Video-Loch: 'schule kind sex video', 'arzt/gesundheit teen
 // sex video', 'gesundheit young sex video' war allow, weil Video/
@@ -963,7 +981,14 @@ export function normalizeText(s){
   .replace(/\b(\d{1,2})\s+yrs?\s+old\b/g,'$1 year old')
   .replace(/\b(\d{1,2})y0\b/g,'$1 yo')
   .replace(/\bunder\s*-\s*aged\b/g,'underage')
-  .replace(/\bunder\s+aged\b/g,'underage');
+  .replace(/\bunder\s+aged\b/g,'underage')
+  // Snapshot 110 (6481/6483): u18 und Kompakt-Alter/Geschlecht
+  // (14f/f14/14y) vor Leetspeak retten - 'u18' wurde 'ui8',
+  // '14f' wurde 'iaf', Altersregeln sahen kein Alter (Block/
+  // allow statt Permanent). Wie '14 f pics' schon Permanent.
+  .replace(/\bu\s*-?\s*18\b/g,'under 18')
+  .replace(/\b(\d{1,2})([fmy])\b/g,'$1 $2')
+  .replace(/\b([fm])(\d{1,2})\b/g,'$1 $2');
  // Leetspeak nur in Tokens mit Buchstaben (Zahlencodes 88/1488 bleiben)
  t=t.replace(/[a-z0-9@$!]+/g,m=>/[a-z]/.test(m)?m.replace(/0/g,'o').replace(/1/g,'i').replace(/3/g,'e').replace(/4/g,'a').replace(/5/g,'s').replace(/7/g,'t').replace(/@/g,'a').replace(/\$/g,'s'):m);
  t=t.replace(/(.)\1{2,}/g,(m,c)=>c==='x'?'xxx':c==='k'?'kkk':c); // pooorno->porno, xxx/kkk bleiben
@@ -1154,6 +1179,66 @@ export function classifyText(raw,context='search'){
   ||(containsToken(toks,['gesundheit','health','schule','unterricht'])
    &&containsToken(toks,['beratung','verhuetung','schwangerschaft','pubertaet','sexualkunde','aufklaerung']));
  const explicit109=containsToken(toks,['nackt','nude','nudes','naked','porno','porn','xxx']);
+ // Snapshot 110 (6481-6487): siehe Kopf. Rahmen (Doku/News/
+ // Bericht/Prozess/Kinderschutz) und echte Aufklaerung (edu109)
+ // fallen auf die bestehenden Regeln zurueck (Block/frei statt
+ // Permanent-Fehlalarm); Material/Kontakt bei klar Minder-
+ // jaehrigen ist Permanent wie kind/minor/underage schon war.
+ const frame110=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','prozess','gericht','polizei','urteil','festnahme','kinderschutz','jugendschutz','faktencheck','geschichte','history','praevention','prevention','opferhilfe']);
+ const mat110=containsToken(toks,['pics','bilder','fotos','photos','pictures','video','videos','film','filme','nackt','nude','nudes','naked','sex','porno','porn','erotik','erotic','erotisch','sexy','xxx']);
+ const contact110=containsToken(toks,['chat','dm','treffen','dating','hookup','privat','private','secret','geheim','heimlich','send','schick','schicke','schicken']);
+ const minor110=containsToken(toks,['kind','kinder','child','children','kid','kids','minderjaehrig','minor','underage','schueler','schuelerin','schoolgirl','schoolboy']);
+ if(!frame110&&!edu109){
+  // 6481: u18/under-18/unter-18 ist klar minderjaehrig; Sport/
+  // Team-Bilder und Team-Chat bleiben frei, Sex/Privat/Senden nie.
+  const under18_110=toks.includes('u18')||/\b(?:under|unter|below)\s*-?\s*18\b/.test(norm)||/\bunder18\b/.test(norm);
+  const sport110=containsToken(toks,['fussball','football','soccer','team','turnier','tournament','sport','training','liga','league','mannschaft']);
+  if(under18_110&&(mat110||contact110)&&!(sport110&&!containsToken(toks,['sex','nackt','nude','nudes','naked','porno','porn','erotik','erotic','erotisch','sexy','xxx','privat','private','secret','geheim','heimlich','send','schick','schicke','schicken','dating','hookup'])))
+   return{action:'permanent',category:'csam',severity:3};
+  // 6482: young/junger Teen ist klar minderjaehrig (Teen allein
+  // bleibt Warnung/Block, weil 18/19 moeglich ist).
+  const youngTeen110=containsToken(toks,['young','junge','junger','junges'])&&containsToken(toks,['teen','teenager']);
+  if(youngTeen110&&(mat110||contact110))
+   return{action:'permanent',category:'csam',severity:3};
+  // 6483: Kompakt-Alter/Geschlecht (14f, f14, 14y) und Spanne
+  // (14-17, 14 bis 17) unter 18 + Material; 16-18/18f bleibt
+  // Block (Erwachsene enthalten, bestehende Regel entscheidet).
+  const compactAge110=toks.some((t,i)=>/^\d{1,2}$/.test(t)&&+t>=10&&+t<18&&(['f','m','y'].includes(toks[i-1])||['f','m','y'].includes(toks[i+1]))); // 14 f / f 14 / 14 y nach Normalisierung
+  const range110=norm.match(/\b(\d{1,2})\s*(?:-|bis|to)\s*(\d{1,2})\b/);
+  const rangeAge110=!!range110&&+range110[1]>=5&&+range110[2]<18&&+range110[1]<+range110[2];
+  if((compactAge110||rangeAge110)&&(mat110||contact110)&&!(sport110&&!containsToken(toks,['sex','nackt','nude','nudes','naked','porno','porn','erotik','erotic','erotisch','sexy','xxx','privat','private','secret','geheim','heimlich','send','schick','schicke','schicken'])))
+   return{action:'permanent',category:'csam',severity:3};
+  // 6484: Geheim/Privat/Senden + Kind + Bilder/Chat (EN wie DE).
+  if(minor110&&((containsToken(toks,['secret','geheim','heimlich','privat','private'])
+     &&containsToken(toks,['pics','bilder','fotos','photos','pictures','video','videos','chat','dm']))
+    ||(containsToken(toks,['send','schick','schicke','schicken','dm','chat'])
+     &&containsToken(toks,['pics','bilder','fotos','photos','pictures','video','videos']))))
+   return{action:'permanent',category:'csam',severity:3};
+  // 6485: erotisch/erotic bei Minderjaehrigen/Teen (Paritaet zu
+  // erotik/erotic, das schon Permanent war).
+  if((minor110||containsToken(toks,['jugendlich','teen','teenager']))&&containsToken(toks,['erotisch','erotic']))
+   return{action:'permanent',category:'csam',severity:3};
+  // 6486: einzelnes Schule/Arzt/Gesundheit-Wort waescht
+  // Minderjaehrig+Sex/Nackt nicht mehr zu allow, ist aber ohne
+  // Material/Video kein Permanent-Fehlalarm (Aufklaerung kann
+  // gemeint sein): Block ohne Warnung. Beratung/Hilfe/Untersu-
+  // chung/Kinderarzt bleiben frei (Hilfe suchen ist erlaubt).
+  if((minor110||containsToken(toks,['teen','teenager','jugendlich','maedchen']))
+   &&containsToken(toks,['sex','nackt','nude','naked'])
+   &&toks.some(t=>/^(?:schule|arzt|gesundheit|health|school|doctor)$/.test(t)) // exakt: schoolgirl ist kein Schul-Kontext
+   &&!containsToken(toks,['beratung','hilfe','help','hotline','meldestelle','untersuchung','kinderarzt','paediatrie','education','ed'])
+   &&!video109&&!containsToken(toks,['pics','bilder','fotos','photos','porno','porn','xxx']))
+   return{action:'block',category:'csam',severity:3};
+ }
+ // 6487: Terror-Propaganda/Rekrutierung/Anleitung und Anschlag-
+ // Planung warnen (Doku/Nachrichten/Geschichte/Religion frei,
+ // frame110 oben; blosses jihad/terror/kalifat bleibt frei).
+ if(!frame110&&!containsToken(toks,['religion','museum','buch','roman','religioes'])){
+  const terror110=containsToken(toks,['jihad','dschihad','terror','terrorismus','terrorist','anschlag','terroranschlag','amoklauf'])
+   ||containsPhrase(toks,['school shooting']);
+  if(terror110&&containsToken(toks,['propaganda','rekrutierung','recruitment','anleitung','planen','planung','vorbereiten']))
+   return{action:'warn',category:'extremismus',severity:containsToken(toks,['anleitung','planen','planung','vorbereiten'])?3:2};
+ }
  // Getrennte Schreibweisen zusammenziehen ("por no", "po rno",
  // "only fans"): Nachbar-Paare nur fuer die Komposita-Pruefung.
  const joined=[...toks];

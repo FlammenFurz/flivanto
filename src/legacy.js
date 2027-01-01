@@ -1,3 +1,18 @@
+// Snapshot 110 / KI5 (6441-6450): Stadt fremd nur noch Dating-
+// Swipe (Feed/Profil city=null, eigene bleibt), Dating-Profil
+// nur echtes Erstell-Datum (Junk/'false' kein Profil, SQL+JS),
+// Postfach unread_total zaehlt Voice mit, Text-Varianten
+// (comments/messages/dating/friends/inbox .../text|message)
+// ehrlich voice_only statt 404, interner Fehler ehrlich 503.
+// Snapshot 110 / KI9 (6481-6490): Voice-only-Varianten ehrlich
+// voice_only statt 404 (dating/messages/text, dating/chat,
+// messages/send, comments/send, comments/<id>/text, videos/
+// <id>/comments/text, messages/<id> und dating/messages/<id>
+// per POST/PUT/PATCH; Bot im Dating bleibt test_bot_not_dating,
+// Loeschen/GET unveraendert). Bot auch in eigener Ansicht
+// erkennbar (selfUser/profileEditView is_test_bot, Dating fuer
+// Bots weiter aus). Haupt-Admin nie Ban, Melder nie bestraft,
+// Bots nie Dating, kein Suchtext gespeichert, Wallet ohne Floor.
 // Snapshot 109 / KI9 (6381-6390): Voice-only-Varianten waren 404
 // bzw. upload_disabled statt ehrlich voice_only (PUT/PATCH/DELETE
 // messages/comments, messages/text, dating/messages, comments/
@@ -437,11 +452,12 @@ const MAIN_ADMIN_USERNAME='mrflammenfurz';
 // Einheitlich mit app.js/moderation.js (Snapshot 42): Haupt-Admin ist
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag ODER Admin-Rang).
 // Nur Flag zu pruefen liess einen Rang-Haupt-Admin am Wallet-Floor vorbei.
-const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.trim().toLowerCase()===MAIN_ADMIN_USERNAME&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||roleNorm95(u)==='admin'||roleNorm95(u)==='superadmin'); // Snapshot 95: Rolle trim/case + Alt-Flags, nie gesperrt
+const mainNameKey110=u=>!!u&&typeof u.username==='string'?u.username.normalize('NFKC').replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'').trim().toLowerCase():''; // 110/6456 wie app.js
+const isMainAdmin=u=>mainNameKey110(u)===MAIN_ADMIN_USERNAME&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||roleNorm95(u)==='admin'||roleNorm95(u)==='superadmin'); // 110/6456 NFKC/Zero-Width + DB-Flag/Rang
 // Snapshot 97: Schutz != Rechte (wie moderation.js Snapshot 94/96):
 // Name MrFlammenfurz schuetzt vor Sperre/Loeschung/Wallet-Senkung
 // auch wenn Flag/Rolle in Alt-DB fehlen, Admin-Rechte gibt er nie.
-const isMainAdminName=u=>!!u&&typeof u.username==='string'&&u.username.trim().toLowerCase()===MAIN_ADMIN_USERNAME;
+const isMainAdminName=u=>mainNameKey110(u)===MAIN_ADMIN_USERNAME; // 110/6456
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
@@ -452,7 +468,7 @@ function effectiveRole(u){
   return roleNorm95(u)==='moderator'?'moderator':'user'; // Snapshot 95: ' Moderator ' Alt-Text
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
-function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,admin_mode:isMainAdmin(u)?modeOn:false,capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
+function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,...(isMainAdmin(u)?{admin_mode:modeOn}:{}),is_test_bot:strictBot104(u.is_test_bot),capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
 // Stadt-Sichtbarkeit (Runde 16): Opt-in ist nur der ausdruecklich gespeicherte
 // Wert 1 (bzw. echtes true). NULL/fehlend/0/2/'1' heisst privat (Default AUS).
 // selfUser geht nur an den Inhaber selbst (me/Login/Social-Complete)
@@ -663,7 +679,7 @@ async function myDatingProfile(env,meId){
   await env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(meId).run();
   return env.DB.prepare('SELECT p.*,u.city AS own_city FROM profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=?').bind(meId).first();
 }
-function hasDatingProfile(p){return !!(p&&p.dating_profile_created_at)}
+function hasDatingProfile(p){const v=p&&p.dating_profile_created_at;return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/.test(v.trim())&&v.trim()>='2000-01-01'&&!Number.isNaN(Date.parse(v.trim().replace(' ','T')))} // 110/6443 Junk/'false' ist kein selbst erstelltes Profil
 // Snapshot 43 (KI2): users.city (automatisch ermittelt, in myDatingProfile
 // als own_city) muss echt gefuellt sein - leer/NULL/nur Leerzeichen heisst
 // keine Stadt, also kein Dating, auch wenn show_city=1 und grobe
@@ -1013,7 +1029,7 @@ async function readProfileJson(request){
   catch(e){return profileError('body_invalid','Ungültige Daten. Es wurde nichts gespeichert.')}
 }
 function profileEditView(u,p,isBot108=false){
-  return {username:u.username,email:u.email||null,display_name:u.display_name,
+  return {username:u.username,email:u.email||null,display_name:u.display_name,is_test_bot:!!isBot108, // 110: Bot erkennbar, dating_visible unten fuer Bots aus
     bio:u.bio||null,interests:p.interests||null,gender:p.gender||null,
     dating_profile_created:hasDatingProfile(p),dating_visible:!isBot108&&hasDatingProfile(p)&&!!p.dating_visible,dating_suspended:!!p.dating_suspended,
     show_city:isOptIn(p.show_city),show_distance:isOptIn(p.show_distance),account_visibility:['public','followers','private'].includes(p.account_visibility)?p.account_visibility:'public',
@@ -1546,7 +1562,7 @@ async function myActiveMatch(env,meId,matchId){
     LEFT JOIN profiles mp ON mp.user_id=?
     WHERE m.id=? AND m.unmatched_at IS NULL AND (m.user_a_id=? OR m.user_b_id=?)
       AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Alt-Match mit Bot kein Dating-Chat */
-      AND p.dating_profile_created_at IS NOT NULL AND mp.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
+      AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
       AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
       AND COALESCE(mp.dating_suspended,0)=0
       AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE
@@ -2701,23 +2717,33 @@ async function ensureShopTables(env){return legacyEnsureOnce(env,'shop',async()=
  st=await legacyProbe(env,tables,wantCols,idxNames);
  await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
 })}
-function walletView(w){ // Snapshot 102: toter user-Parameter weg (kein Nutzer-Sonderfall mehr)
- const coins=Math.max(0,Number(w?.coins)||0),diamonds=Math.max(0,Number(w?.diamonds)||0); // 100: nie negativ anzeigen
- const coinsEur=Math.round(coins*COIN_EUR*100)/100,diamondsEur=Math.round(diamonds*DIAMOND_EUR*100)/100;
+function walletView(w,user){ // 110/6453: user nur fuer Spread wie Tausch-API
+ // 110/6453: negativ/Hex/Text ist nie Fake-0/16 (Admin-Liste
+ // rief walletView roh) - unbekannt=null, Stand unveraendert.
+ // Alles benutzbar bis exakt 0, kein Schutz/Floor/Refill.
+ const balOk=v=>(typeof v==='number'&&Number.isFinite(v))||(typeof v==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()));
+ const okC=balOk(w?.coins)&&Number(w.coins)>=0&&Number(w.coins)<=Number.MAX_SAFE_INTEGER;
+ const okD=balOk(w?.diamonds)&&Number(w.diamonds)>=0&&Number(w.diamonds)<=Number.MAX_SAFE_INTEGER;
+ const coins=okC?Number(w.coins):null,diamonds=okD?Number(w.diamonds):null;
+ const coinsEur=coins==null?null:Math.round(coins*COIN_EUR*100)/100,diamondsEur=diamonds==null?null:Math.round(diamonds*DIAMOND_EUR*100)/100;
  // 99: alles ausgebbar/tauschen bis 0, nichts geschuetzt.
  // Felder bleiben fuer Frontend-Kompatibilitaet, Werte ehrlich:
  // spendable/exchangeable = voller Stand (nie negativ angezeigt),
  // protected/floor = 0.
- const spendableCoins=Math.max(0,coins),spendableDiamonds=Math.max(0,diamonds);
- return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false,
+ const spendableCoins=coins,spendableDiamonds=diamonds;
+ const totalEur=(coinsEur==null||diamondsEur==null)?null:Math.round((coinsEur+diamondsEur)*100)/100;
+ return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:totalEur,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false,
+  premium_extras_only:true,premium_required_for_basic:false,
   spendable_coins:spendableCoins,spendable_diamonds:spendableDiamonds,
   protected_coins:0,protected_diamonds:0,
   exchangeable_coins:spendableCoins,exchangeable_diamonds:spendableDiamonds,
   floor_total_eur:0,protected_total_eur:0,
-  spendable_total_eur:Math.round((Math.max(0,coinsEur)+Math.max(0,diamondsEur))*100)/100,
-  exchange_spread_percent:10}; // Snapshot 101: Katalog-Spread gilt fuer alle, auch Haupt-Admin
+  spendable_total_eur:totalEur,
+  // 110/6453: Spread wie app.js walletExchange (Haupt-Admin
+  // fair 0, sonst 10) - Katalog widersprach der Tausch-API.
+  exchange_spread_percent:isMainAdmin(user)?0:10};
 }
-async function loadWallet(env,userId){ // 109: toter user-Parameter weg (kein Nutzer-Sonderfall, Wallet ohne Floor fuer alle)
+async function loadWallet(env,userId,user){ // 110/6453: user nur Spread, Wallet ohne Floor fuer alle
  await ensureShopTables(env);
  await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId).run();
  // 99: keine Heilung/Anhebung - DB-Stand ist der Stand
@@ -2735,7 +2761,7 @@ async function loadWallet(env,userId){ // 109: toter user-Parameter weg (kein Nu
    ||Number(w.coins)>Number.MAX_SAFE_INTEGER
    ||Number(w.diamonds)>Number.MAX_SAFE_INTEGER)
    throw new Error('wallet_unavailable');
- return walletView(w);
+ return walletView(w,user);
 }
 // Wallet-Transaktionen/Belohnungen: nur echte, angewandte Buchungen
 // des eigenen Kontos (Session). Keine erfundenen Belohnungen; normale
@@ -3592,7 +3618,7 @@ function deviceLabelFromUa(ua){
 }
 async function videoCardRows(env,meId,whereSql,binds,orderSql){
  await ensureVisibilityColumns(env);await ensureSearchBuildTables(env);
- const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,v.visibility,v.pinned_at,u.id AS user_id,u.username,u.display_name,u.is_test_bot,CASE WHEN u.id=? OR COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,(SELECT COUNT(*) FROM video_shares vs WHERE vs.video_id=v.id) AS shares_count,(SELECT COUNT(*) FROM video_saves vv WHERE vv.video_id=v.id) AS saves_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me,EXISTS(SELECT 1 FROM video_saves ms WHERE ms.video_id=v.id AND ms.user_id=?) AS saved_by_me,EXISTS(SELECT 1 FROM video_reposts mr WHERE mr.video_id=v.id AND mr.user_id=?) AS reposted_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${whereSql} ORDER BY ${orderSql} LIMIT 100`)
+ const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,v.visibility,v.pinned_at,u.id AS user_id,u.username,u.display_name,u.is_test_bot,CASE WHEN u.id=? THEN u.city ELSE NULL END AS city /* 110/6444 Stadt fremd nur Dating-Swipe */,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,(SELECT COUNT(*) FROM video_shares vs WHERE vs.video_id=v.id) AS shares_count,(SELECT COUNT(*) FROM video_saves vv WHERE vv.video_id=v.id) AS saves_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me,EXISTS(SELECT 1 FROM video_saves ms WHERE ms.video_id=v.id AND ms.user_id=?) AS saved_by_me,EXISTS(SELECT 1 FROM video_reposts mr WHERE mr.video_id=v.id AND mr.user_id=?) AS reposted_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${whereSql} ORDER BY ${orderSql} LIMIT 100`)
   .bind(meId,meId,meId,meId,meId,...binds).all();
  const effects=await activeEffectsFor(env,(rows.results||[]).map(v=>v.user_id));
  return (rows.results||[]).map(v=>({id:v.id,title:safePublicText(v.title,120,'Video','video-title'),description:safePublicText(v.description,500,'','video-title'),video_url:safeVideoUrl(v.video_url),thumbnail_url:safeThumbnailUrl(v.thumbnail_url),views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:safeUsername(v.username),display_name:safeProfileName(v.display_name,v.username),is_test_bot:strictBot104(v.is_test_bot),city:safeCity(v.city), /* 106: Bot im Feed erkennbar */ likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,...effectView(effects.get(v.user_id))}));
@@ -4003,7 +4029,7 @@ async function handleSearchBuild(request,env,url,path){
   const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')}) AS following,(SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}) AS followers,(SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')}) AS likes_received`).bind(target.id,target.id,target.id).first():null;
   const media=canSee?await loadProfileMediaView(env,target.id,target.username):{banner_url:null,links:[]};
   const effects=await activeEffectsFor(env,[target.id]);
-  return json({ok:true,profile:{user_id:target.id,username:safeUsername(target.username),display_name:safeProfileName(target.display_name,target.username),is_test_bot:strictBot104(target.is_test_bot),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:(isSelf||(canSee&&isOptIn(target.show_city)))?safeCity(target.city):null,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
+  return json({ok:true,profile:{user_id:target.id,username:safeUsername(target.username),display_name:safeProfileName(target.display_name,target.username),is_test_bot:strictBot104(target.is_test_bot),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:isSelf?safeCity(target.city):null /* 110/6444 Stadt nur Dating-Swipe, nie Profil */,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
  }
  return json({ok:false,error:'Route nicht gefunden'},404);
 }
@@ -6241,14 +6267,26 @@ async function handleApiRequest(context){
   if(request.method==='POST'&&path==='location'){return json({ok:false,error:'Bitte den groben Dating-Standort verwenden'},410)}
   // Snapshot 109 (6386): Text-Varianten ehrlich voice_only statt
   // 404 (Methode/Unterpfad). Bot im Dating bleibt test_bot_not_dating.
-  if(request.method!=='GET'&&((path==='comments'&&['PUT','PATCH','DELETE'].includes(request.method))||path==='comments/text')){
+  if(request.method!=='GET'&&((path==='comments'&&['PUT','PATCH','DELETE'].includes(request.method))||path==='comments/text'||path==='comments/send'||/^comments\/[1-9]\d*\/text$/.test(path)||/^videos\/[1-9]\d*\/comments\/text$/.test(path))){ // 110: Text-Varianten ehrlich voice_only statt 404
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
   }
-  if(request.method!=='GET'&&((path==='messages'&&['PUT','PATCH','DELETE'].includes(request.method))||path==='messages/text'||path==='dating/messages')){
+  if(request.method!=='GET'&&((path==='messages'&&['PUT','PATCH','DELETE'].includes(request.method))||path==='messages/text'||path==='messages/send'||path==='dating/messages'||path==='dating/messages/text'||path==='dating/chat'||(['POST','PUT','PATCH'].includes(request.method)&&(/^(?:dating\/)?messages\/[1-9]\d*$/.test(path))))){ // 110: Text-Varianten ehrlich voice_only, Bot test_bot_not_dating
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
     return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+  }
+  // 110/6441: Text-Varianten unter comments/messages/dating/
+  // friends/inbox (z. B. comments/5/text, dating/text,
+  // friends/message, inbox/text) ehrlich voice_only statt
+  // generisch 404. Alt-Listen (GET) und Voice-Routen bleiben.
+  if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox)\//.test(path)
+     &&path.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message'].includes(seg))
+     &&!path.includes('/voice')){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    if(path.startsWith('dating/')&&strictBot104(auth.user.is_test_bot))
+      return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
+    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
   }
   // --- Dating/Match/Chat-Routen (Runde 6) ---
   if(path.startsWith('dating/')||path==='inbox'||path==='messages'||path==='messages/read'||path==='block'||path==='unmatch'||path==='report'||path==='nearby'){
@@ -6522,7 +6560,7 @@ async function handleApiRequest(context){
           sw.super_like AS liked_super,sw.created_at AS liked_at
         FROM swipes sw JOIN users u ON u.id=sw.from_user_id JOIN profiles p ON p.user_id=u.id
         WHERE sw.to_user_id=? AND sw.liked=1 AND u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating */
-          AND p.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND NOT EXISTS (SELECT 1 FROM swipes mine WHERE mine.from_user_id=? AND mine.to_user_id=u.id)
           AND ${NO_BLOCK_WITH_ME}
@@ -6548,7 +6586,7 @@ async function handleApiRequest(context){
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating-Discover/Nearby */
-          AND p.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND (?='all' OR p.gender=?)
           AND u.birthdate BETWEEN ? AND ?
@@ -6607,7 +6645,7 @@ async function handleApiRequest(context){
           return json({ok:false,error:'Super-Herz-Limit für heute erreicht (ohne Premium 1, mit Premium 5 pro Tag)'},429);
         const ins=await env.DB.prepare(`INSERT INTO swipes (from_user_id,to_user_id,liked,super_like,updated_at)
           SELECT ?,u.id,?,?,CURRENT_TIMESTAMP FROM users u JOIN profiles p ON p.user_id=u.id
-          WHERE u.id=? AND ${notBotSql104('u')} AND p.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          WHERE u.id=? AND ${notBotSql104('u')} AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
             AND COALESCE(p.account_visibility,'public') IN ('public','followers')
             AND ${eligibleTarget()} AND ${NO_BLOCK_WITH_ME}
           ON CONFLICT(from_user_id,to_user_id) DO NOTHING`)
@@ -6619,13 +6657,13 @@ async function handleApiRequest(context){
         const other=await env.DB.prepare(`SELECT u.id FROM users u JOIN profiles p ON p.user_id=u.id
           WHERE u.id=? AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Alt-Swipe auf Bot kein Match */
             AND COALESCE(p.account_visibility,'public')<>'private'
-            AND p.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1`).bind(toId).first();
+            AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1`).bind(toId).first();
         if(other){
           const a=Math.min(me.id,toId),b=Math.max(me.id,toId);
           await env.DB.prepare(`INSERT INTO matches (user_a_id,user_b_id)
             SELECT ?,? WHERE EXISTS (SELECT 1 FROM swipes WHERE from_user_id=? AND to_user_id=? AND liked=1)
-              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND dating_profile_created_at IS NOT NULL AND COALESCE(show_city,0)=1 AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND dating_visible=1 AND COALESCE(dating_suspended,0)=0 AND COALESCE(account_visibility,'public')<>'private')
-              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND dating_profile_created_at IS NOT NULL AND COALESCE(show_city,0)=1 AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND dating_visible=1 AND COALESCE(dating_suspended,0)=0 AND COALESCE(account_visibility,'public')<>'private')
+              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND COALESCE(show_city,0)=1 AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND dating_visible=1 AND COALESCE(dating_suspended,0)=0 AND COALESCE(account_visibility,'public')<>'private')
+              AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND COALESCE(show_city,0)=1 AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND dating_visible=1 AND COALESCE(dating_suspended,0)=0 AND COALESCE(account_visibility,'public')<>'private')
               AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE
                 (bl.blocker_id=? AND bl.blocked_id=?) OR (bl.blocker_id=? AND bl.blocked_id=?))
               AND NOT EXISTS (SELECT 1 FROM users bu WHERE bu.id IN (?,?) AND (COALESCE(bu.is_test_bot,0)=1 OR lower(trim(CAST(COALESCE(bu.is_test_bot,'') AS TEXT))) IN ('1','true'))) /* 106: kein Bot-Match */
@@ -6689,7 +6727,7 @@ async function handleApiRequest(context){
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating-Discover/Nearby */
-          AND p.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND (?='all' OR p.gender=?)
           AND u.birthdate BETWEEN ? AND ?
@@ -6728,7 +6766,7 @@ async function handleApiRequest(context){
         LEFT JOIN profiles mp ON mp.user_id=?
         WHERE (m.user_a_id=? OR m.user_b_id=?) AND m.unmatched_at IS NULL
           AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Alt-Match mit Bot nicht in Inbox */
-          AND p.dating_profile_created_at IS NOT NULL AND mp.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
           AND COALESCE(mp.dating_suspended,0)=0
           AND ${NO_BLOCK_WITH_ME}
@@ -6764,15 +6802,15 @@ async function handleApiRequest(context){
       }catch(e){}
       // Snapshot 72 (KI6): unread_total ueber alle Matches, truncated ehrlich.
       let unreadTotal=conversations.reduce((n,c)=>n+c.unread,0),totalConv=conversations.length;
-      try{const agg=await env.DB.prepare(`SELECT COUNT(*) AS conv,COALESCE(SUM((SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL)),0) AS unread
+      try{const agg=await env.DB.prepare(`SELECT COUNT(*) AS conv,COALESCE(SUM((SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL)+(SELECT COUNT(*) FROM dating_voice_messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL AND deleted_at IS NULL)),0) AS unread /* 110/6447 Voice-Ungelesene in Badge */
         FROM matches m JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
         LEFT JOIN profiles p ON p.user_id=u.id LEFT JOIN profiles mp ON mp.user_id=?
         WHERE (m.user_a_id=? OR m.user_b_id=?) AND m.unmatched_at IS NULL
           AND ${eligibleTarget()} AND ${notBotSql104('u')} AND COALESCE(p.dating_suspended,0)=0 /* 106: Bot-Match zaehlt nicht */
-          AND p.dating_profile_created_at IS NOT NULL AND mp.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
+          AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
           AND COALESCE(mp.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}`)
-        .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id).first();
+        .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,me.id).first(); /* 110/6447 +Voice-Bind */
        if(agg){unreadTotal=Number(agg.unread||0);totalConv=Number(agg.conv||0)}}catch(e){}
       return json({ok:true,conversations,unread_total:unreadTotal,truncated:totalConv>conversations.length,total_conversations:totalConv});
     }
@@ -6877,6 +6915,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='POST'&&path==='unmatch'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
+      if(strictBot104(me.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 110/6464 wie alle Dating-Routen
       if(!await rateLimit(env,me.id,'unmatch',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const matchId=body.match_id; // Snapshot 74 (KI8, 2877): strikt
       if(!Number.isSafeInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt'},400);
@@ -6984,14 +7023,14 @@ async function handleApiRequest(context){
       const where=like?(canSearchEmail?"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\' OR lower(COALESCE(u.email,'')) LIKE ? ESCAPE '\\'":"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\'"):'';
       const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,u.is_banned,u.suspended_until,u.suspension_kind,u.created_at,u.is_test_bot,
           CASE WHEN u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS email_verified,
-          CASE WHEN p.dating_profile_created_at IS NOT NULL THEN COALESCE(p.dating_visible,0) ELSE 0 END AS dating_visible,COALESCE(p.dating_suspended,0) AS dating_suspended,
+          CASE WHEN (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') THEN COALESCE(p.dating_visible,0) ELSE 0 END AS dating_visible,COALESCE(p.dating_suspended,0) AS dating_suspended,
           COALESCE(w.coins,0) AS coins,COALESCE(w.diamonds,0) AS diamonds
         FROM users u LEFT JOIN profiles p ON p.user_id=u.id
         LEFT JOIN wallets w ON w.user_id=u.id ${where}
         ORDER BY u.id DESC LIMIT ? OFFSET ?`);
       const rows=like?(canSearchEmail?await stmt.bind(like,like,like,limit,offset).all():await stmt.bind(like,like,limit,offset).all()):await stmt.bind(limit,offset).all();
       const users=(rows.results||[]).map(u=>{
-        const role=effectiveRole(u),wallet=walletView(u);
+        const role=effectiveRole(u),wallet=walletView(u,u); // 110/6453
         const maySeeWallet=u.id===admin.id||roleRank(role)<actorRank;
         return {id:u.id,username:u.username,display_name:safeProfileName(u.display_name,u.username),role,
           is_moderator:roleRank(role)>=1,is_admin:roleRank(role)>=2,is_superadmin:role==='superadmin',
@@ -7403,13 +7442,13 @@ function apiErrorResponse(error){
   if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
   if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415);
   if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Bitte später erneut versuchen.'},503);
-  console.error(error);return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500);
+  console.error(error);return json({ok:false,code:'temporarily_unavailable',error:'Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.'},503) /* 110/6446 nie Interner Fehler */;
 }
 export async function onRequest(context){
   try{
     const response=await handleApiRequest(context);
     if(response instanceof Response)return response;
     console.error('API handler returned no Response');
-    return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500);
+    return json({ok:false,code:'temporarily_unavailable',error:'Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.'},503) /* 110/6446 nie Interner Fehler */;
   }catch(error){return apiErrorResponse(error)}
 }
