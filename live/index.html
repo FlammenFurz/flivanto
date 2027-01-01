@@ -150,9 +150,9 @@
                 <button type="button" class="tool-item" role="menuitem" data-feature="guests">👥<span>Gäste</span><small id="guestCount">0/20</small></button>
                 <button type="button" class="tool-item" role="menuitem" data-feature="ranking">🏆<span>Rangliste</span></button>
                 <div class="tools-sep" role="separator" aria-label="Layout" title="Layout">▦</div>
-                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-right">🪟<span>Host groß</span><small data-layout-check>✓</small></button>
-                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="grid">▦<span>Raster</span><small data-layout-check></small></button>
-                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-top">⬒<span>Host oben</span><small data-layout-check></small></button>
+                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-right" aria-checked="true">🪟<span>Host groß</span><small data-layout-check>✓</small></button>
+                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="grid" aria-checked="false">▦<span>Raster</span><small data-layout-check></small></button>
+                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-top" aria-checked="false">⬒<span>Host oben</span><small data-layout-check></small></button>
                 <button id="arrangeBtn" type="button" class="tool-item" role="menuitem" aria-pressed="false">↔️<span>Anordnen</span></button>
               </div>
               <div class="controls" aria-label="Live Steuerung">
@@ -225,7 +225,7 @@
     </main>
 
     <dialog id="giftDialog" class="gift-dialog">
-      <form method="dialog" class="dialog-head"><h2 id="giftDialogHeading">Geschenk senden · 71</h2><button class="icon-button" aria-label="Schließen">×</button></form>
+      <form method="dialog" class="dialog-head"><h2 id="giftDialogHeading">Geschenk senden · 71</h2><button class="icon-button" type="submit" aria-label="Schließen">×</button></form>
       <p class="dialog-note" id="giftDialogNote">Geschenke gibt es nur im Live. ⭐ Premium-Geschenke sind nur gekennzeichnet und für alle mit Coins sendbar (kein Premium-Abo nötig). Der Preis wird serverseitig geprüft und atomar abgebucht. Ab 100 Coins erst antippen, dann nochmal tippen zum Senden. 🗳️❓📊🎡🎵 starten serverseitig echte Aktionen im Live (Abstimmung, Frage, Umfrage, Glücksrad-Ergebnis, Song-Warteschlange).</p>
       <div id="giftAction" class="gift-action" hidden>
         <h3 id="giftActionTitle"></h3>

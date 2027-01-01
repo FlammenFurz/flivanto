@@ -46,7 +46,7 @@
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
-    premiumExtra:false, premiumCheckBusy:false, giftFilter:'all', voiceRecording:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92
+    premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -115,6 +115,10 @@
 
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function nameOf(p){return p?.display_name || p?.username || 'Flivanto'}
+  // 93 100x: Zaehler vom Server nie als NaN/negativ anzeigen - ein
+  // kaputter likes_count machte likesShown per Math.max(NaN) fuer die
+  // ganze Sitzung zu "♥ NaN".
+  function countOf(v){ const n = Number(v); return Number.isFinite(n) ? Math.max(0,Math.floor(n)) : 0; }
   /* Snapshot 87 (KI2, 4114-4117): Widerspruch in der Server-Antwort
      (success:false/error/status failed neben ok:true) ist kein Erfolg.
      api() wirft nur bei ok===false/HTTP-Fehler; ohne diese Pruefung
@@ -241,7 +245,7 @@
     const ep = $('#emojiPicker');
     if(ep && !ep.hidden) lv.push('emoji');
     const panel = $('.panel.sheet-open');
-    if(state.voiceRecording || (state.voicePreview && !state.voiceSending)) lv.push('voice'); // 90/92: Aufnahme/Vorschau im Chat-Overlay unter Panel/Menue - Zurueck bricht/verwirft erst sie (nicht das Live); waehrend des Sendens keine Ebene (Upload laeuft sitzungsfest weiter)
+    if(state.voiceRecording || state.voiceStarting || (state.voicePreview && !state.voiceSending)) lv.push('voice'); // 93 auch Mikro-Startphase // 90/92: Aufnahme/Vorschau im Chat-Overlay unter Panel/Menue - Zurueck bricht/verwirft erst sie (nicht das Live); waehrend des Sendens keine Ebene (Upload laeuft sitzungsfest weiter)
     if(panel) lv.push('panel:' + (panel.id || 'panel'));
     if(els.toolsMenu && !els.toolsMenu.hidden) lv.push('tools');
     if(els.giftDialog?.open) lv.push('dialog');
@@ -444,7 +448,9 @@
     // an einzelnen Stellen (Follow/Spiel-Einladung/Moderation/Listen
     // meldeten sonst Fake-Erfolge). 'unconfirmed' = Ausgang unsicher,
     // Retry mit gleicher Idempotency-ID statt Doppel-Senden.
-    if(!res.ok || echoBad(data)){
+    // 93 (4718/4719): Leere/kaputte 200-Antwort ({}, HTML, kein ok)
+    // ist nie Erfolg/Verbunden - alle Live-Endpunkte liefern ok:true.
+    if(!res.ok || data.ok !== true || echoBad(data)){
       const err = new Error(typeof data.error === 'string' && data.error ? data.error
         : res.ok ? 'Nicht bestätigt. Bitte erneut tippen.'
         : 'Aktion gerade nicht möglich. Bitte erneut tippen.');
@@ -485,7 +491,7 @@
   }
   async function refreshPremiumExtras(){
     if(state.premiumCheckBusy) return state.premiumExtra;
-    state.premiumCheckBusy = true;
+    state.premiumCheckBusy = true; state.premiumCheckedAt = Date.now(); // 93 Ablauf/Kauf periodisch neu pruefen
     try{
       const [subs,me] = await Promise.allSettled([api('/me/subscriptions'), api('/me')]);
       const subsValid = subs.status === 'fulfilled' && !echoBad(subs.value) && Array.isArray(subs.value.premium);
@@ -1075,7 +1081,13 @@
     if(refreshBtn){ refreshBtn.disabled = true; refreshBtn.textContent = 'Lädt …'; }
     if(!state.room && !state.busy) setConnection(null,'Lädt …'); // Snapshot 83: Liste ueberschreibt weder Raum-Status noch laufenden Start/Beitritt
     try{
-      const data = await api('/live'); rememberIce(data); state.rooms = data.live || [];
+      const data = await api('/live');
+      // 93: Ohne echte Liste kein "Verbunden"/"niemand live" raten -
+      // alte Liste bleibt, Fehler wird ehrlich gezeigt.
+      if(!Array.isArray(data.live) || data.live.some(r=>!r || r.id == null || String(r.id) === '')
+         || (data.current_live != null && (typeof data.current_live !== 'object' || data.current_live.id == null)))
+        throw Object.assign(new Error('Live-Liste nicht bestätigt. Bitte erneut tippen.'),{code:'unconfirmed'});
+      rememberIce(data); state.rooms = data.live;
       // Rennen: Hash-Link/Beitritt kann inzwischen im Raum sein –
       // dann Lobby-Status/Rejoin nicht ueber den Raum schreiben.
       // Snapshot 82 (KI2, 3611-3620): Liste darf waehrend Start/
@@ -1245,7 +1257,21 @@
   // liefern Strings: strikt !== haette denselben Raum als fremd
   // gesehen -> gleicher Live-Link haette verlassen + neu beigetreten
   // (Host sogar mit Beenden-Bestaetigung). >0 gegen null/null.
-  function sameRoomId(a,b){ const x = Number(a), y = Number(b); return x > 0 && x === y; }
+  function sameRoomId(a,b){
+    // 93 (4711-4720): Raum-IDs sind serverseitig TEXT (Hex-Token),
+    // keine Zahlen. Number('a1b2…')=NaN machte jeden Vergleich falsch:
+    // Beitritt galt als unbestaetigt, Poll/Chat/Geschenke/Spiele
+    // verwarfen ihre Antworten als fremde Sitzung, Host-Zurueck
+    // stellte die Ebene nicht wieder her. Exakt als Text vergleichen;
+    // nur echte Zahlen-IDs (Host/User '05' vs 5) numerisch angleichen,
+    // zwei Text-IDs nie (0123 und 123 waeren verschiedene Raeume).
+    if(a == null || b == null) return false;
+    const x = String(a), y = String(b);
+    if(!x || !y) return false;
+    if(x === y) return true;
+    return (typeof a === 'number' || typeof b === 'number')
+      && /^\d+$/.test(x) && /^\d+$/.test(y) && Number(x) === Number(y);
+  }
   // Snapshot 84 (KI2, 3811-3820): Raum-ID allein reicht nicht -
   // verlassen + dasselbe Live erneut betreten ist eine neue Sitzung
   // (roomGen). Alte Antworten/Finallys duerfen dort nichts mehr
@@ -1528,7 +1554,10 @@
     const run = (async () => {
     try{
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:isPublisher()}});
-      if(data.room && sameSession(roomId,gen) && !state.leaving && seq >= roomFetchApplied){
+      // 93: Heartbeat ohne passenden Raum ist kein Verbindungsbeweis.
+      if(!sameRoomId(data.room?.id,roomId))
+        throw Object.assign(new Error('Live nicht bestätigt.'),{code:'unconfirmed'});
+      if(sameSession(roomId,gen) && !state.leaving && seq >= roomFetchApplied){
         roomFetchApplied = seq; updateRoom(data.room);
       }
     }catch(e){
@@ -1538,7 +1567,7 @@
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
       else if(['network','unconfirmed'].includes(e.code)){
-        state.pollFails++;
+        state.pollFails++; setConnection(false,'Verbindung prüfen'); // 93 nie weiter "Live verbunden" zeigen
         if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
       }
     }
@@ -1562,12 +1591,16 @@
     try{
       const q = new URLSearchParams({room_id:roomId,after_signal:state.afterSignal,after_message:state.afterMessage});
       const data = await api('/live/room?' + q);
+      // 93: Nur der eigene Raum im Echo zaehlt als verbunden; fremder/
+      // fehlender Raum darf weder Chat noch "Live verbunden" ausloesen.
+      if(!sameRoomId(data.room?.id,roomId))
+        throw Object.assign(new Error('Live nicht bestätigt.'),{code:'unconfirmed'});
       rememberIce(data);
       // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
       // nicht im neuen Raum landen und afterMessage nicht verstellen.
       if(!sameSession(roomId,gen) || state.leaving) return;
       for(const message of data.messages || []){
-        state.afterMessage = Math.max(state.afterMessage,Number(message.id || 0));
+        if(Number.isFinite(Number(message.id))) state.afterMessage = Math.max(state.afterMessage,Number(message.id)); // 93 NaN-ID vergiftet den Cursor nicht
         addChat(message);
         // Kein Host-Auto-Start mehr: Interaktive Geschenk-Effekte
         // erzeugt der Server atomar (room.gift_effects), siehe
@@ -1582,11 +1615,14 @@
       // Snapshot 84: Session mitgeben - ein angestautes Alt-Signal
       // darf nach Rejoin ins selbe Live keinen Peer mehr aufbauen.
       for(const signal of data.signals || []){
-        state.afterSignal = Math.max(state.afterSignal,Number(signal.id || 0));
+        if(Number.isFinite(Number(signal.id))) state.afterSignal = Math.max(state.afterSignal,Number(signal.id)); // 93 s. afterMessage
         state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId,gen)).catch(()=>{});
       }
       setConnection(true,'Live verbunden');
       state.pollFails = 0; showReconnect(false);
+      // 93: Premium-Ablauf/Kauf im laufenden Live spaetestens nach
+      // 5 Min. neu pruefen (Basis-Filter bleiben immer gratis).
+      if(Date.now() - state.premiumCheckedAt > 300000) refreshPremiumExtras();
       maybeBecomeGuest();
     }catch(e){
       if(!sameSession(roomId,gen) || state.leaving || seq < roomFetchApplied) return;
@@ -1625,7 +1661,7 @@
     els.roomTitle.textContent = room.title || 'Flivanto Live';
     els.roomMeta.textContent = `${room.host_display_name || room.host_username || 'Host'} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`;
     els.roleBadge.textContent = isHost() ? 'Host' : state.me?.role === 'guest' ? 'Gast' : 'Zuschauer';
-    state.likesShown = Math.max(state.likesShown,Number(room.likes_count || 0));
+    state.likesShown = Math.max(state.likesShown,countOf(room.likes_count)); // 93
     els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
     renderHostPill(room);
     els.viewerPill.textContent = '👁 ' + viewerCountOf(room).toLocaleString('de-DE');
@@ -1727,7 +1763,7 @@
   function renderHostPill(room){
     const name = room.host_display_name || room.host_username || 'Host';
     els.hostName.textContent = name + (room.host_premium === true ? ' ⭐' : ''); // 4216
-    els.hostHearts.textContent = '♥ ' + Math.max(state.likesShown,Number(room.likes_count || 0)).toLocaleString('de-DE');
+    els.hostHearts.textContent = '♥ ' + Math.max(state.likesShown,countOf(room.likes_count)).toLocaleString('de-DE'); // 93
     const hostPart = (room.participants || []).find(x=>x.role === 'host'
       || String(x.user_id) === String(room.host_id));
     const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart);
@@ -1761,6 +1797,11 @@
     try{
       const data = await api('/follow', {method:'POST',
         body:{following_id:Number(room.host_id), action:unfollow ? 'unfollow' : 'follow'}});
+      // 93: Erfolg nur mit passendem Echo, nie aus leerer Antwort raten.
+      if(typeof data.following !== 'boolean'
+         || (unfollow && data.following !== false)
+         || (!unfollow && data.following !== true && data.requested !== true))
+        throw Object.assign(new Error('Follow nicht bestätigt. Bitte erneut tippen.'),{code:'unconfirmed'});
       if(sameSession(room.id,followGen) || !state.room) state.hostFollow = {hostId:room.host_id, following:!unfollow && !data.requested,
                           requested:!!data.requested}; // Snapshot 84: Alt-Antwort ueberschreibt neue Sitzung nicht
       if(sameSession(room.id,followGen)) toast(data.requested ? 'Follow-Anfrage gesendet.' : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
@@ -1913,10 +1954,10 @@
     if(sig === state.rankingSig && els.ranking.innerHTML) return;
     state.rankingSig = sig;
     els.ranking.innerHTML = (rows.length
-      ? rows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}${premiumMark(withAvatar(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</span></li>`).join('')
+      ? rows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}${premiumMark(withAvatar(p))}</strong> · ${countOf(p.gift_coins).toLocaleString('de-DE')} Coins</span></li>`).join('')
       : '<li class="empty">Noch keine Geschenke.</li>')
       + (gameRows.length
-        ? '<li class="empty">🎮 Spiele-Punkte</li>' + gameRows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}${premiumMark(withAvatar(p))}</strong> · ${Number(p.points || 0).toLocaleString('de-DE')} Punkte · ${Number(p.wins || 0).toLocaleString('de-DE')} Siege</span></li>`).join('')
+        ? '<li class="empty">🎮 Spiele-Punkte</li>' + gameRows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}${premiumMark(withAvatar(p))}</strong> · ${countOf(p.points).toLocaleString('de-DE')} Punkte · ${countOf(p.wins).toLocaleString('de-DE')} Siege</span></li>`).join('')
         : '');
     const top = rows[0];
     const goal = state.room?.goal;
@@ -1925,9 +1966,9 @@
     // selbst "Creator-Ziel" genannt hat.
     const hasGoal = goal && Number(goal.coins) > 0 && String(goal.label || '').trim();
     els.rankChip.textContent = top
-      ? '🏆 ' + nameOf(top) + ' · ' + Number(top.gift_coins || 0).toLocaleString('de-DE') + ' Coins'
+      ? '🏆 ' + nameOf(top) + ' · ' + countOf(top.gift_coins).toLocaleString('de-DE') + ' Coins'
       : hasGoal
-        ? '🎯 ' + goal.label + ' ' + Number(goal.progress || 0).toLocaleString('de-DE') + '/' + Number(goal.coins).toLocaleString('de-DE')
+        ? '🎯 ' + goal.label + ' ' + countOf(goal.progress).toLocaleString('de-DE') + '/' + countOf(goal.coins).toLocaleString('de-DE')
         : '🎁 0';
   }
   function addChat(m){
@@ -2240,6 +2281,10 @@
         return;
       }
       if(!sameSession(roomId,guestGen)) return; // Snapshot 85
+      // 93: Gast nur mit Server-Echo role=guest/host im eigenen Raum,
+      // eine leere/kaputte 200-Antwort startet keine Kamera als "Gast".
+      if(!sameRoomId(data.room?.id,roomId) || !['guest','host'].includes(data.role))
+        throw Object.assign(new Error('Gast-Freigabe nicht bestätigt. Bitte erneut tippen.'),{code:'unconfirmed'});
       const hadMedia = !!state.localStream?.active;
       let mediaError = null;
       try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
@@ -2293,6 +2338,9 @@
       // waehrend man wartet). Erst nach Freigabe Kamera/Mikro starten.
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:true}});
       if(!sameSession(roomId,guestGen)) return; // Snapshot 85
+      // 93: s. becomeGuest - ohne Gast-Echo weiter ehrlich warten.
+      if(!sameRoomId(data.room?.id,roomId) || !['guest','host'].includes(data.role))
+        throw Object.assign(new Error('Gast-Freigabe nicht bestätigt.'),{code:'unconfirmed'});
       const hadMedia = !!state.localStream?.active;
       let mediaError = null;
       try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
@@ -3090,7 +3138,7 @@
     if(poll){
       const options = Array.isArray(poll.options) ? poll.options : [];
       const counts = Array.isArray(poll.counts) ? poll.counts : [];
-      const total = counts.reduce((a,c)=>a + Number(c || 0),0);
+      const total = counts.reduce((a,c)=>a + countOf(c),0); // 93 kein NaN-%-Balken
       const mine = ia.myVotes[poll.id];
       const pollEffect = effects.find(e=>(effectType(e) === 'poll' || effectType(e) === 'vote')
         && e.status === 'active' && String(e.poll_id) === String(poll.id));
@@ -3103,7 +3151,7 @@
           : '<p class="panel-note">Tippe auf eine Antwort. Du kannst deine Stimme ändern.</p>')
         + '<div class="poll-options">'
         + options.map((o,i)=>{
-            const c = Number(counts[i] || 0), pct = total ? Math.round(c / total * 100) : 0;
+            const c = countOf(counts[i]), pct = total ? Math.round(c / total * 100) : 0; // 93
             const attr = poll.kind === 'gift'
               ? 'data-poll-gift="' + esc(o) + '"'
               : 'data-poll-choice="' + i + '"';
@@ -3374,7 +3422,11 @@
       state.tapInFlight++;
       try{
         const data = await api('/live/game/tap',{method:'POST',body:{...extra,room_id:roomId}});
-        if(data.game && sameSession(roomId,gameGen)){ state.room.game = data.game; renderGame(); } // Snapshot 84
+        // 93: Nur ein echtes Spiel-Echo der 8 Typen uebernehmen.
+        if(!data.game || typeof data.game !== 'object'
+           || !LIVE_GAME_TYPES.includes(data.game.type === 'tictactoe' ? 'tic-tac-toe' : data.game.type === 'maumau' ? 'mau-mau' : data.game.type))
+          throw Object.assign(new Error('Spielzug nicht bestätigt.'),{code:'unconfirmed'});
+        if(sameSession(roomId,gameGen)){ state.room.game = data.game; renderGame(); } // Snapshot 84
         return data;
       }catch(e){ if(sameSession(roomId,gameGen)) toast(e.message); } // Snapshot 70/84: kein fremder Toast in neuer Sitzung
       finally{ if(gameGen === state.roomGen) state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // Snapshot 84: Alt-Tap zaehlt neue Sitzung nicht runter
@@ -3403,6 +3455,11 @@
     let rendered = false;
     try{
       const data = await api('/live/game/' + action,{method:'POST',body:{...extra,room_id:roomId}}); // 2719 Raum fest
+      // 93: Jede Spiel-Aktion liefert game im Echo (auch invite/close);
+      // ohne passenden Typ der 8 Spiele kein Erfolg/Einladungs-Platz.
+      if(!data.game || typeof data.game !== 'object'
+         || !LIVE_GAME_TYPES.includes(data.game.type === 'tictactoe' ? 'tic-tac-toe' : data.game.type === 'maumau' ? 'mau-mau' : data.game.type))
+        throw Object.assign(new Error('Spiel-Aktion nicht bestätigt. Bitte erneut tippen.'),{code:'unconfirmed'});
       if(action === 'invite' && sameSession(roomId,gameGen)){ state.gameInvited.add(Number(extra.user_id)); state.playersSig=''; }
       if(!sameSession(roomId,gameGen)) return data; // Snapshot 84: Alt-Stand ueberschreibt neue Sitzung nicht
       // Snapshot 80 (KI2, 3411-3420): Busy vor dem Neuzeichnen
@@ -4122,7 +4179,7 @@
   }
   function mauCount(view,p){
     const n = view.hand_counts?.[p.seat] ?? view.hand_counts?.[p.user_id];
-    return n == null ? null : Number(n);
+    return n == null || !Number.isFinite(Number(n)) ? null : countOf(n); // 93
   }
   function mauIllegalHint(view){
     if(view.pending_draw > 0){
@@ -4328,7 +4385,7 @@
       chain,
       left_end:Number.isInteger(left) ? left : null,
       right_end:Number.isInteger(right) ? right : null,
-      draw_count:drawCount == null ? null : Number(drawCount),
+      draw_count:drawCount == null || !Number.isFinite(Number(drawCount)) ? null : countOf(drawCount), // 93 kein 'NaN Steine'
       legal, legal_provided:Array.isArray(legalRaw),
       can_draw:pick('can_draw'), can_pass:pick('can_pass'),
       phase:pick('phase') || (game.status === 'ended' ? 'ended' : 'play'),
@@ -4369,7 +4426,7 @@
   }
   function dominoCount(view,p){
     const n = view.hand_counts?.[p.seat] ?? view.hand_counts?.[p.user_id];
-    return n == null ? null : Number(n);
+    return n == null || !Number.isFinite(Number(n)) ? null : countOf(n); // 93
   }
   function dominoHtml(game){
     const view = dominoView(game);
@@ -5167,7 +5224,7 @@
             const filled = cats.filter(c=>card[c.id] !== undefined && card[c.id] !== null).length;
             const total = game.scores?.[p.seat] ?? game.scores?.[p.user_id]
               ?? Object.values(card).reduce((a,b)=>a + (Number(b) || 0),0);
-            return `<span><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}: ${Number(total).toLocaleString('de-DE')} Punkte · ${filled}/${cats.length} Kategorien</span>`;
+            return `<span><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}: ${countOf(total).toLocaleString('de-DE')} Punkte · ${filled}/${cats.length} Kategorien</span>`;
           }).join('') + '</div>';
     }
     if(game.type === 'mau-mau') body += mauHtml(game);
@@ -5452,7 +5509,9 @@
       // die alte Liste koennte das neue eigene Live als Gegner
       // zeigen. Verwerfen, der neue Raum laedt seine eigene Liste.
       if(!sameSession(roomId,gen)) return; // Snapshot 84
-      state.battleRooms = (data.live || []).filter(r=>!sameRoomId(r.id,roomId)); // Snapshot 68: eigenes Live nie als Gegner (String-/Zahl-ID)
+      // 93: Kaputte Liste nicht als "kein Gegner-Live" zeigen, alte bleibt.
+      if(!Array.isArray(data.live)) throw new Error('Live-Liste nicht bestätigt.');
+      state.battleRooms = data.live.filter(r=>r && r.id != null && !sameRoomId(r.id,roomId)); // Snapshot 68/93 eigenes Live nie als Gegner
       state.battleSig = ''; renderBattle();
     }catch(e){}
   }
@@ -5569,9 +5628,9 @@
     const winnerText = battle.winner === 'me' ? '🏆 Ihr habt gewonnen!' : battle.winner === 'opponent' ? '🏆 ' + oppName + ' hat gewonnen.' : battle.winner === 'tie' ? '🤝 Unentschieden!' : '';
     els.battleBody.innerHTML = `
       <div class="battle-scores">
-        <div><small>Dein Live</small><strong>${my == null ? '🌫️' : Number(my).toLocaleString('de-DE')}</strong></div>
+        <div><small>Dein Live</small><strong>${my == null || !Number.isFinite(Number(my)) ? '🌫️' : countOf(my).toLocaleString('de-DE')}</strong></div>
         <div><small id="battleTimer">${esc(battleTimeLeft(battle))}</small><strong>VS</strong></div>
-        <div><small>${esc(oppName)}</small><strong>${opp == null ? '🌫️' : Number(opp).toLocaleString('de-DE')}</strong></div>
+        <div><small>${esc(oppName)}</small><strong>${opp == null || !Number.isFinite(Number(opp)) ? '🌫️' : countOf(opp).toLocaleString('de-DE')}</strong></div>
       </div>
       <div class="battle-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
       <p class="panel-note">${battle.fog ? '🌫️ Punkte sind gerade versteckt. ' : ''}${battle.multiplier > 1 ? '⚡ Punkte ×' + battle.multiplier + '. ' : ''}Geschenke = Punkte, Herzen ×3.${battle.mode === 'team' && battle.team_scores ? ' Team A ' + Number(battle.team_scores.A||0) + ' · Team B ' + Number(battle.team_scores.B||0) + '.' : ''}</p>
@@ -5949,7 +6008,7 @@
       if(open){ open.classList.remove('sheet-open'); syncBackStack(); return; }
       // 91 gleiche Reihenfolge wie Handy-Zurueck (backLevels:
       // emoji unter voice): erst Aufnahme, dann Emoji-Auswahl.
-      if(state.voiceRecording || state.voicePreview){ cancelVoiceRecording?.(); return; } // 92 Vorschau verwerfen, Live bleibt
+      if(state.voiceRecording || state.voiceStarting || state.voicePreview){ cancelVoiceRecording?.(); return; } // 92/93 Vorschau/Start verwerfen, Live bleibt
       if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
       if(state.arrangeMode) setArrangeMode(false);
     });
@@ -6011,7 +6070,8 @@
       emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack();
       try{
         const data = await api('/live/chat',{method:'POST',body:{room_id:roomId,body:text,client_msg_id:clientMsgId}});
-        if(echoBad(data)) throw Object.assign(new Error('Nachricht nicht bestätigt. Sie steht wieder im Feld – sende sie erneut.'),{code:'network'}); // 4115 Pending/Text bleiben
+        // 93: Nur positive Nachrichten-ID ist ein Sende-Echo.
+        if(echoBad(data) || !(Number.isSafeInteger(Number(data.id)) && Number(data.id) > 0)) throw Object.assign(new Error('Nachricht nicht bestätigt. Sie steht wieder im Feld – sende sie erneut.'),{code:'network'}); // 4115 Pending/Text bleiben
         if(state.chatPending === chatPendingObj) state.chatPending = null; // 2912 neuer Vorgang bleibt
         if(data.duplicate && sameSession(roomId,chatGen)) toast('Nachricht war schon gesendet.');
         if(sameSession(roomId,chatGen)) pollRoom(); // Snapshot 84
@@ -6044,7 +6104,7 @@
       + String(Math.floor(ms / 1000) % 60).padStart(2,'0');
     const syncVoiceUi = () => {
       const recording = !!(voiceRec && voiceRec.rec.state === 'recording');
-      state.voiceRecording = recording;
+      state.voiceRecording = recording; state.voiceStarting = voiceStarting; // 93 Zurueck/Escape auch in der Startphase
       // 92: Vorschau gehoert zu ihrer Sitzung - laeuft ihr Upload
       // noch, waehrend schon ein neues Live offen ist, bleibt sie
       // dort unsichtbar und sperrt nichts (Ende raeumt sie weg).
@@ -6082,6 +6142,7 @@
       if(emojiBtn) emojiBtn.disabled = voiceBusy;
       if(sendBtn) sendBtn.disabled = voiceBusy;
       if(voiceBusy && !emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); }
+      syncBackStack(); // 93 Start/Aufnahme/Vorschau-Ebene immer synchron
     };
     const discardVoicePreview = () => {
       if(!voicePreview) return false;
@@ -6302,7 +6363,13 @@
       }
     });
     window.addEventListener('online',()=>{ refreshPremiumExtras(); if(state.room){ stopYoutubeInShell(); setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); }); // Snapshot 68: zurueck im Live = YouTube aus
-    document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); } });
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ refreshPremiumExtras(); if(state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); } } }); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
+    // 93 (4718): Offline sofort ehrlich zeigen statt bis zum naechsten
+    // Poll-Timeout weiter "Live verbunden"/"Verbunden" stehen zu lassen.
+    window.addEventListener('offline',()=>{
+      setConnection(false,'Nicht verbunden');
+      if(state.room) showReconnect(true,'Keine Verbindung. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
+    });
     // 2718: Fokus zurueck ins laufende Live (Shell-Overlay/App-Wechsel
     // ohne visibilitychange) stoppt YouTube ebenfalls. Lobby: nichts.
     window.addEventListener('focus',()=>{ if(state.room) stopYoutubeInShell(); });
