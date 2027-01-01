@@ -399,6 +399,8 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
 @media (max-width:420px){.flvc-invite-actions .flvc-btn{flex-basis:100%}}
 
 /* Nur Sprachnachricht: Chaträume + Dating (Snapshot 87/89) */
+/* Snapshot 93 (4741/4742): Voice-Leiste bleibt einzige Eingabe in
+   Raum/Freunde/Match – Recorder-Fehler/Hintergrund ehrlich in JS. */
 .flvc-voice-bar{position:sticky;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
 .flvc-voice-note{margin:0 0 8px;color:var(--mut);font-size:13px;font-weight:700;text-align:center}
 .flvc-voice-row,.flvc-voice-preview{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
