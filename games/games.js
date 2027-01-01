@@ -1,3 +1,23 @@
+// Snapshot 101 (KI3, Aufgaben 5521-5530): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Repariert: Riesen-Namen/Titel vom Server (50k Zeichen)
+// bauten 100-300 KB HTML je Spiel, oeffentliche Liste
+// 10 MB, Raum-Huelle 200 KB, Chat 100 KB; Bidi-/Steuer-
+// zeichen (U+202E u. a.) in Namen/Texten gingen roh durch
+// (Anzeige-Spoofing); Emoji an der Kappungsgrenze wurden
+// halbiert (lone surrogate); Fake-Sieger/Rangliste mit
+// Sitz 'constructor'/'toString'/'__proto__' kam durch die
+// Prototyp-Kette von knownSeats98, echter Spieler mit
+// solchem Sitz flog aus cleanPlayers100. Jetzt Namen/
+// Titel gekappt, Text-Hygiene in cleanText99/esc,
+// surrogat-sicheres Kappen, Sitz-Maps ohne Prototyp.
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe 5/15/25/35 + Start 0/10/20/30
+// fangfrei, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Geheimnisse nie in Views, Text ODER Voice,
+// move_id-Idempotenz bleibt.
 // Snapshot 100 (KI3, Aufgaben 5421-5430): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Repariert: kaputte Einzelwerte im Spielstand liessen
@@ -2853,7 +2873,7 @@
     if (v == null || (typeof v === 'number' && !isFinite(v)) ||
         typeof v === 'object' || typeof v === 'function' ||
         typeof v === 'symbol') return '';
-    return String(v).replace(/[&<>"']/g, function (c) {
+    return stripDirty101(String(v)).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
@@ -2864,8 +2884,18 @@
   // Verkettungen landet - esc() allein hilft nicht, wenn
   // '👤 ' + {} schon '[object Object]' als String ist.
   // Nur echte Strings (und endliche Zahlen) sind Text.
+  // Snapshot 101: Bidi-/Steuerzeichen aus Server-Text
+  // entfernen (U+202E dreht die Anzeige um = Spoofing in
+  // Namen/Chat/Titeln, C0-Steuerzeichen zerstoeren Zeilen),
+  // halbe Surrogatpaare raus. Tab/Zeilenumbruch bleiben,
+  // Emoji-ZWJ (U+200D) bleibt.
+  function stripDirty101(t) {
+    return t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '')
+      .replace(/([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g,
+        function (m101, pair101) { return pair101 || ''; });
+  }
   function cleanText99(v) {
-    if (typeof v === 'string') return v;
+    if (typeof v === 'string') return stripDirty101(v);
     if (typeof v === 'number' && isFinite(v)) return String(v);
     return '';
   }
@@ -2878,18 +2908,30 @@
   // bleiben unveraendert; nur Muell wird gekappt/verworfen.
   function capText100(v, max) {
     var t = cleanText99(v);
-    return t.length > max ? t.slice(0, max) + '…' : t;
+    if (t.length <= max) return t;
+    var cut = t.slice(0, max);
+    // Snapshot 101: Emoji an der Grenze nicht halbieren.
+    var last = cut.charCodeAt(cut.length - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) cut = cut.slice(0, -1);
+    return cut + '…';
   }
   function cleanPlayers100(list) {
     if (!Array.isArray(list)) return [];
-    var seen = {}, out = [];
+    // Snapshot 101: Map ohne Prototyp - Sitz 'constructor'
+    // war sonst schon "gesehen" und der Spieler verschwand;
+    // Namen kappen (50k-Name = 100-300 KB HTML je Spiel).
+    var seen = Object.create(null), out = [];
     list.forEach(function (pl) {
       if (!pl || typeof pl !== 'object' || Array.isArray(pl)) return;
       if (typeof pl.seat !== 'string' && typeof pl.seat !== 'number') return;
-      var seat = String(pl.seat);
+      var seat = stripDirty101(String(pl.seat)).slice(0, 64);
       if (!seat || seen[seat] || out.length >= 8) return;
       seen[seat] = true;
-      out.push(Object.assign({}, pl, { seat: seat }));
+      var cp = Object.assign({}, pl, { seat: seat });
+      ['name', 'display_name', 'username'].forEach(function (k) {
+        if (cp[k] != null) cp[k] = capText100(cp[k], 80);
+      });
+      out.push(cp);
     });
     return out;
   }
@@ -2921,7 +2963,7 @@
     if (st.message != null) out.message = capText100(st.message, 500);
     if (st.scores && typeof st.scores === 'object' &&
         !Array.isArray(st.scores)) {
-      var scores = {};
+      var scores = Object.create(null);
       Object.keys(st.scores).slice(0, 16).forEach(function (k) {
         var n = Number(st.scores[k]);
         scores[k] = st.scores[k] != null && isFinite(n)
@@ -2931,7 +2973,7 @@
     }
     if (st.tokens && typeof st.tokens === 'object' &&
         !Array.isArray(st.tokens)) {
-      var tokens = {};
+      var tokens = Object.create(null);
       Object.keys(st.tokens).slice(0, 8).forEach(function (k) {
         var arr = Array.isArray(st.tokens[k]) ? st.tokens[k] : [];
         tokens[k] = arr.slice(0, 4).map(function (pos) {
@@ -2949,7 +2991,19 @@
         return Number.isInteger(d) && d >= 1 && d <= 6 ? d : null;
       });
     ['hand', 'chain', 'cards'].forEach(function (k) {
-      if (Array.isArray(st[k])) out[k] = st[k].slice(0, 96);
+      if (Array.isArray(st[k])) out[k] = st[k].slice(0, 96)
+        .map(function (it101) {
+          // Snapshot 101: Riesen-Strings/Symbole kappen
+          // (Memory-Symbol 50k = 100 KB HTML).
+          if (typeof it101 === 'string') return capText100(it101, 64);
+          if (it101 && typeof it101 === 'object' &&
+              !Array.isArray(it101) && it101.symbol != null) {
+            var cc101 = Object.assign({}, it101);
+            cc101.symbol = capText100(it101.symbol, 32);
+            return cc101;
+          }
+          return it101;
+        });
     });
     if (typeof st.board === 'string') out.board = st.board.slice(0, 500);
     if (st.question && typeof st.question === 'object' &&
@@ -4206,7 +4260,8 @@
   // 527: Ein Bot heisst IMMER Bot <Name> (KI), egal was der Server
   // als display_name schickt – nie wie ein Mensch, nie 👤.
   function botName(p) {
-    var raw = p ? (cleanText99(p.name) || cleanText99(p.display_name))
+    var raw = p ? (capText100(p.name, 80) ||
+      capText100(p.display_name, 80))
       .replace(/ \((Computer|KI)\)$/, '').trim() : '';
     if (BOT_NAMES.indexOf(raw) >= 0) return raw;
     if (/^Bot [A-Za-zÄÖÜäöüß-]+$/.test(raw)) return raw; // klar Bot, Name vom Server
@@ -4221,8 +4276,9 @@
     if (!p) return '';
     if (p.is_system || p.kind === 'system') return '📣 Flivanto';
     if (p.kind === 'ai' || p.is_ai) return '🤖 ' + botName(p) + ' (KI)';
-    return '👤 ' + (cleanText99(p.name) || cleanText99(p.display_name) ||
-      cleanText99(p.username) || 'Spieler');
+    return '👤 ' + (capText100(p.name, 80) ||
+      capText100(p.display_name, 80) ||
+      capText100(p.username, 80) || 'Spieler');
   }
   // 731: Profilbild nur als eigener Media-Pfad (wie Backend
   // safeStoredAvatarUrl) – keine fremden/javascript:/data:-URLs,
@@ -4252,8 +4308,9 @@
       return '<span class="' + cls + ' system" aria-hidden="true">📣</span>';
     if (p.kind === 'ai' || p.is_ai)
       return '<span class="' + cls + ' bot" role="img" aria-label="Bot, kein Mensch">🤖</span>';
-    var name = cleanText99(p.name) || cleanText99(p.display_name) ||
-      cleanText99(p.username) || 'Spieler';
+    var name = capText100(p.name, 80) ||
+      capText100(p.display_name, 80) ||
+      capText100(p.username, 80) || 'Spieler';
     // Snapshot 96: erstes Zeichen als Codepoint, nicht
     // charAt(0) - das zerriss Emoji/Surrogatpaare am
     // Namensanfang zu einem kaputten Ersatzzeichen.
@@ -4327,7 +4384,7 @@
   // abstuerzen (ranking.map auf String) noch Fake-Sieger
   // ('Gewinner: Mitspieler') oder NaN-Punkte zeigen.
   function knownSeats98(room, st) {
-    var seats98 = {};
+    var seats98 = Object.create(null); // Snapshot 101: kein Proto-Sitz
     [room && room.players, st && st.players].forEach(function (list98) {
       if (Array.isArray(list98)) list98.forEach(function (p98) {
         if (p98 && p98.seat != null) seats98[String(p98.seat)] = true;
@@ -4345,8 +4402,8 @@
     }).map(function (r98, i98) {
       var rank98 = Math.floor(Number(r98.rank));
       var score98 = Number(r98.score);
-      return { seat: r98.seat, name: cleanText99(r98.name),
-        username: cleanText99(r98.username),
+      return { seat: r98.seat, name: capText100(r98.name, 80),
+        username: capText100(r98.username, 80),
         is_ai: r98.is_ai, avatar_url: r98.avatar_url,
         rank: isFinite(rank98) && rank98 >= 1 ? rank98 : i98 + 1,
         score: isFinite(score98) ? score98 : 0 };
@@ -4506,7 +4563,7 @@
   }
   function normalizeRoom(r) {
     if (!r) return null;
-    var aiIdx = 0, usedBotNames = {};
+    var aiIdx = 0, usedBotNames = Object.create(null);
     var players = (Array.isArray(r.members) ? r.members : [])
       .filter(function (m) { return m && typeof m === 'object'; })
       .map(function (m) {
@@ -4523,27 +4580,28 @@
           : (BOT_NAMES.find(function (n) { return !usedBotNames[n]; }) ||
              'Bot ' + (aiIdx + 1));
         usedBotNames[name] = true;
-      } else name = cleanText99(m.display_name) ||
-        cleanText99(m.username) || 'Spieler';
+      } else name = capText100(m.display_name, 80) ||
+        capText100(m.username, 80) || 'Spieler';
       return { id: ai ? 'ai-' + aiIdx : m.user_id,
         user_id: ai ? null : (m.user_id == null ? null : m.user_id),
-        username: ai ? null : (cleanText99(m.username) || null),
+        username: ai ? null : (capText100(m.username, 80) || null),
         // Bot nie mit Foto, auch wenn der Server eins schickt.
         avatar_url: ai ? null : safeAvatarUrl(m.avatar_url),
         name: name,
         kind: ai ? 'ai' : 'human', is_ai: ai,
         aiIndex: ai ? aiIdx++ : null,
         spectator: m.role === 'spectator', isHost: !!m.is_host,
-        seat: cleanText99(m.seat) || null,
-        aiSlot: cleanText99(m.ai_slot) || null,
+        seat: cleanText99(m.seat).slice(0, 64) || null,
+        aiSlot: cleanText99(m.ai_slot).slice(0, 64) || null,
         // Snapshot 96: kaputte Server-Zahl = keine Zahl,
         // nie 'NaN Punkte' in der Spielerliste.
         score: m.score == null || !isFinite(Number(m.score))
-          ? null : Number(m.score) };
+          ? null : Math.max(-1000000000,
+              Math.min(1000000000, Number(m.score))) };
     });
-    return { id: r.id, code: cleanText99(r.join_code),
+    return { id: r.id, code: cleanText99(r.join_code).slice(0, 32),
       gameType: canonicalGameType(r.game_type),
-      title: cleanText99(r.title),
+      title: capText100(r.title, 120),
       visibility: cleanText99(r.visibility) || 'code',
       status: r.status === 'ended' ? 'finished'
         : (cleanText99(r.status) || 'waiting'),
@@ -5097,8 +5155,8 @@
     var r = extra || (Array.isArray(room.ranking) ? room.ranking : [])
       .find(function (x) { return x && x.seat === seat; });
     if (!r) return null;
-    return { name: cleanText99(r.name),
-      username: cleanText99(r.username) || null, seat: seat,
+    return { name: capText100(r.name, 80),
+      username: capText100(r.username, 80) || null, seat: seat,
       is_ai: !!r.is_ai, kind: r.is_ai ? 'ai' : 'human',
       avatar_url: r.is_ai ? null : safeAvatarUrl(r.avatar_url) };
   }
@@ -6165,19 +6223,35 @@
   // Wurf des Spielers am Zug; "🎲 N" in der Server-Meldung =
   // Wurf ohne Zugmoeglichkeit). Nichts wird erfunden: ohne
   // beobachteten Wurf steht ehrlich "noch kein Wurf" am Wuerfel.
-  var ludoDiceHist = { room: '', bySeat: {}, list: [], lastTurnSeat: null, seenSig: '', first: true };
+  var ludoDiceHist = { room: '', bySeat: Object.create(null), list: [], lastTurnSeat: null, seenSig: '', first: true };
   function ludoDiceObserve(room, st) {
     var players = st.players || [];
-    var seats = {};
+    var seats = Object.create(null); // Snapshot 101
     players.forEach(function (p) { seats[p.seat] = true; });
     if (ludoDiceHist.room !== String(room.id)) {
-      ludoDiceHist = { room: String(room.id), bySeat: {}, list: [],
+      ludoDiceHist = { room: String(room.id),
+        bySeat: Object.create(null), list: [],
         lastTurnSeat: null, seenSig: '', first: true };
       try {
         var saved = JSON.parse(sessionStorage.getItem('flivanto-ludo-dice-' + room.id) || 'null');
-        if (saved && saved.bySeat && Array.isArray(saved.list)) {
-          ludoDiceHist.bySeat = saved.bySeat;
-          ludoDiceHist.list = saved.list.slice(-12);
+        if (saved && saved.bySeat && typeof saved.bySeat === 'object' &&
+            Array.isArray(saved.list)) {
+          // Snapshot 101: gespeicherte Historie saeubern
+          // (kaputte Werte/Sitze, Proto-Schluessel).
+          Object.keys(saved.bySeat).slice(0, 8).forEach(function (sk) {
+            var sv = Number(saved.bySeat[sk]);
+            if (Number.isInteger(sv) && sv >= 1 && sv <= 6)
+              ludoDiceHist.bySeat[sk.slice(0, 64)] = sv;
+          });
+          ludoDiceHist.list = saved.list.slice(-12).filter(function (e101) {
+            return e101 && typeof e101 === 'object' &&
+              e101.seat != null &&
+              Number.isInteger(Number(e101.value)) &&
+              Number(e101.value) >= 1 && Number(e101.value) <= 6;
+          }).map(function (e101) {
+            return { seat: String(e101.seat).slice(0, 64),
+              value: Number(e101.value) };
+          });
         }
       } catch (e) {}
     }
@@ -6185,7 +6259,7 @@
       return seat != null && seats[seat] && Number.isInteger(Number(v)) &&
         Number(v) >= 1 && Number(v) <= 6;
     };
-    var prevBySeat = Object.assign({}, ludoDiceHist.bySeat);
+    var prevBySeat = Object.assign(Object.create(null), ludoDiceHist.bySeat);
     var engineChangedSeat = null;
     // Engine-Felder (KI4: dice_by_player + last_rolls je Sitz,
     // dazu defensiv weitere Schreibweisen).
@@ -9642,10 +9716,12 @@
       user_id: ai || raw.user_id == null
         ? (raw.sender_id == null ? null : raw.sender_id)
         : raw.user_id,
-      username: ai ? null : (cleanText99(raw.username) || null),
+      username: ai ? null : (capText100(raw.username, 80) || null),
       avatar_url: ai ? null : safeAvatarUrl(raw.avatar_url),
-      name: cleanText99(raw.display_name) || cleanText99(raw.name) ||
-        cleanText99(raw.sender_name) || cleanText99(raw.username),
+      name: capText100(raw.display_name, 80) ||
+        capText100(raw.name, 80) ||
+        capText100(raw.sender_name, 80) ||
+        capText100(raw.username, 80),
       role: raw.role || null, text: '',
       duration_ms: isFinite(dur)
         ? Math.max(0, Math.min(VOICE_MAX_MS89, Math.round(dur))) : 0,
@@ -9855,7 +9931,8 @@
     if (!text99) return null;
     var name99 = capText100(m.display_name, 80) ||
       capText100(m.name, 80) || capText100(m.username, 80);
-    var idOk99 = (typeof m.id === 'string' && m.id !== '') ||
+    var idOk99 = (typeof m.id === 'string' && m.id !== '' &&
+        m.id.length <= 128) ||
       (typeof m.id === 'number' && isFinite(m.id));
     var key99;
     if (idOk99) key99 = 't:' + m.id;
@@ -9873,7 +9950,7 @@
       is_system: !!m.is_system, is_ai: !!m.is_ai,
       user_id: m.user_id == null
         ? (fallbackUserId == null ? null : fallbackUserId) : m.user_id,
-      username: cleanText99(m.username) || null,
+      username: capText100(m.username, 80) || null,
       avatar_url: m.is_ai ? null : safeAvatarUrl(m.avatar_url),
       name: name99, role: cleanText99(m.role) || null,
       text: text99, created_at: m.created_at };
@@ -10069,12 +10146,12 @@
       var full = maxCount97 > 0 && playerCount97 + bots >= maxCount97;
       // Laufendes Spiel: Einstieg nur ueber Bot-Platz (Server-Regel).
       var canPlay = !mine && (r.status === 'playing' ? bots > 0 : (!full || bots > 0));
-      var host99 = cleanText99(r.host_display_name) ||
-        cleanText99(r.host_username);
+      var host99 = capText100(r.host_display_name, 80) ||
+        capText100(r.host_username, 80);
       return '<li><span>' + esc(g ? g.icon + ' ' + g.title : r.game_type) +
-        (cleanText99(r.title) ? ' · ' + esc(r.title) : '') +
+        (cleanText99(r.title) ? ' · ' + esc(capText100(r.title, 120)) : '') +
         '<br><span class="person inline">' +
-        avatarHtml({ name: host99, username: cleanText99(r.host_username),
+        avatarHtml({ name: host99, username: capText100(r.host_username, 80),
           avatar_url: r.host_avatar_url || r.avatar_url }, true) +
         '<span>👤 Host: ' + esc(host99 || '?') + '</span></span>' +
         ' · ' + (r.status === 'playing' ? '🎮 Spiel läuft' : '⏳ Warteraum') +
@@ -10084,9 +10161,9 @@
           : r.status === 'playing' ? ' · läuft ohne Bot, nur Zuschauen'
           : full && bots ? ' · Mitspielen ersetzt einen Bot' : full ? ' · voll, nur Zuschauen' : '') +
         '</span><span class="roombtns">' +
-        '<button type="button" class="playbtn" data-join-room="' + esc(r.id) + '" data-join-mode="player"' +
+        '<button type="button" class="playbtn" data-join-room="' + esc(cleanText99(r.id).slice(0, 128)) + '" data-join-mode="player"' +
         (canPlay && !roomBusy ? '' : ' disabled') + '>' + (mine ? 'Du bist drin' : 'Mitspielen') + '</button>' +
-        '<button type="button" class="detailbtn" data-join-room="' + esc(r.id) + '" data-join-mode="spectator"' +
+        '<button type="button" class="detailbtn" data-join-room="' + esc(cleanText99(r.id).slice(0, 128)) + '" data-join-mode="spectator"' +
         (mine || roomBusy ? ' disabled' : '') + '>Zuschauen</button></span></li>';
     }).join('') + (rooms.length > shownRooms100.length
       ? '<li>… und ' + (rooms.length - shownRooms100.length) +
