@@ -9,7 +9,7 @@
    (HTML), 8007 +/Pfeil als SVG statt Glyphen, 8008 keine
    Erklaertexte Klappbereich/Kontakte, Dating kurz,
    8009 geoeffneter Chat/Auto-Live/Kern/Loeschliste
-   Bestand geprueft, 8010 Tests, ?v=123 / 2027.01.01-123.
+   Bestand geprueft, 8010 Tests, ?v=124 / 2027.01.01-124.
    Backend nur gelesen. */
 /* Snapshot 125 / KI1 (7901-7910) - Chatliste kompakt wie
    WhatsApp (Hats-Screenshot): 7901 schmale Kopfzeile
@@ -6358,7 +6358,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-123', /* 126/8010 */
+        app_version: '2027.01.01-124', /* 126/8010 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
