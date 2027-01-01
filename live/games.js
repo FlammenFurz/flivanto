@@ -1,5 +1,5 @@
-/* Snapshot 116 (KI2, 7014, Version 2027.01.01-112): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20;
-   20. Gast (kaputter Stand) spielt nicht mit und wird nicht eingeladen (live.js inLiveVideo).
+/* Snapshot 117 (KI2, 7114, Version 2027.01.01-113): erneut geprueft - genau 8 Spiele, nur Host+Gaeste in den 20;
+   20. Gast (kaputter Stand) spielt nicht mit, wird nicht eingeladen und startet keine Runde mit (live.js).
    Snapshot 114 (KI2, 6814): erneut geprueft - genau 8 Spiele,
    im Live nur Host+Gaeste innerhalb der 20 (live.js inLiveVideo
    sperrt Zuschauer und einen 20. Gast bei Einladen/Beitreten/Zug).

@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 116 (KI2, 7011-7020), Version 2027.01.01-112
+  const MAX_PEOPLE = 20; // Snapshot 117 (KI2, 7111-7120), Version 2027.01.01-113
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -276,14 +276,26 @@
       });
       if(animQueue108.length >= 32){
         // 116 (7017): Gate NICHT sofort oeffnen - das liefe
-        // zeitgleich zur laufenden Animation. Erst nach dem
-        // Queue-Ende und nur, wenn der Schritt noch aktuell ist
-        // (Guard), sonst bleibt das neue Brett der Wahrheit.
-        const reject116 = opts.onReject, guard116 = opts.guard;
-        if(reject116) setTimeout(()=>{
-          let ok116 = true;
-          try{ ok116 = !guard116 || !!guard116(); }catch(e){ ok116 = false; }
-          if(ok116){ try{ reject116(); }catch(e){} }
+        // zeitgleich zur laufenden Animation.
+        // 117 (7118): Auch nicht alle abgelehnten Gates auf
+        // einmal nach Queue-Ende (Wuerfel+Figur+Tritt+Flug+
+        // Scherben+Gewinn zeitgleich). Der onReject-Schritt
+        // reiht sich nach dem Abfluss selbst wieder essential
+        // in die Queue ein und laeuft dort strikt nacheinander
+        // mit seiner echten Dauer; Guard entscheidet weiter,
+        // ob der Schritt noch aktuell ist. Nur nach mehreren
+        // vergeblichen Versuchen (Queue dauerhaft voll) oeffnet
+        // das Gate direkt, damit nichts pausiert haengen bleibt.
+        const reject117 = opts.onReject, guard117 = opts.guard;
+        const retry117 = Math.max(0, Math.floor(Number(opts._rejectRetry) || 0));
+        if(reject117) setTimeout(()=>{
+          let ok117 = true;
+          try{ ok117 = !guard117 || !!guard117(); }catch(e){ ok117 = false; }
+          if(!ok117) return;
+          if(retry117 >= 5){ try{ reject117(); }catch(e){} return; }
+          enqueueAnim(name,ms,()=>reject117(),
+            {essential:true,guard:guard117,onReject:reject117,
+             _rejectRetry:retry117 + 1});
         }, animRemainingMs() + 50);
         return Promise.resolve(false); // 110/6477 Essential-Deckel
       }
@@ -1406,9 +1418,12 @@
       state.roomsStale = state.roomsLoadedOnce && !authError;
       if(!state.room && !state.busy) state.roomsErrorShown = true;
       renderRooms();
+      // 117 (7112): Auto-Status auch waehrend Start/Beitritt ehrlich
+      // (veraltet/Fehler), nur Meldung/Verbindung bleiben geschuetzt.
+      if(!state.room)
+        setRoomsAutoStatus(authError || !state.roomsLoadedOnce ? 'error' : 'stale');
       if(!state.room && !state.busy){ // Snapshot 82: Fehler der Liste ueberschreibt keinen laufenden Start/Beitritt
         setConnection(false, e.code === 'server_error' ? 'Server-Fehler' : 'Nicht verbunden'); // 105 ehrlich statt "deine Verbindung"
-        setRoomsAutoStatus(authError || !state.roomsLoadedOnce ? 'error' : 'stale');
         const retryable = isUnsure(e) && !authError && e.status !== 429;
         if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = !retryable;
         const sec = Math.max(1, Math.round(state.roomsNextDelay / 1000));
@@ -1668,13 +1683,15 @@
   }
   function viewers(room = state.room){
     // 2811: Wer Host/Gast ist, ist kein Zuschauer (Doppelzeile).
+    // 117 (7111): Aber nur Host+19 sind im Video. Ein Gast
+    // jenseits der 20 (kaputter Server-Stand) schaut zu wie ein
+    // Zuschauer und steht ehrlich in dieser Liste/Zahl, statt
+    // unsichtbar zu verschwinden oder als "im Video" zu zaehlen.
     const parts = (Array.isArray(room?.participants) ? room.participants : [])
       .filter(p=>p && typeof p === 'object'); // 102 Null-Zeile crasht Poll nicht
-    const inVideo = new Set(parts
-      .filter(p=>['host','guest'].includes(p.role) || Number(p.user_id) === Number(room?.host_id))
-      .map(p=>Number(p.user_id)));
-    return uniquePeople(parts.filter(p=>p.role === 'viewer'
-      && !inVideo.has(Number(p.user_id))));
+    const inVideo = new Set(players(room).map(p=>Number(p.user_id)));
+    return uniquePeople(parts).filter(p=>!inVideo.has(Number(p.user_id))
+      && (p.role === 'viewer' || p.role === 'guest'));
   }
   function viewerCountOf(room = state.room){
     // Ehrlich zaehlen: Zuschauer sind nur role='viewer' (Host/Gaeste
@@ -1873,7 +1890,7 @@
     // Snapshot 51 (KI2): Auch bei unbekannter Rolle (kein is_me in der
     // Teilnehmerliste) ist man faktisch Zuschauer: Medien aus. Nur
     // bekannter Host/Gast behaelt Kamera/Mikro.
-    if(!['host','guest'].includes(state.me?.role) && (state.localStream || state.screenStream)) stopMedia();
+    if((!['host','guest'].includes(state.me?.role) || !inLiveVideo(state.me?.user_id)) && (state.localStream || state.screenStream)) stopMedia(); // 117 (7111) 20. Gast: Vorschau-Medien aus
     startPolling(); pollRoom();
     backLeftRoomId = null;
     syncBackStack(); // 71 (2511): Raum = eigene Ebene, Zurueck -> Lobby
@@ -2133,7 +2150,7 @@
       setConnection(true,'Live verbunden');
       state.pollFails = 0; state.lastPollErrorCode = ''; showReconnect(false);
       // 93: Premium-Ablauf/Kauf im laufenden Live spaetestens nach
-      // 5 Min. neu pruefen (Basis-Filter bleiben immer gratis).
+      // 5 Min. neu pruefen (117: keine Filter im Live, Premium nur Kennzeichnung/Extras).
       if(Date.now() - state.premiumCheckedAt > 300000) refreshPremiumExtras();
       maybeBecomeGuest();
     }catch(e){
@@ -2188,6 +2205,7 @@
       normalizeGamePlayers(room.game);
     }
     const beforePublishing = isPublisher();
+    const beforeInVideo117 = !!state.me && (state.room?.participants || []).some(x=>Number(x?.user_id) === Number(state.me.user_id)) && inLiveVideo(state.me.user_id); // 117 (7111) nur echt vorher drin
     const beforeRole = state.me?.role || '';
     const beforeHost = isHost(); // Snapshot 82: Host-Wechsel im selben Raum, s. renderGifts unten
     state.room = room;
@@ -2201,7 +2219,7 @@
       state.me = {...state.me, role:'viewer', publishing:false}; // nicht mehr gelistet = nicht mehr senden
     setText(els.roomTitle,capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80)); // 104/114
     setText(els.roomMeta,`${nameOf({display_name:room.host_display_name,username:room.host_username,is_test_bot:room.host_is_test_bot})} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`); // 114
-    setText(els.roleBadge,isHost() ? 'Host' : state.me?.role === 'guest' ? 'Gast' : 'Zuschauer');
+    setText(els.roleBadge,isHost() ? 'Host' : state.me?.role === 'guest' && inLiveVideo(state.me?.user_id,room) ? 'Gast' : 'Zuschauer'); // 117 (7111) Gast jenseits Host+19 schaut zu
     state.likesShown = Math.max(state.likesShown,countOf(room.likes_count)); // 93
     setText(els.likeCount,'♥ ' + state.likesShown.toLocaleString('de-DE'));
     renderHostPill(room);
@@ -2299,7 +2317,13 @@
       state.guestRequested = false; closeAllPeers(); stopMedia();
       renderTiles(); syncPeers(); // Empfangs-Peers sofort neu (recvonly)
       toast('Du bist kein Gast mehr in diesem Live. Kamera und Mikrofon sind aus.');
-    }else if(!beforePublishing && isPublisher() && !document.hidden
+    }else if(beforeInVideo117 && !inLiveVideo(state.me?.user_id)
+             && state.me?.role === 'guest'){
+      // 117 (7111): Aus den 20 gefallen (kaputter Stand/Neusortierung):
+      // Kamera/Mikro/Sender aus, Empfang bleibt wie Zuschauer.
+      closeAllPeers(); stopMedia(); renderTiles(); syncPeers();
+      toast('Alle 19 Gästeplätze sind belegt – du siehst zu, Kamera und Mikrofon sind aus.');
+    }else if(!beforePublishing && isPublisher() && inLiveVideo(state.me?.user_id) && !document.hidden // 117 (7111) kein Auto-Kamerastart fuer 20. Gast
              && !(sameRoomId(state.guestWaitCancelledFor,room.id) && !state.guestRequested)){
       // Snapshot 70 (KI2, 2412): Nach abgebrochenem Warten kein
       // Auto-Kamerastart bei spaeter Freigabe (siehe oben).
@@ -2556,7 +2580,7 @@
       + (()=>{ const total = uniquePeople(state.room?.participants || []).filter(p=>['host','guest'].includes(p.role) || Number(p.user_id) === Number(state.room?.host_id)).length;
           // 4021: Fehlt die Host-Zeile, zeigt die Liste Host-Platz + 19
           // Gaeste - ein 20. Gast ist versteckt, auch wenn total=20 ist.
-          return total > list.length ? `<p class="empty">+${total - list.length} weitere im Video (Anzeige zeigt Host + 19 Gäste).</p>` : ''; })()
+          return total > list.length ? `<p class="empty">+${total - list.length} weitere schauen zu (Video ist voll: Host + 19 Gäste).</p>` : ''; })() // 117 (7111) ehrlich, nicht "im Video"
       : '<p class="empty">Noch keine Spieler im Live.</p>';
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
@@ -3163,7 +3187,9 @@
     els.giftStrip.innerHTML = gifts.slice(0,12).map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'strip-gift')).join('');
     $$('[data-strip-gift]',els.giftStrip).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.stripGift));
     const note = $('#giftPanelNote');
-    if(note) note.textContent = isHost()
+    if(note) note.textContent = !state.room
+      ? 'Geschenke gibt es nur im Live.' // 117 (7114) Lobby ehrlich, Karten deaktiviert
+      : isHost()
       ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
       : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen.'; // 99 Wallet: voller Stand nutzbar
   }
@@ -3468,6 +3494,7 @@
   function openGiftActionForm(name){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
     if(isHost()){ toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; } // Snapshot 69 (2313)
+    if(!giftCoins(name)){ toast('Dieses Geschenk gibt es nicht im Live-Katalog.'); return; } // 117 (7114) kein Formular fuer Fremd-Geschenk
     const kind = giftActionKind(name), coins = giftCoins(name).toLocaleString('de-DE');
     state.interactive.formGift = name;
     if(!els.giftDialog.open){ renderGifts(); els.giftDialog.showModal(); }
@@ -3512,7 +3539,13 @@
   }
   async function submitGiftAction(){
     const name = state.interactive.formGift;
-    if(!name || !state.room || state.interactive.busy) return;
+    if(!name || state.interactive.busy) return;
+    if(!state.room || isHost()){ // 117 (7114) nur im Live, nie an sich selbst
+      closeGiftActionForm();
+      toast(!state.room ? 'Geschenke gibt es nur im Live.'
+        : 'Im eigenen Live kannst du dir kein Geschenk senden.');
+      return;
+    }
     const kind = giftActionKind(name);
     const val = n => (els.giftActionForm.querySelector('[name="' + n + '"]')?.value || '').trim();
     // Eingaben als optionale Felder direkt beim Geschenk-Senden
@@ -3919,7 +3952,9 @@
         if(!visible110){ ia.sig = ''; return; }
         ia.wheelAnimated.add(wid);
         cur.classList.remove('wheel-queued');
-      },{essential:true});
+      },{essential:true,onReject:()=>{ // 117 (7118) Queue voll: Rad nicht fuer immer pausiert
+        ia.wheelQueued.delete(wid); ia.sig = ''; renderInteractive();
+      }});
     });
     $$('[data-keep]',els.interactiveBody).forEach(el=>{
       if(kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep];
@@ -3990,7 +4025,8 @@
     // Snapshot 80 (KI2, 3411-3420): Laufende Spiel-Aktion in die
     // Signatur + Sperre - neu gebaute Karten waehrend gameBusy
     // wirkten sonst startbereit und jeder Tipp lief stumm ins Leere.
-    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory-quiz|' + isHost() + '|' + gameBusy + '|' + state.gameBusy;
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory-quiz|' + isHost() + '|' + gameBusy + '|' + state.gameBusy
+      + '|' + (state.me?.role || '') + '|' + inLiveVideo(state.me?.user_id); // 117 (7115) Rollen-/20er-Wechsel zeichnet Hinweis neu
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     const cardOff = isHost() && !gameBusy && !state.gameBusy ? '' : 'disabled';
@@ -3998,7 +4034,9 @@
       ? 'Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen. Nur Host und Gäste spielen mit.'
       : isHost()
       ? 'Tippe ein Spiel an, um zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
-      : 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.';
+      : state.me?.role === 'guest' && inLiveVideo(state.me?.user_id)
+      ? 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.'
+      : 'Nur Host und Gäste im Video (bis 20) spielen mit – du siehst zu. Tippe auf 🙋 Gast werden, wenn ein Platz frei ist.'; // 117 (7115)
     // 90 (4419): Karten aus games.js (einzige Quelle), gefiltert auf
     // genau die 8 Typen in Vertrags-Reihenfolge - ein 9./fremder
     // Eintrag oder Doppelzeile wird nie gezeigt/startbar. Fehlt
@@ -4073,6 +4111,19 @@
       const playerIds = new Set((game.players || []).map(p=>Number(p.user_id)));
       const reserved = [...state.gameInvited].filter(id=>id !== Number(state.me?.user_id) && !playerIds.has(id)).length;
       if(playerIds.size + reserved >= gameMax){ toast('Die Spiel-Lobby ist voll (' + gameMax + ' Spieler). Du siehst zu.'); return; }
+    }
+    if(action === 'begin' || action === 'rematch'){
+      // 117 (7115): Runde/Revanche nur mit Host+Gästen in den 20.
+      // Ein Zuschauer/20. Gast in der Spielerliste (kaputter Stand)
+      // startet nicht mit; ohne Teilnehmerliste wird nicht geraten.
+      const gp117 = uniquePeople(game?.players || []);
+      if(Array.isArray(state.room.participants) && state.room.participants.length && gp117.some(p=> // 117 leere Liste = unvollstaendig, nicht raten
+          !(Number(p.user_id) === Number(state.room.host_id)
+            || (uniquePeople(state.room.participants)
+                  .find(x=>Number(x.user_id) === Number(p.user_id))?.role === 'guest'
+                && inLiveVideo(p.user_id))))){
+        toast('Nur Host und Gäste im Video (bis 20) spielen mit. Erst die Lobby bereinigen.'); return;
+      }
     }
     if(action === 'begin'){
       const n = new Set((game?.players || []).map(p=>Number(p.user_id))).size;
@@ -4718,7 +4769,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=112" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=113" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -4985,7 +5036,8 @@
       if(!ludoCanRoll(game) || state.gameBusy) return; // naechster Tick
       state.ludoClock.firedKey = key;
       enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true})
-        .then(async ()=>{
+        .then(async ok117=>{
+          if(!ok117){ autoRetry111(); return; } // 117 (7118) Blitz abgelehnt: kein Auto-Zug zeitgleich zur Animation
           if(!sameSession(autoRoomId,autoGen)) return;
           const g = state.room?.game;
           if(!g || ludoClockKey(g) !== key || g.phase !== 'roll'
@@ -5004,7 +5056,8 @@
       }
       const must111 = ludoCaptureSet(game).must;
       enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true})
-        .then(async ()=>{
+        .then(async ok117=>{
+          if(!ok117){ autoRetry111(); return; } // 117 (7118) Blitz abgelehnt: kein Auto-Zug zeitgleich zur Animation
           if(!sameSession(autoRoomId,autoGen)) return;
           const g = state.room?.game;
           if(!g || ludoClockKey(g) !== key || state.gameBusy) return;
@@ -7102,16 +7155,17 @@
       });
     }
     const emojiPicker = $('#emojiPicker'), emojiBtn = $('#emojiBtn'), sendBtn = $('#overlaySendBtn');
-    const syncSendBtn = () => { sendBtn.hidden = !els.chatInput.value.trim();
+    const syncSendBtn = () => { sendBtn.hidden = !els.chatInput.value.trim() && !state.chatSending; // 117 (7113) Senden = Text-Modus sichtbar
       // 108 (6220): Wahl Text ODER Voice eindeutig sichtbar:
       // Text im Feld = Text-Modus (➤ an, 🎙️ ehrlich gedimmt +
       // aria-disabled, Tipp erklaert statt aufzunehmen), leer =
       // Voice-Modus waehlbar (🎙️ an, kein ➤). Nie beides aktiv.
-      const textMode = !!els.chatInput.value.trim();
+      const textMode = !!els.chatInput.value.trim() || state.chatSending; // 117 (7113)
       const form = $('#chatForm');
       if(form) form.dataset.mode = textMode ? 'text' : 'voice';
       const vb = $('#overlayVoiceBtn');
-      if(vb && !state.voiceRecording && !state.voicePreview){
+      if(vb && !state.voiceRecording && !state.voicePreview
+         && !state.voiceStarting && !state.voiceSending){ // 117 (7113) Voice-Titel/-Zustand nicht ueberschreiben
         vb.classList.toggle('is-dimmed108',textMode);
         vb.setAttribute('aria-disabled',String(textMode));
         vb.title = textMode ? 'Erst Text senden oder löschen, dann 🎙️' : 'Sprachnachricht aufnehmen';
@@ -7314,6 +7368,7 @@
       if(emojiBtn) emojiBtn.disabled = voiceBusy;
       if(sendBtn) sendBtn.disabled = voiceBusy;
       if(voiceBusy && !emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); }
+      syncSendBtn(); // 117 (7113) nach Aufnahme/Vorschau Text/Voice-Wahl frisch zeigen
       syncBackStack(); // 93 Start/Aufnahme/Vorschau-Ebene immer synchron
     };
     const discardVoicePreview = () => {
@@ -7601,6 +7656,7 @@
        Stumm-Stand, Lobby-Vorschau bleibt ehrlich aus (antippen). */
     const onBackground = ()=>{
       stopRoomsAuto(); // 113 versteckter Tab = keine Listen-Anfragen
+      if(!state.room) setRoomsAutoStatus('paused'); // 117 (7112) Pause ehrlich zeigen, Rueckkehr laedt sofort
       cancelVoiceRecording?.(true); stopVoicePlayback();
       if(state.localStream || state.screenStream){
         state.bgMediaToggles = {mic:state.micOn, cam:state.cameraOn,

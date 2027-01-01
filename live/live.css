@@ -598,7 +598,7 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
    - Host-gross-Raster: bei 8 Personen (7 Gaeste, nur 6 Gast-Zellen)
      und 14-16 Personen (Host 2x2 + 13-15 Gaeste > 16 Zellen) liefen
      Kacheln aus dem Raster. Jetzt genug Zeilen, alle 20 passen.
-   - Filter-Symbolleiste auch in der Lobby (nur Symbole).
+   - (historisch; 117: keine Filter-Symbolleiste mehr im Live).
    - Geschenke-Sheet erreichbar, deaktivierte Karten ehrlich grau. */
 .stage[data-layout="host-right"][data-count="8"] .video-grid{grid-template-rows:repeat(4,1fr)}
 .stage[data-layout="host-right"][data-count="14"] .video-grid,
@@ -1572,9 +1572,10 @@ button.ludo-token{min-width:0;min-height:0}
 .ludo-token.just-moved .pawn,
 .ludo-token.just-captured .pawn{animation:none!important}
 
-/* ===== Snapshot 116 KI2 (7011-7020), Version 2027.01.01-112 ===== */
-/* 7019: 115er Kompakt-Regeln unten bleiben; Trefferflaeche der
-   Overlay-Symbole weiter ueber ::after (inset:-9px) >= 48px. */
+/* ===== Snapshot 117 KI2 (7111-7120), Version 2027.01.01-113 ===== */
+/* 7119: 115er Kompakt-Regeln unten bleiben; Trefferflaeche der
+   Overlay-Symbole weiter ueber ::after (inset:-9px) >= 48px.
+   7116/7117: Kein Fremd-Video-Embed, keine Filter-Auswahl im Live. */
 /* 6918: Vollbild Chat-Overlay kleine textfreie Symbole, Chips
    kompakt; Trefferflaeche bleibt >=48px ueber min-height. */
 body.in-room .rank-chip,body.in-room .guest-req-chip,
