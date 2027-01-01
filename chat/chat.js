@@ -1,4 +1,14 @@
-/* Snapshot 102 / KI5 (5641–5650) – Voice-only 100x:
+/* Snapshot 104 / KI5 (5841-5850) - Chat/Freunde/Dating/
+   Postfach/Voice/Bots/Support-Anzeige 100x:
+   5841-5844 Test-Bots ueberall als Test-Bot erkennbar
+   (nameOf zentral: Raum/Mitglieder/Freunde/Dating-Karten/
+   Postfach/Profil), nie als Mensch; nur echtes true/1.
+   5843 Geohash 8 nackt + lat/lon ohne Trenner redigiert.
+   5845 Mikrofon-Mute (Anruf) bricht Aufnahme ehrlich ab.
+   5846 Bots schreiben nur gekennzeichnet. 5847-5849
+   Profil-Upload/Support in profile.js. 5850 Tests.
+   Wallet unberuehrt, nichts veroeffentlicht.
+   Vorher Snapshot 102 / KI5 (5641–5650) – Voice-only 100x:
    5641 Zaehler gedeckelt (nie 1e+21), Datum ohne Zeit echt
    (Tag war Zeitzone), zuletzt-aktiv nur mit Datum.
    5642 Initial-Fehler behaelt Voice-Verlauf in der Ansicht.
@@ -863,6 +873,10 @@
          nach der Zone, Easting/Northing, what3words mit Label,
          GPS als Mikrograd-Ganzzahlen sind genaue Orte. */
       .replace(/(?<![0-9A-Za-z.])(?=[0-9bcdefghjkmnpqrstuvwxyz]*\d)(?=[0-9bcdefghjkmnpqrstuvwxyz]*[bcdefghjkmnpqrstuvwxyz])[0-9bcdefghjkmnpqrstuvwxyz]{9,12}(?![0-9A-Za-z.])/gi, '[Standort entfernt]')
+      /* 104/5843: Geohash 8 nackt (~19 m) ist ein genauer Ort;
+         gemischt Ziffer/Buchstabe, Nutzername-Stil (test1234,
+         nur Buchstaben+Ziffern-Suffix) bleibt stehen. */
+      .replace(/(?<![0-9A-Za-z.])(?=[0-9bcdefghjkmnpqrstuvwxyz]{8}(?![0-9A-Za-z.]))(?=(?:[0-9bcdefghjkmnpqrstuvwxyz]*\d){2,})(?=(?:[0-9bcdefghjkmnpqrstuvwxyz]*[bcdefghjkmnpqrstuvwxyz]){2,})(?![bcdefghjkmnpqrstuvwxyz]+\d+(?![0-9A-Za-z.]))(?![0-9]+[bcdefghjkmnpqrstuvwxyz]+(?![0-9A-Za-z.]))[0-9bcdefghjkmnpqrstuvwxyz]{8}(?![0-9A-Za-z.])/gi, '[Standort entfernt]')
       .replace(/(?<![0-9A-Za-z.])[A-R]{2}\d{2}[A-Za-z]{2}(?:\d{2})?(?![0-9A-Za-z])/g, '[Standort entfernt]')
       .replace(/\b\d{1,2}\s+[A-HJ-NP-Z]\s+[A-HJ-NP-Z]{2}\s+\d{2,5}\s+\d{2,5}\b/gi, '[Standort entfernt]')
       .replace(/\b(?:easting|northing|rechtswert|hochwert)\s*[:=]?\s*\d{5,7}\b/gi, '[Standort entfernt]')
@@ -901,7 +915,7 @@
       .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
       /* 101/5543: JSON-Label ("lat":…/'latitude':/lat => …);
          Breite/Länge nur mit Dezimalwert ("Breite 52 cm" bleibt). */
-      .replace(/["']?\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)["']?\.?\s*(?:=>|[:=]|\b(?:is|ist)\b)?\s*[+-]?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]') /* 103/5743 is/ist */
+      .replace(/["']?(?<![A-Za-z])(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)["']?\.?\s*(?:=>|[:=]|\b(?:is|ist)\b)?\s*[+-]?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]') /* 103/5743 is/ist, 104/5843 lat..lon.. ohne Trenner */
       .replace(/\b(?:breite|länge|laenge)\.?\s*(?:=>|[:=]|\b(?:is|ist)\b)?\s*[+-]?\d{1,3}[.,]\d{2,}/gi, '[Standort entfernt]')
       /* 5043: Himmelsrichtung als Praefix/Suffix (N52.520008,
          13.404954E) und Pipe-Paar sind genaue Koordinaten. */
@@ -1108,13 +1122,25 @@
     if (nestedOptOut(card, 'show_distance')) return '';
     return coarseDistanceLabel(card.distance_label);
   }
+  /* 104/5846: Test-Bot nur bei echtem true/1 (Backend-bool/D1),
+     String 'true'/'false' macht niemanden zum Bot. */
+  function isTestBot(u) {
+    var p = personLike(u);
+    return !!(p && (p.is_test_bot === true || p.is_test_bot === 1));
+  }
   function nameOf(u) {
     var p = personLike(u);
     if (!p) return 'Unbekannt';
     /* Snapshot 67 (2159/2160): Name ohne Bidi-Spoofing/Riesenlänge,
        Fallback nur ein echt gültiger Nutzername. */
-    return cleanDisplayText(p.display_name, 80) ||
+    var name = cleanDisplayText(p.display_name, 80) ||
       usernameOf(p.username) || 'Unbekannt';
+    /* 104/5841-5846: Bots schreiben nie als Mensch - Kenn-
+       zeichnung zentral im Namen (Raum/Freunde/Dating/Postfach/
+       Profil/Meldung), ohne Doppelung bei Bot-Anzeigename. */
+    if ((p.is_test_bot === true || p.is_test_bot === 1) &&
+        !/test-bot/i.test(name)) name += ' \u{1F916} Test-Bot';
+    return name;
   }
   function personIdOf(u) {
     var p = personLike(u);
@@ -1433,7 +1459,8 @@
     var fields = ['id', 'user_id', 'username', 'display_name', 'avatar_url',
       'banner_url', 'links', 'profile_links', 'bio', 'interests', 'city',
       'premium', 'account_visibility', 'restricted', 'stats', 'age',
-      'gender', 'looking_for', 'distance_label', 'show_city', 'show_distance'];
+      'gender', 'looking_for', 'distance_label', 'show_city', 'show_distance',
+      'is_test_bot']; /* 104/5846 */
     var senderActorId = null;
     /* Snapshot 83 (3752): Verschachteltes Stadt-/Entfernungs-
        Opt-out derselben Person darf der Merge nicht verlieren –
@@ -1475,7 +1502,7 @@
     return out;
   }
   function initialsOf(user) {
-    var name = nameOf(user);
+    var name = nameOf(user).replace(/ \u{1F916} Test-Bot$/u, ''); /* 104/5846 */
     if (name === 'Unbekannt') return '?';
     /* Snapshot 60: Unicode-Namen (Łódź, São, Étienne) bekommen
        echte Initialen statt verstümmelter ASCII-Reste. */
@@ -2866,6 +2893,12 @@
       display_name: (senderTrusted && sender.display_name) ||
         m.display_name,
       avatar_url: avatarUrl || null,
+      /* 104/5846: Bot-Flag nur vom vertrauten Absender bzw.
+         flach ohne Sender-Objekt - Fremd-Sender faelscht nichts. */
+      is_test_bot: senderTrusted && 'is_test_bot' in sender
+        ? sender.is_test_bot
+        : (!m.sender || typeof m.sender !== 'object' ||
+           Array.isArray(m.sender) ? m.is_test_bot : false),
       body: str(m.body)
     });
   }
@@ -2939,7 +2972,8 @@
             str(old.created_at) !== str(m.created_at) ||
             str(old.image && old.image.url) !==
               str(m.image && m.image.url) ||
-            str(old.avatar_url) !== str(m.avatar_url)) {
+            str(old.avatar_url) !== str(m.avatar_url) ||
+            isTestBot(old) !== isTestBot(m)) { /* 104/5846 */
           Object.assign(old, m);
           changed = true;
         }
@@ -3014,12 +3048,14 @@
       created_at: raw.created_at || null,
       user_id: m.user_id, sender_id: m.sender_id,
       username: m.username, display_name: m.display_name,
-      avatar_url: m.avatar_url, mine: senderIsMe || isTrue(m.mine) };
+      avatar_url: m.avatar_url, is_test_bot: m.is_test_bot,
+      mine: senderIsMe || isTrue(m.mine) }; /* 104/5846 */
   }
   function roomVoiceSignature(list) {
     return JSON.stringify(list.map(function (m) {
       return [m.voice_id, m.user_id, m.duration_ms, m.created_at,
-        m.display_name, m.username, m.avatar_url, !!m.mine];
+        m.display_name, m.username, m.avatar_url, !!m.mine,
+        m.is_test_bot === true || m.is_test_bot === 1]; /* 104/5846 */
     }));
   }
   /* Server-Liste ersetzt den Stand (Löschungen verschwinden);
@@ -10045,7 +10081,7 @@
         var audioTracks = stream.getAudioTracks
           ? stream.getAudioTracks() : [];
         if (!audioTracks.length || audioTracks.every(function (tr) {
-              return tr.readyState === 'ended';
+              return tr.readyState === 'ended' || tr.muted; /* 104/5845 */
             })) {
           stream.getTracks().forEach(function (tr) { tr.stop(); });
           toast('Mikrofon ist nicht verfügbar. Es wurde nichts aufgenommen.');
@@ -10083,6 +10119,9 @@
         rec.addEventListener('error', voiceFailed);
         audioTracks.forEach(function (tr) {
           tr.addEventListener('ended', voiceFailed);
+          /* 104/5845: Mikrofon stumm (Anruf/System) = keine
+             stille Leer-Aufnahme als Vorschau. */
+          tr.addEventListener('mute', voiceFailed);
         });
         rec.addEventListener('dataavailable', function (ev) {
           /* 102/5648: Spaete Chunks einer verworfenen Aufnahme
