@@ -348,7 +348,7 @@
     // sofort raus, sonst liefen sie zeitgleich zur ersten
     // Animation des neuen Lives weiter.
     try{ els.hearts?.replaceChildren();
-      els.activeGame?.querySelectorAll('.blitz108').forEach(el=>el.remove()); }catch(e){}
+      els.activeGame?.querySelectorAll('.blitz108,.ludo-magic-sparks').forEach(el=>el.remove()); }catch(e){} // 129 Zauber-Funken nie in neue Sitzung
   }
   function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); r?.catch?.(()=>{}); }catch(e){} }
   function setBusy(btn,on){
@@ -1462,7 +1462,7 @@
     const auto = !!(opts && opts.auto);
     if(manual === true){ clearRoomsRetry(); state.roomsNextDelay = ROOMS_AUTO_MS; }
     if(auto && !lobbyAutoActive()){ stopRoomsAuto(); return; } // nie im Hintergrund/in ein Live hinein
-    if(auto && typeof navigator !== 'undefined' && navigator.onLine === false){
+    if(!state.room && typeof navigator !== 'undefined' && navigator.onLine === false){ // 129 (8322) auch erster/manueller Ladeversuch offline ehrlich statt API ins Leere
       // Offline ehrlich als veraltet zeigen, aber keine Anfrage
       // ins Leere feuern; "online" laedt sofort neu.
       state.roomsStale = state.roomsLoadedOnce;
@@ -1788,8 +1788,14 @@
     // (guest/viewer) ist trotzdem Host, belegt keinen Gaesteplatz
     // und steht gross vorne statt als tauschbarer Gast.
     const hostId = Number(room?.host_id);
+    /* 129 (8321): Host-Platz gehoert host_id. Fehlt seine Zeile,
+       bleibt der Platz reserviert (19 Gaeste) - eine fremde
+       Host-Zeile fuellt ihn nicht und zaehlt als Gast, sonst
+       standen 20 Nicht-Hosts im Video und der echte Host
+       draengte beim Beitritt einen Gast raus. Nur ohne gueltige
+       host_id ist die Host-Zeile der Host. */
     let host = list.find(p=>hostId > 0 && Number(p.user_id) === hostId)
-      || list.find(p=>p.role==='host');
+      || (hostId > 0 ? null : list.find(p=>p.role==='host'));
     if(host && host.role !== 'host') host = {...host,role:'host'};
     // 90 (4411): Nur echte Gaeste belegen die 19 Plaetze - eine
     // Zuschauer-/Fremdzeile in der Liste darf keinen Platz stehlen.
@@ -1802,9 +1808,13 @@
     return host ? [host,...guests] : guests;
   }
   function publishers(room = state.room){
-    const hostId = Number(room?.host_id);
-    return capPeople(uniquePeople((Array.isArray(room?.participants) ? room.participants : []).filter(p=>p && typeof p === 'object' && p.publishing
-      && (['host','guest'].includes(p.role) || Number(p.user_id) === hostId))),room); // 102 Null-Zeile crasht Poll nicht
+    /* 129 (8321): Gastplatz-Reihenfolge ZUERST (Host+19 wie
+       players()), erst dann publishing filtern. Vorher deckelte
+       publishers() nur unter den Publizierenden: sendeten die
+       ersten Gaeste nicht, rueckte ein 20. Gast in Kachel/Peer/
+       Zaehler nach, obwohl Liste/Spiele ihn ehrlich als
+       Zuschauer fuehren und canSendMedia ihn sperrt. */
+    return players(room).filter(p=>p.publishing);
   }
   function players(room = state.room){
     const hostId = Number(room?.host_id);
@@ -4722,7 +4732,7 @@
       const hideDie = game.type === 'ludo' || (bigDieShown && String(game.turn_seat) === String(p.seat)); // 109 (6313) Mensch: Wuerfel bei den Figuren am Haus
       const dice = hideDie ? '' : Array.from({length:count},(_,i)=>dieHtml(vals[i],'die-small',color)).join('');
       const result = hideDie
-        ? (vals.length ? 'Ergebnis: ' + vals.join(' · ') + (game.type === 'ludo' ? ' · Würfel bei den Figuren am Haus' : ' · Würfel oben groß') : game.type === 'ludo' ? 'Würfel bei den Figuren am Haus' : 'Würfel oben groß')
+        ? (vals.length ? 'Ergebnis: ' + vals.join(' · ') + (game.type === 'ludo' ? ' · Würfel in der Mitte' : ' · Würfel oben groß') : game.type === 'ludo' ? 'Würfel in der Mitte' : 'Würfel oben groß')
         : vals.length
           ? 'Ergebnis: ' + vals.join(' · ') + (game.type === 'kniffel' ? ' = ' + vals.reduce((a,b)=>a+b,0) : '')
           : 'noch kein Wurf';
@@ -5237,29 +5247,50 @@
         ? (game.your_turn ? 'Du hast' : esc(nameOf(turnPlayer)) + ' hat') + ' ' + diceVal126 + ' gewürfelt'
           + (game.your_turn ? ' – leuchtende Figur ziehen' : '')
         : 'Gewürfelt: ' + diceVal126;
-      dice = `<div class="dice-row ludo-dice"><span>${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus' : ''}</span></div>`; // 109 (6313) genau ein Wuerfel je Spieler
+      dice = `<div class="dice-row ludo-dice"><span>${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel in der Mitte' : ''}</span></div>`; // 109 (6313) genau ein Wuerfel je Spieler
     }else if(game.status === 'active' && game.phase === 'roll' && turnPlayer){
-      dice = `<div class="dice-row ludo-dice"><span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus)' : ''}</span></div>`; // 109 (6313)
+      dice = `<div class="dice-row ludo-dice"><span>${game.your_turn ? 'Du bist dran – tippe auf den Würfel in der Mitte!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel in der Mitte)' : ''}</span></div>`; // 109 (6313)
     }
-    /* 109 (6313): Jeder Spieler genau EIN Wuerfel, bei seinen
-       Figuren an seiner Haus-Ecke, in seiner Farbe, auch fuer
-       Zuschauer in der Live-Ansicht. Der Zug-Wuerfel rollt dort
-       (die-roll, Queue-Gate anim-play-dice), kein zweiter unten. */
+    /* 129 (8327, Hats 23:09/23:10): EIN Wuerfel passend in
+       der Brettmitte (statt 4 Hausecken-Wuerfeln), klein und
+       fest, Augen klar, verdeckt nur die Logo-Mitte - keine
+       Haus-/Zielfigur (Abstand zur naechsten Zielfigur
+       9,09 % Brett, Wuerfel-Halbbreite 3,4 %). Farbe = aktiver
+       Spieler und leuchtet in seiner Farbe. Nur der aktive
+       Spieler kann ihn antippen/nutzen (Knopf nur bei
+       ludoCanRoll = eigener Zug, phase roll, keine laufende
+       Animation; gameAction prueft zusaetzlich Host/Gast in
+       den 20). Fuer alle anderen ist er reine Anzeige
+       (pointer-events:none). Roll-Animation laeuft wie bisher
+       als erster Queue-Schritt (anim-play-dice-Gate), nie
+       zeitgleich mit Figur/Tritt/Flug/Scherben. */
     const diceBySeat109 = observeDice(game);
-    const corner109 = [['22px','22px'],['calc(100% - 22px)','22px'],
-      ['calc(100% - 22px)','calc(100% - 22px)'],['22px','calc(100% - 22px)']]; // 111 (6511) 40px-Wuerfel auf Handy-Brett nicht mehr am Rand abgeschnitten
-    const cornerDice109 = players126.map((p,pi)=>{ // 126 (8015) genau ein Wuerfel je Spieler
-      const vals109 = diceBySeat109[String(p.seat)] || [];
-      const isTurn109 = turnPlayer && String(game.turn_seat) === String(p.seat);
-      const anim109 = isTurn109 && diceVal126 && game.phase !== 'roll'
-        ? diceAnimClass(game,[diceVal126]) : ''; // 126 (8015)
-      const val109 = isTurn109 && diceVal126 && game.phase !== 'roll' ? diceVal126 : vals109[0];
-      const dieLabel111 = val109
-        ? (isTurn109 && diceVal126 && game.phase !== 'roll' ? ': ' + val109 : ', letzter Wurf ' + val109)
-        : ', noch kein Wurf';
-      return `<span class="ludo-home-die${isTurn109 && game.status === 'active' ? ' is-turn' : ''}" data-home-die="${pi}" data-home-die-seat="${esc(p.seat ?? '')}" style="left:${corner109[pi][0]};top:${corner109[pi][1]}" role="img" aria-label="${esc(nameOf(p))} (${LUDO_NAMES[pi % 4]}) Würfel bei den Figuren${dieLabel111}">${dieHtml(val109,'die-small ' + anim109,playerColor(game,pi))}</span>`;
-    }).join('');
-    return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}${cornerDice109}</div>`,'Mensch ärgere dich nicht Brett')
+    const active129 = game.status === 'active' && turnPlayer ? turnPlayer : null;
+    const activeIdx129 = active129 ? turnIdx : -1;
+    const activeColor129 = activeIdx129 >= 0 ? playerColor(game,activeIdx129) : null;
+    const centerVal129 = diceVal126 && game.phase !== 'roll' ? diceVal126
+      : active129 ? (diceBySeat109[String(active129.seat)] || [])[0] : null;
+    const centerAnim129 = diceVal126 && game.phase !== 'roll'
+      ? diceAnimClass(game,[diceVal126]) : '';
+    const canRoll129 = !!active129 && game.your_turn
+      && Number(active129.user_id) > 0
+      && Number(active129.user_id) === Number(state.me?.user_id)
+      && ludoCanRoll(game) && !state.gameBusy;
+    const centerDie129 = dieHtml(centerVal129,'die-small ' + centerAnim129,activeColor129);
+    const centerCls129 = 'ludo-center-die' + (active129 ? ' is-active' : '')
+      + (canRoll129 ? ' can-roll' : '');
+    const centerStyle129 = activeColor129
+      ? ` style="--active-die:${activeColor129[0]}"` : '';
+    const centerLabel129 = active129
+      ? (canRoll129
+        ? `Dein ${activeColor129[1]}er Würfel in der Mitte – antippen zum Würfeln`
+        : `${activeColor129[1]}er Würfel in der Mitte, ${nameOf(active129)} ist dran`
+          + (centerVal129 ? ', gewürfelt: ' + centerVal129 : ', noch kein Wurf'))
+      : 'Würfel in der Mitte';
+    const centerDice129 = canRoll129
+      ? `<button type="button" class="${centerCls129}" data-center-die data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
+      : `<span class="${centerCls129}" data-center-die${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
+    return boardViewHtml(`<div class="ludo-board board-3d" role="group" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}${centerDice129}</div>`,'Mensch ärgere dich nicht Brett')
       + dice + ludoClockHtml(game) + ludoRulesHtml(game,captured);
   }
   /* Schritt-Animation ziehen/schlagen: Figuren laufen sichtbar
@@ -5480,6 +5511,89 @@
      auslaufend) + Augen wechseln im Flug und landen exakt auf
      dem Server-Ergebnis (Aria-Label bleibt das echte Ergebnis).
      Nur bei neuem Wurf (die-roll-Klasse), Reduced Motion = aus. */
+  /* 129 (Hats 23:12): Mitte-Wuerfel rollt fluessig ueber das
+     Brett (Mitte -> links oben -> rechts unten -> Mitte),
+     aktive Farbe leuchtet (CSS). Figuren im Weg fallen NUR
+     als Animation um und stehen am exakt gleichen Punkt
+     wieder auf: nur transform, left/top/Spielstand bleiben
+     unveraendert, kein Server-Zug daraus. Strikt sequentiell
+     in einem Queue-Schritt: erst rollt der Wuerfel zu Ende
+     und landet in der Mitte, dann faellt jede getroffene
+     Figur einzeln um + steht wieder auf, erst danach laeuft
+     der naechste Queue-Schritt (Figur zieht). */
+  const LUDO_ROLL_PATH129 = [[50,50],[22,32],[78,62],[50,50]];
+  const LUDO_ROLL_MS129 = 1100, LUDO_KNOCK_MS129 = 260, LUDO_MAGIC_MS129 = 380; // 129 Zauber-Funken eigener Schritt
+  function ludoRollHits129(){
+    const board = els.activeGame?.querySelector('.ludo-board');
+    if(!board) return [];
+    const distSeg = (px,py,ax,ay,bx,by)=>{
+      const dx = bx-ax, dy = by-ay, len2 = dx*dx + dy*dy || 1;
+      const t = Math.max(0,Math.min(1,((px-ax)*dx + (py-ay)*dy) / len2));
+      return {d:Math.hypot(px-(ax+t*dx),py-(ay+t*dy)),t};
+    };
+    const hits = [];
+    $$('.ludo-token',board).forEach(el=>{
+      const x = parseFloat(el.style.left), y = parseFloat(el.style.top);
+      if(!Number.isFinite(x) || !Number.isFinite(y)) return;
+      let best = null;
+      for(let i=0;i<LUDO_ROLL_PATH129.length-1;i++){
+        const [ax,ay] = LUDO_ROLL_PATH129[i], [bx,by] = LUDO_ROLL_PATH129[i+1];
+        const r = distSeg(x,y,ax,ay,bx,by);
+        if(!best || r.d < best.d) best = {d:r.d,order:i + r.t};
+      }
+      if(best && best.d < 6.5) hits.push({el,order:best.order});
+    });
+    return hits.sort((a,b)=>a.order-b.order).map(h=>h.el);
+  }
+  function ludoCenterRollMs129(){
+    return LUDO_ROLL_MS129 + LUDO_MAGIC_MS129
+      + ludoRollHits129().length * LUDO_KNOCK_MS129;
+  }
+  /* 129 (Hats 23:13 Zauber): Magische Funken in aktiver
+     Spielerfarbe als eigener sequentieller Schritt - erst
+     rollt der Wuerfel in die Mitte, dann Funken-Burst,
+     dann fallen Figuren um/stehen auf. Nur Anzeige, kein
+     Spielstand, Knoten wird danach entfernt. */
+  function ludoMagicSparks129(){
+    const board = els.activeGame?.querySelector('.ludo-board');
+    const die = els.activeGame?.querySelector('.ludo-center-die');
+    if(!board || !die) return Promise.resolve();
+    board.querySelectorAll('.ludo-magic-sparks').forEach(el=>el.remove());
+    const wrap = document.createElement('span');
+    wrap.className = 'ludo-magic-sparks';
+    wrap.setAttribute('aria-hidden','true');
+    const color = die.style.getPropertyValue('--active-die') || '#facc15';
+    wrap.style.setProperty('--spark',color);
+    for(let i=0;i<12;i++){
+      const spark = document.createElement('i');
+      const angle = i * 30, dist = 34 + (i % 3) * 14;
+      spark.textContent = i % 3 === 0 ? '✦' : '✧';
+      spark.style.setProperty('--sx',Math.round(Math.cos(angle*Math.PI/180)*dist) + 'px');
+      spark.style.setProperty('--sy',Math.round(Math.sin(angle*Math.PI/180)*dist) + 'px');
+      spark.style.animationDelay = (i % 4) * 30 + 'ms';
+      wrap.appendChild(spark);
+    }
+    board.appendChild(wrap);
+    return new Promise(resolve=>setTimeout(()=>{
+      wrap.remove(); resolve();
+    },LUDO_MAGIC_MS129));
+  }
+  async function ludoKnockDown129(hits){
+    for(const el of hits){ // einzeln, nie zeitgleich
+      if(!el.isConnected || !el.animate) continue;
+      const base = el.style.transform || 'translate(-50%,-58%)';
+      const dir = Math.random() < .5 ? -1 : 1;
+      try{
+        await el.animate([
+          {transform:base + ' rotate(0deg)'},
+          {transform:base + ' rotate(' + (dir*82) + 'deg) translateY(6%)',offset:.45},
+          {transform:base + ' rotate(' + (dir*82) + 'deg) translateY(6%)',offset:.62},
+          {transform:base + ' rotate(' + (dir*-8) + 'deg)',offset:.88},
+          {transform:base + ' rotate(0deg)'} // exakt gleicher Punkt
+        ],{duration:LUDO_KNOCK_MS129,easing:'ease-in-out'}).finished;
+      }catch(e){}
+    }
+  }
   function animateDiceFluid(){
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     $$('.die3d.die-roll',els.activeGame).forEach(el=>{
@@ -5487,19 +5601,39 @@
       el.dataset.fluidDone = '1';
       el.style.animation = 'none'; // 110 (6417) nur WAAPI, nicht CSS+WAAPI zeitgleich am selben Wuerfel
       const end = state.boardView.mode === '2d' ? 'none' : 'rotateX(14deg) rotateZ(-7deg)';
-      try{ el.animate([
-        {transform:'translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)'},
-        {transform:'translateY(-34px) rotateX(260deg) rotateY(180deg) rotateZ(140deg) scale(1.14)',offset:.32},
-        {transform:'translateY(4px) rotateX(520deg) rotateY(360deg) rotateZ(300deg) scale(.94)',offset:.62},
-        {transform:'translateY(-12px) rotateX(650deg) rotateY(450deg) rotateZ(350deg) scale(1.05)',offset:.82},
-        {transform:end}
-      ],{duration:950,easing:'cubic-bezier(.15,.9,.25,1)'}); }catch(e){}
+      const center129 = el.closest('.ludo-center-die');
+      if(center129){
+        const board129 = els.activeGame?.querySelector('.ludo-board');
+        const w129 = board129?.getBoundingClientRect?.().width || 320;
+        const px129 = pct => Math.round((pct - 50) / 100 * w129);
+        const hits129 = ludoRollHits129();
+        try{
+          const roll129 = el.animate([
+            {transform:'translate(0px,0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)',offset:0},
+            {transform:'translate(' + px129(22) + 'px,' + px129(32) + 'px) rotateX(260deg) rotateY(180deg) rotateZ(-240deg) scale(1.12)',offset:.34},
+            {transform:'translate(' + px129(78) + 'px,' + px129(62) + 'px) rotateX(520deg) rotateY(430deg) rotateZ(300deg) scale(1.12)',offset:.72},
+            {transform:'translate(0px,0px) rotateX(720deg) rotateY(720deg) rotateZ(720deg) scale(1)',offset:.96},
+            {transform:end,offset:1} // landet exakt in der Mitte, Augen = Server-Ergebnis
+          ],{duration:LUDO_ROLL_MS129,easing:'cubic-bezier(.25,.7,.3,1)'});
+          // Erst Wuerfel fertig in der Mitte, dann Umfallen.
+          roll129.finished.then(()=>ludoMagicSparks129())
+            .then(()=>ludoKnockDown129(hits129)).catch(()=>{}); // Zauber-Funken zwischen Rollen und Umfallen
+        }catch(e){}
+      }else{
+        try{ el.animate([
+          {transform:'translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)'},
+          {transform:'translateY(-34px) rotateX(260deg) rotateY(180deg) rotateZ(140deg) scale(1.14)',offset:.32},
+          {transform:'translateY(4px) rotateX(520deg) rotateY(360deg) rotateZ(300deg) scale(.94)',offset:.62},
+          {transform:'translateY(-12px) rotateX(650deg) rotateY(450deg) rotateZ(350deg) scale(1.05)',offset:.82},
+          {transform:end}
+        ],{duration:950,easing:'cubic-bezier(.15,.9,.25,1)'}); }catch(e){}
+      }
       const cells = [...el.querySelectorAll('i')];
       if(cells.length !== 9) return;
       const finalPips = cells.map(c=>c.classList.contains('pip'));
       if(!finalPips.some(Boolean)) return;
       const faces = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
-      [0,80,170,280,410,560].forEach((delay,i)=>{
+      (center129 ? [0,140,300,480,680,880] : [0,80,170,280,410,560]).forEach((delay,i)=>{
         setTimeout(()=>{
           if(!el.isConnected) return;
           const face = faces[1 + ((i * 5 + Math.floor(Math.random() * 6)) % 6)];
@@ -5507,7 +5641,8 @@
         },delay);
       });
       setTimeout(()=>{ if(el.isConnected)
-        cells.forEach((c,ci)=>c.classList.toggle('pip',finalPips[ci])); },760);
+        cells.forEach((c,ci)=>c.classList.toggle('pip',finalPips[ci])); },
+        center129 ? LUDO_ROLL_MS129 - 120 : 760); // Augen landen exakt auf Server-Ergebnis
     });
   }
   /* 108 (6216): Arschtritt/Flug/Scherben/Blitz sind getrennte
@@ -6871,9 +7006,11 @@
       const gameMoveMs = game.type !== 'ludo' && hasMoveAnim ? 700 : 0;
       const ludoMoveMs = game.type === 'ludo' && hasMoveAnim ? Math.max(moveMs,600) : 0;
       const winMs = els.activeGame.querySelector('.win-banner') ? 800 : 0;
-      const totalMs = (hasDice ? 950 : 0) + gameMoveMs + ludoMoveMs
+      const diceMs129 = hasDice
+        ? (game.type === 'ludo' ? ludoCenterRollMs129() : 950) : 0; // 129 Rollen+Umfallen = ein Queue-Schritt
+      const totalMs = diceMs129 + gameMoveMs + ludoMoveMs
         + kickMs + blitzMs + flyMs + shatterMs + winMs;
-      if(hasDice) enqueueAnim('dice',950,()=>{
+      if(hasDice) enqueueAnim('dice',diceMs129,()=>{
           els.activeGame.classList.add('anim-play-dice');
           animateDiceFluid();
         },{essential:true,guard:still,onReject:()=>{ els.activeGame.classList.add('anim-play-dice'); animateDiceFluid(); }}); // 114/126 (8017) Queue-voll: Wuerfel animiert trotzdem im eigenen Schritt
@@ -8122,13 +8259,30 @@
       setConnection(false,'Nicht verbunden');
       state.lastPollErrorCode = 'network'; // 105
       if(state.room) showReconnect(true,'Keine Verbindung. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
+      else { /* 129 (8322): Lobby-Banner sofort ehrlich statt
+         weiter "● Auto"/"Lives werden geladen …" bis zum Takt. */
+        state.roomsStale = state.roomsLoadedOnce;
+        setRoomsAutoStatus(state.roomsLoadedOnce ? 'stale' : 'error');
+        if(!state.busy){
+          els.lobbyMessage.textContent = 'Keine Verbindung zum Server.'
+            + (state.rooms.length
+              ? ' Die zuletzt geladene Live-Liste bleibt sichtbar, kann aber veraltet sein.'
+              : '')
+            + ' Sobald du wieder online bist, aktualisiert sie sich automatisch.';
+          state.roomsErrorShown = true;
+        }
+        renderRooms();
+      }
     });
     // 112 (6619): Online zurueck = ehrlich neu pruefen statt
     // weiter "nicht verbunden" zu zeigen (Retry ohne Doppel-Senden).
     window.addEventListener('online',()=>{ refreshPremiumExtras();
       if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); }
       else { const wait115 = (state.roomsNextAttemptAt || 0) - Date.now();
-        if(wait115 > 0 && (state.roomsAuthBlocked || state.roomsErrorShown || state.roomsStale)) scheduleRoomsAuto(wait115); // 115 (6911)
+        /* 129 (8322): Online-Ereignis laedt sofort; nur echte
+           Auth-/429-Pausen bleiben respektiert (Offline-Fehler
+           ist kein Backoff-Grund mehr, sobald Netz da ist). */
+        if(wait115 > 0 && (state.roomsAuthBlocked || rateLimitWaitMs() > 0)) scheduleRoomsAuto(wait115);
         else loadRooms(); } });
     applyHash();
   }
