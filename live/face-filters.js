@@ -1397,7 +1397,7 @@
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'ff-btn'; b.dataset.cameraFilter = f.id;
       b.setAttribute('aria-label', 'Kamera-Filter ' + f.name);
-      b.title = f.name;
+      b.removeAttribute('title'); // 101 (5515): nur Symbol, kein Namens-Tooltip wie beim Gesichtsfilter
       var ico = document.createElement('span');
       ico.className = 'ff-ico'; ico.style.background = f.sw;
       ico.textContent = f.icon; ico.setAttribute('aria-hidden', 'true');

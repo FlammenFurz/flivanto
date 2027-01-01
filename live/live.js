@@ -645,6 +645,11 @@
     new Error('Kamera und Mikrofon bleiben im Hintergrund aus. Komm zurück ins Live und tippe erneut.'),
     {name:'AbortError',code:'background'}); }
   async function gum(constraints){
+    // 101 (5518): Auch der Start selbst nie im Hintergrund - Retry-
+    // Schleifen (tryAudio/tryVideo) und Direktwege riefen sonst
+    // getUserMedia erneut auf, wenn der erste Versuch erst nach
+    // dem App-Wechsel mit einem anderen Fehler endete.
+    if(document.hidden) throw backgroundMediaError();
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
     // 100 (5418): Start, der erst im Hintergrund fertig wird
     // (Erlaubnis-Dialog/App-Wechsel waehrend getUserMedia), darf
@@ -710,7 +715,7 @@
         const track = stream.getAudioTracks()[0];
         if(track) return track;
         stream.getTracks().forEach(t=>t.stop());
-      }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background') break; await delay(250); }
+      }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background' || document.hidden) break; await delay(250); }
     }
     if(last) throw last;
     return null;
@@ -723,7 +728,7 @@
         const track = stream.getVideoTracks()[0];
         if(track){ await resetCameraZoom(track); return track; }
         stream.getTracks().forEach(t=>t.stop());
-      }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background') break; await delay(250); }
+      }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background' || document.hidden) break; await delay(250); }
     }
     if(last) throw last;
     return null;
@@ -1171,6 +1176,7 @@
       await replaceVideoTrack(state.localStream?.getVideoTracks()[0] || null);
       if(gen === state.mediaGen) toast('Bildschirmfreigabe beendet.'); return; // Snapshot 85
     }
+    if(document.hidden) return; // 101 (5518): Freigabe nie im Hintergrund starten
     if(!navigator.mediaDevices?.getDisplayMedia){ toast('Bildschirmfreigabe wird hier nicht unterstützt.'); return; }
     try{
       state.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
@@ -2181,7 +2187,7 @@
     const viewerList = viewers();
     const sig = JSON.stringify([isHost(),state.room?.game?.type,state.room?.game?.status,(state.room?.game?.players || []).map(p=>String(p.user_id)),
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p),p.premium===true]),
-      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p),p.premium===true]),viewerCountOf(),
+      viewerList.slice(0,100).map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p),p.premium===true]),viewerList.length,viewerCountOf(), // 101 Anzeige/Sig gedeckelt
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
       [...state.safetyBusy],[...state.reportedIds],state.safetyArm.kind,state.safetyArm.id, // 97 Melden/Blockieren-Zustand
@@ -2224,10 +2230,13 @@
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
     bindSafetyButtons(els.playerList); // 97
     if(els.viewerCount) els.viewerCount.textContent = String(viewerCountOf());
+    // 101 (5511): Zuschauerliste deckeln (100) statt tausende Zeilen
+    // bei jedem Poll neu zu bauen; Gesamtzahl steht oben, Rest rueckt nach.
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
-      ? viewerList.map(p=>`
+      ? viewerList.slice(0,100).map(p=>`
         <div class="viewer-row">${avatarHtml(p)}
         <span class="viewer-meta"><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></span><span class="player-actions">${safetyButtons(p)}</span></div>`).join('')
+        + (viewerList.length > 100 ? `<p class="empty">+${viewerList.length - 100} weitere Zuschauer – die Liste zeigt die ersten 100.</p>` : '')
 
       : '<p class="empty">Gerade keine Zuschauer.</p>';
     if(els.viewerList) bindSafetyButtons(els.viewerList); // 97
@@ -6614,7 +6623,8 @@
       try{ // 97 wie Live-Mikro: Echo/Rauschen unterdruecken (sonst
         // hoert man das Live in der Sprachnachricht), Fallback pur.
         try{ stream = await navigator.mediaDevices.getUserMedia({audio:audioConstraints(0)}); }
-        catch(e1){ if(e1?.name === 'NotAllowedError') throw e1;
+        catch(e1){ if(e1?.name === 'NotAllowedError' || document.hidden
+            || startSeq !== voiceStartSeq) throw e1; // 101 (5518): kein Mikro-Fallback im Hintergrund/nach Abbruch
           stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
       }
       catch(e){
