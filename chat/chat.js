@@ -1,3 +1,18 @@
+/* Snapshot 121 / KI1 (7501-7510) - Chat wie WhatsApp,
+   eigenes Design, 100x kleinlich: 7501 eine Liste
+   Chats+Gruppen (Admin-Voice-Karte kein role=button um
+   Ersteller-Knoepfe), 7502 Suche/Filter Bestand,
+   7503 Gruppe erstellen/beitreten Bestand, 7504 Kopf
+   Bild+Name User/Gruppe, 7505 Video/Anruf ehrlich/echt,
+   7506 dunkles Muster + Datum Mitte (keine klebenden
+   Pillen uebereinander, CSS), 7507 runde Leiste +
+   gruener Mikro, 7508 Voice-only (MediaRecorder-
+   Konstruktor-Fehler synct UI statt Pending-Haenger;
+   Gleichstand v2 vor v10 numerisch), 7509 Auto-Live
+   ohne manuell aktualisieren (Refresh-Knopf raus;
+   >100 Gruppen: Seite 1 frisch, geladener Rest bleibt
+   statt nie wieder Auto-Live), 7510 Tests, ?v=117 /
+   2027.01.01-117. Backend nur gelesen. */
 /* Snapshot 120 / KI1 (7401-7410) - Chat wie WhatsApp,
    eigenes Design, 100x kleinlich geprueft: 7401 eine Liste
    Chats+Gruppen (Leertexte Eingeladen/Gruppen ehrlich),
@@ -650,7 +665,6 @@
     rooms: $('flvc-rooms'), listStatus: $('flvc-list-status'),
     search: $('flvc-search'), searchClear: $('flvc-search-clear'),
     filters: $('flvc-filters'), roomCount: $('flvc-room-count'),
-    refresh: $('flvc-refresh'),
     createOpen: $('flvc-create-open'),
     roomName: $('flvc-room-name'), roomMeta: $('flvc-room-meta'),
     chatStatus: $('flvc-chat-status'), messages: $('flvc-messages'),
@@ -2785,8 +2799,13 @@
         /* 115/6941: Tastatur oeffnet wie Antippen (nur ohne
            eigene Aktions-Knoepfe in der Zeile). */
         /* 119/7302: keine Aktions-Knoepfe in einem role=button. */
+        /* 121/7501: Ersteller-Chip (Avatar/Name-Knoepfe) in
+           der Karte = kein role=button darum (Button im
+           Button, doppelter Tab-Stopp). Antippen oeffnet
+           weiter, Tastatur geht ueber die Chip-Knoepfe. */
         if ((room.joined || isTrue(room.can_send_voice)) &&
-            !actions.childNodes.length) {
+            !actions.childNodes.length &&
+            !card.querySelector('button')) {
           card.tabIndex = 0;
           card.setAttribute('role', 'button');
           card.setAttribute('aria-label', 'Gruppen-Chat ' +
@@ -3009,6 +3028,16 @@
            leer – Fehlerweg behaelt die echte Liste. */
         if (!Array.isArray(data.rooms)) throw unexpectedError();
         var raw = data.rooms;
+        /* 121/7509: Auto-Live mit >100 geladenen Gruppen:
+           Seite 1 frisch laden, schon geladene weitere
+           Seiten behalten (statt Liste nie wieder frisch
+           oder auf Seite 1 zurueckgesetzt). Nur bei
+           gleicher Suche, sonst gilt die neue Suche pur. */
+        var keepTail = !append && state.autoLiveQuiet &&
+          raw.length >= 100 && state.roomsOffset > 100 &&
+          state.roomsQueryLoaded === q ? state.rooms.slice(100) : null;
+        var prevOffset = state.roomsOffset;
+        var prevHasMore = state.roomsHasMore;
         /* Server-Offset zaehlt rohe Zeilen, nicht deduplizierte -
            sonst laedt "Mehr" dieselbe Seite endlos erneut. */
         state.roomsOffset = offset + raw.length;
@@ -3033,13 +3062,21 @@
              Server ignoriert Offset) nicht endlos anbieten. */
           state.roomsNoNewPages = freshRooms.length
             ? 0 : state.roomsNoNewPages + 1;
+        } else if (keepTail) {
+          var seenTail = Object.create(null);
+          mapped.forEach(function (r) { seenTail[String(r.id)] = true; });
+          state.rooms = mapped.concat(keepTail.filter(function (r) {
+            return !seenTail[String(r.id)];
+          }));
+          state.roomsOffset = Math.max(prevOffset, raw.length);
         } else {
           state.rooms = mapped;
           state.roomsNoNewPages = 0;
         }
         /* Snapshot 73 (2759): Server-has_more schlaegt die 100er-Raterei
            (genau 100 Raeume sind nicht „mehr verfuegbar“). */
-        state.roomsHasMore = (typeof data.has_more === 'boolean'
+        state.roomsHasMore = keepTail ? prevHasMore
+          : (typeof data.has_more === 'boolean'
           ? data.has_more
           : data.has_more != null ? isTrue(data.has_more)
           : raw.length >= 100) && state.roomsNoNewPages < 3;
@@ -6000,7 +6037,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-116', /* 120/7410 */
+        app_version: '2027.01.01-117', /* 121/7510 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6284,10 +6321,9 @@
       loadRooms();   /* serverseitig suchen, nicht nur die ersten 50 filtern */
     }, 300);
   });
-  els.refresh.addEventListener('click', function () {
-    loadRooms(els.refresh); loadFriendThreads(); /* 114/6847 */
-    if (datingActive(state.datingProfile)) loadInbox();
-  });
+  /* 121/7509: kein manueller Refresh-Knopf - Auto-Live
+     (4 s + Sichtbar/Online/Fokus) haelt die Liste frisch,
+     Fehler zeigen ihren eigenen Retry-Knopf. */
   els.back.addEventListener('click', function () { showList(); loadRooms(); });
 
   /* Zeichenzähler im Erstellen-Formular (Snapshot 32). */
@@ -10348,7 +10384,9 @@
       var da = parseDate(a.created_at), db = parseDate(b.created_at);
       if (da && db && da.getTime() !== db.getTime())
         return da.getTime() - db.getTime();
-      return String(a.id) < String(b.id) ? -1 : 1;
+      /* 121/7508: numerisch, sonst steht v10 vor v2. */
+      return (num(a.voice_id != null ? a.voice_id : a.id) || 0) -
+        (num(b.voice_id != null ? b.voice_id : b.id) || 0);
     });
     return changed;
   }
@@ -11074,7 +11112,9 @@
       var da = parseDate(a.created_at), db = parseDate(b.created_at);
       if (da && db && da.getTime() !== db.getTime())
         return da.getTime() - db.getTime();
-      return String(a.id) < String(b.id) ? -1 : 1;
+      /* 121/7508: numerisch, sonst steht v10 vor v2. */
+      return (num(a.voice_id != null ? a.voice_id : a.id) || 0) -
+        (num(b.voice_id != null ? b.voice_id : b.id) || 0);
     });
     return changed;
   }
@@ -11767,6 +11807,9 @@
             audioBitsPerSecond: 32000 }) : new MediaRecorder(stream);
         } catch (e) {
           stream.getTracks().forEach(function (tr) { tr.stop(); });
+          /* 121/7508: Pending war schon aus, UI zeigte aber
+             weiter die Mikrofon-Frage (toter Knopf). */
+          syncVoiceUi();
           toast('Sprachnachricht konnte nicht gestartet werden.');
           return;
         }
@@ -12666,7 +12709,7 @@
           /* 114/6847: quasi live alle Chatarten; Aufnahme/
              Vorschau/Scroll sperren oben (busyUi/scrolling),
              liveSig+preserveListUi verhindern Scroll-Sprung. */
-          if (state.roomsOffset <= 100) jobs.push(loadRooms());
+          jobs.push(loadRooms()); /* 121/7509 auch >100 */
           jobs.push(loadFriendThreads());
           if (datingActive(state.datingProfile))
             jobs.push(loadInbox());

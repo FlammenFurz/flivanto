@@ -772,3 +772,11 @@ button.flvc-ava img{border-radius:50%}
 @media (max-width:380px){
  .flvc-head-ava{width:48px;min-width:48px;height:48px;min-height:48px}
 }
+
+/* 121/7501+7506: Datum-Pille Mitte ohne Sticky (mehrere
+   klebende Pillen lagen uebereinander und verdeckten sich),
+   Tastatur-Fokus auch auf der oeffnenden Gruppen-Karte
+   (role=button) sichtbar. */
+.flvc-day{position:static}
+.flvc-room[role="button"]:focus-visible{outline:2px solid var(--blue);
+ outline-offset:2px}
