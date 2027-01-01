@@ -2033,3 +2033,18 @@ body.playing-room .chatmode89{margin-bottom:6px}
 
 /*94 pingelig*/ .view-3d .board3d{width:min(90%,54dvh,560px)!important} .stack10{width:4.2%!important}.stack11,.stack12{width:3.9%!important}.stack13,.stack14{width:3.6%!important}.stack15,.stack16{width:3.3%!important}
 body.playing-room .dice-scene.small{width:54px;height:54px}
+
+/* Snapshot 104 (KI3, 5821-5830): Wuerfel-Augen als CSS-
+   Punkte statt Glyphen U+2680-2685 (Tofu auf dem Handy).
+   3x3-Raster, Punktfarbe currentColor = --dice-pip
+   (Spielerfarbe, Gelb dunkel), skaliert mit der Flaeche
+   (gross/klein/Vorschau), kein Font noetig. */
+.dice-pips{display:grid;grid-template-columns:repeat(3,1fr);
+ grid-template-rows:repeat(3,1fr);width:72%;height:72%;
+ padding:6%;box-sizing:border-box}
+.dice-pip{border-radius:50%}
+.dice-pip.on{background:currentColor;
+ box-shadow:inset 0 1px 2px #00000066,0 1px 1px #ffffff55;
+ margin:12%}
+.pv-kniffel-die .dice-pips{width:80%;height:80%}
+@media print{.dice-pip.on{background:#000}}

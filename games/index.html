@@ -2,10 +2,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#07031a">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=99" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg?v=99">
-<link rel="stylesheet" href="games.css?v=99">
+<link rel="icon" href="/icon.svg?v=100" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=100">
+<link rel="stylesheet" href="games.css?v=100">
 </head><body>
+<!-- Snapshot 104 (KI3, 5821-5830): alle 8 Spiele erneut
+     durchgespielt (je 100 Partien), kein neues Spiel.
+     Glyph-Tofu Runde 2 repariert: 🛡️ Safe und 👁️ Auge
+     jetzt mit VS16 (Farb-Emoji statt Text/Tofu), 🃏
+     statt Kartenruecken U+1F0A0, Wuerfel-Augen als
+     CSS-Punkte statt U+2680-2685 (s. games.js). Bot
+     Tim/Lisa normal, Brett passgenau, Drag kein Scroll,
+     3D/2D von oben, Safe/Packen/Werfen/Riss bleiben. -->
 <!-- Snapshot 100 (KI3, 5421-5430): alle 8 Spiele erneut
      durchgespielt (je 100 Partien + 4-Spieler), kein neues
      Spiel. Repariert: kaputte Einzelwerte (players:[null],
@@ -36,7 +44,7 @@
      Repariert: Domino-Emoji war Tofu-Kaestchen auf dem
      Handy, jetzt 🀄 bzw. CSS-Mini-Stein auf dem Ruecken,
      Server-Domino-Glyphen werden abgebildet. Version-
-     Refs ?v=99 unveraendert (Bump: Integrator). -->
+     Refs ?v=100 (Integrator). -->
 <!-- Snapshot 102 (KI3, 5621-5630): alle 8 Spiele erneut
      durchgespielt (je 100 Partien), kein neues Spiel.
      Repariert: Listen-Flut (Rangliste 5000 Duplikate =
@@ -44,7 +52,7 @@
      Zuschauer = 49 KB Hinweis, Chat/Voice je 20000 =
      11,9 s). Jetzt dedup/Deckel, Gesamtzahlen echt,
      unsichtbare Zeichen/Zalgo raus, kaputte Chat-Zeiten
-     ohne Invalid Date. Version-Refs ?v=99 unveraendert.
+     ohne Invalid Date. Version-Refs ?v=100.
      Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
      passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
      Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
@@ -59,7 +67,7 @@
      grenze halbiert, Fake-Sieger mit Sitz constructor/
      toString/__proto__ durch Prototyp-Kette. Jetzt Namen/
      Titel gekappt, Text-Hygiene, Sitz-Maps ohne Prototyp.
-     Version-Refs ?v=99 unveraendert (Bump: Integrator).
+     Version-Refs ?v=100 (Integrator).
      Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
      passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
      Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
@@ -71,7 +79,7 @@
      Firewall: Polling mit 429-Backoff (exponentiell,
      Retry-After gewinnt), Single-Flight, keine Request-
      Stuerme; kaputte Rangliste/Winner ohne Absturz und
-     ohne Fake-Sieger. Version-Refs ?v=99. Bot Tim/Lisa
+     ohne Fake-Sieger. Version-Refs ?v=100. Bot Tim/Lisa
      normal, Bot-Platz uebernehmbar, Brett passgenau,
      Drag kein Scroll, 3D/2D von oben, Wuerfel
      Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
@@ -457,7 +465,7 @@
      <option value="normal" selected>Normal (Standard, wie ein normaler Spieler)</option>
     </select>
    </label>
-   <label class="checkrow"><input type="checkbox" id="roomSpectator"> 👁 Als Zuschauer beitreten (nur zusehen + Chat, KI-Platz später übernehmbar)</label>
+   <label class="checkrow"><input type="checkbox" id="roomSpectator"> 👁️ Als Zuschauer beitreten (nur zusehen + Chat, KI-Platz später übernehmbar)</label>
   </div>
   <div class="roombtns">
    <button type="button" class="playbtn" id="roomCreate">Raum erstellen</button>
@@ -481,7 +489,7 @@
    <p class="roomhint" id="waitingHint"></p>
    <p class="roommsg" id="roomStale" role="status" aria-live="polite"></p>
    <ul class="playerlist" id="playerList" aria-label="Spielerplätze im Raum"></ul>
-   <h4>👁 Zuschauer</h4>
+   <h4>👁️ Zuschauer</h4>
    <ul class="playerlist" id="spectatorList" aria-label="Zuschauer im Raum"></ul>
    <div class="hostbots" id="hostBots" hidden>
     <h4>🤖 KI-Mitspieler (nur Host, nur im Warteraum)</h4>
@@ -550,7 +558,7 @@
   <summary>📖 Alle Spiele ausführlich erklärt (antippen zum Aufklappen)</summary>
  <p class="hint">🔴🟡 <strong>Vier gewinnt – echtes Brett 7 × 6:</strong> Spalte antippen, dein roter oder gelber Stein fällt mit Animation in die Spalte und landet auf dem tiefsten freien Platz. Vier in einer Reihe (waagerecht, senkrecht oder schräg) gewinnt – die Gewinnlinie leuchtet. Volle Spalten gehen nicht, volles Brett ohne Vierer ist unentschieden. Rot beginnt, Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa wirft sichtbar selbst ein). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
  <p class="hint">❌⭕ <strong>Tic-Tac-Toe – echtes Brett 3 × 3:</strong> Freies Feld antippen, dein X oder O wird mit Animation gezeichnet (X beginnt). Drei eigene Zeichen in einer Reihe (waagerecht, senkrecht oder schräg) gewinnen – die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet. Besetzte Felder gehen nicht, volles Brett ohne Dreier ist unentschieden. Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa setzt sichtbar selbst). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
- <p class="hint">🎲 <strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 3D von oben</strong> (geneigt, Figuren stehen als 3D-Pöppel mit Kopf, Kegel und Fuß auf dem Brett) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Figuren hüpfen Schritt für Schritt und jubeln im Ziel. <strong>Packen + Werfen:</strong> Landest du auf einer fremden Menschen-Figur, packt deine Figur sie mit beiden Armen und wirft sie zurück in ihr Haus – dabei reißt der Bildschirm kurz. <strong>Safe-Punkt je Seite (🛡) und die farbigen Startfelder sind schlagfrei:</strong> Dort wird man nicht geworfen, und mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. <strong>Jeder hat seinen eigenen Würfel in seiner Farbe</strong> (roter Spieler = roter Würfel, blau = blau, grün = grün, gelb = gelb) neben seinem Namen – man sieht, was jeder gewürfelt hat, auch Bot Tim/Bot Lisa würfelt sichtbar selbst. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
+ <p class="hint">🎲 <strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 3D von oben</strong> (geneigt, Figuren stehen als 3D-Pöppel mit Kopf, Kegel und Fuß auf dem Brett) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Figuren hüpfen Schritt für Schritt und jubeln im Ziel. <strong>Packen + Werfen:</strong> Landest du auf einer fremden Menschen-Figur, packt deine Figur sie mit beiden Armen und wirft sie zurück in ihr Haus – dabei reißt der Bildschirm kurz. <strong>Safe-Punkt je Seite (🛡️) und die farbigen Startfelder sind schlagfrei:</strong> Dort wird man nicht geworfen, und mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. <strong>Jeder hat seinen eigenen Würfel in seiner Farbe</strong> (roter Spieler = roter Würfel, blau = blau, grün = grün, gelb = gelb) neben seinem Namen – man sieht, was jeder gewürfelt hat, auch Bot Tim/Bot Lisa würfelt sichtbar selbst. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
  <p class="hint">🎲 <strong>Kniffel – 5 Würfel, 3 Würfe, Wertungsblock:</strong> Jeder ist reihum dran, würfelt bis zu 3-mal und tippt Würfel an, um sie zu behalten (nur die anderen werden neu gewürfelt). Die Würfel haben die Farbe des Spielers, der gerade dran ist – auch beim Bot. Dann in eine freie Kategorie eintragen: Einer–Sechser (ab 63 oben gibt es 35 Bonus), Dreier-/Viererpasch, Full House, Kleine/Große Straße, Kniffel oder Chance. Der Wertungsblock zeigt alle Spieler nebeneinander, Bot Tim/Bot Lisa spielt sichtbar mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Würfel-Tisch geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
  <p class="hint">🃏 <strong>Mau-Mau – echter Karten-Tisch:</strong> Deine Hand liegt als Fächer vor dir (nur du siehst deine Karten), Gegner siehst du nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel stehen in der Mitte. Leuchtende Karten passen gerade – antippen oder hochziehen zum Legen, passt keine, Ziehstapel antippen. <strong>7</strong> = nächste/r zieht 2, <strong>8</strong> = nächste/r setzt aus, <strong>Ass</strong> = nochmal legen, <strong>Bube</strong> = Wunschfarbe wählen (Kreuz, Pik, Herz oder Karo). Bei nur noch einer Karte heißt es <strong>„Mau!“</strong>, wer zuerst keine Karte mehr hat, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Stapel mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
  <p class="hint">🀄 <strong>Domino – echter Tisch mit Kette:</strong> Deine Steine stehen unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch – ein Pasch (z. B. 6–6) liegt quer. Leuchtende Steine passen an ein offenes Ende: Stein antippen, dann <strong>links oder rechts</strong> ans leuchtende Ende anlegen. Passt nichts, vom verdeckten Ziehstapel ziehen oder passen. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Steine mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Wer zuerst alle Steine los ist, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit.</p>
@@ -560,8 +568,8 @@
  </details>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
-<script src="../live/games.js?v=99"></script>
-<script src="games.js?v=99"></script>
+<script src="../live/games.js?v=100"></script>
+<script src="games.js?v=100"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht

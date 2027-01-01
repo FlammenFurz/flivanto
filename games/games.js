@@ -1,3 +1,20 @@
+// Snapshot 104 (KI3, Aufgaben 5821-5830): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Repariert: Glyph-Tofu Runde 2 - Schild (Safe) und Auge
+// standen ohne VS16 im Frontend (Text-Praesentation statt
+// Farb-Emoji, auf dem Handy monochrom/Tofu), Karten-
+// ruecken U+1F0A0 und Wuerfel-Glyphen U+2680-2685 fehlen
+// in Handy-Fonts. Jetzt 🛡️/👁️ mit VS16, 🃏 statt
+// Kartenruecken, Wuerfel-Augen als CSS-Punkte in
+// Spielerfarbe; Server-Text wird in stripDirty101 gleich
+// normalisiert (Karten-Block auf 🃏, VS16 ergaenzt).
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe 5/15/25/35 + Start 0/10/20/30
+// fangfrei, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Geheimnisse nie in Views, Text ODER Voice,
+// move_id-Idempotenz bleibt.
 // Snapshot 103 (KI3, Aufgaben 5721-5730): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Repariert: Domino-Emoji (U+1F062) war auf dem Handy
@@ -732,7 +749,7 @@
       var pct = ludoPct(xy), start = i % 10 === 0, safe = LUDO_SAFE86.indexOf(i) >= 0;
       html += '<span class="pv-ludo-field' + (start ? ' start' : '') + (safe ? ' safe85' : '') + '" style="left:' +
         pct[0] + '%;top:' + pct[1] + '%' +
-        (start ? ';background:' + PLAYER_COLORS[i / 10] : '') + '">' + (safe ? '🛡' : '') + '</span>';
+        (start ? ';background:' + PLAYER_COLORS[i / 10] : '') + '">' + (safe ? '🛡️' : '') + '</span>';
     });
     LUDO_HOME.forEach(function (row, pi2) {
       row.forEach(function (xy) {
@@ -1506,11 +1523,12 @@
   }
   // Vorschau: 5 farbige Wuerfel + Mini-Wertungsblock (Anzeige).
   function kniffelPreview() {
-    var demo = [6, 6, 6, 6, 6], pips = { 1: '⚀', 2: '⚁', 3: '⚂', 4: '⚃', 5: '⚄', 6: '⚅' };
+    var demo = [6, 6, 6, 6, 6];
     var html = '<div class="pv-kniffel" aria-hidden="true"><div class="pv-kniffel-dice">';
     demo.forEach(function (v, i) {
       html += '<span class="pv-kniffel-die" style="background:' +
-        PLAYER_COLORS[i % 4] + '">' + pips[v] + '</span>';
+        PLAYER_COLORS[i % 4] + (i % 4 === 3 ? ';color:#4a3200' : '') +
+        '">' + dicePips104(v) + '</span>';
     });
     html += '</div><div class="pv-kniffel-sheet">' +
       '<span>Einer–Sechser</span><strong>Bonus 35 ab 63</strong>' +
@@ -1749,7 +1767,7 @@
     var wish = mauSuit(wishRaw) ? wishRaw : null;
     if (type === 'draw_card' || type === 'draw') {
       var n = Number(lm.count != null ? lm.count : lm.drawn);
-      return '🂠 ' + who + ' hat ' +
+      return '🃏 ' + who + ' hat ' +
         (Number.isInteger(n) && n > 1 ? n + ' Karten' : 'eine Karte') +
         ' gezogen.';
     }
@@ -2940,7 +2958,16 @@
     // U+1F062 aus Server-Nachrichten/Icons) fehlen in den
     // Handy-Fonts = Tofu-Kaestchen. Auf 🀄 abbilden (echtes
     // Farb-Emoji), auch in Namen/Chat vom Server.
-    return t.replace(/\uD83C[\uDC30-\uDC93]/g, '🀄')
+    // Snapshot 104: Karten-Glyphen (U+1F0A0-1F0FF ausser
+    // Joker U+1F0CF, z. B. Kartenruecken U+1F0A0) fehlen
+    // wie Domino in Handy-Fonts = Tofu, auf 🃏 abbilden.
+    // Schild/Auge ohne VS16 sind Text-Praesentation
+    // (monochrom/Tofu statt Farb-Emoji) - VS16 ergaenzen,
+    // vorhandenes VS16 nicht verdoppeln.
+    return t.replace(/\uD83C[\uDCA0-\uDCCE\uDCD0-\uDCFF]/g, '🃏')
+      .replace(/\uD83D\uDEE1(?!\uFE0F)/g, '🛡️')
+      .replace(/\uD83D\uDC41(?!\uFE0F)/g, '👁️')
+      .replace(/\uD83C[\uDC30-\uDC93]/g, '🀄')
       .replace(/[\u2028\u2029]/g, ' ')
       .replace(/\uDB40[\uDC00-\uDC7F\uDD00-\uDDEF]|\uD82F[\uDCA0-\uDCAF]/g, '')
       .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFFA0\uFFF0-\uFFFB\uFFFC\uFEFF]/g, '')
@@ -5060,7 +5087,7 @@
         (m.kind === 'voice' ? ' voice89' : '') +
         (roomMeId != null && m.user_id === roomMeId ? ' mine' : '') + '">' +
         avatarHtml(who, true) + '<span><strong>' + esc(displayName(m)) +
-        (m.role === 'spectator' ? ' 👁' : '') + ':</strong> ' + body89 + time + '</span></p>';
+        (m.role === 'spectator' ? ' 👁️' : '') + ':</strong> ' + body89 + time + '</span></p>';
     }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste oder nimm eine Sprachnachricht auf!</p>');
     if (chatChanged && nearBottom) log.scrollTop = log.scrollHeight;
   }
@@ -5179,7 +5206,7 @@
     // Hinweis oben bleibt die echte Gesamtzahl.
     setHtml($('spectatorList'), spectators.slice(0, 100).map(function (p) {
       return '<li><span class="person">' + avatarHtml(p) + '<span>' +
-        esc(displayName(p)) + ' 👁 Zuschauer' +
+        esc(displayName(p)) + ' 👁️ Zuschauer' +
         (p.id === roomMeId ? ' (du)' : '') + '</span></span></li>';
     }).join('') + (cnt102.spectators > Math.min(100, spectators.length)
       ? '<li>… und ' + (cnt102.spectators -
@@ -5513,7 +5540,20 @@
   // [rotateX, rotateY] je Augenzahl; Gegenseiten ergeben 7.
   var DICE_ROT = { 1: [0, 0], 2: [-90, 0], 3: [0, -90],
     4: [0, 90], 5: [90, 0], 6: [0, 180] };
-  var DICE_PIPS = { 1: '⚀', 2: '⚁', 3: '⚂', 4: '⚃', 5: '⚄', 6: '⚅' };
+  // Snapshot 104: Wuerfel-Augen als CSS-Punkte statt
+  // Glyphen U+2680-2685 (fehlen in Handy-Fonts = Tofu,
+  // Wuerfel unlesbar). Positionen im 3x3-Raster, Farbe
+  // = currentColor (Spielerfarbe/Kontrast wie vorher).
+  var DICE_PIP_POS104 = { 1: [4], 2: [0, 8], 3: [0, 4, 8],
+    4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function dicePips104(v) {
+    var on = DICE_PIP_POS104[v] || [];
+    var cells = '';
+    for (var i = 0; i < 9; i++)
+      cells += '<span class="dice-pip' +
+        (on.indexOf(i) >= 0 ? ' on' : '') + '"></span>';
+    return '<span class="dice-pips" aria-hidden="true">' + cells + '</span>';
+  }
   // Snapshot 58: Wuerfel in Spielerfarbe (Rot/Blau/Gruen/Gelb).
   // colorIdx = Spieler-Index; Gelb bekommt dunkle Augen (Kontrast).
   // Snapshot 85: Wuerfel-Animation echt neu starten + immer
@@ -5542,7 +5582,7 @@
     var faces = [[1, 'front'], [6, 'back'], [3, 'right'], [4, 'left'], [2, 'top'], [5, 'bottom']]
       .map(function (f) {
         return '<span class="dice-face dice-' + f[1] + '">' +
-          (known ? DICE_PIPS[f[0]] : '?') + '</span>';
+          (known ? dicePips104(f[0]) : '?') + '</span>';
       }).join('');
     var label = opts.label || (canRoll ? 'Würfel antippen oder ziehen zum Würfeln'
       : known ? 'Würfel zeigt ' + v : 'Noch nicht gewürfelt');
@@ -5591,7 +5631,7 @@
         '" style="left:' + pct[0] + '%;top:' + pct[1] + '%' +
         (startPi >= 0 ? ';background:' + PLAYER_COLORS[startPi] : '') + '"' +
         (startPi >= 0 ? ' title="Startfeld ' + LUDO_COLOR_NAMES[startPi] + ' – nicht werfbar, mehrere eigene Figuren dürfen hier stehen"' : safe85 ? ' title="Safe-Punkt – hier wird man nicht geworfen"' : '') +
-        ' aria-hidden="true">' + (startPi >= 0 ? arrows[startPi] : safe85 ? '🛡' : '') + '</span>';
+        ' aria-hidden="true">' + (startPi >= 0 ? arrows[startPi] : safe85 ? '🛡️' : '') + '</span>';
     });
     // 4 Zielreihen (je 4 Felder) von den Seiten zur Mitte.
     LUDO_HOME.forEach(function (row, pi2) {
@@ -5633,7 +5673,7 @@
         ' auf das leuchtende Zielfeld ziehen' +
         (destKind86 === 'safe' ? ' – Safe-Punkt, dort wirst du nicht geworfen'
           : destKind86 === 'start' ? ' – Farb-Startfeld, dort wirst du nicht geworfen und mehrere eigene Figuren dürfen zusammen stehen' : '') +
-        '">' + (destKind86 ? '🛡' : '◎') + '</button>';
+        '">' + (destKind86 ? '🛡️' : '◎') + '</button>';
     });
     // Figuren, gross und gut sichtbar. Snapshot 86: erst
     // zaehlen, wie viele Figuren auf jedem Feld stehen (Start/
@@ -5698,7 +5738,7 @@
         ? ' <strong>Figur ' + (selectedLudoToken + 1) + ' gewählt: Zielfeld ◎ leuchtet – Zielfeld oder Figur nochmal antippen zum Ziehen.</strong>'
         : ' <strong>Leuchtende Figur antippen: Zielfeld leuchtet. Oder Figur direkt ziehen.</strong>';
     return html + '<p class="roomhint">Figuren: ' + legend +
-      ' · 🛡 Safe-Punkt je Seite + Farb-Start: nicht werfbar' + hint + '</p>';
+      ' · 🛡️ Safe-Punkt je Seite + Farb-Start: nicht werfbar' + hint + '</p>';
   }
   function stateLines(room, st) {
     if (room.gameType !== 'ludo' || !st.tokens) return '';
@@ -6034,7 +6074,7 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-c4-rematch="1" data-focus-key="c4-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Steine des Platzes bleiben.</p>';
     else if (room.status === 'playing' && !me)
       html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
@@ -6280,7 +6320,7 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-ttt-rematch="1" data-focus-key="ttt-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Zeichen (X/O) des Platzes bleiben.</p>';
     else if (room.status === 'playing' && !me)
       html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
@@ -6878,7 +6918,7 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-kniffel-rematch="1" data-focus-key="kniffel-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Wertungsblock des Platzes bleibt.</p>';
     else if (room.status === 'playing' && !me)
       html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
@@ -7265,7 +7305,7 @@
         html += '<div class="roombtns mau-actions">' +
           '<button type="button" class="playbtn" data-mau-draw-btn="1" ' +
           'data-focus-key="mau-draw-btn"' + (canDraw ? '' : ' disabled') +
-          '>🂠 Karte ziehen' +
+          '>🃏 Karte ziehen' +
           (m.pendingDraw > 0 ? ' (' + m.pendingDraw + ' Strafe)' : '') +
           '</button>' +
           (canPass
@@ -7273,7 +7313,7 @@
               'data-focus-key="mau-pass">⏭️ Passen</button>'
             : '') + '</div>';
     } else if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
         'Die Hände der Spieler bleiben verdeckt – du siehst nur ' +
         'Kartenrücken und Anzahlen. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Karten des Platzes bleiben.</p>';
@@ -7811,7 +7851,7 @@
               'data-focus-key="domino-pass">⏭️ Passen</button>'
             : '') + '</div>';
     } else if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
         'Die Hände der Spieler bleiben verdeckt – du siehst nur ' +
         'Stein-Rücken und Anzahlen. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Steine des Platzes bleiben.</p>';
@@ -8358,7 +8398,7 @@
         '<span>Offen: <strong>' + (showingReveal ? 2 : openCards.length) + ' von 2</strong></span></p>';
     }
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
         'Mitspielen geht über „Bot-Platz übernehmen“ an einem Bot-Platz ' +
         'oben – Paare und Punkte des Platzes bleiben.</p>';
     else if (room.status === 'playing' && !me)
@@ -8619,7 +8659,7 @@
                 players.length + ' haben geantwortet)'
               : isPlayer
                 ? 'Warten auf die nächste Frage …'
-                : '👁 Zuschauen: Frage, Timer und Auflösung siehst du live mit.') +
+                : '👁️ Zuschauen: Frage, Timer und Auflösung siehst du live mit.') +
         '</span></p>';
     }
     if (lastText) html += '<p class="roomhint quiz-banner">' + esc(lastText) + '</p>';
@@ -8767,7 +8807,7 @@
       html += '<p class="quiz-reveal">🔍 Auflösung läuft – richtige ' +
         'Antwort kommt vom Server …</p>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
         'Mitspielen geht über „Bot-Platz übernehmen“ an einem Bot-Platz ' +
         'oben – Punkte und Antworten des Platzes bleiben.</p>';
     else if (room.status === 'playing' && !me)
@@ -9046,7 +9086,7 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-ludo-rematch="1" data-focus-key="ludo-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
+      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Figuren des Platzes bleiben.</p>';
     else if (room.status === 'playing' && !me)
       html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
@@ -10301,7 +10341,7 @@
         '<span>👤 Host: ' + esc(host99 || '?') + '</span></span>' +
         ' · ' + (r.status === 'playing' ? '🎮 Spiel läuft' : '⏳ Warteraum') +
         ' · ' + playerCount97 + ' Spieler' + botTxt + ' / ' + (maxCount97 || '?') +
-        ' Plätze · 👁 ' + specCount97 + ' Zuschauer' +
+        ' Plätze · 👁️ ' + specCount97 + ' Zuschauer' +
         (r.status === 'playing' && bots ? ' · Mitspielen übernimmt einen Bot-Platz'
           : r.status === 'playing' ? ' · läuft ohne Bot, nur Zuschauen'
           : full && bots ? ' · Mitspielen ersetzt einen Bot' : full ? ' · voll, nur Zuschauen' : '') +
