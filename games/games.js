@@ -1,3 +1,18 @@
+// Snapshot 122 (KI3, Aufgaben 7621-7630, Ziel-Version
+// 2027.01.01-118, Refs ?v=118): genau 8 Spiele kein
+// neues, Mensch lustig+fluessig, jeder genau EIN
+// Wuerfel am Haus/Figuren, Animationen NIE zeitgleich,
+// Ziel-Tanz dauerhaft, 10s/Werfen-Pflicht/Blitz, Safe.
+// 122: mensch3d122.js bevorzugt (121/...-Aliase bleiben),
+// Wrap/CSS webgl122-on. Repariert: Vier-gewinnt- und
+// TTT-Render crashte bei last_move ohne Reihe (row=null
+// bestand den Bereichs-Check, der "nur Spalte bekannt"-
+// Fallback war tot) bzw. Bruch-Koordinaten in
+// last_move/winning_line (board[0.5] undefined); Ludo-
+// tokens/scores falschen Typs (String/Array) liefen
+// ungesaeubert durch cleanState100 und crashten den
+// Render (.forEach auf String). Jetzt Integer-Checks
+// + Typ-Saeuberung, Brett-Helfer junk-sicher.
 // Snapshot 121 (KI3, Aufgaben 7521-7530, Ziel-Version
 // 2027.01.01-117, Refs ?v=117): Mensch lustig+fluessig
 // (60fps-Ziel, ehrlich nicht gemessen), genau 8 Spiele
@@ -1174,20 +1189,27 @@
     return board;
   }
   function c4LandingRow(board, col) {
-    if (!(col >= 0 && col < C4_COLS)) return -1;
-    for (var r = C4_ROWS - 1; r >= 0; r--) if (board[r][col] == null) return r;
+    // 122: Bruch-Spalte/kaputtes Brett crashte (board[r]
+    // undefined), Integer + Zeilen-Check.
+    if (!Number.isInteger(col) || col < 0 || col >= C4_COLS)
+      return -1;
+    for (var r = C4_ROWS - 1; r >= 0; r--)
+      if (!Array.isArray(board && board[r]) ||
+          board[r][col] == null) return r;
     return -1; // Spalte voll
   }
   function c4WinningLine(board) {
     var dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
     for (var r = 0; r < C4_ROWS; r++) for (var c = 0; c < C4_COLS; c++) {
-      var v = board[r][c];
+      var v = Array.isArray(board && board[r])
+        ? board[r][c] : null; // 122 kaputtes Brett
       if (v == null) continue;
       for (var d = 0; d < dirs.length; d++) {
         var line = [[r, c]], ok = true;
         for (var k = 1; k < 4; k++) {
           var rr = r + dirs[d][0] * k, cc = c + dirs[d][1] * k;
           if (rr < 0 || rr >= C4_ROWS || cc < 0 || cc >= C4_COLS ||
+              !Array.isArray(board[rr]) ||
               board[rr][cc] !== v) { ok = false; break; }
           line.push([rr, cc]);
         }
@@ -1217,9 +1239,14 @@
         return Number.isInteger(n) && n >= 0 && n < 42
           ? [Math.floor(n / 7), n % 7] : [NaN, NaN];
       });
-      var valid = line.every(function (cell) {
-        return cell[0] >= 0 && cell[0] < C4_ROWS && cell[1] >= 0 &&
-          cell[1] < C4_COLS && board[cell[0]][cell[1]] != null;
+      // 122: Bruch-Koordinaten (0.5) bestanden den Bereich
+      // und crashen an board[0.5]; nur Integer + echtes Brett.
+      var valid = Array.isArray(board) && line.every(function (cell) {
+        return Number.isInteger(cell[0]) && cell[0] >= 0 &&
+          cell[0] < C4_ROWS && Number.isInteger(cell[1]) &&
+          cell[1] >= 0 && cell[1] < C4_COLS &&
+          Array.isArray(board[cell[0]]) &&
+          board[cell[0]][cell[1]] != null;
       }) && line.every(function (cell) {
         return board[cell[0]][cell[1]] === board[line[0][0]][line[0][1]];
       });
@@ -1230,9 +1257,11 @@
   function c4IsDraw(st, board, winLine) {
     if (st && (st.draw || st.is_draw || st.drawn || st.result === 'draw' ||
         (st.vier && st.vier.draw))) return true;
-    return !winLine && board.every(function (row) {
-      return row.every(function (v) { return v != null; });
-    });
+    return !winLine && Array.isArray(board) &&
+      board.length === C4_ROWS && board.every(function (row) {
+        return Array.isArray(row) && row.length === C4_COLS &&
+          row.every(function (v) { return v != null; });
+      });
   }
   function c4LastMove(st, board) {
     var raw = st && (st.last_move || st.lastMove || st.last_drop || st.last_column ||
@@ -1246,14 +1275,22 @@
       col = col == null ? null : Number(col);
       row = row == null ? null : Number(row);
     } else col = Number(raw);
-    if (!(col >= 0 && col < C4_COLS)) return null;
-    if (!(row >= 0 && row < C4_ROWS)) {
+    // 122: row=null (nur Spalte bekannt, Altbestand/
+    // last_column) bestand >=0/<6 und crashte an
+    // board[null]; Bruch-Koordinaten ebenso. Nur Integer.
+    if (!Number.isInteger(col) || col < 0 || col >= C4_COLS)
+      return null;
+    if (!Array.isArray(board)) return null;
+    if (!Number.isInteger(row) || row < 0 || row >= C4_ROWS) {
       // Nur Spalte bekannt: oberster Stein dieser Spalte.
       row = -1;
-      for (var r = 0; r < C4_ROWS; r++) if (board[r][col] != null) { row = r; break; }
+      for (var r = 0; r < C4_ROWS; r++)
+        if (Array.isArray(board[r]) && board[r][col] != null) {
+          row = r; break; }
       if (row < 0) return null;
     }
-    return board[row][col] == null ? null : [row, col];
+    return !Array.isArray(board[row]) ||
+      board[row][col] == null ? null : [row, col];
   }
   // Server-Aktion fuer eine Spalte finden; sonst angenommene
   // Standard-Aktion {id:"drop", body:{column}} (Bericht).
@@ -1410,12 +1447,17 @@
   // Gewinn-Linie als [[r,c] x3] oder null (nur Anzeige/Leuchten,
   // der Server entscheidet Gewinner und Spielende).
   function tttWinningLine(board) {
+    var cellAt122 = function (cell) { // 122 kaputtes Brett
+      var row = Array.isArray(board)
+        ? board[Math.floor(cell / 3)] : null;
+      return Array.isArray(row) ? row[cell % 3] : null;
+    };
     for (var i = 0; i < TTT_LINES.length; i++) {
       var line = TTT_LINES[i];
-      var v = board[Math.floor(line[0] / 3)][line[0] % 3];
+      var v = cellAt122(line[0]);
       if (v == null) continue;
       if (line.every(function (cell) {
-        return board[Math.floor(cell / 3)][cell % 3] === v;
+        return cellAt122(cell) === v;
       }))
         return line.map(function (cell) {
           return [Math.floor(cell / 3), cell % 3];
@@ -1448,9 +1490,13 @@
         return Number.isInteger(n) && n >= 0 && n < 9
           ? [Math.floor(n / 3), n % 3] : [NaN, NaN];
       });
-      var valid = line.every(function (cell) {
-        return cell[0] >= 0 && cell[0] < 3 && cell[1] >= 0 &&
-          cell[1] < 3 && board[cell[0]][cell[1]] != null;
+      // 122: s. normalizeC4WinLine (Bruch-Koordinaten).
+      var valid = Array.isArray(board) && line.every(function (cell) {
+        return Number.isInteger(cell[0]) && cell[0] >= 0 &&
+          cell[0] < 3 && Number.isInteger(cell[1]) &&
+          cell[1] >= 0 && cell[1] < 3 &&
+          Array.isArray(board[cell[0]]) &&
+          board[cell[0]][cell[1]] != null;
       }) && line.every(function (cell) {
         return board[cell[0]][cell[1]] === board[line[0][0]][line[0][1]];
       });
@@ -1462,9 +1508,11 @@
     var nest = st && (st.ttt || st.tic_tac_toe || st.tictactoe);
     if (st && (st.draw || st.is_draw || st.drawn || st.result === 'draw' ||
         (nest && nest.draw))) return true;
-    return !winLine && board.every(function (row) {
-      return row.every(function (v) { return v != null; });
-    });
+    return !winLine && Array.isArray(board) &&
+      board.length === 3 && board.every(function (row) {
+        return Array.isArray(row) && row.length === 3 &&
+          row.every(function (v) { return v != null; });
+      });
   }
   function tttLastMove(st, board) {
     var nest = st && (st.ttt || st.tic_tac_toe || st.tictactoe);
@@ -1491,7 +1539,12 @@
         row = Math.floor(n2 / 3); col = n2 % 3;
       }
     }
-    if (!(row >= 0 && row < 3 && col >= 0 && col < 3)) return null;
+    // 122: row/col null oder Bruch crashte an board[null]
+    // bzw. board[0.5] (s. c4LastMove); nur Integer.
+    if (!Number.isInteger(row) || row < 0 || row >= 3 ||
+        !Number.isInteger(col) || col < 0 || col >= 3 ||
+        !Array.isArray(board) || !Array.isArray(board[row]))
+      return null;
     return board[row][col] == null ? null : [row, col];
   }
   // Erlaubte Felder vom Server (legal_cells/legal_moves), sonst
@@ -3381,6 +3434,13 @@
     out.players = cleanPlayers100(st.players);
     out.actions = cleanActions100(st.actions);
     if (st.message != null) out.message = capText100(st.message, 500);
+    // 122: scores/tokens falschen Typs (String/Array/Zahl)
+    // liefen ungesaeubert durch und crashten den Render
+    // (tokens-String: .forEach fehlt); ehrlich leer.
+    if (st.scores != null && (typeof st.scores !== 'object' ||
+        Array.isArray(st.scores))) out.scores = {};
+    if (st.tokens != null && (typeof st.tokens !== 'object' ||
+        Array.isArray(st.tokens))) out.tokens = {};
     if (st.scores && typeof st.scores === 'object' &&
         !Array.isArray(st.scores)) {
       var scores = Object.create(null), nScore117 = 0;
@@ -5788,7 +5848,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D121 ||
+  var mensch3d120 = window.FlivantoMensch3D122 ||
+    window.FlivantoMensch3D121 ||
     window.FlivantoMensch3D120 ||
     window.FlivantoMensch3D119 ||
     window.FlivantoMensch3D118 ||
@@ -6883,7 +6944,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -14017,7 +14078,9 @@
         Array.isArray(mensch3d120._test.hexRgb('__proto__')) &&
         mensch3d120._test.hexRgb('constructor')[0] === 1 &&
         mensch3d120.pickFun('constructor', 'x').length > 5 &&
-        ov117 <= 64 && !q117.busy() &&
+        // 122: Queue-Deckel 64 (KI4, 2 Zuege) + Overflow-
+        // onDone-Deckel 32 = max. 96 Endposen, weiter gedeckelt.
+        ov117 <= 96 && !q117.busy() &&
         ludoCountdownLeft111(NaN, NaN, NaN, NaN) === 10 &&
         cleanPlayers100(new Array(100000).fill(null)).length === 0 &&
         games.length === 8;
@@ -14177,11 +14240,40 @@
           '0' &&
         games.length === 8;
     }
+    // Snapshot 122: mensch3d122 + Render-Crash-Regression
+    // (last_move ohne Reihe/Bruch, tokens falscher Typ).
+    var ludoOk122 = false;
+    if (mensch3d120) {
+      var plan122 = mensch3d120.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 15, cheer: true,
+        fun: true });
+      var c4Board122 = c4EmptyBoard();
+      c4Board122[5][3] = 0;
+      ludoOk122 =
+        mensch3d120.version122 === 122 &&
+        mensch3d120.boardDice122 === false &&
+        mensch3d120.touch122.minPx >= 56 &&
+        mensch3d120.touch122.pawnPx >= 56 &&
+        mensch3d120.touch122.destPx >= 56 &&
+        mensch3d120.touch122.dicePx >= 56 &&
+        plan122.steps[0].name === 'dice' &&
+        plan122.steps[plan122.steps.length - 1].name ===
+          'spruch' &&
+        JSON.stringify(c4LastMove({ last_move:
+          { column: 3 } }, c4Board122)) === '[5,3]' &&
+        c4LastMove({ last_move: { row: 0.5, column: 3 } },
+          c4Board122) !== null &&
+        tttLastMove({ last_move: { column: 1 } },
+          tttEmptyBoard()) === null &&
+        cleanState100({ tokens: 'x', scores: [] })
+          .tokens !== 'x' &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       ludoOk113 && ludoOk114 && ludoOk115 && ludoOk116 &&
       ludoOk117 && ludoOk118 && ludoOk119 && ludoOk120 &&
-      ludoOk121 &&
+      ludoOk121 && ludoOk122 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -14203,6 +14295,7 @@
       ludoOk116: ludoOk116, ludoOk117: ludoOk117,
       ludoOk118: ludoOk118, ludoOk119: ludoOk119,
       ludoOk120: ludoOk120, ludoOk121: ludoOk121,
+      ludoOk122: ludoOk122,
       webgl107: mensch3d120 ? mensch3d120.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,

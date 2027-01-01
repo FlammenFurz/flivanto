@@ -2939,3 +2939,28 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .ludo-token.in-goal .pawn3d{animation:none!important;
   transform:translateY(-6%)}}
 @media print{.mensch3d121-wrap{display:none!important}}
+
+/* ===== Snapshot 122 (KI3, 7621-7630, ?v=118) =====
+   Genau 8 Spiele, Mensch lustig+fluessig, jeder genau
+   EIN Wuerfel am Haus/Figuren (64px, nur aktiver
+   tippbar), Felder/Figuren/Ziele >=56px, Animationen
+   strikt nacheinander, Ziel-Tanz dauerhaft (WebGL:
+   DOM-Figur per webgl122-on still; 2D: DOM tanzt),
+   Scherben/Blitz ohne Tipp-Falle, mensch3d122.js. */
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px}
+.ludo-house-die109 .dice-scene:not(.can-roll){
+ pointer-events:none}
+.ludo-token,.ludo-dest{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.mensch3d122-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl122-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.screen-shatter106,.blitz106,.screen-crack86{
+ position:fixed;inset:0;width:100dvw;height:100dvh;
+ pointer-events:none}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.in-goal .pawn3d{animation:none!important;
+  transform:translateY(-6%)}}
+@media print{.mensch3d122-wrap{display:none!important}}
