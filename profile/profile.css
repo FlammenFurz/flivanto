@@ -43,12 +43,6 @@
 .flv-btn.danger{background:transparent;border:1px solid var(--bad);color:var(--bad)}
 .flv-btn:disabled{opacity:.45;cursor:default}
 .flv-btn.sm{flex:0 0 auto;padding:9px 14px;font-size:14px;border-radius:999px}
-.flv-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:14px}
-.flv-grid figure{margin:0;aspect-ratio:3/4;border-radius:10px;overflow:hidden;position:relative;
- background:var(--card2);display:grid;place-items:center;color:var(--mut);font-size:26px}
-.flv-grid img,.flv-grid video{width:100%;height:100%;object-fit:cover}
-.flv-grid figcaption{position:absolute;left:6px;bottom:5px;font-size:12px;color:#fff;
- text-shadow:0 1px 4px #000}
 .flv-empty{text-align:center;color:var(--mut);padding:34px 16px}
 .flv-empty .big{font-size:42px;display:block;margin-bottom:8px}
 .flv-seg{display:flex;gap:8px;margin-top:14px}
@@ -112,7 +106,6 @@ img,video,canvas{max-width:100%}
 .flv *{min-width:0}
 .flv-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:100%}
 .flv-tabs button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.flv-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:640px){.flv{padding-inline:10px}.flv-tabs button{padding-inline:4px;font-size:13px}}
 
 /* ---------- Flivo, der Flivanto-Assistent (Snapshot 22) ----------
@@ -239,8 +232,6 @@ img,video,canvas{max-width:100%}
 .flv-row{gap:9px;margin-top:14px;flex-wrap:wrap}
 .flv-btn{min-height:48px;padding:11px 12px;font-size:14.5px;line-height:1.25;min-width:0}
 .flv-btn.sm{min-height:40px;padding:8px 13px;font-size:13.5px}
-.flv-grid{gap:3px;margin-top:12px}
-.flv-grid figcaption{right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flv-empty{padding:28px 14px;line-height:1.5}
 .flv-empty .big{font-size:36px}
 .flv-seg{gap:7px}
@@ -290,9 +281,6 @@ img,video,canvas{max-width:100%}
  padding:8px;border-radius:999px;background:rgba(10,10,32,.92);
  border:1px solid var(--line);backdrop-filter:blur(8px)}
 .flv-send input{border:0;background:transparent}
-.flv-grid figure[data-own-video]{cursor:pointer}
-.flv-grid figure[data-own-video]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.flv-grid figure[data-own-video]:active{opacity:.85}
 .flv-act .flv-row{margin-top:9px}
 .flv-act .flv-btn.sm{min-height:42px}
 @media(max-width:400px){
@@ -360,7 +348,6 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-name{overflow-wrap:anywhere}
 .flv-stats span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flv-btn{overflow-wrap:anywhere}
-.flv-grid figcaption{font-variant-numeric:tabular-nums}
 /* Freunde/Posteingang: Segment-Zaehler (z. B. "Gefolgt (200+)") und
    Zeilen mit Badge/Zeit/Knopf passen auch auf 320px nebeneinander */
 .flv-seg button{font-variant-numeric:tabular-nums}
@@ -499,7 +486,7 @@ html.embedded .flv-tabs{margin-top:0}
 #flv-ex-amount:disabled,#flv-ex-dir:disabled{opacity:.5}
 
 /* Snapshot 52 (KI11): Profil maximal - Banner, Links, Staerke,
-   Beitraege/Highlights, Bild-Zuschnitt. */
+   Bild-Zuschnitt. */
 .flv-hero{overflow:hidden}
 .flv-banner{margin:-20px -16px 0;height:120px;border-radius:18px 18px 0 0;
  overflow:hidden;background:linear-gradient(120deg,var(--pink),var(--vio),var(--blue))}
@@ -521,21 +508,6 @@ html.embedded .flv-tabs{margin-top:0}
  border:1px solid var(--line);overflow:hidden;margin-top:6px}
 .flv-strength-bar i{display:block;height:100%;
  background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue))}
-.flv-post-seg{flex-wrap:wrap}
-.flv-post-seg button{flex:1 1 22%;min-height:44px}
-.flv-post{display:flex;gap:12px;align-items:center;padding:12px 0;
- border-bottom:1px solid var(--line)}
-.flv-post:last-child{border-bottom:0}
-.flv-post-thumb{width:96px;height:64px;border-radius:12px;object-fit:cover;
- flex:0 0 auto;background:var(--card2)}
-.flv-post-noimg{display:grid;place-items:center;font-size:26px}
-.flv-post-tx{flex:1;min-width:0}
-.flv-post-tx b{overflow-wrap:anywhere}
-.flv-post-meta{display:block;color:var(--mut);font-size:13px;margin-top:4px}
-.flv-pin-badge{border:1px solid var(--line);border-radius:999px;
- padding:2px 8px;font-size:12px;white-space:nowrap}
-.flv-post-act{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
-.flv-post-act .flv-btn{text-align:center;text-decoration:none}
 .flv-imgpick{margin-top:8px;text-align:left}
 .flv-crop{margin-top:10px}
 .flv-crop canvas{width:100%;height:auto;border-radius:14px;
@@ -546,9 +518,6 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-link-row .flv-input:last-child{flex:1 1 auto;min-width:0}
 @media(max-width:430px){
  .flv-banner{height:96px;margin:-18px -12px 0}
- .flv-post{flex-wrap:wrap}
- .flv-post-act{flex-direction:row;width:100%}
- .flv-post-act .flv-btn{flex:1}
  .flv-link-row{flex-direction:column}
  .flv-link-row .flv-input:first-child{flex:1 1 auto}
 }
@@ -671,13 +640,7 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-voice audio{width:100%;max-width:320px}
 .flv-voice-box{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
 .flv-voice-box audio{max-width:100%}
-/* Snapshot 89: Sprach-Kommentare (nur Voice, kein Textfeld) */
-.flv-post-wrap{border-bottom:1px solid var(--line)}
-.flv-post-wrap:last-child{border-bottom:0}
-.flv-post-wrap .flv-post{border-bottom:0}
-.flv-vc-slot{padding:0 0 14px}
-.flv-vc-item{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--line)}
-.flv-vc-item audio{width:100%;max-width:320px}
+/* Snapshot 89: Sprach-Kommentare (nur Voice{border-bottom:1px solid var(--line)}
 
 /* Snapshot 90 (4459): Premium/Plan sichtbar - Profil hervorheben
    ist echt (Gold-Ring + Pille), Basis bleibt schlicht gratis.
@@ -755,7 +718,7 @@ html.embedded .flv-tabs{margin-top:0}
    Premium/Wallet/Shop/Admin/Support - alles Tippbare mind.
    48px hoch, kleine Knoepfe auch mind. 48px breit (320px:
    Zeilen umbrechen statt quetschen). */
-.flv-tabs button,.flv-seg button,.flv-post-seg button,
+.flv-tabs button,.flv-seg button,
 .flv-btn,.flv-btn.sm,.flv-chip-btn,.flv-flivo-chips button,
 .flv-stat-btn,.flv-acc summary,.flv-cam-btn{
  min-height:48px}
@@ -770,8 +733,6 @@ html.embedded .flv-tabs{margin-top:0}
  min-height:48px}
 .flv-support-actions .flv-btn.sm{flex:1 1 40%}
 .flv-shop-item .flv-btn.sm{flex:1 1 40%}
-.flv-post-act .flv-btn{min-height:48px;
- display:inline-flex;align-items:center;justify-content:center}
 .flv-person>.flv-btn.sm{min-height:48px}
 .flv-chat-card .flv-btn.sm{min-width:48px;min-height:48px}
 .flv-link-tools .flv-btn.sm{min-width:48px;min-height:48px}
@@ -795,7 +756,7 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-crop input[type=range]{min-height:48px}
 .flv-link-preview a{display:inline-flex;align-items:center;
  min-height:48px;padding-block:10px}
-.flv-voice audio,.flv-voice-box audio,.flv-vc-item audio{
+.flv-voice audio,.flv-voice-box audio{
  min-height:48px}
 .flv-cam-btn{display:inline-flex;align-items:center;
  justify-content:center;min-height:48px;cursor:pointer}
@@ -807,18 +768,15 @@ html.embedded .flv-tabs{margin-top:0}
 
 /* Snapshot 110 (6460, KI6): Trefferflaechen Profil/Premium/
    Wallet/Shop/Admin/Support durchgaengig >=48px, auch
-   Support-Aktionen, Shop-Kauf, Beitrags-Aktionen, Admin-
+   Support-Aktionen, Shop-Kauf, Admin-
    Schalter-Zeile, Flivo-Senden; 320px umbricht statt quetscht. */
 .flv-support-actions .flv-btn,.flv-shop-item .flv-btn,
-.flv-post-act .flv-btn,.flv-post-act a.flv-btn,
 #flv-admin-mode-card .flv-check,.flv-ex-quick .flv-chip-btn{
  min-height:48px}
 .flv-support-actions .flv-btn,.flv-shop-item .flv-btn{
  flex:1 1 40%;min-width:48px}
 #flv-admin-mode-card .flv-check{align-items:center;cursor:pointer}
 #flv-admin-mode-toggle{width:24px;height:24px;flex:0 0 auto}
-.flv-post-act a.flv-btn{display:inline-flex;align-items:center;
- justify-content:center;text-decoration:none}
 @media(max-width:360px){
  .flv-support-actions .flv-btn,.flv-shop-item .flv-btn{
   flex:1 1 100%}}
@@ -826,12 +784,10 @@ html.embedded .flv-tabs{margin-top:0}
 /* Snapshot 111 (6558-6560, KI6): Support-/Admin-/Wallet-/
    Premium-Bedienung durchgaengig >=48px, lange Zahlen/
    Titel brechen um statt zu quetschen (320px). */
-.flv-support-actions .flv-btn,.flv-shop-item .flv-btn,
-.flv-post-act .flv-btn,#flv-support-send,
+.flv-support-actions .flv-btn,.flv-shop-item .flv-btn,#flv-support-send,
 #flv-admin-support-filter,#flv-support-cat,
 #flv-ex-dir,#flv-shop-sort{min-height:48px}
-.flv-support-ticket .flv-kv span,.flv-shop-head,
-.flv-post-tx{min-width:0;overflow-wrap:anywhere}
+.flv-support-ticket .flv-kv span,.flv-shop-head{min-width:0;overflow-wrap:anywhere}
 .flv-kv b{font-variant-numeric:tabular-nums}
 @media(max-width:360px){
  .flv-support-actions .flv-btn{flex:1 1 100%}

@@ -595,8 +595,7 @@
       sessions: 'sessions', geraete: 'sessions', password: 'password',
       support: 'support', bug: 'support', bugs: 'support',
       hilfe: 'support', 'fehler-melden': 'support',
-      passwort: 'password', posts: 'posts', beitraege: 'posts',
-      highlights: 'posts' };
+      passwort: 'password' }; /* 124: posts/highlights weg */
     return map[v] || null;
   }
   function openSection(kind) {
@@ -606,8 +605,7 @@
       mod: 'flv-settings-card', visibility: 'flv-settings-card',
       blocks: 'flv-settings-card', subscriptions: 'flv-settings-card',
       sessions: 'flv-settings-card', password: 'flv-settings-card',
-      support: 'flv-support-card',
-      posts: 'flv-posts-card' };
+      support: 'flv-support-card' };
     var secAcc = { mod: 'flv-mod-acc', shop: 'flv-shop-acc',
       transactions: 'flv-tx-acc', gifts: 'flv-gifts-acc',
       visibility: 'flv-vis-acc', blocks: 'flv-blocks-acc',
@@ -762,7 +760,7 @@
      Erfolg wird erst nach Server-Antwort mit der neuen URL gezeigt;
      Fehler heisst ehrlich: nichts gespeichert, alte Anzeige bleibt.
      Weiter echt: PATCH /me/profile, GET /friends,
-     GET /me/profile-videos, POST /me/videos/pin (max. 3),
+     (124: Beitraege/Highlights/eigene Videos entfernt)
      Keine Fake-Daten. */
   /* Snapshot 75 (2961-2963): Echo eines fremden/kaputten Kontos ist
      kein Erfolgsbeweis - username in Antwort/profile/user muss,
@@ -1136,7 +1134,8 @@
        Adresse bleibt. */
     var domainLabel = v.toLowerCase()
       .replace(/[\u3002\uff0e\u2024]/g, '.')
-      .replace(/\[\.\]|\(\.\)/g, '.')
+      .replace(/\[\s*(\.|dot)\s*\]|\(\s*(\.|dot)\s*\)/g, '.')
+      .replace(/\s+dot\s+/g, '.') /* 124/7841 flivanto dot de */
       .replace(/\s*\.\s*/g, '.');
     var fakeDomainLabel =
       /(^|[^a-z0-9-])(www\.)?flivanto[.-][a-z]{2,}/.test(domainLabel) &&
@@ -1198,7 +1197,7 @@
         /(support|supporter|staff|official|verified|owner|inhaber|founder)$/.test(compactLabel) ||
         /(^|[^a-zäöüß])staff[A-ZÄÖÜ]/.test(checkLabel) ||
         fakeDomainLabel ||
-        /(🛡️|🛡|👑|✔️|☑️|✅|🔰)\s*$/.test(v) ||
+        /(🛡️|🛡|👑|✔️|☑️|✅|🔰)/.test(v) || /* 124/7841 Badge auch mitten im Namen */
         /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)+$/.test(v.replace(/\s/g, ''))) {
       label = '';
     }
@@ -1236,6 +1235,12 @@
          Nur echte Hostnamen: Labels alphanumerisch mit Bindestrich,
          TLD mit Buchstaben. */
       var labels = host.split('.');
+      /* 124/7841: Homoglyphen-Host ist Flivanto-Imitation. */
+      var hostRaw = v.trim().replace(/^https:\/\//i, '')
+        .split(/[/?#]/)[0].toLowerCase()
+        .replace(/[аАα]/g, 'a').replace(/[еЕε]/g, 'e')
+        .replace(/[оОο]/g, 'o').replace(/[іІι]/g, 'i')
+        .replace(/[сС]/g, 'c').replace(/[хХχ]/g, 'x');
       var hostOk = labels.length >= 2 && labels.every(function (l) {
         return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l);
       }) && /^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(labels[labels.length - 1]);
@@ -1262,9 +1267,9 @@
              andere Domain mit 'flivanto' im Label ist eine
              Imitation/Phishing, kein Profil-Link. */
           (host !== 'flivanto.pages.dev' &&
-           labels.some(function (l) {
+           (labels.some(function (l) {
              return l.indexOf('flivanto') >= 0;
-           })) ||
+           }) || hostRaw.indexOf('flivanto') >= 0)) ||
           /* 106/6057/6059: direkter Programm-Download als
              Profil-Link (APK/EXE/...) ist Spam/Malware-Weg -
              die echte App gibt es nur auf flivanto.pages.dev. */
@@ -1428,367 +1433,10 @@
         rows.join('') + '</div>' : '';
   }
 
-  /* Beiträge / Highlights: nur echte Server-Listen. */
-  var POST_TABS = [
-    ['videos', '🎬 Beiträge'], ['highlights', '⭐ Highlights'],
-    ['reposts', '🔁 Empfohlen'], ['liked', '❤️ Gelikt'],
-    ['saved', '🔖 Gemerkt'], ['private', '🔒 Privat']
-  ];
-  var postState = { tab: 'videos', seq: 0 };
-  function postsCardHtml() {
-    return '<div class="flv-card" id="flv-posts-card"><h2>🎬 Beiträge &amp; Highlights</h2>' +
-      '<div class="flv-seg flv-post-seg" role="tablist" aria-label="Beiträge">' +
-      POST_TABS.map(function (t) {
-        return '<button type="button" role="tab" data-post-tab="' + t[0] +
-          '" aria-selected="' + (postState.tab === t[0]) + '" class="' +
-          (postState.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
-      }).join('') + '</div><div id="flv-posts-body">' +
-      '<p class="flv-note">Lädt …</p></div></div>';
-  }
-  function postNum(v) {
-    var n = countVal(v); /* 1663 + 107/6151: ganze Zaehler, dt. Tausender */
-    return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–';
-  }
-  /* 109/6352: ID-/Pin-/Titel-/Bild-Aliase sind derselbe Beitrag -
-     sonst fehlten Highlights/Ansehen/Pin trotz gesunder Liste. */
-  function postIdOf(v) {
-    if (!v || typeof v !== 'object') return null;
-    /* 110/6452: id!=video_id ist Widerspruch - kein Ansehen/
-       Pin auf den falschen Beitrag. */
-    var ids = [v.id, v.video_id, v.post_id].filter(validId)
-      .map(intVal);
-    if (!ids.length || ids.some(function (x) { return x !== ids[0]; })) {
-      return null;
-    }
-    return ids[0];
-  }
-  function postPinned(v) {
-    if (!v) return false;
-    /* 110/6452: pinned:false + is_pinned:true = unbekannt,
-       nie Highlight raten. */
-    var fs = ['pinned', 'is_pinned', 'highlight', 'is_highlight',
-      'featured', 'is_featured'].map(function (f) { return v[f]; })
-      .filter(function (x) { return x !== undefined && x !== null; });
-    var on = fs.some(flagTrue);
-    var off = fs.some(function (x) {
-      return x === false || x === 0 ||
-        (typeof x === 'string' &&
-         /^(false|0|off|aus|no|nein)$/i.test(x.trim()));
-    });
-    return on && !off;
-  }
-  /* 110/6452: Zaehler-Alias-Widerspruch = '-' statt erster Wert. */
-  function postCount(v, fields) {
-    var vals = fields.map(function (f) { return v && v[f]; })
-      .filter(function (x) { return x !== undefined && x !== null; })
-      .map(countVal);
-    if (!vals.length || vals.some(function (x) {
-      return x == null || x < 0 || x !== vals[0];
-    })) return '–';
-    return vals[0].toLocaleString('de-DE');
-  }
-  function videoCardHtml(v, ownTab) {
-    var thumb = safeImgUrl(v.thumbnail_url) ||
-      safeImgUrl(v.thumbnail) || safeImgUrl(v.thumb_url) ||
-      safeImgUrl(v.cover_url) || safeImgUrl(v.poster_url);
-    /* Snapshot 62 (1663): id true ist nicht Video 1, pinned 'false'
-       ist kein Highlight, Objekt-Titel kein '[object Object]'. */
-    var id = postIdOf(v);
-    var pinned = postPinned(v);
-    return '<div class="flv-post-wrap"><div class="flv-post">' +
-      (thumb ? '<img class="flv-post-thumb" alt="" loading="lazy" src="' +
-        esc(thumb) + '">' : '<div class="flv-post-thumb flv-post-noimg">🎬</div>') +
-      '<div class="flv-post-tx"><b>' + esc(strVal(v.title) || strVal(v.name) || strVal(v.caption) || 'Ohne Titel') + '</b>' +
-      (pinned ? ' <span class="flv-pin-badge">⭐ Highlight</span>' : '') +
-      '<span class="flv-post-meta">👁️ ' +
-      postCount(v, ['views', 'view_count', 'views_count']) +
-      ' · ❤️ ' +
-      postCount(v, ['likes_count', 'likes', 'like_count']) +
-      ' · 💬 ' +
-      postCount(v, ['comments_count', 'comments', 'comment_count']) +
-      ((strVal(v.username) ||
-        strVal(v.author && v.author.username) ||
-        strVal(v.user && v.user.username))
-        ? ' · @' + esc(strVal(v.username) ||
-          strVal(v.author && v.author.username) ||
-          strVal(v.user && v.user.username)) : '') +
-      '</span></div>' + /* 106/6052 + 109/6352 */
-      '<div class="flv-post-act">' +
-      (id
-        ? '<a class="flv-btn sm alt" href="/#video/' + id + '">Ansehen</a>' : '') +
-      (ownTab && id
-        ? '<button type="button" class="flv-btn sm" data-pin="' + id +
-          '" data-pinned="' + (pinned ? '1' : '0') + '">' +
-          (pinned ? 'Highlight lösen' : '⭐ Als Highlight') + '</button>' : '') +
-      (id ? '<button type="button" class="flv-btn sm alt" ' +
-        'data-voice-comments="' + id + '" aria-expanded="false">' +
-        '🎙️ Sprach-Kommentare</button>' : '') +
-      '</div></div>' +
-      (id ? '<div class="flv-vc-slot" data-vc-slot="' + id +
-        '" hidden></div>' : '') + '</div>';
-  }
-  function bindPinButtons(body) {
-    body.querySelectorAll('[data-pin]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var pin = b.getAttribute('data-pinned') !== '1';
-        var pinId = Number(b.getAttribute('data-pin'));
-        b.disabled = true;
-        api('/me/videos/pin', { method: 'POST', body: {
-          video_id: pinId, pinned: pin
-        }}).then(function (r) {
-          /* Snapshot 86 (4041): Erfolg nur mit Server-Echo -
-             ok:true + video_id + pinned exakt wie gesendet,
-             kein Fremdkonto/Widerspruch (success:false u. a.).
-             Kein Server-Text als Erfolgsmeldung. */
-          var pinEchoId = intVal(wrapField(r, 'video_id')) != null
-            ? intVal(wrapField(r, 'video_id'))
-            : intVal(wrapField(r, 'id'));
-          var pinEchoVal = wrapField(r, 'pinned') !== undefined
-            ? wrapField(r, 'pinned') : wrapField(r, 'is_pinned');
-          /* 111/6551: Pin-/ID-Alias-Widerspruch im Echo. */
-          var pinContra = echoSources(r).some(function (o) {
-            return (o.pinned !== undefined && o.pinned !== pin) ||
-              (o.is_pinned !== undefined && o.is_pinned !== pin) ||
-              (o.video_id !== undefined &&
-               intVal(o.video_id) !== pinId) ||
-              (o.post_id !== undefined &&
-               intVal(o.post_id) !== pinId);
-          });
-          if (!r || r.ok !== true || pinEchoId !== pinId ||
-              pinEchoVal !== pin || pinContra ||
-              echoForeignAccount(r) ||
-              !echoNoContradiction(r, ['ok'])) {
-            loadPosts(postState.tab);
-            throw new Error('Server hat den Highlight-Stand nicht bestätigt.');
-          }
-          toast(pin ? 'Als Highlight angepinnt.' : 'Highlight gelöst.');
-          loadPosts(postState.tab);
-        }).catch(function (e) { b.disabled = false; toast(e.message); });
-      });
-    });
-  }
-  /* Snapshot 89 (4358): Kommentare NUR als Sprachnachricht.
-     Kein Textfeld, kein Text-Senden. Vertrag: POST
-     /api/comments/voice {target_type,target_id,audio_base64,mime,
-     duration_ms,client_msg_id}, GET /api/comments/voice?
-     target_type=&target_id=, Audio /api/comments/voice/<id>/audio.
-     Erfolg nur mit Server-Echo (ok + gueltige ID + Ziel passt). */
-  function vcItemHtml(c) {
-    /* Snapshot 93 (4751): validId ist bool - echte ID fuer Audio-URL. */
-    var id = validId(c && c.id) ? intVal(c.id) : null;
-    if (id == null) return '';
-    var who = safeDisplayName(c, 'Jemand'); /* 118/7256 */
-    var dur = intVal(c.duration_ms);
-    return '<div class="flv-vc-item"><span>🎙️ ' + esc(who) +
-      (strVal(c.username) ? ' @' + esc(c.username) : '') +
-      (dur != null && dur >= 0
-        ? ' · ' + Math.floor(dur / 60000) + ':' +
-          String(Math.floor(dur / 1000) % 60).padStart(2, '0') : '') +
-      '</span><audio controls preload="none" src="' + esc(API) +
-      '/comments/voice/' + id + '/audio" ' +
-      'aria-label="Sprach-Kommentar abspielen"></audio></div>';
-  }
-  function bindVoiceComments(body) {
-    body.querySelectorAll('[data-voice-comments]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var vid = Number(b.getAttribute('data-voice-comments'));
-        var slot = body.querySelector('[data-vc-slot="' + vid + '"]');
-        if (!slot) return;
-        if (!slot.hidden) { /* schliessen: Aufnahme sicher stoppen */
-          if (slot._vcStop) slot._vcStop();
-          slot.hidden = true; slot.innerHTML = '';
-          b.setAttribute('aria-expanded', 'false'); return;
-        }
-        slot.hidden = false; b.setAttribute('aria-expanded', 'true');
-        slot.innerHTML = '<p class="flv-note">🎙️ Kommentare gehen ' +
-          'nur als Sprachnachricht – Text gibt es hier nicht.</p>' +
-          '<div class="flv-vc-list"><p class="flv-note">Lädt …</p></div>' +
-          '<div class="flv-voice-box">' +
-          '<button type="button" class="flv-btn" data-vc-rec>🎙️ Aufnehmen</button>' +
-          '<span data-vc-timer hidden></span>' +
-          '<span data-vc-preview hidden><audio controls preload="none" ' +
-          'data-vc-audio></audio> <span data-vc-info></span> ' +
-          '<button type="button" class="flv-btn" data-vc-send>🎙️ Senden</button> ' +
-          '<button type="button" class="flv-btn alt" data-vc-discard>Verwerfen</button>' +
-          '</span></div>';
-        var listEl = slot.querySelector('.flv-vc-list');
-        var loadList = function () {
-          return apiRetry('/comments/voice?target_type=video&target_id=' + vid, 2)
-            .then(function (r) { /* 105/5954 */
-              var arr = readList(r,
-                ['comments', 'voice_comments', 'items']);
-              if (!arr) throw new Error('Sprach-Kommentare konnten nicht geladen werden.');
-              /* 93 100x: Dubletten nur einmal (wie Dating-Voice). */
-              var seenVc = {};
-              var html = arrOf(arr).filter(function (c) {
-                if (!validId(c.id) || seenVc[intVal(c.id)]) return false;
-                seenVc[intVal(c.id)] = true; return true;
-              }).map(vcItemHtml).join('');
-              listEl.innerHTML = html ||
-                '<p class="flv-note">Noch keine Sprach-Kommentare.</p>';
-            }).catch(function (e) {
-              listEl.innerHTML = '<p class="flv-note">⚠️ ' +
-                esc(e.message) + '</p>';
-            });
-        };
-        loadList();
-        var recBtn = slot.querySelector('[data-vc-rec]');
-        var timer = slot.querySelector('[data-vc-timer]');
-        var preview = slot.querySelector('[data-vc-preview]');
-        var rec = null, stream = null, chunks = [], started = 0;
-        var tickInt = null, previewData = null;
-        function stopStream() {
-          if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); });
-          stream = null; clearInterval(tickInt); tickInt = null;
-          if (timer) timer.hidden = true;
-        }
-        slot._vcStop = function () {
-          if (rec) { try { rec.stop(); } catch (e) {} rec = null; }
-          stopStream();
-          if (previewData) URL.revokeObjectURL(previewData.url);
-          previewData = null;
-        };
-        function sync() {
-          recBtn.textContent = rec ? '⏹️ Aufnahme stoppen' : '🎙️ Aufnehmen';
-          preview.hidden = !previewData || !!rec;
-        }
-        recBtn.addEventListener('click', function () {
-          if (rec) { try { rec.stop(); } catch (e) {} return; }
-          if (!navigator.mediaDevices ||
-              !navigator.mediaDevices.getUserMedia ||
-              typeof MediaRecorder === 'undefined') {
-            toast('Dein Gerät kann keine Sprachnachricht aufnehmen. Kommentare gehen nur als Sprachnachricht – Text ist deaktiviert.');
-            return;
-          }
-          navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-            .then(function (st) {
-              if (slot.hidden) {
-                st.getTracks().forEach(function (tr) { tr.stop(); }); return;
-              }
-              var mime = ['audio/webm;codecs=opus', 'audio/webm',
-                'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
-                .filter(function (m) {
-                  return !MediaRecorder.isTypeSupported ||
-                    MediaRecorder.isTypeSupported(m);
-                })[0] || '';
-              try {
-                rec = mime ? new MediaRecorder(st, { mimeType: mime,
-                  audioBitsPerSecond: 32000 }) : new MediaRecorder(st);
-              } catch (e) {
-                st.getTracks().forEach(function (tr) { tr.stop(); });
-                toast('Aufnahme konnte nicht gestartet werden.'); return;
-              }
-              stream = st; chunks = []; started = Date.now();
-              if (previewData) URL.revokeObjectURL(previewData.url);
-              previewData = null;
-              rec.addEventListener('dataavailable', function (ev) {
-                if (ev.data && ev.data.size) chunks.push(ev.data);
-              });
-              rec.addEventListener('stop', function () {
-                var dur = Date.now() - started;
-                var type = (rec.mimeType || mime || 'audio/webm')
-                  .split(';')[0].trim().toLowerCase();
-                rec = null; stopStream();
-                if (slot.hidden) { sync(); return; }
-                if (dur < 500) {
-                  toast('Zu kurz – bitte mindestens eine halbe Sekunde sprechen.');
-                  sync(); return;
-                }
-                if (['audio/webm', 'audio/ogg', 'audio/mp4']
-                    .indexOf(type) === -1) {
-                  toast('Dieses Audioformat wird nicht unterstützt. Es wurde nichts gesendet.');
-                  sync(); return;
-                }
-                var blob = new Blob(chunks, { type: type }); chunks = [];
-                if (!blob.size) { /* 110/6472 */
-                  toast('Aufnahme war leer – Mikrofon hat keine Daten geliefert. Es wurde nichts gesendet, bitte erneut aufnehmen.');
-                  sync(); return;
-                }
-                if (blob.size > 1000000) {
-                  toast('Sprach-Kommentar zu groß. Bitte kürzer aufnehmen (max. 1 Minute).');
-                  sync(); return;
-                }
-                previewData = { blob: blob, mime: type,
-                  durationMs: Math.min(60000, Math.round(dur)),
-                  clientMsgId: 'vc' + Date.now() +
-                    Math.random().toString(36).slice(2, 9),
-                  url: URL.createObjectURL(blob) };
-                slot.querySelector('[data-vc-audio]').src = previewData.url;
-                slot.querySelector('[data-vc-info]').textContent =
-                  Math.floor(previewData.durationMs / 60000) + ':' +
-                  String(Math.floor(previewData.durationMs / 1000) % 60)
-                    .padStart(2, '0');
-                sync();
-              });
-              rec.start(250); sync();
-              timer.hidden = false;
-              var tick = function () {
-                var el2 = Date.now() - started;
-                timer.textContent = '🔴 ' +
-                  Math.floor(el2 / 60000) + ':' +
-                  String(Math.floor(el2 / 1000) % 60).padStart(2, '0') +
-                  ' / 1:00';
-                if (el2 >= 60000 && rec) { try { rec.stop(); } catch (e) {} }
-              };
-              tick(); tickInt = setInterval(tick, 250);
-            }, function (err) { /* 110/6472 ehrlich je Fehlerart */
-              var n110 = err && err.name;
-              toast((n110 === 'NotAllowedError' || n110 === 'SecurityError'
-                ? 'Mikrofon wurde nicht erlaubt. Bitte in der App erlauben und erneut tippen.'
-                : n110 === 'NotFoundError' || n110 === 'DevicesNotFoundError'
-                ? 'Kein Mikrofon gefunden.'
-                : n110 === 'NotReadableError' || n110 === 'TrackStartError'
-                ? 'Mikrofon ist gerade belegt. Andere App schließen und erneut tippen.'
-                : 'Mikrofon ist nicht verfügbar.')
-                + ' Es wurde nichts aufgenommen. Kommentare gehen nur als Sprachnachricht – Text ist deaktiviert.');
-            });
-        });
-        slot.querySelector('[data-vc-discard]')
-          .addEventListener('click', function () {
-            if (previewData) URL.revokeObjectURL(previewData.url);
-            previewData = null; sync();
-          });
-        var send = slot.querySelector('[data-vc-send]');
-        send.addEventListener('click', function () {
-          if (!previewData || send.disabled) return;
-          send.disabled = true; send.textContent = 'Senden …';
-          var pd = previewData;
-          pd.blob.arrayBuffer().then(function (buf) {
-            var bytes = new Uint8Array(buf), bin = '';
-            for (var i = 0; i < bytes.length; i += 0x8000)
-              bin += String.fromCharCode.apply(null,
-                Array.from(bytes.subarray(i, i + 0x8000)));
-            return api('/comments/voice', { method: 'POST', body: {
-              target_type: 'video', target_id: vid,
-              audio_base64: btoa(bin), mime: pd.mime,
-              duration_ms: pd.durationMs,
-              client_msg_id: pd.clientMsgId } });
-          }).then(function (r) {
-            var c = r && (r.comment || r.voice_comment || null);
-            /* 4751: geloeschtes Duplikat (comment:null/deleted) ist
-               kein gesendeter Kommentar, ID muss echt sein. */
-            if (!echoOk(r) || !c || !validId(c.id) ||
-                flagTrue(r.deleted) ||
-                (c.target_type !== undefined &&
-                 c.target_type !== 'video') ||
-                (c.target_id !== undefined &&
-                 intVal(c.target_id) !== vid) ||
-                echoForeignAccount(r) ||
-                !echoNoContradiction(r, ['ok'])) {
-              throw new Error('Server hat den Sprach-Kommentar nicht bestätigt.');
-            }
-            toast('🎙️ Sprach-Kommentar gesendet.');
-            URL.revokeObjectURL(pd.url); previewData = null; sync();
-            send.disabled = false; send.textContent = '🎙️ Senden';
-            loadList();
-          }).catch(function (e) {
-            send.disabled = false; send.textContent = '🎙️ Senden';
-            toast(e.message + ' Die Aufnahme bleibt als Vorschau erhalten.');
-          });
-        });
-      });
-    });
-  }
+  /* 124/7841: Beitraege/Highlights/eigene Videos komplett
+     entfernt (kein Kern) - kein Code, keine UI, kein Deep-Link.
+     Kern bleibt Dating/Chat/Live/Spiele/Profil/Wallet/
+     Geschenke/Support/Admin/News. */
   /* 105/5951+5954: Beiträge/Sprach-Kommentare sind reine
      Lese-Antworten - gesunde Form ohne ok/ok:1 und in jedem
      Wrapper (data/result/response/payload, Liste auch als
@@ -1798,7 +1446,7 @@
     if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
     /* 107/6152: Liste darf nackt im Wrapper stehen
        ({data:[...]}/{result:[...]}) und fremde Namen IN der
-       Liste (gelikte Beitraege anderer, Admin-Support) sind
+       Liste (Admin-Support) sind
        kein Fremdkonto-Echo - geprueft wird die Antwort ohne
        die Listenfelder, Widerspruch/ok:false bleibt Fehler. */
     var stripLists = function (o, depth) { /* 108/6252 */
@@ -1848,116 +1496,6 @@
     };
     return findList(r, 0);
   }
-  function loadPosts(tab) {
-    var body = $('#flv-posts-body');
-    if (!body) return;
-    postState.tab = tab;
-    var seq = ++postState.seq;
-    root.querySelectorAll('[data-post-tab]').forEach(function (b) {
-      var on = b.getAttribute('data-post-tab') === tab;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    body.innerHTML = '<p class="flv-note">Lädt …</p>';
-    var done = function (html) { if (seq === postState.seq) body.innerHTML = html; };
-    var failHtml = function (e) {
-      if (seq !== postState.seq) return; /* 106/6052 */
-      done('<div class="flv-empty"><span class="big">⚠️</span>' +
-        esc((e && e.message) || 'Das hat nicht geklappt.') +
-        '<div class="flv-row"><button type="button" class="flv-btn" ' +
-        'data-post-retry>Erneut versuchen</button></div></div>');
-      var rb = body.querySelector('[data-post-retry]');
-      /* 105/5951: Retry-Knopf respektiert 429-Backoff. */
-      if (rb) bindRetryBackoff(rb, e, function () { loadPosts(tab); });
-    };
-    var apiTab = tab === 'highlights' ? 'videos' : tab;
-    /* 105/5951: Auto-Retry nur bei vorübergehenden Fehlern
-       (Netz/408/425/429-kurz/5xx, Jitter) statt sofort
-       'Interner Fehler' bei einem kurzen Server-Aussetzer. */
-    apiRetry('/me/profile-videos?tab=' + apiTab, 3).then(function (r) {
-      /* Snapshot 55 (KI7): fehlende Liste ist ein Fehler, kein leeres
-         Profil - sonst Fake-"Noch keine Beiträge". */
-      var videoList = readList(r, ['videos', 'items', 'posts',
-        'entries', 'results', 'list']); /* 108/6252 */
-      var tabEcho = wrapField(r, 'tab');
-      /* 110/6452: Tab-Echo-Aliase sind derselbe Reiter. */
-      var tabCanon = { videos: 'videos', beitraege: 'videos',
-        posts: 'videos', highlights: 'highlights',
-        highlight: 'highlights', pinned: 'highlights',
-        reposts: 'reposts', recommended: 'reposts',
-        empfohlen: 'reposts', liked: 'liked', likes: 'liked',
-        saved: 'saved', bookmarked: 'saved', gemerkt: 'saved',
-        private: 'private', privat: 'private',
-        own: 'videos', mine: 'videos',
-        my_videos: 'videos', favorites: 'liked',
-        favourites: 'liked', bookmarks: 'saved' }[
-        strVal(tabEcho).trim().toLowerCase()]; /* 111/6551 */
-      if (!videoList ||
-          (typeof tabEcho === 'string' && tabEcho &&
-           tabCanon !== apiTab && tabCanon !== tab)) {
-        throw new Error('Beiträge konnten nicht geladen werden.');
-      }
-      var seenVid = {};
-      var videos = arrOf(videoList).filter(function (v) {
-        if (postIdOf(v) == null) return true;
-        var k = String(postIdOf(v)); /* 109/6352 */
-        /* 111/6551: Dublette mit anderem Titel/Pin/Zaehler
-           ist Widerspruch - beide weg statt erster gewinnt. */
-        var sig = JSON.stringify([strVal(v.title),
-          postPinned(v),
-          postCount(v, ['views', 'view_count']),
-          postCount(v, ['likes_count', 'likes'])]);
-        if (seenVid[k]) {
-          if (seenVid[k] !== sig) seenVid[k] = '__conflict__';
-          return false;
-        }
-        seenVid[k] = sig; return true;
-      }).filter(function (v) {
-        return postIdOf(v) == null ||
-          seenVid[String(postIdOf(v))] !== '__conflict__';
-      });
-      if (tab === 'highlights') {
-        var pinned = videos.filter(postPinned); /* 109/6352 */
-        done(pinned.length
-          ? pinned.map(function (v) { return videoCardHtml(v, true); }).join('')
-          : '<div class="flv-empty"><span class="big">⭐</span>Noch keine ' +
-            'Highlights. Pinne bis zu 3 eigene Beiträge unter „Beiträge“ ' +
-            'als Highlight an – sie stehen dann oben in deinem Profil.</div>');
-      } else {
-        var own = tab === 'videos' || tab === 'private';
-        var emptyText = {
-          videos: 'Noch keine eigenen Beiträge. Eigenen Video-Upload gibt es nicht – Live, Chaträume, Dating und Spiele findest du auf Home.',
-          reposts: 'Noch nichts empfohlen.',
-          liked: 'Noch keine gelikten Videos.',
-          saved: 'Noch keine gemerkten Videos.',
-          private: 'Keine privaten Videos.'
-        }[tab] || 'Noch nichts hier.';
-        done(videos.length
-          ? videos.map(function (v) { return videoCardHtml(v, own); }).join('')
-          : '<div class="flv-empty"><span class="big">🎬</span>' +
-            esc(emptyText) + '</div>');
-      }
-      if (seq !== postState.seq) return; /* 106/6052: keine Doppel-Bindung */
-      bindPinButtons(body);
-      bindVoiceComments(body);
-    }).catch(failHtml);
-  }
-  function bindPosts() {
-    root.querySelectorAll('[data-post-tab]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var tab = b.getAttribute('data-post-tab');
-        if (tab !== postState.tab) {
-          var prevTab = postState.tab;
-          navPush('ptab:' + (++navSubSeq), 'profile', function () {
-            loadPosts(prevTab);
-          }, null);
-        }
-        loadPosts(tab);
-      });
-    });
-    loadPosts(postState.tab);
-  }
-
   /* Bild-Auswahl, Vorschau + Zuschnitt lokal (Canvas), Kompression
      auf max. outW x outH als WebP (Fallback JPEG), Upload als
      data_url. Erst die Server-Antwort entscheidet ueber Erfolg;
@@ -2690,8 +2228,7 @@
      fruehestens nach 20 s einen Lauf an (kein Sturm).
      Fremdkonto-/Widerspruchs-Antwort (statsFrom=null) wird
      verworfen, nie geraten; fehlendes Feld = ehrlich '–'. */
-  var STAT_KEYS = ['following', 'followers', 'videos_count',
-    'likes_received', 'comments_received'];
+  var STAT_KEYS = ['following', 'followers']; /* 124: Beitrags-Zahlen weg */
   var statsAuto = { timer: null, busy: false, fails: 0,
     last: 0, stopped: false };
   function statsAutoSchedule(ms) {
@@ -2991,9 +2528,6 @@
           '<div class="flv-stats" data-auto-stats="1">' +
             '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b data-stat="following" title="' + num(st && st.following) + '">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
             '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b data-stat="followers" title="' + num(st && st.followers) + '">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
-            '<div><b data-stat="videos_count" title="' + num(st && st.videos_count) + '">' + num(st && st.videos_count) + '</b><span>Videos</span></div>' +
-            '<div><b data-stat="likes_received" title="' + num(st && st.likes_received) + '">' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
-            '<div><b data-stat="comments_received" title="' + num(st && st.comments_received) + '">' + num(st && st.comments_received) + '</b><span>Kommentare</span></div>' +
           '</div>' +
           ((!st || ['following', 'followers', 'videos_count',
               'likes_received', 'comments_received'].some(
@@ -3050,7 +2584,6 @@
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
         gameStatsHtml(st) +
-        postsCardHtml() +
         accountSectionsHtml(me, pv, !!p);
       $('#flv-share-btn').addEventListener('click', function () {
         /* Keine oeffentliche /@-Profilseite: App-Link + Benutzername teilen,
@@ -3100,7 +2633,6 @@
           show('friends');
         });
       });
-      bindPosts();
       statsAuto.stopped = false; statsAuto.fails = 0;
       statsAuto.last = Date.now(); statsAutoSchedule(45000); /* 113/6755 */
       walletAuto.stopped = false; walletAuto.fails = 0;
@@ -3758,6 +3290,8 @@
      Guthaben, kein '-'. Coins bleiben ganze Zahlen. Negativ/
      Exponent/Hex ist nie ein Stand. */
   function decVal(v) {
+    /* 124/7842: Kleinst-String darf nicht echtes 0 werden. */
+    var strNonZero = typeof v === 'string' && /[1-9]/.test(v);
     if (typeof v === 'string') {
       var dt = v.trim();
       /* 111/6552: eindeutige dt. Schreibweise ist derselbe
@@ -3773,6 +3307,7 @@
         v = Number(dt);
       }
     }
+    if (strNonZero && v === 0) return null; /* 124/7842 */
     return typeof v === 'number' && isFinite(v) &&
       Math.abs(v) <= Number.MAX_SAFE_INTEGER ? v : null;
   }
@@ -3805,6 +3340,7 @@
       t = t.replace(',', '.');
     } else if (!/^\d+\.\d+$/.test(t)) return NaN;
     var n = Number(sign + t);
+    if (n === 0 && /[1-9]/.test(rawT)) return NaN; /* 124/7842 */
     return isFinite(n) ? n : NaN;
   }
   /* 5653: Max-Betrag ohne Exponent (String(0.0000001)='1e-7'
@@ -3933,7 +3469,8 @@
       var act = !actOff && (actVals.some(flagTrue) ||
         /^(active|aktiv|premium)$/.test(normField(x.status)));
       var expVals = [x.expires_at, x.ends_at, x.until,
-        x.valid_until, x.expiry].filter(function (a) {
+        x.valid_until, x.expiry, x.end_at, x.expiry_date,
+        x.expire_at, x.valid_to].filter(function (a) {
           return a !== undefined && a !== null; });
       var expTimes = expVals.map(expiryTime);
       if (expTimes.some(function (t) {
@@ -3968,7 +3505,7 @@
       active = true;
       if (isFinite(t) && (until == null || t > until)) until = t;
     });
-    if (!active && uncertain) return null; /* 123/7744 */
+    if (!active && (uncertain || isTrunc(r))) return null; /* 124/7844 gekuerzt=unbekannt */
     return { premium: active, until: until };
   }
   /* 5151: 'false'/'0'/'off'/-1 in me ODER Profil ist ein
@@ -3987,7 +3524,8 @@
       ['plan', 'tier', 'premium_plan', 'subscription_plan']
         .forEach(function (f) {
           var v = normField(o[f]);
-          if (/^premium([_\-+\s]|\d|$)/.test(v)) vals.push(true);
+          if (/^premium[\s_-]+(off|expired|inactive|cancelled|canceled|disabled|aus)$/.test(v)) vals.push(false);
+          else if (/^premium([_\-+\s]|\d|$)/.test(v)) vals.push(true);
           else if (/^(basis|basic|free|gratis)$/.test(v)) {
             vals.push(false);
           }
@@ -4007,7 +3545,8 @@
     [me, pv].forEach(function (o) {
       if (!o) return;
       ['premium_until', 'premium_expires_at', 'premium_expiry',
-       'premium_ends_at'].forEach(function (f) {
+       'premium_ends_at', 'premium_valid_until',
+       'premium_end_at', 'premium_expire_at'].forEach(function (f) {
         if (o[f] === undefined || o[f] === null) return;
         var t = expiryTime(o[f]);
         if (!isFinite(t) || t <= Date.now()) bad = true;
@@ -4098,6 +3637,13 @@
        premium_plan/subscription_plan) - sonst war ein
        Premium-Extra mit nur diesem Flag kein Premium
        und konnte als Gratis-Basis etikettiert werden. */
+    /* 124/7843: premium_off/expired ist AUS, nie Premium. */
+    var premOffField = [i.tier, i.plan, i.type, i.premium_plan,
+      i.subscription_plan, i.category, i.category_id, i.id,
+      i.item_id, i.sku, i.slug].some(function (v) {
+        return /premium[\s_-]+(off|expired|inactive|cancelled|canceled|disabled|aus)([\s_-]|$)/.test(normField(v) || strVal(v).toLowerCase());
+      });
+    if (premOffField) return false;
     var tiers = [i.tier, i.plan, i.type, i.premium_plan,
       i.subscription_plan].map(normField).filter(Boolean);
     var tierPrem = tiers.some(function (x) {
@@ -4151,10 +3697,10 @@
       i.sku, i.slug, i.type, i.tier, i.name, i.title]
       .map(function (v) { return strVal(v).toLowerCase(); })
       .join(' ');
-    return /(^|[^a-zäöüß])(gesichts|beauty|face)?[\s_-]*filters?([^a-zäöüß]|$)/
+    return /(^|[^a-zäöüß])(gesichts|beauty|face)?[\s_-]*filters?(paket|set|pack|bundle|box)?([^a-zäöüß]|$)/
       .test(fields) ||
-      /(^|[\s_-])(gesichtsfilter|beautyfilter|facefilter)([\s_-]|$)/
-        .test(fields);
+      /(^|[\s_-])(gesichtsfilter|beautyfilter|facefilter|filterpaket|filterset|filterpack)(paket|set|pack)?([\s_-]|$)/
+        .test(fields); /* 124/7843 */
   }
   /* 110/6454: purchasable auch 'true'/'1'/1.0, Widerspruch
      mit buyable/is_purchasable = nicht kaufbar. */
@@ -4356,7 +3902,11 @@
         Gesamtstand oben gewinnt weiter, alles bis 0. */
      cur + 'Available', cur + 'Spendable', cur + 'Usable',
      cur + 'Exchangeable', 'free' + cap, 'unlocked' + cap,
-     cur + '_free', sing + '_free', 'free_' + sing]
+     cur + '_free', sing + '_free', 'free_' + sing,
+     cur + '_available_balance', 'balance_available_' + cur,
+     'available' + cap + 'Balance', cur + 'AvailableBalance',
+     cur + '_spendable_balance', 'spendable' + cap + 'Balance',
+     cur + '_free_balance', 'free' + cap + 'Balance']
       .forEach(
       function (f) {
         if (!(f in w) || w[f] === undefined || w[f] === null) return;
@@ -4765,6 +4315,10 @@
     }
     /* 3469: Rang-Liste (roles) nur als Fallback ohne role -
        ein ausdruecklicher Nicht-Admin-Rang oben gewinnt immer. */
+    /* 124/7845: roles admin+user = Widerspruch, kein Panel. */
+    if (Array.isArray(me.roles) &&
+        me.roles.some(function (x) { var r0 = normRole(x); return r0 === 'admin' || r0 === 'superadmin'; }) &&
+        me.roles.some(function (x) { var r1 = normRole(x); return r1 === 'user' || r1 === 'moderator'; })) return false;
     if (Array.isArray(me.roles) && me.roles.some(function (x) {
       var rr = normRole(x);
       return rr === 'admin' || rr === 'superadmin';
@@ -5038,14 +4592,15 @@
         Number.isInteger(u.diamonds)) {
       var centsBig = (BigInt(u.coins) * 149n +
         BigInt(u.diamonds) * 100n + 50n) / 100n;
-      return centsBig <= BigInt(Number.MAX_SAFE_INTEGER)
+      /* 124/7842: ueber ~7e15 Cent verliert /100 den Cent. */
+      return centsBig <= 7000000000000000n
         ? Number(centsBig) / 100 : null;
     }
     var cents = Math.round(u.coins * 1.49 + u.diamonds);
     /* 122/7642: jenseits MAX_SAFE waere der EUR-Wert
        gerundet falsch - ehrlich unbekannt statt Fake. */
     return isFinite(cents) &&
-      Math.abs(cents) <= Number.MAX_SAFE_INTEGER
+      Math.abs(cents) <= 7000000000000000 /* 124/7842 */
       ? cents / 100 : null;
   }
   /* Wirksame Wallet: bestaetigter Stand, kaputte/fehlende Felder
@@ -5681,8 +5236,12 @@
       .forEach(function (item) {
         var note = item.querySelector('[data-too-dear]');
         if (!note) return;
-        var anyOff = Array.prototype.some.call(
-          item.querySelectorAll('[data-buy][data-price]'),
+        /* 124/7848: unbekannt aendert Hinweis nicht. */
+        var btns2 = item.querySelectorAll('[data-buy][data-price]');
+        if (Array.prototype.some.call(btns2, function (b) {
+          return shopUsable(b.getAttribute('data-cur')) == null;
+        })) return;
+        var anyOff = Array.prototype.some.call(btns2,
           function (b) {
             var price = parseFloat(b.getAttribute('data-price'));
             var can = shopUsable(b.getAttribute('data-cur'));
@@ -6400,11 +5959,14 @@
          Dauer/Gutschrift/Premium-/Filter-Art ist
          Widerspruch - beide weg statt erster gewinnt. */
       var sig = JSON.stringify([i.category, i.category_id,
-        i.name, i.description, i.icon, i.tier, i.plan, i.type,
+        i.name, i.title, i.subtitle, i.label, i.description,
+        i.icon, i.tier, i.plan, i.type, i.tags, i.effect,
         i.duration_days, i.durationDays, i.days,
         i.grant_type, i.grant_amount, i.premium, i.is_premium,
-        i.purchasable, i.effect_status,
-        priceOf(i, 'coins'), priceOf(i, 'diamonds')]);
+        i.purchasable, i.buyable, i.is_purchasable,
+        i.effect_status, isFilterItem(i), isLiveGiftItem(i),
+        isPremiumItem(i),
+        priceOf(i, 'coins'), priceOf(i, 'diamonds')]); /* 124/7843 */
       if (seenItem[k]) {
         if (seenItem[k] !== sig) seenItem[k] = '__conflict__';
         return false;
@@ -6585,11 +6147,16 @@
       } else o.item_id = iid;
       if (o.expires_at === undefined) {
         o.expires_at = o.ends_at !== undefined ? o.ends_at
-          : o.until !== undefined ? o.until : o.valid_until;
+          : o.until !== undefined ? o.until
+          : o.valid_until !== undefined ? o.valid_until
+          : o.expiry !== undefined ? o.expiry
+          : o.end_at !== undefined ? o.end_at : o.valid_to;
       }
-      if (o.active === undefined && o.is_active !== undefined) {
-        o.active = o.is_active;
-      }
+      if (o.quantity === undefined) o.quantity = o.count !== undefined ? o.count : o.amount;
+      if (o.active === undefined && o.is_active !== undefined) o.active = o.is_active;
+      if (o.active === undefined && o.status !== undefined) {
+        o.active = /^(active|aktiv)$/.test(normField(o.status));
+      } /* 124/7843 Inventar-Aliase */
       return o;
     }).filter(function (i) {
       /* Snapshot 75 (2965): Live-Geschenke sind kein Inventar. */
@@ -7343,8 +6910,11 @@
           .test(normField(x.status));
         var exp = x.expires_at !== undefined ? x.expires_at
           : x.ends_at !== undefined ? x.ends_at
-          : x.until !== undefined ? x.until : x.valid_until;
-        var qty = x.quantity !== undefined ? x.quantity : x.count;
+          : x.until !== undefined ? x.until
+          : x.valid_until !== undefined ? x.valid_until
+          : x.end_at !== undefined ? x.end_at : x.expiry;
+        var qty = x.quantity !== undefined ? x.quantity
+          : x.count !== undefined ? x.count : x.amount;
         return !off && (av.some(flagTrue) ||
             /^(active|aktiv|premium)$/.test(normField(x.status))) &&
           !(qty != null && !(intVal(qty) > 0)) && expiryOk(exp);
@@ -7352,7 +6922,9 @@
       var subExpiry = function (x) {
         return x.expires_at !== undefined ? x.expires_at
           : x.ends_at !== undefined ? x.ends_at
-          : x.until !== undefined ? x.until : x.valid_until;
+          : x.until !== undefined ? x.until
+          : x.valid_until !== undefined ? x.valid_until
+          : x.end_at !== undefined ? x.end_at : x.expiry;
       };
       var subCancelled = function (x) {
         /* 5057: nur echtes Kuendigungsdatum, nicht '0'/'null'. */
@@ -7426,7 +6998,7 @@
          sonst widerspraechen sich Abo-Liste und Profilkopf. */
       if (!(planNow && planNow.premium) && !flagPlanNow) {
         html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
-          'bleibt gratis. Premium wäre nur Extra (6 besondere ' +
+          'bleibt gratis. Premium wäre nur Extra (' +
           'Profil hervorheben (⭐ Goldring), Dating „Wer mag ' +
           'mich“), nur mit Coins/Diamanten – Echtgeld ist aus' +
           (anyAutoRenew
@@ -7529,7 +7101,7 @@
   }
   function supportCatKey(v) {
     var k = strVal(v).trim().toLowerCase()
-      .replace(/[\s-]+/g, '_');
+      .replace(/[\s\/-]+/g, '_'); /* 124/7847 wallet/shop */
     var alias = { bug: 'bug', fehler: 'bug', login: 'login',
       anmeldung: 'login', konto: 'login', account: 'login',
       wallet: 'wallet', shop: 'wallet', guthaben: 'wallet',
@@ -7574,6 +7146,7 @@
         .replace(/\s+/g, ' ').trim()).slice(0, 50).join('').trim() ||
         user || fallback || '';
     }
+    if (user && !cleanLinkLabel(user, '')) return fallback || ''; /* 124/7845 */
     return user || fallback || '';
   }
   function testBotBadge(u) {
@@ -7617,11 +7190,20 @@
       !stats.some(function (x) { return x !== stats[0]; })
       ? stats[0] : (strVal(o.status) || strVal(o.state)
         ? 'unknown' : o.status);
-    if (!strVal(o.username)) {
-      o.username = strVal(o.author && o.author.username) ||
-        strVal(o.user && o.user.username) || strVal(o.reporter);
-    }
-    if (!o.created_at) o.created_at = o.createdAt || o.date || o.time;
+    /* 124/7847: Alias-Widerspruch = unbekannt. */
+    var authors = [o.username, o.author && o.author.username,
+      o.user && o.user.username, o.reporter].map(strVal)
+      .filter(function (x) { return x.trim(); });
+    o.username = authors.length && !authors.some(function (x) { return x !== authors[0]; }) ? authors[0] : '';
+    var dates = [o.created_at, o.createdAt, o.date, o.time]
+      .filter(function (x) { return x !== undefined && x !== null && x !== ''; })
+      .map(function (x) { return String(x); });
+    o.created_at = dates.length && !dates.some(function (x) { return x !== dates[0]; }) ? dates[0] : null;
+    var vers = [o.app_version, o.version, o.appVersion].map(strVal).filter(function (x) { return x.trim(); });
+    o.app_version = vers.length && !vers.some(function (x) { return x !== vers[0]; }) ? vers[0] : '';
+    var plats = [o.platform, o.device_platform, o.os].map(strVal).filter(function (x) { return x.trim(); });
+    o.platform = plats.length && !plats.some(function (x) { return x !== plats[0]; }) ? plats[0] : '';
+    if (flagTrue(o.test_bot) || flagTrue(o.is_bot)) o.is_test_bot = true;
     return o;
   }
   function supportReportHtml(t, admin) {
@@ -7701,8 +7283,7 @@
         if (strVal(seen[k].username) !== strVal(t.username)) {
           seen[k].username = '';
         }
-        if (flagTrue(seen[k].is_test_bot) !==
-            flagTrue(t.is_test_bot)) seen[k].is_test_bot = false;
+        if (flagTrue(t.is_test_bot)) seen[k].is_test_bot = true; /* 124/7847 Bot nie verstecken */
         if (String(seen[k].created_at || '') !==
             String(t.created_at || '')) seen[k].created_at = null;
         if (strVal(seen[k].app_version) !==
@@ -9613,6 +9194,7 @@
      Einladung teilt nur die echte Adresse (keine eigene
      Domain), wie Profil teilen (114/6859). */
   var inviteDismissedMem = {}; /* 120/7446 Speicher-Blockade */
+  var inviteShownMem = {}; /* 124/7846 */
   function inviteKey() {
     var k = ownKey();
     return k ? 'flv-invite-dismissed:' + k : '';
@@ -9629,7 +9211,8 @@
     var k = inviteKey();
     if (!k) return '';
     if (inviteDismissedMem[k]) return inviteReopenHtml();
-    try {
+    if (inviteShownMem[k]) { /* 124/7846 diese Sitzung wieder da */ }
+    else try {
       if (localStorage.getItem(k) === '1') {
         return inviteReopenHtml(); /* 122/7646 */
       }
@@ -9671,6 +9254,7 @@
       var k = inviteKey();
       if (!k) return;
       delete inviteDismissedMem[k];
+      inviteShownMem[k] = true; /* 124/7846 */
       /* 123/7746: Wieder-Anzeigen ehrlich pruefen -
          blockiert der Speicher das Loeschen, kommt die
          Karte nach Neuladen wieder weg; das sagen
@@ -9700,6 +9284,7 @@
          statt nach Neuladen kommentarlos wieder da zu sein. */
       var k = inviteKey(), stored = false;
       inviteDismissedMem[k] = true;
+      delete inviteShownMem[k]; /* 124/7846 weg bleibt weg */
       try {
         localStorage.setItem(k, '1');
         stored = localStorage.getItem(k) === '1';
@@ -11048,9 +10633,12 @@
        'flivanto[.]de', Unicode-Punkt erkennen. */
     var t = ' ' + String(text).toLowerCase()
       .replace(/[\u3002\uff0e\u2024]/g, '.')
-      .replace(/\[\.\]|\(\.\)/g, '.')
+      .replace(/\[\s*(\.|dot)\s*\]|\(\s*(\.|dot)\s*\)/g, '.')
+      .replace(/\s+dot\s+/g, '.')
       .replace(/flivanto\s*[.-]\s*/g, 'flivanto.') + ' ';
     var rules = [
+      [/beitrag|highlight|feed|entdecken|create|video hochladen|eigenes video|videochat|social login|google anmeld|apple anmeld|facebook anmeld|tiktok anmeld|youtube|vorlage/, 'Das gibt es in Flivanto nicht mehr – Beiträge/Highlights, Feed, Create-Menü, extra Videochat, Social-Login, eigene Videos, YouTube und Vorlagen sind entfernt. Kern bleibt: Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Anmelden geht nur mit E-Mail oder Benutzername.', null],
+      [/news|neuigkeiten/, 'Die News stehen im News-Bereich der App – dort steht, was sich in Flivanto geändert hat. Profil, Wallet, Support und Admin findest du weiter im Profil.', null],
       /* 117/7152+7155+7156+7159: tausche/bis-0, Fehler-
          bericht, Admin-Badge vor Premium, Mail-Spam nur
          mit Mail-Kontext (Chat-Spam = Melden unten).
@@ -11072,7 +10660,7 @@
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
-      [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
+      [/kommentar|textchat/, 'Textchat/Kommentare außerhalb von Live und Spielen gibt es nicht. Chat und Dating gehen nur per Sprachnachricht 🎙️; in Live und Spielen geht Text oder Voice.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
@@ -11086,7 +10674,7 @@
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
       [/admin|moderator/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich gibt es nur im eigenen Profil des jeweiligen Kontos, nie öffentlich.', null],
-      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-Anzeige nur fürs Dating (nie im Profil), Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https, öffnen in einem neuen Tab; Video-Plattform-Links sind nicht möglich) ändern. Beiträge, Highlights (max. 3 angepinnt), Empfohlen, Gelikt, Gemerkt und Privat stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername und Geburtstag sind fest; Standort steht nie im Profil.',
+      [/profil|bio|stadt zeigen|profilbild|banner/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-Anzeige nur fürs Dating (nie im Profil), Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https, öffnen in einem neuen Tab; Video-Plattform-Links sind nicht möglich) ändern. Follower/Gefolgt antippen öffnet die echten Listen. Benutzername und Geburtstag sind fest; Standort steht nie im Profil.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
       [/unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
