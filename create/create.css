@@ -2,7 +2,7 @@
 .create-app{max-width:520px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(600px 300px at 20% 0,#ff2e7e33,transparent),radial-gradient(600px 300px at 90% 10%,#00cfff2b,transparent),#070714}
 header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px}h1{font-size:22px;margin:0;letter-spacing:.5px}h1 b{background:linear-gradient(90deg,#ff2e7e,#8b5cff,#00cfff);-webkit-background-clip:text;color:transparent}
 .iconbtn,.chip,.tool{border:1px solid #ffffff22;background:#ffffff12;color:#fff;border-radius:14px;cursor:pointer}
-.iconbtn{width:40px;height:40px;font-size:18px}main{flex:1;overflow:auto;padding:0 14px 14px}
+.iconbtn{width:44px;height:44px;font-size:18px}main{flex:1;overflow:auto;padding:0 14px 14px}
 .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tool{padding:10px 4px;font-size:12px}.tool span{display:block;font-size:20px;margin-bottom:4px}
 .primary{width:100%;margin:14px 0 8px;padding:15px;border:0;border-radius:16px;font-weight:800;font-size:16px;color:#fff;background:linear-gradient(90deg,#ff2e7e,#8b5cff,#00a8ff);box-shadow:0 8px 28px #ff2e7e44;cursor:pointer}
 .ghost{width:100%;padding:12px;border-radius:16px;border:1px solid #ffffff2a;background:#ffffff10;color:#fff;font-weight:700;cursor:pointer}
@@ -12,7 +12,7 @@ h2{font-size:15px;margin:18px 0 8px}
 .stage video,.stage img,.stage canvas{width:100%;height:100%;object-fit:contain;background:#000;display:block}
 .overlayText{position:absolute;left:12px;right:12px;bottom:52px;text-align:center;font-weight:900;font-size:26px;text-shadow:0 2px 14px #000;pointer-events:none;white-space:pre-wrap}
 .meta{position:absolute;top:10px;left:10px;background:#000a;padding:5px 9px;border-radius:99px;font-size:11px}
-.sideTools{position:absolute;right:10px;top:56px;display:flex;flex-direction:column;gap:8px}.sideTools button{width:42px;height:42px;border-radius:50%;border:1px solid #fff3;background:#0009;color:#fff;cursor:pointer}
+.sideTools{position:absolute;right:10px;top:56px;display:flex;flex-direction:column;gap:8px}.sideTools button{width:44px;height:44px;border-radius:50%;border:1px solid #fff3;background:#0009;color:#fff;cursor:pointer}
 .chips{display:flex;gap:7px;overflow-x:auto;padding:10px 0;scrollbar-width:none}.chip{flex:0 0 auto;padding:8px 12px;font-size:12px;font-weight:700}
 .recordRow{display:flex;align-items:center;justify-content:center;gap:26px;padding:8px 0 4px}
 #recordBtn{width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:#ff2e3e;cursor:pointer;box-shadow:0 0 0 4px #ff2e3e55}
@@ -50,7 +50,7 @@ main{max-width:100%;overflow-x:hidden}
 button{touch-action:manipulation;font-family:inherit}
 button:active{opacity:.85}
 button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:2px solid #00cfff;outline-offset:2px}
+:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)} /* 93 (4795): Glow statt Outline */
 header{padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
 .iconbtn{width:42px;height:42px;flex:0 0 auto}
 .tool{min-height:64px;line-height:1.25;overflow-wrap:anywhere}
@@ -191,7 +191,7 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 .ytCardPlay svg{width:14px;height:14px;margin-left:2px;display:block}
 
 /* Snapshot 45 (KI4): rotes Play-Zeichen + Karten tastatursichtbar */
-.ytBigPlay:focus-visible,.ytCardThumb:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.ytBigPlay:focus-visible,.ytCardThumb:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
 
 /* Snapshot 48 (KI4): Lade-Zustand der YouTube-Pruefung sichtbar */
 .ytStage[aria-busy=true]{opacity:.75}
@@ -252,7 +252,7 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytRecent button:focus-visible,.ytResultsHead button:focus-visible,
 .ytBtn:focus-visible,.ytGhostBtn:focus-visible,
 .ytGoBtn:focus-visible,#ytAllBtn:focus-visible,
-.ytNotice button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.ytNotice button:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
 .ytCardBtns button{min-height:40px}
 .ytRecent button,.ytResultsHead button{min-height:36px}
 .ytNotice button{min-width:36px;min-height:36px}
@@ -261,9 +261,9 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
    selbst hat outline:none, die Pille zeigt den Fokus), Karten-
    Knoepfe umbrechen statt auf 320px zu quetschen, Karten-Titel
    tastatursichtbar. Rotes Play-Zeichen unveraendert. */
-.ytSearchRow:focus-within{outline:3px solid #fff;outline-offset:2px}
-.ytRow input[type=url]:focus-visible{outline:3px solid #fff;outline-offset:2px}
-.ytCardTitle:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
+.ytSearchRow:focus-within{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
+.ytRow input[type=url]:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)} /* 93: Spezifitaet schlug Inline-Glow */
+.ytCardTitle:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65);border-radius:8px}
 .ytCardBtns{flex-wrap:wrap}
 .ytCardBtns button{flex:1 1 auto}
 
@@ -295,10 +295,18 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytBtn{min-height:44px}
 /* Snapshot 81 (3545, KI5): Merklisten-Kopf als Fokus-Ziel
    nach Entfernen (statt Link-Feld/Tastatur-Popup). */
-#ytSavedHead:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
+#ytSavedHead:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65);border-radius:8px}
 /* Snapshot 82 (3649, KI5): Kanalname/Mini-Hinweis mit langem
    Wort ohne Leerzeichen wurde auf schmalen Handys abgeschnitten
    (Titel brach schon um) - jetzt umbrechen wie der Titel. */
 .ytChannel{overflow-wrap:anywhere}
 .ytMiniHint{overflow-wrap:anywhere}
 .ytStageHint{overflow-wrap:anywhere}
+
+/* 93 (100x-Pruefung, pingelig): alle Tippziele mind. 44px,
+   auch Kopf-/Kamera-Symbole, Chips und Regler (spaetere
+   Regeln hatten sie wieder auf 30-42px geschrumpft). */
+.iconbtn{width:44px;height:44px}
+.sideTools button{width:44px;height:44px}
+.chip{min-height:44px}
+input[type=range]{min-height:44px}

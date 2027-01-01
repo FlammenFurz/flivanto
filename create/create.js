@@ -329,14 +329,14 @@ async function listDrafts(){show('draftsView');
   row.innerHTML=(it.kind==='image'?`<img src="${url}">`:it.kind==='video'?`<video src="${url}" muted playsinline></video>`:'<div style="width:44px;text-align:center;font-size:26px">✍️</div>')+
    `<div><b></b><small>${new Date(it.at).toLocaleString('de-DE')} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät</small></div>`;
   row.querySelector('b').textContent=it.desc||it.name;
-  const open=document.createElement('button');open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
+  const open=document.createElement('button');open.type='button';open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
   open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.soundFile=(it.sound&&/^audio\//.test(it.sound.type||'')&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(it.sound.name||''))?it.sound:null; // 69: kein Video als Sound aus altem Entwurf
    $('#descInput').value=it.desc||'';$('#textInput').value=it.text||'';$('#subsInput').value=it.subs||'';
    $('#trimStart').value=it.trimStart||'0';$('#trimEnd').value=it.trimEnd||'';
    state.speed=it.speed||1;
    $('#brightRange').value=it.bright||100;$('#contrastRange').value=it.contrast||100;$('#satRange').value=it.sat||100;
    openEdit()};
-  const del=document.createElement('button');del.className='ghost';del.style.width='auto';del.textContent='Löschen';
+  const del=document.createElement('button');del.type='button';del.className='ghost';del.style.width='auto';del.textContent='Löschen';
   del.onclick=async()=>{if(!confirm('Entwurf wirklich löschen?'))return;const dd=await db();await new Promise(res=>{const tx=dd.transaction('drafts','readwrite');
    tx.objectStore('drafts').delete(it.id);tx.oncomplete=res;tx.onerror=res});if(state.draftId===it.id)state.draftId=null;listDrafts()};
   row.append(open,del);list.appendChild(row)})}
@@ -351,10 +351,9 @@ async function listDrafts(){show('draftsView');
    In der App spielt nur der Shell-Mini-Player (kein zweites
    Embed = kein Doppelton), laeuft ueber Reiter weiter, stoppt
    bei Live (anschauen/selbst starten), Stopp oder Moderation.
-   Standalone/Fallback: lokales Embed. Snapshot 92 (4691-4700,
-   KI10): live_chat_replay- und TV-Pfad-Links (tv#/watch/ID,
-   /tv/watch/video/ID) oeffnen intern wie Kids/TV/Chat/Shorts;
-   toter Historien-Kommentar entfernt. */
+   Standalone/Fallback: lokales Embed. Snapshot 93 (4791-4800,
+   KI10): Intent-Deep-Link und Kanal-Live-Chat mit v= oeffnen
+   intern; toter Historien-Kommentar entfernt. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 let ytStopGen=0; // 82 (3644): Stopp/Live seit dem Einfuegen = kein Auto-Start mehr
@@ -946,7 +945,11 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
     id=segId(segs,1);
    if(!id)id=queryId(u)} // 91 (4584)
   else if(/(^|\.)youtube\.com$/.test(host)||/(^|\.)youtube-nocookie\.com$/.test(host)||/(^|\.)youtubekids\.com$/.test(host)){ /* 87 (4181): YouTube-Kids-Link oeffnet in Flivanto */
-   if(seg0==='tv'){ /* 92 (4693): TV-Pfad-ID tv#/watch/ID, /tv/watch/video/ID */
+   /* 93 (4792): Kanal-Live-Chat mit v= ist ein einzelnes Video
+      (@kanal/live_chat?v=ID, auch channel/c/user + Replay);
+      ohne v= bleibt es ehrlich Kanal-/Live-Uebersicht. */
+   if(['live_chat','live_chat_replay'].includes((segs[segs.length-1]||'').toLowerCase())&&segs.length>1)id=queryId(u);
+   else if(seg0==='tv'){ /* 92 (4693): TV-Pfad-ID tv#/watch/ID, /tv/watch/video/ID */
     const parts=[...segs.slice(1),...String(u.hash||'').replace(/^#\/?/,'').split(/[/?&#;]/).filter(Boolean)];
     for(let i=0;i<parts.length&&!id;i++){if(parts[i].toLowerCase()!=='watch')continue;
      id=segId(parts,i+1);if(!id&&(parts[i+1]||'').toLowerCase()==='video')id=segId(parts,i+2)}
@@ -1079,6 +1082,8 @@ function ytDeepVideoFromUrl(u){
   if(!id&&['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
    id=idOk(decSeg(segs[1]));
   if(!id)id=queryId()}
+ else if(['live_chat','live_chat_replay'].includes((segs[segs.length-1]||'').toLowerCase())&&segs.length>1)
+  id=queryId(); /* 93 (4792): Kanal-Live-Chat auch im Deep-Link */
  else if(seg0==='tv'){ /* 92 (4693): TV-Pfad-ID auch im Deep-Link */
   const parts=[...segs.slice(1),...String(u.hash||'').replace(/^#\/?/,'').split(/[/?&#;]/).filter(Boolean)];
   for(let i=0;i<parts.length&&!id;i++){if(parts[i].toLowerCase()!=='watch')continue;
@@ -1139,6 +1144,15 @@ function ytParseDeepLink(h){
   return{kind:'video',id:appDeep[1],
    start:startOverride?startOverride.start:ytStartValue(rawT),
    explicitStart:!!startOverride||ytStartExplicit(rawT)}}
+ /* 93 (4791): Android-Intent-Link aus dem Profil oeffnet intern
+    (intent://youtube.com/watch?v=ID#Intent;…;end) - nur die ID
+    nach Server-Pruefung, nie die YouTube-App. Fremd-Host faellt
+    in ytDeepInnerVideo durch die Host-Pruefung. */
+ const intentDeep=decoded.match(/^intent:\/\/([^#]+)(?:#Intent;.*)?$/i);
+ if(intentDeep){const sub=ytDeepInnerVideo('https://'+intentDeep[1]);
+  if(sub)return{kind:'video',id:sub.id,
+   start:startOverride?startOverride.start:sub.start,
+   explicitStart:!!startOverride||!!sub.explicitStart}}
  if(!decoded||decoded.length>2048||/[\s\u0000-\u001f\u007f]/.test(decoded))
   return ytDeepInvalid();
  if(/^\/\/(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)\.?\//i.test(decoded))
@@ -1789,7 +1803,7 @@ async function ytToggleSaveInner(it){const noticeGen=ytNotice.gen||0; // 81 (354
   ytNoticeFresh(noticeGen,(!ytRespOk(r,j)&&typeof j.error==='string'&&j.error)||'Merken gerade nicht möglich.',r.status===403?'err':'')}}
 function ytCard(it,opts){opts=opts||{};
  const card=document.createElement('article');card.className='ytCardItem';card.dataset.ytId=it.id; // 82 (3648)
- const thumb=document.createElement('button');thumb.className='ytCardThumb';thumb.dataset.ytRole='thumb'; // 82 (3648)
+ const thumb=document.createElement('button');thumb.type='button';thumb.className='ytCardThumb';thumb.dataset.ytRole='thumb'; // 82 (3648)
  thumb.setAttribute('aria-label','Ansehen: '+(ytCleanMeta(it.title,200)||'YouTube-Video')); // 83 (3748)
  const img=document.createElement('img');img.loading='lazy';img.alt='';
  img.referrerPolicy='no-referrer';img.decoding='async';
@@ -1806,7 +1820,7 @@ function ytCard(it,opts){opts=opts||{};
   ytLoadChecked(it.id,it.title,it.author,!!opts.play,it.start||0,(it.start||0)>0); // 69: Karten-Startzeit = Sprung
   ytScroll()};
  thumb.onclick=open;
- const titleBtn=document.createElement('button');titleBtn.className='ytCardTitle';titleBtn.dataset.ytRole='title'; // 82 (3648)
+ const titleBtn=document.createElement('button');titleBtn.type='button';titleBtn.className='ytCardTitle';titleBtn.dataset.ytRole='title'; // 82 (3648)
  const title=document.createElement('b');title.textContent=ytCleanMeta(it.title,200)||'YouTube-Video'; // 83 (3748)
  titleBtn.appendChild(title);titleBtn.onclick=open;
  const small=document.createElement('small');
@@ -1815,11 +1829,11 @@ function ytCard(it,opts){opts=opts||{};
  small.textContent=[ytCleanMeta(it.author,120),dlabel(it.published_at,'vom '), // 83 (3748)
   opts.saved?dlabel(it.at,'gemerkt '):''].filter(Boolean).join(' · ');
  const row=document.createElement('div');row.className='ytCardBtns';
- const save=document.createElement('button');save.dataset.ytSave=it.id;save.dataset.ytRole='save'; // 82 (3648)
+ const save=document.createElement('button');save.type='button';save.dataset.ytSave=it.id;save.dataset.ytRole='save'; // 82 (3648)
  const sync=()=>{const s=ytIsSaved(it.id);save.textContent=s?'♥ Gemerkt':'♥ Merken';
   save.classList.toggle('saved',s);save.setAttribute('aria-pressed',String(s))};
  sync();save.onclick=async()=>{await ytToggleSave(it);sync()};
- const sh=document.createElement('button');sh.dataset.ytRole='share';sh.textContent='Link kopieren'; // 82 (3648)
+ const sh=document.createElement('button');sh.type='button';sh.dataset.ytRole='share';sh.textContent='Link kopieren'; // 82 (3648)
  sh.title='YouTube-Link kopieren (bleibt in Flivanto)'; // 84 (3849): stand im Kommentar
  sh.onclick=()=>ytShare(it.id,it.title,it.start);
  row.append(save,sh);card.append(thumb,titleBtn,small,row);return card}
@@ -1850,9 +1864,9 @@ function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRece
  if(!l.length){if(hadFocus)$('#ytSearchBtn').focus();return}
  const lab=document.createElement('span');lab.textContent='Zuletzt:';box.appendChild(lab);
  const chips=[];
- l.forEach(q=>{const b=document.createElement('button');b.textContent=q;b.title='„'+q+'“ in Flivanto suchen';
+ l.forEach(q=>{const b=document.createElement('button');b.type='button';b.textContent=q;b.title='„'+q+'“ in Flivanto suchen';
   b.onclick=()=>{$('#ytSearchInput').value=q;ytOpenSearch(q)};box.appendChild(b);chips.push(b)});
- const clr=document.createElement('button');clr.textContent='✕ Verlauf';clr.title='Suchverlauf auf diesem Gerät löschen';
+ const clr=document.createElement('button');clr.type='button';clr.textContent='✕ Verlauf';clr.title='Suchverlauf auf diesem Gerät löschen';
  clr.onclick=()=>{try{localStorage.removeItem('flivantoYoutubeRecent')}catch(e){}ytRenderRecent()};
  box.appendChild(clr);
  if(hadFocus&&(!document.activeElement||document.activeElement===document.body
@@ -2004,11 +2018,11 @@ async function ytOpenSearch(q){
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
    // Nur echte Treffer mit Titel zeigen - kein titelloser Platzhalter
    // als erfundenes 'YouTube-Video' (Snapshot 54, KI5).
-   .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&String(it.title||'').trim()&&!ytBlockedIds.has(it.video_id)&&!seen.has(it.video_id)&&seen.add(it.video_id)); // 66 (2048)
+   .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&ytCleanMeta(it.title,200)&&!ytBlockedIds.has(it.video_id)&&!seen.has(it.video_id)&&seen.add(it.video_id)); // 66 (2048) + 93 (4793): Zero-Width-Titel = leer
   const head=document.createElement('div');head.className='ytResultsHead';
   const hb=document.createElement('b');
   hb.textContent='Ergebnisse für „'+t+'“'+(results.length?' ('+results.length+')':'');
-  const clr=document.createElement('button');clr.textContent='✕ Schließen';
+  const clr=document.createElement('button');clr.type='button';clr.textContent='✕ Schließen';
   clr.onclick=()=>{const hadFocus=document.activeElement===clr;closeResLayer();box.innerHTML='';ytSyncPills(null);
    if(hadFocus)$('#ytSearchBtn').focus()}; // 71 (2547) + 79 (3346) + 81 (3545): Knopf statt Suchfeld
   head.append(hb,clr);box.appendChild(head);
@@ -2095,7 +2109,7 @@ function ytInit(){
  // schon geprueft (offline wieder merken geht), localOnly nicht.
  ytSaved().forEach(x=>{if(!x.localOnly)ytCheckedIds.add(x.id)});
  const cats=$('#ytCats');
- YT_CATS.forEach(([label,q])=>{const b=document.createElement('button');
+ YT_CATS.forEach(([label,q])=>{const b=document.createElement('button');b.type='button';
   b.className='ytPill';b.textContent=label;b.dataset.q=q;
   b.title='„'+q+'“ in Flivanto suchen';
   b.setAttribute('aria-pressed','false');

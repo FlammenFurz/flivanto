@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070714"><meta name="color-scheme" content="dark">
 <title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="create.css">
 <style>
 /* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
@@ -20,45 +20,45 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
 .sideTools button.active{background:rgba(255,46,136,.45);box-shadow:0 0 20px rgba(255,46,136,.75)}
 </style></head><body>
 <div class="create-app">
-<header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>YouTube &amp; Kamera</b></h1><button class="iconbtn" id="draftsBtn" aria-label="Entwürfe">▦</button></header>
+<header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>YouTube &amp; Kamera</b></h1><button type="button" class="iconbtn" id="draftsBtn" aria-label="Entwürfe">▦</button></header>
 <main>
 <section id="hubView">
  <div class="tools">
-  <button class="tool" data-tool="photo"><span>📸</span>Foto</button>
-  <button class="tool" data-tool="autocut"><span>✂️</span>AutoCut</button>
-  <button class="tool" data-tool="subs"><span>💬</span>Untertitel</button>
-  <button class="tool" data-tool="text"><span>✍️</span>Text</button>
+  <button type="button" class="tool" data-tool="photo"><span>📸</span>Foto</button>
+  <button type="button" class="tool" data-tool="autocut"><span>✂️</span>AutoCut</button>
+  <button type="button" class="tool" data-tool="subs"><span>💬</span>Untertitel</button>
+  <button type="button" class="tool" data-tool="text"><span>✍️</span>Text</button>
  </div>
- <button class="liveBig" id="liveBigBtn">🔴 LIVE starten</button>
- <button class="primary" id="newVideoBtn">📷 Kamera</button>
+ <button type="button" class="liveBig" id="liveBigBtn">🔴 LIVE starten</button>
+ <button type="button" class="primary" id="newVideoBtn">📷 Kamera</button>
  <section class="ytCard" id="youtubeSection" aria-label="YouTube">
   <h2 class="ytHead"><svg class="ytLogo" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg> YouTube</h2>
   <div class="ytStage" id="ytStage" role="region" aria-label="YouTube-Video">
    <div class="ytPlayer" id="ytPlayer"></div>
-   <button class="ytBigPlay" id="ytBigPlay" aria-label="Erst einen YouTube-Link einfügen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4 L20 12 L7 20 Z" fill="#fff"/></svg></button>
+   <button type="button" class="ytBigPlay" id="ytBigPlay" aria-label="Erst einen YouTube-Link einfügen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4 L20 12 L7 20 Z" fill="#fff"/></svg></button>
    <p class="ytStageHint" id="ytStageHint">YouTube-Link unten einfügen und hier ansehen</p>
   </div>
   <p class="ytTitle" id="ytTitle" hidden></p>
   <p class="ytChannel" id="ytChannel" hidden></p>
   <p class="ytMiniHint" id="ytMiniHint" role="status" hidden>▶ Läuft im Mini-Player weiter, auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp. ⛶ am Mini-Player macht Vollbild, der Balken darunter zeigt den Fortschritt.</p>
   <div class="ytRow" id="ytActions" hidden>
-   <button class="ghost" id="ytSaveBtn" aria-pressed="false">♥ Merken</button>
-   <button class="ghost" id="ytShareBtn">Link kopieren</button>
-   <button class="ghost" id="ytStopBtn" hidden>⏹ Stopp</button>
+   <button type="button" class="ghost" id="ytSaveBtn" aria-pressed="false">♥ Merken</button>
+   <button type="button" class="ghost" id="ytShareBtn">Link kopieren</button>
+   <button type="button" class="ghost" id="ytStopBtn" hidden>⏹ Stopp</button>
    
   </div>
-  <div class="ytNotice" id="ytNotice" role="alert" hidden><p id="ytNoticeText"></p><button id="ytNoticeClose" aria-label="Hinweis schließen">✕</button></div>
+  <div class="ytNotice" id="ytNotice" role="alert" hidden><p id="ytNoticeText"></p><button type="button" id="ytNoticeClose" aria-label="Hinweis schließen">✕</button></div>
   <div class="ytRow"><input type="url" id="ytLinkInput" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="YouTube-Link einfügen …" aria-label="YouTube-Link">
-  <button class="ytGhostBtn" id="ytPasteBtn" title="Link aus Zwischenablage einfügen">Einfügen</button>
-  <button class="ytBtn" id="ytWatchBtn">Ansehen</button></div>
+  <button type="button" class="ytGhostBtn" id="ytPasteBtn" title="Link aus Zwischenablage einfügen">Einfügen</button>
+  <button type="button" class="ytBtn" id="ytWatchBtn">Ansehen</button></div>
   <div class="ytSearchRow"><span class="ytSearchIco" aria-hidden="true">⌕</span>
    <!-- 53: kein maxlength=120 mehr – ein eingefuegter YouTube-Link wurde sonst abgeschnitten; Suchbegriff kuerzt create.js selbst -->
    <input type="search" id="ytSearchInput" autocomplete="off" enterkeyhint="search" placeholder="YouTube in Flivanto durchsuchen …" aria-label="YouTube in Flivanto durchsuchen">
-   <button class="ytGoBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">⌕</button></div>
+   <button type="button" class="ytGoBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">⌕</button></div>
   <div class="ytCats" id="ytCats" role="group" aria-label="YouTube-Kategorien"></div>
   <div class="ytRecent" id="ytRecent" hidden></div>
   <div id="ytResults" aria-live="polite"></div>
-  <div class="ytCardsHead"><h3 id="ytSavedHead" tabindex="-1">Deine gemerkten Videos <span class="ytCount" id="ytSavedCount"></span></h3><button id="ytAllBtn" hidden>Alle ansehen ›</button></div>
+  <div class="ytCardsHead"><h3 id="ytSavedHead" tabindex="-1">Deine gemerkten Videos <span class="ytCount" id="ytSavedCount"></span></h3><button type="button" id="ytAllBtn" hidden>Alle ansehen ›</button></div>
   <div class="ytGrid" id="ytSavedList"></div>
   <p class="hint">Suche und Ansehen bleiben in Flivanto – nichts öffnet sich außen. YouTube-Links in jeder Schreibweise (youtu.be, Shorts, Live, Music, YouTube Kids, TV, Live-Chat, mit/ohne https, kodiert oder als Weiterleitungs-Link) öffnen sich hier in Flivanto. Kein Upload, keine Beispielvideos, keine Vorlagen, Filter, Effekte oder Gesichtsfilter bei YouTube – nur echte Videos, die du einfügst, suchst oder gemerkt hast. Kein Text-Kommentar unter YouTube-Videos: Kommunikation außerhalb von Live und Spielen geht nur per Sprachnachricht. Auch ein YouTube-Link aus einem Profil öffnet sich hier in Flivanto (Video wird erst geprüft, dann hier abgespielt; Kanal-/Playlist-/Clip-Links sagen ehrlich, dass ein einzelner Video-Link nötig ist). Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen, ansehen und ♥ Merken geht trotzdem. Zurück geht immer genau einen Schritt zurück (erst Suchergebnisse/„Alle“ schließen, dann YT-Start, erst dort weiter im Verlauf) und stoppt das Video nicht. Wechselst du den Reiter, läuft das Video im Mini-Player in Flivanto weiter; es stoppt nur, wenn du ein Live anschaust oder selbst ein Live startest (oder mit Stopp). Offiziell eingebettet (youtube-nocookie), nichts wird heruntergeladen. Rechtsextreme und pornografische Sachen sind gesperrt und geben eine Verwarnung; bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft). Sexuelle Inhalte mit Kindern führen sofort zur dauerhaften Sperre. Nachrichten, Doku, Gesundheit, Aufklärung und Hardtekk geben keine Verwarnung.</p>
  </section>
@@ -70,44 +70,44 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   <video id="camVideo" autoplay muted playsinline></video>
   <div class="meta" id="metaInfo" aria-live="polite">Kamera aus</div><div class="overlayText" id="overlayText"></div>
   <div class="sideTools">
-   <button id="flipBtn" title="Kamera wechseln" aria-label="Kamera wechseln">⟳</button>
-   <button id="flashBtn" title="Blitz/Taschenlampe" aria-label="Blitz/Taschenlampe" aria-pressed="false">⚡</button>
-   <button id="timerBtn" title="Timer" aria-label="Timer aus" aria-pressed="false">⏱</button>
-   <button id="speedBtn" title="Geschwindigkeit" aria-label="Geschwindigkeit">1×</button>
-   <button id="soundBtn" title="Sound hinzufügen" aria-label="Sound hinzufügen">🎵</button>
+   <button type="button" id="flipBtn" title="Kamera wechseln" aria-label="Kamera wechseln">⟳</button>
+   <button type="button" id="flashBtn" title="Blitz/Taschenlampe" aria-label="Blitz/Taschenlampe" aria-pressed="false">⚡</button>
+   <button type="button" id="timerBtn" title="Timer" aria-label="Timer aus" aria-pressed="false">⏱</button>
+   <button type="button" id="speedBtn" title="Geschwindigkeit" aria-label="Geschwindigkeit">1×</button>
+   <button type="button" id="soundBtn" title="Sound hinzufügen" aria-label="Sound hinzufügen">🎵</button>
   </div>
  </div>
  <div class="chips" id="durationChips">
-  <button class="chip" data-dur="600">10 Min.</button><button class="chip" data-dur="180">3 Min.</button>
-  <button class="chip active" data-dur="60">60 Sek.</button><button class="chip" data-dur="15">15 Sek.</button>
-  <button class="chip" data-dur="photo">Foto</button><button class="chip" data-dur="text">Text</button>
+  <button type="button" class="chip" data-dur="600">10 Min.</button><button type="button" class="chip" data-dur="180">3 Min.</button>
+  <button type="button" class="chip active" data-dur="60">60 Sek.</button><button type="button" class="chip" data-dur="15">15 Sek.</button>
+  <button type="button" class="chip" data-dur="photo">Foto</button><button type="button" class="chip" data-dur="text">Text</button>
  </div>
  <div class="recordRow">
-  <button class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">▦</button>
-  <button id="recordBtn" aria-label="Aufnehmen" aria-pressed="false"></button>
-  <button class="smallBtn" id="stopCamBtn" title="Kamera stoppen" aria-label="Kamera stoppen">■</button>
+  <button type="button" class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">▦</button>
+  <button type="button" id="recordBtn" aria-label="Aufnehmen" aria-pressed="false"></button>
+  <button type="button" class="smallBtn" id="stopCamBtn" title="Kamera stoppen" aria-label="Kamera stoppen">■</button>
  </div>
  <p class="hint" id="camHint">Kamera maximal wie dein Gerät kann, ganzes Bild ohne Crop-Zoom. Frontkamera-Vorschau ist gespiegelt wie ein Spiegel, Aufnahme und Foto sind ungespiegelt. Sound maximal wie das Gerät.</p>
 </section>
 
 <section id="editView" hidden>
  <div class="stage"><video id="editVideo" controls playsinline loop></video><img id="editImg" hidden alt="Bearbeiten"><div class="overlayText" id="editOverlay"></div></div>
- <label>Text auf dem Video</label><input type="text" id="textInput" maxlength="80" placeholder="Dein Text …">
- <label>Untertitel</label><textarea id="subsInput" rows="2" placeholder="Untertitel hier eintragen …"></textarea>
- <div class="row"><div><label>Start (Sek.)</label><input type="text" inputmode="decimal" id="trimStart" value="0"></div>
- <div><label>Ende (Sek., leer = Schluss)</label><input type="text" inputmode="decimal" id="trimEnd" placeholder="—"></div></div>
- <label>Helligkeit</label><input type="range" id="brightRange" min="50" max="150" value="100">
- <label>Kontrast</label><input type="range" id="contrastRange" min="50" max="150" value="100">
- <label>Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
- <label>Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
+ <label for="textInput">Text auf dem Video</label><input type="text" id="textInput" maxlength="80" placeholder="Dein Text …">
+ <label for="subsInput">Untertitel</label><textarea id="subsInput" rows="2" placeholder="Untertitel hier eintragen …"></textarea>
+ <div class="row"><div><label for="trimStart">Start (Sek.)</label><input type="text" inputmode="decimal" id="trimStart" value="0"></div>
+ <div><label for="trimEnd">Ende (Sek., leer = Schluss)</label><input type="text" inputmode="decimal" id="trimEnd" placeholder="—"></div></div>
+ <label for="brightRange">Helligkeit</label><input type="range" id="brightRange" min="50" max="150" value="100">
+ <label for="contrastRange">Kontrast</label><input type="range" id="contrastRange" min="50" max="150" value="100">
+ <label for="satRange">Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
+ <label for="descInput">Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
  <p class="hint">Schnitt, Untertitel und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist deine ungeschnittene Aufnahme.</p>
  <div class="notice">Deine Aufnahme bleibt auf diesem Gerät – als Entwurf oder Offline-Datei. Hier wird nichts gesendet und kein Kommentar geschrieben: Kommunikation außerhalb von Live und Spielen geht nur per Sprachnachricht. YouTube-Videos findest du im Erstellen-Bereich unter ▶ YouTube.</div>
- <button class="primary" id="saveDraftBtn">Entwurf auf diesem Gerät speichern</button>
- <button class="ghost" id="downloadBtn">Offline speichern</button>
- <p></p><button class="ghost" id="backHubBtn">← Zurück</button>
+ <button type="button" class="primary" id="saveDraftBtn">Entwurf auf diesem Gerät speichern</button>
+ <button type="button" class="ghost" id="downloadBtn">Offline speichern</button>
+ <p></p><button type="button" class="ghost" id="backHubBtn">← Zurück</button>
 </section>
 
-<section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><p class="hint">Entwürfe liegen nur hier im Geräte-Speicher. Löschen entfernt sie endgültig von diesem Gerät.</p><div id="draftList"></div><button class="ghost" id="draftsBackBtn">← Zurück</button></section>
+<section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><p class="hint">Entwürfe liegen nur hier im Geräte-Speicher. Löschen entfernt sie endgültig von diesem Gerät.</p><div id="draftList"></div><button type="button" class="ghost" id="draftsBackBtn">← Zurück</button></section>
 </main>
 </div><div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
 <script src="create.js"></script></body></html>
