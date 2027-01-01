@@ -478,9 +478,35 @@ function ytSlice(v,n){let t=String(v||'').slice(0,n);
  return t.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,'')}
 // Snapshot 53 (KI6): keine YT-Anfrage haengt ewig (Knopf bliebe
 // deaktiviert, Merken-Busy fuer immer). 12 s, dann ehrlicher Fehler.
-async function ytFetch(url,opts){const c=new AbortController();
+/* 98 (5292): 429-Backoff statt Request-Sturm (Firewall) -
+   nach einem 429 gehen bis Retry-After (sonst exponentiell
+   2/4/8/16/32, max. 60 s) KEINE weiteren YT-Anfragen ans Netz;
+   Aufrufer bekommen ehrlich 429 mit Wartezeit. Erfolg setzt
+   die Stufe zurueck. Moderation wird nicht umgangen: eine
+   gebremste Suche erreicht den Server erst nach der Wartezeit
+   erneut und wird dann wie immer moderiert. */
+let ytRateUntil=0,ytRateStep=0;
+function ytRateWaitSec(){return Math.max(0,Math.ceil((ytRateUntil-Date.now())/1000))}
+function ytRateNote(r){if(r.status===429){
+  const ra=r.headers&&r.headers.get?r.headers.get('retry-after'):null;
+  let ms=/^\d+$/.test(String(ra||'').trim())?+ra*1000
+   :(ra&&Date.parse(ra)>Date.now()?Date.parse(ra)-Date.now():0);
+  if(!ms)ms=Math.min(60000,2000*Math.pow(2,ytRateStep));
+  ms=Math.min(Math.max(ms,1000),300000);
+  ytRateUntil=Date.now()+ms;ytRateStep=Math.min(ytRateStep+1,5)}
+ else if(r.ok)ytRateStep=0}
+async function ytFetch(url,opts){
+ const waitMs=ytRateUntil-Date.now();
+ if(waitMs>0&&typeof Response!=='undefined'){
+  const sec=Math.ceil(waitMs/1000);
+  return new Response(JSON.stringify({ok:false,code:'rate_limited',
+   error:'Zu viele Anfragen – bitte '+sec+' Sek. warten. Link einfügen und Merken geht danach wieder.',
+   retry_after:sec}),{status:429,headers:{'content-type':'application/json',
+   'retry-after':String(sec)}})}
+ const c=new AbortController();
  const t=setTimeout(()=>c.abort(),12000);
  try{const r=await fetch(url,{...(opts||{}),signal:c.signal});
+  ytRateNote(r);
   // 68 (2248): Zeitlimit gilt auch fuer das Body-Lesen - vorher
   // wurde der Timer nach den Headern geloescht und ein haengender
   // Body liess Knopf/Merken/Suche fuer immer im Lade-Zustand.
@@ -912,9 +938,15 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
  const found=[];let m;
  /* 97 (5191): Schema-Kette vor einem Kandidaten pruefen -
     blob:https://youtube.com/... ist kein echter Link. */
- const badSchemePre=idx=>{const pre=t.slice(Math.max(0,idx-32),idx);
-  if(/(javascript|data|vbscript|file|blob):(https?:\/\/)?$/i.test(pre))return true;
-  const sch=pre.match(/([A-Za-z][A-Za-z0-9+.-]*):\/\/$/);
+ /* 98 (5291): Fremd-Schema auch ohne // ablehnen -
+    data:text/html,youtube.com/... und file:///youtube.com/...
+    oeffneten sonst intern (Bare-Host im Fremd-Schema-Pfad).
+    Erlaubt bleiben http/https, intent und App-Schema; ein
+    Wrapper (google.com/url?q=https://youtube...) bleibt ok,
+    weil vor dem Kandidaten kein Schema-Anfang steht. */
+ const badSchemePre=idx=>{const pre=t.slice(0,idx);
+  if(/(?:^|[\s(<\[])(?:javascript|data|vbscript|file|blob):[^\s]*$/i.test(pre))return true;
+  const sch=pre.match(/(?:^|[\s(<\[])([A-Za-z][A-Za-z0-9+.-]*):(?:\/\/[^\s]*)?$/);
   return !!(sch&&!['http','https','intent','youtube','vnd.youtube']
    .includes(sch[1].toLowerCase()))};
  const urlRe=/https?:\/\/[^\s<>"'()\[\]]+/gi;
@@ -2021,8 +2053,8 @@ async function ytOpenSearch(q){
        :'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.')
      :j.code==='youtube_quota'
        ?'YouTube-Suche heute ausgeschöpft. Link oben einfügen, ansehen und ♥ Merken geht schon.'
-     :j.code==='youtube_rate'
-       ?'YouTube-Suche gerade zu oft genutzt. Bitte kurz warten – Link oben einfügen, ansehen und ♥ Merken geht schon.'
+     :(j.code==='youtube_rate'||r.status===429)
+       ?'Zu viele Anfragen – bitte '+(ytRateWaitSec()||'kurz')+(ytRateWaitSec()?' Sek.':'')+' warten, dann geht die Suche wieder. Nichts wurde gesendet.'
      :((typeof j.error==='string'&&j.error)||'Suche gerade nicht möglich. Link einfügen und Merken geht weiter.'),r.status===403?'err':'info');
    // Snapshot 57: bei keinem Fehler eine Kategorie als aktiv zeigen,
    // wenn keine Treffer kamen (keine vorgetaeuschte Suche).
