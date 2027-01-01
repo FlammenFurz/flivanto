@@ -1,10 +1,11 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-// Snapshot 117 (7101-7110, KI1): Version 2027.01.01-113, neues
-// Orbit-F-Logo/Icon (?v=113), Auto-Live quasi live ohne manuell
+// Snapshot 118 (7201-7210, KI1): Version 2027.01.01-114, neues
+// Prisma-Flammen-F-Logo/Icon (?v=114), Auto-Live quasi live
+// ohne manuell
 // zu aktualisieren (API/Version/Worker immer frisch vom Netz).
-const VERSION='2027.01.01-113';
+const VERSION='2027.01.01-114';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=113','/icon.svg?v=113','/icon-maskable.svg?v=113','/icon-192.png?v=113','/icon-512.png?v=113','/icon-maskable-512.png?v=113','/icon-180.png?v=113'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=114','/icon.svg?v=114','/icon-maskable.svg?v=114','/icon-192.png?v=114','/icon-512.png?v=114','/icon-maskable-512.png?v=114','/icon-180.png?v=114'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

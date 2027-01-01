@@ -801,3 +801,20 @@ CREATE INDEX IF NOT EXISTS idx_matches_active_b
   ON matches(user_b_id,id DESC) WHERE unmatched_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_users_username_lower
   ON users(lower(trim(username)));
+
+-- Snapshot 118 (KI7, 7261-7270, Version 2027.01.01-114):
+-- Nur idempotente Indizes, keine Nutzer/Bots anlegen (50
+-- Test-Bots seedet nur Haupt-Admin in der App: echt DB,
+-- bestaetigte .invalid-Mail exakt je Bot, Zufallspasswort
+-- je Seed nur Hash + einmal in Seed-Antwort, 🤖 erkennbar,
+-- Support-Meldung je Bot, nie Dating). Chatliste Gruppen+
+-- Einzel+Dating, Dating Voice/Anruf mit STUN, kein TURN
+-- (Code ehrlich). Wallet ohne Floor, alles bis 0, nie
+-- negativ (Code+CHECK). Admin DB versteckt, Modus nur
+-- Haupt-Admin MrFlammenfurz. Registrierung ehrlich.
+CREATE INDEX IF NOT EXISTS idx_friend_voice_pair_rev
+  ON friend_voice_messages(receiver_id,sender_id,id);
+CREATE INDEX IF NOT EXISTS idx_dating_call_receiver_created
+  ON dating_call_signals(receiver_id,created_at,id);
+CREATE INDEX IF NOT EXISTS idx_dating_voice_sender
+  ON dating_voice_messages(sender_id,match_id,id);
