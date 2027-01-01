@@ -1,4 +1,17 @@
-/* Snapshot 126 / KI1 (8001-8010) - Chatliste kompakt wie
+/* Snapshot 129 / KI1 (8301-8310) - Audit128-Chat-Detailfehler
+   gefixt: 8301 kompakt zuklappbar standard ZU (removeItem/
+   clear = zu, Session-Fallback nur bei localStorage-Fehler),
+   8302 WhatsApp Name oben Bestand, 8303 Text+Voice Einzel/
+   Gruppe/Raum (maxlength Codepoints, Voice-Busy-Guard),
+   8304 Reload-Fehler nach Sende-Erfolg kein Sende-Toast/
+   Doppel, 8305 Friend-Text-Read-ID je Chat reset,
+   8306 Raum-Text-Gate = Voice-Gate + Join vor Senden
+   (Creator/Admin), 8307 Draft+Pending bei Unmatch/Block/
+   Gone/Leave/Delete weg statt Resurrect, 8308 Auto-Live
+   ohne Flackern Bestand, 8309 Moderation (Melden/Block/
+   Admin + Server-Moderation Text) Bestand, 8310 Tests.
+   Version/?v unveraendert (Koordinator). Backend nur gelesen.
+   Snapshot 126 / KI1 (8001-8010) - Chatliste kompakt wie
    WhatsApp: 8001 Klappzustand vor erstem Zeichnen (Inline
    in index.html, kein Aufblitzen/Springen bei gemerkt
    offen), 8002 storage-Sync anderer Tabs ohne Persist-
@@ -841,6 +854,7 @@
     matchReturnTab: 'inbox', matchCall: null, datingMatchesSeq: 0, /* 112/6641 */
     friend: null, friendMessages: [], friendPollTimer: null,
     friendPolling: false, friendNearBottom: true, friendReadSentId: 0,
+    friendTextReadSentId: 0, /* 129/8305 je Chat, nie Alt-ID */
     friendThreads: null, friendThreadsError: null, friendUnread: 0,
     friendBadgePlus: false, friendThreadsSeq: 0,
     matchPolling: false, matchNearBottom: true, matchHasOlder: true,
@@ -925,13 +939,17 @@
      aendert den Zustand. */
   var TOP_PANEL_KEY = 'flvc-chat-top-open-v1';
   var topPanelOpen = (function () {
-    try {
-      var v = window.localStorage.getItem(TOP_PANEL_KEY);
-      if (v === '1') return true;
-      if (v === '0') return false;
-    } catch (e) {}
-    try { return window.sessionStorage.getItem(TOP_PANEL_KEY) === '1'; }
-    catch (e2) { return false; }
+    /* 129/8301: localStorage lesbar aber leer (removeItem/
+       clear) = Standard ZU. Session-Fallback NUR wenn
+       localStorage wirft (blockiert), sonst oeffnete ein
+       alter Session-Stand das Panel wieder. */
+    var v = null;
+    try { v = window.localStorage.getItem(TOP_PANEL_KEY); }
+    catch (e) {
+      try { return window.sessionStorage.getItem(TOP_PANEL_KEY) === '1'; }
+      catch (e2) { return false; }
+    }
+    return v === '1';
   })();
   function applyTopPanel() {
     if (els.topPanel) els.topPanel.hidden = !topPanelOpen;
@@ -984,8 +1002,16 @@
      bleibt aussen vor. */
   window.addEventListener('storage', function (ev) {
     if (!ev) return;
-    /* 127/8101: Speicher komplett geleert (key null) = Standard ZU. */
-    if (ev.key === null) { if (topPanelOpen) setTopPanelOpen(false, false); return; }
+    /* 127/8101+129/8301: Speicher geleert (key null) ODER
+       Key entfernt (newValue null) = Standard ZU, alter
+       Session-Stand darf nicht wieder oeffnen. */
+    if (ev.key === null || (ev.key === TOP_PANEL_KEY &&
+        ev.newValue === null)) {
+      try { window.sessionStorage.removeItem(TOP_PANEL_KEY); }
+      catch (e) {}
+      if (topPanelOpen) setTopPanelOpen(false, false);
+      return;
+    }
     if (ev.key !== TOP_PANEL_KEY) return;
     if (ev.newValue !== '1' && ev.newValue !== '0') return;
     var open = ev.newValue === '1';
@@ -3606,8 +3632,11 @@
     setView('roomchat');
     window.scrollTo(0, 0);
   }
-  function showList() {
-    parkTextDraft('room'); /* 127/8104 Entwurf bleibt bei diesem Raum */
+  function showList(clearDraft) {
+    /* 129/8307: normal Zurueck parkt den Entwurf; Raum weg/
+       verlassen/geloescht/gate-verloren loescht Draft+Pending. */
+    if (clearDraft) clearTextDraft('room');
+    else parkTextDraft('room'); /* 127/8104 Entwurf bleibt */
     /* 4342: Raum-Aufnahme/Vorschau nie in einen anderen Chat. */
     stopVoiceRecording(true, 'room'); discardVoicePreview('room');
     state.roomReadGate = null;
@@ -4300,7 +4329,7 @@
           e.code === 'blocked' || /* 4148: privater Raum + Block */
           e.code === 'room_not_found') {
         toast(e.message);
-        showList();
+        showList(true); /* 129/8307 */
         loadRooms();
         return;
       }
@@ -5515,7 +5544,7 @@
       .then(function (data) {
         if (!roomEchoMatches(data, room.id)) throw actionMismatchError();
         toast('Du hast „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ verlassen.'); /* 2459 */
-        if (state.room && String(state.room.id) === String(room.id)) showList();
+        if (state.room && String(state.room.id) === String(room.id)) showList(true); /* 129/8307 */
         return loadRooms();
       });
   }
@@ -5527,7 +5556,7 @@
             !actionIdMatches(data, ['deleted_room_id', 'deleted_id'], room.id))
           throw actionMismatchError();
         toast('Chatraum „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ wurde gelöscht.'); /* 2459 */
-        if (state.room && String(state.room.id) === String(room.id)) showList();
+        if (state.room && String(state.room.id) === String(room.id)) showList(true); /* 129/8307 */
         return loadRooms();
       });
   }
@@ -5658,7 +5687,7 @@
     if (state.match && state.match.user &&
         String(state.match.user.id) === uid) closeMatch(true);
     if (state.friend && state.friend.user &&
-        String(state.friend.user.id) === uid) closeFriendVoice();
+        String(state.friend.user.id) === uid) closeFriendVoice(true); /* 129/8307 */
     if (Array.isArray(state.friendThreads)) {
       state.friendThreads = state.friendThreads.filter(function (t) {
         return !!(t && t.user && String(t.user.id) !== uid); /* 101/5546 */
@@ -7982,6 +8011,7 @@
       state.datingProfile = fetched;
       rememberMe(state.datingProfile);
       syncDatingTab();
+      if(new URLSearchParams(location.search).get('view')==='dating'&&datingActive(fetched))showTab('dating'); /*129 eine Dating-UI*/
       /* Snapshot 80 (3460): Dating inzwischen aus (anderes Gerät/
          Pause/Alter) – offener Match-Chat wird sofort geschlossen,
          statt Nachrichten weiter lesbar zu lassen. */
@@ -10866,7 +10896,11 @@
     loadMatchMessages(true).then(startMatchPolling, startMatchPolling);
   }
   function closeMatch(clearDraft) {
-    parkTextDraft('match'); /* 127/8105 */
+    /* 129/8307: clearDraft (Unmatch/Block/Dating-aus/Gone)
+       loescht Entwurf+Pending wirklich statt zu parken -
+       sonst resurrectete er beim naechsten Match. */
+    if (clearDraft) clearTextDraft('match');
+    else parkTextDraft('match'); /* 127/8105 */
     endMatchCall(false); /* 112/6641 Anruf nie mitnehmen */
     /* Aufnahme/Vorschau nie in einen anderen Chat mitnehmen. */
     stopVoiceRecording(true, 'match'); discardVoicePreview('match');
@@ -11591,6 +11625,7 @@
     restoreTextDraft('friend'); /* 127/8103 */
     state.friendMessages = []; state.friendNearBottom = true;
     state.friendReadSentId = 0;
+    state.friendTextReadSentId = 0; /* 129/8305 Alt-ID sperrt Read nicht */
     els.friendName.textContent = nameOf(person);
     if (els.friendName.parentElement)
       els.friendName.parentElement.setAttribute('aria-label',
@@ -11615,8 +11650,12 @@
     window.scrollTo(0, 0);
     loadFriendMessages(true).then(startFriendPolling, startFriendPolling);
   }
-  function closeFriendVoice() {
-    parkTextDraft('friend'); /* 127/8103 */
+  function closeFriendVoice(clearDraft) {
+    /* 129/8307: wie closeMatch - Gone/Block loescht Draft. */
+    if (clearDraft) clearTextDraft('friend');
+    else parkTextDraft('friend'); /* 127/8103 */
+    state.friendReadSentId = 0; /* 129/8305 */
+    state.friendTextReadSentId = 0;
     stopVoiceRecording(true, 'friend'); discardVoicePreview('friend');
     stopFriendPolling();
     if (els.friendAva) els.friendAva.replaceChildren();
@@ -11628,7 +11667,7 @@
   function friendGone(message) {
     toast(message ||
       'Dieser Freunde-Chat ist nicht mehr verfügbar (keine gegenseitigen Freunde mehr oder blockiert).');
-    closeFriendVoice();
+    closeFriendVoice(true); /* 129/8307 */
     showTab('friends');
   }
   function startFriendPolling() {
@@ -12771,7 +12810,7 @@
            e.code === 'blocked' || e.code === 'room_not_found') &&
           state.room && String(state.room.id) === String(targetId)) {
         toast(e.message);
-        showList(); loadRooms();
+        showList(true); loadRooms(); /* 129/8307 */
       } else if (e.gateLost || state.voicePreviewData !== preview) {
         toast(e.message); /* 99/5348: Vorschau ist weg, ehrlich */
       } else toast(e.message + ' Die Aufnahme bleibt als Vorschau erhalten.');
@@ -13173,7 +13212,7 @@
         if (state.friend && state.friend.user &&
             syncedBlocked[String(state.friend.user.id)]) {
           var friendWasOpen = els.friendView && !els.friendView.hidden;
-          closeFriendVoice();
+          closeFriendVoice(true); /* 129/8307 */
           if (friendWasOpen) showTab(state.friendReturnTab || 'friends');
         }
       }
@@ -13472,10 +13511,12 @@
   function textGateOpen(kind) {
     if (state.sessionLost) return false;
     if (kind === 'room') {
-      /* Wie Backend: Mitglied oder Haupt-Admin (can_send_voice);
-         Moderations-Ansicht allein schreibt nicht. */
-      return !!(state.room && (isTrue(state.room.can_send_voice) ||
-        (!isTrue(state.room.room_banned) && isTrue(state.room.joined))));
+      /* 129/8306: exakt Voice-Gate (Creator/Admin ohne
+         joined schreiben wie sie aufnehmen; Join holt
+         sendTextMessage serverbestaetigt nach, Backend
+         verlangt Mitgliedschaft ausser Haupt-Admin).
+         Reine Moderations-Ansicht bleibt zu. */
+      return roomVoiceGateOpen(state.room);
     }
     var id = textTargetId(kind);
     return id != null && voiceTargetCurrent(kind, id);
@@ -13498,6 +13539,29 @@
     if (ui.input) ui.input.value = '';
     syncTextUi(kind);
   }
+  /* 129/8307: Entwurf + Retry-Pending dieses Chats weg
+     (Unmatch/Block/Gone/Leave/Delete). Feld leeren, ohne
+     den geloeschten Entwurf erneut zu parken. */
+  function clearTextDraft(kind) {
+    var key = textDraftKey(kind, textTargetId(kind));
+    if (key) {
+      delete state.textDrafts[key];
+      delete state.textPendingIds[key];
+    }
+    var ui = textUi(kind);
+    if (ui.input) ui.input.value = '';
+    syncTextUi(kind);
+  }
+  /* 129/8303: eine Voice-Busy-Definition fuer UI + Senden. */
+  function textVoiceBusy(kind) {
+    return !!((state.voiceRecorder || state.voiceStopping ||
+      state.voicePending || state.voicePreviewData) &&
+      ((state.voiceRecordingTarget &&
+        state.voiceRecordingTarget.kind === kind) ||
+       state.voicePendingKind === kind ||
+       (state.voicePreviewData &&
+        state.voicePreviewData.kind === kind)));
+  }
   function textViewVisible(kind) {
     var view = kind === 'room' ? els.chatView
       : kind === 'match' ? els.matchView : els.friendView;
@@ -13507,12 +13571,7 @@
     var ui = textUi(kind);
     if (!ui.input || !ui.send) return;
     var gate = textGateOpen(kind);
-    var voiceBusy = !!((state.voiceRecorder || state.voiceStopping ||
-      state.voicePending || state.voicePreviewData) &&
-      ((state.voiceRecordingTarget &&
-        state.voiceRecordingTarget.kind === kind) ||
-       state.voicePendingKind === kind ||
-       (state.voicePreviewData && state.voicePreviewData.kind === kind)));
+    var voiceBusy = textVoiceBusy(kind); /* 129/8303 */
     var busyKey = 'text-send-' + kind + ':' + String(textTargetId(kind));
     ui.input.disabled = !gate || voiceBusy;
     ui.input.placeholder = gate ? 'Nachricht schreiben …'
@@ -13527,6 +13586,10 @@
     var busyKey = 'text-send-' + kind + ':' + String(targetId);
     var raw = ui.input.value, body = raw.trim();
     if (!body || state.busy[busyKey]) return;
+    /* 129/8303: Enter-Race parallel zu Aufnahme/Vorschau
+       dieses Chats sendet nichts (Feld ist dann zu, aber
+       ein Rennen vor dem Sync darf nicht durch). */
+    if (textVoiceBusy(kind)) { syncTextUi(kind); return; }
     if (!textGateOpen(kind)) {
       toast(kind === 'room'
         ? 'Nur Teilnehmer können hier schreiben. Es wurde nichts gesendet.'
@@ -13563,7 +13626,37 @@
       reload = function () { return loadFriendMessages(false); };
     }
     state.busy[busyKey] = true; syncTextUi(kind);
-    api(path, { method: 'POST', body: payload }).then(function () {
+    /* 129/8306: Creator/Admin ohne joined erst
+       serverbestaetigt beitreten (wie Voice 4941), dann
+       Text senden. Haupt-Admin (can_send_voice) braucht
+       laut Backend keine Mitgliedschaft. Join-Fehler =
+       ehrlicher Sende-Fehler, Entwurf+Pending bleiben. */
+    var preJoin = Promise.resolve();
+    if (kind === 'room' && state.room &&
+        !isTrue(state.room.joined) &&
+        !isTrue(state.room.can_send_voice) &&
+        (state.isAdminGlobal || isTrue(state.room.is_creator))) {
+      var joinRoomId = targetId;
+      preJoin = api('/chat-rooms/' + encodeURIComponent(joinRoomId) +
+        '/join', { method: 'POST', body: {} }).then(function (data) {
+        if (!roomEchoMatches(data, joinRoomId) ||
+            (data && 'joined' in data && data.joined != null &&
+             !isTrue(data.joined) && !isTrue(data.already_member)))
+          throw actionMismatchError();
+        /* Chatwechsel waehrend Join: Text geht trotzdem ans
+           Ziel (wie normaler Sende-Chatwechsel), nur der
+           fremde View-Stand wird nicht angefasst. */
+        if (state.room && String(state.room.id) === String(joinRoomId)) {
+          state.room.joined = true;
+          state.room.my_invite = false;
+          state.room.my_join_request = false;
+          syncVoiceUi();
+        }
+      });
+    }
+    preJoin.then(function () {
+      return api(path, { method: 'POST', body: payload });
+    }).then(function () {
       delete state.textPendingIds[draftKey];
       var stillHere = String(textTargetId(kind)) === String(targetId);
       if (stillHere) {
@@ -13575,12 +13668,24 @@
             .replace(/^\s+/, '');
         saveTextDraft(kind); syncTextUi(kind);
         if (textViewVisible(kind)) ui.input.focus();
-        return reload();
+        /* 129/8304: POST ok, Reload-Fehler ist KEIN
+           Sende-Fehler (kein Toast, Feld/ID bleiben
+           erledigt, kein Doppel durch Neutippen).
+           Naechster Poll/Auto-Live holt den Stand. */
+        return reload().catch(function () {});
       }
-      /* Chat gewechselt: dessen Entwurf/Fokus nie anfassen. */
-      if (state.textDrafts[draftKey] === raw)
-        delete state.textDrafts[draftKey];
+      /* Chat gewechselt: dessen Entwurf/Fokus nie anfassen.
+         Nur das Gesendete aus dem geparkten Entwurf raus,
+         Weitergetipptes bleibt (wie im offenen Chat). */
+      var parked = state.textDrafts[draftKey];
+      if (parked === raw) delete state.textDrafts[draftKey];
+      else if (parked && parked.indexOf(raw) === 0) {
+        var rest = parked.slice(raw.length).replace(/^\s+/, '');
+        if (rest) state.textDrafts[draftKey] = rest;
+        else delete state.textDrafts[draftKey];
+      }
     }).catch(function (e) {
+      /* 129/8304: hier landen nur Join-/POST-Fehler. */
       /* Entwurf + client_msg_id bleiben fuer ehrlichen Retry. */
       toast(e.message || 'Nachricht konnte nicht gesendet werden.');
       if (String(textTargetId(kind)) === String(targetId) &&
