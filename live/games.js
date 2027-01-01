@@ -1,4 +1,9 @@
-/* Snapshot 121 (KI3, 7521-7530, Version 2027.01.01-117):
+/* Snapshot 122 (KI3, 7621-7630, Version 2027.01.01-118):
+   erneut geprueft - genau 8 Spiele kein neues, nur Host+
+   Gaeste in den 20, keine Bots im Live, Mensch wie im
+   Raum (ein Wuerfel je Spieler, Animationen nacheinander,
+   Ziel-Tanz, 10s/Werfen-Pflicht/Blitz in games.js).
+   Snapshot 121 (KI3, 7521-7530, Version 2027.01.01-117):
    erneut geprueft - genau 8 Spiele kein neues, nur Host+
    Gaeste in den 20, Mensch wie im Raum (ein Wuerfel je
    Spieler am Haus, Animationen strikt nacheinander,

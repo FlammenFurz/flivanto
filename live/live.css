@@ -1617,3 +1617,11 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
   .overlay-icon-btn.recording{animation:none}
   .flying-heart{animation-duration:.01s}
 }
+
+/* ===== Snapshot 122 KI2 (7611-7620), Version 2027.01.01-118 =====
+   Erneut geprueft: Live bis 20 Host+Gaeste, Geschenke nur Live,
+   Text/Voice waehlbar (nie beides), Auto-Live quasi live, kein
+   Flackern, Hintergrund stoppt Kamera/Mikro/Remote-Audio, Stumm
+   bleibt stumm (live.js), keine Animationen zeitgleich (Queue).
+   Kein YouTube/Gesichtsfilter/Vorlagen im Live; keine CSS-
+   Aenderung noetig (Reduced Motion oben deckt Puls/Herzen ab). */

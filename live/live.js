@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 121 (KI2, 7511-7520), Version 2027.01.01-117
+  const MAX_PEOPLE = 20; // Snapshot 122 (KI2, 7611-7620), Version 2027.01.01-118
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -640,9 +640,9 @@
     let res;
     try{
       res = await fetch(apiBase + path, {
+        ...options, // 122 (7620) Optionen duerfen CSRF/Content-Type nie ueberschreiben
         credentials:'include', cache:'no-store',
         headers:{'content-type':'application/json','x-flivanto-csrf':'1', ...(options.headers||{})},
-        ...options,
         signal: ctrl ? ctrl.signal : undefined,
         body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body
       });
@@ -741,9 +741,7 @@
       const unlocked = (subsValid && subs.value.premium.some(p=>p && p.active === true && premiumExpiryOk(p.expires_at)))
         || (meValid && me.value.user.can_admin === true);
       if(!unlocked && !(subsValid && meValid)) return state.premiumExtra;
-      const was = state.premiumExtra;
-      state.premiumExtra = unlocked;
-      void was; // 112: Premium kennzeichnet nur noch Geschenke/Profil
+      state.premiumExtra = unlocked; // 112/122 Premium kennzeichnet nur Geschenke/Profil
       return unlocked;
     }finally{ state.premiumCheckBusy = false; }
   }
@@ -931,7 +929,10 @@
     state.localStream = stream;
     syncAvailability();
     if(!state.micAvailable) state.micOn = false;
-    else if(!notice && !state.mediaRestarting) state.micOn = true;
+    // 122 (7612): Stumm bleibt stumm - finishMedia schaltete das
+    // Mikro bei Kamerawechsel/Video-Neustart/Watchdog heimlich
+    // wieder an (Track enabled + Sender live). An geht es nur
+    // ausdruecklich: Start-Default, Mikro-Neustart, Gast/Host-Tipp.
     state.mediaNotice = notice;
     stream.getTracks().forEach(track=>{
       track.onended = () => {
@@ -1254,7 +1255,15 @@
     const gen = state.mediaGen;
     const previous = state.facingMode;
     state.facingMode = previous === 'user' ? 'environment' : 'user';
-    if(!state.localStream?.active){ try{ await enableMedia(); }catch(e){ state.facingMode = previous; toast(e.message); } return; }
+    if(!state.localStream?.active){ const keepCam122 = state.cameraOn, keepMic122 = state.micOn;
+      try{ await enableMedia();
+        // 122 (7612): Wechsel ohne laufenden Stream (z. B. nach
+        // Hintergrund-Stopp mit Kamera/Mikro aus) schaltet nichts
+        // heimlich an, nur die Richtung wechselt.
+        state.cameraOn = keepCam122 && state.cameraAvailable;
+        state.micOn = keepMic122 && state.micAvailable;
+        applyMediaState(); attachPreview(); updateMediaInfo();
+      }catch(e){ state.facingMode = previous; toast(e.message); } return; }
     const keepCameraOn121 = state.cameraOn; // 121 (7519) Wechsel schaltet aus-Kamera nie heimlich an
     // Nur Video neu holen, Mikro-Track behalten: ein zweiter Audio-Start
     // neben dem laufenden Mikrofon verursacht "Could not start audio source".
@@ -2453,9 +2462,13 @@
     const hostPart = (room.participants || []).find(x=>x.role === 'host'
       || String(x.user_id) === String(room.host_id));
     const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart);
+    const hostAvatarKey122 = url + '|' + initial({display_name:name}); // 122 (7618)
     if(url){
-      if(els.hostAvatar.dataset.url !== url){
-        els.hostAvatar.dataset.url = url;
+      // Nur URL als Schluessel liess nach Bild-Fehler (Initialen im
+      // DOM) bei Namenswechsel alte Initialen stehen; URL+Initialen
+      // zeichnet dann frisch, gleicher Stand flackert nie.
+      if(els.hostAvatar.dataset.url !== hostAvatarKey122){
+        els.hostAvatar.dataset.url = hostAvatarKey122;
         els.hostAvatar.innerHTML = '<img alt="" data-avatar-img data-initial="'
           + esc(initial({display_name:name})) + '" src="' + esc(url) + '">';
       }
@@ -2825,7 +2838,9 @@
           if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
           const blob=await r.blob();
           if(!stillHere()){ resetPlay(); return; }
-          if(!blob.size || (blob.type && !blob.type.startsWith('audio/')))throw new Error('Sprachnachricht nicht verfügbar.');
+          // 122 (7616): Server nimmt max. 1 MB Voice an - groesser
+          // ist kaputt/fremd und darf den Handy-Speicher nicht fuellen.
+          if(!blob.size || blob.size > 2000000 || (blob.type && !blob.type.startsWith('audio/')))throw new Error('Sprachnachricht nicht verfügbar.');
           if(voiceTimer121) clearTimeout(voiceTimer121);
           auUrl=URL.createObjectURL(blob); au=new Audio(auUrl); activeVoiceAudio=au; activeVoiceReset=resetPlay; play.dataset.activeVoice121='1'; // 121
           au.onended=resetPlay; au.onerror=()=>{ const here = stillHere(); resetPlay(); if(here) toast('Sprachnachricht nicht verfügbar.'); };
@@ -2999,7 +3014,7 @@
       // nur bis Host+19 – sonst publizierte ein 20. Gast unsichtbar mit.
       // 4021: uniquePeople zuerst - sonst bekam ein 20. Gast mit alter
       // Viewer-Doppelzeile doch einen Peer (unsichtbar ueber Host+19).
-      ? uniquePeople(state.room.participants || []).filter(p=>p.role === 'viewer' || p.role === 'guest' || capped.has(Number(p.user_id))) // 116 (7011) 20. Gast als Empfaenger dabei, Sender bleibt er nie
+      ? uniquePeople(state.room.participants || []).filter(p=>p.role === 'viewer' || p.role === 'guest' || p.role === 'host' || capped.has(Number(p.user_id))) // 116 (7011) 20. Gast als Empfaenger dabei, Sender bleibt er nie; 122 (7613) Host ohne Kamera (publishing=false) ist Empfaenger, sonst sah er keine Gaeste (kein Peer, kein Offer)
       : publishers()).filter(p=>!p.is_me && validId(p)).map(p=>Number(p.user_id)));
     const participantIds = new Set((state.room.participants || []).filter(validId).map(p=>Number(p.user_id)));
     for(const [id,peer] of [...state.peers]){
@@ -3230,6 +3245,8 @@
     }
   }
   function removeGuest(userId,btn){
+    userId = Number(userId); // 122 (7617) keine Selector-/NaN-Busy-Falle
+    if(!(Number.isSafeInteger(userId) && userId > 0)) return;
     if(Date.now() - state.removeArm.at > 3500 || state.removeArm.id !== userId){
       state.removeArm = {id:userId,at:Date.now()};
       if(btn) btn.textContent = 'Wirklich entfernen?';
@@ -3251,6 +3268,8 @@
     decideGuest(userId,false,'remove');
   }
   async function decideGuest(userId,approve,kind = ''){
+    userId = Number(userId); // 122 (7617) s. removeGuest
+    if(!(Number.isSafeInteger(userId) && userId > 0)) return;
     // 2813: Nur Host entscheidet, nie ueber sich selbst/den Host
     // (sonst reservierte eine Host-Annahme einen Gaesteplatz).
     if(!state.room || !isHost() || Number(userId) === Number(state.room.host_id)
@@ -3601,7 +3620,8 @@
   // danach wird lastEffect verworfen (kein Wiederauferstehen alter
   // Effekte, wenn sie aus den letzten 20 fallen).
   function roomGiftEffects(){
-    const list = Array.isArray(state.room?.gift_effects) ? state.room.gift_effects : [];
+    const list = (Array.isArray(state.room?.gift_effects) ? state.room.gift_effects : [])
+      .filter(e=>e && typeof e === 'object'); // 122 (7615)
     const ia = state.interactive, last = ia.lastEffect;
     if(!last) return list;
     if(list.some(e=>String(e.id) === String(last.id))){
@@ -3614,7 +3634,7 @@
     // Massgeblich ist room.song_queue (aelteste zuerst). Nur falls
     // das Feld fehlt (alter Server), aus den Server-Effekten ableiten.
     let queue = Array.isArray(state.room?.song_queue)
-      ? state.room.song_queue.slice()
+      ? state.room.song_queue.filter(e=>e && typeof e === 'object') // 122 (7615)
       : effects.filter(e=>['song','music_request'].includes(effectType(e))
           && e.status === 'queued').slice().reverse();
     const last = state.interactive.lastEffect;
@@ -3916,7 +3936,8 @@
     if(!els.interactiveBody || !state.room) return;
     const ia = state.interactive;
     const poll = state.room.poll || null;
-    const questions = Array.isArray(state.room.questions) ? state.room.questions : [];
+    const questions = (Array.isArray(state.room.questions) ? state.room.questions : [])
+      .filter(q=>q && typeof q === 'object'); // 122 (7615) Null-Zeile crasht Poll nicht
     const openQs = questions.filter(q=>q.status !== 'answered');
     const effects = roomGiftEffects();
     const songQueue = roomSongQueue(effects);
@@ -4090,9 +4111,9 @@
             const icon = kind === 'poll' ? '📊' : kind === 'song' ? '🎵' : '❓';
             let actions = '';
             if(q.status !== 'answered' && canModerate()){
-              actions += '<div class="qa-answer-row"><input data-keep="answer-' + q.id
+              actions += '<div class="qa-answer-row"><input data-keep="answer-' + esc(q.id) // 122 (7614) ID nie roh ins Attribut (XSS)
                 + '" maxlength="300" placeholder="Antwort an ' + esc(nameOf(q)) + '" aria-label="Antwort">'
-                + '<button class="mini" type="button" data-answer-q="' + q.id + '"' + (ia.busy ? ' disabled aria-busy="true"' : '') + '>Senden</button></div>'; // Snapshot 80
+                + '<button class="mini" type="button" data-answer-q="' + esc(q.id) + '"' + (ia.busy ? ' disabled aria-busy="true"' : '') + '>Senden</button></div>'; // Snapshot 80 + 122 (7614)
             }
             return '<div class="qa-item"><strong>' + icon + ' ' + esc(questionText(q)) + '</strong>'
               + '<small>von ' + esc(nameOf(q)) + (q.status === 'answered' ? ' · beantwortet' : ' · offen') + '</small>'
@@ -4129,8 +4150,8 @@
       ia.wheelQueued.add(wid);
       enqueueAnim('wheel',2400,()=>{
         ia.wheelQueued.delete(wid);
-        const cur = els.interactiveBody.querySelector(
-          '.wheel-disc.wheel-queued[data-wheel-id="' + wid.replace(/"/g,'') + '"]');
+        const cur = $$('.wheel-disc.wheel-queued',els.interactiveBody)
+          .find(x=>String(x.dataset.wheelId || '') === wid); // 122 (7614) kein Selector aus Server-ID
         // 110 (6416): Wurde das Panel waehrend des Wartens in der
         // Queue geschlossen (oder Geschenk-Dialog geoeffnet), dreht
         // das Rad nicht ungesehen durch und gilt nicht als animiert:
@@ -4149,7 +4170,7 @@
       if(kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep];
     });
     if(focusKeep){
-      const el = els.interactiveBody.querySelector('[data-keep="' + focusKeep + '"]');
+      const el = $$('[data-keep]',els.interactiveBody).find(x=>x.dataset.keep === focusKeep); // 122 (7614) kein Selector aus Server-ID (Crash/Injection)
       if(el){ el.focus({preventScroll:true}); el.setSelectionRange?.(el.value.length,el.value.length); }
     }
   }
@@ -4161,13 +4182,13 @@
     if(btn.dataset.effectComplete){ completeGiftEffect(btn.dataset.effectComplete); return; }
     if(btn.dataset.answerQ){
       if(state.interactive.busy) return; // Snapshot 80: kein Doppel-Senden bei Neuzeichnen
-      const input = els.interactiveBody.querySelector('[data-keep="answer-' + btn.dataset.answerQ + '"]');
+      const input = $$('[data-keep]',els.interactiveBody).find(x=>x.dataset.keep === 'answer-' + btn.dataset.answerQ); // 122 (7614)
       const text = (input?.value || '').trim();
       if(!text){ toast('Bitte erst eine Antwort eintragen.'); input?.focus(); return; }
       const iaA = state.interactive, roomA = state.room.id;
       iaA.busy = 'answer-' + btn.dataset.answerQ; iaA.sig = ''; renderInteractive();
       try{ if(await answerQuestion(btn.dataset.answerQ,text)){
-        const again = els.interactiveBody.querySelector('[data-keep="answer-' + btn.dataset.answerQ + '"]');
+        const again = $$('[data-keep]',els.interactiveBody).find(x=>x.dataset.keep === 'answer-' + btn.dataset.answerQ); // 122 (7614)
         if(again) again.value = '';
       } }finally{
         if(state.interactive === iaA && sameRoomId(state.room?.id,roomA)){ iaA.busy = ''; iaA.sig = ''; renderInteractive(); }
@@ -4976,7 +4997,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=117" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=118" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -6473,7 +6494,7 @@
       : Array.isArray(game.board) ? [...game.board]
       : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
     state.prevBoardType = game.type || ''; state.prevGameKey = gameKey; // 91
-    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
+    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${countOf(game.scores?.[p.seat] ?? game.scores?.[p.user_id]) ? ' · ' + countOf(game.scores?.[p.seat] ?? game.scores?.[p.user_id]).toLocaleString('de-DE') + ' Punkte' : ''}</span>`).join('');
     let body = '';
     if(!LIVE_GAME_TYPES.includes(game.type)){
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
@@ -6511,7 +6532,8 @@
       const myTokens = (myPlayer && (game.tokens?.[myPlayer.seat] || game.tokens?.[myPlayer.user_id])) || [];
       body += playerDiceHtml(game);
       if(myTokens.length){ const cap111 = ludoCaptureSet(game);
-        body += '<div class="answer-grid">' + myTokens.map((pos,i)=>{
+        body += '<div class="answer-grid">' + myTokens.map((rawPos,i)=>{
+        const pos = Number.isFinite(Number(rawPos)) ? Math.floor(Number(rawPos)) : -1; // 122 (7614) Position nie roh ins HTML
         const can = game.your_turn && game.phase === 'move' && (game.movable || []).includes(i);
         const capMark111 = can && cap111.must && cap111.set.has(i) ? ' 🦶 Pflichtwurf!'
           : can && cap111.must ? ' ⚡ sonst Blitz-Strafe!' : '';
@@ -7055,7 +7077,7 @@
         <div><small>${esc(oppName)}</small><strong>${opp == null || !Number.isFinite(Number(opp)) ? '🌫️' : countOf(opp).toLocaleString('de-DE')}</strong></div>
       </div>
       <div class="battle-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
-      <p class="panel-note">${battle.fog ? '🌫️ Punkte sind gerade versteckt. ' : ''}${battle.multiplier > 1 ? '⚡ Punkte ×' + battle.multiplier + '. ' : ''}Geschenke = Punkte, Herzen ×3.${battle.mode === 'team' && battle.team_scores ? ' Team A ' + Number(battle.team_scores.A||0) + ' · Team B ' + Number(battle.team_scores.B||0) + '.' : ''}</p>
+      <p class="panel-note">${battle.fog ? '🌫️ Punkte sind gerade versteckt. ' : ''}${Number(battle.multiplier) > 1 ? '⚡ Punkte ×' + countOf(battle.multiplier) + '. ' : ''}Geschenke = Punkte, Herzen ×3.${battle.mode === 'team' && battle.team_scores ? ' Team A ' + Number(battle.team_scores.A||0) + ' · Team B ' + Number(battle.team_scores.B||0) + '.' : ''}</p>
       ${winnerText ? `<p><strong>${esc(winnerText)}</strong></p>` : ''}
       ${battle.can_rematch && isHost() ? '<div class="battle-actions"><button id="battleRematchBtn" class="primary compact" type="button"' + (state.battleBusy ? ' disabled aria-busy="true"' : '') + '>🔁 Revanche anfragen</button></div>' : ''}`;
     const rematch = $('#battleRematchBtn',els.battleBody);
@@ -7376,6 +7398,11 @@
         vb.setAttribute('aria-disabled',String(textMode));
         vb.title = textMode ? 'Erst Text senden oder löschen, dann 🎙️' : 'Sprachnachricht aufnehmen';
       }
+      // 122 (7619): Waehrend Text-Senden Feld sperren - sonst tippte
+      // man den naechsten Text hinein und der Fehler-Restore liess
+      // den alten Text (mit Idempotency-Key) still verschwinden.
+      els.chatInput.disabled = state.chatSending || state.voiceRecording
+        || state.voiceStarting || state.voicePreview || state.voiceSending;
       els.chatInput.setAttribute('aria-label', textMode
         ? 'Live-Chat Nachricht, Text-Modus, ➤ sendet'
         : 'Live-Chat Nachricht, Text tippen oder 🎙️ Sprachnachricht wählen'); };
