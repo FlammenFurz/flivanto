@@ -3553,3 +3553,24 @@ html{scroll-padding-bottom:calc(112px +
  box-shadow:0 0 14px #c77dff,0 0 30px #c77dff88}
 .pv-ludo-die130 .dice-pips{width:86%;height:86%}
 .pv-ludo-die130 .dice-pip.on{background:#17102e;margin:8%}
+
+/* ===== Snapshot 133 (KI4, 8731-8740) =====
+   Spieleliste schoener, Kniffel-Wuerfel IN der Karte:
+   2 Wuerfel mittig in der 42px-Kachel (letter-spacing
+   frisst rechts Platz -> padding gleicht aus), nie
+   Ueberlauf. Genau 8 Karten, gleich hoch (126/127).
+   mensch3d133/132-Wrap wie 130. */
+.game[data-type="kniffel"] .ico{font-size:15px;
+ letter-spacing:-4px;padding-right:4px;
+ display:flex;align-items:center;justify-content:center;
+ overflow:hidden;white-space:nowrap}
+.game .ico{overflow:hidden}
+.mensch3d133-wrap,.mensch3d132-wrap{position:absolute;
+ inset:0;overflow:hidden;pointer-events:none}
+.mensch3d133-canvas,.mensch3d132-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl133-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl132-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+@media print{.mensch3d133-wrap,.mensch3d132-wrap{
+ display:none!important}}

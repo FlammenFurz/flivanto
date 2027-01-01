@@ -1,3 +1,11 @@
+// Snapshot 133 (KI4, Aufgaben 8731-8740): genau 8
+// Spiele, Kniffel in Karte, Raum genau 1/Ersteller
+// Mitglied, Tab/App verlassen beendet Raum (Beacon
+// pagehide/beforeunload + Keepalive-Leave, Body
+// {reason:tab_switch|app_background|back|manual}
+// statt reason129=Backend-400!), Liste ohne Doppel/
+// alte Raeume, mensch3d133.js bevorzugt, ?v=129.
+// AUDIT133-KI4.
 // Snapshot 132 (KI5, Aufgaben 8641-8650): Spiele-
 // Raeume genau 1/Ersteller Mitglied+Host, Tab/App-
 // verlassen beendet (auch waehrend Erstellen/Join),
@@ -4224,14 +4232,42 @@
       if (typeof renderPublicRooms83 === 'function')
         renderPublicRooms83();
     }
+    // 133 KRITISCH: Backend (handleGameRoomLeave) lehnt
+    // jeden Body-Key ausser "reason" mit 400 ab und kennt
+    // nur tab_switch|app_background|back|manual - das alte
+    // {reason129:'tab'} kam NIE an, Tabwechsel beendete
+    // den Raum serverseitig nicht.
+    var reason133 = reason === 'tab' ? 'tab_switch'
+      : reason === 'back' ? 'back'
+      : (reason === 'background' || reason === 'pagehide' ||
+         reason === 'beforeunload') ? 'app_background'
+      : 'manual';
+    var leaveUrl133 = '/api/game-rooms/' +
+      encodeURIComponent(id) + '/leave';
+    var leaveBody133 = JSON.stringify({ reason: reason133 });
+    // 133 Beacon beim App-Schliessen: sendBeacon ueberlebt
+    // Unload zuverlaessiger als Fetch; kein CSRF-Header
+    // moeglich, Backend akzeptiert exakten Same-Origin-
+    // Origin. text/plain = kein Preflight, Backend parst
+    // JSON-Text. Keine Antwort -> Pending-Marke bleibt,
+    // Retry ist idempotent (already_left).
+    if ((reason === 'pagehide' || reason === 'beforeunload') &&
+        typeof navigator !== 'undefined' &&
+        navigator.sendBeacon) {
+      try {
+        if (navigator.sendBeacon(leaveUrl133,
+            new Blob([leaveBody133],
+              { type: 'text/plain;charset=UTF-8' })))
+          return true;
+      } catch (e133) {}
+    }
     try {
-      var pr = fetch('/api/game-rooms/' +
-        encodeURIComponent(id) + '/leave', {
+      var pr = fetch(leaveUrl133, {
         method: 'POST', credentials: 'same-origin',
         cache: 'no-store', keepalive: true,
         headers: { 'content-type': 'application/json',
           'x-flivanto-csrf': '1' },
-        body: JSON.stringify({ reason129: reason || 'exit' }) });
+        body: leaveBody133 });
       if (pr && pr.then) pr.then(function (r) {
         if (r && (r.ok || r.status === 404 ||
             r.status === 410)) {
@@ -4254,7 +4290,9 @@
       roomMeId != null && room129.hostId === roomMeId;
     var me129 = typeof meInRoom === 'function' ? meInRoom() : null;
     if (!me129 && !isHost129) return false;
-    if (!sendLeave129(room129.id, reason)) return false;
+    // 133: Leave schon unterwegs (Doppel-Trigger) darf die
+    // Ansicht nicht im toten Raum stehen lassen.
+    sendLeave129(room129.id, reason);
     if (reason !== 'pagehide' && reason !== 'beforeunload') {
       if (typeof clearRoom === 'function') clearRoom();
       if (typeof roomMsg === 'function')
@@ -4285,7 +4323,7 @@
     }
     try {
       await roomApi('/' + oldId129 + '/leave', 'POST',
-        { reason129: 'switch-room' });
+        { reason: 'manual' }); // 133 s. sendLeave129
     } catch (e) {
       // 132: 410 Gone = Raum schon weg, wie 404 weiter.
       if (!e || (e.status !== 404 && e.status !== 410))
@@ -6494,7 +6532,10 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D130 || // 130
+  var mensch3d120 = window.FlivantoMensch3D133 || // 133
+    window.FlivantoMensch3D132 ||
+    window.FlivantoMensch3D131 ||
+    window.FlivantoMensch3D130 || // 130
     window.FlivantoMensch3D129 ||
     window.FlivantoMensch3D128 ||
     window.FlivantoMensch3D126 || // 126
@@ -7618,7 +7659,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7783,6 +7824,14 @@
       setTimeout(done106, reducedMotion() ? 60 : 980);
     }
   }
+  // 133 (Hats 23:49): Zauber-Wuerfel ROLLT statt kreist:
+  // gerade Linie Mitte -> Brettseite -> gerade zurueck
+  // zur Mitte (kein Orbit/keine Runde), Drehachse senk-
+  // recht zur Fahrtrichtung, Drehwinkel = Weg/Radius
+  // (Rollen ohne Rutschen), Rueckweg dreht rueckwaerts,
+  // Landung in der Mitte mit Ergebnis-Augen klar oben/
+  // vorne (Settle-Puls), Figuren im Weg fallen sequen-
+  // tiell im Wuerfel-Schritt und stehen gleiches Feld.
   // 129 (Hats 23:12): Wuerfel rollt flueessig ueber das
   // Spielfeld (Mitte -> Runde -> Mitte, 980ms = Wuerfel-
   // Queue-Schritt, strikt vor Hopfen/Arschtritt/Scherben),
@@ -7818,8 +7867,11 @@
       '.ludo-center-die130,.ludo-center-die129');
     var die129 = center129 && center129.querySelector('.dice3d');
     if (!die129) return false;
-    restartRolling85(die129);
-    if (reducedMotion() || !center129.animate) return true;
+    // 133: KEIN restartRolling85-Tumble mehr (drehte unab-
+    // haengig von der Fahrt = Kreisen-Gefuehl); Drehung
+    // unten exakt zur geraden Rollfahrt synchron.
+    if (reducedMotion() || !center129.animate ||
+        !die129.animate) return true; // Ergebnis steht klar
     var layer129 = box.querySelector('.ludo-dice-layer109');
     var w129 = layer129 && layer129.getBoundingClientRect
       ? layer129.getBoundingClientRect().width : 0;
@@ -7827,7 +7879,16 @@
     // 130: Fahrt 600ms + Aufstehen 380ms = 980ms Queue-
     // Schritt, alles endet VOR Hopfen/Arschtritt/Scherben.
     var TRAVEL130 = 600, KNOCK130 = 380;
-    var path129 = [[50,50],[24,32],[76,30],[78,72],[26,74],[50,50]];
+    // 133 gerade Roll-Linie hin und zurueck, Richtung
+    // wechselt mit dem Ergebnis (4 Diagonalen).
+    var endX133 = Number(die129.dataset &&
+      die129.dataset.endX106) || 720;
+    var endY133 = Number(die129.dataset &&
+      die129.dataset.endY106) || 720;
+    var targets133 = [[79,29],[79,71],[21,71],[21,29]];
+    var tgt133 = targets133[Math.abs(
+      Math.round(endX133 + endY133)) % 4];
+    var path129 = [[50,50], tgt133, [50,50]];
     var segLen129 = [], total129 = 0;
     for (var s129 = 0; s129 < path129.length - 1; s129++) {
       var dl129 = Math.hypot(path129[s129+1][0]-path129[s129][0],
@@ -7849,6 +7910,61 @@
           ((pt[1]-50)/100*w129) + 'px)',
           offset: i === path129.length - 1 ? 1 : off };
       }), { duration: TRAVEL130, easing: 'ease-in-out' });
+    // 133 Roll-Drehung: Achse = (-dy,dx,0) senkrecht zur
+    // Fahrt, Winkel = Weglaenge/Radius (40px-Wuerfel,
+    // r=20px) in Grad; hin +Winkel, zurueck rueckwaerts
+    // auf 0 = Ergebnis-Lage (rotateX/Y aus data-end-720)
+    // landet exakt und lesbar in der Mitte. Gleiche
+    // Dauer/Easing/Offsets wie Fahrt = kein Rutschen.
+    var dx133 = tgt133[0] - 50, dy133 = tgt133[1] - 50;
+    var dist133 = Math.hypot(dx133, dy133) / 100 * w129;
+    var ang133 = dist133 / 20 * 180 / Math.PI;
+    var ax133 = -dy133 / Math.hypot(dx133, dy133);
+    var ay133 = dx133 / Math.hypot(dx133, dy133);
+    var base133 = ' rotateX(' + (endX133 - 720) +
+      'deg) rotateY(' + (endY133 - 720) + 'deg)';
+    var rollTf133 = function (deg133) {
+      return 'rotate3d(' + ax133.toFixed(4) + ',' +
+        ay133.toFixed(4) + ',0,' + deg133.toFixed(1) +
+        'deg)' + base133; };
+    if (die129._rollAnim106) {
+      try { die129._rollAnim106.cancel(); } catch (e) {}
+    }
+    die129.classList.add('rolling');
+    var scene133 = die129.parentElement;
+    if (scene133 && scene133.classList)
+      scene133.classList.add('dice-rolling106');
+    die129.dataset.rollingUntil106 =
+      String(Date.now() + 980);
+    var gen133 = (die129._rollGen117 || 0) + 1;
+    die129._rollGen117 = gen133;
+    die129._rollAnim106 = die129.animate([
+      { transform: rollTf133(0), offset: 0 },
+      { transform: rollTf133(ang133), offset: 0.5 },
+      { transform: rollTf133(0), offset: 1 }
+    ], { duration: TRAVEL130, easing: 'ease-in-out' });
+    // 133 Landung: kurzer Settle-Puls (Augen klar gross),
+    // endet mit dem 980ms-Wuerfel-Schritt vor Hopfen.
+    if (scene133 && scene133.animate) {
+      if (scene133._settle133) {
+        try { scene133._settle133.cancel(); } catch (e) {}
+      }
+      scene133._settle133 = scene133.animate([
+        { transform: 'scale(1)', offset: 0 },
+        { transform: 'scale(1.16)', offset: 0.35 },
+        { transform: 'scale(1)', offset: 1 }
+      ], { duration: KNOCK130, delay: TRAVEL130,
+        easing: 'ease-out' });
+    }
+    setTimeout(function () {
+      if (die129._rollGen117 !== gen133) return;
+      die129.classList.remove('rolling');
+      if (scene133 && scene133.classList)
+        scene133.classList.remove('dice-rolling106');
+      if (die129.dataset)
+        delete die129.dataset.rollingUntil106;
+      die129._rollAnim106 = null;
+    }, TRAVEL130 + KNOCK130);
     // 130 Zauber-Funken exakt auf der Wuerfel-Position,
     // Ende <= 600+320=920ms, DOM weg <=940ms (<980).
     if (layer129 && layer129.appendChild) {
@@ -13474,12 +13590,29 @@
     // 132: Anzeige garantiert dedupliziert (Raum-ID), auch
     // wenn der Cache aus einem anderen Pfad Duplikate hat.
     var seenRender132 = Object.create(null);
+    var seenHost133 = Object.create(null);
     var rooms = (publicRoomsCache83 || []).filter(
       function (r132) {
-        var k132 = r132 && seatText123(r132.id);
-        if (!k132) return !!r132;
+        if (!r132 || typeof r132 !== 'object') return false;
+        // 133: alte/beendete Raeume auch im Render raus
+        // (Cache kann aus anderem Pfad stammen).
+        if (r132.status !== 'waiting' &&
+            r132.status !== 'playing') return false;
+        var k132 = seatText123(r132.id);
+        if (!k132) return false;
         if (seenRender132[k132]) return false;
-        seenRender132[k132] = true; return true;
+        seenRender132[k132] = true;
+        // 133: genau 1 Raum je Ersteller auch im Render.
+        var hk133 = seatText123(r132.host_id) != null
+          ? 'id:' + seatText123(r132.host_id)
+          : seatText123(r132.host_user_id) != null
+          ? 'id:' + seatText123(r132.host_user_id)
+          : cleanText99(r132.host_username)
+          ? 'u:' + cleanText99(r132.host_username)
+              .toLowerCase() : '';
+        if (hk133 && seenHost133[hk133]) return false;
+        if (hk133) seenHost133[hk133] = true;
+        return true;
       });
     // Snapshot 100: Riesen-Liste (3000 Raeume = 1,4 MB HTML)
     // fror das Handy ein - erste 100 zeigen, Rest ehrlich
@@ -13672,9 +13805,15 @@
     // Snapshot 71: Wer waehrend des Oeffnens Zurueck drueckt
     // (Ebene sinkt), landet nicht doch noch im Raum.
     var depthAtStart71 = backDepth71;
+    var gen133 = exitGen132; // 133 Tab/App-zu waehrend GET
     setRoomBusy(true); roomMsg('Letzter Raum wird geöffnet …');
     try {
       var d = await roomApi('/' + id, 'GET');
+      if (exitGen132 !== gen133) {
+        // 133: waehrend des Oeffnens verlassen -> Raum
+        // echt verlassen statt ungefragt wieder rein.
+        entryStaleMsg77(id); return;
+      }
       if (backDepth71 < depthAtStart71) {
         try { sessionStorage.setItem('flivanto-game-room', String(id)); }
         catch (e3) {}
@@ -13733,6 +13872,11 @@
   $('roomMax').addEventListener('change', function () {
     roomMaxByGame[$('roomGame').value] = Number(this.value);
   });
+  function clearCreateKey133() {
+    window.__flivCreateKey128 = null;
+    try { sessionStorage.removeItem(
+      'flivanto-create-key133'); } catch (e133) {}
+  }
   $('roomCreate').onclick = async function () {
     if (!catalogOk) { roomMsg('⚠️ Spiele-Katalog unvollständig – bitte Seite neu laden.'); return; }
     if (roomBusy) return;
@@ -13761,8 +13905,24 @@
       // wird (128: Payload-Wechsel = neuer Key = 2. Raum).
       // Erst Erfolg (unten) loescht den Key; Duplicate vom
       // Server = derselbe Raum, Ersteller bleibt Mitglied.
+      // 133: Key in sessionStorage (15 Min) - Reload/
+      // Timeout waehrend Erstellen verlor den Key und
+      // der Retry erstellte einen 2. Raum.
+      if (!window.__flivCreateKey128) {
+        try {
+          var saved133 = JSON.parse(sessionStorage.getItem(
+            'flivanto-create-key133') || 'null');
+          if (saved133 && saved133.k &&
+              Date.now() - saved133.t < 15 * 60 * 1000)
+            window.__flivCreateKey128 = String(saved133.k);
+        } catch (e133) {}
+      }
       if (!window.__flivCreateKey128) {
         window.__flivCreateKey128 = 'r129-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,12);
+        try { sessionStorage.setItem(
+          'flivanto-create-key133', JSON.stringify(
+            { k: window.__flivCreateKey128, t: Date.now() }));
+        } catch (e133) {}
       }
       var d = await roomApi('', 'POST', {
         client_room_id: window.__flivCreateKey128,
@@ -13778,9 +13938,18 @@
       if (entryStale77(prevRoom77, depth77, gen77)) {
         // 132: Raum wird verlassen -> Key frei, sonst liefert
         // der naechste Versuch denselben toten Raum zurueck.
-        window.__flivCreateKey128 = null;
+        clearCreateKey133();
         entryStaleMsg77(d.room && d.room.id);
         if (publicRoomsLoaded) loadPublicRooms();
+        return;
+      }
+      // 133: alter Key lieferte beendeten Raum zurueck -
+      // Key frei, ehrlich neu versuchen statt toter Raum.
+      if (d.room && (d.room.status === 'ended' ||
+          d.room.status === 'finished')) {
+        clearCreateKey133();
+        roomMsg('⚠️ Der alte Raum ist beendet – bitte „Raum erstellen“ noch einmal tippen, dann entsteht genau ein neuer Raum.');
+        if (publicRoomsLoaded) loadPublicRooms(true);
         return;
       }
       // 132: Ersteller muss Mitglied sein. Fehlt er in den
@@ -13799,10 +13968,10 @@
             { mode: 'player', replace_ai: false });
         } catch (e132) {
           if (entryStale77(prevRoom77, depth77, gen77)) {
-            window.__flivCreateKey128 = null;
+            clearCreateKey133();
             entryStaleMsg77(d.room && d.room.id); return;
           }
-          window.__flivCreateKey128 = null; // Raum existiert
+          clearCreateKey133(); // Raum existiert
           setRoom(d);
           roomMsg('✓ Raum erstellt (Code ' + currentRoom.code +
             '), aber deine Mitgliedschaft ging nicht: ' +
@@ -13811,7 +13980,7 @@
           return;
         }
         if (entryStale77(prevRoom77, depth77, gen77)) {
-          window.__flivCreateKey128 = null;
+          clearCreateKey133();
           entryStaleMsg77(d.room && d.room.id); return;
         }
       }
@@ -13820,21 +13989,21 @@
           d = await roomApi('/' + d.room.id + '/join', 'POST', { mode: 'spectator', replace_ai: false });
         } catch (e2) {
           if (entryStale77(prevRoom77, depth77, gen77)) {
-            window.__flivCreateKey128 = null; // 132
+            clearCreateKey133(); // 132
             entryStaleMsg77(d.room && d.room.id); return;
           }
-          window.__flivCreateKey128 = null; // 132 Raum da
+          clearCreateKey133(); // 132 Raum da
           setRoom(d);
           roomMsg('✓ Raum erstellt (Code ' + currentRoom.code + '), aber Zuschauer-Wechsel ging nicht: ' +
             (e2.message || 'Fehler') + ' – du bist gerade Spieler/Host im Raum.');
           return;
         }
         if (entryStale77(prevRoom77, depth77, gen77)) {
-          window.__flivCreateKey128 = null; // 132
+          clearCreateKey133(); // 132
           entryStaleMsg77(d.room && d.room.id); return;
         }
       }
-      window.__flivCreateKey128 = null; // 129 Erfolg: naechster Raum neuer Key
+      clearCreateKey133(); // 129 Erfolg: naechster Raum neuer Key
       setRoom(d);
       roomMsg('✓ Raum erstellt' + (currentRoom.visibility === 'public'
         ? ' und öffentlich in der Liste sichtbar' : '') + '. Code ' + currentRoom.code +
