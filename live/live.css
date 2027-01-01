@@ -400,8 +400,6 @@ body.in-room .overlay-chat-list{width:min(64%,320px)}
 body.in-room .tools-menu{max-height:calc(100dvh - 150px)}
 #startLiveBtn:disabled{opacity:.65}
 
-/* Snapshot 24: eigene Gesichtsfilter (face-filters.js), kleine Symbole */
-.face-filter-menu{padding:2px 8px 10px}
 
 /* Snapshot 25: Live-Oberflaeche Handy-sicher.
    Vollbild bleibt, Chat transparent unten links im Bild, Steuerung nur
@@ -540,7 +538,6 @@ button.viewer-pill{color:#fff;font:inherit;cursor:pointer}
 
 /* Snapshot 31 (KI3): Live stabil.
    - Rueckkamera wird NICHT gespiegelt (nur Frontkamera ist ein Spiegel);
-     Gesichtsfilter-Spiegelung folgt in live.js derselben Regel.
    - Live-Start (Titel -> Start) auch auf Desktop ohne Scrollen sichtbar.
    - Gast-Knopf im Gaeste-Bereich; Vollbild-Symbol nur wo echtes
      Fullscreen erlaubt ist (live.js blendet es sonst aus), kleine
@@ -561,13 +558,10 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 
 
 /* Snapshot 32 (KI2): Live einfach/stabil, nur Symbole.
-   - Filter: nur runde Symbole, keine Namen/Regler-Texte darunter
      (Name bleibt in aria-label/title; Regler werden von
-     face-filters.js gar nicht mehr ins Live gehaengt).
    - Werkzeug-Menue kompakter, Vorschau ohne Textblock,
      Kamera-Drehen erst wenn die Kamera wirklich an ist
      (vorher startete der Knopf versteckt die Kamera). */
-/* 91: doppelte .ff-btn/.ff-row-Regeln entfernt (Snapshot-36-Regeln unten gelten) */
 .tools-menu{gap:0;padding:4px}
 .tool-item{min-height:42px;padding:6px 10px;font-size:18px;gap:10px}
 .tool-item span{font-size:14px}
@@ -580,7 +574,7 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .stage-hint{padding:5px 9px;font-size:15px}
 .overlay-chat-list .empty{padding:4px 9px;font-size:15px}
 
-/* Snapshot 36 (KI2): Feinschliff Live/Gaeste/Geschenke/Spiele/Filter.
+/* Snapshot 36 (KI2): Feinschliff Live/Gaeste/Geschenke/Spiele.
    Vollbild + Chat-Overlay + kleine Symbole unveraendert. */
 .lobby-title{position:relative}
 .title-count{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:11px;font-weight:800;pointer-events:none}
@@ -589,8 +583,6 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .gift-card.is-armed small{color:#fde68a}
 .gift-card:focus-visible,.game-card:focus-visible,.viewer-pill:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .game-card:disabled{opacity:.55}
-.face-filter-menu .ff-btn{flex-basis:44px;width:44px;height:44px;justify-content:center}
-.face-filter-menu .ff-row{padding:5px}
 @media(prefers-reduced-motion:reduce){.gift-card.is-armed{animation:none}}
 
 /* Snapshot 41 (KI2): Lobby einfach = Kamera/Titel/grosser Live-Button
@@ -603,7 +595,7 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .preview-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .preview-wrap.has-video{cursor:default}
 
-/* Snapshot 42 (KI2): Live/Gaeste/Geschenke/Spiele/Filter repariert.
+/* Snapshot 42 (KI2): Live/Gaeste/Geschenke/Spiele repariert.
    - Host-gross-Raster: bei 8 Personen (7 Gaeste, nur 6 Gast-Zellen)
      und 14-16 Personen (Host 2x2 + 13-15 Gaeste > 16 Zellen) liefen
      Kacheln aus dem Raster. Jetzt genug Zeilen, alle 20 passen.
@@ -613,9 +605,6 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .stage[data-layout="host-right"][data-count="14"] .video-grid,
 .stage[data-layout="host-right"][data-count="15"] .video-grid,
 .stage[data-layout="host-right"][data-count="16"] .video-grid{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(5,1fr)}
-.lobby-face-filters{width:100%}
-.lobby-face-filters .ff-row{padding:5px 6px}
-.lobby-face-filters .ff-btn{flex-basis:44px;width:44px;height:44px;justify-content:center}
 .gift-card:disabled{opacity:.45;cursor:not-allowed}
 .board button:disabled,.answer-grid button:disabled{opacity:.5;cursor:not-allowed}
 
@@ -671,10 +660,7 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 @media (min-width:900px){#roomView:fullscreen .stage,#roomView:-webkit-full-screen .stage{left:50%;right:auto;width:min(100vw,calc(100dvh * 9 / 16));transform:translateX(-50%)}}
 
 /* Snapshot 49 (KI3): Live geprueft.
-   - Filter nur Symbole: die Namens-/Regler-Sperre galt bisher nur
-     im ⋯-Menue (.face-filter-menu), nicht in der Lobby-Leiste.
      Jetzt beide Picker symbol-only (Name nur aria-label/title),
-     auch falls face-filters.js spaeter wieder Texte anhaengt.
    - Deaktivierter Gast-Knopf (alle 19 Gaesteplaetze belegt) ist
      sichtbar grau statt scheinbar tippbar.
    - Echtes Vollbild: Chat-Overlay, Emoji-Wahl und Eingabezeile
@@ -1274,11 +1260,6 @@ body.in-room .panel{overscroll-behavior:contain}
 @keyframes crackFade85{0%{opacity:0}18%{opacity:1}70%{opacity:.95}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.screen-crack85{display:none}.pawn.person85.grabbing85{animation:none!important}}
 
-/* Snapshot 86 (4023): Filter nur Symbole in beiden Pickern (Lobby +
-   Werkzeug-Menue) - auch Textknoten/kuenftige Namens-Elemente von
-   face-filters.js duerfen nie als Text ueber/neben dem Symbol stehen.
-   Name bleibt nur in aria-label fuer Screenreader. */
-.lobby-face-filters .ff-btn,.face-filter-menu .ff-btn{font-size:0}
 
 /* Snapshot 87 (KI2, 4111-4113): Safe-Punkt sichtbar pulsierend (nur
    Symbol/Schild, kein Text auf dem Brett), gestapelte Menschen auf
@@ -1299,7 +1280,6 @@ body.in-room .panel{overscroll-behavior:contain}
 .gift-filter-chip:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .gift-card.is-premium-gift{border-color:rgba(251,191,36,.75);background:linear-gradient(160deg,rgba(251,191,36,.16),rgba(255,46,136,.10));box-shadow:0 4px 18px rgba(251,191,36,.18)}
 .gift-card.is-premium-gift em{color:#fbbf24}
-.lobby-face-filters .ff-lock,.face-filter-menu .ff-lock{font-size:13px}
 @media(prefers-reduced-motion:reduce){.gift-card.is-premium-gift{box-shadow:none}}
 
 /* 92: Sprach-Vorschau als kleine Symbol-Leiste im Chat-Overlay */
@@ -1317,11 +1297,8 @@ body.in-room .panel{overscroll-behavior:contain}
 .viewer-meta{display:grid;min-width:0}
 .viewer-meta strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* 98 (5211-5220): 27 Kamera-Filter nur Symbole (Lobby + Menue),
-   alle Zuschauer mit Melden/Blockieren ohne Listen-Kappe,
+/* 98: Alle Zuschauer mit Melden/Blockieren ohne Listen-Kappe,
    lange Listen bleiben durch content-visibility fluessig. */
-#lobbyCameraFilterPicker{margin-bottom:6px}
-.face-filter-menu .ff-row{max-width:100%}
 .viewer-row,.player{content-visibility:auto;contain-intrinsic-size:auto 48px}
 .request .safety-btn{flex:0 0 auto}
 
@@ -1451,8 +1428,6 @@ body.in-room .stage{background:transparent}
 .overlay-icon-btn::after,body.in-room .control::before{content:"";position:absolute;inset:-6px;border-radius:50%}
 .ludo-token.is-movable{z-index:9}
 .ludo-token.is-movable::after{content:"";position:absolute;inset:-10px;border-radius:50%}
-/* 6219: Filter nur Symbole, aber 56-px-Trefferflaeche. */
-.lobby-face-filters .ff-btn,.face-filter-menu .ff-btn{flex-basis:56px;width:56px;height:56px;min-height:56px;justify-content:center}
 /* 6220: Voice im Text-Modus ehrlich gedimmt (Wahl sichtbar). */
 .overlay-icon-btn.is-dimmed108{opacity:.38;filter:saturate(.4)}
 #chatForm[data-mode="text"] #overlaySendBtn{outline:2px solid rgba(255,255,255,.65);outline-offset:1px}
@@ -1569,3 +1544,6 @@ button.ludo-token{min-width:0;min-height:0}
 @media (prefers-reduced-motion:reduce){
   .ludo-token.is-goal-dance .pawn{animation:none!important}
 }
+
+/* 112 (6611-6613): Keine Overlay-Auswahl mehr im Live; Chat-Overlay-
+   Symbole bleiben klein und textfrei, Grid bis 20 (Host+19). */

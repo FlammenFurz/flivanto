@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#080716">
   <title>Flivanto Live · Spiele · Videochat</title>
-  <link rel="icon" href="/icon.svg?v=107" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=107"><link rel="manifest" href="/manifest.webmanifest?v=107">
-  <link rel="stylesheet" href="./live.css?v=107">
+  <link rel="icon" href="/icon.svg?v=108" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=108"><link rel="manifest" href="/manifest.webmanifest?v=108">
+  <link rel="stylesheet" href="./live.css?v=108">
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -34,11 +34,9 @@
             <li>🎁 <strong>Geschenke nur im Live:</strong> <span id="explainerGiftCount">71</span> Geschenke, nur an den Host, nie an dich selbst. ⭐ Premium-Geschenke sind nur gekennzeichnet – jeder kann sie mit Coins senden, kein Premium-Abo nötig. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen (nie darunter).</li>
             <li>🎬 <strong>Animationen nacheinander:</strong> Erst würfelt es, dann läuft die Figur, dann Arschtritt, Flug und erst dann Scherben, Gewinn zuletzt – nie alles zeitgleich. Herzen, Glücksrad und Blitz reihen sich genauso ein. Jeder Spieler hat genau einen Würfel bei seinen Figuren am Haus (auch Zuschauer sehen ihn), alte Würfel verschwinden.</li>
             <li>🎲 <strong>Mensch ärgere dich nicht (im Live):</strong> 6 = raus (Pflicht) + nochmal würfeln, ⏱️ 10s pro Wurf/Zug, ⚡ nach 10s würfelt/zieht es automatisch (Pflichtwurf zuerst; wählst du selbst eine andere Figur statt zu werfen, ⚡ Blitz-Strafe), 🦶 Arschtritt + 💥 Bildschirm-Scherben beim Schlagen, ⚠️ Pflichtwurf: wer werfen kann, muss werfen (sonst ⚡ Blitz-Strafe), 🛡 Safe/★ Start schlagfrei, Ziel nur exakt, 💃 Ziel-Figuren tanzen dauerhaft.</li>
-            <li>🎭 <strong>Filter:</strong> 27 Kamera-Filter und 18 Gesichtsfilter frei, 6 besondere Gesichtsfilter mit ⭐ nur mit Premium (🔒 = gesperrt, im Shop freischalten). Nur Symbole antippen.</li>
             <li>📵 <strong>Hintergrund:</strong> App/Tab in den Hintergrund = Kamera und Mikrofon gehen sicher aus. Zurück im Live starten sie wieder, Stummschaltung bleibt.</li>
-            <li>▶️ <strong>YouTube stoppt:</strong> Sobald du ein Live startest oder anschaust, geht YouTube aus.</li>
             <li>🤖 <strong>Test-Bots:</strong> Bots, die Live testen, sind überall als „🤖 Test-Bot“ gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support.</li>
-            <li>🔁 <strong>Server-Fehler:</strong> Steht da „Live-Server hat gerade einen Fehler“, ist das nicht deine Schuld. Die Live-Liste versucht es automatisch erneut (oder „Erneut versuchen“ tippen), im Live geht es automatisch weiter bzw. über „Erneut verbinden“. Nichts wird doppelt gesendet oder abgebucht.</li>
+            <li>🔁 <strong>Server-Fehler:</strong> Steht da ein Live-Server-Fehler mit Nummer (z. B. 500/503), ist das nicht deine Schuld – die Nummer sagt ehrlich, was der Server meldet. Die Live-Liste versucht es automatisch erneut (oder „Erneut versuchen“ tippen), im Live geht es automatisch weiter bzw. über „Erneut verbinden“. Nichts wird doppelt gesendet oder abgebucht.</li>
             <li>🛟 <strong>Support &amp; Bug-Reports:</strong> Im Live über ⋯ → „Support / Fehler melden“ (oder im Profil) – Art „Live“ wählen, kurz beschreiben, was passiert ist. Keine Passwörter oder genaue Adresse schreiben.</li>
             <li>🚩⛔ <strong>Melden/Blockieren:</strong> In der Gäste-/Zuschauerliste bei jeder anderen Person – erst antippen, Folge lesen, nochmal tippen. Melden geht ans Team und blockiert niemanden; Blockieren gilt dauerhaft und trennt komplett.</li>
             <li>↩️ <strong>Zurück-Taste:</strong> Einmal drücken geht genau eins zurück – erst Fenster/Panel/Spielansicht zu, dann raus ins Lobby-Menü, erst ganz am Anfang geht die App zu.</li>
@@ -54,8 +52,6 @@
           </div>
           <button id="flipCameraBtn" class="preview-flip" type="button" aria-label="Kamera wechseln" title="Kamera wechseln">🔄</button>
         </div>
-        <div id="lobbyCameraFilterPicker" class="lobby-face-filters" aria-label="Kamera-Filter, nur Symbole"></div>
-        <div id="lobbyFaceFilterPicker" class="lobby-face-filters" aria-label="Gesichtsfilter, nur Symbole, folgt automatisch dem Gesicht"></div>
         <label class="title-field lobby-title"><input id="liveTitle" placeholder="Live-Titel" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"><small id="liveTitleCount" class="title-count" aria-hidden="true">0/80</small></label>
         <button id="startLiveBtn" class="primary lobby-start" type="button" aria-describedby="lobbyMessage">🔴 Live starten</button>
         <button id="rejoinLiveBtn" class="secondary" type="button" hidden>↩️ Zurück ins Live</button>
@@ -154,10 +150,6 @@
                 <button type="button" class="tool-item" role="menuitem" data-feature="interactive">🗳️<span>Aktion</span><small id="interactiveCount"></small></button>
                 <button id="chatBtn" type="button" class="tool-item" role="menuitem">💬<span>Chat</span></button>
                 <button id="heartBtn" type="button" class="tool-item" role="menuitem">💖<span>Herzen</span></button>
-                <div class="tools-sep" role="separator" aria-label="Kamera-Filter">📷</div>
-                <div id="cameraFilterPicker" class="face-filter-menu"></div>
-                <div class="tools-sep" role="separator" aria-label="Gesichtsfilter, besondere mit Premium">🎭 ⭐</div>
-                <div id="faceFilterPicker" class="face-filter-menu"></div>
                 <button type="button" class="tool-item" role="menuitem" data-feature="guests">👥<span>Gäste</span><small id="guestCount">0/20</small></button>
                 <button type="button" class="tool-item" role="menuitem" data-feature="ranking">🏆<span>Rangliste</span></button>
                 <div class="tools-sep" role="separator" aria-label="Layout" title="Layout">▦</div>
@@ -257,8 +249,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=107"></script>
-  <script src="./face-filters.js?v=107"></script>
-  <script src="./live.js?v=107"></script>
+  <script src="./games.js?v=108"></script>
+  <script src="./live.js?v=108"></script>
 </body>
 </html>

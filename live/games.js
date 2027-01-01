@@ -1,4 +1,7 @@
-/* Snapshot 92 (KI4, 4631-4640): Katalog gegen Engine
+/* Snapshot 112 (KI2, 6615): Katalog erneut geprueft - genau
+   8 Spiele, im Live nur Host+Gaeste (live.js sperrt Zuschauer
+   bei Start/Zug, Server entscheidet), keine Bots im Live.
+   Snapshot 92 (KI4, 4631-4640): Katalog gegen Engine
    (src/game-engine.js GAMES/ACTIVE_GAME_TYPES) geprueft:
    genau diese 8 Typen in dieser Reihenfolge, min/max/Titel
    identisch, kein 9. Spiel. Katalog + Eintraege eingefroren,

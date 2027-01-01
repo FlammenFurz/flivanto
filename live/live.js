@@ -47,8 +47,8 @@
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
-    mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
-    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', cameraFilter:'none', bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
+    mediaAutoRetryAt:0, hintTimer:null, giftArm:{name:'',at:0}, giftArmTimer:null,
+    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -90,66 +90,11 @@
     fullscreenBtn: $('#fullscreenBtn'), guestRequestBtn: $('#guestRequestBtn'), stageHint: $('#stageHint')
   };
 
-  /* Eigene Gesichtsfilter (face-filters.js): Erkennung/Zeichnen nur auf
-     diesem Gerät, keine Gesichtsdaten hochladen/speichern. Vorschau und
-     eigene Kachel zeigen das Overlay gespiegelt wie das lokale Bild;
-     Zuschauer bekommen den Filter über das Sende-Canvas (unten). */
-  const faceCtrl = window.FlivantoFaceFilters ? window.FlivantoFaceFilters.create({
-    video: () => state.screenStream ? els.preview
-      : ($('.video-tile.local .tile-video', els.grid) || els.preview),
-    surfaces: [
-      { parent: els.previewWrap, anchor: els.previewWrap, fit: 'contain', mirror: () => state.facingMode === 'user',
-        visible: () => els.previewWrap.classList.contains('has-video') },
-      { parent: els.stage, anchor: () => $('.video-tile.local', els.grid), fit: 'contain', mirror: () => state.facingMode === 'user',
-        visible: () => !state.screenStream && state.cameraOn && !!$('.video-tile.local.has-video', els.grid) }
-    ],
-    onChange: (id, f) => {
-      // Snapshot 68 (KI2, 2214): Im Live nur Symbole (Picker + Toast),
-      // kein Filter-Name als Text ueber dem Stream. In der Lobby darf
-      // der Name als Hilfe stehen, dort laeuft noch kein Live.
-      // Snapshot 69 (KI2, 2314): Filter nur Symbole – auch Lobby-Toast
-      // ohne Filter-Namen als Text.
-      toast(id === 'none' ? '🚫' : (f.icon || '🎭'));
-      syncFaceComposite();
-    },
-    onLocked: () => toast('⭐🔒') // 108 (6219) Filter nur Symbole, auch der Hinweis
-  }) : null;
-
-  /* 98 (5211-5220): 27 Kamera-Filter (face-filters.js), Stand
-     lokal gemerkt, ungueltiger Alt-Wert faellt ehrlich auf Ohne.
-     Effekt auf Vorschau + eigene Kachel (CSS) und ins
-     Sende-Canvas (ctx.filter), nie auf fremde Kacheln/Bildschirm. */
-  try{ state.cameraFilter = window.FlivantoFaceFilters?.cameraById(
-    localStorage.getItem('flivantoCameraFilter') || 'none')?.id || 'none'; }catch(e){}
-  function cameraFilterCss(){
-    return window.FlivantoFaceFilters?.cameraById(state.cameraFilter)?.css || 'none';
-  }
-  function cameraFilterActive(){ return state.cameraFilter !== 'none' && cameraFilterCss() !== 'none'; }
-  let cameraPickerRefresh = [];
-  function applyCameraFilterLocal(){
-    const css = cameraFilterCss();
-    if(els.preview) els.preview.style.filter = css === 'none' ? '' : css;
-    // Hintergrund-Vorschau behaelt ihren Blur, Effekt kommt dazu.
-    if(els.previewBg) els.previewBg.style.filter =
-      'blur(26px) saturate(1.25) brightness(.62)' + (css === 'none' ? '' : ' ' + css);
-    $$('.video-tile.local',els.grid).forEach(tile=>{
-      const v = tile.querySelector('.tile-video'), bg = tile.querySelector('.tile-bg');
-      const screen = !!state.screenStream;
-      if(v) v.style.filter = screen || css === 'none' ? '' : css;
-      if(bg) bg.style.filter = 'blur(26px) saturate(1.25) brightness(.62)'
-        + (screen || css === 'none' ? '' : ' ' + css);
-    });
-    cameraPickerRefresh.forEach(fn=>{ try{ fn(); }catch(e){} });
-  }
-  function setCameraFilter(id){
-    const f = window.FlivantoFaceFilters?.cameraById(id);
-    if(!f) return;
-    state.cameraFilter = f.id;
-    try{ localStorage.setItem('flivantoCameraFilter', f.id); }catch(e){}
-    toast(f.id === 'none' ? '🚫' : f.icon); // nur Symbol, kein Text im Live
-    applyCameraFilterLocal();
-    syncFaceComposite();
-  }
+  /* 112 (6611-6612): Live zeigt und sendet das rohe Kamerabild.
+     Keine Overlay-/Farb-Auswahl, kein Sende-Canvas, keine
+     Zusatz-Skripte. Alte gespeicherte Auswahl wird geloescht,
+     damit nichts Unsichtbares weiterwirkt. */
+  try{ localStorage.removeItem('flivantoCameraFilter'); }catch(e){}
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   // 104 (5812): Test-Bots gehen zum Testen live - sie muessen
   // ueberall als Bot erkennbar sein (Kachel/Liste/Chat/Spiel/
@@ -228,7 +173,18 @@
   /* 107 (6118): "Interner Fehler" nie roh zeigen, egal aus welcher
      Quelle (API, Medien, Alt-Code): zentral im Toast entschaerfen,
      nicht nur in api(). Server-Interna (SQL/Stack/Exception) auch. */
-  const SERVER_ERROR_TEXT = 'Der Live-Server hat gerade einen Fehler – nicht deine Schuld. Bitte gleich erneut tippen.';
+  const SERVER_ERROR_TEXT = 'Der Live-Server meldet einen Fehler – nicht deine Schuld. Bitte gleich erneut tippen.';
+  /* 112 (6619): Nicht pauschal - Status ehrlich nennen (500 =
+     Serverfehler, 502/503/504 = gerade nicht erreichbar/ueberlastet),
+     Roh-Interna (SQL/Stack) bleiben draussen, Retry steht dabei. */
+  function serverErrorText(status){
+    const n = Number(status);
+    if(n === 502 || n === 503 || n === 504)
+      return 'Der Live-Server ist gerade nicht erreichbar (' + n + ') – nicht deine Schuld. Wir versuchen es weiter, oder tippe erneut.';
+    if(Number.isFinite(n) && n >= 500)
+      return 'Der Live-Server meldet einen Fehler (' + n + ') – nicht deine Schuld. Bitte gleich erneut tippen.';
+    return SERVER_ERROR_TEXT;
+  }
   function safeErrorText(text){
     const t = String(text ?? '');
     return /interner fehler|internal[_ ]?(server )?error|sqlite|d1[_ ]?(error|exception)|stack ?trace|traceback|uncaught exception/i.test(t)
@@ -252,7 +208,7 @@
      (clearAnimQueue) verwirft alles Wartende der alten Sitzung
      und loest deren Promises ehrlich mit false. Dauerhafte
      Ambient-Loops (Ziel-Figuren-Tanz 6215, Pulsieren der
-     ziehbaren Figur, Filter-Bob) sind keine Einmal-Animation
+     ziehbaren Figur, Pulsieren) sind keine Einmal-Animation
      und laufen bewusst weiter - sie verdecken keinen Schritt.
      Reduced Motion: Schritte ohne Wartezeit, Reihenfolge bleibt. */
   function reducedMotion(){
@@ -337,30 +293,9 @@
     if(window.parent!==window)
       window.parent.postMessage({type:'flivanto:live-immersive',on:!!on},location.origin);
   }
-  /* Snapshot 49 (KI3): Live anschauen ODER selbst starten stoppt
-     YouTube. Die Shell (Elternfenster) haelt das YouTube-Video und
-     bekommt {type:'flivanto:yt-stop',reason:'live'}; hier laeuft kein YouTube.
-     Gemeldet wird frueh beim eigenen Start (vor Kamera/Mikro, damit
-     kein YouTube-Ton ins Live geraet), beim Betreten jedes Lives
-     (enterRoom: Beitreten/Rejoin/Hash-Link/Start-Erfolg) und bei
-     Bfcache-Rueckkehr in ein laufendes Live (pageshow). Nur an die
-     Shell, nie an sich selbst (direkt geoeffnete Live-Seite), und
-     mit 1,5-s-Dedupe, damit Start + enterRoom nicht doppelt senden.
-     Die Lobby allein (nur Liste ansehen) stoppt YouTube nicht. */
-  let ytStopAt = 0;
-  function stopYoutubeInShell(throttled = false){
-    if(window.parent === window) return;
-    // Snapshot 86 (4024): Poll meldet periodisch (gedrosselt), falls
-    // YouTube in der Shell waehrend des Lives wieder gestartet wurde
-    // und niemand tippt/bewegt. Explizite Tipps melden immer sofort.
-    if(throttled && Date.now() - ytStopAt < 5000) return;
-    ytStopAt = Date.now();
-    // Kein Dedupe-Fenster: Start-Tipp + enterRoom senden doppelt, das
-    // Stoppen ist idempotent. Ein Fenster koennte dagegen einen echten
-    // zweiten Start/Beitritt verschlucken, wenn YouTube in der Shell
-    // inzwischen wieder lief.
-    try{ window.parent.postMessage({type:'flivanto:yt-stop',reason:'live'},location.origin); }catch(e){}
-  }
+  /* 112 (6612): Kein Fremd-Video-Code im Live. Die Shell erfaehrt
+     ueber flivanto:live-immersive (setImmersive), dass ein Live
+     laeuft, und stoppt eigene Wiedergabe selbst. */
   function openSheet(sel){
     const el=$(sel); if(!el) return null;
     if(els.toolsMenu) els.toolsMenu.hidden = true;
@@ -616,7 +551,7 @@
       || /^(internal(_error)?|server_error)$/i.test(String(data?.code || ''))
       || safeErrorText(raw) !== raw;
     if(server) return {code:'server_error',serverError:true,
-      message:SERVER_ERROR_TEXT};
+      message:serverErrorText(status)};
     const clean = capText(raw.replace(/[\u0000-\u001f\u007f]+/g,' ').trim(),200);
     const code = typeof data?.code === 'string' && /^[a-z0-9_:-]{1,64}$/i.test(data.code)
       ? data.code : undefined;
@@ -693,14 +628,14 @@
     }
     return data;
   }
-  /* Snapshot 88 (KI2, 4213): Premium-Filter nur mit echtem Premium
+  /* Snapshot 88 (KI2, 4213): Premium-Extras nur mit echtem Premium
      (/me/subscriptions aktiv+Ablauf Zukunft) oder Admin-Modus
      (/me can_admin = DB-Admin-Rang + Modus an, serverseitig
      entschieden, kein Badge/keine Anzeige). 97 ehrlich benannt:
      can_admin ist nicht als "nur Haupt-Admin" zu lesen, das
      entscheidet allein die DB. Definitiv Nein nur wenn beide
      Quellen gueltig antworten, sonst unbekannt=nichts aendern.
-     Basis-Filter bleiben immer gratis. Wallet nie anfassen. */
+     Wallet nie anfassen. */
   function premiumExpiryOk(v){ // 96: auch Epoch (s/ms) + reines Datum
     if(v == null || v === '') return true;
     if(typeof v === 'number' || /^\d+$/.test(String(v).trim())){
@@ -730,8 +665,7 @@
       if(!unlocked && !(subsValid && meValid)) return state.premiumExtra;
       const was = state.premiumExtra;
       state.premiumExtra = unlocked;
-      faceCtrl?.setPremium?.(unlocked);
-      if(unlocked !== was) syncFaceComposite(); // 96 auch Ablauf: Premium-Filter raus aus Sende-Canvas
+      void was; // 112: Premium kennzeichnet nur noch Geschenke/Profil
       return unlocked;
     }finally{ state.premiumCheckBusy = false; }
   }
@@ -827,10 +761,6 @@
     $$('.video-tile.local video',els.grid).forEach(video=>{ video.srcObject = null; });
   }
   function stopTracks(kind = null){
-    // Sende-Canvas (Gesichtsfilter) sofort mit stoppen, sonst senden
-    // Peers ein eingefrorenes letztes Bild weiter, waehrend die Kamera
-    // neu startet oder schon aus ist. replaceVideoTrack baut es neu.
-    if(!kind || kind === 'video') stopFaceComposite();
     const stream = state.localStream;
     if(!stream) return;
     if(!kind || kind === 'video') detachLocalVideos();
@@ -1082,7 +1012,6 @@
       els.previewEmptyText.textContent = audioOnly ? 'Nur Mikrofon' : 'Kamera antippen';
     }
     if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
-    applyCameraFilterLocal();
   }
   function updateMediaInfo(){
     // Ehrlich nach echtem Track-Zustand: aus/gemutet heisst aus, keine
@@ -1116,108 +1045,25 @@
     els.cameraBtn.setAttribute('aria-label', !vTrack ? 'Kamera neu starten' : vTrack.muted ? 'Kamera liefert kein Bild, antippen zum Neustart' : state.cameraOn ? 'Kamera ausschalten' : 'Kamera einschalten');
     els.micBtn.title = els.micBtn.getAttribute('aria-label');
     els.cameraBtn.title = els.cameraBtn.getAttribute('aria-label');
-    syncFaceComposite(); // auch ohne Filter: Kamera aus = kein Bild an Peers
+    syncVideoSendTrack(); // 112 Kamera aus = kein Bild an Peers, an = roher Track
   }
-  /* Gesichtsfilter ins gesendete Bild einbauen: Canvas in voller
-     Track-Aufloesung, ganzes Bild, kein Zoom/Crop. Nur solange ein
-     Filter an ist und keine Bildschirmfreigabe laeuft; sonst geht der
-     rohe Kamera-Track raus wie bisher. */
-  const faceFx = { canvas: null, ctx: null, video: null, stream: null, track: null, raf: 0, source: null, lastDesired: undefined, syncChain: Promise.resolve() };
-  function stopFaceComposite(){
-    if(faceFx.raf && typeof cancelAnimationFrame==='function') cancelAnimationFrame(faceFx.raf); faceFx.raf = 0;
-    try{ faceFx.track?.stop(); }catch(e){}
-    if(faceFx.video){ faceFx.video.srcObject = null; faceFx.video.remove(); }
-    faceFx.canvas = faceFx.ctx = faceFx.video = faceFx.stream = faceFx.track = faceFx.source = null;
-    faceFx.lastDesired = undefined;
-  }
-  function faceCompositeTrack(){
-    const src = liveTrack('video');
-    if(!src || state.screenStream || !state.cameraOn) return null;
-    if((!faceCtrl || faceCtrl.getFilter() === 'none') && !cameraFilterActive()) return null;
-    if(faceFx.track && faceFx.source === src && faceFx.track.readyState === 'live') return faceFx.track;
-    stopFaceComposite();
-    const settings = src.getSettings?.() || {};
-    let w = settings.width || 720, h = settings.height || 1280;
-    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
-    const video = document.createElement('video');
-    video.muted = true; video.playsInline = true; video.autoplay = true;
-    video.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;left:0;top:0';
-    video.srcObject = new MediaStream([src]);
-    document.body.appendChild(video);
-    video.play?.().catch(()=>{});
-    if(typeof canvas.captureStream !== 'function'){
-      // Aeltere WebView ohne captureStream: Filter bleibt ehrlich nur
-      // lokal sichtbar statt mit Fehler abzubrechen.
-      if(!state.faceSendWarned){ state.faceSendWarned = true;
-        toast('🎭'); } // Snapshot 69: nur Symbol, kein Filter-Text im Live
-      video.srcObject = null; video.remove(); return null;
-    }
-    faceFx.canvas = canvas; faceFx.ctx = canvas.getContext('2d');
-    faceFx.video = video; faceFx.source = src;
-    faceFx.stream = canvas.captureStream(Math.min(30, settings.frameRate || 30));
-    faceFx.track = faceFx.stream.getVideoTracks()[0] || null;
-    if(!faceFx.ctx || !faceFx.track){
-      // Kein 2D-Kontext/kein Sende-Track: ehrlich nur lokal zeigen
-      // statt ein eingefrorenes Canvas-Bild an Zuschauer zu senden.
-      stopFaceComposite();
-      if(!state.faceSendWarned){ state.faceSendWarned = true;
-        toast('🎭'); } // Snapshot 69: nur Symbol, kein Filter-Text im Live
-      return null;
-    }
-    const compositeTrack = faceFx.track;
-    compositeTrack.onended = () => {
-      if(faceFx.track !== compositeTrack) return;
-      stopFaceComposite(); syncFaceComposite();
-    };
-    let lastDraw = 0;
-    const draw = now => {
-      if(faceFx.canvas !== canvas) return;
-      if(src.readyState !== 'live'){
-        // Kamera-Track ist weg: Canvas wuerde das letzte Bild
-        // eingefroren weitersenden. Stoppen und ehrlich neu syncen.
-        stopFaceComposite(); syncFaceComposite(); return;
-      }
-      faceFx.raf = requestAnimationFrame(draw);
-      if(now - lastDraw < 33 || video.readyState < 2) return;
-      lastDraw = now;
-      // Echte Bildgroesse statt Settings-Annahme: sonst wuerde das
-      // Sende-Canvas das Bild strecken (kein Crop, aber verzerrt).
-      if(video.videoWidth && (video.videoWidth !== w || video.videoHeight !== h)){
-        w = video.videoWidth; h = video.videoHeight;
-        canvas.width = w; canvas.height = h;
-      }
-      // 98: Kamera-Filter ins gesendete Bild; Gesichtsfilter
-      // danach ohne Farb-Filter zeichnen. ctx.filter fehlt in
-      // alter WebView -> Effekt dann ehrlich nur lokal (Vorschau).
-      const css = cameraFilterCss();
-      try{ faceFx.ctx.filter = css; }catch(e){}
-      faceFx.ctx.drawImage(video, 0, 0, w, h);
-      try{ faceFx.ctx.filter = 'none'; }catch(e){}
-      if(faceCtrl) faceCtrl.draw(faceFx.ctx, w, h);
-    };
-    faceFx.raf = requestAnimationFrame(draw);
-    return faceFx.track;
-  }
-  function syncFaceComposite(){
-    // Snapshot 83 (KI2, 3711-3720): Syncs der Reihe nach ausfuehren
-    // und den Wunsch erst bei Ausfuehrung bestimmen. Zwei parallele
-    // Syncs (Kamera aus/an, Filterwechsel) konnten sonst in falscher
-    // Reihenfolge auf den Sendern landen; lastDesired galt dann als
-    // gesetzt und der falsche Track blieb fuer immer drauf.
+  /* 112 (6611): Sende-Track ist immer roh: Bildschirm, sonst
+     Kamera, bei Kamera aus null (Avatar statt Schwarzbild).
+     Syncs laufen strikt nacheinander (Kette), Wunsch wird erst
+     bei Ausfuehrung bestimmt - kein Ueberholen auf den Sendern. */
+  const videoSend = { lastDesired: undefined, syncChain: Promise.resolve() };
+  function syncVideoSendTrack(){
     const run = async () => {
       const desired = state.screenStream
         ? (state.screenStream.getVideoTracks()[0] || null)
-        : !state.cameraOn ? null // aus = Avatar bei anderen, kein Schwarzbild
-        : (faceCompositeTrack() || liveTrack('video'));
-      if(desired === faceFx.lastDesired) return;
-      faceFx.lastDesired = desired;
+        : !state.cameraOn ? null
+        : liveTrack('video');
+      if(desired === videoSend.lastDesired) return;
+      videoSend.lastDesired = desired;
       await replaceVideoTrackRaw(desired);
-      if((!faceCtrl || faceCtrl.getFilter() === 'none') && !cameraFilterActive()
-         || state.screenStream || !state.cameraOn)
-        stopFaceComposite();
     };
-    faceFx.syncChain = faceFx.syncChain.then(run,run);
-    return faceFx.syncChain;
+    videoSend.syncChain = videoSend.syncChain.then(run,run);
+    return videoSend.syncChain;
   }
   async function replaceVideoTrack(track){
     // Snapshot 81 (KI2, 3511-3520): Laeuft die Bildschirmfreigabe,
@@ -1231,14 +1077,9 @@
     }
     if(track && track === liveTrack('video') && !state.screenStream && !state.cameraOn)
       track = null; // Kamera aus: nichts senden statt Schwarzbild
-    // Lokalen Kamera-Track bei aktivem Filter durch das Sende-Canvas ersetzen.
-    if(track && track === liveTrack('video') && !state.screenStream){
-      const composite = faceCompositeTrack();
-      if(composite) track = composite;
-    }
-    // Snapshot 84 (KI2, 3811-3820): Auch der direkte Weg (Flip/
-    // Neustart/Screen) laeuft ueber dieselbe Kette wie der
-    // Filter-Sync (Snapshot 83) - parallel konnten sich beide auf
+    // 112: Auch der direkte Weg (Flip/Neustart/Screen) laeuft
+    // ueber dieselbe Kette wie syncVideoSendTrack - parallel
+    // konnten sich beide auf
     // den Sendern in falscher Reihenfolge ueberholen und der
     // falsche Track blieb drauf. Wunsch bei Ausfuehrung pruefen:
     // Kamera inzwischen aus / Screen inzwischen an gewinnt.
@@ -1247,11 +1088,11 @@
       if(state.screenStream && desired !== state.screenStream.getVideoTracks()[0]) return;
       if(desired && desired === liveTrack('video') && !state.screenStream && !state.cameraOn)
         desired = null;
-      faceFx.lastDesired = desired;
+      videoSend.lastDesired = desired;
       await replaceVideoTrackRaw(desired);
     };
-    faceFx.syncChain = faceFx.syncChain.then(run,run);
-    return faceFx.syncChain;
+    videoSend.syncChain = videoSend.syncChain.then(run,run);
+    return videoSend.syncChain;
   }
   async function replaceVideoTrackRaw(track){
     if(track && !canSendMedia()) track = null; // Snapshot 83: s. replaceAudioTrack
@@ -1613,7 +1454,6 @@
 
   async function startLive(){
     backLeftRoomId = null;
-    stopYoutubeInShell(); // Jeder Start-Tipp: YouTube aus, auch bei busy/schon im Live
     if(state.busy) return;
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
     if(state.flipBusy){ toast('Einen Moment, die Kamera wechselt gerade. Dann erneut auf „Live starten“ tippen.'); return; } // Snapshot 82: Start nicht in den Kamerawechsel hinein
@@ -1670,7 +1510,6 @@
   }
   async function joinRoom(roomId){
     backLeftRoomId = null; // ausdruecklicher Tipp darf wieder beitreten
-    if(roomId) stopYoutubeInShell(); // Anschauen beginnt mit dem Tipp, auch bei busy/Rejoin
     if(state.busy || !roomId) return;
     if(sameRoomId(state.room?.id,roomId)){ toast('Du bist schon in diesem Live.'); return; }
     if(state.flipBusy){ toast('Einen Moment, die Kamera wechselt gerade. Dann erneut beitreten.'); return; } // Snapshot 82
@@ -1703,7 +1542,6 @@
     }
   }
   function enterRoom(room){
-    stopYoutubeInShell(); // Live betreten (ansehen/starten/rejoin): YouTube aus
     state.roomGen++; closeAllPeers();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
     state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false; cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90
@@ -1826,7 +1664,6 @@
     // beitreten, Host/Gast-Rolle stellt der Server wieder her.
     const recoverGen = state.roomGen; // Snapshot 85: Recover gilt nur fuer diese Sitzung
     if(state.rejoining || state.leaving || !sameRoomId(state.room?.id,roomId)) return false;
-    stopYoutubeInShell(); // Snapshot 69 (2315): Auto-Rejoin ins Live = YouTube aus
     // Snapshot 83 (KI2, 3711-3720): Token statt nur Flag - ein alter
     // Recover darf das rejoining eines neuen Raums nicht loeschen,
     // und enterRoom setzt es zurueck (sonst meldete pollRoom im
@@ -1925,7 +1762,6 @@
   async function heartbeat(){
     const roomId = state.room?.id;
     if(!roomId || state.leaving) return;
-    stopYoutubeInShell(true); // 91 auch wenn ein Poll haengt: im Live bleibt YouTube aus
     // Snapshot 83 (KI2, 3711-3720): Kein zweiter Heartbeat parallel
     // (Intervall 10 s, API-Timeout 15 s, plus Reconnect/online/
     // Sichtbarkeit): die aeltere Antwort konnte per updateRoom einen
@@ -1987,7 +1823,6 @@
     // Polls bleiben gueltig (IDs wachsen), nur updateRoom faellt weg.
     // Session-Guard: Rejoin ins selbe Live ist eine neue Sitzung.
     const gen = state.roomGen, seq = ++roomFetchSeq;
-    stopYoutubeInShell(true); // 4024: im Live bleibt YouTube aus, auch bei Netzfehler/ohne Tipp
     try{
       const q = new URLSearchParams({room_id:roomId,after_signal:state.afterSignal,after_message:state.afterMessage});
       const data = await api('/live/room?' + q);
@@ -2291,12 +2126,9 @@
       const video = tile.querySelector('.tile-video');
       const bg = tile.querySelector('.tile-bg');
       video.muted = !!person.is_me;
-      video.className = 'tile-video'; // Gesichtsfilter laeuft als Overlay/Sende-Canvas, keine CSS-Klasse
-      // 98: Kamera-Filter nur auf der eigenen Kachel, nie fremde.
-      const camCss = person.is_me && !state.screenStream ? cameraFilterCss() : 'none';
-      video.style.filter = camCss === 'none' ? '' : camCss;
-      if(bg) bg.style.filter = 'blur(26px) saturate(1.25) brightness(.62)'
-        + (camCss === 'none' ? '' : ' ' + camCss);
+      video.className = 'tile-video'; // 112 rohes Bild, keine Farb-Klasse
+      video.style.filter = '';
+      if(bg) bg.style.filter = 'blur(26px) saturate(1.25) brightness(.62)';
       const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(Number(person.user_id))?.stream;
       if(video.srcObject !== (stream || null)) video.srcObject = stream || null;
       const bgStream = list.length === 1 ? stream : null;
@@ -2593,13 +2425,7 @@
       }else if(!state.cameraOn){
         const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
         sender?.replaceTrack(null).catch(()=>{});
-      }else{
-        const composite = faceCompositeTrack();
-        if(composite){
-          const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
-          sender?.replaceTrack(composite).catch(()=>{});
-        }
-      }
+      } // 112 sonst bleibt der rohe Kamera-Track Sender
     }else{
       pc.addTransceiver('audio',{direction:'recvonly'});
       pc.addTransceiver('video',{direction:'recvonly'});
@@ -4620,7 +4446,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=107" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=108" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -6711,7 +6537,6 @@
     queueLike();
   }
   function goFeature(feature){
-    if(state.room) stopYoutubeInShell(); // Snapshot 69 (2315): Live ansehen = YouTube aus, auch per Tab/Sheet
     if(!state.room){
       const names = {games:'🎮 Spiele',gifts:'🎁 Geschenke',battle:'⚔️ Battle',guests:'🙋 Gäste',chat:'💬 Chat',hearts:'💖 Herzen',interactive:'🗳️ Aktion'};
       toast((names[feature] || 'Funktion') + ': Starte ein Live oder tritt einem Live bei – dort ist alles sichtbar.');
@@ -6735,7 +6560,6 @@
   function bind(){
     /* Snapshot 64 (KI5, 1841-1850): Live kurz erklaeren am Anfang der
        Lobby (selbst starten, zuschauen, Gast bis 20, Geschenke nur im
-       Live, YouTube stoppt bei Live). Ausblendbar, Wahl gemerkt, damit
        die Lobby danach einfach bleibt; jederzeit wieder oeffnen.
        Geschenke-Zahl kommt aus dem echten Katalog (71), nicht getippt. */
     const explainer = $('#liveExplainer'), explainerShow = $('#liveExplainerShowBtn');
@@ -6817,26 +6641,6 @@
       if(e.target !== els.previewWrap) return;
       if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); previewTap(e); }
     });
-    if(faceCtrl){
-      faceCtrl.buildPicker($('#faceFilterPicker'));
-      // Filter schon vor dem Live waehlen/abschalten (nur Symbole,
-      // Tracking automatisch) statt erst im Live-Menue.
-      faceCtrl.buildPicker($('#lobbyFaceFilterPicker'));
-      // Tippen im Filter-Bereich darf das Mehr-Menue nicht schliessen.
-      $('#faceFilterPicker')?.addEventListener('click', e => e.stopPropagation());
-    }
-    // 98: 27 Kamera-Filter, nur Symbole, Lobby + Werkzeug-Menue
-    // teilen denselben Stand.
-    if(window.FlivantoFaceFilters?.mountCameraPicker){
-      cameraPickerRefresh = [
-        window.FlivantoFaceFilters.mountCameraPicker(
-          $('#cameraFilterPicker'), ()=>state.cameraFilter, setCameraFilter),
-        window.FlivantoFaceFilters.mountCameraPicker(
-          $('#lobbyCameraFilterPicker'), ()=>state.cameraFilter, setCameraFilter)
-      ].filter(fn=>typeof fn === 'function');
-      $('#cameraFilterPicker')?.addEventListener('click', e => e.stopPropagation());
-    }
-    applyCameraFilterLocal();
     $('#leaveBtn').onclick = () => leaveRoom(false);
     els.endBtn.onclick = () => leaveRoom(true);
     const viewerHint = () => { if(state.room && !isPublisher() && !state.guestRequested) toast('Nur für dich sichtbar. Tippe auf ⋯ → „Gast werden“, damit dich alle sehen.'); };
@@ -7045,9 +6849,8 @@
     $$('[data-emoji]',emojiPicker).forEach(b=>b.onclick=()=>insertEmoji(b.dataset.emoji));
     function setTools(open){
       els.toolsMenu.hidden = !open;
-      if(open) faceCtrl?.scrollActiveIntoView?.(); // 2715 aktives Symbol sichtbar
       els.toolsBtn.setAttribute('aria-expanded',String(open));
-      syncBackStack(); // 71: Werkzeug-/Filter-Menue = eigene Ebene
+      syncBackStack(); // 71: Werkzeug-Menue = eigene Ebene
     }
     els.toolsBtn.onclick = e => { e.stopPropagation(); setTools(els.toolsMenu.hidden); };
     els.toolsMenu.addEventListener('click',() => setTools(false));
@@ -7066,24 +6869,6 @@
         syncBackStack();
       }
     });
-    // Snapshot 70 (KI2, 2415): Jeder Tipp im laufenden Live ist
-    // „Live schauen“ – YouTube in der Shell stoppt, auch wenn es
-    // dort zwischendurch wieder gestartet wurde. In der Lobby
-    // (kein Raum) stoppt nichts.
-    document.addEventListener('pointerdown',()=>{
-      if(state.room) stopYoutubeInShell();
-    },true);
-    // 2820: Auch Tastatur/Mausrad im laufenden Live ist Zuschauen
-    // (kein pointerdown/Fokuswechsel) – YouTube stoppt, Lobby nicht.
-    document.addEventListener('keydown',()=>{ if(state.room) stopYoutubeInShell(); },true);
-    document.addEventListener('wheel',()=>{ if(state.room) stopYoutubeInShell(); },{capture:true,passive:true});
-    // 2917: Auch Maus-/Touch-Bewegung im laufenden Live ist Zuschauen
-    // (gedrosselt, kein postMessage-Spam), Lobby stoppt weiterhin nichts.
-    let ytMoveAt = 0;
-    const ytMove = () => { const now = Date.now();
-      if(state.room && now - ytMoveAt > 2000){ ytMoveAt = now; stopYoutubeInShell(); } };
-    document.addEventListener('mousemove',ytMove,{capture:true,passive:true});
-    document.addEventListener('touchmove',ytMove,{capture:true,passive:true});
     document.addEventListener('keydown',e => {
       if(e.key !== 'Escape') return;
       // Snapshot 78 (KI2, 3211-3220): Offener Geschenk-Dialog geht
@@ -7469,7 +7254,7 @@
            Eintrag (#live/<id>) – das darf nicht sofort neu beitreten.
            Ausdrueckliches Antippen (joinRoom/startLive) loescht die Sperre. */
         if(!state.room && sameRoomId(backLeftRoomId,id)) return;
-        if(!sameRoomId(state.room?.id,id)) joinRoom(id); else stopYoutubeInShell(); // Snapshot 69 (2315): Hash zurueck ins laufende Live
+        if(!sameRoomId(state.room?.id,id)) joinRoom(id); // 112 Hash zurueck ins laufende Live: nichts neu starten
         return;
       }
       const t = $$('.tab').find(x=>x.dataset.view===h); if(t) t.click();
@@ -7477,9 +7262,7 @@
     addEventListener('hashchange',applyHash);
   $$('.tab').forEach(tab=>tab.onclick=()=>{
       // Snapshot 70 (KI2, 2415): Auch #live/#videochat-Hash oder
-      // Tab zurueck ins laufende Live stoppt YouTube (vorher nur
       // Spiele/Battle/Geschenke ueber goFeature).
-      if(state.room) stopYoutubeInShell();
       // Snapshot 50 (KI2): Geschenke/Spiele/Battle nur im Live. In der
       // Lobby ehrlich auf dem Live-Tab bleiben statt einen Bereich als
       // aktiv zu zeigen, der gar nicht offen ist (goFeature meldet es).
@@ -7512,7 +7295,6 @@
     });
     window.addEventListener('pageshow',e=>{
       if(e.persisted && state.room){
-        stopYoutubeInShell(); // zurueck ins laufende Live: YouTube aus
         setImmersive(true); startPolling();
         const roomId = state.room.id;
         recoverRoom(roomId).then(ok=>{
@@ -7520,7 +7302,6 @@
         });
       }
     });
-    window.addEventListener('online',()=>{ refreshPremiumExtras(); if(state.room){ stopYoutubeInShell(); setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); }); // Snapshot 68: zurueck im Live = YouTube aus
     /* 98: Tabwechsel/Hintergrund = Kamera/Mikro/Bildschirm und
        Sprachaufnahme sicher AUS (kein Leak), Stumm-Stand gemerkt.
        Poll pausiert versteckt (schedulePoll), Heartbeat haelt nur
@@ -7545,7 +7326,7 @@
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){ onBackground(); return; }
       refreshPremiumExtras(); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
-      if(state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); }
+      if(state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); }
       else { state.bgMediaToggles = null;
         if(state.roomsRetryPending){ state.roomsRetryPending = false; loadRooms(); } } // 105 verpasster Auto-Retry erst sichtbar
     });
@@ -7557,14 +7338,16 @@
       state.lastPollErrorCode = 'network'; // 105
       if(state.room) showReconnect(true,'Keine Verbindung. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
     });
-    // 2718: Fokus zurueck ins laufende Live (Shell-Overlay/App-Wechsel
-    // ohne visibilitychange) stoppt YouTube ebenfalls. Lobby: nichts.
-    window.addEventListener('focus',()=>{ if(state.room) stopYoutubeInShell(); });
+    // 112 (6619): Online zurueck = ehrlich neu pruefen statt
+    // weiter "nicht verbunden" zu zeigen (Retry ohne Doppel-Senden).
+    window.addEventListener('online',()=>{ refreshPremiumExtras();
+      if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); }
+      else loadRooms(); });
     applyHash();
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
+  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
