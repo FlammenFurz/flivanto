@@ -48,7 +48,7 @@
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
     mediaAutoRetryAt:0, hintTimer:null, giftArm:{name:'',at:0}, giftArmTimer:null,
-    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
+    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -62,7 +62,7 @@
     if(savedView === '2d' || savedView === '3d'){ state.boardView.mode = savedView; state.boardView.tilt = savedView === '3d'; }
   }catch(e){}
   const els = {
-    lobby: $('#lobbyView'), roomView: $('#roomView'), roomList: $('#roomList'), roomCount: $('#roomCount'),
+    lobby: $('#lobbyView'), roomView: $('#roomView'), roomList: $('#roomList'), roomCount: $('#roomCount'), roomsAutoStatus: $('#roomsAutoStatus'),
     lobbyMessage: $('#lobbyMessage'), title: $('#liveTitle'), preview: $('#localPreview'), previewBg: $('#localPreviewBg'), previewWrap: $('#previewWrap'), previewEmpty: $('#previewEmpty'), previewEmptyTitle: $('#previewEmptyTitle'), previewEmptyText: $('#previewEmptyText'),
     mediaInfo: $('#mediaInfo'), connectionDot: $('#connectionDot'), connectionText: $('#connectionText'),
     roomTitle: $('#roomTitle'), roomMeta: $('#roomMeta'), roleBadge: $('#roleBadge'), likeCount: $('#likeCount'),
@@ -1206,39 +1206,136 @@
     attachPreview(); updateMediaInfo(); applyMediaState();
   }
 
-  // 105: Lobby-Retry ehrlich - Auto-Versuch mit Abstand (4/8/16 s,
-  // max. 3, nie im Hintergrund/in einen Start hinein, Firewall-
-  // Pause und Anmeldung werden nicht auto-wiederholt) plus
-  // sichtbarer "Erneut versuchen"-Knopf. Erfolg/Manuell setzt zurueck.
+  /* 113 (6711-6720): Auto-Live-Status in der Uebersicht.
+     Die Liste laeuft von selbst: alle 5 s frisch (Counts quasi
+     live), ohne "Aktualisieren"-Knopf und ohne Filter. Pause bei
+     verstecktem Tab, im Live und waehrend Start/Beitritt; bei
+     Rueckkehr (sichtbar/online/Fokus) sofort frisch statt erst
+     nach dem naechsten Takt. Fehler ehrlich: letzte echte Liste
+     bleibt als veraltet gekennzeichnet stehen, neuer Versuch
+     automatisch mit Abstand (10/20/30 s), 429-Pause und
+     Anmeldung (30 s) werden respektiert statt dagegen zu feuern.
+     Gerendert wird als Diff: Karten bleiben als DOM-Knoten
+     stehen, nur geaenderte Texte/Zahlen werden ersetzt - kein
+     Flackern, kein Scroll-/Fokus-Verlust bei jedem Takt. */
+  const ROOMS_AUTO_MS = 5000;
+  function nextRoomsAutoDelay(fails){
+    const n = Math.max(0, Math.floor(Number(fails) || 0));
+    return n === 0 ? ROOMS_AUTO_MS
+      : Math.min(30000, ROOMS_AUTO_MS * 2 ** Math.min(n, 3)); // 10/20/30 s
+  }
+  function lobbyAutoActive(){
+    return !document.hidden && !state.room
+      && !!els.lobby && !els.lobby.hidden;
+  }
+  function stopRoomsAuto(){
+    clearTimeout(state.roomsAutoTimer); state.roomsAutoTimer = null;
+  }
+  function scheduleRoomsAuto(delay = ROOMS_AUTO_MS){
+    stopRoomsAuto();
+    if(!lobbyAutoActive()) return; // versteckt/im Live: Pause, Rueckkehr laedt sofort
+    state.roomsAutoTimer = setTimeout(()=>{
+      state.roomsAutoTimer = null;
+      if(!lobbyAutoActive()) return;
+      // Start/Beitritt/Laden laeuft: kurz vertagen statt in den
+      // Vorgang hinein zu laden oder Anfragen zu stapeln.
+      if(state.busy || state.roomsLoading){ scheduleRoomsAuto(1000); return; }
+      loadRooms(false, {auto:true});
+    }, Math.max(250, Number(delay) || ROOMS_AUTO_MS));
+  }
+  function setRoomsAutoStatus(mode){
+    const el = els.roomsAutoStatus; if(!el) return;
+    const label = mode === 'stale' ? '● Veraltet'
+      : mode === 'error' ? '● Fehler'
+      : mode === 'paused' ? '● Pause' : '● Auto';
+    if(el.textContent !== label) el.textContent = label;
+    el.classList.toggle('is-stale', mode === 'stale' || mode === 'paused');
+    el.classList.toggle('is-error', mode === 'error');
+    const stand = state.roomsUpdatedAt
+      ? ' Letzter Stand: ' + new Date(state.roomsUpdatedAt)
+          .toLocaleTimeString('de-DE') + '.' : '';
+    el.title = (mode === 'error'
+      ? 'Die Live-Liste konnte nicht geladen werden. Neuer Versuch läuft automatisch.'
+      : mode === 'stale'
+      ? 'Die gezeigte Live-Liste kann veraltet sein. Neuer Versuch läuft automatisch.'
+      : 'Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.')
+      + stand;
+  }
   function clearRoomsRetry(){
     clearTimeout(state.roomsRetryTimer); state.roomsRetryTimer = null;
     state.roomsRetryCount = 0; state.roomsRetryPending = false;
     if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = true;
   }
-  async function loadRooms(manual = false){
-    if(manual === true) clearRoomsRetry();
+  async function loadRooms(manual = false, opts = {}){
+    const auto = !!(opts && opts.auto);
+    if(manual === true){ clearRoomsRetry(); state.roomsNextDelay = ROOMS_AUTO_MS; }
+    if(auto && !lobbyAutoActive()){ stopRoomsAuto(); return; } // nie im Hintergrund/in ein Live hinein
+    if(auto && typeof navigator !== 'undefined' && navigator.onLine === false){
+      // Offline ehrlich als veraltet zeigen, aber keine Anfrage
+      // ins Leere feuern; "online" laedt sofort neu.
+      state.roomsStale = state.roomsLoadedOnce;
+      setRoomsAutoStatus(state.roomsLoadedOnce ? 'stale' : 'error');
+      if(!state.busy){
+        els.lobbyMessage.textContent = 'Keine Verbindung zum Server.'
+          + (state.rooms.length
+            ? ' Die zuletzt geladene Live-Liste bleibt sichtbar, kann aber veraltet sein.'
+            : '')
+          + ' Sobald du wieder online bist, aktualisiert sie sich automatisch.';
+        state.roomsErrorShown = true;
+      }
+      renderRooms();
+      scheduleRoomsAuto(ROOMS_AUTO_MS);
+      return;
+    }
+    if(rateLimitWaitMs() > 0){ // 98: keine Anfrage in die Firewall-Pause
+      state.roomsNextDelay = rateLimitWaitMs() + 500;
+      if(!state.room){
+        setConnection(false,'Kurze Pause');
+        setRoomsAutoStatus(state.roomsLoadedOnce ? 'stale' : 'error');
+        if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = true; // Pause abwarten, kein Retry in die Firewall
+        if(!state.busy){
+          els.lobbyMessage.textContent = 'Zu viele Anfragen gerade. Die Liste versucht es in '
+            + Math.max(1, Math.ceil(rateLimitWaitMs() / 1000))
+            + ' s automatisch erneut – du musst nichts tippen.';
+          state.roomsErrorShown = true;
+        }
+        renderRooms();
+        scheduleRoomsAuto(state.roomsNextDelay);
+      }
+      return;
+    }
     // Snapshot 85 (KI2, 3912): Laeuft schon ein Laden, nicht verwerfen -
     // Verlassen/Start-Fehler waehrenddessen brauchen danach eine frische
     // Liste/Rejoin, sonst blieb der alte Stand (falscher Rejoin-Knopf).
-    if(rateLimitWaitMs() > 0){ // 98: keine Anfrage in die Firewall-Pause
-      if(!state.room){ setConnection(false,'Kurze Pause');
-        if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = true; // 105 Pause abwarten, kein Retry in die Firewall
-        els.lobbyMessage.textContent = rateLimitError().message; }
-      return;
-    }
-    if(state.roomsLoading){ state.roomsReload = true; return; } state.roomsLoading = true;
-    const refreshBtn = $('#refreshRoomsBtn');
-    if(refreshBtn){ refreshBtn.disabled = true; refreshBtn.textContent = 'Lädt …'; }
-    if(!state.room && !state.busy) setConnection(null,'Lädt …'); // Snapshot 83: Liste ueberschreibt weder Raum-Status noch laufenden Start/Beitritt
+    if(state.roomsLoading){ state.roomsReload = true; return; }
+    state.roomsLoading = true;
+    state.roomsNextDelay = ROOMS_AUTO_MS;
+    // Auto-Takt darf den Status nicht alle 5 s auf "Laedt" kippen
+    // (Flackern); nur der erste/manuelle Ladevorgang zeigt es.
+    if(!auto && !state.room && !state.busy) setConnection(null,'Lädt …'); // Snapshot 83: Liste ueberschreibt weder Raum-Status noch laufenden Start/Beitritt
     try{
       const data = await api('/live');
       // 93: Ohne echte Liste kein "Verbunden"/"niemand live" raten -
       // alte Liste bleibt, Fehler wird ehrlich gezeigt.
       if(!Array.isArray(data.live) || data.live.some(r=>!r || r.id == null || String(r.id) === '')
          || (data.current_live != null && (typeof data.current_live !== 'object' || data.current_live.id == null)))
-        throw Object.assign(new Error('Live-Liste nicht bestätigt. Bitte erneut tippen.'),{code:'unconfirmed'});
-      rememberIce(data); state.rooms = data.live;
-      clearRoomsRetry(); // 105 Liste da: kein Auto-Retry/Knopf mehr
+        throw Object.assign(new Error('Live-Liste nicht bestätigt.'),{code:'unconfirmed'});
+      rememberIce(data);
+      // 113: Doppelte Server-Zeilen desselben Lives zaehlen/zeigen
+      // nur einmal, sonst stimmte die Zahl oben nicht zur Liste.
+      const seenIds = new Set();
+      state.rooms = data.live.filter(r=>{
+        const id = String(r.id);
+        if(seenIds.has(id)) return false;
+        seenIds.add(id); return true;
+      });
+      state.roomsUpdatedAt = Date.now();
+      state.roomsLoadedOnce = true; state.roomsStale = false;
+      state.roomsAuthBlocked = false;
+      const wasRoomsError = state.roomsErrorShown;
+      state.roomsErrorShown = false;
+      clearRoomsRetry(); // Liste da: kein Fehlerstand/Knopf mehr
+      setRoomsAutoStatus('auto');
       // Rennen: Hash-Link/Beitritt kann inzwischen im Raum sein –
       // dann Lobby-Status/Rejoin nicht ueber den Raum schreiben.
       // Snapshot 82 (KI2, 3611-3620): Liste darf waehrend Start/
@@ -1253,76 +1350,204 @@
         if(show) els.rejoinBtn.textContent = state.currentLive.host_id && (Array.isArray(state.currentLive.participants) ? state.currentLive.participants : []).some(x=>x?.is_me && x.role==='host') // 102
           ? '↩️ Zurück in mein Live' : '↩️ Zurück ins Live';
       }
-      if(state.currentLive && !state.room && !state.busy) els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.'; // Snapshot 82: s. oben
+      if(!state.room && !state.busy){
+        if(state.currentLive)
+          els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.';
+        else if(wasRoomsError) els.lobbyMessage.textContent = ''; // fremde Hinweise (Start-Fehler) nicht wegwischen
+      }
     }catch(e){
       const authError = e.status === 401 || e.status === 403;
       if(authError){
-        state.rooms = []; state.currentLive = null;
+        state.rooms = []; state.currentLive = null; state.roomsAuthBlocked = true;
         if(els.rejoinBtn) els.rejoinBtn.hidden = true;
+        state.roomsNextDelay = 30000; // nicht alle 5 s gegen die Anmeldung feuern
+      }else if(e.status === 429){
+        state.roomsNextDelay = Math.max(1000, rateLimitWaitMs() + 500);
+      }else{
+        state.roomsRetryCount++;
+        state.roomsNextDelay = nextRoomsAutoDelay(state.roomsRetryCount);
       }
-      // Netzfehler: letzte echte Liste/Rejoin behalten statt ehrlich
-      // bekannte Lives als "niemand live" zu loeschen; Stand ist alt.
+      // Netz-/Serverfehler: letzte echte Liste/Rejoin behalten statt
+      // ehrlich bekannte Lives als "niemand live" zu loeschen; der
+      // Stand ist alt und wird als veraltet gekennzeichnet.
+      state.roomsStale = state.roomsLoadedOnce && !authError;
+      if(!state.room && !state.busy) state.roomsErrorShown = true;
       renderRooms();
       if(!state.room && !state.busy){ // Snapshot 82: Fehler der Liste ueberschreibt keinen laufenden Start/Beitritt
         setConnection(false, e.code === 'server_error' ? 'Server-Fehler' : 'Nicht verbunden'); // 105 ehrlich statt "deine Verbindung"
+        setRoomsAutoStatus(authError || !state.roomsLoadedOnce ? 'error' : 'stale');
         const retryable = isUnsure(e) && !authError && e.status !== 429;
-        let retryNote = '';
-        if(retryable && state.roomsRetryCount < 3){
-          state.roomsRetryCount++;
-          const delay = [4000,8000,16000][state.roomsRetryCount - 1];
-          retryNote = ' Automatischer neuer Versuch in ' + (delay / 1000)
-            + ' s – oder tippe auf „Erneut versuchen“.';
-          clearTimeout(state.roomsRetryTimer);
-          state.roomsRetryTimer = setTimeout(()=>{
-            state.roomsRetryTimer = null;
-            if(state.room || state.busy) return; // Start/Beitritt laeuft: dessen Ergebnis entscheidet
-            if(document.hidden){ state.roomsRetryPending = true; return; } // nie im Hintergrund feuern
-            loadRooms();
-          }, delay);
-        }else if(retryable){
-          retryNote = ' Tippe auf „Erneut versuchen“, wenn du es nochmal probieren willst.';
-        }
         if(els.lobbyRetryBtn) els.lobbyRetryBtn.hidden = !retryable;
+        const sec = Math.max(1, Math.round(state.roomsNextDelay / 1000));
         els.lobbyMessage.textContent = authError
           ? 'Bitte zuerst registrieren oder anmelden. Live ist ab 18.'
+          : e.status === 429
+          ? 'Zu viele Anfragen gerade.'
+            + (state.rooms.length
+              ? ' Die zuletzt geladene Live-Liste bleibt sichtbar, kann aber veraltet sein.'
+              : '')
+            + ' Automatischer neuer Versuch in ' + sec + ' s – du musst nichts tippen.'
           : e.message + (state.rooms.length
               ? ' Die zuletzt geladene Live-Liste bleibt sichtbar, kann aber veraltet sein.'
-              : '') + retryNote;
+              : '')
+            + ' Automatischer neuer Versuch in ' + sec + ' s'
+            + (retryable ? ' – oder tippe auf „Erneut versuchen“.' : '.');
+        state.roomsErrorShown = true;
       }
     }finally{
       state.roomsLoading = false;
-      if(refreshBtn){ refreshBtn.disabled = false; refreshBtn.textContent = 'Aktualisieren'; }
-      if(state.roomsReload){ state.roomsReload = false; loadRooms(); } // Snapshot 85: s. oben
+      if(state.roomsReload){
+        state.roomsReload = false;
+        // Nachladen nur sichtbar; versteckt merkt es sich der
+        // Sichtbar-Wechsel, statt im Hintergrund zu feuern.
+        if(document.hidden) state.roomsRetryPending = true;
+        else loadRooms();
+      }else{
+        scheduleRoomsAuto(state.roomsNextDelay); // 113 Takt laeuft von selbst weiter
+      }
     }
+  }
+  /* 113: Diff-Render der Uebersicht. Karten werden per Live-ID
+     wiederverwendet; unveraenderter Stand ruehrt das DOM gar
+     nicht an (kein Flackern, Scroll/Fokus bleiben), geaenderte
+     Zuschauer-/Video-Zahlen werden an Ort und Stelle ersetzt,
+     neue Lives kommen dazu, beendete verschwinden. */
+  const roomCardById = new Map();
+  let roomsEmptyEl = null;
+  function roomCardData(room){
+    // Fehlt die Teilnehmerliste, ist die Zahl unbekannt – dann
+    // ehrlich weglassen statt eine erfundene 0 anzuzeigen.
+    const hasParts = Array.isArray(room.participants);
+    const viewersTxt = hasParts || (room.viewer_count != null && Number.isFinite(Number(room.viewer_count)))
+      ? ' · ' + viewerCountOf(room) + ' Zuschauer' : '';
+    const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Videochat' : '';
+    const hostPerson = {display_name: room.host_display_name, username: room.host_username,
+      is_test_bot: room.host_is_test_bot,
+      avatar_url: room.host_avatar_url
+        || (Array.isArray(room.participants) ? room.participants : []).find(x=>x?.role === 'host')?.avatar_url}; // 102 Nicht-Array crasht Lobby nicht
+    return {
+      title: capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80),
+      meta: nameOf(hostPerson) + viewersTxt + videoTxt,
+      avatarUrl: avatarUrlOf(hostPerson), initial: initial(hostPerson)
+    };
+  }
+  function fillRoomAvatar(wrap, data){
+    wrap.textContent = '';
+    if(!data.avatarUrl){ wrap.textContent = data.initial; return; }
+    const img = document.createElement('img');
+    img.src = data.avatarUrl; img.alt = ''; img.loading = 'lazy';
+    img.setAttribute('data-avatar-img','');
+    img.dataset.initial = data.initial; // kaputtes Bild -> Initialen (globaler Handler)
+    wrap.appendChild(img);
+  }
+  function createRoomCard(room, data){
+    const el = document.createElement('article');
+    el.className = 'room-card';
+    el.dataset.roomId = String(room.id);
+    const avatar = document.createElement('div');
+    avatar.className = 'player-avatar room-avatar';
+    avatar.setAttribute('aria-hidden','true');
+    fillRoomAvatar(avatar, data);
+    const text = document.createElement('div');
+    const h3 = document.createElement('h3');
+    const p = document.createElement('p');
+    text.append(h3, p);
+    const btn = document.createElement('button');
+    btn.className = 'primary compact'; btn.type = 'button';
+    btn.dataset.join = String(room.id);
+    btn.textContent = 'Beitreten';
+    const joinId = room.id;
+    btn.onclick = ()=>joinRoom(joinId);
+    el.append(avatar, text, btn);
+    return {el, avatar, h3, p, btn, sig:'', avatarKey:''};
   }
   function renderRooms(){
     // Snapshot 81 (KI2, 3511-3520): Liste, die waehrend Start/
-    // Beitritt neu geladen wird (Aktualisieren/online), darf keine
-    // aktiven Beitreten-/Rejoin-Knoepfe bauen - der Tipp liefe stumm
-    // in den busy-Guard. Freigabe im finally von startLive/joinRoom.
+    // Beitritt neu geladen wird, darf keine aktiven Beitreten-/
+    // Rejoin-Knoepfe zeigen - der Tipp liefe stumm in den
+    // busy-Guard. Freigabe im finally von startLive/joinRoom.
     if(els.rejoinBtn) setBusy(els.rejoinBtn,state.busy);
-    els.roomCount.textContent = String(state.rooms.length);
-    if(!state.rooms.length){ els.roomList.innerHTML = '<p class="empty">Gerade ist niemand live. Starte das erste Live.</p>'; return; }
-    els.roomList.innerHTML = state.rooms.slice(0,100).map(room => { // 102 Anzeige deckeln, Rest steht in der Zahl oben
-      // Fehlt die Teilnehmerliste, ist die Zahl unbekannt – dann
-      // ehrlich weglassen statt eine erfundene 0 anzuzeigen.
-      const hasParts = Array.isArray(room.participants);
-      const viewersTxt = hasParts || (room.viewer_count != null && Number.isFinite(Number(room.viewer_count)))
-        ? ' · ' + viewerCountOf(room) + ' Zuschauer' : '';
-      const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Videochat' : '';
-      const hostPerson = {display_name: room.host_display_name, username: room.host_username,
-        is_test_bot: room.host_is_test_bot,
-        avatar_url: room.host_avatar_url
-          || (Array.isArray(room.participants) ? room.participants : []).find(x=>x?.role === 'host')?.avatar_url}; // 102 Nicht-Array crasht Lobby nicht
-      return `
-      <article class="room-card">
-        ${avatarHtml(hostPerson,'player-avatar room-avatar')}
-        <div><h3>${esc(capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80))}</h3>
-        <p>${esc(nameOf(hostPerson))}${viewersTxt}${videoTxt}</p></div>
-        <button class="primary compact" type="button" data-join="${esc(room.id)}"${state.busy ? ' disabled aria-busy="true"' : ''}>Beitreten</button>
-      </article>`;
-    }).join('');
-    $$('[data-join]',els.roomList).forEach(b=>b.onclick=()=>joinRoom(b.dataset.join));
+    const countTxt = String(state.rooms.length);
+    if(els.roomCount.textContent !== countTxt) els.roomCount.textContent = countTxt;
+    const list = els.roomList;
+    const shown = state.rooms.slice(0,100); // 102 Anzeige deckeln, Rest steht in der Zahl oben
+    const wantedIds = new Set(shown.map(r=>String(r.id)));
+    const activeJoinId = document.activeElement?.dataset?.join;
+    const focusWillDrop = activeJoinId != null && !wantedIds.has(String(activeJoinId))
+      && list.contains(document.activeElement);
+    if(!shown.length){
+      roomCardById.clear();
+      if(!roomsEmptyEl){
+        roomsEmptyEl = document.createElement('p');
+        roomsEmptyEl.className = 'empty';
+      }
+      // Ehrlich: ohne je geladene Liste ist "niemand live" geraten.
+      const emptyTxt = state.roomsAuthBlocked
+        ? 'Melde dich an, dann erscheinen hier die echten Lives.'
+        : state.roomsLoadedOnce && !state.roomsStale && !state.roomsErrorShown
+        ? 'Gerade ist niemand live. Starte das erste Live.'
+        : state.roomsLoadedOnce || state.roomsErrorShown
+        ? 'Gerade ist kein Live bestätigt. Die Liste versucht es automatisch erneut.'
+        : 'Lives werden geladen …';
+      if(roomsEmptyEl.textContent !== emptyTxt) roomsEmptyEl.textContent = emptyTxt;
+      if(list.children.length !== 1 || list.firstElementChild !== roomsEmptyEl)
+        list.replaceChildren(roomsEmptyEl);
+      if(focusWillDrop) $('#roomsHeading')?.focus({preventScroll:true});
+      state.roomsRenderedOnce = true;
+      return;
+    }
+    if(roomsEmptyEl && roomsEmptyEl.parentElement === list) roomsEmptyEl.remove();
+    const wanted = wantedIds;
+    // Fokus retten, falls genau das fokussierte Live endet: auf
+    // den naechsten Beitreten-Knopf bzw. die Ueberschrift, nie
+    // kommentarlos an den Seitenanfang.
+    const focusLost = focusWillDrop;
+    for(const [id, card] of [...roomCardById]){
+      if(!wanted.has(id)){ card.el.remove(); roomCardById.delete(id); }
+    }
+    shown.forEach((room, i)=>{
+      const id = String(room.id);
+      const data = roomCardData(room);
+      let card = roomCardById.get(id);
+      const isNew = !card;
+      if(isNew){
+        card = createRoomCard(room, data);
+        card.avatarKey = data.avatarUrl + '|' + data.initial;
+        roomCardById.set(id, card);
+        // Nur echt neue Lives (nicht der erste Stand) sanft zeigen.
+        if(state.roomsRenderedOnce){
+          card.el.classList.add('is-new113');
+          setTimeout(()=>card.el.classList.remove('is-new113'), 1500);
+        }
+      }
+      const sig = [data.title, data.meta, data.avatarUrl, data.initial,
+        state.busy ? 'busy' : ''].join('|');
+      if(card.sig !== sig){
+        const avatarKey = data.avatarUrl + '|' + data.initial;
+        const avatarChanged = card.avatarKey !== avatarKey;
+        card.avatarKey = avatarKey;
+        if(card.h3.textContent !== data.title) card.h3.textContent = data.title;
+        if(card.p.textContent !== data.meta) card.p.textContent = data.meta;
+        if(avatarChanged && !isNew) fillRoomAvatar(card.avatar, data);
+        card.btn.disabled = !!state.busy;
+        if(state.busy) card.btn.setAttribute('aria-busy','true');
+        else card.btn.removeAttribute('aria-busy');
+        card.sig = sig;
+      }
+      // Reihenfolge nur anfassen, wenn sie sich wirklich aendert.
+      if(list.children[i] !== card.el)
+        list.insertBefore(card.el, list.children[i] || null);
+    });
+    // Fremde Alt-Knoten (z. B. Lade-Platzhalter aus dem HTML) raus.
+    [...list.children].forEach(node=>{
+      if(!node.dataset?.roomId || !wanted.has(node.dataset.roomId)) node.remove();
+    });
+    if(focusLost){
+      const next = list.querySelector('[data-join]:not([disabled])')
+        || $('#roomsHeading');
+      next?.focus({preventScroll:true});
+    }
+    state.roomsRenderedOnce = true;
   }
   function uniquePeople(list){
     // Snapshot 69 (KI2, 2311): IDs numerisch normalisieren – '05' und 5
@@ -1578,7 +1803,7 @@
       formGift:'',busy:'',sig:'',lastEffect:null,lastEffectAt:0};
     closeGiftActionForm();
     if(els.rejoinBtn) els.rejoinBtn.hidden = true;
-    clearRoomsRetry(); // 105 im Live kein Lobby-Auto-Retry
+    clearRoomsRetry(); stopRoomsAuto(); // 105/113 im Live kein Lobby-Auto-Takt
     if(state.hostFollow && !sameRoomId(state.hostFollow.hostId,room.host_id)) state.hostFollow = null;
     els.chatInput.value = '';
     const ep0 = $('#emojiPicker'); if(ep0) ep0.hidden = true;
@@ -2878,35 +3103,18 @@
       ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
       : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen.'; // 99 Wallet: voller Stand nutzbar
   }
-  function giftFilterMatch(name,coins){ // 4218
-    if(state.giftFilter === 'cheap') return coins <= 25;
-    if(state.giftFilter === 'premium') return coins >= 500;
-    if(state.giftFilter === 'action') return !!giftActionKind(name);
-    return true;
-  }
-  function renderGiftFilterBar(){
-    $$('[data-gift-filter]').forEach(b=>{
-      const kind = b.dataset.giftFilter;
-      const count = gifts.filter(([n,,c])=>kind === 'all' ? true
-        : kind === 'cheap' ? c <= 25 : kind === 'premium' ? c >= 500 : !!giftActionKind(n)).length;
-      b.textContent = ({all:'Alle',cheap:'≤25 Coins',premium:'⭐ Premium',action:'Aktion'}[kind] || kind) + ' · ' + count;
-      b.classList.toggle('is-active', state.giftFilter === kind);
-      b.setAttribute('aria-pressed', String(state.giftFilter === kind));
-    });
-  }
   function renderGifts(force = false){
     /* 71 Karten nicht bei jedem Oeffnen neu bauen (Flackern/Scroll-
        Sprung): nur bei Raum-/Host-Wechsel oder erzwungen. */
     // 4022/4025: Sitzung in die Signatur - Rejoin ins selbe Live baut
     // die 71 Karten frisch (keine deaktivierten Karten aus dem Verlassen).
-    const sig = (state.room?.id || '') + '|' + state.roomGen + '|' + isHost() + '|' + state.giftFilter;
-    renderGiftFilterBar();
+    const sig = (state.room?.id || '') + '|' + state.roomGen + '|' + isHost(); // 113 keine Filter: immer alle Geschenke
     if(!force && sig === state.giftSig && els.giftGrid.children.length){ renderGiftLabels(); return; }
     state.giftSig = sig;
     renderGiftStrip();
     const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length + ' Geschenke';
     const heading = $('#giftDialogHeading'); if(heading) heading.textContent = 'Geschenk senden · ' + gifts.length;
-    els.giftGrid.innerHTML = gifts.filter(([name,,coins])=>giftFilterMatch(name,coins)).map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join('');
+    els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join(''); // 113 alle 71, ohne Filter
     $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.gift));
     // Neu gezeichnete Karten (Schnellleiste -> Dialog) muessen eine
     // laufende >=100-Coins-Bestaetigung sichtbar behalten, sonst
@@ -3189,7 +3397,6 @@
     if(els.giftAction) els.giftAction.hidden = true;
     if(els.giftGrid) els.giftGrid.hidden = false;
     if(els.giftDialogNote) els.giftDialogNote.hidden = false;
-    const gfb = $('.gift-filter-bar'); if(gfb) gfb.hidden = false; // 96
     syncBackStack(); // 71: Formular-Ebene weg, Dialog bleibt
   }
   function openGiftActionForm(name){
@@ -3201,7 +3408,6 @@
     syncBackStack(); // 71: Aktionsformular = oberste Ebene
     els.giftGrid.hidden = true;
     if(els.giftDialogNote) els.giftDialogNote.hidden = true;
-    const gfb = $('.gift-filter-bar'); if(gfb) gfb.hidden = true; // 96 Filter gehoert zur Liste, nicht zum Formular
     els.giftAction.hidden = false;
     els.giftActionError.textContent = '';
     els.giftMessage.textContent = '';
@@ -4446,7 +4652,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=108" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=109" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -6584,7 +6790,7 @@
     const agb = $('#allGiftsBtn');
     if(agb) agb.textContent = 'Alle ' + giftCountTxt + ' Geschenke';
     $('#startLiveBtn').onclick = startLive;
-    $('#refreshRoomsBtn').onclick = () => loadRooms(true); // 105 manuell = Auto-Retry-Zaehlung frisch
+    // 113: Kein "Aktualisieren"-Knopf mehr - die Liste laeuft automatisch.
     if(els.lobbyRetryBtn) els.lobbyRetryBtn.onclick = () => loadRooms(true);
     $('#flipCameraBtn').onclick = flipCamera;
     // Lobby-Vorschau antippen = Kamera+Mikro nur fuer die Vorschau an
@@ -6749,10 +6955,6 @@
     $('#chatBtn').onclick = () => goFeature('chat');
     $('#heartBtn').onclick = sendHearts;
     $('#allGiftsBtn').onclick = openGiftDialog;
-    $$('[data-gift-filter]').forEach(b=>b.onclick=()=>{ // 4218
-      if(state.giftFilter === b.dataset.giftFilter) return;
-      disarmGift(); state.giftFilter = b.dataset.giftFilter; renderGifts();
-    });
     $$('[data-feature]').forEach(b=>b.onclick=()=>goFeature(b.dataset.feature));
     async function shareLive(){
       if(state.shareBusy) return;
@@ -7291,9 +7493,11 @@
         window.parent.postMessage({type:'flivanto:live-immersive',on:false},location.origin);
       if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
       cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90
+      stopRoomsAuto(); // 113 Liste pausiert, Rueckkehr laedt sofort
       stopPolling(); closeAllPeers(); stopMedia();
     });
     window.addEventListener('pageshow',e=>{
+      if(e.persisted && !state.room) loadRooms(); // 113 Bfcache-Rueckkehr: Stand sofort frisch
       if(e.persisted && state.room){
         setImmersive(true); startPolling();
         const roomId = state.room.id;
@@ -7308,6 +7512,7 @@
        den Platz. Rueckkehr: Host/Gast startet wieder mit altem
        Stumm-Stand, Lobby-Vorschau bleibt ehrlich aus (antippen). */
     const onBackground = ()=>{
+      stopRoomsAuto(); // 113 versteckter Tab = keine Listen-Anfragen
       cancelVoiceRecording?.(true); stopVoicePlayback();
       if(state.localStream || state.screenStream){
         state.bgMediaToggles = {mic:state.micOn, cam:state.cameraOn,
@@ -7328,9 +7533,15 @@
       refreshPremiumExtras(); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
       if(state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); }
       else { state.bgMediaToggles = null;
-        if(state.roomsRetryPending){ state.roomsRetryPending = false; loadRooms(); } } // 105 verpasster Auto-Retry erst sichtbar
+        state.roomsRetryPending = false;
+        loadRooms(); } // 113 Rueckkehr: Liste sofort frisch, Takt startet im finally neu
     });
     document.addEventListener('freeze', onBackground);
+    window.addEventListener('focus',()=>{ // 113
+      if(lobbyAutoActive() && !state.busy && !state.roomsLoading
+         && Date.now() - state.roomsUpdatedAt > ROOMS_AUTO_MS)
+        loadRooms(false,{auto:true});
+    });
     // 93 (4718): Offline sofort ehrlich zeigen statt bis zum naechsten
     // Poll-Timeout weiter "Live verbunden"/"Verbunden" stehen zu lassen.
     window.addEventListener('offline',()=>{
@@ -7347,7 +7558,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
+  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

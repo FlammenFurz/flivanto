@@ -427,7 +427,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{
   .title-field{width:100%}
   .title-field input{min-height:52px;font-size:16px} /* 16px: kein Auto-Zoom auf iOS */
   #startLiveBtn{flex:1 1 100%;min-height:56px;font-size:18px}
-  #refreshRoomsBtn{flex:1 1 auto;min-height:44px}
 }
 
 /* Vollbild-Kopf: Safe-Area links/rechts, Chips koennen schrumpfen */
@@ -1273,11 +1272,8 @@ body.in-room .panel{overscroll-behavior:contain}
   .ludo-cell.is-safe85,.ludo-board:has(.screen-crack85){animation:none!important}
 }
 
-/* Snapshot 88 (KI2, 4218-4220): Geschenke-Filter, Premium-Geschenke golden. */
-.gift-filter-bar{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 12px}
-.gift-filter-chip{border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.06);color:#fff;padding:7px 13px;font-weight:900;font-size:13px;cursor:pointer}
-.gift-filter-chip.is-active{background:linear-gradient(135deg,#ff2e88,#7c3aed);border-color:transparent}
-.gift-filter-chip:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* 113 (6711-6720): Keine Filter mehr im Live (Geschenke zeigen
+   immer alle 71), Premium-Geschenke bleiben golden gekennzeichnet. */
 .gift-card.is-premium-gift{border-color:rgba(251,191,36,.75);background:linear-gradient(160deg,rgba(251,191,36,.16),rgba(255,46,136,.10));box-shadow:0 4px 18px rgba(251,191,36,.18)}
 .gift-card.is-premium-gift em{color:#fbbf24}
 @media(prefers-reduced-motion:reduce){.gift-card.is-premium-gift{box-shadow:none}}
@@ -1407,7 +1403,7 @@ body.in-room .stage{background:transparent}
    56 px). Kleine Symbole bleiben klein: runde Symbol-Knoepfe
    bekommen eine unsichtbare Treffer-Erweiterung (::after),
    Panel-/Spiel-Knoepfe echte Mindesthoehe. */
-.mini,.compact,.tab,.tool-item,.gift-filter-chip,.poll-option,
+.mini,.compact,.tab,.tool-item,.poll-option,
 .qa-actions button,.follow-btn,.viewer-pill,.rank-chip,
 .guest-req-chip,.interactive-chip,.safety-btn{min-height:48px}
 .safety-btn{min-width:48px}
@@ -1472,7 +1468,7 @@ body.in-room .stage{background:transparent}
 /* 6314: Felder/Buttons gross beruehrbar >=48px. Der spaetere
    6278-Block senkte vieles auf 44px - hier wieder 48px. Kleine
    Symbole bleiben klein, Trefferflaeche per ::after >=48px. */
-.mini,.compact,.tab,.tool-item,.gift-filter-chip,.poll-option,
+.mini,.compact,.tab,.tool-item,.poll-option,
 .qa-actions button,.follow-btn,.viewer-pill,.rank-chip,
 .guest-req-chip,.interactive-chip,.safety-btn,.board-view-switch button{min-height:48px}
 .safety-btn,.follow-btn,.viewer-pill,.rank-chip,.guest-req-chip,.interactive-chip{min-width:48px}
@@ -1547,3 +1543,14 @@ button.ludo-token{min-width:0;min-height:0}
 
 /* 112 (6611-6613): Keine Overlay-Auswahl mehr im Live; Chat-Overlay-
    Symbole bleiben klein und textfrei, Grid bis 20 (Host+19). */
+
+/* 113 (6711-6720): Auto-Live-Status in der Uebersicht. Feste
+   Mindestbreite, damit Statuswechsel nichts verschiebt; neue
+   Lives blenden sanft ein statt die Liste flackern zu lassen. */
+.rooms-panel .panel-head h2{margin-right:auto}
+.rooms-auto{min-width:86px;justify-content:center;color:#4ade80}
+.rooms-auto.is-stale{color:#fbbf24}
+.rooms-auto.is-error{color:#fda4af}
+.room-card.is-new113{animation:roomNew113 1.4s ease-out}
+@keyframes roomNew113{from{border-color:rgba(74,222,128,.85);background:rgba(74,222,128,.10)}to{border-color:var(--line);background:rgba(0,0,0,.2)}}
+@media (prefers-reduced-motion:reduce){.room-card.is-new113{animation:none}}

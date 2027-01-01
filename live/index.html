@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#080716">
   <title>Flivanto Live · Spiele · Videochat</title>
-  <link rel="icon" href="/icon.svg?v=108" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=108"><link rel="manifest" href="/manifest.webmanifest?v=108">
-  <link rel="stylesheet" href="./live.css?v=108">
+  <link rel="icon" href="/icon.svg?v=109" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=109"><link rel="manifest" href="/manifest.webmanifest?v=109">
+  <link rel="stylesheet" href="./live.css?v=109">
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -36,7 +36,7 @@
             <li>🎲 <strong>Mensch ärgere dich nicht (im Live):</strong> 6 = raus (Pflicht) + nochmal würfeln, ⏱️ 10s pro Wurf/Zug, ⚡ nach 10s würfelt/zieht es automatisch (Pflichtwurf zuerst; wählst du selbst eine andere Figur statt zu werfen, ⚡ Blitz-Strafe), 🦶 Arschtritt + 💥 Bildschirm-Scherben beim Schlagen, ⚠️ Pflichtwurf: wer werfen kann, muss werfen (sonst ⚡ Blitz-Strafe), 🛡 Safe/★ Start schlagfrei, Ziel nur exakt, 💃 Ziel-Figuren tanzen dauerhaft.</li>
             <li>📵 <strong>Hintergrund:</strong> App/Tab in den Hintergrund = Kamera und Mikrofon gehen sicher aus. Zurück im Live starten sie wieder, Stummschaltung bleibt.</li>
             <li>🤖 <strong>Test-Bots:</strong> Bots, die Live testen, sind überall als „🤖 Test-Bot“ gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support.</li>
-            <li>🔁 <strong>Server-Fehler:</strong> Steht da ein Live-Server-Fehler mit Nummer (z. B. 500/503), ist das nicht deine Schuld – die Nummer sagt ehrlich, was der Server meldet. Die Live-Liste versucht es automatisch erneut (oder „Erneut versuchen“ tippen), im Live geht es automatisch weiter bzw. über „Erneut verbinden“. Nichts wird doppelt gesendet oder abgebucht.</li>
+            <li>🔁 <strong>Server-Fehler:</strong> Steht da ein Live-Server-Fehler mit Nummer (z. B. 500/503), ist das nicht deine Schuld – die Nummer sagt ehrlich, was der Server meldet. Die Live-Liste aktualisiert sich automatisch alle paar Sekunden (kein Tippen nötig, im Hintergrund pausiert sie) und versucht es bei Fehlern automatisch erneut; im Live geht es automatisch weiter bzw. über „Erneut verbinden“. Nichts wird doppelt gesendet oder abgebucht.</li>
             <li>🛟 <strong>Support &amp; Bug-Reports:</strong> Im Live über ⋯ → „Support / Fehler melden“ (oder im Profil) – Art „Live“ wählen, kurz beschreiben, was passiert ist. Keine Passwörter oder genaue Adresse schreiben.</li>
             <li>🚩⛔ <strong>Melden/Blockieren:</strong> In der Gäste-/Zuschauerliste bei jeder anderen Person – erst antippen, Folge lesen, nochmal tippen. Melden geht ans Team und blockiert niemanden; Blockieren gilt dauerhaft und trennt komplett.</li>
             <li>↩️ <strong>Zurück-Taste:</strong> Einmal drücken geht genau eins zurück – erst Fenster/Panel/Spielansicht zu, dann raus ins Lobby-Menü, erst ganz am Anfang geht die App zu.</li>
@@ -59,7 +59,7 @@
         <button id="lobbyRetryBtn" class="secondary" type="button" hidden>🔁 Erneut versuchen</button>
         <span id="mediaInfo" class="badge" hidden>Noch aus</span>
         <section class="panel rooms-panel" aria-labelledby="roomsHeading">
-          <div class="panel-head"><h2 id="roomsHeading">Echte Lives</h2><span id="roomCount" class="badge">0</span><button id="refreshRoomsBtn" class="secondary compact" type="button">Aktualisieren</button></div>
+          <div class="panel-head"><h2 id="roomsHeading" tabindex="-1">Echte Lives</h2><span id="roomCount" class="badge">0</span><span id="roomsAutoStatus" class="badge rooms-auto" title="Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.">● Auto</span></div>
           <div id="roomList" class="room-list"><p class="empty">Lives werden geladen …</p></div>
         </section>
       </section>
@@ -237,19 +237,13 @@
         <form id="giftActionForm"></form>
         <p id="giftActionError" class="message" role="status"></p>
       </div>
-      <div class="gift-filter-bar" role="group" aria-label="Geschenke filtern">
-        <button type="button" class="gift-filter-chip is-active" data-gift-filter="all" aria-pressed="true">Alle</button>
-        <button type="button" class="gift-filter-chip" data-gift-filter="cheap" aria-pressed="false">≤25 Coins</button>
-        <button type="button" class="gift-filter-chip" data-gift-filter="premium" aria-pressed="false">⭐ Premium</button>
-        <button type="button" class="gift-filter-chip" data-gift-filter="action" aria-pressed="false">Aktion</button>
-      </div>
       <div id="giftGrid" class="gift-grid"></div>
       <p id="giftMessage" class="message" role="status"></p>
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=108"></script>
-  <script src="./live.js?v=108"></script>
+  <script src="./games.js?v=109"></script>
+  <script src="./live.js?v=109"></script>
 </body>
 </html>
