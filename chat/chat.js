@@ -1,4 +1,12 @@
-/* Snapshot 105 / KI5 (5941-5950) - Chat/Freunde/Dating/
+/* Snapshot 106 / KI5 (6041-6050) - Chat/Freunde/Dating/
+   Postfach Voice-only (kein Text-Senden), Freunde-einladen
+   wegmachbar bleibt weg (Wieder-Oeffnen nur temporaer, X-Stand
+   bleibt gespeichert, Tabwechsel/Neuladen = wieder weg),
+   "Interner Fehler" nie sichtbar (auch 200 ok:false/4xx/rohe
+   e.message in Toast/Status/ErrorBox), 50 Test-Bots immer
+   gekennzeichnet (Bot-Flag OR verschachtelt, Aktivitaeten/
+   Ersteller-Fallback), Support-Hinweise in allen Bereichen.
+   Vorher Snapshot 105 / KI5 (5941-5950) - Chat/Freunde/Dating/
    Postfach/Voice/Bots 100x:
    5942 Freunde-einladen-Kasten mit X schliessbar, bleibt weg
    (localStorage, kein Flash; nur ausdruecklicher Einladen-
@@ -1236,16 +1244,29 @@
       !!(state.me && state.me.role === 'moderator' && !state.me.global);
   }
 
+  /* 106/6043: Technische Fehlertexte ("Interner Fehler",
+     Internal Server Error, SQL/Stack/TypeError, Failed to
+     fetch) erreichen die Oberflaeche nie roh - egal ob vom
+     Server (auch HTTP 200 mit ok:false oder 4xx) oder als
+     rohe e.message aus Browser-APIs in Toast/Status/Box. */
+  var TECHNICAL_ERROR_RE = /interner fehler|internal( server)? error|serverfehler|exception|stack ?trace|sqlite|sql error|database error|typeerror|referenceerror|syntaxerror|cannot read propert|undefined is not|failed to fetch|networkerror|load failed/i;
+  function safeUserMessage(msg) {
+    var text = typeof msg === 'string' ? msg : '';
+    if (!text) return text;
+    if (TECHNICAL_ERROR_RE.test(text))
+      return 'Das hat gerade nicht geklappt. Bitte versuche es gleich erneut.';
+    return text;
+  }
   var toastTimer = null;
   function toast(msg) {
     var t = $('flvc-toast');
-    t.textContent = msg; t.hidden = false;
+    t.textContent = safeUserMessage(msg); t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, 3600);
   }
   function setStatus(node, msg, isError) {
     if (!msg) { node.hidden = true; node.textContent = ''; return; }
-    node.textContent = msg;
+    node.textContent = safeUserMessage(msg);
     node.className = 'flvc-status' + (isError ? ' err' : '');
     node.hidden = false;
   }
@@ -1258,6 +1279,7 @@
     /* 105/5942: 5xx-Servertext ("Interner Fehler …") nie roh
        zeigen – ehrliche eigene Meldung mit Retry-Hinweis unten. */
     if (status < 500 && typeof serverMsg === 'string' &&
+        !TECHNICAL_ERROR_RE.test(serverMsg) && /* 106/6043 */
         /[ äöüÄÖÜß]/.test(serverMsg) &&
         serverMsg.length <= 200 && !/[_<>{}\[\]]|:\/\//.test(serverMsg) &&
         /* Snapshot 66 (2056): Keine Koordinatenpaare, E-Mails oder
@@ -1494,6 +1516,7 @@
        renderPersonProfile prüft danach nur noch das gemergte
        Objekt, ein Top-Level-true überschrieb das Aus sonst. */
     var cityOptOut = false, distanceOptOut = false;
+    var botFlag = false; /* 106/6046: Bot-Kennzeichnung ist OR */
     var acceptedNestedId = null; /* 3853 */
     nested.forEach(function (pair) {
       var n = pair[1];
@@ -1511,6 +1534,7 @@
       if (senderLike && senderActorId == null) {
         senderActorId = n.user_id != null ? n.user_id : n.id;
       }
+      if (n.is_test_bot === true || n.is_test_bot === 1) botFlag = true;
       if (nestedOptOut(n, 'show_city')) cityOptOut = true;
       if (nestedOptOut(n, 'show_distance')) distanceOptOut = true;
       fields.forEach(function (f) {
@@ -1518,6 +1542,10 @@
       });
     });
     fields.forEach(function (f) { if (u[f] != null) out[f] = u[f]; });
+    /* 106/6046: Ein top-level is_test_bot:false darf ein
+       verschachteltes true nicht loeschen (Bot nie als Mensch). */
+    if (botFlag || u.is_test_bot === true || u.is_test_bot === 1)
+      out.is_test_bot = true;
     if (cityOptOut) out.show_city = false; /* 3752 */
     if (distanceOptOut) out.show_distance = false; /* 3752 */
     /* 3653: Mit user_id ist id oben die Objekt-ID (Nachricht/
@@ -2208,7 +2236,11 @@
       }
       meta.textContent = parts.join(' · ');
       var creator = room.creator || (str(room.owner_name).trim()
-        ? { id: room.owner_id, display_name: room.owner_name } : null);
+        ? { id: room.owner_id, display_name: room.owner_name,
+            is_test_bot: (room.owner_is_test_bot === true ||
+              room.owner_is_test_bot === 1 ||
+              room.creator_is_test_bot === true ||
+              room.creator_is_test_bot === 1) } : null); /* 106/6046 */
       var creatorId = validId(creator && creator.id != null ? creator.id : room.owner_id);
       /* Snapshot 58: Block gilt auch in der Raumliste – Ersteller-
          Chip (Bild/Name/Profil) einer blockierten Person nicht
@@ -2628,7 +2660,7 @@
         if (e.status !== 401) badgeUnknown('rooms');
         var box = el('div', 'flvc-empty');
         box.appendChild(el('span', 'big', '⚠️'));
-        box.appendChild(el('div', null, e.message));
+        box.appendChild(el('div', null, safeUserMessage(e.message)));
         var retry = el('button', 'flvc-btn primary', 'Erneut versuchen');
         retry.type = 'button';
         retry.addEventListener('click', function () { loadRooms(retry); });
@@ -3435,7 +3467,7 @@
         else els.messages.replaceChildren();
         var box = el('div', 'flvc-chat-empty');
         box.appendChild(el('span', 'big', '⚠️'));
-        box.appendChild(el('div', null, e.message));
+        box.appendChild(el('div', null, safeUserMessage(e.message)));
         var retry = el('button', 'flvc-btn primary', 'Erneut versuchen');
         retry.type = 'button';
         retry.style.marginTop = '14px';
@@ -4124,7 +4156,7 @@
       /* Konflikt: Schlüssel verbraucht, nächster Versuch neu. */
       if (err.code === 'client_room_conflict' && createKey) delete state.pendingCreateRooms[createKey];
       if (createSheetToken !== state.sheetSeq) { toast(err.message); return; }
-      errBox.textContent = err.message;
+      errBox.textContent = safeUserMessage(err.message);
       errBox.hidden = false;
     });
   });
@@ -4139,7 +4171,7 @@
     if (!state.members.length) {
       els.members.appendChild(el('p', 'flvc-note',
         state.membersError
-          ? 'Teilnehmerliste konnte nicht geladen werden: ' + state.membersError
+          ? 'Teilnehmerliste konnte nicht geladen werden: ' + safeUserMessage(state.membersError)
           : 'Teilnehmerliste gerade nicht verfügbar. Bitte öffne den Raum erneut.'));
       var retryMembers = el('button', 'flvc-btn primary', 'Erneut versuchen');
       retryMembers.type = 'button';
@@ -4533,7 +4565,7 @@
       if (state.reportCtx !== ctx || reportSheetToken !== state.sheetSeq) {
         toast(err.message); return;
       }
-      errBox.textContent = err.message;
+      errBox.textContent = safeUserMessage(err.message);
       errBox.hidden = false;
     });
   });
@@ -5058,7 +5090,7 @@
           ' Angezeigt wird der letzte bekannte Stand.');
         return;
       }
-      inviteBox.replaceChildren(el('p', 'flvc-note', e.message),
+      inviteBox.replaceChildren(el('p', 'flvc-note', safeUserMessage(e.message)),
         smallBtn('Erneut versuchen', 'ghost', function () { loadManageLists(); }));
     });
     if (canManageAccess()) api('/chat-rooms/' + encodeURIComponent(roomId) + '/join-requests').then(function (data) {
@@ -5101,7 +5133,7 @@
           e.message + ' Angezeigt wird der letzte bekannte Stand.');
         return;
       }
-      requestBox.replaceChildren(el('p', 'flvc-note', e.message),
+      requestBox.replaceChildren(el('p', 'flvc-note', safeUserMessage(e.message)),
         smallBtn('Erneut versuchen', 'ghost', function () { loadManageLists(); }));
     });
     loadBans(false);
@@ -5154,7 +5186,7 @@
           (keepBans ? ' Angezeigt wird der letzte bekannte Stand.' : ''));
         renderBans(roomId); return;
       }
-      banBox.replaceChildren(el('p', 'flvc-note', e.message),
+      banBox.replaceChildren(el('p', 'flvc-note', safeUserMessage(e.message)),
         smallBtn('Erneut versuchen', 'ghost', function () { loadBans(false); }));
     });
   }
@@ -5312,7 +5344,7 @@
         });
       }).catch(function (e) {
         if (seq !== state.inviteSeq) return;
-        box.replaceChildren(el('p', 'flvc-note', e.message),
+        box.replaceChildren(el('p', 'flvc-note', safeUserMessage(e.message)),
           smallBtn('Erneut versuchen', 'ghost', function () {
             $('flvc-invite-search').dispatchEvent(new Event('input'));
           }));
@@ -5412,7 +5444,7 @@
       }
       var box = $('flvc-admin-list');
       box.replaceChildren(adminChips(),
-        el('p', 'flvc-note', e.message),
+        el('p', 'flvc-note', safeUserMessage(e.message)),
         smallBtn('Erneut versuchen', 'ghost', function () { loadAdminReports(); }));
     });
   }
@@ -5700,6 +5732,7 @@
     stopVoiceRecording(true);
     if (!state.busy['voice-send']) discardVoicePreview();
     stopMatchPolling(); stopFriendPolling();
+    if (name !== 'friends') resetFriendInviteTempOpen(); /* 106/6042 */
     if (name !== 'rooms') stopPolling();
     setView(name);
     window.scrollTo(0, 0);
@@ -5742,7 +5775,7 @@
     return box;
   }
   function errorBox(message, retryFn) {
-    return emptyBox('⚠️', message, retryFn ? 'Erneut versuchen' : null, retryFn);
+    return emptyBox('⚠️', safeUserMessage(message), /* 106/6043 */ retryFn ? 'Erneut versuchen' : null, retryFn);
   }
   function loadingBox(text) { return el('div', 'flvc-load', text); }
   function sectionHead(text) { return el('h2', 'flvc-subhead', text); }
@@ -6006,6 +6039,7 @@
      Automatisch kommt er nie wieder; nur der ausdrueckliche
      "Freunde einladen"-Knopf (leere Liste/Suche) oeffnet ihn. */
   var friendInviteDismissed = null; /* null=unbekannt */
+  var friendInviteTempOpen = false; /* 106/6042 nur Sitzung */
   function friendInviteIsDismissed() {
     if (friendInviteDismissed != null) return friendInviteDismissed;
     try {
@@ -6016,9 +6050,18 @@
   }
   function syncFriendInviteVisibility() {
     if (els.friendInvite)
-      els.friendInvite.hidden = friendInviteIsDismissed();
+      els.friendInvite.hidden =
+        friendInviteIsDismissed() && !friendInviteTempOpen;
+  }
+  /* 106/6042: Bereichswechsel beendet das temporaere Oeffnen -
+     zurueck bei Freunde ist der Kasten wieder weg. */
+  function resetFriendInviteTempOpen() {
+    if (!friendInviteTempOpen) return;
+    friendInviteTempOpen = false;
+    syncFriendInviteVisibility();
   }
   function dismissFriendInvite() {
+    friendInviteTempOpen = false;
     friendInviteDismissed = true;
     try {
       window.localStorage.setItem('flvc-friend-invite-dismissed-v1', '1');
@@ -6042,14 +6085,13 @@
   }
   function focusFriendInvite() {
     if (!els.friendInvite) return;
-    /* 105/5942: Nur dieser ausdrueckliche Knopf oeffnet den
-       weggeklickten Kasten wieder (Nutzer will ihn sehen);
-       Schliessen persistiert danach erneut. */
-    if (friendInviteIsDismissed()) {
-      friendInviteDismissed = false;
-      try {
-        window.localStorage.removeItem('flvc-friend-invite-dismissed-v1');
-      } catch (e) { /* Sitzung reicht */ }
+    /* 106/6042: Nur dieser ausdrueckliche Knopf oeffnet den
+       weggeklickten Kasten - aber nur temporaer fuer diese
+       Sitzung/Ansicht. Der gespeicherte Weg-Stand bleibt
+       bestehen: Neuladen oder Bereichswechsel = wieder weg,
+       ohne dass der Nutzer erneut auf X tippen muss. */
+    if (friendInviteIsDismissed() && !friendInviteTempOpen) {
+      friendInviteTempOpen = true;
       syncFriendInviteVisibility();
       syncFriendInvite();
     }
@@ -6733,7 +6775,7 @@
           });
         }).catch(function (e) {
           if (seq !== state.peopleSeq) return;
-          els.peopleResults.replaceChildren(el('p', 'flvc-note', e.message),
+          els.peopleResults.replaceChildren(el('p', 'flvc-note', safeUserMessage(e.message)),
             smallBtn('Erneut versuchen', 'ghost', function () {
               els.peopleSearch.dispatchEvent(new Event('input'));
             }));
@@ -7007,7 +7049,7 @@
     if (state.datingGateError) {
       var gate = el('div', 'flvc-card');
       gate.appendChild(el('h2', null, '🔒 Dating gerade nicht verfügbar'));
-      gate.appendChild(el('p', null, state.datingGateError +
+      gate.appendChild(el('p', null, safeUserMessage(state.datingGateError) +
         ' Es werden keine Profile gezeigt und du kannst keine Sprachnachrichten senden.'));
       var retryGate = el('button', 'flvc-btn primary', 'Erneut prüfen');
       retryGate.type = 'button';
@@ -8720,10 +8762,12 @@
          Kennzeichnung mit echtem Namen, falls geliefert. */
       var actText = (item.type === 'comment' ||
           item.type === 'comment_voice')
-        ? ((cleanDisplayText(item.display_name, 80) ||
-            usernameLabel(item.username) || 'Jemand') +
+        ? ((nameOf(item) !== 'Unbekannt' ? nameOf(item) : 'Jemand') +
            ' hat eine Sprachnachricht als Kommentar gesendet.')
-        : cleanDisplayText(item.text, 300);
+        : ((isTestBot(item) &&
+            !/test-bot/i.test(cleanDisplayText(item.text, 300)))
+           ? '\u{1F916} Test-Bot: ' : '') +
+          cleanDisplayText(item.text, 300); /* 106/6046 */
       main.appendChild(el('span', 'txt', actText));
       main.appendChild(el('span', 'when', relativeLabel(item.created_at) +
         (item.created_at ? ' · ' + dayLabel(item.created_at) + ' ' +
@@ -8740,8 +8784,8 @@
             !(state.myId != null &&
               String(commentActor) === String(state.myId)) &&
             !blockedIdSet()[String(commentActor)]) {
-          var commentName = cleanDisplayText(item.display_name, 80) ||
-            usernameLabel(item.username) || 'Diese Person';
+          var commentName = nameOf(item) !== 'Unbekannt'
+            ? nameOf(item) : 'Diese Person'; /* 106/6046 */
           row.appendChild(smallBtn('🚩 Melden', 'ghost', function () {
             /* 101/5546: Roh-ID weitergeben – kaputt wird im
                Formular ehrlich abgelehnt statt Profil-Meldung. */
@@ -9433,7 +9477,7 @@
     if (state.friendThreadsError && threads.length) {
       body.appendChild(el('p', 'flvc-note',
         'Aktualisieren gerade nicht möglich: ' +
-        state.friendThreadsError +
+        safeUserMessage(state.friendThreadsError) +
         ' Angezeigt wird der letzte bekannte Stand.'));
     }
     var q = els.inboxSearch

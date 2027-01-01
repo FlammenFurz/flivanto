@@ -4,11 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=101" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=101"><link rel="manifest" href="/manifest.webmanifest?v=101">
-<link rel="stylesheet" href="chat.css?v=101">
+<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=102" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=102"><link rel="manifest" href="/manifest.webmanifest?v=102">
+<link rel="stylesheet" href="chat.css?v=102">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 106 / KI5 (6041-6050): Voice-only Chat/
+  Freunde/Dating/Postfach, Freunde-einladen X bleibt weg
+  (Wieder-Oeffnen nur temporaer), Interner Fehler nie sichtbar,
+  50 Test-Bots gekennzeichnet + Support-Hinweise.
   Flivanto Snapshot 103 / KI5 (5741–5750): Gerade-nicht-moeglich
   (503) toetet Chat/Freunde/Postfach/Dating nicht mehr sofort:
   GET-Retry fuer alle Tabs + In-Flight-Dedupe gegen Burst,
@@ -109,6 +113,7 @@
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Chaträume</h1>
       <p class="flvc-sub">Triff andere in öffentlichen Räumen – oder erstelle deinen eigenen, auf Wunsch privat nur für Eingeladene.</p>
+      <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
       <div class="flvc-top-actions">
         <button type="button" id="flvc-create-open" class="flvc-btn primary">＋ Raum erstellen</button>
         <button type="button" id="flvc-refresh" class="flvc-btn ghost" aria-label="Raumliste aktualisieren">↻ Aktualisieren</button>
@@ -185,13 +190,14 @@
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Freunde</h1>
       <p class="flvc-sub">Freunde sind Personen, denen ihr gegenseitig folgt. Mit Freunden geht direkt nur Sprachnachricht – tippe bei einem Freund auf 🎙️ Voice. Einen Text-Chat, Emoji- oder Bild-Senden gibt es nicht.</p>
+      <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
       <!-- Snapshot 64 (1821): Freunde leicht einladen. Der Link führt
            nur zur Flivanto-Startseite (Registrierung/Anmeldung) –
            kein Referral-Code, keine Belohnung, kein automatischer
            Freund. Freund wird man erst durch gegenseitiges Folgen
            nach echter Registrierung. -->
-      <!-- Snapshot 105: Kasten per X schliessbar, bleibt weg
-           (JS zeigt ihn nur, wenn nicht weggeklickt). -->
+      <!-- Snapshot 106: Kasten per X schliessbar, bleibt weg
+           (Wieder-Oeffnen nur temporaer, Weg-Stand bleibt). -->
       <section id="flvc-friend-invite" class="flvc-invite-card" aria-labelledby="flvc-friend-invite-title" hidden>
         <button type="button" id="flvc-friend-invite-close" class="flvc-invite-close"
                 aria-label="Freunde-einladen-Kasten schließen" title="Schließen">✕</button>
@@ -225,6 +231,7 @@
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Dating</h1>
       <p class="flvc-sub">Nur für Erwachsene (18–120). Dating geht nur mit selbst erstelltem Dating-Profil und aktivierter Stadt samt grobem Standort – genaue Koordinaten werden nie gezeigt. Sprachnachrichten gehen erst nach gegenseitigem Match, Text geht im Dating nicht.</p>
+      <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
     </header>
     <div id="flvc-dating-body"></div>
   </section>
@@ -235,6 +242,7 @@
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Postfach</h1>
       <p class="flvc-sub">Deine Freunde- und Match-Chats (nur Sprachnachricht) und Aktivitäten inkl. Sprachnachricht-Kommentare. Ohne aktives Dating-Profil mit Stadt bleiben nur Match-Chats ehrlich geschlossen – Freunde-Voice geht unabhängig davon.</p>
+      <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
         <input id="flvc-inbox-search" class="flvc-search" type="search" enterkeyhint="search"
@@ -557,6 +565,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=101" defer></script>
+<script src="chat.js?v=102" defer></script>
 </body>
 </html>
