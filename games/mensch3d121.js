@@ -1,0 +1,2733 @@
+// Snapshot 121 (KI3, Aufgaben 7521-7530, Ziel-Version
+// 2027.01.01-117, Refs ?v=117): Mensch lustig+fluessig
+// (60fps-Ziel, ehrlich nicht gemessen), genau 8 Spiele
+// kein neues, jeder genau EIN Wuerfel direkt am Haus/
+// Figuren (boardDice121=false, nur aktiver tippbar),
+// Felder/Figuren/Ziele >=56px (60px Treffer, Wuerfel
+// 64px), Animationen NIE zeitgleich strikt nacheinander
+// (Wuerfel->Hopfen->Arschtritt->Flug->ganzer Bildschirm
+// zerbricht/Scherben fallen->Jubel->Spruch; Blitz->Flug->
+// Spruch), Ziel-Figuren tanzen dauerhaft, 10s-Countdown
+// erst nach Queue-Ende, Werfen Pflicht sonst Blitz eigene
+// Figur. 121 repariert: Datei mensch3d121.js + globale
+// FlivantoMensch3D121 (120/119/...-Aliase bleiben, index
+// lud noch mensch3d120.js = 404/kein WebGL); Geister-
+// Wuerfel/Blitz/Spruch/Jubel nach Raum-Eintritt bzw.
+// 2D->3D (Signatur jetzt auch im Snap-Pfad markiert,
+// Sieger-Reset auch beim ersten aktiven Sync); Plan
+// deckelte Opfer-Fluege bei 12, Queue flog bis 15
+// (Sperre/Countdown zu kurz, jetzt 16); mPersp mit
+// Extremwerten = Infinity-Matrix (geklemmt); Symbol/
+// BigInt in sync-Sanierung/xyFn/Kamera warf (num120).
+// Lokale WebGL-Engine im UE5-Look, ehrlich kein UE5/
+// Three-Original, kein CDN.
+// Snapshot 120 (KI4, Aufgaben 7431-7440, Ziel-Version
+// 2027.01.01-116, Refs ?v=116): Mensch lustig+fluessig
+// (60fps-Ziel, ehrlich nicht gemessen), genau 8 Spiele
+// kein neues, jeder genau EIN Wuerfel direkt am Haus/
+// Figuren (boardDice120=false, nur aktiver tippbar),
+// Felder/Figuren/Ziele >=56px (60px Treffer, Wuerfel
+// 64px), Animationen NIE zeitgleich strikt nacheinander
+// (Wuerfel->Hopfen->Arschtritt->Flug->ganzer Bildschirm
+// zerbricht/Scherben fallen->Jubel->Spruch; Blitz->Flug->
+// Spruch), Ziel-Figuren tanzen dauerhaft, 10s-Countdown
+// erst nach Queue-Ende, Werfen Pflicht sonst Blitz eigene
+// Figur. 120 repariert: Datei mensch3d120.js + globale
+// FlivantoMensch3D120 (119/118/...-Aliase bleiben);
+// Symbol/BigInt/werfende Objekte warfen in planSteps/
+// goalDancePose/pickFun/AnimOnce/hexRgb/mPersp/Queue
+// (num120/str120: nur echte Zahlen/Strings), kaputte
+// Queue-Uhr (NaN/String/Throw) meldete NaN-Restzeit statt
+// endlicher Sperre. Lokale WebGL-Engine im UE5-Look,
+// ehrlich kein UE5/Three-Original, kein CDN.
+// Snapshot 119 (KI3, Aufgaben 7321-7330, Ziel-Version
+// 2027.01.01-115, Refs ?v=115): Mensch lustig+fluessig
+// (60fps-Auslegung), genau 8 Spiele kein neues, jeder
+// genau EIN Wuerfel direkt am Haus/Figuren
+// (boardDice119=false, nur aktiver tippbar), Felder/
+// Figuren/Ziele >=56px (60px Treffer, Wuerfel 64px),
+// Animationen NIE zeitgleich strikt nacheinander
+// (Wuerfel->Hopfen->Arschtritt->Flug->ganzer Bildschirm
+// zerbricht/Scherben fallen->Jubel->Spruch; Blitz->Flug->
+// Spruch), Ziel-Figuren tanzen dauerhaft, 10s-Countdown
+// erst nach Queue-Ende, Werfen Pflicht sonst Blitz eigene
+// Figur. 119 repariert: Datei mensch3d119.js + globale
+// FlivantoMensch3D119 (118/117/116/115/114/113/112-Aliase
+// bleiben); doppelte/ungueltige pi teilten Haus+Farbe
+// (zwei Spieler ein Haus, Wuerfel uebereinander - jetzt
+// freie pi); canMove/safePoints ungedeckelt gescannt
+// (Handy-Freeze); doppelte Ziel-Token = doppelte Ziel-
+// Ringe/Tippziele; Blitz mit from=-1/fehlend = Geister-
+// Flug aus dem Haus; fun/lastMove-Sitz ungeprueft
+// (Sprechblase/Arschtritt an fremder Figur); xy-/Stapel-
+// Offset riesig = Figur weg vom Brett (geklemmt);
+// blitzLocal mit kaputtem from/falscher pi/Figur schon
+// im Haus blitzte erneut; 2D-Wechsel/Kontextverlust
+// liess Partikel/Blitz/Tippziele stehen (Geist-Tipp);
+// Tipp mit veraltetem Rect nach Scroll/Resize traf
+// falsches Ziel. Lokale WebGL-Engine im UE5-Look,
+// ehrlich kein UE5/Three-Original, kein CDN.
+// Snapshot 118 (KI3, Aufgaben 7221-7230, Ziel-Version
+// 2027.01.01-114, Refs ?v=114): Mensch lustig+fluessig
+// (60fps-Auslegung), genau 8 Spiele kein neues, jeder
+// genau EIN Wuerfel direkt am Haus/Figuren
+// (boardDice118=false, nur aktiver tippbar), Felder/
+// Figuren/Ziele >=56px (60px Treffer, Wuerfel 64px),
+// Animationen NIE zeitgleich strikt nacheinander
+// (Wuerfel->Hopfen->Arschtritt->Flug->ganzer Bildschirm
+// zerbricht/Scherben fallen->Jubel->Spruch; Blitz->Flug->
+// Spruch), Ziel-Figuren tanzen dauerhaft, 10s-Countdown
+// erst nach Queue-Ende. 118 repariert: Datei
+// mensch3d118.js + globale FlivantoMensch3D118 (117/116/
+// 115/114/113/112-Aliase bleiben); Stapel-Snap setzte jede
+// Figur auf Offset 0 (ueberlappt statt Gruppenplatz);
+// Tipp exakt am 30px-Rand wurde verworfen, verlorene
+// Pointer-Capture liess Tipp-Zustand haengen; adaptive
+// Qualitaet kam bei echten 60fps nie wieder hoch (Fast-
+// Schwelle 12,5ms = 80fps) und DPR-Skala rutschte unter
+// 0,7; sync() saniert jetzt Spieler (Doppel-Sitze/pi),
+// Farben, Ansicht (NaN-Tilt/Zoom = Brett weg), Brett-
+// Geometrie, Ziele, Blitz/Spruch/Wurf-Sitz und gleicht
+// Figuren ab (Spieler kommt/geht = Geist- bzw. unsicht-
+// bare Figur); Wechsel zu 2D/kein WebGL stoppt die
+// WebGL-Queue (DOM-Queue lief sonst zeitgleich); Ziel-
+// Tanz startete schon im Flug aus dem Ziel; reset()/
+// blitzLocal liessen Alt-Raum-Zustand/Doppel-Blitz zu.
+// Lokale WebGL-Engine im UE5-Look, ehrlich kein UE5/
+// Three-Original, kein CDN.
+// Snapshot 117 (KI3, Aufgaben 7121-7130): Mensch lustig+
+// fluessig, genau 8 Spiele kein neues, jeder genau EIN
+// Wuerfel direkt am Haus/Figuren (boardDice117=false, nur
+// aktiver tippbar), Felder/Figuren/Ziele >=56px (60px
+// Treffer, Wuerfel 64px), Animationen NIE zeitgleich
+// strikt nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->
+// ganzer Bildschirm zerbricht/Scherben fallen->Jubel->
+// Spruch; Blitz->Flug->Spruch), Ziel-Figuren tanzen
+// dauerhaft, 10s-Countdown erst nach Queue-Ende. 117
+// repariert: Datei mensch3d117.js + globale
+// FlivantoMensch3D117 (116/115/114/113/112-Aliase bleiben);
+// hexRgb('__proto__'/'constructor') gab Prototyp/Funktion
+// statt Farbe (Cache ohne Prototyp, Riesen-Key nicht
+// gecacht); Ziel-Tanz wurde bei riesiger endlicher Zeit
+// (1e308*4.2=Infinity) NaN = Figur verschwand (Phase
+// modulo); pickFun/AnimOnce mit Riesen-Seed/-Signatur
+// froren bzw. blaehten Speicher (gekappt/gehasht);
+// Queue-Overflow unbegrenzt (5000 onDone = Speicher/
+// Endposen-Flut, jetzt gedeckelt); finish() nullte endsAt
+// wenn onDone einen neuen Job einreihte; supported()
+// cachte false fuer immer (GPU-Reset blieb 2D-Hinweis,
+// jetzt Retry nach 15s, true bleibt); sync() begrenzt
+// Spieler/Figuren/canMove/dests/Farben (kaputter Stand =
+// keine Pawn-/JSON-Flut). Lokale WebGL-Engine im
+// UE5-Look, ehrlich kein UE5/Three-Original, kein CDN.
+// Snapshot 116 (KI3, Aufgaben 7021-7030, Ziel-Version
+// 2027.01.01-112, Refs ?v=113): Mensch lustig+fluessig,
+// genau 8 Spiele kein neues, jeder genau EIN Wuerfel
+// direkt am Haus/Figuren (boardDice116=false, nur aktiver
+// tippbar), Felder/Figuren/Ziele >=56px (60px Treffer,
+// Wuerfel 64px), Animationen NIE zeitgleich strikt
+// nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->
+// ganzer Bildschirm zerbricht/Scherben fallen->Jubel->
+// Spruch; Blitz->Flug->Spruch), Ziel-Figuren tanzen
+// dauerhaft, 10s-Countdown erst nach Queue-Ende. 116
+// repariert: Datei mensch3d116.js + globale
+// FlivantoMensch3D116 (115/114/113/112-Aliase bleiben);
+// Queue meldete waehrend clear()/Overflow-Endposen
+// busy=false/remaining=0 (Countdown/Tipp konnte
+// zeitgleich starten - jetzt busy bis Endposen fertig);
+// supported() erzeugte je Render einen neuen WebGL-
+// Kontext (jetzt gecacht); pickFun('constructor') gab
+// undefined (Prototyp), Kurz-Hex #f00 war falsch;
+// Sieger-Reset bei winnerSeat=null (Revanche gleicher
+// Sieger jubelt wieder); Rauskommen mit Ziel >0
+// teleportierte nach Feld 0 (jetzt Hopfen bis Ziel,
+// Plan-Dauer gleich); WebGL-Kontext-Wiederherstellung
+// + Render-Fehler faellt ehrlich auf 2D zurueck statt
+// totem Canvas. Lokale WebGL-Engine im UE5-Look,
+// ehrlich kein UE5/Three-Original, kein CDN.
+// Snapshot 115 (KI3, Aufgaben 6921-6930, Ziel-Version
+// 2027.01.01-111, Refs ?v=111): Mensch lustig+fluessig,
+// genau 8 Spiele kein neues, jeder genau EIN Wuerfel
+// direkt am Haus/Figuren (boardDice115=false, nur aktiver
+// tippbar), Felder/Figuren/Ziele >=56px (60px Treffer,
+// Wuerfel 64px), Animationen NIE zeitgleich strikt
+// nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->
+// ganzer Bildschirm zerbricht/Scherben fallen->Jubel->
+// Spruch; Blitz->Flug->Spruch), Ziel-Figuren tanzen
+// dauerhaft, 10s-Countdown erst nach Queue-Ende. 115
+// repariert: Datei mensch3d115.js + globale
+// FlivantoMensch3D115 (114/113/112-Aliase bleiben);
+// Queue reentrancy-sicher (clear() mitten in run()/
+// onDone crashte bzw. liess Endposen parallel zu neu
+// eingereihten Jobs laufen, Overflow-onDone ebenso);
+// setView('3d') nutzte undefiniertes wrap (Crash);
+// webgl114-on blieb beim Wechsel zu 2D stehen und
+// toetete per CSS den 2D-Ziel-Tanz (jetzt 115/114/113
+// immer zusammen an/aus); Hopfen auf max. 6 Schritte
+// gedeckelt wie der Plan (Diff>6 = Plan/Lock zu kurz,
+// kaputter Diff = Riesen-Loop); Ziel-Tanz-Pose NaN-
+// sicher; Jubel-Endpose snappt auch Sieger-Figuren.
+// Lokale WebGL-Engine im UE5-Look, kein CDN.
+// Snapshot 114 (KI3, Aufgaben 6821-6830): Mensch lustig+
+// fluessig 60fps, genau 8 Spiele kein neues, jeder genau
+// EIN Wuerfel direkt am Haus/Figuren (boardDice114=false,
+// nur aktiver tippbar), Felder/Figuren/Ziele >=56px (60px
+// Treffer, Wuerfel 64px), Animationen NIE zeitgleich strikt
+// nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->ganzer
+// Bildschirm zerbricht/Scherben fallen->Jubel->Spruch;
+// Blitz->Flug->Spruch), Ziel-Figuren tanzen dauerhaft,
+// 10s-Countdown erst nach Queue-Ende. 114: Datei
+// mensch3d114.js, globale FlivantoMensch3D114 (113/112-
+// Aliase bleiben), Auto-Refresh in games.js stoert die
+// laufende Queue nicht (neuer Stand wird erst nach Queue-
+// Ende gerendert/eingereiht). Lokale WebGL-Engine im
+// UE5-Look, ehrlich kein UE5/Three-Original, kein CDN.
+// Snapshot 113 (KI3, Aufgaben 6721-6730): Mensch lustig+
+// fluessig, genau 8 Spiele kein neues, jeder genau EIN
+// Wuerfel direkt am Haus/Figuren (boardDice113=false, nur
+// aktiver tippbar), Felder/Figuren >=56px gut beruehrbar,
+// Animationen strikt nacheinander nie zeitgleich
+// (Wuerfel->Hopfen->Arschtritt->Flug->ganzer Bildschirm
+// zerbricht/Scherben fallen->Jubel->Spruch; Blitz bei
+// Pflichtverweigerung->Flug->Spruch), Ziel-Figuren tanzen
+// dauerhaft, 10s-Zug-Anzeige erst nach Queue-Ende.
+// 113 Auto-Status: Spielstand quasi live per Auto-Poll in
+// games.js (kein manuelles Aktualisieren), hier dafuer
+// Animations-Dedupe per Signatur (createAnimOnce113):
+// derselbe Stand darf nie ein zweites Mal Wuerfel/Hopfen/
+// Tritt/Scherben/Blitz/Spruch einreihen, auch wenn Poll,
+// Aktions-Antwort und Re-Render denselben Stand liefern.
+// Lokale WebGL-Engine im UE5-Look (mensch3d113.js), ehrlich
+// kein UE5/Three-Original, kein CDN.
+// Snapshot 112 (KI3, Aufgaben 6621-6630): Mensch lustig+
+// fluessig, genau 8 Spiele kein neues/altes, jeder genau
+// EIN Wuerfel direkt am Haus/Figuren (nur aktiver tippbar,
+// kein Brett-/Zweit-Wuerfel, boardDice112=false), Treffer
+// >=56px (Figur/Ziel 60, Wuerfel 64), Animationen NIE
+// zeitgleich: Wuerfel->Hopfen->Arschtritt->Flug->ganzer
+// Bildschirm zerbricht/Scherben fallen->Jubel->Spruch,
+// Blitz->Flug->Spruch; Ziel-Figuren tanzen dauerhaft;
+// 10s/Zug erst nach Queue-Ende, Werfen Pflicht sonst
+// Blitz eigene Figur. 60fps-Auslegung: EIN rAF, Pooling
+// (112: Jubel-Ziele einmal statt je Frame, Screen-Pawn-
+// Zaehler statt Object.keys je Frame), nur transform/
+// opacity im DOM. WebGL UE5-Look ehrlich: eigene lokale
+// Engine (mensch3d113.js), kein CDN, kein UE5/Three-Orig.
+// Snapshot 111 (KI3, Aufgaben 6521-6530): Mensch lustig+
+// fluessig, 100x pingelig. Repariert: Queue-clear verschluckte
+// onDone der laufenden Animation (Figur blieb versetzt),
+// Queue-Deckel feuerte onDone SOFORT parallel, remainingMs=0
+// bei verspaetetem Timer (Countdown/Unlock mitten in der
+// Queue), Job-Endpose fiel aus wenn kein Frame vor dem
+// naechsten Job kam (Kick-Pose lief in den Flug hinein),
+// Jubel traf alle gezogenen statt nur Ziel-Figuren, Partikel
+// lebten bei Frame-Drops in den naechsten Schritt hinein,
+// Kamera-/Ziel-Scratch statt Allokationen je Frame, stale
+// Tipp-Ziele entfernter Spieler. Datei mensch3d113.js,
+// globale FlivantoMensch3D113 (110-Alias bleibt), lokale
+// WebGL-Engine im UE5-Look, ehrlich kein UE5/Three-Original.
+// Snapshot 110 (KI3, Aufgaben 6421-6430): Mensch-Frontend
+// 100x kleinlich nachgeprueft. Repariert u.a.: Opfer wurde
+// per snapPositions nach dem Hopfen schon ins Haus teleportiert
+// (vor Arschtritt/Flug), Jubel lief bei Ziel-Figuren leer,
+// statische _burst/_fired-Flags blieben nach Queue-Abbruch
+// haengen (Scherben/Konfetti fielen aus), Reduced-Motion-
+// Spruch/Riss liefen laenger als ihr Queue-Schritt (0 ms),
+// Konfetti kam nach dem Spruch statt vor ihm, Wuerfel-Emoji
+// in Spruechen = zweiter Wuerfel. Fluessig: Kamera-/Tanz-/
+// Projektions-Scratch statt Allokationen je Frame.
+// Snapshot 109 (KI3, Aufgaben 6321-6330, Version
+// 2027.01.01-105): Mensch laeuft lustig + fluessig.
+// - Lustig: Figuren-Sprueche/Reaktionen (pickFun109, rein
+//   deterministisch je Ereignis+Seed) als eigener letzter
+//   Queue-Schritt "spruch" (Wuerfel -> Hopfen -> Arschtritt
+//   -> Flug -> Vollbild-Scherben -> Jubel -> Spruch; Blitz
+//   -> Flug -> Spruch), nie zeitgleich mit einer anderen
+//   Animation. Ziel-Figuren tanzen dauerhaft (Arme winkend
+//   versetzt, Reduced Motion = statische Jubel-Pose).
+// - Fluessig 60fps-Ziel: EIN rAF-Loop, kein Layout-Read im
+//   Loop (Canvas-Rect gecacht, Invalidierung per Resize/
+//   Scroll ausserhalb), Mesh-/Matrix-/Uniform-Pooling statt
+//   Allokationen je Frame, Schattenkarte nur bei Bedarf/
+//   adaptiv, dynamische Aufloesung (DPR sinkt bei langsamen
+//   Frames, steigt wieder), nur transform/opacity im DOM.
+// - Jeder Spieler genau EIN eigener Wuerfel direkt an
+//   seinem Haus (DOM in games.js, kein Brett-/Zentral-
+//   Wuerfel, boardDice109=false), nur der aktive ist aktiv.
+// - Trefferflaeche Figur/Ziel 60px Durchmesser (Radius 30,
+//   naechstes Ziel gewinnt), zweiter Finger bricht ab.
+// - UE5-Look ehrlich: eigene kompakte lokale WebGL-Engine
+//   im Three.js-Stil, KEIN CDN, kein Fremd-Code, offline.
+//   Kein WebGL/Kontext verloren/2D: 2D/CSS-Fallback in
+//   games.js mit derselben Queue-Reihenfolge. Genau 8 Spiele.
+(function (global) {
+  'use strict';
+
+  // Feste Animations-Dauern (ms). games.js plant die Sperre
+  // (anderer erst wuerfeln, wenn fertig) + Countdown-Start
+  // mit genau diesen Werten, die Queue spielt sie ab.
+  var DUR109 = { dice: 980, hopStep: 240, enter: 550, kick: 780,
+    fly: 1050, shatter: 1500, blitz: 650, cheer: 900,
+    spruch: 950, confetti: 1800 };
+  // 110 Reduced Motion: Bewegung aus, aber statischer Riss
+  // (700 ms) und lesbarer Spruch (1600 ms) dauern echt so
+  // lange - ihr Queue-Schritt muss das abdecken, sonst laeuft
+  // der naechste Zug/Countdown zeitgleich daneben.
+  var REDUCED_DUR110 = { shatter: 700, spruch: 1600 };
+  // 120: Symbol/BigInt/werfende Objekte warfen in Number()/
+  // String() (Plan/Tanz/Queue/Spruch froren den Render ein).
+  // Nur echte Zahlen/Strings zaehlen, Rest = ehrlicher Fallback.
+  function num120(x) {
+    try {
+      if (typeof x !== 'number' && typeof x !== 'string')
+        return NaN;
+      return Number(x);
+    } catch (e) { return NaN; }
+  }
+  function str120(x) {
+    try {
+      if (typeof x === 'string') return x;
+      if (typeof x === 'number' && isFinite(x)) return String(x);
+      return '';
+    } catch (e) { return ''; }
+  }
+
+  // ---- Animations-Queue: strikt nacheinander ----
+  // Ein Job laeuft, alle anderen warten. enqueue() gibt die
+  // Gesamt-Wartezeit bis zum Ende dieses Jobs zurueck, damit
+  // die Sperre exakt bis zum Queue-Ende reicht. Scheduler
+  // ist injizierbar (Tests mit virtueller Uhr, 100x).
+  function createQueue109(opts) {
+    opts = opts || {};
+    var rawNow120 = typeof opts.now === 'function'
+      ? opts.now : null;
+    // 120: kaputte Uhr (NaN/String/Throw) meldete NaN-
+    // Restzeit = Countdown/Sperre rechneten mit NaN.
+    var now = function () {
+      try {
+        var t120 = rawNow120 ? num120(rawNow120()) : NaN;
+        return isFinite(t120) ? t120 : Date.now();
+      } catch (e) { return Date.now(); }
+    };
+    var schedule = opts.schedule || function (fn, ms) {
+      return setTimeout(fn, ms); };
+    var cancel = opts.cancel || function (id) { clearTimeout(id); };
+    var jobs = [], running = null, timer = null, endsAt = 0;
+    var overflow111 = []; // 111: onDone gedeckelter Jobs, erst
+    // wenn die Queue leer ist (nie parallel/teleportierend)
+    // 115: defer115>0 = clear()/Overflow-Flush laeuft gerade
+    // seine onDone-Endposen ab; neu eingereihte Jobs duerfen
+    // erst danach starten, sonst laeuft ihre Animation
+    // zeitgleich zu den Endposen der alten Jobs.
+    var defer115 = 0;
+    var log = [];
+    function remainingMs115() {
+      // 111: verspaeteter Timer (Hintergrund/Drosselung)
+      // darf nicht 0 melden, solange Jobs offen sind.
+      var byEnds = endsAt ? Math.max(0, endsAt - now()) : 0;
+      // 116: Endposen (clear/Overflow, defer115) laufen
+      // noch = Queue ist NICHT frei (nie zeitgleich).
+      if (!running && !jobs.length)
+        return Math.max(byEnds,
+          (defer115 > 0 || overflow111.length) ? 1 : 0);
+      var sum = 0;
+      if (running) sum += Math.max(0,
+        running.startedAt + running.ms - now());
+      for (var i = 0; i < jobs.length; i++) sum += jobs[i].ms;
+      return Math.max(byEnds, sum, 1);
+    }
+    function flushOverflow111() {
+      if (running || jobs.length || defer115 > 0) return;
+      var list = overflow111; overflow111 = [];
+      if (!list.length) return;
+      defer115++;
+      list.forEach(function (fn) {
+        try { fn(); } catch (e) {} });
+      defer115--;
+      pump();
+    }
+    function pump() {
+      if (defer115 > 0) return; // 115: erst Endposen fertig
+      // 111: iterativ statt Rekursion bei vielen 0-ms-Jobs
+      // (Reduced Motion: fast alle Schritte 0 ms).
+      while (!running && jobs.length) {
+        var job115 = jobs.shift();
+        running = job115;
+        running.startedAt = now();
+        log.push({ name: running.name, start: running.startedAt,
+          ms: running.ms, end: running.startedAt + running.ms });
+        if (log.length > 60) log.shift();
+        try { if (running.run) running.run(); } catch (e) {}
+        // 115: run() kann clear() gerufen haben (Raumwechsel
+        // mitten im Job) - dann ist dieser Job schon beendet
+        // (onDone lief in clear), kein Timer/Crash mehr.
+        if (running !== job115) {
+          if (defer115 > 0) return;
+          continue;
+        }
+        if (running.ms > 0) {
+          try { timer = schedule(finish, running.ms); }
+          catch (e) { timer = null; finish(); }
+          return;
+        }
+        var done0 = running; running = null;
+        if (done0.onDone) {
+          try { done0.onDone(); } catch (e) {} }
+        if (defer115 > 0) return;
+      }
+      if (!running && !jobs.length) {
+        endsAt = 0;
+        flushOverflow111();
+      }
+    }
+    function finish() {
+      if (timer != null) { try { cancel(timer); } catch (e) {} }
+      timer = null;
+      var done = running; running = null;
+      if (done && done.onDone) { try { done.onDone(); } catch (e) {} }
+      // 117: onDone kann einen neuen Job eingereiht haben
+      // (running!=null) - endsAt dann NICHT nullen.
+      if (!running && !jobs.length && !overflow111.length)
+        endsAt = 0;
+      pump();
+    }
+    return {
+      enqueue: function (name, ms, run, onDone) {
+        ms = Math.min(10000, Math.max(0,
+          Math.round(num120(ms) || 0)));
+        if (jobs.length >= 32) { // Deckel: Animation faellt
+          // aus, aber onDone (Endstand) erst nach Queue-Ende.
+          // 117: Overflow selbst gedeckelt (Spam = sonst
+          // tausende Endposen auf einmal + Speicherflut).
+          if (onDone && overflow111.length < 32)
+            overflow111.push(onDone);
+          // 115: Restzeit ehrlich (Timer kann verspaetet
+          // sein, endsAt allein meldete dann 0 = Countdown
+          // mitten in der Animation).
+          return remainingMs115();
+        }
+        var t = now();
+        // 115: Backlog aus echter Restzeit statt nur endsAt,
+        // damit ein verspaeteter Timer die Sperre nicht
+        // verkuerzt.
+        var backlog115 = (running || jobs.length)
+          ? remainingMs115() : 0;
+        endsAt = t + backlog115 + ms;
+        jobs.push({ name: (str120(name) || 'anim').slice(0, 40),
+          ms: ms, run: run, onDone: onDone });
+        pump();
+        return Math.max(0, endsAt - t);
+      },
+      busy: function () {
+        // 116: auch waehrend Endposen/Overflow-Flush busy.
+        return !!running || jobs.length > 0 ||
+          defer115 > 0 || overflow111.length > 0; },
+      remainingMs: remainingMs115,
+      current: function () {
+        return running ? { name: running.name, ms: running.ms,
+          startedAt: running.startedAt } : null; },
+      pendingNames: function () {
+        return (running ? [running.name] : []).concat(
+          jobs.map(function (j) { return j.name; })); },
+      log: function () { return log.slice(); },
+      clear: function () {
+        // 111: auch laufender Job bekommt onDone (Endstand),
+        // sonst bleibt die Figur in Kick-/Flug-Pose stehen.
+        // 115: defer115 haelt waehrend der Endposen jeden
+        // neu eingereihten Job zurueck (nie zeitgleich).
+        var dropped = jobs; jobs = []; endsAt = 0;
+        if (timer != null) { try { cancel(timer); } catch (e) {} }
+        timer = null;
+        var wasRunning = running; running = null;
+        defer115++;
+        if (wasRunning && wasRunning.onDone) {
+          try { wasRunning.onDone(); } catch (e) {} }
+        dropped.forEach(function (j) {
+          if (j.onDone) { try { j.onDone(); } catch (e) {} }
+        });
+        defer115--;
+        if (!jobs.length) flushOverflow111();
+        else pump();
+      }
+    };
+  }
+
+  // Reine Plan-Rechnung (keine Seiteneffekte): welche Schritte
+  // in welcher Reihenfolge, wie lange gesamt. input:
+  // {dice, blitz, moves:[{steps,enter}], captures, cheer,
+  //  confetti, reduced}
+  function planSteps109(input) {
+    input = input || {};
+    var steps = [];
+    function add(name, ms) {
+      var eff = input.reduced
+        ? (REDUCED_DUR110[name] || 0) : ms;
+      steps.push({ name: name, ms: eff }); }
+    if (input.dice) add('dice', DUR109.dice);
+    if (input.blitz) {
+      add('blitz', DUR109.blitz);
+      add('blitz-fly', DUR109.fly);
+    }
+    (Array.isArray(input.moves) ? input.moves : [])
+      .slice(0, 16).forEach(function (m, i) {
+      if (!m) return;
+      // 111: Schritte klemmen (kaputter Stand = keine
+      // Minuten-Queue), Mensch zieht max. 6 Felder.
+      // 116: Rauskommen + weitere Felder (Poll verpasst)
+      // = enter + Hopfen, sonst Teleport nach Feld 0.
+      add('hop' + i, m.enter
+        ? DUR109.enter + Math.min(5, Math.max(0,
+            Math.floor(num120(m.steps) || 1) - 1)) *
+            DUR109.hopStep
+        : Math.min(6, Math.max(1,
+            Math.floor(num120(m.steps) || 1))) * DUR109.hopStep);
+    });
+    // 121: max. 15 Opfer (16 Figuren) fliegen in der Queue
+    // wirklich - Plan-Deckel 12 machte Sperre/Countdown
+    // kuerzer als die laufende Animation.
+    var cap = Math.min(16,
+      Math.max(0, Math.floor(num120(input.captures) || 0)));
+    if (cap > 0) {
+      add('kick', DUR109.kick);
+      for (var c = 0; c < cap; c++) add('victim-fly' + c, DUR109.fly);
+      add('shatter', DUR109.shatter);
+    }
+    if (input.cheer) add('cheer', DUR109.cheer);
+    // 110: Konfetti gehoert zum Jubel, Spruch bleibt letzter
+    // Schritt (vorher Konfetti NACH dem Spruch).
+    if (input.confetti) add('confetti', DUR109.confetti);
+    if (input.fun) add('spruch', DUR109.spruch);
+    var ms = steps.reduce(function (s, x) { return s + x.ms; }, 0);
+    return { steps: steps, ms: ms };
+  }
+
+  function webglSupported109(doc) {
+    try {
+      if (!doc || !doc.createElement) return false;
+      var c = doc.createElement('canvas');
+      var gl = c.getContext && (c.getContext('webgl2') ||
+        c.getContext('webgl') || c.getContext('experimental-webgl'));
+      if (!gl) return false;
+      var lose = gl.getExtension && gl.getExtension('WEBGL_lose_context');
+      if (lose && lose.loseContext) lose.loseContext();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // ---- kleine Mathe (Three.js-Stil, spaltenweise Mat4) ----
+  function mIdent() { return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
+  function mMulInto(o, a, b) {
+    for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) {
+      var s = 0;
+      for (var k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+      o[c * 4 + r] = s;
+    }
+    return o;
+  }
+  function mMul(a, b) { return mMulInto(new Array(16), a, b); }
+  function mPersp(fovy, aspect, near, far) {
+    // 120: Symbol/BigInt/NaN-Aspect = Throw bzw. NaN-Matrix
+    // (Brett weg). Kaputte Werte = ehrliche Standard-Kamera.
+    fovy = num120(fovy); aspect = num120(aspect);
+    near = num120(near); far = num120(far);
+    // 121: Extremwerte (fovy 1e-308, near 1e308, Aspect
+    // denormal) ergaben Infinity in der Matrix = Brett weg.
+    if (!isFinite(fovy) || fovy < 0.1 || fovy > 2.5)
+      fovy = 0.9;
+    if (!isFinite(aspect) || aspect < 0.1 || aspect > 10)
+      aspect = 1;
+    if (!isFinite(near) || near < 0.01 || near > 10)
+      near = 0.1;
+    if (!isFinite(far) || far <= near || far > 1000)
+      far = near + 100;
+    var f = 1 / Math.tan(fovy / 2), o = new Array(16).fill(0);
+    o[0] = f / aspect; o[5] = f;
+    o[10] = (far + near) / (near - far); o[11] = -1;
+    o[14] = 2 * far * near / (near - far);
+    return o;
+  }
+  function mOrtho(l, r, b, t, n, f) {
+    var o = mIdent();
+    o[0] = 2 / (r - l); o[5] = 2 / (t - b); o[10] = -2 / (f - n);
+    o[12] = -(r + l) / (r - l); o[13] = -(t + b) / (t - b);
+    o[14] = -(f + n) / (f - n);
+    return o;
+  }
+  function vSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+  function vCross(a, b) {
+    return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2],
+      a[0]*b[1]-a[1]*b[0]]; }
+  function vNorm(a) {
+    var l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0]/l, a[1]/l, a[2]/l]; }
+  function mLookAt(eye, center, up) {
+    var z = vNorm(vSub(eye, center));
+    var x = vNorm(vCross(up, z));
+    var y = vCross(z, x);
+    return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]),
+      -(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]),
+      -(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]), 1];
+  }
+  // 111: Into-Varianten (Scratch statt Allokation je Frame).
+  var _lookScratch111 = { z: [0,0,0], x: [0,0,0], y: [0,0,0] };
+  function mLookAtInto111(o, eye, center, up) {
+    var z = _lookScratch111.z, x = _lookScratch111.x,
+      y = _lookScratch111.y;
+    z[0]=eye[0]-center[0]; z[1]=eye[1]-center[1];
+    z[2]=eye[2]-center[2];
+    var zl = Math.hypot(z[0],z[1],z[2]) || 1;
+    z[0]/=zl; z[1]/=zl; z[2]/=zl;
+    x[0]=up[1]*z[2]-up[2]*z[1]; x[1]=up[2]*z[0]-up[0]*z[2];
+    x[2]=up[0]*z[1]-up[1]*z[0];
+    var xl = Math.hypot(x[0],x[1],x[2]) || 1;
+    x[0]/=xl; x[1]/=xl; x[2]/=xl;
+    y[0]=z[1]*x[2]-z[2]*x[1]; y[1]=z[2]*x[0]-z[0]*x[2];
+    y[2]=z[0]*x[1]-z[1]*x[0];
+    o[0]=x[0]; o[1]=y[0]; o[2]=z[0]; o[3]=0;
+    o[4]=x[1]; o[5]=y[1]; o[6]=z[1]; o[7]=0;
+    o[8]=x[2]; o[9]=y[2]; o[10]=z[2]; o[11]=0;
+    o[12]=-(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]);
+    o[13]=-(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]);
+    o[14]=-(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]);
+    o[15]=1;
+    return o;
+  }
+  function mPerspInto111(o, fovy, aspect, near, far) {
+    var f = 1 / Math.tan(fovy / 2);
+    for (var i = 0; i < 16; i++) o[i] = 0;
+    o[0] = f / aspect; o[5] = f;
+    o[10] = (far + near) / (near - far); o[11] = -1;
+    o[14] = 2 * far * near / (near - far);
+    return o;
+  }
+  var _camCenter111 = [0, 0, 0.2], _camUp111 = [0, 1, 0];
+  var _trsTmp1 = new Array(16), _trsTmp2 = new Array(16);
+  function mTRSInto(out, px, py, pz, rx, ry, rz, sx, sy, sz) {
+    var cx = Math.cos(rx), sxn = Math.sin(rx);
+    var cy = Math.cos(ry), syn = Math.sin(ry);
+    var cz = Math.cos(rz), szn = Math.sin(rz);
+    // 109: keine Allokationen je Mesh/Frame (Pool-Arrays).
+    var ryM = _trsTmp1, rxM = _trsTmp2;
+    ryM[0]=cy;ryM[1]=0;ryM[2]=-syn;ryM[3]=0;ryM[4]=0;ryM[5]=1;
+    ryM[6]=0;ryM[7]=0;ryM[8]=syn;ryM[9]=0;ryM[10]=cy;ryM[11]=0;
+    ryM[12]=0;ryM[13]=0;ryM[14]=0;ryM[15]=1;
+    rxM[0]=1;rxM[1]=0;rxM[2]=0;rxM[3]=0;rxM[4]=0;rxM[5]=cx;
+    rxM[6]=sxn;rxM[7]=0;rxM[8]=0;rxM[9]=-sxn;rxM[10]=cx;rxM[11]=0;
+    rxM[12]=0;rxM[13]=0;rxM[14]=0;rxM[15]=1;
+    mMulInto(out, ryM, rxM);
+    rxM[0]=cz;rxM[1]=szn;rxM[2]=0;rxM[3]=0;rxM[4]=-szn;rxM[5]=cz;
+    rxM[6]=0;rxM[7]=0;rxM[8]=0;rxM[9]=0;rxM[10]=1;rxM[11]=0;
+    rxM[12]=0;rxM[13]=0;rxM[14]=0;rxM[15]=1;
+    mMulInto(ryM, out, rxM);
+    rxM[0]=sx;rxM[1]=0;rxM[2]=0;rxM[3]=0;rxM[4]=0;rxM[5]=sy;
+    rxM[6]=0;rxM[7]=0;rxM[8]=0;rxM[9]=0;rxM[10]=sz;rxM[11]=0;
+    rxM[12]=0;rxM[13]=0;rxM[14]=0;rxM[15]=1;
+    mMulInto(out, ryM, rxM);
+    out[12] = px; out[13] = py; out[14] = pz;
+    return out;
+  }
+  var _trsScratch109 = new Array(16);
+  function mTRS(px, py, pz, rx, ry, rz, sx, sy, sz) {
+    // Scratch-Matrix: add() kopiert sie sofort in den Pool,
+    // kein Aufrufer darf die Referenz behalten (Tests nutzen
+    // mMul/mPersp, nicht mTRS-Referenzen).
+    return mTRSInto(_trsScratch109, px, py, pz, rx, ry, rz, sx, sy, sz);
+  }
+  var _hexCache109 = Object.create(null); // 117 kein Prototyp
+  var _hexCount118 = 0; // 118 kein Object.keys je Fehlgriff
+  function hexRgb(hex) {
+    // 117: '__proto__'/'constructor' lieferten Prototyp/
+    // Funktion als "Farbe" (NaN-Mesh), Riesen-Key wurde
+    // als Cache-Schluessel gespeichert.
+    var key = (str120(hex) || '#ffffff').slice(0, 32); // 120
+    if (_hexCache109[key]) return _hexCache109[key];
+    // 116: Kurz-Hex #rgb korrekt erweitern (#f00 war
+    // vorher fast schwarz/gruen), Muell = Weiss.
+    var h116 = key.replace(/^#/, '');
+    if (/^[0-9a-fA-F]{3}$/.test(h116))
+      h116 = h116[0] + h116[0] + h116[1] + h116[1] +
+        h116[2] + h116[2];
+    var n = /^[0-9a-fA-F]{6}$/.test(h116)
+      ? parseInt(h116, 16) : 0xffffff;
+    var rgb = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255,
+      (n & 255) / 255];
+    if (_hexCount118 < 64) { _hexCache109[key] = rgb;
+      _hexCount118++; } // 118
+    return rgb;
+  }
+  function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+  function easeInOut(t) {
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function clamp01(t) { return Math.max(0, Math.min(1, t)); }
+
+
+  // ---- Lustig (6321): Sprueche/Reaktionen der Figuren ----
+  // Rein + deterministisch: gleiches Ereignis + gleicher
+  // Seed = gleicher Spruch (Poll/Re-Render aendert nichts,
+  // Tests 100x). Familienfreundlich, Arschtritt bleibt.
+  var FUN109 = {
+    // 110: kein Wuerfel-Emoji in Spruechen - jeder Spieler
+    // hat genau EINEN Wuerfel (am Haus), kein zweiter in Text.
+    six: ['SECHS! Mein Würfel liebt mich! 😎',
+      'Sechs! Nochmal, nochmal, nochmal! 🎉',
+      'Eine 6! Der Würfel hat heute gute Laune 😄',
+      'SECHS! Ich bin nicht zu stoppen! 🚀',
+      'Sechs! Mein Haus jubelt schon! 🏠🎉',
+      'Eine 6 – Vollgas, aber lustig! 🏎️💨'],
+    one: ['Eine 1 … mein Würfel macht Mittagsschlaf 😴',
+      'Eins. Langsam, aber mit Stil 🐌',
+      'Nur eine 1? Der Würfel übt noch 😅',
+      'Eine 1 – kleiner Schritt für mich, großer fürs Brett 🐾',
+      'Eins! Ich nehme die gemütliche Route 🛋️',
+      'Eine 1 … mein Fuß ist noch im Winterschlaf 🥱'],
+    enter: ['🏠➡️ Raus aus dem Haus, rein ins Abenteuer!',
+      '🚪 Klopf, klopf – ich bin draußen! 😎',
+      '🏃 Endlich raus! Frische Luft! 🌤️',
+      '🎉 Rausgekommen! Jetzt wird es ernst … lustig ernst 😄'],
+    capture: ['🦶💥 ARSCHTRITT! Ab nach Hause mit dir! 😂',
+      '💥 Zack! Mein Fuß war schneller als dein Plan!',
+      '🦶 Tritt, Flug, Haus – perfekte Landung! ✈️😄',
+      '😎 Werfen ist Pflicht, Spaß ist Bonus! 💥',
+      '🦶 Arschtritt deluxe – Flug inklusive! 😂',
+      '💥 Getroffen! Dein Haus wartet schon! 🏠'],
+    victim: ['😱 Aua! Mein Hintern fliegt nach Hause!',
+      '🌀 Ich fliege! …und lande im Haus 😅',
+      '😭 Das war ein Arschtritt mit Ansage!',
+      '🏠 Zurück ins Haus. Ich komme wieder! 💪',
+      '😵 Salto rückwärts ins Haus – 10 Punkte! 🤸',
+      '🍑 Mein Hintern kennt jetzt den Heimweg! 😅'],
+    goal: ['⭐ ZIEL! Tanzparty in der Zielreihe! 💃🕺',
+      '🎉 Geschafft! Jetzt wird dauerhaft getanzt!',
+      '🏁 Im Ziel! Meine Füße tanzen von allein 😄',
+      '⭐ Ziel erreicht – Jubelmodus AN! 🎊'],
+    safe: ['🛡️ Safe-Punkt! Hier darf mich keiner treten 😌',
+      '🛡️ Sicher! Arschtritte bitte woanders abgeben 😄',
+      '😎 Auf dem Safe-Punkt bin ich unantastbar!',
+      '🛡️ Safe! Ich winke den Arschtritten von hier 😄'],
+    blitz: ['⚡ BLITZ! Werfen war Pflicht – aua, mein Hintern! 😱',
+      '⚡ Zu langsam! Der Blitz schickt mich nach Hause!',
+      '🌩️ Pflicht-Wurf verpasst = Blitz-Flug ins Haus! 😅',
+      '⚡ Blitz-Flug! Nächstes Mal trete ich selbst! 🦶'],
+    winner: ['🏆 GEWONNEN! Alle Figuren tanzen! 💃🕺🎉',
+      '👑 Champion! Das Brett gehört mir! 😎',
+      '🎊 Sieg! Konfetti für alle, Tanz für meine Figuren!',
+      '🏆 Alle im Ziel – Tanzfläche eröffnet! 💃🕺'],
+    roll: ['🎉 Weiter gehts – mein Fuß ist schon warm! 🦶',
+      '😄 Guter Wurf! Jetzt wird gehüpft!',
+      '🚀 Auf gehts – Ziel, ich komme!',
+      '😎 Mein Würfel und ich: ein Team!',
+      '🏃 Hopp, hopp – nicht trödeln!',
+      '🎈 Leichter Schritt, große Pläne!'],
+    mustCapture: ['⚔️ Werfen ist Pflicht! Mein Fuß juckt schon 🦶😄',
+      '💥 Arschtritt oder Blitz – such dir was aus! ⚡',
+      '🦶 Pflicht-Tritt wartet – mein Fuß ist bereit! 😎',
+      '⚔️ Werfen oder Blitz – ich nehme den Arschtritt! 💥']
+  };
+  function pickFun109(event, seed) {
+    // 116: 'constructor'/'toString' sind keine Ereignisse
+    // (Prototyp gab undefined als Spruch zurueck).
+    var list = typeof event === 'string' && // 120
+      Object.prototype.hasOwnProperty.call(
+      FUN109, event) && Array.isArray(FUN109[event])
+      ? FUN109[event] : FUN109.enter;
+    var h = 2166136261, str = str120(event).slice(0, 32) +
+      ':' + str120(seed).slice(0, 224); // 117/118/120
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return list[Math.abs(h) % list.length];
+  }
+
+  // Ziel-Tanz: reine Pose je Zeit/Figur (Test 100x).
+  function goalDancePoseInto110(out, tSec, ti, pi) {
+    // 115: NaN/Infinity (kaputte Uhr/Indizes) darf die
+    // Ziel-Figur nicht per NaN-Pose verschwinden lassen.
+    // 117: endliche Riesenwerte (1e308) machten ph=
+    // Infinity, sin(Infinity)=NaN, Ziel-Figur weg.
+    // Phase modulo 2*PI*100 haelt alles endlich.
+    var t115 = isFinite(num120(tSec))
+      ? num120(tSec) % 628.3185307179586 : 0;
+    var ti115 = isFinite(num120(ti)) ? num120(ti) % 64 : 0;
+    var pi115 = isFinite(num120(pi)) ? num120(pi) % 64 : 0;
+    var ph = t115 * 4.2 + ti115 * 1.3 + pi115 * 0.7;
+    out.bob = Math.abs(Math.sin(ph)) * 0.22;
+    out.sway = Math.sin(ph) * 0.10;
+    out.lean = Math.sin(ph * 0.5) * 0.16;
+    out.arm = 0.75 + 0.25 * Math.sin(ph + 1.1);
+    out.armL = 0.72 + 0.28 * Math.sin(ph + 1.1);
+    out.armR = 0.72 + 0.28 * Math.sin(ph + 1.1 + Math.PI);
+    out.rot = Math.sin(ph * 0.5) * 0.45;
+    return out;
+  }
+  function goalDancePose109(tSec, ti, pi) {
+    return goalDancePoseInto110({}, tSec, ti, pi);
+  }
+  var _danceScratch110 = {};
+  // 113: Animations-Dedupe. once(key) = true nur beim
+  // ersten Mal, danach false; gedeckelt (FIFO), leerer
+  // Schluessel zaehlt nie als gesehen (kein Schlucken).
+  function createAnimOnce113(cap) {
+    var max = Math.max(4, Math.min(256,
+      Math.floor(num120(cap)) || 48));
+    var seen = Object.create(null), order = [];
+    var once = function (key) {
+      if (key == null || key === '') return true;
+      var k = str120(key); // 120 Symbol/Throw-Objekt
+      if (!k) return true;
+      // 117: Riesen-Signatur nicht roh speichern (Speicher),
+      // Hash+Laenge unterscheidet weiter praktisch sicher.
+      if (k.length > 256) {
+        var h117 = 2166136261;
+        for (var i117 = 0; i117 < k.length; i117++) {
+          h117 ^= k.charCodeAt(i117);
+          h117 = Math.imul(h117, 16777619); }
+        k = 'h' + (h117 >>> 0).toString(36) + ':' + k.length;
+      }
+      if (seen[k]) return false;
+      seen[k] = true; order.push(k);
+      while (order.length > max) delete seen[order.shift()];
+      return true;
+    };
+    once.reset = function () { seen = Object.create(null); order = []; };
+    once.size = function () { return order.length; };
+    return once;
+  }
+  var supportedCache116 = null, supportedAt117 = 0;
+  var api = { DUR: DUR109, REDUCED_DUR: REDUCED_DUR110,
+    createQueue: createQueue109,
+    planSteps: planSteps109, goalDancePose: goalDancePose109,
+    boardDice109: false, boardDice110: false,
+    boardDice112: false, boardDice113: false,
+    boardDice114: false, boardDice115: false,
+    boardDice116: false, boardDice117: false,
+    boardDice118: false, boardDice119: false,
+    boardDice120: false, boardDice121: false,
+    version114: 114, version115: 115, version116: 116,
+    version117: 117, version118: 118, version119: 119,
+    version120: 120, version121: 121,
+    touch114: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    touch115: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    touch116: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    touch117: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    touch118: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    touch119: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    touch120: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    touch121: { minPx: 56, pawnPx: 60, destPx: 60,
+      dicePx: 64, radiusPx: 30 },
+    createAnimOnce: createAnimOnce113,
+    pickFun: pickFun109,
+    funEvents: Object.keys(FUN109), supported: function () {
+      // 116: gecacht - vorher erzeugte jeder Render
+      // (ludoViewHint) einen neuen WebGL-Kontext.
+      // 117: false nicht fuer immer (GPU-Reset/Kontext
+      // kommt zurueck) - nach 15 s erneut pruefen.
+      if (supportedCache116 === true) return true;
+      if (supportedCache116 === false &&
+          Date.now() - supportedAt117 < 15000) return false;
+      supportedAt117 = Date.now();
+      supportedCache116 = typeof document !== 'undefined' &&
+        webglSupported109(document);
+      return supportedCache116; },
+    _test: { mMul: mMul, mPersp: mPersp, mLookAt: mLookAt,
+      mTRS: mTRS, hexRgb: hexRgb, webglSupported: webglSupported109 } };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+    return;
+  }
+  global.FlivantoMensch3D121 = api; // 121
+  global.FlivantoMensch3D120 = api; // Alias
+  global.FlivantoMensch3D119 = api; // Alias
+  global.FlivantoMensch3D118 = api; // Alias
+  global.FlivantoMensch3D117 = api; // Alias
+  global.FlivantoMensch3D116 = api; // Alias
+  global.FlivantoMensch3D115 = api; // Alias
+  global.FlivantoMensch3D114 = api; // Alias
+  global.FlivantoMensch3D113 = api; // Alias
+  global.FlivantoMensch3D112 = api; // Alias fuer Alt-Refs
+  if (typeof document === 'undefined') return;
+
+  // ================= WebGL-Renderer =================
+  var VS = [
+    'attribute vec3 aPos; attribute vec3 aNorm;',
+    'uniform mat4 uMVP; uniform mat4 uModel; uniform mat4 uLightMVP;',
+    'varying vec3 vNorm; varying vec3 vWorld; varying vec4 vLightPos;',
+    'void main(){ vec4 w = uModel * vec4(aPos,1.0);',
+    ' vWorld = w.xyz; vNorm = mat3(uModel) * aNorm;',
+    ' vLightPos = uLightMVP * w;',
+    ' gl_Position = uMVP * vec4(aPos,1.0); }'
+  ].join('\n');
+  var FS = [
+    'precision mediump float;',
+    'varying vec3 vNorm; varying vec3 vWorld; varying vec4 vLightPos;',
+    'uniform vec3 uColor; uniform vec3 uEmissive;',
+    'uniform float uAlpha; uniform float uShine; uniform float uRim;',
+    'uniform vec3 uCam; uniform sampler2D uShadow;',
+    'uniform float uShadowOn; uniform float uTime;',
+    'float shadowF(){ if(uShadowOn < 0.5) return 1.0;',
+    ' vec3 p = vLightPos.xyz / vLightPos.w * 0.5 + 0.5;',
+    ' if(p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;',
+    ' float s = 0.0; float texel = 1.0 / 1024.0;',
+    ' for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++){',
+    '  float d = texture2D(uShadow,',
+    '   p.xy + vec2(float(x),float(y)) * texel).r;',
+    '  s += (p.z - 0.0018 > d) ? 0.45 : 1.0; }',
+    ' return s / 9.0; }',
+    'void main(){',
+    ' vec3 N = normalize(vNorm);',
+    ' vec3 V = normalize(uCam - vWorld);',
+    ' if(dot(N,V) < 0.0) N = -N;',
+    ' vec3 L = normalize(vec3(-0.45, 0.85, 0.35));',
+    ' float diff = max(dot(N,L), 0.0);',
+    ' vec3 H = normalize(L + V);',
+    ' float spec = pow(max(dot(N,H),0.0), uShine) * 0.9;',
+    // Neon-Punktlichter Magenta/Cyan (UE5-Look der Vorschau)
+    ' vec3 p1 = vec3(-7.0,3.2,-4.0) - vWorld;',
+    ' vec3 p2 = vec3(7.0,3.2,4.5) - vWorld;',
+    ' float a1 = max(dot(N,normalize(p1)),0.0) / (1.0 + 0.045*dot(p1,p1));',
+    ' float a2 = max(dot(N,normalize(p2)),0.0) / (1.0 + 0.045*dot(p2,p2));',
+    ' vec3 neon = vec3(1.0,0.16,0.55)*a1*1.15 + vec3(0.1,0.65,1.0)*a2*1.05;',
+    ' float fres = pow(1.0 - max(dot(N,V),0.0), 3.0);',
+    ' float sh = shadowF();',
+    ' vec3 col = uColor * (0.34 + 0.85*diff*sh) + neon * (0.35+0.65*sh)',
+    '   + vec3(1.0,0.98,0.95) * spec * sh',
+    '   + vec3(0.55,0.35,1.0) * fres * uRim + uEmissive;',
+    // sanfter Licht-Sweep ueber Glasflaechen (Reflexion)
+    ' float sweep = pow(max(0.0, 1.0 - abs(vWorld.x*0.55 + vWorld.z*0.35',
+    '   - sin(uTime*0.35)*7.0) / 2.6), 3.0);',
+    ' col += vec3(0.7,0.8,1.0) * sweep * uRim * 0.35;',
+    ' float fog = clamp((length(uCam - vWorld) - 18.0) / 22.0, 0.0, 0.55);',
+    ' col = mix(col, vec3(0.03,0.01,0.10), fog);',
+    ' gl_FragColor = vec4(col, uAlpha); }'
+  ].join('\n');
+  var VS_DEPTH = 'attribute vec3 aPos; uniform mat4 uMVP;' +
+    'void main(){ gl_Position = uMVP * vec4(aPos,1.0); }';
+  var FS_DEPTH = 'precision mediump float;' +
+    'void main(){ gl_FragColor = vec4(gl_FragCoord.z,0.0,0.0,1.0); }';
+  var VS_LINE = 'attribute vec3 aPos; uniform mat4 uMVP;' +
+    'void main(){ gl_Position = uMVP * vec4(aPos,1.0); }';
+  var FS_LINE = 'precision mediump float; uniform vec4 uColor;' +
+    'void main(){ gl_FragColor = uColor; }';
+
+  function compile(gl, type, src) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      gl.deleteShader(sh); return null;
+    }
+    return sh;
+  }
+  function program(gl, vs, fs) {
+    var v = compile(gl, gl.VERTEX_SHADER, vs);
+    var f = compile(gl, gl.FRAGMENT_SHADER, fs);
+    if (!v || !f) return null;
+    var p = gl.createProgram();
+    gl.attachShader(p, v); gl.attachShader(p, f);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+    var uni = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (var i = 0; i < n; i++) {
+      var info = gl.getActiveUniform(p, i);
+      uni[info.name] = gl.getUniformLocation(p, info.name);
+    }
+    return { p: p, uni: uni,
+      aPos: gl.getAttribLocation(p, 'aPos'),
+      aNorm: gl.getAttribLocation(p, 'aNorm') };
+  }
+
+  // Geometrien (geteilt): Box, Zylinder, Kugel, Kegel, Ring
+  function geoBox() {
+    var f = [
+      [[0,0,1],[ -0.5,-0.5,0.5, 0.5,-0.5,0.5, 0.5,0.5,0.5, -0.5,0.5,0.5]],
+      [[0,0,-1],[0.5,-0.5,-0.5, -0.5,-0.5,-0.5, -0.5,0.5,-0.5, 0.5,0.5,-0.5]],
+      [[1,0,0],[0.5,-0.5,0.5, 0.5,-0.5,-0.5, 0.5,0.5,-0.5, 0.5,0.5,0.5]],
+      [[-1,0,0],[-0.5,-0.5,-0.5, -0.5,-0.5,0.5, -0.5,0.5,0.5, -0.5,0.5,-0.5]],
+      [[0,1,0],[-0.5,0.5,0.5, 0.5,0.5,0.5, 0.5,0.5,-0.5, -0.5,0.5,-0.5]],
+      [[0,-1,0],[-0.5,-0.5,-0.5, 0.5,-0.5,-0.5, 0.5,-0.5,0.5, -0.5,-0.5,0.5]]
+    ], pos = [], norm = [], idx = [];
+    f.forEach(function (face, fi) {
+      var base = fi * 4;
+      for (var i = 0; i < 4; i++) {
+        pos.push(face[1][i*3], face[1][i*3+1], face[1][i*3+2]);
+        norm.push(face[0][0], face[0][1], face[0][2]);
+      }
+      idx.push(base, base+1, base+2, base, base+2, base+3);
+    });
+    return { pos: pos, norm: norm, idx: idx };
+  }
+  function geoCyl(seg, topR) {
+    var pos = [], norm = [], idx = [], i, a, c, s;
+    for (i = 0; i <= seg; i++) {
+      a = i / seg * Math.PI * 2; c = Math.cos(a); s = Math.sin(a);
+      pos.push(c*0.5, -0.5, s*0.5, c*topR, 0.5, s*topR);
+      var ny = (0.5 - topR) * 2;
+      var nl = Math.hypot(1, ny);
+      norm.push(c/nl, ny/nl, s/nl, c/nl, ny/nl, s/nl);
+      if (i < seg) {
+        var b = i * 2;
+        idx.push(b, b+2, b+1, b+1, b+2, b+3);
+      }
+    }
+    // Deckel
+    var center = pos.length / 3;
+    pos.push(0, 0.5, 0); norm.push(0, 1, 0);
+    for (i = 0; i < seg; i++) {
+      a = i / seg * Math.PI * 2;
+      pos.push(Math.cos(a)*topR, 0.5, Math.sin(a)*topR);
+      norm.push(0, 1, 0);
+      idx.push(center, center + 1 + (i + 1) % seg, center + 1 + i);
+    }
+    return { pos: pos, norm: norm, idx: idx };
+  }
+  function geoSphere(seg, rings) {
+    var pos = [], norm = [], idx = [];
+    for (var r = 0; r <= rings; r++) {
+      var phi = r / rings * Math.PI;
+      for (var i = 0; i <= seg; i++) {
+        var th = i / seg * Math.PI * 2;
+        var x = Math.sin(phi) * Math.cos(th) * 0.5;
+        var y = Math.cos(phi) * 0.5;
+        var z = Math.sin(phi) * Math.sin(th) * 0.5;
+        pos.push(x, y, z); norm.push(x*2, y*2, z*2);
+      }
+    }
+    for (var r2 = 0; r2 < rings; r2++) for (var i2 = 0; i2 < seg; i2++) {
+      var a = r2 * (seg + 1) + i2, b = a + seg + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+    return { pos: pos, norm: norm, idx: idx };
+  }
+
+  var state = {
+    canvas: null, gl: null, prog: null, progDepth: null,
+    progLine: null, geos: null, shadowTex: null, shadowFbo: null,
+    raf: 0, active: false, failed: false, wrap: null, sceneEl: null,
+    queue: createQueue109(), jobAnim: null, jobStart: 0,
+    animOnce113: createAnimOnce113(48),
+    pawns: {}, pawnOrder: [], lastTokens: null, roomId: null,
+    view: { mode: '3d', tilt: 30, zoom: 1, panX: 0, panY: 0 },
+    reduced: false, canMove: [], selected: null, dests: [],
+    mySeat: null, colors: ['#ff2e55', '#2255ff', '#1fae4e', '#f5b800'],
+    xyFn: null, stackFn: null, onTokenTap: null, onDestTap: null,
+    fx: null,
+    lightning: null, particles: [], shards: [], time0: Date.now(),
+    screenPawns: {}, screenPawnCount112: 0, screenDests: [],
+    camPos: [0, 13, 10], vp: null, winnerSeat: null,
+    // 109 fluessig: Rect-Cache (kein Layout-Read im rAF-Loop),
+    // Mesh-Pool, adaptive Qualitaet (dynamische Aufloesung).
+    rect109: null, rectDirty109: true, frame109: 0,
+    perf109: { emaMs: 16.7, dprScale: 1, shadowEvery: 1,
+      frames: 0, slowStreak: 0, fastStreak: 0 },
+    meshPool109: [], meshCount109: 0, linePool109: [],
+    lineCount109: 0, mvp109: new Array(16),
+    f32_109: typeof Float32Array !== 'undefined'
+      ? new Float32Array(16) : null,
+    lightVp109: null, lineBuf109: null, lineVerts109: null
+  };
+  function invalidateRect109() { state.rectDirty109 = true; }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('resize', invalidateRect109,
+      { passive: true });
+    window.addEventListener('orientationchange', invalidateRect109,
+      { passive: true });
+    window.addEventListener('scroll', invalidateRect109,
+      { passive: true, capture: true });
+  }
+
+  // 115: WebGL-an-Klassen immer als Dreierpack an/aus.
+  // Vorher blieb webgl114-on beim Wechsel zu 2D stehen
+  // und das CSS (.webgl114-on .in-goal .pawn3d =
+  // animation:none) toetete den 2D-Ziel-Tanz dauerhaft.
+  function webglOn115(el, on) {
+    if (!el || !el.classList) return;
+    ['webgl121-on', 'webgl120-on', 'webgl119-on', 'webgl118-on', 'webgl117-on', 'webgl116-on', 'webgl115-on',
+     'webgl114-on', 'webgl113-on']
+      .forEach(function (cls115) {
+        if (on) el.classList.add(cls115);
+        else el.classList.remove(cls115); });
+  }
+  function ensureCanvas() {
+    if (state.canvas) return state.canvas;
+    var c = document.createElement('canvas');
+    c.className = 'mensch3d121-canvas mensch3d120-canvas mensch3d119-canvas mensch3d118-canvas mensch3d117-canvas mensch3d116-canvas mensch3d115-canvas mensch3d114-canvas mensch3d113-canvas';
+    c.setAttribute('aria-hidden', 'true');
+    c.addEventListener('webglcontextlost', function (e) {
+      e.preventDefault();
+      state.failed = true; state.active = false;
+      // 111: keine Geist-Jobs (Scherben/Spruch) nach Kontext-
+      // Verlust, Endstaende ueber onDone setzen.
+      state.queue.clear(); state.jobAnim = null;
+      state.particles = []; state.lightning = null;
+      state.screenPawns = {}; state.screenPawnCount112 = 0; // 119
+      state.screenDests = [];
+      webglOn115(state.sceneEl, false);
+      if (state.wrap) {
+        webglOn115(state.wrap, false);
+        state.wrap.classList.add('webgl113-failed'); }
+    });
+    // 116: Kontext kommt zurueck (GPU-Reset/Tab-Wechsel):
+    // alte GL-Objekte sind tot, neu aufbauen + Stand neu
+    // syncen statt fuer immer 2D bis zum Reload.
+    c.addEventListener('webglcontextrestored', function () {
+      state.failed = false; state.gl = null;
+      state.prog = null; state.progDepth = null;
+      state.progLine = null; state.geos = null;
+      state.shadowTex = null; state.shadowFbo = null;
+      state.shadowReady109 = false;
+      state.lineBuf109 = null; state.lightVp109 = null;
+      if (state.wrap) state.wrap.classList.remove(
+        'webgl113-failed');
+      if (state.lastInput && state.view.mode === '3d') {
+        try { api.sync(state.lastInput); } catch (e) {}
+      }
+      requestFrame();
+    });
+    // Tipp-Erkennung: nur EIN Finger, kurz, fast ohne Bewegung.
+    // Zweiter Finger = Pinch/Ziehen -> Tipp abgebrochen, nie Zug.
+    // preventDefault + Capture: Seite scrollt/zoomt nie falsch mit.
+    var down = null, pointers109 = {};
+    c.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      try { c.setPointerCapture(e.pointerId); } catch (err) {}
+      pointers109[e.pointerId] = 1;
+      if (Object.keys(pointers109).length > 1) { down = null; return; }
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
+    });
+    c.addEventListener('pointermove', function (e) {
+      if (down && e.pointerId === down.id) e.preventDefault();
+    });
+    c.addEventListener('pointerup', function (e) {
+      delete pointers109[e.pointerId];
+      if (!down || e.pointerId !== down.id) return;
+      var moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      var held = Date.now() - down.t;
+      down = null;
+      if (moved > 10 || held > 600) return;
+      handleTap(e.clientX, e.clientY);
+    });
+    c.addEventListener('pointercancel', function (e) {
+      delete pointers109[e.pointerId];
+      if (down && e.pointerId === down.id) down = null;
+    });
+    // 118: Capture verloren (Anruf/App-Wechsel) ohne
+    // pointerup/cancel liess den Finger fuer immer im
+    // Zaehler stehen - jeder weitere Tipp galt als
+    // zweiter Finger und wurde verworfen.
+    c.addEventListener('lostpointercapture', function (e) {
+      delete pointers109[e.pointerId];
+      if (down && e.pointerId === down.id) down = null;
+    });
+    state.canvas = c;
+    return c;
+  }
+  function handleTap(cx, cy) {
+    // 119: veraltetes Rect (Scroll/Resize, Frame steht aus)
+    // oder abhaengtes Canvas = Tippziele falsch - verwerfen.
+    if (!state.active || state.queue.busy() ||
+        state.rectDirty109 || !state.canvas ||
+        !state.canvas.isConnected ||
+        !isFinite(cx) || !isFinite(cy)) return;
+    // 114: 60px Treffer-Durchmesser inkl. Rand (Radius 30,
+    // >=56px), naechstes Ziel gewinnt, Gleichstand = Ziel.
+    var best = null, bestD = Infinity; // 118 Rand 30px zaehlt
+    state.screenDests.forEach(function (d) {
+      var dist = Math.hypot(d.x - cx, d.y - cy);
+      if (dist <= 30 && (!best || dist < bestD)) {
+        bestD = dist; best = { kind: 'dest', token: d.token }; }
+    });
+    Object.keys(state.screenPawns).forEach(function (k) {
+      var p = state.screenPawns[k];
+      if (!p.movable) return;
+      var dist = Math.hypot(p.x - cx, p.y - cy);
+      if (dist <= 30 && (!best || dist < bestD)) {
+        bestD = dist; best = { kind: 'token', token: p.token }; }
+    });
+    if (!best) return;
+    if (best.kind === 'token' && state.onTokenTap) state.onTokenTap(best.token);
+    else if (best.kind === 'dest' && state.onDestTap) state.onDestTap(best.token);
+  }
+
+  function initGL() {
+    if (state.gl) return true;
+    if (state.failed) return false;
+    var c = ensureCanvas();
+    var gl = null;
+    try {
+      gl = c.getContext('webgl2', { antialias: true, alpha: false,
+        powerPreference: 'high-performance' }) ||
+        c.getContext('webgl', { antialias: true, alpha: false }) ||
+        c.getContext('experimental-webgl', { antialias: true });
+    } catch (e) { gl = null; }
+    if (!gl) { state.failed = true; return false; }
+    state.gl = gl;
+    state.prog = program(gl, VS, FS);
+    state.progDepth = program(gl, VS_DEPTH, FS_DEPTH);
+    state.progLine = program(gl, VS_LINE, FS_LINE);
+    if (!state.prog || !state.progDepth || !state.progLine) {
+      state.failed = true; return false;
+    }
+    function upload(geo) {
+      var pb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, pb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.pos),
+        gl.STATIC_DRAW);
+      var nb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, nb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.norm),
+        gl.STATIC_DRAW);
+      var ib = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(geo.idx),
+        gl.STATIC_DRAW);
+      return { pb: pb, nb: nb, ib: ib, count: geo.idx.length };
+    }
+    state.geos = { box: upload(geoBox()), cyl: upload(geoCyl(24, 0.5)),
+      cone: upload(geoCyl(24, 0.16)), sphere: upload(geoSphere(20, 14)),
+      disc: upload(geoCyl(28, 0.5)) };
+    // Schattenkarte 1024 (Handy-fluessig, PCF weich)
+    try {
+      state.shadowTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, state.shadowTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1024, 1024, 0,
+        gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      state.shadowFbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, state.shadowFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D, state.shadowTex, 0);
+      var depth = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16,
+        1024, 1024);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT,
+        gl.RENDERBUFFER, depth);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !==
+          gl.FRAMEBUFFER_COMPLETE) state.shadowFbo = null;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    } catch (e) { state.shadowFbo = null; }
+    return true;
+  }
+
+  function gridToWorld(gx, gy) {
+    return [(gx - 5) * 1.02, (gy - 5) * 1.02];
+  }
+
+  // Szene aufbauen: Liste von Meshes {geo, m, color, emissive,
+  // alpha, shine, rim, cast}
+  var EDGE_COLS109 = [[1,0.16,0.55],[0.13,0.4,1],[0.1,0.9,0.45],[1,0.72,0.05]];
+  // 110: statische Farben einmal statt Array je Frame.
+  var COL110 = { floor: [0.05,0.02,0.13], body: [0.16,0.07,0.34],
+    plate: [0.10,0.05,0.24], field: [0.93,0.92,0.98],
+    safe: [0.15,0.95,0.4], safeRing: [0.2,1,0.45],
+    dia1: [0.42,0.12,0.95], dia2: [1,0.35,0.25],
+    skin: [0.96,0.76,0.58], eye: [0.08,0.05,0.08],
+    black: [0,0,0], white: [1,1,1],
+    destCap: [1,0.18,0.33], destSafe: [0.2,1,0.45],
+    destNorm: [0.15,0.85,1], bolt: [0.8,0.92,1] };
+  var HOUSE_XY109 = [[-3.6,-3.6],[3.6,-3.6],[3.6,3.6],[-3.6,3.6]];
+  var ZERO3_109 = [0, 0, 0];
+  function buildScene(now) {
+    // 109: Mesh-/Linien-Pool wiederverwenden statt je Frame
+    // ~200 Objekte + Matrizen neu zu allokieren (GC-Ruckler).
+    state.meshCount109 = 0; state.lineCount109 = 0;
+    var meshes = state.meshPool109, lines = state.linePool109;
+    var t = (now - state.time0) / 1000;
+    var idlePulse = 0.5; // kein Idle-Puls neben der Queue
+    function add(geo, m, color, opt) {
+      opt = opt || {};
+      var mesh = meshes[state.meshCount109];
+      if (!mesh) {
+        mesh = { m: new Array(16), emissive: [0, 0, 0] };
+        meshes[state.meshCount109] = mesh;
+      }
+      state.meshCount109++;
+      mesh.geo = geo; mesh.color = color;
+      if (m !== mesh.m) for (var mi = 0; mi < 16; mi++)
+        mesh.m[mi] = m[mi];
+      var em = opt.emissive || ZERO3_109;
+      mesh.emissive[0] = em[0]; mesh.emissive[1] = em[1];
+      mesh.emissive[2] = em[2];
+      mesh.alpha = opt.alpha == null ? 1 : opt.alpha;
+      mesh.shine = opt.shine || 42;
+      mesh.rim = opt.rim == null ? 0.35 : opt.rim;
+      mesh.cast = !!opt.cast;
+    }
+    var D = Math.PI / 180;
+    // Boden: dunkle Spiegel-Flaeche (Reflexions-Glanz)
+    add('box', mTRS(0, -0.62, 0, 0, 0, 0, 30, 0.1, 30),
+      COL110.floor, { shine: 90, rim: 0.8 });
+    // Brett-Korpus: Glas/Chrome-Kante + dunkle Platte
+    add('box', mTRS(0, -0.34, 0, 0, 0, 0, 12.3, 0.5, 12.3),
+      COL110.body, { shine: 110, rim: 1.0 });
+    add('box', mTRS(0, -0.06, 0, 0, 0, 0, 11.9, 0.14, 11.9),
+      COL110.plate, { shine: 95, rim: 0.85 });
+    // Neon-Kanten (4 Seiten, Magenta/Cyan/Violett)
+    var edgeCols = EDGE_COLS109;
+    [[0,-6.02,12.1,0.09],[0,6.02,12.1,0.09],
+     [-6.02,0,0.09,12.1],[6.02,0,0.09,12.1]].forEach(function (e, i) {
+      var c = edgeCols[i];
+      add('box', mTRS(e[0], 0.02, e[1], 0, 0, 0, e[2], 0.07, e[3]),
+        c, { emissive: [c[0]*0.75, c[1]*0.75, c[2]*0.75], rim: 0.6 });
+    });
+    // Haeuser: farbige Glas-Wannen in den Ecken
+    var houseXY = HOUSE_XY109;
+    for (var pi = 0; pi < 4; pi++) {
+      var col = hexRgb(state.colors[pi]);
+      add('box', mTRS(houseXY[pi][0], 0.05, houseXY[pi][1], 0, 0, 0,
+        3.7, 0.16, 3.7), col,
+        { alpha: 0.5, shine: 120, rim: 0.9,
+          emissive: [col[0]*0.22, col[1]*0.22, col[2]*0.22] });
+      add('box', mTRS(houseXY[pi][0], 0.16, houseXY[pi][1], 0, 0, 0,
+        3.85, 0.05, 3.85), col,
+        { alpha: 0.28, shine: 130, rim: 1.0 });
+    }
+    // Felder: Laufstrecke + Zielreihen (Positionen von games.js)
+    if (state.trackXY) {
+      for (var ti111 = 0; ti111 < state.trackXY.length; ti111++) {
+        var xy = state.trackXY[ti111], i = ti111;
+        var w = [(xy[0] - 5) * 1.02, (xy[1] - 5) * 1.02];
+        var startPi = i % 10 === 0 ? i / 10 : -1;
+        var safe = state.safePoints && state.safePoints.indexOf(i) >= 0;
+        var c = startPi >= 0 ? hexRgb(state.colors[startPi])
+          : safe ? COL110.safe : COL110.field;
+        add('cyl', mTRS(w[0], 0.09, w[1], 0, 0, 0, 0.86, 0.17, 0.86), c,
+          { shine: 85, rim: 0.55,
+            emissive: safe ? [0.05, 0.55 + 0.3 * idlePulse, 0.16]
+              : startPi >= 0 ? [c[0]*0.3, c[1]*0.3, c[2]*0.3] : [0,0,0] });
+        if (safe) // Safe-Ring leuchtet gruen (Schild-Feld)
+          add('cyl', mTRS(w[0], 0.2, w[1], 0, 0, 0, 0.98, 0.045, 0.98),
+            COL110.safeRing,
+            { alpha: 0.75, emissive: [0.1, 0.8, 0.3], rim: 0.8 });
+      }
+    }
+    if (state.homeXY) {
+      state.homeXY.forEach(function (row, pi2) {
+        var c2 = hexRgb(state.colors[pi2]);
+        row.forEach(function (xy) {
+          var w = gridToWorld(xy[0], xy[1]);
+          add('cyl', mTRS(w[0], 0.09, w[1], 0, 0, 0, 0.86, 0.17, 0.86),
+            c2, { shine: 85, rim: 0.55,
+              emissive: [c2[0]*0.25, c2[1]*0.25, c2[2]*0.25] });
+        });
+      });
+    }
+    // Mitte: Flivanto-Diamant (gedreht, leuchtet)
+    var spin = 45 * D; // 108: Mitte dreht nicht mit
+    add('box', mTRS(0, 0.34, 0, 0, spin, 0, 1.55, 0.42, 1.55),
+      COL110.dia1,
+      { alpha: 0.82, shine: 140, rim: 1.2,
+        emissive: [0.30, 0.06, 0.55] });
+    add('box', mTRS(0, 0.62, 0, 0, spin, 0, 1.05, 0.16, 1.05),
+      COL110.dia2,
+      { alpha: 0.9, shine: 140, rim: 1.2,
+        emissive: [0.65, 0.16, 0.05] });
+    // Ziel-Ringe der ziehbaren Figuren (nur wenn Queue leer, statisch)
+    if (!state.queue.busy()) {
+      state.dests.forEach(function (d) {
+        var w = gridToWorld(d.xy[0], d.xy[1]);
+        var c = d.capture ? COL110.destCap
+          : d.safe ? COL110.destSafe : COL110.destNorm;
+        var s = 1.10;
+        add('cyl', mTRS(w[0], 0.22, w[1], 0, 0, 0, s, 0.05, s), c,
+          { alpha: 0.85, emissive: [c[0]*0.8, c[1]*0.8, c[2]*0.8],
+            rim: 0.9 });
+      });
+    }
+    // Figuren (111: for statt Closure je Frame)
+    for (var pki111 = 0; pki111 < state.pawnOrder.length; pki111++) {
+      var p = state.pawns[state.pawnOrder[pki111]];
+      if (p && p.visible !== false)
+        buildPawn(add, p, idlePulse, t);
+    }
+    // 108: KEIN Wuerfel auf dem Brett (jeder hat seinen eigenen unten).
+    // Blitz: gezackte Linie + Leucht-Kugel am Einschlag
+    if (state.lightning) {
+      var L = state.lightning;
+      var pts = [], x = L.x, z = L.z;
+      var seed = L.seed || 1;
+      function rnd() { seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647; }
+      pts.push([x + (rnd()-0.5)*1.6, 8.5, z + (rnd()-0.5)*1.6]);
+      for (var i2 = 1; i2 < 9; i2++) {
+        var f = i2 / 9;
+        pts.push([x + (rnd()-0.5) * 1.5 * (1-f),
+          8.5 * (1-f) + L.y * f, z + (rnd()-0.5) * 1.5 * (1-f)]);
+      }
+      pts.push([x, L.y, z]);
+      for (var j = 0; j < pts.length - 1; j++) {
+        var ln = lines[state.lineCount109];
+        if (!ln) { ln = { a: [0,0,0], b: [0,0,0],
+          color: [0.75, 0.9, 1, 1] };
+          lines[state.lineCount109] = ln; }
+        state.lineCount109++;
+        ln.a[0]=pts[j][0]; ln.a[1]=pts[j][1]; ln.a[2]=pts[j][2];
+        ln.b[0]=pts[j+1][0]; ln.b[1]=pts[j+1][1];
+        ln.b[2]=pts[j+1][2]; ln.color[3] = L.alpha;
+      }
+      add('sphere', mTRS(x, L.y + 0.4, z, 0, 0, 0,
+        1.7 * L.alpha + 0.4, 1.7 * L.alpha + 0.4, 1.7 * L.alpha + 0.4),
+        COL110.bolt,
+        { alpha: 0.4 * L.alpha, emissive: [0.7, 0.85, 1], rim: 1.4 });
+    }
+    // Partikel (Jubel/Konfetti/Scherben-Glitzer in 3D)
+    for (var pti111 = 0; pti111 < state.particles.length; pti111++) {
+      var pt = state.particles[pti111];
+      add('box', mTRS(pt.x, pt.y, pt.z, pt.rx, pt.ry, 0,
+        pt.s, pt.s * 0.4, pt.s), pt.color,
+        { alpha: pt.alpha, emissive: [pt.color[0]*0.5,
+          pt.color[1]*0.5, pt.color[2]*0.5], rim: 0.8 });
+    }
+    return { meshes: meshes, meshCount: state.meshCount109,
+      lines: lines, lineCount: state.lineCount109 };
+  }
+
+  function buildPawn(add, p, idlePulse, t) {
+    var col = hexRgb(state.colors[p.pi]);
+    var dark = [col[0]*0.55, col[1]*0.55, col[2]*0.55];
+    var skin = COL110.skin;
+    var x = p.x, y = p.y, z = p.z, s = p.scale || 1;
+    var lean = p.lean || 0; // Arschtritt: zuruecklehnen + treten
+    var movable = p.movable && !state.queue.busy();
+    // 108: Ziel-Figuren tanzen dauerhaft (auch waehrend Queue-
+    // Jobs anderer Figuren - ausdruecklich so gewollt), sonst
+    // keine Idle-Bewegung. Reduced Motion: Arme hoch, still.
+    // 110: Scratch-Pose statt Objekt je Ziel-Figur/Frame.
+    var dance = p.inGoal
+      ? goalDancePoseInto110(_danceScratch110, t, p.ti, p.pi)
+      : null;
+    if (dance && !state.reduced) {
+      x += dance.sway; lean += dance.lean;
+    }
+    var bob = dance && !state.reduced ? dance.bob : 0;
+    var baseY = y + bob;
+    // Schatten-Blob (zusaetzlich zur Schattenkarte, weich)
+    add('disc', mTRS(x, 0.19, z, 0, 0, 0, 0.92*s, 0.03, 0.92*s),
+      COL110.black, { alpha: Math.max(0.12, 0.42 - y * 0.07), rim: 0 });
+    // Fuss-Ring in Spielerfarbe, beweglich = leuchtet
+    add('cyl', mTRS(x, baseY + 0.10*s, z, 0, 0, 0, 0.78*s, 0.2*s, 0.78*s),
+      col, { cast: true, shine: 95, rim: 0.8,
+        emissive: movable
+          ? [col[0]*(0.35+0.45*idlePulse), col[1]*(0.35+0.45*idlePulse),
+             col[2]*(0.35+0.45*idlePulse)]
+          : [col[0]*0.14, col[1]*0.14, col[2]*0.14] });
+    // Beine (rechtes Bein tritt beim Arschtritt aus)
+    var kick = p.kick || 0;
+    add('cyl', mTRS(x - 0.13*s, baseY + 0.34*s, z, lean*0.4, 0, 0.12,
+      0.2*s, 0.42*s, 0.2*s), dark, { cast: true, shine: 60 });
+    add('cyl', mTRS(x + 0.13*s + kick*0.42*s,
+      baseY + (0.34 + kick*0.34)*s, z - kick*0.1*s,
+      lean*0.4 - kick*1.9, 0, -0.12 - kick*0.5,
+      0.2*s, 0.46*s, 0.2*s), dark, { cast: true, shine: 60 });
+    // Hoodie-Koerper (Kegel) + Arme
+    add('cone', mTRS(x, baseY + 0.78*s, z, lean, (p.rotY || 0) + (dance && !state.reduced ? dance.rot : 0), 0,
+      0.72*s, 0.85*s, 0.72*s), col,
+      { cast: true, shine: 75, rim: 0.75,
+        emissive: [col[0]*0.10, col[1]*0.10, col[2]*0.10] });
+    var armRaise = p.armRaise || 0;
+    var armL = armRaise, armR = armRaise;
+    if (dance) {
+      // Ziel-Tanz: Arme winkend versetzt (lustig), Reduced
+      // Motion beide statisch hoch.
+      armL = Math.max(armRaise, state.reduced ? 1 : dance.armL);
+      armR = Math.max(armRaise, state.reduced ? 1 : dance.armR);
+    }
+    add('cyl', mTRS(x - 0.36*s, baseY + (0.78 + armL*0.3)*s, z,
+      0, 0, 0.65 + armL*1.9, 0.17*s, 0.55*s, 0.17*s), col,
+      { cast: true, shine: 70 });
+    add('cyl', mTRS(x + 0.36*s, baseY + (0.78 + armR*0.3)*s, z,
+      0, 0, -0.65 - armR*1.9, 0.17*s, 0.55*s, 0.17*s), col,
+      { cast: true, shine: 70 });
+    // Kopf + Kapuze
+    add('sphere', mTRS(x, baseY + 1.38*s, z + 0.05*s, lean*0.6, 0, 0,
+      0.52*s, 0.56*s, 0.52*s), skin, { cast: true, shine: 55, rim: 0.5 });
+    add('sphere', mTRS(x, baseY + 1.46*s, z - 0.10*s, lean*0.6, 0, 0,
+      0.60*s, 0.62*s, 0.60*s), col,
+      { cast: true, shine: 80, rim: 0.85, alpha: 0.96,
+        emissive: [col[0]*0.12, col[1]*0.12, col[2]*0.12] });
+    // Augen (zwei dunkle Punkte Richtung Kamera-Sueden)
+    add('sphere', mTRS(x - 0.10*s, baseY + 1.40*s, z + 0.28*s, 0, 0, 0,
+      0.07*s, 0.09*s, 0.05*s), COL110.eye, { rim: 0.2 });
+    add('sphere', mTRS(x + 0.10*s, baseY + 1.40*s, z + 0.28*s, 0, 0, 0,
+      0.07*s, 0.09*s, 0.05*s), COL110.eye, { rim: 0.2 });
+    if (p.selected && !state.queue.busy())
+      add('cyl', mTRS(x, baseY + 0.05*s, z, 0, 0, 0,
+        1.12*s, 0.05*s, 1.12*s), COL110.white,
+        { alpha: 0.9, emissive: [0.8,0.8,0.8], rim: 1 });
+  }
+
+  // 110: Kamera-Matrizen in Scratch-Pools (keine 4 Arrays +
+  // Objekt je Frame). Werte identisch zu mPersp/mLookAt.
+  var _cam110 = { eye: [0,0,0], view: new Array(16),
+    proj: new Array(16), vp: new Array(16),
+    out: { vp: null, eye: null } };
+  function cameraMats(w, h) {
+    // 118: NaN-Tilt/Zoom/Pan (kaputte Ansicht) machte die
+    // Kamera-Matrix NaN = Brett unsichtbar.
+    var tiltRaw118 = num120(state.view.tilt); // 121
+    var zoomRaw118 = num120(state.view.zoom);
+    var panX118 = num120(state.view.panX);
+    var panY118 = num120(state.view.panY);
+    var tilt = state.view.mode === '2d' ? 8
+      : Math.max(16, Math.min(46,
+          isFinite(tiltRaw118) ? tiltRaw118 : 30));
+    var zoom = Math.max(0.8, Math.min(1.3,
+      isFinite(zoomRaw118) && zoomRaw118 > 0 ? zoomRaw118 : 1));
+    var dist = 19.5 / zoom; // Brett passt bei Zoom 1 ganz ins Bild
+    var elev = (90 - tilt) * Math.PI / 180; // 30 Grad Neigung = 60 hoch
+    var eye = _cam110.eye;
+    eye[0] = (isFinite(panX118) ? panX118 : 0) * -0.01;
+    eye[1] = Math.sin(elev) * dist;
+    // Kamera schaut von Sueden (Z+) aufs Brett: Rot links,
+    // Blau oben wie 2D-Brett (gy klein = Norden = Z negativ).
+    eye[2] = Math.abs(Math.cos(elev) * dist +
+      (isFinite(panY118) ? panY118 : 0) * 0.01);
+    state.camPos = eye;
+    // 111: direkt in Scratch-Pools, keine Arrays je Frame.
+    mLookAtInto111(_cam110.view, eye, _camCenter111, _camUp111);
+    mPerspInto111(_cam110.proj, 46 * Math.PI / 180,
+      w / Math.max(1, h), 0.1, 60);
+    mMulInto(_cam110.vp, _cam110.proj, _cam110.view);
+    _cam110.out.vp = _cam110.vp; _cam110.out.eye = eye;
+    return _cam110.out;
+  }
+
+  function drawMesh(gl, prog, mesh, vp, lightVP, shadowOn, now) {
+    var geo = state.geos[mesh.geo];
+    if (!geo) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, geo.pb);
+    gl.enableVertexAttribArray(prog.aPos);
+    gl.vertexAttribPointer(prog.aPos, 3, gl.FLOAT, false, 0, 0);
+    if (prog.aNorm >= 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, geo.nb);
+      gl.enableVertexAttribArray(prog.aNorm);
+      gl.vertexAttribPointer(prog.aNorm, 3, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, geo.ib);
+    var u = prog.uni;
+    // 109: gepoolte Matrix + Float32Array, keine Allokation
+    // je Mesh/Frame (vorher 3x new Float32Array pro Mesh).
+    if (u.uMVP) { mMulInto(state.mvp109, vp, mesh.m);
+      state.f32_109.set(state.mvp109);
+      gl.uniformMatrix4fv(u.uMVP, false, state.f32_109); }
+    if (u.uModel) { state.f32_109.set(mesh.m);
+      gl.uniformMatrix4fv(u.uModel, false, state.f32_109); }
+    if (u.uLightMVP) { state.f32_109.set(lightVP);
+      gl.uniformMatrix4fv(u.uLightMVP, false, state.f32_109); }
+    if (u.uColor) gl.uniform3fv(u.uColor, mesh.color);
+    if (u.uEmissive) gl.uniform3fv(u.uEmissive, mesh.emissive);
+    if (u.uAlpha) gl.uniform1f(u.uAlpha, mesh.alpha);
+    if (u.uShine) gl.uniform1f(u.uShine, mesh.shine);
+    if (u.uRim) gl.uniform1f(u.uRim, mesh.rim);
+    if (u.uCam) gl.uniform3fv(u.uCam, state.camPos);
+    if (u.uShadowOn) gl.uniform1f(u.uShadowOn, shadowOn ? 1 : 0);
+    if (u.uTime) gl.uniform1f(u.uTime, state.queue.busy() || state.reduced ? 0 : (now - state.time0) / 1000);
+    gl.drawElements(gl.TRIANGLES, geo.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function projectToScreenInto110(out, x, y, z, vp, rect) {
+    var m = vp;
+    var cx = m[0]*x + m[4]*y + m[8]*z + m[12];
+    var cy = m[1]*x + m[5]*y + m[9]*z + m[13];
+    var cw = m[3]*x + m[7]*y + m[11]*z + m[15];
+    if (!cw) return null;
+    out.x = rect.left + (cx / cw * 0.5 + 0.5) * rect.width;
+    out.y = rect.top + (0.5 - cy / cw * 0.5) * rect.height;
+    return out;
+  }
+  function projectToScreen(x, y, z, vp, rect) {
+    return projectToScreenInto110({}, x, y, z, vp, rect);
+  }
+  var _projScratch110 = { x: 0, y: 0 };
+
+  function render(now) {
+    if (!state.active || !state.gl || !state.canvas) return;
+    var gl = state.gl, c = state.canvas;
+    // 109: KEIN Layout-Read im Loop - Rect ist gecacht und
+    // wird nur nach Resize/Scroll/Orientierung (Listener
+    // ausserhalb des Loops) oder beim Sync neu gelesen.
+    if (state.rectDirty109 || !state.rect109) {
+      var rr = c.getBoundingClientRect();
+      state.rect109 = { left: rr.left, top: rr.top,
+        width: rr.width, height: rr.height };
+      state.rectDirty109 = false;
+    }
+    var rect = state.rect109;
+    if (!isFinite(rect.width) || !isFinite(rect.height) ||
+        rect.width < 10 || rect.height < 10) return; // 118
+    state.frame109++;
+    var perf = state.perf109;
+    if (state._lastFrame109) {
+      var frameMs = now - state._lastFrame109;
+      if (frameMs > 0 && frameMs < 250) {
+        perf.emaMs = perf.emaMs * 0.92 + frameMs * 0.08;
+        perf.frames++;
+        // Dynamische Qualitaet: Ziel 60fps. Langsam -> erst
+        // Aufloesung runter, dann Schatten seltener; schnell
+        // -> vorsichtig wieder hoch. Kein Qualitaets-Sprung
+        // je Frame (Streaks + Stufen).
+        if (perf.emaMs > 19.5) { perf.slowStreak++;
+          perf.fastStreak = 0; }
+        // 118: 12,5ms verlangt ~80fps - bei echten 60fps
+        // (16,7ms) erholte sich die Qualitaet nie wieder.
+        else if (perf.emaMs < 17.8) { perf.fastStreak++;
+          perf.slowStreak = 0; }
+        else { perf.slowStreak = 0; perf.fastStreak = 0; }
+        if (perf.slowStreak >= 45) {
+          perf.slowStreak = 0;
+          if (perf.dprScale > 0.7)
+            perf.dprScale = Math.max(0.7, perf.dprScale - 0.15);
+          else if (perf.shadowEvery < 3) perf.shadowEvery++;
+        } else if (perf.fastStreak >= 240) {
+          perf.fastStreak = 0;
+          if (perf.shadowEvery > 1) perf.shadowEvery--;
+          else if (perf.dprScale < 1)
+            perf.dprScale = Math.min(1, perf.dprScale + 0.15);
+        }
+      }
+    }
+    state._lastFrame109 = now;
+    var dprCap = (navigator.hardwareConcurrency || 4) <= 4 ? 1.5 : 1.75;
+    var dpr = Math.min(dprCap, global.devicePixelRatio || 1) *
+      perf.dprScale;
+    var W = Math.round(rect.width * dpr), H = Math.round(rect.height * dpr);
+    // 118: Riesen-Canvas (Zoom/externer Monitor) deckeln,
+    // sonst GPU-Speicher/Frame-Zeit sprengen (60fps).
+    var cap118 = Math.max(W, H) > 2048
+      ? 2048 / Math.max(W, H) : 1;
+    if (cap118 < 1) { W = Math.max(1, Math.round(W * cap118));
+      H = Math.max(1, Math.round(H * cap118)); }
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    // Laufender Job: genau EINER wird fortgeschrieben.
+    if (state.jobAnim) {
+      var job = state.jobAnim;
+      var t = job.ms <= 0 ? 1
+        : clamp01((now - state.jobStart) / job.ms);
+      try { job.update(t); } catch (e) {}
+      if (t >= 1) state.jobAnim = null;
+    }
+    updateParticles(now);
+    var scene = buildScene(now);
+    var cam = cameraMats(W, H);
+    state.vp = cam.vp;
+    // Licht-Matrix ist statisch: einmal rechnen, dann Pool.
+    if (!state.lightVp109)
+      state.lightVp109 = mMul(mOrtho(-9, 9, -9, 9, 1, 32),
+        mLookAt([-7, 13, 5], [0, 0, 0], [0, 1, 0]));
+    var lightVP = state.lightVp109;
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    // 1) Schattenkarte (nur Werfer: Figuren)
+    var shadowOn = false;
+    // Schattenkarte adaptiv: bei langsamen Geraeten nur jeden
+    // 2./3. Frame neu (Ziel-Tanz-Schatten faellt nicht auf),
+    // waehrend Queue-Jobs immer (Figur fliegt = Schatten wichtig).
+    var wantShadow = state.shadowFbo &&
+      (!state.shadowReady109 || state.queue.busy() ||
+        state.frame109 % perf.shadowEvery === 0);
+    if (wantShadow) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, state.shadowFbo);
+      gl.viewport(0, 0, 1024, 1024);
+      gl.clearColor(1, 1, 1, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(state.progDepth.p);
+      for (var smi = 0; smi < scene.meshCount; smi++) {
+        var smesh = scene.meshes[smi];
+        if (smesh.cast && smesh.alpha > 0.5)
+          drawMesh(gl, state.progDepth, smesh, lightVP, lightVP, false, now);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      shadowOn = true; state.shadowReady109 = true;
+    } else if (state.shadowFbo && state.shadowReady109) {
+      shadowOn = true; // letzte Schattenkarte weiter nutzen
+    }
+    // 2) Hauptbild: dunkler UE5-Hintergrund mit Verlauf-Glow
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0.027, 0.012, 0.10, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(state.prog.p);
+    if (state.prog.uni.uShadow) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, state.shadowTex);
+      gl.uniform1i(state.prog.uni.uShadow, 0);
+    }
+    // Undurchsichtig zuerst, dann Glas/Glow - zwei Durchlaeufe
+    // ueber den Pool statt filter()-Allokationen je Frame.
+    var mi109;
+    for (mi109 = 0; mi109 < scene.meshCount; mi109++)
+      if (scene.meshes[mi109].alpha >= 0.99)
+        drawMesh(gl, state.prog, scene.meshes[mi109], cam.vp,
+          lightVP, shadowOn, now);
+    gl.depthMask(false);
+    for (mi109 = 0; mi109 < scene.meshCount; mi109++)
+      if (scene.meshes[mi109].alpha < 0.99)
+        drawMesh(gl, state.prog, scene.meshes[mi109], cam.vp,
+          lightVP, shadowOn, now);
+    gl.depthMask(true);
+    // Blitz-Linien additiv obendrauf
+    if (scene.lineCount) {
+      gl.useProgram(state.progLine.p);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      // Gepoolter Vertex-Puffer statt create/delete je Frame.
+      if (!state.lineBuf109) state.lineBuf109 = gl.createBuffer();
+      if (!state.lineVerts109 ||
+          state.lineVerts109.length < scene.lineCount * 6)
+        state.lineVerts109 =
+          new Float32Array(Math.max(96, scene.lineCount * 6));
+      var verts = state.lineVerts109;
+      for (var li = 0; li < scene.lineCount; li++) {
+        var l = scene.lines[li], o = li * 6;
+        verts[o]=l.a[0]; verts[o+1]=l.a[1]; verts[o+2]=l.a[2];
+        verts[o+3]=l.b[0]; verts[o+4]=l.b[1]; verts[o+5]=l.b[2];
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, state.lineBuf109);
+      gl.bufferData(gl.ARRAY_BUFFER,
+        verts.subarray(0, scene.lineCount * 6), gl.STREAM_DRAW);
+      gl.enableVertexAttribArray(state.progLine.aPos);
+      gl.vertexAttribPointer(state.progLine.aPos, 3, gl.FLOAT, false, 0, 0);
+      state.f32_109.set(cam.vp);
+      gl.uniformMatrix4fv(state.progLine.uni.uMVP, false,
+        state.f32_109);
+      gl.uniform4fv(state.progLine.uni.uColor,
+        scene.lines[0].color);
+      gl.lineWidth(3);
+      gl.drawArrays(gl.LINES, 0, scene.lineCount * 2);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    }
+    // Bildschirm-Positionen fuer Tipps merken (110: Pool +
+    // Scratch statt Objekt je Figur/Ziel/Frame)
+    for (var pki = 0; pki < state.pawnOrder.length; pki++) {
+      var key110 = state.pawnOrder[pki];
+      var p = state.pawns[key110];
+      if (!p) continue;
+      var sp = projectToScreenInto110(_projScratch110,
+        p.x, p.y + 0.8, p.z, cam.vp, rect);
+      if (!sp) continue;
+      var entry = state.screenPawns[key110];
+      if (!entry) { entry = state.screenPawns[key110] = {};
+        state.screenPawnCount112++; }
+      entry.x = sp.x; entry.y = sp.y;
+      entry.token = p.ti; entry.movable = !!p.movable;
+    }
+    // 112: Tipp-Ziele entfernter Spieler raeumen, Zaehler
+    // statt Object.keys-Allokation in jedem rAF-Frame.
+    if (state.screenPawnCount112 !== state.pawnOrder.length) {
+      var kept112 = 0;
+      for (var k112 in state.screenPawns) {
+        if (!state.pawns[k112]) delete state.screenPawns[k112];
+        else kept112++;
+      }
+      state.screenPawnCount112 = kept112;
+    }
+    var destN110 = 0;
+    for (var ddi = 0; ddi < state.dests.length; ddi++) {
+      var d = state.dests[ddi];
+      var w = gridToWorld(d.xy[0], d.xy[1]);
+      var dsp = projectToScreenInto110(_projScratch110,
+        w[0], 0.3, w[1], cam.vp, rect);
+      if (!dsp) continue;
+      var dent = state.screenDests[destN110];
+      if (!dent) dent = state.screenDests[destN110] = {};
+      dent.x = dsp.x; dent.y = dsp.y; dent.token = d.token;
+      destN110++;
+    }
+    state.screenDests.length = destN110;
+  }
+
+  function loop(now) {
+    state.raf = 0;
+    if (!state.active) return;
+    if (document.hidden) return; // Pause im Hintergrund
+    if (!state.canvas || !state.canvas.isConnected) {
+      state.active = false; return;
+    }
+    // 116: Render-Fehler darf den rAF-Loop nicht toeten
+    // und kein totes Canvas ueber dem Brett lassen -
+    // ehrlich auf 2D-Fallback zurueckfallen.
+    try { render(now || performance.now()); }
+    catch (e) {
+      state.failed = true; state.active = false;
+      state.queue.clear(); state.jobAnim = null;
+      state.particles = []; state.lightning = null;
+      webglOn115(state.sceneEl, false);
+      if (state.wrap) {
+        webglOn115(state.wrap, false);
+        state.wrap.classList.add('webgl113-failed'); }
+      return;
+    }
+    // Reduced Motion: nur ein statisches Bild, kein Dauer-Loop
+    // (neue Staende rufen requestFrame()).
+    if (state.reduced && !state.queue.busy()) return;
+    state.raf = requestAnimationFrame(loop);
+  }
+  function requestFrame() {
+    if (!state.raf && state.active)
+      state.raf = requestAnimationFrame(loop);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) requestFrame();
+  });
+
+  var particlePool111 = [];
+  function updateParticles(now) {
+    if (!state.particles.length) return;
+    var dt = Math.max(0, Math.min(0.05,
+      (now - (state._lastP || now)) / 1000)); // 118
+    state._lastP = now;
+    var write109 = 0;
+    for (var pi109 = 0; pi109 < state.particles.length; pi109++) {
+      var pt = state.particles[pi109];
+      pt.life -= dt;
+      pt.vy -= 6.5 * dt;
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt;
+      pt.rx += pt.spin * dt; pt.ry += pt.spin * 0.7 * dt;
+      pt.alpha = Math.max(0, Math.min(1, pt.life));
+      // 111: harte Deadline - Partikel enden in ihrem Queue-
+      // Schritt, auch bei Frame-Drops/Hintergrund.
+      if (pt.life > 0 && pt.y > -1 && now < pt.until111)
+        state.particles[write109++] = pt;
+      else if (particlePool111.length < 240)
+        particlePool111.push(pt);
+    }
+    state.particles.length = write109;
+  }
+  function burst(x, y, z, colors, n, power, lifeCap) {
+    if (state.reduced) return;
+    n = Math.max(0, Math.min(120,
+      Math.floor(num120(n)) || 0)); // 121
+    power = isFinite(num120(power)) ? num120(power) : 1;
+    // 116: leere Farb-Liste crashte im Render-Loop.
+    if (!colors || !colors.length) colors = [[1, 1, 1]];
+    var nowB = performance.now();
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var r = (0.4 + Math.random()) * power;
+      var pt = particlePool111.pop() || {}; // 111 Pooling
+      pt.x = x; pt.y = y; pt.z = z;
+      pt.vx = Math.cos(a) * r; pt.vy = 2.2 + Math.random() * 2.6;
+      pt.vz = Math.sin(a) * r; pt.rx = Math.random() * 3;
+      pt.ry = Math.random() * 3; pt.spin = 4 + Math.random() * 7;
+      pt.s = 0.10 + Math.random() * 0.13;
+      pt.life = Math.min(lifeCap || 1.8,
+        0.7 + Math.random() * 0.9);
+      pt.until111 = nowB + pt.life * 1000;
+      pt.alpha = 1; pt.color = colors[i % colors.length];
+      state.particles.push(pt);
+    }
+    if (state.particles.length > 220) {
+      var drop111 = state.particles.splice(0,
+        state.particles.length - 220);
+      for (var di111 = 0; di111 < drop111.length; di111++)
+        if (particlePool111.length < 240)
+          particlePool111.push(drop111[di111]);
+    }
+  }
+
+  // ---- Jobs: jeder setzt state.jobAnim, Queue ruft sie
+  // strikt nacheinander auf. Ende = Queue-Timer (gleiche ms).
+  function enqueueJob(name, ms, update, onDone) {
+    // 110: Reduced = keine Bewegung, aber Riss/Spruch halten
+    // ihren Schritt (700/1600 ms), alles andere 0.
+    var effMs110 = state.reduced
+      ? (REDUCED_DUR110[name] || 0) : ms;
+    var started111 = false;
+    return state.queue.enqueue(name, effMs110,
+      function () {
+        started111 = true;
+        state.jobAnim = { ms: effMs110, update: update };
+        state.jobStart = performance.now();
+        if (state.reduced) { try { update(1); } catch (e) {}
+          state.jobAnim = null; }
+        requestFrame();
+      }, function () {
+        // 111: Endpose IMMER setzen, auch wenn kein Frame
+        // mehr vor dem naechsten Job kam (sonst Kick-Pose
+        // zeitgleich zum Opfer-Flug).
+        // Nur gestartete Jobs: clear/Deckel darf Dice/
+        // Scherben/Spruch nicht nachtraeglich abfeuern.
+        if (started111 && !state.reduced) {
+          try { update(1); } catch (e) {} }
+        if (state.jobAnim && state.jobAnim.update === update)
+          state.jobAnim = null;
+        if (onDone) onDone();
+      });
+  }
+
+  function pawnTargetInto111(out, p, pos, stackIdx, stackN) {
+    var xy = state.xyFn(p.pi, pos, p.ti);
+    // 118: kaputte xyFn-Antwort = NaN-Figur (weg).
+    // 121: Symbol/BigInt warf in Number() (Render-Loop tot).
+    if (!xy || !isFinite(num120(xy[0])) ||
+        !isFinite(num120(xy[1]))) xy = [5, 5];
+    var gx = num120(xy[0]), gy = num120(xy[1]);
+    if (pos !== -1 && stackN > 1 && state.stackFn) {
+      var off = state.stackFn(stackN, stackIdx);
+      if (off && isFinite(num120(off[0])) &&
+          isFinite(num120(off[1]))) {
+        gx += Math.max(-1, Math.min(1, num120(off[0])));
+        gy += Math.max(-1, Math.min(1, num120(off[1]))); }
+    }
+    gx = Math.max(-2, Math.min(13, gx)); // 119 Figur bleibt am Brett
+    gy = Math.max(-2, Math.min(13, gy));
+    out.x = (gx - 5) * 1.02; out.z = (gy - 5) * 1.02;
+    return out;
+  }
+  var _tgtA111 = { x: 0, z: 0 }, _tgtB111 = { x: 0, z: 0 };
+  function pawnTarget(p, pos, stackIdx, stackN) {
+    return pawnTargetInto111({ x: 0, z: 0 }, p, pos,
+      stackIdx, stackN);
+  }
+
+  function safeXY118(pi, pos, ti) {
+    var xy = state.xyFn ? state.xyFn(pi, pos, ti) : null;
+    return xy && isFinite(num120(xy[0])) && // 121
+      isFinite(num120(xy[1]))
+      ? [Math.max(-2, Math.min(13, num120(xy[0]))), // 119
+         Math.max(-2, Math.min(13, num120(xy[1])))] : [5, 5];
+  }
+  function snapAll(input) {
+    state.pawns = {}; state.pawnOrder = [];
+    var occ = {}, occTotal = {};
+    input.players.forEach(function (pl) {
+      (input.tokens[pl.seat] || []).forEach(function (pos, ti) {
+        if (pos === -1) return;
+        var xy = safeXY118(pl.pi, pos, ti);
+        var k = Math.round(xy[0]*10) + ',' + Math.round(xy[1]*10);
+        occTotal[k] = (occTotal[k] || 0) + 1;
+      });
+    });
+    input.players.forEach(function (pl) {
+      (input.tokens[pl.seat] || []).forEach(function (pos, ti) {
+        var xy = safeXY118(pl.pi, pos, ti);
+        var k = Math.round(xy[0]*10) + ',' + Math.round(xy[1]*10);
+        var idx = occ[k] || 0; occ[k] = idx + 1;
+        var key = pl.seat + ':' + ti;
+        var pawn = { key: key, seat: pl.seat, pi: pl.pi, ti: ti,
+          pos: pos, x: 0, y: 0.18, z: 0, scale: 1, rotY: 0,
+          lean: 0, kick: 0, armRaise: 0, visible: true,
+          movable: false, selected: false, inGoal: pos >= 40 };
+        var tg = pawnTarget(pawn, pos, idx, pos === -1 ? 1 : occTotal[k]);
+        pawn.x = tg.x; pawn.z = tg.z;
+        state.pawns[key] = pawn;
+        state.pawnOrder.push(key);
+      });
+    });
+  }
+
+  // Haupt-Einstieg von games.js bei jedem Mensch-Render.
+  // Gibt {active, ms, steps} zurueck: ms = Queue-Restzeit,
+  // games.js sperrt Wuerfeln/Ziehen + Countdown so lange.
+  // 118: Eingaben voll sanieren. Vorher: players als
+  // String/Objekt, Doppel-Sitze, pi=99/NaN, Farben als
+  // String, NaN-Ansicht, Riesen-/kaputte Brett-Geometrie,
+  // Ziele ohne xy, Blitz mit Figur 99 - alles crashte im
+  // Render (dauerhaft 2D) oder baute Geist-Figuren.
+  function pair118(xy) {
+    // 121: Symbol/BigInt warf in Number() (sync-Crash).
+    return Array.isArray(xy) && isFinite(num120(xy[0])) &&
+      isFinite(num120(xy[1]))
+      ? [Math.max(-2, Math.min(13, num120(xy[0]))),
+         Math.max(-2, Math.min(13, num120(xy[1])))] : null;
+  }
+  function sanitizeSync118(input) {
+    var out = {}, seenSeat = Object.create(null);
+    out.box = input.box || null;
+    // 121: roomId Symbol/BigInt warf in String() (sync).
+    out.roomId = typeof input.roomId === 'string' ||
+      typeof input.roomId === 'number'
+      ? String(input.roomId).slice(0, 64) : '';
+    out.players = [];
+    var usedPi119 = [false, false, false, false]; // 119
+    (Array.isArray(input.players)
+      ? input.players.slice(0, 8) : []).forEach(function (pl) {
+      if (!pl || (typeof pl.seat !== 'string' &&
+          typeof pl.seat !== 'number')) return;
+      var seat = String(pl.seat).slice(0, 64);
+      if (!seat || seenSeat[seat] || out.players.length >= 4)
+        return;
+      seenSeat[seat] = true;
+      // 119: doppelte/ungueltige pi = zwei Spieler teilen
+      // Haus+Farbe (Wuerfel uebereinander) - freie pi nehmen.
+      var pi119 = Number.isInteger(pl.pi) && pl.pi >= 0 &&
+        pl.pi <= 3 && !usedPi119[pl.pi] ? pl.pi
+        : usedPi119.indexOf(false);
+      if (pi119 < 0) return;
+      usedPi119[pi119] = true;
+      out.players.push({ seat: seat, pi: pi119 });
+    });
+    var rawToks = input.tokens &&
+      typeof input.tokens === 'object' &&
+      !Array.isArray(input.tokens) ? input.tokens : {};
+    out.tokens = Object.create(null);
+    out.players.forEach(function (pl) {
+      var arr = Array.isArray(rawToks[pl.seat])
+        ? rawToks[pl.seat] : [];
+      out.tokens[pl.seat] = arr.slice(0, 4).map(function (pos) {
+        return Number.isInteger(pos) && pos >= -1 && pos <= 43
+          ? pos : -1; });
+    });
+    out.canMove = [];
+    (Array.isArray(input.canMove) ? input.canMove.slice(0, 16) : []) // 119 Scan-Deckel
+      .forEach(function (ti) {
+        if (Number.isInteger(ti) && ti >= 0 && ti <= 3 &&
+            out.canMove.indexOf(ti) < 0) out.canMove.push(ti);
+      });
+    out.dests = [];
+    (Array.isArray(input.dests) ? input.dests.slice(0, 8) : [])
+      .forEach(function (d) {
+        var xy = d && pair118(d.xy);
+        if (!xy || !Number.isInteger(d.token) || d.token < 0 ||
+            d.token > 3 || out.dests.length >= 4 ||
+            out.dests.some(function (x119) { // 119 kein Doppel-Ziel
+              return x119.token === d.token; })) return;
+        out.dests.push({ token: d.token, xy: xy,
+          capture: !!d.capture, safe: !!d.safe });
+      });
+    var v = input.view && typeof input.view === 'object'
+      ? input.view : state.view; // 118 Ansicht behalten
+    function num118(x, lo, hi, fb) {
+      x = num120(x); // 121 Symbol/BigInt
+      return isFinite(x) ? Math.max(lo, Math.min(hi, x)) : fb;
+    }
+    out.view = { mode: v.mode === '2d' ? '2d' : '3d',
+      tilt: num118(v.tilt, 16, 46, 30),
+      zoom: num118(v.zoom, 0.8, 1.3, 1),
+      panX: num118(v.panX, -400, 400, 0),
+      panY: num118(v.panY, -400, 400, 0) };
+    out.reduced = !!input.reduced;
+    var defCols = ['#ff2e55', '#2255ff', '#1fae4e', '#f5b800'];
+    out.colors = defCols.map(function (dc, i) {
+      var c = Array.isArray(input.colors) ? input.colors[i]
+        : state.colors[i]; // 118
+      return typeof c === 'string' && c.length <= 32 ? c : dc;
+    });
+    out.xyFn = typeof input.xyFn === 'function'
+      ? input.xyFn : state.xyFn;
+    out.stackFn = typeof input.stackFn === 'function'
+      ? input.stackFn : state.stackFn;
+    var track = Array.isArray(input.trackXY) &&
+      input.trackXY.length === 40
+      ? input.trackXY.map(pair118) : null;
+    out.trackXY = track && track.every(Boolean)
+      ? track : state.trackXY;
+    var home = Array.isArray(input.homeXY) &&
+      input.homeXY.length === 4 ? input.homeXY.map(function (row) {
+        return Array.isArray(row) && row.length === 4
+          ? row.map(pair118) : null; }) : null;
+    out.homeXY = home && home.every(function (row) {
+      return row && row.every(Boolean); }) ? home : state.homeXY;
+    out.safePoints = Array.isArray(input.safePoints)
+      ? input.safePoints.slice(0, 16).filter(function (x) { // 119
+          return Number.isInteger(x) && x >= 0 && x < 40;
+        }).slice(0, 8) : state.safePoints;
+    out.selected = Number.isInteger(input.selected) &&
+      input.selected >= 0 && input.selected <= 3
+      ? input.selected : null;
+    out.mySeat = typeof input.mySeat === 'string' ||
+      typeof input.mySeat === 'number'
+      ? String(input.mySeat).slice(0, 64) : null;
+    out.onTokenTap = typeof input.onTokenTap === 'function'
+      ? input.onTokenTap : null;
+    out.onDestTap = typeof input.onDestTap === 'function'
+      ? input.onDestTap : null;
+    out.fx = input.fx && typeof input.fx === 'object'
+      ? input.fx : state.fx;
+    function seatOf118(seat) {
+      if (typeof seat !== 'string' && typeof seat !== 'number')
+        return null;
+      var ss = String(seat);
+      for (var i = 0; i < out.players.length; i++)
+        if (out.players[i].seat === ss) return out.players[i];
+      return null;
+    }
+    var jr = seatOf118(input.justRolledSeat);
+    out.justRolledSeat = jr ? jr.seat : null;
+    var bl = input.blitz && typeof input.blitz === 'object'
+      ? input.blitz : null;
+    var blPl = bl && seatOf118(bl.seat);
+    // 119: from=-1/fehlend = Geister-Blitz aus dem Haus.
+    out.blitz = blPl && Number.isInteger(bl.token) &&
+      bl.token >= 0 && bl.token <= 3 &&
+      Number.isInteger(bl.from) && bl.from >= 0 && bl.from <= 43
+      ? { seat: blPl.seat, token: bl.token, pi: blPl.pi,
+          from: bl.from } : null;
+    // 119: fun/lastMove nur mit echtem Brett-Spieler,
+    // sonst Sprechblase/Tritt an fremder Figur.
+    var funPl119 = input.fun && typeof input.fun === 'object'
+      ? seatOf118(input.fun.seat) : null;
+    out.fun = input.fun && typeof input.fun === 'object' &&
+      typeof input.fun.event === 'string'
+      ? { event: input.fun.event.slice(0, 32),
+          seat: funPl119 ? funPl119.seat : null,
+          token: Number.isInteger(input.fun.token) &&
+            input.fun.token >= 0 && input.fun.token <= 3
+            ? input.fun.token : null,
+          pi: funPl119 ? funPl119.pi : -1,
+          seed: str120(input.fun.seed).slice(0, 128) }
+        : null; // 121 Symbol-Seed warf in String()
+    var lm = input.lastMove && typeof input.lastMove === 'object'
+      ? input.lastMove : null;
+    var lmPl119 = lm ? seatOf118(lm.seat) : null;
+    out.lastMove = lmPl119 && Number.isInteger(lm.token) &&
+      lm.token >= 0 && lm.token <= 3
+      ? { seat: lmPl119.seat, token: lm.token } : null;
+    out.winnerSeat = typeof input.winnerSeat === 'string' ||
+      typeof input.winnerSeat === 'number'
+      ? input.winnerSeat : null;
+    out.moveCount = typeof input.moveCount === 'number' ||
+      typeof input.moveCount === 'string'
+      ? String(input.moveCount).slice(0, 32) : '';
+    return out;
+  }
+  api.sync = function (input) {
+    input = sanitizeSync118(input || {});
+    state.view = input.view;
+    state.reduced = input.reduced;
+    state.colors = input.colors;
+    state.xyFn = input.xyFn;
+    state.stackFn = input.stackFn;
+    state.trackXY = input.trackXY;
+    state.homeXY = input.homeXY;
+    state.safePoints = input.safePoints;
+    state.canMove = input.canMove;
+    state.selected = input.selected;
+    state.dests = input.dests;
+    state.mySeat = input.mySeat;
+    state.onTokenTap = input.onTokenTap;
+    state.onDestTap = input.onDestTap;
+    state.fx = input.fx;
+    state.lastInput = input;
+    state.rectDirty109 = true; // Sync = ausserhalb des Loops
+    var wantActive = state.view.mode === '3d' && !state.failed;
+    var wrap = input.box && input.box.querySelector
+      ? (input.box.querySelector('[data-mensch3d121]') ||
+        input.box.querySelector('[data-mensch3d120]') ||
+        input.box.querySelector('[data-mensch3d119]') ||
+        input.box.querySelector('[data-mensch3d118]') ||
+        input.box.querySelector('[data-mensch3d117]') ||
+        input.box.querySelector('[data-mensch3d116]') ||
+        input.box.querySelector('[data-mensch3d115]') ||
+        input.box.querySelector('[data-mensch3d114]') ||
+        input.box.querySelector('[data-mensch3d113]')) : null;
+    var sceneEl = input.box && input.box.querySelector
+      ? input.box.querySelector('[data-view-kind="ludo"]') : null;
+    state.wrap = wrap; state.sceneEl = sceneEl;
+    if (wantActive && wrap && initGL()) {
+      var canvas = ensureCanvas();
+      if (canvas.parentNode !== wrap) wrap.appendChild(canvas);
+      wrap.classList.remove('webgl113-failed');
+      webglOn115(wrap, true);
+      webglOn115(sceneEl, true);
+      state.active = true;
+    } else {
+      // 118: Wechsel zu 2D / WebGL weg stoppt die WebGL-
+      // Queue, sonst feuern ihre Jobs (Wuerfel/Scherben/
+      // Spruch) zeitgleich zur DOM-Queue in games.js.
+      if (state.active || state.queue.busy()) {
+        state.queue.clear(); state.jobAnim = null;
+        state.particles = []; state.lightning = null;
+      }
+      state.active = false;
+      if (wrap) {
+        webglOn115(wrap, false);
+        if (state.failed && state.view.mode === '3d')
+          wrap.classList.add('webgl113-failed');
+      }
+      webglOn115(sceneEl, false);
+    }
+    // Beweglich/Auswahl an Figuren spiegeln (auch im Fallback
+    // fuer den Fall, dass WebGL spaeter angeht).
+    var roomChanged = state.roomId !== String(input.roomId);
+    if (roomChanged) {
+      state.queue.clear(); state.jobAnim = null;
+      state.particles = []; state.lightning = null;
+      state.lastTokens = null; state.winnerSeat = null;
+      state.animOnce113.reset(); // 113 neuer Raum, neue Signaturen
+      state.roomId = String(input.roomId);
+    }
+    if (!input.players || !input.tokens || !state.xyFn)
+      return { active: state.active, ms: state.queue.remainingMs(),
+        steps: [] };
+    // 121: Animations-Signatur wie unten (113). Snap-Pfade
+    // (2D/kein WebGL, erster aktiver Sync nach Raum-Eintritt
+    // oder 2D->3D) muessen sie MARKIEREN, sonst spielt der
+    // naechste identische Poll Wuerfel/Blitz/Spruch als
+    // Geist nach, obwohl die Figur schon am Endstand steht
+    // (DOM-Queue hatte sie in 2D schon gespielt).
+    var sig121 = [input.roomId,
+      input.moveCount != null ? input.moveCount : '',
+      JSON.stringify(input.tokens || {}),
+      input.justRolledSeat || '',
+      input.blitz ? [input.blitz.seat, input.blitz.token,
+        input.blitz.from].join(':') : '',
+      input.fun ? input.fun.event + ':' +
+        (input.fun.seed || '') : '',
+      input.winnerSeat != null ? input.winnerSeat : '']
+      .join('|');
+    var hasAnim121 = !!(input.justRolledSeat || input.blitz ||
+      input.fun || input.winnerSeat != null);
+    if (!state.active) {
+      // 2D-Ansicht / kein WebGL: Modell nur still mitziehen
+      // (keine Jobs - die DOM-Queue in games.js spielt die
+      // Animationen ab, nie beide gleichzeitig). Beim
+      // Umschalten auf UE5-3D steht alles am richtigen Platz.
+      snapAll(input);
+      state.lastTokens = JSON.parse(JSON.stringify(input.tokens));
+      // 116: Sieger-Reset (Revanche, gleicher Sieger).
+      state.winnerSeat = input.winnerSeat != null
+        ? input.winnerSeat : null;
+      if (hasAnim121) state.animOnce113(sig121); // 121
+      markMovable(input);
+      return { active: false, ms: 0, steps: [] };
+    }
+    if (!state.lastTokens) {
+      snapAll(input);
+      state.lastTokens = JSON.parse(JSON.stringify(input.tokens));
+      // 121: Sieger merken + Signatur markieren (s. oben),
+      // sonst Jubel/Konfetti/Wuerfel/Blitz/Spruch als Geist
+      // beim naechsten identischen Poll.
+      state.winnerSeat = input.winnerSeat != null
+        ? input.winnerSeat : null;
+      if (hasAnim121) state.animOnce113(sig121);
+      markMovable(input);
+      requestFrame();
+      return { active: state.active, ms: 0, steps: [] };
+    }
+    // 118: Figuren abgleichen - Spieler kam/ging mitten
+    // im Raum: neue Figur war unsichtbar (Hop-Job ohne
+    // Figur), gegangene blieb als Geist stehen, pi-Wechsel
+    // (Farbe/Haus) wurde nie uebernommen.
+    (function reconcile118() {
+      var want = Object.create(null);
+      input.players.forEach(function (pl) {
+        (input.tokens[pl.seat] || []).forEach(function (pos, ti) {
+          var key = pl.seat + ':' + ti;
+          want[key] = true;
+          var pawn = state.pawns[key];
+          if (!pawn) {
+            pawn = { key: key, seat: pl.seat, pi: pl.pi, ti: ti,
+              pos: pos, x: 0, y: 0.18, z: 0, scale: 1, rotY: 0,
+              lean: 0, kick: 0, armRaise: 0, visible: true,
+              movable: false, selected: false,
+              inGoal: pos >= 40 };
+            var tg = pawnTarget(pawn, pos, 0, 1);
+            pawn.x = tg.x; pawn.z = tg.z;
+            state.pawns[key] = pawn;
+            state.pawnOrder.push(key);
+          } else { pawn.pi = pl.pi; pawn.seat = pl.seat; }
+        });
+      });
+      state.pawnOrder = state.pawnOrder.filter(function (key) {
+        if (want[key]) return true;
+        delete state.pawns[key];
+        return false;
+      });
+    })();
+    // Diff zum letzten Stand = Animations-Schritte bauen.
+    var changes = [];
+    input.players.forEach(function (pl) {
+      (input.tokens[pl.seat] || []).forEach(function (pos, ti) {
+        var before = (state.lastTokens[pl.seat] || [])[ti];
+        if (before == null) before = pos;
+        if (before !== pos)
+          changes.push({ seat: pl.seat, pi: pl.pi, ti: ti,
+            from: before, to: pos });
+      });
+    });
+    var blitz = input.blitz || null;
+    var victims = changes.filter(function (ch) {
+      return ch.to === -1 && ch.from >= 0 &&
+        !(blitz && String(blitz.seat) === String(ch.seat) &&
+          blitz.token === ch.ti);
+    });
+    var moves = changes.filter(function (ch) {
+      return victims.indexOf(ch) < 0 &&
+        !(blitz && String(blitz.seat) === String(ch.seat) &&
+          blitz.token === ch.ti && ch.to === -1);
+    });
+    // Angreifer (last_move) hoppt zuerst, dann der Rest.
+    var lm = input.lastMove;
+    moves.sort(function (a, b) {
+      var aAtk = lm && String(lm.seat) === String(a.seat) &&
+        lm.token === a.ti ? 0 : 1;
+      var bAtk = lm && String(lm.seat) === String(b.seat) &&
+        lm.token === b.ti ? 0 : 1;
+      return aAtk - bAtk;
+    });
+    var cheer = moves.some(function (m) {
+      return m.from < 40 && m.to >= 40; });
+    var newWinner = input.winnerSeat != null &&
+      String(input.winnerSeat) !== String(state.winnerSeat);
+    // 116: Sieger-Reset, sonst kein Jubel bei Revanche
+    // mit demselben Sieger im selben Raum.
+    state.winnerSeat = input.winnerSeat != null
+      ? input.winnerSeat : null;
+    var plan = planSteps109({
+      dice: !!input.justRolledSeat,
+      blitz: !!blitz,
+      moves: moves.map(function (m) {
+        return { enter: m.from === -1,
+          steps: Math.max(1, m.to - m.from) }; }),
+      captures: victims.length,
+      cheer: cheer || newWinner,
+      fun: !!input.fun,
+      confetti: newWinner,
+      reduced: state.reduced
+    });
+    // 113 Kein Doppel-Animation: identischer Stand (Auto-
+    // Poll + Aktions-Antwort + Re-Render) reiht nichts ein
+    // zweites Mal ein - auch Wuerfel/Spruch/Blitz nicht,
+    // deren Token-Diff schon leer waere. Signatur ohne
+    // volatile Felder (Deadline/Zeit), mit Zug-Identitaet.
+    var animSig113 = sig121; // 121 gleiche Signatur
+    var hasAnim113 = !!(input.justRolledSeat || blitz ||
+      moves.length || victims.length || cheer || newWinner ||
+      input.fun);
+    if (hasAnim113 && !state.animOnce113(animSig113)) {
+      markMovable(input);
+      requestFrame();
+      return { active: state.active,
+        ms: state.queue.remainingMs(), steps: [],
+        duplicate113: true };
+    }
+    // Endstand merken, Jobs spielen die Wege dorthin ab.
+    state.lastTokens = JSON.parse(JSON.stringify(input.tokens));
+    var self = this;
+    void self;
+    if (input.justRolledSeat)
+      enqueueOwnDice109(input);
+    if (blitz) enqueueBlitz(input, blitz);
+    moves.forEach(function (m) { enqueueHop(input, m); });
+    if (victims.length) {
+      enqueueKick(input, moves[0], victims[0]);
+      victims.forEach(function (v) { enqueueVictimFly(input, v); });
+      enqueueShatter(input, victims[0]);
+    }
+    if (cheer || newWinner) enqueueCheer(input, moves, newWinner);
+    if (newWinner) enqueueConfetti(input); // 110 vor Spruch
+    if (input.fun) enqueueSpruch109(input, input.fun);
+    // Figuren ohne Aenderung an Zielplaetze (Stapel) ziehen,
+    // aber erst wenn Queue leer ist (kein gleichzeitiges Gleiten):
+    if (!state.queue.busy()) snapPositions(input);
+    markMovable(input);
+    requestFrame();
+    return { active: state.active,
+      ms: state.queue.remainingMs(), steps: plan.steps };
+  };
+
+  function markMovable(input) {
+    Object.keys(state.pawns).forEach(function (key) {
+      var p = state.pawns[key];
+      p.movable = String(p.seat) === String(input.mySeat) &&
+        (input.canMove || []).indexOf(p.ti) >= 0;
+      p.selected = p.movable && input.selected === p.ti;
+      // 118: inGoal NICHT aus altem p.pos - Figur tanzte
+      // sonst schon waehrend Blitz-/Opfer-Flug aus dem
+      // Ziel; Hop/Snap setzen inGoal am echten Ende.
+    });
+  }
+  function snapPositions(input, onlyKey110) {
+    // Nur Positionen angleichen (Stapel-Offsets), keine Animation.
+    // 110: onlyKey = nur diese Figur. Vorher snappten ALLE auf
+    // den Endstand: das Opfer stand nach dem Hopfen schon im
+    // Haus, BEVOR Arschtritt/Flug liefen (Teleport statt Flug).
+    var occ = {}, occTotal = {};
+    input.players.forEach(function (pl) {
+      (input.tokens[pl.seat] || []).forEach(function (pos, ti) {
+        if (pos === -1) return;
+        var xy = safeXY118(pl.pi, pos, ti);
+        var k = Math.round(xy[0]*10) + ',' + Math.round(xy[1]*10);
+        occTotal[k] = (occTotal[k] || 0) + 1;
+      });
+    });
+    input.players.forEach(function (pl) {
+      (input.tokens[pl.seat] || []).forEach(function (pos, ti) {
+        var xy = safeXY118(pl.pi, pos, ti);
+        var k = Math.round(xy[0]*10) + ',' + Math.round(xy[1]*10);
+        // 118: Stapel-Index fuer ALLE zaehlen, auch wenn nur
+        // eine Figur gesnappt wird - vorher bekam sie immer
+        // Offset 0 und lag exakt auf der ersten Figur.
+        var idx = occ[k] || 0; occ[k] = idx + 1;
+        if (onlyKey110 && pl.seat + ':' + ti !== onlyKey110)
+          return;
+        var pawn = state.pawns[pl.seat + ':' + ti];
+        if (!pawn) { if (!onlyKey110) snapAll(input); return; }
+        var tg = pawnTarget(pawn, pos, idx,
+          pos === -1 ? 1 : occTotal[k]);
+        pawn.x = tg.x; pawn.z = tg.z; pawn.y = 0.18;
+        pawn.pos = pos; pawn.inGoal = pos >= 40; pawn.lean = 0; pawn.kick = 0;
+        pawn.armRaise = 0; pawn.scale = 1;
+      });
+    });
+  }
+
+  // Eigener Wuerfel des Spielers (DOM unter dem Brett) rollt
+  // als erster Queue-Schritt; WebGL wartet genau diese Zeit,
+  // erst danach hopft die Figur - nie zeitgleich.
+  function enqueueOwnDice109(input) {
+    var fired = false;
+    enqueueJob('dice', DUR109.dice, function (t) {
+      if (!fired) {
+        fired = true;
+        if (state.fx && state.fx.rollOwnDice)
+          state.fx.rollOwnDice(input.justRolledSeat);
+      }
+      void t;
+    });
+  }
+
+  function enqueueHop(input, m) {
+    var steps = [];
+    if (m.from === -1) {
+      // 116: raus + weiter hopfen bis m.to (gedeckelt),
+      // vorher Teleport von Feld 0 ans Ziel.
+      steps = [0];
+      for (var es116 = Math.max(1, m.to - 4);
+          es116 <= m.to; es116++) steps.push(es116);
+    }
+    else {
+      // 115: max. 6 Hopfen wie im Plan (Wuerfel max. 6).
+      // Diff>6 (Poll hat Zuege verpasst) machte die Queue
+      // laenger als Plan/Sperre/Countdown annahmen, ein
+      // kaputter Riesen-Diff fror die Schleife ein. Erster
+      // Schritt ist dann ein langer lustiger Sprung.
+      var hopFrom115 = Math.max(m.from, m.to - 6);
+      for (var s = hopFrom115 + 1; s <= m.to; s++) steps.push(s);
+    }
+    if (!steps.length) steps = [m.to]; // 111 kaputt/rueckwaerts
+    var ms = m.from === -1
+      ? DUR109.enter + (steps.length - 1) * DUR109.hopStep
+      : Math.max(1, steps.length) * DUR109.hopStep;
+    var key = m.seat + ':' + m.ti;
+    enqueueJob('hop', ms, function (t) {
+      var pawn = state.pawns[key];
+      if (!pawn) return;
+      var total = steps.length;
+      var f = Math.min(total - 0.0001, t * total);
+      var idx = Math.floor(f), local = f - idx;
+      var fromPos = idx === 0 ? m.from : steps[idx - 1];
+      var toPos = steps[idx];
+      var a = pawnTargetInto111(_tgtA111, pawn, fromPos, 0, 1);
+      var b = pawnTargetInto111(_tgtB111, pawn, toPos, 0, 1);
+      var e = easeInOut(local);
+      pawn.x = a.x + (b.x - a.x) * e;
+      pawn.z = a.z + (b.z - a.z) * e;
+      pawn.y = 0.18 + Math.sin(local * Math.PI) * 0.55;
+      pawn.scale = 1 + Math.sin(local * Math.PI) * 0.10;
+      pawn.rotY = Math.sin(local * Math.PI * 2) * 0.25;
+      if (t >= 1) {
+        pawn.x = b.x; pawn.z = b.z; pawn.y = 0.18;
+        pawn.scale = 1; pawn.rotY = 0; pawn.pos = m.to;
+        pawn.inGoal = m.to >= 40;
+      }
+    }, function () { snapPositions(input, key); });
+  }
+
+  function enqueueKick(input, attackerMove, victim) {
+    var burstDone110 = false; // 110: je Job, nicht statisch
+    var atkKey = attackerMove
+      ? attackerMove.seat + ':' + attackerMove.ti : null;
+    var vicKey = victim.seat + ':' + victim.ti;
+    enqueueJob('kick', DUR109.kick, function (t) {
+      var atk = atkKey && state.pawns[atkKey];
+      var vic = state.pawns[vicKey];
+      if (atk) {
+        // Ausholen (0-0.35), Arschtritt (0.35-0.55), zurueck.
+        if (t < 0.35) {
+          var e1 = easeOut(t / 0.35);
+          atk.lean = -0.38 * e1; atk.kick = -0.25 * e1;
+          atk.armRaise = 0.4 * e1; atk.scale = 1 + 0.06 * e1;
+        } else if (t < 0.55) {
+          var e2 = easeOut((t - 0.35) / 0.2);
+          atk.lean = -0.38 + 0.62 * e2;
+          atk.kick = -0.25 + 1.25 * e2;
+          atk.armRaise = 0.4 + 0.6 * e2;
+          atk.scale = 1.06 + 0.10 * e2;
+          atk.y = 0.18 + Math.sin(e2 * Math.PI) * 0.22;
+        } else {
+          var e3 = easeInOut((t - 0.55) / 0.45);
+          atk.lean = 0.24 * (1 - e3); atk.kick = 1 - e3;
+          atk.armRaise = 1 - e3; atk.scale = 1.16 - 0.16 * e3;
+          atk.y = 0.18;
+        }
+        if (t >= 1) {
+          atk.lean = 0; atk.kick = 0; atk.armRaise = 0;
+          atk.scale = 1; atk.y = 0.18;
+        }
+      }
+      if (vic && t >= 0.5 && t < 1) {
+        // Opfer zuckt beim Treffer (fliegt erst im naechsten Job)
+        var hit = Math.sin((t - 0.5) / 0.5 * Math.PI);
+        vic.scale = 1 + hit * 0.22;
+        vic.lean = hit * 0.5;
+      } else if (vic && t >= 1) { vic.scale = 1; vic.lean = 0; }
+      if (t >= 0.52 && !burstDone110) {
+        burstDone110 = true;
+        if (vic) burst(vic.x, 1.0, vic.z,
+          [[1,0.85,0.2],[1,0.3,0.4],[1,1,1]], 22, 1.8, 0.36);
+      }
+    });
+  }
+
+  function enqueueVictimFly(input, v) {
+    var key = v.seat + ':' + v.ti;
+    enqueueJob('victim-fly', DUR109.fly, function (t) {
+      var pawn = state.pawns[key];
+      if (!pawn) return;
+      var a = pawnTargetInto111(_tgtA111, pawn, v.from, 0, 1);
+      var b = pawnTargetInto111(_tgtB111, pawn, -1, 0, 1);
+      var e = easeInOut(t);
+      pawn.x = a.x + (b.x - a.x) * e;
+      pawn.z = a.z + (b.z - a.z) * e;
+      pawn.y = 0.18 + Math.sin(t * Math.PI) * 2.6;
+      pawn.rotY = t * Math.PI * 4; // Salto ins Haus
+      pawn.lean = Math.sin(t * Math.PI * 2) * 0.6;
+      pawn.scale = 1 + Math.sin(t * Math.PI) * 0.25;
+      if (t >= 1) {
+        pawn.x = b.x; pawn.z = b.z; pawn.y = 0.18;
+        pawn.rotY = 0; pawn.lean = 0; pawn.scale = 1; pawn.pos = -1; pawn.inGoal = false;
+      }
+    }, function () { snapPositions(input, key); });
+  }
+
+  function enqueueShatter(input, victim) {
+    var fired110 = false; // 110: je Job (Abbruch haengt nicht)
+    enqueueJob('shatter', DUR109.shatter, function (t) {
+      if (!fired110) {
+        fired110 = true;
+        // Ganzer Bildschirm zerbricht, Scherben fallen
+        // (Vollbild-Canvas in games.js, Reduced = statisch).
+        var pawn = victim && state.pawns[victim.seat + ':' + victim.ti];
+        var sx = null, sy = null;
+        if (pawn && state.vp && state.canvas && state.rect109) {
+          var sp = projectToScreen(pawn.x, 1, pawn.z, state.vp,
+            state.rect109);
+          if (sp) { sx = sp.x; sy = sp.y; }
+        }
+        if (state.fx && state.fx.shatter) state.fx.shatter(sx, sy);
+        if (pawn) burst(pawn.x, 1.2, pawn.z,
+          [[0.75,0.85,1],[1,1,1],[0.6,0.4,1]], 26, 2.2, 1.4);
+      }
+    });
+  }
+
+  function enqueueBlitz(input, blitz) {
+    var key = blitz.seat + ':' + blitz.token;
+    // 1) Blitz schlaegt ein (nur Blitz, Figur steht noch)
+    enqueueJob('blitz', DUR109.blitz, function (t) {
+      var pawn = state.pawns[key];
+      var tx = pawn ? pawn.x : 0, tz = pawn ? pawn.z : 0;
+      if (!pawn && state.xyFn) {
+        // 121: kaputte xyFn-Antwort darf den Blitz-Job
+        // nicht werfen lassen (safeXY klemmt/ersetzt).
+        var w = gridToWorld.apply(null,
+          safeXY118(blitz.pi || 0, blitz.from || 0,
+            blitz.token));
+        tx = w[0]; tz = w[1];
+      }
+      var flicker = t < 0.15 ? t / 0.15
+        : 0.65 + 0.35 * Math.sin(t * 40);
+      state.lightning = { x: tx, y: 0.4, z: tz,
+        alpha: Math.max(0, Math.min(1, flicker)) * (1 - t * 0.35),
+        seed: 12345 + Math.floor(t * 7) * 977 };
+      if (pawn) {
+        pawn.scale = 1 + Math.sin(t * Math.PI) * 0.18;
+        pawn.lean = Math.sin(t * 30) * 0.08 * (1 - t);
+      }
+      if (t >= 1) {
+        state.lightning = null;
+        if (pawn) { pawn.scale = 1; pawn.lean = 0; }
+      }
+    });
+    // 2) Erst danach fliegt die eigene Figur nach Hause.
+    enqueueJob('blitz-fly', DUR109.fly, function (t) {
+      var pawn = state.pawns[key];
+      if (!pawn) return;
+      var from = Number.isInteger(blitz.from) ? blitz.from : pawn.pos;
+      var a = pawnTargetInto111(_tgtA111, pawn, Math.max(0, from), 0, 1);
+      var b = pawnTargetInto111(_tgtB111, pawn, -1, 0, 1);
+      var e = easeInOut(t);
+      pawn.x = a.x + (b.x - a.x) * e;
+      pawn.z = a.z + (b.z - a.z) * e;
+      pawn.y = 0.18 + Math.sin(t * Math.PI) * 2.4;
+      pawn.rotY = t * Math.PI * 4;
+      pawn.scale = 1 + Math.sin(t * Math.PI) * 0.2;
+      if (t >= 1) {
+        pawn.x = b.x; pawn.z = b.z; pawn.y = 0.18;
+        pawn.rotY = 0; pawn.scale = 1; pawn.pos = -1; pawn.inGoal = false;
+      }
+    }, function () { snapPositions(input, key); });
+  }
+
+  function enqueueCheer(input, moves, isWinner) {
+    // 112: Jubel-Ziele EINMAL rechnen (Pooling/60fps),
+    // nicht filter/map in jedem rAF-Frame des Jobs.
+    var targets = isWinner && input.winnerSeat != null
+      ? state.pawnOrder.filter(function (k) {
+          return state.pawns[k] &&
+            String(state.pawns[k].seat) ===
+            String(input.winnerSeat); }) // 118
+      : moves.filter(function (m) {
+          return m.from < 40 && m.to >= 40;
+        }).map(function (m) { return m.seat + ':' + m.ti; });
+    enqueueJob('cheer', DUR109.cheer, function (t) {
+      targets.forEach(function (key, i) {
+        var pawn = state.pawns[key];
+        // 110: Ziel-Figuren jubeln EXTRA (groesserer Hupfer
+        // ueber dem Dauertanz) - vorher lief der Jubel-Schritt
+        // bei Ziel/Sieg leer, weil alle Ziele inGoal waren.
+        if (!pawn) return;
+        var ph = Math.max(0, Math.min(1, t * 1.25 - i * 0.06));
+        pawn.y = 0.18 + Math.abs(Math.sin(ph * Math.PI * 2)) * 0.5;
+        pawn.armRaise = Math.sin(ph * Math.PI);
+        pawn.scale = 1 + Math.sin(ph * Math.PI) * 0.12;
+        if (t >= 1) {
+          pawn.y = 0.18; pawn.armRaise = 0; pawn.scale = 1;
+        }
+      });
+    }, function () {
+      // 111: nur Jubel-Figuren snappen, nicht alle (Teleport
+      // eines schon angehaengten naechsten Zugs).
+      // 115: auch Sieger-Figuren (targets) snappen, sonst
+      // blieb ihre Jubel-Y-Pose ohne End-Frame stehen.
+      targets.forEach(function (key115) {
+        snapPositions(input, key115); });
+    });
+  }
+  function enqueueConfetti(input) {
+    var fired110 = false; // 110: je Job, nicht statisch
+    enqueueJob('confetti', DUR109.confetti, function (t) {
+      if (!fired110) {
+        fired110 = true;
+        burst(0, 2.6, 0, (Array.isArray(state.colors)
+          ? state.colors.slice(0, 8) : ['#ffffff']).map(hexRgb),
+          70, 3.4, 1.7); // 117 Farben gedeckelt
+      }
+    });
+  }
+
+  // Spruch als eigener letzter Queue-Schritt: Bubble erscheint
+  // erst, wenn alles davor fertig ist (nie zeitgleich).
+  function enqueueSpruch109(input, fun) {
+    var fired = false;
+    enqueueJob('spruch', DUR109.spruch, function (t) {
+      if (!fired) {
+        fired = true;
+        if (state.fx && state.fx.spruch) state.fx.spruch(fun);
+      }
+      void t;
+    });
+  }
+  // Lokaler Blitz (Pflicht-Werfen verpasst, Server hat noch
+  // keinen neuen Stand): Blitz-Job, dann Flug-Job, strikt
+  // nacheinander in derselben Queue wie alles andere.
+  api.blitzLocal = function (blitz, fun) {
+    if (!state.lastInput || !blitz || !state.active)
+      return state.queue.remainingMs(); // 118
+    // 118: nur echte Figur des Raums, kein Doppel-Blitz
+    // (zweiter Aufruf waehrend der Queue = Blitz+Flug+
+    // Spruch ein zweites Mal hinterher).
+    var key118 = blitz.seat + ':' + blitz.token;
+    // 119: kaputtes from / Figur schon im Haus = kein
+    // Geister-/Doppel-Blitz; pi immer von der Figur.
+    if (!Number.isInteger(blitz.token) || blitz.token < 0 ||
+        blitz.token > 3 || !state.pawns[key118] ||
+        !Number.isInteger(blitz.from) || blitz.from < 0 ||
+        blitz.from > 43 || state.pawns[key118].pos === -1)
+      return state.queue.remainingMs();
+    blitz = { seat: state.pawns[key118].seat,
+      token: blitz.token, pi: state.pawns[key118].pi,
+      from: blitz.from };
+    var sig118 = key118 + ':' + blitz.from;
+    if (state.queue.busy() && state._blitzLocal118 === sig118)
+      return state.queue.remainingMs();
+    state._blitzLocal118 = sig118;
+    enqueueBlitz(state.lastInput, blitz);
+    if (fun) enqueueSpruch109(state.lastInput, fun);
+    requestFrame();
+    return state.queue.remainingMs();
+  };
+  api.perf = function () {
+    return { targetFps: 60, emaMs: Math.round(state.perf109.emaMs * 10) / 10,
+      dprScale: state.perf109.dprScale,
+      shadowEvery: state.perf109.shadowEvery,
+      frames: state.perf109.frames };
+  };
+  api.active = function () { return state.active; };
+  api.failed = function () { return state.failed; };
+  api.queueState = function () {
+    return { busy: state.queue.busy(),
+      remainingMs: state.queue.remainingMs(),
+      current: state.queue.current(),
+      pending: state.queue.pendingNames(),
+      log: state.queue.log() };
+  };
+  api.setView = function (view) {
+    if (view && typeof view === 'object') {
+      // 118: NaN-Werte aus der Ansicht klemmen (s. sync).
+      function n118(x, lo, hi, fb) { x = num120(x); // 121
+        return isFinite(x) ? Math.max(lo, Math.min(hi, x)) : fb; }
+      state.view = { mode: view.mode === '2d' ? '2d' : '3d',
+        tilt: n118(view.tilt, 16, 46, 30),
+        zoom: n118(view.zoom, 0.8, 1.3, 1),
+        panX: n118(view.panX, -400, 400, 0),
+        panY: n118(view.panY, -400, 400, 0) };
+    }
+    if (state.view.mode !== '3d') {
+      state.active = false;
+      state.queue.clear(); state.jobAnim = null;
+      state.lastTokens = null; state.lightning = null;
+      state.particles = []; state.screenPawns = {}; // 119
+      state.screenPawnCount112 = 0; state.screenDests = [];
+      webglOn115(state.sceneEl, false);
+      webglOn115(state.wrap, false);
+    } else if (!state.failed && state.wrap && initGL()) {
+      var canvas = ensureCanvas();
+      if (canvas.parentNode !== state.wrap) state.wrap.appendChild(canvas);
+      // 115: hier stand undefiniertes wrap = Crash beim
+      // Zurueckschalten auf 3D (active blieb aus).
+      webglOn115(state.wrap, true);
+      webglOn115(state.sceneEl, true);
+      state.active = true;
+    } else if (state.view.mode === '3d') {
+      // 118: 3D gewuenscht, aber kein WebGL/Wrap - nicht
+      // mit altem active=true und totem Canvas stehen.
+      state.active = false;
+      webglOn115(state.sceneEl, false);
+      webglOn115(state.wrap, false);
+    }
+    requestFrame();
+  };
+  api.reset = function () {
+    state.queue.clear(); state.jobAnim = null;
+    state.animOnce113.reset(); // 113
+    state.lastTokens = null; state.roomId = null;
+    state.particles = []; state.lightning = null;
+    // 118: Alt-Raum-Reste weg (blitzLocal nutzte sonst
+    // lastInput/Figuren des verlassenen Raums).
+    state.lastInput = null; state.pawns = {};
+    state.pawnOrder = []; state.screenPawns = {};
+    state.screenPawnCount112 = 0; state.screenDests = [];
+    state.canMove = []; state.dests = [];
+    state.selected = null; state.winnerSeat = null;
+    state._blitzLocal118 = null;
+    state.rectDirty109 = true; state._lastFrame109 = 0; // 119
+    state.active = false;
+    webglOn115(state.sceneEl, false);
+    webglOn115(state.wrap, false);
+  };
+  api.requestFrame = requestFrame;
+})(typeof window !== 'undefined' ? window : this);

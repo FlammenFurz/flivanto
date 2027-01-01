@@ -1,3 +1,20 @@
+// Snapshot 121 (KI3, Aufgaben 7521-7530, Ziel-Version
+// 2027.01.01-117, Refs ?v=117): Mensch lustig+fluessig
+// (60fps-Ziel, ehrlich nicht gemessen), genau 8 Spiele
+// kein neues, jeder genau EIN Wuerfel direkt am Haus/
+// Figuren (nur aktiver tippbar), Felder/Figuren/Ziele
+// >=56px, Animationen NIE zeitgleich strikt nacheinander
+// (Wuerfel->Hopfen->Arschtritt->Flug->ganzer Bildschirm
+// zerbricht/Scherben fallen->Jubel->Spruch; Blitz->Flug->
+// Spruch), Ziel-Figuren tanzen dauerhaft, 10s/Zug System
+// automatisch, Werfen Pflicht sonst Blitz eigene Figur
+// ins Haus, sichere Punkte. 121 repariert: index lud
+// mensch3d120.js (Datei heisst mensch3d121.js = 404,
+// kein WebGL); Sitz 0 ging verloren (my_seat 0 -> null,
+// Zahl-vs-String-Vergleiche in Kniffel/seatPerson/
+// Rangliste, Bot-/Label-Checks mit turn_seat 0);
+// Geister-Animation nach Raum-Eintritt/2D->3D (Modul);
+// Plan-Opfer-Deckel 12 < Queue-Fluege bis 15.
 // Snapshot 120 (KI4, Aufgaben 7431-7440, Ziel-Version
 // 2027.01.01-116, Refs ?v=116): Mensch lustig+fluessig
 // (60fps-Ziel, ehrlich nicht gemessen), genau 8 Spiele
@@ -4838,7 +4855,8 @@
       seen102[String(r98.seat)] = true;
       var rank98 = Math.floor(Number(r98.rank));
       var score98 = Number(r98.score);
-      out102.push({ seat: r98.seat, name: capText100(r98.name, 80),
+      out102.push({ seat: String(r98.seat), // 121 Sitz 0/Typ
+        name: capText100(r98.name, 80),
         username: capText100(r98.username, 80),
         is_ai: r98.is_ai, avatar_url: r98.avatar_url,
         rank: isFinite(rank98) && rank98 >= 1
@@ -5102,9 +5120,17 @@
       ranking: Array.isArray(r.ranking) ? r.ranking.slice(0, 64)
         : (r.state && Array.isArray(r.state.ranking)
             ? r.state.ranking.slice(0, 64) : null),
-      winner: r.winner || (r.state && r.state.winner) || null,
+      // 121: Sitz 0 ist ein echter Sitz (my_seat/winner 0
+      // ging per || verloren); mySeat wie alle Sitze als
+      // String normalisieren (Zahl 0 vs "0" brach strikte
+      // Vergleiche in Kniffel/Rangliste/Labels).
+      winner: r.winner != null ? r.winner
+        : (r.state && r.state.winner != null
+          ? r.state.winner : null),
       round: r.round == null ? (r.state && r.state.round) : r.round,
-      mySeat: r.my_seat || null };
+      mySeat: typeof r.my_seat === 'string' ||
+          typeof r.my_seat === 'number'
+        ? String(r.my_seat).slice(0, 64) || null : null };
   }
   function rememberRoom() {
     try {
@@ -5668,16 +5694,24 @@
     }
   }
   function seatPerson(room, seat, extra) {
-    var p = (Array.isArray(room.players) ? room.players : [])
-      .find(function (x) { return x && x.seat === seat; });
+    // 121: Sitz-Typ Zahl vs String (turn_seat 0) fand die
+    // Person nie = Label "Mitspieler", Bot unerkannt.
+    var p = seat == null ? null
+      : (Array.isArray(room.players) ? room.players : [])
+        .find(function (x) {
+          return x && x.seat != null &&
+            String(x.seat) === String(seat); });
     if (p) {
       // Ranglisten-/Gewinner-Eintrag darf das Bild mitbringen.
       if (extra && p.kind !== 'ai' && safeAvatarUrl(extra.avatar_url))
         return { name: p.name, username: p.username, avatar_url: extra.avatar_url };
       return p;
     }
-    var r = extra || (Array.isArray(room.ranking) ? room.ranking : [])
-      .find(function (x) { return x && x.seat === seat; });
+    var r = extra || (seat == null ? null
+      : (Array.isArray(room.ranking) ? room.ranking : [])
+        .find(function (x) {
+          return x && x.seat != null &&
+            String(x.seat) === String(seat); }));
     if (!r) return null;
     return { name: capText100(r.name, 80),
       username: capText100(r.username, 80) || null, seat: seat,
@@ -5754,7 +5788,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D120 ||
+  var mensch3d120 = window.FlivantoMensch3D121 ||
+    window.FlivantoMensch3D120 ||
     window.FlivantoMensch3D119 ||
     window.FlivantoMensch3D118 ||
     window.FlivantoMensch3D117 ||
@@ -6232,7 +6267,7 @@
               DUR107.hopStep; });
       if (input.captures)
         ms += DUR107.kick +
-          Math.min(12, input.captures) * DUR107.fly +
+          Math.min(16, input.captures) * DUR107.fly + // 121
           DUR107.shatter;
       if (input.cheer) ms += DUR107.cheer;
       if (input.confetti) ms += DUR107.confetti;
@@ -6848,7 +6883,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -8187,12 +8222,20 @@
     var k = normalizeKniffel(st, players);
     var actions = Array.isArray(st.actions) ? st.actions : [];
     var ka = kniffelActions(actions);
-    var myIdx = players.findIndex(function (pl) { return pl.seat === room.mySeat; });
-    var turnIdx = players.findIndex(function (pl) { return pl.seat === st.turn_seat; });
+    // 121: Sitz 0 / Zahl-vs-String (s. normalizeRoom).
+    var myIdx = players.findIndex(function (pl) {
+      return room.mySeat != null && pl.seat != null &&
+        String(pl.seat) === String(room.mySeat); });
+    var turnIdx = players.findIndex(function (pl) {
+      return st.turn_seat != null && pl.seat != null &&
+        String(pl.seat) === String(st.turn_seat); });
     var myTurn = !!(isPlayer && room.status === 'playing' &&
-      (st.your_turn || (room.mySeat && st.turn_seat === room.mySeat)));
+      (st.your_turn || (room.mySeat != null &&
+        st.turn_seat != null &&
+        String(st.turn_seat) === String(room.mySeat))));
     // Lokale Behalten-Auswahl mit Server-Stand abgleichen.
-    var heldSig = room.id + ':' + (st.turn_seat || '') + ':' +
+    var heldSig = room.id + ':' +
+      (st.turn_seat == null ? '' : st.turn_seat) + ':' + // 121
       (k.heldKnown ? (k.rollsUsed || 0) + ':' + k.held.join('') : 'local');
     if (kniffelLocal.room !== String(room.id) || kniffelLocal.sig !== heldSig) {
       kniffelLocal = { room: String(room.id), sig: heldSig, held: k.held.slice() };
@@ -8208,7 +8251,8 @@
     if (kniffelPrev.room !== String(room.id))
       kniffelPrev = { room: String(room.id), sheets: null, banner: '',
         diceSig: '', seen: false, rollLockUntil: 0, rollLockTimer: null };
-    var kniffelDiceSig69 = room.id + ':' + (st.turn_seat || '') + ':' +
+    var kniffelDiceSig69 = room.id + ':' +
+      (st.turn_seat == null ? '' : st.turn_seat) + ':' + // 121
       k.dice.join(',') + ':' + (k.rollsUsed || 0);
     var kniffelJustRolled69 = false;
     if (room.status === 'playing') {
@@ -8312,7 +8356,7 @@
       'Würfel-Tisch geneigt wie echt, Würfel mit Tiefe');
     html += tableSceneOpen('kniffel');
     html += '<div class="kniffel-dice" aria-label="Würfel von ' +
-      esc(st.turn_seat ? seatLabel(room, st.turn_seat) : 'Spieler') + '">';
+      esc(st.turn_seat != null ? seatLabel(room, st.turn_seat) : 'Spieler') + '">'; // 121
     for (var di = 0; di < 5; di++) {
       var dv = k.dice[di];
       html += '<button type="button" class="kniffel-die-btn' + (held[di] ? ' held' : '') +
@@ -8331,7 +8375,7 @@
     html += '<div class="dice-row kniffel-rollrow"><p class="roomhint">' +
       (room.status !== 'playing' ? 'Spiel beendet – der Wertungsblock bleibt sichtbar.'
         : !k.hasDice
-          ? esc(st.turn_seat ? seatLabel(room, st.turn_seat) : '') +
+          ? esc(st.turn_seat != null ? seatLabel(room, st.turn_seat) : '') + // 121
             ' würfelt zuerst – 3 Würfe pro Zug, Würfel in ' +
             colorName100(activeIdx) + '.'
           : 'Wurf ' + esc(k.rollsUsed == null ? '?' : Math.min(3, k.rollsUsed)) + ' von 3' +
@@ -8370,7 +8414,8 @@
             Number.isFinite(Number(scoreAction.body.points)))
           preview = Number(scoreAction.body.points); // Server-Vorschau gewinnt
         var legal = !k.legalCats || k.legalCats.indexOf(c.id) >= 0;
-        if (canScore && pl.seat === room.mySeat && legal)
+        if (canScore && room.mySeat != null &&
+            String(pl.seat) === String(room.mySeat) && legal) // 121
           return '<td class="open"><button type="button" class="kniffel-score-btn" ' +
             'data-kniffel-cat="' + c.id + '" data-seat="' + esc(pl.seat) +
             '" data-focus-key="kniffel-cat-' + c.id + '" aria-label="' +
@@ -8659,7 +8704,7 @@
     if (lastText) html += '<p class="roomhint mau-banner">' + esc(lastText) + '</p>';
     if (m.pendingDraw > 0 && !finished)
       html += '<p class="mau-alert">⚠️ 7er-Strafe offen: ' +
-        esc(st.turn_seat ? seatLabel(room, st.turn_seat) : 'Der nächste Spieler') +
+        esc(st.turn_seat != null ? seatLabel(room, st.turn_seat) : 'Der nächste Spieler') + // 121
         ' muss <strong>' + m.pendingDraw + ' Karten</strong> ziehen' +
         (myTurn && legalSeven ? ' – oder du legst eine eigene 7 und die Strafe wächst.' : '.') +
         '</p>';
@@ -10471,7 +10516,8 @@
     }
     var actions = Array.isArray(st.actions) ? st.actions : [];
     var isPlayer = !!(me && !me.spectator);
-    var stateKey = room.id + ':' + (st.turn_seat || '') + ':' +
+    var stateKey = room.id + ':' +
+      (st.turn_seat == null ? '' : st.turn_seat) + ':' + // 121
       (st.phase || '') + ':' + (st.dice == null ? '' : st.dice);
     if (selectedKey !== stateKey) { selectedLudoToken = null; selectedKey = stateKey; }
     if (prevTokenRoom !== String(room.id)) {
@@ -10565,10 +10611,12 @@
     // Zug-Identitaet ohne volatile Deadline/Zeitfelder.
     var animSig113 = [room.id,
       st.move_count != null ? st.move_count : '',
-      st.turn_seat || '', st.phase || '',
+      st.turn_seat == null ? '' : st.turn_seat, // 121 Sitz 0
+      st.phase || '',
       st.dice == null ? '' : st.dice,
       JSON.stringify(st.tokens || {}),
-      diceHist.justRolledSeat || '',
+      diceHist.justRolledSeat == null
+        ? '' : diceHist.justRolledSeat,
       pendingBlitz106 ? [pendingBlitz106.seat,
         pendingBlitz106.token, pendingBlitz106.from].join(':') : '',
       // 118: Meldung nur ohne move_count (sonst Doppel-
@@ -10851,7 +10899,7 @@
         selectedLudoToken = null;
       var turnSeat = st.turn_seat;
       var turnIsBot = false;
-      if (turnSeat) {
+      if (turnSeat != null) { // 121 Sitz 0
         var tp = seatPerson(room, turnSeat);
         turnIsBot = !!(tp && (tp.kind === 'ai' || tp.is_ai));
       }
@@ -12408,7 +12456,7 @@
     setRoomBusy(true);
     try {
       var d = await roomApi('/' + takeRoom76 + '/takeover', 'POST',
-        seat ? { seat: seat } : {});
+        seat != null && seat !== '' ? { seat: seat } : {}); // 121
       if (!currentRoom || currentRoom.id !== takeRoom76) return;
       setRoom(d, true);
       roomMsg('✓ Du hast den Platz von ' + (d.replaced_bot || botLabel || 'einem Bot') +
@@ -14100,10 +14148,40 @@
           .join(',') === 'blitz,blitz-fly,spruch' &&
         symOk120 && games.length === 8;
     }
+    // Snapshot 121: mensch3d121, Plan-Opfer bis 15,
+    // Sitz-0-Normalisierung, Reihenfolge, genau 8.
+    var ludoOk121 = false;
+    if (mensch3d120) {
+      var plan121 = mensch3d120.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 15, cheer: true,
+        fun: true });
+      var blitz121 = mensch3d120.planSteps({ blitz: true,
+        fun: true });
+      ludoOk121 =
+        mensch3d120.version121 === 121 &&
+        mensch3d120.boardDice121 === false &&
+        mensch3d120.touch121.minPx >= 56 &&
+        mensch3d120.touch121.pawnPx >= 56 &&
+        mensch3d120.touch121.destPx >= 56 &&
+        mensch3d120.touch121.dicePx >= 56 &&
+        plan121.steps.filter(function (x) {
+          return x.name.indexOf('victim-fly') === 0;
+        }).length === 15 &&
+        plan121.steps[0].name === 'dice' &&
+        plan121.steps[plan121.steps.length - 1].name ===
+          'spruch' &&
+        blitz121.steps.map(function (x) { return x.name; })
+          .join(',') === 'blitz,blitz-fly,spruch' &&
+        normalizeRoom({ id: 'r121', game_type: 'ludo',
+          my_seat: 0, winner: 0, members: [] }).mySeat ===
+          '0' &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       ludoOk113 && ludoOk114 && ludoOk115 && ludoOk116 &&
       ludoOk117 && ludoOk118 && ludoOk119 && ludoOk120 &&
+      ludoOk121 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -14124,7 +14202,7 @@
       ludoOk114: ludoOk114, ludoOk115: ludoOk115,
       ludoOk116: ludoOk116, ludoOk117: ludoOk117,
       ludoOk118: ludoOk118, ludoOk119: ludoOk119,
-      ludoOk120: ludoOk120,
+      ludoOk120: ludoOk120, ludoOk121: ludoOk121,
       webgl107: mensch3d120 ? mensch3d120.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
