@@ -1,118 +1,32 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070714"><meta name="color-scheme" content="dark">
-<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=107" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=107"><link rel="manifest" href="/manifest.webmanifest?v=107"><link rel="stylesheet" href="create.css?v=107">
-<style>
-/* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
-   Hintergrund statisch/stabil (feste lvh-Hoehe, keine Animation).
-   Fokus = starker Glow statt Outline-Linie. */
-body::before{height:100vh;height:100lvh;animation:none;transform:none;will-change:auto}
-.ytCard,.tool,.chip,.ghost,.draft,.notice,.iconbtn,.smallBtn,
-.ytStage,.ytCardThumb,.ytSearchRow,.ytPill,.ytNotice,.ytMiniHint{border:0}
-.tool,.chip,.ghost,.draft{box-shadow:0 0 18px rgba(124,58,237,.22)}
-.chip.active{border:0;box-shadow:0 0 20px rgba(255,46,126,.55)}
-.ytCard{box-shadow:0 0 30px rgba(255,46,136,.28)}
-.ytCardThumb{box-shadow:0 0 18px rgba(124,58,237,.35)}
-:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
-/* 87: YT-Fokus Glow statt Outline (create.css-Regeln hatten
-   hoehere Spezifitaet), Kamera-Symbole ohne Rand nur Glow.
-   Entfernte Bereiche komplett weg (Hats, Snapshot 87). */
-.ytCard button:focus-visible,.ytCard input:focus-visible,.ytSearchRow:focus-within,.ytCardTitle:focus-visible,#ytSavedHead:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
-.sideTools button{border:0;box-shadow:0 0 16px rgba(0,207,255,.35)}
-.sideTools button.active{background:rgba(255,46,136,.45);box-shadow:0 0 20px rgba(255,46,136,.75)}
-</style></head><body>
-<noscript><p class="hint">Bitte JavaScript aktivieren – sonst gehen YouTube, Kamera und Entwürfe hier nicht. Es wird nichts heruntergeladen oder hochgeladen.</p></noscript>
-<div class="create-app">
-<header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>YouTube &amp; Kamera</b></h1><button type="button" class="iconbtn" id="draftsBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">🗂️</button></header>
-<main>
-<section id="hubView">
- <div class="tools">
-  <button type="button" class="tool" data-tool="photo"><span>📸</span>Foto</button>
-  <button type="button" class="tool" data-tool="autocut"><span>✂️</span>Schnitt</button>
-  <button type="button" class="tool" data-tool="subs"><span>💬</span>Untertitel</button>
-  <button type="button" class="tool" data-tool="text"><span>✍️</span>Text</button>
- </div>
- <button type="button" class="liveBig" id="liveBigBtn">🔴 LIVE starten</button>
- <button type="button" class="primary" id="newVideoBtn">📷 Kamera</button>
- <section class="ytCard" id="youtubeSection" aria-label="YouTube">
-  <h2 class="ytHead"><svg class="ytLogo" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg> YouTube</h2>
-  <div class="ytStage" id="ytStage" role="region" aria-label="YouTube-Video">
-   <div class="ytPlayer" id="ytPlayer"></div>
-   <button type="button" class="ytBigPlay" id="ytBigPlay" aria-label="Erst einen YouTube-Link einfügen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4 L20 12 L7 20 Z" fill="#fff"/></svg></button>
-   <p class="ytStageHint" id="ytStageHint">YouTube-Link unten einfügen und hier ansehen</p>
-  </div>
-  <p class="ytTitle" id="ytTitle" hidden></p>
-  <p class="ytChannel" id="ytChannel" hidden></p>
-  <p class="ytMiniHint" id="ytMiniHint" role="status" hidden>▶ Läuft im Mini-Player weiter, auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp. Der Vollbild-Knopf am Mini-Player macht Vollbild, der Balken darunter zeigt den Fortschritt.</p>
-  <div class="ytRow" id="ytActions" hidden>
-   <button type="button" class="ghost" id="ytSaveBtn" aria-pressed="false">♥ Merken</button>
-   <button type="button" class="ghost" id="ytShareBtn">Link kopieren</button>
-   <button type="button" class="ghost" id="ytStopBtn" hidden>⏹️ Stopp</button>
-  </div>
-  <div class="ytNotice" id="ytNotice" role="alert" hidden><p id="ytNoticeText"></p><button type="button" id="ytNoticeClose" aria-label="Hinweis schließen">✕</button></div>
-  <div class="ytRow"><input type="url" id="ytLinkInput" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="YouTube-Link einfügen …" aria-label="YouTube-Link" aria-describedby="ytHint">
-  <button type="button" class="ytGhostBtn" id="ytPasteBtn" title="Link aus Zwischenablage einfügen">Einfügen</button>
-  <button type="button" class="ytBtn" id="ytWatchBtn">Ansehen</button></div>
-  <div class="ytSearchRow"><span class="ytSearchIco" aria-hidden="true">🔍</span>
-   <!-- 53: kein maxlength=120 mehr – ein eingefuegter YouTube-Link wurde sonst abgeschnitten; Suchbegriff kuerzt create.js selbst -->
-   <input type="search" id="ytSearchInput" autocomplete="off" enterkeyhint="search" placeholder="YouTube in Flivanto durchsuchen …" aria-label="YouTube in Flivanto durchsuchen" aria-describedby="ytHint" autocapitalize="off" spellcheck="false">
-   <button type="button" class="ytGoBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">🔍</button></div>
-  <p class="hint ytSearchStatus" id="ytSearchStatus" hidden></p>
-  <div class="ytCats" id="ytCats" role="group" aria-label="YouTube-Kategorien"></div>
-  <div class="ytRecent" id="ytRecent" hidden></div>
-  <div id="ytResults" aria-live="polite"></div>
-  <div class="ytCardsHead"><h3 id="ytSavedHead" tabindex="-1">Deine gemerkten Videos <span class="ytCount" id="ytSavedCount"></span></h3><button type="button" id="ytAllBtn" hidden>Alle ansehen ›</button></div>
-  <div class="ytGrid" id="ytSavedList"></div>
-  <p class="hint" id="ytHint">Suche und Ansehen bleiben in Flivanto – nichts öffnet sich außen. YouTube-Links in jeder Schreibweise (youtu.be, Shorts, Live, Music, YouTube Kids, TV, Live-Chat, mit/ohne https, kodiert oder als Weiterleitungs-Link) öffnen sich hier in Flivanto. Kein Upload, keine Beispielvideos, keine Vorlagen, Filter, Effekte oder Gesichtsfilter bei YouTube – nur echte Videos, die du einfügst, suchst oder gemerkt hast. Kein Text-Kommentar unter YouTube-Videos: Kommunikation außerhalb von Live und Spielen geht nur per Sprachnachricht. Auch ein YouTube-Link aus einem Profil öffnet sich hier in Flivanto (Video wird erst geprüft, dann hier abgespielt; Kanal-/Playlist-/Clip-Links sagen ehrlich, dass ein einzelner Video-Link nötig ist). Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen, ansehen und ♥ Merken geht trotzdem, und es wird keine Suche vorgetäuscht. Zurück geht immer genau einen Schritt zurück (erst Suchergebnisse/„Alle“ schließen, dann YT-Start, erst dort weiter im Verlauf) und stoppt das Video nicht. Wechselst du den Reiter, läuft das Video im Mini-Player in Flivanto weiter; es stoppt nur, wenn du ein Live anschaust oder selbst ein Live startest (oder mit Stopp). Offiziell eingebettet (youtube-nocookie), YouTube-Videos werden nicht heruntergeladen – einen YouTube-Download gibt es in Flivanto nicht. Rechtsextreme und pornografische Sachen sind gesperrt und geben eine Verwarnung; bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft). Sexuelle Inhalte mit Kindern führen sofort zur dauerhaften Sperre. Nachrichten, Doku, Gesundheit, Aufklärung und Hardtekk geben keine Verwarnung.</p>
- </section>
- <p class="hint"><b>Flivanto ist Beta.</b> Deine Aufnahmen und Entwürfe bleiben auf diesem Gerät – kein eigener Video-Upload. Flivanto gibt es nur unter <b>flivanto.pages.dev</b> (noch keine eigene Domain) – <span id="apkHint">Android-App/APK nur von dort laden (Download auf Home), andere Adressen sind nicht Flivanto; </span>für iPhone/iOS gibt es noch keine eigene App. Die Bestätigungs-E-Mail kann im Spam-/Junk-Ordner landen; Flivanto fragt per E-Mail nie nach Passwort oder Zahlung. Premium wäre nur für Extras – die Basis bleibt frei, Echtgeld ist aus.</p>
+<title>Flivanto Starten</title><link rel="icon" href="/icon.svg?v=108" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=108"><link rel="manifest" href="/manifest.webmanifest?v=108"><link rel="stylesheet" href="create.css?v=108">
+<meta name="description" content="Flivanto starten: Live, Chaträume, Dating (nur mit eigenem Dating-Profil), Spiele-Raum mit 8 Spielen und Profil. Kein eigener Video-Upload.">
+</head><body>
+<!-- Snapshot 112 (6651-6660, ?v=108): Create ehrlich schlank -
+     nur Start-Hub fuer Live/Chat/Dating/Gaming/Profil.
+     Kein Video-Upload, kein Video-Plattform-Bereich,
+     keine Bearbeitungs-Werkzeuge, kein doppeltes Menue,
+     keine Text-Kommunikation (ausserhalb
+     Live/Spiele nur Sprachnachrichten). Dating nur mit
+     eigenem Dating-Profil sichtbar. -->
+<noscript><p class="hint">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht. Es wird nichts heruntergeladen oder hochgeladen.</p></noscript>
+<main class="hub">
+<h1>Was möchtest du <span class="grad">starten</span>?</h1>
+<p class="sub">Live, Chaträume, Dating und Spiele – ehrlich schlank, ohne eigenen Video-Upload.</p>
+<p class="status" id="hubStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
+<button type="button" class="retry" id="retryStand" hidden>Stand erneut laden</button>
+<button type="button" class="card live" data-go="live"><span class="ico" aria-hidden="true">🎥</span><span class="h">Live starten</span><span class="p">Live gehen oder echte Lives ansehen. Im Live und in Spielen geht Text oder Sprachnachricht.</span><span class="btn">Jetzt live gehen →</span></button>
+<button type="button" class="card chat" data-go="chat"><span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span><span class="p">Sprachnachrichten in Räumen – öffentlich oder privat. Außerhalb von Live und Spielen geht Kommunikation nur per Sprachnachricht, kein Text-Chat.</span><span class="btn">Räume entdecken →</span></button>
+<button type="button" class="card dating" data-go="dating" id="datingCard" hidden><span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span><span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe, Kommunikation nur per Sprachnachricht. Genaue Adresse oder Koordinaten sieht niemand.</span><span class="btn">Dating öffnen →</span></button>
+<button type="button" class="card games" data-go="games"><span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span><span class="p">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – die 8 Spiele im Live oder ohne Stream im Raum.</span><span class="btn">Jetzt spielen →</span></button>
+<button type="button" class="card profil" data-go="profile"><span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span><span class="p">Profilbild, Banner, Bio und Links, Wallet und Shop im Konto, Support &amp; Bug-Reports. Alle Coins und Diamanten sind benutzbar – auch komplett bis 0, nie negativ. Premium ist nur Extra, die Basis bleibt frei, Echtgeld ist aus.</span><span class="btn">Zum Profil →</span></button>
+<section class="beta" aria-label="Beta und App-Download">
+<p><b>Flivanto ist Beta.</b> Echtgeld ist aus, nichts ist ein Fake-Kauf. Premium wäre nur für Extras – die Basis (Live, Chat, Dating, Spiele, Profil) bleibt frei.</p>
+<p id="apkLine"><b>Android:</b> Die App als APK gibt es nur auf Home und nur von <b>flivanto.pages.dev</b> – nicht im Play Store und nie von einer anderen Adresse. Für Download und Installation ist keine Zahlung nötig.</p>
+<p><b>iPhone/iOS:</b> Noch keine eigene iOS-App und kein App-Store-Eintrag. Flivanto im Browser öffnen und über Teilen → „Zum Home-Bildschirm“ ablegen.</p>
+<p><b>Adresse:</b> Noch keine eigene Domain – die echte Adresse ist <b>flivanto.pages.dev</b>. Andere Adressen sind nicht Flivanto.</p>
+<p><b>Bestätigungs-E-Mail:</b> Sie kann im Spam-/Junk-Ordner landen – bitte dort prüfen und als „Kein Spam“ markieren. Flivanto fragt per E-Mail nie nach deinem Passwort oder einer Zahlung.</p>
+<p><b>Fehler gefunden?</b> Im Profil unter „Support &amp; Bug-Reports“ melden – du siehst dort den Status deiner Meldung.</p>
 </section>
-
-<section id="cameraView" hidden>
- <div class="stage">
-  <video id="camVideo" autoplay muted playsinline aria-label="Kamera-Vorschau"></video>
-  <div class="meta" id="metaInfo" aria-live="polite">Kamera aus</div><div class="overlayText" id="overlayText"></div>
-  <div class="sideTools">
-   <button type="button" id="flipBtn" title="Kamera wechseln" aria-label="Kamera wechseln">🔄</button>
-   <button type="button" id="flashBtn" title="Blitz/Taschenlampe" aria-label="Blitz/Taschenlampe" aria-pressed="false">⚡</button>
-   <button type="button" id="timerBtn" title="Timer" aria-label="Timer aus" aria-pressed="false">⏱️</button>
-   <button type="button" id="speedBtn" title="Geschwindigkeit" aria-label="Geschwindigkeit">1×</button>
-   <button type="button" id="soundBtn" title="Sound von diesem Gerät hinzufügen (kein Video-Upload)" aria-label="Sound von diesem Gerät hinzufügen, kein Video-Upload">🎵</button>
-  </div>
- </div>
- <div class="chips" id="durationChips">
-  <button type="button" class="chip" data-dur="600" aria-pressed="false">10 Min.</button><button type="button" class="chip" data-dur="180" aria-pressed="false">3 Min.</button>
-  <button type="button" class="chip active" data-dur="60" aria-pressed="true">60 Sek.</button><button type="button" class="chip" data-dur="15" aria-pressed="false">15 Sek.</button>
-  <button type="button" class="chip" data-dur="photo" aria-pressed="false">Foto</button><button type="button" class="chip" data-dur="text" aria-pressed="false">Text</button>
- </div>
- <div class="recordRow">
-  <button type="button" class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">🗂️</button>
-  <button type="button" id="recordBtn" aria-label="Aufnehmen" aria-pressed="false"></button>
-  <button type="button" class="smallBtn" id="stopCamBtn" title="Kamera stoppen" aria-label="Kamera stoppen">■</button>
- </div>
- <p class="hint" id="camHint">Kamera maximal wie dein Gerät kann, ganzes Bild ohne Crop-Zoom. Frontkamera-Vorschau ist gespiegelt wie ein Spiegel, Aufnahme und Foto sind ungespiegelt. Sound maximal wie das Gerät.</p>
-</section>
-
-<section id="editView" hidden>
- <div class="stage" id="editStage"><video id="editVideo" controls playsinline loop aria-label="Deine Aufnahme bearbeiten"></video><img id="editImg" hidden alt="Dein Foto zum Bearbeiten"><div class="overlayText" id="editOverlay"></div></div>
- <label for="textInput">Text auf dem Video</label><input type="text" id="textInput" maxlength="80" placeholder="Dein Text …">
- <label for="subsInput">Untertitel</label><textarea id="subsInput" rows="2" placeholder="Untertitel hier eintragen …"></textarea>
- <div class="row"><div><label for="trimStart">Start (Sek.)</label><input type="text" inputmode="decimal" id="trimStart" value="0"></div>
- <div><label for="trimEnd">Ende (Sek., leer = Schluss)</label><input type="text" inputmode="decimal" id="trimEnd" placeholder="—"></div></div>
- <!-- 100 (5491): keine Filter im Create - Helligkeit/Kontrast/Saettigung-Regler entfernt -->
- <label for="descInput">Beschreibung (nur für deinen Entwurf auf diesem Gerät)</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung für deinen Entwurf …"></textarea>
- <p class="hint">Schnitt, Untertitel und Sound werden mit dem Entwurf gespeichert. „Eigene Aufnahme offline speichern“ lädt nur deine eigene, ungeschnittene Aufnahme auf dieses Gerät – kein YouTube-Video und nichts von anderen. Dafür ist keine Zahlung und keine andere Adresse nötig.</p>
- <div class="notice">Deine Aufnahme bleibt auf diesem Gerät – als Entwurf oder Offline-Datei. Hier wird nichts gesendet und kein Kommentar geschrieben: Kommunikation außerhalb von Live und Spielen geht nur per Sprachnachricht. YouTube-Videos findest du im Erstellen-Bereich unter ▶ YouTube.</div>
- <button type="button" class="primary" id="saveDraftBtn">Entwurf auf diesem Gerät speichern</button>
- <button type="button" class="ghost" id="downloadBtn">Eigene Aufnahme offline speichern</button>
- <button type="button" class="ghost" id="backHubBtn">← Zurück</button>
-</section>
-
-<section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><p class="hint">Entwürfe liegen nur hier im Geräte-Speicher. Löschen entfernt sie endgültig von diesem Gerät.</p><div id="draftList"></div><button type="button" class="ghost" id="draftsBackBtn">← Zurück</button></section>
 </main>
-</div><div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
-<script>/* 111 (6595, KI10): APK ist nur Android - auf iPhone/iPad
-   (auch iPadOS Desktop-Kennung + Touch) APK-Satz weg wie auf
-   Home (110), iOS-/Domain-/Spam-Info bleibt stehen. */
-(()=>{const ua=navigator.userAgent||'';
- if(/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){
-  const l=document.getElementById('apkHint');if(l)l.hidden=true}})();</script>
-<script src="create.js?v=107"></script></body></html>
+<script src="create.js?v=108"></script></body></html>
