@@ -151,10 +151,21 @@
     syncFaceComposite();
   }
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  // 104 (5812): Test-Bots gehen zum Testen live - sie muessen
+  // ueberall als Bot erkennbar sein (Kachel/Liste/Chat/Spiel/
+  // Anfrage/Rangliste laufen alle ueber nameOf), nie als Mensch
+  // oder Support. Nur echtes true/1 zaehlt (kein "false"-String).
+  function isTestBot(p){ return p?.is_test_bot === true || p?.is_test_bot === 1
+    || p?.host_is_test_bot === true || p?.host_is_test_bot === 1; }
+  function capText(v,max){ const s = String(v ?? '').slice(0,max);
+    return /[\ud800-\udbff]$/.test(s) ? s.slice(0,-1) : s; } // 104 kein halbes Emoji
   function nameOf(p){ // 95: nur echte Strings, sonst crashte initial().trim()
     const n = typeof p?.display_name === 'string' && p.display_name.trim() ? p.display_name
       : typeof p?.username === 'string' && p.username.trim() ? p.username : '';
-    return (n || 'Flivanto').slice(0,80); // 102: kaputter Riesen-Name sprengt keine Kachel/Liste
+    const baseName = capText(n || 'Flivanto',80); // 102 Riesen-Name deckeln
+    // Anzeigename "🤖 Test-Bot N" ist schon gekennzeichnet - nicht doppeln.
+    return isTestBot(p) && !/🤖\s*Test-Bot/i.test(baseName)
+      ? baseName + ' · 🤖 Test-Bot' : baseName;
   }
   // 93 100x: Zaehler vom Server nie als NaN/negativ anzeigen - ein
   // kaputter likes_count machte likesShown per Math.max(NaN) fuer die
@@ -175,22 +186,29 @@
      kein protokoll-relatives //), sonst Initialen. Laedt das Bild
      nicht, ersetzt der Fehler-Handler es durch die Initialen. */
   function initial(p){
-    const words = nameOf(p).trim().split(/\s+/).filter(Boolean);
+    const words = nameOf(p).replace(/🤖/g,' ').trim().split(/\s+/).filter(Boolean); // 104 Initialen ohne Bot-Symbol
     const letters = words.slice(0,2).map(w=>[...w][0] || '').join('').toUpperCase();
     return letters || 'F';
   }
-  function safeAvatarUrl(u){
+  function safeAvatarUrl(u){ // 104: wie Feed 103 - kein Userinfo/Steuerzeichen/Backslash/Riesen-URL
     const v = String(u ?? '').trim();
-    return /^(https:\/\/|\/(?!\/))/.test(v) ? v : '';
+    if(!v || v.length > 2048 || /[\u0000-\u0020\u007f\\]/.test(v)) return '';
+    if(/^\/(?!\/)/.test(v)) return v;
+    try{ const url = new URL(v);
+      return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? v : '';
+    }catch(e){ return ''; }
   }
   function avatarUrlOf(p){ return safeAvatarUrl(p?.avatar_url || p?.host_avatar_url); }
   /* Gast-Anfragen/Spiele-Rangliste liefert der Server ohne avatar_url:
      echtes Bild dann aus der Teilnehmerliste holen, sonst Initialen. */
   function withAvatar(p){
-    if(!p) return p;
-    const part = (state.room?.participants || []).find(x=>String(x.user_id) === String(p.user_id));
+    if(!p || typeof p !== 'object') return p;
+    const parts = Array.isArray(state.room?.participants) ? state.room.participants : [];
+    const part = parts.find(x=>x && typeof x === 'object'
+      && String(x.user_id) === String(p.user_id)); // 104 Null-Zeile crasht nicht
     if(!part) return p;
     return {...p, avatar_url: avatarUrlOf(p) ? p.avatar_url : part.avatar_url,
+      is_test_bot: isTestBot(p) || isTestBot(part), // 104 Bot-Kennzeichnung mitnehmen
       premium: p.premium === true || part.premium === true}; // 4216
   }
   function premiumMark(p){ return p?.premium === true ? ' ⭐' : ''; }
@@ -1300,13 +1318,14 @@
         ? ' · ' + viewerCountOf(room) + ' Zuschauer' : '';
       const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Videochat' : '';
       const hostPerson = {display_name: room.host_display_name, username: room.host_username,
+        is_test_bot: room.host_is_test_bot,
         avatar_url: room.host_avatar_url
           || (Array.isArray(room.participants) ? room.participants : []).find(x=>x?.role === 'host')?.avatar_url}; // 102 Nicht-Array crasht Lobby nicht
       return `
       <article class="room-card">
         ${avatarHtml(hostPerson,'player-avatar room-avatar')}
-        <div><h3>${esc(room.title || 'Flivanto Live')}</h3>
-        <p>${esc(room.host_display_name || room.host_username || 'Host')}${viewersTxt}${videoTxt}</p></div>
+        <div><h3>${esc(capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80))}</h3>
+        <p>${esc(nameOf(hostPerson))}${viewersTxt}${videoTxt}</p></div>
         <button class="primary compact" type="button" data-join="${esc(room.id)}"${state.busy ? ' disabled aria-busy="true"' : ''}>Beitreten</button>
       </article>`;
     }).join('');
@@ -1910,8 +1929,8 @@
       && foundMe.role !== 'host' ? {...foundMe,role:'host'} : foundMe;
     else if(state.me && Array.isArray(room.participants))
       state.me = {...state.me, role:'viewer', publishing:false}; // nicht mehr gelistet = nicht mehr senden
-    els.roomTitle.textContent = room.title || 'Flivanto Live';
-    els.roomMeta.textContent = `${room.host_display_name || room.host_username || 'Host'} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`;
+    els.roomTitle.textContent = capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80); // 104
+    els.roomMeta.textContent = `${nameOf({display_name:room.host_display_name,username:room.host_username,is_test_bot:room.host_is_test_bot})} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`;
     els.roleBadge.textContent = isHost() ? 'Host' : state.me?.role === 'guest' ? 'Gast' : 'Zuschauer';
     state.likesShown = Math.max(state.likesShown,countOf(room.likes_count)); // 93
     els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
@@ -2013,7 +2032,8 @@
 
   function hostPerson(){ return players().find(p => p.role === 'host') || null; }
   function renderHostPill(room){
-    const name = room.host_display_name || room.host_username || 'Host';
+    const name = nameOf({display_name:room.host_display_name,username:room.host_username,
+      is_test_bot:room.host_is_test_bot}); // 104 Test-Bot-Host erkennbar
     els.hostName.textContent = name + (room.host_premium === true ? ' ⭐' : ''); // 4216
     els.hostHearts.textContent = '♥ ' + Math.max(state.likesShown,countOf(room.likes_count)).toLocaleString('de-DE'); // 93
     const hostPart = (room.participants || []).find(x=>x.role === 'host'
@@ -2337,11 +2357,12 @@
     if(m.id != null) div.dataset.messageId = m.id;
     const name = nameOf(m); // 96 nie [object Object] als Name
     const chatUrl = safeAvatarUrl(m.avatar_url)
-      || avatarUrlOf((state.room?.participants || []).find(x=>String(x.user_id) === String(m.user_id)));
+      || avatarUrlOf((Array.isArray(state.room?.participants) ? state.room.participants : [])
+        .find(x=>x && typeof x === 'object' && String(x.user_id) === String(m.user_id))); // 104
     const avatar = chatUrl
       ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
-    div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(typeof m.body === 'string' ? m.body.slice(0,2000) : '')}</span>`; // 102 Riesen-Body deckeln
+    div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(typeof m.body === 'string' ? capText(m.body,2000) : '')}</span>`; // 102 Riesen-Body deckeln
     const voiceId = Number(m.voice_id);
     if(Number.isSafeInteger(voiceId)&&voiceId>0){ // 88/89/90: Sprachnachricht abspielen/pausieren, ID auch als String
       const voiceRoomId = state.room?.id; // Raum der Nachricht, nicht spaeterer Raum
@@ -4359,7 +4380,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=100" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     if(captured && captured.size) cells += '<span class="screen-crack85" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 50 L50 4 M50 50 L86 14 M50 50 L97 48 M50 50 L82 88 M50 50 L48 97 M50 50 L14 84 M50 50 L3 46 M50 50 L18 12 M38 30 L62 28 L70 44 L58 62 L40 64 L30 46 Z"/></svg></span>';
     // Zielfeld-Markierung fuer jede bewegbare eigene Figur.
@@ -5922,7 +5943,7 @@
     const sig = JSON.stringify(battle) + '|' + isHost() + '|' + state.battleBusy + '|' + state.battleRooms.map(r=>[r.id,r.host_display_name||r.host_username||'',r.title||''].join(':')).join(',');
     if(sig === state.battleSig && els.battleBody.innerHTML) return;
     state.battleSig = sig;
-    const oppName = battle?.opponent?.display_name || battle?.opponent?.username || 'Gegner';
+    const oppName = battle?.opponent ? nameOf(battle.opponent) : 'Gegner'; // 104 Bot-Gegner erkennbar
     if(!battle){
       els.battleStatus.textContent = 'Kein Battle';
       loadBattleOpponents();
@@ -5935,7 +5956,7 @@
         ${isHost() ? `<div class="battle-actions">
           <select id="battleOpponent" aria-label="Gegner-Live wählen">
             <option value="">Gegner-Live wählen …</option>
-            ${state.battleRooms.map(r=>`<option value="${esc(r.id)}">${esc(r.host_display_name || r.host_username || 'Host')} · ${esc(r.title || 'Live')}</option>`).join('')}
+            ${state.battleRooms.map(r=>`<option value="${esc(r.id)}">${esc(nameOf({display_name:r.host_display_name,username:r.host_username,is_test_bot:r.host_is_test_bot}))} · ${esc(capText(typeof r.title === 'string' && r.title.trim() ? r.title : 'Live',80))}</option>`).join('')}
           </select>
           <select id="battleMode" aria-label="Battle-Modus" style="flex:0 1 150px">
             <option value="solo">Solo</option><option value="team">Team</option>
@@ -6843,4 +6864,14 @@
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
+// 104 (5817): Support & Bug-Reports auch aus dem Live erreichbar
+// (Profil #support, Kategorie Live waehlen). Shell-Protokoll
+// open-src, allein geoeffnet dieselbe URL. Weggehen stoppt
+// Kamera/Mikro per pagehide, beendet das Live aber nicht
+// (Rejoin bleibt moeglich) - kein Fake-Versand hier.
+(function(){var b=document.getElementById('supportBtn');if(!b)return;
+b.addEventListener('click',function(){
+  if(parent!==window)parent.postMessage(
+    {type:'flivanto:open-src',src:'profile/index.html#support'},location.origin);
+  else location.href='../profile/index.html#support';});})();
 (function(){var b=document.getElementById('brandHome');if(!b)return;b.addEventListener('click',function(e){e.preventDefault();if(parent!==window)parent.postMessage('flivanto:open-feed',location.origin);else location.href='../';});})();

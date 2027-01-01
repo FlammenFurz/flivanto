@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#080716">
   <title>Flivanto Live · Spiele · Videochat</title>
-  <link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="./live.css?v=99">
+  <link rel="icon" href="/icon.svg?v=100" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=100"><link rel="manifest" href="/manifest.webmanifest?v=100">
+  <link rel="stylesheet" href="./live.css?v=100">
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -35,6 +35,8 @@
             <li>🎭 <strong>Filter:</strong> 27 Kamera-Filter und 18 Gesichtsfilter frei, 6 besondere Gesichtsfilter mit ⭐ nur mit Premium (🔒 = gesperrt, im Shop freischalten). Nur Symbole antippen.</li>
             <li>📵 <strong>Hintergrund:</strong> App/Tab in den Hintergrund = Kamera und Mikrofon gehen sicher aus. Zurück im Live starten sie wieder, Stummschaltung bleibt.</li>
             <li>▶️ <strong>YouTube stoppt:</strong> Sobald du ein Live startest oder anschaust, geht YouTube aus.</li>
+            <li>🤖 <strong>Test-Bots:</strong> Bots, die Live testen, sind überall als „🤖 Test-Bot“ gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support.</li>
+            <li>🛟 <strong>Support &amp; Bug-Reports:</strong> Im Live über ⋯ → „Support / Fehler melden“ (oder im Profil) – Art „Live“ wählen, kurz beschreiben, was passiert ist. Keine Passwörter oder genaue Adresse schreiben.</li>
             <li>🚩⛔ <strong>Melden/Blockieren:</strong> In der Gäste-/Zuschauerliste bei jeder anderen Person – erst antippen, Folge lesen, nochmal tippen. Melden geht ans Team und blockiert niemanden; Blockieren gilt dauerhaft und trennt komplett.</li>
             <li>↩️ <strong>Zurück-Taste:</strong> Einmal drücken geht genau eins zurück – erst Fenster/Panel/Spielansicht zu, dann raus ins Lobby-Menü, erst ganz am Anfang geht die App zu.</li>
           </ul>
@@ -159,6 +161,7 @@
                 <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="grid" aria-checked="false">▦<span>Raster</span><small data-layout-check></small></button>
                 <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-top" aria-checked="false">⬒<span>Host oben</span><small data-layout-check></small></button>
                 <button id="arrangeBtn" type="button" class="tool-item" role="menuitem" aria-pressed="false">↔️<span>Anordnen</span></button>
+                <button id="supportBtn" type="button" class="tool-item" role="menuitem">🛟<span>Support / Fehler melden</span></button>
               </div>
               <div class="controls" aria-label="Live Steuerung">
                 <button id="micBtn" type="button" class="control" aria-label="Mikrofon" aria-pressed="false" title="Mikrofon">🎙️</button>
@@ -250,8 +253,8 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=99"></script>
-  <script src="./face-filters.js?v=99"></script>
-  <script src="./live.js?v=99"></script>
+  <script src="./games.js?v=100"></script>
+  <script src="./face-filters.js?v=100"></script>
+  <script src="./live.js?v=100"></script>
 </body>
 </html>
