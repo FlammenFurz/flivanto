@@ -1,6 +1,6 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-// Snapshot 126 (KI6 8051-8060): Version 2027.01.01-124,
-// neues Logo/Icon (?v=124), Auto-Live Update-Check,
+// Snapshot 126 (KI6 8051-8060): Version 2027.01.01-125,
+// neues Logo/Icon (?v=125), Auto-Live Update-Check,
 // sanfter Neustart nie Eingabe/Live/Spiel/Anruf/Aufnahme/
 // offline (Shell), YouTube/Filter/Feed/Create/Beitraege/
 // Videochat/Social bleiben geloescht: keine CORE-/Cache-
@@ -23,9 +23,9 @@
 // neues Logo/Icon (?v=118, F/Chat/Herz/Live-Puls/Mikro/Wuerfel),
 // Auto-Live quasi live, sanfter Neustart nie Eingabe/Live/
 // Spiel/Anruf/Aufnahme (API/Version/Worker immer frisch).
-const VERSION='2027.01.01-124';
+const VERSION='2027.01.01-125';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=124','/icon.svg?v=124','/icon-maskable.svg?v=124','/icon-192.png?v=124','/icon-512.png?v=124','/icon-maskable-512.png?v=124','/icon-180.png?v=124'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=125','/icon.svg?v=125','/icon-maskable.svg?v=125','/icon-192.png?v=125','/icon-512.png?v=125','/icon-maskable-512.png?v=125','/icon-180.png?v=125'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

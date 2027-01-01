@@ -152,3 +152,44 @@
 /TESTS126.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
+# Snapshot 129 (8357): geloeschte Bereiche nie cachen/indexieren,
+# ehrlich 410 per Firewall-Guard (s. _redirects-Kommentar).
+/create/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/feed/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/youtube/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/yt/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/filter/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/vorlagen/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/templates/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/captcha/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/turnstile/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT128.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT129-KI6.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS127.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS128.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow

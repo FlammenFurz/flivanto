@@ -1,3 +1,4 @@
+# Snapshot 129 Integrator: mensch3d129 genau eine, AUDIT/TESTS draussen.
 #!/bin/sh
 # Snapshot 127 Integrator: mensch3d128 genau eine, AUDIT126/127+TESTS126 verboten.
 # Snapshot 126 (8091-8100, KI10): AUDIT125/AUDIT126-KI10/
@@ -156,12 +157,12 @@ if [ -e "$OUT/games/mensch3d124.js" ]; then
   echo "FEHLER: Deploy darf kein games/mensch3d124.js enthalten" >&2
   exit 1
 fi
-if [ -f "$OUT/games/mensch3d127.js" ] && [ -f "$OUT/games/mensch3d128.js" ]; then
-  echo "FEHLER: Deploy darf nicht mensch3d127.js und mensch3d128.js enthalten" >&2
+if [ -f "$OUT/games/mensch3d128.js" ] && [ -f "$OUT/games/mensch3d129.js" ]; then
+  echo "FEHLER: Deploy darf nicht mensch3d128.js und mensch3d128.js enthalten" >&2
   exit 1
 fi
-if [ ! -f "$OUT/games/mensch3d127.js" ] && [ ! -f "$OUT/games/mensch3d128.js" ]; then
-  echo "FEHLER: Deploy braucht games/mensch3d127.js oder mensch3d128.js" >&2
+if [ ! -f "$OUT/games/mensch3d128.js" ] && [ ! -f "$OUT/games/mensch3d129.js" ]; then
+  echo "FEHLER: Deploy braucht games/mensch3d128.js oder mensch3d129.js" >&2
   exit 1
 fi
 awk '{ gsub(/\.\.\/\.\.\/src\/router\.js/, "../_src/router.js"); print }' \
@@ -183,7 +184,7 @@ for bad in schema.sql migrations src create feed DEPLOY.md TESTS.md \
     exit 1
   fi
 done
-BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d127.js -o -iname mensch3d126.js'
+BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d128.js -o -iname mensch3d126.js'
 # shellcheck disable=SC2086
 if find "$OUT" \( $BADFIND \) | grep -q .; then
   echo "FEHLER: Verbotene Datei im Deploy-Ordner gefunden" >&2

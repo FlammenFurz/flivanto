@@ -1,3 +1,14 @@
+# Snapshot 129 (8351-8360, KI6): geloeschte Bereiche bleiben
+# 410, nie 302 auf / - create/feed + alte mensch3d*.js standen
+# hier als 302 und maskierten das Geloeschtsein (Audit128
+# offen). Rausgenommen statt 410 hineinzuschreiben: Cloudflare
+# Pages _redirects kann nur 200/301/302/303/307/308, eine
+# 410-Zeile ist ungueltig (Wrangler lehnt sie ab). Ehrlich 410
+# antwortet firewallGuard/isStaticGonePath (src/firewall.js);
+# Integrator muss statische Gone-Pfade per Pages-Function/
+# Middleware dorthin routen, sonst SPA-Fallback (AUDIT129-KI6).
+# Kein Captcha/Turnstile: nur 'Ich bin kein Roboter' (App).
+# Verteidigung unten wie bisher (echter Schutz: make-deploy).
 # Snapshot 126 (8091-8100, KI10): plus AUDIT125/
 # AUDIT126-KI10/TESTS125, snapshot126/deploy-snapshot126
 # (Verteidigung, echter Schutz ist make-deploy.sh).
@@ -105,14 +116,11 @@
 /TESTS123.md  /  302
 /snapshot124-ki10/*  /  302
 /deploy-snapshot124/*  /  302
-/create/*  /  302
-/feed/*  /  302
 /AUDIT124.md  /  302
 /AUDIT125-KI10.md  /  302
 /TESTS124.md  /  302
 /snapshot125-ki10/*  /  302
 /deploy-snapshot125/*  /  302
-/games/mensch3d124.js  /  302
 /AUDIT125.md  /  302
 /AUDIT126-KI10.md  /  302
 /TESTS125.md  /  302
@@ -123,5 +131,32 @@
 /TESTS126.md  /  302
 /snapshot127-ki10/*  /  302
 /deploy-snapshot127/*  /  302
-/games/mensch3d125.js  /  302
-/games/mensch3d126.js  /  302
+# Snapshot 129 Verteidigung (Arbeitsordner nie deployen):
+/AUDIT127.md  /  302
+/AUDIT128.md  /  302
+/AUDIT129-KI6.md  /  302
+/TESTS127.md  /  302
+/TESTS128.md  /  302
+/snapshot128-ki*/*  /  302
+/snapshot129-ki6/*  /  302
+/deploy-snapshot128/*  /  302
+/deploy-snapshot129/*  /  302
+/.aws/*  /  302
+/.kube/*  /  302
+/.docker/*  /  302
+/wp-admin/*  /  302
+/wp-login.php  /  302
+/wp-json/*  /  302
+/phpinfo.php  /  302
+/actuator/*  /  302
+/swagger-ui.html  /  302
+/graphql  /  302
+/telescope/*  /  302
+/horizon/*  /  302
+/AUDIT128.md / 302
+/AUDIT129.md / 302
+/TESTS127.md / 302
+/TESTS128.md / 302
+/TESTS129.md / 302
+/deploy-snapshot128/* / 302
+/deploy-snapshot129/* / 302
