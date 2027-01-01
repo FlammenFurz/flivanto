@@ -1,4 +1,14 @@
-/* Snapshot 106 / KI5 (6041-6050) - Chat/Freunde/Dating/
+/* Snapshot 107 / KI5 (6141-6150) - Chat/Freunde/Dating/
+   Postfach: 6141/6142 Einladen bleibt weg auch bei bfcache/
+   anderem Tab/sessionStorage-Fallback + Freunde-Reentry,
+   6143/6144 Interner Fehler in allen Schreibweisen nie
+   sichtbar, 6145 Folgen kein Selbst/408-Retry/Erfolg bleibt,
+   6146 Follow-Anfrage ID/Selbst/Aktion ehrlich, 6147 Swipe
+   null/selbst-sicher, 6148 Voice-only Bestand geprueft,
+   6149 Postfach Gate-Text sicher + Dating-Knopf nur mit
+   eigenem Profil, 6150 Tests. Dating nur eigenes Profil,
+   Stadt/Entfernung nur Swipe, kein ?v-Bump.
+   Vorher Snapshot 106 / KI5 (6041-6050) - Chat/Freunde/Dating/
    Postfach Voice-only (kein Text-Senden), Freunde-einladen
    wegmachbar bleibt weg (Wieder-Oeffnen nur temporaer, X-Stand
    bleibt gespeichert, Tabwechsel/Neuladen = wieder weg),
@@ -1249,11 +1259,14 @@
      fetch) erreichen die Oberflaeche nie roh - egal ob vom
      Server (auch HTTP 200 mit ok:false oder 4xx) oder als
      rohe e.message aus Browser-APIs in Toast/Status/Box. */
-  var TECHNICAL_ERROR_RE = /interner fehler|internal( server)? error|serverfehler|exception|stack ?trace|sqlite|sql error|database error|typeerror|referenceerror|syntaxerror|cannot read propert|undefined is not|failed to fetch|networkerror|load failed/i;
+  var TECHNICAL_ERROR_RE = /interner[\s_-]*fehler|internal[\s_-]*(server)?[\s_-]*error|server[\s_-]*fehler|server error|unbekannter fehler|exception|stack ?trace|sqlite|d1_error|no such table|sql error|database error|typeerror|referenceerror|syntaxerror|aborterror|domexception|notallowederror|securityerror|cannot read propert|undefined is not|failed to fetch|fetch failed|networkerror|load failed|\b(?:http|error|fehler|status)[\s:_-]*5\d\d\b|\b5\d\d[\s:_-]*(?:error|fehler)\b/i;
   function safeUserMessage(msg) {
     var text = typeof msg === 'string' ? msg : '';
     if (!text) return text;
-    if (TECHNICAL_ERROR_RE.test(text))
+    /* 107/6143: auch Zeilenumbruch/Doppel-Leerzeichen/Homoglyph-
+       Trenner zwischen Interner und Fehler darf nicht durch. */
+    var norm = text.normalize ? text.normalize('NFKC') : text;
+    if (TECHNICAL_ERROR_RE.test(norm))
       return 'Das hat gerade nicht geklappt. Bitte versuche es gleich erneut.';
     return text;
   }
@@ -1298,6 +1311,7 @@
     if (status === 400 || status === 422) return 'Die Angaben waren nicht gültig. Bitte prüfe deine Eingabe und versuche es erneut.';
     if (status === 405) return 'Diese Aktion ist so nicht möglich. Bitte lade die App neu.';
     if (status === 413) return 'Das war zu groß. Bitte nimm eine kürzere Sprachnachricht auf (max. 2 Minuten) oder kürze deine Eingabe.';
+    if (status === 408) return 'Die Anfrage hat zu lange gedauert. Bitte versuche es erneut.';
     if (status === 429) return 'Zu viele Anfragen. Bitte warte kurz und versuche es dann erneut.';
     if (status === 503) return 'Der Dienst ist gerade nicht verfügbar. Bitte versuche es gleich erneut.';
     if (status >= 500) return 'Server gerade nicht erreichbar. Bitte versuche es gleich erneut.';
@@ -5732,7 +5746,7 @@
     stopVoiceRecording(true);
     if (!state.busy['voice-send']) discardVoicePreview();
     stopMatchPolling(); stopFriendPolling();
-    if (name !== 'friends') resetFriendInviteTempOpen(); /* 106/6042 */
+    resetFriendInviteTempOpen(); /* 107/6142: auch Freunde-Reentry = weg */
     if (name !== 'rooms') stopPolling();
     setView(name);
     window.scrollTo(0, 0);
@@ -5925,6 +5939,10 @@
       toast('Folgen geht für diese Person gerade nicht. Bitte Ansicht aktualisieren.');
       return Promise.resolve();
     }
+    if (state.myId != null && String(userId) === String(state.myId)) {
+      toast('Dir selbst kannst du nicht folgen.');
+      return Promise.resolve();
+    }
     if (action === 'follow' && blockedIdSet()[String(userId)]) {
       toast('Diese Person ist blockiert. Entblocken geht bei Freunde → Blockiert.');
       return Promise.resolve();
@@ -5940,8 +5958,9 @@
           body: { following_id: idNum(userId), action: action } })
           .catch(function (e) {
             var retryable = e && !e.timeout &&
-              (!e.status || e.status === 500 || e.status === 502 ||
-               e.status === 503 || e.status === 504);
+              (!e.status || e.status === 408 || e.status === 500 ||
+               e.status === 502 || e.status === 503 ||
+               e.status === 504); /* 107/6145 */
             if (!retryable || n >= 2) throw e;
             var wait = e.retryAfter
               ? Math.min(5000, Math.max(600, e.retryAfter * 1000))
@@ -5963,12 +5982,15 @@
           if (!actionIdMatches(data,
                 ['following_id', 'target_user_id', 'followed_user_id'],
                 userId)) throw actionMismatchError();
-          if (after) after(data);
-          refreshPeopleSearch(); /* Snapshot 60 */
+          /* 107/6145: Server-Erfolg bleibt Erfolg, auch wenn
+             ein UI-Callback danach wirft. */
+          try { if (after) after(data); } catch (e2) {}
+          try { refreshPeopleSearch(); } catch (e3) {}
           return data;
         });
     }).catch(function (e) {
-      toast(e.message);
+      toast(e && e.message ? e.message
+        : 'Folgen hat gerade nicht geklappt. Bitte erneut versuchen.');
       if (state.tab === 'friends') loadFriends(); /* kein veralteter Folgen-Knopf */
     });
   }
@@ -6040,12 +6062,21 @@
      "Freunde einladen"-Knopf (leere Liste/Suche) oeffnet ihn. */
   var friendInviteDismissed = null; /* null=unbekannt */
   var friendInviteTempOpen = false; /* 106/6042 nur Sitzung */
+  var FRIEND_INVITE_KEY = 'flvc-friend-invite-dismissed-v1';
+  function friendInviteStored() {
+    /* 107/6141: localStorage kann werfen (privat/blockiert) -
+       sessionStorage ueberlebt dann wenigstens Neuladen im Tab. */
+    try {
+      if (window.localStorage.getItem(FRIEND_INVITE_KEY) === '1')
+        return true;
+    } catch (e) {}
+    try {
+      return window.sessionStorage.getItem(FRIEND_INVITE_KEY) === '1';
+    } catch (e2) { return false; }
+  }
   function friendInviteIsDismissed() {
     if (friendInviteDismissed != null) return friendInviteDismissed;
-    try {
-      friendInviteDismissed =
-        window.localStorage.getItem('flvc-friend-invite-dismissed-v1') === '1';
-    } catch (e) { friendInviteDismissed = false; }
+    friendInviteDismissed = friendInviteStored();
     return friendInviteDismissed;
   }
   function syncFriendInviteVisibility() {
@@ -6064,8 +6095,11 @@
     friendInviteTempOpen = false;
     friendInviteDismissed = true;
     try {
-      window.localStorage.setItem('flvc-friend-invite-dismissed-v1', '1');
-    } catch (e) { /* Sitzung merkt es sich trotzdem */ }
+      window.localStorage.setItem(FRIEND_INVITE_KEY, '1');
+    } catch (e) { /* 107/6141: Fallback unten */ }
+    try {
+      window.sessionStorage.setItem(FRIEND_INVITE_KEY, '1');
+    } catch (e2) { /* Sitzung merkt es sich trotzdem */ }
     syncFriendInviteVisibility();
     /* Fokus nicht ins Leere fallen lassen. */
     if (els.peopleSearch) els.peopleSearch.focus({ preventScroll: true });
@@ -6191,6 +6225,22 @@
     });
   }
   syncFriendInvite();
+  /* 107/6141: In anderem Tab weggeklickt oder per bfcache
+     zurueck (Temp-Open waere sonst wieder da) = bleibt weg. */
+  window.addEventListener('storage', function (ev) {
+    if (ev && ev.key && ev.key !== FRIEND_INVITE_KEY) return;
+    if (friendInviteStored()) {
+      friendInviteDismissed = true;
+      friendInviteTempOpen = false;
+      syncFriendInviteVisibility();
+    }
+  });
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev || !ev.persisted) return;
+    friendInviteTempOpen = false;
+    if (friendInviteStored()) friendInviteDismissed = true;
+    syncFriendInviteVisibility();
+  });
 
   /* ================= Freunde ================= */
   /* Snapshot 47: Personenlisten ohne Doppelgaenger und ohne mich
@@ -6483,6 +6533,16 @@
     });
   }
   function decideFollowRequest(person, action, btn, after) {
+    /* 107/6146: kaputte/eigene ID oder fremde Aktion gar nicht
+       erst senden (idNum(null) war ein sicherer Server-Fehler). */
+    if (!person || validId(person.user_id) == null ||
+        ['accept', 'decline', 'cancel'].indexOf(action) === -1 ||
+        (state.myId != null &&
+         String(person.user_id) === String(state.myId))) {
+      toast('Diese Anfrage geht gerade nicht. Bitte Ansicht aktualisieren.');
+      loadFriends();
+      return;
+    }
     if (personBusy(person.user_id)) return; /* 1959 */
     withBusy('person-' + person.user_id, btn, '…', function () {
       return api('/follow-requests', { method: 'POST',
@@ -6502,7 +6562,7 @@
           loadFriends(); refreshPeopleSearch(); /* Snapshot 60 */
           if (after) after();
         });
-    }).catch(function (e) { toast(e.message); loadFriends(); });
+    }).catch(function (e) { toast(e && e.message ? e.message : 'Das hat gerade nicht geklappt. Bitte erneut versuchen.'); loadFriends(); });
   }
   function blockedIdSet() {
     var set = Object.create(null); /* 2357: „__proto__“ vergiftet nichts */
@@ -7602,6 +7662,12 @@
     return wrap;
   }
   function swipeCard(card, liked, superLike, btn) {
+    /* 107/6147: null/kaputte/eigene Karte nie senden, kein Crash. */
+    if (!card || validId(card.id) == null ||
+        (state.myId != null && String(card.id) === String(state.myId))) {
+      toast('Dieses Profil geht gerade nicht. Bitte Ansicht aktualisieren.');
+      return Promise.resolve(false);
+    }
     if (blockedIdSet()[String(card.id)]) {
       state.datingCards = state.datingCards.filter(function (c) {
         return String(c.id) !== String(card.id);
@@ -7903,7 +7969,8 @@
     e.preventDefault();
     var errBox = $('flvc-dp-error');
     function fail(msg, focusId) {
-      errBox.textContent = msg; errBox.hidden = false;
+      errBox.textContent = safeUserMessage(msg); /* 107/6143 */
+      errBox.hidden = false;
       if (focusId) dpField(focusId).focus();
     }
     var gender = dpField('flvc-dp-gender').value;
@@ -8337,7 +8404,8 @@
     var card = el('div', 'flvc-card');
     card.appendChild(el('h2', null, '🔒 Noch keine Match-Chats'));
     card.appendChild(el('p', null, gateMessage
-      ? gateMessage + ' Match-Chats sind deshalb geschlossen.'
+      ? safeUserMessage(gateMessage) +
+        ' Match-Chats sind deshalb geschlossen.' /* 107/6149 */
       : !(p && isTrue(p.profile_created))
         ? 'Du hast noch kein Dating-Profil. Erstelle es zuerst in deinem Profil – Match-Chats gibt es erst nach selbst erstelltem Dating-Profil mit Stadt und gegenseitigem Match, vorher ist hier ehrlich nichts.'
         : 'Dein Dating ist nicht aktiv (Profil, Stadt, grober Standort und Sichtbarkeit müssen an sein). Match-Chats sind deshalb geschlossen.'));
@@ -8389,7 +8457,13 @@
         state.inboxRawCapped
           ? 'In den 100 neuesten Match-Chats ist gerade keiner für dich sichtbar (z. B. blockiert). Ältere Matches können dahinter stehen.'
           : 'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand eine Sprachnachricht senden.',
-        '💘 Zum Dating', function () { showTab('dating'); }));
+        /* 107/6149: Dating-Knopf nur mit eigenem Profil. */
+        state.datingProfile &&
+          isTrue(state.datingProfile.profile_created) &&
+          !ageOutOfRange(state.datingProfile) &&
+          !explicitlyIneligible(state.datingProfile)
+          ? '💘 Zum Dating' : null,
+        function () { showTab('dating'); }));
       return;
     }
     if (!list.length) {
