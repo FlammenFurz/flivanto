@@ -1554,3 +1554,20 @@ button.ludo-token{min-width:0;min-height:0}
 .room-card.is-new113{animation:roomNew113 1.4s ease-out}
 @keyframes roomNew113{from{border-color:rgba(74,222,128,.85);background:rgba(74,222,128,.10)}to{border-color:var(--line);background:rgba(0,0,0,.2)}}
 @media (prefers-reduced-motion:reduce){.room-card.is-new113{animation:none}}
+
+/* ===== Snapshot 114 KI2 (6811-6820) ===== */
+/* 6816: Zaehler quasi live ohne Breiten-Flackern: tabellarische
+   Ziffern, feste Mindestbreiten an den Live-Zaehlern. */
+.badge,.viewer-pill,.rank-chip,.guest-req-chip,.interactive-chip,
+#roomCount,#playerCount,#viewerCount,#guestCount,#likeCount,#hostHearts{
+  font-variant-numeric:tabular-nums}
+#roomCount{min-width:34px;justify-content:center}
+.viewer-pill{min-width:64px;text-align:center}
+#playerCount,#viewerCount{min-width:52px;justify-content:center}
+/* 6818: Mensch nie zeitgleich. Der CSS-Pawn-Hop/-Flug lief
+   parallel zum WAAPI-Lauf/-Flug derselben Figur und bei mehreren
+   Figuren alle gleichzeitig. Die Bewegung traegt jetzt allein
+   die sequenzierte WAAPI-Animation (live.js), der Pawn selbst
+   bleibt ruhig. Ziel-Tanz/Movable-Puls bleiben Ambient. */
+.ludo-token.just-moved .pawn,
+.ludo-token.just-captured .pawn{animation:none!important}

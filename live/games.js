@@ -1,4 +1,7 @@
-/* Snapshot 112 (KI2, 6615): Katalog erneut geprueft - genau
+/* Snapshot 114 (KI2, 6814): erneut geprueft - genau 8 Spiele,
+   im Live nur Host+Gaeste innerhalb der 20 (live.js inLiveVideo
+   sperrt Zuschauer und einen 20. Gast bei Einladen/Beitreten/Zug).
+   Snapshot 112 (KI2, 6615): Katalog erneut geprueft - genau
    8 Spiele, im Live nur Host+Gaeste (live.js sperrt Zuschauer
    bei Start/Zug, Server entscheidet), keine Bots im Live.
    Snapshot 92 (KI4, 4631-4640): Katalog gegen Engine

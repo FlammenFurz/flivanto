@@ -48,7 +48,7 @@
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
     mediaAutoRetryAt:0, hintTimer:null, giftArm:{name:'',at:0}, giftArmTimer:null,
-    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
+    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, roomsNextAttemptAt:0, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -116,6 +116,12 @@
   // kaputter likes_count machte likesShown per Math.max(NaN) fuer die
   // ganze Sitzung zu "♥ NaN".
   function countOf(v){ const n = Number(v); return Number.isFinite(n) ? Math.max(0,Math.floor(n)) : 0; }
+  /* 114 (6816): Zaehler/Status quasi live, aber ohne Flackern -
+     Poll (2 s) / Auto-Liste (5 s) schreiben Text/Aria nur bei
+     echter Aenderung ins DOM. */
+  function setText(el,txt){ if(el && el.textContent !== txt) el.textContent = txt; }
+  function setAriaLabel(el,txt){ if(el && el.getAttribute('aria-label') !== txt)
+    el.setAttribute('aria-label',txt); }
   /* Snapshot 87 (KI2, 4114-4117): Widerspruch in der Server-Antwort
      (success:false/error/status failed neben ok:true) ist kein Erfolg.
      api() wirft nur bei ok===false/HTTP-Fehler; ohne diese Pruefung
@@ -256,7 +262,23 @@
       if(same >= maxSame || animQueue108.length >= 12)
         return Promise.resolve(false);
     }
-    if(essential && animQueue108.length >= 32) return Promise.resolve(false); // 110/6477 Essential-Deckel, Server-Stand bleibt sichtbar
+    if(essential && animQueue108.length >= 32){
+      /* 114 (6818): Veraltete Schritte (alte Sitzung/Guard aus)
+         rauswerfen, sie duerfen den Deckel nicht fuellen. Bleibt
+         die Queue echt voll, meldet onReject synchron, damit das
+         Board seine Gates oeffnet statt pausiert/unsichtbar
+         (Gewinn-Banner) zu bleiben. */
+      animQueue108 = animQueue108.filter(j=>{
+        let keep = j.gen === animGen;
+        if(keep && j.guard){ try{ keep = !!j.guard(); }catch(e){ keep = false; } }
+        if(!keep) j.resolve(false);
+        return keep;
+      });
+      if(animQueue108.length >= 32){
+        try{ opts.onReject?.(); }catch(e){}
+        return Promise.resolve(false); // 110/6477 Essential-Deckel
+      }
+    }
     return new Promise(resolve=>{
       const job = {label:name,essential,gen:animGen,guard:opts.guard,fn,resolve,
         ms:Math.max(0,Math.min(10000,Math.round(Number(ms) || 0))),endsAt:0};
@@ -1254,12 +1276,13 @@
     const stand = state.roomsUpdatedAt
       ? ' Letzter Stand: ' + new Date(state.roomsUpdatedAt)
           .toLocaleTimeString('de-DE') + '.' : '';
-    el.title = (mode === 'error'
+    const title114 = (mode === 'error'
       ? 'Die Live-Liste konnte nicht geladen werden. Neuer Versuch läuft automatisch.'
       : mode === 'stale'
       ? 'Die gezeigte Live-Liste kann veraltet sein. Neuer Versuch läuft automatisch.'
       : 'Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.')
       + stand;
+    if(el.title !== title114) el.title = title114; // 114
   }
   function clearRoomsRetry(){
     clearTimeout(state.roomsRetryTimer); state.roomsRetryTimer = null;
@@ -1284,6 +1307,7 @@
         state.roomsErrorShown = true;
       }
       renderRooms();
+      state.roomsNextAttemptAt = Date.now() + ROOMS_AUTO_MS; // 114
       scheduleRoomsAuto(ROOMS_AUTO_MS);
       return;
     }
@@ -1300,6 +1324,7 @@
           state.roomsErrorShown = true;
         }
         renderRooms();
+        state.roomsNextAttemptAt = Date.now() + state.roomsNextDelay; // 114
         scheduleRoomsAuto(state.roomsNextDelay);
       }
       return;
@@ -1403,6 +1428,7 @@
         if(document.hidden) state.roomsRetryPending = true;
         else loadRooms();
       }else{
+        state.roomsNextAttemptAt = Date.now() + state.roomsNextDelay; // 114 Fokus umgeht Backoff nicht
         scheduleRoomsAuto(state.roomsNextDelay); // 113 Takt laeuft von selbst weiter
       }
     }
@@ -1579,7 +1605,11 @@
   // Snapshot 73 (KI2, 2711): Host + max. 19 Gaeste gilt auch, wenn
   // die Host-Zeile fehlt oder der Host gerade nicht publiziert –
   // sonst durften 20 Gaeste senden/erscheinen (slice(0,20) ohne Host).
-  function capPeople(list,room = state.room){
+  function capPeople(rawList,room = state.room){
+    // 114 (6811): Auch direkt aufgerufen gilt Host+19 - Doppel-/
+    // kaputte Zeilen zaehlen nie doppelt, stehlen keinen Platz.
+    const list = uniquePeople((Array.isArray(rawList) ? rawList : [])
+      .filter(p=>p && typeof p === 'object'));
     // 2812: host_id ist Wahrheit – Host-Zeile mit falscher Rolle
     // (guest/viewer) ist trotzdem Host, belegt keinen Gaesteplatz
     // und steht gross vorne statt als tauschbarer Gast.
@@ -1602,6 +1632,17 @@
     const hostId = Number(room?.host_id);
     return capPeople(uniquePeople((Array.isArray(room?.participants) ? room.participants : []).filter(p=>p && typeof p === 'object' &&
       (['host','guest'].includes(p.role) || Number(p.user_id) === hostId))),room); // 102 s. publishers
+  }
+  /* 114 (6811/6814): Spiele nur fuer Host+Gaeste INNERHALB der 20.
+     Ein 20. Gast (kaputter Server-Stand) ist nicht im Video und
+     spielt nicht mit. Fehlt die Zeile in unvollstaendiger Liste,
+     wird niemand stumm gesperrt (wie canSendMedia). */
+  function inLiveVideo(userId,room = state.room){
+    const id = Number(userId);
+    if(!(Number.isSafeInteger(id) && id > 0)) return false;
+    const parts = Array.isArray(room?.participants) ? room.participants : [];
+    if(!parts.length || !parts.some(p=>Number(p?.user_id) === id)) return true; // 114 unvollstaendig
+    return players(room).some(p=>Number(p.user_id) === id);
   }
   function guestSlotsUsed(room = state.room){
     // Belegt ab Freigabe (role=guest, auch publishing=false). Der
@@ -2147,16 +2188,16 @@
       && foundMe.role !== 'host' ? {...foundMe,role:'host'} : foundMe;
     else if(state.me && Array.isArray(room.participants))
       state.me = {...state.me, role:'viewer', publishing:false}; // nicht mehr gelistet = nicht mehr senden
-    els.roomTitle.textContent = capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80); // 104
-    els.roomMeta.textContent = `${nameOf({display_name:room.host_display_name,username:room.host_username,is_test_bot:room.host_is_test_bot})} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`;
-    els.roleBadge.textContent = isHost() ? 'Host' : state.me?.role === 'guest' ? 'Gast' : 'Zuschauer';
+    setText(els.roomTitle,capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80)); // 104/114
+    setText(els.roomMeta,`${nameOf({display_name:room.host_display_name,username:room.host_username,is_test_bot:room.host_is_test_bot})} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`); // 114
+    setText(els.roleBadge,isHost() ? 'Host' : state.me?.role === 'guest' ? 'Gast' : 'Zuschauer');
     state.likesShown = Math.max(state.likesShown,countOf(room.likes_count)); // 93
-    els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
+    setText(els.likeCount,'♥ ' + state.likesShown.toLocaleString('de-DE'));
     renderHostPill(room);
-    els.viewerPill.textContent = '👁 ' + viewerCountOf(room).toLocaleString('de-DE');
-    els.viewerPill.setAttribute('aria-label', viewerCountOf(room) + ' Zuschauer anzeigen');
+    setText(els.viewerPill,'👁 ' + viewerCountOf(room).toLocaleString('de-DE'));
+    setAriaLabel(els.viewerPill,viewerCountOf(room) + ' Zuschauer anzeigen');
     const ogb = $('#overlayGuestsBtn');
-    if(ogb) ogb.setAttribute('aria-label', 'Gäste anzeigen: ' + players(room).length + ' von 20 im Video, ' + viewerCountOf(room) + ' Zuschauer');
+    if(ogb) setAriaLabel(ogb,'Gäste anzeigen: ' + players(room).length + ' von 20 im Video, ' + viewerCountOf(room) + ' Zuschauer');
     // Gast-Status vom Server, sobald das Backend ihn liefert
     // (my_guest_status: pending|approved|declined). Bis dahin greift
     // der Heartbeat-Probe-Flow unten unveraendert.
@@ -2207,24 +2248,24 @@
     els.guestBtn.classList.toggle('is-busy',state.guestBusy);
     if(state.guestBusy) els.guestBtn.setAttribute('aria-busy','true');
     else els.guestBtn.removeAttribute('aria-busy');
-    els.guestBtn.querySelector('span').textContent = state.guestBusy
+    setText(els.guestBtn.querySelector('span'),state.guestBusy
       ? 'Einen Moment …'
       : state.guestRequested
       ? 'Anfrage läuft · abbrechen'
-      : guestsFull ? 'Alle 19 Gästeplätze belegt' : 'Gast werden';
+      : guestsFull ? 'Alle 19 Gästeplätze belegt' : 'Gast werden');
     if(els.guestRequestBtn){
       els.guestRequestBtn.hidden = isHost() || state.me?.role === 'guest';
       els.guestRequestBtn.disabled = state.guestBusy || (guestsFull && !state.guestRequested);
       els.guestRequestBtn.classList.toggle('is-busy',state.guestBusy);
       if(state.guestBusy) els.guestRequestBtn.setAttribute('aria-busy','true');
       else els.guestRequestBtn.removeAttribute('aria-busy');
-      els.guestRequestBtn.textContent = state.guestBusy
+      setText(els.guestRequestBtn,state.guestBusy
         ? '⏳ Einen Moment …'
         : state.guestRequested
         ? '⏳ Anfrage läuft · Warten abbrechen'
-        : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden');
+        : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden'));
     }
-    els.guestCount.textContent = players(room).length + '/20';
+    setText(els.guestCount,players(room).length + '/20');
     // Snapshot 82 (KI2, 3611-3620): Host-Status wechselt im selben
     // Raum (Poll) - Geschenk-Karten/-Notiz folgten dem nicht und
     // blieben deaktiviert (Ex-Host) bzw. aktiv (neuer Host, Tipp
@@ -2252,8 +2293,8 @@
   function renderHostPill(room){
     const name = nameOf({display_name:room.host_display_name,username:room.host_username,
       is_test_bot:room.host_is_test_bot}); // 104 Test-Bot-Host erkennbar
-    els.hostName.textContent = name + (room.host_premium === true ? ' ⭐' : ''); // 4216
-    els.hostHearts.textContent = '♥ ' + Math.max(state.likesShown,countOf(room.likes_count)).toLocaleString('de-DE'); // 93
+    setText(els.hostName,name + (room.host_premium === true ? ' ⭐' : '')); // 4216/114
+    setText(els.hostHearts,'♥ ' + Math.max(state.likesShown,countOf(room.likes_count)).toLocaleString('de-DE')); // 93/114
     const hostPart = (room.participants || []).find(x=>x.role === 'host'
       || String(x.user_id) === String(room.host_id));
     const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart);
@@ -2275,7 +2316,7 @@
     els.followHostBtn.disabled = requested || state.followBusy;
     els.followHostBtn.classList.toggle('is-busy',state.followBusy);
     els.followHostBtn.classList.toggle('is-following', following === true || requested);
-    els.followHostBtn.textContent = requested ? 'Angefragt' : following ? 'Folge ich' : 'Folgen';
+    setText(els.followHostBtn,requested ? 'Angefragt' : following ? 'Folge ich' : 'Folgen');
     els.followHostBtn.dataset.following = following ? '1' : '0';
   }
   async function toggleFollowHost(){
@@ -2346,8 +2387,8 @@
           ? `<img src="${esc(tileUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial(person))}">`
           : esc(initial(person));
       }
-      tile.querySelector('.tile-label').textContent = nameOf(person) + premiumMark(person) + (person.role === 'host' ? ' · Host' : '');
-      tile.querySelector('.tile-state').textContent = person.is_me ? 'Du' : person.role === 'host' ? '🔴 Host' : 'Gast';
+      setText(tile.querySelector('.tile-label'),nameOf(person) + premiumMark(person) + (person.role === 'host' ? ' · Host' : ''));
+      setText(tile.querySelector('.tile-state'),person.is_me ? 'Du' : person.role === 'host' ? '🔴 Host' : 'Gast');
       const video = tile.querySelector('.tile-video');
       const bg = tile.querySelector('.tile-bg');
       video.muted = !!person.is_me;
@@ -2467,7 +2508,7 @@
       reqsSorted.slice(0,50).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true]),reqsSorted.length,guestSlotsUsed() >= MAX_PEOPLE - 1]); // 102 Sig gedeckelt
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
-    els.playerCount.textContent = `${list.length}/20`;
+    setText(els.playerCount,`${list.length}/20`);
     // Snapshot 68 (KI2, 2216): Einladen nur in der Spiel-Lobby, nur
     // Gaeste, die noch nicht mitspielen, und nur solange ein Platz
     // frei ist (max. 2 bzw. 4) – sonst tote/fehlerhafte Buttons.
@@ -2502,7 +2543,7 @@
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
     bindSafetyButtons(els.playerList); // 97
-    if(els.viewerCount) els.viewerCount.textContent = String(viewerCountOf());
+    if(els.viewerCount) setText(els.viewerCount,String(viewerCountOf()));
     // 101 (5511): Zuschauerliste deckeln (100) statt tausende Zeilen
     // bei jedem Poll neu zu bauen; Gesamtzahl steht oben, Rest rueckt nach.
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
@@ -2527,7 +2568,7 @@
     bindSafetyButtons(els.guestRequests); // 98: auch Anfragende melden/blockieren
     const reqsAll = reqs;
     els.guestReqChip.hidden = !isHost() || !reqsAll.length;
-    els.guestReqChip.textContent = '🙋 ' + reqsAll.length;
+    setText(els.guestReqChip,'🙋 ' + reqsAll.length);
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
       <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> möchte Gast werden</span>
@@ -2555,11 +2596,11 @@
     // gesetztes Ziel wird immer angezeigt - auch wenn der Host es
     // selbst "Creator-Ziel" genannt hat.
     const hasGoal = goal && countOf(goal.coins) > 0 && typeof goal.label === 'string' && goal.label.trim(); // 96 kein Infinity-Ziel 0/0
-    els.rankChip.textContent = top
+    setText(els.rankChip,top
       ? '🏆 ' + nameOf(top) + ' · ' + countOf(top.gift_coins).toLocaleString('de-DE') + ' Coins'
       : hasGoal
         ? '🎯 ' + goal.label + ' ' + countOf(goal.progress).toLocaleString('de-DE') + '/' + countOf(goal.coins).toLocaleString('de-DE')
-        : '🎁 0';
+        : '🎁 0');
   }
   function addChat(m){
     // Nur mit echter ID deduplizieren: ohne ID wuerden alle weiteren
@@ -3064,8 +3105,8 @@
         if(echoBad(data) || !Number.isFinite(Number(data.likes_count))) throw new Error('Herzen nicht bestätigt.'); // 4115
         if(!sameSession(roomId,likeGen)) return; // Snapshot 85: Alt-Stand nicht in neue Sitzung
         state.likesShown = Math.max(state.likesShown,Number(data.likes_count || 0));
-        els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
-        els.hostHearts.textContent = els.likeCount.textContent;
+        setText(els.likeCount,'♥ ' + state.likesShown.toLocaleString('de-DE'));
+        setText(els.hostHearts,els.likeCount.textContent);
       }catch(e){
         if(!sameSession(roomId,likeGen)) return; // 2915 + Snapshot 85
         if(Date.now() - state.likeErrorAt > 10000){
@@ -3156,7 +3197,8 @@
       state.giftArm = {name,at:Date.now()}; renderGiftLabels();
       clearTimeout(state.giftArmTimer); state.giftArmTimer = setTimeout(disarmGift,4000);
       const msg = name + ' kostet ' + coins.toLocaleString('de-DE') + ' Coins. Nochmal tippen zum Senden.';
-      els.giftMessage.textContent = safeErrorText(msg); toast(msg); // 109 (6311) return false;
+      els.giftMessage.textContent = safeErrorText(msg); toast(msg);
+      return false; // 114 (6813): Bestaetigung abwarten, NICHT sofort senden
     }
     disarmGift();
     // Optionale Effekt-Eingaben (poll_question/poll_options/question/
@@ -3176,7 +3218,8 @@
       // Vorgang mit den urspruenglichen Angaben klaeren.
       const msg = 'Der erste Sende-Versuch ist noch nicht sicher geklärt. '
         + 'Sende bitte zuerst mit denselben Angaben erneut – so wird nichts doppelt abgebucht.';
-      els.giftMessage.textContent = safeErrorText(msg); toast(msg); // 109 (6311) return false;
+      els.giftMessage.textContent = safeErrorText(msg); toast(msg);
+      return false; // 114 (6813): geaenderte Angaben nie mit altem Key senden
     }
     const key = pending?.key
       || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
@@ -4018,7 +4061,7 @@
       const target = uniquePeople((state.room.participants || []).filter(p=>Number(p.user_id) === targetId))[0]; // 2811 hoechste Rolle
       const playerIds = new Set((game?.players || []).map(p=>Number(p.user_id)));
       if(!game || game.status !== 'lobby'){ toast('Einladen geht nur in der Spiel-Lobby.'); return; }
-      if(!target || target.role !== 'guest'){ toast('Nur Gäste im Live können eingeladen werden.'); return; }
+      if(!target || target.role !== 'guest' || !inLiveVideo(targetId)){ toast('Nur Gäste im Live (Host + 19) können eingeladen werden.'); return; } // 114
       if(playerIds.has(targetId) || state.gameInvited.has(targetId)){ toast('Die Person ist schon eingeladen oder spielt mit.'); return; }
       if(playerIds.size + state.gameInvited.size >= gameMax){ toast('Alle Spielplätze sind belegt oder eingeladen (' + gameMax + ').'); return; }
     }
@@ -4026,13 +4069,13 @@
     // verloren hat (Zuschauer), spielt nicht weiter, sieht nur zu.
     if(['move','roll','score'].includes(action)){
       if(!game || game.status !== 'active'){ toast('Gerade läuft keine Spielrunde.'); return; }
-      if(!isHost() && state.me?.role !== 'guest'){ toast('Nur Host und Gäste spielen mit – Zuschauer sehen zu.'); return; }
+      if((!isHost() && state.me?.role !== 'guest') || !inLiveVideo(state.me?.user_id)){ toast('Nur Host und Gäste im Video (bis 20) spielen mit – Zuschauer sehen zu.'); return; } // 114
     }
     // Snapshot 70 (KI2, 2416): Nur Host + Gaeste spielen, keine
     // Bots/Zuschauer – auch wenn eine Aktion direkt ausgeloest
     // wird statt ueber den (dann deaktivierten) Knopf.
-    if(action === 'join' && state.me?.role !== 'guest'){
-      toast('Nur Gäste spielen mit. Tippe auf 🙋 Gast werden, dann kannst du beitreten.'); return;
+    if(action === 'join' && (state.me?.role !== 'guest' || !inLiveVideo(state.me?.user_id))){
+      toast('Nur Gäste im Video (Host + 19) spielen mit. Tippe auf 🙋 Gast werden, dann kannst du beitreten.'); return; // 114
     }
     if(['start','begin','finish','end','close','rematch','invite'].includes(action) && !isHost()){
       toast('Das macht nur der Host.'); return;
@@ -4042,7 +4085,7 @@
       toast('Nur Host und Gäste spielen mit – Zuschauer sehen zu.'); return;
     }
     if(action === 'tap'){
-      if(!game?.is_player || (!isHost() && state.me?.role !== 'guest')){ toast('Nur Host und Gäste spielen mit – Zuschauer sehen zu.'); return; }
+      if(!game?.is_player || (!isHost() && state.me?.role !== 'guest') || !inLiveVideo(state.me?.user_id)){ toast('Nur Host und Gäste im Video (bis 20) spielen mit – Zuschauer sehen zu.'); return; } // 114
       if(state.tapInFlight >= 3) return;
       state.tapInFlight++;
       try{
@@ -4652,7 +4695,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=109" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=110" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5012,6 +5055,7 @@
       return;
     }
     if(phase !== 'fly' || !captured || !captured.size) return;
+    let flyDelay114 = 0; // 114 mehrere Geschlagene nacheinander
     captured.forEach(k=>{
       const [pi,ti] = k.split(':');
       const el = els.activeGame.querySelector(`.ludo-token[data-pi="${pi}"][data-ti="${ti}"]`);
@@ -5021,7 +5065,8 @@
         {transform:base + ' rotate(0deg) scale(1)'},
         {transform:base + ' translateY(-46px) rotate(160deg) scale(1.22)',offset:.45},
         {transform:base + ' rotate(360deg) scale(1)'}
-      ],{duration:900,easing:'cubic-bezier(.2,.8,.3,1)'}); }catch(e){}
+      ],{duration:900,delay:flyDelay114,fill:'backwards',easing:'cubic-bezier(.2,.8,.3,1)'}); }catch(e){}
+      flyDelay114 += 900;
     });
   }
   function showBlitz108(){
@@ -5034,20 +5079,24 @@
     board.appendChild(bolt);
     setTimeout(()=>bolt.remove(),650); // 110 (6416) exakt Queue-Ende
   }
-  /* Dauer wie animateLudoTokens: min(1400, 260 + Schritte*170). */
-  function ludoTurnAnimMs(game,prevTokens){
+  /* Dauer wie animateLudoTokens: je Figur min(1400, 260 +
+     Schritte*170). 114 (6818): Mehrere geaenderte Figuren laufen
+     NACHEINANDER, nie zeitgleich - Dauer ist die Summe, nicht das
+     Maximum. Geschlagene/Blitz (exclude) fliegen erst im Flug. */
+  function ludoTurnAnimMs(game,prevTokens,exclude114){
     if(!game || game.type !== 'ludo' || !prevTokens) return 0;
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
     let ms = 0;
-    (game.players || []).forEach(p=>{
+    (game.players || []).forEach((p,pi)=>{
       const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
       const was = prevTokens[p.seat] || prevTokens[p.user_id] || [];
       now.forEach((pos,ti)=>{
         const before = was[ti];
         if(before === undefined || before === pos) return;
+        if(exclude114 && exclude114.has(pi + ':' + ti)) return;
         const steps = (pos < 0 && before >= 0) || before < 0 ? 2
           : Math.max(2,pos - before + 1);
-        ms = Math.max(ms,Math.min(1400,260 + steps * 170));
+        ms += Math.min(1400,260 + steps * 170);
       });
     });
     return ms;
@@ -5055,6 +5104,7 @@
   function animateLudoTokens(game,prevTokens,exclude108){
     if(!prevTokens || !els.activeGame) return;
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let delay114 = 0; // 114 Figuren nacheinander, nie zeitgleich
     (game.players || []).forEach((p,pi)=>{
       const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
       const was = prevTokens[p.seat] || prevTokens[p.user_id] || [];
@@ -5090,7 +5140,9 @@
             transform: base109 + ' translate(' + ((x - fx109) * cellPct109).toFixed(1)
               + '%,' + ((y - fy109) * cellPct109 + hop109).toFixed(1) + '%)' };
         });
-        try{ el.animate(frames,{duration:Math.min(1400,260 + steps.length*170),easing:'ease-in-out'}); }catch(e){}
+        const dur114 = Math.min(1400,260 + steps.length*170);
+        try{ el.animate(frames,{duration:dur114,delay:delay114,fill:'backwards',easing:'ease-in-out'}); }catch(e){}
+        delay114 += dur114; // naechste Figur erst, wenn diese steht
       });
     });
   }
@@ -6002,7 +6054,7 @@
       state.prevQuiz = null; state.quizAnswered = null;
     }
     els.activeGame.dataset.boardView = state.boardView.mode;
-    els.gameStatus.textContent = game ? `${LIVE_GAME_TITLES[game.type] || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
+    setText(els.gameStatus,game ? `${LIVE_GAME_TITLES[game.type] || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel');
     if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = ''; els.activeGame.classList.remove('anim-play-dice','anim-play-game','anim-play-win'); // 109 (6312)
       state.prevBoard = null; state.prevBoardType = ''; state.prevGameKey = '';
       state.ludoCaptureSeen = null; clearLudoClock(); return; }
@@ -6119,7 +6171,7 @@
     // wird per Timer automatisch freigegeben (Sig-Reset, sonst
     // wuerde der Poll-Gleichstand das Neuzeichnen schlucken).
     if(game.type === 'ludo' && prevLudoTokens){
-      const animMs = ludoTurnAnimMs(game,prevLudoTokens);
+      const animMs = ludoTurnAnimMs(game,prevLudoTokens,new Set([...capturedTokens,...blitzTokens108])); // 114
       if(animMs > 0){
         state.ludoRollLockUntil = Math.max(state.ludoRollLockUntil,Date.now() + animMs);
         clearTimeout(state.ludoRollLockTimer);
@@ -6310,7 +6362,7 @@
       const still = () => state.gameSig === animKey && els.activeGame.isConnected;
       const board108 = () => els.activeGame.querySelector('.ludo-board');
       const hasDice = !!els.activeGame.querySelector('.die3d.die-roll');
-      const moveMs = game.type === 'ludo' ? ludoTurnAnimMs(game,prevLudoTokens) : 0;
+      const moveMs = game.type === 'ludo' ? ludoTurnAnimMs(game,prevLudoTokens,new Set([...capturedTokens,...blitzTokens108])) : 0; // 114
       const hasMoveAnim = game.type !== 'ludo'
         ? !!els.activeGame.querySelector(
             '.c4-disc.is-new,.ttt-piece.is-new,.mau-discard.is-played,'
@@ -6321,7 +6373,7 @@
         : moveMs > 0 || !!els.activeGame.querySelector('.ludo-token.just-moved');
       const kickMs = game.type === 'ludo' && capturedTokens.size ? 700 : 0;
       const blitzMs = game.type === 'ludo' && blitzTokens108.size ? 650 : 0;
-      const flyMs = kickMs || blitzMs ? 900 : 0;
+      const flyMs = kickMs || blitzMs ? 900 * Math.max(capturedTokens.size,blitzTokens108.size,1) : 0; // 114 Fluege nacheinander
       const shatterMs = flyMs ? 750 : 0;
       const gameMoveMs = game.type !== 'ludo' && hasMoveAnim ? 700 : 0;
       const ludoMoveMs = game.type === 'ludo' && hasMoveAnim ? Math.max(moveMs,600) : 0;
@@ -6331,39 +6383,39 @@
       if(hasDice) enqueueAnim('dice',950,()=>{
           els.activeGame.classList.add('anim-play-dice');
           animateDiceFluid();
-        },{essential:true,guard:still});
+        },{essential:true,guard:still,onReject:()=>els.activeGame.classList.add('anim-play-dice')}); // 114
       if(gameMoveMs) enqueueAnim('game-move',gameMoveMs,()=>
           els.activeGame.classList.add('anim-play-game'),
-          {essential:true,guard:still});
+          {essential:true,guard:still,onReject:()=>els.activeGame.classList.add('anim-play-game')});
       else if(game.type !== 'ludo') enqueueAnim('game-move',0,()=>
           els.activeGame.classList.add('anim-play-game'),
-          {essential:true,guard:still});
+          {essential:true,guard:still,onReject:()=>els.activeGame.classList.add('anim-play-game')});
       if(ludoMoveMs) enqueueAnim('ludo-move',ludoMoveMs,()=>{
           board108()?.classList.add('anim-play-move');
           const excl = new Set([...capturedTokens,...blitzTokens108]);
           animateLudoTokens(game,prevLudoTokens,excl);
-        },{essential:true,guard:still});
+        },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-move')});
       else if(game.type === 'ludo') enqueueAnim('ludo-move',0,()=>
           board108()?.classList.add('anim-play-move'),
-          {essential:true,guard:still});
+          {essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-move')});
       if(kickMs) enqueueAnim('ludo-kick',kickMs,()=>{
         board108()?.classList.add('anim-play-kick');
         animateLudoKick(capturedTokens,ludoGrabber,'kick');
-      },{essential:true,guard:still});
+      },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-kick')});
       if(blitzMs) enqueueAnim('ludo-blitz',blitzMs,()=>{
         board108()?.classList.add('anim-play-blitz');
         showBlitz108();
-      },{essential:true,guard:still});
+      },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-blitz')});
       if(flyMs) enqueueAnim('ludo-fly',flyMs,()=>{
         board108()?.classList.add('anim-play-fly');
         animateLudoKick(capturedTokens.size ? capturedTokens : blitzTokens108,null,'fly');
-      },{essential:true,guard:still});
+      },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-fly')});
       if(shatterMs) enqueueAnim('ludo-shatter',shatterMs,()=>
           board108()?.classList.add('anim-play-shatter'),
-          {essential:true,guard:still});
+          {essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-shatter')});
       if(winMs) enqueueAnim('game-win',winMs,()=>
           els.activeGame.classList.add('anim-play-win'),
-          {essential:true,guard:still});
+          {essential:true,guard:still,onReject:()=>els.activeGame.classList.add('anim-play-win')});
       if(game.type === 'ludo' && totalMs > 0 && !reducedMotion()){
         state.ludoRollLockUntil = Math.max(state.ludoRollLockUntil,
           Date.now() + animRemainingMs());
@@ -6619,7 +6671,7 @@
     if(!battle && isHost() && $('#battlePanel')?.classList.contains('sheet-open'))
       loadBattleOpponents();
     const timer = $('#battleTimer',els.battleBody);
-    if(timer && battle) timer.textContent = battleTimeLeft(battle);
+    if(timer && battle) setText(timer,battleTimeLeft(battle));
     // Snapshot 80 (KI2, 3411-3420): Busy + Gegner-Name/Titel in die
     // Signatur - neu gebaute Battle-Knoepfe waehrend battleBusy
     // wirkten sonst aktiv (Tipp stumm verworfen), Titelwechsel stale.
@@ -6628,7 +6680,7 @@
     state.battleSig = sig;
     const oppName = battle?.opponent ? nameOf(battle.opponent) : 'Gegner'; // 104 Bot-Gegner erkennbar
     if(!battle){
-      els.battleStatus.textContent = 'Kein Battle';
+      setText(els.battleStatus,'Kein Battle');
       loadBattleOpponents();
       // Snapshot 70 (KI2, 2418): Gegner-/Modus-Auswahl beim
       // Neuzeichnen (neues Live in der Liste) nicht verlieren.
@@ -6682,7 +6734,7 @@
       return;
     }
     const phase = battle.phase || battle.status;
-    els.battleStatus.textContent = phase === 'pending' ? 'Anfrage läuft' : phase === 'active' ? 'Battle läuft' : phase === 'victory' ? 'Siegesrunde' : 'Battle beendet';
+    setText(els.battleStatus,phase === 'pending' ? 'Anfrage läuft' : phase === 'active' ? 'Battle läuft' : phase === 'victory' ? 'Siegesrunde' : 'Battle beendet');
     if(phase === 'pending'){
       els.battleBody.innerHTML = battle.is_challenger
         ? `<p>⚔️ Anfrage an <strong>${esc(oppName)}</strong> gesendet. Warte auf die Entscheidung des anderen Hosts.</p>`
@@ -7211,6 +7263,10 @@
         voiceBtn.setAttribute('aria-label', sendingHere ? 'Sprachnachricht wird gesendet'
           : recording ? 'Aufnahme stoppen und Vorschau anhören'
           : 'Sprachnachricht aufnehmen, maximal 2 Minuten');
+        voiceBtn.title = sendingHere ? 'Sprachnachricht wird gesendet'
+          : recording ? 'Aufnahme stoppen und Vorschau anhören'
+          : voiceStarting ? 'Mikrofon startet …'
+          : 'Sprachnachricht aufnehmen'; // 114 Titel folgt Zustand
         voiceBtn.classList.toggle('recording',recording);
         setBusy(voiceBtn,sendingHere || voiceStarting);
       }
@@ -7539,6 +7595,7 @@
     document.addEventListener('freeze', onBackground);
     window.addEventListener('focus',()=>{ // 113
       if(lobbyAutoActive() && !state.busy && !state.roomsLoading
+         && Date.now() >= (state.roomsNextAttemptAt || 0) // 114 429/Auth-Backoff auch bei Fokus
          && Date.now() - state.roomsUpdatedAt > ROOMS_AUTO_MS)
         loadRooms(false,{auto:true});
     });
@@ -7558,7 +7615,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
+  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,inLiveVideo,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
