@@ -1,5 +1,24 @@
+// Snapshot 108 (KI3, Aufgaben 6221-6230): Spiele-Frontend
+// alle genau 8 (Mensch, Vier gewinnt, TicTacToe, Kniffel,
+// MauMau, Domino, Memory, Quiz), kein neues Spiel.
+// - Trefferflaechen min. 48px (CSS108: Buttons/Wuerfel/Quiz/
+//   Domino/Mau/Memory/C4/TTT/Kniffel, Mensch-Figur/Ziel als
+//   56px-Hitflaeche, WebGL-Tipp Radius 28px).
+// - Touch: Spielflaechen touch-action:none, zweiter Finger
+//   bricht Tipp ab (Pinch loest nie Zug aus), kein Scroll/
+//   Zoom falsch; Zoom nur bewusst per Pinch/Slider.
+// - Animationen nie zeitgleich: Mensch-Queue (Wuerfel ->
+//   Hopfen -> Arschtritt -> Flug -> Vollbild-Scherben ->
+//   Jubel; Blitz -> Flug), CSS-Idle-Pulse aus, Animations-
+//   Gate108 serialisiert DOM-Animationen aller 8 Spiele.
+//   Ausnahme ausdruecklich: Ziel-Figuren tanzen dauerhaft.
+// - Alte Wuerfel weg: kein WebGL-/Zentral-Wuerfel, jeder
+//   Spieler genau EIN eigener Wuerfel unter dem Brett.
+// - Ziel-Figuren tanzen die ganze Zeit (WebGL + 2D/CSS).
+// - Three.js-Stil/UE5-Look WebGL (mensch3d108.js), Scherben
+//   ganzer Bildschirm fallen, Arschtritt, Blitz, 10s bleibt.
 // Snapshot 107 (KI3, Aufgaben 6121-6130): Mensch als echtes
-// WebGL-Brett im UE5-Look (mensch3d107.js, lokale kompakte
+// WebGL-Brett im UE5-Look (mensch3d108.js, lokale kompakte
 // Engine im Three.js-Stil, kein CDN, kein ~600-KB-Vendor):
 // Glas-Brett, Neon-Punktlichter, Schattenkarte, Fresnel-/
 // Spiegelglanz, 3D-Figuren mit Arschtritt-Bein, Glas-Wuerfel
@@ -652,7 +671,7 @@
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
     quiz: 'Alle beantworten dieselbe Frage gleichzeitig: Du siehst eine Frage mit 4 Antworten (A, B, C, D) und einen Timer. Tippe die Antwort an, die du für richtig hältst, bevor die Zeit abläuft – deine Wahl steht dann fest und kann nicht mehr geändert werden. Richtig gibt Punkte, schnell richtig gibt noch mehr Punkte, falsch oder keine Antwort gibt keine Punkte. Nach jeder Frage zeigt die Auflösung die richtige Antwort und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt.',
-    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – dann sind nur die Wurf-Figuren ziehbar. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln. Alle Animationen laufen nacheinander: erst Würfel, dann Figur, dann Arschtritt, Flug und Bildschirm-Scherben – der nächste würfelt erst, wenn alles fertig ist, und der 10-s-Countdown startet erst dann. In der 3D-Ansicht steht das Brett als WebGL-Brett im UE5-Look da (Glas, Neon-Licht, Schatten, Reflexion); ohne WebGL oder in 2D-Ansicht läuft dasselbe Spiel als 2D-Brett.'
+    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – dann sind nur die Wurf-Figuren ziehbar. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln. Jeder Spieler hat genau einen eigenen Würfel unter dem Brett (kein Würfel auf dem Brett). Alle Animationen laufen nacheinander: erst der eigene Würfel, dann Figur, dann Arschtritt, Flug und Bildschirm-Scherben – der nächste würfelt erst, wenn alles fertig ist, und der 10-s-Countdown startet erst dann. Figuren im Ziel tanzen die ganze Zeit. In der 3D-Ansicht steht das Brett als WebGL-Brett im UE5-Look da (Glas, Neon-Licht, Schatten, Reflexion); ohne WebGL oder in 2D-Ansicht läuft dasselbe Spiel als 2D-Brett.'
   };
 
   // Snapshot 64 (1831-1840): Kurzregel je Spiel fuer die
@@ -5477,11 +5496,11 @@
   // Morph fuer die Figur des neuen Raums wiederverwendet,
   // altes Intervall setzte sonst left/top auf alte Schritte).
   var ludoAnimTimers85 = [];
-  // Snapshot 107: WebGL-Modul (mensch3d107.js, laedt vor
+  // Snapshot 107: WebGL-Modul (mensch3d108.js, laedt vor
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d107 = window.FlivantoMensch3D107 || null;
+  var mensch3d107 = window.FlivantoMensch3D108 || null;
   var animQ107 = mensch3d107 ? mensch3d107.createQueue()
     : (function () {
         var jobs = [], running = null, endsAt = 0, timer = null;
@@ -6030,14 +6049,14 @@
     if (ludoViewMode !== '3d')
       return 'Flach von oben (2D), bei Zoom Brett schieben, zwei Finger = zoomen';
     return mensch3d107 && mensch3d107.supported()
-      ? 'UE5-3D (WebGL): Figur/Ziel/Würfel antippen, Brett ziehen = Neigung, zwei Finger = zoomen'
+      ? 'UE5-3D (WebGL): Figur/Ziel antippen, eigener Würfel unter dem Brett, Brett ziehen = Neigung, zwei Finger = zoomen'
       : 'WebGL fehlt hier – 3D/CSS-Brett als Fallback, Brett ziehen = Neigung';
   }
   function boardWrap(inner, label, kind) {
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d107-wrap" data-mensch3d107="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d108-wrap" data-mensch3d108="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div></div>';
@@ -7054,7 +7073,7 @@
             if (Number.isInteger(sv) && sv >= 1 && sv <= 6)
               ludoDiceHist.bySeat[sk.slice(0, 64)] = sv;
           });
-          ludoDiceHist.list = saved.list.slice(-12).filter(function (e101) {
+          ludoDiceHist.list = saved.list.slice(-1).filter(function (e101) { // 108 nur letzter Wurf intern (Dedupe), keine Historie
             return e101 && typeof e101 === 'object' &&
               e101.seat != null &&
               Number.isInteger(Number(e101.value)) &&
@@ -7101,7 +7120,7 @@
         return valid(seat, v) ? { seat: seat, value: Number(v) } : null;
       }).filter(Boolean);
       if (mapped.length) {
-        ludoDiceHist.list = mapped.slice(-12);
+        ludoDiceHist.list = mapped.slice(-1); // 108 alte Wuerfel weg
         mapped.forEach(function (r) { ludoDiceHist.bySeat[r.seat] = r.value; });
       }
     }
@@ -7154,12 +7173,12 @@
           lastEntry.seat === seat && lastEntry.value === value;
         if (!duplicate && (!isFirst || !ludoDiceHist.list.length)) {
           ludoDiceHist.list.push({ seat: seat, value: value });
-          ludoDiceHist.list = ludoDiceHist.list.slice(-12);
+          ludoDiceHist.list = ludoDiceHist.list.slice(-1); // 108
         }
         if (!isFirst) justRolledSeat = seat;
         try {
           sessionStorage.setItem('flivanto-ludo-dice-' + room.id,
-            JSON.stringify({ bySeat: ludoDiceHist.bySeat, list: ludoDiceHist.list }));
+            JSON.stringify({ bySeat: ludoDiceHist.bySeat })); // 108 keine Historie speichern
         } catch (e) {}
       }
     }
@@ -7913,10 +7932,14 @@
         // (vorher lief er bei 7-10 Karten seitlich raus): Karten-
         // breite so, dass Karte + (n-1) sichtbare Streifen
         // (58% je Karte) in 100vw minus Raender passen.
-        var wantW = n <= 7 ? 86 : n <= 10 ? 72 : n <= 14 ? 62 : 54;
+        var wantW = n <= 7 ? 86 : 62;
         var fitDiv = (1 + (n - 1) * 0.58).toFixed(2);
-        var cardW = 'min(' + wantW + 'px,calc((100vw - 36px)/' + fitDiv + '))';
-        html += '<div class="mau-hand" style="--n:' + n +
+        // 108: ab 8 Karten Reihen statt Faecher-Streifen -
+        // jede Karte voll >=48px beruehrbar, nichts verdeckt.
+        var cardW = n > 7 ? '62px'
+          : 'min(' + wantW + 'px,calc((100vw - 36px)/' + fitDiv + '))';
+        html += '<div class="mau-hand' + (n > 7 ? ' mau-hand-many108' : '') +
+          '" style="--n:' + n +
           ';--overlap:calc(var(--cardw)*0.42);--cardw:' + cardW +
           '" aria-label="Deine Hand, ' + n +
           ' Karten">' +
@@ -9919,15 +9942,8 @@
                   (shown != null ? ' zeigt ' + shown : ': noch kein Wurf')) }) +
             '<span class="player-die-status">' + status + '</span></div>';
         }).join('') + '</div>';
-      if (diceHist.list.length) {
-        html += '<p class="dice-history" aria-label="Letzte Würfe aller Spieler">Letzte Würfe: ' +
-          diceHist.list.slice(-8).reverse().map(function (r) {
-            var pi2 = players.findIndex(function (pl) { return pl.seat === r.seat; });
-            return '<span class="dice-history-item"><span class="dot" style="background:' +
-              playerColor100(pi2 >= 0 ? pi2 : 0) + '"></span>' +
-              esc(seatLabel(room, r.seat)) + ': <strong>' + esc(r.value) + '</strong></span>';
-          }).join(' · ') + '</p>';
-      }
+      // 108 (6213): Keine Wuerfel-Historie mehr - alte Wuerfel
+      // weg, genau ein Wuerfel je Spieler (Karten oben).
       html += '<div class="dice-row"><p class="roomhint">' + (rollLocked69 && rollAction && isPlayer
           ? '<strong>⏳ Zug läuft noch …</strong> Erst wenn die Figur fertig gezogen ist, wird dein Würfel freigegeben.'
           : canRoll
@@ -10010,14 +10026,10 @@
       if (rollingDice106 && rollingDice106.dataset &&
           Number(rollingDice106.dataset.rollingUntil106) > Date.now())
         return; // Wuerfel rollt noch - erst landen lassen
-      // Snapshot 107: Im UE5-WebGL rollt der Glas-Wuerfel in
-      // der Queue, sobald das Server-Ergebnis da ist (keine
-      // parallele DOM-Animation davor). 2D-Fallback wie bisher.
-      if (!reducedMotion() &&
-          !(mensch3d107 && mensch3d107.active())) {
-        var myDice = box.querySelector('[data-dice-seat="' + selAttr(room.mySeat) + '"] .dice3d');
-        if (myDice) restartRolling85(myDice);
-      }
+      // Snapshot 108: kein Vor-Rollen mit falschem Zwischenwert
+      // und kein zweiter Wuerfel - der eigene Wuerfel rollt
+      // genau einmal, sobald das Server-Ergebnis da ist, als
+      // erster Schritt der Animations-Queue (WebGL wie 2D).
       roomMsg('🎲 Dein Würfel rollt – Ergebnis kommt vom Server …');
       sendGameAction(rollAction);
     }
@@ -10143,9 +10155,6 @@
     // Sperre + 10-s-Countdown haengen am Queue-Ende (oben).
     var sync107 = { active: false, ms: 0 };
     if (mensch3d107 && st.tokens) {
-      var diceSeat107 = diceHist.justRolledSeat || st.turn_seat;
-      var dicePi107 = (st.players || []).findIndex(function (pl) {
-        return String(pl.seat) === String(diceSeat107); });
       var dests107 = [];
       if (typeof canMove !== 'undefined' && canMove && myIdx >= 0) {
         var myToks107 = (st.tokens || {})[room.mySeat] || [];
@@ -10177,10 +10186,6 @@
         tokens: st.tokens, mySeat: room.mySeat,
         canMove: typeof canMove !== 'undefined' && canMove ? canMove : [],
         selected: selectedLudoToken, dests: dests107,
-        diceValue: diceHist.justRolledSeat
-          ? diceHist.bySeat[diceHist.justRolledSeat]
-          : (diceVal || null),
-        dicePi: dicePi107 >= 0 ? dicePi107 : 0,
         justRolledSeat: diceHist.justRolledSeat,
         lastMove: st.last_move || (st.ludo && st.ludo.last_move),
         blitz: pendingBlitz106,
@@ -10192,15 +10197,19 @@
         xyFn: ludoXY, stackFn: ludoStackOffset86,
         trackXY: LUDO_TRACK, homeXY: LUDO_HOME,
         safePoints: LUDO_SAFE86,
-        canRollMine: canRoll,
-        fx: { shatter: screenShatter106 },
+        fx: { shatter: screenShatter106,
+          rollOwnDice: function (seat108) {
+            if (reducedMotion()) return;
+            var own = box.querySelector('[data-dice-seat="' +
+              selAttr(seat108) + '"] .dice3d');
+            if (own) restartRolling85(own);
+          } },
         onTokenTap: function (ti) {
           if (selectedLudoToken === ti) { moveToken(ti); return; }
           selectedLudoToken = ti;
           renderRoom();
         },
-        onDestTap: function (ti) { moveToken(ti); },
-        onDiceTap: function () { doRoll(); }
+        onDestTap: function (ti) { moveToken(ti); }
       });
       if (sync107.ms > 0)
         ludoRollLockUntil = Math.max(ludoRollLockUntil,
@@ -11983,6 +11992,80 @@
   // Gewinnlinien, Unentschieden, volle Spalte) und Tic-Tac-Toe-
   // Logik (3x3, alle 8 Gewinn-Linien, Unentschieden, besetztes
   // Feld, Normalisierung, Feld-Aktion). Kein Server-Test.
+
+  // Snapshot 108: Animations-Gate fuer alle 8 Spiele - DOM-
+  // CSS-Animationen laufen strikt nacheinander, nie zeitgleich.
+  // Startet eine zweite endliche Animation, wird sie pausiert
+  // und erst nach Ende/Abbruch der laufenden fortgesetzt (FIFO).
+  // Ausnahme: Ziel-Tanz (goalDance108, dauerhaft gewollt) und
+  // der 10-s-Countdown (keine CSS-Animation am Spielfeld).
+  var animGate108 = { active: null, queue: [] };
+  function animGateNext108() {
+    if (animGate108.active) return;
+    while (animGate108.queue.length) {
+      var next = animGate108.queue.shift();
+      if (next && next.playState !== 'finished' &&
+          next.playState !== 'idle' &&
+          !(next.effect && next.effect.target &&
+            !next.effect.target.isConnected)) {
+        animGate108.active = next;
+        try { next.play(); } catch (e) { animGate108.active = null; continue; }
+        return;
+      }
+    }
+  }
+  function installAnimGate108() {
+    if (typeof document === 'undefined' || document._animGate108) return;
+    document._animGate108 = true;
+    document.addEventListener('animationstart', function (e) {
+      if (!e.animationName || e.animationName === 'goalDance108' ||
+          e.animationName === 'confettiFall') return; // Ziel-Tanz dauerhaft, Konfetti = ein Queue-Job
+      var anim = e.animation || null;
+      if (!anim && e.target && e.target.getAnimations) {
+        var list = e.target.getAnimations();
+        for (var i = 0; i < list.length; i++)
+          if (list[i].animationName === e.animationName) anim = list[i];
+      }
+      if (!anim || anim === animGate108.active) return;
+      var timing = anim.effect && anim.effect.getTiming
+        ? anim.effect.getTiming() : {};
+      if (timing.iterations === Infinity) {
+        // Endlos-Pulse gibt es in CSS108 nicht mehr; falls doch:
+        // pausieren statt parallel laufen lassen.
+        try { anim.pause(); } catch (err) {}
+        return;
+      }
+      if (animGate108.active &&
+          animGate108.active.playState === 'running') {
+        try { anim.pause(); } catch (err2) {}
+        animGate108.queue.push(anim);
+      } else {
+        animGate108.active = anim;
+        // Sicherheitsnetz: kein animationend (Knoten weg/Browser)
+        // darf das Gate fuer immer blockieren.
+        var dur108 = Number(timing.duration) || 0;
+        if (dur108 > 0 && dur108 < 10000)
+          setTimeout(function () {
+            if (animGate108.active === anim) {
+              animGate108.active = null; animGateNext108();
+            }
+          }, dur108 + (Number(timing.delay) || 0) + 600);
+      }
+    }, true);
+    ['animationend', 'animationcancel'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) {
+        if ((e.animation && e.animation === animGate108.active) ||
+            (animGate108.active && e.animationName &&
+             animGate108.active.animationName === e.animationName &&
+             animGate108.active.effect &&
+             animGate108.active.effect.target === e.target)) {
+          animGate108.active = null;
+          animGateNext108();
+        }
+      }, true);
+    });
+  }
+  installAnimGate108();
   function selfTest() {
     var roomSel = $('roomGame');
     var roomOpts = Array.from(roomSel.options || []).map(function (o) { return o.value; });
@@ -12388,10 +12471,16 @@
           'blitz,blitz-fly,hop0' &&
         mensch3d107.planSteps({ dice: true, captures: 1,
           reduced: true }).ms === 0 &&
-        [1, 2, 3, 4, 5, 6].every(function (v107) {
-          var r107 = mensch3d107.diceRot[v107];
-          return mensch3d107.diceTopValue(r107[0], r107[1], r107[2]) === v107;
+        mensch3d107.boardDice108 === false &&
+        [0, 0.4, 0.8, 1.6].every(function (tt108) {
+          var pose108 = mensch3d107.goalDancePose(tt108, 1, 0);
+          return pose108.bob >= 0 && pose108.bob <= 0.221 &&
+            pose108.arm >= 0.49 && pose108.arm <= 1.01;
         }) &&
+        Math.abs(mensch3d107.goalDancePose(0.37, 0, 0).bob -
+          mensch3d107.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
+        RULES.ludo.includes('genau einen eigenen Würfel') &&
+        RULES.ludo.includes('tanzen die ganze Zeit') &&
         typeof mensch3d107.supported() === 'boolean' &&
         RULES.ludo.includes('nacheinander');
     }
@@ -12410,7 +12499,7 @@
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86,
-      ludoOk106: ludoOk106, ludoOk107: ludoOk107,
+      ludoOk106: ludoOk106, ludoOk107: ludoOk107, ludoOk108: ludoOk107,
       webgl107: mensch3d107 ? mensch3d107.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
@@ -12531,7 +12620,8 @@
       failed: mensch3d107.failed,
       queueState: mensch3d107.queueState,
       planSteps: mensch3d107.planSteps,
-      diceTopValue: mensch3d107.diceTopValue,
+      goalDancePose: mensch3d107.goalDancePose,
+      boardDice108: mensch3d107.boardDice108,
       domQueue: function () {
         return { busy: animQ107.busy(),
           remainingMs: animQ107.remainingMs() }; },
