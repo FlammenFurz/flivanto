@@ -1316,3 +1316,11 @@ body.in-room .panel{overscroll-behavior:contain}
 .safety-btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .viewer-meta{display:grid;min-width:0}
 .viewer-meta strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 98 (5211-5220): 27 Kamera-Filter nur Symbole (Lobby + Menue),
+   alle Zuschauer mit Melden/Blockieren ohne Listen-Kappe,
+   lange Listen bleiben durch content-visibility fluessig. */
+#lobbyCameraFilterPicker{margin-bottom:6px}
+.face-filter-menu .ff-row{max-width:100%}
+.viewer-row,.player{content-visibility:auto;contain-intrinsic-size:auto 48px}
+.request .safety-btn{flex:0 0 auto}

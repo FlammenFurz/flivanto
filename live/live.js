@@ -48,7 +48,7 @@
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
-    premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
+    premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', cameraFilter:'none', bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -115,6 +115,41 @@
     onLocked: () => toast('⭐ Premium-Filter – im Shop unter Premium freischalten.') // 4214
   }) : null;
 
+  /* 98 (5211-5220): 27 Kamera-Filter (face-filters.js), Stand
+     lokal gemerkt, ungueltiger Alt-Wert faellt ehrlich auf Ohne.
+     Effekt auf Vorschau + eigene Kachel (CSS) und ins
+     Sende-Canvas (ctx.filter), nie auf fremde Kacheln/Bildschirm. */
+  try{ state.cameraFilter = window.FlivantoFaceFilters?.cameraById(
+    localStorage.getItem('flivantoCameraFilter') || 'none')?.id || 'none'; }catch(e){}
+  function cameraFilterCss(){
+    return window.FlivantoFaceFilters?.cameraById(state.cameraFilter)?.css || 'none';
+  }
+  function cameraFilterActive(){ return state.cameraFilter !== 'none' && cameraFilterCss() !== 'none'; }
+  let cameraPickerRefresh = [];
+  function applyCameraFilterLocal(){
+    const css = cameraFilterCss();
+    if(els.preview) els.preview.style.filter = css === 'none' ? '' : css;
+    // Hintergrund-Vorschau behaelt ihren Blur, Effekt kommt dazu.
+    if(els.previewBg) els.previewBg.style.filter =
+      'blur(26px) saturate(1.25) brightness(.62)' + (css === 'none' ? '' : ' ' + css);
+    $$('.video-tile.local',els.grid).forEach(tile=>{
+      const v = tile.querySelector('.tile-video'), bg = tile.querySelector('.tile-bg');
+      const screen = !!state.screenStream;
+      if(v) v.style.filter = screen || css === 'none' ? '' : css;
+      if(bg) bg.style.filter = 'blur(26px) saturate(1.25) brightness(.62)'
+        + (screen || css === 'none' ? '' : ' ' + css);
+    });
+    cameraPickerRefresh.forEach(fn=>{ try{ fn(); }catch(e){} });
+  }
+  function setCameraFilter(id){
+    const f = window.FlivantoFaceFilters?.cameraById(id);
+    if(!f) return;
+    state.cameraFilter = f.id;
+    try{ localStorage.setItem('flivantoCameraFilter', f.id); }catch(e){}
+    toast(f.id === 'none' ? '🚫' : f.icon); // nur Symbol, kein Text im Live
+    applyCameraFilterLocal();
+    syncFaceComposite();
+  }
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function nameOf(p){ // 95: nur echte Strings, sonst crashte initial().trim()
     const n = typeof p?.display_name === 'string' && p.display_name.trim() ? p.display_name
@@ -428,7 +463,31 @@
     els.connectionDot.className = 'dot ' + (ok === true ? 'ok' : ok === false ? 'bad' : '');
     els.connectionText.textContent = text;
   }
+  /* 98: Firewall-freundlich. Nach einem 429 (starke Rate-Limit-
+     Firewall) wird lokal pausiert statt weiter zu feuern: Poll/
+     Heartbeat/Listen/Aktionen warten ehrlich, nur Verlassen/
+     Beenden geht immer raus (Sicherheit vor Drossel). Pause =
+     Retry-After des Servers, sonst 5/10/20/40/60 s steigend. */
+  function rateLimitWaitMs(){ return Math.max(0, state.rateLimitUntil - Date.now()); }
+  function noteRateLimit(retryAfterSec){
+    state.rateLimitStreak = Math.min(5,(state.rateLimitStreak || 0) + 1);
+    const backoff = Math.min(60000, 5000 * 2 ** (state.rateLimitStreak - 1));
+    const serverWait = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+      ? Math.min(300000, retryAfterSec * 1000) : 0;
+    const wait = Math.max(backoff, serverWait);
+    state.rateLimitUntil = Math.max(state.rateLimitUntil, Date.now() + wait);
+    return wait;
+  }
+  function rateLimitError(){
+    const sec = Math.max(1, Math.ceil(rateLimitWaitMs() / 1000));
+    const err = new Error('Zu viele Anfragen gerade. Bitte ' + sec
+      + ' s warten und dann erneut tippen.');
+    err.status = 429; err.code = 'rate_limited'; err.retryAfterMs = rateLimitWaitMs();
+    return err;
+  }
   async function api(path, options = {}){
+    if(rateLimitWaitMs() > 0 && !/^\/live\/(leave|end)$/.test(path))
+      throw rateLimitError();
     // Hartes Zeitlimit: kein ewiges Haengen bei schlechtem Netz, der
     // Fehler kommt ehrlich auf Deutsch und der naechste Poll versucht es neu.
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -450,6 +509,10 @@
     }finally{ if(timer) clearTimeout(timer); }
     let data = {};
     try{ const parsed = await res.json(); if(parsed && typeof parsed === 'object') data = parsed; }catch(e){}
+    if(res.status === 429){
+      const ra = Number(res.headers?.get?.('retry-after'));
+      noteRateLimit(Number.isFinite(ra) ? ra : NaN);
+    } else if(res.ok) state.rateLimitStreak = 0;
     // 90 (4417): Widerspruch ist nie Erfolg - auch zentral, nicht nur
     // an einzelnen Stellen (Follow/Spiel-Einladung/Moderation/Listen
     // meldeten sonst Fake-Erfolge). 'unconfirmed' = Ausgang unsicher,
@@ -457,10 +520,14 @@
     // 93 (4718/4719): Leere/kaputte 200-Antwort ({}, HTML, kein ok)
     // ist nie Erfolg/Verbunden - alle Live-Endpunkte liefern ok:true.
     if(!res.ok || data.ok !== true || echoBad(data)){
-      const err = new Error(typeof data.error === 'string' && data.error ? data.error
+      const err = new Error(res.status === 429
+        ? 'Zu viele Anfragen gerade. Bitte ' + Math.max(1,Math.ceil(rateLimitWaitMs()/1000)) + ' s warten und dann erneut tippen.'
+        : typeof data.error === 'string' && data.error ? data.error
         : res.ok ? 'Nicht bestätigt. Bitte erneut tippen.'
         : 'Aktion gerade nicht möglich. Bitte erneut tippen.');
-      err.status = res.status; err.code = data.code || (res.ok ? 'unconfirmed' : undefined); err.data = data;
+      err.status = res.status; err.code = res.status === 429 ? 'rate_limited'
+        : data.code || (res.ok ? 'unconfirmed' : undefined); err.data = data;
+      if(res.status === 429) err.retryAfterMs = rateLimitWaitMs();
       // Snapshot 69 (KI2, 2319): Block gilt im Live. Meldet der Server
       // eine Personen-Blockierung, sofort raus aus dem Raum
       // (Kamera/Mikro/Peers aus) statt Chat/Geschenke/Spiele weiter
@@ -507,6 +574,11 @@
   }
   async function refreshPremiumExtras(){
     if(state.premiumCheckBusy) return state.premiumExtra;
+    // 98: 2 Requests je Check - nicht bei jedem Sichtbar/Online
+    // neu feuern (Firewall), 30 s Abstand reicht fuer Kauf/Ablauf.
+    if(state.premiumCheckedAt && Date.now() - state.premiumCheckedAt < 30000)
+      return state.premiumExtra;
+    if(rateLimitWaitMs() > 0) return state.premiumExtra;
     state.premiumCheckBusy = true; state.premiumCheckedAt = Date.now(); // 93 Ablauf/Kauf periodisch neu pruefen
     try{
       const [subs,me] = await Promise.allSettled([api('/me/subscriptions'), api('/me')]);
@@ -821,6 +893,7 @@
       els.previewEmptyText.textContent = audioOnly ? 'Nur Mikrofon' : 'Kamera antippen';
     }
     if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
+    applyCameraFilterLocal();
   }
   function updateMediaInfo(){
     // Ehrlich nach echtem Track-Zustand: aus/gemutet heisst aus, keine
@@ -870,7 +943,8 @@
   }
   function faceCompositeTrack(){
     const src = liveTrack('video');
-    if(!src || !faceCtrl || faceCtrl.getFilter() === 'none' || state.screenStream || !state.cameraOn) return null;
+    if(!src || state.screenStream || !state.cameraOn) return null;
+    if((!faceCtrl || faceCtrl.getFilter() === 'none') && !cameraFilterActive()) return null;
     if(faceFx.track && faceFx.source === src && faceFx.track.readyState === 'live') return faceFx.track;
     stopFaceComposite();
     const settings = src.getSettings?.() || {};
@@ -923,8 +997,14 @@
         w = video.videoWidth; h = video.videoHeight;
         canvas.width = w; canvas.height = h;
       }
+      // 98: Kamera-Filter ins gesendete Bild; Gesichtsfilter
+      // danach ohne Farb-Filter zeichnen. ctx.filter fehlt in
+      // alter WebView -> Effekt dann ehrlich nur lokal (Vorschau).
+      const css = cameraFilterCss();
+      try{ faceFx.ctx.filter = css; }catch(e){}
       faceFx.ctx.drawImage(video, 0, 0, w, h);
-      faceCtrl.draw(faceFx.ctx, w, h);
+      try{ faceFx.ctx.filter = 'none'; }catch(e){}
+      if(faceCtrl) faceCtrl.draw(faceFx.ctx, w, h);
     };
     faceFx.raf = requestAnimationFrame(draw);
     return faceFx.track;
@@ -943,7 +1023,8 @@
       if(desired === faceFx.lastDesired) return;
       faceFx.lastDesired = desired;
       await replaceVideoTrackRaw(desired);
-      if(!faceCtrl || faceCtrl.getFilter() === 'none' || state.screenStream || !state.cameraOn)
+      if((!faceCtrl || faceCtrl.getFilter() === 'none') && !cameraFilterActive()
+         || state.screenStream || !state.cameraOn)
         stopFaceComposite();
     };
     faceFx.syncChain = faceFx.syncChain.then(run,run);
@@ -1077,14 +1158,19 @@
       if(gen === state.mediaGen && state.screenStream === screenStream) toast('Bildschirm wird geteilt.'); // Snapshot 85
     }catch(e){ if(gen === state.mediaGen) toast(e.name === 'NotAllowedError' ? 'Bildschirmfreigabe wurde nicht erlaubt.' : 'Bildschirmfreigabe nicht möglich.'); }
   }
-  function stopMedia(){
+  function stopMedia(preserveToggles = false){
+    const keepMic = state.micOn, keepCam = state.cameraOn;
     state.mediaGen++;
     stopFaceComposite();
     clearTimeout(state.videoWatchdog);
     detachLocalVideos();
     state.localStream?.getTracks().forEach(t=>{ t.onended=null; t.onmute=null; t.onunmute=null; try{t.stop();}catch(e){} });
     state.screenStream?.getTracks().forEach(t=>t.stop());
-    state.localStream = null; state.screenStream = null; state.micAvailable = false; state.cameraAvailable = false; state.mediaNotice = ''; state.micOn = true; state.cameraOn = true; // naechster Start frisch mit Kamera+Mikro an
+    state.localStream = null; state.screenStream = null; state.micAvailable = false; state.cameraAvailable = false; state.mediaNotice = '';
+    // 98: Hintergrund-Stopp behaelt Stumm/Kamera-aus (nie heimlich
+    // wieder an), sonst naechster Start frisch mit Kamera+Mikro an.
+    state.micOn = preserveToggles ? keepMic : true;
+    state.cameraOn = preserveToggles ? keepCam : true;
     attachPreview(); updateMediaInfo(); applyMediaState();
   }
 
@@ -1092,6 +1178,11 @@
     // Snapshot 85 (KI2, 3912): Laeuft schon ein Laden, nicht verwerfen -
     // Verlassen/Start-Fehler waehrenddessen brauchen danach eine frische
     // Liste/Rejoin, sonst blieb der alte Stand (falscher Rejoin-Knopf).
+    if(rateLimitWaitMs() > 0){ // 98: keine Anfrage in die Firewall-Pause
+      if(!state.room){ setConnection(false,'Kurze Pause');
+        els.lobbyMessage.textContent = rateLimitError().message; }
+      return;
+    }
     if(state.roomsLoading){ state.roomsReload = true; return; } state.roomsLoading = true;
     const refreshBtn = $('#refreshRoomsBtn');
     if(refreshBtn){ refreshBtn.disabled = true; refreshBtn.textContent = 'Lädt …'; }
@@ -1537,21 +1628,75 @@
     // stehen zu bleiben. Cooldown verhindert Erlaubnis-Spam, wenn die
     // Kamera abgelehnt wird; manuell geht es jederzeit ueber 📷/🎙️.
     if(!state.room || state.leaving || !isPublisher()) return;
+    if(document.hidden) return; // 98: im Hintergrund nie Kamera/Mikro starten
     if(state.localStream?.active || state.mediaPromise || state.mediaRestarting) return;
-    if(Date.now() - state.mediaAutoRetryAt < 30000) return;
+    // 98: Rueckkehr aus Hintergrund darf nicht an der 30-s-Sperre
+    // scheitern (Kamera bliebe aus, obwohl Host/Gast zurueck ist).
+    const bg = state.bgMediaToggles;
+    const fromBackground = !!(bg && sameSession(bg.roomId,bg.gen));
+    if(!fromBackground && Date.now() - state.mediaAutoRetryAt < 30000) return;
     state.mediaAutoRetryAt = Date.now();
     const roomId = state.room.id, ensureGen = state.roomGen; // Snapshot 85: Session statt nur Raum
     enableMedia().then(()=>{
       if(!sameSession(roomId,ensureGen)){ if(!state.room || !isPublisher()) stopMedia(); return; }
+      if(fromBackground){ // Stumm/Kamera-aus von vor dem Hintergrund gilt weiter
+        state.micOn = bg.mic && state.micAvailable;
+        state.cameraOn = bg.cam && state.cameraAvailable;
+        state.bgMediaToggles = null;
+        applyMediaState(); attachPreview(); updateMediaInfo();
+      }
       closeAllPeers(); syncPeers(); renderTiles();
     }).catch(e=>{ if(sameSession(roomId,ensureGen)) toast(e.message); });
   }
+  /* 98: Firewall-freundliches Polling statt festem Intervall.
+     Sichtbar: Raum-Poll alle 2 s (Chat/Signale), Heartbeat alle
+     15 s (Server raeumt erst nach 45/60 s) = 34 Requests/Min.
+     Versteckt: kein Poll, Heartbeat alle 20 s (Platz halten,
+     Kamera/Mikro sind dann aus). Fehler: Abstand verdoppelt
+     sich bis 30 s. 429: Pause laut Retry-After/Backoff (api()),
+     ehrlich angezeigt, keine Endlosschleife. Jeder externe
+     pollRoom()/heartbeat()-Aufruf setzt den Takt neu, statt
+     zusaetzliche Timer zu stapeln. */
+  function nextPollDelay(){
+    const wait = rateLimitWaitMs();
+    if(wait > 0) return wait + 250 + Math.random() * 500;
+    if(state.pollFails > 0)
+      return Math.min(30000, 2000 * 2 ** Math.min(state.pollFails,4)) + Math.random() * 500;
+    return 2000;
+  }
+  function nextHeartbeatDelay(){
+    const wait = rateLimitWaitMs();
+    if(wait > 0) return wait + 250 + Math.random() * 500;
+    return document.hidden ? 20000 : 15000;
+  }
+  function schedulePoll(delay){
+    if(!state.pollingActive) return;
+    clearTimeout(state.pollTimer);
+    state.pollTimer = setTimeout(()=>{
+      if(!state.pollingActive || !state.room) return;
+      if(document.hidden){ schedulePoll(10000); return; } // kein Request im Hintergrund
+      pollRoom();
+    }, Math.max(250, delay));
+  }
+  function scheduleHeartbeat(delay){
+    if(!state.pollingActive) return;
+    clearTimeout(state.heartbeatTimer);
+    state.heartbeatTimer = setTimeout(()=>{
+      if(!state.pollingActive || !state.room) return;
+      heartbeat();
+    }, Math.max(250, delay));
+  }
   function startPolling(){
     stopPolling();
-    state.pollTimer = setInterval(pollRoom,1500);
-    state.heartbeatTimer = setInterval(heartbeat,10000);
+    state.pollingActive = true;
+    schedulePoll(2000);
+    scheduleHeartbeat(15000);
   }
-  function stopPolling(){ clearInterval(state.pollTimer); clearInterval(state.heartbeatTimer); state.pollTimer = state.heartbeatTimer = null; }
+  function stopPolling(){
+    state.pollingActive = false;
+    clearTimeout(state.pollTimer); clearTimeout(state.heartbeatTimer);
+    state.pollTimer = state.heartbeatTimer = null;
+  }
   async function heartbeat(){
     const roomId = state.room?.id;
     if(!roomId || state.leaving) return;
@@ -1562,12 +1707,15 @@
     // neueren Poll-Stand ueberschreiben (Gast/Spiel/Rolle rueckwaerts)
     // und pollFails doppelt zaehlen. Gleicher Raum teilt denselben
     // laufenden Heartbeat, neuer Raum startet seinen eigenen.
-    const gen = state.roomGen, seq = ++roomFetchSeq; // Snapshot 84: s. pollRoom
+    const gen = state.roomGen;
     // 4025: Dedupe nur in derselben Sitzung - Rejoin ins selbe Live
     // darf keinen Alt-Heartbeat teilen (neue Sitzung bliebe stumm).
+    // 98: Seq erst nach Dedupe erhoehen, sonst verwarf ein
+    // Doppel-Heartbeat gueltige Poll-Antworten als "alt".
     if(state.heartbeatPromise && sameRoomId(state.heartbeatRoomId,roomId)
        && state.heartbeatGen === gen)
       return state.heartbeatPromise;
+    const seq = ++roomFetchSeq; // Snapshot 84: s. pollRoom
     const run = (async () => {
     try{
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:isPublisher()}});
@@ -1583,6 +1731,10 @@
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
+      else if(e.status === 429){ // 98 ehrliche Pause statt Fake-verbunden
+        setConnection(false,'Kurze Pause');
+        showReconnect(true,'Zu viele Anfragen gerade – kurze Pause, es geht automatisch weiter.');
+      }
       else if(['network','unconfirmed'].includes(e.code)){
         state.pollFails++; setConnection(false,'Verbindung prüfen'); // 93 nie weiter "Live verbunden" zeigen
         if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
@@ -1591,7 +1743,10 @@
     })();
     state.heartbeatPromise = run; state.heartbeatRoomId = roomId; state.heartbeatGen = gen;
     try{ await run; }
-    finally{ if(state.heartbeatPromise === run){ state.heartbeatPromise = null; state.heartbeatRoomId = null; state.heartbeatGen = null; } }
+    finally{
+      if(state.heartbeatPromise === run){ state.heartbeatPromise = null; state.heartbeatRoomId = null; state.heartbeatGen = null; }
+      if(sameSession(roomId,gen)) scheduleHeartbeat(nextHeartbeatDelay());
+    }
   }
   async function pollRoom(){
     const roomId = state.room?.id;
@@ -1643,6 +1798,13 @@
       maybeBecomeGuest();
     }catch(e){
       if(!sameSession(roomId,gen) || state.leaving || seq < roomFetchApplied) return;
+      if(e.status === 429){ // 98: Backoff laeuft, ehrlich zeigen, kein Fehlerzaehler-Sturm
+        setConnection(false,'Kurze Pause');
+        showReconnect(true,'Zu viele Anfragen gerade – kurze Pause ('
+          + Math.max(1,Math.ceil(rateLimitWaitMs()/1000))
+          + ' s), es geht automatisch weiter.');
+        return;
+      }
       setConnection(false,'Verbindung prüfen');
       if(['network','unconfirmed'].includes(e.code)){
         state.pollFails++;
@@ -1656,7 +1818,12 @@
           leaveRoom(false,true);
         }
       }
-    }finally{ if((state.pollGen || 0) === pollGen) state.polling = false; }
+    }finally{
+      if((state.pollGen || 0) === pollGen){
+        state.polling = false;
+        if(state.room && !state.leaving) schedulePoll(nextPollDelay());
+      }
+    }
   }
   function updateRoom(room){
     if(room?.status === 'ended' && state.room && !state.leaving){
@@ -1768,7 +1935,7 @@
       state.guestRequested = false; closeAllPeers(); stopMedia();
       renderTiles(); syncPeers(); // Empfangs-Peers sofort neu (recvonly)
       toast('Du bist kein Gast mehr in diesem Live. Kamera und Mikrofon sind aus.');
-    }else if(!beforePublishing && isPublisher()
+    }else if(!beforePublishing && isPublisher() && !document.hidden
              && !(sameRoomId(state.guestWaitCancelledFor,room.id) && !state.guestRequested)){
       // Snapshot 70 (KI2, 2412): Nach abgebrochenem Warten kein
       // Auto-Kamerastart bei spaeter Freigabe (siehe oben).
@@ -1879,6 +2046,11 @@
       const bg = tile.querySelector('.tile-bg');
       video.muted = !!person.is_me;
       video.className = 'tile-video'; // Gesichtsfilter laeuft als Overlay/Sende-Canvas, keine CSS-Klasse
+      // 98: Kamera-Filter nur auf der eigenen Kachel, nie fremde.
+      const camCss = person.is_me && !state.screenStream ? cameraFilterCss() : 'none';
+      video.style.filter = camCss === 'none' ? '' : camCss;
+      if(bg) bg.style.filter = 'blur(26px) saturate(1.25) brightness(.62)'
+        + (camCss === 'none' ? '' : ' ' + camCss);
       const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(Number(person.user_id))?.stream;
       if(video.srcObject !== (stream || null)) video.srcObject = stream || null;
       const bgStream = list.length === 1 ? stream : null;
@@ -2022,10 +2194,10 @@
     bindSafetyButtons(els.playerList); // 97
     if(els.viewerCount) els.viewerCount.textContent = String(viewerCountOf());
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
-      ? viewerList.slice(0,50).map(p=>`
+      ? viewerList.map(p=>`
         <div class="viewer-row">${avatarHtml(p)}
         <span class="viewer-meta"><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></span><span class="player-actions">${safetyButtons(p)}</span></div>`).join('')
-        + (viewerCountOf() > Math.min(50,viewerList.length) ? `<p class="empty">+${viewerCountOf() - Math.min(50,viewerList.length)} weitere Zuschauer</p>` : '')
+
       : '<p class="empty">Gerade keine Zuschauer.</p>';
     if(els.viewerList) bindSafetyButtons(els.viewerList); // 97
 
@@ -2035,9 +2207,10 @@
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> möchte Gast werden</span>
       <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
-      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
+      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button>${safetyButtons(r)}</div>`).join('');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
+    bindSafetyButtons(els.guestRequests); // 98: auch Anfragende melden/blockieren
     const reqsAll = reqs;
     els.guestReqChip.hidden = !isHost() || !reqsAll.length;
     els.guestReqChip.textContent = '🙋 ' + reqsAll.length;
@@ -2108,6 +2281,8 @@
         if(play.dataset.busy)return; stopVoicePlayback(); play.dataset.busy='1';play.textContent='…';
         try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store'}); // 91 apiBase statt hart /api
           if(!stillHere()){ resetPlay(); return; }
+          if(r.status===429){ const ra=Number(r.headers?.get?.('retry-after'));
+            noteRateLimit(Number.isFinite(ra)?ra:NaN); throw rateLimitError(); }
           if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
           const blob=await r.blob();
           if(!stillHere()){ resetPlay(); return; }
@@ -5872,6 +6047,18 @@
       // Tippen im Filter-Bereich darf das Mehr-Menue nicht schliessen.
       $('#faceFilterPicker')?.addEventListener('click', e => e.stopPropagation());
     }
+    // 98: 27 Kamera-Filter, nur Symbole, Lobby + Werkzeug-Menue
+    // teilen denselben Stand.
+    if(window.FlivantoFaceFilters?.mountCameraPicker){
+      cameraPickerRefresh = [
+        window.FlivantoFaceFilters.mountCameraPicker(
+          $('#cameraFilterPicker'), ()=>state.cameraFilter, setCameraFilter),
+        window.FlivantoFaceFilters.mountCameraPicker(
+          $('#lobbyCameraFilterPicker'), ()=>state.cameraFilter, setCameraFilter)
+      ].filter(fn=>typeof fn === 'function');
+      $('#cameraFilterPicker')?.addEventListener('click', e => e.stopPropagation());
+    }
+    applyCameraFilterLocal();
     $('#leaveBtn').onclick = () => leaveRoom(false);
     els.endBtn.onclick = () => leaveRoom(true);
     const viewerHint = () => { if(state.room && !isPublisher() && !state.guestRequested) toast('Nur für dich sichtbar. Tippe auf ⋯ → „Gast werden“, damit dich alle sehen.'); };
@@ -6509,7 +6696,27 @@
       }
     });
     window.addEventListener('online',()=>{ refreshPremiumExtras(); if(state.room){ stopYoutubeInShell(); setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); }); // Snapshot 68: zurueck im Live = YouTube aus
-    document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ refreshPremiumExtras(); if(state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); } } }); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
+    /* 98: Tabwechsel/Hintergrund = Kamera/Mikro/Bildschirm und
+       Sprachaufnahme sicher AUS (kein Leak), Stumm-Stand gemerkt.
+       Poll pausiert versteckt (schedulePoll), Heartbeat haelt nur
+       den Platz. Rueckkehr: Host/Gast startet wieder mit altem
+       Stumm-Stand, Lobby-Vorschau bleibt ehrlich aus (antippen). */
+    const onBackground = ()=>{
+      cancelVoiceRecording?.(true); stopVoicePlayback();
+      if(state.localStream || state.screenStream){
+        state.bgMediaToggles = {mic:state.micOn, cam:state.cameraOn,
+          roomId:state.room?.id || null, gen:state.roomGen};
+        stopMedia(true);
+        if(state.room) renderTiles();
+      }
+    };
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){ onBackground(); return; }
+      refreshPremiumExtras(); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
+      if(state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); }
+      else state.bgMediaToggles = null;
+    });
+    document.addEventListener('freeze', onBackground);
     // 93 (4718): Offline sofort ehrlich zeigen statt bis zum naechsten
     // Poll-Timeout weiter "Live verbunden"/"Verbunden" stehen zu lassen.
     window.addEventListener('offline',()=>{
@@ -6523,7 +6730,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml}};
+  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml}};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

@@ -1337,8 +1337,92 @@
     };
   }
 
+  /* ---------- 98 (5211-5220): 27 eigene Kamera-Filter ----------
+     Farb-/Licht-Effekte als eigene CSS-Filter-Kombinationen (keine
+     fremden Assets/Presets). 'none' (Ohne) zaehlt nicht mit:
+     27 Effekte + Ohne. Alle gratis (Basis), Premium bleibt nur
+     die 6 besonderen Gesichtsfilter oben. Picker zeigt nur
+     Symbole, Name nur in aria-label/title. Der Effekt wird in
+     live.js auf Vorschau/eigene Kachel UND ins Sende-Canvas
+     (ctx.filter) gelegt, damit Zuschauer ihn wirklich sehen. */
+  var CAMERA_FILTERS = [
+    { id: 'none', name: 'Ohne Kamera-Filter', icon: '🚫', css: 'none', sw: 'linear-gradient(135deg,#334155,#0f172a)' },
+    { id: 'warm', name: 'Warm', icon: '🌅', css: 'sepia(.32) saturate(1.35) hue-rotate(-8deg) brightness(1.05)', sw: 'linear-gradient(135deg,#f59e0b,#ef4444)' },
+    { id: 'kuehl', name: 'Kühl', icon: '🧊', css: 'saturate(1.1) hue-rotate(12deg) brightness(1.04) contrast(1.05)', sw: 'linear-gradient(135deg,#67e8f9,#2563eb)' },
+    { id: 'mono', name: 'Schwarz-Weiß', icon: '◐', css: 'grayscale(1) contrast(1.12)', sw: 'linear-gradient(135deg,#f8fafc,#111827)' },
+    { id: 'vintage', name: 'Vintage', icon: '📻', css: 'sepia(.55) contrast(.92) brightness(1.06) saturate(.85)', sw: 'linear-gradient(135deg,#d6a35c,#7c4a21)' },
+    { id: 'knallig', name: 'Knallig', icon: '🌈', css: 'saturate(1.85) contrast(1.12)', sw: 'linear-gradient(135deg,#ff2e88,#ffb020,#22c55e)' },
+    { id: 'weich', name: 'Weich', icon: '☁️', css: 'brightness(1.12) contrast(.88) saturate(1.08)', sw: 'linear-gradient(135deg,#fbcfe8,#bae6fd)' },
+    { id: 'hell', name: 'Hell', icon: '☀️', css: 'brightness(1.28) saturate(1.1)', sw: 'linear-gradient(135deg,#fef08a,#f59e0b)' },
+    { id: 'kino', name: 'Kino', icon: '🎬', css: 'contrast(1.28) saturate(.82) brightness(.94)', sw: 'linear-gradient(135deg,#1e293b,#b45309)' },
+    { id: 'neon', name: 'Neon', icon: '💜', css: 'saturate(2.1) hue-rotate(18deg) contrast(1.18)', sw: 'linear-gradient(135deg,#7c3aed,#ff2e88,#00cfff)' },
+    { id: 'rosa', name: 'Rosa', icon: '🌸', css: 'sepia(.22) hue-rotate(-22deg) saturate(1.45) brightness(1.08)', sw: 'linear-gradient(135deg,#f9a8d4,#ff2e88)' },
+    { id: 'minze', name: 'Minze', icon: '🌿', css: 'hue-rotate(38deg) saturate(1.25) brightness(1.05)', sw: 'linear-gradient(135deg,#6ee7b7,#0d9488)' },
+    { id: 'gold', name: 'Gold', icon: '👑', css: 'sepia(.48) saturate(1.6) hue-rotate(-12deg) contrast(1.08)', sw: 'linear-gradient(135deg,#fde68a,#d97706)' },
+    { id: 'nachtblau', name: 'Nachtblau', icon: '🌙', css: 'brightness(.88) hue-rotate(24deg) saturate(1.3) contrast(1.1)', sw: 'linear-gradient(135deg,#1e3a8a,#0ea5e9)' },
+    { id: 'kontrast', name: 'Kontrast', icon: '⬛', css: 'contrast(1.45) saturate(1.15)', sw: 'linear-gradient(135deg,#000,#fff)' },
+    { id: 'blass', name: 'Blass', icon: '🕊️', css: 'saturate(.45) brightness(1.14) contrast(.9)', sw: 'linear-gradient(135deg,#e2e8f0,#94a3b8)' },
+    { id: 'sepia', name: 'Sepia', icon: '🟤', css: 'sepia(.85) contrast(1.02)', sw: 'linear-gradient(135deg,#b45309,#451a03)' },
+    { id: 'feuer', name: 'Feuer', icon: '🔥', css: 'sepia(.35) hue-rotate(-18deg) saturate(2) contrast(1.15)', sw: 'linear-gradient(135deg,#ffb020,#ff2e3e)' },
+    { id: 'ozean', name: 'Ozean', icon: '🌊', css: 'hue-rotate(32deg) saturate(1.5) brightness(1.02)', sw: 'linear-gradient(135deg,#22d3ee,#1d4ed8)' },
+    { id: 'wald', name: 'Wald', icon: '🌲', css: 'hue-rotate(52deg) saturate(1.35) contrast(1.06)', sw: 'linear-gradient(135deg,#4ade80,#14532d)' },
+    { id: 'lila', name: 'Lila', icon: '🍇', css: 'hue-rotate(46deg) saturate(1.55) brightness(1.03)', sw: 'linear-gradient(135deg,#c4b5fd,#6d28d9)' },
+    { id: 'pfirsich', name: 'Pfirsich', icon: '🍑', css: 'sepia(.28) hue-rotate(-14deg) saturate(1.3) brightness(1.12)', sw: 'linear-gradient(135deg,#fed7aa,#fb7185)' },
+    { id: 'silber', name: 'Silber', icon: '🪩', css: 'grayscale(.72) brightness(1.12) contrast(1.18)', sw: 'linear-gradient(135deg,#f1f5f9,#64748b)' },
+    { id: 'invertiert', name: 'Invertiert', icon: '🙃', css: 'invert(1) hue-rotate(180deg)', sw: 'linear-gradient(135deg,#0ea5e9,#f43f5e)' },
+    { id: 'traum', name: 'Traum', icon: '💭', css: 'brightness(1.18) saturate(1.35) hue-rotate(-10deg) contrast(.92)', sw: 'linear-gradient(135deg,#f0abfc,#93c5fd)' },
+    { id: 'herbst', name: 'Herbst', icon: '🍂', css: 'sepia(.42) hue-rotate(-16deg) saturate(1.5) contrast(1.05)', sw: 'linear-gradient(135deg,#f59e0b,#991b1b)' },
+    { id: 'fruehling', name: 'Frühling', icon: '🌷', css: 'saturate(1.45) hue-rotate(10deg) brightness(1.1)', sw: 'linear-gradient(135deg,#f9a8d4,#86efac)' },
+    { id: 'mitternacht', name: 'Mitternacht', icon: '🦉', css: 'brightness(.76) contrast(1.22) saturate(1.05) hue-rotate(14deg)', sw: 'linear-gradient(135deg,#020617,#312e81)' }
+  ];
+  CAMERA_FILTERS.forEach(function (f) { Object.freeze(f); });
+  Object.freeze(CAMERA_FILTERS);
+  function cameraById(id) {
+    for (var i = 0; i < CAMERA_FILTERS.length; i++)
+      if (CAMERA_FILTERS[i].id === id) return CAMERA_FILTERS[i];
+    return CAMERA_FILTERS[0];
+  }
+  /* Symbol-Picker fuer Kamera-Filter (Lobby + Werkzeug-Menue teilen
+     denselben Stand ueber getId/onPick in live.js). Kein Text im
+     Knopf, nur Symbol auf Farbkreis. */
+  function mountCameraPicker(el, getId, onPick) {
+    if (!el || typeof document === 'undefined') return function () {};
+    injectCss();
+    el.classList.add('ff-picker');
+    el.innerHTML = '';
+    var row = document.createElement('div');
+    row.className = 'ff-row'; row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Kamera-Filter');
+    var buttons = CAMERA_FILTERS.map(function (f) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'ff-btn'; b.dataset.cameraFilter = f.id;
+      b.setAttribute('aria-label', 'Kamera-Filter ' + f.name);
+      b.title = f.name;
+      var ico = document.createElement('span');
+      ico.className = 'ff-ico'; ico.style.background = f.sw;
+      ico.textContent = f.icon; ico.setAttribute('aria-hidden', 'true');
+      b.appendChild(ico);
+      b.addEventListener('click', function () { onPick(f.id, f); });
+      row.appendChild(b);
+      return b;
+    });
+    el.appendChild(row);
+    function refresh() {
+      var cur = getId();
+      buttons.forEach(function (b) {
+        var on = b.dataset.cameraFilter === cur;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
+    refresh();
+    return refresh;
+  }
+
   var api = {
     FILTERS: FILTERS, byId: byId, svgFor: svgFor, create: create,
+    CAMERA_FILTERS: CAMERA_FILTERS, cameraById: cameraById,
+    mountCameraPicker: mountCameraPicker,
     PREMIUM_FILTERS: Object.freeze(FILTERS.filter(function (f) { return f.premium; })),
     _internals: { fallbackBox: fallbackBox, filterRect: filterRect, drawFilter: drawFilter,
       normAngle: normAngle, angleDelta: angleDelta, lerpAngle: lerpAngle,
