@@ -2048,3 +2048,89 @@ body.playing-room .dice-scene.small{width:54px;height:54px}
  margin:12%}
 .pv-kniffel-die .dice-pips{width:80%;height:80%}
 @media print{.dice-pip.on{background:#000}}
+
+/* Snapshot 106 (KI3, 6021-6030): Mensch-Frontend.
+   Bildschirm zerbrechen: Vollbild-Canvas, Scherben fallen
+   herunter (JS), Reduced Motion nur statischer Riss.
+   Werfen = Arschtritt (Bein tritt, Opfer fliegt), Wuerfel
+   fluessig 3D mit Schatten, 10-s-Countdown sichtbar,
+   Auto-Systemzug-Banner, Werfen-Pflicht-Markierung,
+   Blitz trifft eigene Figur. Genau 8 Spiele. */
+.screen-shatter106{position:fixed;inset:0;width:100%;height:100%;
+ z-index:95;pointer-events:none}
+.screen-crack86.reduced106{display:block;animation:none;opacity:.85}
+.blitz106{position:fixed;inset:0;z-index:96;pointer-events:none;
+ animation:blitzFlash106 .65s ease-out forwards;
+ background:radial-gradient(circle at 50% 30%,#fffbe6cc,
+  #ffe60055 45%,transparent 75%)}
+.blitz106 svg{width:100%;height:100%;display:block}
+.blitz106 polygon{fill:#ffe600;stroke:#fff;stroke-width:.6;
+ filter:drop-shadow(0 0 12px #ffe600) drop-shadow(0 0 4px #fff)}
+@keyframes blitzFlash106{0%{opacity:0}12%{opacity:1}
+ 30%{opacity:.35}45%{opacity:1}100%{opacity:0}}
+.ludo-token.blitz-hit106{z-index:11;
+ filter:drop-shadow(0 0 14px #ffe600) brightness(1.5)}
+/* Arschtritt: Angreifer lehnt sich zurueck, Bein tritt aus,
+   Arme rudern - Opfer fliegt per WAAPI ins Haus. */
+.ludo-token.kicking106{z-index:9}
+.ludo-token.kicking106 .person85{animation:kick106 .78s ease-in-out}
+.ludo-token.kicking106 .pawn-leg-r{transform:rotate(-128deg) translateY(-18%)}
+.ludo-token.kicking106 .pawn-leg-l{transform:rotate(16deg)}
+.ludo-token.kicking106 .pawn-arm-l{transform:rotate(150deg)}
+.ludo-token.kicking106 .pawn-arm-r{transform:rotate(-160deg)}
+.person85 .pawn-leg{transition:transform .16s ease}
+@keyframes kick106{0%{transform:rotate(0) translateY(0)}
+ 28%{transform:rotate(-13deg) translateY(-6%) scale(1.08)}
+ 46%{transform:rotate(15deg) translateY(-14%) scale(1.16)}
+ 68%{transform:rotate(6deg) translateY(-4%)}
+ 100%{transform:rotate(0) translateY(0)}}
+/* Werfen ist Pflicht: Ziel + Figur leuchten. */
+.ludo-dest.capture-dest106{background:#ff2e55e6;border-style:solid;
+ color:#fff;font-size:clamp(14px,4.2vw,20px);
+ box-shadow:0 0 0 3px #ffe600,0 0 18px #ff2e55;
+ animation:capturePulse106 .7s ease-in-out infinite alternate}
+@keyframes capturePulse106{from{scale:1}to{scale:1.22}}
+.ludo-must106{margin:6px 0;padding:8px 10px;border-radius:12px;
+ background:#ff2e5533;border:1px solid #ff2e55;color:#ffd7de}
+.ludo-auto106{margin:6px 0;padding:8px 10px;border-radius:12px;
+ background:#ffe60026;border:1px solid #ffe60088;color:#fff3b0}
+/* Sichtbarer 10-s-Countdown pro Zug. */
+.ludo-count106{display:flex;align-items:center;gap:10px;
+ margin:6px 0;padding:8px 10px;border-radius:12px;
+ background:#22c8ff22;border:1px solid #22c8ff77;color:#dff6ff;
+ font-variant-numeric:tabular-nums}
+.ludo-countnum106{font-size:20px;white-space:nowrap}
+.ludo-countnum106 strong{font-size:26px}
+.ludo-countbar106{flex:1 1 auto;height:10px;border-radius:999px;
+ background:#ffffff2a;overflow:hidden;min-width:60px}
+.ludo-countbar106 i{display:block;height:100%;border-radius:999px;
+ background:linear-gradient(90deg,#2ee66b,#ffe600);
+ transition:width .12s linear}
+.ludo-countlabel106{font-size:13px}
+.ludo-count106.urgent106{background:#ff2e5533;border-color:#ff2e55;
+ color:#ffd7de;animation:countUrgent106 .5s ease-in-out infinite alternate}
+.ludo-count106.urgent106 .ludo-countbar106 i{
+ background:linear-gradient(90deg,#ff2e55,#ff8a00)}
+@keyframes countUrgent106{from{filter:brightness(1)}
+ to{filter:brightness(1.35)}}
+/* Wuerfel wie echt: Schatten unter dem Wuerfel, der beim
+   Rollen mitfedert; Flaechen mit Tiefe/Glanz. */
+.dice-scene{position:relative}
+.dice-scene::after{content:"";position:absolute;left:12%;right:12%;
+ bottom:-9%;height:14%;border-radius:50%;background:#000a;
+ filter:blur(5px);opacity:.45;pointer-events:none}
+.dice-scene.dice-rolling106::after{animation:diceShadow106 .98s ease-in-out}
+@keyframes diceShadow106{0%,44%,80%,100%{transform:scale(1);opacity:.5}
+ 20%,62%{transform:scale(.62);opacity:.22}}
+.dice3d{will-change:transform}
+.dice-face{box-shadow:inset 0 0 0 2px #ffffff55,
+ inset 0 -10px 18px #00000033,inset 0 10px 14px #ffffff66}
+.dice-back{filter:brightness(.82)}.dice-left{filter:brightness(.9)}
+.dice-bottom{filter:brightness(.72)}.dice-right{filter:brightness(.95)}
+@media (prefers-reduced-motion:reduce){
+ .screen-shatter106,.blitz106{display:none}
+ .ludo-token.kicking106 .person85,.ludo-dest.capture-dest106,
+ .ludo-count106.urgent106,.dice-scene.dice-rolling106::after{
+  animation:none!important}
+ .ludo-countbar106 i{transition:none}}
+@media print{.screen-shatter106,.blitz106,.ludo-count106{display:none!important}}

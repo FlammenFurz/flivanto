@@ -1,3 +1,26 @@
+// Snapshot 106 (KI3, Aufgaben 6021-6030): Mensch-Frontend -
+// Bildschirm zerbrechen als Vollbild-Canvas, Scherben fallen
+// herunter (Reduced Motion: nur statischer Riss, kein Fallen),
+// Werfen als Arschtritt (Angreifer tritt, Opfer fliegt im Bogen
+// ins Haus), Wuerfel fluessig wie echter 3D-Wuerfel (WAAPI:
+// hochwerfen, drehen, abfedern, Ergebnis vom Server), anderer
+// wuerfelt/zieht erst nach Animation+Zugende (Sperre deckt
+// Wuerfel, Figuren und Aktions-Knoepfe), sichtbarer 10-s-
+// Countdown pro Zug (Wuerfeln/Ziehen, startet erst nach der
+// Animation; Server-Deadline turn_deadline_at/deadline_at/
+// seconds_left wird uebernommen, sonst lokal 10 s), Auto-
+// Systemzug wird angezeigt (Server last_move.auto/system/
+// timeout/blitz oder lokaler Auto-Zug bei Zeit um), Werfen ist
+// Pflicht (nur Wurf-Figuren ziehbar); kann werfen + Zeit um =
+// Blitz trifft die eigene Wurf-Figur, sie fliegt nach Hause
+// (Server-Timeout-Aktion/Deadline hat Vorrang, sonst lokal
+// Blitz + Auto-Zug mit anderer Figur bzw. Warten auf manuellen
+// Pflicht-Wurf, wenn nur der Wurf geht). Alle 8 Spiele geprueft,
+// kein neues Spiel, genau 8. Bot Tim/Lisa normal, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe/Start fangfrei, Geheimnisse nie in
+// Views, Text ODER Voice, move_id-Idempotenz bleibt.
 // Snapshot 105 (KI3, Aufgaben 5921-5930): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Repariert: Glyph-Tofu Runde 3 - Server-Text (Chat/Name/
@@ -611,14 +634,14 @@
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
     quiz: 'Alle beantworten dieselbe Frage gleichzeitig: Du siehst eine Frage mit 4 Antworten (A, B, C, D) und einen Timer. Tippe die Antwort an, die du für richtig hältst, bevor die Zeit abläuft – deine Wahl steht dann fest und kann nicht mehr geändert werden. Richtig gibt Punkte, schnell richtig gibt noch mehr Punkte, falsch oder keine Antwort gibt keine Punkte. Nach jeder Frage zeigt die Auflösung die richtige Antwort und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt.',
-    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
+    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – dann sind nur die Wurf-Figuren ziehbar. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
   // Snapshot 64 (1831-1840): Kurzregel je Spiel fuer die
   // Start-Karten (erste Spiele klar zeigen/erklaeren); die
   // ausfuehrliche Regel bleibt in RULES + Detail-Ansicht.
   var SHORT = {
-    ludo: 'Würfeln, mit 6 raus, Figuren ins Ziel bringen – Fremde packen und ins Haus werfen, Safe-Punkte schützen.',
+    ludo: 'Würfeln, mit 6 raus, Figuren ins Ziel bringen – Werfen ist Pflicht (Arschtritt!), 10-s-Countdown pro Zug, sonst Systemzug oder Blitz, Safe-Punkte schützen.',
     'vier-gewinnt': 'Stein in eine Spalte werfen – 4 in einer Reihe gewinnt.',
     'tic-tac-toe': 'X oder O setzen – 3 in einer Reihe gewinnt.',
     kniffel: '5 Würfel, 3 Würfe, Punkte in 13 Kategorien eintragen.',
@@ -636,7 +659,7 @@
     domino: 'Echter Domino-Tisch: Steine mit Punkten, deine Hand unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch und die beiden offenen Enden leuchten, wenn dein gewählter Stein dort passt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Steine und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     memory: 'Echter Memory-Tisch: verdeckte Karten im Raster, antippen dreht sie mit Flip-Animation um. Gefundene Paare bleiben offen und geben Punkte, falsche Paare drehen sich zurück und der Zug wechselt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa deckt sichtbar selbst auf und ist klar als Bot erkennbar.',
     quiz: 'Frage-Karte mit 4 farbigen Antworten A–D und sichtbarem Timer-Balken: Antwort antippen, sie leuchtet als deine Wahl, in der Auflösung wird die richtige Antwort grün und du siehst, wer was gewählt hat (auch Bot Tim/Bot Lisa). Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Fragen, Timer und Punkte kommen immer vom Server – Bot Tim/Bot Lisa antwortet sichtbar selbst und ist klar als Bot erkennbar.',
-    ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
+    ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server. Sichtbarer 10-s-Countdown pro Zug, Werfen ist Pflicht: Zeit um = Systemzug, Wurf verpasst = Blitz trifft die eigene Figur und sie fliegt nach Hause. Beim Werfen tritt die Figur die andere per Arschtritt ins Haus und der Bildschirm zerbricht in fallende Scherben.'
   };
 
   // Suche: Auch „Ludo“ findet Mensch ärgere dich nicht.
@@ -3189,7 +3212,7 @@
   // angefasst. Gleiches HTML = gar kein DOM-Zugriff. Laufende
   // Animationen (rollender Wuerfel, huepfende Figur) bleiben.
   var morphCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'grabbing85', 'crack-shake85', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout', 'quiz-pulse'];
+  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'grabbing85', 'kicking106', 'blitz-hit106', 'crack-shake85', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout', 'quiz-pulse'];
   function morphKey(node) {
     if (!node || node.nodeType !== 1) return null;
     var d = node.dataset || {};
@@ -4912,6 +4935,14 @@
       clearTimeout(ludoRollLockTimer); ludoRollLockTimer = null;
     }
     if (typeof ludoRollLockUntil !== 'undefined') ludoRollLockUntil = 0;
+    // Snapshot 106: Countdown + Scherben/Blitz des alten
+    // Raums stoppen, Auto-Text nicht mitnehmen.
+    if (typeof ludoClock106 !== 'undefined' && ludoClock106) {
+      if (typeof ludoClockStop106 === 'function') ludoClockStop106();
+      ludoClock106.autoText = ''; ludoClock106.autoSig = '';
+      ludoClock106.firedKey = ''; ludoClock106.polledKey = '';
+    }
+    if (typeof ludoFxCleanup106 === 'function') ludoFxCleanup106();
     if (typeof quizTimer !== 'undefined' && quizTimer) {
       if (quizTimer.interval) clearInterval(quizTimer.interval);
       quizTimer.interval = null; quizTimer.endsAt = 0;
@@ -4952,6 +4983,8 @@
           tok.classList.remove('entering');
           tok.classList.remove('captured');
           tok.classList.remove('grabbing85'); // Snapshot 86
+          tok.classList.remove('kicking106');
+          tok.classList.remove('blitz-hit106');
         }
         var pawn85 = tok.querySelector && tok.querySelector('.pawn3d');
         if (pawn85 && pawn85.classList) {
@@ -5421,7 +5454,7 @@
   var ludoAnimTimers85 = [];
   function ludoTurnAnimMs(st, diceHist) {
     if (!st || !st.tokens || reducedMotion()) return 0;
-    var ms = diceHist && diceHist.justRolledSeat ? 950 : 0;
+    var ms = diceHist && diceHist.justRolledSeat ? 980 : 0;
     (st.players || []).forEach(function (p) {
       ((st.tokens || {})[p.seat] || []).forEach(function (pos, ti) {
         var before = prevTokens[p.seat + ':' + ti];
@@ -5446,9 +5479,364 @@
       });
     if (captured86 && lm86 && lm86.from != null && lm86.to != null) {
       var steps86 = lm86.from === -1 ? 1 : Math.max(1, lm86.to - lm86.from);
-      ms = Math.max(ms, steps86 * 240 + 120 + 1250); // 87: inkl. Riss-Ende (grab+420+780)
-    } else if (captured86) ms = Math.max(ms, 1400); // 87: Riss-Ende abwarten
+      ms = Math.max(ms, steps86 * 240 + 120 + 1550); // 106: Tritt+Flug+Scherben-Ende
+    } else if (captured86) ms = Math.max(ms, 1700); // 106: Tritt/Flug/Scherben abwarten
     return ms;
+  }
+
+  // ---- Snapshot 106: Countdown/Auto/Blitz/Werfen-Pflicht ----
+  var LUDO_TURN_SECONDS106 = 10;
+  // Alle legalen Zuege eines Sitzes aus den Server-Aktionen,
+  // inkl. wen sie werfen wuerden (Safe/Start = fangfrei).
+  function ludoMoveList106(room, st, actions, seat) {
+    var players = (st && st.players) || [];
+    var pi = players.findIndex(function (pl) {
+      return String(pl.seat) === String(seat); });
+    if (pi < 0 || !st.tokens) return [];
+    var dice = Array.isArray(st.dice) ? st.dice[0] : st.dice;
+    if (!Number.isInteger(dice) || dice < 1 || dice > 6) return [];
+    var my = st.tokens[seat] || [];
+    return (actions || []).filter(function (a) {
+      return a && a.id === 'move' && a.body &&
+        Number.isInteger(a.body.token);
+    }).map(function (a) {
+      var ti = a.body.token, from = my[ti];
+      if (!Number.isInteger(from)) return null;
+      var to = from === -1 ? 0 : from + dice;
+      var captures = [];
+      if (to >= 0 && to < 40 && !ludoSafeKind86(pi, to)) {
+        var abs = ludoAbs86(pi, to);
+        players.forEach(function (p2, pi2) {
+          if (pi2 === pi || p2.left) return;
+          ((st.tokens || {})[p2.seat] || []).forEach(function (pos2, ti2) {
+            if (pos2 >= 0 && pos2 < 40 &&
+                ludoAbs86(pi2, pos2) === abs)
+              captures.push({ seat: p2.seat, token: ti2 });
+          });
+        });
+      }
+      return { token: ti, from: from, to: to,
+        captures: captures, action: a };
+    }).filter(Boolean);
+  }
+  function ludoCaptureMoves106(room, st, actions, seat) {
+    return ludoMoveList106(room, st, actions, seat)
+      .filter(function (m) { return m.captures.length > 0; });
+  }
+  // Auto-Systemzug (lokal, wenn der Server keine Deadline/
+  // Timeout-Aktion liefert): rauskommen, dann Ziel, dann
+  // weiteste Figur - deterministisch, nie ein Wurf-Zug
+  // (Werfen verpasst = Blitz statt Belohnung).
+  function ludoAutoPick106(moves) {
+    var list = (moves || []).filter(function (m) {
+      return !m.captures.length; });
+    if (!list.length) return null;
+    return list.slice().sort(function (a, b) {
+      var sa = (a.from === -1 ? 1000 : 0) + (a.to >= 40 ? 500 : 0) + a.to;
+      var sb = (b.from === -1 ? 1000 : 0) + (b.to >= 40 ? 500 : 0) + b.to;
+      return sb - sa || a.token - b.token;
+    })[0];
+  }
+  // Server-Deadline tolerant lesen (Engine darf sie liefern):
+  // turn_deadline_at/deadline_at/turn_ends_at (ms, s oder ISO,
+  // mit server_now-Versatz), remaining_ms/seconds_left,
+  // turn_time_limit_seconds. Kaputte Werte = kein Server-Timer.
+  function ludoDeadline106(st, now) {
+    var nest = (st && st.ludo) || {};
+    function pick106() {
+      for (var i = 0; i < arguments.length; i++)
+        if (arguments[i] != null) return arguments[i];
+      return null;
+    }
+    var limitRaw = pick106(st.turn_time_limit_seconds,
+      st.turn_limit_seconds, st.turn_seconds, st.time_limit_seconds,
+      nest.turn_time_limit_seconds, nest.time_limit_seconds);
+    var limit = Number(limitRaw);
+    if (!isFinite(limit) || limit < 3 || limit > 60)
+      limit = LUDO_TURN_SECONDS106;
+    var remMs = pick106(st.turn_remaining_ms, st.remaining_ms,
+      nest.turn_remaining_ms, nest.remaining_ms);
+    var secLeft = pick106(st.turn_seconds_left, st.seconds_left,
+      st.time_left, nest.turn_seconds_left, nest.seconds_left);
+    var endsAt = 0;
+    if (remMs != null && isFinite(Number(remMs)) &&
+        Number(remMs) >= 0 && Number(remMs) <= 120000)
+      endsAt = now + Number(remMs);
+    else if (secLeft != null && isFinite(Number(secLeft)) &&
+        Number(secLeft) >= 0 && Number(secLeft) <= 120)
+      endsAt = now + Number(secLeft) * 1000;
+    else {
+      var raw = pick106(st.turn_deadline_at, st.deadline_at,
+        st.turn_ends_at, st.ends_at, st.turn_deadline,
+        nest.turn_deadline_at, nest.deadline_at, nest.turn_ends_at);
+      var dl = null;
+      if (typeof raw === 'number' && raw > 0)
+        dl = raw < 1e12 ? raw * 1000 : raw;
+      else if (typeof raw === 'string' && raw) {
+        var parsed = Date.parse(raw);
+        if (!isNaN(parsed)) dl = parsed;
+      }
+      if (dl) {
+        var serverNow = pick106(st.server_now, nest.server_now);
+        if (typeof serverNow === 'number' && serverNow > 0)
+          dl = now + (dl - (serverNow < 1e12
+            ? serverNow * 1000 : serverNow));
+        if (dl > now - 60000 && dl < now + 120000) endsAt = dl;
+      }
+    }
+    return { endsAt: endsAt, limit: limit, server: !!endsAt };
+  }
+  // Auto-Systemzug aus dem Server-Stand erkennen (Anzeige):
+  // last_move.auto/system/timeout/blitz oder eigenes Objekt
+  // auto_move/system_move/timeout_move/blitz_move.
+  function ludoAutoInfo106(st) {
+    if (!st || typeof st !== 'object') return null;
+    var nest = st.ludo || {};
+    var lm = st.last_move || nest.last_move || null;
+    var obj = st.auto_move || st.system_move || st.timeout_move ||
+      st.blitz_move || nest.auto_move || nest.system_move || null;
+    var src = obj && typeof obj === 'object' ? obj : lm;
+    if (!src || typeof src !== 'object') return null;
+    var reason = String(src.reason || src.kind || src.type || '')
+      .toLowerCase();
+    var blitz = !!(src.blitz || src.lightning || src.penalty ||
+      /blitz|lightning|penalty|strafe/.test(reason) ||
+      (obj && (st.blitz_move === obj)));
+    var timeout = !!(src.timeout || src.time_up ||
+      /timeout|time_up|zeit/.test(reason) ||
+      (obj && st.timeout_move === obj));
+    var auto = !!(obj || src.auto || src.system || src.by_system ||
+      src.auto_move || /auto|system/.test(reason));
+    if (!blitz && !timeout && !auto) return null;
+    var token = src.penalty_token != null ? src.penalty_token
+      : src.blitz_token != null ? src.blitz_token : src.token;
+    return { kind: blitz ? 'blitz' : timeout ? 'timeout' : 'auto',
+      seat: src.seat != null ? src.seat : st.turn_seat,
+      token: Number.isInteger(token) ? token : null,
+      from: src.from != null ? src.from : null,
+      to: src.to != null ? src.to : null,
+      dice: Number.isInteger(src.dice) ? src.dice
+        : Number.isInteger(st.dice) ? st.dice : null,
+      sig: [blitz ? 'blitz' : timeout ? 'timeout' : 'auto',
+        src.seat, token, src.from, src.to,
+        st.move_count != null ? st.move_count : ''].join(':') };
+  }
+  // Countdown-Zustand: ein Timer, tickt nur am vorhandenen
+  // Knoten (kein Neuaufbau/Flackern), feuert je Zug genau
+  // einmal (onTimeout gibt true zurueck = erledigt, sonst
+  // naechster Tick, z. B. solange ein Zug noch sendet).
+  var ludoClock106 = { key: '', endsAt: 0, limit: LUDO_TURN_SECONDS106,
+    interval: null, firedKey: '', polledKey: '', onTimeout: null,
+    autoText: '', autoSig: '', serverTimer: false };
+  function ludoClockStop106() {
+    if (ludoClock106.interval) clearInterval(ludoClock106.interval);
+    ludoClock106.interval = null; ludoClock106.key = '';
+    ludoClock106.endsAt = 0; ludoClock106.onTimeout = null;
+    ludoClock106.serverTimer = false;
+  }
+  function ludoClockTick106() {
+    if (!ludoClock106.endsAt || !document.querySelector) return;
+    var leftMs = ludoClock106.endsAt - Date.now();
+    var left = Math.max(0, Math.min(ludoClock106.limit,
+      leftMs / 1000));
+    var num = document.querySelector('[data-ludo-countdown106]');
+    var bar = document.querySelector('[data-ludo-countbar106]');
+    var wrap = document.querySelector('[data-ludo-countwrap106]');
+    if (num) setText(num, String(Math.ceil(left)));
+    if (bar) bar.style.width = Math.max(0, Math.min(100,
+      left / ludoClock106.limit * 100)) + '%';
+    if (wrap && wrap.classList)
+      wrap.classList.toggle('urgent106', left <= 3 && leftMs > 0);
+    if (leftMs <= 0 && ludoClock106.firedKey !== ludoClock106.key &&
+        ludoClock106.onTimeout) {
+      if (ludoClock106.onTimeout())
+        ludoClock106.firedKey = ludoClock106.key;
+    }
+  }
+  function ludoClockArm106(key, endsAt, limit, onTimeout, serverTimer) {
+    if (ludoClock106.key !== key) {
+      ludoClock106.firedKey = ''; ludoClock106.polledKey = '';
+    }
+    ludoClock106.key = key; ludoClock106.endsAt = endsAt;
+    ludoClock106.limit = limit || LUDO_TURN_SECONDS106;
+    ludoClock106.onTimeout = onTimeout;
+    ludoClock106.serverTimer = !!serverTimer;
+    if (endsAt && !ludoClock106.interval &&
+        typeof setInterval === 'function')
+      ludoClock106.interval = setInterval(ludoClockTick106, 100);
+    if (!endsAt && ludoClock106.interval) {
+      clearInterval(ludoClock106.interval);
+      ludoClock106.interval = null;
+    }
+    return endsAt ? Math.max(0, Math.min(ludoClock106.limit,
+      (endsAt - Date.now()) / 1000)) : null;
+  }
+  // ---- Vollbild-Effekte: Scherben + Blitz (Canvas/DOM) ----
+  var ludoFx106 = { raf: 0 };
+  function ludoFxCleanup106() {
+    if (ludoFx106.raf && typeof cancelAnimationFrame === 'function')
+      cancelAnimationFrame(ludoFx106.raf);
+    ludoFx106.raf = 0;
+    if (document.querySelectorAll)
+      document.querySelectorAll(
+        '.screen-shatter106,.blitz106,.screen-crack86')
+        .forEach(function (c) { if (c.remove) c.remove(); });
+  }
+  // Ganzer Bildschirm zerbrechen: Risse vom Einschlagpunkt,
+  // dann fallen die Scherben (Canvas, Vollbild, pointer-
+  // events aus). Reduced Motion: nur statischer Riss.
+  function screenShatter106(clientX, clientY) {
+    if (!document.body || !document.createElement) return;
+    ludoFxCleanup106();
+    var w = window.innerWidth || 360, h = window.innerHeight || 640;
+    var ix = clientX != null ? clientX : w / 2;
+    var iy = clientY != null ? clientY : h / 2;
+    if (reducedMotion()) {
+      var crack = document.createElement('span');
+      crack.className = 'screen-crack86 reduced106';
+      crack.setAttribute('aria-hidden', 'true');
+      crack.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 50 L50 2 M50 50 L88 10 M50 50 L99 46 M50 50 L84 90 M50 50 L47 99 M50 50 L12 86 M50 50 L1 44 M50 50 L16 10 M37 29 L63 27 L72 44 L59 63 L39 65 L29 45 Z"/></svg>';
+      document.body.appendChild(crack);
+      ludoAnimTimers85.push(setTimeout(function () {
+        if (crack.remove) crack.remove(); }, 700));
+      return;
+    }
+    var canvas = document.createElement('canvas');
+    canvas.className = 'screen-shatter106';
+    canvas.setAttribute('aria-hidden', 'true');
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    document.body.appendChild(canvas);
+    var ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx) { canvas.remove(); return; }
+    ctx.scale(dpr, dpr);
+    var count = w < 520 ? 84 : 120, shards = [];
+    for (var i = 0; i < count; i++) {
+      var sx = Math.random() * w, sy = Math.random() * h;
+      var dx = sx - ix, dy = sy - iy;
+      var dist = Math.max(24, Math.hypot(dx, dy));
+      var r = 14 + Math.random() * 46, pts = [], n = 5 +
+        Math.floor(Math.random() * 3);
+      for (var k = 0; k < n; k++) {
+        var ang = k / n * Math.PI * 2 + Math.random() * 0.5;
+        var rr = r * (0.55 + Math.random() * 0.6);
+        pts.push([Math.cos(ang) * rr, Math.sin(ang) * rr]);
+      }
+      shards.push({ x: sx, y: sy, pts: pts,
+        vx: dx / dist * (30 + Math.random() * 130),
+        vy: dy / dist * (20 + Math.random() * 70) - 30,
+        rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 7,
+        hue: 205 + Math.random() * 45 });
+    }
+    var cracks = [];
+    for (var c = 0; c < 14; c++) {
+      var ca = c / 14 * Math.PI * 2 + Math.random() * 0.3;
+      cracks.push([ix + Math.cos(ca) * Math.max(w, h),
+        iy + Math.sin(ca) * Math.max(w, h)]);
+    }
+    var start = performance.now(), DUR = 1500, last = start;
+    function frame(now) {
+      var t = (now - start) / DUR;
+      var dt = Math.min(0.05, (now - last) / 1000); last = now;
+      ctx.clearRect(0, 0, w, h);
+      if (t >= 1 || !canvas.isConnected) {
+        ludoFx106.raf = 0;
+        if (canvas.remove) canvas.remove();
+        return;
+      }
+      // Riss-Linien zuerst, dann Scherben mit Schwerkraft.
+      if (t < 0.45) {
+        ctx.strokeStyle = 'rgba(255,255,255,' +
+          (0.9 * (1 - t / 0.45)) + ')';
+        ctx.lineWidth = 1.4;
+        cracks.forEach(function (end) {
+          ctx.beginPath(); ctx.moveTo(ix, iy);
+          ctx.lineTo(ix + (end[0] - ix) * Math.min(1, t * 4),
+            iy + (end[1] - iy) * Math.min(1, t * 4));
+          ctx.stroke();
+        });
+      }
+      var alpha = t < 0.55 ? 0.92 : 0.92 * (1 - (t - 0.55) / 0.45);
+      shards.forEach(function (sh) {
+        if (t > 0.08) {
+          sh.vy += 1500 * dt; sh.x += sh.vx * dt;
+          sh.y += sh.vy * dt; sh.rot += sh.vr * dt;
+        }
+        ctx.save(); ctx.translate(sh.x, sh.y); ctx.rotate(sh.rot);
+        ctx.beginPath();
+        sh.pts.forEach(function (pt, pi3) {
+          if (pi3 === 0) ctx.moveTo(pt[0], pt[1]);
+          else ctx.lineTo(pt[0], pt[1]);
+        });
+        ctx.closePath();
+        ctx.fillStyle = 'hsla(' + sh.hue + ',85%,82%,' +
+          (alpha * 0.5) + ')';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,' + alpha + ')';
+        ctx.lineWidth = 1.1; ctx.stroke(); ctx.restore();
+      });
+      ludoFx106.raf = requestAnimationFrame(frame);
+    }
+    ludoFx106.raf = requestAnimationFrame(frame);
+  }
+  // Blitz trifft eine Figur: Vollbild-Blitz + Bolt auf die
+  // Figur, sie fliegt danach im Bogen nach Hause (WAAPI).
+  function blitzStrike106(box, seat, tokenIdx, pi, fromPos) {
+    var tok = box && box.querySelector
+      ? box.querySelector('.ludo-token[data-seat="' +
+          selAttr(seat) + '"][data-token="' + tokenIdx + '"]')
+      : null;
+    if (!document.body || !document.createElement) return;
+    var w = window.innerWidth || 360, h = window.innerHeight || 640;
+    var cx = w / 2, cy = h / 2;
+    if (tok && tok.getBoundingClientRect) {
+      var rect = tok.getBoundingClientRect();
+      cx = rect.left + rect.width / 2;
+      cy = rect.top + rect.height / 2;
+    }
+    if (!reducedMotion()) {
+      var bolt = document.createElement('span');
+      bolt.className = 'blitz106';
+      bolt.setAttribute('aria-hidden', 'true');
+      var bx = cx / w * 100, by = cy / h * 100;
+      var midX = bx + (Math.random() * 10 - 5);
+      bolt.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none">' +
+        '<polygon points="' + (bx + 3) + ',0 ' + (midX - 2) + ',' +
+        (by * 0.45) + ' ' + (midX + 2.5) + ',' + (by * 0.45) + ' ' +
+        (bx - 2) + ',' + by + ' ' + (bx + 4.5) + ',' + (by * 0.55) +
+        ' ' + (bx + 0.5) + ',' + (by * 0.55) + '"/></svg>';
+      document.body.appendChild(bolt);
+      ludoAnimTimers85.push(setTimeout(function () {
+        if (bolt.remove) bolt.remove(); }, 650));
+    }
+    if (!tok) return;
+    tok.classList.add('blitz-hit106');
+    var pawn = tok.querySelector && tok.querySelector('.pawn3d');
+    if (pawn) pawn.classList.add('tumble');
+    if (!reducedMotion() && tok.animate &&
+        Number.isInteger(fromPos) && fromPos >= 0) {
+      var fp = ludoPct(ludoXY(pi, fromPos, tokenIdx));
+      var tp = ludoPct(ludoXY(pi, -1, tokenIdx));
+      tok.animate([
+        { left: fp[0] + '%', top: fp[1] + '%',
+          transform: 'translate(-50%,-82%) translateZ(26px) scale(1)' },
+        { left: fp[0] + '%', top: (fp[1] - 5) + '%',
+          transform: 'translate(-50%,-82%) translateZ(120px) scale(1.3) rotate(24deg)',
+          offset: 0.25 },
+        { left: ((fp[0] + tp[0]) / 2) + '%',
+          top: (Math.min(fp[1], tp[1]) - 8) + '%',
+          transform: 'translate(-50%,-82%) translateZ(140px) scale(1.35) rotate(200deg)',
+          offset: 0.62 },
+        { left: tp[0] + '%', top: tp[1] + '%',
+          transform: 'translate(-50%,-82%) translateZ(26px) scale(1) rotate(360deg)' }
+      ], { duration: 1050, delay: 280, easing: 'ease-in-out',
+        fill: 'backwards' });
+    }
+    ludoAnimTimers85.push(setTimeout(function () {
+      tok.classList.remove('blitz-hit106');
+      if (pawn) pawn.classList.remove('tumble');
+    }, reducedMotion() ? 700 : 1450));
   }
   function reducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -5600,12 +5988,50 @@
   // das Ergebnis rollt jetzt sichtbar neu statt Rest-Klasse.
   function restartRolling85(el) {
     if (!el || !el.classList) return;
+    // Snapshot 106: wie ein echter Wuerfel - hochwerfen,
+    // in der Luft drehen, aufkommen, abfedern, Ergebnis
+    // (Server-Wert) liegt oben. WAAPI statt starrer CSS-
+    // Keyframes, Endlage exakt die Server-Augenzahl.
+    if (el._rollAnim106) { try { el._rollAnim106.cancel(); } catch (e) {} }
     el.classList.remove('rolling');
     void el.offsetWidth; // Reflow: Animation wirklich neu
     el.classList.add('rolling');
-    setTimeout(function () {
+    var scene106 = el.parentElement;
+    if (scene106 && scene106.classList)
+      scene106.classList.add('dice-rolling106');
+    el.dataset.rollingUntil106 = String(Date.now() + 980);
+    function done106() {
       if (el.classList) el.classList.remove('rolling');
-    }, 950);
+      if (scene106 && scene106.classList)
+        scene106.classList.remove('dice-rolling106');
+      if (el.dataset) delete el.dataset.rollingUntil106;
+      el._rollAnim106 = null;
+    }
+    var endX = Number(el.dataset && el.dataset.endX106);
+    var endY = Number(el.dataset && el.dataset.endY106);
+    if (!reducedMotion() && el.animate &&
+        isFinite(endX) && isFinite(endY)) {
+      var kf106 = function (y, x, yy, sc, off) {
+        return { transform: 'translateY(' + y + 'px) rotateX(' +
+          x + 'deg) rotateY(' + yy + 'deg) scale(' + sc + ')',
+          offset: off };
+      };
+      el._rollAnim106 = el.animate([
+        kf106(0, 0, 0, 1, 0),
+        kf106(-36, endX * 0.32, endY * 0.26, 1.09, 0.2),
+        kf106(0, endX * 0.62, endY * 0.58, 0.95, 0.44),
+        kf106(-17, endX * 0.84, endY * 0.82, 1.04, 0.62),
+        kf106(0, endX * 0.96, endY * 0.96, 0.98, 0.8),
+        kf106(-5, endX, endY, 1.01, 0.9),
+        kf106(0, endX, endY, 1, 1)
+      ], { duration: 980, easing: 'cubic-bezier(.2,.7,.3,1)',
+        fill: 'forwards' });
+      if (el._rollAnim106)
+        el._rollAnim106.onfinish = done106;
+      setTimeout(done106, 1050); // Sicherheitsnetz
+    } else {
+      setTimeout(done106, reducedMotion() ? 60 : 980);
+    }
   }
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
     opts = opts || {};
@@ -5633,7 +6059,8 @@
           esc(opts.focusKey || 'dice-main') + '" aria-label="' + esc(label) + '"'
         : ' role="img" aria-label="' + esc(label) + '"') + '>' +
       '<div class="dice3d' + (rolling && !reducedMotion() ? ' rolling' : '') +
-      '" style="--dice-end:' + end + ';transform:rotateX(' + rot[0] +
+      '" data-end-x106="' + (rot[0] + 720) + '" data-end-y106="' +
+      (rot[1] + 720) + '" style="--dice-end:' + end + ';transform:rotateX(' + rot[0] +
       'deg) rotateY(' + rot[1] + 'deg)">' + faces + '</div></div>';
   }
   // Echtes Mensch-ärgere-dich-nicht-Kreuzbrett:
@@ -5701,14 +6128,30 @@
       }
       var dp = ludoPct(ludoXY(myIdx, destPos, ti));
       var destKind86 = ludoSafeKind86(myIdx, destPos);
+      // Snapshot 106: Wurf-Ziel erkennen (fremde Figur, nicht
+      // Safe/Start) - Werfen ist Pflicht, Ziel leuchtet.
+      var captureDest106 = false;
+      if (destPos >= 0 && destPos < 40 && !destKind86) {
+        var destAbs106 = ludoAbs86(myIdx, destPos);
+        players.forEach(function (p3, pi5) {
+          if (pi5 === myIdx || p3.left) return;
+          ((st.tokens || {})[p3.seat] || []).forEach(function (pos3) {
+            if (pos3 >= 0 && pos3 < 40 &&
+                ludoAbs86(pi5, pos3) === destAbs106)
+              captureDest106 = true;
+          });
+        });
+      }
       html += '<button type="button" class="ludo-dest' + (selected ? ' selected' : '') +
         (destKind86 ? ' safe-dest86' : '') +
+        (captureDest106 ? ' capture-dest106' : '') +
         '" data-dest-token="' + ti + '" data-focus-key="dest-' + ti +
         '" style="left:' + dp[0] + '%;top:' + dp[1] + '%" aria-label="Figur ' + (ti + 1) +
         ' auf das leuchtende Zielfeld ziehen' +
-        (destKind86 === 'safe' ? ' – Safe-Punkt, dort wirst du nicht geworfen'
+        (captureDest106 ? ' – Werfen ist Pflicht: fremde Figur per Arschtritt ins Haus treten'
+          : destKind86 === 'safe' ? ' – Safe-Punkt, dort wirst du nicht geworfen'
           : destKind86 === 'start' ? ' – Farb-Startfeld, dort wirst du nicht geworfen und mehrere eigene Figuren dürfen zusammen stehen' : '') +
-        '">' + (destKind86 ? '🛡️' : '◎') + '</button>';
+        '">' + (captureDest106 ? '💥' : destKind86 ? '🛡️' : '◎') + '</button>';
     });
     // Figuren, gross und gut sichtbar. Snapshot 86: erst
     // zaehlen, wie viele Figuren auf jedem Feld stehen (Start/
@@ -6038,6 +6481,7 @@
       if (c4AnimUntil[k] > Date.now()) animSet[k] = true;
       else delete c4AnimUntil[k];
     });
+
     var html = '<div class="gamestate" aria-live="polite">';
     html += '<p class="gamemsg">' + esc(st.message ||
       (room.status === 'waiting'
@@ -8998,6 +9442,173 @@
         if (currentRoom && String(currentRoom.id) === lockRoom69) renderRoom();
       }, Math.max(30, ludoRollLockUntil - Date.now() + 30));
     }
+    // ---- Snapshot 106: 10-s-Countdown, Werfen-Pflicht, Auto ----
+    var myTurn106 = !!(isPlayer && room.status === 'playing' &&
+      (st.your_turn || (st.turn_seat != null && room.mySeat != null &&
+        String(st.turn_seat) === String(room.mySeat))));
+    var allMoves106 = myTurn106 && st.phase === 'move'
+      ? ludoMoveList106(room, st, actions, room.mySeat) : [];
+    var captureMoves106 = allMoves106.filter(function (m) {
+      return m.captures.length > 0; });
+    var mustCapture106 = captureMoves106.length > 0;
+    var captureTokens106 = captureMoves106.map(function (m) {
+      return m.token; });
+    // Auto-Systemzug vom Server anzeigen (einmal je Zug) +
+    // Blitz des Servers sichtbar machen.
+    var autoInfo106 = ludoAutoInfo106(st);
+    var pendingBlitz106 = null;
+    if (autoInfo106 && autoInfo106.sig !== ludoClock106.autoSig) {
+      ludoClock106.autoSig = autoInfo106.sig;
+      var autoWho106 = autoInfo106.seat != null
+        ? seatLabel(room, autoInfo106.seat) : 'System';
+      ludoClock106.autoText = autoInfo106.kind === 'blitz'
+        ? '⚡ Blitz! ' + autoWho106 + ' konnte werfen, Zeit um – ' +
+          'die eigene Figur' + (autoInfo106.token != null
+            ? ' ' + (autoInfo106.token + 1) : '') +
+          ' fliegt nach Hause.'
+        : '🤖 Auto-Systemzug: ' + autoWho106 +
+          (autoInfo106.dice != null && autoInfo106.token == null
+            ? ' würfelt ' + autoInfo106.dice + ' (Zeit um).'
+            : autoInfo106.token != null
+              ? ' zieht Figur ' + (autoInfo106.token + 1) +
+                ' (Zeit um).'
+              : ' – Zug vom System (Zeit um).');
+      if (autoInfo106.kind === 'blitz' && autoInfo106.token != null &&
+          autoInfo106.seat != null) {
+        var blitzPi106 = (st.players || []).findIndex(function (pl) {
+          return String(pl.seat) === String(autoInfo106.seat); });
+        var blitzFrom106 = autoInfo106.from != null
+          ? autoInfo106.from
+          : ((st.tokens || {})[autoInfo106.seat] || [])[autoInfo106.token];
+        pendingBlitz106 = { seat: autoInfo106.seat,
+          token: autoInfo106.token, pi: blitzPi106 >= 0 ? blitzPi106 : 0,
+          from: Number.isInteger(blitzFrom106) && blitzFrom106 >= 0
+            ? blitzFrom106 : 0 };
+      }
+    }
+    // Countdown schaerfen: Server-Deadline zuerst, sonst lokal
+    // 10 s ab Animations-Ende (niemand verliert Zeit, waehrend
+    // der vorige Zug noch fliegt). Poll setzt ihn nie zurueck.
+    var clockLeft106 = null, clockLimit106 = LUDO_TURN_SECONDS106;
+    var turnPhase106 = st.phase === 'move' ? 'move' : 'roll';
+    if (room.status === 'playing' && st.turn_seat && st.tokens) {
+      var tokensSig106 = (st.players || []).map(function (pl) {
+        return ((st.tokens || {})[pl.seat] || []).join(',');
+      }).join('|');
+      var clockKey106 = [room.id, st.turn_seat, turnPhase106,
+        st.dice == null ? '' : st.dice,
+        st.move_count != null ? st.move_count : '', tokensSig106
+      ].join(':');
+      var deadline106 = ludoDeadline106(st, Date.now());
+      clockLimit106 = deadline106.limit;
+      var endsAt106;
+      if (deadline106.server) {
+        endsAt106 = ludoClock106.key === clockKey106 &&
+          ludoClock106.endsAt &&
+          Math.abs(ludoClock106.endsAt - deadline106.endsAt) <= 2500
+          ? ludoClock106.endsAt : deadline106.endsAt;
+      } else if (ludoClock106.key === clockKey106 &&
+          ludoClock106.endsAt) {
+        endsAt106 = ludoClock106.endsAt;
+      } else {
+        endsAt106 = Math.max(Date.now(), ludoRollLockUntil) +
+          LUDO_TURN_SECONDS106 * 1000;
+      }
+      var ctx106 = { roomId: String(room.id), myTurn: myTurn106,
+        phase: turnPhase106, serverTimer: deadline106.server,
+        turnSeat: st.turn_seat, actions: actions,
+        allMoves: allMoves106, captureMoves: captureMoves106 };
+      clockLeft106 = ludoClockArm106(clockKey106, endsAt106,
+        clockLimit106, function () {
+          // Zeit um: genau einmal je Zug (Tick ruft erneut,
+          // solange ein Zug noch sendet = roomBusy).
+          if (!currentRoom ||
+              String(currentRoom.id) !== ctx106.roomId) return true;
+          if (roomBusy) return false;
+          var who106 = seatLabel(room, ctx106.turnSeat);
+          if (ctx106.serverTimer) {
+            // Server ist Herr der Deadline: Systemzug kommt
+            // von dort, hier nur anzeigen + frisch laden.
+            ludoClock106.autoText = '⏰ Zeit um bei ' + who106 +
+              ' – 🤖 Systemzug läuft …';
+            renderRoom(); pollRoom();
+            return true;
+          }
+          if (!ctx106.myTurn) {
+            ludoClock106.autoText = '⏰ Zeit um bei ' + who106 +
+              ' – 🤖 Systemzug läuft …';
+            renderRoom(); pollRoom();
+            return true;
+          }
+          var timeoutAction106 = ctx106.actions.find(function (a) {
+            return a && ['timeout', 'turn_timeout', 'auto_move',
+              'system_move', 'blitz', 'penalty'].indexOf(a.id) >= 0;
+          });
+          if (timeoutAction106) {
+            ludoClock106.autoText = '⏰ Zeit um! 🤖 Systemzug ' +
+              'für dich läuft …';
+            renderRoom();
+            sendGameAction(timeoutAction106);
+            return true;
+          }
+          if (ctx106.phase === 'roll') {
+            var rollAct106 = ctx106.actions.find(function (a) {
+              return a && a.id === 'roll'; });
+            if (!rollAct106) { pollRoom(); return true; }
+            ludoClock106.autoText = '⏰ Zeit um! 🤖 System ' +
+              'würfelt für dich …';
+            roomMsg('⏰ Zeit um – System würfelt für dich …');
+            renderRoom();
+            sendGameAction(rollAct106);
+            return true;
+          }
+          if (ctx106.captureMoves.length) {
+            // Werfen war Pflicht + Zeit um = Blitz auf die
+            // eigene Wurf-Figur, sie fliegt nach Hause.
+            var cap106 = ctx106.captureMoves[0];
+            var pick106 = ludoAutoPick106(ctx106.allMoves);
+            ludoClock106.autoText = '⚡ Zeit um – Werfen war ' +
+              'Pflicht! Blitz trifft deine Figur ' +
+              (cap106.token + 1) + ', sie fliegt nach Hause.' +
+              (pick106 ? ' 🤖 System zieht Figur ' +
+                (pick106.token + 1) + '.'
+                : ' Wirf jetzt selbst – nur der Pflicht-Wurf geht.');
+            roomMsg(ludoClock106.autoText);
+            renderRoom();
+            var myPi106 = (st.players || []).findIndex(function (pl) {
+              return String(pl.seat) === String(room.mySeat); });
+            blitzStrike106($('gameActions'), room.mySeat,
+              cap106.token, myPi106 >= 0 ? myPi106 : 0, cap106.from);
+            if (pick106) {
+              var pickAction106 = pick106.action;
+              var pickRoom106 = ctx106.roomId;
+              ludoAnimTimers85.push(setTimeout(function () {
+                if (currentRoom &&
+                    String(currentRoom.id) === pickRoom106 &&
+                    !roomBusy)
+                  sendGameAction(pickAction106);
+              }, reducedMotion() ? 750 : 1500));
+            }
+            return true;
+          }
+          var autoPick106 = ludoAutoPick106(ctx106.allMoves);
+          if (autoPick106) {
+            ludoClock106.autoText = '⏰ Zeit um! 🤖 Auto-' +
+              'Systemzug: Figur ' + (autoPick106.token + 1) +
+              ' zieht für dich.';
+            roomMsg(ludoClock106.autoText);
+            renderRoom();
+            sendGameAction(autoPick106.action);
+            return true;
+          }
+          ludoClock106.autoText = '⏰ Zeit um bei ' + who106 +
+            ' – 🤖 Systemzug läuft …';
+          renderRoom(); pollRoom();
+          return true;
+        }, deadline106.server);
+    } else {
+      ludoClockStop106();
+    }
     var html = '<div class="gamestate" aria-live="polite">';
     html += '<p class="gamemsg">' + esc(st.message || 'Spiel läuft.') + '</p>';
     if (room.status === 'playing' && st.turn_seat) {
@@ -9014,6 +9625,38 @@
               '<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
             : ' ist dran …')) + '</span></p>';
     }
+    if (clockLeft106 != null && room.status === 'playing') {
+      var countLabel106 = rollLocked69
+        ? 'Zug läuft noch – Countdown startet danach'
+        : myTurn106
+          ? (turnPhase106 === 'move'
+              ? (mustCapture106
+                  ? 'Werfen ist Pflicht – sonst Blitz!'
+                  : 'Figur ziehen – sonst Systemzug')
+              : 'Würfeln – sonst Systemzug')
+          : esc(seatLabel(room, st.turn_seat)) +
+            ' – Systemzug bei Zeit um';
+      html += '<div class="ludo-count106' +
+        (clockLeft106 <= 3 && clockLeft106 > 0 ? ' urgent106' : '') +
+        '" data-ludo-countwrap106="1" role="timer" aria-label="' +
+        'Countdown: noch ' + Math.ceil(clockLeft106) + ' von ' +
+        clockLimit106 + ' Sekunden für diesen Zug">' +
+        '<span class="ludo-countnum106">⏱️ <strong ' +
+        'data-ludo-countdown106="1">' + Math.ceil(clockLeft106) +
+        '</strong> s</span>' +
+        '<span class="ludo-countbar106"><i data-ludo-countbar106="1" ' +
+        'style="width:' + Math.max(0, Math.min(100,
+          clockLeft106 / clockLimit106 * 100)) + '%"></i></span>' +
+        '<span class="ludo-countlabel106">' + countLabel106 +
+        '</span></div>';
+    }
+    if (mustCapture106 && myTurn106 && !rollLocked69)
+      html += '<p class="ludo-must106">⚔️ <strong>Werfen ist ' +
+        'Pflicht!</strong> Nur die leuchtende Wurf-Figur geht – ' +
+        'Arschtritt ins Haus 💥 Zeit um = ⚡ Blitz auf deine Figur.</p>';
+    if (ludoClock106.autoText && room.status === 'playing')
+      html += '<p class="ludo-auto106" role="status">' +
+        esc(ludoClock106.autoText) + '</p>';
     html += stateLines(room, st);
     var rollAction = actions.find(function (a) { return a.id === 'roll'; });
     // Snapshot 69: Wuerfeln erst, wenn der vorherige Zug sichtbar
@@ -9024,9 +9667,15 @@
     if (st.tokens) {
       // Snapshot 81: waehrend Busy (Zug sendet) keine Figur
       // ziehbar - sonst Ziehen ohne Wirkung wie bei den anderen.
-      var canMove = isPlayer && room.status === 'playing' && !roomBusy
+      // Snapshot 106: Ziehen erst, wenn Wuerfel/Zug-Animation
+      // fertig ist; Werfen Pflicht = nur Wurf-Figuren.
+      var canMove = isPlayer && room.status === 'playing' && !roomBusy &&
+          !rollLocked69
         ? actions.filter(function (a) { return a.id === 'move' && a.body; })
             .map(function (a) { return a.body.token; }) : [];
+      if (mustCapture106)
+        canMove = canMove.filter(function (ti106) {
+          return captureTokens106.indexOf(ti106) >= 0; });
       if (selectedLudoToken != null && canMove.indexOf(selectedLudoToken) < 0)
         selectedLudoToken = null;
       html += boardWrap(ludoBoard(room, st, canMove),
@@ -9130,7 +9779,10 @@
       html += '<div class="roombtns">' + actions.map(function (a, i) {
         return '<button type="button" class="detailbtn" data-game-action="' + i +
           '" data-focus-key="action-' + esc(a.id) + '-' + i + '"' +
-          (roomBusy || (a.id === 'roll' && !canRoll) ? ' disabled' : '') +
+          (roomBusy || rollLocked69 || (a.id === 'roll' && !canRoll) ||
+            (mustCapture106 && a.id === 'move' &&
+              captureTokens106.indexOf(a.body && a.body.token) < 0)
+            ? ' disabled' : '') +
           '>' + esc(a.label || a.id) + '</button>';
       }).join('') + '</div>';
     else if (room.status === 'playing')
@@ -9150,6 +9802,10 @@
     function doRoll() {
       if (!rollAction || !canRoll || roomBusy ||
           Date.now() < ludoRollLockUntil) return;
+      var rollingDice106 = box.querySelector('.dice3d.rolling');
+      if (rollingDice106 && rollingDice106.dataset &&
+          Number(rollingDice106.dataset.rollingUntil106) > Date.now())
+        return; // Wuerfel rollt noch - erst landen lassen
       if (!reducedMotion()) {
         var myDice = box.querySelector('[data-dice-seat="' + selAttr(room.mySeat) + '"] .dice3d');
         if (myDice) restartRolling85(myDice);
@@ -9201,6 +9857,10 @@
           d._diceDrag80 = null;
       });
     });
+    if (pendingBlitz106)
+      blitzStrike106(box, pendingBlitz106.seat,
+        pendingBlitz106.token, pendingBlitz106.pi,
+        pendingBlitz106.from);
     // Neuer echter Wurf (auch Bot): genau dieser Spieler-Wuerfel
     // rollt sichtbar und zeigt dann das Server-Ergebnis.
     if (diceHist.justRolledSeat && !reducedMotion()) {
@@ -9209,6 +9869,11 @@
       if (rolled) restartRolling85(rolled);
     }
     function moveToken(ti) {
+      if (roomBusy || Date.now() < ludoRollLockUntil) return;
+      if (mustCapture106 && captureTokens106.indexOf(ti) < 0) {
+        roomMsg('⚔️ Werfen ist Pflicht – nur die Wurf-Figur geht!');
+        return;
+      }
       var act = actions.find(function (a) {
         return a.id === 'move' && a.body && a.body.token === ti;
       });
@@ -9280,40 +9945,49 @@
           var pi = (st.players || []).findIndex(function (pl) { return pl.seat === tok.dataset.seat; });
           var ti2 = Number(tok.dataset.token), steps = [], pp;
           if (now === -1 && before >= 0) {
-            // Snapshot 86: Packen+Werfen in echter Reihenfolge -
-            // Angreifer hoppt erst an (grabAt86), packt dann mit
-            // beiden Armen, hebt das Opfer und wirft es ins Haus;
-            // der Bildschirm reisst kurz als Vollbild-Overlay
-            // (body + fixed, nicht nur das Brett). Vorher flog
-            // das Opfer los, bevor der Angreifer ueberhaupt da war.
+            // Snapshot 106: Werfen als Arschtritt in echter
+            // Reihenfolge - Angreifer hoppt erst an (grabAt86),
+            // holt mit dem Bein aus und tritt das Opfer per
+            // Arschtritt ins Haus; beim Tritt zerbricht der
+            // ganze Bildschirm, Scherben fallen herunter
+            // (Canvas-Vollbild, Reduced Motion: statischer Riss).
             var lm85 = st.last_move || (st.ludo && st.ludo.last_move);
             var board85 = tok.closest ? tok.closest('.ludo-board') : null;
             var atkSteps86 = lm85 && lm85.from != null && lm85.to != null
               ? (lm85.from === -1 ? 1 : Math.max(1, lm85.to - lm85.from)) : 0;
             var grabAt86 = atkSteps86 * 240 + 120;
+            var kickAt106 = grabAt86 + 220; // Tritt trifft
             var fp = ludoPct(ludoXY(pi, before, ti2));
             var tp2 = ludoPct(ludoXY(pi, -1, ti2));
             tok.classList.add('captured');
             if (tok.animate) {
               tok.animate([
                 { left: fp[0] + '%', top: fp[1] + '%',
-                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1)' },
-                { left: fp[0] + '%', top: (fp[1] - 4) + '%',
-                  transform: 'translate(-50%,-82%) translateZ(110px) scale(1.3) rotate(-14deg)',
-                  offset: 0.22 },
+                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1,1)' },
+                { left: fp[0] + '%', top: fp[1] + '%',
+                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1.12,.82) rotate(-8deg)',
+                  offset: 0.12 },
+                { left: (fp[0] + (tp2[0] - fp[0]) * 0.3) + '%',
+                  top: (Math.min(fp[1], tp2[1]) - 9) + '%',
+                  transform: 'translate(-50%,-82%) translateZ(140px) scale(1.35) rotate(150deg)',
+                  offset: 0.45 },
                 { left: ((fp[0] + tp2[0]) / 2) + '%',
                   top: (Math.min(fp[1], tp2[1]) - 7) + '%',
-                  transform: 'translate(-50%,-82%) translateZ(130px) scale(1.35) rotate(180deg)',
-                  offset: 0.62 },
+                  transform: 'translate(-50%,-82%) translateZ(130px) scale(1.3) rotate(270deg)',
+                  offset: 0.68 },
                 { left: tp2[0] + '%', top: tp2[1] + '%',
-                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1) rotate(360deg)' }
-              ], { duration: 1050, delay: grabAt86, easing: 'ease-in-out',
+                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1.1,.85) rotate(360deg)',
+                  offset: 0.92 },
+                { left: tp2[0] + '%', top: tp2[1] + '%',
+                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1,1) rotate(360deg)' }
+              ], { duration: 1050, delay: kickAt106,
+                easing: 'cubic-bezier(.25,.7,.35,1)',
                 fill: 'backwards' });
             } else {
               tok.style.left = fp[0] + '%'; tok.style.top = fp[1] + '%';
               ludoAnimTimers85.push(setTimeout(function () {
                 tok.style.left = tp2[0] + '%'; tok.style.top = tp2[1] + '%';
-              }, grabAt86 + 350));
+              }, kickAt106 + 350));
             }
             ludoAnimTimers85.push(setTimeout(function () {
               if (lm85 && lm85.seat != null && lm85.token != null) {
@@ -9321,35 +9995,36 @@
                   selAttr(lm85.seat) + '"][data-token="' + lm85.token + '"]');
                 if (atk85) {
                   atk85.classList.add('grabbing85');
+                  atk85.classList.add('kicking106');
                   ludoAnimTimers85.push(setTimeout(function () {
                     atk85.classList.remove('grabbing85');
-                  }, 950));
+                    atk85.classList.remove('kicking106');
+                  }, 780));
                 }
               }
-              if (pawn) pawn.classList.add('tumble');
             }, grabAt86));
             ludoAnimTimers85.push(setTimeout(function () {
+              if (pawn) pawn.classList.add('tumble');
               if (board85) {
                 board85.classList.add('crack-shake85');
                 ludoAnimTimers85.push(setTimeout(function () {
                   board85.classList.remove('crack-shake85');
                 }, 500));
               }
-              if (!document.querySelector('.screen-crack86')) {
-                var crack86 = document.createElement('span');
-                crack86.className = 'screen-crack86';
-                crack86.setAttribute('aria-hidden', 'true');
-                crack86.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 50 L50 2 M50 50 L88 10 M50 50 L99 46 M50 50 L84 90 M50 50 L47 99 M50 50 L12 86 M50 50 L1 44 M50 50 L16 10 M37 29 L63 27 L72 44 L59 63 L39 65 L29 45 Z M50 50 L66 33 M50 50 L34 69 M63 27 L78 18 M72 44 L88 40 M39 65 L28 78"/></svg>';
-                document.body.appendChild(crack86);
-                ludoAnimTimers85.push(setTimeout(function () {
-                  crack86.remove();
-                }, 780));
+              // Ganzer Bildschirm zerbrechen, Scherben fallen
+              // vom Einschlagpunkt (Opfer-Position) herunter.
+              var hitX106 = null, hitY106 = null;
+              if (tok.getBoundingClientRect) {
+                var hitRect106 = tok.getBoundingClientRect();
+                hitX106 = hitRect106.left + hitRect106.width / 2;
+                hitY106 = hitRect106.top + hitRect106.height / 2;
               }
-            }, grabAt86 + 420));
+              screenShatter106(hitX106, hitY106);
+            }, kickAt106));
             ludoAnimTimers85.push(setTimeout(function () {
               tok.classList.remove('captured');
               if (pawn) pawn.classList.remove('tumble');
-            }, grabAt86 + 1100));
+            }, kickAt106 + 1150));
           } else {
             if (before === -1) { steps = [0]; tok.classList.add('entering'); }
             else for (pp = before + 1; pp <= now; pp++) steps.push(pp);
@@ -11325,7 +12000,51 @@
       (tableViewMode('quiz') === '3d' || tableViewMode('quiz') === '2d') &&
       (tableViewMode('kniffel') === '3d' ||
         tableViewMode('kniffel') === '2d');
-    var ok = catalogOk && games.length === 8 &&
+    // Snapshot 106: Werfen-Pflicht-Erkennung (Safe fangfrei),
+    // Auto-Pick nie Wurf, Deadline/Auto/Blitz tolerant lesen.
+    var ludoSt106 = { players: [{ seat: 'a' }, { seat: 'b' }],
+      tokens: { a: [2, -1, 38, 10], b: [35, 5, -1, -1] },
+      dice: 3, phase: 'move', turn_seat: 'a' };
+    // a Fig1: 2+3=5 absolut 5 = Safe, b Fig2 absolut (10+5)=15
+    // kein Treffer; a Fig4: 10+3=13, b Fig1 absolut 45%40=5 nein.
+    var ludoSt106b = { players: [{ seat: 'a' }, { seat: 'b' }],
+      tokens: { a: [2, 0, -1, -1], b: [32, -1, -1, -1] },
+      dice: 3, phase: 'move', turn_seat: 'a' };
+    // a Fig1: 2+3=5 Safe (fangfrei), a Fig2: 0+3=3,
+    // b Fig1 absolut (10+32)%40=2 - kein Wurf.
+    var ludoSt106c = { players: [{ seat: 'a' }, { seat: 'b' }],
+      tokens: { a: [0, 20, -1, -1], b: [33, -1, -1, -1] },
+      dice: 3, phase: 'move', turn_seat: 'a' };
+    // a Fig1: 0+3=3, b Fig1 absolut (10+33)%40=3 = Wurf!
+    // a Fig2: 20+3=23 kein Wurf.
+    var acts106 = [{ id: 'move', body: { token: 0 } },
+      { id: 'move', body: { token: 1 } }];
+    var cap106 = ludoCaptureMoves106({}, ludoSt106c, acts106, 'a');
+    var all106 = ludoMoveList106({}, ludoSt106c, acts106, 'a');
+    var pick106 = ludoAutoPick106(all106);
+    var dl106 = ludoDeadline106({ turn_seconds_left: 7,
+      turn_time_limit_seconds: 10 }, 1000000);
+    var dl106b = ludoDeadline106({}, 1000000);
+    var auto106 = ludoAutoInfo106({ move_count: 9,
+      last_move: { seat: 'a', token: 0, from: 0, to: -1,
+        blitz: true, timeout: true } });
+    var auto106b = ludoAutoInfo106({ last_move: { seat: 'a',
+      token: 1, from: 2, to: 5 } });
+    var ludoOk106 = LUDO_TURN_SECONDS106 === 10 &&
+      cap106.length === 1 && cap106[0].token === 0 &&
+      cap106[0].captures.length === 1 &&
+      cap106[0].captures[0].seat === 'b' &&
+      ludoCaptureMoves106({}, ludoSt106b, acts106, 'a').length === 0 &&
+      pick106 && pick106.token === 1 && !pick106.captures.length &&
+      dl106.server && dl106.limit === 10 &&
+      dl106.endsAt === 1007000 && !dl106b.server &&
+      dl106b.limit === 10 &&
+      auto106 && auto106.kind === 'blitz' && auto106.token === 0 &&
+      auto106b === null &&
+      dice3d(4, false, false, 0).includes('data-end-x106') &&
+      RULES.ludo.includes('Werfen ist Pflicht') &&
+      RULES.ludo.includes('10 Sekunden');
+    var ok = catalogOk && games.length === 8 && ludoOk106 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -11339,7 +12058,8 @@
       dominoOk && memOk && quizOk;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
-      trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86, c4Ok: c4Ok,
+      trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86,
+      ludoOk106: ludoOk106, turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
       mauOk: mauOk, mauCards: mauDeck.length,
@@ -11359,7 +12079,8 @@
     out.textContent = r.ok
       ? '✅ Selbsttest auf diesem Gerät: 8 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory + Quiz), ' +
         'alle im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder, ' +
-        '3D/2D von oben, eigene farbige Würfel, 3D-Figuren), ' +
+        '3D/2D von oben, eigene farbige Würfel, 3D-Figuren, ' +
+        '10-s-Countdown, Werfen-Pflicht, Auto-Systemzug/Blitz), ' +
         'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
         'Tic-Tac-Toe-Brett ok (3 × 3, X/O, Gewinn-Linien, Unentschieden), ' +
         'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus, 2D/3D von oben), ' +
@@ -11441,6 +12162,17 @@
     colorNames: LUDO_COLOR_NAMES, ludoBoard: ludoBoard, stateLines: stateLines,
     actionBody: actionBody, renderGameState: renderGameState,
     diceObserve: ludoDiceObserve,
+    moveList106: ludoMoveList106,
+    captureMoves106: ludoCaptureMoves106,
+    autoPick106: ludoAutoPick106, deadline106: ludoDeadline106,
+    autoInfo106: ludoAutoInfo106,
+    turnSeconds106: LUDO_TURN_SECONDS106,
+    clock106: function () { return { key: ludoClock106.key,
+      endsAt: ludoClock106.endsAt, limit: ludoClock106.limit,
+      autoText: ludoClock106.autoText,
+      serverTimer: ludoClock106.serverTimer }; },
+    shatter106: screenShatter106, blitz106: blitzStrike106,
+    clockSet106: function (endsAt) { ludoClock106.endsAt = endsAt; },
     diceHistory: function () { return ludoDiceHist; },
     ludoView: function () { return ludoViewMode; },
     boardViewMode: function () { return boardViewMode; },
