@@ -706,3 +706,39 @@ button.flvc-ava img{border-radius:50%}
  .flvc-match-ava,.flvc-head-ava{width:42px;height:42px}
  .flvc-match-ava .flvc-ava,.flvc-chat-head .flvc-ava{width:42px;height:42px}
 }
+
+/* 118/7241-7250: Screenshot-Wunsch, eigenes Flivanto-Design.
+   Kopf: Bild+Name, Video/Telefon als eigene SVG-Symbole;
+   dunkles Muster (Punkte+Ringe+Diagonalen, keine fremden
+   Assets); Datum-Pille Mitte; runde Leiste Smiley/Text-
+   Hinweis/Anhang/Kamera + gruener runder Mikro-Knopf. */
+.flvc-head-svg{width:25px;height:25px;display:block;pointer-events:none}
+.flvc-head-act{color:#d9d9f2}
+.flvc-head-ava-btn{border:0;background:transparent;padding:0;cursor:pointer;
+ min-width:48px;min-height:48px;border-radius:50%}
+.flvc-head-ava-btn:active{opacity:.75}
+.flvc-chat-head{padding-top:calc(6px + env(safe-area-inset-top))}
+.flvc-chat-title:focus-visible,.flvc-voice-note:focus-visible,
+.flvc-head-ava-btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.flvc-room-name{display:flex;align-items:center;gap:6px;white-space:normal}
+.flvc-room-name-txt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-room-name .flvc-badge{flex:0 0 auto;margin-left:0}
+.flvc-messages{background:
+ radial-gradient(circle at 1.2px 1.2px,rgba(167,167,201,.20) 1.2px,transparent 2px),
+ radial-gradient(circle at 50% 50%,transparent 9px,rgba(139,61,255,.10) 10px,transparent 11px),
+ repeating-linear-gradient(45deg,rgba(34,200,255,.035) 0 2px,transparent 2px 26px),
+ repeating-linear-gradient(-45deg,rgba(255,46,136,.028) 0 2px,transparent 2px 34px),
+ radial-gradient(420px 240px at 85% 0,rgba(139,61,255,.13),transparent 60%),
+ radial-gradient(420px 240px at 0 100%,rgba(255,46,136,.09),transparent 60%),
+ linear-gradient(180deg,#0b0b24,#07071a);
+ background-size:26px 26px,72px 72px,auto,auto,auto,auto,auto}
+.flvc-day{margin-left:auto;margin-right:auto;pointer-events:none}
+.flvc-voice-row{align-items:flex-end}
+.flvc-msg-pill{padding:3px 4px 3px 4px;min-height:56px;border-radius:999px}
+.flvc-msg-pill .flvc-voice-note{color:var(--mut);font-size:16px;padding:6px 2px}
+.flvc-pill-act{color:#c9c9e8}
+.flvc-btn.flvc-mic{width:56px;height:56px;min-width:56px;margin-bottom:0}
+@media (max-width:380px){
+ .flvc-btn.flvc-mic{width:54px;height:54px;min-width:54px}
+ .flvc-msg-pill .flvc-voice-note{font-size:15px}
+}

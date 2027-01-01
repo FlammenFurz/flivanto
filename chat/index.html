@@ -4,11 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=113" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=113"><link rel="manifest" href="/manifest.webmanifest?v=113">
-<link rel="stylesheet" href="chat.css?v=113">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=114" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=114"><link rel="manifest" href="/manifest.webmanifest?v=114">
+<link rel="stylesheet" href="chat.css?v=114">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 118 / KI5 (7241-7250): Chat wie WhatsApp
+  Screenshot-Wunsch eigenes Design: eine Liste Chats+Gruppen
+  (+Einzel/Matches) stabile Sortierung, oben Bild+Name vom
+  User (Profil/Gruppeninfo antippen, Tastatur), Video+Telefon
+  eigene SVG-Symbole, dunkles eigenes Muster, Datum-Pille
+  Mitte, unten runde Nachrichten-Leiste (Smiley/Anhang/Kamera
+  ehrlich erklaert, Text abgelehnt Voice-only) + gruener
+  Mikro-Knopf, Auto-Live ohne Flackern/Scroll/Aufnahme-
+  Abbruch, Freunde einladen X bleibt weg, ?v=114.
   Flivanto Snapshot 117 / KI5 (7141-7150): Chat wie WhatsApp
   (eigenes Design): Liste Chats+Gruppen (+Matches) neueste
   oben Avatar/Name/Vorschau/Zeit/Ungelesen; geoeffnet oben
@@ -233,10 +242,10 @@
       </div>
       <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="group-video"
               aria-disabled="true" aria-label="Videoanruf (in Gruppen noch nicht verfügbar)"
-              title="Videoanruf in Gruppen noch nicht verfügbar">📹</button>
+              title="Videoanruf in Gruppen noch nicht verfügbar"><svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.2 21.5 6.8v10.4l-6-3.4"/></svg></button>
       <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="group-call"
               aria-disabled="true" aria-label="Anruf (in Gruppen noch nicht verfügbar)"
-              title="Anruf in Gruppen noch nicht verfügbar">📞</button>
+              title="Anruf in Gruppen noch nicht verfügbar"><svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.8h3.4l1.7 4.6-2.2 1.7a12.6 12.6 0 0 0 5.9 5.9l1.7-2.2 4.7 1.7v3.4a2 2 0 0 1-2.2 2A17.6 17.6 0 0 1 3 6a2 2 0 0 1 2-2.2Z"/></svg></button>
       <button type="button" id="flvc-room-menu-open" class="flvc-icon flvc-head-act" aria-haspopup="dialog"
               aria-controls="flvc-action-sheet" aria-label="Raum-Menü öffnen">⋯</button>
     </header>
@@ -253,7 +262,8 @@
     <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
-          <span class="flvc-voice-note" id="flvc-room-voice-note">🎙️ Nur Sprachnachricht – kein Text.</span>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="emoji" aria-disabled="true" aria-label="Emoji (im Chat nicht verfügbar)" title="Emoji gibt es im Chat nicht – nur Sprachnachricht">🙂</button>
+          <span class="flvc-voice-note" id="flvc-room-voice-note" tabindex="0" role="button" aria-label="Nachricht: Text geht hier nicht, nur Sprachnachricht über den grünen Mikro-Knopf" title="Text geht hier nicht – nur Sprachnachricht">🎙️ Sprachnachricht</span>
           <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="attach"
                   aria-disabled="true" aria-label="Anhang (im Chat nicht verfügbar)"
                   title="Anhänge gibt es im Chat nicht">📎</button>
@@ -358,15 +368,15 @@
   <section id="flvc-match-view" class="flvc-view flvc-chatview" aria-label="Match-Chat" hidden>
     <header class="flvc-chat-head">
       <button type="button" id="flvc-match-back" class="flvc-icon flvc-head-back" aria-label="Zurück zur Match-Liste">‹</button>
-      <span id="flvc-match-ava" class="flvc-match-ava"></span>
+      <button type="button" id="flvc-match-ava" class="flvc-match-ava flvc-head-ava-btn" aria-label="Profil anzeigen" title="Profil anzeigen"></button>
       <div class="flvc-chat-title">
         <h2 id="flvc-match-name">Match</h2>
         <p id="flvc-match-meta">Ihr habt ein Match 💘</p>
       </div>
       <button type="button" id="flvc-match-video" class="flvc-icon flvc-head-act" aria-pressed="false"
-              aria-label="Videoanruf starten" title="Videoanruf starten">📹</button>
+              aria-label="Videoanruf starten" title="Videoanruf starten"><svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.2 21.5 6.8v10.4l-6-3.4"/></svg></button>
       <button type="button" id="flvc-match-call" class="flvc-icon flvc-head-act" aria-pressed="false"
-              aria-label="Anruf starten" title="Anruf starten">📞</button>
+              aria-label="Anruf starten" title="Anruf starten"><svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.8h3.4l1.7 4.6-2.2 1.7a12.6 12.6 0 0 0 5.9 5.9l1.7-2.2 4.7 1.7v3.4a2 2 0 0 1-2.2 2A17.6 17.6 0 0 1 3 6a2 2 0 0 1 2-2.2Z"/></svg></button>
       <button type="button" id="flvc-match-menu-open" class="flvc-icon flvc-head-act" aria-haspopup="dialog"
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
@@ -385,7 +395,8 @@
     <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
-          <span class="flvc-voice-note">🎙️ Im Dating geht nur Sprachnachricht – kein Text.</span>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="emoji" aria-disabled="true" aria-label="Emoji (im Chat nicht verfügbar)" title="Emoji gibt es im Chat nicht – nur Sprachnachricht">🙂</button>
+          <span class="flvc-voice-note" tabindex="0" role="button" aria-label="Nachricht: Text geht hier nicht, nur Sprachnachricht über den grünen Mikro-Knopf" title="Text geht hier nicht – nur Sprachnachricht">🎙️ Sprachnachricht</span>
           <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="attach"
                   aria-disabled="true" aria-label="Anhang (im Chat nicht verfügbar)"
                   title="Anhänge gibt es im Chat nicht">📎</button>
@@ -412,17 +423,17 @@
   <section id="flvc-friend-view" class="flvc-view flvc-chatview" aria-label="Freunde-Chat" hidden>
     <header class="flvc-chat-head">
       <button type="button" id="flvc-friend-back" class="flvc-icon flvc-head-back" aria-label="Zurück zu Freunde">‹</button>
-      <span id="flvc-friend-ava" class="flvc-match-ava"></span>
+      <button type="button" id="flvc-friend-ava" class="flvc-match-ava flvc-head-ava-btn" aria-label="Profil anzeigen" title="Profil anzeigen"></button>
       <div class="flvc-chat-title">
         <h2 id="flvc-friend-name">Freund</h2>
         <p id="flvc-friend-meta">Ihr seid Freunde 🤝</p>
       </div>
       <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="friend-video"
               aria-disabled="true" aria-label="Videoanruf (mit Freunden noch nicht verfügbar)"
-              title="Videoanruf mit Freunden noch nicht verfügbar">📹</button>
+              title="Videoanruf mit Freunden noch nicht verfügbar"><svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.2 21.5 6.8v10.4l-6-3.4"/></svg></button>
       <button type="button" class="flvc-icon flvc-head-act flvc-unavail" data-unavail="friend-call"
               aria-disabled="true" aria-label="Anruf (mit Freunden noch nicht verfügbar)"
-              title="Anruf mit Freunden noch nicht verfügbar">📞</button>
+              title="Anruf mit Freunden noch nicht verfügbar"><svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.8h3.4l1.7 4.6-2.2 1.7a12.6 12.6 0 0 0 5.9 5.9l1.7-2.2 4.7 1.7v3.4a2 2 0 0 1-2.2 2A17.6 17.6 0 0 1 3 6a2 2 0 0 1 2-2.2Z"/></svg></button>
       <button type="button" id="flvc-friend-menu-open" class="flvc-icon flvc-head-act" aria-haspopup="dialog"
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
@@ -434,7 +445,8 @@
     <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
-          <span class="flvc-voice-note">🎙️ Mit Freunden geht nur Sprachnachricht – kein Text, kein Emoji, kein Bild.</span>
+          <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="emoji" aria-disabled="true" aria-label="Emoji (im Chat nicht verfügbar)" title="Emoji gibt es im Chat nicht – nur Sprachnachricht">🙂</button>
+          <span class="flvc-voice-note" tabindex="0" role="button" aria-label="Nachricht: Text geht hier nicht, nur Sprachnachricht über den grünen Mikro-Knopf" title="Text geht hier nicht – nur Sprachnachricht">🎙️ Sprachnachricht</span>
           <button type="button" class="flvc-pill-act flvc-unavail" data-unavail="attach"
                   aria-disabled="true" aria-label="Anhang (im Chat nicht verfügbar)"
                   title="Anhänge gibt es im Chat nicht">📎</button>
@@ -728,6 +740,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=113" defer></script>
+<script src="chat.js?v=114" defer></script>
 </body>
 </html>

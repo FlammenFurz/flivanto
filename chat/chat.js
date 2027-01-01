@@ -2320,7 +2320,19 @@
       usernameLabel(user && user.username).toLowerCase()
         .indexOf(q) !== -1;
   }
-  function waTs(v) { var d = parseDate(v); return d ? d.getTime() : 0; }
+  /* 118/7241: Zukunfts-Zeit (Uhr/Server) klemmt auf jetzt,
+     sonst klebt ein Chat fuer immer oben; Gleichstand stabil
+     per Name+ID, damit Auto-Live Zeilen nie vertauscht. */
+  function waTs(v) { var d = parseDate(v);
+    return d ? Math.min(d.getTime(), Date.now()) : 0; }
+  function waEntryKey(e) {
+    return e.kind === 'group'
+      ? 'g:' + String(e.room && e.room.id) + ':' +
+        cleanDisplayText(e.room && e.room.name, 80).toLowerCase()
+      : e.kind === 'single'
+      ? 's:' + String(e.thread && e.thread.user && e.thread.user.id)
+      : 'm:' + String(e.conv && e.conv.match_id);
+  }
   function waEntries(filter) {
     var out = [];
     if (filter === 'all' || filter === 'groups' ||
@@ -2362,7 +2374,9 @@
     function rank(e) { return e.invite ? 0 : e.discover ? 2 : 1; }
     out.sort(function (a, b) {
       return rank(a) - rank(b) || b.ts - a.ts ||
-        (b.unread - a.unread);
+        (b.unread - a.unread) ||
+        (waEntryKey(a) < waEntryKey(b) ? -1
+          : waEntryKey(a) > waEntryKey(b) ? 1 : 0);
     });
     return out;
   }
@@ -2501,7 +2515,9 @@
       card.appendChild(ava);
 
       var main = el('div', 'flvc-room-main');
-      var title = el('h2', 'flvc-room-name', cleanDisplayText(room.name, 80) || 'Chatraum');
+      var title = el('h2', 'flvc-room-name');
+      title.appendChild(el('span', 'flvc-room-name-txt',
+        cleanDisplayText(room.name, 80) || 'Chatraum')); /* 118/7241 */
       if (room.is_creator) title.appendChild(el('span', 'flvc-badge own', 'Dein Raum'));
       if (room.is_private) title.appendChild(el('span', 'flvc-badge', '🔒 Privat'));
       var maxMembers = count(room.max_members);
@@ -4623,8 +4639,15 @@
     els.roomName.parentElement.setAttribute('role', 'button');
     els.roomName.parentElement.setAttribute('aria-label',
       'Gruppeninfo und Mitglieder anzeigen');
+    els.roomName.parentElement.tabIndex = 0; /* 118/7242 Tastatur */
     els.roomName.parentElement.addEventListener('click', function () {
       if (els.membersOpen) els.membersOpen.click(); /* 114/6845 */
+    });
+    els.roomName.parentElement.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        if (els.membersOpen) els.membersOpen.click();
+      }
     });
   }
   els.membersOpen.addEventListener('click', function () {
@@ -5856,7 +5879,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-113', /* 117/7150 */
+        app_version: '2027.01.01-114', /* 117/7150 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -9668,11 +9691,16 @@
      Backend: echtes Angebot an POST .../offer
      {match_id,sdp,type}, Antwort-SDP wird angewendet, ICE
      per POST .../ice, Auflegen per POST .../hangup. */
+  /* 118/7243: eigene SVG-Symbole wie Screenshot (Video/
+     Telefon), Auflegen bleibt klar als 📴 erkennbar. */
+  var HEAD_VIDEO_SVG = '<svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.2 21.5 6.8v10.4l-6-3.4"/></svg>';
+  var HEAD_CALL_SVG = '<svg class="flvc-head-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.8h3.4l1.7 4.6-2.2 1.7a12.6 12.6 0 0 0 5.9 5.9l1.7-2.2 4.7 1.7v3.4a2 2 0 0 1-2.2 2A17.6 17.6 0 0 1 3 6a2 2 0 0 1 2-2.2Z"/></svg>';
   function syncMatchCallBtn() {
     var on = !!state.matchCall;
     var videoOn = !!(on && state.matchCall.video);
     if (els.matchCall) {
-      els.matchCall.textContent = on ? '📴' : '📞';
+      if (on) els.matchCall.textContent = '📴';
+      else els.matchCall.innerHTML = HEAD_CALL_SVG; /* 118/7243 */
       els.matchCall.setAttribute('aria-pressed', on ? 'true' : 'false');
       els.matchCall.setAttribute('aria-label',
         on ? 'Anruf beenden' : 'Anruf starten');
@@ -9682,7 +9710,8 @@
     /* 115/6943: Video-Knopf echt (WebRTC-Video ueber dieselbe
        Signalisierung), im Ton-Anruf ehrlich gesperrt. */
     if (els.matchVideo) {
-      els.matchVideo.textContent = videoOn ? '📴' : '📹';
+      if (videoOn) els.matchVideo.textContent = '📴';
+      else els.matchVideo.innerHTML = HEAD_VIDEO_SVG; /* 118/7243 */
       els.matchVideo.setAttribute('aria-pressed',
         videoOn ? 'true' : 'false');
       els.matchVideo.setAttribute('aria-label', videoOn
@@ -11233,7 +11262,7 @@
           ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden – beim Aufnehmen trittst du dem Raum bei.'
           : state.room && !isTrue(state.room.joined)
           ? 'Moderations-Ansicht – nur Teilnehmer können Sprachnachrichten senden.'
-          : '🎙️ Nur Sprachnachricht – kein Text.';
+          : '🎙️ Sprachnachricht'; /* 118/7246 kurz wie Screenshot */
     }
   }
   function stopVoiceStream() {
@@ -11819,7 +11848,9 @@
   document.querySelectorAll('.flvc-unavail').forEach(function (b) {
     b.addEventListener('click', function () {
       var k = b.getAttribute('data-unavail');
-      toast(k === 'attach'
+      toast(k === 'emoji'
+        ? 'Emoji gibt es im Chat nicht – hier geht nur Sprachnachricht. Text und Emoji gibt es nur in Live und Spielen.'
+        : k === 'attach'
         ? 'Anhänge gibt es im Chat nicht – hier geht nur Sprachnachricht.'
         : k === 'camera'
         ? 'Kamera gibt es im Chat nicht – hier geht nur Sprachnachricht.'
@@ -11832,12 +11863,51 @@
      Voice-only ehrlich (kein verstecktes Textfeld, Text nur
      Live/Spiele) und zeigt auf den gruenen Mikro-Knopf. */
   document.querySelectorAll('.flvc-msg-pill').forEach(function (pill) {
-    pill.addEventListener('click', function (ev) {
-      if (ev.target && ev.target.closest &&
-          ev.target.closest('button')) return;
+    function voiceOnlyToast() {
       toast('🎙️ Hier geht nur Sprachnachricht – tippe auf den ' +
         'grünen Mikro-Knopf rechts. Text gibt es nur in Live ' +
         'und Spielen.');
+    }
+    pill.addEventListener('click', function (ev) {
+      if (ev.target && ev.target.closest &&
+          ev.target.closest('button')) return;
+      voiceOnlyToast();
+    });
+    /* 118/7247: Leiste auch per Tastatur ehrlich ablehnbar. */
+    var note = pill.querySelector('.flvc-voice-note');
+    if (note) note.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault(); voiceOnlyToast();
+      }
+    });
+  });
+  /* 118/7242: Oben Bild+Name vom User antippen = Profil
+     (Match/Freund), wie WhatsApp-Kopf; Gruppe = Gruppeninfo. */
+  if (els.matchAva) els.matchAva.addEventListener('click', function () {
+    if (state.match && state.match.user) openPersonProfile(state.match.user);
+  });
+  if (els.friendAva) els.friendAva.addEventListener('click', function () {
+    if (state.friend && state.friend.user) openPersonProfile(state.friend.user);
+  });
+  [['flvc-match-name', function () {
+      return state.match && state.match.user; }],
+   ['flvc-friend-name', function () {
+      return state.friend && state.friend.user; }]].forEach(function (pair) {
+    var nameEl = $(pair[0]);
+    if (!nameEl || !nameEl.parentElement) return;
+    var titleBox = nameEl.parentElement;
+    titleBox.style.cursor = 'pointer';
+    titleBox.tabIndex = 0;
+    titleBox.setAttribute('role', 'button');
+    titleBox.setAttribute('aria-label', 'Profil anzeigen');
+    titleBox.addEventListener('click', function () {
+      var u = pair[1](); if (u) openPersonProfile(u);
+    });
+    titleBox.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        var u = pair[1](); if (u) openPersonProfile(u);
+      }
     });
   });
   $('flvc-match-menu-open').addEventListener('click', function () {
