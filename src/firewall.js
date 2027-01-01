@@ -1,4 +1,4 @@
-// Flivanto eigene Firewall (Snapshot 98, KI7, Aufgaben 5261-5270).
+// Flivanto eigene Firewall (Snapshot 99, KI7, Aufgaben 5361-5370).
 // App-Schicht-Schutz VOR allen API-Handlern. Echte DDoS-Abwehr auf
 // Netzwerk-Ebene macht Cloudflare davor; diese Firewall stoppt
 // Scanner, Angriffsmuster, Credential-Stuffing, Floods und kaputte
@@ -31,8 +31,12 @@
 // - DB-Fehler der Firewall: Lesen/Schreiben fail-open (Handler
 //   melden DB-Fehler selbst ehrlich), klare Angriffsmuster,
 //   Scanner und CSRF-Verstoesse bleiben fail-closed blockiert.
+// - Snapshot 99: Health, Logout(-all) und Einspruch
+//   (me/moderation[/appeal|/ack]) werden NIE gebannt/rate-
+//   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
+//   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '98.1';
+export const FIREWALL_VERSION = '99.1';
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -551,6 +555,9 @@ export async function firewallGuard(request, env, opts = {}) {
   const path = normalizeApiPath(rawPath);
   const cls = classifyRoute(method, isApi ? path : '');
   const routeClass = isApi ? cls.routeClass : 'static';
+  // Snapshot 99: nie blockieren (s. Kopf) - exakte Pfade only.
+  const neverBlock = isApi && ['health', 'logout', 'logout-all',
+    'me/moderation', 'me/moderation/appeal', 'me/moderation/ack'].includes(path);
   const ip = ipOf(env, request);
   const salt = typeof env.FIREWALL_SALT === 'string' && env.FIREWALL_SALT
     ? env.FIREWALL_SALT : 'flivanto-fw-v1';
@@ -601,10 +608,10 @@ export async function firewallGuard(request, env, opts = {}) {
     checkedRequests.add(request);
     return { ok: true, request, routeClass, ipHash, userId: null, mainAdmin: false };
   }
-  if (segments.some((s) => !/^[\p{L}\p{N}._~-]+$/u.test(s))) {
+  if (!neverBlock && segments.some((s) => !/^[\p{L}\p{N}._~-]+$/u.test(s))) {
     return block(400, 'bad_path', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
-  const pathCategory = inspectText(decodedPath);
+  const pathCategory = neverBlock ? null : inspectText(decodedPath);
   if (pathCategory) {
     return block(403, pathCategory, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
@@ -615,7 +622,7 @@ export async function firewallGuard(request, env, opts = {}) {
       || params.some(([, v]) => v.length > MAX_QUERY_VALUE)) {
     return block(414, 'query_too_large', 'url_too_long', 'Anfrage zu groß.');
   }
-  for (const [k, v] of params) {
+  for (const [k, v] of neverBlock ? [] : params) {
     const c = inspectText(k) || (k.toLowerCase() === 'token' ? null : inspectText(v));
     if (c) return block(403, c, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
     if (URL_KEYS.test(k.toLowerCase()) && v) {
@@ -650,18 +657,18 @@ export async function firewallGuard(request, env, opts = {}) {
     return block(403, 'bad_ip', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
   const ua = request.headers.get('user-agent') || '';
-  if (SCANNER_UA.test(ua)) {
+  if (!neverBlock && SCANNER_UA.test(ua)) {
     return block(403, 'scanner_ua', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
   const mutation = cls.mutation;
-  if (AUTOMATION_UA.test(ua) && routeClass !== 'health' && routeClass !== 'read') {
+  if (!neverBlock && AUTOMATION_UA.test(ua) && routeClass !== 'health' && routeClass !== 'read') {
     return block(403, 'automation_ua', 'forbidden', 'Zugriff verweigert.');
   }
   // Leerer/kaputter UA allein blockt kein Lesen (Session schuetzt)
   // und keine echte App-Mutation (CSRF-Header vorhanden); ohne
   // jedes Browser-Signal ist es ein Bot.
   const uaBroken = ua.trim().length < 8 || !/[a-zA-Z]/.test(ua);
-  if (uaBroken && mutation && routeClass !== 'health'
+  if (!neverBlock && uaBroken && mutation && routeClass !== 'health'
       && request.headers.get('x-flivanto-csrf') !== '1'
       && !request.headers.has('origin') && !request.headers.has('sec-fetch-site')) {
     return block(403, 'bot_ua', 'forbidden', 'Zugriff verweigert.');
@@ -671,7 +678,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // Apple-Social-Callback kommt per form_post von Apple (eigene
   // State-/Code-Pruefung im Handler), sonst Same-Origin Pflicht.
   const appleCallback = path === 'auth/social/callback/apple' && method === 'POST';
-  if (mutation && !appleCallback) {
+  if (mutation && !appleCallback && !neverBlock) {
     if (request.headers.get('sec-fetch-site') === 'cross-site') {
       return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
@@ -754,7 +761,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // Angriffsmuster im Body: blocken. Strike nur bei Auth/Admin/
   // Upload (klare Angriffsflaeche); Chat-/Profil-Text kann ein
   // Zitat sein - Block ohne Bann, Moderation entscheidet weiter.
-  if (parsedBody) {
+  if (parsedBody && !neverBlock) {
     const category = inspectJson(parsedBody, 0, { nodes: 0 });
     if (category) {
       const severe = ['auth', 'admin', 'upload', 'unknown'].includes(routeClass)
@@ -767,7 +774,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // --- (b) Bann + Rate-Limits in D1 ---
   // Haupt-Admin-Session: nie Bann, nie Rate-Block. Login-
   // Behauptung: kein IP-Bann (nie ausgesperrt), Limit bleibt.
-  if (!mainAdmin && env.DB) {
+  if (!mainAdmin && !neverBlock && env.DB) {
     try {
       await ensureFirewallTables(env);
       if (!loginClaim) {

@@ -1,3 +1,7 @@
+// Snapshot 99 / KI8 (5371-5380): Wallet hier ohne
+// Mindestguthaben (keine Wallet-Logik in Chatraeumen),
+// Heilungs-Cooldown/Promise je DB statt global (Ensure-
+// Sturm-Fix aus 98 bleibt: gesund 1 Probe, Heilung gebatcht).
 // Snapshot 98 / KI5 (5241-5250): Chatraeume-Fehler-Ursache =
 // Ensure-Sturm (~200 D1-Calls je kaltem Isolate, +Router ~109)
 // -> pauschal 503 trotz gesunder DB. Jetzt 1 Probe-Query bei
@@ -1408,8 +1412,7 @@ export function validateImage(img) {
 // statt hunderter Einzel-Calls. Kern fehlt nach Heilung =
 // ehrlich 503 wie bisher, nie Fake-Erfolg.
 const tablesByDb = new WeakMap();
-let chatroomHealLastAt = 0;
-let chatroomHealPromise = null;
+const chatroomHealByDb = new WeakMap(); // 99: je DB, nicht global
 const CHATROOM_TABLES = ['chat_rooms', 'chat_room_members',
   'chat_room_bans', 'chat_room_messages', 'chat_room_reports',
   'chat_room_invites', 'chat_room_join_requests',
@@ -1530,15 +1533,18 @@ async function ensureChatRoomTablesOnce(env) {
   // Kern ok, nur Indizes/Wunsch-Spalten fehlen (z. B. Index wegen
   // Alt-Duplikaten unmoeglich): Heilung hoechstens alle 10 Min.
   // je Isolate versuchen statt bei jedem Request zu stuermen.
+  const heal = chatroomHealByDb.get(env.DB) || {};
   if (!state.coreMissing.length &&
-      Date.now() - chatroomHealLastAt < 10 * 60 * 1000) return;
-  if (chatroomHealPromise) return chatroomHealPromise;
-  chatroomHealPromise = healChatRoomTables(env, state)
-    .finally(() => { chatroomHealPromise = null; });
-  return chatroomHealPromise;
+      Date.now() - (heal.lastAt || 0) < 10 * 60 * 1000) return;
+  if (heal.promise) return heal.promise;
+  heal.promise = healChatRoomTables(env, state)
+    .finally(() => { heal.promise = null; });
+  chatroomHealByDb.set(env.DB, heal);
+  return heal.promise;
 }
 async function healChatRoomTables(env, state) {
-  chatroomHealLastAt = Date.now();
+  const heal = chatroomHealByDb.get(env.DB) || {};
+  heal.lastAt = Date.now(); chatroomHealByDb.set(env.DB, heal);
   // Tabellen/Indizes anlegen (idempotent), ein Batch.
   await runDdlBatch(env, CHATROOM_DDL);
   // Nur wirklich fehlende Spalten nachziehen (aus der Probe),

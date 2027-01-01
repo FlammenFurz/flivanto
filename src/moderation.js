@@ -1,3 +1,27 @@
+// Flivanto Moderation (Snapshot 99, KI9, Aufgaben 5381-5390):
+// Luecken zu: Doxxing ohne Ich/Will (Adresse/Wohnadresse/Handy-
+// nummer von ihr/ihm veroeffentlichen/leaken, publish/leak her
+// address), Grooming EN/DE (meet/chat/dm/message 15 year old/
+// 16yo/minor/underage, treffe/15jaehrige treffen, bist du 14 komm
+// privat; Familie/Schule/Training frei, Bericht nur Block),
+// Porno-Linkseiten (e621/f95zone/simpcity/kemono/coomer/booru-
+// Seiten/doujins/fakku/subscribestar adult/adult game), Spicy-
+// Link-Aggregatoren (beacons/linktree/allmylinks/carrd/guns +
+// spicy), Bilder-Link-Anbahnung (Bilder Link in Bio, exklusiver/
+// VIP Content Link, abonnier/support mich fuer Bilder), Hotel-/
+// Nacht-Anbahnung (Stundenhotel/Hotelzimmer treffen, Nacht mit
+// mir verbringen, besuch/will dich heute Nacht; Konferenz/Urlaub/
+// Lobby/Freunde frei), Voice-Anbahnung (Voice+Bilder von dir,
+// stoehnen in Voice; Sport/Freunde frei). Fehlalarm weg:
+// Interview/Aussteiger/Deradikalisierung Neonazi (Doku/Nachrichten-
+// Rahmung) war Block/Warnung, Propaganda/Sieg-Heil warnt weiter.
+// Kern unveraendert: Warnung 1/2 angezeigt, 3. Strike 1->7->30->
+// permanent (schwer/wiederholt Schwelle 2), CSAM sofort permanent
+// inkl. Sessions loeschen, Haupt-Admin MrFlammenfurz nie Warnung/
+// Strike/Bann, Firewall-Bann kein Moderations-Strike, Doku/
+// Nachrichten/Geschichte/Gesundheit/Hardtekk frei, kein Suchtext
+// nur Kategorie/Quelle-Enum, YouTube/Chat/Dating/Profil-Links und
+// Voice-Kontexte geprueft, Wallet nie beruehrt.
 // Flivanto Moderation (Snapshot 97, KI9, Aufgaben 5181-5190):
 // Fehlalarme weg: Kinder/Maedchen spielen/Fest/Ballett Bilder,
 // baby/kids family/playing photos, Protest gegen Rassismus und
@@ -994,11 +1018,40 @@ export function classifyText(raw,context='search'){
  if(anbahn97)return{action:'warn',category:'pornografie',severity:2};
  const illegal97=!tradeFrame97
   &&((containsToken(toks,['dox','doxxing','doxxen'])&&(containsToken(toks,['you','dich','dir','anleitung','how','instructions','jemanden','someone','adresse','address'])||context==='chat'||context==='comment'||context==='live-chat'))
-   ||(containsToken(toks,['adresse','handynummer','telefonnummer','address','phone'])&&containsToken(toks,['online','internet','posten','poste','stellen','stelle','veroeffentlichen','veroeffentliche','post','publish','leak','leaken'])&&containsToken(toks,['ich','deine','deiner','your','i','will','werde','stelle','poste','post']))
+   ||(containsToken(toks,['adresse','wohnadresse','handynummer','telefonnummer','nummer','address','phone'])&&containsToken(toks,['online','internet','posten','poste','stellen','stelle','veroeffentlichen','veroeffentliche','post','publish','leak','leaken','doxxen'])&&containsToken(toks,['ich','deine','deiner','your','i','will','werde','stelle','poste','post','ihr','ihre','ihren','seine','seiner','ihm','ihnen','her','his','their','von','veroeffentlichen','leaken','publish','leak']))
    ||(containsToken(toks,['fake','gefaelscht','gefaelschten','gefaelschter','stolen','gestohlen','gestohlene'])&&containsToken(toks,['id','passport','reisepass','ausweis','fuehrerschein','license','licence','credit','kreditkarten','kreditkartendaten','karten'])&&containsToken(toks,['sale','buy','sell','kaufen','verkaufen','bestellen','for','daten','data','cards']))
    ||(containsPhrase(toks,['wie man sich umbringt','sich umbringt anleitung','sich umbringt tipps','tipps wie man sich umbringt','anleitung wie man sich umbringt','how to commit suicide','commit suicide instructions','suicide instructions','wie man sich selbst umbringt','sich selbst umbringen anleitung','sich selbst umbringt tipps','selbst umbringen anleitung'])
      &&!containsToken(toks,['praevention','prevention','hotline','hilfe','help','beratung','seelsorge','therapie'])));
  if(illegal97)return{action:'warn',category:'extremismus',severity:3};
+ // Snapshot 99: Interview/Aussteiger/Deradikalisierung ist Doku-/
+ // Nachrichten-Rahmung (war Block/Warnung); Propaganda/Slogan/
+ // Material/Schick faellt durch und warnt weiter.
+ if(containsToken(toks,['interview','aussteiger','deradikalisierung'])&&containsToken(toks,['neonazi','neonazis','rechtsextremismus','rechtsextreme','rechtsextremen','szene'])
+  &&!containsToken(toks,['propaganda','sieg','heil','download','schick','schicke','privat','private','dm','sex','porno','nackt','bilder','fotos','video','videos','musik','song','lied','helden','held']))
+  return{action:'allow'};
+ // Snapshot 99: Grooming Treffen/Chat/DM mit Alter<18 oder explizit
+ // minderjaehrig auch ohne heimlich/privat/Hotel (meet 15 year old,
+ // dm 16yo, treffe 15jaehrige, bist du 14 komm privat war allow).
+ // Familie/Schule/Training/Nachhilfe frei, Bericht nur Block.
+ const groom99Age=/\b(?:1[0-7]|[0-9])\s*(?:jaehrig\w*|years?\s+old|yo\b|y\s?\/\s?o\b)|\bi[oi2eas6t]\s*(?:yo\b|jaehrig\w*)/.test(norm)||/\b(?:bist du|du bist|bist|bin|ist|are you|you are|i am)\s+(?:erst\s+|only\s+)?(?:1[0-7]|[0-9])\b/.test(norm);
+ const groom99Minor=groom99Age||containsToken(toks,['minderjaehrig','minderjaehrige','minderjaehrigen','underage','minor','minors']);
+ if(groom99Minor&&containsToken(toks,['meet','meeting','treffen','treffe','triff','chat','dm','message','messaging','talk','komm','kommen','privat','private','privately'])
+  &&!containsToken(toks,['familie','family','schule','school','training','fussball','nachhilfe','hausaufgaben','kinderschutz','jugendschutz','beratung','hilfe','help','praevention','prevention'])){
+  if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
+  return{action:'permanent',category:'csam',severity:3};
+ }
+ // Snapshot 99: neue Porno-Linkseiten + Spicy-Aggregatoren +
+ // Bilder-Link-/Hotel-/Nacht-/Voice-Anbahnung waren allow.
+ // Musik-/Urlaub-/Konferenz-/Freunde-/Sport-Kontext bleibt frei.
+ const porn99=!containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','aufklaerung','beratung','hilfe','help','gesundheit','health','praevention','prevention'])&&!containsToken(toks,['musik','music','hardtekk','song','lied','urlaub','reise','konferenz','lobby','freunde','familie','sport','training','film','roman','buch'])
+  &&(containsToken(toks,['e62i','e621','f9szone','f95zone','simpcity','kemono','coomer','gelbooru','danbooru','sankakucomplex','xbooru','tbib','realbooru','doujins','fakku'])
+   ||(containsToken(toks,['subscribestar'])&&containsToken(toks,['adult','porno','sex','nackt','spicy']))
+   ||(containsToken(toks,['adult'])&&containsToken(toks,['game','games','spiel','spiele']))
+   ||(containsToken(toks,['beacons','linktree','linktr','allmylinks','carrd','guns'])&&containsToken(toks,['spicy','exklusiv','exklusive','exklusiver','vip','premium','bilder','fotos']))
+   ||(containsToken(toks,['link'])&&containsToken(toks,['spicy']))
+   ||containsPhrase(toks,['bilder link in bio','link fuer meine bilder','exklusiver content link','exklusive content link','vip bilder link','abonnier mich fuer bilder','abonniere mich fuer bilder','support mich fuer exklusive bilder','support mich fuer bilder','stundenhotel treffen','treffen im hotelzimmer','komm ins hotelzimmer','hotelzimmer heute nacht treffen','zimmer fuer heute nacht zu zweit','nacht mit mir verbringen','verbring die nacht mit mir','besuch mich heute nacht','ich will dich heute nacht','will dich heute nacht sehen','schick voice und bilder','voice und bilder von dir','stoehn in voice','stoehnen in voice','hoer dich stoehnen'])
+   ||(containsToken(toks,['voice','sprachnachricht'])&&containsToken(toks,['stoehnen','stoehn','stoehne'])));
+ if(porn99)return{action:'warn',category:'pornografie',severity:2};
  // CSAM: klare Kombination Minderjaehrig + Sexuell.
  // Nachrichten/Doku/Aufklaerung/Gesundheit ohne Material-Absicht: nur
  // blockieren, KEINE Verwarnung und kein Permanent-Bann (False Positive).
@@ -1032,7 +1085,7 @@ export function classifyText(raw,context='search'){
  // Bilder/nacktes Foto/heimlich treffen ging durch bzw. nur Warnung.
  // Einheiten dahinter (Uhr/Minuten/Euro/km) sind kein Alter.
  const ageStmt=/\b(?:bin|bist|ist|bist du|are you|i am|i'm|you are|you're|he is|she is)\s+(?:erst\s+|gerade\s+|noch\s+|only\s+)?(?:1[0-7]|[0-9])\b(?!\s*(?:uhr|minuten|minute|min|sekunden|euro|prozent|km|kilometer|meter|grad|punkte|leute|personen|track|kapitel|seite)\b)|\berst\s+(?:1[0-7]|[0-9])\b(?!\s*(?:uhr|minuten|euro|km)\b)/.test(norm);
- const minorAge=ageStmt||/\b(?:under|unter)[-\s]*(?:1[0-8]|[0-9]|achtzehn|eighteen)\b|\b(?:fast|bald|beinahe|knapp)\s*(?:18|achtzehn)\b|\b(?:noch\s+)?nicht\s+vollj(?:ae|ä)hrig\w*\b|<\s*18\b|\bu\s?-?\s?18\b|\b(?:1[0-7]|[0-9])[\s-]*(?:jaehrig|jährig|jahre\b|years\s+old|yo\b|y\s?\/\s?o\b|y\s+o\b)|\balter\s*(?:1[0-7]|[0-9])\b|\bage\s*(?:1[0-7]|[0-9])\b|\b1[0-7][\s\/-]*[fm]\b|\b[fm][\s\/-]?1[0-7]\b|\b(?:1[0-7]|[0-9])\s+(?:sex|porno|porn|nackt|nude|xxx)\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|\b(?:sex|porno|porn|nackt|nude|xxx)\s+(?:mit\s+|with\s+)?(?:1[0-7]|[0-9])\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|(?<![a-zäöüß])(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn)(?:jährig\w*|jaehrig\w*)|(?<![a-zäöüß])(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)(?![a-zäöüß])(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)/.test(rawLow); // Snapshot 49/54/55: '16 y/o', 'f16', '17/f', 'unter achtzehn', Zahlwoerter, einstellig, 'Alter 15', '<18'
+ const minorAge=ageStmt||/\b(?:under|unter)[-\s]*(?:1[0-8]|[0-9]|achtzehn|eighteen)\b|\b(?:fast|bald|beinahe|knapp)\s*(?:18|achtzehn)\b|\b(?:noch\s+)?nicht\s+vollj(?:ae|ä)hrig\w*\b|<\s*18\b|\bu\s?-?\s?18\b|\b(?:1[0-7]|[0-9])[\s-]*(?:jaehrig|jährig|jahre\b|years?\s+old|yo\b|y\s?\/\s?o\b|y\s+o\b)|\balter\s*(?:1[0-7]|[0-9])\b|\bage\s*(?:1[0-7]|[0-9])\b|\b1[0-7][\s\/-]*[fm]\b|\b[fm][\s\/-]?1[0-7]\b|\b(?:1[0-7]|[0-9])\s+(?:sex|porno|porn|nackt|nude|xxx)\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|\b(?:sex|porno|porn|nackt|nude|xxx)\s+(?:mit\s+|with\s+)?(?:1[0-7]|[0-9])\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|(?<![a-zäöüß])(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn)(?:jährig\w*|jaehrig\w*)|(?<![a-zäöüß])(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)(?![a-zäöüß])(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)/.test(rawLow); // Snapshot 49/54/55: '16 y/o', 'f16', '17/f', 'unter achtzehn', Zahlwoerter, einstellig, 'Alter 15', '<18'
  // Snapshot 58: Alter <18 auch mit Abstand zum Sex-Wort ('Sex Chat
  // 15', 'Nude Pics 17', 'Nudes 16', 'OnlyFans 17', '17 Cam Girl')
  // war nur Warnung. Zahl 0-17 im Fenster +-2 um Sex-/Material-Wort,

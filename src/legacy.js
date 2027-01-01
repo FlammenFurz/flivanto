@@ -1,3 +1,7 @@
+// Snapshot 99 / KI8 (5371-5380): Wallet OHNE Mindest-
+// guthaben - ALLE Coins/Diamanten ausgeben/tauschen bis 0,
+// nie negativ (Guards nur Stand>=Preis bzw. Stand+Delta>=0).
+// Keine Heilung/Anhebung in loadWallet/Shop/Live/Admin mehr.
 // Snapshot 98 (KI9, 5281-5290): Legacy-youtube/saved war das alte
 // Schlupfloch (Titel/Autor ungeprueft gespeichert + roh zurueck-
 // gegeben, DELETE Fake-ok) - jetzt wie moderation.js moderiert,
@@ -111,13 +115,48 @@ function randomToken(){const a=new Uint8Array(32);crypto.getRandomValues(a);retu
 // Identitaet kommt ausschliesslich aus der Session, nie aus Client-IDs.
 const SESSION_COOKIE='__Host-flivanto_session';
 const SESSION_MAX_AGE=30*24*60*60; // 30 Tage, passend zu expires_at
-let sessionsTableReady=false;
-async function ensureSessionsTable(env){
-  if(sessionsTableReady)return;
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
-  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)').run();
-  sessionsTableReady=true;
+
+// 99 Zusatz Profil: Ensure-Sturm-Kur auch in Legacy (Profil-
+// Zahlen luden kalt nicht): gesunde DB = 1 Probe-Query statt
+// Dutzender sequenzieller CREATE/PRAGMA-Calls, Heilung gebatcht
+// (batch = 1 Call), Ready-Stand je DB-Objekt statt global.
+const legacyEnsureByDb=new WeakMap();
+function legacyEnsureState(env,key){
+  let m=legacyEnsureByDb.get(env.DB);
+  if(!m){m=new Map();legacyEnsureByDb.set(env.DB,m)}
+  return m;
 }
+async function legacyEnsureOnce(env,key,fn){
+  const m=legacyEnsureState(env,key);
+  if(m.get(key)==='ready')return;
+  if(m.get(key))return m.get(key);
+  const p=fn().then(r=>{if(r===false)m.delete(key);else m.set(key,'ready')}).catch(e=>{m.delete(key);throw e});
+  m.set(key,p);return p;
+}
+async function legacyProbe(env,tables,cols,indexes=[]){
+  const names=[...tables,...indexes];
+  let sql=`SELECT 't:'||name AS k FROM sqlite_master WHERE type IN ('table','index') AND name IN (${names.map(n=>`'${n}'`).join(',')})`;
+  for(const t of tables)sql+=` UNION ALL SELECT 'c:${t}.'||name FROM pragma_table_info('${t}')`;
+  const {results}=await env.DB.prepare(sql).all();
+  const have=new Set((results||[]).map(r=>r.k));
+  return {have,
+    tablesMissing:tables.filter(t=>!have.has('t:'+t)),
+    indexMissing:indexes.filter(t=>!have.has('t:'+t)),
+    colsMissing:cols.filter(([t,c])=>have.has('t:'+t)&&!have.has(`c:${t}.${c}`))};
+}
+async function legacyBatch(env,sqls){
+  if(!sqls.length)return;
+  if(env.DB.batch){try{await env.DB.batch(sqls.map(q=>env.DB.prepare(q)));return}
+    catch(e){console.error('legacy ddl batch',e&&e.message)}}
+  for(const q of sqls)await env.DB.prepare(q).run();
+}
+async function ensureSessionsTable(env){return legacyEnsureOnce(env,'sessions',async()=>{
+  const st=await legacyProbe(env,['sessions'],[],['idx_sessions_user_id']);
+  if(!st.tablesMissing.length&&!st.indexMissing.length)return;
+  await legacyBatch(env,[
+    'CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+    'CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)']);
+})}
 function sessionCookieName(url){return url.protocol==='https:'?SESSION_COOKIE:'flivanto_session'}
 function cookieValue(request,name){const raw=request.headers.get('cookie')||'';for(const part of raw.split(';')){const i=part.indexOf('=');if(i>0&&part.slice(0,i).trim()===name)return part.slice(i+1).trim()}return null}
 function isLocalhostUrl(url){return url.hostname==='localhost'||url.hostname==='127.0.0.1'||url.hostname==='[::1]'}
@@ -310,10 +349,8 @@ function emailLinkOrigin(env,url){return canonicalAppOrigin(env)||url.origin}
 // nur E-Mail-verifizierte ab 18; Dating nur mit Opt-in; Standort nur grob
 // (0,05-Grad-Raster, ca. 5 km), exakte Koordinaten werden nie ausgegeben;
 // Blockieren/Melden/Rate-Limits serverseitig; Shop bleibt deaktiviert.
-let datingTablesReady=false;
 let datingProfileColumns=new Set();
-async function ensureDatingTables(env){
-  if(datingTablesReady)return;
+async function ensureDatingTables(env){return legacyEnsureOnce(env,'dating',async()=>{
   const creates=[
     'CREATE TABLE IF NOT EXISTS profiles (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,looking_for TEXT,interests TEXT,is_visible INTEGER NOT NULL DEFAULT 0)',
     'CREATE TABLE IF NOT EXISTS swipes (from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,liked INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY (from_user_id,to_user_id))',
@@ -324,22 +361,12 @@ async function ensureDatingTables(env){
     'CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id,action,window_start))',
     `CREATE TABLE IF NOT EXISTS dating_preferences (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,looking_for_gender TEXT NOT NULL DEFAULT 'all',age_min INTEGER NOT NULL DEFAULT 18,age_max INTEGER NOT NULL DEFAULT 120,max_distance_km INTEGER NOT NULL DEFAULT 50,goal TEXT,interests TEXT,smoking TEXT,alcohol TEXT,children TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`
   ];
-  for(const sql of creates)await env.DB.prepare(sql).run();
   const wanted={
     profiles:[['gender','TEXT'],['dating_visible','INTEGER NOT NULL DEFAULT 0'],['dating_suspended','INTEGER NOT NULL DEFAULT 0'],['account_visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(account_visibility IN ('public','followers','private'))"],['show_city','INTEGER NOT NULL DEFAULT 0 CHECK(show_city IN (0,1))'],['show_distance','INTEGER NOT NULL DEFAULT 0 CHECK(show_distance IN (0,1))'],['coarse_lat','REAL'],['coarse_lon','REAL'],['last_active_at','TEXT'],['location_updated_at','TEXT'],['dating_profile_created_at','TEXT'],['dating_bio','TEXT'],['dating_photos','TEXT']],
     swipes:[['super_like','INTEGER NOT NULL DEFAULT 0'],['updated_at','TEXT']],
     matches:[['unmatched_at','TEXT'],['unmatched_by','INTEGER']],
     messages:[['client_msg_id','TEXT'],['bubble_design','TEXT']]
   };
-  for(const [table,cols] of Object.entries(wanted)){
-    const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
-    const have=new Set((info.results||[]).map(r=>r.name));
-    if(table==='profiles')datingProfileColumns=have;
-    for(const [name,type] of cols){
-      if(!have.has(name)){await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`).run();have.add(name)}
-    }
-    if(table==='profiles')datingProfileColumns=have;
-  }
   const indexes=[
     'CREATE INDEX IF NOT EXISTS idx_profiles_dating ON profiles(dating_profile_created_at,dating_visible,dating_suspended)',
     'CREATE INDEX IF NOT EXISTS idx_swipes_to ON swipes(to_user_id,liked)',
@@ -349,9 +376,20 @@ async function ensureDatingTables(env){
     'CREATE INDEX IF NOT EXISTS idx_reports_reported_reason ON reports(reported_id,reason,status,created_at)',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client ON messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL'
   ];
-  for(const sql of indexes)await env.DB.prepare(sql).run();
-  datingTablesReady=true;
-}
+  // 99: gesund = 1 Probe, Heilung gebatcht statt ~26 Calls.
+  const tables=['profiles','swipes','matches','messages','blocks','reports','rate_limit_counters','dating_preferences'];
+  const wantCols=Object.entries(wanted).flatMap(([t,cols])=>cols.map(([c,ty])=>[t,c,ty]));
+  const idxNames=['idx_profiles_dating','idx_swipes_to','idx_messages_match','idx_reports_status','idx_reports_pair_status','idx_reports_reported_reason','idx_msg_client'];
+  let st=await legacyProbe(env,tables,wantCols,idxNames);
+  datingProfileColumns=new Set([...st.have].filter(k=>k.startsWith('c:profiles.')).map(k=>k.slice(11)));
+  if(!st.tablesMissing.length&&!st.colsMissing.length&&!st.indexMissing.length)return;
+  await legacyBatch(env,creates);
+  st=await legacyProbe(env,tables,wantCols,idxNames);
+  await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
+  await legacyBatch(env,indexes);
+  datingProfileColumns=new Set([...wantCols.filter(([t])=>t==='profiles').map(([,c])=>c),
+    ...[...st.have].filter(k=>k.startsWith('c:profiles.')).map(k=>k.slice(11))]);
+})}
 // --- Geburtstag / Alter 18-120 (Runde 11) ---
 // Stichtag ist immer das Kalenderdatum in Europe/Berlin (CET/CEST), nie UTC
 // und nie die Geraete-Zeitzone. 18 gilt ab 00:00 Berlin am 18. Geburtstag,
@@ -911,6 +949,13 @@ async function safeBody(request,cap=MAX_BODY_BYTES){
   return b;
 }
 async function rateLimit(env,userId,action,limit,windowKind){
+  // 99: Tabelle nicht voraussetzen (Shop/Profil-Edit auf frischer
+  // DB gab 500 statt ehrlich zu arbeiten); gesund = 1 Probe.
+  await legacyEnsureOnce(env,'rate_limit',async()=>{
+    const st=await legacyProbe(env,['rate_limit_counters'],[]);
+    if(st.tablesMissing.length)await legacyBatch(env,
+      ['CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id,action,window_start))']);
+  });
   const start=windowKind==='day'?new Date().toISOString().slice(0,10):new Date().toISOString().slice(0,16);
   const row=await env.DB.prepare(`INSERT INTO rate_limit_counters (user_id,action,window_start,count) VALUES (?,?,?,1)
     ON CONFLICT(user_id,action,window_start) DO UPDATE SET count=count+1 RETURNING count`).bind(userId,action,start).first();
@@ -1204,9 +1249,7 @@ function parseBubbleDesign(raw){
  const n=normalizeBubbleDesign(parsed);
  return n.ok?n.design:null;
 }
-let bubbleDesignColumnsReady=false;
-async function ensureBubbleDesignColumns(env){
- if(bubbleDesignColumnsReady)return;
+async function ensureBubbleDesignColumns(env){return legacyEnsureOnce(env,'bubble',async()=>{
  await env.DB.prepare('CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id, action, window_start))').run();
  let allPresent=true;
  for(const [table,col] of [['users','bubble_design'],['users','bubble_design_valid_from'],
@@ -1217,8 +1260,8 @@ async function ensureBubbleDesignColumns(env){
   if(!cols.includes(col))await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`).run();
  }
  // Erst cachen, wenn alle vier Spalten wirklich da sind.
- if(allPresent)bubbleDesignColumnsReady=true;
-}
+ return allPresent;
+})}
 async function bubbleDesignView(env,userId){
  const row=await env.DB.prepare('SELECT bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(userId).first();
  return {bubble_design:parseBubbleDesign(row?.bubble_design),
@@ -1378,11 +1421,9 @@ async function myActiveMatch(env,meId,matchId){
 // followers/private-Konten werden nie still oeffentlich: die Lese-Gates
 // unten (Feed/Geschenke/Dating) gelten sofort und senken nur Exposition.
 const VISIBILITY_REQUESTS_ENABLED=true;
-let visibilityColumnsReady=false;
-async function ensureVisibilityColumns(env){
-  if(visibilityColumnsReady)return;
+async function ensureVisibilityColumns(env){return legacyEnsureOnce(env,'visibility',async()=>{
   await ensureDatingTables(env);
-  for(const sql of [
+  const creates=[
     `CREATE TABLE IF NOT EXISTS videos (id INTEGER PRIMARY KEY AUTOINCREMENT,
        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT,
        description TEXT,video_url TEXT NOT NULL,thumbnail_url TEXT,
@@ -1406,19 +1447,20 @@ async function ensureVisibilityColumns(env){
        PRIMARY KEY(requester_id,target_id),CHECK(requester_id<>target_id))`,
     'CREATE INDEX IF NOT EXISTS idx_follow_requests_target ON follow_requests(target_id,status,created_at)',
     'CREATE INDEX IF NOT EXISTS idx_follows_following ON follows(following_id)',
-    'CREATE INDEX IF NOT EXISTS idx_video_likes_video ON video_likes(video_id)'])
-    await env.DB.prepare(sql).run();
-  for(const [table,col,type] of [
+    'CREATE INDEX IF NOT EXISTS idx_video_likes_video ON video_likes(video_id)'];
+  const wantCols=[
     ['profiles','account_visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(account_visibility IN ('public','followers','private'))"],
     ['videos','visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','followers','friends','private'))"],
     ['videos','moderation_status',"TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))"],
-    ['comments','moderation_status',"TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))"]]){
-    const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
-    if(!(info.results||[]).some(r=>r.name===col))
-      await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
-  }
-  visibilityColumnsReady=true;
-}
+    ['comments','moderation_status',"TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))"]];
+  const tables=['videos','follows','video_likes','comments','follow_requests','profiles'];
+  const idxNames=['idx_follow_requests_target','idx_follows_following','idx_video_likes_video'];
+  let st=await legacyProbe(env,tables,wantCols,idxNames);
+  if(!st.tablesMissing.length&&!st.colsMissing.length&&!st.indexMissing.length)return;
+  await legacyBatch(env,creates);
+  st=await legacyProbe(env,tables,wantCols,idxNames);
+  await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
+})}
 // Sichtbares Video fuer mich (7x "?" = meId, plus NO_BLOCK 2x): Creator echt/verifiziert/
 // 18-120 Berlin/nicht gesperrt, nicht pausiert, kein Block in beide
 // Richtungen, abspielbare URL, Konto-/Video-Sichtbarkeit. 'friends' =
@@ -1694,14 +1736,12 @@ async function socialFetch(url,init={}){
   // P1-5: kein haengender Provider-Fetch ohne Timeout.
   return fetch(url,{...init,signal:AbortSignal.timeout(8000)});
 }
-let socialTablesReady=false;
 async function tableColumns(env,table){
   const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
   const rows=(info&&info.results)||[];
   return rows.length?new Set(rows.map(r=>r.name)):null;
 }
-async function ensureSocialTables(env){
-  if(socialTablesReady)return;
+async function ensureSocialTables(env){return legacyEnsureOnce(env,'social',async()=>{
   const providerCheck=`CHECK(provider IN (${SOCIAL_PROVIDER_IDS.map(id=>`'${id}'`).join(',')}))`;
   const creates=[
     `CREATE TABLE IF NOT EXISTS social_identities (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL ${providerCheck},provider_user_id TEXT NOT NULL CHECK(length(provider_user_id) BETWEEN 1 AND 255),email_at_link TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_login_at TEXT,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider))`,
@@ -1723,7 +1763,7 @@ async function ensureSocialTables(env){
     'CREATE INDEX IF NOT EXISTS idx_registration_attempts_ip_created ON registration_attempts(ip_hash,created_at)',
     'CREATE INDEX IF NOT EXISTS idx_registration_attempts_email_created ON registration_attempts(email,created_at)'
   ];
-  for(const sql of creates)await env.DB.prepare(sql).run();
+  await legacyBatch(env,creates);
   // P0-3: CREATE TABLE IF NOT EXISTS ist auf Altbestand-Tabellen ein
   // No-op. Deshalb Spalten verifizieren und fail-closed abbrechen
   // (503 social_schema_invalid), statt mit fehlenden Spalten/UNIQUEs
@@ -1756,8 +1796,7 @@ async function ensureSocialTables(env){
   }catch(e){
     const err=new Error('social schema invalid: duplicate identities');err.code='social_schema_invalid';throw err;
   }
-  socialTablesReady=true;
-}
+})}
 async function cleanupSocialArtifacts(env){
   // P1-9: Abgelaufene/benutzte Zeilen mit PII (Pending) bzw. Verifier/
   // Nonce (State) und alte Rate-Limit-Zeilen nicht unbegrenzt liegen
@@ -2425,28 +2464,11 @@ async function revokeAccountArtifacts(env,targetId,includeIdentities){
 // 149 D -> 100 C -> 133,3 D bzw. 75 C -> 100 D -> 67,1 C (Produkt der
 // Kurse 0,895 < 1, keine Paket-Kombination erzeugt Guthaben).
 const COIN_EUR=0.0149,DIAMOND_EUR=0.01;
-// Guthaben-Floor Haupt-Admin (Snapshot 98): KEIN Floor je Waehrung,
-// sondern Gesamtwert-Erhalt. Hats darf das geschuetzte Guthaben komplett
-// tauschen (z. B. alles in Diamanten, Coins=0); Legacy darf einen
-// Alles-Tausch nie rueckgaengig machen oder blockieren. Geschuetzt ist
-// nur: coins*149 + diamonds*100 >= 6.550.000.000.004 (skaliert mit
-// 10.000: 1 Coin=0,0149 EUR, 1 Diamant=0,01 EUR; Ausgangsstand
-// 6.711.409.396 Coins + 55.500.000.000 Diamanten = 655.000.000,0004 EUR).
-// Ausgaben/Senkungen duerfen nur den Ueberschuss ueber diesem
-// Gesamtwert verbrauchen, Tauschen (wert-erhaltend bzw. Spread nur aus
-// dem Ueberschuss) bleibt moeglich.
-const MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED=6550000000004;
-const COIN_WEIGHT=149,DIAMOND_WEIGHT=100; // Wert*10.000 je Stueck
-const walletFloorTotalScaledFor=u=>isMainAdminName(u)?MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED:0;
-const walletTotalScaled=(coins,diamonds)=>Number(coins||0)*COIN_WEIGHT+Number(diamonds||0)*DIAMOND_WEIGHT;
-// SQL-Gesamtwert auf der Wallet-Zeile (roh: Text-Zahlen zaehlen numerisch,
-// NULL/kaputt macht den Vergleich falsch = fail-closed, negativ zaehlt
-// negativ). CAST AS REAL verhindert Integer-Overflow bei Altbestaenden.
-const SQL_WALLET_TOTAL_SCALED='(CAST(coins AS REAL)*149.0+CAST(diamonds AS REAL)*100.0)';
-// SQL-Sanierung nur fuer die Heilung: kaputt (NULL/Text ohne Zahl/Blob/
-// negativ/Unendlich) wird 0, gueltige Zahlen bleiben exakt erhalten
-// (nie gesenkt, kein Per-Waehrung-MAX auf einen Mindeststand).
-const sqlWalletSanitized=col=>`(CASE WHEN CAST(${col} AS REAL) IS NULL OR CAST(${col} AS REAL)>=9e999 OR CAST(${col} AS REAL)<=-9e999 THEN 0 ELSE MAX(CAST(${col} AS REAL),0) END)`;
+// 99: KEIN Mindestguthaben (auch nicht Haupt-Admin). Jeder
+// Stand ist voll ausgebbar/tauschen bis exakt 0; Abbuchungen
+// pruefen nur noch Stand>=Preis (nie negativ), Admin-Senkung
+// nur Stand+Delta>=0. Keine Heilung/MAX-Anhebung irgendwo.
+const COIN_WEIGHT=149,DIAMOND_WEIGHT=100; // Wert*10.000 je Stueck (nur Anzeige/Umrechnung)
 const SHOP_CATEGORIES=[
  {id:'coins',label:'Coins aufladen',icon:'🪙'},
  {id:'diamonds',label:'Diamanten',icon:'💎'},
@@ -2499,9 +2521,7 @@ const TOPUP_PACKS=[
  {id:'topup_diamonds_1000',name:'1.000 Diamanten',diamonds:1000,price_eur:10},
  {id:'topup_diamonds_5000',name:'5.000 Diamanten',diamonds:5000,price_eur:50}
 ];
-let shopTablesReady=false;
-async function ensureShopTables(env){
- if(shopTablesReady)return;
+async function ensureShopTables(env){return legacyEnsureOnce(env,'shop',async()=>{
  const creates=[
   'CREATE TABLE IF NOT EXISTS wallets (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
   `CREATE TABLE IF NOT EXISTS shop_purchases (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,pay_currency TEXT NOT NULL CHECK(pay_currency IN ('coins','diamonds')),price_amount REAL NOT NULL CHECK(price_amount>0),grant_type TEXT NOT NULL,grant_amount REAL NOT NULL CHECK(grant_amount>0),idempotency_key TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))`,
@@ -2521,61 +2541,40 @@ async function ensureShopTables(env){
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user_id,idempotency_key) WHERE idempotency_key IS NOT NULL',
   `CREATE TABLE IF NOT EXISTS admin_wallet_adjustments (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,target_user_id INTEGER NOT NULL,currency TEXT NOT NULL CHECK(currency IN ('coins','diamonds')),delta INTEGER NOT NULL CHECK(delta<>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(actor_id,idempotency_key))`
  ];
- for(const sql of creates)await env.DB.prepare(sql).run();
- // Bestands-DB: applied-Spalte fuer atomaren Kauf nachruesten.
- const cols=await env.DB.prepare('PRAGMA table_info(shop_purchases)').all();
- if(!(cols.results||[]).some(r=>r.name==='applied'))
-   await env.DB.prepare('ALTER TABLE shop_purchases ADD COLUMN applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1))').run();
- // Snapshot 70 (KI8, 2473): Premium-Kuendigung braucht einen echten
- // Marker, sonst meldet jeder Wiederholungs-Klick Fake-Erfolg.
- const entCols=await env.DB.prepare('PRAGMA table_info(user_entitlements)').all();
- if(!(entCols.results||[]).some(r=>r.name==='cancelled_at'))
-   await env.DB.prepare('ALTER TABLE user_entitlements ADD COLUMN cancelled_at TEXT').run();
- shopTablesReady=true;
-}
+ // 99: gesund = 1 Probe (applied/cancelled_at inklusive),
+ // Heilung gebatcht statt ~14 sequenzieller Calls.
+ const tables=['wallets','shop_purchases','user_entitlements','gift_events','live_extra_charges','wallet_transactions','admin_wallet_adjustments'];
+ const wantCols=[['shop_purchases','applied','INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1))'],
+   ['user_entitlements','cancelled_at','TEXT']];
+ const idxNames=['idx_shop_purchases_user_created','idx_gift_events_receiver_created','idx_user_entitlements_expiry','idx_wallet_tx_idem'];
+ let st=await legacyProbe(env,tables,wantCols,idxNames);
+ if(!st.tablesMissing.length&&!st.colsMissing.length&&!st.indexMissing.length)return;
+ await legacyBatch(env,creates);
+ st=await legacyProbe(env,tables,wantCols,idxNames);
+ await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
+})}
 function walletView(w,user){
  const coins=Number(w?.coins||0),diamonds=Number(w?.diamonds||0);
  const coinsEur=Math.round(coins*COIN_EUR*100)/100,diamondsEur=Math.round(diamonds*DIAMOND_EUR*100)/100;
- // Snapshot 98 (wie app.js): ausgebbar ist nur der Gesamtwert-
- // Ueberschuss ueber dem Floor (Haupt-Admin) bzw. der Stand (andere);
- // tauschbar ist immer der volle Stand (geschuetztes Guthaben darf
- // komplett in die andere Waehrung, Haupt-Admin ohne Spread).
- // spendable_coins/spendable_diamonds sind alternative Maxima je
- // Waehrung (nicht gleichzeitig ausgebbar): so viel dieser Waehrung
- // darf weg, bis der Gesamtwert genau auf dem Floor steht.
+ // 99: alles ausgebbar/tauschen bis 0, nichts geschuetzt.
+ // Felder bleiben fuer Frontend-Kompatibilitaet, Werte ehrlich:
+ // spendable/exchangeable = voller Stand (nie negativ angezeigt),
+ // protected/floor = 0.
  const main=isMainAdminName(user||w);
- const floorScaled=main?MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED:0;
- const totalScaled=walletTotalScaled(coins,diamonds);
- const surplusScaled=Math.max(0,totalScaled-floorScaled);
- const spendableCoins=Math.max(0,Math.min(Math.floor(coins),Math.floor(surplusScaled/COIN_WEIGHT)));
- const spendableDiamonds=Math.max(0,Math.min(Math.floor(diamonds),Math.floor(surplusScaled/DIAMOND_WEIGHT)));
+ const spendableCoins=Math.max(0,coins),spendableDiamonds=Math.max(0,diamonds);
  return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false,
   spendable_coins:spendableCoins,spendable_diamonds:spendableDiamonds,
-  protected_coins:Math.max(0,coins-spendableCoins),protected_diamonds:Math.max(0,diamonds-spendableDiamonds),
-  exchangeable_coins:Math.max(0,Math.floor(coins)),exchangeable_diamonds:Math.max(0,Math.floor(diamonds)),
-  floor_total_eur:floorScaled/10000,
-  protected_total_eur:Math.min(Math.max(totalScaled,0),floorScaled)/10000,
-  spendable_total_eur:surplusScaled/10000,
+  protected_coins:0,protected_diamonds:0,
+  exchangeable_coins:spendableCoins,exchangeable_diamonds:spendableDiamonds,
+  floor_total_eur:0,protected_total_eur:0,
+  spendable_total_eur:Math.round((Math.max(0,coinsEur)+Math.max(0,diamondsEur))*100)/100,
   exchange_spread_percent:main?0:10};
 }
 async function loadWallet(env,userId,user){
  await ensureShopTables(env);
  await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId).run();
- // Snapshot 98: Gesamtwert-Floor auch ohne Migration durchsetzen.
- // KEIN Per-Waehrung-MAX mehr (das wuerde einen Alles-Tausch, z. B.
- // Coins=0/Diamanten=65.500.000.049, rueckgaengig machen). Heilung nur,
- // wenn der sanierte Gesamtwert unter dem Floor liegt: dann Diamanten
- // um ceil(Defizit/100) anheben. Kaputte Werte (NULL/Text/negativ/
- // unendlich) werden dabei saniert (gueltige Zahlen exakt erhalten,
- // nie gesenkt); steht der Gesamtwert schon auf/ueber dem Floor und
- // ist nichts kaputt, bleibt die Zeile voellig unveraendert.
- if(isMainAdminName(user)&&user.id===userId){ // Snapshot 97
-   const sc=sqlWalletSanitized('coins'),sd=sqlWalletSanitized('diamonds');
-   const total=`(${sc}*149.0+${sd}*100.0)`;
-   const deficit=`(${MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED}.0-${total})`;
-   await env.DB.prepare(`UPDATE wallets SET coins=${sc},diamonds=${sd}+CASE WHEN ${total}<${MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED}.0 THEN CAST(${deficit}/100.0 AS INTEGER)+(${deficit}/100.0>CAST(${deficit}/100.0 AS INTEGER)) ELSE 0 END,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (typeof(coins) NOT IN ('integer','real') OR coins<0 OR coins>=9e999 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<0 OR diamonds>=9e999 OR ${total}<${MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED}.0)`)
-     .bind(userId).run();
- }
+ // 99: keine Heilung/Anhebung - DB-Stand ist der Stand
+ // (fehlende Zeile oben = ehrlich 0, nie ein Startguthaben).
  const w=await env.DB.prepare('SELECT coins,diamonds FROM wallets WHERE user_id=?').bind(userId).first();
  // Snapshot 91 (KI10): fehlende/kaputte Wallet nie als 0-Guthaben
  // melden (Fake-Senkung) - ehrlich Fehler wie app.js wallet_unavailable.
@@ -2717,34 +2716,27 @@ async function handleShopPurchase(request,env,user){
    if(!existing.applied)return json({ok:false,code:'purchase_incomplete',error:'Dieser Kauf wurde nicht abgeschlossen. Es wird nichts erneut abgebucht; bitte versuche es mit einem neuen Kauf erneut.'},409);
    return json({ok:true,already_purchased:true,purchase_id:existing.id,item:shopItemView(item),paid:{currency:existing.pay_currency,amount:existing.price_amount},wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)}); // Snapshot 72: Duplicate-Echo
  }
- await loadWallet(env,user.id,user); // Wallet-Zeile + Gesamtwert-Heilung vor der Pruefung
+ await loadWallet(env,user.id,user); // Wallet-Zeile (0 falls neu) vor der Pruefung
  // Atomarer Kauf in EINEM D1-Batch (Transaktion): Kaufdatensatz entsteht
  // nur bei genug Server-Guthaben, Abbuchung+Gutschrift/Inventar laufen nur
  // fuer den noch nicht angewendeten (applied=0) Datensatz dieses
  // Idempotency-Keys, danach applied=1. Kein Client-Betrag, nie negativ,
  // kein Doppelkauf bei Retry/Race, kein Teilzustand bei Fehler.
- // Snapshot 98: Sperre nur, wenn der Stand der Zahlwaehrung unter dem
- // Preis liegt ODER der Gesamtwert NACH dem Kauf (inkl. Gutschrift des
- // Pakets) unter den Floor faellt. Faire Pakete (149 Diamanten=100
- // Coins) sind gesamtwert-neutral und gehen auch aus dem geschuetzten
- // Guthaben; Spread-Pakete (75 Coins=100 Diamanten) und Entitlements
- // duerfen nur den Ueberschuss essen, nie den geschuetzten Gesamtwert.
- const floorScaled=walletFloorTotalScaledFor(user);
- const grantScaled=item.grant_type==='coins'?item.grant_amount*COIN_WEIGHT:item.grant_type==='diamonds'?item.grant_amount*DIAMOND_WEIGHT:0;
- const deltaScaled=grantScaled-price*(currency==='coins'?COIN_WEIGHT:DIAMOND_WEIGHT);
- const affordable=`${currency}>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}+?*1.0>=?*1.0)`;
+ // 99: Sperre nur, wenn der Stand der Zahlwaehrung unter dem
+ // Preis liegt. Alles ausgebbar/tauschen bis 0, nie negativ.
+ const affordable=`${currency}>=?`;
  const pending=`EXISTS(SELECT 1 FROM shop_purchases WHERE user_id=? AND idempotency_key=? AND applied=0)`;
  const stmts=[
   env.DB.prepare(`INSERT OR IGNORE INTO shop_purchases (user_id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,idempotency_key,applied)
     SELECT ?,?,?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${affordable})`)
-    .bind(user.id,item.id,item.category,currency,price,item.grant_type,item.grant_amount,idempotencyKey,user.id,price,floorScaled,deltaScaled,floorScaled)
+    .bind(user.id,item.id,item.category,currency,price,item.grant_type,item.grant_amount,idempotencyKey,user.id,price)
  ];
  if(item.grant_type==='coins'||item.grant_type==='diamonds'){
    stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,${item.grant_type}=${item.grant_type}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${affordable} AND ${pending}`)
-     .bind(price,item.grant_amount,user.id,price,floorScaled,deltaScaled,floorScaled,user.id,idempotencyKey));
+     .bind(price,item.grant_amount,user.id,price,user.id,idempotencyKey));
  }else{
    stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${affordable} AND ${pending}`)
-     .bind(price,user.id,price,floorScaled,deltaScaled,floorScaled,user.id,idempotencyKey));
+     .bind(price,user.id,price,user.id,idempotencyKey));
    const days=Number(item.duration_days||0);
    if(days>0){
      // Zeit-Artikel: quantity bleibt 1 (kein Zaehler), Ablauf verlaengert
@@ -2778,7 +2770,6 @@ async function handleShopPurchase(request,env,user){
    if(again&&again.item_id===item.id&&again.pay_currency===currency)
      return json({ok:true,already_purchased:true,purchase_id:again.id,item:shopItemView(item),paid:{currency:again.pay_currency,amount:again.price_amount},wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)});
    const wallet=await loadWallet(env,user.id,user);
-   if(floorScaled>0&&Number(wallet[currency]||0)>=price&&walletTotalScaled(wallet.coins,wallet.diamonds)+deltaScaled<floorScaled)return json({ok:false,code:'wallet_floor_protected',error:'Dieser Kauf würde deinen geschützten Gesamtwert unterschreiten. Es wurde nichts abgebucht.',wallet},402);
    return json({ok:false,code:'insufficient_balance',error:currency==='coins'?'Nicht genug Coins. Bitte Coins kaufen oder mit Diamanten bezahlen.':'Nicht genug Diamanten. Bitte Diamanten kaufen oder mit Coins bezahlen.',wallet},402);
  }
  const purchase=await env.DB.prepare('SELECT id FROM shop_purchases WHERE user_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
@@ -2879,9 +2870,7 @@ async function handleGiftsReceived(env,user){
 // MrFlammenfurz ist effektiv Superadmin und gegen Sperre/Degradierung/
 // Loeschung geschuetzt; der Name allein vergibt keine Rechte (is_admin
 // muss in der DB gesetzt sein).
-let adminPanelSchemaReady=false;
-async function ensureAdminPanelSchema(env){
-  if(adminPanelSchemaReady)return;
+async function ensureAdminPanelSchema(env){return legacyEnsureOnce(env,'admin_panel',async()=>{
   await ensureDatingTables(env);
   await ensureVisibilityColumns(env);
   await ensureShopTables(env);
@@ -2917,8 +2906,7 @@ async function ensureAdminPanelSchema(env){
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_comments_moderation ON comments(moderation_status,created_at DESC)')
   ]);
-  adminPanelSchemaReady=true;
-}
+})}
 async function adminAudit(env,admin,action,targetId,details){
   try{
     await ensureAdminPanelSchema(env);
@@ -3132,9 +3120,7 @@ async function loadLiveGiftEffects(env,roomId,limit=20){
   .bind(roomId,Math.max(1,Math.min(50,limit))).all().catch(()=>({results:[]}));
  return (rows.results||[]).map(liveGiftEffectView);
 }
-let liveTablesReady=false;
-async function ensureLiveTables(env){
- if(liveTablesReady)return;
+async function ensureLiveTables(env){return legacyEnsureOnce(env,'live',async()=>{
  const creates=[
   `CREATE TABLE IF NOT EXISTS live_rooms (id TEXT PRIMARY KEY,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL DEFAULT 'Flivanto Live',status TEXT NOT NULL DEFAULT 'live' CHECK(status IN ('live','ended')),likes_count INTEGER NOT NULL DEFAULT 0,gift_coins INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,heartbeat_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,ended_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS live_participants (room_id TEXT NOT NULL REFERENCES live_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('host','guest','viewer')),publishing INTEGER NOT NULL DEFAULT 0,joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id))`,
@@ -3174,7 +3160,7 @@ async function ensureLiveTables(env){
   `CREATE TABLE IF NOT EXISTS live_voice_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,user_id INTEGER NOT NULL,mime TEXT NOT NULL,data_base64 TEXT NOT NULL,byte_size INTEGER NOT NULL,duration_ms INTEGER NOT NULL,client_msg_id TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(room_id,user_id,client_msg_id))`,
   `CREATE TABLE IF NOT EXISTS live_reports (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,reporter_id INTEGER NOT NULL,reported_user_id INTEGER,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`
  ];
- for(const sql of creates)await env.DB.prepare(sql).run();
+ await legacyBatch(env,creates);
  const pc=await env.DB.prepare('PRAGMA table_info(live_polls)').all().catch(()=>({results:[]}));if(!(pc.results||[]).some(c=>c.name==='kind'))await env.DB.prepare("ALTER TABLE live_polls ADD COLUMN kind TEXT NOT NULL DEFAULT 'poll'").run().catch(()=>{});
  if(!(pc.results||[]).some(c=>c.name==='gift_event_id'))await env.DB.prepare('ALTER TABLE live_polls ADD COLUMN gift_event_id INTEGER').run().catch(()=>{});
  await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_live_polls_gift_event ON live_polls(gift_event_id) WHERE gift_event_id IS NOT NULL').run().catch(()=>{});
@@ -3195,8 +3181,7 @@ async function ensureLiveTables(env){
   await env.DB.prepare("DELETE FROM live_games WHERE (status='ended' AND (updated_at IS NULL OR updated_at<datetime('now','-30 days'))) OR (status IN ('lobby','active') AND updated_at<datetime('now','-7 days'))").run();
   await env.DB.prepare("UPDATE live_memberships SET payment_token=NULL WHERE payment_token IS NOT NULL AND expires_at IS NOT NULL AND expires_at<=datetime('now')").run();
  }catch(e){/* Aufraeumen darf Live nicht blockieren */}
- liveTablesReady=true;
-}
+})}
 function liveIceServers(env){
  const servers=[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}];
  const urls=String(env.TURN_URLS||'').split(',').map(x=>x.trim()).filter(x=>/^turns?:/.test(x));
@@ -3446,9 +3431,7 @@ async function studioPeriod(env,me,fromDays,toDays){
 // --- Suche-Bau: Feed/Profile/Sicherheit/Abos/Live-Wuensche (lokal) ---
 // Alle Tabellen idempotent; Migration: migration-search-build.sql.
 // Keine Fake-Daten: Zaehler/Listen kommen nur aus echten Zeilen.
-let searchBuildTablesReady=false;
-async function ensureSearchBuildTables(env){
- if(searchBuildTablesReady)return;
+async function ensureSearchBuildTables(env){return legacyEnsureOnce(env,'search',async()=>{
  const creates=[
   `CREATE TABLE IF NOT EXISTS video_saves (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))`,
   `CREATE TABLE IF NOT EXISTS video_reposts (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))`,
@@ -3460,7 +3443,6 @@ async function ensureSearchBuildTables(env){
   `CREATE TABLE IF NOT EXISTS live_play_queue (room_id TEXT NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','invited','declined','left')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id))`,
   'CREATE INDEX IF NOT EXISTS idx_live_play_queue_room ON live_play_queue(room_id,status,created_at)'
  ];
- for(const sql of creates)await env.DB.prepare(sql).run();
  const cols=[
   ['videos','pinned_at','TEXT'],
   ['users','deactivated_at','TEXT'],
@@ -3471,16 +3453,26 @@ async function ensureSearchBuildTables(env){
   // Snapshot 71 (KI8, 2575): Kommentar-Idempotenz-Schluessel.
   ['comments','client_msg_id','TEXT']
  ];
- for(const [table,col,type] of cols){
-  try{
-   const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
-   if((info.results||[]).length&&!(info.results||[]).some(r=>r.name===col))
-    await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
-  }catch(e){/* Tabelle entsteht spaeter ueber ihr ensure*; dann erneut */}
- }
- try{await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_comments_client ON comments(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL').run()}catch(e){}
- searchBuildTablesReady=true;
-}
+ // 99: gesund = 1 Probe. Optionale Tabellen (live_memberships/
+ // comments/videos/profiles/sessions/users) nur heilen, wenn sie
+ // existieren; fehlt eine, bleibt sie Sache ihres eigenen ensure
+ // (wie bisher, kein Fake-Ready fuer spaeter entstehende Spalten:
+ // Probe laeuft je Isolate/DB erneut, sobald Ready nicht gesetzt
+ // ist - hier bewusst Ready trotz optional fehlender Tabelle,
+ // weil deren ensure die Spalte beim Anlegen mitbringt bzw.
+ // Router-Compat sie nachzieht).
+ const tables=['video_saves','video_reposts','video_shares','feed_feedback','live_wishes','live_play_queue',
+   'videos','users','profiles','sessions','live_memberships','comments'];
+ const idxNames=['idx_video_shares_video','idx_live_wishes_room','idx_live_play_queue_room','idx_comments_client'];
+ let st=await legacyProbe(env,tables,cols,idxNames);
+ const coreMissing=st.tablesMissing.filter(t=>!['videos','users','profiles','sessions','live_memberships','comments'].includes(t));
+ if(!coreMissing.length&&!st.colsMissing.length&&!st.indexMissing.length)return;
+ await legacyBatch(env,creates);
+ st=await legacyProbe(env,tables,cols,idxNames);
+ await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
+ if(st.have.has('t:comments'))
+   try{await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_comments_client ON comments(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL').run()}catch(e){}
+})}
 function deviceLabelFromUa(ua){
  const s=String(ua||'');
  const os=/Android/i.test(s)?'Android':/iPhone|iPad|iOS/i.test(s)?'iPhone/iPad':/Windows/i.test(s)?'Windows':/Macintosh|Mac OS/i.test(s)?'Mac':/Linux/i.test(s)?'Linux':'Gerät';
@@ -3655,7 +3647,7 @@ async function handleSearchBuild(request,env,url,path){
  }
  if(request.method==='POST'&&(path==='me/deactivate'||path==='me/delete')){
   const isDelete=path==='me/delete';
-  if(isMainAdminName(me))return json({ok:false,error:'Das Haupt-Admin-Konto kann hier nicht deaktiviert oder gelöscht werden, damit das geschützte Guthaben erhalten bleibt.'},403);
+  if(isMainAdminName(me))return json({ok:false,error:'Das Haupt-Admin-Konto kann hier nicht deaktiviert oder gelöscht werden, damit der Haupt-Admin-Zugang erhalten bleibt.'},403);
   if(!await rateLimit(env,me.id,isDelete?'account_delete':'account_deactivate',5,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten und erneut versuchen.'},429);
   const row=await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(me.id).first();
@@ -4333,10 +4325,8 @@ async function handleLive(request,env,url,path){
     :spec.type==='song'?[spec.payload.title]:[];
    const modErr=await moderateLiveFields(env,me,modFields);if(modErr)return modErr;
   }
-  const floorScaled=walletFloorTotalScaledFor(me);
   // Atomar in einer D1-Batch-Transaktion: Claim (0->2) nur bei genug
-  // Coins UND Gesamtwert nach Abbuchung auf/ueber dem Floor (Snapshot
-  // 98; loadWallet heilt nur den Gesamtwert, nie je Waehrung), Abbuchung/Gutschrift/
+  // Coins (99: alles bis 0, nie negativ), Abbuchung/Gutschrift/
   // Nachricht/Effekt nur mit Claim, dann applied=1. Gleichzeitige
   // Duplikate verlieren den Claim und buchen/starten nichts.
   const claim=`EXISTS(SELECT 1 FROM live_gift_events WHERE id=? AND applied=2)`;
@@ -4365,7 +4355,7 @@ async function handleLive(request,env,url,path){
   const batch=await env.DB.batch([
    env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(room.host_id),
    env.DB.prepare(`UPDATE live_gift_events SET applied=2 WHERE id=? AND applied=0
-     AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))`).bind(event.id,me.id,price,floorScaled,price,floorScaled),
+     AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=?)`).bind(event.id,me.id,price),
    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
      AND ${claim}`).bind(price,me.id,event.id),
    env.DB.prepare(`UPDATE wallets SET diamonds=diamonds+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
@@ -4383,7 +4373,7 @@ async function handleLive(request,env,url,path){
    if(again?.applied===1)return json({ok:true,duplicate:true,gift_event_id:event.id,gift_name:giftName,coins:price,effect:spec?await loadLiveGiftEffect(env,event.id):null,wallet:await loadWallet(env,me.id,me)});
    if(again?.applied===2)return json({ok:false,code:'gift_in_progress',error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
    await env.DB.prepare('DELETE FROM live_gift_events WHERE id=? AND applied=0').bind(event.id).run();
-   return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me)},402);
+   return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me)},402);
   }
   await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE live_wishes SET points=points+? WHERE room_id=? AND gift_name=? AND status='open'").bind(price,roomId,giftName).run().catch(()=>{});
   const battle_points=await addBattlePoints(env,roomId,me.id,price);
@@ -4990,8 +4980,7 @@ async function handleLive(request,env,url,path){
    const price=action==='hammer'?5:10;
    if(action==='time'&&!battle)return json({ok:false,error:'Zeitmacher geht nur im aktiven Battle.'},409);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
-   const floorScaled=walletFloorTotalScaledFor(me);
-   // Snapshot 26: Idempotenz-Key optional (Frontend darf ihn senden).
+    // Snapshot 26: Idempotenz-Key optional (Frontend darf ihn senden).
    // Ohne Key erzeugt der Server einen einmaligen Claim; mit Key ist
    // ein Retry ein Duplikat (keine zweite Abbuchung/Wirkung), gleicher
    // Key mit anderer Aktion/Raum ist ein Konflikt.
@@ -5040,15 +5029,15 @@ async function handleLive(request,env,url,path){
    }
    if(action==='time'){
     // Atomar ueber Claim: Claim entsteht nur bei Guthaben (inkl.
-    // Haupt-Admin-Floor) und aktivem Battle; Abbuchung und
+    // 99: kein Mindestguthaben) und aktivem Battle; Abbuchung und
     // Battle-Verlaengerung laufen nur mit diesem Claim (applied=2).
     // Vorher verlaengerte das Battle auch bei 402 kostenlos, weil die
     // zweite Anweisung nur die Existenz der Wallet-Zeile pruefte.
     const batch=await env.DB.batch([
      env.DB.prepare(`INSERT OR IGNORE INTO live_extra_charges (user_id,room_id,action,coins,idempotency_key,claim_token,applied)
-       SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))
+       SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=?)
          AND EXISTS(SELECT 1 FROM live_battles WHERE id=? AND status='active')`)
-       .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floorScaled,price,floorScaled,battle.id),
+       .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,battle.id),
      env.DB.prepare('UPDATE live_extra_charges SET applied=2 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(me.id,idem,claimToken),
      env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
        AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
@@ -5062,7 +5051,7 @@ async function handleLive(request,env,url,path){
      const again=await env.DB.prepare('SELECT room_id,action,applied FROM live_extra_charges WHERE user_id=? AND idempotency_key=?').bind(me.id,idem).first().catch(()=>null);
      if(again&&again.applied===1&&again.room_id===roomId&&again.action===action)
       return json({ok:true,duplicate:true,price,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
-     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht und nichts verlängert.',wallet:await loadWallet(env,me.id,me)},402);
+     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins. Es wurde nichts abgebucht und nichts verlängert.',wallet:await loadWallet(env,me.id,me)},402);
     }
     await liveAlert(env,roomId,'time','⏰ Zeitmacher: +10 Sekunden Battle!');
     return json({ok:true,price,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
@@ -5078,9 +5067,9 @@ async function handleLive(request,env,url,path){
    const batch=await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO live_room_extras (room_id,state) VALUES (?,'{}')").bind(roomId),
     env.DB.prepare(`INSERT OR IGNORE INTO live_extra_charges (user_id,room_id,action,coins,idempotency_key,claim_token,applied)
-      SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))
+      SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=?)
         AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
-      .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floorScaled,price,floorScaled,roomId,oldRaw),
+      .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,roomId,oldRaw),
     env.DB.prepare('UPDATE live_extra_charges SET applied=2 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(me.id,idem,claimToken),
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
       AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
@@ -5095,8 +5084,8 @@ async function handleLive(request,env,url,path){
     if(again&&again.applied===1&&again.room_id===roomId&&again.action===action)
      return json({ok:true,duplicate:true,price,multiplier:liveMultiplier(cur),wallet:await loadWallet(env,me.id,me)});
     const wallet=await loadWallet(env,me.id,me);
-    if(Number(wallet.coins||0)<price||(floorScaled>0&&walletTotalScaled(wallet.coins,wallet.diamonds)-price*COIN_WEIGHT<floorScaled))
-     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht.',wallet},402);
+    if(Number(wallet.coins||0)<price)
+     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins. Es wurde nichts abgebucht.',wallet},402);
     return json({ok:false,code:'state_changed',error:'Live-Stand hat sich geändert – bitte nochmal tippen. Es wurde nichts abgebucht.',wallet},409);
    }
    if(action==='boost')await liveAlert(env,roomId,'boost','🧤 Boost-Handschuh: Punkte x2 für 30 Sekunden!');
@@ -5119,11 +5108,10 @@ async function handleLive(request,env,url,path){
     return json({ok:false,code:'treasure_unsupported',error:'Genau eine Schatztruhe in Coins. Es wurde nichts gebucht.'},400);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
    const oldRaw=await liveExtrasRaw(env,roomId);let cur={};try{cur=JSON.parse(oldRaw)}catch(e){}
-   const floorScaled=walletFloorTotalScaledFor(me);
-   // Snapshot 26: Nicht abgeholte Coins bleiben nicht ewig gesperrt.
+    // Snapshot 26: Nicht abgeholte Coins bleiben nicht ewig gesperrt.
    // 30 Minuten nach dem Oeffnen darf der Host den Rest zurueckholen
    // (treasure_refund) oder eine neue Truhe erstellen; der Rest wird
-   // dann atomar mit verrechnet (Netto-Abbuchung, Floor gilt netto).
+   // dann atomar mit verrechnet (Netto-Abbuchung bis 0).
    const oldTreasure=cur.treasure&&Number(cur.treasure.remaining)>0?cur.treasure:null;
    const refundable=oldTreasure&&Date.parse(oldTreasure.opens_at||'')<now-30*60000
      ?Math.floor(Number(oldTreasure.remaining)):0;
@@ -5164,7 +5152,7 @@ async function handleLive(request,env,url,path){
    const batch=await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO live_room_extras (room_id,state) VALUES (?,'{}')").bind(roomId),
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
-      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))`).bind(newRaw,roomId,oldRaw,me.id,net,floorScaled,net,floorScaled),
+      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=?)`).bind(newRaw,roomId,oldRaw,me.id,net),
     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
       AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(net,me.id,roomId,newRaw),
     env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,'treasure',?
@@ -5177,7 +5165,7 @@ async function handleLive(request,env,url,path){
       WHERE w.user_id=? AND ?<>0 AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
       .bind(me.id,-net,'treasure-create-'+cur.treasure.id,JSON.stringify({coins,refunded:refundable}),me.id,net,roomId,newRaw)
    ]);
-   if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me)},402);
+   if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me)},402);
    return json({ok:true,treasure:cur.treasure,refunded:refundable,wallet:await loadWallet(env,me.id,me)});
   }
   if(action==='treasure_claim'){
@@ -5384,7 +5372,7 @@ async function handleLive(request,env,url,path){
   }
   if(kind==='subscription'){
    await ensureShopTables(env);await loadWallet(env,me.id,me);
-   const price=500,floorScaled=walletFloorTotalScaledFor(me),diamonds=Math.round(price*0.745*100)/100;
+   const price=500,diamonds=Math.round(price*0.745*100)/100;
    const existing=await env.DB.prepare("SELECT 1 x FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
    if(existing){await env.DB.prepare('UPDATE live_memberships SET cancelled_at=NULL WHERE host_id=? AND user_id=? AND kind=?').bind(room.host_id,me.id,'subscription').run(); // 88/4267: Fehler nicht schlucken
     const chk=await env.DB.prepare("SELECT cancelled_at FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
@@ -5398,10 +5386,10 @@ async function handleLive(request,env,url,path){
     env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(room.host_id),
     env.DB.prepare(`INSERT INTO live_memberships (host_id,user_id,kind,expires_at,cancelled_at,payment_token)
       SELECT ?,?,'subscription',datetime('now','+30 days'),NULL,?
-      WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))
+      WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=?)
       ON CONFLICT(host_id,user_id,kind) DO UPDATE SET expires_at=excluded.expires_at,cancelled_at=NULL,payment_token=excluded.payment_token
       WHERE live_memberships.expires_at IS NULL OR live_memberships.expires_at<=datetime('now')`)
-      .bind(room.host_id,me.id,token,me.id,price,floorScaled,price,floorScaled),
+      .bind(room.host_id,me.id,token,me.id,price),
     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
       AND EXISTS(SELECT 1 FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND payment_token=?)`)
       .bind(price,me.id,room.host_id,me.id,token),
@@ -5422,7 +5410,7 @@ async function handleLive(request,env,url,path){
    if(!batch[1].meta?.changes){
     const again=await env.DB.prepare("SELECT 1 x FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
     if(again)return json({ok:true,already:true});
-    return json({ok:false,error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht.'},402);
+    return json({ok:false,error:'Nicht genug Coins. Es wurde nichts abgebucht.'},402);
    }
    return json({ok:true,kind});
   }
@@ -6977,9 +6965,7 @@ async function handleApiRequest(context){
       if(targetId!==admin.id&&roleRank(effectiveRole(target))>=actorRank)
         return json({ok:false,error:'Du kannst das Guthaben nur bei niedrigerem Rang ändern'},403);
       if(!await rateLimit(env,admin.id,'admin_wallet_adjust',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit.'},429);
-      await loadWallet(env,targetId,target); // Gesamtwert-Heilung vor Abzug
-      const floorScaled=walletFloorTotalScaledFor(target);
-      const weight=currency==='coins'?COIN_WEIGHT:DIAMOND_WEIGHT;
+      await loadWallet(env,targetId,target); // Wallet-Zeile (0 falls neu) vor Abzug
       const idem=clientKey||('srv-'+randomToken().slice(0,32));
       const claimToken=randomToken();
       const existingAdj=await env.DB.prepare('SELECT target_user_id,currency,delta,applied FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=?').bind(admin.id,idem).first().catch(()=>null);
@@ -6991,14 +6977,13 @@ async function handleApiRequest(context){
         return json({ok:false,code:'adjustment_incomplete',error:'Diese Änderung wurde nicht abgeschlossen. Es wird nichts erneut gebucht.'},409);
       }
       const auditDetails=JSON.stringify({currency,delta,reason:typeof body.reason==='string'?body.reason.trim().slice(0,200):null}).slice(0,1000);
-      // Atomar: Claim nur, wenn die Waehrung nicht negativ wird und eine
-      // Senkung den geschuetzten Gesamtwert nicht unterschreitet
-      // (Snapshot 98; Erhoehungen blockiert der Floor nie); Buchung und
+      // Atomar: Claim nur, wenn die Waehrung nicht negativ wird
+      // (99: Senkung bis exakt 0 erlaubt); Buchung und
       // Audit nur mit Claim (applied=2).
       const batch=await env.DB.batch([
         env.DB.prepare(`INSERT OR IGNORE INTO admin_wallet_adjustments (actor_id,target_user_id,currency,delta,idempotency_key,claim_token,applied)
-          SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${currency}+?>=0 AND (?=0 OR ?>0 OR ${SQL_WALLET_TOTAL_SCALED}+?*${weight}.0>=?*1.0))`)
-          .bind(admin.id,targetId,currency,delta,idem,claimToken,targetId,delta,floorScaled,delta,delta,floorScaled),
+          SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${currency}+?>=0)`)
+          .bind(admin.id,targetId,currency,delta,idem,claimToken,targetId,delta),
         env.DB.prepare('UPDATE admin_wallet_adjustments SET applied=2 WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(admin.id,idem,claimToken),
         env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
           AND EXISTS(SELECT 1 FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
@@ -7013,7 +6998,6 @@ async function handleApiRequest(context){
         if(again&&again.applied===1&&again.target_user_id===targetId&&again.currency===currency&&Number(again.delta)===delta)
           return json({ok:true,duplicate:true,user:{id:targetId,username:target.username},wallet:await loadWallet(env,targetId,target)});
         const curWallet=await loadWallet(env,targetId,target);
-        if(floorScaled>0&&delta<0&&Number(curWallet[currency]||0)+delta>=0&&walletTotalScaled(curWallet.coins,curWallet.diamonds)+delta*weight<floorScaled)return json({ok:false,code:'wallet_floor_protected',error:'Der geschützte Gesamtwert darf nicht unterschritten werden. Es wurde nichts abgebucht.'},403);
         return json({ok:false,code:'insufficient_balance',error:'Nicht genug Guthaben für diese Abziehung',wallet:await loadWallet(env,targetId,target)},402);
       }
       const wallet=await loadWallet(env,targetId,target);

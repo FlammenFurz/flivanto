@@ -1,3 +1,11 @@
+// Snapshot 99 / KI8 (5371-5380): Wallet OHNE Mindest-
+// guthaben - ALLE Coins/Diamanten benutzbar/tauschen bis 0,
+// nie negativ. Keine Anhebung/Heilung der Wallet im Router
+// mehr (fehlende Wallet = 0 ueber loadWallet im Handler).
+// Firewall bleibt erste Schicht, Haupt-Admin mit gueltiger
+// Session (Name+Flag/Rang) wird auch bei KI7-Verdict nie
+// ausgesperrt. Voice 120s, Standort nur grob Dating/Swipe,
+// Koordinaten nie in Antworten, Login-Eintritt compat-frei.
 // Snapshot 97 / KI7 (5161-5170): Normalisierung loescht '+2'/
 // '2e0'-Flags nie mehr auf 0 (Admin/Bann/Modus blieben sonst
 // weg), Rang '02'/'+2'/'.admin.' kanonisch, Haupt-Admin auch
@@ -30,13 +38,8 @@
 // Snapshot 98 / KI8 Folgeauftrag: Ensure-Sturm-Kur in
 // ensureCompat (gesund 1 Probe, Heilung gebatcht+Cooldown,
 // Gate ohne Cookie aus) + KI7-Vertrag firewallGuard.
-// Snapshot 98 / KI8 Wallet-Router: geschuetztes Guthaben ist
-// der Gesamtwert coins*149+diamonds*100>=6550000000004, nicht
-// je Waehrung. Alles-Tausch (z. B. Coins 0, Diamanten
-// 65500000001) bleibt unangetastet; Heilung nur bei fehlender
-// Haupt-Admin-Wallet (Floor-Staende), kaputten Typen (sicherer
-// Wert, nie senken) oder Gesamtwert<Floor (Diamanten
-// +ceil(Defizit/100), keine Per-Waehrung-MAX mehr).
+// Snapshot 98 Wallet-Gesamtwertschutz ist mit 99 entfernt:
+// kein Mindestguthaben, keine Heilung/Anhebung (siehe oben).
 // Snapshot 98 / KI8 (5271-5280): Firewall (src/firewall.js, KI7)
 // als erste Schicht vor allen Routen, defensiv per dynamischem
 // Import - ohne Datei laeuft die App normal weiter, mit Datei
@@ -116,7 +119,13 @@ async function isMainAdminSession(request,env){
   try{
     if(env.DB&&request.headers.get('cookie')){
       const u=await sessionUser(env,request);
-      if(u&&normMainName(u.username)==='mrflammenfurz')return true;
+      // 99: Name allein vergibt nichts - Flag/Rang wie Firewall.
+      const flag=v=>v===1||v===true||(typeof v==='number'&&v>0)
+        ||(typeof v==='string'&&['1','true','yes','ja','on','an','enabled','aktiv','2','3','+2','02'].includes(v.trim().toLowerCase()));
+      const role=String(u?.role||'').trim().toLowerCase().replace(/^[._\- ]+|[._\- ]+$/g,'');
+      if(u&&normMainName(u.username)==='mrflammenfurz'
+        &&(flag(u.is_main_admin)||flag(u.is_admin)
+          ||['admin','superadmin','super-admin','super_admin','administrator','hauptadmin','mainadmin'].includes(role)))return true;
     }
   }catch(e){/* DB-Fehler: Blockade steht ehrlich */}
   return false;
@@ -226,32 +235,19 @@ const COMPAT_CORE={users:['id','username','email','password_hash','birthdate','e
   profiles:['user_id','account_visibility','show_city','show_distance']};
 const COMPAT_PROBE_TABLES=[...new Set([...COMPAT_DDL.filter(d=>d[1]==='table').map(d=>d[0]),
   ...Object.keys(COMPAT_CORE),...COMPAT_ADD_COLUMNS.map(c=>c[0])])];
-// Wallet-Floor als Gesamtwert (Hats tauscht geschuetztes
-// Guthaben komplett zwischen Coins/Diamanten): nur die Summe
-// coins*149+diamonds*100 zaehlt. Die Floor-Staende unten sind
-// nur noch der Startstand einer fehlenden Wallet:
-// 6711409396*149=1000000000004, 55500000000*100=5550000000000,
-// Summe=6550000000004.
-const WALLET_FLOOR_TOTAL=6550000000004;
-const WALLET_FLOOR_COINS=6711409396;
-const WALLET_FLOOR_DIAMONDS=55500000000;
-// Kaputte Typen (Text/Blob/NULL) sicher als Zahl lesen: CAST
-// wie bisher (nie senken), negativer Textbruch auf 0 geklemmt
-// (CHECK coins/diamonds>=0, kein Heilungs-Loop). Numerische
-// Werte bleiben exakt sie selbst.
-const walletSafeValue=col=>`(CASE WHEN typeof(${col}) IN ('integer','real') THEN ${col} ELSE MAX(COALESCE(CAST(${col} AS REAL),0),0) END)`;
-const walletTotalValue=(coins,diamonds)=>`(${walletSafeValue(coins)}*149+${walletSafeValue(diamonds)}*100)`;
-const walletBrokenType=(coins,diamonds)=>`(typeof(${coins}) NOT IN ('integer','real') OR typeof(${diamonds}) NOT IN ('integer','real'))`;
+// 99: KEIN Wallet-Mindestguthaben mehr. Compat fasst die
+// Wallet nie an (kein Anlegen mit Startstand, keine
+// Normalisierung, keine MAX-Anhebung): der Stand in der DB
+// ist der Stand, ausgebbar/tauschen bis 0, nie negativ
+// (Abbuchungs-Guards coins/diamonds>=Preis in den Handlern).
 function compatProbeSql(withDirty){
   let sql=`SELECT 't:'||name AS k FROM sqlite_master WHERE type IN ('table','index') AND name IN (${[...COMPAT_DDL.map(d=>d[0]),...COMPAT_PROBE_TABLES].map(n=>`'${n}'`).join(',')})`;
   for(const t of COMPAT_PROBE_TABLES)sql+=` UNION ALL SELECT 'c:${t}.'||name FROM pragma_table_info('${t}')`;
   if(withDirty){
-    // Alt-Text-Flags/Rolle oder Haupt-Admin-Wallet fehlt/Typ
-    // kaputt/Gesamtwert<Floor = Normalisierung noetig (sonst 0
-    // Schreib-Calls auf gesunder DB). Kein Per-Waehrung-Floor:
-    // Alles-Tausch (Coins 0, Diamanten ~65,5 Mrd) ist gesund.
+    // Alt-Text-Flags/Rolle = Normalisierung noetig (sonst 0
+    // Schreib-Calls auf gesunder DB). Wallet wird hier nie
+    // geprueft/angehoben (99: kein Mindestguthaben).
     sql+=` UNION ALL SELECT 'n:dirty' WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (lower(trim(username))<>'mrflammenfurz' AND role IN ('admin','superadmin')) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`;
-    sql+=` UNION ALL SELECT 'n:dirty' WHERE EXISTS(SELECT 1 FROM users u LEFT JOIN wallets w ON w.user_id=u.id WHERE lower(trim(u.username))='mrflammenfurz' AND ((typeof(u.is_main_admin)='integer' AND u.is_main_admin>0) OR (typeof(u.is_admin)='integer' AND u.is_admin>0) OR u.role IN ('admin','superadmin')) AND (w.user_id IS NULL OR ${walletBrokenType('w.coins','w.diamonds')} OR ${walletTotalValue('w.coins','w.diamonds')}<${WALLET_FLOOR_TOTAL}))`;
   }
   return sql;
 }
@@ -278,7 +274,7 @@ async function compatBatch(env,sqls,label){
 function compatNormalizeSqls(){
   // 92/4661+96/5062+97/5161-5162: Alt-Text normalisieren, Flags
   // nie zerstoeren, fremdes DB-Admin max Moderator. Wallet
-  // (98): Gesamtwert-Floor statt Per-Waehrung-MAX, nie senken.
+  // (99): gar nicht anfassen - kein Mindestguthaben/Heilen.
   // Laeuft nur bei Dirty-Probe, als ein Batch.
   const flagPos=(c)=>{const t=`lower(trim(CAST(COALESCE(${c},'') AS TEXT)))`;
     return `(typeof(${c}) IN ('integer','real') AND ${c}>0
@@ -311,14 +307,7 @@ function compatNormalizeSqls(){
       WHEN ${roleText} IN ('user','') OR ${roleNum(0)} THEN 'user'
       WHEN ${mainName}<>'mrflammenfurz' AND (${superRole} OR ${adminRole}) THEN 'moderator'
       ELSE role END`;
-  // Wallet-Heilung: Coins bleiben (kaputter Typ -> sicherer
-  // Wert), Diamanten steigen um ceil(Defizit/100) - exakt, ohne
-  // ceil() (D1-Math nicht vorausgesetzt) und ohne Integer-
-  // Overflow bei absurd grossem Defizit (dann REAL-Zweig).
-  // Defizit<=0 (nur Typ kaputt, Gesamtwert ok) -> +0, nur der
-  // Typ wird numerisch, kein Wert sinkt, kein Heilungs-Loop.
-  const walletDeficit=`(${WALLET_FLOOR_TOTAL}-${walletTotalValue('coins','diamonds')})`;
-  const walletRaise=`(CASE WHEN ${walletDeficit}>0 THEN CASE WHEN ${walletDeficit}<=9000000000000000 THEN CAST(${walletDeficit}/100 AS INTEGER)+(CASE WHEN ${walletDeficit}>CAST(${walletDeficit}/100 AS INTEGER)*100 THEN 1 ELSE 0 END) ELSE ${walletDeficit}/100.0+1 END ELSE 0 END)`;
+  // 99: Wallet bleibt hier voellig unangetastet.
   return [
    // Rang kanonisch; fremdes DB-Admin max Moderator (auch in der
    // DB), Haupt-Admin-Aliase auf superadmin. Nicht-ASCII-Username
@@ -328,11 +317,6 @@ function compatNormalizeSqls(){
    `UPDATE users SET is_main_admin=CASE WHEN ${flagPos('is_main_admin')} THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
    `UPDATE users SET is_banned=CASE WHEN ${flagPos('is_banned')} THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
    `UPDATE users SET admin_mode=CASE WHEN admin_mode IS NULL OR trim(CAST(admin_mode AS TEXT))='' THEN 1 WHEN ${flagPos('admin_mode')} THEN 1 ELSE 0 END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
-   // Fehlende Wallet: Floor-Staende (Summe exakt Floor).
-   `INSERT OR IGNORE INTO wallets(user_id,coins,diamonds,updated_at) SELECT id,${WALLET_FLOOR_COINS},${WALLET_FLOOR_DIAMONDS},datetime('now') FROM users WHERE ${mainPred}`,
-   // Vorhandene Wallet nur bei kaputtem Typ oder Gesamtwert<
-   // Floor anfassen; Alles-Tausch bleibt byte-identisch.
-   `UPDATE wallets SET coins=${walletSafeValue('coins')},diamonds=${walletSafeValue('diamonds')}+${walletRaise},updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE ${mainPred}) AND (${walletBrokenType('coins','diamonds')} OR ${walletTotalValue('coins','diamonds')}<${WALLET_FLOOR_TOTAL})`,
   ];
 }
 async function ensureCompat(env){
@@ -517,7 +501,7 @@ export async function handleRequest(request,env){
             error:typeof v.error==='string'&&v.error.length<=200?v.error:(v.status===429?'Zu viele Anfragen. Bitte kurz warten.':'Anfrage abgelehnt.'),
             retryAfter:Math.min(86400,Math.max(1,Number(v.retry_after??v.retryAfter??v.retry_after_seconds)||60))};
         }
-        if(block&&(block.ki7||!(await isMainAdminSession(request,env)))){
+        if(block&&!(await isMainAdminSession(request,env))){ // 99: Haupt-Admin nie ausgesperrt, auch nicht per KI7-Verdict
           console.error('router firewall block',block.response?block.response.status:block.status,block.code||'');
           if(block.response)return finalize(block.response);
           return errJson(block.status,block.code,block.error,block.status===429?block.retryAfter:undefined);
@@ -603,11 +587,19 @@ export async function handleRequest(request,env){
   // Logout als Ausgang - Compat-/Gate-Fehler darf niemanden in
   // der Sitzung einsperren. Login-Bypass selbst unveraendert.
   const isEntry=ENTRY_PATHS.has(path)||path==='auth/social'||path.startsWith('auth/social/');
+  // 99 Zusatz Profil: 'Profil Zahlen/Details konnten nicht
+  // geladen' - Profil-Lese-Endpunkte duerfen nicht an einem
+  // Compat-/Gate-FEHLER scheitern (Handler lesen selbst ehrlich
+  // aus der DB und melden echte Fehler selbst). Firewall und
+  // eine echte Sperr-Antwort des Gates gelten weiter.
+  const isProfileRead=method==='GET'&&(['me/profile','me/stats','me/activity','me/visibility','me/profile-videos','profile','friends'].includes(path)
+    ||path.startsWith('profile/')||/^users\/[^/]+$/.test(path));
+  const compatExempt=isEntry||isProfileRead;
   try{await ensureCompat(env);}
   catch(e){await new Promise(r=>setTimeout(r,250));
    try{await ensureCompat(env);}
    catch(e2){console.error('router compat',e2&&e2.message);
-    if(!isEntry)
+    if(!compatExempt)
     return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}}
   // Snapshot 55 (KI8): Gate-Fehler (DB weg) ehrlich 503 statt 500;
   // Unter-Handler muessen eine Response liefern, sonst JSON-500
@@ -622,7 +614,7 @@ export async function handleRequest(request,env){
     await new Promise(r=>setTimeout(r,250));
     try{gate=await suspensionGate(request,env,path);}
     catch(e2){console.error('router gate',e2&&e2.message);
-    if(!isEntry)
+    if(!compatExempt)
     return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
     gate=null;}}
   }

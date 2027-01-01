@@ -15,24 +15,30 @@
 // - Only email-verified, adult, non-banned users are visible/usable.
 // - Admins are publicly unrecognizable (no role/badge in public payloads).
 // - Main admin (is_main_admin, operator-set) cannot be banned/demoted/
-//   deleted via API and his wallet floor is never lowered.
+//   deleted via API. Snapshot 99: NO wallet floor/minimum for anyone -
+//   ALL coins/diamonds are usable down to 0, never negative, and no
+//   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
 // Snapshot 98 (KI7, 5261-5270): eigene Firewall (src/firewall.js)
 // vor allen Routen, Haupt-Admin richtiges Passwort nie rate-
 // ausgesperrt (Fehlversuche verzoegert), Health weist Firewall-
 // Tabellen ehrlich aus. Admin nur MrFlammenfurz.
-// Snapshot 98 (KI7 Wallet): Haupt-Admin-Floor ist der GESAMTWERT
-// coins*149+diamonds*100 >= 6550000000004 Einheiten (0,0001 EUR),
-// NICHT je Waehrung. Alles eintauschbar inkl. geschuetzt, Haupt-
-// Admin fair ohne Spread, Ausgeben nur Ueberschuss-Gesamtwert.
+// Snapshot 99 (KI7 Wallet, User ausdruecklich): Floor/Mindest-
+// guthaben/Gesamtwert-Erhalt komplett entfernt. ALLE Coins und
+// Diamanten benutzbar: Tausch/Ausgaben/Admin-Abzug bis auf 0,
+// nie negativ, atomar/idempotent, all_in = voller Stand, Haupt-
+// Admin weiter fair ohne Spread. Kein MAX-Heilen/Auffuellen mehr,
+// bestehender Stand bleibt exakt wie er ist (nur Schutz faellt weg).
+// Snapshot 99 (KI7 Profil): GET /me/profile + /me/stats auch hier
+// selbstheilend (fehlende Tabellen/Spalten), keine pauschalen 503.
 // Snapshot 97 (KI7, 5161-5170): Login jede Schreibweise auch in
 // der DB (Vollbreite/Zero-Width/Trenner), Flags '+2'/'2e0' und
 // Rang '02'/'+2'/'.admin.' nie auf 0 loeschen, Zeitstempel
 // '0.00'/'-1' nie verifiziert, Premium-Plural/Synonyme ehrlich
 // 503, Health heilt Kern-Tabellen statt falschem DB-Fehler,
 // Wallet-Textbruch nie absenken (CAST REAL), DB-Fehler ehrlich
-// 503 statt 500. Floor nur MAX, Admin nur MrFlammenfurz.
+// 503 statt 500. Admin nur MrFlammenfurz. (Floor Snapshot 99 entfernt.)
 // Snapshot 96 (KI7, 5061-5070): Login/Register jede Schreibweise
 // (NFKC/Vollbreite/Zero-Width/E-Mail-Punkt), DB-Flags/Rang/Modus
 // active/wahr/t/haupt-admin/'2.0', Negativ-Zeitstempel nie
@@ -72,13 +78,10 @@ import { firewallGuard, ensureFirewallTables, firewallStatus } from './firewall.
 // Mensch aergere dich nicht + Vier gewinnt (Snapshot 56, KI4).
 import { GAMES as ENGINE_GAMES, BOT_NAMES, gamePlayer, gameInit, gamePlay, gameView, runBots, parseState } from './game-engine.js';
 
-// Referenz-Zusammensetzung des Haupt-Admin-Floors (Snapshot 98):
-// 6.711.409.396 Coins (=100.000.000,0004 EUR) + 55.500.000.000
-// Diamanten (=555.000.000 EUR). Geschuetzt ist NUR ihr Gesamtwert
-// in Einheiten zu 0,0001 EUR (Coin=149, Diamant=100), nicht jede
-// Waehrung einzeln - Coins=0 bei ~65,5 Mrd. Diamanten ist gueltig.
-export const WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 }; // main admin only
-export const WALLET_FLOOR_TOTAL_UNITS = 6550000000004; // = 655.000.000,0004 EUR, main admin only
+// Snapshot 99: kein Floor mehr. Exporte bleiben nur als 0-Compat
+// fuer Alt-Importeure - sie schuetzen/heilen nichts mehr.
+export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
+export const WALLET_FLOOR_TOTAL_UNITS = 0;
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -123,7 +126,7 @@ const roleNorm = (u) => {
 };
 function isMainAdmin(u) {
   // Snapshot 72 (KI7): Admin nur MrFlammenfurz - Flag an fremdem Namen
-  // gibt weder Admin noch Wallet-Floor (Guthaben wird nie gesenkt).
+  // gibt weder Admin noch Haupt-Admin-Schutz.
   if (!u || typeof u.username !== 'string') return false;
   // 95/4964: jede Schreibweise (Vollbreite/Zero-Width/Leerzeichen),
   // aber keine Lookalikes - NFKC faltet nur echte Zeichenformen.
@@ -192,8 +195,8 @@ function activeSuspensionUntil(u) {
 }
 /* Snapshot 88: Admin-Modus-Schalter nur MrFlammenfurz. Standard AN
    (fehlend/NULL = an, Altbestand). AUS sperrt Admin-Bereich und
-   Admin-Aktionen, aber NIE Wallet-Floor/Schutz des Haupt-Admins
-   (Guthaben wird nie gesenkt) und nie den Schalter selbst.
+   Admin-Aktionen, aber NIE den Schutz des Haupt-Admins und nie
+   den Schalter selbst. Wallet hat keinen Floor (Snapshot 99).
    Snapshot 90 (KI7, 4461): Alt-Text '0'/'false' ist AUS wie in
    chatrooms.js - vorher blieb der Modus in app.js faelschlich AN. */
 function adminModeOn(u) {
@@ -1412,6 +1415,10 @@ async function ensureAuthTables(env) {
     await run(env, "CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,account_visibility TEXT,show_city INTEGER,show_distance INTEGER)");
     // 97/5165: email_tokens fehlte hier - Bestaetigung/Reset endete
     // ohne Router-Compat mit 500, Health meldete falschen DB-Fehler.
+    // 99: Admin-Uebersicht/Report/Audit kippten auf Alt-DB ohne
+    // reports/admin_audit pauschal auf 503 - Tabellen selbst heilen.
+    await run(env, "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,reporter_id INTEGER,reported_id INTEGER,context TEXT,reason TEXT,details TEXT,message_id INTEGER,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,resolved_at TEXT,resolved_by INTEGER,target_user_id INTEGER,target_type TEXT,target_id TEXT)");
+    await run(env, "CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     await run(env, "CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,purpose TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     // Kern-Spalten an Alt-users heilen (nur wenn Tabelle existiert,
     // nie eine Fake-users-Tabelle anlegen).
@@ -1421,13 +1428,23 @@ async function ensureAuthTables(env) {
         ['birthdate', 'TEXT'], ['email_verified_at', 'TEXT'], ['role', "TEXT NOT NULL DEFAULT 'user'"],
         ['is_admin', 'INTEGER NOT NULL DEFAULT 0'], ['is_main_admin', 'INTEGER NOT NULL DEFAULT 0'],
         ['admin_mode', 'INTEGER NOT NULL DEFAULT 1'], ['is_banned', 'INTEGER NOT NULL DEFAULT 0'],
-        ['deactivated_at', 'TEXT'], ['suspended_until', 'TEXT'], ['city', 'TEXT']])
+        ['deactivated_at', 'TEXT'], ['suspended_until', 'TEXT'], ['city', 'TEXT'],
+        // 99 Profil: patchProfile/publicUser brauchen diese Spalten -
+        // fehlten sie in Alt-DB, kippte Profil-PATCH pauschal auf 503.
+        ['bio', 'TEXT'], ['avatar_url', 'TEXT'], ['visibility', 'TEXT'],
+        ['show_city', 'INTEGER NOT NULL DEFAULT 0'],
+        ['show_distance', 'INTEGER NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']])
         if (!(userCols.results || []).some((c) => c.name === n))
           await run(env, `ALTER TABLE users ADD COLUMN ${n} ${d}`);
     }
     for (const [table, cols] of [['sessions', [['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
       ['rate_limits', [['window_start', 'INTEGER NOT NULL DEFAULT 0'], ['count', 'INTEGER NOT NULL DEFAULT 0']]],
-      ['profiles', [['account_visibility', 'TEXT'], ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]]]) {
+      ['profiles', [['account_visibility', 'TEXT'], ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]],
+      ['reports', [['status', "TEXT NOT NULL DEFAULT 'open'"], ['target_user_id', 'INTEGER'],
+        ['target_type', 'TEXT'], ['target_id', 'TEXT'], ['context', 'TEXT'],
+        ['reason', 'TEXT'], ['details', 'TEXT']]],
+      ['admin_audit', [['actor_id', 'INTEGER'], ['action', 'TEXT'],
+        ['target_user_id', 'INTEGER'], ['details', 'TEXT'], ['created_at', 'TEXT']]]]) {
       const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
       for (const [n, d] of cols)
         if (!(have.results || []).some((c) => c.name === n))
@@ -1685,6 +1702,176 @@ async function patchProfile(env, req, user, body) {
   if (!fresh) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 90/4469
   await attachProfileMedia(env, fresh);
   return json(200, { ok: true, user: publicUser(fresh, { self: true }) });
+}
+
+// ---------- Profil lesen (Snapshot 99, KI7 Zusatz) ----------
+// 'Profil Zahlen/Details konnten nicht geladen': /me lief (app.js),
+// /me/profile + /me/stats liefen nur in legacy.js und fielen bei
+// fehlenden Tabellen/Spalten (Migrationen nicht ausgefuehrt) oder
+// Compat-Fehler pauschal auf 503. Hier dieselben Endpunkte
+// selbstheilend in app.js: fehlende Tabellen/Spalten werden
+// angelegt, echte Zahlen aus der DB, kein Fake-0 bei Fehler.
+const profileReadByDb = new WeakMap();
+async function ensureProfileReadTables(env) {
+  if (!env?.DB) throw new Error('db_unavailable');
+  const st = profileReadByDb.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = (async () => {
+    await ensureAuthTables(env);
+    const creates = [
+      `CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,
+         looking_for TEXT, interests TEXT, is_visible INTEGER NOT NULL DEFAULT 0,
+         gender TEXT, dating_visible INTEGER NOT NULL DEFAULT 0,
+         dating_suspended INTEGER NOT NULL DEFAULT 0,
+         account_visibility TEXT NOT NULL DEFAULT 'public',
+         show_city INTEGER NOT NULL DEFAULT 0,
+         show_distance INTEGER NOT NULL DEFAULT 0,
+         coarse_lat REAL, coarse_lon REAL, last_active_at TEXT,
+         location_updated_at TEXT, dating_profile_created_at TEXT,
+         dating_bio TEXT, dating_photos TEXT)`,
+      `CREATE TABLE IF NOT EXISTS follows(follower_id INTEGER NOT NULL,
+         following_id INTEGER NOT NULL,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+         PRIMARY KEY(follower_id,following_id))`,
+      `CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL,
+         blocked_id INTEGER NOT NULL,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+         PRIMARY KEY(blocker_id,blocked_id))`,
+      `CREATE TABLE IF NOT EXISTS videos(id INTEGER PRIMARY KEY AUTOINCREMENT,
+         user_id INTEGER NOT NULL, title TEXT, description TEXT,
+         video_url TEXT, thumbnail_url TEXT,
+         views INTEGER NOT NULL DEFAULT 0,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+         visibility TEXT NOT NULL DEFAULT 'public',
+         moderation_status TEXT NOT NULL DEFAULT 'visible')`,
+      `CREATE TABLE IF NOT EXISTS video_likes(user_id INTEGER NOT NULL,
+         video_id INTEGER NOT NULL,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+         PRIMARY KEY(user_id,video_id))`,
+      `CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY AUTOINCREMENT,
+         video_id INTEGER, live_session_id INTEGER, user_id INTEGER NOT NULL,
+         body TEXT, moderation_status TEXT NOT NULL DEFAULT 'visible',
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    ];
+    for (const sql of creates) await run(env, sql);
+    // Fehlende Spalten an Alt-Tabellen heilen (nur ADD, nie Daten weg).
+    const wanted = {
+      profiles: [['looking_for', 'TEXT'], ['interests', 'TEXT'],
+        ['is_visible', 'INTEGER NOT NULL DEFAULT 0'], ['gender', 'TEXT'],
+        ['dating_visible', 'INTEGER NOT NULL DEFAULT 0'],
+        ['dating_suspended', 'INTEGER NOT NULL DEFAULT 0'],
+        ['account_visibility', "TEXT NOT NULL DEFAULT 'public'"],
+        ['show_city', 'INTEGER NOT NULL DEFAULT 0'],
+        ['show_distance', 'INTEGER NOT NULL DEFAULT 0'],
+        ['coarse_lat', 'REAL'], ['coarse_lon', 'REAL'],
+        ['last_active_at', 'TEXT'], ['location_updated_at', 'TEXT'],
+        ['dating_profile_created_at', 'TEXT'], ['dating_bio', 'TEXT'],
+        ['dating_photos', 'TEXT']],
+      follows: [['follower_id', 'INTEGER'], ['following_id', 'INTEGER'],
+        ['created_at', 'TEXT']],
+      blocks: [['blocker_id', 'INTEGER'], ['blocked_id', 'INTEGER'],
+        ['created_at', 'TEXT']],
+      videos: [['user_id', 'INTEGER'], ['title', 'TEXT'],
+        ['visibility', "TEXT NOT NULL DEFAULT 'public'"],
+        ['moderation_status', "TEXT NOT NULL DEFAULT 'visible'"]],
+      video_likes: [['user_id', 'INTEGER'], ['video_id', 'INTEGER']],
+      comments: [['video_id', 'INTEGER'], ['user_id', 'INTEGER'],
+        ['body', 'TEXT'],
+        ['moderation_status', "TEXT NOT NULL DEFAULT 'visible'"]],
+    };
+    for (const [table, cols] of Object.entries(wanted)) {
+      const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+      const names = new Set((have.results || []).map((c) => c.name));
+      for (const [n, d] of cols)
+        if (!names.has(n)) await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
+    }
+  })().then(() => profileReadByDb.set(env.DB, { ready: true }))
+    .catch((e) => { profileReadByDb.delete(env.DB); throw e; });
+  profileReadByDb.set(env.DB, { promise });
+  return promise;
+}
+async function ownProfile(env, user) {
+  await ensureProfileReadTables(env);
+  await run(env, 'INSERT OR IGNORE INTO profiles(user_id) VALUES(?1)', user.id);
+  const row = await first(env,
+    `SELECT u.username, u.email, u.display_name, u.bio, u.city, u.avatar_url,
+            p.interests, p.gender, p.dating_visible, p.dating_suspended,
+            p.account_visibility, p.show_city, p.show_distance,
+            p.dating_profile_created_at
+     FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?1`, user.id);
+  if (!row) return fail(404, 'profile_not_found', 'Profil nicht gefunden.');
+  const mediaUser = { id: user.id, username: row.username, avatar_url: row.avatar_url };
+  await attachProfileMedia(env, mediaUser);
+  const datingCreated = presentTs(row.dating_profile_created_at);
+  const links = parseProfileLinks(mediaUser._profile_links_json);
+  return json(200, { ok: true, profile: {
+    username: row.username, email: row.email || null,
+    display_name: row.display_name, bio: row.bio || null,
+    interests: row.interests || null, gender: row.gender || null,
+    dating_profile_created: datingCreated,
+    dating_visible: datingCreated && strictFlag(row.dating_visible),
+    dating_suspended: strictFlag(row.dating_suspended),
+    show_city: strictFlag(row.show_city),
+    show_distance: strictFlag(row.show_distance),
+    account_visibility: ['public', 'followers', 'private'].includes(row.account_visibility)
+      ? row.account_visibility : 'public',
+    city: row.city || null, city_editable: false, birthdate_editable: false,
+    username_editable: false, email_editable: false,
+    avatar_url: mediaUser._avatar_version
+      ? `/api/profile/avatar/${row.username}?v=${mediaUser._avatar_version}`
+      : safeOwnAvatarUrl(mediaUser),
+    avatar_upload_enabled: true,
+    banner_url: mediaUser._banner_version
+      ? `/api/profile/banner/${row.username}?v=${mediaUser._banner_version}` : null,
+    banner_upload_enabled: true,
+    links, profile_links: links, links_enabled: true,
+  } });
+}
+async function ownStats(env, user) {
+  await ensureProfileReadTables(env);
+  const me = user.id;
+  // Wie legacy me/stats: nur verifizierte Erwachsene, nicht
+  // gesperrt (Haupt-Admin nie), Blockaden beidseitig raus.
+  // Altersfenster 18-120 nach Europe/Berlin als Datumsbereich.
+  const t = berlinToday();
+  const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const latest = ymd(t.y - 18, t.m, t.d);
+  const earliestDate = new Date(Date.UTC(t.y - 121, t.m - 1, t.d) + 86400e3);
+  const earliest = ymd(earliestDate.getUTCFullYear(),
+    earliestDate.getUTCMonth() + 1, earliestDate.getUTCDate());
+  const eligible = (a) => `${VERIFIED_SQL(`${a}.email_verified_at`)}
+    AND (NOT ${FLAG_SQL(`${a}.is_banned`)} OR ${MAIN_SQL(a)})
+    AND ${TS_ABSENT_SQL(`${a}.deactivated_at`)}
+    AND ${a}.birthdate BETWEEN '${earliest}' AND '${latest}'`;
+  const notBlocked = (a) => `NOT EXISTS (SELECT 1 FROM blocks bl
+    WHERE (bl.blocker_id=?1 AND bl.blocked_id=${a}.id)
+       OR (bl.blocker_id=${a}.id AND bl.blocked_id=?1))`;
+  const count = async (sql) => {
+    const r = await first(env, sql, me);
+    const n = Number(r?.n);
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error('profile_stats_unavailable');
+    return n;
+  };
+  const stats = {
+    following: await count(`SELECT COUNT(*) AS n FROM follows f
+      JOIN users fu ON fu.id = f.following_id
+      WHERE f.follower_id = ?1 AND ${eligible('fu')} AND ${notBlocked('fu')}`),
+    followers: await count(`SELECT COUNT(*) AS n FROM follows f
+      JOIN users fu ON fu.id = f.follower_id
+      WHERE f.following_id = ?1 AND ${eligible('fu')} AND ${notBlocked('fu')}`),
+    videos_count: await count(
+      'SELECT COUNT(*) AS n FROM videos WHERE user_id = ?1'),
+    likes_received: await count(`SELECT COUNT(*) AS n FROM video_likes vl
+      JOIN videos v ON v.id = vl.video_id
+      JOIN users lu ON lu.id = vl.user_id
+      WHERE v.user_id = ?1 AND ${eligible('lu')} AND ${notBlocked('lu')}`),
+    comments_received: await count(`SELECT COUNT(*) AS n FROM comments c
+      JOIN videos v ON v.id = c.video_id
+      JOIN users cu ON cu.id = c.user_id
+      WHERE v.user_id = ?1 AND ${eligible('cu')} AND ${notBlocked('cu')}`),
+  };
+  return json(200, { ok: true, stats });
 }
 
 // ---------- Profilbild / Banner / Links (Snapshot 53, KI2) ----------
@@ -2243,52 +2430,24 @@ async function deactivateOrDelete(env, req, user, body, mode) {
 
 // ---------- wallet ----------
 const COIN_EUR = 0.0149, DIAMOND_EUR = 0.01; // 100 coins = 1.49 EUR, 100 diamonds = 1 EUR
-// Snapshot 98 (KI7 Wallet): Wert-Einheiten zu 0,0001 EUR exakt als
-// Ganzzahl (Coin 149, Diamant 100) statt Float-EUR - der Floor ist
-// der Gesamtwert, Rundung darf ihn nie scheinbar senken/erhoehen.
-const COIN_UNITS = 149n, DIAMOND_UNITS = 100n;
-const WALLET_FLOOR_UNITS = 6550000000004n; // WALLET_FLOOR_TOTAL_UNITS
+// Snapshot 99 (KI7 Wallet): KEIN Floor/Mindestguthaben mehr -
+// spendable/exchangeable ist fuer JEDEN (auch Haupt-Admin) der
+// volle Stand, protected/floor sind ehrlich 0. Felder bleiben
+// fuer Frontend-Compat, zeigen aber keinen Schutz mehr an.
 function walletView(w, user) {
   const coinsEur = w.coins * COIN_EUR, diamondsEur = w.diamonds * DIAMOND_EUR;
   const totalEur = Math.round((coinsEur + diamondsEur) * 100) / 100;
-  // Ausgebbar ist nur der Ueberschuss-GESAMTWERT ueber dem Floor
-  // (Haupt-Admin) bzw. der volle Stand (andere). spendable_* ist je
-  // Waehrung das Maximum, wenn nur diese Waehrung ausgegeben wird
-  // (min(Stand, floor(Ueberschuss/149 bzw. /100))) - beide zusammen
-  // sind nicht gleichzeitig ausgebbar. Eintauschbar ist dagegen
-  // immer der volle Stand inkl. geschuetztem Teil (exchangeable_*).
   const main = isMainAdmin(user);
-  let spendableCoins = w.coins, spendableDiamonds = w.diamonds;
-  let protectedTotalEur = 0, spendableTotalEur = totalEur;
-  if (main) {
-    if (Number.isSafeInteger(w.coins) && Number.isSafeInteger(w.diamonds)) {
-      const totalUnits = BigInt(w.coins) * COIN_UNITS + BigInt(w.diamonds) * DIAMOND_UNITS;
-      const excess = totalUnits > WALLET_FLOOR_UNITS ? totalUnits - WALLET_FLOOR_UNITS : 0n;
-      spendableCoins = Number(BigInt(w.coins) < excess / COIN_UNITS ? BigInt(w.coins) : excess / COIN_UNITS);
-      spendableDiamonds = Number(BigInt(w.diamonds) < excess / DIAMOND_UNITS ? BigInt(w.diamonds) : excess / DIAMOND_UNITS);
-      // 1 Cent = 100 Einheiten, kaufmaennisch auf Cent gerundet.
-      const protectedUnits = totalUnits < WALLET_FLOOR_UNITS ? totalUnits : WALLET_FLOOR_UNITS;
-      protectedTotalEur = Number((protectedUnits + 50n) / 100n) / 100;
-      spendableTotalEur = Number((excess + 50n) / 100n) / 100;
-    } else { // gebrochener Altstand (Diamanten REAL): Float-Pfad
-      const totalUnits = w.coins * 149 + w.diamonds * 100;
-      const excess = Math.max(0, totalUnits - WALLET_FLOOR_TOTAL_UNITS);
-      spendableCoins = Math.min(w.coins, Math.floor(excess / 149));
-      spendableDiamonds = Math.min(w.diamonds, Math.floor(excess / 100));
-      protectedTotalEur = Math.round(Math.min(totalUnits, WALLET_FLOOR_TOTAL_UNITS) / 100) / 100;
-      spendableTotalEur = Math.round(excess / 100) / 100;
-    }
-  }
   return {
     coins: w.coins, diamonds: w.diamonds,
-    spendable_coins: spendableCoins,
-    spendable_diamonds: spendableDiamonds,
-    protected_coins: w.coins - spendableCoins,
-    protected_diamonds: w.diamonds - spendableDiamonds,
+    spendable_coins: w.coins,
+    spendable_diamonds: w.diamonds,
+    protected_coins: 0,
+    protected_diamonds: 0,
     exchangeable_coins: w.coins, exchangeable_diamonds: w.diamonds,
-    floor_total_eur: main ? 655000000 : 0,
-    protected_total_eur: protectedTotalEur,
-    spendable_total_eur: spendableTotalEur,
+    floor_total_eur: 0,
+    protected_total_eur: 0,
+    spendable_total_eur: totalEur,
     exchange_spread_percent: main ? 0 : 10,
     coins_eur: Math.round(coinsEur * 100) / 100,
     diamonds_eur: Math.round(diamondsEur * 100) / 100,
@@ -2322,43 +2481,10 @@ async function ensureWalletTables(env) {
 }
 async function getWallet(env, user) {
   await ensureWalletTables(env); // 93/100x: fehlende Tabelle heilen statt 500
+  // Nur fehlende Zeile = neues leeres Wallet (0/0). Ein BESTEHENDER
+  // Stand wird nie erhoeht/gesenkt/geheilt (Snapshot 99: kein
+  // MAX, kein Auffuellen auf irgendeinen Wert, fuer niemanden).
   await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id);
-  if (isMainAdmin(user)) {
-    // Snapshot 98 (KI7 Wallet): Floor = GESAMTWERT, keine Pro-
-    // Waehrung-MAX mehr (Coins=0/Diamanten ~65,5 Mrd. nach Alles-
-    // Tausch bleibt exakt stehen). Heilung NUR wenn der Gesamtwert
-    // unter dem Floor liegt: Diamanten um ceil(Defizit/100)
-    // anheben, nie etwas senken. Kaputter Altbestand (NULL/Text/
-    // negativ) wird vorher sicher normalisiert: numerisch exakt,
-    // sonst CAST-Wert, mindestens 0 - die gesunde Waehrung bleibt
-    // dabei immer unveraendert. Ein atomares UPDATE, damit ein
-    // paralleler Tausch/Kauf nie ueberschrieben wird. Die CASE-
-    // Schranken verhindern Int64-Overflow bei kaputten Riesen-
-    // staenden (die meldet die Pruefung unten ehrlich als
-    // wallet_unavailable, statt sie zu senken).
-    const normCoins = `(CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,0)
-      ELSE MAX(COALESCE(CAST(coins AS REAL),0),0) END)`;
-    const normDiamonds = `(CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,0)
-      ELSE MAX(COALESCE(CAST(diamonds AS REAL),0),0) END)`;
-    const totalUnits = `(CASE WHEN ${normCoins} > 30000000000000000
-        OR ${normDiamonds} > 40000000000000000 THEN ?1
-      ELSE ${normCoins} * 149 + ${normDiamonds} * 100 END)`;
-    const healDiamonds = `(CASE WHEN ${totalUnits} < ?1
-      THEN (CAST(?1 - ${totalUnits} AS INTEGER)
-        + CASE WHEN (?1 - ${totalUnits}) > CAST(?1 - ${totalUnits} AS INTEGER) THEN 1 ELSE 0 END
-        + 99) / 100
-      ELSE 0 END)`;
-    await run(env,
-      `UPDATE wallets SET
-         coins=${normCoins},
-         diamonds=${normDiamonds} + ${healDiamonds},
-         updated_at=?2
-       WHERE user_id=?3 AND (typeof(coins) NOT IN ('integer','real')
-                          OR typeof(diamonds) NOT IN ('integer','real')
-                          OR coins < 0 OR diamonds < 0
-                          OR ${totalUnits} < ?1)`,
-      WALLET_FLOOR_TOTAL_UNITS, nowIso(), user.id);
-  }
   let wallet;
   try {
     wallet = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
@@ -2370,14 +2496,14 @@ async function getWallet(env, user) {
     throw e;
   }
   // Snapshot 88 (KI7, 4266): fehlende/kaputte Wallet nie als
-  // 0-Guthaben melden (Wallet nie senken), nie walletView(null)-500.
+  // 0-Guthaben melden, nie walletView(null)-500. Kaputt (NULL/
+  // Text ohne Zahl/negativ/unsicher gross) ehrlich unavailable
+  // statt still auf 0 oder einen Mindestwert zu "heilen".
   if (!wallet || wallet.coins == null || wallet.diamonds == null
       || wallet.coins === '' || wallet.diamonds === ''
       || !Number.isFinite(Number(wallet.coins)) || !Number.isFinite(Number(wallet.diamonds)))
     throw new Error('wallet_unavailable');
   wallet.coins = Number(wallet.coins); wallet.diamonds = Number(wallet.diamonds);
-  // 92/4666: negativer/unsicherer Altstand nie als Guthaben melden
-  // (Haupt-Admin ist oben schon auf den Gesamtwert-Floor geheilt).
   if (wallet.coins < 0 || wallet.diamonds < 0
       || wallet.coins > Number.MAX_SAFE_INTEGER
       || wallet.diamonds > Number.MAX_SAFE_INTEGER)
@@ -2385,17 +2511,14 @@ async function getWallet(env, user) {
   return wallet;
 }
 const idemKeyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(k);
-// Atomic balance change with main-admin TOTAL-value floor, in ONE
-// D1 batch (transaction): the ledger row is the claim - it is
-// inserted only if each post-delta currency stays >= 0, the main
-// admin post-delta total coins*149+diamonds*100 stays >= floor
-// (kind='exchange' gets 149 units rounding tolerance, getWallet
-// heals the deficit right after) and the idempotency key is new;
-// the wallet update runs only if that claim row exists. A retry
-// with the same key+amount is a duplicate, same key+different
-// amount/kind is a conflict, insufficient/floor returns null.
-// No partial state. Exchange is never floor-blocked in practice:
-// fair rounding loses at most 74 units, inside the tolerance.
+// Atomic balance change in ONE D1 batch (transaction): the
+// ledger row is the claim - inserted only if each post-delta
+// currency stays >= 0 (bis auf 0 erlaubt, nie negativ, KEIN
+// Floor/Mindeststand fuer niemanden, Snapshot 99) and the
+// idempotency key is new; the wallet update runs only if that
+// claim row exists. Retry same key+amount = duplicate, same
+// key+different amount/kind = conflict, insufficient = null.
+// No partial state.
 async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idempotencyKey, meta = {}) {
   if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta)) return null;
   const key = idempotencyKey || `sys-${randomToken(16)}`;
@@ -2415,43 +2538,26 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
       ? { duplicate: true, tx: existing, wallet: await getWallet(env, user) }
       : { conflict: true, tx: existing, wallet: await getWallet(env, user) };
   }
-  const before = await getWallet(env, user); // row exists, total floor healed first
+  const before = await getWallet(env, user); // row exists, stand unveraendert
   // 93/4763: Ueberlauf ehrlich VOR der Buchung ablehnen - sonst
-  // buchte die DB, getWallet() meldete danach wallet_unavailable
-  // (500 nach Erfolg, falscher DB-Fehler) und JS-Praezision koennte
-  // den Floor-Stand scheinbar senken. Nie senken.
+  // buchte die DB und getWallet() meldete danach unavailable.
   if (before.coins + coinsDelta > Number.MAX_SAFE_INTEGER
       || before.diamonds + diamondsDelta > Number.MAX_SAFE_INTEGER)
     return { overflow: true, wallet: before };
-  // Snapshot 98: Schwelle ist der Gesamtwert, nicht je Waehrung.
-  // Exchange-Toleranz 149 Einheiten nur fuer die faire Rundung
-  // (max. 74 Verlust); getWallet() heilt danach auf >= Floor.
-  const main = isMainAdmin(user);
-  const floorThreshold = main
-    ? WALLET_FLOOR_TOTAL_UNITS - (kind === 'exchange' ? 149 : 0) : 0;
-  // Gesamtwert-Bedingung atomar im Batch, overflow-sicher: ueber
-  // 1e15 je Waehrung ist der Gesamtwert (bei Post >= 0) sicher
-  // ueber dem Floor, darunter passt coins*149+diamonds*100 immer
-  // in Int64. Post je Waehrung >= 0 und <= MAX_SAFE_INTEGER.
-  const totalOk = (c, d, threshold) => `(CASE WHEN (${c}) > 1000000000000000
-      OR (${d}) > 1000000000000000 THEN 1
-    WHEN (${c}) * 149 + (${d}) * 100 >= ${threshold} THEN 1 ELSE 0 END) = 1`;
   const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
        SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6 FROM wallets w
        WHERE w.user_id=?1 AND w.coins+?3>=0 AND w.diamonds+?4>=0
          AND w.coins+?3<=?7 AND w.diamonds+?4<=?7
-         AND ${totalOk('w.coins+?3', 'w.diamonds+?4', '?8')}
          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
-      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), Number.MAX_SAFE_INTEGER, floorThreshold),
+      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), Number.MAX_SAFE_INTEGER),
     env.DB.prepare(
       `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
        WHERE user_id=?4 AND coins+?1>=0 AND diamonds+?2>=0
          AND coins+?1<=?5 AND diamonds+?2<=?5
-         AND ${totalOk('coins+?1', 'diamonds+?2', '?6')}
-         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?7)`)
-      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, floorThreshold, key),
+         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?6)`)
+      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, key),
   ]);
   if (results[0].meta?.changes && !results[1].meta?.changes) {
     // Snapshot 52 (KI7): Ledger-Claim ohne Wallet-Buchung darf nicht
@@ -2461,7 +2567,7 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
     return null;
   }
   if (!results[0].meta?.changes) {
-    // Lost an idempotency race, or insufficient/floor: tell them apart.
+    // Lost an idempotency race, or insufficient: tell them apart.
     const raced = await first(env,
       'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
     if (raced) {
@@ -2491,10 +2597,10 @@ async function walletExchange(env, req, user, body) {
     diamond_to_coin: 'diamonds_to_coins', diamonds_to_coin: 'diamonds_to_coins',
     diamond_to_coins: 'diamonds_to_coins', diamonds_coins: 'diamonds_to_coins' }[dirRaw] || dirRaw;
   if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
-  // Snapshot 98 (KI7 Wallet): Alles-Tausch ist echt - all_in /
-  // use_all_balance / all_balance:true tauscht den vollen Server-
-  // stand der Quellwaehrung inkl. geschuetztem Teil, amount darf
-  // fehlen. Euro-Betraege bleiben ehrlich abgelehnt.
+  // Alles-Tausch ist echt - all_in / use_all_balance /
+  // all_balance:true tauscht den vollen Serverstand der
+  // Quellwaehrung (Snapshot 99: es gibt keinen geschuetzten
+  // Teil mehr), amount darf fehlen. Euro ehrlich abgelehnt.
   const allFlags = ['all_in', 'use_all_balance', 'all_balance']
     .filter((f) => body[f] !== undefined);
   if (allFlags.some((f) => typeof body[f] !== 'boolean')
@@ -2506,8 +2612,10 @@ async function walletExchange(env, req, user, body) {
     return fail(400, 'exchange_amount_invalid', 'Bitte einen Betrag in Coins oder Diamanten angeben; Euro-Tausch gibt es nicht. Es wurde nichts getauscht.');
   let amount = typeof body.amount === 'number' ? body.amount : NaN;
   const amountGiven = body.amount !== undefined;
+  // Snapshot 99: keine 1e12-Kappe mehr - der volle Stand (auch
+  // > 1e12) ist tauschbar, nur Safe-Integer/positiv bleibt Pflicht.
   if ((!allIn || amountGiven)
-      && (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12))
+      && (!Number.isSafeInteger(amount) || amount <= 0))
     return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
   if (!idemKeyOk(key)) return fail(400, 'idempotency_key_invalid', 'Tausch konnte nicht sicher gestartet werden. Bitte erneut versuchen.');
@@ -2552,10 +2660,9 @@ async function walletExchange(env, req, user, body) {
     'recipient_user_id', 'gift_to_user_id', 'to_user_id', 'user_id',
     'all_in', 'use_all_balance', 'all_balance'].includes(k)))
     return fail(400, 'exchange_field_unsupported', 'Diese Angabe gibt es beim Tauschen nicht. Es wurde nichts getauscht.');
-  // Snapshot 98: Haupt-Admin tauscht fair ohne Spread, exakt
-  // gerundet per BigInt (Coins->Diamanten (n*149+50)/100,
-  // Diamanten->Coins (n*100+74)/149), auch den geschuetzten Teil
-  // bis zum vollen Stand. Andere Nutzer wie bisher 10% Spread.
+  // Haupt-Admin tauscht fair ohne Spread, exakt gerundet per
+  // BigInt (Coins->Diamanten (n*149+50)/100, Diamanten->Coins
+  // (n*100+74)/149), bis zum vollen Stand. Andere: 10% Spread.
   const main = isMainAdmin(user);
   const convert = (amt) => (direction === 'coins_to_diamonds'
     ? (main ? Number((BigInt(amt) * 149n + 50n) / 100n)
@@ -2595,20 +2702,22 @@ async function walletExchange(env, req, user, body) {
         coins_delta: Number(existing.coins_delta), diamonds_delta: Number(existing.diamonds_delta),
         wallet: walletView(await getWallet(env, user), user) });
     }
-    // Voller Serverstand der Quellwaehrung (getWallet heilt den
-    // Gesamtwert-Floor vorher). Kappe 1e12 bleibt auch hier.
+    // Voller Serverstand der Quellwaehrung, exakt wie er ist
+    // (kein Heilen/Auffuellen, keine Kappe - Snapshot 99).
     const wallet = await getWallet(env, user);
     const balance = srcCur === 'coins' ? wallet.coins : wallet.diamonds;
     const fullAmount = Math.floor(balance);
     if (amountGiven && amount !== fullAmount)
       return fail(400, 'exchange_amount_invalid', 'Der Betrag passt nicht zum vollen Guthaben. Es wurde nichts getauscht.');
     amount = fullAmount;
-    if (!Number.isSafeInteger(amount) || amount > 1e12)
+    if (!Number.isSafeInteger(amount))
       return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
     if (amount <= 0)
       return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts getauscht.');
   }
   const gotAmount = convert(amount);
+  if (!Number.isSafeInteger(gotAmount))
+    return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
   if (gotAmount <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
   const coinsDelta = direction === 'coins_to_diamonds' ? -amount : gotAmount;
   const diamondsDelta = direction === 'coins_to_diamonds' ? gotAmount : -amount;
@@ -2618,9 +2727,9 @@ async function walletExchange(env, req, user, body) {
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
   if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
-  // Tausch wird nie vom Floor blockiert (Gesamtwert bleibt bis auf
-  // Rundung erhalten) - Fehlschlag heisst nur: echter Stand reicht
-  // nicht (z. B. paralleler Tausch war schneller).
+  // Kein Floor blockiert den Tausch (Snapshot 99) - Fehlschlag
+  // heisst nur: echter Stand reicht nicht (z. B. paralleler
+  // Tausch war schneller), nie negativ.
   if (!result) return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts getauscht.');
   return json(200, { ok: true, duplicate: result.duplicate, direction, amount, all_in: allIn, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, user) }); // Snapshot 72: volles Echo
 }
@@ -3684,7 +3793,7 @@ export async function handleRequest(req, env) {
         // Registrierung/Login/Wallet an fehlenden Spalten scheitern.
         const probes = {
           // 90/4468: Rang/Admin-Flags sind Kern (ohne sie kein
-          // Haupt-Admin/Floor) - admin_mode bewusst NICHT, die
+          // Haupt-Admin) - admin_mode bewusst NICHT, die
           // Spalte legt der Router an, fehlend ist kein DB-Fehler.
           users: 'SELECT id,username,email,password_hash,birthdate,email_verified_at,role,is_admin,is_main_admin FROM users LIMIT 0',
           sessions: 'SELECT id,user_id,token_hash,expires_at FROM sessions LIMIT 0',
@@ -3819,7 +3928,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/premium': ['POST'], '/api/premium/subscribe': ['POST'],
       '/api/premium/buy': ['POST'],
       '/api/me/admin-mode': ['POST'],
-      '/api/me/profile': ['PATCH'], '/api/me/password': ['POST'],
+      '/api/me/profile': ['GET', 'PATCH'], '/api/me/stats': ['GET'],
+      '/api/me/password': ['POST'],
       '/api/me/export': ['GET'], '/api/me/deactivate': ['POST'],
       '/api/me/delete': ['POST'], '/api/logout': ['POST'],
       '/api/logout-all': ['POST'], '/api/me/sessions': ['GET'],
@@ -3884,7 +3994,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     // Snapshot 88: Admin-Modus an/aus, nur MrFlammenfurz selbst.
     // Fremde sehen 404 (kein Oracle), Schalter geht auch im AUS
-    // immer wieder an. Wallet-Floor/Schutz bleibt in beiden Modi.
+    // immer wieder an. Haupt-Admin-Schutz bleibt in beiden Modi.
     if (path === '/api/me/admin-mode' && method === 'POST') {
       if (!isMainAdmin(user)) return fail(404, 'not_found', 'Nicht gefunden.');
       if (!(await rateLimit(env, `admin-mode:${user.id}`, 30, 60)))
@@ -3925,6 +4035,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/profile/links' && method === 'PUT') return putProfileLinks(env, user, body);
     const mediaMatch = /^\/api\/profile\/(avatar|banner)\/([A-Za-z0-9._-]+)$/.exec(path);
     if (mediaMatch && method === 'GET') return serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
+    if (path === '/api/me/profile' && method === 'GET') return ownProfile(env, user);
+    if (path === '/api/me/stats' && method === 'GET') return ownStats(env, user);
     if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
     if (path === '/api/me/password' && method === 'POST') return changePassword(env, req, user, body);
     if (path === '/api/me/export' && method === 'GET') return exportData(env, user, url);
@@ -4294,8 +4406,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         } else if (action === 'wallet-adjust') {
           const coinsDelta = typeof body.coins_delta === 'number' ? body.coins_delta : (body.coins_delta == null ? 0 : NaN);
           const diamondsDelta = typeof body.diamonds_delta === 'number' ? body.diamonds_delta : (body.diamonds_delta == null ? 0 : NaN);
-          if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta) || (!coinsDelta && !diamondsDelta)
-              || Math.abs(coinsDelta) > 1e12 || Math.abs(diamondsDelta) > 1e12) {
+          // Snapshot 99: keine 1e12-Kappe - Admin-Abzug darf den
+          // vollen Stand bis auf 0 abbuchen (nie negativ, atomar).
+          if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta) || (!coinsDelta && !diamondsDelta)) {
             return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
           }
           // Snapshot 86 (KI6, 4059): absolute Zielstaende (coins/
@@ -4327,22 +4440,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
           if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts gebucht, das Guthaben bleibt unverändert.');
           if (!result) {
-            // Snapshot 98: wallet_floor_protected nur, wenn die
-            // Senkung den Haupt-Admin unter den Gesamtwert-Floor
-            // braechte; sonst ist es schlicht zu wenig Stand in
-            // einer Waehrung (Post je Waehrung >= 0 bleibt Pflicht).
-            let floorHit = false;
-            if (isMainAdmin(target)) {
-              const cur = await getWallet(env, target);
-              const postCoins = cur.coins + coinsDelta, postDiamonds = cur.diamonds + diamondsDelta;
-              floorHit = postCoins >= 0 && postDiamonds >= 0
-                && (Number.isSafeInteger(postCoins) && Number.isSafeInteger(postDiamonds)
-                  ? BigInt(postCoins) * COIN_UNITS + BigInt(postDiamonds) * DIAMOND_UNITS < WALLET_FLOOR_UNITS
-                  : postCoins * 149 + postDiamonds * 100 < WALLET_FLOOR_TOTAL_UNITS);
-            }
-            return floorHit
-              ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen. Es wurde nichts gebucht.')
-              : fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts gebucht.');
+            // Snapshot 99: kein Floor mehr - Fehlschlag ist nur
+            // echter Stand zu klein (Post waere negativ).
+            return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts gebucht.');
           }
           const auditLogged = result.duplicate ? true
             : await auditSafe(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
@@ -4362,6 +4462,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
   } catch (e) {
     // 96/5066: kaputter Wallet-Altstand ehrlich 503, kein 500/
     // falscher DB-Fehler; Guthaben wurde nicht gesenkt/geaendert.
+    if (e && e.message === 'profile_stats_unavailable')
+      return fail(503, 'profile_stats_unavailable', 'Deine Zahlen konnten gerade nicht geladen werden. Bitte gleich erneut versuchen.');
     if (e && e.message === 'wallet_unavailable')
       return fail(503, 'wallet_unavailable', 'Guthaben gerade nicht verfügbar. Es wurde nichts geändert, bitte gleich erneut versuchen.');
     // 97/5167: echter DB-Fehler (Lock/fehlende Tabelle) ehrlich

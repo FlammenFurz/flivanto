@@ -1,3 +1,16 @@
+// Snapshot 99 (KI4, Aufgaben 5331-5340): Keine Logik-Aenderung -
+// 1800 Partien (alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot
+// normal + 25x leicht, Spielerzahl 2-4 rotiert, 27651 Schritte,
+// 145219 Views mit Geheimnis-Scan je Schritt) plus 107 Zielproben
+// (genau 8 Spiele/andere IDs abgelehnt, Mensch Safe 5/15/25/35 +
+// Start 0/10/20/30 fangfrei, Schlagen packen/werfen ausserhalb,
+// Geist-Schlagen ohne Punkte, Bot Tim/Lisa normal, Bot-Platz-
+// Uebernahme/Sitz->Bot ohne Sitz-Verlust, Quiz 65 Fragen/7
+// Kategorien/20 s/Geheimnis bis Aufloesung, move_id-Idempotenz
+// inkl. 409-Konflikt ohne Mutation, Override-Felder abgelehnt,
+// alle gegangen = kein Sieger/Award) und 1000 Fuzz-Faelle:
+// 0 Fehler. Bericht: work/snapshot99/ki4.md.
+//
 // Snapshot 98 (KI4, Aufgaben 5231-5240): Quiz-Pool auf 65 Fragen
 // in 7 Kategorien gebracht (Tiere -> Natur & Wissenschaft, vorher
 // 8 Kategorien), Idempotenz per optionaler move_id/client_move_id
