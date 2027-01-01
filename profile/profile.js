@@ -321,7 +321,7 @@
      statt sofort eine falsche Fehlermeldung zu zeigen.
      429 wird respektiert: nur retryen, wenn die Wartezeit
      kurz ist, und nie vor Ablauf der Wartezeit. */
-  function apiRetry(path, tries) {
+  function apiRetry(path, tries, attempt) {
     return api(path).catch(function (e) {
       /* Snapshot 100 (5451): nur voruebergehende Fehler erneut
          versuchen (Netz, 408/425/429-kurz/5xx). 400/401/403/
@@ -331,14 +331,20 @@
       var transient = !st || st === 408 || st === 425 ||
         st === 429 || st >= 500;
       if (!tries || !transient) throw e;
-      var wait = 700;
+      /* Snapshot 101 Zusatz: Profil/Wallet feuern mehrere
+         Lese-Calls parallel; synchrones Retry aller nach exakt
+         700 ms erzeugte den naechsten 500/503-Sturm
+         ('Interner Fehler'/'Gerade nicht moeglich') trotz
+         gesunder Verbindung. Backoff + Jitter entzerrt. */
+      var wait = 600 * Math.pow(2, attempt || 0) +
+        Math.floor(Math.random() * 500);
       if (e && e.status === 429) {
         var ra = Number(e.retryAfterSec) || 0;
         if (ra > 5) throw e; /* ehrlich warten, nicht haemmmern */
         wait = Math.max(wait, ra * 1000 + 100);
       }
       return new Promise(function (res) { setTimeout(res, wait); })
-        .then(function () { return apiRetry(path, tries - 1); });
+        .then(function () { return apiRetry(path, tries - 1, (attempt || 0) + 1); });
     });
   }
   function initial(name) { return esc((String(name || '?').trim()[0] || '?').toUpperCase()); }
@@ -2299,7 +2305,21 @@
     var clash = cands.some(function (o) {
       return strVal(o.username).trim().toLowerCase() !== name;
     });
-    return clash ? null : cands[0];
+    if (clash) return null;
+    /* Snapshot 101 (5556): fehlende Felder (Rang/Admin-Modus/
+       Premium) aus gleichnamigen Quellen ergaenzen - sonst
+       bleibt der Schalter bei gesunder Teil-Form versteckt.
+       Vorhandene Werte werden nie ueberschrieben. */
+    var mergedMe = {};
+    cands.slice().reverse().forEach(function (o) {
+      Object.keys(o).forEach(function (k) {
+        if (mergedMe[k] === undefined) mergedMe[k] = o[k];
+      });
+    });
+    Object.keys(cands[0]).forEach(function (k) {
+      mergedMe[k] = cands[0][k];
+    });
+    return mergedMe;
   }
   function profileFrom(r) {
     if (!r || typeof r !== 'object' || Array.isArray(r) ||
@@ -2308,7 +2328,8 @@
     }
     var cands = [r.profile, r.data && r.data.profile,
       r.result && r.result.profile, r.data, r];
-    for (var i = 0; i < cands.length; i++) {
+    var found = null, mergedP = {};
+    for (var i = cands.length - 1; i >= 0; i--) {
       var o = cands[i];
       /* Leeres Profil-Objekt ist kein Lade-Beweis. */
       if (o && typeof o === 'object' && !Array.isArray(o) &&
@@ -2317,10 +2338,11 @@
            'dating_profile_created' in o || 'interests' in o ||
            'bio' in o || 'avatar_url' in o || 'links' in o ||
            'show_city' in o)) {
-        return o;
+        found = o; /* 5556: spaetere = hoehere Prioritaet */
+        Object.keys(o).forEach(function (k) { mergedP[k] = o[k]; });
       }
     }
-    return null;
+    return found ? mergedP : null;
   }
   function statsFrom(r, me) {
     if (!readOk(r, me)) return null;
@@ -2337,33 +2359,35 @@
     var boxes = [r.stats, r.counts, r.data && r.data.stats,
       r.data && r.data.counts, r.result && r.result.stats,
       r.data, r];
-    for (var i = 0; i < boxes.length; i++) {
-      var b = boxes[i];
-      if (!b || typeof b !== 'object' || Array.isArray(b)) continue;
-      var out = {}, any = false, clash = false;
+    /* Snapshot 101 (5556): Zahlen aus allen gesunden Quellen
+       feldweise zusammenfuehren - eine Teil-Quelle (nur
+       following) darf die vollstaendige zweite Quelle nicht
+       mit '-' verdecken. Widerspruch = Feld unbekannt. */
+    var out = {}, any = false, bad = {};
+    boxes.forEach(function (b) {
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return;
       Object.keys(alias).forEach(function (k) {
         var vals = alias[k].filter(function (f) {
           return f in b && b[f] !== undefined && b[f] !== null;
         }).map(function (f) { return b[f]; });
         if (!vals.length) return;
         any = true;
-        /* Alias-Widerspruch (following=1, following_count=2)
-           ist kein Zahlen-Beweis - Feld bleibt unbekannt. */
         var first = intVal(vals[0]);
-        if (vals.some(function (v) { return intVal(v) !== first; })) {
-          clash = true; return;
+        if (first == null || first < 0 ||
+            vals.some(function (v) { return intVal(v) !== first; }) ||
+            (out[k] !== undefined && intVal(out[k]) !== first)) {
+          bad[k] = true; delete out[k]; return;
         }
-        out[k] = vals[0];
+        if (!bad[k]) out[k] = vals[0];
       });
-      if (any) {
-        if (clash && !Object.keys(out).length) return null;
-        /* Spiele-Statistiken aus derselben Quelle mitnehmen. */
-        if (b.game_stats !== undefined) out.game_stats = b.game_stats;
-        if (b.games !== undefined) out.games = b.games;
-        return out;
+      if (b.game_stats !== undefined && out.game_stats === undefined) {
+        out.game_stats = b.game_stats;
       }
-    }
-    return null;
+      if (b.games !== undefined && out.games === undefined) {
+        out.games = b.games;
+      }
+    });
+    return any && Object.keys(out).length ? out : null;
   }
   var profileSeq = 0;
   function loadProfile() {
@@ -2373,11 +2397,11 @@
        ueberschreiben. */
     var mySeq = ++profileSeq;
     Promise.all([
-      apiRetry('/me', 2),
+      apiRetry('/me', 3).catch(function (e) { return { __meError: e }; }), /* 101 Zusatz */
       apiRetry('/me/profile', 2).catch(function () { return null; }),
       apiRetry('/me/stats', 2).catch(function () { return null; }),
       /* Premium-Stand echt laden; Fehler = unbekannt. */
-      apiRetry('/me/subscriptions', 1).catch(function () { return null; })
+      apiRetry('/me/subscriptions', 2) /* 5559 */.catch(function () { return null; })
     ]).then(function (r) {
       if (mySeq !== profileSeq) return;
       /* Snapshot 100 (5451): Profilkopf aus gesunder Antwort
@@ -2386,8 +2410,26 @@
          oder flach oben stehen; widersprechende Benutzer-
          namen in den Quellen sind dagegen kein Beweis. */
       var me = meFrom(r[0]);
+      /* Snapshot 101 Zusatz (Ursache bewiesen): /me war der
+         einzige nicht abgefangene Call - sein 500 'Interner
+         Fehler' ersetzte das ganze Profil, obwohl
+         /me/profile + /me/stats gesund antworteten. Jetzt:
+         gesundes Profil traegt den Kopf (Rang/Admin/Premium
+         bleiben unbekannt, nie geraten), Fehler nur wenn
+         wirklich keine gesunde Quelle da ist. 401 bleibt 401. */
       if (!me) {
-        throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
+        var meErr = r[0] && r[0].__meError;
+        var pFallback = profileFrom(r[1]);
+        if (meErr && meErr.status === 401) throw meErr;
+        if (pFallback && strVal(pFallback.username).trim() &&
+            !echoForeignAccount(r[1], pFallback)) {
+          me = { username: pFallback.username,
+            display_name: pFallback.display_name,
+            avatar_url: pFallback.avatar_url,
+            banner_url: pFallback.banner_url,
+            bio: pFallback.bio, _meUnavailable: true };
+        } else if (meErr) throw meErr;
+        else throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
       }
       if (!strVal(me.username).trim()) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
       /* Snapshot 66 (2065): Konto-Wechsel in derselben Ansicht -
@@ -2467,6 +2509,11 @@
           '<div class="flv-name">' + esc(heroName) + '</div>' +
           '<p class="flv-user">@' + esc(me.username || '') + '</p>' +
           '<div id="flv-plan-slot">' + planHeroHtml(plan) + '</div>' +
+          (me._meUnavailable
+            ? '<p class="flv-note">Profil aus gesunden Daten geladen – ' +
+              'Konto-Details laden gerade nicht. ' +
+              '<button type="button" class="flv-btn sm alt" ' +
+              'data-profile-retry>Erneut versuchen</button></p>' : '') + /* 101 Zusatz */
           (bio ? '<p class="flv-bio">' + esc(bio) + '</p>' : '') +
           (interestList.length ? '<div class="flv-chips" style="justify-content:center">' +
             interestList.map(function (i) {
@@ -3173,7 +3220,7 @@
   function fmtNum(v) {
     var n = numVal(v);
     return n == null ? '–'
-      : n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+      : n.toLocaleString('de-DE', { maximumFractionDigits: 10 }); /* 5551 */
   }
   function fmtEur(v) {
     var n = numVal(v);
@@ -3192,6 +3239,21 @@
     var n = numVal(v);
     if (n == null || n === 0) return null;
     return (n > 0 ? '+' : '−') + fmtNum(Math.abs(n));
+  }
+  /* Snapshot 101 (5551): Diamanten sind serverseitig REAL -
+     Bruchteile (z. B. 10,5 aus Geschenk-Anteilen) sind echtes
+     Guthaben, kein '-'. Coins bleiben ganze Zahlen. Negativ/
+     Exponent/Hex ist nie ein Stand. */
+  function decVal(v) {
+    if (typeof v === 'string') {
+      if (!/^[+-]?\d+(\.\d+)?$/.test(v.trim())) return null;
+      v = Number(v.trim());
+    }
+    return typeof v === 'number' && isFinite(v) &&
+      Math.abs(v) <= Number.MAX_SAFE_INTEGER ? v : null;
+  }
+  function deltaVal(v, cur) {
+    return cur === 'diamonds' ? decVal(v) : intVal(v);
   }
   /* Snapshot 60 (1463-1466): Flags nur als echtes true/1 - ein
      String 'false' ist nie aktiv/offen/aktuell/gekuerzt. */
@@ -3233,10 +3295,18 @@
      (/me/subscriptions bzw. premium-Flag) - Ladefehler oder
      fremdes Echo heisst unbekannt (null), nie 'Basis' geraten.
      Aktiv nur true/1, nicht abgelaufen, bekanntes Premium-Item. */
+  function subsPremiumList(r) {
+    if (!r || typeof r !== 'object') return null;
+    if (Array.isArray(r.premium)) return r.premium;
+    if (r.data && Array.isArray(r.data.premium)) return r.data.premium;
+    if (r.result && Array.isArray(r.result.premium)) return r.result.premium;
+    return null;
+  }
   function planStateFromSubs(r) {
-    if (!readOk(r) || !Array.isArray(r.premium)) return null;
+    var premList = subsPremiumList(r); /* 5557 */
+    if (!readOk(r) || !premList) return null;
     var until = null, active = false;
-    arrOf(r.premium).forEach(function (x) {
+    arrOf(premList).forEach(function (x) {
       var known = isPremiumItem({ id: x.item_id, category: x.category }); /* 5051 */
       if (!known || !flagTrue(x.active)) return;
       /* 4953: Menge 0/krumm ist kein Besitz (wie Shop-Inventar). */
@@ -3354,10 +3424,10 @@
     var n = intVal(v);
     return n != null && n >= 0 ? fmtNum(n) : '–';
   }
-  /* Snapshot 60 (1470): Coins/Diamanten sind ganze, nicht-negative
-     Betraege - negativ/krumm ist unbekannt ('–'), nie Guthaben. */
-  function balVal(v) {
-    var n = intVal(v);
+  /* Snapshot 101 (5551): Coins ganz, Diamanten auch Bruchteil,
+     nie negativ - sonst unbekannt ('–'), nie Guthaben. */
+  function balVal(v, cur) {
+    var n = cur === 'diamonds' ? decVal(v) : intVal(v);
     return n != null && n >= 0 ? n : null;
   }
   function walletObj(v) {
@@ -3369,7 +3439,8 @@
      wird nie als gebucht behauptet. */
   function walletEchoOk(v) {
     var w = walletObj(v);
-    return !!w && balVal(w.coins) != null && balVal(w.diamonds) != null;
+    return !!w && balVal(w.coins, 'coins') != null &&
+      balVal(w.diamonds, 'diamonds') != null; /* 5551 */
   }
   /* Snapshot 79 (3368): Alle Wallet-Quellen einer Antwort
      (wallet/user.wallet/me.wallet/account.wallet + Coins/
@@ -3463,7 +3534,7 @@
       if (!walletObj(w)) return false;
       return ['coins', 'diamonds'].every(function (cur) {
         if (!(cur in w) || w[cur] === undefined) return true;
-        var n = balVal(w[cur]);
+        var n = balVal(w[cur], cur); /* 5551 */
         if (n == null) return false;
         if (seen[cur] === undefined) { seen[cur] = n; return true; }
         return seen[cur] === n;
@@ -3482,9 +3553,9 @@
   function walletTotalUnits(v) {
     var w = walletObj(v);
     if (!w) return null;
-    var c = balVal(w.coins), d = balVal(w.diamonds);
+    var c = balVal(w.coins, 'coins'), d = balVal(w.diamonds, 'diamonds');
     return c == null || d == null ? null
-      : BigInt(c) * 149n + BigInt(d) * 100n;
+      : { coins: c, diamonds: d }; /* 5551: Bruchteil-Diamanten */
   }
   function normField(v) {
     return typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -3882,7 +3953,11 @@
   /* Gesamtwert centgenau ohne Float-Drift (Einheiten/10000=EUR). */
   function walletTotalEur(w) {
     var u = walletTotalUnits(w);
-    return u == null ? null : Number((u + 50n) / 100n) / 100;
+    if (u == null) return null;
+    /* Wie Server: 100 Coins = 1,49 EUR, 100 Diamanten = 1 EUR,
+       centgenau gerundet, Bruchteil-Diamanten zaehlen mit. */
+    var cents = Math.round(u.coins * 1.49 + u.diamonds);
+    return isFinite(cents) ? cents / 100 : null;
   }
   /* Wirksame Wallet: bestaetigter Stand, kaputte/fehlende Felder
      aus dem eigenen Katalog-Stand ergaenzt (nie Fremdkatalog).
@@ -3899,10 +3974,9 @@
        aufgefuellt; unbekannt bleibt unbekannt, 0 bleibt 0. */
     [walletState.wallet || cat].forEach(function (w) {
       if (!w || typeof w !== 'object') return;
-      ['coins', 'diamonds', 'exchangeable_coins',
-       'exchangeable_diamonds'].forEach(function (fld) {
-        if (balVal(w[fld]) != null) out[fld] = balVal(w[fld]);
-      });
+      ['coins', 'diamonds'].forEach(function (fld) {
+        if (balVal(w[fld], fld) != null) out[fld] = balVal(w[fld], fld);
+      }); /* 5551/5552: Split-Felder nie als Stand */
       ['exchange_spread_percent', 'total_eur'].forEach(function (fld) {
         if (numVal(w[fld]) != null) out[fld] = numVal(w[fld]);
       });
@@ -3918,8 +3992,9 @@
   function usableOf(w, cur) {
     if (cur !== 'coins' && cur !== 'diamonds') return null;
     w = walletObj(w) || {};
-    var bal = balVal(w[cur]);
-    return bal != null ? bal : balVal(w['exchangeable_' + cur]);
+    /* 5552: nur der volle Stand zaehlt - ein niedrigeres
+       Split-Feld darf nie senken. */
+    return balVal(w[cur], cur);
   }
   function usable(cur) {
     if (cur !== 'coins' && cur !== 'diamonds') return null;
@@ -3935,13 +4010,28 @@
     return isMainAdminName() ? 0 : 10;
   }
   function exchangeGot(dir, n) {
-    var p = exchangeSpreadPercent(), bn = BigInt(n);
+    var p = exchangeSpreadPercent();
+    if (!Number.isSafeInteger(n)) {
+      /* 5552: Bruchteil-Diamanten exakt wie Server konvertieren
+         (Haupt-Admin gerundet, sonst Spread abgerundet). */
+      if (dir !== 'diamonds_to_coins' || !(n > 0)) return 0;
+      return p === 0 ? Math.round(n * 100 / 149)
+        : Math.floor(n * (100 - p) / 149);
+    }
+    var bn = BigInt(n);
     if (dir === 'coins_to_diamonds') {
       return Number(p === 0 ? (bn * 149n + 50n) / 100n
         : bn * 149n * BigInt(100 - p) / 10000n);
     }
     return Number(p === 0 ? (bn * 100n + 74n) / 149n
       : bn * BigInt(100 - p) / 149n);
+  }
+  function parseExchangeAmount(raw, dir) {
+    var t = String(raw || '').trim().replace(',', '.');
+    if (dir === 'coins_to_diamonds') {
+      return /^\+?\d+$/.test(t) ? Number(t) : NaN;
+    }
+    return /^\+?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; /* 5552 */
   }
   function renderWallet(w, opts) {
     if (!w || typeof w !== 'object') w = {};
@@ -3950,10 +4040,8 @@
        niedriger als vorher. Nichts wird angehoben, aufgefuellt
        oder aus einem alten Stand geheilt; fehlend/kaputt ist
        ehrlich unbekannt ('-'), nie ein alter Stand. */
-    if (balVal(w.coins) == null) w.coins = null;
-    else w.coins = balVal(w.coins);
-    if (balVal(w.diamonds) == null) w.diamonds = null;
-    else w.diamonds = balVal(w.diamonds);
+    w.coins = balVal(w.coins, 'coins');
+    w.diamonds = balVal(w.diamonds, 'diamonds'); /* 5551 */
     w.total_eur = walletTotalEur(w);
     walletState.wallet = w;
     var staleNote = walletState.loadError; walletState.loadError = '';
@@ -4001,8 +4089,8 @@
       '<select class="flv-select" id="flv-ex-dir">' +
       '<option value="coins_to_diamonds">Coins → Diamanten</option>' +
       '<option value="diamonds_to_coins">Diamanten → Coins</option></select>' +
-      '<label class="flv-label" for="flv-ex-amount">Betrag (ganze Zahl)</label>' +
-      '<input class="flv-input" id="flv-ex-amount" type="number" min="1" step="1" inputmode="numeric">' +
+      '<label class="flv-label" for="flv-ex-amount">Betrag (Coins ganz, Diamanten auch mit Komma)</label>' +
+      '<input class="flv-input" id="flv-ex-amount" type="text" inputmode="decimal" autocomplete="off">' + /* 5552 */
       /* Schnellbetraege; 'Max (alles)' = voller Stand. */
       '<div class="flv-chips flv-ex-quick">' +
       [10, 100, 1000].map(function (q) {
@@ -4031,15 +4119,18 @@
          bekaeme derselbe Tausch nach verlorener Antwort + Betrag
          weg/zurueck einen neuen Key und koennte doppelt buchen.
          Neuer Key nur bei anderer Signatur (Klick) / Erfolg / totem Key. */
-      var n = /^\+?\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN;
+      var n = parseExchangeAmount(amt.value, dir.value); /* 5552 */
       var out = $('#flv-ex-preview');
       var exBtn = $('#flv-ex-btn');
       /* Snapshot 100 (5454): kein kuenstlicher Deckel - der
          volle Stand ist tauschbar (Max = alles), auch ueber
          einer Billion. Nur sichere ganze Zahlen. */
-      if (!Number.isSafeInteger(n) || n <= 0) {
+      if (!isFinite(n) || n <= 0 || n > Number.MAX_SAFE_INTEGER ||
+          (dir.value === 'coins_to_diamonds' && !Number.isSafeInteger(n))) {
         out.textContent = amt.value.trim() !== ''
-          ? 'Bitte eine ganze Zahl ab 1 eingeben (keine Kommazahl).'
+          ? (dir.value === 'coins_to_diamonds'
+            ? 'Bitte eine ganze Coin-Zahl ab 1 eingeben.'
+            : 'Bitte einen Diamanten-Betrag über 0 eingeben (Komma geht).')
           : 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
         if (exBtn) exBtn.disabled = true;
         return null;
@@ -4126,7 +4217,7 @@
       if (typeof shopState !== 'undefined' && shopState.buying) {
         return toast('Bitte kurz warten – ein Kauf läuft gerade.');
       }
-      var n = /^\+?\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN, got = preview(true);
+      var n = parseExchangeAmount(amt.value, dir.value), got = preview(true); /* 5552 */
       if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
       if (got <= 0) return toast('Betrag zu klein für einen Tausch.');
       var from = dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten';
@@ -4147,9 +4238,14 @@
       dir.disabled = true; amt.disabled = true;
       body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
         .forEach(function (x) { x.disabled = true; });
-      api('/wallet/exchange', { method: 'POST', body: {
-        direction: dir.value, amount: n,
-        idempotency_key: walletState.exchangeKey } })
+      var fullHave = exchangeable(dir.value === 'coins_to_diamonds'
+        ? 'coins' : 'diamonds');
+      var exBody = { direction: dir.value, amount: n,
+        idempotency_key: walletState.exchangeKey };
+      /* 5552: Max = all_in, Server tauscht exakt den vollen
+         Stand bis 0 (auch Bruchteil), nie negativ. */
+      if (fullHave != null && n === fullHave) exBody.all_in = true;
+      api('/wallet/exchange', { method: 'POST', body: exBody })
         .then(function (r) {
           walletState.exchanging = false;
           walletState.seq++; /* aeltere parallele Antworten verwerfen */
@@ -4158,11 +4254,11 @@
           /* Snapshot 73 (2766): Richtung/Betrag/beide Deltas muessen
              exakt dem gesendeten Tausch entsprechen. */
           var exEchoOk = r && r.direction === sentDir &&
-            intVal(r.amount) === sentAmt &&
+            decVal(r.amount) === sentAmt &&
             intVal(r.coins_delta) ===
               (sentDir === 'coins_to_diamonds' ? -sentAmt : sentGot) &&
-            intVal(r.diamonds_delta) ===
-              (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt);
+            decVal(r.diamonds_delta) ===
+              (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt); /* 5552 */
           /* Snapshot 82 (3666): widersprechendes Tausch-Echo
              in data/result/response/payload ist kein Erfolg. */
           var exWrapOk = [r && r.data, r && r.result,
@@ -4171,15 +4267,15 @@
                 ((w.direction === undefined ||
                   w.direction === sentDir) &&
                  (w.amount === undefined ||
-                  intVal(w.amount) === sentAmt) &&
+                  decVal(w.amount) === sentAmt) &&
                  (w.coins_delta === undefined ||
                   intVal(w.coins_delta) ===
                     (sentDir === 'coins_to_diamonds'
                       ? -sentAmt : sentGot)) &&
                  (w.diamonds_delta === undefined ||
-                  intVal(w.diamonds_delta) ===
+                  decVal(w.diamonds_delta) ===
                     (sentDir === 'coins_to_diamonds'
-                      ? sentGot : -sentAmt)));
+                      ? sentGot : -sentAmt))) /* 5552 */;
             });
           if (r.ok !== true || echoForeignAccount(r) ||
               !echoNoContradiction(r, ['ok']) ||
@@ -4240,7 +4336,7 @@
       walletState.reloadAfterBusy = true; return;
     }
     var seq = ++walletState.seq; /* neuester Ladevorgang gewinnt */
-    apiRetry('/wallet', 2).then(function (r) {
+    apiRetry('/wallet', 3).then(function (r) { /* 101 Zusatz */
       if (seq !== walletState.seq) return; /* neuerer Stand gewinnt */
       if (walletState.exchanging ||
         (typeof shopState !== 'undefined' && shopState.buying)) {
@@ -4251,16 +4347,45 @@
       if (echoForeignAccount(r)) {
         throw new Error('Wallet konnte nicht geladen werden.');
       }
-      if (readOk(r) && walletObj(r.wallet) && walletEchoConsistent(r)) {
-        renderWallet(r.wallet, { booked: true }); /* frischer Serverstand exakt, darf 0 sein */
+      /* 5558: Wallet darf in data/result oder flach stehen. */
+      var wCand = walletObj(r.wallet) ||
+        walletObj(r.data && r.data.wallet) ||
+        walletObj(r.result && r.result.wallet) ||
+        (balVal(r.coins, 'coins') != null ||
+         balVal(r.diamonds, 'diamonds') != null ? r : null);
+      if (readOk(r) && wCand && walletEchoConsistent(r) &&
+          walletEchoOk(wCand)) {
+        renderWallet(wCand, { booked: true }); /* frischer Serverstand exakt, darf 0 sein */
       }
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
       if (seq !== walletState.seq) return;
+      /* Snapshot 101 Zusatz (Ursache bewiesen): /wallet ist
+         nicht compat-exempt und meldete 'Gerade nicht
+         moeglich' (503), waehrend /shop/catalog gesund mit
+         Wallet antwortet. Gesunder Katalog-Stand traegt die
+         Wallet, statt falscher Fehlermeldung. 401 bleibt 401. */
+      if (!e || e.status !== 401) {
+        return apiRetry('/shop/catalog', 2).then(function (cat) {
+          if (seq !== walletState.seq) return;
+          if (readOk(cat) && walletObj(cat.wallet) &&
+              walletEchoConsistent(cat) && !echoForeignAccount(cat) &&
+              walletEchoOk(cat.wallet)) {
+            renderWallet(cat.wallet, { booked: true });
+            return;
+          }
+          throw e;
+        }).catch(function () {
+          if (seq === walletState.seq) walletLoadFailed(e);
+        });
+      }
+      walletLoadFailed(e);
+    });
+    function walletLoadFailed(e) {
       /* 1961: Ladefehler senkt/loescht keinen bestaetigten Stand. */
       if (walletState.wallet &&
-          (balVal(walletState.wallet.coins) != null ||
-           balVal(walletState.wallet.diamonds) != null)) {
+          (balVal(walletState.wallet.coins, 'coins') != null ||
+           balVal(walletState.wallet.diamonds, 'diamonds') != null)) {
         walletState.loadError = 'Guthaben konnte nicht neu geladen werden.';
         renderWallet(walletState.wallet);
         toast('Guthaben nicht neu geladen – letzter Stand bleibt.');
@@ -4272,7 +4397,7 @@
         'Erneut versuchen</button></div>';
       var b = $('#flv-wallet-retry');
       if (b) b.addEventListener('click', loadWallet);
-    });
+    }
   }
   /* Snapshot 75 (2966): Server-Text darf keinen Echtgeld-Kauf
      versprechen (auch SEPA/Klarna/Dollar/Schreibvarianten) -
@@ -4355,7 +4480,7 @@
   var txKind = '';
   /* Stand danach exakt wie gebucht (0 ist echt). */
   function afterVal(cur, v) {
-    return balVal(v);
+    return balVal(v, cur); /* 5554 */
   }
   function loadTransactions(body) {
     /* 4554: alte, vom Backend unbekannte Filterart nie senden. */
@@ -4365,7 +4490,7 @@
          'gift_received', 'live_subscription_received']
         .indexOf(txKind) < 0) txKind = '';
     var seq = accSeq(body);
-    api('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : '')) /* Snapshot 56 (1076): Backend liest kind=, filter= wurde ignoriert */
+    apiRetry('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : ''), 2) /* 5559 */
       .then(function (r) {
       if (accStale(body, seq)) return;
       if (!echoOk(r) || !Array.isArray(r.transactions)) { /* 4555 */
@@ -4408,7 +4533,7 @@
         }).join('') + '</select>';
       var sumC = 0, sumD = 0, sumKnown = txs.length > 0;
       txs.forEach(function (t) {
-        var cn = intVal(t.coins_delta), dn = intVal(t.diamonds_delta);
+        var cn = intVal(t.coins_delta), dn = decVal(t.diamonds_delta); /* 5554 */
         if (cn == null || dn == null) sumKnown = false;
         else { sumC += cn; sumD += dn; }
       });
@@ -4426,11 +4551,11 @@
           : '');
       body.innerHTML = filterHtml + txTools + (txs.length ? txs.map(function (t) {
         var parts = [], seenLabel = {};
-        var c = signed(intVal(t.coins_delta)), d = signed(intVal(t.diamonds_delta));
+        var c = signed(intVal(t.coins_delta)), d = signed(decVal(t.diamonds_delta)); /* 5554 */
         if (c) parts.push(c + ' 🪙');
         else if (intVal(t.coins_delta) != null) parts.push('0 🪙');
         if (d) parts.push(d + ' 💎');
-        else if (intVal(t.diamonds_delta) != null) parts.push('0 💎');
+        else if (decVal(t.diamonds_delta) != null) parts.push('0 💎');
         var meta = [];
         if (strVal(t.created_at) && fmtDate(t.created_at)) meta.push(fmtDate(t.created_at));
         var tid2 = txIdOf(t);
@@ -4441,8 +4566,8 @@
           ? t.source : '';
         if (visTid) meta.push('Nr. ' + (visSource ? visSource + '-' : '') + visTid);
         /* Stand danach exakt zeigen (0 bleibt 0). */
-        if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(afterVal('coins', t.coins_after)));
-        if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(afterVal('diamonds', t.diamonds_after)));
+        if (balVal(t.coins_after, 'coins') != null) meta.push('Coins danach: ' + fmtNum(afterVal('coins', t.coins_after)));
+        if (balVal(t.diamonds_after, 'diamonds') != null) meta.push('Diamanten danach: ' + fmtNum(afterVal('diamonds', t.diamonds_after)));
         return '<div class="flv-kv" data-tx-row data-search="' +
           /* 4956: Suche nur ueber sichtbaren Text - versteckter
              Echtgeld-Titel/-Detail darf per Suche nicht auffindbar
@@ -4462,7 +4587,7 @@
             t.detail !== strVal(t.title)
             ? ' · ' + t.detail.replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
-          '</span><b>' + esc(parts.join(' · ') || (intVal(t.coins_delta) != null && intVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
+          '</span><b>' + esc(parts.join(' · ') || (intVal(t.coins_delta) != null && decVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
       }).join('') + (isTrunc(r)
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
         : '<p class="flv-note">' + (txKind
@@ -4488,6 +4613,10 @@
           var n = intVal(v);
           return n == null ? '""' : '"' + n + '"';
         };
+        var qd = function (v) { /* 5554 */
+          var n = decVal(v);
+          return n == null ? '""' : '"' + n + '"';
+        };
         var lines = [['Beleg', 'Datum', 'Art', 'Titel', 'Details',
           'Coins', 'Diamanten', 'Coins danach', 'Diamanten danach']
           .join(';')];
@@ -4503,9 +4632,9 @@
               ? t.title : txLabel(t.kind)),
             q(strVal(t.detail) && !realMoneyText(t.detail)
               ? t.detail : ''),
-            qn(t.coins_delta), qn(t.diamonds_delta),
+            qn(t.coins_delta), qd(t.diamonds_delta), /* 5554 */
             qn(afterVal('coins', t.coins_after)),
-            qn(afterVal('diamonds', t.diamonds_after))]
+            qd(afterVal('diamonds', t.diamonds_after))] /* 5554 */
             .join(';'));
         });
         var blob = new Blob(['\ufeff' + lines.join('\n')],
@@ -4541,7 +4670,7 @@
   }
   function loadGifts(body) {
     var seq = accSeq(body);
-    api('/gifts/received').then(function (r) {
+    apiRetry('/gifts/received', 2).then(function (r) { /* 5559 */
       if (accStale(body, seq)) return;
       if (!echoOk(r) || !Array.isArray(r.gifts)) { /* 4555 */
         throw new Error('Geschenke konnten nicht geladen werden.');
@@ -4562,8 +4691,9 @@
         var u = strVal((g.from && typeof g.from === 'object'
           ? g.from : {}).username).trim().toLowerCase();
         if (u) giftSenders[u] = true;
-        if (validPrice(g.diamonds)) {
-          giftDiamonds += intVal(g.diamonds); giftDiaKnown = true;
+        if (balVal(g.diamonds, 'diamonds') > 0) { /* 5554 */
+          giftDiamonds += balVal(g.diamonds, 'diamonds');
+          giftDiaKnown = true;
         }
       });
       var giftSummary = gifts.length
@@ -4583,8 +4713,8 @@
           ? g.from : {}).username);
         var val = (validPrice(g.coins)
             ? ' · ' + fmtNum(intVal(g.coins)) + ' 🪙' : '') +
-          (validPrice(g.diamonds)
-            ? ' · +' + fmtNum(intVal(g.diamonds)) + ' 💎' : '');
+          (balVal(g.diamonds, 'diamonds') > 0
+            ? ' · +' + fmtNum(balVal(g.diamonds, 'diamonds')) + ' 💎' : ''); /* 5554 */
         var gName = strVal(g.name) && !realMoneyText(g.name)
           ? g.name : 'Geschenk';
         return '<div class="flv-kv" data-gift-row data-search="' +
@@ -4776,8 +4906,9 @@
       (strVal(item.description) && !realMoneyText(item.description)
         ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
       ((item.grant_type === 'coins' || item.grant_type === 'diamonds') &&
-        validPrice(item.grant_amount)
-        ? '<p class="flv-note">Du erhältst: ' + fmtNum(item.grant_amount) + ' ' +
+        balVal(item.grant_amount, item.grant_type) > 0 /* 5553 */
+        ? '<p class="flv-note">Du erhältst: ' +
+          fmtNum(balVal(item.grant_amount, item.grant_type)) + ' ' +
           (item.grant_type === 'coins' ? '🪙 Coins' : '💎 Diamanten') + '</p>' : '') +
       '<div class="flv-row">' + btns + '</div></div>';
   }
@@ -5355,8 +5486,15 @@
   function loadShop(body) {
     var seq = walletState.seq, aseq = accSeq(body);
     var owner = ownKey(); /* 87 (4155) */
-    apiRetry('/shop/catalog', 2).then(function (r) {
+    apiRetry('/shop/catalog', 3).then(function (r) { /* 5558 */
       if (accStale(body, aseq)) return;
+      /* 5558: gesunde Wrapper-Form (data/result) ist kein Fehler. */
+      if (r && !Array.isArray(r.items)) {
+        var wrapCat = [r.data, r.result].filter(function (o) {
+          return o && Array.isArray(o.items);
+        })[0];
+        if (wrapCat) r = Object.assign({}, wrapCat, { ok: r.ok });
+      }
       if (!readOk(r) || !Array.isArray(r.items)) { /* 5453 */
         throw new Error('Shop konnte nicht geladen werden.');
       }
@@ -5581,11 +5719,16 @@
       if (accStale(body, seq)) return;
       /* 4457: Abo-Liste nur mit ok-Echo ohne Fremdkonto/
          Widerspruch - sonst kein Premium-Stand aus fremden Daten. */
-      if (!readOk(r) ||
-          !Array.isArray(r.premium) || !Array.isArray(r.memberships)) {
+      /* 5557: fehlende memberships-Liste verdeckt kein
+         gesundes Premium; Wrapper-Form ebenso gesund. */
+      var premList2 = subsPremiumList(r);
+      var memList = Array.isArray(r.memberships) ? r.memberships
+        : (r.data && Array.isArray(r.data.memberships)
+          ? r.data.memberships : []);
+      if (!readOk(r) || !premList2) {
         throw new Error('Abos konnten nicht geladen werden.');
       }
-      var premium = arrOf(r.premium), mems = arrOf(r.memberships);
+      var premium = arrOf(premList2), mems = arrOf(memList);
       /* Snapshot 60 (1463): aktiv nur true/1 und nicht abgelaufen -
          'false'/gestern abgelaufen ist kein aktives Abo. */
       var subActive = function (x) {
@@ -6271,7 +6414,7 @@
       '<div class="flv-row">' +
       '<input class="flv-input" type="number" step="1" placeholder="Coins ±" ' +
       'aria-label="Coins-Änderung" data-adjust="coins"' + (walletLocked ? ' disabled' : '') + '>' +
-      '<input class="flv-input" type="number" step="1" placeholder="Diamanten ±" ' +
+      '<input class="flv-input" type="text" inputmode="decimal" placeholder="Diamanten ± (Komma geht)" ' + /* 5555 */
       'aria-label="Diamanten-Änderung" data-adjust="diamonds"' + (walletLocked ? ' disabled' : '') + '>' +
       '<button class="flv-btn sm alt" data-admin-act="wallet-adjust"' +
       (walletLocked ? ' disabled' : '') + '>Guthaben ändern</button></div>' +
@@ -6426,19 +6569,23 @@
              1e3/0x10/1.5 duerfen keine Guthaben-Aenderung werden. */
           var cRaw = wrap.querySelector('[data-adjust="coins"]').value.trim();
           var dRaw = wrap.querySelector('[data-adjust="diamonds"]').value.trim();
+          /* 5555: Diamanten auch Bruchteil (bis exakt 0 senkbar),
+             Coins ganz; Komma als Dezimaltrenner erlaubt. */
           if ((cRaw && !/^[+-]?\d+$/.test(cRaw)) ||
-              (dRaw && !/^[+-]?\d+$/.test(dRaw))) {
-            return toast('Bitte ganze Beträge eingeben (z. B. 100 oder -50).');
+              (dRaw && !/^[+-]?\d+([.,]\d+)?$/.test(dRaw))) {
+            return toast('Coins ganz, Diamanten auch mit Komma (z. B. 100 oder -10,5).');
           }
-          var c = Number(cRaw || 0), d = Number(dRaw || 0);
+          var c = Number(cRaw || 0),
+            d = Number((dRaw || '0').replace(',', '.'));
           /* Snapshot 99: Senken ist erlaubt, auch eigenes
              Guthaben bis 0; negativ entscheidet/verbietet
              der Server. */
           /* Snapshot 100 (5455): kein Deckel - auch der volle
              Stand darf in einem Schritt auf 0 gesenkt werden,
              nie negativ (Server prueft). */
-          if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d)) {
-            return toast('Bitte ganze Beträge eingeben (mind. einer ≠ 0).');
+          if (!Number.isSafeInteger(c) || !isFinite(d) ||
+              Math.abs(d) > Number.MAX_SAFE_INTEGER || (!c && !d)) {
+            return toast('Bitte Beträge eingeben (mind. einer ≠ 0).');
           }
           var sig = id + ':' + c + ':' + d;
           if (!adminState.adjustKeys[sig]) {
@@ -6475,7 +6622,7 @@
                  r.user && typeof r.user === 'object' &&
                  validId(r.user.id) && intVal(r.user.id) === id &&
                  intVal(r.coins_delta) === payload.coins_delta &&
-                 intVal(r.diamonds_delta) === payload.diamonds_delta)
+                 decVal(r.diamonds_delta) === payload.diamonds_delta /* 5555 */)
               : !!(r.user && typeof r.user === 'object' &&
                    validId(r.user.id) && intVal(r.user.id) === id &&
                    (act === 'ban'
@@ -6506,8 +6653,8 @@
                   ((w.coins_delta === undefined ||
                     intVal(w.coins_delta) === payload.coins_delta) &&
                    (w.diamonds_delta === undefined ||
-                    intVal(w.diamonds_delta) ===
-                      payload.diamonds_delta));
+                    decVal(w.diamonds_delta) ===
+                      payload.diamonds_delta /* 5555 */));
               });
             /* 4959: ok:true ist Pflicht wie bei allen anderen
                Aktionen - Ziel-Echo allein ohne ok ist kein Erfolg. */
