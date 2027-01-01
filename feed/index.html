@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=98" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=98"><link rel="manifest" href="/manifest.webmanifest">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=99" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=99"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -176,7 +176,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="btn">Dating öffnen →</span></button>
 <button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
- <span class="p" id="gamesText">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🁢, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">8 Spiele</span>
+ <span class="p" id="gamesText">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🀄, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">8 Spiele</span>
  <span class="btn">Jetzt spielen →</span></button>
 <button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: dein Profil und Posteingang">
  <span class="ico" id="profilIco" aria-hidden="true">👤</span><span class="h">Profil</span>
@@ -187,10 +187,10 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
      Bestaetigungsmail kann im Spam landen. Kein Store-Fake. -->
 <section class="betaInfo" aria-label="Beta und App-Download">
  <p><b>Flivanto ist Beta.</b> Alles wird noch geprüft und verbessert – Echtgeld ist aus, nichts ist ein Fake-Kauf.</p>
- <p><b>Android:</b> <a href="/flivanto.apk" download>Flivanto-App als APK herunterladen</a> (direkt hier, nicht im Play Store). Android fragt beim Installieren ggf., ob Apps aus dieser Quelle erlaubt sind.</p>
+ <p><b>Android:</b> <a href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Flivanto Android-App als APK herunterladen">Flivanto-App als APK herunterladen</a> <span id="apkVersion"></span>(direkt hier, nicht im Play Store). Android fragt beim Installieren ggf., ob Apps aus dieser Quelle erlaubt sind. Nur diese Datei von flivanto.pages.dev installieren – eine APK von einer anderen Adresse ist nicht Flivanto.</p>
  <p><b>iPhone/iOS:</b> Noch keine eigene iOS-App und kein App-Store-Eintrag. Flivanto im Browser öffnen und über Teilen → „Zum Home-Bildschirm“ ablegen.</p>
  <p><b>Adresse:</b> Noch keine eigene Domain – die echte Adresse ist <b>flivanto.pages.dev</b>. Nur von dort laden; andere Adressen sind nicht Flivanto.</p>
- <p><b>Bestätigungs-E-Mail:</b> Sie kann im Spam-/Junk-Ordner landen – bitte dort prüfen. Der Link darin meldet dich direkt in Flivanto an.</p>
+ <p><b>Bestätigungs-E-Mail:</b> Sie kann im Spam-/Junk-Ordner landen – bitte dort prüfen und als „Kein Spam“ markieren. Der Link darin meldet dich direkt in Flivanto an und führt auf flivanto.pages.dev – führt ein Link woanders hin, nicht antippen. Nicht mehrfach neu registrieren, wenn die Mail fehlt: erst Spam prüfen, dann „Bestätigung erneut senden“ bei der Anmeldung.</p>
 </section>
 </main>
 <script src="../live/games.js"></script>
@@ -333,6 +333,12 @@ addEventListener('message',e=>{
    &&d.reason!=='close'&&d.reason!=='account')return;
   ytNow=null;renderYtMeta()}});
 askYtState();
+/* 103 (5796): echte APK-Version aus app-version.json zeigen statt
+   geratener Zahl; Fehler = einfach nichts anzeigen. */
+fetch('/app-version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+ const el=document.getElementById('apkVersion');
+ if(el&&d&&typeof d.versionName==='string'&&/^[0-9A-Za-z.-]{1,20}$/.test(d.versionName))
+  el.textContent='(Version '+d.versionName+') '}).catch(()=>{});
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
 /* Snapshot 78 (3241, KI5): „Zum Video“/„Nochmal ansehen“ oeffnet
    genau das Mini-Video (Shell-Protokoll open-youtube-video aus
@@ -370,7 +376,7 @@ function hideDating(){const c=$('cDating');if(!c)return;
 // 53: Profilbild nur aus sicherer avatar_url (eigenes /api/media/…
 // oder https), nie fremde/relative Tricks; kaputtes Bild faellt auf
 // das Symbol bzw. den Anfangsbuchstaben zurueck.
-function safeAvatar(u){const s=typeof u==='string'?u.trim():'';
+function safeAvatar(u){const s=typeof u==='string'?u.trim():'';if(s.length>2048)return null; /* 103 (5798) */
  /* 97 (5195): kein Userinfo in der Avatar-URL (https://user:pass@host
     wuerde Zugangsdaten an einen fremden Host schicken). */
  /* 102 (5697): auch keine Steuerzeichen/DEL in der URL. */
@@ -401,7 +407,7 @@ function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML=
 function setLiveHosts(live){setPeopleStack('liveHosts',live)}
 // Snapshot 62 (1601-1610, KI1): Genau 8 Spiele – die bisherigen
 // sieben (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe,
-// Kniffel, Mau-Mau 🃏, Domino 🁢, Memory 🧠) plus Quiz ❓ neu,
+// Kniffel, Mau-Mau 🃏, Domino 🀄, Memory 🧠) plus Quiz ❓ neu,
 // echt gebaut. Home nennt nur diese acht und leitet nie eine
 // Gesamtzahl aus dem Katalog ab. Spielerzahlen nur, wenn der
 // echte Katalog-Eintrag sie nennt; fehlt ein Eintrag, steht ein
@@ -424,7 +430,7 @@ function setLiveHosts(live){setPeopleStack('liveHosts',live)}
  const domino=findGame(/domino/i,/domino/i);
  const memory=findGame(/memory/i,/memory/i);
  const quiz=findGame(/quiz/i,/quiz/i);
- $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🁢, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.';
+ $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🀄, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.';
  $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele');
  const expect=[[mensch,4],[vier,2],[tic,2],[kniffel,4],[mau,4],[domino,4]];
  const memoryMax=memory?+memory.max:0;
