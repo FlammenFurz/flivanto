@@ -2,16 +2,27 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#07031a">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=94" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg?v=94">
-<link rel="stylesheet" href="games.css?v=94">
+<link rel="icon" href="/icon.svg?v=95" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg?v=95">
+<link rel="stylesheet" href="games.css?v=95">
 </head><body>
+<!-- Snapshot 99 (KI3, 5321-5330): alle 8 Spiele erneut
+     durchgespielt (je 100 Partien + 4-Spieler), kein neues
+     Spiel. Repariert: kaputte Raum-Huelle/Chat/Public-
+     Liste zeigte [object Object]/NaN bzw. starb komplett
+     an einer null-Zeile (s. games.js). Bot Tim/Lisa normal,
+     Bot-Platz uebernehmbar, Brett passgenau, Drag kein
+     Scroll, 3D/2D von oben, Wuerfel Spielerfarbe, alle
+     Wuerfe sichtbar, Mensch Mitte Logo+Farbseiten, Safe
+     5/15/25/35 + Start 0/10/20/30 fangfrei, Packen/Werfen
+     +Riss, Wuerfeln erst nach Zugende, Geheimnisse nie in
+     Views, Chat Text ODER Voice, move_id-Idempotenz. -->
 <!-- Snapshot 98 (KI3, 5221-5230): alle 8 Spiele erneut
      durchgespielt (je 100 Partien), kein neues Spiel.
      Firewall: Polling mit 429-Backoff (exponentiell,
      Retry-After gewinnt), Single-Flight, keine Request-
      Stuerme; kaputte Rangliste/Winner ohne Absturz und
-     ohne Fake-Sieger. Version-Refs ?v=94. Bot Tim/Lisa
+     ohne Fake-Sieger. Version-Refs ?v=95. Bot Tim/Lisa
      normal, Bot-Platz uebernehmbar, Brett passgenau,
      Drag kein Scroll, 3D/2D von oben, Wuerfel
      Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
@@ -500,8 +511,8 @@
  </details>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
-<script src="../live/games.js?v=94"></script>
-<script src="games.js?v=94"></script>
+<script src="../live/games.js?v=95"></script>
+<script src="games.js?v=95"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht

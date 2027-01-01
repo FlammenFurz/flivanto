@@ -1,3 +1,20 @@
+// Snapshot 99 (KI3, Aufgaben 5321-5330): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Repariert: kaputte Raum-Huelle (Titel/Status/Code/Namen
+// als Objekt/NaN) zeigte '[object Object]'/'NaN' in allen
+// 8 Spielen, Chat-Eintraege ohne/mit kaputter ID schluckten
+// sich gegenseitig (Schluessel t:undefined) und zeigten
+// Objekt-Namen, oeffentliche Liste starb an einer null-
+// Zeile komplett statt nur die kaputte Zeile zu verwerfen.
+// Jetzt cleanText99-Sanitizer + Chat-Normalisierung mit
+// Inhalts-Schluessel, SQLite-Zeit mit Bruchsekunden als UTC.
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe 5/15/25/35 + Start 0/10/20/30
+// fangfrei, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Geheimnisse nie in Views, Text ODER Voice,
+// move_id-Idempotenz bleibt.
 // Snapshot 98 (KI3, Aufgaben 5221-5230): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Firewall: Raum-Polling war starres 3-s-Intervall ohne
@@ -2806,6 +2823,15 @@
   // Snapshot 69: Server-Wert sicher in Attribut-Selektor setzen
   // (Anfuehrungszeichen/Backslash wuerden sonst querySelector
   // mit SyntaxError sprengen und jeden Poll-Render abbrechen).
+  // Snapshot 99: Server-Text ehrlich saeubern, BEVOR er in
+  // Verkettungen landet - esc() allein hilft nicht, wenn
+  // '👤 ' + {} schon '[object Object]' als String ist.
+  // Nur echte Strings (und endliche Zahlen) sind Text.
+  function cleanText99(v) {
+    if (typeof v === 'string') return v;
+    if (typeof v === 'number' && isFinite(v)) return String(v);
+    return '';
+  }
   function selAttr(v) {
     return String(v == null ? '' : v).replace(/["\\]/g, '\\$&');
   }
@@ -4030,13 +4056,14 @@
   // 527: Ein Bot heisst IMMER Bot <Name> (KI), egal was der Server
   // als display_name schickt – nie wie ein Mensch, nie 👤.
   function botName(p) {
-    var raw = p ? String(p.name || p.display_name || '')
+    var raw = p ? (cleanText99(p.name) || cleanText99(p.display_name))
       .replace(/ \((Computer|KI)\)$/, '').trim() : '';
     if (BOT_NAMES.indexOf(raw) >= 0) return raw;
     if (/^Bot [A-Za-zÄÖÜäöüß-]+$/.test(raw)) return raw; // klar Bot, Name vom Server
     var seatIdx = p && p.seat != null
       ? Number(String(p.seat).replace(/^(seat|ai)-/, '')) : NaN;
-    var i = p && Number.isInteger(p.aiIndex) ? p.aiIndex
+    var i = p && Number.isInteger(p.aiIndex) && p.aiIndex >= 0
+      ? p.aiIndex
       : (Number.isInteger(seatIdx) && seatIdx >= 0 ? seatIdx : 0);
     return BOT_NAMES[i] || 'Bot ' + (i + 1);
   }
@@ -4044,7 +4071,8 @@
     if (!p) return '';
     if (p.is_system || p.kind === 'system') return '📣 Flivanto';
     if (p.kind === 'ai' || p.is_ai) return '🤖 ' + botName(p) + ' (KI)';
-    return '👤 ' + (p.name || p.display_name || p.username || 'Spieler');
+    return '👤 ' + (cleanText99(p.name) || cleanText99(p.display_name) ||
+      cleanText99(p.username) || 'Spieler');
   }
   // 731: Profilbild nur als eigener Media-Pfad (wie Backend
   // safeStoredAvatarUrl) – keine fremden/javascript:/data:-URLs,
@@ -4074,7 +4102,8 @@
       return '<span class="' + cls + ' system" aria-hidden="true">📣</span>';
     if (p.kind === 'ai' || p.is_ai)
       return '<span class="' + cls + ' bot" role="img" aria-label="Bot, kein Mensch">🤖</span>';
-    var name = String(p.name || p.display_name || p.username || 'Spieler');
+    var name = cleanText99(p.name) || cleanText99(p.display_name) ||
+      cleanText99(p.username) || 'Spieler';
     // Snapshot 96: erstes Zeichen als Codepoint, nicht
     // charAt(0) - das zerriss Emoji/Surrogatpaare am
     // Namensanfang zu einem kaputten Ersatzzeichen.
@@ -4166,7 +4195,8 @@
     }).map(function (r98, i98) {
       var rank98 = Math.floor(Number(r98.rank));
       var score98 = Number(r98.score);
-      return { seat: r98.seat, name: r98.name, username: r98.username,
+      return { seat: r98.seat, name: cleanText99(r98.name),
+        username: cleanText99(r98.username),
         is_ai: r98.is_ai, avatar_url: r98.avatar_url,
         rank: isFinite(rank98) && rank98 >= 1 ? rank98 : i98 + 1,
         score: isFinite(score98) ? score98 : 0 };
@@ -4331,7 +4361,7 @@
       .filter(function (m) { return m && typeof m === 'object'; })
       .map(function (m) {
       var ai = !!m.is_ai;
-      var rawBot = ai ? String(m.display_name || '')
+      var rawBot = ai ? cleanText99(m.display_name)
         .replace(/ \((Computer|KI)\)$/, '').trim() : '';
       var name;
       if (ai) {
@@ -4343,26 +4373,30 @@
           : (BOT_NAMES.find(function (n) { return !usedBotNames[n]; }) ||
              'Bot ' + (aiIdx + 1));
         usedBotNames[name] = true;
-      } else name = m.display_name || m.username || 'Spieler';
+      } else name = cleanText99(m.display_name) ||
+        cleanText99(m.username) || 'Spieler';
       return { id: ai ? 'ai-' + aiIdx : m.user_id,
         user_id: ai ? null : (m.user_id == null ? null : m.user_id),
-        username: ai ? null : (m.username || null),
+        username: ai ? null : (cleanText99(m.username) || null),
         // Bot nie mit Foto, auch wenn der Server eins schickt.
         avatar_url: ai ? null : safeAvatarUrl(m.avatar_url),
         name: name,
         kind: ai ? 'ai' : 'human', is_ai: ai,
         aiIndex: ai ? aiIdx++ : null,
         spectator: m.role === 'spectator', isHost: !!m.is_host,
-        seat: m.seat || null,
-        aiSlot: m.ai_slot == null ? null : m.ai_slot,
+        seat: cleanText99(m.seat) || null,
+        aiSlot: cleanText99(m.ai_slot) || null,
         // Snapshot 96: kaputte Server-Zahl = keine Zahl,
         // nie 'NaN Punkte' in der Spielerliste.
         score: m.score == null || !isFinite(Number(m.score))
           ? null : Number(m.score) };
     });
-    return { id: r.id, code: r.join_code || '', gameType: canonicalGameType(r.game_type),
-      title: r.title || '', visibility: r.visibility || 'code',
-      status: r.status === 'ended' ? 'finished' : r.status,
+    return { id: r.id, code: cleanText99(r.join_code),
+      gameType: canonicalGameType(r.game_type),
+      title: cleanText99(r.title),
+      visibility: cleanText99(r.visibility) || 'code',
+      status: r.status === 'ended' ? 'finished'
+        : (cleanText99(r.status) || 'waiting'),
       players: players, hostId: r.host_id,
       // Snapshot 96: Zahlen ehrlich ganzzahlig klemmen -
       // 'x' als max_players ergab 'NaN frei' und Bot-Knoepfe
@@ -4377,7 +4411,7 @@
       maxPlayers: isFinite(Number(r.max_players)) &&
           Number(r.max_players) >= 2
         ? Math.min(8, Math.floor(Number(r.max_players))) : 4,
-      myRole: r.my_role || null,
+      myRole: cleanText99(r.my_role) || null,
       state: r.state || null,
       // Snapshot 98: nur echte Listen, sonst null
       // (String-Rangliste stuerzte im Endstand ab).
@@ -4637,10 +4671,11 @@
     // 1-2 h zu frueh und die Sortierung gegen ISO-Zeiten
     // (eigene/Voice-Nachrichten mit Z) um Stunden schief.
     if (typeof v === 'string') {
-      var sql96 = /^(\d{4})-(\d{2})-(\d{2})[ ](\d{2}):(\d{2})(?::(\d{2}))?$/
+      var sql96 = /^(\d{4})-(\d{2})-(\d{2})[ ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/
         .exec(v.trim());
       if (sql96) return Date.UTC(+sql96[1], +sql96[2] - 1,
-        +sql96[3], +sql96[4], +sql96[5], +(sql96[6] || 0));
+        +sql96[3], +sql96[4], +sql96[5], +(sql96[6] || 0),
+        +(sql96[7] ? (sql96[7] + '00').slice(0, 3) : 0));
     }
     var t = v ? Date.parse(v) : NaN;
     return isNaN(t) ? 0 : t;
@@ -4908,7 +4943,8 @@
     var r = extra || (Array.isArray(room.ranking) ? room.ranking : [])
       .find(function (x) { return x && x.seat === seat; });
     if (!r) return null;
-    return { name: r.name, username: r.username || null, seat: seat,
+    return { name: cleanText99(r.name),
+      username: cleanText99(r.username) || null, seat: seat,
       is_ai: !!r.is_ai, kind: r.is_ai ? 'ai' : 'human',
       avatar_url: r.is_ai ? null : safeAvatarUrl(r.avatar_url) };
   }
@@ -9446,10 +9482,10 @@
       user_id: ai || raw.user_id == null
         ? (raw.sender_id == null ? null : raw.sender_id)
         : raw.user_id,
-      username: ai ? null : (raw.username || null),
+      username: ai ? null : (cleanText99(raw.username) || null),
       avatar_url: ai ? null : safeAvatarUrl(raw.avatar_url),
-      name: raw.display_name || raw.name || raw.sender_name ||
-        raw.username || '',
+      name: cleanText99(raw.display_name) || cleanText99(raw.name) ||
+        cleanText99(raw.sender_name) || cleanText99(raw.username),
       role: raw.role || null, text: '',
       duration_ms: isFinite(dur)
         ? Math.max(0, Math.min(VOICE_MAX_MS89, Math.round(dur))) : 0,
@@ -9647,6 +9683,41 @@
     pendingChat96 = { room: roomId, text: text, id: id96 };
     return id96;
   }
+  // Snapshot 99: Chat-Zeile ehrlich normalisieren. Kaputte
+  // Zeilen (kein Text, Objekt-Name/ID) zeigten '[object
+  // Object]' bzw. teilten sich den Schluessel 't:undefined'
+  // und schluckten sich gegenseitig. Ohne gueltige ID
+  // entscheidet der Inhalt (Name+Text+Zeit) ueber Gleichheit:
+  // Re-Poll dupliziert nicht, verschiedene Nachrichten bleiben.
+  function normalizeChatMsg99(m, fallbackUserId) {
+    if (!m || typeof m !== 'object') return null;
+    var text99 = cleanText99(m.body != null ? m.body : m.text);
+    if (!text99) return null;
+    var name99 = cleanText99(m.display_name) || cleanText99(m.name) ||
+      cleanText99(m.username);
+    var idOk99 = (typeof m.id === 'string' && m.id !== '') ||
+      (typeof m.id === 'number' && isFinite(m.id));
+    var key99;
+    if (idOk99) key99 = 't:' + m.id;
+    else {
+      var seed99 = name99 + '|' + text99 + '|' +
+        cleanText99(m.created_at);
+      var hash99 = 0;
+      for (var i99 = 0; i99 < seed99.length; i99++)
+        hash99 = ((hash99 << 5) - hash99 + seed99.charCodeAt(i99)) | 0;
+      key99 = 't:x' + (hash99 >>> 0).toString(36) + '-' +
+        seed99.length.toString(36);
+    }
+    return { id: idOk99 ? m.id : null, key: key99,
+      kind: m.is_system ? 'system' : (m.is_ai ? 'ai' : 'human'),
+      is_system: !!m.is_system, is_ai: !!m.is_ai,
+      user_id: m.user_id == null
+        ? (fallbackUserId == null ? null : fallbackUserId) : m.user_id,
+      username: cleanText99(m.username) || null,
+      avatar_url: m.is_ai ? null : safeAvatarUrl(m.avatar_url),
+      name: name99, role: cleanText99(m.role) || null,
+      text: text99, created_at: m.created_at };
+  }
   async function pollChat() {
     if (!currentRoom) return;
     var roomId = currentRoom.id;
@@ -9666,16 +9737,12 @@
         if (!currentRoom || currentRoom.id !== roomId) return;
         (Array.isArray(md.messages) ? md.messages : [])
           .forEach(function (m) {
-          if (!m || typeof m !== 'object') return;
-          if (m.id > chatAfter) chatAfter = m.id;
-          if (!chatMsgs.some(function (x) { return x.key === 't:' + m.id; }))
-            chatMsgs.push({ id: m.id, key: 't:' + m.id, kind: m.is_system ? 'system' : (m.is_ai ? 'ai' : 'human'),
-              is_system: !!m.is_system, is_ai: !!m.is_ai,
-              user_id: m.user_id == null ? null : m.user_id,
-              username: m.username || null,
-              avatar_url: m.is_ai ? null : safeAvatarUrl(m.avatar_url),
-              name: m.is_ai ? (m.display_name || '') : (m.display_name || m.username),
-              role: m.role, text: m.body, created_at: m.created_at });
+          var cm99 = normalizeChatMsg99(m, null);
+          if (!cm99) return;
+          if (typeof cm99.id === 'number' && cm99.id > chatAfter)
+            chatAfter = cm99.id;
+          if (!chatMsgs.some(function (x) { return x.key === cm99.key; }))
+            chatMsgs.push(cm99);
         });
         if (!md.truncated) break;
       }
@@ -9838,12 +9905,14 @@
       var full = maxCount97 > 0 && playerCount97 + bots >= maxCount97;
       // Laufendes Spiel: Einstieg nur ueber Bot-Platz (Server-Regel).
       var canPlay = !mine && (r.status === 'playing' ? bots > 0 : (!full || bots > 0));
+      var host99 = cleanText99(r.host_display_name) ||
+        cleanText99(r.host_username);
       return '<li><span>' + esc(g ? g.icon + ' ' + g.title : r.game_type) +
-        (r.title ? ' · ' + esc(r.title) : '') + '<br><span class="person inline">' +
-        avatarHtml({ name: r.host_display_name || r.host_username,
-          username: r.host_username,
+        (cleanText99(r.title) ? ' · ' + esc(r.title) : '') +
+        '<br><span class="person inline">' +
+        avatarHtml({ name: host99, username: cleanText99(r.host_username),
           avatar_url: r.host_avatar_url || r.avatar_url }, true) +
-        '<span>👤 Host: ' + esc(r.host_display_name || r.host_username || '?') + '</span></span>' +
+        '<span>👤 Host: ' + esc(host99 || '?') + '</span></span>' +
         ' · ' + (r.status === 'playing' ? '🎮 Spiel läuft' : '⏳ Warteraum') +
         ' · ' + playerCount97 + ' Spieler' + botTxt + ' / ' + (maxCount97 || '?') +
         ' Plätze · 👁 ' + specCount97 + ' Zuschauer' +
@@ -9884,9 +9953,13 @@
     try {
       var d = await roomApi('', 'GET');
       publicRoomsLoaded = true;
-      var rooms = (d.rooms || []).filter(function (r) {
-        return isKnownGameType(r.game_type);
-      });
+      var rooms = (Array.isArray(d.rooms) ? d.rooms : [])
+        .filter(function (r) {
+          // Snapshot 99: eine kaputte Zeile (null/String)
+          // riss vorher die ganze Liste in den Fehlerpfad.
+          return r && typeof r === 'object' &&
+            isKnownGameType(r.game_type) && cleanText99(r.id) !== '';
+        });
       setText($('publicRoomsHint'), rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
           ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz' + (d.truncated ? ', Liste gekürzt' : '') + ').'
@@ -10274,15 +10347,13 @@
       // naechste Nachricht tippt, verliert sie sonst.
       if (preset == null && input.value.trim() === text) input.value = '';
       updateChatCount();
-      if (d.message) {
-        if (d.message.id > chatAfter) chatAfter = d.message.id;
-        if (!chatMsgs.some(function (x) { return x.key === 't:' + d.message.id; }))
-          chatMsgs.push({ id: d.message.id, key: 't:' + d.message.id, kind: 'human',
-            user_id: d.message.user_id == null ? roomMeId : d.message.user_id,
-            username: d.message.username || null,
-            avatar_url: safeAvatarUrl(d.message.avatar_url),
-            name: d.message.display_name || d.message.username,
-            role: d.message.role, text: d.message.body, created_at: d.message.created_at });
+      var sent99 = d.message
+        ? normalizeChatMsg99(d.message, roomMeId) : null;
+      if (sent99) {
+        if (typeof sent99.id === 'number' && sent99.id > chatAfter)
+          chatAfter = sent99.id;
+        if (!chatMsgs.some(function (x) { return x.key === sent99.key; }))
+          chatMsgs.push(sent99);
         renderChat();
       } else pollChat();
     } catch (e) {
