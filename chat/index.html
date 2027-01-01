@@ -4,11 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=104" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=104"><link rel="manifest" href="/manifest.webmanifest?v=104">
-<link rel="stylesheet" href="chat.css?v=104">
+<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg?v=105" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=105"><link rel="manifest" href="/manifest.webmanifest?v=105">
+<link rel="stylesheet" href="chat.css?v=105">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 109 / KI5 (6341-6350): Raeume/Freunde/
+  Postfach laden (Retry, kein Interner Fehler/Gerade-nicht-
+  moeglich), Zaehler nie ?, Einladen X bleibt weg + fester
+  Knopf oeffnet wieder, Voice-only, Support/Bug-Sheet,
+  Bots 🤖, Dating nur eigenes Profil + Stadt/Distanz Swipe,
+  Touch >=48px, ?v=105.
   Flivanto Snapshot 108 / KI5 (6241-6250): Voice-only ausser
   Live/Spiele, Freunde-einladen X bleibt weg (Cookie-Fallback),
   Follow/Profil-Zahlen ohne Interner Fehler, Dating nur eigenes
@@ -123,6 +129,7 @@
         <button type="button" id="flvc-create-open" class="flvc-btn primary">＋ Raum erstellen</button>
         <button type="button" id="flvc-refresh" class="flvc-btn ghost" aria-label="Raumliste aktualisieren">↻ Aktualisieren</button>
         <button type="button" id="flvc-admin-open" class="flvc-btn ghost" hidden>🛡️ Meldungen</button>
+        <button type="button" class="flvc-btn ghost flvc-support-open">🛟 Support / Bug melden</button>
       </div>
       <label class="flvc-sr" for="flvc-search">Chaträume suchen</label>
       <div class="flvc-search-wrap">
@@ -203,6 +210,10 @@
            nach echter Registrierung. -->
       <!-- Snapshot 106: Kasten per X schliessbar, bleibt weg
            (Wieder-Oeffnen nur temporaer, Weg-Stand bleibt). -->
+      <div class="flvc-top-actions">
+        <button type="button" id="flvc-friend-invite-open" class="flvc-btn ghost">📤 Freunde einladen</button>
+        <button type="button" class="flvc-btn ghost flvc-support-open">🛟 Support / Bug melden</button>
+      </div>
       <section id="flvc-friend-invite" class="flvc-invite-card" aria-labelledby="flvc-friend-invite-title" hidden>
         <button type="button" id="flvc-friend-invite-close" class="flvc-invite-close"
                 aria-label="Freunde-einladen-Kasten schließen" title="Schließen">✕</button>
@@ -237,6 +248,7 @@
       <h1 class="flvc-h1">Dating</h1>
       <p class="flvc-sub">Nur für Erwachsene (18–120). Dating geht nur mit selbst erstelltem Dating-Profil und aktivierter Stadt samt grobem Standort – genaue Koordinaten werden nie gezeigt. Sprachnachrichten gehen erst nach gegenseitigem Match, Text geht im Dating nicht.</p>
       <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
+      <div class="flvc-top-actions"><button type="button" class="flvc-btn ghost flvc-support-open">🛟 Support / Bug melden</button></div>
     </header>
     <div id="flvc-dating-body"></div>
   </section>
@@ -248,6 +260,7 @@
       <h1 class="flvc-h1">Postfach</h1>
       <p class="flvc-sub">Deine Freunde- und Match-Chats (nur Sprachnachricht) und Aktivitäten inkl. Sprachnachricht-Kommentare. Ohne aktives Dating-Profil mit Stadt bleiben nur Match-Chats ehrlich geschlossen – Freunde-Voice geht unabhängig davon.</p>
       <p class="flvc-support-note">🤖 Test-Bots sind immer als „Test-Bot“ gekennzeichnet – keine echten Personen. Hilfe/Support: Person antippen und „Melden“ wählen, das geht an Moderation/Admin.</p>
+      <div class="flvc-top-actions"><button type="button" class="flvc-btn ghost flvc-support-open">🛟 Support / Bug melden</button></div>
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
         <input id="flvc-inbox-search" class="flvc-search" type="search" enterkeyhint="search"
@@ -427,6 +440,41 @@
     </form>
   </section>
 
+  <!-- ===== Support / Bug-Report (Sheet, 6346) ===== -->
+  <div id="flvc-support-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-support-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-support-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <header class="flvc-sheet-head">
+      <h2 id="flvc-support-title">🛟 Support / Bug melden</h2>
+      <button type="button" id="flvc-support-close" class="flvc-icon" aria-label="Schließen">✕</button>
+    </header>
+    <p class="flvc-note">Deine Meldung geht an den Flivanto-Support/Admin. 🤖 Test-Bots sind immer als Test-Bot gekennzeichnet und tun nie so, als wären sie Menschen oder Support. Bitte keine Passwörter oder genaue Adresse schreiben.</p>
+    <form id="flvc-support-form" novalidate>
+      <label class="flvc-label" for="flvc-support-category">Art</label>
+      <select id="flvc-support-category" class="flvc-input">
+        <option value="chat" selected>Chat / Freunde / Dating</option>
+        <option value="bug">Fehler (Bug)</option>
+        <option value="login">Anmeldung / Konto</option>
+        <option value="live">Live</option>
+        <option value="spiele">Spiele</option>
+        <option value="profil">Profil</option>
+        <option value="wallet">Wallet / Shop</option>
+        <option value="sonstiges">Sonstiges</option>
+      </select>
+      <label class="flvc-label" for="flvc-support-subject">Kurzer Titel (max. 120 Zeichen) *</label>
+      <input id="flvc-support-subject" class="flvc-input" maxlength="120"
+             placeholder="z. B. Chaträume laden nicht" autocomplete="off">
+      <label class="flvc-label" for="flvc-support-description">Was ist passiert? (max. 2000 Zeichen) *</label>
+      <textarea id="flvc-support-description" class="flvc-input" rows="4" maxlength="2000"
+                placeholder="Wo warst du, was hast du getan, was ist stattdessen passiert?"></textarea>
+      <p id="flvc-support-error" class="flvc-error" role="alert" hidden></p>
+      <button type="submit" id="flvc-support-submit" class="flvc-btn primary block">🐞 Meldung senden</button>
+    </form>
+    <h3 class="flvc-subhead">Deine Meldungen</h3>
+    <div id="flvc-support-list" class="flvc-admin-list"></div>
+  </section>
+
   <!-- ===== Zugang verwalten: Einladen / Anfragen (Sheet) ===== -->
   <div id="flvc-manage-backdrop" class="flvc-backdrop" hidden></div>
   <section id="flvc-manage-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
@@ -570,6 +618,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=104" defer></script>
+<script src="chat.js?v=105" defer></script>
 </body>
 </html>

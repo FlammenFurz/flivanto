@@ -1,4 +1,17 @@
-/* Snapshot 108 / KI5 (6241-6250) - Chat/Freunde/Dating/
+/* Snapshot 109 / KI5 (6341-6350) - Chat/Freunde/Dating/
+   Postfach: 6341 Raeume laden (Retry/Altstand, transienter
+   Fehler loescht Admin-Recht nicht -> Aufnehmen nicht falsch
+   grau, Interner Fehler/Gerade-nicht-moeglich nie sichtbar),
+   6342 Freunde/Follow laden, Zaehler nie '?' (unbekannt =
+   Badge ehrlich versteckt statt Fake-0/'?'), 6343 Einladen
+   X bleibt ueber Reload weg, fester Knopf oeffnet wieder,
+   6344 Voice-only (Text ehrlich abgelehnt, kein Textpfad),
+   6345 Postfach laedt (Bot-Match zaehlt nicht in Badge),
+   6346 Support/Bug-Sheet echt erreichbar + eigene Meldungen,
+   50 Test-Bots immer 🤖 (auch Profil-Merge), 6347 Dating nur
+   eigenes Profil, Stadt/Distanz nur Swipe, 6348 Touch>=48/
+   Scroll (chat.css), 6349 ?v=105, 6350 Tests. Wallet unberuehrt.
+   Vorher Snapshot 108 / KI5 (6241-6250) - Chat/Freunde/Dating/
    Postfach: 6241 Bots nie Dating (Karte/Likes/Swipe/Postfach-
    Match/eigenes Bot-Profil), 6242 grosse Trefferflaechen >=48
    (chat.css), 6243 Animationen nacheinander (Swipe erst raus-
@@ -541,6 +554,7 @@
     friendInviteCopy: $('flvc-friend-invite-copy'),
     friendInviteStatus: $('flvc-friend-invite-status'),
     friendInviteClose: $('flvc-friend-invite-close'),
+    friendInviteOpen: $('flvc-friend-invite-open'), /* 109/6343 */
     inboxSearch: $('flvc-inbox-search'), inboxSearchClear: $('flvc-inbox-search-clear'),
     inboxUnreadOnly: $('flvc-inbox-unread-only'),
     matchName: $('flvc-match-name'), matchMeta: $('flvc-match-meta'),
@@ -1197,8 +1211,10 @@
     /* 104/5841-5846: Bots schreiben nie als Mensch - Kenn-
        zeichnung zentral im Namen (Raum/Freunde/Dating/Postfach/
        Profil/Meldung), ohne Doppelung bei Bot-Anzeigename. */
+    /* 109/6346: 🤖 immer sichtbar - ein Anzeigename mit
+       "Test-Bot" ohne Emoji reichte nicht als Kennzeichnung. */
     if ((p.is_test_bot === true || p.is_test_bot === 1) &&
-        !/test-bot/i.test(name)) name += ' \u{1F916} Test-Bot';
+        name.indexOf('\u{1F916}') === -1) name += ' \u{1F916} Test-Bot';
     return name;
   }
   function personIdOf(u) {
@@ -1346,7 +1362,7 @@
     if (status === 404) return 'Das wurde nicht gefunden – vielleicht wurde es gelöscht oder ist nicht mehr verfügbar.';
     if (status === 409) return 'Das geht gerade nicht – der Stand hat sich geändert. Bitte aktualisiere die Ansicht.';
     if (status === 400 || status === 422) return 'Die Angaben waren nicht gültig. Bitte prüfe deine Eingabe und versuche es erneut.';
-    if (status === 405) return 'Diese Aktion ist so nicht möglich. Bitte lade die App neu.';
+    if (status === 405) return 'Diese Aktion geht so nicht. Bitte lade die App neu.';
     if (status === 413) return 'Das war zu groß. Bitte nimm eine kürzere Sprachnachricht auf (max. 2 Minuten) oder kürze deine Eingabe.';
     if (status === 408) return 'Die Anfrage hat zu lange gedauert. Bitte versuche es erneut.';
     if (status === 429) return 'Zu viele Anfragen. Bitte warte kurz und versuche es dann erneut.';
@@ -1609,11 +1625,11 @@
   }
   function initialsOf(user) {
     var name = nameOf(user).replace(/ \u{1F916} Test-Bot$/u, ''); /* 104/5846 */
-    if (name === 'Unbekannt') return '?';
+    if (name === 'Unbekannt') return '\u{1F464}'; /* 109/6342 nie '?' */
     /* Snapshot 60: Unicode-Namen (Łódź, São, Étienne) bekommen
        echte Initialen statt verstümmelter ASCII-Reste. */
     var words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    if (!words.length) return '?';
+    if (!words.length) return '\u{1F464}';
     if (words.length >= 2) {
       return (Array.from(words[0])[0] +
         Array.from(words[words.length - 1])[0]).toUpperCase();
@@ -2015,6 +2031,9 @@
          ausgeblendet) – der Altstand aus Karte/Liste darf sie nicht
          weiter zeigen. Bio/Interessen bleiben wie bisher erhalten,
          sie waren im Ausgangskontext (z. B. Dating-Karte) sichtbar. */
+      /* 109/6346: Frisches is_test_bot:false loescht die
+         Bot-Kennzeichnung nie (Bot wird kein Mensch). */
+      if (isTestBot(p) || isTestBot(fresh)) merged.is_test_bot = true;
       var rawProfile = (data && data.profile) || {};
       ['avatar_url', 'banner_url', 'city'].forEach(function (k) {
         if (k in rawProfile && !rawProfile[k]) delete merged[k];
@@ -2667,9 +2686,12 @@
         renderRooms();
         syncVoiceUi(); /* 5142: Admin-Modus/Bann sofort in Voice-UI */
       }).catch(function (e) {
-        /* 4747: Fehler/401 bestaetigt kein Admin-Recht – alter
-           Knopf/Stand darf nicht sichtbar stehen bleiben. */
-        if (!append) {
+        /* 109/6341: Nur 401 (Session weg) loescht das bestaetigte
+           Admin-/Moderationsrecht. Ein transienter 503/Netzfehler
+           bewies keinen Rechteverlust, graute aber Aufnehmen in
+           Allgemein falsch und versteckte Meldungen. Server
+           prueft jedes Recht bei jeder Aktion selbst. */
+        if (!append && e.status === 401) {
           state.canModerateGlobal = false; state.isAdminGlobal = false;
           els.adminOpen.hidden = true;
           if (state.openSheet === 'admin') {
@@ -2695,7 +2717,7 @@
           renderRooms();
           syncVoiceUi();
           setStatus(els.listStatus,
-            'Aktualisieren gerade nicht möglich: ' + e.message +
+            'Aktualisieren hat nicht geklappt: ' + e.message +
             ' Angezeigt wird der letzte bekannte Stand.', true);
           /* 105/5941: Retry sichtbar am Fehler, nicht nur der
              kleine Aktualisieren-Knopf oben. */
@@ -3846,7 +3868,7 @@
   function codePointLen(v) { return Array.from(String(v || '')).length; }
 
   /* ================= Sheets (allgemein) ================= */
-  var sheets = ['create', 'members', 'action', 'report', 'confirm', 'manage', 'admin', 'dating-profile', 'person'];
+  var sheets = ['create', 'members', 'action', 'report', 'confirm', 'manage', 'admin', 'dating-profile', 'person', 'support']; /* 109/6346 */
   function openSheet(name) {
     state.sheetSeq++; /* jede neue Sheet-Oeffnung entwertet alte Async-Antworten */
     sheets.forEach(function (s) {
@@ -3911,7 +3933,7 @@
       closeSheets();
     });
   });
-  ['create', 'members', 'action', 'report', 'manage', 'admin', 'dating-profile', 'person'].forEach(function (s) {
+  ['create', 'members', 'action', 'report', 'manage', 'admin', 'dating-profile', 'person', 'support'].forEach(function (s) {
     $('flvc-' + s + '-close').addEventListener('click', function () {
       closeSheets();
     });
@@ -5409,6 +5431,144 @@
     }, 300);
   });
 
+
+  /* ================= Support / Bug-Reports (109/6346) =================
+     Echt erreichbar aus Raeumen/Freunde/Dating/Postfach statt nur
+     Hinweistext. Vertrag: POST /support/bug-reports
+     {category,title,description,app_version,platform} ->
+     {ok:true,bug_report:{id,category,title,description,status,
+     username,is_test_bot,created_at}}; GET -> {ok:true,
+     bug_reports:[...],truncated}. Erfolg nur mit passendem
+     Echo, sonst bleibt der Entwurf stehen. */
+  var SUPPORT_STATUS = { open: 'Offen', reviewing: 'Wird geprüft',
+    fixed: 'Behoben', closed: 'Geschlossen' };
+  var SUPPORT_CATS = { bug: 'Fehler (Bug)', login: 'Anmeldung / Konto',
+    wallet: 'Wallet / Shop', live: 'Live', chat: 'Chat / Freunde / Dating',
+    spiele: 'Spiele', profil: 'Profil', sonstiges: 'Sonstiges' };
+  var supportSeq = 0;
+  function supportNorm(v) {
+    return str(v).replace(/\s+/g, ' ').trim();
+  }
+  function renderSupportReports(reports, truncated) {
+    var box = $('flvc-support-list');
+    if (!box) return;
+    box.replaceChildren();
+    if (!reports.length) {
+      box.appendChild(el('p', 'flvc-note', 'Noch keine Meldungen.'));
+      return;
+    }
+    reports.forEach(function (r) {
+      var card = el('div', 'flvc-admin-card');
+      var head = el('p', null, '#' + r.id + ' · ' +
+        (ownLabel(SUPPORT_CATS, r.category) || 'Sonstiges') + ' · ' +
+        (ownLabel(SUPPORT_STATUS, r.status) || 'Offen') +
+        (r.created_at ? ' · ' + relativeLabel(r.created_at) : ''));
+      card.appendChild(head);
+      card.appendChild(el('p', null,
+        cleanDisplayText(r.title, 120) || 'Ohne Titel'));
+      if (str(r.description).trim()) {
+        card.appendChild(el('p', 'flvc-support-desc',
+          cleanMessageText(r.description)));
+      }
+      if (isTestBot(r)) {
+        card.appendChild(el('p', 'meta',
+          '🤖 Test-Bot – keine echte Person, kein Support.'));
+      }
+      box.appendChild(card);
+    });
+    if (truncated) {
+      box.appendChild(el('p', 'flvc-note',
+        'Nur die neuesten 100 Meldungen gezeigt.'));
+    }
+  }
+  function loadSupportReports() {
+    var box = $('flvc-support-list');
+    if (!box) return Promise.resolve();
+    var seq = ++supportSeq;
+    box.replaceChildren(el('p', 'flvc-note', 'Meldungen werden geladen …'));
+    return apiGetWithRetry('/support/bug-reports').then(function (data) {
+      if (seq !== supportSeq || state.openSheet !== 'support') return;
+      if (!Array.isArray(data.bug_reports)) throw unexpectedError();
+      var seen = Object.create(null);
+      var reports = data.bug_reports.filter(function (r) {
+        if (!r || validId(r.id) == null || seen[String(r.id)] ||
+            conflictingIds([r.id, r.bug_report_id])) return false;
+        seen[String(r.id)] = true; return true;
+      });
+      renderSupportReports(reports, isTrue(data.truncated));
+    }).catch(function (e) {
+      if (seq !== supportSeq || state.openSheet !== 'support') return;
+      box.replaceChildren(
+        el('p', 'flvc-note', safeUserMessage(e.message)),
+        smallBtn('Erneut versuchen', 'ghost', loadSupportReports));
+    });
+  }
+  function openSupport() {
+    var err = $('flvc-support-error');
+    if (err) err.hidden = true;
+    openSheet('support');
+    loadSupportReports();
+  }
+  document.querySelectorAll('.flvc-support-open').forEach(function (b) {
+    b.addEventListener('click', openSupport);
+  });
+  var supportForm = $('flvc-support-form');
+  if (supportForm) {
+    supportForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var cat = $('flvc-support-category').value;
+      var title = $('flvc-support-subject').value.trim();
+      var desc = $('flvc-support-description').value.trim();
+      var err = $('flvc-support-error');
+      var fail = function (msg) {
+        err.textContent = safeUserMessage(msg);
+        err.hidden = false;
+      };
+      err.hidden = true;
+      if (!ownLabel(SUPPORT_CATS, cat)) {
+        fail('Bitte eine Art auswählen. Es wurde nichts gesendet.');
+        return;
+      }
+      if (codePointLen(title) < 3 || codePointLen(title) > 120) {
+        fail('Bitte kurzen Titel eingeben (3–120 Zeichen). Es wurde nichts gesendet.');
+        return;
+      }
+      if (codePointLen(desc) < 5 || codePointLen(desc) > 2000) {
+        fail('Bitte den Fehler beschreiben (5–2000 Zeichen). Es wurde nichts gesendet.');
+        return;
+      }
+      if (hasCoordinates(title) || hasCoordinates(desc)) {
+        fail('Bitte keine genauen Koordinaten in die Meldung schreiben. Es wurde nichts gesendet.');
+        return;
+      }
+      var payload = { category: cat, title: title, description: desc,
+        app_version: '2027.01.01-105',
+        platform: /Android/i.test(navigator.userAgent || '')
+          ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
+          ? 'iOS' : 'Web' };
+      withBusy('support-send', $('flvc-support-submit'),
+        'Wird gesendet …', function () {
+        return api('/support/bug-reports',
+          { method: 'POST', body: payload }).then(function (data) {
+          var rep = data && data.bug_report;
+          /* Echo muss meine Meldung sein, sonst kein Erfolg. */
+          if (!rep || validId(rep.id) == null ||
+              rep.category !== payload.category ||
+              supportNorm(rep.title) !== supportNorm(title) ||
+              supportNorm(rep.description) !== supportNorm(desc)) {
+            throw new Error('Der Support hat die Meldung nicht ' +
+              'bestätigt – dein Text bleibt stehen.');
+          }
+          $('flvc-support-subject').value = '';
+          $('flvc-support-description').value = '';
+          toast('✅ Meldung #' + rep.id + ' gesendet – Status: ' +
+            (ownLabel(SUPPORT_STATUS, rep.status) || 'Offen') + '.');
+          loadSupportReports();
+        });
+      }).catch(function (e) { fail(e.message); });
+    });
+  }
+
   /* ================= Admin/Moderation: Meldungen ================= */
   var REASON_LABELS = {
     harassment: 'Beleidigung/Belästigung', spam: 'Spam/Werbung',
@@ -5726,13 +5886,15 @@
     setTabBadge('friends', capped ? n + '+' : n);
   }
   function badgeUnknown(tab) {
+    /* 109/6342: Zaehler nie '?' und nie Fake-0 - unbekannt
+       heisst Badge ehrlich versteckt, bis ein echter Stand
+       laedt (Listen zeigen den Fehler + Retry selbst). */
     var badge = $('flvc-badge-' + tab);
     if (!badge) return;
-    badge.hidden = false;
-    badge.textContent = '?';
-    badge.setAttribute('aria-label',
-      'Zähler konnte nicht geladen werden');
-    badge.title = 'Zähler konnte nicht geladen werden';
+    badge.hidden = true;
+    badge.textContent = '';
+    badge.removeAttribute('aria-label');
+    badge.removeAttribute('title');
   }
   /* Server liefert je Aktivitaets-Typ nur die 30 neuesten; ist ein
      Typ voll, koennen aeltere Ungelesene fehlen (Mindestwert). */
@@ -5745,7 +5907,7 @@
     return Object.keys(perType).some(function (t) { return perType[t] >= 30; });
   }
   function updateInboxBadge() {
-    /* Ein unbekannter Teil macht die Summe unbekannt ('?'),
+    /* Ein unbekannter Teil macht die Summe unbekannt (Badge weg),
        nicht falsch exakt. */
     if (state.activityBadgeUnknown || state.inboxBadgeUnknown) {
       badgeUnknown('inbox');
@@ -6275,6 +6437,12 @@
   }
   if (els.friendInviteClose) {
     els.friendInviteClose.addEventListener('click', dismissFriendInvite);
+  }
+  /* 109/6343: Fester Knopf in Freunde oeffnet den weggeklickten
+     Kasten wieder (temporär, Weg-Stand bleibt) - auch wenn die
+     Freunde-Liste nicht leer ist. Automatisch nie. */
+  if (els.friendInviteOpen) {
+    els.friendInviteOpen.addEventListener('click', focusFriendInvite);
   }
   if (els.friendInviteShare) {
     els.friendInviteShare.addEventListener('click', function () {
@@ -7385,7 +7553,7 @@
       if (!(e.code && e.code.indexOf('dating_') === 0) &&
           state.datingCards.length && datingActive(state.datingProfile) &&
           state.datingCardsKey === cardsKey) { /* 100/5445 */
-        toast('Aktualisieren gerade nicht möglich: ' + e.message +
+        toast('Aktualisieren hat nicht geklappt: ' + e.message +
           ' Angezeigt wird der letzte bekannte Stand.');
         renderDatingCards();
         return;
@@ -8362,6 +8530,7 @@
       var ids = inboxConvIds(c);
       if (!ids || seen[String(ids.matchId)] || seenUser[String(ids.userId)] ||
           blockedIdSet()[String(ids.userId)] ||
+          isTestBot(ids.user) || /* 109/6345 Bot-Match zaehlt nie */
           /* Snapshot 78 (3251): Geliefertes Alter nur 18–120. */
           (ids.user && ids.user.age != null &&
             strictAge(ids.user.age) == null) ||
@@ -8468,9 +8637,9 @@
         /* 105/5944: Fehler + Retry sichtbar ueber dem letzten
            Stand, nicht nur ein weggehender Toast. */
         els.inboxBody.prepend(errorBox(
-          'Aktualisieren gerade nicht möglich: ' + e.message +
+          'Aktualisieren hat nicht geklappt: ' + e.message +
           ' Angezeigt wird der letzte bekannte Stand.', loadInbox));
-        toast('Aktualisieren gerade nicht möglich: ' + e.message +
+        toast('Aktualisieren hat nicht geklappt: ' + e.message +
           ' Angezeigt wird der letzte bekannte Stand.');
         return;
       }
@@ -8845,9 +9014,9 @@
           renderActivity();
           /* 105/5944: Retry sichtbar, alter Stand bleibt. */
           els.activityBody.prepend(errorBox(
-            'Aktualisieren gerade nicht möglich: ' + e.message +
+            'Aktualisieren hat nicht geklappt: ' + e.message +
             ' Angezeigt wird der letzte bekannte Stand.', loadActivity));
-          toast('Aktualisieren gerade nicht möglich: ' + e.message +
+          toast('Aktualisieren hat nicht geklappt: ' + e.message +
             ' Angezeigt wird der letzte bekannte Stand.');
           return;
         }
@@ -9648,7 +9817,7 @@
     }
     if (state.friendThreadsError && threads.length) {
       body.appendChild(el('p', 'flvc-note',
-        'Aktualisieren gerade nicht möglich: ' +
+        'Aktualisieren hat nicht geklappt: ' +
         safeUserMessage(state.friendThreadsError) +
         ' Angezeigt wird der letzte bekannte Stand.'));
     }
@@ -10197,14 +10366,14 @@
     if (recTarget && state.voiceRecorder &&
         !voiceTargetCurrent(recTarget.kind, recTarget.id)) {
       stopVoiceRecording(true, recTarget.kind);
-      toast('Aufnahme verworfen – Sprachnachrichten sind hier gerade nicht möglich (z. B. gesperrt oder blockiert).');
+      toast('Aufnahme verworfen – Sprachnachrichten sind hier nicht verfügbar (z. B. gesperrt oder blockiert).');
     }
     var preview = state.voicePreviewData;
     /* 5041: Laufendes Senden nicht als verworfen melden. */
     if (preview && !state.busy['voice-send'] &&
         !voiceTargetCurrent(preview.kind, preview.targetId)) {
       discardVoicePreview(preview.kind);
-      toast('Vorschau verworfen – Sprachnachrichten sind hier gerade nicht möglich (z. B. gesperrt oder blockiert). Es wurde nichts gesendet.');
+      toast('Vorschau verworfen – Sprachnachrichten sind hier nicht verfügbar (z. B. gesperrt oder blockiert). Es wurde nichts gesendet.');
     }
   }
   function syncVoiceUi() {
@@ -10260,7 +10429,7 @@
           ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden.'
           : state.room && isTrue(state.room.room_banned) &&
             !isTrue(state.room.can_send_voice) /* 5141 */
-          ? '⛔ Du bist für diesen Raum gesperrt – Sprachnachrichten sind nicht möglich.'
+          ? '⛔ Du bist für diesen Raum gesperrt – Sprachnachrichten sind hier nicht verfügbar.'
           : state.room && !isTrue(state.room.joined) &&
             (state.isAdminGlobal || isTrue(state.room.is_creator))
           ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden – beim Aufnehmen trittst du dem Raum bei.'
@@ -10350,7 +10519,7 @@
             startVoiceRecording('room');
         }, function (e) {
           syncVoiceUi();
-          toast('Beitritt nicht möglich: ' + e.message +
+          toast('Beitritt hat nicht geklappt: ' + e.message +
             ' Es wurde nichts aufgenommen.');
         });
         return;
@@ -10581,7 +10750,7 @@
             ['audio/webm', 'audio/ogg', 'audio/mp4']
               .indexOf(preview.mime) === -1) {
           var gateErr = new Error('Sprachnachrichten sind hier ' +
-            'gerade nicht möglich. Es wurde nichts gesendet.');
+            'nicht verfügbar. Es wurde nichts gesendet.');
           gateErr.gateLost = true;
           throw gateErr;
         }
