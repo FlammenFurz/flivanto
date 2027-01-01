@@ -2,10 +2,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#07031a">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=118" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=118">
-<link rel="stylesheet" href="games.css?v=118">
+<link rel="icon" href="/icon.svg?v=119" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=119">
+<link rel="stylesheet" href="games.css?v=119">
 </head><body>
+<!-- Snapshot 123 (KI3, 7721-7730, Ziel-Version
+     2027.01.01-119): genau 8 Spiele kein neues; Mensch
+     lustig+fluessig, WebGL mensch3d123.js, jeder genau
+     EIN Wuerfel am Haus, Animationen strikt nacheinander,
+     Ziel-Tanz, 10s/Werfen-Pflicht/Blitz, Safe-Punkte.
+     Repariert: Proto-Sitze (__proto__/constructor)
+     crashten Kniffel-Render / [object Object] Memory+Quiz;
+     Junk-Objekte {toString:0} warfen in Number/String.
+     Alle Refs ?v=119. -->
 <!-- Snapshot 122 (KI3, 7621-7630, Ziel-Version
      2027.01.01-118): genau 8 Spiele kein neues; Mensch
      lustig+fluessig, WebGL mensch3d122.js, jeder genau
@@ -789,9 +798,9 @@
  </details>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
-<script src="../live/games.js?v=118"></script>
-<script src="mensch3d122.js?v=118"></script>
-<script src="games.js?v=118"></script>
+<script src="../live/games.js?v=119"></script>
+<script src="mensch3d123.js?v=119"></script>
+<script src="games.js?v=119"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht

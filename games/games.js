@@ -1,3 +1,19 @@
+// Snapshot 123 (KI3, Aufgaben 7721-7730, Ziel-Version
+// 2027.01.01-119, Refs ?v=119): genau 8 Spiele kein
+// neues, Mensch lustig+fluessig, jeder genau EIN
+// Wuerfel am Haus/Figuren, Animationen NIE zeitgleich,
+// Ziel-Tanz dauerhaft, 10s/Werfen-Pflicht/Blitz, Safe.
+// 123: mensch3d123.js bevorzugt (122/...-Aliase bleiben),
+// Wrap/CSS webgl123-on. Repariert: Proto-Sitze
+// (__proto__/constructor/toString/...) crashten Kniffel-
+// Render (lastDice-Map mit Prototyp: geerbte Funktion
+// ohne .join), Memory/Quiz zeigten [object Object]
+// (scores['__proto__']-Zuweisung verpuffte), Quiz-
+// answered erbte toString-Funktion = falsch beantwortet;
+// Junk-Objekte {toString:0} warfen in Number()/String()
+// (intOrNull/quizInt/stateKey/safeWinner98 u.a., 715
+// Render-Crashs im Fuzz). Jetzt Sitz-Maps ohne Prototyp,
+// Own-Lookups, Typ-Guards + cleanState100-Skalare.
 // Snapshot 122 (KI3, Aufgaben 7621-7630, Ziel-Version
 // 2027.01.01-118, Refs ?v=118): genau 8 Spiele kein
 // neues, Mensch lustig+fluessig, jeder genau EIN
@@ -1358,7 +1374,7 @@
       (st.ttt && (st.ttt.marks || st.ttt.symbols)) ||
       (st.tic_tac_toe && (st.tic_tac_toe.marks || st.tic_tac_toe.symbols)));
     function normMark(v) {
-      var t = String(v == null ? '' : v).trim().toUpperCase();
+      var t = cleanText99(v).trim().toUpperCase(); // 123 {toString:0} warf
       return t === 'X' || t === '✕' || t === '✖' || t === '×' ? 'X'
         : t === 'O' || t === '○' || t === '⭕' || t === '0' ? 'O' : null;
     }
@@ -1561,12 +1577,12 @@
     raw.forEach(function (cell) {
       var n = null;
       if (cell && typeof cell === 'object') {
-        if (cell.cell != null) n = Number(cell.cell);
-        else if (cell.index != null) n = Number(cell.index);
+        if (cell.cell != null) n = numOrNull123(cell.cell); // 123
+        else if (cell.index != null) n = numOrNull123(cell.index);
         else if (cell.row != null &&
             (cell.column != null || cell.col != null))
-          n = Number(cell.row) * 3 + Number(cell.column != null ? cell.column : cell.col);
-      } else n = Number(cell);
+          n = numOrNull123(cell.row) * 3 + numOrNull123(cell.column != null ? cell.column : cell.col); // 123
+      } else n = numOrNull123(cell); // 123
       if (Number.isInteger(n) && n >= 0 && n < 9 &&
           free.indexOf(n) >= 0 && out.indexOf(n) < 0) out.push(n);
     });
@@ -1581,11 +1597,11 @@
     }).filter(Boolean);
     function bodyCell(b) {
       if (!b) return null;
-      if (b.cell != null) return Number(b.cell);
-      if (b.index != null) return Number(b.index);
-      if (b.field != null) return Number(b.field);
+      if (b.cell != null) return numOrNull123(b.cell); // 123
+      if (b.index != null) return numOrNull123(b.index);
+      if (b.field != null) return numOrNull123(b.field);
       if (b.row != null && (b.column != null || b.col != null))
-        return Number(b.row) * 3 + Number(b.column != null ? b.column : b.col);
+        return numOrNull123(b.row) * 3 + numOrNull123(b.column != null ? b.column : b.col); // 123
       return null;
     }
     var exact = list.find(function (a) { return bodyCell(a.body) === cell; });
@@ -1678,14 +1694,19 @@
     'fünferpasch': 'kniffel', chance: 'chance'
   };
   function kniffelCatId(raw) {
-    if (raw == null) return null;
+    // 123: nur Text/Zahl ({toString:0} warf), Own-Lookup
+    // ('constructor' lieferte geerbte Funktion als Kategorie).
+    if (typeof raw !== 'string' && typeof raw !== 'number')
+      return null;
     var k = String(raw).trim().toLowerCase()
       .replace(/[\s-]+/g, '_').replace(/__+/g, '_');
-    return KNIFFEL_CAT_ALIASES[k] || KNIFFEL_CAT_ALIASES[String(raw).trim().toLowerCase()] || null;
+    return own123(KNIFFEL_CAT_ALIASES, k) ||
+      own123(KNIFFEL_CAT_ALIASES, String(raw).trim().toLowerCase()) ||
+      null;
   }
   function kniffelCatLabel(id) {
     var c = KNIFFEL_CATS.find(function (x) { return x.id === id; });
-    return c ? c.label : String(id || '');
+    return c ? c.label : cleanText99(id); // 123
   }
   // Wertung eines Wurfs in einer Kategorie (Anzeige-Vorschau).
   function kniffelScore(catId, dice) {
@@ -1822,37 +1843,37 @@
     var hasDice = dice.some(function (v) { return v != null; });
     if (rollsUsed == null && hasDice) rollsUsed = 1; // mind. 1 Wurf war
     if (rollsLeft == null && !hasDice) rollsLeft = 3;
-    var phase = String(pick(st.phase, nest.phase, '') || '').toLowerCase();
+    var phase = cleanText99(pick(st.phase, nest.phase, '')).toLowerCase() // 123;
     if (!phase) phase = rollsLeft === 0 && hasDice ? 'score' : 'roll';
     // Wertungsbloecke: mehrere moegliche Orte/Schreibweisen.
     var sheetsRaw = pick(st.scorecard, st.scorecards, st.scoresheet,
       st.scoresheets, st.sheet, st.sheets, st.categories_by_seat,
       nest.scorecard, nest.scorecards, nest.scoresheet, nest.sheets);
-    var sheets = {};
+    var sheets = Object.create(null); // 123 Proto-Sitz
     (players || []).forEach(function (pl, pi) {
       var raw = null;
       if (Array.isArray(sheetsRaw)) raw = sheetsRaw[pi];
       else if (sheetsRaw && typeof sheetsRaw === 'object')
-        raw = sheetsRaw[pl.seat] != null ? sheetsRaw[pl.seat]
-          : sheetsRaw[String(pi)] != null ? sheetsRaw[String(pi)] : null;
+        raw = own123(sheetsRaw, pl.seat) != null ? own123(sheetsRaw, pl.seat) // 123
+          : own123(sheetsRaw, String(pi)) != null ? own123(sheetsRaw, String(pi)) : null;
       if (!raw && pl) raw = pl.scorecard || pl.scoresheet || pl.sheet || pl.categories;
       sheets[pl.seat] = kniffelSheetFrom(raw);
     });
     var totalsRaw = pick(st.totals, st.total_by_seat, nest.totals);
     var bonusRaw = pick(st.upper_bonus, st.bonus_by_seat, nest.upper_bonus);
-    var totals = {}, bonuses = {};
+    var totals = Object.create(null), bonuses = Object.create(null); // 123
     (players || []).forEach(function (pl, pi) {
       var t = Array.isArray(totalsRaw) ? totalsRaw[pi]
-        : totalsRaw && typeof totalsRaw === 'object' ? totalsRaw[pl.seat] : null;
+        : totalsRaw && typeof totalsRaw === 'object' ? own123(totalsRaw, pl.seat) : null; // 123
       // Engine: totals[seat] = {upper, upper_bonus, lower, total, filled}
       var tVal = t && typeof t === 'object' ? t.total : t;
-      totals[pl.seat] = tVal == null || !Number.isFinite(Number(tVal))
-        ? kniffelSheetTotal(sheets[pl.seat]) : Number(tVal);
+      totals[pl.seat] = tVal == null || numOrNull123(tVal) == null // 123
+        ? kniffelSheetTotal(sheets[pl.seat]) : numOrNull123(tVal); // 123
       var b = Array.isArray(bonusRaw) ? bonusRaw[pi]
-        : bonusRaw && typeof bonusRaw === 'object' ? bonusRaw[pl.seat]
+        : bonusRaw && typeof bonusRaw === 'object' ? own123(bonusRaw, pl.seat) // 123
         : t && typeof t === 'object' ? t.upper_bonus : null;
-      bonuses[pl.seat] = b == null || !Number.isFinite(Number(b))
-        ? kniffelBonus(sheets[pl.seat]) : Number(b);
+      bonuses[pl.seat] = b == null || numOrNull123(b) == null // 123
+        ? kniffelBonus(sheets[pl.seat]) : numOrNull123(b); // 123
     });
     var legalRaw = pick(st.legal_categories, st.open_categories,
       nest.legal_categories, nest.open_categories);
@@ -1863,14 +1884,14 @@
     // Engine-View: preview (Punkte je Kategorie), can_roll/can_score,
     // dice_by_player/last_rolls = letzter Wurf jedes Sitzes.
     var previewRaw = pick(nest.preview, st.preview, null);
-    var preview = {};
+    var preview = Object.create(null); // 123
     if (previewRaw && typeof previewRaw === 'object')
       Object.keys(previewRaw).forEach(function (key) {
         var id = kniffelCatId(key);
         if (id && Number.isFinite(Number(previewRaw[key])))
           preview[id] = Number(previewRaw[key]);
       });
-    var lastDice = {};
+    var lastDice = Object.create(null); // 123 Proto-Sitz crashte .join
     var byPlayer = pick(st.dice_by_player, nest.dice_by_player, null);
     if (Array.isArray(byPlayer)) byPlayer.forEach(function (e) {
       if (e && e.seat != null && Array.isArray(e.dice) &&
@@ -2017,7 +2038,7 @@
       return null;
     }
     function intOrNull(v) {
-      var n = Number(v);
+      var n = numOrNull123(v); // 123: {toString:0} warf
       return v != null && Number.isInteger(n) && n >= 0 && n <= 1000000 ? n : null;
     }
     var rawHand = pick(st.hand, st.your_hand, st.my_hand,
@@ -2026,12 +2047,12 @@
       ? rawHand.slice(0, 64).map(mauParseCard).filter(Boolean) : null;
     var countsRaw = pick(st.hand_counts, st.handCounts, nest.hand_counts,
       nest.handCounts);
-    var counts = {};
+    var counts = Object.create(null); // 123 Proto-Sitz
     (players || []).forEach(function (pl, pi) {
       var v = null;
       if (Array.isArray(countsRaw)) v = countsRaw[pi];
       else if (countsRaw && typeof countsRaw === 'object')
-        v = countsRaw[pl.seat] != null ? countsRaw[pl.seat] : countsRaw[String(pi)];
+        v = own123(countsRaw, pl.seat) != null ? own123(countsRaw, pl.seat) : own123(countsRaw, String(pi)); // 123
       if (v == null && pl)
         v = pl.hand_count != null ? pl.hand_count
           : pl.card_count != null ? pl.card_count : pl.cards_count;
@@ -2065,7 +2086,7 @@
         (discardTop ? discardTop.suit : null),
       pendingDraw: intOrNull(pick(st.pending_draw, st.pendingDraw,
         nest.pending_draw, nest.pendingDraw)) || 0,
-      phase: String(pick(st.phase, nest.phase, '') || '').toLowerCase(),
+      phase: cleanText99(pick(st.phase, nest.phase, '')).toLowerCase(), // 123
       legalCards: legalCards,
       canDraw: typeof canDraw === 'boolean' ? canDraw : null,
       canPass: typeof canPass === 'boolean' ? canPass : null,
@@ -2123,7 +2144,7 @@
   }
   function mauIsOwnAction(a) {
     if (!a || !a.id) return false;
-    var id = String(a.id).toLowerCase();
+    var id = cleanText99(a.id).toLowerCase(); // 123
     return MAU_ACTION_IDS.play.indexOf(id) >= 0 ||
       MAU_ACTION_IDS.draw.indexOf(id) >= 0 ||
       MAU_ACTION_IDS.pass.indexOf(id) >= 0;
@@ -2135,12 +2156,12 @@
     var seat = lm.seat != null ? lm.seat
       : lm.player_seat != null ? lm.player_seat : lm.by;
     var who = seat != null ? seatLabel(room, seat) : 'Jemand';
-    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    var type = cleanText99(lm.action || lm.type || lm.move).toLowerCase(); // 123
     var card = mauParseCard(lm.card);
     var wishRaw = lm.wish || lm.wished_suit || m.wishedSuit;
     var wish = mauSuit(wishRaw) ? wishRaw : null;
     if (type === 'draw_card' || type === 'draw') {
-      var n = Number(lm.count != null ? lm.count : lm.drawn);
+      var n = numOrNull123(lm.count != null ? lm.count : lm.drawn); // 123
       return '🃏 ' + who + ' hat ' +
         (Number.isInteger(n) && n > 1 ? n + ' Karten' : 'eine Karte') +
         ' gezogen.';
@@ -2265,7 +2286,7 @@
       '" aria-hidden="true"><span class="domino-back-mark"></span></span>';
   }
   function dominoSide(raw) {
-    var s = String(raw == null ? '' : raw).toLowerCase();
+    var s = cleanText99(raw).toLowerCase(); // 123 {toString:0} warf
     if (s === 'left' || s === 'links' || s === 'l' || s === 'start') return 'left';
     if (s === 'right' || s === 'rechts' || s === 'r' || s === 'end') return 'right';
     return null;
@@ -2281,11 +2302,11 @@
       return null;
     }
     function intOrNull(v) {
-      var n = Number(v);
+      var n = numOrNull123(v); // 123: {toString:0} warf
       return v != null && Number.isInteger(n) && n >= 0 && n <= 1000000 ? n : null;
     }
     function pipOrNull(v) {
-      var n = Number(v);
+      var n = numOrNull123(v); // 123
       return v != null && Number.isInteger(n) && n >= 0 && n <= DOMINO_MAX
         ? n : null;
     }
@@ -2295,12 +2316,12 @@
       ? rawHand.slice(0, 32).map(dominoParseTile).filter(Boolean) : null;
     var countsRaw = pick(st.hand_counts, st.handCounts, st.tile_counts,
       nest.hand_counts, nest.handCounts, nest.tile_counts);
-    var counts = {};
+    var counts = Object.create(null); // 123 Proto-Sitz
     (players || []).forEach(function (pl, pi) {
       var v = null;
       if (Array.isArray(countsRaw)) v = countsRaw[pi];
       else if (countsRaw && typeof countsRaw === 'object')
-        v = countsRaw[pl.seat] != null ? countsRaw[pl.seat] : countsRaw[String(pi)];
+        v = own123(countsRaw, pl.seat) != null ? own123(countsRaw, pl.seat) : own123(countsRaw, String(pi)); // 123
       if (v == null && pl)
         v = pl.hand_count != null ? pl.hand_count
           : pl.tile_count != null ? pl.tile_count : pl.tiles_count;
@@ -2356,7 +2377,7 @@
         st.draw_count, st.drawCount, st.stock_count,
         nest.boneyard_count, nest.boneyardCount, nest.draw_count,
         nest.drawCount, nest.stock_count)),
-      phase: String(pick(st.phase, nest.phase, '') || '').toLowerCase(),
+      phase: cleanText99(pick(st.phase, nest.phase, '')).toLowerCase(), // 123
       legalMoves: legalMoves,
       legalTiles: Array.isArray(legalTilesRaw)
         ? legalTilesRaw.slice(0, 32).map(dominoParseTile).filter(Boolean)
@@ -2442,7 +2463,7 @@
   }
   function dominoIsOwnAction(a) {
     if (!a || !a.id) return false;
-    var id = String(a.id).toLowerCase();
+    var id = cleanText99(a.id).toLowerCase(); // 123
     return DOMINO_ACTION_IDS.place.indexOf(id) >= 0 ||
       DOMINO_ACTION_IDS.draw.indexOf(id) >= 0 ||
       DOMINO_ACTION_IDS.pass.indexOf(id) >= 0;
@@ -2454,18 +2475,18 @@
     var seat = lm.seat != null ? lm.seat
       : lm.player_seat != null ? lm.player_seat : lm.by;
     var who = seat != null ? seatLabel(room, seat) : 'Jemand';
-    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    var type = cleanText99(lm.action || lm.type || lm.move).toLowerCase(); // 123
     var tile = dominoParseTile(lm.tile != null ? lm.tile : lm.id);
     var side = dominoSide(lm.side != null ? lm.side : lm.end);
     if (type === 'draw_tile' || type === 'draw') {
-      var n = Number(lm.count != null ? lm.count : lm.drawn);
+      var n = numOrNull123(lm.count != null ? lm.count : lm.drawn); // 123
       return '🀄 ' + who + ' hat ' +
         (Number.isInteger(n) && n > 1 ? n + ' Steine' : 'einen Stein') +
         ' gezogen.';
     }
     if (type === 'pass') return '⏭️ ' + who + ' passt – kein Stein passt.';
     if (!tile) return '';
-    if (String(lm.end || lm.side || '').toLowerCase() === 'start')
+    if (cleanText99(lm.end || lm.side).toLowerCase() === 'start') // 123
       return '🀄 ' + who + ' hat ' + dominoTileLabel(tile) +
         ' als ersten Stein gelegt.';
     return '🀄 ' + who + ' hat ' + dominoTileLabel(tile) +
@@ -2606,7 +2627,7 @@
       return null;
     }
     function intOrNull(v) {
-      var n = Number(v);
+      var n = numOrNull123(v); // 123: {toString:0} warf
       return v != null && Number.isInteger(n) && n >= 0 && n <= 1000000 ? n : null;
     }
     var rawCards = pick(st.cards, st.board, st.grid, st.deck, st.tiles,
@@ -2655,8 +2676,8 @@
           // Verdecktes Motiv verwerfen: nie anzeigen, nie im DOM.
           motif: faceUp ? memoryMotif(rawSymbol) : null,
           faceUp: faceUp, matched: matched,
-          ownerSeat: pick(c.owner_seat, c.ownerSeat, c.matched_by,
-            c.found_by, c.owner, null)
+          ownerSeat: seatText123(pick(c.owner_seat, c.ownerSeat, // 123
+            c.matched_by, c.found_by, c.owner, null))
         };
       });
       cards.sort(function (a, b) { return a.index - b.index; });
@@ -2675,13 +2696,13 @@
     var scoresRaw = pick(st.pairs, st.pair_counts, nest.pairs,
       nest.pair_counts, st.scores, st.points, nest.scores, nest.points);
     var pointsRaw = pick(st.scores, st.points, nest.scores, nest.points);
-    var scores = {}, points = {};
+    var scores = Object.create(null), points = Object.create(null); // 123
     (players || []).forEach(function (pl, pi) {
       var v = null;
       if (Array.isArray(scoresRaw)) v = scoresRaw[pi];
       else if (scoresRaw && typeof scoresRaw === 'object')
-        v = scoresRaw[pl.seat] != null ? scoresRaw[pl.seat]
-          : scoresRaw[String(pi)];
+        v = own123(scoresRaw, pl.seat) != null ? own123(scoresRaw, pl.seat) // 123
+          : own123(scoresRaw, String(pi));
       if (v && typeof v === 'object')
         v = pick(v.pairs, v.score, v.points, v.count);
       if (v == null && pl)
@@ -2691,8 +2712,8 @@
       var pv = null;
       if (Array.isArray(pointsRaw)) pv = pointsRaw[pi];
       else if (pointsRaw && typeof pointsRaw === 'object')
-        pv = pointsRaw[pl.seat] != null ? pointsRaw[pl.seat]
-          : pointsRaw[String(pi)];
+        pv = own123(pointsRaw, pl.seat) != null ? own123(pointsRaw, pl.seat) // 123
+          : own123(pointsRaw, String(pi));
       points[pl.seat] = intOrNull(pv);
     });
     var legalRaw = pick(st.legal_cards, st.legalCards, st.legal_indices,
@@ -2709,7 +2730,7 @@
         if (idx != null && legal.indexOf(idx) < 0) legal.push(idx);
       });
     }
-    var phase = String(pick(st.phase, nest.phase, '') || '').toLowerCase();
+    var phase = cleanText99(pick(st.phase, nest.phase, '')).toLowerCase() // 123;
     var resolving = memoryBool(pick(st.resolving, nest.resolving)) ||
       phase === 'resolve' || phase === 'resolving' || phase === 'wait';
     var matchedCount = cards
@@ -2815,7 +2836,7 @@
     var seat = lm.seat != null ? lm.seat
       : lm.player_seat != null ? lm.player_seat : lm.by;
     var who = seat != null ? seatLabel(room, seat) : 'Jemand';
-    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    var type = cleanText99(lm.action || lm.type || lm.move).toLowerCase(); // 123
     var reveal = mem.lastReveal;
     var motif = memoryMotif(lm.symbol != null ? lm.symbol
       : lm.motif != null ? lm.motif
@@ -2829,7 +2850,7 @@
     if (isMatch) {
       var again = !finished && room.state &&
         room.state.turn_seat != null && seat != null &&
-        String(room.state.turn_seat) === String(seat);
+        seatText123(room.state.turn_seat) === seatText123(seat); // 123
       return '🧠 ' + who + ' hat ein Paar gefunden: ' + motifTxt +
         ' ×2 – +' + (mem.pointsPerPair || 10) +
         ' Punkte! Karten bleiben offen' +
@@ -2902,7 +2923,7 @@
     return null;
   }
   function quizInt(v) {
-    var n = Number(v);
+    var n = numOrNull123(v); // 123: {toString:0} warf
     return v != null && v !== '' && Number.isInteger(n)
       ? Math.max(-1000000, Math.min(1000000, n)) : null;
   }
@@ -2949,7 +2970,7 @@
     var answers = quizAnswers(quizPick(q.answers, q.options, q.choices,
       st.answers, st.options, st.choices,
       nest.answers, nest.options, nest.choices));
-    var phase = String(quizPick(st.phase, nest.phase, q.phase, '') || '')
+    var phase = cleanText99(quizPick(st.phase, nest.phase, q.phase, '')) // 123
       .toLowerCase();
     var revealed = quizBool(quizPick(st.revealed, nest.revealed,
         q.revealed)) ||
@@ -2970,14 +2991,14 @@
       nest.questions_total, nest.question_count, nest.total));
     // Punkte / richtige Antworten / Serien je Sitz.
     function seatValues(rawList, playerFields) {
-      var out = {};
+      var out = Object.create(null); // 123 Proto-Sitz
       (players || []).forEach(function (pl, pi) {
         var v = null;
         for (var r = 0; r < rawList.length && v == null; r++) {
           var raw = rawList[r];
           if (Array.isArray(raw)) v = raw[pi];
           else if (raw && typeof raw === 'object')
-            v = raw[pl.seat] != null ? raw[pl.seat] : raw[String(pi)];
+            v = own123(raw, pl.seat) != null ? own123(raw, pl.seat) : own123(raw, String(pi)); // 123
           if (v && typeof v === 'object')
             v = quizPick(v.score, v.points, v.correct, v.count, v.value);
         }
@@ -3000,17 +3021,17 @@
       nest.player_answers, nest.answers_by_seat, nest.answered,
       nest.answers_given, nest.results);
     var answeredSeatsRaw = quizPick(st.answered_seats, nest.answered_seats);
-    var answered = {};
+    var answered = Object.create(null); // 123
     (players || []).forEach(function (pl, pi) {
       var entry = null;
       if (Array.isArray(answeredRaw))
         entry = answeredRaw.find(function (e) {
           return e && typeof e === 'object' &&
-            String(quizPick(e.seat, e.player_seat, '')) === String(pl.seat);
+            seatText123(quizPick(e.seat, e.player_seat, '')) === seatText123(pl.seat); // 123
         }) || answeredRaw[pi];
       else if (answeredRaw && typeof answeredRaw === 'object')
-        entry = answeredRaw[pl.seat] != null ? answeredRaw[pl.seat]
-          : answeredRaw[String(pi)];
+        entry = own123(answeredRaw, pl.seat) != null ? own123(answeredRaw, pl.seat) // 123
+          : own123(answeredRaw, String(pi));
       var has = false, choice = null, correct = null, gained = null;
       if (entry != null && entry !== false) {
         has = true;
@@ -3066,7 +3087,7 @@
     var remainingRaw = quizPick(st.remaining_ms, nest.remaining_ms,
       q.remaining_ms);
     var remainingMs = remainingRaw == null ? null
-      : Math.min(3600000, Math.max(0, Number(remainingRaw)));
+      : Math.min(3600000, Math.max(0, numOrNull123(remainingRaw))); // 123
     if (remainingMs != null && !isFinite(remainingMs)) remainingMs = null;
     var serverNowRaw = quizPick(st.server_now, nest.server_now,
       q.server_now);
@@ -3077,7 +3098,7 @@
       st.question_seconds, st.seconds_per_question, st.timer_seconds,
       nest.time_limit_seconds, nest.time_limit, nest.question_seconds,
       nest.seconds_per_question, nest.timer_seconds, q.time_limit_seconds);
-    var timeLimit = limitRaw == null ? null : Number(limitRaw);
+    var timeLimit = limitRaw == null ? null : numOrNull123(limitRaw); // 123
     if (timeLimit != null && (!isFinite(timeLimit) || timeLimit <= 0))
       timeLimit = null;
     if (timeLimit != null) timeLimit = Math.min(3600, timeLimit);
@@ -3162,7 +3183,7 @@
     var seat = lm.seat != null ? lm.seat
       : lm.player_seat != null ? lm.player_seat : lm.by;
     var who = seat != null ? seatLabel(room, seat) : 'Jemand';
-    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    var type = cleanText99(lm.action || lm.type || lm.move).toLowerCase(); // 123
     if (type && QUIZ_ACTION_IDS.indexOf(type) < 0 &&
         type !== 'timeout' && type !== 'time_up') return '';
     if (type === 'timeout' || type === 'time_up' || lm.timeout === true)
@@ -3369,6 +3390,26 @@
     if (typeof v === 'number' && isFinite(v)) return String(v);
     return '';
   }
+  // 123: Sitz/ID nur String/Zahl (Junk-Objekt {toString:0}
+  // warf in String()/Number() und crashte den Render);
+  // Zahl nur aus Zahl/String, nie aus Objekt/Funktion.
+  function seatText123(v) {
+    if (typeof v === 'string') return stripDirty101(v).slice(0, 64) || null;
+    if (typeof v === 'number' && isFinite(v)) return String(v);
+    return null;
+  }
+  function numOrNull123(v) {
+    if (typeof v !== 'number' && typeof v !== 'string') return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  // 123: Own-Lookup fuer Sitz-Maps vom Server (geerbte
+  // constructor/toString-Funktionen sind kein Eintrag).
+  function own123(obj, key) {
+    return obj && typeof obj === 'object' &&
+      Object.prototype.hasOwnProperty.call(obj, key)
+      ? obj[key] : undefined;
+  }
   // Snapshot 100: zentraler Spielstand-Sanitizer. Kaputte
   // Einzelwerte (players:[null], actions:[null], Figur-
   // Position -2/3.5, Wuerfel 3.5) liessen Spiele abstuerzen,
@@ -3410,9 +3451,19 @@
   function cleanPeople100(list) {
     if (!Array.isArray(list)) return [];
     // 117: erst kappen, dann filtern (Riesen-Array)
+    // 123: Sitz/Score typ-saeubern ({toString:0} als Sitz
+    // warf in String(seat) aller Render).
     return list.slice(0, 400).filter(function (pl) {
       return pl && typeof pl === 'object' && !Array.isArray(pl);
-    }).slice(0, 200);
+    }).slice(0, 200).map(function (pl) {
+      var cp = Object.assign({}, pl);
+      if ('seat' in cp) cp.seat = seatText123(cp.seat);
+      if ('score' in cp) cp.score = numOrNull123(cp.score);
+      ['name', 'display_name', 'username'].forEach(function (k) {
+        if (cp[k] != null) cp[k] = capText100(cp[k], 80);
+      });
+      return cp;
+    });
   }
   function cleanActions100(list) {
     if (!Array.isArray(list)) return [];
@@ -3450,8 +3501,8 @@
         if (!Object.prototype.hasOwnProperty.call(st.scores, k))
           continue;
         if (++nScore117 > 16) break;
-        var n = Number(st.scores[k]);
-        scores[k] = st.scores[k] != null && isFinite(n)
+        var n = numOrNull123(st.scores[k]); // 123
+        scores[k] = st.scores[k] != null && n != null && isFinite(n)
           ? Math.max(-1000000000, Math.min(1000000000, n)) : null;
       }
       out.scores = scores;
@@ -3471,6 +3522,34 @@
       }
       out.tokens = tokens;
     }
+    // 123: Skalare typ-saeubern (Junk-Objekt {toString:0}
+    // in turn_seat/phase/move_count warf in String()/
+    // Konkatenation/Number() und crashte alle Render).
+    ['turn_seat', 'winner_seat', 'dice_seat', 'current_seat',
+     'opening_seat', 'host_seat', 'my_seat', 'last_seat']
+      .forEach(function (k) {
+        if (k in st) out[k] = seatText123(st[k]);
+      });
+    if (st.winner != null && typeof st.winner !== 'object')
+      out.winner = seatText123(st.winner);
+    else if (st.winner && typeof st.winner === 'object' &&
+        !Array.isArray(st.winner))
+      out.winner = Object.assign({}, st.winner,
+        { seat: seatText123(st.winner.seat) });
+    ['phase', 'status', 'type', 'game_type'].forEach(function (k) {
+      if (k in st) out[k] = cleanText99(st[k]).slice(0, 64);
+    });
+    ['move_count', 'round', 'turn', 'turn_seconds',
+     'seconds_left', 'roll_number', 'rolls_left',
+     'pending_draw', 'discard_count', 'draw_count',
+     'left_end', 'right_end', 'attempts', 'answer_count',
+     'answered_count', 'total_rounds', 'rounds_total',
+     'time_limit_ms', 'question_number',
+     'current_question_index', 'pairs_total', 'pairs_found',
+     'pairs_remaining', 'found_pairs', 'remaining_pairs',
+     'cols', 'rows'].forEach(function (k) {
+        if (k in st) out[k] = numOrNull123(st[k]);
+      });
     if (typeof st.dice === 'number')
       out.dice = Number.isInteger(st.dice) && st.dice >= 1 &&
         st.dice <= 6 ? st.dice : null;
@@ -3478,6 +3557,7 @@
       out.dice = st.dice.slice(0, 5).map(function (d) {
         return Number.isInteger(d) && d >= 1 && d <= 6 ? d : null;
       });
+    else if (st.dice != null) out.dice = null; // 123 Junk-Typ
     ['hand', 'chain', 'cards'].forEach(function (k) {
       if (Array.isArray(st[k])) out[k] = st[k].slice(0, 96)
         .map(function (it101) {
@@ -4894,7 +4974,8 @@
     var seats98 = Object.create(null); // Snapshot 101: kein Proto-Sitz
     [room && room.players, st && st.players].forEach(function (list98) {
       if (Array.isArray(list98)) list98.forEach(function (p98) {
-        if (p98 && p98.seat != null) seats98[String(p98.seat)] = true;
+        var sk98 = p98 && seatText123(p98.seat); // 123
+        if (sk98 != null) seats98[sk98] = true;
       });
     });
     return seats98;
@@ -4909,13 +4990,14 @@
     // nicht), Rang/Punkte wie sonst geklemmt.
     var seen102 = Object.create(null), out102 = [];
     raw98.forEach(function (r98) {
-      if (out102.length >= 8 || !r98 || typeof r98 !== 'object' ||
-          r98.seat == null || !seats98[String(r98.seat)] ||
-          seen102[String(r98.seat)]) return;
-      seen102[String(r98.seat)] = true;
-      var rank98 = Math.floor(Number(r98.rank));
-      var score98 = Number(r98.score);
-      out102.push({ seat: String(r98.seat), // 121 Sitz 0/Typ
+      var rSeat102 = r98 && typeof r98 === 'object'
+        ? seatText123(r98.seat) : null; // 123 Junk-Sitz
+      if (out102.length >= 8 || rSeat102 == null ||
+          !seats98[rSeat102] || seen102[rSeat102]) return;
+      seen102[rSeat102] = true;
+      var rank98 = Math.floor(numOrNull123(r98.rank));
+      var score98 = numOrNull123(r98.score);
+      out102.push({ seat: rSeat102, // 121 Sitz 0/Typ
         name: capText100(r98.name, 80),
         username: capText100(r98.username, 80),
         is_ai: r98.is_ai, avatar_url: r98.avatar_url,
@@ -4934,8 +5016,8 @@
       var w98 = cands98[i98];
       if (typeof w98 === 'string' || typeof w98 === 'number')
         w98 = { seat: w98 };
-      if (w98 && typeof w98 === 'object' && w98.seat != null &&
-          seats98[String(w98.seat)]) return w98;
+      if (w98 && typeof w98 === 'object' && seatText123(w98.seat) != null && // 123
+          seats98[seatText123(w98.seat)]) return w98;
     }
     return null;
   }
@@ -5099,7 +5181,7 @@
       var keyM102 = aiM102
         ? 'ai:' + (cleanText99(m.ai_slot).slice(0, 64) ||
             cleanText99(m.seat).slice(0, 64) || idxM102)
-        : m.user_id != null ? 'u:' + String(m.user_id).slice(0, 64)
+        : seatText123(m.user_id) != null ? 'u:' + seatText123(m.user_id) // 123
         : cleanText99(m.seat)
           ? 's:' + cleanText99(m.seat).slice(0, 64)
           : 'i:' + idxM102;
@@ -5133,8 +5215,8 @@
         usedBotNames[name] = true;
       } else name = capText100(m.display_name, 80) ||
         capText100(m.username, 80) || 'Spieler';
-      return { id: ai ? 'ai-' + aiIdx : m.user_id,
-        user_id: ai ? null : (m.user_id == null ? null : m.user_id),
+      return { id: ai ? 'ai-' + aiIdx : seatText123(m.user_id), // 123
+        user_id: ai ? null : seatText123(m.user_id),
         username: ai ? null : (capText100(m.username, 80) || null),
         // Bot nie mit Foto, auch wenn der Server eins schickt.
         avatar_url: ai ? null : safeAvatarUrl(m.avatar_url),
@@ -5146,31 +5228,31 @@
         aiSlot: cleanText99(m.ai_slot).slice(0, 64) || null,
         // Snapshot 96: kaputte Server-Zahl = keine Zahl,
         // nie 'NaN Punkte' in der Spielerliste.
-        score: m.score == null || !isFinite(Number(m.score))
-          ? null : Math.max(-1000000000,
-              Math.min(1000000000, Number(m.score))) };
+        score: numOrNull123(m.score) == null ? null // 123
+          : Math.max(-1000000000,
+              Math.min(1000000000, numOrNull123(m.score))) };
       })(m));
       });
-    return { id: r.id, code: cleanText99(r.join_code).slice(0, 32),
+    return { id: seatText123(r.id), code: cleanText99(r.join_code).slice(0, 32), // 123
       gameType: canonicalGameType(r.game_type),
       title: capText100(r.title, 120),
       visibility: cleanText99(r.visibility) || 'code',
       status: r.status === 'ended' ? 'finished'
         : (cleanText99(r.status) || 'waiting'),
-      players: players, counts102: counts102, hostId: r.host_id,
+      players: players, counts102: counts102, hostId: seatText123(r.host_id), // 123
       // Snapshot 96: Zahlen ehrlich ganzzahlig klemmen -
       // 'x' als max_players ergab 'NaN frei' und Bot-Knoepfe
       // ohne Sperre (Vergleich mit NaN ist immer falsch).
-      aiFill: Number(r.ai_fillers) > 0,
-      aiFillers: isFinite(Number(r.ai_fillers))
-        ? Math.max(0, Math.floor(Number(r.ai_fillers))) : 0,
+      aiFill: numOrNull123(r.ai_fillers) > 0, // 123
+      aiFillers: numOrNull123(r.ai_fillers) != null
+        ? Math.max(0, Math.floor(numOrNull123(r.ai_fillers))) : 0,
       // Snapshot 97: nur leicht/normal - ein 'stark' vom
       // Server wurde angezeigt und bei Bot-/Revanche-Aktion
       // wieder zurueckgesendet (Bot nie ueber normal).
       aiStrength: r.ai_strength === 'leicht' ? 'leicht' : 'normal',
-      maxPlayers: isFinite(Number(r.max_players)) &&
-          Number(r.max_players) >= 2
-        ? Math.min(8, Math.floor(Number(r.max_players))) : 4,
+      maxPlayers: numOrNull123(r.max_players) != null && // 123
+          numOrNull123(r.max_players) >= 2
+        ? Math.min(8, Math.floor(numOrNull123(r.max_players))) : 4,
       myRole: cleanText99(r.my_role) || null,
       state: r.state || null,
       // Snapshot 98: nur echte Listen, sonst null
@@ -5184,9 +5266,14 @@
       // ging per || verloren); mySeat wie alle Sitze als
       // String normalisieren (Zahl 0 vs "0" brach strikte
       // Vergleiche in Kniffel/Rangliste/Labels).
-      winner: r.winner != null ? r.winner
+      // 123: Winner nur Sitz-Text oder {seat}-Objekt
+      winner: (function (w123) {
+        if (w123 && typeof w123 === 'object' && !Array.isArray(w123))
+          return Object.assign({}, w123, { seat: seatText123(w123.seat) });
+        return seatText123(w123);
+      })(r.winner != null ? r.winner
         : (r.state && r.state.winner != null
-          ? r.state.winner : null),
+          ? r.state.winner : null)),
       round: r.round == null ? (r.state && r.state.round) : r.round,
       mySeat: typeof r.my_seat === 'string' ||
           typeof r.my_seat === 'number'
@@ -5756,11 +5843,11 @@
   function seatPerson(room, seat, extra) {
     // 121: Sitz-Typ Zahl vs String (turn_seat 0) fand die
     // Person nie = Label "Mitspieler", Bot unerkannt.
+    seat = seatText123(seat); // 123 Junk-Sitz wirft nie
     var p = seat == null ? null
       : (Array.isArray(room.players) ? room.players : [])
         .find(function (x) {
-          return x && x.seat != null &&
-            String(x.seat) === String(seat); });
+          return x && seatText123(x.seat) === seat; });
     if (p) {
       // Ranglisten-/Gewinner-Eintrag darf das Bild mitbringen.
       if (extra && p.kind !== 'ai' && safeAvatarUrl(extra.avatar_url))
@@ -5770,8 +5857,7 @@
     var r = extra || (seat == null ? null
       : (Array.isArray(room.ranking) ? room.ranking : [])
         .find(function (x) {
-          return x && x.seat != null &&
-            String(x.seat) === String(seat); }));
+          return x && seatText123(x.seat) === seat; }));
     if (!r) return null;
     return { name: capText100(r.name, 80),
       username: capText100(r.username, 80) || null, seat: seat,
@@ -5848,7 +5934,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D122 ||
+  var mensch3d120 = window.FlivantoMensch3D123 ||
+    window.FlivantoMensch3D122 ||
     window.FlivantoMensch3D121 ||
     window.FlivantoMensch3D120 ||
     window.FlivantoMensch3D119 ||
@@ -6944,7 +7031,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -8231,7 +8318,7 @@
       scoreByCat: {}, scoreGeneric: null, others: [] };
     (Array.isArray(actions) ? actions : []).forEach(function (a) {
       if (!a || !a.id) return;
-      var id = String(a.id).toLowerCase();
+      var id = cleanText99(a.id).toLowerCase(); // 123
       var body = a.body && typeof a.body === 'object' ? a.body : {};
       var cat = kniffelCatId(body.category != null ? body.category
         : body.cat != null ? body.cat : body.category_id);
@@ -8407,7 +8494,7 @@
           (pl.seat === room.mySeat ? ' (du)' : '') + '<br><strong>' +
           esc(k.totals[pl.seat]) + ' Punkte</strong> · ' +
           kniffelFilledCount(k.sheets[pl.seat]) + '/13 Kategorien' +
-          (k.lastDice[pl.seat]
+          (Array.isArray(k.lastDice[pl.seat]) // 123
             ? '<br>zuletzt gewürfelt: <strong>' + esc(k.lastDice[pl.seat].join('-')) + '</strong>'
             : '') + '</span></span>';
       }).join('') + '</div>';
@@ -8648,7 +8735,7 @@
   // gezogene Karte kommt in den Faecher), Morph ohne Flackern.
   var mauLocal = { room: '', wishCard: null };
   var mauPrev = { room: '', discardKey: '', handIds: null, counts: {},
-    discardUntil: 0, drawnUntil: {}, pulseUntil: {} };
+    discardUntil: 0, drawnUntil: Object.create(null), pulseUntil: Object.create(null) }; // 123
   function renderMauState(room, me) {
     var box = $('gameActions'), st = room.state || {};
     var isPlayer = !!(me && !me.spectator);
@@ -8710,7 +8797,7 @@
       mauPrev = { room: String(room.id), discardKey: discardKey,
         handIds: hand ? hand.map(function (c) { return c.id; }) : null,
         counts: Object.assign({}, m.counts), discardUntil: 0,
-        drawnUntil: {}, pulseUntil: {} };
+        drawnUntil: Object.create(null), pulseUntil: Object.create(null) }; // 123
     } else {
       if (!reduced && discardKey && mauPrev.discardKey &&
           discardKey !== mauPrev.discardKey)
@@ -9166,7 +9253,7 @@
   }
   var dominoLocal = { room: '', tile: null };
   var dominoPrev = { room: '', chainKeys: null, handKeys: null,
-    counts: {}, placedUntil: {}, drawnUntil: {}, pulseUntil: {} };
+    counts: Object.create(null), placedUntil: Object.create(null), drawnUntil: Object.create(null), pulseUntil: Object.create(null) }; // 123
   function renderDominoState(room, me) {
     var box = $('gameActions'), st = room.state || {};
     var isPlayer = !!(me && !me.spectator);
@@ -9238,7 +9325,7 @@
     if (dominoPrev.room !== String(room.id)) {
       dominoPrev = { room: String(room.id), chainKeys: chainKeys,
         handKeys: handKeys, counts: Object.assign({}, d.counts),
-        placedUntil: {}, drawnUntil: {}, pulseUntil: {} };
+        placedUntil: Object.create(null), drawnUntil: Object.create(null), pulseUntil: Object.create(null) }; // 123
     } else {
       if (!reduced && dominoPrev.chainKeys) {
         var beforeChain = {};
@@ -9754,7 +9841,7 @@
   // Punkte je Sitz, gesehene Motive nur fuer die Zurueckdreh-
   // Animation (danach wieder aus dem HTML entfernt).
   var memoryPrev = { room: '', open: null, matched: null, scores: {},
-    matchedUntil: {}, pulseUntil: {}, seen: {}, closingUntil: {},
+    matchedUntil: Object.create(null), pulseUntil: Object.create(null), seen: Object.create(null), closingUntil: Object.create(null), // 123
     stripTimer: null, revealKey: '', revealUntil: 0, revealTimer: null };
   function renderMemoryState(room, me) {
     var box = $('gameActions'), st = room.state || {};
@@ -9848,7 +9935,7 @@
     if (memoryPrev.room !== String(room.id)) {
       memoryPrev = { room: String(room.id), open: openNow,
         matched: matchedNow, scores: Object.assign({}, mem.scores),
-        matchedUntil: {}, pulseUntil: {}, seen: memoryPrev.seen,
+        matchedUntil: Object.create(null), pulseUntil: Object.create(null), seen: memoryPrev.seen, // 123
         closingUntil: {}, stripTimer: memoryPrev.stripTimer,
         revealKey: memoryPrev.revealKey,
         revealUntil: memoryPrev.revealUntil,
@@ -10111,7 +10198,7 @@
   // der Aufloesung), Aufloesung: richtig gruen + ✓-Pop, falsch
   // schuettelt, Punkte pulsieren, wer was waehlte steht an den
   // Antworten. Frage/Antworten/Punkte kommen immer vom Server.
-  var quizPrev = { room: '', qKey: '', scores: {}, pulseUntil: {} };
+  var quizPrev = { room: '', qKey: '', scores: Object.create(null), pulseUntil: Object.create(null) }; // 123
   var quizLocal = { room: '', qKey: '', selected: null };
   var quizTimer = { key: '', endsAt: 0, limit: 0, interval: null };
   function quizQuestionKey(room, quiz) {
@@ -10242,7 +10329,7 @@
     var now = Date.now(), reduced = reducedMotion();
     if (quizPrev.room !== String(room.id)) {
       quizPrev = { room: String(room.id), qKey: qKey,
-        scores: Object.assign({}, quiz.scores), pulseUntil: {} };
+        scores: Object.assign(Object.create(null), quiz.scores), pulseUntil: Object.create(null) }; // 123
     } else {
       players.forEach(function (pl) {
         var b = quizPrev.scores[pl.seat], n2 = quiz.scores[pl.seat];
@@ -10525,7 +10612,16 @@
     // cleanState100), Original-Objekt bleibt unangetastet.
     room = Object.assign({}, room, { state: cleanState100(room.state),
       players: cleanPeople100(room.players),
-      members: cleanPeople100(room.members) });
+      members: cleanPeople100(room.members),
+      // 123: Huellen-Skalare (id/mySeat/winner Junk-Objekt
+      // warf in String()/Konkatenation aller Render).
+      id: seatText123(room.id), mySeat: seatText123(room.mySeat),
+      hostId: seatText123(room.hostId),
+      winner: room.winner && typeof room.winner === 'object' &&
+          !Array.isArray(room.winner)
+        ? Object.assign({}, room.winner,
+            { seat: seatText123(room.winner.seat) })
+        : seatText123(room.winner) });
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
     if (room.gameType === 'tic-tac-toe') { renderTicTacToeState(room, me); return; }
@@ -14269,11 +14365,38 @@
           .tokens !== 'x' &&
         games.length === 8;
     }
+    // Snapshot 123: mensch3d123 + Proto-Sitz/Junk-Regression
+    // (Kniffel lastDice, {toString:0} in Skalaren).
+    var ludoOk123 = false;
+    if (mensch3d120) {
+      var plan123 = mensch3d120.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 15, cheer: true,
+        fun: true });
+      var kProto123 = normalizeKniffel({ dice: [1, 2, 3, 4, 5] },
+        [{ seat: 'constructor' }, { seat: '__proto__' }]);
+      ludoOk123 =
+        mensch3d120.version123 === 123 &&
+        mensch3d120.boardDice123 === false &&
+        mensch3d120.touch123.minPx >= 56 &&
+        mensch3d120.touch123.pawnPx >= 56 &&
+        mensch3d120.touch123.destPx >= 56 &&
+        mensch3d120.touch123.dicePx >= 56 &&
+        plan123.steps[0].name === 'dice' &&
+        plan123.steps[plan123.steps.length - 1].name ===
+          'spruch' &&
+        kProto123.lastDice['constructor'] === undefined &&
+        kProto123.lastDice['__proto__'] === undefined &&
+        kniffelCatId('constructor') === null &&
+        cleanState100({ turn_seat: { toString: 0 },
+          phase: { toString: 0 }, move_count: { toString: 0 } })
+          .turn_seat === null &&
+        games.length === 8;
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       ludoOk113 && ludoOk114 && ludoOk115 && ludoOk116 &&
       ludoOk117 && ludoOk118 && ludoOk119 && ludoOk120 &&
-      ludoOk121 && ludoOk122 &&
+      ludoOk121 && ludoOk122 && ludoOk123 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -14295,7 +14418,7 @@
       ludoOk116: ludoOk116, ludoOk117: ludoOk117,
       ludoOk118: ludoOk118, ludoOk119: ludoOk119,
       ludoOk120: ludoOk120, ludoOk121: ludoOk121,
-      ludoOk122: ludoOk122,
+      ludoOk122: ludoOk122, ludoOk123: ludoOk123,
       webgl107: mensch3d120 ? mensch3d120.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
