@@ -1,5 +1,5 @@
-// Cloudflare Pages Functions entry (Snapshot 114, KI8,
-// Version 2027.01.01-110). Bind D1 as DB; set APP_ORIGIN,
+// Cloudflare Pages Functions entry (Snapshot 115, KI8,
+// Version 2027.01.01-111). Bind D1 as DB; set APP_ORIGIN,
 // EMAIL_FROM and BREVO_API_KEY (or RESEND_API_KEY) as Pages
 // secrets - never in code. Router/Firewall do all checks;
 // this entry only guarantees an honest JSON error (reason/
