@@ -924,6 +924,13 @@
         /trust[\s_-]*(and|&)[\s_-]*safety/i.test(checkLabel) ||
         /flivanto[\s_-]*team|team[\s_-]*flivanto/i.test(checkLabel) ||
         /(official|offiziell|staff|support|admin|moderator|team|hilfe|bot|service|crew|system|kundenservice)flivanto|flivanto(official|offiziell|staff|support|admin|moderator|team|hilfe|bot|service|crew|system|kundenservice)/.test(compactLabel) ||
+        /* 5160: Komposita (Kundensupport, Adminbereich,
+           Supportbereich, Moderationsbereich) und
+           'Flivanto Account/Profil/App' taeuschen Betreiber
+           vor - 'Flivanto Fan'/'Mein Team' bleiben ehrlich. */
+        /(kundensupport|adminbereich|supportbereich|moderationsbereich|moderatorbereich)/.test(compactLabel) ||
+        /flivanto(account|profil|profile|app|konto|seite|page|kanal|channel)/.test(compactLabel) ||
+        /(account|profil|profile|konto)(von)?flivanto/.test(compactLabel) ||
         /* Snapshot 85 (3962): Customer Service, Help-/Service-
            Desk, Betreiber, Sysadmin, Hilfe-/Supportzentrum und
            Flivanto Help taeuschen Betreiber vor ('Mein Service',
@@ -2222,13 +2229,9 @@
           if (!i || seenInterest[k]) return false;
           seenInterest[k] = true; return true;
         });
-      /* 5051: Premium-Flag-Fallback nur ohne ausdrueckliches Aus
-         in der anderen Quelle (Widerspruch = unbekannt, kein ⭐). */
-      var plan = planStateFromSubs(r[3]) ||
-        (((flagTrue(me.premium) || flagTrue(pv.premium)) &&
-          me.premium !== false && me.premium !== 0 &&
-          pv.premium !== false && pv.premium !== 0)
-          ? { premium: true, until: null } : null);
+      /* 5051/5151: Premium-Flag-Fallback nur ohne ausdrueckliches
+         Aus in irgendeiner Quelle (Widerspruch = unbekannt). */
+      var plan = planStateFromSubs(r[3]) || premiumFlagPlan(me, pv);
       var links = profileLinks(pv, me);
       var bio = bioText(me, pv);
       var banner = bannerUrl(pv, me);
@@ -3030,13 +3033,39 @@
     });
     return { premium: active, until: until };
   }
+  /* 5151: 'false'/'0'/'off'/-1 in me ODER Profil ist ein
+     ausdrueckliches Aus und schlaegt ein true in der anderen
+     Quelle; ein mitgeliefertes Premium-Ablaufdatum muss echt
+     und zukuenftig sein, sonst kein Goldring (Basis gratis). */
+  function premiumFlagPlan(me, pv) {
+    var vals = [me && me.premium, me && me.is_premium,
+      pv && pv.premium, pv && pv.is_premium];
+    var off = vals.some(function (v) {
+      return v === false || v === 0 || v === -1 ||
+        (typeof v === 'string' &&
+         /^(false|0|-1|no|nein|off|aus|disabled)$/i.test(v.trim()));
+    });
+    if (off || !vals.some(flagTrue)) return null;
+    var until = null, bad = false;
+    [me, pv].forEach(function (o) {
+      if (!o) return;
+      ['premium_until', 'premium_expires_at', 'premium_expiry',
+       'premium_ends_at'].forEach(function (f) {
+        if (o[f] === undefined || o[f] === null) return;
+        var t = expiryTime(o[f]);
+        if (!isFinite(t) || t <= Date.now()) bad = true;
+        else if (until == null || t < until) until = t;
+      });
+    });
+    return bad ? null : { premium: true, until: until };
+  }
   function planHeroHtml(plan) {
     if (!plan) return '';
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
         '<span>Extras aktiv: 6 besondere Live-Filter, ' +
-        'Profil hervorgehoben (⭐), Dating „Wer mag mich“. ' +
+        'Profil hervorgehoben (⭐ Goldring), Dating „Wer mag mich“. ' +
         'Große Geschenke ab 500 Coins sind im Live als ⭐ ' +
         'gekennzeichnet und mit Coins sendbar.' +
         (plan.until ? ' · bis ' +
@@ -3046,7 +3075,7 @@
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
       '<span>Die Basis bleibt gratis. Premium ist nur Extra: ' +
-      '6 besondere Live-Filter, Profil hervorheben (⭐) ' +
+      '6 besondere Live-Filter, Profil hervorheben (⭐ Goldring) ' +
       'und im Dating sehen, wer dich mag. Große Geschenke ' +
       'ab 500 Coins sind im Live als ⭐ gekennzeichnet. ' +
       'Echtgeld ist aus – ' +
@@ -3079,9 +3108,14 @@
      (Badge/Kauf-Hervorhebung wie planStateFromSubs), nicht nur
      Kategorie - und Premium ist nie 'Gratis Basis enthalten'. */
   function isPremiumItem(i) {
-    return !!i && typeof i === 'object' &&
-      (normField(i.category) === 'premium' ||
-       /^premium([_-]|$)/.test(strVal(i.id).trim().toLowerCase())); /* 5051: Premium_30D/premium-30d wie Shop */
+    /* 5051/5152: eine Quelle fuer Plan/Abo/Shop - auch
+       premium-plus/premium+/premium30d sind dasselbe Premium,
+       'not_premium'/'premiumx' (ohne Zahl/Trenner) ist es nicht. */
+    if (!i || typeof i !== 'object') return false;
+    var cat = normField(i.category);
+    var id = strVal(i.id).trim().toLowerCase();
+    return /^premium([_\-+\s]|$)/.test(cat) ||
+      /^premium([_-]|\d|$)/.test(id);
   }
   function isFreeBasisItem(i) {
     if (!i || typeof i !== 'object' || isPremiumItem(i)) return false;
@@ -3452,9 +3486,16 @@
        ohne dieses Fallback bliebe das Panel fuer MrFlammenfurz
        trotz Admin-Modus AN unsichtbar. Ausdruecklicher Nicht-
        Admin-Rang oben und Admin-Modus AUS gewinnen weiter. */
-    if (me.capabilities && typeof me.capabilities === 'object' &&
-        (me.capabilities.admin_panel === true ||
-         me.capabilities.admin_panel === 1)) return true;
+    /* 5159: ausdrueckliches Aus in der anderen abgeleiteten
+       Quelle schlaegt ein An (Widerspruch = Panel zu, Schalter
+       bleibt ueber isMainAdminAccount erreichbar). */
+    var cap = me.capabilities && typeof me.capabilities === 'object'
+      ? me.capabilities.admin_panel : undefined;
+    if ((cap === false || cap === 0) &&
+        (me.can_admin === true || me.can_admin === 1)) return false;
+    if ((me.can_admin === false || me.can_admin === 0) &&
+        (cap === true || cap === 1)) return false;
+    if (cap === true || cap === 1) return true;
     return me.can_admin === true || me.can_admin === 1;
   }
   /* Snapshot 88: Schalter nur fuer MrFlammenfurz selbst (Haupt-Admin-
@@ -3650,6 +3691,7 @@
       : Math.round((c * 149 + d * 100) / 100) / 100;
   }
   function spendable(cur) {
+    if (cur !== 'coins' && cur !== 'diamonds') return null; /* 5153 */
     var w = walletState.wallet || {};
     var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
     /* Snapshot 75 (2964): kaputte Wallet-Waehrung darf den echten
@@ -3733,7 +3775,8 @@
     walletState.wallet = w;
     var staleNote = walletState.loadError; walletState.loadError = '';
     /* Snapshot 51 (574): Shop darf keinen aelteren Katalog-Stand nutzen. */
-    if (typeof shopState !== 'undefined' && shopState.catalog) {
+    if (typeof shopState !== 'undefined' && shopState.catalog &&
+        shopState.catalog._owner === ownKey()) { /* 5153: kein Fremdkatalog */
       shopState.catalog.wallet = w;
       /* Snapshot 58 (1267): Offenen Shop mit neuem Guthaben neu
          zeichnen - sonst bleiben Kauf-Knoepfe nach Tausch/Admin-
@@ -3865,9 +3908,11 @@
       }
       /* Vorschau exakt wie Server (10 % Tausch-Abstand), verbindlich
          ist nur die Server-Antwort nach dem Tausch. */
+      /* 5153: exakt ganzzahlig (Coins*1341/1000 bzw.
+         Diamanten*90/149), kein Float/NaN in Vorschau/Echo. */
       var got = dir.value === 'coins_to_diamonds'
-        ? Math.floor(n * (0.0149 / 0.01) * 0.9)
-        : Math.floor(n * (0.01 / 0.0149) * 0.9);
+        ? Number(BigInt(n) * 1341n / 1000n)
+        : Number(BigInt(n) * 90n / 149n);
       if (got <= 0) {
         out.textContent = 'Betrag zu klein – dafür bekämst du 0. Bitte mehr eingeben.';
         if (exBtn) exBtn.disabled = true;
@@ -4235,7 +4280,12 @@
         var meta = [];
         if (strVal(t.created_at) && fmtDate(t.created_at)) meta.push(fmtDate(t.created_at));
         var tid2 = txIdOf(t);
-        if (tid2) meta.push('Nr. ' + (strVal(t.source) ? t.source + '-' : '') + tid2);
+        /* 5158: Quelle/Nr. mit Echtgeld-Text (paypal-…) nie
+           sichtbar, suchbar oder im CSV - Echtgeld ist aus. */
+        var visTid = tid2 && !realMoneyText(tid2) ? tid2 : '';
+        var visSource = strVal(t.source) && !realMoneyText(t.source)
+          ? t.source : '';
+        if (visTid) meta.push('Nr. ' + (visSource ? visSource + '-' : '') + visTid);
         /* Snapshot 78 (3266): Stand danach nie unter dem Floor
            zeigen - nur MAX-anhebend wie die Wallet selbst. */
         if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(floorAfter('coins', t.coins_after)));
@@ -4249,7 +4299,9 @@
             txLabel(t.kind) + ' ' + /* 5054: rohe Art (paypal_topup) nicht suchbar */
             ((strVal(t.detail) && !realMoneyText(t.detail))
               ? t.detail.replace(/_/g, ' ') : '') + ' ' +
-            strVal(t.created_at) + ' ' + tid2).toLowerCase()) +
+            /* 5158: nur sichtbares (formatiertes) Datum + Meta,
+               kein Rohdatum/versteckte Quelle in der Suche. */
+            meta.join(' ')).toLowerCase()) +
           '"><span>' +
           esc((strVal(t.title) && !realMoneyText(t.title)
               ? t.title : txLabel(t.kind)) +
@@ -4291,7 +4343,8 @@
           /* 5054: CSV nur sichtbarer Text - versteckter
              Echtgeld-Titel/-Detail/-Art nicht exportieren. */
           lines.push([q(((strVal(t.source) && !realMoneyText(t.source))
-              ? t.source + '-' : '') + tid3),
+              ? t.source + '-' : '') +
+              (tid3 && !realMoneyText(tid3) ? tid3 : '')), /* 5158 */
             q(strVal(t.created_at)), q(txLabel(t.kind)),
             q(strVal(t.title) && !realMoneyText(t.title)
               ? t.title : txLabel(t.kind)),
@@ -4410,6 +4463,7 @@
   var shopState = { catalog: null, category: 'all', buyKeys: {}, buying: false,
     q: '', sort: 'default', affordable: false }; /* 65 (1966) */
   function shopSpendable(cur) {
+    if (cur !== 'coins' && cur !== 'diamonds') return null; /* 5153 */
     var w = walletState.wallet || {};
     var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
     /* Snapshot 69 (2364): kaputte Waehrung in der Wallet darf den
@@ -4645,9 +4699,19 @@
           return !/^(coins?|diamonds?)$/i.test(strVal(v).trim());
         }
         if (/^(price|cost)$/i.test(k)) {
-          return numVal(v) != null && numVal(v) > 0;
+          /* 5154: auch '4,99'/'4.99 EUR'/'€4.99' ist ein
+             Echtgeld-Preis, nicht nur eine reine Zahl. */
+          if (typeof v === 'string' &&
+              /\d/.test(v) && /(€|\$|£|¥|eur|usd|gbp|chf|euro|dollar|cent)/i.test(v)) return true;
+          var nv = typeof v === 'string'
+            ? numVal(v.trim().replace(',', '.')) : numVal(v);
+          return nv != null && nv > 0;
         }
-        return /(eur|usd|gbp|chf|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|uah|kzt|ngn|php|vnd|dollar|euro|pound|yen|yuan|franc|fiat|cash|money|real[_-]?money|cents?|checkout|payment|pay[_-]?url|buy[_-]?url)/i
+        /* 5154: Anbieter-/Billing-/Invoice-Felder (stripe_price_id,
+           paypal_plan_id, billing_url, sepa_mandate ...) und
+           weitere Waehrungen (pence/lira/zloty/won ...) sind
+           Echtgeld - Artikel hier nie kaufbar, kein Fake-Kauf. */
+        return /(eur|usd|gbp|chf|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|uah|kzt|ngn|php|vnd|dollar|euro|pound|yen|yuan|franc|fiat|cash|money|real[_-]?money|cents?|pence|penny|lira|zloty|forint|krona|kroner|krone|won|rupee|dinar|dirham|riyal|shekel|baht|ringgit|rupiah|dong|peso|reais|rand|naira|shilling|hryvnia|tenge|manat|lari|dram|kuna|denar|taka|rappen|groschen|kopek|centime|stripe|paypal|klarna|sepa|iban|billing|invoice|checkout|payment|pay[_-]?url|buy[_-]?url|purchase[_-]?url|order[_-]?url|apple[_-]?pay|google[_-]?pay|credit[_-]?card|debit[_-]?card|bank[_-]?(account|transfer)|lastschrift|kreditkarte)/i
           .test(k);
       });
     };
@@ -4685,19 +4749,30 @@
        Bezahlbar = Preis <= ausgebbar (Floor bleibt stehen);
        unbekanntes Guthaben beweist nichts und wird ausgeblendet. */
     var minPrice = function (i) {
+      /* 5155: Preisvergleich in EUR-Wert (Coin=1,49 Cent,
+         Diamant=1 Cent), nicht Rohzahl Coins vs. Diamanten. */
       if (isFreeBasisItem(i)) return 0; /* 4254 */
-      var ps = [i.price_coins, i.price_diamonds].filter(validPrice)
-        .map(function (v) { return intVal(v); });
+      var ps = [];
+      if (validPrice(i.price_coins)) ps.push(intVal(i.price_coins) * 149);
+      if (validPrice(i.price_diamonds)) ps.push(intVal(i.price_diamonds) * 100);
       return ps.length ? Math.min.apply(null, ps) : Infinity;
     };
     var items = itemsInCat.filter(function (i) {
       var q = shopState.q.trim().toLowerCase();
       /* Snapshot 93 (4759): Suche nur ueber sichtbaren Text -
          versteckter Echtgeld-Name findet keinen Artikel. */
+      /* 5155: Suche nur sichtbarer Text - Kategorie-Label statt
+         versteckter Kategorie-ID, Artikel-ID nur wenn sie als
+         Namens-Fallback wirklich sichtbar ist. */
+      var catRow = allCats.filter(function (c) {
+        return String(c.id) === String(i.category); })[0];
+      var catLabel = catRow && strVal(catRow.label) &&
+        !realMoneyText(catRow.label) ? catRow.label : '';
+      var visId = (!strVal(i.name) || realMoneyText(i.name)) &&
+        typeof i.id === 'string' && !realMoneyText(i.id) ? i.id : '';
       if (q && ((realMoneyText(i.name) ? '' : strVal(i.name)) + ' ' +
           (realMoneyText(i.description) ? '' : strVal(i.description)) +
-          ' ' + (realMoneyText(i.category) ? '' : strVal(i.category)) + ' ' + /* 5055 */
-          (realMoneyText(String(i.id)) ? '' : String(i.id))).toLowerCase()
+          ' ' + catLabel + ' ' + visId).toLowerCase()
           .indexOf(q) < 0) return false;
       if (shopState.affordable) {
         var okAff = isFreeBasisItem(i) ||
@@ -4829,7 +4904,7 @@
     var planBanner = '<div class="flv-plan-banner">' +
       '<b>🆓 Basis gratis</b><span>Profil, Chat und Live bleiben ' +
       'in der Basis gratis. <b>⭐ Premium</b> ist nur Extra: ' +
-      '6 besondere Live-Filter, Profil hervorheben (⭐) und im ' +
+      '6 besondere Live-Filter, Profil hervorheben (⭐ Goldring) und im ' +
       'Dating „Wer mag mich“. Große Geschenke ab 500 Coins ' +
       'sind im Live als ⭐ gekennzeichnet (mit Coins sendbar, ' +
       'nicht Premium-gesperrt) – optional, hier nur mit ' +
@@ -4961,7 +5036,7 @@
         }
         if (!confirm((strVal(item.name) && !realMoneyText(item.name) ? item.name : 'Artikel') + ' für ' + fmtNum(intVal(price)) + ' ' +
             (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
-        var sig = item.id + ':' + cur;
+        var sig = item.id + ':' + cur + ':' + intVal(price); /* 5155: Preiswechsel = neuer Key */
         if (!shopState.buyKeys[sig]) shopState.buyKeys[sig] = idemKey('shop');
         /* Snapshot 49 (365): waehrend eines Kaufs alle Kauf-Knoepfe
            sperren, sonst waere ein zweiter Kauf in anderer Waehrung
@@ -5055,13 +5130,20 @@
                sofort hervor (Ablauf aus dem Besitz-Echo), Abos
                werden neu geladen statt veraltet zu stehen. */
             if (isPremiumItem(item)) { /* 4753 */
+              /* 5157: Goldring nur mit aktiver Besitz-Zeile -
+                 Grant-Waehrung/abgelaufene erste Zeile/Menge 0
+                 ist kein Premium-Beweis (kein Fake-Erfolg). */
               var invRow = arrOf(r.inventory).filter(function (x) {
-                return String(x.item_id) === String(item.id);
+                return String(x.item_id) === String(item.id) &&
+                  (x.active === undefined || flagTrue(x.active)) &&
+                  !(x.quantity != null && !(intVal(x.quantity) > 0)) &&
+                  expiryOk(x.expires_at);
               })[0];
-              var expT2 = invRow ? expiryTime(invRow.expires_at)
-                : NaN; /* 4954 */
-              applyPlanHero({ premium: true,
-                until: isFinite(expT2) ? expT2 : null });
+              if (invRow) {
+                var expT2 = expiryTime(invRow.expires_at);
+                applyPlanHero({ premium: true,
+                  until: isFinite(expT2) ? expT2 : null });
+              }
               refreshAcc('flv-subs-acc');
             }
             toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
@@ -5373,8 +5455,10 @@
         return isFinite(expiryTime(x.cancelled_at));
       };
       var anyAutoRenew = premium.concat(mems).some(function (x) {
-        return flagTrue(x.auto_renew);
-      }); /* 5057 */
+        /* 5057/5157: nur aktive Zeilen - eine abgelaufene/
+           inaktive auto_renew-Zeile verlaengert nichts. */
+        return flagTrue(x.auto_renew) && subActive(x);
+      });
       var html = '';
       premium.forEach(function (p) {
         /* Snapshot 93 (4757): nur bekanntes Premium-Item heisst
@@ -5433,7 +5517,7 @@
       if (!(planNow && planNow.premium)) {
         html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
           'bleibt gratis. Premium wäre nur Extra (6 besondere ' +
-          'Live-Filter, Profil hervorheben (⭐), Dating „Wer mag ' +
+          'Live-Filter, Profil hervorheben (⭐ Goldring), Dating „Wer mag ' +
           'mich“), nur mit Coins/Diamanten – Echtgeld ist aus' +
           (anyAutoRenew
             ? '. ⚠️ Der Server meldet eine automatische ' +
@@ -6409,7 +6493,7 @@
     /* Snapshot 83 (3769): auch dob/bic/swift/Kontonummer/
        Gehalt/Steuer-ID sind privat. */
     /* 5058: auch ort/wohn/street/postleitzahl/gemeinde u. a. */
-    var sensKey = /(^|[^a-z])(lat|lon|lng|coord|latitude|longitude|pin|otp|cvv|cvc|ip|auth|gps|geo|ua|dob|bic|swift|ssn|ort|wohn)([^a-z]|$)|standort|wohnort|stadt|city|adresse|address|anschrift|strasse|straße|street|hausnummer|hausnr|plz|postleitzahl|postal|postcode|zip|location|position|heimat|gemeinde|landkreis|bundesland|district|village|residence|town|place|region|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|account[-_]?(number|id|nr)|salary|gehalt|income|einkommen|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer|tax[-_]?id|fingerprint|user[-_ ]?agent|device[-_]?(id|name)/i;
+    var sensKey = /(^|[^a-z])(lat|lon|lng|coords?|coordinates?|latitude|longitude|pin|otp|cvv|cvc|ip|auth|gps|geo|ua|dob|bic|swift|ssn|ort|wohn)([^a-z]|$)|standort|wohnort|zielort|arbeitsort|schulort|urlaubsort|heimatort|stadt|city|adresse|address|anschrift|strasse|straße|street|hausnummer|hausnr|plz|postleitzahl|postal|postcode|zip|location|position|heimat|gemeinde|landkreis|bundesland|district|village|residence|town|place|region|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|account[-_]?(number|id|nr)|salary|gehalt|income|einkommen|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer|tax[-_]?id|fingerprint|user[-_ ]?agent|device[-_]?(id|name)/i; /* 5159 */
     var scrub = function (t) {
       return String(t)
         /* 3669: IBAN (auch klein) vor der Telefon-Regel,
@@ -6424,6 +6508,11 @@
            sind Standort wie die genauen. */
         .replace(/-?\d{1,3}[.,]\d\s*[,;/]\s*-?\d{1,3}[.,]\d\b/g,
           '•••')
+        /* 5159: grobe Koordinaten auch mit Leerzeichen
+           ('50,9 10,3') und 'Bahnhofstr 5' ohne Punkt. */
+        .replace(/-?\d{1,3}[.,]\d{1,}\s+-?\d{1,3}[.,]\d{1,}\b/g,
+          '•••')
+        .replace(/\b\S*str\s+\d+[a-z]?\b/gi, '•••')
         /* Snapshot 82 (3669): Strasse auch ohne Hausnummer,
            Geburtsdatum und PLZ mit Label sind privat. */
         .replace(/\b\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig)(\s+\d+[a-z]?)?\b/gi,
@@ -6461,6 +6550,13 @@
         .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '•••');
     };
     var cleanVal = function (v, depth) {
+      /* 5159: Zahlenpaar [50.123, 10.456] ist eine Koordinate,
+         auch unter harmlosem Schluessel ('werte'). */
+      if (Array.isArray(v) && v.length === 2 &&
+          v.every(function (x) {
+            return typeof x === 'number' && isFinite(x) &&
+              Math.abs(x) <= 180 && x % 1 !== 0;
+          })) return '•••';
       if (v && typeof v === 'object') {
         if (depth >= 3) return '•••';
         if (Array.isArray(v)) {
@@ -7501,14 +7597,20 @@
           count = profiles.length; countLabel = String(count);
         }
         if (!profiles.length) {
-          list.innerHTML = '<p class="flv-note">⭐ Premium aktiv. Noch mag dich niemand, zu dem du dich nicht schon entschieden hast.</p>';
+          /* 5156: count>0 aber keine zeigbaren Profile ist nicht
+             'niemand' - ehrlich unbekannt statt Fake-0. */
+          list.innerHTML = '<p class="flv-note">⭐ Premium aktiv. ' +
+            (count > 0
+              ? 'Der Server meldet ' + countLabel + ', aber keine ' +
+                'zeigbaren Profile – bitte später erneut versuchen.'
+              : 'Noch mag dich niemand, zu dem du dich nicht ' +
+                'schon entschieden hast.') + '</p>';
           return;
         }
-        /* Snapshot 93 (4758): gezeigte Zahl = gezeigte Profile
-           (ausser truncated), kein Widerspruch Liste/Zahl. */
-        if (!(flagTrue(r.truncated) && count > 50)) {
-          countLabel = String(profiles.length);
-        } /* 5056 */
+        /* 4758/5056/5156: gezeigte Zahl = gezeigte Profile;
+           '50+' nur, wenn auch wirklich 50 gezeigt werden. */
+        countLabel = (flagTrue(r.truncated) && count > 50 &&
+          profiles.length >= 50) ? '50+' : String(profiles.length);
         list.innerHTML = '<p class="flv-note">⭐ Premium: ' + countLabel +
           ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.</p>' +
           profiles.map(function (c) {
@@ -7525,7 +7627,11 @@
               intVal(c.id) + '">✕</button></div>';
           }).join('');
         var decide = function (id, liked, b) {
-          b.disabled = true;
+          /* 5156: beide Knoepfe dieser Person sperren, kein
+             paralleles Like+Nein auf dieselbe Person. */
+          list.querySelectorAll('[data-like-back="' + id + '"],' +
+            '[data-like-no="' + id + '"]')
+            .forEach(function (x) { x.disabled = true; });
           api('/dating/swipe', { method: 'POST', body: {
             to_user_id: id, liked: liked, super_like: false } })
             .then(function (r2) {
@@ -7536,7 +7642,12 @@
                 ? '💘 Match! Sprachnachrichten gehen im Posteingang.'
                 : liked ? '❤️ Like gesendet.' : '✕ Weiter.');
               btn.click();
-            }).catch(function (e) { b.disabled = false; toast(e.message); });
+            }).catch(function (e) {
+              list.querySelectorAll('[data-like-back="' + id + '"],' +
+                '[data-like-no="' + id + '"]')
+                .forEach(function (x) { x.disabled = false; });
+              toast(e.message);
+            });
         };
         list.querySelectorAll('[data-like-back]').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -7864,7 +7975,7 @@
   function flivoLocalAnswer(text) {
     var t = ' ' + String(text).toLowerCase() + ' ';
     var rules = [
-      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: 6 besondere Live-Filter, Profil hervorheben (⭐) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
+      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: 6 besondere Live-Filter, Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
         { label: '👤 Profil öffnen', view: 'profile' }],
