@@ -1,4 +1,26 @@
-/* Snapshot 100 / KI5 (5441–5450) – Voice-only 100x:
+/* Snapshot 101 / KI5 (5541–5550) – Voice-only 100x:
+   5541 Raumliste: Erfolg ohne me/me-Felder loescht Admin-/
+   Moderations-Stand nicht (Aufnehmen in Allgemein nicht
+   falsch grau), Liste/Retry Bestand (kein falsches Alle (0)).
+   5542 Raum-Chat: has_more strikt ("false" kein Mehr/Gap),
+   rohe Raum-Flags (Create/Einladung/Sichtbarkeit/Oeffnen)
+   normalisiert – room_banned:"false" ist kein Bann.
+   5543 Koordinaten nie: JSON-lat/lng, %2C-, Bullet-/Tilde-,
+   sowie/bis-Paar, +Vorzeichen, Keycap-Ziffern, _/'-Dezimal,
+   UTM kompakt/MGRS kurz, GPS-Paar ganz, Geohash-Label;
+   "Breite 52 cm" bleibt (keine falsche Ablehnung).
+   5544 Admin AN sendet in Allgemein (Bestand), Session weg
+   sperrt Standort/Swipe-Aktion frisch.
+   5545 Dating-Profil kaputt (profile fehlt/kein Objekt) ist
+   Fehler statt Dating aus, Swipe-Ende misst dx frisch,
+   Match-/Freunde-Audio kanonisch zur API-Base.
+   5546 Meldung haelt Raum beim Oeffnen fest, Aktivitaets-
+   Voice-ID kaputt ehrlich statt Profil-Meldung, Block null-
+   sicher. 5547 Standort nur Dating/Klick/grob, Session-Gate
+   vor Standort-Abfrage. 5548 Leere Aufnahme/Base64-Fehler
+   ehrlich, Voice-only Bestand. 5549 Grau auch forced-colors.
+   5550 Tests. Wallet unberuehrt, nichts veroeffentlicht.
+   Vorher Snapshot 100 / KI5 (5441–5450) – Voice-only 100x:
    5441 Raumliste: Retry auch 500/408, Online-Auto-Retry,
    Mehr auch bei leerer gemappter Seite, Append-Pending.
    5442 Mitglieder-Fehler: keine stale Rolle/joined, Voice-
@@ -770,7 +792,8 @@
        arabisch-indisch/Devanagari u. a. von Hand. Akzente bleiben
        (kein generelles Strip), nur unsichtbare Zeichen zwischen
        Ziffern fallen weg. */
-    var t = str(text);
+    /* 101/5543: Gradzeichen vor NFKC retten (º wuerde zu "o"). */
+    var t = str(text).replace(/[\u00ba\u02da]/g, '°');
     try { t = t.normalize('NFKC'); } catch (e) { /* Alt-Browser */ }
     return t
       .replace(/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\u09e6-\u09ef\u0a66-\u0a6f\u0ae6-\u0aef\u0b66-\u0b6f\u0be6-\u0bef\u0c66-\u0c6f\u0ce6-\u0cef\u0d66-\u0d6f\u0de6-\u0def\u0e50-\u0e59\u0ed0-\u0ed9\u0f20-\u0f29\u1040-\u1049\u17e0-\u17e9\u1810-\u1819\u1946-\u194f\u19d0-\u19d9\u1a80-\u1a89\u1a90-\u1a99\u1b50-\u1b59\u1bb0-\u1bb9\u1c40-\u1c49\u1c50-\u1c59\ua620-\ua629\ua8d0-\ua8d9\ua900-\ua909\ua9d0-\ua9d9\ua9f0-\ua9f9\uaa50-\uaa59\uabf0-\uabf9\uff10-\uff19]/g,
@@ -790,7 +813,7 @@
       .replace(/[\u066b\u2024\uff0e]/g, '.')
       .replace(/[\u066c\uff0c]/g, ',')
       .replace(/\uff1b/g, ';').replace(/\uff1a/g, ':')
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\ufe00-\ufe0f]/g, '')
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\ufe00-\ufe0f\u20d0-\u20f0]/g, '') /* 101/5543 Keycap */
       .replace(/[\u{1f3fb}-\u{1f3ff}\u{e0000}-\u{e007f}]/gu, '')
       .replace(/([0-9])[\u0300-\u036f]+(?=[0-9.,])/g, '$1')
       .replace(/[\u00b7\u2027\u22c5](?=\d)/g, '.')
@@ -805,8 +828,15 @@
       /* 100/5443: MGRS mit 100-km-Quadrat (33U UU 89912 58200). */
       .replace(/\b\d{1,2}[A-HJ-NP-Z]\s*[A-HJ-NP-Z]{2}\s*\d{5}\s*\d{5}\b/gi, '[Standort entfernt]')
       .replace(/\b\d{1,2}[A-HJ-NP-Z]\s+[A-HJ-NP-Z]{2}\s+\d{4,5}\s+\d{4,5}\b/gi, '[Standort entfernt]')
-      /* 99/5343: GPS-/Standort-Label mit nur EINEM Wert. */
-      .replace(/\b(?:gps|koordinaten|coordinates?|position|standort)\s*[:=]?\s*-?\d{1,3}[.,]\d{3,}\b/gi, '[Standort entfernt]')
+      /* 101/5543: UTM kompakt + MGRS kurz (100 m) ohne Leerzeichen. */
+      .replace(/\b\d{1,2}[A-HJ-NP-Z]\d{10,13}\b/gi, '[Standort entfernt]')
+      .replace(/\b\d{1,2}[A-HJ-NP-Z]{3}\d{6,10}\b/gi, '[Standort entfernt]')
+      .replace(/\b\d{1,2}[A-HJ-NP-Z]\s+[A-HJ-NP-Z]{2}\s+\d{2,3}\s+\d{2,3}\b/gi, '[Standort entfernt]')
+      /* 101/5543: Geohash/Maidenhead mit Label ist ein genauer Ort. */
+      .replace(/\b(?:geohash|maidenhead|locator)\s*[:=]?\s*[0-9a-z]{5,12}\b/gi, '[Standort entfernt]')
+      /* 99/5343 + 101/5543: GPS-/Standort-Label, Paar ganz
+         (zweiter Wert blieb stehen) und Stadtwort dazwischen. */
+      .replace(/\b(?:gps|koordinaten|coordinates?|position|standort)\b[^0-9+\-]{0,30}?[+-]?\d{1,3}[.,]\d{3,}(?:\s*[,;/| ]\s*[+-]?\d{1,3}[.,]\d{3,})?/gi, '[Standort entfernt]')
       /* 4142: Open Location Code (Plus-Code) ist eine genaue
          Koordinate ohne Zahlenpaar – voll (8+2) und kurz (4+2,
          braucht die Stadt daneben) nie zeigen. Alphabet des
@@ -818,11 +848,20 @@
          (Größe/Gewicht) bleibt dagegen stehen. */
       .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*|\b(?:q|query|ll|center|destination|origin|coords?|location|place)=\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
       .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
-      .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad|breite|länge|laenge)\.?\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
+      /* 101/5543: JSON-Label ("lat":…/'latitude':/lat => …);
+         Breite/Länge nur mit Dezimalwert ("Breite 52 cm" bleibt). */
+      .replace(/["']?\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)["']?\.?\s*(?:=>|[:=])?\s*[+-]?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
+      .replace(/\b(?:breite|länge|laenge)\.?\s*(?:=>|[:=])?\s*[+-]?\d{1,3}[.,]\d{2,}/gi, '[Standort entfernt]')
       /* 5043: Himmelsrichtung als Praefix/Suffix (N52.520008,
          13.404954E) und Pipe-Paar sind genaue Koordinaten. */
       .replace(/\b[NSEW]\s*-?\d{1,3}[.,]\d{3,}\b/gi, '[Standort entfernt]')
       .replace(/\b-?\d{1,3}[.,]\d{3,}\s*[NSEW]\b/gi, '[Standort entfernt]')
+      /* 101/5543: Paar mit %2C/Bullet/Tilde/sowie/bis, +-Vorzeichen,
+         d-Suffix, N/E ohne Trenner, _/' als Dezimalzeichen. */
+      .replace(/[+-]?\d{1,3}[.,]\d{3,}d?\s*(?:[,;/|_\\•·~]|%2c|%3b|%20,?)\s*[+-]?\d{1,3}[.,]\d{3,}d?/gi, '[Standort entfernt]')
+      .replace(/[+-]?\d{1,3}[.,]\d{3,}\s+(?:sowie|bis)\s+[+-]?\d{1,3}[.,]\d{3,}/gi, '[Standort entfernt]')
+      .replace(/\d{1,3}[.,]\d{3,}[NSEW]\d{1,3}[.,]\d{3,}[NSEW]/gi, '[Standort entfernt]')
+      .replace(/\d{1,3}[_']\d{3,}\s*[,;/]\s*\d{1,3}[_']\d{3,}/g, '[Standort entfernt]')
       .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/|_\\]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
       /* 100/5443: Leerzeichen um den Dezimalpunkt (52 . 520008). */
       .replace(/-?\d{1,3}\s*[.,]\s*\d{3,}\s*[,;/]\s*-?\d{1,3}\s*[.,]\s*\d{3,}/g, '[Standort entfernt]')
@@ -2373,8 +2412,17 @@
           });
         }
         rememberMe(data.me);
-        state.canModerateGlobal = !!(data.me && isTrue(data.me.can_moderate_global));
-        state.isAdminGlobal = !!(data.me && isTrue(data.me.is_admin));
+        /* 101/5541: Erfolg ohne me/me-Felder (kaputte Teilantwort,
+           Append-Seite) loescht Admin-/Moderations-Stand nicht –
+           sonst Aufnehmen in Allgemein falsch grau trotz Modus AN.
+           Gelieferte Felder (auch false = Modus AUS) gelten strikt. */
+        if (data.me && typeof data.me === 'object' &&
+            !Array.isArray(data.me)) {
+          if ('can_moderate_global' in data.me)
+            state.canModerateGlobal = isTrue(data.me.can_moderate_global);
+          if ('is_admin' in data.me)
+            state.isAdminGlobal = isTrue(data.me.is_admin);
+        }
         els.adminOpen.hidden = !state.canModerateGlobal;
         /* 4747: Admin bleibt versteckt – Rechteverlust schliesst
            auch ein offenes Meldungen-Sheet sofort. */
@@ -2481,12 +2529,10 @@
           var respRoom = (data.room && typeof data.room === 'object' &&
             (data.room.id == null ||
              String(data.room.id) === String(room.id))) ? data.room : {};
-          var joined = Object.assign({}, room, respRoom,
-            { joined: true, my_invite: false,
-              is_private: isTrue(respRoom.is_private != null
-                ? respRoom.is_private : room.is_private),
-              is_creator: isTrue(respRoom.is_creator != null
-                ? respRoom.is_creator : room.is_creator),
+          /* 101/5542: Antwort-Flags ueber Detail-Merge, nicht roh. */
+          var joined = mergeRoomDetail(room, respRoom);
+          joined = Object.assign({}, joined,
+            { joined: !joined.room_banned, my_invite: false,
               my_join_request: false });
           joined.id = room.id;
           toast('Du bist dem Raum „' + (cleanDisplayText(joined.name || room.name, 80) || 'Chatraum') + '“ beigetreten.');
@@ -2560,6 +2606,28 @@
       loadRooms();
       return;
     }
+    /* 101/5542: Rohe Flags normalisieren – room_banned:"false"
+       (Create-/Einladungs-Antwort) ist kein Bann, unbekannter
+       Bann-Wert bleibt fail-closed, joined:"false" kein Mitglied. */
+    var falseyFlag = function (v) {
+      return v === false || v === 0 || (typeof v === 'string' &&
+        ['', '0', 'false', 'null'].indexOf(v.trim().toLowerCase()) !== -1);
+    };
+    room = Object.assign({}, room, {
+      room_banned: [room.room_banned, room.is_banned, room.banned]
+        .some(function (v) { return v != null && !falseyFlag(v); }),
+      joined: isTrue(room.joined) ||
+        ['creator', 'moderator', 'member'].indexOf(room.my_role) !== -1,
+      is_private: room.visibility === 'private' ? true
+        : room.visibility === 'public' ? false
+        : room.visibility != null ? true
+        : room.is_private != null ? !falseyFlag(room.is_private) : false,
+      is_creator: isTrue(room.is_creator),
+      my_invite: isTrue(room.my_invite),
+      my_join_request: isTrue(room.my_join_request),
+      can_send_voice: isTrue(room.can_send_voice)
+    });
+    if (room.room_banned) room.joined = false;
     /* 3955: Raum-Bann echt – kein Oeffnen aus Alt-Zeile/Karte,
        globale Moderation darf zur Moderation hinein. */
     if (room.room_banned && !state.canModerateGlobal &&
@@ -3147,7 +3215,7 @@
          dazwischen koennten Nachrichten fehlen und lastId waere
          schon darueber hinweg. Zwischenseiten per after_id holen. */
       var gapFrom = null;
-      if (!initial && data.has_more && Array.isArray(data.messages) &&
+      if (!initial && isTrue(data.has_more) && Array.isArray(data.messages) && /* 101/5542 */
           data.messages.length) {
         var afterIds = data.messages.map(function (m) { return num(m && m.id); })
           .filter(function (n) { return n != null; });
@@ -3251,7 +3319,7 @@
         if (!Array.isArray(data.messages)) throw unexpectedError();
         var list = data.messages;
         if (mergeMessages(list, false)) renderMessages(false);
-        if (!data.has_more) return true;
+        if (!isTrue(data.has_more)) return true; /* 101/5542 */
         if (!list.length) return false;
         var ids = list.map(function (m) { return num(m && m.id); })
           .filter(function (n) { return n != null; });
@@ -3291,7 +3359,7 @@
           });
           /* Leere Seite ohne Fortschritt: ehrlich Ende statt
              Endlosschleife mit demselben Cursor. */
-          state.hasMoreOlder = !!data.has_more && progressed &&
+          state.hasMoreOlder = isTrue(data.has_more) && progressed && /* 101/5542 */
             olderList.length > 0;
           renderMessages('keep');
           markRead(); /* Gate in markRead schützt Ungesehene (1951) */
@@ -3862,7 +3930,13 @@
                String(room.client_room_id) !== String(clientRoomId)))
             throw actionMismatchError();
           delete state.pendingCreateRooms[createKey];
-          room.joined = true;
+          /* 101/5542: Erstell-Antwort normalisieren (Flags roh
+             wuerden z. B. room_banned:"false" als Bann zeigen),
+             Name/Beschreibung aus dem Entwurf als Fallback. */
+          room = normalizeRoomListEntry(Object.assign({}, room,
+            { joined: true, name: room.name || name,
+              description: room.description || desc,
+              visibility: room.visibility || visibility }));
           if ($('flvc-create-name').value.trim() === name) $('flvc-create-name').value = '';
           if ($('flvc-create-desc').value.trim() === desc) $('flvc-create-desc').value = '';
           $('flvc-create-name').dispatchEvent(new Event('input'));
@@ -4140,6 +4214,12 @@
 
   /* ================= Melden ================= */
   function openReport(ctx) {
+    /* 101/5546: Raum beim Oeffnen festhalten – ein Raumwechsel
+       waehrend offenem Formular darf die Meldung nicht in den
+       falschen Raum schicken. */
+    if ((ctx.kind === 'message' || ctx.kind === 'member' ||
+         ctx.kind === 'room') && ctx.roomId == null && state.room)
+      ctx = Object.assign({}, ctx, { roomId: state.room.id });
     state.reportCtx = ctx;
     $('flvc-report-who').textContent = ctx.voiceId != null
       ? 'Du meldest eine Sprachnachricht von „' + ctx.name + '“.' +
@@ -4165,8 +4245,15 @@
     var ctx = state.reportCtx;
     if (!ctx) return;
     var inRoom = ctx.kind === 'message' || ctx.kind === 'member' || ctx.kind === 'room';
-    if (inRoom && !state.room) return;
-    var reportRoomId = inRoom ? state.room.id : null; /* 4745 */
+    var reportRoomId = inRoom
+      ? (ctx.roomId != null ? ctx.roomId
+         : state.room ? state.room.id : null) : null; /* 4745/101 */
+    if (inRoom && validId(reportRoomId) == null) {
+      var errBoxR = $('flvc-report-error');
+      errBoxR.textContent = 'Dieser Raum konnte nicht sicher zugeordnet werden. Bitte Raum erneut öffnen und erneut melden.';
+      errBoxR.hidden = false;
+      return;
+    }
     var reason = $('flvc-report-reason').value;
     var note = $('flvc-report-note').value.trim();
     /* 4444: Voice-ID fuer die Moderation in details (message_id
@@ -4216,7 +4303,7 @@
     var reportSheetToken = state.sheetSeq;
     withBusy('report', $('flvc-report-submit'), 'Wird gesendet …', function () {
       var request = inRoom
-        ? api('/chat-rooms/' + encodeURIComponent(state.room.id) + '/report', {
+        ? api('/chat-rooms/' + encodeURIComponent(reportRoomId) + '/report', { /* 101/5546 */
             method: 'POST',
             body: {
               reported_user_id: ctx.userId,
@@ -4470,7 +4557,7 @@
         String(state.friend.user.id) === uid) closeFriendVoice();
     if (Array.isArray(state.friendThreads)) {
       state.friendThreads = state.friendThreads.filter(function (t) {
-        return String(t.user.id) !== uid;
+        return !!(t && t.user && String(t.user.id) !== uid); /* 101/5546 */
       });
       state.friendUnread = state.friendThreads.reduce(function (s, t) {
         return s + (count(t.unread_count) || 0);
@@ -4545,12 +4632,20 @@
         throw actionMismatchError();
       }
       if (state.room && String(state.room.id) === String(roomId)) {
-        if (data.room) state.room = Object.assign({}, state.room, data.room, {
-          is_private: isTrue(data.room.is_private) ||
-            data.room.visibility === 'private' ||
-            (!('is_private' in data.room) && !('visibility' in data.room) &&
-             visibility === 'private')
-        });
+        /* 101/5542: Antwort-Flags ueber Detail-Merge, nicht roh
+           (joined/room_banned:"false" wuerde sonst wahr wirken). */
+        if (data.room && typeof data.room === 'object' &&
+            !Array.isArray(data.room)) {
+          var respRoom = data.room;
+          state.room = Object.assign({},
+            mergeRoomDetail(state.room, respRoom), {
+            is_private: isTrue(respRoom.is_private) ||
+              respRoom.visibility === 'private' ||
+              (!('is_private' in respRoom) &&
+               !('visibility' in respRoom) &&
+               visibility === 'private')
+          });
+        }
         else state.room.is_private = visibility === 'private';
         updateRoomMeta();
       }
@@ -6064,7 +6159,7 @@
         applyFriendThreads(all[3]);
         var unreadByFriend = Object.create(null);
         (state.friendThreads || []).forEach(function (t) {
-          unreadByFriend[String(t.user.id)] = t.unread_count;
+          if (t && t.user) unreadByFriend[String(t.user.id)] = t.unread_count;
         });
         state.friends.friends.forEach(function (x) {
           if (unreadByFriend[String(x.user_id)] != null)
@@ -6432,6 +6527,14 @@
   function loadDatingProfile() {
     var seq = ++state.profileSeq;
     return api('/dating/profile').then(function (data) {
+      /* 101/5545: profile fehlt/kein Objekt ist kaputter Erfolg,
+         kein "kein Dating-Profil" (Tab/Match wuerden falsch
+         schliessen). profile:null bleibt ehrlich "keins". */
+      if (!('profile' in data) ||
+          (data.profile != null &&
+           (typeof data.profile !== 'object' ||
+            Array.isArray(data.profile))))
+        throw unexpectedError();
       var fetched = data.profile || { profile_created: false };
       /* Veraltete Antwort darf einen neueren Stand (z. B. pausiert
          auf einem anderen Geraet / gerade gespeichert) nicht
@@ -7012,7 +7115,9 @@
       dragging = false; activePointer = null;
       wrap.classList.remove('swipe-like', 'swipe-no');
       wrap.style.transform = '';
-      /* 100/5445: Diagonales Scrollen ist keine Entscheidung. */
+      /* 100/5445: Diagonales Scrollen ist keine Entscheidung.
+         101/5545: Endposition frisch messen, nicht letztes Move. */
+      dx = ev.clientX - startX; /* 101/5545 */
       var dy = Math.abs(ev.clientY - startY);
       if (dx > 90 && dy < Math.abs(dx)) swipeCard(card, true, false, null);
       else if (dx < -90 && dy < Math.abs(dx)) swipeCard(card, false, false, null);
@@ -7207,8 +7312,10 @@
       toast('Diese Person ist blockiert und wurde entfernt.');
       return Promise.resolve(false);
     }
-    if (!datingActive(state.datingProfile)) {
-      toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
+    if (state.sessionLost || !datingActive(state.datingProfile)) {
+      toast(state.sessionLost
+        ? 'Bitte melde dich an. Es wurde nichts gesendet.'
+        : 'Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       renderDating(); return Promise.resolve(false);
     }
     if (personBusy(card.id)) return Promise.resolve(false);
@@ -7411,7 +7518,7 @@
     /* 4645: Standort automatisch nur fuer Dating und nur nach
        ausdruecklichem Klick mit selbst erstelltem Profil – nie
        beim Start, nie fuer alle Nutzer, nie ohne Profil. */
-    if (!(state.datingProfile &&
+    if (!(!state.sessionLost && state.datingProfile && /* 101/5547 */
         isTrue(state.datingProfile.profile_created) &&
         !nestedOptOut(state.datingProfile, 'profile_created') &&
         !nestedFlagTrue(state.datingProfile, 'dating_suspended') &&
@@ -7432,7 +7539,7 @@
         /* 4748: Waehrend der Berechtigungsfrage kann das Profil
            geloescht/pausiert worden sein – Gate vor POST erneut,
            sonst wuerde ein spaeter Standort Dating wieder oeffnen. */
-        if (!(state.datingProfile &&
+        if (!(!state.sessionLost && state.datingProfile &&
             isTrue(state.datingProfile.profile_created) &&
             !nestedOptOut(state.datingProfile, 'profile_created') &&
             !nestedFlagTrue(state.datingProfile, 'dating_suspended') &&
@@ -8370,11 +8477,13 @@
             !blockedIdSet()[String(commentActor)]) {
           var commentName = cleanDisplayText(item.display_name, 80) ||
             usernameLabel(item.username) || 'Diese Person';
-          var commentVoiceId = validId(item.voice_id != null
-            ? item.voice_id : item.comment_voice_id);
           row.appendChild(smallBtn('🚩 Melden', 'ghost', function () {
+            /* 101/5546: Roh-ID weitergeben – kaputt wird im
+               Formular ehrlich abgelehnt statt Profil-Meldung. */
             openReport({ kind: 'activity', userId: commentActor,
-              name: commentName, voiceId: commentVoiceId });
+              name: commentName,
+              voiceId: item.voice_id != null
+                ? item.voice_id : item.comment_voice_id });
           }));
           row.appendChild(smallBtn('⛔ Blockieren', 'ghost', function () {
             confirmAction('Person blockieren?',
@@ -8524,12 +8633,17 @@
       if (isVoice) {
         var vid = validId(m.voice_id != null ? m.voice_id : m.id);
         var dur = count(m.duration_ms);
+        /* 101/5545: Exakt kanonischer Endpunkt (API-Base statt
+           hart /api), src wird kanonisch neu gebaut. */
         if (vid == null || dur == null || dur < 500 || dur > 120000 ||
-            !/^\/api\/chat-rooms\/match-voice\/[1-9]\d*\/audio$/
-              .test(str(m.audio_url)) ||
-            String(m.audio_url).indexOf('/' + vid + '/') === -1) return;
+            (str(m.audio_url) !==
+              '/api/chat-rooms/match-voice/' + vid + '/audio' &&
+             str(m.audio_url) !==
+              API + '/chat-rooms/match-voice/' + vid + '/audio')) return;
         m = Object.assign({}, m, { kind: 'voice', voice_id: vid,
-          id: 'v' + vid, body: '' });
+          id: 'v' + vid, body: '',
+          audio_url: API + '/chat-rooms/match-voice/' +
+            encodeURIComponent(vid) + '/audio' });
       }
       if ((!isVoice && !str(m.body).trim()) ||
           isTrue(m.deleted) || isTrue(m.moderated)) {
@@ -9221,10 +9335,14 @@
         var vid = validId(m.voice_id != null ? m.voice_id : m.id);
         var dur = count(m.duration_ms);
         if (vid == null || dur == null || dur < 500 || dur > 120000 ||
-            str(m.audio_url) !==
-              '/api/chat-rooms/friend-voice/' + vid + '/audio') return;
+            (str(m.audio_url) !==
+              '/api/chat-rooms/friend-voice/' + vid + '/audio' &&
+             str(m.audio_url) !==
+              API + '/chat-rooms/friend-voice/' + vid + '/audio')) return;
         m = Object.assign({}, m, { kind: 'voice', voice_id: vid,
-          id: 'v' + vid, body: '' });
+          id: 'v' + vid, body: '',
+          audio_url: API + '/chat-rooms/friend-voice/' +
+            encodeURIComponent(vid) + '/audio' }); /* 101/5545 */
       }
       if ((!isVoice && !str(m.body).trim()) ||
           isTrue(m.deleted) || isTrue(m.moderated)) {
@@ -9276,7 +9394,7 @@
       body: { user_id: fid } }).then(function () {
       /* Lokalen Ungelesen-Stand nur nach Server-Erfolg senken. */
       (state.friendThreads || []).forEach(function (t) {
-        if (String(t.user.id) === String(fid)) t.unread_count = 0;
+        if (t && t.user && String(t.user.id) === String(fid)) t.unread_count = 0;
       });
       state.friendUnread = (state.friendThreads || []).reduce(
         function (s, t) { return s + (count(t.unread_count) || 0); }, 0);
@@ -9865,8 +9983,14 @@
           state.voiceRecorder = null; state.voiceChunks = [];
           state.voiceRecordingTarget = null;
           stopVoiceStream();
-          if (!chunks.length || !target ||
-              !voiceTargetCurrent(target.kind, target.id)) {
+          if (!target || !voiceTargetCurrent(target.kind, target.id)) {
+            syncVoiceUi(); return;
+          }
+          /* 101/5548: Leere Aufnahme ehrlich melden statt still
+             verschwinden (Mikrofon lieferte keine Daten). */
+          if (!chunks.length ||
+              !chunks.some(function (c) { return c && c.size > 0; })) {
+            toast('Aufnahme war leer – Mikrofon hat keine Daten geliefert. Es wurde nichts gesendet, bitte erneut aufnehmen.');
             syncVoiceUi(); return;
           }
           if (durationMs < 500) {
@@ -9924,12 +10048,17 @@
       });
   }
   function blobToBase64(blob) {
-    return blob.arrayBuffer().then(function (buf) {
+    /* 101/5548: Technischer Lesefehler nie roh an den Nutzer. */
+    return Promise.resolve().then(function () {
+      return blob.arrayBuffer();
+    }).then(function (buf) {
       var bytes = new Uint8Array(buf), bin = '';
       for (var i = 0; i < bytes.length; i += 0x8000)
         bin += String.fromCharCode.apply(null,
           Array.from(bytes.subarray(i, i + 0x8000)));
       return btoa(bin);
+    }).catch(function () {
+      throw new Error('Aufnahme konnte nicht vorbereitet werden. Es wurde nichts gesendet, bitte erneut versuchen.');
     });
   }
   function sendVoiceMessage(kind) {
@@ -10016,7 +10145,7 @@
               (vm && !actionIdMatches(vm, ['room_id', 'chat_room_id'], targetId)))
             throw actionMismatchError();
           discardVoicePreview('room', true);
-          if (isTrue(data.deleted)) {
+          if (isTrue(data.deleted) || (vm && isTrue(vm.deleted))) { /* 101/5548 */
             toast('Diese Sprachnachricht war schon gesendet und wurde gelöscht.');
           } else {
             if (vm) mergeRoomVoice([vm], targetId, false);
@@ -10144,6 +10273,11 @@
       else if (!state.voiceRecorder) startVoiceRecording(kind);
     });
     if (ui.cancel) ui.cancel.addEventListener('click', function () {
+      /* 101/5548: Cancel nur fuer die eigene Leiste – Pending/
+         Aufnahme einer anderen Leiste nicht mit abbrechen. */
+      if (state.voicePending && state.voicePendingKind !== kind) return;
+      if (state.voiceRecorder && state.voiceRecordingTarget &&
+          state.voiceRecordingTarget.kind !== kind) return;
       var wasPending = state.voicePending;
       stopVoiceRecording(true, kind);
       toast(wasPending ? 'Mikrofon-Anfrage abgebrochen. Es wurde nichts aufgenommen.'
