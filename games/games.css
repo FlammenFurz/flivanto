@@ -2020,3 +2020,6 @@ body.playing-room .chatmode89{margin-bottom:6px}
  #voiceRecord89.recording89{animation:voicepulse89 1.2s ease-in-out infinite}
  @keyframes voicepulse89{50%{filter:brightness(1.35)}}}
 @media print{.chatmode89,.voicepanel89{display:none!important}}
+
+/*94 pingelig*/ .view-3d .board3d{width:min(90%,54dvh,560px)!important} .stack10{width:4.2%!important}.stack11,.stack12{width:3.9%!important}.stack13,.stack14{width:3.6%!important}.stack15,.stack16{width:3.3%!important}
+body.playing-room .dice-scene.small{width:54px;height:54px}

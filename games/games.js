@@ -5033,7 +5033,7 @@
           (movable ? ' movable' : '') +
           (movable && selectedLudoToken === ti ? ' selected' : '') +
           (pos >= 40 ? ' in-goal' : '') +
-          (stackN86 > 1 ? ' stack86 stack' + Math.min(9, stackN86) : '') +
+          (stackN86 > 1 ? ' stack86 stack' + Math.min(16, stackN86) : '') +
           (safeKind86 ? ' on-' + safeKind86 + '86' : '') +
           '" data-token="' + ti + '" data-seat="' + esc(p.seat) + '" data-pos="' + pos +
           '" data-focus-key="token-' + esc(p.seat) + '-' + ti +
