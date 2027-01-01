@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=93" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=93"><link rel="manifest" href="/manifest.webmanifest">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=94" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=94"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -422,10 +422,24 @@ function setLiveHosts(live){setPeopleStack('liveHosts',live)}
   +' · '+part('Domino',domino)
   +' · '+part('Memory',memory)
   +' · '+part('Quiz',quiz));})();
+/* 98 (5293): 429-Backoff statt Request-Sturm (Firewall) -
+   nach 429 bis Retry-After (sonst exponentiell 5/10/20/40,
+   max. 60 s) keine weiteren Stand-Anfragen; Retry-Knopf und
+   Minuten-Takt warten ehrlich statt zu feuern. */
+let rateUntil=0,rateStep=0;
 async function getJson(path){
+ if(Date.now()<rateUntil){const e=new Error('Zu viele Anfragen');
+  e.code=429;e.apiCode='rate_limited';throw e}
  const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
    headers:{'x-flivanto-csrf':'1'},signal:c.signal});
+  if(r.status===429){const ra=r.headers&&r.headers.get?r.headers.get('retry-after'):null;
+   let ms=/^\d+$/.test(String(ra||'').trim())?+ra*1000
+    :(ra&&Date.parse(ra)>Date.now()?Date.parse(ra)-Date.now():0);
+   if(!ms)ms=Math.min(60000,5000*Math.pow(2,rateStep));
+   rateUntil=Date.now()+Math.min(Math.max(ms,1000),300000);
+   rateStep=Math.min(rateStep+1,4)}
+  else if(r.ok)rateStep=0;
   let d={};try{d=await r.json()}catch(e){}
   if(!d||typeof d!=='object'||Array.isArray(d))d={}; // 52 (607): "null"/Text ist kein Stand
   if(!r.ok||d.ok===false){const e=new Error(typeof d.error==='string'&&d.error?d.error:('Fehler '+r.status));
@@ -437,6 +451,12 @@ async function loadStand(manual){
  // Snapshot 47 (158): Stand nicht nur einmal laden – jede Minute und
  // beim Zurueckkehren frisch, ohne Doppel-Ladung, mit ehrlicher Uhrzeit.
  if(sessionGone)return;
+ if(Date.now()<rateUntil){ // 98 (5293): Cooldown ehrlich zeigen, nichts senden
+  const sec=Math.ceil((rateUntil-Date.now())/1000);
+  $('homeStatus').removeAttribute('aria-busy');
+  if(manual)$('homeStatus').setAttribute('aria-live','polite');
+  $('homeStatus').textContent='Zu viele Anfragen – echter Stand lädt in '+sec+' Sek. wieder. Alle Bereiche bleiben nutzbar.';
+  setRetryHidden(false);standFirst=false;return}
  if(manual)announceStand=true; // 52 (606): Retry-Ergebnis ansagen
  if(standLoading){standQueued=true;return} // 49 (335): Wunsch nicht verlieren
  standLoading=true;
