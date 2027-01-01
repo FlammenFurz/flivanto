@@ -578,18 +578,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_room_reports_open_dedupe
   ON chat_room_reports(reporter_id,room_id,COALESCE(reported_user_id,0),COALESCE(message_id,0))
   WHERE status IN ('open','reviewing');
 
--- Snapshot 28: private Chaträume, Bilder, Admin-Meldungen, YouTube.
+-- Snapshot 28: private Chaträume, Bilder, Admin-Meldungen. (115: YouTube komplett entfernt, keine youtube_saved-Tabelle mehr.)
 CREATE TABLE IF NOT EXISTS chat_room_invites (room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,invited_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
 CREATE INDEX IF NOT EXISTS idx_chat_room_invites_user ON chat_room_invites(user_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS chat_room_join_requests (room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
 CREATE INDEX IF NOT EXISTS idx_chat_room_join_requests_room ON chat_room_join_requests(room_id,created_at);
 CREATE TABLE IF NOT EXISTS chat_room_message_images (message_id INTEGER PRIMARY KEY REFERENCES chat_room_messages(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp')),data_base64 TEXT NOT NULL CHECK(length(data_base64) BETWEEN 16 AND 349528),width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 4096),height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 4096),byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 12 AND 262144),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE IF NOT EXISTS youtube_saved (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id TEXT NOT NULL CHECK(length(video_id)=11),title TEXT,author TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id));
 
 -- Snapshot 29: Moderation Verwarnungen/Strikes (users.suspended_until/
 -- suspension_kind legt die API idempotent selbst an, SQLite kennt kein
 -- ADD COLUMN IF NOT EXISTS).
-CREATE TABLE IF NOT EXISTS moderation_warnings (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL,severity INTEGER NOT NULL DEFAULT 1,source TEXT NOT NULL DEFAULT 'youtube',status TEXT NOT NULL DEFAULT 'active',seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS moderation_warnings (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL,severity INTEGER NOT NULL DEFAULT 1,source TEXT NOT NULL DEFAULT 'other',status TEXT NOT NULL DEFAULT 'active',seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_mod_warn_user ON moderation_warnings(user_id,status,id DESC);
 CREATE TABLE IF NOT EXISTS moderation_strikes (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL,severity INTEGER NOT NULL DEFAULT 1,days INTEGER,permanent INTEGER NOT NULL DEFAULT 0,until TEXT,revoked_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_mod_strike_user ON moderation_strikes(user_id,id DESC);
@@ -757,7 +756,11 @@ CREATE TABLE IF NOT EXISTS dating_call_signals(
   kind TEXT NOT NULL CHECK(kind IN
     ('ring','offer','answer','ice','accept','decline','hangup','ended')),
   call_id TEXT NOT NULL,payload TEXT,
+  -- 115/6964: Audio-/Video-Anruf; nur Signalisierung, kein TURN/STUN
+  media TEXT NOT NULL DEFAULT 'audio' CHECK(media IN ('audio','video')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_dating_call_match ON dating_call_signals(match_id,id);
+CREATE INDEX IF NOT EXISTS idx_dating_call_receiver ON dating_call_signals(receiver_id,id);
+-- 115/6965: Bot-Passwoerter Zufall je Seed, nur Hash in DB, Rotation loescht Sessions.
 CREATE INDEX IF NOT EXISTS idx_chat_room_members_user_room
   ON chat_room_members(user_id,room_id);

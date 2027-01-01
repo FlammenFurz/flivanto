@@ -1,0 +1,7 @@
+/src/*  /  302
+/schema.sql  /  302
+/migrations/*  /  302
+/*.md  /  302
+/MANIFEST.sha256  /  302
+/deploy-allowlist.txt  /  302
+/make-deploy.sh  /  302

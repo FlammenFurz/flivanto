@@ -1,10 +1,10 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Dating. Chat. Live. Spiele.</title>
-<link rel="manifest" href="/manifest.webmanifest?v=110">
+<link rel="manifest" href="/manifest.webmanifest?v=111">
 <meta name="description" content="Flivanto – Dating, Chat, Live und 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Profil in einer App.">
-<link rel="icon" href="/icon.svg?v=110" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=110">
+<link rel="icon" href="/icon.svg?v=111" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=111">
 <meta name="theme-color" content="#060218">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Dating. Chat. Live. Spiele.">
 <meta property="og:description" content="Dating, Chat, Live, 8 Spiele und Profil in einer App.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=110">
+<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=111">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
@@ -559,10 +559,19 @@ body.immersive-live #homeHub{display:none!important}
 #homeHub:has(#homeDating[hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:360px){#homeHub{gap:6px;padding-inline:8px}
  #homeHub button{font-size:12px;min-height:60px}}
+/* Snapshot 115 (6901-6910, KI1): neues besseres Logo (Chatblase
+   mit Herz, Live-Puls-Ringe + Pulslinie, F-Fluegel, eigener Stil,
+   logo/icon/maskable + PNG 180/192/512/maskable, ?v=111, Version
+   2027.01.01-111). Nav-Reihenfolge Home, Dating, Chat, Live,
+   Spiele, Profil (Chat vor Live). Auto-Live quasi live: Live-
+   Stand alle 20 s, neue Version alle 60 s, ohne manuell zu
+   aktualisieren. Download ehrlich Android-APK / iOS Safari
+   Home, keine eigene Domain, Mail kann Spam. Registrierung
+   nur Ich bin kein Roboter, 18-120. YouTube/Filter bleiben raus. */
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=110" alt="" width="680" height="200"></div>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=111" alt="" width="680" height="200"></div>
  <div class="sub">Dating. Chat. Live. Spiele.</div>
  <ul class="gateChips" aria-label="Was Flivanto kann"><li>💘 Dating</li><li>💬 Chat</li><li>🔴 Live</li><li>🎮 8 Spiele</li></ul>
  <div class="card">
@@ -598,8 +607,8 @@ body.immersive-live #homeHub{display:none!important}
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=110" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=110" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=111" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=111" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -607,7 +616,7 @@ body.immersive-live #homeHub{display:none!important}
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=110" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=111" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <div id="updateBanner" role="status" aria-live="polite" hidden><span id="updateBannerText">🔄 Neue Version bereit.</span><button type="button" class="primary" id="updateNowBtn">Jetzt neu laden</button><button type="button" class="ghost" id="updateLaterBtn">Später</button></div>
  <section id="homeHub" aria-label="Hauptbereiche" hidden>
@@ -620,14 +629,14 @@ body.immersive-live #homeHub{display:none!important}
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
   <button type="button" id="navDating" hidden data-nav="dating" data-src="profile/index.html?view=dating" aria-label="Dating"><span class="ico" aria-hidden="true">💘</span><span class="lbl">Dating</span></button>
-  <button type="button" data-nav="live" data-src="live/index.html#live" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span><span id="navLiveBadge" hidden aria-hidden="true"></span></button>
   <button type="button" data-nav="chat" data-src="chat/index.html" aria-label="Chat"><span class="ico" aria-hidden="true">💬</span><span class="lbl">Chat</span></button>
+  <button type="button" data-nav="live" data-src="live/index.html#live" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span><span id="navLiveBadge" hidden aria-hidden="true"></span></button>
   <button type="button" data-nav="spiele" data-src="games/index.html" aria-label="Spiele"><span class="ico" aria-hidden="true">🎮</span><span class="lbl">Spiele</span></button>
   <button type="button" data-nav="profil" data-src="profile/index.html?view=profile" aria-label="Profil"><span class="ico" aria-hidden="true">👤</span><span class="lbl">Profil</span></button>
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=110" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=111" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 112 (KI1): Menue ohne Doppelungen – Hauptbereiche
      stehen in Navigation + Home-Karten, hier nur der Rest. -->
@@ -646,7 +655,7 @@ body.immersive-live #homeHub{display:none!important}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.01-110';
+const VERSION='2027.01.01-111';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -720,6 +729,13 @@ async function api(path,body){
      ?'Serverfehler ('+r.status+'). Bitte gleich noch einmal versuchen – deine Eingaben bleiben stehen.'
      :'Das wurde abgelehnt. Bitte Eingaben prüfen und erneut versuchen.')));
    x.status=r.status;x.code=d.code||null;
+   /* 115: 429-Wartezeit des Servers (Retry-After, Sekunden)
+      durchreichen, damit Auto-Live sie respektiert statt zu
+      haeufen. Kaputt/fehlend = null, Backoff greift. */
+   const ra=Number(r.headers&&r.headers.get
+    ?r.headers.get('retry-after'):NaN);
+   x.retryAfter=Number.isFinite(ra)&&ra>0
+    ?Math.min(ra,600):null;
    x.retryable=r.status>=500||gateway;throw x}
   return d;
  }catch(e){
@@ -758,7 +774,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=110';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=111';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -1212,6 +1228,22 @@ function busy(form,on){authBusy=!!on;
  form.setAttribute('aria-busy',String(on))}
 $('#fReg').onsubmit=async e=>{e.preventDefault();
  if(authBusy){$('#msg').textContent='Bitte kurz warten – es läuft schon etwas.';return}
+ /* 115 (6907): Nur „Ich bin kein Roboter“ (kein Captcha) und
+    18-120 auch hier hart pruefen, nicht nur ueber min/max am
+    Datumsfeld (getippte/gesetzte Werte umgehen das sonst).
+    Alter wie Server nach Europe/Berlin, 29.2. zaehlt ab 1.3. */
+ const humanBox=e.target.querySelector('[name=human]');
+ if(!humanBox||!humanBox.checked){
+  $('#msg').textContent='Bitte setze den Haken bei „Ich bin kein Roboter“ und tippe dann erneut.';
+  if(humanBox)humanBox.focus({preventScroll:true});return}
+ refreshBirthdateLimits();
+ const bd=$('#birthdate'),bdv=bd?String(bd.value||''):'';
+ const bm=/^(\d{4})-(\d{2})-(\d{2})$/.exec(bdv);
+ let ageOk=false;
+ if(bm&&bd.min&&bd.max)ageOk=bdv>=bd.min&&bdv<=bd.max;
+ if(!ageOk){
+  $('#msg').textContent='Flivanto ist nur für Personen von 18 bis 120 Jahren. Bitte prüfe deinen Geburtstag.';
+  if(bd)bd.focus({preventScroll:true});return}
  const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Registrierung läuft …';
  let regRetried=false;
@@ -1308,11 +1340,12 @@ $('#bResend').onclick=()=>mailHelp('/api/resend-verification',
  'Wenn ein Konto existiert, wurde ein neuer Bestätigungs-Link gesendet. Er kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen.');
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.src));
 /* 88 (4204): Pfeiltasten in der Hauptnavigation bewegen nur den
-   Fokus (Home/Dating/Live/Chat/Spiele/Profil), Enter/Leertaste aktiviert wie
+   Fokus (Home/Dating/Chat/Live/Spiele/Profil), Enter/Leertaste aktiviert wie
    bisher – kein versehentlicher Reiterwechsel beim Durchtabben. */
 $('#nav').addEventListener('keydown',e=>{
  if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
- const btns=[...document.querySelectorAll('#nav button')];
+ const btns=[...document.querySelectorAll('#nav button')]
+  .filter(b=>!b.hidden); /* 115: Dating versteckt = kein Fokus-Ziel */
  const i=btns.indexOf(document.activeElement);if(i<0)return;
  e.preventDefault();
  const n=btns[(i+(e.key==='ArrowRight'?1:-1)+btns.length)%btns.length];
@@ -2364,16 +2397,16 @@ async function checkUpdate(restore){
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
-/* 114 (6810) News-Eintrag 2027.01.01-110 steht oben in NEWS:
-   Chatraum wie WhatsApp (Chats + Gruppenchats in einer Chatliste),
-   Auto-Live-Status quasi live, neues Logo, Entfernt/Hinzugefügt/
-   Repariert mit allen Kernpunkten (Dating/Chat/Live/Gaming,
-   YouTube/Filter raus, Mensch, 50 Bots, Wallet bis 0, Firewall,
-   Premium nur Extras, Admin versteckt, Voice-Regel, Download,
-   genau 8 Spiele). */
+/* 115 (6905) News-Eintrag 2027.01.01-111 steht oben in NEWS:
+   neues Logo, Nav Dating/Chat/Live/Spiele/Profil, Auto-Live
+   quasi live (20 s), Download/Domain/Spam ehrlich, nur
+   Ich bin kein Roboter 18-120, YouTube/Filter raus,
+   Entfernt/Hinzugefügt/Repariert mit allen Kernpunkten.
+   Darunter der 114er-Eintrag unveraendert. */
 const NEWS=[
- {"date": "01.01.2027", "version": "2027.01.01-110", "title": "Aufgaben 6801–6900, Chatraum wie WhatsApp und Auto-Live-Status: Chats und Gruppenchats in einer Chatliste, neues Logo, Dating, Chat, Live und Gaming", "removed": ["Altes Logo entfernt", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt", "Kein neues Spiel, weiter genau 8 Spiele", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht, in Live und Spielen Text oder Sprache wählbar", "Freunde-einladen-Kasten als Zwang entfernt, mit X wegmachbar und bleibt weg", "Kein Admin-Badge, andere sehen MrFlammenfurz nicht als Admin, Admin versteckt über die Datenbank", "Manuelles Aktualisieren als Pflicht entfernt: die App hält sich selbst frisch"], "added": ["Chatraum wie WhatsApp: einzelne Chats und Gruppenchats zusammen in einer Chatliste, neueste oben, ungelesen klar markiert", "Auto-Live-Status: App prüft selbst alle paar Sekunden Live-Stand, Nachrichten, Spielstand und neue Version, Veränderungen erscheinen quasi live ohne manuell zu aktualisieren, kleiner Live-Status oben mit Online/Offline und Live-Zahl", "Neue Version startet sanft von selbst neu, aber nie mitten in Eingabe, Live oder Spiel, dann Hinweis und Neustart im sicheren Moment", "Neues besseres Logo: Chat-Sprechblase mit Herz, Live-Puls und F-Flügel, App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Dating wie WhatsApp: Match-Liste, Match-Chat nur Sprachnachricht und Anruf, dazu Chat, Live bis 20 und Gaming mit genau 8 Spielen", "Mensch lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen dauerhaft, Scherben, Arschtritt, Blitz und 10 Sekunden pro Zug", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, Fehler unter Support / Bug melden", "Wallet alles benutzen bis 0, Premium nur Extras und Basis gratis, Admin versteckt über Datenbank", "App-Download ehrlich: Android APK von der Webseite, iOS Safari zum Home-Bildschirm, noch keine eigene Domain, Bestätigungs-Mail kann im Spam landen"], "fixed": ["Live-Liste, Chatliste mit Chats und Gruppenchats, Dating, Spiele, Profil-Zahlen und Home aktualisieren sich automatisch ohne Flackern, Scroll-Sprung oder Aufnahme-Abbruch", "Auto-Live-Polling doppelt sich nicht mehr, alte Antworten überschreiben keine neueren, Live-Status malt sich nur bei echter Änderung neu", "Firewall lässt Auto-Live-Polling fair durch, Haupt-Admin wird nie ausgesperrt, keine rohe IP gespeichert", "Moderation, Support-Melder nie bestraft, CSAM sofort permanent, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Sauberer Code, Zielwert 10.000 ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
-{"date": "01.01.2027", "version": "2027.01.01-109", "title": "Aufgaben 6701–6800, Auto-Live-Status zuerst: App lädt Veränderungen quasi live selbst, neues Logo, Dating, Chat, Live und Spiele", "removed": ["Altes Logo entfernt", "Manuelles Aktualisieren entfernt: kein Aktualisieren-Knopf mehr nötig, die App hält sich selbst frisch", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt", "Kein neues Spiel, weiter genau 8 Spiele", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht", "Freunde-einladen-Kasten als Zwang entfernt, mit X wegmachbar und bleibt weg", "Kein Admin-Badge, andere sehen MrFlammenfurz nicht als Admin"], "added": ["Auto-Live-Status zuerst: App prüft selbst alle paar Sekunden Live-Stand, Nachrichten, Spielstand und neue Version, Veränderungen erscheinen quasi live ohne manuell zu aktualisieren, kleiner Live-Status oben mit Online/Offline und Live-Zahl", "Neue Version startet sanft von selbst neu, aber nie mitten in Eingabe, Live oder Spiel, dann Hinweis und Neustart im sicheren Moment", "Neues besseres Logo: Herz-Kometen-F mit Live-Puls-Ring, App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Dating wie WhatsApp: Match-Liste, Match-Chat nur Sprachnachricht und Anruf, Chat, Live bis 20 und Gaming mit genau 8 Spielen", "Mensch lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen dauerhaft, Scherben, Arschtritt, Blitz und 10 Sekunden pro Zug", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, Fehler unter Support / Bug melden", "Wallet alles benutzen bis 0, Premium nur Extras Basis gratis, Admin versteckt über Datenbank", "App-Download ehrlich: Android APK von der Webseite, iOS Safari zum Home-Bildschirm, noch keine eigene Domain, Bestätigungs-Mail kann im Spam landen"], "fixed": ["Live-Liste, Chat, Dating, Spiele, Profil-Zahlen und Home aktualisieren sich automatisch ohne Flackern, Scroll-Sprung oder Aufnahme-Abbruch", "Firewall lässt Auto-Live-Polling fair durch, Haupt-Admin wird nie ausgesperrt, keine rohe IP gespeichert", "Moderation, Support-Melder nie bestraft, CSAM sofort permanent, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Sauberer Code, Zielwert 10.000 ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
+ {"date": "01.01.2027", "version": "2027.01.01-111", "title": "Aufgaben 6901–7000, neues Logo und Auto-Live-Status quasi live: Dating, Chat, Live, Spiele und Profil, Chatraum wie WhatsApp", "removed": ["Altes Logo entfernt", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt", "Kein neues Spiel, weiter genau 8 Spiele", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht, in Live und Spielen Text oder Sprache wählbar", "Freunde-einladen-Kasten als Zwang entfernt, mit X wegmachbar und bleibt weg", "Kein Admin-Badge, andere sehen MrFlammenfurz nicht als Admin, Admin versteckt über die Datenbank", "Manuelles Aktualisieren als Pflicht entfernt: die App hält sich selbst frisch"], "added": ["Neues besseres Logo: Chat-Sprechblase mit Herz, Live-Puls-Ringe und Pulslinie, F-Flügel in eigenem Stil, App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Navigation in fester Reihenfolge: Home, Dating, Chat, Live, Spiele, Profil – Dating erst nach eigenem Dating-Profil sichtbar", "Auto-Live-Status quasi live: App prüft selbst alle 20 Sekunden den Live-Stand und alle 60 Sekunden Nachrichten, Spielstand und neue Version, Veränderungen erscheinen ohne manuell zu aktualisieren, kleiner Live-Status oben mit Online/Offline und Live-Zahl", "Neue Version startet sanft von selbst neu, aber nie mitten in Eingabe, Live oder Spiel, dann Hinweis und Neustart im sicheren Moment", "Chat wie WhatsApp: Chats und Gruppenchats in einer Liste, geöffneter Chat oben mit Bild und Name vom User, Video- und Anruf-Symbol, dunkles Muster, Datum in der Mitte, unten runde Nachrichten-Leiste und grüner Mikro-Knopf, nur Sprachnachricht", "Dating wie WhatsApp: Match-Liste, Match-Chat oben Bild und Name, Sprachnachricht, Anruf und Videoanruf, dazu Chat, Live bis 20 und Gaming mit genau 8 Spielen", "Mensch lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen dauerhaft, Scherben, Arschtritt, Blitz und 10 Sekunden pro Zug", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, Fehler unter Support / Bug melden", "Wallet alles benutzen bis 0, Premium nur Extras und Basis gratis, Admin versteckt über Datenbank", "App-Download ehrlich: Android APK von der Webseite, iOS Safari zum Home-Bildschirm, noch keine eigene Domain, Bestätigungs- und Passwort-Mail kann im Spam landen, Spam-/Junk-Ordner prüfen", "Registrierung nur mit Ich bin kein Roboter, kein Captcha, nur 18 bis 120 Jahre"], "fixed": ["Live-Status oben verliert seine Farbe nicht mehr, wenn derselbe Status zweimal gemalt wird", "Alter Live-Zähler wird nach Fehlern und nach dem Abmelden nicht mehr als frisch gezeigt, Wartezeit des Servers wird respektiert", "Pfeiltasten in der Navigation landen nicht mehr auf dem versteckten Dating-Reiter", "Live-Liste, Chatliste mit Chats und Gruppenchats, Dating, Spiele, Profil-Zahlen und Home aktualisieren sich automatisch ohne Flackern, Scroll-Sprung oder Aufnahme-Abbruch", "Firewall lässt Auto-Live-Polling fair durch, Haupt-Admin wird nie ausgesperrt, keine rohe IP gespeichert", "Moderation, Support-Melder nie bestraft, CSAM sofort permanent, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Sauberer Code, Zielwert 10.000 ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
+ {"date": "01.01.2027", "version": "2027.01.01-110", "title": "Aufgaben 6801–6900, Chatraum wie WhatsApp und Auto-Live-Status: Chats und Gruppenchats in einer Chatliste, neues Logo, Dating, Chat, Live und Gaming", "removed": ["Altes Logo entfernt", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt", "Kein neues Spiel, weiter genau 8 Spiele", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht, in Live und Spielen Text oder Sprache wählbar", "Freunde-einladen-Kasten als Zwang entfernt, mit X wegmachbar und bleibt weg", "Kein Admin-Badge, andere sehen MrFlammenfurz nicht als Admin, Admin versteckt über die Datenbank", "Manuelles Aktualisieren als Pflicht entfernt: die App hält sich selbst frisch"], "added": ["Chat wie WhatsApp: Chats und Gruppenchats in einer Liste, geöffneter Chat oben mit Bild und Name vom User, Video- und Anruf-Symbol, dunkles Muster, Datum in der Mitte, unten runde Nachrichten-Leiste und grüner Mikro-Knopf, nur Sprachnachricht", "Auto-Live-Status: App prüft selbst alle paar Sekunden Live-Stand, Nachrichten, Spielstand und neue Version, Veränderungen erscheinen quasi live ohne manuell zu aktualisieren, kleiner Live-Status oben mit Online/Offline und Live-Zahl", "Neue Version startet sanft von selbst neu, aber nie mitten in Eingabe, Live oder Spiel, dann Hinweis und Neustart im sicheren Moment", "Neues besseres Logo: Chat-Sprechblase mit Herz, Live-Puls und F-Flügel, App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Dating wie WhatsApp: Match-Liste, Match-Chat oben Bild und Name, Sprachnachricht, Anruf und Videoanruf, dazu Chat, Live bis 20 und Gaming mit genau 8 Spielen", "Mensch lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen dauerhaft, Scherben, Arschtritt, Blitz und 10 Sekunden pro Zug", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, Fehler unter Support / Bug melden", "Wallet alles benutzen bis 0, Premium nur Extras und Basis gratis, Admin versteckt über Datenbank", "App-Download ehrlich: Android APK von der Webseite, iOS Safari zum Home-Bildschirm, noch keine eigene Domain, Bestätigungs-Mail kann im Spam landen"], "fixed": ["Live-Liste, Chatliste mit Chats und Gruppenchats, Dating, Spiele, Profil-Zahlen und Home aktualisieren sich automatisch ohne Flackern, Scroll-Sprung oder Aufnahme-Abbruch", "Auto-Live-Polling doppelt sich nicht mehr, alte Antworten überschreiben keine neueren, Live-Status malt sich nur bei echter Änderung neu", "Firewall lässt Auto-Live-Polling fair durch, Haupt-Admin wird nie ausgesperrt, keine rohe IP gespeichert", "Moderation, Support-Melder nie bestraft, CSAM sofort permanent, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Sauberer Code, Zielwert 10.000 ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
+{"date": "01.01.2027", "version": "2027.01.01-109", "title": "Aufgaben 6701–6800, Auto-Live-Status zuerst: App lädt Veränderungen quasi live selbst, neues Logo, Dating, Chat, Live und Spiele", "removed": ["Altes Logo entfernt", "Manuelles Aktualisieren entfernt: kein Aktualisieren-Knopf mehr nötig, die App hält sich selbst frisch", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt", "Kein neues Spiel, weiter genau 8 Spiele", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht", "Freunde-einladen-Kasten als Zwang entfernt, mit X wegmachbar und bleibt weg", "Kein Admin-Badge, andere sehen MrFlammenfurz nicht als Admin"], "added": ["Auto-Live-Status zuerst: App prüft selbst alle paar Sekunden Live-Stand, Nachrichten, Spielstand und neue Version, Veränderungen erscheinen quasi live ohne manuell zu aktualisieren, kleiner Live-Status oben mit Online/Offline und Live-Zahl", "Neue Version startet sanft von selbst neu, aber nie mitten in Eingabe, Live oder Spiel, dann Hinweis und Neustart im sicheren Moment", "Neues besseres Logo: Herz-Kometen-F mit Live-Puls-Ring, App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Dating wie WhatsApp: Match-Liste, Match-Chat oben Bild und Name, Sprachnachricht, Anruf und Videoanruf, Chat, Live bis 20 und Gaming mit genau 8 Spielen", "Mensch lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen dauerhaft, Scherben, Arschtritt, Blitz und 10 Sekunden pro Zug", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, Fehler unter Support / Bug melden", "Wallet alles benutzen bis 0, Premium nur Extras Basis gratis, Admin versteckt über Datenbank", "App-Download ehrlich: Android APK von der Webseite, iOS Safari zum Home-Bildschirm, noch keine eigene Domain, Bestätigungs-Mail kann im Spam landen"], "fixed": ["Live-Liste, Chat, Dating, Spiele, Profil-Zahlen und Home aktualisieren sich automatisch ohne Flackern, Scroll-Sprung oder Aufnahme-Abbruch", "Firewall lässt Auto-Live-Polling fair durch, Haupt-Admin wird nie ausgesperrt, keine rohe IP gespeichert", "Moderation, Support-Melder nie bestraft, CSAM sofort permanent, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Sauberer Code, Zielwert 10.000 ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
  {"date": "01.01.2027", "version": "2027.01.01-108", "title": "Aufgaben 6601–6700, Beta, alles 100-mal sehr pingelig geprüft, neues Logo, Dating, Chat, Live und Spiele im Mittelpunkt", "removed": ["Altes Logo entfernt", "Alter Video-Reiter komplett entfernt: Navigation jetzt mit Dating, Chat, Live und Spiele im Mittelpunkt", "Doppelte Menü-Einträge entfernt: Hauptbereiche stehen nur noch in der Navigation und als Home-Karten, das Menü zeigt nur noch den Rest", "Alte Zusatz-Hinweise in Start und Menü entfernt, Wallet-Hinweise bereinigt", "Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei"], "added": ["Neues besseres Logo: Herz-Kometen-F mit dickem F, Herz, Cyan-Orbit und Funken, einfacher und klarer, auch klein gut lesbar – App-Bild auf dem Startbildschirm ändert sich mit, auch als PNG für iPhone/iOS und Android", "Home zeigt jetzt Karten für Dating, Chat, Live und Spiele direkt oben – ein Tipp und du bist da", "Navigation neu: Home, Dating, Live, Chat, Spiele und Profil – Dating erscheint erst, wenn du dein eigenes Dating-Profil erstellt hast", "App-Download ehrlich: Android-App als APK nur für Android direkt von der Webseite herunterladen, Installation evtl. erst erlauben, iOS noch keine App im App Store – in Safari öffnen, Teilen, Zum Home-Bildschirm", "Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungs- und Passwort-Mail kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen", "Premium nur Extras, Basis gratis", "Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel", "Beta bereit: ehrlich Beta – Echtgeld bleibt aus, kein Fake"], "fixed": ["Start, Login und Registrierung geprüft: nur für registrierte Personen, zwei Start-Knöpfe Registrierung und Anmeldung, je nur eigenes Formular, nur Ich bin kein Roboter, kein Captcha, 18 bis 120 Jahre, Bestätigungslink führt direkt in die App", "Ladebalken nur wenn eingeloggt, danach Willkommen, Zurück genau einen Schritt, erst am Anfang beendet Zurück", "Alle 8 Spiele fehlerfrei, Live und Spiele Text oder Sprachnachricht zur Wahl, sonst nur Sprachnachricht, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer", "Sauberer Code, Zielwert 10.000: ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
  {"date": "01.01.2027", "version": "2027.01.01-107", "title": "Aufgaben 6501–6600, Beta, alles 100-mal sehr pingelig geprüft, neues Logo, Mensch lustiger und flüssiger, Würfel bei den Figuren", "removed": ["Altes Logo entfernt", "Kein neues Spiel, weiter genau 8 Spiele, erst laufen alle fehlerfrei", "Gemeinsamer Würfel entfernt: jeder Spieler hat genau einen eigenen Würfel direkt bei seinen Figuren", "Zeitgleiche Animationen entfernt: Würfel, Hopfen, Arschtritt, Flug, Scherben, Blitz, Jubel und Spruch laufen nie zeitgleich, immer strikt nacheinander", "Kleine schwer berührbare Spielfelder entfernt: Felder sind groß und gut berührbar", "Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl", "Alles benutzen bis 0", "Freunde-einladen-Kasten als Zwang entfernt: mit X wegmachbar und bleibt weg", "Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin", "APK-Knopf auf iPhone und iPad entfernt: dort nur der Safari-Weg zum Home-Bildschirm"], "added": ["Neues besseres Logo: eigenes Kometen-Kronen-F mit dickem F, Flammenkrone, Kometen-Flügel, Cyan-Balken, Orbit-Bogen, Play-Kern und Nova-Stern, einfacher und bewusst klarer, auch klein gut lesbar, App-Bild auf dem Startbildschirm ändert sich mit, auch als PNG für iPhone/iOS und Android", "Mensch ärgere dich nicht lustiger und flüssiger: Sprüche und Jubel, jeder Spieler genau ein Würfel direkt bei seinen Figuren, Felder groß berührbar, Animationen nie zeitgleich", "Figuren im Ziel tanzen die ganze Zeit dauerhaft", "Beim Rauswerfen zerbricht der ganze Bildschirm mit fallenden Scherben, dazu Arschtritt-Wurf und Blitz, alles nacheinander, nie zeitgleich", "10 Sekunden Zeit für den Zug, danach geht es automatisch weiter, Werfen ist Pflicht, wer kann und nicht wirft, den trifft der Blitz und seine eigene Figur fliegt ins Haus", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, echte Fehler im Menü unter Support / Bug melden melden, echte Bug-Reports gehen an den Support", "Freunde einladen wegmachbar: Kasten mit X schließen, bleibt über Neuladen weg, nur ausdrücklicher Knopf öffnet wieder", "Tauschen und ausgeben, nie negativ, kein Auto-Auffüllen", "App-Download ehrlich: Android-App als APK nur für Android direkt von der Webseite herunterladen, Installation evtl. erst erlauben, iOS noch keine App im App Store, in Safari öffnen, Teilen, Zum Home-Bildschirm", "Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungs- und Passwort-Mail kann derzeit im Spam landen, bitte auch den Spam-/Junk-Ordner prüfen", "Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus stärkere Schutz-Header, senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz", "Premium nur Extras, Basis gratis", "Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel", "Beta bereit: ehrlich Beta, Echtgeld bleibt aus, kein Fake"], "fixed": ["Start, Login und Registrierung geprüft: nur für registrierte Personen, zwei Start-Knöpfe Registrierung und Anmeldung, je nur eigenes Formular, nur Ich bin kein Roboter, kein Captcha, 18 bis 120 Jahre, Bestätigungslink führt direkt in die App", "Start flüssig und nie leer: beim Prüfen ist das Logo sichtbar statt eines leeren Verlaufs, Ladebalken nur wenn eingeloggt, danach Willkommen", "Home und Navigation Home, Live, Chat, Profil bleibt gleich, Logo oben führt zu Home, Zurück genau einen Schritt, erst am Anfang beendet Zurück", "News oben im Menü und auf Home zeigt die neueste Version zuerst, mit Suche und Neu-Punkt bis zum Ansehen", "Download geprüft: Android-APK nur auf Android sichtbar, iOS Safari zum Home-Bildschirm, keine eigene Domain, Bestätigungs- und Passwort-Mail kann im Spam landen", "Mensch lustiger und flüssiger: eigener Würfel je Spieler bei den Figuren, Felder groß berührbar, Animationen nie zeitgleich, Würfel, Hopfen, Arschtritt, Flug, ganzer Bildschirm zerbricht mit fallenden Scherben, Jubel, Konfetti, Spruch, Blitz trifft wer kann und nicht wirft, 10 Sekunden pro Zug sonst zieht das System automatisch, Figuren im Ziel tanzen dauerhaft", "Live, Chat, Freunde, Profil, Firewall, 50 Test-Bots mit Support-Meldungen und Moderation geprüft und repariert", "Alle 8 Spiele fehlerfrei, Live und Spiele Text oder Sprachnachricht zur Wahl, sonst nur Sprachnachricht, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer, Firewall sperrt ihn nicht aus", "Sauberer Code, Zielwert 10.000: ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
  {"date": "01.01.2027", "version": "2027.01.01-106", "title": "Aufgaben 6401–6500, Beta, alles 100-mal sehr pingelig geprüft, neues Logo, Mensch lustiger und flüssiger, Würfel bei den Figuren", "removed": ["Altes Logo entfernt", "APK-Knopf auf iPhone und iPad am Start und auf Home entfernt: die Android-App wurde dort noch angezeigt, obwohl sie auf iOS nicht läuft, auf iOS steht nur noch der Safari-Weg zum Home-Bildschirm", "Kein neues Spiel, weiter genau 8 Spiele, erst laufen alle fehlerfrei", "Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl", "Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin"], "added": ["Neues besseres Logo: eigenes Aurora-Prisma-F mit dickem F, Flammenkrone, Prisma-Facetten, Orbit-Bogen, Play-Kern und Nova-Stern, bewusst klarer und auch klein gut lesbar, App-Bild auf dem Startbildschirm ändert sich mit, auch als PNG für iPhone/iOS und Android", "App-Download ehrlich: Android-App als APK nur für Android direkt von der Webseite herunterladen, Installation evtl. erst erlauben, iOS noch keine App im App Store, in Safari öffnen, Teilen, Zum Home-Bildschirm", "Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungs- und Passwort-Mail kann derzeit im Spam landen, bitte auch den Spam-/Junk-Ordner prüfen", "Beta bereit: ehrlich Beta, Echtgeld bleibt aus, kein Fake", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, echte Fehler im Menü unter Support / Bug melden melden", "Premium nur Extras, Basis gratis", "Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel"], "fixed": ["Start, Login und Registrierung geprüft: nur für registrierte Personen, zwei Start-Knöpfe Registrierung und Anmeldung, je nur eigenes Formular, nur Ich bin kein Roboter, kein Captcha, 18 bis 120 Jahre, Bestätigungslink führt direkt in die App", "Roboter-Haken ist jetzt eine große Tippfläche, Geburtstags-Grenzen 18 bis 120 werden auch nach Mitternacht ohne Neuladen frisch gerechnet", "Start flüssig und nie leer: beim Prüfen ist das Logo sichtbar statt eines leeren Verlaufs, Ladebalken nur wenn eingeloggt, danach Willkommen", "Home und Navigation Home, Live, Chat, Profil bleibt gleich, Logo oben führt zu Home, Zurück genau einen Schritt, erst am Anfang beendet Zurück", "News oben im Menü und auf Home zeigt die neueste Version zuerst, mit Suche und Neu-Punkt bis zum Ansehen", "Download geprüft: Android-APK nur auf Android sichtbar, iOS Safari zum Home-Bildschirm, keine eigene Domain, Mail kann im Spam landen", "Mensch lustiger und flüssiger: Sprüche und Jubel, jeder Spieler genau ein Würfel direkt bei seinen Figuren, Felder groß berührbar, Animationen nie zeitgleich, Würfel, Hopfen, Arschtritt, Flug, ganzer Bildschirm zerbricht mit fallenden Scherben, Jubel, Konfetti, Spruch, Blitz trifft wer kann und nicht wirft, 10 Sekunden pro Zug sonst zieht das System automatisch, Figuren im Ziel tanzen dauerhaft", "Live, Chat, Freunde, Profil, Firewall, 50 Test-Bots mit Support-Meldungen und Moderation geprüft und repariert"]},
@@ -2671,7 +2704,7 @@ function onboardingSteps(){
   ?latest.added.slice(0,3):[];
  return [
  {title:'👋 Willkommen bei Flivanto!',
-  body:'<img class="ob-logo" src="/logo.svg?v=110" alt="Flivanto" width="680" height="200">'
+  body:'<img class="ob-logo" src="/logo.svg?v=111" alt="Flivanto" width="680" height="200">'
    +'<p>Schön, dass du da bist'+handle+'!</p>'+
    '<p>Im Mittelpunkt stehen Dating, Chat, Live und Spiele. '+
    'Wir zeigen dir kurz die ersten Schritte: Profilbild, '+
@@ -2810,10 +2843,11 @@ $('#mLogout').onclick=async e=>{const b=e.currentTarget;if(b.disabled)return;
   // abgemeldet hat – nicht behaupten "du bist noch angemeldet".
   sheet('🚪 Abmelden','<p>Abmelden konnte nicht bestätigt werden: '+esc(err.message)+
    '</p><p>Bitte versuch es noch einmal oder lade die App neu, um deinen Stand zu sehen.</p>')}};
-/* ===== 113/114 KI1 (6701-6710, 6801-6810): Auto-Live-Status =====
+/* ===== 113/114/115 KI1 (6701-6710, 6801-6810, 6901-6910):
+   Auto-Live-Status =====
    Ziel: Veraenderungen quasi live, ohne manuelles Aktualisieren.
-   6701 Periodisch (ruhig): Service-Worker-Update + Versionsprobe
-        alle 60 s, Live-Zaehler alle 45 s – nur sichtbar + online,
+   6903 Periodisch (ruhig): Service-Worker-Update + Versionsprobe
+        alle 60 s, Live-Zaehler alle 20 s – nur sichtbar + online,
         mit Backoff bei Fehlern, sofort bei Rueckkehr/Online.
    6702 Neue Version: sanft selbst neu laden, sobald es sicher ist.
    6703 Nie mitten in Eingabe/Live/Spiel zerstoeren: dann Hinweis
@@ -2839,7 +2873,7 @@ let flvApprovedAt=0,flvUpdateBusy=false,flvLiveBusy=false,
  flvPillSig='',flvBannerSig='',flvReloadTimer=0,
  /* 114 (6802): kleiner Zufalls-Versatz pro Sitzung, damit nicht
     alle Geraete im selben Sekundentakt pollen (Firewall-fair). */
- flvJitter=Math.floor(Math.random()*8000);
+ flvJitter=Math.floor(Math.random()*4000),flvLiveRetryAt=0;
 function flvApproveUpdateReload(){
  flvUpdateApproved=true;flvApprovedAt=Date.now()}
 function flvApprovalFresh(){
@@ -2847,14 +2881,13 @@ function flvApprovalFresh(){
 function flvOnline(){return navigator.onLine!==false}
 function flvPaintPill(){
  const pill=$('#livePill');if(!pill)return;
- pill.classList.remove('isLive','isOff','isUpdate');
- let txt,label;
- if(flvPendingUpdate){pill.classList.add('isUpdate');
+ let txt,label,cls='';
+ if(flvPendingUpdate){cls='isUpdate';
   txt='🔄 Update';label='Neue Version bereit – tippen zum neu laden'}
- else if(!flvOnline()){pill.classList.add('isOff');
+ else if(!flvOnline()){cls='isOff';
   txt='⚪ Offline';label='Offline – keine Verbindung'}
  else if(typeof flvLiveCount==='number'&&flvLiveCount>0){
-  pill.classList.add('isLive');
+  cls='isLive';
   txt='🔴 '+(flvLiveCount>=30?'mind. ':'')+flvLiveCount+' live';
   label=flvLiveCount+' Live'+(flvLiveCount===1?'':'s')
    +' gerade – tippen zum Ansehen'}
@@ -2866,8 +2899,14 @@ function flvPaintPill(){
  /* 114 (6803): Nur bei echter Aenderung neu malen – sonst
     flackert die Pill bei jedem Poll und Screenreader lesen
     denselben Status immer wieder vor (aria-live). */
- const sig=txt+'|'+label+'|'+bn;
+ const sig=cls+'|'+txt+'|'+label+'|'+bn;
+ /* 115: Echter Fehler repariert – vorher wurden die Klassen
+    VOR diesem Sig-Check entfernt und bei gleicher Signatur
+    nie wieder gesetzt: die Pill verlor Farbe/Glow beim
+    zweiten Malen desselben Status (z. B. online-Event). */
  if(sig===flvPillSig)return;flvPillSig=sig;
+ pill.classList.remove('isLive','isOff','isUpdate');
+ if(cls)pill.classList.add(cls);
  pill.textContent=txt;pill.setAttribute('aria-label',label);
  pill.title=label;
  if(badge){badge.hidden=bn<=0;
@@ -3016,6 +3055,7 @@ async function flvCheckUpdate(){
    Zaehler wird offline nicht als frisch behauptet (Pill/Badge). */
 async function flvCheckLive(){
  if(document.hidden||!flvOnline()||!currentUser||flvLiveBusy)return;
+ if(Date.now()<flvLiveRetryAt)return; /* 115: 429-Wartezeit */
  flvLiveBusy=true;
  flvLastLiveCheck=Date.now();
  try{const d=await api('/api/live');
@@ -3031,14 +3071,24 @@ async function flvCheckLive(){
   if(prev!==n)try{$('#frame').contentWindow.postMessage(
    {type:'flivanto:live-count',count:n},location.origin)}catch(e){}
  }catch(e){flvLiveFailStreak=Math.min(flvLiveFailStreak+1,4);
+  /* 115: Server-Wartezeit (429) respektieren; nach 2 Fehlern
+     alten Live-Zaehler nicht weiter als frisch zeigen. */
+  if(e&&e.retryAfter)flvLiveRetryAt=Date.now()+e.retryAfter*1000;
+  if(flvLiveFailStreak>=2&&flvLiveCount!==null){
+   flvLiveCount=null;
+   try{$('#frame').contentWindow.postMessage(
+    {type:'flivanto:live-count',count:null},location.origin)}catch(_){}}
   flvPaintPill()}finally{flvLiveBusy=false}}
 function flvTick(){
  if(document.hidden)return;
+ /* 115: Nach Abmelden/Session-Ende keinen alten Live-Zaehler
+    des vorigen Kontos stehen lassen. */
+ if(!currentUser&&flvLiveCount!==null){flvLiveCount=null;flvPaintPill()}
  const now=Date.now();
  if(flvPendingUpdate)flvMaybeAutoReload();
  if(flvOnline()&&now-flvLastUpdateCheck>=60000+flvJitter)
   flvCheckUpdate();
- const liveEvery=(45000+flvJitter)*Math.pow(2,flvLiveFailStreak);
+ const liveEvery=(20000+flvJitter)*Math.pow(2,flvLiveFailStreak);
  if(flvOnline()&&now-flvLastLiveCheck>=liveEvery)flvCheckLive()}
 $('#livePill').onclick=()=>{
  if(flvPendingUpdate){flvDoReload(true);return}
@@ -3060,8 +3110,8 @@ document.addEventListener('visibilitychange',()=>{
  if(now-flvLastUpdateCheck>=30000)flvCheckUpdate();
  /* 114 (6809): Rueckkehr umgeht den Fehler-Backoff nicht mehr
     (sonst Poll bei jedem kurzen App-Wechsel trotz Serverfehler). */
- const liveEvery=(45000+flvJitter)*Math.pow(2,flvLiveFailStreak);
- if(now-flvLastLiveCheck>=Math.max(30000,
+ const liveEvery=(20000+flvJitter)*Math.pow(2,flvLiveFailStreak);
+ if(now-flvLastLiveCheck>=Math.max(10000,
   flvLiveFailStreak?liveEvery:0))flvCheckLive();
  if(flvPendingUpdate)flvMaybeAutoReload()});
 window.addEventListener('pageshow',e=>{
@@ -3069,7 +3119,7 @@ window.addEventListener('pageshow',e=>{
   flvLastLiveCheck=0;flvTick()}});
 flvPaintPill();
 setTimeout(flvTick,2500);
-setInterval(flvTick,15000);
+setInterval(flvTick,5000); /* 115: quasi live */
 if('serviceWorker' in navigator){
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
   /* 6709: Erste Installation ersetzt nichts – kein Neustart,
