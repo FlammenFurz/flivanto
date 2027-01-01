@@ -1,3 +1,19 @@
+// Snapshot 103 (KI3, Aufgaben 5721-5730): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Repariert: Domino-Emoji (U+1F062) war auf dem Handy
+// ein Tofu-Kaestchen (Glyph fehlt in den Fonts) - im
+// Katalog-Icon, allen Domino-Texten und auf dem Stein-
+// Ruecken. Jetzt 🀄 (echtes Farb-Emoji) bzw. CSS-gezeich-
+// neter Mini-Stein ohne Glyph; Domino-Glyphen aus Server-
+// Nachrichten/Namen (U+1F030-1F093) werden in stripDirty101
+// auf 🀄 abgebildet statt als Tofu zu landen.
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe 5/15/25/35 + Start 0/10/20/30
+// fangfrei, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Geheimnisse nie in Views, Text ODER Voice,
+// move_id-Idempotenz bleibt.
 // Snapshot 102 (KI3, Aufgaben 5621-5630): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Repariert: Listen-Flut vom Server fror das Handy ein -
@@ -1854,7 +1870,7 @@
   }
   function dominoTileBack(cls) {
     return '<span class="domino-back' + (cls ? ' ' + cls : '') +
-      '" aria-hidden="true"><span class="domino-back-mark">🁢</span></span>';
+      '" aria-hidden="true"><span class="domino-back-mark"></span></span>';
   }
   function dominoSide(raw) {
     var s = String(raw == null ? '' : raw).toLowerCase();
@@ -2051,16 +2067,16 @@
     var side = dominoSide(lm.side != null ? lm.side : lm.end);
     if (type === 'draw_tile' || type === 'draw') {
       var n = Number(lm.count != null ? lm.count : lm.drawn);
-      return '🁢 ' + who + ' hat ' +
+      return '🀄 ' + who + ' hat ' +
         (Number.isInteger(n) && n > 1 ? n + ' Steine' : 'einen Stein') +
         ' gezogen.';
     }
     if (type === 'pass') return '⏭️ ' + who + ' passt – kein Stein passt.';
     if (!tile) return '';
     if (String(lm.end || lm.side || '').toLowerCase() === 'start')
-      return '🁢 ' + who + ' hat ' + dominoTileLabel(tile) +
+      return '🀄 ' + who + ' hat ' + dominoTileLabel(tile) +
         ' als ersten Stein gelegt.';
-    return '🁢 ' + who + ' hat ' + dominoTileLabel(tile) +
+    return '🀄 ' + who + ' hat ' + dominoTileLabel(tile) +
       (tile.a === tile.b ? ' (Pasch)' : '') +
       (side === 'left' ? ' links angelegt.'
         : side === 'right' ? ' rechts angelegt.' : ' angelegt.');
@@ -2830,7 +2846,7 @@
     { type: 'mau-mau', title: 'Mau-Mau',
       icon: '🃏', min: 2, max: 4, category: 'cards' },
     { type: 'domino', title: 'Domino',
-      icon: '🁢', min: 2, max: 4, category: 'tiles' },
+      icon: '🀄', min: 2, max: 4, category: 'tiles' },
     { type: 'memory', title: 'Memory',
       icon: '🧠', min: 2, max: 4, category: 'memory' },
     { type: 'quiz', title: 'Quiz',
@@ -2871,7 +2887,7 @@
       list[4].category === 'cards' && list[4].icon === '🃏' &&
       list[5].type === 'domino' && !!list[5].title &&
       !!RULES.domino && list[5].min === 2 && list[5].max === 4 &&
-      list[5].category === 'tiles' && list[5].icon === '🁢' &&
+      list[5].category === 'tiles' && list[5].icon === '🀄' &&
       list[6].type === 'memory' && !!list[6].title &&
       !!RULES.memory && list[6].min === 2 && list[6].max === 4 &&
       list[6].category === 'memory' && list[6].icon === '🧠' &&
@@ -2920,7 +2936,12 @@
     // Kombinationszeichen auf 4 je Buchstabe gedeckelt
     // (sonst ueberlappt der Name das ganze Brett).
     // Emoji-VS16/ZWJ und ZWNJ (Persisch) bleiben.
-    return t.replace(/[\u2028\u2029]/g, ' ')
+    // Snapshot 103: Domino-Glyphen (U+1F030-1F093, z. B.
+    // U+1F062 aus Server-Nachrichten/Icons) fehlen in den
+    // Handy-Fonts = Tofu-Kaestchen. Auf 🀄 abbilden (echtes
+    // Farb-Emoji), auch in Namen/Chat vom Server.
+    return t.replace(/\uD83C[\uDC30-\uDC93]/g, '🀄')
+      .replace(/[\u2028\u2029]/g, ' ')
       .replace(/\uDB40[\uDC00-\uDC7F\uDD00-\uDDEF]|\uD82F[\uDCA0-\uDCAF]/g, '')
       .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFFA0\uFFF0-\uFFFB\uFFFC\uFEFF]/g, '')
       .replace(/([\u0300-\u036F\u0483-\u0489\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]{4})[\u0300-\u036F\u0483-\u0489\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]+/g, '$1')
@@ -4162,7 +4183,7 @@
               : g.type === 'mau-mau'
                 ? '🃏 Karten-Tisch · Hand-Fächer · 2–4 Spieler'
                 : g.type === 'domino'
-                  ? '🁢 Domino-Tisch · Kette · links/rechts anlegen · 2–4 Spieler'
+                  ? '🀄 Domino-Tisch · Kette · links/rechts anlegen · 2–4 Spieler'
                   : g.type === 'memory'
                     ? '🧠 Memory-Tisch · Paare finden · Karten aufdecken · 2–4 Spieler'
                     : g.type === 'quiz'
@@ -7496,7 +7517,7 @@
     var box = $('gameActions'), st = room.state || {};
     var isPlayer = !!(me && !me.spectator);
     if (room.status === 'waiting') {
-      setHtml(box, '<p class="roomhint">🁢 Nach dem Start steht hier der ' +
+      setHtml(box, '<p class="roomhint">🀄 Nach dem Start steht hier der ' +
         'Domino-Tisch: deine Steine unten (nur du siehst sie), Gegner nur ' +
         'als Stein-Rücken mit Anzahl, die Kette auf dem Tisch mit offenen ' +
         'Enden links und rechts, verdeckter Ziehstapel daneben. ' +
@@ -7504,7 +7525,7 @@
       return;
     }
     if (room.status === 'playing' && !room.state) {
-      setHtml(box, '<p class="roomhint">🁢 Spielstand wird vom Server geladen …</p>');
+      setHtml(box, '<p class="roomhint">🀄 Spielstand wird vom Server geladen …</p>');
       return;
     }
     var players = Array.isArray(st.players) && st.players.length
@@ -7642,7 +7663,7 @@
             ? 'Steinanzahl unbekannt'
             : count + (count === 1 ? ' Stein' : ' Steine')) +
           (count === 1 && !finished
-            ? ' <strong class="domino-badge">🁢 Nur noch einer!</strong>' : '') +
+            ? ' <strong class="domino-badge">🀄 Nur noch einer!</strong>' : '') +
           (pi === turnIdx && !finished ? ' · ist dran' : '') + '</span></div>';
       }).join('') + '</div>';
     // Tisch: Ansicht-Umschalter + Kette mit Enden + Ziehstapel.
@@ -7685,7 +7706,7 @@
         (centerEnabled ? '' : ' disabled') +
         ' aria-label="Ersten Stein in die Tischmitte legen' +
         (selected ? ' – antippen' : ' – erst einen Stein wählen') + '">' +
-        '<span class="domino-end-label">🁢 Ersten Stein hier legen</span></button>';
+        '<span class="domino-end-label">🀄 Ersten Stein hier legen</span></button>';
     } else {
       html += endZone('left');
       html += chain.map(function (t) {
@@ -7724,14 +7745,14 @@
     // Eigene Hand aufrecht (nur eigene Steine, nie fremde).
     if (isPlayer && myIdx >= 0) {
       if (myCount === 1 && !finished)
-        html += '<p class="domino-shout">🁢 Nur noch ein Stein!</p>';
+        html += '<p class="domino-shout">🀄 Nur noch ein Stein!</p>';
       html += '<div class="domino-hand-head"><strong>Deine Steine</strong>' +
         (hand ? ' (' + hand.length + ')' : '') +
         (myTurn && legalCount && !selected
           ? ' – <span class="domino-legal-hint">leuchtende Steine passen: antippen, dann links/rechts anlegen</span>'
           : '') + '</div>';
       if (!hand)
-        html += '<p class="roomhint">🁢 Deine Steine werden vom Server geladen …</p>';
+        html += '<p class="roomhint">🀄 Deine Steine werden vom Server geladen …</p>';
       else if (!hand.length)
         html += '<p class="roomhint">Keine Steine mehr auf der Hand.</p>';
       else
@@ -7768,7 +7789,7 @@
         html += '<div class="roombtns domino-actions">' +
           (chainEmpty
             ? '<button type="button" class="playbtn" data-domino-place="left" ' +
-              'data-focus-key="domino-place-center"' + (roomBusy ? ' disabled' : '') + '>🁢 Stein ' +
+              'data-focus-key="domino-place-center"' + (roomBusy ? ' disabled' : '') + '>🀄 Stein ' +
               dominoTileLabel(dominoLocal.tile) + ' legen</button>'
             : (selected.left
                 ? '<button type="button" class="playbtn" data-domino-place="left" ' +
@@ -7784,7 +7805,7 @@
         html += '<div class="roombtns domino-actions">' +
           '<button type="button" class="playbtn" data-domino-draw-btn="1" ' +
           'data-focus-key="domino-draw-btn"' + (canDraw ? '' : ' disabled') +
-          '>🁢 Stein ziehen</button>' +
+          '>🀄 Stein ziehen</button>' +
           (canPass
             ? '<button type="button" class="detailbtn" data-domino-pass="1" ' +
               'data-focus-key="domino-pass">⏭️ Passen</button>'
@@ -7837,7 +7858,7 @@
       var fit = legalByKey[dominoTileKey(tileId)];
       if (!myTurn || roomBusy || !fit || !fit[side]) return;
       dominoLocal.tile = null;
-      if (hand && hand.length === 2) roomMsg('🁢 Nur noch ein Stein!');
+      if (hand && hand.length === 2) roomMsg('🀄 Nur noch ein Stein!');
       sendGameAction(dominoActionFor(actions, 'place', fit.tile, side));
     }
     function drawTile() {
