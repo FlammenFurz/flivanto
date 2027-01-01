@@ -160,3 +160,24 @@
 /TESTS129.md / 302
 /deploy-snapshot128/* / 302
 /deploy-snapshot129/* / 302
+# Snapshot 130 Verteidigung (KI9): Arbeitsordner nie deployen
+/AUDIT130-KI9.md / 302
+/snapshot130-ki9/* / 302
+/deploy-snapshot130/* / 302
+
+# Snapshot 130 Verteidigung:
+/AUDIT130-KI10.md  /  302
+/AUDIT130.md  /  302
+/TESTS130.md  /  302
+/snapshot130-ki10/*  /  302
+/deploy-snapshot130/*  /  302
+
+# Snapshot 132 Verteidigung (KI6, Arbeitsordner nie deployen):
+/AUDIT131.md / 302
+/AUDIT132-KI6.md / 302
+/TESTS131.md / 302
+/TESTS132.md / 302
+/snapshot131-ki*/* / 302
+/snapshot132-ki*/* / 302
+/deploy-snapshot131/* / 302
+/deploy-snapshot132/* / 302

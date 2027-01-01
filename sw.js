@@ -1,6 +1,15 @@
+// Snapshot 132 (KI6 8651-8660): Update nur bei App-Neustart
+// automatisch ohne Bestaetigung (kein skipWaiting/claim,
+// keine Activate-Message an offene Tabs = kein Hinweis/
+// Pause/Reload waehrend Nutzung), APK selten 1x Monat/
+// wichtig (5.7/50 unveraendert, s. app-version.json),
+// Download Android/iOS ehrlich keine Domain/Mail Spam
+// (index.html), nur Ich bin kein Roboter (kein Captcha/
+// Turnstile hier/in _headers-CSP). /api/ nie Cache=live.
+// Snapshot 130 (KI10 8491-8500): Version 2027.01.01-128, neues Logo/Icon (?v=128) in App/Web, APK bleibt Huelle ohne Update-Zwang/Dialog (Home-Icon aendert sich erst mal nicht), Web-Inhalt beim App-Neustart automatisch neu, waehrend Nutzung kein Update-Hinweis/Pausieren/Stoeren.
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
 // Snapshot 126 (KI6 8051-8060): Version 2027.01.01-125,
-// neues Logo/Icon (?v=125), Auto-Live Update-Check,
+// neues Logo/Icon (?v=128), Auto-Live Update-Check,
 // sanfter Neustart nie Eingabe/Live/Spiel/Anruf/Aufnahme/
 // offline (Shell), YouTube/Filter/Feed/Create/Beitraege/
 // Videochat/Social bleiben geloescht: keine CORE-/Cache-
@@ -14,7 +23,7 @@
 // create/feed komplett geloescht: keine CORE-/Cache-
 // Eintraege dafuer, alte Caches loescht Activate.
 // /api/ nie gecacht, kein Reload-Loop (SW laedt nie selbst
-// neu, nur skipWaiting/activate-Message an Shell).
+// neu; 132: keine Activate-Message an offene Tabs).
 // Snapshot 123 (KI6 7751-7760): Version 2027.01.01-119,
 // Logo/Icon (?v=120), Auto-Live quasi live, sanfter Neustart
 // nie Eingabe/Live/Spiel/Anruf/Aufnahme (API/Version/Worker
@@ -23,9 +32,9 @@
 // neues Logo/Icon (?v=118, F/Chat/Herz/Live-Puls/Mikro/Wuerfel),
 // Auto-Live quasi live, sanfter Neustart nie Eingabe/Live/
 // Spiel/Anruf/Aufnahme (API/Version/Worker immer frisch).
-const VERSION='2027.01.01-125';
+const VERSION='2027.01.01-128';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=125','/icon.svg?v=125','/icon-maskable.svg?v=125','/icon-192.png?v=125','/icon-512.png?v=125','/icon-maskable-512.png?v=125','/icon-180.png?v=125'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=128','/icon.svg?v=128','/icon-maskable.svg?v=128','/icon-192.png?v=128','/icon-512.png?v=128','/icon-maskable-512.png?v=128','/icon-180.png?v=128'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -43,7 +52,7 @@ self.addEventListener('install',e=>{
           &&/text\/html/i.test(ct))){await c.put(u,r);
           if(u==='/'||u==='/index.html')shell=true}
       }).catch(()=>{})));
-    if(shell)await self.skipWaiting();
+    /*131 update nur Neustart: kein skipWaiting*/
   }));
 });
 self.addEventListener('activate',e=>{
@@ -57,23 +66,20 @@ self.addEventListener('activate',e=>{
       await Promise.all(ks.filter(k=>k!==CACHE)
         .map(k=>caches.delete(k)));
     }
-    await self.clients.claim();
-    /* 113 (6701): Alle offenen Tabs ehrlich informieren, dass eine
-       neue Version aktiv ist – die Shell zeigt dann Hinweis bzw.
-       laedt im sicheren Moment neu, statt still alt zu bleiben. */
-    const cs=await self.clients.matchAll(
-      {type:'window',includeUncontrolled:true});
-    cs.forEach(c=>{try{c.postMessage(
-      {type:'flivanto:sw-activated',version:VERSION})}catch(e){}});
+    /*131 kein claim*/
+    /* 132: bewusst KEIN postMessage an offene Tabs - eine
+       noch laufende alte Shell darf keinen Update-Hinweis
+       zeigen; neue Version gilt erst ab App-Neustart. */
   })());
 });
-/* Snapshot 81 (3507): Wartete die Installation ohne Shell (kein
-   skipWaiting oben), stoesst die Shell die Aktivierung beim
-   Start/Update-Check an – sonst bliebe die neue Version fuer
-   immer wartend. Activate behaelt alte Caches ohne neue Shell,
-   Offline bleibt dann ehrlich die alte Version. */
+/* 132: 'flivanto:skip-waiting' bleibt bewusster No-op (alte
+   Shells duerfen ihn senden, er aktiviert nie waehrend der
+   Nutzung). Aktivierung erst, wenn alle Clients zu sind
+   (= App-Neustart), dann automatisch ohne Bestaetigung.
+   Activate behaelt alte Caches ohne neue Shell, Offline
+   bleibt dann ehrlich die alte Version. */
 self.addEventListener('message',e=>{
-  if(e.data==='flivanto:skip-waiting')self.skipWaiting();
+  if(e.data==='flivanto:skip-waiting')/*131 update nur Neustart: kein skipWaiting*/;
   /* 113 (6701): Shell darf die aktive Version abfragen. */
   if(e.data&&e.data.type==='flivanto:get-version'
      &&e.ports&&e.ports[0])

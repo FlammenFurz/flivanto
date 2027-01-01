@@ -193,3 +193,27 @@
 /TESTS128.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
+
+/AUDIT130-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS130.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Snapshot 132 (KI6 8651-8660): Audit/Test-Dateien nie
+# cachen/indexieren (/*.md deckt sie schon, explizit fuer
+# 131/132). Kein Captcha/Turnstile in CSP (connect/frame
+# nur 'self'), nur Ich bin kein Roboter in der App.
+/AUDIT131.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT132-KI6.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS131.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS132.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
