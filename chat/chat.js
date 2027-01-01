@@ -1,4 +1,20 @@
-/* Snapshot 99 / KI5 (5341–5350) – Voice-only 100x:
+/* Snapshot 100 / KI5 (5441–5450) – Voice-only 100x:
+   5441 Raumliste: Retry auch 500/408, Online-Auto-Retry,
+   Mehr auch bei leerer gemappter Seite, Append-Pending.
+   5442 Mitglieder-Fehler: keine stale Rolle/joined, Voice-
+   Liste auch fuer can_send_voice (Admin Allgemein).
+   5443 Koordinaten nie: fremde Ziffern (arabisch/Devanagari/
+   hochgestellt/eingekreist/mathematisch), _/\-Paar, MGRS,
+   lat.-Label, Report-/Bann-/Such-Eingaben abgelehnt.
+   5444 Session-Seq: alte Antwort heilt/schliesst Gate nicht
+   falsch, Match/Friend ohne Ziel Aufnehmen grau.
+   5445 Freunde-Threads-Fehler sichtbar, Dating-Karten nur
+   gleicher Modus/Radius, Swipe diagonal keine Entscheidung.
+   5446 Voice-Meldung kaputte ID ehrlich, Admin-Raum aus
+   Meldung sofort sendefaehig. 5447 Standort nur Dating/
+   Swipe/grob unveraendert. 5448 Voice-only unveraendert.
+   5449 Grau nur gesperrt. 5450 Tests.
+   Vorher Snapshot 99 / KI5 (5341–5350) – Voice-only 100x:
    5341 Raumliste: kaputter Erfolg (rooms kein Array) ist Fehler
    statt Alle (0), alte Liste nur bei gleicher Suche, veraltete
    Suche-Antwort rendert nicht, Timeout kein Retry-Sturm.
@@ -498,6 +514,9 @@
     roomsLoadedOnce: false, /* 98/5244: Fehler loescht echte Liste nie */
     roomsQueryLoaded: null, /* 99/5341: Suche, zu der state.rooms gehoert */
     sessionLost: false, /* 99/5344: 401 schliesst jedes Voice-Gate */
+    apiSeq: 0, sessionSeq: 0, /* 100/5444: Session-Stand nur juengste Anfrage */
+    roomsPendingAppend: false, /* 100/5441: Mehr-Klick waehrend Laden */
+    datingCardsKey: null, /* 100/5445: Modus+Radius der Karten */
     pollBackoffUntil: 0, pollFailures: 0, /* 98/5245: 429/503-Backoff */
     matchReadSentId: 0, voiceReadSentId: 0,
     voiceRecorder: null, voiceStream: null, voiceChunks: [],
@@ -744,13 +763,36 @@
      Koordinate vor jedem Muster, und die Anzeige-Bereinigung
      dahinter macht sie wieder lesbar. */
   function normalizeCoordText(text) {
-    return str(text)
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad]/g, '')
-      .replace(/[\uff10-\uff19]/g, function (c) {
-        return String(c.charCodeAt(0) - 0xff10);
-      })
-      .replace(/\uff0e/g, '.').replace(/\uff0c/g, ',')
+    /* 100/5443: Fremde Ziffernschriften erst auf 0-9 bringen,
+       sonst versteckt z. B. arabische/hochgestellte Schreibweise
+       die Koordinate vor jedem Muster und bleibt lesbar stehen.
+       NFKC faltet Fullwidth/hochgestellt/eingekreist/mathematisch;
+       arabisch-indisch/Devanagari u. a. von Hand. Akzente bleiben
+       (kein generelles Strip), nur unsichtbare Zeichen zwischen
+       Ziffern fallen weg. */
+    var t = str(text);
+    try { t = t.normalize('NFKC'); } catch (e) { /* Alt-Browser */ }
+    return t
+      .replace(/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\u09e6-\u09ef\u0a66-\u0a6f\u0ae6-\u0aef\u0b66-\u0b6f\u0be6-\u0bef\u0c66-\u0c6f\u0ce6-\u0cef\u0d66-\u0d6f\u0de6-\u0def\u0e50-\u0e59\u0ed0-\u0ed9\u0f20-\u0f29\u1040-\u1049\u17e0-\u17e9\u1810-\u1819\u1946-\u194f\u19d0-\u19d9\u1a80-\u1a89\u1a90-\u1a99\u1b50-\u1b59\u1bb0-\u1bb9\u1c40-\u1c49\u1c50-\u1c59\ua620-\ua629\ua8d0-\ua8d9\ua900-\ua909\ua9d0-\ua9d9\ua9f0-\ua9f9\uaa50-\uaa59\uabf0-\uabf9\uff10-\uff19]/g,
+        function (c) {
+          var cp = c.charCodeAt(0);
+          var starts = [0x660,0x6f0,0x966,0x9e6,0xa66,0xae6,0xb66,
+            0xbe6,0xc66,0xce6,0xd66,0xde6,0xe50,0xed0,0xf20,0x1040,
+            0x17e0,0x1810,0x1946,0x19d0,0x1a80,0x1a90,0x1b50,0x1bb0,
+            0x1c40,0x1c50,0xa620,0xa8d0,0xa900,0xa9d0,0xa9f0,0xaa50,
+            0xabf0,0xff10];
+          for (var i = 0; i < starts.length; i++) {
+            if (cp >= starts[i] && cp <= starts[i] + 9)
+              return String(cp - starts[i]);
+          }
+          return c;
+        })
+      .replace(/[\u066b\u2024\uff0e]/g, '.')
+      .replace(/[\u066c\uff0c]/g, ',')
       .replace(/\uff1b/g, ';').replace(/\uff1a/g, ':')
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\ufe00-\ufe0f]/g, '')
+      .replace(/[\u{1f3fb}-\u{1f3ff}\u{e0000}-\u{e007f}]/gu, '')
+      .replace(/([0-9])[\u0300-\u036f]+(?=[0-9.,])/g, '$1')
       .replace(/[\u00b7\u2027\u22c5](?=\d)/g, '.')
       .replace(/[\u00ba\u02da]/g, '°')
       .replace(/[\u2212\u2013\u2014](?=\d)/g, '-'); /* 5143 zuerst */
@@ -760,6 +802,9 @@
       /* 99/5343: UTM/MGRS ist ein genauer Ort ohne Dezimalpaar. */
       .replace(/\b\d{1,2}[A-HJ-NP-Z]\s+\d{5,6}\s+\d{6,7}\b/gi, '[Standort entfernt]')
       .replace(/\b\d{1,2}[A-HJ-NP-Z]{3}\d{10,13}\b/gi, '[Standort entfernt]')
+      /* 100/5443: MGRS mit 100-km-Quadrat (33U UU 89912 58200). */
+      .replace(/\b\d{1,2}[A-HJ-NP-Z]\s*[A-HJ-NP-Z]{2}\s*\d{5}\s*\d{5}\b/gi, '[Standort entfernt]')
+      .replace(/\b\d{1,2}[A-HJ-NP-Z]\s+[A-HJ-NP-Z]{2}\s+\d{4,5}\s+\d{4,5}\b/gi, '[Standort entfernt]')
       /* 99/5343: GPS-/Standort-Label mit nur EINEM Wert. */
       .replace(/\b(?:gps|koordinaten|coordinates?|position|standort)\s*[:=]?\s*-?\d{1,3}[.,]\d{3,}\b/gi, '[Standort entfernt]')
       /* 4142: Open Location Code (Plus-Code) ist eine genaue
@@ -773,12 +818,14 @@
          (Größe/Gewicht) bleibt dagegen stehen. */
       .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*|\b(?:q|query|ll|center|destination|origin|coords?|location|place)=\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
       .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
-      .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad|breite|länge|laenge)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
+      .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad|breite|länge|laenge)\.?\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
       /* 5043: Himmelsrichtung als Praefix/Suffix (N52.520008,
          13.404954E) und Pipe-Paar sind genaue Koordinaten. */
       .replace(/\b[NSEW]\s*-?\d{1,3}[.,]\d{3,}\b/gi, '[Standort entfernt]')
       .replace(/\b-?\d{1,3}[.,]\d{3,}\s*[NSEW]\b/gi, '[Standort entfernt]')
-      .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/|]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
+      .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/|_\\]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
+      /* 100/5443: Leerzeichen um den Dezimalpunkt (52 . 520008). */
+      .replace(/-?\d{1,3}\s*[.,]\s*\d{3,}\s*[,;/]\s*-?\d{1,3}\s*[.,]\s*\d{3,}/g, '[Standort entfernt]')
       .replace(/-?\d{1,3}[.,]\d{3,}\s+-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
       /* 5143: Unicode-Minus, Grad-Paar ohne Himmelsrichtung,
          Paar mit und/& und GPS-/Koordinaten-Label (auch 2
@@ -1093,6 +1140,11 @@
   }
   function api(path, opts) {
     opts = opts || {};
+    /* 100/5444: Nur die juengste Anfrage bestimmt den Session-
+       Stand – eine alte Erfolg-Antwort darf ein frisches 401
+       nicht heilen (Aufnehmen falsch aktiv) und ein altes 401
+       darf nach Neu-Anmeldung nicht grau machen. */
+    var apiSeq = ++state.apiSeq;
     /* Haengende Anfrage darf Buttons/Polling nicht ewig sperren. */
     var ctrl = window.AbortController ? new AbortController() : null;
     /* 4943: Timeout erst nach dem Body-Lesen loeschen – Header
@@ -1142,7 +1194,8 @@
           /* 99/5344: 401 = Session weg. Admin-Recht und jedes
              Voice-Gate sofort zu (Aufnehmen grau), statt mit
              stale can_send_voice weiter aktiv zu zeigen. */
-          if (r.status === 401 && !state.sessionLost) {
+          if (r.status === 401 && apiSeq >= state.sessionSeq) {
+            state.sessionSeq = apiSeq;
             state.sessionLost = true;
             state.canModerateGlobal = false;
             state.isAdminGlobal = false;
@@ -1152,9 +1205,12 @@
           throw err;
         }
         if (state.pollFailures > 0) state.pollFailures--;
-        if (state.sessionLost) {
-          state.sessionLost = false; /* Session wieder da */
-          syncVoiceUi();
+        if (apiSeq >= state.sessionSeq) {
+          state.sessionSeq = apiSeq;
+          if (state.sessionLost) {
+            state.sessionLost = false; /* Session wieder da */
+            syncVoiceUi();
+          }
         }
         return data;
       }, function (e) {
@@ -1199,6 +1255,12 @@
     function done() {
       delete state.busy[key];
       if (btn && btn.isConnected) { btn.disabled = false; if (label) btn.textContent = old; }
+      /* 100/5444: Voice-Knoepfe nie pauschal aktiv zuruecklassen
+         (Gate kann waehrend Beitritt/Senden geschlossen sein). */
+      if (btn && [els.roomVoiceRecord, els.voiceRecord,
+            els.friendVoiceRecord, els.roomVoiceSend, els.voiceSend,
+            els.friendVoiceSend].indexOf(btn) !== -1 &&
+          typeof syncVoiceUi === 'function') syncVoiceUi();
     }
     var p;
     try { p = Promise.resolve(fn()); } catch (e) { p = Promise.reject(e); }
@@ -1858,7 +1920,10 @@
     }
 
     function appendLoadMore() {
-      if (!state.roomsHasMore || !state.rooms.length) return;
+      /* 100/5441: Auch leere gemappte Seite (alle Zeilen kaputt/
+         gefiltert) mit has_more braucht Mehr – sonst falsches
+         Leer statt echter naechster Seite. */
+      if (!state.roomsHasMore) return;
       var more = el('button', 'flvc-btn ghost flvc-load-more',
         'Mehr Räume laden');
       more.type = 'button';
@@ -1886,6 +1951,7 @@
       b.addEventListener('click', openCreate);
       empty.appendChild(b);
       els.rooms.appendChild(empty);
+      appendLoadMore(); /* 100/5441 */
       return;
     }
     if (rooms.length === 0) {
@@ -2204,8 +2270,8 @@
       /* 99/5341: Nach 30-s-Timeout nicht noch zweimal 30 s
          haengen – ehrlich melden, Nutzer kann erneut tippen. */
       var retryable = !e.timeout &&
-        (!e.status || e.status === 502 ||
-        e.status === 503 || e.status === 504);
+        (!e.status || e.status === 408 || e.status === 500 ||
+        e.status === 502 || e.status === 503 || e.status === 504);
       if (!retryable || attempt >= 2) throw e;
       var wait = attempt === 0 ? 800 : 2000;
       return new Promise(function (resolve) {
@@ -2216,10 +2282,17 @@
 
   function loadRooms(showBusyBtn, append) {
     if (state.busy['load-rooms']) {
-      if (!append) state.roomsPending = true;
+      if (append) state.roomsPendingAppend = true; /* 100/5441 */
+      else state.roomsPending = true;
       return Promise.resolve();
     }
     var q = normalizeSearchQuery(state.query);
+    /* 100/5443: Koordinaten nie als Suche an den Server senden. */
+    if (q && hasCoordinates(q)) {
+      setStatus(els.listStatus,
+        'Bitte keine genauen Koordinaten suchen – ein Raum- oder Personenname reicht.', true);
+      return Promise.resolve();
+    }
     var roomsReadSeqAtStart = state.roomsReadSeq;
     var offset = append ? state.roomsOffset : 0;
     var url = '/chat-rooms?limit=100&offset=' + offset +
@@ -2268,7 +2341,9 @@
         /* Snapshot 73 (2759): Server-has_more schlaegt die 100er-Raterei
            (genau 100 Raeume sind nicht „mehr verfuegbar“). */
         state.roomsHasMore = (typeof data.has_more === 'boolean'
-          ? data.has_more : raw.length >= 100) && state.roomsNoNewPages < 3;
+          ? data.has_more
+          : data.has_more != null ? isTrue(data.has_more)
+          : raw.length >= 100) && state.roomsNoNewPages < 3;
         state.roomsLoaded = true;
         state.roomsLoadedOnce = true; /* 98/5244 */
         if (!append) state.roomsQueryLoaded = q; /* 99/5341 */
@@ -2361,7 +2436,14 @@
       });
     }).catch(function () { /* Fehler steht schon ehrlich in der Liste */ })
       .then(function () {
-        if (state.roomsPending) { state.roomsPending = false; loadRooms(); }
+        if (state.roomsPending) {
+          state.roomsPending = false;
+          state.roomsPendingAppend = false;
+          loadRooms();
+        } else if (state.roomsPendingAppend) {
+          state.roomsPendingAppend = false;
+          if (state.roomsHasMore) loadRooms(null, true);
+        }
       });
   }
 
@@ -2524,6 +2606,14 @@
   function stopPolling() {
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
   }
+  /* 100/5441: Verbindung zurueck = Raumliste/Threads echt neu
+     laden statt Fehler stehen lassen (kein Sturm: nur bei Fehler). */
+  window.addEventListener('online', function () {
+    if (state.roomsError || !state.roomsLoadedOnce) loadRooms();
+    if (state.friendThreadsError) loadFriendThreads();
+    if (state.room && els.chatView && !els.chatView.hidden)
+      loadMessages(false).catch(function () {});
+  });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible') {
       /* 4742: Mikrofon laeuft nicht im Hintergrund weiter –
@@ -2911,7 +3001,8 @@
        (Backend: Mitglieder + canModerate) – sonst sah der Admin
        in 'Allgemein' keine Sprachnachrichten. */
     var voicePromise = (state.room && state.room.joined === false &&
-        !state.canModerateGlobal && !state.isAdminGlobal)
+        !state.canModerateGlobal && !state.isAdminGlobal &&
+        !isTrue(state.room.can_send_voice)) /* 100/5442 */
       ? Promise.resolve({ voiceSkipped: true })
       : api(base + '/voice').then(function (vd) {
           var list = vd && (Array.isArray(vd.voice_messages)
@@ -2999,10 +3090,15 @@
          der UI, ist aber kein Teilnehmer (Senden bleibt gesperrt). */
       /* Snapshot 79 (3354): is_me nur mit eigener ID – ein
          fremder Eintrag mit is_me macht niemanden zum Inhaber. */
-      var mine = state.members.filter(function(m){
+      /* 100/5442: Nur frische Mitgliederliste beweist Rolle/
+         Mitgliedschaft – bei Listen-Fehler darf der Altstand
+         ein Detail mit my_role:null/joined:false (Admin-Modus
+         AUS, entfernt) nicht mit joined=true ueberschreiben. */
+      var membersFresh = !!(all[1] && Array.isArray(all[1].members));
+      var mine = membersFresh ? state.members.filter(function(m){
         return isTrue(m.is_me) &&
           (state.myId == null || String(m.user_id) === String(state.myId));
-      })[0];
+      })[0] : null;
       if (mine) rememberMe(mine);
       /* 99/5342: Rolle jedes Mal frisch ableiten – entfernt/
          degradiert/gebannt darf keine stale Owner-Rolle lassen. */
@@ -3038,7 +3134,7 @@
       }
       var pollPrevLastId = state.lastId;
       var changed = mergeMessages(Array.isArray(data.messages) ? data.messages : [], initial);
-      if (initial) state.hasMoreOlder = !!data.has_more;
+      if (initial) state.hasMoreOlder = isTrue(data.has_more);
       /* Snapshot 65 (1951): Gate-ID = größte ID des ersten Fensters. */
       if (initial && state.roomReadGate && state.roomReadGate.maxId == null &&
           String(state.roomReadGate.roomId) === String(roomId)) {
@@ -4077,6 +4173,22 @@
        ist die Text-Nachrichten-FK und darf keine Voice-ID sein).
        Gesamtlaenge bleibt <=500, Ergaenzung wird nicht gekuerzt,
        sondern ehrlich abgelehnt, wenn sie nicht mehr passt. */
+    /* 100/5446: Kaputte Voice-ID nie still als Profil-Meldung
+       ohne Voice-Bezug senden. */
+    if (ctx.voiceId != null && validId(ctx.voiceId) == null) {
+      var errBoxV = $('flvc-report-error');
+      errBoxV.textContent = 'Diese Sprachnachricht konnte nicht sicher zugeordnet werden. Bitte Ansicht aktualisieren und erneut melden.';
+      errBoxV.hidden = false;
+      return;
+    }
+    /* 100/5443: Keine genauen Koordinaten in der Ergaenzung. */
+    if (hasCoordinates(note)) {
+      var errBoxC = $('flvc-report-error');
+      errBoxC.textContent = 'Bitte keine genauen Koordinaten in der Ergänzung. Beschreibe kurz, was passiert ist.';
+      errBoxC.hidden = false;
+      $('flvc-report-note').focus();
+      return;
+    }
     var voicePrefix = ctx.voiceId != null && validId(ctx.voiceId) != null
       ? '[Sprachnachricht #' + validId(ctx.voiceId) + '] ' : '';
     if (voicePrefix && codePointLen(voicePrefix + note) > 500) {
@@ -4190,6 +4302,11 @@
       ? reasonInput.value.trim() : '';
     if (codePointLen(reason) > 200) { /* 2360: nicht still kürzen */
       toast('Sperrgrund: maximal 200 Zeichen.');
+      if (reasonInput) reasonInput.focus();
+      return;
+    }
+    if (reason && hasCoordinates(reason)) { /* 100/5443 */
+      toast('Bitte keine genauen Koordinaten im Sperrgrund.');
       if (reasonInput) reasonInput.focus();
       return;
     }
@@ -4598,12 +4715,23 @@
     var inviteBox = $('flvc-invite-list');
     var requestBox = $('flvc-request-list');
     var banBox = $('flvc-ban-list');
-    inviteBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
-    requestBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
-    if (banBox) banBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
+    /* 100/5445: Echte Listen gleichen Raums beim Aktualisieren
+       behalten (Fehler loescht sie nicht), fremder Raum nie. */
+    var keepInvite = inviteBox.dataset.roomId === String(roomId) &&
+      !!inviteBox.querySelector('.flvc-member');
+    var keepRequest = requestBox.dataset.roomId === String(roomId) &&
+      !!requestBox.querySelector('.flvc-member');
+    if (!keepInvite)
+      inviteBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
+    if (!keepRequest)
+      requestBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
+    if (banBox && !(state.bansRoomId === String(roomId) &&
+        state.bansLoaded.length))
+      banBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
     if (canManageAccess()) api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites').then(function (data) {
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
       if (!Array.isArray(data.invites)) throw unexpectedError();
+      inviteBox.dataset.roomId = String(roomId);
       inviteBox.replaceChildren();
       var invites = dedupeByUserId(data.invites);
       /* Snapshot 60: Eingeladene merken, damit die Einlade-Suche
@@ -4653,12 +4781,18 @@
       });
     }).catch(function (e) {
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
+      if (keepInvite) {
+        toast('Einladungen gerade nicht aktualisierbar: ' + e.message +
+          ' Angezeigt wird der letzte bekannte Stand.');
+        return;
+      }
       inviteBox.replaceChildren(el('p', 'flvc-note', e.message),
         smallBtn('Erneut versuchen', 'ghost', function () { loadManageLists(); }));
     });
     if (canManageAccess()) api('/chat-rooms/' + encodeURIComponent(roomId) + '/join-requests').then(function (data) {
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
       if (!Array.isArray(data.join_requests)) throw unexpectedError();
+      requestBox.dataset.roomId = String(roomId);
       requestBox.replaceChildren();
       var requests = dedupeByUserId(data.join_requests);
       var requestsRawCapped = typeof data.truncated === 'boolean'
@@ -4690,6 +4824,11 @@
       });
     }).catch(function (e) {
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
+      if (keepRequest) {
+        toast('Beitrittsanfragen gerade nicht aktualisierbar: ' +
+          e.message + ' Angezeigt wird der letzte bekannte Stand.');
+        return;
+      }
       requestBox.replaceChildren(el('p', 'flvc-note', e.message),
         smallBtn('Erneut versuchen', 'ghost', function () { loadManageLists(); }));
     });
@@ -4704,7 +4843,9 @@
     var banBox = $('flvc-ban-list');
     if (!banBox) return Promise.resolve();
     var offset = append ? state.bansOffset : 0;
-    if (!append) {
+    var keepBans = !append && state.bansRoomId === String(roomId) &&
+      state.bansLoaded.length > 0; /* 100/5446 */
+    if (!append && !keepBans) {
       state.bansLoaded = []; state.bansOffset = 0; state.bansHasMore = false;
       state.bansNoNewPages = 0;
       banBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
@@ -4716,6 +4857,10 @@
             String(state.room.id) !== String(roomId)) return;
         if (!Array.isArray(data.bans)) throw unexpectedError();
         var raw = data.bans;
+        if (!append) { /* erst Erfolg ersetzt den Altstand */
+          state.bansLoaded = []; state.bansNoNewPages = 0;
+          state.bansRoomId = String(roomId);
+        }
         state.bansOffset = offset + raw.length;
         var known = Object.create(null);
         state.bansLoaded.forEach(function (b) { known[String(b.user_id)] = true; });
@@ -4732,7 +4877,11 @@
       }).catch(function (e) {
       if (seq !== state.manageSeq || !state.room ||
           String(state.room.id) !== String(roomId)) return;
-      if (append) { toast(e.message); renderBans(roomId); return; }
+      if (append || keepBans) {
+        toast('Sperrliste gerade nicht aktualisierbar: ' + e.message +
+          (keepBans ? ' Angezeigt wird der letzte bekannte Stand.' : ''));
+        renderBans(roomId); return;
+      }
       banBox.replaceChildren(el('p', 'flvc-note', e.message),
         smallBtn('Erneut versuchen', 'ghost', function () { loadBans(false); }));
     });
@@ -4810,6 +4959,11 @@
     var seq = ++state.inviteSeq;
     if (codePointLen(q) < 2) { /* 2359 */
       box.replaceChildren(el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen – gesucht wird am Anfang von Name oder Benutzername.'));
+      return;
+    }
+    if (hasCoordinates(q)) { /* 100/5443 */
+      box.replaceChildren(el('p', 'flvc-note',
+        'Bitte keine genauen Koordinaten suchen – ein Name reicht.'));
       return;
     }
     inviteSearchTimer = setTimeout(function () {
@@ -4922,7 +5076,10 @@
     var status = state.adminReportStatus;
     var seq = append ? state.adminSeq : ++state.adminSeq;
     var offset = append ? state.adminReportsOffset : 0;
-    if (!append) {
+    var keepReports = !append &&
+      state.adminReportsStatusLoaded === status &&
+      state.adminReports.length > 0; /* 100/5446 */
+    if (!append && !keepReports) {
       state.adminReports = []; state.adminReportsOffset = 0;
       state.adminReportsHasMore = false; state.adminNoNewPages = 0;
       renderAdminReports(true);
@@ -4934,6 +5091,10 @@
           if (seq !== state.adminSeq || status !== state.adminReportStatus) return;
           if (!Array.isArray(data.reports)) throw unexpectedError();
           var raw = data.reports;
+          if (!append) {
+            state.adminReports = []; state.adminNoNewPages = 0;
+            state.adminReportsStatusLoaded = status;
+          }
           state.adminReportsOffset = offset + raw.length;
           var known = Object.create(null);
           state.adminReports.forEach(function (r) { known[String(r.id)] = true; });
@@ -4972,7 +5133,11 @@
           renderAdminReports(false);
         }).catch(function (e) {
       if (seq !== state.adminSeq || status !== state.adminReportStatus) return;
-      if (append) { toast(e.message); renderAdminReports(false); return; }
+      if (append || keepReports) {
+        toast('Meldungen gerade nicht aktualisierbar: ' + e.message +
+          (keepReports ? ' Angezeigt wird der letzte bekannte Stand.' : ''));
+        renderAdminReports(false); return;
+      }
       var box = $('flvc-admin-list');
       box.replaceChildren(adminChips(),
         el('p', 'flvc-note', e.message),
@@ -5075,6 +5240,9 @@
         actions.appendChild(smallBtn('Raum öffnen', 'ghost', function () {
           closeSheets();
           openRoom({ id: r.room.id, name: r.room.name, joined: false,
+                     /* 100/5446: Admin-Modus AN sofort aktiv statt
+                        grau bis zum Detail-Poll. */
+                     can_send_voice: state.isAdminGlobal,
                      is_private: r.room.visibility === 'private' });
         }));
       }
@@ -5884,7 +6052,10 @@
       /* Block gilt überall: blockierte Personen stehen in keiner
          Freunde-/Anfragen-Liste und zählen in keiner Badge. */
       /* 4549: Ungelesen je Freund nur aus echten Threads. */
-      if (all[3] && !all[3].loadError &&
+      if (all[3] && all[3].loadError) { /* 100/5445 */
+        state.friendThreadsError = all[3].loadError;
+        if (state.friendThreads == null) state.friendThreads = [];
+      } else if (all[3] && !all[3].loadError &&
           !Array.isArray(all[3].threads)) {
         /* 99/5345: kaputt != keine Freunde-Chats. */
         state.friendThreadsError = unexpectedError().message;
@@ -6159,6 +6330,11 @@
           els.peopleResults.appendChild(el('p', 'flvc-note',
             'Mindestens 2 Zeichen eingeben – gesucht werden nur echt registrierte Personen.'));
         }
+        return;
+      }
+      if (hasCoordinates(q)) { /* 100/5443 */
+        els.peopleResults.replaceChildren(el('p', 'flvc-note',
+          'Bitte keine genauen Koordinaten suchen – ein Name reicht.'));
         return;
       }
       peopleTimer = setTimeout(function () {
@@ -6636,6 +6812,7 @@
     state.matchNotice = null; state.matchNoticeId = null;
     var seq = ++state.datingSeq;
     var mode = state.datingMode;
+    var cardsKey = mode + ':' + state.nearbyRadius; /* 100/5445 */
     var url = mode === 'nearby'
       ? '/nearby?radius=' + encodeURIComponent(state.nearbyRadius)
       : '/dating/discover';
@@ -6670,6 +6847,7 @@
         ? data.truncated
         : typeof data.has_more === 'boolean' ? data.has_more
         : rawCards.length >= (mode === 'nearby' ? 50 : 20);
+      state.datingCardsKey = cardsKey;
       state.datingCards = rawCards
         .filter(function (card) {
           if (!datingCardVisible(card, mode)) return false;
@@ -6683,7 +6861,8 @@
       /* 99/5345: Echte Karten bei transientem Fehler behalten
          (Gate-Fehler unten loescht weiter ehrlich). */
       if (!(e.code && e.code.indexOf('dating_') === 0) &&
-          state.datingCards.length && datingActive(state.datingProfile)) {
+          state.datingCards.length && datingActive(state.datingProfile) &&
+          state.datingCardsKey === cardsKey) { /* 100/5445 */
         toast('Aktualisieren gerade nicht möglich: ' + e.message +
           ' Angezeigt wird der letzte bekannte Stand.');
         renderDatingCards();
@@ -6833,8 +7012,10 @@
       dragging = false; activePointer = null;
       wrap.classList.remove('swipe-like', 'swipe-no');
       wrap.style.transform = '';
-      if (dx > 90) swipeCard(card, true, false, null);
-      else if (dx < -90) swipeCard(card, false, false, null);
+      /* 100/5445: Diagonales Scrollen ist keine Entscheidung. */
+      var dy = Math.abs(ev.clientY - startY);
+      if (dx > 90 && dy < Math.abs(dx)) swipeCard(card, true, false, null);
+      else if (dx < -90 && dy < Math.abs(dx)) swipeCard(card, false, false, null);
       dx = 0;
     };
     /* 5044: Abbruch (Scroll/System) ist keine Entscheidung. */
@@ -8850,6 +9031,14 @@
       if (seq !== state.friendThreadsSeq) return;
       state.friendThreadsError = e.message;
       if (state.friendThreads == null) state.friendThreads = [];
+      /* 100/5445: Fehler auch sichtbar machen (Altstand bleibt). */
+      if (state.tab === 'inbox' && els.inboxView &&
+          !els.inboxView.hidden) {
+        if (state.inboxLoaded) renderInbox();
+        else if (state.datingProfile !== undefined &&
+            !datingActive(state.datingProfile))
+          renderInboxLocked(state.datingProfile);
+      }
     });
   }
   function renderFriendThreads(body) {
@@ -8861,6 +9050,12 @@
         'Freunde-Chats konnten nicht geladen werden: ' +
         state.friendThreadsError, loadFriendThreads));
       return;
+    }
+    if (state.friendThreadsError && threads.length) {
+      body.appendChild(el('p', 'flvc-note',
+        'Aktualisieren gerade nicht möglich: ' +
+        state.friendThreadsError +
+        ' Angezeigt wird der letzte bekannte Stand.'));
     }
     var q = els.inboxSearch
       ? normalizeSearchQuery(els.inboxSearch.value).toLowerCase() : '';
@@ -9425,12 +9620,10 @@
       var roomBlocked = kind === 'room'
         ? !roomVoiceGateOpen(state.room) /* 4941: Admin frei */
         : kind === 'friend'
-        ? !!(state.voicePending ||
-            (state.friend && !voiceTargetCurrent('friend',
-              state.friend.user.id)))
-        : !!(state.voicePending ||
-            (state.match && !voiceTargetCurrent('match',
-              state.match.match_id)));
+        ? !!(state.voicePending || !state.friend || !state.friend.user ||
+            !voiceTargetCurrent('friend', state.friend.user.id))
+        : !!(state.voicePending || !state.match ||
+            !voiceTargetCurrent('match', state.match.match_id));
       if (ui.record) {
         /* 99/5348: Aufnahme/Pending in einer anderen Leiste
            sperrt diese ehrlich (kein toter aktiver Knopf). */
