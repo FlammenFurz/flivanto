@@ -5,19 +5,18 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#060218">
   <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=129" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=129"><link rel="manifest" href="/manifest.webmanifest?v=129">
-  <link rel="stylesheet" href="./live.css?v=129">
-  <!-- Snapshot 133 (KI3, 8721-8730), Version ?v=129, mensch133: Live fullscreen + Chat-Overlay kleine Symbole, Grid 20, 71 Geschenke nur Live, Gastplatz Host+19, Text/Voice, Spiele nur Host/Gaeste, Zauber-Wuerfel Mitte rollt echt (kein Kreisen), TURN ehrlich fehlt, Kamera/Mikro Hintergrund aus, nur kurze Hinweise -->
+  <link rel="icon" href="/icon.svg?v=130" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=130"><link rel="manifest" href="/manifest.webmanifest?v=130">
+  <link rel="stylesheet" href="./live.css?v=130">
+  <!-- Snapshot 134 (KI6, 8851-8860), Version ?v=130: Liste genau 1 Live je Host, sonst wie 133 mensch133: Live fullscreen + Chat-Overlay kleine Symbole, Grid 20, 71 Geschenke nur Live, Gastplatz Host+19, Text/Voice, Spiele nur Host/Gaeste, Zauber-Wuerfel Mitte rollt echt (kein Kreisen), TURN ehrlich fehlt, Kamera/Mikro Hintergrund aus, nur kurze Hinweise -->
 </head>
+  <link rel="icon" href="/icon.svg?v=130" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=130"><link rel="manifest" href="/manifest.webmanifest?v=130">
+  <link rel="stylesheet" href="./live.css?v=130">
+  </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
     <header class="topbar">
       <a class="brand" href="#" id="brandHome" aria-label="Flivanto Start"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><defs><linearGradient id="flvFlame" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ffb020"/><stop offset=".48" stop-color="#ff2e88"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><path fill="url(#flvFlame)" d="M24 3c2 8-7 11-7 19a7 7 0 0 0 14 0c0-3-1.6-5.2-3.2-7.4C30 17 34 20.6 34 27a10 10 0 1 1-20 0C14 16 22 12 24 3z"/><path fill="#fff" opacity=".92" d="M24 25c1.2 3.4-3 4.6-3 7.6a3.4 3.4 0 0 0 6.8 0C27.8 29.4 25.4 28 24 25z"/></svg></span><span class="brand-word">Fli<span>vanto</span></span></a>
-      <!-- 124 (7811): Kein Alt-Tab-Menue mehr (Live/Spiele/Battle/
-           Geschenke/Videochat doppelt) - Live ist der eine Weg,
-           Spiele/Battle/Aktion ueber ⋯, Geschenke/Herzen/Gaeste/
-           Teilen ueber die Overlay-Leiste, Rangliste ueber 🏆. -->
-      <div class="top-status"><span id="connectionDot" class="dot"></span><span id="connectionText">Bereit</span></div>
+            <div class="top-status"><span id="connectionDot" class="dot"></span><span id="connectionText">Bereit</span></div>
     </header>
 
     <main>
@@ -25,17 +24,16 @@
         <section id="liveExplainer" class="live-explainer" aria-labelledby="liveExplainerHeading">
           <div class="live-explainer-head"><h2 id="liveExplainerHeading">🔴 Live kurz erklärt</h2><button id="liveExplainerHideBtn" class="secondary compact" type="button">Verstanden</button></div>
           <ul class="live-explainer-list">
-            <!-- 133 (Hats): nur kurze Hinweise, keine langen Erklaertexte -->
-            <li>🔴 <strong>Starten:</strong> Kamera antippen, Titel, „Live starten“.</li>
+                        <li>🔴 <strong>Starten:</strong> Kamera antippen, Titel, „Live starten“.</li>
             <li>👁 <strong>Zuschauen:</strong> Live antippen. Kamera/Mikro bleiben aus.</li>
             <li>🙋 <strong>Gast:</strong> anfragen, Host entscheidet. Host + 19 Gäste = 20.</li>
             <li>💬 <strong>Chat:</strong> Text + ➤ oder 🎙️ Sprache (max. 2 Min.).</li>
             <li>🎁 <strong>Geschenke:</strong> <span id="explainerGiftCount">71</span>, nur im Live an den Host. Coins bis 0 nutzbar.</li>
-            <li>🎲 <strong>Mensch:</strong> ein Zauber-Würfel in der Mitte, leuchtet in Spielerfarbe, rollt echt über die Kante. Nur wer dran ist, tippt ihn an. 6 = raus + nochmal, ⏱️ 10 s pro Zug, 🦶 Pflichtwurf sonst ⚡.</li>
-            <li>📡 <strong>Verbindung:</strong> noch kein TURN-Server – Video kann in manchen Netzen scheitern, Chat/Spiele gehen weiter.</li>
+            <li>🎲 <strong>Mensch:</strong> Zauber-Würfel in der Mitte, nur wer dran ist tippt ihn an. 6 = raus + nochmal, ⏱️ 10 s, 🦶 Pflichtwurf sonst ⚡.</li>
+            <li>📡 <strong>Verbindung:</strong> noch kein TURN-Server – Video kann in manchen Netzen scheitern.</li>
             <li>📵 <strong>Hintergrund:</strong> Kamera + Mikro gehen aus.</li>
             <li>🤖 Test-Bots sind als „🤖 Test-Bot“ gekennzeichnet.</li>
-            <li>🛟 Fehler melden: ⋯ → „Support / Fehler melden“. ↩️ Zurück = genau eins zurück.</li>
+            <li>🛟 Fehler: ⋯ → „Support / Fehler melden“.</li>
           </ul>
         </section>
         <button id="liveExplainerShowBtn" class="secondary compact live-explainer-show" type="button" hidden>❓ Live kurz erklärt</button>
@@ -52,9 +50,9 @@
         <button id="startLiveBtn" class="primary lobby-start" type="button" aria-describedby="lobbyMessage">🔴 Live starten</button>
         <button id="rejoinLiveBtn" class="secondary" type="button" hidden>↩️ Zurück ins Live</button>
         <p id="lobbyMessage" class="message" role="status"></p>
-        <span id="mediaInfo" class="badge" hidden>Noch aus</span>
+        <span id="mediaInfo" class="badge" hidden></span>
         <section class="panel rooms-panel" aria-labelledby="roomsHeading">
-          <div class="panel-head"><h2 id="roomsHeading" tabindex="-1">Echte Lives</h2><span id="roomCount" class="badge">0</span><span id="roomsAutoStatus" class="badge rooms-auto" role="status" aria-live="polite" title="Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.">● Auto</span></div>
+          <div class="panel-head"><h2 id="roomsHeading" tabindex="-1">Echte Lives</h2><span id="roomCount" class="badge">0</span><span id="roomsAutoStatus" class="badge rooms-auto" role="status" aria-live="polite" hidden>● Auto</span></div>
           <div id="roomList" class="room-list"><p class="empty">Lives werden geladen …</p></div>
         </section>
       </section>
@@ -159,7 +157,7 @@
 
             <section id="battlePanel" class="panel battle-panel" aria-labelledby="battleHeading">
               <div class="panel-head">
-                <h2 id="battleHeading">⚔️ Battle · Live gegen Live</h2>
+                <h2 id="battleHeading">⚔️ Battle</h2>
                 <span id="battleStatus" class="badge">Kein Battle</span>
               <button type="button" class="sheet-close" data-sheet-close aria-label="Battle schließen">×</button></div>
               <div id="battleBody"></div>
@@ -167,8 +165,8 @@
 
             <section id="giftPanel" class="panel gift-panel" aria-labelledby="giftHeading">
               <div class="panel-head">
-                <h2 id="giftHeading">🎁 <span id="giftCount">71</span> Geschenke im Live</h2>
-                <button id="allGiftsBtn" class="secondary compact" type="button">Alle 71 Geschenke</button>
+                <h2 id="giftHeading">🎁 Geschenke · <span id="giftCount">71</span></h2>
+                <button id="allGiftsBtn" class="secondary compact" type="button">Alle 71</button>
               <button type="button" class="sheet-close" data-sheet-close aria-label="Geschenke schließen">×</button></div>
               <div id="giftStrip" class="gift-strip"></div>
               <p class="panel-note" id="giftPanelNote">Geschenke = Battle-Punkte, Herzen ×3.</p>
@@ -198,7 +196,6 @@
           <aside class="side-column">
             <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
               <div class="panel-head"><h2 id="playersHeading">🙋 Gäste, Spieler &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
-              <p class="panel-note">Host + 19 Gäste im Video, Zuschauer extra unten.</p>
               <button id="guestRequestBtn" class="primary compact" type="button" hidden>🙋 Gast werden</button>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
@@ -208,7 +205,7 @@
 
 
             <section id="rankingPanel" class="panel ranking-panel" aria-labelledby="rankingHeading">
-              <div class="panel-head"><h2 id="rankingHeading">🏆 Rangliste</h2><span class="badge">Geschenke</span><button type="button" class="sheet-close" data-sheet-close aria-label="Rangliste schließen">×</button></div>
+              <div class="panel-head"><h2 id="rankingHeading">🏆 Rangliste</h2><button type="button" class="sheet-close" data-sheet-close aria-label="Rangliste schließen">×</button></div>
               <ol id="rankingList" class="ranking-list"><li class="empty">Noch keine Geschenke.</li></ol>
             </section>
           </aside>
@@ -218,7 +215,7 @@
 
     <dialog id="giftDialog" class="gift-dialog">
       <form method="dialog" class="dialog-head"><h2 id="giftDialogHeading">Geschenk senden · 71</h2><button class="icon-button" type="submit" aria-label="Schließen">×</button></form>
-      <p class="dialog-note" id="giftDialogNote">Nur im Live an den Host, nie an dich selbst. Coins bis 0 nutzbar. Ab 100 Coins: erst antippen, dann nochmal tippen.</p>
+      <p class="dialog-note" id="giftDialogNote">Nur an den Host. Coins bis 0. Ab 100 Coins zweimal tippen.</p>
       <div id="giftAction" class="gift-action" hidden>
         <h3 id="giftActionTitle"></h3>
         <p id="giftActionNote" class="panel-note"></p>
@@ -231,7 +228,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=129"></script>
-  <script src="./live.js?v=129"></script>
+  <script src="./games.js?v=130"></script>
+  <script src="./live.js?v=130"></script>
 </body>
 </html>

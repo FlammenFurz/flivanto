@@ -1,4 +1,20 @@
-/* Snapshot 133 KI3 (8727): erneut geprueft - genau 8 Spiele,
+/* Snapshot 134 KI1 (8801-8810, Version 2027.01.01-130):
+   genau 8 Spiele, nur Host+Gaeste in den 20, keine Bots
+   im Live, Katalog unveraendert. Mensch im Live wie im
+   Raum: EIN Zauber-Wuerfel Brettmitte, aktive Farbe
+   leuchtet, rollt EINE gerade Linie Mitte->Brettseite->
+   dieselbe Linie zurueck (kein Kreisen/Orbit/Zigzag),
+   Drehung Weg/20px, Landung Ergebnis klar, Figuren im
+   Weg Hin+Rueck um+gleiches Feld auf, strikt sequentiell
+   (Plan/API: games/mensch3d134.js rollCenterDie134 +
+   diceRollPlan134/diceHitTimes134 fuer die Live-Queue,
+   720+260=980ms, Knock je 240ms Ende <=960ms),
+   Arschtritt/Scherben/Blitz/Ziel-Tanz/10s System,
+   Haus-Wuerfel weg. Refs ?v=130 (games/index.html).
+   Snapshot 133 KI3 (8727): erneut geprueft - genau 8 Spiele,
+/* Snapshot 134 KI6 (8851-8860), ?v=130: erneut geprueft -
+   genau 8 Spiele, nur Host+Gaeste, Katalog unveraendert.
+   Snapshot 133 KI3 (8727): erneut geprueft - genau 8 Spiele,
    nur Host+Gaeste in den 20, Zauber-Wuerfel Mitte rollt
    echt statt zu kreisen (live.js mensch133), Katalog gleich.
    Snapshot 130 KI3 (8426): erneut geprueft - genau 8 Spiele,

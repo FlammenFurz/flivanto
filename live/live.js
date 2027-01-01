@@ -1185,13 +1185,10 @@
     const vTrack = liveTrack('video'), aTrack = liveTrack('audio');
     const camOn = !!(vTrack && !vTrack.muted && state.cameraOn);
     const micOn = !!(aTrack && !aTrack.muted && state.micOn);
-    const s = camOn ? (vTrack.getSettings?.() || {}) : {};
     const parts = [];
-    if(camOn) parts.push(`${s.width || '–'}×${s.height || '–'}${s.frameRate ? ' · ' + Math.round(s.frameRate) + ' FPS' : ''}`);
-    else if(vTrack) parts.push('Kamera aus');
-    if(micOn) parts.push('Mikro an');
-    else if(aTrack) parts.push('Mikro aus');
-    els.mediaInfo.textContent = parts.length ? parts.join(' · ') : 'Noch aus';
+    if(vTrack && !camOn) parts.push('Kamera aus');
+    if(aTrack && !micOn) parts.push('Mikro aus');
+    els.mediaInfo.textContent = parts.join(' · ');
     els.mediaInfo.hidden = !parts.length;
   }
   function applyMediaState(){
@@ -1546,11 +1543,19 @@
       rememberIce(data);
       // 113: Doppelte Server-Zeilen desselben Lives zaehlen/zeigen
       // nur einmal, sonst stimmte die Zahl oben nicht zur Liste.
-      const seenIds = new Set();
+      const seenIds = new Set(), seenHosts134 = new Set();
       state.rooms = data.live.filter(r=>{
         const id = String(r.id);
         if(seenIds.has(id)) return false;
-        seenIds.add(id); return true;
+        seenIds.add(id);
+        // 134: genau 1 Live je Host in der Liste (Doppel-/
+        // Alt-Zeile desselben Hosts nicht doppelt zeigen).
+        const hid134 = Number(r.host_id);
+        if(Number.isSafeInteger(hid134) && hid134 > 0){
+          if(seenHosts134.has(hid134)) return false;
+          seenHosts134.add(hid134);
+        }
+        return true;
       });
       state.roomsUpdatedAt = Date.now();
       state.roomsLoadedOnce = true; state.roomsStale = false;
@@ -3149,7 +3154,7 @@
         // scheitern. Einmal pro Sitzung, Rest (Chat/Herzen/
         // Geschenke/Spiele) laeuft unabhaengig weiter.
         state.turnHintGen = state.roomGen;
-        toast('Video zu einer Person geht gerade nicht. Es gibt noch keinen TURN-Server, deshalb kann die direkte Verbindung in manchen Netzen (Mobilfunk/Firewall) scheitern. Chat, Herzen, Geschenke und Spiele gehen weiter.');
+        toast('Video geht gerade nicht – noch kein TURN-Server, in manchen Netzen scheitert es. Chat/Spiele gehen weiter.');
       }
       if(['failed','disconnected'].includes(pc.connectionState)){
         setTimeout(()=>{ if(state.peers.get(peerId) === peer && ['failed','disconnected'].includes(pc.connectionState)) restartPeer(peerId); },2500); // 121 connecting/new nicht abreissen
@@ -3611,7 +3616,7 @@
     if(note) note.textContent = !state.room
       ? 'Geschenke gibt es nur im Live.' // 117 (7114) Lobby ehrlich, Karten deaktiviert
       : isHost()
-      ? 'Du bist Host: Geschenke bekommst du, senden geht nicht an dich selbst.'
+      ? 'Du bist Host – Geschenke bekommst du.'
       : 'Geschenke = Battle-Punkte. Coins bis 0 nutzbar.'; // 99 Wallet: voller Stand nutzbar
   }
   function renderGifts(force = false){
@@ -4493,7 +4498,7 @@
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
-    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'); return; }
+    if(!LIVE_GAME_TYPES.includes(type)){ toast('Nur die 8 Spiele im Live.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     if(['lobby','active'].includes(state.room?.game?.status)){ toast('Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen.'); return; }
     await gameAction('start',{type});
@@ -4536,7 +4541,7 @@
       // 2815: Auch direkt ausgeloest nur die 8 Spiele, nie eine
       // laufende Lobby/Runde still ersetzen.
       const t = extra.type === 'tictactoe' ? 'tic-tac-toe' : extra.type === 'maumau' ? 'mau-mau' : extra.type;
-      if(!LIVE_GAME_TYPES.includes(t)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'); return; }
+      if(!LIVE_GAME_TYPES.includes(t)){ toast('Nur die 8 Spiele im Live.'); return; }
       if(['lobby','active'].includes(game?.status)){ toast('Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen.'); return; }
     }
     if(action === 'join'){
@@ -5266,7 +5271,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=129" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=130" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5454,8 +5459,8 @@
   function ludoRulesHtml(game,captured){
     const kick = captured && captured.size
       ? '<p class="panel-note" role="status" style="font-weight:1000">🦶 Arschtritt! Geschlagene Figur fliegt ins Haus – 💥 Bildschirm-Scherben!</p>' : '';
-    return kick + '<div class="panel-note" data-ludo-rules style="line-height:1.55">'
-      + '<strong>📜 Mensch-Regeln:</strong> <strong>6 = raus, Pflicht!</strong> + nochmal würfeln · Nur ein Zauber-Würfel in der Brettmitte, er leuchtet in der Farbe am Zug und rollt über das Brett · '
+    return kick + '<details class="panel-note rules134" data-ludo-rules><summary>📜 Regeln</summary><div style="line-height:1.55">'
+      + '<strong>6 = raus, Pflicht!</strong> + nochmal würfeln · Ein Zauber-Würfel in der Mitte, leuchtet in Spielerfarbe · '
       + '⏱️ <strong>10s</strong> pro Wurf/Zug · ⚡ <strong>Auto-Blitz:</strong> nach 10s würfelt/zieht es selbst (Pflichtwurf zuerst) · '
       + '🦶 <strong>Arschtritt:</strong> wer geschlagen wird, fliegt ins Haus, 💥 mit Bildschirm-Scherben · '
       + '⚠️ <strong>Pflichtwurf:</strong> Kannst du werfen, musst du werfen (🦶-Figur) – andere Figur = ⚡ Blitz-Strafe · '
@@ -5463,7 +5468,7 @@
       + '🛡 Safe-Punkt + ★ Startfeld: dort wird niemand geworfen · '
       + '🏠 Alle Figuren im Haus/Ziel: 3 Wurf-Versuche für die 6 · '
       + '🏁 Ziel nur mit exakter Zahl, eigene Figuren im Ziel nicht überspringen · '
-      + '👑 Alle 4 Figuren im Ziel = gewonnen.</div>';
+      + '👑 Alle 4 Figuren im Ziel = gewonnen.</div></details>';
   }
   function ludoClockKey(game){
     if(!game || game.type !== 'ludo' || game.status !== 'active') return '';
@@ -5616,7 +5621,7 @@
      und landet in der Mitte, dann faellt jede getroffene
      Figur einzeln um + steht wieder auf, erst danach laeuft
      der naechste Queue-Schritt (Figur zieht). */
-  const LUDO_ROLL_PATH129 = [[50,50],[22,32],[78,62],[50,50]];
+  const LUDO_ROLL_PATH129 = [[50,50],[78,22],[50,50]]; // 134 gerade Linie Mitte->Seite->dieselbe Linie zurueck, kein Kreisen/Dreieck
   const LUDO_ROLL_MS129 = 1250, /* 133 Rollen lesbar + Landen-Halt */ LUDO_KNOCK_MS129 = 260, LUDO_MAGIC_MS129 = 380; // 129 Zauber-Funken eigener Schritt
   function ludoRollHits129(){
     const board = els.activeGame?.querySelector('.ludo-board');
@@ -6143,7 +6148,7 @@
         handHtml = '<p class="panel-note">🃏 Keine Karten mehr auf der Hand.</p>';
       }
     }else if(active){
-      handHtml = '<p class="panel-note">👁 Du siehst zu: Die Karten der Spieler bleiben verdeckt, sichtbar ist nur die Anzahl.</p>';
+      handHtml = '<p class="panel-note">👁 Zuschauen.</p>';
     }
     const moveButtons = myTurn ? `<div class="game-actions mau-actions">
         <button type="button" class="primary compact" data-mau="1" data-mau-move="draw_card" ${view.can_draw ? '' : 'disabled'}>🃏 Karte ziehen${view.pending_draw > 0 ? ' (' + view.pending_draw + ')' : ''}</button>
@@ -6155,7 +6160,7 @@
       if(winner) winnerHtml = `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))} – keine Karten mehr!</strong></p>`;
     }
     const lobbyNote = game.status === 'lobby'
-      ? '<p class="panel-note">🃏 Mau-Mau für 2–4 Spieler. Gleiche Farbe oder gleicher Wert, Bube = Wunschfarbe. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+      ? '<p class="panel-note">🃏 Gleiche Farbe oder Wert, Bube = Wunschfarbe.</p>' : '';
     return lobbyNote + winnerHtml
       + `<div class="card-table mau-table" aria-label="Mau-Mau Kartentisch">
           ${othersHtml ? `<div class="mau-opponents">${othersHtml}</div>` : ''}
@@ -6164,7 +6169,7 @@
           ${lastText ? `<p class="mau-last-move" aria-live="polite">${lastText}</p>` : ''}
         </div>`
       + wishPicker + handHtml + moveButtons
-      + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug – du siehst jeden gelegten und gezogenen Zug hier am Tisch.</p>' : '');
+      + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug.</p>' : '');
   }
   /* Snapshot 60 (KI2, 1411-1420): Domino im Live, echt spielbar,
      sechstes Spiel (type 'domino' wie in der Engine).
@@ -6379,7 +6384,7 @@
         handHtml = '<p class="panel-note">🀄 Keine Steine mehr auf der Hand.</p>';
       }
     }else if(active){
-      handHtml = '<p class="panel-note">👁 Du siehst zu: Die Steine der Spieler bleiben verdeckt, sichtbar ist nur die Anzahl.</p>';
+      handHtml = '<p class="panel-note">👁 Zuschauen.</p>';
     }
     const moveButtons = myTurn ? `<div class="game-actions domino-actions">
         <button type="button" class="primary compact" data-domino="1" data-domino-move="draw_tile" ${canDraw ? '' : 'disabled'}>🀄 Stein ziehen${view.draw_count == null ? '' : ' (' + view.draw_count + ' übrig)'}</button>
@@ -6392,7 +6397,7 @@
       else if(view.blocked) endHtml = '<p class="win-banner"><span aria-hidden="true">🧱</span><strong>Blockiert – es gewinnt, wer die wenigsten Augen auf der Hand hat.</strong></p>';
     }
     const lobbyNote = game.status === 'lobby'
-      ? '<p class="panel-note">🀄 Domino für 2–4 Spieler. Stein an ein offenes Ende legen, sonst ziehen oder aussetzen. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+      ? '<p class="panel-note">🀄 Stein an ein offenes Ende, sonst ziehen/passen.</p>' : '';
     return lobbyNote + endHtml
       + `<div class="card-table domino-table" aria-label="Domino Tisch">
           ${othersHtml ? `<div class="domino-opponents">${othersHtml}</div>` : ''}
@@ -6403,7 +6408,7 @@
           ${lastText ? `<p class="domino-last-move" aria-live="polite">${lastText}</p>` : ''}
         </div>`
       + sidePicker + handHtml + moveButtons
-      + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug – du siehst jeden gelegten und gezogenen Stein hier am Tisch.</p>' : '');
+      + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug.</p>' : '');
   }
   /* Snapshot 61 (KI2, 1511-1520): Memory im Live, echt spielbar,
      siebtes Spiel (type 'memory', mit KI3/KI4 abgestimmt).
@@ -6552,7 +6557,7 @@
       if(winner) endHtml = `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))} – ${view.best} ${view.best === 1 ? 'Paar' : 'Paare'}!</strong></p>`;
     }
     const lobbyNote = game.status === 'lobby'
-      ? '<p class="panel-note">🧠 Memory für 2–4 Spieler. Zwei gleiche Karten aufdecken = Paar gefunden und nochmal dran. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+      ? '<p class="panel-note">🧠 Zwei gleiche = Paar + nochmal.</p>' : '';
     return lobbyNote + endHtml
       + `<div class="card-table memory-table" aria-label="Memory Tisch">
           ${scoreHtml}
@@ -6561,9 +6566,9 @@
           ${lastText ? `<p class="memory-last-move" aria-live="polite">${lastText}</p>` : ''}
         </div>`
       + (active && !game.is_player
-        ? '<p class="panel-note">👁 Du siehst zu: Verdeckte Karten bleiben auch für dich verdeckt, offen siehst du nur aufgedeckte Karten und gefundene Paare.</p>'
+        ? '<p class="panel-note">👁 Zuschauen.</p>'
         : active && game.is_player && !myTurn
-        ? '<p class="panel-note">⏳ Warte auf deinen Zug – jede aufgedeckte Karte siehst du hier am Tisch.</p>' : '');
+        ? '<p class="panel-note">⏳ Warte auf deinen Zug.</p>' : '');
   }
   /* Snapshot 62 (KI2, 1611-1620): Quiz im Live, spielbar
      vorbereitet, achtes Spiel (type 'quiz', mit KI3/KI4 ueber
@@ -6813,10 +6818,10 @@
       if(winner) endHtml = `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))} – ${view.best.toLocaleString('de-DE')} Punkte!</strong></p>`;
     }
     const lobbyNote = game.status === 'lobby'
-      ? '<p class="panel-note">❓ Quiz für 2–4 Spieler. Host und Gäste antworten gleichzeitig auf dieselbe Frage – wer richtig liegt, sammelt Punkte. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+      ? '<p class="panel-note">❓ Alle antworten gleichzeitig, richtig = Punkte.</p>' : '';
     const statusNote = !active ? ''
       : !game.is_player
-        ? '<p class="panel-note">👁 Du siehst zu: Frage, Punkte und Auflösung siehst du hier, antworten können nur Host und Gäste.</p>'
+        ? '<p class="panel-note">👁 Zuschauen.</p>'
         : canAnswer ? '<p class="panel-note">▶ Tippe deine Antwort an – nur eine Antwort pro Frage zählt.</p>'
         : view.has_answered && !view.revealed
           ? '<p class="panel-note">✓ Deine Antwort ist raus. Warte auf die anderen …</p>'
@@ -7017,7 +7022,7 @@
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
       // Host kann es ehrlich schliessen, dann neu waehlen.
       els.activeGame.innerHTML = `<h3>Spiel wird neu gebaut</h3>
-        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.</p>
+        <p class="game-message">Nur die 8 Spiele im Live.</p>
         <div class="game-players">${playersHtml}</div>
         <div class="game-actions">${isHost() ? gameButton('Altes Spiel schließen','finish') : ''}</div>`;
       $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
@@ -7027,7 +7032,7 @@
       return;
     }
     if(game.status === 'active' && !game.is_player)
-      body += '<p class="panel-note">👁 Zuschauer sehen zu. Nur Host und Gäste spielen mit – tippe auf 🙋 Gast werden, um beim nächsten Spiel dabei zu sein.</p>';
+      body += '<p class="panel-note">👁 Zuschauen – 🙋 Gast werden zum Mitspielen.</p>';
     // Snapshot 79 (KI2, 3311-3320): Gast-Status verloren (entfernt/
     // Zuschauer), aber noch Spieler im laufenden Spiel: Steuerung
     // unten ehrlich aus statt aktiver Knoepfe, die jeder Tipp nur
@@ -7091,8 +7096,8 @@
         const done = mine[c.id] !== undefined && mine[c.id] !== null;
         return `<button type="button" data-game-action="score" data-extra='${esc(JSON.stringify({category:c.id}))}' ${canScore && !done ? '' : 'disabled'}>${esc(c.label)}${done ? ' · ' + esc(mine[c.id]) + ' Punkte ✓' : ''}</button>`;
       }).join('') + '</div>'
-        + (!game.is_player && game.status === 'active' ? '<p class="panel-note">👁 Zuschauer sehen alle Würfel und Punkte, spielen aber nicht mit.</p>'
-          : game.is_player && !game.your_turn && game.status === 'active' ? '<p class="panel-note">⏳ Warte auf deinen Zug – die Würfel des Spielers siehst du oben in seiner Farbe.</p>'
+        + (!game.is_player && game.status === 'active' ? '<p class="panel-note">👁 Zuschauen.</p>'
+          : game.is_player && !game.your_turn && game.status === 'active' ? '<p class="panel-note">⏳ Warte auf deinen Zug.</p>'
           : game.your_turn && !rolled ? '<p class="panel-note">Erst würfeln, dann eine Kategorie wählen.</p>' : '')
         + '<div class="kniffel-totals">' + (game.players || []).slice(0,4).map((p,pi)=>{ // 127 (8115)
             const card = sheets[p.seat] || sheets[p.user_id] || {};
@@ -7531,7 +7536,7 @@
       const keepOpponent = $('#battleOpponent',els.battleBody)?.value || '';
       const keepMode = $('#battleMode',els.battleBody)?.value || '';
       els.battleBody.innerHTML = `
-        <p class="panel-note">5 Minuten Live gegen Live. Geschenke geben Punkte in Coin-Höhe, Herzen zählen ×3.</p>
+        <p class="panel-note">5 Min. Geschenke = Punkte, Herzen ×3.</p>
         ${isHost() ? `<div class="battle-actions">
           <select id="battleOpponent" aria-label="Gegner-Live wählen">
             <option value="">Gegner-Live wählen …</option>
@@ -7541,7 +7546,7 @@
             <option value="solo">Solo</option><option value="team">Team</option>
           </select>
           <button id="battleChallengeBtn" class="primary compact" type="button" ${state.battleBusy ? 'disabled aria-busy="true"' : ''}>⚔️ Battle anfragen</button>
-        </div><p class="panel-note">● Auto: Die Gegner-Liste aktualisiert sich von selbst.</p>${state.battleRoomsError125 ? '<p class="empty">' + esc(state.battleRoomsError125) + ' Neuer Versuch läuft automatisch.</p>' : state.battleRooms.length ? '' : '<p class="empty">Gerade ist kein anderes Live online, das du herausfordern kannst.</p>'}`
+        </div>${state.battleRoomsError125 ? '<p class="empty">' + esc(state.battleRoomsError125) + ' Neuer Versuch läuft automatisch.</p>' : state.battleRooms.length ? '' : '<p class="empty">Gerade ist kein anderes Live online, das du herausfordern kannst.</p>'}`
         : '<p class="empty">Der Host kann ein anderes Live zum Battle herausfordern. Du unterstützt mit Geschenken und Herzen.</p>'}`;
       const oppSel = $('#battleOpponent',els.battleBody);
       if(oppSel && keepOpponent && [...oppSel.options].some(o=>o.value === keepOpponent)) oppSel.value = keepOpponent;

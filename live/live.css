@@ -1797,3 +1797,20 @@ body.in-room .video-tile.local.screen-share .tile-bg{transform:none}
    Kein Scale/Spin mehr in der Animation. */
 .ludo-center-die{perspective:140px}
 .ludo-center-die .die3d{transform-origin:50% 50%}
+
+/* 134 KI4: weniger Text, Spieleliste schoener.
+   Genau 8 Karten, 2 Spalten auch auf schmalen Handys,
+   Kniffel-Wuerfel bleiben in der Karte (kein Ueberlauf),
+   Regeln eingeklappt aufrufbar, versteckte Badges weg. */
+.badge[hidden]{display:none!important}
+.game-catalog{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.game-card{min-height:92px;padding:12px;overflow:hidden}
+.game-card .icon{display:block;font-size:26px;line-height:1.15;white-space:nowrap;overflow:hidden}
+.game-card strong{font-size:16px;margin:5px 0 2px}
+.game-card small{font-size:12px;line-height:1.3}
+.game-card-kniffel .icon{font-size:20px;letter-spacing:1px}
+.game-card-ludo,.game-card-vier-gewinnt,.game-card-tictactoe,.game-card-kniffel,.game-card-mau-mau,.game-card-domino,.game-card-memory,.game-card-quiz{min-height:92px}
+.game-card-ludo strong,.game-card-vier-gewinnt strong,.game-card-tictactoe strong,.game-card-kniffel strong,.game-card-mau-mau strong,.game-card-domino strong,.game-card-memory strong,.game-card-quiz strong{font-size:16px}
+.rules134{margin:6px 0}
+.rules134 summary{cursor:pointer;font-weight:800;min-height:36px;display:flex;align-items:center}
+.panel-note{margin:0 0 8px}
