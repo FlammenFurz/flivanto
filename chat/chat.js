@@ -1,3 +1,17 @@
+/* Snapshot 122 / KI1 (7601-7610) - Chat wie WhatsApp,
+   eigenes Design, 100x kleinlich: 7601 Liste (Leerstand
+   bei Suche loescht Suche statt Sackgasse, toter Code
+   raus), 7602 Suche/Filter (Faltung idempotent auch
+   aee/ooe), 7603 Gruppen Bestand, 7604 Kopf Bild+Name
+   (Gruppenname/Meta antippen+Tastatur = Gruppeninfo
+   wie Match/Freund), 7605 Video/Anruf (disconnected
+   ehrlich + Abbruch nach 15 s statt Mikro offen),
+   7606 Muster/Datum Bestand, 7607 Leiste/Mikro Bestand,
+   7608 Voice (unbekannte Absender nie gruppiert/Name
+   versteckt, Vorschau-Fehler ehrlich, Playback-Seek
+   nie hinter Ende), 7609 Auto-Live (Suche-Loeschen
+   bricht Pending-Timer ab, kein Doppel-Load/Flicker),
+   7610 Tests, ?v=118 / 2027.01.01-118. */
 /* Snapshot 121 / KI1 (7501-7510) - Chat wie WhatsApp,
    eigenes Design, 100x kleinlich: 7501 eine Liste
    Chats+Gruppen (Admin-Voice-Karte kein role=button um
@@ -2327,23 +2341,12 @@
   function roomMatchesFilter(room, filter) {
     if (filter === 'single' || filter === 'matches') return false;
     if (filter === 'groups') return true;
-    if (filter === 'mine') return !!room.joined;
     if (filter === 'unread') {
       var u = count(room.unread_count);
       return !!room.joined && u != null && u > 0;
     }
-    if (filter === 'public') return !room.is_private;
-    if (filter === 'private') return !!room.is_private;
     if (filter === 'invites') return !!(room.my_invite && !room.joined);
     return true;
-  }
-  function roomPriority(room) {
-    var unread = count(room.unread_count);
-    if (room.joined && unread != null && unread > 0) return 0;
-    if (room.my_invite && !room.joined) return 1;
-    if (room.joined) return 2;
-    if (room.my_join_request) return 3;
-    return 4;
   }
   function renderFilters() {
     if (!els.filters) return;
@@ -2395,13 +2398,20 @@
   /* 120/7402: Suche wie gewohnt auch ohne Umlaute/Akzente
      ("jose" findet "José", "mueller" findet "Müller"). */
   function foldSearchText(v) {
-    return str(v).toLowerCase()
+    var folded = str(v).toLowerCase()
       .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
       .replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/đ/g, 'd')
       .replace(/ð/g, 'd').replace(/þ/g, 'th').replace(/ħ/g, 'h')
       .replace(/ŋ/g, 'n').replace(/ı/g, 'i') /* 120/7402 */
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    /* 122/7602: bis stabil falten - "aee" wurde "ae", erst
+       ein zweites Falten "a" (Suche/Name uneinheitlich). */
+    var prevFold;
+    do { prevFold = folded;
+      folded = folded.replace(/ae/g, 'a').replace(/oe/g, 'o')
+        .replace(/ue/g, 'u');
+    } while (folded !== prevFold);
+    return folded;
   }
   function waQueryMatch(user) {
     var q = foldSearchText(normalizeSearchQuery(state.query));
@@ -2612,13 +2622,23 @@
               : state.filter === 'groups'
               ? 'Noch keine Gruppen – erstelle die erste Gruppe.'
               : 'Noch keine Chats – erstelle eine Gruppe oder schreibe einem Freund eine Sprachnachricht.')); /* 120/7401 */
+      /* 122/7601: Leer wegen Suche - Knopf muss die Suche
+         loeschen, sonst blieb die Liste trotz "Alle Chats
+         zeigen"/Gruppe-erstellen leer (Query blieb stehen). */
+      var searching = !!state.query.trim();
       var b = el('button', 'flvc-btn primary',
-        state.filter === 'all' || state.filter === 'groups'
+        searching ? 'Suche löschen'
+          : state.filter === 'all' || state.filter === 'groups'
           ? '＋ Gruppe erstellen' : 'Alle Chats zeigen');
       b.type = 'button';
       b.addEventListener('click', function () {
-        if (state.filter === 'all' || state.filter === 'groups')
-          openCreate();
+        if (searching) {
+          clearTimeout(searchTimer); /* 122/7609 */
+          els.search.value = ''; state.query = '';
+          syncSearchClear(); renderRooms(); loadRooms();
+          els.search.focus();
+        } else if (state.filter === 'all' ||
+            state.filter === 'groups') openCreate();
         else { state.filter = 'all'; renderRooms(); }
       });
       empty.appendChild(b);
@@ -2823,15 +2843,13 @@
       cardByRoom[String(room.id)] = card;
     });
     /* 114/6841: gemischt anhaengen, Entdecken abgesetzt. */
-    var discoverHeadDone = false, chatHeadDone = false;
+    var discoverHeadDone = false;
     entries.forEach(function (e) {
       if (e.discover && !discoverHeadDone &&
           (state.filter === 'all' || state.filter === 'groups')) {
         els.rooms.appendChild(sectionHead(
           '👥 Gruppen entdecken / beitreten'));
         discoverHeadDone = true;
-      } else if (!e.discover && !chatHeadDone && discoverHeadDone) {
-        chatHeadDone = true;
       }
       if (e.kind === 'group') {
         var card = cardByRoom[String(e.room.id)];
@@ -3369,6 +3387,9 @@
     state.oldestFetchedId = null;
     syncVoiceUi();
     els.roomName.textContent = cleanDisplayText(room.name, 80) || 'Chatraum';
+    if (els.roomName.parentElement) els.roomName.parentElement
+      .setAttribute('aria-label', 'Gruppeninfo und Mitglieder von ' +
+        els.roomName.textContent + ' anzeigen'); /* 122/7604 */
     if (els.roomAva) els.roomAva.textContent =
       (Array.from(cleanDisplayText(room.name, 80))[0] || '👥').toUpperCase();
     els.roomMeta.textContent = cleanDisplayText(room.description, 200);
@@ -4194,7 +4215,12 @@
       /* Aufeinanderfolgende Nachrichten derselben Person (<=5 Min.)
          gruppieren: Avatar/Name nur einmal zeigen. */
       var grouped = false;
-      if (!newDay && prevMsg && String(prevMsg.user_id) === String(m.user_id)) {
+      /* 122/7608: user_id null auf beiden Seiten ist nicht
+         dieselbe Person - sonst versteckte die Gruppierung
+         Avatar+Name eines zweiten unbekannten Absenders. */
+      if (!newDay && prevMsg && prevMsg.user_id != null &&
+          m.user_id != null &&
+          String(prevMsg.user_id) === String(m.user_id)) {
         var tPrev = parseDate(prevMsg.created_at), tNow = parseDate(m.created_at);
         grouped = !!(tPrev && tNow && tNow - tPrev >= 0 && tNow - tPrev <= 300000);
       }
@@ -6037,7 +6063,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-117', /* 121/7510 */
+        app_version: '2027.01.01-118', /* 122/7610 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6306,6 +6332,7 @@
     if (els.searchClear) els.searchClear.hidden = !els.search.value;
   }
   if (els.searchClear) els.searchClear.addEventListener('click', function () {
+    clearTimeout(searchTimer); /* 122/7609 kein Doppel-Load */
     els.search.value = ''; state.query = ''; syncSearchClear();
     renderRooms(); loadRooms(); els.search.focus(); /* 114/6843 */
   });
@@ -9891,6 +9918,7 @@
     state.pendingCallOffer = null;
     if (call) {
       if (call.poll) clearInterval(call.poll);
+      if (call.disconnectTimer) clearTimeout(call.disconnectTimer);
       if (call.stream) call.stream.getTracks().forEach(function (tr) {
         try { tr.stop(); } catch (e) {}
       });
@@ -9939,9 +9967,29 @@
     };
     pc.onconnectionstatechange = function () {
       if (!state.matchCall || state.matchCall.pc !== pc) return;
-      if (pc.connectionState === 'connected')
+      if (pc.connectionState === 'connected') {
+        if (state.matchCall.disconnectTimer) {
+          clearTimeout(state.matchCall.disconnectTimer);
+          state.matchCall.disconnectTimer = null;
+        }
         setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
-      else if (pc.connectionState === 'failed' ||
+      } else if (pc.connectionState === 'disconnected') {
+        /* 122/7605: disconnected ist nicht failed - ohne
+           Frist blieb das Mikro bei Netzabbruch offen und
+           die UI sagte weiter "Anruf laeuft". */
+        setStatus(els.matchStatus,
+          'Anruf-Verbindung wackelt – bitte kurz warten …', true);
+        if (!state.matchCall.disconnectTimer) {
+          var dcCall = state.matchCall;
+          dcCall.disconnectTimer = setTimeout(function () {
+            if (state.matchCall !== dcCall ||
+                pc.connectionState !== 'disconnected') return;
+            endMatchCall(false);
+            setStatus(els.matchStatus,
+              'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder eine Sprachnachricht senden.', true);
+          }, 15000);
+        }
+      } else if (pc.connectionState === 'failed' ||
                pc.connectionState === 'closed') {
         endMatchCall(false);
         setStatus(els.matchStatus,
@@ -11387,7 +11435,14 @@
       /* 119/7306: preload=none – Seek vor Metadaten ging auf
          manchen Geraeten auf 0 zurueck (Playback-Neustart). */
       var seek = function () {
-        try { a.currentTime = saved.time; } catch (e) {}
+        try {
+          /* 122/7608: nie hinter das Ende seeken (ended +
+             Neustart statt Fortsetzen). */
+          var dur = a.duration;
+          a.currentTime = isFinite(dur) && dur > 0
+            ? Math.min(saved.time, Math.max(0, dur - 0.05))
+            : saved.time;
+        } catch (e) {}
       };
       if (saved.time > 0 && a.readyState === 0)
         a.addEventListener('loadedmetadata', seek, { once: true });
@@ -12152,6 +12207,16 @@
   ['room', 'match', 'friend'].forEach(function (kind) {
     var ui = voiceUi(kind);
     bindVoiceAudio(ui.previewAudio); /* 4446 */
+    if (ui.previewAudio) ui.previewAudio.addEventListener('error',
+      function () {
+        /* 122/7608: kaputte Vorschau ehrlich melden statt
+           toter Player; Verwerfen/Src-Entfernen ist kein
+           Fehler (dann keine Vorschau mehr da). */
+        if (state.voicePreviewData &&
+            state.voicePreviewData.kind === kind &&
+            ui.previewAudio.getAttribute('src'))
+          toast('Vorschau konnte nicht abgespielt werden. Du kannst sie löschen und neu aufnehmen.');
+      });
     if (ui.record) ui.record.addEventListener('click', function () {
       if (state.voiceRecorder &&
           state.voiceRecordingTarget &&
@@ -12305,6 +12370,26 @@
       }
     });
   });
+  /* 122/7604: Gruppen-Kopf wie Match/Freund - Name/Meta
+     antippen oder Tastatur oeffnet die Gruppeninfo, nicht
+     nur der kleine Avatar-Knopf daneben. */
+  if (els.roomName && els.roomName.parentElement) {
+    var roomTitleBox = els.roomName.parentElement;
+    roomTitleBox.style.cursor = 'pointer';
+    roomTitleBox.tabIndex = 0;
+    roomTitleBox.setAttribute('role', 'button');
+    roomTitleBox.setAttribute('aria-label',
+      'Gruppeninfo und Mitglieder anzeigen');
+    roomTitleBox.addEventListener('click', function () {
+      if (state.room && els.membersOpen) els.membersOpen.click();
+    });
+    roomTitleBox.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        if (state.room && els.membersOpen) els.membersOpen.click();
+      }
+    });
+  }
   $('flvc-match-menu-open').addEventListener('click', function () {
     if (!state.match || !state.match.user || state.match.user.id == null) return;
     var conv = state.match;

@@ -780,3 +780,12 @@ button.flvc-ava img{border-radius:50%}
 .flvc-day{position:static}
 .flvc-room[role="button"]:focus-visible{outline:2px solid var(--blue);
  outline-offset:2px}
+
+/* 122/7604+7610: Touch >=48px auch kurze Namens-Knoepfe
+   ("Al" war ~30px breit), Kopf-Titel (Name+Meta, jetzt
+   auch Gruppe antippbar) und Voice-Note in der runden
+   Leiste (role=button, war nur Texthoehe). */
+.flvc-name-btn{min-width:48px;justify-content:flex-start}
+.flvc-chat-title{min-height:48px;display:flex;
+ flex-direction:column;justify-content:center}
+.flvc-msg-pill .flvc-voice-note{min-height:48px}
