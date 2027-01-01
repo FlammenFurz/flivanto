@@ -1,5 +1,5 @@
-// Cloudflare Pages Functions entry (Snapshot 126, KI9,
-// Version 2027.01.01-123). Bind D1 as DB; set APP_ORIGIN,
+// Cloudflare Pages Functions entry (Snapshot 133, KI8,
+// Version 2027.01.01-129). Bind D1 as DB; set APP_ORIGIN,
 // FIREWALL_SALT (eigener IP-Hash-Salt, sonst Server-Secret-
 // Fallback in firewall.js),
 // EMAIL_FROM and BREVO_API_KEY (or RESEND_API_KEY) as Pages
@@ -10,7 +10,7 @@
 // kopiert src/ nach functions/_src/ (Unterstrich = keine
 // Route, nie oeffentlich /src) und schreibt den Import
 // unten im Deploy-Ordner auf ../_src/router.js um.
-import { handleRequest } from '../../src/router.js';
+import { handleRequest } from '../_src/router.js';
 // Snapshot 129 (KI9): Spiele-Raum-Regel (Hats 23:08) - Tabwechsel/
 // App-Hintergrund/Back = Raum verlassen, Host geht = Raum beendet/
 // geloescht, Gast = Bot uebernimmt Sitz/Platz frei, genau 1 Raum,
