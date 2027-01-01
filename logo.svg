@@ -1,19 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200"><title>Flivanto</title><defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b065f"/><stop offset=".55" stop-color="#07021f"/><stop offset="1" stop-color="#00303d"/></linearGradient>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34076e"/><stop offset=".52" stop-color="#07021f"/><stop offset="1" stop-color="#003a4d"/></linearGradient>
 <linearGradient id="stem" x1="0" y1="1" x2=".3" y2="0"><stop offset="0" stop-color="#7c1dff"/><stop offset=".52" stop-color="#e0009a"/><stop offset="1" stop-color="#ff6a00"/></linearGradient>
 <linearGradient id="wing" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2e7e"/><stop offset=".55" stop-color="#ff7a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
 <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7b2bff"/><stop offset=".55" stop-color="#0284c7"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
 <linearGradient id="heart" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5c8a"/><stop offset="1" stop-color="#e4002b"/></linearGradient>
-<radialGradient id="glow"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".5"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
-<radialGradient id="glow2"><stop offset="0" stop-color="#06b6d4" stop-opacity=".45"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>
-</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="168" cy="348" r="238" fill="url(#glow)"/><circle cx="462" cy="452" r="188" fill="url(#glow2)"/>
-<path d="M52 420Q256 512 460 402" fill="none" stroke="#22d3ee" stroke-width="19" stroke-linecap="round" stroke-dasharray="302 54 86 54" opacity=".95"/>
-<path d="M124 452L166 96l106-18-34 374z" fill="url(#stem)"/>
-<path d="M166 96l264-42-46 124-202 14z" fill="url(#wing)"/>
-<path d="M166 96l264-42-18 24-238 34z" fill="#fff3c4"/>
-<path d="M188 248l196-16-34 100-164 10z" fill="url(#bar)"/>
-<path d="M188 248l196-16-14 22-176 16z" fill="#cffafe"/>
-<path d="M392 362C338 316 314 286 314 252c0-30 22-50 48-50 16 0 27 8 30 20 3-12 14-20 30-20 26 0 48 20 48 50 0 34-24 64-78 110z" fill="url(#heart)" stroke="#16043a" stroke-width="11" stroke-linejoin="round"/>
-<path d="M392 238c-4-10-16-16-27-12-12 4-18 18-13 30 4 10 16 14 26 10 12-4 19-17 14-28z" fill="#ffd7e2" opacity=".85"/>
-<path d="M74 58l11 27 27 11-27 11-11 27-11-27-27-11 27-11z" fill="#ffffff"/>
-<path d="M448 392l9 22 22 9-22 9-9 22-9-22-22-9 22-9z" fill="#ffd23f"/></g><text x="212" y="110" font-family="Arial,Helvetica,sans-serif" font-size="78" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#wing)">vanto</tspan></text><path d="M218 144Q400 110 594 144" fill="none" stroke="#22d3ee" stroke-width="11" stroke-linecap="round"/><g transform="translate(596 66) scale(.11)"><path d="M392 362C338 316 314 286 314 252c0-30 22-50 48-50 16 0 27 8 30 20 3-12 14-20 30-20 26 0 48 20 48 50 0 34-24 64-78 110z" fill="url(#heart)"/></g><circle cx="226" cy="170" r="7" fill="#ff2e7e"/><circle cx="252" cy="170" r="7" fill="#ff8a00"/><circle cx="278" cy="170" r="7" fill="#22d3ee"/><circle cx="304" cy="170" r="7" fill="#ffd23f"/><g id="live-pulse113"><circle cx="598" cy="32" r="20" fill="none" stroke="#22d3ee" stroke-width="4" opacity=".55"/><circle cx="598" cy="32" r="10" fill="#ff2e4d" stroke="#ffffff" stroke-width="3"/></g></svg>
+<radialGradient id="glow"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".55"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow2"><stop offset="0" stop-color="#06b6d4" stop-opacity=".5"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>
+</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="150" cy="350" r="240" fill="url(#glow)"/><circle cx="470" cy="455" r="190" fill="url(#glow2)"/>
+<path d="M46 428Q256 518 466 408" fill="none" stroke="#22d3ee" stroke-width="17" stroke-linecap="round" stroke-dasharray="290 52 84 52" opacity=".95"/>
+<path d="M112 452L154 92l104-18-32 378z" fill="url(#stem)"/>
+<path d="M154 92l262-42-44 122-200 14z" fill="url(#wing)"/>
+<path d="M154 92l262-42-18 24-236 34z" fill="#fff3c4"/>
+<path d="M176 244l192-16-32 98-160 10z" fill="url(#bar)"/>
+<path d="M176 244l192-16-14 22-172 16z" fill="#cffafe"/>
+<g id="chat-heart114"><path d="M318 468l14-52a34 34 0 0 1-20-30V330a34 34 0 0 1 34-34h104a34 34 0 0 1 34 34v56a34 34 0 0 1-34 34h-78z" fill="#ffffff" stroke="#16043a" stroke-width="10" stroke-linejoin="round"/>
+<path d="M398 404c-34-28-48-46-48-66 0-18 14-30 29-30 9 0 16 5 19 12 3-7 10-12 19-12 15 0 29 12 29 30 0 20-14 38-48 66z" fill="url(#heart)"/>
+<circle cx="352" cy="356" r="7" fill="#22d3ee"/><circle cx="444" cy="356" r="7" fill="#ffd23f"/></g>
+<path d="M66 54l10 25 25 10-25 10-10 25-10-25-25-10 25-10z" fill="#ffffff"/>
+<g id="live-pulse114"><circle cx="448" cy="78" r="44" fill="none" stroke="#22d3ee" stroke-width="7" opacity=".55"/><circle cx="448" cy="78" r="27" fill="none" stroke="#ff2e7e" stroke-width="6" opacity=".8"/><circle cx="448" cy="78" r="15" fill="#ff2e4d" stroke="#ffffff" stroke-width="5"/></g></g><text x="212" y="110" font-family="Arial,Helvetica,sans-serif" font-size="78" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#wing)">vanto</tspan></text><path d="M218 144Q400 110 594 144" fill="none" stroke="#22d3ee" stroke-width="11" stroke-linecap="round"/><circle cx="226" cy="170" r="7" fill="#ff2e7e"/><circle cx="252" cy="170" r="7" fill="#ff8a00"/><circle cx="278" cy="170" r="7" fill="#22d3ee"/><circle cx="304" cy="170" r="7" fill="#ffd23f"/><g id="live-pulse114"><circle cx="622" cy="36" r="21" fill="none" stroke="#22d3ee" stroke-width="4" opacity=".55"/><circle cx="622" cy="36" r="13" fill="none" stroke="#ff2e7e" stroke-width="3" opacity=".8"/><circle cx="622" cy="36" r="7" fill="#ff2e4d" stroke="#ffffff" stroke-width="3"/></g></svg>

@@ -525,6 +525,7 @@ CREATE TABLE IF NOT EXISTS chat_room_members (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('creator','moderator','member')),
   last_read_message_id INTEGER NOT NULL DEFAULT 0,
+  last_read_voice_id INTEGER NOT NULL DEFAULT 0, -- 114 WhatsApp-Gruppen-Ungelesen
   joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(room_id,user_id)
 );
@@ -707,3 +708,56 @@ CREATE TABLE IF NOT EXISTS dating_calls (
 );
 CREATE INDEX IF NOT EXISTS idx_dating_calls_match ON dating_calls(match_id,id DESC);
 CREATE INDEX IF NOT EXISTS idx_dating_calls_callee ON dating_calls(callee_id,status,id DESC);
+
+-- Snapshot 114 (KI7, 6861-6870): WhatsApp-Chatliste frisch im
+-- Schema (App heilt Alt-DBs selbst, last_read_voice_id oben).
+-- Gruppen=chat_rooms/chat_room_members, Einzel=
+-- friend_voice_messages (nur gegenseitige Freunde), Dating=
+-- matches+dating_voice_messages+dating_call_signals (nur
+-- Match, Bots nie, Voice-only, Anruf-Signalisierung).
+-- Keine Koordinaten/Adresse/Mail in Chat-Antworten.
+CREATE TABLE IF NOT EXISTS chatroom_voice_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+  data_base64 TEXT NOT NULL DEFAULT '',
+  byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+  duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+  client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+  audio_hash TEXT, deleted_at TEXT,
+  deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_chatroom_voice_room ON chatroom_voice_messages(room_id,id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chatroom_voice_client
+  ON chatroom_voice_messages(room_id,sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS friend_voice_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+  data_base64 TEXT NOT NULL DEFAULT '',
+  byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+  duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+  client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+  audio_hash TEXT, read_at TEXT, deleted_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK(sender_id<>receiver_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friend_voice_pair ON friend_voice_messages(sender_id,receiver_id,id);
+CREATE INDEX IF NOT EXISTS idx_friend_voice_inbox ON friend_voice_messages(receiver_id,read_at,id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_voice_client
+  ON friend_voice_messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS dating_call_signals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN
+    ('ring','offer','answer','ice','accept','decline','hangup','ended')),
+  call_id TEXT NOT NULL,payload TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_dating_call_match ON dating_call_signals(match_id,id);
+CREATE INDEX IF NOT EXISTS idx_chat_room_members_user_room
+  ON chat_room_members(user_id,room_id);
