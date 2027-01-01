@@ -441,7 +441,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-128'; // 130/8471-8480 KI8
+export const FLIVANTO_VERSION = '2027.01.01-129'; // 133/8771-8780 KI8
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -2306,14 +2306,17 @@ export async function handleRequest(request,env){
     &&!(routeSegs113[0]==='profile'
       &&['social','oauth','oauth2','sso'].includes(seg)));
   if(aliasGone124||segGone124
-     ||/^(feed|create|videos?|comments?|kommentare?|like|likes|profiles|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|kurzvideos?|shortvideos|clips?|videoclips|video-clips|videochat|video-chat|videocall|video-call|call|calls|anruf|videoanruf|social|oauth|oauth2|sso|social-login|sociallogin|openid|oidc|saml|studio|upload|media|hochladen|videoupload|uploadvideo|erstellen|reposts?|telefonat|facetime|face-time|zoom|skype|videotelefonie|videotelefonat|anrufen|sprachanruf|telefonanruf|audiocall|audio-call|google-meet|creators?)\d*(\/|$)/.test(guardPath) // 125/7962 Aliase+Ziffern-Suffix
+     ||/^(feed|create|videos?|comments?|kommentare?|like|likes|profiles|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|kurzvideos?|shortvideos|clips?|videoclips|video-clips|videochat|video-chat|videocall|video-call|call|calls|anruf|videoanruf|social|oauth|oauth2|sso|social-login|sociallogin|openid|oidc|saml|studio|upload|media|hochladen|videoupload|uploadvideo|erstellen|reposts?|telefonat|facetime|face-time|zoom|skype|videotelefonie|videotelefonat|anrufen|sprachanruf|telefonanruf|audiocall|audio-call|google-meet|creators?|own-videos|my-videos|ownvideos|myvideos|oauth2callback|sso-login|openid-connect|facefilter|beautyfilter)\d*(\/|$)/.test(guardPath) // 133+125 Aliase
      ||/^auth\/(social|social-login|oauth|oauth2|sso|openid|google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(guardPath) // 125+126/8082 Social-Login-Anbieter
      ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login(\/|$)/.test(guardPath) // 126/8082
      ||/^login\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(guardPath) // 126/8082
+     ||/^(login|auth)-(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(guardPath) // 133
+     ||/^(loginwith|signinwith)(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(\/|$)/.test(guardPath) // 133
+     ||/^(signin|sign-in)(-|\/|$)/.test(guardPath) // 133 Social-Login geloescht
      ||guardPath==='me/profile-videos'||guardPath.startsWith('me/videos/')
      ||/^chat-rooms\/(chatliste|inbox|threads)(\/|$)/.test(guardPath)
      ||guardPath==='chat-rooms/whatsapp/group')
-    return errJson(410,'feature_removed','Diese Funktion wurde entfernt. Flivanto besteht aus Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News.');
+    return errJson(410,'feature_removed','Entfernt.'); // 133 kurz
   if(!env.DB&&!['health','status','live-status'].includes(guardPath)) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
@@ -2619,6 +2622,23 @@ export async function handleRequest(request,env){
             'Die Datei ist keine gültige Sprachnachricht dieses Typs. Es wurde nichts gesendet.'));
       }catch(e){/* kaputtes JSON meldet der Handler ehrlich */}
     }
+  }
+  // 133: Test-Dating-Match (Chat/Voice/Call) nur Haupt-Admin.
+  // Normaler Nutzer mit geratener Match-ID: ehrlich 404.
+  const testMatch133=/^(?:dating\/)?matches\/(\d+)\/(?:call|voice|chat|message|messages|signals)(?:\/|$)/.exec(guardPath);
+  if(testMatch133&&env.DB&&request.headers.get('cookie')){
+    try{
+      const me133=await sessionUser(env,request).catch(()=>null);
+      if(me133&&!(await isMainAdminSession(request,env))){
+        const row133=await env.DB.prepare(`SELECT u.is_test_bot FROM matches m
+          JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
+          WHERE m.id=? AND (m.user_a_id=? OR m.user_b_id=?)`)
+          .bind(me133.id,Number(testMatch133[1]),me133.id,me133.id).first();
+        const bot133=row133&&(row133.is_test_bot===1||row133.is_test_bot===true
+          ||['1','true'].includes(String(row133.is_test_bot).trim().toLowerCase()));
+        if(bot133)return finalize(errJson(404,'not_found','Nicht gefunden.'));
+      }
+    }catch(e){/* Handler prueft selbst weiter */}
   }
   const dispatch=async(req)=>{
     if(guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') return handleModeration(req,env,guardPath);

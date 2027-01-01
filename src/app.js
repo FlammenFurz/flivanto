@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 133 (KI7, 8761-8770), Zielversion 2027.01.01-129
+// (Version/News/Logo/APK: Integrator): Dating-Match-Gate auch
+// eigene Sperre/Verifizierung/Alter frisch aus DB, Fake-🤖 nur
+// echte Bots (Register/Profil/Ausgabe), Support-Seed-Titel
+// strictFlag, Wallet-Dedupe behaelt Max je Waehrung (nie
+// senken, alles bis 0, kein Schutz), Geburtsdatum-Uhrzeit
+// echt geprueft (18-120), Status Bot-Alter Berlin-Fenster
+// 18-120 statt UTC-120-Jahre, Snapshot 133/-129. Schema/
+// Migration 8761-8770: Swipe/Undo-Filter/Matches kanonisch,
+// Standort nur 0,05-Raster nur Dating + Bots nie, Premium nur
+// Extras/Basis frei, Admin-Aliase gedeckelt. Migration nur
+// Datei, NICHT ausfuehren/veroeffentlichen.
 // Snapshot 130 (KI7, 8461-8470), Zielversion 2027.01.01-128
 // (Version/News/Logo/APK: Integrator): Freunde-einladen
 // serverseitig wegmachbar (user_ui_preferences, /me/preferences
@@ -439,7 +451,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-128'; // 126/8081, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-129'; // 133/8761 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -769,12 +781,19 @@ export function berlinToday(date = new Date()) {
 function parseBirthdate(birthdate) {
   if (typeof birthdate !== 'string') return null;
   const s = birthdate.trim();
-  let m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(s);
+  let m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):?(\d{2}))?)?$/.exec(s);
+  // 133/8770: Uhrzeit 99:99 / Offset +99:99 war gueltiges
+  // Geburtsdatum (nur Datum zaehlt, Junk bleibt trotzdem Junk).
+  if (m && ((m[4] !== undefined && +m[4] > 23) || (m[5] !== undefined && +m[5] > 59)
+      || (m[6] !== undefined && +m[6] > 59)
+      || (m[7] !== undefined && (+m[7] > 14 || +m[8] > 59)))) return null;
   let y, mo, d;
   if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   else {
-    m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(s);
+    m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
     if (!m) return null;
+    if ((m[4] !== undefined && +m[4] > 23) || (m[5] !== undefined && +m[5] > 59)
+        || (m[6] !== undefined && +m[6] > 59)) return null; // 133/8770
     [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
   }
   const probe = new Date(Date.UTC(y, mo - 1, d));
@@ -1233,7 +1252,12 @@ function safeDisplayName(u) {
   // 113/6761: Test-Bots bleiben 🤖-erkennbar, auch wenn der
   // Anzeigename spaeter geaendert wurde (Seed setzt 🤖, die
   // Ausgabe erzwingt es; Username/is_test_bot bleiben ebenso).
-  return strictFlag(u?.is_test_bot) && !shown.startsWith('🤖')
+  // 133/8765: 🤖 ist Bot-Erkennungszeichen - Nicht-Bot mit
+  // 🤖-Alt-Namen taeuschte einen Test-Bot vor (Support-Liste
+  // strippte schon, Profil/Suche/Chat nicht).
+  if (!strictFlag(u?.is_test_bot))
+    return shown.replace(/^🤖[\s️]*/, '').trim() || u?.username || '🚫 Entfernter Name';
+  return !shown.startsWith('🤖')
     ? '🤖 ' + [...shown].slice(0, 47).join('') : shown;
 }
 // Snapshot 66 (KI8, 2074): Altbestand-Raumtitel (Bidi/Verbotenes)
@@ -1693,6 +1717,8 @@ async function register(env, req, body) {
     return fail(400, 'invalid_email', 'Ausgedachte .invalid-Adressen sind nur für Test-Bots. Bitte eine echte E-Mail-Adresse eingeben. Es wurde kein Konto angelegt.',
       { reason: 'invalid_email', retryable: false, account_created: false });
   if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.', { reason: 'invalid_name', retryable: false, account_created: false }); // 110/6466
+  // 133/8765: 🤖 nur echte Test-Bots/Test-Profile, nie Registrierung.
+  if (/^🤖/.test(displayName)) return fail(400, 'invalid_name', '🤖 nur für Test-Bots.', { reason: 'invalid_name', retryable: false, account_created: false });
   // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
   // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
   if (classifyText(username + ' ' + displayName, 'profile').action !== 'allow')
@@ -2352,6 +2378,9 @@ async function patchProfile(env, req, user, body) {
     const v = body.display_name.trim();
     if (!v || [...v].length > 50 || hasControlChars(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
     if (isImpersonatingName(v, user.username) && !isMainAdmin(user)) return fail(400, 'name_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
+    // 133/8765: 🤖 nur echte Test-Bots, kein Fake-Bot per Umbenennen.
+    if (!strictFlag(user.is_test_bot) && /^🤖/.test(v))
+      return fail(400, 'invalid_name', '🤖 nur für Test-Bots.');
     // 120/7462: Test-Bot bleibt 🤖-erkennbar, auch nach
     // eigenem Umbenennen (nie als echter Mensch auftreten).
     const vBot = strictFlag(user.is_test_bot) && !v.startsWith('🤖')
@@ -3312,7 +3341,20 @@ async function ensureWalletTables(env) {
     // Duplikat-Wallets nie senken: Max je Waehrung - aber nur
     // noch, wenn der Unique-Index echt fehlt (Alt-Tabelle).
     if (probe.tables.has('wallets') && !probe.indexes.has('idx_wallets_user_unique'))
-      ddl.push({ optional: true, sql: `DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
+      // 133/8767: Keeper (kleinste rowid) erst auf Max je
+      // Waehrung heben - vorher wurde die spaetere Zeile mit
+      // evtl. vollem Stand geloescht und 0 blieb (Guthaben
+      // gesenkt). Nur numerische Staende zaehlen, nie Text.
+      ddl.push({ optional: true, sql: `UPDATE wallets SET
+           coins=COALESCE((SELECT MAX(o.coins) FROM wallets o
+             WHERE o.user_id=wallets.user_id
+               AND typeof(o.coins) IN ('integer','real')),coins),
+           diamonds=COALESCE((SELECT MAX(o.diamonds) FROM wallets o
+             WHERE o.user_id=wallets.user_id
+               AND typeof(o.diamonds) IN ('integer','real')),diamonds)
+         WHERE user_id IS NOT NULL AND rowid=(SELECT MIN(o2.rowid)
+           FROM wallets o2 WHERE o2.user_id=wallets.user_id)` },
+        { optional: true, sql: `DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
          SELECT 1 FROM wallets o WHERE o.user_id=wallets.user_id
            AND o.rowid<wallets.rowid)` },
         { optional: true, sql: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_wallets_user_unique ON wallets(user_id)' });
@@ -4894,6 +4936,13 @@ async function matchGate112(env, user, matchId) {
        o.is_banned AS other_banned,o.deactivated_at AS other_deactivated,
        o.suspended_until AS other_suspended,me.suspended_until AS my_suspended,
        o.email_verified_at AS other_verified,o.birthdate AS other_birthdate,
+       o.role AS other_role,o.is_admin AS other_is_admin,
+       o.is_main_admin AS other_is_main_admin,
+       me.is_banned AS my_banned,me.deactivated_at AS my_deactivated,
+       me.email_verified_at AS my_verified,me.birthdate AS my_birthdate,
+       me.username AS my_username,me.role AS my_role,
+       me.is_admin AS my_is_admin,me.is_main_admin AS my_is_main_admin,
+       me.is_test_bot AS my_is_bot,
        o.city AS other_city,me.city AS my_city,
        op.dating_profile_created_at AS o_created,
        mp.dating_profile_created_at AS m_created,
@@ -4921,8 +4970,23 @@ async function matchGate112(env, user, matchId) {
     && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
     && Math.abs(lat * 20 - Math.round(lat * 20)) < 0.001
     && Math.abs(lon * 20 - Math.round(lon * 20)) < 0.001;
+  // 133/8763: eigene Eligibility frisch aus DB (Session-Stand
+  // konnte veraltet sein: Bann/Deaktivierung/Alter/Verifizierung
+  // nach Login). Haupt-Admin nie ausgesperrt wie currentUser;
+  // sein Bann-Flag schliesst auch als Gegenueber nichts.
+  const otherMain133 = row && isMainAdmin({ username: row.other_username,
+    role: row.other_role, is_admin: row.other_is_admin,
+    is_main_admin: row.other_is_main_admin });
+  const meMain133 = row && isMainAdmin({ username: row.my_username,
+    role: row.my_role, is_admin: row.my_is_admin,
+    is_main_admin: row.my_is_main_admin });
   if (!row || presentTs(row.unmatched_at) || strictFlag(row.other_is_bot)
-      || strictFlag(row.other_banned) || presentTs(row.other_deactivated)
+      || strictFlag(row.my_is_bot)
+      || (!otherMain133 && strictFlag(row.other_banned))
+      || presentTs(row.other_deactivated)
+      || (!meMain133 && (strictFlag(row.my_banned)
+        || presentTs(row.my_deactivated) || !presentTs(row.my_verified)
+        || !adultOk(row.my_birthdate)))
       || activeSuspensionUntil({ suspended_until: row.other_suspended })
       || activeSuspensionUntil({ suspended_until: row.my_suspended }) // 117/7164 wie chatrooms eligible
       || !presentTs(row.other_verified) || !adultOk(row.other_birthdate)
@@ -4960,7 +5024,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           'x-content-type-options': 'nosniff' } }) : null;
   if (action === 'location' || action === 'standort')
     return fail(410, 'dating_location_only',
-      'Standort gibt es nur grob im Dating (Swipe), nicht im Match-Chat oder Anruf. Es wurde nichts gespeichert oder gezeigt.',
+      'Standort nur grob im Dating-Swipe.',
       { reason: 'dating_location_only', retryable: false });
   // 126 TEXT: Match-Text echt (text/message/messages/chat/
   // nachricht unten), andere Aliase ehrlich unsupported.
@@ -5062,7 +5126,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
            'longitude', 'coords', 'coordinates'].some(
              (f) => b[f] !== undefined))
         return fail(410, 'dating_location_only',
-          'Standort gibt es nur grob im Dating (Swipe). Es wurde nichts gesendet.',
+          'Standort nur grob im Dating-Swipe.',
           { reason: 'dating_location_only', retryable: false });
       // 132/8619: match_id im Body darf nicht still von der
       // Route abweichen (sonst landet Text in anderem Match).
@@ -5264,7 +5328,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         if (['location', 'standort', 'lat', 'lon', 'latitude', 'longitude',
              'coords', 'coordinates'].some((f) => body[f] !== undefined))
           return fail(410, 'dating_location_only',
-            'Standort gibt es nur grob im Dating (Swipe). Es wurde nichts gesendet.',
+            'Standort nur grob im Dating-Swipe.',
             { reason: 'dating_location_only', retryable: false });
         const audio = (body.audio && typeof body.audio === 'object'
           && !Array.isArray(body.audio)) ? body.audio : body;
@@ -5280,7 +5344,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           if (['location', 'standort', 'lat', 'lon', 'latitude', 'longitude',
                'coords', 'coordinates'].some((f) => audio[f] !== undefined))
             return fail(410, 'dating_location_only',
-              'Standort gibt es nur grob im Dating (Swipe). Es wurde nichts gesendet.',
+              'Standort nur grob im Dating-Swipe.',
               { reason: 'dating_location_only', retryable: false });
           if (Object.keys(audio).some((k) => !['mime', 'data_base64',
               'audio_base64', 'duration_ms', 'client_msg_id'].includes(k))
@@ -5743,7 +5807,7 @@ async function createBugReport(env, user, body) {
   if (cp130(title) > 120 || cp130(description) > 2000
       || cp130(appVersion130) > 40 || cp130(platform130) > 40)
     return fail(400, 'invalid_bug_report', 'Titel max. 120, Beschreibung max. 2000 Zeichen. Es wurde nichts gesendet.');
-  if (!user.is_test_bot && /^Test-Bot ([1-9]|[1-4]\d|50) Meldung: Support-Funktion prüfen$/.test(title||'')) return fail(400,'title_reserved','Dieser Titel ist für Test-Bots reserviert.');
+  if (!strictFlag(user.is_test_bot) && /^Test-Bot ([1-9]|[1-4]\d|50) Meldung: Support-Funktion prüfen$/.test(title||'')) return fail(400,'title_reserved','Dieser Titel ist für Test-Bots reserviert.'); // 133/8766 Alt-Flag '0' ist kein Bot
   if (!category)
     return fail(400, 'invalid_category', 'Bitte eine Kategorie wählen: ' + SUPPORT_CATEGORIES.join(', ') + '.');
   if (cp130(title) < 3 || cp130(description) < 5)
@@ -6635,6 +6699,417 @@ async function deleteTestBots(env, actor, body) {
     message: `${deleted} Test-Bots gelöscht. Echte Konten wurden nicht angefasst.` });
 }
 
+// ---------- 133 Zusatz: 50 🤖 TEST-Dating-Profile ----------
+// Nur Haupt-Admin (Admin-Gate: sonst 404, auch normaler Nutzer/
+// Moderator/Test-Bot). Eigene Tabellen, nie im echten Dating/
+// Swipe/Match/Chat normaler Nutzer, keine echten Personen/
+// Fotos: Initialen-Avatar. Match/Antwort/Call-Accept simuliert
+// und als TEST markiert. Seed/Loeschen nur Haupt-Admin.
+const datingTestByDb133 = new WeakMap();
+async function ensureDatingTest133(env) {
+  if (!env?.DB) throw new Error('db_unavailable');
+  const st = datingTestByDb133.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = (async () => {
+    const probe = await schemaProbe105(env, ['dating_test_profiles',
+      'dating_test_swipes', 'dating_test_matches',
+      'dating_test_messages', 'dating_test_call_signals',
+      'idx_dating_test_slot133']);
+    const ddl = [];
+    if (!probe.tables.has('dating_test_profiles')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS dating_test_profiles(
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       slot INTEGER NOT NULL UNIQUE CHECK(slot BETWEEN 1 AND 50),
+       display_name TEXT NOT NULL,initials TEXT NOT NULL,
+       avatar_hue INTEGER NOT NULL DEFAULT 320 CHECK(avatar_hue BETWEEN 0 AND 359),
+       age INTEGER NOT NULL CHECK(age BETWEEN 18 AND 120),
+       gender TEXT NOT NULL CHECK(gender IN ('weiblich','männlich','divers')),
+       city TEXT NOT NULL DEFAULT 'Test-Stadt',
+       distance_km INTEGER NOT NULL DEFAULT 5 CHECK(distance_km BETWEEN 0 AND 100),
+       bio TEXT NOT NULL,interests TEXT NOT NULL,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT)` });
+    if (!probe.tables.has('dating_test_swipes')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS dating_test_swipes(
+       admin_id INTEGER NOT NULL,profile_id INTEGER NOT NULL,
+       liked INTEGER NOT NULL CHECK(liked IN (0,1)),
+       super_like INTEGER NOT NULL DEFAULT 0 CHECK(super_like IN (0,1)),
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT,
+       PRIMARY KEY(admin_id,profile_id),CHECK(super_like=0 OR liked=1))` });
+    if (!probe.tables.has('dating_test_matches')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS dating_test_matches(
+       id INTEGER PRIMARY KEY AUTOINCREMENT,admin_id INTEGER NOT NULL,
+       profile_id INTEGER NOT NULL,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,unmatched_at TEXT,
+       UNIQUE(admin_id,profile_id))` });
+    if (!probe.tables.has('dating_test_messages')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS dating_test_messages(
+       id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+       sender TEXT NOT NULL CHECK(sender IN ('admin','test')),
+       kind TEXT NOT NULL DEFAULT 'text' CHECK(kind IN ('text','voice')),
+       body TEXT NOT NULL DEFAULT '',mime TEXT,data_base64 TEXT,
+       duration_ms INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       read_at TEXT)` });
+    if (!probe.tables.has('dating_test_call_signals')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS dating_test_call_signals(
+       id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+       sender TEXT NOT NULL CHECK(sender IN ('admin','test')),
+       kind TEXT NOT NULL CHECK(kind IN
+         ('ring','offer','answer','ice','accept','decline','hangup','ended')),
+       call_id TEXT NOT NULL,payload TEXT,
+       media TEXT NOT NULL DEFAULT 'audio' CHECK(media IN ('audio','video')),
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)` });
+    if (probe.tables.has('dating_test_profiles')
+        && !probe.indexes.has('idx_dating_test_slot133'))
+      ddl.push({ optional: true, sql: `DELETE FROM dating_test_profiles
+          WHERE EXISTS(SELECT 1 FROM dating_test_profiles o
+            WHERE o.slot=dating_test_profiles.slot
+              AND o.rowid<dating_test_profiles.rowid)` },
+        { optional: true, sql: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_test_slot133 ON dating_test_profiles(slot)' });
+    await runDdl105(env, ddl);
+  })().then(() => datingTestByDb133.set(env.DB, { ready: true }))
+    .catch((e) => { datingTestByDb133.delete(env.DB); throw e; });
+  datingTestByDb133.set(env.DB, { promise });
+  return promise;
+}
+const datingTestSpec133 = (slot) => {
+  const genders = ['weiblich', 'männlich', 'divers'];
+  const interests = ['Musik, Gaming', 'Sport, Reisen', 'Filme, Kochen',
+    'Natur, Fotografie', 'Bücher, Musik'];
+  return { slot, display_name: `🤖 TEST Profil ${String(slot).padStart(2, '0')}`,
+    initials: `T${slot}`, avatar_hue: (slot * 47) % 360,
+    age: 21 + ((slot * 7) % 38), gender: genders[slot % 3],
+    city: 'Test-Stadt', distance_km: 1 + ((slot * 3) % 50),
+    bio: '🤖 TEST: keine echte Person. Nur Beta-Test.',
+    interests: interests[slot % interests.length] };
+};
+const datingTestAvatar133 = (r) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">`
+    + `<rect width="400" height="400" fill="hsl(${r.avatar_hue},70%,45%)"/>`
+    + `<text x="200" y="195" font-family="sans-serif" font-size="110" font-weight="700" fill="#fff" text-anchor="middle">${r.initials}</text>`
+    + `<text x="200" y="275" font-family="sans-serif" font-size="52" font-weight="700" fill="#fff" text-anchor="middle">🤖 TEST</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+const datingTestView133 = (r) => ({ id: r.id, slot: r.slot,
+  display_name: r.display_name, is_test_profile: true, is_test_bot: true,
+  initials: r.initials, avatar_url: datingTestAvatar133(r),
+  age: r.age, gender: r.gender, city: r.city,
+  distance_km: r.distance_km, bio: r.bio, interests: r.interests,
+  swipe: r.liked == null ? null
+    : { liked: !!Number(r.liked), super_like: !!Number(r.super_like) },
+  match_id: r.match_id || null, matched: !!r.match_id });
+async function datingTestProfile133(env, body) {
+  const bySlot = Number.isSafeInteger(body.slot);
+  const byId = Number.isSafeInteger(body.profile_id);
+  if (bySlot === byId) return null;
+  return first(env, `SELECT * FROM dating_test_profiles WHERE ${bySlot ? 'slot' : 'id'}=?1`,
+    bySlot ? body.slot : body.profile_id);
+}
+async function datingTestMatch133(env, actor, matchId) {
+  if (!Number.isSafeInteger(matchId) || matchId <= 0) return null;
+  return first(env, `SELECT m.*,p.display_name,p.slot,p.initials,p.avatar_hue,
+      p.age,p.gender,p.city,p.distance_km,p.bio,p.interests
+    FROM dating_test_matches m JOIN dating_test_profiles p ON p.id=m.profile_id
+    WHERE m.id=?1 AND m.admin_id=?2 AND m.unmatched_at IS NULL`,
+    matchId, actor.id);
+}
+async function datingTest133(env, actor, method, path, body, url) {
+  if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
+  await ensureDatingTest133(env);
+  const short133 = (status, code, error) => fail(status, code, error);
+  if (path === '/api/admin/dating-test/seed' && method === 'POST') {
+    if (hasForeignField(body, ['count', 'reset_swipes'])
+        || (body.reset_swipes !== undefined && typeof body.reset_swipes !== 'boolean'))
+      return short133(400, 'field_unsupported', 'Nur count/reset_swipes.');
+    const count = body.count === undefined ? 50 : body.count;
+    if (!Number.isSafeInteger(count) || count < 1 || count > 50)
+      return short133(400, 'invalid_count', '1 bis 50.');
+    const specs = Array.from({ length: count }, (_, i) => datingTestSpec133(i + 1));
+    const stmts = specs.map((b) => env.DB.prepare(
+      `INSERT INTO dating_test_profiles(slot,display_name,initials,avatar_hue,age,gender,city,distance_km,bio,interests,updated_at)
+       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+       ON CONFLICT(slot) DO UPDATE SET display_name=excluded.display_name,
+         initials=excluded.initials,avatar_hue=excluded.avatar_hue,age=excluded.age,
+         gender=excluded.gender,city=excluded.city,distance_km=excluded.distance_km,
+         bio=excluded.bio,interests=excluded.interests,updated_at=excluded.updated_at`)
+      .bind(b.slot, b.display_name, b.initials, b.avatar_hue, b.age, b.gender,
+        b.city, b.distance_km, b.bio, b.interests, nowIso()));
+    if (typeof env.DB.batch === 'function') await env.DB.batch(stmts);
+    else for (const st of stmts) await st.run();
+    if (body.reset_swipes) {
+      await run(env, `DELETE FROM dating_test_call_signals WHERE match_id IN
+        (SELECT id FROM dating_test_matches WHERE admin_id=?1)`, actor.id);
+      await run(env, `DELETE FROM dating_test_messages WHERE match_id IN
+        (SELECT id FROM dating_test_matches WHERE admin_id=?1)`, actor.id);
+      await run(env, 'DELETE FROM dating_test_matches WHERE admin_id=?1', actor.id);
+      await run(env, 'DELETE FROM dating_test_swipes WHERE admin_id=?1', actor.id);
+    }
+    // Genau 1 Support-Meldung zum Test (kurz, dedupe).
+    let supportId = null;
+    try {
+      await ensureSupportTables(env);
+      const title = '🤖 TEST Dating: Support prüfen';
+      const old = await first(env, `SELECT id FROM support_bug_reports
+        WHERE user_id=?1 AND title=?2 ORDER BY id ASC LIMIT 1`, actor.id, title);
+      if (old) { supportId = old.id;
+        await run(env, `UPDATE support_bug_reports SET category='chat',
+          description='50 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.',
+          app_version=?1,platform='bot' WHERE id=?2`, APP_VERSION_113, old.id);
+      } else {
+        const r = await run(env, `INSERT INTO support_bug_reports
+          (user_id,category,title,description,app_version,platform,status,created_at)
+          VALUES(?1,'chat',?2,'50 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.',?3,'bot','open',?4)`,
+          actor.id, title, APP_VERSION_113, nowIso());
+        supportId = r.meta?.last_row_id || null;
+      }
+    } catch { /* Seed steht, Support-ID ehrlich null */ }
+    const n = await first(env, 'SELECT COUNT(*) AS n FROM dating_test_profiles WHERE slot BETWEEN 1 AND ?1', count);
+    return json(200, { ok: true, seeded: Number(n?.n) || 0, count,
+      support_report_id: supportId, message: '🤖 TEST bereit.' });
+  }
+  if (path === '/api/admin/dating-test/delete' && method === 'POST') {
+    if (hasForeignField(body, ['keep_reports'])
+        || (body.keep_reports !== undefined && typeof body.keep_reports !== 'boolean'))
+      return short133(400, 'field_unsupported', 'Nur keep_reports.');
+    const before = await first(env, 'SELECT COUNT(*) AS n FROM dating_test_profiles');
+    await run(env, 'DELETE FROM dating_test_call_signals');
+    await run(env, 'DELETE FROM dating_test_messages');
+    await run(env, 'DELETE FROM dating_test_matches');
+    await run(env, 'DELETE FROM dating_test_swipes');
+    await run(env, 'DELETE FROM dating_test_profiles');
+    if (!body.keep_reports) {
+      try { await ensureSupportTables(env);
+        await run(env, `DELETE FROM support_bug_reports WHERE user_id=?1
+          AND title='🤖 TEST Dating: Support prüfen'`, actor.id);
+      } catch { /* egal */ }
+    }
+    return json(200, { ok: true, deleted: Number(before?.n) || 0,
+      message: '🤖 TEST gelöscht.' });
+  }
+  if (path === '/api/admin/dating-test/profiles' && method === 'GET') {
+    if ([...url.searchParams.keys()].some((k) => !['gender', 'age_min',
+        'age_max', 'max_distance_km', 'only_unswiped'].includes(k)))
+      return short133(400, 'field_unsupported', 'Filter ungültig.');
+    const gender = url.searchParams.get('gender') || '';
+    const ageMin = url.searchParams.get('age_min') ? Number(url.searchParams.get('age_min')) : 18;
+    const ageMax = url.searchParams.get('age_max') ? Number(url.searchParams.get('age_max')) : 120;
+    const maxKm = url.searchParams.get('max_distance_km')
+      ? Number(url.searchParams.get('max_distance_km')) : 100;
+    if ((gender && !['weiblich', 'männlich', 'divers', 'all'].includes(gender))
+        || !Number.isSafeInteger(ageMin) || !Number.isSafeInteger(ageMax)
+        || ageMin < 18 || ageMax > 120 || ageMax < ageMin
+        || !Number.isSafeInteger(maxKm) || maxKm < 0 || maxKm > 100
+        || (url.searchParams.get('only_unswiped')
+          && !['0', '1'].includes(url.searchParams.get('only_unswiped'))))
+      return short133(400, 'invalid_filter', 'Filter ungültig.');
+    const rows = await all(env, `SELECT p.*,s.liked,s.super_like,m.id AS match_id
+      FROM dating_test_profiles p
+      LEFT JOIN dating_test_swipes s ON s.profile_id=p.id AND s.admin_id=?1
+      LEFT JOIN dating_test_matches m ON m.profile_id=p.id
+        AND m.admin_id=?1 AND m.unmatched_at IS NULL
+      WHERE p.age BETWEEN ?2 AND ?3 AND p.distance_km<=?4
+        AND (?5='' OR ?5='all' OR p.gender=?5)
+        AND (?6=0 OR s.profile_id IS NULL)
+      ORDER BY p.slot ASC LIMIT 50`, actor.id, ageMin, ageMax, maxKm,
+      gender, url.searchParams.get('only_unswiped') === '1' ? 1 : 0);
+    return json(200, { ok: true, count: rows.length,
+      profiles: rows.map(datingTestView133) });
+  }
+  if (path === '/api/admin/dating-test/swipe' && method === 'POST') {
+    if (hasForeignField(body, ['profile_id', 'slot', 'direction', 'liked', 'super_like']))
+      return short133(400, 'field_unsupported', 'Angabe ungültig.');
+    const dir = { left: [false, false], right: [true, false],
+      up: [true, true] }[body.direction];
+    if (body.direction !== undefined && !dir)
+      return short133(400, 'invalid_direction', 'left/right/up.');
+    if ((body.liked !== undefined && typeof body.liked !== 'boolean')
+        || (body.super_like !== undefined && typeof body.super_like !== 'boolean'))
+      return short133(400, 'invalid_swipe', 'Swipe ungültig.');
+    const liked = dir ? dir[0] : body.liked;
+    const superLike = dir ? dir[1] : !!body.super_like;
+    if (typeof liked !== 'boolean' || (superLike && !liked))
+      return short133(400, 'invalid_swipe', 'Swipe ungültig.');
+    const profile = await datingTestProfile133(env, body);
+    if (!profile) return short133(404, 'not_found', '🤖 TEST nicht gefunden. Erst seeden.');
+    await run(env, `INSERT INTO dating_test_swipes(admin_id,profile_id,liked,super_like,updated_at)
+      VALUES(?1,?2,?3,?4,?5) ON CONFLICT(admin_id,profile_id)
+      DO UPDATE SET liked=excluded.liked,super_like=excluded.super_like,
+        updated_at=excluded.updated_at`,
+      actor.id, profile.id, liked ? 1 : 0, superLike ? 1 : 0, nowIso());
+    // Simuliert: Like matcht ausser Slot%3==0 (No-Match testbar).
+    const matched = liked && profile.slot % 3 !== 0;
+    let matchId = null;
+    if (matched) {
+      await run(env, `INSERT INTO dating_test_matches(admin_id,profile_id)
+        VALUES(?1,?2) ON CONFLICT(admin_id,profile_id)
+        DO UPDATE SET unmatched_at=NULL`, actor.id, profile.id);
+      matchId = (await first(env, `SELECT id FROM dating_test_matches
+        WHERE admin_id=?1 AND profile_id=?2`, actor.id, profile.id))?.id || null;
+    } else await run(env, `UPDATE dating_test_matches SET unmatched_at=?3
+      WHERE admin_id=?1 AND profile_id=?2 AND unmatched_at IS NULL`,
+      actor.id, profile.id, nowIso());
+    return json(200, { ok: true, profile_id: profile.id, slot: profile.slot,
+      liked, super_like: superLike, matched, match_id: matchId,
+      message: matched ? '🤖 TEST Match.' : 'Gespeichert.' });
+  }
+  if (path === '/api/admin/dating-test/undo' && method === 'POST') {
+    if (hasForeignField(body, ['profile_id', 'slot']))
+      return short133(400, 'field_unsupported', 'Angabe ungültig.');
+    let profile = null;
+    if (body.profile_id !== undefined || body.slot !== undefined) {
+      profile = await datingTestProfile133(env, body);
+      if (!profile) return short133(404, 'not_found', '🤖 TEST nicht gefunden.');
+    } else {
+      const last = await first(env, `SELECT p.* FROM dating_test_swipes s
+        JOIN dating_test_profiles p ON p.id=s.profile_id
+        WHERE s.admin_id=?1 ORDER BY COALESCE(s.updated_at,s.created_at) DESC,
+          s.rowid DESC LIMIT 1`, actor.id);
+      profile = last || null;
+    }
+    if (!profile) return short133(404, 'nothing_to_undo', 'Nichts rückgängig.');
+    const del = await run(env, `DELETE FROM dating_test_swipes
+      WHERE admin_id=?1 AND profile_id=?2`, actor.id, profile.id);
+    if (!del.meta?.changes) return short133(404, 'nothing_to_undo', 'Nichts rückgängig.');
+    await run(env, `UPDATE dating_test_matches SET unmatched_at=?3
+      WHERE admin_id=?1 AND profile_id=?2 AND unmatched_at IS NULL`,
+      actor.id, profile.id, nowIso());
+    return json(200, { ok: true, undone: true, profile_id: profile.id,
+      slot: profile.slot, message: 'Rückgängig.' });
+  }
+  if (path === '/api/admin/dating-test/matches' && method === 'GET') {
+    const rows = await all(env, `SELECT p.*,m.id AS match_id,1 AS liked,0 AS super_like
+      FROM dating_test_matches m JOIN dating_test_profiles p ON p.id=m.profile_id
+      WHERE m.admin_id=?1 AND m.unmatched_at IS NULL ORDER BY m.id DESC LIMIT 50`,
+      actor.id);
+    return json(200, { ok: true, count: rows.length,
+      matches: rows.map((r) => ({ match_id: r.match_id,
+        profile: datingTestView133(r) })) });
+  }
+  if (path === '/api/admin/dating-test/report-error' && method === 'POST') {
+    if (hasForeignField(body, ['title', 'description', 'profile_id', 'slot'])
+        || typeof body.description !== 'string'
+        || (body.title !== undefined && typeof body.title !== 'string'))
+      return short133(400, 'invalid_report', 'Beschreibung fehlt.');
+    const desc = cleanSupportDesc(body.description, 100000);
+    if ([...desc].length < 5 || [...desc].length > 2000)
+      return short133(400, 'invalid_report', 'Beschreibung 5-2000 Zeichen.');
+    let slot = null;
+    if (body.profile_id !== undefined || body.slot !== undefined) {
+      const p = await datingTestProfile133(env, body);
+      if (!p) return short133(404, 'not_found', '🤖 TEST nicht gefunden.');
+      slot = p.slot;
+    }
+    await ensureSupportTables(env);
+    const title = cleanSupportText(
+      `🤖 TEST Dating${slot ? ` ${slot}` : ''}: ${body.title || 'Fehler'}`, 120);
+    const r = await run(env, `INSERT INTO support_bug_reports
+      (user_id,category,title,description,app_version,platform,status,created_at)
+      VALUES(?1,'chat',?2,?3,?4,'bot','open',?5)`,
+      actor.id, title, desc, APP_VERSION_113, nowIso());
+    return json(201, { ok: true, bug_report_id: r.meta?.last_row_id || null,
+      message: 'Support gemeldet.' });
+  }
+  const m133 = /^\/api\/admin\/dating-test\/matches\/(\d+)\/(chat|voice|call\/signal|call\/signals)$/
+    .exec(path);
+  if (m133) {
+    const match = await datingTestMatch133(env, actor, Number(m133[1]));
+    if (!match) return short133(404, 'match_not_found', '🤖 TEST Match nicht gefunden.');
+    const action = m133[2];
+    if (action === 'chat' && method === 'GET') {
+      const rows = await all(env, `SELECT id,sender,kind,body,mime,duration_ms,created_at
+        FROM dating_test_messages WHERE match_id=?1 ORDER BY id ASC LIMIT 200`, match.id);
+      return json(200, { ok: true, match_id: match.id,
+        profile: datingTestView133({ ...match, id: match.profile_id, match_id: match.id }),
+        messages: rows });
+    }
+    if (action === 'chat' && method === 'POST') {
+      if (hasForeignField(body, ['body', 'text']))
+        return short133(400, 'field_unsupported', 'Nur Text.');
+      const text = typeof (body.body ?? body.text) === 'string'
+        ? (body.body ?? body.text).trim() : '';
+      if (!text || [...text].length > 1000)
+        return short133(400, 'invalid_message', 'Text 1-1000 Zeichen.');
+      const mod = await moderate(env, actor, text, 'dating');
+      if (!mod.allowed) return moderationFail(mod);
+      const r = await run(env, `INSERT INTO dating_test_messages(match_id,sender,kind,body)
+        VALUES(?1,'admin','text',?2)`, match.id, text);
+      const reply = await run(env, `INSERT INTO dating_test_messages(match_id,sender,kind,body)
+        VALUES(?1,'test','text','🤖 TEST Antwort erhalten.')`, match.id);
+      return json(201, { ok: true, match_id: match.id,
+        message: { id: r.meta?.last_row_id, sender: 'admin', kind: 'text', body: text },
+        test_reply: { id: reply.meta?.last_row_id, sender: 'test', kind: 'text',
+          body: '🤖 TEST Antwort erhalten.' } });
+    }
+    if (action === 'voice' && method === 'POST') {
+      if (hasForeignField(body, ['duration_ms', 'mime', 'data_base64']))
+        return short133(400, 'field_unsupported', 'Angabe ungültig.');
+      const mime = body.mime || 'audio/webm';
+      if (!Number.isSafeInteger(body.duration_ms)
+          || body.duration_ms < 500 || body.duration_ms > 120000
+          || !['audio/webm', 'audio/ogg', 'audio/mp4'].includes(mime)
+          || (body.data_base64 !== undefined
+            && (typeof body.data_base64 !== 'string'
+              || body.data_base64.length > 1400000)))
+        return short133(400, 'invalid_voice', 'Voice ungültig.');
+      const r = await run(env, `INSERT INTO dating_test_messages
+        (match_id,sender,kind,body,mime,data_base64,duration_ms)
+        VALUES(?1,'admin','voice','',?2,?3,?4)`,
+        match.id, mime, body.data_base64 || null, body.duration_ms);
+      await run(env, `INSERT INTO dating_test_messages(match_id,sender,kind,body)
+        VALUES(?1,'test','text','🤖 TEST Voice erhalten.')`, match.id);
+      return json(201, { ok: true, match_id: match.id,
+        voice_message: { id: r.meta?.last_row_id, sender: 'admin',
+          kind: 'voice', mime, duration_ms: body.duration_ms },
+        message: '🤖 TEST Voice erhalten.' });
+    }
+    if (action === 'call/signal' && method === 'POST') {
+      if (hasForeignField(body, ['kind', 'call_id', 'media', 'payload']))
+        return short133(400, 'field_unsupported', 'Angabe ungültig.');
+      const media = body.media || 'audio';
+      const payload = body.payload === undefined ? null
+        : (typeof body.payload === 'string' ? body.payload
+          : JSON.stringify(body.payload));
+      if (!['ring', 'offer', 'answer', 'ice', 'accept', 'decline', 'hangup', 'ended']
+            .includes(body.kind)
+          || typeof body.call_id !== 'string'
+          || !/^[A-Za-z0-9_-]{1,80}$/.test(body.call_id)
+          || !['audio', 'video'].includes(media)
+          || (payload !== null && payload.length > 8000))
+        return short133(400, 'invalid_signal', 'Signal ungültig.');
+      const r = await run(env, `INSERT INTO dating_test_call_signals
+        (match_id,sender,kind,call_id,payload,media)
+        VALUES(?1,'admin',?2,?3,?4,?5)`,
+        match.id, body.kind, body.call_id, payload, media);
+      let testSignal = null;
+      if (['ring', 'offer'].includes(body.kind)) {
+        const a = await run(env, `INSERT INTO dating_test_call_signals
+          (match_id,sender,kind,call_id,payload,media)
+          VALUES(?1,'test','accept',?2,'{"simulated":true,"test":true}',?3)`,
+          match.id, body.call_id, media);
+        testSignal = { id: a.meta?.last_row_id, sender: 'test', kind: 'accept',
+          simulated: true };
+      }
+      return json(201, { ok: true, match_id: match.id,
+        signal: { id: r.meta?.last_row_id, sender: 'admin', kind: body.kind,
+          call_id: body.call_id, media },
+        test_signal: testSignal, webrtc: datingWebrtc118(),
+        message: testSignal ? '🤖 TEST nimmt an (simuliert).' : 'Signal gespeichert.' });
+    }
+    if (action === 'call/signals' && method === 'GET') {
+      const after = Number(url.searchParams.get('after_id') || 0);
+      if (!Number.isSafeInteger(after) || after < 0)
+        return short133(400, 'invalid_cursor', 'Cursor ungültig.');
+      const rows = await all(env, `SELECT id,sender,kind,call_id,payload,media,created_at
+        FROM dating_test_call_signals WHERE match_id=?1 AND id>?2
+        ORDER BY id ASC LIMIT 100`, match.id, after);
+      return json(200, { ok: true, match_id: match.id, signals: rows,
+        webrtc: datingWebrtc118() });
+    }
+    return short133(405, 'method_not_allowed', 'Methode nicht erlaubt.');
+  }
+  return short133(404, 'not_found', 'Nicht gefunden.');
+}
+
 // 113/6763: Leichter Auto-Live-Status fuer automatische
 // Live-Pruefung nach Deploy/Seed: Version + NUR Bot-Counts
 // (erwartet 50 bestaetigt + 50 mit Support-Meldung). Keine
@@ -6647,7 +7122,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 131, db: false, counts: null, test_bots_ready: false, // 126/8081
+    snapshot: 133, db: false, counts: null, test_bots_ready: false, // 133/8765
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -6659,6 +7134,13 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const botSql = `${FLAG_SQL('u.is_test_bot')}
     AND lower(trim(u.username)) IN (${botNames117})
     AND lower(trim(u.email)) = lower(trim(u.username)) || '@${TEST_BOT_DOMAIN}'`;
+  // 133/8770: Alter 18-120 Berlin (date('now')=UTC schloss
+  // 120-Jährige und 18. Geburtstag stundenweise aus).
+  const t133 = berlinToday();
+  const ymd133 = (dy, add) => { const d = new Date(Date.UTC(t133.y + dy, t133.m - 1, t133.d));
+    if (d.getUTCMonth() !== t133.m - 1) d.setUTCDate(0);
+    d.setUTCDate(d.getUTCDate() + (add || 0)); return d.toISOString().slice(0, 10); };
+  const birthWin133 = [ymd133(-121, 1), ymd133(-18, 0)];
   let row;
   // 117/7168: suspended_until fehlt in frischer/Alt-DB bis
   // ensureAuthTables heilt - Status ist read-only (kein DDL),
@@ -6679,8 +7161,8 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
             AND u.admin_mode IS NOT NULL AND NOT ${FLAG_SQL('u.admin_mode')}
             AND NOT ${FLAG_SQL('u.show_city')}
             AND NOT ${FLAG_SQL('u.show_distance')}` : ''}
-          AND date(u.birthdate) BETWEEN date('now','-120 years')
-            AND date('now','-18 years')) AS test_bots_verified`;
+          AND date(u.birthdate)=u.birthdate
+          AND u.birthdate BETWEEN '${birthWin133[0]}' AND '${birthWin133[1]}') AS test_bots_verified`;
   try {
     row = await first(env, statusSql117(true))
       .catch((e) => /no such column/i.test(String(e && e.message || ''))
@@ -6947,7 +7429,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           premium_purchase_currency: 'coins_or_diamonds',
           premium_real_money_purchase_enabled: false,
           real_money_topup_enabled: false,
-          message: 'Premium ist nur ein Extra: im Shop per Coins/Diamanten kaufbar, per Echtgeld noch nicht. Die Basis bleibt gratis.' });
+          message: 'Premium: nur Extra, Basis gratis. Kauf im Shop mit Coins/Diamanten.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false }, { allow: 'GET, POST' });
       // 121/7565: /premium/buy + /buy/premium + /shop/premium
@@ -6959,9 +7441,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return !premiumIntent121
         && (/topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen|payment|bezahlen|purchase|zahlung|stripe|paypal|klarna|sepa|kreditkarte|credit|guthaben/.test(path) // 102/5666
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing'))
-        ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.',
+        ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung noch aus.',
             { reason: 'topup_not_enabled', retryable: false }) // 109/6367 ehrlich: Retry hilft nicht
-        : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra: im Shop per Coins/Diamanten kaufbar, per Echtgeld hier noch nicht. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.',
+        : fail(503, 'premium_not_enabled', 'Premium nur im Shop mit Coins/Diamanten. Basis gratis.',
             { reason: 'premium_not_enabled', retryable: false,
               premium_extras_only: true, premium_required_for_basic: false,
               premium_extras_purchase_enabled: true,
@@ -7033,6 +7515,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const bodyCap = method === 'POST' && path === '/api/profile/avatar' ? PROFILE_IMAGE_BODY_MAX.avatar
         : method === 'POST' && path === '/api/profile/banner' ? PROFILE_IMAGE_BODY_MAX.banner
         : method === 'POST' && /^\/api\/(dating\/)?matches\/\d+\/(voice|chat)$/.test(path) ? 1500000 // 112/6665 Voice max. 1 MB
+        : method === 'POST' && /^\/api\/admin\/dating-test\/matches\/\d+\/voice$/.test(path) ? 1500000 // 133 TEST-Voice
         : MAX_BODY;
       const parsed = await readBody(req, bodyCap);
       // 101/5567: Logout/Appeal nie blockiert - kaputter Body
@@ -7405,6 +7888,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       if (!isAdminArea) return fail(404, 'not_found', 'Nicht gefunden.');
 
+      // 133 Zusatz: 🤖 TEST-Dating nur Haupt-Admin (Gate oben
+      // 404 fuer alle anderen, Funktion prueft selbst erneut).
+      if (path === '/api/admin/dating-test'
+          || path.startsWith('/api/admin/dating-test/'))
+        return await datingTest133(env, user, method, path, body, url);
       // 103 Support im Admin-Bereich + Test-Bots anlegen.
       if (path === '/api/admin/test-bots/seed' && method === 'POST')
         return await seedTestBots(env, user, body);
