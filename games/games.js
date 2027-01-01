@@ -1,3 +1,16 @@
+// Snapshot 132 (KI5, Aufgaben 8641-8650): Spiele-
+// Raeume genau 1/Ersteller Mitglied+Host, Tab/App-
+// verlassen beendet (auch waehrend Erstellen/Join),
+// Liste dedup je Ersteller + auto-live. AUDIT132-KI5.
+// Snapshot 130 (KI5, Aufgaben 8441-8450): Zauber-Mensch
+// EIN Mitte-Wuerfel aktive Farbe, Roll-Trefferzeit exakt
+// (Bogenlaenge+Ease-Umkehr), Umwerfen/Aufstehen gleiches
+// Feld, Funken/Arschtritt-Scherben/Blitz/10s/Ziel-Tanz,
+// strikt sequentiell, mensch3d132.js. AUDIT130-KI5.
+// Nachpruefung 23:24 (Hats: Mitte-Wuerfel, andere weg):
+// Fallback-Wuerfel-Knopf + Roll-Aktionsknopf raus, Mitte
+// immer antippbar wenn canRoll, Vorschau 1 Mitte-Wuerfel,
+// Haus-Wuerfel-CSS per Kill-Switch tot (games.css).
 // Snapshot 129 (KI4, Aufgaben 8331-8340): genau 8
 // Spiele kein neues, Spieleliste schoener (Kniffel
 // in Karte, s. games.css 129), Mensch Raum genau 1
@@ -27,7 +40,7 @@
 // Esc schliesst auch aus leerem Suchfeld, Storage-
 // Loeschung in anderem Tab klappt ehrlich zu.
 // Snapshot 126 (KI4, Aufgaben 8031-8040, Ziel-Version
-// 2027.01.01-123, Refs ?v=124): genau 8 Spiele kein
+// 2027.01.01-123, Refs ?v=128): genau 8 Spiele kein
 // neues, Mensch lustig+fluessig, jeder genau EIN
 // Wuerfel bei seinen Figuren/Haus, Felder gross
 // beruehrbar, Animationen NIE zeitgleich strikt
@@ -1194,10 +1207,15 @@
       html += '<span class="pv-ludo-token" style="left:' + hp[0] + '%;top:' + hp[1] +
         '%">' + pawnHtml(pj) + '</span>';
     }
+    // 130 Nachpruefung 23:24: Vorschau wie Spiel - genau
+    // EIN Zauber-Wuerfel in der Brettmitte, keine Haus-
+    // Wuerfel an den Ecken.
     return html + '<span class="pv-ludo-center"><span class="pv-ludo-logo">' +
-      flivantoFlameLogo85('pv') + '</span></span></div>' +
+      flivantoFlameLogo85('pv') + '</span></span>' +
+      '<span class="pv-ludo-die130">' + dicePips104(6) + '</span></div>' +
       '<p class="pv-cap">Das echte Brett: 4 Häuser in den Ecken, Kreuz-Laufstrecke mit 40 Feldern, ' +
-      'farbige Einstiegsfelder und Zielreihen zur Mitte. Mit einer 6 kommt eine Figur raus.</p>';
+      'farbige Einstiegsfelder und Zielreihen zur Mitte. In der Mitte leuchtet genau ein ' +
+      'Zauber-Würfel in der Farbe des Spielers am Zug. Mit einer 6 kommt eine Figur raus.</p>';
   }
 
   // ---- Vier gewinnt (Snapshot 56): 7 Spalten x 6 Reihen ----
@@ -3397,12 +3415,16 @@
     return Array.isArray(list) && list.length === 8 &&
       list[0].type === 'ludo' && !!list[0].title && !!RULES.ludo &&
       list[0].min === 2 && list[0].max === 4 &&
+      list[0].category === 'board' && list[0].icon === '🎲' &&
       list[1].type === 'vier-gewinnt' && !!list[1].title &&
       !!RULES['vier-gewinnt'] && list[1].min === 2 && list[1].max === 2 &&
+      list[1].category === 'board' && list[1].icon === '🔴' &&
       list[2].type === 'tic-tac-toe' && !!list[2].title &&
       !!RULES['tic-tac-toe'] && list[2].min === 2 && list[2].max === 2 &&
+      list[2].category === 'board' && list[2].icon === '❌' &&
       list[3].type === 'kniffel' && !!list[3].title &&
       !!RULES.kniffel && list[3].min === 2 && list[3].max === 4 &&
+      list[3].category === 'dice' && list[3].icon === '🎲🎲' && // 130 kein Ueberlauf
       list[4].type === 'mau-mau' && !!list[4].title &&
       !!RULES['mau-mau'] && list[4].min === 2 && list[4].max === 4 &&
       list[4].category === 'cards' && list[4].icon === '🃏' &&
@@ -4120,11 +4142,88 @@
   // CSRF-Header ueberlebt Unload (sendBeacon kann keinen
   // Header = Backend-CSRF wuerde ablehnen).
   var exitLeave129Room = null;
+  // 132: Exit-Generation. Tab/Hintergrund/App-zu waehrend
+  // eines laufenden Erstellen/Beitreten (noch kein
+  // currentRoom) muss die spaete Antwort verwerfen und
+  // den Raum verlassen - sonst lebt er ohne Nutzer weiter.
+  var exitGen132 = 0;
+  // 130/KI6 + 132: Leave, der offline/fehlgeschlagen nicht
+  // ankam, wird gemerkt und wiederholt. Liste statt 1 Slot:
+  // Raum A (fehlgeschlagen) + Raum B (Exit) ueberschrieb A,
+  // Erfolg von A loeschte die Marke von B. Alt-Wert (eine
+  // ID als Text) wird weiter gelesen.
+  function pendingLeaves132() {
+    try {
+      var raw132 = sessionStorage.getItem(
+        'flivanto-pending-leave130');
+      if (!raw132) return [];
+      if (raw132.charAt(0) === '[') {
+        var arr132 = JSON.parse(raw132);
+        return Array.isArray(arr132)
+          ? arr132.map(String).filter(Boolean).slice(-8) : [];
+      }
+      return [String(raw132)];
+    } catch (e) { return []; }
+  }
+  function pendingLeave130(id) {
+    try {
+      if (!id) {
+        sessionStorage.removeItem('flivanto-pending-leave130');
+        return;
+      }
+      var list132 = pendingLeaves132()
+        .filter(function (x) { return x !== String(id); });
+      list132.push(String(id));
+      sessionStorage.setItem('flivanto-pending-leave130',
+        JSON.stringify(list132.slice(-8)));
+    } catch (e) {}
+  }
+  function pendingLeaveDone132(id) {
+    // 132: nur die eigene ID loeschen, nie fremde Marken.
+    try {
+      var list132 = pendingLeaves132()
+        .filter(function (x) { return x !== String(id); });
+      if (list132.length) sessionStorage.setItem(
+        'flivanto-pending-leave130', JSON.stringify(list132));
+      else sessionStorage.removeItem(
+        'flivanto-pending-leave130');
+    } catch (e) {}
+  }
+  function retryPendingLeave130() {
+    pendingLeaves132().forEach(function (id) {
+      if (typeof currentRoom !== 'undefined' && currentRoom &&
+          String(currentRoom.id) === String(id) &&
+          typeof meInRoom === 'function' && meInRoom()) {
+        pendingLeaveDone132(id); return; // wieder drin
+      }
+      if (exitLeave129Room === String(id))
+        exitLeave129Room = null; // Retry darf erneut senden
+      sendLeave129(id, 'retry');
+    });
+  }
   function sendLeave129(id, reason) {
     if (!id || exitLeave129Room === String(id)) return false;
     exitLeave129Room = String(id);
+    pendingLeave130(id);
     try { sessionStorage.removeItem('flivanto-game-room'); }
     catch (e) {}
+    // 130: Liste sofort korrekt - verlassenen Raum lokal raus,
+    // nicht erst nach Server-Antwort/4-s-Poll wieder zeigen.
+    if (typeof publicRoomsCache83 !== 'undefined' &&
+        Array.isArray(publicRoomsCache83)) {
+      var before132 = publicRoomsCache83.length;
+      publicRoomsCache83 = publicRoomsCache83.filter(function (r) {
+        return String(r && r.id) !== String(id); });
+      // 132: Zaehler mitziehen, sonst Geist-"weitere Raeume".
+      if (typeof publicRoomsTotal102 !== 'undefined')
+        publicRoomsTotal102 = Math.max(
+          publicRoomsCache83.length,
+          publicRoomsTotal102 -
+            (before132 - publicRoomsCache83.length));
+      if (typeof publicSig113 !== 'undefined') publicSig113 = '';
+      if (typeof renderPublicRooms83 === 'function')
+        renderPublicRooms83();
+    }
     try {
       var pr = fetch('/api/game-rooms/' +
         encodeURIComponent(id) + '/leave', {
@@ -4133,11 +4232,20 @@
         headers: { 'content-type': 'application/json',
           'x-flivanto-csrf': '1' },
         body: JSON.stringify({ reason129: reason || 'exit' }) });
-      if (pr && pr.catch) pr.catch(function () {});
+      if (pr && pr.then) pr.then(function (r) {
+        if (r && (r.ok || r.status === 404 ||
+            r.status === 410)) {
+          pendingLeaveDone132(id); // 132 nur eigene Marke
+          if (typeof loadPublicRooms === 'function' &&
+              reason !== 'pagehide' && reason !== 'beforeunload')
+            loadPublicRooms(true); // Liste nach echtem Leave frisch
+        }
+      }).catch(function () {});
     } catch (e2) {}
     return true;
   }
   function leaveRoomOnExit129(reason) {
+    exitGen132++; // 132 auch ohne Raum: In-Flight verwerfen
     if (typeof currentRoom === 'undefined' || !currentRoom)
       return false;
     var room129 = currentRoom;
@@ -4165,12 +4273,25 @@
     if (typeof currentRoom === 'undefined' || !currentRoom ||
         currentRoom.status === 'finished') return true;
     var oldId129 = currentRoom.id;
+    // 132: Nicht-Mitglied (und nicht Host) besitzt keinen
+    // Raum - Server-Leave mit 403 blockierte sonst alles.
+    var member132 = typeof meInRoom === 'function' &&
+      meInRoom();
+    var host132 = typeof roomMeId !== 'undefined' &&
+      roomMeId != null && currentRoom.hostId === roomMeId;
+    if (!member132 && !host132) {
+      if (typeof clearRoom === 'function') clearRoom();
+      return true;
+    }
     try {
       await roomApi('/' + oldId129 + '/leave', 'POST',
         { reason129: 'switch-room' });
     } catch (e) {
-      if (!e || e.status !== 404) return false;
+      // 132: 410 Gone = Raum schon weg, wie 404 weiter.
+      if (!e || (e.status !== 404 && e.status !== 410))
+        return false;
     }
+    pendingLeaveDone132(oldId129);
     exitLeave129Room = String(oldId129);
     if (typeof clearRoom === 'function') clearRoom();
     return true;
@@ -4191,6 +4312,8 @@
           loadPublicRooms(true);
       }
     });
+    window.addEventListener('online', retryPendingLeave130);
+    setTimeout(retryPendingLeave130, 800); // 130 Alt-Leave nachholen
     window.addEventListener('message', function (e) {
       if (!e || e.origin !== location.origin ||
           e.source !== parent) return;
@@ -4692,22 +4815,18 @@
 
   // 124: keine Home-Knoepfe mehr (doppeltes Menue/Feed).
   $('reloadCatalog').onclick = function () { location.reload(); };
-  // 126 Zusatz (Hats-Screenshot): Suche/Filter kleiner
-  // auf-/zuklappbar wie im Chat - standardmaessig ZU,
-  // Zustand gemerkt (localStorage, Session-Fallback),
-  // anderer Tab zieht mit, Esc klappt zu, Fokus geht nie
-  // in ein verstecktes Panel verloren. Aktive Suche/
-  // Filter auch zugeklappt am Punkt + aria-label erkennbar.
+  // 130 (KI4, 8431-8440): Suche/Filter auf-/zuklappbar,
+  // bei JEDEM Laden standard ZU. Fehler vorher: gemerkter
+  // Offen-Zustand (local/sessionStorage) klappte die Tools
+  // beim naechsten Besuch wieder auf und schob alle 8
+  // Karten vom Handy-Bildschirm. Jetzt nur Sitzungs-
+  // Zustand im Speicher, alter Schluessel wird geloescht,
+  // Esc klappt zu, Fokus geht nie ins versteckte Panel,
+  // aktive Suche/Filter am Punkt + aria-label erkennbar.
   var TOOLS_KEY126 = 'flivanto-games-tools-open-v1';
-  var toolsOpen126 = (function () {
-    try {
-      var v126 = window.localStorage.getItem(TOOLS_KEY126);
-      if (v126 === '1') return true;
-      if (v126 === '0') return false;
-    } catch (e126) {}
-    try { return window.sessionStorage.getItem(TOOLS_KEY126) === '1'; }
-    catch (e126b) { return false; }
-  })();
+  try { window.localStorage.removeItem(TOOLS_KEY126); } catch (e130) {}
+  try { window.sessionStorage.removeItem(TOOLS_KEY126); } catch (e130b) {}
+  var toolsOpen126 = false;
   function syncToolsToggle126() {
     var btn126 = $('toolsToggle126'), panel126 = $('toolsPanel126');
     if (!btn126 || !panel126) return;
@@ -4722,14 +4841,8 @@
         : 'Suche und Filter anzeigen') +
       (active126 && !toolsOpen126 ? ' (Suche/Filter aktiv)' : ''));
   }
-  function setToolsOpen126(open126, persist126) {
+  function setToolsOpen126(open126) {
     toolsOpen126 = !!open126;
-    if (persist126 !== false) {
-      try { window.localStorage.setItem(TOOLS_KEY126,
-        toolsOpen126 ? '1' : '0'); } catch (e126) {}
-      try { window.sessionStorage.setItem(TOOLS_KEY126,
-        toolsOpen126 ? '1' : '0'); } catch (e126b) {}
-    }
     var panel126 = $('toolsPanel126'), btn126 = $('toolsToggle126');
     if (!toolsOpen126 && panel126 && document.activeElement &&
         panel126.contains && panel126.contains(document.activeElement) &&
@@ -4745,22 +4858,10 @@
       setToolsOpen126(!toolsOpen126);
     };
     if (window.addEventListener) {
-      window.addEventListener('storage', function (ev126) {
-        if (!ev126 || ev126.key !== TOOLS_KEY126) return;
-        // 127: Geloeschter Eintrag (newValue null, anderer
-        // Tab) = Standard zu, nicht alter Zustand stehen
-        // lassen. Fremdwerte weiter ignorieren.
-        if (ev126.newValue !== '1' && ev126.newValue !== '0' &&
-            ev126.newValue !== null) return;
-        var open126 = ev126.newValue === '1';
-        if (open126 !== toolsOpen126) setToolsOpen126(open126, false);
-      });
       window.addEventListener('keydown', function (ev126) {
         if (ev126.key !== 'Escape' || !toolsOpen126) return;
         var panel126 = $('toolsPanel126');
         var ae126 = document.activeElement;
-        // Nur zu, wenn Fokus im Panel/auf dem Knopf liegt -
-        // Detail-Escape und Suche-Leeren bleiben unberuehrt.
         if (ae126 && (ae126.id === 'toolsToggle126' ||
             (panel126 && panel126.contains &&
              panel126.contains(ae126) && ae126.id !== 'gameSearch')))
@@ -5316,7 +5417,10 @@
   function extractCode(raw) {
     var s = String(raw || '').trim();
     // 626: Exaktes Server-Alphabet (ohne 0/1/I/L/O, Verwechslungen).
-    var m = /#raum=([A-Za-z2-9]{6})/.exec(s) || /[?&]raum=([A-Za-z2-9]{6})/.exec(s);
+    // 130: genau 6 Zeichen Server-Alphabet mit Grenze -
+    // #raum=ABC1234 nahm vorher still die ersten 6 (falscher Raum).
+    var m = /#raum=([ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6})(?![A-Za-z0-9])/i.exec(s)
+      || /[?&]raum=([ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6})(?![A-Za-z0-9])/i.exec(s);
     var code = (m ? m[1] : s.replace(/[\s-]/g, '')).toUpperCase();
     return /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(code) ? code : '';
   }
@@ -5589,8 +5693,22 @@
     var seenM102 = Object.create(null);
     var keptSeated102 = 0, keptSpec102 = 0, keptPrio102 = 0;
     var players = [];
-    (Array.isArray(r.members) ? r.members : [])
-      .forEach(function (m, idxM102) {
+    // 132: Ersteller doppelt (Zuschauer+Spieler) - die
+    // Spieler-/Host-Zeile muss die Dedup gewinnen, sonst
+    // steht der Host als Zuschauer da. Stabile Prioritaet.
+    var members132 = (Array.isArray(r.members)
+      ? r.members.slice() : []).map(function (m, i132) {
+        return { m: m, i: i132 };
+      }).sort(function (a132, b132) {
+        var rank132 = function (x132) {
+          var m132 = x132.m || {};
+          return (m132.is_host ? 0 : 2) +
+            (m132.role === 'spectator' ? 1 : 0);
+        };
+        return rank132(a132) - rank132(b132) ||
+          a132.i - b132.i;
+      }).map(function (x132) { return x132.m; });
+    members132.forEach(function (m, idxM102) {
       if (!m || typeof m !== 'object' || Array.isArray(m)) return;
       var aiM102 = !!m.is_ai;
       var keyM102 = aiM102
@@ -5643,7 +5761,11 @@
         name: name,
         kind: ai ? 'ai' : 'human', is_ai: ai,
         aiIndex: ai ? aiIdx++ : null,
-        spectator: m.role === 'spectator', isHost: !!m.is_host,
+        spectator: m.role === 'spectator',
+        // 132: Host auch ohne is_host-Flag erkennen.
+        isHost: !!m.is_host || (!ai &&
+          seatText123(r.host_id) != null &&
+          seatText123(m.user_id) === seatText123(r.host_id)),
         seat: seatKey124(m.seat), // 124 Schluessel-Form
         // 124: echte Sitz-ID nur fuer Takeover an den
         // Server (Schluessel kennt der Server nicht).
@@ -5664,7 +5786,15 @@
       visibility: cleanText99(r.visibility) || 'code',
       status: r.status === 'ended' ? 'finished'
         : (cleanText99(r.status) || 'waiting'),
-      players: players, counts102: counts102, hostId: seatText123(r.host_id), // 123
+      players: players, counts102: counts102,
+      // 132: host_id fehlt -> Host-Mitglied ist die Quelle.
+      hostId: seatText123(r.host_id) != null
+        ? seatText123(r.host_id)
+        : (function () {
+            var h132 = players.find(function (p132) {
+              return p132.isHost && p132.user_id != null; });
+            return h132 ? h132.user_id : null;
+          })(), // 123
       // Snapshot 96: Zahlen ehrlich ganzzahlig klemmen -
       // 'x' als max_players ergab 'NaN frei' und Bot-Knoepfe
       // ohne Sperre (Vergleich mit NaN ist immer falsch).
@@ -5926,6 +6056,9 @@
     if (currentRoom && exitLeave129Room ===
         String(currentRoom.id) && meInRoom())
       exitLeave129Room = null;
+    if (currentRoom && meInRoom() &&
+        typeof pendingLeaveDone132 === 'function')
+      pendingLeaveDone132(currentRoom.id); // 132 nur eigene
     if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
     pollFails = 0;
     // Snapshot 84: Einladung genau zu diesem Raum ist erledigt.
@@ -6361,7 +6494,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D129 || // 129
+  var mensch3d120 = window.FlivantoMensch3D130 || // 130
+    window.FlivantoMensch3D129 ||
     window.FlivantoMensch3D128 ||
     window.FlivantoMensch3D126 || // 126
     window.FlivantoMensch3D125 ||
@@ -7484,7 +7618,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7657,8 +7791,31 @@
   // unveraendert, Klasse danach weg). 2D: DOM-Figur kippt,
   // 3D: WebGL-Pawn kippt (knock129). Reduced Motion: kein
   // Rollen ueber Brett, kein Umwerfen.
+  // 130: Ease-Umkehr fuer cubic-bezier(.42,0,.58,1)
+  // (ease-in-out): Zeitanteil t zu Weganteil p, damit
+  // Umwerfen/Funken exakt dann starten, wenn der Wuerfel
+  // an der Stelle ist (129: Delay max 420ms bei 980ms
+  // Roll = Figuren fielen bis ~500ms zu frueh, 2D-Delay
+  // stand am Button statt an .pawn3d = gar kein Delay).
+  function easeInOutTime130(p) {
+    // Nachpruefung 23:24: echte Umkehr - Weganteil p ->
+    // Zeitanteil. Vorher vorwaerts gerechnet (x loesen,
+    // y zurueck): Figur fiel bei 25% Weg nach 77 statt
+    // 222ms (600ms Fahrt), also ~145ms vor dem Wuerfel.
+    p = Math.max(0, Math.min(1, Number(p) || 0));
+    var lo = 0, hi = 1, u = p;
+    for (var i = 0; i < 24; i++) {
+      u = (lo + hi) / 2;
+      var y = 3 * (1 - u) * u * u + u * u * u; // y1=0,y2=1
+      if (y < p) lo = u; else hi = u;
+    }
+    u = (lo + hi) / 2;
+    return 3 * (1 - u) * (1 - u) * u * 0.42 +
+      3 * (1 - u) * u * u * 0.58 + u * u * u; // x: Zeit
+  }
   function diceRollOverBoard129(box) {
-    var center129 = box && box.querySelector('.ludo-center-die129');
+    var center129 = box && box.querySelector(
+      '.ludo-center-die130,.ludo-center-die129');
     var die129 = center129 && center129.querySelector('.dice3d');
     if (!die129) return false;
     restartRolling85(die129);
@@ -7666,17 +7823,34 @@
     var layer129 = box.querySelector('.ludo-dice-layer109');
     var w129 = layer129 && layer129.getBoundingClientRect
       ? layer129.getBoundingClientRect().width : 0;
-    if (!w129) return true;
+    if (!isFinite(w129) || w129 <= 10) return true;
+    // 130: Fahrt 600ms + Aufstehen 380ms = 980ms Queue-
+    // Schritt, alles endet VOR Hopfen/Arschtritt/Scherben.
+    var TRAVEL130 = 600, KNOCK130 = 380;
     var path129 = [[50,50],[24,32],[76,30],[78,72],[26,74],[50,50]];
-    center129.animate(path129.map(function (pt, i) {
-      return { transform: 'translate(-50%,-50%) translate(' +
-        ((pt[0]-50)/100*w129) + 'px,' + ((pt[1]-50)/100*w129) +
-        'px)', offset: i/(path129.length-1) };
-    }), { duration: 980, easing: 'ease-in-out' });
-    // 129 Zauber: magische Funken entlang des Wuerfel-Pfads
-    // (aktive Spielerfarbe + Gold), nur innerhalb des
-    // Wuerfel-Schritts (Delay+420ms <= 980ms), danach weg.
-    // Kein Spielstand, nur Effekt, 2D+3D (Overlay ueber Canvas).
+    var segLen129 = [], total129 = 0;
+    for (var s129 = 0; s129 < path129.length - 1; s129++) {
+      var dl129 = Math.hypot(path129[s129+1][0]-path129[s129][0],
+        path129[s129+1][1]-path129[s129][1]);
+      segLen129.push(dl129); total129 += dl129;
+    }
+    // 130: Offsets nach Bogenlaenge (129 gleichmaessig =
+    // Tempo sprang je Segment bis 1,6x, ruckelig).
+    var accOff130 = 0;
+    if (center129._dieRoll130) {
+      try { center129._dieRoll130.cancel(); } catch (e) {}
+    }
+    center129._dieRoll130 = center129.animate(
+      path129.map(function (pt, i) {
+        var off = i === 0 ? 0 : accOff130 / total129;
+        if (i < segLen129.length) accOff130 += segLen129[i];
+        return { transform: 'translate(-50%,-50%) translate(' +
+          ((pt[0]-50)/100*w129) + 'px,' +
+          ((pt[1]-50)/100*w129) + 'px)',
+          offset: i === path129.length - 1 ? 1 : off };
+      }), { duration: TRAVEL130, easing: 'ease-in-out' });
+    // 130 Zauber-Funken exakt auf der Wuerfel-Position,
+    // Ende <= 600+320=920ms, DOM weg <=940ms (<980).
     if (layer129 && layer129.appendChild) {
       var pc129 = center129.style &&
         center129.style.getPropertyValue('--pc');
@@ -7684,41 +7858,57 @@
         var f129 = sp129 / 17;
         var seg129 = Math.min(path129.length - 2,
           Math.floor(f129 * (path129.length - 1)));
-        var sf129 = f129 * (path129.length - 1) - seg129;
+        // Weganteil f129 gleichmaessig ueber Segmente ->
+        // echten Bogenanteil fuer Position+Zeit rechnen.
+        var segF130 = f129 * (path129.length - 1) - seg129;
+        var arc130 = 0;
+        for (var a130 = 0; a130 < seg129; a130++)
+          arc130 += segLen129[a130];
+        arc130 = (arc130 + segLen129[seg129] * segF130) /
+          total129;
         var sx129 = path129[seg129][0] +
-          (path129[seg129+1][0] - path129[seg129][0]) * sf129;
+          (path129[seg129+1][0] - path129[seg129][0]) * segF130;
         var sy129 = path129[seg129][1] +
-          (path129[seg129+1][1] - path129[seg129][1]) * sf129;
+          (path129[seg129+1][1] - path129[seg129][1]) * segF130;
         var spark129 = document.createElement('span');
-        spark129.className = 'magic-spark129';
+        spark129.className = 'magic-spark130 magic-spark129';
+        spark129.setAttribute('aria-hidden', 'true');
         spark129.style.left = (sx129 +
           ((sp129 * 37) % 7) - 3) + '%';
         spark129.style.top = (sy129 +
           ((sp129 * 53) % 7) - 3) + '%';
-        spark129.style.animationDelay =
-          Math.round(f129 * 560) + 'ms';
+        var sparkDelay130 = Math.round(
+          easeInOutTime130(arc130) * TRAVEL130);
+        spark129.style.animationDelay = sparkDelay130 + 'ms';
         if (pc129) spark129.style.setProperty('--pc', pc129);
         layer129.appendChild(spark129);
-        (function (el129) {
+        (function (el129, ms130) {
           setTimeout(function () {
             if (el129.parentNode)
               el129.parentNode.removeChild(el129);
-          }, 1150);
-        })(spark129);
+          }, ms130);
+        })(spark129, sparkDelay130 + 340);
       }
     }
-    // Figuren nahe am Pfad: Trefferzeit = Pfad-Fortschritt
-    var segLen129 = [], total129 = 0;
-    for (var s129 = 0; s129 < path129.length-1; s129++) {
-      var dl129 = Math.hypot(path129[s129+1][0]-path129[s129][0],
-        path129[s129+1][1]-path129[s129][1]);
-      segLen129.push(dl129); total129 += dl129;
-    }
+    // Figuren im Weg: Trefferzeit = Wuerfel-Position.
+    // Sichtbare Position zaehlt: Preplace-Versatz (Figur
+    // steht waehrend Wuerfel-Schritt am Startfeld, DOM-
+    // left/top ist schon Ziel) einrechnen, sonst fiel sie
+    // am falschen Feld / gar nicht. left/top/Spielstand
+    // bleiben unveraendert = Aufstehen exakt gleiches Feld.
     var knockList129 = [];
     box.querySelectorAll('.ludo-token').forEach(function (tok) {
       var tx129 = parseFloat(tok.style.left),
         ty129 = parseFloat(tok.style.top);
       if (!isFinite(tx129) || !isFinite(ty129)) return;
+      if (tok.dataset && tok.dataset.preplaced110) {
+        var m130 = /translate\((-?[\d.]+)px,(-?[\d.]+)px\)\s*$/
+          .exec(tok.style.transform || '');
+        if (m130) {
+          tx129 += Number(m130[1]) / w129 * 100;
+          ty129 += Number(m130[2]) / w129 * 100;
+        }
+      }
       var bestD129 = 1e9, bestP129 = 0, acc129 = 0;
       for (var j129 = 0; j129 < path129.length-1; j129++) {
         var ax129 = path129[j129][0], ay129 = path129[j129][1],
@@ -7734,19 +7924,38 @@
         acc129 += segLen129[j129];
       }
       if (bestD129 > 9) return; // nicht im Weg
-      var delay129 = Math.round(bestP129 * 420);
+      var delay129 = Math.round(
+        easeInOutTime130(bestP129) * TRAVEL130);
+      // 130: Delay als CSS-Var am Token, .pawn3d/::after
+      // lesen sie (animation-delay vererbt nicht).
+      // Generation: alter Cleanup darf neuen Wurf nicht
+      // vorzeitig aufstehen lassen.
+      var gen130 = (tok._knock130Gen || 0) + 1;
+      tok._knock130Gen = gen130;
+      tok.classList.add('dice-knocked130');
       tok.classList.add('dice-knocked129');
-      tok.style.animationDelay = delay129 + 'ms';
+      if (tok.style.setProperty)
+        tok.style.setProperty('--knock130-delay',
+          delay129 + 'ms');
       setTimeout(function () {
+        if (tok._knock130Gen !== gen130) return;
+        tok.classList.remove('dice-knocked130');
         tok.classList.remove('dice-knocked129');
-        tok.style.animationDelay = '';
-      }, delay129 + 560);
+        if (tok.style.removeProperty)
+          tok.style.removeProperty('--knock130-delay');
+      }, delay129 + KNOCK130);
       var pi129 = /token-(\d)/.exec(tok.className || '');
-      if (pi129) knockList129.push({ pi: Number(pi129[1]),
-        ti: Number(tok.dataset.token), delay: delay129 });
+      var ti130 = Number(tok.dataset && tok.dataset.token);
+      if (pi129 && Number.isInteger(ti130) &&
+          ti130 >= 0 && ti130 <= 3)
+        knockList129.push({ pi: Number(pi129[1]),
+          ti: ti130, delay: delay129 });
     });
-    if (knockList129.length && mensch3d120 &&
-        mensch3d120.knock129) mensch3d120.knock129(knockList129);
+    if (knockList129.length && mensch3d120) {
+      if (mensch3d120.knock130) mensch3d120.knock130(knockList129);
+      else if (mensch3d120.knock129)
+        mensch3d120.knock129(knockList129);
+    }
     return true;
   }
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
@@ -8754,7 +8963,7 @@
           ludoDiceHist.list.push({ seat: seat, value: value });
           ludoDiceHist.list = ludoDiceHist.list.slice(-1); // 108
         }
-        if (!isFirst) justRolledSeat = seat;
+        if (!isFirst && !duplicate) justRolledSeat = seat; //131 kein zweiter Roll
         try {
           sessionStorage.setItem('flivanto-ludo-dice-' + room.id,
             JSON.stringify({ bySeat: ludoDiceHist.bySeat })); // 108 keine Historie speichern
@@ -11633,13 +11842,16 @@
       var turnPi129 = players.findIndex(function (pl) {
         return turnSeat != null &&
           String(pl.seat) === String(turnSeat); });
-      var centerPi129 = turnPi129 >= 0 ? turnPi129
+      // 130 Nachpruefung: darf ich wuerfeln, ist der Mitte-
+      // Wuerfel meiner (Farbe + antippbar), auch wenn
+      // turn_seat kurz veraltet ist - kein Zweit-Knopf noetig.
+      var centerPi129 = canRoll && myIdx >= 0 ? myIdx
+        : turnPi129 >= 0 ? turnPi129
         : (myIdx >= 0 ? myIdx : 0);
       var centerPl129 = players[centerPi129] || null;
       var centerMine129 = !!(centerPl129 && room.mySeat != null &&
         String(centerPl129.seat) === String(room.mySeat));
-      var centerActive129 = !!(canRoll && centerMine129 &&
-        (turnPi129 >= 0 || st.your_turn));
+      var centerActive129 = !!(canRoll && centerMine129);
       var centerShown129 = centerPl129
         ? (st.phase === 'move' && diceVal ? diceVal
           : diceHist.bySeat[centerPl129.seat] != null
@@ -11648,7 +11860,7 @@
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
         'aria-label="Ein Würfel in der Brettmitte in der Farbe des Spielers, der dran ist">' +
         (centerPl129
-          ? '<div class="ludo-house-die109 ludo-center-die129' +
+          ? '<div class="ludo-house-die109 ludo-center-die130 ludo-center-die129' +
             (room.status === 'playing' ? ' active' : ' inactive') +
             (centerMine129 ? ' mine' : '') +
             '" style="--pc:' + playerColor100(centerPi129) + '">' +
@@ -11669,7 +11881,7 @@
       html += boardWrap(ludoBoard(room, st, canMove),
         'Mensch-ärgere-dich-nicht-Brett', 'ludo', diceLayer109);
       // Status-Chips unter dem Brett OHNE zweiten Wuerfel:
-      // nur Name + Wurf-Status, der Wuerfel steht am Haus.
+      // nur Name + Wurf-Status, Wuerfel nur in der Mitte.
       html += '<div class="player-status109" aria-label="Spieler-Status">' +
         players.map(function (pl, pi) {
           var isTurn = turnSeat != null &&
@@ -11705,17 +11917,9 @@
             : turnSeat != null ? esc(seatLabel(room, turnSeat)) + ' würfelt …' +
                 (turnIsBot ? ' (Bot würfelt selbst sichtbar mit dem Würfel in der Mitte)' : '')
               : 'Warten aufs Würfeln …') + '</p>' +
-        // 112: genau EIN Wuerfel je Spieler - kein zweiter
-        // Wuerfel-Knopf neben dem Haus-Wuerfel. Nur falls ich
-        // (kaputter Stand) kein Haus habe, bleibt der Knopf.
-        (rollAction && isPlayer && room.status === 'playing' &&
-            (myIdx < 0 || (canRoll && !centerActive129))
-          ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1" ' +
-            'data-focus-key="roll-btn" style="background:' +
-            playerColor100(myIdx >= 0 ? myIdx : 0) + '"' +
-            (canRoll ? '' : ' disabled aria-disabled="true"') + '>' +
-            (rollLocked69 ? 'Warten – Zug läuft noch …'
-              : roomBusy ? 'Würfeln …' : 'Selbst würfeln') + '</button>' : '') +
+        // 130 Nachpruefung 23:24 (Hats): KEIN zweiter
+        // Wuerfel/Knopf - gewuerfelt wird nur mit dem
+        // einen Zauber-Wuerfel in der Brettmitte.
         '</div>';
     }
     var winner = safeWinner98(room, st);
@@ -11758,8 +11962,10 @@
         })); // 118 kein Doppel-Knopf bei Sitz-Typwechsel
       var shown112 = actions.map(function (a, i) {
         return { a: a, i: i }; }).filter(function (x) {
-          return !(onBoard112 &&
-            (x.a.id === 'roll' || x.a.id === 'move')); });
+          // 130: Roll-Knopf nie (nur Mitte-Wuerfel), Move
+        // nur ueber Figuren wenn ich auf dem Brett bin.
+        return !(x.a.id === 'roll' ||
+            (onBoard112 && x.a.id === 'move')); });
       html += shown112.length
         ? '<div class="roombtns">' + shown112.map(function (x) {
             var a = x.a, i = x.i;
@@ -11848,7 +12054,7 @@
         best.dispatchEvent(ev111);
       }, true);
     }
-    wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn,.ludo-house-die109');
+    wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn,.ludo-center-die130');
     // Wuerfeln: nur der Spieler am Zug, eigener farbiger Wuerfel.
     function doRoll() {
       if (!rollAction || !canRoll || roomBusy || queueBusy111() ||
@@ -11865,8 +12071,8 @@
       sendGameAction(rollAction);
     }
     currentLudoRoll = doRoll;
-    var rollBtn = box.querySelector('[data-roll-btn]');
-    if (rollBtn) rollBtn.onclick = doRoll;
+    // 130 Nachpruefung: kein data-roll-btn mehr, nur der
+    // Mitte-Wuerfel ([data-dice-roll]) loest den Wurf aus.
     box.querySelectorAll('[data-dice-roll]').forEach(function (d) {
       if (wiredDice && wiredDice.has(d)) return;
       if (wiredDice) wiredDice.add(d);
@@ -13204,7 +13410,11 @@
   // geht (Chat -> Raumliste bzw. Liste -> Shell), wird von der
   // Antwort nicht ungefragt wieder in den Raum gezogen. Der
   // Raum bleibt ueber „Letzten Raum wieder öffnen“ erreichbar.
-  function entryStale77(prevRoomId, depthAtStart) {
+  function entryStale77(prevRoomId, depthAtStart, gen132) {
+    // 132: Tab/Hintergrund/App-zu waehrend des Sendens.
+    if (gen132 != null &&
+        typeof exitGen132 !== 'undefined' &&
+        exitGen132 !== gen132) return true;
     return prevRoomId
       ? !currentRoom || String(currentRoom.id) !== String(prevRoomId)
       : backDepth71 < depthAtStart;
@@ -13222,7 +13432,7 @@
   async function joinRoomById(id, mode) {
     if (roomBusy) return;
     var prevRoom77 = currentRoom && currentRoom.id;
-    var depth77 = backDepth71;
+    var depth77 = backDepth71, gen77 = exitGen132; // 132
     setRoomBusy(true); roomMsg('Beitreten …');
     try {
       // 129 anderer Raum = alten erst verlassen; gleicher
@@ -13234,9 +13444,12 @@
         }
         prevRoom77 = null;
       }
+      if (entryStale77(prevRoom77, depth77, gen77)) {
+        entryStaleMsg77(null); return; // 132 gar nicht erst rein
+      }
       var d = await roomApi('/' + id + '/join', 'POST',
         { mode: mode, replace_ai: false });
-      if (entryStale77(prevRoom77, depth77)) {
+      if (entryStale77(prevRoom77, depth77, gen77)) {
         entryStaleMsg77(d.room && d.room.id); return;
       }
       setRoom(d);
@@ -13246,7 +13459,8 @@
         : '✓ Du bist im Raum. Viel Spaß!');
       $('waitingTitle').scrollIntoView && $('waitingRoom').scrollIntoView({ block: 'start' });
     } catch (e) {
-      if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Beitreten');
+      if (!entryStale77(prevRoom77, depth77, gen77))
+        roomError(e, 'Beitreten');
     }
     finally { setRoomBusy(false); }
   }
@@ -13257,7 +13471,16 @@
   // Neuaufbau, kein Flackern) - waehrend Busy waren sie aktiv
   // und joinRoomById verwarf den Tipp still.
   function renderPublicRooms83() {
-    var rooms = publicRoomsCache83 || [];
+    // 132: Anzeige garantiert dedupliziert (Raum-ID), auch
+    // wenn der Cache aus einem anderen Pfad Duplikate hat.
+    var seenRender132 = Object.create(null);
+    var rooms = (publicRoomsCache83 || []).filter(
+      function (r132) {
+        var k132 = r132 && seatText123(r132.id);
+        if (!k132) return !!r132;
+        if (seenRender132[k132]) return false;
+        seenRender132[k132] = true; return true;
+      });
     // Snapshot 100: Riesen-Liste (3000 Raeume = 1,4 MB HTML)
     // fror das Handy ein - erste 100 zeigen, Rest ehrlich
     // als gekuerzt ausweisen (Zaehler im Hinweis bleibt echt).
@@ -13355,10 +13578,36 @@
       var d = await roomApi('', 'GET');
       publicRoomsLoaded = true;
       var seenRoom128 = Object.create(null);
-      var rooms = (Array.isArray(d.rooms) ? d.rooms : [])
+      var seenHost132 = Object.create(null);
+      // 132: Neuester Raum zuerst (wenn Zeit da), damit die
+      // Dedup den aktuellen statt den Alt-Raum behaelt.
+      var rawRooms132 = (Array.isArray(d.rooms)
+        ? d.rooms.slice() : []).map(function (r, i132) {
+          var t132 = r && (r.created_at || r.createdAt);
+          var ms132 = typeof t132 === 'number' ? t132
+            : Date.parse(String(t132 || '').replace(' ', 'T'));
+          return { r: r, i: i132,
+            t: isFinite(ms132) ? ms132 : 0 };
+        }).sort(function (a132, b132) {
+          return b132.t - a132.t || a132.i - b132.i;
+        }).map(function (x132) { return x132.r; });
+      var rooms = rawRooms132
         .filter(function (r) { // 128 Dedup nach Raum-ID
           if (r && typeof r === 'object') { var k128 = seatText123(r.id);
-            if (k128) { if (seenRoom128[k128]) return false; seenRoom128[k128] = true; } }
+            if (k128) { if (seenRoom128[k128]) return false; seenRoom128[k128] = true; }
+            // 132: genau 1 Raum je Ersteller (nicht je Spiel).
+            // Identitaet nur echt (ID/Username); fehlt sie,
+            // NICHT nach Spiel kollabieren (130 warf alle
+            // Raeume eines Spiels ohne Username bis auf 1 weg).
+            var hk132 = seatText123(r.host_id) != null
+              ? 'id:' + seatText123(r.host_id)
+              : seatText123(r.host_user_id) != null
+              ? 'id:' + seatText123(r.host_user_id)
+              : cleanText99(r.host_username)
+              ? 'u:' + cleanText99(r.host_username)
+                  .toLowerCase() : '';
+            if (hk132 && seenHost132[hk132]) return false;
+            if (hk132) seenHost132[hk132] = true; }
           // Snapshot 99: eine kaputte Zeile (null/String)
           // riss vorher die ganze Liste in den Fehlerpfad.
           return r && typeof r === 'object' &&
@@ -13488,7 +13737,7 @@
     if (!catalogOk) { roomMsg('⚠️ Spiele-Katalog unvollständig – bitte Seite neu laden.'); return; }
     if (roomBusy) return;
     var prevRoom77 = currentRoom && currentRoom.id;
-    var depth77 = backDepth71;
+    var depth77 = backDepth71, gen77 = exitGen132; // 132
     // Snapshot 81: Zuschauer-Wahl + KI-Staerke vom Tipp-Zeitpunkt
     // festhalten - sie wurden erst nach dem Erstellen-Request
     // gelesen, Umschalten waehrend des Sendens wechselte die
@@ -13502,6 +13751,9 @@
         return;
       }
       prevRoom77 = null; // 129 alter Raum ist weg
+      if (entryStale77(prevRoom77, depth77, gen77)) {
+        entryStaleMsg77(null); return; // 132 kein Raum im Weg
+      }
       var gg = games.find(function (x) { return x.type === $('roomGame').value; });
       var maxP = Number($('roomMax').value) || (gg ? gg.max : 4);
       // 129: client_room_id bleibt bis zum Erfolg stabil -
@@ -13523,24 +13775,62 @@
         ai_fillers: $('roomAi').value === 'fill' ? Math.max(0, Math.min(maxP - 1, (gg ? gg.min : 2) - 1)) : 0,
         ai_strength: strength81
       });
-      if (entryStale77(prevRoom77, depth77)) {
+      if (entryStale77(prevRoom77, depth77, gen77)) {
+        // 132: Raum wird verlassen -> Key frei, sonst liefert
+        // der naechste Versuch denselben toten Raum zurueck.
+        window.__flivCreateKey128 = null;
         entryStaleMsg77(d.room && d.room.id);
         if (publicRoomsLoaded) loadPublicRooms();
         return;
+      }
+      // 132: Ersteller muss Mitglied sein. Fehlt er in den
+      // Mitgliedern (oder fehlt my_user_id), einmal echt
+      // beitreten statt nur Host-Etikett ohne Platz.
+      if (!wantSpectator81 && d.room && d.room.id != null &&
+          !(Array.isArray(d.room.members) &&
+            seatText123(d.room.my_user_id) != null &&
+            d.room.members.some(function (m132) {
+              return m132 && !m132.is_ai &&
+                seatText123(m132.user_id) ===
+                  seatText123(d.room.my_user_id);
+            }))) {
+        try {
+          d = await roomApi('/' + d.room.id + '/join', 'POST',
+            { mode: 'player', replace_ai: false });
+        } catch (e132) {
+          if (entryStale77(prevRoom77, depth77, gen77)) {
+            window.__flivCreateKey128 = null;
+            entryStaleMsg77(d.room && d.room.id); return;
+          }
+          window.__flivCreateKey128 = null; // Raum existiert
+          setRoom(d);
+          roomMsg('✓ Raum erstellt (Code ' + currentRoom.code +
+            '), aber deine Mitgliedschaft ging nicht: ' +
+            (e132.message || 'Fehler') +
+            ' – bitte unten beitreten.');
+          return;
+        }
+        if (entryStale77(prevRoom77, depth77, gen77)) {
+          window.__flivCreateKey128 = null;
+          entryStaleMsg77(d.room && d.room.id); return;
+        }
       }
       if (wantSpectator81 && d.room) {
         try {
           d = await roomApi('/' + d.room.id + '/join', 'POST', { mode: 'spectator', replace_ai: false });
         } catch (e2) {
-          if (entryStale77(prevRoom77, depth77)) {
+          if (entryStale77(prevRoom77, depth77, gen77)) {
+            window.__flivCreateKey128 = null; // 132
             entryStaleMsg77(d.room && d.room.id); return;
           }
+          window.__flivCreateKey128 = null; // 132 Raum da
           setRoom(d);
           roomMsg('✓ Raum erstellt (Code ' + currentRoom.code + '), aber Zuschauer-Wechsel ging nicht: ' +
             (e2.message || 'Fehler') + ' – du bist gerade Spieler/Host im Raum.');
           return;
         }
-        if (entryStale77(prevRoom77, depth77)) {
+        if (entryStale77(prevRoom77, depth77, gen77)) {
+          window.__flivCreateKey128 = null; // 132
           entryStaleMsg77(d.room && d.room.id); return;
         }
       }
@@ -13552,7 +13842,10 @@
         (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot Tim …, Stärke ' + strength81 + ').' : '.'));
       // Oeffentliche Liste laedt setRoom bei Raumwechsel neu (78).
     } catch (e) {
-      if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Raum erstellen');
+      // 132: Key bleibt bei Netz-/Serverfehler (Retry =
+      // derselbe eine Raum), nur Erfolg/Stale loescht ihn.
+      if (!entryStale77(prevRoom77, depth77, gen77))
+        roomError(e, 'Raum erstellen');
     }
     finally { setRoomBusy(false); }
   };
@@ -13565,7 +13858,7 @@
     }
     $('roomCode').value = code;
     var prevRoom77 = currentRoom && currentRoom.id;
-    var depth77 = backDepth71;
+    var depth77 = backDepth71, gen77 = exitGen132; // 132
     setRoomBusy(true); roomMsg('Beitreten …');
     try {
       // 129 anderer Raum per Code = alten erst verlassen
@@ -13576,9 +13869,12 @@
         }
         prevRoom77 = null;
       }
+      if (entryStale77(prevRoom77, depth77, gen77)) {
+        entryStaleMsg77(null); return; // 132
+      }
       var mode = $('roomSpectator').checked ? 'spectator' : 'player';
       var d = await roomApi('/join', 'POST', { code: code, mode: mode, replace_ai: false });
-      if (entryStale77(prevRoom77, depth77)) {
+      if (entryStale77(prevRoom77, depth77, gen77)) {
         entryStaleMsg77(d.room && d.room.id); return;
       }
       setRoom(d);
@@ -13587,7 +13883,8 @@
         : d.replaced_ai ? '✓ Du hast einen Bot-Platz übernommen – der Bot ist raus, das Spiel läuft weiter.'
         : '✓ Du bist im Raum. Viel Spaß!');
     } catch (e) {
-      if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Beitreten');
+      if (!entryStale77(prevRoom77, depth77, gen77))
+        roomError(e, 'Beitreten');
     }
     finally { setRoomBusy(false); }
   };
@@ -14641,7 +14938,7 @@
         autoPollMs113('waiting', false) === 2500 &&
         autoPollMs113('playing', true) === 5000 &&
         autoPollMs113('finished', false) === 0 &&
-        AUTO113.chatMs >= 2000 && AUTO113.publicMs >= 10000 &&
+        AUTO113.chatMs >= 2000 && AUTO113.publicMs === 4000 && // 132 Liste auto-live 4s
         AUTO113.liveMs === 20000 &&
         dl113.limit === 10 && dl113.endsAt === 3010000 &&
         games.length === 8;

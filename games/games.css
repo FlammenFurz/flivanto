@@ -3064,7 +3064,7 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .game .h{font-size:14.5px}
 }
 
-/* ===== Snapshot 126 (KI4, 8031-8040, ?v=124) =====
+/* ===== Snapshot 126 (KI4, 8031-8040, ?v=127) =====
    Genau 8 Spiele kein neues, Mensch lustig+fluessig,
    jeder genau EIN Wuerfel bei seinen Figuren/Haus (64px,
    nur aktiver tippbar), Animationen strikt nacheinander,
@@ -3355,7 +3355,7 @@ html{scroll-padding-bottom:calc(112px +
  .ludo-house-die109.active.mine .dice-scene.can-roll{animation:none}}
 /* WebGL 3D wie 2D: Wuerfel-Layer ueber Canvas, Ziel-Tanz
    nur im Canvas (DOM-Tanz aus), Canvas verdeckt Wuerfel nie. */
-.mensch3d129-canvas{touch-action:none;overscroll-behavior:contain}
+.mensch3d130-canvas,.mensch3d129-canvas{touch-action:none;overscroll-behavior:contain}
 .board3d-scene.webgl129-on .ludo-token.in-goal .pawn3d{
  animation:none!important}
 .board3d-scene.webgl129-on .ludo-dice-layer109{z-index:20}
@@ -3368,7 +3368,7 @@ html{scroll-padding-bottom:calc(112px +
 .pv-kniffel{max-width:100%;overflow:hidden}
 .pv-kniffel-dice{max-width:100%}
 .game:focus-within{outline:2px solid #22c8ff;outline-offset:2px}
-@media print{.mensch3d129-wrap,.ludo-dice-layer109{display:none!important}}
+@media print{.mensch3d130-wrap,.mensch3d129-wrap,.ludo-dice-layer109{display:none!important}}
 
 /* 129 (Hats 23:10): EIN Wuerfel Brettmitte, passend
    (40px, Logo rundherum sichtbar, Ziel-Figuren frei),
@@ -3444,3 +3444,112 @@ html{scroll-padding-bottom:calc(112px +
  animation:magicSpark129 .52s ease-out both}
 @media(prefers-reduced-motion:reduce){
  .magic-spark129,.ludo-token.dice-knocked129::after{display:none}}
+
+/* ===== Snapshot 130 (KI4, 8431-8440) =====
+   Spieleliste schoener, genau 8 Spiele kein neues:
+   - Handy: Kopf kompakt (Erklaertext/Schritte nur
+     groesser), damit alle 8 Karten frueh sichtbar sind
+     und nicht erst nach langem Scrollen; Regeln/Raum/
+     Live kompakt gleich gross (44px Touch bleibt).
+   - Karten immer gleich hoch (grid-auto-rows:1fr +
+     height:100%), Knoepfe unten buendig, Titel/Meta
+     laufen nie ueber die Karte.
+   - Kniffel: Kachel 2 Wuerfel zentriert in der Karte,
+     Vorschau 5 Wuerfel eine schrumpfende Reihe in der
+     Karte, kein Ueberlauf bei 320px.
+   - Suche/Filter standard zu (games.js), unten
+     Navigation frei (Padding + Safe-Area + Scroll). */
+.grid{grid-auto-rows:1fr}
+.game{height:100%;min-width:0;overflow:hidden}
+.game .h,.game .meta{min-width:0;overflow-wrap:anywhere}
+.game[data-type="kniffel"] .ico{font-size:15px;
+ letter-spacing:-4px;padding-right:4px;overflow:hidden;
+ white-space:nowrap}
+.pv-kniffel,.pv-kniffel-dice{max-width:100%;overflow:hidden}
+.pv-kniffel-dice{grid-template-columns:repeat(5,minmax(0,1fr))}
+.pv-kniffel-die{min-width:0;max-width:52px}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+html{scroll-padding-bottom:calc(112px +
+ env(safe-area-inset-bottom))}
+@media(max-width:640px){
+ .sub,.steps{display:none}
+ h1{font-size:21px;margin:0 0 6px}
+ .listhead126{margin:0 0 6px}
+ .count{margin:0 0 6px}
+ .grid{gap:8px}
+ .game{min-height:132px;padding:10px 10px 9px;
+  grid-template-columns:38px minmax(0,1fr);gap:3px 8px}
+ .game .ico{width:38px;height:38px;font-size:21px;
+  border-radius:12px}
+ .game[data-type="kniffel"] .ico{font-size:14px}
+ .game .h{font-size:14px;line-height:1.15}
+ .game .meta{font-size:11px;line-height:1.25}
+ .cardbtns{gap:5px;margin-top:4px}
+ .cardbtns .detailbtn,.cardbtns .playbtn{height:44px;
+  min-height:44px;font-size:11.5px;padding:4px 1px;
+  border-radius:12px}
+}
+@media(max-width:360px){
+ .game{min-height:128px;padding:9px 8px}
+ .cardbtns .detailbtn,.cardbtns .playbtn{font-size:11px}
+ .pv-kniffel-dice{gap:4px}
+}
+@media print{body,main{padding-bottom:0}
+ html{scroll-padding-bottom:0}}
+
+/* ===== Snapshot 130 (KI5, 8441-8450) Zauber-Mensch =====
+   EIN Wuerfel Brettmitte 40px sichtbar/64px Treffer,
+   leuchtet in Farbe am Zug (--pc Rot/Blau/Gruen/Gelb),
+   nur aktiver Spieler antippen, verdeckt nichts dauerhaft
+   (Zielreihen/Logo rundherum frei). Fahrt 600ms +
+   Umwerfen/Aufstehen 380ms = 980ms Wuerfel-Queue-Schritt,
+   strikt vor Hopfen/Arschtritt-Scherben/Blitz/Spruch.
+   129-Fehler: animation-delay stand am Token-Button,
+   Animation an .pawn3d (vererbt nicht) = alle fielen
+   sofort; jetzt CSS-Var --knock130-delay. */
+.ludo-center-die130{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ padding:12px;z-index:21}
+.ludo-center-die130 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important}
+.ludo-token.dice-knocked130 .pawn3d{
+ animation:diceKnock129 .38s ease-in-out both!important;
+ animation-delay:var(--knock130-delay,0ms)!important;
+ transform-origin:50% 92%}
+.ludo-token.dice-knocked130::after{content:"✦";
+ animation:magicSpark129 .38s ease-out both;
+ animation-delay:var(--knock130-delay,0ms)}
+.magic-spark130{animation-duration:.32s}
+.mensch3d130-canvas{touch-action:none;overscroll-behavior:contain}
+.board3d-scene.webgl130-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl130-on .ludo-dice-layer109{z-index:20}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.dice-knocked130 .pawn3d{animation:none!important}
+ .magic-spark130,.ludo-token.dice-knocked130::after{
+  display:none}
+ .ludo-center-die130.active .dice-scene{animation:none}}
+@media print{.mensch3d130-wrap{display:none!important}}
+
+/* 130 Nachpruefung 23:24 (Hats: "In der Mitte soll der
+   Wuerfel, die anderen weg"): Haus-Wuerfel komplett weg.
+   Kein Haus-/Ecken-Wuerfel kann mehr erscheinen - auch
+   nicht aus altem/gemorphtem DOM: alles mit Haus-Klasse
+   ohne Mitte-Klasse und jede Ecken-Position die-0..3
+   ist hart aus. Sichtbar bleibt nur der eine leuchtende
+   Zauber-Wuerfel in der Brettmitte (2D + 3D-Overlay). */
+.ludo-house-die109:not(.ludo-center-die130),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+/* Vorschau wie Spiel: genau ein Zauber-Wuerfel Mitte. */
+.pv-ludo-die130{position:absolute;left:50%;top:50%;
+ width:9.5%;aspect-ratio:1;transform:translate(-50%,-50%);
+ z-index:3;background:#fff;border:3px solid #c77dff;
+ border-radius:22%;display:flex;align-items:center;
+ justify-content:center;color:#17102e;
+ box-shadow:0 0 14px #c77dff,0 0 30px #c77dff88}
+.pv-ludo-die130 .dice-pips{width:86%;height:86%}
+.pv-ludo-die130 .dice-pip.on{background:#17102e;margin:8%}
