@@ -6,6 +6,18 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="stylesheet" href="games.css">
 </head><body>
+<!-- Snapshot 96 (KI3, 5021-5030): alle 8 Spiele erneut
+     durchgespielt, kein neues Spiel. Repariert (games.js):
+     Chat-Zeit UTC ohne Zone richtig als Ortszeit +
+     Sortierung, Text-Chat client_msg_id (Retry ohne
+     Doppel-Nachricht), 500 Zeichen wie Server gezaehlt
+     (Emoji), Avatar-Initiale ganzes Emoji, kein NaN aus
+     kaputten Server-Zahlen. Bot Tim/Lisa normal,
+     Bot-Platz uebernehmbar, Brett passgenau, Drag kein
+     Scroll, 3D/2D von oben, Wuerfel Spielerfarbe, alle
+     Wuerfe sichtbar, Mensch Mitte Logo+Farbseiten,
+     Safe-Punkte, Packen/Werfen+Riss, Wuerfeln erst nach
+     Zugende, Chat Text ODER Sprachnachricht. -->
 <!-- Snapshot 95 (KI3, 4921-4930): alle 8 Spiele erneut
      durchgespielt, kein neues Spiel. Repariert (games.js):
      Sperr-Verlaengerung nach Hintergrund gedeckelt,
@@ -428,7 +440,7 @@
     <button type="button" class="detailbtn" data-quick="👏 Stark!">👏 Stark!</button>
    </div>
    <div class="chatrow" id="chatTextRow">
-    <input id="chatInput" type="text" placeholder="Nachricht schreiben …" aria-label="Chat-Nachricht" maxlength="500" enterkeyhint="send">
+    <input id="chatInput" type="text" placeholder="Nachricht schreiben …" aria-label="Chat-Nachricht, höchstens 500 Zeichen" maxlength="1000" enterkeyhint="send">
     <button type="button" class="playbtn" id="chatSend">Senden</button>
    </div>
    <div class="voicepanel89" id="voicePanel89" hidden>

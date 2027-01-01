@@ -4012,7 +4012,11 @@
     if (p.kind === 'ai' || p.is_ai)
       return '<span class="' + cls + ' bot" role="img" aria-label="Bot, kein Mensch">🤖</span>';
     var name = String(p.name || p.display_name || p.username || 'Spieler');
-    var initial = esc((name.trim().charAt(0) || '?').toUpperCase());
+    // Snapshot 96: erstes Zeichen als Codepoint, nicht
+    // charAt(0) - das zerriss Emoji/Surrogatpaare am
+    // Namensanfang zu einem kaputten Ersatzzeichen.
+    var first96 = Array.from(name.trim())[0] || '?';
+    var initial = esc(first96.toUpperCase());
     var url = safeAvatarUrl(p.avatar_url || p.host_avatar_url);
     if (!url) return '<span class="' + cls + '" aria-hidden="true">' + initial + '</span>';
     return '<span class="' + cls + '"><img data-avatar="1" data-initial="' + initial +
@@ -4192,14 +4196,26 @@
         spectator: m.role === 'spectator', isHost: !!m.is_host,
         seat: m.seat || null,
         aiSlot: m.ai_slot == null ? null : m.ai_slot,
-        score: m.score == null ? null : Number(m.score) };
+        // Snapshot 96: kaputte Server-Zahl = keine Zahl,
+        // nie 'NaN Punkte' in der Spielerliste.
+        score: m.score == null || !isFinite(Number(m.score))
+          ? null : Number(m.score) };
     });
     return { id: r.id, code: r.join_code || '', gameType: canonicalGameType(r.game_type),
       title: r.title || '', visibility: r.visibility || 'code',
       status: r.status === 'ended' ? 'finished' : r.status,
-      players: players, hostId: r.host_id, aiFill: (r.ai_fillers || 0) > 0,
-      aiFillers: r.ai_fillers || 0, aiStrength: r.ai_strength || 'normal',
-      maxPlayers: r.max_players || 4, myRole: r.my_role || null,
+      players: players, hostId: r.host_id,
+      // Snapshot 96: Zahlen ehrlich ganzzahlig klemmen -
+      // 'x' als max_players ergab 'NaN frei' und Bot-Knoepfe
+      // ohne Sperre (Vergleich mit NaN ist immer falsch).
+      aiFill: Number(r.ai_fillers) > 0,
+      aiFillers: isFinite(Number(r.ai_fillers))
+        ? Math.max(0, Math.floor(Number(r.ai_fillers))) : 0,
+      aiStrength: r.ai_strength || 'normal',
+      maxPlayers: isFinite(Number(r.max_players)) &&
+          Number(r.max_players) >= 2
+        ? Math.min(8, Math.floor(Number(r.max_players))) : 4,
+      myRole: r.my_role || null,
       state: r.state || null, ranking: r.ranking || (r.state && r.state.ranking) || null,
       winner: r.winner || (r.state && r.state.winner) || null,
       round: r.round == null ? (r.state && r.state.round) : r.round,
@@ -4450,6 +4466,17 @@
     var v = m && m.created_at;
     if (typeof v === 'number' && isFinite(v))
       return v < 1e12 ? v * 1000 : v;
+    // Snapshot 96: Server-Textnachrichten kommen aus SQLite
+    // datetime('now') = 'JJJJ-MM-TT HH:MM:SS' in UTC OHNE
+    // Zone. Date.parse liest das als Ortszeit: Anzeige war
+    // 1-2 h zu frueh und die Sortierung gegen ISO-Zeiten
+    // (eigene/Voice-Nachrichten mit Z) um Stunden schief.
+    if (typeof v === 'string') {
+      var sql96 = /^(\d{4})-(\d{2})-(\d{2})[ ](\d{2}):(\d{2})(?::(\d{2}))?$/
+        .exec(v.trim());
+      if (sql96) return Date.UTC(+sql96[1], +sql96[2] - 1,
+        +sql96[3], +sql96[4], +sql96[5], +(sql96[6] || 0));
+    }
     var t = v ? Date.parse(v) : NaN;
     return isNaN(t) ? 0 : t;
   }
@@ -4471,9 +4498,12 @@
     var log = $('chatLog');
     var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     var chatChanged = setHtml(log, chatMsgs.map(function (m) {
-      var t = m.created_at ? new Date(m.created_at) : null;
-      var time = t && !isNaN(t) ? ' <span class="chattime">' +
-        t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + '</span>' : '';
+      // Snapshot 96: gleiche Zeit-Logik wie Sortierung
+      // (UTC ohne Zone nicht als Ortszeit anzeigen).
+      var tMs96 = chatTime89(m);
+      var time = tMs96 ? ' <span class="chattime">' +
+        new Date(tMs96).toLocaleTimeString('de-DE',
+          { hour: '2-digit', minute: '2-digit' }) + '</span>' : '';
       // Profilbild: aus der Nachricht oder vom Raum-Mitglied.
       var who = m;
       if (!m.is_system && !safeAvatarUrl(m.avatar_url) && currentRoom) {
@@ -9328,8 +9358,32 @@
     }
   }
   function updateChatCount() {
-    var n = $('chatInput').value.length;
+    // Snapshot 96: Zeichen wie der Server zaehlen
+    // ([...text].length), nicht UTF-16-Einheiten - 2 Emoji
+    // waren sonst '4 / 500' und maxlength=500 liess nur
+    // 250 Emoji zu, obwohl der Server 500 Zeichen erlaubt.
+    var n = Array.from($('chatInput').value).length;
     setText($('chatCount'), n ? n + ' / 500 Zeichen' : '');
+  }
+  // Snapshot 96: Text-Chat mit client_msg_id wie Voice -
+  // ging die Antwort verloren (Timeout/Netz), erzeugte ein
+  // Retry sonst eine doppelte Nachricht im Raum. Gleiche
+  // Nachricht (Raum+Text) nach Fehler = gleiche ID, der
+  // Server liefert dann die schon gespeicherte. Bewusst
+  // neu gesendet (nach Erfolg) = neue ID.
+  var pendingChat96 = null;
+  function chatClientMsgId96(roomId, text) {
+    if (pendingChat96 && String(pendingChat96.room) === String(roomId) &&
+        pendingChat96.text === text) return pendingChat96.id;
+    var id96;
+    try {
+      if (typeof crypto !== 'undefined' && crypto.randomUUID)
+        id96 = 'gt-' + crypto.randomUUID();
+    } catch (e96) {}
+    if (!id96) id96 = 'gt-' + Date.now().toString(36) + '-' +
+      Math.floor(Math.random() * 1e9).toString(36);
+    pendingChat96 = { room: roomId, text: text, id: id96 };
+    return id96;
   }
   async function pollChat() {
     if (!currentRoom) return;
@@ -9849,6 +9903,12 @@
       roomMsg('Erst einem Raum beitreten, dann geht der Spiel-Chat.');
       return;
     }
+    // Snapshot 96: Limit wie der Server (500 Zeichen als
+    // Codepoints) ehrlich vorher melden statt Server-Fehler.
+    if (Array.from(text).length > 500) {
+      roomMsg('⚠️ Nachricht zu lang: höchstens 500 Zeichen – bitte kürzen, gesendet wurde nichts.');
+      return;
+    }
     var chatRoom70 = currentRoom.id;
     chatBusy70 = true; $('chatSend').disabled = true;
     // Snapshot 82: Schnellnachrichten gleich mit sperren -
@@ -9859,7 +9919,13 @@
       b.disabled = true;
     });
     try {
-      var d = await roomApi('/' + chatRoom70 + '/messages', 'POST', { body: text });
+      var d = await roomApi('/' + chatRoom70 + '/messages', 'POST',
+        { body: text,
+          client_msg_id: chatClientMsgId96(chatRoom70, text) });
+      // Erfolg (auch duplicate): naechster Send neue ID.
+      if (pendingChat96 && pendingChat96.text === text &&
+          String(pendingChat96.room) === String(chatRoom70))
+        pendingChat96 = null;
       // Raum inzwischen verlassen/gewechselt: Nachricht gehoert
       // nicht in den Chat des neuen Raums.
       if (!currentRoom || currentRoom.id !== chatRoom70) return;
