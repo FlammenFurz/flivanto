@@ -2136,30 +2136,30 @@ body.playing-room .dice-scene.small{width:54px;height:54px}
 @media print{.screen-shatter106,.blitz106,.ludo-count106{display:none!important}}
 
 /* Snapshot 107 (KI3, 6121-6130): Mensch als WebGL-Brett im
-   UE5-Look (mensch3d108.js, lokal, kein CDN). Canvas liegt
+   UE5-Look (mensch3d109.js, lokal, kein CDN). Canvas liegt
    passgenau ueber dem DOM-Brett; DOM-Figuren/Ziele bleiben
    als Tastatur-/Screenreader-Ebene (transparent), Tipps
    gehen aufs Canvas (Figur/Ziel/Wuerfel), Ziehen dreht
    weiter die Ansicht. Ohne WebGL / 2D-Ansicht / Kontext
    verloren: DOM-Brett wie bisher (2D/CSS-Fallback). */
 .board3d-scene[data-view-kind="ludo"]{position:relative}
-.mensch3d107-wrap{position:absolute;left:50%;top:8px;
+.mensch3d109-wrap{position:absolute;left:50%;top:8px;
  transform:translateX(-50%);width:min(96vw,54dvh,560px);
  max-width:calc(100% - 2px);aspect-ratio:1;z-index:2;
  display:none;pointer-events:none;border-radius:22px}
-.mensch3d107-wrap.webgl107-on{display:block}
-.mensch3d107-canvas{width:100%;height:100%;display:block;
+.mensch3d109-wrap.webgl107-on{display:block}
+.mensch3d109-canvas{width:100%;height:100%;display:block;
  border-radius:22px;touch-action:none;pointer-events:auto;
  box-shadow:0 26px 44px #000d,0 0 0 1px #7b2bff88,
   0 0 34px #ff2e8855}
-.mensch3d107-wrap.webgl107-on::after{content:"UE5-3D · WebGL";
+.mensch3d109-wrap.webgl107-on::after{content:"UE5-3D · WebGL";
  position:absolute;right:10px;bottom:10px;padding:3px 9px;
  border-radius:999px;background:#07031acc;color:#bfe9ff;
  font-size:11px;font-weight:800;letter-spacing:.04em;
  border:1px solid #22c8ff77;pointer-events:none}
-.mensch3d107-wrap.webgl107-failed{display:block;aspect-ratio:auto;
+.mensch3d109-wrap.webgl107-failed{display:block;aspect-ratio:auto;
  position:static;transform:none;width:auto;max-width:none}
-.mensch3d107-wrap.webgl107-failed::after{
+.mensch3d109-wrap.webgl107-failed::after{
  content:"WebGL fehlt auf diesem Gerät – 2D-Brett als Fallback";
  display:block;text-align:center;padding:6px 10px;margin:0 auto 6px;
  border-radius:999px;background:#ffe60022;color:#fff3b0;
@@ -2183,15 +2183,15 @@ body.playing-room .dice-scene.small{width:54px;height:54px}
 .board3d-scene.webgl107-on .ludo-dest:focus-visible{
  outline:3px solid #22c8ff;outline-offset:2px;opacity:1}
 @media (prefers-reduced-motion:reduce){
- .mensch3d107-canvas{box-shadow:0 10px 22px #000a}}
-@media print{.mensch3d107-wrap{display:none!important}}
+ .mensch3d109-canvas{box-shadow:0 10px 22px #000a}}
+@media print{.mensch3d109-wrap{display:none!important}}
 
 /* Snapshot 108 (KI3, 6221-6230): alle genau 8 Spiele.
    Trefferflaechen min. 48px, Touch ohne falsches Scrollen/
-   Zoomen, keine Idle-Animationen zeitgleich (Gate108 in
+   Zoomen, keine Idle-Animationen zeitgleich (Gate109 in
    games.js serialisiert den Rest), alte Wuerfel weg (jeder
    genau ein eigener unter dem Brett), Ziel-Figuren tanzen
-   dauerhaft, UE5-WebGL (mensch3d108.js). */
+   dauerhaft, UE5-WebGL (mensch3d109.js). */
 /* --- 48px ueberall, wo man tippt --- */
 .back,.chip,.detailbtn,.playbtn,.livebtn,.viewbtn,
 .chat-open71,#chatClose71,.quickrow .detailbtn,
@@ -2248,7 +2248,7 @@ body.playing-room input[type="text"],body.playing-room textarea{
 html:has(body.playing-room),body.playing-room{
  overscroll-behavior:none}
 /* --- Keine Idle-Animationen zeitgleich: Pulse/Glow/Wackeln
-   statisch, endliche Animationen serialisiert Gate108.
+   statisch, endliche Animationen serialisiert Gate109.
    Einzige Dauer-Animation: Ziel-Tanz (unten). --- */
 .ludo-token.movable,.ludo-token.movable .pawn3d,.ludo-dest,.ludo-dest.capture-dest106,
 .c4-disc.win,.ttt-cell.win,.thinkdots i,.winner-pop .trophy,
@@ -2258,16 +2258,16 @@ html:has(body.playing-room),body.playing-room{
 .ludo-token.movable{box-shadow:0 0 0 3px #fff,0 0 18px #2ee66b}
 .ludo-dest.capture-dest106{scale:1.12}
 /* --- Ziel-Figuren tanzen die ganze Zeit dauerhaft (2D/CSS;
-   WebGL tanzt in mensch3d108.js, DOM dann transparent).
+   WebGL tanzt in mensch3d109.js, DOM dann transparent).
    Versetzt je Figur ueber nth-child, Arme = pawn-arm. --- */
 .ludo-token.in-goal .pawn3d{
- animation:goalDance108 .9s ease-in-out infinite;
+ animation:goalDance109 .9s ease-in-out infinite;
  transform-origin:50% 92%}
 .ludo-token.in-goal:nth-of-type(2n) .pawn3d{animation-delay:-.3s}
 .ludo-token.in-goal:nth-of-type(3n) .pawn3d{animation-delay:-.55s}
 .ludo-token.in-goal .pawn-arm-l{transform:rotate(150deg)}
 .ludo-token.in-goal .pawn-arm-r{transform:rotate(-150deg)}
-@keyframes goalDance108{
+@keyframes goalDance109{
  0%,100%{transform:translateY(0) rotate(-7deg)}
  25%{transform:translateY(-16%) rotate(0deg) scale(1.06)}
  50%{transform:translateY(0) rotate(7deg)}
@@ -2279,60 +2279,60 @@ html:has(body.playing-room),body.playing-room{
 @media print{.ludo-token.in-goal .pawn3d{animation:none!important}}
 
 /* Snapshot 108 (KI3, 6221-6230): Mensch als WebGL-Brett im
-   UE5-Look (mensch3d108.js, lokal, kein CDN). Canvas liegt
+   UE5-Look (mensch3d109.js, lokal, kein CDN). Canvas liegt
    passgenau ueber dem DOM-Brett; DOM-Figuren/Ziele bleiben
    als Tastatur-/Screenreader-Ebene (transparent), Tipps
    gehen aufs Canvas (Figur/Ziel/Wuerfel), Ziehen dreht
    weiter die Ansicht. Ohne WebGL / 2D-Ansicht / Kontext
    verloren: DOM-Brett wie bisher (2D/CSS-Fallback). */
 .board3d-scene[data-view-kind="ludo"]{position:relative}
-.mensch3d108-wrap{position:absolute;left:50%;top:8px;
+.mensch3d109-wrap{position:absolute;left:50%;top:8px;
  transform:translateX(-50%);width:min(96vw,54dvh,560px);
  max-width:calc(100% - 2px);aspect-ratio:1;z-index:2;
  display:none;pointer-events:none;border-radius:22px}
-.mensch3d108-wrap.webgl108-on{display:block}
-.mensch3d108-canvas{width:100%;height:100%;display:block;
+.mensch3d109-wrap.webgl109-on{display:block}
+.mensch3d109-canvas{width:100%;height:100%;display:block;
  border-radius:22px;touch-action:none;pointer-events:auto;
  box-shadow:0 26px 44px #000d,0 0 0 1px #7b2bff88,
   0 0 34px #ff2e8855}
-.mensch3d108-wrap.webgl108-on::after{content:"UE5-3D · WebGL";
+.mensch3d109-wrap.webgl109-on::after{content:"UE5-3D · WebGL";
  position:absolute;right:10px;bottom:10px;padding:3px 9px;
  border-radius:999px;background:#07031acc;color:#bfe9ff;
  font-size:11px;font-weight:800;letter-spacing:.04em;
  border:1px solid #22c8ff77;pointer-events:none}
-.mensch3d108-wrap.webgl108-failed{display:block;aspect-ratio:auto;
+.mensch3d109-wrap.webgl109-failed{display:block;aspect-ratio:auto;
  position:static;transform:none;width:auto;max-width:none}
-.mensch3d108-wrap.webgl108-failed::after{
+.mensch3d109-wrap.webgl109-failed::after{
  content:"WebGL fehlt auf diesem Gerät – 2D-Brett als Fallback";
  display:block;text-align:center;padding:6px 10px;margin:0 auto 6px;
  border-radius:999px;background:#ffe60022;color:#fff3b0;
  font-size:12px;font-weight:700;border:1px solid #ffe60066}
-.board3d-scene.webgl108-on .board3d{transform:none!important;
+.board3d-scene.webgl109-on .board3d{transform:none!important;
  box-shadow:none;filter:none}
-.board3d-scene.webgl108-on .ludo-board{background:transparent;
+.board3d-scene.webgl109-on .ludo-board{background:transparent;
  box-shadow:none;border-color:transparent}
-.board3d-scene.webgl108-on .ludo-cross,
-.board3d-scene.webgl108-on .ludo-house,
-.board3d-scene.webgl108-on .ludo-field,
-.board3d-scene.webgl108-on .ludo-center,
-.board3d-scene.webgl108-on .ludo-path{visibility:hidden}
-.board3d-scene.webgl108-on .ludo-token,
-.board3d-scene.webgl108-on .ludo-dest{pointer-events:none;
+.board3d-scene.webgl109-on .ludo-cross,
+.board3d-scene.webgl109-on .ludo-house,
+.board3d-scene.webgl109-on .ludo-field,
+.board3d-scene.webgl109-on .ludo-center,
+.board3d-scene.webgl109-on .ludo-path{visibility:hidden}
+.board3d-scene.webgl109-on .ludo-token,
+.board3d-scene.webgl109-on .ludo-dest{pointer-events:none;
  background:transparent;border-color:transparent;
  box-shadow:none;animation:none;color:transparent}
-.board3d-scene.webgl108-on .ludo-token .pawn3d,
-.board3d-scene.webgl108-on .ludo-token small{opacity:0}
-.board3d-scene.webgl108-on .ludo-token:focus-visible,
-.board3d-scene.webgl108-on .ludo-dest:focus-visible{
+.board3d-scene.webgl109-on .ludo-token .pawn3d,
+.board3d-scene.webgl109-on .ludo-token small{opacity:0}
+.board3d-scene.webgl109-on .ludo-token:focus-visible,
+.board3d-scene.webgl109-on .ludo-dest:focus-visible{
  outline:3px solid #22c8ff;outline-offset:2px;opacity:1}
 @media (prefers-reduced-motion:reduce){
- .mensch3d108-canvas{box-shadow:0 10px 22px #000a}}
-@media print{.mensch3d108-wrap{display:none!important}}
+ .mensch3d109-canvas{box-shadow:0 10px 22px #000a}}
+@media print{.mensch3d109-wrap{display:none!important}}
 
 /* 108: DOM-Ziel-Tanz im WebGL-Modus nicht doppelt (Canvas tanzt) */
-.board3d-scene.webgl108-on .ludo-token.in-goal .pawn3d{
+.board3d-scene.webgl109-on .ludo-token.in-goal .pawn3d{
  animation:none!important}
-.mensch3d108-canvas{touch-action:none;overscroll-behavior:contain;
+.mensch3d109-canvas{touch-action:none;overscroll-behavior:contain;
  -webkit-user-select:none;user-select:none}
 
 /* ===== Snapshot 108 KI2 (6213-6215) ===== */
@@ -2340,8 +2340,8 @@ html:has(body.playing-room),body.playing-room{
 .dice-history{display:none!important}
 /* 6215: Ziel-Figuren tanzen dauerhaft (Ambient-Loop); Zug-/
    Tritt-/Flug-/Jubel-Animationen haben Vorrang. */
-.ludo-token.in-goal:not(.movable):not(.selected) .pawn3d:not(.hop):not(.tumble):not(.cheer):not(.entering){animation:goalDance108 .55s ease-in-out infinite alternate}
-@keyframes goalDance108{from{transform:translateY(0) rotate(-7deg)}to{transform:translateY(-9%) rotate(7deg)}}
+.ludo-token.in-goal:not(.movable):not(.selected) .pawn3d:not(.hop):not(.tumble):not(.cheer):not(.entering){animation:goalDance109 .55s ease-in-out infinite alternate}
+@keyframes goalDance109{from{transform:translateY(0) rotate(-7deg)}to{transform:translateY(-9%) rotate(7deg)}}
 /* 6214: Grosse Trefferflaechen im Spiele-Raum. */
 .playbtn,.dice-btn{min-height:56px}
 .ludo-token.movable::after{content:"";position:absolute;inset:-10px;border-radius:50%}
@@ -2350,3 +2350,131 @@ html:has(body.playing-room),body.playing-room{
 @media (prefers-reduced-motion:reduce){
   .ludo-token.in-goal .pawn3d{animation:none!important}
 }
+
+/* ===== Snapshot 109 (KI3, 6321-6330, v2027.01.01-105) =====
+   Mensch lustig (Sprechblasen) + fluessig (nur transform/
+   opacity, will-change sparsam), jeder Wuerfel direkt am
+   Haus, Trefferflaechen >=56px, Ziel-Tanz dauerhaft. */
+/* --- 6323: Wuerfel direkt am Haus (Ecken-Overlay) --- */
+.ludo-dice-layer109{position:absolute;left:50%;top:14px;
+ transform:translateX(-50%);width:min(90%,54dvh,560px);
+ aspect-ratio:1;z-index:5;pointer-events:none}
+.board3d-scene.view-2d .ludo-dice-layer109{top:8px;
+ width:min(100%,580px)}
+.board3d-scene.webgl109-on .ludo-dice-layer109{top:8px;
+ width:min(96vw,54dvh,560px)}
+.ludo-house-die109{position:absolute;display:flex;
+ flex-direction:column;align-items:center;gap:3px;
+ pointer-events:none;touch-action:none;
+ -webkit-user-select:none;user-select:none}
+.ludo-house-die109.die-0{left:-6px;top:-6px}
+.ludo-house-die109.die-1{right:-6px;top:-6px}
+.ludo-house-die109.die-2{right:-6px;bottom:-6px;
+ flex-direction:column-reverse}
+.ludo-house-die109.die-3{left:-6px;bottom:-6px;
+ flex-direction:column-reverse}
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px;pointer-events:none}
+.ludo-house-die109 .dice-front{transform:translateZ(32px)}
+.ludo-house-die109 .dice-back{transform:rotateY(180deg) translateZ(32px)}
+.ludo-house-die109 .dice-right{transform:rotateY(90deg) translateZ(32px)}
+.ludo-house-die109 .dice-left{transform:rotateY(-90deg) translateZ(32px)}
+.ludo-house-die109 .dice-top{transform:rotateX(90deg) translateZ(32px)}
+.ludo-house-die109 .dice-bottom{transform:rotateX(-90deg) translateZ(32px)}
+.ludo-house-die109 .dice-scene.can-roll{pointer-events:auto;
+ cursor:pointer;touch-action:none}
+.ludo-house-die109.active .dice-scene{
+ filter:drop-shadow(0 0 10px var(--pc)) drop-shadow(0 4px 8px #000a)}
+.ludo-house-die109.active.mine .dice-scene.can-roll{
+ outline:3px solid #2ee66b;outline-offset:3px;border-radius:16px}
+.ludo-house-die109.inactive{opacity:.85}
+.ludo-house-die109.inactive .dice-scene{filter:saturate(.7)}
+.die-name109{max-width:124px;white-space:nowrap;overflow:hidden;
+ text-overflow:ellipsis;background:#07031ad9;color:#fff;
+ border:2px solid var(--pc);border-radius:999px;
+ padding:2px 8px;font-size:11px;font-weight:800;line-height:1.25}
+.ludo-house-die109.active .die-name109{background:var(--pc);
+ color:#fff;text-shadow:0 1px 2px #0009}
+/* Status-Chips ohne zweiten Wuerfel */
+.player-status109{display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+ gap:8px;margin:8px 0}
+.player-status-chip109{display:grid;justify-items:center;gap:3px;
+ text-align:center;background:#ffffff10;
+ border:1px solid #ffffff26;border-top:5px solid var(--pc);
+ border-radius:14px;padding:8px 7px;min-height:64px}
+.player-status-chip109.active{border-color:var(--pc);
+ box-shadow:0 0 0 2px var(--pc)}
+.player-status-chip109.mine{outline:2px dashed #ffffff66;
+ outline-offset:-6px}
+/* --- 6321: Sprechblase der Figur --- */
+.fun-bubble109{position:fixed;z-index:97;pointer-events:none;
+ transform:translate(-50%,-100%);max-width:min(78vw,330px);
+ background:#fff;color:#17102e;border:3px solid #7b2bff;
+ border-radius:18px;padding:9px 13px;font-size:15px;
+ font-weight:800;line-height:1.3;text-align:center;
+ box-shadow:0 12px 26px #000a}
+.fun-bubble109::after{content:"";position:absolute;left:50%;
+ bottom:-13px;transform:translateX(-50%);
+ border:7px solid transparent;border-top:9px solid #7b2bff;
+ border-bottom:0}
+/* --- 6322: fluessig, nur transform/opacity --- */
+.dice3d{will-change:auto}
+.dice3d.rolling{will-change:transform;animation:none}
+.ludo-token{transition:none}
+.ludo-token.hopping{transition:none}
+.ludo-countbar106 i{width:100%;transform-origin:0 50%;
+ transition:none;will-change:auto}
+.fun-bubble109{will-change:transform,opacity}
+/* --- 6324: Trefferflaechen >=56px --- */
+.back,.chip,.detailbtn,.playbtn,.livebtn,.viewbtn,
+.chat-open71,#chatClose71,.quickrow .detailbtn,
+.boardctl .detailbtn,.ludo-viewctl .detailbtn,
+.domino-viewctl .detailbtn,.memory-viewctl .detailbtn,
+.table-viewctl .detailbtn,.game-card,.back-btn,.room-btn{
+ min-height:56px;min-width:56px}
+.boardctl label{min-height:56px}
+.boardctl input[type="range"]{min-height:56px;min-width:104px}
+.dice-btn{min-height:56px;min-width:56px}
+body.playing-room .dice-scene,.dice-scene{
+ width:64px;height:64px;min-width:64px;min-height:64px}
+body.playing-room .dice-scene.small,.dice-scene.small{
+ width:56px;height:56px;min-width:56px;min-height:56px}
+.kniffel-score-btn{min-height:56px;min-width:56px}
+.kniffel-die-btn{min-width:64px;min-height:92px}
+body.playing-room .quiz-answer,.quiz-answer{min-height:56px}
+.domino-boneyard{width:56px;height:84px;min-width:56px;min-height:84px}
+.domino-handtile,.domino-hand-many .domino-handtile,
+.domino-hand-huge .domino-handtile{
+ width:56px;min-width:56px;min-height:104px}
+.domino-end{min-width:64px;min-height:64px}
+.mau-pile{min-width:72px;min-height:100px}
+.mau-wish-btn{min-width:76px;min-height:64px}
+.mau-handcard{min-width:56px;min-height:80px}
+.mem-card{min-width:56px;min-height:72px}
+.ttt-cell{min-width:56px;min-height:56px}
+.c4-col{min-height:56px}
+/* Mensch Figur/Ziel: 60px Treffer-Durchmesser (unsichtbar,
+   Button bleibt Brett-Prozent, naechstes Ziel gewinnt) */
+.ludo-token::before{content:"";position:absolute;left:50%;
+ top:50%;bottom:auto;width:60px;height:60px;
+ transform:translate(-50%,-50%);border-radius:50%}
+.ludo-dest::before{content:"";position:absolute;left:50%;
+ top:50%;width:60px;height:60px;
+ transform:translate(-50%,-50%);border-radius:50%}
+.ludo-token.movable::after{content:"";position:absolute;
+ inset:-14px;border-radius:50%}
+body.playing-room .ludo-dice-layer109,
+body.playing-room .ludo-house-die109{touch-action:none;
+ overscroll-behavior:contain}
+@media (prefers-reduced-motion:reduce){
+ .fun-bubble109{will-change:auto}
+ .ludo-token.in-goal .pawn3d{animation:none!important;
+  transform:translateY(-6%)}}
+@media print{.ludo-dice-layer109,.fun-bubble109,
+ .player-status109{display:none!important}}
+
+/* 109: Jubel/Konfetti enden innerhalb ihres Queue-Jobs
+   (900ms/1800ms), nichts laeuft in den naechsten Schritt. */
+.pawn3d.cheer{animation:pawnCheer .45s ease-in-out 2}
+.confetti span{animation-duration:1.5s}
