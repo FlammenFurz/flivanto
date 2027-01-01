@@ -1,8 +1,8 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=102" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=102"><link rel="manifest" href="/manifest.webmanifest?v=102">
-<meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=103" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=103"><link rel="manifest" href="/manifest.webmanifest?v=103">
+<meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
 *{box-sizing:border-box}html{background:#07031a;color-scheme:dark}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;overscroll-behavior-y:contain;overflow-x:hidden;overflow-x:clip}
@@ -132,7 +132,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 /* Reduced Motion: keine Bewegung, alles sofort sichtbar */
 .betaInfo{border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 .betaInfo p{margin:0 0 8px}.betaInfo p:last-child{margin:0}
-.betaInfo a{color:#9fd8ff;font-weight:800;display:inline-flex;align-items:center;min-height:44px}
+.betaInfo a{color:#9fd8ff;font-weight:800;display:flex;width:fit-content;max-width:100%;align-items:center;min-height:44px;margin:4px 0} /* 107 (6193) */
 .betaInfo a:focus-visible{outline:none;box-shadow:0 0 42px 8px #22c8ff88;border-radius:8px}
 @media (max-width:360px){body{padding-inline:10px}.card{padding:15px;border-radius:19px}.card .h{font-size:22px}.card .ico{width:50px;height:50px;font-size:26px}.live .badge{top:12px;right:12px}}
 @media (prefers-reduced-motion:reduce){
@@ -148,10 +148,10 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <main>
 <p class="hello" id="hello">Schön, dass du da bist 👋</p>
 <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
-<p class="sub">Tippe auf einen Bereich – oder unten in der Leiste.</p>
+<p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu?"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">📰 News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu?"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -160,7 +160,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, YouTube-Link in jeder Schreibweise (auch YouTube Kids/TV/Live-Chat) einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos, keine Vorlagen/Filter/Effekte/Gesichtsfilter, Kommentare nur per Sprachnachricht, YouTube-Videos werden nicht heruntergeladen. Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich und täuscht keine Suche vor – Link einfügen und Merken geht trotzdem. Läuft beim Reiterwechsel weiter ohne Doppelton, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
+ <span class="p">YouTube-Link in jeder Schreibweise (auch Kids/TV/Live-Chat) einfügen, suchen und Videos merken – direkt in Flivanto, ohne App-Wechsel. Kein Upload, keine Beispielvideos, keine Vorlagen/Filter/Effekte/Gesichtsfilter, Kommentare nur per Sprachnachricht, YouTube-Videos werden nicht heruntergeladen. Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich und täuscht keine Suche vor – Link einfügen und Merken geht trotzdem. Läuft beim Reiterwechsel weiter, Live stoppt es.</span><span class="meta" id="ytMeta"></span>
  <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
@@ -187,14 +187,14 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
      Bestaetigungsmail kann im Spam landen. Kein Store-Fake. -->
 <section class="betaInfo" aria-label="Beta und App-Download">
  <p><b>Flivanto ist Beta.</b> Alles wird noch geprüft und verbessert – Echtgeld ist aus, nichts ist ein Fake-Kauf.</p>
- <p><b>Android:</b> <a href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Flivanto Android-App als APK herunterladen">Flivanto-App als APK herunterladen</a> <span id="apkVersion"></span>(direkt hier, nicht im Play Store). Android fragt beim Installieren ggf., ob Apps aus dieser Quelle erlaubt sind. Nur diese Datei von flivanto.pages.dev installieren – eine APK von einer anderen Adresse ist nicht Flivanto. Updates genauso nur von dort; für Download und Installation ist keine Zahlung nötig, wer Geld dafür verlangt, ist nicht Flivanto.</p>
+ <p><b>Android:</b> <a href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Flivanto Android-App als APK herunterladen">Flivanto-App als APK herunterladen</a> <span id="apkVersion"></span>Direkt hier, nicht im Play Store. Android fragt beim Installieren ggf., ob Apps aus dieser Quelle erlaubt sind. Nur diese Datei von flivanto.pages.dev installieren – eine APK von einer anderen Adresse ist nicht Flivanto. Updates genauso nur von dort; für Download und Installation ist keine Zahlung nötig, wer Geld dafür verlangt, ist nicht Flivanto.</p>
  <p><b>iPhone/iOS:</b> Noch keine eigene iOS-App und kein App-Store-Eintrag. Flivanto im Browser öffnen und über Teilen → „Zum Home-Bildschirm“ ablegen.</p>
  <p><b>Adresse:</b> Noch keine eigene Domain – die echte Adresse ist <b>flivanto.pages.dev</b>. Nur von dort laden; andere Adressen sind nicht Flivanto.</p>
  <p><b>Fehler gefunden?</b> Im Menü unter „Support &amp; Bug-Reports“ melden (auch im Profil zu finden) – du siehst dort den Status deiner Meldung. Test-Bots, die die Funktion prüfen, sind als 🤖 Test-Bot gekennzeichnet, kein Bot tut so, als wäre er ein Mensch.</p>
  <p><b>Bestätigungs-E-Mail:</b> Sie kann im Spam-/Junk-Ordner landen – bitte dort prüfen und als „Kein Spam“ markieren. Der Link darin meldet dich direkt in Flivanto an und führt auf flivanto.pages.dev – führt ein Link woanders hin, nicht antippen. Nicht mehrfach neu registrieren, wenn die Mail fehlt: erst Spam prüfen, dann „Bestätigung erneut senden“ bei der Anmeldung. Flivanto fragt per E-Mail nie nach deinem Passwort oder einer Zahlung – so eine Mail ist nicht von Flivanto, nicht antworten und keine Links darin antippen.</p>
 </section>
 </main>
-<script src="../live/games.js?v=102"></script>
+<script src="../live/games.js?v=103"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -227,8 +227,8 @@ addEventListener('paste',e=>{
   const s=document.getElementById('homeStatus');
   if(s){s.setAttribute('aria-live','polite');
    s.textContent='Kein Upload in Flivanto – YouTube-Link im YouTube-Bereich einfügen, er öffnet sich hier.'}}});
-if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen Bereich.';
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">📰 News ansehen →</span>'}
+if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
@@ -339,7 +339,7 @@ askYtState();
 fetch('/app-version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
  const el=document.getElementById('apkVersion');
  if(el&&d&&typeof d.versionName==='string'&&/^[0-9A-Za-z.-]{1,20}$/.test(d.versionName))
-  el.textContent='(Version '+d.versionName+') '}).catch(()=>{});
+  el.textContent='Version '+d.versionName+' · '}).catch(()=>{}); /* 107 (6193) */
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
 /* Snapshot 78 (3241, KI5): „Zum Video“/„Nochmal ansehen“ oeffnet
    genau das Mini-Video (Shell-Protokoll open-youtube-video aus
