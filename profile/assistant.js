@@ -75,12 +75,19 @@
 
   /* ---------- kleine Helfer ---------- */
   function str(v) {
-    if (v == null) return '';
+    /* 122/7649: Objekt nie als '[object Object]' zeigen;
+       Kuerzen am Codepoint, kein halbes Emoji. */
+    if (typeof v !== 'string' && typeof v !== 'number') return '';
     var s = String(v).replace(/\s+/g, ' ').trim();
-    return s.length > 500 ? s.slice(0, 500).trim() + '…' : s;
+    var cp = Array.from(s);
+    return cp.length > 500
+      ? cp.slice(0, 500).join('').trim() + '…' : s;
   }
   function num(v) {
-    if (v == null || v === '') return null;
+    /* 122/7649: true/'1e3'/Objekt ist keine echte Zahl. */
+    if (typeof v === 'string' &&
+        !/^\d+(\.\d+)?$/.test(v.trim())) return null;
+    if (typeof v !== 'number' && typeof v !== 'string') return null;
     var n = Number(v);
     return isFinite(n) && n >= 0 ? n : null;
   }
@@ -108,7 +115,11 @@
     if (author && author.charAt(0) !== '@' && !/\s/.test(author) &&
         (raw.username || raw.user_name)) author = '@' + author;
     var tags = raw.tags || raw.hashtags || '';
-    if (Array.isArray(tags)) tags = tags.join(' ');
+    if (Array.isArray(tags)) {
+      tags = tags.filter(function (t) {
+        return typeof t === 'string' || typeof t === 'number';
+      }).join(' '); /* 122/7649 */
+    }
     var video = {
       id: raw.id != null ? raw.id : (raw.video_id != null ? raw.video_id : null),
       title: str(raw.title),
@@ -268,7 +279,8 @@
   /* Eigene API, nur auf ausdrücklichen Aufruf. Kein Fremd-Dienst. */
   function fetchVideoById(id, apiBase) {
     var numeric = Number(id);
-    if (!isFinite(numeric) || numeric <= 0 || typeof fetch === 'undefined') {
+    if (!Number.isSafeInteger(numeric) || numeric <= 0 ||
+        typeof fetch === 'undefined') { /* 122/7649 */
       return Promise.resolve(null);
     }
     var base = String(apiBase || '/api').replace(/\/$/, '');
@@ -315,9 +327,9 @@
     { id: 'gifts', keys: ['geschenk', 'gift', 'coins', 'diamant', 'shop', 'aufladen', 'kaufen', 'guthaben', 'wallet', 'paypal', 'stripe', 'echtgeld', 'kreditkarte', 'sepa', 'klarna', 'tauschen', 'max', 'alles benutzen', 'alles ausgeben', 'ausgeben bis 0', 'bis 0 ausgeben', 'kein schutz', 'geschuetzt', 'geschützt', 'floor', 'mindestguthaben', 'restguthaben', 'max alles', 'guthaben leer', 'stand 0', 'coins leer', 'diamanten leer', 'wallet max', 'alles tauschen', 'rest 0', 'tausche', 'bis 0', 'bis null', 'auf null', 'stand null', 'komplett tauschen', 'alles weg', 'spread' /* 117/7152 */, 'tausch-abstand', 'tauschabstand', 'mindeststand', 'reststand', 'split guthaben', 'available coins'] /* 118/7259 */ /* 110/6460 */ /* 107/6160 + 108/6260 */,
       title: 'Geschenke, Coins & Diamanten',
       text: 'Geschenke gibt es nur im Live – dort kannst du sie an den Host oder Gäste schicken. Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie tauschen (auch mit Schnellbeträgen und Max = voller Stand), deine Buchungen sehen (mit Filter, Suche und CSV-Download) und im Shop mit Coins/Diamanten kaufen (mit Suche, Sortierung und „Nur bezahlbare“). Direkt dorthin geht es auch per #wallet, #shop oder #buchungen am Profil-Link. Wichtig und ehrlich: Echtgeld-Aufladen ist deaktiviert, solange kein Zahlungsanbieter angebunden ist – die Pakete im Shop sind nur deaktiviert sichtbar, es wird nichts abgebucht und nichts gutgeschrieben. Tausch und Kauf gelten erst nach Server-Bestätigung mit neuem Guthaben. Alle Coins und Diamanten sind benutzbar, beide auch als Bruchteil (z. B. 10,5) und mit Tausender-Punkten (z. B. 1.000) – auch Kleinstbeträge gehen komplett weg (Beträge gehen auch als ,5), angezeigt werden Coins gesamt, Diamanten gesamt und der Wert; Max tauscht alles, dein Stand darf 0 werden, nie negativ. Dein Guthaben aktualisiert sich im Profil automatisch und sanft im Hintergrund – du musst nichts manuell neu laden. Die Basis bleibt gratis; ⭐ Premium ist nur Extra (Profil hervorheben (⭐ Goldring), im Dating „Wer mag mich“ sehen; große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar, nicht Premium-gesperrt), nur mit Coins/Diamanten, Echtgeld ist aus und es verlängert sich nie automatisch.' },
-    { id: 'premium', keys: ['premium', 'abo premium', 'wer mag mich', 'goldring', 'basis gratis', 'gratis basis', 'premium extra', 'premium kaufen', 'premium extra', 'basis kostenlos', 'premium abgelaufen', 'premium nur extra', 'basis bleibt gratis', 'echtgeld aus', 'premium bis 0', 'premium volles guthaben', 'premium alles ausgeben'] /* 114/6855 */ /* 110/6460 */ /* 107/6160 + 108/6260 */,
+    { id: 'premium', keys: ['premium', 'abo premium', 'wer mag mich', 'goldring', 'basis gratis', 'gratis basis', 'premium extra', 'premium kaufen', 'basis kostenlos', 'premium abgelaufen', 'premium nur extra', 'basis bleibt gratis', 'echtgeld aus', 'premium bis 0', 'premium volles guthaben', 'premium alles ausgeben'] /* 114/6855 */ /* 110/6460 */ /* 107/6160 + 108/6260 */,
       title: 'Premium',
-      text: 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.' }, /* 118/7258 */
+      text: 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.' }, /* 118/7258 + 122/7649 */
     { id: 'dating', keys: ['dating', 'match', 'flirt', 'kennenlernen', 'partner'],
       title: 'Dating',
       text: 'Dating ist nur für Erwachsene (18+) und funktioniert erst, wenn du selbst ein Dating-Profil erstellt und deine Stadt nur im Dating zeigst – im Profil steht nie ein Standort und genaue Koordinaten werden nie gezeigt. Nach einem Match geht es nur per Sprachnachricht – Text gibt es im Dating nicht. Ohne eigenes Dating-Profil ist Dating unsichtbar – auch oben in der Navigation.' },
@@ -330,7 +342,7 @@
     { id: 'admin', keys: ['admin', 'moderator', 'rang', 'admin badge', 'admin-badge', 'abzeichen', 'admin erkennen', 'wer ist admin', 'admin modus', 'admin-modus', 'admin versteckt', 'admin schalter', 'admin-modus schalter', 'kein admin badge', 'sieht man admin', 'admin sehen', 'admin erkennbar'] /* 118/7259 */ /* 110/6460 */ /* 107/6160 + 108/6260 */,
       title: 'Admin-Bereich',
       text: 'Admin ist öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.' },
-    { id: 'support', keys: ['support', 'bug', 'bug melden', 'fehler melden', 'problem melden', 'fehler im profil', 'interner fehler', 'bug-report', 'bugreport', 'test-bot', 'testbot', 'meldung schreiben', 'hilfe fehler', 'support melden', 'meldung status', 'bug status', 'support status', 'profil laedt nicht', 'profil lädt nicht', 'zahlen strich', 'zahlen fehlen', 'meldung erledigt', 'fehlerbericht', 'fehler report', 'report schreiben', 'meldung senden', 'status unbekannt' /* 117/7155 */, 'bug behoben', 'zahlen strich', 'zahlen sind strich', 'zahlen fehlen', 'beitraege laden nicht', 'beiträge laden nicht', 'profil zahlen', 'follower zahl falsch', 'support ticket', 'ticket status', 'meldung wo', 'bug report'] /* 118/7259 */ /* 111/6560 */ /* 110/6460 */ /* 107/6160 + 108/6260 + 109/6360 */,
+    { id: 'support', keys: ['support', 'bug', 'bug melden', 'fehler melden', 'problem melden', 'fehler im profil', 'interner fehler', 'bug-report', 'bugreport', 'test-bot', 'testbot', 'meldung schreiben', 'hilfe fehler', 'support melden', 'meldung status', 'bug status', 'support status', 'profil laedt nicht', 'profil lädt nicht', 'zahlen strich', 'zahlen fehlen', 'meldung erledigt', 'fehlerbericht', 'fehler report', 'report schreiben', 'meldung senden', 'status unbekannt' /* 117/7155 */, 'bug behoben', 'beitraege laden nicht', 'beiträge laden nicht', 'profil zahlen', 'follower zahl falsch', 'support ticket', 'ticket status', 'meldung wo', 'bug report'] /* 118/7259 */ /* 111/6560 */ /* 110/6460 */ /* 107/6160 + 108/6260 + 109/6360 */,
       title: 'Support & Bug-Reports',
       text: 'Im Profil unter „Support & Bug-Reports“ (oder per #support am Profil-Link) schreibst du eine Meldung: Art wählen (Bug, Anmeldung, Wallet/Shop, Live, Chat, Spiele, Profil, Sonstiges), kurzer Titel, Beschreibung, was passiert ist. Sie landet im Support, und du siehst deine Meldungen dort mit Status: offen, wird geprüft, behoben oder geschlossen. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Ein angefangener Entwurf bleibt nur für dein Konto auf diesem Gerät erhalten, bis du ihn sendest. Test-Bots, die die Funktion prüfen, schreiben ihre eigene Meldung in diese Liste und sind überall als 🤖 Test-Bot gekennzeichnet (Name und Abzeichen) – kein Bot tut so, als wäre er ein Mensch oder Support, und kein Bot antwortet in deiner Meldung. Der Status deiner Meldungen aktualisiert sich automatisch und sanft im Hintergrund, solange du im Profil bist.' }, /* 117/7155 */
     { id: 'profile', keys: ['profil', 'bio', 'profilbild', 'banner', 'links', 'highlight', 'beitrag', 'beiträge', 'konto', 'account', 'banner verdeckt', 'profilbild verdeckt', 'banner aendern', 'banner ändern', 'highlight anpinnen', 'beitraege', 'zahlen im profil', 'zahlen aktualisieren', 'zahlen automatisch', 'follower zahl aktualisiert', 'zahlen live', 'profil zahlen neu laden', 'zahlen neu laden', 'zahlen flackern', 'flackern', 'zahlen automatisch aktualisieren', 'guthaben automatisch', 'support status automatisch'] /* 116/7058 */ /* 113/6759 */, /* 109/6360 */
@@ -338,7 +350,7 @@
       text: 'Im Profil siehst du Banner, Profilbild, Bio, Interessen, Links (wenn gespeichert) und deine echten Zahlen (Gefolgt/Follower/Videos/Likes/Kommentare) – Follower/Gefolgt antippen öffnet die echten Listen. Die Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – du musst nichts manuell neu laden; „–“ heißt unbekannt, nicht 0. Darunter stehen Beiträge, Highlights (bis zu 3 angepinnte eigene Videos), Empfohlen, Gelikt, Gemerkt, Privat. Über „Profil bearbeiten“ änderst du Name, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (antippen oder „Profilbild einrichten“, Bild auswählen oder direkt fotografieren, Zuschnitt mit Vorschau – ziehen, zoomen, drehen –, hochladen oder entfernen; gespeichert ist es erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 eigene Links (nur https://, keine Kurzlinks, die das Ziel verstecken, Domain ohne https:// wird ergänzt, mit Live-Vorschau/Testen, Name und Adresse, Reihenfolge änderbar; Video-Plattform-Links sind nicht möglich, andere öffnen in einem neuen Tab). Banner ist voll sichtbar und wird nicht vom Profilbild verdeckt (das sitzt darunter); beide kannst du direkt im Profilkopf antippen, und bei einem kurzen Ladefehler lädt das Bild automatisch erneut; offene Punkte der Profil-Stärke sind Knöpfe zum Einrichten. Spiele-Statistiken stehen dort nur für die 8 Spiele (Mensch ärgere Dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz) und nur mit echten Server-Zahlen. Darunter Wallet mit Buchungen, Shop, Einstellungen und Support & Bug-Reports: dort schreibst du eine Meldung (Art, Titel, Beschreibung), sie landet im Support und du siehst deine Meldungen mit Status (offen, wird geprüft, behoben, geschlossen). Test-Bots, die die Funktion prüfen, schreiben ihre eigene Meldung dort und sind überall als 🤖 Test-Bot gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support, und kein Bot antwortet in deiner Meldung. Direkt dorthin geht es per #support am Profil-Link. Im Shop, beim Tauschen, für Premium und für Geschenke im Live sind alle deine Coins und Diamanten benutzbar, Max ist der volle Stand. Deine Stadt wird nur im Dating gezeigt, wenn du das ausdrücklich einschaltest – nie im Profil. Admin ist öffentlich nicht erkennbar – es gibt kein sichtbares Admin-Abzeichen und keinen Rang am Profil.' },
     { id: 'friends', keys: ['freund', 'folgen', 'follower', 'posteingang', 'nachricht', 'inbox', 'freunde einladen', 'einladung wegmachen', 'einladen weg', 'einladung ausblenden', 'einladung wieder anzeigen', 'einladung kommt wieder', 'karte kommt wieder'] /* 119/7343 */,
       title: 'Freunde & Posteingang',
-      text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Dort steht auch die Karte „Freunde einladen“: Sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – einen Knopf, sie wieder anzuzeigen, gibt es ehrlich nicht (nur wenn dein Browser Speichern blockiert, bleibt sie wenigstens für diese Sitzung weg und die App sagt das ehrlich). Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über „Folgen“ an seinem Profil.' },
+      text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Dort steht auch die Karte „Freunde einladen“: Sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – nur der ausdrückliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder (wenn dein Browser Speichern blockiert, bleibt sie wenigstens für diese Sitzung weg und die App sagt das ehrlich). Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über „Folgen“ an seinem Profil.' },
     { id: 'create', keys: ['erstellen', 'starten', 'was kann ich machen', 'bereiche'],
       title: 'Starten & Bereiche',
       text: 'Einen eigenen Video-Upload gibt es nicht. Starte ein Live, geh in Chaträume (nur Sprachnachrichten), ins Dating (nur mit eigenem Dating-Profil, nur Sprachnachrichten) oder in den Spiele-Raum mit den 8 Spielen. Kommunikation außerhalb von Live und Spielen geht nur per Sprachnachricht.' },

@@ -362,7 +362,9 @@
         .then(function () { return apiRetry(path, tries - 1, (attempt || 0) + 1); });
     });
   }
-  function initial(name) { return esc((String(name || '?').trim()[0] || '?').toUpperCase()); }
+  function initial(name) { /* 122/7641 Emoji/Codepoint, kein halbes Surrogat */
+    return esc((Array.from(String(name || '?').trim())[0] || '?').toUpperCase());
+  }
   /* 5752: Bildfehler ist oft nur kurz (503/429 bei parallelen
      Profil-Calls) - erst 2x mit Abstand neu laden, dann ehrlich
      Initiale/'laedt nicht'. Vorher war das Profilbild nach einem
@@ -408,7 +410,7 @@
       safeImgUrl(u.cover_image_url) || null;
   }
   function avatar(u, sm) {
-    var name = strVal(u.display_name) || strVal(u.username) || '?';
+    var name = safeDisplayName(u) || '?'; /* 122/7645 kein Schild-Initial */
     var url = avatarUrlOf(u);
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
       (url ? '<img alt="" data-initial="' + initial(name) +
@@ -416,10 +418,16 @@
   }
   function when(ts) {
     if (!ts) return '';
-    var d = new Date(String(ts).replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(ts) ? '' : 'Z'));
+    /* 122/7641 Epoch-Zahl wie fmtDate; Zukunft ist nicht 'jetzt'. */
+    var d = typeof ts === 'number' && isFinite(ts) && ts > 0
+      ? new Date(ts < 1e12 ? ts * 1000 : ts)
+      : typeof ts === 'string'
+      ? new Date(ts.replace(' ', 'T') +
+          (/Z|[+-]\d\d:?\d\d$/.test(ts) ? '' : 'Z'))
+      : new Date(NaN);
     if (isNaN(d)) return '';
     var diff = (Date.now() - d.getTime()) / 1000;
-    if (diff < 60) return 'jetzt';
+    if (diff >= 0 && diff < 60) return 'jetzt';
     if (diff < 3600) return Math.floor(diff / 60) + ' Min.';
     if (diff < 86400) return Math.floor(diff / 3600) + ' Std.';
     return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -1165,6 +1173,11 @@
            versteckt, kein Badge. 'Chefkoch' bleibt ehrlich. */
         /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)/.test(v) ||
         /flivanto(chef|owner|inhaber|gruender|founder)|(chef|owner|inhaber|gruender|founder)flivanto/.test(compactLabel) ||
+        /* 122/7645: AdminMax/MaxAdmin/ModeratorMax ist
+           dieselbe Imitation ohne Trenner ('Chefkoch'
+           bleibt ehrlich, chef steht hier nicht). */
+        /^(superadmin|hauptadmin|sysadmin|admin|moderator)/.test(compactLabel) ||
+        /(superadmin|hauptadmin|sysadmin|admin|moderator)$/.test(compactLabel) ||
         /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)+$/.test(v.replace(/\s/g, ''))) {
       label = '';
     }
@@ -1283,7 +1296,7 @@
     var raw = [pv && pv.profile_links, pv && pv.links,
       me && me.profile_links, me && me.links]
       .filter(Array.isArray)[0] || [];
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = []; /* 122/7648 */
     raw.forEach(function (l) {
       if (out.length >= 5) return;
       /* Snapshot 62 (1662): erste echte Zeichenkette gewinnt - ein
@@ -2850,7 +2863,7 @@
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
          ohne Dubletten (Gross-/Kleinschreibung egal) anzeigen. */
       var heroName = safeDisplayName(me); /* 107/6157 kein Admin-Badge-Name */
-      var seenInterest = {}, interestList = strVal(pv.interests).split(',')
+      var seenInterest = Object.create(null), interestList /* 122/7641 constructor-Interesse */ = strVal(pv.interests).split(',')
         .map(function (i) { return i.trim(); })
         .filter(function (i) {
           var k = i.toLowerCase();
@@ -2877,14 +2890,26 @@
          mussten jedes Mal neu geoeffnet werden. Nur bei
          gleichem Konto (Wechsel leert oben die Caches). */
       var keepOpen = [], keepFocusId = '', keepSel = null;
+      var keepFocusSel = ''; /* 122/7648 Knopf ohne id */
       var keepScroll = window.scrollY || 0;
       if (!prevMe || mainNameKey(prevMe.username) ===
           mainNameKey(me.username)) {
         el.querySelectorAll('details.flv-acc[open]')
           .forEach(function (d) { if (d.id) keepOpen.push(d.id); });
         var ae = document.activeElement;
-        if (ae && el.contains(ae) && ae.id) {
-          keepFocusId = ae.id;
+        if (ae && el.contains(ae)) {
+          if (ae.id) keepFocusId = ae.id;
+          else if (ae.getAttribute &&
+              (ae.getAttribute('data-goto-friends') ||
+               ae.getAttribute('data-strength-goto'))) {
+            var fk = ae.getAttribute('data-goto-friends')
+              ? 'data-goto-friends' : 'data-strength-goto';
+            keepFocusSel = '[' + fk + '="' +
+              ae.getAttribute(fk).replace(/"/g, '') + '"]';
+          } else if (ae.tagName === 'SUMMARY' &&
+              ae.parentNode && ae.parentNode.id) {
+            keepFocusSel = '#' + ae.parentNode.id + ' > summary';
+          }
           if (typeof ae.selectionStart === 'number') {
             keepSel = [ae.selectionStart, ae.selectionEnd];
           }
@@ -3078,7 +3103,7 @@
             im.remove();
           } else {
             var ava = im.parentNode;
-            ava.textContent = (heroName.trim()[0] || '?').toUpperCase();
+            ava.textContent = (Array.from(heroName.trim())[0] || '?').toUpperCase(); /* 122/7641 */
           }
         });
       });
@@ -3092,8 +3117,10 @@
         if (d && !d.open) d.open = true;
       });
       if (keepOpen.length) navSyncAccordions();
-      if (keepFocusId) {
-        var kf = document.getElementById(keepFocusId);
+      if (keepFocusId || keepFocusSel) {
+        var kf = keepFocusId
+          ? document.getElementById(keepFocusId)
+          : el.querySelector(keepFocusSel); /* 122/7648 */
         if (kf && !kf.disabled) {
           kf.focus({ preventScroll: true });
           if (keepSel && kf.setSelectionRange) {
@@ -3661,8 +3688,13 @@
   }
   function fmtNum(v) {
     var n = numVal(v);
-    return n == null ? '–'
-      : n.toLocaleString('de-DE', { maximumFractionDigits: 15 }); /* 5754: Kleinststand != 0 */
+    if (n == null) return '–';
+    var s = n.toLocaleString('de-DE',
+      { maximumFractionDigits: 15 }); /* 5754: Kleinststand != 0 */
+    /* 122/7642: 4e-16 rundete auf '0', obwohl Stand >0 und
+       bis exakt 0 benutzbar - ehrlich als Kleinstbetrag. */
+    return n !== 0 && (s === '0' || s === '-0')
+      ? plainAmountString(n).replace('.', ',') : s;
   }
   function fmtEur(v) {
     var n = numVal(v);
@@ -4017,7 +4049,7 @@
     var tiers = [i.tier, i.plan, i.type, i.premium_plan,
       i.subscription_plan].map(normField).filter(Boolean);
     var tierPrem = tiers.some(function (x) {
-      return /^premium([_\-+\s]|$)/.test(x);
+      return /^premium([_\-+\s]|\d|$)/.test(x); /* 122/7643 premium30d wie premiumFlagPlan */
     });
     var tierBasis = tiers.some(function (x) {
       return /^(basis|basic|free|gratis)$/.test(x);
@@ -4162,7 +4194,7 @@
     return null;
   }
   function fmtCount(v) {
-    var n = intVal(v);
+    var n = countVal(v); /* 122/7641 dt. Tausender wie statsFrom */
     return n != null && n >= 0 ? fmtNum(n) : '–';
   }
   /* Snapshot 101 (5551): Coins ganz, Diamanten auch Bruchteil,
@@ -4568,7 +4600,19 @@
     var seen = [], vals = [];
     names.forEach(function (n) {
       if (me[n] === undefined) return;
-      var k = typeof me[n] + ':' + String(me[n]).trim().toLowerCase();
+      /* 122/7645: true/1/'true'/'on' ist derselbe Stand,
+         kein Alias-Widerspruch (DB-1 neben JSON-true). */
+      var rawV = me[n], k;
+      if (rawV === true || rawV === 1 ||
+          (typeof rawV === 'string' &&
+           /^(true|1|on|an|yes|ja|enabled|aktiv|y)$/i
+             .test(rawV.trim()))) k = 'bool:1';
+      else if (rawV === false || rawV === 0 ||
+          (typeof rawV === 'string' &&
+           /^(false|0|off|aus|no|nein|disabled|inactive)$/i
+             .test(rawV.trim()))) k = 'bool:0';
+      else k = typeof rawV + ':' +
+        String(rawV).trim().toLowerCase();
       if (seen.indexOf(k) < 0) { seen.push(k); vals.push(me[n]); }
     });
     if (vals.length > 1) return '__flv_conflict__';
@@ -4897,7 +4941,11 @@
     /* Wie Server: 100 Coins = 1,49 EUR, 100 Diamanten = 1 EUR,
        centgenau gerundet, Bruchteil-Diamanten zaehlen mit. */
     var cents = Math.round(u.coins * 1.49 + u.diamonds);
-    return isFinite(cents) ? cents / 100 : null;
+    /* 122/7642: jenseits MAX_SAFE waere der EUR-Wert
+       gerundet falsch - ehrlich unbekannt statt Fake. */
+    return isFinite(cents) &&
+      Math.abs(cents) <= Number.MAX_SAFE_INTEGER
+      ? cents / 100 : null;
   }
   /* Wirksame Wallet: bestaetigter Stand, kaputte/fehlende Felder
      aus dem eigenen Katalog-Stand ergaenzt (nie Fremdkatalog).
@@ -5042,6 +5090,19 @@
     /* 121/7547: Fokus/Cursor im Tausch-Formular halten. */
     var keepExFocus = document.activeElement === oldAmt
       ? 'amt' : document.activeElement === oldDir ? 'dir' : '';
+    /* 122/7648: Fokus auf Max/Schnellbetrag/Tausch-Knopf
+       ueberlebt Neuaufbau statt ins Leere zu fallen. */
+    var keepExSel2 = '';
+    var exAe = document.activeElement;
+    if (!keepExFocus && exAe && body.contains(exAe)) {
+      if (exAe.id) keepExSel2 = '#' + exAe.id;
+      else if (exAe.getAttribute &&
+          exAe.getAttribute('data-ex-quick')) {
+        keepExSel2 = '[data-ex-quick="' +
+          exAe.getAttribute('data-ex-quick')
+            .replace(/"/g, '') + '"]';
+      }
+    }
     var keepExSel = oldAmt &&
       typeof oldAmt.selectionStart === 'number'
       ? [oldAmt.selectionStart, oldAmt.selectionEnd] : null;
@@ -5196,6 +5257,12 @@
       preview();
     });
     if (keepAmt) preview(true); /* Vorschau zum erhaltenen Betrag zeigen */
+    if (keepExSel2 && !walletState.exchanging) { /* 122/7648 */
+      var exF = body.querySelector(keepExSel2);
+      if (exF && !exF.disabled) {
+        exF.focus({ preventScroll: true });
+      }
+    }
     if (keepExFocus && !walletState.exchanging) { /* 121/7547 */
       (keepExFocus === 'dir' ? dir : amt)
         .focus({ preventScroll: true });
@@ -6193,7 +6260,7 @@
     }
     /* Snapshot 52 (653): Dubletten im Katalog nur einmal zeigen,
        IDs/Kategorien typ-unabhaengig vergleichen (7 vs. '7'). */
-    var seenItem = {}, seenCat = {};
+    var seenItem = Object.create(null), seenCat = Object.create(null); /* 122/7643 constructor-ID */
     /* Snapshot 62 (1666): ID nur Text/ganze Zahl - ein Objekt wurde
        als '[object Object]' Kategorie/Artikel gezeigt. */
     var idKey = function (v) {
@@ -6389,7 +6456,7 @@
     /* Snapshot 62 (1666): ein Artikel nur einmal im Besitz -
        aktive Zeile gewinnt, sonst die erste; nicht aktiv UND
        abgelaufen zugleich zeigen. */
-    var seenInv = {};
+    var seenInv = Object.create(null); /* 122/7643 */
     var invAll = arrOf(data.inventory).map(function (i) {
       /* 111/6557: id/itemId ist dieselbe Inventar-Zeile,
          Widerspruch id!=item_id = Zeile weg. */
@@ -6437,7 +6504,7 @@
            (intVal(id) != null ? String(intVal(id)) : 'Artikel'));
     };
     var topup = (data.topup && typeof data.topup === 'object') ? data.topup : {};
-    var seenPack = {};
+    var seenPack = Object.create(null); /* 122/7643 */
     var packs = arrOf(topup.packs).filter(function (pk) {
       var pkKey = [strVal(pk.name), eurVal(pk.price_eur),
         intVal(pk.coins), intVal(pk.diamonds)].join('|');
@@ -6453,7 +6520,7 @@
        den es hier nicht gibt. Unbekannte Anbieter fallen weg. */
     var provLabels = { paypal: 'PayPal',
       stripe: 'Karte / Apple Pay / Google Pay' };
-    var seenProv = {};
+    var seenProv = Object.create(null); /* 122/7643 */
     var providers = arrOf(topup.providers).filter(function (pr) {
       var pid = normField(pr.id);
       if (!Object.prototype.hasOwnProperty.call(provLabels, pid) || seenProv[pid]) return false; /* 106/6055 */
@@ -6524,6 +6591,22 @@
     var shopAe = document.activeElement;
     var shopFocusId = shopAe && body.contains(shopAe) && shopAe.id
       ? shopAe.id : '';
+    /* 122/7648: Kategorie-/Kauf-Knopf ohne id behaelt Fokus. */
+    var shopFocusSel = '';
+    if (!shopFocusId && shopAe && body.contains(shopAe) &&
+        shopAe.getAttribute) {
+      if (shopAe.getAttribute('data-shop-cat')) {
+        shopFocusSel = '[data-shop-cat="' +
+          shopAe.getAttribute('data-shop-cat')
+            .replace(/"/g, '') + '"]';
+      } else if (shopAe.getAttribute('data-buy')) {
+        shopFocusSel = '[data-buy="' +
+          shopAe.getAttribute('data-buy').replace(/"/g, '') +
+          '"][data-cur="' +
+          (shopAe.getAttribute('data-cur') || '')
+            .replace(/"/g, '') + '"]';
+      }
+    }
     var shopSel = shopAe &&
       typeof shopAe.selectionStart === 'number'
       ? [shopAe.selectionStart, shopAe.selectionEnd] : null;
@@ -6588,8 +6671,9 @@
               'Suche &amp; Filter zurücksetzen</button></div>' : '')) +
       '<p class="flv-note">🎁 Geschenke kaufst du nicht als Inventar – sie werden nur im Live gesendet.</p>';
     var shopQ = body.querySelector('#flv-shop-q');
-    if (shopFocusId) {
-      var sf = body.querySelector('#' + shopFocusId);
+    if (shopFocusId || shopFocusSel) {
+      var sf = body.querySelector(
+        shopFocusId ? '#' + shopFocusId : shopFocusSel);
       if (sf && !sf.disabled) {
         sf.focus({ preventScroll: true });
         if (shopSel && sf.setSelectionRange) {
@@ -7476,7 +7560,7 @@
     var list = readList(r, ['bug_reports', 'reports', 'tickets',
       'support_reports', 'items']); /* 5856 */
     if (!list) return null;
-    var seen = {};
+    var seen = Object.create(null); /* 122/7647 */
     /* 110/6458: Dublette mit anderem Status/Art = Status
        unbekannt statt erster gewinnt (Admin-Aktion sicher). */
     return arrOf(list).map(supportNorm).filter(function (t) {
@@ -7549,9 +7633,12 @@
         draftKey) || '{}') || {};
     } catch (e) {}
     /* Alt-Entwurf (subject/message) uebernehmen statt loeschen. */
-    var dTitle = strVal(draft.title) || strVal(draft.subject);
-    var dDesc = strVal(draft.description) ||
-      strVal(draft.message);
+    /* 122/7647: Alt-Entwurf ueber maxlength ehrlich
+       kuerzen, sonst Zaehler >2000 + Server-Ablehnung. */
+    var dTitle = Array.from(strVal(draft.title) ||
+      strVal(draft.subject)).slice(0, 120).join('');
+    var dDesc = Array.from(strVal(draft.description) ||
+      strVal(draft.message)).slice(0, 2000).join('');
     var dCat = Object.prototype.hasOwnProperty.call(
         SUPPORT_CATS, draft.category) ? draft.category : 'bug'; /* 106/6055 */
     body.innerHTML =
@@ -7636,6 +7723,9 @@
            die Liste bei Titeln mit Anfuehrungszeichen
            alle 45 s neu aufgebaut (Flackern/Auswahl weg). */
         supportFails = 0; supportNextAt = 0;
+        /* 122/7647: Auto-Live ersetzt Liste nicht, solange
+           Fokus darin steht (Retry-Knopf/Auswahl bleibt). */
+        if (quiet && list.contains(document.activeElement)) return;
         if (list._flvHtml !== html) {
           list._flvHtml = html; list.innerHTML = html;
         }
@@ -7824,6 +7914,7 @@
        Meldungen jenseits der neuesten 200 (50 Bot-Meldungen
        + Spam verdraengten sonst echte Meldungen). */
     var adminReports = [], adminCursor = null;
+    var adminFocusSel = ''; /* 122/7647 Fokus nach Aktion */
     var renderList = function (appendArg) {
       var append = appendArg === true; /* 120: Event != append */
       var list = body.querySelector(
@@ -7846,7 +7937,7 @@
           throw new Error('Support-Meldungen konnten ' +
             'nicht geladen werden.');
         }
-        var seen = {};
+        var seen = Object.create(null); /* 122/7647 */
         adminReports.forEach(function (t) { seen[t.id] = 1; });
         reports.forEach(function (t) {
           if (!seen[t.id]) adminReports.push(t);
@@ -7864,11 +7955,20 @@
               'class="flv-btn alt" data-support-older>' +
               'Ältere Meldungen laden</button></div>'
             : '');
+        if (adminFocusSel) {
+          var af = list.querySelector(adminFocusSel) || filter;
+          adminFocusSel = '';
+          if (af && !af.disabled) {
+            af.focus({ preventScroll: true });
+          }
+        }
         var olderBtn = list.querySelector(
           '[data-support-older]');
         if (olderBtn) olderBtn.addEventListener('click',
           function () {
-            olderBtn.disabled = true; renderList(true);
+            olderBtn.disabled = true;
+            adminFocusSel = '[data-support-older]';
+            renderList(true);
           });
         list.querySelectorAll('[data-support-status-btn]')
         .forEach(function (b) {
@@ -7902,6 +8002,8 @@
               }
               toast('Meldung #' + id + ': ' +
                 supportStatus(want) + '.');
+              adminFocusSel = '[data-support-status-btn="' +
+                id + '"]'; /* 122/7647 */
               renderList();
             }).catch(function (e) {
               b.disabled = false; toast(e.message);
@@ -9302,8 +9404,13 @@
 
   /* ---------- Freunde ---------- */
   function personId(u) {
-    var id = Number(u && (u.user_id != null ? u.user_id : u.id));
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
+    /* 122/7646: true/'1e3'/[5] ist keine Nutzer-ID,
+       id!=user_id ist Widerspruch (nie falsche Person). */
+    if (!u || typeof u !== 'object') return null;
+    var ids = [u.user_id, u.id].filter(validId).map(intVal);
+    return ids.length &&
+      !ids.some(function (x) { return x !== ids[0]; })
+      ? ids[0] : null;
   }
   function personRow(u, following) {
     var st = following === 'requested' ? 'requested' : following ? 'following' : 'none';
@@ -9366,12 +9473,22 @@
     var k = ownKey();
     return k ? 'flv-invite-dismissed:' + k : '';
   }
+  /* 122/7646: weg bleibt weg (Reload/Reiter), nur dieser
+     ausdrueckliche Knopf zeigt die Karte wieder an. */
+  function inviteReopenHtml() {
+    return '<div class="flv-row" id="flv-invite-reopen-row">' +
+      '<button type="button" class="flv-btn sm alt" ' +
+      'id="flv-invite-reopen">👥 Freunde einladen ' +
+      'wieder anzeigen</button></div>';
+  }
   function inviteCardHtml() {
     var k = inviteKey();
     if (!k) return '';
-    if (inviteDismissedMem[k]) return ''; /* 120/7446 */
+    if (inviteDismissedMem[k]) return inviteReopenHtml();
     try {
-      if (localStorage.getItem(k) === '1') return '';
+      if (localStorage.getItem(k) === '1') {
+        return inviteReopenHtml(); /* 122/7646 */
+      }
     } catch (e) {}
     return '<div class="flv-card" id="flv-invite-card">' +
       '<b>👥 Freunde einladen</b>' +
@@ -9405,6 +9522,18 @@
     } else copy();
   }
   function bindInviteCard(el) {
+    var reopen = el.querySelector('#flv-invite-reopen');
+    if (reopen) reopen.addEventListener('click', function () {
+      var k = inviteKey();
+      if (!k) return;
+      delete inviteDismissedMem[k];
+      try { localStorage.removeItem(k); } catch (e) {}
+      var row = el.querySelector('#flv-invite-reopen-row');
+      if (row) row.outerHTML = inviteCardHtml();
+      bindInviteCard(el);
+      var ib = el.querySelector('#flv-invite-btn');
+      if (ib) ib.focus({ preventScroll: true });
+    });
     var card = el.querySelector('#flv-invite-card');
     if (!card) return;
     var dis = card.querySelector('#flv-invite-dismiss');
@@ -9420,7 +9549,9 @@
         localStorage.setItem(k, '1');
         stored = localStorage.getItem(k) === '1';
       } catch (e) {}
-      card.remove();
+      /* 122/7646: nur Wieder-Anzeigen-Knopf bleibt. */
+      card.outerHTML = inviteReopenHtml();
+      bindInviteCard(el);
       /* 121/7542: Fokus nicht ins Leere fallen lassen. */
       var fs = el.querySelector('#flv-f-search');
       if (fs) fs.focus({ preventScroll: true });
@@ -9459,7 +9590,7 @@
         throw new Error('Follower/Gefolgt konnten nicht geladen werden.');
       }
       var dedupe = function (arr) {
-        var seen = {};
+        var seen = Object.create(null); /* 122/7646 constructor-Name */
         return arrOf(arr).filter(function (u) {
           /* Snapshot 56 (1075): Eintraege ohne echten Benutzernamen
              sind keine echten Follower - nicht als Leerzeile zeigen. */
@@ -9548,7 +9679,7 @@
             if (!echoOk(r2) || !Array.isArray(r2.users)) { /* 4652 */
               throw new Error('Suche konnte nicht geladen werden.');
             }
-            var seenSearch = {};
+            var seenSearch = Object.create(null); /* 122/7646 */
             var users = arrOf(r2.users).filter(function (u) {
               var uname = strVal(u.username).trim().toLowerCase();
               if (!uname || seenSearch[uname]) return false;
@@ -10753,13 +10884,13 @@
          Melden, nicht Posteingang/Dating (Mail-Spam steht
          oben bei Download/Domain). */
       [/melden|blockier|betrug|betrüger|spam|scam|phishing/, 'Spam, Betrug oder störende Leute: Melde die Person bzw. den Inhalt und blockiere sie – dann kann sie dich nicht mehr anschreiben. Klicke keine verdächtigen Links an und lade nichts von Fremden herunter; die echte App gibt es nur auf flivanto.pages.dev. Flivanto fragt dich nie im Chat nach Passwort, Adresse oder Geld – wer das tut, ist ein Betrüger, auch wenn er sich „Admin“ oder „Support“ nennt (Admins sind öffentlich nicht erkennbar).', null],
-      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.', /* 118/7258 */
+      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
-      [/freunde einladen|einladung.*(weg|ausblend|entfern|wieder|zurueck|zurück)|einladen.*weg/, 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – einen Knopf, sie wieder anzuzeigen, gibt es ehrlich nicht.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
+      [/freunde einladen|einladung.*(weg|ausblend|entfern|wieder|zurueck|zurück)|einladen.*weg/, 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – nur der ausdrueckliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',

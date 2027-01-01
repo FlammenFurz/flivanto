@@ -852,3 +852,6 @@ html.embedded .flv-tabs{margin-top:0}
 .flv [aria-busy="true"]{opacity:1}
 #flv-invite-card,#flv-app-card{overflow-wrap:anywhere}
 #flv-invite-card .flv-btn,#flv-app-card .flv-btn{min-height:48px}
+/* 122/7646: Wieder-Anzeigen-Knopf gut tippbar. */
+#flv-invite-reopen-row{margin-top:14px}
+#flv-invite-reopen{min-height:48px}
