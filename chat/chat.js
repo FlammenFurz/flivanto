@@ -1,4 +1,18 @@
-/* Snapshot 104 / KI5 (5841-5850) - Chat/Freunde/Dating/
+/* Snapshot 105 / KI5 (5941-5950) - Chat/Freunde/Dating/
+   Postfach/Voice/Bots 100x:
+   5942 Freunde-einladen-Kasten mit X schliessbar, bleibt weg
+   (localStorage, kein Flash; nur ausdruecklicher Einladen-
+   Knopf oeffnet ihn wieder). Folgen Interner Fehler Frontend
+   repariert: IDs numerisch (Backend strikt Integer, String-ID
+   war 400/Fehler), transienter 5xx/Netz wird bei idempotentem
+   Folgen/Entfolgen ehrlich wiederholt, 5xx zeigt nie roh
+   "Interner Fehler". Alle Personen-/Match-ID-Bodies numerisch.
+   5941/5944 Raeume/Postfach: alter Stand + sichtbarer Retry
+   statt nur Toast, Aktivitaeten-GET mit Retry/Dedupe.
+   Voice-only ausser Live/Spiele, Admin AN sendet Allgemein,
+   Standort nur grob Dating/Swipe, Koordinaten nie, Bots
+   gekennzeichnet (Bestand geprueft). Wallet unberuehrt.
+   Vorher Snapshot 104 / KI5 (5841-5850) - Chat/Freunde/Dating/
    Postfach/Voice/Bots/Support-Anzeige 100x:
    5841-5844 Test-Bots ueberall als Test-Bot erkennbar
    (nameOf zentral: Raum/Mitglieder/Freunde/Dating-Karten/
@@ -497,6 +511,7 @@
     friendInviteShare: $('flvc-friend-invite-share'),
     friendInviteCopy: $('flvc-friend-invite-copy'),
     friendInviteStatus: $('flvc-friend-invite-status'),
+    friendInviteClose: $('flvc-friend-invite-close'),
     inboxSearch: $('flvc-inbox-search'), inboxSearchClear: $('flvc-inbox-search-clear'),
     inboxUnreadOnly: $('flvc-inbox-unread-only'),
     matchName: $('flvc-match-name'), matchMeta: $('flvc-match-meta'),
@@ -672,6 +687,15 @@
       return v.trim();
     }
     return null;
+  }
+  /* 105/5942: Backend verlangt strikt Integer-IDs
+     (Number.isSafeInteger) – eine String-ID ("7" aus D1/API-
+     Variante) im Body war ein sicherer Fehler beim Folgen/
+     Blockieren/Swipe/Voice. validId bleibt Anzeige-/Vergleichs-
+     Form, gesendet wird immer die Zahl (oder gar nichts). */
+  function idNum(v) {
+    var id = validId(v);
+    return id == null ? null : Number(id);
   }
   /* Snapshot 80 (3451): Mehrere gelieferte IDs derselben Person/
      Sache müssen übereinstimmen – ein Konflikt (oder eine kaputte
@@ -1231,7 +1255,10 @@
     var serverMsg = data && (data.error || data.message);
     // Server-Meldung nur übernehmen, wenn sie wie ein deutscher Satz aussieht
     // (keine technischen Codes/URLs/Objekte an den Nutzer durchreichen).
-    if (typeof serverMsg === 'string' && /[ äöüÄÖÜß]/.test(serverMsg) &&
+    /* 105/5942: 5xx-Servertext ("Interner Fehler …") nie roh
+       zeigen – ehrliche eigene Meldung mit Retry-Hinweis unten. */
+    if (status < 500 && typeof serverMsg === 'string' &&
+        /[ äöüÄÖÜß]/.test(serverMsg) &&
         serverMsg.length <= 200 && !/[_<>{}\[\]]|:\/\//.test(serverMsg) &&
         /* Snapshot 66 (2056): Keine Koordinatenpaare, E-Mails oder
            lange Nummern (Telefon/Konto) aus Servertexten zeigen. */
@@ -2581,6 +2608,15 @@
           setStatus(els.listStatus,
             'Aktualisieren gerade nicht möglich: ' + e.message +
             ' Angezeigt wird der letzte bekannte Stand.', true);
+          /* 105/5941: Retry sichtbar am Fehler, nicht nur der
+             kleine Aktualisieren-Knopf oben. */
+          var listRetry = el('button', 'flvc-btn ghost sm flvc-list-retry',
+            'Erneut versuchen');
+          listRetry.type = 'button';
+          listRetry.addEventListener('click', function () {
+            loadRooms(listRetry);
+          });
+          els.listStatus.appendChild(listRetry);
           badgeUnknown('rooms');
           throw e;
         }
@@ -4447,21 +4483,21 @@
         ? api('/chat-rooms/' + encodeURIComponent(reportRoomId) + '/report', { /* 101/5546 */
             method: 'POST',
             body: {
-              reported_user_id: ctx.userId,
-              message_id: ctx.messageId != null ? ctx.messageId : null,
+              reported_user_id: idNum(ctx.userId),
+              message_id: ctx.messageId != null ? idNum(ctx.messageId) : null,
               reason: reason, details: note || null
             }
           })
         : api('/report', {
             method: 'POST',
             body: {
-              target_user_id: ctx.userId,
+              target_user_id: idNum(ctx.userId),
               context: ctx.kind === 'dating' ? 'dating'
                 : ctx.kind === 'match' ||
                   ((ctx.kind === 'friend' || ctx.kind === 'activity') &&
                    ctx.voiceId != null)
                   ? 'chat' : 'profile',
-              message_id: ctx.messageId != null ? ctx.messageId : null,
+              message_id: ctx.messageId != null ? idNum(ctx.messageId) : null,
               reason: reason, details: note || null
             }
           });
@@ -4734,7 +4770,7 @@
        abgelehnt wird (z. B. Erwachsenen-Prüfung), greift der reine
        Raum-Block; lokal wird die Person trotzdem überall entfernt
        und Postfach/Dating filtern sie beim Laden heraus. */
-    return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
+    return api('/block', { method: 'POST', body: { target_user_id: idNum(ctx.userId) } })
       .catch(function (e) {
         /* KI4 (4031): Fallback nur bei Ablehnung der Route/Person
            (400/403/404/422), nicht bei Auth (401), Rate-Limit
@@ -4742,7 +4778,7 @@
            kein unklarer Stand als Erfolg. */
         if (!e || [400, 403, 404, 422].indexOf(e.status) === -1) throw e;
         return api('/chat-rooms/blocks',
-          { method: 'POST', body: { target_user_id: ctx.userId } });
+          { method: 'POST', body: { target_user_id: idNum(ctx.userId) } });
       })
       .then(function (data) {
         if (!actionIdMatches(data, ['blocked_user_id', 'blocked_id', 'target_user_id'], ctx.userId))
@@ -5255,7 +5291,7 @@
               : smallBtn('Einladen', 'primary', function (btn) {
                   withBusy('invite-' + roomId + '-' + person.user_id, btn, 'Senden …', function () {
                     return api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites', {
-                      method: 'POST', body: { user_id: person.user_id }
+                      method: 'POST', body: { user_id: idNum(person.user_id) }
                     }).then(function (res) {
                       if (!actionIdMatches(res,
                             ['invited_user_id', 'user_id'], person.user_id))
@@ -5824,7 +5860,7 @@
     });
   }
   function blockPersonInner(ctx) {
-    return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
+    return api('/block', { method: 'POST', body: { target_user_id: idNum(ctx.userId) } })
       .then(function (data) {
         /* KI4 (4032): Dating-/Match-/Freunde-Block nur mit
            passender Server-Antwort lokal anwenden. */
@@ -5849,14 +5885,40 @@
       });
   }
   function followAction(userId, action, btn, after) {
+    /* 105/5942: Kaputte ID gar nicht erst senden (Backend:
+       strikt Integer) – ehrlich sagen statt Interner Fehler. */
+    if (validId(userId) == null ||
+        (action !== 'follow' && action !== 'unfollow')) {
+      toast('Folgen geht für diese Person gerade nicht. Bitte Ansicht aktualisieren.');
+      return Promise.resolve();
+    }
     if (action === 'follow' && blockedIdSet()[String(userId)]) {
       toast('Diese Person ist blockiert. Entblocken geht bei Freunde → Blockiert.');
       return Promise.resolve();
     }
     if (personBusy(userId)) return Promise.resolve(); /* 1959 */
     return withBusy('person-' + userId, btn, '…', function () {
-      return api('/follow', { method: 'POST',
-        body: { following_id: userId, action: action } }).then(function (data) {
+      /* 105/5942: Folgen/Entfolgen ist idempotent (INSERT OR
+         IGNORE / DELETE) – transienter 500/502/503/504/Netz
+         ("Interner Fehler") wird ehrlich wiederholt statt
+         sofort zu scheitern. Nie 4xx/Timeout wiederholen. */
+      function attempt(n) {
+        return api('/follow', { method: 'POST',
+          body: { following_id: idNum(userId), action: action } })
+          .catch(function (e) {
+            var retryable = e && !e.timeout &&
+              (!e.status || e.status === 500 || e.status === 502 ||
+               e.status === 503 || e.status === 504);
+            if (!retryable || n >= 2) throw e;
+            var wait = e.retryAfter
+              ? Math.min(5000, Math.max(600, e.retryAfter * 1000))
+              : (n === 0 ? 700 : 1800);
+            return new Promise(function (resolve) {
+              setTimeout(resolve, wait);
+            }).then(function () { return attempt(n + 1); });
+          });
+      }
+      return attempt(0).then(function (data) {
           /* 4143: Folgen nur mit following/requested, Entfolgen
              nur ohne following – sonst Fake-Erfolg im Toast. */
           if (action === 'follow' && data &&
@@ -5938,7 +6000,35 @@
   function setFriendInviteStatus(msg) {
     if (els.friendInviteStatus) els.friendInviteStatus.textContent = msg || '';
   }
+  /* 105/5942: Einladen-Kasten wegmachbar und bleibt weg.
+     Persistiert ohne Personendaten; localStorage kann fehlen/
+     werfen (privater Modus) – dann gilt es fuer diese Sitzung.
+     Automatisch kommt er nie wieder; nur der ausdrueckliche
+     "Freunde einladen"-Knopf (leere Liste/Suche) oeffnet ihn. */
+  var friendInviteDismissed = null; /* null=unbekannt */
+  function friendInviteIsDismissed() {
+    if (friendInviteDismissed != null) return friendInviteDismissed;
+    try {
+      friendInviteDismissed =
+        window.localStorage.getItem('flvc-friend-invite-dismissed-v1') === '1';
+    } catch (e) { friendInviteDismissed = false; }
+    return friendInviteDismissed;
+  }
+  function syncFriendInviteVisibility() {
+    if (els.friendInvite)
+      els.friendInvite.hidden = friendInviteIsDismissed();
+  }
+  function dismissFriendInvite() {
+    friendInviteDismissed = true;
+    try {
+      window.localStorage.setItem('flvc-friend-invite-dismissed-v1', '1');
+    } catch (e) { /* Sitzung merkt es sich trotzdem */ }
+    syncFriendInviteVisibility();
+    /* Fokus nicht ins Leere fallen lassen. */
+    if (els.peopleSearch) els.peopleSearch.focus({ preventScroll: true });
+  }
   function syncFriendInvite() {
+    syncFriendInviteVisibility(); /* 105/5942: nie wieder aufklappen */
     if (!els.friendInviteLink) return;
     var link = friendInviteLink();
     els.friendInviteLink.value = link;
@@ -5952,6 +6042,17 @@
   }
   function focusFriendInvite() {
     if (!els.friendInvite) return;
+    /* 105/5942: Nur dieser ausdrueckliche Knopf oeffnet den
+       weggeklickten Kasten wieder (Nutzer will ihn sehen);
+       Schliessen persistiert danach erneut. */
+    if (friendInviteIsDismissed()) {
+      friendInviteDismissed = false;
+      try {
+        window.localStorage.removeItem('flvc-friend-invite-dismissed-v1');
+      } catch (e) { /* Sitzung reicht */ }
+      syncFriendInviteVisibility();
+      syncFriendInvite();
+    }
     els.friendInvite.scrollIntoView({ behavior: 'smooth', block: 'start' });
     var target = els.friendInviteShare && !els.friendInviteShare.disabled
       ? els.friendInviteShare : els.friendInviteLink;
@@ -6027,6 +6128,9 @@
           'nutzen und den Link selbst verschicken.');
       });
     });
+  }
+  if (els.friendInviteClose) {
+    els.friendInviteClose.addEventListener('click', dismissFriendInvite);
   }
   if (els.friendInviteShare) {
     els.friendInviteShare.addEventListener('click', function () {
@@ -6340,7 +6444,7 @@
     if (personBusy(person.user_id)) return; /* 1959 */
     withBusy('person-' + person.user_id, btn, '…', function () {
       return api('/follow-requests', { method: 'POST',
-        body: { user_id: person.user_id, action: action } }).then(function (data) {
+        body: { user_id: idNum(person.user_id), action: action } }).then(function (data) {
           if ((data && data.action != null && data.action !== action) ||
               !actionIdMatches(data,
                 ['target_user_id', 'requester_id', 'from_user_id'],
@@ -7473,7 +7577,7 @@
     if (personBusy(card.id)) return Promise.resolve(false);
     return withBusy('person-' + card.id, btn, '…', function () {
       return api('/dating/swipe', { method: 'POST', body: {
-        to_user_id: card.id, liked: liked, super_like: superLike
+        to_user_id: idNum(card.id), liked: liked, super_like: superLike
       } }).then(function (data) {
         /* 4744: Bestaetigung muss diese Person + diese Entscheidung
            meinen. Unklares Match ist kein „nur Like“ und kein
@@ -8158,6 +8262,11 @@
         state.inboxBadgeUnknown = true;
         updateInboxBadge();
         renderInbox();
+        /* 105/5944: Fehler + Retry sichtbar ueber dem letzten
+           Stand, nicht nur ein weggehender Toast. */
+        els.inboxBody.prepend(errorBox(
+          'Aktualisieren gerade nicht möglich: ' + e.message +
+          ' Angezeigt wird der letzte bekannte Stand.', loadInbox));
         toast('Aktualisieren gerade nicht möglich: ' + e.message +
           ' Angezeigt wird der letzte bekannte Stand.');
         return;
@@ -8454,7 +8563,7 @@
     if (!(state.activity && state.activity.filter === filterAtStart)) {
       els.activityBody.replaceChildren(loadingBox('Aktivitäten werden geladen …'));
     }
-    return api('/me/activity?type=' + encodeURIComponent(state.activityFilter))
+    return apiGetShared('/me/activity?type=' + encodeURIComponent(state.activityFilter))
       .then(function (data) {
         if (seq !== state.activitySeq) return;
         if (!Array.isArray(data.activity)) throw unexpectedError();
@@ -8507,7 +8616,7 @@
             state.activityBadgePlus = true;
           }
           renderActivity();
-          api('/me/activity?type=all').then(function (allData) {
+          apiGetShared('/me/activity?type=all').then(function (allData) {
             if (seq !== state.activitySeq) return;
             state.activity.unread = updateActivityBadge(allData, false);
             renderActivity();
@@ -8524,6 +8633,10 @@
         if (state.activity && state.activity.filter === filterAtStart &&
             state.activity.items.length) {
           renderActivity();
+          /* 105/5944: Retry sichtbar, alter Stand bleibt. */
+          els.activityBody.prepend(errorBox(
+            'Aktualisieren gerade nicht möglich: ' + e.message +
+            ' Angezeigt wird der letzte bekannte Stand.', loadActivity));
           toast('Aktualisieren gerade nicht möglich: ' + e.message +
             ' Angezeigt wird der letzte bekannte Stand.');
           return;
@@ -8884,9 +8997,9 @@
         !(count(conv.unread) > 0)) return;
     state.matchReadSentId = Math.max(state.matchReadSentId, latestIncoming);
     api('/chat-rooms/match-voice/read', { method: 'POST',
-      body: { match_id: conv.match_id } }).catch(function () {});
+      body: { match_id: idNum(conv.match_id) } }).catch(function () {});
     api('/messages/read', { method: 'POST',
-      body: { match_id: conv.match_id } }).then(function () {
+      body: { match_id: idNum(conv.match_id) } }).then(function () {
       /* Snapshot 62: Ältere Postfach-/Badge-Antworten dürfen die
          gerade gelesenen Ungelesenen nicht wieder hochsetzen. */
       state.matchReadSeq++;
@@ -9543,7 +9656,7 @@
     state.friendReadSentId = latest;
     var fid = state.friend.user.id;
     api('/chat-rooms/friend-voice/read', { method: 'POST',
-      body: { user_id: fid } }).then(function () {
+      body: { user_id: idNum(fid) } }).then(function () {
       /* Lokalen Ungelesen-Stand nur nach Server-Erfolg senken. */
       (state.friendThreads || []).forEach(function (t) {
         if (t && t.user && String(t.user.id) === String(fid)) t.unread_count = 0;
@@ -10260,7 +10373,7 @@
            client_msg_id}, Match wie bisher verschachtelt. */
         return kind === 'friend'
           ? api('/chat-rooms/friend-voice', { method: 'POST', body: {
-              user_id: targetId, client_msg_id: preview.clientMsgId,
+              user_id: idNum(targetId), client_msg_id: preview.clientMsgId,
               audio: { mime: preview.mime, data_base64: b64,
                        duration_ms: preview.durationMs } } })
           : kind === 'room'
@@ -10270,7 +10383,7 @@
                 duration_ms: preview.durationMs,
                 client_msg_id: preview.clientMsgId } })
           : api('/chat-rooms/match-voice', { method: 'POST', body: {
-              match_id: targetId, client_msg_id: preview.clientMsgId,
+              match_id: idNum(targetId), client_msg_id: preview.clientMsgId,
               audio: { mime: preview.mime, data_base64: b64,
                        duration_ms: preview.durationMs } } });
       }).then(function (data) {
@@ -10506,7 +10619,7 @@
           'Das Match mit „' + nameOf(conv.user) + '“ wird beendet und der Chat geschlossen.',
           'Ja, aufheben', function () {
             return api('/unmatch', { method: 'POST',
-              body: { match_id: conv.match_id } }).then(function (data) {
+              body: { match_id: idNum(conv.match_id) } }).then(function (data) {
                 /* 4746: Gelieferte Match-ID muss dieses Match sein,
                    sonst kein „aufgehoben“/Chat-Schliessen. */
                 if (!actionIdMatches(data,
