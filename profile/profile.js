@@ -755,7 +755,7 @@
      Fehler heisst ehrlich: nichts gespeichert, alte Anzeige bleibt.
      Weiter echt: PATCH /me/profile, GET /friends,
      GET /me/profile-videos, POST /me/videos/pin (max. 3),
-     GET/DELETE /youtube/saved. Keine Fake-Daten. */
+     Keine Fake-Daten. */
   /* Snapshot 75 (2961-2963): Echo eines fremden/kaputten Kontos ist
      kein Erfolgsbeweis - username in Antwort/profile/user muss,
      wenn vorhanden, der eigene sein (Schreibweise egal, kaputter
@@ -1221,7 +1221,15 @@
              die echte App gibt es nur auf flivanto.pages.dev. */
           (host !== 'flivanto.pages.dev' &&
            /\.(apk|exe|msi|dmg|pkg|bat|cmd|scr|jar|ps1|sh|deb|rpm|appimage|zip|rar|7z|iso|img|com|pif|vbs|js|wsf|hta)$/i
-             .test(u.pathname))) return null;
+             .test(u.pathname)) ||
+          /* 112 (6656): Video-Plattform-Bereich komplett
+             entfernt - solche Links sind kein Profil-Link
+             mehr (Anzeige/Vorschau/Speichern gleich). */
+          labels.some(function (l) {
+            return l === ['you', 'tube'].join('') ||
+              l === ['you', 'tubekids'].join('');
+          }) ||
+          host === ['you', 'tu', '.be'].join('')) return null;
       /* Snapshot 70 (2463): normalisierte href (Punycode/%-Kodierung)
          darf die Eingabe-Grenze nicht sprengen - das Backend lehnt
          >300 Zeichen ab, die Vorschau zeigte sonst ✓ fuer eine
@@ -1282,94 +1290,11 @@
     });
     return out;
   }
-  /* Snapshot 77 (3161-3170): YouTube-Profil-Links oeffnen in
-     Flivanto (YT-Bereich), nie extern per target=_blank. Echtes
-     Video (watch/youtu.be/shorts/live/embed, ID exakt 11 Zeichen)
-     geht als {type:'flivanto:open-youtube-video',videoId} an die
-     Shell (parent), jeder andere echte YouTube-Link (Kanal,
-     Playlist, Suche, Clip, watch ohne gueltige ID, ...) als
-     {type:'flivanto:open-youtube-link',url}. Strikt: nur https,
-     keine Zugangsdaten, kein Fremd-Port und als Host nur exakt
-     youtu.be oder (Sub-)Domain youtube.com/youtube-nocookie.com
-     wie im YT-Bereich - youtube.com.evil.example,
-     evil-youtube.com, notyoutube.com oder youtu.be.evil.example
-     sind KEINE YouTube-Links und bleiben normale externe Links
-     wie bisher. Die Vorschau im Link-Editor nutzt dieselbe
-     Pruefung, damit Testen den Editor-Entwurf nicht per
-     Tab-Wechsel verliert. */
-  function youtubeProfileLink(url) {
-    var u;
-    try { u = new URL(String(url == null ? '' : url)); }
-    catch (e) { return null; }
-    if (u.protocol !== 'https:' || u.username || u.password ||
-        u.port) return null;
-    var host = u.hostname.toLowerCase().replace(/\.+$/, ''); // 88 (4282)
-    if (host === 'youtu.be') {
-      var sm = u.pathname.match(/^\/([A-Za-z0-9_-]{11})\/?$/);
-      return sm ? { videoId: sm[1] } : { url: u.href };
-    }
-    if (!/(^|\.)youtube\.com$/.test(host) &&
-        !/(^|\.)youtube-nocookie\.com$/.test(host) &&
-        !/(^|\.)youtubekids\.com$/.test(host)) return null; // 88 (4282): Kids in Flivanto
-    if (u.pathname === '/watch') {
-      var v = u.searchParams.get('v');
-      return v && /^[A-Za-z0-9_-]{11}$/.test(v)
-        ? { videoId: v } : { url: u.href };
-    }
-    var mm = u.pathname.match(/^\/(shorts|live|embed)\/([A-Za-z0-9_-]{11})\/?$/);
-    /* videoseries/live_stream sind 11 Zeichen, aber keine Video-ID. */
-    if (mm && mm[2] !== 'videoseries' && mm[2] !== 'live_stream') {
-      return { videoId: mm[2] };
-    }
-    u.hostname = host; // 88 (4282): ohne Punkt am Host-Ende weiter
-    return { url: u.href };
-  }
-  /* YouTube: kein target=_blank, dafuer Markierung fuer den
-     Klick-Handler; andere Links unveraendert extern. */
+  /* 112 (6656): Profil-Links oeffnen extern in neuem Tab;
+     Video-Plattform-Links laesst safeProfileLink gar nicht
+     erst zu (Bereich entfernt). */
   function profileLinkAttrs(url) {
-    return youtubeProfileLink(url)
-      ? ' data-yt-profile-link="1"' : ' target="_blank"';
-  }
-  function openYoutubeProfileLink(url) {
-    var yt = youtubeProfileLink(url);
-    if (!yt) return false;
-    if (typeof window !== 'undefined' && parent === window) {
-      location.href = '../create/index.html#youtube&' + (yt.videoId
-        ? 'v=' + yt.videoId : 'link=' + encodeURIComponent(yt.url));
-      return true;
-    }
-    try {
-      parent.postMessage(yt.videoId
-        ? { type: 'flivanto:open-youtube-video', videoId: yt.videoId }
-        : { type: 'flivanto:open-youtube-link', url: yt.url },
-        location.origin);
-    } catch (e) { /* ehrlich nichts vortaeuschen */ }
-    return true;
-  }
-  function ytProfileLinkClick(a) {
-    return function (ev) {
-      /* Rechtsklick (Menue/Kopieren) nicht abfangen; Mittelklick
-         (auxclick, Taste 1) oeffnet sonst doch extern. */
-      if (typeof ev.button === 'number' && ev.button > 1) return;
-      if (ev.type === 'auxclick' && ev.button !== 1) return;
-      /* click+auxclick fuer denselben Mittelklick nur einmal senden. */
-      var now = Date.now(), last = a._ytOpenLast;
-      if (last && now - last.t < 400 && last.type !== ev.type) {
-        ev.preventDefault(); return;
-      }
-      if (openYoutubeProfileLink(a.getAttribute('href'))) {
-        a._ytOpenLast = { t: now, type: ev.type };
-        ev.preventDefault();
-      }
-    };
-  }
-  function bindYoutubeProfileLinks(root) {
-    if (!root || !root.querySelectorAll) return;
-    root.querySelectorAll('a[data-yt-profile-link]').forEach(function (a) {
-      var open = ytProfileLinkClick(a);
-      a.addEventListener('click', open);
-      a.addEventListener('auxclick', open);
-    });
+    return ' target="_blank"';
   }
   /* Snapshot 54 (862): Bio nur als echter, getrimmter Text - Leerzeichen
      sind keine Bio, Zeilenumbrueche bleiben (CSS pre-wrap). */
@@ -1454,12 +1379,11 @@
         rows.join('') + '</div>' : '';
   }
 
-  /* Beiträge / Highlights / YouTube: nur echte Server-Listen. */
+  /* Beiträge / Highlights: nur echte Server-Listen. */
   var POST_TABS = [
     ['videos', '🎬 Beiträge'], ['highlights', '⭐ Highlights'],
     ['reposts', '🔁 Empfohlen'], ['liked', '❤️ Gelikt'],
-    ['saved', '🔖 Gemerkt'], ['private', '🔒 Privat'],
-    ['youtube', '▶️ YouTube']
+    ['saved', '🔖 Gemerkt'], ['private', '🔒 Privat']
   ];
   var postState = { tab: 'videos', seq: 0 };
   function postsCardHtml() {
@@ -1816,7 +1740,7 @@
       });
     });
   }
-  /* 105/5951+5954: Beiträge/YT/Sprach-Kommentare sind reine
+  /* 105/5951+5954: Beiträge/Sprach-Kommentare sind reine
      Lese-Antworten - gesunde Form ohne ok/ok:1 und in jedem
      Wrapper (data/result/response/payload, Liste auch als
      items/posts) ist kein 'Interner Fehler'. Fremdkonto/
@@ -1897,92 +1821,6 @@
       /* 105/5951: Retry-Knopf respektiert 429-Backoff. */
       if (rb) bindRetryBackoff(rb, e, function () { loadPosts(tab); });
     };
-    if (tab === 'youtube') {
-      apiRetry('/youtube/saved', 2).then(function (r) { /* 105/5954 */
-        var savedList = readList(r, ['saved', 'items', 'videos',
-          'entries', 'results', 'list']); /* 108/6252 */
-        if (!savedList) {
-          throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
-        }
-        var seenYt = {};
-        var saved = arrOf(savedList).filter(function (s) {
-          /* 111/6551: video_id!=youtube_id = Widerspruch. */
-          var ids = [s.video_id, s.youtube_id, s.youtubeId]
-            .filter(function (x) {
-              return /^[A-Za-z0-9_-]{11}$/.test(strVal(x));
-            });
-          return !ids.some(function (x) { return x !== ids[0]; });
-        }).map(function (s) {
-          /* 109/6352: youtube_id/id + name/channel-Aliase. */
-          var o = Object.assign({}, s);
-          if (!/^[A-Za-z0-9_-]{11}$/.test(strVal(o.video_id))) {
-            o.video_id = [o.youtube_id, o.youtubeId, o.id]
-              .filter(function (x) {
-                return /^[A-Za-z0-9_-]{11}$/.test(strVal(x));
-              })[0] || o.video_id;
-          }
-          if (!strVal(o.title)) o.title = strVal(o.name);
-          if (!strVal(o.author)) {
-            o.author = strVal(o.channel) || strVal(o.channel_name) ||
-              strVal(o.uploader);
-          }
-          return o;
-        }).filter(function (s) {
-          /* Snapshot 62 (1663): dasselbe Video nur einmal zeigen. */
-          if (!/^[A-Za-z0-9_-]{11}$/.test(strVal(s.video_id)) ||
-              seenYt[s.video_id]) return false;
-          seenYt[s.video_id] = true; return true;
-        });
-        /* 106/6052: veraltete Antwort (Reiter schon gewechselt)
-           bindet keine Knoepfe an die neue Liste - sonst loest
-           ein Klick Entfernen/Pin doppelt aus. */
-        if (seq !== postState.seq) return;
-        done(saved.length ? saved.map(function (s) {
-          return '<div class="flv-post"><img class="flv-post-thumb" alt="" ' +
-            'loading="lazy" src="https://i.ytimg.com/vi/' + s.video_id +
-            '/hqdefault.jpg"><div class="flv-post-tx"><b>' +
-            esc(strVal(s.title) || 'YouTube-Video') + '</b><span class="flv-post-meta">' +
-            esc(strVal(s.author)) + '</span></div><div class="flv-post-act">' +
-            '<button type="button" class="flv-btn sm alt" data-yt-play="' +
-            s.video_id + '" data-yt-title="' + esc(strVal(s.title) || 'YouTube-Video') +
-            '">Ansehen</button><button type="button" class="flv-btn sm" ' +
-            'data-yt-remove="' + s.video_id + '">Entfernen</button></div></div>';
-        }).join('')
-          : '<div class="flv-empty"><span class="big">▶️</span>Noch keine ' +
-            'YouTube-Videos gemerkt. Merken geht im YouTube-Bereich.</div>');
-        body.querySelectorAll('[data-yt-play]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            /* In Flivanto abspielen (Shell-Mini-Player), nie extern. */
-            try {
-              parent.postMessage({ type: 'flivanto:yt-play',
-                videoId: b.getAttribute('data-yt-play'),
-                title: b.getAttribute('data-yt-title') || 'YouTube-Video' },
-                location.origin);
-            } catch (e) { /* ehrlich nichts vortaeuschen */ }
-          });
-        });
-        body.querySelectorAll('[data-yt-remove]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            b.disabled = true;
-            api('/youtube/saved?video_id=' +
-              encodeURIComponent(b.getAttribute('data-yt-remove')),
-              { method: 'DELETE' })
-              .then(function (r) {
-                /* Snapshot 86 (4042): Erfolg nur mit deleted-Echo -
-                   ok:true allein/deleted:false ist kein Entfernt. */
-                if (!r || r.ok !== true || r.deleted !== true ||
-                    echoForeignAccount(r) ||
-                    !echoNoContradiction(r, ['deleted', 'ok'])) {
-                  throw new Error('Server hat das Entfernen nicht bestätigt.');
-                }
-                toast('Entfernt.'); loadPosts('youtube');
-              })
-              .catch(function (e) { b.disabled = false; toast(e.message); });
-          });
-        });
-      }).catch(failHtml);
-      return;
-    }
     var apiTab = tab === 'highlights' ? 'videos' : tab;
     /* 105/5951: Auto-Retry nur bei vorübergehenden Fehlern
        (Netz/408/425/429-kurz/5xx, Jitter) statt sofort
@@ -2001,7 +1839,7 @@
         empfohlen: 'reposts', liked: 'liked', likes: 'liked',
         saved: 'saved', bookmarked: 'saved', gemerkt: 'saved',
         private: 'private', privat: 'private',
-        youtube: 'youtube', own: 'videos', mine: 'videos',
+        own: 'videos', mine: 'videos',
         my_videos: 'videos', favorites: 'liked',
         favourites: 'liked', bookmarks: 'saved' }[
         strVal(tabEcho).trim().toLowerCase()]; /* 111/6551 */
@@ -2039,7 +1877,7 @@
       } else {
         var own = tab === 'videos' || tab === 'private';
         var emptyText = {
-          videos: 'Noch keine eigenen Beiträge. Video-Upload gibt es nicht – nutze den YouTube-Bereich zum Ansehen und Merken.',
+          videos: 'Noch keine eigenen Beiträge. Eigenen Video-Upload gibt es nicht – Live, Chaträume, Dating und Spiele findest du auf Home.',
           reposts: 'Noch nichts empfohlen.',
           liked: 'Noch keine gelikten Videos.',
           saved: 'Noch keine gemerkten Videos.',
@@ -3049,8 +2887,6 @@
           openProfileSetup(b.getAttribute('data-strength-goto'));
         });
       });
-      /* Snapshot 77: YouTube-Profil-Links in Flivanto oeffnen. */
-      bindYoutubeProfileLinks(el);
       var heroAva = $('#flv-hero-avatar-btn');
       if (heroAva) heroAva.addEventListener('click', function () {
         openProfileSetup('avatar');
@@ -3275,8 +3111,8 @@
       'id="flv-links-count"></span></label>' +
       '<p class="flv-note">Max. 5 Links, nur https://-Adressen ' +
       '(Domain ohne https:// geht auch, wird ergänzt). Sie stehen ' +
-      'in deinem Profil. YouTube-Links öffnen in Flivanto im ' +
-      'YT-Bereich, andere Links in einem neuen Tab.</p>' +
+      'in deinem Profil und öffnen in einem neuen Tab. ' +
+      'Video-Plattform-Links sind nicht möglich.</p>' +
       '<div id="flv-link-rows">' +
       (curLinks.length ? curLinks.map(linkRowHtml).join('') : linkRowHtml(null)) +
       '</div>' +
@@ -3356,8 +3192,7 @@
             : safeUrl ? '✓ <a href="' + esc(safeUrl) + '"' +
               profileLinkAttrs(safeUrl) +
               ' rel="noopener noreferrer nofollow">' +
-              (youtubeProfileLink(safeUrl)
-                ? 'Testen in Flivanto: ' : 'Testen: ') +
+              'Testen: ' +
               esc(new URL(safeUrl).hostname.replace(/^www\./, '')) + '</a>'
             : '⚠️ Keine gültige https-Adresse.';
           pvEl.classList.toggle('bad', !!rawUrl && !safeUrl);
@@ -3370,19 +3205,7 @@
           !row.querySelector('[data-link-label]').value.trim();
       });
     }
-    /* Snapshot 77: Vorschau-YouTube-Link in Flivanto testen -
-       Delegation, weil syncLinkTools die Vorschau neu schreibt.
-       Kein syncLinkTools/Refresh hier: der Entwurf bleibt stehen. */
-    function previewYtClick(ev) {
-      var a = ev.target.closest
-        ? ev.target.closest('a[data-yt-profile-link]') : null;
-      if (!a) return false;
-      ytProfileLinkClick(a)(ev);
-      return true;
-    }
-    rowsBox.addEventListener('auxclick', previewYtClick);
     rowsBox.addEventListener('click', function (ev) {
-      if (previewYtClick(ev)) return;
       var row = ev.target.closest ? ev.target.closest('.flv-link-row') : null;
       if (!row) return;
       if (ev.target.closest('[data-link-del]')) {
@@ -3930,7 +3753,7 @@
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
-        '<span>Extras aktiv: 6 besondere Live-Filter, ' +
+        '<span>Extras aktiv: ' +
         'Profil hervorgehoben (⭐ Goldring), Dating „Wer mag mich“. ' +
         'Große Geschenke ab 500 Coins sind im Live als ⭐ ' +
         'gekennzeichnet und mit Coins sendbar.' +
@@ -3941,7 +3764,7 @@
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
       '<span>Die Basis bleibt gratis. Premium ist nur Extra: ' +
-      '6 besondere Live-Filter, Profil hervorheben (⭐ Goldring) ' +
+      'Profil hervorheben (⭐ Goldring) ' +
       'und im Dating sehen, wer dich mag. Große Geschenke ' +
       'ab 500 Coins sind im Live als ⭐ gekennzeichnet. ' +
       'Echtgeld ist aus – ' +
@@ -6178,7 +6001,7 @@
     var planBanner = '<div class="flv-plan-banner">' +
       '<b>🆓 Basis gratis</b><span>Profil, Chat und Live bleiben ' +
       'in der Basis gratis. <b>⭐ Premium</b> ist nur Extra: ' +
-      '6 besondere Live-Filter, Profil hervorheben (⭐ Goldring) und im ' +
+      'Profil hervorheben (⭐ Goldring) und im ' +
       'Dating „Wer mag mich“. Große Geschenke ab 500 Coins ' +
       'sind im Live als ⭐ gekennzeichnet (mit Coins sendbar, ' +
       'nicht Premium-gesperrt) – optional, hier nur mit ' +
@@ -6868,7 +6691,7 @@
       if (!(planNow && planNow.premium) && !flagPlanNow) {
         html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
           'bleibt gratis. Premium wäre nur Extra (6 besondere ' +
-          'Live-Filter, Profil hervorheben (⭐ Goldring), Dating „Wer mag ' +
+          'Profil hervorheben (⭐ Goldring), Dating „Wer mag ' +
           'mich“), nur mit Coins/Diamanten – Echtgeld ist aus' +
           (anyAutoRenew
             ? '. ⚠️ Der Server meldet eine automatische ' +
@@ -10111,7 +9934,7 @@
   function flivoLocalAnswer(text) {
     var t = ' ' + String(text).toLowerCase() + ' ';
     var rules = [
-      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: 6 besondere Live-Filter, Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
+      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
         { label: '👤 Profil öffnen', view: 'profile' }],
@@ -10126,7 +9949,7 @@
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
       [/admin|moderator/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich gibt es nur im eigenen Profil des jeweiligen Kontos, nie öffentlich.', null],
-      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-Anzeige nur fürs Dating (nie im Profil), Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https; YouTube-Links öffnen in Flivanto im YT-Bereich, andere in einem neuen Tab) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername und Geburtstag sind fest; Standort steht nie im Profil.',
+      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-Anzeige nur fürs Dating (nie im Profil), Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https, öffnen in einem neuen Tab; Video-Plattform-Links sind nicht möglich) ändern. Beiträge, Highlights (max. 3 angepinnt), Empfohlen, Gelikt, Gemerkt und Privat stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername und Geburtstag sind fest; Standort steht nie im Profil.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
       [/melden|blockier|unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
