@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=114" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=114"><link rel="manifest" href="/manifest.webmanifest?v=114">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=115" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=115"><link rel="manifest" href="/manifest.webmanifest?v=115">
 <meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, Chaträume, Freunde, Dating, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -135,7 +135,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 button,.betaInfo a{min-width:48px}
 .news .newsGo{min-width:48px;justify-content:center}
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 118 (7291-7300, KI10, Ziel ?v=114): Home/Feed News sichtbar Entfernt/Hinzugefügt/Repariert (Snapshot 118); Shell-NEWS-Inhalt = Integrator. Auto-Live-Badge quasi live (20 s). -->
+<!-- Snapshot 119 (7381-7390, KI9, Version 2027.01.01-115, Ziel ?v=115): Home/Feed News sichtbar Entfernt/Hinzugefügt/Repariert (Snapshot 119); Shell-NEWS-Inhalt = Integrator. Auto-Live quasi live (20 s sichtbar, ohne Flackern bei gleichem Stand), Voice ausser Live/Spiele, Download/Domain/Spam ehrlich unten. -->
 <!-- Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112, ?v=114).
      Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
      Dating nur mit eigenem Dating-Profil, keine Videos/Upload-Karte.
@@ -146,11 +146,11 @@ button,.betaInfo a{min-width:48px}
 <p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 118? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 118):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 119? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 119):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
- <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
+ <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz und Videochat. Im Live und in Spielen geht Text oder Sprachnachricht.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
@@ -194,7 +194,7 @@ button,.betaInfo a{min-width:48px}
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  if(ios){const l=document.getElementById('apkLine');if(l)l.hidden=true}})();
 </script>
-<script src="../live/games.js?v=114"></script>
+<script src="../live/games.js?v=115"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -223,7 +223,7 @@ addEventListener('drop',e=>{
 addEventListener('paste',e=>{
  if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length)noUploadHome(e)});
 if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 118):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 119):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
@@ -290,7 +290,7 @@ document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../pr
 // keine Fake-Zahlen, kein LIVE-Badge ohne echtes Live. Karten gehen
 // sofort, der Stand laedt daneben (max. 6s je Anfrage, parallel).
 const $=id=>document.getElementById(id);
-function meta(id,text){const el=$(id);if(el)el.textContent=text||''}
+function meta(id,text){const el=$(id);const t=text||'';if(el&&el.textContent!==t)el.textContent=t} /* 119: gleicher Stand = kein DOM-/Aria-Flackern */
 // 81 (3546): Retry verstecken darf den Fokus nicht auf body werfen.
 function setRetryHidden(h){const b=$('retryStand');if(!b)return;
  if(h&&document.activeElement===b){const n=$('newsHint');if(n)n.focus()}
@@ -320,8 +320,12 @@ function setMyAvatar(url){const ico=$('profilIco');if(!ico)return;
  ico.textContent='';ico.appendChild(img)}
 // 54 (803): dieselbe echte Avatar-Reihe fuer Live-Hosts und Freunde
 // (avatar_url bzw. host_avatar_url, sonst Anfangsbuchstabe).
-function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML='';
+function setPeopleStack(id,people){const box=$(id);if(!box)return;
  const hosts=(Array.isArray(people)?people:[]).slice(0,4);
+ /* 119: gleiche Besetzung nicht alle 20 s/60 s neu aufbauen -
+    sonst flackern die Avatar-Bilder bei jedem Auto-Stand. */
+ const sig=hosts.map(r=>cleanText(r&&(r.host_display_name||r.display_name||r.host_username||r.username))+'|'+(safeAvatar(r&&(r.host_avatar_url||r.avatar_url))||'')).join('\n');
+ if(box.dataset.sig===sig)return;box.dataset.sig=sig;box.innerHTML='';
  if(!hosts.length){box.hidden=true;return}
  hosts.forEach(r=>{const name=cleanText(r&&(r.host_display_name||r.display_name||r.host_username||r.username)); // 85 (3943)
   const safe=safeAvatar(r&&(r.host_avatar_url||r.avatar_url));
@@ -336,25 +340,36 @@ function setLiveHosts(live){setPeopleStack('liveHosts',live)}
 /* 113 (6794): Live-Anzeige aus einer Quelle - voller Stand und
    leichter 20-s-Poll rendern identisch, kein doppelter Code.
    Nur echte API-Antworten, Fehler raeumt alten Stand weg. */
-function clearLive(metaText){const b=$('liveBadge');
+let liveRenderSig=null;
+function clearLive(metaText){setLiveHosts([]);
+ const sig='clear:'+(metaText||'');
+ if(sig===liveRenderSig)return;liveRenderSig=sig; /* 119: kein Flackern */
+ const b=$('liveBadge');
  b.hidden=true;b.textContent='';b.classList.remove('neutral');
  $('cLive').setAttribute('aria-label','Live öffnen: live gehen oder echte Lives ansehen');
- $('liveBtn').textContent='Jetzt live gehen →';setLiveHosts([]);
+ $('liveBtn').textContent='Jetzt live gehen →';
  meta('liveMeta',metaText||'')}
 function renderLive(d){
  if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
- const b=$('liveBadge'),n=d.live.length;
+ const n=d.live.length;
  const mine=!!(d.current_live&&typeof d.current_live==='object'&&!Array.isArray(d.current_live));
- $('cLive').setAttribute('aria-label',mine?'Live öffnen: zurück in dein Live':'Live öffnen: live gehen oder echte Lives ansehen');
- $('liveBtn').textContent=mine?'Zurück ins Live →':'Jetzt live gehen →';
- b.hidden=false;b.classList.toggle('neutral',n===0);
- b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
  setLiveHosts(d.live);
  const hostNames=d.live.slice(0,2).map(r=>cleanText(r&&(r.host_display_name||r.host_username))).filter(Boolean);
- meta('liveMeta',mine?'Du bist gerade in einem Live dabei – tippe, um zurückzugehen'
+ const aria=mine?'Live öffnen: zurück in dein Live':'Live öffnen: live gehen oder echte Lives ansehen';
+ const btn=mine?'Zurück ins Live →':'Jetzt live gehen →';
+ const badge=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
+ const metaText=mine?'Du bist gerade in einem Live dabei – tippe, um zurückzugehen'
   :n?(n===1?'1 echtes Live wird dir gezeigt':(n>=30?'Mindestens ':'')+n+' echte Lives werden dir gezeigt')
     +(hostNames.length?' · mit '+hostNames.join(', ')+(n>hostNames.length?' und mehr':''):'')
-  :'Starte selbst ein Live oder schau gleich wieder rein')}
+  :'Starte selbst ein Live oder schau gleich wieder rein';
+ const sig=[aria,btn,badge,metaText].join('|');
+ if(sig===liveRenderSig)return;liveRenderSig=sig; /* 119: kein Flackern */
+ const b=$('liveBadge');
+ $('cLive').setAttribute('aria-label',aria);
+ $('liveBtn').textContent=btn;
+ b.hidden=false;b.classList.toggle('neutral',n===0);
+ b.textContent=badge;
+ meta('liveMeta',metaText)}
 // Snapshot 62 (1601-1610, KI1): Genau 8 Spiele – die bisherigen
 // sieben (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe,
 // Kniffel, Mau-Mau 🃏, Domino 🀄, Memory 🧠) plus Quiz ❓ neu,
@@ -404,14 +419,14 @@ function renderLive(d){
 let rateUntil=0,rateStep=0,rateWake=null;
 function scheduleRateWake(){if(rateWake||Date.now()>=rateUntil)return;
  rateWake=setTimeout(()=>{rateWake=null;
-  if(!document.hidden&&navigator.onLine)loadStand()},
+  if(!document.hidden&&navigator.onLine)loadStand(false,true)},
   Math.min(rateUntil-Date.now()+50,300050))} /* 116 */
 async function getJson(path){
  if(Date.now()<rateUntil){const e=new Error('Zu viele Anfragen');
   e.code=429;e.apiCode='rate_limited';throw e}
- const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
+ const c=('AbortController' in window)?new AbortController():null,t=c?setTimeout(()=>c.abort(),6000):null; /* 119 */
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
-   headers:{'x-flivanto-csrf':'1'},signal:c.signal});
+   headers:{'x-flivanto-csrf':'1'},signal:c?c.signal:undefined});
   if(r.status===429){const ra=r.headers&&r.headers.get?r.headers.get('retry-after'):null;
    let ms=/^\d+$/.test(String(ra||'').trim())?+ra*1000
     :(ra&&Date.parse(ra)>Date.now()?Date.parse(ra)-Date.now():0);
@@ -423,21 +438,25 @@ async function getJson(path){
   if(!d||typeof d!=='object'||Array.isArray(d))d={}; // 52 (607): "null"/Text ist kein Stand
   if(!r.ok||d.ok===false){const e=new Error(typeof d.error==='string'&&d.error?d.error:('Fehler '+r.status));
    e.code=r.status;e.apiCode=typeof d.code==='string'?d.code:'';throw e}
-  return d}catch(e){throw e}finally{clearTimeout(t)}}
+  return d}catch(e){throw e}finally{if(t)clearTimeout(t)}}
 /* 113 (6794): Sequenz gegen Ueberholen - eine aeltere Live-Antwort
    darf eine neuere nicht ueberschreiben (Stand + Poll parallel). */
 let liveSeq=0,liveAt=0;
-async function fetchLive(){const seq=++liveSeq;liveAt=Date.now();
+async function fetchLive(){const seq=++liveSeq;liveAt=Date.now();scheduleLivePoll();
  try{const d=await getJson('/api/live');
   if(seq!==liveSeq)return null; /* 116: aeltere Antwort verworfen */
   renderLive(d);return d}
  catch(e){if(seq!==liveSeq)return null;throw e}}
+let livePollTimer=null;
+function scheduleLivePoll(){clearTimeout(livePollTimer);
+ livePollTimer=setTimeout(()=>{pollLive();scheduleLivePoll()},20000)} /* 119: kein Doppel-Poll, 20-s-Takt bleibt */
 let standLoading=false,standQueued=false,standFirst=true,standAt=Date.now(),sessionGone=false,wasOffline=false,helloKnown=false,announceStand=false,authBlocked=false,sessionText='Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
 // 52 (604): standAt ab Start – das erste pageshow loeste sonst sofort eine zweite Ladung aus.
-async function loadStand(manual){
+async function loadStand(manual,queueIfLoading){
  // Snapshot 47 (158): Stand nicht nur einmal laden – jede Minute und
  // beim Zurueckkehren frisch, ohne Doppel-Ladung, mit ehrlicher Uhrzeit.
  if(sessionGone)return;
+ if(standLoading&&!manual&&!queueIfLoading)return; /* 119: Auto-Takt nicht einreihen */
  if(Date.now()<rateUntil){ // 98 (5293): Cooldown ehrlich zeigen, nichts senden
   const sec=Math.ceil((rateUntil-Date.now())/1000);
   $('homeStatus').removeAttribute('aria-busy');
@@ -445,7 +464,7 @@ async function loadStand(manual){
   $('homeStatus').textContent='Zu viele Anfragen – echter Stand lädt in '+sec+' Sek. wieder. Alle Bereiche bleiben nutzbar.';
   setRetryHidden(false);standFirst=false;scheduleRateWake();return}
  if(manual)announceStand=true; // 52 (606): Retry-Ergebnis ansagen
- if(standLoading){standQueued=true;return} // 49 (335): Wunsch nicht verlieren
+ if(standLoading){if(manual||queueIfLoading)standQueued=true;return} // 49 (335): Wunsch nicht verlieren
  standLoading=true;
  const wasBlocked=authBlocked;authBlocked=false;
  let announce=announceStand;announceStand=false;
@@ -592,10 +611,10 @@ async function pollLive(){
  catch(e){
   if(e&&(e.code===401||['age_not_eligible','email_not_verified',
       'deactivated','account_banned','suspended','permanent_ban']
-      .includes(e.apiCode)))loadStand();
+      .includes(e.apiCode)))loadStand(false,true);
   else clearLive('Live-Stand gerade nicht ladbar')}
  finally{livePolling=false}}
-setInterval(pollLive,20000);
+scheduleLivePoll();
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden){ // 65 (1943): Mini-Zustand frisch
   if(Date.now()-standAt>15000)loadStand();
@@ -609,13 +628,13 @@ addEventListener('pageshow',()=>{if(!sessionGone)setLeaving(false); /* 116: Sess
  else if(Date.now()-liveAt>15000)pollLive()});
 addEventListener('online',()=>{
  if(document.hidden)return;
- if(wasOffline||Date.now()-standAt>3000)loadStand(wasOffline);
+ if(wasOffline||Date.now()-standAt>3000)loadStand(wasOffline,true);
  else if(Date.now()-liveAt>15000)pollLive()}); /* 116 */
 // 80 (3447): Offline-Wechsel sofort ehrlich zeigen statt bis
 // zum naechsten Minuten-Takt "Echter Stand" mit alten Zahlen
 // (inkl. Gemerkt-Stand) stehen zu lassen. Mini-Zustand frisch
 // von der Shell (postMessage geht auch offline).
-addEventListener('offline',()=>{loadStand()});
+addEventListener('offline',()=>{loadStand(false,true)});
 // Snapshot 58 (1210, KI1): Home-Reiter erneut angetippt (Shell
 // meldet es) – nach oben scrollen und echten Stand frisch laden,
 // statt auf altem Stand stehen zu bleiben. Nur von der Shell.
@@ -624,7 +643,7 @@ addEventListener('message',e=>{
  if(e.data!=='flivanto:refresh-home')return;
  if(!sessionGone)setLeaving(false); /* 116 */
  scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
- if(!sessionGone)loadStand()});
+ if(!sessionGone)loadStand(false,true)});
 
 // Snapshot 38: Karten einfliegen lassen, wenn sie sichtbar werden.
 // Sicherheit: nach 2,5s sind alle Karten sichtbar, auch ohne Observer.
