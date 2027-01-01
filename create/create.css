@@ -323,3 +323,13 @@ input[type=range]{min-height:44px}
 .ytResultsHead button{min-height:44px}
 .ytNotice button{min-width:44px;min-height:44px}
 .ytGoBtn{width:44px;height:44px}
+
+/* 97 (5196): Kamera-Symbole sind seit 93 wieder 44px - als Spalte
+   (5x44+Gaps+top) wurden sie bei niedriger Stage (50dvh, Hoehe
+   unter ~650px) unten abgeschnitten (stage overflow:hidden).
+   Unter 700px Hoehe darum als Zeile unten wie schon unter 460px. */
+@media(max-height:700px){
+ .sideTools{top:auto;bottom:8px;right:8px;left:8px;flex-direction:row;
+  flex-wrap:wrap;justify-content:flex-end}
+ .overlayText{bottom:76px}
+}

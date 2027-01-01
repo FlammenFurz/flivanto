@@ -231,6 +231,10 @@ function record(){if(state.recorder&&state.recorder.state==='recording')return s
  if(state.duration==='text'){state.draftId=null;setBlob(null,'text');openEdit();return}
  if(!state.stream)return startCamera();
  const begin=()=>{if(!state.stream)return toast('Kamera ist aus – Aufnahme abgebrochen.');
+  /* 97 (5192): erst pruefen, ob Aufnahme ueberhaupt geht -
+     sonst stoppte/pausierte ein Geraet ohne MediaRecorder
+     das YouTube-Video, obwohl gar nichts aufgenommen wurde. */
+  if(!window.MediaRecorder)return toast('Aufnahme kann dieses Gerät hier nicht – Foto geht.');
   ytPauseForOwnMedia(); // 68 (2243): kein YT-Ton in der Aufnahme
   const v=$('#camVideo'),c=document.createElement('canvas');
   c.width=v.videoWidth||720;c.height=v.videoHeight||1280;const ctx=c.getContext('2d');
@@ -243,8 +247,7 @@ function record(){if(state.recorder&&state.recorder.state==='recording')return s
    if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(draw);else requestAnimationFrame(draw)};
   const tracks=[...c.captureStream(60).getVideoTracks(),...state.stream.getAudioTracks()];
   const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4']
-   .find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
-  if(!window.MediaRecorder)return toast('Aufnahme kann dieses Gerät hier nicht – Foto geht.');
+   .find(m=>MediaRecorder.isTypeSupported(m))||'';
   /* Bitrate nach Bildgroesse (4K mit 12 Mbit/s waere Matsch). */
   const vbps=Math.round(Math.min(45000000,Math.max(8000000,c.width*c.height*4.5)));
   state.chunks=[];
@@ -322,12 +325,16 @@ let draftUrls=[];
 async function listDrafts(){show('draftsView');
  draftUrls.forEach(u=>URL.revokeObjectURL(u));draftUrls=[];
  let d;try{d=await db()}catch(e){$('#draftList').innerHTML='<p class="hint">Entwürfe konnten nicht geladen werden.</p>';return}
+ /* 97 (5193): DB-Fehler beim Lesen liess die Entwurfsliste
+    fuer immer leer haengen (Promise loeste nie auf). */
  const items=await new Promise(res=>{const rq=d.transaction('drafts').objectStore('drafts').getAll();
-  rq.onsuccess=()=>res(rq.result.sort((a,b)=>b.id-a.id))});
+  rq.onsuccess=()=>res((Array.isArray(rq.result)?rq.result:[]).sort((a,b)=>b.id-a.id));
+  rq.onerror=()=>res(null)});
+ if(!items){$('#draftList').innerHTML='<p class="hint">Entwürfe konnten nicht geladen werden.</p>';return}
  const list=$('#draftList');list.innerHTML=items.length?'':'<p class="hint">Noch keine Entwürfe.</p>';
  items.forEach(it=>{const url=it.blob?URL.createObjectURL(it.blob):'';if(url)draftUrls.push(url);const row=document.createElement('div');row.className='draft';
   row.innerHTML=(it.kind==='image'?`<img src="${url}" alt="">`:it.kind==='video'?`<video src="${url}" muted playsinline></video>`:'<div style="width:44px;text-align:center;font-size:26px">✍️</div>')+
-   `<div><b></b><small>${new Date(it.at).toLocaleString('de-DE')} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät</small></div>`;
+   `<div><b></b><small>${(()=>{const dd=new Date(it.at);return isFinite(dd)?dd.toLocaleString('de-DE'):'ohne Datum'})()} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät</small></div>`; /* 97 (5193): kein "Invalid Date" */
   row.querySelector('b').textContent=it.desc||it.name;
   const open=document.createElement('button');open.type='button';open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
   open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.soundFile=(it.sound&&/^audio\//.test(it.sound.type||'')&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(it.sound.name||''))?it.sound:null; // 69: kein Video als Sound aus altem Entwurf
@@ -903,10 +910,23 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
   let rawT=tm?tm[1]:'';try{rawT=decodeURIComponent(rawT)}catch(e){}
   return{id:app[1],start:ytStartValue(rawT),explicitStart:ytStartExplicit(rawT)}}
  const found=[];let m;
+ /* 97 (5191): Schema-Kette vor einem Kandidaten pruefen -
+    blob:https://youtube.com/... ist kein echter Link. */
+ const badSchemePre=idx=>{const pre=t.slice(Math.max(0,idx-32),idx);
+  if(/(javascript|data|vbscript|file|blob):(https?:\/\/)?$/i.test(pre))return true;
+  const sch=pre.match(/([A-Za-z][A-Za-z0-9+.-]*):\/\/$/);
+  return !!(sch&&!['http','https','intent','youtube','vnd.youtube']
+   .includes(sch[1].toLowerCase()))};
  const urlRe=/https?:\/\/[^\s<>"'()\[\]]+/gi;
- while((m=urlRe.exec(t)))found.push([m.index,m[0]]);
+ while((m=urlRe.exec(t))){if(!badSchemePre(m.index))found.push([m.index,m[0]])}
  const bareRe=/(?<![A-Za-z0-9.-])(?:(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\.?(?::\d{1,5})?\/[^\s<>"'()\[\]]+/gi; // 90 (4493): Bare-Host mit Port
- while((m=bareRe.exec(t)))found.push([m.index,m[0]]);
+ /* 97 (5191): Fremd-Schema vor dem YouTube-Host (ftp://,
+    javascript://, data:, file:) ist kein echter YouTube-Link -
+    die Bare-Host-Suche fand den Host darin und oeffnete ihn.
+    Erlaubt bleiben http/https, intent:// und App-Schema. */
+ while((m=bareRe.exec(t))){
+  if(badSchemePre(m.index))continue;
+  found.push([m.index,m[0]])}
  found.sort((a,b)=>a[0]-b[0]);
  const candidates=found.map(x=>x[1]);
  if(!candidates.length)candidates.push(t);
@@ -931,6 +951,9 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
   cand=cand.replace(/[)\].,!?…}»]+$/,'');
   if(/^((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\.?(?::\d{1,5})?\//i.test(cand))cand='https://'+cand; // 90 (4493)
   let u;try{u=new URL(cand)}catch(e){continue}
+  /* 97 (5191): auch der Gesamt-Text-Fallback (candidates=[t])
+     darf kein Fremd-Schema oeffnen (ftp://youtube.com/...). */
+  if(u.protocol!=='http:'&&u.protocol!=='https:')continue;
   const host=u.hostname.toLowerCase().replace(/\.$/,'');let id=null;
   const path=u.pathname.toLowerCase();
   const segs=u.pathname.split('/').filter(Boolean);
