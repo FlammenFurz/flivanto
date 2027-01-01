@@ -38,7 +38,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', prevGameKey:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, ludoClock:{key:'',deadline:0,firedKey:'',tick:null,retries:0}, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0, battleRoomsError125:'',
+    guestRequested: false, hostFollow: null, turnConfigured: null, turnHintGen: -1, /* 132 (8621) KRITISCH: 130-Kommentar fraß Rest der Zeile (layout/boardView/kniffelKept/ludoClock/lastDice/battleRooms u.a. fehlten -> Crash bei Spiel/Kniffel/Wuerfel, bei gespeichertem boardView schon beim Laden). TURN ehrlich: null=unbekannt, false=kein TURN. */ layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', prevGameKey:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, ludoClock:{key:'',deadline:0,firedKey:'',tick:null,retries:0}, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0, battleRoomsError125:'',
     leaving:false, rejoining:false, rejoinToken:null, heartbeatPromise:null, heartbeatRoomId:null, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), decideApproving:new Set(), gameInvited:new Set(), gameInvitedKey:'', flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -764,7 +764,20 @@
     // Nicht-Strings) liess den Konstruktor werfen und riss
     // syncPeers/updateRoom/Poll mit. Nur stun/turn(s), max. 8.
     const servers = data?.ice_servers || data?.iceServers;
-    if(!Array.isArray(servers)) return;
+    if(!Array.isArray(servers)){
+      // 130 (8429): Server sagt ehrlich turn_configured:false, aber
+      // keine Liste - alte TURN-Eintraege einer frueheren Sitzung
+      // duerfen nicht als vorhanden weiterleben.
+      if(data?.turn_configured === false){
+        state.turnConfigured = false;
+        state.iceServers = state.iceServers.filter(srv=>
+          !(Array.isArray(srv.urls) ? srv.urls : [srv.urls])
+            .some(u=>/^turns?:/.test(String(u))));
+        if(!state.iceServers.length)
+          state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
+      }
+      return;
+    }
     const clean = [];
     for(const srv of servers.slice(0,8)){
       if(!srv || typeof srv !== 'object') continue;
@@ -776,7 +789,15 @@
       if(typeof srv.credential === 'string' && srv.credential.length <= 200) entry.credential = srv.credential;
       clean.push(entry);
     }
-    if(clean.length) state.iceServers = clean;
+    // 130 (8429): Leere/kaputte Liste = kein TURN (und kein alter
+    // Stand), nur ehrlicher STUN-Standard. TURN zaehlt nur mit
+    // turn(s)-URL UND Zugangsdaten - eine URL ohne Credential
+    // verbindet nichts und darf nicht als TURN gelten.
+    state.iceServers = clean.length ? clean
+      : [{urls:'stun:stun.l.google.com:19302'}];
+    state.turnConfigured = clean.some(srv=>
+      (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
+        .some(u=>/^turns?:/.test(u)) && srv.username && srv.credential);
   }
 
   function mediaError(e){
@@ -1450,9 +1471,12 @@
       ? 'Die Live-Liste konnte nicht geladen werden. Neuer Versuch läuft automatisch.'
       : mode === 'stale'
       ? 'Die gezeigte Live-Liste kann veraltet sein. Neuer Versuch läuft automatisch.'
+      : mode === 'paused' // 130 (8430) Pause ehrlich statt Auto-Text
+      ? 'Die Live-Liste pausiert im Hintergrund und aktualisiert sich bei Rückkehr sofort automatisch.'
       : 'Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.')
       + stand;
     if(el.title !== title114) el.title = title114; // 114
+    el.setAttribute('aria-label',label.replace('● ','') + ': ' + title114); // 130 Badge auch fuer Screenreader
   }
   function clearRoomsRetry(){
     clearTimeout(state.roomsRetryTimer); state.roomsRetryTimer = null;
@@ -1760,7 +1784,32 @@
     for(const p of (Array.isArray(list) ? list : [])){ // 126 (8013) kaputte Liste crasht Poll nicht
       const id = Number(p?.user_id); if(!(Number.isSafeInteger(id) && id > 0)) continue; // 102 keine Riesen-ID-Kollisionen
       const old = byId.get(id);
-      if(!old || rank(p.role) > rank(old.role)) byId.set(id,p); }
+      if(!old){ byId.set(id,p); continue; }
+      /* 130 (8422/8427): Doppelzeile - hoechste Rolle gewinnt,
+         aber Identitaet geht nicht verloren. Stand is_me nur auf
+         der alten Viewer-Zeile und die Gast-Zeile ohne is_me,
+         galt man als fremd: eigene Kachel ohne lokales Bild,
+         foundMe leer -> Rolle Zuschauer + Kamera/Mikro aus.
+         is_me/Premium/Test-Bot werden verodert, Name/Avatar aus
+         der Zeile gefuellt, die sie hat. publishing bleibt bei
+         der hoechsten Rolle (kein Geist-Sender aus Alt-Zeile). */
+      const win = rank(p.role) > rank(old.role) ? p : old;
+      const lose = win === p ? old : p;
+      byId.set(id,{...win,
+        /* 132 (8624): Gleiche Rolle doppelt (z. B. 2x guest,
+           erste Zeile publishing=false, zweite true): Person
+           sendet echt, Kachel darf nicht fehlen. Nur gleiche
+           Rolle verodern - Viewer-Altzeile macht nie Sender. */
+        publishing: rank(p.role) === rank(old.role)
+          ? !!(win.publishing || lose.publishing) : win.publishing,
+        is_me: !!(win.is_me || lose.is_me),
+        premium: win.premium === true || lose.premium === true ? true : win.premium,
+        is_test_bot: win.is_test_bot === true || win.is_test_bot === 1
+          || lose.is_test_bot === true || lose.is_test_bot === 1
+          ? (win.is_test_bot ?? lose.is_test_bot) : win.is_test_bot,
+        display_name: win.display_name || lose.display_name,
+        username: win.username || lose.username,
+        avatar_url: win.avatar_url || lose.avatar_url}); }
     return [...byId.values()];
   }
   function cappedPublisherIds(){
@@ -1818,8 +1867,11 @@
   }
   function players(room = state.room){
     const hostId = Number(room?.host_id);
-    return capPeople(uniquePeople((Array.isArray(room?.participants) ? room.participants : []).filter(p=>p && typeof p === 'object' &&
-      (['host','guest'].includes(p.role) || Number(p.user_id) === hostId))),room); // 102 s. publishers
+    // 130 (8422): Erst deduplizieren/mergen, dann filtern - sonst
+    // fiel die Viewer-Doppelzeile mit is_me vor dem Merge weg und
+    // die Gast-Zeile blieb fremd (keine lokale Kachel).
+    return capPeople(uniquePeople(Array.isArray(room?.participants) ? room.participants : [])
+      .filter(p=>['host','guest'].includes(p.role) || Number(p.user_id) === hostId),room); // 102 s. publishers
   }
   /* 114 (6811/6814): Spiele nur fuer Host+Gaeste INNERHALB der 20.
      Ein 20. Gast (kaputter Server-Stand) ist nicht im Video und
@@ -1841,7 +1893,14 @@
     const hostId = Number(room?.host_id);
     // 4021: Erst deduplizieren (hoechste Rolle gewinnt) - eine alte
     // Gast-Doppelzeile des Hosts darf keinen der 19 Plaetze belegen.
-    const used = uniquePeople(Array.isArray(room?.participants) ? room.participants : []).filter(p=>['guest','host'].includes(p.role) && Number(p.user_id) !== hostId).length; // 102 + 120 (7412) Extra-Host belegt Gaesteplatz
+    // 130 (8427): Wie capPeople - ohne gueltige host_id ist die
+    // Host-Zeile der Host und belegt keinen Gaesteplatz (vorher
+    // zaehlte sie mit: 18 Gaeste + Host = "voll", 19. Platz tot).
+    // Mit host_id bleibt eine fremde Host-Zeile Gast (120).
+    const people130 = uniquePeople(Array.isArray(room?.participants) ? room.participants : []);
+    const hostRowId130 = hostId > 0 ? hostId
+      : Number(people130.find(p=>p.role === 'host')?.user_id) || 0;
+    const used = people130.filter(p=>['guest','host'].includes(p.role) && Number(p.user_id) !== hostRowId130).length; // 102 + 120 (7412) Extra-Host belegt Gaesteplatz
     // 2712: Laufende Annehmen-Klicks reservieren ihren Platz sofort,
     // sonst ueberbucht schnelles Antippen mehrerer Anfragen die 19,
     // weil guestSlotsUsed bis zum naechsten Poll den alten Stand sieht.
@@ -2419,8 +2478,11 @@
     state.room = room;
     // 2811: eigene Doppelzeile – hoechste Rolle gewinnt, sonst
     // schaltete eine alte Viewer-Zeile Gast/Host stumm.
-    const foundMe = uniquePeople((room.participants || []).filter(p=>p.is_me))[0]
-      || (room.participants || []).find(p=>p.is_me);
+    // 130 (8422): Ueber alle Zeilen mergen - is_me nur auf der
+    // Viewer-Doppelzeile + Gast-Zeile ohne is_me ergab sonst
+    // foundMe=Viewer und stufte Gast/Host zu Zuschauer zurueck
+    // (Kamera/Mikro aus). Gemergte Zeile traegt hoechste Rolle.
+    const foundMe = uniquePeople(room.participants || []).find(p=>p.is_me);
     if(foundMe) state.me = Number(foundMe.user_id) === Number(room.host_id)
       && foundMe.role !== 'host' ? {...foundMe,role:'host'}
       // 125 (7925): Zweite Host-Zeile (andere ID) ist Gast in den
@@ -2661,6 +2723,7 @@
         els.grid.appendChild(tile);
       }
       tile.classList.toggle('local',!!person.is_me);
+      tile.classList.toggle('screen-share',!!person.is_me && !!state.screenStream); // 130 Bildschirm nie gespiegelt (Text lesbar)
       tile.classList.toggle('is-host', person.role === 'host');
       tile.classList.toggle('is-guest', person.role !== 'host');
       if(tile.dataset.role !== person.role) tile.dataset.role = person.role; // 121 kein DOM-Schreiben im Poll
@@ -2793,12 +2856,12 @@
     const reqsSorted = isHost() ? uniquePeople(Array.isArray(state.room?.guest_requests) ? state.room.guest_requests : [])
       .map((r,i)=>[r,i]).sort((a,b)=>((b[0].premium===true)-(a[0].premium===true)) || a[1]-b[1]).map(x=>x[0]) : [];
     const sig = JSON.stringify([isHost(),state.room?.game?.type,state.room?.game?.status,(state.room?.game?.players || []).map(p=>String(p.user_id)),
-      list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p),p.premium===true]),
+      list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p),p.premium===true,!!p.is_me]), // 130 is_me in Sig (Du/Entfernen/Melden sonst veraltet)
       viewerList.slice(0,100).map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p),p.premium===true]),viewerList.length,viewerCountOf(), // 101 Anzeige/Sig gedeckelt
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
       [...state.safetyBusy],[...state.reportedIds],state.safetyArm.kind,state.safetyArm.id, // 97 Melden/Blockieren-Zustand
-      reqsSorted.slice(0,50).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true]),reqsSorted.length,guestSlotsUsed() >= MAX_PEOPLE - 1]); // 102 Sig gedeckelt
+      reqsSorted.slice(0,50).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true,!!r.is_me]),reqsSorted.length,guestSlotsUsed() >= MAX_PEOPLE - 1]); // 102 Sig gedeckelt
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
     // 120 (7420): Neuzeichnen (z. B. Geschenk-Coins im Poll) darf
@@ -3073,6 +3136,15 @@
       if(event.candidate && state.peers.get(peerId) === peer) sendSignal(peerId,'ice',event.candidate.toJSON(),peerRoomId,peerGen).catch(()=>{});
     };
     pc.onconnectionstatechange = () => {
+      if(pc.connectionState === 'failed' && state.turnConfigured === false
+         && state.turnHintGen !== state.roomGen && state.room){
+        // 130 (8429): Ehrlich statt endlos still neu zu verbinden:
+        // ohne TURN kann die direkte Verbindung in manchen Netzen
+        // scheitern. Einmal pro Sitzung, Rest (Chat/Herzen/
+        // Geschenke/Spiele) laeuft unabhaengig weiter.
+        state.turnHintGen = state.roomGen;
+        toast('Video zu einer Person geht gerade nicht. Es gibt noch keinen TURN-Server, deshalb kann die direkte Verbindung in manchen Netzen (Mobilfunk/Firewall) scheitern. Chat, Herzen, Geschenke und Spiele gehen weiter.');
+      }
       if(['failed','disconnected'].includes(pc.connectionState)){
         setTimeout(()=>{ if(state.peers.get(peerId) === peer && ['failed','disconnected'].includes(pc.connectionState)) restartPeer(peerId); },2500); // 121 connecting/new nicht abreissen
       }
@@ -3470,11 +3542,15 @@
     },{maxSame:3});
   }
   function queueLike(){
-    if(!state.room) return;
+    // 130 (8425): Rueckgabe ehrlich - Herz fliegt nur, wenn es
+    // auch gezaehlt wird (Host eigene / volle 20er-Batch flogen
+    // vorher sichtbar, zaehlten aber nicht).
+    if(!state.room) return false;
     if(isHost()){ // eigene Herzen/Battle-Punkte zaehlen nicht
       if(!state.hostHeartHint){ state.hostHeartHint = true; toast('Deine eigenen Herzen zählen nicht mit – nur die der Zuschauer.'); }
-      return;
+      return false;
     }
+    if(state.likeQueue >= 20) return false; // Batch voll, sendet gleich
     if(!state.likeQueue) state.likeSince = Date.now();
     state.likeQueue = Math.min(20,state.likeQueue + 1);
     clearTimeout(state.likeTimer);
@@ -3500,6 +3576,7 @@
         }
       }
     },wait);
+    return true;
   }
 
   function giftCardHtml(name,icon,coins,attr){
@@ -4738,9 +4815,13 @@
           : 'noch kein Wurf';
       return `<div class="player-dice${turn ? ' is-turn' : ''}${Number(p.user_id) === Number(state.me?.user_id) ? ' me' : ''}" style="--player:${color[0]}">
         <span class="player-dice-name"><i class="player-dot" style="background:${color[0]}"></i>${esc(nameOf(p))} · ${esc(color[1])}${turn ? ' · dran' : ''}</span>
-        <span class="player-dice-set">${dice}</span><small>${result}</small></div>`;
+        ${hideDie ? '' : `<span class="player-dice-set">${dice}</span>`}<small>${result}</small></div>`;
     }).join('');
-    return `<div class="player-dice-list" aria-label="Genau ein Würfel jedes Spielers in seiner Farbe mit Ergebnis">${rows}</div>`;
+    // 130 Nachpruefung 23:24: Mensch = nur Status-Zeilen,
+    // der einzige Wuerfel steht in der Brettmitte.
+    return `<div class="player-dice-list" aria-label="${game.type === 'ludo'
+      ? 'Spieler-Status, der einzige Würfel steht in der Brettmitte'
+      : 'Genau ein Würfel jedes Spielers in seiner Farbe mit Ergebnis'}">${rows}</div>`;
   }
   /* Wuerfel-Animation nur bei wirklich neuem Ergebnis, nicht bei
      jedem Neuzeichnen (Poll/Behalten/Ansicht-Wechsel = kein Flackern). */
@@ -5179,7 +5260,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=124" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=128" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5265,8 +5346,16 @@
        als erster Queue-Schritt (anim-play-dice-Gate), nie
        zeitgleich mit Figur/Tritt/Flug/Scherben. */
     const diceBySeat109 = observeDice(game);
-    const active129 = game.status === 'active' && turnPlayer ? turnPlayer : null;
-    const activeIdx129 = active129 ? turnIdx : -1;
+    // 130 Nachpruefung: bin ich dran (your_turn, phase roll),
+    // ist der Mitte-Wuerfel meiner + antippbar, auch wenn
+    // turn_seat kurz veraltet ist - kein Zweit-Knopf noetig.
+    const me129 = (game.players || []).find(p=>Number(p.user_id) > 0
+      && Number(p.user_id) === Number(state.me?.user_id));
+    const active129 = game.status !== 'active' ? null
+      : game.your_turn && game.phase === 'roll' && me129 ? me129
+      : turnPlayer || null;
+    const activeIdx129 = active129
+      ? (game.players || []).indexOf(active129) : -1;
     const activeColor129 = activeIdx129 >= 0 ? playerColor(game,activeIdx129) : null;
     const centerVal129 = diceVal126 && game.phase !== 'roll' ? diceVal126
       : active129 ? (diceBySeat109[String(active129.seat)] || [])[0] : null;
@@ -5360,7 +5449,7 @@
     const kick = captured && captured.size
       ? '<p class="panel-note" role="status" style="font-weight:1000">🦶 Arschtritt! Geschlagene Figur fliegt ins Haus – 💥 Bildschirm-Scherben!</p>' : '';
     return kick + '<div class="panel-note" data-ludo-rules style="line-height:1.55">'
-      + '<strong>📜 Mensch-Regeln:</strong> 🎲 <strong>6 = raus, Pflicht!</strong> + nochmal würfeln · '
+      + '<strong>📜 Mensch-Regeln:</strong> <strong>6 = raus, Pflicht!</strong> + nochmal würfeln · Nur ein Zauber-Würfel in der Brettmitte, er leuchtet in der Farbe am Zug und rollt über das Brett · '
       + '⏱️ <strong>10s</strong> pro Wurf/Zug · ⚡ <strong>Auto-Blitz:</strong> nach 10s würfelt/zieht es selbst (Pflichtwurf zuerst) · '
       + '🦶 <strong>Arschtritt:</strong> wer geschlagen wird, fliegt ins Haus, 💥 mit Bildschirm-Scherben · '
       + '⚠️ <strong>Pflichtwurf:</strong> Kannst du werfen, musst du werfen (🦶-Figur) – andere Figur = ⚡ Blitz-Strafe · '
@@ -6930,8 +7019,9 @@
     }
     if(game.status === 'active' && game.is_player){
       const map = {
-        ludo: ludoCanRoll(game) ? [['🎲 Selbst würfeln','roll']]
-          : ludoRollWaiting(game) ? [['🎲 Warten – Zug läuft noch …','roll',{},true]] : []
+        // 130 Nachpruefung 23:24 (Hats): kein zweiter
+        // Wuerfel-Knopf - nur der Mitte-Wuerfel wuerfelt.
+        ludo: []
         /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau/Domino/Memory/Quiz haben ihre
            eigenen Bedienelemente am Brett/Tisch. */
       };
@@ -7425,9 +7515,9 @@
   function sendHearts(){
     if(!state.room) return;
     const heartsRoomId = state.room.id, heartsGen = state.roomGen; // 2915 + Snapshot 85: Herzen nicht in naechste Sitzung fliegen lassen
+    if(!queueLike()) return; // 130 (8425) nur gezaehlte Herzen fliegen
     const r = els.stage.getBoundingClientRect();
     for(let i=0;i<5;i++){ if(sameSession(heartsRoomId,heartsGen)) flyHeart(r.width - 50 - Math.random()*60, r.height - 70 - Math.random()*50); } // 107: Queue staffelt
-    queueLike();
   }
   function goFeature(feature){
     if(!state.room){
@@ -7635,6 +7725,11 @@
       };
       document.addEventListener('fullscreenchange',syncFs);
       document.addEventListener('webkitfullscreenchange',syncFs);
+      // 130 (8421): Browser lehnt Vollbild ohne Tipp-Fehler ab
+      // (z. B. iframe ohne Erlaubnis) - ehrlich sagen statt still.
+      document.addEventListener('fullscreenerror',()=>{
+        if(state.room) toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.');
+        syncFs(); });
       syncFs();
     }
     // 124 (7811): Spiele/Battle/Aktion ueber ⋯; Geschenke/
@@ -7831,7 +7926,7 @@
       if(e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top,.guest-req-bar,.reconnect-bar')) return;
       if(els.stageHint) els.stageHint.hidden = true;
       const r = els.stage.getBoundingClientRect();
-      flyHeart(e.clientX-r.left,e.clientY-r.top); queueLike();
+      if(queueLike()) flyHeart(e.clientX-r.left,e.clientY-r.top); // 130 (8425)
     });
     $('#chatForm').onsubmit = async e => {
       e.preventDefault();
@@ -8236,8 +8331,8 @@
           roomId:state.room?.id || null, gen:state.roomGen};
       }
     };
-    document.addEventListener('visibilitychange',()=>{
-      if(document.hidden){ onBackground(); return; }
+    const onForeground130 = ()=>{ // 130 (8428) auch nach freeze/resume
+      if(document.hidden) return;
       refreshPremiumExtras(); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
       if(state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); renderTiles(); } // 121 Rueckkehr: Kacheln spielen wieder
       else { state.bgMediaToggles = null;
@@ -8245,8 +8340,16 @@
         const wait115 = (state.roomsNextAttemptAt || 0) - Date.now();
         if(wait115 > 0 && (state.roomsAuthBlocked || state.roomsErrorShown || state.roomsStale)) scheduleRoomsAuto(wait115); // 115 (6911) Pause respektieren
         else loadRooms(); } // 113 Rueckkehr: Liste sofort frisch
+    };
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){ onBackground(); return; }
+      onForeground130();
     });
     document.addEventListener('freeze', onBackground);
+    // 130 (8428): freeze stoppte Kamera/Mikro, aber ohne resume-
+    // Handler blieben sie nach dem Auftauen aus (visibilitychange
+    // feuert dann nicht immer) bzw. Lobby-Liste blieb pausiert.
+    document.addEventListener('resume', onForeground130);
     window.addEventListener('focus',()=>{ // 113
       if(lobbyAutoActive() && !state.busy && !state.roomsLoading
          && Date.now() >= (state.roomsNextAttemptAt || 0) // 114 429/Auth-Backoff auch bei Fokus
@@ -8288,7 +8391,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,inLiveVideo,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
+  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,turnConfigured:()=>state.turnConfigured,rememberIce,queueLike,players,publishers,guestSlotsUsed,capPeople,inLiveVideo,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

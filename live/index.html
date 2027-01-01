@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#060218">
   <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=125" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=125"><link rel="manifest" href="/manifest.webmanifest?v=125">
-  <link rel="stylesheet" href="./live.css?v=125">
+  <link rel="icon" href="/icon.svg?v=128" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=128"><link rel="manifest" href="/manifest.webmanifest?v=128">
+  <link rel="stylesheet" href="./live.css?v=128">
   <!-- Snapshot 127 (KI2, 8111-8120), Version 2027.01.01-123 (unveraendert): Live ist der eine Video-Weg (kein Videochat-Menue/Alt-Tabs, keine doppelten Wege), bis 20 Host+Gaeste, 71 Geschenke nur Live, Text/Voice waehlbar, Auto-Live ohne manuelles Aktualisieren, kein Flackern, Kamera/Mikro/Hintergrund aus, kein YouTube/Filter/Vorlagen (410 ehrlich) -->
 </head>
 <body>
@@ -30,8 +30,9 @@
             <li>🙋 <strong>Gast werden:</strong> Im Live anfragen, Host entscheidet. Im Video: Host + bis 19 Gäste, also 20 Leute.</li>
             <li>💬 <strong>Text oder Sprache:</strong> Text tippen und ➤, oder 🎙️ aufnehmen (max. 2 Min. mit Timer), ⏹ Vorschau anhören, ➤ senden, ✕ verwerfen.</li>
             <li>🎁 <strong>Geschenke nur im Live:</strong> <span id="explainerGiftCount">71</span> Geschenke, nur an den Host, nie an dich selbst. ⭐ Premium-Geschenke sind nur gekennzeichnet – jeder kann sie mit Coins senden, kein Premium-Abo nötig. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen (nie darunter).</li>
-            <li>🎬 <strong>Animationen nacheinander:</strong> Erst würfelt es, dann läuft die Figur, dann Arschtritt, Flug und erst dann Scherben, Gewinn zuletzt – nie alles zeitgleich. Herzen, Glücksrad und Blitz reihen sich genauso ein. Jeder Spieler hat genau einen Würfel bei seinen Figuren am Haus (auch Zuschauer sehen ihn), alte Würfel verschwinden.</li>
+            <li>🎬 <strong>Animationen nacheinander:</strong> Erst würfelt es, dann läuft die Figur, dann Arschtritt, Flug und erst dann Scherben, Gewinn zuletzt – nie alles zeitgleich. Herzen, Glücksrad und Blitz reihen sich genauso ein. Beim Mensch gibt es genau einen Zauber-Würfel in der Brettmitte: Er leuchtet in der Farbe des aktiven Spielers, rollt über das Brett, wirft Figuren im Weg um (sie stehen auf demselben Feld wieder auf) und nur der aktive Spieler kann ihn antippen.</li>
             <li>🎲 <strong>Mensch ärgere dich nicht (im Live):</strong> 6 = raus (Pflicht) + nochmal würfeln, ⏱️ 10s pro Wurf/Zug, ⚡ nach 10s würfelt/zieht es automatisch (Pflichtwurf zuerst; wählst du selbst eine andere Figur statt zu werfen, ⚡ Blitz-Strafe), 🦶 Arschtritt + 💥 Bildschirm-Scherben beim Schlagen, ⚠️ Pflichtwurf: wer werfen kann, muss werfen (sonst ⚡ Blitz-Strafe), 🛡 Safe/★ Start schlagfrei, Ziel nur exakt, 💃 Ziel-Figuren tanzen dauerhaft.</li>
+            <li>📡 <strong>Verbindung:</strong> Es gibt noch keinen TURN-Server. Video läuft als direkte Verbindung und kann in manchen Netzen (Mobilfunk/Firewall) scheitern – Chat, Herzen, Geschenke und Spiele gehen dann trotzdem weiter.</li>
             <li>📵 <strong>Hintergrund:</strong> App/Tab in den Hintergrund = Kamera und Mikrofon gehen sicher aus. Zurück im Live starten sie wieder, Stummschaltung bleibt.</li>
             <li>🤖 <strong>Test-Bots:</strong> Bots, die Live testen, sind überall als „🤖 Test-Bot“ gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support.</li>
             <li>🔁 <strong>Server-Fehler:</strong> Steht da ein Live-Server-Fehler mit Nummer (z. B. 500/503), ist das nicht deine Schuld – die Nummer sagt ehrlich, was der Server meldet. Die Live-Liste aktualisiert sich automatisch alle paar Sekunden (kein Tippen nötig, im Hintergrund pausiert sie) und versucht es bei Fehlern automatisch erneut; im Live geht es automatisch weiter bzw. über „Erneut verbinden“. Nichts wird doppelt gesendet oder abgebucht.</li>
@@ -56,7 +57,7 @@
         <p id="lobbyMessage" class="message" role="status"></p>
         <span id="mediaInfo" class="badge" hidden>Noch aus</span>
         <section class="panel rooms-panel" aria-labelledby="roomsHeading">
-          <div class="panel-head"><h2 id="roomsHeading" tabindex="-1">Echte Lives</h2><span id="roomCount" class="badge">0</span><span id="roomsAutoStatus" class="badge rooms-auto" title="Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.">● Auto</span></div>
+          <div class="panel-head"><h2 id="roomsHeading" tabindex="-1">Echte Lives</h2><span id="roomCount" class="badge">0</span><span id="roomsAutoStatus" class="badge rooms-auto" role="status" aria-live="polite" title="Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.">● Auto</span></div>
           <div id="roomList" class="room-list"><p class="empty">Lives werden geladen …</p></div>
         </section>
       </section>
@@ -233,7 +234,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=125"></script>
-  <script src="./live.js?v=125"></script>
+  <script src="./games.js?v=128"></script>
+  <script src="./live.js?v=128"></script>
 </body>
 </html>

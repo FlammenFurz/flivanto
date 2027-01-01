@@ -1,3 +1,9 @@
+/* Snapshot 130 KI3 (8426): erneut geprueft - genau 8 Spiele,
+   nur Host+Gaeste in den 20, keine Bots im Live, Mensch mit
+   EINEM Zauber-Wuerfel in der Brettmitte (live.js 129),
+   Katalog unveraendert.
+   Snapshot 127 (KI2, 8111-8120): erneut geprueft - genau 8 Spiele kein neues, nur Host+Gaeste in den 20, keine Bots im Live, Katalog unveraendert.
+/* Snapshot 130 (KI4, 8431-8440): Kniffel-Kachel 2 Wuerfel (5 echte zeigt Vorschau/Spiel), genau 8 Spiele kein neues. */
 /* Snapshot 127 (KI2, 8111-8120): erneut geprueft - genau 8 Spiele kein neues, nur Host+Gaeste in den 20, keine Bots im Live, Katalog unveraendert.
    Snapshot 126 (KI2, 8011-8020, Version 2027.01.01-123):
    erneut geprueft - genau 8 Spiele kein neues, nur Host+
@@ -53,7 +59,7 @@ window.FLIVANTO_LIVE_GAMES = Object.freeze([
   {type:'ludo',title:'Mensch ärgere dich nicht',icon:'🎲',min:2,max:4,category:'board',desc:'echtes Kreuzbrett'},
   {type:'vier-gewinnt',title:'Vier gewinnt',icon:'🔴',min:2,max:2,category:'board',desc:'Stein in Spalte werfen'},
   {type:'tic-tac-toe',title:'Tic-Tac-Toe',icon:'❌',min:2,max:2,category:'board',desc:'X beginnt, drei in einer Reihe'},
-  {type:'kniffel',title:'Kniffel',icon:'🎲🎲🎲🎲🎲',min:2,max:4,category:'dice',desc:'5 Würfel, jeder in seiner Farbe'},
+  {type:'kniffel',title:'Kniffel',icon:'🎲🎲',min:2,max:4,category:'dice',desc:'5 Würfel, jeder in seiner Farbe'},
   {type:'mau-mau',title:'Mau-Mau',icon:'🃏',min:2,max:4,category:'cards',desc:'Karten legen, Bube = Wunschfarbe'},
   {type:'domino',title:'Domino',icon:'🀄',min:2,max:4,category:'tiles',desc:'Stein an ein offenes Ende legen'},
   {type:'memory',title:'Memory',icon:'🧠',min:2,max:4,category:'memory',desc:'Paare finden, Paar = nochmal dran'},

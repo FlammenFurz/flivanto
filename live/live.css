@@ -1740,3 +1740,52 @@ button.ludo-center-die.can-roll{animation:ludoMagicPulse129 1.1s ease-in-out inf
 @media (prefers-reduced-motion:reduce){
   .ludo-magic-sparks{display:none}
   button.ludo-center-die.can-roll{animation:none}}
+
+/* ===== Snapshot 130 KI3 (8421-8430) =====
+   8423: Voice-Play-Knopf ist 3. Kind der Chat-Nachricht und
+   landete im 2-Spalten-Grid in Zeile 2 unter dem Avatar
+   (48px in 28px-Spalte, ueberlappend). Jetzt eigene Spalte
+   rechts neben dem Text, auch ohne :has().
+   8421: Bildschirmfreigabe nie gespiegelt (Text lesbar),
+   Kamera-Vorschau bleibt Frontkamera-Spiegel. */
+.overlay-chat-list .chat-message .voice-play-btn{
+  grid-column:3;grid-row:1;align-self:center}
+body.in-room .video-tile.local.screen-share .tile-video,
+body.in-room .video-tile.local.screen-share .tile-bg{transform:none}
+.video-tile.local.screen-share .tile-video{transform:none}
+.video-tile.local.screen-share .tile-bg{transform:scale(1.18)}
+
+/* ===== Snapshot 130 (KI4, 8431-8440) Spieleliste Live =====
+   Genau 8 Spiele kein neues, Karten gleich hoch und
+   kompakt zweispaltig auch auf dem Handy (vorher <=420px
+   einspaltig min.118px = 8 riesige Karten, Kniffel mit
+   5 Wuerfeln). Kniffel-Kachel jetzt 2 Wuerfel in der
+   Karte kein Ueberlauf (5 echte im Spiel), Titel/Text
+   laufen nie ueber, unten Navigation frei. */
+.game-catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+ grid-auto-rows:1fr;gap:8px;max-height:none;overflow:visible;
+ padding:0 0 calc(16px + env(safe-area-inset-bottom))}
+.game-card{height:100%;min-height:104px;min-width:0;overflow:hidden;
+ padding:11px;text-align:left}
+.game-card .icon{display:block;font-size:27px;line-height:1.1;
+ white-space:nowrap;overflow:hidden}
+.game-card-kniffel .icon{font-size:21px;letter-spacing:-3px}
+.game-card strong{display:block;margin:6px 0 3px;font-size:16px;
+ line-height:1.2;overflow-wrap:anywhere}
+.game-card small{display:block;font-size:11.5px;line-height:1.35;
+ overflow-wrap:anywhere}
+@media(max-width:360px){
+ .game-card{min-height:100px;padding:9px}
+ .game-card strong{font-size:15px}
+ .game-card .icon{font-size:24px}
+ .game-card-kniffel .icon{font-size:19px}
+}
+
+/* 130 Nachpruefung 23:24 (Hats: Mitte-Wuerfel, andere
+   weg): Haus-Wuerfel im Live komplett weg - alte
+   .ludo-home-die-Regeln oben sind tot, auch aus altem
+   DOM kann keiner mehr erscheinen. Sichtbar bleibt nur
+   der eine leuchtende Zauber-Wuerfel in der Brettmitte
+   (.ludo-center-die). Status-Zeilen ohne Wuerfel-Set. */
+.ludo-home-die{display:none!important}
+.player-dice-set:empty{display:none}
