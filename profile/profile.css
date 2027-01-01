@@ -722,3 +722,31 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-firewall-list{margin:4px 0 8px;padding-left:18px;color:var(--mut);
  font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .flv-firewall .flv-note{overflow-wrap:anywhere}
+
+/* Snapshot 103 (5753): Banner nicht verdeckt - Profilbild sass
+   mit -46px mitten auf dem Banner, CTA-Pille unten rechts dazu.
+   Jetzt: Banner voll sichtbar (hoeher), Avatar darunter mit
+   Abstand, CTA nur kleine Pille oben rechts. */
+.flv-banner{height:150px}
+#flv-hero-avatar-btn{margin:12px auto 0}
+.flv-hero .flv-ava{margin-top:0}
+.flv-banner-cta{top:10px;bottom:auto;right:10px;padding:5px 10px;
+ font-size:12px;opacity:.92}
+.flv-banner-empty .flv-banner-cta{right:50%;top:50%;
+ transform:translate(50%,-50%)}
+@media(max-width:430px){.flv-banner{height:124px}}
+
+/* Snapshot 103 Zusatz (KI6): Support & Bug-Reports, Test-Bots erkennbar */
+.flv-support-text{width:100%;resize:vertical;min-height:96px}
+.flv-support-ticket{border:1px solid var(--line);border-radius:14px;
+ padding:10px 12px;margin:8px 0;background:rgba(26,26,61,.5);
+ overflow-wrap:anywhere}
+.flv-support-ticket.bot{border-color:var(--pink);
+ background:rgba(255,46,136,.08)}
+.flv-support-desc{margin:6px 0;white-space:pre-wrap;
+ overflow-wrap:anywhere}
+.flv-support-desc code{overflow-wrap:anywhere;word-break:break-all}
+.flv-support-actions{flex-wrap:wrap;gap:6px}
+.flv-bot-badge{display:inline-block;padding:1px 8px;border-radius:999px;
+ border:1px solid var(--pink);color:var(--pink);font-size:12px;
+ font-weight:700;white-space:nowrap;vertical-align:middle}

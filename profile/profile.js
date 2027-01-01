@@ -348,11 +348,40 @@
     });
   }
   function initial(name) { return esc((String(name || '?').trim()[0] || '?').toUpperCase()); }
+  /* 5752: Bildfehler ist oft nur kurz (503/429 bei parallelen
+     Profil-Calls) - erst 2x mit Abstand neu laden, dann ehrlich
+     Initiale/'laedt nicht'. Vorher war das Profilbild nach einem
+     einzigen Fehler fuer die ganze Ansicht weg. Nur eigene
+     Pfade/https, data: nie erneut (wuerde gleich fehlschlagen). */
+  function retryImg(im) {
+    var src = im.getAttribute('src') || '';
+    var tries = Number(im.getAttribute('data-img-retry') || 0);
+    if (!src || src.indexOf('data:') === 0 || tries >= 2) return false;
+    im.setAttribute('data-img-retry', String(tries + 1));
+    var base = src.replace(/([?&])flvretry=\d+&?/, '$1')
+      .replace(/[?&]$/, '');
+    setTimeout(function () {
+      if (!im.isConnected) return;
+      im.src = base + (base.indexOf('?') >= 0 ? '&' : '?') +
+        'flvretry=' + (tries + 1);
+    }, 700 * (tries + 1) + Math.floor(Math.random() * 400));
+    return true;
+  }
+  document.addEventListener('error', function (ev) {
+    var im = ev.target;
+    if (!im || im.tagName !== 'IMG' ||
+        !im.closest || !im.closest('.flv-ava') ||
+        im.closest('#flv-hero-avatar-btn')) return;
+    if (retryImg(im)) return;
+    var ava = im.parentNode;
+    if (ava) ava.textContent = im.getAttribute('data-initial') || '?';
+  }, true);
   function avatar(u, sm) {
     var name = strVal(u.display_name) || strVal(u.username) || '?';
     var url = safeImgUrl(u.avatar_url);
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
-      (url ? '<img alt="" src="' + esc(url) + '">' : initial(name)) + '</div>';
+      (url ? '<img alt="" data-initial="' + initial(name) +
+        '" src="' + esc(url) + '">' : initial(name)) + '</div>';
   }
   function when(ts) {
     if (!ts) return '';
@@ -516,6 +545,8 @@
       mod: 'mod', visibility: 'visibility', sichtbarkeit: 'visibility',
       blocks: 'blocks', subscriptions: 'subscriptions', abos: 'subscriptions',
       sessions: 'sessions', geraete: 'sessions', password: 'password',
+      support: 'support', bug: 'support', bugs: 'support',
+      hilfe: 'support', 'fehler-melden': 'support',
       passwort: 'password', posts: 'posts', beitraege: 'posts',
       highlights: 'posts' };
     return map[v] || null;
@@ -527,12 +558,14 @@
       mod: 'flv-settings-card', visibility: 'flv-settings-card',
       blocks: 'flv-settings-card', subscriptions: 'flv-settings-card',
       sessions: 'flv-settings-card', password: 'flv-settings-card',
+      support: 'flv-support-card',
       posts: 'flv-posts-card' };
     var secAcc = { mod: 'flv-mod-acc', shop: 'flv-shop-acc',
       transactions: 'flv-tx-acc', gifts: 'flv-gifts-acc',
       visibility: 'flv-vis-acc', blocks: 'flv-blocks-acc',
       subscriptions: 'flv-subs-acc', sessions: 'flv-sessions-acc',
-      password: 'flv-password-acc' };
+      password: 'flv-password-acc',
+      support: 'flv-support-acc' };
     if (!secCard[kind]) return false;
     var acc = secAcc[kind] && document.getElementById(secAcc[kind]);
     if (acc) { acc.open = true; navSyncAccordions(); }
@@ -1327,7 +1360,7 @@
     ['tic-tac-toe', '❌ Tic-Tac-Toe'],
     ['kniffel', '🎲🎲🎲🎲🎲 Kniffel'],
     ['mau-mau', '🃏 Mau-Mau'],
-    ['domino', '🁢 Domino'],
+    ['domino', '🀄 Domino'],
     ['memory', '🧠 Memory'],
     ['quiz', '❓ Quiz']
   ];
@@ -1942,6 +1975,8 @@
     }
     var curImg = wrap.querySelector('.flv-img-current img');
     if (curImg) curImg.addEventListener('error', function () {
+      if (retryImg(curImg)) return; /* 5752: Kurzfehler != weg */
+      curImg.removeAttribute('data-img-retry');
       /* Snapshot 70 (2461/2462): erst die andere Quelle versuchen,
          bevor 'laedt nicht' behauptet wird. */
       var altSrc = curImg.getAttribute('data-alt-src');
@@ -2507,7 +2542,11 @@
             avatar_url: bustUrl(safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url)) }) +
           '<span class="flv-ava-badge" aria-hidden="true">📷</span></button>' +
           '<div class="flv-name">' + esc(heroName) + '</div>' +
-          '<p class="flv-user">@' + esc(me.username || '') + '</p>' +
+          '<p class="flv-user">@' + esc(me.username || '') +
+          testBotBadge(me) + '</p>' +
+          (flagTrue(me.is_test_bot)
+            ? '<p class="flv-note">🤖 Test-Bot-Konto – kein echter Nutzer.</p>'
+            : '') +
           '<div id="flv-plan-slot">' + planHeroHtml(plan) + '</div>' +
           (me._meUnavailable
             ? '<p class="flv-note">Profil aus gesunden Daten geladen – ' +
@@ -2639,6 +2678,8 @@
       var altBanner = safeImgUrl(me.banner_url);
       el.querySelectorAll('.flv-hero img').forEach(function (im) {
         im.addEventListener('error', function () {
+          if (retryImg(im)) return; /* 5752 */
+          im.removeAttribute('data-img-retry');
           var isBanner = im.getAttribute('data-hero-img') === 'banner';
           var alt = bustUrl(isBanner ? altBanner : altAvatar);
           if (alt && im.getAttribute('src') !== alt &&
@@ -3220,7 +3261,7 @@
   function fmtNum(v) {
     var n = numVal(v);
     return n == null ? '–'
-      : n.toLocaleString('de-DE', { maximumFractionDigits: 10 }); /* 5551 */
+      : n.toLocaleString('de-DE', { maximumFractionDigits: 15 }); /* 5754: Kleinststand != 0 */
   }
   function fmtEur(v) {
     var n = numVal(v);
@@ -3262,8 +3303,19 @@
      Punkt-Dezimal nur wenn keine Tausender-Gruppe (10.5).
      Exponent/Hex bleibt ungueltig. Vorzeichen optional. */
   function parseAmountInput(raw, signedOk) {
-    var t = String(raw == null ? '' : raw).trim()
-      .replace(/[\s\u00a0\u202f]/g, '');
+    var rawT = String(raw == null ? '' : raw).trim();
+    /* 5755: Leerzeichen nur als Tausender-Gruppen (1 000 000),
+       '10 5' wird nicht still zu 105. ,5/.5/5,/5. gehen auch. */
+    var signPart = /^[+-]/.test(rawT) ? rawT[0] : '';
+    var bodyPart = signPart ? rawT.slice(1) : rawT;
+    if (/[\s\u00a0\u202f]/.test(bodyPart) &&
+        !/^\d{1,3}([ \u00a0\u202f]\d{3})+([,.]\d*)?$/.test(bodyPart)) {
+      return NaN;
+    }
+    var t = rawT.replace(/[\s\u00a0\u202f]/g, '');
+    if (/^[+-]?[,.]\d+$/.test(t)) {
+      t = t.replace(/([+-]?)[,.]/, '$10.');
+    } else if (/^[+-]?\d+[,.]$/.test(t)) t = t.slice(0, -1);
     var sign = '';
     if (t[0] === '+' || t[0] === '-') {
       if (!signedOk && t[0] === '-') return NaN;
@@ -3337,6 +3389,8 @@
     if (Array.isArray(r.premium)) return r.premium;
     if (r.data && Array.isArray(r.data.premium)) return r.data.premium;
     if (r.result && Array.isArray(r.result.premium)) return r.result.premium;
+    if (r.response && Array.isArray(r.response.premium)) return r.response.premium; /* 5758 */
+    if (r.payload && Array.isArray(r.payload.premium)) return r.payload.premium;
     return null;
   }
   function planStateFromSubs(r) {
@@ -3962,6 +4016,12 @@
         : '') +
       '</div></details></div>' +
 
+      '<div class="flv-card" id="flv-support-card"><h2>🛟 Support &amp; Bug-Reports</h2>' +
+      '<p class="flv-note">Fehler oder Problem? Schreib eine Meldung – ' +
+      'sie landet im Support und du siehst hier ihren Status. ' +
+      'Test-Bots sind als 🤖 Test-Bot gekennzeichnet.</p>' +
+      '<details class="flv-acc" id="flv-support-acc"><summary>🐞 Fehler melden / Support</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details></div>' +
       adminModeSwitchHtml(me) +
       (canAdmin(me)
         ? '<div class="flv-card" id="flv-admin-card"><h2>🛡️ Admin</h2>' +
@@ -3973,6 +4033,8 @@
           '<details class="flv-acc" id="flv-admin-reports-acc"><summary>🚩 Offene Meldungen</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
           '<details class="flv-acc" id="flv-admin-mod-acc"><summary>⚠️ Verwarnungen, Sperren &amp; Einsprüche</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-support-acc"><summary>🛟 Support &amp; Bug-Reports</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
           '<details class="flv-acc" id="flv-admin-audit-acc"><summary>📜 Admin-Protokoll</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details></div>'
@@ -5743,7 +5805,7 @@
           esc((strVal(u.display_name) + ' ' + strVal(u.username)).toLowerCase()) + '">' +
           avatar(u, true) +
           '<div class="who"><b>' + esc(strVal(u.display_name) || strVal(u.username)) +
-          '</b><span>@' + esc(strVal(u.username)) +
+          '</b>' + testBotBadge(u) + '<span>@' + esc(strVal(u.username)) +
           (u.created_at ? ' · blockiert seit ' + esc(fmtDate(u.created_at).split(',')[0]) : '') +
           '</span></div>' +
           '<button class="flv-btn sm alt" data-unblock="' + (validId(u.user_id) ? intVal(u.user_id) : '') + '"' +
@@ -5792,7 +5854,11 @@
         : (r.data && Array.isArray(r.data.memberships)
           ? r.data.memberships
           : (r.result && Array.isArray(r.result.memberships)
-            ? r.result.memberships : [])); /* 5659 */
+            ? r.result.memberships
+            : (r.response && Array.isArray(r.response.memberships)
+              ? r.response.memberships
+              : (r.payload && Array.isArray(r.payload.memberships)
+                ? r.payload.memberships : [])))); /* 5659/5758 */
       if (!readOk(r) || !premList2) {
         throw new Error('Abos konnten nicht geladen werden.');
       }
@@ -5905,6 +5971,398 @@
         });
       });
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
+  }
+
+  /* --- Support & Bug-Reports (Snapshot 103 Zusatz, KI6) ---
+     Echter Backend-Vertrag (src/app.js, KI2): POST
+     /support/bug-reports {category,title,description,
+     app_version?,platform?} -> 201 {ok:true,bug_report:{id,
+     username,is_test_bot,category,title,description,status,
+     created_at}}; GET /support/bug-reports -> {ok:true,
+     truncated,bug_reports:[...]} (nur eigene); Admin: GET
+     /admin/support/bug-reports[?status=], POST
+     /admin/support/bug-reports/:id/status {status} ->
+     {ok:true,status}, POST /admin/test-bots/seed {count} ->
+     {ok:true,test_bots:[{username,display_name,email,
+     password,is_test_bot,bug_report_id}]}. Kategorien/Status
+     exakt wie Backend. Test-Bots schreiben ihre Meldung in
+     diese Liste und sind ueberall als 🤖 Test-Bot erkennbar
+     (Anzeigename + is_test_bot-Badge), nie als Mensch/Support.
+     Kein Bot antwortet in einer Meldung - das wird auch nicht
+     behauptet. Erfolg nur mit Server-Echo, nie Fake: fehlt
+     der Endpunkt (404/405/501), bleibt der Entwurf stehen. */
+  var SUPPORT_CATS = { bug: '🐞 Bug / Fehler',
+    login: '🔑 Anmeldung / Konto', wallet: '🪙 Wallet / Shop',
+    live: '🔴 Live', chat: '💬 Chat', spiele: '🎮 Spiele',
+    profil: '👤 Profil', sonstiges: '💬 Sonstiges' };
+  var SUPPORT_STATUS = { open: 'offen',
+    reviewing: 'wird geprüft', fixed: 'behoben',
+    closed: 'geschlossen' };
+  function supportStatus(v) {
+    return SUPPORT_STATUS[strVal(v)] || 'offen';
+  }
+  /* Test-Bots erkennbar: Badge nur bei echtem true/1, ein
+     String 'false'/'true' aus Altbestand macht niemanden
+     zum Bot (und versteckt keinen echten Bot: Backend
+     liefert is_test_bot als echtes bool). */
+  function testBotBadge(u) {
+    return u && flagTrue(u.is_test_bot)
+      ? ' <span class="flv-bot-badge">🤖 Test-Bot</span>' : '';
+  }
+  function supportReportHtml(t, admin) {
+    var meta = [];
+    if (t.created_at) meta.push(esc(fmtDate(t.created_at)));
+    if (strVal(t.app_version)) meta.push('Version ' +
+      esc(strVal(t.app_version).slice(0, 40)));
+    if (strVal(t.platform)) meta.push(esc(
+      strVal(t.platform).slice(0, 40)));
+    var btns = '';
+    if (admin && validId(t.id)) {
+      var labels = { open: 'Wieder öffnen',
+        reviewing: 'Wird geprüft', fixed: 'Behoben',
+        closed: 'Schließen' };
+      btns = '<div class="flv-row flv-support-actions">' +
+        Object.keys(SUPPORT_STATUS).filter(function (s) {
+          return s !== t.status;
+        }).map(function (s) {
+          return '<button type="button" class="flv-btn sm' +
+            (s === 'fixed' ? '' : ' alt') +
+            '" data-support-status-btn="' + intVal(t.id) +
+            '" data-status="' + s + '">' + labels[s] +
+            '</button>';
+        }).join('') + '</div>';
+    }
+    return '<div class="flv-support-ticket' +
+      (flagTrue(t.is_test_bot) ? ' bot' : '') +
+      '"><div class="flv-kv"><span>' +
+      esc(SUPPORT_CATS[t.category] || '🐞 Bug / Fehler') +
+      ' · <b>' + esc(strVal(t.title) || 'Meldung') + '</b>' +
+      (validId(t.id) ? ' <small>#' + intVal(t.id) + '</small>'
+        : '') +
+      (admin && strVal(t.username)
+        ? ' · @' + esc(t.username) : '') +
+      testBotBadge(t) +
+      '</span><b>' + esc(supportStatus(t.status)) +
+      '</b></div>' +
+      (strVal(t.description)
+        ? '<p class="flv-support-desc">' +
+          esc(t.description) + '</p>' : '') +
+      (meta.length ? '<p class="flv-note"><small>' +
+        meta.join(' · ') + '</small></p>' : '') +
+      btns + '</div>';
+  }
+  function supportList(r) {
+    var list = Array.isArray(r && r.bug_reports) ? r.bug_reports
+      : (r && r.data && Array.isArray(r.data.bug_reports)
+        ? r.data.bug_reports
+        : (r && r.result && Array.isArray(r.result.bug_reports)
+          ? r.result.bug_reports : null));
+    if (!list) return null;
+    var seen = {};
+    return arrOf(list).filter(function (t) {
+      if (!validId(t.id)) return true;
+      var k = String(intVal(t.id));
+      if (seen[k]) return false; seen[k] = true; return true;
+    });
+  }
+  /* Nur grobe Plattform (Android/iOS/Web), nie User-Agent,
+     Geraet oder Standort in der Meldung. */
+  function supportPlatform() {
+    var ua = '';
+    try { ua = String(navigator.userAgent || ''); } catch (e) {}
+    if (/android/i.test(ua)) return 'Android';
+    if (/iphone|ipad|ipod/i.test(ua)) return 'iOS';
+    return 'Web';
+  }
+  function supportAppVersion() {
+    try {
+      var s = document.querySelector(
+        'script[src*="profile.js"]');
+      var m = s && /[?&]v=(\d+)/.exec(
+        s.getAttribute('src') || '');
+      return m ? 'profil-v' + m[1] : null;
+    } catch (e) { return null; }
+  }
+  function loadSupport(body) {
+    var seq = accSeq(body);
+    var draft = {};
+    try { draft = JSON.parse(sessionStorage.getItem(
+      'flv-support-draft') || '{}') || {}; } catch (e) {}
+    /* Alt-Entwurf (subject/message) uebernehmen statt loeschen. */
+    var dTitle = strVal(draft.title) || strVal(draft.subject);
+    var dDesc = strVal(draft.description) ||
+      strVal(draft.message);
+    var dCat = SUPPORT_CATS[draft.category]
+      ? draft.category : 'bug';
+    body.innerHTML =
+      '<label class="flv-label" for="flv-support-cat">Art</label>' +
+      '<select class="flv-select" id="flv-support-cat">' +
+      Object.keys(SUPPORT_CATS).map(function (k) {
+        return '<option value="' + k + '"' +
+          (dCat === k ? ' selected' : '') + '>' +
+          SUPPORT_CATS[k] + '</option>';
+      }).join('') + '</select>' +
+      '<label class="flv-label" for="flv-support-title">' +
+      'Kurzer Titel (max. 120 Zeichen)</label>' +
+      '<input class="flv-input" id="flv-support-title" ' +
+      'maxlength="120" placeholder="z. B. Profilbild lädt ' +
+      'nicht" value="' + esc(dTitle) + '">' +
+      '<label class="flv-label" for="flv-support-desc">' +
+      'Was ist passiert? (max. 2000 Zeichen)</label>' +
+      '<textarea class="flv-input flv-support-text" ' +
+      'id="flv-support-desc" maxlength="2000" rows="4" ' +
+      'placeholder="Beschreibe den Fehler: wo, was du getan ' +
+      'hast, was stattdessen passiert ist.">' +
+      esc(dDesc) + '</textarea>' +
+      '<p class="flv-note" id="flv-support-count" ' +
+      'role="status"></p>' +
+      '<div class="flv-row"><button type="button" ' +
+      'class="flv-btn" id="flv-support-send">' +
+      '🐞 Meldung senden</button></div>' +
+      '<p class="flv-note">Deine Meldung landet im Support ' +
+      'und du siehst hier ihren Status (offen / wird ' +
+      'geprüft / behoben / geschlossen). Test-Bots, die die ' +
+      'Funktion prüfen, sind als 🤖 Test-Bot gekennzeichnet ' +
+      '– kein Bot tut so, als wäre er ein Mensch. Bitte ' +
+      'keine Passwörter oder genaue Adresse in die Meldung ' +
+      'schreiben.</p>' +
+      '<h3>Deine Meldungen</h3><div id="flv-support-list">' +
+      '<p class="flv-note">Lädt …</p></div>';
+    var cat = body.querySelector('#flv-support-cat');
+    var title = body.querySelector('#flv-support-title');
+    var desc = body.querySelector('#flv-support-desc');
+    var send = body.querySelector('#flv-support-send');
+    var count = body.querySelector('#flv-support-count');
+    var saveDraft = function () {
+      count.textContent = desc.value.length + '/2000 Zeichen';
+      try { sessionStorage.setItem('flv-support-draft',
+        JSON.stringify({ category: cat.value,
+          title: title.value, description: desc.value })); }
+      catch (e) {}
+    };
+    [cat, title, desc].forEach(function (el) {
+      el.addEventListener('input', saveDraft);
+      el.addEventListener('change', saveDraft);
+    });
+    saveDraft();
+    var renderList = function () {
+      var list = body.querySelector('#flv-support-list');
+      if (!list) return;
+      apiRetry('/support/bug-reports', 2).then(function (r) {
+        if (accStale(body, seq)) return;
+        var reports = supportList(r);
+        if (!echoOk(r) || !reports) {
+          throw new Error(
+            'Meldungen konnten nicht geladen werden.');
+        }
+        list.innerHTML = (reports.length
+          ? reports.map(function (t) {
+              return supportReportHtml(t, false);
+            }).join('')
+          : '<p class="flv-note">Noch keine Meldungen.</p>') +
+          (flagTrue(r.truncated)
+            ? '<p class="flv-note">Nur die neuesten 100 ' +
+              'Meldungen gezeigt.</p>' : '');
+      }).catch(function (e) {
+        if (accStale(body, seq)) return;
+        list.innerHTML = '<p class="flv-note">⚠️ ' +
+          (e.status === 404 || e.status === 405 ||
+           e.status === 501
+            ? 'Support-Server noch nicht aktiv – deine ' +
+              'Meldungen können gerade nicht geladen werden.'
+            : esc(e.message)) + '</p>';
+      });
+    };
+    renderList();
+    send.addEventListener('click', function () {
+      var t = title.value.trim(), d = desc.value.trim();
+      if (t.length < 3) {
+        return toast(
+          'Bitte kurzen Titel eingeben (mind. 3 Zeichen).');
+      }
+      if (d.length < 5) {
+        return toast('Bitte Fehler kurz beschreiben ' +
+          '(mind. 5 Zeichen).');
+      }
+      send.disabled = true;
+      var payload = { category: cat.value, title: t,
+        description: d, platform: supportPlatform() };
+      var ver = supportAppVersion();
+      if (ver) payload.app_version = ver;
+      api('/support/bug-reports', { method: 'POST',
+        body: payload }).then(function (r) {
+        var rep = r && r.bug_report;
+        if (!echoOk(r) || !rep || !validId(rep.id)) {
+          throw new Error('Server hat die Meldung nicht ' +
+            'bestätigt – dein Text bleibt stehen.');
+        }
+        try { sessionStorage.removeItem('flv-support-draft'); }
+        catch (e) {}
+        title.value = ''; desc.value = ''; saveDraft();
+        toast('✅ Meldung #' + intVal(rep.id) +
+          ' gesendet – Status: ' +
+          supportStatus(rep.status) + '.');
+        send.disabled = false;
+        renderList();
+      }).catch(function (e) {
+        send.disabled = false; saveDraft();
+        toast(e.status === 404 || e.status === 405 ||
+          e.status === 501
+          ? '⚠️ Support-Server noch nicht aktiv – nichts ' +
+            'wurde gesendet, dein Text bleibt stehen.'
+          : e.message);
+      });
+    });
+  }
+  function loadAdminSupport(body) {
+    if (!canAdmin(state.me)) return;
+    var seq = accSeq(body);
+    body.innerHTML =
+      '<h3>🤖 Test-Bots</h3>' +
+      '<p class="flv-note">Test-Bots sind ausgedachte ' +
+      'Test-Konten (E-Mail auf .invalid, bestätigt), klar ' +
+      'als 🤖 Test-Bot erkennbar. Jeder Bot schreibt seine ' +
+      'Meldung in diese Support-Liste, damit du die ' +
+      'Funktion prüfen kannst. Erneutes Anlegen setzt nur ' +
+      'Passwort/Bestätigung zurück und legt keine doppelte ' +
+      'Bot-Meldung an.</p>' +
+      '<label class="flv-label" for="flv-testbot-count">' +
+      'Anzahl Test-Bots (1–10)</label>' +
+      '<div class="flv-row">' +
+      '<select class="flv-select" id="flv-testbot-count">' +
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) {
+        return '<option value="' + n + '"' +
+          (n === 3 ? ' selected' : '') + '>' + n + '</option>';
+      }).join('') + '</select>' +
+      '<button type="button" class="flv-btn" ' +
+      'id="flv-testbot-seed">🤖 Test-Bots anlegen + ' +
+      'Meldung schreiben</button></div>' +
+      '<div id="flv-testbot-result"></div>' +
+      '<h3>🛟 Support &amp; Bug-Reports</h3>' +
+      '<label class="flv-label" ' +
+      'for="flv-admin-support-filter">Status-Filter</label>' +
+      '<select class="flv-select" ' +
+      'id="flv-admin-support-filter">' +
+      '<option value="">Alle</option>' +
+      Object.keys(SUPPORT_STATUS).map(function (s) {
+        return '<option value="' + s + '">' +
+          SUPPORT_STATUS[s] + '</option>';
+      }).join('') + '</select>' +
+      '<div id="flv-admin-support-list">' +
+      '<p class="flv-note">Lädt …</p></div>';
+    var filter = body.querySelector(
+      '#flv-admin-support-filter');
+    var renderList = function () {
+      var list = body.querySelector(
+        '#flv-admin-support-list');
+      if (!list || !canAdmin(state.me)) return;
+      var st = filter.value;
+      apiRetry('/admin/support/bug-reports' +
+        (st ? '?status=' + encodeURIComponent(st) : ''), 2)
+      .then(function (r) {
+        if (accStale(body, seq) || !canAdmin(state.me)) return;
+        var reports = supportList(r);
+        if (!echoOk(r) || !reports) {
+          throw new Error('Support-Meldungen konnten ' +
+            'nicht geladen werden.');
+        }
+        list.innerHTML = (reports.length
+          ? reports.map(function (t) {
+              return supportReportHtml(t, true);
+            }).join('')
+          : '<p class="flv-note">Keine Support-/Bug-' +
+            'Meldungen. 👍</p>') +
+          (flagTrue(r.truncated)
+            ? '<p class="flv-note">Nur die neuesten 200 ' +
+              'Meldungen gezeigt.</p>' : '');
+        list.querySelectorAll('[data-support-status-btn]')
+        .forEach(function (b) {
+          b.addEventListener('click', function () {
+            if (!canAdmin(state.me)) return;
+            b.disabled = true;
+            var id = Number(b.getAttribute(
+              'data-support-status-btn'));
+            var want = b.getAttribute('data-status');
+            api('/admin/support/bug-reports/' + id +
+              '/status', { method: 'POST',
+              body: { status: want } })
+            .then(function (r2) {
+              if (!echoOk(r2) || r2.status !== want) {
+                throw new Error(
+                  'Server hat das nicht bestätigt.');
+              }
+              toast('Meldung #' + id + ': ' +
+                supportStatus(want) + '.');
+              renderList();
+            }).catch(function (e) {
+              b.disabled = false; toast(e.message);
+            });
+          });
+        });
+      }).catch(function (e) {
+        if (!accStale(body, seq)) {
+          list.innerHTML = '<p class="flv-note">⚠️ ' +
+            esc(e.message) + '</p>';
+        }
+      });
+    };
+    filter.addEventListener('change', renderList);
+    var seedBtn = body.querySelector('#flv-testbot-seed');
+    seedBtn.addEventListener('click', function () {
+      if (!canAdmin(state.me)) return;
+      var count = Number(body.querySelector(
+        '#flv-testbot-count').value);
+      if (!Number.isSafeInteger(count) || count < 1 ||
+          count > 10) {
+        return toast('Bitte 1 bis 10 Test-Bots wählen.');
+      }
+      if (!confirm(count + ' Test-Bot(s) anlegen/' +
+          'aktualisieren? Jeder schreibt seine Meldung in ' +
+          'die Support-Liste. Bestehende Bots bekommen ihr ' +
+          'Bot-Passwort zurückgesetzt.')) return;
+      seedBtn.disabled = true;
+      api('/admin/test-bots/seed', { method: 'POST',
+        body: { count: count } }).then(function (r) {
+        if (accStale(body, seq) || !canAdmin(state.me)) return;
+        var bots = arrOf(r && r.test_bots);
+        if (!echoOk(r) || bots.length !== count ||
+            bots.some(function (b) {
+              return !flagTrue(b.is_test_bot) ||
+                !strVal(b.username) ||
+                !validId(b.bug_report_id);
+            })) {
+          throw new Error('Server hat die Test-Bots nicht ' +
+            'vollständig bestätigt.');
+        }
+        /* Zugangsdaten nur hier im Admin-Bereich zeigen,
+           nirgends speichern/loggen. */
+        body.querySelector('#flv-testbot-result').innerHTML =
+          '<p class="flv-note">✅ Test-Bots bereit – ihre ' +
+          'Meldungen stehen unten in der Liste. ' +
+          'Zugangsdaten nur für dich, nicht weitergeben:</p>' +
+          bots.map(function (b) {
+            return '<div class="flv-support-ticket bot">' +
+              '<div class="flv-kv"><span><b>' +
+              esc(strVal(b.display_name) ||
+                ('🤖 Test-Bot @' + b.username)) + '</b>' +
+              testBotBadge(b) + ' · @' + esc(b.username) +
+              '</span><b>Meldung #' +
+              intVal(b.bug_report_id) + '</b></div>' +
+              '<p class="flv-support-desc">E-Mail: <code>' +
+              esc(strVal(b.email)) + '</code> (ausgedacht, ' +
+              'bestätigt)<br>Passwort: <code>' +
+              esc(strVal(b.password)) + '</code></p></div>';
+          }).join('');
+        toast('🤖 ' + count + ' Test-Bot(s) bereit, ' +
+          'Meldungen stehen in der Support-Liste.');
+        seedBtn.disabled = false;
+        filter.value = '';
+        renderList();
+      }).catch(function (e) {
+        seedBtn.disabled = false; toast(e.message);
+      });
+    });
+    renderList();
   }
   function loadSessions(body) {
     var seq = accSeq(body);
@@ -6030,6 +6488,7 @@
     lazyDetails('flv-blocks-acc', 'Blockierte', loadBlocks);
     lazyDetails('flv-subs-acc', 'Abos', loadSubs);
     lazyDetails('flv-sessions-acc', 'Geräte', loadSessions);
+    lazyDetails('flv-support-acc', 'Support', loadSupport);
     var pw = $('#flv-pw-save');
     if (pw) pw.addEventListener('click', function () {
       var cur = $('#flv-pw-cur').value, n1 = $('#flv-pw-new').value,
@@ -6338,7 +6797,7 @@
     if (!canAdmin(state.me)) return;
     var el = $('#flv-admin-overview'); if (!el) return;
     var seq = ++adminState.overviewSeq;
-    api('/admin/overview').then(function (r) {
+    apiRetry('/admin/overview', 3) /* 5751 */.then(function (r) {
       if (seq !== adminState.overviewSeq) return;
       /* 5258: Konto-Wechsel waehrend des Ladens - Firewall/Admin-
          Zahlen nie in ein fremdes Konto zeichnen. */
@@ -6435,7 +6894,7 @@
         strVal(u.username) + ' ' + uRole).toLowerCase()) + '">' +
       '<div class="flv-person"><div class="who"><b>' +
       esc(strVal(u.display_name) || strVal(u.username) || 'Nutzer') +
-      '</b><span>@' + esc(strVal(u.username)) +
+      '</b>' + testBotBadge(u) + '<span>@' + esc(strVal(u.username)) +
       /* Snapshot 59 (1380): fehlender Rang ist unbekannt, kein 'user'. */
       ' · ' + esc(knownRole ? uRole : 'Rang unbekannt') +
       /* Snapshot 58 (1270): Flags nur als echtes true/1 - ein
@@ -6548,7 +7007,7 @@
     });
     var fetchUsers = function (q) {
       var mySeq = ++seq;
-      api('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''))
+      apiRetry('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''), 2) /* 5751 */
         .then(function (r) {
           if (mySeq !== seq) return;
           if (!echoOk(r) || !Array.isArray(r.users)) throw new Error('Nutzer konnten nicht geladen werden.'); /* 4555 */
@@ -6760,7 +7219,7 @@
   function loadAdminReports(body) {
     if (!canAdmin(state.me)) return; /* 2967 */
     var seq = accSeq(body);
-    api('/moderation/reports').then(function (r) {
+    apiRetry('/moderation/reports', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
       if (!echoOk(r) || !Array.isArray(r.reports)) throw new Error('Meldungen konnten nicht geladen werden.'); /* 4555 */
       var seenRep = {};
@@ -6829,7 +7288,7 @@
   function loadAdminMod(body) {
     if (!canAdmin(state.me)) return; /* 2967 */
     var seq = accSeq(body);
-    api('/admin/moderation').then(function (r) {
+    apiRetry('/admin/moderation', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
       if (!echoOk(r) || !Array.isArray(r.warnings) || !Array.isArray(r.strikes) || /* 4555 */
           !Array.isArray(r.appeals)) {
@@ -7076,7 +7535,7 @@
   function loadAdminAudit(body) {
     if (!canAdmin(state.me)) return; /* 2967 */
     var seq = accSeq(body);
-    api('/admin/audit').then(function (r) {
+    apiRetry('/admin/audit', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
       if (!echoOk(r) || !Array.isArray(r.audit)) throw new Error('Protokoll konnte nicht geladen werden.'); /* 4555 */
       var seenAudit = {};
@@ -7183,6 +7642,7 @@
         loadAdminUsers(body, me); });
       lazyDetails('flv-admin-reports-acc', 'Meldungen', loadAdminReports);
       lazyDetails('flv-admin-mod-acc', 'Verwarnungen', loadAdminMod);
+      lazyDetails('flv-admin-support-acc', 'Support', loadAdminSupport);
       lazyDetails('flv-admin-audit-acc', 'Protokoll', loadAdminAudit);
     }
   }
