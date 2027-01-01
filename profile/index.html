@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=94" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=94"><link rel="manifest" href="/manifest.webmanifest?v=94">
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=95" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=95"><link rel="manifest" href="/manifest.webmanifest?v=95">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
-<link rel="stylesheet" href="profile.css?v=94">
+<link rel="stylesheet" href="profile.css?v=95">
 </head>
 <body>
 <!-- Flivanto neu: Profil / Freunde / Posteingang / Dating.
@@ -20,198 +20,21 @@
      Hook fuer Backend: window.setBubbleDesign(id) bzw.
      FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
      optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
-<!-- Snapshot 64: Profilbild-Einrichtung per Deep-Link (Onboarding):
-     profile/index.html#avatar oder ?view=profile&section=avatar
-     (auch #banner/#edit/#bio/#links, ?setup=avatar). Oeffnet nach
-     dem Laden direkt den Editor an der Stelle; aus der Shell auch
-     FlivantoProfile.setup('avatar'). Snapshot 65: auch
-     #wallet/#shop/#admin/#buchungen/#geschenke/#einstellungen
-     (bzw. setup('wallet') usw.) oeffnen den Bereich direkt.
-     Snapshot 66: Admin-Bereich nur fuer den Haupt-Admin mit Rang
-     (oeffentlich nicht erkennbar), Echtgeld deaktiviert, Wallet-
-     Floor nur MAX-anhebend, Erfolg nur mit Server-Echo.
-     Snapshot 67: Bild-/Links-Editor gegenseitig gesperrt, tote
-     Idempotency-Keys (Tausch/Shop/Admin) werden ersetzt.
-     Snapshot 68: widersprechende Bild-/Links-Echos kein Erfolg,
-     Floor-Echo-Gate bei Tausch/Shop/Admin, Tausch-Key bleibt bei
-     Eingabe, Geschenke live-only, Echtgeld ehrlich deaktiviert.
-     Snapshot 69: Bild-Fallback andere Quelle, Links .example/
-     .home.arpa raus + IDN ohne https, Wallet-Laden nicht parallel
-     zu Tausch/Kauf, Shop-Besitz-Echo nur aktiv, Echtgeld ohne
-     Server-Paketnamen, Admin-Mod Haupt-Admin-Schutz + Sperren.
-     Snapshot 70: Bild-https nur oeffentliche Hosts + Editor-
-     Fallback andere Quelle, Links href<=300 + //host, Floor-
-     Spendable auch per Name, Tausch/Kauf/Admin-Selbst nie
-     parallel, Geschenk-Varianten live-only, Echtgeld-Anbieter
-     nur Allowlist-Labels, Admin-Aktion je Nutzer nur einmal
-     parallel, Mod-Schutz auch per Haupt-Admin-ID.
-     Snapshot 74: Bild-Echo kanonisch + fremdes Konto kein Beweis,
-     Wallet-Floor-MAX auch ohne Flag + veraltete Antwort senkt
-     nie (nur gebuchtes Echo), Geschenk-Varianten live-only,
-     Echtgeld-Versprechen in Shop-Text raus, Admin-Gate bei
-     kaputtem Rang zu, Katalog nur eigenes Konto.
-     Snapshot 75: Fremdkonto-/kaputtes Echo (Bild/Links/Wallet/
-     Tausch/Kauf/Katalog) kein Erfolg, Tausch-Ausgebbares auch aus
-     eigenem Katalog (Floor bleibt), Geschenk-Flags/Tags live-only
-     + kein Inventar, Echtgeld-Textvarianten raus, Admin-Laden/
-     Aktionen erneut nur Haupt-Admin, Mod-Schutz eigene Zeile,
-     Links/Bilder keine .onion/.lan u. a. lokale Hosts.
-     Snapshot 78: Stadt-Opt-in widerspruchssicher (Aus gewinnt),
-     Dating-Flags typstreng, Dating-Karte Stadt/Entfernung grob,
-     Fremdkonto-Echo auch per ID, Buchungs-Stand nur MAX-Floor,
-     Geschenk-Erkennung breiter, Echtgeld-Text/Icon strenger,
-     Admin-Audit ohne Koordinaten/Stadt/Zugangsdaten, Rang-
-     Schreibvarianten, Bild-https ohne Fremd-Port.
-     Snapshot 81: Link-Label-Imitation auch Plural/Unterstrich,
-     Bild-/Links-/Wallet-Echo auch owner/konto + user.coins,
-     Katalog-/Fehler-Wallet nur widerspruchsfrei, Geschenk-Flags
-     yes/ja/on + schenkbar live-only, Echtgeld-Text 'Geld',
-     Editor-Schliessen raeumt tote Zuschnitt-Ebene (Zurueck).
-     Snapshot 82: Link-Label-Imitation auch Mod/Verified/
-     Homoglyphen, Echo auch verschachtelt (profile.user) +
-     Stadt/Sichtbarkeit alle Quellen, Stadt-Adressformen
-     (Auf dem/Zum) versteckt, Wallet-Echo auch verschachtelt
-     + Alias-Staende (Floor nur MAX), Tausch/Kauf/Admin-
-     Wrapper-Widerspruch kein Erfolg, Geschenk present/
-     im-Live-senden live-only, Echtgeld Kartenzahlung/
-     Rechnung/Kredit raus, Admin-Rang-Plural + Audit ohne
-     IBAN (klein)/Strasse/Geburtsdatum/PLZ, Lade-/Fehler-
-     ansicht raeumt tote Ebenen (Zurueck genau eins).
-     Snapshot 83: Link-Label auch griechische Homoglyphen/
-     Staff/FlivantoOfficial, Echo auch Array-Wrapper/tiefer
-     + handle/uid, Stadt auch Zwischen/Oberhalb/Stadtteil,
-     Link-Backslash raus, Wallet-Echo auch balances/camelCase
-     (Floor nur MAX), Sichtbarkeit/Entblocken/Kuendigen/
-     Abmelden nur ohne Wrapper-Widerspruch, Geschenk auch
-     schenke-im-Live/Donations live-only, Echtgeld auch
-     Kredit/Raten/Karte/Cash/credit card, Admin-Rang auch
-     Administratorin/is_admin + Audit ohne Karte/ISO-Datum/
-     BIC/Gehalt, Editor-Neuoeffnen raeumt tote Crop-Ebene.
-     Snapshot 84: Link-Label auch Leet/Kundenservice, Echo
-     auch body/content/member + screen_name, Stadt auch
-     Umgebung/Zentrum/Bahnhof/Platzhalter, Link/Bild ohne
-     Wildcard-DNS/Metadaten-Hosts, Wallet-Echo auch
-     guthaben/Singular-Aliase (Floor nur MAX), Erfolg nur
-     ohne success:false/error/failed, Geschenk auch im
-     Stream sendbar live-only, Echtgeld auch Teilzahlung/
-     invoice/BNPL, Admin-Rang auch admin_account + Audit
-     ohne kurzes Geburtsdatum/Hauptstr./Token-Wert.
-     Snapshot 85: Logo wie in der Shell (Flamme + Fli + vanto
-     in Pink), Link-Label/Echo/Stadt/Wallet/Widerspruch/
-     Geschenk/Echtgeld/Admin/Audit/Bild-Hosts gehaertet.
-     Snapshot 86: Profil/Wallet-Erfolg nur mit Server-Echo
-     (Pin/YT-Entfernen/Bild/Links/Profil/Sichtbarkeit/Stadt/
-     Tausch/Shop/Admin/Export/Passwort/Abmelden auch ohne
-     success:false-Widerspruch), Wallet-Floor MrFlammenfurz
-     nie senken (nur Ueberschuss ausgebbar), Echtgeld ehrlich
-     aus, Admin nur MrFlammenfurz und oeffentlich unsichtbar.
-     Snapshot 87: neues Logo /logo.svg (Pfad bleibt, wie Shell),
-     DB-/interne Fehler nie roh, Widerspruch (success:false u. a.)
-     nie Erfolg, Kurzlink-/Flivanto-Imitations-Hosts keine
-     Profil-Links, Follow/Dating/Block/Meldung nur mit Echo,
-     Zurueck aus Push-Warteschlange schliesst genau eine Ebene.
-     Snapshot 89: Admin versteckt (kein Badge, Schalter nur
-     MrFlammenfurz, AUS=Panel sofort weg), Premium nur Extras
-     (mehr Geschenke/Filter/Profil/Dating Wer-mag-mich), Basis
-     gratis, Echtgeld aus, Kommentare nur Sprach-Kommentare
-     (Recorder, /api/comments/voice), Wallet Gesamt/geschuetzt/
-     ausgebbar (Floor nie senken), Erfolg nur Server-Echo.
-     Snapshot 90: Premium ehrlich (6 Live-Filter/Profil-⭐/
-     Dating Wer-mag-mich echt, grosse Geschenke ab 500 Coins
-     nur ⭐-gekennzeichnet, nicht gesperrt), Basis gratis,
-     Echtgeld aus, Admin-Panel auch per capabilities-Echo nur
-     MrFlammenfurz (Schalter nur er, kein Badge), Wallet
-     Gesamt/geschuetzt/ausgebbar exakt, Erfolg nur Server-Echo.
-     Snapshot 91: Admin nur MrFlammenfurz (Panel/Schalter nur
-     eigenes Konto, admin_mode 'false'=AUS, kein Badge, Rang
-     'admin' nie vergebbar - nur user/moderator), Buchungs-
-     Filter nur Backend-Arten, Listen/Shop nur mit ok-Echo,
-     Abo-/Profilkopf-Premium gleich, Premium nur Extras
-     (Filter/Profil-⭐/Dating Wer-mag-mich, grosse Geschenke
-     nur ⭐-gekennzeichnet), Basis gratis, Echtgeld aus,
-     Wallet Gesamt/geschuetzt/ausgebbar, Floor nie senken.
-     Snapshot 92: Listen/Profilkopf/Dating nur mit ok-Echo ohne
-     Fremdkonto/Widerspruch, Dating-Chat nur Voice (kein Text-
-     verlauf/Blasen-Picker, aeltere Voice per has_more, gelesen
-     per match-voice/read), Premium nur Extras (Gold-Ring/⭐,
-     Filter/Geschenke gekennzeichnet, Wer-mag-mich), Basis
-     gratis, Echtgeld aus, Wallet Gesamt/geschuetzt/ausgebbar
-     (Floor nie senken), Admin-Schalter/Panel nur MrFlammenfurz.
-     Snapshot 93: Sprach-Kommentar/Dating-Voice echte IDs +
-     Echo (geloeschtes Duplikat kein Erfolg, Loeschen nur mit
-     deleted_voice_id), Premium auch per premium_*-ID (nie
-     Gratis-Basis), Echtgeld-Preis-Artikel nie kaufbar, Wallet
-     frischer Serverstand exakt (Ueberschuss darf sinken, Floor
-     6711409396/55500000000 nie), Haupt-Admin-Hinweis nur in
-     seinem DOM, Abo-Label nur bekanntes Premium, Wer-mag-mich
-     Zahl=Liste + Match nur mit match_id, Shop-Suche nur
-     sichtbarer Text. Basis gratis, Premium nur Extras,
-     Echtgeld aus, Admin nur MrFlammenfurz ohne Badge.
-     Snapshot 95 (4951-4960): Standort nie im Profil (Stadt nur
-     im Dating), Admin-Modus AUS wie Backend fail-closed
-     ('off'/'aus'/-1, Schalter nur MrFlammenfurz, kein Badge),
-     Premium/Abo/Inventar Ablauf 0/false/Menge 0 nie aktiv,
-     auto_renew-Widerspruch ehrlich, Fiat-Preisfelder unkaufbar,
-     Buchungs-Suche nur sichtbarer Text, Wallet-Gesamtwert
-     centgenau (Gesamt/geschuetzt/ausgebbar, Floor
-     6711409396/55500000000 nie senken), Admin-Erfolg nur
-     ok:true+Ziel-Echo. Basis gratis, Premium nur Extras,
-     Echtgeld ehrlich aus.
-     Snapshot 96 (5051-5060): Premium-ID Gross-/Bindestrich-
-     Paritaet + Flag-Widerspruch kein Premium, Ablauf nur
-     echtes ISO-Kalenderdatum, Echtgeld-Preisfelder alle
-     Waehrungen/Cent/Checkout/currency unkaufbar, Buchungs-
-     Suche/CSV + Shop-Suche/Sortierung nur sichtbarer Text,
-     Wer-mag-mich '50+' nur echt >50, auto_renew-Widerspruch
-     auch Mitgliedschaften, Kuendigung nur echtes Datum,
-     Admin-Protokoll Ort/Strasse/PLZ/grobe Koordinaten raus,
-     unbestaetigte Katalog-Wallet nie ausgebbar, Admin-
-     Schalter auch per roles (nur MrFlammenfurz, kein Badge).
-     Gesamt/geschuetzt/ausgebbar getrennt, Floor
-     6711409396/55500000000 nie senken, Basis gratis,
-     Premium nur Extras, Echtgeld ehrlich aus, Standort
-     nie im Profil, Erfolg nur Server-Echo.
-     Snapshot 97 (5151-5160): Premium-Flag-Widerspruch
-     ('false'/'off'/Ablauf) kein Goldring, Premium-ID/Kategorie
-     premium-plus/premium30d paritaetisch, Tausch exakt ganz-
-     zahlig (kein Float/NaN), Echtgeld-Felder Anbieter/Billing/
-     Invoice + Preis '4,99' unkaufbar, Shop-Suche nur sichtbar
-     + Preissortierung EUR-Wert, Wer-mag-mich Zahl=gezeigt +
-     Doppel-Entscheidung gesperrt, auto_renew nur aktiv,
-     Premium-Kauf-Goldring nur aktive Besitz-Zeile, Buchungs-
-     Quelle/Nr. Echtgeld-Text nie sichtbar/suchbar/CSV + Suche
-     nur sichtbares Datum, Admin-Audit Koordinaten-Array/
-     '50,9 10,3'/Bahnhofstr/coords/Zielort raus + canAdmin-
-     Fallback-Widerspruch zu, Link-Label Komposita (Kunden-
-     support/Adminbereich/Flivanto Account) Imitation.
-     Gesamt/geschuetzt/ausgebbar getrennt, Floor
-     6711409396/55500000000 nie senken, Basis gratis,
-     Premium nur Extras (Filter/Goldring/Wer-mag-mich,
-     grosse Geschenke gekennzeichnet), Echtgeld ehrlich aus,
-     Admin-Schalter/Panel nur MrFlammenfurz, kein Badge,
-     Links max. 5 nur https, Erfolg nur Server-Echo.
-     Snapshot 98 (5251-5260): Firewall-Status/Blockaden wenn
-     vorhanden nur im Admin-Panel (defensiv, fehlende Felder
-     brechen nichts, IPs maskiert), 429-Backoff ehrlich mit
-     Retry-After-Wartezeit und gesperrtem Retry-Knopf, Wallet
-     Gesamt/geschuetzt/ausgebbar exakt (Floor = Mindest-
-     Gesamtwert 655.000.000 EUR, kein Stand je Waehrung:
-     geschuetztes Guthaben komplett tauschbar mit Max (alles),
-     Haupt-Admin fair ohne Spread, Coins 0 nach Alles-Tausch
-     ok, Ausgeben/Shop nur vom Ueberschuss), Shop im Konto
-     mit Guthaben, Premium nur Extras (Filter/
-     Goldring/Wer-mag-mich, grosse Geschenke ⭐), Basis gratis,
-     Echtgeld ehrlich aus, Admin-Schalter/Panel nur
-     MrFlammenfurz, kein Badge, Links max. 5 nur https,
-     Erfolg nur Server-Echo, Version 2027.01.01-94 (?v=94).
-     Snapshot 71: Zurueck einmal = genau eine Ebene zurueck
-     (Flivo-Overlay/Design-Auswahl/Zuschnitt/Editor/Akkordeon
-     Shop-Wallet-Admin/Chat/Suche/Unter-Reiter/Ansicht), erst
-     an der Startansicht ohne offene Ebene beendet Zurueck.
-     FlivantoProfile.back() meldet false am Anfang. -->
+<!-- Snapshot 99 (5351-5360): Wallet alles benutzbar -
+     Coins gesamt, Diamanten gesamt, Wert; tauschen mit
+     Max = voller Stand, Shop/Premium/Geschenke mit vollem
+     Stand, Stand darf 0 werden, nie negativ, kein Auto-
+     Auffuellen. Basis gratis, Premium nur Extras (Filter,
+     Profil hervorheben, Dating Wer-mag-mich, grosse
+     Geschenke gekennzeichnet), Echtgeld ehrlich aus.
+     Admin versteckt, Schalter/Panel nur MrFlammenfurz,
+     kein Badge fuer andere. Profilbild/Banner/Links
+     (max. 5, nur https). Profil-Details/Zahlen laden mit
+     Auto-Retry, ehrlicher Fehler nur bei echtem Problem.
+     Erfolg nur mit Server-Echo. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo"><img src="/logo.svg?v=94" alt="Flivanto" width="680" height="200"></div>
+    <div class="flv-logo"><img src="/logo.svg?v=95" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
@@ -304,10 +127,10 @@
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
-<script src="profile.js?v=94" defer></script>
+<script src="profile.js?v=95" defer></script>
 <!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
      profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
      #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
-<script src="assistant.js?v=94" defer></script>
+<script src="assistant.js?v=95" defer></script>
 </body>
 </html>
