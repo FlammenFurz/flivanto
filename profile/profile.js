@@ -3253,7 +3253,44 @@
       Math.abs(v) <= Number.MAX_SAFE_INTEGER ? v : null;
   }
   function deltaVal(v, cur) {
-    return cur === 'diamonds' ? decVal(v) : intVal(v);
+    /* 5651: beide Waehrungen koennen Bruchteil sein (Kleinst-
+       Tausch schreibt Bruchteil-Coins gut, Admin ebenso). */
+    return (cur === 'diamonds' || cur === 'coins') ? decVal(v) : null;
+  }
+  /* 5653: deutscher Betrag: Tausender-Punkte/Leerzeichen und
+     Komma-Dezimal (1.000 = 1000, 1.000,5 = 1000,5, 10,5 = 10,5);
+     Punkt-Dezimal nur wenn keine Tausender-Gruppe (10.5).
+     Exponent/Hex bleibt ungueltig. Vorzeichen optional. */
+  function parseAmountInput(raw, signedOk) {
+    var t = String(raw == null ? '' : raw).trim()
+      .replace(/[\s\u00a0\u202f]/g, '');
+    var sign = '';
+    if (t[0] === '+' || t[0] === '-') {
+      if (!signedOk && t[0] === '-') return NaN;
+      sign = t[0]; t = t.slice(1);
+    }
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) {
+      t = t.replace(/\./g, '').replace(',', '.');
+    } else if (/^\d+(,\d+)?$/.test(t)) {
+      t = t.replace(',', '.');
+    } else if (!/^\d+\.\d+$/.test(t)) return NaN;
+    var n = Number(sign + t);
+    return isFinite(n) ? n : NaN;
+  }
+  /* 5653: Max-Betrag ohne Exponent (String(0.0000001)='1e-7'
+     war im Feld ungueltig, Rest nie tauschbar). */
+  function plainAmountString(v) {
+    var t = String(v);
+    var m = /^(-?\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(t);
+    if (!m) return t;
+    var digits = m[1].replace('-', '') + (m[2] || '');
+    var point = m[1].replace('-', '').length + Number(m[3]);
+    var out;
+    if (point <= 0) out = '0.' + '0'.repeat(-point) + digits;
+    else if (point >= digits.length) {
+      out = digits + '0'.repeat(point - digits.length);
+    } else out = digits.slice(0, point) + '.' + digits.slice(point);
+    return (m[1][0] === '-' ? '-' : '') + out;
   }
   /* Snapshot 60 (1463-1466): Flags nur als echtes true/1 - ein
      String 'false' ist nie aktiv/offen/aktuell/gekuerzt. */
@@ -3409,7 +3446,8 @@
     if (isLiveGiftItem(i)) return false;
     var zero = function (v) { return intVal(v) === 0; };
     return (zero(i.price_coins) || zero(i.price_diamonds)) &&
-      !validPrice(i.price_coins) && !validPrice(i.price_diamonds);
+      priceVal(i.price_coins) == null &&
+      priceVal(i.price_diamonds) == null; /* 5656 */
   }
   /* Snapshot 61 (1565): ganze Betraege nur als Zahl oder reine
      Ziffernfolge - '1e3'/'0x10' ist kein Guthaben/Preis/Zaehler. */
@@ -3427,7 +3465,11 @@
   /* Snapshot 101 (5551): Coins ganz, Diamanten auch Bruchteil,
      nie negativ - sonst unbekannt ('–'), nie Guthaben. */
   function balVal(v, cur) {
-    var n = cur === 'diamonds' ? decVal(v) : intVal(v);
+    /* 5651: Coins wie Diamanten auch Bruchteil, nie negativ -
+       sonst stuende ein echter Stand als '-' und waere
+       unbenutzbar (kein Schutz, alles benutzbar bis 0). */
+    var n = (cur === 'diamonds' || cur === 'coins')
+      ? decVal(v) : null;
     return n != null && n >= 0 ? n : null;
   }
   function walletObj(v) {
@@ -4003,35 +4045,52 @@
   /* Tauschbar = derselbe volle Stand, Max = alles. */
   function exchangeable(cur) { return usable(cur); }
   function exchangeSpreadPercent() {
+    /* 5658: Haupt-Admin tauscht serverseitig fair (0). Die
+       Shop-Katalog-Wallet meldet dagegen 10 fuer alle und
+       ueberschrieb per renderWallet die Vorschau - der Tausch
+       buchte fair, das Echo galt als falsch. Name entscheidet
+       fuer den Haupt-Admin, sonst der Server-Wert. */
+    if (isMainAdminName()) return 0;
     var v = numVal(effectiveWallet().exchange_spread_percent);
     if (v != null && Number.isInteger(v) && v >= 0 && v < 100) {
       return v;
     }
-    return isMainAdminName() ? 0 : 10;
+    return 10;
   }
   function exchangeGot(dir, n) {
     var p = exchangeSpreadPercent();
+    var got;
     if (!Number.isSafeInteger(n)) {
-      /* 5552: Bruchteil-Diamanten exakt wie Server konvertieren
-         (Haupt-Admin gerundet, sonst Spread abgerundet). */
-      if (dir !== 'diamonds_to_coins' || !(n > 0)) return 0;
-      return p === 0 ? Math.round(n * 100 / 149)
-        : Math.floor(n * (100 - p) / 149);
+      /* 5552/5652: Bruchteil exakt wie Server (Haupt-Admin
+         gerundet, sonst Spread abgerundet), beide Richtungen. */
+      if (!(n > 0)) return 0;
+      got = dir === 'coins_to_diamonds'
+        ? (p === 0 ? Math.round(n * 149 / 100)
+          : Math.floor(n * 149 * (100 - p) / 10000))
+        : (p === 0 ? Math.round(n * 100 / 149)
+          : Math.floor(n * (100 - p) / 149));
+    } else {
+      var bn = BigInt(n);
+      got = Number(dir === 'coins_to_diamonds'
+        ? (p === 0 ? (bn * 149n + 50n) / 100n
+          : bn * 149n * BigInt(100 - p) / 10000n)
+        : (p === 0 ? (bn * 100n + 74n) / 149n
+          : bn * BigInt(100 - p) / 149n));
     }
-    var bn = BigInt(n);
-    if (dir === 'coins_to_diamonds') {
-      return Number(p === 0 ? (bn * 149n + 50n) / 100n
-        : bn * 149n * BigInt(100 - p) / 10000n);
+    /* 5652: Kleinstbetrag rundete auf 0 und war gar nicht
+       tauschbar (Rest blieb stehen). Server schreibt dann
+       exakt bruchteilig gut - Vorschau/Echo ebenso, damit
+       Max wirklich alles bis 0 tauscht. */
+    if (got <= 0 && n > 0) {
+      got = dir === 'coins_to_diamonds'
+        ? n * (p === 0 ? 149 / 100 : 149 * (100 - p) / 10000)
+        : n * (p === 0 ? 100 / 149 : (100 - p) / 149);
     }
-    return Number(p === 0 ? (bn * 100n + 74n) / 149n
-      : bn * BigInt(100 - p) / 149n);
+    return got;
   }
   function parseExchangeAmount(raw, dir) {
-    var t = String(raw || '').trim().replace(',', '.');
-    if (dir === 'coins_to_diamonds') {
-      return /^\+?\d+$/.test(t) ? Number(t) : NaN;
-    }
-    return /^\+?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; /* 5552 */
+    /* 5653: beide Richtungen Bruchteil + deutsche Tausender. */
+    return parseAmountInput(raw, false);
   }
   function renderWallet(w, opts) {
     if (!w || typeof w !== 'object') w = {};
@@ -4089,7 +4148,7 @@
       '<select class="flv-select" id="flv-ex-dir">' +
       '<option value="coins_to_diamonds">Coins → Diamanten</option>' +
       '<option value="diamonds_to_coins">Diamanten → Coins</option></select>' +
-      '<label class="flv-label" for="flv-ex-amount">Betrag (Coins ganz, Diamanten auch mit Komma)</label>' +
+      '<label class="flv-label" for="flv-ex-amount">Betrag (Komma und Tausender-Punkte gehen, z. B. 1.000 oder 10,5)</label>' +
       '<input class="flv-input" id="flv-ex-amount" type="text" inputmode="decimal" autocomplete="off">' + /* 5552 */
       /* Schnellbetraege; 'Max (alles)' = voller Stand. */
       '<div class="flv-chips flv-ex-quick">' +
@@ -4125,12 +4184,9 @@
       /* Snapshot 100 (5454): kein kuenstlicher Deckel - der
          volle Stand ist tauschbar (Max = alles), auch ueber
          einer Billion. Nur sichere ganze Zahlen. */
-      if (!isFinite(n) || n <= 0 || n > Number.MAX_SAFE_INTEGER ||
-          (dir.value === 'coins_to_diamonds' && !Number.isSafeInteger(n))) {
+      if (!isFinite(n) || n <= 0 || n > Number.MAX_SAFE_INTEGER) {
         out.textContent = amt.value.trim() !== ''
-          ? (dir.value === 'coins_to_diamonds'
-            ? 'Bitte eine ganze Coin-Zahl ab 1 eingeben.'
-            : 'Bitte einen Diamanten-Betrag über 0 eingeben (Komma geht).')
+          ? 'Bitte einen Betrag über 0 eingeben (Komma und Tausender-Punkte gehen, z. B. 1.000 oder 10,5).'
           : 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
         if (exBtn) exBtn.disabled = true;
         return null;
@@ -4153,13 +4209,14 @@
          (Haupt-Admin 0 = fair gerundet, sonst Spread, BigInt),
          verbindlich ist nur die Server-Antwort nach dem Tausch. */
       var got = exchangeGot(dir.value, n);
-      if (!Number.isSafeInteger(got)) {
+      if (!isFinite(got) || got > Number.MAX_SAFE_INTEGER) {
         out.textContent = 'Betrag zu groß für einen Tausch in einem Schritt.';
         if (exBtn) exBtn.disabled = true;
         return null;
       }
-      if (got <= 0) {
-        out.textContent = 'Betrag zu klein – dafür bekämst du 0. Bitte mehr eingeben.';
+      /* 5652: got darf Bruchteil sein (Kleinstbetrag), nie 0. */
+      if (!(got > 0)) {
+        out.textContent = 'Betrag zu klein für einen Tausch.';
         if (exBtn) exBtn.disabled = true;
         return got;
       }
@@ -4187,7 +4244,7 @@
           var have2 = exchangeable(cur2); /* Max (alles): voller Stand */
           if (have2 == null) return toast('Guthaben gerade unbekannt – bitte neu laden.');
           if (have2 <= 0) return toast('Kein Guthaben zum Tauschen.');
-          amt.value = String(have2); /* Max = voller Stand, ohne Deckel */
+          amt.value = plainAmountString(have2); /* 5653 Max ohne Exponent */
         } else amt.value = q;
         preview();
         amt.focus();
@@ -4255,7 +4312,7 @@
              exakt dem gesendeten Tausch entsprechen. */
           var exEchoOk = r && r.direction === sentDir &&
             decVal(r.amount) === sentAmt &&
-            intVal(r.coins_delta) ===
+            decVal(r.coins_delta) ===
               (sentDir === 'coins_to_diamonds' ? -sentAmt : sentGot) &&
             decVal(r.diamonds_delta) ===
               (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt); /* 5552 */
@@ -4269,7 +4326,7 @@
                  (w.amount === undefined ||
                   decVal(w.amount) === sentAmt) &&
                  (w.coins_delta === undefined ||
-                  intVal(w.coins_delta) ===
+                  decVal(w.coins_delta) ===
                     (sentDir === 'coins_to_diamonds'
                       ? -sentAmt : sentGot)) &&
                  (w.diamonds_delta === undefined ||
@@ -4533,7 +4590,7 @@
         }).join('') + '</select>';
       var sumC = 0, sumD = 0, sumKnown = txs.length > 0;
       txs.forEach(function (t) {
-        var cn = intVal(t.coins_delta), dn = decVal(t.diamonds_delta); /* 5554 */
+        var cn = decVal(t.coins_delta), dn = decVal(t.diamonds_delta); /* 5655 */
         if (cn == null || dn == null) sumKnown = false;
         else { sumC += cn; sumD += dn; }
       });
@@ -4551,9 +4608,9 @@
           : '');
       body.innerHTML = filterHtml + txTools + (txs.length ? txs.map(function (t) {
         var parts = [], seenLabel = {};
-        var c = signed(intVal(t.coins_delta)), d = signed(decVal(t.diamonds_delta)); /* 5554 */
+        var c = signed(decVal(t.coins_delta)), d = signed(decVal(t.diamonds_delta)); /* 5655 */
         if (c) parts.push(c + ' 🪙');
-        else if (intVal(t.coins_delta) != null) parts.push('0 🪙');
+        else if (decVal(t.coins_delta) != null) parts.push('0 🪙');
         if (d) parts.push(d + ' 💎');
         else if (decVal(t.diamonds_delta) != null) parts.push('0 💎');
         var meta = [];
@@ -4587,7 +4644,7 @@
             t.detail !== strVal(t.title)
             ? ' · ' + t.detail.replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
-          '</span><b>' + esc(parts.join(' · ') || (intVal(t.coins_delta) != null && decVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
+          '</span><b>' + esc(parts.join(' · ') || (decVal(t.coins_delta) != null && decVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
       }).join('') + (isTrunc(r)
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
         : '<p class="flv-note">' + (txKind
@@ -4632,8 +4689,8 @@
               ? t.title : txLabel(t.kind)),
             q(strVal(t.detail) && !realMoneyText(t.detail)
               ? t.detail : ''),
-            qn(t.coins_delta), qd(t.diamonds_delta), /* 5554 */
-            qn(afterVal('coins', t.coins_after)),
+            qd(t.coins_delta), qd(t.diamonds_delta), /* 5655 */
+            qd(afterVal('coins', t.coins_after)),
             qd(afterVal('diamonds', t.diamonds_after))] /* 5554 */
             .join(';'));
         });
@@ -4874,14 +4931,14 @@
     }
     [['coins', item.price_coins, '🪙', ''], ['diamonds', item.price_diamonds, '💎', ' alt']]
       .forEach(function (o) {
-        if (!validPrice(o[1])) return;
+        if (priceVal(o[1]) == null) return;
         var can = shopUsable(o[0]);
-        var off = can != null && Number(o[1]) > can;
+        var off = can != null && priceVal(o[1]) > can;
         if (off) tooDear = true;
         btns += '<button class="flv-btn sm' + o[3] + '" data-buy="' + esc(item.id) +
           '" data-cur="' + o[0] + '"' + (off || shopState.buying ? ' disabled' +
             (off ? ' title="Nicht genug Guthaben"' : '') : '') +
-          '>' + o[2] + ' ' + fmtNum(o[1]) + '</button>';
+          '>' + o[2] + ' ' + fmtNum(priceVal(o[1])) + '</button>';
       });
     if (tooDear) btns += '<p class="flv-note">Nicht genug ' +
       'Guthaben für diesen Artikel.</p>';
@@ -4915,6 +4972,13 @@
   function validPrice(v) {
     var n = intVal(v); /* true/''/'1e3' sind kein Preis */
     return n != null && n > 0;
+  }
+  /* 5656: Shop-Preis darf Bruchteil sein (beide Waehrungen);
+     bezahlt wird mit dem vollen Stand, Rest darf 0 werden.
+     Dauer/Menge bleiben ganz (validPrice). */
+  function priceVal(v) {
+    var n = decVal(v);
+    return n != null && n > 0 ? n : null;
   }
   /* Snapshot 61 (1567): Euro-Paketpreis nur echte Cent-Betraege
      ab 0,01 - 0,001 wuerde als 0,00 EUR-Paket gezeigt. */
@@ -4995,8 +5059,9 @@
         normField(i.effect_status) !== 'live_only' &&
         normField(i.category) !== 'gifts' && !isLiveGiftItem(i) &&
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
-        (validPrice(i.price_coins) || validPrice(i.price_diamonds) ||
-         isFreeBasisItem(i));
+        (priceVal(i.price_coins) != null ||
+         priceVal(i.price_diamonds) != null ||
+         isFreeBasisItem(i)); /* 5656 */
     };
     var cats = [{ id: 'all', label: 'Alle', icon: '🛒' }]
       .concat(allCats.filter(function (c) {
@@ -5022,8 +5087,8 @@
          Diamant=1 Cent), nicht Rohzahl Coins vs. Diamanten. */
       if (isFreeBasisItem(i)) return 0; /* 4254 */
       var ps = [];
-      if (validPrice(i.price_coins)) ps.push(intVal(i.price_coins) * 149);
-      if (validPrice(i.price_diamonds)) ps.push(intVal(i.price_diamonds) * 100);
+      if (priceVal(i.price_coins) != null) ps.push(priceVal(i.price_coins) * 149);
+      if (priceVal(i.price_diamonds) != null) ps.push(priceVal(i.price_diamonds) * 100); /* 5656 */
       return ps.length ? Math.min.apply(null, ps) : Infinity;
     };
     var items = itemsInCat.filter(function (i) {
@@ -5048,7 +5113,7 @@
           [['coins', i.price_coins], ['diamonds', i.price_diamonds]]
           .some(function (o) {
             var can = shopUsable(o[0]);
-            return validPrice(o[1]) && can != null && intVal(o[1]) <= can;
+            return priceVal(o[1]) != null && can != null && priceVal(o[1]) <= can; /* 5656 voller Stand */
           });
         if (!okAff) return false;
       }
@@ -5306,14 +5371,15 @@
             realMoneyPriced(item)) { /* 4754 */
           return toast('Dieser Artikel ist gerade nicht kaufbar.');
         }
-        if (!validPrice(price)) return toast('Preis gerade nicht verfügbar.');
+        if (priceVal(price) == null) return toast('Preis gerade nicht verfügbar.');
+        price = priceVal(price); /* 5656 Bruchteil-Preis exakt */
         var canNow = shopUsable(cur);
-        if (canNow != null && Number(price) > canNow) {
+        if (canNow != null && price > canNow) {
           return toast('Nicht genug Guthaben.');
         }
-        if (!confirm((strVal(item.name) && !realMoneyText(item.name) ? item.name : 'Artikel') + ' für ' + fmtNum(intVal(price)) + ' ' +
+        if (!confirm((strVal(item.name) && !realMoneyText(item.name) ? item.name : 'Artikel') + ' für ' + fmtNum(price) + ' ' +
             (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
-        var sig = item.id + ':' + cur + ':' + intVal(price); /* 5155: Preiswechsel = neuer Key */
+        var sig = item.id + ':' + cur + ':' + price; /* 5656 Preiswechsel = neuer Key */
         if (!shopState.buyKeys[sig]) shopState.buyKeys[sig] = idemKey('shop');
         /* Snapshot 49 (365): waehrend eines Kaufs alle Kauf-Knoepfe
            sperren, sonst waere ein zweiter Kauf in anderer Waehrung
@@ -5342,7 +5408,7 @@
               String(r.item.id) === String(item.id);
             var paidOk = !!(r.paid && // Snapshot 72: Paid-Echo Pflicht
               r.paid.currency === cur &&
-              intVal(r.paid.amount) === intVal(price));
+              decVal(r.paid.amount) === price); /* 5656 */
             /* Snapshot 69 (2367): Besitz-Echo muss aktiv sein -
                eine alte abgelaufene Zeile beweist keinen Kauf;
                Grant-Echo darf dem Artikel nicht widersprechen. */
@@ -5350,8 +5416,8 @@
               ((r.item.grant_type === undefined ||
                 r.item.grant_type === item.grant_type) &&
                (r.item.grant_amount === undefined ||
-                intVal(r.item.grant_amount) ===
-                  intVal(item.grant_amount)));
+                decVal(r.item.grant_amount) ===
+                  decVal(item.grant_amount))); /* 5656 */
             var invListOk = function (list) {
               return Array.isArray(list) &&
                 ((item.grant_type === 'coins' ||
@@ -5383,7 +5449,7 @@
                      String(w.item.id) === String(item.id))) &&
                    (w.paid === undefined ||
                     (w.paid && w.paid.currency === cur &&
-                     intVal(w.paid.amount) === intVal(price))) &&
+                     decVal(w.paid.amount) === price)) && /* 5656 */
                    (w.inventory === undefined ||
                     invListOk(w.inventory)));
               });
@@ -5724,7 +5790,9 @@
       var premList2 = subsPremiumList(r);
       var memList = Array.isArray(r.memberships) ? r.memberships
         : (r.data && Array.isArray(r.data.memberships)
-          ? r.data.memberships : []);
+          ? r.data.memberships
+          : (r.result && Array.isArray(r.result.memberships)
+            ? r.result.memberships : [])); /* 5659 */
       if (!readOk(r) || !premList2) {
         throw new Error('Abos konnten nicht geladen werden.');
       }
@@ -6412,7 +6480,7 @@
       '<button class="flv-btn sm alt" data-admin-act="role"' +
       (locked ? ' disabled' : '') + '>Rang setzen</button></div>' +
       '<div class="flv-row">' +
-      '<input class="flv-input" type="number" step="1" placeholder="Coins ±" ' +
+      '<input class="flv-input" type="text" inputmode="decimal" placeholder="Coins ± (Komma geht)" ' + /* 5657 */
       'aria-label="Coins-Änderung" data-adjust="coins"' + (walletLocked ? ' disabled' : '') + '>' +
       '<input class="flv-input" type="text" inputmode="decimal" placeholder="Diamanten ± (Komma geht)" ' + /* 5555 */
       'aria-label="Diamanten-Änderung" data-adjust="diamonds"' + (walletLocked ? ' disabled' : '') + '>' +
@@ -6565,26 +6633,24 @@
           }
           confirmText = 'Rang auf „' + payload.role + '“ setzen?';
         } else if (act === 'wallet-adjust') {
-          /* Snapshot 60 (1468): nur ganze Zahlen als Text -
-             1e3/0x10/1.5 duerfen keine Guthaben-Aenderung werden. */
           var cRaw = wrap.querySelector('[data-adjust="coins"]').value.trim();
           var dRaw = wrap.querySelector('[data-adjust="diamonds"]').value.trim();
-          /* 5555: Diamanten auch Bruchteil (bis exakt 0 senkbar),
-             Coins ganz; Komma als Dezimaltrenner erlaubt. */
-          if ((cRaw && !/^[+-]?\d+$/.test(cRaw)) ||
-              (dRaw && !/^[+-]?\d+([.,]\d+)?$/.test(dRaw))) {
-            return toast('Coins ganz, Diamanten auch mit Komma (z. B. 100 oder -10,5).');
+          /* 5657: beide Waehrungen Bruchteil + deutsche
+             Tausender (1.000 / -10,5), Exponent/Hex nie.
+             Voller Stand in einem Schritt bis 0 senkbar. */
+          var c = cRaw ? parseAmountInput(cRaw, true) : 0,
+            d = dRaw ? parseAmountInput(dRaw, true) : 0;
+          if (!isFinite(c) || !isFinite(d)) {
+            return toast('Beträge mit Komma/Tausender-Punkten eingeben (z. B. 1.000 oder -10,5).');
           }
-          var c = Number(cRaw || 0),
-            d = Number((dRaw || '0').replace(',', '.'));
           /* Snapshot 99: Senken ist erlaubt, auch eigenes
              Guthaben bis 0; negativ entscheidet/verbietet
              der Server. */
           /* Snapshot 100 (5455): kein Deckel - auch der volle
              Stand darf in einem Schritt auf 0 gesenkt werden,
              nie negativ (Server prueft). */
-          if (!Number.isSafeInteger(c) || !isFinite(d) ||
-              Math.abs(d) > Number.MAX_SAFE_INTEGER || (!c && !d)) {
+          if (Math.abs(c) > Number.MAX_SAFE_INTEGER ||
+              Math.abs(d) > Number.MAX_SAFE_INTEGER || (!c && !d)) { /* 5657 */
             return toast('Bitte Beträge eingeben (mind. einer ≠ 0).');
           }
           var sig = id + ':' + c + ':' + d;
@@ -6621,7 +6687,7 @@
               ? (walletEchoOk(r.wallet) && walletEchoConsistent(r) &&
                  r.user && typeof r.user === 'object' &&
                  validId(r.user.id) && intVal(r.user.id) === id &&
-                 intVal(r.coins_delta) === payload.coins_delta &&
+                 decVal(r.coins_delta) === payload.coins_delta && /* 5657 */
                  decVal(r.diamonds_delta) === payload.diamonds_delta /* 5555 */)
               : !!(r.user && typeof r.user === 'object' &&
                    validId(r.user.id) && intVal(r.user.id) === id &&
@@ -6651,7 +6717,7 @@
                         : true))) return false;
                 return act !== 'wallet-adjust' ||
                   ((w.coins_delta === undefined ||
-                    intVal(w.coins_delta) === payload.coins_delta) &&
+                    decVal(w.coins_delta) === payload.coins_delta) && /* 5657 */
                    (w.diamonds_delta === undefined ||
                     decVal(w.diamonds_delta) ===
                       payload.diamonds_delta /* 5555 */));
