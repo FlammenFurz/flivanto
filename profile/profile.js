@@ -291,9 +291,14 @@
              ehrlich generisch, nichts als gespeichert behaupten.
              Normale kurze Validierungsmeldungen bleiben. */
           var rawErr = typeof data.error === 'string' ? data.error.trim() : '';
+          /* 105/5953: 'Interner Fehler' (deutsch) matchte die
+             interne Regex nicht und stand roh im Profil
+             (Beiträge). 5xx-Text ist nie eine ehrliche
+             Nutzer-Meldung - immer generisch. */
           var internalErr = !rawErr || rawErr.length > 240 ||
+            r.status >= 500 ||
             /[<>\u0000-\u001f\u007f]/.test(rawErr) ||
-            /\b(d1|sqlite|sql|database|datenbank|no such (table|column)|syntax error|constraint failed|foreign key|unique constraint|internal server|stack|traceback|cloudflare|worker|exception|undefined|null is not|cannot read propert|econn|fetch failed)\b/i
+            /\b(d1|sqlite|sql|database|datenbank|no such (table|column)|syntax error|constraint failed|foreign key|unique constraint|internal server|internal error|interner fehler|serverfehler|server error|gerade nicht m(ö|oe)glich|temporarily unavailable|stack|traceback|cloudflare|worker|exception|undefined|null is not|cannot read propert|econn|fetch failed|d1_error|sqlite_error|internal_error)\b/i
               .test(rawErr);
           if (r.status === 429 || data.code === 'rate_limited') {
             /* 5259: ehrliche Wartezeit statt 'kurz warten',
@@ -1523,12 +1528,10 @@
           '</span></div>';
         var listEl = slot.querySelector('.flv-vc-list');
         var loadList = function () {
-          return api('/comments/voice?target_type=video&target_id=' + vid)
-            .then(function (r) {
-              if (!echoOk(r)) throw new Error('Sprach-Kommentare konnten nicht geladen werden.'); /* 4651 */
-              var arr = r && (Array.isArray(r.comments) ? r.comments
-                : Array.isArray(r.voice_comments) ? r.voice_comments
-                : Array.isArray(r.items) ? r.items : null);
+          return apiRetry('/comments/voice?target_type=video&target_id=' + vid, 2)
+            .then(function (r) { /* 105/5954 */
+              var arr = readList(r,
+                ['comments', 'voice_comments', 'items']);
               if (!arr) throw new Error('Sprach-Kommentare konnten nicht geladen werden.');
               /* 93 100x: Dubletten nur einmal (wie Dating-Voice). */
               var seenVc = {};
@@ -1689,6 +1692,19 @@
       });
     });
   }
+  /* 105/5951+5954: Beiträge/YT/Sprach-Kommentare sind reine
+     Lese-Antworten - gesunde Form ohne ok/ok:1 und in jedem
+     Wrapper (data/result/response/payload, Liste auch als
+     items/posts) ist kein 'Interner Fehler'. Fremdkonto/
+     Widerspruch bleibt Fehler (readOk), Mutationen streng. */
+  function readList(r, fields) {
+    if (!readOk(r)) return null;
+    for (var i = 0; i < fields.length; i++) {
+      var v = wrapList(r, fields[i]);
+      if (v) return v;
+    }
+    return null;
+  }
   function loadPosts(tab) {
     var body = $('#flv-posts-body');
     if (!body) return;
@@ -1707,15 +1723,17 @@
         '<div class="flv-row"><button type="button" class="flv-btn" ' +
         'data-post-retry>Erneut versuchen</button></div></div>');
       var rb = body.querySelector('[data-post-retry]');
-      if (rb) rb.addEventListener('click', function () { loadPosts(tab); });
+      /* 105/5951: Retry-Knopf respektiert 429-Backoff. */
+      if (rb) bindRetryBackoff(rb, e, function () { loadPosts(tab); });
     };
     if (tab === 'youtube') {
-      api('/youtube/saved').then(function (r) {
-        if (!echoOk(r) || !Array.isArray(r.saved)) { /* 4651 */
+      apiRetry('/youtube/saved', 2).then(function (r) { /* 105/5954 */
+        var savedList = readList(r, ['saved', 'items', 'videos']);
+        if (!savedList) {
           throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
         }
         var seenYt = {};
-        var saved = arrOf(r.saved).filter(function (s) {
+        var saved = arrOf(savedList).filter(function (s) {
           /* Snapshot 62 (1663): dasselbe Video nur einmal zeigen. */
           if (!/^[A-Za-z0-9_-]{11}$/.test(strVal(s.video_id)) ||
               seenYt[s.video_id]) return false;
@@ -1768,13 +1786,26 @@
       return;
     }
     var apiTab = tab === 'highlights' ? 'videos' : tab;
-    api('/me/profile-videos?tab=' + apiTab).then(function (r) {
+    /* 105/5951: Auto-Retry nur bei vorübergehenden Fehlern
+       (Netz/408/425/429-kurz/5xx, Jitter) statt sofort
+       'Interner Fehler' bei einem kurzen Server-Aussetzer. */
+    apiRetry('/me/profile-videos?tab=' + apiTab, 3).then(function (r) {
       /* Snapshot 55 (KI7): fehlende Liste ist ein Fehler, kein leeres
          Profil - sonst Fake-"Noch keine Beiträge". */
-      if (!echoOk(r) || !Array.isArray(r.videos)) { /* 4651 */
+      var videoList = readList(r, ['videos', 'items', 'posts']);
+      var tabEcho = wrapField(r, 'tab');
+      if (!videoList ||
+          (typeof tabEcho === 'string' && tabEcho &&
+           tabEcho !== apiTab && tabEcho !== tab)) {
         throw new Error('Beiträge konnten nicht geladen werden.');
       }
-      var videos = arrOf(r.videos);
+      var seenVid = {};
+      var videos = arrOf(videoList).filter(function (v) {
+        if (!validId(v.id)) return true;
+        var k = String(intVal(v.id));
+        if (seenVid[k]) return false;
+        seenVid[k] = true; return true;
+      });
       if (tab === 'highlights') {
         var pinned = videos.filter(function (v) { return flagTrue(v.pinned); });
         done(pinned.length
@@ -2414,7 +2445,10 @@
         'likes_count', 'received_likes'],
       comments_received: ['comments_received', 'comments',
         'comments_count', 'received_comments'] };
-    var boxes = [r.stats, r.counts, r.data && r.data.stats,
+    var boxes = [r.stats, r.counts,
+      r.profile && r.profile.stats, r.profile && r.profile.counts,
+      r.user && r.user.stats, r.user && r.user.counts,
+      r.data && r.data.stats,
       r.data && r.data.counts, r.result && r.result.stats,
       r.result && r.result.counts,
       r.response && r.response.stats,
@@ -2462,7 +2496,7 @@
     Promise.all([
       apiRetry('/me', 3).catch(function (e) { return { __meError: e }; }), /* 101 Zusatz */
       apiRetry('/me/profile', 2).catch(function () { return null; }),
-      apiRetry('/me/stats', 2).catch(function () { return null; }),
+      apiRetry('/me/stats', 3).catch(function () { return null; }), /* 105/5952 */
       /* Premium-Stand echt laden; Fehler = unbekannt. */
       apiRetry('/me/subscriptions', 2) /* 5559 */.catch(function () { return null; })
     ]).then(function (r) {
@@ -2531,7 +2565,20 @@
       pv = p || {};
       state.profileView = pv;
       state.lastProfile = p; /* 1811: null = Details fehlgeschlagen */
+      /* 105/5952: Zahlen-Fallback - faellt /me/stats aus oder
+         ist nur teilweise da, fuellen gesunde Zahlen aus
+         /me bzw. /me/profile (stats/counts dort) nur die
+         Luecken. /me/stats gewinnt immer, nichts erfunden,
+         Widerspruch in einer Quelle bleibt unbekannt. */
       var st = statsFrom(r[2], me);
+      [statsFrom(r[0], me), statsFrom(r[1], me)].forEach(
+        function (fb) {
+          if (!fb) return;
+          if (!st) { st = fb; return; }
+          Object.keys(fb).forEach(function (k) {
+            if (st[k] === undefined) st[k] = fb[k];
+          });
+        });
       var num = function (v) { var n = st ? intVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* Snapshot 62 (1663) */
       /* Snapshot 95 (4951): Standort nie im Profil (auch nicht
          Opt-in-Stadt im Kopf) - Stadt nur im Dating-Bereich. */
@@ -2600,7 +2647,15 @@
             '<div><b>' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
             '<div><b>' + num(st && st.comments_received) + '</b><span>Kommentare</span></div>' +
           '</div>' +
-          (!st ? '<p class="flv-note">⚠️ Deine Zahlen konnten nicht geladen werden – „–“ heißt unbekannt, nicht 0. <button type="button" class="flv-btn sm alt" data-profile-retry>Erneut versuchen</button></p>' : '') +
+          ((!st || ['following', 'followers', 'videos_count',
+              'likes_received', 'comments_received'].some(
+              function (k) { return !st || st[k] === undefined; }))
+            ? '<p class="flv-note">⚠️ ' + (st
+              ? 'Einige Zahlen konnten nicht geladen werden'
+              : 'Deine Zahlen konnten nicht geladen werden') +
+              ' – „–“ heißt unbekannt, nicht 0. ' +
+              '<button type="button" class="flv-btn sm alt" ' +
+              'data-profile-retry>Erneut versuchen</button></p>' : '') +
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
           '<div class="flv-row"><button class="flv-btn' +
@@ -4416,12 +4471,14 @@
              Erfolgs-Toast und Key bleibt (Retry = duplicate-sicher). */
           /* Snapshot 73 (2766): Richtung/Betrag/beide Deltas muessen
              exakt dem gesendeten Tausch entsprechen. */
-          var exEchoOk = r && r.direction === sentDir &&
-            decVal(r.amount) === sentAmt &&
-            decVal(r.coins_delta) ===
+          /* 105/5955: Echo darf im Wrapper stehen, oberes
+             Feld gewinnt; exWrapOk lehnt Widerspruch ab. */
+          var exEchoOk = r && wrapField(r, 'direction') === sentDir &&
+            decVal(wrapField(r, 'amount')) === sentAmt &&
+            decVal(wrapField(r, 'coins_delta')) ===
               (sentDir === 'coins_to_diamonds' ? -sentAmt : sentGot) &&
-            decVal(r.diamonds_delta) ===
-              (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt); /* 5552 */
+            decVal(wrapField(r, 'diamonds_delta')) ===
+              (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt);
           /* Snapshot 82 (3666): widersprechendes Tausch-Echo
              in data/result/response/payload ist kein Erfolg. */
           var exWrapOk = [r && r.data, r && r.result,
@@ -4443,7 +4500,8 @@
           if (r.ok !== true || echoForeignAccount(r) ||
               !echoNoContradiction(r, ['ok']) ||
               !exEchoOk || !exWrapOk ||
-              !walletEchoOk(r.wallet) || !walletEchoConsistent(r)) {
+              !walletEchoOk(wrapField(r, 'wallet')) ||
+              !walletEchoConsistent(r)) { /* 105/5955 */
             dir.disabled = false; amt.disabled = false;
             body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
               .forEach(function (x) { x.disabled = false; });
@@ -4459,9 +4517,10 @@
           }
           walletState.clearExchange = true; /* Erfolg: Betrag nicht stehen lassen */
           walletState.exchangeKey = null; walletState.exchangeSig = '';
-          toast(flagTrue(r.duplicate) ? 'Tausch war schon gebucht – nicht doppelt.'
+          toast(flagTrue(wrapField(r, 'duplicate'))
+            ? 'Tausch war schon gebucht – nicht doppelt.'
             : 'Tausch erledigt.');
-          renderWallet(r.wallet, { booked: true }); /* 2864 */
+          renderWallet(wrapField(r, 'wallet'), { booked: true });
           refreshAcc('flv-tx-acc');
         })
         .catch(function (e) {
@@ -4659,7 +4718,7 @@
     apiRetry('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : ''), 2) /* 5559 */
       .then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !wrapList(r, 'transactions')) { /* 5858 */
+      if (!readOk(r) || !wrapList(r, 'transactions')) { /* 105/5955 */
         throw new Error('Buchungen konnten nicht geladen werden.');
       }
       /* Snapshot 61 (1563): dieselbe Buchung (Quelle+Nr.) nur
@@ -4839,7 +4898,7 @@
     var seq = accSeq(body);
     apiRetry('/gifts/received', 2).then(function (r) { /* 5559 */
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !wrapList(r, 'gifts')) { /* 5858 */
+      if (!readOk(r) || !wrapList(r, 'gifts')) { /* 105/5955 */
         throw new Error('Geschenke konnten nicht geladen werden.');
       }
       var seenGift = {};
@@ -5514,20 +5573,25 @@
             /* Snapshot 68 (2267): Kauf-Echo muss Artikel (+ bezahlte
                Waehrung/Betrag, falls angegeben; Besitz bei Nicht-
                Waehrungs-Gutschrift) bestaetigen. */
-            var itemEchoOk = r.item && typeof r.item === 'object' &&
-              String(r.item.id) === String(item.id);
-            var paidOk = !!(r.paid && // Snapshot 72: Paid-Echo Pflicht
-              r.paid.currency === cur &&
-              decVal(r.paid.amount) === price); /* 5656 */
+            /* 105/5956: Kauf-Echo darf im Wrapper stehen,
+               shopWrapOk lehnt Widerspruch ab. */
+            var buyItem = wrapField(r, 'item');
+            var buyPaid = wrapField(r, 'paid');
+            var buyInv = wrapList(r, 'inventory');
+            var itemEchoOk = buyItem && typeof buyItem === 'object' &&
+              String(buyItem.id) === String(item.id);
+            var paidOk = !!(buyPaid && // Snapshot 72: Paid-Echo Pflicht
+              buyPaid.currency === cur &&
+              decVal(buyPaid.amount) === price);
             /* Snapshot 69 (2367): Besitz-Echo muss aktiv sein -
                eine alte abgelaufene Zeile beweist keinen Kauf;
                Grant-Echo darf dem Artikel nicht widersprechen. */
-            var grantOk = !r.item ||
-              ((r.item.grant_type === undefined ||
-                r.item.grant_type === item.grant_type) &&
-               (r.item.grant_amount === undefined ||
-                decVal(r.item.grant_amount) ===
-                  decVal(item.grant_amount))); /* 5656 */
+            var grantOk = !buyItem ||
+              ((buyItem.grant_type === undefined ||
+                buyItem.grant_type === item.grant_type) &&
+               (buyItem.grant_amount === undefined ||
+                decVal(buyItem.grant_amount) ===
+                  decVal(item.grant_amount)));
             var invListOk = function (list) {
               return Array.isArray(list) &&
                 ((item.grant_type === 'coins' ||
@@ -5547,7 +5611,7 @@
                 return expiryOk(x.expires_at); /* 4954 */
                 }));
             };
-            var invOk = invListOk(r.inventory);
+            var invOk = invListOk(buyInv); /* 105/5956 */
             /* Snapshot 82 (3666): widersprechendes Kauf-Echo
                (Artikel/Paid/Besitz) in einem Wrapper ist
                kein Kaufbeweis, Key bleibt bestehen. */
@@ -5565,7 +5629,7 @@
               });
             if (r.ok !== true || echoForeignAccount(r) ||
                 !echoNoContradiction(r, ['ok']) ||
-                !walletEchoOk(r.wallet) ||
+                !walletEchoOk(wrapField(r, 'wallet')) ||
                 !walletEchoConsistent(r) ||
                 !itemEchoOk || !paidOk || !shopWrapOk ||
                 !grantOk || !invOk) {
@@ -5585,7 +5649,7 @@
               /* 5157: Goldring nur mit aktiver Besitz-Zeile -
                  Grant-Waehrung/abgelaufene erste Zeile/Menge 0
                  ist kein Premium-Beweis (kein Fake-Erfolg). */
-              var invRow = arrOf(r.inventory).filter(function (x) {
+              var invRow = arrOf(buyInv).filter(function (x) {
                 return String(x.item_id) === String(item.id) &&
                   (x.active === undefined || flagTrue(x.active)) &&
                   !(x.quantity != null && !(intVal(x.quantity) > 0)) &&
@@ -5598,10 +5662,11 @@
               }
               refreshAcc('flv-subs-acc');
             }
-            toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
+            toast(flagTrue(wrapField(r, 'already_purchased'))
+              ? 'Kauf war schon gebucht – nicht doppelt.'
               : 'Gekauft: ' + (strVal(item.name) &&
                   !realMoneyText(item.name) ? item.name : 'Artikel'));
-            renderWallet(r.wallet, { booked: true }); /* 2864 */
+            renderWallet(wrapField(r, 'wallet'), { booked: true });
             if (walletState.reloadAfterBusy) {
               walletState.reloadAfterBusy = false;
               setTimeout(loadWallet, 0);
@@ -5613,8 +5678,8 @@
                keinen Besitz - Katalog ehrlich neu laden. */
             var curBody2 = document.querySelector(
               '#flv-shop-acc .flv-acc-body');
-            if (Array.isArray(r.inventory)) {
-              shopState.catalog.inventory = r.inventory;
+            if (Array.isArray(buyInv)) {
+              shopState.catalog.inventory = buyInv; /* 105/5956 */
               renderShop(curBody2 || body);
             } else loadShop(curBody2 || body);
           })
@@ -5707,7 +5772,7 @@
   /* --- Einstellungen --- */
   function loadVisibility(body) {
     var seq = accSeq(body);
-    api('/me/visibility').then(function (r) {
+    apiRetry('/me/visibility', 2).then(function (r) { /* 105/5957 */
       if (accStale(body, seq)) return;
       if (['public', 'followers', 'private']
             .indexOf(wrapField(r, 'account_visibility')) < 0 ||
@@ -5780,9 +5845,9 @@
   }
   function loadModStatus(body) {
     var seq = accSeq(body);
-    api('/me/moderation').then(function (r) {
+    apiRetry('/me/moderation', 2).then(function (r) { /* 105/5957 */
       if (accStale(body, seq)) return;
-      if (!wrapList(r, 'warnings')) { /* 5855 */
+      if (!readOk(r) || !wrapList(r, 'warnings')) {
         throw new Error('Konto-Status konnte nicht geladen werden.');
       }
       var warnings = arrOf(wrapList(r, 'warnings'))
@@ -5854,9 +5919,9 @@
   }
   function loadBlocks(body) {
     var seq = accSeq(body);
-    api('/me/blocks').then(function (r) {
+    apiRetry('/me/blocks', 2).then(function (r) { /* 105/5957 */
       if (accStale(body, seq)) return;
-      if (!wrapList(r, 'blocks')) throw new Error('Blockierte konnten nicht geladen werden.'); /* 5855 */
+      if (!readOk(r) || !wrapList(r, 'blocks')) throw new Error('Blockierte konnten nicht geladen werden.');
       var blocks = arrOf(wrapList(r, 'blocks'));
       body.innerHTML = (blocks.length
         ? '<p class="flv-note">' + blocks.length + ' blockierte Person(en). ' +
@@ -6219,7 +6284,7 @@
       apiRetry('/support/bug-reports', 2).then(function (r) {
         if (accStale(body, seq) || mySeq !== listSeq) return;
         var reports = supportList(r);
-        if (!echoOk(r) || !reports) {
+        if (!readOk(r) || !reports) { /* 105/5958 */
           throw new Error(
             'Meldungen konnten nicht geladen werden.');
         }
@@ -6336,7 +6401,7 @@
         if (accStale(body, seq) || mySeq !== listSeq ||
             !canAdmin(state.me)) return;
         var reports = supportList(r);
-        if (!echoOk(r) || !reports) {
+        if (!readOk(r) || !reports) { /* 105/5958 */
           throw new Error('Support-Meldungen konnten ' +
             'nicht geladen werden.');
         }
@@ -6448,9 +6513,9 @@
   }
   function loadSessions(body) {
     var seq = accSeq(body);
-    api('/me/sessions').then(function (r) {
+    apiRetry('/me/sessions', 2).then(function (r) { /* 105/5957 */
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !wrapList(r, 'sessions')) throw new Error('Geräte konnten nicht geladen werden.'); /* 5855 */
+      if (!readOk(r) || !wrapList(r, 'sessions')) throw new Error('Geräte konnten nicht geladen werden.'); /* 105/5957 */
       var seenSess = {};
       var sessions = arrOf(wrapList(r, 'sessions')).filter(function (x) {
         if (!validId(x.id)) return true;
@@ -6894,7 +6959,7 @@
       var hasStats = wrapField(r, 'stats') &&
         typeof wrapField(r, 'stats') === 'object' &&
         !Array.isArray(wrapField(r, 'stats')); /* 5855 */
-      if (!echoOk(r) || (!hasStats && firewallSource(r) === null)) {
+      if (!readOk(r) || (!hasStats && firewallSource(r) === null)) { /* 105/5957 */
         throw new Error('Admin-Übersicht konnte nicht geladen werden.');
       }
       var s = hasStats ? wrapField(r, 'stats') : {};
@@ -7097,7 +7162,7 @@
       apiRetry('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''), 2) /* 5751 */
         .then(function (r) {
           if (mySeq !== seq) return;
-          if (!echoOk(r) || !wrapList(r, 'users')) throw new Error('Nutzer konnten nicht geladen werden.'); /* 5855 */
+          if (!readOk(r) || !wrapList(r, 'users')) throw new Error('Nutzer konnten nicht geladen werden.'); /* 105/5957 */
           var seenUser = {};
           var users = arrOf(wrapList(r, 'users')).filter(function (u) {
             if (!validId(u.id)) return true;
@@ -7308,7 +7373,7 @@
     var seq = accSeq(body);
     apiRetry('/moderation/reports', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !wrapList(r, 'reports')) throw new Error('Meldungen konnten nicht geladen werden.'); /* 5855 */
+      if (!readOk(r) || !wrapList(r, 'reports')) throw new Error('Meldungen konnten nicht geladen werden.'); /* 105/5957 */
       var seenRep = {};
       var reports = arrOf(wrapList(r, 'reports')).filter(function (rep) {
         /* Snapshot 62 (1669): dieselbe Meldung nur einmal. */
@@ -7377,7 +7442,7 @@
     var seq = accSeq(body);
     apiRetry('/admin/moderation', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !wrapList(r, 'warnings') ||
+      if (!readOk(r) || !wrapList(r, 'warnings') || /* 105/5957 */
           !wrapList(r, 'strikes') ||
           !wrapList(r, 'appeals')) { /* 5855 */
         throw new Error('Moderation konnte nicht geladen werden.');
@@ -7626,7 +7691,7 @@
     var seq = accSeq(body);
     apiRetry('/admin/audit', 2) /* 5751 */.then(function (r) {
       if (accStale(body, seq)) return;
-      if (!echoOk(r) || !wrapList(r, 'audit')) throw new Error('Protokoll konnte nicht geladen werden.'); /* 5855 */
+      if (!readOk(r) || !wrapList(r, 'audit')) throw new Error('Protokoll konnte nicht geladen werden.'); /* 105/5957 */
       var seenAudit = {};
       var rows = arrOf(wrapList(r, 'audit')).filter(function (a) {
         if (!validId(a.id)) return true;
