@@ -17,27 +17,21 @@
   "entertainment",
   "social"
  ],
- "background_color": "#0b0224",
- "theme_color": "#0b0224",
+ "background_color": "#07031a",
+ "theme_color": "#07031a",
  "prefer_related_applications": false,
  "icons": [
   {
-   "src": "/icon.svg?v=92",
+   "src": "/icon.svg?v=93",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "any"
   },
   {
-   "src": "/icon-maskable.svg?v=92",
+   "src": "/icon-maskable.svg?v=93",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "maskable"
-  },
-  {
-   "src": "/logo.svg?v=92",
-   "sizes": "any",
-   "type": "image/svg+xml",
-   "purpose": "any"
   }
  ]
 }

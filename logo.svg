@@ -1,19 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200"><title>Flivanto</title><defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a0659"/><stop offset=".52" stop-color="#0d0630"/><stop offset="1" stop-color="#02141f"/></linearGradient>
-<linearGradient id="fl" x1="0" y1="1" x2=".9" y2="0"><stop offset="0" stop-color="#ff2e7e"/><stop offset=".48" stop-color="#ff6a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
-<linearGradient id="fl2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff8a00"/><stop offset="1" stop-color="#fff3b0"/></linearGradient>
-<linearGradient id="cy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#0284c7"/></linearGradient>
-<radialGradient id="au1"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".6"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
-<radialGradient id="au2"><stop offset="0" stop-color="#22d3ee" stop-opacity=".5"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
-<radialGradient id="au3"><stop offset="0" stop-color="#a855f7" stop-opacity=".45"/><stop offset="1" stop-color="#a855f7" stop-opacity="0"/></radialGradient>
-</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="86" cy="64" r="240" fill="url(#au1)"/><circle cx="462" cy="452" r="250" fill="url(#au2)"/><circle cx="452" cy="58" r="190" fill="url(#au3)"/>
-<path d="M108 404A198 198 0 0 1 404 108" fill="none" stroke="url(#cy)" stroke-width="13" stroke-linecap="round" opacity=".95"/>
-<path d="M404 404A198 198 0 0 1 108 108" fill="none" stroke="#ff2e7e" stroke-width="13" stroke-linecap="round" opacity=".9"/>
-<circle cx="404" cy="108" r="13" fill="#ffd23f"/><circle cx="108" cy="404" r="11" fill="#22d3ee"/>
-<path d="M196 428V196c0-58 34-96 92-104l96-13-34 76-62 8v52l76-9-28 70-48 6v146z" fill="url(#fl)"/>
-<path d="M228 428V214c0-34 16-56 46-66-8 22-4 40 8 56-14-4-24 2-30 16v208z" fill="url(#fl2)" opacity=".92"/>
-<path d="M330 66c30 38 30 76 4 108-6-34-24-52-46-64 22-8 36-24 42-44z" fill="#fff7cc"/>
-<path d="M318 330l104 58-104 58z" fill="url(#cy)" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>
-<path d="M118 128l6 18 18 6-18 6-6 18-6-18-18-6 18-6z" fill="#ffd23f"/>
-<path d="M416 214l5 14 14 5-14 5-5 14-5-14-14-5 14-5z" fill="#fff"/>
-<circle cx="140" cy="330" r="8" fill="#ff2e7e"/><circle cx="388" cy="140" r="7" fill="#22d3ee"/></g><text x="216" y="112" font-family="Arial,Helvetica,sans-serif" font-size="76" font-weight="800" letter-spacing="-1" fill="#fff">Fli<tspan fill="url(#fl)">vanto</tspan></text><path d="M220 140Q420 118 612 140" fill="none" stroke="url(#fl)" stroke-width="10" stroke-linecap="round"/><path d="M612 128l34 12-34 12z" fill="url(#cy)"/><circle cx="226" cy="164" r="6" fill="#ff2e7e"/><circle cx="250" cy="164" r="6" fill="#ff8a00"/><circle cx="274" cy="164" r="6" fill="#22d3ee"/></svg>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b065e"/><stop offset=".5" stop-color="#0b0330"/><stop offset="1" stop-color="#021826"/></linearGradient>
+<linearGradient id="fl" x1="0" y1="1" x2=".85" y2="0"><stop offset="0" stop-color="#7b2bff"/><stop offset=".34" stop-color="#ff2e7e"/><stop offset=".68" stop-color="#ff6a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
+<linearGradient id="fl2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff8a00"/><stop offset=".6" stop-color="#ffb52e"/><stop offset="1" stop-color="#fff6c9"/></linearGradient>
+<linearGradient id="cy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8ff3ff"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient>
+<radialGradient id="au1"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".55"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
+<radialGradient id="au2"><stop offset="0" stop-color="#22d3ee" stop-opacity=".45"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+<radialGradient id="au3"><stop offset="0" stop-color="#a855f7" stop-opacity=".5"/><stop offset="1" stop-color="#a855f7" stop-opacity="0"/></radialGradient>
+</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="92" cy="70" r="230" fill="url(#au1)"/><circle cx="462" cy="452" r="240" fill="url(#au2)"/><circle cx="448" cy="64" r="185" fill="url(#au3)"/>
+<path d="M92 402A214 214 0 0 1 402 92" fill="none" stroke="url(#cy)" stroke-width="12" stroke-linecap="round" stroke-dasharray="1 26" opacity=".9"/>
+<circle cx="402" cy="92" r="14" fill="#ffd23f"/><circle cx="92" cy="402" r="11" fill="#22d3ee"/>
+<path d="M182 424V186c0-56 30-94 86-104l124-16-40 82-82 10v50l92-10-34 76-58 6v144z" fill="url(#fl)"/>
+<path d="M216 424V202c0-36 16-60 50-72-10 24-6 44 8 62-18-6-32 2-38 18v214z" fill="url(#fl2)" opacity=".95"/>
+<path d="M338 58c34 40 36 82 6 118-8-38-28-58-54-72 24-8 40-24 48-46z" fill="#fff7cc"/>
+<path d="M306 318l96 54-96 54z" fill="url(#cy)" stroke="#ffffff" stroke-width="9" stroke-linejoin="round"/>
+<path d="M116 122l7 20 20 7-20 7-7 20-7-20-20-7 20-7z" fill="#ffd23f"/>
+<path d="M424 222l5 15 15 5-15 5-5 15-5-15-15-5 15-5z" fill="#ffffff"/>
+<circle cx="132" cy="330" r="8" fill="#ff2e7e"/><circle cx="398" cy="150" r="7" fill="#22d3ee"/></g><text x="216" y="112" font-family="Arial,Helvetica,sans-serif" font-size="76" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#fl)">vanto</tspan></text><path d="M220 142Q420 118 606 142" fill="none" stroke="url(#fl)" stroke-width="10" stroke-linecap="round"/><path d="M606 130l36 12-36 12z" fill="url(#cy)"/><circle cx="226" cy="166" r="6" fill="#ff2e7e"/><circle cx="250" cy="166" r="6" fill="#ff8a00"/><circle cx="274" cy="166" r="6" fill="#22d3ee"/></svg>
