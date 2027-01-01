@@ -789,3 +789,8 @@ button.flvc-ava img{border-radius:50%}
 .flvc-chat-title{min-height:48px;display:flex;
  flex-direction:column;justify-content:center}
 .flvc-msg-pill .flvc-voice-note{min-height:48px}
+
+/* 123/7707+7710: Voice-Player auch schmal >=48px
+   breit beruehrbar (native Controls), Touch-Bestand
+   sonst geprueft (Kopf/Pille/Mikro/Suche/Filter >=48). */
+.flvc-msg-voice audio,.flvc-voice-preview audio{min-width:48px}

@@ -1,3 +1,17 @@
+/* Snapshot 123 / KI1 (7701-7710) - Chat wie WhatsApp,
+   eigenes Design, 100x kleinlich: 7701 Liste (Einzel-
+   Fehler auch bei leerer Liste ehrlich), 7702 Suche
+   (Mitglieder Umlaut/@ wie ueberall, NFKC/Ligaturen,
+   Wortreihenfolge egal bei lokalen Treffern), 7703
+   Gruppen Bestand, 7704 Kopf Bild+Name (Doppel-Handler
+   Gruppeninfo raus), 7705 Video/Anruf (abgelaufenes
+   Angebot blockiert Auto-Live/neue Anrufe nicht mehr,
+   Disconnect-Frist nach Checking neu stellbar), 7706
+   Muster/Datum Bestand, 7707 Leiste/Mikro Bestand,
+   7708 Voice Bestand, 7709 Auto-Live/ETag (GET-ETag
+   mit 304-Cache, Mutation/401 leert ihn, Fetch-Sync-
+   Fehler als ehrliche Ablehnung), 7710 Tests,
+   ?v=119 / 2027.01.01-119. */
 /* Snapshot 122 / KI1 (7601-7610) - Chat wie WhatsApp,
    eigenes Design, 100x kleinlich: 7601 Liste (Leerstand
    bei Suche loescht Suche statt Sackgasse, toter Code
@@ -1663,12 +1677,25 @@
     return 'Das hat nicht geklappt. Bitte versuche es erneut.';
   }
   var apiGetInFlight = Object.create(null); /* 103/5741 */
+  /* 123/7709: ETag-Revalidierung fuer GET-Polls (Liste/
+     Verlauf/Badges alle 4-8 s): Server-ETag merken, per
+     If-None-Match fragen, 304 = letzter echter Stand
+     (Kopie, Aufrufer duerfen ihn mutieren). Mutation
+     oder 401 leert den Cache komplett - nie Altstand
+     nach Aenderung/Session-Wechsel. Nur ASCII-ETags
+     begrenzter Laenge, Cache gedeckelt (Suche-URLs). */
+  var apiEtagCache = Object.create(null);
+  function apiEtagValid(v) {
+    return typeof v === 'string' && /^[\x21-\x7e]{1,200}$/.test(v);
+  }
   function api(path, opts) {
     opts = opts || {};
     /* 103/5741: Mutation macht laufende Listen-GETs alt –
        neue Aufrufer duerfen sie nicht mehr teilen. */
-    if (opts.method && opts.method !== 'GET')
+    if (opts.method && opts.method !== 'GET') {
       apiGetInFlight = Object.create(null);
+      apiEtagCache = Object.create(null); /* 123/7709 */
+    }
     /* 100/5444: Nur die juengste Anfrage bestimmt den Session-
        Stand – eine alte Erfolg-Antwort darf ein frisches 401
        nicht heilen (Aufnehmen falsch aktiv) und ein altes 401
@@ -1688,13 +1715,46 @@
       return Promise.reject(new Error(
         'Die Angaben konnten nicht gesendet werden. Bitte versuche es erneut.'));
     }
-    return fetch(API + path, {
-      method: opts.method || 'GET', credentials: 'same-origin',
-      signal: ctrl ? ctrl.signal : undefined,
-      headers: Object.assign({ 'x-flivanto-csrf': '1' },
-        opts.body ? { 'Content-Type': 'application/json' } : {}),
-      body: bodyText
-    }).then(function (r) {
+    var isGet = !opts.method || opts.method === 'GET';
+    var etagHit = isGet && !opts.__noEtag ? apiEtagCache[path] : null;
+    var reqHeaders = Object.assign({ 'x-flivanto-csrf': '1' },
+      opts.body ? { 'Content-Type': 'application/json' } : {},
+      etagHit ? { 'If-None-Match': etagHit.etag } : {});
+    var fetchPromise;
+    try {
+      fetchPromise = fetch(API + path, {
+        method: opts.method || 'GET', credentials: 'same-origin',
+        signal: ctrl ? ctrl.signal : undefined,
+        headers: reqHeaders,
+        body: bodyText
+      });
+    } catch (e) {
+      /* 123/7709: fetch() kann synchron werfen (kaputte
+         URL/Header) - Aufrufer erwarten ein Promise,
+         kein uncaught throw mitten im Tipp-Handler. */
+      clearTimer();
+      return Promise.reject(new Error(
+        'Die Anfrage konnte nicht abgeschlossen werden. Bitte prüfe deine Verbindung und versuche es erneut.'));
+    }
+    return fetchPromise.then(function (r) {
+      if (r.status === 304 && isGet) { /* 123/7709 */
+        clearTimer();
+        if (etagHit && apiEtagCache[path] === etagHit) {
+          if (state.pollFailures > 0) state.pollFailures--;
+          if (apiSeq >= state.sessionSeq) {
+            state.sessionSeq = apiSeq;
+            if (state.sessionLost) {
+              state.sessionLost = false;
+              syncVoiceUi();
+            }
+          }
+          return JSON.parse(JSON.stringify(etagHit.data));
+        }
+        /* 304 ohne eigenen Cache (Server/Browser-Cache):
+           einmal ehrlich ohne ETag neu holen statt Fehler. */
+        if (!opts.__noEtag)
+          return api(path, Object.assign({}, opts, { __noEtag: true }));
+      }
       return r.text().then(function (txt) {
         clearTimer();
         var data = null;
@@ -1723,6 +1783,7 @@
           /* 99/5344: 401 = Session weg. Admin-Recht und jedes
              Voice-Gate sofort zu (Aufnehmen grau), statt mit
              stale can_send_voice weiter aktiv zu zeigen. */
+          if (r.status === 401) apiEtagCache = Object.create(null);
           if (r.status === 401 && apiSeq >= state.sessionSeq) {
             state.sessionSeq = apiSeq;
             state.sessionLost = true;
@@ -1744,6 +1805,21 @@
           if (state.sessionLost) {
             state.sessionLost = false; /* Session wieder da */
             syncVoiceUi();
+          }
+        }
+        if (isGet && r.headers && r.headers.get) {
+          var newEtag = null;
+          try { newEtag = r.headers.get('etag'); } catch (e) {}
+          if (apiEtagValid(newEtag)) {
+            if (!apiEtagCache[path] &&
+                Object.keys(apiEtagCache).length >= 100)
+              delete apiEtagCache[Object.keys(apiEtagCache)[0]];
+            apiEtagCache[path] = { etag: newEtag,
+              data: JSON.parse(JSON.stringify(data)) };
+          } else if (apiEtagCache[path]) {
+            /* Server liefert kein ETag mehr: Altstand nie
+               per altem ETag wiederbeleben. */
+            delete apiEtagCache[path];
           }
         }
         return data;
@@ -2398,7 +2474,9 @@
   /* 120/7402: Suche wie gewohnt auch ohne Umlaute/Akzente
      ("jose" findet "José", "mueller" findet "Müller"). */
   function foldSearchText(v) {
-    var folded = str(v).toLowerCase()
+    /* 123/7702: NFKC zuerst - Fullwidth/Ligaturen (ﬀ)
+       finden sich sonst nie per normaler Schreibweise. */
+    var folded = str(v).normalize('NFKC').toLowerCase()
       .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
       .replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/đ/g, 'd')
       .replace(/ð/g, 'd').replace(/þ/g, 'th').replace(/ħ/g, 'h')
@@ -2413,12 +2491,21 @@
     } while (folded !== prevFold);
     return folded;
   }
+  /* 123/7702: Lokale Suche wortweise - "Mueller Max"
+     findet "Max Müller" (Reihenfolge egal). Nur lokal;
+     Gruppen-Server-Suche bleibt unveraendert. */
+  function foldQueryMatch(haystacks, foldedQuery) {
+    if (!foldedQuery) return true;
+    var hay = haystacks.map(foldSearchText).join(' ');
+    return foldedQuery.split(' ').every(function (tok) {
+      return !tok || hay.indexOf(tok) !== -1;
+    });
+  }
   function waQueryMatch(user) {
     var q = foldSearchText(normalizeSearchQuery(state.query));
     if (!q) return true;
-    return foldSearchText(nameOf(user)).indexOf(q) !== -1 ||
-      foldSearchText(usernameLabel(user && user.username))
-        .indexOf(q) !== -1;
+    return foldQueryMatch([nameOf(user),
+      usernameLabel(user && user.username)], q);
   }
   /* 120/7402: Gruppen standen bis zur Server-Antwort ungefiltert
      in der Liste, waehrend Einzel/Matches schon gefiltert waren.
@@ -2643,6 +2730,16 @@
       });
       empty.appendChild(b);
       els.rooms.appendChild(empty);
+      /* 123/7701: Einzel-Chat-Fehler auch bei leerer Liste
+         ehrlich zeigen - "Noch keine Chats" allein war
+         falsch, wenn nur die Freunde-Threads fehlten. */
+      if (state.friendThreadsError &&
+          (state.filter === 'all' || state.filter === 'single')) {
+        els.rooms.appendChild(el('p', 'flvc-note',
+          'Einzel-Chats konnten nicht geladen werden: ' +
+          safeUserMessage(state.friendThreadsError) +
+          ' Sie erscheinen automatisch, sobald es wieder geht.'));
+      }
       appendLoadMore();
       return;
     }
@@ -4766,11 +4863,14 @@
       return;
     }
     var order = { owner: 0, moderator: 1, member: 2 }; /* 2153: ownLabel unten */
-    var q = state.membersQuery.trim().toLowerCase();
+    /* 123/7702: Mitglieder-Suche wie ueberall Umlaut-/
+       Akzent-Faltung + @-Normalisierung ("mueller"/
+       "@max" fanden Müller/Max hier sonst nie). */
+    var q = foldSearchText(normalizeSearchQuery(state.membersQuery));
     var sorted = state.members.filter(function (m) {
       if (!q) return true;
-      return nameOf(m).toLowerCase().indexOf(q) !== -1 ||
-        str(m.username).toLowerCase().indexOf(q) !== -1;
+      return foldQueryMatch([nameOf(m),
+        usernameLabel(m.username)], q);
     }).sort(function (a, b) {
       return (ownLabel(order, a.role) !== '' ? ownLabel(order, a.role) : 3) -
              (ownLabel(order, b.role) !== '' ? ownLabel(order, b.role) : 3) ||
@@ -4825,12 +4925,12 @@
       'Gruppeninfo und Mitglieder anzeigen');
     els.roomName.parentElement.tabIndex = 0; /* 118/7242 Tastatur */
     els.roomName.parentElement.addEventListener('click', function () {
-      if (els.membersOpen) els.membersOpen.click(); /* 114/6845 */
+      if (state.room && els.membersOpen) els.membersOpen.click();
     });
     els.roomName.parentElement.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
-        if (els.membersOpen) els.membersOpen.click();
+        if (state.room && els.membersOpen) els.membersOpen.click();
       }
     });
   }
@@ -6063,7 +6163,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-118', /* 122/7610 */
+        app_version: '2027.01.01-119', /* 123/7710 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -9439,11 +9539,8 @@
       if (!q) return true;
       /* 4449: Suche nur Name/@Name – Alt-Text ist nur Verlauf
          im Chat, keine durchsuchbare Nachricht mehr. */
-      return foldSearchText(nameOf(c.user)).indexOf(q) !== -1 ||
-        foldSearchText(usernameOf(c.user && c.user.username))
-          .indexOf(q) !== -1 ||
-        foldSearchText(usernameLabel(c.user && c.user.username))
-          .indexOf(q) !== -1;
+      return foldQueryMatch([nameOf(c.user),
+        usernameLabel(c.user && c.user.username)], q);
     });
     /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
        War die rohe Seite voll (100) und alles davon blockiert/
@@ -9982,6 +10079,11 @@
         if (!state.matchCall.disconnectTimer) {
           var dcCall = state.matchCall;
           dcCall.disconnectTimer = setTimeout(function () {
+            /* 123/7705: Timer immer verbrauchen - sonst
+               blieb er "gesetzt" und ein spaeteres erneutes
+               disconnected bekam nie eine Abbruch-Frist
+               (Mikro offen, UI "laeuft"). */
+            dcCall.disconnectTimer = null;
             if (state.matchCall !== dcCall ||
                 pc.connectionState !== 'disconnected') return;
             endMatchCall(false);
@@ -10184,6 +10286,19 @@
      per Polling; Annahme per 📞-Tippen, kein Fake-Klingeln. */
   setInterval(function () {
     var conv = state.match;
+    /* 123/7705: Abgelaufenes Angebot von selbst raeumen -
+       sonst blockierte es fuer immer Auto-Live (busyUi)
+       und jeden neuen eingehenden Anruf, und der Status
+       sagte weiter "Eingehender Anruf", obwohl der
+       Anrufer laengst aufgegeben hatte. */
+    if (state.pendingCallOffer && state.pendingCallOffer.at &&
+        Date.now() - state.pendingCallOffer.at > 110000 &&
+        !state.matchCall && !state.callStarting) {
+      state.pendingCallOffer = null;
+      if (conv && !els.matchView.hidden)
+        setStatus(els.matchStatus,
+          'Der eingehende Anruf ist abgelaufen – Sprachnachricht geht weiter.', true);
+    }
     /* 120/7409: wie alle Polls nur sichtbar + Chat offen +
        Backoff ehren, sonst Toast/Anruf im Hintergrund und
        Request-Sturm bei 429/503. */
@@ -10948,9 +11063,8 @@
     var shown = threads.filter(function (t) {
       if (unreadOnly && !(count(t.unread_count) > 0)) return false;
       if (!q) return true;
-      return foldSearchText(nameOf(t.user)).indexOf(q) !== -1 ||
-        foldSearchText(usernameLabel(t.user.username))
-          .indexOf(q) !== -1; /* 120/7402 */
+      return foldQueryMatch([nameOf(t.user),
+        usernameLabel(t.user.username)], q); /* 120/7402+123/7702 */
     });
     if (!shown.length) {
       body.appendChild(el('p', 'flvc-note',
@@ -12370,26 +12484,9 @@
       }
     });
   });
-  /* 122/7604: Gruppen-Kopf wie Match/Freund - Name/Meta
-     antippen oder Tastatur oeffnet die Gruppeninfo, nicht
-     nur der kleine Avatar-Knopf daneben. */
-  if (els.roomName && els.roomName.parentElement) {
-    var roomTitleBox = els.roomName.parentElement;
-    roomTitleBox.style.cursor = 'pointer';
-    roomTitleBox.tabIndex = 0;
-    roomTitleBox.setAttribute('role', 'button');
-    roomTitleBox.setAttribute('aria-label',
-      'Gruppeninfo und Mitglieder anzeigen');
-    roomTitleBox.addEventListener('click', function () {
-      if (state.room && els.membersOpen) els.membersOpen.click();
-    });
-    roomTitleBox.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' || ev.key === ' ') {
-        ev.preventDefault();
-        if (state.room && els.membersOpen) els.membersOpen.click();
-      }
-    });
-  }
+  /* 123/7704: Gruppen-Kopf-Handler steht nur einmal
+     (oben bei renderMembers) - die 122-Kopie oeffnete
+     die Gruppeninfo je Tipp doppelt (sheetSeq/Fokus). */
   $('flvc-match-menu-open').addEventListener('click', function () {
     if (!state.match || !state.match.user || state.match.user.id == null) return;
     var conv = state.match;
