@@ -764,3 +764,20 @@ CREATE INDEX IF NOT EXISTS idx_dating_call_receiver ON dating_call_signals(recei
 -- 115/6965: Bot-Passwoerter Zufall je Seed, nur Hash in DB, Rotation loescht Sessions.
 CREATE INDEX IF NOT EXISTS idx_chat_room_members_user_room
   ON chat_room_members(user_id,room_id);
+
+-- Snapshot 116 (KI7, 7061-7070, Version 2027.01.01-112):
+-- WhatsApp-Ungelesen echt ueber alle Chats + Dating-Gate
+-- gleich in app/chatrooms (beide Dating-Profil, Bots nie,
+-- Standort grob nur Swipe, Koordinaten nie). Indizes fuer
+-- Ungelesen-Counts + Anruf-Signale der letzten 10 Minuten
+-- (kein Replay alter Ring-Signale). 50 Test-Bots seedet nur
+-- Haupt-Admin (Zufallspasswort je Seed, nur Hash, Rotation
+-- loescht Sessions, .invalid bestaetigt, 🤖, Support je Bot,
+-- nie Dating); Schema legt keine Bots an. Wallet ohne
+-- Floor, alles bis 0, nie negativ (Code). Admin DB versteckt.
+CREATE INDEX IF NOT EXISTS idx_dating_voice_inbox
+  ON dating_voice_messages(receiver_id,read_at,id);
+CREATE INDEX IF NOT EXISTS idx_dating_call_match_created
+  ON dating_call_signals(match_id,created_at,id);
+CREATE INDEX IF NOT EXISTS idx_chatroom_voice_sender
+  ON chatroom_voice_messages(sender_id,room_id,id);

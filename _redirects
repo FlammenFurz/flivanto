@@ -1,7 +1,25 @@
+# Snapshot 116 (7071-7080, KI8): Verteidigung, falls je der
+# ganze Arbeitsordner statt make-deploy.sh-Ordner deployed
+# wird. Im sauberen Deploy existieren diese Pfade gar nicht
+# (src liegt als functions/_src, schema/migrations/Doku
+# bleiben draussen). App-Routen sind keine davon.
 /src/*  /  302
+/functions/*  /  302
 /schema.sql  /  302
 /migrations/*  /  302
-/*.md  /  302
 /MANIFEST.sha256  /  302
 /deploy-allowlist.txt  /  302
 /make-deploy.sh  /  302
+/DEPLOY.md  /  302
+/TESTS.md  /  302
+/AUDIT114.md  /  302
+/AUDIT115.md  /  302
+/AUDIT116.md  /  302
+/.env  /  302
+/.git/*  /  302
+/wrangler.toml  /  302
+/package.json  /  302
+/package-lock.json  /  302
+/composer.json  /  302
+/config.json  /  302
+/openapi.json  /  302
