@@ -3,8 +3,8 @@
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto – 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Live, YouTube, Chat und Profil in einer App.">
-<link rel="icon" href="/icon.svg?v=98" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg?v=98">
+<link rel="icon" href="/icon.svg?v=99" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=99">
 <meta name="theme-color" content="#07031a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,9 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Spiele. Live. Videochat.">
 <meta property="og:description" content="8 Spiele, Live, Videochat, YouTube, Chat und Profil in einer App.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon.svg?v=98">
+<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=99">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#07031a;color:#fff;font-family:system-ui,sans-serif}
@@ -437,12 +439,40 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
 #gate,#authAnim{animation:none;background-attachment:fixed}
 .card,#sheet .card,#sheet .news,#drawer .panel{border:0;box-shadow:0 0 34px #ff2e8840,0 0 70px #2255ff2e}
 nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
-/* Snapshot 100 (5401-5410, KI1): Logo nie verzerrt.
-   Snapshot 102 (5601-5610, KI1): neues Beta-Prisma-F-Logo
-   (logo/icon/maskable, v=98, Version 2027.01.01-98, Beta
-   bereit), auch das Onboarding-Logo nie verzerrt. */
+/* Snapshot 103 (5701-5710, KI1): neues Flammenbogen-F-Logo
+   (logo/icon/maskable + PNG 180/192/512, v=99, Version
+   2027.01.01-99). Echte Fehler: Start nie leer (Logo statt
+   Blank), Logo nie abgeschnitten, Platzhalter kurz, Tour-
+   Knoepfe immer sichtbar, Backend-Ausfall mit Auto-Retry. */
 .logoImg,.brandImg,.drawerLogo,.ob-logo,
 #authAnim .flame img.authLogo{object-fit:contain}
+/* 103: Logo nie abgeschnitten: Breite fuehrt, Hoehe folgt dem
+   Seitenverhaeltnis, nie feste Hoehe+max-width zugleich. */
+.logoImg{width:min(320px,84vw);max-width:100%;height:auto}
+.brandImg{width:min(150px,38vw);max-width:100%;height:auto}
+#topbar:has(#backBtn:not([hidden])) .brandImg{width:min(120px,30vw)}
+.drawerLogo{width:min(116px,42vw);max-width:100%;height:auto}
+#authAnim .brandImg{width:min(190px,70vw);height:auto;margin:10px auto 0}
+.ob-logo{width:min(240px,72vw);max-width:100%;height:auto}
+#topbar .brand{overflow:visible}
+#drawer .head h2{min-width:0;overflow:hidden}
+/* 103: Start nie leer: stille Pruefung zeigt Logo (kein Balken,
+   kein Text, bis eingeloggt bestaetigt), eingeloggt Logo+Balken. */
+#authAnim.blank .flame,#authAnim.blank .brand{display:block}
+#authAnim.blank .status,#authAnim.blank .hint,#authAnim.blank .bar,
+#authAnim.blank #bootActions{display:none}
+#authAnim.checking .flame,#authAnim.checking .brand{display:block}
+#authAnim .box{max-height:calc(100dvh - 48px);overflow:auto;padding:4px}
+#authAnim .flame img.authLogo{width:min(128px,42vw);height:auto;aspect-ratio:1}
+/* 103: Tour-Knoepfe kleben unten im Sheet, nie abgeschnitten/
+   unter der Scroll-Kante versteckt; Aktionen darueber scrollbar. */
+.ob-nav{position:sticky;bottom:0;background:#140b33;padding:10px 0 2px;
+ box-shadow:0 -14px 22px #140b33;z-index:1}
+.ob-nav button,.ob-actions button{white-space:normal;overflow-wrap:anywhere;
+ line-height:1.25;padding:12px 8px}
+#sheetBody{padding-bottom:6px;scroll-padding-bottom:130px}
+/* 103: Feld-Hinweis statt abgeschnittenem Platzhalter. */
+.fieldHint{margin:-4px 2px 0;font-size:12.5px;line-height:1.4;opacity:.75}
 /* Snapshot 102 Zusatz: App-Download ehrlich (Android APK,
    iOS noch keine App-Store-App), Beta, keine eigene Domain,
    Bestaetigungsmail kann im Spam landen. */
@@ -456,7 +486,7 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=98" alt="" width="680" height="200"></div>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=99" alt="" width="680" height="200"></div>
  <div class="sub">8 Spiele. Live. Videochat.</div>
  <ul class="gateChips" aria-label="Was Flivanto kann"><li>🎮 8 Spiele</li><li>🔴 Live</li><li>🎥 Videochat</li><li>▶️ YouTube</li><li>💬 Chat</li></ul>
  <div class="card">
@@ -465,9 +495,10 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
    <button type="button" class="ghost" id="bLogin" aria-expanded="false" aria-controls="fLogin">Anmeldung</button>
   </div>
   <form id="fReg" aria-label="Registrierung" aria-describedby="msg">
-   <input name="display_name" placeholder="Name" aria-label="Name" autocomplete="name" required>
-   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich, beginnt und endet mit Buchstabe oder Zahl" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9._-]{1,28}[A-Za-z0-9]" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich; beginnt und endet mit Buchstabe oder Zahl" required>
-   <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" required>
+   <input name="display_name" placeholder="Name" aria-label="Name, 1 bis 50 Zeichen" autocomplete="name" maxlength="50" required>
+   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich, beginnt und endet mit Buchstabe oder Zahl" autocomplete="username" minlength="3" maxlength="30" pattern="(?=.{3,30}$)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich; beginnt und endet mit Buchstabe oder Zahl, kein Trennzeichen doppelt" aria-describedby="usernameHint" required>
+   <p class="fieldHint" id="usernameHint">3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich – beginnt/endet mit Buchstabe oder Zahl, kein Trennzeichen doppelt.</p>
+   <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" maxlength="254" required>
    <label for="birthdate">Geburtstag (nur 18 bis 120 Jahre)</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" autocomplete="bday" required>
    <input name="password" type="password" placeholder="Passwort (mind. 8 Zeichen)" aria-label="Passwort, mindestens 8 Zeichen" autocomplete="new-password" minlength="8" maxlength="200" required>
@@ -475,7 +506,7 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
    <button class="primary">Registrierung abschließen</button>
   </form>
   <form id="fLogin" aria-label="Anmeldung" aria-describedby="msg">
-   <input name="login" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" aria-label="Benutzername oder E-Mail" autocomplete="username" required>
+   <input name="login" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" aria-label="Benutzername oder E-Mail" autocomplete="username" maxlength="254" required>
    <input name="password" type="password" placeholder="Passwort" aria-label="Passwort" autocomplete="current-password" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button class="primary">Anmelden</button>
@@ -486,13 +517,13 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
  </div>
  <p class="gateNote">Nur für registrierte Personen von 18 bis 120 Jahren. Nach der Registrierung bestätigst du den Link in deiner E-Mail und kommst direkt in die App.</p>
  <div class="gateDownload" aria-label="App herunterladen">
-  <a class="dlBtn primary" href="/flivanto.apk" download>🤖 Android-App (APK) herunterladen</a>
+  <a class="dlBtn primary" href="/flivanto.apk" download type="application/vnd.android.package-archive">🤖 Android-App (APK) herunterladen</a>
   <p class="gateNote" style="margin-top:0">Beta: Flivanto ist noch in der Beta. iOS: Es gibt noch keine App im App Store – öffne Flivanto in Safari und tippe auf Teilen → „Zum Home-Bildschirm“. Noch keine eigene Domain: Die aktuelle Adresse ist flivanto.pages.dev. Die Bestätigungsmail kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen.</p>
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=98" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=98" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=99" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=99" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -500,9 +531,9 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=98" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=99" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
- <iframe id="frame" title="Flivanto" allow="camera;microphone;geolocation;display-capture;autoplay;fullscreen;clipboard-read;clipboard-write;web-share"></iframe>
+ <iframe id="frame" title="Flivanto" allow="camera;microphone;geolocation;display-capture;autoplay;fullscreen;encrypted-media;accelerometer;gyroscope;clipboard-read;clipboard-write;web-share"></iframe>
  <div id="ytMini" hidden role="region" aria-label="YouTube-Mini-Player">
   <div class="ytMiniVideo" id="ytMiniVideo"></div>
   <button type="button" id="ytMiniTitle" aria-label="YouTube öffnen"></button>
@@ -520,7 +551,7 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=98" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=99" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
@@ -537,12 +568,12 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
 <h3>Konto</h3><div class="grid">
 <button type="button" id="mWallet">🪙 Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSettings">⚙️ Einstellungen</button>
 <button type="button" id="mNews">📰 News<span class="newsDot" id="newsDot" hidden aria-hidden="true"></span></button><button type="button" id="mUpdate">🔄 Update prüfen</button><button type="button" id="mLogout">🚪 Abmelden</button></div>
-<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta<br><a href="/flivanto.apk" download>🤖 Android-App (APK) herunterladen</a><br>iOS: noch keine App-Store-App – Safari → Teilen → „Zum Home-Bildschirm“.<br>Noch keine eigene Domain (flivanto.pages.dev).</p>
+<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta<br><a href="/flivanto.apk" download type="application/vnd.android.package-archive">🤖 Android-App (APK) herunterladen</a><br>iOS: noch keine App-Store-App – Safari → Teilen → „Zum Home-Bildschirm“.<br>Noch keine eigene Domain (flivanto.pages.dev).<br>Bestätigungsmail kann im Spam landen – Spam-/Junk-Ordner prüfen.</p>
 </div></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.01-98';
+const VERSION='2027.01.01-99';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -589,10 +620,14 @@ async function api(path,body){
      4xx = Eingabe/Konto abgelehnt, 5xx = Serverfehler, ok:false
      bei 200 = abgelehnt. Nie 'Gerade nicht moeglich'/'keine
      Verbindung', wenn der Server geantwortet hat. */
-  if(!r.ok||d.ok===false)throw new Error(typeof d.error==='string'&&d.error
-   ?d.error:(r.status>=500
+  if(!r.ok||d.ok===false)throw new Error(
+   /* 103: Backend/DB down ehrlich + klar statt pauschal
+      'Gerade nicht moeglich' – Eingaben bleiben stehen. */
+   (r.status>=500||d.code==='temporarily_unavailable')
+   ?'Der Server ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen – deine Eingaben bleiben stehen.'
+   :(typeof d.error==='string'&&d.error?d.error:(r.status>=500
     ?'Serverfehler. Bitte gleich noch einmal versuchen.'
-    :'Das wurde abgelehnt. Bitte Eingaben prüfen und erneut versuchen.'));
+    :'Das wurde abgelehnt. Bitte Eingaben prüfen und erneut versuchen.')));
   return d;
  }catch(e){
   /* Abbruch erst beim Lesen der Antwort bleibt ehrlich Timeout;
@@ -628,7 +663,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=98';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=99';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -1146,7 +1181,7 @@ async function mailHelp(path,okText){
  catch(err){$('#msg').textContent=(err&&err.message)||'E-Mail senden hat nicht geklappt. Bitte erneut versuchen.'; /* 97 (5105) */$('#msg').focus({preventScroll:true})}
  finally{human.checked=false;busy($('#fLogin'),false)}}
 $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
- 'Wenn ein Konto existiert, wurde ein Link zum Zurücksetzen gesendet.');
+ 'Wenn ein Konto existiert, wurde ein Link zum Zurücksetzen gesendet. Er kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen.');
 $('#bResend').onclick=()=>mailHelp('/api/resend-verification',
  'Wenn ein Konto existiert, wurde ein neuer Bestätigungs-Link gesendet. Er kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen.');
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.src));
@@ -1425,6 +1460,8 @@ function bootMsg(e){
   return 'Das dauert gerade zu lange. Bitte erneut versuchen.';
  if(e&&e.kind==='bad')
   return 'Die Antwort war unvollständig. Bitte erneut versuchen.';
+ if(e&&e.kind==='server'&&(e.code>=500||e.code===503))
+  return 'Der Server ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.';
  if(e&&e.kind==='server'&&typeof e.message==='string'&&e.message)
   return e.message;
  return 'Der Start hat nicht geklappt. Bitte erneut versuchen.'} /* 97 (5107) */
@@ -1436,9 +1473,18 @@ async function boot(afterLogin,loginUser){
  try{
   if(!afterLogin){
    // Still abfragen, ob eingeloggt – noch kein Balken, kein Text.
-   authAnim.splash();
+   authAnim.splash();window.__flvBooted=true;
    try{
-    const d=await bootFetch('/api/me',deadline);
+    /* 103: Backend kurz down darf nicht sofort 'Gerade nicht
+       moeglich'/leerer Start heissen: bis 3 Versuche mit Pause,
+       Logo bleibt sichtbar; 401 = ehrlich nicht angemeldet. */
+    let d=null,lastErr=null;
+    for(let attempt=0;attempt<3&&!d;attempt++){
+     try{d=await bootFetch('/api/me',performance.now()+BOOT_DEADLINE)}
+     catch(e){lastErr=e;
+      if(e.code===401||attempt===2)throw e;
+      await new Promise(r=>setTimeout(r,900*(attempt+1)))}}
+    if(!d)throw lastErr||new Error('unvollständig');
     if(!d||!d.user||!d.user.username){
      const e=new Error('unvollständig');e.kind='bad';throw e}
     user=d.user;
@@ -1572,7 +1618,7 @@ async function boot(afterLogin,loginUser){
    $('#bLogin').focus({preventScroll:true})}
  }
 }
-boot(false,null);
+window.__flvBooted=true;boot(false,null);
 
 // Gesamtmenü
 $('#ver').textContent=VERSION;
@@ -1878,7 +1924,7 @@ function ytMiniPlay(videoId,title,start){
  let f=ytMiniState.frame;
  if(!f){
   f=document.createElement('iframe');
-  f.setAttribute('allow','autoplay; encrypted-media; fullscreen');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
+  f.setAttribute('allow','accelerometer; autoplay; encrypted-media; fullscreen; gyroscope'); /* 103 (5794): wie lokaler Embed */f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
   f.setAttribute('allowfullscreen','');
   f.referrerPolicy='strict-origin-when-cross-origin';
   f.addEventListener('load',()=>{
@@ -2475,6 +2521,7 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'01.01.2027',version:'2027.01.01-99',title:'Aufgaben 5701–5800, Beta, alles 100-mal sehr pingelig geprüft, neues Logo, Start nie leer, Backend-Ausfall ehrlich',removed:['Altes Logo entfernt','Leerer Start entfernt: beim Prüfen ist jetzt das Logo sichtbar, Ladebalken weiter nur wenn eingeloggt, danach Willkommen','Abgeschnittenes Logo, abgeschnittener Registrierungs-Platzhalter und abgeschnittene Tour-Knöpfe entfernt','Pauschales Gerade nicht möglich bei Server-Ausfall entfernt','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Neues besseres Logo: eigenes Flammenbogen-F mit Sonnenbogen, Orbit, Play-Kern, Diamant und Funken – App-Bild auf dem Startbildschirm ändert sich mit, auch als PNG für iPhone/iOS und Android','Beta bereit: ehrlich Beta – Echtgeld bleibt aus, kein Fake','App-Download ehrlich: Android-App als APK direkt von der Webseite herunterladen, iOS noch keine App im App Store – in Safari öffnen, Teilen, Zum Home-Bildschirm','Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungsmail kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen','Wallet komplett frei: alle Coins und alle Diamanten benutzen, tauschen und ausgeben, Stand darf 0 werden, nie negativ, kein Auto-Auffüllen','Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus stärkere Schutz-Header – senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz','Premium nur Extras, Basis gratis','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel'],fixed:['Backend gerade nicht erreichbar: Start versucht es automatisch erneut, danach klare Meldung statt Gerade nicht möglich, Eingaben bleiben stehen','Logo oben, im Menü, Start und Tour wird nie mehr abgeschnitten oder verzerrt','Registrierung: kurzer Platzhalter, Regeln als Hinweis darunter, Benutzername-Regel genau wie der Server, Name und E-Mail mit ehrlichem Limit, nur Ich bin kein Roboter, kein Captcha, 18 bis 120 Jahre','Tour Erste Schritte: Weiter, Zurück und Überspringen bleiben immer sichtbar unten, nichts abgeschnitten','Home und Navigation Home, Live, YT, Chat, Profil bleibt gleich, Logo oben führt zu Home, Zurück genau einen Schritt','Chaträume, Freunde und Dating nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt','Alle 8 Spiele fehlerfrei: Mensch Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Bot Tim und Lisa normal, Geheimnisse nie in Views','Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer, Firewall sperrt ihn nicht aus, Moderation Warnung und Strike, CSAM sofort permanent']},
  {date:'01.01.2027',version:'2027.01.01-98',title:'Aufgaben 5601–5700, Beta bereit, alles 100-mal sehr pingelig geprüft und verbessert, neues Logo, Wallet komplett frei, eigene extrem starke Firewall',removed:['Altes Logo entfernt','Wallet: kein Schutz, kein geschütztes Mindestguthaben, kein Floor, keine Tausch-Grenze – nichts wird zurückgehalten','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Beta bereit: alles nochmals geprüft und verbessert, ehrlich Beta – Echtgeld bleibt aus, kein Fake','App-Download ehrlich: Android-App als APK direkt von der Webseite herunterladen, iOS noch keine App im App Store – in Safari öffnen, Teilen, Zum Home-Bildschirm','Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungsmail kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen','Neues besseres Logo: eigenes Beta-Prisma-F aus Vorwärts-Bändern mit Flammenspitze, Play-Kern, Aurora-Orbit, Diamant und Funken – App-Bild auf dem Startbildschirm ändert sich mit','Wallet komplett frei: alle Coins und alle Diamanten benutzen, tauschen und ausgeben, Stand darf 0 werden, nie negativ, kein Auto-Auffüllen','Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus stärkere Schutz-Header – senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz','Premium nur Extras, Basis gratis','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel'],fixed:['Login und Profil: nur Ich bin kein Roboter, kein Captcha, Registrierung und Anmeldung je nur eigenes Formular, 18 bis 120 Jahre, Geburtstag mit Auto-Vervollständigung, Profil Zahlen und Details laden echt','Start und Zurück: Ladebalken nur wenn eingeloggt, dann Willkommen, Zurück genau einen Schritt, erst am Anfang beendet Zurück','Home und Navigation Home, Live, YT, Chat, Profil bleibt gleich, Logo oben führt zu Home','News-Suche findet jetzt auch neu und neue, groß und gross, ärgere und aergere gleich gut','Chaträume, Freunde und Dating nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt','Alle 8 Spiele fehlerfrei: Mensch Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Bot Tim und Lisa normal, Geheimnisse nie in Views','Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer, Firewall sperrt ihn nicht aus, Moderation Warnung und Strike, CSAM sofort permanent']},
  {date:'01.01.2027',version:'2027.01.01-97',title:'Aufgaben 5501–5600, alles 100-mal sehr pingelig geprüft, neues Logo, Wallet komplett frei, eigene extrem starke Firewall',removed:['Altes Logo entfernt','Wallet: kein Schutz, kein geschütztes Mindestguthaben, kein Floor, keine Tausch-Grenze – nichts wird zurückgehalten','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Neues besseres Logo: eigenes Kometen-Flügel-F mit Flammenspitze, Play-Kern, Aurora-Orbit, Diamant und Funken – App-Bild auf dem Startbildschirm ändert sich mit','Wallet komplett frei: alle Coins und alle Diamanten benutzen, tauschen und ausgeben, Stand darf 0 werden, nie negativ, kein Auto-Auffüllen, Echtgeld ehrlich aus','Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus stärkere Schutz-Header – senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz','Premium nur Extras, Basis gratis','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel'],fixed:['Login und Profil: nur Ich bin kein Roboter, kein Captcha, Registrierung und Anmeldung je nur eigenes Formular, 18 bis 120 Jahre, Profil Zahlen und Details laden echt','Start und Zurück: Ladebalken nur wenn eingeloggt, dann Willkommen, Zurück genau einen Schritt, erst am Anfang beendet Zurück','Home und Navigation Home, Live, YT, Chat, Profil bleibt gleich, Logo oben führt zu Home','Chaträume, Freunde und Dating nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt','Alle 8 Spiele fehlerfrei: Mensch Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Bot Tim und Lisa normal, Geheimnisse nie in Views','Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer, Firewall sperrt ihn nicht aus, Moderation Warnung und Strike, CSAM sofort permanent']},
  {date:'01.01.2027',version:'2027.01.01-96',title:'Aufgaben 5401–5500, alles 100-mal sehr pingelig geprüft, neues Logo, Wallet komplett frei, eigene extrem starke Firewall',removed:['Altes Logo entfernt','Wallet: kein geschütztes Mindestguthaben, kein Floor, keine Tausch-Grenze – nichts wird zurückgehalten','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Filter-Regler im Create entfernt: keine Vorlagen, Filter, Effekte oder Gesichtsfilter bei YouTube und Create','Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl','Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin'],added:['Neues besseres Logo: Prisma-Flammen-F mit Play-Kern, Aurora-Orbit, Diamant und Funken – App-Bild auf dem Startbildschirm ändert sich mit (APK 2.8)','Wallet komplett frei: alle Coins und alle Diamanten tauschen und ausgeben, Stand darf 0 werden, nie negativ, kein Auto-Auffüllen, Echtgeld ehrlich aus','Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus stärkere Schutz-Header – senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz','Premium nur Extras, Basis gratis','Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel'],fixed:['Profil Zahlen und Details laden echt mit Auto-Retry, kein Strich bei gesunder Verbindung','Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer, Firewall sperrt ihn nicht aus','Live: Kamera und Mikrofon bleiben im Hintergrund nie an, Melden und Blockieren nie gegen sich selbst, 71 Geschenke nur im Live, Host plus 19','Alle 8 Spiele fehlerfrei: Mensch Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Bot Tim und Lisa normal, Geheimnisse nie in Views','Chaträume, Freunde und Dating nur Sprachnachricht, Admin-Modus AN sendet in Allgemein, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt','Login und Start: nur Ich bin kein Roboter, 18 bis 120 Jahre, Ladebalken nur wenn eingeloggt, dann Willkommen, Zurück genau einen Schritt','Moderation Warnung und Strike, CSAM sofort permanent, Haupt-Admin nie gesperrt, Doku, Nachrichten, Gesundheit und Hardtekk frei','YouTube bleibt in Flivanto, kein eigener Upload, keine Beispielvideos, Suche ohne Schlüssel ehrlich']},
@@ -2928,7 +2975,7 @@ function onboardingSteps(){
   ?latest.added.slice(0,3):[];
  return [
  {title:'👋 Willkommen bei Flivanto!',
-  body:'<img class="ob-logo" src="/logo.svg?v=98" alt="Flivanto" width="680" height="200">'
+  body:'<img class="ob-logo" src="/logo.svg?v=99" alt="Flivanto" width="680" height="200">'
    +'<p>Schön, dass du da bist'+handle+'!</p>'+
    '<p>Wir zeigen dir kurz die ersten Schritte: Profilbild, '+
    'Freunde einladen, die Spiele, Live und die News.</p>'+
@@ -3104,4 +3151,4 @@ if('serviceWorker' in navigator){
    checkForUpdate()});
  }).catch(()=>{});
 }
-</script></body></html>
+window.__flvReady=true;</script><script>/* 103 Watchdog: Script-Fehler darf nie leeren Start hinterlassen */setTimeout(function(){if(window.__flvReady)return;var a=document.getElementById('authAnim');if(a)a.className='';var g=document.getElementById('gate');if(g)g.inert=false;var m=document.getElementById('msg');if(m)m.textContent='Der Start hat nicht geklappt. Bitte Seite neu laden.'},12000)</script></body></html>

@@ -1,7 +1,7 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2027.01.01-98';
+const VERSION='2027.01.01-99';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=98','/icon.svg?v=98','/icon-maskable.svg?v=98'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=99','/icon.svg?v=99','/icon-maskable.svg?v=99','/icon-192.png?v=99','/icon-512.png?v=99','/icon-maskable-512.png?v=99','/icon-180.png?v=99'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -15,7 +15,7 @@ self.addEventListener('install',e=>{
            Logo/Manifest cachen – sonst steht offline ein
            kaputtes Logo, obwohl der Server gesund ist. */
         const ct=r.headers.get('content-type')||'';
-        if(r.ok&&!(/\.(svg|webmanifest)(\?|$)/.test(u)
+        if(r.ok&&!(/\.(svg|png|webmanifest)(\?|$)/.test(u)
           &&/text\/html/i.test(ct))){await c.put(u,r);
           if(u==='/'||u==='/index.html')shell=true}
       }).catch(()=>{})));
@@ -62,7 +62,7 @@ self.addEventListener('fetch',e=>{
     if(r.ok&&r.status===200&&u.origin===self.location.origin&&
        !/no-store|private/i.test(cc)&&
        /* 100 (5409): wie Install – kein HTML als Asset cachen. */
-       !(/\.(svg|css|js|webmanifest)$/.test(u.pathname)
+       !(/\.(svg|png|css|js|webmanifest)$/.test(u.pathname)
          &&/text\/html/i.test(ct))&&
        !e.request.headers.has('range')){
       const copy=r.clone();
