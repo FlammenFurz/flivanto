@@ -1,3 +1,28 @@
+// Snapshot 116 (KI4, Aufgaben 7031-7040), Version 2027.01.01-112:
+// Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
+// Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
+// werfbar, Werfen-Pflicht (wer kann und nicht wirft oder die
+// 10 s verstreichen laesst: Blitz, eigene Figur ins Haus),
+// 10-s-System-Auto per tick/runBots/verspaeteter Aktion,
+// Animation-Queue strikt nacheinander (nie zeitgleich),
+// dancing_tokens dauerhaft im State, Bots klar gekennzeichnet
+// (BOT_NAMES/is_bot/bot_label, Live ohne Bots). Repariert:
+// (1) Figur, die schon im Ziel tanzt und im Ziel weiterzieht,
+// fiel wieder auf dance_pending statt dauerhaft zu tanzen -
+// pending ist jetzt nur die echte Ankunft von der Laufstrecke.
+// (2) Verwaiste Queue-Eintraege (aktiv/zukuenftig ohne laufende
+// Animation, z. B. nach kaputter/ferner Zukunfts-Animation)
+// liessen den naechsten Zug zu, waehrend die Queue noch eine
+// Animation zeigte, oder reihten ihn 60+ s dahinter ein -
+// Normalize behaelt jetzt nur erledigte Historie + die echte
+// laufende/eingereihte Animation, alles andere faellt ehrlich
+// raus (seq wird nie wiederverwendet). (3) String-/Objekt-
+// Flags wie is_ai/left/game_over/draw="false" machten per
+// Truthiness einen Menschen zum Bot, einen Sitz gegangen und
+// ein laufendes Spiel beendet/Unentschieden - Flags werden
+// jetzt strikt gelesen (true/1/'1'/'true', sonst false).
+// Regeln sonst wie Snapshot 115.
+//
 // Snapshot 115 (KI4, Aufgaben 6931-6940), Version 2027.01.01-111:
 // Spiel-Engine komplett nachgeprueft (1800 Partien 2 Spieler:
 // alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot normal + 25x
@@ -865,11 +890,15 @@ export function gameError(status, code, error, extra = {}) {
 // hier zusaetzlich serverseitig statt einen Bot ziehen zu lassen.
 export function isLiveGameContext(st) {
   try {
-    return !!st && typeof st === 'object' && (st.live === true
-      || st.is_live === true
-      || ['live', 'stream'].includes(st.context)
-      || ['live', 'stream'].includes(st.mode)
-      || ['live', 'stream'].includes(st.room_type));
+    // Snapshot 116: Marker strikt wie strictFlag (DB 1/'true'
+    // zaehlt, 'false' nicht), Kontext-Werte case-insensitiv.
+    const flag = (v) => v === true || v === 1 || v === '1'
+      || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
+    const ctx = (v) => typeof v === 'string'
+      && ['live', 'stream'].includes(v.trim().toLowerCase());
+    return !!st && typeof st === 'object' && (flag(st.live)
+      || flag(st.is_live) || ctx(st.context) || ctx(st.mode)
+      || ctx(st.room_type));
   } catch { return false; }
 }
 export const LUDO_TURN_MS = 10000; // Snapshot 106: max. 10 s je Zug
@@ -1273,10 +1302,14 @@ const cleanSeatId = (v) => {
 };
 // Snapshot 104 (KI4): Test-Bot-Flag wie strictFlag in app.js
 // lesen (DB 1, Session true), Muell bleibt false.
-const testBotFlag = (v) => v === true
+// Snapshot 116 (KI4): Gleiches striktes Lesen fuer alle State-
+// Flags (is_ai/left/game_over/draw/blocked/after_draw/held):
+// 'false'/'0'/[]/{} sind false, nie Truthiness-Bot/-Ende.
+const strictFlag = (v) => v === true
   || (typeof v === 'number' && Number.isFinite(v) && v > 0)
   || (typeof v === 'string'
     && ['1', 'true', 'yes', 'ja', 'on'].includes(v.trim().toLowerCase()));
+const testBotFlag = strictFlag;
 export function gamePlayer(u, i) {
   // Snapshot 70 (KI4): kaputte Eingabe wirft nicht und erzeugt nie
   // den Sitz 'undefined'/'null' (Zuschauer-Sitz-Kollision); Bots
@@ -1285,18 +1318,19 @@ export function gamePlayer(u, i) {
   let src = {};
   try { src = u && typeof u === 'object' ? u : {}; } catch { src = {}; }
   try {
-    const userId = src.is_ai ? null
+    const isAi = strictFlag(src.is_ai); // Snapshot 116: s. strictFlag
+    const userId = isAi ? null
       : validUserId('user_id' in src ? src.user_id : src.id);
     const seat = cleanSeatId(src.seat)
       || (userId != null ? String(userId) : `seat-${idx}`);
     return { seat,
       // Snapshot 72 (KI4): Bot ist nie ein Mensch (user_id/username null).
       user_id: userId,
-      username: src.is_ai ? null : cleanPlayerName(src.username),
+      username: isAi ? null : cleanPlayerName(src.username),
       // Snapshot 114: Bot traegt nie einen Menschen-Namen -
       // nur BOT_NAMES sind erlaubt, sonst erster Bot-Name
       // (normalizeState vereindeutigt zu Lisa/Max/...).
-      display_name: src.is_ai
+      display_name: isAi
         ? (BOT_NAMES.includes(cleanPlayerName(src.display_name))
           ? cleanPlayerName(src.display_name)
           : BOT_NAMES.includes(cleanPlayerName(src.name))
@@ -1304,10 +1338,10 @@ export function gamePlayer(u, i) {
         : cleanPlayerName(src.display_name)
           || cleanPlayerName(src.name)
           || cleanPlayerName(src.username) || 'Spieler',
-      is_ai: !!src.is_ai,
-      is_bot: !!src.is_ai, // Snapshot 114: explizit gekennzeichnet
+      is_ai: isAi,
+      is_bot: isAi, // Snapshot 114: explizit gekennzeichnet
       // Snapshot 104: Test-Bot-Konto ehrlich markieren, KI nie.
-      is_test_bot: !src.is_ai && userId != null && testBotFlag(src.is_test_bot),
+      is_test_bot: !isAi && userId != null && testBotFlag(src.is_test_bot),
       color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
   } catch { // werfende Getter (Snapshot 83): ehrlicher Leer-Sitz
     return { seat: `seat-${idx}`, user_id: null, username: null,
@@ -1703,7 +1737,15 @@ function ludoCurrentQueueEntry(st) {
 // Reihenfolge bleibt). Laufende Animation steht immer als
 // letzter Eintrag in der Queue (fehlende Queue wird daraus
 // rekonstruiert). Lobby = keine Queue.
-function ludoNormalizeAnimationQueue(st, isLobby) {
+// Snapshot 116 (KI4): Verwaiste aktive/zukuenftige Eintraege
+// ohne laufende Animation (kaputte/ferne Zukunfts-Animation
+// wurde oben geraeumt, Queue blieb stehen) duerfen weder den
+// naechsten Zug neben einer noch gezeigten Animation zulassen
+// noch ihn weit dahinter einreihen - ohne laufende Animation
+// bleibt nur erledigte Historie, mit laufender nur Backlog bis
+// zu ihr (Eintraege danach sind verwaist, ludoSetAnimation
+// macht die neueste immer zur laufenden). seq bleibt monoton.
+function ludoNormalizeAnimationQueue(st, isLobby, now = Date.now()) {
   if (isLobby || !isLudo(st)) { st.animation_queue = []; return; }
   const seatOk = (seat) => seat != null
     && st.players.some((p) => p.seat === String(seat));
@@ -1735,24 +1777,17 @@ function ludoNormalizeAnimationQueue(st, isLobby) {
     } catch { /* werfende Getter: Eintrag ehrlich verwerfen */ }
   }
   const current = ludoCurrentQueueEntry(st);
-  if (current && ludoAnimationPending(st)) {
-    const idx = out.findIndex((e) => e.seq === current.seq);
-    if (idx >= 0) out[idx] = current;
-    else if (!out.length || (current.seq > out[out.length - 1].seq
-      && current.started_at >= out[out.length - 1].until)) {
-      out.push(current);
-    } else {
-      while (out.length && (out[out.length - 1].seq >= current.seq
-        || out[out.length - 1].until > current.started_at)) out.pop();
-      out.push(current);
-    }
-  }
-  st.animation_queue = out.slice(-LUDO_ANIMATION_QUEUE_MAX);
-  const lastSeq = st.animation_queue.length
-    ? st.animation_queue[st.animation_queue.length - 1].seq : 0;
+  const pendingCurrent = current && ludoAnimationPending(st, now)
+    ? current : null;
+  const kept = pendingCurrent
+    ? [...out.filter((e) => e.seq < pendingCurrent.seq
+        && e.until <= pendingCurrent.started_at), pendingCurrent]
+    : out.filter((e) => e.until <= now); // Snapshot 116: s. oben
+  st.animation_queue = kept.slice(-LUDO_ANIMATION_QUEUE_MAX);
+  const maxSeq = out.length ? out[out.length - 1].seq : 0;
   if (Number.isSafeInteger(st.animation_seq)
-    && st.animation_seq < lastSeq && !ludoAnimationPending(st)) {
-    st.animation_seq = lastSeq; // IDs nie wiederverwenden
+    && st.animation_seq < maxSeq) {
+    st.animation_seq = maxSeq; // IDs nie wiederverwenden
   }
 }
 function ludoAnimationQueueView(st, now = Date.now()) {
@@ -1830,7 +1865,12 @@ export function ludoGoalDanceState(st, now = Date.now()) {
         if (!Number.isInteger(pos) || pos < LUDO.goalStart
           || pos > LUDO.goalEnd || seenPos.has(pos)) return;
         seenPos.add(pos);
+        // Snapshot 116: pending nur bei echter Ankunft von der
+        // Laufstrecke - wer schon im Ziel tanzt und im Ziel
+        // weiterzieht, tanzt dauerhaft weiter (kein Neustart).
         const pending = animating && lm
+          && Number.isInteger(lm.from) && lm.from >= 0
+          && lm.from < LUDO.goalStart
           && String(lm.seat) === seat && lm.token === token
           && lm.to === pos && st.animation_seat === seat
           && ['move', 'capture', 'lightning']
@@ -1903,9 +1943,13 @@ function ludoSetAnimation(st, { kind, seat, nextSeat = null,
       && st.animation_seq >= 0 && st.animation_seq < 1000000000
       ? st.animation_seq : 0,
     last && Number.isSafeInteger(last.seq) ? last.seq : 0) + 1;
+  // Snapshot 116: Ferne Zukunfts-Queue/-Animation (Normalize
+  // raeumt sie) reiht einen echten Zug nie minutenlang dahinter.
+  const saneUntil = (until) => Number.isSafeInteger(until)
+    && until <= now + 2 * LUDO_ANIMATION_MS.max + 1000 ? until : 0;
   const prevUntil = Math.max(
-    ludoAnimationPending(st, now) ? st.animation_until : 0,
-    last && Number.isSafeInteger(last.until) ? last.until : 0);
+    ludoAnimationPending(st, now) ? saneUntil(st.animation_until) : 0,
+    last ? saneUntil(last.until) : 0);
   const startedAt = prevUntil > now ? prevUntil : now;
   st.animation_seq = seq;
   st.animation_id = `ludo-anim-${seq}-${kind}`;
@@ -2406,7 +2450,7 @@ function kniffelNormalize(st) {
   const dice = Array.isArray(st.dice) ? st.dice : [];
   st.dice = [0, 1, 2, 3, 4].map((i) => (Number.isInteger(dice[i]) && dice[i] >= 1 && dice[i] <= 6 ? dice[i] : null));
   const held = Array.isArray(st.held) ? st.held : [];
-  st.held = [0, 1, 2, 3, 4].map((i) => !!held[i] && st.dice[i] !== null);
+  st.held = [0, 1, 2, 3, 4].map((i) => strictFlag(held[i]) && st.dice[i] !== null); // 116
   st.roll_number = Number.isInteger(st.roll_number)
     ? Math.max(0, Math.min(KNIFFEL.rolls_per_turn, st.roll_number)) : 0;
   if (st.roll_number > 0 && st.dice.some((d) => d === null)) st.roll_number = 0; // kaputt: ehrlich neu
@@ -2536,7 +2580,7 @@ function mauSync(st) {
   ]));
   st.phase = st.game_over ? 'ended' : 'play';
   st.can_draw = !st.game_over && !st.after_draw && pile.length > 0;
-  st.can_pass = !st.game_over && !!st.after_draw;
+  st.can_pass = !st.game_over && strictFlag(st.after_draw); // 116
   delete st.hand; delete st.legal_cards; // nur View, je Betrachter
   if (Number.isInteger(st.move_count) && st.players.length) {
     st.round = Math.floor(st.move_count / st.players.length) + 1;
@@ -2634,7 +2678,7 @@ function mauNormalize(st) {
   // (Strafe ziehen setzt aus, 7 legen loescht after_draw) - sonst
   // passte man an der Strafe vorbei und vererbte sie weiter.
   if (st.pending_draw > 0) { st.after_draw = false; st.drawn_card = null; }
-  st.after_draw = !!st.after_draw && !st.game_over;
+  st.after_draw = strictFlag(st.after_draw) && !st.game_over; // 116
   const turnSeat = st.players[st.turn]?.seat;
   // Snapshot 66 (KI4): Ziehen bei leerem Stapel und nur der obersten
   // Ablagekarte gibt keine Karte (alle Karten in Haenden) - dann ist
@@ -2663,7 +2707,7 @@ function mauNormalize(st) {
       st.message = `🏆 ${playerName(winner)} gewinnt Mau-Mau!`;
     }
   }
-  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = strictFlag(st.draw) && st.game_over && !st.winner_seat; // 116
   mauSync(st);
 }
 // Zug an den naechsten aktiven Sitz (steps aktive Sitze weiter;
@@ -2940,7 +2984,7 @@ function dominoNormalize(st) {
       st.consecutive_passes = Math.min(st.consecutive_passes, activeCount - 1);
     }
   }
-  st.blocked = !!st.blocked && !!st.game_over;
+  st.blocked = strictFlag(st.blocked) && st.game_over; // 116
   const lm = st.last_move;
   const lmTile = dominoTileParts(lm?.tile);
   st.last_move = lm && seats.has(String(lm.seat))
@@ -2979,7 +3023,7 @@ function dominoNormalize(st) {
     do { st.turn = (st.turn + 1) % st.players.length; }
     while (st.players[st.turn].left && guard++ < st.players.length);
   }
-  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = strictFlag(st.draw) && st.game_over && !st.winner_seat; // 116
   if (!st.game_over) { delete st.hand_points; st.tied_seats = []; }
   else if (st.hand_points && typeof st.hand_points === 'object') {
     // Snapshot 79 (KI4): Restpunkte nur echte Zahlen je Sitz
@@ -3291,7 +3335,7 @@ function memoryNormalize(st) {
         ? `🤝 Unentschieden bei Memory mit je ${best} Paaren.`
         : 'Memory beendet – kein Sieger (alle gegangen)');
   }
-  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = strictFlag(st.draw) && st.game_over && !st.winner_seat; // 116
   if (!st.game_over) st.tied_seats = [];
   else if (!Array.isArray(st.tied_seats)) st.tied_seats = [];
   if (!st.game_over && st.players[st.turn]?.left
@@ -3778,7 +3822,7 @@ function quizNormalize(st) {
   if (st.game_over) {
     st.phase = 'ended';
     delete st.quiz_secret; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
-    st.draw = !!st.draw && !st.winner_seat;
+    st.draw = strictFlag(st.draw) && !st.winner_seat; // 116
     if (!Array.isArray(st.tied_seats)) st.tied_seats = [];
     quizSync(st);
     return;
@@ -4059,7 +4103,8 @@ function normalizeStateInner(st) {
     // Snapshot 93 (KI4): Namen/IDs wie gamePlayer bereinigen
     // (Steuer-/Bidi-Zeichen raus, user_id nur positiv-ganzzahlig,
     // Sitz-Objekte werden nicht mehr '[object Object]').
-    const userId = p.is_ai ? null : validUserId(p.user_id);
+    const isAi = strictFlag(p.is_ai); // Snapshot 116: 'false' ist kein Bot
+    const userId = isAi ? null : validUserId(p.user_id);
     const clean = {
       seat: cleanSeatId(p.seat)
         || (userId != null ? String(userId) : `seat-${i}`),
@@ -4067,20 +4112,20 @@ function normalizeStateInner(st) {
       // mit user_id/username am KI-Sitz wird hier ehrlich genullt
       // (gamePlayer tat das schon, normalizeState nicht).
       user_id: userId,
-      username: p.is_ai ? null : cleanPlayerName(p.username),
+      username: isAi ? null : cleanPlayerName(p.username),
       // Snapshot 114: Bot-Name nur aus BOT_NAMES (s. gamePlayer),
       // Vergabe unten nach Bot-Reihenfolge (Tim/Lisa/...).
-      display_name: p.is_ai
+      display_name: isAi
         ? (BOT_NAMES.includes(cleanPlayerName(p.display_name))
           ? cleanPlayerName(p.display_name)
           : BOT_NAMES.includes(cleanPlayerName(p.name))
             ? cleanPlayerName(p.name) : null)
         : cleanPlayerName(p.display_name) || cleanPlayerName(p.name),
-      is_ai: !!p.is_ai,
-      is_bot: !!p.is_ai, // Snapshot 114
-      is_test_bot: !p.is_ai && userId != null && testBotFlag(p.is_test_bot),
+      is_ai: isAi,
+      is_bot: isAi, // Snapshot 114
+      is_test_bot: !isAi && userId != null && testBotFlag(p.is_test_bot),
     };
-    if (p.left) clean.left = true;
+    if (strictFlag(p.left)) clean.left = true; // Snapshot 116
     const color = cleanPlayerName(p.color, 20);
     if (color) clean.color = color;
     const symbol = cleanPlayerName(p.symbol, 4);
@@ -4153,8 +4198,8 @@ function normalizeStateInner(st) {
     ? Math.min(st.move_count, 100000) : 0;
   st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0
     ? Math.min(st.attempts, 100000) : 0;
-  st.game_over = !!st.game_over;
-  if ('closed' in st) st.closed = !!st.closed;
+  st.game_over = strictFlag(st.game_over); // Snapshot 116
+  if ('closed' in st) st.closed = strictFlag(st.closed);
   st.title = typeof st.title === 'string' && st.title ? st.title.slice(0, 80) : (isActive(st) ? GAMES[st.type].title : 'Spiel');
   // Snapshot 68 (KI4): kaputtes tied_seats/message aus Altbestand
   // darf View/gamePlay nicht werfen lassen (Spread auf Objekt).
@@ -4588,7 +4633,7 @@ function normalizeStateInner(st) {
         st.message = '🤝 Unentschieden – das Brett ist voll.';
       }
     }
-    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = strictFlag(st.draw) && st.game_over && !st.winner_seat; // 116
     // Snapshot 84 (KI4): Linie aus dem Brett ableiten - kaputte
     // Alt-Zellen wurden erst im Final-Filter zu null und die echte
     // Linie tauchte erst beim zweiten Normalisieren auf; ohne
@@ -4634,7 +4679,7 @@ function normalizeStateInner(st) {
         st.message = '🤝 Unentschieden – das Brett ist voll.';
       }
     }
-    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = strictFlag(st.draw) && st.game_over && !st.winner_seat; // 116
     // Snapshot 84/91 (KI4): Linie aus dem Brett, gueltige
     // gespeicherte Linie bleibt stehen (s. Vier).
     st.winning_line = st.game_over && st.winner_seat
@@ -4672,7 +4717,7 @@ function normalizeStateInner(st) {
         ? `🏆 ${playerName(top[0])} gewinnt Kniffel mit ${best} Punkten!`
         : `🤝 Unentschieden bei Kniffel mit je ${best} Punkten.`;
     }
-    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = strictFlag(st.draw) && st.game_over && !st.winner_seat; // 116
     if (st.game_over) { st.phase = 'ended'; st.can_roll = false; st.can_score = false; }
     // Snapshot 77 (KI4): pending_awards ist nur der echte Kniffel-
     // End-Award (volle Bloecke der Aktiven, +30 Sieger / je +5 bei
@@ -4805,7 +4850,7 @@ function normalizeStateInner(st) {
   }
   // Snapshot 79 (KI4): draw/dice_seat nur echte Werte (Alt-Objekte
   // standen sonst in der View-Whitelist).
-  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = strictFlag(st.draw) && st.game_over && !st.winner_seat; // 116
   if (st.dice_seat != null
     && !st.players.some((p) => p.seat === String(st.dice_seat))) {
     st.dice_seat = null;

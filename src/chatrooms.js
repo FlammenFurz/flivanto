@@ -2304,9 +2304,18 @@ async function myMembership(env, roomId, userId) {
   // 96/5073: Alt-Rollen (pending/banned/invited ohne CHECK in
   // Alt-Tabellen) sind keine Mitgliedschaft - sonst Voice
   // senden/hoeren/Liste ohne echtes Mitglied-Gate.
-  return env.DB.prepare(`SELECT role,last_read_message_id,joined_at FROM chat_room_members
-    WHERE room_id=? AND user_id=? AND role IN ('creator','moderator','member')`)
-    .bind(roomId, userId).first();
+  // 116/7063: last_read_voice_id fuer ehrliches marked_read
+  // (Alt-DB ohne Spalte: Fallback, Ensure heilt sie sonst).
+  try {
+    return await env.DB.prepare(`SELECT role,last_read_message_id,last_read_voice_id,joined_at FROM chat_room_members
+      WHERE room_id=? AND user_id=? AND role IN ('creator','moderator','member')`)
+      .bind(roomId, userId).first();
+  } catch {
+    const r = await env.DB.prepare(`SELECT role,last_read_message_id,joined_at FROM chat_room_members
+      WHERE room_id=? AND user_id=? AND role IN ('creator','moderator','member')`)
+      .bind(roomId, userId).first();
+    return r ? { ...r, last_read_voice_id: 0 } : r;
+  }
 }
 async function isRoomBanned(env, roomId, userId) {
   const row = await env.DB.prepare('SELECT 1 AS x FROM chat_room_bans WHERE room_id=? AND user_id=?')
@@ -3799,7 +3808,7 @@ async function handleChatRoomsInner(request, env, path) {
                     OR (v.sender_id=u.id AND v.receiver_id=?))
                   AND v.deleted_at IS NULL AND ${validVoiceSql('v.')}
                 ORDER BY v.id DESC LIMIT 1)
-            WHERE u.id<>? AND ${eligibleSql('u')} AND lv.id IS NOT NULL
+            WHERE u.id<>? AND ${eligibleSql('u')} -- 116/7061 leerer Einzel-Chat wie Gruppe/Dating sichtbar
               AND EXISTS (SELECT 1 FROM follows f1
                            WHERE f1.follower_id=? AND f1.following_id=u.id)
               AND EXISTS (SELECT 1 FROM follows f2
@@ -3807,7 +3816,7 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-            ORDER BY lv.created_at DESC,lv.id DESC LIMIT ?`)
+            ORDER BY COALESCE(lv.created_at,'1970-01-01') DESC,COALESCE(lv.id,0) DESC LIMIT ?`) // 116 leer unten
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, me.id, limit + 1).all();
         if ((results || []).length > limit) hasMore = true;
@@ -3882,7 +3891,79 @@ async function handleChatRoomsInner(request, env, path) {
       chats.sort((a, b) =>
         String(b.last_at || '').localeCompare(String(a.last_at || ''))
         || ((b.last_voice?.id || 0) - (a.last_voice?.id || 0)));
-      return { chats: chats.slice(0, limit),
+      // 116/7062: unread_total echt ueber ALLE Chats, nicht nur
+      // die Seite (limit=1 meldete 3 statt 5). Drei Count-Queries
+      // mit denselben Sichtbarkeits-Regeln wie die Liste.
+      let unreadTotal116 = 0;
+      const countQ116 = async (sql, ...binds) => {
+        const r = await env.DB.prepare(sql).bind(...binds).first();
+        return Math.max(0, Math.floor(Number(r?.n) || 0)); };
+      if (!typeFilter || typeFilter === 'group')
+        unreadTotal116 += await countQ116(
+          `SELECT COUNT(*) AS n FROM chatroom_voice_messages v
+             JOIN chat_room_members m ON m.room_id=v.room_id AND m.user_id=?
+                  AND m.role IN ('creator','moderator','member')
+             JOIN chat_rooms r ON r.id=v.room_id
+             JOIN users cu ON cu.id=r.creator_id
+             JOIN users su ON su.id=v.sender_id
+            WHERE v.id>COALESCE(m.last_read_voice_id,0)
+              AND v.sender_id<>? AND v.deleted_at IS NULL
+              AND ${validVoiceSql('v.')}
+              AND (${eligibleSql('su')} OR v.sender_id=?)
+              AND (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)
+              AND (?=1 OR r.creator_id=? OR NOT EXISTS
+                    (SELECT 1 FROM chat_room_bans bn
+                      WHERE bn.room_id=r.id AND bn.user_id=?))
+              AND NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE bk.blocker_id=? AND bk.blocked_id=v.sender_id)
+              AND (?=1 OR NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id)
+                       OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))`,
+          me.id, me.id, me.id, me.id, mainOn, mainOn, me.id, me.id,
+          me.id, mainOn, me.id, me.id);
+      if (!typeFilter || typeFilter === 'direct')
+        unreadTotal116 += await countQ116(
+          `SELECT COUNT(*) AS n FROM friend_voice_messages v
+             JOIN users u ON u.id=v.sender_id
+            WHERE v.receiver_id=? AND v.read_at IS NULL
+              AND v.deleted_at IS NULL AND ${validVoiceSql('v.')}
+              AND u.id<>? AND ${eligibleSql('u')}
+              AND EXISTS (SELECT 1 FROM follows f1
+                           WHERE f1.follower_id=? AND f1.following_id=u.id)
+              AND EXISTS (SELECT 1 FROM follows f2
+                           WHERE f2.follower_id=u.id AND f2.following_id=?)
+              AND NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                       OR (bk.blocker_id=u.id AND bk.blocked_id=?))`,
+          me.id, me.id, me.id, me.id, me.id, me.id);
+      if ((!typeFilter || typeFilter === 'dating')
+          && !strictBot104(me.is_test_bot))
+        unreadTotal116 += await countQ116(
+          `SELECT COUNT(*) AS n FROM dating_voice_messages v
+             JOIN matches mt ON mt.id=v.match_id
+             JOIN users u ON u.id=v.sender_id
+             JOIN profiles op ON op.user_id=u.id
+             JOIN profiles mp ON mp.user_id=?
+             JOIN users mu ON mu.id=?
+            WHERE v.receiver_id=? AND v.read_at IS NULL
+              AND v.deleted_at IS NULL AND ${validVoiceSql('v.')}
+              AND mt.unmatched_at IS NULL
+              AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
+              AND ${eligibleSql('u')}
+              AND COALESCE(u.is_test_bot,0) NOT IN (1,'1')
+              AND lower(trim(CAST(COALESCE(u.is_test_bot,'') AS TEXT)))<>'true'
+              AND datetime(op.dating_profile_created_at)>='2000-01-01'
+              AND datetime(mp.dating_profile_created_at)>='2000-01-01'
+              AND ${optInSql('op.dating_visible')}
+              AND ${optInSql('mp.dating_visible')}
+              AND ${optInSql('op.show_city')} AND ${optInSql('mp.show_city')}
+              AND ${notSuspendedSql('op.dating_suspended')}
+              AND ${notSuspendedSql('mp.dating_suspended')}
+              AND NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                       OR (bk.blocker_id=u.id AND bk.blocked_id=?))`,
+          me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id);
+      return { chats: chats.slice(0, limit), unread_total: unreadTotal116,
         has_more: hasMore || chats.length > limit };
     }
     if (method === 'GET' && (seg.length === 1
@@ -3903,10 +3984,11 @@ async function handleChatRoomsInner(request, env, path) {
       try { out = await waList(limit,
         typeFilter && typeFilter !== 'all' ? typeFilter : null); }
       catch (e) { console.error('whatsapp list', e && e.message); return waUnavailable(); }
-      const unreadTotal = out.chats.reduce((s, c) => s + c.unread_count, 0);
-      const etag = '"' + (await sha256(JSON.stringify(out.chats.map(c =>
-        [c.type, c.id, c.last_voice?.id || 0, c.last_at, c.unread_count,
-         c.member_count, c.title])))).slice(0, 32) + '"';
+      const unreadTotal = out.unread_total; // 116 echt, nicht nur Seite
+      // 116/7062: ETag ueber die ganze Antwort - Beschreibung/
+      // Mitglieder/Avatar/Name aendern ihn (Polling nie stale).
+      const etag = '"' + (await sha256(JSON.stringify(
+        [out.chats, out.has_more, unreadTotal]))).slice(0, 32) + '"';
       const inm = (request.headers.get('if-none-match') || '')
         .split(',').map(x => x.trim());
       if (inm.includes(etag) || inm.includes('*'))
@@ -3961,12 +4043,26 @@ async function handleChatRoomsInner(request, env, path) {
             return fail(400, 'invalid_client_room_id', 'Ungültige client_room_id.');
           clientRoomId = body.client_room_id;
           const dup = await env.DB.prepare(
-            `SELECT id,name FROM chat_rooms
+            `SELECT id,name,description FROM chat_rooms
               WHERE creator_id=? AND client_room_id=?`)
             .bind(me.id, clientRoomId).first().catch(() => null);
-          if (dup && dup.name !== nameRaw)
+          if (dup && (dup.name !== nameRaw
+              || (dup.description || '') !== descRaw))
             return fail(409, 'client_room_conflict',
               'Diese Gruppe wurde mit anderem Namen schon erstellt. Bitte Liste aktualisieren.');
+          if (dup) { // 116/7063 andere Mitglieder nie still ok
+            const mem116 = await env.DB.prepare(
+              `SELECT user_id FROM chat_room_members
+                WHERE room_id=? AND role IN ('creator','moderator','member')`)
+              .bind(dup.id).all().catch(() => ({ results: [] }));
+            const have116 = new Set((mem116.results || [])
+              .map((x) => x.user_id));
+            if (have116.size !== memberIds.length + 1
+                || !have116.has(me.id)
+                || memberIds.some((id) => !have116.has(id)))
+              return fail(409, 'client_room_conflict',
+                'Diese Gruppe wurde mit anderen Mitgliedern schon erstellt. Es wurde nichts geändert. Bitte Liste aktualisieren.');
+          }
           if (dup) return json({ ok: true, duplicate: true, type: 'group',
             id: dup.id, room_id: dup.id, voice_only: true,
             voice_url: `/api/chat-rooms/${dup.id}/voice` });
@@ -4089,13 +4185,27 @@ async function handleChatRoomsInner(request, env, path) {
       const rl = await rateLimit(env, me.id, 'whatsapp_read', 180, 60);
       if (rl) return rl;
       try {
-        let upd;
+        let upd; let marked116 = null;
         if (type === 'group') {
           const mem = await myMembership(env, id, me.id);
           if (!mem && !isMainAdminModeOn(me))
             return fail(404, 'chat_not_found', 'Chat nicht gefunden.');
           if (!mem) return json({ ok: true, type, id, unread_count: 0,
             marked_read: 0, moderation_view: true });
+          // 116/7063: echte Zahl gelesener Voice zaehlen (vorher
+          // meta.changes=1 Zeile, auch beim 2. Read ohne Ungelesen).
+          const cnt116 = await env.DB.prepare(
+            `SELECT COUNT(*) AS n FROM chatroom_voice_messages v
+               JOIN users su ON su.id=v.sender_id
+              WHERE v.room_id=? AND v.id>COALESCE(?,0)
+                AND v.sender_id<>? AND v.deleted_at IS NULL
+                AND ${validVoiceSql('v.')}
+                AND (${eligibleSql('su')} OR v.sender_id=?)
+                AND NOT EXISTS (SELECT 1 FROM blocks bk
+                  WHERE bk.blocker_id=? AND bk.blocked_id=v.sender_id)`)
+            .bind(id, mem.last_read_voice_id || 0, me.id, me.id, me.id)
+            .first().catch(() => null);
+          marked116 = Math.max(0, Math.floor(Number(cnt116?.n) || 0));
           upd = await env.DB.prepare(
             `UPDATE chat_room_members
                 SET last_read_voice_id=COALESCE(
@@ -4120,7 +4230,9 @@ async function handleChatRoomsInner(request, env, path) {
                 AND deleted_at IS NULL`).bind(id, me.id).run();
         }
         return json({ ok: true, type, id, unread_count: 0,
-          marked_read: Math.max(0, Math.floor(Number(upd?.meta?.changes) || 0)),
+          marked_read: type === 'group' && typeof marked116 === 'number'
+            ? marked116
+            : Math.max(0, Math.floor(Number(upd?.meta?.changes) || 0)),
           voice_only: true });
       } catch (e) { console.error('whatsapp read', e && e.message); return waUnavailable(); }
     }

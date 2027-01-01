@@ -312,7 +312,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-111'; // 115/6968, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-112'; // 116/7068, Health+Status (Name historisch)
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -4445,21 +4445,58 @@ async function ensureDating112(env) {
 async function matchGate112(env, user, matchId) {
   // 112/6665: Bots nie Dating - auch ein Alt-Match mit Bot ist
   // fuer beide Seiten geschlossen (404, kein Oracle).
+  // 116/7064: Gate = chatrooms datingVoiceGate. Vorher fehlten
+  // hier Dating-Profil/sichtbar/suspendiert/Stadt-Opt-in/grob:
+  // /api/matches/:id/voice+call ging ohne Dating-Profil, obwohl
+  // WhatsApp-Liste + match-voice den Chat versteckten (Bypass).
   if (strictFlag(user.is_test_bot)) return null;
   await ensureDating112(env);
+  await ensureProfileReadTables(env);
   const row = await first(env,
     `SELECT m.id,m.user_a_id,m.user_b_id,m.unmatched_at,
        o.id AS other_id,o.username AS other_username,
        o.display_name AS other_display_name,o.is_test_bot AS other_is_bot,
        o.is_banned AS other_banned,o.deactivated_at AS other_deactivated,
-       o.email_verified_at AS other_verified,o.birthdate AS other_birthdate
+       o.email_verified_at AS other_verified,o.birthdate AS other_birthdate,
+       o.city AS other_city,me.city AS my_city,
+       op.dating_profile_created_at AS o_created,
+       mp.dating_profile_created_at AS m_created,
+       op.dating_visible AS o_vis,mp.dating_visible AS m_vis,
+       op.dating_suspended AS o_susp,mp.dating_suspended AS m_susp,
+       op.show_city AS o_city_ok,mp.show_city AS m_city_ok,
+       op.account_visibility AS o_acc,mp.account_visibility AS m_acc,
+       op.coarse_lat AS o_lat,op.coarse_lon AS o_lon,
+       mp.coarse_lat AS m_lat,mp.coarse_lon AS m_lon
      FROM matches m JOIN users o
        ON o.id=CASE WHEN m.user_a_id=?2 THEN m.user_b_id ELSE m.user_a_id END
-     WHERE m.id=?1 AND (m.user_a_id=?2 OR m.user_b_id=?2)`,
+     JOIN users me ON me.id=?2
+     LEFT JOIN profiles op ON op.user_id=o.id
+     LEFT JOIN profiles mp ON mp.user_id=?2
+     WHERE m.id=?1 AND (m.user_a_id=?2 OR m.user_b_id=?2)
+       AND m.user_a_id<>m.user_b_id`,
     matchId, user.id).catch(() => null);
+  const cityOk116 = (c) => typeof c === 'string'
+    && !['', '0', 'false', 'null', 'true', 'none', '-']
+      .includes(c.trim().toLowerCase())
+    && !/[0-9+°:]/.test(c) && !/straße|strasse/i.test(c)
+    && !!safeCity(c);
+  const coarseOk116 = (lat, lon) => [lat, lon].every((v) =>
+    typeof v === 'number' && Number.isFinite(v))
+    && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+    && Math.abs(lat * 20 - Math.round(lat * 20)) < 0.001
+    && Math.abs(lon * 20 - Math.round(lon * 20)) < 0.001;
   if (!row || presentTs(row.unmatched_at) || strictFlag(row.other_is_bot)
       || strictFlag(row.other_banned) || presentTs(row.other_deactivated)
-      || !presentTs(row.other_verified) || !adultOk(row.other_birthdate))
+      || !presentTs(row.other_verified) || !adultOk(row.other_birthdate)
+      || !presentTs(row.o_created) || !presentTs(row.m_created)
+      || !strictFlag(row.o_vis) || !strictFlag(row.m_vis)
+      || strictFlag(row.o_susp) || strictFlag(row.m_susp)
+      || !strictFlag(row.o_city_ok) || !strictFlag(row.m_city_ok)
+      || !['public', 'followers'].includes(row.o_acc || 'public')
+      || !['public', 'followers'].includes(row.m_acc || 'public')
+      || !cityOk116(row.other_city) || !cityOk116(row.my_city)
+      || !coarseOk116(row.o_lat, row.o_lon)
+      || !coarseOk116(row.m_lat, row.m_lon))
     return null;
   try { // Block schliesst Chat+Anruf beidseitig (Tabelle optional)
     const blocked = await first(env,
@@ -4513,7 +4550,12 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         const rows = await all(env,
           `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
            FROM dating_voice_messages WHERE match_id=?1 AND id>?2
-             AND deleted_at IS NULL ORDER BY id ASC LIMIT 51`, matchId, after);
+             AND deleted_at IS NULL
+             AND mime IN ('audio/webm','audio/ogg','audio/mp4')
+             AND duration_ms BETWEEN 500 AND 120000
+             AND byte_size BETWEEN 512 AND 1000000
+             AND length(data_base64)>0
+             ORDER BY id ASC LIMIT 51`, matchId, after); // 116/7064 keine Fake-Voice
         const page = rows.slice(0, 50);
         const etag = await pollEtag(['dating-voice', matchId, after,
           page.map((r) => [r.id, r.read_at || null])]);
@@ -4555,7 +4597,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         const cleanData = data.replace(/\s/g, '');
         const byteSize = Math.floor(cleanData.length * 3 / 4)
           - (cleanData.endsWith('==') ? 2 : cleanData.endsWith('=') ? 1 : 0);
-        if (byteSize <= 0 || byteSize > 1000000)
+        if (byteSize < 512 || byteSize > 1000000) // 116 wie chatrooms validVoice
           return fail(400, 'invalid_voice',
             'Sprachnachricht zu groß (max. 1 MB). Es wurde nichts gesendet.');
         if (clientMsgId) {
@@ -4607,7 +4649,10 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         return m === 'video' ? 'video'
           : (m === 'audio' || m === 'voice') ? 'audio' : 'invalid';
       };
-      const mediaBody = mediaNorm(body.media ?? body.call_type);
+      const mediaA116 = mediaNorm(body.media);
+      const mediaB116 = mediaNorm(body.call_type);
+      const mediaBody = (mediaA116 && mediaB116 && mediaA116 !== mediaB116)
+        ? 'invalid' : (mediaA116 || mediaB116); // 116 Konflikt ehrlich 400
       const mediaPayload = (body.payload && typeof body.payload === 'object'
         && !Array.isArray(body.payload))
         ? mediaNorm(body.payload.media ?? body.payload.call_type) : null;
@@ -4627,7 +4672,15 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           && Object.entries(v).some(([k, val]) =>
             /^(lat|lon|lng|latitude|longitude|coords?|coordinates|location|standort|gps)$/i.test(k)
             || hasCoord(val, depth + 1)));
-        if (hasCoord(payloadRaw, 0))
+        // 116/7064: Koordinaten auch als JSON-Text/String-Payload
+        // erkennen (vorher nur Objekt-Keys, String wurde gespeichert).
+        let coord116 = hasCoord(payloadRaw, 0);
+        if (!coord116 && isStr(payloadRaw)) {
+          try { coord116 = hasCoord(JSON.parse(payloadRaw), 0); } catch { /* kein JSON */ }
+          if (!coord116 && /"(lat|lon|lng|latitude|longitude|coords?|coordinates|location|standort|gps)"\s*:/i.test(payloadRaw))
+            coord116 = true;
+        }
+        if (coord116)
           return fail(410, 'dating_location_only',
             'Standort gibt es nur grob im Dating (Swipe). Das Signal wurde nicht gesendet.',
             { reason: 'dating_location_only', retryable: false });
@@ -4671,7 +4724,8 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         `SELECT id,match_id,sender_id,kind,call_id,payload,media,created_at
          FROM dating_call_signals WHERE match_id=?1 AND id>?2
            AND (sender_id=?3 OR receiver_id=?3)
-         ORDER BY id ASC LIMIT 101`, matchId, after, user.id);
+           AND datetime(replace(created_at,'T',' '))>=datetime('now','-10 minutes')
+         ORDER BY id ASC LIMIT 101`, matchId, after, user.id); // 116 kein Geist-Klingeln alter Signale
       const page = rows.slice(0, 100);
       const etag = await pollEtag(['dating-call', matchId, after,
         page.map((r) => r.id)]);
@@ -5210,7 +5264,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 115, db: false, counts: null, test_bots_ready: false,
+    snapshot: 116, db: false, counts: null, test_bots_ready: false,
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',

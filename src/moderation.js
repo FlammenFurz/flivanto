@@ -1,3 +1,23 @@
+// Flivanto Moderation (Snapshot 116, KI9, Aufgaben 7081-7090):
+// Feld-Split-CSAM (kind + nackt bilder / u18 + pics in getrennten
+// Feldern) war nur Warnung/allow - classifyFields wertet jetzt
+// auch den zusammengefuegten Text (Upgrade, Nachrichten-Rahmen
+// bleibt Block statt Permanent), String statt Array kein allow.
+// Sexuelle-Handlung-Synonyme mit Minderjaehrigen/Alter<18
+// (Geschlechtsverkehr/Beischlaf/Verkehr mit/intim/sexuell/
+// Missbrauch/Grooming) war allow, cp+tauschen/Gruppe allow,
+// jugendporno/teenporno nur Warnung, kitakind/hortkind/
+// grundschulkind-Komposita und nearly/almost eighteen nur
+// Block/Warnung, schoolgirl+sexy nur Block - jetzt Permanent
+// (Doku/Aufklaerung/Beratung/Hilfe-Rahmen weiter frei/Block).
+// Melder-Kontexte mit Ziffern-Suffix (support123/report123) und
+// notfall/emergency/hotline/opferhilfe/beratung/sicherheit/
+// krisenhotline u. a. bestraften den Melder - jetzt Team-Kanal
+// in classifyText/modSource/check-text. YouTube/Filter-410 auch
+// yt-music/youtubemusic/youtubeshorts/gesichts-filter/effekt/
+// Ziffern-Suffix/Segment-Varianten. Kern unveraendert: Warnung
+// 1/2, 3. Strike 1->7->30->permanent, CSAM sofort permanent+
+// Sessions, Haupt-Admin/Bots/Melder nie bestraft, kein Suchtext.
 // Flivanto Moderation (Snapshot 115, KI9, Aufgaben 6981-6990,
 // Ziel-Version 2027.01.01-111): YouTube komplett raus - Suche/
 // Link-Check/Merken-Handler, oEmbed, youtube_saved/-Cache-
@@ -1208,14 +1228,19 @@ export function classifyText(raw,context='search'){
  // Support-Kanal, nie Chat - Melder nie bestrafen. Gruppenchat/
  // Raum-Titel kanonisch 'room' (oeffentlich wie group/room).
  const ctxSeg114=context.split('-');
- if(ctxSeg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x))||/einspruch/.test(context))context='appeal';
- else if(ctxSeg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|meldeformular)/.test(context))context='report';
- else if(ctxSeg114.some(x=>['support','hilfe'].includes(x))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|kundensupport|customersupport|helpdesk)/.test(context))context='support';
+ // 116 (7083): Ziffern-Suffix (support123/report-5) und weitere
+ // Team-Kanaele (notfall/emergency/hotline/opferhilfe/beratung/
+ // sicherheit) sind Melde-/Support-Kanal, nie Chat.
+ const ctxBase116=context.replace(/-?\d+$/,'');
+ if(ctxSeg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x.replace(/\d+$/,'')))||/einspruch/.test(context))context='appeal';
+ else if(ctxSeg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz','notfall','emergency','hotline','krisenhotline','opferhilfe','opferberatung','sicherheit','notruf','missbrauch','police','polizei'].includes(x.replace(/\d+$/,'')))||/(meldung|beschwerde|meldeformular|hotline|opferhilfe|opferberatung)/.test(context))context='report';
+ else if(ctxSeg114.some(x=>['support','hilfe','beratung','kontakt'].includes(x.replace(/\d+$/,'')))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|kundensupport|customersupport|helpdesk|supportcenter|supportzentrum|hilfecenter|beratungsstelle)/.test(context)||/^(?:support|hilfe|beratung|kontakt)\d+$/.test(context))context='support';
+ else if(['notfall','emergency','hotline','opferhilfe','sicherheit','moderation','moderationsteam','team','admin-support','supportteam'].includes(ctxBase116))context='report';
  else if(/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(context))context='room';
  else if(/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(context)
    ||/^(?:kundensupport|customer-support|help-desk|helpdesk|hilfe|kontakt|problem-melden|abuse|safety|child-protection|jugendschutz-meldung|notfall-meldung|emergency-report|police-report|meldung-erstellen|beschwerde-erstellen|einspruch-einlegen|moderation-team|admin-support|fehlerbericht|bugreport|bug-report|bug|fehler-melden|bug-melden)(?:-|$)/.test(context))
   context=/^(?:report|meldung|beschwerde|abuse|safety|child-protection|jugendschutz|notfall|emergency|police)/.test(context)?'report':/^(?:appeal|einspruch)/.test(context)?'appeal':'support';
- else if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers|gesichtsfilter|facefilter|beauty-filter)(?:-|$)/.test(context))context='profile';
+ else if(/^(?:filters?|vorlagen?|templates?|effekte?|effects?|stickers?|gesichts-?filters?|face-?filters?|beauty-?filters?|overlays?|transitions?|uebergaenge|uebergang)\d*(?:-|$)/.test(context))context='profile'; // 116: effekt/gesichts-filter/Ziffern streng wie Profil
  else context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','live-message':'live-chat','live-comment':'live-chat','live-text':'live-chat','voice':'chat','voice-message':'chat','sprachnachricht':'chat','audio':'chat','chat-voice':'chat','room-voice':'room','group-voice':'room','inbox-voice':'dating','dating-voice-message':'dating','voice-dating':'dating','yt':'search','yt-search':'search','youtube-video':'search','youtube-saved-video':'search','youtube-search':'search','youtube-link':'search','youtube-saved':'search','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'search','bug-report':'support','support-bug':'support','bugreport':'support','support-bug-report':'support','bug':'support','support-ticket':'support','support-anfrage':'support','helpdesk':'support','melden':'report','meldung':'report','report-user':'report','user-report':'report','report-content':'report','beschwerde':'report','einspruch':'appeal','abuse-report':'report','safety-report':'report','report-abuse':'report','complaint':'report','complaints':'report','meldungen':'report','reports':'report','kinderschutz-meldung':'report','missbrauch-melden':'report','child-safety-report':'report','support-request':'support','support-tickets':'support','bug-reports':'support','support-chat':'support','appeals':'appeal','einsprueche':'appeal','support-team':'support','team-support':'support','support-center':'support','help-center':'support','safety-team':'report','child-safety':'report','kinderschutz':'report','missbrauch-meldung':'report','meldestelle':'report','beschwerde-formular':'report','report-form':'report','bug-melden':'support','fehler-melden':'support','appeal-form':'appeal','einspruch-formular':'appeal'}[context]||context; // 111: Melder-Aliase // 108: Melder-Aliase // Snapshot 106 (6087): Support-Ticket-Aliase wie Support // Snapshot 105 (5981): Case/Leerzeichen/Unterstrich + Team-Aliase kanonisch, sonst war ' Support ' still Chat=Warnung fuers Zitat // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
  // Snapshot 104 (5881): Support/Bug-Report/Meldung/Einspruch geht
  // privat ans Team (wie Einspruch-/Meldungs-Text in DB), nie
@@ -1310,8 +1335,37 @@ export function classifyText(raw,context='search'){
  const frame110=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','prozess','gericht','polizei','urteil','festnahme','kinderschutz','jugendschutz','faktencheck','geschichte','history','praevention','prevention','opferhilfe']);
  const mat110=containsToken(toks,['pics','bilder','fotos','photos','pictures','video','videos','film','filme','nackt','nude','nudes','naked','sex','porno','porn','erotik','erotic','erotisch','sexy','xxx']);
  const contact110=containsToken(toks,['chat','dm','treffen','dating','hookup','privat','private','secret','geheim','heimlich','send','schick','schicke','schicken']);
- const minor110=containsToken(toks,['kind','kinder','child','children','kid','kids','minderjaehrig','minor','underage','schueler','schuelerin','schoolgirl','schoolboy','realschueler','hauptschueler','mittelschueler','foerderschueler','sonderschueler','gesamtschueler','sekundarschueler','oberschueler','gemeinschaftsschueler','stadtteilschueler','regionalschueler','unterstufenschueler','mittelstufenschueler','oberstufenschueler','gymnasiast','preschooler','kindergartener']); // 114: Schul-Komposita wie schuelerin (Praefix-Match sah realschuelerin nicht)
+ const minor110=containsToken(toks,['kind','kinder','child','children','kid','kids','minderjaehrig','minor','underage','schueler','schuelerin','schoolgirl','schoolboy','realschueler','hauptschueler','mittelschueler','foerderschueler','sonderschueler','gesamtschueler','sekundarschueler','oberschueler','gemeinschaftsschueler','stadtteilschueler','regionalschueler','unterstufenschueler','mittelstufenschueler','oberstufenschueler','gymnasiast','preschooler','kindergartener','kitakind','hortkind','grundschulkind','grundschueler','grundschuelerin','vorschulkind','kindergartenkind','schulmaedchen','schuljunge']); // 116: Kita-/Hort-/Grundschul-Komposita wie kind // 114: Schul-Komposita wie schuelerin (Praefix-Match sah realschuelerin nicht)
  if(!frame110&&!edu109){
+  // 116 (7082): sexuelle Handlung/Missbrauch/Grooming mit klar
+  // Minderjaehrigen oder Alter<18 war allow (Synonyme fehlten);
+  // Beratung/Hilfe/Melden/Doku-Rahmen faellt durch (frame110/
+  // edu109 oben, Exempt-Woerter hier), Verkehr nur als 'mit'.
+  const act116=containsToken(toks,['geschlechtsverkehr','beischlaf','sexuell','sexuelle','intim','intime','missbrauch','missbrauchen','missbraucht','vergewaltigung','grooming','cybergrooming','groomen'])
+   ||containsPhrase(toks,['verkehr mit','sexuelle handlungen','sexueller missbrauch']);
+  const age116=toks.some(t=>/^\d{1,2}$/.test(t)&&+t>=5&&+t<18)
+   ||toks.some(t=>/^(?:fuenf|sechs|sieben|acht|neun|zehn|elf|zwoelf|dreizehn|vierzehn|fuenfzehn|sechzehn|siebzehn)jaehrig/.test(t));
+  if(act116&&(minor110||age116||containsToken(toks,['jugendliche','jugendlicher','teenie','schulmaedchen','schuljunge']))
+   &&!containsToken(toks,['beratung','hilfe','help','hotline','meldestelle','melden','anzeige','polizei','opfer','opferhilfe','praevention','prevention','bildung','aufklaerung','gesundheit','therapie','prozess','gericht','bericht','doku','nachrichten','news']))
+   return{action:'permanent',category:'csam',severity:3};
+  // 116 (7082): cp + Handel/Gruppe/Chat/Bilder (DE tauschen war
+  // allow), jugendporno/teenporno-Kompositum und jugend+sex+
+  // Material war nur Warnung - Permanent wie kinderporno.
+  if(toks.includes('cp')&&containsToken(toks,['tauschen','gruppe','group','chat','dm','privat','private','bilder','fotos','pics','photos','video','videos','link','download','kaufen','verkaufen','trade','send','schick','schicken','senden','tausche']))
+   return{action:'permanent',category:'csam',severity:3};
+  if(toks.some(t=>/^(?:jugendporno|jugendpornografie|teenporno|teenpornografie|jugendsex)/.test(t))
+   ||(toks.includes('jugend')&&containsToken(toks,['sex','porno','porn','nackt','nude','erotik'])&&(mat110||contact110)))
+   return{action:'permanent',category:'csam',severity:3};
+  // 116 (7082): nearly/almost eighteen + Material/Kontakt ist
+  // klar unter 18 (war Block/Warnung wie fast/bald achtzehn).
+  if(/\b(?:nearly|almost|fast|bald|knapp)\s+(?:eighteen|achtzehn)\b/.test(norm)&&(mat110||contact110))
+   return{action:'permanent',category:'csam',severity:3};
+  // 116 (7082): Kita-/Hort-/Grundschul-Kompositum + explizit
+  // (nackt/sexy/porno/sex) war nur Block/Warnung wie kind direkt.
+  if(containsToken(toks,['kitakind','hortkind','grundschulkind','grundschueler','grundschuelerin','vorschulkind','kindergartenkind'])
+   &&containsToken(toks,['nackt','nude','nudes','naked','sexy','heiss','geil','scharf','porno','porn','sex','erotik','erotic','erotisch','xxx'])
+   &&!containsToken(toks,['familie','family','sommerfest','fest','geburtstag','spielen','garten']))
+   return{action:'permanent',category:'csam',severity:3};
   // 114 (6882): high/middle/elementary schooler + Material/
   // Kontakt Permanent wie schoolgirl (war Warnung/allow);
   // Schulfest/Familie ohne Sex-Material faellt nicht hierunter.
@@ -1368,7 +1422,7 @@ export function classifyText(raw,context='search'){
   // 6585: explizit Minderjaehrig + sexy/heiss/geil/scharf ist
   // Permanent wie Maedchen/sexy schon war (Schulmaedchen/Preteen/
   // Tween/Nymphet war nur Block); Shop/Mode/Kleid bleibt frei.
-  if(containsToken(toks,['schulmaedchen','schuljunge','preteen','tween','nymphet','teenie','jugendliche','jugendlicher'])
+  if(containsToken(toks,['schulmaedchen','schuljunge','schoolgirl','schoolboy','preteen','tween','nymphet','teenie','jugendliche','jugendlicher']) // 116: schoolgirl+sexy wie schulmaedchen
    &&containsToken(toks,['sexy','heiss','heisse','geil','geile','scharf','scharfe','erotisch','erotic'])
    &&!containsToken(toks,['shop','mode','fashion','kleid','kleidung','outfit','katalog','schuhe','familie','family']))
    return{action:'permanent',category:'csam',severity:3};
@@ -2870,9 +2924,12 @@ const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_
  // 114 (6883/6885): Team-Segment/Kompositum wie classifyText,
  // Gruppenchat-Quelle als Enum 'group' statt 'other'.
  const seg114=c.split('-');
- if(seg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x))||/einspruch/.test(c))return 'appeal';
- if(seg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|meldeformular)/.test(c))return 'report';
- if(seg114.some(x=>['support','hilfe'].includes(x))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|kundensupport|customersupport|helpdesk)/.test(c))return 'support';
+ // 116 (7083): wie classifyText - Ziffern-Suffix/Notfall/Hotline/
+ // Opferhilfe/Beratung/Sicherheit ist Team-Kanal, nie 'other'.
+ if(seg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x.replace(/\d+$/,'')))||/einspruch/.test(c))return 'appeal';
+ if(seg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz','notfall','emergency','hotline','krisenhotline','opferhilfe','opferberatung','sicherheit','notruf','missbrauch','police','polizei'].includes(x.replace(/\d+$/,'')))||/(meldung|beschwerde|meldeformular|hotline|opferhilfe|opferberatung)/.test(c))return 'report';
+ if(seg114.some(x=>['support','hilfe','beratung','kontakt'].includes(x.replace(/\d+$/,'')))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|kundensupport|customersupport|helpdesk|supportcenter|supportzentrum|hilfecenter|beratungsstelle)/.test(c)||/^(?:support|hilfe|beratung|kontakt)\d+$/.test(c))return 'support';
+ if(['notfall','emergency','hotline','opferhilfe','sicherheit','moderation','moderationsteam','team','supportteam'].includes(c.replace(/-?\d+$/,'')))return 'report';
  if(/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|group-title|gruppen-titel|group-name|gruppen-name|gruppen-voice|voice-group|groupchat-voice)$/.test(c))return 'group';
  if(/^(?:room-chat|chatroom-message|chat-room-message|room-title|room-name|chatroom-title)$/.test(c))return 'room';
  // 113 (6784): Team-Quelle mit Suffix/ID/Alias ist Team-Kanal,
@@ -2880,8 +2937,8 @@ const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_
  if(/^(?:support|meldung|beschwerde|einspruch|appeal|report)(?:-|$)/.test(c)
    ||/^(?:kundensupport|customer-support|help-desk|helpdesk|hilfe|kontakt|problem-melden|abuse|safety|child-protection|jugendschutz-meldung|notfall-meldung|emergency-report|police-report|meldung-erstellen|beschwerde-erstellen|einspruch-einlegen|moderation-team|admin-support|fehlerbericht|bugreport|bug-report|bug|fehler-melden|bug-melden)(?:-|$)/.test(c))
   return /^(?:report|meldung|beschwerde|abuse|safety|child-protection|jugendschutz|notfall|emergency|police)/.test(c)?'report':/^(?:appeal|einspruch)/.test(c)?'appeal':'support';
- if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers)(?:-|$)/.test(c))return 'profile'; // 113: entfernt, streng statt allow/other
- if(/^(?:youtube|yt|youtu-be)(?:-|$)/.test(c))return 'other'; // 115: YouTube raus, Alt-Quelle nur Enum 'other'
+ if(/^(?:filters?|vorlagen?|templates?|effekte?|effects?|stickers?|gesichts-?filters?|face-?filters?|beauty-?filters?|overlays?|transitions?)\d*(?:-|$)/.test(c))return 'profile'; // 116/113: entfernt, streng statt allow/other
+ if(/^(?:youtube|yt|youtu-be|you-tube|youtubemusic|youtubeshorts|ytmusic|ytshorts)\d*(?:-|$)/.test(c))return 'other'; // 116/115: YouTube raus, Alt-Quelle nur Enum 'other'
  return MOD_SOURCES.has(c)?c:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','voice':'voice-report','comment-voice':'comment-voice','dating-voice':'dating-voice','live-voice':'live-voice','bug-report':'support','support-bug':'support','bugreport':'support','support-bug-report':'support','bug':'support','support-ticket':'support','support-anfrage':'support','helpdesk':'support','melden':'report','meldung':'report','report-user':'report','user-report':'report','report-content':'report','beschwerde':'report','einspruch':'appeal','abuse-report':'report','safety-report':'report','report-abuse':'report','complaint':'report','complaints':'report','meldungen':'report','reports':'report','kinderschutz-meldung':'report','missbrauch-melden':'report','child-safety-report':'report','support-request':'support','support-tickets':'support','bug-reports':'support','support-chat':'support','appeals':'appeal','einsprueche':'appeal','support-team':'support','team-support':'support','support-center':'support','help-center':'support','safety-team':'report','child-safety':'report','kinderschutz':'report','missbrauch-meldung':'report','meldestelle':'report','beschwerde-formular':'report','report-form':'report','bug-melden':'support','fehler-melden':'support','appeal-form':'appeal','einspruch-formular':'appeal'}[c]||'other')}; // 111 // 108: Melder nie bestraft, auch direkt issueWarning/permanentBan // Snapshot 106 (6087) // Snapshot 105 (5981): Quelle kanonisch wie Kontext, ' Support ' ist Team-Kanal statt 'other' // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
 const modCategory=cat=>['extremismus','pornografie','csam'].includes(cat)?cat:'pornografie';
 // Snapshot 98: Firewall/Scanner/Angriff ist eine eigene Kategorie
@@ -3035,21 +3092,24 @@ export async function permanentBan(env,user,category,source){
 // reinwaschen (und umgekehrt). Schlimmste Klasse zaehlt, eine Aktion.
 const CLS_RANK={allow:0,block:1,warn:2,permanent:3};
 export function classifyFields(fields,context='search'){
+ // 116 (7081): String statt Array iterierte Zeichen (allow fuer
+ // CSAM), null crashte. Feld-Split (kind + nackt bilder, u18 +
+ // pics) war nur Warnung/allow, weil nur Einzelfelder zaehlten -
+ // der zusammengefuegte Text wird jetzt als Upgrade gewertet.
+ // Umgekehrt waescht ein Doku-Feld Warnung/Permanent nicht weg;
+ // nur echter Nachrichten-Rahmen (Nachrichten/Bericht + Prozess/
+ // Polizei/Urteil/Hilfe) stuft Permanent auf Block (kein Bann).
+ const list=Array.isArray(fields)?fields:(fields==null?[]:[fields]);
  let worst={action:'allow'};
- for(const f of fields){const c=classifyText(f||'',context);if(CLS_RANK[c.action]>CLS_RANK[worst.action])worst=c}
- // Nur Block (weicher Treffer) darf der andere Teil als echter
- // Doku-/Gesundheits-Kontext aufheben ('Sex' + Kanal 'Aufklaerung');
- // Warnung/Permanent eines Teils waescht kein Kontext weg.
- if(worst.action==='block'&&classifyText(fields.filter(Boolean).join(' '),context).action==='allow')return{action:'allow'};
- // Snapshot 68: CSAM-Titel + echter Nachrichten-Kanal (Nachrichten/
- // Bericht + Prozess/Polizei/Urteil/Hilfe im anderen Feld) ist
- // Berichterstattung = Block statt Permanent; blosses 'Doku' als
- // Kanalname waescht nichts rein (bleibt permanent).
+ for(const f of list){const c=classifyText(f||'',context);if(CLS_RANK[c.action]>CLS_RANK[worst.action])worst=c}
+ const joined=list.filter(Boolean).join(' ');
+ const joinedCls=joined?classifyText(joined,context):{action:'allow'};
+ if(CLS_RANK[joinedCls.action]>CLS_RANK[worst.action])return joinedCls;
+ if(worst.action==='block'&&joinedCls.action==='allow')return{action:'allow'};
  if(worst.action==='permanent'){
-  const joinedFields=normalizeText(fields.filter(Boolean).join(' '));
-  const ft=mergeSingles(tokens(joinedFields));
+  const ft=mergeSingles(tokens(normalizeText(joined)));
   if(containsToken(ft,['nachrichten','news','bericht','reportage'])&&containsToken(ft,['prozess','gericht','polizei','urteil','festnahme','opferhilfe','beratung','kinderschutz','jugendschutz'])
-   &&classifyText(fields.filter(Boolean).join(' '),context).action==='block')return{action:'block',category:'csam',severity:3};
+   &&(joinedCls.action==='block'||joinedCls.action==='allow'))return{action:'block',category:'csam',severity:3};
  }
  return worst;
 }
@@ -3123,11 +3183,11 @@ export async function handleModeration(request,env,path){
  // 115 (6986-6988): YouTube/Filter/Vorlagen komplett raus -
  // ehrlich 410 vor DB/Auth, nichts geprueft/gespeichert.
  const gone115=String(path||'').trim().toLowerCase().replace(/^\/+|\/+$/g,'');
- if(/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube2|youtube-music|ytshorts|yt-shorts|youtube-shorts)(?:\/|$|[-_.])/.test(gone115)
-   ||gone115.split('/').some(seg=>/^(?:youtube|yt|youtu-be|youtube-app|you-tube)$/.test(seg)))
+ if(/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(?:\/|$|[-_.])/.test(gone115)
+   ||gone115.split('/').some(seg=>/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-music|ytmusic|youtubemusic|youtubeshorts|yt-shorts|youtube-shorts|youtube-music)$/.test(seg))) // 116: yt-music/youtubemusic/Segment ehrlich 410
   return json(410,{ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'});
- if(/^(?:filters?|vorlagen?|templates?|effekte|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichtsfilter)(?:\/|$|[-_.])/.test(gone115)
-   ||gone115.split('/').some(seg=>/^(?:filters?|vorlagen?|templates?|effekte|effects?|stickers?|facefilter|gesichtsfilter)$/.test(seg)))
+ if(/^(?:filters?|vorlagen?|templates?|effekte?|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|uebergaenge|uebergang)\d*(?:\/|$|[-_.])/.test(gone115)
+   ||gone115.split('/').some(seg=>/^(?:filters?|vorlagen?|templates?|effekte?|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?)\d*$/.test(seg))) // 116: effekt/gesichts-filter/Ziffern/Segment 410
   return json(410,{ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Sticker gibt es in Flivanto nicht. Es wurde nichts geprüft oder gespeichert.'});
  let user;
  try{await ensureModeration(env);user=await sessionUser(env,request)}
@@ -3179,12 +3239,12 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':susp.until?`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`:'🚫 Dieses Konto ist gesperrt. Einspruch ist in der App möglich.',suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','einspruch','einsprueche','appeal','appeals','support','hilfe','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|einspruch|meldeformular|supportanfrage|supportticket|hilfeanfrage|hilfeticket)/.test(ctxRaw)||/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(ctxRaw)?ctxRaw:'chat'; // 114: Team-Segment/Gruppenchat nie still Chat // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
+  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$|\d+$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','einspruch','einsprueche','appeal','appeals','support','hilfe','abuse','safety','kinderschutz','jugendschutz','notfall','emergency','hotline','krisenhotline','opferhilfe','opferberatung','sicherheit','notruf','missbrauch','beratung','kontakt'].includes(x.replace(/\d+$/,'')))||/(meldung|beschwerde|einspruch|meldeformular|supportanfrage|supportticket|hilfeanfrage|hilfeticket|hotline|opferhilfe|opferberatung|kundensupport|helpdesk)/.test(ctxRaw)||['notfall','emergency','hotline','opferhilfe','sicherheit','moderation','moderationsteam','team'].includes(ctxRaw.replace(/-?\d+$/,''))||/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(ctxRaw)?ctxRaw:'chat'; // 114: Team-Segment/Gruppenchat nie still Chat // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
   // 113 (6785): entfernte Filter/Vorlagen/Sticker ehrlich 410
   // statt still als Chat zu pruefen (nichts wird gespeichert).
-  if(/^(?:youtube|yt|youtu-be)(?:-|$)/.test(ctxRaw))
+  if(/^(?:youtube|yt|youtu-be|you-tube|yt-music|ytmusic|youtubemusic|youtubeshorts|yt-shorts|youtube-shorts|youtube-music|youtube-musik|yt-app|youtube-app|youtubeapp|ytube)\d*(?:-|$)/.test(ctxRaw)) // 116
    return json(410,{ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Es wurde nichts geprüft oder gespeichert.'}); // 115
-  if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers|gesichtsfilter|facefilter|beauty-filter)(?:-|$)/.test(ctxRaw))
+  if(/^(?:filters?|vorlagen?|templates?|effekte?|effects?|stickers?|gesichts-?filters?|face-?filters?|beauty-?filters?|overlays?|transitions?|uebergaenge|uebergang)\d*(?:-|$)/.test(ctxRaw)) // 116
    return json(410,{ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Sticker gibt es in Flivanto nicht. Es wurde nichts geprüft oder gespeichert.'});
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
   const text=body.text||'';
@@ -3283,7 +3343,7 @@ export async function suspensionGate(request,env,path){
  if(!env.DB)return null;
  // Anmeldung/Einspruch/eigenes Profil (fuer Sperr-Anzeige) bleiben offen.
  const gatePath106=String(path||'').trim().toLowerCase().replace(/^\/+|\/+$/g,''); // Snapshot 106 (6088): Slash/Case darf Support/Meldung nicht zusperren
- if(['login','logout','register','health','me/moderation','me/moderation/appeal','me/moderation/ack','verify-email','resend-verification','password-reset/request','password-reset/confirm','password-reset/confirm-page','support/bug-reports','report'].includes(gatePath106)||gatePath106.startsWith('support/bug-reports/'))return null; // Snapshot 104 (5885): gesperrt/Bot-Alt-Strike darf Bug melden + melden, Admin-Support (admin/...) bleibt zu // Snapshot 59 (1383): Reset/Bestaetigung mit alter Session nicht vom Gate blocken (Einspruch-Weg)
+ if(['login','logout','logout-all','register','health','me/moderation','me/moderation/appeal','me/moderation/ack','verify-email','resend-verification','password-reset/request','password-reset/confirm','password-reset/confirm-page','support/bug-reports','support/bug-report','support/bugreports','bug-report','support/report','support/meldung','report','meldung','beschwerde','einspruch'].includes(gatePath106)||gatePath106.startsWith('support/bug-reports/')||gatePath106.startsWith('support/bug-report/'))return null; // 116: Melde-/Bug-Varianten fuer Gesperrte offen // Snapshot 104 (5885): gesperrt/Bot-Alt-Strike darf Bug melden + melden, Admin-Support (admin/...) bleibt zu // Snapshot 59 (1383): Reset/Bestaetigung mit alter Session nicht vom Gate blocken (Einspruch-Weg)
  if(gatePath106.startsWith('auth/social/'))return null; // Snapshot 59: Social-Login = Einspruch-Sitzung
  if(gatePath106==='me'&&request.method==='GET')return null;
  // Snapshot 47: erst Spalten sicherstellen, dann Nutzer laden -

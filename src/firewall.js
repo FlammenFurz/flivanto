@@ -1,3 +1,20 @@
+// Flivanto eigene Firewall (Snapshot 116, KI8, 7071-7080,
+// Version 2027.01.01-112): SSRF auch nackte Hosts ohne Schema
+// (foo.localhost/sub.lvh.me/127.0.0.1.nip.io/foo.internal
+// gingen durch, nur https://-Form war geblockt) + forward/
+// postback-/pingback-/notify-/outbound-Felder, Automation-UA
+// blockiert Auto-Live-Polling-GET nicht mehr (wie Lesen,
+// Mutation/Heartbeat bleibt zu), CSRF same-site mit erlaubtem
+// APP_ORIGIN (www->api) kein Fehlalarm mehr, Health/Status
+// hoch rate-limitiert statt unbegrenzt (900/Min je IP, kein
+// Bann/Strike, Haupt-Admin/Logout/Einspruch nie), IP-Hash-Salt
+// aus vorhandenem Server-Secret statt bekanntem Default
+// (IPv4-Woerterbuch), classifyRoute null-sicher, Polling-
+// Klasse fuer Live-/Spiele-/Chatraum-/Dating-Discover-GET
+// (IP-Bann Fremder wuergt eingeloggtes Auto-Live nicht ab),
+// Scanner-Suffix env/sqlite/db/key/pem + id_ed25519. Haupt-
+// Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP
+// (nur Hash), ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 114, KI8, 6871-6880,
 // Version 2027.01.01-110): Auto-Live-Endpunkte (Raumliste/
 // Freunde/Postfach/Aktivitaet/Dating-Profil/Bloecke/Raum-
@@ -131,8 +148,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '115.1'; // 115/6971-6980 SSRF DNS-Localhost/eingebettete IP, Scanner id_rsa/phpinfo/swagger, Polling whatsapp/support; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-111'; // 115/6971
+export const FIREWALL_VERSION = '116.1'; // 116/7071-7080 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-112'; // 116/7071
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -192,8 +209,10 @@ const SCANNER_SEGMENTS = new Set([
   'wp-json', 'wordpress', 'joomla', 'drupal', 'magento',
   'phpinfo', 'swagger', 'swagger-ui', 'openapi.json', 'openapi',
   'config.json', 'composer.lock', 'id-rsa', 'shell', 'cmd', 'eval', // 115/6972
+  'id-ed25519', 'id_ed25519', 'id-ecdsa', 'id_ecdsa',
+  'authorized-keys', 'authorized_keys', '.npmrc', '.pypirc', // 116/7078
 ]);
-const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup)$/i; // 109, 114/6878 Archive/Dumps
+const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx)$/i; // 109, 114/6878, 116/7078 Secrets/DB-Dateien
 const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid)/i; // 112/6671
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
 // 113/6775: reine Crawler/Scraper (keine In-App-Browser wie
@@ -252,6 +271,7 @@ const PATTERNS = [
   ['command_injection', /\$\(\s*(curl|wget|nc|bash|sh|powershell|id|whoami|uname)\b|\|\|\s*(curl|wget|nc|bash|sh)\b/i], // 112
   ['ssti', /(\$\{|#\{)[^}]{0,80}(class\.forname|java\.lang\.runtime|processbuilder|\bt\s*\()/i], // 113 Java-EL ${T(Runtime)}
   ['ssti', /\{\{[^}]{0,80}(cycler|joiner|namespace|lipsum)\s*(\.|\()/i], // 113 Jinja-Globals, {{name}} bleibt
+  ['ssti', /(\{\{|\$\{|#\{)[^}]{0,80}(constructor|prototype|__proto__|process\.|require\s*\()/i], // 116/7078 {{constructor.constructor}}
   ['xss', /<\s*(noscript|title|textarea|noembed|noframes|xmp)[^>]*>\s*<\s*(a|img|svg|math)\b[^>]*\bon\w+\s*=/i], // 112 mXSS
 ];
 
@@ -265,7 +285,7 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|ip|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover)($|_)/i; // 109/6371, 110/6476, 114/6878 ip/ip_address (private IP im Feld = SSRF-Ziel, oeffentliche bleibt)
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|ip|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover|forward|postback|pingback|notify|outbound|relay)($|_)/i; // 116/7072 forward/postback/notify // 109/6371, 110/6476, 114/6878 ip/ip_address (private IP im Feld = SSRF-Ziel, oeffentliche bleibt)
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
 const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
@@ -283,7 +303,14 @@ function inspectUrlValue(cur) {
   if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(v)) return null; // 110/6476 Bild-Data-URL kein SSRF
   let candidate = null;
   if (/^(\/\/|\/\\|\\\\\\)/.test(v)) candidate = 'https:' + v.replace(/\\/g, '/');
-  else if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:]+\])([:\/?#]|$)/i.test(v))
+  // 116/7072: nackter Host ohne Schema (foo.localhost,
+  // sub.lvh.me, 127.0.0.1.nip.io, foo.internal/lan/local)
+  // fiel in den URL-Parse-Fehler und ging durch - nur die
+  // https://-Form war geblockt. Host-foermig = mit Schema
+  // pruefen; normaler Text mit Leerzeichen bleibt Text.
+  else if (/^(localhost|\[[0-9a-fA-F:]+\])([:\/?#]|$)/i.test(v)
+      || /^[a-z0-9-]+(\.[a-z0-9-]+)+([:\/?#]|$)/i.test(v)
+      || /^\d{1,3}(\.\d{1,3}){3}([:\/?#]|$)/.test(v))
     candidate = 'https://' + v;
   else candidate = v;
   try {
@@ -436,7 +463,8 @@ const KNOWN_PREFIXES = ['chat-rooms', 'live', 'dating', 'shop', 'users',
 // Routenklasse + Limits zu Methode/Pfad (Pfad ohne /api, klein).
 export function classifyRoute(method, path) {
   const m = String(method || 'GET').toUpperCase();
-  const p = normalizeApiPath(path.startsWith('/') || path.startsWith('api/') ? `/${path}` : `/api/${path}`);
+  const rawPath = String(path ?? ''); // 116/7077 null-sicher
+  const p = normalizeApiPath(rawPath.startsWith('/') || rawPath.startsWith('api/') ? `/${rawPath}` : `/api/${rawPath}`);
   const mutation = m !== 'GET' && m !== 'HEAD';
   let routeClass;
   if (p === 'health' || p === 'status' || p === 'live-status') routeClass = 'health'; // 114/6877 wie Router FW_EXEMPT
@@ -453,7 +481,15 @@ export function classifyRoute(method, path) {
   // Nachrichten/Voice, Match-/Freunde-Voice, Match-Nachrichten,
   // Call-Signale. Nur diese exakten Formen, alles andere
   // Live/Spiele bleibt 'live'/'read' wie bisher.
-  else if ((m === 'GET' && (p === 'live' || p === 'live/room'
+  // 116/7079: Live-/Spiele-/Chatraum-GET ist Auto-Live-
+  // Polling (Chat/Gaeste/Spielstand), Dating-Discover dito -
+  // IP-Bann Fremder darf eingeloggtes Polling nicht abwuergen
+  // (User-Limit unveraendert 900 wie Lesen).
+  else if ((m === 'GET' && (p === 'live' || p.startsWith('live/')
+      || p === 'games' || p.startsWith('games/')
+      || p === 'game-rooms' || p.startsWith('game-rooms/')
+      || p.startsWith('chat-rooms/') || p === 'dating/discover'
+      || /^matches(\/\d+(\/messages)?)?$/.test(p)
       || /^game-rooms\/\d+(\/chat)?$/.test(p)
       || /^chat-rooms\/\d+\/(messages|voice|members)$/.test(p) // 114/6877 Raum-Poll
       || /^chat-rooms\/\d+$/.test(p)
@@ -1101,8 +1137,15 @@ export async function firewallGuard(request, env, opts = {}) {
     'logout', 'logout-all',
     'me/moderation', 'me/moderation/appeal', 'me/moderation/ack'].includes(path);
   const ip = ipOf(env, request);
-  const salt = typeof env.FIREWALL_SALT === 'string' && env.FIREWALL_SALT
-    ? env.FIREWALL_SALT : 'flivanto-fw-v1';
+  // 116/7076: bekannter Default-Salt machte den IP-Hash per
+  // IPv4-Woerterbuch rueckrechenbar (rohe IP faktisch
+  // wiederherstellbar). Vorhandenes Server-Secret als Salt
+  // (nur Hash-Ausgabe, Secret verlaesst den Worker nie);
+  // FIREWALL_SALT setzen bleibt der saubere Weg.
+  const salt = [env.FIREWALL_SALT, env.SESSION_SECRET,
+    env.BREVO_API_KEY, env.RESEND_API_KEY]
+    .find((v) => typeof v === 'string' && v.length >= 16)
+    || 'flivanto-fw-v1';
   const ipHash = (await sha256hex(`${salt}:${ip}`)).slice(0, 32);
 
   // 101/5567: Identitaet VOR strukturellen Blocks aufloesen -
@@ -1323,7 +1366,11 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!neverBlock && !mainAdmin && !loginClaim && SCANNER_UA.test(ua)) { // 100/5462 nie ausgesperrt
     return block(403, 'scanner_ua', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
-  if (!neverBlock && !mainAdmin && !loginClaim && AUTOMATION_UA.test(ua) && routeClass !== 'health' && routeClass !== 'read') {
+  // 116/7073: Polling-GET ist Lesen (Auto-Live) - Automation-
+  // UA blockierte Live/Chat-Poll, aber nicht Profil-Lesen.
+  // Mutation/Heartbeat/Auth bleibt fuer Automation zu.
+  if (!neverBlock && !mainAdmin && !loginClaim && AUTOMATION_UA.test(ua) && routeClass !== 'health' && routeClass !== 'read'
+      && !(method === 'GET' && routeClass === 'polling')) {
     return block(403, 'automation_ua', 'forbidden', 'Zugriff verweigert.');
   }
   // 113/6775: Crawler/Scraper nie Mutation/Auth/Unbekannt/
@@ -1352,7 +1399,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // Login-Behauptung bleibt CSRF-pflichtig (unauthentifiziert).
   if (mutation && !appleCallback && !neverBlock && !mainAdmin) {
     const secFetchSite = request.headers.get('sec-fetch-site');
-    if (secFetchSite === 'cross-site' || secFetchSite === 'same-site') { // 110/6476 App ist same-origin, Subdomain-Mutation = CSRF
+    if (secFetchSite === 'cross-site') {
       return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
     const allowed = new Set([url.origin]);
@@ -1380,6 +1427,13 @@ export async function firewallGuard(request, env, opts = {}) {
     } catch { originStrict = false; /* kaputt = nicht erlaubt */ }
     if (origin && (origin === 'null' || !originStrict || !allowed.has(originNorm))) { // 112 Origin null; 110 Host-Grossschreibung gleich
       return block(403, 'csrf_origin', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+    }
+    // 116/7074: same-site nur ohne erlaubten Origin CSRF
+    // (www->api mit APP_ORIGIN war Fehlalarm, fremde Subdomain
+    // faellt schon am Origin-Check oben).
+    if (secFetchSite === 'same-site'
+        && !(origin && originStrict && allowed.has(originNorm))) {
+      return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
     if (!origin) {
       const referer = request.headers.get('referer');
@@ -1412,7 +1466,13 @@ export async function firewallGuard(request, env, opts = {}) {
   // Haupt-Admin-Session UND Login-Claim: nie Bann, nie Rate-Block
   // (100/5462, richtiges Passwort immer durch; falsche Versuche
   // drosselt app.js global). Alle anderen: Bann + Rate wie gehabt.
-  if (!mainAdmin && !loginClaim && !neverBlock && env.DB) {
+  // 116/7075: Health/Status/Live-Status hoch rate-limitiert
+  // statt unbegrenzt (Flood auf Status-DB), aber nie Bann/
+  // Strike und Haupt-Admin nie; Logout/Einspruch bleiben
+  // komplett frei (Ausgang/Appeal). Normal-Poll 20 s = 3/Min
+  // gegen 900/Min je IP.
+  if (!mainAdmin && !loginClaim && env.DB
+      && (!neverBlock || routeClass === 'health')) {
     try {
       await ensureFirewallTables(env);
       {
@@ -1420,8 +1480,10 @@ export async function firewallGuard(request, env, opts = {}) {
         // IP-Bann nie fuer eingeloggtes Auto-Polling (geteilter
         // Anschluss: ein Fremd-Strike darf kein laufendes Live
         // anderer Nutzer abwuergen; User-Rate bleibt Bremse).
-        const subjects = user?.id ? [`user:${user.id}`] : [];
-        if (!(routeClass === 'polling' && user?.id))
+        const subjects = routeClass === 'health' ? [] // 116 nie Bann
+          : user?.id ? [`user:${user.id}`] : [];
+        if (routeClass !== 'health'
+            && !(routeClass === 'polling' && user?.id))
           subjects.push(`ip:${ipHash}`);
         for (const subject of subjects) {
           const ban = await env.DB.prepare(

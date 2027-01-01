@@ -1,3 +1,21 @@
+// Snapshot 116 / KI9 (7081-7090): Strike-Sperre im Legacy-
+// Direktpfad echt (Session laedt suspended_until, requireUser
+// blockiert Gesperrte; Melden/Me/Logout-All bleiben offen,
+// Haupt-Admin nie). Feld-Split-CSAM in Live-Feldern permanent
+// statt Warnung (moderateLiveFields moderiert Zusammengefuegtes).
+// YouTube/Filter-410-Varianten (yt-music/youtubemusic/effekt/
+// gesichts-filter/Ziffern/Segmente), Standort-Altrouten
+// (standort/geo/latlng/latitude u. a.) ehrlich 410, Stadt-Feld
+// mit Koordinaten/Adresse wird nie gezeigt, Junk-Koordinaten
+// (leer/Text/ausserhalb) sind kein Standort/keine Distanz,
+// Dating-Location nur mit Stadt-Opt-in, Junk-
+// dating_profile_created_at wird beim Erstellen geheilt statt
+// Fake-profile_created. Meldung: DE-/Video-/Spiel-Kontexte und
+// Grund-Aliase echt gespeichert, zweite Meldung mit anderem
+// Grund/Kontext (z. B. Minderjaehrig nach Spam) kein Fake-202
+// mehr. Voice-Text-Varianten (send/senden/chat-message u. a.)
+// ehrlich voice_only. Bots nie Dating/erkennbar, Melder nie
+// bestraft, kein Suchtext, keine Koordinaten.
 // Snapshot 115 / KI9 (6981-6990, Ziel 2027.01.01-111):
 // YouTube komplett raus auch im Legacy-Direktpfad -
 // youtube/saved-Handler (GET/POST/DELETE, Tabellenanlage)
@@ -430,19 +448,26 @@ async function getSessionUser(request,env){
   // Snapshot 89: admin_mode aus der DB mitladen (fehlte in 88, darum
   // sperrte AUS Legacy-Admin-Routen nicht). Fehlende Spalte in Alt-DB
   // = NULL = Modus an (Standard), nie LocalStorage.
-  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.admin_mode,u.deactivated_at,u.is_test_bot FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()} // Snapshot 104: is_test_bot fuer Moderation (kein Strike fuer Bots)
-  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,NULL AS admin_mode,u.deactivated_at,NULL AS is_test_bot FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e2){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at,NULL AS is_test_bot FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e3){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at,NULL AS is_test_bot FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}}}
+  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.admin_mode,u.deactivated_at,u.is_test_bot,u.suspended_until,u.suspension_kind FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()} // 116: suspended_until fuer Strike-Gate im Direktpfad // Snapshot 104: is_test_bot fuer Moderation (kein Strike fuer Bots)
+  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,NULL AS admin_mode,u.deactivated_at,NULL AS is_test_bot,NULL AS suspended_until,NULL AS suspension_kind FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e2){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at,NULL AS is_test_bot,NULL AS suspended_until,NULL AS suspension_kind FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e3){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at,NULL AS is_test_bot,NULL AS suspended_until,NULL AS suspension_kind FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}}}
   if(!user)return null;
   if((!user.email_verified_at||user.deactivated_at)&&!(bannedFlag(user.is_banned)&&!isMainAdminName(user)))await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run(); // Snapshot 96: unverifiziert/deaktiviert+gesperrt behaelt Einspruch-Sitzung
   else{try{await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=datetime('now','-5 minutes'))").bind(tokenHash).run()}catch(e){}}
   return user;
 }
-async function requireUser(request,env){
+async function requireUser(request,env,opts={}){
   const user=await getSessionUser(request,env);
   if(!user)return {error:json({ok:false,code:'unauthorized',error:'Bitte zuerst anmelden'},401)};
-  if(bannedFlag(user.is_banned)&&!isMainAdminName(user))return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)}; // Haupt-Admin nie gesperrt
-  if(!user.email_verified_at)return {error:json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse.'},403)};
-  if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
+  // 116 (7089): Strike-Sperre (suspended_until) blockiert den
+  // Legacy-Direktpfad wie das Router-Gate - vorher kam ein
+  // Strike-Gesperrter hier ueberall rein (nur is_banned geprueft).
+  // Melden/Me-Anzeige/Logout-All bleiben offen (allowSuspended),
+  // Haupt-Admin wird nie gesperrt.
+  const susp116=!isMainAdminName(user)?suspensionInfo96(user):null;
+  if(susp116&&!opts.allowSuspended)
+    return {error:json({ok:false,code:susp116.permanent?'permanent_ban':'suspended',error:susp116.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt. Einspruch ist in der App möglich.':`🚫 Konto gesperrt${susp116.until?` bis ${new Date(susp116.until).toLocaleString('de-DE')}`:''}. Einspruch ist in der App möglich.`,suspension:susp116},403)};
+  if(!user.email_verified_at&&!opts.allowUnverified)return {error:json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse.'},403)};
+  if(user.deactivated_at&&!opts.allowUnverified)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
 }
 const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','1.0','true','yes','ja','on','an','y','enabled','aktiv'].includes(v.trim().toLowerCase())); // Snapshot 95: Alt-Text wie Router (yes/ja/on war kein Flag -> Haupt-Admin ungeschuetzt)
@@ -539,7 +564,7 @@ function effectiveRole(u){
   return roleNorm95(u)==='moderator'?'moderator':'user'; // Snapshot 95: ' Moderator ' Alt-Text
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
-function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,...(isMainAdmin(u)?{admin_mode:modeOn}:{}),is_test_bot:strictBot104(u.is_test_bot),capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
+function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:safeCity(u.city),email_verified:true /* 116: keine Koordinaten/Adresse als Stadt */,...(isMainAdmin(u)?{admin_mode:modeOn}:{}),is_test_bot:strictBot104(u.is_test_bot),capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
 // Stadt-Sichtbarkeit (Runde 16): Opt-in ist nur der ausdruecklich gespeicherte
 // Wert 1 (bzw. echtes true). NULL/fehlend/0/2/'1' heisst privat (Default AUS).
 // selfUser geht nur an den Inhaber selbst (me/Login/Social-Complete)
@@ -664,8 +689,8 @@ function validateRegistrationBirthdate(bd,now=new Date()){
   if(age>120)return {ok:false,status:403,code:'over_120',error:'Flivanto ist nur für Personen von 18 bis 120 Jahren'};
   return {ok:true,age,birthdate:birth.value};
 }
-async function requireAdult(request,env){
-  const auth=await requireUser(request,env);if(auth.error)return auth;
+async function requireAdult(request,env,opts={}){
+  const auth=await requireUser(request,env,opts);if(auth.error)return auth;
   const age=ageFromBirthdate(auth.user.birthdate);
   if(age===null||age<18){
     // Altbestand (Runde 20): fehlendes/ungueltiges Geburtsdatum oder Alter
@@ -756,7 +781,8 @@ function hasDatingProfile(p){const v=p&&p.dating_profile_created_at;return typeo
 // keine Stadt, also kein Dating, auch wenn show_city=1 und grobe
 // Koordinaten aus Altbestand vorhanden sind.
 function hasDatingCity(p){return !!(p&&typeof p.own_city==='string'&&p.own_city.trim())}
-function hasDatingLocation(p){return !!(p&&isOptIn(p.show_city)&&hasDatingCity(p)&&p.coarse_lat!==null&&p.coarse_lat!==undefined&&p.coarse_lon!==null&&p.coarse_lon!==undefined)}
+const validCoarse116=(lat,lon)=>typeof lat==='number'&&typeof lon==='number'&&Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=-90&&lat<=90&&lon>=-180&&lon<=180; // 116: ''/Text/Junk ist kein Standort (Number('')=0 war Golf-von-Guinea-Distanz)
+function hasDatingLocation(p){return !!(p&&isOptIn(p.show_city)&&hasDatingCity(p)&&validCoarse116(p.coarse_lat,p.coarse_lon))}
 function datingLocationRequiredError(){return json({ok:false,code:'dating_location_required',error:'Für Dating musst du Standort/Stadt aktivieren. Ohne aktivierte Stadt und groben Standort steht Dating nicht zur Verfügung.'},403)}
 function datingProfileRequiredError(){return json({ok:false,code:'dating_profile_required',error:'Dating steht erst zur Verfügung, wenn du dein Dating-Profil selbst erstellt hast.'},403)}
 function parseDatingPhotos(v){try{const a=JSON.parse(v||'[]');return Array.isArray(a)?a.filter(x=>isSafeMediaPath(x)).slice(0,6):[]}catch(e){return[]}}
@@ -955,6 +981,9 @@ function safeThumbnailUrl(v){return isSafeMediaPath(v)?v:null}
 function safeCity(v){
  const c=[...stripInvisible(v).replace(/\s+/g,' ').trim()].slice(0,80).join('').trim();
  if(!c)return null;
+ // 116 (7086): Stadt-Feld mit Koordinaten/Adresse/PLZ-Strasse
+ // aus Altbestand wird nie gezeigt (nur grobe Stadt im Swipe).
+ if(/-?\d{1,3}[.,]\d{3,}/.test(c)||/\b(?:strasse|straße|str\.|weg|allee|platz|gasse|ring|damm)\s+\d/i.test(c)||/^\d{4,5}\s+\S/.test(c)||/\b(?:lat|lng|lon|gps|koordinaten)\b/i.test(c))return null;
  return ['warn','permanent'].includes(classifyText(c,'profile').action)?null:c;
 }
 function safeUsername(v){ // Snapshot 70 (KI8, 2476): Alt-Username nicht roh (Bidi/Verbotenes/Leerzeichen)
@@ -1104,7 +1133,7 @@ function profileEditView(u,p,isBot108=false){
     bio:u.bio||null,interests:p.interests||null,gender:p.gender||null,
     dating_profile_created:hasDatingProfile(p),dating_visible:!isBot108&&hasDatingProfile(p)&&!!p.dating_visible,dating_suspended:!!p.dating_suspended,
     show_city:isOptIn(p.show_city),show_distance:isOptIn(p.show_distance),account_visibility:['public','followers','private'].includes(p.account_visibility)?p.account_visibility:'public',
-    city:u.city||null,city_editable:false,birthdate_editable:false,
+    city:safeCity(u.city),city_editable:false,birthdate_editable:false, // 116: keine Koordinaten/Adresse als Stadt
     username_editable:false,email_editable:false,
     avatar_url:safeStoredAvatarUrl(u.avatar_url,u.username),avatar_upload_enabled:true,
     banner_url:p.banner_url||null,banner_upload_enabled:true,
@@ -1594,9 +1623,9 @@ async function insertVoiceReport(env,reporterId,targetId,voiceType,voiceId,reaso
     WHERE EXISTS (SELECT 1 FROM users WHERE id=?)
       AND ${existsSql}
       AND NOT EXISTS (SELECT 1 FROM reports WHERE reporter_id=? AND reported_id=?
-        AND status IN ('open','reviewing') AND target_type=? AND target_id=?)`)
+        AND status IN ('open','reviewing') AND target_type=? AND target_id=? AND reason=?) /* 116: anderer Grund neue Meldung */`)
     .bind(reporterId,targetId,voiceType,reason,details,targetId,voiceType,String(voiceId),
-      targetId,...existsBinds,reporterId,targetId,voiceType,String(voiceId)).run();
+      targetId,...existsBinds,reporterId,targetId,voiceType,String(voiceId),reason).run(); // 116
   return !!(r.meta&&r.meta.changes);
 }
 function isReportProtectedAdmin(user){
@@ -1625,7 +1654,7 @@ async function maybeAutoSuspendDatingForUnderageReports(env,targetId){
 }
 const coarseCoord=v=>Number((Math.round(v/0.05)*0.05).toFixed(2));
 function distanceKm(aLat,aLon,bLat,bLon){
-  if([aLat,aLon,bLat,bLon].some(v=>v===null||v===undefined||!Number.isFinite(Number(v))))return null;
+  if(!validCoarse116(aLat,aLon)||!validCoarse116(bLat,bLon))return null; // 116: Junk-Koordinaten keine Fake-Distanz
   const rad=d=>d*Math.PI/180,dLat=rad(bLat-aLat),dLon=rad(bLon-aLon);
   const h=Math.sin(dLat/2)**2+Math.cos(rad(aLat))*Math.cos(rad(bLat))*Math.sin(dLon/2)**2;
   return 6371*2*Math.asin(Math.min(1,Math.sqrt(h)));
@@ -3328,6 +3357,11 @@ async function moderateLiveFields(env,me,fields,source='live-gift',suffix='Es wu
  if(fieldsCls.action==='block'&&worstCls.action==='permanent')
   return json({ok:false,code:'blocked',error:`🚫 Blockiert: schwer verbotene Inhalte sind in Flivanto verboten. ${suffix}`,moderation:{allowed:false,cls:fieldsCls,blocked:true}},403);
  if(worstCls.action==='block'&&fieldsCls.action==='allow')return null;
+ // 116 (7081): Feld-Split (kind + nackt bilder) ist zusammen
+ // Permanent, das Einzelfeld nur Warnung - Zusammengefuegtes
+ // moderieren, sonst kein CSAM-Permanent.
+ if(rank[fieldsCls.action]>rank[worstCls.action])
+  return moderateLiveText(env,me,fields.filter(Boolean).join(' '),source,suffix);
  return moderateLiveText(env,me,worst,source,suffix);
 }
 function liveGiftEffectView(row){
@@ -3342,7 +3376,7 @@ function liveGiftEffectView(row){
   effect_type:row.effect_type,type:row.effect_type,status:row.status,payload,
   poll_id:row.poll_id||null,question_id:row.question_id||null,
   ref_id:row.poll_id||row.question_id||null,
-  sender:row.sender_username?{user_id:row.sender_id,username:row.sender_username,display_name:safeProfileName(row.sender_display_name,row.sender_username),is_test_bot:strictBot104(row.sender_is_test_bot)}:null, // 106: Bot erkennbar
+  sender:row.sender_username?{user_id:row.sender_id,username:safeUsername(row.sender_username),display_name:safeProfileName(row.sender_display_name,row.sender_username) /* 116 */,is_test_bot:strictBot104(row.sender_is_test_bot)}:null, // 106: Bot erkennbar
   created_at:row.created_at};
 }
 const LIVE_GIFT_EFFECT_SELECT=`SELECT e.*,u.username AS sender_username,u.display_name AS sender_display_name,u.is_test_bot AS sender_is_test_bot,
@@ -3489,7 +3523,7 @@ async function liveRoomView(env,room,meId){
   FROM live_participants p JOIN users u ON u.id=p.user_id
   WHERE p.room_id=? AND julianday(p.last_seen_at)>julianday('now','-45 seconds') AND julianday(p.last_seen_at)<=julianday('now','+60 seconds') AND ${eligibleTarget('u')} ${noBlock}
   ORDER BY CASE p.role WHEN 'host' THEN 0 WHEN 'guest' THEN 1 ELSE 2 END,p.joined_at`).bind(room.id,...noBlockBinds).all();
- const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:safeProfileName(p.display_name,p.username),avatar_url:safeStoredAvatarUrl(p.avatar_url,p.username),role:['host','guest','viewer'].includes(p.role)?p.role:'viewer',publishing:!!p.publishing,gift_coins:Math.max(0,Number(p.gift_coins)||0),is_test_bot:strictBot104(p.is_test_bot),is_me:p.user_id===meId}));
+ const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:safeUsername(p.username),display_name:safeProfileName(p.display_name,p.username) /* 116: Alt-Username nie roh, Bot-Flag daneben */,avatar_url:safeStoredAvatarUrl(p.avatar_url,p.username),role:['host','guest','viewer'].includes(p.role)?p.role:'viewer',publishing:!!p.publishing,gift_coins:Math.max(0,Number(p.gift_coins)||0),is_test_bot:strictBot104(p.is_test_bot),is_me:p.user_id===meId}));
  const hostFollowingRow=room.host_id===meId?null:await env.DB.prepare('SELECT 1 x FROM follows WHERE follower_id=? AND following_id=?').bind(meId,room.host_id).first().catch(()=>null);
  const ranking=[...participants].filter(p=>p.gift_coins>0).sort((a,b)=>b.gift_coins-a.gift_coins).slice(0,10);
  const hostEffects=await activeEffectsFor(env,[room.host_id]);
@@ -5688,15 +5722,16 @@ async function handleApiRequest(context){
  // ehrliche Antwort auch ohne DB/Session kommt; echte Routen
  // (live/*, games-Engine ueber Live, studio, shop/catalog|
  // purchase, dating/location, support/*, admin/*) unberuehrt.
- if(/^(filters?|effekte|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111)
-   ||/^(?:live|youtube|create|studio)\/(?:face[-_]?filters?|beauty[-_]?filters?|filters?|effekte|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge)(\/|$|\.|[-_])/.test(gone111)
-   ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichtsfilter|overlays?|transitions?)(\/|$|\.|[-_])/.test(gone111))
+ if(/^(filters?|effekte?|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111)
+   ||/^(?:live|youtube|create|studio|profile|dating|chat|games?)\/(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|filters?|effekte?|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
+   ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
+   ||gone111.split('/').some(seg=>/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|effekte?|vorlagen?|templates?|stickers?)\d*$/.test(seg))) // 116: effekt/gesichts-filter/Ziffern/Segment 410 (live/gifts/effects bleibt echt: effects nur als Segment unter live? s. u.)
   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)(\/|$)/.test(gone111))
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
- if(/^(gps|coordinates|koordinaten|geolocation|standort-live|live-location)(\/|$)/.test(gone111))
+ if(/^(gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location)(\/|$|[-_.])/.test(gone111)||/^(?:me|profile|users?)\/(?:location|gps|coordinates?|koordinaten|geolocation|latlng|latitude|longitude|standort)(\/|$)/.test(gone111)||/^dating\/(?:gps|coordinates?|koordinaten|geolocation|latlng|latitude|longitude|standort)(\/|$)/.test(gone111)) // 116: Standort-Altrouten ehrlich 410, dating/location bleibt echt
   return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
  if(/^(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
   return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
@@ -5716,16 +5751,16 @@ async function handleApiRequest(context){
  // 115 (6986): YouTube komplett raus - jede Variante ehrlich
  // 410 vor Auth/CSRF/DB statt 404/voice_only (Filter/Vorlagen
  // oben schon youtube_templates_removed).
- if(/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube2|youtube-music|ytshorts|yt-shorts|youtube-shorts)(\/|$|[-_.])/.test(gone111)
-   ||gone111.split('/').some(seg=>/^(youtube|yt|youtu-be|youtube-app|you-tube)$/.test(seg)))
+ if(/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(\/|$|[-_.])/.test(gone111)
+   ||gone111.split('/').some(seg=>/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-music|ytmusic|youtubemusic|youtubeshorts|yt-shorts|youtube-shorts|youtube-music)$/.test(seg))) // 116: yt-music/youtubemusic/Segment 410
   return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
  // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
  // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).
  // Nur Mutationen mit Text-Segment; GET, Voice, Live, Spiele,
  // Support (Meldung ans Team), Admin, Auth und Dating (dort
  // Bot-/Profil-Codes) bleiben wie sie sind.
- if(request.method!=='GET'&&/^(rooms|groups|group|chat|chat-rooms|chatroom|gruppenchat|groupchat|inbox|friends|comments|messages|voice|friend-voice|match-voice|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(gone111) // 114: Gruppenchat-/Inbox-/Kommentar-Text ehrlich voice_only
-    &&gone111.split('/').slice(1).some(seg=>['text','message' /* 114: comments/voice + messages/voice bleiben echt */,'messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message','write','schreib','tippen','keyboard','chat-text','text-chat'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
+ if(request.method!=='GET'&&/^(rooms|groups|group|gruppen|chat|chat-rooms|chatroom|gruppenchat|groupchat|inbox|postfach|friends|freunde|freund|match|matches|kommentare|nachrichten|comments|messages|voice|friend-voice|match-voice|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls|dm|direct|private|privat|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(gone111) // 116/114: Text-Varianten ehrlich voice_only
+    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
@@ -5757,7 +5792,7 @@ async function handleApiRequest(context){
     // Altbestand ohne gueltiges Geburtsdatum ist nicht eingeloggt
     // (Runde 20): requireAdult statt requireUser, sonst bekaeme eine
     // alte Session weiter E-Mail/Stadt/Daten ueber selfUser.
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    const auth=await requireAdult(request,env,{allowSuspended:true});if(auth.error)return auth.error; // 116: Sperr-Anzeige bleibt offen
     return json({ok:true,user:selfUser(auth.user)});
   }
   {const sb=await handleSearchBuild(request,env,url,path);if(sb)return sb}
@@ -6125,7 +6160,7 @@ async function handleApiRequest(context){
     return json({ok:true},200,{'set-cookie':sessionClearCookie(url)});
   }
   if(request.method==='POST'&&path==='logout-all'){
-    const auth=await requireUser(request,env);if(auth.error)return auth.error;
+    const auth=await requireUser(request,env,{allowSuspended:true,allowUnverified:true});if(auth.error)return auth.error; // 116: Abmelden geht immer
     await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(auth.user.id).run();
     return json({ok:true},200,{'set-cookie':sessionClearCookie(url)});
   }
@@ -6437,7 +6472,7 @@ async function handleApiRequest(context){
   // friends/message, inbox/text) ehrlich voice_only statt
   // generisch 404. Alt-Listen (GET) und Voice-Routen bleiben.
   if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox|chat|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(path.toLowerCase()) // 113: Synonyme + Case
-     &&path.toLowerCase().split('/').some(seg=>{try{seg=decodeURIComponent(seg)}catch(e){}return['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message','write','schreib','tippen','keyboard','chat-text','text-chat'].includes(seg.replace(/\.[a-z0-9]+$/,''))})){ // 113: kodierte Segmente
+     &&path.toLowerCase().split('/').some(seg=>{try{seg=decodeURIComponent(seg)}catch(e){}return['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms'].includes(seg.replace(/\.[a-z0-9]+$/,''))})){ // 116/113: kodierte Segmente
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     if(path.startsWith('dating/')&&strictBot104(auth.user.is_test_bot))
       return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
@@ -6455,15 +6490,15 @@ async function handleApiRequest(context){
         // Matches. Nur der Erstellen-Hinweis ist im Frontend sichtbar.
         return json({ok:true,profile:{profile_created:false,dating_visible:false,
           dating_suspended:!!p.dating_suspended,show_city:false,show_distance:false,
-          city:p.own_city||null,has_location:false,photos:[]}});
+          city:safeCity(p.own_city),has_location:false,photos:[]}});
       }
       const prefs=await getDatingPrefs(env,auth.user.id);
       return json({ok:true,profile:{profile_created:true,gender:p.gender||null,
         looking_for:p.looking_for||null,bio:p.dating_bio||null,photos:parseDatingPhotos(p.dating_photos),
         interests:p.interests||null,dating_visible:!!p.dating_visible,
         dating_suspended:!!p.dating_suspended,show_city:isOptIn(p.show_city),
-        show_distance:isOptIn(p.show_distance),city:p.own_city||null,
-        has_location:p.coarse_lat!==null&&p.coarse_lat!==undefined&&p.coarse_lon!==null&&p.coarse_lon!==undefined,
+        show_distance:isOptIn(p.show_distance),city:safeCity(p.own_city),
+        has_location:validCoarse116(p.coarse_lat,p.coarse_lon), // 116: Junk ist kein Standort
         preferences:{looking_for_gender:prefs.looking_for_gender,age_min:prefs.age_min,
           age_max:prefs.age_max,max_distance_km:prefs.max_distance_km,goal:prefs.goal||null}}});
     }
@@ -6569,13 +6604,13 @@ async function handleApiRequest(context){
         // Dating an ist. Aus (oder Stadt aus) loescht den groben
         // Standort; Wiedereinschalten fragt ihn neu ab (nur Klick).
         env.DB.prepare(`UPDATE profiles SET gender=?,looking_for=?,dating_bio=?,dating_photos=?,interests=?,dating_visible=?,
-          show_city=?,show_distance=?,dating_profile_created_at=COALESCE(dating_profile_created_at,CURRENT_TIMESTAMP),
+          show_city=?,show_distance=?,dating_profile_created_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE dating_profile_created_at END, /* 116: Junk heilen statt Fake-profile_created */
           coarse_lat=CASE WHEN ?=1 THEN coarse_lat ELSE NULL END,
           coarse_lon=CASE WHEN ?=1 THEN coarse_lon ELSE NULL END,
           location_updated_at=CASE WHEN ?=1 THEN location_updated_at ELSE NULL END,
           last_active_at=CURRENT_TIMESTAMP WHERE user_id=?`)
         .bind(gender,lookingFor,bio,JSON.stringify(photos),interests,visible?1:0,
-          nextShowCity?1:0,nextShowDistance?1:0,
+          nextShowCity?1:0,nextShowDistance?1:0,creating?1:0,
           visible?1:0,visible?1:0,visible?1:0,
           me.id),
         env.DB.prepare(`INSERT INTO dating_preferences
@@ -6759,7 +6794,7 @@ async function handleApiRequest(context){
       const myPremium=!!(discoverEffects.get(me.id)&&discoverEffects.get(me.id).premium);
       const filteredCards=results.map(r=>datingCard(r,myProfile))
         .filter(c=>c.age!==null&&c.age>=prefs.age_min&&c.age<=prefs.age_max)
-        .filter(c=>!(prefs.max_distance_km>0&&c._km!==null&&c._km>prefs.max_distance_km))
+        .filter(c=>!(prefs.max_distance_km>0&&(c._km===null||c._km>prefs.max_distance_km))) // 116: unbekannte Distanz nicht im Radius-Filter zeigen
         .sort((a,b)=>bucketRank(a._km)-bucketRank(b._km)||(b._boost?1:0)-(a._boost?1:0));
       const cards=filteredCards.slice(0,myPremium?50:20).map(({_km,_boost,...c})=>c);
       const hasMore76=truncated76||filteredCards.length>cards.length;
@@ -6837,15 +6872,20 @@ async function handleApiRequest(context){
       // Snapshot 68 (KI8, 2278): null/"" wurden 0,0 (Golf von Guinea).
       // Snapshot 83 (KI8, 3774/3777): share_exact/exact wurde still
       // ignoriert - gespeichert wurde nur grob, nie exakt geteilt.
-      if(body.share_exact===true||body.exact===true||body.show_exact===true
-         ||(body.precision!==undefined&&body.precision!=='coarse'&&body.precision!=='approx'&&body.precision!==null))
+      if(body.share_exact===true||body.exact===true||body.show_exact===true||body.shareExact===true||body.exact_location===true||body.show_exact_location===true||body.precise===true
+         ||(body.precision!==undefined&&body.precision!=='coarse'&&body.precision!=='approx'&&body.precision!==null)) // 116: Exact-Varianten ehrlich
         return json({ok:false,code:'location_exact_unsupported',error:'Standort wird nur grob gespeichert und nie exakt geteilt. Es wurde nichts gespeichert.'},400);
       const lat=body.latitude,lon=body.longitude;
       if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||lat<-90||lat>90||lon<-180||lon>180)
         return json({ok:false,error:'Ungültiger Standort'},400);
+      // 116 (7086): Standort nur mit Stadt-Opt-in im Dating-Profil -
+      // Stadt/Dating Aus loescht ihn, ein POST danach speicherte
+      // ihn sonst wieder still ohne Opt-in (nur Dating-Swipe).
+      const locProfile116=await myDatingProfile(env,auth.user.id);
+      if(!isOptIn(locProfile116.show_city))
+        return json({ok:false,code:'dating_not_active',error:'Standort wird nur mit aktivierter Stadt-Anzeige im Dating-Profil gespeichert. Es wurde nichts gespeichert.'},403);
       if(!await rateLimit(env,auth.user.id,'location',5,'day'))
         return json({ok:false,error:'Standort kann heute nicht öfter aktualisiert werden'},429);
-      await myDatingProfile(env,auth.user.id);
       const clearExact=(datingProfileColumns.has('latitude')&&datingProfileColumns.has('longitude'))
         ?'latitude=NULL,longitude=NULL,':'';
       await env.DB.prepare(`UPDATE profiles SET coarse_lat=?,coarse_lon=?,${clearExact}location_updated_at=CURRENT_TIMESTAMP WHERE user_id=?`)
@@ -6870,8 +6910,8 @@ async function handleApiRequest(context){
       // Snapshot 68 (KI8, 2278): Nearby ungedrosselt (Discover 60/Min.).
       if(!await rateLimit(env,me.id,'nearby',60,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const radius=[5,10,25,50,100].includes(Number(url.searchParams.get('radius')))?Number(url.searchParams.get('radius')):50;
-      if(myProfile.coarse_lat===null||myProfile.coarse_lat===undefined||myProfile.coarse_lon===null||myProfile.coarse_lon===undefined)
-        return json({ok:true,people:[],needs_location:true,hint:'Teile zuerst grob deinen Standort, um Leute in deiner Nähe zu sehen.'});
+      if(!validCoarse116(myProfile.coarse_lat,myProfile.coarse_lon))
+        return json({ok:true,people:[],needs_location:true,hint:'Teile zuerst grob deinen Standort, um Leute in deiner Nähe zu sehen.'}); // 116
       // Snapshot 43 (KI2): Nearby wendet dieselben Dating-Praeferenzen
       // an wie Discover (gesuchtes Geschlecht + Alter) und zeigt keine
       // bereits geswipten Profile mehr. Der Radius-Parameter bleibt die
@@ -7086,7 +7126,7 @@ async function handleApiRequest(context){
       return json({ok:true});
     }
     if(request.method==='POST'&&path==='report'){
-      const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
+      const auth=await requireAdult(request,env,{allowSuspended:true,allowUnverified:true});if(auth.error)return auth.error;const me=auth.user; // 116: Melder nie ausgesperrt/bestraft
       const body=await safeBody(request);const targetId=body.target_user_id; // Snapshot 74 (KI8, 2877): strikt
       // Snapshot 82 (KI8, 3674/3677): block_target/anonymous wurden
       // still ignoriert (202, niemand blockiert). Feld-Pruefung vor
@@ -7103,13 +7143,13 @@ async function handleApiRequest(context){
       // speichern statt Fake-202: Kontext-Enum bleibt 'chat'
       // (DB-CHECK), Herkunft als Praefix in den Melder-Details.
       const ctx114=typeof body.context==='string'?body.context.trim().toLowerCase().replace(/[\s_]+/g,'-'):null;
-      const ctxLabel114={'group':'[Gruppenchat] ','groups':'[Gruppenchat] ','room':'[Gruppenchat] ','rooms':'[Gruppenchat] ','group-chat':'[Gruppenchat] ','gruppenchat':'[Gruppenchat] ','groupchat':'[Gruppenchat] ','chat-room':'[Gruppenchat] ','chatroom':'[Gruppenchat] ','live':'[Live] ','live-chat':'[Live] ','comment':'[Kommentar] ','comments':'[Kommentar] '}[ctx114]||'';
-      const context=voiceType||(['dating','chat','profile'].includes(ctx114)?ctx114:ctxLabel114?'chat':null); // Snapshot 90 (4485)
+      const ctxLabel114={'group':'[Gruppenchat] ','groups':'[Gruppenchat] ','room':'[Gruppenchat] ','rooms':'[Gruppenchat] ','group-chat':'[Gruppenchat] ','gruppenchat':'[Gruppenchat] ','groupchat':'[Gruppenchat] ','chat-room':'[Gruppenchat] ','chatroom':'[Gruppenchat] ','gruppe':'[Gruppenchat] ','raum':'[Gruppenchat] ','live':'[Live] ','live-chat':'[Live] ','comment':'[Kommentar] ','comments':'[Kommentar] ','kommentar':'[Kommentar] ','kommentare':'[Kommentar] ','video':'[Video] ','videos':'[Video] ','story':'[Story] ','stories':'[Story] ','gift':'[Geschenk] ','geschenk':'[Geschenk] ','game':'[Spiel] ','games':'[Spiel] ','spiel':'[Spiel] ','spiele':'[Spiel] ','live-game':'[Spiel] ','quiz':'[Quiz] ','event':'[Event] ','channel':'[Kanal] ','kanal':'[Kanal] ','friend':'[Freunde] ','friends':'[Freunde] ','freund':'[Freunde] ','freunde':'[Freunde] ','inbox':'[Postfach] ','postfach':'[Postfach] ','match':'[Match] ','match-chat':'[Match] ','dm':'[Chat] ','direct':'[Chat] ','private':'[Chat] ','thread':'[Chat] ','reply':'[Chat] ','antwort':'[Chat] ','message':'[Chat] ','messages':'[Chat] ','nachricht':'[Chat] '}[ctx114]||''; // 116: DE-/Video-/Spiel-Kontexte echt statt Fake-202
+      const context=voiceType||(['dating','chat','profile'].includes(ctx114)?ctx114:{'profil':'profile','dating-chat':'dating','match-chat':'dating'}[ctx114]||(ctxLabel114?'chat':null)); // 116/90
       // Snapshot 93: Grund-Aliase aufs Enum abbilden statt still
       // generisch 202 ohne Meldung (Voice-Drohung = harassment,
       // CSAM-Verdacht = underage_suspected). Unbekannt bleibt null.
-      const reasonAlias={threat:'harassment',threats:'harassment',violence:'harassment',hate:'harassment',hate_speech:'harassment',csam:'underage_suspected',underage:'underage_suspected',minor:'underage_suspected',sexual:'sexual_content',fraud:'scam',fake:'fake_profile'};
-      const reasonRaw=typeof body.reason==='string'?body.reason.trim().toLowerCase():null;
+      const reasonAlias={threat:'harassment',threats:'harassment',violence:'harassment',hate:'harassment',hate_speech:'harassment',csam:'underage_suspected',underage:'underage_suspected',minor:'underage_suspected',sexual:'sexual_content',fraud:'scam',fake:'fake_profile',child_safety:'underage_suspected',kinderschutz:'underage_suspected',minderjaehrig:'underage_suspected','minderjährig':'underage_suspected',kind:'underage_suspected',porn:'sexual_content',porno:'sexual_content',nackt:'sexual_content',sexuell:'sexual_content',sexualisiert:'sexual_content',belaestigung:'harassment','belästigung':'harassment',mobbing:'harassment',beleidigung:'harassment',drohung:'harassment',hassrede:'harassment',gewalt:'harassment',extremismus:'harassment',extremist:'harassment',nazi:'harassment',terror:'harassment',betrug:'scam',abzocke:'scam',phishing:'scam',scamming:'scam',fakeprofil:'fake_profile',falsches_profil:'fake_profile',impersonation:'fake_profile',spam_werbung:'spam',werbung:'spam',sonstiges:'other',anderes:'other',other_reason:'other'}; // 116: Grund-Aliase echt statt Fake-202
+      const reasonRaw=typeof body.reason==='string'?body.reason.trim().toLowerCase().replace(/[\s-]+/g,'_'):null; // 116
       const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(reasonRaw)?reasonRaw:(reasonAlias[reasonRaw]||null);
       // Rate-Limit VOR jedem Ziel-/Nachrichten-/Dedupe-Lookup: auch
       // Probes auf nicht existierende IDs zaehlen mit (3/Minute, 10/Tag).
@@ -7141,11 +7181,11 @@ async function handleApiRequest(context){
         SELECT ?,?,?,?,?,?
         WHERE EXISTS (SELECT 1 FROM users WHERE id=?)
           AND NOT EXISTS (SELECT 1 FROM reports WHERE reporter_id=? AND reported_id=?
-            AND status IN ('open','reviewing'))
+            AND status IN ('open','reviewing') AND context=? AND reason=?) /* 116: anderer Grund/Kontext (Minderjaehrig nach Spam) ist neue Meldung, kein Fake-202 */
           AND (? IS NULL OR EXISTS (SELECT 1 FROM messages
             WHERE id=? AND sender_id=? AND receiver_id=?))`)
         .bind(me.id,targetId,context,reason,(ctxLabel114+(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500-ctxLabel114.length):''))||null,messageId, // 114 Herkunfts-Praefix
-          targetId,me.id,targetId,messageId,messageId,targetId,me.id).run();
+          targetId,me.id,targetId,context,reason,messageId,messageId,targetId,me.id).run(); // 116 Dedupe-Binds
       if(r.meta&&r.meta.changes){
         // Snapshot 45: Ziel-Felder fuellen, die die Admin-Meldungsliste
         // (app.js moderation/reports) liest - sonst steht dort kein
