@@ -1,3 +1,18 @@
+// Snapshot 113 / KI9 (6781-6790): Live-Status ehrlich -
+// Heartbeat/Teilnehmer als Instant (julianday) statt Text-
+// vergleich (ISO-Offset/Zukunft/Junk hielt Raeume ewig live),
+// ended_at/status-Junk beendet, Battle gegen beendetes Live
+// nicht mehr aktiv, Moderator-IDs nur Berechtigte, Zaehler
+// nie negativ. Live-Voice gleiche Magic-/Metadaten-Pruefung
+// wie Kommentar-Voice (war schwaecher), Text-Varianten auch
+// dm/private/thread/reply/write/schreib/tippen + kodierte
+// Segmente ehrlich voice_only. Bot in Admin-/Profil-Anzeige
+// nie dating_visible (Alt-Dating), Premium-Text ohne
+// Filter-Versprechen (Kamera-Filter entfernt), entfernte
+// Filter/Vorlagen auch kodiert/mit Punkt/Bindestrich und
+// unter live/* ehrlich 410 (live/gifts/effects bleibt echt).
+// Haupt-Admin in Admin-Antwort nie is_banned. Melder nie
+// bestraft, Bots nie Dating, kein Suchtext, Wallet ohne Floor.
 // Snapshot 112 / KI9 (6681-6690, Version 2027.01.01-108):
 // Entfernte Funktionen auch oben ohne Praefix ehrlich 410 statt
 // DB-503/404: filter(s)/effekte/effects/vorlage(n)/template(s)/
@@ -1078,7 +1093,7 @@ async function loadOwnProfile(env,meId){
 // Media-Speicherung gibt. Ein etwaiges MEDIA-Binding allein schaltet
 // nichts scharf; erst Implementierung + Review duerfen das aendern.
 const UPLOAD_ENABLED=false;
-const UPLOAD_DISABLED_ERROR='Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.';
+const UPLOAD_DISABLED_ERROR='Video-Upload wurde entfernt. Dating, Chat, Live und Spiele sind der Mittelpunkt.';
 // Stadt (Runde 8): ausschliesslich serverseitig aus Cloudflare-Request-Daten
 // (request.cf.city). Ein Client-Wert (body.city) wird nie gelesen/uebernommen,
 // es gibt keinen festen Fallback. Fehlt die Stadt, wird kein Konto erstellt
@@ -2688,9 +2703,9 @@ const SHOP_CATALOG=[
  {id:'gift_crown',category:'gifts',name:'Stern',icon:'⭐',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:100,price_diamonds:149,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
  {id:'gift_rocket',category:'gifts',name:'Rakete',icon:'🚀',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
  {id:'gift_castle',category:'gifts',name:'Schloss',icon:'🏰',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, 6 besondere Premium-Filter im Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
- {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, 6 besondere Premium-Filter im Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, 6 besondere Premium-Filter im Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
+ {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
+ {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
  {id:'boost_profile_24h',category:'boosts',name:'Profil-Boost 24 Stunden',icon:'🚀',description:'24 Stunden: Dein Profil wird in Dating-Entdecken und „In der Nähe“ innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:1},
  {id:'boost_video_24h',category:'boosts',name:'Video-Boost 24 Stunden',icon:'📈',description:'24 Stunden: Deine sichtbaren Videos werden im Feed vor Videos ohne Boost einsortiert.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:1,effect_status:'active'},
  {id:'boost_dating_7d',category:'boosts',name:'Dating-Boost 7 Tage',icon:'💘',description:'7 Tage: Dein Profil wird in Dating-Entdecken innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:800,price_diamonds:1192,grant_type:'entitlement',grant_amount:1,duration_days:7},
@@ -3356,9 +3371,14 @@ function liveIceServers(env){
 }
 async function liveCleanup(env){
  await ensureLiveTables(env);
- await env.DB.prepare("DELETE FROM live_participants WHERE last_seen_at<=datetime('now','-45 seconds')").run();
- await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE status='live' AND heartbeat_at<=datetime('now','-60 seconds')").run();
- await env.DB.prepare("DELETE FROM live_signals WHERE created_at<=datetime('now','-10 minutes')").run();
+ // 113 (6786): Frische als Instant (julianday kennt ISO-Offset),
+ // Zukunft/Junk ist nicht frisch - Textvergleich hielt Raeume
+ // mit heartbeat '2999-...' oder '...T...+02:00' ewig live und
+ // Geister-Teilnehmer zaehlten als Zuschauer/Gastplaetze.
+ await env.DB.prepare("DELETE FROM live_participants WHERE julianday(last_seen_at) IS NULL OR julianday(last_seen_at)<=julianday('now','-45 seconds') OR julianday(last_seen_at)>julianday('now','+60 seconds')").run();
+ await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=COALESCE(ended_at,CURRENT_TIMESTAMP) WHERE status='live' AND (ended_at IS NOT NULL AND trim(CAST(ended_at AS TEXT))<>'')").run();
+ await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE status='live' AND (julianday(heartbeat_at) IS NULL OR julianday(heartbeat_at)<=julianday('now','-60 seconds') OR julianday(heartbeat_at)>julianday('now','+60 seconds'))").run();
+ await env.DB.prepare("DELETE FROM live_signals WHERE julianday(created_at) IS NULL OR julianday(created_at)<=julianday('now','-10 minutes') OR julianday(created_at)>julianday('now','+60 seconds')").run();
 }
 async function liveRoomRow(env,roomId){
  await liveCleanup(env);
@@ -3410,14 +3430,14 @@ async function liveRoomView(env,room,meId){
  const parts=await env.DB.prepare(`SELECT p.user_id,p.role,p.publishing,u.username,u.display_name,u.avatar_url,u.is_test_bot,
   COALESCE((SELECT SUM(g.coins) FROM live_gift_events g WHERE g.room_id=p.room_id AND g.sender_id=p.user_id AND g.applied=1),0) AS gift_coins
   FROM live_participants p JOIN users u ON u.id=p.user_id
-  WHERE p.room_id=? AND p.last_seen_at>datetime('now','-45 seconds') AND ${eligibleTarget('u')} ${noBlock}
+  WHERE p.room_id=? AND julianday(p.last_seen_at)>julianday('now','-45 seconds') AND julianday(p.last_seen_at)<=julianday('now','+60 seconds') AND ${eligibleTarget('u')} ${noBlock}
   ORDER BY CASE p.role WHEN 'host' THEN 0 WHEN 'guest' THEN 1 ELSE 2 END,p.joined_at`).bind(room.id,...noBlockBinds).all();
- const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:safeProfileName(p.display_name,p.username),avatar_url:safeStoredAvatarUrl(p.avatar_url,p.username),role:['host','guest','viewer'].includes(p.role)?p.role:'viewer',publishing:!!p.publishing,gift_coins:Number(p.gift_coins||0),is_test_bot:strictBot104(p.is_test_bot),is_me:p.user_id===meId}));
+ const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:safeProfileName(p.display_name,p.username),avatar_url:safeStoredAvatarUrl(p.avatar_url,p.username),role:['host','guest','viewer'].includes(p.role)?p.role:'viewer',publishing:!!p.publishing,gift_coins:Math.max(0,Number(p.gift_coins)||0),is_test_bot:strictBot104(p.is_test_bot),is_me:p.user_id===meId}));
  const hostFollowingRow=room.host_id===meId?null:await env.DB.prepare('SELECT 1 x FROM follows WHERE follower_id=? AND following_id=?').bind(meId,room.host_id).first().catch(()=>null);
  const ranking=[...participants].filter(p=>p.gift_coins>0).sort((a,b)=>b.gift_coins-a.gift_coins).slice(0,10);
  const hostEffects=await activeEffectsFor(env,[room.host_id]);
  const set=await env.DB.prepare('SELECT * FROM live_room_settings WHERE room_id=?').bind(room.id).first().catch(()=>null);
- const mods=await env.DB.prepare('SELECT user_id FROM live_moderators WHERE room_id=?').bind(room.id).all().catch(()=>({results:[]}));
+ const mods=await env.DB.prepare(`SELECT m.user_id FROM live_moderators m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND ${eligibleTarget('u')}`).bind(room.id).all().catch(()=>({results:[]})); // 113: geloeschte/gesperrte Moderatoren nicht anzeigen
  const reqs=await env.DB.prepare(`SELECT r.user_id,r.status,u.username,u.display_name,u.is_test_bot FROM live_guest_requests r JOIN users u ON u.id=r.user_id WHERE r.room_id=? AND r.status='pending' AND ${eligibleTarget('u')} ${noBlock} ORDER BY r.created_at LIMIT 20`).bind(room.id,...noBlockBinds).all().catch(()=>({results:[]}));
  // Snapshot 88 (KI2, 4215): Echtes Premium an Teilnehmern + Gast-Anfragen.
  const premiumEffects=await activeEffectsFor(env,[...participants.map(p=>p.user_id),...(reqs.results||[]).map(x=>x.user_id)]).catch(()=>new Map());
@@ -3425,7 +3445,7 @@ async function liveRoomView(env,room,meId){
  const extras=await liveExtras(env,room.id);
  const battle=await env.DB.prepare(`SELECT * FROM live_battles WHERE (room_id=? OR opponent_room_id=?) AND status IN ('pending','active') ORDER BY id DESC LIMIT 1`).bind(room.id,room.id).first().catch(()=>null);
  let battleView=null;
- if(battle){const otherId=battle.room_id===room.id?battle.opponent_room_id:battle.room_id;const other=await env.DB.prepare('SELECT r.gift_coins,r.likes_count,u.username,u.display_name,u.is_test_bot FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.id=?').bind(otherId).first().catch(()=>null);const sc=await env.DB.prepare('SELECT room_id,COALESCE(SUM(points),0) points FROM live_battle_scores WHERE battle_id=? GROUP BY room_id').bind(battle.id).all().catch(()=>({results:[]}));const scoreFor=id=>Number((sc.results||[]).find(x=>x.room_id===id)?.points||0);const fog=extras.fog_until&&Date.parse(extras.fog_until)>Date.now();const endsMs=battle.ends_at?Date.parse(String(battle.ends_at).replace(' ','T')+'Z'):null;const phase=battle.status==='pending'?'pending':(endsMs&&endsMs<=Date.now()?(endsMs+180000>Date.now()?'victory':'ended'):'active');const myPts=scoreFor(room.id),oppPts=scoreFor(otherId);const winner=phase==='victory'||phase==='ended'?(myPts>oppPts?'me':oppPts>myPts?'opponent':'tie'):null;const otherExtras=await liveExtras(env,otherId);battleView={id:battle.id,mode:battle.mode==='team'?'team':'solo',status:['pending','active'].includes(battle.status)?battle.status:'pending',phase,ends_at:battle.ends_at,victory_ends_at:endsMs?new Date(endsMs+180000).toISOString():null,winner,my_score:fog&&phase==='active'?null:myPts,opponent_score:fog&&phase==='active'?null:oppPts,fog:!!fog&&phase==='active',multiplier:liveMultiplier(extras),speed_until:safeExtrasView(extras).speed_until,speed_phase:safeExtrasView(extras).speed_phase,boost_until:safeExtrasView(extras).boost_until,team_scores:safeExtrasView(extras).team_scores,opponent:other?{username:other.username,display_name:safeProfileName(other.display_name,other.username),is_test_bot:strictBot104(other.is_test_bot)}:null,is_challenger:battle.room_id===room.id,victory_task:safePublicText(extras.victory_task||otherExtras.victory_task,200,null,'live-gift'),victory_task_response:safePublicText(extras.victory_task_response||otherExtras.victory_task_response,200,null,'live-gift'),can_rematch:phase==='victory'||phase==='ended'}}
+ if(battle){const otherId=battle.room_id===room.id?battle.opponent_room_id:battle.room_id;const other=await env.DB.prepare('SELECT r.gift_coins,r.likes_count,r.status,r.heartbeat_at,u.username,u.display_name,u.is_test_bot FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.id=?').bind(otherId).first().catch(()=>null);const sc=await env.DB.prepare('SELECT room_id,COALESCE(SUM(points),0) points FROM live_battle_scores WHERE battle_id=? GROUP BY room_id').bind(battle.id).all().catch(()=>({results:[]}));const scoreFor=id=>Number((sc.results||[]).find(x=>x.room_id===id)?.points||0);const fog=extras.fog_until&&Date.parse(extras.fog_until)>Date.now();const endsMs=battle.ends_at?Date.parse(String(battle.ends_at).replace(' ','T')+'Z'):null;const otherLive113=!!other&&other.status==='live'&&Number.isFinite(Date.parse(String(other.heartbeat_at||'').replace(' ','T')+(String(other.heartbeat_at||'').includes('T')?'':'Z')))&&Date.parse(String(other.heartbeat_at||'').replace(' ','T')+(String(other.heartbeat_at||'').includes('T')?'':'Z'))>Date.now()-60000&&Date.parse(String(other.heartbeat_at||'').replace(' ','T')+(String(other.heartbeat_at||'').includes('T')?'':'Z'))<=Date.now()+60000;const phase=!otherLive113?'ended':battle.status==='pending'?'pending':(endsMs&&endsMs<=Date.now()?(endsMs+180000>Date.now()?'victory':'ended'):'active');const myPts=scoreFor(room.id),oppPts=scoreFor(otherId);const winner=phase==='victory'||phase==='ended'?(myPts>oppPts?'me':oppPts>myPts?'opponent':'tie'):null;const otherExtras=await liveExtras(env,otherId);battleView={id:battle.id,mode:battle.mode==='team'?'team':'solo',status:['pending','active'].includes(battle.status)?battle.status:'pending',phase,ends_at:battle.ends_at,victory_ends_at:endsMs?new Date(endsMs+180000).toISOString():null,winner,my_score:fog&&phase==='active'?null:myPts,opponent_score:fog&&phase==='active'?null:oppPts,fog:!!fog&&phase==='active',multiplier:liveMultiplier(extras),speed_until:safeExtrasView(extras).speed_until,speed_phase:safeExtrasView(extras).speed_phase,boost_until:safeExtrasView(extras).boost_until,team_scores:safeExtrasView(extras).team_scores,opponent:other?{username:other.username,display_name:safeProfileName(other.display_name,other.username),is_test_bot:strictBot104(other.is_test_bot)}:null,is_challenger:battle.room_id===room.id,victory_task:safePublicText(extras.victory_task||otherExtras.victory_task,200,null,'live-gift'),victory_task_response:safePublicText(extras.victory_task_response||otherExtras.victory_task_response,200,null,'live-gift'),can_rematch:phase==='victory'||phase==='ended'}}
  const poll=await env.DB.prepare("SELECT * FROM live_polls WHERE room_id=? AND status='open' ORDER BY id DESC LIMIT 1").bind(room.id).first().catch(()=>null);
  let pollView=null;
  if(poll){let opts=[];try{const parsed=JSON.parse(poll.options);opts=Array.isArray(parsed)?parsed.slice(0,4):[]}catch(e){}const votes=await env.DB.prepare('SELECT choice,COUNT(*) c FROM live_poll_votes WHERE poll_id=? GROUP BY choice').bind(poll.id).all().catch(()=>({results:[]}));pollView={id:poll.id,question:safePublicText(poll.question,200,'Umfrage','poll'),options:opts.map(o=>safePublicText(o,60,'','poll')),kind:['poll','gift','vote'].includes(poll.kind)?poll.kind:'poll',counts:opts.map((_,i)=>Number((votes.results||[]).find(v=>v.choice===i)?.c||0))};if(pollView.kind==='gift'){const gc=await env.DB.prepare('SELECT gift_name,COALESCE(SUM(coins),0) c FROM live_gift_events WHERE room_id=? AND applied=1 AND created_at>=? GROUP BY gift_name').bind(room.id,poll.created_at).all().catch(()=>({results:[]}));pollView.counts=opts.map(o=>Number((gc.results||[]).find(v=>v.gift_name===o)?.c||0))}}
@@ -3457,14 +3477,14 @@ async function liveRoomView(env,room,meId){
  const goalLabel=String(set?.goal_label||'').trim(),goalCoins=Number(set?.goal_coins||0);
  const goalView=goalLabel&&goalCoins>0?{label:safePublicText(goalLabel,120,'Ziel','live-title'),coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
  const extraView={...safeExtrasView(extras),my_team:['A','B'].includes(myTeam?.team)?myTeam.team:null,guess:null /* Snapshot 56: Ratespiel entfernt */};
- return {id:room.id,host_id:room.host_id,host_premium:!!(hostEffects.get(room.host_id)&&hostEffects.get(room.host_id).premium),wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({id:a.id,kind:safeUsername(String(a.kind||'')).slice(0,30),created_at:a.created_at,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_is_test_bot:strictBot104(room.host_is_test_bot),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
-  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?stripInvisible(set?.keywords||'').slice(0,1000):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,is_test_bot:strictBot104(x.is_test_bot),username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),premium:!!(premiumEffects.get(x.user_id)&&premiumEffects.get(x.user_id).premium)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:safeUsername(q.username),display_name:safeProfileName(q.display_name,q.username),is_test_bot:strictBot104(q.is_test_bot)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:safeUsername(pinned.username),display_name:safeProfileName(pinned.display_name,pinned.username),is_test_bot:strictBot104(pinned.is_test_bot),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),is_test_bot:strictBot104(x.is_test_bot),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
+ return {id:room.id,host_id:room.host_id,host_premium:!!(hostEffects.get(room.host_id)&&hostEffects.get(room.host_id).premium),wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({id:a.id,kind:safeUsername(String(a.kind||'')).slice(0,30),created_at:a.created_at,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_is_test_bot:strictBot104(room.host_is_test_bot),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status==='live'?'live':'ended',likes_count:Math.max(0,Number(room.likes_count)||0),gift_coins:Math.max(0,Number(room.gift_coins)||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
+  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?stripInvisible(set?.keywords||'').slice(0,1000):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,is_test_bot:strictBot104(x.is_test_bot),username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),premium:!!(premiumEffects.get(x.user_id)&&premiumEffects.get(x.user_id).premium)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:safeUsername(q.username),display_name:safeProfileName(q.display_name,q.username),is_test_bot:strictBot104(q.is_test_bot)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:safeUsername(pinned.username),display_name:safeProfileName(pinned.display_name,pinned.username),is_test_bot:strictBot104(pinned.is_test_bot),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),is_test_bot:strictBot104(x.is_test_bot),comments:Number(x.comments||0)})),reward_tier:Math.max(0,Number(room.gift_coins)||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),is_test_bot:strictBot104(x.is_test_bot),points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
-  creator_rank:Number(room.gift_coins||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
+  creator_rank:Math.max(0,Number(room.gift_coins)||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
 }
 async function liveParticipant(env,roomId,userId){
- return env.DB.prepare("SELECT * FROM live_participants WHERE room_id=? AND user_id=? AND last_seen_at>datetime('now','-45 seconds')").bind(roomId,userId).first();
+ return env.DB.prepare("SELECT * FROM live_participants WHERE room_id=? AND user_id=? AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds')").bind(roomId,userId).first(); // 113: Geist/Zukunft kein Teilnehmer
 }
 async function liveGuestApproved(env,room,userId){
  if(room.host_id===userId)return true;
@@ -4067,7 +4087,7 @@ async function handleLive(request,env,url,path){
  const auth=await requireAdult(request,env);if(auth.error)return auth.error;
  const me=auth.user;await liveCleanup(env);await ensureBubbleDesignColumns(env);
  if(request.method==='GET'&&path==='live'){
-  const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url,u.is_test_bot AS host_is_test_bot FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
+  const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url,u.is_test_bot AS host_is_test_bot FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND julianday(r.heartbeat_at)>julianday('now','-60 seconds') AND julianday(r.heartbeat_at)<=julianday('now','+60 seconds') AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
   const live=[];for(const room of rows.results||[]){if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))}
   const mine=live.find(r=>r.participants.some(p=>p.is_me))||null;
   return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
@@ -4249,16 +4269,16 @@ async function handleLive(request,env,url,path){
   let role='viewer';
   if(room.host_id===me.id)role='host';
   else if(body.role==='guest'&&await liveGuestApproved(env,room,me.id)){
-   const guests=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds') AND user_id<>?").bind(roomId,me.id).first();
+   const guests=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds') AND user_id<>?").bind(roomId,me.id).first();
    if(Number(guests?.c||0)<19)role='guest';
   }
   const existingPart=await env.DB.prepare('SELECT 1 x FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,me.id).first();
   // Snapshot 72 (KI2): Gast-Beitritt atomar gegen 19er-Cap, sonst Zuschauer.
   const joinUpd=await env.DB.prepare(`INSERT INTO live_participants (room_id,user_id,role,publishing)
-   SELECT ?,?,?,? WHERE ?<>'guest' OR (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds') AND user_id<>?)<19
+   SELECT ?,?,?,? WHERE ?<>'guest' OR (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds') AND user_id<>?)<19
    ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role,publishing=excluded.publishing,last_seen_at=CURRENT_TIMESTAMP
    WHERE excluded.role<>'guest' OR live_participants.role='guest'
-     OR (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds') AND user_id<>?)<19`)
+     OR (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds') AND user_id<>?)<19`)
    .bind(roomId,me.id,role,role==='viewer'?0:1,role,roomId,me.id,roomId,me.id).run().catch(()=>null);
   if(role==='guest'&&!joinUpd?.meta?.changes){
    role='viewer';
@@ -4326,14 +4346,14 @@ async function handleLive(request,env,url,path){
     return json({ok:false,code:'guest_not_approved',error:'Der Host muss dich erst als Gast freigeben.'},403);
    }
    if(role==='viewer'){
-   const guests=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds') AND user_id<>?").bind(roomId,me.id).first();
+   const guests=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds') AND user_id<>?").bind(roomId,me.id).first();
    if(Number(guests?.c||0)>=19)return json({ok:false,code:'guest_slots_full',error:'Alle 19 Gästeplätze sind belegt (maximal 20 Personen mit Host).'},409);
    role='guest';
    }
   }else if(!publishing&&role==='guest')role='viewer';
   // Snapshot 72 (KI2): Gast-Uebergang atomar gegen 19er-Cap.
   const hbUpd=await env.DB.prepare(`UPDATE live_participants SET role=?,publishing=?,last_seen_at=CURRENT_TIMESTAMP WHERE room_id=? AND user_id=?
-   AND (?<>'guest' OR role='guest' OR (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds') AND user_id<>?)<19)`)
+   AND (?<>'guest' OR role='guest' OR (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds') AND user_id<>?)<19)`)
    .bind(role,publishing,roomId,me.id,role,roomId,me.id).run();
   if(!hbUpd.meta?.changes&&role==='guest')
    return json({ok:false,code:'guest_slots_full',error:'Alle 19 Gästeplätze sind belegt (maximal 20 Personen mit Host).'},409);
@@ -4373,7 +4393,7 @@ async function handleLive(request,env,url,path){
   const set=await env.DB.prepare('SELECT keywords FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
   const words=String(set?.keywords||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
   if(room.host_id!==me.id&&words.some(w=>text.toLowerCase().includes(w)))return json({ok:false,code:'live_keyword',error:'Diese Nachricht wurde durch einen Stichwort-Filter gestoppt.'},403);
-  {const modErr=await moderateLiveText(env,me,text,'chat','Die Nachricht wurde nicht gesendet.');if(modErr)return modErr}
+  {const modErr=await moderateLiveText(env,me,text,'live-chat','Die Nachricht wurde nicht gesendet.');if(modErr)return modErr} // 113: Quelle ehrlich live-chat statt chat
   // Snapshot 75 (KI8, 2980): client_msg_id strikt - Array/Zahl wurde
   // still verworfen und die Nachricht ohne Dedupe gesendet.
   if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''
@@ -4394,16 +4414,12 @@ async function handleLive(request,env,url,path){
   if(mute&&room.host_id!==me.id)return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
   const a=body.audio;
   if(!a||typeof a!=='object'||Array.isArray(a))return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400);
-  const mime=typeof a.mime==='string'?a.mime.toLowerCase().split(';')[0].trim():'';
-  if(!['audio/webm','audio/ogg','audio/mp4'].includes(mime))return json({ok:false,code:'invalid_voice_type',error:'Nur Sprachnachrichten (WebM/Ogg/MP4).'},400);
-  const dur=a.duration_ms;
-  if(!Number.isSafeInteger(dur)||dur<500||dur>120000)return json({ok:false,code:'invalid_voice_duration',error:'Sprachnachricht im Live: 0,5 bis 120 Sekunden.'},400); // 100x: Frontend 120 s
-  const b64=typeof a.data_base64==='string'?a.data_base64:'';
-  if(!b64||b64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(b64))return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400);
-  let bin;try{bin=atob(b64)}catch(e){return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400)}
-  if(btoa(bin)!==b64||bin.length<512||bin.length>1000000||bin.length>16384+dur*40)return json({ok:false,code:'voice_too_large',error:'Sprachnachricht zu groß. Bitte kürzer aufnehmen.'},413);
-  const magicOk=mime==='audio/webm'?(bin.charCodeAt(0)===0x1a&&bin.charCodeAt(1)===0x45&&bin.slice(0,64).includes('webm')):mime==='audio/ogg'?bin.slice(0,4)==='OggS':bin.slice(4,8)==='ftyp';
-  if(!magicOk)return json({ok:false,code:'invalid_voice_type',error:'Keine gültige Sprachnachricht dieses Typs.'},400);
+  // 113 (6787): gleiche Magic-/Metadaten-Pruefung wie Kommentar-
+  // Voice (Live war schwaecher: WebM nur 2 Bytes, keine Tags/
+  // GPS-Metadaten-Pruefung, MP4-Boxen ungeprueft).
+  const vv113=validateCommentVoiceAudio({mime:a.mime,duration_ms:a.duration_ms,audio_base64:a.data_base64});
+  if(vv113.error)return vv113.error;
+  const mime=vv113.audio.mime,dur=vv113.audio.duration_ms,b64=vv113.audio.data_base64,bin={length:vv113.audio.byte_size};
   if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''&&(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9_-]{8,80}$/.test(body.client_msg_id)))return json({ok:false,error:'Ungültige Nachrichten-ID.'},400);
   const cmid=typeof body.client_msg_id==='string'&&body.client_msg_id?body.client_msg_id:null;
   if(cmid){const dup=await env.DB.prepare('SELECT id FROM live_voice_messages WHERE room_id=? AND user_id=? AND client_msg_id=?').bind(roomId,me.id,cmid).first().catch(()=>null);
@@ -4646,7 +4662,7 @@ async function handleLive(request,env,url,path){
    if(!pending)return json({ok:false,error:'Keine offene Gast-Anfrage von dieser Person.'},404);
    const appr=await env.DB.prepare(`UPDATE live_guest_requests SET status='approved'
      WHERE room_id=? AND user_id=? AND status='pending'
-     AND ((SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds'))
+     AND ((SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds'))
        +(SELECT COUNT(*) FROM live_guest_requests gr WHERE gr.room_id=? AND gr.status='approved' AND gr.user_id<>?
          AND NOT EXISTS(SELECT 1 FROM live_participants lp WHERE lp.room_id=gr.room_id AND lp.user_id=gr.user_id AND lp.role='guest' AND lp.publishing=1)))<19`)
      .bind(roomId,uid,roomId,roomId,uid).run();
@@ -5075,7 +5091,7 @@ async function handleLive(request,env,url,path){
     if(!isHost)result=fail('Nur der Host startet die Runde.',403);
     else if(row.status!=='lobby')result=fail('Spiel läuft schon.',409);
     else{
-     const parts=await env.DB.prepare("SELECT user_id,role FROM live_participants WHERE room_id=? AND last_seen_at>datetime('now','-45 seconds')").bind(roomId).all();
+     const parts=await env.DB.prepare("SELECT user_id,role FROM live_participants WHERE room_id=? AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds')").bind(roomId).all();
      const present=new Set((parts.results||[]).filter(x=>x.role==='host'||x.role==='guest').map(x=>x.user_id));
      st.players=st.players.filter(p=>p.user_id===me.id||present.has(p.user_id));
      if(st.players.length<meta.min){
@@ -5090,7 +5106,7 @@ async function handleLive(request,env,url,path){
     if(!isHost)result=fail('Nur der Host startet die Revanche.',403);
     else if(row.status!=='ended')result=fail('Revanche geht erst nach Spielende.',409);
     else{
-     const parts=await env.DB.prepare("SELECT user_id,role FROM live_participants WHERE room_id=? AND last_seen_at>datetime('now','-45 seconds')").bind(roomId).all();
+     const parts=await env.DB.prepare("SELECT user_id,role FROM live_participants WHERE room_id=? AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds')").bind(roomId).all();
      const present=new Set((parts.results||[]).filter(x=>x.role==='host'||x.role==='guest').map(x=>x.user_id));
      const keep=st.players.filter(p=>!p.left&&(p.user_id===me.id||present.has(p.user_id)));
      st.players=keep.length?keep:[liveGamePlayer(me,0)];st.scores={};st.winner_seat=null;st.draw=false;st.game_over=false;st.closed=false;st.invited=[];st.message='Revanche – Warte auf Mitspieler';status='lobby';result={ok:true,rematch:true}
@@ -5447,7 +5463,7 @@ async function handleLive(request,env,url,path){
      return json({ok:true,declined:true});
     }
     if(queued.status==='invited')return json({ok:true,invited:true,already:true,message:'Die Person ist schon eingeladen.'}); // Snapshot 70 (2475) kein Doppel-Alert
-    const guests=await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds'))+(SELECT COUNT(*) FROM live_guest_requests gr WHERE gr.room_id=? AND gr.status='approved' AND gr.user_id<>? AND NOT EXISTS(SELECT 1 FROM live_participants lp WHERE lp.room_id=gr.room_id AND lp.user_id=gr.user_id AND lp.role='guest' AND lp.publishing=1)) AS c`).bind(roomId,roomId,uid).first(); // Snapshot 72 (KI2)
+    const guests=await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds'))+(SELECT COUNT(*) FROM live_guest_requests gr WHERE gr.room_id=? AND gr.status='approved' AND gr.user_id<>? AND NOT EXISTS(SELECT 1 FROM live_participants lp WHERE lp.room_id=gr.room_id AND lp.user_id=gr.user_id AND lp.role='guest' AND lp.publishing=1)) AS c`).bind(roomId,roomId,uid).first(); // Snapshot 72 (KI2)
     if(Number(guests?.c||0)>=19)return json({ok:false,code:'guest_slots_full',error:'Alle 19 Gästeplätze sind belegt (maximal 20 Personen mit Host).'},409);
     await env.DB.batch([
      env.DB.prepare("UPDATE live_play_queue SET status='invited' WHERE room_id=? AND user_id=?").bind(roomId,uid),
@@ -5612,7 +5628,9 @@ async function handleApiRequest(context){
  // schon, Legacy direkt jetzt gleich). Echte Routen (shop/
  // catalog|purchase, location-info, dating/location, me/stats,
  // admin/stats, live/gifts/effects) bleiben unberuehrt.
- const gone111=path.toLowerCase();
+ let gone111=path.toLowerCase();
+ try{gone111=decodeURIComponent(gone111)}catch(e){} // 113: %66ilter/filter%73 ehrlich wie filter
+ gone111=gone111.replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
  if(gone111==='stats'||gone111.startsWith('stats/'))
   return json({ok:false,code:'stats_removed',error:'Diese Statistik gibt es nicht mehr. Eigene Zahlen stehen unter Mein Profil.',redirect:'/api/me/stats'},410);
  if(gone111==='profiles'||gone111.startsWith('profiles/'))
@@ -5632,8 +5650,10 @@ async function handleApiRequest(context){
  // ehrliche Antwort auch ohne DB/Session kommt; echte Routen
  // (live/*, games-Engine ueber Live, studio, shop/catalog|
  // purchase, dating/location, support/*, admin/*) unberuehrt.
- if(/^(filters?|effekte|effects?|vorlagen?|templates?|stickers?|editor)(\/|$)/.test(gone111))
-  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Im YouTube-Bereich geht Suche, Link einfügen und Merken.'},410);
+ if(/^(filters?|effekte|effects?|vorlagen?|templates?|stickers?|editor)(\/|$|\.|[-_])/.test(gone111)
+   ||/^(?:live|youtube|create|studio)\/(?:face[-_]?filters?|beauty[-_]?filters?|filters?|effekte|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge)(\/|$|\.|[-_])/.test(gone111)
+   ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichtsfilter|overlays?|transitions?)(\/|$|\.|[-_])/.test(gone111))
+  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Im YouTube-Bereich geht Suche, Link einfügen und Merken.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)(\/|$)/.test(gone111))
@@ -5647,8 +5667,8 @@ async function handleApiRequest(context){
  // Nur Mutationen mit Text-Segment; GET, Voice, Live, Spiele,
  // Support (Meldung ans Team), Admin, Auth und Dating (dort
  // Bot-/Profil-Codes) bleiben wie sie sind.
- if(request.method!=='GET'&&/^(rooms|groups|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls)\//.test(gone111)
-    &&gone111.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message'].includes(seg)))
+ if(request.method!=='GET'&&/^(rooms|groups|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(gone111)
+    &&gone111.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message','write','schreib','tippen','keyboard','chat-text','text-chat'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
@@ -5715,7 +5735,7 @@ async function handleApiRequest(context){
       username:loaded.u.username,
       display_name:loaded.u.display_name,bio:loaded.u.bio||null,
       interests:loaded.p.interests||null,gender:loaded.p.gender||null,
-      dating_visible:hasDatingProfile(loaded.p)&&hasDatingLocation(loaded.p)&&!!loaded.p.dating_visible,dating_profile_created:hasDatingProfile(loaded.p),has_dating_location:hasDatingLocation(loaded.p),
+      dating_visible:!strictBot104(auth.user.is_test_bot)&&hasDatingProfile(loaded.p)&&hasDatingLocation(loaded.p)&&!!loaded.p.dating_visible,dating_profile_created:hasDatingProfile(loaded.p),has_dating_location:hasDatingLocation(loaded.p),
       show_city:isOptIn(loaded.p.show_city),
       show_distance:isOptIn(loaded.p.show_distance),
       avatar_url:safeStoredAvatarUrl(loaded.u.avatar_url,loaded.u.username),
@@ -6359,8 +6379,8 @@ async function handleApiRequest(context){
   // friends/inbox (z. B. comments/5/text, dating/text,
   // friends/message, inbox/text) ehrlich voice_only statt
   // generisch 404. Alt-Listen (GET) und Voice-Routen bleiben.
-  if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox|chat)\//.test(path) // 111: chat/* + */voice/text ehrlich voice_only statt 404
-     &&path.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message'].includes(seg))){
+  if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox|chat|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(path.toLowerCase()) // 113: Synonyme + Case
+     &&path.toLowerCase().split('/').some(seg=>{try{seg=decodeURIComponent(seg)}catch(e){}return['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message','write','schreib','tippen','keyboard','chat-text','text-chat'].includes(seg.replace(/\.[a-z0-9]+$/,''))})){ // 113: kodierte Segmente
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     if(path.startsWith('dating/')&&strictBot104(auth.user.is_test_bot))
       return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
@@ -7114,7 +7134,7 @@ async function handleApiRequest(context){
           is_moderator:roleRank(role)>=1,is_admin:roleRank(role)>=2,is_superadmin:role==='superadmin',
           ...(actorRole==='superadmin'?{is_main_admin:isMainAdmin(u)}:{}),
           is_banned:!isMainAdminName(u)&&bannedFlag(u.is_banned),is_suspended:!!suspensionInfo96(u),suspension:suspensionInfo96(u),email_verified:!!u.email_verified, // Snapshot 96: Strike-Sperre war in der Liste unsichtbar
-          dating_visible:!!u.dating_visible,dating_suspended:!!u.dating_suspended,is_test_bot:strictBot104(u.is_test_bot), // 105: Bot in Admin-Liste erkennbar
+          dating_visible:!strictBot104(u.is_test_bot)&&!!u.dating_visible,dating_suspended:!!u.dating_suspended,is_test_bot:strictBot104(u.is_test_bot), // 113: Bot nie Dating-sichtbar, erkennbar
           ...(maySeeWallet?{coins:wallet.coins,diamonds:wallet.diamonds,coins_eur:wallet.coins_eur,
             diamonds_eur:wallet.diamonds_eur,total_eur:wallet.total_eur}:{wallet_hidden:true}),
           created_at:u.created_at};
@@ -7197,7 +7217,7 @@ async function handleApiRequest(context){
         stmts.push(env.DB.prepare("UPDATE moderation_appeals SET status='overturned',decided_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='open'").bind(targetId))}
       await env.DB.batch(stmts);
       await audit('update-user',targetId,{from_role:targetRole,to_role:nextRole,is_banned:isBanned,display_name_changed:!!displayName});
-      return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?bannedFlag(target.is_banned):!!isBanned,is_suspended:isBanned===0?false:!!suspensionInfo96({...target,is_banned:isBanned===null?target.is_banned:isBanned})}});
+      return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isMainAdminName(target)?false:(isBanned===null?bannedFlag(target.is_banned):!!isBanned),is_suspended:isBanned===0?false:!!suspensionInfo96({...target,is_banned:isBanned===null?target.is_banned:isBanned})}});
     }
 
     if(request.method==='POST'&&path==='admin/wallet-adjust'){

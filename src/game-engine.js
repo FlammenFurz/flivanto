@@ -1,3 +1,27 @@
+// Snapshot 113 (KI4, Aufgaben 6731-6740): Animation-Queue-Infos
+// strikt nacheinander - persistente animation_queue (max. 8
+// Eintraege {seq,id,kind,seat,next_seat,started_at,until,
+// duration_ms,starts_turn,sequential}, seq monoton steigend,
+// jeder started_at >= until des Vorgaengers, nie zeitgleich;
+// ein Schritt waehrend laufender Animation wird ehrlich dahinter
+// eingereiht statt die laufende zu ueberschreiben). View/
+// Ergebnisse/Tick/runBots liefern animation_queue (mit abgeleitetem
+// status done/active/queued, position, starts_in_ms) +
+// animation_queue_length/-pending/-next top-level und im
+// ludo-Nest. Altbestand/Faelschungen (ueberlappende, doppelte,
+// falsche Sitz-/ID-/Dauer-Eintraege) werden in Normalize
+// bereinigt, fehlende Queue aus der laufenden Animation
+// rekonstruiert, andere Spiele tragen das Feld nicht.
+// Timeout-Ergebnisse (tick/verspaetete Aktion) tragen jetzt auch
+// dice/value/movable/captured/penalty_token/animation top-level
+// (nicht nur in moves[0]). Regeln sonst wie Snapshot 112: genau
+// 8 Spiele, Server entscheidet Wuerfel/Zuege/Punkte/Sieger,
+// Mensch 10-s-Deadline (System wuerfelt/zieht automatisch),
+// Werfen-Pflicht (wer kann und nicht wirft: Blitz, eigene Figur
+// ins Haus; Safe 5/15/25/35 + Start 0/10/20/30 schuetzen),
+// Ziel-Tanz dauerhaft im State (dancing_tokens), jeder Spieler
+// eigener Wuerfel (last_rolls/dice_by_player).
+//
 // Snapshot 112 (KI4, Aufgaben 6631-6640), Version 2027.01.01-108:
 // Genau 8 Spiele serverseitig (alte/unbekannte IDs ehrlich
 // game_rebuilding), Mensch Safe 5/15/25/35 + Start 0/10/20/30
@@ -905,6 +929,9 @@ export const LUDO_SPRUCH_KINDS = Object.keys(LUDO_SPRUECHE);
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43,
   turn_time_ms: LUDO_TURN_MS, turn_seconds: 10,
   sequential_turns: true, animation_ms: { ...LUDO_ANIMATION_MS },
+  // Snapshot 113: Animation-Queue strikt nacheinander (s. Kopf).
+  animation_queue_max: 8,
+  animation_queue: { max: 8, sequential: true },
   starts: [0, 10, 20, 30],
   // Snapshot 85 (Hats): je Seite ein Safe-Punkt (Mitte der Seite,
   // absolut +5 ab Farb-Start) - dort wird niemand geworfen/
@@ -1291,6 +1318,7 @@ const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
   'animation_id', 'animation_kind', 'animation_seat',
   'animation_next_seat', 'animation_started_at', 'animation_until',
   'animation_duration_ms', 'animation_seq', 'animation_starts_turn',
+  'animation_queue', // Snapshot 113
   // Snapshot 111: Spruch-Event gehoert zum alten Spiel.
   'last_spruch', 'spruch_last_id',
   'wished_suit'];
@@ -1549,14 +1577,128 @@ function ludoClearAnimation(st) {
 }
 function ludoAnimationObject(st, now = Date.now()) {
   if (!ludoAnimationPending(st, now)) return null;
-  return { id: st.animation_id, kind: st.animation_kind,
+  // Snapshot 113: seq/status/starts_in_ms - eine hinter einer
+  // laufenden Animation eingereihte Animation startet erst an
+  // deren Ende (status 'queued'), nie zeitgleich.
+  const queued = Number.isSafeInteger(st.animation_started_at)
+    && st.animation_started_at > now;
+  return { id: st.animation_id, seq: st.animation_seq ?? null,
+    kind: st.animation_kind,
     seat: st.animation_seat, next_seat: st.animation_next_seat,
     started_at: st.animation_started_at, until: st.animation_until,
     animation_until: st.animation_until,
     duration_ms: st.animation_duration_ms,
     remaining_ms: Math.max(0, st.animation_until - now),
+    starts_in_ms: queued ? st.animation_started_at - now : 0,
+    status: queued ? 'queued' : 'active',
     starts_turn: st.animation_starts_turn === true,
     sequential: true };
+}
+// Snapshot 113: Animation-Queue (persistiert, max. 8 Eintraege).
+// Eintrag = gespeicherte Animation ohne abgeleitete Restzeiten;
+// status/position/starts_in_ms entstehen erst in der View.
+const LUDO_ANIMATION_QUEUE_MAX = 8;
+function ludoAnimationQueueEntry(fields) {
+  return { seq: fields.seq, id: fields.id, kind: fields.kind,
+    seat: fields.seat, next_seat: fields.next_seat ?? null,
+    started_at: fields.started_at, until: fields.until,
+    duration_ms: fields.until - fields.started_at,
+    starts_turn: fields.starts_turn === true, sequential: true };
+}
+function ludoCurrentQueueEntry(st) {
+  if (!LUDO_ANIMATION_KINDS.includes(st.animation_kind)
+    || !Number.isSafeInteger(st.animation_seq)
+    || st.animation_seq < 1
+    || !Number.isSafeInteger(st.animation_started_at)
+    || !Number.isSafeInteger(st.animation_until)
+    || st.animation_until <= st.animation_started_at
+    || st.animation_until - st.animation_started_at
+      > LUDO_ANIMATION_MS.max
+    || st.animation_seat == null
+    || !st.players?.some((p) => p.seat === String(st.animation_seat))) {
+    return null;
+  }
+  return ludoAnimationQueueEntry({ seq: st.animation_seq,
+    id: `ludo-anim-${st.animation_seq}-${st.animation_kind}`,
+    kind: st.animation_kind, seat: String(st.animation_seat),
+    next_seat: st.animation_next_seat == null
+      ? null : String(st.animation_next_seat),
+    started_at: st.animation_started_at, until: st.animation_until,
+    starts_turn: st.animation_starts_turn === true });
+}
+// Altbestand ehrlich lesen: nur echte Sitze, passende ID/Dauer,
+// seq streng steigend und started_at >= until des Vorgaengers
+// (ueberlappende/gefaelschte Eintraege fallen raus, die gueltige
+// Reihenfolge bleibt). Laufende Animation steht immer als
+// letzter Eintrag in der Queue (fehlende Queue wird daraus
+// rekonstruiert). Lobby = keine Queue.
+function ludoNormalizeAnimationQueue(st, isLobby) {
+  if (isLobby || !isLudo(st)) { st.animation_queue = []; return; }
+  const seatOk = (seat) => seat != null
+    && st.players.some((p) => p.seat === String(seat));
+  const raw = Array.isArray(st.animation_queue)
+    ? st.animation_queue.slice(-64) : [];
+  const out = [];
+  for (const e of raw) {
+    try {
+      if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
+      const seq = e.seq, kind = e.kind;
+      if (!Number.isSafeInteger(seq) || seq < 1 || seq > 1000000000
+        || !LUDO_ANIMATION_KINDS.includes(kind)
+        || e.id !== `ludo-anim-${seq}-${kind}`
+        || !seatOk(e.seat)
+        || (e.next_seat != null && !seatOk(e.next_seat))
+        || !Number.isSafeInteger(e.started_at)
+        || !Number.isSafeInteger(e.until)
+        || e.until - e.started_at < 1
+        || e.until - e.started_at > LUDO_ANIMATION_MS.max) continue;
+      const prev = out[out.length - 1];
+      if (prev && (seq <= prev.seq || e.started_at < prev.until)) {
+        continue; // doppelt/ueberlappend = nie zeitgleich
+      }
+      out.push(ludoAnimationQueueEntry({ seq, id: e.id, kind,
+        seat: String(e.seat),
+        next_seat: e.next_seat == null ? null : String(e.next_seat),
+        started_at: e.started_at, until: e.until,
+        starts_turn: e.starts_turn === true }));
+    } catch { /* werfende Getter: Eintrag ehrlich verwerfen */ }
+  }
+  const current = ludoCurrentQueueEntry(st);
+  if (current && ludoAnimationPending(st)) {
+    const idx = out.findIndex((e) => e.seq === current.seq);
+    if (idx >= 0) out[idx] = current;
+    else if (!out.length || (current.seq > out[out.length - 1].seq
+      && current.started_at >= out[out.length - 1].until)) {
+      out.push(current);
+    } else {
+      while (out.length && (out[out.length - 1].seq >= current.seq
+        || out[out.length - 1].until > current.started_at)) out.pop();
+      out.push(current);
+    }
+  }
+  st.animation_queue = out.slice(-LUDO_ANIMATION_QUEUE_MAX);
+  const lastSeq = st.animation_queue.length
+    ? st.animation_queue[st.animation_queue.length - 1].seq : 0;
+  if (Number.isSafeInteger(st.animation_seq)
+    && st.animation_seq < lastSeq && !ludoAnimationPending(st)) {
+    st.animation_seq = lastSeq; // IDs nie wiederverwenden
+  }
+}
+function ludoAnimationQueueView(st, now = Date.now()) {
+  const raw = isLudo(st) && Array.isArray(st.animation_queue)
+    ? st.animation_queue : [];
+  const queue = raw.map((e, i) => ({ ...e, position: i,
+    order: i,
+    status: now >= e.until ? 'done'
+      : now >= e.started_at ? 'active' : 'queued',
+    starts_in_ms: Math.max(0, e.started_at - now),
+    remaining_ms: Math.max(0, e.until - now) }));
+  const pending = queue.filter((e) => e.status !== 'done');
+  return { animation_queue: queue,
+    animation_queue_length: queue.length,
+    animation_queue_pending: pending.length,
+    animation_queue_next: pending[0] ? { ...pending[0] } : null,
+    animation_queue_sequential: true };
 }
 // Snapshot 108: Gespeicherte Animation ohne remaining_ms - die
 // Restzeit ist abgeleitet (animation_until - server_now) und
@@ -1565,7 +1707,9 @@ function ludoAnimationObject(st, now = Date.now()) {
 // View-Animationen liefern remaining_ms weiter frisch.
 function ludoStoredAnimation(anim) {
   if (!anim) return null;
-  const { remaining_ms, ...stored } = anim;
+  // Snapshot 113: status/starts_in_ms sind abgeleitet (stale im
+  // gespeicherten last_move), remaining_ms wie bisher.
+  const { remaining_ms, starts_in_ms, status, ...stored } = anim;
   return stored;
 }
 function ludoAnimationView(st, now = Date.now()) {
@@ -1580,7 +1724,8 @@ function ludoAnimationView(st, now = Date.now()) {
     animation_until: animation?.until ?? null,
     animation_duration_ms: animation?.duration_ms ?? 0,
     animation_remaining_ms: animation?.remaining_ms ?? 0,
-    animation_starts_turn: !!animation?.starts_turn };
+    animation_starts_turn: !!animation?.starts_turn,
+    ...ludoAnimationQueueView(st, now) }; // Snapshot 113
 }
 // Snapshot 108: Dauerhafter Ziel-Tanz, nur aus echten Positionen
 // abgeleitet (ein gefaelschtes dancing-Flag im Altbestand zaehlt
@@ -1676,19 +1821,37 @@ function ludoSyncGoalDance(st) {
 }
 function ludoSetAnimation(st, { kind, seat, nextSeat = null,
   startsTurn = false, durationMs, now = Date.now() }) {
-  const seq = (Number.isSafeInteger(st.animation_seq)
-    && st.animation_seq >= 0 && st.animation_seq < 1000000000
-    ? st.animation_seq : 0) + 1;
+  // Snapshot 113: strikt nacheinander - laeuft noch eine
+  // Animation (oder steht eine in der Queue), startet die neue
+  // erst an deren Ende statt sie zu ueberschreiben/zeitgleich
+  // zu laufen. seq steigt ueber Queue + animation_seq monoton.
+  if (!Array.isArray(st.animation_queue)) st.animation_queue = [];
+  const last = st.animation_queue[st.animation_queue.length - 1];
+  const seq = Math.max(
+    Number.isSafeInteger(st.animation_seq)
+      && st.animation_seq >= 0 && st.animation_seq < 1000000000
+      ? st.animation_seq : 0,
+    last && Number.isSafeInteger(last.seq) ? last.seq : 0) + 1;
+  const prevUntil = Math.max(
+    ludoAnimationPending(st, now) ? st.animation_until : 0,
+    last && Number.isSafeInteger(last.until) ? last.until : 0);
+  const startedAt = prevUntil > now ? prevUntil : now;
   st.animation_seq = seq;
   st.animation_id = `ludo-anim-${seq}-${kind}`;
   st.animation_kind = kind;
   st.animation_seat = seat ?? null;
   st.animation_next_seat = nextSeat ?? null;
-  st.animation_started_at = now;
+  st.animation_started_at = startedAt;
   st.animation_duration_ms = Math.max(1,
     Math.min(LUDO_ANIMATION_MS.max, Math.floor(durationMs) || 1));
-  st.animation_until = now + st.animation_duration_ms;
+  st.animation_until = startedAt + st.animation_duration_ms;
   st.animation_starts_turn = startsTurn === true;
+  st.animation_queue.push(ludoAnimationQueueEntry({ seq,
+    id: st.animation_id, kind, seat: st.animation_seat,
+    next_seat: st.animation_next_seat, started_at: startedAt,
+    until: st.animation_until, starts_turn: startsTurn === true }));
+  st.animation_queue = st.animation_queue
+    .slice(-LUDO_ANIMATION_QUEUE_MAX);
   return ludoAnimationObject(st, now);
 }
 // Altbestand ehrlich lesen: nur echte, kurze, laufende Animation
@@ -1710,11 +1873,18 @@ function ludoNormalizeAnimation(st, isLobby, now = Date.now()) {
     && (st.animation_next_seat == null
       || seatOk(st.animation_next_seat))
     && Number.isSafeInteger(started) && Number.isSafeInteger(until)
-    && started <= now + 1000 && until > now
+    // Snapshot 113: eingereihte Animation darf erst am Ende der
+    // vorigen starten (Zukunft bis eine Max-Dauer), Riesen-
+    // Zukunft bleibt gefaelscht und wird geraeumt.
+    && started <= now + LUDO_ANIMATION_MS.max + 1000 && until > now
     && until - started >= 1
     && until - started <= LUDO_ANIMATION_MS.max
-    && until <= now + LUDO_ANIMATION_MS.max + 1000;
-  if (!valid) { ludoClearAnimation(st); return; }
+    && until <= now + 2 * LUDO_ANIMATION_MS.max + 1000;
+  if (!valid) {
+    ludoClearAnimation(st);
+    ludoNormalizeAnimationQueue(st, isLobby); // 113
+    return;
+  }
   st.animation_seat = String(st.animation_seat);
   st.animation_next_seat = st.animation_next_seat == null
     ? null : String(st.animation_next_seat);
@@ -1740,6 +1910,7 @@ function ludoNormalizeAnimation(st, isLobby, now = Date.now()) {
   if (!idOk) {
     st.animation_id = `ludo-anim-${st.animation_seq}-${st.animation_kind}`;
   }
+  ludoNormalizeAnimationQueue(st, isLobby); // Snapshot 113
 }
 // Snapshot 110: Eigener/Bot-Wurf - die Wuerfel-Animation (980 ms)
 // ist keine Denkzeit. Fenster um ihre Dauer verschieben, damit
@@ -4298,7 +4469,7 @@ function normalizeStateInner(st) {
       'animation_seat', 'animation_next_seat',
       'animation_started_at', 'animation_until',
       'animation_duration_ms', 'animation_seq',
-      'animation_starts_turn']) delete st[k]; // Snapshot 107
+      'animation_starts_turn', 'animation_queue']) delete st[k]; // 107/113
   }
   if (isVier(st)) {
     // Feste Stein-Farben je Sitz: Spieler 1 rot (beginnt), Spieler 2 gelb.
@@ -4797,7 +4968,7 @@ export function gameInit(st) {
   st.phase = 'roll'; st.dice = null; st.movable = []; st.roll_tries = 0;
   st.last_rolls = seatMap(); st.last_roll = null;
   st.last_spruch = null; st.spruch_last_id = null; // 111
-  ludoClearAnimation(st); st.animation_seq = 0; // Snapshot 107
+  ludoClearAnimation(st); st.animation_seq = 0; st.animation_queue = []; // 107/113
   ludoSyncGoalDance(st); // Snapshot 109: leerer Ziel-Tanz im State
   ludoSetTurnDeadline(st); // Snapshot 106: 10 s ab Spielstart
   st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (6 zum Rauskommen, 10 Sekunden je Zug)`;
@@ -6367,7 +6538,11 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     const out = ludoTimeoutAdvance(st, awards, 1, 'normal');
     return { ok: true, action, tick: true, timeout: true,
       auto: true, system: true, changed: out.moves.length > 0,
-      moves: out.moves, event: out.event, penalty: out.penalty,
+      moves: out.moves, dice: out.dice, value: out.value,
+      movable: out.movable, captured: out.captured,
+      captured_tokens: out.captured_tokens,
+      penalty_token: out.penalty_token, animation: out.animation,
+      event: out.event, penalty: out.penalty,
       spruch: out.spruch, last_spruch: out.last_spruch, // 111
       spruch_text: out.spruch_text,
       ...(out.status ? { status: out.status,
@@ -6379,7 +6554,11 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     const out = ludoTimeoutAdvance(st, awards, 1, 'normal');
     return { ok: true, action: 'timeout', timeout: true, auto: true,
       system: true, late_action: action, changed: out.moves.length > 0,
-      moves: out.moves, event: out.event, penalty: out.penalty,
+      moves: out.moves, dice: out.dice, value: out.value,
+      movable: out.movable, captured: out.captured,
+      captured_tokens: out.captured_tokens,
+      penalty_token: out.penalty_token, animation: out.animation,
+      event: out.event, penalty: out.penalty,
       spruch: out.spruch, last_spruch: out.last_spruch, // 111
       spruch_text: out.spruch_text,
       ...(out.status ? { status: out.status,
@@ -6792,7 +6971,7 @@ const VIEW_KEYS_BY_GAME = {
     'animation_id', 'animation_kind', 'animation_seat',
     'animation_next_seat', 'animation_started_at',
     'animation_until', 'animation_duration_ms', 'animation_seq',
-    'animation_starts_turn'], // Snapshot 106/107
+    'animation_starts_turn', 'animation_queue'], // 106/107/113
   'vier-gewinnt': ['board', 'last_move', 'winning_line', 'legal_columns'],
   'tic-tac-toe': ['board', 'last_move', 'winning_line', 'legal_cells'],
   kniffel: ['sheets', 'totals', 'held', 'roll_number', 'rolls_left',
@@ -7815,6 +7994,9 @@ function ludoTimeoutEntry(st, seat, action, r) {
     // Snapshot 107: Animations-Sperre des System-Schritts.
     animation: r.animation
       ? JSON.parse(JSON.stringify(r.animation)) : null,
+    animation_queue: r.animation_queue
+      ? JSON.parse(JSON.stringify(r.animation_queue))
+      : JSON.parse(JSON.stringify(st.animation_queue || [])), // 113
     animation_pending: !!r.animation_pending,
     animation_until: r.animation_until ?? null,
     animation_kind: r.animation_kind ?? null,
@@ -7930,6 +8112,15 @@ function ludoTimeoutAdvance(st, awards, maxSteps = 1,
   const last = moves[moves.length - 1] || null;
   return { moves, changed: moves.length > 0,
     status: st.game_over ? 'ended' : null,
+    // Snapshot 113: System-Schritt-Infos auch top-level.
+    dice: last?.dice ?? null, value: last?.value ?? null,
+    movable: last ? [...(last.movable || [])] : [],
+    captured: last?.captured ?? 0,
+    captured_tokens: last
+      ? (last.captured_tokens || []).map((c) => ({ ...c })) : [],
+    penalty_token: last?.penalty_token ?? null,
+    animation: last?.animation
+      ? JSON.parse(JSON.stringify(last.animation)) : null,
     event: last?.event ?? null, penalty: last?.penalty ?? null,
     spruch: last?.spruch ?? null, // Snapshot 111
     last_spruch: st.last_spruch ? { ...st.last_spruch } : null,
@@ -8043,6 +8234,7 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
             spruch: r.spruch ? { ...r.spruch } : null, // 111
             spruch_text: r.spruch?.text ?? null,
             animation: r.animation ?? null,
+            animation_queue: r.animation_queue ?? [], // 113
             animation_pending: !!r.animation_pending,
             animation_until: r.animation_until ?? null,
             turn_deadline_at: r.turn_deadline_at ?? null } : {}),
@@ -8066,6 +8258,8 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
             spruch_text: r.spruch?.text ?? null,
             animation: r.animation
               ? JSON.parse(JSON.stringify(r.animation)) : null,
+            animation_queue: r.animation_queue
+              ? JSON.parse(JSON.stringify(r.animation_queue)) : [], // 113
             animation_pending: !!r.animation_pending,
             animation_until: r.animation_until ?? null,
             entered_goal: !!r.entered_goal, in_goal: !!r.in_goal,

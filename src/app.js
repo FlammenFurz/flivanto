@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 113 (KI7, 6761-6770), Version 2027.01.01-109:
+// 50 Test-Bots echt DB/bestaetigt .invalid/Passwort + 🤖-
+// Anzeigename (Ausgabe erzwingt 🤖 auch nach Umbenennen),
+// Login/alles testen, jeder Bot eine Support-Meldung (Seed
+// meldet Erfolg nur mit Meldung + 🤖/18+/Rolle user in DB),
+// Seed/Liste/Loeschen nur Haupt-Admin (Modus an, sonst 404),
+// Bots nie Dating. NEU 6763: GET /api/status + /api/live-
+// status = leichter Auto-Live-Check (Version + nur Bot-
+// Counts, keine Nutzerzahl/Namen/Mails, read-only, kein
+// Ensure/DDL, max. 2 Queries; DB-Fehler ehrlich 503 mit
+// Version). Haupt-Admin nie ausgesperrt, Wallet alles bis 0
+// kein Floor, nie negativ. Migration 6701-6800 nur Datei.
 // Snapshot 112 (KI7, 6661-6670), Version 2027.01.01-108:
 // 50 Test-Bots echt DB/bestaetigt .invalid/Passwort erkennbar/
 // Login/Support, nur Haupt-Admin seed/loeschen, nie Dating;
@@ -272,6 +284,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
+const APP_VERSION_113 = '2027.01.01-109'; // 113/6768, Health+Status
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -1041,8 +1054,13 @@ function safeDisplayName(u) {
   // Snapshot 66 (KI8, 2071): Altbestand-Imitation ('MrFlammenfurz'
   // als Anzeigename eines fremden Kontos) nicht weiter anzeigen.
   if (isImpersonatingName(name, u?.username)) return u?.username || '🚫 Entfernter Name';
-  return ['warn', 'permanent'].includes(classifyText(name, 'profile').action)
+  const shown = ['warn', 'permanent'].includes(classifyText(name, 'profile').action)
     ? (u?.username || '🚫 Entfernter Name') : name;
+  // 113/6761: Test-Bots bleiben 🤖-erkennbar, auch wenn der
+  // Anzeigename spaeter geaendert wurde (Seed setzt 🤖, die
+  // Ausgabe erzwingt es; Username/is_test_bot bleiben ebenso).
+  return strictFlag(u?.is_test_bot) && !shown.startsWith('🤖')
+    ? '🤖 ' + [...shown].slice(0, 47).join('') : shown;
 }
 // Snapshot 66 (KI8, 2074): Altbestand-Raumtitel (Bidi/Verbotenes)
 // nicht roh in Liste/Ansicht - wie safeDisplayName, ohne Verwarnung.
@@ -4933,11 +4951,18 @@ async function seedTestBots(env, actor, body) {
   // Bots bestaetigt, als Bot markiert, .invalid-Mail, nicht
   // gesperrt. Sonst ehrlich 503 statt Fake-'50 angelegt'.
   const verifyRows = await all(env,
-    `SELECT id,username,email,email_verified_at,is_test_bot,is_banned,suspended_until,is_admin,is_main_admin
+    `SELECT id,username,display_name,email,birthdate,role,email_verified_at,is_test_bot,is_banned,suspended_until,deactivated_at,is_admin,is_main_admin
      FROM users WHERE id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
     ...specs.map((b) => b.id));
+  // 113/6761: Erfolg nur, wenn der Bot auch 🤖-erkennbar,
+  // 18-120, Rolle user und nicht deaktiviert in der DB steht
+  // (einloggen/alles testen muss wirklich gehen).
   const verifiedBots = verifyRows.filter((r) => strictFlag(r.is_test_bot)
-    && presentTs(r.email_verified_at) && !strictFlag(r.is_banned)
+    && /^TestBot([1-9]|[1-4]\d|50)$/.test(String(r.username || ''))
+    && String(r.display_name || '').startsWith('🤖')
+    && presentTs(r.email_verified_at) && adultOk(r.birthdate)
+    && roleNorm(r) === 'user' && !presentTs(r.deactivated_at)
+    && !strictFlag(r.is_banned)
     && !activeSuspensionUntil(r) && !strictFlag(r.is_admin)
     && !strictFlag(r.is_main_admin)
     && String(r.email || '').trim().toLowerCase().endsWith('@' + TEST_BOT_DOMAIN));
@@ -5057,6 +5082,56 @@ async function deleteTestBots(env, actor, body) {
     message: `${deleted} Test-Bots gelöscht. Echte Konten wurden nicht angefasst.` });
 }
 
+// 113/6763: Leichter Auto-Live-Status fuer automatische
+// Live-Pruefung nach Deploy/Seed: Version + NUR Bot-Counts
+// (erwartet 50 bestaetigt + 50 mit Support-Meldung). Keine
+// Nutzerzahl, keine Namen/E-Mails/IDs, kein Wallet, keine
+// Standort-/Admin-Daten. Read-only: kein Ensure/DDL/Write,
+// max. 2 Queries (Users-Counts + Support-Count; fehlt die
+// Support-Tabelle ehrlich null statt Fake-0/503). Users-
+// Query-Fehler = ehrlich 503, Version steht trotzdem drin.
+// Hinweis Integrator: Router/Firewall kennen die Route noch
+// nicht als FW-exempt wie /api/health - Polling sparsam.
+async function liveStatus113(env) {
+  const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
+    snapshot: 113, db: false, counts: null, test_bots_ready: false,
+    checked_at: nowIso() };
+  if (!env?.DB)
+    return json(503, { ...base, reason: 'database_unavailable',
+      retryable: true, retry_after_seconds: 30 });
+  const botSql = `${FLAG_SQL('u.is_test_bot')}
+    AND lower(trim(u.email)) LIKE '%@${TEST_BOT_DOMAIN}'`;
+  let row;
+  try {
+    row = await first(env,
+      `SELECT
+        (SELECT COUNT(*) FROM users u WHERE ${botSql}) AS test_bots,
+        (SELECT COUNT(*) FROM users u WHERE ${botSql}
+          AND ${VERIFIED_SQL('u.email_verified_at')}
+          AND NOT ${FLAG_SQL('u.is_banned')}) AS test_bots_verified`);
+  } catch (e) {
+    console.error('live status', e && e.message);
+    return json(503, { ...base, reason: 'database_unavailable',
+      retryable: true, retry_after_seconds: 30 });
+  }
+  const count113 = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  let withReport = null;
+  try {
+    const r = await first(env,
+      `SELECT COUNT(DISTINCT b.user_id) AS n
+       FROM support_bug_reports b JOIN users u ON u.id=b.user_id
+       WHERE ${botSql}`);
+    withReport = count113(r?.n);
+  } catch { /* Support-Tabelle fehlt noch: ehrlich null */ }
+  const counts = { test_bots: count113(row?.test_bots),
+    test_bots_verified: count113(row?.test_bots_verified),
+    test_bots_with_support_report: withReport,
+    test_bots_expected: TEST_BOT_MAX };
+  return json(200, { ...base, ok: true, db: true, counts,
+    test_bots_ready: counts.test_bots_verified >= TEST_BOT_MAX
+      && withReport !== null && withReport >= TEST_BOT_MAX });
+}
+
 // 107/6166: Firewall darf den Haupt-Admin NIE aussperren.
 // Blockt sie trotzdem (IP-Bann/Muster im Passwort/Rate), geht
 // der Request nur durch, wenn er sich als Haupt-Admin ausweist:
@@ -5133,6 +5208,10 @@ export async function handleRequest(req, env) {
       return fail(410, 'youtube_removed',
         'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen, Merken, Vorlagen und Filter gibt es dort nicht mehr.',
         { reason: 'youtube_removed', retryable: false, youtube_enabled: false });
+    // 113/6763: Auto-Live-Status (Version/Bot-Counts, s. oben).
+    if ((path === '/api/status' || path === '/api/live-status')
+        && (method === 'GET' || method === 'HEAD'))
+      return await liveStatus113(env);
     if (path === '/api/health' && (method === 'GET' || method === 'HEAD')) {
       // Snapshot 57 (KI8): Health ehrlich - nicht nur "users lesbar",
       // sondern alle Kern-Tabellen, ohne die Registrierung/Login/
@@ -5188,7 +5267,7 @@ export async function handleRequest(req, env) {
         premium_extras_only: true, premium_required_for_basic: false,
         upload_enabled: false, // ehrlich: kein Video-Upload
         youtube_enabled: false, youtube_removed: true, // 112/6666 ehrlich entfernt (410)
-        app_version: '2027.01.01-108', // 112/6668
+        app_version: APP_VERSION_113, // 113/6768
         captcha: false, human_checkbox_only: true,
         // 91/4570: ehrliche Kommunikations-Regel (Backend-Stand).
         voice_only: { friends: true, chat_rooms: true, dating: true },
@@ -5293,6 +5372,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // hier: ohne Rang bleibt der Bereich unsichtbar (404).
     const ROUTE_METHODS = {
       '/api/health': ['GET', 'HEAD'], '/api/verify-email': ['GET', 'POST'],
+      '/api/status': ['GET', 'HEAD'], '/api/live-status': ['GET', 'HEAD'], // 113/6763
       '/api/password-reset/confirm-page': ['GET'],
       '/api/register': ['POST'], '/api/login': ['POST'],
       '/api/resend-verification': ['POST'],

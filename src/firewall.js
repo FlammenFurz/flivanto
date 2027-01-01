@@ -1,3 +1,19 @@
+// Flivanto eigene Firewall (Snapshot 113, KI8, 6771-6780):
+// Auto-Polling (Live-Raum 2s/Heartbeat 15s, Spiele-/Chat-/
+// Match-Poll) eigene Klasse 'polling' mit fairem User-Limit
+// und hohem IP-Limit nur fuer eingeloggte Nutzer (CGNAT/
+// geteilter Anschluss sperrt niemanden gegenseitig aus,
+// anonym bleibt eng), IP-Limits je Klasse getrennt vom
+// User-Limit, kein IP-Strike fuer geteilte IP-Aggregate,
+// Strike bei eingeloggten Angreifern aufs Konto statt IP,
+// eingeloggtes Polling nie IP-gebannt, Retry-After aus dem
+// Sliding Window berechnet statt pauschal Fensterende,
+// Crawler-UA nur bei Mutation/Auth/Unbekannt (Lesen/Vorschau
+// frei), X-Original-URL/X-Host-Smuggling, Origin strikt
+// (Pfad/Userinfo), Muster: data:text/html;base64, `id`/
+// ||whoami, SSTI Java-EL/Jinja, COPY TO PROGRAM, ldaps/smb.
+// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt, keine
+// rohe IP (nur Hash). Ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 112, KI8, 6671-6680):
 // SSTI/Log4Shell/CRLF/LDAP/XPath/XXE-Parameter, Cloud-Metadaten
 // 169.254.170.2+fd00:ec2::254, Scanner-UA erweitert, Origin
@@ -104,24 +120,35 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '112.1'; // 111/6571-6580 // 110/6465: unveraendert stark, Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-108'; // 112/6677
+export const FIREWALL_VERSION = '113.1'; // 113/6771-6780 Polling fair + Muster/Smuggling; Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-109'; // 112/6677
 
-// Routenklassen: limit = Requests je windowSec und IP-Hash
-// (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
-// User-ID, wenn eine Session bekannt ist. bodyCap = harte
-// Body-Kappe in Bytes (Handler-Kappen bleiben enger, wo sie es sind).
+// Routenklassen: limit = Requests je windowSec und User-ID
+// (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
+// Aggregat fuer EINGELOGGTE Nutzer (113/6771: geteilter
+// Anschluss/CGNAT - viele echte Nutzer hinter einer IP duerfen
+// sich nicht gegenseitig aussperren, das User-Limit bleibt die
+// eigentliche Bremse je Konto). Anonym gilt eng: min(ipLimit,
+// limit*3), Auth/Unbekannt immer limit (Credential-Stuffing/
+// Scanner). bodyCap = harte Body-Kappe in Bytes (Handler-
+// Kappen bleiben enger, wo sie es sind).
 export const FIREWALL_LIMITS = Object.freeze({
-  health: { limit: 300, windowSec: 60, bodyCap: 0 },
-  auth: { limit: 60, windowSec: 300, bodyCap: 32768 },
-  read: { limit: 900, windowSec: 60, bodyCap: 0 },
-  search: { limit: 180, windowSec: 60, bodyCap: 16384 },
-  write: { limit: 300, windowSec: 60, bodyCap: 262144 },
-  live: { limit: 900, windowSec: 60, bodyCap: 262144 },
-  upload: { limit: 90, windowSec: 60, bodyCap: 1600000 },
-  admin: { limit: 300, windowSec: 60, bodyCap: 65536 },
-  unknown: { limit: 120, windowSec: 60, bodyCap: 32768 },
-  static: { limit: 900, windowSec: 60, bodyCap: 0 },
+  health: { limit: 300, ipLimit: 900, windowSec: 60, bodyCap: 0 },
+  auth: { limit: 60, ipLimit: 60, windowSec: 300, bodyCap: 32768 },
+  read: { limit: 900, ipLimit: 4500, windowSec: 60, bodyCap: 0 },
+  // 113/6771 Auto-Polling: Live-Raum alle 2 s + Heartbeat
+  // 15 s (=34/Min), Spiele-Raum/Chat, Chat-/Match-/Freunde-
+  // Poll - je Geraet ehrlich <150/Min, Multi-Geraet erlaubt.
+  // User-Limit wie bisher Lesen (900, kein Rueckschritt),
+  // IP-Aggregat hoch nur eingeloggt, anonym eng (s. Guard).
+  polling: { limit: 900, ipLimit: 7200, windowSec: 60, bodyCap: 32768 },
+  search: { limit: 180, ipLimit: 900, windowSec: 60, bodyCap: 16384 },
+  write: { limit: 300, ipLimit: 1500, windowSec: 60, bodyCap: 262144 },
+  live: { limit: 900, ipLimit: 3600, windowSec: 60, bodyCap: 262144 },
+  upload: { limit: 90, ipLimit: 450, windowSec: 60, bodyCap: 1600000 },
+  admin: { limit: 300, ipLimit: 900, windowSec: 60, bodyCap: 65536 },
+  unknown: { limit: 120, ipLimit: 240, windowSec: 60, bodyCap: 32768 },
+  static: { limit: 900, ipLimit: 4500, windowSec: 60, bodyCap: 0 },
 });
 
 export const FIREWALL_MIGRATION_SQL = Object.freeze([
@@ -156,6 +183,10 @@ const SCANNER_SEGMENTS = new Set([
 const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml)$/i; // 109 php5/phtml
 const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid)/i; // 112/6671
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
+// 113/6775: reine Crawler/Scraper (keine In-App-Browser wie
+// WhatsApp/Telegram/Discord) - nur Mutation/Auth/Unbekannt
+// blockiert, Lesen/Link-Vorschau bleibt frei (s. Guard).
+const CRAWLER_UA = /(gptbot|chatgpt-user|ccbot|bytespider|ahrefsbot|semrushbot|mj12bot|dotbot|petalbot|amazonbot|claudebot|anthropic-ai|meta-externalagent|facebookexternalhit|twitterbot|linkedinbot|pinterestbot|applebot|bingbot|yandexbot|baiduspider|sogou|exabot|ia_archiver|dataforseo|serpstatbot|blexbot)/i;
 
 // Angriffsmuster mit wenigen Fehlalarmen. Normale deutsche Texte,
 // Apostrophe ("geht's"), Mathe ("1=1"), Code-Woerter einzeln
@@ -166,7 +197,8 @@ const PATTERNS = [
   ['xss', /\bon(error|load|click|dblclick|mouseover|mouseenter|mouseleave|mousedown|mouseup|focus|focusin|focusout|blur|toggle|start|begin|animationstart|animationend|transitionend|pointerover|pointerenter|pointerdown|keydown|keyup|keypress|input|change|submit|contextmenu|wheel|scroll|resize|dragstart|drop|play|canplay|loadeddata|begin|end|paste|copy|cut|auxclick|pointermove|pointerup|pointercancel|pointerout|pointerleave|touchstart|touchend|touchmove|animationcancel|beforeinput|compositionstart|compositionend|invalid|search|select|slotchange|beforetoggle|canplaythrough|cuechange|durationchange|emptied|ended|formdata|loadedmetadata|loadstart|message|offline|online|pagehide|pageshow|pause|playing|popstate|progress|ratechange|reset|seeked|seeking|stalled|suspend|timeupdate|unload|volumechange|waiting|gotpointercapture|lostpointercapture|visibilitychange|beforeunload|hashchange|afterprint|beforeprint|drag|dragend|dragenter|dragleave|dragover|abort)\s*=\s*["'`\w(]/i], // 106/108, 109/6371 Handler-Liste vollstaendig
   ['xss', /\b(srcdoc|xlink:href)\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html|<)/i], // 109/6371
   ['xss', /\bformaction\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html)\s*:/i], // 106
-  ['xss', /(javascript|vbscript|data\s*:\s*text\/html)\s*:/i],
+  ['xss', /(javascript|vbscript)\s*:|data\s*:\s*text\/html\s*[;:]/i], // 113 data:text/html;base64 (war nur mit Doppelpunkt)
+  ['xss', /style\s*=\s*["'][^"']*expression\s*\(|\bexpression\s*\(\s*(alert|document|eval|window)\b/i], // 113 CSS-expression, Mathe-Text bleibt
   ['xss', /document\s*\.\s*(cookie|location|write)\b/i],
   ['sqli', /\bunion[\s(]+(all[\s(]+)?select\b/i], // 111/6572 UNION(SELECT
   ['sqli', /\b(drop|truncate)\s+table\b/i],
@@ -180,6 +212,7 @@ const PATTERNS = [
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 111/6572 ' OR 2>1-- / 'a'<'b
   ['sqli', /\b(sleep|benchmark|pg_sleep)\s*\(|\bwaitfor\s+delay\b/i], // 111 WAITFOR DELAY ohne Klammer
   ['sqli', /\b(load\s+data\s+infile|copy\s+\w+\s+from\s+program|pg_read_file\s*\(|pg_ls_dir\s*\(|utl_http\b|dbms_pipe\b|attach\s+database\b)/i], // 111/6572
+  ['sqli', /\bcopy\b[^;]{0,80}\bto\s+program\b|\b(pg_sleep_for|dblink|lo_export|lo_import)\s*\(/i], // 113 COPY (SELECT..) TO PROGRAM
   ['sqli', /['"]\s*;\s*--/],
   ['sqli', /['"]\s*--(\s|$)/], // 109/6371 admin'--
   ['sqli', /\b(delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|create\s+table|grant\s+\w+\s+on)\b/i], // 109/6371 auch ohne Semikolon
@@ -191,8 +224,9 @@ const PATTERNS = [
   ['traversal', /(\/etc\/(passwd|shadow)|\/proc\/self|boot\.ini|win\.ini)\b/i],
   ['xxe', /<!\s*(doctype|entity)\b/i],
   ['command_injection', /(;\s*|\|\s*|&&\s*|\$\()\s*(rm\s+-rf|cat\s+\/etc|wget\s+https?:|curl\s+https?:|nc\s+-|bash\s+-|sh\s+-c|powershell\b)/i],
-  ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm)\b/i], // 110/6476 Backtick
-  ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|jar|netdoc|php|expect|phar|zip|rar|ssh2|data):\/\//i], // 111/6573 Wrapper-Schemata
+  ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm|id|whoami|uname|hostname|env|printenv)\b/i], // 110/6476 Backtick, 113 `id`
+  ['command_injection', /(;|\|\||&&|\|)\s*(id|whoami|uname|hostname)(\s+-\w+)?\s*(;|&&|\|\||\||$)/i], // 113 ||id/&&whoami, normaler Text bleibt
+  ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|ldaps|smb|afp|jar|netdoc|php|expect|phar|zip|rar|ssh2|data):\/\//i], // 111/6573 Wrapper, 113 ldaps/smb/afp
   ['ssrf', /\bphp:(filter|input|memory|temp)\b/i], // 111 php:filter ohne //
   ['ssrf', /\b(jar|netdoc):(https?|file):/i], // 110/6476 jar:http: ohne //
   ['ssrf', /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/i],
@@ -202,6 +236,8 @@ const PATTERNS = [
   ['ldap_injection', /\)\s*\(\s*[|&!]\s*\(?\s*[\w-]+\s*=|\*\s*\)\s*\(\s*[\w-]+\s*=/], // 112 LDAP-Filter
   ['xpath_injection', /['"]\s*(or|and)\s+(count|substring|string-length)\s*\(|\/\/\w+\[\s*@?[\w-]+\s*=/i], // 112 XPath
   ['command_injection', /\$\(\s*(curl|wget|nc|bash|sh|powershell|id|whoami|uname)\b|\|\|\s*(curl|wget|nc|bash|sh)\b/i], // 112
+  ['ssti', /(\$\{|#\{)[^}]{0,80}(class\.forname|java\.lang\.runtime|processbuilder|\bt\s*\()/i], // 113 Java-EL ${T(Runtime)}
+  ['ssti', /\{\{[^}]{0,80}(cycler|joiner|namespace|lipsum)\s*(\.|\()/i], // 113 Jinja-Globals, {{name}} bleibt
   ['xss', /<\s*(noscript|title|textarea|noembed|noframes|xmp)[^>]*>\s*<\s*(a|img|svg|math)\b[^>]*\bon\w+\s*=/i], // 112 mXSS
 ];
 
@@ -346,10 +382,26 @@ export function normalizeApiPath(pathname) {
   // 109/6372: Plus/Underscore als Trenner fuer die nie-blockiert-
   // und Dating-Routen (me+moderation+appeal, dating+location) -
   // diese Bindestrich-Formen sind sonst keine echten Routen.
-  return { 'me-moderation': 'me/moderation',
+  const exact = { 'me-moderation': 'me/moderation',
     'me-moderation-appeal': 'me/moderation/appeal',
     'me-moderation-ack': 'me/moderation/ack',
-    'dating-location': 'dating/location' }[joined] || joined;
+    'dating-location': 'dating/location' }[joined];
+  if (exact) return exact;
+  // 113/6771: Router-Aliase auch hier (livestream/room war
+  // 'unknown' 120/Min statt Polling, chat/game dito falsch
+  // klassifiziert) - nur erstes Segment, Namen unangetastet.
+  const segs = joined.split('/');
+  const alias = { chat: 'chat-rooms', chats: 'chat-rooms',
+    chatroom: 'chat-rooms', chatrooms: 'chat-rooms',
+    game: 'games', spiel: 'games', spiele: 'games',
+    'game-room': 'game-rooms', spielraum: 'game-rooms',
+    livestream: 'live', livestreams: 'live', 'live-rooms': 'live',
+    stream: 'live', streams: 'live', 'dating-app': 'dating',
+    menu: 'me', menue: 'me', navigation: 'me', nav: 'me',
+    'youtube-app': 'youtube', 'you-tube': 'youtube',
+    'yt-app': 'youtube', youtubeapp: 'youtube' }[segs[0]];
+  if (alias) { segs[0] = alias; return segs.join('/'); }
+  return joined;
 }
 
 const AUTH_PATHS = new Set(['login', 'register', 'verify-email',
@@ -357,7 +409,7 @@ const AUTH_PATHS = new Set(['login', 'register', 'verify-email',
   'password-reset/confirm', 'password-reset/confirm-page',
   'auth/social/start', 'auth/social/complete', 'auth/social/unlink']);
 const KNOWN_PREFIXES = ['chat-rooms', 'live', 'dating', 'shop', 'users',
-  'comments', 'admin', 'moderation', 'me', 'profile', // 112/6672 youtube entfernt -> unknown/410 im Router
+  'comments', 'admin', 'moderation', 'me', 'profile', 'matches', // 112 youtube raus, 113 matches echt (Call-Signale)
   'game-rooms', 'games', 'wallet', 'friends', 'inbox', 'messages',
   'feed', 'videos', 'media', 'auth', 'premium', 'report', 'search',
   'follow', 'follow-requests', 'block', 'unmatch', 'nearby', 'profiles', 'support',
@@ -382,6 +434,17 @@ export function classifyRoute(method, path) {
     || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
     || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
   else if (p === 'search' || p.startsWith('search/')) routeClass = 'search'; // 112 youtube raus
+  // 113/6771: Auto-Poll-Endpunkte eigene Klasse (s. Limits) -
+  // Live-Raum/Heartbeat/Lobby, Spiele-Raum/Chat, Chat-Raum-
+  // Nachrichten/Voice, Match-/Freunde-Voice, Match-Nachrichten,
+  // Call-Signale. Nur diese exakten Formen, alles andere
+  // Live/Spiele bleibt 'live'/'read' wie bisher.
+  else if ((m === 'GET' && (p === 'live' || p === 'live/room'
+      || /^game-rooms\/\d+(\/chat)?$/.test(p)
+      || /^chat-rooms\/\d+\/(messages|voice)$/.test(p)
+      || p === 'chat-rooms/match-voice' || p === 'chat-rooms/friend-voice'
+      || p === 'messages' || /^matches\/\d+\/call\/signals$/.test(p)))
+    || (m === 'POST' && p === 'live/heartbeat')) routeClass = 'polling';
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
     || p.startsWith('game-rooms')) routeClass = mutation ? 'live' : 'read';
   else if (!KNOWN_PREFIXES.some((k) => p === k || p.startsWith(`${k}/`)
@@ -392,7 +455,8 @@ export function classifyRoute(method, path) {
   // 256 KB) tragen: groessere Body-Kappe, Rate bleibt Write.
   const bodyCap = mutation && /^chat-rooms\/\d+\/messages$/.test(p)
     ? 600000 : lim.bodyCap;
-  return { routeClass, mutation, limit: lim.limit, windowSec: lim.windowSec, bodyCap };
+  return { routeClass, mutation, limit: lim.limit,
+    ipLimit: lim.ipLimit ?? lim.limit, windowSec: lim.windowSec, bodyCap }; // 113
 }
 
 function decodeRepeated(s, plusAsSpace = true) {
@@ -780,7 +844,8 @@ async function strike(env, subject, nowSec) {
 }
 
 // Sliding Window: aktuelles Fenster zaehlen, voriges gewichtet
-// dazu. Rueckgabe gewichtete Anzahl inkl. diesem Request.
+// dazu. Rueckgabe gewichtete Anzahl inkl. diesem Request plus
+// Rohwerte fuer ehrliches Retry-After (113/6772).
 async function countRequest(env, bucket, windowSec, nowSec) {
   const windowStart = Math.floor(nowSec / windowSec) * windowSec;
   await env.DB.prepare(
@@ -796,7 +861,24 @@ async function countRequest(env, bucket, windowSec, nowSec) {
     else previous = Number(r.count) || 0;
   }
   const elapsed = nowSec - windowStart;
-  return current + previous * (1 - elapsed / windowSec);
+  return { weighted: current + previous * (1 - elapsed / windowSec),
+    current, previous, windowStart };
+}
+
+// 113/6772: Wartezeit, bis das gewichtete Fenster wieder
+// unter dem Limit liegt (ohne neue Requests) - statt pauschal
+// bis Fensterende (Polling pausierte sonst bis 60 s, obwohl
+// der gewichtete Stand schon nach wenigen Sekunden frei ist).
+function retryAfterFor(count, limit, windowSec, nowSec) {
+  if (!count || count.weighted <= limit) return 1;
+  const elapsed = nowSec - count.windowStart;
+  let wait;
+  if (count.current <= limit && count.previous > 0) {
+    wait = windowSec * (1 - (limit - count.current) / count.previous) - elapsed;
+  } else if (count.current > limit) {
+    wait = (windowSec - elapsed) + windowSec * (1 - limit / count.current);
+  } else wait = windowSec - elapsed;
+  return Math.min(2 * windowSec, Math.max(1, Math.ceil(wait)));
 }
 
 function sessionToken(req, url) {
@@ -998,7 +1080,12 @@ export async function firewallGuard(request, env, opts = {}) {
     if (env.DB) {
       try {
         await ensureFirewallTables(env);
-        if (strikeIt && !mainAdmin && !neverBlock) retry = await strike(env, `ip:${ipHash}`, nowSec); // 100/5467
+        // 113/6773: Strike bei gueltiger Session aufs Konto,
+        // nicht auf die geteilte IP (CGNAT-Nachbarn duerfen
+        // nicht mitgebannt werden); anonym weiter IP-Hash.
+        if (strikeIt && !mainAdmin && !neverBlock)
+          retry = await strike(env,
+            earlyUser?.id ? `user:${earlyUser.id}` : `ip:${ipHash}`, nowSec);
         await logEvent(env, nowSec, category, routeClass, ipHash);
         try { await maybeCleanup(env, nowSec); } catch { /* egal */ } // 102/5668 Events wachsen nicht ewig
       } catch { /* Block steht auch ohne DB */ }
@@ -1124,6 +1211,17 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!structuralExempt && xfh && xfh.split(',')[0].trim().toLowerCase() !== url.host.toLowerCase()) {
     return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
+  // 113/6776: Routing-Override-Header liest kein Handler
+  // legit - X-Original-URL/X-Rewrite-URL/X-Host sind Cache-
+  // Poisoning-/Smuggling-Versuche wie X-Forwarded-Host.
+  if (!structuralExempt && (request.headers.has('x-original-url')
+      || request.headers.has('x-rewrite-url')
+      || request.headers.has('x-override-url')
+      || (request.headers.get('x-host')
+        && request.headers.get('x-host').split(',')[0].trim().toLowerCase()
+          !== url.host.toLowerCase()))) {
+    return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
+  }
   if (!structuralExempt && ip !== 'local' && !/^[0-9a-fA-F:.%]{3,50}$/.test(ip)) {
     return block(403, 'bad_ip', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
@@ -1189,6 +1287,13 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!neverBlock && !mainAdmin && !loginClaim && AUTOMATION_UA.test(ua) && routeClass !== 'health' && routeClass !== 'read') {
     return block(403, 'automation_ua', 'forbidden', 'Zugriff verweigert.');
   }
+  // 113/6775: Crawler/Scraper nie Mutation/Auth/Unbekannt/
+  // Admin/Upload - Lesen (Link-Vorschau, Polling-GET) frei,
+  // kein Strike (UA ist faelschbar, geteilte IP schonen).
+  if (!neverBlock && !mainAdmin && !loginClaim && CRAWLER_UA.test(ua)
+      && (mutation || ['auth', 'unknown', 'admin', 'upload'].includes(routeClass))) {
+    return block(403, 'crawler_ua', 'forbidden', 'Zugriff verweigert.');
+  }
   // Leerer/kaputter UA allein blockt kein Lesen (Session schuetzt)
   // und keine echte App-Mutation (CSRF-Header vorhanden); ohne
   // jedes Browser-Signal ist es ein Bot.
@@ -1222,15 +1327,28 @@ export async function firewallGuard(request, env, opts = {}) {
     } catch { /* keine APP_ORIGIN gesetzt */ }
     const origin = request.headers.get('origin');
     let originNorm = origin ? origin.replace(/\/+$/, '') : origin;
-    try { if (origin) originNorm = new URL(origin).origin; } catch { /* kaputt = nicht erlaubt */ }
-    if (origin && (origin === 'null' || !allowed.has(originNorm))) { // 112/6671 Origin null = sandboxed/fremd; 110 Host-Grossschreibung gleich
+    let originStrict = true;
+    try {
+      if (origin) {
+        const ou = new URL(origin);
+        originNorm = ou.origin;
+        // 113/6776: Browser serialisieren Origin ohne Pfad/
+        // Userinfo/Query - https://host/pfad oder
+        // https://fremd@host ist kein echter Browser-Origin.
+        originStrict = !ou.username && !ou.password && !ou.search
+          && !ou.hash && (ou.pathname === '/' || ou.pathname === '');
+      }
+    } catch { originStrict = false; /* kaputt = nicht erlaubt */ }
+    if (origin && (origin === 'null' || !originStrict || !allowed.has(originNorm))) { // 112 Origin null; 110 Host-Grossschreibung gleich
       return block(403, 'csrf_origin', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
     if (!origin) {
       const referer = request.headers.get('referer');
       if (referer) {
         let refererOk = false;
-        try { refererOk = allowed.has(new URL(referer).origin); } catch { refererOk = false; }
+        try { const ru = new URL(referer);
+          refererOk = !ru.username && !ru.password && allowed.has(ru.origin);
+        } catch { refererOk = false; }
         if (!refererOk) {
           return block(403, 'csrf_referer', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
         }
@@ -1259,29 +1377,50 @@ export async function firewallGuard(request, env, opts = {}) {
     try {
       await ensureFirewallTables(env);
       {
-        const ban = await env.DB.prepare(
-          'SELECT CAST(until AS INTEGER) AS until FROM fw_bans WHERE subject=?1').bind(`ip:${ipHash}`).first();
-        if (ban && ban.until > nowSec) {
-          await logEvent(env, nowSec, 'banned', routeClass, ipHash);
-          return { ok: false, category: 'banned', routeClass, ipHash,
-            response: jsonResponse(429, 'rate_limited',
-              'Zu viele Anfragen. Bitte kurz warten.', ban.until - nowSec) };
+        // 113/6773: Konto-Bann (Strike aufs Konto) gilt immer,
+        // IP-Bann nie fuer eingeloggtes Auto-Polling (geteilter
+        // Anschluss: ein Fremd-Strike darf kein laufendes Live
+        // anderer Nutzer abwuergen; User-Rate bleibt Bremse).
+        const subjects = user?.id ? [`user:${user.id}`] : [];
+        if (!(routeClass === 'polling' && user?.id))
+          subjects.push(`ip:${ipHash}`);
+        for (const subject of subjects) {
+          const ban = await env.DB.prepare(
+            'SELECT CAST(until AS INTEGER) AS until FROM fw_bans WHERE subject=?1').bind(subject).first();
+          if (ban && ban.until > nowSec) {
+            await logEvent(env, nowSec, 'banned', routeClass, ipHash);
+            return { ok: false, category: 'banned', routeClass, ipHash,
+              response: jsonResponse(429, 'rate_limited',
+                'Zu viele Anfragen. Bitte kurz warten.', ban.until - nowSec) };
+          }
         }
       }
       const ipCount = await countRequest(env, `${routeClass}:ip:${ipHash}`,
         cls.windowSec, nowSec);
-      let userCount = 0;
+      let userCount = null;
       if (user?.id) {
         userCount = await countRequest(env, `${routeClass}:user:${user.id}`,
           cls.windowSec, nowSec);
       }
-      const over = Math.max(ipCount, userCount);
-      if (over > cls.limit) {
-        const windowStart = Math.floor(nowSec / cls.windowSec) * cls.windowSec;
-        const retryAfter = Math.max(1, windowStart + cls.windowSec - nowSec);
-        // Nur klarer Flood (2x Limit) eskaliert zum kurzen Bann,
-        // ein legitimer Burst bekommt nur 429 + Retry-After.
-        const flood = over >= cls.limit * 2;
+      // 113/6771: IP-Aggregat fair - eingeloggt hohes ipLimit
+      // (viele echte Nutzer je Anschluss), anonym eng (Polling
+      // braucht ein Konto, Auth/Unbekannt wie bisher limit).
+      const ipLimit = user?.id ? cls.ipLimit
+        : routeClass === 'polling' ? 300
+        : ['auth', 'unknown'].includes(routeClass) ? cls.limit
+        : Math.min(cls.ipLimit, cls.limit * 3);
+      const ipOver = ipCount.weighted > ipLimit;
+      const userOver = !!userCount && userCount.weighted > cls.limit;
+      if (ipOver || userOver) {
+        const retryAfter = Math.max(
+          ipOver ? retryAfterFor(ipCount, ipLimit, cls.windowSec, nowSec) : 1,
+          userOver ? retryAfterFor(userCount, cls.limit, cls.windowSec, nowSec) : 1);
+        // Nur klarer Flood eskaliert zum kurzen Bann - und nur
+        // der Verursacher: Konto-Flood (2x User-Limit) oder
+        // anonymer IP-Flood. Geteiltes IP-Aggregat eingeloggt
+        // gibt nur 429, nie Strike gegen alle am Anschluss.
+        const flood = (!!userCount && userCount.weighted >= cls.limit * 2)
+          || (!user?.id && ipCount.weighted >= ipLimit * 2);
         return block(429, 'rate_limited', 'rate_limited',
           'Zu viele Anfragen. Bitte kurz warten.',
           { strikeIt: flood, retryAfter });

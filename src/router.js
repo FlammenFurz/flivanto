@@ -1,3 +1,17 @@
+// Snapshot 113 / KI8 (6771-6780): YouTube/Filter auch als
+// Segment ueberall (videos/youtube, me/yt, youtube-app,
+// you-tube) und filter/filters/facefilter ehrlich 410
+// (Live/Spiele-Ausnahme + Nutzername-Segmente bleiben),
+// Standort-Varianten city/stadt/standortdaten/gpsdaten/
+// geodaten/locationdata/where-are-you 410, Scrubber
+// city_name/*_city/koordinaten/*daten-Keys/position_x,
+// ::ffff:IPv4 voll raus, Dating-Standort wird schon im
+// Router auf 0,05-Raster gerundet + exakte Alias-Felder/
+// Query-Koordinaten gestrippt (exakt erreicht Handler/DB
+// nie), Scanner-Guard wie Firewall (UA-Liste/.env.local/
+// package.json), Antwort-Header x-powered-by raus.
+// Auto-Live-Polling fair: Firewall-Klasse 'polling' (113).
+// Haupt-Admin/Health/Logout nie ausgesperrt, keine rohe IP.
 // Snapshot 112 / KI8 (6671-6680), Version 2027.01.01-108:
 // YouTube-Routen komplett entfernt ehrlich 410 (auch yt/*,
 // kodiert), Vorlagen/Filter/Effekte ausserhalb Live/Spiele
@@ -197,7 +211,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-108'; // 112/6677, wie firewall.js
+export const FLIVANTO_VERSION = '2027.01.01-109'; // 112/6677, wie firewall.js
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -272,8 +286,8 @@ async function isMainAdminSession(request,env){
 }
 // Klare Angriffs-/Scanner-Muster (auch ohne firewall.js aktiv).
 // Bewusst eng: keine Suchtexte, keine normalen App-Pfade.
-const SCANNER_SEGMENTS=new Set(['.env','.git','.aws','.svn','wp-admin','wp-login.php','wp-content','xmlrpc.php','phpmyadmin','pma','adminer.php','.htaccess','.htpasswd','web.config','cgi-bin','actuator','solr','jenkins']);
-const SCANNER_UA=/(sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster|hydra|metasploit)/i;
+const SCANNER_SEGMENTS=new Set(['.env','.git','.aws','.svn','.hg','.ssh','wp-admin','wp-login.php','wp-content','wp-includes','xmlrpc.php','phpmyadmin','pma','adminer.php','adminer','.htaccess','.htpasswd','web.config','cgi-bin','actuator','solr','jenkins','package.json','composer.json','yarn.lock','.ds_store','id_rsa','credentials','.terraform','terraform.tfstate','config.php','phpinfo.php']); // 113 wie Firewall
+const SCANNER_UA=/(sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster|hydra|metasploit|nuclei|acunetix|nessus|openvas|wpscan|joomscan|whatweb|skipfish|arachni|havij|pangolin|netsparker|qualys|burpsuite|zaproxy|fimap|commix|xsser|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|censys|shodan|internetmeasurement|binaryedge|leakix|expanse|rapid7|tenable|stretchoid)/i; // 113 wie Firewall
 function scannerHit(rawPath,request){
   // 100/5471: Pfad-Treffer und UA-Treffer getrennt - Health/
   // Logout/Einspruch duerfen nie an einem UA-Wort haengen, und
@@ -292,7 +306,8 @@ function scannerHit(rawPath,request){
     // 101/5573: profile/avatar|banner/<name> - Name ist kein Scanner
     if(segs[i-2]==='profile'&&['avatar','banner'].includes(segs[i-1]))continue; // api-Praefix egal
     if(seg==='.well-known')continue; // 109 security.txt frei
-    if(seg==='..'||SCANNER_SEGMENTS.has(seg))return 'path';
+    if(seg==='..'||SCANNER_SEGMENTS.has(seg)
+      ||/^\.(env|git|aws|svn|hg|ssh)\./.test(seg))return 'path'; // 113 .env.local/.git.config
     if(/\.(php\d?|phtml|shtml|asp|aspx|jsp|cgi|env|sql|bak|ini|conf)$/.test(seg))return 'path';
   }
   const ua=request.headers.get('user-agent')||'';
@@ -702,7 +717,9 @@ export function scrubCoordinates(value,depth=0){
     const locKey=lk==='location'||lk.endsWith('_location')
       ||(lk.startsWith('location_')&&lk!=='location_updated_at') // 108 Zeitstempel bleibt
       ||lk==='place'||lk.startsWith('place_') // 108/6272 location_name/place_name
-       ||['venue','venue_name','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text','wohnort','heimatort','aufenthaltsort','lokation','ortung','grid_reference','os_grid_ref','utm_zone','home_town','current_town','home_village','birth_place','birthplace','wohn_gemeinde','heimat_gemeinde','stadtteil','district','neighborhood','neighbourhood','quarter','residence_city','living_city','coordinates_text','geo_text','current_position','last_position','gps_position','exact_position'].includes(lk) // 112/6675 Stadtteil/Position-Text // 108/6272, 110/6474, 111/6576 venueName/homeTown/birthPlace
+       ||['venue','venue_name','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text','wohnort','heimatort','aufenthaltsort','lokation','ortung','grid_reference','os_grid_ref','utm_zone','home_town','current_town','home_village','birth_place','birthplace','wohn_gemeinde','heimat_gemeinde','stadtteil','district','neighborhood','neighbourhood','quarter','residence_city','living_city','coordinates_text','geo_text','current_position','last_position','gps_position','exact_position','city_name','stadt_name','koordinaten','koordinate','standortdaten','gpsdaten','geodaten','positionsdaten','adressdaten','locationdata','coord_data'].includes(lk) // 113 cityName/koordinaten/*daten // 112 Stadtteil
+       ||(lk.endsWith('_city')&&lk!=='show_city') // 113 user_city/profile_city raus, city (grob, Swipe) + show_city-Flag bleiben
+       ||/^(position|pos)_[xy]$/.test(lk) // 113 position_x/pos_y
        ||/(?:^|_)(?:town|village|gemeinde)$/.test(lk) // 111/6576
        ||lk==='location_data'||lk==='location_info'
        ||['w3w','plus_code','pluscode','open_location_code','olc',
@@ -813,13 +830,14 @@ export function scrubCoordinates(value,depth=0){
    .replace(COORD_PAIR1,'[Standort entfernt]') // 96/5068
    // 105/5977: rohe IPv4/IPv6 in Texten raus (Versionen wie
    // 2027.01.01 bleiben: Oktette <=255, Wortgrenzen).
+   .replace(/::ffff:(?:\d{1,3}\.){3}\d{1,3}\b/gi,'[IP entfernt]') // 113 mapped IPv6 voll, nicht ::ffff:[IP].2.1
    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,m=>
      m.split('.').every(o=>Number(o)<=255)?'[IP entfernt]':m)
-   .replace(/\b[0-9a-fA-F:]*::[0-9a-fA-F:]+\b/g,'[IP entfernt]')
+   .replace(/\b[0-9a-fA-F:]*::[0-9a-fA-F:]+(?:%[a-zA-Z0-9]+)?\b/g,'[IP entfernt]') // 113 Zone fe80::1%eth0
    .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
      /[a-fA-F]/.test(m)?'[IP entfernt]':m);} // Uhrzeit 12:30:45 bleibt
  return value;}
-const SCRUB_HINT=/stadtteil|district|neighborhood|neighbourhood|quarter|current_position|last_position|gps_position|lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|town|village|gemeinde|birth|entfernt|markt|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
+const SCRUB_HINT=/city_name|_city|koordinaten|standortdaten|gpsdaten|geodaten|positionsdaten|position_[xy]|stadtteil|district|neighborhood|neighbourhood|quarter|current_position|last_position|gps_position|lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|town|village|gemeinde|birth|entfernt|markt|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
  if(!response.body)return response;
@@ -930,7 +948,8 @@ export async function handleRequest(request,env){
    try{if(new URL(request.url).protocol==='https:'&&!headers.has('strict-transport-security'))
      headers.set('strict-transport-security','max-age=31536000; includeSubDomains');}catch(e){}
    // 109/6372: rohe IP nie in Antwort-Headern.
-   for(const h of ['x-forwarded-for','cf-connecting-ip','x-real-ip','x-client-ip','forwarded'])
+   for(const h of ['x-forwarded-for','cf-connecting-ip','x-real-ip','x-client-ip','forwarded',
+     'x-powered-by','x-aspnet-version','x-aspnetmvc-version']) // 113 Fingerprinting raus
      headers.delete(h);
    if(response.status===405&&!headers.has('allow'))headers.set('allow','GET, POST, PUT, PATCH, DELETE, HEAD');
    if(response.status===429&&!headers.has('retry-after'))headers.set('retry-after','60');
@@ -953,7 +972,7 @@ export async function handleRequest(request,env){
   // der Firewall nie blockiert (kein falscher DB-Fehler, Appeal-
   // Session und Ausgang bleiben immer offen).
   // 109/6372: logout-all fehlte - Scanner-UA blockierte den Ausgang.
-  const FW_EXEMPT=new Set(['health','me/moderation','me/moderation/appeal','me/moderation/ack','logout','logout-all']);
+  const FW_EXEMPT=new Set(['health','status','live-status','me/moderation','me/moderation/appeal','me/moderation/ack','logout','logout-all']);
   // 102/5671+5676: Klassifikation auch %-kodiert/Underscore
   // (me%2fmoderation%2fappeal war firewall-blockierbar,
   // friend_voice bekam falsches 512-KB-Body-Limit). Routing
@@ -1111,6 +1130,50 @@ export async function handleRequest(request,env){
       request=rewritten;
       if(fwChecked)markFirewallChecked(request);}catch(e){} // 106/6073 keine Doppelzaehlung in app.js
   }
+  // 113/6778: Standort nur grob - exakte Koordinaten duerfen
+  // Handler/DB/Logs nie erreichen. Query-Koordinaten auf
+  // Dating-Routen strippen (radius bleibt), Body auf das
+  // 0,05-Raster runden wie Frontend/Handler und exakte
+  // Alias-Felder entfernen. share_exact/exact/precision
+  // bleiben, damit der Handler ehrlich ablehnt statt still
+  // zu speichern. Kaputtes JSON bleibt Handler-400.
+  if(['dating/location','dating/discover','nearby'].includes(guardPath)){
+    try{const u113=new URL(request.url);
+      let changed113=false;
+      for(const k of [...u113.searchParams.keys()])
+        if(/^(lat|lon|lng|latitude|longitude|coords?|coordinates|koordinaten|location|standort|gps|geo|address|adresse|street|strasse|straße|plz|postal_?code|zip|city|stadt|geohash|plus_?code|what3words|w3w|position)$/i.test(k)){
+          u113.searchParams.delete(k);changed113=true;}
+      if(changed113){
+        const cfQ113=request.cf;
+        request=new Request(u113.toString(),request);
+        try{if(cfQ113)request.cf=cfQ113;}catch(e){}
+        if(fwChecked)markFirewallChecked(request);}}catch(e){}
+    if(guardPath==='dating/location'
+       &&['POST','PUT','PATCH'].includes(method)
+       &&request.headers.get('content-length')!==null // 113 kein unbegrenztes Clone-Lesen
+       &&Number(request.headers.get('content-length'))<=524288){
+      try{const text113=await request.clone().text();
+        const body113=text113?JSON.parse(text113):null;
+        if(body113&&typeof body113==='object'&&!Array.isArray(body113)){
+          const coarse113=v=>Number((Math.round(v/0.05)*0.05).toFixed(2));
+          if(typeof body113.latitude==='number'&&Number.isFinite(body113.latitude)
+             &&Math.abs(body113.latitude)<=90)
+            body113.latitude=coarse113(body113.latitude);
+          if(typeof body113.longitude==='number'&&Number.isFinite(body113.longitude)
+             &&Math.abs(body113.longitude)<=180)
+            body113.longitude=coarse113(body113.longitude);
+          for(const k of Object.keys(body113))
+            if(/^(lat|lon|lng|latlng|coords?|coordinates|koordinaten|location|standort|gps|geo|address|adresse|street|strasse|straße|plz|postal_?code|zip|city|stadt|city_?name|geohash|plus_?code|what3words|w3w|position|place|venue|home|exact_?lat|exact_?lon|exact_?latitude|exact_?longitude)$/i.test(k))
+              delete body113[k];
+          const headers113=new Headers(request.headers);
+          const out113=JSON.stringify(body113);
+          headers113.set('content-length',String(new TextEncoder().encode(out113).length));
+          const cf113=request.cf;
+          request=new Request(request.url,{method,headers:headers113,body:out113});
+          try{if(cf113)request.cf=cf113;}catch(e){}
+          if(fwChecked)markFirewallChecked(request);}}catch(e){/* Handler meldet ehrlich */}
+    }
+  }
   // 98: Body-Limit je Route + Voice-/Standort-Format ehrlich.
   if(['POST','PUT','PATCH','DELETE'].includes(method)){ // 109 DELETE-Body-Kappe wie Firewall
     const cl=request.headers.get('content-length');
@@ -1126,7 +1189,7 @@ export async function handleRequest(request,env){
   if(!['GET','POST','PUT','PATCH','DELETE','HEAD'].includes(method))
     return errJson(405,'method_not_allowed','Methode nicht erlaubt.');
   if(method==='HEAD'){
-    if(guardPath!=='health') return errJson(405,'method_not_allowed','Methode nicht erlaubt.'); // 102 kodiert
+    if(!['health','status','live-status'].includes(guardPath)) return errJson(405,'method_not_allowed','Methode nicht erlaubt.'); // 113 Auto-Live-Status HEAD
     const getRes=await handleRequest(new Request(request,{method:'GET'}),env);
     return new Response(null,{status:getRes.status,headers:getRes.headers});
   }
@@ -1157,9 +1220,18 @@ export async function handleRequest(request,env){
   // Route ehrlich 410 (auch kodiert via guardPath, auch ohne
   // DB), kein Handler, kein Fake-Erfolg, keine Vorlagen/
   // Filter/Effekte. Upload darunter bleibt 503 upload_disabled.
-  if(guardPath==='youtube'||guardPath.startsWith('youtube/')
-     ||guardPath==='yt'||guardPath.startsWith('yt/')){
-    const ytSegs=guardPath.split('/').slice(1)
+  // 113/6777: YouTube-Segment ueberall (videos/youtube,
+  // me/yt, youtube-app, you-tube waren generisch 503/404
+  // statt ehrlich 410); Nutzername-Segmente bleiben Profil.
+  const routeSegs113=guardPath.split('/').filter(Boolean);
+  const isNameSeg113=i=>(routeSegs113[0]==='users'&&i===1)
+    ||(routeSegs113[0]==='profile'
+      &&['avatar','banner'].includes(routeSegs113[1])&&i===2);
+  const ytAt113=routeSegs113.findIndex((seg,i)=>!isNameSeg113(i)
+    &&['youtube','yt','youtube-app','you-tube','yt-app','youtubeapp']
+      .includes(seg.replace(/\.[a-z0-9]+$/,'')));
+  if(ytAt113>=0){
+    const ytSegs=routeSegs113.slice(ytAt113+1)
       .map(seg=>seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,''));
     if(ytSegs.some(seg=>/(upload|hochladen)/.test(seg)))
       return errJson(503,'upload_disabled','Video-Upload wurde entfernt.');
@@ -1170,10 +1242,12 @@ export async function handleRequest(request,env){
   // 112/6672: Vorlagen/Filter/Effekte auch sonst raus -
   // ausser Live/Gesichtsfilter in Live und Spiele-Effekte,
   // die echte Funktionen sind. Ehrlich 410 statt 404-Raten.
+  // 113/6777: filter/filters/facefilter/beautyfilter plain
+  // fehlten (nur filter-*/face-filters), Nutzername bleibt.
   if(!/^(live|games|game-rooms)(\/|$)/.test(guardPath)
-     &&guardPath.split('/').some(seg=>
-       /^(templates?|vorlagen?|effects?|effekte?|stickers?|overlays?|transitions?|uebergaenge?|übergänge?|face-?filters?|gesichtsfilter|beauty-?filters?)$/.test(seg)
-       ||/^(template|vorlage|effect|effekt|filter)-/.test(seg)))
+     &&routeSegs113.some((seg,i)=>!isNameSeg113(i)
+       &&(/^(templates?|vorlagen?|filters?|effects?|effekte?|stickers?|overlays?|transitions?|uebergaenge?|übergänge?|face-?filters?|gesichtsfilter|beauty-?filters?|filter-?effekte?)$/.test(seg)
+       ||/^(template|vorlage|effect|effekt|filter|sticker|overlay)-/.test(seg))))
     return errJson(410,'templates_removed','Vorlagen, Filter und Effekte wurden entfernt.');
   // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
   // ist allgemein verboten - auch me/profile/location,
@@ -1185,12 +1259,13 @@ export async function handleRequest(request,env){
   // Legacy-404. Nur dating/location (grob) + Swipe bleibt.
   const locPath=guardPath; // 102/5673 auch %6cocation/doppelt kodiert
   const locSegs=locPath.split('/').filter(Boolean);
-  const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|coord|latlng|geolocation|geojson|geofence|geocode|geocoding|track|tracking|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation|wohnstadt|heimatstadt|hometown|birthplace|venue|town|gemeinde)([-.;].*)?$/; // 111/6579 // 102/5673, 110/6473 track/geojson/geofence/coord/latlng/geocode
+  const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|coord|latlng|geolocation|geojson|geofence|geocode|geocoding|track|tracking|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation|wohnstadt|heimatstadt|hometown|birthplace|venue|town|gemeinde|city|stadt|heimat|umgebung|naehe|nähe)([-.;].*)?$/; // 113 city/stadt/heimat/umgebung // 111/6579
   // 108/6271: whereami/locateme/findme standen im Kommentar
   // hinter // und waren nie aktiv (503 statt ehrlich 410).
   const isLocSeg=seg=>LOC_SEG.test(seg)
-    ||/[-+](location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse|address|anschrift|town|city|place|venue|gemeinde|village)$/.test(seg) // 107 +location, 110 home-address, 111 home-town/birth-place
-    ||['whereami','locateme','findme','standortlive','livelocation','livestandort','gpslive','livegps'].includes(seg.replace(/-/g,''))
+    ||/[-+](location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse|address|anschrift|town|city|stadt|place|venue|gemeinde|village)$/.test(seg) // 107 +location, 110 home-address, 111 home-town/birth-place
+    ||['whereami','locateme','findme','standortlive','livelocation','livestandort','gpslive','livegps','whereareyou','wobistdu','meinstandort','mylocation','currentlocation'].includes(seg.replace(/-/g,'')) // 113
+    ||/^(standort|gps|geo|location|positions|adress|koordinaten)(daten|data)$/.test(seg) // 113 standortdaten/gpsdaten/geodaten/locationdata
     ||/^(location|locations|standort|geo|gps|position|coords|ortung)\d+$/.test(seg); // 108 location2/geo2
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
   // <name> sind Profile/Bilder, kein Standort (users/<id>/
@@ -1230,9 +1305,11 @@ export async function handleRequest(request,env){
         ||/^(dating|friends|inbox)\/\d+\/(message|messages|chat|dm)$/.test(guardPath)
         ||/^comments\/\d+\/(reply|antwort)$/.test(guardPath)))
     return errJson(400,'voice_only','Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
-  if(!env.DB&&guardPath!=='health') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
+  if(!env.DB&&!['health','status','live-status'].includes(guardPath)) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
+  if(guardPath==='status'||guardPath==='live-status'){ // 113 Auto-Live, read-only, kein Compat/DDL
+    const sr=await handleNew(request,env); return finalize(sr);}
   if(guardPath==='health'){ // 102 kodiert
     // 97/5165: heilbare DB erst heilen (Compat), sonst falscher
     // DB-Fehler bei ok Login. Echter Ausfall: Compat wirft, App-
