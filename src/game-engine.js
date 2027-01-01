@@ -1,3 +1,27 @@
+// Snapshot 114 (KI4, Aufgaben 6831-6840): Bots sind jetzt hart
+// als Bots gekennzeichnet - ein KI-Sitz kann keinen Menschen-
+// Namen mehr tragen (gamePlayer/normalizeState akzeptieren fuer
+// is_ai nur Namen aus BOT_NAMES, alles andere wird der erste
+// freie Bot-Name; vorher hiess ein Bot z. B. "Daniel" und war
+// nur am is_ai-Flag erkennbar). Spieler tragen zusaetzlich
+// is_bot (= is_ai) im State und bot_label ("🤖 Bot Tim (KI)")
+// in View/Ranking/Winner/runBots-/Timeout-Eintraegen.
+// GAMES/ACTIVE_GAME_TYPES/BOT_NAMES sind eingefroren: genau die
+// 8 Spiele, keine 9. ID kann zur Laufzeit dazukommen, andere
+// IDs lehnt die Engine weiter ehrlich ab (game_rebuilding).
+// Mensch-Fehler haben ehrliche Codes statt pauschal
+// invalid_move (roll: not_your_turn/wrong_phase, move:
+// invalid_token/not_your_turn/wrong_phase, finish: host_only;
+// reason = Code, retryable wie Snapshot 112). Deadline-View
+// nennt das Auto-System explizit (auto_timeout/system_auto/
+// timeout_action 'tick'). Regeln sonst wie Snapshot 113:
+// 10-s-Zug (System wuerfelt/zieht automatisch per tick/
+// runBots/verspaeteter Aktion), Werfen-Pflicht (wer kann und
+// nicht wirft: Blitz, eigene Figur ins Haus; Safe 5/15/25/35
+// + Start 0/10/20/30 schuetzen), dancing_tokens dauerhaft im
+// State, Server entscheidet Wuerfel/Zug/Sieger (Override-
+// Felder werden abgelehnt).
+//
 // Snapshot 113 (KI4, Aufgaben 6731-6740): Animation-Queue-Infos
 // strikt nacheinander - persistente animation_queue (max. 8
 // Eintraege {seq,id,kind,seat,next_seat,started_at,until,
@@ -769,7 +793,12 @@ export const GAMES = {
   memory: { title: 'Memory', icon: '🧠', min: 2, max: 4 },
   quiz: { title: 'Quiz', icon: '❓', min: 2, max: 4 },
 };
-export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino', 'memory', 'quiz'];
+export const ACTIVE_GAME_TYPES = Object.freeze(['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino', 'memory', 'quiz']);
+// Snapshot 114: Katalog eingefroren - genau diese 8 Spiele,
+// keine weitere ID kann zur Laufzeit aktiv werden.
+Object.freeze(BOT_NAMES);
+for (const meta of Object.values(GAMES)) Object.freeze(meta);
+Object.freeze(GAMES);
 export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.';
 export function isActiveGameType(type) { return typeof type === 'string' // Snapshot 80: ['ludo']/{toString} coercierte sonst zu true
   && Object.prototype.hasOwnProperty.call(GAMES, type); }
@@ -1232,21 +1261,31 @@ export function gamePlayer(u, i) {
       // Snapshot 72 (KI4): Bot ist nie ein Mensch (user_id/username null).
       user_id: userId,
       username: src.is_ai ? null : cleanPlayerName(src.username),
-      display_name: cleanPlayerName(src.display_name)
-        || cleanPlayerName(src.name)
-        || (src.is_ai ? BOT_NAMES[0]
-          : cleanPlayerName(src.username) || 'Spieler'), // Snapshot 78: erster Bot = Bot Tim, normalizeState vergibt Lisa/... an weitere
+      // Snapshot 114: Bot traegt nie einen Menschen-Namen -
+      // nur BOT_NAMES sind erlaubt, sonst erster Bot-Name
+      // (normalizeState vereindeutigt zu Lisa/Max/...).
+      display_name: src.is_ai
+        ? (BOT_NAMES.includes(cleanPlayerName(src.display_name))
+          ? cleanPlayerName(src.display_name)
+          : BOT_NAMES.includes(cleanPlayerName(src.name))
+            ? cleanPlayerName(src.name) : BOT_NAMES[0])
+        : cleanPlayerName(src.display_name)
+          || cleanPlayerName(src.name)
+          || cleanPlayerName(src.username) || 'Spieler',
       is_ai: !!src.is_ai,
+      is_bot: !!src.is_ai, // Snapshot 114: explizit gekennzeichnet
       // Snapshot 104: Test-Bot-Konto ehrlich markieren, KI nie.
       is_test_bot: !src.is_ai && userId != null && testBotFlag(src.is_test_bot),
       color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
   } catch { // werfende Getter (Snapshot 83): ehrlicher Leer-Sitz
     return { seat: `seat-${idx}`, user_id: null, username: null,
-      display_name: 'Spieler', is_ai: false, is_test_bot: false,
+      display_name: 'Spieler', is_ai: false, is_bot: false, is_test_bot: false,
       color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
   }
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
+// Snapshot 114: klare Bot-Kennzeichnung in jeder Antwort.
+const botLabel = (p) => (p?.is_ai ? `🤖 ${playerName(p)} (KI)` : null);
 // Snapshot 69 (KI4): Kein Sitz (null/undefined/'') ist NIE ein Spieler -
 // vorher matchte String(null) einen Sitz namens 'null' und '' einen
 // leeren Sitz, Zuschauer bekamen so fremde Haende/Zuege.
@@ -2032,6 +2071,10 @@ function ludoDeadlineView(st, now = Date.now()) {
     seconds_left: Math.ceil(remaining / 1000),
     time_limit_ms: LUDO_TURN_MS, turn_time_limit_ms: LUDO_TURN_MS,
     turn_seconds: 10, turn_expired: ludoTurnExpired(st, now),
+    // Snapshot 114: 10 s um = System wuerfelt/zieht automatisch
+    // (tick/runBots/verspaetete Aktion loesen es aus).
+    auto_timeout: active, system_auto: active,
+    timeout_action: active ? 'tick' : null,
     system_rolled: active && st.turn_system_rolled === true };
 }
 
@@ -3979,7 +4022,7 @@ function normalizeStateInner(st) {
   st.players = (Array.isArray(st.players) ? st.players.slice(0, 64) : []).map((p, i) => {
     if (!p || typeof p !== 'object' || Array.isArray(p)) {
       return { seat: `seat-${i}`, user_id: null, username: null,
-        display_name: null, is_ai: false, is_test_bot: false, left: true };
+        display_name: null, is_ai: false, is_bot: false, is_test_bot: false, left: true };
     }
     // Snapshot 93 (KI4): Namen/IDs wie gamePlayer bereinigen
     // (Steuer-/Bidi-Zeichen raus, user_id nur positiv-ganzzahlig,
@@ -3993,9 +4036,16 @@ function normalizeStateInner(st) {
       // (gamePlayer tat das schon, normalizeState nicht).
       user_id: userId,
       username: p.is_ai ? null : cleanPlayerName(p.username),
-      display_name: cleanPlayerName(p.display_name)
-        || cleanPlayerName(p.name), // Snapshot 78: Bot-Name unten nach Bot-Reihenfolge (Tim/Lisa), nicht Sitz-Index
+      // Snapshot 114: Bot-Name nur aus BOT_NAMES (s. gamePlayer),
+      // Vergabe unten nach Bot-Reihenfolge (Tim/Lisa/...).
+      display_name: p.is_ai
+        ? (BOT_NAMES.includes(cleanPlayerName(p.display_name))
+          ? cleanPlayerName(p.display_name)
+          : BOT_NAMES.includes(cleanPlayerName(p.name))
+            ? cleanPlayerName(p.name) : null)
+        : cleanPlayerName(p.display_name) || cleanPlayerName(p.name),
       is_ai: !!p.is_ai,
+      is_bot: !!p.is_ai, // Snapshot 114
       is_test_bot: !p.is_ai && userId != null && testBotFlag(p.is_test_bot),
     };
     if (p.left) clean.left = true;
@@ -5691,7 +5741,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     return fail('Das Spiel ist noch nicht gestartet.', 409, 'not_started');
   }
   if (action === 'finish') {
-    if (!isHost) return fail('Nur der Host beendet das Spiel.', 403);
+    if (!isHost) return fail('Nur der Host beendet das Spiel.', 403, 'host_only'); // Snapshot 114: ehrlicher Code
     if (st.phase === 'waiting' || st.phase === 'lobby'
       // Snapshot 78 (KI4): ungueltige Spielerzahl (Altbestand) -
       // ehrlich schliessen ohne Sieger/Award aus Alt-Punkten.
@@ -6566,7 +6616,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       ...ludoDeadlineView(st) };
   }
   if (action === 'roll') {
-    if (st.turn !== idx || st.phase !== 'roll') return fail('Du bist nicht am Würfeln.', 409);
+    if (st.turn !== idx) return fail('Du bist nicht am Zug.', 409, 'not_your_turn'); // Snapshot 114
+    if (st.phase !== 'roll') return fail('Erst die Figur ziehen, dann wieder würfeln.', 409, 'wrong_phase');
     st.dice = 1 + gameRandom(6);
     // Snapshot 106: System-Wurf per Timeout merken - dann fuehrt
     // das System auch den Pflichtwurf aus (keine Blitz-Strafe).
@@ -6660,8 +6711,10 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     // Snapshot 85: lokal rechnen - ein abgelehnter Zug darf den
     // Zustand nicht mutieren (movable wurde vorher ueberschrieben).
     const movableNow = st.phase === 'move' && st.dice ? ludoMovable(st, idx, st.dice) : [];
-    if (st.turn !== idx || st.phase !== 'move' || !Number.isInteger(t) || !movableNow.includes(t)) {
-      return fail('Diese Figur kann nicht ziehen.', 409);
+    if (st.turn !== idx) return fail('Du bist nicht am Zug.', 409, 'not_your_turn'); // Snapshot 114
+    if (st.phase !== 'move') return fail('Erst würfeln, dann eine Figur ziehen.', 409, 'wrong_phase');
+    if (!Number.isInteger(t) || !movableNow.includes(t)) {
+      return fail('Diese Figur kann nicht ziehen.', 409, 'invalid_token');
     }
     const tokens = st.tokens[me.seat];
     const from = tokens[t];
@@ -7000,18 +7053,21 @@ export function gameView(st, meSeat, status, isHost = false) {
   const scores = Object.fromEntries(st.players.map((p) => [p.seat, Number(st.scores?.[p.seat] || 0)]));
   const ranking = st.players.map((p) => ({
     seat: p.seat, user_id: p.user_id ?? null, name: playerName(p), is_ai: !!p.is_ai,
+    is_bot: !!p.is_ai, bot_label: botLabel(p), // Snapshot 114
     is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot), score: scores[p.seat],
   })).sort((a, b) => b.score - a.score);
   ranking.forEach((r, i) => { r.rank = i > 0 && ranking[i-1].score === r.score ? ranking[i-1].rank : i + 1; });
   const winner = st.players.find((p) => p.seat === st.winner_seat) || null;
   const winnerObj = winner && ended
     ? { seat: winner.seat, user_id: winner.user_id ?? null, name: playerName(winner), is_ai: !!winner.is_ai,
+      is_bot: !!winner.is_ai, bot_label: botLabel(winner), // Snapshot 114
       is_test_bot: !winner.is_ai && testBotFlag(winner.is_test_bot) } : null;
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     // Snapshot 71 (KI4): Kopie, damit Pollen/Zurueck (View lesen)
     // den Spielzustand nie ueber die View mutieren kann.
-    players: st.players.map((p) => ({ ...p })), scores, ranking, status, round: st.round || 1,
+    players: st.players.map((p) => ({ ...p, is_bot: !!p.is_ai, bot_label: botLabel(p) })), // Snapshot 114
+    scores, ranking, status, round: st.round || 1,
     winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) || isMemory(st) || isQuiz(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
@@ -7353,7 +7409,7 @@ export function gameView(st, meSeat, status, isHost = false) {
         ...VIER, board: view.board, legal_columns: view.legal_columns,
         last_move: view.last_move, winning_line: view.winning_line,
         draw: !!view.draw, move_count: view.move_count,
-        discs: st.players.slice(0, 2).map((p) => ({ seat: p.seat, color: p.color, name: playerName(p), is_ai: !!p.is_ai, is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot) })),
+        discs: st.players.slice(0, 2).map((p) => ({ seat: p.seat, color: p.color, name: playerName(p), is_ai: !!p.is_ai, is_bot: !!p.is_ai, bot_label: botLabel(p), is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot) })),
       },
     } : {}),
     ...(mauView ? {
@@ -7425,6 +7481,7 @@ export function gameView(st, meSeat, status, isHost = false) {
         draw: !!view.draw, move_count: view.move_count,
         symbols: st.players.slice(0, 2).map((p, i) => ({
           seat: p.seat, symbol: TTT.symbols[i], name: playerName(p), is_ai: !!p.is_ai,
+          is_bot: !!p.is_ai, bot_label: botLabel(p), // Snapshot 114
           is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot),
         })),
       },
@@ -7970,6 +8027,8 @@ function ludoChooseToken(st, idx, movable, strength = 'normal') {
 function ludoTimeoutEntry(st, seat, action, r) {
   const player = st.players.find((p) => p.seat === seat);
   return { seat, name: playerName(player), action,
+    is_ai: !!player?.is_ai, is_bot: !!player?.is_ai, // Snapshot 114
+    bot_label: botLabel(player),
     auto: true, timeout: true, system: true,
     dice: r.dice ?? st.dice ?? null, value: r.dice ?? st.dice ?? null,
     movable: [...(r.movable || [])],
@@ -8215,6 +8274,7 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     const r = gamePlay(st, current.seat, false, move.action, move.body, awards);
     if (r?.error) break;
     moves.push({ seat: current.seat, name: playerName(current), action: move.action,
+      is_ai: true, is_bot: true, bot_label: botLabel(current), // Snapshot 114
       ...(isMau(st) && move.body?.card ? { card: move.body.card } : {}),
       ...(isDomino(st) && move.action === 'play_tile' && move.body?.tile
         ? { tile: move.body.tile, end: move.body.end } : {}),
@@ -8323,6 +8383,7 @@ export function takeoverSeat(st, seat, user) {
   if (st.last_move_ids) delete st.last_move_ids[target.seat];
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = false;
+  target.is_bot = false; // Snapshot 114
   target.is_test_bot = isTestBot;
   target.user_id = userId;
   target.username = username;
@@ -8354,6 +8415,7 @@ export function seatToBot(st, seat) {
   if (st.last_move_ids) delete st.last_move_ids[target.seat]; // Snapshot 98
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = true;
+  target.is_bot = true; // Snapshot 114
   target.is_test_bot = false; // Snapshot 104: KI-Fueller ist kein Test-Konto
   target.user_id = null;
   target.username = null;

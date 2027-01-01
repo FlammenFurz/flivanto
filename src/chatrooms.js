@@ -1,3 +1,16 @@
+// Snapshot 114 (KI7, 6861-6870): WhatsApp-Chatliste
+// GET chat-rooms/whatsapp (+/poll, ETag/304): Gruppen (nur
+// eigene Mitgliedschaft) + Einzel (gegenseitige Freunde mit
+// Voice) + Dating-Match (nur echtes Match, Bots nie) in einer
+// Liste: type, letzte Voice (ohne Audio-Daten), Zeit,
+// ungelesen, Mitglieder (Gruppe Vorschau+Zahl), sortiert
+// neueste zuerst. POST whatsapp/groups erstellt private
+// Gruppe mit Mitgliedern, POST whatsapp/direct oeffnet
+// Einzel-Chat (nur Freunde), POST whatsapp/read setzt
+// gelesen (Gruppe last_read_voice_id). Text ehrlich
+// voice_only. Voice senden/hoeren + Dating-Anruf weiter
+// ueber friend-voice/:id/voice/match-voice + app.js
+// matches/:id/call/*. Wallet/Admin/Bots wie 113.
 // Snapshot 112 (Integrator, Version 2027.01.01-108): Text-/Standort-Routen
 // koordinaten/lat/lon/wohnort/textnachrichten/beitrag/post/dm
 // ehrlich voice_only auch ohne DB/Auth (vor Ensure), Segmente
@@ -1501,7 +1514,7 @@ const CHATROOM_CORE_COLUMNS = {
     'max_members', 'visibility', 'last_message_at', 'created_at',
     'updated_at', 'client_room_id'],
   chat_room_members: ['room_id', 'user_id', 'role',
-    'last_read_message_id', 'joined_at'],
+    'last_read_message_id', 'last_read_voice_id', 'joined_at'],
   chat_room_bans: ['room_id', 'user_id', 'banned_by', 'reason',
     'created_at'],
   chat_room_messages: ['id', 'room_id', 'sender_id', 'body',
@@ -1735,6 +1748,7 @@ const CHATROOM_DDL = [
        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('creator','moderator','member')),
        last_read_message_id INTEGER NOT NULL DEFAULT 0,
+       last_read_voice_id INTEGER NOT NULL DEFAULT 0,
        joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        PRIMARY KEY(room_id,user_id))`,
     `CREATE INDEX IF NOT EXISTS idx_chat_room_members_user ON chat_room_members(user_id,room_id)`,
@@ -1982,6 +1996,8 @@ const CHATROOM_ADD_COLUMNS = [
     ['chat_rooms', 'updated_at', 'TEXT'],
     ['chat_room_members', 'last_read_message_id',
       'INTEGER NOT NULL DEFAULT 0'],
+    ['chat_room_members', 'last_read_voice_id',
+      'INTEGER NOT NULL DEFAULT 0'], // 114/6861 WhatsApp-Ungelesen
     ['chat_room_members', 'joined_at', 'TEXT'],
     ['chat_room_bans', 'banned_by', 'INTEGER'],
     ['chat_room_bans', 'reason', 'TEXT'],
@@ -2373,10 +2389,11 @@ async function tryInsertMember(env, roomId, userId, mainAdminBypass = false) {
   // Beitritt sagt „voll“). Lesestand startet bei der neuesten
   // Nachricht: alte Historie vor dem Beitritt ist nicht „neu“.
   const r = await env.DB.prepare(
-    `INSERT INTO chat_room_members (room_id,user_id,role,last_read_message_id)
+    `INSERT INTO chat_room_members (room_id,user_id,role,last_read_message_id,last_read_voice_id)
      SELECT ?,?,CASE WHEN ?=(SELECT creator_id FROM chat_rooms WHERE id=?)
                       THEN 'creator' ELSE 'member' END,
-            COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0)
+            COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0),
+            COALESCE((SELECT MAX(id) FROM chatroom_voice_messages WHERE room_id=?),0)
       WHERE EXISTS (SELECT 1 FROM chat_rooms WHERE id=?)
         AND (? = 1 OR NOT EXISTS (SELECT 1 FROM chat_room_bans WHERE room_id=? AND user_id=?))
         AND (? = 1 OR (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
@@ -2386,7 +2403,7 @@ async function tryInsertMember(env, roomId, userId, mainAdminBypass = false) {
                  FROM chat_rooms WHERE id=?))
      ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role
        WHERE chat_room_members.role NOT IN ('creator','moderator','member')`)
-    .bind(roomId, userId, userId, roomId, roomId, roomId,
+    .bind(roomId, userId, userId, roomId, roomId, roomId, roomId,
       mainAdminBypass ? 1 : 0, roomId, userId,
       mainAdminBypass ? 1 : 0, roomId, roomId).run();
   return !!(r.meta && r.meta.changes);
@@ -3502,6 +3519,9 @@ async function handleChatRoomsInner(request, env, path) {
     (posInt(seg[0]) && seg[1] === 'messages') ||
     (posInt(seg[0]) && seg[1] === 'voice' && seg.length >= 3 &&
       seg.slice(2).some(segText)) ||
+    (['whatsapp', 'chatliste', 'inbox', 'threads'].includes(seg[0]) &&
+      seg.length >= 2 && seg.slice(1).some(segText) &&
+      !(seg.length === 2 && seg[1] === 'poll')) || // 114 poll!=Umfrage
     (posInt(seg[0]) && segText(seg[1]));
   // 111/6580: Text-Route ehrlich voice_only auch ohne DB/Auth
   // (war pauschal 503); Alt-Liste/Bild + eigene Nachricht
@@ -3619,6 +3639,480 @@ async function handleChatRoomsInner(request, env, path) {
         : fail(400, 'query_option_unsupported',
             'Diese Option gibt es hier nicht. Es wurde nichts geändert.');
     }
+  }
+
+  // ----- 114/6861-6863 WhatsApp-Chatliste -----
+  // GET    whatsapp?limit=&type=group|direct|dating
+  // GET    whatsapp/poll (wie Liste, ETag/304 leicht)
+  // POST   whatsapp/groups {name,description?,member_ids[],client_room_id?}
+  // POST   whatsapp/direct {user_id}  (nur gegenseitige Freunde)
+  // POST   whatsapp/read {type,id}    (group|direct|dating)
+  // Senden/Hoeren: Gruppe POST/GET :roomId/voice, Einzel
+  // friend-voice, Dating match-voice + Anruf app.js
+  // /api/matches/:id/call/signal|signals. Nur Voice.
+  if (['whatsapp', 'chatliste', 'inbox', 'threads'].includes(seg[0])) {
+    const waUnavailable = () => fail(503, 'chat_list_unavailable',
+      'Chatliste gerade nicht verfügbar. Es wurde nichts geändert. Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+    const waPerson = (id, username, display, avatar, bot, role) => ({
+      id, username: safeUsername(username),
+      display_name: strictBot104(bot)
+        ? '🤖 ' + String(safeDisplayName(display, username) || username || 'Test-Bot').replace(/^🤖\s*/, '')
+        : safeDisplayName(display, username),
+      avatar_url: safeAvatarUrl(avatar, username),
+      is_test_bot: strictBot104(bot),
+      ...(role ? { role } : {}) });
+    const waLastVoice = (r, audioUrl) => r.last_voice_id ? {
+      id: r.last_voice_id, kind: 'voice', sender_id: r.last_sender_id,
+      mine: r.last_sender_id === me.id, mime: r.last_mime,
+      duration_ms: r.last_duration_ms,
+      created_at: safeTimestamp(r.last_voice_at),
+      audio_url: audioUrl(r.last_voice_id) } : null;
+    const waUnread = r => Math.max(0, Math.floor(Number(r.unread_count) || 0));
+    async function waList(limit, typeFilter) {
+      const chats = []; let hasMore = false;
+      const mainOn = isMainAdminModeOn(me) ? 1 : 0;
+      if (!typeFilter || typeFilter === 'group') {
+        const { results } = await env.DB.prepare(
+          `SELECT r.id,r.name,r.description,r.visibility,r.creator_id,r.created_at,
+                  m.role AS my_role,
+                  cu.username AS creator_username,cu.display_name AS creator_display_name,
+                  cu.avatar_url AS creator_avatar_url,cu.is_test_bot AS creator_is_test_bot,
+                  (SELECT COUNT(*) FROM chat_room_members mm
+                     JOIN users mu ON mu.id=mm.user_id
+                    WHERE mm.room_id=r.id
+                      AND mm.role IN ('creator','moderator','member')
+                      AND ${eligibleSql('mu')}) AS member_count,
+                  lv.id AS last_voice_id,lv.sender_id AS last_sender_id,
+                  lv.mime AS last_mime,lv.duration_ms AS last_duration_ms,
+                  lv.created_at AS last_voice_at,
+                  su.username AS last_sender_username,
+                  su.display_name AS last_sender_display_name,
+                  su.avatar_url AS last_sender_avatar_url,
+                  su.is_test_bot AS last_sender_is_test_bot,
+                  (SELECT COUNT(*) FROM chatroom_voice_messages v
+                     JOIN users su ON su.id=v.sender_id
+                    WHERE v.room_id=r.id
+                      AND v.id>COALESCE(m.last_read_voice_id,0)
+                      AND v.sender_id<>? AND v.deleted_at IS NULL
+                      AND ${validVoiceSql('v.')}
+                      AND (${eligibleSql('su')} OR v.sender_id=?)
+                      AND NOT EXISTS (SELECT 1 FROM blocks bk
+                        WHERE bk.blocker_id=? AND bk.blocked_id=v.sender_id))
+                    AS unread_count
+             FROM chat_rooms r
+             JOIN chat_room_members m ON m.room_id=r.id AND m.user_id=?
+                  AND m.role IN ('creator','moderator','member')
+             JOIN users cu ON cu.id=r.creator_id
+             LEFT JOIN chatroom_voice_messages lv ON lv.id=(
+               SELECT v2.id FROM chatroom_voice_messages v2
+                 JOIN users su ON su.id=v2.sender_id
+                WHERE v2.room_id=r.id AND v2.deleted_at IS NULL
+                  AND ${validVoiceSql('v2.')}
+                  AND (${eligibleSql('su')} OR v2.sender_id=?)
+                  AND NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE bk.blocker_id=? AND bk.blocked_id=v2.sender_id)
+                ORDER BY v2.id DESC LIMIT 1)
+             LEFT JOIN users su ON su.id=lv.sender_id
+            WHERE (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)
+              AND (?=1 OR r.creator_id=? OR NOT EXISTS
+                    (SELECT 1 FROM chat_room_bans bn
+                      WHERE bn.room_id=r.id AND bn.user_id=?))
+              AND (?=1 OR NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id)
+                       OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))
+            ORDER BY COALESCE(lv.created_at,r.created_at) DESC,r.id DESC
+            LIMIT ?`)
+          .bind(me.id, me.id, me.id, me.id, me.id, me.id,
+            me.id, mainOn, mainOn, me.id, me.id,
+            mainOn, me.id, me.id, limit + 1).all();
+        const rows = (results || []).slice(0, limit);
+        if ((results || []).length > limit) hasMore = true;
+        let membersByRoom = new Map();
+        if (rows.length) {
+          const ids = rows.map(r => r.id);
+          const mem = await env.DB.prepare(
+            `SELECT mm.room_id,mm.role,u.id AS user_id,u.username,
+                    u.display_name,u.avatar_url,u.is_test_bot
+               FROM chat_room_members mm JOIN users u ON u.id=mm.user_id
+              WHERE mm.room_id IN (${ids.map(() => '?').join(',')})
+                AND mm.role IN ('creator','moderator','member')
+                AND (${eligibleSql('u')} OR u.id=?)
+              ORDER BY mm.room_id,
+                CASE mm.role WHEN 'creator' THEN 0
+                             WHEN 'moderator' THEN 1 ELSE 2 END,u.id
+              LIMIT 1000`).bind(...ids, me.id).all();
+          for (const x of mem.results || []) {
+            if (!membersByRoom.has(x.room_id)) membersByRoom.set(x.room_id, []);
+            const arr = membersByRoom.get(x.room_id);
+            if (arr.length < 50) arr.push(waPerson(x.user_id, x.username,
+              x.display_name, x.avatar_url, x.is_test_bot, x.role));
+          }
+        }
+        for (const r of rows) {
+          const members = membersByRoom.get(r.id) || [];
+          const memberCount = Math.max(members.length,
+            Math.floor(Number(r.member_count) || 0));
+          chats.push({ type: 'group', id: r.id, room_id: r.id,
+            title: ['warn', 'permanent'].includes(classifyText(r.name || '', 'room').action)
+              ? '🚫 Entfernter Raumname' : redactCoordinatesText(r.name || ''),
+            name: ['warn', 'permanent'].includes(classifyText(r.name || '', 'room').action)
+              ? '🚫 Entfernter Raumname' : redactCoordinatesText(r.name || ''),
+            description: redactCoordinatesText(r.description || ''),
+            visibility: r.visibility === 'private' ? 'private' : 'public',
+            is_private: r.visibility === 'private', my_role: r.my_role,
+            creator: waPerson(r.creator_id, r.creator_username,
+              r.creator_display_name, r.creator_avatar_url, r.creator_is_test_bot),
+            members, member_count: memberCount,
+            members_truncated: memberCount > members.length,
+            last_voice: waLastVoice(r, id => `/api/chat-rooms/voice/${id}/audio`),
+            last_sender: r.last_voice_id ? waPerson(r.last_sender_id,
+              r.last_sender_username, r.last_sender_display_name,
+              r.last_sender_avatar_url, r.last_sender_is_test_bot) : null,
+            last_at: safeTimestamp(r.last_voice_at || r.created_at),
+            unread_count: waUnread(r), voice_only: true,
+            voice_url: `/api/chat-rooms/${r.id}/voice` });
+        }
+      }
+      if (!typeFilter || typeFilter === 'direct') {
+        const { results } = await env.DB.prepare(
+          `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,
+                  u.is_test_bot,
+                  lv.id AS last_voice_id,lv.sender_id AS last_sender_id,
+                  lv.mime AS last_mime,lv.duration_ms AS last_duration_ms,
+                  lv.created_at AS last_voice_at,
+                  (SELECT COUNT(*) FROM friend_voice_messages v
+                    WHERE v.sender_id=u.id AND v.receiver_id=?
+                      AND v.read_at IS NULL AND v.deleted_at IS NULL
+                      AND ${validVoiceSql('v.')}) AS unread_count
+             FROM users u
+             LEFT JOIN friend_voice_messages lv ON lv.id=(
+               SELECT v.id FROM friend_voice_messages v
+                WHERE ((v.sender_id=? AND v.receiver_id=u.id)
+                    OR (v.sender_id=u.id AND v.receiver_id=?))
+                  AND v.deleted_at IS NULL AND ${validVoiceSql('v.')}
+                ORDER BY v.id DESC LIMIT 1)
+            WHERE u.id<>? AND ${eligibleSql('u')} AND lv.id IS NOT NULL
+              AND EXISTS (SELECT 1 FROM follows f1
+                           WHERE f1.follower_id=? AND f1.following_id=u.id)
+              AND EXISTS (SELECT 1 FROM follows f2
+                           WHERE f2.follower_id=u.id AND f2.following_id=?)
+              AND NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                       OR (bk.blocker_id=u.id AND bk.blocked_id=?))
+            ORDER BY lv.created_at DESC,lv.id DESC LIMIT ?`)
+          .bind(me.id, me.id, me.id, me.id, me.id, me.id,
+            me.id, me.id, limit + 1).all();
+        if ((results || []).length > limit) hasMore = true;
+        for (const r of (results || []).slice(0, limit)) {
+          const other = waPerson(r.user_id, r.username, r.display_name,
+            r.avatar_url, r.is_test_bot);
+          chats.push({ type: 'direct', id: r.user_id, user_id: r.user_id,
+            title: other.display_name || other.username, other,
+            members: [other], member_count: 2, members_truncated: false,
+            last_voice: waLastVoice(r, id => `/api/chat-rooms/friend-voice/${id}/audio`),
+            last_at: safeTimestamp(r.last_voice_at),
+            unread_count: waUnread(r), voice_only: true,
+            voice_url: `/api/chat-rooms/friend-voice?user_id=${r.user_id}` });
+        }
+      }
+      if ((!typeFilter || typeFilter === 'dating')
+          && !strictBot104(me.is_test_bot)) { // Bots nie Dating
+        const { results } = await env.DB.prepare(
+          `SELECT mt.id AS match_id,mt.created_at AS match_created_at,
+                  u.id AS user_id,u.username,u.display_name,u.avatar_url,
+                  u.is_test_bot,
+                  lv.id AS last_voice_id,lv.sender_id AS last_sender_id,
+                  lv.mime AS last_mime,lv.duration_ms AS last_duration_ms,
+                  lv.created_at AS last_voice_at,
+                  (SELECT COUNT(*) FROM dating_voice_messages v
+                    WHERE v.match_id=mt.id AND v.receiver_id=?
+                      AND v.read_at IS NULL AND v.deleted_at IS NULL
+                      AND ${validVoiceSql('v.')}) AS unread_count
+             FROM matches mt
+             JOIN users u ON u.id=CASE WHEN mt.user_a_id=? THEN mt.user_b_id
+                                       ELSE mt.user_a_id END
+             LEFT JOIN dating_voice_messages lv ON lv.id=(
+               SELECT v.id FROM dating_voice_messages v
+                WHERE v.match_id=mt.id AND v.deleted_at IS NULL
+                  AND ${validVoiceSql('v.')}
+                ORDER BY v.id DESC LIMIT 1)
+            WHERE mt.unmatched_at IS NULL
+              AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
+              AND ${eligibleSql('u')}
+              AND COALESCE(u.is_test_bot,0) NOT IN (1,'1')
+              AND lower(trim(CAST(COALESCE(u.is_test_bot,'') AS TEXT)))<>'true'
+              AND NOT EXISTS (SELECT 1 FROM blocks bk
+                    WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                       OR (bk.blocker_id=u.id AND bk.blocked_id=?))
+            ORDER BY COALESCE(lv.created_at,mt.created_at) DESC,mt.id DESC
+            LIMIT ?`)
+          .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
+            limit + 1).all();
+        if ((results || []).length > limit) hasMore = true;
+        for (const r of (results || []).slice(0, limit)) {
+          // Echtes Dating-Gate (beide Profil/Stadt/grob, kein
+          // Bot/Block): Match ohne Gate nicht als Chat zeigen.
+          const gate = await datingVoiceGate(env, me, r.match_id);
+          if (gate && gate.unavailable) throw new Error('dating_unavailable');
+          if (!gate) continue;
+          const other = waPerson(r.user_id, r.username, r.display_name,
+            r.avatar_url, r.is_test_bot);
+          chats.push({ type: 'dating', id: r.match_id, match_id: r.match_id,
+            title: other.display_name || other.username, other,
+            members: [other], member_count: 2, members_truncated: false,
+            last_voice: waLastVoice(r, id => `/api/chat-rooms/match-voice/${id}/audio`),
+            last_at: safeTimestamp(r.last_voice_at || r.match_created_at),
+            unread_count: waUnread(r), voice_only: true,
+            voice_url: `/api/chat-rooms/match-voice?match_id=${r.match_id}`,
+            call_signal_url: `/api/matches/${r.match_id}/call/signal`,
+            call_signals_url: `/api/matches/${r.match_id}/call/signals` });
+        }
+      }
+      chats.sort((a, b) =>
+        String(b.last_at || '').localeCompare(String(a.last_at || ''))
+        || ((b.last_voice?.id || 0) - (a.last_voice?.id || 0)));
+      return { chats: chats.slice(0, limit),
+        has_more: hasMore || chats.length > limit };
+    }
+    if (method === 'GET' && (seg.length === 1
+        || (seg.length === 2 && seg[1] === 'poll'))) {
+      for (const k of url.searchParams.keys())
+        if (!['limit', 'type', 'v', '_'].includes(k.toLowerCase()))
+          return fail(400, 'query_option_unsupported',
+            'Diese Option gibt es in der Chatliste nicht.');
+      const typeFilter = url.searchParams.get('type');
+      if (typeFilter !== null && typeFilter !== ''
+          && !['group', 'direct', 'dating', 'all'].includes(typeFilter))
+        return fail(400, 'invalid_type',
+          'Typ muss group, direct oder dating sein.');
+      const rl = await rateLimit(env, me.id, 'whatsapp_list', 180, 60);
+      if (rl) return rl;
+      const limit = clampLimit(url.searchParams.get('limit'), 100, 100);
+      let out;
+      try { out = await waList(limit,
+        typeFilter && typeFilter !== 'all' ? typeFilter : null); }
+      catch (e) { console.error('whatsapp list', e && e.message); return waUnavailable(); }
+      const unreadTotal = out.chats.reduce((s, c) => s + c.unread_count, 0);
+      const etag = '"' + (await sha256(JSON.stringify(out.chats.map(c =>
+        [c.type, c.id, c.last_voice?.id || 0, c.last_at, c.unread_count,
+         c.member_count, c.title])))).slice(0, 32) + '"';
+      const inm = (request.headers.get('if-none-match') || '')
+        .split(',').map(x => x.trim());
+      if (inm.includes(etag) || inm.includes('*'))
+        return new Response(null, { status: 304, headers: {
+          etag, 'cache-control': 'private, no-cache',
+          'x-content-type-options': 'nosniff' } });
+      return json({ ok: true, chats: out.chats, has_more: out.has_more,
+        unread_total: unreadTotal, voice_only: true, etag,
+        poll: seg[1] === 'poll', next_poll_after_ms: 5000 },
+        200, { etag, 'cache-control': 'private, no-cache' });
+    }
+    if (method === 'POST' && seg.length === 2
+        && ['groups', 'group', 'direct', 'read'].includes(seg[1])) {
+      const { body, error } = await readBody(request);
+      if (error) return error;
+      if (['text', 'body', 'message', 'caption', 'transcript',
+           'message_text', 'body_text'].some(f =>
+            body[f] !== undefined && body[f] !== null && body[f] !== ''))
+        return voiceOnlyErr(); // Text ehrlich ablehnen, nie senden
+      if (seg[1] === 'groups' || seg[1] === 'group') {
+        if (unknownOption(body, ['name', 'description', 'member_ids',
+            'client_room_id']))
+          return optionUnsupported('Diese Option gibt es beim Gruppe-Erstellen nicht.');
+        const nameRaw = rawClean(body.name);
+        if (nameRaw && redactCoordinatesText(nameRaw) !== nameRaw)
+          return fail(400, 'invalid_name',
+            'Bitte keine genauen Koordinaten im Gruppennamen. Es wurde keine Gruppe erstellt.');
+        if (!nameRaw || textLen(nameRaw.replace(/[\u200c\u200d\s]/g, '')) < ROOM_NAME_MIN
+            || textLen(nameRaw) > ROOM_NAME_MAX)
+          return fail(400, 'invalid_name',
+            `Gruppenname: ${ROOM_NAME_MIN} bis ${ROOM_NAME_MAX} Zeichen. Es wurde keine Gruppe erstellt.`);
+        const descRaw = body.description === undefined || body.description === null
+          ? '' : rawClean(body.description);
+        if (descRaw === null || textLen(descRaw) > ROOM_DESC_MAX
+            || (descRaw && redactCoordinatesText(descRaw) !== descRaw))
+          return fail(400, 'invalid_description',
+            `Beschreibung: maximal ${ROOM_DESC_MAX} Zeichen, keine genauen Koordinaten. Es wurde keine Gruppe erstellt.`);
+        if (!Array.isArray(body.member_ids) || body.member_ids.length < 1
+            || body.member_ids.length > MAX_MEMBERS_CAP - 1)
+          return fail(400, 'invalid_members',
+            `Bitte 1 bis ${MAX_MEMBERS_CAP - 1} Mitglieder wählen. Es wurde keine Gruppe erstellt.`);
+        const memberIds = [...new Set(body.member_ids.map(posInt))];
+        if (memberIds.includes(null) || memberIds.includes(me.id)
+            || memberIds.length !== body.member_ids.length)
+          return fail(400, 'invalid_members',
+            'Mitglieder ungültig oder doppelt. Es wurde keine Gruppe erstellt.');
+        let clientRoomId = null;
+        if (body.client_room_id !== undefined && body.client_room_id !== null
+            && body.client_room_id !== '') {
+          if (typeof body.client_room_id !== 'string'
+              || !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_room_id))
+            return fail(400, 'invalid_client_room_id', 'Ungültige client_room_id.');
+          clientRoomId = body.client_room_id;
+          const dup = await env.DB.prepare(
+            `SELECT id,name FROM chat_rooms
+              WHERE creator_id=? AND client_room_id=?`)
+            .bind(me.id, clientRoomId).first().catch(() => null);
+          if (dup && dup.name !== nameRaw)
+            return fail(409, 'client_room_conflict',
+              'Diese Gruppe wurde mit anderem Namen schon erstellt. Bitte Liste aktualisieren.');
+          if (dup) return json({ ok: true, duplicate: true, type: 'group',
+            id: dup.id, room_id: dup.id, voice_only: true,
+            voice_url: `/api/chat-rooms/${dup.id}/voice` });
+        }
+        let memberRows;
+        try {
+          const found = await env.DB.prepare(
+            `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot
+               FROM users u WHERE u.id IN (${memberIds.map(() => '?').join(',')})
+                AND ${eligibleSql('u')}
+                AND NOT EXISTS (SELECT 1 FROM blocks bk
+                      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                         OR (bk.blocker_id=u.id AND bk.blocked_id=?))`)
+            .bind(...memberIds, me.id, me.id).all();
+          memberRows = found.results || [];
+        } catch (e) { return waUnavailable(); }
+        if (memberRows.length !== memberIds.length)
+          return fail(400, 'invalid_members',
+            'Mindestens ein Mitglied ist nicht verfügbar (nicht registriert/bestätigt, gesperrt oder blockiert). Es wurde keine Gruppe erstellt.',
+            { invalid_member_ids: memberIds.filter(id =>
+                !memberRows.some(r => r.id === id)) });
+        const modBlock = await moderationBlockFields(env, me,
+          [nameRaw, descRaw], 'room');
+        if (modBlock) return modBlock;
+        const rl = (await rateLimit(env, me.id, 'whatsapp_group', 5, 60))
+          || (await rateLimit(env, me.id, 'whatsapp_group_day', 20, 86400));
+        if (rl) return rl;
+        let roomId;
+        try {
+          const ins = await env.DB.prepare(
+            `INSERT INTO chat_rooms
+               (creator_id,name,description,max_members,visibility,client_room_id)
+             VALUES (?,?,?,?, 'private',?) RETURNING id`)
+            .bind(me.id, nameRaw, descRaw, MAX_MEMBERS_CAP, clientRoomId).first();
+          roomId = ins.id;
+          const stmts = [env.DB.prepare(
+            `INSERT INTO chat_room_members(room_id,user_id,role)
+             VALUES (?,?,'creator')`).bind(roomId, me.id),
+            ...memberIds.map(id => env.DB.prepare(
+              `INSERT INTO chat_room_members(room_id,user_id,role)
+               VALUES (?,?,'member')`).bind(roomId, id))];
+          if (typeof env.DB.batch === 'function') await env.DB.batch(stmts);
+          else for (const st of stmts) await st.run();
+        } catch (e) {
+          if (roomId) await env.DB.prepare('DELETE FROM chat_rooms WHERE id=?')
+            .bind(roomId).run().catch(() => {});
+          console.error('whatsapp group', e && e.message);
+          return waUnavailable();
+        }
+        const members = [waPerson(me.id, me.username, me.display_name,
+            me.avatar_url, me.is_test_bot, 'creator'),
+          ...memberIds.map(id => { const r = memberRows.find(x => x.id === id);
+            return waPerson(r.id, r.username, r.display_name, r.avatar_url,
+              r.is_test_bot, 'member'); })];
+        return json({ ok: true, duplicate: false, voice_only: true,
+          chat: { type: 'group', id: roomId, room_id: roomId, title: nameRaw,
+            name: nameRaw, description: descRaw, visibility: 'private',
+            is_private: true, my_role: 'creator', members,
+            member_count: members.length, members_truncated: false,
+            last_voice: null, last_at: null, unread_count: 0,
+            voice_only: true, voice_url: `/api/chat-rooms/${roomId}/voice` } }, 201);
+      }
+      if (seg[1] === 'direct') {
+        if (unknownOption(body, ['user_id', 'friend_id']))
+          return optionUnsupported('Diese Option gibt es beim Einzel-Chat nicht.');
+        const otherId = posInt(pickPresent(body.user_id, body.friend_id));
+        if (!otherId || otherId === me.id)
+          return fail(404, 'friend_not_found',
+            'Freundschaft nicht gefunden. Einzel-Chats gehen nur an gegenseitige Freunde.');
+        const gate = await friendVoiceGate(env, me, otherId);
+        if (gate && gate.unavailable) return waUnavailable();
+        if (!gate) return fail(404, 'friend_not_found',
+          'Freundschaft nicht gefunden. Einzel-Chats gehen nur an gegenseitige Freunde.');
+        let last = null, unread = 0;
+        try {
+          last = await env.DB.prepare(
+            `SELECT id,sender_id,mime,duration_ms,created_at
+               FROM friend_voice_messages
+              WHERE ((sender_id=? AND receiver_id=?)
+                  OR (sender_id=? AND receiver_id=?))
+                AND deleted_at IS NULL AND ${validVoiceSql('')}
+              ORDER BY id DESC LIMIT 1`)
+            .bind(me.id, otherId, otherId, me.id).first();
+          const u = await env.DB.prepare(
+            `SELECT COUNT(*) AS n FROM friend_voice_messages
+              WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
+                AND deleted_at IS NULL AND ${validVoiceSql('')}`)
+            .bind(otherId, me.id).first();
+          unread = Math.max(0, Math.floor(Number(u?.n) || 0));
+        } catch (e) { return waUnavailable(); }
+        const otherRow = await env.DB.prepare(
+          'SELECT is_test_bot FROM users WHERE id=?').bind(otherId)
+          .first().catch(() => null);
+        const other = waPerson(otherId, gate.username, gate.display_name,
+          gate.avatar_url, otherRow?.is_test_bot);
+        return json({ ok: true, voice_only: true,
+          chat: { type: 'direct', id: otherId, user_id: otherId,
+            title: other.display_name || other.username, other,
+            members: [other], member_count: 2, members_truncated: false,
+            last_voice: last ? { id: last.id, kind: 'voice',
+              sender_id: last.sender_id, mine: last.sender_id === me.id,
+              mime: last.mime, duration_ms: last.duration_ms,
+              created_at: safeTimestamp(last.created_at),
+              audio_url: `/api/chat-rooms/friend-voice/${last.id}/audio` } : null,
+            last_at: last ? safeTimestamp(last.created_at) : null,
+            unread_count: unread, voice_only: true,
+            voice_url: `/api/chat-rooms/friend-voice?user_id=${otherId}` } });
+      }
+      // read
+      if (unknownOption(body, ['type', 'chat_type', 'id', 'room_id',
+          'user_id', 'match_id']))
+        return optionUnsupported('Diese Option gibt es beim Gelesen-Markieren nicht.');
+      const type = body.type || body.chat_type;
+      const id = posInt(pickPresent(body.id, body.room_id,
+        body.user_id, body.match_id));
+      if (!['group', 'direct', 'dating'].includes(type) || !id)
+        return fail(400, 'invalid_chat', 'Bitte Typ (group/direct/dating) und ID senden.');
+      const rl = await rateLimit(env, me.id, 'whatsapp_read', 180, 60);
+      if (rl) return rl;
+      try {
+        let upd;
+        if (type === 'group') {
+          const mem = await myMembership(env, id, me.id);
+          if (!mem && !isMainAdminModeOn(me))
+            return fail(404, 'chat_not_found', 'Chat nicht gefunden.');
+          if (!mem) return json({ ok: true, type, id, unread_count: 0,
+            marked_read: 0, moderation_view: true });
+          upd = await env.DB.prepare(
+            `UPDATE chat_room_members
+                SET last_read_voice_id=COALESCE(
+                  (SELECT MAX(id) FROM chatroom_voice_messages
+                    WHERE room_id=?),0)
+              WHERE room_id=? AND user_id=?`).bind(id, id, me.id).run();
+        } else if (type === 'direct') {
+          const gate = await friendVoiceGate(env, me, id);
+          if (gate && gate.unavailable) return waUnavailable();
+          if (!gate) return fail(404, 'chat_not_found', 'Chat nicht gefunden.');
+          upd = await env.DB.prepare(
+            `UPDATE friend_voice_messages SET read_at=CURRENT_TIMESTAMP
+              WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
+                AND deleted_at IS NULL`).bind(id, me.id).run();
+        } else {
+          const gate = await datingVoiceGate(env, me, id);
+          if (gate && gate.unavailable) return waUnavailable();
+          if (!gate) return fail(404, 'chat_not_found', 'Chat nicht gefunden.');
+          upd = await env.DB.prepare(
+            `UPDATE dating_voice_messages SET read_at=CURRENT_TIMESTAMP
+              WHERE match_id=? AND receiver_id=? AND read_at IS NULL
+                AND deleted_at IS NULL`).bind(id, me.id).run();
+        }
+        return json({ ok: true, type, id, unread_count: 0,
+          marked_read: Math.max(0, Math.floor(Number(upd?.meta?.changes) || 0)),
+          voice_only: true });
+      } catch (e) { console.error('whatsapp read', e && e.message); return waUnavailable(); }
+    }
+    return fail(404, 'not_found', 'Route nicht gefunden');
   }
 
   // ----- Freunde-Sprachnachrichten (nur Voice, 91/4561-4565) -----

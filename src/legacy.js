@@ -1,3 +1,21 @@
+// Snapshot 114 / KI9 (6881-6890): Gruppenchat-Meldung echt -
+// POST /report mit context group/room/group-chat/live/comment
+// war generisches 202 ohne gespeicherte Meldung (Fake-Erfolg,
+// Kontext-Enum kannte nur dating/chat/profile); jetzt als
+// context='chat' mit [Gruppenchat]/[Live]/[Kommentar]-Praefix
+// in den Melder-Details gespeichert. Gruppen-/Freunde-Voice-
+// Meldung (group_voice/room_voice/friend_voice) war ebenso
+// Fake-202 - jetzt Existenz/Autor in chatroom_/friend_voice_
+// messages geprueft, Admin-Liste/Audio kennt room_/friend_voice.
+// Alt-Routen ehrlich vor DB/CSRF: video/story/reels/shorts-
+// Upload 503, games/<Altspiel> 410, shop/paypal|stripe,
+// wallet/buy, coins/topup 410 (nichts abgebucht), Text unter
+// group/chat/chat-rooms/inbox/friends/comments/messages/voice
+// voice_only, (groups|dating|...)/(report|block) und
+// (report|block)/(group|...) 410 mit echtem Ziel statt 503/404
+// (echte Routen /report, /block, live/report|block unberuehrt).
+// Haupt-Admin nie Ban, Bots nie Dating, Melder nie bestraft,
+// kein Suchtext, Wallet ohne Floor.
 // Snapshot 113 / KI9 (6781-6790): Live-Status ehrlich -
 // Heartbeat/Teilnehmer als Instant (julianday) statt Text-
 // vergleich (ISO-Offset/Zukunft/Junk hielt Raeume ewig live),
@@ -1515,10 +1533,36 @@ async function ensureReportTargetColumns(env){
     client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
     audio_hash TEXT, read_at TEXT, deleted_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  // 114: Gruppen-/Freunde-Voice-Tabellen wie chatrooms.js, damit
+  // eine Gruppen-Voice-Meldung nicht ins Leere laeuft (Fake-202).
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS chatroom_voice_messages (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+     sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+     data_base64 TEXT NOT NULL DEFAULT '',
+     byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+     duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+     client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+     audio_hash TEXT, deleted_at TEXT,
+     deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS friend_voice_messages (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+     data_base64 TEXT NOT NULL DEFAULT '',
+     byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+     duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+     client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+     audio_hash TEXT, read_at TEXT, deleted_at TEXT,
+     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+     CHECK(sender_id<>receiver_id))`).run();
   reportTargetReadyByDb.add(env.DB);
 }
 function voiceReportKind(v){
-  return {'comment_voice':'comment_voice','comment-voice':'comment_voice','dating_voice':'dating_voice','dating-voice':'dating_voice','live_voice':'live_voice','live-voice':'live_voice'}[v]||null;
+  return {'comment_voice':'comment_voice','comment-voice':'comment_voice','dating_voice':'dating_voice','dating-voice':'dating_voice','live_voice':'live_voice','live-voice':'live_voice','room_voice':'room_voice','room-voice':'room_voice','group_voice':'room_voice','group-voice':'room_voice','chatroom_voice':'room_voice','chatroom-voice':'room_voice','gruppen_voice':'room_voice','gruppen-voice':'room_voice','friend_voice':'friend_voice','friend-voice':'friend_voice'}[v]||null; // 114: Gruppen-/Freunde-Voice meldbar
 }
 async function insertVoiceReport(env,reporterId,targetId,voiceType,voiceId,reason,details){
   await ensureReportTargetColumns(env);
@@ -1528,9 +1572,13 @@ async function insertVoiceReport(env,reporterId,targetId,voiceType,voiceId,reaso
     ?`EXISTS (SELECT 1 FROM comment_voice_messages WHERE id=? AND user_id=? AND deleted_at IS NULL)`
     :voiceType==='dating_voice'
     ?`EXISTS (SELECT 1 FROM dating_voice_messages WHERE id=? AND sender_id=? AND receiver_id=? AND deleted_at IS NULL)`
+    :voiceType==='room_voice' // 114: Gruppen-Voice, Autor=Ziel
+    ?`EXISTS (SELECT 1 FROM chatroom_voice_messages WHERE id=? AND sender_id=? AND deleted_at IS NULL)`
+    :voiceType==='friend_voice'
+    ?`EXISTS (SELECT 1 FROM friend_voice_messages WHERE id=? AND sender_id=? AND receiver_id=? AND deleted_at IS NULL)`
     :`EXISTS (SELECT 1 FROM live_voice_messages v WHERE v.id=? AND v.user_id=?
         AND EXISTS (SELECT 1 FROM live_participants lp WHERE lp.room_id=v.room_id AND lp.user_id=?))`;
-  const existsBinds=voiceType==='comment_voice'?[voiceId,targetId]:[voiceId,targetId,reporterId];
+  const existsBinds=(voiceType==='comment_voice'||voiceType==='room_voice')?[voiceId,targetId]:[voiceId,targetId,reporterId];
   const r=await env.DB.prepare(`INSERT INTO reports
       (reporter_id,reported_id,context,reason,details,message_id,target_user_id,target_type,target_id)
     SELECT ?,?,?,?,?,NULL,?,?,?
@@ -5650,7 +5698,7 @@ async function handleApiRequest(context){
  // ehrliche Antwort auch ohne DB/Session kommt; echte Routen
  // (live/*, games-Engine ueber Live, studio, shop/catalog|
  // purchase, dating/location, support/*, admin/*) unberuehrt.
- if(/^(filters?|effekte|effects?|vorlagen?|templates?|stickers?|editor)(\/|$|\.|[-_])/.test(gone111)
+ if(/^(filters?|effekte|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:live|youtube|create|studio)\/(?:face[-_]?filters?|beauty[-_]?filters?|filters?|effekte|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge)(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichtsfilter|overlays?|transitions?)(\/|$|\.|[-_])/.test(gone111))
   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Im YouTube-Bereich geht Suche, Link einfügen und Merken.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
@@ -5662,13 +5710,26 @@ async function handleApiRequest(context){
   return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
  if(/^(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
   return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
+  // 114 (6889): Alt-Routen-Varianten ehrlich statt DB-503/404.
+  if(/^(video|story|stories|reel|reels|short|shorts|live|profile|avatar)\/upload(\/|$)/.test(gone111)
+    ||/^(reels|shorts)(\/create)?$/.test(gone111))
+    return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
+  if(/^(games|game)\/(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
+    return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
+  if(/^(shop\/(paypal|stripe|checkout|topup|buy|coins|diamonds)|wallet\/(buy|topup|checkout|paypal|stripe)|coins\/(buy|topup|checkout)|diamonds\/(buy|topup)|buy\/(coins|diamonds))(\/|$)/.test(gone111))
+    return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
+  if(/^(groups|group|rooms|room|chat-rooms|chatroom|gruppenchat|groupchat|dating)\/(report|block)$/.test(gone111)
+    ||/^(report|block)\/(group|groups|room|rooms|chat|dating|user)$/.test(gone111)){
+    const isBlock114=gone111.includes('block');
+    return json({ok:false,code:'route_moved',error:isBlock114?'Blockieren geht direkt über Blockieren am Profil. Hier wurde niemand blockiert.':'Melden geht direkt über Melden am Profil oder im Raum. Hier wurde keine Meldung gesendet.',redirect:isBlock114?'/api/block':'/api/report'},410);
+  }
  // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
  // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).
  // Nur Mutationen mit Text-Segment; GET, Voice, Live, Spiele,
  // Support (Meldung ans Team), Admin, Auth und Dating (dort
  // Bot-/Profil-Codes) bleiben wie sie sind.
- if(request.method!=='GET'&&/^(rooms|groups|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(gone111)
-    &&gone111.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message','write','schreib','tippen','keyboard','chat-text','text-chat'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
+ if(request.method!=='GET'&&/^(rooms|groups|group|chat|chat-rooms|chatroom|gruppenchat|groupchat|inbox|friends|comments|messages|voice|friend-voice|match-voice|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(gone111) // 114: Gruppenchat-/Inbox-/Kommentar-Text ehrlich voice_only
+    &&gone111.split('/').slice(1).some(seg=>['text','message' /* 114: comments/voice + messages/voice bleiben echt */,'messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message','write','schreib','tippen','keyboard','chat-text','text-chat'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
@@ -7042,7 +7103,12 @@ async function handleApiRequest(context){
          ||(body.priority!==undefined&&body.priority!==null&&body.priority!=='normal'))
        return json({ok:false,code:'report_priority_unsupported',error:'Meldungen werden in Reihenfolge geprüft; Dringend/Eskalation gibt es hier nicht. Es wurde keine Meldung gesendet.'},400);
       const voiceType=voiceReportKind(body.voice_type)||voiceReportKind(body.context);
-      const context=voiceType||(['dating','chat','profile'].includes(body.context)?body.context:null); // Snapshot 90 (4485)
+      // 114 (6885): Gruppenchat-/Live-/Kommentar-Meldung echt
+      // speichern statt Fake-202: Kontext-Enum bleibt 'chat'
+      // (DB-CHECK), Herkunft als Praefix in den Melder-Details.
+      const ctx114=typeof body.context==='string'?body.context.trim().toLowerCase().replace(/[\s_]+/g,'-'):null;
+      const ctxLabel114={'group':'[Gruppenchat] ','groups':'[Gruppenchat] ','room':'[Gruppenchat] ','rooms':'[Gruppenchat] ','group-chat':'[Gruppenchat] ','gruppenchat':'[Gruppenchat] ','groupchat':'[Gruppenchat] ','chat-room':'[Gruppenchat] ','chatroom':'[Gruppenchat] ','live':'[Live] ','live-chat':'[Live] ','comment':'[Kommentar] ','comments':'[Kommentar] '}[ctx114]||'';
+      const context=voiceType||(['dating','chat','profile'].includes(ctx114)?ctx114:ctxLabel114?'chat':null); // Snapshot 90 (4485)
       // Snapshot 93: Grund-Aliase aufs Enum abbilden statt still
       // generisch 202 ohne Meldung (Voice-Drohung = harassment,
       // CSAM-Verdacht = underage_suspected). Unbekannt bleibt null.
@@ -7082,7 +7148,7 @@ async function handleApiRequest(context){
             AND status IN ('open','reviewing'))
           AND (? IS NULL OR EXISTS (SELECT 1 FROM messages
             WHERE id=? AND sender_id=? AND receiver_id=?))`)
-        .bind(me.id,targetId,context,reason,(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500):'')||null,messageId,
+        .bind(me.id,targetId,context,reason,(ctxLabel114+(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500-ctxLabel114.length):''))||null,messageId, // 114 Herkunfts-Praefix
           targetId,me.id,targetId,messageId,messageId,targetId,me.id).run();
       if(r.meta&&r.meta.changes){
         // Snapshot 45: Ziel-Felder fuellen, die die Admin-Meldungsliste
@@ -7330,7 +7396,7 @@ async function handleApiRequest(context){
 
     if(request.method==='GET'&&path==='admin/reports'){
       const status=['open','reviewing','actioned','dismissed'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):'open';
-      const context=['dating','chat','profile','comment_voice','dating_voice','live_voice'].includes(url.searchParams.get('context'))?url.searchParams.get('context'):null; // Snapshot 90 (4485)
+      const context=['dating','chat','profile','comment_voice','dating_voice','live_voice','room_voice','friend_voice'].includes(url.searchParams.get('context'))?url.searchParams.get('context'):null; // 114 Gruppen-/Freunde-Voice // Snapshot 90 (4485)
       await ensureReportTargetColumns(env);await ensureCommentVoiceTable(env);await ensureLiveTables(env);
       const limit=adminLimit(url,100),offset=adminOffset(url);
       const stmt=env.DB.prepare(`SELECT r.id,r.context,r.reason,r.details,r.status,r.created_at,
@@ -7340,13 +7406,17 @@ async function handleApiRequest(context){
           msg.body AS reported_message, r.target_type, r.target_id,
           cv.duration_ms AS comment_voice_duration, cv.mime AS comment_voice_mime, cv.deleted_at AS comment_voice_deleted,
           dv.duration_ms AS dating_voice_duration, dv.mime AS dating_voice_mime, dv.deleted_at AS dating_voice_deleted,
-          lv.duration_ms AS live_voice_duration, lv.mime AS live_voice_mime
+          lv.duration_ms AS live_voice_duration, lv.mime AS live_voice_mime,
+          rv.duration_ms AS room_voice_duration, rv.mime AS room_voice_mime, rv.deleted_at AS room_voice_deleted,
+          fv.duration_ms AS friend_voice_duration, fv.mime AS friend_voice_mime, fv.deleted_at AS friend_voice_deleted
         FROM reports r
         JOIN users ru ON ru.id=r.reporter_id JOIN users tu ON tu.id=r.reported_id
         LEFT JOIN messages msg ON msg.id=r.message_id
         LEFT JOIN comment_voice_messages cv ON r.target_type='comment_voice' AND cv.id=CAST(r.target_id AS INTEGER)
         LEFT JOIN dating_voice_messages dv ON r.target_type='dating_voice' AND dv.id=CAST(r.target_id AS INTEGER)
         LEFT JOIN live_voice_messages lv ON r.target_type='live_voice' AND lv.id=CAST(r.target_id AS INTEGER)
+        LEFT JOIN chatroom_voice_messages rv ON r.target_type='room_voice' AND rv.id=CAST(r.target_id AS INTEGER)
+        LEFT JOIN friend_voice_messages fv ON r.target_type='friend_voice' AND fv.id=CAST(r.target_id AS INTEGER)
         WHERE r.status=? ${context?'AND r.context=?':''}
         ORDER BY r.created_at ASC,r.id ASC LIMIT ? OFFSET ?`);
       const rows=context?await stmt.bind(status,context,limit,offset).all():await stmt.bind(status,limit,offset).all();
@@ -7354,12 +7424,12 @@ async function handleApiRequest(context){
       // Snapshot 74 (KI8, 2880): Alt-Text/Namen nicht roh ins Panel
       // (Bidi/HTML aus Altbestand, wie app.js moderation/reports).
       const reports=(rows.results||[]).map(r=>({
-        id:r.id,context:['dating','chat','profile','comment_voice','dating_voice','live_voice'].includes(r.context)?r.context:'profile',
-        voice:['comment_voice','dating_voice','live_voice'].includes(r.target_type)&&/^[1-9]\d*$/.test(String(r.target_id||''))
+        id:r.id,context:['dating','chat','profile','comment_voice','dating_voice','live_voice','room_voice','friend_voice'].includes(r.context)?r.context:'profile',
+        voice:['comment_voice','dating_voice','live_voice','room_voice','friend_voice'].includes(r.target_type)&&/^[1-9]\d*$/.test(String(r.target_id||''))
           ?{type:r.target_type,id:Number(r.target_id),
-            duration_ms:r.target_type==='comment_voice'?r.comment_voice_duration:r.target_type==='dating_voice'?r.dating_voice_duration:r.live_voice_duration,
-            mime:r.target_type==='comment_voice'?r.comment_voice_mime:r.target_type==='dating_voice'?r.dating_voice_mime:r.live_voice_mime,
-            deleted:!!(r.target_type==='comment_voice'?r.comment_voice_deleted:r.target_type==='dating_voice'?r.dating_voice_deleted:false),
+            duration_ms:r.target_type==='comment_voice'?r.comment_voice_duration:r.target_type==='dating_voice'?r.dating_voice_duration:r.target_type==='room_voice'?r.room_voice_duration:r.target_type==='friend_voice'?r.friend_voice_duration:r.live_voice_duration,
+            mime:r.target_type==='comment_voice'?r.comment_voice_mime:r.target_type==='dating_voice'?r.dating_voice_mime:r.target_type==='room_voice'?r.room_voice_mime:r.target_type==='friend_voice'?r.friend_voice_mime:r.live_voice_mime,
+            deleted:!!(r.target_type==='comment_voice'?r.comment_voice_deleted:r.target_type==='dating_voice'?r.dating_voice_deleted:r.target_type==='room_voice'?r.room_voice_deleted:r.target_type==='friend_voice'?r.friend_voice_deleted:false),
             audio_url:`/api/admin/content/voice-audio?type=${r.target_type}&id=${Number(r.target_id)}`}:null,
         reason:['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(r.reason)?r.reason:'other',
         details:r.details?safePublicText(r.details,500,'','report').replace(/[<>]/g,''):r.details, // 106: Melder-Zitat fuer Team lesbar, nicht als Chat versteckt
@@ -7479,8 +7549,8 @@ async function handleApiRequest(context){
       if(!type||!rawId||!/^[1-9]\d*$/.test(rawId)||!Number.isSafeInteger(Number(rawId)))
         return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
       await ensureCommentVoiceTable(env);await ensureLiveTables(env);await ensureReportTargetColumns(env);
-      const table=type==='comment_voice'?'comment_voice_messages':type==='dating_voice'?'dating_voice_messages':'live_voice_messages';
-      const ownerCol=type==='dating_voice'?'sender_id':'user_id';
+      const table=type==='comment_voice'?'comment_voice_messages':type==='dating_voice'?'dating_voice_messages':type==='room_voice'?'chatroom_voice_messages':type==='friend_voice'?'friend_voice_messages':'live_voice_messages'; // 114
+      const ownerCol=(type==='dating_voice'||type==='room_voice'||type==='friend_voice')?'sender_id':'user_id';
       const row=await env.DB.prepare(`SELECT x.id,x.${ownerCol} AS user_id,x.mime,x.data_base64,x.byte_size,x.duration_ms,${type==='live_voice'?'NULL':"x.deleted_at"} AS deleted_at,u.username,u.role,u.is_admin,u.is_main_admin
         FROM ${table} x JOIN users u ON u.id=x.${ownerCol} WHERE x.id=?`).bind(Number(rawId)).first().catch(()=>null);
       if(!row||row.deleted_at)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);

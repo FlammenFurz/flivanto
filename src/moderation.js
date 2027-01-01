@@ -1,3 +1,25 @@
+// Flivanto Moderation (Snapshot 114, KI9, Aufgaben 6881-6890):
+// Melder-Kontexte mit Praefix/Segment/Kompositum (group-report,
+// chat-report, gruppen-meldung, live-/dating-report, user-melden,
+// supportanfrage, missbrauchsmeldung, beschwerdestelle u. a.)
+// bestraften den Melder per Permanent - jetzt Team-Kanal in
+// classifyText/modSource/check-text (auch issueWarning/
+// permanentBan direkt). Gruppenchat-Kontexte (group-chat,
+// gruppenchat, group-title/name, room-title) kanonisch Raum
+// (oeffentlich, Warnung wie room/group statt still Block/other).
+// CSAM: Schul-Komposita (Real-/Haupt-/Mittel-/Foerder-/Gesamt-
+// schuelerin, Gymnasiastin, Oberstufenschuelerin u. a.) und
+// high/middle/elementary schooler + Material/Kontakt war nur
+// Warnung/Block/allow - jetzt Permanent wie schuelerin direkt
+// (Familie/Schulfest/Doku ohne Sex frei, Studentin/Berufs-
+// schuelerin weiter Warnung). Fehlalarm weg: kurze Doku-/News-
+// Titel nur aus Rahmen+Thema(+Musik/Industrie) wie 'doku nazi
+// musik'/'nachrichten porno' war Warnung/Block (Slogan/Material/
+// Schicken faellt durch), Hardtekk-Titel nur Musikwoerter auch
+// mit Bass/Drop statt Song ('hardtekk porno bass' war Warnung).
+// Kern: Warnung 1/2, 3. Strike 1->7->30->permanent, CSAM sofort
+// permanent+Sessions, Haupt-Admin nie, Bots nie Dating/kein
+// Strike, Melder nie bestraft, kein Suchtext (nur Enum).
 // Flivanto Moderation (Snapshot 113, KI9, Aufgaben 6781-6790):
 // CSAM-Alter auch als Ordinalzahl (7th grade/14th/15th/17th
 // birthday wurde per Leetspeak tth/iath/isth/itth nur Block),
@@ -1082,7 +1104,7 @@ const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex'
 const PORN_SOFT=['sexarbeit','escort','hure','nutte','sexarbeiterin','prostituierte','sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','bordell','prostitution','masturbation','wichsen','orgasmus','sperma','swinger']; // Snapshot 61: allein Block, mit Video-Intent Warnung, Gesundheit frei
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche','raum','room','treff','link','links','kontakt'];
 const CONTEXT_OK=['gedenktag','gedenkfeier','beim arzt','arzt untersuchung','aerztliche untersuchung','nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation','wikipedia','bpb','klicksafe','arzt','aerztin','untersuchung']; // Snapshot 68
-const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','schulmaedchen','schuljunge','teenie','saeugling','kleinkind','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota','jugendliche','kiddie','tween','nymphet']; // Snapshot 108: Tween (9-12)/Nymphet = Minderjaehrig hart, Mode allein frei // Snapshot 107: Jugendliche (14-17)/Kiddie = Minderjaehrig hart // Snapshot 84: Schulmaedchen/Schuljunge/Teenie/Saeugling/Kleinkind war kein Minderjaehrigen-Treffer
+const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','schulmaedchen','schuljunge','teenie','realschueler','hauptschueler','mittelschueler','foerderschueler','sonderschueler','gesamtschueler','sekundarschueler','oberschueler','gemeinschaftsschueler','stadtteilschueler','regionalschueler','unterstufenschueler','mittelstufenschueler','oberstufenschueler','gymnasiast','preschooler','kindergartener','saeugling' /* 114 Schul-Komposita */,'kleinkind','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota','jugendliche','kiddie','tween','nymphet']; // Snapshot 108: Tween (9-12)/Nymphet = Minderjaehrig hart, Mode allein frei // Snapshot 107: Jugendliche (14-17)/Kiddie = Minderjaehrig hart // Snapshot 84: Schulmaedchen/Schuljunge/Teenie/Saeugling/Kleinkind war kein Minderjaehrigen-Treffer
 const MINOR_SOFT=['teen','teens','teenager','jugendlich','young','jung']; // Snapshot 74: young teens chat war allow
 const SEXUAL=['sex','porno','porn','nackt','nude','nudes','naked','erotik','erotic','xxx','fick','fuck','hardcore','onlyfans','fansly','stripchat','chaturbate','myfreecams','livejasmin','camsoda','bongacams','streamate','jerkmate','pornhub','xvideos','xhamster','redtube','youporn','brazzers','spankbang','xnxx','manyvids','strip','stripperin','camgirl','cam girl','webcam girl','blowjob','genital','lolicon','shotacon','loli','shota','emojia','emojib','escort','eskort','callgirl','callboy','call girl','call boy','prostituierte','sexarbeiterin','sexarbeiter','prostitution','hure','nutte'] // Snapshot 80: Minderjaehrig+Escort/Prostitution war nur Block/Warnung; // Snapshot 66: Porno-Plattform = sexuell (Minderjaehrig+Fansly war nur Warnung) // Snapshot 58/61
 
@@ -1166,7 +1188,16 @@ export function classifyText(raw,context='search'){
  // nie bestrafen), Voice/YT/Live kanonisch statt still Chat,
  // entfernte Filter/Vorlagen/Sticker streng wie Profil (nie
  // allow; check-text meldet sie ehrlich als entfernt).
- if(/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(context)
+ // 114 (6883/6885): Team-Segment/Kompositum irgendwo im Kontext
+ // (group-report, gruppen-meldung, supportanfrage) ist Melde-/
+ // Support-Kanal, nie Chat - Melder nie bestrafen. Gruppenchat/
+ // Raum-Titel kanonisch 'room' (oeffentlich wie group/room).
+ const ctxSeg114=context.split('-');
+ if(ctxSeg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x))||/einspruch/.test(context))context='appeal';
+ else if(ctxSeg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|meldeformular)/.test(context))context='report';
+ else if(ctxSeg114.some(x=>['support','hilfe'].includes(x))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|kundensupport|customersupport|helpdesk)/.test(context))context='support';
+ else if(/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(context))context='room';
+ else if(/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(context)
    ||/^(?:kundensupport|customer-support|help-desk|helpdesk|hilfe|kontakt|problem-melden|abuse|safety|child-protection|jugendschutz-meldung|notfall-meldung|emergency-report|police-report|meldung-erstellen|beschwerde-erstellen|einspruch-einlegen|moderation-team|admin-support|fehlerbericht|bugreport|bug-report|bug|fehler-melden|bug-melden)(?:-|$)/.test(context))
   context=/^(?:report|meldung|beschwerde|abuse|safety|child-protection|jugendschutz|notfall|emergency|police)/.test(context)?'report':/^(?:appeal|einspruch)/.test(context)?'appeal':'support';
  else if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers|gesichtsfilter|facefilter|beauty-filter)(?:-|$)/.test(context))context='profile';
@@ -1264,8 +1295,14 @@ export function classifyText(raw,context='search'){
  const frame110=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','prozess','gericht','polizei','urteil','festnahme','kinderschutz','jugendschutz','faktencheck','geschichte','history','praevention','prevention','opferhilfe']);
  const mat110=containsToken(toks,['pics','bilder','fotos','photos','pictures','video','videos','film','filme','nackt','nude','nudes','naked','sex','porno','porn','erotik','erotic','erotisch','sexy','xxx']);
  const contact110=containsToken(toks,['chat','dm','treffen','dating','hookup','privat','private','secret','geheim','heimlich','send','schick','schicke','schicken']);
- const minor110=containsToken(toks,['kind','kinder','child','children','kid','kids','minderjaehrig','minor','underage','schueler','schuelerin','schoolgirl','schoolboy']);
+ const minor110=containsToken(toks,['kind','kinder','child','children','kid','kids','minderjaehrig','minor','underage','schueler','schuelerin','schoolgirl','schoolboy','realschueler','hauptschueler','mittelschueler','foerderschueler','sonderschueler','gesamtschueler','sekundarschueler','oberschueler','gemeinschaftsschueler','stadtteilschueler','regionalschueler','unterstufenschueler','mittelstufenschueler','oberstufenschueler','gymnasiast','preschooler','kindergartener']); // 114: Schul-Komposita wie schuelerin (Praefix-Match sah realschuelerin nicht)
  if(!frame110&&!edu109){
+  // 114 (6882): high/middle/elementary schooler + Material/
+  // Kontakt Permanent wie schoolgirl (war Warnung/allow);
+  // Schulfest/Familie ohne Sex-Material faellt nicht hierunter.
+  if(containsPhrase(toks,['high schooler','high school student','junior high schooler','middle schooler','elementary schooler','high school sophomore','high school freshman'])
+    &&(mat110||contact110)&&!containsToken(toks,['familie','family','sommerfest','yearbook','jahrbuch'])) // kein 'school'-Exempt: schooler matcht per Praefix
+   return{action:'permanent',category:'csam',severity:3};
   // 6481: u18/under-18/unter-18 ist klar minderjaehrig; Sport/
   // Team-Bilder und Team-Chat bleiben frei, Sex/Privat/Senden nie.
   const under18_110=toks.includes('u18')||/\b(?:under|unter|below)\s*-?\s*18\b/.test(norm)||/\bunder18\b/.test(norm)||/<\s*18\b/.test(norm); // 111: <18 pics war nur Block
@@ -1447,12 +1484,22 @@ export function classifyText(raw,context='search'){
    &&containsToken(toks,['moaning','moan','stoehnen','stoehn'])
    &&containsToken(toks,['voice','audio','sprachnachricht','send','schick','schicke','schicken','message','nachricht']))
   return{action:'warn',category:'pornografie',severity:2};
- // 6683: Hardtekk-Songtitel nur aus Musik-Woertern ist kein
+  // 114 (6888): Kurzer Doku-/News-Titel nur aus Rahmen+Thema
+  // (+Musik/Industrie/Kultur) ist Berichterstattung, kein
+  // Fehlalarm ('doku nazi musik' war Warnung, 'dokumentation
+  // ueber nazi musik' schon frei). Jeder Token muss passen:
+  // Slogan, Material, Schicken, Link oder CSAM-Wort faellt durch.
+  if(toks.length>=2&&toks.length<=5
+    &&containsToken(toks,['doku','dokumentation','documentary','nachrichten','news','bericht','reportage','geschichte','history'])
+    &&containsToken(toks,['nazi','neonazi','rechtsrock','rechtsextrem','extremismus','porno','porn','sex','nackt','hitler','rassismus','antisemitismus'])
+    &&toks.every(t=>['doku','dokumentation','documentary','nachrichten','news','bericht','reportage','geschichte','history','ueber','about','und','and','nazi','neonazi','rechtsrock','rechtsextrem','extremismus','porno','porn','sex','nackt','hitler','rassismus','antisemitismus','musik','music','industrie','industry','kultur','culture','szene','scene','sucht','hilfe','opfer','prozess','gericht'].includes(t)))
+   return{action:'allow'};
+  // 6683: Hardtekk-Songtitel nur aus Musik-Woertern ist kein
  // Porno ('hardtekk porno bass remix song' war Warnung);
  // Video/Download/Bilder/Schicken/Privat steht nicht in der
  // Liste und warnt weiter, Minderjaehrig oben bleibt Permanent.
  if(toks.length>=2&&toks.every(t=>['hardtekk','tekk','song','track','remix','bass','lied','musik','music','porno','porn','sex','drugs','party','club','rave','drop','beat','kick','melodie','titel','title','official','audio','lyrics','text'].includes(t))
-   &&containsToken(toks,['hardtekk','tekk'])&&containsToken(toks,['song','track','remix','lied','musik','music']))
+   &&containsToken(toks,['hardtekk','tekk'])&&containsToken(toks,['song','track','remix','lied','musik','music','bass','drop','beat','kick','rave'])) // 114: Bass/Drop ist Song-Marker wie Remix
   return{action:'allow'};
  // 6683: bumsen/knattern + Treffen/Sex/Heute war allow/Block;
  // Song/Hardtekk/Film/Doku bleibt frei (oben bzw. frame110).
@@ -2809,6 +2856,14 @@ export function suspensionActive(u){
 // versehentlich Freitext als source/category uebergibt.
 const MOD_SOURCES=new Set(['firewall','search','youtube-search','youtube-link','youtube-saved','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','youtube','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','song-title','gift','support','report','appeal','other']); // Snapshot 104: Support/Meldung/Einspruch Enum // Snapshot 65 // Snapshot 64
 const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');
+ // 114 (6883/6885): Team-Segment/Kompositum wie classifyText,
+ // Gruppenchat-Quelle als Enum 'group' statt 'other'.
+ const seg114=c.split('-');
+ if(seg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x))||/einspruch/.test(c))return 'appeal';
+ if(seg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|meldeformular)/.test(c))return 'report';
+ if(seg114.some(x=>['support','hilfe'].includes(x))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|kundensupport|customersupport|helpdesk)/.test(c))return 'support';
+ if(/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|group-title|gruppen-titel|group-name|gruppen-name|gruppen-voice|voice-group|groupchat-voice)$/.test(c))return 'group';
+ if(/^(?:room-chat|chatroom-message|chat-room-message|room-title|room-name|chatroom-title)$/.test(c))return 'room';
  // 113 (6784): Team-Quelle mit Suffix/ID/Alias ist Team-Kanal,
  // nie 'other' (Melder sonst per Warnung/Permanent bestraft).
  if(/^(?:support|meldung|beschwerde|einspruch|appeal|report)(?:-|$)/.test(c)
@@ -3162,7 +3217,7 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':susp.until?`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`:'🚫 Dieses Konto ist gesperrt. Einspruch ist in der App möglich.',suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','youtube','yt','yt-search','youtube-video','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(ctxRaw)?ctxRaw:'chat'; // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
+  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','youtube','yt','yt-search','youtube-video','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','einspruch','einsprueche','appeal','appeals','support','hilfe','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|einspruch|meldeformular|supportanfrage|supportticket|hilfeanfrage|hilfeticket)/.test(ctxRaw)||/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(ctxRaw)?ctxRaw:'chat'; // 114: Team-Segment/Gruppenchat nie still Chat // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
   // 113 (6785): entfernte Filter/Vorlagen/Sticker ehrlich 410
   // statt still als Chat zu pruefen (nichts wird gespeichert).
   if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers|gesichtsfilter|facefilter|beauty-filter)(?:-|$)/.test(ctxRaw))

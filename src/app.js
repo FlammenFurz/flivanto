@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 114 (KI7, 6861-6870), Version 2027.01.01-110:
+// WhatsApp-Chatliste Backend in src/chatrooms.js (Gruppen+
+// Einzel+Dating-Match, Typ/letzte Voice/Zeit/ungelesen/
+// Mitglieder, Gruppe erstellen, Read, ETag-Polling), Text
+// ehrlich voice_only, Dating Voice+Anruf-Signalisierung nur
+// nach Match (Bots nie), 50 Test-Bots echt DB/bestaetigt
+// .invalid/Passwort + 🤖, Support nur Haupt-Admin seed/
+// loeschbar, Wallet alles bis 0 nie negativ, Admin-Modus DB
+// versteckt, Auto-Live-Polling /api/status + /api/live-
+// status leicht mit ETag/304 + HEAD, Registrierung 18-120
+// nur Ich-bin-kein-Roboter, Bestaetigungslink direkt
+// eingeloggt. Migration 6801-6900 nur Datei, nicht ausfuehren.
 // Snapshot 113 (KI7, 6761-6770), Version 2027.01.01-109:
 // 50 Test-Bots echt DB/bestaetigt .invalid/Passwort + 🤖-
 // Anzeigename (Ausgabe erzwingt 🤖 auch nach Umbenennen),
@@ -284,7 +296,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-109'; // 113/6768, Health+Status
+const APP_VERSION_113 = '2027.01.01-110'; // 114/6868, Health+Status (Name historisch)
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -4443,7 +4455,18 @@ async function matchGate112(env, user, matchId) {
 const datingUnavailable112 = () => fail(503, 'temporarily_unavailable',
   'Dating-Chat ist gerade nicht verfügbar. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.',
   { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
-async function datingMatch112(env, user, matchId, action, method, body, url) {
+async function datingMatch112(env, user, matchId, action, method, body, url, req = null) {
+  // 114/6864: leichtes Polling - ETag aus Cursor+IDs, 304 ohne Body.
+  const pollEtag = async (parts) => '"' + (await sha256hex(
+    JSON.stringify(parts))).slice(0, 32) + '"';
+  const notModified = (etag) => {
+    const inm = ((req && req.headers.get('if-none-match')) || '')
+      .split(',').map((x) => x.trim());
+    return (inm.includes(etag) || inm.includes('*'))
+      ? new Response(null, { status: 304, headers: { etag,
+          'cache-control': 'private, no-cache',
+          'x-content-type-options': 'nosniff' } }) : null;
+  };
   if (action === 'location' || action === 'standort')
     return fail(410, 'dating_location_only',
       'Standort gibt es nur grob im Dating (Swipe), nicht im Match-Chat oder Anruf. Es wurde nichts gespeichert oder gezeigt.',
@@ -4473,14 +4496,18 @@ async function datingMatch112(env, user, matchId, action, method, body, url) {
            FROM dating_voice_messages WHERE match_id=?1 AND id>?2
              AND deleted_at IS NULL ORDER BY id ASC LIMIT 51`, matchId, after);
         const page = rows.slice(0, 50);
+        const etag = await pollEtag(['dating-voice', matchId, after,
+          page.map((r) => [r.id, r.read_at || null])]);
+        const nm = notModified(etag); if (nm) return nm;
         return json(200, { ok: true, match_id: matchId, other: gate.other,
-          voice_only: true, has_more: rows.length > 50,
+          voice_only: true, etag, has_more: rows.length > 50,
           next_after_id: page.length ? page[page.length - 1].id : after,
           voice_messages: page.map((r) => ({ id: r.id, match_id: r.match_id,
             sender_id: r.sender_id, mine: r.sender_id === user.id,
             mime: r.mime, byte_size: r.byte_size, duration_ms: r.duration_ms,
             created_at: r.created_at, read_at: r.read_at || null,
-            has_audio: true })) });
+            has_audio: true })) },
+          { etag, 'cache-control': 'private, no-cache' });
       }
       if (method === 'POST') {
         // Text-/Standort-Felder ehrlich ablehnen statt ignorieren.
@@ -4600,15 +4627,19 @@ async function datingMatch112(env, user, matchId, action, method, body, url) {
            AND (sender_id=?3 OR receiver_id=?3)
          ORDER BY id ASC LIMIT 101`, matchId, after, user.id);
       const page = rows.slice(0, 100);
+      const etag = await pollEtag(['dating-call', matchId, after,
+        page.map((r) => r.id)]);
+      const nm = notModified(etag); if (nm) return nm;
       return json(200, { ok: true, match_id: matchId, other: gate.other,
-        has_more: rows.length > 100,
+        etag, has_more: rows.length > 100,
         next_after_id: page.length ? page[page.length - 1].id : after,
         signals: page.map((r) => { let pl = null;
           try { pl = r.payload ? JSON.parse(r.payload) : null; }
           catch { pl = r.payload; }
           return { id: r.id, match_id: r.match_id, sender_id: r.sender_id,
             mine: r.sender_id === user.id, kind: r.kind, call_id: r.call_id,
-            payload: pl, created_at: r.created_at }; }) });
+            payload: pl, created_at: r.created_at }; }) },
+        { etag, 'cache-control': 'private, no-cache' });
     }
   } catch (e) {
     console.error('dating match', e && e.message);
@@ -5092,9 +5123,9 @@ async function deleteTestBots(env, actor, body) {
 // Query-Fehler = ehrlich 503, Version steht trotzdem drin.
 // Hinweis Integrator: Router/Firewall kennen die Route noch
 // nicht als FW-exempt wie /api/health - Polling sparsam.
-async function liveStatus113(env) {
+async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 113, db: false, counts: null, test_bots_ready: false,
+    snapshot: 114, db: false, counts: null, test_bots_ready: false,
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -5127,9 +5158,28 @@ async function liveStatus113(env) {
     test_bots_verified: count113(row?.test_bots_verified),
     test_bots_with_support_report: withReport,
     test_bots_expected: TEST_BOT_MAX };
-  return json(200, { ...base, ok: true, db: true, counts,
-    test_bots_ready: counts.test_bots_verified >= TEST_BOT_MAX
-      && withReport !== null && withReport >= TEST_BOT_MAX });
+  const ready = counts.test_bots_verified >= TEST_BOT_MAX
+    && withReport !== null && withReport >= TEST_BOT_MAX;
+  // 114/6867: ETag nur aus Version+Counts (checked_at aendert
+  // sich immer und darf Polling nicht entwerten). 304/HEAD
+  // ohne Body = leichtes Auto-Live-Polling, keine Nutzerdaten.
+  const etag = '"' + (await sha256hex(JSON.stringify(
+    [APP_VERSION_113, counts, ready]))).slice(0, 32) + '"';
+  const inm = ((req && req.headers.get('if-none-match')) || '')
+    .split(',').map((x) => x.trim());
+  if (inm.includes(etag) || inm.includes('*'))
+    return new Response(null, { status: 304, headers: { etag,
+      'cache-control': 'public, max-age=5, must-revalidate',
+      'x-content-type-options': 'nosniff' } });
+  const payload = { ...base, ok: true, db: true, counts, etag,
+    test_bots_ready: ready, poll_after_ms: 5000 };
+  if (req && req.method.toUpperCase() === 'HEAD')
+    return new Response(null, { status: 200, headers: { etag,
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'public, max-age=5, must-revalidate',
+      'x-content-type-options': 'nosniff' } });
+  return json(200, payload, { etag,
+    'cache-control': 'public, max-age=5, must-revalidate' });
 }
 
 // 107/6166: Firewall darf den Haupt-Admin NIE aussperren.
@@ -5211,7 +5261,7 @@ export async function handleRequest(req, env) {
     // 113/6763: Auto-Live-Status (Version/Bot-Counts, s. oben).
     if ((path === '/api/status' || path === '/api/live-status')
         && (method === 'GET' || method === 'HEAD'))
-      return await liveStatus113(env);
+      return await liveStatus113(env, req); // 114/6867
     if (path === '/api/health' && (method === 'GET' || method === 'HEAD')) {
       // Snapshot 57 (KI8): Health ehrlich - nicht nur "users lesbar",
       // sondern alle Kern-Tabellen, ohne die Registrierung/Login/
@@ -5271,6 +5321,8 @@ export async function handleRequest(req, env) {
         captcha: false, human_checkbox_only: true,
         // 91/4570: ehrliche Kommunikations-Regel (Backend-Stand).
         voice_only: { friends: true, chat_rooms: true, dating: true },
+        whatsapp_chat_list: true, // 114/6861 chat-rooms/whatsapp
+        chat_list_polling_etag: true, dating_call_signaling: true,
         text_or_voice: { live: true, games: true },
         location_dating_only_coarse: true,
       });
@@ -5684,7 +5736,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     const datingMatchRoute = /^\/api\/(?:dating\/)?matches\/(\d+)\/(voice|chat|text|message|messages|call\/signal|call\/signals|location|standort)$/.exec(path);
     if (datingMatchRoute)
       return await datingMatch112(env, user, Number(datingMatchRoute[1]),
-        datingMatchRoute[2], method, body, url);
+        datingMatchRoute[2], method, body, url, req); // 114 ETag
 
     // moderation (moderator+) and admin (admin+); invisible to everyone else
     if (path.startsWith('/api/moderation/') || path.startsWith('/api/admin/')) {

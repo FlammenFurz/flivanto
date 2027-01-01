@@ -1,3 +1,14 @@
+// Flivanto eigene Firewall (Snapshot 114, KI8, 6871-6880,
+// Version 2027.01.01-110): Auto-Live-Endpunkte (Raumliste/
+// Freunde/Postfach/Aktivitaet/Dating-Profil/Bloecke/Raum-
+// Mitglieder, 4-s-Tick) eigene Polling-Klasse statt 'read'
+// (IP-Bann Fremder wuergt kein Auto-Live ab, User-Limit
+// bleibt), status/live-status wie Health nie blockiert
+// (auch HEAD), SQLi admin'/*, Scanner-Suffix zip/tar/gz/
+// dump/backup, Proto-/NoSQL-Keys auch Fullwidth (NFKC),
+// SSRF auch ip/ip_address-Felder. Haupt-Admin/Health/
+// Logout nie ausgesperrt, keine rohe IP (nur Hash),
+// ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 113, KI8, 6771-6780):
 // Auto-Polling (Live-Raum 2s/Heartbeat 15s, Spiele-/Chat-/
 // Match-Poll) eigene Klasse 'polling' mit fairem User-Limit
@@ -120,8 +131,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '113.1'; // 113/6771-6780 Polling fair + Muster/Smuggling; Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-109'; // 112/6677
+export const FIREWALL_VERSION = '114.1'; // 114/6871-6880 Auto-Live-Polling fair + Muster/Scanner/SSRF; Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-110'; // 114/6871
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -180,7 +191,7 @@ const SCANNER_SEGMENTS = new Set([
   'database.sql', '.ds_store', 'thumbs.db', 'id_rsa', 'credentials',
   'wp-json', 'wordpress', 'joomla', 'drupal', 'magento',
 ]);
-const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml)$/i; // 109 php5/phtml
+const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup)$/i; // 109, 114/6878 Archive/Dumps
 const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid)/i; // 112/6671
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
 // 113/6775: reine Crawler/Scraper (keine In-App-Browser wie
@@ -214,6 +225,7 @@ const PATTERNS = [
   ['sqli', /\b(load\s+data\s+infile|copy\s+\w+\s+from\s+program|pg_read_file\s*\(|pg_ls_dir\s*\(|utl_http\b|dbms_pipe\b|attach\s+database\b)/i], // 111/6572
   ['sqli', /\bcopy\b[^;]{0,80}\bto\s+program\b|\b(pg_sleep_for|dblink|lo_export|lo_import)\s*\(/i], // 113 COPY (SELECT..) TO PROGRAM
   ['sqli', /['"]\s*;\s*--/],
+  ['sqli', /['"]\s*\/\*\s*$|['"]\/\*/], // 114/6878 admin'/* Kommentar-Abschneiden
   ['sqli', /['"]\s*--(\s|$)/], // 109/6371 admin'--
   ['sqli', /\b(delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|create\s+table|grant\s+\w+\s+on)\b/i], // 109/6371 auch ohne Semikolon
   ['ssti', /\$\{[^}]{0,80}(jndi|ldap|rmi|dns)\s*:/i], // 112 Log4Shell vor SSRF
@@ -251,7 +263,7 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover)($|_)/i; // 109/6371, 110/6476 Bild-Felder
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|ip|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover)($|_)/i; // 109/6371, 110/6476, 114/6878 ip/ip_address (private IP im Feld = SSRF-Ziel, oeffentliche bleibt)
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
 const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
@@ -425,7 +437,7 @@ export function classifyRoute(method, path) {
   const p = normalizeApiPath(path.startsWith('/') || path.startsWith('api/') ? `/${path}` : `/api/${path}`);
   const mutation = m !== 'GET' && m !== 'HEAD';
   let routeClass;
-  if (p === 'health') routeClass = 'health';
+  if (p === 'health' || p === 'status' || p === 'live-status') routeClass = 'health'; // 114/6877 wie Router FW_EXEMPT
   else if (AUTH_PATHS.has(p) || p.startsWith('auth/social/callback/')) routeClass = 'auth';
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
@@ -441,8 +453,14 @@ export function classifyRoute(method, path) {
   // Live/Spiele bleibt 'live'/'read' wie bisher.
   else if ((m === 'GET' && (p === 'live' || p === 'live/room'
       || /^game-rooms\/\d+(\/chat)?$/.test(p)
-      || /^chat-rooms\/\d+\/(messages|voice)$/.test(p)
+      || /^chat-rooms\/\d+\/(messages|voice|members)$/.test(p) // 114/6877 Raum-Poll
+      || /^chat-rooms\/\d+$/.test(p)
       || p === 'chat-rooms/match-voice' || p === 'chat-rooms/friend-voice'
+      // 114/6877 Auto-Live-Tick (4 s): Raumliste/Freunde/
+      // Postfach/Aktivitaet/Dating-Profil/Bloecke/Badges.
+      || ['chat-rooms', 'chat-rooms/blocks', 'friends',
+          'follow-requests', 'inbox', 'me/activity',
+          'dating/profile'].includes(p)
       || p === 'messages' || /^matches\/\d+\/call\/signals$/.test(p)))
     || (m === 'POST' && p === 'live/heartbeat')) routeClass = 'polling';
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
@@ -568,7 +586,7 @@ function inspectJson(value, depth, state) {
   if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
       // 109/6371: auch Punkt-Segmente (a.__proto__, a.$gt).
-      const keySegs = k.split('.');
+      const keySegs = k.normalize('NFKC').split('.'); // 114/6878 Fullwidth ＿＿proto＿＿/＄gt
       if (keySegs.some((s) => ['__proto__', 'constructor', 'prototype',
           '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
       if (keySegs.some((s) => s.startsWith('$'))) return 'nosql_injection'; // 102/5668
@@ -593,7 +611,7 @@ function inspectJson(value, depth, state) {
             // 111/6574: Proto-/NoSQL-Keys auch in URL-Objekten
             // (links:{__proto__:...} ging sonst ungeprueft durch).
             for (const [ok, ov] of Object.entries(cur)) {
-              const segs2 = ok.split('.');
+              const segs2 = ok.normalize('NFKC').split('.'); // 114/6878
               if (segs2.some((s) => ['__proto__', 'constructor', 'prototype',
                   '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
               if (segs2.some((s) => s.startsWith('$'))) return 'nosql_injection';
@@ -1060,7 +1078,8 @@ export async function firewallGuard(request, env, opts = {}) {
   const cls = classifyRoute(method, isApi ? path : '');
   const routeClass = isApi ? cls.routeClass : 'static';
   // Snapshot 99: nie blockieren (s. Kopf) - exakte Pfade only.
-  const neverBlock = isApi && ['health', 'logout', 'logout-all',
+  const neverBlock = isApi && ['health', 'status', 'live-status', // 114/6877
+    'logout', 'logout-all',
     'me/moderation', 'me/moderation/appeal', 'me/moderation/ack'].includes(path);
   const ip = ipOf(env, request);
   const salt = typeof env.FIREWALL_SALT === 'string' && env.FIREWALL_SALT
@@ -1103,7 +1122,7 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!METHODS.has(method)) {
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
-  if (method === 'HEAD' && path !== 'health') {
+  if (method === 'HEAD' && !['health', 'status', 'live-status'].includes(path)) { // 114/6877
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
   if (!structuralExempt && request.url.length > MAX_URL_LENGTH) { // 100/5467+101 Haupt-Admin/Login nie blockiert
