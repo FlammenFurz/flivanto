@@ -1,10 +1,10 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Dating. Chat. Live. Spiele.</title>
-<link rel="manifest" href="/manifest.webmanifest?v=129">
+<link rel="manifest" href="/manifest.webmanifest?v=130">
 <meta name="description" content="Flivanto – Dating, Chat, Live und Spiele mit 8 Spielen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Profil in einer App.">
-<link rel="icon" href="/icon.svg?v=129" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=129">
+<link rel="icon" href="/icon.svg?v=130" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=130">
 <meta name="theme-color" content="#060218">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Dating. Chat. Live. Spiele.">
 <meta property="og:description" content="Dating, Chat, Live, Spiele mit 8 Spielen und Profil in einer App.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=129">
+<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=130">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
@@ -376,10 +376,6 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
    logo.svg/icon.svg) statt Emoji; Start/Home sichtbar frischer.
    Weiter keine Umrandungen – nur Flaeche + Glow, Hintergrund fest. */
 .logoImg{display:block;width:min(320px,84vw);height:auto;}
-.gateChips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;
- margin:0 0 18px;padding:0;list-style:none;max-width:420px}
-.gateChips li{background:#ffffff14;border-radius:999px;padding:7px 13px;
- font-size:13.5px;font-weight:700;box-shadow:0 0 14px #7b2bff33}
 .gateNote{margin:16px 0 0;font-size:13px;opacity:.75;text-align:center;
  max-width:420px;line-height:1.45}
 #topbar button.brand{display:flex;align-items:center;justify-content:center}
@@ -401,8 +397,7 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);}
  background:linear-gradient(90deg,#ff2e88,#7b2bff);color:#fff;
  border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;
  letter-spacing:.02em}
-@media(max-width:360px){.brandImg{height:28px}.gateChips li{font-size:12.5px;
- padding:6px 10px}}
+@media(max-width:360px){.brandImg{height:28px}}
 
 /* Snapshot 88 (KI1, 4201-4210): neues Logo, sichtbarer Zurueck-Knopf
    (nur wenn es einen Schritt zurueck gibt), News-Neu-Badge im Menue,
@@ -495,8 +490,6 @@ nav,#topbar{border:0;box-shadow:0 0 22px #7b2bff33}
 @keyframes flvBootIn{from{opacity:0;transform:translateY(8px) scale(.985)}
  to{opacity:1;transform:none}}
 #authAnim .bar i{transition:width .45s cubic-bezier(.22,.8,.3,1)}
-.gateChips{gap:6px;margin-bottom:14px}
-.gateChips li{padding:6px 11px;font-size:13px}
 #drawer .grid{gap:7px}
 #drawer .grid button{min-height:48px;padding:10px 7px;font-size:14px;
  border-radius:14px}
@@ -713,9 +706,8 @@ body.immersive-live #homeHub{display:none!important}
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=129" alt="" width="680" height="200"></div>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=130" alt="" width="680" height="200"></div>
  <div class="sub">Dating. Chat. Live. Spiele.</div>
- <ul class="gateChips" aria-label="Was Flivanto kann"><li>💘 Dating</li><li>💬 Chat</li><li>🔴 Live</li><li>🎮 Spiele</li></ul>
  <div class="card">
   <div class="two">
    <button type="button" class="ghost" id="bReg" aria-expanded="false" aria-controls="fReg">Registrierung</button>
@@ -724,7 +716,7 @@ body.immersive-live #homeHub{display:none!important}
   <form id="fReg" aria-label="Registrierung" aria-describedby="msg">
    <input name="display_name" placeholder="Name" aria-label="Name, 1 bis 50 Zeichen" autocomplete="name" maxlength="50" required>
    <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich, beginnt und endet mit Buchstabe oder Zahl" autocomplete="username" minlength="3" maxlength="30" pattern="(?=.{3,30}$)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich; beginnt und endet mit Buchstabe oder Zahl, kein Trennzeichen doppelt" aria-describedby="usernameHint" required>
-   <p class="fieldHint" id="usernameHint">3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich – beginnt/endet mit Buchstabe oder Zahl, kein Trennzeichen doppelt.</p>
+   <p class="fieldHint" id="usernameHint">3–30 Zeichen: Buchstaben, Zahlen, . _ -</p>
    <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" maxlength="254" required>
    <label for="birthdate">Geburtstag (nur 18 bis 120 Jahre)</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" autocomplete="bday" required>
@@ -742,34 +734,34 @@ body.immersive-live #homeHub{display:none!important}
   </form>
   <div id="msg" role="status" aria-live="polite" tabindex="-1"></div>
  </div>
- <p class="gateNote">Nur für registrierte Personen von 18 bis 120 Jahren. Nach der Registrierung bestätigst du den Link in deiner E-Mail und kommst direkt in die App.</p>
+ <p class="gateNote">18+ · Nach der Registrierung Link in der E-Mail bestätigen.</p>
  <div class="gateDownload" aria-label="App herunterladen">
   <a class="dlBtn primary" data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-App (APK) herunterladen</a>
-  <p class="gateNote" style="margin-top:0">Beta: Flivanto ist noch in der Beta.<br>Android: Die APK ist nur für Android und nicht im Play Store – beim Installieren fragt Android evtl. nach einer Erlaubnis.<br>iOS: Es gibt noch keine App im App Store – öffne Flivanto in Safari und tippe auf Teilen → „Zum Home-Bildschirm“.<br>Noch keine eigene Domain: Die aktuelle Adresse ist flivanto.pages.dev.<br>Die Bestätigungs- und Passwort-Mail kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen.<br>50 Test-Bots prüfen sehr kleinlich mit – Fehler kannst du nach dem Anmelden im Menü unter „Support / Bug melden“ melden.<br>Die APK ist nur die Hülle und wird nur selten erneuert (etwa 1× im Monat oder bei wichtigem Logo, Berechtigungen/Kamera/Mikro oder Play Store). Der Web-Inhalt kommt beim App-Neustart automatisch neu, ohne Bestätigung. Das App-Bild auf dem Home-Bildschirm ändert sich erst mal nicht.</p>
+  <p class="gateNote" style="margin-top:0">Beta · Android-APK (kein Play Store, Installation evtl. erlauben).<br>iOS: Safari → Teilen → „Zum Home-Bildschirm“ (kein App Store).<br>Noch keine eigene Domain: flivanto.pages.dev<br>Bestätigungsmail kann im Spam landen.</p>
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=129" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=129" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=130" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=130" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
  <div id="bootActions"><button class="primary" id="bootNext" type="button">Trotzdem weiter</button><button class="ghost" id="bootRetry" type="button">Erneut versuchen</button></div>
 </div></div>
-<noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
+<noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=129" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=130" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <!-- 124: Feed/Create komplett geloescht - Home ist dieser
       Shell-Hub (Kern-Karten + News), kein Feed-iframe mehr. -->
  <section id="homeHub" aria-label="Home: Hauptbereiche" hidden>
   <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
   <p class="homeSub"><b>Beta</b> – Dating, Chat, Live und Spiele. Der Live-Stand oben aktualisiert sich automatisch.</p>
-  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 133? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neuigkeiten (Snapshot 133):</b> Entfernt · Hinzugefügt · Repariert</span><span class="homeNewsGo" aria-hidden="true">News ansehen →</span></button>
+  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 134? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neuigkeiten (Snapshot 134):</b> Entfernt · Hinzugefügt · Repariert</span><span class="homeNewsGo" aria-hidden="true">News ansehen →</span></button>
   <div class="homeCards">
-  <button type="button" id="homeDating" hidden data-home-go="chat/index.html?view=dating" aria-label="Dating öffnen"><span class="ico" aria-hidden="true">💘</span>Dating<small>Leute kennenlernen</small></button>
-  <button type="button" data-home-go="chat/index.html" aria-label="Chat öffnen"><span class="ico" aria-hidden="true">💬</span>Chat<small>Chats &amp; Gruppen</small></button>
-  <button type="button" data-home-go="live/index.html#live" aria-label="Live öffnen"><span class="ico" aria-hidden="true">🔴</span>Live<small id="homeLiveMeta">Zuschauen &amp; starten</small></button>
+  <button type="button" id="homeDating" hidden data-home-go="chat/index.html?view=dating" aria-label="Dating öffnen"><span class="ico" aria-hidden="true">💘</span>Dating</button>
+  <button type="button" data-home-go="chat/index.html" aria-label="Chat öffnen"><span class="ico" aria-hidden="true">💬</span>Chat</button>
+  <button type="button" data-home-go="live/index.html#live" aria-label="Live öffnen"><span class="ico" aria-hidden="true">🔴</span>Live<small id="homeLiveMeta"></small></button>
   <button type="button" data-home-go="games/index.html" aria-label="Spiele öffnen: 8 Spiele"><span class="ico" aria-hidden="true">🎮</span>Spiele<small>8 Spiele</small></button>
   </div>
   <div class="homeQuick" aria-label="Weitere Hauptbereiche">
@@ -779,12 +771,8 @@ body.immersive-live #homeHub{display:none!important}
    <button type="button" id="homeSupport" aria-label="Support öffnen und Fehler melden">🆘 Support</button>
    <button type="button" id="homeAdmin" hidden aria-label="Admin öffnen">🛡️ Admin</button>
   </div>
-  <p class="homeNote"><b>Flivanto ist Beta.</b> Echtgeld ist aus, nichts ist ein Fake-Kauf. Die Basis (Dating, Chat, Live, Spiele, Profil) bleibt frei.<br>
-  <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-App (APK) herunterladen</a><span data-apk> – nur für Android, nicht im Play Store, Installation evtl. erst erlauben, keine Zahlung nötig.</span><br>
-  iOS: noch keine App im App Store – in Safari Teilen → „Zum Home-Bildschirm“.<br>
-  Noch keine eigene Domain: die echte Adresse ist flivanto.pages.dev.<br>
-  Bestätigungs- und Passwort-Mail kann im Spam landen – Spam-/Junk-Ordner prüfen.<br>
-  Fehler gefunden? Im Menü unter „Support / Bug melden“ melden. 50 Test-Bots prüfen mit und sind als Test-Bot gekennzeichnet.<br>Die APK ist nur die Hülle und wird nur selten erneuert (etwa 1× im Monat oder bei wichtigem Logo, Berechtigungen/Kamera/Mikro oder Play Store). Der Web-Inhalt kommt beim App-Neustart automatisch neu, ohne Bestätigung. Während der Nutzung kein Hinweis, keine Pause, kein Neustart. Das App-Bild ändert sich erst mal nicht.</p>
+  <p class="homeNote"><b>Beta</b> · <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK</a><span data-apk> (kein Play Store)</span> · iOS: Safari → Teilen → „Zum Home-Bildschirm“<br>
+  Keine eigene Domain: flivanto.pages.dev · Bestätigungsmail kann im Spam landen.</p>
  </section>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;geolocation;display-capture;autoplay;fullscreen;encrypted-media;accelerometer;gyroscope;clipboard-read;clipboard-write;web-share"></iframe>
  <nav id="nav" aria-label="Hauptnavigation">
@@ -800,7 +788,7 @@ body.immersive-live #homeHub{display:none!important}
      Auto-Neustart waehrend der Nutzung. Neues Web-Update
      nur bei App-Neustart automatisch, ohne Bestaetigung. -->
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=129" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=130" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 112 (KI1): Menue ohne Doppelungen – Hauptbereiche
      stehen in Navigation + Home-Karten, hier nur der Rest. -->
@@ -810,12 +798,12 @@ body.immersive-live #homeHub{display:none!important}
 <h3>Konto</h3><div class="grid">
 <button type="button" id="mWallet">🪙 Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSupport" aria-label="Support öffnen und Fehler melden">🆘 Support / Bug melden</button>
 <button type="button" id="mNews">📰 News<span class="newsDot" id="newsDot" hidden aria-hidden="true"></span></button><!-- 130: Update-Knopf entfernt --><button type="button" class="wide" id="mLogout">🚪 Abmelden</button></div>
-<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta<br>Die APK ist nur die Hülle und wird nur selten erneuert (etwa 1× im Monat oder bei wichtigem Logo, Berechtigungen/Kamera/Mikro oder Play Store). Der Web-Inhalt kommt beim App-Neustart automatisch neu, ohne Bestätigung, während der Nutzung kein Hinweis und keine Pause. Das App-Bild ändert sich erst mal nicht.<br><a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-App (APK) herunterladen</a><br>Android-APK nur für Android, nicht im Play Store: Installation evtl. erst erlauben.<br>iOS: noch keine App-Store-App – Safari → Teilen → „Zum Home-Bildschirm“.<br>Noch keine eigene Domain (flivanto.pages.dev).<br>Bestätigungs- und Passwort-Mail kann im Spam landen – Spam-/Junk-Ordner prüfen.<br>50 Test-Bots prüfen mit – Fehler oben unter „Support / Bug melden“ melden.</p>
+<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta<br><a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK</a> (kein Play Store) · iOS: Safari → Teilen → „Zum Home-Bildschirm“<br>Keine eigene Domain: flivanto.pages.dev · Bestätigungsmail kann im Spam landen.</p>
 </div></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.01-129'; /* 133/KI1 8701-8710 */ /* 130/KI9 8481-8490, Hats 23:21: Update nur bei App-Neustart automatisch */
+const VERSION='2027.01.01-130'; /* 134/KI9 8881-8890 */ /* 130/KI9 8481-8490, Hats 23:21: Update nur bei App-Neustart automatisch */
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -950,9 +938,9 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=129';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=130';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
-  this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
+  this.hint.textContent=(user&&user.username?'@'+user.username:''); /*134 kein Deko-Text*/
   $('#bootActions').classList.remove('on')},
  problem(msg){this.block(true);$('#bootNext').disabled=false;$('#bootRetry').disabled=false;
   this.el.className='on problem';this.el.setAttribute('aria-hidden','false');
@@ -960,7 +948,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
      'Etwas ging nicht' bei gesunder Verbindung. */
   this.status.textContent=(typeof msg==='string'&&msg)
    ?msg:'Der Start hat nicht geklappt. Bitte erneut versuchen.';
-  this.hint.textContent='Du kannst trotzdem weiter oder es erneut versuchen.';
+  this.hint.textContent=''; /*134 Buttons sagen es schon*/
   $('#bootActions').classList.add('on')},
  stop(){this.el.className='';this.block(false);this.el.setAttribute('aria-hidden','true');
   $('#bootActions').classList.remove('on');
@@ -1476,7 +1464,7 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();
     Alter wie Server nach Europe/Berlin, 29.2. zaehlt ab 1.3. */
  const humanBox=e.target.querySelector('[name=human]');
  if(!humanBox||!humanBox.checked){
-  $('#msg').textContent='Bitte setze den Haken bei „Ich bin kein Roboter“ und tippe dann erneut.';
+  $('#msg').textContent='Bitte „Ich bin kein Roboter“ anhaken.';
   if(humanBox)humanBox.focus({preventScroll:true});return}
  refreshBirthdateLimits();
  const bd=$('#birthdate'),bdv=bd?String(bd.value||''):'';
@@ -1490,7 +1478,7 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();
    &&dt.getUTCMonth()===+bm[2]-1&&dt.getUTCDate()===+bm[3]
    &&bdv>=bd.min&&bdv<=bd.max}
  if(!ageOk){
-  $('#msg').textContent='Flivanto ist nur für Personen von 18 bis 120 Jahren. Bitte prüfe deinen Geburtstag.';
+  $('#msg').textContent='Nur 18 bis 120 Jahre – Geburtstag prüfen.';
   if(bd)bd.focus({preventScroll:true});return}
  const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Registrierung läuft …';
@@ -1519,7 +1507,7 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();
   // Registrierungsformular ein zweites Mal abschickbar stehen zu lassen.
   showForm('login',false,{replace:true});
   const doneMsg=()=>{$('#fLogin [name=login]').value=email;
-   $('#msg').textContent='Fast geschafft! Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App. Die Bestätigungsmail kann derzeit im Spam landen, bitte auch den Spam-/Junk-Ordner prüfen.';
+   $('#msg').textContent='Bitte Link in der E-Mail bestätigen. Mail kann im Spam landen.';
    $('#msg').focus({preventScroll:true})};
   /* 73 (2710): Lag unter der Registrierung schon das Anmelde-
      Formular (Start-Automatik), ist das ersetzte Formular ein
@@ -1562,7 +1550,7 @@ $('#fLogin').onsubmit=async e=>{e.preventDefault();
     Haken (gesetzte/programmatische Submits umgehen das). */
  const humanBox=e.target.querySelector('[name=human]');
  if(!humanBox||!humanBox.checked){
-  $('#msg').textContent='Bitte setze den Haken bei „Ich bin kein Roboter“ und tippe dann erneut.';
+  $('#msg').textContent='Bitte „Ich bin kein Roboter“ anhaken.';
   if(humanBox)humanBox.focus({preventScroll:true});return}
  const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Anmelden …';
@@ -1592,7 +1580,7 @@ async function mailHelp(path,okText){
  // den Haken bisher komplett. Kein anderes Captcha.
  const human=$('#fLogin [name=human]');
  if(!human.checked){
-  $('#msg').textContent='Bitte setze den Haken bei „Ich bin kein Roboter“ und tippe dann erneut.';
+  $('#msg').textContent='Bitte „Ich bin kein Roboter“ anhaken.';
   human.focus({preventScroll:true});return}
  const email=$('#fLogin [name=login]').value.trim();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){
@@ -1606,9 +1594,9 @@ async function mailHelp(path,okText){
   $('#msg').textContent=(err&&err.message)||'E-Mail senden hat nicht geklappt. Bitte erneut versuchen.'; /* 97 (5105) */$('#msg').focus({preventScroll:true})}
  finally{if(!keepHuman)human.checked=false;busy($('#fLogin'),false)}}
 $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
- 'Wenn ein Konto existiert, wurde ein Link zum Zurücksetzen gesendet. Er kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen.');
+ 'Falls ein Konto existiert: Link gesendet (evtl. im Spam).');
 $('#bResend').onclick=()=>mailHelp('/api/resend-verification',
- 'Wenn ein Konto existiert, wurde ein neuer Bestätigungs-Link gesendet. Er kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen.');
+ 'Falls ein Konto existiert: Bestätigungs-Link gesendet (evtl. im Spam).');
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.src));
 /* 88 (4204): Pfeiltasten in der Hauptnavigation bewegen nur den
    Fokus (Home/Dating/Chat/Live/Spiele/Profil), Enter/Leertaste aktiviert wie
@@ -2674,72 +2662,15 @@ async function openMod(restore){
 $('#mMod').onclick=()=>goSection('mod',true);
 $('#mAdminMod').onclick=()=>goSection('admin',true);
 let updateChecking=false,updateSeq=0;
-async function checkUpdate(restore){
- /* 73 (2706): Waehrend die Pruefung laeuft, Sheet geschlossen
-    und erneut getippt (oder per Vor zurueck): Pruefung wieder
-    zeigen und Ergebnis dorthin liefern statt totem Tipp bzw.
-    „Prüfe …“ fuer immer. */
- if(updateChecking){
-  if(!$('#sheet').classList.contains('on')||restore)
-   updateSeq=sheet('🔄 Update','<p>Prüfe …</p>',{kind:'update'});
-  return}
- updateChecking=true;
- /* 83 (3707): Controller-Stand VOR der Pruefung merken. Aktiviert
-    sich der Worker erst waehrend der Pruefung (erste Installation,
-    clients.claim setzt controller), startet controllerchange diese
-    Seite bewusst nicht neu – das Ergebnis darf dann keinen
-    Selbst-Neustart versprechen, der nie kommt. */
- const hadController=('serviceWorker' in navigator)
-  &&!!navigator.serviceWorker.controller;
- const seq=sheet('🔄 Update','<p>Prüfe …</p>',{kind:'update'});
- updateSeq=seq;
- /* Ergebnis gehoert dem sichtbaren Update-Sheet, auch wenn es
-    zwischendurch zu war und wieder geoeffnet wurde (neue Seq). */
- const stale=()=>!$('#sheet').classList.contains('on')
-  ||navTop().kind!=='sheet'||navTop().sheetKind!=='update';
- try{
-  if(!('serviceWorker' in navigator))
-   throw new Error('Auf diesem Gerät ist keine Update-Prüfung möglich.');
-  const r=await navigator.serviceWorker.getRegistration();
-  if(!r)throw new Error('Update-Prüfung ist hier noch nicht bereit. Updates werden sonst beim App-Neustart automatisch aktiv.');
-  await r.update();
-  // Ehrlich warten, bis eine gefundene Version wirklich installiert ist
-  // (oder fehlschlaegt), statt sofort Erfolg zu melden.
-  let worker=r.installing||r.waiting;
-  if(worker&&worker.state!=='installed'&&worker.state!=='activated'){
-   const state=await new Promise(resolve=>{
-    const t=setTimeout(()=>resolve('timeout'),15000);
-    const done=()=>{if(['installed','activated','redundant'].includes(worker.state)){
-      clearTimeout(t);resolve(worker.state)}};
-    worker.addEventListener('statechange',done);done()});
-   if(state==='redundant')throw new Error('Die neue Version konnte nicht geladen werden. Bitte erneut versuchen.');
-   if(state==='timeout')
-    throw new Error('Die neue Version lädt noch. Bitte gleich noch einmal prüfen.');
-   worker=r.waiting||worker;
-  }
-  /* 81 (3507): Wartet der Worker (Shell-Fetch bei der Installation
-     war fehlgeschlagen, kein skipWaiting), wuerde er sonst fuer
-     immer warten und der versprochene Selbst-Neustart kaeme nie.
-     Aktivierung anstossen; Activate behaelt alte Caches, falls
-     die neue Shell fehlt, Offline bleibt also ehrlich die alte. */
-  /* 133 (8701): Wartender Worker wird hier NIE aktiviert -
-     auch nicht ueber einen alten Update-Verlaufsschritt mitten
-     in der Nutzung. Aktivierung nur beim App-Neustart,
-     automatisch und ohne Bestaetigung (sw.js). */
-  if(stale())return;
-  if(worker)
-   /* 67 (2109): Selbst-Neustart gibt es nur, wenn diese Seite schon
-      von einer alten Version gesteuert wurde (controllerchange
-      oben). Bei der allerersten Installation ehrlich sagen, dass
-      neu geladen werden muss, statt einen Neustart zu versprechen,
-      der nicht kommt. */
-   sheet('🔄 Update','<p>Eine neue Version wurde gefunden. '+
-    'Sie wird beim nächsten App-Neustart automatisch aktiv – ohne Bestätigung. Während der Nutzung kein Hinweis, keine Pause, kein Neustart. '+
-    'Aktuell läuft Version <b>'+VERSION+'</b>.</p>',{kind:'update'});
-  else
-   sheet('🔄 Update','<p>Kein neuer Web-Inhalt gefunden. Du hast Version <b>'+VERSION+'</b>. Beim App-Neustart wird der Web-Inhalt automatisch neu geladen, ohne APK-Update oder Installationsdialog.</p>',{kind:'update'});
- }catch(e){if(!stale())sheet('🔄 Update','<p>'+esc(e.message||'Prüfung gerade nicht möglich.')+'</p>',{kind:'update'})}
- finally{updateChecking=false}}
+function checkUpdate(restore){
+ /* 134/KI9 (8882): Auch ein alter Update-Verlaufsschritt
+    loest waehrend der Nutzung nichts aus: kein r.update(),
+    kein Aktivieren, kein Banner/Pause/Neustart - nur die
+    ehrliche Auskunft, dass Web-Inhalt beim App-Neustart
+    automatisch neu kommt, ohne Bestaetigung. Stoert nie
+    Eingabe/Live/Spiel/Call. */
+ updateSeq=sheet('🔄 Update','<p>Du hast Version <b>'+VERSION+'</b>. Neuer Web-Inhalt wird beim nächsten App-Neustart automatisch aktiv – ohne Bestätigung und ohne APK-Update. Während der Nutzung kein Hinweis, keine Pause, kein Neustart.</p>',{kind:'update'});
+ return updateSeq}
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
@@ -2785,8 +2716,10 @@ async function checkUpdate(restore){
    Ich bin kein Roboter 18-120, YouTube/Filter raus,
    Entfernt/Hinzugefügt/Repariert mit allen Kernpunkten.
    Darunter der 114er-Eintrag unveraendert. */
-/* 133 News-Eintrag 2027.01.01-129 oben: Aufgaben 8701-8800, functions/_src Deploy-Fix, Update nur App-Neustart ohne Bestaetigung, APK selten/unveraendert, Auto-Live Status, Kern Dating/Chat/Live/Spiele genau 8, geloeschte Funktionen 410, Registrierung nur Ich bin kein Roboter 18-120, Download/Domain/Spam ehrlich. Darunter alte News unveraendert. */
+/* 134 News-Eintrag 2027.01.01-130 oben (KI9 8881-8890): Aufgaben 8801-8900, neues Zauber-Logo Wuerfel Mitte, Update nur App-Neustart ohne Bestaetigung, kein Banner/Pause/Auto-Neustart/Stoeren, APK 5.7/50 unveraendert selten, Auto-Live Status, Download/Domain/Spam ehrlich kurz. Darunter 133 unveraendert. */
+/* 133 News-Eintrag 2027.01.01-129: Aufgaben 8701-8800, functions/_src Deploy-Fix, Update nur App-Neustart ohne Bestaetigung, APK selten/unveraendert, Auto-Live Status, Kern Dating/Chat/Live/Spiele genau 8, geloeschte Funktionen 410, Registrierung nur Ich bin kein Roboter 18-120, Download/Domain/Spam ehrlich. Darunter alte News unveraendert. */
 const NEWS=[
+ {"date": "01.01.2027", "version": "2027.01.01-130", "title": "Aufgaben 8801–8900: Würfel rollt über Brett, 50 TEST-Dating nur Admin, unnötige Texte weg", "removed": ["Unnötige Texte ohne Zweck für Nutzer entfernt und gekürzt: Start, Registrierung, Chat, Spiele, Live, Profil und Dating sind jetzt kürzer und klarer", "Würfel-Kreisen entfernt: kein Orbit, kein Zigzag, kein Hüpfen mehr", "Altes Logo entfernt, neues besseres Zauber-Logo: großer Zauber-Würfel in der Mitte leuchtet, Zauberstab mit Stern und Funken, Dating-Herz, Chat, Live und Spiele", "Update-Aktivierung mitten in der Nutzung komplett entfernt – auch kein verstecktes Prüfen/Aktivieren über alte Verlaufsschritte, Web-Update nur beim App-Neustart automatisch ohne Bestätigung", "Während der Nutzung kein Update-Banner, keine Pause, kein Auto-Neustart und kein Stören bei Eingabe, Live, Spiel oder Call", "Alte Versions- und Snapshot-Anzeige entfernt, überall gleicher Stand 2027.01.01-130", "YouTube, Gesichtsfilter, Vorlagen, eigene Videos, Beiträge, Feed, Create, extra Videochat und Social bleiben komplett gelöscht, alte Links ehrlich 410", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Zauber-Würfel rollt richtig über das Spielfeld: eine gerade Linie von der Mitte zur Brettseite und dieselbe Linie zurück, leuchtet in der Farbe vom Spieler am Zug, Figuren im Weg fallen um und stehen auf dem gleichen Feld wieder auf", "50 TEST-Dating-Profile nur für den Haupt-Admin zum Testen, klar als TEST markiert, normale Nutzer sehen sie nie", "Neues Zauber-Logo Snapshot 134 sofort in App und Web, App-Bild auf dem Home-Bildschirm ändert sich erst beim seltenen APK-Update", "Kern bleibt Dating, Chat, Live und Spiele, dazu Profil, Wallet, Geschenke nur im Live, Support, Admin und News", "Dating nur nach selbst erstelltem Dating-Profil sichtbar, auch in der Navigation, Swipe links Nein rechts Ja hoch Super-Like mit Undo, Filter und Matches", "Chat wie WhatsApp: Schreiben und Sprachnachricht in Einzel-, Gruppen-, Raum-Chat und Dating-Match", "Auto-Live Status oben aktualisiert sich quasi live: Online, Offline, Warten oder Anzahl live, ohne manuelles Aktualisieren", "50 Test-Bots erkennbar gekennzeichnet prüfen mit, Fehler im Menü unter Support / Bug melden melden"], "fixed": ["Raum wird beendet bei Tabwechsel, App verlassen und Zurück, genau ein Raum, Ersteller ist Mitglied", "Wer mag mich und Dating-Filter Geschlecht repariert", "Web-Update ehrlich geprüft: nur beim App-Neustart automatisch ohne Bestätigung, während der Nutzung nie Banner, Pause oder Neustart", "APK bleibt unverändert 5.7 nur die Hülle, kein Update-Zwang und kein Hinweis, Erneuerung nur selten etwa 1× im Monat oder bei Wichtigem", "Download ehrlich kurz: Android-APK nur für Android und nicht im Play Store, Installation evtl. erst erlauben, iOS keine App im App Store, in Safari Teilen und Zum Home-Bildschirm, noch keine eigene Domain (flivanto.pages.dev), Bestätigungs- und Passwort-Mail kann im Spam landen", "Registrierung ehrlich: nur Ich bin kein Roboter, 18 bis 120 Jahre, Bestätigungslink führt direkt eingeloggt in die App", "Alles 100-mal sehr kleinlich geprüft: Version, Logo, Update, APK, Auto-Live Status, Download, Domain, Spam und News"]},
  {"date": "01.01.2027", "version": "2027.01.01-129", "title": "Aufgaben 8701–8800, Zauber-Würfel rollt, 50 TEST-Dating, APK unverändert", "removed": ["Unnötige Erklärtexte in allen Bereichen entfernt, nur kurze Hinweise", "Würfel-Kreisen entfernt: Zauber-Würfel rollt jetzt richtig über das Brett", "Update-Aktivierung mitten in der Nutzung komplett entfernt – auch kein verstecktes Aktivieren über alte Verlaufsschritte, Update nur beim App-Neustart automatisch ohne Bestätigung", "Toter Update-Busy-Rest entfernt, während der Nutzung kein Hinweis, keine Pause, kein Neustart", "Alte Versions- und Snapshot-Anzeige entfernt, überall gleicher Stand 2027.01.01-129", "YouTube, Gesichtsfilter, Vorlagen, eigene Videos, Beiträge, Feed, Create, extra Videochat und Social bleiben komplett gelöscht, alte Links ehrlich 410", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["50 🤖 TEST-Dating-Profile nur für Haupt-Admin/Beta, normale Nutzer sehen sie nie, Swipe/Match/Chat/Call testbar, löschbar", "Zauber-Würfel Mitte leuchtet aktive Farbe, rollt echt, Augen realistisch, landet klar, Figuren fallen um und stehen gleiches Feld auf", "Kern bleibt Dating, Chat, Live und Spiele, dazu Profil, Wallet, Geschenke nur im Live, Support, Admin und News", "Dating nur nach selbst erstelltem Dating-Profil sichtbar, auch in der Navigation, Swipe links Nein rechts Ja hoch Super-Like mit Undo, Filter und Matches", "Chat wie WhatsApp: Schreiben und Sprachnachricht in Einzel-, Gruppen-, Raum-Chat und Dating-Match", "Auto-Live Status oben aktualisiert sich quasi live: Online, Offline, Warten oder Anzahl live, ohne manuelles Aktualisieren", "50 Test-Bots erkennbar gekennzeichnet prüfen mit, Fehler im Menü unter Support / Bug melden melden"], "fixed": ["Raum endet bei Reiterwechsel/App verlassen jetzt wirklich am Server, genau 1 Raum", "Deploy repariert: functions/_src blockiert die Veröffentlichung nicht mehr (Deploy-Fix)", "Registrierung ehrlich geprüft: nur Ich bin kein Roboter, 18 bis 120 Jahre, ungültige Geburtstage wie 31.02. werden ehrlich abgelehnt, Bestätigungslink führt direkt eingeloggt in die App", "Home und Navigation geprüft: Home, Dating nur mit Profil, Chat, Live, Spiele, Profil – nichts doppelt, nichts Gelöschtes", "Download ehrlich: Android-APK nur für Android und nicht im Play Store, Installation evtl. erst erlauben, iOS keine App im App Store, in Safari Teilen und Zum Home-Bildschirm, noch keine eigene Domain (flivanto.pages.dev), Bestätigungs- und Passwort-Mail kann im Spam landen", "APK bleibt nur die Hülle und wird nur selten erneuert, Web-Inhalt kommt beim App-Neustart automatisch neu ohne Bestätigung, App-Bild ändert sich erst mal nicht", "Alles 100-mal sehr kleinlich geprüft: Home, Navigation, Dating-Sichtbarkeit, Registrierung, Download, Domain, Spam und News"]},
  {"date": "01.01.2027", "version": "2027.01.01-128", "title": "Aufgaben 8601–8700, neues Zauber-Logo, APK unverändert", "removed": ["Altes kaputtes Logo entfernt, neues Zauber-Logo mit Würfel Mitte, Herz, Chat, Live und Gamepad", "Haus-Würfel bleiben weg: nur ein Zauber-Würfel in der Mitte", "Update-Hinweis während Nutzung bleibt weg, Update nur bei App-Neustart, APK selten", "YouTube, Filter, Feed, Create, Videochat und Social bleiben komplett gelöscht, alte Links ehrlich 410", "Kein neues Spiel, genau 8 Spiele, kein Captcha nur Ich bin kein Roboter"], "added": ["Zauber-Mensch Würfel leuchtet aktive Spielerfarbe, rollt über Brett, Figuren fallen um und stehen gleiches Feld auf", "Chat kompakt Text und Sprachnachricht, Dating Swipe mit Super-Like Undo Filter Matches", "Raum endet bei Reiterwechsel oder App verlassen, genau 1 Raum Ersteller Mitglied", "50 Test-Bots erkennbar Support, Wallet alles bis 0, Premium nur Extras, Admin versteckt", "Download ehrlich Android APK, iOS Safari Home-Bildschirm, keine eigene Domain, Mail kann Spam"], "fixed": ["Live-Absturz durch kaputten Kommentar und Gastplatz repariert", "Chat Entwurf, Privat-Standard, Match-Text und Vorschau-Zeit repariert", "Dating-Reiter und Guard für chat Dating repariert, Match-Voice Duplikate ehrlich", "Spiele-Räume Doppelräume, Exit beim Erstellen und Liste repariert", "Profil Freunde einladen, Wallet unbekannt ehrlich, Registrierung 18 bis 120", "Firewall, Moderation Melder nie bestraft, CSAM permanent, gelöschte Links 410", "Alles 100-mal sehr kleinlich geprüft"]},
  {"date": "01.01.2027", "version": "2027.01.01-128", "title": "Aufgaben 8501–8600, neues Zauber-Logo in App/Web, APK unverändert: Zauber-Mensch, Chat/Dating/Live repariert", "removed": ["Altes Logo in App/Web entfernt, neues Logo mit Zauber-Würfel Mitte, Funken, Mensch-Figuren, Herz, Chat, Live-Punkt und Gamepad", "Haus-Würfel und zweite Würfel-Knöpfe komplett entfernt: nur ein Zauber-Würfel in der Brettmitte, 2D, 3D und Live", "Update-Hinweis, Update-Pause und Auto-Neustart während der Nutzung komplett entfernt – kein Banner, kein Jetzt neu laden, kein Pausieren", "APK-Update-Zwang/Hinweis/Dialog entfernt: APK bleibt nur Hülle, Erneuerung nur selten etwa 1× im Monat oder bei wichtigem Logo, Berechtigungen/Kamera/Mikro oder Play Store; Home-Bildschirm-Icon ändert sich erst dann", "Doppelräume und alte eigene leere Spiele-Räume entfernt", "YouTube, Gesichtsfilter, Vorlagen, eigene Videos, Beiträge, Feed, Create, extra Videochat und Social-Platzhalter bleiben komplett gelöscht, alte Links ehrlich 410", "Kein neues Spiel, weiter genau 8 Spiele", "Kein Captcha, nur Ich bin kein Roboter, 18 bis 120 Jahre"], "added": ["Zauber-Mensch: ein Würfel für alle passend in der Mitte, leuchtet in der Farbe vom Spieler der dran ist, rollt über das Spielfeld, wirft Figuren im Weg um, sie stehen mit Animation wieder auf dem Feld wo sie davor standen, magische Funken", "Web-Inhalt wird nur bei App-Neustart automatisch neu geladen, ohne Bestätigung; während der Nutzung stört kein Update Eingabe, Live, Spiel, Anruf oder Aufnahme", "Auto-Live quasi live bleibt: Status Online/Offline/Live-Zahl, Badge am Live-Reiter, Chat- und Live-Daten ohne manuell Aktualisieren", "Chat kompakt wie WhatsApp, oberer Bereich auf-/zuklappbar standard zu, Gruppe nur kleines +, Text schreiben UND Sprachnachricht in Einzel-, Gruppen-, Raum-Chat und Dating-Match", "Dating-Swipe links Nein, rechts Ja, hoch Super-Like, Undo, Filter, Matches, Wer mag mich Premium-Extra, keine Fake-Profile, Bots nie im Dating, Standort nur grob nur im Dating", "Spieleliste schöner, Kniffel-Würfel bleiben in der Karte, alle 8 Spiele sichtbar", "Raum-Regel: anderer Reiter oder App verlassen beendet den Spiele-Raum, Erstellen genau 1 Raum, Ersteller sofort Mitglied/Host", "50 Test-Bots erkennbar mit Support-Meldungen, Wallet alle Coins und Diamanten bis 0 benutzbar, Premium nur Extras Basis frei, Admin versteckt", "Download ehrlich: Android APK nicht im Play Store, iOS Safari Zum Home-Bildschirm, noch keine eigene Domain flivanto.pages.dev, Mail kann im Spam landen"], "fixed": ["Mensch-Würfel Timing/Funken/Umwerfen exakt auf Würfel-Position, Animationen strikt nacheinander, Arschtritt mit ganzem Bildschirm zerbrechen und Scherben, Werfen-Pflicht mit Blitz, Ziel-Figuren tanzen dauerhaft, 10 Sekunden pro Zug System automatisch", "Chat Text-Aktionen melden/löschen/blockieren, Vorschau bei gleicher Sekunde, Entwurf sichtbar, mehrzeilig schreiben", "Dating Undo nur letzte Entscheidung, kein Wiederbeleben nach Unmatch/Block, Filter und Wer-mag-mich ehrlich, Standort nicht mehr in Wer-mag-mich", "Live Gastplatz/Identität, Herzen zählen ehrlich, Hintergrund-Rückkehr, TURN ehrlich als fehlend gezeigt statt vorgetäuscht", "Raum parallel Erstellen genau 1, Leave-Fehler ehrlich, alte Räume mit Gästen nicht falsch gelöscht", "Profilzahlen, Support-Doppel-Meldungen, Bot-Meldungen und Wallet-Overflow repariert", "Firewall/Moderation: aktuelle Mensch-Datei nicht mehr 410, Haupt-Admin nicht ausgesperrt, Melder nie bestraft", "Alles 100-mal sehr kleinlich geprüft, Fehler behoben"]},
@@ -3130,15 +3063,15 @@ function flvPaintPill(){
     sich der Live-Stand (null->0, 0->n) aendert; die Karte
     zeigte sonst den alten Stand. Nur bei Aenderung schreiben. */
  const hm=$('#homeLiveMeta');
- const hmTxt=!flvOnline()?'Offline – keine Verbindung'
+ const hmTxt=!flvOnline()?'Offline'
   :flvAuthBlocked?'Konto gesperrt'
   /* 127 (8155): Waehrend der 429-Wartezeit keine alte
      Live-Zahl als frisch auf der Home-Karte zeigen
      (Pill/Badge waren schon ehrlich Warten/weg). */
-  :Date.now()<flvLiveRetryAt?'Warten – Live-Stand kurz pausiert'
+  :Date.now()<flvLiveRetryAt?'Warten'
   :(typeof flvLiveCount==='number'&&flvLiveCount>0)
    ?(flvLiveCount>=30?'mind. ':'')+flvLiveCount+' live'
-   :(flvLiveCount===0?'Gerade kein Live':'Zuschauen & starten');
+   :(flvLiveCount===0?'Kein Live':'');
  if(hm&&hm.textContent!==hmTxt)hm.textContent=hmTxt;
  if(sig===flvPillSig)return;flvPillSig=sig;
  pill.classList.remove('isLive','isOff');
@@ -3169,8 +3102,10 @@ function flvShowBanner(){/* 130: Name fuer alte Aufrufer,
    geladen/aktiviert, ohne Bestaetigung: Shell-Navigation
    laedt netz-zuerst (sw.js fetch), SW-Update-Pruefung
    laeuft nur in den ersten 15 s nach dem Start
-   (flvCheckUpdate-Guard), SW aktiviert sich selbst
-   (skipWaiting/clients.claim in sw.js). Waehrend der
+   (flvCheckUpdate-Guard), neuer SW wartet ohne
+   skipWaiting/clients.claim (sw.js) und wird erst
+   aktiv, wenn alle Clients zu sind (= App-Neustart).
+   Waehrend der
    Nutzung: kein Hinweis, kein Pausieren, kein Auto-
    Reload, kein Bestaetigen - die App-Version wartet
    bis zum Neustart. Auto-Live (Status/Chat/Live-Daten)

@@ -218,8 +218,8 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 133 (KI10 8791-8800): Version 2027.01.01-129,
-# Logo/Icon ?v=129, Spiele mensch3d133 (132 alt/geloescht,
+# Snapshot 133 (KI10 8791-8800): Version 2027.01.01-130,
+# Logo/Icon ?v=130, Spiele mensch3d133 (132 alt/geloescht,
 # ehrlich 410 per Firewall-Guard, kein 302 hier). Audit/
 # Test-Dateien nie cachen/indexieren (/*.md deckt sie
 # schon, explizit fuer 132/133). Kein Captcha/Turnstile
@@ -234,5 +234,48 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /games/mensch3d132.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Snapshot 134 (KI8 8871-8880): Version 2027.01.01-130,
+# mensch3d134 aktuell, mensch3d133 alt/geloescht ehrlich
+# 410 per Middleware/Firewall (kein 302). Geloeschte
+# Bereiche nie cachen/indexieren. Kein Captcha/Turnstile
+# in CSP (connect/frame nur 'self'), nur Ich bin kein
+# Roboter in der App, 18-120 Registrierung.
+/AUDIT133-KI8.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT134-KI8.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS134.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d133.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/videos/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/posts/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/beitraege/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/videochat/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/social/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/social-login/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/own-videos/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/my-videos/*
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow

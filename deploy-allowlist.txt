@@ -1,6 +1,12 @@
+# Snapshot 134 (8881-8890, KI9): Allowlist unveraendert,
+# mensch3d134 statt 133 in games/ (make-deploy prueft
+# hart: genau eine, 133 verboten), Logo/Icon ?v=130,
+# functions + src -> functions/_src Pflicht (Deploy
+# enthaelt functions/_src), AUDIT134-KI9/TESTS134
+# bleiben draussen. Ehrlich 38 Dateien im Deploy.
 # Snapshot 133 (8791-8800, KI10): Allowlist unveraendert,
 # mensch3d133 statt 132 in games/ (make-deploy prueft
-# hart: genau eine, 132 verboten), Logo/Icon ?v=129,
+# hart: genau eine, 132 verboten), Logo/Icon ?v=130,
 # AUDIT133-KI10/TESTS133 bleiben draussen. Ehrlich 38
 # Dateien im Deploy (gezaehlt im /tmp-Test, s. Audit).
 # Snapshot 130 (8491-8500, KI10): Allowlist unveraendert, mensch3d130 statt 129 in games/, AUDIT130-KI10/TESTS130 bleiben draussen. Ehrlich 38 Dateien im Deploy (Basis 129 war schon 38, keine Funktionsdatei fuer genannte 37 geloescht).

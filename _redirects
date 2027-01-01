@@ -192,3 +192,16 @@
 /TESTS133.md  /  302
 /snapshot133-ki*/*  /  302
 /deploy-snapshot133/*  /  302
+
+# Snapshot 134 Verteidigung (KI8, Arbeitsordner nie
+# deployen): Version 2027.01.01-130, mensch3d134 ist
+# aktuell; mensch3d133 alt/geloescht = ehrlich 410 per
+# Middleware/Firewall, bewusst KEIN 302 hier (wuerde
+# das Geloeschtsein maskieren). Geloeschte Bereiche
+# (YouTube/Filter/Vorlagen/Videos/Beitraege/Feed/Create/
+# Videochat/Social) ebenfalls kein 302, nur 410.
+/AUDIT133-KI8.md  /  302
+/AUDIT134-KI8.md  /  302
+/TESTS134.md  /  302
+/snapshot134-ki*/*  /  302
+/deploy-snapshot134/*  /  302

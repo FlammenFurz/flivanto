@@ -1,4 +1,5 @@
 #!/bin/sh
+# Snapshot 134 (KI9 8881-8890): mensch3d134 genau eine (133 verboten), AUDIT134/TESTS134 draussen, functions/_src muss im Deploy sein (src -> functions/_src + Entry-Import ../_src/router.js hart verifiziert, _src==src im Arbeitsordner), Allowlist ehrlich 38 Dateien.
 # Snapshot 133 (KI10 8791-8800): mensch3d133 genau eine (132 verboten), src->functions/_src kopieren, api-Import auf ../_src/router.js umschreiben+verifizieren, functions/_src im Arbeitsordner = Fehler, Allowlist ehrlich 38 Dateien.
 # Snapshot 131 (KI10 8491-8500): mensch3d130 genau eine (129 verboten), AUDIT130-KI10/TESTS130 draussen, Allowlist sauber (Basis ehrlich 38 Dateien, keine Funktionsdatei fuer 37 geloescht).
 # Snapshot 127 Integrator: mensch3d128 genau eine, AUDIT126/127+TESTS126 verboten.
@@ -163,17 +164,17 @@ fi
 # 126/8098: Spiele genau eine mensch3d-Version (125 oder
 # 126, je nachdem ob die Spiele-KI schon umgestellt hat),
 # nie beide, nie keine, nie das alte 124.
-for old130 in 124 125 126 127 128 129 130 131 132; do
+for old130 in 124 125 126 127 128 129 130 131 132 133; do
   if [ -e "$OUT/games/mensch3d$old130.js" ]; then
-    echo "FEHLER: Deploy darf kein games/mensch3d$old130.js enthalten (133 statt 132)" >&2
+    echo "FEHLER: Deploy darf kein games/mensch3d$old130.js enthalten (134 statt 133)" >&2
     exit 1
   fi
 done
-if [ ! -f "$OUT/games/mensch3d133.js" ]; then
-  echo "FEHLER: Deploy braucht genau games/mensch3d133.js" >&2
+if [ ! -f "$OUT/games/mensch3d134.js" ]; then
+  echo "FEHLER: Deploy braucht genau games/mensch3d134.js" >&2
   exit 1
 fi
-# 133: genau eine mensch3d*.js insgesamt (kein 134+/Duplikat).
+# 134: genau eine mensch3d*.js insgesamt (kein 135+/Duplikat).
 n133=$(find "$OUT/games" -maxdepth 1 -name 'mensch3d*.js' | wc -l | tr -d ' ')
 if [ "$n133" != 1 ]; then
   echo "FEHLER: Deploy braucht genau eine games/mensch3d*.js, gefunden: $n133" >&2
@@ -190,7 +191,7 @@ fi
 for bad in schema.sql migrations src create feed DEPLOY.md TESTS.md \
     AUDIT114.md AUDIT115.md AUDIT116.md AUDIT117.md AUDIT118.md \
     AUDIT119.md AUDIT120.md AUDIT121-KI8.md AUDIT121.md AUDIT121-KI10.md \
-    AUDIT122-KI10.md AUDIT122.md AUDIT123-KI10.md AUDIT123.md AUDIT124-KI10.md AUDIT124.md AUDIT125-KI10.md AUDIT125.md AUDIT126-KI10.md AUDIT126.md AUDIT127-KI10.md AUDIT127.md AUDIT128.md AUDIT129-KI10.md AUDIT129.md AUDIT130-KI10.md AUDIT130.md AUDIT131.md AUDIT132-KI10.md AUDIT132.md AUDIT133-KI10.md TESTS129.md TESTS130.md TESTS131.md TESTS132.md TESTS133.md games/mensch3d132.js TESTS126.md TESTS125.md TESTS124.md games/mensch3d124.js TESTS123.md TESTS122.md TESTS117.md TESTS118.md TESTS119.md TESTS121.md \
+    AUDIT122-KI10.md AUDIT122.md AUDIT123-KI10.md AUDIT123.md AUDIT124-KI10.md AUDIT124.md AUDIT125-KI10.md AUDIT125.md AUDIT126-KI10.md AUDIT126.md AUDIT127-KI10.md AUDIT127.md AUDIT128.md AUDIT129-KI10.md AUDIT129.md AUDIT130-KI10.md AUDIT130.md AUDIT131.md AUDIT132-KI10.md AUDIT132.md AUDIT133-KI10.md AUDIT133.md AUDIT134-KI9.md AUDIT134.md TESTS134.md TESTS129.md TESTS130.md TESTS131.md TESTS132.md TESTS133.md games/mensch3d132.js games/mensch3d133.js TESTS126.md TESTS125.md TESTS124.md games/mensch3d124.js TESTS123.md TESTS122.md TESTS117.md TESTS118.md TESTS119.md TESTS121.md \
     TESTS120.md TESTS120-KI7.md KI3-120.md MANIFEST.sha256 deploy-allowlist.txt make-deploy.sh \
     dockerfile package-lock.json terraform.tfstate; do
   if [ -e "$OUT/$bad" ]; then
@@ -198,7 +199,7 @@ for bad in schema.sql migrations src create feed DEPLOY.md TESTS.md \
     exit 1
   fi
 done
-BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d125.js -o -iname mensch3d126.js -o -iname mensch3d127.js -o -iname mensch3d128.js -o -iname mensch3d129.js -o -iname mensch3d130.js -o -iname mensch3d131.js -o -iname mensch3d132.js'
+BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d125.js -o -iname mensch3d126.js -o -iname mensch3d127.js -o -iname mensch3d128.js -o -iname mensch3d129.js -o -iname mensch3d130.js -o -iname mensch3d131.js -o -iname mensch3d132.js -o -iname mensch3d133.js'
 # shellcheck disable=SC2086
 if find "$OUT" \( $BADFIND \) | grep -q .; then
   echo "FEHLER: Verbotene Datei im Deploy-Ordner gefunden" >&2
