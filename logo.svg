@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200"><title>Flivanto</title><defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b0648"/><stop offset=".55" stop-color="#07031a"/><stop offset="1" stop-color="#00202e"/></linearGradient>
-<linearGradient id="stem" x1="0" y1="1" x2=".7" y2="0"><stop offset="0" stop-color="#4c1dff"/><stop offset=".4" stop-color="#d6008f"/><stop offset=".75" stop-color="#ff4d00"/><stop offset="1" stop-color="#ffb300"/></linearGradient>
-<linearGradient id="wing" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff1f7a"/><stop offset=".55" stop-color="#ff6a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
-<linearGradient id="core" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff8a00"/><stop offset=".6" stop-color="#ffd23f"/><stop offset="1" stop-color="#fffef5"/></linearGradient>
-<linearGradient id="aurora" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#818cf8"/><stop offset="1" stop-color="#e879f9"/></linearGradient>
-<radialGradient id="glow"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".55"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
-<radialGradient id="glow2"><stop offset="0" stop-color="#0891b2" stop-opacity=".5"/><stop offset="1" stop-color="#0891b2" stop-opacity="0"/></radialGradient>
-</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="238" cy="262" r="224" fill="url(#glow)"/><circle cx="448" cy="448" r="186" fill="url(#glow2)"/>
-<path d="M62 368A222 222 0 0 0 398 440" fill="none" stroke="url(#aurora)" stroke-width="18" stroke-linecap="round"/>
-<path d="M116 76A222 222 0 0 1 458 142" fill="none" stroke="url(#aurora)" stroke-width="9" stroke-linecap="round" opacity=".5"/>
-<path d="M238 96C252 58 282 34 322 26C300 56 292 84 298 112C276 100 256 96 238 96Z" fill="url(#core)"/>
-<path d="M178 456C168 348 182 224 222 118L302 96C288 214 292 340 306 456Z" fill="url(#stem)"/>
-<path d="M222 118L302 96C296 140 293 184 293 228L214 244C214 200 217 156 222 118Z" fill="#ffffff" opacity=".14"/>
-<path d="M228 118C316 76 404 64 472 84C428 104 400 134 386 176C334 154 280 148 228 158Z" fill="url(#wing)"/>
-<path d="M228 118C316 76 404 64 472 84C444 96 422 112 406 132C348 112 286 108 228 118Z" fill="#fff3c4" opacity=".9"/>
-<path d="M234 244C304 208 372 198 434 214C400 230 378 256 366 292C324 272 278 266 234 274Z" fill="url(#wing)"/>
-<path d="M234 244C304 208 372 198 434 214C412 224 394 238 382 256C334 238 284 234 234 244Z" fill="#fff3c4" opacity=".85"/>
-<path d="M210 440C202 356 208 262 232 178L268 168C254 258 256 352 264 440Z" fill="url(#core)" opacity=".95"/>
-<path d="M224 330l62 36-62 36z" fill="#16043a" stroke="#22d3ee" stroke-width="7" stroke-linejoin="round"/>
-<path d="M432 418l27 27-27 27-27-27z" fill="#22d3ee"/>
-<path d="M432 431l14 14-14 14-14-14z" fill="#ecfeff"/>
-<circle cx="132" cy="168" r="9" fill="#ffd23f"/><circle cx="98" cy="252" r="6" fill="#ff2e7e"/><circle cx="466" cy="252" r="7" fill="#22d3ee"/>
-<path d="M124 84l7 20 20 7-20 7-7 20-7-20-20-7 20-7z" fill="#ffffff"/>
-<path d="M428 46l5 15 15 5-15 5-5 15-5-15-15-5 15-5z" fill="#ffd23f"/></g><text x="212" y="110" font-family="Arial,Helvetica,sans-serif" font-size="78" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#wing)">vanto</tspan></text><path d="M218 142Q410 112 598 142" fill="none" stroke="url(#aurora)" stroke-width="10" stroke-linecap="round"/><path d="M600 128l14 14-14 14-14-14z" fill="#22d3ee"/><path d="M600 135l7 7-7 7-7-7z" fill="#ecfeff"/><circle cx="224" cy="168" r="6" fill="#ff2e7e"/><circle cx="248" cy="168" r="6" fill="#ff8a00"/><circle cx="272" cy="168" r="6" fill="#22d3ee"/></svg>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#20074f"/><stop offset=".52" stop-color="#07031a"/><stop offset="1" stop-color="#002633"/></linearGradient>
+<linearGradient id="stem" x1="0" y1="1" x2=".65" y2="0"><stop offset="0" stop-color="#3b1dff"/><stop offset=".38" stop-color="#c4009b"/><stop offset=".72" stop-color="#ff3d00"/><stop offset="1" stop-color="#ffb300"/></linearGradient>
+<linearGradient id="chev" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff1f7a"/><stop offset=".52" stop-color="#ff6a00"/><stop offset="1" stop-color="#ffd23f"/></linearGradient>
+<linearGradient id="core" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff8a00"/><stop offset=".58" stop-color="#ffd23f"/><stop offset="1" stop-color="#fffef5"/></linearGradient>
+<linearGradient id="aurora" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".52" stop-color="#818cf8"/><stop offset="1" stop-color="#e879f9"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#ff2e7e" stop-opacity=".58"/><stop offset="1" stop-color="#ff2e7e" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow2"><stop offset="0" stop-color="#0891b2" stop-opacity=".52"/><stop offset="1" stop-color="#0891b2" stop-opacity="0"/></radialGradient>
+</defs><g transform="translate(8 8) scale(.359375)"><rect width="512" height="512" rx="116" fill="url(#bg)"/><circle cx="232" cy="268" r="228" fill="url(#glow)"/><circle cx="452" cy="452" r="190" fill="url(#glow2)"/><g>
+<path d="M58 382A226 226 0 0 0 404 446" fill="none" stroke="url(#aurora)" stroke-width="19" stroke-linecap="round"/>
+<path d="M112 72A226 226 0 0 1 462 146" fill="none" stroke="url(#aurora)" stroke-width="9" stroke-linecap="round" opacity=".5"/>
+<path d="M242 92C258 52 290 28 332 20C308 52 300 82 306 112C284 98 262 92 242 92Z" fill="url(#core)"/>
+<path d="M172 458C162 346 176 220 218 112L304 88C288 212 292 342 308 458Z" fill="url(#stem)"/>
+<path d="M218 112L304 88C297 134 294 180 294 226L208 242C209 196 212 152 218 112Z" fill="#ffffff" opacity=".15"/>
+<path d="M214 116L478 62L428 150L214 178Z" fill="url(#chev)"/>
+<path d="M214 116L478 62L452 108L214 146Z" fill="#fff3c4" opacity=".92"/>
+<path d="M222 238L434 196L392 278L222 300Z" fill="url(#chev)"/>
+<path d="M222 238L434 196L412 238L222 268Z" fill="#fff3c4" opacity=".88"/>
+<path d="M204 442C196 354 202 258 228 172L266 162C250 254 252 350 262 442Z" fill="url(#core)" opacity=".96"/>
+<path d="M220 332l64 37-64 37z" fill="#16043a" stroke="#22d3ee" stroke-width="7" stroke-linejoin="round"/>
+<path d="M436 414l28 28-28 28-28-28z" fill="#22d3ee"/>
+<path d="M436 428l14 14-14 14-14-14z" fill="#ecfeff"/>
+<circle cx="126" cy="172" r="9" fill="#ffd23f"/><circle cx="94" cy="258" r="6" fill="#ff2e7e"/><circle cx="468" cy="318" r="7" fill="#22d3ee"/>
+<path d="M118 80l7 20 20 7-20 7-7 20-7-20-20-7 20-7z" fill="#ffffff"/>
+<path d="M432 36l5 15 15 5-15 5-5 15-5-15-15-5 15-5z" fill="#ffd23f"/></g></g><text x="212" y="110" font-family="Arial,Helvetica,sans-serif" font-size="78" font-weight="800" letter-spacing="-1" fill="#ffffff">Fli<tspan fill="url(#chev)">vanto</tspan></text><path d="M218 142Q410 112 598 142" fill="none" stroke="url(#aurora)" stroke-width="10" stroke-linecap="round"/><path d="M600 128l14 14-14 14-14-14z" fill="#22d3ee"/><path d="M600 135l7 7-7 7-7-7z" fill="#ecfeff"/><circle cx="224" cy="168" r="6" fill="#ff2e7e"/><circle cx="248" cy="168" r="6" fill="#ff8a00"/><circle cx="272" cy="168" r="6" fill="#22d3ee"/></svg>
