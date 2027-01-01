@@ -1,3 +1,22 @@
+// Snapshot 100 (KI3, Aufgaben 5421-5430): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Repariert: kaputte Einzelwerte im Spielstand liessen
+// Mensch abstuerzen (Figur-Position -2/3.5/'x', Wuerfel
+// 3.5, actions:[null]) und alle 8 Spiele bei
+// players:[null]; Riesen-Arrays vom Server (5000 Memory-
+// Karten, 2000 Domino/Mau, 3000 Public-Raeume, 500 Zu-
+// schauer, 50k-Nachricht) bauten MB-HTML und froren das
+// Handy ein; Riesen-Zahlen standen als '1e+308 Punkte' da,
+// >4 Spieler ergaben Farbe 'undefined'. Jetzt zentraler
+// cleanState100-Sanitizer am Render-Eingang + Kappen in
+// den Normalisierern (echte Maxima: 24/28/32 bleiben).
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe 5/15/25/35 + Start 0/10/20/30
+// fangfrei, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Geheimnisse nie in Views, Text ODER Voice,
+// move_id-Idempotenz bleibt.
 // Snapshot 99 (KI3, Aufgaben 5321-5330): alle 8 Spiele
 // erneut durchgespielt (je 100 Partien), kein neues Spiel.
 // Repariert: kaputte Raum-Huelle (Titel/Status/Code/Namen
@@ -602,8 +621,14 @@
     [[0.85,7.85],[2.35,7.85],[0.85,9.35],[2.35,9.35]]
   ];
   function ludoXY(playerIdx, pos, tokenIdx) {
-    var pi = ((playerIdx % 4) + 4) % 4;
-    if (pos === -1) return LUDO_HOUSE[pi][((tokenIdx % 4) + 4) % 4].slice();
+    // Snapshot 100: kaputte Position (-2, 3.5, 'x') ergab
+    // negativen/Float-Index -> undefined.slice() = Absturz.
+    var pi = ((Math.floor(playerIdx) % 4) + 4) % 4;
+    if (!Number.isInteger(pi)) pi = 0;
+    var ti = Number.isInteger(tokenIdx) ? ((tokenIdx % 4) + 4) % 4 : 0;
+    if (!Number.isInteger(pos) || pos < -1) pos = -1;
+    if (pos > 43) pos = 43;
+    if (pos === -1) return LUDO_HOUSE[pi][ti].slice();
     if (pos >= 40) return LUDO_HOME[pi][Math.min(3, pos - 40)].slice();
     return LUDO_TRACK[(pi * 10 + pos) % 40].slice();
   }
@@ -645,7 +670,7 @@
     var html = '<div class="pv-ludo" aria-hidden="true"><span class="pv-ludo-cross"></span>';
     for (var pi = 0; pi < 4; pi++)
       html += '<span class="pv-ludo-house house-' + pi + '" style="background:' +
-        PLAYER_COLORS[pi] + '33;border-color:' + PLAYER_COLORS[pi] + '"></span>';
+        playerColor100(pi) + '33;border-color:' + playerColor100(pi) + '"></span>';
     LUDO_TRACK.forEach(function (xy, i) {
       var pct = ludoPct(xy), start = i % 10 === 0, safe = LUDO_SAFE86.indexOf(i) >= 0;
       html += '<span class="pv-ludo-field' + (start ? ' start' : '') + (safe ? ' safe85' : '') + '" style="left:' +
@@ -1250,7 +1275,7 @@
       if (v == null) return null;
     }
     var n = Number(v);
-    return Number.isFinite(n) && n >= 0 ? n : null;
+    return Number.isFinite(n) && n >= 0 && n <= 999 ? n : null;
   }
   function kniffelSheetFrom(raw) {
     var sheet = {};
@@ -1339,6 +1364,11 @@
     rollsUsed = rollsUsed == null ? null : Number(rollsUsed);
     if (rollsLeft != null && !Number.isFinite(rollsLeft)) rollsLeft = null;
     if (rollsUsed != null && !Number.isFinite(rollsUsed)) rollsUsed = null;
+    // Snapshot 100: 'noch 1e+308 Würfe übrig' klemmen (max. 3).
+    if (rollsLeft != null)
+      rollsLeft = Math.max(0, Math.min(3, Math.floor(rollsLeft)));
+    if (rollsUsed != null)
+      rollsUsed = Math.max(0, Math.min(3, Math.floor(rollsUsed)));
     if (rollsLeft == null && rollsUsed != null) rollsLeft = Math.max(0, 3 - rollsUsed);
     if (rollsUsed == null && rollsLeft != null) rollsUsed = Math.max(0, 3 - rollsLeft);
     var hasDice = dice.some(function (v) { return v != null; });
@@ -1539,12 +1569,12 @@
     }
     function intOrNull(v) {
       var n = Number(v);
-      return v != null && Number.isInteger(n) && n >= 0 ? n : null;
+      return v != null && Number.isInteger(n) && n >= 0 && n <= 1000000 ? n : null;
     }
     var rawHand = pick(st.hand, st.your_hand, st.my_hand,
       nest.hand, nest.your_hand, nest.my_hand);
     var hand = Array.isArray(rawHand)
-      ? rawHand.map(mauParseCard).filter(Boolean) : null;
+      ? rawHand.slice(0, 64).map(mauParseCard).filter(Boolean) : null;
     var countsRaw = pick(st.hand_counts, st.handCounts, nest.hand_counts,
       nest.handCounts);
     var counts = {};
@@ -1569,7 +1599,7 @@
     var legalRaw = pick(st.legal_cards, st.legalCards, st.legal,
       nest.legal_cards, nest.legalCards, nest.legal);
     var legalCards = Array.isArray(legalRaw)
-      ? legalRaw.map(function (c) {
+      ? legalRaw.slice(0, 64).map(function (c) {
           var p = mauParseCard(c); return p ? p.id : null;
         }).filter(Boolean)
       : null;
@@ -1803,7 +1833,7 @@
     }
     function intOrNull(v) {
       var n = Number(v);
-      return v != null && Number.isInteger(n) && n >= 0 ? n : null;
+      return v != null && Number.isInteger(n) && n >= 0 && n <= 1000000 ? n : null;
     }
     function pipOrNull(v) {
       var n = Number(v);
@@ -1813,7 +1843,7 @@
     var rawHand = pick(st.hand, st.your_hand, st.my_hand, st.tiles,
       nest.hand, nest.your_hand, nest.my_hand, nest.tiles);
     var hand = Array.isArray(rawHand)
-      ? rawHand.map(dominoParseTile).filter(Boolean) : null;
+      ? rawHand.slice(0, 32).map(dominoParseTile).filter(Boolean) : null;
     var countsRaw = pick(st.hand_counts, st.handCounts, st.tile_counts,
       nest.hand_counts, nest.handCounts, nest.tile_counts);
     var counts = {};
@@ -1830,7 +1860,7 @@
     var rawChain = pick(st.chain, st.board, st.line, st.placed,
       nest.chain, nest.board, nest.line, nest.placed);
     var chain = Array.isArray(rawChain)
-      ? rawChain.map(dominoParseTile).filter(Boolean) : null;
+      ? rawChain.slice(0, 64).map(dominoParseTile).filter(Boolean) : null;
     var endsRaw = pick(st.ends, st.open_ends, nest.ends, nest.open_ends);
     var leftEnd = pipOrNull(pick(st.left_end, st.leftEnd, nest.left_end,
       nest.leftEnd, Array.isArray(endsRaw) ? endsRaw[0] : null));
@@ -1846,7 +1876,7 @@
     var legalMoves = null;
     if (Array.isArray(legalRaw)) {
       legalMoves = [];
-      legalRaw.forEach(function (mv) {
+      legalRaw.slice(0, 64).forEach(function (mv) {
         if (mv && typeof mv === 'object' && !Array.isArray(mv)) {
           var t = dominoParseTile(mv.tile != null ? mv.tile
             : mv.id != null ? mv.id : mv);
@@ -1880,7 +1910,7 @@
       phase: String(pick(st.phase, nest.phase, '') || '').toLowerCase(),
       legalMoves: legalMoves,
       legalTiles: Array.isArray(legalTilesRaw)
-        ? legalTilesRaw.map(dominoParseTile).filter(Boolean)
+        ? legalTilesRaw.slice(0, 32).map(dominoParseTile).filter(Boolean)
             .map(function (t) { return t.id; })
         : null,
       canDraw: typeof canDraw === 'boolean' ? canDraw : null,
@@ -2128,19 +2158,20 @@
     }
     function intOrNull(v) {
       var n = Number(v);
-      return v != null && Number.isInteger(n) && n >= 0 ? n : null;
+      return v != null && Number.isInteger(n) && n >= 0 && n <= 1000000 ? n : null;
     }
     var rawCards = pick(st.cards, st.board, st.grid, st.deck, st.tiles,
       nest.cards, nest.board, nest.grid, nest.deck, nest.tiles);
     // Brett darf auch Reihen von Karten sein.
     if (Array.isArray(rawCards) && rawCards.length &&
         rawCards.every(function (r) { return Array.isArray(r); }))
-      rawCards = rawCards.reduce(function (a, r) { return a.concat(r); }, []);
+      rawCards = rawCards.slice(0, 12).reduce(function (a, r) {
+        return a.concat(r.slice(0, 12)); }, []);
     var openRaw = pick(st.open_cards, st.openCards, st.flipped,
       st.face_up_cards, nest.open_cards, nest.openCards, nest.flipped,
       nest.face_up_cards);
     var openSet = {};
-    if (Array.isArray(openRaw)) openRaw.forEach(function (v) {
+    if (Array.isArray(openRaw)) openRaw.slice(0, 96).forEach(function (v) {
       var idx = v && typeof v === 'object'
         ? intOrNull(pick(v.index, v.card_index, v.cell, v.id))
         : intOrNull(v);
@@ -2149,7 +2180,7 @@
     var matchedRaw = pick(st.matched_cards, st.matchedCards,
       nest.matched_cards, nest.matchedCards);
     var matchedSet = {};
-    if (Array.isArray(matchedRaw)) matchedRaw.forEach(function (v) {
+    if (Array.isArray(matchedRaw)) matchedRaw.slice(0, 96).forEach(function (v) {
       var idx = v && typeof v === 'object'
         ? intOrNull(pick(v.index, v.card_index, v.cell, v.id))
         : intOrNull(v);
@@ -2157,7 +2188,7 @@
     });
     var cards = null;
     if (Array.isArray(rawCards)) {
-      cards = rawCards.map(function (raw, i) {
+      cards = rawCards.slice(0, 96).map(function (raw, i) {
         var c = raw && typeof raw === 'object' ? raw : {};
         var index = intOrNull(pick(c.index, c.card_index, c.cell,
           c.position, i));
@@ -2184,6 +2215,7 @@
     var cols = intOrNull(pick(st.cols, st.columns, st.width,
       nest.cols, nest.columns, nest.width));
     var rows = intOrNull(pick(st.rows, st.height, nest.rows, nest.height));
+    if (cols) cols = Math.max(2, Math.min(12, cols));
     if (!cols && cards && cards.length) {
       cols = cards.length <= 12 ? 4 : cards.length <= 16 ? 4
         : cards.length <= 20 ? 5 : 6;
@@ -2221,7 +2253,7 @@
     var legal = null;
     if (Array.isArray(legalRaw)) {
       legal = [];
-      legalRaw.forEach(function (v) {
+      legalRaw.slice(0, 96).forEach(function (v) {
         var idx = v && typeof v === 'object'
           ? intOrNull(pick(v.index, v.card_index, v.cell, v.card, v.id))
           : intOrNull(v);
@@ -2422,7 +2454,8 @@
   }
   function quizInt(v) {
     var n = Number(v);
-    return v != null && v !== '' && Number.isInteger(n) ? n : null;
+    return v != null && v !== '' && Number.isInteger(n)
+      ? Math.max(-1000000, Math.min(1000000, n)) : null;
   }
   function quizBool(v) { return v === true || v === 1 || v === 'true'; }
   // Antwort-Index aus Zahl, Buchstabe (A-D) oder Antwort-Text/-ID.
@@ -2448,9 +2481,9 @@
       if (raw && typeof raw === 'object')
         return { index: i,
           id: quizPick(raw.id, raw.key, i),
-          text: String(quizPick(raw.text, raw.label, raw.title,
-            raw.answer, raw.value, '') || '') };
-      return { index: i, id: i, text: String(raw == null ? '' : raw) };
+          text: capText100(quizPick(raw.text, raw.label, raw.title,
+            raw.answer, raw.value, ''), 300) };
+      return { index: i, id: i, text: capText100(raw, 300) };
     });
     return out.length ? out : null;
   }
@@ -2575,7 +2608,7 @@
       st.time_remaining, st.remaining_seconds, nest.seconds_left,
       nest.time_left, nest.time_remaining, nest.remaining_seconds);
     var secondsLeft = secondsLeftRaw == null ? null
-      : Math.max(0, Number(secondsLeftRaw));
+      : Math.min(3600, Math.max(0, Number(secondsLeftRaw)));
     if (secondsLeft != null && !isFinite(secondsLeft)) secondsLeft = null;
     // Snapshot 95: Server liefert remaining_ms + server_now -
     // relativ rechnen statt Server-Deadline gegen die
@@ -2584,7 +2617,7 @@
     var remainingRaw = quizPick(st.remaining_ms, nest.remaining_ms,
       q.remaining_ms);
     var remainingMs = remainingRaw == null ? null
-      : Math.max(0, Number(remainingRaw));
+      : Math.min(3600000, Math.max(0, Number(remainingRaw)));
     if (remainingMs != null && !isFinite(remainingMs)) remainingMs = null;
     var serverNowRaw = quizPick(st.server_now, nest.server_now,
       q.server_now);
@@ -2598,19 +2631,23 @@
     var timeLimit = limitRaw == null ? null : Number(limitRaw);
     if (timeLimit != null && (!isFinite(timeLimit) || timeLimit <= 0))
       timeLimit = null;
+    if (timeLimit != null) timeLimit = Math.min(3600, timeLimit);
+    // Snapshot 100: Riesen-Deadline ergab Timer 'Infinity'.
+    if (deadline != null && (!isFinite(deadline) ||
+        deadline > Date.now() + 3600000)) deadline = null;
     var canAnswerRaw = quizPick(st.can_answer, nest.can_answer);
     return {
       questionId: quizPick(q.id, st.question_id, nest.question_id, null),
-      questionText: String(quizPick(q.text, q.question, q.title,
-        q.prompt, st.question_text, nest.question_text, '') || ''),
-      category: String(quizPick(q.category, st.category,
-        nest.category, '') || ''),
-      difficulty: String(quizPick(q.difficulty, st.difficulty,
-        nest.difficulty, '') || ''),
+      questionText: capText100(quizPick(q.text, q.question, q.title,
+        q.prompt, st.question_text, nest.question_text, ''), 1000),
+      category: capText100(quizPick(q.category, st.category,
+        nest.category, ''), 80),
+      difficulty: capText100(quizPick(q.difficulty, st.difficulty,
+        nest.difficulty, ''), 40),
       answers: answers, phase: phase, revealed: revealed,
       correctIndex: correctIndex,
-      explanation: revealed ? String(quizPick(st.explanation,
-        nest.explanation, q.explanation, '') || '') : '',
+      explanation: revealed ? capText100(quizPick(st.explanation,
+        nest.explanation, q.explanation, ''), 1000) : '',
       questionIndex: qIndex, questionNumber: qNumber, total: total,
       scores: scores, correctCounts: correctCounts, streaks: streaks,
       answered: answered, yourAnswer: yourAnswer,
@@ -2831,6 +2868,119 @@
     if (typeof v === 'string') return v;
     if (typeof v === 'number' && isFinite(v)) return String(v);
     return '';
+  }
+  // Snapshot 100: zentraler Spielstand-Sanitizer. Kaputte
+  // Einzelwerte (players:[null], actions:[null], Figur-
+  // Position -2/3.5, Wuerfel 3.5) liessen Spiele abstuerzen,
+  // Riesen-Arrays/Texte/Zahlen froren das Handy ein bzw.
+  // standen als '1e+308 Punkte' da. Echte Staende (max.
+  // 4 Spieler, 24/28/32 Karten/Steine, kurze Nachrichten)
+  // bleiben unveraendert; nur Muell wird gekappt/verworfen.
+  function capText100(v, max) {
+    var t = cleanText99(v);
+    return t.length > max ? t.slice(0, max) + '…' : t;
+  }
+  function cleanPlayers100(list) {
+    if (!Array.isArray(list)) return [];
+    var seen = {}, out = [];
+    list.forEach(function (pl) {
+      if (!pl || typeof pl !== 'object' || Array.isArray(pl)) return;
+      if (typeof pl.seat !== 'string' && typeof pl.seat !== 'number') return;
+      var seat = String(pl.seat);
+      if (!seat || seen[seat] || out.length >= 8) return;
+      seen[seat] = true;
+      out.push(Object.assign({}, pl, { seat: seat }));
+    });
+    return out;
+  }
+  function cleanPeople100(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (pl) {
+      return pl && typeof pl === 'object' && !Array.isArray(pl);
+    }).slice(0, 200);
+  }
+  function cleanActions100(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.forEach(function (a) {
+      if (!a || typeof a !== 'object' || Array.isArray(a)) return;
+      var id = cleanText99(a.id);
+      if (!id || out.length >= 64) return;
+      out.push(Object.assign({}, a, { id: id.slice(0, 64),
+        label: a.label != null ? capText100(a.label, 120) : a.label,
+        body: a.body && typeof a.body === 'object' && !Array.isArray(a.body)
+          ? a.body : {} }));
+    });
+    return out;
+  }
+  function cleanState100(st) {
+    if (!st || typeof st !== 'object' || Array.isArray(st)) return st;
+    var out = Object.assign({}, st);
+    out.players = cleanPlayers100(st.players);
+    out.actions = cleanActions100(st.actions);
+    if (st.message != null) out.message = capText100(st.message, 500);
+    if (st.scores && typeof st.scores === 'object' &&
+        !Array.isArray(st.scores)) {
+      var scores = {};
+      Object.keys(st.scores).slice(0, 16).forEach(function (k) {
+        var n = Number(st.scores[k]);
+        scores[k] = st.scores[k] != null && isFinite(n)
+          ? Math.max(-1000000000, Math.min(1000000000, n)) : null;
+      });
+      out.scores = scores;
+    }
+    if (st.tokens && typeof st.tokens === 'object' &&
+        !Array.isArray(st.tokens)) {
+      var tokens = {};
+      Object.keys(st.tokens).slice(0, 8).forEach(function (k) {
+        var arr = Array.isArray(st.tokens[k]) ? st.tokens[k] : [];
+        tokens[k] = arr.slice(0, 4).map(function (pos) {
+          return Number.isInteger(pos) && pos >= -1 && pos <= 43
+            ? pos : -1;
+        });
+      });
+      out.tokens = tokens;
+    }
+    if (typeof st.dice === 'number')
+      out.dice = Number.isInteger(st.dice) && st.dice >= 1 &&
+        st.dice <= 6 ? st.dice : null;
+    else if (Array.isArray(st.dice))
+      out.dice = st.dice.slice(0, 5).map(function (d) {
+        return Number.isInteger(d) && d >= 1 && d <= 6 ? d : null;
+      });
+    ['hand', 'chain', 'cards'].forEach(function (k) {
+      if (Array.isArray(st[k])) out[k] = st[k].slice(0, 96);
+    });
+    if (typeof st.board === 'string') out.board = st.board.slice(0, 500);
+    if (st.question && typeof st.question === 'object' &&
+        !Array.isArray(st.question)) {
+      var q = Object.assign({}, st.question);
+      if (q.text != null) q.text = capText100(q.text, 1000);
+      ['answers', 'options'].forEach(function (k) {
+        if (Array.isArray(q[k])) q[k] = q[k].slice(0, 4).map(function (a) {
+          if (typeof a === 'string') return capText100(a, 300);
+          if (a && typeof a === 'object') {
+            var c = Object.assign({}, a);
+            if (c.text != null) c.text = capText100(c.text, 300);
+            if (c.label != null) c.label = capText100(c.label, 300);
+            return c;
+          }
+          return a;
+        });
+      });
+      out.question = q;
+    }
+    return out;
+  }
+  // Snapshot 100: >4 Spieler (kaputter Stand) ergaben Farbe
+  // 'undefined' im aria-label/Style - Farbe immer modulo 4.
+  function colorName100(pi) {
+    var i = Number.isInteger(pi) ? ((pi % 4) + 4) % 4 : 0;
+    return LUDO_COLOR_NAMES[i];
+  }
+  function playerColor100(pi) {
+    var i = Number.isInteger(pi) ? ((pi % 4) + 4) % 4 : 0;
+    return PLAYER_COLORS[i];
   }
   function selAttr(v) {
     return String(v == null ? '' : v).replace(/["\\]/g, '\\$&');
@@ -4816,7 +4966,7 @@
     // einen Bot-Platz uebernehmen – dann bleibt sie sichtbar.
     if (box.classList) box.classList.toggle('has-takeover',
       !!(canTakeover && bots.length));
-    var seatHtml = seated.map(function (p, seatIdx73) {
+    var seatHtml = seated.slice(0, 20).map(function (p, seatIdx73) {
       return '<li class="' + (p.kind === 'ai' ? 'botseat' : '') + '"><span class="person">' +
         avatarHtml(p) + '<span>' + esc(displayName(p)) +
         (p.kind === 'ai' ? ' <span class="botbadge">Bot – kein Mensch</span>' : '') +
@@ -4837,11 +4987,15 @@
     for (var i = 0; i < free; i++)
       seatHtml += '<li class="freeseat"><span>○ Freier Platz – Code teilen oder Bot hinzufügen</span></li>';
     setHtml($('playerList'), seatHtml || '<li>Noch keine Spieler im Raum.</li>');
-    setHtml($('spectatorList'), spectators.map(function (p) {
+    // Snapshot 100: Zuschauer-Flut (500+) kappen, Zahl im
+    // Hinweis oben bleibt die echte Gesamtzahl.
+    setHtml($('spectatorList'), spectators.slice(0, 100).map(function (p) {
       return '<li><span class="person">' + avatarHtml(p) + '<span>' +
         esc(displayName(p)) + ' 👁 Zuschauer' +
         (p.id === roomMeId ? ' (du)' : '') + '</span></span></li>';
-    }).join('') || '<li>Noch keine Zuschauer.</li>');
+    }).join('') + (spectators.length > 100
+      ? '<li>… und ' + (spectators.length - 100) + ' weitere Zuschauer.</li>'
+      : '') || '<li>Noch keine Zuschauer.</li>');
     $('playerList').querySelectorAll('[data-takeover-seat]').forEach(function (b) {
       b.onclick = function () { return takeoverSeat(b.dataset.takeoverSeat, b.dataset.takeoverBot); };
     });
@@ -5191,7 +5345,7 @@
   }
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
     opts = opts || {};
-    var known = value >= 1 && value <= 6;
+    var known = Number.isInteger(value) && value >= 1 && value <= 6;
     var v = known ? value : 1;
     var rot = DICE_ROT[v];
     var end = 'rotateX(' + (rot[0] + 720) + 'deg) rotateY(' + (rot[1] + 720) + 'deg)';
@@ -5233,11 +5387,11 @@
     for (var pi = 0; pi < 4; pi++) {
       var p = players[pi];
       html += '<span class="ludo-house house-' + pi + (p ? '' : ' empty') +
-        '" style="background:' + PLAYER_COLORS[pi] + '2e;border-color:' + PLAYER_COLORS[pi] + '">' +
-        '<span class="ludo-house-label" style="background:' + PLAYER_COLORS[pi] + '">' +
-        esc(LUDO_COLOR_NAMES[pi] + (p ? ' · ' + seatLabel(room, p.seat) : '')) + '</span>' +
+        '" style="background:' + playerColor100(pi) + '2e;border-color:' + playerColor100(pi) + '">' +
+        '<span class="ludo-house-label" style="background:' + playerColor100(pi) + '">' +
+        esc(colorName100(pi) + (p ? ' · ' + seatLabel(room, p.seat) : '')) + '</span>' +
         LUDO_HOUSE[pi].map(function () {
-          return '<span class="ludo-house-slot" style="border-color:' + PLAYER_COLORS[pi] + '"></span>';
+          return '<span class="ludo-house-slot" style="border-color:' + playerColor100(pi) + '"></span>';
         }).join('') + '</span>';
     }
     // 40 Lauf-Felder, Einstiegsfelder farbig mit Richtungs-Pfeil.
@@ -5317,8 +5471,8 @@
         }
         var pct = ludoPct(xy);
         var movable = p.seat === room.mySeat && canMoveTokens.indexOf(ti) >= 0;
-        var where = pos === -1 ? 'im Haus ' + LUDO_COLOR_NAMES[pi3]
-          : pos >= 40 ? 'in der Zielreihe ' + LUDO_COLOR_NAMES[pi3] + ', Feld ' + (pos - 39) + ' von 4'
+        var where = pos === -1 ? 'im Haus ' + colorName100(pi3)
+          : pos >= 40 ? 'in der Zielreihe ' + colorName100(pi3) + ', Feld ' + (pos - 39) + ' von 4'
           : safeKind86 === 'safe' ? 'auf einem Safe-Punkt – dort wird sie nicht geworfen'
           : safeKind86 === 'start' ? 'auf dem Farb-Startfeld – dort wird sie nicht geworfen, mehrere Figuren dürfen zusammen stehen'
           : 'auf der Laufstrecke, Feld ' + (pos + 1) + ' von 40';
@@ -5331,7 +5485,7 @@
           '" data-token="' + ti + '" data-seat="' + esc(p.seat) + '" data-pos="' + pos +
           '" data-focus-key="token-' + esc(p.seat) + '-' + ti +
           '" style="left:' + pct[0] + '%;top:' + pct[1] + '%"' + (movable ? '' : ' disabled') +
-          ' aria-label="Figur ' + (ti + 1) + ' (' + LUDO_COLOR_NAMES[pi3] + ') von ' +
+          ' aria-label="Figur ' + (ti + 1) + ' (' + colorName100(pi3) + ') von ' +
           esc(seatLabel(room, p.seat)) + ' ' + where +
           (movable ? (selectedLudoToken === ti
             ? ' – gewählt, nochmal antippen oder Zielfeld antippen zum Ziehen'
@@ -5346,8 +5500,8 @@
       var inHouse = toks.filter(function (x) { return x === -1; }).length;
       var inGoal = toks.filter(function (x) { return x >= 40; }).length;
       return '<span class="person inline">' + avatarHtml(seatPerson(room, p.seat), true) +
-        '<span class="dot" style="background:' + PLAYER_COLORS[pi4] + '"></span>' +
-        esc(LUDO_COLOR_NAMES[pi4] + ' · ' + seatLabel(room, p.seat)) +
+        '<span class="dot" style="background:' + playerColor100(pi4) + '"></span>' +
+        esc(colorName100(pi4) + ' · ' + seatLabel(room, p.seat)) +
         ' (Haus ' + inHouse + ' · Ziel ' + inGoal + '/4)</span>';
     }).join(' · ');
     var hint = !canMoveTokens.length ? ''
@@ -6349,7 +6503,8 @@
     if (k.lastScore && typeof k.lastScore === 'object') {
       var lsSeat = k.lastScore.seat != null ? k.lastScore.seat : k.lastScore.player_seat;
       var lsCat = kniffelCatId(k.lastScore.category != null ? k.lastScore.category : k.lastScore.cat);
-      var lsPts = k.lastScore.points != null ? k.lastScore.points : k.lastScore.value;
+      var lsPts = kniffelSheetValue(k.lastScore.points != null
+        ? k.lastScore.points : k.lastScore.value);
       if (lsSeat && lsCat)
         banner = '✍️ ' + seatLabel(room, lsSeat) + ' hat ' +
           (lsPts != null ? lsPts + ' Punkte bei ' : '') + kniffelCatLabel(lsCat) + ' eingetragen.';
@@ -6380,7 +6535,7 @@
       html += '<p class="turnbanner' + (myTurn ? ' mine' : '') + '">' +
         avatarHtml(turnPerson, true) + '<span>' + (myTurn
           ? '<strong>👉 Du bist dran</strong> – ' +
-            (!k.hasDice ? 'würfle deine 5 ' + LUDO_COLOR_NAMES[myIdx >= 0 ? myIdx : 0] + 'en Würfel!'
+            (!k.hasDice ? 'würfle deine 5 ' + colorName100(myIdx >= 0 ? myIdx : 0) + 'en Würfel!'
               : rollsLeft > 0 ? 'Würfel behalten antippen, nochmal würfeln oder eintragen!'
               : 'trag dein Ergebnis in eine Kategorie ein!')
           : esc(seatLabel(room, st.turn_seat)) + (turnBot
@@ -6393,10 +6548,10 @@
     html += '<div class="kniffel-players" aria-label="Spieler und Punkte">' +
       players.map(function (pl, pi) {
         return '<span class="kniffel-player' + (pi === turnIdx ? ' active' : '') +
-          (pl.seat === room.mySeat ? ' mine' : '') + '" style="--pc:' + PLAYER_COLORS[pi] + '">' +
+          (pl.seat === room.mySeat ? ' mine' : '') + '" style="--pc:' + playerColor100(pi) + '">' +
           avatarHtml(seatPerson(room, pl.seat), true) +
-          '<span><span class="dot" style="background:' + PLAYER_COLORS[pi] + '"></span>' +
-          esc(LUDO_COLOR_NAMES[pi] + ' · ' + seatLabel(room, pl.seat)) +
+          '<span><span class="dot" style="background:' + playerColor100(pi) + '"></span>' +
+          esc(colorName100(pi) + ' · ' + seatLabel(room, pl.seat)) +
           (pl.seat === room.mySeat ? ' (du)' : '') + '<br><strong>' +
           esc(k.totals[pl.seat]) + ' Punkte</strong> · ' +
           kniffelFilledCount(k.sheets[pl.seat]) + '/13 Kategorien' +
@@ -6431,7 +6586,7 @@
         : !k.hasDice
           ? esc(st.turn_seat ? seatLabel(room, st.turn_seat) : '') +
             ' würfelt zuerst – 3 Würfe pro Zug, Würfel in ' +
-            LUDO_COLOR_NAMES[activeIdx] + '.'
+            colorName100(activeIdx) + '.'
           : 'Wurf ' + esc(k.rollsUsed == null ? '?' : Math.min(3, k.rollsUsed)) + ' von 3' +
             (rollsLeft != null ? ' · noch ' + rollsLeft +
               (rollsLeft === 1 ? ' Wurf' : ' Würfe') + ' übrig' : '') +
@@ -6439,7 +6594,7 @@
       (myTurn
         ? '<button type="button" class="playbtn dice-btn" data-kniffel-roll="1" ' +
           'data-focus-key="kniffel-roll" style="background:' +
-          PLAYER_COLORS[myIdx >= 0 ? myIdx : 0] + '"' + (canRoll ? '' : ' disabled') + '>' +
+          playerColor100(myIdx >= 0 ? myIdx : 0) + '"' + (canRoll ? '' : ' disabled') + '>' +
           (kniffelLocked69 ? '🎲 Warten – Würfel rollen noch …'
             : k.hasDice ? '🎲 Nochmal würfeln' : '🎲 Würfeln') +
           (rollsLeft != null ? ' (' + rollsLeft + ' übrig)' : '') + '</button>'
@@ -6448,8 +6603,8 @@
     html += '<div class="kniffel-sheetwrap"><table class="kniffel-sheet" aria-label="Kniffel-Wertungsblock">' +
       '<thead><tr><th scope="col">Kategorie</th>' + players.map(function (pl, pi) {
         return '<th scope="col" class="' + (pi === turnIdx ? 'active' : '') +
-          '" style="--pc:' + PLAYER_COLORS[pi] + '">' +
-          '<span class="dot" style="background:' + PLAYER_COLORS[pi] + '"></span>' +
+          '" style="--pc:' + playerColor100(pi) + '">' +
+          '<span class="dot" style="background:' + playerColor100(pi) + '"></span>' +
           esc(seatLabel(room, pl.seat)) + '</th>';
       }).join('') + '</tr></thead><tbody>';
     KNIFFEL_CATS.forEach(function (c, ci) {
@@ -8507,6 +8662,11 @@
   }
 
   function renderGameState(room, me) {
+    // Snapshot 100: Stand/Huelle zentral saeubern (s.
+    // cleanState100), Original-Objekt bleibt unangetastet.
+    room = Object.assign({}, room, { state: cleanState100(room.state),
+      players: cleanPeople100(room.players),
+      members: cleanPeople100(room.members) });
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
     if (room.gameType === 'tic-tac-toe') { renderTicTacToeState(room, me); return; }
@@ -8613,16 +8773,16 @@
             : shown != null ? 'zuletzt: <strong>' + esc(shown) + '</strong>'
             : 'noch kein Wurf';
           return '<div class="player-die-card' + (isTurn ? ' active' : '') +
-            (mine ? ' mine' : '') + '" style="--pc:' + PLAYER_COLORS[pi] + '">' +
+            (mine ? ' mine' : '') + '" style="--pc:' + playerColor100(pi) + '">' +
             '<span class="person">' + avatarHtml(seatPerson(room, pl.seat), true) +
-            '<span><span class="dot" style="background:' + PLAYER_COLORS[pi] + '"></span>' +
-            esc(LUDO_COLOR_NAMES[pi] + ' · ' + seatLabel(room, pl.seat)) +
+            '<span><span class="dot" style="background:' + playerColor100(pi) + '"></span>' +
+            esc(colorName100(pi) + ' · ' + seatLabel(room, pl.seat)) +
             (mine ? ' (du)' : '') + '</span></span>' +
             dice3d(shown, false, canRoll && mine, pi, { seat: pl.seat, small: true,
               focusKey: 'dice-' + pl.seat,
               label: (canRoll && mine
-                ? 'Dein ' + LUDO_COLOR_NAMES[pi] + 'er Würfel – antippen oder ziehen zum Würfeln'
-                : LUDO_COLOR_NAMES[pi] + 'er Würfel von ' + seatLabel(room, pl.seat) +
+                ? 'Dein ' + colorName100(pi) + 'er Würfel – antippen oder ziehen zum Würfeln'
+                : colorName100(pi) + 'er Würfel von ' + seatLabel(room, pl.seat) +
                   (shown != null ? ' zeigt ' + shown : ': noch kein Wurf')) }) +
             '<span class="player-die-status">' + status + '</span></div>';
         }).join('') + '</div>';
@@ -8631,7 +8791,7 @@
           diceHist.list.slice(-8).reverse().map(function (r) {
             var pi2 = players.findIndex(function (pl) { return pl.seat === r.seat; });
             return '<span class="dice-history-item"><span class="dot" style="background:' +
-              PLAYER_COLORS[pi2 >= 0 ? pi2 : 0] + '"></span>' +
+              playerColor100(pi2 >= 0 ? pi2 : 0) + '"></span>' +
               esc(seatLabel(room, r.seat)) + ': <strong>' + esc(r.value) + '</strong></span>';
           }).join(' · ') + '</p>';
       }
@@ -8639,7 +8799,7 @@
           ? '<strong>⏳ Zug läuft noch …</strong> Erst wenn die Figur fertig gezogen ist, wird dein Würfel freigegeben.'
           : canRoll
           ? '<strong>Du bist dran – würfle selbst!</strong> Deinen ' +
-            LUDO_COLOR_NAMES[myIdx >= 0 ? myIdx : 0] +
+            colorName100(myIdx >= 0 ? myIdx : 0) +
             'en Würfel antippen/ziehen oder Knopf tippen. Ergebnis kommt vom Server.'
           : diceVal && st.phase === 'move'
             ? '🎲 ' + esc(turnSeat ? seatLabel(room, turnSeat) : '') +
@@ -8650,7 +8810,7 @@
         (rollAction && isPlayer && room.status === 'playing'
           ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1" ' +
             'data-focus-key="roll-btn" style="background:' +
-            PLAYER_COLORS[myIdx >= 0 ? myIdx : 0] + '"' +
+            playerColor100(myIdx >= 0 ? myIdx : 0) + '"' +
             (canRoll ? '' : ' disabled aria-disabled="true"') + '>' +
             (rollLocked69 ? '🎲 Warten – Zug läuft noch …'
               : roomBusy ? '🎲 Würfeln …' : '🎲 Selbst würfeln') + '</button>' : '') +
@@ -9691,10 +9851,10 @@
   // Re-Poll dupliziert nicht, verschiedene Nachrichten bleiben.
   function normalizeChatMsg99(m, fallbackUserId) {
     if (!m || typeof m !== 'object') return null;
-    var text99 = cleanText99(m.body != null ? m.body : m.text);
+    var text99 = capText100(m.body != null ? m.body : m.text, 2000);
     if (!text99) return null;
-    var name99 = cleanText99(m.display_name) || cleanText99(m.name) ||
-      cleanText99(m.username);
+    var name99 = capText100(m.display_name, 80) ||
+      capText100(m.name, 80) || capText100(m.username, 80);
     var idOk99 = (typeof m.id === 'string' && m.id !== '') ||
       (typeof m.id === 'number' && isFinite(m.id));
     var key99;
@@ -9885,14 +10045,18 @@
   // und joinRoomById verwarf den Tipp still.
   function renderPublicRooms83() {
     var rooms = publicRoomsCache83 || [];
-    setHtml($('publicRooms'), rooms.map(function (r) {
+    // Snapshot 100: Riesen-Liste (3000 Raeume = 1,4 MB HTML)
+    // fror das Handy ein - erste 100 zeigen, Rest ehrlich
+    // als gekuerzt ausweisen (Zaehler im Hinweis bleibt echt).
+    var shownRooms100 = rooms.slice(0, 100);
+    setHtml($('publicRooms'), shownRooms100.map(function (r) {
       var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
       // Snapshot 97: Zahlen ehrlich klemmen wie normalizeRoom
       // (96) - Strings ergaben String-Addition bei 'voll'
       // ('1'+'2'='12'), kaputte Werte 'x Zuschauer'/NaN.
       var int97 = function (v, min97) {
         var n97 = Number(v);
-        return isFinite(n97) ? Math.max(min97, Math.floor(n97)) : min97;
+        return isFinite(n97) ? Math.min(1000000, Math.max(min97, Math.floor(n97))) : min97;
       };
       var bots = int97(r.ai_fillers, 0);
       var playerCount97 = int97(r.players, 0);
@@ -9924,7 +10088,10 @@
         (canPlay && !roomBusy ? '' : ' disabled') + '>' + (mine ? 'Du bist drin' : 'Mitspielen') + '</button>' +
         '<button type="button" class="detailbtn" data-join-room="' + esc(r.id) + '" data-join-mode="spectator"' +
         (mine || roomBusy ? ' disabled' : '') + '>Zuschauen</button></span></li>';
-    }).join(''));
+    }).join('') + (rooms.length > shownRooms100.length
+      ? '<li>… und ' + (rooms.length - shownRooms100.length) +
+        ' weitere Räume (Liste gekürzt, damit das Handy nicht hängt).</li>'
+      : ''));
     $('publicRooms').querySelectorAll('[data-join-room]').forEach(function (b) {
       b.onclick = function () { return joinRoomById(b.dataset.joinRoom, b.dataset.joinMode); };
     });
