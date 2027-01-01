@@ -2,26 +2,35 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#07031a">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=122" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=122">
-<link rel="stylesheet" href="games.css?v=122">
+<link rel="icon" href="/icon.svg?v=123" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=123">
+<link rel="stylesheet" href="games.css?v=123">
 </head><body>
+<!-- Snapshot 127 (KI3, 8121-8130): Spieleliste schoener,
+     Kniffel-Wuerfel in Karte kein Ueberlauf (Kachel
+     2 Wuerfel statt 5 aus Live-Katalog, Vorschau eine
+     schrumpfende Reihe), Karten gleich hoch + Titel
+     voll sichtbar, Suche/Filter zuklappbar standard
+     zu, genau 8 Spiele kein neues, alle auf Handy
+     sichtbar, unten Navigation frei. mensch3d127.js
+     NICHT umbenannt (macht Integrator), Refs ?v=123
+     unveraendert (Integrator bumpt). -->
 <!-- Snapshot 126 Zusatz (Hats-Screenshot Spiele, Ziel
-     2027.01.01-122): Spieleliste schoener/ordentlicher,
+     2027.01.01-123): Spieleliste schoener/ordentlicher,
      Kniffel-Vorschau-Wuerfel bleiben in der Karte (eine
      Reihe, kleiner, overflow hidden), Karten gleich hoch,
      Suche/Filter kleiner auf-/zuklappbar standard zu +
      Zustand gemerkt (wie Chat), unten Navigation frei.
-     Genau 8 Spiele, mensch3d126.js unveraendert. -->
+     Genau 8 Spiele, mensch3d127.js unveraendert. -->
 <!-- Snapshot 126 (KI4, 8031-8040, Ziel-Version
-     2027.01.01-122): genau 8 Spiele kein neues; Mensch
-     lustig+fluessig, WebGL mensch3d126.js, jeder genau
+     2027.01.01-123): genau 8 Spiele kein neues; Mensch
+     lustig+fluessig, WebGL mensch3d127.js, jeder genau
      EIN Wuerfel bei seinen Figuren, Felder gross
      beruehrbar, Animationen strikt nacheinander nie
      zeitgleich (Wuerfel-Hopfen-Arschtritt-Flug-
      Bildschirm zerbricht/Scherben fallen-Jubel-Spruch;
      Blitz-Flug-Spruch), Ziel-Tanz dauerhaft, 10s/Zug.
-     Alle aktiven Refs ?v=122. -->
+     Alle aktiven Refs ?v=123. -->
 <!-- Snapshot 125 (KI4, 7931-7940, Ziel-Version
      2027.01.01-121): genau 8 Spiele kein neues; Mensch
      lustig+fluessig, WebGL mensch3d125.js, jeder genau
@@ -697,7 +706,7 @@
   <p class="filterrow"><span id="activeFilters" role="status" aria-live="polite"></span>
    <button type="button" class="chip" id="resetFilters" hidden>✕ Filter zurücksetzen</button></p>
  </div>
- <script>/*126 Zusatz: Klapp-Zustand vor erstem Zeichnen, standard zu, kein Aufblitzen (wie Chat)*/try{var o126=localStorage.getItem('flivanto-games-tools-open-v1');if(o126===null)o126=sessionStorage.getItem('flivanto-games-tools-open-v1');if(o126==='1'){document.getElementById('toolsPanel126').hidden=false;var t126=document.getElementById('toolsToggle126');t126.setAttribute('aria-expanded','true');t126.setAttribute('aria-label','Suche und Filter ausblenden')}}catch(e126){}</script>
+ <script>/*126 Zusatz + 127: Klapp-Zustand vor erstem Zeichnen, standard zu, kein Aufblitzen (wie Chat); wirft localStorage, Session trotzdem pruefen*/var o126=null;try{o126=localStorage.getItem('flivanto-games-tools-open-v1')}catch(e126){}if(o126===null){try{o126=sessionStorage.getItem('flivanto-games-tools-open-v1')}catch(e126b){}}if(o126==='1'){document.getElementById('toolsPanel126').hidden=false;var t126=document.getElementById('toolsToggle126');t126.setAttribute('aria-expanded','true');t126.setAttribute('aria-label','Suche und Filter ausblenden')}</script>
  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
  <p class="filterrow"><button type="button" class="chip" id="selfTest">🧪 Spiele + Bretter prüfen (auf diesem Gerät)</button>
   <span id="selfTestResult" role="status" aria-live="polite"></span></p>
@@ -840,9 +849,9 @@
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
  </details>
 </main>
-<script src="../live/games.js?v=122"></script>
-<script src="mensch3d126.js?v=122"></script>
-<script src="games.js?v=122"></script>
+<script src="../live/games.js?v=123"></script>
+<script src="mensch3d127.js?v=123"></script>
+<script src="games.js?v=123"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht

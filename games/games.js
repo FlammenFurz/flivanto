@@ -1,12 +1,25 @@
+// Snapshot 127 (KI3, Aufgaben 8121-8130): Spieleliste
+// schoener, genau 8 Spiele kein neues, mensch3d127.js
+// unveraendert (Umbenennen macht der Integrator).
+// Repariert: Live-Katalog liefert Kniffel-Icon als
+// 5 Wuerfel - in der 42px-Kartenkachel abgeschnitten/
+// Ueberlauf; jetzt 2 Wuerfel in der Kachel (Vorschau
+// zeigt weiter 5), Live-Icons auf 1 Zeichen begrenzt.
+// Akzentfarbe fest je Spiel (data-type) statt
+// nth-child (wechselte beim Filtern), Kartentitel
+// wird auf schmalem Handy nicht mehr abgeschnitten
+// (s. games.css 127), Suche/Filter standard zu +
+// Esc schliesst auch aus leerem Suchfeld, Storage-
+// Loeschung in anderem Tab klappt ehrlich zu.
 // Snapshot 126 (KI4, Aufgaben 8031-8040, Ziel-Version
-// 2027.01.01-122, Refs ?v=122): genau 8 Spiele kein
+// 2027.01.01-123, Refs ?v=123): genau 8 Spiele kein
 // neues, Mensch lustig+fluessig, jeder genau EIN
 // Wuerfel bei seinen Figuren/Haus, Felder gross
 // beruehrbar, Animationen NIE zeitgleich strikt
 // nacheinander (Wuerfel->Hopfen->Arschtritt->Flug->
 // Bildschirm zerbricht/Scherben fallen->Jubel->Spruch;
 // Blitz->Flug->Spruch), Ziel-Tanz dauerhaft, 10s.
-// 126: mensch3d126.js bevorzugt (125/...-Aliase
+// 126: mensch3d127.js bevorzugt (125/...-Aliase
 // bleiben), Wrap/CSS webgl126-on. Repariert: Sitz-0-
 // Wurf in Reduced Motion wurde nicht dedupliziert
 // (Truthiness statt !=null, Plan-ms war 0).
@@ -1972,6 +1985,13 @@
       canScore: typeof st.can_score === 'boolean' ? st.can_score
         : typeof nest.can_score === 'boolean' ? nest.can_score : null };
   }
+  // 127: Pip-Positionen frueh definieren - Deep-Link
+  // #spiel=kniffel oeffnet die Vorschau schon beim
+  // Laden, die alte Definition stand erst ~5500 Zeilen
+  // spaeter (var gehoistet, Wert undefined) und
+  // dicePips104 crashte die ganze Spiele-Seite.
+  var DICE_PIP_POS104 = { 1: [4], 2: [0, 8], 3: [0, 4, 8],
+    4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
   // Vorschau: 5 farbige Wuerfel + Mini-Wertungsblock (Anzeige).
   function kniffelPreview() {
     var demo = [6, 6, 6, 6, 6];
@@ -3298,7 +3318,24 @@
     ? window.FLIVANTO_LIVE_GAMES : [];
   function liveIcon(type, fallback) {
     var g = liveGames.find(function (x) { return x && x.type === type; });
-    return (g && g.icon) || fallback;
+    var icon = (g && typeof g.icon === 'string' && g.icon) || fallback;
+    // 127: Nur EIN Zeichen in die Kartenkachel - der
+    // Live-Katalog liefert z. B. Kniffel als 5 Wuerfel,
+    // das lief in der 42px-Kachel ueber/wurde
+    // abgeschnitten. Segmenter haelt ZWJ-/VS16-Emoji
+    // zusammen, Fallback: erstes Codepoint-Zeichen.
+    try {
+      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+        var seg = new Intl.Segmenter(undefined,
+          { granularity: 'grapheme' });
+        var first = seg.segment(icon)[Symbol.iterator]().next();
+        if (first && first.value && first.value.segment)
+          return first.value.segment;
+      }
+    } catch (e127) {}
+    var chars = Array.from(icon);
+    return chars.length ? chars[0] +
+      (chars[1] === '\uFE0F' ? chars[1] : '') : fallback;
   }
   var games = [
     { type: 'ludo', title: 'Mensch ärgere dich nicht',
@@ -3308,7 +3345,10 @@
     { type: 'tic-tac-toe', title: 'Tic-Tac-Toe',
       icon: liveIcon('tic-tac-toe', '❌'), min: 2, max: 2, category: 'board' },
     { type: 'kniffel', title: 'Kniffel',
-      icon: liveIcon('kniffel', '🎲'), min: 2, max: 4, category: 'dice' },
+      // 127: 2 Wuerfel passen in die Kartenkachel und
+      // unterscheiden sich vom Mensch-Wuerfel; die
+      // 5 echten Wuerfel zeigt die Vorschau/Detail.
+      icon: '🎲🎲', min: 2, max: 4, category: 'dice' },
     { type: 'mau-mau', title: 'Mau-Mau',
       icon: '🃏', min: 2, max: 4, category: 'cards' },
     { type: 'domino', title: 'Domino',
@@ -4597,7 +4637,11 @@
     if (window.addEventListener) {
       window.addEventListener('storage', function (ev126) {
         if (!ev126 || ev126.key !== TOOLS_KEY126) return;
-        if (ev126.newValue !== '1' && ev126.newValue !== '0') return;
+        // 127: Geloeschter Eintrag (newValue null, anderer
+        // Tab) = Standard zu, nicht alter Zustand stehen
+        // lassen. Fremdwerte weiter ignorieren.
+        if (ev126.newValue !== '1' && ev126.newValue !== '0' &&
+            ev126.newValue !== null) return;
         var open126 = ev126.newValue === '1';
         if (open126 !== toolsOpen126) setToolsOpen126(open126, false);
       });
@@ -4914,7 +4958,7 @@
     currentList = catalogOk ? filterGames(games, { q: q, cat: cat }) : [];
     var list = currentList;
     setText($('gameCount'), catalogOk
-      ? list.length + ' von 8 Spielen · Live oder Raum ohne Live · Bot Tim/Lisa möglich' // 125 kompakt
+      ? list.length + ' von 8 Spielen · Live oder Raum · Bot möglich' // 127 kurz, Handy-Zeile wird nicht abgeschnitten
       : '⚠️ Spiele konnten nicht geladen werden – Seite neu laden.');
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
@@ -4937,9 +4981,9 @@
       ? 'Spiele konnten nicht geladen werden.'
       : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – Suche ändern oder Filter zurücksetzen.');
     setHtml($('gameGrid'), list.map(function (g) {
-      return '<article class="game">' +
+      return '<article class="game" data-type="' + esc(g.type) + '">' +
         '<span class="ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
-        '<span class="h">' + esc(g.title) + '</span>' +
+        '<h3 class="h">' + esc(g.title) + '</h3>' +
         '<span class="meta">' + g.min + '–' + g.max + ' Spieler · ' +
         esc(CAT_LABEL[g.category] || g.category) + '</span>' +
         '<span class="rule">' + esc(SHORT[g.type] || RULES[g.type] || '') + '</span>' +
@@ -4986,10 +5030,16 @@
   }
   $('gameSearch').addEventListener('input', function () { closeDetail(false); render(); });
   $('gameSearch').addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && $('gameSearch').value) {
+    if (e.key !== 'Escape') return;
+    if ($('gameSearch').value) {
       $('gameSearch').value = '';
       closeDetail(false);
       render();
+    } else if (typeof setToolsOpen126 === 'function') {
+      // 127: Zweites Esc im leeren Suchfeld klappt
+      // Suche/Filter zu (vorher passierte gar nichts,
+      // der Window-Handler nahm gameSearch aus).
+      setToolsOpen126(false);
     }
   });
 
@@ -7313,7 +7363,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d126-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d126="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d127-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d127="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7404,10 +7454,10 @@
   // Glyphen U+2680-2685 (fehlen in Handy-Fonts = Tofu,
   // Wuerfel unlesbar). Positionen im 3x3-Raster, Farbe
   // = currentColor (Spielerfarbe/Kontrast wie vorher).
-  var DICE_PIP_POS104 = { 1: [4], 2: [0, 8], 3: [0, 4, 8],
-    4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  // (127: Definition steht frueh bei kniffelPreview,
+  // s. o. - hier nur noch die Funktion.)
   function dicePips104(v) {
-    var on = DICE_PIP_POS104[v] || [];
+    var on = (DICE_PIP_POS104 && DICE_PIP_POS104[v]) || [];
     var cells = '';
     for (var i = 0; i < 9; i++)
       cells += '<span class="dice-pip' +
@@ -14742,7 +14792,7 @@
           .length === 8 &&
         games.length === 8;
     }
-    // Snapshot 126: mensch3d126 + Reihenfolge exakt +
+    // Snapshot 126: mensch3d127 + Reihenfolge exakt +
     // Blitz-Kette + genau 8 Spiele (nie zeitgleich).
     var ludoOk126 = false;
     if (mensch3d120) {

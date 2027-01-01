@@ -3064,12 +3064,12 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .game .h{font-size:14.5px}
 }
 
-/* ===== Snapshot 126 (KI4, 8031-8040, ?v=122) =====
+/* ===== Snapshot 126 (KI4, 8031-8040, ?v=123) =====
    Genau 8 Spiele kein neues, Mensch lustig+fluessig,
    jeder genau EIN Wuerfel bei seinen Figuren/Haus (64px,
    nur aktiver tippbar), Animationen strikt nacheinander,
    Ziel-Tanz dauerhaft, Scherben/Blitz ohne Tipp-Falle,
-   mensch3d126.js. Felder sichtbar groesser: 8,9% statt
+   mensch3d127.js. Felder sichtbar groesser: 8,9% statt
    8,4% Brettbreite (Mittenabstand 9,09%, kleine Fuge
    bleibt), Treffer Figur/Ziel weiter 60px. */
 .ludo-field{width:8.9%}
@@ -3080,7 +3080,7 @@ body.playing-room .ludo-house-die109{touch-action:none;
  pointer-events:none}
 .ludo-token,.ludo-dest{width:60px;height:60px;
  min-width:56px;min-height:56px}
-.mensch3d126-canvas{touch-action:none;
+.mensch3d127-canvas{touch-action:none;
  overscroll-behavior:contain}
 .board3d-scene.webgl126-on .ludo-token.in-goal .pawn3d{
  animation:none!important}
@@ -3090,7 +3090,7 @@ body.playing-room .ludo-house-die109{touch-action:none;
 @media(prefers-reduced-motion:reduce){
  .ludo-token.in-goal .pawn3d{animation:none!important;
   transform:translateY(-6%)}}
-@media print{.mensch3d126-wrap{display:none!important}}
+@media print{.mensch3d127-wrap{display:none!important}}
 
 /* ===== Snapshot 126 Zusatz (Hats-Screenshot Spiele) =====
    Spieleliste schoener/ordentlicher, genau 8 Spiele:
@@ -3215,3 +3215,62 @@ main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 @media(max-width:640px){
  .game{grid-template-rows:42px minmax(0,auto) 1fr}
  .cardbtns{grid-row:3}}
+
+/* ===== Snapshot 127 (KI3, 8121-8130) =====
+   Spieleliste schoener, genau 8 Spiele kein neues:
+   - Kniffel-Wuerfel in der Karte kein Ueberlauf:
+     Kachel zeigt 2 Wuerfel (games.js, Live-Icon war
+     5 Wuerfel = abgeschnitten), Vorschau-Wuerfel
+     bleiben eine schrumpfende Reihe in der Karte.
+   - Akzentfarbe fest je Spiel (data-type) statt
+     nth-child: Farbe wechselte beim Filtern/Suchen.
+   - Kartentitel auf schmalem Handy voll sichtbar
+     (Mensch-Titel brauchte 3 Zeilen, 42px-Zeile +
+     2-Zeilen-Klemme schnitt ihn ab); Karten bleiben
+     gleich hoch (grid-auto-rows:1fr aus 126).
+   - Suche 16px (iOS zoomte bei 15px ins Feld),
+     Filter-Chips umbrechen statt versteckt seitlich
+     scrollen, alle 8 kompakter auf dem Handy,
+     unten Navigation + Fokus-Scroll frei. */
+html{scroll-padding-bottom:calc(112px +
+ env(safe-area-inset-bottom))}
+.game{min-width:0;
+ grid-template-rows:minmax(42px,auto) minmax(0,auto)
+  auto auto 1fr}
+.game[data-type="ludo"]{--accent126:#ff2e55}
+.game[data-type="vier-gewinnt"]{--accent126:#ffd60a}
+.game[data-type="tic-tac-toe"]{--accent126:#22c8ff}
+.game[data-type="kniffel"]{--accent126:#2ee66b}
+.game[data-type="mau-mau"]{--accent126:#ff7a1a}
+.game[data-type="domino"]{--accent126:#c77dff}
+.game[data-type="memory"]{--accent126:#ff5da2}
+.game[data-type="quiz"]{--accent126:#4cc9f0}
+.game .ico{white-space:nowrap;flex:0 0 auto}
+.game[data-type="kniffel"] .ico{font-size:16px;
+ letter-spacing:-3px}
+.game .h{margin:0;min-width:0;-webkit-line-clamp:3}
+.game .meta{min-width:0;overflow-wrap:anywhere}
+.listhead126>h2{flex:1 1 auto}
+.toolstoggle126{max-width:62%}
+.toolstoggle126.has-active126::after{top:4px;right:4px}
+.tools #gameSearch{font-size:16px}
+.tools .chips{flex-wrap:wrap;overflow-x:visible}
+.tools .chip{max-width:100%;white-space:normal}
+.count{white-space:normal;overflow:visible;
+ text-overflow:clip}
+.pv-kniffel-dice{gap:5px}
+@media(max-width:640px){
+ .hello{display:none}
+ .grid{gap:8px}
+ .game{min-height:140px;
+  grid-template-rows:minmax(42px,auto) minmax(0,auto) 1fr}
+ .cardbtns{grid-row:3}
+ .count{white-space:normal;overflow:visible;
+  text-overflow:clip}}
+@media(max-width:360px){
+ .cardbtns .detailbtn,.cardbtns .playbtn{
+  padding:4px 1px}
+ .pv-kniffel-dice{gap:4px}}
+@media print{
+ body,main{padding-bottom:0}
+ html{scroll-padding-bottom:0}}
