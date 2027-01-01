@@ -641,7 +641,21 @@
     if(level === 0) return {echoCancellation:true,noiseSuppression:true,autoGainControl:true};
     return true;
   }
-  async function gum(constraints){ return navigator.mediaDevices.getUserMedia(constraints); }
+  function backgroundMediaError(){ return Object.assign(
+    new Error('Kamera und Mikrofon bleiben im Hintergrund aus. Komm zurück ins Live und tippe erneut.'),
+    {name:'AbortError',code:'background'}); }
+  async function gum(constraints){
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    // 100 (5418): Start, der erst im Hintergrund fertig wird
+    // (Erlaubnis-Dialog/App-Wechsel waehrend getUserMedia), darf
+    // Kamera/Mikro dort nicht anschalten. Tracks sofort stoppen,
+    // kein Retry im Hintergrund (tryAudio/tryVideo brechen ab).
+    if(document.hidden){
+      stream.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      throw backgroundMediaError();
+    }
+    return stream;
+  }
   const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
   function liveTrack(kind){ return state.localStream?.getTracks().find(t=>t.kind===kind && t.readyState==='live') || null; }
   function detachLocalVideos(){
@@ -696,7 +710,7 @@
         const track = stream.getAudioTracks()[0];
         if(track) return track;
         stream.getTracks().forEach(t=>t.stop());
-      }catch(e){ last = e; if(e?.name === 'NotAllowedError') break; await delay(250); }
+      }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background') break; await delay(250); }
     }
     if(last) throw last;
     return null;
@@ -709,7 +723,7 @@
         const track = stream.getVideoTracks()[0];
         if(track){ await resetCameraZoom(track); return track; }
         stream.getTracks().forEach(t=>t.stop());
-      }catch(e){ last = e; if(e?.name === 'NotAllowedError') break; await delay(250); }
+      }catch(e){ last = e; if(e?.name === 'NotAllowedError' || e?.code === 'background') break; await delay(250); }
     }
     if(last) throw last;
     return null;
@@ -719,6 +733,14 @@
     state.micAvailable = !!liveTrack('audio');
   }
   function finishMedia(stream, notice = ''){
+    // 100 (5418): Auch direkte Wege (Flip/Neustart) enden hier -
+    // im Hintergrund wird nichts als laufend uebernommen.
+    if(document.hidden){
+      stream.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      if(state.localStream === stream) state.localStream = null;
+      state.micAvailable = false; state.cameraAvailable = false;
+      throw backgroundMediaError();
+    }
     stream.getVideoTracks().forEach(track=>{ resetCameraZoom(track); });
     state.localStream = stream;
     syncAvailability();
@@ -767,6 +789,12 @@
       const videoTrack = await tryVideoTrack();
       if(videoTrack) stream.addTrack(videoTrack);
     }catch(e){ videoError = e; }
+    // 100 (5418): Mikro schon da, Kamera-Start endet im Hintergrund
+    // -> gesammelte Tracks nicht als Orphan weiterlaufen lassen.
+    if(document.hidden || audioError?.code === 'background' || videoError?.code === 'background'){
+      stream.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      throw backgroundMediaError();
+    }
     if(!stream.getTracks().length) throw mediaError(videoError || audioError);
     const notice = !stream.getAudioTracks().length
       ? 'Kamera läuft. Mikrofon ist gerade nicht verfügbar – tippe unten auf „Mikro neu starten“.'
@@ -1119,7 +1147,7 @@
       toast(state.facingMode === 'user' ? 'Frontkamera an.' : 'Rückkamera an.');
     }catch(e){
       state.facingMode = previous;
-      if(gen !== state.mediaGen) return;
+      if(gen !== state.mediaGen || document.hidden) return; // 100: kein Kamera-Neustart im Hintergrund
       try{
         const track = await tryVideoTrack();
         // Snapshot 84: Live inzwischen verlassen - Fallback-Kamera
@@ -1146,7 +1174,8 @@
     if(!navigator.mediaDevices?.getDisplayMedia){ toast('Bildschirmfreigabe wird hier nicht unterstützt.'); return; }
     try{
       state.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
-      if(gen !== state.mediaGen){ state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null; return; }
+      // 100 (5418): Freigabe, die erst im Hintergrund startet, sofort aus.
+      if(gen !== state.mediaGen || document.hidden){ state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null; return; }
       stopFaceComposite();
       const track = state.screenStream.getVideoTracks()[0];
       const screenStream = state.screenStream;
@@ -2074,7 +2103,9 @@
      selbst raus (Server entfernt einen aus dem Raum). */
   function safetyButtons(p){
     const id = Number(p?.user_id);
-    if(!p || p.is_me || !(Number.isSafeInteger(id) && id > 0)) return '';
+    // 100 (5417): Selbst-Schutz auch ohne is_me-Zeile ueber die eigene ID.
+    if(!p || p.is_me || id === Number(state.me?.user_id)
+       || !(Number.isSafeInteger(id) && id > 0)) return '';
     const busy = state.safetyBusy.has(id);
     const armed = kind => state.safetyArm.kind === kind && state.safetyArm.id === id;
     const reported = state.reportedIds.has(id);
@@ -2087,7 +2118,7 @@
   }
   async function safetyAction(kind,userId,name){
     if(!state.room || !(Number.isSafeInteger(userId) && userId > 0)
-       || state.safetyBusy.has(userId)) return;
+       || userId === Number(state.me?.user_id) || state.safetyBusy.has(userId)) return; // 100: nie sich selbst
     const isHostTarget = Number(state.room.host_id) === userId;
     if(state.safetyArm.kind !== kind || state.safetyArm.id !== userId
        || Date.now() - state.safetyArm.at > 6000){
@@ -2204,10 +2235,12 @@
     const reqs = isHost() ? uniquePeople(state.room.guest_requests || []) // 4217 Premium zuerst, stabil
       .map((r,i)=>[r,i]).sort((a,b)=>((b[0].premium===true)-(a[0].premium===true)) || a[1]-b[1]).map(x=>x[0]) : [];
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
-    els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
+    // 100 (5413): Anzeige deckeln (Chip zeigt Gesamtzahl), Rest rueckt nach.
+    els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.slice(0,50).map(r=>`
       <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> möchte Gast werden</span>
       <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
-      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button>${safetyButtons(r)}</div>`).join('');
+      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button>${safetyButtons(r)}</div>`).join('')
+      + (reqs.length > 50 ? `<p class="empty">+${reqs.length - 50} weitere Anfragen – sie rücken nach, sobald oben Plätze frei werden.</p>` : '');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
     bindSafetyButtons(els.guestRequests); // 98: auch Anfragende melden/blockieren
@@ -2224,8 +2257,8 @@
     $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false, 'decline'));
   }
   function renderRanking(){
-    const rows = Array.isArray(state.room?.ranking) ? state.room.ranking.filter(p=>p && typeof p === 'object') : []; // 96 kaputte Liste crasht Poll nicht
-    const gameRows = Array.isArray(state.room?.game_ranking) ? state.room.game_ranking.filter(p=>p && typeof p === 'object') : [];
+    const rows = Array.isArray(state.room?.ranking) ? state.room.ranking.filter(p=>p && typeof p === 'object').slice(0,100) : []; // 96/100 kaputte/riesige Liste crasht Poll nicht
+    const gameRows = Array.isArray(state.room?.game_ranking) ? state.room.game_ranking.filter(p=>p && typeof p === 'object').slice(0,100) : [];
     const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p),avatarUrlOf(withAvatar(p)),withAvatar(p).premium===true]),gameRows.map(p=>[p.user_id,p.points,p.wins,nameOf(p),avatarUrlOf(withAvatar(p)),withAvatar(p).premium===true]),state.room?.goal || null]);
     if(sig === state.rankingSig && els.ranking.innerHTML) return;
     state.rankingSig = sig;
@@ -2468,6 +2501,13 @@
     if(roomId && !sameRoomId(state.room?.id,roomId)) return;
     if(gen !== undefined && gen !== state.roomGen) return; // Snapshot 84: Alt-Signal, neue Sitzung
     const senderId = Number(signal.sender_id);
+    // 100 (5412/Firewall): Nur echte Sender, bekannte Arten, begrenzte
+    // Payload - sonst erzeugte ein kaputtes Signal NaN-Peers oder
+    // fuellte pendingIce unbegrenzt.
+    if(!Number.isSafeInteger(senderId) || senderId <= 0
+       || senderId === Number(state.me?.user_id)
+       || !['offer','answer','ice'].includes(signal.kind)
+       || typeof signal.payload !== 'string' || signal.payload.length > 100000) return;
     // Keine PeerConnection fuer Fremde/ehemalige Teilnehmer und kein
     // Offer von Zuschauern (nur Host/Gaeste senden Video): sonst
     // haengt ein unsichtbarer Peer im Raum und frisst Verbindung.
@@ -2495,7 +2535,7 @@
         for(const c of peer.pendingIce.splice(0)) await pc.addIceCandidate(c).catch(()=>{});
       }else if(signal.kind === 'ice'){
         if(pc.remoteDescription) await pc.addIceCandidate(payload).catch(()=>{});
-        else peer.pendingIce.push(payload);
+        else if(peer.pendingIce.length < 100) peer.pendingIce.push(payload); // 100: ICE-Flut deckeln
       }
     }catch(e){
       // Snapshot 83: Fehler eines Alt-Offers darf keinen gesunden
@@ -6584,7 +6624,8 @@
         if(startSeq !== voiceStartSeq) return;
         voiceStarting = false; syncVoiceUi(); toast('Mikrofon nicht erlaubt. Text geht weiter.'); return;
       }
-      if(startSeq !== voiceStartSeq){ stream.getTracks().forEach(tr=>tr.stop()); return; } // abgebrochen/verlassen
+      if(startSeq !== voiceStartSeq || document.hidden){ stream.getTracks().forEach(tr=>tr.stop()); // 100: nie Aufnahme im Hintergrund
+        if(startSeq === voiceStartSeq){ voiceStarting = false; syncVoiceUi(); } return; }
       voiceStarting = false;
       if(!sameSession(roomId,gen)){
         stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
@@ -6715,6 +6756,13 @@
           roomId:state.room?.id || null, gen:state.roomGen};
         stopMedia(true);
         if(state.room) renderTiles();
+      }else if(state.mediaPromise || state.mediaRestarting || state.flipBusy || state.screenBusy){
+        // 100 (5418): Medienstart laeuft noch ohne Stream. Stumm-Stand
+        // merken (Rueckkehr stellt ihn wieder her); der Start selbst
+        // wird beim Fertigwerden im Hintergrund gestoppt (gum/
+        // finishMedia), statt hier den Erlaubnis-Dialog abzuwuergen.
+        if(!state.bgMediaToggles) state.bgMediaToggles = {mic:state.micOn, cam:state.cameraOn,
+          roomId:state.room?.id || null, gen:state.roomGen};
       }
     };
     document.addEventListener('visibilitychange',()=>{
