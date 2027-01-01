@@ -1052,3 +1052,35 @@ CREATE INDEX IF NOT EXISTS idx_dating_voice_match_deleted123
   ON dating_voice_messages(match_id,deleted_at,id);
 CREATE INDEX IF NOT EXISTS idx_profiles_dating_coarse123
   ON profiles(dating_visible,dating_suspended,coarse_lat,coarse_lon);
+
+-- Snapshot 124 (KI9, 7881-7890, Zielversion 2027.01.01-120):
+-- Kern nur Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
+-- Support/Admin/News. YouTube/Filter/Vorlagen/eigene Videos/
+-- Beitraege/Highlights/Feed/Create/Social-Login sind im Code
+-- entfernt (Routen 410); Alt-Tabellen (videos/comments/feed_*/
+-- social_*/studio_*) werden hier NICHT geloescht: Bestands-
+-- Daten bleiben unangetastet, kein DROP in Schema/Migration.
+-- Nur idempotente Indizes fuer Bot-Orphan-Cleanup (Bot-Raeume
+-- ohne echte Mitglieder, *_by-Referenzen), Support-Liste des
+-- Haupt-Admins und Wallet-Transaktionen. Keine Nutzer/Bots
+-- anlegen (50 Test-Bots seedet nur Haupt-Admin: echt DB,
+-- bestaetigte .invalid-Mail, Zufallspasswort je Seed, 🤖,
+-- Support-Meldung je Bot, nie Dating). Wallet ohne Floor,
+-- alles bis 0, nie negativ. Admin versteckt in DB, Modus nur
+-- eigenes Konto MrFlammenfurz, andere nie Admin erkennbar.
+CREATE INDEX IF NOT EXISTS idx_game_rooms_host124
+  ON game_rooms(host_id,id);
+CREATE INDEX IF NOT EXISTS idx_live_rooms_host124
+  ON live_rooms(host_id,id);
+CREATE INDEX IF NOT EXISTS idx_reports_resolved124
+  ON reports(resolved_by,id);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_actor124
+  ON admin_audit(actor_id,id);
+CREATE INDEX IF NOT EXISTS idx_chat_room_reports_resolved124
+  ON chat_room_reports(resolved_by,id);
+CREATE INDEX IF NOT EXISTS idx_voice_reports_resolved124
+  ON voice_reports(resolved_by,id);
+CREATE INDEX IF NOT EXISTS idx_support_bug_status_user124
+  ON support_bug_reports(status,user_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created124
+  ON wallet_transactions(user_id,created_at DESC,id DESC);

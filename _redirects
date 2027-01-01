@@ -1,3 +1,7 @@
+# Snapshot 124 (7891-7900, KI10): create/feed geloescht
+# -> alte Links auf / (302), plus AUDIT123/
+# AUDIT124-KI10/TESTS123, snapshot124/deploy-snapshot124
+# (Verteidigung, echter Schutz ist make-deploy.sh).
 # Snapshot 123 (7791-7800, KI10): plus AUDIT122/
 # AUDIT123-KI10/TESTS122, snapshot123/deploy-snapshot123
 # (Verteidigung, echter Schutz ist make-deploy.sh).
@@ -89,3 +93,10 @@
 /TESTS122.md  /  302
 /snapshot123-ki10/*  /  302
 /deploy-snapshot123/*  /  302
+/AUDIT123.md  /  302
+/AUDIT124-KI10.md  /  302
+/TESTS123.md  /  302
+/snapshot124-ki10/*  /  302
+/deploy-snapshot124/*  /  302
+/create/*  /  302
+/feed/*  /  302
