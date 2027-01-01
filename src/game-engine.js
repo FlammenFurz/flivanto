@@ -1,3 +1,26 @@
+// Snapshot 111 (KI4, Aufgaben 6531-6540): Lustige Spruch-Events
+// bei Mensch - der Server waehlt je Ereignis einen Spruch aus
+// LUDO_SPRUECHE (capture=Arschtritt/Scherben, lightning=Blitz
+// bei verpasstem Pflichtwurf, goal=Ziel-Tanz, safe, out,
+// six, stuck, must_capture, timeout=System zieht nach 10 s,
+// win; nie derselbe wie der vorige). Vertrag: st.last_spruch
+// {id,kind,seat,name,text,at} dauerhaft im State, dazu
+// last_move.spruch, event.spruch/spruch_text, Ergebnis-/
+// runBots-/Tick-spruch, View spruch/last_spruch/spruch_text
+// top-level + im ludo-Nest und der Spruch in der message.
+// Altbestand wird nie vertraut: Normalize liest nur id+kind+
+// seat gegen den Pool und rendert den Text frisch mit dem
+// aktuellen Namen (gefaelschter Text/unbekannte ID/falsche
+// Ereignis-Art fallen raus, andere Spiele tragen kein
+// last_spruch). Regeln wie Snapshot 110: 10-s-Deadline mit
+// System-Wurf/-Zug, Werfen-Pflicht/Blitz ins Haus (Safe
+// 5/15/25/35 + Start 0/10/20/30 schuetzen), Arschtritt-/
+// Scherben-Event, dancing_tokens dauerhaft, Animations-
+// Sperre strikt sequenziell (anderer erst nach Queue-Ende),
+// ein Wuerfel je Spieler, genau 8 Spiele, Bots klar
+// gekennzeichnet (Bot Tim/Lisa, is_ai, user_id null),
+// Server entscheidet Wuerfel/Zuege/Sieger.
+//
 // Snapshot 110 (KI4, Aufgaben 6431-6440): Wuerfel-Animation
 // frisst die Ziehzeit nicht mehr - wer spaet im 10-s-Fenster
 // wuerfelte, hatte nach der 980-ms-Animation remaining_ms=0
@@ -731,6 +754,94 @@ export function ludoAnimationDuration(kind, steps = 1,
   }
   return Math.min(LUDO_ANIMATION_MS.max, ms);
 }
+// Snapshot 111: Lustige Spruch-Events (nur Mensch). Der Server
+// waehlt den Spruch zum Ereignis (gameRandom, nie derselbe wie
+// der vorige), der Client kann keinen eigenen Text einspeisen:
+// Normalize akzeptiert nur id+kind+seat aus diesem Pool und
+// rendert den Text frisch ({name} = aktueller Spielername).
+export const LUDO_SPRUECHE = {
+  capture: [
+    '🍑💥 Arschtritt! {name} schickt die Figur im hohen Bogen nach Hause!',
+    '💨 Weg da! {name} macht den Weg frei – Abflug ins Haus!',
+    '🎯 Volltreffer! {name} wirft, die Scherben fliegen, die Figur auch!',
+    '🚀 {name} startet die Figur Richtung Haus – ohne Rückflugticket!',
+    '😂 Autsch! {name} hat getroffen, das gibt einen schönen Arschtritt!',
+    '🏠 Hausbesuch gefällig? {name} schickt die Figur direkt nach Hause!',
+  ],
+  lightning: [
+    '⚡ Blitz! {name} hat den Pflichtwurf verpasst – eigene Figur ab ins Haus!',
+    '🌩️ Zapp! Der Blitz bestraft {name} fürs Nicht-Werfen!',
+    '⚡ Wer kann und nicht wirft, den trifft der Blitz – {name} weiß es jetzt!',
+    '💥 Scherben und Blitz! {name} fliegt selbst nach Hause!',
+    '😱 Oh nein, {name}! Pflichtwurf verpasst, Blitz kassiert die Figur!',
+    '⚡ Donnerwetter! {name} hätte werfen müssen – Haus, wir kommen!',
+  ],
+  goal: [
+    '💃 Ziel erreicht! Die Figur von {name} tanzt jetzt für immer!',
+    '🕺 {name} ist im Ziel – Tanzfläche eröffnet, die Figur tanzt dauerhaft!',
+    '🎉 Rein ins Ziel! {name} lässt die Figur tanzen, tanzen, tanzen!',
+    '🏁 Geschafft! Die Figur von {name} tanzt im Ziel weiter!',
+    '✨ Ziel-Tanz! {name} hat eine Figur sicher nach Hause getanzt!',
+    '🎶 Musik an! Die Ziel-Figur von {name} tanzt ohne Pause!',
+  ],
+  safe: [
+    '🛡️ Safe! {name} steht sicher – hier wirft niemand!',
+    '😎 Entspannt auf dem Safe-Punkt: {name} kann keiner was!',
+    '🏝️ Insel der Ruhe für {name} – schlagfrei und stolz!',
+    '🛡️ {name} parkt auf Safe und grinst alle an!',
+    '🍀 Glück gehabt, {name}! Safe-Punkt erreicht!',
+    '🧘 {name} chillt auf dem Safe-Feld – kein Arschtritt weit und breit!',
+  ],
+  out: [
+    '🚪 Raus aus dem Haus! {name} ist endlich im Spiel!',
+    '🎲 Sechs! {name} kommt raus und mischt mit!',
+    '👋 Hallo Brett! Die Figur von {name} ist da!',
+    '🏃 {name} startet durch – Haus war gestern!',
+    '✨ Auftritt {name}: Figur raus, Bühne frei!',
+    '🚀 {name} verlässt das Haus Richtung Abenteuer!',
+  ],
+  six: [
+    '🎲 Sechs! {name} darf nochmal – der Würfel liebt {name}!',
+    '🔥 Nochmal würfeln, {name}! Die Sechs sitzt!',
+    '😎 {name} würfelt eine Sechs und grinst breit!',
+    '🎉 Sechs für {name} – Extra-Zug, Extra-Spaß!',
+    '💪 Stark, {name}! Sechs gewürfelt, weiter geht es!',
+    '🍀 {name} hat den Sechser-Flow!',
+  ],
+  stuck: [
+    '🙈 Keine Sechs, kein Rauskommen – {name} wartet im Haus!',
+    '🎲 Der Würfel sagt Nein zu {name} – Versuch verpufft!',
+    '😅 {name} sitzt fest, das Haus lässt nicht los!',
+    '🐌 Geduld, {name}! Keine Figur kann ziehen!',
+    '🙃 Würfelpech für {name} – nächster Versuch!',
+    '🏠 Hausarrest für {name}, der Würfel bleibt stur!',
+  ],
+  must_capture: [
+    '⚠️ Pflichtwurf, {name}! Werfen oder Blitz kassiert deine Figur!',
+    '🍑💥 {name}, da steht einer – Arschtritt ist Pflicht!',
+    '👀 {name} sieht das Opfer – jetzt muss geworfen werden!',
+    '⚡ Achtung {name}: Nicht werfen heißt Blitz ins eigene Haus!',
+    '🎯 Ziel in Reichweite, {name} – Pflichtwurf, keine Ausrede!',
+    '😈 {name} muss werfen, sonst wird es blitzig!',
+  ],
+  timeout: [
+    '⏰ Zeit um! Das System würfelt und zieht für {name}!',
+    '🤖 Zu langsam, {name} – das System übernimmt den Zug!',
+    '⏱️ 10 Sekunden sind rum, {name}! System zieht automatisch!',
+    '🐢 {name} hat getrödelt – System am Steuer!',
+    '⚙️ Automatik an: Das System zieht für {name} zu Ende!',
+    '😴 Aufwachen, {name}! Die Deadline war schneller!',
+  ],
+  win: [
+    '🏆 {name} gewinnt! Alle Figuren tanzen im Ziel!',
+    '👑 Königlich, {name}! Sieg und Ziel-Tanz für alle Figuren!',
+    '🎉 {name} hat alle ins Ziel getanzt – Champion!',
+    '🥇 Gold für {name}! Mensch ärgere dich nicht ist entschieden!',
+    '💃🕺 Sieg! Die Figuren von {name} tanzen die ganze Nacht!',
+    '🏆 Unschlagbar, {name}! Das Ziel gehört dir!',
+  ],
+};
+export const LUDO_SPRUCH_KINDS = Object.keys(LUDO_SPRUECHE);
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43,
   turn_time_ms: LUDO_TURN_MS, turn_seconds: 10,
   sequential_turns: true, animation_ms: { ...LUDO_ANIMATION_MS },
@@ -744,7 +855,9 @@ export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 4
   safe_fields: [0, 5, 10, 15, 20, 25, 30, 35],
   // Snapshot 108: Im Ziel (40..43) tanzt die Figur dauerhaft.
   goal_dance: { state: 'dancing', permanent: true,
-    positions: [40, 41, 42, 43] } };
+    positions: [40, 41, 42, 43] },
+  // Snapshot 111: Spruch-Events (Pool + Arten fuer Frontend).
+  sprueche: LUDO_SPRUECHE, spruch_kinds: [...LUDO_SPRUCH_KINDS] };
 export function ludoIsSafeField(absolute) {
   return Number.isInteger(absolute) && LUDO.safe_fields.includes(absolute);
 }
@@ -934,7 +1047,7 @@ const deepFreeze = (value) => {
   return value;
 };
 for (const constant of [BOT_NAMES, GAMES, ACTIVE_GAME_TYPES, LUDO,
-  LUDO_ANIMATION_MS,
+  LUDO_ANIMATION_MS, LUDO_SPRUECHE, LUDO_SPRUCH_KINDS,
   VIER, TTT, KNIFFEL, KNIFFEL_CATEGORIES, MAU_SUITS, MAU_RANKS,
   MAU_MAU, DOMINO, MEMORY_SYMBOLS, MEMORY, QUIZ, QUIZ_TYPES,
   QUIZ_QUESTION_POOL, AI_STRENGTHS]) deepFreeze(constant);
@@ -1118,6 +1231,8 @@ const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
   'animation_id', 'animation_kind', 'animation_seat',
   'animation_next_seat', 'animation_started_at', 'animation_until',
   'animation_duration_ms', 'animation_seq', 'animation_starts_turn',
+  // Snapshot 111: Spruch-Event gehoert zum alten Spiel.
+  'last_spruch', 'spruch_last_id',
   'wished_suit'];
 function clearGameFields(st) { for (const k of GAME_FIELDS) delete st[k]; }
 // Snapshot 84 (KI4): Beendetes Spiel hat keinen offenen Zug mehr.
@@ -1286,10 +1401,57 @@ function ludoMissedCaptures(captureMoves) {
 // Frontend-Event (Animation): normaler Wurf = Arschtritt +
 // Bildschirm bricht; Blitz-Strafe = Blitz trifft die eigene
 // Wurf-Figur (selfThrow), Bildschirm bricht, Arschtritt ins Haus.
+// Snapshot 111: Spruch zum Ereignis serverseitig waehlen (nie
+// derselbe wie der vorige) und Altbestand ehrlich lesen: nur
+// id+kind+seat zaehlen, der Text wird immer frisch aus dem Pool
+// mit dem aktuellen Spielernamen gerendert - ein gefaelschter
+// Text oder eine unbekannte ID kommt nie in State/View.
+function ludoSpruchRender(kind, index, name) {
+  const pool = LUDO_SPRUECHE[kind];
+  if (!pool || !Number.isInteger(index) || index < 0
+    || index >= pool.length) return null;
+  return pool[index].split('{name}').join(name || 'Spieler');
+}
+function ludoPickSpruch(st, kind, seat) {
+  const pool = LUDO_SPRUECHE[kind];
+  const player = st.players?.find((p) => p.seat === seat);
+  if (!pool || !player) return null;
+  let index = gameRandom(pool.length);
+  if ((st.spruch_last_id || st.last_spruch?.id) === `${kind}-${index + 1}`
+    && pool.length > 1) index = (index + 1) % pool.length;
+  const name = playerName(player);
+  return { id: `${kind}-${index + 1}`, kind, seat, name,
+    text: ludoSpruchRender(kind, index, name), at: Date.now() };
+}
+function ludoSetSpruch(st, kind, seat) {
+  st.last_spruch = kind ? ludoPickSpruch(st, kind, seat) : null;
+  // Letzte Spruch-ID merken (auch nach Leeren durch einen
+  // normalen Zug), damit nie derselbe Spruch zweimal kommt.
+  if (st.last_spruch) st.spruch_last_id = st.last_spruch.id;
+  return st.last_spruch ? { ...st.last_spruch } : null;
+}
+function ludoCleanSpruch(raw, st) {
+  try {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const kind = typeof raw.kind === 'string' ? raw.kind : null;
+    const pool = kind ? LUDO_SPRUECHE[kind] : null;
+    if (!pool || typeof raw.id !== 'string') return null;
+    const match = new RegExp(`^${kind}-([1-9]\\d*)$`).exec(raw.id);
+    if (!match) return null;
+    const index = Number(match[1]) - 1;
+    if (index < 0 || index >= pool.length) return null;
+    const player = st.players?.find((p) => p.seat === String(raw.seat));
+    if (!player) return null;
+    const name = playerName(player);
+    return { id: raw.id, kind, seat: player.seat, name,
+      text: ludoSpruchRender(kind, index, name),
+      at: Number.isSafeInteger(raw.at) ? raw.at : null };
+  } catch { return null; } // werfende Getter: ehrlich kein Spruch
+}
 function ludoThrowEvent({ seat, token, moveToken = null, from, to,
   fromAbsolute = null, toAbsolute = null, capturedTokens = [],
   penalty = null, auto = false, timeout = false, moveCount = 0,
-  at = Date.now() }) {
+  spruch = null, at = Date.now() }) {
   const lightning = !!penalty;
   return { id: `ludo-${moveCount}-${seat}-${token}-`
       + (lightning ? 'lightning' : 'capture'),
@@ -1298,6 +1460,10 @@ function ludoThrowEvent({ seat, token, moveToken = null, from, to,
     effects: lightning
       ? ['lightning', 'selfThrow', 'screenShatter', 'buttKick']
       : ['buttKick', 'screenShatter'],
+    // Snapshot 111: lustiger Spruch direkt am Arschtritt-/
+    // Blitz-Event (Scherben inklusive), s. LUDO_SPRUECHE.
+    spruch: spruch ? { ...spruch } : null,
+    spruch_text: spruch?.text ?? null,
     seat, token, move_token: moveToken, from, to,
     from_absolute: fromAbsolute, to_absolute: toAbsolute,
     captured_tokens: capturedTokens.map((c) => ({ ...c })),
@@ -3968,13 +4134,29 @@ function normalizeStateInner(st) {
         const required = capturedTokens.length > 0 || !!penalty;
         const eventAt = Number.isSafeInteger(lm.event?.at)
           ? lm.event.at : null;
+        // Snapshot 111: Spruch nur echt zum Ereignis - Art muss
+        // zum Zug passen (Blitz-Spruch nur bei echter Strafe,
+        // Arschtritt-Spruch nur bei echtem Wurf usw.), Text
+        // frisch aus dem Pool (ludoCleanSpruch).
+        const spruchKinds = penalty ? ['lightning']
+          : capturedTokens.length ? ['capture', 'win']
+          : lm.to >= LUDO.goalStart ? ['goal', 'win']
+          : lm.from === LUDO.house ? ['out']
+          : safe ? ['safe']
+          : diceVal === 6 ? ['six'] : [];
+        if (lm.timeout === true || lm.system === true) {
+          spruchKinds.push('timeout');
+        }
+        const rawSpruch = ludoCleanSpruch(lm.spruch, st);
+        const spruch = rawSpruch && rawSpruch.seat === seatId
+          && spruchKinds.includes(rawSpruch.kind) ? rawSpruch : null;
         const event = penalty
           ? ludoThrowEvent({ seat: seatId, token: penalty.token,
               moveToken: penaltyOnly ? null : lm.token,
               from: penalty.from, to: LUDO.house,
               fromAbsolute: penalty.from_absolute, toAbsolute: null,
               penalty, auto: lm.auto === true,
-              timeout: lm.timeout === true,
+              timeout: lm.timeout === true, spruch,
               moveCount: st.move_count, at: eventAt })
           : capturedTokens.length
             ? ludoThrowEvent({ seat: seatId, token: lm.token,
@@ -3982,7 +4164,7 @@ function normalizeStateInner(st) {
                 fromAbsolute: ludoAbsolute(idx, lm.from),
                 toAbsolute: toAbs, capturedTokens,
                 auto: lm.auto === true, timeout: lm.timeout === true,
-                moveCount: st.move_count, at: eventAt })
+                spruch, moveCount: st.move_count, at: eventAt })
             : null;
         st.last_move = { seat: seatId, token: lm.token,
           move_token: penaltyOnly ? null : lm.token,
@@ -4004,7 +4186,8 @@ function normalizeStateInner(st) {
           missed_capture_tokens: missedMoves.map((m) => m.token),
           missed_capture_moves: missedMoves,
           missed_captures: missedCaptures,
-          penalty, penalty_token: penalty?.token ?? null, event };
+          penalty, penalty_token: penalty?.token ?? null, event,
+          spruch }; // Snapshot 111
         if (penaltyOnly && !penalty) st.last_move = null;
         // Snapshot 107: Laufende Zug-Animation am letzten Zug
         // (Wuerfel-Animation gehoert nicht zum alten last_move).
@@ -4015,10 +4198,40 @@ function normalizeStateInner(st) {
             ? ludoStoredAnimation(anim) : null; // Snapshot 108
         }
       } else st.last_move = null;
+      // Snapshot 111: last_spruch ehrlich lesen. Wurf-Arten
+      // (must_capture/six/stuck/timeout) stehen fuer sich, Zug-
+      // Arten nur mit dem echten last_move desselben Spruchs
+      // (sonst behauptete Altbestand einen Arschtritt/Blitz,
+      // der nie stattfand). Fehlendes Feld (Altspiel vor 111)
+      // erbt den Spruch des letzten Zugs, explizit null bleibt
+      // geleert. Lobby hat noch kein Ereignis.
+      if (isLobby) st.last_spruch = null;
+      else if ('last_spruch' in st) {
+        const cleaned = ludoCleanSpruch(st.last_spruch, st);
+        const rollKind = cleaned && ['must_capture', 'six',
+          'stuck', 'timeout'].includes(cleaned.kind);
+        st.last_spruch = cleaned && (rollKind
+          || st.last_move?.spruch?.id === cleaned.id)
+          ? cleaned : null;
+      } else {
+        st.last_spruch = st.last_move?.spruch
+          ? { ...st.last_move.spruch } : null;
+      }
+      {
+        const lastId = typeof st.spruch_last_id === 'string'
+          ? st.spruch_last_id : null;
+        const idKind = lastId?.replace(/-\d+$/, '');
+        const idOk = lastId && LUDO_SPRUECHE[idKind]
+          && ludoCleanSpruch({ id: lastId, kind: idKind,
+            seat: st.players[0]?.seat }, st);
+        st.spruch_last_id = isLobby ? null
+          : idOk ? lastId : (st.last_spruch?.id ?? null);
+      }
       ludoNormalizeDeadline(st, isLobby); // Snapshot 106/107
     }
   }
   if (!isLudo(st)) { // Snapshot 106: Zug-Deadline nur Mensch
+    delete st.last_spruch; delete st.spruch_last_id; // 111: nur Mensch
     delete st.turn_started_at; delete st.turn_deadline_at;
     delete st.turn_deadline_seat; delete st.turn_system_rolled;
     for (const k of ['animation_id', 'animation_kind',
@@ -4523,6 +4736,7 @@ export function gameInit(st) {
   st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
   st.phase = 'roll'; st.dice = null; st.movable = []; st.roll_tries = 0;
   st.last_rolls = seatMap(); st.last_roll = null;
+  st.last_spruch = null; st.spruch_last_id = null; // 111
   ludoClearAnimation(st); st.animation_seq = 0; // Snapshot 107
   ludoSyncGoalDance(st); // Snapshot 109: leerer Ziel-Tanz im State
   ludoSetTurnDeadline(st); // Snapshot 106: 10 s ab Spielstart
@@ -6096,6 +6310,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     return { ok: true, action, tick: true, timeout: true,
       auto: true, system: true, changed: out.moves.length > 0,
       moves: out.moves, event: out.event, penalty: out.penalty,
+      spruch: out.spruch, last_spruch: out.last_spruch, // 111
+      spruch_text: out.spruch_text,
       ...(out.status ? { status: out.status,
         winner_seat: st.winner_seat ?? null } : {}),
       ...ludoDeadlineView(st) };
@@ -6106,6 +6322,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     return { ok: true, action: 'timeout', timeout: true, auto: true,
       system: true, late_action: action, changed: out.moves.length > 0,
       moves: out.moves, event: out.event, penalty: out.penalty,
+      spruch: out.spruch, last_spruch: out.last_spruch, // 111
+      spruch_text: out.spruch_text,
       ...(out.status ? { status: out.status,
         winner_seat: st.winner_seat ?? null } : {}),
       ...ludoDeadlineView(st) };
@@ -6124,12 +6342,22 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     st.last_rolls[me.seat] = entry; st.last_roll = entry;
     st.movable = ludoMovable(st, idx, st.dice);
     const captureMoves = ludoCaptureMoves(st, idx, st.dice);
+    // Snapshot 111: Spruch-Event zum Wurf (Pflichtwurf-Warnung
+    // vor Sechs/System/Stuck, normaler Eigen-Wurf ohne Spruch
+    // leert das vorige Ereignis ehrlich).
+    const rollSpruchKind = captureMoves.length ? 'must_capture'
+      : st.dice === 6 ? 'six'
+      : !st.movable.length ? 'stuck'
+      : opts.system === true ? 'timeout' : null;
+    const rollSpruch = ludoSetSpruch(st, rollSpruchKind, me.seat);
     const rollInfo = { auto: opts.auto === true,
       timeout: opts.timeout === true, system: opts.system === true,
       must_capture: captureMoves.length > 0,
       mandatory_capture_required: captureMoves.length > 0,
       capture_tokens: captureMoves.map((m) => m.token),
-      capture_moves: captureMoves };
+      capture_moves: captureMoves,
+      spruch: rollSpruch, last_spruch: rollSpruch,
+      spruch_text: rollSpruch?.text ?? null };
     if (st.movable.length) {
       // Snapshot 107: Erst Wuerfel-Animation fertig, dann ziehen.
       // Snapshot 110: Animation zaehlt nicht gegen die 10 s (s. oben).
@@ -6138,9 +6366,10 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         durationMs: ludoAnimationDuration('roll') });
       if (!opts.system) ludoShiftDeadlineForRollAnimation(st, me.seat); // 110
       st.phase = 'move';
-      st.message = captureMoves.length
+      st.message = (captureMoves.length
         ? `🎲 ${st.dice} – ⚠️ Pflichtwurf! ${playerName(me)} muss werfen, sonst trifft der Blitz die eigene Figur`
-        : `🎲 ${st.dice} – ${playerName(me)} wählt eine Figur`;
+        : `🎲 ${st.dice} – ${playerName(me)} wählt eine Figur`)
+        + (rollSpruch ? ` „${rollSpruch.text}“` : ''); // Snapshot 111
       // Snapshot 88 (KI4): Kopie - die Antwort teilte sonst die
       // movable-Referenz mit dem gespeicherten Zustand. Deadline
       // laeuft weiter (10 s fuer Wuerfeln+Ziehen zusammen).
@@ -6181,6 +6410,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         durationMs: ludoAnimationDuration('roll') });
       ludoSetTurnDeadline(st); // Fenster ab Animationsende
     }
+    if (rollSpruch) st.message += ` „${rollSpruch.text}“`; // 111
     return { ok: true, seat: me.seat, dice: st.dice, value: st.dice,
       movable: [], ...rollInfo, ...ludoGoalDanceState(st),
       ...ludoDeadlineView(st) };
@@ -6234,18 +6464,31 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     const enteredGoal = from < LUDO.goalStart && dest >= LUDO.goalStart;
     const toAbsolute = ludoAbsolute(idx, dest);
     st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
+    // Snapshot 111: Spruch-Event zum Zug, Prioritaet Blitz >
+    // Sieg > Arschtritt > Ziel-Tanz > Rauskommen > Safe >
+    // Sechs-Extra > System-Timeout; normaler Zug ohne Spruch.
+    const willWin = tokens.every((x) => x >= LUDO.goalStart);
+    const moveSpruchKind = penalty ? 'lightning'
+      : willWin ? 'win'
+      : capturedTokens.length ? 'capture'
+      : enteredGoal ? 'goal'
+      : cameOut ? 'out'
+      : ludoIsSafeField(toAbsolute) ? 'safe'
+      : st.dice === 6 ? 'six'
+      : opts.system === true ? 'timeout' : null;
+    const moveSpruch = ludoSetSpruch(st, moveSpruchKind, me.seat);
     const event = penalty
       ? ludoThrowEvent({ seat: me.seat, token: penalty.token,
           moveToken: t, from: penalty.from, to: LUDO.house,
           fromAbsolute: penalty.from_absolute, penalty,
           auto: opts.auto === true, timeout: opts.timeout === true,
-          moveCount: st.move_count })
+          spruch: moveSpruch, moveCount: st.move_count })
       : capturedTokens.length
         ? ludoThrowEvent({ seat: me.seat, token: t, moveToken: t,
             from, to: dest, fromAbsolute: ludoAbsolute(idx, from),
             toAbsolute, capturedTokens,
             auto: opts.auto === true, timeout: opts.timeout === true,
-            moveCount: st.move_count })
+            spruch: moveSpruch, moveCount: st.move_count })
         : null;
     st.last_move = { seat: me.seat, token: t, move_token: t, from, to: dest,
       from_absolute: ludoAbsolute(idx, from), to_absolute: toAbsolute,
@@ -6261,7 +6504,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       missed_capture_tokens: missedMoves.map((m) => m.token),
       missed_capture_moves: missedMoves,
       missed_captures: ludoMissedCaptures(missedMoves),
-      penalty, penalty_token: penalty?.token ?? null, event };
+      penalty, penalty_token: penalty?.token ?? null, event,
+      spruch: moveSpruch }; // Snapshot 111
     // Snapshot 88 (KI4): Kopien - Antwort/last_move/captured_tokens
     // teilten sonst Referenzen mit dem gespeicherten Zustand.
     const lastMoveCopy = JSON.parse(JSON.stringify(st.last_move));
@@ -6279,7 +6523,9 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       missed_capture_tokens: missedMoves.map((m) => m.token),
       missed_captures: lastMoveCopy.missed_captures,
       penalty: lastMoveCopy.penalty, penalty_token: penalty?.token ?? null,
-      event: lastMoveCopy.event, last_move: lastMoveCopy };
+      event: lastMoveCopy.event, last_move: lastMoveCopy,
+      spruch: moveSpruch, last_spruch: moveSpruch, // Snapshot 111
+      spruch_text: moveSpruch?.text ?? null };
     // Snapshot 107: Animations-Art/Dauer aus dem echten Zug -
     // Werfen/Blitz inkl. Bildschirmbruch, sonst Hopfen je Schritt.
     const animKind = penalty ? 'lightning'
@@ -6289,7 +6535,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       enteredGoal);
     if (tokens.every((x) => x >= LUDO.goalStart)) { // alle 4 im Ziel
       st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
-      st.message = `🏆 ${playerName(me)} gewinnt Mensch ärgere dich nicht!`;
+      st.message = `🏆 ${playerName(me)} gewinnt Mensch ärgere dich nicht!`
+        + (moveSpruch ? ` „${moveSpruch.text}“` : ''); // Snapshot 111
       st.scores[me.seat] = (st.scores[me.seat] || 0) + 25;
       awards.push([me.seat, 25, true]);
       st.game_over = true; st.phase = 'ended'; st.movable = [];
@@ -6330,7 +6577,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     moveInfo.goal_tokens = gd.goal_tokens;
     moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
     ludoSetTurnDeadline(st);
-    st.message = what + (extra ? `${playerName(me)} würfelt nochmal (6)` : `${playerName(st.players[st.turn])} ist am Zug`);
+    st.message = what + (extra ? `${playerName(me)} würfelt nochmal (6)` : `${playerName(st.players[st.turn])} ist am Zug`)
+      + (moveSpruch ? ` „${moveSpruch.text}“` : ''); // Snapshot 111
     return { ok: true, captured: captured.length, points, ...moveInfo,
       ...ludoDeadlineView(st) };
   }
@@ -6480,7 +6728,7 @@ const VIEW_KEYS = new Set(['type', 'title', 'players', 'scores', 'round',
   'phase', 'turn', 'move_count', 'attempts', 'closed']);
 const VIEW_KEYS_BY_GAME = {
   ludo: ['tokens', 'dice', 'movable', 'roll_tries', 'last_rolls', 'last_roll', 'dice_seat',
-    'can_roll', 'can_move', 'awaiting_move', 'last_move',
+    'can_roll', 'can_move', 'awaiting_move', 'last_move', 'last_spruch',
     'turn_started_at', 'turn_deadline_at', 'turn_deadline_seat',
     'turn_system_rolled',
     'animation_id', 'animation_kind', 'animation_seat',
@@ -6783,6 +7031,9 @@ export function gameView(st, meSeat, status, isHost = false) {
   const ludoEvent = isLudo(st) ? (view.last_move?.event ?? null) : null;
   const ludoGoalDance = isLudo(st) ? ludoGoalDanceState(st) : null; // 108
   const ludoPenalty = isLudo(st) ? (view.last_move?.penalty ?? null) : null;
+  // Snapshot 111: Spruch-Event top-level + im Nest (Kopie).
+  const ludoSpruch = isLudo(st) && view.last_spruch
+    ? { ...view.last_spruch } : null;
   // Snapshot 71 (KI4): Kniffel can_roll/can_score wie bei allen
   // anderen Spielen nur fuer den Betrachter am eigenen Zug -
   // vorher standen sie fuer Zuschauer/Nicht-am-Zug auf true.
@@ -6804,6 +7055,9 @@ export function gameView(st, meSeat, status, isHost = false) {
       mandatory_capture_tokens: ludoCapture.map((m) => m.token),
       capture_moves: ludoCapture,
       last_event: ludoEvent, event: ludoEvent, penalty: ludoPenalty,
+      spruch: ludoSpruch, last_spruch: ludoSpruch, // Snapshot 111
+      spruch_text: ludoSpruch?.text ?? null,
+      spruch_kinds: [...LUDO_SPRUCH_KINDS],
       // Snapshot 87 (KI4): Safe-Vertrag auch top-level (nicht nur
       // view.ludo.*), damit das Frontend Safe-Punkte/Startfelder
       // direkt markieren kann; tokens_absolute = absolute Felder
@@ -6829,6 +7083,9 @@ export function gameView(st, meSeat, status, isHost = false) {
         mandatory_capture_tokens: ludoCapture.map((m) => m.token),
         capture_moves: ludoCapture,
         last_event: ludoEvent, event: ludoEvent, penalty: ludoPenalty,
+        spruch: ludoSpruch ? { ...ludoSpruch } : null, // 111
+        last_spruch: ludoSpruch ? { ...ludoSpruch } : null,
+        spruch_text: ludoSpruch?.text ?? null,
         ...JSON.parse(JSON.stringify(ludoGoalDance)) },
     } : {}),
     ...(isKniffel(st) ? {
@@ -7492,6 +7749,10 @@ function ludoTimeoutEntry(st, seat, action, r) {
     penalty: r.penalty ? JSON.parse(JSON.stringify(r.penalty)) : null,
     penalty_token: r.penalty_token ?? r.penalty?.token ?? null,
     event: r.event ? JSON.parse(JSON.stringify(r.event)) : null,
+    // Snapshot 111: Spruch des System-Schritts.
+    spruch: r.spruch ? { ...r.spruch } : null,
+    last_spruch: r.spruch ? { ...r.spruch } : null,
+    spruch_text: r.spruch?.text ?? null,
     // Snapshot 107: Animations-Sperre des System-Schritts.
     animation: r.animation
       ? JSON.parse(JSON.stringify(r.animation)) : null,
@@ -7520,10 +7781,11 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     missed_captures: ludoMissedCaptures(captureMoves),
     effects: ['lightning', 'selfThrow', 'screenShatter', 'buttKick'] };
   st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
+  const spruch = ludoSetSpruch(st, 'lightning', me.seat); // 111
   const event = ludoThrowEvent({ seat: me.seat, token: penalty.token,
     moveToken: null, from: penalty.from, to: LUDO.house,
     fromAbsolute: penalty.from_absolute, penalty,
-    auto: true, timeout: true, moveCount: st.move_count });
+    auto: true, timeout: true, spruch, moveCount: st.move_count });
   st.last_move = { seat: me.seat, token: penalty.token, move_token: null,
     from: penalty.from, to: LUDO.house,
     from_absolute: penalty.from_absolute, to_absolute: null,
@@ -7535,7 +7797,7 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     missed_capture_tokens: captureMoves.map((m) => m.token),
     missed_capture_moves: captureMoves,
     missed_captures: ludoMissedCaptures(captureMoves),
-    penalty, penalty_token: penalty.token, event };
+    penalty, penalty_token: penalty.token, event, spruch }; // 111
   st.phase = 'roll'; st.movable = []; st.roll_tries = 0;
   nextTurn(st); // kein Extra-Wurf bei 6: Strafe beendet den Zug
   // Snapshot 107: Blitz-Animation erst fertig, dann naechster Zug
@@ -7546,7 +7808,8 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     durationMs: ludoAnimationDuration('penalty') });
   st.last_move.animation = ludoStoredAnimation(animation); // 108
   ludoSetTurnDeadline(st);
-  st.message = `⚡ Blitz! Zeit um und Pflichtwurf verpasst – eigene Figur von ${playerName(me)} geht zurück ins Haus. ${playerName(st.players[st.turn])} ist am Zug`;
+  st.message = `⚡ Blitz! Zeit um und Pflichtwurf verpasst – eigene Figur von ${playerName(me)} geht zurück ins Haus. ${playerName(st.players[st.turn])} ist am Zug`
+    + (spruch ? ` „${spruch.text}“` : ''); // Snapshot 111
   const copy = JSON.parse(JSON.stringify(st.last_move));
   return { ok: true, seat: me.seat, token: penalty.token,
     from: penalty.from, to: LUDO.house,
@@ -7559,6 +7822,7 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     missed_captures: copy.missed_captures,
     penalty: copy.penalty, penalty_token: penalty.token,
     event: copy.event, last_move: copy,
+    spruch, last_spruch: spruch, spruch_text: spruch?.text ?? null,
     ...ludoSyncGoalDance(st), // Snapshot 109: s. oben
     ...ludoDeadlineView(st) }; // Snapshot 107: inkl. Animation
 }
@@ -7607,7 +7871,10 @@ function ludoTimeoutAdvance(st, awards, maxSteps = 1,
   const last = moves[moves.length - 1] || null;
   return { moves, changed: moves.length > 0,
     status: st.game_over ? 'ended' : null,
-    event: last?.event ?? null, penalty: last?.penalty ?? null };
+    event: last?.event ?? null, penalty: last?.penalty ?? null,
+    spruch: last?.spruch ?? null, // Snapshot 111
+    last_spruch: st.last_spruch ? { ...st.last_spruch } : null,
+    spruch_text: last?.spruch?.text ?? null };
 }
 
 // Bots ziehen selbst, sobald sie am Zug sind (Spiele-Raum ohne Stream
@@ -7704,6 +7971,8 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
             movable: [...(r.movable || [])],
             must_capture: !!r.must_capture,
             capture_tokens: [...(r.capture_tokens || [])],
+            spruch: r.spruch ? { ...r.spruch } : null, // 111
+            spruch_text: r.spruch?.text ?? null,
             animation: r.animation ?? null,
             animation_pending: !!r.animation_pending,
             animation_until: r.animation_until ?? null,
@@ -7724,6 +7993,8 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
               ? JSON.parse(JSON.stringify(r.penalty)) : null,
             penalty_token: r.penalty_token ?? null,
             event: r.event ? JSON.parse(JSON.stringify(r.event)) : null,
+            spruch: r.spruch ? { ...r.spruch } : null, // 111
+            spruch_text: r.spruch?.text ?? null,
             animation: r.animation
               ? JSON.parse(JSON.stringify(r.animation)) : null,
             animation_pending: !!r.animation_pending,

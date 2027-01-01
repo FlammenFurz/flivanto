@@ -1,3 +1,10 @@
+// Snapshot 111 / KI8 (6571-6580): Text-/Standort-Routen
+// koordinaten/lat/lon/wohnort/textnachrichten/beitrag/post/dm
+// ehrlich voice_only auch ohne DB/Auth (vor Ensure), Segmente
+// 8-fach kodiert wie Router/Firewall, Voice-GET-Query Token-
+// Check (textMessage/gpsCoords/homeTown/location.name),
+// Redaktion Zero-Width/Fullwidth/Am-Markt/exakte Distanz.
+// Voice-only/Admin/Wallet wie 109, Koordinaten nie.
 // Snapshot 109 / KI7 (6363/6367/6368): Test-Bots nie Dating
 // (Dating-Voice-Gate schliesst Bots beidseitig aus), alle 503
 // ehrlich retryable+retry_after_seconds, Voice-only ausser
@@ -480,6 +487,8 @@ function redactCoordinatesText(v) {
   // Leerzeichen-/und-Paare und beschriftete Geohash/Plus-Codes
   // waren an der Redaktion vorbei auslieferbar.
   return String(v ?? '')
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '') // 111/6580 Zero-Width im Paar
+    .replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)) // 111 Fullwidth-ASCII
     .replace(/&#x([0-9a-f]{1,6});?/gi, (m, h) => { const n = parseInt(h, 16);
       return (n >= 48 && n <= 57) || [32, 44, 45, 46, 58].includes(n) ? String.fromCodePoint(n) : m; }) // 107/6176 nur Ziffern/./,
     .replace(/&#(\d{1,7});?/g, (m, d) => { const n = +d;
@@ -493,8 +502,10 @@ function redactCoordinatesText(v) {
     .replace(/[\uff0e\u3002\u00b7]/g, '.') // Fullwidth-/Mittel-Punkt als Dezimalpunkt
     // 97/5175: DMS-Paar ohne Richtung, Grad-Paar, N/E-Paar,
     // Doppelpunkt-/Pipe-Paar und 1-Dezimal-Paar waren auslieferbar.
-    .replace(/\b(?:[^\s,;]{2,}(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer)|(?:[A-ZÄÖÜ][a-zäöüß-]+\s+)?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer))\s+\d{1,4}[a-z]?\b/gi, '[Adresse entfernt]') // 106/6078
+    .replace(/\b(?:[^\s,;]{2,}(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt)|(?:[A-ZÄÖÜ][a-zäöüß-]+\s+)?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt))\s+\d{1,4}[a-z]?\b/gi, '[Adresse entfernt]') // 106/6078, 111/6580 Am Markt 5
     .replace(/\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß-]{2,}\b/g, '[Adresse entfernt]') // 106/6078 PLZ+Stadt
+    .replace(/\b(?:ca\.|circa|ungefähr|~)?\s*-?\d+(?:[.,]\d+)?\s*(?:km|m|metern?|kilometern?|miles?)\s+(?:entfernt|away|von dir(?: entfernt)?|von hier(?: entfernt)?)\b/gi, '[Entfernung entfernt]') // 111/6580 exakte Distanz im Text
+    .replace(/\b(?:entfernung|distanz|distance)\s*[:=]?\s*(?:ca\.\s*)?\d+(?:[.,]\d+)?\s*(?:km|m|metern?|kilometern?)\b/gi, '[Entfernung entfernt]') // 111/6580
     .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[,;]?\s*\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g, '[Standort entfernt]')
     .replace(/\b-?\d{1,3}[.,]\d+\s*°\s*[,;]?\s*-?\d{1,3}[.,]\d+\s*°/g, '[Standort entfernt]')
     .replace(/\b-?\d{1,3}[.,]\d+\s*[NS]\b\s*[,;]?\s*-?\d{1,3}[.,]\d+\s*[EW]\b/gi, '[Standort entfernt]')
@@ -3424,8 +3435,6 @@ const validVoiceSql = (a) =>
   `${a}byte_size BETWEEN 512 AND 1000000`;
 
 async function handleChatRoomsInner(request, env, path) {
-  if (!env || !env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.',
-    { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 88/4269 + 109/6367
   const url = new URL(request.url);
   let p = typeof path === 'string' && path ? path : url.pathname;
   p = p.split('?')[0].replace(/^\/+/, '').replace(/^api\//i, '')
@@ -3441,7 +3450,7 @@ async function handleChatRoomsInner(request, env, path) {
   // war %74ext generisch 404 statt voice_only und %76oice
   // unerreichbar, obwohl users/<name> kodiert schon ging.
   const seg = rest ? rest.split('/').flatMap(x => {
-      for (let i = 0; i < 3; i++) { // 107/6171 dreifach kodiert wie Router/Firewall
+      for (let i = 0; i < 8; i++) { // 111/6580 8-fach kodiert wie Router/Firewall (107: 3)
         try { const d = decodeURIComponent(x); if (d === x) break; x = d; }
         catch (e) { break; } }
       return x.split(/[\\/]/); // 103 Backslash trennt wie /
@@ -3468,7 +3477,16 @@ async function handleChatRoomsInner(request, env, path) {
     // 107/6177: deutsche/Standort-/Datei-Varianten ehrlich.
     'transkript', 'karte', 'karten', 'map', 'maps', 'kontakt',
     'contact', 'vcard', 'dokument', 'document', 'schriftlich',
-    'texten', 'chatten', 'diktat', 'beschriftung', 'standortteilen'];
+    'texten', 'chatten', 'diktat', 'beschriftung', 'standortteilen',
+    // 111/6580: Standort-/Text-Varianten ehrlich voice_only
+    // statt 404 (Router-410 bleibt erste Schicht).
+    'koordinaten', 'coordinate', 'coordinates', 'coords', 'lat',
+    'lon', 'lng', 'latitude', 'longitude', 'wohnort', 'heimatort',
+    'aufenthaltsort', 'lokation', 'ortung', 'locate', 'whereami',
+    'textnachrichten', 'privatnachricht', 'privatnachrichten',
+    'kurznachricht', 'chatnachricht', 'textmessage', 'sendmessage',
+    'sendtext', 'beitrag', 'beitraege', 'eintrag', 'dm', 'post',
+    'story', 'stories', 'status'];
   const voiceOnlyErr = () => fail(400, 'voice_only',
     'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
   // 101/5575: Bindestrich-Teile zaehlen (send-text, text-message,
@@ -3485,6 +3503,17 @@ async function handleChatRoomsInner(request, env, path) {
     (posInt(seg[0]) && seg[1] === 'voice' && seg.length >= 3 &&
       seg.slice(2).some(segText)) ||
     (posInt(seg[0]) && segText(seg[1]));
+  // 111/6580: Text-Route ehrlich voice_only auch ohne DB/Auth
+  // (war pauschal 503); Alt-Liste/Bild + eigene Nachricht
+  // loeschen (DELETE :id/messages/:id) bleiben echt.
+  if (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)
+      && isTextRoute
+      && !(posInt(seg[0]) && seg[1] === 'messages'
+        && (method === 'GET'
+          || (method === 'DELETE' && seg.length === 3 && posInt(seg[2])))))
+    return voiceOnlyErr();
+  if (!env || !env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.',
+    { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 88/4269 + 109/6367
   if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
     // 96/5071: Text per PUT/PATCH ehrlich voice_only statt 405.
     if ((method === 'PUT' || method === 'PATCH') &&
@@ -3538,8 +3567,20 @@ async function handleChatRoomsInner(request, env, path) {
       // 107/6177: CamelCase normalisieren (bodyText/locationName/
       // latLng gingen still durch) + Koordinaten-/Stadt-Keys.
       const nk = k.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-        .toLowerCase().replace(/-/g, '_');
-      if (['text', 'body', 'body_text', 'message', 'message_text',
+        .toLowerCase().replace(/[-.]/g, '_'); // 111/6580 location.name
+      // 111/6580: Token-Check (textMessage/gpsCoords/homeTown
+      // gingen still durch); Pagination-Tokens bleiben frei.
+      const nkTokens = nk.split('_');
+      if (nkTokens.some(t => ['text', 'body', 'message', 'caption',
+            'comment', 'location', 'standort', 'ort', 'wohnort',
+            'heimatort', 'city', 'stadt', 'town', 'village',
+            'gemeinde', 'gps', 'geo', 'geolocation', 'position',
+            'adresse', 'address', 'lat', 'lon', 'lng', 'latitude',
+            'longitude', 'coords', 'coordinates', 'koordinaten',
+            'place', 'venue', 'transcript', 'transkript',
+            'nachricht', 'bild', 'image', 'sticker', 'emoji',
+            'karte', 'map', 'distance', 'entfernung'].includes(t)) ||
+          ['text', 'body', 'body_text', 'message', 'message_text',
            'caption', 'comment', 'location', 'location_name',
            'standort', 'ort', 'wohnort', 'city', 'stadt',
            'gps', 'geo', 'geolocation', 'position', 'adresse',

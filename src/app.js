@@ -20,6 +20,17 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 111 (KI7, 6561-6570): JEDE Fehlerantwort ehrlich mit
+// reason (= echter Grund/Code) + retryable (429/503=true, sonst
+// false; explizite Werte wie email_not_configured=false gewinnen)
+// statt nur code/error - Login ohne Checkbox, fehlende/fremde
+// Felder, Support-/Wallet-/Bot-Fehler hatten das nicht. Support-
+// Create meldet Erfolg auch, wenn nur das Zuruecklesen scheitert
+// (Meldung steht schon, kein Duplikat-Retry), Support-/Bot-
+// Loeschen meldet nur wirklich geloeschte IDs (Race ehrlich).
+// 50 Bots DB/bestaetigt .invalid/Passwort erkennbar/Login/
+// Support, nie Dating, Wallet alles bis 0, Admin nur
+// MrFlammenfurz versteckt Modus DB, nie ausgesperrt.
 // Snapshot 109 (KI7, 6361-6370): Registrierungs-Erfolg ehrlich
 // mit Spam-Ordner-Hinweis, Bots nie Dating (Seed loescht Alt-
 // Dating-Profil, eigenes Profil meldet nie dating_visible),
@@ -599,7 +610,14 @@ function json(status, obj, extraHeaders = {}) {
     },
   });
 }
-const fail = (status, code, error, extra) => json(status, { ok: false, code, error, ...(extra || {}) });
+// 111/6566: ehrlicher Grund + Retry-Info an JEDER Fehlerantwort.
+// reason = Code (echter Grund), retryable nur bei 429/503 true;
+// explizite extra-Werte gewinnen immer (z. B. 503
+// email_not_configured/topup_not_enabled mit retryable:false,
+// register mit account_created). Kein erfundenes retry_after.
+const fail = (status, code, error, extra) => json(status, {
+  ok: false, code, error, reason: code,
+  retryable: status === 429 || status >= 503, ...(extra || {}) });
 
 // ---------- DB helpers ----------
 const first = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).first();
@@ -3965,7 +3983,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
   let room = await loadGameRoom(env, Number(m[1]));
   const action = m[2] || null;
   const allowed = !action ? ['GET'] : action === 'messages' ? ['GET', 'POST'] : ['POST'];
-  if (!allowed.includes(method)) return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: allowed.join(', ') });
+  if (!allowed.includes(method)) return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false }, { allow: allowed.join(', ') });
   if (!room) return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
   const mine = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
   // Snapshot 66 (KI8, 2073): Block mit dem Host sperrt auch Ansicht,
@@ -4414,9 +4432,12 @@ async function createBugReport(env, user, body) {
     return fail(503, 'temporarily_unavailable', 'Bug-Meldung konnte gerade nicht gespeichert werden. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
   }
+  // 111/6563: Meldung steht schon in der DB - scheitert nur das
+  // Zuruecklesen, ist 503 falsch (Retry wuerde duplizieren).
   const row = await first(env,
     `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
-     LEFT JOIN users u ON u.id=b.user_id WHERE b.id=?1`, r.meta?.last_row_id);
+     LEFT JOIN users u ON u.id=b.user_id WHERE b.id=?1`, r.meta?.last_row_id)
+    .catch(() => null);
   return json(201, { ok: true, bug_report: supportView(row || { id: r.meta?.last_row_id, user_id: user.id, category, title, description, status: 'open' }) });
 }
 // 106: Support-Meldungen loeschen - NUR Haupt-Admin (Admin-
@@ -4450,10 +4471,19 @@ async function deleteSupportReports(env, actor, ids) {
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
   }
   const deleted = Number(r.meta?.changes) || 0;
+  // 111/6563: Race (parallel schon geloescht) ehrlich melden -
+  // deleted_ids nur, was wirklich weg ist, Rest = not_found.
+  let deletedIds = found;
+  if (deleted !== found.length) {
+    const remaining = await all(env,
+      `SELECT id FROM support_bug_reports WHERE id IN (${found.map((_, i) => '?' + (i + 1)).join(',')})`,
+      ...found).then((rows) => rows.map((x) => x.id)).catch(() => []);
+    deletedIds = found.filter((id) => !remaining.includes(id));
+  }
   try { await audit(env, actor, 'support_bug_delete', null,
-    { bug_report_ids: found, deleted }); } catch { /* egal */ }
-  return json(200, { ok: true, deleted, deleted_ids: found,
-    not_found_ids: clean.filter((id) => !found.includes(id)),
+    { bug_report_ids: deletedIds, deleted }); } catch { /* egal */ }
+  return json(200, { ok: true, deleted, deleted_ids: deletedIds,
+    not_found_ids: clean.filter((id) => !deletedIds.includes(id)),
     message: deleted === 1 ? 'Meldung gelöscht.' : `${deleted} Meldungen gelöscht.` });
 }
 // Test-Bots: ausgedachte, bestaetigte E-Mail auf .invalid-Domain
@@ -4597,6 +4627,19 @@ async function seedTestBots(env, actor, body) {
       'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
       now)));
   missing.forEach((b, i) => reportByUser.set(b.n, reportResults[i]?.meta?.last_row_id));
+  // 111/6562: Meldungs-ID notfalls aus der DB bestaetigen statt
+  // null zu melden, obwohl die Meldung steht (Meta kann fehlen).
+  if (specs.some((b) => !reportByUser.get(b.n))) {
+    const again = await all(env,
+      `SELECT id,user_id,title FROM support_bug_reports
+       WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+      ...specs.map((b) => b.id)).catch(() => []);
+    for (const r of again) {
+      const b = specs.find((x) => x.id === r.user_id);
+      if (b && r.title === `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`)
+        reportByUser.set(b.n, r.id);
+    }
+  }
   // 107/6163: Erfolg nur, was die DB wirklich zeigt - alle
   // Bots bestaetigt, als Bot markiert, .invalid-Mail, nicht
   // gesperrt. Sonst ehrlich 503 statt Fake-'50 angelegt'.
@@ -4707,10 +4750,18 @@ async function deleteTestBots(env, actor, body) {
   if (typeof env.DB.batch === 'function') results = await env.DB.batch(stmts);
   else { results = []; for (const st of stmts) results.push(await st.run()); }
   const deleted = Number(results[results.length - 1]?.meta?.changes) || 0;
+  // 111/6561: Race ehrlich - nur wirklich geloeschte Bots listen.
+  let deletedBots = bots;
+  if (deleted !== bots.length) {
+    const remaining = await all(env,
+      `SELECT id FROM users WHERE id IN (${inList})`, ...ids)
+      .then((rows) => rows.map((x) => x.id)).catch(() => []);
+    deletedBots = bots.filter((b) => !remaining.includes(b.id));
+  }
   try { await audit(env, actor, 'test_bots_delete', null, { count: deleted }); } catch { /* egal */ }
   return json(200, { ok: true, deleted,
     bug_reports_deleted: body.keep_reports === true ? 0 : reportsDeleted,
-    test_bots: bots.map((b) => ({ id: b.id, username: b.username, email: b.email, is_test_bot: true })),
+    test_bots: deletedBots.map((b) => ({ id: b.id, username: b.username, email: b.email, is_test_bot: true })),
     message: `${deleted} Test-Bots gelöscht. Echte Konten wurden nicht angefasst.` });
 }
 
@@ -4904,7 +4955,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           real_money_topup_enabled: false,
           message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
       if (method !== 'POST')
-        return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
+        return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false }, { allow: 'GET, POST' });
       return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen|payment|bezahlen|purchase|zahlung|stripe|paypal|klarna|sepa|kreditkarte|credit|guthaben/.test(path) // 102/5666
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.',
@@ -4965,7 +5016,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       || (/^\/api\/users\/[A-Za-z0-9._-]+$/.test(path) ? ['GET'] : null)
       || (/^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path) ? ['GET'] : null);
     if (allowedMethods && !allowedMethods.includes(method)) {
-      return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' },
+      return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false },
         { allow: allowedMethods.join(', ') });
     }
 

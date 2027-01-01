@@ -1,3 +1,13 @@
+// Snapshot 111 / KI9 (6581-6590): Entfernte Funktionen ehrlich
+// 410/503 statt generisch 404/DB-503: stats/*, profiles (jede
+// Methode), location (jede Methode, location-info bleibt),
+// upload/* + videos/upload, Shop-Topup/PayPal/Stripe/Payout-
+// Varianten, youtube/templates|vorlagen|filter|effekte und
+// templates/vorlagen oben. Dating-PATCH (profile/preferences/
+// location) war 404 - jetzt echt wie PUT/POST inkl. Bot-Sperre
+// (Bots nie Dating, Loeschen bleibt Aufraeumen). Text-Varianten
+// unter chat/* und */voice/text ehrlich voice_only statt 404.
+// Haupt-Admin nie Ban, Melder nie bestraft, kein Suchtext.
 // Snapshot 110 / KI5 (6441-6450): Stadt fremd nur noch Dating-
 // Swipe (Feed/Profil city=null, eigene bleibt), Dating-Profil
 // nur echtes Erstell-Datum (Junk/'false' kein Profil, SQL+JS),
@@ -5578,6 +5588,27 @@ async function handleApiRequest(context){
  if(request.method==='OPTIONS')return json({ok:false,code:'method_not_allowed',error:'Methode nicht erlaubt.'},405);
  const SHOP_ROUTES=new Set(['create-paypal-order','paypal-return','create-checkout-session','stripe-webhook','request-payout','admin/payouts']);
  if(SHOP_ROUTES.has(path))return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop.'},410);
+ // 111 (6589): Varianten entfernter Funktionen ehrlich 410/503
+ // statt generisch 404 oder DB-503 (Router macht es kodiert
+ // schon, Legacy direkt jetzt gleich). Echte Routen (shop/
+ // catalog|purchase, location-info, dating/location, me/stats,
+ // admin/stats, live/gifts/effects) bleiben unberuehrt.
+ const gone111=path.toLowerCase();
+ if(gone111==='stats'||gone111.startsWith('stats/'))
+  return json({ok:false,code:'stats_removed',error:'Diese Statistik gibt es nicht mehr. Eigene Zahlen stehen unter Mein Profil.',redirect:'/api/me/stats'},410);
+ if(gone111==='profiles'||gone111.startsWith('profiles/'))
+  return json({ok:false,code:'profiles_removed',error:'Bitte Dating-Entdecken verwenden.',redirect:'/api/dating/discover'},410);
+ if(gone111==='location'||gone111.startsWith('location/'))
+  return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
+ if(gone111==='upload'||gone111.startsWith('upload/')||gone111==='videos/upload'||gone111.startsWith('videos/upload/'))
+  return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
+ if(gone111==='topup'||gone111.startsWith('topup/')||gone111==='shop/topup'||gone111.startsWith('shop/topup/')
+   ||/^(paypal|stripe|payout|payouts|create-paypal-order|paypal-return|create-checkout-session|stripe-webhook|request-payout)(\/|$)/.test(gone111)
+   ||gone111==='admin/payouts'||gone111.startsWith('admin/payouts/'))
+  return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
+ if(/^(templates|vorlagen)(\/|$)/.test(gone111)
+   ||(gone111.startsWith('youtube/')&&gone111.split('/').slice(1).some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang)/.test(seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,'')))))
+  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es im YouTube-Bereich nicht. Suche, Link einfügen und Merken geht dort.'},410);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}
@@ -6248,6 +6279,13 @@ async function handleApiRequest(context){
       return json({ok:false,code:'video_not_found',error:'Video nicht gefunden'},404);
     return json({ok:true,liked:true,likes:await eligibleLikeCount(env,videoId)});
   }
+  // 111: Text unter Voice-Pfad ehrlich voice_only statt 405
+  // (Voice-Report comments/voice/<id>/report bleibt echt).
+  if(request.method!=='GET'&&path.startsWith('comments/voice/')
+     &&path.split('/').some(seg=>['text','message','messages','nachricht','textnachricht','send-text','text-message'].includes(seg))){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
+  }
   if(path==='comments/voice'||path.startsWith('comments/voice/'))return handleCommentVoice(request,env,url,path); // 89
   if(request.method==='GET'&&path==='comments'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
@@ -6280,9 +6318,8 @@ async function handleApiRequest(context){
   // friends/inbox (z. B. comments/5/text, dating/text,
   // friends/message, inbox/text) ehrlich voice_only statt
   // generisch 404. Alt-Listen (GET) und Voice-Routen bleiben.
-  if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox)\//.test(path)
-     &&path.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message'].includes(seg))
-     &&!path.includes('/voice')){
+  if(request.method!=='GET'&&/^(comments|messages|dating|friends|inbox|chat)\//.test(path) // 111: chat/* + */voice/text ehrlich voice_only statt 404
+     &&path.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message'].includes(seg))){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     if(path.startsWith('dating/')&&strictBot104(auth.user.is_test_bot))
       return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
@@ -6312,7 +6349,7 @@ async function handleApiRequest(context){
         preferences:{looking_for_gender:prefs.looking_for_gender,age_min:prefs.age_min,
           age_max:prefs.age_max,max_distance_km:prefs.max_distance_km,goal:prefs.goal||null}}});
     }
-    if((request.method==='PUT'||request.method==='POST')&&path==='dating/profile'){
+    if((request.method==='PUT'||request.method==='POST'||request.method==='PATCH')&&path==='dating/profile'){ // 111: PATCH echt statt 404, Bot-Sperre unten
       // Dating-Profil entsteht nur durch ausdrueckliches Erstellen mit
       // eigenen Angaben. Registrierung/Profilzeile allein reicht nicht.
       // Stadt/Geburtstag sind keine Felder und werden nie uebernommen.
@@ -6480,7 +6517,7 @@ async function handleApiRequest(context){
         age_max:prefs.age_max,max_distance_km:prefs.max_distance_km,goal:prefs.goal,interests:prefs.interests,
         smoking:prefs.smoking,alcohol:prefs.alcohol,children:prefs.children}});
     }
-    if((request.method==='PUT'||request.method==='POST')&&path==='dating/preferences'){
+    if((request.method==='PUT'||request.method==='POST'||request.method==='PATCH')&&path==='dating/preferences'){ // 111
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
       if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 106
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
@@ -6674,7 +6711,7 @@ async function handleApiRequest(context){
       }
       return json({ok:true,matched:!!match,match_id:match?match.id:null});
     }
-    if(request.method==='POST'&&path==='dating/location'){
+    if((request.method==='POST'||request.method==='PUT'||request.method==='PATCH')&&path==='dating/location'){ // 111: PUT/PATCH echt statt 404, Bot-Sperre unten
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
       if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 106
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();

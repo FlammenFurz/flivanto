@@ -1,3 +1,12 @@
+// Flivanto eigene Firewall (Snapshot 111, KI8, 6571-6580):
+// XSS onpaste/onauxclick/Pointer/Touch u. v. m., NFKC-Variante
+// (Fullwidth-Script/UNION/Slash), SQLi UNION(SELECT/OR-Vergleich/
+// WAITFOR DELAY ohne Klammer/COPY FROM PROGRAM/pg_read_file,
+// Traversal ..;/ und ..%00/, SSRF php:/expect:/phar:/zip:/data://
+// + URL-Keys mit -/./Leerzeichen + source/site/dest/remote,
+// Proto-/NoSQL-Keys auch in URL-Objekten, Scanner-UA/-Suffix in
+// jedem Segment (Username ausgenommen), Method-Override-Aliase.
+// Ehrlich kein absoluter Schutz (s. unten).
 // Flivanto eigene Firewall (Snapshot 110, KI8, 6471-6480):
 // XSS marquee/onstart, SQLi Subselect/EXTRACTVALUE, jar:-Schema,
 // Backtick-Command, SSRF auch photo/image/avatar-Felder
@@ -88,7 +97,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '110.1'; // 110/6465: unveraendert stark, Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FIREWALL_VERSION = '111.1'; // 111/6571-6580 // 110/6465: unveraendert stark, Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
 export const FLIVANTO_VERSION = '2027.01.01-106'; // 109/6376
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
@@ -138,7 +147,7 @@ const SCANNER_SEGMENTS = new Set([
   'wp-json', 'wordpress', 'joomla', 'drupal', 'magento',
 ]);
 const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml)$/i; // 109 php5/phtml
-const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack)/i;
+const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap)/i;
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
 
 // Angriffsmuster mit wenigen Fehlalarmen. Normale deutsche Texte,
@@ -147,12 +156,12 @@ const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|w
 const PATTERNS = [
   ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html|animate|set|handler|marquee|isindex|keygen)[\s/>]/i], // 108/6276, 110/6476 marquee/isindex/keygen
   ['xss', /<\s*img[^>]+on\w+\s*=/i],
-  ['xss', /\bon(error|load|click|dblclick|mouseover|mouseenter|mouseleave|mousedown|mouseup|focus|focusin|focusout|blur|toggle|start|begin|animationstart|animationend|transitionend|pointerover|pointerenter|pointerdown|keydown|keyup|keypress|input|change|submit|contextmenu|wheel|scroll|resize|dragstart|drop|play|canplay|loadeddata|begin|end)\s*=\s*["'`\w(]/i], // 106/108, 109/6371 Handler-Liste vollstaendig
+  ['xss', /\bon(error|load|click|dblclick|mouseover|mouseenter|mouseleave|mousedown|mouseup|focus|focusin|focusout|blur|toggle|start|begin|animationstart|animationend|transitionend|pointerover|pointerenter|pointerdown|keydown|keyup|keypress|input|change|submit|contextmenu|wheel|scroll|resize|dragstart|drop|play|canplay|loadeddata|begin|end|paste|copy|cut|auxclick|pointermove|pointerup|pointercancel|pointerout|pointerleave|touchstart|touchend|touchmove|animationcancel|beforeinput|compositionstart|compositionend|invalid|search|select|slotchange|beforetoggle|canplaythrough|cuechange|durationchange|emptied|ended|formdata|loadedmetadata|loadstart|message|offline|online|pagehide|pageshow|pause|playing|popstate|progress|ratechange|reset|seeked|seeking|stalled|suspend|timeupdate|unload|volumechange|waiting|gotpointercapture|lostpointercapture|visibilitychange|beforeunload|hashchange|afterprint|beforeprint|drag|dragend|dragenter|dragleave|dragover|abort)\s*=\s*["'`\w(]/i], // 106/108, 109/6371 Handler-Liste vollstaendig
   ['xss', /\b(srcdoc|xlink:href)\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html|<)/i], // 109/6371
   ['xss', /\bformaction\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html)\s*:/i], // 106
   ['xss', /(javascript|vbscript|data\s*:\s*text\/html)\s*:/i],
   ['xss', /document\s*\.\s*(cookie|location|write)\b/i],
-  ['sqli', /\bunion\s+(all\s+)?select\b/i],
+  ['sqli', /\bunion[\s(]+(all[\s(]+)?select\b/i], // 111/6572 UNION(SELECT
   ['sqli', /\b(drop|truncate)\s+table\b/i],
   ['sqli', /;\s*(delete\s+from|insert\s+into|update\s+\w+\s+set|drop\s+|alter\s+table|create\s+table)\b/i],
   ['sqli', /['"]\s*(or|and)\s+['"]?\d+['"]?\s*=\s*['"]?\d+/i],
@@ -161,17 +170,21 @@ const PATTERNS = [
   ['sqli', /\b(information_schema|pg_catalog|xp_cmdshell|load_file\s*\(|into\s+(out|dump)file)\b/i],
   ['sqli', /['"]\s*(and|or)\s+\(?\s*select\b/i], // 110/6476 Subselect
   ['sqli', /\b(extractvalue|updatexml|xmltype)\s*\(/i], // 110/6476
-  ['sqli', /\b(sleep|benchmark|pg_sleep|waitfor\s+delay)\s*\(/i],
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 111/6572 ' OR 2>1-- / 'a'<'b
+  ['sqli', /\b(sleep|benchmark|pg_sleep)\s*\(|\bwaitfor\s+delay\b/i], // 111 WAITFOR DELAY ohne Klammer
+  ['sqli', /\b(load\s+data\s+infile|copy\s+\w+\s+from\s+program|pg_read_file\s*\(|pg_ls_dir\s*\(|utl_http\b|dbms_pipe\b|attach\s+database\b)/i], // 111/6572
   ['sqli', /['"]\s*;\s*--/],
   ['sqli', /['"]\s*--(\s|$)/], // 109/6371 admin'--
   ['sqli', /\b(delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|create\s+table|grant\s+\w+\s+on)\b/i], // 109/6371 auch ohne Semikolon
   ['traversal', /(\.\.[/\\]){1,}/],
+  ['traversal', /(\.\.|‥)\s*(;|%00|\u0000)?\s*[/\\]/i], // 111/6573 ..;/ ..%00/ ‥/
   ['traversal', /(\.|%2e|%c0%ae|%c0%2e){2}(\/|%2f|%5c|%c0%af|%c1%9c)/i], // 109/6371 Overlong-UTF8 ..%c0%af
   ['traversal', /(\/etc\/(passwd|shadow)|\/proc\/self|boot\.ini|win\.ini)\b/i],
   ['xxe', /<!\s*(doctype|entity)\b/i],
   ['command_injection', /(;\s*|\|\s*|&&\s*|\$\()\s*(rm\s+-rf|cat\s+\/etc|wget\s+https?:|curl\s+https?:|nc\s+-|bash\s+-|sh\s+-c|powershell\b)/i],
   ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm)\b/i], // 110/6476 Backtick
-  ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|jar|netdoc):\/\//i],
+  ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|jar|netdoc|php|expect|phar|zip|rar|ssh2|data):\/\//i], // 111/6573 Wrapper-Schemata
+  ['ssrf', /\bphp:(filter|input|memory|temp)\b/i], // 111 php:filter ohne //
   ['ssrf', /\b(jar|netdoc):(https?|file):/i], // 110/6476 jar:http: ohne //
   ['ssrf', /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/i],
 ];
@@ -186,10 +199,11 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover)($|_)/i; // 109/6371, 110/6476 Bild-Felder
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss|source|site|dest|remote|external|server|origin|photo|photos|image|images|picture|avatar|banner|icon|thumbnail|cover)($|_)/i; // 109/6371, 110/6476 Bild-Felder
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
 const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
+  .replace(/[-.\s]+/g, '_') // 111/6574 website-url/callback.url/website url
   .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
   .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
   .replace(/(\D)\d+(?=_|$)/g, '$1'); // 109 url0/redirect1
@@ -409,6 +423,7 @@ export function inspectText(value) {
     // SQL-Kommentare als Leerzeichen (UNION/**/SELECT), Tabs/
     // Newlines in javascript: heraus.
     const variants = [text, decoded, decodeEntities(decoded),
+      decodeEntities(decoded).normalize('NFKC'), // 111/6571 Fullwidth-Script/UNION/Slash
       decodeEntities(decoded).replace(/\/\*[\s\S]*?\*\//g, ' ')
         .replace(/[\t\n\r]/g, '')];
     for (const [category, re] of PATTERNS) {
@@ -489,7 +504,18 @@ function inspectJson(value, depth, state) {
           if (++seen > 10000) return 'json_bomb';
           const cur = stack.pop();
           if (Array.isArray(cur)) { stack.push(...cur); continue; }
-          if (cur && typeof cur === 'object') { stack.push(...Object.values(cur)); continue; }
+          if (cur && typeof cur === 'object') {
+            // 111/6574: Proto-/NoSQL-Keys auch in URL-Objekten
+            // (links:{__proto__:...} ging sonst ungeprueft durch).
+            for (const [ok, ov] of Object.entries(cur)) {
+              const segs2 = ok.split('.');
+              if (segs2.some((s) => ['__proto__', 'constructor', 'prototype',
+                  '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
+              if (segs2.some((s) => s.startsWith('$'))) return 'nosql_injection';
+              const kc2 = inspectText(ok); if (kc2) return kc2;
+              stack.push(ov);
+            }
+            continue; }
           if (typeof cur !== 'string') continue;
           const c = inspectUrlValue(cur);
           if (c) return c;
@@ -994,7 +1020,18 @@ export async function firewallGuard(request, env, opts = {}) {
   // 110/6465: Scanner/Traversal auch mit Haupt-Admin-Session
   // blockiert (403 ohne Strike/Bann, block() kennt earlyMain) -
   // structuralExempt liess Angriffsmuster in Pfad/Query durch.
-  if (!neverBlock && (segments.some((s) => s === '..')
+  // 111/6575: Scanner-Segment/Suffix auch spaeter im Pfad
+  // (foo/shell.php hing allein am Router), Username-Segmente
+  // (users/<name>, profile/avatar|banner/<name>) ausgenommen.
+  const laterScanner = effective.some((s, i) => {
+    if (i === 0 || s === '.well-known') return false;
+    if (effective[i - 1] === 'users') return false;
+    if (effective[i - 2] === 'profile'
+        && ['avatar', 'banner'].includes(effective[i - 1])) return false;
+    const n = s.replace(/\.+$/, '').replace(/[_+]/g, '-');
+    return SCANNER_SEGMENTS.has(n) || SCANNER_SUFFIX.test(n);
+  });
+  if (!neverBlock && (segments.some((s) => s === '..') || laterScanner
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
         && (SCANNER_SEGMENTS.has(firstSeg)
         || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento)/.test(firstSeg) // 109 Scanner-Praefixe
@@ -1054,7 +1091,9 @@ export async function firewallGuard(request, env, opts = {}) {
   // 109/6371: Method-Override wird von keinem Handler gelesen -
   // abweichender Wert ist Smuggling-Versuch, nie legitime App.
   const override = request.headers.get('x-http-method-override')
-    || request.headers.get('x-method-override');
+    || request.headers.get('x-method-override')
+    || request.headers.get('x-http-method') // 111/6575 Aliase
+    || request.headers.get('x-method');
   if (!structuralExempt && override && override.trim().toUpperCase() !== method) {
     return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
