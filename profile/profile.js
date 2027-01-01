@@ -2629,6 +2629,113 @@
     return any && Object.keys(out).length ? out : null;
   }
   var profileSeq = 0;
+  /* 113/6755-6758: Profil-Zahlen quasi live, aber sanft.
+     Kein manuelles Neuladen noetig: alle 45 s EIN stiller
+     /me/stats-Call, nur wenn die Profilansicht sichtbar ist,
+     das Dokument nicht versteckt/offline ist und niemand
+     gerade tippt. Nur geaenderte Zahlen werden in place
+     ersetzt (kein Neuaufbau, kein Scrollsprung, kein Toast,
+     kein aria-live-Spam). Fehler: alte ehrliche Zahlen
+     bleiben, Backoff 90/180/300 s, 429-Wartezeit wird
+     respektiert, 401 stoppt. Sichtbar/Fokus/Online stoesst
+     fruehestens nach 20 s einen Lauf an (kein Sturm).
+     Fremdkonto-/Widerspruchs-Antwort (statsFrom=null) wird
+     verworfen, nie geraten; fehlendes Feld = ehrlich '–'. */
+  var STAT_KEYS = ['following', 'followers', 'videos_count',
+    'likes_received', 'comments_received'];
+  var statsAuto = { timer: null, busy: false, fails: 0,
+    last: 0, stopped: false };
+  function statsAutoSchedule(ms) {
+    if (statsAuto.stopped) return;
+    clearTimeout(statsAuto.timer);
+    statsAuto.timer = setTimeout(statsAutoTick, ms);
+  }
+  function statsAutoVisible() {
+    var view = $('#flv-view-profile');
+    return navCurrentView === 'profile' && view && !view.hidden &&
+      !document.hidden && state.me &&
+      strVal(state.me.username).trim() &&
+      (typeof navigator === 'undefined' ||
+        navigator.onLine !== false) &&
+      !!view.querySelector('.flv-stats [data-stat]');
+  }
+  function statsAutoTyping() {
+    var a = document.activeElement;
+    return !!(a && root.contains(a) &&
+      (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' ||
+       a.tagName === 'SELECT' || a.isContentEditable));
+  }
+  function statsAutoApply(st) {
+    var view = $('#flv-view-profile');
+    if (!view) return;
+    var missing = false;
+    STAT_KEYS.forEach(function (k) {
+      var b = view.querySelector('[data-stat="' + k + '"]');
+      if (!b) return;
+      var n = st ? countVal(st[k]) : null;
+      if (n == null || n < 0) missing = true;
+      var txt = n != null && n >= 0
+        ? n.toLocaleString('de-DE') : '–';
+      if (b.textContent !== txt) b.textContent = txt;
+    });
+    var note = view.querySelector('#flv-stats-note');
+    if (!missing && note) note.remove();
+    if (missing && !note) {
+      var box = view.querySelector('.flv-stats');
+      if (box) {
+        note = document.createElement('p');
+        note.className = 'flv-note'; note.id = 'flv-stats-note';
+        note.innerHTML = '⚠️ Einige Zahlen konnten nicht ' +
+          'geladen werden – „–“ heißt unbekannt, nicht 0. ' +
+          '<button type="button" class="flv-btn sm alt" ' +
+          'data-profile-retry>Erneut versuchen</button>';
+        box.parentNode.insertBefore(note, box.nextSibling);
+        var rb = note.querySelector('[data-profile-retry]');
+        if (rb) rb.addEventListener('click', function () {
+          rb.disabled = true; loadProfile();
+        });
+      }
+    }
+  }
+  function statsAutoTick() {
+    if (statsAuto.stopped || statsAuto.busy) return;
+    if (!statsAutoVisible()) { statsAutoSchedule(45000); return; }
+    if (statsAutoTyping()) { statsAutoSchedule(15000); return; }
+    statsAuto.busy = true; statsAuto.last = Date.now();
+    var owner = strVal(state.me.username).toLowerCase();
+    api('/me/stats', { timeoutMs: 12000 }).then(function (r) {
+      statsAuto.busy = false;
+      if (!state.me ||
+          strVal(state.me.username).toLowerCase() !== owner) {
+        statsAutoSchedule(45000); return; /* Konto gewechselt */
+      }
+      var st = statsFrom(r, state.me);
+      if (!st) throw new Error('stats-unhealthy');
+      statsAuto.fails = 0;
+      if (statsAutoVisible()) statsAutoApply(st);
+      statsAutoSchedule(45000);
+    }).catch(function (e) {
+      statsAuto.busy = false;
+      if (e && e.status === 401) { statsAuto.stopped = true; return; }
+      statsAuto.fails++;
+      var wait = Math.min(300000,
+        45000 * Math.pow(2, statsAuto.fails));
+      if (e && e.status === 429 && e.retryAfterSec) {
+        wait = Math.max(wait, e.retryAfterSec * 1000 + 100);
+      }
+      statsAutoSchedule(wait);
+    });
+  }
+  function statsAutoKick() {
+    if (statsAuto.stopped || statsAuto.busy) return;
+    if (Date.now() - statsAuto.last < 20000) return;
+    if (statsAutoVisible()) statsAutoSchedule(800);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) statsAutoKick();
+  });
+  window.addEventListener('focus', statsAutoKick);
+  window.addEventListener('online', statsAutoKick);
   function loadProfile() {
     var el = $('#flv-view-profile'); loading(el);
     /* Snapshot 66 (2065): aeltere parallele Profil-Antwort darf
@@ -2789,17 +2896,19 @@
                 esc(new URL(l.url).hostname.replace(/^www\./, '')) +
                 '</small></a>';
             }).join('') + '</div>' : '') +
-          '<div class="flv-stats">' +
-            '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b>' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
-            '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b>' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
-            '<div><b>' + num(st && st.videos_count) + '</b><span>Videos</span></div>' +
-            '<div><b>' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
-            '<div><b>' + num(st && st.comments_received) + '</b><span>Kommentare</span></div>' +
+          /* 113/6755: data-stat = Auto-Aktualisierung tauscht
+             nur die Zahl in place (kein Neuaufbau/Scrollsprung). */
+          '<div class="flv-stats" data-auto-stats="1">' +
+            '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b data-stat="following">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
+            '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b data-stat="followers">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
+            '<div><b data-stat="videos_count">' + num(st && st.videos_count) + '</b><span>Videos</span></div>' +
+            '<div><b data-stat="likes_received">' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
+            '<div><b data-stat="comments_received">' + num(st && st.comments_received) + '</b><span>Kommentare</span></div>' +
           '</div>' +
           ((!st || ['following', 'followers', 'videos_count',
               'likes_received', 'comments_received'].some(
               function (k) { return !st || st[k] === undefined; }))
-            ? '<p class="flv-note">⚠️ ' + (st
+            ? '<p class="flv-note" id="flv-stats-note">⚠️ ' + (st
               ? 'Einige Zahlen konnten nicht geladen werden'
               : 'Deine Zahlen konnten nicht geladen werden') +
               ' – „–“ heißt unbekannt, nicht 0. ' +
@@ -2899,6 +3008,8 @@
         });
       });
       bindPosts();
+      statsAuto.stopped = false; statsAuto.fails = 0;
+      statsAuto.last = Date.now(); statsAutoSchedule(45000); /* 113/6755 */
       /* Kaputte Bild-URL ehrlich als leer zeigen statt kaputtem Icon.
          Snapshot 69 (2361/2362): erst die andere Quelle (pv/me)
          versuchen - ein kaputter Erstwert darf das gueltige Bild
