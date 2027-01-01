@@ -1,4 +1,8 @@
-// Flivanto eigene Firewall (Snapshot 101, KI7, Aufgaben 5561-5570).
+// Flivanto eigene Firewall (Snapshot 102, KI7, Aufgaben 5661-5670).
+// 102: Smuggling-Header sperrt Haupt-Admin/Login nie aus, kein
+// Strike aus Haupt-Admin-Login-Claim, SSRF auch Multicast/Doku-
+// Bereiche, NoSQL-Operator-Keys blockiert, DB-E-Mail mit Punkt
+// am Ende findet den Claim, Events-Cleanup auch bei Blocks.
 // 101: Haupt-Admin-Session + Login-Pfade strukturell nie blockiert
 // (URL/Query/Header/Muster), Health/Appeal/Logout auch bei kaputtem
 // Body nie Firewall-blockiert, E-Mail-Claim findet Zero-Width-
@@ -42,7 +46,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '101.1';
+export const FIREWALL_VERSION = '102.1';
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -127,7 +131,7 @@ const SKIP_SCAN_KEYS = new Set([
   'image_base64', 'avatar_data', 'banner_data', 'idempotency_key',
   'client_msg_id', 'audio_hash', 'join_code',
 ]);
-const URL_KEYS = /(^|_)(url|link|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src)($|_)/i;
+const URL_KEYS = /(^|_)(url|link|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto)($|_)/i; // 102/5668
 
 const enc = new TextEncoder();
 const checkedRequests = new WeakSet();
@@ -160,7 +164,7 @@ const flagTrue = (v) => v === true
 
 function usernameKey(v) {
   return String(v ?? '').normalize('NFKC')
-    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '') // 102/5661 wie app.js
     .trim().toLowerCase().replace(/[._\-\s]/g, '');
 }
 
@@ -203,7 +207,8 @@ const KNOWN_PREFIXES = ['chat-rooms', 'live', 'dating', 'shop', 'users',
   'gifts', 'logout', 'logout-all', 'upload', 'health', 'location',
   'location-info', 'subscription', 'checkout', 'billing', 'abo',
   'topup', 'top-up', 'aufladen', 'buy-coins', 'buy-diamonds', 'vip',
-  'pro', 'plus', 'membership', 'paywall', 'like'];
+  'pro', 'plus', 'membership', 'paywall', 'like',
+  'upgrade', 'stripe', 'paypal', 'klarna', 'credits', 'guthaben']; // 102/5666
 
 // Routenklasse + Limits zu Methode/Pfad (Pfad ohne /api, klein).
 export function classifyRoute(method, path) {
@@ -275,17 +280,20 @@ function isPrivateHost(hostname) {
   if (mapped) {
     const a = parseInt(mapped[1], 16) >> 8, b = parseInt(mapped[1], 16) & 255;
     return a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 169 && b === 254)
-      || (a === 100 && b >= 64 && b <= 127) || a >= 240;
+      || (a === 192 && (b === 168 || b === 0 || b === 31 || b === 52 || b === 88 || b === 175))
+      || (a === 169 && b === 254) || (a === 198 && (b === 18 || b === 19 || b === 51 || b === 97))
+      || (a === 203 && b === 0) // 102/5668 Doku-/Spezialbereiche
+      || (a === 100 && b >= 64 && b <= 127) || a >= 224; // Multicast+reserviert
   }
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
     const [a, b] = [+v4[1], +v4[2]];
     return a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 192 && b === 0)
-      || (a === 198 && (b === 18 || b === 19))
+      || (a === 192 && (b === 168 || b === 0 || b === 31 || b === 52 || b === 88 || b === 175))
+      || (a === 198 && (b === 18 || b === 19 || b === 51 || b === 97))
+      || (a === 203 && b === 0) // 102/5668 Doku-/Spezialbereiche
       || (a === 169 && b === 254)
-      || (a === 100 && b >= 64 && b <= 127) || a >= 240;
+      || (a === 100 && b >= 64 && b <= 127) || a >= 224; // Multicast+reserviert
   }
   return false;
 }
@@ -306,7 +314,9 @@ function inspectJson(value, depth, state) {
   }
   if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
-      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return 'proto_pollution';
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype'
+          || k === '__defineGetter__' || k === '__defineSetter__') return 'proto_pollution';
+      if (k.startsWith('$')) return 'nosql_injection'; // 102/5668 kein App-Feld heisst $...
       // 100/5468: Angriffsmuster auch im Feldnamen, nicht nur Wert.
       const kc = inspectText(k); if (kc) return kc;
       const lk = k.toLowerCase();
@@ -552,7 +562,7 @@ function parseTsMs(v) {
   return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : iso + 'Z');
 }
 const emailNorm = (v) => String(v ?? '').normalize('NFKC')
-  .replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim().toLowerCase()
+  .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '').trim().toLowerCase() // 102/5661
   .replace(/\s+/g, '').replace(/\.+$/, '');
 
 // Session-Nutzer aus der DB (nur fuer Rate-Key + Haupt-Admin-
@@ -627,7 +637,7 @@ async function isMainLoginClaim(env, path, parsedBody) {
     // NBSP, Vollbreite) - LIKE '%flammenfurz%' fand
     // 'mr<ZW>flammenfurz' nie, E-Mail-Login blieb IP-gebannt.
     let e = `CAST(COALESCE(email,'') AS TEXT)`;
-    for (const cp of [8203,8204,8205,8206,8207,8288,65279,160,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288])
+    for (const cp of [173,1564,6158,8203,8204,8205,8206,8207,8288,65279,160,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288,8234,8235,8236,8237,8238,8294,8295,8296,8297]) // 102/5661
       e = `replace(${e},char(${cp}),'')`;
     for (let i = 0; i < 26; i++) {
       e = `replace(${e},'${String.fromCharCode(0xff41+i)}','${String.fromCharCode(97+i)}')`;
@@ -635,7 +645,7 @@ async function isMainLoginClaim(env, path, parsedBody) {
     }
     for (let i = 0; i < 10; i++)
       e = `replace(${e},'${String.fromCharCode(0xff10+i)}','${i}')`;
-    e = `lower(trim(replace(replace(replace(replace(${e},' ',''),char(9),''),'＠','@'),'．','.')))`;
+    e = `rtrim(lower(trim(replace(replace(replace(replace(${e},' ',''),char(9),''),'＠','@'),'．','.'))),'.')`; // 102/5661 DB-Mail Punkt am Ende
     const rows = await env.DB.prepare(
       `SELECT username,email,role,is_admin,is_main_admin FROM users
        WHERE ${e} IN (${emails.map((_, i) => '?' + (i + 1)).join(',')}) LIMIT 20`)
@@ -689,6 +699,7 @@ export async function firewallGuard(request, env, opts = {}) {
         await ensureFirewallTables(env);
         if (strikeIt && !mainAdmin && !neverBlock) retry = await strike(env, `ip:${ipHash}`, nowSec); // 100/5467
         await logEvent(env, nowSec, category, routeClass, ipHash);
+        try { await maybeCleanup(env, nowSec); } catch { /* egal */ } // 102/5668 Events wachsen nicht ewig
       } catch { /* Block steht auch ohne DB */ }
     }
     console.warn('firewall', category, routeClass, ipHash);
@@ -768,8 +779,8 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!structuralExempt && headerCount > MAX_HEADERS) {
     return block(431, 'too_many_headers', 'bad_request', 'Ungültige Anfrage.');
   }
-  if (!neverBlock && request.headers.has('transfer-encoding')
-      && request.headers.has('content-length')) {
+  if (!structuralExempt && request.headers.has('transfer-encoding')
+      && request.headers.has('content-length')) { // 102/5667 Haupt-Admin/Login nie ausgesperrt
     return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
   if (!structuralExempt && ip !== 'local' && !/^[0-9a-fA-F:.%]{3,50}$/.test(ip)) {
@@ -886,7 +897,7 @@ export async function firewallGuard(request, env, opts = {}) {
       const severe = ['auth', 'admin', 'upload', 'unknown'].includes(routeClass)
         || category === 'proto_pollution' || category === 'json_bomb';
       return block(403, category, 'forbidden', 'Zugriff verweigert.',
-        { strikeIt: severe, mainAdmin });
+        { strikeIt: severe, mainAdmin: mainAdmin || loginClaim }); // 102/5667 kein Strike gegen Haupt-Admin-Login
     }
   }
 
@@ -939,7 +950,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // (Handler meldet das ehrlich bzw. Logout wirkt trotzdem).
   if (bodyError && !neverBlock) {
     return block(bodyError.status, bodyError.category, bodyError.code,
-      bodyError.error, { mainAdmin });
+      bodyError.error, { mainAdmin: mainAdmin || loginClaim }); // 102/5667
   }
 
   // Request mit gelesenen Body-Bytes neu bauen, damit Handler ihn

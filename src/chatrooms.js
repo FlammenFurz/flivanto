@@ -1,3 +1,8 @@
+// Snapshot 102 / KI8 (5671-5680): %-kodierte Routen-Segmente
+// ehrlich wie Klartext (%74ext voice_only statt 404, %76oice/
+// friend%2dvoice echte Voice-Route, Router-Body-Limit dazu),
+// Redaktion auch w3w-Punktform/Standort:-Punktform und Paar
+// mit Underscore. Voice-only/Admin-AN/Wallet wie 101.
 // Snapshot 101 / KI8 (5571-5580): Text-Routen auch Bindestrich-
 // Varianten (send-text/text-message/nachricht-senden/schreiben)
 // + DELETE ehrlich voice_only statt 404, Ensure-Cooldown meldet
@@ -457,10 +462,10 @@ function redactCoordinatesText(v) {
     .replace(/\b-?\d{1,3}[.,]\d+\s*°\s*[,;]?\s*-?\d{1,3}[.,]\d+\s*°/g, '[Standort entfernt]')
     .replace(/\b-?\d{1,3}[.,]\d+\s*[NS]\b\s*[,;]?\s*-?\d{1,3}[.,]\d+\s*[EW]\b/gi, '[Standort entfernt]')
     .replace(/\b[NS]\s*-?\d{1,3}[.,]\d+\s*[,;]?\s*[EW]\s*-?\d{1,3}[.,]\d+/gi, '[Standort entfernt]')
-    .replace(/-?(?:[0-8]?\d|90)[.,]\d+\s*[:|]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d+/g, '[Standort entfernt]')
+    .replace(/-?(?:[0-8]?\d|90)[.,]\d+\s*[:|_]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d+/g, '[Standort entfernt]') // 102/5675 auch Underscore
     .replace(/-?(?:[0-8]?\d|90)[.,]\d\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d\b/g, '[Standort entfernt]')
-    .replace(/\b(?:geohash|plus[ -]?code|what3words)\s*[:=]?\s*[a-z0-9][a-z0-9+.]{4,}\b/gi, '[Standort entfernt]')
-    .replace(/\b(?:standort|location|ort)\s*[:=]\s*[0-9bcdefghjkmnpqrstuvwxyz]{6,}\b/gi, '[Standort entfernt]') // 101/5574
+    .replace(/\b(?:geohash|plus[ -]?code|what3words|w3w)\s*[:=]?\s*[a-z0-9][a-z0-9+.]{4,}\b/gi, '[Standort entfernt]') // 102/5675 w3w
+    .replace(/\b(?:standort|location|ort)\s*[:=]\s*(?:[0-9bcdefghjkmnpqrstuvwxyz]{6,}|[a-z]+\.[a-z]+\.[a-z]+)\b/gi, '[Standort entfernt]') // 101/5574, 102/5675 Punktform
     .replace(/-?(?:[0-8]?\d|90)[.,]\d{2,}\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}/g, '[Standort entfernt]') // 93/4775: auch 52.52,13.40
     .replace(/\b-?(?:[0-8]?\d|90)[.,]\d{2,}(?:\s+(?:und|and)\s+|\s+)-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}\b/g, '[Standort entfernt]')
     .replace(/(?<![A-Za-z0-9+/=])[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?![A-Za-z0-9+/=])/gi, '[Standort entfernt]') // 100/5473 nur eigenes Token
@@ -3291,8 +3296,13 @@ async function handleChatRoomsInner(request, env, path) {
   // 96/5071 + 97/5171: Routen-Worte case-/Underscore-insensitiv
   // (friend_voice/nachricht war 404 statt ehrlich voice_only;
   // legitime Aliase join_request/user_search laufen gleich).
-  const seg = rest ? rest.split('/')
-    .map(x => x.toLowerCase().replace(/_/g, '-')) : [];
+  // 102/5672: Segmente %-dekodieren (%2f trennt wie /), sonst
+  // war %74ext generisch 404 statt voice_only und %76oice
+  // unerreichbar, obwohl users/<name> kodiert schon ging.
+  const seg = rest ? rest.split('/').flatMap(x => {
+      try { x = decodeURIComponent(x); } catch (e) {}
+      return x.split('/');
+    }).map(x => x.toLowerCase().replace(/_/g, '-')) : [];
   const method = request.method.toUpperCase();
 
   const TEXT_SEGS = ['text', 'message', 'messages', 'comment',

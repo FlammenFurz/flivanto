@@ -1,3 +1,16 @@
+// Snapshot 102 (KI4, Aufgaben 5631-5640): Idempotenz-Marker ist
+// jetzt eine begrenzte Historie (letzte 32 move_ids je Sitz, geheim
+// in last_move_ids, nie in der View) statt nur des letzten Zugs:
+// ein verspaeteter Retry (Netz/Timeout) nach einem Zwischenzug
+// desselben Sitzes fand seinen Marker nicht mehr und wurde als
+// neuer Zug erneut ausgefuehrt (Kniffel-Hold setzte alte Auswahl,
+// Memory-Flip deckte dieselbe Karte im naechsten Zug wieder auf).
+// Jetzt: Retry in der Historie = duplicate ohne Mutation, gleiche
+// ID mit anderem Zug = 409 ohne Mutation; Alt-Marker (Snapshot
+// <=101, nur id/fingerprint) werden als Historie mit einem Eintrag
+// gelesen. Dazu werfen gameRandom/quizPoints bei Symbol nicht mehr.
+// Bericht: work/snapshot102/ki4.md.
+//
 // Snapshot 101 (KI4, Aufgaben 5531-5540): Idempotenz-Fingerabdruck
 // ist jetzt semantisch kanonisch statt rohe Feldnamen/Werte: derselbe
 // Zug per Alias-Form (col statt column, answer_index/Antwort-Text
@@ -764,6 +777,9 @@ export function gameRandom(max) {
   // Snapshot 75 (KI4): max 0/negativ/NaN/Infinity lieferte NaN
   // bzw. eine Riesenzahl (a % Infinity = a) - ein kaputter Aufruf
   // darf nie einen NaN-Index in Mischen/Bot-Zuege tragen.
+  // Snapshot 102 (KI4): Number(Symbol) wirft - kaputter Aufruf
+  // liefert 0 statt zu werfen (wie max 0/NaN/Infinity).
+  if (typeof max === 'symbol' || typeof max === 'bigint') return 0;
   const n = Math.floor(Number(max));
   if (!Number.isFinite(n) || n < 1) return 0;
   const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n;
@@ -2221,7 +2237,10 @@ function memoryNormalize(st) {
 export function quizPoints(elapsedMs, timeLimitMs = QUIZ.time_limit_ms) {
   const limit = Number.isFinite(timeLimitMs) && timeLimitMs > 0
     ? timeLimitMs : QUIZ.time_limit_ms;
-  const elapsed = Math.max(0, Math.min(limit, Number(elapsedMs) || 0));
+  // Snapshot 102 (KI4): Number(Symbol/BigInt) wirft bzw. mischt
+  // Typen - kaputte Zeit zaehlt als 0 (volle Punkte wie sofort).
+  const rawElapsed = typeof elapsedMs === 'number' ? elapsedMs : 0;
+  const elapsed = Math.max(0, Math.min(limit, rawElapsed || 0));
   return QUIZ.base_points
     + Math.round(QUIZ.speed_bonus * (1 - elapsed / limit));
 }
@@ -3066,13 +3085,30 @@ function normalizeStateInner(st) {
     const rawIds = st.last_move_ids && typeof st.last_move_ids === 'object'
       && !Array.isArray(st.last_move_ids) ? st.last_move_ids : {};
     const cleanIds = seatMap();
+    const cleanEntry = (e) => (e && typeof e === 'object'
+      && typeof e.id === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(e.id)
+      && typeof e.fingerprint === 'string' && e.fingerprint.length <= 1024
+      ? { id: e.id, fingerprint: e.fingerprint } : null);
     for (const p of st.players) {
       const e = rawIds[p.seat];
-      if (e && typeof e === 'object'
-        && typeof e.id === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(e.id)
-        && typeof e.fingerprint === 'string' && e.fingerprint.length <= 1024) {
-        cleanIds[p.seat] = { id: e.id, fingerprint: e.fingerprint };
+      const head = cleanEntry(e);
+      if (!head) continue;
+      // Snapshot 102 (KI4): Historie der letzten 32 move_ids je
+      // Sitz (aelteste zuerst, Kopf = neuester Eintrag). Alt-
+      // Marker ohne Historie (Snapshot <=101) bleiben gueltig und
+      // werden als Ein-Eintrag-Historie gelesen; Muell/Duplikate
+      // in der Historie fallen raus, Kappe hart 32.
+      const seen = new Set(); const history = [];
+      const rawHistory = Array.isArray(e.history) ? e.history.slice(-64) : [];
+      for (const item of [...rawHistory, head]) {
+        const entry = cleanEntry(item);
+        if (!entry || seen.has(entry.id)) continue;
+        seen.add(entry.id); history.push(entry);
       }
+      const capped = history.slice(-32);
+      const last = capped[capped.length - 1];
+      cleanIds[p.seat] = { id: last.id, fingerprint: last.fingerprint,
+        history: capped };
     }
     if (Object.keys(cleanIds).length) st.last_move_ids = cleanIds;
     else delete st.last_move_ids;
@@ -4067,8 +4103,8 @@ function validateMoveBody(st, action, body, fail) {
 // nach dem Siegeszug (game_over). Gleiche ID mit anderem Zug ist
 // ein ehrlicher 409 move_id_conflict ohne Mutation. Ohne move_id
 // bleibt alles wie bisher (expected_version des Raums ist die
-// andere Sicherung). Gespeichert wird nur der letzte Zug je Sitz
-// geheim im Zustand (last_move_ids, SECRET_KEYS, nie in der View,
+// andere Sicherung). Gespeichert werden die letzten 32 Zuege je
+// Sitz geheim im Zustand (last_move_ids, SECRET_KEYS, nie in der View,
 // gameInit loescht ihn); fehlgeschlagene Zuege speichern nichts,
 // ein korrigierter Retry mit gleicher ID geht also durch.
 const MOVE_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -4309,12 +4345,20 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     return gamePlayInner(st, seat, isHost, action, body, awards);
   }
   const fingerprint = `v2|${canonical}|${JSON.stringify(semantic)}`;
+  // Snapshot 102 (KI4): In der ganzen Marker-Historie des Sitzes
+  // suchen (letzte 32 move_ids), nicht nur im letzten Zug - ein
+  // verspaeteter Retry nach Zwischenzuegen wurde sonst erneut
+  // ausgefuehrt. Alt-Marker ohne history = ein Eintrag.
   const prev = st.last_move_ids?.[seatId];
-  if (prev && prev.id === moveId) {
+  const prevEntries = prev
+    ? (Array.isArray(prev.history) && prev.history.length
+      ? prev.history : [prev]) : [];
+  const prevEntry = prevEntries.find((e) => e && e.id === moveId);
+  if (prevEntry) {
     const prevSemantic = storedMoveSemantic(st, canonical,
-      prev.fingerprint);
-    if (prev.fingerprint === fingerprint
-      || prev.fingerprint === legacyRaw
+      prevEntry.fingerprint);
+    if (prevEntry.fingerprint === fingerprint
+      || prevEntry.fingerprint === legacyRaw
       || moveSemanticEqual(st, canonical, prevSemantic, semantic)) {
       return { ok: true, duplicate: true, action: canonical, seat: seatId,
         ...(st.game_over ? { status: 'ended',
@@ -4328,7 +4372,11 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   const result = gamePlayInner(st, seat, isHost, action, body, awards);
   if (result && !result.error) {
     st.last_move_ids = seatMap(st.last_move_ids);
-    st.last_move_ids[seatId] = { id: moveId, fingerprint };
+    // Snapshot 102 (KI4): Marker an die Historie anhaengen
+    // (Kappe 32 je Sitz, aelteste fallen raus), Kopf = neuester.
+    const history = [...prevEntries.filter((e) => e && e.id !== moveId),
+      { id: moveId, fingerprint }].slice(-32);
+    st.last_move_ids[seatId] = { id: moveId, fingerprint, history };
   }
   return result;
 }

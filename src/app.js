@@ -140,7 +140,7 @@ function isMainAdmin(u) {
   if (!u || typeof u.username !== 'string') return false;
   // 95/4964: jede Schreibweise (Vollbreite/Zero-Width/Leerzeichen),
   // aber keine Lookalikes - NFKC faltet nur echte Zeichenformen.
-  return u.username.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+  return u.username.normalize('NFKC').replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '') // 102/5661
       .trim().toLowerCase().replace(/[._\-\s]/g, '') === MAIN_ADMIN_USERNAME // 97/5161 Trenner-Variante
     && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
       || ROLES[roleNorm(u)] >= ROLES.admin);
@@ -268,7 +268,7 @@ const addMs = (ms) => new Date(Date.now() + ms).toISOString();
 // Keine Lookalikes (Kyrillisch bleibt fremd, NFKC faltet es nicht).
 const norm = (s) => {
   let v = String(s ?? '').normalize('NFKC')
-    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim().toLowerCase();
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '').trim().toLowerCase(); // 102/5661 Soft-Hyphen/Bidi
   // 100/5461: Leerzeichen (auch NBSP) in E-Mail ueberall raus -
   // 'chef @ example . de' und 'ch ef@example.de' sind dieselbe
   // Schreibweise, E-Mails enthalten nie echte Leerzeichen.
@@ -1167,8 +1167,9 @@ const NORM_SQL = (col) => {
   // 100/5461: auch NBSP/Unicode-Leerzeichen in Alt-DB (JS-\s
   // kennt sie, SQL-trim/replace(' ') nicht) - Login fand sonst
   // 'mr\u00a0flammenfurz' nie.
-  for (const cp of [8203, 8204, 8205, 8206, 8207, 8288, 65279,
-    160, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8239, 8287, 12288])
+  for (const cp of [173, 1564, 6158, 8203, 8204, 8205, 8206, 8207, 8288, 65279,
+    160, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8239, 8287, 12288,
+    8234, 8235, 8236, 8237, 8238, 8294, 8295, 8296, 8297]) // 102/5661
     e = `replace(${e},char(${cp}),'')`;
   const fw = (from, to) => { e = `replace(${e},'${from}','${to}')`; };
   for (let i = 0; i < 26; i++) {
@@ -1177,7 +1178,7 @@ const NORM_SQL = (col) => {
   }
   for (let i = 0; i < 10; i++) fw(String.fromCharCode(0xff10 + i), String(i));
   fw('＠', '@'); fw('．', '.'); fw('＿', '_'); fw('－', '-');
-  return `lower(trim(replace(replace(${e},' ',''),char(9),'')))`;
+  return `rtrim(lower(trim(replace(replace(${e},' ',''),char(9),''))),'.')`; // 102/5661 DB-E-Mail 'chef@example.de.' = Eingabe ohne Punkt
 };
 // Trenner-frei fuer Username-Vergleiche (mr_flammenfurz = mrflammenfurz).
 const USERNAME_KEY_SQL = (col) =>
@@ -1376,12 +1377,16 @@ async function verifyEmail(env, req, body) {
   // Session-Erzeugung per Direkt-API). Grosszuegig pro IP, echte
   // Mail-Klicks treffen das nie.
   try { await ensureAuthTables(env); } catch { /* ehrlicher Fehler unten */ }
-  if (!(await limitBy(env, req, 'verify-email', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  // 102/5662: Versuche zaehlen (Token-Raten), aber ein gueltiger
+  // Haupt-Admin-Link wird nie per IP-Quote ausgesperrt.
+  const verifyLimited = !(await limitBy(env, req, 'verify-email', '', 30, 3600));
   const row = await peekEmailToken(env, body.token, 'verify');
   if (!row) {
     const legacyRow = await peekLegacyVerifyToken(env, body.token);
     if (legacyRow) {
-      if ((strictFlag(legacyRow.is_banned) && !isMainAdmin(legacyRow)) || presentTs(legacyRow.deactivated_at) || !adultOk(legacyRow.birthdate))
+      if (verifyLimited && !isMainAdmin(legacyRow)) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+      // 102/5662: Haupt-Admin nie ausgesperrt (Bann/Deaktivierung/Alter in Alt-DB egal).
+      if (!isMainAdmin(legacyRow) && (strictFlag(legacyRow.is_banned) || presentTs(legacyRow.deactivated_at) || !adultOk(legacyRow.birthdate)))
         return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt, Token bleibt
       const usedAt = nowIso().replace('T', ' ').slice(0, 19);
       const claim = await run(env,
@@ -1422,9 +1427,11 @@ async function verifyEmail(env, req, body) {
         return json(200, { ok: true, duplicate: true, user: publicUser(me, { self: true }) });
       }
     }
+    if (verifyLimited) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
     return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   }
-  if ((strictFlag(row.is_banned) && !isMainAdmin(row)) || presentTs(row.deactivated_at) || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt
+  if (verifyLimited && !isMainAdmin(row)) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  if (!isMainAdmin(row) && (strictFlag(row.is_banned) || presentTs(row.deactivated_at) || !adultOk(row.birthdate))) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // 102/5662 Haupt-Admin nie ausgesperrt
   const usedAt = await consumeEmailToken(env, row);
   if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   try {
@@ -1439,6 +1446,18 @@ async function verifyEmail(env, req, body) {
   } catch (e) { await unconsumeEmailToken(env, row, usedAt); throw e; }
 }
 
+// 102/5662: Haupt-Admin-Mail ohne Quota-Aussperrung, aber kein
+// Spam: liegt ein frischer (<10 Min.) unbenutzter Link schon in
+// seinem Postfach, wird kein zweiter gesendet (der gilt weiter).
+async function recentMailToken(env, userId, purpose) {
+  try {
+    const rows = await all(env,
+      'SELECT expires_at FROM email_tokens WHERE user_id=?1 AND purpose=?2 AND used_at IS NULL',
+      userId, purpose);
+    return rows.some((r) => parseTsMs(r.expires_at)
+      > Date.now() + (TOKEN_HOURS * 3600 - 600) * 1000);
+  } catch { return false; }
+}
 async function resendVerification(env, req, body) {
   // Snapshot 57 (KI8): Checkbox ist auch hier echt (Frontend sendet
   // human:true), kein Captcha/Turnstile - nur "Ich bin kein Roboter".
@@ -1456,13 +1475,18 @@ async function resendVerification(env, req, body) {
   // Snapshot 50: auch pro IP, sonst Mail-Bombing vieler Adressen /
   // Brevo-Kontingent per Direkt-API (Antwort bleibt generisch).
   try { await ensureAuthTables(env); } catch { return generic; }
-  if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
-  if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
   // 95/4962: Alt-Dublette gleicher E-Mail (exakt klein, aber schon
   // bestaetigt/gesperrt) blockierte den Link fuer das echte Konto.
   const cands = await all(env, `SELECT * FROM users WHERE ${NORM_SQL('email')}=?1 ORDER BY id ASC`, email); // 97/5161
   const user = cands.find((u) => !verifiedAt(u) && (!strictFlag(u.is_banned) || isMainAdmin(u))) || null;
-  if (user && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
+  // 102/5662: Haupt-Admin nie per Mail-Quota ausgesperrt (Recent-
+  // Token-Schutz gegen Spam s. recentMailToken), alle anderen wie bisher.
+  if (!(user && isMainAdmin(user))) {
+    if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
+    if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
+  }
+  if (user && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)
+      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'verify'))) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
   return generic;
 }
 
@@ -1692,11 +1716,18 @@ async function passwordResetRequest(env, req, body) {
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein Link gesendet.' });
   if (!isEmail(email)) return generic;
   try { await ensureAuthTables(env); } catch { return generic; }
-  if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
-  if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
   const cands = await all(env, `SELECT * FROM users WHERE ${NORM_SQL('email')}=?1 ORDER BY id ASC`, email); // 97/5161 // 95/4962
-  const user = cands.find((u) => verifiedAt(u)) || null;
-  if (user && verifiedAt(user) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
+  // 102/5662: Haupt-Admin bekommt den Reset-Link auch bei verlorener
+  // Verifizierung (Mail an seine eigene Adresse beweist den Besitz)
+  // und nie per Quota ausgesperrt; alle anderen nur bestaetigt+Quota.
+  const mainCand = cands.find((u) => isMainAdmin(u)) || null;
+  const user = mainCand || cands.find((u) => verifiedAt(u)) || null;
+  if (!mainCand) {
+    if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
+    if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
+  }
+  if (user && (verifiedAt(user) || isMainAdmin(user)) && emailConfigured(env)
+      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'password_reset'))) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
   return generic;
 }
 async function passwordResetConfirm(env, req, body) {
@@ -1711,15 +1742,19 @@ async function passwordResetConfirm(env, req, body) {
   if (hasForeignField(body, ['token', 'password', 'human', 'website',
     'keep_sessions', 'keep_other_sessions', 'logout_all']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Das Passwort wurde nicht geändert, der Link bleibt gültig.');
-  if (!(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const password = isStr(body.password) ? body.password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
   const row = await peekEmailToken(env, body.token, 'password_reset');
-  if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  // 102/5662: Token-Raten zaehlt weiter, gueltiger Haupt-Admin-Link nie 429.
+  const resetLimited = !(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600));
+  if (!row) return resetLimited
+    ? fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.')
+    : fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  if (resetLimited && !isMainAdmin(row)) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   // Snapshot 48: Reset nur fuer verifizierte, erwachsene, aktive Konten
   // (vorher wechselte auch ein gesperrtes/deaktiviertes Konto sein
   // Passwort) - und der Link bleibt bei Ablehnung gueltig.
-  if (!verifiedAt(row) || !adultOk(row.birthdate)) { // Snapshot 59: Sperre/Deaktivierung blockiert Reset nicht (Login danach nur Einspruch)
+  if (!isMainAdmin(row) && (!verifiedAt(row) || !adultOk(row.birthdate))) { // 102/5662 Haupt-Admin nie ausgesperrt; Snapshot 59: Sperre/Deaktivierung blockiert Reset nicht
     return fail(403, 'not_eligible', 'Konto kann so nicht wiederhergestellt werden.');
   }
   const usedAt = await consumeEmailToken(env, row);
@@ -1735,7 +1770,8 @@ async function passwordResetConfirm(env, req, body) {
 async function patchProfile(env, req, user, body) {
   // Snapshot 54 (KI8): Profil-PATCH war ungedrosselt (Moderation +
   // DB-Schreibzugriff pro Aufruf) - grosszuegig 60/Minute je Konto.
-  if (!(await rateLimit(env, `profile-patch:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.');
+  // 102/5662: Haupt-Admin nie per Rate-Limit ausgesperrt (rateOk).
+  if (!(await rateOk(env, user, `profile-patch:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.');
   const allowed = ['display_name', 'bio', 'show_city', 'show_distance', 'visibility'];
   const keys = Object.keys(body);
   const foreign = keys.filter((k) => !allowed.includes(k));
@@ -2206,8 +2242,8 @@ function validateProfileImage(kind, dataUrl) {
 }
 async function setProfileImage(env, user, kind, body) {
   await ensureProfileTables(env);
-  if (!(await rateLimit(env, `profile-${kind}:${user.id}`, 15, 3600))
-      || !(await rateLimit(env, `profile-${kind}-day:${user.id}`, 60, 86400))) {
+  if (!(await rateOk(env, user, `profile-${kind}:${user.id}`, 15, 3600))
+      || !(await rateOk(env, user, `profile-${kind}-day:${user.id}`, 60, 86400))) {
     return fail(429, 'rate_limited', 'Zu viele Uploads. Bitte später erneut.');
   }
   const foreign = Object.keys(body).filter((k) => k !== 'data_url');
@@ -2236,7 +2272,7 @@ async function setProfileImage(env, user, kind, body) {
 }
 async function deleteProfileImage(env, user, kind) {
   await ensureProfileTables(env);
-  if (!(await rateLimit(env, `profile-${kind}-delete:${user.id}`, 30, 3600))) {
+  if (!(await rateOk(env, user, `profile-${kind}-delete:${user.id}`, 30, 3600))) {
     return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   }
   const del = await run(env, 'DELETE FROM profile_media WHERE user_id=?1 AND kind=?2', user.id, kind);
@@ -2260,7 +2296,7 @@ async function deleteProfileImage(env, user, kind) {
 }
 async function putProfileLinks(env, user, body) {
   await ensureProfileTables(env);
-  if (!(await rateLimit(env, `profile-links:${user.id}`, 30, 3600))) {
+  if (!(await rateOk(env, user, `profile-links:${user.id}`, 30, 3600))) {
     return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   }
   const foreign = Object.keys(body).filter((k) => k !== 'links');
@@ -2404,7 +2440,7 @@ async function changePassword(env, req, user, body) {
     'notify_email', 'email_notification', 'logout_current', 'keep_current',
     'keep_other_sessions', 'logout_all', 'scheduled_at']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Das Passwort wurde nicht geändert.');
-  if (!(await rateLimit(env, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  if (!(await rateOk(env, user, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(isStr(body.current_password) ? body.current_password : '', user.password_hash))) {
     return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
   }
@@ -2437,7 +2473,7 @@ async function exportData(env, user, url) {
   if ((fmt && fmt !== 'json') || url?.searchParams.has('since') || url?.searchParams.has('until'))
     return fail(400, 'export_unsupported', 'Der Export ist immer vollständig als JSON; ein anderes Format oder ein Zeitraum gibt es hier nicht.');
   // Snapshot 54 (KI8): Export liest viele Tabellen - 30/Stunde reichen.
-  if (!(await rateLimit(env, `export:${user.id}`, 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Exporte. Bitte später erneut.');
+  if (!(await rateOk(env, user, `export:${user.id}`, 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Exporte. Bitte später erneut.');
   await attachProfileMedia(env, user);
   const w = await getWallet(env, user); const wallet = { coins: w.coins, diamonds: w.diamonds };
   const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1001', user.id);
@@ -4049,17 +4085,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Status-GET statt 401/404/405. /api/profiles bleibt frei
     // (Segmentgrenze hinter pro).
     // 100/5466: auch buy/coins, kaufen/*, wallet/premium u. ae.
-    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|pay|purchase|kaufen|bezahlen|zahlung|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/(premium|coins|diamonds|diamanten)|kaufen\/(premium|coins|diamonds|diamanten)|premium\/kaufen|shop\/(premium|coins|diamonds|diamanten|topup|top-up|aufladen|kaufen|buy))s?(\/|$|[-_.])/.test(path)
+    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|pay|purchase|kaufen|bezahlen|zahlung|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/(premium|coins|diamonds|diamanten)|kaufen\/(premium|coins|diamonds|diamanten)|premium\/kaufen|shop\/(premium|coins|diamonds|diamanten|topup|top-up|aufladen|kaufen|buy|upgrade|stripe|paypal)|upgrade|stripe|paypal|klarna|sepa|kreditkarte|credit-?card|credits?|guthaben|coinshop|diamondshop|premiumshop|me\/(premium|upgrade|subscription|abo|vip))s?(\/|$|[-_.])/.test(path) // 102/5666 Upgrade/Stripe/PayPal/me-Premium ehrlich 503
         || /^\/api\/(premium|abo|vip)(kaufen|buy)(\/|$|[-_.])/.test(path)
-        || /^\/api\/wallet\/(topup|top-up|aufladen|buy|kaufen|payment|bezahlen|purchase|premium|subscription|abo|vip|pro|plus|membership|mitgliedschaft|paywall)(\/|$|[-_.])/.test(path)) {
-      if (method === 'GET' && /^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|kaufen|topup|top-up|aufladen|buy-coins|buy-diamonds)s?([-/_](status|info))?$/.test(path))
+        || /^\/api\/wallet\/(topup|top-up|aufladen|buy|kaufen|payment|bezahlen|purchase|premium|subscription|abo|vip|pro|plus|membership|mitgliedschaft|paywall|upgrade|stripe|paypal|klarna)(\/|$|[-_.])/.test(path)) {
+      if (method === 'GET' && (/^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|kaufen|topup|top-up|aufladen|buy-coins|buy-diamonds|upgrade|stripe|paypal|klarna|credits?|guthaben)s?([-/_](status|info))?$/.test(path) || /^\/api\/me\/(premium|upgrade|abo|vip)([-/_](status|info))?$/.test(path))) // 102/5666
         return json(200, { ok: true, premium_extras_only: true,
           premium_required_for_basic: false, premium_purchase_enabled: false,
           real_money_topup_enabled: false,
           message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
-      return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen|payment|bezahlen|purchase|zahlung/.test(path)
+      return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen|payment|bezahlen|purchase|zahlung|stripe|paypal|klarna|sepa|kreditkarte|credit|guthaben/.test(path) // 102/5666
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
         : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
@@ -4071,15 +4107,16 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Route, statt 401/403-CSRF/405 als Existenz-Oracle. Anonyme
     // ohne Cookie loesen nicht einmal eine DB-Abfrage aus. Die
     // eigentlichen Handler pruefen unten erneut (Defense in Depth).
-    if (path.startsWith('/api/admin/') || path.startsWith('/api/moderation/')
-        || path === '/api/me/admin-mode') {
+    if (path === '/api/admin' || path.startsWith('/api/admin/')
+        || path === '/api/moderation' || path.startsWith('/api/moderation/')
+        || path === '/api/me/admin-mode') { // 102/5663 exakt-Pfade kein 401-Oracle
       const probe = await currentUser(env, req);
       const rank = probe ? ROLES[roleOf(probe)] : -1;
       const blocked = probe && !isMainAdmin(probe)
         && (strictFlag(probe.is_banned) || !!activeSuspensionUntil(probe));
       const allowed = !!probe && !blocked && (path === '/api/me/admin-mode'
         ? isMainAdmin(probe)
-        : path.startsWith('/api/admin/')
+        : (path === '/api/admin' || path.startsWith('/api/admin/'))
           ? rank >= ROLES.admin && adminModeOn(probe)
           : rank >= ROLES.moderator && (rank < ROLES.admin || adminModeOn(probe)));
       if (!allowed) return fail(404, 'not_found', 'Nicht gefunden.');
@@ -4245,7 +4282,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         sessions: rows.slice(0, 100).map((s) => ({ ...s, user_agent: safeAltText(s.user_agent, 300, '', 'profile'), last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
-      if (!(await rateLimit(env, `session-revoke:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
+      if (!(await rateOk(env, user, `session-revoke:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
       // Snapshot 84 (KI8, 3874/3877): all:true wurde still
       // ignoriert - nur die eine Sitzung wurde abgemeldet.
       if (body.all === true || body.all_sessions === true || body.revoke_all === true)

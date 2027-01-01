@@ -1,3 +1,9 @@
+// Snapshot 102 / KI9 (5681-5690): Wallet weiter OHNE Floor/
+// Schutz/Auto-Auffuellen (alles benutzbar bis 0, nie negativ,
+// Spread ehrlich 10 fuer alle inkl. Haupt-Admin). Toter
+// walletView-user-Parameter entfernt (Spread haengt an keinem
+// Nutzer mehr), spendable/exchangeable = voller Stand.
+// Haupt-Admin nie gesperrt, kein Suchtext.
 // Snapshot 101 / KI9 (5581-5590): Wallet weiter OHNE Floor/
 // Schutz/Auto-Auffuellen (alle Coins/Diamanten benutzbar bis 0,
 // nie negativ). Ehrlich: exchange_spread_percent ist fuer alle
@@ -2564,7 +2570,7 @@ async function ensureShopTables(env){return legacyEnsureOnce(env,'shop',async()=
  st=await legacyProbe(env,tables,wantCols,idxNames);
  await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
 })}
-function walletView(w,user){
+function walletView(w){ // Snapshot 102: toter user-Parameter weg (kein Nutzer-Sonderfall mehr)
  const coins=Math.max(0,Number(w?.coins)||0),diamonds=Math.max(0,Number(w?.diamonds)||0); // 100: nie negativ anzeigen
  const coinsEur=Math.round(coins*COIN_EUR*100)/100,diamondsEur=Math.round(diamonds*DIAMOND_EUR*100)/100;
  // 99: alles ausgebbar/tauschen bis 0, nichts geschuetzt.
@@ -2590,7 +2596,7 @@ async function loadWallet(env,userId,user){
  // melden (Fake-Senkung) - ehrlich Fehler wie app.js wallet_unavailable.
  if(!w||w.coins==null||w.diamonds==null||w.coins===''||w.diamonds===''||!Number.isFinite(Number(w.coins))||!Number.isFinite(Number(w.diamonds)))
    throw new Error('wallet_unavailable');
- return walletView(w,user);
+ return walletView(w);
 }
 // Wallet-Transaktionen/Belohnungen: nur echte, angewandte Buchungen
 // des eigenen Kontos (Session). Keine erfundenen Belohnungen; normale

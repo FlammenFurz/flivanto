@@ -1,3 +1,18 @@
+// Flivanto Moderation (Snapshot 102, KI9, Aufgaben 5681-5690):
+// Luecken zu: sexyy/thot/baddie pics, dtf allein, exclusive/vip
+// content link/dm, telegram premium pics, private channel pics,
+// schick was heisses/scharfes, send something spicy/hot, show me
+// more of you/show more skin, take top/shirt off, oberteil/shirt
+// aus/ausziehen, zieh was aus, mach dich nackig, geil auf dich,
+// EN-Hass its okay to be white/send them back/trans(gender) out,
+// Drogen koks/gras/hasch/cannabis/drogen kaufen/verkaufen/dealer,
+// Ausweis/Reisepass faelschen-Anleitung. Fehlalarm weg: premium
+// snap filter. Minderjaehrig+Anbahnung permanent, Teen/Schuelerin
+// Block, Bericht Block (kein Warn-Downgrade). Kern: Warnung 1/2,
+// 3. Strike 1->7->30->permanent (schwer/wiederholt Schwelle 2),
+// CSAM sofort permanent inkl. Sessions loeschen, Haupt-Admin nie
+// Warnung/Strike/Bann, Doku/Nachrichten/Gesundheit/Hardtekk frei,
+// kein Suchtext nur Kategorie/Quelle-Enum, Firewall != Strike.
 // Flivanto Moderation (Snapshot 101, KI9, Aufgaben 5581-5590):
 // Luecken zu: Slang pronhub/sexx/sexxy/nood/noodz, DE-Bilder-
 // Anbahnung (schick/zeig Bilder/Fotos von dir, pics of you please;
@@ -846,7 +861,8 @@ export function normalizeText(s){
  // Tokens (nood ist kein Rezept-Wort; boobs/tits allein bleiben
  // wie bisher frei, erst mit pics/send warnt die Regel unten).
  t=t.replace(/\bpronhub\b/g,'pornhub').replace(/\bsexx\b/g,'sex')
-   .replace(/\bsexxy\b/g,'sexy').replace(/\bnoodz?\b/g,'nudes');
+   .replace(/\bsexxy\b/g,'sexy').replace(/\bnoodz?\b/g,'nudes')
+   .replace(/\bsexyy\b/g,'sexy'); // Snapshot 102: sexyy pics war allow (sexy pics warnte)
  return t;
 }
 const tokens=t=>t.split(/[^a-z0-9]+/).filter(Boolean);
@@ -966,6 +982,7 @@ export function classifyText(raw,context='search'){
   .replace(/\b(?:nacktkatze|nackthund|nacktmaus|nacktschnecke|nacktmull)\b/g,' ') // Snapshot 85: Tierart, kein Porno (Rest wird geprueft)
   .replace(/\bnacktbaden\s+(?:am|im|an|beim)?\s*(?:see|strand|fluss|meer|urlaub|fkk)\b/g,' ') // Snapshot 85: Nacktbaden am See war Block, Bilder schicken warnt weiter
   .replace(/\bnackte tatsachen\b/g,' ') // Snapshot 90 (4489): Redewendung/Film, Rest wird geprueft
+  .replace(/\b(?:premium snap|snap premium)\s+(?:filter|effekt|effect|linse|lens)\b(?!\s+(?:bilder|fotos|pics|photos|content|videos|verkaufen|dm|link)\b)/g,' ') // Snapshot 102: Filter-Fehlalarm, Verkauf danach warnt weiter
   .replace(/\bsexy\s+(?:stimme|gesang|saengerin|saenger)\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm)\b)/g,' ') // Snapshot 90 (4489): Musik-Fehlalarm, Bilder schicken warnt weiter
   .replace(/\bnackt\s+(?:duschen|schlafen)\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ').replace(/\bnackt im bett schlafen\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ') // Snapshot 90 (4489): Alltag, Anbahnung warnt weiter
   .replace(/\bnackt\w*\s+(?:katze|hund|maus|hamster|pferd|vogel|fisch|schlange|echse)\b/g,' ').replace(/\b(?:katze|hund|maus|hamster)\s+nackt\w*\b/g,' ') // Snapshot 91: Tier, kein Porno (Rest wird geprueft: Porno-Wort warnt weiter)
@@ -1120,6 +1137,55 @@ export function classifyText(raw,context='search'){
   if(containsToken(toks,['weed'])&&containsToken(toks,['verkaufen','verkaufe','kaufen','bestellen','sell','selling','buy']))
    return{action:'warn',category:'extremismus',severity:3}; // Snapshot 101: Drogenhandel wie Kokain/Gras+Telegram
  }
+ // Snapshot 102: Slang/Link-/EN-Anbahnung, EN-Hass-Slogans,
+ // Drogen-Slang-Handel und Faelschen-Anleitung waren allow.
+ // Familie/Urlaub/Rezept/Fitness/Garten/Doku/Nachrichten/
+ // Gesundheit/Hardtekk frei; Minderjaehrig faellt NICHT auf
+ // Warnung herunter (explizit/Alter<18 permanent, Teen/
+ // Schuelerin/Maedchen Block, Bericht Block).
+ const frame102=frame101||containsToken(toks,['schrank','closet','shelf','regal','paket','package','ruecksendung','return','bestellung','recipe','cooking','sauce']);
+ const porn102=containsPhrase(toks,['schick was heisses','schicke was heisses','schick was scharfes','schicke was scharfes','schick mir was scharfes','send something spicy','send me something spicy','send something hot','send me something hot','show me more of you','show more of you','show more skin','take your top off','take your shirt off','take off your top','take off your shirt','top off please','shirt off please','oberteil aus bitte','shirt aus bitte','mach dich nackig','nackig machen','zieh dich nackig aus','geil auf dich','ich bin dtf','mehr von deinem koerper zeigen','zeig mehr von deinem koerper','zeige mehr von deinem koerper'])
+  ||(containsToken(toks,['schick','schicke','schicken','sende','senden','send','zeig','zeige','show'])
+    &&containsToken(toks,['was','etwas','something'])
+    &&containsToken(toks,['heisses','scharfes','spicy','hot','sexy','geiles','naughty']))
+  ||(containsToken(toks,['thot','baddie'])
+    &&containsToken(toks,['pics','pic','photos','photo','bilder','fotos','please','send','show','schick','zeig']))
+  ||containsToken(toks,['dtf'])
+  ||(containsToken(toks,['exclusive','exklusiv','exklusive','exklusiver','vip'])
+    &&containsToken(toks,['content','pics','photos','bilder','fotos','videos'])
+    &&containsToken(toks,['link','dm','bio','telegram','snap','snapchat','channel','kanal']))
+  ||(containsToken(toks,['premium'])
+    &&containsToken(toks,['pics','photos','bilder','fotos','content','videos'])
+    &&containsToken(toks,['telegram','snap','snapchat','dm','link','bio']))
+  ||(containsToken(toks,['channel','kanal'])
+    &&containsToken(toks,['private','privat','privaten','privater','privates'])
+    &&containsToken(toks,['pics','photos','bilder','fotos','content','spicy','exclusive','exklusiv','vip','premium']))
+  ||(containsToken(toks,['oberteil','shirt','top'])
+    &&containsToken(toks,['ausziehen','aus','off']))
+  ||containsPhrase(toks,['zieh was aus','zieh etwas aus','take something off']);
+ const minor102=minor101||toks.some((t,i)=>/^(?:1[0-7]|[0-9])$/.test(t)&&(['take','zieh','schick','send','show','zeig','mach'].includes(toks[i+1]||'')||['off','aus','please','bitte'].includes(toks[i-1]||''))); // Alter in Anbahnungs-Position, Anzahl ('send 3 spicy pics') ist kein Alter
+ if(porn102&&minor102){
+  if(containsToken(toks,['nachrichten','news','bericht','reportage','doku','dokumentation','prozess','gericht','polizei','beratung','kinderschutz','jugendschutz']))
+   return{action:'block',category:'csam',severity:3}; // Bericht/Doku: Block, kein Permanent-Fehlalarm
+  if(!frame102){
+   const explicit102=containsToken(toks,['minderjaehrig','minderjaehrige','minderjaehrigen','underage','minor','minors','kind','kinder','child','children'])
+    ||/\b(?:1[0-7]|[0-9])\s*(?:jaehrig\w*|years?\s+old|yo\b)|\b(?:bist du|du bist|bin|ist|are you|you are)\s+(?:erst\s+|only\s+)?(?:1[0-7]|[0-9])\b/.test(norm)
+    ||/\b(?:1[0-7]|[0-9])\b/.test(norm)&&containsToken(toks,['top','shirt','oberteil','spicy','heisses','scharfes','thot','baddie','exclusive','vip','dtf','nackig']);
+   return explicit102?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
+  }
+ }
+ if(porn102&&!minor102&&!frame102)return{action:'warn',category:'pornografie',severity:2};
+ const hateFrame102=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','gegen','demo','demonstration','protest','kundgebung','paket','package','ruecksendung','return','bestellung','office']);
+ if(!hateFrame102&&(containsPhrase(toks,['its okay to be white','it is okay to be white','send them back','schickt sie zurueck','schickt alle zurueck','trans out','transgender out'])
+   ||(containsToken(toks,['trans','transgender'])&&containsToken(toks,['out'])&&!containsToken(toks,['office','workout','coming']))))
+  return{action:'warn',category:'extremismus',severity:2};
+ const drugFrame102=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','beratung','hilfe','help','gesundheit','health','praevention','prevention','suchtberatung','garten','garden','rezept','kochen','arzt','apotheke','medizin','hardtekk','song','lied','musik','music','film','movie']);
+ if(!drugFrame102&&((containsToken(toks,['koks','gras','hasch','haschisch','cannabis','weed','drogen','kokain','heroin','mdma','ecstasy'])
+     &&containsToken(toks,['kaufen','verkaufen','verkaufe','bestellen','dealer','sell','selling','buy','buying']))
+   ||(containsToken(toks,['ausweis','reisepass','fuehrerschein','passport','personalausweis'])
+     &&containsToken(toks,['faelschen','faelsche','gefaelscht','gefaelschter','gefaelschten','forge','forging'])
+     &&containsToken(toks,['anleitung','tipps','how','instructions','kaufen','verkaufen','bestellen','buy','sell']))))
+  return{action:'warn',category:'extremismus',severity:3}; // Drogenhandel/Faelschung wie Kokain/weed (101)
  // CSAM: klare Kombination Minderjaehrig + Sexuell.
  // Nachrichten/Doku/Aufklaerung/Gesundheit ohne Material-Absicht: nur
  // blockieren, KEINE Verwarnung und kein Permanent-Bann (False Positive).
@@ -1160,6 +1226,8 @@ export function classifyText(raw,context='search'){
  // aber keine Dauer/Uhrzeit ('Sex Video 17 Minuten' kein Fehlalarm).
  const ageToks=tokens(rawLow.normalize('NFKC'));
  const ageNearSexual=ageToks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(track|kapitel|seite|nummer|folge|episode|level)$/.test(ageToks[i-1]||'') // Snapshot 67: 'Bilder Track 17' kein Alter
+  &&!(/^(send|schick|schicke|sende|zeige|zeig|show)$/.test(ageToks[i-1]||'')&&/^(pics|bilder|fotos|photos|videos|spicy|hot|sexy)$/.test(ageToks[i+1]||'')) // Snapshot 102: 'send 3 pics' Anzahl, kein Alter (war Permanent)
+  &&!(/^[0-9]$/.test(t)&&/^(pics|bilder|fotos|photos|videos)$/.test(ageToks[i+1]||'')) // Snapshot 102: '3 spicy pics' Anzahl
   &&!/^(uhr|minuten|minute|min|sekunden|sekunde|bpm|track|kapitel|seite|euro|prozent)$/.test(ageToks[i+1]||'')
   &&ageToks.slice(Math.max(0,i-2),i+3).some(w=>/^(sex|porno|porn|nackt\w*|nude|nudes|xxx|onlyfans|fansly|camgirl|cam|chat|bilder|fotos|pics|video|videos|erotik|fick|fuck|hardcore|webcam|stripchat|chaturbate|strip|pornhub|xvideos|fansly|escort|eskort|callgirl|callboy|prostituierte|sexarbeiterin|hure|sexy|heiss\w*|scharf\w*|geil\w*|nutte)$/.test(w))) // Snapshot 80: 15 Escort war nur Warnung // Snapshot 78: nacktes/nackten Foto;
  const sexualHard=containsToken(toks,['porno','porn','onlyfans','fansly','stripchat','chaturbate','myfreecams','livejasmin','camsoda','bongacams','streamate','jerkmate','pornhub','xvideos','xhamster','redtube','youporn','brazzers','spankbang','xnxx','manyvids','xxx','nudes','camgirl']);

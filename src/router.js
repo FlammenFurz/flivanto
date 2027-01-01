@@ -1,3 +1,13 @@
+// Snapshot 102 / KI8 (5671-5680): Scrubber-Luecken zu - x/y-
+// Objekt, street/anschrift/wohnadresse/position-Text/home-
+// Adresse, w3w-Punktform, Paar mit |/:/_, Unicode-Koordinaten
+// (Fullwidth/Arabisch/Unicode-Minus, wie chatrooms) inkl.
+// Fast-Path-Hints; Standort-DE-Varianten (loc/ortung/wohnort/
+// aufenthalt/lokation/my-position/where-am-i) + %-kodierte
+// Segmente ehrlich 410; Firewall-Exempt (Health/Logout/
+// Einspruch) und Voice-Body-Limit auch %-kodiert/Underscore-
+// Alias (friend_voice war falsches 413 ab ~40 s). Wallet ohne
+// Floor unveraendert, Voice-only/Standort nur Dating/Swipe.
 // Snapshot 101 / KI8 (5571-5580): Profil/Wallet-Router-Ursache:
 // GET me/profile+me/stats ans selbstheilende app.js (99) statt
 // Legacy (war unerreichbar -> Profil-Fehler), PATCH bleibt Legacy
@@ -446,13 +456,13 @@ const isCoordObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
       &&!Number.isInteger(v.x)&&!Number.isInteger(v.y)
       &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180)
      ||Object.keys(v).some(k=>isCoordKey(k)));
-const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}(?:\s*[,;/]\s*|\s+)-?\d{1,3}[.,]\d{2,}/g;
+const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}(?:\s*[,;/|:_]\s*|\s+)-?\d{1,3}[.,]\d{2,}/g; // 102/5675 auch |/:/_ wie chatrooms
 const COORD_PAIR1=/-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+/g; // 96/5068 52.5, 13.4
 const COORD_NE=/\b[NS]\s*-?\d{1,3}[.,]\d+\s*[, ]\s*[EW]\s*-?\d{1,3}[.,]\d+|\b-?\d{1,3}[.,]\d+\s*[NS]\b\s*[, ]\s*-?\d{1,3}[.,]\d+\s*[EW]\b/gi; // 96/5068 N52.52 E13.40
 const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps|breitengrad|längengrad|laengengrad|breite|länge|laenge)\b\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi; // 95: Breite/Laenge
 const COORD_DMS=/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?(?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi;
 const COORD_DEGREE=/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi; // 95: 52.52° N
-const COORD_GEOHASH=/\b(?:(?:geohash|what3words|w3w)\s*[:=]?|(?:standort|location|ort)\s*[:=])\s*[0-9bcdefghjkmnpqrstuvwxyz]{6,}\b/gi; // 101/5574
+const COORD_GEOHASH=/\b(?:(?:geohash|what3words|w3w)\s*[:=]?\s*[a-z0-9][a-z0-9+.]{4,}|(?:standort|location|ort)\s*[:=]\s*(?:[0-9bcdefghjkmnpqrstuvwxyz]{6,}|[a-z]+\.[a-z]+\.[a-z]+))\b/gi; // 101/5574, 102/5675 w3w-Punktform
 const COORD_GEO_URI=/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi;
 // 100/5473: Plus-Code nur als eigenes Token (nicht in Base64:
 // dort steht '+' mitten im Strom, das alte Muster zerstoerte
@@ -461,7 +471,14 @@ const COORD_PLUS=/(?<![A-Za-z0-9+/=])[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJ
 const BASE64_KEY=/base64|data_url|avatar_data|banner_data|photo_data|image_data/i;
 const isBase64Value=v=>typeof v==='string'&&v.length>=64
   &&/^(data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,)?[A-Za-z0-9+/]+={0,2}$/.test(v);
+const isXYObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
+  &&Object.keys(v).every(k=>['x','y','z'].includes(k))
+  &&typeof v.x==='number'&&typeof v.y==='number'
+  &&!Number.isInteger(v.x)&&!Number.isInteger(v.y)
+  &&((Math.abs(v.x)<=90&&Math.abs(v.y)<=180)
+     ||(Math.abs(v.x)<=180&&Math.abs(v.y)<=90)); // 102/5674 {x,y} ohne Schluesselwort
 export function scrubCoordinates(value){
+ if(isXYObject(value))return '[Standort entfernt]';
  if(Array.isArray(value)){
    if(isDecimalCoordArray(value))return '[Standort entfernt]';
    return value.map(v=>
@@ -481,7 +498,18 @@ export function scrubCoordinates(value){
      const locKey=lk==='location'||lk.endsWith('_location')
        ||lk==='location_data'||lk==='location_info'
        ||lk.split('_').some(t=>['address','adresse','geohash','what3words'].includes(t));
-     const locVal=(locKey&&typeof v!=='boolean'&&v!==null)
+     // 102/5674: Strasse/Anschrift/Wohnadresse nie raus;
+     // position/home nur als Adresse/Koordinaten raus
+     // (numerische Queue-/Spiel-Position und Bereich 'home'
+     // ohne Ziffer bleiben).
+     const addrKey=lk.split('_').some(t=>['street','strasse','straße','anschrift','wohnadresse','residence'].includes(t));
+     const posKey=(lk==='position'||lk.endsWith('_position')
+       ||lk==='home'||lk.endsWith('_home'))
+       &&(isXYObject(v)||isCoordObject(v)||isDecimalCoordArray(v)
+          ||(typeof v==='string'&&/\d/.test(v)));
+     const locVal=addrKey&&typeof v!=='boolean'&&v!==null
+       ||posKey||isXYObject(v)
+       ||(locKey&&typeof v!=='boolean'&&v!==null)
        ||(LOCATION_KEYS.has(lk)
        &&(isDecimalCoordArray(v)||isCoordObject(v)
           ||((lk==='standort'||lk==='ort')&&(isCoordArray(v)
@@ -494,7 +522,16 @@ export function scrubCoordinates(value){
    return out;}
  if(typeof value==='string'){
    if(isBase64Value(value))return value; // 100/5473
+   // 102/5675: Unicode-Koordinaten wie chatrooms normalisieren
+   // (Fullwidth-/arabische Ziffern, Unicode-Minus, Fullwidth-
+   // Punkt/Doppelpunkt gingen sonst roh durch).
    return value
+   .replace(/[\u2212\u2010-\u2015\ufe58\ufe63\uff0d]/g,'-')
+   .replace(/[\uff10-\uff19]/g,c=>String(c.charCodeAt(0)-0xff10))
+   .replace(/[\u0660-\u0669]/g,c=>String(c.charCodeAt(0)-0x0660))
+   .replace(/[\u06f0-\u06f9]/g,c=>String(c.charCodeAt(0)-0x06f0))
+   .replace(/[\uff0e\u3002\u00b7]/g,'.')
+   .replace(/\uff1a/g,':')
    .replace(COORD_GEOHASH,'[Standort entfernt]')
    .replace(COORD_GEO_URI,'[Standort entfernt]')
    .replace(COORD_PLUS,'[Standort entfernt]')
@@ -513,7 +550,7 @@ async function scrubJsonResponse(response){
    // genau durchreichen (kein Parse/Stringify: grosse Zahlen
    // und Base64 bleiben exakt, weniger CPU je Antwort).
    const text=await response.clone().text();
-   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|geohash|what3words|position|center|point|"pos"|ort|°|\+|\d[.,]\d/i.test(text))
+   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|position|center|point|"pos"|"home"|ort|°|\+|\d[.,]\d|[\uff10-\uff19\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 102/5674+5675 Hints neue Felder/Unicode
      return response;
    const data=JSON.parse(text);
    const headers=new Headers(response.headers);
@@ -555,13 +592,22 @@ export async function handleRequest(request,env){
   // der Firewall nie blockiert (kein falscher DB-Fehler, Appeal-
   // Session und Ausgang bleiben immer offen).
   const FW_EXEMPT=new Set(['health','me/moderation','me/moderation/appeal','me/moderation/ack','logout']);
+  // 102/5671+5676: Klassifikation auch %-kodiert/Underscore
+  // (me%2fmoderation%2fappeal war firewall-blockierbar,
+  // friend_voice bekam falsches 512-KB-Body-Limit). Routing
+  // selbst bleibt der Original-Pfad (Handler ehrlich 404).
+  let guardPath=path;
+  try{guardPath=decodeURIComponent(path)}catch(e){}
+  guardPath=guardPath.replace(/%2f/g,'/').replace(/%5c/g,'/')
+    .replace(/_/g,'-').replace(/\/{2,}/g,'/')
+    .replace(/^\/+|\/+$/g,'');
   // 100/5471: Scanner-Guard sperrt Haupt-Admin (gueltige
   // Session) nie aus und Health/Logout/Einspruch nie per UA.
   const scan=scannerHit(new URL(request.url).pathname,request);
-  if(scan&&!(scan==='ua'&&FW_EXEMPT.has(path))
+  if(scan&&!(scan==='ua'&&FW_EXEMPT.has(guardPath))
       &&!(await isMainAdminSession(request,env)))
     return errJson(403,'forbidden','Anfrage abgelehnt.');
-  if(!FW_EXEMPT.has(path)){
+  if(!FW_EXEMPT.has(guardPath)){
     try{
       const fw=await loadFirewall();
       if(fw){
@@ -595,22 +641,30 @@ export async function handleRequest(request,env){
       console.error('router firewall error',e&&e.message);
     }
   }
+  // 102/5671+5673: Kodierte Exakt-Routen (health%2f, Einspruch,
+  // dating/%6cocation) auf Normalform umschreiben, sonst waren
+  // sie zwar nicht blockiert, aber ehrlich-404 statt Funktion.
+  if((FW_EXEMPT.has(guardPath)||guardPath==='dating/location')
+      &&guardPath!==path){
+    try{request=new Request(
+      new URL('/api/'+guardPath,request.url),request);}catch(e){}
+  }
   // 98: Body-Limit je Route + Voice-/Standort-Format ehrlich.
   if(['POST','PUT','PATCH'].includes(method)){
     const cl=request.headers.get('content-length');
     if(cl!==null){
       if(!/^\d+$/.test(cl.trim()))return errJson(400,'invalid_request','Ungültige Anfrage.');
-      if(Number(cl)>bodyLimitFor(path))return errJson(413,'body_too_large','Anfrage zu groß.');
+      if(Number(cl)>bodyLimitFor(guardPath))return errJson(413,'body_too_large','Anfrage zu groß.'); // 102/5676 Alias/kodiert
     }
     const ct=(request.headers.get('content-type')||'').toLowerCase();
-    const isVoicePath=/(^|[/-])voice(-audio)?(\/|$)/.test(path); // 100/5472
-    if(ct&&!ct.includes('application/json')&&(isVoicePath||path==='dating/location'))
+    const isVoicePath=/(^|[/-])voice(-audio)?(\/|$)/.test(guardPath); // 100/5472, 102/5676
+    if(ct&&!ct.includes('application/json')&&(isVoicePath||guardPath==='dating/location'))
       return errJson(415,'unsupported_media_type',isVoicePath?'Sprachnachricht bitte als JSON (audio_base64, mime, duration_ms) senden.':'Bitte JSON senden.');
   }
   if(!['GET','POST','PUT','PATCH','DELETE','HEAD'].includes(method))
     return errJson(405,'method_not_allowed','Methode nicht erlaubt.');
   if(method==='HEAD'){
-    if(path!=='health') return errJson(405,'method_not_allowed','Methode nicht erlaubt.');
+    if(guardPath!=='health') return errJson(405,'method_not_allowed','Methode nicht erlaubt.'); // 102 kodiert
     const getRes=await handleRequest(new Request(request,{method:'GET'}),env);
     return new Response(null,{status:getRes.status,headers:getRes.headers});
   }
@@ -634,11 +688,10 @@ export async function handleRequest(request,env){
   // locations/location-update/location.json/geo-location-info/
   // breitengrad/lat-lon/nearby-location/%2f ehrlich 410 statt
   // Legacy-404. Nur dating/location (grob) + Swipe bleibt.
-  const locPath=path.replace(/%2f/g,'/').replace(/%5c/g,'/')
-    .replace(/_/g,'-'); // 96/5069 my_location=user-location
+  const locPath=guardPath; // 102/5673 auch %6cocation/doppelt kodiert
   const locSegs=locPath.split('/').filter(Boolean);
-  const LOC_SEG=/^(location|locations|standort|standorte|geo|gps|koordinaten|coordinate|coordinates|geolocation|position|ort|adresse|address|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude)([-.].*)?$/;
-  const isLocSeg=seg=>LOC_SEG.test(seg)||/-(location|standort|geo|gps|koordinaten)$/.test(seg);
+  const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|geolocation|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation)([-.;].*)?$/; // 102/5673 DE-/Kurz-Varianten
+  const isLocSeg=seg=>LOC_SEG.test(seg)||/-(location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse)$/.test(seg)||['whereami','locateme','findme'].includes(seg.replace(/-/g,'')); // 102/5673 my-position/where-am-i
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
   // <name> sind Profile/Bilder, kein Standort (users/<id>/
   // location bleibt verboten).
@@ -652,10 +705,10 @@ export async function handleRequest(request,env){
     &&locSegs[0]!=='dating'&&locSegs.some(isLocSeg);
   if(isDatingLocationVariant||isGeneralLocation)
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
-  if(!env.DB&&path!=='health') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
+  if(!env.DB&&guardPath!=='health') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
-  if(path==='health'){
+  if(guardPath==='health'){ // 102 kodiert
     // 97/5165: heilbare DB erst heilen (Compat), sonst falscher
     // DB-Fehler bei ok Login. Echter Ausfall: Compat wirft, App-
     // Health meldet dann ehrlich db:false/503.
@@ -676,7 +729,7 @@ export async function handleRequest(request,env){
   // 93 100x-Pruefung: auth/social auch exakt (ohne Slash) und
   // Logout als Ausgang - Compat-/Gate-Fehler darf niemanden in
   // der Sitzung einsperren. Login-Bypass selbst unveraendert.
-  const isEntry=ENTRY_PATHS.has(path)||path==='auth/social'||path.startsWith('auth/social/');
+  const isEntry=ENTRY_PATHS.has(guardPath)||guardPath==='auth/social'||guardPath.startsWith('auth/social/'); // 102 kodiert
   // 99 Zusatz Profil: 'Profil Zahlen/Details konnten nicht
   // geladen' - Profil-Lese-Endpunkte duerfen nicht an einem
   // Compat-/Gate-FEHLER scheitern (Handler lesen selbst ehrlich
@@ -731,15 +784,19 @@ export async function handleRequest(request,env){
     }catch(e){/* moderation.js meldet invalid_json/413 selbst */}
   }
   let response;
-  if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') response=await handleModeration(request,env,path);
-  else if(/^games\/(\d+\/voice|voice\/)/.test(path)||/^game-rooms\/\d+\/voice/.test(path)) response=await handleGameVoice(request,env,path); // Snapshot 89
-  else if(path==='chat-rooms'||path.startsWith('chat-rooms/')) response=await handleChatRooms(request,env,path);
+  // 102/5672+5673: Routing-Entscheidung auf Guard-Pfad
+  // (kodiert/doppelt kodiert erreicht sonst falschen Handler,
+  // z. B. dating%252flocation -> app.js-404 statt Legacy).
+  // Handler lesen weiter die Original-URL (Nutzername exakt).
+  if(guardPath==='youtube'||guardPath.startsWith('youtube/')||guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') response=await handleModeration(request,env,guardPath);
+  else if(/^games\/(\d+\/voice|voice\/)/.test(guardPath)||/^game-rooms\/\d+\/voice/.test(guardPath)) response=await handleGameVoice(request,env,guardPath); // Snapshot 89
+  else if(guardPath==='chat-rooms'||guardPath.startsWith('chat-rooms/')) response=await handleChatRooms(request,env,guardPath);
   // 101 Zusatz Profil: GET me/profile+me/stats selbstheilend in
   // app.js (99), war per LEGACY_EXACT unerreichbar -> Legacy fiel
   // bei fehlenden Tabellen/Spalten auf Fehler. PATCH bleibt
   // Legacy (Frontend-Echo-Form profile.*), GET-Form identisch.
-  else if(method==='GET'&&['me/profile','me/stats'].includes(path)) response=await handleNew(request,env);
-  else if(LEGACY_EXACT.has(path)||LEGACY_ADMIN_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) response=await handleLegacy({request,env});
+  else if(method==='GET'&&['me/profile','me/stats'].includes(guardPath)) response=await handleNew(request,env);
+  else if(LEGACY_EXACT.has(guardPath)||LEGACY_ADMIN_EXACT.has(guardPath)||LEGACY_PREFIX.some(p=>guardPath.startsWith(p))) response=await handleLegacy({request,env});
   else response=await handleNew(request,env);
   if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
     return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
