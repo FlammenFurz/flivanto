@@ -1,0 +1,3 @@
+-- Snapshot 102 Aufgaben 5601-5700 Beta bereit
+-- Keine Stand-Aenderung, Wallet ohne Schutz/Floor, kein Auto-Auffuellen.
+-- App-Code heilt Tabellen/Spalten selbst; diese Migration ist idempotent leer.
