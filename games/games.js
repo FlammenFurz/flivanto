@@ -1,3 +1,19 @@
+// Snapshot 95 (KI3, Aufgaben 4921-4930): alle 8 Spiele
+// erneut durchgespielt, kein neues Spiel. Repariert:
+// Sperren, die erst im Hintergrund entstanden (Zug-Antwort
+// kam nach App-Wechsel), wurden bei Rueckkehr um die ganze
+// Hintergrunddauer verlaengert (Wuerfel minutenlang zu) -
+// Verlaengerung jetzt auf echte Animationsdauer gedeckelt.
+// Quiz-Timer rechnete Server-Deadline gegen Geraeteuhr
+// (falsche Handy-Uhr = Antworten zu frueh/zu spaet gesperrt)
+// - jetzt remaining_ms/server_now vom Server relativ.
+// Vorlesen war eine Riesen-Utterance (600+ Zeichen, bricht
+// auf manchen Geraeten ab) - jetzt Satz fuer Satz.
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag ohne Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe-Punkte, Packen/Werfen+Riss,
+// Wuerfeln erst nach Zugende, Chat Text ODER Voice.
 // Snapshot 93 (KI3, Aufgaben 4721-4730): alle 8 Spiele
 // erneut durchgespielt, kein neues Spiel. Repariert:
 // Doppeltipp auf Figur/Spalte/Feld/Karte/Stein setzte
@@ -2504,6 +2520,20 @@
     var secondsLeft = secondsLeftRaw == null ? null
       : Math.max(0, Number(secondsLeftRaw));
     if (secondsLeft != null && !isFinite(secondsLeft)) secondsLeft = null;
+    // Snapshot 95: Server liefert remaining_ms + server_now -
+    // relativ rechnen statt Server-Deadline gegen die
+    // Geraeteuhr (falsche Handy-Uhr sperrte Antworten zu
+    // frueh oder liess sie nach Server-Schluss tippbar).
+    var remainingRaw = quizPick(st.remaining_ms, nest.remaining_ms,
+      q.remaining_ms);
+    var remainingMs = remainingRaw == null ? null
+      : Math.max(0, Number(remainingRaw));
+    if (remainingMs != null && !isFinite(remainingMs)) remainingMs = null;
+    var serverNowRaw = quizPick(st.server_now, nest.server_now,
+      q.server_now);
+    var serverNow = typeof serverNowRaw === 'number' && serverNowRaw > 0
+      ? (serverNowRaw < 1e12 ? serverNowRaw * 1000 : serverNowRaw)
+      : null;
     var limitRaw = quizPick(st.time_limit_seconds, st.time_limit,
       st.question_seconds, st.seconds_per_question, st.timer_seconds,
       nest.time_limit_seconds, nest.time_limit, nest.question_seconds,
@@ -2527,7 +2557,8 @@
       questionIndex: qIndex, questionNumber: qNumber, total: total,
       scores: scores, correctCounts: correctCounts, streaks: streaks,
       answered: answered, yourAnswer: yourAnswer,
-      deadline: deadline, secondsLeft: secondsLeft, timeLimit: timeLimit,
+      deadline: deadline, secondsLeft: secondsLeft, remainingMs: remainingMs,
+      serverNow: serverNow, timeLimit: timeLimit,
       canAnswer: typeof canAnswerRaw === 'boolean' ? canAnswerRaw : null,
       simultaneous: quizBool(quizPick(st.simultaneous, nest.simultaneous,
         st.all_answer, nest.all_answer)),
@@ -3616,20 +3647,49 @@
       if (speaking) { stopSpeak(); btn.textContent = '🔊 Regeln vorlesen'; return; }
       if (!canSpeak()) return;
       pauseVoiceAudios91(); // Snapshot 91: nicht ueber Voice reden
-      var u = new SpeechSynthesisUtterance(
-        g.title + '. So geht’s: ' + (RULES[g.type] || '') +
+      // Snapshot 95: Satz fuer Satz statt einer Riesen-
+      // Utterance (600+ Zeichen brachen auf manchen
+      // Geraeten mitten im Text ab / blieben stumm).
+      var speakText95 = g.title + '. So geht’s: ' +
+        (RULES[g.type] || '') +
         (NOTES[g.type] ? ' ' + NOTES[g.type] : '') +
-        ' Gespielt wird im Live oder im Raum ohne Live, auf Wunsch mit Bots wie Bot Tim, deren Platz du übernehmen kannst.');
-      u.lang = 'de-DE';
+        ' Gespielt wird im Live oder im Raum ohne Live, auf Wunsch mit Bots wie Bot Tim, deren Platz du übernehmen kannst.';
+      var chunks95 = [];
+      // Kein Lookbehind (alte Safari/WebViews wuerfen sonst
+      // beim Parsen die ganze Datei weg).
+      (speakText95.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/g) || [])
+        .forEach(function (sent95) {
+          sent95 = sent95.trim();
+          while (sent95.length > 180) {
+            var cut95 = sent95.lastIndexOf(' ', 180);
+            if (cut95 < 60) cut95 = 180;
+            chunks95.push(sent95.slice(0, cut95));
+            sent95 = sent95.slice(cut95).trim();
+          }
+          if (sent95) chunks95.push(sent95);
+        });
       var mySpeakGen80 = ++speakGen80;
-      u.onend = u.onerror = function () {
-        if (mySpeakGen80 !== speakGen80) return; // alte Stimme (80)
-        speaking = false;
-        if (currentDetail === g.type) btn.textContent = '🔊 Regeln vorlesen';
-      };
       speaking = true;
       btn.textContent = '⏹ Vorlesen stoppen';
-      window.speechSynthesis.speak(u);
+      (function speakNext95(i95) {
+        if (mySpeakGen80 !== speakGen80) return; // alte Stimme (80)
+        if (i95 >= chunks95.length) {
+          speaking = false;
+          if (currentDetail === g.type)
+            btn.textContent = '🔊 Regeln vorlesen';
+          return;
+        }
+        var u = new SpeechSynthesisUtterance(chunks95[i95]);
+        u.lang = 'de-DE';
+        u.onend = function () { speakNext95(i95 + 1); };
+        u.onerror = function () {
+          if (mySpeakGen80 !== speakGen80) return;
+          speaking = false;
+          if (currentDetail === g.type)
+            btn.textContent = '🔊 Regeln vorlesen';
+        };
+        window.speechSynthesis.speak(u);
+      })(0);
     };
     // 180+227: Regeln kopieren/teilen – Erfolg nur melden, wenn er
     // echt war. Teilen-Fehler (kein Abbruch) fällt auf Kopieren
@@ -7855,12 +7915,21 @@
   function quizArmTimer(room, quiz, qKey) {
     var now = Date.now(), endsAt = 0;
     if (!quiz.revealed && room.status === 'playing') {
-      if (quiz.deadline) endsAt = quiz.deadline;
-      else if (quiz.secondsLeft != null) {
+      // Snapshot 95: Restzeit relativ vom Server zuerst
+      // (remaining_ms, sonst seconds_left), Deadline nur
+      // mit server_now-Versatz korrigiert - Geraeteuhr darf
+      // den Timer nicht verstellen.
+      var relLeft = quiz.remainingMs != null ? quiz.remainingMs / 1000
+        : quiz.secondsLeft;
+      if (relLeft != null) {
         var computed = (quizTimer.endsAt - now) / 1000;
         endsAt = quizTimer.key === qKey && quizTimer.endsAt &&
-          Math.abs(computed - quiz.secondsLeft) <= 2.5
-          ? quizTimer.endsAt : now + quiz.secondsLeft * 1000;
+          Math.abs(computed - relLeft) <= 2.5
+          ? quizTimer.endsAt : now + relLeft * 1000;
+      } else if (quiz.deadline) {
+        endsAt = quiz.serverNow
+          ? now + (quiz.deadline - quiz.serverNow)
+          : quiz.deadline;
       }
     }
     // Snapshot 78: nur neue Frage setzt den Timer-0-Poll zurueck.
@@ -9941,22 +10010,29 @@
     hiddenAt93 = 0;
     if (delta93 <= 0) return false;
     var extended93 = false;
-    if (typeof ludoRollLockUntil !== 'undefined' &&
-        ludoRollLockUntil > since93) {
-      ludoRollLockUntil += delta93; extended93 = true;
+    // Snapshot 95: Verlängerung auf die echte Animations-
+    // dauer deckeln. Entstand die Sperre erst im Hintergrund
+    // (Zug-Antwort kam nach dem App-Wechsel an), haengte
+    // "+= ganze Hintergrunddauer" Minuten an eine 1-s-
+    // Sperre - Wuerfel/Karten blieben minutenlang zu.
+    // Restzeit ab Hintergrund-Beginn, hoechstens die
+    // laengste echte Animation je Sperre, ab jetzt.
+    function extend95(until95, maxMs95) {
+      if (!(until95 > since93)) return until95;
+      extended93 = true;
+      return Date.now() +
+        Math.min(until95 - since93, maxMs95);
     }
-    if (typeof kniffelPrev !== 'undefined' && kniffelPrev &&
-        kniffelPrev.rollLockUntil > since93) {
-      kniffelPrev.rollLockUntil += delta93; extended93 = true;
-    }
+    if (typeof ludoRollLockUntil !== 'undefined')
+      ludoRollLockUntil = extend95(ludoRollLockUntil, 3000);
+    if (typeof kniffelPrev !== 'undefined' && kniffelPrev)
+      kniffelPrev.rollLockUntil =
+        extend95(kniffelPrev.rollLockUntil, 950);
     if (typeof memoryPrev !== 'undefined' && memoryPrev) {
-      if (memoryPrev.revealUntil > since93) {
-        memoryPrev.revealUntil += delta93; extended93 = true;
-      }
+      memoryPrev.revealUntil = extend95(memoryPrev.revealUntil, 1500);
       Object.keys(memoryPrev.closingUntil || {}).forEach(function (k93) {
-        if (memoryPrev.closingUntil[k93] > since93) {
-          memoryPrev.closingUntil[k93] += delta93; extended93 = true;
-        }
+        memoryPrev.closingUntil[k93] =
+          extend95(memoryPrev.closingUntil[k93], 750);
       });
     }
     return extended93;
