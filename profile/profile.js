@@ -4712,13 +4712,22 @@
       '(Schadsoftware-Gefahr). iPhone/iOS: flivanto.pages.dev in ' +
       'Safari öffnen, Teilen → „Zum Home-Bildschirm“ – eine ' +
       'App-Store-App gibt es noch nicht.</p>' +
-      '<p class="flv-note">📧 Die Bestätigungsmail nach der ' +
-      'Registrierung kann im Spam-/Junk-Ordner landen – bitte ' +
-      'auch dort prüfen, bevor du dich erneut registrierst.</p>' +
+      '<p class="flv-note">📧 Die Bestätigungs- und ' +
+      'Passwort-E-Mail kann im Spam-/Junk-Ordner landen – ' +
+      'bitte auch dort prüfen, bevor du dich erneut ' +
+      'registrierst.</p>' +
+      /* 117/7158: APK-Knopf wie Feed/Create auf iPhone/iPad
+         (auch iPadOS Desktop-Kennung + Touch) weg, iOS-
+         Safari-Hinweis oben bleibt. */
+      (/iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+        (navigator.platform === 'MacIntel' &&
+         navigator.maxTouchPoints > 1) ? '' :
       '<div class="flv-row"><a class="flv-btn alt" ' +
       'href="https://flivanto.pages.dev/flivanto.apk" ' +
+      'download="flivanto.apk" ' +
+      'type="application/vnd.android.package-archive" ' +
       'rel="noopener noreferrer">⬇️ Android-App (APK) ' +
-      'herunterladen</a></div></div>' +
+      'herunterladen</a></div>') + '</div>' +
       supportCardHtml() +
       adminModeSwitchHtml(me) +
       (canAdmin(me)
@@ -10321,15 +10330,19 @@
   function flivoLocalAnswer(text) {
     var t = ' ' + String(text).toLowerCase() + ' ';
     var rules = [
-      /* 116/7055+7059: Support/Bug und Download/Domain/
+      /* 117/7152+7155+7156+7159: tausche/bis-0, Fehler-
+         bericht, Admin-Badge vor Premium, Mail-Spam nur
+         mit Mail-Kontext (Chat-Spam = Melden unten).
+         116/7055+7059: Support/Bug und Download/Domain/
          Spam fehlten im Fallback (ohne assistant.js landete
          'Bug im Wallet' bei Wallet, APK-Frage nirgends). */
-      [/support|bug|fehler melden|meldung.*(status|schreiben|senden)/, 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
+      [/support|bug|fehler melden|fehlerbericht|fehler report|meldung.*(status|schreiben|senden)/, 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
         { label: '👤 Profil / Support öffnen', view: 'profile' }],
-      [/download|herunterladen|apk|app installieren|iphone|ios|safari|home-bildschirm|domain|flivanto\.(de|com|app)|pages\.dev|spam|junk|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht, flivanto.de/.com/.app gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungsmail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
+      [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ios|safari|home-bildschirm|domain|flivanto\.(de|com|app)|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht, flivanto.de/.com/.app gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
+      [/admin.*(badge|abzeichen|erkennen|schalter|versteckt|rang)|(badge|abzeichen).*admin/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
       [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
@@ -10340,7 +10353,7 @@
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
         { label: '📥 Posteingang öffnen', view: 'inbox' }],
-      [/wallet|coins|diamant|shop|guthaben|tauschen|aufladen|paypal|stripe|echtgeld|kreditkarte|sepa|klarna|geschenk/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – alle sind benutzbar: mit „Max (alles)“ komplett tauschen, im Shop und für Premium kaufen und im Live Geschenke senden. Dein Stand darf 0 werden. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
+      [/wallet|coins|diamant|shop|guthaben|tausch|bis 0|bis null|auf null|aufladen|paypal|stripe|echtgeld|kreditkarte|sepa|klarna|geschenk/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – alle sind benutzbar: mit „Max (alles)“ komplett tauschen, im Shop und für Premium kaufen und im Live Geschenke senden. Dein Stand darf 0 werden. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
         { label: '👤 Profil / Wallet öffnen', view: 'profile' }],
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
