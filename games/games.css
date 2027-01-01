@@ -2687,7 +2687,7 @@ body.playing-room .ludo-house-die109{touch-action:none;
  .mensch3d115-wrap,.mensch3d114-wrap,
  .mensch3d113-wrap{display:none!important}}
 
-/* ===== Snapshot 116 (KI3, 7021-7030, ?v=112) =====
+/* ===== Snapshot 116 (KI3, 7021-7030, ?v=113) =====
    Genau 8 Spiele, Mensch lustig+fluessig, jeder genau
    EIN Wuerfel am Haus/Figuren (64px, nur aktiver
    tippbar), Felder/Figuren/Ziele >=56px (60px Treffer),
@@ -2720,4 +2720,42 @@ body.playing-room .ludo-house-die109{touch-action:none;
   transform:translateY(-6%)}}
 @media print{.ludo-dice-layer109,.fun-bubble109,
  .mensch3d116-wrap,.mensch3d115-wrap,
+ .mensch3d114-wrap,.mensch3d113-wrap{display:none!important}}
+
+/* ===== Snapshot 117 (KI3, 7121-7130, ?v=113) =====
+   Genau 8 Spiele, Mensch lustig+fluessig, jeder genau
+   EIN Wuerfel am Haus/Figuren (64px, nur aktiver
+   tippbar), Felder/Figuren/Ziele >=56px (60px Treffer),
+   Animationen strikt nacheinander (Queue), Ziel-Tanz
+   dauerhaft (einzige Dauer-Animation; in 2D tanzt die
+   DOM-Figur, in WebGL die 3D-Figur - webgl117-on wird
+   beim Wechsel zu 2D entfernt), Vollbild-Scherben/Blitz
+   ohne Tipp-Falle, mensch3d117.js. */
+.ludo-house-die109 .dice-scene{width:64px;height:64px;
+ min-width:64px;min-height:64px}
+.ludo-house-die109 .dice-scene:not(.can-roll){
+ pointer-events:none}
+.ludo-token{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.ludo-token .pawn3d{width:60px;height:60px;
+ min-width:56px;min-height:56px}
+.ludo-token::before,.ludo-dest::before{width:60px;
+ height:60px} /* 117 Treffer, Button bleibt Brett-% */
+.screen-shatter106,.blitz106,.screen-crack86{
+ position:fixed;inset:0;width:100dvw;height:100dvh;
+ pointer-events:none}
+.mensch3d117-canvas,.mensch3d116-canvas,.mensch3d115-canvas,
+.mensch3d114-canvas,.mensch3d113-canvas{
+ touch-action:none;overscroll-behavior:contain}
+.board3d-scene.webgl117-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl116-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl115-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl114-on .ludo-token.in-goal .pawn3d,
+.board3d-scene.webgl113-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.in-goal .pawn3d{animation:none!important;
+  transform:translateY(-6%)}}
+@media print{.ludo-dice-layer109,.fun-bubble109,
+ .mensch3d117-wrap,.mensch3d116-wrap,.mensch3d115-wrap,
  .mensch3d114-wrap,.mensch3d113-wrap{display:none!important}}
