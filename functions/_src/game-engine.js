@@ -1,3 +1,18 @@
+// Snapshot 135 (KI2, Aufgaben 8911-8920): Mensch: genau EIN
+// gemeinsamer Wuerfel (Mitte, ludoSharedDie/die/shared_die,
+// dice_count 1; dice_by_player nur noch Alt-Daten, keine
+// Anzeige-Wuerfel je Spieler). 10 s erst NACH Animation:
+// Wuerfel-Animation gibt volle 10 s Ziehzeit ab ihrem Ende
+// (vorher nur Restzeit von vor dem Wurf, z. B. 1 s nach 9 s
+// Warten), Zug-Animation volle 10 s fuer den naechsten Zug;
+// System-Timeout-Wurf bekommt kein neues Fenster (System
+// zieht selbst, Pflichtwurf inklusive). Pflichtschlagen/
+// Arschtritt/Blitz unveraendert geprueft. Raum: Tab/App weg
+// = Leave (Host beendet+loescht, Gast Sitz an Bot/frei,
+// genau 1 Raum je Nutzer), Cleanup heilt Ersteller als
+// Spieler-Mitglied, loescht aeltere Doppelraeume auch mit
+// Gaesten wenn wartend/State alt (aktiv spielend nie
+// gekickt), verwaist nur bei altem State. Texte kurz.
 // Snapshot 134 (KI6, Aufgaben 8851-8860), Version 2027.01.01-130,
 // Router delegiert Leave/Cleanup hierher (eine Wahrheit, s.
 // AUDIT134-KI6). Leave ohne Eligibility-Gate: wer drin ist,
@@ -1273,6 +1288,8 @@ export const LUDO_SPRUECHE = {
 };
 export const LUDO_SPRUCH_KINDS = Object.keys(LUDO_SPRUECHE);
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43,
+  dice_count: 1, single_die: true, shared_die: true, // 135: ein Wuerfel fuer alle
+  die_position: 'center', turn_starts_after_animation: true,
   turn_time_ms: LUDO_TURN_MS, turn_seconds: 10,
   sequential_turns: true, animation_ms: { ...LUDO_ANIMATION_MS },
   // Snapshot 113: Animation-Queue strikt nacheinander (s. Kopf).
@@ -2372,19 +2389,51 @@ function ludoNormalizeAnimation(st, isLobby, now = Date.now()) {
   }
   ludoNormalizeAnimationQueue(st, isLobby); // Snapshot 113
 }
-// Snapshot 110: Eigener/Bot-Wurf - die Wuerfel-Animation (980 ms)
-// ist keine Denkzeit. Fenster um ihre Dauer verschieben, damit
-// nach Animationsende noch die Restzeit von vor dem Wurf bleibt
-// (max. 10 s nutzbar je Zug). System-Timeout-Wurf verschiebt nie:
-// seine Deadline bleibt abgelaufen, das System zieht danach selbst
-// zu Ende (Pflichtwurf inklusive, keine Blitz-Strafe dafuer).
-function ludoShiftDeadlineForRollAnimation(st, seat) {
-  if (!Number.isSafeInteger(st.turn_started_at)
-    || !Number.isSafeInteger(st.turn_deadline_at)
-    || st.turn_deadline_seat !== seat
-    || !Number.isSafeInteger(st.animation_duration_ms)) return;
-  st.turn_started_at += st.animation_duration_ms;
-  st.turn_deadline_at += st.animation_duration_ms;
+// Snapshot 135: 10 s erst nach der Wuerfel-Animation, voll.
+// Vorher (110) blieb nur die Restzeit von vor dem Wurf - wer
+// 9 s brauchte, hatte nach der Animation 1 s zum Ziehen.
+// Jetzt: Zieh-Fenster = Animationsende + 10 s (auch Haus-
+// Versuch). System-Timeout-Wurf ruft das nie: seine Deadline
+// bleibt abgelaufen, das System zieht selbst zu Ende
+// (Pflichtwurf inklusive, keine Blitz-Strafe dafuer).
+function ludoResetDeadlineAfterRollAnimation(st, seat) {
+  if (st.turn_deadline_seat !== seat
+    || !Number.isSafeInteger(st.animation_until)) return;
+  st.turn_started_at = st.animation_until;
+  st.turn_deadline_at = st.animation_until + LUDO_TURN_MS;
+}
+// Snapshot 135: Genau ein gemeinsamer Wuerfel (Brettmitte),
+// leuchtet in der Farbe des Spielers am Zug. Wert = letzter
+// Wurf (st.dice), rolled_by = wer ihn geworfen hat. Kein
+// Wuerfel je Spieler in der Anzeige.
+export function ludoSharedDie(st, now = Date.now()) {
+  try {
+    if (!isLudo(st) || !Array.isArray(st.players)) return null;
+    const turn = st.players[st.turn] || null;
+    const valid = (v) => Number.isInteger(v) && v >= 1 && v <= 6
+      ? v : null;
+    const value = valid(st.dice) ?? valid(st.last_roll?.value)
+      ?? valid(st.last_roll?.dice);
+    const rollerSeat = st.last_roll?.seat != null
+      ? String(st.last_roll.seat) : null;
+    const roller = st.players.find((x) => x.seat === rollerSeat)
+      || null;
+    return { value, dice: value, count: 1, dice_count: 1,
+      single: true, shared: true, position: 'center',
+      seat: turn?.seat ?? null,
+      name: turn ? playerName(turn) : null,
+      color: ['rot', 'blau', 'grün', 'gelb'].includes(turn?.color)
+        ? turn.color
+        : ['rot', 'blau', 'grün', 'gelb'][st.turn % 4] ?? null,
+      is_ai: !!turn?.is_ai, is_bot: !!turn?.is_ai,
+      bot_label: botLabel(turn),
+      rolled_by_seat: roller?.seat ?? null,
+      rolled_by_name: roller ? playerName(roller) : null,
+      rolling: ludoAnimationPending(st, now)
+        && st.animation_kind === 'roll',
+      animation_until: ludoAnimationPending(st, now)
+        ? st.animation_until : null };
+  } catch { return null; }
 }
 function ludoSetTurnDeadline(st, now = Date.now(), startAt = null) {
   const seat = st.players?.[st.turn]?.seat ?? null;
@@ -2441,16 +2490,19 @@ function ludoNormalizeDeadline(st, isLobby, now = Date.now()) {
     st.turn_system_rolled = st.turn_system_rolled === true;
     return;
   }
-  if (sameSeat && started !== null && deadline === started + LUDO_TURN_MS
-    && ludoAnimationPending(st, now)
+  if (ludoAnimationPending(st, now)
     && st.animation_kind === 'roll'
     && st.animation_starts_turn !== true
-    && started <= st.animation_until
-    && deadline > st.animation_until) {
-    // Snapshot 110: Fenster wurde beim Wurf um die Wuerfel-
-    // Animation verschoben (started darf bis Animationsende in
-    // der Zukunft liegen) - nicht auf now kappen, sonst frisst
-    // die Animation die Ziehzeit doch wieder.
+    && st.turn_system_rolled !== true
+    && st.animation_seat === current.seat) {
+    // Snapshot 135: Altbestand mit Restzeit-Fenster (110) wird
+    // geheilt - volle 10 s ab Animationsende, idempotent.
+    // System-Wurf (turn_system_rolled) bleibt abgelaufen.
+    st.turn_started_at = st.animation_until;
+    st.turn_deadline_at = st.animation_until + LUDO_TURN_MS;
+    st.turn_deadline_seat = current.seat;
+    st.turn_system_rolled = false;
+    return;
   } else if (sameSeat && started !== null && deadline === started + LUDO_TURN_MS
     && started <= now + 1000) {
     // Kleine Uhr-Skew (<=1 s Zukunft) kappen, sonst Fenster lassen.
@@ -2496,6 +2548,7 @@ function ludoDeadlineView(st, now = Date.now()) {
     // (tick/runBots/verspaetete Aktion loesen es aus).
     auto_timeout: active, system_auto: active,
     timeout_action: active ? 'tick' : null,
+    starts_after_animation: true, // 135: 10 s erst danach
     system_rolled: active && st.turn_system_rolled === true };
 }
 
@@ -7193,7 +7246,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
   if ((action === 'roll' || action === 'move' || action === 'tick'
       || action === 'animation_done')
     && (st.players.length < 2 || st.players.length > 4)) {
-    return fail('Mensch ärgere dich nicht braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+    return fail('2 bis 4 Spieler nötig.', 409, 'not_enough_players');
   }
   // Snapshot 107: Sequenziell - solange die Animation des vorigen
   // Schritts laeuft, startet kein neuer Zug (Mensch, Bot, System),
@@ -7206,7 +7259,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     }
     if (action === 'roll' || action === 'move') {
       return { error: gameError(409, 'animation_pending',
-        'Animation läuft noch. Bitte kurz warten.',
+        'Animation läuft noch.',
         { ...ludoGoalDanceState(st), // 117: Tanz auch im Fehler
           ...ludoDeadlineView(st) }) }; // 112: retryable
     }
@@ -7286,14 +7339,15 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       capture_tokens: captureMoves.map((m) => m.token),
       capture_moves: captureMoves,
       spruch: rollSpruch, last_spruch: rollSpruch,
-      spruch_text: rollSpruch?.text ?? null };
+      spruch_text: rollSpruch?.text ?? null,
+      die: null, shared_die: null, dice_count: 1 }; // 135 unten gefuellt
     if (st.movable.length) {
       // Snapshot 107: Erst Wuerfel-Animation fertig, dann ziehen.
-      // Snapshot 110: Animation zaehlt nicht gegen die 10 s (s. oben).
+      // Snapshot 135: volle 10 s erst nach der Animation.
       ludoSetAnimation(st, { kind: 'roll', seat: me.seat,
         nextSeat: me.seat, startsTurn: false,
         durationMs: ludoAnimationDuration('roll') });
-      if (!opts.system) ludoShiftDeadlineForRollAnimation(st, me.seat); // 110
+      if (!opts.system) ludoResetDeadlineAfterRollAnimation(st, me.seat); // 135
       st.phase = 'move';
       st.message = (captureMoves.length
         ? `🎲 ${st.dice} – ⚠️ Pflichtwurf, ${playerName(me)}! Sonst Blitz`
@@ -7301,9 +7355,12 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         + (rollSpruch ? ` „${rollSpruch.text}“` : ''); // Snapshot 111
       // Snapshot 88 (KI4): Kopie - die Antwort teilte sonst die
       // movable-Referenz mit dem gespeicherten Zustand. Deadline
-      // laeuft weiter (10 s fuer Wuerfeln+Ziehen zusammen).
+      // 135: Ziehzeit volle 10 s ab Animationsende.
+      const die135 = ludoSharedDie(st);
       return { ok: true, seat: me.seat, dice: st.dice, value: st.dice,
-        movable: [...st.movable], ...rollInfo, ...ludoGoalDanceState(st),
+        movable: [...st.movable], ...rollInfo, die: die135,
+        shared_die: die135 ? { ...die135 } : null,
+        ...ludoGoalDanceState(st),
         ...ludoDeadlineView(st) };
     }
     // Keine Figur kann ziehen. Bei 6: nochmal wuerfeln. Steht keine
@@ -7323,12 +7380,12 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       st.message = `🎲 6 – keine Figur kann ziehen, ${playerName(me)} würfelt nochmal`;
     } else if (noTrack && st.roll_tries < 2) {
       st.roll_tries++;
-      // Haus-Versuch: gleiches Fenster (110: Animation zaehlt
-      // nicht dagegen), naechster Wurf erst nach der Animation.
+      // Haus-Versuch: naechster Wurf erst nach der Animation,
+      // dann volle 10 s (135).
       ludoSetAnimation(st, { kind: 'roll', seat: me.seat,
         nextSeat: me.seat, startsTurn: false,
         durationMs: ludoAnimationDuration('roll') });
-      if (!opts.system) ludoShiftDeadlineForRollAnimation(st, me.seat); // 110
+      if (!opts.system) ludoResetDeadlineAfterRollAnimation(st, me.seat); // 135
       st.message = `🎲 ${st.dice} – keine 6, Versuch ${st.roll_tries + 1} von 3 für ${playerName(me)}`;
     } else {
       st.message = `🎲 ${st.dice} – keine Figur kann ziehen, nächster Spieler`;
@@ -7340,8 +7397,11 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       ludoSetTurnDeadline(st); // Fenster ab Animationsende
     }
     if (rollSpruch) st.message += ` „${rollSpruch.text}“`; // 111
+    const die135 = ludoSharedDie(st);
     return { ok: true, seat: me.seat, dice: st.dice, value: st.dice,
-      movable: [], ...rollInfo, ...ludoGoalDanceState(st),
+      movable: [], ...rollInfo, die: die135,
+      shared_die: die135 ? { ...die135 } : null,
+      ...ludoGoalDanceState(st),
       ...ludoDeadlineView(st) };
   }
   if (action === 'move') {
@@ -7456,7 +7516,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       penalty: lastMoveCopy.penalty, penalty_token: penalty?.token ?? null,
       event: lastMoveCopy.event, last_move: lastMoveCopy,
       spruch: moveSpruch, last_spruch: moveSpruch, // Snapshot 111
-      spruch_text: moveSpruch?.text ?? null };
+      spruch_text: moveSpruch?.text ?? null,
+      die: null, shared_die: null, dice_count: 1 }; // 135 unten gefuellt
     // Snapshot 107: Animations-Art/Dauer aus dem echten Zug -
     // Werfen/Blitz inkl. Bildschirmbruch, sonst Hopfen je Schritt.
     const animKind = penalty ? 'lightning'
@@ -7481,6 +7542,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       Object.assign(moveInfo, JSON.parse(JSON.stringify(gd)));
       moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
       ludoClearTurnDeadline(st); // Snapshot 106
+      moveInfo.die = ludoSharedDie(st); // 135: ein Wuerfel
+      moveInfo.shared_die = moveInfo.die ? { ...moveInfo.die } : null;
       return { ok: true, status: 'ended', captured: captured.length,
         points, ...moveInfo, ...ludoDeadlineView(st) };
     }
@@ -7491,7 +7554,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       : captured.length ? '🍑💥 Arschtritt – Figur geschlagen! '
       : cameOut ? 'Figur rausgekommen. '
       : enteredGoal ? 'Figur im Ziel! '
-      : st.last_move.safe ? '🛡️ Safe-Punkt – hier wird niemand geworfen. ' : '';
+      : st.last_move.safe ? '🛡️ Safe. ' : '';
     st.phase = 'roll'; st.movable = []; st.roll_tries = 0;
     if (!extra) nextTurn(st);
     // Snapshot 107: Naechster/Extra-Zug erst nach dieser
@@ -7506,6 +7569,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     Object.assign(moveInfo, JSON.parse(JSON.stringify(gd)));
     moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
     ludoSetTurnDeadline(st);
+    moveInfo.die = ludoSharedDie(st); // 135: Farbe = naechster Zug
+    moveInfo.shared_die = moveInfo.die ? { ...moveInfo.die } : null;
     st.message = what + (extra ? `${playerName(me)} würfelt nochmal (6)` : `${playerName(st.players[st.turn])} ist am Zug`)
       + (moveSpruch ? ` „${moveSpruch.text}“` : ''); // Snapshot 111
     return { ok: true, captured: captured.length, points, ...moveInfo,
@@ -7519,7 +7584,7 @@ export function gameActions(st, seat, isHost) {
   isHost = isHost === true; // Snapshot 95 (KI4): s. gamePlay
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   const A = (id, label, body) => ({ id, label, ...(body ? { body } : {}) });
-  const finish = isHost && !st.game_over ? [A('finish', '🏁 Spiel beenden (Gewinner nach Punkten)')] : [];
+  const finish = isHost && !st.game_over ? [A('finish', '🏁 Spiel beenden')] : [];
   if (!isActive(st)) return finish; // deaktiviert: nur Host kann alten Raum schliessen
   if (st.phase === 'waiting' || st.phase === 'lobby') return finish; // Snapshot 71: Lobby ohne Spielzuege
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
@@ -7528,7 +7593,7 @@ export function gameActions(st, seat, isHost) {
   if (isLudo(st) && !st.game_over && st.players.length >= 2
     && st.players.length <= 4 && ludoAnimationPending(st)
     && (idx >= 0 || isHost)) {
-    return [A('tick', '🎬 Animation läuft – Zug geht danach weiter'),
+    return [A('tick', '🎬 Animation läuft'),
       ...finish];
   }
   // Snapshot 106: Abgelaufene Mensch-Deadline bietet nur noch den
@@ -7536,7 +7601,7 @@ export function gameActions(st, seat, isHost) {
   if (isLudo(st) && !st.game_over && st.players.length >= 2
     && st.players.length <= 4 && ludoTurnExpired(st)
     && (idx >= 0 || isHost)) {
-    return [A('tick', '⏰ Zeit um – System würfelt/zieht automatisch'),
+    return [A('tick', '⏰ Zeit um – System zieht'),
       ...finish];
   }
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
@@ -7966,6 +8031,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   // Snapshot 111: Spruch-Event top-level + im Nest (Kopie).
   const ludoSpruch = isLudo(st) && view.last_spruch
     ? { ...view.last_spruch } : null;
+  const ludoDie = isLudo(st) ? ludoSharedDie(st) : null; // 135
   // Snapshot 71 (KI4): Kniffel can_roll/can_score wie bei allen
   // anderen Spielen nur fuer den Betrachter am eigenen Zug -
   // vorher standen sie fuer Zuschauer/Nicht-am-Zug auf true.
@@ -7989,6 +8055,8 @@ export function gameView(st, meSeat, status, isHost = false) {
       last_event: ludoEvent, event: ludoEvent, penalty: ludoPenalty,
       spruch: ludoSpruch, last_spruch: ludoSpruch, // Snapshot 111
       spruch_text: ludoSpruch?.text ?? null,
+      die: ludoDie, shared_die: ludoDie ? { ...ludoDie } : null,
+      dice_count: 1, single_die: true, // 135: ein Wuerfel Mitte
       spruch_kinds: [...LUDO_SPRUCH_KINDS],
       // Snapshot 87 (KI4): Safe-Vertrag auch top-level (nicht nur
       // view.ludo.*), damit das Frontend Safe-Punkte/Startfelder
@@ -8008,6 +8076,9 @@ export function gameView(st, meSeat, status, isHost = false) {
         movable: ludoExpired || ludoAnimating ? [] : (view.movable || []),
         can_roll: ludoCanRoll, can_move: ludoCanMove,
         awaiting_move: ludoAwaitingMove, dice_by_player, last_rolls, last_roll,
+        die: ludoDie ? { ...ludoDie } : null,
+        shared_die: ludoDie ? { ...ludoDie } : null,
+        dice_count: 1, single_die: true,
         ...ludoDeadline,
         must_capture: ludoCapture.length > 0,
         mandatory_capture_required: ludoCapture.length > 0,
@@ -9270,7 +9341,7 @@ export function validateGameVoiceAudio(audio) {
     ? audio.mime.toLowerCase().split(';')[0].trim() : '';
   if (!GAME_VOICE.mimes.includes(mime))
     return bad('invalid_voice_type',
-      'Nur Sprachnachrichten (WebM/Ogg/MP4) sind im Spiel-Chat erlaubt.');
+      'Nur Sprachnachrichten erlaubt.');
   const durationMs = audio.duration_ms;
   if (!Number.isSafeInteger(durationMs)
       || durationMs < GAME_VOICE.min_duration_ms
@@ -9288,7 +9359,7 @@ export function validateGameVoiceAudio(audio) {
       || bin.length > GAME_VOICE.max_bytes
       || bin.length > 16384 + durationMs * 40)
     return bad('voice_too_large',
-      'Sprachnachricht zu groß. Bitte kürzer aufnehmen (max. 120 Sekunden).', 413);
+      'Sprachnachricht zu groß (max. 120 s).', 413);
   const b = (i) => bin.charCodeAt(i) & 0xff;
   let magicOk = false, hasMetadata = false;
   if (mime === 'audio/webm') {
@@ -9406,10 +9477,10 @@ export function validateGameVoiceAudio(audio) {
   }
   if (!magicOk)
     return bad('invalid_voice_type',
-      'Die Datei ist keine gültige Sprachnachricht dieses Typs.');
+      'Keine gültige Sprachnachricht.');
   if (hasMetadata)
     return bad('voice_metadata',
-      'Sprachnachricht enthält Metadaten. Bitte in der App aufnehmen.');
+      'Bitte in der App aufnehmen.');
   return { audio: { mime, data_base64: b64, byte_size: bin.length,
     duration_ms: durationMs } };
 }
@@ -9664,7 +9735,7 @@ const gvSenderFrom = `FROM game_voice_messages v
     ON m.room_id=v.room_id AND m.user_id=v.sender_id`;
 export async function handleGameVoice(request, env, path, options = {}) {
   const unavailable = () => gvFail(503, 'voice_unavailable',
-    'Sprachnachrichten im Spiel sind gerade nicht verfügbar.');
+    'Sprachnachrichten gerade nicht möglich.');
   try {
     if (!env || !env.DB || !request) return unavailable();
     const url = new URL(request.url);
@@ -9695,7 +9766,7 @@ export async function handleGameVoice(request, env, path, options = {}) {
     if (!allowed.includes(method))
       return gvFail(405, 'method_not_allowed', 'Methode nicht erlaubt.');
     if (method !== 'GET' && !gvCsrfOk(request, env))
-      return gvFail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+      return gvFail(403, 'csrf', 'Anfrage abgelehnt.');
     await gvEnsureTables(env);
     // Auth: vertrauter Nutzer vom Koordinator (app.js) oder eigene
     // Session-Pruefung (Router-Weg). Berechtigung immer pruefen.
@@ -9821,7 +9892,7 @@ export async function handleGameVoice(request, env, path, options = {}) {
       // after+before ignorierte before - ehrlich ablehnen.
       if (afterRaw && beforeRaw)
         return gvFail(400, 'invalid_cursor',
-          'Bitte nur after_id oder before_id senden, nicht beides.');
+          'Nur einen Cursor senden.');
       const limitParam = url.searchParams.get('limit');
       if (limitParam !== null && limitParam !== ''
           && (!/^[1-9]\d{0,15}$/.test(limitParam)
@@ -9967,7 +10038,7 @@ export async function handleGameVoice(request, env, path, options = {}) {
       if (dup.audio_hash !== audioHash || dup.mime !== v.audio.mime
           || dup.duration_ms !== v.audio.duration_ms)
         return gvFail(409, 'client_msg_conflict',
-          'Schon mit anderem Inhalt gesendet. Bitte neu aufnehmen.');
+          'Schon anders gesendet. Bitte neu aufnehmen.');
       return gvJson({ ok: true, id: dup.id, duplicate: true,
         deleted: !!dup.deleted_at,
         voice_message: dup.deleted_at ? null : gvView(dup, me.id) });
@@ -10090,7 +10161,8 @@ async function grDeleteRoom(env, roomId) {
   }
 }
 export async function cleanupStaleGameRooms(env, now = Date.now()) {
-  if (!env?.DB) return { deleted: 0 };
+  if (!env?.DB) return { deleted: 0, room_ids: [],
+    healed_host_members: 0 };
   const nowMs = Number.isFinite(now) ? now : Date.now();
   const cutoff = new Date(nowMs
     - GAME_ROOM_LEAVE.stale_after_ms).toISOString();
@@ -10099,6 +10171,42 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   const orphanCutoff = new Date(nowMs
     - GAME_ROOM_LEAVE.orphan_grace_ms).toISOString();
   const ids = new Set();
+  // 135: Ersteller ist genau ein Spieler-Mitglied. Altbestand
+  // mit Ersteller als Zuschauer wird geheilt; frischer leerer
+  // Warteraum ohne Mitglieder (Erstell-Race, Mitgliedschaft
+  // fehlgeschlagen) bekommt den Ersteller als Mitglied statt
+  // spaeter als Waise geloescht zu werden. Aeltere Raeume
+  // ohne Ersteller-Mitglied bleiben Waise (Host ist weg,
+  // kein Wiederbeleben). Tolerant bei Alt-Schema.
+  let healedHostMembers = 0;
+  try {
+    const upd = await env.DB.prepare(
+      `UPDATE game_room_members SET role='player'
+        WHERE role<>'player' AND EXISTS(
+          SELECT 1 FROM game_rooms r
+           WHERE r.id=game_room_members.room_id
+             AND r.host_id=game_room_members.user_id
+             AND r.status IN ('waiting','playing'))`).run();
+    healedHostMembers += upd.meta?.changes || 0;
+  } catch (e) {
+    if (!/no such (table|column)/i.test(String(e?.message || e)))
+      throw e;
+  }
+  try {
+    const ins = await env.DB.prepare(
+      `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role)
+       SELECT r.id,r.host_id,'player' FROM game_rooms r
+        WHERE r.status='waiting'
+          AND replace(COALESCE(r.updated_at,r.created_at),' ','T') >= ?
+          AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                          WHERE m.room_id=r.id)
+          AND EXISTS(SELECT 1 FROM users u WHERE u.id=r.host_id)`)
+      .bind(orphanCutoff).run();
+    healedHostMembers += ins.meta?.changes || 0;
+  } catch (e) {
+    if (!/no such (table|column)/i.test(String(e?.message || e)))
+      throw e;
+  }
   // Jede Abfrage einzeln tolerant: Alt-Schema ohne ended_at darf
   // nicht den ganzen Cleanup (und damit die Liste) kippen.
   const collect = async (sql, binds) => {
@@ -10133,28 +10241,43 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   // die Liste zeigt solche Raeume ohnehin nicht (Host-Filter).
   await collect(
     `SELECT r.id FROM game_rooms r
+      LEFT JOIN game_room_state st ON st.room_id=r.id
       WHERE r.status IN ('waiting','playing')
         AND replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+        AND replace(COALESCE(st.updated_at,r.updated_at,r.created_at),' ','T') < ?
         AND NOT EXISTS(SELECT 1 FROM game_room_members m
                        WHERE m.room_id=r.id AND m.user_id=r.host_id)
-      ORDER BY r.id ASC LIMIT 200`, [orphanCutoff]);
+      ORDER BY r.id ASC LIMIT 200`, [orphanCutoff, orphanCutoff]);
+  // 135: State frisch = Spiel laeuft noch, Raum nicht mitten
+  // im Spiel loeschen, nur weil die Ersteller-Mitgliedschaft
+  // in Altbestand fehlt (Liste zeigt ihn ohne Host ohnehin
+  // nicht, Cleanup greift bei altem State).
   // 133: Doppelraeume desselben Hosts: neuester bleibt, aeltere
   // ohne andere Menschen weg. Mit Gaesten wird niemand gekickt
   // (Liste dedupliziert Anzeige, Leave raeumt den Rest).
   await collect(
     `SELECT r.id FROM game_rooms r
+      LEFT JOIN game_room_state st ON st.room_id=r.id
       WHERE r.status IN ('waiting','playing')
         AND replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
         AND EXISTS(SELECT 1 FROM game_rooms n
                    WHERE n.host_id=r.host_id AND n.id>r.id
                      AND n.status IN ('waiting','playing'))
-        AND NOT EXISTS(SELECT 1 FROM game_room_members m
-                       WHERE m.room_id=r.id AND m.user_id<>r.host_id)
-      ORDER BY r.id ASC LIMIT 200`, [orphanCutoff]); // 134 Gnade wie Orphan
+        AND (r.status='waiting'
+             OR replace(COALESCE(st.updated_at,r.updated_at,r.created_at),' ','T') < ?
+             OR NOT EXISTS(SELECT 1 FROM game_room_members m
+                            WHERE m.room_id=r.id AND m.user_id<>r.host_id))
+      ORDER BY r.id ASC LIMIT 200`, [orphanCutoff, orphanCutoff]);
+  // 135: Keine Doppelraeume - aelterer Doppelraum geht auch
+  // mit Gaesten weg, wenn er nur wartet oder sein Spielstand
+  // alt ist (Host ist im neueren Raum). Aktiv spielender
+  // Doppelraum mit frischem State wird nicht gekickt; die
+  // Migration erzwingt genau 1 aktiven Raum je Ersteller.
   const list = [...ids].slice(0, 200);
   let deleted = 0;
   for (const id of list) { await grDeleteRoom(env, id); deleted++; }
-  return { deleted, room_ids: list.slice(0, deleted) };
+  return { deleted, room_ids: list.slice(0, deleted),
+    healed_host_members: healedHostMembers };
 }
 async function grLeaveOne(env, me, room, role) {
   const plan = gameRoomLeavePlan({
@@ -10191,7 +10314,26 @@ async function grLeaveOne(env, me, room, role) {
         && x.user_id != null && String(x.user_id) === String(me.id));
       if (!seat) break;
       const taken = seatToBot(st, seat.seat);
-      if (!taken) break; // Spiel schon vorbei/inaktiv: nur gehen
+      if (!taken) {
+        // 135: Kein Bot moeglich (Live-Marker/Altbestand) -
+        // Sitz ehrlich als gegangen markieren statt Geist-
+        // Sitz, der ewig am Zug haengt. Spiel vorbei: nur gehen.
+        if (st.game_over) break;
+        // seatToBot hat normalizeState laufen lassen (Spieler-
+        // Objekte ersetzt) - Ziel frisch suchen, sonst landet
+        // left auf einem Objekt, das nicht mehr im Zustand ist.
+        const target135 = st.players.find((x) => x.seat === seat.seat);
+        if (!target135) break;
+        target135.left = true;
+        normalizeState(st); // Zug geht an den naechsten Sitz
+        const savedLeft = await env.DB.prepare(
+          `UPDATE game_room_state SET state=?,version=version+1,updated_at=?
+            WHERE room_id=? AND version=?`)
+          .bind(JSON.stringify(st), grNowIso(), room.id,
+            row.version).run();
+        if (savedLeft.meta?.changes) break;
+        continue; // Versionskonflikt: frisch lesen
+      }
       const saved = await env.DB.prepare(
         `UPDATE game_room_state SET state=?,version=version+1,updated_at=?
           WHERE room_id=? AND version=?`)
@@ -10231,7 +10373,7 @@ async function grLeaveOne(env, me, room, role) {
 }
 export async function handleGameRoomLeave(request, env, path, options = {}) {
   const unavailable = () => gvFail(503, 'room_leave_unavailable',
-    'Verlassen gerade nicht möglich. Bitte erneut versuchen.');
+    'Verlassen gerade nicht möglich.');
   try {
     if (!env?.DB || !request) return unavailable();
     const url = new URL(request.url);
@@ -10252,7 +10394,7 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
       && origin.replace(/\/$/, '') === url.origin
       && request.headers.get('sec-fetch-site') !== 'cross-site';
     if (!gvCsrfOk(request, env) && !beaconOk)
-      return gvFail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+      return gvFail(403, 'csrf', 'Anfrage abgelehnt.');
     const qErr = gvQueryError(url, []);
     if (qErr) return qErr;
     // Body klein + optional (Beacon sendet evtl. text/plain JSON).
@@ -10268,11 +10410,11 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
       if (!body || typeof body !== 'object' || Array.isArray(body)
           || Object.keys(body).some((k) => k !== 'reason'))
         return gvFail(400, 'room_leave_unsupported',
-          'Raum nicht übergeben. Du bist noch im Raum.');
+          'Ungültige Anfrage. Du bist noch im Raum.');
       if (body.reason !== undefined && body.reason !== null) {
         if (!GAME_ROOM_LEAVE.triggers.includes(body.reason))
           return gvFail(400, 'invalid_leave_reason',
-            'Grund bitte tab_switch, app_background, back oder manual.');
+            'Ungültiger Grund. Du bist noch im Raum.');
         reason = body.reason;
       }
     }

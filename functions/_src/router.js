@@ -1949,7 +1949,7 @@ export async function handleRequest(request,env){
   const isNameSeg113=i=>(routeSegs113[0]==='users'&&i===1)
     ||(routeSegs113[0]==='profile'
       &&['avatar','banner'].includes(routeSegs113[1])&&i===2);
-  const ytSeg119=seg=>/^(youtube|you-tube|yt|youtu|ytube|ytshorts|yt-shorts|youtube-shorts|youtubeapp|youtube-app|yt-app|shorts)\d*$|^(youtube|yt)-[a-z0-9-]+$|^[a-z0-9-]+-(youtube|yt)$/.test(seg.replace(/\.[a-z0-9]+$/,''))
+  const ytSeg119=seg=>/^(youtube|you-tube|yt|youtu|ytube|ytshorts|yt-shorts|youtube-shorts|youtubeapp|youtube-app|yt-app|shorts)\d*$|^(youtube|yt|ytube)-[a-z0-9-]+$|^[a-z0-9-]+-(youtube|yt)$/.test(seg.replace(/\.[a-z0-9]+$/,''))
       ||/^(youtube|yt)(kids|music|shorts?|hd|app|premium|tv|live|search|videos?|channel|studio|gaming|movies?)(app|apps|pack|packs)?\d*$/.test(seg)
       ||/^(youtube|yt)[a-z]+\d*$/.test(seg)
       ||/^(my|the|official|google)(youtube|yt)\d*$/.test(seg)
@@ -1978,10 +1978,10 @@ export async function handleRequest(request,env){
     const ytSegs=routeSegs113.slice(ytAt113+1)
       .map(seg=>seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,''));
     if(ytSegs.some(seg=>/(upload|hochladen)/.test(seg)))
-      return errJson(410,'feature_removed','Eigene Videos und Video-Upload wurden entfernt.'); // 124/7862
+      return errJson(410,'feature_removed','Video-Upload entfernt.'); // 124/7862+135 kurz
     if(ytSegs.some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang|übergang)/.test(seg)))
-      return errJson(410,'youtube_templates_removed','Vorlagen, Filter und Effekte wurden entfernt.');
-    return errJson(410,'youtube_removed','Der YouTube-Bereich wurde entfernt.');
+      return errJson(410,'youtube_templates_removed','Filter/Vorlagen entfernt.'); // 135 kurz
+    return errJson(410,'youtube_removed','YouTube entfernt.'); // 135 kurz
   }
   // 112/6672: Vorlagen/Filter/Effekte auch sonst raus -
   // ausser Live/Gesichtsfilter in Live und Spiele-Effekte,
@@ -2025,12 +2025,12 @@ export async function handleRequest(request,env){
        // 125/7963: beauty/skin plain (Legacy kannte beauty,
        // Router gab 503) ausserhalb Live/Spiele 410.
        ||/^(beauty|skin|make-?up)(mode|filter|filters|app|apps|pro|plus|max)?\d*$/.test(seg)); // 126/8084 makeup
-  if(!/^(live|games|game-rooms)(\/|$)/.test(guardPath)
+  if(!/^live\/gifts\/effects(\/|$)/.test(guardPath) // 135/8971 nur Geschenk-Effekte echt, live/filter+games/filter 410
      &&routeSegs113.some((seg,i)=>!isNameSeg113(i)
        &&(filterSeg120(seg)||filterSeg120(seg.replace(/\d+/g,''))
          ||filterSeg120(seg.replace(/1/g,'i').replace(/0/g,'o').replace(/4/g,'a'))
          ||filterSeg120(seg.replace(/3/g,'e'))))) // 123 filt3r/vorlag3n/eff3kt
-    return errJson(410,'templates_removed','Vorlagen, Filter und Effekte wurden entfernt.');
+    return errJson(410,'templates_removed','Filter/Vorlagen entfernt.'); // 135 kurz
   // 119/7360: Captcha/Turnstile gibt es nicht - nur
   // 'Ich bin kein Roboter'. Ehrlich 410 statt 503/404,
   // Nutzername-Segment bleibt Profil.
@@ -2038,7 +2038,7 @@ export async function handleRequest(request,env){
        &&(/(captcha|turnstile)/.test(seg)
          ||/(captcha|turnstile)/.test(seg.replace(/\d+/g,'')) // 120 c2aptcha
          ||/(captcha|turnstile)/.test(seg.replace(/4/g,'a').replace(/1/g,'i'))))) // 120 captch4/turnst1le
-    return errJson(410,'captcha_removed','Captcha gibt es nicht. Es gilt nur: Ich bin kein Roboter.');
+    return errJson(410,'captcha_removed','Kein Captcha. Nur: Ich bin kein Roboter.'); // 135 kurz
   // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
   // ist allgemein verboten - auch me/profile/location,
   // users/<id>/location, live/location, location/delete.
@@ -2117,7 +2117,7 @@ export async function handleRequest(request,env){
   const isGeneralLocation=!isUserProfile&&!isAvatarName
     &&locSegs[0]!=='dating'&&locSegs.some(isLocSeg);
   if(isDatingLocationVariant||isGeneralLocation)
-    return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
+    return errJson(410,'dating_location_only','Standort nur grob im Dating.'); // 135 kurz
   // 110/6471: Text-Senden ausserhalb Live/Spiele ehrlich
   // voice_only, auch ohne DB/kodiert (war generisch 503).
   // Alt-Verlauf lesen (GET messages/comments) bleibt, Live-/
@@ -2251,7 +2251,8 @@ export async function handleRequest(request,env){
     'reposts','telefonat','facetime','face-time','zoom','skype',
     'videotelefonie','videotelefonat','anrufen','sprachanruf',
     'telefonanruf','audiocall','audio-call','google-meet',
-    'creator','creators','meet','telefonieren','voicechat','voice-chat','sprachchat','audiochat','audio-chat','auth']);
+    'creator','creators','meet','telefonieren','voicechat','voice-chat','sprachchat','audiochat','audio-chat','auth',
+    'my-feed','news-feed','discover-feed','fyp','create-menu','creator-studio','zoom-meeting','teams','teams-call','microsoft-teams','webex','gotomeeting','google-meet2','shorts-app']); // 135/8971
   const segGone124=routeSegs113.some((seg,i)=>!isNameSeg113(i)
     &&(GONE_SEG126.has(seg)
       // like/likes/comment(s)/call(s) als Segment geloescht,
@@ -2262,7 +2263,8 @@ export async function handleRequest(request,env){
         &&!/^(dating\/)?matches\/\d+\//.test(guardPath))
       // 126/8082 Komposita + Provider-Login als Segment.
       ||/^(video-?hochladen|beitrag-?erstellen|neuer-?beitrag|video-?erstellen|create-?video|video-?create)$/.test(seg)
-      ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login$/.test(seg))
+      ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login\d*$/.test(seg) // 135 google-login2
+      ||/^(oauth|sso|openid)-(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)\d*$/.test(seg)) // 135 oauth-google
     &&!['live','games','game-rooms','support','admin'].includes(routeSegs113[0])
     &&!(routeSegs113[0]==='profile'
       &&['social','oauth','oauth2','sso'].includes(seg)));
@@ -2514,6 +2516,49 @@ export async function handleRequest(request,env){
       }
     }catch(e){/* Handler prueft selbst weiter */}
   }
+  // 135/8980 Fehler-Datei: Support/Bug-Report = Fehler-
+  // protokoll ans Admin-Team (app.js: Kategorie=Bereich,
+  // app_version, platform=Gerät, created_at=Server-Zeit,
+  // idempotent + Rate-Limit). Hier zentral: Feld-Aliase
+  // (bereich/area, version, geraet/device, fehler/error,
+  // details/stack; Client-Zeit verworfen, Server-Zeit gilt)
+  // kanonisch mappen + Passwörter/Tokens/Mails/Koordinaten/
+  // private Inhalte VOR dem Speichern filtern, damit sie
+  // nie in DB/Admin-Liste landen. Idempotency-Key-Header
+  // wird Body-Key, wenn keiner gesetzt ist.
+  const redact135=v=>typeof v!=='string'?v:v
+    .replace(/\b(passwort|password|passwd|pwd|token|secret|api[-_ ]?key|authorization|cookie|session|pin|code)\b\s*[:=]\s*\S+/gi,'$1: [entfernt]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/g,'Bearer [entfernt]')
+    .replace(/\b(xkeysib|sk|ghp|gho|github_pat)-[A-Za-z0-9_-]{8,}/g,'[entfernt]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,'[E-Mail entfernt]')
+    .replace(/\bDE\d{2}(?:\s?\d{4}){4}\s?\d{2}\b/g,'[IBAN entfernt]')
+    .replace(/-?\d{1,3}[.,]\d{4,}\s*[,;/]\s*-?\d{1,3}[.,]\d{4,}/g,'[Standort entfernt]')
+    .replace(/([?&](?:token|key|secret|password|code|session)=)[^&\s]+/gi,'$1[entfernt]');
+  let dispatchReq135=request;
+  if(method==='POST'&&guardPath==='support/bug-reports'){
+    try{const b135=await request.clone().json();
+      if(b135&&typeof b135==='object'&&!Array.isArray(b135)){
+        const alias135={bereich:'category',area:'category',
+          version:'app_version',geraet:'platform',gerät:'platform',
+          device:'platform',fehler:'title',error:'title',
+          details:'description',stack:'description',
+          beschreibung:'description',titel:'title'};
+        for(const [a,c] of Object.entries(alias135)){
+          if(b135[a]!==undefined){if(b135[c]===undefined)b135[c]=b135[a];delete b135[a];}}
+        for(const z of ['zeit','time','occurred_at','client_time','timestamp','datum'])
+          delete b135[z]; // Server-Zeit (created_at) ist die Wahrheit
+        const idem135=request.headers.get('idempotency-key');
+        if(idem135&&b135.idempotency_key===undefined)
+          b135.idempotency_key=idem135.trim();
+        for(const f of ['title','description','app_version','platform'])
+          if(typeof b135[f]==='string')b135[f]=redact135(b135[f]);
+        const h135=new Headers(request.headers);
+        h135.delete('content-length');
+        dispatchReq135=new Request(request.url,
+          {method,headers:h135,body:JSON.stringify(b135)});
+        try{if(request.cf)dispatchReq135.cf=request.cf;}catch(e){}
+      }}catch(e){/* kaputtes JSON meldet app.js ehrlich */}
+  }
   const dispatch=async(req)=>{
     if(guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') return handleModeration(req,env,guardPath);
     if(/^games\/(\d+\/voice|voice\/)/.test(guardPath)||/^game-rooms\/\d+\/voice/.test(guardPath)) return handleGameVoice(req,env,guardPath); // Snapshot 89
@@ -2529,7 +2574,7 @@ export async function handleRequest(request,env){
     if(/^dating\/matches\/\d+\//.test(guardPath)) return handleNew(req,env);
     if(LEGACY_EXACT.has(guardPath)||LEGACY_ADMIN_EXACT.has(guardPath)||LEGACY_PREFIX.some(p=>guardPath.startsWith(p))) return handleLegacy({request:req,env});
     return handleNew(req,env);};
-  let response=await dispatch(request);
+  let response=await dispatch(dispatchReq135);
   if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
     return errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');} // 107/6178 kein Interner Fehler
   // 105/5971 Interner Fehler Live/Freunde/Profil, Router-Seite:
@@ -2572,6 +2617,21 @@ export async function handleRequest(request,env){
   }
   // Snapshot 88 (KI7, 4270): Security-Header zentral fuer JEDE
   // API-Antwort; vorhandene Werte (Bild-Cache, CSP, Set-Cookie) bleiben.
+  // 135/8980: Alt-Meldungen mit Passwort/Token/Mail im Text
+  // auch in eigener/Admin-Liste nie roh zeigen.
+  if(/^(support|admin\/support)\/bug-reports(\/|$)/.test(guardPath)
+     &&(response.headers.get('content-type')||'').includes('application/json')){
+    try{const t135=await response.clone().text();
+      if(t135.length<=262144){const d135=JSON.parse(t135);
+        const walk135=v=>typeof v==='string'?redact135(v)
+          :Array.isArray(v)?v.map(walk135)
+          :v&&typeof v==='object'?Object.fromEntries(
+            Object.entries(v).map(([k,x])=>[k,walk135(x)])):v;
+        const h135=new Headers(response.headers);
+        h135.delete('content-length');
+        response=new Response(JSON.stringify(walk135(d135)),
+          {status:response.status,headers:h135});}}catch(e){}
+  }
   return finalize(response);
  }catch(e){
   // Snapshot 55 (KI8): Body-Fehler aus legacy.js ehrlich durchreichen.
