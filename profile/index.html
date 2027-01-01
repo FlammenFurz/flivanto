@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=101" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=101"><link rel="manifest" href="/manifest.webmanifest?v=101">
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=102" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=102"><link rel="manifest" href="/manifest.webmanifest?v=102">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
-<link rel="stylesheet" href="profile.css?v=101">
+<link rel="stylesheet" href="profile.css?v=102">
 </head>
 <body>
 <!-- Flivanto neu: Profil / Freunde / Posteingang / Dating.
@@ -20,7 +20,29 @@
      Hook fuer Backend: window.setBubbleDesign(id) bzw.
      FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
      optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
-<!-- Snapshot 105 (5951-5960): Beiträge/YouTube-Gemerkt/
+<!-- Snapshot 106 (6051-6060, Version 2027.01.01-102, ?v=102
+     wie die Shell - sonst laedt das Profil alte JS/CSS aus dem
+     Cache): Zahlen-Aliase als Liste/Objekt (following/videos)
+     vergiften echte Zaehler nicht mehr, veraltete Beitraege-
+     Antwort bindet keine Knoepfe doppelt, Wallet/Shop-Kauf mit
+     vollem Stand sagt ehrlich Rest 0, Premium-Kategorie findet
+     Premium-Artikel auch ohne Katalog-Kategorie und ein
+     Premium-Flag geht bei leerer Abo-Liste nicht verloren,
+     Support-Echo muss Art/Titel/Text/eigenes Konto bestaetigen
+     und gleiche Meldung geht nicht als Spam doppelt raus,
+     Test-Bot-Zugangsdaten lassen sich ausblenden, CSV exportiert
+     nur die gesuchten Buchungen (Formel-Schutz auch |), Export
+     kennt Wrapper-Formen, Profil-Links: nur flivanto.pages.dev
+     ist die echte Flivanto-Adresse (keine eigene Domain,
+     flivanto.de/.com/.app und Flivanto-Imitationen sind kein
+     Profil-Link), mehr Kurzlinks und direkte Programm-
+     Downloads (APK/EXE/...) als Profil-Link gesperrt. Flivo
+     erklaert Download (APK nur Android, iOS Safari), Domain
+     (pages.dev, Mail kann im Spam landen) und Spam melden/
+     blockieren. Wallet: ALLE Coins/Diamanten bis 0, kein
+     Schutz/Floor, nie negativ, Echtgeld aus. Premium nur
+     Extras, Basis gratis. Admin versteckt, nur MrFlammenfurz.
+     Snapshot 105 (5951-5960): Beiträge/YouTube-Gemerkt/
      Sprach-Kommentare laden mit Auto-Retry und gesunder
      Wrapper-Form statt 'Interner Fehler' (deutscher
      Serverfehler-Text/5xx wird nie roh gezeigt), Zahlen
@@ -60,7 +82,7 @@
      Erfolg nur mit Server-Echo. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo"><img src="/logo.svg?v=101" alt="Flivanto" width="680" height="200"></div>
+    <div class="flv-logo"><img src="/logo.svg?v=102" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
@@ -153,10 +175,10 @@
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
-<script src="profile.js?v=101" defer></script>
+<script src="profile.js?v=102" defer></script>
 <!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
      profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
      #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
-<script src="assistant.js?v=101" defer></script>
+<script src="assistant.js?v=102" defer></script>
 </body>
 </html>

@@ -1169,15 +1169,22 @@
              Ziel (Moderation umgangen) und Flivanto-Imitation
              als Subdomain/Label ist Phishing - beides kein
              Profil-Link, Vorschau/Anzeige/Speichern gleich. */
-          /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|v\.gd|rb\.gy|cutt\.ly|shorturl\.at|rebrand\.ly|bl\.ink|short\.io|s\.id)$/.test(host) ||
-          (labels.indexOf('flivanto') >= 0 &&
-           ['flivanto.pages.dev', 'flivanto.de', 'www.flivanto.de',
-            'flivanto.com', 'www.flivanto.com', 'flivanto.app',
-            'www.flivanto.app'].indexOf(host) < 0) ||
-          labels.some(function (l) {
-            return /flivanto/.test(l) &&
-              /(official|offiziell|admin|support|login|verify|verifiz)/.test(l);
-          })) return null;
+          /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|v\.gd|rb\.gy|cutt\.ly|shorturl\.at|rebrand\.ly|bl\.ink|short\.io|s\.id|lnkd\.in|buff\.ly|tiny\.cc|adf\.ly|ouo\.io|sh\.st|t\.ly|qr\.ae|short\.gy|clck\.ru|vk\.cc|u\.to)$/.test(host) || /* 106/6058 mehr Kurzlinks */
+          /* 106/6058: Flivanto hat KEINE eigene Domain - echt
+             ist nur flivanto.pages.dev. flivanto.de/.com/.app
+             gehoeren Flivanto nicht (nicht gekauft) und jede
+             andere Domain mit 'flivanto' im Label ist eine
+             Imitation/Phishing, kein Profil-Link. */
+          (host !== 'flivanto.pages.dev' &&
+           labels.some(function (l) {
+             return l.indexOf('flivanto') >= 0;
+           })) ||
+          /* 106/6057/6059: direkter Programm-Download als
+             Profil-Link (APK/EXE/...) ist Spam/Malware-Weg -
+             die echte App gibt es nur auf flivanto.pages.dev. */
+          (host !== 'flivanto.pages.dev' &&
+           /\.(apk|exe|msi|dmg|pkg|bat|cmd|scr|jar|ps1|sh|deb|rpm|appimage)$/i
+             .test(u.pathname))) return null;
       /* Snapshot 70 (2463): normalisierte href (Punycode/%-Kodierung)
          darf die Eingabe-Grenze nicht sprengen - das Backend lehnt
          >300 Zeichen ab, die Vorschau zeigte sonst ✓ fuer eine
@@ -1442,7 +1449,7 @@
       (pinned ? ' <span class="flv-pin-badge">⭐ Highlight</span>' : '') +
       '<span class="flv-post-meta">👁️ ' + postNum(v.views) + ' · ❤️ ' +
       postNum(v.likes_count) + ' · 💬 ' + postNum(v.comments_count) +
-      (strVal(v.username) ? ' · @' + esc(v.username) : '') + '</span></div>' +
+      (strVal(v.username) ? ' · @' + esc(strVal(v.username)) : '') + '</span></div>' + /* 106/6052 */
       '<div class="flv-post-act">' +
       (id
         ? '<a class="flv-btn sm alt" href="/#video/' + id + '">Ansehen</a>' : '') +
@@ -1718,6 +1725,7 @@
     body.innerHTML = '<p class="flv-note">Lädt …</p>';
     var done = function (html) { if (seq === postState.seq) body.innerHTML = html; };
     var failHtml = function (e) {
+      if (seq !== postState.seq) return; /* 106/6052 */
       done('<div class="flv-empty"><span class="big">⚠️</span>' +
         esc((e && e.message) || 'Das hat nicht geklappt.') +
         '<div class="flv-row"><button type="button" class="flv-btn" ' +
@@ -1739,6 +1747,10 @@
               seenYt[s.video_id]) return false;
           seenYt[s.video_id] = true; return true;
         });
+        /* 106/6052: veraltete Antwort (Reiter schon gewechselt)
+           bindet keine Knoepfe an die neue Liste - sonst loest
+           ein Klick Entfernen/Pin doppelt aus. */
+        if (seq !== postState.seq) return;
         done(saved.length ? saved.map(function (s) {
           return '<div class="flv-post"><img class="flv-post-thumb" alt="" ' +
             'loading="lazy" src="https://i.ytimg.com/vi/' + s.video_id +
@@ -1827,6 +1839,7 @@
           : '<div class="flv-empty"><span class="big">🎬</span>' +
             esc(emptyText) + '</div>');
       }
+      if (seq !== postState.seq) return; /* 106/6052: keine Doppel-Bindung */
       bindPinButtons(body);
       bindVoiceComments(body);
     }).catch(failHtml);
@@ -2464,8 +2477,13 @@
     boxes.forEach(function (b) {
       if (!b || typeof b !== 'object' || Array.isArray(b)) return;
       Object.keys(alias).forEach(function (k) {
+        /* 106/6051: Alias als Liste/Objekt (following:[...],
+           videos:[...] aus /me/profile) ist kein Zaehler und
+           darf den echten Zaehler daneben nicht als Wider-
+           spruch vergiften - nur Skalare zaehlen als Zahl. */
         var vals = alias[k].filter(function (f) {
-          return f in b && b[f] !== undefined && b[f] !== null;
+          return f in b && b[f] !== undefined && b[f] !== null &&
+            typeof b[f] !== 'object' && typeof b[f] !== 'boolean';
         }).map(function (f) { return b[f]; });
         if (!vals.length) return;
         any = true;
@@ -2594,7 +2612,14 @@
         });
       /* 5051/5151: Premium-Flag-Fallback nur ohne ausdrueckliches
          Aus in irgendeiner Quelle (Widerspruch = unbekannt). */
-      var plan = planStateFromSubs(r[3]) || premiumFlagPlan(me, pv);
+      /* 106/6054: leere, gesunde Abo-Liste darf ein echtes
+         Premium-Flag (z. B. Admin-Grant ohne Abo-Zeile) nicht
+         als 'Basis' verdecken - aktive Abo-Zeile gewinnt,
+         sonst das Flag, sonst ehrlich Basis/unbekannt. */
+      var subsPlan = planStateFromSubs(r[3]);
+      var flagPlan = premiumFlagPlan(me, pv);
+      var plan = (subsPlan && subsPlan.premium) ? subsPlan
+        : (flagPlan || subsPlan);
       var links = profileLinks(pv, me);
       var bio = bioText(me, pv);
       var banner = bannerUrl(pv, me);
@@ -4435,13 +4460,21 @@
       if (typeof shopState !== 'undefined' && shopState.buying) {
         return toast('Bitte kurz warten – ein Kauf läuft gerade.');
       }
+      if (walletState.exchanging) { /* 106/6053: kein Doppel-Tausch */
+        return toast('Bitte kurz warten – ein Tausch läuft gerade.');
+      }
       var n = parseExchangeAmount(amt.value, dir.value), got = preview(true); /* 5552 */
       if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
       if (got <= 0) return toast('Betrag zu klein für einen Tausch.');
       var from = dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten';
       var to = dir.value === 'coins_to_diamonds' ? 'Diamanten' : 'Coins';
+      /* 106/6053: voller Stand = ehrlich Rest 0, kein Schutz. */
+      var fullNow = exchangeable(dir.value === 'coins_to_diamonds'
+        ? 'coins' : 'diamonds');
       if (!confirm(fmtNum(n) + ' ' + from + ' gegen ' + fmtNum(got) + ' ' +
-          to + ' tauschen?')) return;
+          to + ' tauschen?' + (fullNow != null && n === fullNow
+            ? ' Das ist dein voller Stand – danach hast du 0 ' +
+              from + '.' : ''))) return;
       var sig = dir.value + ':' + n;
       /* Snapshot 73 (2766): gesendete Richtung/Betrag/Gutschrift
          festhalten - Erfolg nur, wenn das Server-Echo exakt dazu
@@ -4694,7 +4727,7 @@
     live_subscription_received: '⭐ Live-Abo erhalten',
     gift_sent: '🎁 Geschenk im Live gesendet', gift_received: '🎁 Geschenk im Live erhalten' };
   function txLabel(kind) {
-    if (TX_LABEL[kind]) return TX_LABEL[kind];
+    if (Object.prototype.hasOwnProperty.call(TX_LABEL, kind)) return TX_LABEL[kind]; /* 106/6055 */
     var s = strVal(kind).replace(/_/g, ' ').trim();
     /* Snapshot 79 (3366): unbekannte Art mit Echtgeld-Text
        (z. B. paypal_topup) wird nie als Kaufweg gezeigt. */
@@ -4822,8 +4855,21 @@
       var csvBtn = body.querySelector('#flv-tx-csv');
       if (csvBtn) csvBtn.addEventListener('click', function () {
         /* Snapshot 56 (1076): CSV aus den echt geladenen Buchungen
-           bauen - der Server kennt kein format=csv (JSON = kein CSV). */
-        if (!txs.length) return toast('Keine Buchungen zum Herunterladen.');
+           bauen - der Server kennt kein format=csv (JSON = kein CSV).
+           106/6057: exportiert wird, was die Suche zeigt (wie
+           beschriftet), nicht heimlich alle Buchungen. */
+        var shownTxs = txs;
+        var txRows = body.querySelectorAll('[data-tx-row]');
+        if (txRows.length === txs.length) {
+          shownTxs = txs.filter(function (t, i) {
+            return txRows[i].style.display !== 'none';
+          });
+        }
+        if (!shownTxs.length) {
+          return toast('Keine Buchungen zum Herunterladen.');
+        }
+        csvBtn.disabled = true; /* 106/6059: kein Doppel-Download */
+        setTimeout(function () { csvBtn.disabled = false; }, 1500);
         var q = function (v) {
           var s = strVal(v);
           /* Snapshot 58 (1269): CSV-Formel-Injection - Titel/Details
@@ -4831,7 +4877,7 @@
              werden. Snapshot 61 (1564): auch nach Leerzeichen;
              echte Zahlen laufen ueber qn und bleiben Zahlen
              (-50 wurde vorher als Text "'-50" exportiert). */
-          if (/^\s*[=+\-@\t\r]/.test(s)) s = "'" + s;
+          if (/^\s*[=+\-@|\t\r]/.test(s)) s = "'" + s; /* 106/6057: auch DDE '|' */
           return '"' + s.replace(/"/g, '""') + '"';
         };
         var qn = function (v) {
@@ -4846,7 +4892,7 @@
         var lines = [['Beleg', 'Datum', 'Art', 'Titel', 'Details',
           'Coins', 'Diamanten', 'Coins danach', 'Diamanten danach']
           .join(';')];
-        txs.forEach(function (t) {
+        shownTxs.forEach(function (t) { /* 106/6057 */
           var tid3 = txIdOf(t);
           /* 5054: CSV nur sichtbarer Text - versteckter
              Echtgeld-Titel/-Detail/-Art nicht exportieren. */
@@ -4870,8 +4916,9 @@
         a.download = 'flivanto-buchungen.csv';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-        toast('Buchungen als CSV heruntergeladen' +
-          (isTrunc(r) ? ' (neueste 200).' : '.'));
+        toast(shownTxs.length + ' Buchungen als CSV ' +
+          'heruntergeladen' +
+          (isTrunc(r) ? ' (neueste 200).' : '.')); /* 106/6057 */
       });
       var txQ = body.querySelector('#flv-tx-q');
       if (txQ) txQ.addEventListener('input', function () {
@@ -5237,6 +5284,16 @@
         return allItems.some(function (i) {
           return String(i.category) === String(c.id) && buyable(i); });
       }));
+    /* 106/6054: Premium-Artikel ohne eigene Katalog-Kategorie
+       (Kategorie z. B. premium_extras oder gar keine) muessen
+       ueber 'Premium ansehen' trotzdem findbar sein - sonst
+       landete der Knopf stumm bei 'Alle'. */
+    var hasPremiumItems = allItems.some(function (i) {
+      return buyable(i) && isPremiumItem(i); });
+    if (hasPremiumItems && !cats.some(function (c) {
+          return String(c.id) === 'premium'; })) {
+      cats.push({ id: 'premium', label: 'Premium', icon: '⭐' });
+    }
     /* Snapshot 49 (365): verschwundene Kategorie nicht als leere
        Sackgasse stehen lassen, Artikel ohne gueltigen Preis gar nicht
        erst mit totem Kaufbereich zeigen. */
@@ -5246,7 +5303,10 @@
     var itemsInCat = allItems.filter(function (i) {
       return buyable(i) &&
         (shopState.category === 'all' ||
-         String(i.category) === String(shopState.category));
+         String(i.category) === String(shopState.category) ||
+         /* 106/6054: Premium-Ansicht = alle Premium-Artikel,
+            egal welche Kategorie der Katalog ihnen gibt. */
+         (shopState.category === 'premium' && isPremiumItem(i)));
     });
     /* Snapshot 65 (1966): Suche/Sortierung/'nur bezahlbare'.
        Bezahlbar = Preis <= voller Stand;
@@ -5361,7 +5421,7 @@
     var seenProv = {};
     var providers = arrOf(topup.providers).filter(function (pr) {
       var pid = normField(pr.id);
-      if (!provLabels[pid] || seenProv[pid]) return false;
+      if (!Object.prototype.hasOwnProperty.call(provLabels, pid) || seenProv[pid]) return false; /* 106/6055 */
       seenProv[pid] = true; return true;
     });
     /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
@@ -5546,8 +5606,12 @@
         if (canNow != null && price > canNow) {
           return toast('Nicht genug Guthaben.');
         }
+        /* 106/6053: Preis = voller Stand geht, Rest ehrlich 0. */
         if (!confirm((strVal(item.name) && !realMoneyText(item.name) ? item.name : 'Artikel') + ' für ' + fmtNum(price) + ' ' +
-            (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
+            (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?' +
+            (canNow != null && price === canNow
+              ? ' Das ist dein voller Stand – danach hast du 0 ' +
+                (cur === 'coins' ? 'Coins' : 'Diamanten') + '.' : ''))) return;
         var sig = item.id + ':' + cur + ':' + price; /* 5656 Preiswechsel = neuer Key */
         if (!shopState.buyKeys[sig]) shopState.buyKeys[sig] = idemKey('shop');
         /* Snapshot 49 (365): waehrend eines Kaufs alle Kauf-Knoepfe
@@ -6121,8 +6185,17 @@
     reviewing: 'wird geprüft', fixed: 'behoben',
     closed: 'geschlossen' };
   function supportStatus(v) {
-    /* 5857: unbekannter Status ist nicht ehrlich 'offen'. */
-    return SUPPORT_STATUS[strVal(v)] || 'Status unbekannt';
+    /* 5857: unbekannter Status ist nicht ehrlich 'offen'.
+       106/6055: 'constructor'/'toString' sind keine Status -
+       Prototyp-Werte duerfen nie als Text im Profil stehen. */
+    var k = strVal(v);
+    return Object.prototype.hasOwnProperty.call(SUPPORT_STATUS, k)
+      ? SUPPORT_STATUS[k] : 'Status unbekannt';
+  }
+  function supportCatLabel(v) { /* 106/6055 */
+    var k = strVal(v);
+    return Object.prototype.hasOwnProperty.call(SUPPORT_CATS, k)
+      ? SUPPORT_CATS[k] : '💬 Meldung (Art unbekannt)';
   }
   /* Test-Bots erkennbar: Badge nur bei echtem true/1, ein
      String 'false'/'true' aus Altbestand macht niemanden
@@ -6160,13 +6233,13 @@
     return '<div class="flv-support-ticket' +
       (flagTrue(t.is_test_bot) ? ' bot' : '') +
       '"><div class="flv-kv"><span>' +
-      esc(SUPPORT_CATS[t.category] || '🐞 Bug / Fehler') +
+      esc(supportCatLabel(t.category)) + /* 106/6055 */
       ' · <b>' + esc(Array.from(strVal(t.title) || 'Meldung')
         .slice(0, 120).join('')) + '</b>' + /* 104/5849 */
       (validId(t.id) ? ' <small>#' + intVal(t.id) + '</small>'
         : '') +
       (admin && strVal(t.username)
-        ? ' · @' + esc(t.username) : '') +
+        ? ' · @' + esc(strVal(t.username)) : '') + /* 106/6055 */
       testBotBadge(t) +
       '</span><b>' + esc(supportStatus(t.status)) +
       '</b></div>' +
@@ -6223,8 +6296,8 @@
     var dTitle = strVal(draft.title) || strVal(draft.subject);
     var dDesc = strVal(draft.description) ||
       strVal(draft.message);
-    var dCat = SUPPORT_CATS[draft.category]
-      ? draft.category : 'bug';
+    var dCat = Object.prototype.hasOwnProperty.call(
+        SUPPORT_CATS, draft.category) ? draft.category : 'bug'; /* 106/6055 */
     body.innerHTML =
       '<label class="flv-label" for="flv-support-cat">Art</label>' +
       '<select class="flv-select" id="flv-support-cat">' +
@@ -6317,6 +6390,28 @@
         return toast('Bitte Fehler kurz beschreiben ' +
           '(mind. 5 Zeichen).');
       }
+      /* 106/6059 Spam-Schutz: dieselbe Meldung nicht doppelt
+         hintereinander (Doppel-Tipp/Spam) - erst nach 60 s
+         oder mit geaendertem Text wieder. Nur eigener Hash
+         im eigenen Konto-Schluessel, kein Text gespeichert. */
+      var spamKey = 'flv-support-last:' + (ownKey() || '?');
+      var spamSig = cat.value + '|' + t.toLowerCase() + '|' +
+        d.toLowerCase();
+      var spamHash = 0;
+      for (var si = 0; si < spamSig.length; si++) {
+        spamHash = ((spamHash << 5) - spamHash +
+          spamSig.charCodeAt(si)) | 0;
+      }
+      try {
+        var lastSpam = JSON.parse(
+          sessionStorage.getItem(spamKey) || 'null');
+        if (lastSpam && lastSpam.h === spamHash &&
+            Date.now() - lastSpam.at < 60000) {
+          return toast('Diese Meldung hast du gerade schon ' +
+            'gesendet – sie steht unten in deiner Liste. ' +
+            'Bitte nicht doppelt senden.');
+        }
+      } catch (e) {}
       send.disabled = true;
       var payload = { category: cat.value, title: t,
         description: d, platform: supportPlatform() };
@@ -6325,12 +6420,27 @@
       api('/support/bug-reports', { method: 'POST',
         body: payload }).then(function (r) {
         var rep = wrapField(r, 'bug_report'); /* 5856 */
-        if (!echoOk(r) || !rep || !validId(rep.id)) {
+        /* 106/6055: Echo muss MEINE Meldung sein - Art, Titel,
+           Text und (falls angegeben) eigenes Konto muessen
+           stimmen, eine fremde/alte Meldung ist kein Erfolg
+           und loescht den Entwurf nicht. */
+        if (!echoOk(r) || !rep || !validId(rep.id) ||
+            rep.category !== payload.category ||
+            strVal(rep.title).replace(/\s+/g, ' ').trim() !==
+              t.replace(/\s+/g, ' ') ||
+            strVal(rep.description).replace(/\s+/g, ' ').trim() !==
+              d.replace(/\s+/g, ' ') ||
+            (rep.username !== undefined &&
+             strVal(rep.username).trim().toLowerCase() !==
+               ownKey())) {
           throw new Error('Server hat die Meldung nicht ' +
             'bestätigt – dein Text bleibt stehen.');
         }
-        try { sessionStorage.removeItem(draftKey); }
-        catch (e) {}
+        try {
+          sessionStorage.removeItem(draftKey);
+          sessionStorage.setItem(spamKey, JSON.stringify(
+            { h: spamHash, at: Date.now() })); /* 106/6059 */
+        } catch (e) {}
         /* 5857: saveDraft() wuerde den geloeschten Entwurf
            leer wieder anlegen - nur Zaehler aktualisieren. */
         title.value = ''; desc.value = '';
@@ -6461,6 +6571,7 @@
           'die Support-Liste. Bestehende Bots bekommen ihr ' +
           'Bot-Passwort zurückgesetzt.')) return;
       seedBtn.disabled = true;
+      body.querySelector('#flv-testbot-result').innerHTML = ''; /* 106/6056 */
       api('/admin/test-bots/seed', { method: 'POST',
         body: { count: count } }).then(function (r) {
         if (accStale(body, seq) || !canAdmin(state.me)) return;
@@ -6482,11 +6593,17 @@
             'vollständig bestätigt.');
         }
         /* Zugangsdaten nur hier im Admin-Bereich zeigen,
-           nirgends speichern/loggen. */
-        body.querySelector('#flv-testbot-result').innerHTML =
+           nirgends speichern/loggen. 106/6056: sofort wieder
+           ausblendbar, damit Passwoerter nicht im DOM stehen
+           bleiben, wenn das Handy weitergegeben wird. */
+        var resultEl = body.querySelector('#flv-testbot-result');
+        resultEl.innerHTML =
           '<p class="flv-note">✅ Test-Bots bereit – ihre ' +
           'Meldungen stehen unten in der Liste. ' +
           'Zugangsdaten nur für dich, nicht weitergeben:</p>' +
+          '<div class="flv-row"><button type="button" ' +
+          'class="flv-btn sm alt" id="flv-testbot-hide">' +
+          '🙈 Zugangsdaten ausblenden</button></div>' +
           bots.map(function (b) {
             return '<div class="flv-support-ticket bot">' +
               '<div class="flv-kv"><span><b>' +
@@ -6500,6 +6617,11 @@
               'bestätigt)<br>Passwort: <code>' +
               esc(strVal(b.password)) + '</code></p></div>';
           }).join('');
+        var hideBtn = resultEl.querySelector('#flv-testbot-hide');
+        if (hideBtn) hideBtn.addEventListener('click', function () {
+          resultEl.innerHTML = '<p class="flv-note">🙈 ' +
+            'Zugangsdaten ausgeblendet.</p>'; /* 106/6056 */
+        });
         toast('🤖 ' + count + ' Test-Bot(s) bereit, ' +
           'Meldungen stehen in der Support-Liste.');
         seedBtn.disabled = false;
@@ -6676,7 +6798,10 @@
     if (ex) ex.addEventListener('click', function () {
       ex.disabled = true;
       api('/me/export').then(function (r) {
-        var expData = r.export || r;
+        /* 106/6057: Export auch in gesunder Wrapper-Form
+           (data/result/response/payload) finden, Konto-Echo
+           unten bleibt Pflicht. */
+        var expData = wrapField(r, 'export') || r;
         /* Snapshot 86 (4050): Export nur als Erfolg zeigen,
            wenn er nachweislich das eigene Konto ist (konto-
            Echo) und kein Widerspruch (success:false) vorliegt -
