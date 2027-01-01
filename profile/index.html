@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=121" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=121"><link rel="manifest" href="/manifest.webmanifest?v=121">
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=122" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=122"><link rel="manifest" href="/manifest.webmanifest?v=122">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
-<link rel="stylesheet" href="profile.css?v=121">
+<link rel="stylesheet" href="profile.css?v=122">
 </head>
 <body>
 <!-- Flivanto neu: Profil / Freunde / Posteingang / Dating.
@@ -20,6 +20,15 @@
      Hook fuer Backend: window.setBubbleDesign(id) bzw.
      FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
      optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
+<!-- Snapshot 126 (8041-8050, ?v=122, Version
+     2027.01.01-122): Profil/Wallet alles Coins+
+     Diamanten bis exakt 0 kein Schutz/Floor,
+     Premium nur Extras Basis frei ehrlich, Admin
+     versteckt kein Badge, Freunde einladen
+     wegmachbar bleibt weg, Support, Download
+     Android/iOS ehrlich keine eigene Domain
+     Mail kann Spam. Keine Beitraege/Highlights/
+     Social. Erfolg nur Server-Echo. -->
 <!-- Snapshot 125 (7941-7950, ?v=121, Version
      2027.01.01-121): Profil kompakt (Banner/Avatar/
      Karten enger, Treffer >=48px), Wallet alles bis
@@ -166,7 +175,7 @@
      Spam-Hinweise ehrlich. Erfolg nur mit Server-Echo. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo"><img src="/logo.svg?v=121" alt="Flivanto" width="680" height="200"></div>
+    <div class="flv-logo"><img src="/logo.svg?v=122" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
@@ -259,10 +268,10 @@
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
-<script src="profile.js?v=121" defer></script>
+<script src="profile.js?v=122" defer></script>
 <!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
      profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
      #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
-<script src="assistant.js?v=121" defer></script>
+<script src="assistant.js?v=122" defer></script>
 </body>
 </html>

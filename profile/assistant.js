@@ -1,4 +1,4 @@
-/* Flivanto - Flivo Assistent (Snapshot 125, KI5)
+/* Flivanto - Flivo Assistent (Snapshot 126, KI5)
    Ehrliche lokale Logik, kein externes KI-Modell.
    Kern nur: Dating, Chat, Live, Spiele, Profil, Wallet,
    Geschenke, Support, Admin, News. Feed/Beitraege/
@@ -75,7 +75,7 @@
     { id: 'profile', keys: ['profil', 'bio', 'profilbild', 'banner', 'links', 'konto', 'account', 'banner verdeckt', 'profilbild verdeckt', 'banner aendern', 'banner ändern', 'zahlen im profil', 'zahlen aktualisieren', 'zahlen automatisch', 'follower zahl aktualisiert', 'zahlen live', 'profil zahlen neu laden', 'zahlen neu laden', 'zahlen flackern', 'flackern', 'zahlen automatisch aktualisieren', 'guthaben automatisch', 'support status automatisch'] /* 116/7058 */ /* 113/6759 */, /* 109/6360 */
       title: 'Profil',
       text: 'Im Profil siehst du Banner, Profilbild, Bio, Interessen, Links (wenn gespeichert) und deine echten Zahlen (Gefolgt/Follower) – Follower/Gefolgt antippen öffnet die echten Listen. Die Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – du musst nichts manuell neu laden; „–“ heißt unbekannt, nicht 0. Über „Profil bearbeiten“ änderst du Name, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (antippen oder „Profilbild einrichten“, Bild auswählen oder direkt fotografieren, Zuschnitt mit Vorschau – ziehen, zoomen, drehen –, hochladen oder entfernen; gespeichert ist es erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 eigene Links (nur https://, keine Kurzlinks, die das Ziel verstecken, Domain ohne https:// wird ergänzt, mit Live-Vorschau/Testen, Name und Adresse, Reihenfolge änderbar; Video-Plattform-Links sind nicht möglich, andere öffnen in einem neuen Tab). Banner ist voll sichtbar und wird nicht vom Profilbild verdeckt (das sitzt darunter); beide kannst du direkt im Profilkopf antippen, und bei einem kurzen Ladefehler lädt das Bild automatisch erneut; offene Punkte der Profil-Stärke sind Knöpfe zum Einrichten. Spiele-Statistiken stehen dort nur für die 8 Spiele (Mensch ärgere Dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz) und nur mit echten Server-Zahlen. Darunter Wallet mit Buchungen, Shop, Einstellungen und Support & Bug-Reports: dort schreibst du eine Meldung (Art, Titel, Beschreibung), sie landet im Support und du siehst deine Meldungen mit Status (offen, wird geprüft, behoben, geschlossen). Test-Bots, die die Funktion prüfen, schreiben ihre eigene Meldung dort und sind überall als 🤖 Test-Bot gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support, und kein Bot antwortet in deiner Meldung. Direkt dorthin geht es per #support am Profil-Link. Im Shop, beim Tauschen, für Premium und für Geschenke im Live sind alle deine Coins und Diamanten benutzbar, Max ist der volle Stand. Deine Stadt wird nur im Dating gezeigt, wenn du das ausdrücklich einschaltest – nie im Profil. Admin ist öffentlich nicht erkennbar – es gibt kein sichtbares Admin-Abzeichen und keinen Rang am Profil.' },
-    { id: 'friends', keys: ['freund', 'folgen', 'follower', 'posteingang', 'nachricht', 'inbox', 'freunde einladen', 'einladung wegmachen', 'einladen weg', 'einladung ausblenden', 'einladung wieder anzeigen', 'einladung kommt wieder', 'karte kommt wieder'] /* 119/7343 */,
+    { id: 'friends', keys: ['freund', 'folgen', 'follower', 'posteingang', 'nachricht', 'inbox', 'freunde einladen', 'einladung wegmachen', 'einladen weg', 'einladung ausblenden', 'einladung wieder anzeigen', 'einladung kommt wieder', 'karte kommt wieder', 'einladungskarte', 'invite karte', 'einladen karte', 'karte wegmachen' /* 126/8046 */] /* 119/7343 */,
       title: 'Freunde & Posteingang',
       text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Dort steht auch die Karte „Freunde einladen“: Sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – nur der ausdrückliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder (wenn dein Browser Speichern blockiert, bleibt sie wenigstens für diese Sitzung weg und die App sagt das ehrlich). Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über „Folgen“ an seinem Profil.' },
     { id: 'games', keys: ['spiel', 'games'],
@@ -101,7 +101,9 @@
     q = String(q || '')
       .replace(/[\u3002\uff0e\u2024]/g, '.')
       .replace(/\[\s*(\.|dot)\s*\]|\(\s*(\.|dot)\s*\)/g, '.')
-      .replace(/\s+dot\s+/g, '.') /* 124/7850 */
+      .replace(/\s+(dot|punkt)\s+/g, '.') /* 124/7850 + 126/8050 */
+      .replace(/\bwww\s+(?=flivanto)/g, 'www.')
+      .replace(/flivanto\s+(de|com|app|net|org|io|dev)\b/g, 'flivanto.$1')
       .replace(/flivanto\s*[.-]\s*/g, 'flivanto.');
     /* 116/7055: klare Absicht schlaegt Schluessel-Summe -
        'Bug im Wallet melden' ist Support (nicht Wallet),
@@ -115,13 +117,14 @@
       return null;
     };
     if (/\b(support|bug|fehler melden|bugreport|bug-report|fehlerbericht|fehler report)\b/.test(q) ||
-        /meldung (schreiben|senden|status)/.test(q)) {
+        /meldung (schreiben|senden|status|kategorie)/.test(q) ||
+        /kategorie.*meldung/.test(q)) { /* 126/8047 */
       return byId('support');
     }
     /* 117/7156+7159: Admin-Badge-/Fake-Domain-/Mail-Spam-
        Absicht schlaegt Premium/Download/Register-Summe. */
     if (/(admin|owner|chef|boss|inhaber)/.test(q) &&
-        /(badge|abzeichen|erkennen|schalter|versteckt|rang|oeffentlich|öffentlich)/.test(q)) { /* 121/7549 */
+        /(badge|abzeichen|erkennen|schalter|versteckt|rang|krone|sichtbar|oeffentlich|öffentlich)/.test(q)) { /* 121/7549 + 126/8045 */
       return byId('admin');
     }
     /* 121/7546: echte Adresse erst rausrechnen, sonst
@@ -140,7 +143,10 @@
     if (/(gesichts|beauty|face)[- ]?filter|filter.*(kaufen|extra|premium|gibt es)|premium.*filter/.test(q)) {
       return byId('premium');
     }
-    if (/\bpremium\b/.test(q)) return byId('premium');
+    if (/\bpremium\b/.test(q) ||
+        /basis.*(gratis|kostenlos|frei|funktionen)/.test(q)) {
+      return byId('premium'); /* 126/8043 Basis frei */
+    }
     var best = null, bestScore = 0;
     HELP.forEach(function (h) {
       var score = 0;
@@ -200,7 +206,11 @@
         '„Hey, ich fand dein Profil sympathisch. Ich suche erstmal nette Gespräche ohne Druck – magst du dich ein bisschen austauschen?“\n' +
         'Tipp: Geh auf etwas Konkretes aus dem Profil ein und akzeptiere ein Nein oder keine Antwort respektvoll.';
     }
-    if (has(q, ['geschenk idee', 'geschenkidee', 'geburtstag'])) {
+    /* 126/8049: Geburtstag allein (Registrierung 18+)
+       ist keine Geschenk-Idee. */
+    if (has(q, ['geschenk idee', 'geschenkidee']) ||
+        (q.indexOf('geburtstag') !== -1 &&
+         q.indexOf('geschenk') !== -1)) {
       return 'Geschenk-Ideen als Vorschläge: etwas Persönliches (Foto, handgeschriebene Karte), ein gemeinsames Erlebnis (Essen, Ausflug), oder – im Flivanto-Live – ein Geschenk an die Person, wenn sie gerade live ist. Sag mir, für wen und ungefähr welches Budget, dann wird es genauer. Echte Preise kann ich offline nicht prüfen.';
     }
     if (has(q, ['tagesplan', 'tag planen', 'was soll ich heute', 'langeweile', 'mir ist langweilig'])) {

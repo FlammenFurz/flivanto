@@ -1060,7 +1060,13 @@
            Backend (Klick des Nutzers, kein Auto-Abruf). */
         !/(^|\.)(ngrok\.io|ngrok-free\.app|ngrok\.app|trycloudflare\.com|loca\.lt|serveo\.net|localhost\.run)$/
           .test(iu.hostname.toLowerCase()) &&
-        !/\.home\.arpa$/.test(iu.hostname.toLowerCase());
+        !/\.home\.arpa$/.test(iu.hostname.toLowerCase()) &&
+        /* 126/8041: Bild-Auto-Abruf von Fake-Flivanto-Host
+           (flivanto.de & Co.) ist Tracking/Phishing -
+           echt ist nur flivanto.pages.dev. */
+        !(iu.hostname.toLowerCase() !== 'flivanto.pages.dev' &&
+          iLabels.some(function (l) {
+            return l.indexOf('flivanto') >= 0; }));
       /* Snapshot 78 (3270): Fremd-Port ist ein Probe-Abruf. */
       return iu.protocol === 'https:' && iHostOk && !iu.port &&
         !iu.username && !iu.password ? v : null;
@@ -1140,7 +1146,7 @@
     var domainLabel = v.toLowerCase()
       .replace(/[\u3002\uff0e\u2024]/g, '.')
       .replace(/\[\s*(\.|dot)\s*\]|\(\s*(\.|dot)\s*\)/g, '.')
-      .replace(/\s+dot\s+/g, '.') /* 124/7841 flivanto dot de */
+      .replace(/\s+(dot|punkt)\s+/g, '.') /* 124/7841 + 126/8041 punkt */
       .replace(/\s*\.\s*/g, '.');
     var fakeDomainLabel =
       /(^|[^a-z0-9-])(www\.)?flivanto[.-][a-z]{2,}/.test(domainLabel) &&
@@ -1202,7 +1208,7 @@
         /(support|supporter|staff|official|verified|owner|inhaber|founder)$/.test(compactLabel) ||
         /(^|[^a-zäöüß])staff[A-ZÄÖÜ]/.test(checkLabel) ||
         fakeDomainLabel ||
-        /(🛡️|🛡|👑|✔️|☑️|✅|🔰)/.test(v) || /* 124/7841 Badge auch mitten im Namen */
+        /(🛡️|🛡|👑|✔️|☑️|✅|🔰|⭐|🌟)/.test(v) || /* 124/7841 + 126/8041 Premium-Stern ist Badge */
         /^(🛡️|🛡|👑|✔️|☑️|✅|🔰)+$/.test(v.replace(/\s/g, ''))) {
       label = '';
     }
@@ -1279,8 +1285,8 @@
              Profil-Link (APK/EXE/...) ist Spam/Malware-Weg -
              die echte App gibt es nur auf flivanto.pages.dev. */
           (host !== 'flivanto.pages.dev' &&
-           /\.(apk|exe|msi|dmg|pkg|bat|cmd|scr|jar|ps1|sh|deb|rpm|appimage|zip|rar|7z|iso|img|com|pif|vbs|js|wsf|hta)$/i
-             .test(u.pathname)) ||
+           /(\.|%2e)(apk|exe|msi|dmg|pkg|bat|cmd|scr|jar|ps1|sh|deb|rpm|appimage|zip|rar|7z|iso|img|com|pif|vbs|js|wsf|hta)(\/|$)/i
+             .test(u.pathname)) || /* 126/8041 .apk/ und %2eapk */
           /* 112 (6656): Video-Plattform-Bereich komplett
              entfernt - solche Links sind kein Profil-Link
              mehr (Anzeige/Vorschau/Speichern gleich). */
@@ -1333,17 +1339,27 @@
       /* Snapshot 62 (1662): erste echte Zeichenkette gewinnt - ein
          Objekt in url/label darf href/title nicht verdecken. */
       /* 111/6556: url!=href ist Widerspruch, kein Link. */
+      /* 126/8041: url/href gleich nach Normalisierung
+         (example.de vs example.de/) ist derselbe Link,
+         echt verschieden bleibt Widerspruch = kein Link. */
       var urlRaw = typeof l === 'string' ? l
         : l && typeof l === 'object'
           ? (typeof l.url === 'string' && l.url.trim() &&
-             typeof l.href === 'string' && l.href.trim() &&
-             l.url.trim() !== l.href.trim() ? null
+             typeof l.href === 'string' && l.href.trim()
+             ? (safeProfileLink(l.url, 1000) &&
+                safeProfileLink(l.url, 1000) ===
+                  safeProfileLink(l.href, 1000) ? l.url : null)
              : typeof l.url === 'string' && l.url.trim() ? l.url : l.href) : null;
       var url = safeProfileLink(urlRaw, 1000);
       if (!url || seen[url]) return;
       seen[url] = true;
+      /* 126/8041: label!=title ist Widerspruch - dann
+         ehrlich nur die Ziel-Domain, kein erster gewinnt. */
       var labelRaw = l && typeof l === 'object'
-        ? (typeof l.label === 'string' && l.label.trim() ? l.label : l.title) : '';
+        ? (typeof l.label === 'string' && l.label.trim() &&
+           typeof l.title === 'string' && l.title.trim() &&
+           l.label.trim() !== l.title.trim() ? ''
+           : typeof l.label === 'string' && l.label.trim() ? l.label : l.title) : '';
       var label = cleanLinkLabel(labelRaw, new URL(url).hostname);
       out.push({ label: label, url: url });
     });
@@ -3266,7 +3282,7 @@
   }
   function fmtEur(v) {
     var n = numVal(v);
-    if (n === 0) n = 0; /* 125/7942: kein -0,00 EUR */
+    if (n === 0 || Math.round(n * 100) === 0) n = 0; /* 125/7942 + 126/8042 kein -0,00 */
     return n == null ? '–' : n.toLocaleString('de-DE',
       { style: 'currency', currency: 'EUR' });
   }
@@ -3301,6 +3317,8 @@
     var strNonZero = typeof v === 'string' && /[1-9]/.test(v);
     if (typeof v === 'string') {
       var dt = v.trim();
+      /* 126/8042: '5.'/'5,' ist derselbe volle Stand 5. */
+      if (/^[+-]?\d+[.,]$/.test(dt)) dt = dt.slice(0, -1);
       /* 111/6552: eindeutige dt. Schreibweise ist derselbe
          volle Stand/Preis (6.711.409.396, 1.000,5, 1 000,
          10,5, ,5) - sonst Wallet unbenutzbar/'-'. Ein
@@ -3554,7 +3572,10 @@
       if (!o) return;
       ['premium_until', 'premium_expires_at', 'premium_expiry',
        'premium_ends_at', 'premium_valid_until',
-       'premium_end_at', 'premium_expire_at'].forEach(function (f) {
+       'premium_end_at', 'premium_expire_at',
+       /* 126/8044: Ablauf auch expiry_date/end_date/valid_to */
+       'premium_expiry_date', 'premium_end_date',
+       'premium_valid_to', 'premium_expire_date'].forEach(function (f) {
         if (o[f] === undefined || o[f] === null) return;
         var t = expiryTime(o[f]);
         if (!isFinite(t) || t <= Date.now()) bad = true;
@@ -3648,7 +3669,8 @@
     /* 124/7843: premium_off/expired ist AUS, nie Premium. */
     var premOffField = [i.tier, i.plan, i.type, i.premium_plan,
       i.subscription_plan, i.category, i.category_id, i.id,
-      i.item_id, i.sku, i.slug, i.name, i.title].some(function (v) {
+      i.item_id, i.sku, i.slug, i.name, i.title, i.subtitle,
+      i.label].some(function (v) { /* 126/8043 */
         return /premium[\s_-]+(off|expired|inactive|cancelled|canceled|disabled|aus)([\s_-]|$)/.test(normField(v) || strVal(v).toLowerCase());
       });
     if (premOffField) return false;
@@ -3670,19 +3692,26 @@
       .map(function (v) { return strVal(v).trim().toLowerCase(); })
       .filter(Boolean);
     var tok0 = function (v) {
+      /* 126/8043: PremiumExtra/PremiumAbo ist Premium,
+         'ohne/kein Premium' ist es ausdruecklich nicht. */
       return !/(^|[_\-+])(not|no|non)[_-]premium/.test(v) &&
-        /(^|[_\-+\s])premium([_\-+\s]|\d|$)/.test(v);
+        !/(ohne|kein|keine|not|no|non)[\s_-]*premium/.test(v) &&
+        /(^|[_\-+\s])premium([_\-+\s]|\d|$|extra|plus|abo|paket|bundle|goldring)/.test(v);
     };
     /* 125/7944: Premium auch nur im Namen/Titel ist
        Premium-Extra, nie Gratis-Basis (Basis bleibt frei). */
-    var namePrem = [i.name, i.title].map(function (v) {
+    var namePrem = [i.name, i.title, i.subtitle, i.label].map(function (v) { /* 126/8043 */
       return strVal(v).trim().toLowerCase();
     }).some(tok0);
     var named = tierPrem || cats.some(tok0) || ids.some(tok0) ||
       namePrem;
+    var flagStr = function (x) { return typeof x === 'string' &&
+      /^(true|1|yes|ja|on)$/i.test(x.trim()); }; /* 126/8043 */
     var flagOn = flagTrue(i.premium) || flagTrue(i.is_premium) ||
       flagTrue(i.premium_active) || flagTrue(i.extras_premium) ||
-      flagTrue(i.has_premium); /* 121/7543 */
+      flagTrue(i.has_premium) || flagStr(i.premium) ||
+      flagStr(i.is_premium) || flagStr(i.premium_active) ||
+      flagStr(i.extras_premium) || flagStr(i.has_premium);
     /* 118/7252: Basis-Tier + Premium-ID/Kategorie ist
        Widerspruch (110/6455) - nie Premium raten. */
     /* 119/7344: Basis-Tier + Premium-Flag ist ebenso
@@ -3714,6 +3743,9 @@
       .join(' ');
     return /(^|[^a-zäöüß])(gesichts|beauty|face)?[\s_-]*filters?(paket|set|pack|bundle|box)?([^a-zäöüß]|$)/
       .test(fields) ||
+      /* 126/8043: Filtereffekte/Beauty-Effekte sind Filter. */
+      /(filter(effekt|effekte|extra|extras)|(gesichts|beauty|face)[\s_-]*effekte?)([^a-zäöüß]|$)/
+        .test(fields) ||
       /(^|[\s_-])(gesichtsfilter|beautyfilter|facefilter|filterpaket|filterset|filterpack)(paket|set|pack)?([\s_-]|$)/
         .test(fields); /* 124/7843 */
   }
@@ -3746,7 +3778,8 @@
     });
   }
   function isFreeBasisItem(i) {
-    if (!i || typeof i !== 'object' || isPremiumItem(i)) return false;
+    if (!i || typeof i !== 'object' || isPremiumItem(i) ||
+        isFilterItem(i)) return false; /* 126/8043 Filter nie Basis */
     if (isLiveGiftItem(i)) return false;
     /* 108/6259: Basis gratis heisst kein Echtgeld-Preis -
        price_eur/fiat/stripe-Feld macht nie 'gratis enthalten'
@@ -3835,7 +3868,8 @@
        ({total|count|value|amount:..}) sind derselbe volle
        Stand; negativ/Exponent/Hex bleibt unbekannt. */
     if (v && typeof v === 'object' && !Array.isArray(v)) {
-      var inner = ['total', 'count', 'value', 'amount'].filter(
+      var inner = ['total', 'count', 'value', 'amount', 'balance',
+        'total_balance', 'current_balance'].filter( /* 126/8042 */
         function (g) { return v[g] !== undefined && v[g] !== null; });
       /* 110/6453: {total:5,count:5} ist derselbe volle Stand;
          Widerspruch bleibt unbekannt, nie Fake-0. */
@@ -3872,13 +3906,20 @@
       'balance_coins', 'coinsBalance', 'coinBalance', 'balanceCoins',
       'total_coins', 'totalCoins', 'coins_total', 'coin',
       'wallet_coins', 'walletCoins', 'current_coins',
-      'remaining_coins'],
+      'remaining_coins',
+      /* 126/8042: Gesamtstand-Aliase coin_total & Co. */
+      'coin_total', 'current_balance_coins', 'coins_current_balance',
+      'wallet_balance_coins', 'total_balance_coins',
+      'coins_wallet_balance'],
     diamonds: ['diamonds', 'diamonds_balance', 'diamond_balance',
       'balance_diamonds', 'diamondsBalance', 'diamondBalance',
       'balanceDiamonds', 'total_diamonds', 'totalDiamonds',
       'diamonds_total', 'diamond', 'wallet_diamonds',
       'walletDiamonds', 'current_diamonds',
-      'remaining_diamonds'] };
+      'remaining_diamonds',
+      'diamond_total', 'current_balance_diamonds',
+      'diamonds_current_balance', 'wallet_balance_diamonds',
+      'total_balance_diamonds', 'diamonds_wallet_balance'] };
   function balAlias(w, cur) {
     if (!walletObj(w) || !BAL_ALIAS[cur]) return null;
     var seen = null, bad = false;
@@ -3921,6 +3962,8 @@
      cur + '_available_balance', 'balance_available_' + cur,
      'available' + cap + 'Balance', cur + 'AvailableBalance',
      cur + '_spendable_balance', 'spendable' + cap + 'Balance',
+     cur + '_balance_available', cur + '_balance_spendable',
+     cur + '_balance_free', 'free_balance_' + cur, /* 126/8042 */
      cur + '_free_balance', 'free' + cap + 'Balance']
       .forEach(
       function (f) {
@@ -4297,12 +4340,20 @@
      'admin,user') - Widerspruch bleibt fail-closed. */
   function roleList(me) {
     if (!me) return [];
-    if (Array.isArray(me.roles)) return me.roles;
-    if (typeof me.roles === 'string') {
-      return me.roles.split(/[,;|]+/).map(function (x) {
-        return x.trim();
-      }).filter(Boolean);
+    /* 126/8045: 'admin user' (String oder Array-Eintrag)
+       ist Admin+User = Widerspruch, kein Admin-Beweis.
+       'super admin' bleibt Admin (super + admin). */
+    var splitRoles = function (v) {
+      return typeof v === 'string'
+        ? v.split(/[,;|\s]+/).filter(Boolean) : [v];
+    };
+    if (Array.isArray(me.roles)) {
+      var out = [];
+      me.roles.forEach(function (x) {
+        out = out.concat(splitRoles(x)); });
+      return out;
     }
+    if (typeof me.roles === 'string') return splitRoles(me.roles);
     return [];
   }
   function adminFlag(me) {
@@ -4352,7 +4403,27 @@
     var roleRaw = adminField(me, ['role', 'user_role', 'rank']); /* 109/6356 */
     if (typeof roleRaw === 'string' && roleRaw.trim()) {
       var r = normRole(roleRaw);
-      return r === 'admin' || r === 'superadmin';
+      /* 126/8045: Rang admin + roles user/moderator oder
+         is_admin/can_admin/capabilities ausdruecklich aus
+         ist Widerspruch = kein Panel (fail-closed). */
+      if (r === 'admin' || r === 'superadmin') {
+        if (roleList(me).some(function (x) {
+              var rr = normRole(x);
+              return rr === 'user' || rr === 'moderator'; })) {
+          return false;
+        }
+        if (adminFlag(me) === false ||
+            adminFlag(me) === 'conflict') return false;
+        var canF = adminField(me, ['can_admin', 'canAdmin']);
+        var capF = me.capabilities &&
+          typeof me.capabilities === 'object'
+          ? adminField(me.capabilities,
+              ['admin_panel', 'adminPanel']) : undefined;
+        if (canF === false || canF === 0 ||
+            capF === false || capF === 0) return false;
+        return true;
+      }
+      return false;
     }
     /* Snapshot 74 (2867): kaputter Rang (Zahl/Objekt) ist ein
        Widerspruch, kein fehlender Rang - can_admin oeffnet dann
@@ -4421,6 +4492,18 @@
           return rr === 'user' || rr === 'moderator';
         })) return false;
     if (adminFlag(me) === 'conflict') return false; /* 125/7945 */
+    /* 126/8045: Admin+User-Widerspruch zeigt auch
+       keinen Schalter; is_admin aus + Rang admin ebenso. */
+    if (roleList(me).some(function (x) {
+          var a = normRole(x);
+          return a === 'admin' || a === 'superadmin'; }) &&
+        roleList(me).some(function (x) {
+          var b = normRole(x);
+          return b === 'user' || b === 'moderator'; })) {
+      return false;
+    }
+    if ((r === 'admin' || r === 'superadmin') &&
+        adminFlag(me) === false) return false;
     return r === 'admin' || r === 'superadmin' ||
       adminFlag(me) === true || /* 125/7945 Schalter erreichbar */
       /* 5060: roles-Admin (canAdmin-Weg) braucht den Schalter
@@ -4578,7 +4661,7 @@
       'herunterladen, nie von anderen Seiten oder aus Chats ' +
       '(Schadsoftware-Gefahr). iPhone/iOS: flivanto.pages.dev in ' +
       'Safari öffnen, Teilen → „Zum Home-Bildschirm“ – eine ' +
-      'App-Store-App gibt es noch nicht.</p>' +
+      'App im App Store oder Play Store gibt es noch nicht.</p>' + /* 126/8050 */
       '<p class="flv-note">📧 Die Bestätigungs- und ' +
       'Passwort-E-Mail kann im Spam-/Junk-Ordner landen – ' +
       'bitte auch dort prüfen, bevor du dich erneut ' +
@@ -7153,7 +7236,9 @@
       /* 110/6457: wie Backend (app.js) - dieselben Aliase. */
       pending_review: 'reviewing', awaiting_review: 'reviewing',
       in_pruefung: 'reviewing', in_prüfung: 'reviewing',
-      abgeschlossen: 'closed', fertig: 'fixed' };
+      abgeschlossen: 'closed', fertig: 'fixed',
+      /* 126/8047 */ gelöst: 'fixed', geloest: 'fixed',
+      wartend: 'reviewing', bearbeitung: 'reviewing' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -7183,7 +7268,14 @@
          ist Bug - sonst 'Art unbekannt' trotz klarer Art. */
       geschenke: 'live', geschenk: 'live', gifts: 'live',
       gift: 'live', fehler_melden: 'bug',
-      support: 'sonstiges', hilfe: 'sonstiges' };
+      support: 'sonstiges', hilfe: 'sonstiges',
+      /* 126/8047: klare Arten statt 'Art unbekannt' */
+      coins: 'wallet', diamanten: 'wallet', diamonds: 'wallet',
+      passwort: 'login', registrierung: 'login',
+      banner: 'profil', profilbild: 'profil',
+      freunde: 'chat', download: 'sonstiges',
+      admin: 'sonstiges', news: 'sonstiges',
+      einstellungen: 'profil' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -7235,13 +7327,14 @@
     /* 111/6554: Titel-/Text-Alias-Widerspruch = unbekannt
        statt erster gewinnt. */
     var titles = [o.title, o.subject, o.name].map(strVal)
-      .filter(function (x) { return x.trim(); });
+      .map(function (x) { return x.trim(); }) /* 126/8047 */
+      .filter(Boolean);
     o.title = titles.length &&
       !titles.some(function (x) { return x !== titles[0]; })
       ? titles[0] : '';
     var descs = [o.description, o.message, o.body, o.text,
-      o.details].map(strVal).filter(function (x) {
-        return x.trim(); });
+      o.details].map(strVal).map(function (x) {
+        return x.trim(); }).filter(Boolean); /* 126/8047 */
     o.description = descs.length &&
       !descs.some(function (x) { return x !== descs[0]; })
       ? descs[0] : '';
@@ -7258,15 +7351,35 @@
       ? stats[0] : (strVal(o.status) || strVal(o.state)
         ? 'unknown' : o.status);
     /* 124/7847: Alias-Widerspruch = unbekannt. */
-    var authors = [o.username, o.author && o.author.username,
-      o.user && o.user.username, o.reporter].map(strVal)
-      .filter(function (x) { return x.trim(); });
+    /* 126/8047: Autor auch als Objekt/String in
+       author/user/reporter - Widerspruch = unbekannt. */
+    var authorOf = function (v) {
+      return strVal(v && typeof v === 'object' ? v.username : v)
+        .trim();
+    };
+    var authors = [o.username, o.author, o.user, o.reporter]
+      .map(authorOf).filter(Boolean);
     o.username = authors.length && !authors.some(function (x) { return x !== authors[0]; }) ? authors[0] : '';
+    /* 126/8047: gleicher Zeitpunkt in anderer Form
+       (ISO vs Epoch-ms) ist kein Widerspruch. */
+    var dateMs = function (x) {
+      if (typeof x === 'number' && isFinite(x) && x > 1e9) {
+        return x < 1e12 ? x * 1000 : x;
+      }
+      var t = expiryTime(x);
+      return isFinite(t) ? t : null;
+    };
     var dates = [o.created_at, o.createdAt, o.date, o.time]
-      .filter(function (x) { return x !== undefined && x !== null && x !== ''; })
-      .map(function (x) { return String(x); });
-    o.created_at = dates.length && !dates.some(function (x) { return x !== dates[0]; }) ? dates[0] : null;
-    var vers = [o.app_version, o.version, o.appVersion].map(strVal).filter(function (x) { return x.trim(); });
+      .filter(function (x) { return x !== undefined && x !== null && x !== ''; });
+    var dateVals = dates.map(dateMs);
+    o.created_at = dates.length &&
+      (dateVals.every(function (x) { return x != null && x === dateVals[0]; }) ||
+       dates.every(function (x) { return String(x) === String(dates[0]); }))
+      ? dates[0] : null;
+    /* 126/8047: 'v121' und '121' dieselbe Version. */
+    var vers = [o.app_version, o.version, o.appVersion].map(strVal)
+      .map(function (x) { return x.trim().replace(/^v(?=\d)/i, ''); })
+      .filter(Boolean);
     o.app_version = vers.length && !vers.some(function (x) { return x !== vers[0]; }) ? vers[0] : '';
     var plats = [o.platform, o.device_platform, o.os].map(strVal).filter(function (x) { return x.trim(); });
     o.platform = plats.length && !plats.some(function (x) { return x !== plats[0]; }) ? plats[0] : '';
@@ -9316,12 +9429,16 @@
     } else copy();
   }
   function bindInviteCard(el) {
+    /* 126/8046: Konto-Schluessel beim Rendern festhalten -
+       Konto-Wechsel vor dem Klick trifft nie das neue Konto.
+       Sitzungs-Memory nur bei blockiertem Speicher, sonst
+       gewinnt der gespeicherte Stand (anderer Tab). */
+    var boundKey = inviteKey();
     var reopen = el.querySelector('#flv-invite-reopen');
     if (reopen) reopen.addEventListener('click', function () {
-      var k = inviteKey();
+      var k = boundKey;
       if (!k) return;
       delete inviteDismissedMem[k];
-      inviteShownMem[k] = true; /* 124/7846 */
       /* 123/7746: Wieder-Anzeigen ehrlich pruefen -
          blockiert der Speicher das Loeschen, kommt die
          Karte nach Neuladen wieder weg; das sagen
@@ -9331,6 +9448,8 @@
         localStorage.removeItem(k);
         reopenStored = localStorage.getItem(k) !== '1';
       } catch (e) {}
+      if (reopenStored) delete inviteShownMem[k];
+      else inviteShownMem[k] = true; /* 124/7846 + 126/8046 */
       if (!reopenStored) toast('Karte wieder da – Speichern ' +
         'ist auf diesem Gerät blockiert, nach Neuladen ' +
         'ist sie wieder weg.');
@@ -9349,13 +9468,15 @@
          privater Modus). Scheitert er, bleibt die Karte
          wenigstens diese Sitzung weg + ehrlicher Hinweis,
          statt nach Neuladen kommentarlos wieder da zu sein. */
-      var k = inviteKey(), stored = false;
-      inviteDismissedMem[k] = true;
+      var k = boundKey, stored = false;
+      if (!k) return;
       delete inviteShownMem[k]; /* 124/7846 weg bleibt weg */
       try {
         localStorage.setItem(k, '1');
         stored = localStorage.getItem(k) === '1';
       } catch (e) {}
+      if (stored) delete inviteDismissedMem[k];
+      else inviteDismissedMem[k] = true; /* 126/8046 */
       /* 122/7646: nur Wieder-Anzeigen-Knopf bleibt. */
       card.outerHTML = inviteReopenHtml();
       bindInviteCard(el);
@@ -10701,7 +10822,9 @@
     var t = ' ' + String(text).toLowerCase()
       .replace(/[\u3002\uff0e\u2024]/g, '.')
       .replace(/\[\s*(\.|dot)\s*\]|\(\s*(\.|dot)\s*\)/g, '.')
-      .replace(/\s+dot\s+/g, '.')
+      .replace(/\s+(dot|punkt)\s+/g, '.') /* 126/8050 */
+      .replace(/\bwww\s+(?=flivanto)/g, 'www.')
+      .replace(/flivanto\s+(de|com|app|net|org|io|dev)\b/g, 'flivanto.$1')
       .replace(/flivanto\s*[.-]\s*/g, 'flivanto.') + ' ';
     var rules = [
       [/beitrag|highlight|feed|entdecken|create|video hochladen|eigenes video|videochat|social login|google anmeld|apple anmeld|facebook anmeld|tiktok anmeld|youtube|vorlage/, 'Das gibt es in Flivanto nicht mehr – Beiträge/Highlights, Feed, Create-Menü, extra Videochat, Social-Login, eigene Videos, YouTube und Vorlagen sind entfernt. Kern bleibt: Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Anmelden geht nur mit E-Mail oder Benutzername.', null],
@@ -10712,26 +10835,27 @@
          116/7055+7059: Support/Bug und Download/Domain/
          Spam fehlten im Fallback (ohne assistant.js landete
          'Bug im Wallet' bei Wallet, APK-Frage nirgends). */
-      [/support|bug|fehler melden|fehlerbericht|fehler report|meldung.*(status|schreiben|senden)/, 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
+      [/support|bug|fehler melden|fehlerbericht|fehler report|meldung.*(status|schreiben|senden|kategorie)|kategorie.*meldung/, /* 126/8047 */ 'Im Profil unter „Support & Bug-Reports“ (oder #support am Profil-Link) schreibst du eine Meldung mit Art, Titel und Beschreibung und siehst dort ihren Status (offen / wird geprüft / behoben / geschlossen) – er aktualisiert sich automatisch und sanft, du musst nichts neu laden. Bitte keine Passwörter oder genaue Adresse in die Meldung schreiben. Test-Bots sind als 🤖 Test-Bot gekennzeichnet.',
         { label: '👤 Profil / Support öffnen', view: 'profile' }],
       [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ios|safari|home-bildschirm|domain|flivanto[.-][a-z]{2,}|flivantoapp|flivanto\.pages\.dev\.[a-z]|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht – nur genau flivanto.pages.dev ist echt, flivanto.de/.com/.app, flivanto-de.com oder flivanto.pages.dev mit Anhang gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
+      [/registrier|anmeld|login|konto erstellen|geburtstag.*18|18.*geburtstag|roboter/, 'Es gibt zwei getrennte Wege: „Registrierung“ und „Anmeldung“. Registrierung nur 18+ mit Geburtstag und „Ich bin kein Roboter“; der Link in der Bestätigungs-E-Mail meldet dich direkt an. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen. Anmelden geht nur mit E-Mail oder Benutzername, kein Social-Login.', null], /* 126/8049 */
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
-      [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang)|(badge|abzeichen).*(admin|owner|chef)/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
+      [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang|krone|sichtbar)|(badge|abzeichen|krone).*(admin|owner|chef)/, /* 126/8045 */ 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
       /* 118/7257: 'Betrueger/Spam im Chat melden' ist
          Melden, nicht Posteingang/Dating (Mail-Spam steht
          oben bei Download/Domain). */
       [/melden|blockier|betrug|betrüger|spam|scam|phishing/, 'Spam, Betrug oder störende Leute: Melde die Person bzw. den Inhalt und blockiere sie – dann kann sie dich nicht mehr anschreiben. Klicke keine verdächtigen Links an und lade nichts von Fremden herunter; die echte App gibt es nur auf flivanto.pages.dev. Flivanto fragt dich nie im Chat nach Passwort, Adresse oder Geld – wer das tut, ist ein Betrüger, auch wenn er sich „Admin“ oder „Support“ nennt (Admins sind öffentlich nicht erkennbar).', null],
       [/(gesichts|beauty|face)[- ]?filter|filter.*(kaufen|extra|premium|gibt es)|premium.*filter/, 'Filter-Extras gibt es nicht – Filter sind raus. Die Basis bleibt gratis (Profil, Chat, Live), ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating „Wer mag mich“. Echtgeld ist aus.', /* 123/7749 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
-      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
+      [/premium|basis.*(gratis|kostenlos|frei)|(gratis|kostenlos).*basis/, 'Die Basis bleibt gratis /* 126/8043 */ (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar|textchat/, 'Textchat/Kommentare außerhalb von Live und Spielen gibt es nicht. Chat und Dating gehen nur per Sprachnachricht 🎙️; in Live und Spielen geht Text oder Voice.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
-      [/freunde einladen|einladung.*(weg|ausblend|entfern|wieder|zurueck|zurück)|einladen.*weg/, 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – nur der ausdrueckliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
+      [/freunde einladen|einladungskarte|invite.*karte|einladen.*karte|einladung|invite|einladen.*weg/, /* 126/8046 */ 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto auf diesem Gerät weg, auch nach Neuladen – nur der ausdrueckliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
