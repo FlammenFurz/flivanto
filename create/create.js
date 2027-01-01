@@ -1450,15 +1450,22 @@ function ytCheck(id){
  const p=ytCheckOnce(id);ytCheckInFlight.set(id,p);
  p.finally(()=>{if(ytCheckInFlight.get(id)===p)ytCheckInFlight.delete(id)});
  return p}
-async function ytCheckOnce(id){let r,j;const noticeGen=ytNotice.gen||0; // 81 (3542)
+async function ytCheckOnce(id,retried){let r,j;const noticeGen=ytNotice.gen||0; // 81 (3542)
+ /* 103 (5793): voruebergehender Server-/YouTube-Fehler (502/503/
+    Netz) wird einmal automatisch erneut geprueft statt sofort
+    'Gerade nicht moeglich' zu zeigen. 403/404/429 nie retryen
+    (Moderation bzw. Backoff), kein Doppel-Strike. */
  try{r=await ytFetch('/api/youtube/check',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({video_id:id})});
   j=await r.json().catch(()=>({}))}
- catch(e){ytNoticeFresh(noticeGen,'Prüfung gerade nicht möglich (keine Verbindung) – das Video wird nicht geladen. Bitte gleich noch einmal versuchen.','err');
+ catch(e){if(!retried){await new Promise(res=>setTimeout(res,1200));return ytCheckOnce(id,true)}
+  ytNoticeFresh(noticeGen,'Prüfung gerade nicht möglich (keine Verbindung) – das Video wird nicht geladen. Bitte gleich noch einmal versuchen.','err');
   return{ok:false,blocked:false}}
  // 69 (2349): ok:true fuer eine ANDERE video_id ist keine
  // bestandene Pruefung fuer dieses Video (fail-closed).
+ if(!retried&&(r.status===502||r.status===503)&&j.code!=='youtube_key_missing'){
+  await new Promise(res=>setTimeout(res,1200));return ytCheckOnce(id,true)}
  if(!ytRespOk(r,j)||(j.video_id&&j.video_id!==id)){
   // Snapshot 58 (1241): nur Moderation (403) raeumt Video/Merkliste
   // ab. Netz-/Serverfehler (429/5xx/401) sind voruebergehend: nichts
@@ -2542,7 +2549,8 @@ function safeDownloadName(name,kind){
  return stem+((m&&m[2])||(kind==='image'?'.jpg':'.webm'))}
 $('#downloadBtn').onclick=()=>{if(!state.blob)return toast('Text-Entwurf: nichts zum Herunterladen – Entwurf speichern.');
  const a=document.createElement('a');a.href=state.blobUrl;
- a.download=safeDownloadName(state.fileName,state.kind);a.click()};
+ a.download=safeDownloadName(state.fileName,state.kind);a.click();
+ toast('Offline-Datei wird heruntergeladen – sie bleibt auf deinem Gerät, nichts wird hochgeladen.')}; /* 103 (5799) */
 $('#backHubBtn').onclick=()=>backOne(()=>show('hubView'));$('#draftsBtn').onclick=listDrafts;
 $('#draftsBackBtn').onclick=()=>backOne(()=>show('hubView')); // 71 (2543): genau eine Ebene zurueck
 ytInit();
