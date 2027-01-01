@@ -26,12 +26,21 @@ import { handleRequest } from '../../src/router.js';
 // Firewall/Auth entscheiden danach wie bisher ueber die Antwort.
 async function cleanupStaleGameRooms129(env) {
   if (!env?.DB) return;
+  // 130/KI6: >2h nur Nur-Host/ohne (Host-)Mitglied loeschen -
+  // Raeume mit Gaesten nie nach 2h (Join/Chat setzen updated_at
+  // nicht), mit anderen Menschen erst >24h ohne Aktivitaet.
   const cutoff = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  const dayCutoff = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT id FROM game_rooms
-      WHERE status IN ('waiting','playing')
-        AND replace(COALESCE(updated_at,created_at),' ','T') < ?
-      ORDER BY id ASC LIMIT 100`).bind(cutoff).all();
+    `SELECT r.id FROM game_rooms r
+      LEFT JOIN game_room_state st ON st.room_id=r.id
+      WHERE r.status IN ('waiting','playing')
+        AND ((replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+              AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                             WHERE m.room_id=r.id AND m.user_id<>r.host_id))
+             OR (replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+                 AND replace(COALESCE(st.updated_at,r.created_at),' ','T') < ?))
+      ORDER BY id ASC LIMIT 100`).bind(cutoff, dayCutoff, dayCutoff).all();
   for (const row of results || []) {
     for (const sql of [
       'DELETE FROM game_voice_messages WHERE room_id=?',
