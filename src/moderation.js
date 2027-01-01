@@ -1734,7 +1734,7 @@ export async function ensureModeration(env){
  readyDbs.add(env.DB);
 }
 const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // Snapshot 88: Alt-DB-Flags als Text '1'/'true'
-const isMainAdmin=u=>!!u&&String(u.username||'').trim().toLowerCase()==='mrflammenfurz'&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||['admin','superadmin'].includes(u.role)); // Snapshot 72/88: Admin nur MrFlammenfurz, nie gesperrt
+const isMainAdmin=u=>!!u&&String(u.username||'').trim().toLowerCase()==='mrflammenfurz'; /*94 Hauptadmin nie sperrbar*/ // Snapshot 72/88: Admin nur MrFlammenfurz, nie gesperrt
 const ROLES={user:0,moderator:1,admin:2,superadmin:3};
 const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false||(typeof u.admin_mode==='string'&&['0','false'].includes(u.admin_mode.trim().toLowerCase())))); // Snapshot 89 (4380) wie app.js/legacy.js + Alt-Text
 const roleOf=u=>{if(isMainAdmin(u))return adminModeOn(u)?'superadmin':'user';const r=u&&u.role in ROLES?u.role:'user';if(r==='superadmin'||r==='admin'||(u&&(u.is_admin===1||u.is_admin===true)))return'moderator';return r}; // Snapshot 89: Admin nur MrFlammenfurz, fremdes DB-Admin max. Moderator

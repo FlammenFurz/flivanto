@@ -1464,7 +1464,7 @@ function mauNormalize(st) {
       st.message = `🏆 ${playerName(winner)} gewinnt Mau-Mau!`;
     }
   }
-  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
   mauSync(st);
 }
 // Zug an den naechsten aktiven Sitz (steps aktive Sitze weiter;
@@ -1777,7 +1777,7 @@ function dominoNormalize(st) {
     do { st.turn = (st.turn + 1) % st.players.length; }
     while (st.players[st.turn].left && guard++ < st.players.length);
   }
-  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
   if (!st.game_over) { delete st.hand_points; st.tied_seats = []; }
   else if (st.hand_points && typeof st.hand_points === 'object') {
     // Snapshot 79 (KI4): Restpunkte nur echte Zahlen je Sitz
@@ -2066,7 +2066,7 @@ function memoryNormalize(st) {
       ? `🏆 ${playerName(leaders[0])} gewinnt Memory mit ${best} Paaren!`
       : `🤝 Unentschieden bei Memory mit je ${best} Paaren.`;
   }
-  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
   if (!st.game_over) st.tied_seats = [];
   else if (!Array.isArray(st.tied_seats)) st.tied_seats = [];
   if (!st.game_over && st.players[st.turn]?.left
@@ -3107,7 +3107,7 @@ function normalizeStateInner(st) {
         st.message = '🤝 Unentschieden – das Brett ist voll.';
       }
     }
-    st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
     // Snapshot 84 (KI4): Linie aus dem Brett ableiten - kaputte
     // Alt-Zellen wurden erst im Final-Filter zu null und die echte
     // Linie tauchte erst beim zweiten Normalisieren auf; ohne
@@ -3153,7 +3153,7 @@ function normalizeStateInner(st) {
         st.message = '🤝 Unentschieden – das Brett ist voll.';
       }
     }
-    st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
     // Snapshot 84/91 (KI4): Linie aus dem Brett, gueltige
     // gespeicherte Linie bleibt stehen (s. Vier).
     st.winning_line = st.game_over && st.winner_seat
@@ -3191,7 +3191,7 @@ function normalizeStateInner(st) {
         ? `🏆 ${playerName(top[0])} gewinnt Kniffel mit ${best} Punkten!`
         : `🤝 Unentschieden bei Kniffel mit je ${best} Punkten.`;
     }
-    st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
     if (st.game_over) { st.phase = 'ended'; st.can_roll = false; st.can_score = false; }
     // Snapshot 77 (KI4): pending_awards ist nur der echte Kniffel-
     // End-Award (volle Bloecke der Aktiven, +30 Sieger / je +5 bei
@@ -3324,7 +3324,7 @@ function normalizeStateInner(st) {
   }
   // Snapshot 79 (KI4): draw/dice_seat nur echte Werte (Alt-Objekte
   // standen sonst in der View-Whitelist).
-  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
   if (st.dice_seat != null
     && !st.players.some((p) => p.seat === String(st.dice_seat))) {
     st.dice_seat = null;
@@ -3342,6 +3342,7 @@ function normalizeStateInner(st) {
     for (const p of st.players) {
       let cap = null;
       if (lobby) cap = 0;
+      else if (st.game_type==='ludo'||st.type==='ludo') cap=(st.move_count||0)*36+(st.game_over?25:0); /*94*/
       else if (isVier(st)) cap = st.game_over ? 25 : 0;
       else if (isTtt(st)) cap = st.game_over ? 15 : 0;
       else if (isMau(st)) cap = st.game_over ? 340 : 0;

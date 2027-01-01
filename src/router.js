@@ -113,7 +113,7 @@ async function ensureCompatOnce(env){
     ['users','admin_mode','INTEGER NOT NULL DEFAULT 1'], // Snapshot 88 Admin-Modus-Schalter
     ['users','is_admin','INTEGER NOT NULL DEFAULT 0'],['users','role',"TEXT NOT NULL DEFAULT 'user'"],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
     ['users','show_distance','INTEGER NOT NULL DEFAULT 0'],['users','visibility',"TEXT NOT NULL DEFAULT 'public'"],
-    ['users','ban_reason','TEXT'],['users','suspended_until','TEXT'],['users','suspension_kind','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
+    ['users','ban_reason','TEXT'],['users','suspended_until','TEXT'],['users','suspension_kind','TEXT'],['users','updated_at','TEXT'],['users','bio','TEXT'],['users','avatar_url','TEXT'],['users','deactivated_at','TEXT'],
     ['sessions','user_agent',"TEXT NOT NULL DEFAULT ''"],['sessions','last_seen_at','TEXT'],
     ['reports','target_user_id','INTEGER'],['reports','target_type',"TEXT NOT NULL DEFAULT 'user'"],['reports','target_id','TEXT'],
     ['profiles','activity_read_at','TEXT'],['profiles','account_visibility',"TEXT NOT NULL DEFAULT 'public'"],
@@ -128,17 +128,17 @@ async function ensureCompatOnce(env){
     ['profiles','dating_suspended','INTEGER NOT NULL DEFAULT 0'],
     ['profiles','coarse_lat','REAL'],['profiles','coarse_lon','REAL'],
     ['profiles','location_updated_at','TEXT'],
-    ['wallets','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"]]) { try{await addColumn(env,t,n,d)}catch(e){} }
+    ['wallets','updated_at','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
   // 92/4661: Alt-Text in der DB einmal normalisieren, damit ALLE
   // Backends denselben Stand lesen (admin_mode 'off' war in
   // Legacy/Moderation sonst AN, Rolle ' Admin ' nirgends Admin).
   // Nur Schreibweisen angleichen, nie Rang/Modus inhaltlich drehen.
   for(const sql of [
    `UPDATE users SET role=lower(trim(role)) WHERE role IS NOT NULL AND role<>lower(trim(role)) AND lower(trim(role)) IN ('user','moderator','admin','superadmin')`,
-   `UPDATE users SET is_admin=CASE WHEN lower(trim(CAST(is_admin AS TEXT))) IN ('1','true') THEN 1 ELSE 0 END WHERE typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1)`,
-   `UPDATE users SET is_main_admin=CASE WHEN lower(trim(CAST(is_main_admin AS TEXT))) IN ('1','true') THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
-   `UPDATE users SET is_banned=CASE WHEN lower(trim(CAST(is_banned AS TEXT))) IN ('1','true') THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
-   `UPDATE users SET admin_mode=CASE WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('0','0.0','false','off','aus','no','nein') THEN 0 WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('1','true','on','an','yes','ja') THEN 1 ELSE admin_mode END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
+   `UPDATE users SET is_admin=CASE WHEN lower(trim(CAST(is_admin AS TEXT))) IN ('1','true','yes','ja','on','an','1.0') THEN 1 ELSE 0 END WHERE typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1)`,
+   `UPDATE users SET is_main_admin=CASE WHEN lower(trim(CAST(is_main_admin AS TEXT))) IN ('1','true','yes','ja','on','an','1.0') THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
+   `UPDATE users SET is_banned=CASE WHEN lower(trim(CAST(is_banned AS TEXT))) IN ('1','true','yes','ja','on','an','1.0') THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
+   `UPDATE users SET admin_mode=CASE WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('0','0.0','false','off','aus','no','nein') THEN 0 WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('1','true','yes','ja','on','an','1.0','on','an','yes','ja') THEN 1 ELSE admin_mode END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
    // 92/4666: Haupt-Admin-Floor nur MAX-anhebend, nie senkend.
    `UPDATE wallets SET coins=MAX(CASE WHEN typeof(coins) IN ('integer','real') THEN coins ELSE COALESCE(CAST(coins AS INTEGER),0) END,6711409396),diamonds=MAX(CASE WHEN typeof(diamonds) IN ('integer','real') THEN diamonds ELSE COALESCE(CAST(diamonds AS INTEGER),0) END,55500000000),updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE lower(trim(username))='mrflammenfurz' AND (is_main_admin=1 OR is_admin=1 OR role IN ('admin','superadmin'))) AND (typeof(coins) NOT IN ('integer','real') OR coins<6711409396 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<55500000000)`,
   ]){try{await env.DB.prepare(sql).run()}catch(e){console.error('router compat normalize',e&&e.message)}}
