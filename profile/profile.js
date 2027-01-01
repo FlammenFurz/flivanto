@@ -2222,8 +2222,12 @@
           if (!i || seenInterest[k]) return false;
           seenInterest[k] = true; return true;
         });
+      /* 5051: Premium-Flag-Fallback nur ohne ausdrueckliches Aus
+         in der anderen Quelle (Widerspruch = unbekannt, kein ⭐). */
       var plan = planStateFromSubs(r[3]) ||
-        (flagTrue(me.premium) || flagTrue(pv.premium)
+        (((flagTrue(me.premium) || flagTrue(pv.premium)) &&
+          me.premium !== false && me.premium !== 0 &&
+          pv.premium !== false && pv.premium !== 0)
           ? { premium: true, until: null } : null);
       var links = profileLinks(pv, me);
       var bio = bioText(me, pv);
@@ -2977,10 +2981,28 @@
      ausdruecklich null/fehlend (unbefristet). 0/false/''/Zahl ist
      kein Lifetime-Beweis - sonst waere Premium/Inventar ewig aktiv. */
   function expiryTime(v) {
-    if (typeof v !== 'string' || !v.trim()) return NaN;
-    var t = Date.parse(v.trim().replace(' ', 'T') +
-      (/Z|[+-]\d\d:?\d\d$/.test(v.trim()) ? '' : 'Z'));
-    return isFinite(t) ? t : NaN;
+    /* 5052: nur echtes ISO/SQLite-Datum mit gueltigem Kalender-
+       tag - '2999', 'Jan 1 2999', '2028-02-30' (wird sonst
+       01.03.), '2999-01-01junk' ist kein Ablauf-Beweis. */
+    if (typeof v !== 'string') return NaN;
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/
+      .exec(v.trim());
+    if (!m) return NaN;
+    var base = Date.UTC(+m[1], +m[2] - 1, +m[3],
+      +(m[4] || 0), +(m[5] || 0), +(m[6] || 0),
+      m[7] ? +((m[7] + '00').slice(0, 3)) : 0);
+    var chk = new Date(base);
+    if (chk.getUTCFullYear() !== +m[1] ||
+        chk.getUTCMonth() !== +m[2] - 1 ||
+        chk.getUTCDate() !== +m[3] ||
+        chk.getUTCHours() !== +(m[4] || 0) ||
+        chk.getUTCMinutes() !== +(m[5] || 0) ||
+        chk.getUTCSeconds() !== +(m[6] || 0)) return NaN;
+    if (!m[8] || m[8] === 'Z') return base;
+    var off = /^([+-])(\d{2}):?(\d{2})$/.exec(m[8]);
+    if (!off || +off[2] > 14 || +off[3] > 59) return NaN;
+    return base - (off[1] === '+' ? 1 : -1) *
+      (+off[2] * 60 + +off[3]) * 60000;
   }
   function expiryOk(v) {
     return v === null || v === undefined ||
@@ -2997,8 +3019,7 @@
         !echoNoContradiction(r, ['ok'])) return null;
     var until = null, active = false;
     arrOf(r.premium).forEach(function (x) {
-      var known = /^premium(_|$)/.test(strVal(x.item_id).trim()) ||
-        normField(x.category) === 'premium';
+      var known = isPremiumItem({ id: x.item_id, category: x.category }); /* 5051 */
       if (!known || !flagTrue(x.active)) return;
       /* 4953: Menge 0/krumm ist kein Besitz (wie Shop-Inventar). */
       if (x.quantity != null && !(intVal(x.quantity) > 0)) return;
@@ -3060,7 +3081,7 @@
   function isPremiumItem(i) {
     return !!i && typeof i === 'object' &&
       (normField(i.category) === 'premium' ||
-       /^premium(_|$)/.test(strVal(i.id).trim().toLowerCase()));
+       /^premium([_-]|$)/.test(strVal(i.id).trim().toLowerCase())); /* 5051: Premium_30D/premium-30d wie Shop */
   }
   function isFreeBasisItem(i) {
     if (!i || typeof i !== 'object' || isPremiumItem(i)) return false;
@@ -3453,6 +3474,12 @@
           return rr === 'user' || rr === 'moderator';
         })) return false;
     return r === 'admin' || r === 'superadmin' ||
+      /* 5060: roles-Admin (canAdmin-Weg) braucht den Schalter
+         auch, sonst Panel ohne Weg, ihn auszuschalten. */
+      (Array.isArray(me.roles) && me.roles.some(function (x) {
+        var rr3 = normRole(x);
+        return rr3 === 'admin' || rr3 === 'superadmin';
+      })) ||
       (me.capabilities && typeof me.capabilities === 'object' &&
         (me.capabilities.admin_panel === true ||
          me.capabilities.admin_panel === 1)) ||
@@ -4219,7 +4246,7 @@
              sein (wie Shop-Suche 4759). */
           esc((((strVal(t.title) && !realMoneyText(t.title))
               ? t.title : txLabel(t.kind)) + ' ' +
-            strVal(t.kind) + ' ' +
+            txLabel(t.kind) + ' ' + /* 5054: rohe Art (paypal_topup) nicht suchbar */
             ((strVal(t.detail) && !realMoneyText(t.detail))
               ? t.detail.replace(/_/g, ' ') : '') + ' ' +
             strVal(t.created_at) + ' ' + tid2).toLowerCase()) +
@@ -4261,9 +4288,15 @@
           .join(';')];
         txs.forEach(function (t) {
           var tid3 = txIdOf(t);
-          lines.push([q((strVal(t.source) ? t.source + '-' : '') + tid3),
-            q(strVal(t.created_at)), q(strVal(t.kind)),
-            q(strVal(t.title) || txLabel(t.kind)), q(strVal(t.detail)),
+          /* 5054: CSV nur sichtbarer Text - versteckter
+             Echtgeld-Titel/-Detail/-Art nicht exportieren. */
+          lines.push([q(((strVal(t.source) && !realMoneyText(t.source))
+              ? t.source + '-' : '') + tid3),
+            q(strVal(t.created_at)), q(txLabel(t.kind)),
+            q(strVal(t.title) && !realMoneyText(t.title)
+              ? t.title : txLabel(t.kind)),
+            q(strVal(t.detail) && !realMoneyText(t.detail)
+              ? t.detail : ''),
             qn(t.coins_delta), qn(t.diamonds_delta),
             qn(floorAfter('coins', t.coins_after)),
             qn(floorAfter('diamonds', t.diamonds_after))]
@@ -4602,10 +4635,20 @@
          (price_gbp, fiat_price, amount_eur, cash_price ...) macht
          den Artikel hier unkaufbar, nicht nur EUR/USD-Liste. */
       return Object.keys(i).some(function (k) {
-        return /(eur|usd|gbp|chf|fiat|cash|money|real[_-]?money)/i
-            .test(k) &&
-          i[k] !== undefined && i[k] !== null && i[k] !== 0 &&
-          i[k] !== '0' && i[k] !== false && i[k] !== '';
+        var v = i[k];
+        if (v === undefined || v === null || v === 0 ||
+            v === '0' || v === false || v === '') return false;
+        /* 5053: alle Waehrungen/Cent-/Checkout-Felder und
+           currency != Coins/Diamanten sind Echtgeld, auch
+           price_jpy/dollar_price/price_cents/currency:EUR. */
+        if (/^(currency|currency_code|price_currency)$/i.test(k)) {
+          return !/^(coins?|diamonds?)$/i.test(strVal(v).trim());
+        }
+        if (/^(price|cost)$/i.test(k)) {
+          return numVal(v) != null && numVal(v) > 0;
+        }
+        return /(eur|usd|gbp|chf|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|uah|kzt|ngn|php|vnd|dollar|euro|pound|yen|yuan|franc|fiat|cash|money|real[_-]?money|cents?|checkout|payment|pay[_-]?url|buy[_-]?url)/i
+          .test(k);
       });
     };
     var buyable = function (i) {
@@ -4653,7 +4696,7 @@
          versteckter Echtgeld-Name findet keinen Artikel. */
       if (q && ((realMoneyText(i.name) ? '' : strVal(i.name)) + ' ' +
           (realMoneyText(i.description) ? '' : strVal(i.description)) +
-          ' ' + strVal(i.category) + ' ' +
+          ' ' + (realMoneyText(i.category) ? '' : strVal(i.category)) + ' ' + /* 5055 */
           (realMoneyText(String(i.id)) ? '' : String(i.id))).toLowerCase()
           .indexOf(q) < 0) return false;
       if (shopState.affordable) {
@@ -4673,7 +4716,9 @@
       items = items.slice().sort(function (a, b) { return minPrice(b) - minPrice(a); });
     } else if (shopState.sort === 'name') {
       items = items.slice().sort(function (a, b) {
-        return strVal(a.name).localeCompare(strVal(b.name), 'de'); });
+        var visName = function (x) { return realMoneyText(x.name)
+          ? '' : strVal(x.name); }; /* 5055: Sortierung nur sichtbarer Name */
+        return visName(a).localeCompare(visName(b), 'de'); });
     }
     /* Snapshot 57 (1168): active nur als echtes true/1 - ein String
        'false' ist kein aktiver Artikel. */
@@ -4832,8 +4877,7 @@
       /* Snapshot 60 (1467): nicht aktiv ist nicht automatisch
          abgelaufen (verbraucht/deaktiviert) - ehrlich benennen. */
       (invExpired.length ? '<h3>Nicht mehr aktive Artikel</h3>' + invExpired.map(function (i) {
-        var expT = i.expires_at ? Date.parse(String(i.expires_at)
-          .replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(i.expires_at) ? '' : 'Z')) : NaN;
+        var expT = expiryTime(i.expires_at); /* 5052 */
         return kvRow(nameOf(i.item_id),
           isFinite(expT) && expT <= Date.now() && fmtDate(i.expires_at)
             ? 'abgelaufen am ' + fmtDate(i.expires_at).split(',')[0]
@@ -5097,6 +5141,11 @@
         throw new Error('Shop konnte nicht geladen werden.');
       }
       r._owner = owner;
+      /* 5059: Katalog-Wallet nur bestaetigt weitergeben -
+         widersprechend/veraltet darf spendable() sie nicht
+         als ausgebbares Guthaben nutzen (Floor-Schutz). */
+      if (!(walletObj(r.wallet) && walletEchoConsistent(r) &&
+            seq === walletState.seq)) r.wallet = null;
       shopState.catalog = r;
       /* Snapshot 81 (3566): Katalog-Wallet nur bei widerspruchs-
          freiem Echo als Stand zeigen (wie loadWallet). */
@@ -5320,15 +5369,17 @@
           expiryOk(x.expires_at);
       };
       var subCancelled = function (x) {
-        return typeof x.cancelled_at === 'string' &&
-          !!x.cancelled_at.trim() && x.cancelled_at !== 'false';
+        /* 5057: nur echtes Kuendigungsdatum, nicht '0'/'null'. */
+        return isFinite(expiryTime(x.cancelled_at));
       };
+      var anyAutoRenew = premium.concat(mems).some(function (x) {
+        return flagTrue(x.auto_renew);
+      }); /* 5057 */
       var html = '';
       premium.forEach(function (p) {
         /* Snapshot 93 (4757): nur bekanntes Premium-Item heisst
            Premium (wie planStateFromSubs), sonst ehrlich 'Abo'. */
-        var knownPrem = /^premium(_|$)/.test(strVal(p.item_id).trim()) ||
-          normField(p.category) === 'premium';
+        var knownPrem = isPremiumItem({ id: p.item_id, category: p.category }); /* 5051 */
         html += '<div class="flv-kv"><span>' +
           (knownPrem ? '⭐ Premium' : '⭐ Abo') +
           (((strVal(p.item_id) && !realMoneyText(p.item_id)) ||
@@ -5347,9 +5398,8 @@
            ein Button ohne Wirkung wäre unehrlich. */
         /* 4958: Server-auto_renew:true nicht mit 'nie automatisch'
            ueberschreiben - Widerspruch ehrlich zeigen. */
-        html += premium.some(function (x) {
-            return flagTrue(x.auto_renew); })
-          ? '<p class="flv-note">⚠️ Der Server meldet für Premium ' +
+        html += anyAutoRenew /* 5057: auch Mitgliedschaften */
+          ? '<p class="flv-note">⚠️ Der Server meldet für ein Abo ' +
             'eine automatische Verlängerung – bitte prüfe das. ' +
             'Echtgeld wird hier nicht abgebucht.</p>'
           : '<p class="flv-note">Premium verlängert sich nicht automatisch – ' +
@@ -5384,8 +5434,11 @@
         html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
           'bleibt gratis. Premium wäre nur Extra (6 besondere ' +
           'Live-Filter, Profil hervorheben (⭐), Dating „Wer mag ' +
-          'mich“), nur mit Coins/Diamanten – Echtgeld ist aus – ' +
-          'und verlängert sich nie automatisch.</p>';
+          'mich“), nur mit Coins/Diamanten – Echtgeld ist aus' +
+          (anyAutoRenew
+            ? '. ⚠️ Der Server meldet eine automatische ' +
+              'Verlängerung – bitte prüfe das.</p>'
+            : ' – und verlängert sich nie automatisch.</p>'); /* 5057 */
       }
       body.innerHTML = html ||
         '<p class="flv-note">Keine Abos oder Mitgliedschaften. Es verlängert sich nichts automatisch.</p>';
@@ -6355,7 +6408,8 @@
        Geraete-Fingerabdruck und User-Agent sind privat. */
     /* Snapshot 83 (3769): auch dob/bic/swift/Kontonummer/
        Gehalt/Steuer-ID sind privat. */
-    var sensKey = /(^|[^a-z])(lat|lon|lng|coord|latitude|longitude|pin|otp|cvv|cvc|ip|auth|gps|geo|ua|dob|bic|swift|ssn)([^a-z]|$)|standort|wohnort|stadt|city|adresse|address|anschrift|strasse|straße|hausnummer|plz|postal|zip|location|position|heimat|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|account[-_]?(number|id|nr)|salary|gehalt|income|einkommen|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer|tax[-_]?id|fingerprint|user[-_ ]?agent|device[-_]?(id|name)/i;
+    /* 5058: auch ort/wohn/street/postleitzahl/gemeinde u. a. */
+    var sensKey = /(^|[^a-z])(lat|lon|lng|coord|latitude|longitude|pin|otp|cvv|cvc|ip|auth|gps|geo|ua|dob|bic|swift|ssn|ort|wohn)([^a-z]|$)|standort|wohnort|stadt|city|adresse|address|anschrift|strasse|straße|street|hausnummer|hausnr|plz|postleitzahl|postal|postcode|zip|location|position|heimat|gemeinde|landkreis|bundesland|district|village|residence|town|place|region|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|account[-_]?(number|id|nr)|salary|gehalt|income|einkommen|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer|tax[-_]?id|fingerprint|user[-_ ]?agent|device[-_]?(id|name)/i;
     var scrub = function (t) {
       return String(t)
         /* 3669: IBAN (auch klein) vor der Telefon-Regel,
@@ -6365,6 +6419,10 @@
            Strasse+Hausnummer, PLZ+Ort, Telefon und IPv6 im
            Freitext (unverdaechtiger Schluessel) redigieren. */
         .replace(/-?\d{1,3}[.,]\d{2,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{2,}/g,
+          '•••')
+        /* 5058: grobe Koordinaten mit 1 Stelle (50,9 / 10,3)
+           sind Standort wie die genauen. */
+        .replace(/-?\d{1,3}[.,]\d\s*[,;/]\s*-?\d{1,3}[.,]\d\b/g,
           '•••')
         /* Snapshot 82 (3669): Strasse auch ohne Hausnummer,
            Geburtsdatum und PLZ mit Label sind privat. */
@@ -6447,7 +6505,8 @@
       });
       body.innerHTML = (rows.length ? rows.map(function (a) {
         var details = auditDetailsText(a.details); /* 3369 */
-        return '<div class="flv-kv"><span>' + esc(strVal(a.action)) +
+        return '<div class="flv-kv"><span>' +
+          esc(auditDetailsText(strVal(a.action))) + /* 5058 */
           (strVal(a.actor_username) ? ' von @' + esc(a.actor_username) : '') +
           (validId(a.target_user_id)
             ? ' → Nutzer #' + intVal(a.target_user_id) : '') +
@@ -7423,7 +7482,9 @@
           throw new Error('Server hat das nicht bestätigt.');
         } /* 4656 */
         var count = countN;
-        var countLabel = (flagTrue(r.truncated) ? '50+' : String(count));
+        /* 5056: '50+' nur bei echt >50, nicht bei truncated+3. */
+        var countLabel = (flagTrue(r.truncated) && count > 50
+          ? '50+' : String(count));
         if (!flagTrue(r.premium)) {
           list.innerHTML = '<p class="flv-note">🔒 ' + (count
             ? countLabel + (count === 1 ? ' Person mag' : ' Personen mögen') +
@@ -7445,7 +7506,9 @@
         }
         /* Snapshot 93 (4758): gezeigte Zahl = gezeigte Profile
            (ausser truncated), kein Widerspruch Liste/Zahl. */
-        if (!flagTrue(r.truncated)) countLabel = String(profiles.length);
+        if (!(flagTrue(r.truncated) && count > 50)) {
+          countLabel = String(profiles.length);
+        } /* 5056 */
         list.innerHTML = '<p class="flv-note">⭐ Premium: ' + countLabel +
           ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.</p>' +
           profiles.map(function (c) {
