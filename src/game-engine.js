@@ -1,3 +1,21 @@
+// Snapshot 100 (KI4, Aufgaben 5431-5440): Memory-Ende wird per
+// Normalize/View nicht mehr wiederbelebt (gameInit-Abbruch bei
+// Spielerzahl ausserhalb 2-4 ohne Deck und Ende-Zustaende mit
+// kaputtem/verlorenem Deck wurden neu gemischt: game_over true
+// -> false, Phase flip, Sieger/Punkte weg; alle anderen Spiele
+// blieben ended). Jetzt bleibt das Ende stehen (Sieger/Remis
+// erhalten, unbelegbare Punkte weiter gekappt), nur das
+// ungueltige Deck wird entfernt; laufendes Memory mit kaputtem
+// Deck wird weiter ehrlich neu gemischt. Geprueft: 1800 Partien
+// (alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot normal +
+// 25x leicht, 28239 Schritte, 148725 Views mit Geheimnis-Scan,
+// 3415 exakte JSON-Roundtrips wie DB-Reload, Erhaltungs-
+// Invarianten je Spiel) plus 481 Zielproben (illegale Zuege
+// ohne Mutation, move_id inkl. Roundtrip/Siegzug/Rematch,
+// Leave/Takeover mitten im Spiel, Rematch/Typwechsel, View-
+// Isolation, Regeln je Spiel, 2000 Fuzz-Mutationen): 0 Fehler.
+// Bericht: work/snapshot100/ki4.md.
+//
 // Snapshot 99 (KI4, Aufgaben 5331-5340): Keine Logik-Aenderung -
 // 1800 Partien (alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot
 // normal + 25x leicht, Spielerzahl 2-4 rotiert, 27651 Schritte,
@@ -2045,8 +2063,19 @@ function memoryNormalize(st) {
   if (!memoryDeckValid(st.memory_cards)) {
     st.flipped = []; st.matched = []; st.matched_pairs = [];
     st.memory_seen = []; st.last_move = null; st.last_reveal = null;
-    st.tied_seats = [];
-    if (!started) { // Lobby: noch keine Karten, ehrlich leer
+    // Snapshot 100 (KI4): Beendetes Spiel nie wiederbeleben -
+    // gameInit-Abbruch (Spielerzahl ausserhalb 2-4, kein Deck
+    // ausgeteilt) und Ende-Zustaende mit kaputtem/verlorenem Deck
+    // wurden hier neu gemischt (game_over true -> false, Phase
+    // flip, Punkte/Sieger weg), sobald eine View/ein Poll den
+    // Zustand normalisierte. Alle anderen Spiele bleiben ended.
+    // Sieger/Unentschieden/Punkte des Endes bleiben stehen, nur
+    // das ungueltige Deck wird ehrlich entfernt.
+    if (!st.game_over) st.tied_seats = [];
+    if (!started || st.game_over
+      || st.players.length < 2 || st.players.length > 4) {
+      // Lobby: noch keine Karten, ehrlich leer. Ende/ungueltige
+      // Spielerzahl: kein neues Deck, kein Neustart per Poll.
       delete st.memory_cards;
       st.pairs = Object.fromEntries(st.players.map((p) => [p.seat, 0]));
       st.pairs_found = { ...st.pairs }; st.pair_counts = { ...st.pairs };

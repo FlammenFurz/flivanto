@@ -1,3 +1,9 @@
+// Snapshot 100 / KI9 (5481-5490): Wallet weiter OHNE Floor/
+// Schutz/Auto-Auffuellen (alles benutzbar bis 0, nie negativ;
+// walletView zeigt kaputten Negativ-Altbestand ehrlich als 0
+// statt negativer Anzeige bei spendable=0). Toter, nie
+// erreichbarer Gift-Send-Koerper entfernt (ehrlich 403 Live-
+// only bleibt, kein Fake-Erfolg). Haupt-Admin nie gesperrt.
 // Snapshot 99 / KI8 (5371-5380): Wallet OHNE Mindest-
 // guthaben - ALLE Coins/Diamanten ausgeben/tauschen bis 0,
 // nie negativ (Guards nur Stand>=Preis bzw. Stand+Delta>=0).
@@ -2554,7 +2560,7 @@ async function ensureShopTables(env){return legacyEnsureOnce(env,'shop',async()=
  await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
 })}
 function walletView(w,user){
- const coins=Number(w?.coins||0),diamonds=Number(w?.diamonds||0);
+ const coins=Math.max(0,Number(w?.coins)||0),diamonds=Math.max(0,Number(w?.diamonds)||0); // 100: nie negativ anzeigen
  const coinsEur=Math.round(coins*COIN_EUR*100)/100,diamondsEur=Math.round(diamonds*DIAMOND_EUR*100)/100;
  // 99: alles ausgebbar/tauschen bis 0, nichts geschuetzt.
  // Felder bleiben fuer Frontend-Kompatibilitaet, Werte ehrlich:
@@ -2783,58 +2789,13 @@ async function handleShopPurchase(request,env,user){
 // bestehen, inkl. Sichtbarkeits-Gate: nur oeffentliches Konto oder
 // bestaetigter Follower eines followers-Kontos; private/Junk/Phantom/
 // geblockt identisch 404 (kein Existenz-Oracle, auch nicht fuer Admins).
-const LIVE_GIFT_SENDING_ENABLED=false; // Snapshot 24: Geschenke nur im Live, kein Inventar-Versand ausserhalb
 const GIFT_LIVE_ONLY={ok:false,code:'gifts_live_only',
   error:'Geschenke gibt es nur im Flivanto Live. Bitte öffne ein echtes Live und sende dort. Es wurde nichts verbraucht und nichts abgebucht.'};
 async function handleGiftSend(request,env,user){
- if(!LIVE_GIFT_SENDING_ENABLED)return json(GIFT_LIVE_ONLY,403);
- const body=await safeBody(request);
- const toId=body.to_user_id; // strikt: nur echte Integer, kein Coercion
- const item=SHOP_CATALOG.find(x=>x.id===body.item_id&&x.category==='gifts');
- const idempotencyKey=typeof body.idempotency_key==='string'?body.idempotency_key.trim():'';
- if(!item)return json({ok:false,code:'gift_unknown',error:'Dieses Geschenk gibt es nicht.'},404);
- if(!Number.isSafeInteger(toId)||toId<1)return json({ok:false,code:'gift_receiver_invalid',error:'Empfänger nicht verfügbar. Es wurde nichts verbraucht.'},404);
- if(toId===user.id)return json({ok:false,code:'gift_self',error:'Du kannst dir selbst kein Geschenk senden. Es wurde nichts verbraucht.'},400);
- if(!/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey))return json({ok:false,code:'idempotency_key_invalid',error:'Versand konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
- await ensureDatingTables(env);await ensureShopTables(env);
- const existing=await env.DB.prepare('SELECT id,receiver_id,item_id,applied FROM gift_events WHERE sender_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
- if(existing){
-   if(existing.receiver_id!==toId||existing.item_id!==item.id)return json({ok:false,code:'idempotency_conflict',error:'Dieser Versand wurde bereits anders gestartet.'},409);
-   if(existing.applied)return json({ok:true,already_sent:true,gift_event_id:existing.id,item:shopItemView(item),to_user_id:toId,inventory:await loadInventory(env,user.id)});
-   return json({ok:false,code:'gift_incomplete',error:'Dieser Versand wurde nicht abgeschlossen. Es wird nichts erneut verbraucht; bitte versuche es erneut.'},409);
- }
- await ensureVisibilityColumns(env);
- const target=await env.DB.prepare(`SELECT u.id FROM users u LEFT JOIN profiles p ON p.user_id=u.id
-   WHERE u.id=? AND ${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}
-     AND (COALESCE(p.account_visibility,'public')='public'
-       OR (p.account_visibility='followers' AND EXISTS(SELECT 1 FROM follows gf
-             WHERE gf.follower_id=? AND gf.following_id=u.id)))`)
-   .bind(toId,user.id,user.id,user.id).first();
- if(!target)return json({ok:false,code:'gift_receiver_unavailable',error:'Empfänger nicht verfügbar. Es wurde nichts verbraucht.'},404);
- if(!await rateLimit(env,user.id,'gift_send',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Geschenke in kurzer Zeit. Bitte kurz warten.'},429);
- const results=await env.DB.batch([
-  env.DB.prepare(`INSERT OR IGNORE INTO gift_events (sender_id,receiver_id,item_id,idempotency_key,applied)
-    SELECT ?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM user_entitlements WHERE user_id=? AND item_id=? AND quantity>0 AND (expires_at IS NULL OR expires_at>datetime('now')))
-      AND EXISTS(SELECT 1 FROM users u LEFT JOIN profiles p ON p.user_id=u.id
-        WHERE u.id=? AND ${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}
-          AND (COALESCE(p.account_visibility,'public')='public'
-            OR (p.account_visibility='followers' AND EXISTS(SELECT 1 FROM follows gf
-                  WHERE gf.follower_id=? AND gf.following_id=u.id))))`)
-    .bind(user.id,toId,item.id,idempotencyKey,user.id,item.id,toId,user.id,user.id,user.id),
-  env.DB.prepare(`UPDATE user_entitlements SET quantity=quantity-1,updated_at=CURRENT_TIMESTAMP
-    WHERE user_id=? AND item_id=? AND quantity>0
-      AND EXISTS(SELECT 1 FROM gift_events WHERE sender_id=? AND idempotency_key=? AND applied=0)`)
-    .bind(user.id,item.id,user.id,idempotencyKey),
-  env.DB.prepare('UPDATE gift_events SET applied=1 WHERE sender_id=? AND idempotency_key=? AND applied=0').bind(user.id,idempotencyKey)
- ]);
- if(!results[0].meta||results[0].meta.changes!==1){
-   const again=await env.DB.prepare('SELECT id,receiver_id,item_id FROM gift_events WHERE sender_id=? AND idempotency_key=? AND applied=1').bind(user.id,idempotencyKey).first();
-   if(again&&again.receiver_id===toId&&again.item_id===item.id)
-     return json({ok:true,already_sent:true,gift_event_id:again.id,item:shopItemView(item),to_user_id:toId,inventory:await loadInventory(env,user.id)});
-   return json({ok:false,code:'gift_not_owned',error:'Du hast dieses Geschenk nicht im Inventar. Bitte kaufe es zuerst im Shop. Es wurde nichts verbraucht.',inventory:await loadInventory(env,user.id)},402);
- }
- const ev=await env.DB.prepare('SELECT id FROM gift_events WHERE sender_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
- return json({ok:true,gift_event_id:ev?ev.id:null,item:shopItemView(item),to_user_id:toId,inventory:await loadInventory(env,user.id)});
+ // Snapshot 100: Geschenke nur im Live - ehrlich 403, nichts
+ // verbraucht/abgebucht. Der fruehere, nie erreichbare Sende-
+ // Koerper (hinter konstantem false) ist als toter Code weg.
+ return json(GIFT_LIVE_ONLY,403);
 }
 async function handleGiftsReceived(env,user){
  await ensureDatingTables(env);await ensureShopTables(env);

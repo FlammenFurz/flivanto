@@ -1,3 +1,11 @@
+// Snapshot 100 / KI8 (5471-5480): Scrubber zerstoert kein
+// Base64 mehr (Plus-Code nur als eigenes Token, Base64-Felder
+// unangetastet, Fast-Path ohne Koordinaten-Hinweis), Voice-
+// Body-Limit auch friend-/match-voice, Standort-Varianten
+// unter dating/* ehrlich 410 (nur dating/location grob),
+// Nutzername gps/ort kein Standort, Scanner sperrt Haupt-
+// Admin/Health/Logout/Einspruch nie aus, Compat-Kern fehlt
+// ehrlich 503 statt Shop-500. Wallet weiter ohne Floor.
 // Snapshot 99 / KI8 (5371-5380): Wallet OHNE Mindest-
 // guthaben - ALLE Coins/Diamanten benutzbar/tauschen bis 0,
 // nie negativ. Keine Anhebung/Heilung der Wallet im Router
@@ -135,22 +143,25 @@ async function isMainAdminSession(request,env){
 const SCANNER_SEGMENTS=new Set(['.env','.git','.aws','.svn','wp-admin','wp-login.php','wp-content','xmlrpc.php','phpmyadmin','pma','adminer.php','.htaccess','.htpasswd','web.config','cgi-bin','actuator','solr','jenkins']);
 const SCANNER_UA=/(sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster|hydra|metasploit)/i;
 function scannerHit(rawPath,request){
+  // 100/5471: Pfad-Treffer und UA-Treffer getrennt - Health/
+  // Logout/Einspruch duerfen nie an einem UA-Wort haengen, und
+  // der Haupt-Admin wird unten auch hier nie ausgesperrt.
   let decoded=rawPath;
-  try{decoded=decodeURIComponent(rawPath)}catch(e){return true}
-  if(/[\u0000-\u001f\u007f]/.test(decoded))return true;
+  try{decoded=decodeURIComponent(rawPath)}catch(e){return 'path'}
+  if(/[\u0000-\u001f\u007f]/.test(decoded))return 'path';
   const segs=decoded.toLowerCase().split('/').filter(Boolean);
   for(let i=0;i<segs.length;i++){const seg=segs[i];
     if(segs[i-1]==='users')continue; // Nutzername ist kein Scanner-Pfad
-    if(seg==='..'||SCANNER_SEGMENTS.has(seg))return true;
-    if(/\.(php|asp|aspx|jsp|cgi|env|sql|bak|ini|conf)$/.test(seg))return true;
+    if(seg==='..'||SCANNER_SEGMENTS.has(seg))return 'path';
+    if(/\.(php|asp|aspx|jsp|cgi|env|sql|bak|ini|conf)$/.test(seg))return 'path';
   }
   const ua=request.headers.get('user-agent')||'';
-  return SCANNER_UA.test(ua);
+  return SCANNER_UA.test(ua)?'ua':null;
 }
 // Body-Limits je Route (Content-Length-Vorpruefung; Handler
 // pruefen den echten Body weiter selbst, Chunked inklusive).
 function bodyLimitFor(path){
-  if(/(^|\/)voice(-audio)?(\/|$)/.test(path))return 1600000; // Voice max 120s, Handler-Kappe 1,45 MB Base64
+  if(/(^|[/-])voice(-audio)?(\/|$)/.test(path))return 1600000; // 100/5472: auch friend-/match-voice (120s) // Voice max 120s, Handler-Kappe 1,45 MB Base64
   if(path==='profile/banner')return 1200000;
   if(path==='profile/avatar')return 700000;
   if(path.startsWith('dating/profile'))return 1600000; // Dating-Fotos
@@ -337,7 +348,12 @@ async function ensureCompatOnce(env){
     // Schema-Probe allein entscheidet (DB-Ausfall wirft hier ehrlich).
     state=await compatState(env,false);state.dirty=true;}
   const missing=state.tablesMissing.length||state.indexMissing.length||state.colsMissing.length;
-  if(!missing){ // gesund: 1 Probe (+1 Batch nur bei Alt-Text/Floor)
+  if(!missing){ // gesund: 1 Probe (+1 Batch nur bei Alt-Text)
+    // 100/5475: Kern-Spalte fehlt, aber nichts Heilbares fehlt
+    // (z. B. wallets.coins weg) - ehrlich 503 statt spaeter
+    // generisch 500 im Handler (Shop/Wallet).
+    if(state.coreMissing.length)
+      throw new Error('compat core missing: '+state.coreMissing.join(','));
     if(state.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
     return;
   }
@@ -400,7 +416,13 @@ const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps|breitengrad|längen
 const COORD_DMS=/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?(?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi;
 const COORD_DEGREE=/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi; // 95: 52.52° N
 const COORD_GEO_URI=/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi;
-const COORD_PLUS=/\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/gi;
+// 100/5473: Plus-Code nur als eigenes Token (nicht in Base64:
+// dort steht '+' mitten im Strom, das alte Muster zerstoerte
+// ~6% grosser Base64-Werte in JSON-Antworten, z. B. data_url).
+const COORD_PLUS=/(?<![A-Za-z0-9+/=])[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?![A-Za-z0-9+/=])/gi;
+const BASE64_KEY=/base64|data_url|avatar_data|banner_data|photo_data|image_data/i;
+const isBase64Value=v=>typeof v==='string'&&v.length>=64
+  &&/^(data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,)?[A-Za-z0-9+/]+={0,2}$/.test(v);
 export function scrubCoordinates(value){
  if(Array.isArray(value)){
    if(isDecimalCoordArray(value))return '[Standort entfernt]';
@@ -421,9 +443,13 @@ export function scrubCoordinates(value){
              ||(v&&typeof v==='object'&&typeof v.x==='number'&&typeof v.y==='number'
                 &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180))));
      const keyIsPair=/^-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+$/.test(k.trim());
-     if(!coordKey&&!locVal&&!keyIsPair)out[k]=scrubCoordinates(v);}
+     if(!coordKey&&!locVal&&!keyIsPair)
+      out[k]=(BASE64_KEY.test(k)||isBase64Value(v))&&typeof v==='string'
+        ?v:scrubCoordinates(v);} // 100/5473 Base64 nie anfassen
    return out;}
- if(typeof value==='string')return value
+ if(typeof value==='string'){
+   if(isBase64Value(value))return value; // 100/5473
+   return value
    .replace(COORD_GEO_URI,'[Standort entfernt]')
    .replace(COORD_PLUS,'[Standort entfernt]')
    .replace(COORD_DMS,'[Standort entfernt]')
@@ -431,13 +457,19 @@ export function scrubCoordinates(value){
    .replace(COORD_LABELED,'[Standort entfernt]')
    .replace(COORD_NE,'[Standort entfernt]') // 96/5068
    .replace(COORD_PAIR,'[Standort entfernt]')
-   .replace(COORD_PAIR1,'[Standort entfernt]'); // 96/5068
+   .replace(COORD_PAIR1,'[Standort entfernt]');} // 96/5068
  return value;}
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
  if(!type.includes('application/json')||!response.body)return response;
  try{
-   const data=await response.clone().json();
+   // 100/5473: Ohne jeden Koordinaten-Hinweis Antwort byte-
+   // genau durchreichen (kein Parse/Stringify: grosse Zahlen
+   // und Base64 bleiben exakt, weniger CPU je Antwort).
+   const text=await response.clone().text();
+   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|position|center|point|ort|°|\+|\d[.,]\d/i.test(text))
+     return response;
+   const data=JSON.parse(text);
    const headers=new Headers(response.headers);
    headers.delete('content-length');
    return new Response(JSON.stringify(scrubCoordinates(data)),
@@ -473,12 +505,16 @@ export async function handleRequest(request,env){
   // 98/KI8: Firewall als ERSTE Schicht vor allen Routen.
   if(request.url.length>8192)
     return errJson(414,'uri_too_long','Anfrage zu lang.');
-  if(scannerHit(new URL(request.url).pathname,request))
-    return errJson(403,'forbidden','Anfrage abgelehnt.');
   // Health (Diagnose), Einspruch Gesperrter und Logout werden von
   // der Firewall nie blockiert (kein falscher DB-Fehler, Appeal-
   // Session und Ausgang bleiben immer offen).
   const FW_EXEMPT=new Set(['health','me/moderation','me/moderation/appeal','me/moderation/ack','logout']);
+  // 100/5471: Scanner-Guard sperrt Haupt-Admin (gueltige
+  // Session) nie aus und Health/Logout/Einspruch nie per UA.
+  const scan=scannerHit(new URL(request.url).pathname,request);
+  if(scan&&!(scan==='ua'&&FW_EXEMPT.has(path))
+      &&!(await isMainAdminSession(request,env)))
+    return errJson(403,'forbidden','Anfrage abgelehnt.');
   if(!FW_EXEMPT.has(path)){
     try{
       const fw=await loadFirewall();
@@ -521,7 +557,7 @@ export async function handleRequest(request,env){
       if(Number(cl)>bodyLimitFor(path))return errJson(413,'body_too_large','Anfrage zu groß.');
     }
     const ct=(request.headers.get('content-type')||'').toLowerCase();
-    const isVoicePath=/(^|\/)voice(-audio)?(\/|$)/.test(path);
+    const isVoicePath=/(^|[/-])voice(-audio)?(\/|$)/.test(path); // 100/5472
     if(ct&&!ct.includes('application/json')&&(isVoicePath||path==='dating/location'))
       return errJson(415,'unsupported_media_type',isVoicePath?'Sprachnachricht bitte als JSON (audio_base64, mime, duration_ms) senden.':'Bitte JSON senden.');
   }
@@ -550,16 +586,23 @@ export async function handleRequest(request,env){
   // nearby/dating/discover bleiben Dating-Swipe mit Legacy-Gate.
   const locPath=path.replace(/_/g,'-'); // 96/5069 my_location=user-location
   const GENERAL_LOCATION=new Set(['location','location-info','me/location','me/location-info','profile/location','users/location','location/update','geolocation','gps','coordinates','geo','standort','geo-location','my-location','locationinfo','position','ort','gps-position','user-location','adresse']); // 92/4670, 95+96 Varianten
-  const isGeneralLocation=GENERAL_LOCATION.has(locPath)
+  // 100/5474: users/<name> ist ein Profil, kein Standort -
+  // Nutzer gps/ort/position bleiben erreichbar (users/<id>/
+  // location bleibt unten verboten).
+  const isUserProfile=/^users\/[^/]+$/.test(locPath);
+  const isGeneralLocation=!isUserProfile&&(GENERAL_LOCATION.has(locPath)
     ||(!locPath.startsWith('dating/')
-       &&/(^|\/)(location|location-info|locationinfo|geo-location|my-location|user-location|gps-position|standort|geolocation|coordinates|gps|position|ort)(\/|$)/.test(locPath));
+       &&/(^|\/)(location|location-info|locationinfo|geo-location|my-location|user-location|gps-position|gps-location|standort|standort-info|geolocation|coordinates|coordinate|gps|geo|position|ort|adresse|address|exact-location|location-exact|location-data|geo-data|lat|lon|lng|latitude|longitude)(\/|$)/.test(locPath)));
   if(!env.DB&&path!=='health'&&!isGeneralLocation) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
   // fuer Dating-Swipe (dating/location, dating/discover, nearby
   // mit Dating-Gate im Legacy) - nicht fuer alle Nutzer/Konten.
   // 98: Auch unter dating/ gibt es nur dating/location (grob,
   // 0,05-Grad-Raster im Handler) - keine geo/gps/exact-Varianten.
-  if(/^dating\/(location\/.+|geo|gps|coordinates|exact-location|location-exact)$/.test(locPath))
+  // 100/5474: Unter dating/* gibt es nur dating/location
+  // (grob) und Swipe (discover/nearby) - jede andere Standort-
+  // Variante ehrlich 410 statt Legacy-404/live_ended.
+  if(/^dating\/(location\/.+|location-info|locationinfo|geo|geo-location|gps|gps-position|gps-location|coordinates|coordinate|exact-location|location-exact|location-data|geo-data|standort|standort-info|geolocation|position|ort|adresse|address|my-location|user-location|lat|lon|lng|latitude|longitude)(\/.+)?$/.test(locPath))
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
   if(isGeneralLocation)
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');

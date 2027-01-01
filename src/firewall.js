@@ -1,4 +1,4 @@
-// Flivanto eigene Firewall (Snapshot 99, KI7, Aufgaben 5361-5370).
+// Flivanto eigene Firewall (Snapshot 100, KI7, Aufgaben 5461-5470).
 // App-Schicht-Schutz VOR allen API-Handlern. Echte DDoS-Abwehr auf
 // Netzwerk-Ebene macht Cloudflare davor; diese Firewall stoppt
 // Scanner, Angriffsmuster, Credential-Stuffing, Floods und kaputte
@@ -19,12 +19,13 @@
 //   der Modus versteckt nur den Admin-Bereich). Angriffsmuster in
 //   seinen Requests werden trotzdem blockiert (Content-Moderation
 //   bleibt), aber ohne Strike/Bann.
-// - Die blosse Behauptung "ich bin MrFlammenfurz" beim Login gibt
-//   KEINEN Freifahrtschein (sonst unbegrenztes Passwort-Raten gegen
-//   den Haupt-Admin): Login-Behauptung umgeht nur einen laufenden
-//   IP-Bann, das Auth-Rate-Limit und die Login-Limits in app.js
-//   (dort: richtiges Passwort des Haupt-Admins geht immer durch,
-//   falsche Versuche werden verzoegert/gedrosselt) bleiben.
+// - Login-Behauptung Haupt-Admin (Username jede Schreibweise ODER
+//   seine E-Mail aus der DB, Snapshot 100) umgeht IP-Bann UND
+//   Firewall-Rate: das richtige Passwort darf nie ausgesperrt
+//   sein. Passwort-Raten bleibt trotzdem gedrosselt - app.js
+//   prueft das Passwort zuerst, falsche Versuche gegen den
+//   Haupt-Admin werden dort global gezaehlt/verzoegert (429),
+//   nur das richtige Passwort geht immer durch.
 // - Keine rohe IP wird gespeichert oder geloggt, nur SHA-256-Hash.
 //   Firewall-Events enthalten nur Kategorie + Routenklasse +
 //   IP-Hash + Zeit, nie Pfad, Suchtext oder Inhalte.
@@ -163,11 +164,16 @@ function usernameKey(v) {
 export function isFirewallMainAdmin(u) {
   if (!u || typeof u.username !== 'string') return false;
   if (usernameKey(u.username) !== MAIN_ADMIN_USERNAME) return false;
+  // 100/5463: Rang-Schreibweisen exakt wie app.js roleNorm
+  // ('super admin', 'haupt_admin', '2.0', '+3', '03', Zahl 2/3) -
+  // sonst verlor der Haupt-Admin nur in der Firewall seinen
+  // Schutz und wurde rate-gebannt, obwohl app.js ihn kennt.
   const role = String(u.role ?? '').trim().toLowerCase().replace(/^[._-]+|[._-]+$/g, '');
   return flagTrue(u.is_main_admin) || flagTrue(u.is_admin)
     || ['admin', 'superadmin', 'administrator', 'super-admin', 'super_admin',
-      'hauptadmin', 'haupt-admin', 'mainadmin', 'main_admin', '2', '3', '+2', '02']
-      .includes(role);
+      'super admin', 'hauptadmin', 'haupt-admin', 'haupt_admin',
+      'mainadmin', 'main_admin', 'main-admin'].includes(role)
+    || (/^[+]?\d+(\.0+)?$/.test(role) && Number(role) >= 2 && Number(role) <= 3);
 }
 
 // Pfad normalisieren wie Router: /api-Praefix weg, klein,
@@ -237,11 +243,17 @@ function decodeRepeated(s) {
 // Kategorie, nie der Inhalt (Logs duerfen keine Inhalte sehen).
 export function inspectText(value) {
   if (typeof value !== 'string' || !value) return null;
-  const text = value.length > 65536 ? value.slice(0, 65536) : value;
-  if (text.includes('\u0000')) return 'null_byte';
-  const decoded = decodeRepeated(text);
-  for (const [category, re] of PATTERNS) {
-    if (re.test(text) || (decoded !== text && re.test(decoded))) return category;
+  if (value.includes('\u0000')) return 'null_byte';
+  // 100/5468: ganzer Text in 64-KB-Fenstern mit Ueberlappung -
+  // vorher war alles hinter Zeichen 65536 ungescannt (Muster im
+  // Schwanz eines langen Feldes ging durch).
+  for (let off = 0; off < value.length; off += 64512) {
+    const text = value.slice(off, off + 65536);
+    const decoded = decodeRepeated(text);
+    for (const [category, re] of PATTERNS) {
+      if (re.test(text) || (decoded !== text && re.test(decoded))) return category;
+    }
+    if (off + 65536 >= value.length) break;
   }
   return null;
 }
@@ -250,13 +262,24 @@ function isPrivateHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
   if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')
     || h.endsWith('.lan') || h.endsWith('.home')) return true;
-  if (h === '::1' || h.startsWith('fe80:') || h.startsWith('fc') && h.includes(':')
-    || h.startsWith('fd') && h.includes(':')) return true;
+  if (h === '::1' || h === '::' || /^fe[89ab]:/.test(h)
+      || (h.startsWith('fc') || h.startsWith('fd')) && h.includes(':')) return true;
+  // 100/5468: IPv4-mapped IPv6 (::ffff:7f00:1 = 127.0.0.1,
+  // URL-Parser normalisiert so) war kein privates Ziel.
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (mapped) {
+    const a = parseInt(mapped[1], 16) >> 8, b = parseInt(mapped[1], 16) & 255;
+    return a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 169 && b === 254)
+      || (a === 100 && b >= 64 && b <= 127) || a >= 240;
+  }
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
     const [a, b] = [+v4[1], +v4[2]];
     return a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 169 && b === 254)
+      || (a === 192 && b === 168) || (a === 192 && b === 0)
+      || (a === 198 && (b === 18 || b === 19))
+      || (a === 169 && b === 254)
       || (a === 100 && b >= 64 && b <= 127) || a >= 240;
   }
   return false;
@@ -279,6 +302,8 @@ function inspectJson(value, depth, state) {
   if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') return 'proto_pollution';
+      // 100/5468: Angriffsmuster auch im Feldnamen, nicht nur Wert.
+      const kc = inspectText(k); if (kc) return kc;
       const lk = k.toLowerCase();
       if (SKIP_SCAN_KEYS.has(lk)) continue;
       if (typeof v === 'string' && URL_KEYS.test(lk)) {
@@ -335,7 +360,9 @@ export async function ensureFirewallTables(env) {
     for (const [table, def] of Object.entries(FW_TABLES)) {
       if (!haveCols[table].size) { ddl.push(def.create); continue; }
       for (const [col, type] of Object.entries(def.cols)) {
-        if (!haveCols[table].has(col) && type !== 'TEXT' && type !== 'INTEGER') {
+        // 100/5468: auch bucket/subject/id heilen (Alt-Tabelle ohne
+        // die Spalte liess Bann/Rate sonst fail-open ins Leere laufen).
+        if (!haveCols[table].has(col)) {
           ddl.push(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
         }
       }
@@ -432,16 +459,18 @@ async function maybeCleanup(env, nowSec) {
 }
 
 async function strike(env, subject, nowSec) {
+  // 100/5468: atomar in einem Upsert - Read-Modify-Write verlor
+  // parallele Strikes (zwei gleichzeitige Angriffe = 1 Strike).
+  const S = '(CASE WHEN ?2-last_strike>86400 THEN 1 ELSE strikes+1 END)';
   const row = await env.DB.prepare(
-    'SELECT strikes,last_strike FROM fw_bans WHERE subject=?1').bind(subject).first();
-  const fresh = !row || nowSec - (row.last_strike || 0) > 86400;
-  const strikes = fresh ? 1 : (row.strikes || 0) + 1;
-  const duration = BAN_DURATIONS_SEC[Math.min(strikes, BAN_DURATIONS_SEC.length) - 1];
-  await env.DB.prepare(
-    `INSERT INTO fw_bans(subject,until,strikes,last_strike) VALUES(?1,?2,?3,?4)
-     ON CONFLICT(subject) DO UPDATE SET until=?2,strikes=?3,last_strike=?4`)
-    .bind(subject, nowSec + duration, strikes, nowSec).run();
-  return duration;
+    `INSERT INTO fw_bans(subject,until,strikes,last_strike) VALUES(?1,?2+60,1,?2)
+     ON CONFLICT(subject) DO UPDATE SET
+       until=?2+(CASE WHEN ${S}<=1 THEN 60 WHEN ${S}=2 THEN 300
+         WHEN ${S}=3 THEN 900 ELSE 3600 END),
+       strikes=${S}, last_strike=?2
+     RETURNING until`)
+    .bind(subject, nowSec).first();
+  return Math.max(60, (row?.until ?? nowSec + 60) - nowSec);
 }
 
 // Sliding Window: aktuelles Fenster zaehlen, voriges gewichtet
@@ -479,6 +508,28 @@ function sessionToken(req, url) {
   return null;
 }
 
+// 100/5469: Ablauf wie app.js parseTsMs (Unix-Sek./-Ms, DE-Datum,
+// ISO) - Date.parse allein kannte Unix nicht, die Haupt-Admin-
+// Session galt dann als abgelaufen und er wurde rate-gebannt.
+function parseTsMs(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0
+    ? (v < 1e11 ? v * 1000 : v) : NaN;
+  const raw = String(v ?? '').trim();
+  if (!raw) return NaN;
+  if (/^[+]?\d{9,13}(\.\d+)?$/.test(raw)) { const n = Number(raw); return n < 1e11 ? n * 1000 : n; }
+  const de = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(raw);
+  if (de) {
+    const ms = Date.UTC(+de[3], +de[2] - 1, +de[1], +(de[4] || 0), +(de[5] || 0), +(de[6] || 0));
+    const p = new Date(ms);
+    return p.getUTCDate() === +de[1] && p.getUTCMonth() === +de[2] - 1 ? ms : NaN;
+  }
+  const iso = raw.replace(' ', 'T');
+  return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : iso + 'Z');
+}
+const emailNorm = (v) => String(v ?? '').normalize('NFKC')
+  .replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim().toLowerCase()
+  .replace(/\s+/g, '').replace(/\.+$/, '');
+
 // Session-Nutzer aus der DB (nur fuer Rate-Key + Haupt-Admin-
 // Schutz). Fehler = anonym weiter, nie blockieren.
 async function resolveUser(env, req, url, opts) {
@@ -492,7 +543,7 @@ async function resolveUser(env, req, url, opts) {
        FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?1`)
       .bind(await sha256hex(token)).first();
     if (!row) return null;
-    const exp = Date.parse(String(row.session_expires_at || '').replace(' ', 'T'));
+    const exp = parseTsMs(row.session_expires_at); // 100/5469
     if (!Number.isFinite(exp) || exp <= Date.now()) return null;
     return row;
   } catch { return null; }
@@ -534,6 +585,27 @@ async function readBodyCapped(req, cap) {
   return { bytes };
 }
 
+// 100/5461: Haupt-Admin-Login-Behauptung auch per E-Mail (jede
+// Schreibweise) - gegen die DB geprueft (nur sein Konto, Flag/
+// Rang muss stimmen), nicht bloss behauptet. Username-Variante
+// geht ohne DB (app.js drosselt falsche Passwoerter global).
+async function isMainLoginClaim(env, path, parsedBody) {
+  if (!parsedBody || !['login', 'password-reset/request',
+    'resend-verification'].includes(path)) return false;
+  const ids = ['login', 'email', 'username']
+    .map((f) => parsedBody[f]).filter((v) => typeof v === 'string' && v.trim());
+  if (ids.some((v) => usernameKey(v) === MAIN_ADMIN_USERNAME)) return true;
+  const emails = ids.filter((v) => v.includes('@')).map(emailNorm);
+  if (!emails.length || !env?.DB) return false;
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT username,email,role,is_admin,is_main_admin FROM users
+       WHERE lower(username) LIKE '%flammenfurz%' LIMIT 20`).all();
+    return (rows.results || []).some((u) => isFirewallMainAdmin(u)
+      && emails.includes(emailNorm(u.email)));
+  } catch { return false; }
+}
+
 // Haupt-Guard. opts: { user?, path?, now? } - user/path kann der
 // Router mitgeben, now ist nur fuer Tests. Rueckgabe:
 // { ok:true, request, routeClass, ipHash, userId, mainAdmin } oder
@@ -568,7 +640,7 @@ export async function firewallGuard(request, env, opts = {}) {
     if (env.DB) {
       try {
         await ensureFirewallTables(env);
-        if (strikeIt && !mainAdmin) retry = await strike(env, `ip:${ipHash}`, nowSec);
+        if (strikeIt && !mainAdmin && !neverBlock) retry = await strike(env, `ip:${ipHash}`, nowSec); // 100/5467
         await logEvent(env, nowSec, category, routeClass, ipHash);
       } catch { /* Block steht auch ohne DB */ }
     }
@@ -584,10 +656,10 @@ export async function firewallGuard(request, env, opts = {}) {
   if (method === 'HEAD' && path !== 'health') {
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
-  if (request.url.length > MAX_URL_LENGTH) {
+  if (!neverBlock && request.url.length > MAX_URL_LENGTH) { // 100/5467 Health/Appeal/Logout nie blockiert
     return block(414, 'url_too_long', 'url_too_long', 'Anfrage zu groß.');
   }
-  if (/[\u0000-\u001f\u007f\\]/.test(request.url) || /%00/i.test(request.url)) {
+  if (!neverBlock && (/[\u0000-\u001f\u007f\\]/.test(request.url) || /%00/i.test(request.url))) {
     return block(400, 'null_byte', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
   const decodedPath = decodeRepeated(rawPath);
@@ -597,10 +669,10 @@ export async function firewallGuard(request, env, opts = {}) {
   // Segment zaehlt: ein Username "wordpress"/"foo.php" in
   // profile/avatar/<name> ist kein Scanner. Traversal immer.
   const effective = isApi && segments[0] === 'api' ? segments.slice(1) : segments;
-  if (segments.some((s) => s === '..')
+  if (!neverBlock && (segments.some((s) => s === '..')
       || (effective.length && (SCANNER_SEGMENTS.has(effective[0])
         || SCANNER_SUFFIX.test(effective[0])
-        || /^\.[a-z]/i.test(effective[0])))) {
+        || /^\.[a-z]/i.test(effective[0]))))) {
     return block(403, 'scanner_path', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
   if (!isApi) {
@@ -618,8 +690,8 @@ export async function firewallGuard(request, env, opts = {}) {
   // Query: Anzahl/Werte begrenzen, Angriffsmuster blocken.
   // Suchtexte selbst werden nie geloggt (nur Kategorie).
   const params = [...url.searchParams.entries()];
-  if (params.length > MAX_QUERY_PARAMS
-      || params.some(([, v]) => v.length > MAX_QUERY_VALUE)) {
+  if (!neverBlock && (params.length > MAX_QUERY_PARAMS
+      || params.some(([, v]) => v.length > MAX_QUERY_VALUE))) {
     return block(414, 'query_too_large', 'url_too_long', 'Anfrage zu groß.');
   }
   for (const [k, v] of neverBlock ? [] : params) {
@@ -642,77 +714,28 @@ export async function firewallGuard(request, env, opts = {}) {
     const cap = name === 'user-agent' ? 1024
       : name === 'cookie' ? 8192
         : (name === 'origin' || name === 'referer') ? 2048 : MAX_HEADER_VALUE;
-    if (value.length > cap || /[\u0000-\u001f\u007f]/.test(value)) {
+    if (!neverBlock && (value.length > cap || /[\u0000-\u001f\u007f]/.test(value))) {
       return block(431, 'header_too_large', 'bad_request', 'Ungültige Anfrage.');
     }
   }
-  if (headerCount > MAX_HEADERS) {
+  if (!neverBlock && headerCount > MAX_HEADERS) {
     return block(431, 'too_many_headers', 'bad_request', 'Ungültige Anfrage.');
   }
-  if (request.headers.has('transfer-encoding')
+  if (!neverBlock && request.headers.has('transfer-encoding')
       && request.headers.has('content-length')) {
     return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
-  if (ip !== 'local' && !/^[0-9a-fA-F:.]{3,45}$/.test(ip)) {
+  if (!neverBlock && ip !== 'local' && !/^[0-9a-fA-F:.]{3,45}$/.test(ip)) {
     return block(403, 'bad_ip', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
-  const ua = request.headers.get('user-agent') || '';
-  if (!neverBlock && SCANNER_UA.test(ua)) {
-    return block(403, 'scanner_ua', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
-  }
-  const mutation = cls.mutation;
-  if (!neverBlock && AUTOMATION_UA.test(ua) && routeClass !== 'health' && routeClass !== 'read') {
-    return block(403, 'automation_ua', 'forbidden', 'Zugriff verweigert.');
-  }
-  // Leerer/kaputter UA allein blockt kein Lesen (Session schuetzt)
-  // und keine echte App-Mutation (CSRF-Header vorhanden); ohne
-  // jedes Browser-Signal ist es ein Bot.
-  const uaBroken = ua.trim().length < 8 || !/[a-zA-Z]/.test(ua);
-  if (!neverBlock && uaBroken && mutation && routeClass !== 'health'
-      && request.headers.get('x-flivanto-csrf') !== '1'
-      && !request.headers.has('origin') && !request.headers.has('sec-fetch-site')) {
-    return block(403, 'bot_ua', 'forbidden', 'Zugriff verweigert.');
-  }
-
-  // --- (d) Origin/CSRF fuer Mutationen ---
-  // Apple-Social-Callback kommt per form_post von Apple (eigene
-  // State-/Code-Pruefung im Handler), sonst Same-Origin Pflicht.
-  const appleCallback = path === 'auth/social/callback/apple' && method === 'POST';
-  if (mutation && !appleCallback && !neverBlock) {
-    if (request.headers.get('sec-fetch-site') === 'cross-site') {
-      return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
-    }
-    const allowed = new Set([url.origin]);
-    try {
-      const appOrigin = new URL(String(env.APP_ORIGIN || '').trim().replace(/\/+$/, ''));
-      const local = ['localhost', '127.0.0.1', '[::1]'].includes(appOrigin.hostname);
-      if (!appOrigin.username && !appOrigin.password
-          && (appOrigin.protocol === 'https:' || (appOrigin.protocol === 'http:' && local))) {
-        allowed.add(appOrigin.origin);
-      }
-    } catch { /* keine APP_ORIGIN gesetzt */ }
-    const origin = request.headers.get('origin');
-    if (origin && !allowed.has(origin.replace(/\/+$/, ''))) {
-      return block(403, 'csrf_origin', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
-    }
-    if (!origin) {
-      const referer = request.headers.get('referer');
-      if (referer) {
-        let refererOk = false;
-        try { refererOk = allowed.has(new URL(referer).origin); } catch { refererOk = false; }
-        if (!refererOk) {
-          return block(403, 'csrf_referer', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
-        }
-      }
-    }
-  }
-
   // --- Body: Kappe je Routenklasse, Content-Type, Muster ---
+  const mutation = cls.mutation;
+  const appleCallback = path === 'auth/social/callback/apple' && method === 'POST';
   let bodyBytes = new Uint8Array(0);
   let bodyError = null;
   let parsedBody = null;
   if (!mutation) {
-    if (Number(request.headers.get('content-length') || 0) > 0) {
+    if (!neverBlock && Number(request.headers.get('content-length') || 0) > 0) { // 100/5467
       return block(400, 'get_body', 'bad_request', 'Ungültige Anfrage.');
     }
   } else {
@@ -751,12 +774,61 @@ export async function firewallGuard(request, env, opts = {}) {
   }
 
   // Identitaet (Session) + Login-Behauptung Haupt-Admin.
+  // 100/5462: vor UA/CSRF/Bann/Rate aufgeloest, damit Haupt-Admin
+  // (Session oder Login-Claim per Username/E-Mail) nie durch
+  // UA-Heuristik, IP-Bann oder Firewall-Rate ausgesperrt wird.
   const user = await resolveUser(env, request, url, opts);
   const mainAdmin = isFirewallMainAdmin(user);
-  const loginClaim = routeClass === 'auth' && parsedBody
-    && ['login', 'email', 'username'].some(
-      (f) => typeof parsedBody[f] === 'string'
-        && usernameKey(parsedBody[f]) === MAIN_ADMIN_USERNAME);
+  const loginClaim = await isMainLoginClaim(env, path, parsedBody);
+
+  const ua = request.headers.get('user-agent') || '';
+  if (!neverBlock && !mainAdmin && !loginClaim && SCANNER_UA.test(ua)) { // 100/5462 nie ausgesperrt
+    return block(403, 'scanner_ua', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
+  }
+  if (!neverBlock && !mainAdmin && !loginClaim && AUTOMATION_UA.test(ua) && routeClass !== 'health' && routeClass !== 'read') {
+    return block(403, 'automation_ua', 'forbidden', 'Zugriff verweigert.');
+  }
+  // Leerer/kaputter UA allein blockt kein Lesen (Session schuetzt)
+  // und keine echte App-Mutation (CSRF-Header vorhanden); ohne
+  // jedes Browser-Signal ist es ein Bot.
+  const uaBroken = ua.trim().length < 8 || !/[a-zA-Z]/.test(ua);
+  if (!neverBlock && !mainAdmin && !loginClaim && uaBroken && mutation && routeClass !== 'health'
+      && request.headers.get('x-flivanto-csrf') !== '1'
+      && !request.headers.has('origin') && !request.headers.has('sec-fetch-site')) {
+    return block(403, 'bot_ua', 'forbidden', 'Zugriff verweigert.');
+  }
+
+  // --- (d) Origin/CSRF fuer Mutationen ---
+  // Apple-Social-Callback kommt per form_post von Apple (eigene
+  // State-/Code-Pruefung im Handler), sonst Same-Origin Pflicht.
+  if (mutation && !appleCallback && !neverBlock) {
+    if (request.headers.get('sec-fetch-site') === 'cross-site') {
+      return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+    }
+    const allowed = new Set([url.origin]);
+    try {
+      const appOrigin = new URL(String(env.APP_ORIGIN || '').trim().replace(/\/+$/, ''));
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(appOrigin.hostname);
+      if (!appOrigin.username && !appOrigin.password
+          && (appOrigin.protocol === 'https:' || (appOrigin.protocol === 'http:' && local))) {
+        allowed.add(appOrigin.origin);
+      }
+    } catch { /* keine APP_ORIGIN gesetzt */ }
+    const origin = request.headers.get('origin');
+    if (origin && !allowed.has(origin.replace(/\/+$/, ''))) {
+      return block(403, 'csrf_origin', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+    }
+    if (!origin) {
+      const referer = request.headers.get('referer');
+      if (referer) {
+        let refererOk = false;
+        try { refererOk = allowed.has(new URL(referer).origin); } catch { refererOk = false; }
+        if (!refererOk) {
+          return block(403, 'csrf_referer', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+        }
+      }
+    }
+  }
 
   // Angriffsmuster im Body: blocken. Strike nur bei Auth/Admin/
   // Upload (klare Angriffsflaeche); Chat-/Profil-Text kann ein
@@ -772,12 +844,13 @@ export async function firewallGuard(request, env, opts = {}) {
   }
 
   // --- (b) Bann + Rate-Limits in D1 ---
-  // Haupt-Admin-Session: nie Bann, nie Rate-Block. Login-
-  // Behauptung: kein IP-Bann (nie ausgesperrt), Limit bleibt.
-  if (!mainAdmin && !neverBlock && env.DB) {
+  // Haupt-Admin-Session UND Login-Claim: nie Bann, nie Rate-Block
+  // (100/5462, richtiges Passwort immer durch; falsche Versuche
+  // drosselt app.js global). Alle anderen: Bann + Rate wie gehabt.
+  if (!mainAdmin && !loginClaim && !neverBlock && env.DB) {
     try {
       await ensureFirewallTables(env);
-      if (!loginClaim) {
+      {
         const ban = await env.DB.prepare(
           'SELECT until FROM fw_bans WHERE subject=?1').bind(`ip:${ipHash}`).first();
         if (ban && ban.until > nowSec) {
@@ -800,7 +873,7 @@ export async function firewallGuard(request, env, opts = {}) {
         const retryAfter = Math.max(1, windowStart + cls.windowSec - nowSec);
         // Nur klarer Flood (2x Limit) eskaliert zum kurzen Bann,
         // ein legitimer Burst bekommt nur 429 + Retry-After.
-        const flood = over >= cls.limit * 2 && !loginClaim;
+        const flood = over >= cls.limit * 2;
         return block(429, 'rate_limited', 'rate_limited',
           'Zu viele Anfragen. Bitte kurz warten.',
           { strikeIt: flood, retryAfter });

@@ -1,3 +1,10 @@
+// Snapshot 100 / KI8 (5471-5480): Allgemein heilt auch bei
+// gesperrtem/unberechtigtem Ersteller (Uebergabe an Haupt-
+// Admin + Ersteller-Mitgliedschaft) und fehlender Ersteller-
+// Mitgliedschaft, unheilbarer Kern heilt max. 1x/60s statt
+// Sturm je Request, Plus-Code-Redaktion nur als eigenes
+// Token (kein Base64-/Token-Friss). Voice-only/Admin-Modus
+// AN ohne Mitgliedschaft geprueft, Wallet ohne Floor.
 // Snapshot 99 / KI8 (5371-5380): Wallet hier ohne
 // Mindestguthaben (keine Wallet-Logik in Chatraeumen),
 // Heilungs-Cooldown/Promise je DB statt global (Ensure-
@@ -449,7 +456,7 @@ function redactCoordinatesText(v) {
     .replace(/\b(?:geohash|plus[ -]?code|what3words)\s*[:=]?\s*[a-z0-9][a-z0-9+.]{4,}\b/gi, '[Standort entfernt]')
     .replace(/-?(?:[0-8]?\d|90)[.,]\d{2,}\s*[,;/]\s*-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}/g, '[Standort entfernt]') // 93/4775: auch 52.52,13.40
     .replace(/\b-?(?:[0-8]?\d|90)[.,]\d{2,}(?:\s+(?:und|and)\s+|\s+)-?(?:1[0-7]\d|\d{1,2}|180)[.,]\d{2,}\b/g, '[Standort entfernt]')
-    .replace(/\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/gi, '[Standort entfernt]')
+    .replace(/(?<![A-Za-z0-9+/=])[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?![A-Za-z0-9+/=])/gi, '[Standort entfernt]') // 100/5473 nur eigenes Token
     .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
     .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
     .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad|breite|länge|laenge)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
@@ -1536,6 +1543,14 @@ async function ensureChatRoomTablesOnce(env) {
   const heal = chatroomHealByDb.get(env.DB) || {};
   if (!state.coreMissing.length &&
       Date.now() - (heal.lastAt || 0) < 10 * 60 * 1000) return;
+  // 100/5477: Unheilbarer Kern (Heilung lief, Kern fehlt
+  // weiter) nicht je Request erneut mit Batches stuermen -
+  // 60s ehrlich 503 nach nur der einen Probe, dann neuer
+  // Heilungsversuch (externe Reparatur wirkt danach).
+  if (state.coreMissing.length && heal.lastAt &&
+      Date.now() - heal.lastAt < 60 * 1000)
+    throw new Error('chat-rooms core schema missing: ' +
+      state.coreMissing.slice(0, 5).join(','));
   if (heal.promise) return heal.promise;
   heal.promise = healChatRoomTables(env, state)
     .finally(() => { heal.promise = null; });
@@ -4515,13 +4530,57 @@ async function handleChatRoomsInner(request, env, path) {
       // sonst einmal oeffentlich anlegen (Ersteller Haupt-Admin,
       // sonst ich) + Ersteller-Mitgliedschaft, Liste neu laden.
       // Gesunder Pfad schreibt nichts. Leere Liste ist kein Fehler.
+      // 100/5476: Ersteller-Mitgliedschaft fehlt (Altbestand/
+      // Hand-Daten) -> selbst heilen, sonst kann der Ersteller
+      // im eigenen Allgemein keine Voice senden (can_send grau).
+      const allgemeinRow = (results || [])
+        .find(r => r.name === 'Allgemein');
+      if (!q && !mine && offset === 0 && allgemeinRow &&
+          allgemeinRow.creator_id === me.id && !allgemeinRow.my_role) {
+        const ins = await env.DB.prepare(
+          `INSERT OR IGNORE INTO chat_room_members
+             (room_id,user_id,role) VALUES (?,?,'creator')`)
+          .bind(allgemeinRow.id, me.id).run().catch(() => null);
+        if (ins && ins.meta && ins.meta.changes)
+          ({ results } = await env.DB.prepare(sql).bind(...binds).all());
+      }
       if (!q && !mine && offset === 0 &&
           !(results || []).some(r => r.name === 'Allgemein')) {
         const existing = await env.DB.prepare(
-          `SELECT id FROM chat_rooms
-            WHERE name='Allgemein' AND visibility='public' LIMIT 1`)
+          `SELECT r.id,r.creator_id,
+                  EXISTS(SELECT 1 FROM users cu
+                    WHERE cu.id=r.creator_id
+                      AND ${eligibleSql('cu')}) AS creator_ok
+             FROM chat_rooms r
+            WHERE r.name='Allgemein' AND r.visibility='public'
+            LIMIT 1`)
           .first().catch(() => null);
-        if (!existing) {
+        // 100/5476: Allgemein existiert, ist aber fuer alle
+        // unsichtbar, weil der Ersteller gesperrt/unberechtigt
+        // ist - an Haupt-Admin uebergeben (+ Mitgliedschaft),
+        // statt fuer immer zu fehlen. Ist der Ersteller ok,
+        // ist der Raum nur fuer mich versteckt (Bann/Block/
+        // Limit) und bleibt unangetastet.
+        if (existing && !existing.creator_ok) {
+          const mainAdmin = await env.DB.prepare(
+            `SELECT id FROM users
+              WHERE lower(username)='mrflammenfurz'
+                AND (COALESCE(is_main_admin,0) IN (1,'1')
+                  OR COALESCE(is_admin,0) IN (1,'1')
+                  OR role IN ('admin','superadmin')) LIMIT 1`)
+            .first().catch(() => null);
+          if (mainAdmin && mainAdmin.id !== existing.creator_id) {
+            await env.DB.prepare(
+              `UPDATE chat_rooms SET creator_id=?,
+                 updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+              .bind(mainAdmin.id, existing.id).run().catch(() => {});
+            await env.DB.prepare(
+              `INSERT OR IGNORE INTO chat_room_members
+                 (room_id,user_id,role) VALUES (?,?,'creator')`)
+              .bind(existing.id, mainAdmin.id).run().catch(() => {});
+            ({ results } = await env.DB.prepare(sql).bind(...binds).all());
+          }
+        } else if (!existing) {
           const creator = await env.DB.prepare(
             `SELECT id FROM users
               WHERE lower(username)='mrflammenfurz'

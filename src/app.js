@@ -20,6 +20,11 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 100 (KI7, 5461-5470): Login-Schreibweisen auch bei
+// Mehrfachfeldern/E-Mail-Leerzeichen/NBSP in der DB, Haupt-Admin
+// per E-Mail nie Firewall-/Rate-ausgesperrt, Wallet-Bruchteile
+// (Diamanten REAL) all_in exakt bis 0, Tausch-Kurs exakt per
+// BigInt, Duplicate-Retry ohne Rate-Limit, Premium-Synonyme.
 // Snapshot 98 (KI7, 5261-5270): eigene Firewall (src/firewall.js)
 // vor allen Routen, Haupt-Admin richtiges Passwort nie rate-
 // ausgesperrt (Fehlversuche verzoegert), Health weist Firewall-
@@ -259,7 +264,10 @@ const addMs = (ms) => new Date(Date.now() + ms).toISOString();
 const norm = (s) => {
   let v = String(s ?? '').normalize('NFKC')
     .replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim().toLowerCase();
-  if (v.includes('@')) v = v.replace(/\s*@\s*/g, '@').replace(/\s*\.\s*/g, '.').replace(/\.+$/, '');
+  // 100/5461: Leerzeichen (auch NBSP) in E-Mail ueberall raus -
+  // 'chef @ example . de' und 'ch ef@example.de' sind dieselbe
+  // Schreibweise, E-Mails enthalten nie echte Leerzeichen.
+  if (v.includes('@')) v = v.replace(/\s+/g, '').replace(/\.+$/, '');
   return v;
 };
 // Snapshot 66 (KI8, 2077): 'a@b..de'/'a..b@x.de' und '.name'/'name.'/
@@ -1104,7 +1112,11 @@ const FLAG_SQL = (col) => {
 // Username/E-Mail nie, obwohl die Eingabe normalisiert war.
 const NORM_SQL = (col) => {
   let e = `CAST(COALESCE(${col},'') AS TEXT)`;
-  for (const cp of [8203, 8204, 8205, 8206, 8207, 8288, 65279])
+  // 100/5461: auch NBSP/Unicode-Leerzeichen in Alt-DB (JS-\s
+  // kennt sie, SQL-trim/replace(' ') nicht) - Login fand sonst
+  // 'mr\u00a0flammenfurz' nie.
+  for (const cp of [8203, 8204, 8205, 8206, 8207, 8288, 65279,
+    160, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8239, 8287, 12288])
     e = `replace(${e},char(${cp}),'')`;
   const fw = (from, to) => { e = `replace(${e},'${from}','${to}')`; };
   for (let i = 0; i < 26; i++) {
@@ -1467,8 +1479,12 @@ async function login(env, req, body) {
   // Snapshot 86 (KI6, 4052): widerspruechliche Login-Felder wurden
   // still auf das erste reduziert, ein OTP/2FA-Code still ignoriert
   // (Anmeldung ohne den behaupteten zweiten Faktor).
+  // 100/5461: dieselbe Identitaet in anderer Schreibweise in
+  // mehreren Feldern (mr_flammenfurz + MrFlammenfurz, E-Mail mit
+  // Leerzeichen) ist kein Widerspruch - kanonisch vergleichen.
   const loginIds = ['login', 'email', 'username']
-    .filter((f) => isStr(body[f]) && norm(body[f])).map((f) => norm(body[f]));
+    .filter((f) => isStr(body[f]) && norm(body[f]))
+    .map((f) => { const n = norm(body[f]); return n.includes('@') ? n : usernameKey(n); });
   if (new Set(loginIds).size > 1
       || ['otp', 'totp', 'two_factor_code', 'mfa_code']
         .some((f) => body[f] !== undefined && body[f] !== null && body[f] !== ''))
@@ -2499,9 +2515,13 @@ async function getWallet(env, user) {
   // 0-Guthaben melden, nie walletView(null)-500. Kaputt (NULL/
   // Text ohne Zahl/negativ/unsicher gross) ehrlich unavailable
   // statt still auf 0 oder einen Mindestwert zu "heilen".
-  if (!wallet || wallet.coins == null || wallet.diamonds == null
-      || wallet.coins === '' || wallet.diamonds === ''
-      || !Number.isFinite(Number(wallet.coins)) || !Number.isFinite(Number(wallet.diamonds)))
+  // 100/5465: Text-Stand nur echtes Zahlenformat - '0x10' meldete
+  // Number() als 16 spendable, SQLite rechnete damit aber 0 und
+  // der Tausch scheiterte ehrlich-unehrlich mit insufficient.
+  const numOk = (v) => (typeof v === 'number' && Number.isFinite(v))
+    || (typeof v === 'string'
+      && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()));
+  if (!wallet || !numOk(wallet.coins) || !numOk(wallet.diamonds))
     throw new Error('wallet_unavailable');
   wallet.coins = Number(wallet.coins); wallet.diamonds = Number(wallet.diamonds);
   if (wallet.coins < 0 || wallet.diamonds < 0
@@ -2520,7 +2540,13 @@ const idemKeyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(
 // key+different amount/kind = conflict, insufficient = null.
 // No partial state.
 async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idempotencyKey, meta = {}) {
-  if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta)) return null;
+  // 100/5464: Bruchteile echt (Diamanten sind REAL, Geschenk-
+  // Anteile) - all_in muss auch 10.5 bis exakt 0 abbuchen.
+  // Endlich + Safe-Bereich bleibt Pflicht, nie negativ unten.
+  if (!Number.isFinite(coinsDelta) || !Number.isFinite(diamondsDelta)
+      || Math.abs(coinsDelta) > Number.MAX_SAFE_INTEGER
+      || Math.abs(diamondsDelta) > Number.MAX_SAFE_INTEGER
+      || (!coinsDelta && !diamondsDelta)) return null;
   const key = idempotencyKey || `sys-${randomToken(16)}`;
   await ensureWalletTables(env);
   const existing = await first(env,
@@ -2615,8 +2641,9 @@ async function walletExchange(env, req, user, body) {
   // Snapshot 99: keine 1e12-Kappe mehr - der volle Stand (auch
   // > 1e12) ist tauschbar, nur Safe-Integer/positiv bleibt Pflicht.
   if ((!allIn || amountGiven)
-      && (!Number.isSafeInteger(amount) || amount <= 0))
-    return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
+      && (!Number.isFinite(amount) || amount <= 0
+        || amount > Number.MAX_SAFE_INTEGER))
+    return fail(400, 'invalid_amount', 'Ungültiger Betrag.'); // 100/5464 Bruchteil ok
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
   if (!idemKeyOk(key)) return fail(400, 'idempotency_key_invalid', 'Tausch konnte nicht sicher gestartet werden. Bitte erneut versuchen.');
   // Snapshot 80 (KI8, 3474/3477): Waehrungs-/Kurs-/Zielbetrag-
@@ -2664,11 +2691,21 @@ async function walletExchange(env, req, user, body) {
   // BigInt (Coins->Diamanten (n*149+50)/100, Diamanten->Coins
   // (n*100+74)/149), bis zum vollen Stand. Andere: 10% Spread.
   const main = isMainAdmin(user);
-  const convert = (amt) => (direction === 'coins_to_diamonds'
-    ? (main ? Number((BigInt(amt) * 149n + 50n) / 100n)
-      : Math.floor(amt * (COIN_EUR / DIAMOND_EUR) * 0.9))
-    : (main ? Number((BigInt(amt) * 100n + 74n) / 149n)
-      : Math.floor(amt * (DIAMOND_EUR / COIN_EUR) * 0.9)));
+  // 100/5465: Kurs exakt rational per BigInt fuer ALLE (Float
+  // rundete bei Riesenbetraegen falsch und konnte Zielbetrag
+  // erfinden). Coins->Diamanten 149/100, rueckwaerts 100/149,
+  // Nicht-Haupt-Admin je 10% Spread (x9/10) abgerundet.
+  const convert = (amt) => {
+    if (Number.isSafeInteger(amt)) {
+      const a = BigInt(amt);
+      return direction === 'coins_to_diamonds'
+        ? Number(main ? (a * 149n + 50n) / 100n : (a * 1341n) / 1000n)
+        : Number(main ? (a * 100n + 74n) / 149n : (a * 90n) / 149n);
+    }
+    return direction === 'coins_to_diamonds'
+      ? (main ? Math.round(amt * 149 / 100) : Math.floor(amt * 1341 / 1000))
+      : (main ? Math.round(amt * 100 / 149) : Math.floor(amt * 90 / 149));
+  };
   const expectedFail = (gotAmount) => {
     for (const f of ['to_amount', 'expected_amount', 'expected_coins', 'expected_diamonds', 'receive_amount']) {
       if (body[f] !== undefined && body[f] !== gotAmount)
@@ -2697,7 +2734,8 @@ async function walletExchange(env, req, user, body) {
         return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
       const expFail = expectedFail(exGot);
       if (expFail) return expFail;
-      if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
+      // 100/5465: Duplicate-Retry ist kein neuer Tausch und darf
+      // nie am Rate-Limit scheitern (Idempotenz ehrlich).
       return json(200, { ok: true, duplicate: true, direction, amount: exAmount, all_in: true,
         coins_delta: Number(existing.coins_delta), diamonds_delta: Number(existing.diamonds_delta),
         wallet: walletView(await getWallet(env, user), user) });
@@ -2706,11 +2744,11 @@ async function walletExchange(env, req, user, body) {
     // (kein Heilen/Auffuellen, keine Kappe - Snapshot 99).
     const wallet = await getWallet(env, user);
     const balance = srcCur === 'coins' ? wallet.coins : wallet.diamonds;
-    const fullAmount = Math.floor(balance);
+    const fullAmount = balance; // 100/5464: exakt bis 0, auch 10.5
     if (amountGiven && amount !== fullAmount)
       return fail(400, 'exchange_amount_invalid', 'Der Betrag passt nicht zum vollen Guthaben. Es wurde nichts getauscht.');
     amount = fullAmount;
-    if (!Number.isSafeInteger(amount))
+    if (!Number.isFinite(amount) || amount > Number.MAX_SAFE_INTEGER)
       return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
     if (amount <= 0)
       return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts getauscht.');
@@ -2723,6 +2761,25 @@ async function walletExchange(env, req, user, body) {
   const diamondsDelta = direction === 'coins_to_diamonds' ? gotAmount : -amount;
   const expFail = expectedFail(gotAmount);
   if (expFail) return expFail;
+  // 100/5465: Retry desselben Tauschs = duplicate ohne Rate-
+  // Limit (vorher 429 statt Idempotenz-Echo nach 30 Versuchen).
+  if (!allIn) {
+    await ensureWalletTables(env);
+    const existing = await first(env,
+      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2',
+      user.id, key).catch(() => null);
+    if (existing) {
+      let exDir = null;
+      try { exDir = JSON.parse(existing.meta || '{}').direction || null; } catch { /* Alt-Meta */ }
+      if (existing.kind !== 'exchange' || (exDir && exDir !== direction)
+          || Number(existing.coins_delta) !== coinsDelta
+          || Number(existing.diamonds_delta) !== diamondsDelta)
+        return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
+      return json(200, { ok: true, duplicate: true, direction, amount, all_in: false,
+        coins_delta: coinsDelta, diamonds_delta: diamondsDelta,
+        wallet: walletView(await getWallet(env, user), user) });
+    }
+  }
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
@@ -3880,16 +3937,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // wallet/top-up/coins/topup/buy/premium) ehrlich 503 bzw.
     // Status-GET statt 401/404/405. /api/profiles bleibt frei
     // (Segmentgrenze hinter pro).
-    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|paywall|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/premium|premium\/kaufen)s?(\/|$|[-_.])/.test(path)
-        || /^\/api\/wallet\/(topup|top-up|aufladen|buy)(\/|$|[-_.])/.test(path)) {
-      if (method === 'GET' && /^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|paywall)s?([-/_](status|info))?$/.test(path))
+    // 100/5466: auch buy/coins, kaufen/*, wallet/premium u. ae.
+    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|paywall|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/(premium|coins|diamonds|diamanten)|kaufen\/(premium|coins|diamonds|diamanten)|premium\/kaufen)s?(\/|$|[-_.])/.test(path)
+        || /^\/api\/wallet\/(topup|top-up|aufladen|buy|premium|subscription|abo|vip|pro|plus|membership|paywall)(\/|$|[-_.])/.test(path)) {
+      if (method === 'GET' && /^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|paywall|topup|top-up|aufladen|buy-coins|buy-diamonds)s?([-/_](status|info))?$/.test(path))
         return json(200, { ok: true, premium_extras_only: true,
           premium_required_for_basic: false, premium_purchase_enabled: false,
           real_money_topup_enabled: false,
           message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
-      return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy/.test(path)
+      return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen\/(coins|diamonds|diamanten)/.test(path)
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
         : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
@@ -4024,7 +4082,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return fail(409, 'admin_mode_not_saved', 'Admin-Modus konnte nicht bestätigt werden. Bitte erneut versuchen.');
       try { await audit(env, user, enabled ? 'admin_mode_on' : 'admin_mode_off', user.id, {}); } catch (e) {}
       return json(200, { ok: true, admin_mode: adminModeOn(fresh), can_admin: adminModeOn(fresh),
-        message: enabled ? 'Admin-Modus ist an.' : 'Admin-Modus ist aus. Admin-Bereich ist versteckt, dein Guthaben und Schutz bleiben unverändert.' });
+        message: enabled ? 'Admin-Modus ist an.' : 'Admin-Modus ist aus. Admin-Bereich ist versteckt, dein Guthaben bleibt unverändert und voll benutzbar.' });
     }
     // Snapshot 53 (KI2): Profilbild/Banner/Links (Session+CSRF oben,
     // Rate-Limits in den Handlern; Bild-GET nur fuer Angemeldete).
@@ -4408,7 +4466,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           const diamondsDelta = typeof body.diamonds_delta === 'number' ? body.diamonds_delta : (body.diamonds_delta == null ? 0 : NaN);
           // Snapshot 99: keine 1e12-Kappe - Admin-Abzug darf den
           // vollen Stand bis auf 0 abbuchen (nie negativ, atomar).
-          if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta) || (!coinsDelta && !diamondsDelta)) {
+          if (!Number.isFinite(coinsDelta) || !Number.isFinite(diamondsDelta)
+              || Math.abs(coinsDelta) > Number.MAX_SAFE_INTEGER
+              || Math.abs(diamondsDelta) > Number.MAX_SAFE_INTEGER
+              || (!coinsDelta && !diamondsDelta)) { // 100/5464 Bruchteil bis 0
             return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
           }
           // Snapshot 86 (KI6, 4059): absolute Zielstaende (coins/
@@ -4434,6 +4495,23 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             try { return JSON.parse(r.meta || '{}').by === user.username; } catch { return false; }
           });
           if (keyUsedElsewhere) return fail(409, 'idempotency_conflict', 'Dieser Idempotency-Key wurde schon für eine andere Änderung benutzt. Es wurde nichts gebucht.');
+          // 100/5465: Duplicate-Retry ohne Rate-Limit (Idempotenz).
+          const exAdj = await first(env,
+            'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2',
+            target.id, adjustKey).catch(() => null);
+          if (exAdj) {
+            let exBy = null;
+            try { exBy = JSON.parse(exAdj.meta || '{}').by || null; } catch { /* Alt-Meta */ }
+            if (exAdj.kind !== 'admin_adjust'
+                || Number(exAdj.coins_delta) !== coinsDelta
+                || Number(exAdj.diamonds_delta) !== diamondsDelta
+                || (exBy && exBy !== user.username))
+              return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
+            return json(200, { ok: true, duplicate: true, audit_logged: true,
+              user: { id: target.id, username: safeAltUsername(target.username) },
+              coins_delta: coinsDelta, diamonds_delta: diamondsDelta,
+              wallet: walletView(await getWallet(env, target), target) });
+          }
           if (!(await rateLimit(env, `admin-wallet-adjust:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit.');
           const result = await applyWalletDelta(env, target, coinsDelta, diamondsDelta, 'admin_adjust',
             adjustKey, { by: user.username });
