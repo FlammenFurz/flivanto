@@ -46,6 +46,7 @@
     polling:false, pollGen:0, roomsReload:false, heartbeatGen:0,
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
+    safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
     premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, giftFilter:'all', voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
@@ -486,9 +487,13 @@
     return data;
   }
   /* Snapshot 88 (KI2, 4213): Premium-Filter nur mit echtem Premium
-     (/me/subscriptions aktiv+Ablauf Zukunft) oder Haupt-Admin
-     (/me can_admin). Definitiv Nein nur wenn beide Quellen gueltig
-     antworten, sonst unbekannt=nichts aendern. Wallet nie anfassen. */
+     (/me/subscriptions aktiv+Ablauf Zukunft) oder Admin-Modus
+     (/me can_admin = DB-Admin-Rang + Modus an, serverseitig
+     entschieden, kein Badge/keine Anzeige). 97 ehrlich benannt:
+     can_admin ist nicht als "nur Haupt-Admin" zu lesen, das
+     entscheidet allein die DB. Definitiv Nein nur wenn beide
+     Quellen gueltig antworten, sonst unbekannt=nichts aendern.
+     Basis-Filter bleiben immer gratis. Wallet nie anfassen. */
   function premiumExpiryOk(v){ // 96: auch Epoch (s/ms) + reines Datum
     if(v == null || v === '') return true;
     if(typeof v === 'number' || /^\d+$/.test(String(v).trim())){
@@ -1387,6 +1392,7 @@
     state.roomGen++; closeAllPeers();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
     state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false; cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90
+    state.safetyBusy.clear(); state.reportedIds.clear(); state.safetyArm = {kind:'',id:0,at:0}; clearTimeout(state.safetyArmTimer); state.safetyArmTimer = null; // 97 keine Alt-Bestaetigung ins neue Live
     state.giftSending = false; state.gameBusy = ''; state.battleBusy = false; state.followBusy = false; // 2814-2818: alte Vorgaenge sperren den neuen Raum nicht
     // Snapshot 82 (KI2, 3611-3620): Auch Teilen/Reconnect/Chat-
     // Senden-Knopf zuruecksetzen. chatSending war schon false,
@@ -1885,6 +1891,88 @@
     });
     existing.forEach((tile,id)=>{ if(!keep.has(id)) tile.remove(); });
   }
+  /* 97: Melden/Blockieren direkt im Live (Backend live/report +
+     live/block gab es, die Oberflaeche fehlte komplett - im Live
+     konnte man niemanden melden oder blockieren). Nur andere
+     echte Teilnehmer, nie man selbst. Zwei Schritte wie
+     "Entfernen": erst scharf schalten (mit ehrlicher Folge),
+     dann senden. Erfolg nur mit Server-ok (api() prueft das),
+     Meldung ist nicht anonym und blockiert nicht, Blockieren
+     gilt dauerhaft und trennt komplett - beim Host geht man
+     selbst raus (Server entfernt einen aus dem Raum). */
+  function safetyButtons(p){
+    const id = Number(p?.user_id);
+    if(!p || p.is_me || !(Number.isSafeInteger(id) && id > 0)) return '';
+    const busy = state.safetyBusy.has(id);
+    const armed = kind => state.safetyArm.kind === kind && state.safetyArm.id === id;
+    const reported = state.reportedIds.has(id);
+    return `<button class="mini safety-btn${armed('report') ? ' is-armed' : ''}" type="button" data-safety-report="${id}" data-safety-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} melden" title="Melden" ${busy || reported ? 'disabled' : ''}>${reported ? '🚩✓' : armed('report') ? 'Melden?' : '🚩'}</button>`
+      + `<button class="mini safety-btn${armed('block') ? ' is-armed' : ''}" type="button" data-safety-block="${id}" data-safety-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} blockieren" title="Blockieren" ${busy ? 'disabled' : ''}>${armed('block') ? 'Blockieren?' : '⛔'}</button>`;
+  }
+  function bindSafetyButtons(root){
+    $$('[data-safety-report]',root).forEach(b=>b.onclick=()=>safetyAction('report',Number(b.dataset.safetyReport),b.dataset.safetyName || ''));
+    $$('[data-safety-block]',root).forEach(b=>b.onclick=()=>safetyAction('block',Number(b.dataset.safetyBlock),b.dataset.safetyName || ''));
+  }
+  async function safetyAction(kind,userId,name){
+    if(!state.room || !(Number.isSafeInteger(userId) && userId > 0)
+       || state.safetyBusy.has(userId)) return;
+    const isHostTarget = Number(state.room.host_id) === userId;
+    if(state.safetyArm.kind !== kind || state.safetyArm.id !== userId
+       || Date.now() - state.safetyArm.at > 6000){
+      state.safetyArm = {kind,id:userId,at:Date.now()};
+      clearTimeout(state.safetyArmTimer);
+      const armRoomId = state.room.id, armGen = state.roomGen, armedAt = state.safetyArm.at;
+      state.safetyArmTimer = setTimeout(()=>{
+        if(sameSession(armRoomId,armGen) && state.safetyArm.at === armedAt){
+          state.safetyArm = {kind:'',id:0,at:0}; state.playersSig = '';
+          if(state.room) renderPlayers();
+        }
+      },6100);
+      toast(kind === 'report'
+        ? `🚩 ${name} melden? Nochmal tippen. Die Meldung geht ans Team, ist nicht anonym und blockiert niemanden.`
+        : isHostTarget
+          ? `⛔ Host ${name} blockieren? Nochmal tippen. Gilt dauerhaft, trennt komplett und du gehst aus diesem Live raus.`
+          : `⛔ ${name} blockieren? Nochmal tippen. Gilt dauerhaft, trennt komplett und die Person fliegt aus diesem Live.`);
+      state.playersSig = ''; renderPlayers();
+      return;
+    }
+    state.safetyArm = {kind:'',id:0,at:0}; clearTimeout(state.safetyArmTimer);
+    state.safetyBusy.add(userId);
+    const roomId = state.room.id, gen = state.roomGen;
+    state.playersSig = ''; renderPlayers();
+    try{
+      const data = await api(kind === 'report' ? '/live/report' : '/live/block',
+        {method:'POST',body:kind === 'report'
+          ? {room_id:roomId,user_id:userId,reason:'Live gemeldet'}
+          : {room_id:roomId,user_id:userId}});
+      if(echoBad(data)) throw new Error(kind === 'report'
+        ? 'Meldung nicht bestätigt. Bitte erneut tippen.'
+        : 'Blockieren nicht bestätigt. Bitte erneut tippen.');
+      if(kind === 'report'){
+        if(sameSession(roomId,gen)){
+          state.reportedIds.add(userId);
+          toast(data.duplicate === true
+            ? `🚩 ${name} war schon gemeldet.`
+            : `🚩 Meldung zu ${name} ist beim Team.`);
+        }
+      }else if(sameSession(roomId,gen)){
+        toast(`⛔ ${name} blockiert.`);
+        if(isHostTarget){ leaveRoom(false,true); return; } // Server hat einen schon entfernt
+        pollRoom();
+      }
+    }catch(e){
+      if(sameSession(roomId,gen)) toast(['network','unconfirmed'].includes(e.code)
+        ? (kind === 'report'
+            ? 'Nicht sicher, ob die Meldung angekommen ist. Erneut melden erzeugt keine zweite Meldung.'
+            : 'Nicht sicher, ob das Blockieren angekommen ist. Bitte erneut tippen.')
+        : e.message);
+    }finally{
+      if(!state.room || sameSession(roomId,gen)){
+        state.safetyBusy.delete(userId);
+        state.playersSig = ''; if(state.room) renderPlayers();
+      }
+    }
+  }
   function renderPlayers(){
     const list = players();
     const viewerList = viewers();
@@ -1893,6 +1981,7 @@
       viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p),p.premium===true]),viewerCountOf(),
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
+      [...state.safetyBusy],[...state.reportedIds],state.safetyArm.kind,state.safetyArm.id, // 97 Melden/Blockieren-Zustand
       (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
@@ -1920,6 +2009,7 @@
         <div class="player-actions">
           ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}" ${state.gameBusy ? 'disabled aria-busy="true"' : ''}>🎮 Einladen</button>` : ''}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
+          ${safetyButtons(p)}
         </div>
       </div>`).join('')
       + (()=>{ const total = uniquePeople(state.room?.participants || []).filter(p=>['host','guest'].includes(p.role) || Number(p.user_id) === Number(state.room?.host_id)).length;
@@ -1929,13 +2019,15 @@
       : '<p class="empty">Noch keine Spieler im Live.</p>';
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
+    bindSafetyButtons(els.playerList); // 97
     if(els.viewerCount) els.viewerCount.textContent = String(viewerCountOf());
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
       ? viewerList.slice(0,50).map(p=>`
         <div class="viewer-row">${avatarHtml(p)}
-        <strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
+        <span class="viewer-meta"><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></span><span class="player-actions">${safetyButtons(p)}</span></div>`).join('')
         + (viewerCountOf() > Math.min(50,viewerList.length) ? `<p class="empty">+${viewerCountOf() - Math.min(50,viewerList.length)} weitere Zuschauer</p>` : '')
       : '<p class="empty">Gerade keine Zuschauer.</p>';
+    if(els.viewerList) bindSafetyButtons(els.viewerList); // 97
 
     const reqs = isHost() ? uniquePeople(state.room.guest_requests || []) // 4217 Premium zuerst, stabil
       .map((r,i)=>[r,i]).sort((a,b)=>((b[0].premium===true)-(a[0].premium===true)) || a[1]-b[1]).map(x=>x[0]) : [];
@@ -6191,6 +6283,11 @@
       voiceRec.cancelled = true;
       if(voiceRec.rec.state === 'recording'){ try{ voiceRec.rec.stop(); }catch(e){ finishVoiceRec(); } }
       else finishVoiceRec();
+      // 97: Mikro sofort aus, nicht erst im asynchronen onstop -
+      // bei Verlassen/pagehide/Zurueck blieb die Mikro-Anzeige sonst
+      // bis zum onstop an (Leak-Fenster). Abgebrochen heisst: die
+      // Chunks werden nie gebraucht, Tracks duerfen gleich sterben.
+      try{ voiceRec?.stream.getTracks().forEach(tr=>tr.stop()); }catch(e){}
       if(!silent) toast('🎙️ Aufnahme abgebrochen – nichts gesendet.');
     };
     if(voiceCancelBtn) voiceCancelBtn.onclick = () => cancelVoiceRecording();
@@ -6206,15 +6303,24 @@
           voicePlayBtn.setAttribute('aria-label','Vorschau anhören'); } };
       }
       const au = pv.audio;
+      // 97: Tipp waehrend haengendem play() = Pause-Wunsch merken,
+      // sonst startete ein zweites play() und die Vorschau lief
+      // trotz Pausen-Tipp weiter.
+      if(pv.playPending){ pv.pauseWanted = true; return; }
       if(!au.paused){ au.pause(); voicePlayBtn.textContent = '▶';
         voicePlayBtn.setAttribute('aria-label','Vorschau anhören'); return; }
+      pv.playPending = true; pv.pauseWanted = false;
       try{ await au.play();
         // 95: Waehrend play() verworfen/verlassen -> nicht weiter
         // spielen und keinen ⏸-Zustand auf die naechste Vorschau setzen.
-        if(voicePreview !== pv){ au.pause(); return; }
+        if(voicePreview !== pv || pv.pauseWanted){ au.pause();
+          if(voicePreview === pv){ voicePlayBtn.textContent = '▶';
+            voicePlayBtn.setAttribute('aria-label','Vorschau anhören'); }
+          return; }
         voicePlayBtn.textContent = '⏸';
         voicePlayBtn.setAttribute('aria-label','Vorschau pausieren'); }
       catch(e){ if(voicePreview === pv) toast('Vorschau geht hier nicht. ➤ senden oder ✕ verwerfen geht weiter.'); }
+      finally{ pv.playPending = false; pv.pauseWanted = false; }
     };
     if(voiceSendBtn) voiceSendBtn.onclick = async () => {
       const pv = voicePreview;
@@ -6271,7 +6377,12 @@
       const startSeq = ++voiceStartSeq;
       voiceStarting = true; syncVoiceUi();
       let stream;
-      try{ stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+      try{ // 97 wie Live-Mikro: Echo/Rauschen unterdruecken (sonst
+        // hoert man das Live in der Sprachnachricht), Fallback pur.
+        try{ stream = await navigator.mediaDevices.getUserMedia({audio:audioConstraints(0)}); }
+        catch(e1){ if(e1?.name === 'NotAllowedError') throw e1;
+          stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+      }
       catch(e){
         // 95: Abgebrochener Alt-Start darf einen inzwischen neu
         // gestarteten Mikro-Dialog nicht entwaffnen (voiceStarting/
@@ -6300,7 +6411,9 @@
       const chunks = [], started = Date.now();
       voiceRec = {rec, stream, cancelled:false, timer:null, tick:null};
       rec.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
-      rec.onerror = () => { const was = finishVoiceRec(); if(was && !was.cancelled) toast('Aufnahme fehlgeschlagen – nichts gesendet.'); };
+      rec.onerror = () => { // 97 Recorder selbst auch stoppen, nicht nur Tracks
+        try{ if(rec.state === 'recording') rec.stop(); }catch(e){}
+        const was = finishVoiceRec(); if(was && !was.cancelled) toast('Aufnahme fehlgeschlagen – nichts gesendet.'); };
       rec.onstop = () => {
         const was = finishVoiceRec(); // Mikro-Tracks hier schon aus
         if(!was || was.cancelled) return; // abgebrochen: nie senden

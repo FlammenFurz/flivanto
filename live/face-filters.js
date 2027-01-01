@@ -1096,7 +1096,7 @@
       var box = faceBox();
       overlays.forEach(function (o) {
         var anchor = typeof o.surface.anchor === 'function' ? o.surface.anchor() : (o.surface.anchor || o.parent);
-        var visible = filterId !== 'none' && anchor &&
+        var visible = filterId !== 'none' && !isLockedFilter(f) && anchor && /* 97 gesperrt = nie zeigen */
           (typeof o.surface.visible !== 'function' || o.surface.visible());
         if (!visible) { o.div.hidden = true; return; }
         var a = anchor.getBoundingClientRect(), p = o.parent.getBoundingClientRect();
@@ -1138,7 +1138,7 @@
        Seite versteckt ist (Akku/CPU auf dem Handy). Auto-Tracking
        startet sofort wieder, sobald ein Filter gewaehlt wird. */
     function syncLoops() {
-      var should = !destroyed && filterId !== 'none' &&
+      var should = !destroyed && filterId !== 'none' && !isLockedFilter(byId(filterId)) && /* 97 */
         typeof document !== 'undefined' && !document.hidden;
       if (should) {
         if (!raf && typeof requestAnimationFrame === 'function')
@@ -1318,7 +1318,10 @@
       /* Filter ins Aufnahme-/Sende-Canvas zeichnen (rohe Video-Koordinaten,
          ganzes Bild, kein Crop). */
       draw: function (ctx, W, H) {
-        if (filterId === 'none') return false;
+        /* 97: Premium-Gate auch im Sende-Canvas selbst pruefen -
+           ein gesperrter Filter wird nie gesendet, egal wie er
+           aktiv wurde. Basis-Filter bleiben gratis zeichnbar. */
+        if (filterId === 'none' || isLockedFilter(byId(filterId))) return false;
         return drawFilter(ctx, filterId, faceBox(), W, H, Date.now());
       },
       destroy: function () {
