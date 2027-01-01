@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=104" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=104"><link rel="manifest" href="/manifest.webmanifest?v=104">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=105" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=105"><link rel="manifest" href="/manifest.webmanifest?v=105">
 <meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -141,6 +141,9 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  .card:active,.card:hover{transform:none}
  .card .btn::after{display:none}
 }
+/* Snapshot 109 (6394, KI10): alle Tippziele mind. 48px */
+.card,button.news,#retryStand,.card .btn,.betaInfo a{min-height:48px}
+.news .newsGo{display:inline-flex;align-items:center;min-height:48px}
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
 <!-- Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
      Dating nur mit eigenem Dating-Profil, keine Videos/Upload-Karte.
@@ -151,7 +154,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu?"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 109?"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 109):</b> Was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -186,7 +189,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
      hier, iOS noch keine eigene App, noch keine eigene Domain,
      Bestaetigungsmail kann im Spam landen. Kein Store-Fake. -->
 <section class="betaInfo" aria-label="Beta und App-Download">
- <p><b>Flivanto ist Beta.</b> Alles wird noch geprüft und verbessert – Echtgeld ist aus, nichts ist ein Fake-Kauf.</p>
+ <p><b>Flivanto ist Beta.</b> Alles wird noch geprüft und verbessert – Echtgeld ist aus, nichts ist ein Fake-Kauf. Premium wäre nur für Extras – die Basis (Live, YouTube, Chat, Spiele, Profil) bleibt frei und wird nicht hinter einer Paywall versteckt.</p>
  <p><b>Android:</b> <a href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Flivanto Android-App als APK herunterladen">Flivanto-App als APK herunterladen</a> <span id="apkVersion"></span>Direkt hier, nicht im Play Store. Android fragt beim Installieren ggf., ob Apps aus dieser Quelle erlaubt sind. Nur diese Datei von flivanto.pages.dev installieren – eine APK von einer anderen Adresse ist nicht Flivanto. Updates genauso nur von dort; für Download und Installation ist keine Zahlung nötig, wer Geld dafür verlangt, ist nicht Flivanto.</p>
  <p><b>iPhone/iOS:</b> Noch keine eigene iOS-App und kein App-Store-Eintrag. Flivanto im Browser öffnen und über Teilen → „Zum Home-Bildschirm“ ablegen.</p>
  <p><b>Adresse:</b> Noch keine eigene Domain – die echte Adresse ist <b>flivanto.pages.dev</b>. Nur von dort laden; andere Adressen sind nicht Flivanto.</p>
@@ -194,7 +197,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <p><b>Bestätigungs-E-Mail:</b> Sie kann im Spam-/Junk-Ordner landen – bitte dort prüfen und als „Kein Spam“ markieren. Der Link darin meldet dich direkt in Flivanto an und führt auf flivanto.pages.dev – führt ein Link woanders hin, nicht antippen. Nicht mehrfach neu registrieren, wenn die Mail fehlt: erst Spam prüfen, dann „Bestätigung erneut senden“ bei der Anmeldung. Flivanto fragt per E-Mail nie nach deinem Passwort oder einer Zahlung – so eine Mail ist nicht von Flivanto, nicht antworten und keine Links darin antippen.</p>
 </section>
 </main>
-<script src="../live/games.js?v=104"></script>
+<script src="../live/games.js?v=105"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -228,7 +231,7 @@ addEventListener('paste',e=>{
   if(s){s.setAttribute('aria-live','polite');
    s.textContent='Kein Upload in Flivanto – YouTube-Link im YouTube-Bereich einfügen, er öffnet sich hier.'}}});
 if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 109):</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
