@@ -336,7 +336,7 @@ async function listDrafts(){show('draftsView');
    `<div><b></b><small>${(()=>{const dd=new Date(it.at);return isFinite(dd)?dd.toLocaleString('de-DE'):'ohne Datum'})()} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät</small></div>`; /* 97 (5193): kein "Invalid Date" */
   row.querySelector('b').textContent=it.desc||it.name;
   const open=document.createElement('button');open.type='button';open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
-  open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.soundFile=(it.sound&&/^audio\//.test(it.sound.type||'')&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(it.sound.name||''))?it.sound:null; // 69: kein Video als Sound aus altem Entwurf
+  open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.soundFile=(it.sound&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(it.sound.name||'')&&(/^audio\//.test(it.sound.type||'')||(!it.sound.type&&/\.(mp3|m4a|m4b|aac|ogg|oga|wav|flac|opus|weba|aiff|aif|wma|amr|caf)$/i.test(it.sound.name||''))))?it.sound:null; // 69 + 101 (5592): kein Video als Sound, aber typ-loser echter Sound wie bei der Auswahl
    $('#descInput').value=it.desc||'';$('#textInput').value=it.text||'';$('#subsInput').value=it.subs||'';
    $('#trimStart').value=it.trimStart||'0';$('#trimEnd').value=it.trimEnd||'';
    state.speed=it.speed||1;
@@ -1545,7 +1545,7 @@ function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';ytLocalReady=fal
  // in-Picture-Fenster ueber anderen Apps und per Sandbox keine
  // Popups/Top-Navigation aus dem Embed heraus (Logo-/Titel-Tipp
  // oeffnet keine externe YouTube-App/-Seite). Vollbild bleibt.
- f.allow='accelerometer; autoplay; encrypted-media; fullscreen';
+ f.allow='accelerometer; autoplay; encrypted-media; fullscreen; gyroscope'; /* 101 (5591): 360-Grad-Bewegung, _headers erlaubt Sensoren nur self+nocookie */
  f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
  f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
  f.addEventListener('load',()=>{try{f.contentWindow.postMessage(
@@ -2468,7 +2468,7 @@ addEventListener('paste',e=>{
   e.preventDefault();
   toast('Kein Upload in Flivanto – YouTube-Link oben einfügen, er öffnet sich hier.')}});
 $('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file';
- i.accept='audio/*,.mp3,.m4a,.aac,.ogg,.oga,.wav,.flac,.opus,.weba';
+ i.accept='audio/*,.mp3,.m4a,.m4b,.aac,.ogg,.oga,.wav,.flac,.opus,.weba,.aiff,.aif,.wma,.amr,.caf'; /* 101 (5592) */
  i.onchange=()=>{const f=i.files[0]||null;
   // Kein Video-Upload: auch Dateien ohne MIME-Typ (manche Geraete)
   // nur mit echter Sound-Endung annehmen, sonst ehrlich ablehnen.
@@ -2476,7 +2476,7 @@ $('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file
   // Audio-MIME-Typ (umbenannte Videodatei) - kein Video-Upload.
   const okAudio=f&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(f.name||'')
    &&((f.type&&f.type.startsWith('audio/'))
-   ||(!f.type&&/\.(mp3|m4a|aac|ogg|oga|wav|flac|opus|weba)$/i.test(f.name||'')));
+   ||(!f.type&&/\.(mp3|m4a|m4b|aac|ogg|oga|wav|flac|opus|weba|aiff|aif|wma|amr|caf)$/i.test(f.name||''))); /* 101 (5592) */
   if(f&&!okAudio){state.soundFile=null;
    toast('Nur Sound geht hier – kein Video-Upload in Flivanto. YouTube-Link im Erstellen-Bereich einfügen.');return}
   state.soundFile=f;toast(state.soundFile?'Sound gewählt: '+state.soundFile.name:'Kein Sound gewählt');
