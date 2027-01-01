@@ -1,11 +1,13 @@
 'use strict';
-/* Snapshot 112 (6651-6660, ?v=109): Create ist ein ehrlich
-   schlanker Start-Hub (Live/Chat/Dating/Gaming/Profil).
+/* Snapshot 114 (6891-6900, KI10, ?v=110): Create ist ein ehrlich
+   schlanker Start-Hub (Dating/Chat/Live/Spiele/Profil).
    Kein Video-Upload, kein Video-Plattform-Bereich, keine
-   keine Bearbeitung, kein doppeltes Menue, keine
-   Text-Kommunikation. Dating-Karte nur mit eigenem
-   Dating-Profil (echter Server-Stand, ehrlicher
-   Fallback + Retry, nie geraten). */
+   Filter/Vorlagen, keine Bearbeitung, kein doppeltes Menue,
+   keine Text-Kommunikation ausser Live/Spiele. Dating-Karte
+   nur mit eigenem Dating-Profil (echter Server-Stand,
+   ehrlicher Fallback + Retry, nie geraten). 6892: Live-Badge/
+   Meta echt aus /api/live quasi live (20 s sichtbar) - in
+   113 stand das Badge nur im HTML/CSS, das Fetch fehlte. */
 (function () {
   var ROUTES = {
     live: { msg: 'flivanto:open-live', path: '../live/index.html#live' },
@@ -81,7 +83,17 @@
   var statusEl = document.getElementById('hubStatus');
   var retryBtn = document.getElementById('retryStand');
   var datingCard = document.getElementById('datingCard');
-  var loading = false, rateUntil = 0, rateStep = 0;
+  var loading = false, rateUntil = 0, rateStep = 0, standAt = 0;
+  function noteRate(r) {
+    if (r.status === 429) {
+      var ra = r.headers && r.headers.get
+        ? r.headers.get('retry-after') : null;
+      var ms = /^\d+$/.test(String(ra || '').trim()) ? +ra * 1000 : 0;
+      if (!ms) ms = Math.min(60000, 5000 * Math.pow(2, rateStep));
+      rateUntil = Date.now() + Math.min(Math.max(ms, 1000), 300000);
+      rateStep = Math.min(rateStep + 1, 4);
+    } else if (r.ok) rateStep = 0;
+  }
   function setRetry(hidden) {
     if (!retryBtn) return;
     if (hidden && document.activeElement === retryBtn) {
@@ -109,13 +121,13 @@
       return;
     }
     if (!navigator.onLine) {
-      hideDating();
+      hideDating(); clearLive('Live-Stand offline nicht ladbar');
       if (statusEl) statusEl.textContent =
         'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.';
       setRetry(false);
       return;
     }
-    loading = true;
+    loading = true; standAt = Date.now();
     if (retryBtn) retryBtn.disabled = true;
     if (statusEl) {
       statusEl.setAttribute('aria-busy', 'true');
@@ -128,14 +140,7 @@
       headers: { 'x-flivanto-csrf': '1' },
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
-      if (r.status === 429) {
-        var ra = r.headers && r.headers.get
-          ? r.headers.get('retry-after') : null;
-        var ms = /^\d+$/.test(String(ra || '').trim()) ? +ra * 1000 : 0;
-        if (!ms) ms = Math.min(60000, 5000 * Math.pow(2, rateStep));
-        rateUntil = Date.now() + Math.min(Math.max(ms, 1000), 300000);
-        rateStep = Math.min(rateStep + 1, 4);
-      } else if (r.ok) rateStep = 0;
+      noteRate(r);
       return r.json().catch(function () { return {}; })
         .then(function (d) {
           if (!d || typeof d !== 'object' || Array.isArray(d)) d = {};
@@ -178,9 +183,92 @@
       if (statusEl) statusEl.removeAttribute('aria-busy');
     });
   }
+
+  /* 6892: echtes Live-Badge wie auf Home (feed), nur echte
+     /api/live-Antworten. Fehler/offline raeumt alten Stand weg,
+     Sequenz gegen Ueberholen, 429-Cooldown geteilt mit dem
+     Dating-Stand, Poll nur sichtbar+online alle 20 s. */
+  var liveBadge = document.getElementById('liveBadge');
+  var liveMeta = document.getElementById('liveMeta');
+  var liveBtn = document.getElementById('liveBtn');
+  var liveSeq = 0, liveLoading = false;
+  function cleanText(v) {
+    if (typeof v !== 'string') return '';
+    var s = v.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\ufeff\u2060\u2066-\u2069]/g, ' ')
+      .replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (/[\ud800-\udbff]$/.test(s)) s = s.slice(0, -1);
+    return s.trimEnd();
+  }
+  function clearLive(text) {
+    if (liveBadge) { liveBadge.hidden = true; liveBadge.textContent = ''; }
+    if (liveBtn) liveBtn.textContent = 'Jetzt live gehen \u2192';
+    if (liveMeta) liveMeta.textContent = text || '';
+  }
+  function renderLive(d) {
+    if (!d || !Array.isArray(d.live)) throw new Error('Live-Antwort unvollstaendig');
+    var n = d.live.length;
+    var mine = !!(d.current_live && typeof d.current_live === 'object');
+    if (liveBtn) liveBtn.textContent =
+      mine ? 'Zur\u00fcck ins Live \u2192' : 'Jetzt live gehen \u2192';
+    if (liveBadge) {
+      liveBadge.hidden = false;
+      liveBadge.classList.toggle('neutral', n === 0);
+      liveBadge.textContent = n
+        ? ('\u25cf ' + (n >= 30 ? 'mind. ' : '') + n + ' LIVE')
+        : 'Gerade kein Live';
+    }
+    var names = d.live.slice(0, 2).map(function (r) {
+      return cleanText(r && (r.host_display_name || r.host_username));
+    }).filter(Boolean);
+    if (liveMeta) liveMeta.textContent = mine
+      ? 'Du bist gerade in einem Live dabei \u2013 tippe, um zur\u00fcckzugehen'
+      : n ? (n === 1 ? '1 echtes Live wird dir gezeigt'
+              : (n >= 30 ? 'Mindestens ' : '') + n + ' echte Lives werden dir gezeigt')
+            + (names.length ? ' \u00b7 mit ' + names.join(', ')
+               + (n > names.length ? ' und mehr' : '') : '')
+      : 'Starte selbst ein Live oder schau gleich wieder rein';
+  }
+  function loadLive() {
+    if (liveLoading || document.hidden || !navigator.onLine ||
+        Date.now() < rateUntil) return;
+    liveLoading = true;
+    var seq = ++liveSeq;
+    var ctrl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
+    fetch('/api/live', {
+      credentials: 'same-origin', cache: 'no-store',
+      headers: { 'x-flivanto-csrf': '1' },
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (r) {
+      noteRate(r);
+      return r.json().catch(function () { return {}; })
+        .then(function (d) {
+          if (!r.ok || !d || d.ok === false) throw new Error('Live nicht ladbar');
+          return d;
+        });
+    }).then(function (d) {
+      if (seq === liveSeq) renderLive(d);
+    }).catch(function () {
+      if (seq === liveSeq) clearLive('Live-Stand gerade nicht ladbar');
+    }).finally(function () {
+      if (timer) clearTimeout(timer);
+      liveLoading = false;
+    });
+  }
+  setInterval(loadLive, 20000);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      loadLive();
+      if (Date.now() - standAt > 15000) loadStand(false);
+    }
+  });
+  addEventListener('offline', function () {
+    liveSeq++; clearLive('Live-Stand offline nicht ladbar'); loadStand(false);
+  });
   if (retryBtn) retryBtn.addEventListener('click', function () {
     loadStand(true);
   });
   loadStand(false);
-  addEventListener('online', function () { loadStand(false); });
+  loadLive();
+  addEventListener('online', function () { loadStand(false); loadLive(); });
 })();

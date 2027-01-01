@@ -1,4 +1,4 @@
-/* Snapshot 113 (6791-6800, KI10): Create ehrlich schlank (Start-Hub
+/* Snapshot 114 (6891-6900, KI10, ?v=110): Create ehrlich schlank (Start-Hub
    Live/Chat/Dating/Gaming/Profil), Karten ohne Rand, nur Glow,
    Hintergrund statisch, Tippziele mind. 48px. */
 *{box-sizing:border-box}
@@ -42,12 +42,12 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
  .card:active,.card:hover{transform:none}
 }
 
-/* 6792: echtes Live-Badge + Stand-Zeile wie auf Home, nur Glow */
+/* 6892: echtes Live-Badge + Stand-Zeile wie auf Home, nur Glow */
 .card .badge{position:absolute;top:14px;right:14px;max-width:calc(100% - 88px);text-align:center;overflow-wrap:anywhere;border:0;background:#ff0033;padding:5px 12px;border-radius:999px;font-weight:900;font-size:13px}
 .card .badge[hidden]{display:none}
 .card .badge.neutral{background:#ffffff26;color:#e6e1ff;font-weight:700;animation:none}
-.card .badge:not(.neutral):not([hidden]){animation:badgePulse113 1.8s ease-in-out infinite}
-@keyframes badgePulse113{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ff003366}50%{transform:scale(1.05);box-shadow:0 0 0 7px #ff003300}}
+.card .badge:not(.neutral):not([hidden]){animation:badgePulse114 1.8s ease-in-out infinite}
+@keyframes badgePulse114{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ff003366}50%{transform:scale(1.05);box-shadow:0 0 0 7px #ff003300}}
 .card .meta{display:block;margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere}
 @media (max-width:360px){.card .badge{top:12px;right:12px}}
 @media (prefers-reduced-motion:reduce){.card .badge{animation:none!important}}
