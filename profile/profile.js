@@ -3870,7 +3870,17 @@
     return bad ? null : { premium: true, until: until };
   }
   function planHeroHtml(plan) {
-    if (!plan) return '';
+    /* 115/6956: Premium-Stand unbekannt (Abo-Ladefehler/
+       Widerspruch) ehrlich zeigen statt leer - nie 'Basis'
+       oder 'Premium' raten. Basis bleibt gratis, Premium
+       nur Extra, Echtgeld aus; Retry laedt das Profil neu. */
+    if (!plan) return '<div class="flv-plan flv-plan-basis">' +
+      '<span class="flv-plan-pill">Premium-Status unbekannt</span>' +
+      '<span>Dein Premium-Stand konnte nicht geladen werden. ' +
+      'Die Basis bleibt gratis, Premium ist nur Extra und ' +
+      'Echtgeld ist aus – es wird nichts abgebucht.</span>' +
+      '<button type="button" class="flv-btn sm alt" ' +
+      'data-profile-retry>Erneut versuchen</button></div>';
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
@@ -3904,11 +3914,20 @@
   function applyPlanHero(plan) {
     var hero = document.querySelector('.flv-hero');
     var slot = document.getElementById('flv-plan-slot');
-    if (!hero || !slot || !plan) return;
-    hero.classList.toggle('flv-hero-premium', !!plan.premium);
+    if (!hero || !slot) return;
+    /* 115/6956: plan=null ist unbekannt - alter Basis-/
+       Premium-Stand im Kopf darf nicht stehen bleiben. */
+    hero.classList.toggle('flv-hero-premium',
+      !!(plan && plan.premium));
     slot.innerHTML = planHeroHtml(plan);
     var b = document.getElementById('flv-plan-premium-btn');
     if (b) b.addEventListener('click', openPremiumShop);
+    slot.querySelectorAll('[data-profile-retry]')
+      .forEach(function (rb) {
+        rb.addEventListener('click', function () {
+          rb.disabled = true; loadProfile();
+        });
+      });
   }
   /* Snapshot 88 (4254): Gratis-Basis-Artikel (Preis ausdruecklich
      0, kein positiver Zweitpreis) sind enthalten, kein Kauf -
