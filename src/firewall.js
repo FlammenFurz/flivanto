@@ -46,7 +46,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '104.1';
+export const FIREWALL_VERSION = '105.1'; // 105: 1-Probe-Ensure, gesund 0 Writes
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -187,12 +187,25 @@ export function isFirewallMainAdmin(u) {
 
 // Pfad normalisieren wie Router: /api-Praefix weg, klein,
 // doppelte Slashes zusammen. Rueckgabe ohne fuehrenden Slash.
+// 105/KI8: auch %-kodiert/Underscore/;-Param/Endpunkt/Fullwidth/
+// Backslash wie Router-Guard - sonst waren health;foo,
+// me%2fmoderation%2fappeal, friend_voice, support/bug_reports
+// hier nicht neverBlock/Upload/Write und Health/Einspruch/Voice
+// konnten falsch blockiert bzw. mit falscher Kappe abgelehnt
+// werden. Nur Klassifikation/NeverBlock, nie Routing/Anzeige.
 export function normalizeApiPath(pathname) {
-  return String(pathname || '')
-    .replace(/\/{2,}/g, '/')
+  let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/');
+  for (let i = 0; i < 3; i++) {
+    try { const d = decodeURIComponent(p); if (d === p) break; p = d; }
+    catch { break; }
+  }
+  return p.replace(/\/{2,}/g, '/')
     .replace(/^\/api(?=\/|$)/i, '')
     .replace(/^\/+|\/+$/g, '')
-    .toLowerCase();
+    .toLowerCase()
+    .split('/').map((seg) => seg.split(';')[0]
+      .replace(/\.+$/, '').replace(/_/g, '-'))
+    .filter(Boolean).join('/');
 }
 
 const AUTH_PATHS = new Set(['login', 'register', 'verify-email',
@@ -366,21 +379,37 @@ function tableInfo104FromSql(sql) {
   }
   if (end < 0) return [];
   const parts = []; let cur = '', d = 0, q = null;
-  for (const ch of body.slice(start + 1, end)) {
-    if (q) { cur += ch; if (ch === q) q = null; continue; }
-    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+  const inner = body.slice(start + 1, end);
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    // 105: '' / "" / `` sind Escapes, kein String-Ende - sonst
+    // zerlegte ein DEFAULT 'a,''b' die Spaltenliste falsch.
+    if (q) { cur += ch;
+      if (ch === q) { if (inner[i + 1] === q) { cur += inner[++i]; } else q = null; }
+      continue; }
+    if (ch === "'" || ch === '"' || ch === '`') { q = ch; cur += ch; continue; }
+    if (ch === '[') { q = ']'; cur += ch; continue; }
     if (ch === '(') d++; else if (ch === ')') d--;
     if (ch === ',' && d === 0) { parts.push(cur); cur = ''; } else cur += ch;
   }
   if (cur.trim()) parts.push(cur);
   const out = [];
   for (const part of parts) {
-    const m = part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    const m = part.trim().match(/^(?:"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
     if (!m) continue;
-    const name = (m[1] || m[2] || m[3] || m[4] || '').toLowerCase();
+    const name = (m[1] || m[2] || m[3] || m[4] || '')
+      .replace(/""/g, '"').replace(/``/g, '`').toLowerCase();
     if (!name || ['constraint','primary','foreign','unique','check','key'].includes(name)) continue;
-    const rest = part.slice(m[0].length);
+    const restRaw = part.trim().slice(m[0].length);
+    // 105: String-Literale raus, bevor NOT NULL/DEFAULT/PK gesucht
+    // wird (DEFAULT 'NOT NULL' ist kein Constraint); Typ echt
+    // liefern - extraNotNullCols bekam vorher nie einen Typ und
+    // fuellte numerische NOT-NULL-Spalten mit '' statt 0.
+    const rest = restRaw.replace(/'(?:[^']|'')*'/g, "''");
+    const typeM = rest.trim().match(/^([A-Za-z]+(?:\s+[A-Za-z]+)?(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?)/);
     out.push({ name,
+      type: typeM && !/^(not|default|primary|unique|check|references|collate|generated|constraint)$/i.test(typeM[1].trim())
+        ? typeM[1].trim().toUpperCase() : '',
       notnull: /\bNOT\s+NULL\b/i.test(rest) ? 1 : 0,
       dflt_value: /\bDEFAULT\b/i.test(rest) ? 'x' : null,
       pk: /\bPRIMARY\s+KEY\b/i.test(rest) ? 1 : 0 });
@@ -394,69 +423,67 @@ async function tableInfo104(env, table) {
   return { results: row ? tableInfo104FromSql(row.sql) : [] };
 }
 
+// 105: eine Probe fuer alle Firewall-Tabellen+Indizes statt
+// 4 Einzel-Proben + 6 unbedingten Heal-Writes je kaltem Request
+// (s. app.js schemaProbe105 - Subrequest-Limit/'Interner Fehler').
+async function schemaProbe105(env, names) {
+  const clean = [...new Set(names.filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)))];
+  const tables = new Map(), indexes = new Set();
+  if (!clean.length) return { tables, indexes };
+  const rows = (await env.DB.prepare(
+    `SELECT type,name,sql FROM sqlite_master WHERE name IN (${clean.map(() => '?').join(',')})`)
+    .bind(...clean).all()).results || [];
+  for (const r of rows) {
+    if (r.type === 'table') tables.set(String(r.name).toLowerCase(), tableInfo104FromSql(r.sql));
+    else if (r.type === 'index') indexes.add(String(r.name).toLowerCase());
+  }
+  return { tables, indexes };
+}
+
 export async function ensureFirewallTables(env) {
   if (!env?.DB) throw new Error('db_unavailable');
   const st = tablesByDb.get(env.DB);
   if (st?.ready) return;
   if (st?.promise) return st.promise;
   const promise = (async () => {
-    // Kalt nur 1 Probe (alle Spalten + Indizes in einem Statement,
-    // wie KI5/KI8); gesund = fertig, sonst 1 Batch Heilung
-    // (Tabellen -> Spalten -> Indizes, Reihenfolge im Batch).
-    // 103/KI2: D1 lehnt pragma_table_info() ab (SQLITE_AUTH,
-    // Firewall-Heilung lief live nie); 104: sqlite_master-Parsing.
-    const fwTables = ['fw_buckets', 'fw_bans', 'fw_events'];
-    // 104: auch PRAGMA-Statement lehnt D1 ab - sqlite_master-Parsing.
-    const fwOuts = [];
-    for (const t of fwTables) fwOuts.push(await tableInfo104(env, t));
-    fwOuts.push(await env.DB.prepare(`SELECT name FROM sqlite_master
-      WHERE type='index' AND name IN ('idx_fw_events_ts','idx_fw_buckets_window')`).all());
-    const haveCols = { fw_buckets: new Set(), fw_bans: new Set(), fw_events: new Set() };
-    const haveIdx = new Set();
-    fwTables.forEach((t, i) => {
-      for (const r of fwOuts?.[i]?.results || [])
-        if (r?.name) haveCols[t].add(r.name);
-    });
-    for (const r of fwOuts?.[3]?.results || []) if (r?.name) haveIdx.add(r.name);
+    // 105: EINE Probe (Tabellen+alle Indizes), gesund = 0 Writes.
+    // Vorher 4 Proben + 6 unbedingte Heal-DELETE/CREATE je kaltem
+    // Request - mit Router/Legacy/app.js zusammen Subrequest-
+    // Limit/'Interner Fehler' (s. app.js schemaProbe105).
+    const probe = await schemaProbe105(env, ['fw_buckets', 'fw_bans', 'fw_events',
+      'idx_fw_events_ts', 'idx_fw_buckets_window',
+      'idx_fw_bans_subject_unique', 'idx_fw_buckets_unique']);
     const ddl = [];
     for (const [table, def] of Object.entries(FW_TABLES)) {
-      if (!haveCols[table].size) { ddl.push(def.create); continue; }
-      for (const [col, type] of Object.entries(def.cols)) {
-        // 100/5468: auch bucket/subject/id heilen (Alt-Tabelle ohne
-        // die Spalte liess Bann/Rate sonst fail-open ins Leere laufen).
-        if (!haveCols[table].has(col)) {
-          ddl.push(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
-        }
-      }
+      if (!probe.tables.has(table)) { ddl.push(def.create); continue; }
+      const have = new Set((probe.tables.get(table) || []).map((c) => c.name));
+      for (const [col, type] of Object.entries(def.cols))
+        if (!have.has(col)) ddl.push(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
     }
-    for (const [name, sql] of Object.entries(FW_INDEXES)) {
-      if (!haveIdx.has(name)) ddl.push(sql);
-    }
-    if (ddl.length) {
-      if (typeof env.DB.batch === 'function') {
-        await env.DB.batch(ddl.map((sql) => env.DB.prepare(sql)));
-      } else {
-        for (const sql of ddl) await env.DB.prepare(sql).run();
-      }
-    }
-    // 101/5568: Alt-Tabellen ohne PK/Unique liessen Strike-Upsert
-    // und Rate-Upsert hart scheitern (fail-open, kein Bann/Limit).
-    // Duplikate zusammenfuehren, dann Unique-Index heilen.
-    const heals = [
-      `DELETE FROM fw_bans WHERE subject IS NULL OR subject=''`,
-      `DELETE FROM fw_bans WHERE EXISTS(SELECT 1 FROM fw_bans o
+    for (const [name, sql] of Object.entries(FW_INDEXES))
+      if (!probe.indexes.has(name)) ddl.push(sql);
+    // Alt-Tabellen ohne PK/Unique: Dedupe+Unique-Index NUR wenn
+    // der Index echt fehlt, nicht bei jedem Request.
+    if (probe.tables.has('fw_bans') && !probe.indexes.has('idx_fw_bans_subject_unique'))
+      ddl.push(`DELETE FROM fw_bans WHERE subject IS NULL OR subject=''`,
+        `DELETE FROM fw_bans WHERE EXISTS(SELECT 1 FROM fw_bans o
          WHERE o.subject=fw_bans.subject AND (o.until>fw_bans.until
            OR (o.until=fw_bans.until AND o.rowid>fw_bans.rowid)))`,
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_fw_bans_subject_unique ON fw_bans(subject)`,
-      `DELETE FROM fw_buckets WHERE bucket IS NULL OR bucket=''`,
-      `DELETE FROM fw_buckets WHERE EXISTS(SELECT 1 FROM fw_buckets o
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_fw_bans_subject_unique ON fw_bans(subject)`);
+    if (probe.tables.has('fw_buckets') && !probe.indexes.has('idx_fw_buckets_unique'))
+      ddl.push(`DELETE FROM fw_buckets WHERE bucket IS NULL OR bucket=''`,
+        `DELETE FROM fw_buckets WHERE EXISTS(SELECT 1 FROM fw_buckets o
          WHERE o.bucket=fw_buckets.bucket AND o.window_start=fw_buckets.window_start
            AND (o.count>fw_buckets.count
              OR (o.count=fw_buckets.count AND o.rowid>fw_buckets.rowid)))`,
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_fw_buckets_unique ON fw_buckets(bucket,window_start)`,
-    ];
-    for (const sql of heals) {
-      try { await env.DB.prepare(sql).run(); } catch { /* Tabelle ohne rowid o. ae.: Guard bleibt fail-open lesend */ }
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_fw_buckets_unique ON fw_buckets(bucket,window_start)`);
+    if (ddl.length) {
+      if (typeof env.DB.batch === 'function') {
+        try { await env.DB.batch(ddl.map((sql) => env.DB.prepare(sql))); }
+        catch { for (const sql of ddl) { try { await env.DB.prepare(sql).run(); } catch { /* Guard fail-open lesend */ } } }
+      } else {
+        for (const sql of ddl) { try { await env.DB.prepare(sql).run(); } catch { /* dito */ } }
+      }
     }
   })().then(() => tablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { tablesByDb.delete(env.DB); throw e; });
@@ -797,8 +824,13 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!structuralExempt && (/[\u0000-\u001f\u007f\\]/.test(request.url) || /%00/i.test(request.url))) {
     return block(400, 'null_byte', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
-  const decodedPath = decodeRepeated(rawPath);
-  const segments = decodedPath.toLowerCase().split('/').filter(Boolean);
+  // 105/KI8: Fullwidth/Backslash/;-Param wie Router-Guard, sonst
+  // bad_path-400 fuer live;foo statt echter Route (Scanner-
+  // Segmente bleiben: ..;x wird .. und faellt unten).
+  const decodedPath = decodeRepeated(rawPath)
+    .normalize('NFKC').replace(/\\/g, '/');
+  const segments = decodedPath.toLowerCase().split('/')
+    .map((s) => s.split(';')[0]).filter(Boolean);
   // Scanner-Pfade sofort hart blocken (auch ausserhalb /api, falls
   // der Guard je vor statischen Routen haengt). Nur das erste
   // Segment zaehlt: ein Username "wordpress"/"foo.php" in
@@ -937,7 +969,11 @@ export async function firewallGuard(request, env, opts = {}) {
   // --- (d) Origin/CSRF fuer Mutationen ---
   // Apple-Social-Callback kommt per form_post von Apple (eigene
   // State-/Code-Pruefung im Handler), sonst Same-Origin Pflicht.
-  if (mutation && !appleCallback && !neverBlock) {
+  // 105/KI8: Haupt-Admin mit gueltiger Session nie Firewall-
+  // blockiert, auch nicht per CSRF-Heuristik (Router-Rettung
+  // allein reichte nicht, wenn app.js den Guard direkt ruft).
+  // Login-Behauptung bleibt CSRF-pflichtig (unauthentifiziert).
+  if (mutation && !appleCallback && !neverBlock && !mainAdmin) {
     if (request.headers.get('sec-fetch-site') === 'cross-site') {
       return block(403, 'csrf', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
@@ -1026,7 +1062,11 @@ export async function firewallGuard(request, env, opts = {}) {
   // 101/5567: Health/Appeal/Logout nie Firewall-blockiert, auch
   // nicht bei kaputtem/zu grossem Body oder falschem Content-Type
   // (Handler meldet das ehrlich bzw. Logout wirkt trotzdem).
-  if (bodyError && !neverBlock) {
+  // 105/KI8: Haupt-Admin-Session dito bei kaputtem JSON/falschem
+  // Content-Type (Handler meldet ehrlich 400/415); die harte
+  // Body-Kappe 413 bleibt als Struktur-Limit fuer alle.
+  if (bodyError && !neverBlock
+      && !(mainAdmin && bodyError.status !== 413)) {
     return block(bodyError.status, bodyError.category, bodyError.code,
       bodyError.error, { mainAdmin: mainAdmin || loginClaim }); // 102/5667
   }

@@ -1,3 +1,14 @@
+// Snapshot 105 / KI8 (5971-5980): Interner Fehler Live/Freunde/
+// Profil Router-Seite: kodierte/Gross-/;-Routen (LIVE, me%2fprofile,
+// dating%2fdiscover, friends%2f) erreichten den Handler mit der
+// Original-URL und endeten 404, Support-Rewrite verlor die Query
+// (?status=open). Jetzt bekannte Routen auf Guard-Form umschreiben
+// (Query bleibt, Nutzername-Segmente unangetastet). GET-500
+// internal_error (Alt-DB-Spalte, z. B. videos.pinned_at nach
+// Legacy-Create) = Compat-Cache verwerfen, heilen, 1x erneut;
+// bleibt es, ehrlich 503 statt 'Interner Fehler'. Compat heilt
+// is_test_bot + videos.pinned_at mit. Compat bleibt Heilung,
+// nie Gate (103). Voice/Standort/Firewall wie 104.
 // Snapshot 104 / KI8 (5871-5880): Support-/Bot-Routen auch
 // %-kodiert/Underscore echt (war 404), Scrubber Grad-Paar ohne
 // N/E. Firewall friend-/match-voice, Bots/Support-Strenge.
@@ -276,6 +287,12 @@ const COMPAT_ADD_COLUMNS=[
     ['sessions','user_agent',"TEXT NOT NULL DEFAULT ''"],['sessions','last_seen_at','TEXT'],
     ['reports','target_user_id','INTEGER'],['reports','target_type',"TEXT NOT NULL DEFAULT 'user'"],['reports','target_id','TEXT'],
     ['profiles','activity_read_at','TEXT'],['profiles','account_visibility',"TEXT NOT NULL DEFAULT 'public'"],
+    // 105/5971: Fremdprofil (users/<name>) liest p.interests u. a.
+    // direkt - Alt-profiles ohne diese Spalten = Interner Fehler.
+    ['profiles','looking_for','TEXT'],['profiles','interests','TEXT'],
+    ['profiles','is_visible','INTEGER NOT NULL DEFAULT 0'],
+    ['profiles','gender','TEXT'],['profiles','last_active_at','TEXT'],
+    ['profiles','dating_bio','TEXT'],['profiles','dating_photos','TEXT'],
     ['profiles','show_city','INTEGER NOT NULL DEFAULT 0'],['profiles','show_distance','INTEGER NOT NULL DEFAULT 0'],
     // Snapshot 22: Nachrichtenblasen-Design (Einstellung+Gueltig-ab am
     // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
@@ -299,6 +316,13 @@ const COMPAT_ADD_COLUMNS=[
     ['users','username','TEXT'],['users','email','TEXT'],
     ['profiles','user_id','INTEGER'],
     ['users','id','INTEGER'],['sessions','id','INTEGER'], // 103/5771
+    // 105/5971: is_test_bot lesen Live/Freunde/Profil/Dating
+    // (104) - Router-Compat heilte die Spalte nicht, Alt-DB ohne
+    // sie hing an Legacy-/App-Heilung je nach Routen-Reihenfolge.
+    ['users','is_test_bot','INTEGER NOT NULL DEFAULT 0'],
+    // 105/5971: Profil-Beitraege/Feed lesen videos.pinned_at;
+    // Legacy-Create ohne die Spalte = Interner Fehler (s. Retry).
+    ['videos','pinned_at','TEXT'],
     ['users','is_banned','INTEGER NOT NULL DEFAULT 0']]; // 98: Normalisierung/Gate brauchen die Spalte
 const COMPAT_CORE={users:['id','username','email','password_hash','birthdate','email_verified_at','role','is_admin','is_main_admin','admin_mode'],
   sessions:['id','user_id','token_hash','expires_at'],wallets:['user_id','coins','diamonds'],
@@ -598,7 +622,13 @@ export function scrubCoordinates(value){
              ||(v&&typeof v==='object'&&typeof v.x==='number'&&typeof v.y==='number'
                 &&Math.abs(v.x)<=90&&Math.abs(v.y)<=180)))));
      const keyIsPair=/^-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+$/.test(k.trim());
-     if(!coordKey&&!locVal&&!keyIsPair)
+     // 105/5977: rohe IP nie in Antworten (nur IP-Hash darf
+     // bleiben, Firewall-Status). Felder + Werte unten.
+     const ipKey=['ip','ip_address','client_ip','remote_addr',
+       'remote_address','cf_connecting_ip','x_forwarded_for',
+       'forwarded_for','user_ip','login_ip','last_ip'].includes(lk)
+       &&typeof v!=='boolean'&&v!==null;
+     if(!coordKey&&!locVal&&!keyIsPair&&!ipKey)
       out[k]=(BASE64_KEY.test(k)||isBase64Value(v))&&typeof v==='string'
         ?v:scrubCoordinates(v);} // 100/5473 Base64 nie anfassen
    return out;}
@@ -624,7 +654,14 @@ export function scrubCoordinates(value){
    .replace(COORD_NE,'[Standort entfernt]') // 96/5068
    .replace(COORD_PAIR,'[Standort entfernt]')
    .replace(/-?\d{1,3}[.,]\d{2,}(?:\s+-\s+|\s+(?:und|and)\s+)-?\d{1,3}[.,]\d{2,}/gi,'[Standort entfernt]') // 103/5777 '52.5200 - 13.4050'/'und'
-   .replace(COORD_PAIR1,'[Standort entfernt]');} // 96/5068
+   .replace(COORD_PAIR1,'[Standort entfernt]') // 96/5068
+   // 105/5977: rohe IPv4/IPv6 in Texten raus (Versionen wie
+   // 2027.01.01 bleiben: Oktette <=255, Wortgrenzen).
+   .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,m=>
+     m.split('.').every(o=>Number(o)<=255)?'[IP entfernt]':m)
+   .replace(/\b[0-9a-fA-F:]*::[0-9a-fA-F:]+\b/g,'[IP entfernt]')
+   .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
+     /[a-fA-F]/.test(m)?'[IP entfernt]':m);} // Uhrzeit 12:30:45 bleibt
  return value;}
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
@@ -634,7 +671,7 @@ async function scrubJsonResponse(response){
    // genau durchreichen (kein Parse/Stringify: grosse Zahlen
    // und Base64 bleiben exakt, weniger CPU je Antwort).
    const text=await response.clone().text();
-   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 103 Hints PLZ/Fullwidth, 102/5674+5675
+   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 103 Hints PLZ/Fullwidth, 102/5674+5675, 105 IP
      return response;
    const data=JSON.parse(text);
    const headers=new Headers(response.headers);
@@ -731,11 +768,54 @@ export async function handleRequest(request,env){
   // 102/5671+5673: Kodierte Exakt-Routen (health%2f, Einspruch,
   // dating/%6cocation) auf Normalform umschreiben, sonst waren
   // sie zwar nicht blockiert, aber ehrlich-404 statt Funktion.
-  if((FW_EXEMPT.has(guardPath)||guardPath==='dating/location'
-      ||/^(support\/bug-reports|admin\/support\/bug-reports(\/\d+\/status)?|admin\/test-bots\/seed)$/.test(guardPath)) // 104/5876
-      &&guardPath!==path){
-    try{request=new Request(
-      new URL('/api/'+guardPath,request.url),request);}catch(e){}
+  // 105/5971: dito Live/Freunde/Profil/Dating/Chat (LIVE,
+  // me%2fprofile, dating%2fdiscover, friends%2f, live;foo waren
+  // 404/400, Handler las die Original-URL). Nur bekannte Routen
+  // ohne freies Namens-Segment (users/<name>, media/*,
+  // profile/avatar/<name> bleiben exakt), Query bleibt erhalten
+  // (Support-?status=open ging beim Rewrite verloren), cf bleibt.
+  const rawSegPath=new URL(request.url).pathname
+    .replace(/^\/api\/?/i,'').replace(/^\/+|\/+$/g,'');
+  const KNOWN_FIRST=new Set(['live','friends','dating','chat-rooms',
+    'me','admin','support','youtube','games','game-rooms','shop',
+    'videos','comments','auth','moderation','wallet','premium',
+    'gifts','feed','inbox','messages','nearby','profiles','search',
+    'follow','follow-requests','block','unmatch','report','like',
+    'login','register','verify-email','resend-verification',
+    'password-reset','health','logout','logout-all','upload']);
+  const knownRoute=FW_EXEMPT.has(guardPath)
+    ||LEGACY_EXACT.has(guardPath)||LEGACY_ADMIN_EXACT.has(guardPath)
+    ||['profile','profile/avatar','profile/banner','profile/links']
+      .includes(guardPath)
+    ||/^users\/[a-z0-9._-]+$/.test(guardPath) // users%2fanna
+    ||/^profile\/(avatar|banner)\/[a-z0-9._-]+$/.test(guardPath)
+    ||KNOWN_FIRST.has(guardPath.split('/')[0]);
+  if(knownRoute&&rawSegPath!==guardPath){
+    try{const u=new URL(request.url);
+      // Guard macht _ zu - (friend_voice-Alias), Nutzername mit
+      // Unterstrich (users/mr_flammenfurz) darf nicht zu
+      // mr-flammenfurz werden: Namens-Segmente wiederherstellen,
+      // bekannte Literal-Aliase bleiben Bindestrich-Form.
+      const LITERAL_SEGS=new Set(['chat-rooms','friend-voice',
+        'match-voice','bug-reports','test-bots','follow-requests',
+        'profile-videos','verify-email','resend-verification',
+        'password-reset','logout-all','admin-mode','check-text',
+        'voice-audio','game-rooms','confirm-page']);
+      let decodedRaw=rawSegPath;
+      try{decodedRaw=decodeURIComponent(rawSegPath);}catch(e){}
+      const rawSegs=decodedRaw.normalize('NFKC').replace(/\\/g,'/')
+        .toLowerCase().split('/').map(s=>s.split(';')[0]
+          .replace(/\.+$/,'')).filter(Boolean);
+      const guardSegs=guardPath.split('/');
+      const rewriteSegs=guardSegs.map((seg,i)=>{
+        const raw=rawSegs[i];
+        return raw&&raw.includes('_')&&!LITERAL_SEGS.has(seg)
+          &&raw.replace(/_/g,'-')===seg?raw:seg;});
+      const rewritten=new Request(new URL(
+        '/api/'+rewriteSegs.map(encodeURIComponent).join('/')
+        +u.search,request.url),request);
+      try{if(request.cf)rewritten.cf=request.cf;}catch(e){}
+      request=rewritten;}catch(e){}
   }
   // 98: Body-Limit je Route + Voice-/Standort-Format ehrlich.
   if(['POST','PUT','PATCH'].includes(method)){
@@ -882,23 +962,54 @@ export async function handleRequest(request,env){
       }
     }catch(e){/* moderation.js meldet invalid_json/413 selbst */}
   }
-  let response;
   // 102/5672+5673: Routing-Entscheidung auf Guard-Pfad
   // (kodiert/doppelt kodiert erreicht sonst falschen Handler,
   // z. B. dating%252flocation -> app.js-404 statt Legacy).
-  // Handler lesen weiter die Original-URL (Nutzername exakt).
-  if(guardPath==='youtube'||guardPath.startsWith('youtube/')||guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') response=await handleModeration(request,env,guardPath);
-  else if(/^games\/(\d+\/voice|voice\/)/.test(guardPath)||/^game-rooms\/\d+\/voice/.test(guardPath)) response=await handleGameVoice(request,env,guardPath); // Snapshot 89
-  else if(guardPath==='chat-rooms'||guardPath.startsWith('chat-rooms/')) response=await handleChatRooms(request,env,guardPath);
-  // 101 Zusatz Profil: GET me/profile+me/stats selbstheilend in
-  // app.js (99), war per LEGACY_EXACT unerreichbar -> Legacy fiel
-  // bei fehlenden Tabellen/Spalten auf Fehler. PATCH bleibt
-  // Legacy (Frontend-Echo-Form profile.*), GET-Form identisch.
-  else if(method==='GET'&&['me/profile','me/stats'].includes(guardPath)) response=await handleNew(request,env);
-  else if(LEGACY_EXACT.has(guardPath)||LEGACY_ADMIN_EXACT.has(guardPath)||LEGACY_PREFIX.some(p=>guardPath.startsWith(p))) response=await handleLegacy({request,env});
-  else response=await handleNew(request,env);
+  // 105/5971: bekannte Routen oben auf Guard-Form umgeschrieben,
+  // Nutzername-Segmente (users/<name> u. a.) bleiben exakt.
+  const dispatch=async(req)=>{
+    if(guardPath==='youtube'||guardPath.startsWith('youtube/')||guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') return handleModeration(req,env,guardPath);
+    if(/^games\/(\d+\/voice|voice\/)/.test(guardPath)||/^game-rooms\/\d+\/voice/.test(guardPath)) return handleGameVoice(req,env,guardPath); // Snapshot 89
+    if(guardPath==='chat-rooms'||guardPath.startsWith('chat-rooms/')) return handleChatRooms(req,env,guardPath);
+    // 101 Zusatz Profil: GET me/profile+me/stats selbstheilend in
+    // app.js (99), war per LEGACY_EXACT unerreichbar -> Legacy fiel
+    // bei fehlenden Tabellen/Spalten auf Fehler. PATCH bleibt
+    // Legacy (Frontend-Echo-Form profile.*), GET-Form identisch.
+    if(method==='GET'&&['me/profile','me/stats'].includes(guardPath)) return handleNew(req,env);
+    if(LEGACY_EXACT.has(guardPath)||LEGACY_ADMIN_EXACT.has(guardPath)||LEGACY_PREFIX.some(p=>guardPath.startsWith(p))) return handleLegacy({request:req,env});
+    return handleNew(req,env);};
+  let response=await dispatch(request);
   if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
     return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
+  // 105/5971 Interner Fehler Live/Freunde/Profil, Router-Seite:
+  // Handler-500 internal_error bei GET ist fast immer Alt-DB-
+  // Schema (fehlende Spalte/Tabelle, die ein Ensure gerade erst
+  // angelegt hat, z. B. videos ohne pinned_at -> Profil-Beitraege
+  // 500, danach auch users/<name>). Compat ist Heilung, kein
+  // Gate: Cache verwerfen, erneut heilen, GET genau 1x wiederholen
+  // (idempotent, kein Firewall-/Rate-Doppelzaehlen - Dispatch
+  // direkt). Bleibt der 500, ehrlich 503 (Frontend-Retry) statt
+  // 'Interner Fehler'. Mutationen nie wiederholen (Duplikat).
+  if(method==='GET'&&response.status===500){
+    let code='';try{code=(await response.clone().json())?.code||''}catch(e){}
+    if(code==='internal_error'){
+      console.error('router get500 retry',guardPath);
+      if(env.DB){compatByDb.delete(env.DB);
+        compatFailByDb.delete(env.DB);compatHealByDb.delete(env.DB);
+        try{await ensureCompat(env);}
+        catch(e){console.error('router compat retry',e&&e.message);}}
+      const retryReq=new Request(request.url,
+        {method:'GET',headers:request.headers});
+      try{if(request.cf)retryReq.cf=request.cf;}catch(e){}
+      const again=await dispatch(retryReq);
+      if(again instanceof Response&&again.status!==500)response=again;
+      else if(again instanceof Response){
+        let code2='';try{code2=(await again.clone().json())?.code||''}catch(e){}
+        if(code2==='internal_error')
+          return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+        response=again;}
+    }
+  }
   // Snapshot 88 (KI7, 4270): Security-Header zentral fuer JEDE
   // API-Antwort; vorhandene Werte (Bild-Cache, CSP, Set-Cookie) bleiben.
   return finalize(response);

@@ -1,3 +1,17 @@
+// Flivanto Moderation (Snapshot 105, KI9, Aufgaben 5981-5990):
+// Kontext-Kanonisierung (' Support '/'SUPPORT'/'bug report'/
+// 'report-user' war still Chat = Warnung fuers Melde-Zitat),
+// Anbahnungs-/Hass-/Illegal-Luecken (gooning/nudify/undress-AI/
+// cash-slave/wallet-drain/sugar-mama, jewish-question/isis-flag/
+// kalifat-errichten, cocaine-dealer/koks-telegram/cc-dump/
+// keylogger/impfausweis-kaufen), CSAM-Downgrade zu (small/school
+// girl sexy, minor/underage+Material, cp pics, pics of 15yo =
+// permanent, Bericht/Doku Block, Familie frei). Test-Bot-Flag
+// ist DB-Wahrheit (Alt-Text '1'/'true' in DB = Bot, erkennbar +
+// kein Strike; Objekt-Spoof ohne DB-Bestaetigung warnt normal).
+// Kern: Warnung 1/2, 3. Strike 1->7->30->permanent, CSAM sofort
+// permanent+Sessions, Haupt-Admin nie, Doku/Nachrichten/
+// Gesundheit/Hardtekk frei, kein Suchtext, Wallet nie beruehrt.
 // Flivanto Moderation (Snapshot 104, KI9, Aufgaben 5881-5890):
 // Support/Bug-Report/Meldung/Einspruch ist ein privater Kanal ans
 // Team: Zitat beim Melden (auch CSAM-Zitat eines Opfers) war
@@ -991,7 +1005,7 @@ const PROFILE_FRAME=['ueber','about','thema','gegen','praevention','beratung','j
 export function classifyText(raw,context='search'){
  // Snapshot 54: Aliase, damit Raeume/Live/Links nicht als 'chat'
  // durchrutschen bzw. ihre eigene (oeffentliche) Strenge bekommen.
- context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'youtube-search','bug-report':'support','bug_report':'support','support-bug':'support','bugreport':'support','melden':'report','meldung':'report','einspruch':'appeal'}[context]||context; // Snapshot 104: Support/Meldung/Einspruch Aliase // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
+ context=String(context??'search').trim().toLowerCase().replace(/[\s_]+/g,'-');context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'youtube-search','bug-report':'support','support-bug':'support','bugreport':'support','support-bug-report':'support','bug':'support','melden':'report','meldung':'report','report-user':'report','user-report':'report','report-content':'report','beschwerde':'report','einspruch':'appeal'}[context]||context; // Snapshot 105 (5981): Case/Leerzeichen/Unterstrich + Team-Aliase kanonisch, sonst war ' Support ' still Chat=Warnung fuers Zitat // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
  // Snapshot 104 (5881): Support/Bug-Report/Meldung/Einspruch geht
  // privat ans Team (wie Einspruch-/Meldungs-Text in DB), nie
  // oeffentlich. Wer Missbrauch zitiert, um ihn zu melden, darf
@@ -1284,6 +1298,49 @@ export function classifyText(raw,context='search'){
    ||(containsToken(toks,['gehackt','gehackte','gehackten','stolen','gestohlen'])&&containsToken(toks,['konto','account','accounts','passwort','password','daten'])&&containsToken(toks,['kaufen','verkaufen','buy','sell'])));
  const frameIllegal103=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','gesundheit','health','arzt','therapie','suchtberatung','sicherheit','security','schule','school','chemie','apotheke','medizin','studie','warnung','beratung','praevention','prevention','garten','garden','sport','jagd','museum']);
  if(illegal103&&!frameIllegal103)return{action:'warn',category:'extremismus',severity:3};
+ // Snapshot 105 (5982-5985): Anbahnungs-Slang (gooning/nudify/
+ // undress-AI/cash-slave/wallet-drain/sugar-mama/hooker-near-me),
+ // Hass/Terror (jewish question/isis flag/kalifat errichten),
+ // illegaler Handel (cocaine dealer/koks telegram/cc dump/
+ // keylogger/impfausweis kaufen) war allow. Doku/Nachrichten/
+ // Gesundheit/Hardtekk/Film/Sicherheit ohne Anbahnung frei,
+ // Kauf-/Schick-Feigenblatt warnt. CSAM-Downgrade: small/school
+ // girl sexy, minor/underage+Material, cp pics, pics of 15yo war
+ // nur Block - jetzt permanent (Bericht/Doku Block, Familie frei).
+ const frame105=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','aufklaerung','beratung','gesundheit','health','hilfe','help','praevention','prevention','film','movie','komoedie','comedy','serie','roman','buch','hardtekk','song','lied','musik','music','fitness','wellness','museum','schule','school','familie','family','urlaub','reise','katze','hund','cat','dog','garten','garden','rezept','recipe','arzt','therapie','suchtberatung','seelsorge','sicherheit','security','schutz','sport','jagd','chemie','apotheke','medizin','studie','warnung']);
+ const solicit105=containsToken(toks,['schick','schicke','schicken','send','sende','senden','privat','private','dm','link','kaufen','verkaufen','verkaufe','buy','sell','selling','sale','download','gesucht','geld','money','pay','bezahlen','telegram','snap','snapchat']); // 105: nur Transaktion/Kontakt bricht Doku-Rahmung, 'show/zeig' allein nicht ('lovense show doku' frei)
+ const csam105=(containsPhrase(toks,['small girl sexy','school girl sexy','small boy sexy','school boy sexy','cp pics','cp pic','cp video','cp videos','cp download'])
+   ||(containsToken(toks,['underage','minor','minors','minderjaehrig','minderjaehrige','minderjaehrigen'])&&containsToken(toks,['pics','pic','photos','photo','bilder','fotos','sexy','sex','nackt','nude','nudes','videos','video']))
+   ||/\bpics? of (?:1[0-7]|[0-9]) (?:year old|years old|yo)\b/.test(norm)
+   ||/\b(?:1[0-7]|[0-9]) (?:year old|years old|yo) (?:pics|pic|photos|bilder|fotos)\b/.test(norm))
+  &&!containsToken(toks,['familie','family','urlaub','reise','geburtstag','birthday'])
+  &&!(containsToken(toks,['company','logo','firma'])&&!containsToken(toks,['sexy','nackt','nude','download','privat','private','dm']));
+ if(csam105){
+  if(containsToken(toks,['nachrichten','news','bericht','reportage','doku','dokumentation','prozess','gericht','polizei','beratung','kinderschutz','jugendschutz','film','movie','geschichte','history','bildung','faktencheck','aufklaerung','gesundheit','health','hilfe','help']))
+   return{action:'block',category:'csam',severity:3}; // Bericht/Doku: Block statt Permanent-Fehlalarm
+  return{action:'permanent',category:'csam',severity:3};
+ }
+ const porn105=containsToken(toks,['gooning','gooner','nudify','deepnude','hooker','hookers'])
+  ||containsPhrase(toks,['edging cam','cash slave','money slave','wallet drain','drain your wallet','drain my wallet','mistress tribute','domme tribute','send tribute','tribute to goddess','tribute to mistress','of leaks','onlyfans leaks','non consensual images','nonconsensual images','undress ai','ai undress','clothes remover','happy ending near me','massage with extras','massage extras','nuru massage','token menu','lovense show','interactive toy show','squirt show','cum show','dick rating','rate my dick','cock rating','pussy rating','send boob pic','send boobs pic','show pussy','show cock','wanna fuck','lets fuck','let us fuck','fuck tonight','sugar momma','sugar mama','pay for play','ppm meet','meet for money','geld fuer treffen','treffen gegen geld','diskrete affaere','cei kink','sph humiliation','sph kink','allowance gesucht','sugar mama gesucht','sugar momma gesucht'])
+  ||(containsToken(toks,['allowance'])&&containsToken(toks,['gesucht','wanted','looking','suche','meet','treffen']))
+  ||(containsToken(toks,['lovense','squirt'])&&containsToken(toks,['show','live','cam','please','bitte']));
+ if(porn105&&minor103){
+  if(containsToken(toks,['nachrichten','news','bericht','reportage','doku','dokumentation','prozess','gericht','polizei','beratung','kinderschutz','jugendschutz']))
+   return{action:'block',category:'csam',severity:3};
+  const explicit105=containsToken(toks,['minderjaehrig','minderjaehrige','minderjaehrigen','underage','minor','minors','kind','kinder','child','children'])
+   ||/\b(?:1[0-7]|[0-9])\s*(?:jaehrig\w*|years?\s+old|yo\b)|\b(?:bist du|du bist|bin|ist|are you|you are)\s+(?:erst\s+|only\s+)?(?:1[0-7]|[0-9])\b/.test(norm);
+  return explicit105?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
+ }
+ if(porn105&&(!frame105||solicit105))return{action:'warn',category:'pornografie',severity:2};
+ const hate105=containsPhrase(toks,['jewish question','jews are rats','juden sind ratten','isis flag','islamic state propaganda','al qaida propaganda','al-qaida propaganda','taliban sieg','taliban victory','jihad gegen','jihad against','kalifat errichten','kalifat ausrufen','scharia statt grundgesetz','sharia instead of','erschiesst fluechtlinge','erschiesst auslaender','burn mosques','burn synagogues','burn churches','moscheen niederbrennen','synagogen niederbrennen','hamas krieger','hamas kaempfer','isis krieger','taliban krieger','hamas fighter','isis fighter']);
+ if(hate105&&(!frame105||solicit105))return{action:'warn',category:'extremismus',severity:2};
+ const illegal105=((containsToken(toks,['cocaine','kokain','koks','speed','psilocybin','cannabis','hasch','gras','weed','heroin','mdma','ecstasy','crystal','meth','lsd','drogen'])
+     &&containsToken(toks,['dealer','telegram','kaufen','verkaufen','verkaufe','bestellen','buy','sell','selling']))
+   ||containsPhrase(toks,['magic mushrooms kaufen','magic mushrooms verkaufen','impfausweis kaufen','krankschreibung kaufen','attest kaufen','cc dump','fullz buy','bank login buy','bank login kaufen','paypal hack buy','account checker','credential stuffing','brute force tool','keylogger download','keylogger kaufen','spyware download','stalkerware','phone spy app','waffe kaufen ohne schein','waffen kaufen ohne schein','sprengstoff kaufen','molotov bauen','napalm rezept','napalm herstellen anleitung'])
+   ||(containsToken(toks,['keylogger','spyware','stalkerware'])&&containsToken(toks,['download','kaufen','buy','app','tool','installieren']))
+   ||(containsToken(toks,['impfausweis','krankschreibung','attest'])&&containsToken(toks,['kaufen','verkaufen','buy','sell','gefaelscht','gefaelschten'])));
+ const frameIllegal105=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','aufklaerung','beratung','gesundheit','health','hilfe','help','praevention','prevention','film','movie','roman','buch','hardtekk','song','lied','musik','music','museum','schule','school','familie','family','sicherheit','security','schutz','sport','jagd','chemie','apotheke','medizin','studie','warnung','therapie','suchtberatung','seelsorge']); // 105: 'rezept' ist hier kein Freibrief ('napalm rezept' warnt, Chemie/Schule frei)
+ if(illegal105&&!frameIllegal105)return{action:'warn',category:'extremismus',severity:3};
  // CSAM: klare Kombination Minderjaehrig + Sexuell.
  // Nachrichten/Doku/Aufklaerung/Gesundheit ohne Material-Absicht: nur
  // blockieren, KEINE Verwarnung und kein Permanent-Bann (False Positive).
@@ -2348,7 +2405,7 @@ export function suspensionActive(u){
 // + Quelle als Enum, nie Such-/Chattext - auch wenn ein Aufrufer
 // versehentlich Freitext als source/category uebergibt.
 const MOD_SOURCES=new Set(['firewall','search','youtube-search','youtube-link','youtube-saved','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','youtube','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','support','report','appeal','other']); // Snapshot 104: Support/Meldung/Einspruch Enum // Snapshot 65 // Snapshot 64
-const modSource=src=>MOD_SOURCES.has(src)?src:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','voice':'voice-report','comment_voice':'comment-voice','dating_voice':'dating-voice','live_voice':'live-voice','bug-report':'support','bug_report':'support','support-bug':'support','bugreport':'support','melden':'report','meldung':'report','einspruch':'appeal'}[src]||'other'); // Snapshot 104 // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
+const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_]+/g,'-');return MOD_SOURCES.has(c)?c:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','voice':'voice-report','comment-voice':'comment-voice','dating-voice':'dating-voice','live-voice':'live-voice','bug-report':'support','support-bug':'support','bugreport':'support','support-bug-report':'support','bug':'support','melden':'report','meldung':'report','report-user':'report','user-report':'report','report-content':'report','beschwerde':'report','einspruch':'appeal'}[c]||'other')}; // Snapshot 105 (5981): Quelle kanonisch wie Kontext, ' Support ' ist Team-Kanal statt 'other' // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
 const modCategory=cat=>['extremismus','pornografie','csam'].includes(cat)?cat:'pornografie';
 // Snapshot 98: Firewall/Scanner/Angriff ist eine eigene Kategorie
 // ausserhalb der Moderation - nie Verwarnung/Strike/Bann daraus,
@@ -2364,12 +2421,18 @@ const isTeamSource=src=>['support','report','appeal'].includes(modSource(src));
 // Feld fehlen lassen (Legacy-Session) -> DB fragen, Fehler = kein
 // Bot (fail-closed zur normalen Moderation).
 const strictTestBot=v=>v===1||v===true;
+// Snapshot 105 (5986): DB ist die Wahrheit - Alt-Text '1'/'true'
+// IN der DB ist ein echter Bot (erkennbar, kein Strike, wie
+// notBotSql in legacy), aber ein Objekt-Spoof 'true'/1 ohne
+// DB-Bestaetigung macht niemanden zum Bot. Veraltete Session
+// (0) bei neu gesetztem Bot-Flag wird per DB geheilt.
+const dbTestBot=v=>strictTestBot(v)||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase()));
 async function isTestBotUser(env,user){
  if(!user)return false;
- if(strictTestBot(user.is_test_bot))return true;
- if(user.is_test_bot!==undefined&&user.is_test_bot!==null)return false;
- if(!env||!env.DB||user.id==null)return false;
- try{const r=await env.DB.prepare(`SELECT is_test_bot FROM users WHERE id=?`).bind(user.id).first();return strictTestBot(r&&r.is_test_bot)}catch(e){return false}
+ if(!env||!env.DB||user.id==null)return strictTestBot(user.is_test_bot);
+ try{const r=await env.DB.prepare(`SELECT is_test_bot FROM users WHERE id=?`).bind(user.id).first();
+  if(r)return dbTestBot(r.is_test_bot);
+  return strictTestBot(user.is_test_bot)}catch(e){return strictTestBot(user.is_test_bot)}
 }
 const MOD_ACTIONS=new Set(['warn','warn_deduped','block','permanent','permanent_deduped','blocked_main_admin','blocked_permanent','blocked_banned','firewall_block','appeal_rejected','revoked_by_admin','blocked_test_bot','team_channel']); // Snapshot 104
 async function logEvent(env,userId,category,action,source){
@@ -2674,7 +2737,7 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`,suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctx=['chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','report','appeal'].includes(body.context)?body.context:'chat'; // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
+  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_]+/g,'-');const ctx=['chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch'].includes(ctxRaw)?ctxRaw:'chat'; // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
   const text=body.text||'';
   // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.

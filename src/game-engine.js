@@ -1,3 +1,16 @@
+// Snapshot 105 (KI4, Aufgaben 5931-5940): Alle 8 Spiele je
+// 100x Bot/Bot + 100x Mensch/Bot (normal) + 25x leicht =
+// 1800 Partien plus Zielproben/Fuzz - zwei Luecken repariert:
+// Kniffel-Hold per Toggle-Index (gameActions-Form) und Retry
+// als held/kept-Array (andere Frontend-Form) mit gleicher
+// move_id gab 409 move_id_conflict statt duplicate (Semantik
+// kennt jetzt Toggle + Ergebnis-Auswahl, beide Richtungen),
+// und ein Mensch namens "Bot Tim" plus KI Bot Tim standen
+// doppelt in der Anzeige (Bot-Namen werden jetzt auch gegen
+// Menschen-Namen vereindeutigt, seatToBot ebenso; der Mensch
+// behaelt seinen Namen, der Bot weicht auf Lisa/Max/... aus).
+// Bericht: work/snapshot105/ki4.md.
+//
 // Snapshot 104 (KI4, Aufgaben 5831-5840): 50 Test-Bots spielen
 // alle 8 Spiele (je 100x rotierend + Tim/Lisa normal, Uebernahme
 // mitten im Spiel) - is_test_bot wurde in der Engine komplett
@@ -3064,7 +3077,13 @@ function normalizeStateInner(st) {
   // aus Altbestand werden vereindeutigt (zwei Bot Tim verwirrten
   // Uebernahme/Anzeige). Eigene Bot-Namen bleiben, wenn einmalig.
   {
-    const usedBotNames = new Set();
+    // Snapshot 105 (KI4): Auch gegen Menschen-Namen vereindeutigen
+    // - ein Mensch namens "Bot Tim" plus KI Bot Tim standen doppelt
+    // in Anzeige/Ranking (Uebernahme-Ziel unklar). Der Mensch
+    // behaelt seinen Namen, der Bot weicht auf den naechsten aus.
+    const usedBotNames = new Set(st.players
+      .filter((p) => !p.is_ai && p.display_name)
+      .map((p) => p.display_name));
     for (const p of st.players) {
       if (!p.is_ai) continue;
       if (!p.display_name || usedBotNames.has(p.display_name)) {
@@ -4236,7 +4255,17 @@ function moveSemantic(st, canonical, body) {
     if (canonical === 'hold') {
       const held = heldOf();
       if (held !== undefined) return { held };
-      return { toggle: intOrRaw(first(['index', 'die', 'wuerfel'])) };
+      // Snapshot 105 (KI4): Toggle-Form (gameActions: {index})
+      // traegt auch die Ergebnis-Auswahl - ein Retry in der
+      // held/kept-Array-Form des anderen Frontends ist derselbe
+      // Zug (duplicate), nicht 409. held_before erlaubt die
+      // umgekehrte Richtung (Set-Form zuerst, Toggle-Retry).
+      const toggle = intOrRaw(first(['index', 'die', 'wuerfel']));
+      const current = [0, 1, 2, 3, 4].map((i) => !!st.held?.[i]);
+      const resulting = Number.isInteger(toggle) && toggle >= 0
+        && toggle < KNIFFEL.dice
+        ? current.map((h, i) => (i === toggle ? !h : h)) : null;
+      return { toggle, held: resulting, held_before: current };
     }
     if (canonical === 'score') {
       const raw = first(['category', 'kategorie']);
@@ -4295,6 +4324,24 @@ function moveSemantic(st, canonical, body) {
 }
 function moveSemanticEqual(st, canonical, a, b) {
   if (!a || !b) return false;
+  if (isKniffel(st) && canonical === 'hold') {
+    // Snapshot 105 (KI4): Toggle- und Set-Form desselben
+    // Behaltens sind derselbe Zug. a = gespeicherter Marker,
+    // b = Retry. Alt-Marker (<=104) kennen nur {toggle} bzw.
+    // {held} - die Kreuz-Regeln unten decken sie mit ab:
+    // Set-Retry auf die schon stehende Auswahl bzw. Toggle-
+    // Retry, dessen Ausgangs-Auswahl die gespeicherte ist.
+    const heldEq = (x, y) => Array.isArray(x) && Array.isArray(y)
+      && JSON.stringify(x) === JSON.stringify(y);
+    if (heldEq(a.held, b.held)) return true;
+    if (a.toggle != null && a.toggle === b.toggle) return true;
+    const current = [0, 1, 2, 3, 4].map((i) => !!st.held?.[i]);
+    if (a.toggle != null && b.toggle == null
+      && heldEq(b.held, current)) return true;
+    if (a.toggle == null && b.toggle != null
+      && heldEq(a.held, b.held_before)) return true;
+    return false;
+  }
   if (isQuiz(st) && canonical === 'answer') {
     return (a.choice !== null && a.choice !== undefined
         && a.choice === b.choice)
@@ -6597,7 +6644,9 @@ export function seatToBot(st, seat) {
   // (takeoverSeat lehnt left-Ziele ebenso ab); Bot uebernimmt nur
   // den Platz eines noch sitzenden Menschen (Leave/Zuschauer).
   if (!target || target.is_ai || target.left) return null;
-  const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
+  // Snapshot 105 (KI4): Name auch gegen Menschen-Sitze frei
+  // waehlen (Mensch "Bot Tim" + neuer KI Bot Tim = doppelt).
+  const used = new Set(st.players.map((x) => x.display_name));
   const botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
   const replaced = target.display_name || target.username;
   if (st.last_move_ids) delete st.last_move_ids[target.seat]; // Snapshot 98

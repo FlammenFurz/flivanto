@@ -20,6 +20,15 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 105 (KI7, 5961-5970): 'Interner Fehler' Live/Freunde/
+// Profil Backend-Ursache: ensure* feuerte je kaltem Request
+// dutzende Queries+Heal-Writes (WeakMap-Cache trifft Produktion
+// nicht sicher) -> D1-/Subrequest-Limit. Jetzt 1 Schema-Probe,
+// gesund 0 Writes, Heilung nur Fehlendes als Batch (app+
+// firewall). Parser liefert Typ (numerische NOT-NULL-Spalten
+// 0 statt ''), ''-Escapes. 50 Test-Bots loeschbar+Liste (nur
+// Haupt-Admin), Wallet bis 0 kein Floor, Admin nur
+// MrFlammenfurz Modus DB, Firewall Haupt-Admin nie ausgesperrt.
 // Snapshot 101 (KI7, 5561-5570): Haupt-Admin richtiges Passwort
 // nie ausgesperrt (Verifizierung/Alter/Session/Rate), Wallet-
 // Kleinstbetraege alles tauschen bis 0, Profil/Wallet Alt-Schema
@@ -106,21 +115,37 @@ function tableInfo104FromSql(sql) {
   }
   if (end < 0) return [];
   const parts = []; let cur = '', d = 0, q = null;
-  for (const ch of body.slice(start + 1, end)) {
-    if (q) { cur += ch; if (ch === q) q = null; continue; }
-    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+  const inner = body.slice(start + 1, end);
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    // 105: '' / "" / `` sind Escapes, kein String-Ende - sonst
+    // zerlegte ein DEFAULT 'a,''b' die Spaltenliste falsch.
+    if (q) { cur += ch;
+      if (ch === q) { if (inner[i + 1] === q) { cur += inner[++i]; } else q = null; }
+      continue; }
+    if (ch === "'" || ch === '"' || ch === '`') { q = ch; cur += ch; continue; }
+    if (ch === '[') { q = ']'; cur += ch; continue; }
     if (ch === '(') d++; else if (ch === ')') d--;
     if (ch === ',' && d === 0) { parts.push(cur); cur = ''; } else cur += ch;
   }
   if (cur.trim()) parts.push(cur);
   const out = [];
   for (const part of parts) {
-    const m = part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    const m = part.trim().match(/^(?:"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
     if (!m) continue;
-    const name = (m[1] || m[2] || m[3] || m[4] || '').toLowerCase();
+    const name = (m[1] || m[2] || m[3] || m[4] || '')
+      .replace(/""/g, '"').replace(/``/g, '`').toLowerCase();
     if (!name || ['constraint','primary','foreign','unique','check','key'].includes(name)) continue;
-    const rest = part.slice(m[0].length);
+    const restRaw = part.trim().slice(m[0].length);
+    // 105: String-Literale raus, bevor NOT NULL/DEFAULT/PK gesucht
+    // wird (DEFAULT 'NOT NULL' ist kein Constraint); Typ echt
+    // liefern - extraNotNullCols bekam vorher nie einen Typ und
+    // fuellte numerische NOT-NULL-Spalten mit '' statt 0.
+    const rest = restRaw.replace(/'(?:[^']|'')*'/g, "''");
+    const typeM = rest.trim().match(/^([A-Za-z]+(?:\s+[A-Za-z]+)?(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?)/);
     out.push({ name,
+      type: typeM && !/^(not|default|primary|unique|check|references|collate|generated|constraint)$/i.test(typeM[1].trim())
+        ? typeM[1].trim().toUpperCase() : '',
       notnull: /\bNOT\s+NULL\b/i.test(rest) ? 1 : 0,
       dflt_value: /\bDEFAULT\b/i.test(rest) ? 'x' : null,
       pk: /\bPRIMARY\s+KEY\b/i.test(rest) ? 1 : 0 });
@@ -132,6 +157,56 @@ async function tableInfo104(env, table) {
   const row = await env.DB.prepare(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
   return { results: row ? tableInfo104FromSql(row.sql) : [] };
+}
+
+// Snapshot 105 (KI7 5961): 'Interner Fehler' Live/Freunde/Profil,
+// Backend-Ursache: jede ensure*-Funktion feuerte bei kaltem
+// Request dutzende Einzel-Queries + unbedingte Heal-Writes
+// (CREATE/ALTER/DELETE-Dedupe je Aufruf). Der WeakMap-Cache je
+// env.DB-Objekt trifft in Produktion nicht sicher (Binding-
+// Objekt je Request), Tests mit gleichem env sahen das nie.
+// Zusammen mit Router/Legacy/Chatrooms sprengte das D1-/
+// Subrequest-Limits und schrieb bei jedem Lesen. Jetzt: EINE
+// Schema-Probe (alle Tabellen+Indizes in einem Statement),
+// gesund = 0 Writes, Heilung nur fuer echt Fehlendes als
+// 1 Batch. Gleiches Muster in firewall.js.
+async function schemaProbe105(env, names) {
+  const clean = [...new Set(names.filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)))];
+  const tables = new Map(), indexes = new Set();
+  if (!clean.length) return { tables, indexes };
+  const rows = (await env.DB.prepare(
+    `SELECT type,name,sql FROM sqlite_master WHERE name IN (${clean.map(() => '?').join(',')})`)
+    .bind(...clean).all()).results || [];
+  for (const r of rows) {
+    if (r.type === 'table') tables.set(String(r.name).toLowerCase(), tableInfo104FromSql(r.sql));
+    else if (r.type === 'index') indexes.add(String(r.name).toLowerCase());
+  }
+  return { tables, indexes };
+}
+const colNames105 = (probe, table) =>
+  new Set((probe.tables.get(table) || []).map((c) => c.name));
+// DDL als 1 Batch (1 Subrequest); optional=true (Dedupe/Index)
+// darf scheitern wie bisher healUniqueIndex, CREATE/ALTER nicht.
+async function runDdl105(env, entries) {
+  const list = entries.filter(Boolean);
+  if (!list.length) return;
+  if (typeof env.DB.batch === 'function') {
+    try { await env.DB.batch(list.map((e) => env.DB.prepare(e.sql))); return; }
+    catch { /* unten sequenziell, optionale Fehler schlucken */ }
+  }
+  let firstErr = null;
+  for (const e of list) {
+    try { await env.DB.prepare(e.sql).run(); }
+    catch (err) { if (!e.optional && !firstErr) firstErr = err; }
+  }
+  if (firstErr) throw firstErr;
+}
+// Fehlende Spalten einer existierenden Tabelle als ALTER-Eintraege.
+function alterMissing105(probe, table, cols) {
+  if (!probe.tables.has(table)) return [];
+  const have = colNames105(probe, table);
+  return cols.filter(([n]) => !have.has(n))
+    .map(([n, d]) => ({ sql: `ALTER TABLE ${table} ADD COLUMN ${n} ${d}` }));
 }
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
@@ -497,6 +572,11 @@ const run = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).run();
 // (Wallet 'gerade nicht verfuegbar', Profil ohne Zeile) und
 // wallet_transactions/rate_limits hart scheitern ('Gerade nicht
 // moeglich'). Zusatzspalten mit Typ-Default mitfuellen.
+const USER_KNOWN_COLS105 = ['id', 'username', 'display_name', 'email',
+  'password_hash', 'birthdate', 'city', 'email_verified_at', 'role',
+  'is_admin', 'is_main_admin', 'admin_mode', 'is_banned', 'deactivated_at',
+  'suspended_until', 'suspension_kind', 'bio', 'avatar_url', 'visibility',
+  'show_city', 'show_distance', 'updated_at', 'created_at', 'is_test_bot'];
 const extraColsByDb = new WeakMap();
 async function extraNotNullCols(env, table, known) {
   let perDb = extraColsByDb.get(env.DB);
@@ -1309,9 +1389,14 @@ async function register(env, req, body) {
   const passwordHash = await hashPassword(password);
   let user;
   try {
+    // 105: fremde NOT-NULL-Spalten der Alt-users mit Typ-Default
+    // fuellen (wie profiles/wallets), sonst Register/Seed 503.
+    const uExtra = await extraNotNullCols(env, 'users', USER_KNOWN_COLS105);
     const res = await run(env,
-      `INSERT INTO users(username, display_name, email, password_hash, birthdate, city)
-       VALUES(?1,?2,?3,?4,?5,?6)`, username, displayName, email, passwordHash, parseBirthdate(body.birthdate).iso, city); // 96/5064
+      `INSERT INTO users(username, display_name, email, password_hash, birthdate, city${uExtra.map((c) => ',' + c.name).join('')})
+       VALUES(?1,?2,?3,?4,?5,?6${uExtra.map((_, i) => ',?' + (i + 7)).join('')})`,
+      username, displayName, email, passwordHash, parseBirthdate(body.birthdate).iso, city,
+      ...uExtra.map((c) => c.value)); // 96/5064
     const id = res.meta?.last_row_id;
     try {
       await run(env, 'INSERT INTO wallets(user_id, coins, diamonds) VALUES(?1,0,0)', id);
@@ -1546,80 +1631,73 @@ const authTablesByDb = new WeakMap();
 // 101 Zusatz: Alt-Tabellen ohne PK/Unique liessen ON CONFLICT
 // (rate_limits) hart scheitern und INSERT OR IGNORE
 // (wallets/profiles) Duplikate anlegen. Dedupe + Unique-Index.
-async function healUniqueIndex(env, index, table, cols, dedupeSqls) {
-  for (const sql of dedupeSqls) {
-    try { await run(env, sql); } catch { /* ohne rowid o. ae. */ }
-  }
-  try {
-    await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS ${index} ON ${table}(${cols})`);
-  } catch { /* Duplikate bleiben, Handler melden ehrlich */ }
-}
 async function ensureAuthTables(env) {
   if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = authTablesByDb.get(env.DB);
   if (st?.ready) return;
   if (st?.promise) return st.promise;
   const promise = (async () => {
-    await run(env, 'CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))');
-    await run(env, "CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
-    // profiles fehlt -> currentUser-JOIN kippt jede Route inkl. /api/me.
-    await run(env, "CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,account_visibility TEXT,show_city INTEGER,show_distance INTEGER)");
-    // 97/5165: email_tokens fehlte hier - Bestaetigung/Reset endete
-    // ohne Router-Compat mit 500, Health meldete falschen DB-Fehler.
-    // 99: Admin-Uebersicht/Report/Audit kippten auf Alt-DB ohne
-    // reports/admin_audit pauschal auf 503 - Tabellen selbst heilen.
-    await run(env, "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,reporter_id INTEGER,reported_id INTEGER,context TEXT,reason TEXT,details TEXT,message_id INTEGER,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,resolved_at TEXT,resolved_by INTEGER,target_user_id INTEGER,target_type TEXT,target_id TEXT)");
-    await run(env, "CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
-    await run(env, "CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,purpose TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+    // 105: 1 Probe statt ~19 Einzel-Queries + Heal-Writes je
+    // kaltem Request (s. schemaProbe105). Gesund = fertig.
+    const probe = await schemaProbe105(env, ['users', 'sessions', 'profiles',
+      'rate_limits', 'reports', 'admin_audit', 'email_tokens',
+      'idx_rate_limits_bucket_window', 'idx_profiles_user_unique']);
+    const ddl = [];
+    const creates = {
+      rate_limits: 'CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))',
+      sessions: "CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+      // profiles fehlt -> currentUser-JOIN kippt jede Route inkl. /api/me.
+      profiles: 'CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,account_visibility TEXT,show_city INTEGER,show_distance INTEGER)',
+      reports: "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,reporter_id INTEGER,reported_id INTEGER,context TEXT,reason TEXT,details TEXT,message_id INTEGER,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,resolved_at TEXT,resolved_by INTEGER,target_user_id INTEGER,target_type TEXT,target_id TEXT)",
+      admin_audit: "CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+      email_tokens: "CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,purpose TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    };
+    for (const [t, sql] of Object.entries(creates))
+      if (!probe.tables.has(t)) ddl.push({ sql });
     // Kern-Spalten an Alt-users heilen (nur wenn Tabelle existiert,
-    // nie eine Fake-users-Tabelle anlegen).
-    const userCols = await tableInfo104(env, 'users');
-    if ((userCols.results || []).length) {
-      for (const [n, d] of [['display_name', "TEXT NOT NULL DEFAULT ''"], ['password_hash', 'TEXT'],
-        ['birthdate', 'TEXT'], ['email_verified_at', 'TEXT'], ['role', "TEXT NOT NULL DEFAULT 'user'"],
-        ['is_admin', 'INTEGER NOT NULL DEFAULT 0'], ['is_main_admin', 'INTEGER NOT NULL DEFAULT 0'],
-        ['admin_mode', 'INTEGER NOT NULL DEFAULT 1'], ['is_banned', 'INTEGER NOT NULL DEFAULT 0'],
-        ['deactivated_at', 'TEXT'], ['suspended_until', 'TEXT'], ['city', 'TEXT'],
-        // 99 Profil: patchProfile/publicUser brauchen diese Spalten -
-        // fehlten sie in Alt-DB, kippte Profil-PATCH pauschal auf 503.
-        ['bio', 'TEXT'], ['avatar_url', 'TEXT'], ['visibility', 'TEXT'],
-        ['show_city', 'INTEGER NOT NULL DEFAULT 0'],
-        ['show_distance', 'INTEGER NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']])
-        if (!(userCols.results || []).some((c) => c.name === n))
-          await run(env, `ALTER TABLE users ADD COLUMN ${n} ${d}`);
-    }
-    for (const [table, cols] of [['sessions', [['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
-      ['rate_limits', [['window_start', 'INTEGER NOT NULL DEFAULT 0'], ['count', 'INTEGER NOT NULL DEFAULT 0']]],
-      ['profiles', [['user_id', 'INTEGER'], ['account_visibility', 'TEXT'], ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]],
-      ['sessions', [['user_id', 'INTEGER'], ['token_hash', 'TEXT'], ['expires_at', 'TEXT']]],
-      ['rate_limits', [['bucket', 'TEXT']]],
-      ['email_tokens', [['user_id', 'INTEGER'], ['purpose', 'TEXT'], ['token_hash', 'TEXT'], ['expires_at', 'TEXT'], ['used_at', 'TEXT']]],
+    // nie eine Fake-users-Tabelle anlegen). is_test_bot inklusive
+    // (Live/Chat/Spiele/Dating lesen die Spalte).
+    // 105: username/email/created_at mitheilen - Seed/Register
+    // INSERTen created_at, Alt-users ohne Spalte gab 503.
+    ddl.push(...alterMissing105(probe, 'users', [['username', 'TEXT'], ['email', 'TEXT'],
+      ['created_at', 'TEXT'], ['display_name', "TEXT NOT NULL DEFAULT ''"],
+      ['password_hash', 'TEXT'], ['birthdate', 'TEXT'], ['email_verified_at', 'TEXT'],
+      ['role', "TEXT NOT NULL DEFAULT 'user'"], ['is_admin', 'INTEGER NOT NULL DEFAULT 0'],
+      ['is_main_admin', 'INTEGER NOT NULL DEFAULT 0'], ['admin_mode', 'INTEGER NOT NULL DEFAULT 1'],
+      ['is_banned', 'INTEGER NOT NULL DEFAULT 0'], ['deactivated_at', 'TEXT'],
+      ['suspended_until', 'TEXT'], ['city', 'TEXT'], ['bio', 'TEXT'], ['avatar_url', 'TEXT'],
+      ['visibility', 'TEXT'], ['show_city', 'INTEGER NOT NULL DEFAULT 0'],
+      ['show_distance', 'INTEGER NOT NULL DEFAULT 0'], ['updated_at', 'TEXT'],
+      ['is_test_bot', 'INTEGER NOT NULL DEFAULT 0']]));
+    for (const [table, cols] of [['sessions', [['user_id', 'INTEGER'], ['token_hash', 'TEXT'],
+        ['expires_at', 'TEXT'], ['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
+      ['rate_limits', [['bucket', 'TEXT'], ['window_start', 'INTEGER NOT NULL DEFAULT 0'],
+        ['count', 'INTEGER NOT NULL DEFAULT 0']]],
+      ['profiles', [['user_id', 'INTEGER'], ['account_visibility', 'TEXT'],
+        ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]],
+      ['email_tokens', [['user_id', 'INTEGER'], ['purpose', 'TEXT'], ['token_hash', 'TEXT'],
+        ['expires_at', 'TEXT'], ['used_at', 'TEXT']]],
       ['reports', [['status', "TEXT NOT NULL DEFAULT 'open'"], ['target_user_id', 'INTEGER'],
         ['target_type', 'TEXT'], ['target_id', 'TEXT'], ['context', 'TEXT'],
         ['reason', 'TEXT'], ['details', 'TEXT']]],
       ['admin_audit', [['actor_id', 'INTEGER'], ['action', 'TEXT'],
-        ['target_user_id', 'INTEGER'], ['details', 'TEXT'], ['created_at', 'TEXT']]]]) {
-      const have = await tableInfo104(env, table);
-      for (const [n, d] of cols)
-        if (!(have.results || []).some((c) => c.name === n))
-          await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
-    }
-    // 104: is_test_bot an Alt-users heilen (Live/Chat/Spiele/Dating
-    // lesen die Spalte; ohne Heilung Interner Fehler in Alt-DB).
-    try { const uc = await tableInfo104(env, 'users');
-      if (uc.results.length && !uc.results.some((c) => c.name === 'is_test_bot'))
-        await run(env, 'ALTER TABLE users ADD COLUMN is_test_bot INTEGER NOT NULL DEFAULT 0');
-    } catch { /* Select unten meldet ehrlich */ }
-    await healUniqueIndex(env, 'idx_rate_limits_bucket_window', 'rate_limits',
-      'bucket,window_start', [
-        `DELETE FROM rate_limits WHERE EXISTS(SELECT 1 FROM rate_limits o
+        ['target_user_id', 'INTEGER'], ['details', 'TEXT'], ['created_at', 'TEXT']]]])
+      ddl.push(...alterMissing105(probe, table, cols));
+    // Unique-Indizes + Dedupe NUR wenn Index echt fehlt (vorher
+    // DELETE-Writes bei jedem kalten Request). Frisch angelegte
+    // Tabellen haben PK/Unique schon im CREATE.
+    if (probe.tables.has('rate_limits') && !probe.indexes.has('idx_rate_limits_bucket_window'))
+      ddl.push({ optional: true, sql: `DELETE FROM rate_limits WHERE EXISTS(SELECT 1 FROM rate_limits o
            WHERE o.bucket=rate_limits.bucket AND o.window_start=rate_limits.window_start
              AND (o.count>rate_limits.count
-               OR (o.count=rate_limits.count AND o.rowid>rate_limits.rowid)))`]);
-    await healUniqueIndex(env, 'idx_profiles_user_unique', 'profiles', 'user_id', [
-      `DELETE FROM profiles WHERE user_id IS NOT NULL AND EXISTS(
+               OR (o.count=rate_limits.count AND o.rowid>rate_limits.rowid)))` },
+        { optional: true, sql: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_rate_limits_bucket_window ON rate_limits(bucket,window_start)' });
+    if (probe.tables.has('profiles') && !probe.indexes.has('idx_profiles_user_unique'))
+      ddl.push({ optional: true, sql: `DELETE FROM profiles WHERE user_id IS NOT NULL AND EXISTS(
          SELECT 1 FROM profiles o WHERE o.user_id=profiles.user_id
-           AND o.rowid<profiles.rowid)`]);
+           AND o.rowid<profiles.rowid)` },
+        { optional: true, sql: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_user_unique ON profiles(user_id)' });
+    await runDdl105(env, ddl);
   })().then(() => authTablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { authTablesByDb.delete(env.DB); throw e; });
   authTablesByDb.set(env.DB, { promise });
@@ -1919,8 +1997,10 @@ async function ensureProfileReadTables(env) {
   if (st?.promise) return st.promise;
   const promise = (async () => {
     await ensureAuthTables(env);
-    const creates = [
-      `CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,
+    // 105: 1 Probe statt 6 CREATE + 6 tableInfo je kaltem
+    // Profil-Request; gesund = 0 Writes (Profil-'Interner Fehler').
+    const creates = {
+      profiles: `CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,
          looking_for TEXT, interests TEXT, is_visible INTEGER NOT NULL DEFAULT 0,
          gender TEXT, dating_visible INTEGER NOT NULL DEFAULT 0,
          dating_suspended INTEGER NOT NULL DEFAULT 0,
@@ -1930,32 +2010,30 @@ async function ensureProfileReadTables(env) {
          coarse_lat REAL, coarse_lon REAL, last_active_at TEXT,
          location_updated_at TEXT, dating_profile_created_at TEXT,
          dating_bio TEXT, dating_photos TEXT)`,
-      `CREATE TABLE IF NOT EXISTS follows(follower_id INTEGER NOT NULL,
+      follows: `CREATE TABLE IF NOT EXISTS follows(follower_id INTEGER NOT NULL,
          following_id INTEGER NOT NULL,
          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
          PRIMARY KEY(follower_id,following_id))`,
-      `CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL,
+      blocks: `CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL,
          blocked_id INTEGER NOT NULL,
          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
          PRIMARY KEY(blocker_id,blocked_id))`,
-      `CREATE TABLE IF NOT EXISTS videos(id INTEGER PRIMARY KEY AUTOINCREMENT,
+      videos: `CREATE TABLE IF NOT EXISTS videos(id INTEGER PRIMARY KEY AUTOINCREMENT,
          user_id INTEGER NOT NULL, title TEXT, description TEXT,
          video_url TEXT, thumbnail_url TEXT,
          views INTEGER NOT NULL DEFAULT 0,
          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
          visibility TEXT NOT NULL DEFAULT 'public',
          moderation_status TEXT NOT NULL DEFAULT 'visible')`,
-      `CREATE TABLE IF NOT EXISTS video_likes(user_id INTEGER NOT NULL,
+      video_likes: `CREATE TABLE IF NOT EXISTS video_likes(user_id INTEGER NOT NULL,
          video_id INTEGER NOT NULL,
          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
          PRIMARY KEY(user_id,video_id))`,
-      `CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY AUTOINCREMENT,
+      comments: `CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY AUTOINCREMENT,
          video_id INTEGER, live_session_id INTEGER, user_id INTEGER NOT NULL,
          body TEXT, moderation_status TEXT NOT NULL DEFAULT 'visible',
          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    ];
-    for (const sql of creates) await run(env, sql);
-    // Fehlende Spalten an Alt-Tabellen heilen (nur ADD, nie Daten weg).
+    };
     const wanted = {
       profiles: [['looking_for', 'TEXT'], ['interests', 'TEXT'],
         ['is_visible', 'INTEGER NOT NULL DEFAULT 0'], ['gender', 'TEXT'],
@@ -1980,12 +2058,13 @@ async function ensureProfileReadTables(env) {
         ['body', 'TEXT'],
         ['moderation_status', "TEXT NOT NULL DEFAULT 'visible'"]],
     };
-    for (const [table, cols] of Object.entries(wanted)) {
-      const have = await tableInfo104(env, table);
-      const names = new Set((have.results || []).map((c) => c.name));
-      for (const [n, d] of cols)
-        if (!names.has(n)) await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
-    }
+    const probe = await schemaProbe105(env, Object.keys(creates));
+    const ddl = [];
+    for (const [t, sql] of Object.entries(creates))
+      if (!probe.tables.has(t)) ddl.push({ sql });
+    for (const [table, cols] of Object.entries(wanted))
+      ddl.push(...alterMissing105(probe, table, cols));
+    await runDdl105(env, ddl);
   })().then(() => profileReadByDb.set(env.DB, { ready: true }))
     .catch((e) => { profileReadByDb.delete(env.DB); throw e; });
   profileReadByDb.set(env.DB, { promise });
@@ -2101,7 +2180,10 @@ async function ensureProfileTables(env) {
   return promise;
 }
 async function ensureProfileTablesOnce(env) {
-  const stmts = [
+  // 105: 1 Probe statt 2 CREATE + tableInfo je kaltem Request.
+  const probe = await schemaProbe105(env, ['profile_media', 'profile_links', 'users']);
+  const ddl = [];
+  if (!probe.tables.has('profile_media')) ddl.push({ sql:
     `CREATE TABLE IF NOT EXISTS profile_media (
        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        kind TEXT NOT NULL CHECK(kind IN ('avatar','banner')),
@@ -2112,18 +2194,14 @@ async function ensureProfileTablesOnce(env) {
        height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 4096),
        etag TEXT NOT NULL,
        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-       PRIMARY KEY(user_id, kind))`,
+       PRIMARY KEY(user_id, kind))` });
+  if (!probe.tables.has('profile_links')) ddl.push({ sql:
     `CREATE TABLE IF NOT EXISTS profile_links (
        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
        links_json TEXT NOT NULL DEFAULT '[]' CHECK(length(links_json) <= 4096),
-       updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-  ];
-  for (const sql of stmts) await run(env, sql);
-  // users.avatar_url existiert im Schema; Alt-DBs ohne Spalte nur
-  // ergaenzen, wenn sie fehlt (SQLite: kein ADD COLUMN IF NOT EXISTS).
-  const cols = await tableInfo104(env, 'users');
-  if (!(cols.results || []).some((c) => c.name === 'avatar_url'))
-    await run(env, 'ALTER TABLE users ADD COLUMN avatar_url TEXT');
+       updated_at TEXT NOT NULL DEFAULT (datetime('now')))` });
+  ddl.push(...alterMissing105(probe, 'users', [['avatar_url', 'TEXT']]));
+  await runDdl105(env, ddl);
 }
 async function attachProfileMedia(env, u) {
   // Eine Query, keine Bilddaten: nur Versionen (ETag) + Links-JSON.
@@ -2666,32 +2744,43 @@ async function ensureWalletTables(env) {
   if (st?.ready) return;
   if (st?.promise) return st.promise;
   const promise = (async () => {
-    await run(env, "CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0,diamonds REAL NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
-    await run(env, "CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))");
-    // 96/5066: Alt-Tabellen ohne Spalten heilen statt Wallet-500.
-    for (const [table, cols] of [['wallets', [['user_id', 'INTEGER'], ['coins', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds', 'REAL NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']]],
-      ['wallet_transactions', [['user_id', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT 'other'"], ['coins_delta', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds_delta', 'INTEGER NOT NULL DEFAULT 0'], ['coins_after', 'INTEGER'], ['diamonds_after', 'INTEGER'], ['idempotency_key', 'TEXT'], ['meta', 'TEXT'], ['created_at', 'TEXT']]]]) {
-      const have = await tableInfo104(env, table);
-      for (const [n, d] of cols)
-        if (!(have.results || []).some((c) => c.name === n))
-          await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
-    }
-    // Duplikat-Wallets nie senken: Max je Waehrung uebernehmen.
-    await healUniqueIndex(env, 'idx_wallets_user_unique', 'wallets', 'user_id', [
-      `UPDATE wallets SET
+    // 105: 1 Probe statt CREATE+tableInfo+Dedupe-Writes je
+    // kaltem Request; Wallet-Stand wird nie angefasst/geheilt.
+    const probe = await schemaProbe105(env, ['wallets', 'wallet_transactions',
+      'idx_wallets_user_unique', 'idx_wallet_tx_user_key_unique']);
+    const ddl = [];
+    if (!probe.tables.has('wallets')) ddl.push({ sql:
+      'CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0,diamonds REAL NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)' });
+    if (!probe.tables.has('wallet_transactions')) ddl.push({ sql:
+      'CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))' });
+    ddl.push(...alterMissing105(probe, 'wallets',
+      [['user_id', 'INTEGER'], ['coins', 'INTEGER NOT NULL DEFAULT 0'],
+       ['diamonds', 'REAL NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']]));
+    ddl.push(...alterMissing105(probe, 'wallet_transactions',
+      [['user_id', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT 'other'"],
+       ['coins_delta', 'INTEGER NOT NULL DEFAULT 0'],
+       ['diamonds_delta', 'INTEGER NOT NULL DEFAULT 0'],
+       ['coins_after', 'INTEGER'], ['diamonds_after', 'INTEGER'],
+       ['idempotency_key', 'TEXT'], ['meta', 'TEXT'], ['created_at', 'TEXT']]));
+    // Duplikat-Wallets nie senken: Max je Waehrung - aber nur
+    // noch, wenn der Unique-Index echt fehlt (Alt-Tabelle).
+    if (probe.tables.has('wallets') && !probe.indexes.has('idx_wallets_user_unique'))
+      ddl.push({ optional: true, sql: `UPDATE wallets SET
          coins=(SELECT MAX(coins) FROM wallets o WHERE o.user_id=wallets.user_id),
          diamonds=(SELECT MAX(diamonds) FROM wallets o WHERE o.user_id=wallets.user_id)
-       WHERE user_id IS NOT NULL`,
-      `DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
+       WHERE user_id IS NOT NULL` },
+        { optional: true, sql: `DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
          SELECT 1 FROM wallets o WHERE o.user_id=wallets.user_id
-           AND o.rowid<wallets.rowid)`]);
-    await healUniqueIndex(env, 'idx_wallet_tx_user_key_unique',
-      'wallet_transactions', 'user_id,idempotency_key', [
-        `DELETE FROM wallet_transactions WHERE idempotency_key IS NOT NULL
+           AND o.rowid<wallets.rowid)` },
+        { optional: true, sql: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_wallets_user_unique ON wallets(user_id)' });
+    if (probe.tables.has('wallet_transactions') && !probe.indexes.has('idx_wallet_tx_user_key_unique'))
+      ddl.push({ optional: true, sql: `DELETE FROM wallet_transactions WHERE idempotency_key IS NOT NULL
            AND EXISTS(SELECT 1 FROM wallet_transactions o
              WHERE o.user_id=wallet_transactions.user_id
                AND o.idempotency_key=wallet_transactions.idempotency_key
-               AND o.rowid<wallet_transactions.rowid)`]);
+               AND o.rowid<wallet_transactions.rowid)` },
+        { optional: true, sql: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_user_key_unique ON wallet_transactions(user_id,idempotency_key)' });
+    await runDdl105(env, ddl);
   })().then(() => walletTablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { walletTablesByDb.delete(env.DB); throw e; });
   walletTablesByDb.set(env.DB, { promise });
@@ -3207,10 +3296,22 @@ function ensureGameTables(env) {
   let gameTablesReady = gameTablesByDb.get(env.DB);
   if (!gameTablesReady) {
     gameTablesReady = (async () => {
-      for (const sql of GAME_ROOM_DDL) await run(env, sql);
+      // 105: 1 Probe; GAME_ROOM_DDL nur fuer echt Fehlendes,
+      // gesund 0 Writes statt ~10 DDL je kaltem Request.
+      const probe = await schemaProbe105(env, ['game_rooms', 'game_room_members',
+        'game_room_messages', 'game_room_state', 'idx_game_room_messages_room',
+        'idx_game_rooms_status', 'idx_game_rooms_client', 'idx_game_room_msg_client']);
+      const ddl = [];
+      for (const sql of GAME_ROOM_DDL) {
+        const m = /CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)|CREATE TABLE IF NOT EXISTS (\w+)/.exec(sql);
+        const name = (m && (m[1] || m[2]) || '').toLowerCase();
+        const exists = m && m[1] ? probe.indexes.has(name) : probe.tables.has(name);
+        if (!exists) ddl.push({ sql, optional: !!(m && m[1]) });
+      }
+      await runDdl105(env, ddl);
       // Altbestand: game_room_messages.user_id war NOT NULL und ohne
       // kind - fuer System-Nachrichten (user_id NULL) einmal umbauen.
-      const cols = (await tableInfo104(env, 'game_room_messages')).results;
+      const cols = probe.tables.get('game_room_messages') || [];
       const uid = cols.find((c) => c.name === 'user_id');
       if (uid && uid.notnull) {
         await run(env, 'ALTER TABLE game_room_messages RENAME TO game_room_messages_old51');
@@ -3219,22 +3320,23 @@ function ensureGameTables(env) {
           SELECT id,room_id,user_id,'chat',body,created_at FROM game_room_messages_old51`);
         await run(env, 'DROP TABLE game_room_messages_old51');
         await run(env, 'CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)');
-      } else if (!cols.some((c) => c.name === 'kind')) {
-        await run(env, `ALTER TABLE game_room_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'`);
       }
-      // Snapshot 71 (KI8, 2573/2575): Idempotenz-Schluessel wie in
-      // Chatraeumen - Retry nach Timeout/Zurueck/Reload erstellt
-      // keinen zweiten Spielraum und keine zweite Chat-Nachricht.
-      const roomCols = (await tableInfo104(env, 'game_rooms')).results;
-      if (!roomCols.some((c) => c.name === 'client_room_id'))
-        await run(env, 'ALTER TABLE game_rooms ADD COLUMN client_room_id TEXT');
-      await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_rooms_client
-        ON game_rooms(host_id, client_room_id) WHERE client_room_id IS NOT NULL`);
-      const msgCols = (await tableInfo104(env, 'game_room_messages')).results;
-      if (!msgCols.some((c) => c.name === 'client_msg_id'))
-        await run(env, 'ALTER TABLE game_room_messages ADD COLUMN client_msg_id TEXT');
-      await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_room_msg_client
-        ON game_room_messages(room_id, user_id, client_msg_id) WHERE client_msg_id IS NOT NULL`);
+      const heal = [];
+      if (probe.tables.has('game_room_messages') && !(uid && uid.notnull)
+          && !cols.some((c) => c.name === 'kind'))
+        heal.push({ sql: "ALTER TABLE game_room_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'" });
+      const roomCols = probe.tables.get('game_rooms') || [];
+      if (probe.tables.has('game_rooms') && !roomCols.some((c) => c.name === 'client_room_id'))
+        heal.push({ sql: 'ALTER TABLE game_rooms ADD COLUMN client_room_id TEXT' });
+      if (!probe.indexes.has('idx_game_rooms_client'))
+        heal.push({ optional: true, sql: `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_rooms_client
+        ON game_rooms(host_id, client_room_id) WHERE client_room_id IS NOT NULL` });
+      if (probe.tables.has('game_room_messages') && !cols.some((c) => c.name === 'client_msg_id'))
+        heal.push({ sql: 'ALTER TABLE game_room_messages ADD COLUMN client_msg_id TEXT' });
+      if (!probe.indexes.has('idx_game_room_msg_client'))
+        heal.push({ optional: true, sql: `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_room_msg_client
+        ON game_room_messages(room_id, user_id, client_msg_id) WHERE client_msg_id IS NOT NULL` });
+      await runDdl105(env, heal);
     })()
       .catch((e) => { gameTablesByDb.delete(env.DB); throw e; });
     gameTablesByDb.set(env.DB, gameTablesReady);
@@ -4039,22 +4141,25 @@ async function ensureSupportTables(env) {
   if (st?.ready) return;
   if (st?.promise) return st.promise;
   const promise = (async () => {
-    await run(env, `CREATE TABLE IF NOT EXISTS support_bug_reports(
+    // 105: 1 Probe, gesund 0 Writes (s. schemaProbe105).
+    const probe = await schemaProbe105(env, ['support_bug_reports', 'users',
+      'idx_support_bug_user', 'idx_support_bug_status']);
+    const ddl = [];
+    if (!probe.tables.has('support_bug_reports')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS support_bug_reports(
       id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
       category TEXT NOT NULL DEFAULT 'bug',title TEXT NOT NULL,
       description TEXT NOT NULL,app_version TEXT,platform TEXT,
       status TEXT NOT NULL DEFAULT 'open',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT)`);
-    await run(env, 'CREATE INDEX IF NOT EXISTS idx_support_bug_user ON support_bug_reports(user_id,id DESC)');
-    await run(env, 'CREATE INDEX IF NOT EXISTS idx_support_bug_status ON support_bug_reports(status,id DESC)');
-    // Test-Bot-Markierung an Alt-users heilen.
-    try {
-      const cols = await tableInfo104(env, 'users');
-      if ((cols.results || []).length
-          && !(cols.results || []).some((c) => c.name === 'is_test_bot'))
-        await run(env, 'ALTER TABLE users ADD COLUMN is_test_bot INTEGER NOT NULL DEFAULT 0');
-    } catch { /* Insert/Select unten meldet ehrlich */ }
+      updated_at TEXT)` });
+    if (!probe.indexes.has('idx_support_bug_user')) ddl.push({ optional: true, sql:
+      'CREATE INDEX IF NOT EXISTS idx_support_bug_user ON support_bug_reports(user_id,id DESC)' });
+    if (!probe.indexes.has('idx_support_bug_status')) ddl.push({ optional: true, sql:
+      'CREATE INDEX IF NOT EXISTS idx_support_bug_status ON support_bug_reports(status,id DESC)' });
+    ddl.push(...alterMissing105(probe, 'users',
+      [['is_test_bot', 'INTEGER NOT NULL DEFAULT 0']]));
+    await runDdl105(env, ddl);
   })().then(() => supportByDb.set(env.DB, { ready: true }))
     .catch((e) => { supportByDb.delete(env.DB); throw e; });
   supportByDb.set(env.DB, { promise });
@@ -4154,6 +4259,7 @@ async function seedTestBots(env, actor, body) {
     .filter((r) => specs.some((b) => b.username.toLowerCase() === String(r.username).toLowerCase()))
     .map((r) => [String(r.username).toLowerCase(), r.id]));
   const hashes = await Promise.all(specs.map((b) => hashPassword(b.password)));
+  const uExtra = await extraNotNullCols(env, 'users', USER_KNOWN_COLS105); // 105 Alt-NOT-NULL
   const runBatch = async (stmts) => {
     if (!stmts.length) return [];
     if (typeof env.DB.batch === 'function') return env.DB.batch(stmts);
@@ -4171,9 +4277,10 @@ async function seedTestBots(env, actor, body) {
         .bind(`🤖 Test-Bot ${b.n}`, b.email, hashes[i], now, id)
       : env.DB.prepare(
         `INSERT INTO users(username,display_name,email,password_hash,birthdate,city,
-         email_verified_at,role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,created_at)
-         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,'user',0,0,0,0,1,?5)`)
-        .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now);
+         email_verified_at,role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,created_at${uExtra.map((c) => ',' + c.name).join('')})
+         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,'user',0,0,0,0,1,?5${uExtra.map((_, k) => ',?' + (k + 6)).join('')})`)
+        .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now,
+          ...uExtra.map((c) => c.value));
   });
   const userResults = await runBatch(userStmts);
   specs.forEach((b, i) => {
@@ -4221,6 +4328,83 @@ async function seedTestBots(env, actor, body) {
   try { await audit(env, actor, 'test_bots_seed', null, { count }); } catch { /* egal */ }
   return json(200, { ok: true, test_bots: bots,
     message: `${count} Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt, Passwort als Bot erkennbar, Meldung steht im Support.` });
+}
+
+// 105: Test-Bots auflisten + loeschen (nur Haupt-Admin mit
+// Modus, Admin-Bereich versteckt sonst). Geloescht wird NUR,
+// was echt Bot ist: is_test_bot=1 UND TestBot1..50-Name UND
+// ausgedachte .invalid-E-Mail - ein echtes Konto (auch mit
+// versehentlich gesetztem Flag) wird nie angefasst, der
+// Haupt-Admin schon gar nicht. Support-Meldungen der Bots
+// werden mitgeloescht, ausser keep_reports=true.
+async function listTestBots(env) {
+  await ensureSupportTables(env);
+  const rows = await all(env,
+    `SELECT u.id,u.username,u.display_name,u.email,u.email_verified_at,
+            (SELECT COUNT(*) FROM support_bug_reports b WHERE b.user_id=u.id) AS reports
+     FROM users u WHERE ${FLAG_SQL('u.is_test_bot')}
+     ORDER BY u.id ASC LIMIT 201`);
+  const bots = rows.filter((r) => /^testbot([1-9]|[1-4]\d|50)$/.test(String(r.username || '').toLowerCase())
+    && String(r.email || '').trim().toLowerCase().endsWith('@' + TEST_BOT_DOMAIN))
+    .map((r) => ({ id: r.id, username: r.username,
+      display_name: r.display_name, email: r.email,
+      email_verified: presentTs(r.email_verified_at),
+      is_test_bot: true, bug_reports: Number(r.reports) || 0 }));
+  return json(200, { ok: true, test_bots: bots, count: bots.length });
+}
+async function deleteTestBots(env, actor, body) {
+  if (hasForeignField(body, ['count', 'keep_reports']))
+    return fail(400, 'field_unsupported', 'Nur count (1-50) und keep_reports gehen hier. Es wurde nichts gelöscht.');
+  const count = body.count === undefined ? TEST_BOT_MAX : body.count;
+  if (!Number.isSafeInteger(count) || count < 1 || count > TEST_BOT_MAX)
+    return fail(400, 'invalid_count', `Bitte 1 bis ${TEST_BOT_MAX} Test-Bots wählen. Es wurde nichts gelöscht.`);
+  if (body.keep_reports !== undefined && typeof body.keep_reports !== 'boolean')
+    return fail(400, 'invalid_keep_reports', 'keep_reports bitte true oder false. Es wurde nichts gelöscht.');
+  await ensureAuthTables(env);
+  await ensureSupportTables(env);
+  const specs = Array.from({ length: count }, (_, i) => i + 1);
+  const rows = await all(env,
+    `SELECT id,username,email,is_test_bot FROM users
+     WHERE lower(username) IN (${specs.map((n, i) => '?' + (i + 1)).join(',')})`,
+    ...specs.map((n) => `testbot${n}`));
+  // Nur echte Bots: Flag + Name + .invalid-Mail muessen stimmen.
+  const bots = rows.filter((r) => strictFlag(r.is_test_bot)
+    && String(r.email || '').trim().toLowerCase()
+      === `testbot${String(r.username).toLowerCase().replace('testbot', '')}@${TEST_BOT_DOMAIN}`);
+  if (!bots.length)
+    return json(200, { ok: true, deleted: 0, test_bots: [],
+      message: 'Keine Test-Bots gefunden. Es wurde nichts gelöscht.' });
+  const ids = bots.map((b) => b.id);
+  const inList = ids.map((_, i) => '?' + (i + 1)).join(',');
+  // Kind-Tabellen best-effort (Alt-DB ohne Tabelle darf das
+  // Loeschen nicht kippen), users-Zeile zuletzt und geprueft.
+  const childTables = ['sessions', 'profiles', 'wallets', 'profile_media',
+    'profile_links', 'email_tokens'];
+  const stmts = [];
+  for (const t of childTables) {
+    const probe = await schemaProbe105(env, [t]);
+    if (probe.tables.has(t))
+      stmts.push(env.DB.prepare(`DELETE FROM ${t} WHERE user_id IN (${inList})`).bind(...ids));
+  }
+  let reportsDeleted = 0;
+  if (body.keep_reports !== true) {
+    const before = await first(env,
+      `SELECT COUNT(*) AS n FROM support_bug_reports WHERE user_id IN (${inList})`, ...ids);
+    reportsDeleted = Number(before?.n) || 0;
+    stmts.push(env.DB.prepare(
+      `DELETE FROM support_bug_reports WHERE user_id IN (${inList})`).bind(...ids));
+  }
+  stmts.push(env.DB.prepare(
+    `DELETE FROM users WHERE id IN (${inList}) AND ${FLAG_SQL('is_test_bot')}`).bind(...ids));
+  let results;
+  if (typeof env.DB.batch === 'function') results = await env.DB.batch(stmts);
+  else { results = []; for (const st of stmts) results.push(await st.run()); }
+  const deleted = Number(results[results.length - 1]?.meta?.changes) || 0;
+  try { await audit(env, actor, 'test_bots_delete', null, { count: deleted }); } catch { /* egal */ }
+  return json(200, { ok: true, deleted,
+    bug_reports_deleted: body.keep_reports === true ? 0 : reportsDeleted,
+    test_bots: bots.map((b) => ({ id: b.id, username: b.username, email: b.email, is_test_bot: true })),
+    message: `${deleted} Test-Bots gelöscht. Echte Konten wurden nicht angefasst.` });
 }
 
 export async function handleRequest(req, env) {
@@ -4758,6 +4942,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // 103 Support im Admin-Bereich + Test-Bots anlegen.
       if (path === '/api/admin/test-bots/seed' && method === 'POST')
         return await seedTestBots(env, user, body);
+      // 105: Bots sehen + loeschen, nur Haupt-Admin/Modus (Gate oben).
+      if (path === '/api/admin/test-bots' && method === 'GET')
+        return await listTestBots(env);
+      if (path === '/api/admin/test-bots/delete' && method === 'POST')
+        return await deleteTestBots(env, user, body);
       if (path === '/api/admin/support/bug-reports' && method === 'GET') {
         await ensureSupportTables(env);
         const status = (url.searchParams.get('status') || '').trim().toLowerCase();
@@ -5013,7 +5202,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // 97/5167: echter DB-Fehler (Lock/fehlende Tabelle) ehrlich
     // 503 statt 500 - Login meldet dann nie faelschlich "falsches
     // Passwort"/Interner Fehler bei gesunder Health.
-    if (/D1_ERROR|database is locked|no such table|no such column|has no column|constraint|no such function|datatype mismatch|foreign key|already exists|ambiguous|readonly|database disk image|unable to open|not a table/i.test(String(e && e.message || ''))) {
+    // 105: auch SQLITE_AUTH/'not authorized' (D1 lehnt PRAGMA &
+    // Co. so ab), Subrequest-/Variablen-Limits und D1-Timeouts
+    // ehrlich 503 statt 'Interner Fehler' - Ursache bleibt die
+    // 1-Probe-Heilung oben, das hier ist nur ehrliche Meldung.
+    if (/D1_ERROR|database is locked|no such table|no such column|has no column|constraint|no such function|datatype mismatch|foreign key|already exists|ambiguous|readonly|database disk image|unable to open|not a table|sqlite_auth|not authorized|too many (subrequests|sql variables|terms)|statement too long|subrequest|d1.*(timeout|timed out)|network connection lost|internal error.*d1/i.test(String(e && e.message || ''))) {
       console.error('app db', e && e.message);
       return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
     }

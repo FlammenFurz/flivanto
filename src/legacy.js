@@ -1,3 +1,11 @@
+// Snapshot 105 / KI9 (5981-5990): Test-Bots werden auch fuer
+// Testmeldungen nicht bestraft - Admin-Bann (update-user),
+// Meldungs-Bann/Dating-Pause (reports/action), Auto-Dating-Pause
+// nach 3 Minderjaehrig-Meldungen und Loeschen treffen Bots nicht
+// mehr (403 test_bot_protected, Entbannung/Dismiss bleibt).
+// Bot-Flag Alt-Text '1'/'true' in DB = erkennbar als Bot
+// (Badge/Admin-Liste/Meldungsliste), wie notBotSql/Moderation.
+// Haupt-Admin nie gesperrt, Wallet ohne Floor, kein Suchtext.
 // Snapshot 104 / KI9 (5881-5890): Test-Bot-Namen reserviert
 // (testbot/testbotN/flivantotestbotN, auch t.e.s.t.b.o.t.1) -
 // echter Nutzer konnte TestBot1 registrieren (Seed haette das
@@ -197,7 +205,7 @@ async function tableInfo104(env, table) {
   return { results: row ? tableInfo104FromSql(row.sql) : [] };
 }
 
-const strictBot104=v=>v===1||v===true; // 104: nur echtes Flag, 'false'/2 nie Bot
+const strictBot104=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // 105: DB-Alt-Text '1'/'true' ist echter Bot (erkennbar+geschuetzt wie notBotSql), 'false'/2 nie Bot
 const notBotSql104=a=>`NOT (COALESCE(${a}.is_test_bot,0)=1 OR lower(trim(CAST(COALESCE(${a}.is_test_bot,'') AS TEXT))) IN ('1','true'))`;
 const legacyEnsureByDb=new WeakMap();
 function legacyEnsureState(env,key){
@@ -1434,9 +1442,9 @@ function isReportProtectedAdmin(user){
 }
 async function maybeAutoSuspendDatingForUnderageReports(env,targetId){
   let target=null;
-  try{target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first()}
-  catch(e){target=await env.DB.prepare('SELECT id,username,NULL AS role,is_admin FROM users WHERE id=?').bind(targetId).first()}
-  if(!target||isReportProtectedAdmin(target))return false;
+  try{target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin,is_test_bot FROM users WHERE id=?').bind(targetId).first()}
+  catch(e){target=await env.DB.prepare('SELECT id,username,NULL AS role,is_admin,NULL AS is_test_bot FROM users WHERE id=?').bind(targetId).first()}
+  if(!target||isReportProtectedAdmin(target)||strictBot104(target.is_test_bot))return false; // 105: Test-Bot nie per Testmeldungen pausieren
   const dismissed=await env.DB.prepare(`SELECT 1 AS x FROM reports
     WHERE reported_id=? AND reason='underage_suspected' AND status='dismissed'
       AND COALESCE(resolved_at,created_at)>datetime('now','-30 days') LIMIT 1`).bind(targetId).first();
@@ -6891,7 +6899,7 @@ async function handleApiRequest(context){
       const limit=adminLimit(url,100),offset=adminOffset(url),like=adminSearch(url);
       const canSearchEmail=actorRole==='superadmin';
       const where=like?(canSearchEmail?"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\' OR lower(COALESCE(u.email,'')) LIKE ? ESCAPE '\\'":"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\'"):'';
-      const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,u.is_banned,u.suspended_until,u.suspension_kind,u.created_at,
+      const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,u.is_banned,u.suspended_until,u.suspension_kind,u.created_at,u.is_test_bot,
           CASE WHEN u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS email_verified,
           CASE WHEN p.dating_profile_created_at IS NOT NULL THEN COALESCE(p.dating_visible,0) ELSE 0 END AS dating_visible,COALESCE(p.dating_suspended,0) AS dating_suspended,
           COALESCE(w.coins,0) AS coins,COALESCE(w.diamonds,0) AS diamonds
@@ -6906,7 +6914,7 @@ async function handleApiRequest(context){
           is_moderator:roleRank(role)>=1,is_admin:roleRank(role)>=2,is_superadmin:role==='superadmin',
           ...(actorRole==='superadmin'?{is_main_admin:isMainAdmin(u)}:{}),
           is_banned:bannedFlag(u.is_banned),is_suspended:!!suspensionInfo96(u),suspension:suspensionInfo96(u),email_verified:!!u.email_verified, // Snapshot 96: Strike-Sperre war in der Liste unsichtbar
-          dating_visible:!!u.dating_visible,dating_suspended:!!u.dating_suspended,
+          dating_visible:!!u.dating_visible,dating_suspended:!!u.dating_suspended,is_test_bot:strictBot104(u.is_test_bot), // 105: Bot in Admin-Liste erkennbar
           ...(maySeeWallet?{coins:wallet.coins,diamonds:wallet.diamonds,coins_eur:wallet.coins_eur,
             diamonds_eur:wallet.diamonds_eur,total_eur:wallet.total_eur}:{wallet_hidden:true}),
           created_at:u.created_at};
@@ -6923,7 +6931,7 @@ async function handleApiRequest(context){
         return json({ok:false,code:'admin_field_not_allowed',error:'Dieses Feld kann ein Admin nicht ändern. Die E-Mail-Bestätigung geht nur über den Bestätigungslink.'},400);
       const targetId=body.target_user_id??body.user_id; // Snapshot 73 (KI8): strikt, true ist nicht Nutzer 1
       const target=Number.isSafeInteger(targetId)&&targetId>0
-        ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_main_admin,is_banned,suspended_until,suspension_kind FROM users WHERE id=?').bind(targetId).first():null; // Snapshot 95: Sperr-Art fuer echte Entbannung
+        ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_main_admin,is_banned,suspended_until,suspension_kind,is_test_bot FROM users WHERE id=?').bind(targetId).first():null; // Snapshot 95: Sperr-Art fuer echte Entbannung
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
       let nextRole=targetRole;
@@ -6964,6 +6972,7 @@ async function handleApiRequest(context){
         if(targetId!==admin.id)
           return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann von anderen Admins nicht geändert werden'},403);
       }
+      if(isBanned===1&&strictBot104(target.is_test_bot))return json({ok:false,code:'test_bot_protected',error:'Test-Bots werden nicht gesperrt (Testmeldungen). Entbannung bleibt möglich.'},403); // 105
       if(targetId===admin.id&&(nextRank<actorRank||isBanned===1))
         return json({ok:false,error:'Du kannst dich nicht selbst sperren oder degradieren'},400);
       if(targetId!==admin.id&&targetRank>=actorRank)
@@ -7085,9 +7094,10 @@ async function handleApiRequest(context){
     if(request.method==='POST'&&path==='admin/delete-user'){
       const body=await safeBody(request);const targetId=body.target_user_id??body.user_id; // Snapshot 73 (KI8): strikt
       if(!Number.isSafeInteger(targetId)||targetId<1||targetId===admin.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
-      const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin,is_test_bot FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       if(isMainAdminName(target))return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gelöscht werden'},403); // Snapshot 97
+      if(strictBot104(target.is_test_bot))return json({ok:false,code:'test_bot_protected',error:'Test-Bots werden nicht gelöscht (Seed verwaltet sie).'},403); // 105
       if(roleRank(effectiveRole(target))>=actorRank)return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang löschen'},403);
       if(effectiveRole(target)==='superadmin'){
         const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('','0','false','null')").first();
@@ -7106,7 +7116,7 @@ async function handleApiRequest(context){
       const stmt=env.DB.prepare(`SELECT r.id,r.context,r.reason,r.details,r.status,r.created_at,
           r.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,
           r.reported_id,tu.username AS reported_username,tu.display_name AS reported_name,
-          tu.role AS reported_role,tu.is_admin AS reported_is_admin,tu.is_main_admin AS reported_is_main_admin_flag,
+          tu.role AS reported_role,tu.is_admin AS reported_is_admin,tu.is_main_admin AS reported_is_main_admin_flag,tu.is_test_bot AS reported_is_test_bot,ru.is_test_bot AS reporter_is_test_bot,
           msg.body AS reported_message, r.target_type, r.target_id,
           cv.duration_ms AS comment_voice_duration, cv.mime AS comment_voice_mime, cv.deleted_at AS comment_voice_deleted,
           dv.duration_ms AS dating_voice_duration, dv.mime AS dating_voice_mime, dv.deleted_at AS dating_voice_deleted,
@@ -7134,7 +7144,7 @@ async function handleApiRequest(context){
         reason:['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(r.reason)?r.reason:'other',
         details:r.details?safePublicText(r.details,500,'','chat').replace(/[<>]/g,''):r.details,
         status:['open','reviewing','actioned','dismissed'].includes(r.status)?r.status:'open',created_at:r.created_at,
-        reporter_id:r.reporter_id,reporter_username:safeUsername(r.reporter_username),reporter_name:safeProfileName(r.reporter_name,r.reporter_username),
+        reporter_id:r.reporter_id,reporter_username:safeUsername(r.reporter_username),reporter_name:safeProfileName(r.reporter_name,r.reporter_username),reporter_is_test_bot:strictBot104(r.reporter_is_test_bot),reported_is_test_bot:strictBot104(r.reported_is_test_bot), // 105: Bot in Meldungsliste erkennbar
         reported_id:r.reported_id,reported_username:safeUsername(r.reported_username),reported_name:safeProfileName(r.reported_name,r.reported_username),
         reported_message:r.reported_message?safePublicText(r.reported_message,1000,'🚫 Entfernte Nachricht','chat').replace(/[<>]/g,''):r.reported_message,
         ...(canSeeRoles?{reported_role:effectiveRole({username:r.reported_username,role:r.reported_role,is_admin:r.reported_is_admin})}:{}),
@@ -7150,8 +7160,9 @@ async function handleApiRequest(context){
       const report=await env.DB.prepare('SELECT id,reported_id,context,reason FROM reports WHERE id=?').bind(reportId).first();
       if(!report)return json({ok:false,error:'Meldung nicht gefunden'},404);
       const targetId=report.reported_id;
-      const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin,is_test_bot FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404); // Snapshot 95: geloeschtes Ziel war Fake-Erfolg (Meldung actioned, nichts gesperrt)
+      if((action==='ban'||action==='dating_suspend')&&strictBot104(target.is_test_bot))return json({ok:false,code:'test_bot_protected',error:'Test-Bots werden für Testmeldungen nicht gesperrt oder pausiert. Verwerfen bleibt möglich.'},403); // 105
       if((action==='ban'||action==='dating_suspend')&&isMainAdminName(target)) // Snapshot 97
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
