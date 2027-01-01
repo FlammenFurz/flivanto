@@ -289,10 +289,10 @@ function openEdit(){stopTracks();const cv=$('#camVideo');if(cv)cv.srcObject=null
  if(state.kind==='video'&&state.blobUrl){v.src=state.blobUrl;v.playbackRate=state.speed;
   v.onloadedmetadata=()=>fitStage(v,'62dvh');fitStage(v,'62dvh')}
  if(state.kind==='image'&&state.blobUrl)img.src=state.blobUrl;
- $('#editOverlay').textContent=$('#textInput').value||$('#overlayText').textContent||'';adjust()}
-function adjust(){const b=$('#brightRange').value,c=$('#contrastRange').value,s=$('#satRange').value;
- ['#editVideo','#editImg'].forEach(sel=>{const e=$(sel);if(e)e.style.filter=`brightness(${b}%) contrast(${c}%) saturate(${s}%)`})}
-['brightRange','contrastRange','satRange'].forEach(id=>$('#'+id).addEventListener('input',adjust));
+ $('#editOverlay').textContent=$('#textInput').value||$('#overlayText').textContent||'';
+ /* 100 (5491): keine Filter im Create - Vorschau immer ungefiltert,
+    auch wenn ein alter Entwurf noch Filterwerte enthaelt. */
+ v.style.filter='';img.style.filter=''}
 $('#textInput').addEventListener('input',e=>{$('#editOverlay').textContent=e.target.value;$('#overlayText').textContent=e.target.value});
 
 /* ---------- Entwürfe: IndexedDB, nur dieses Gerät ---------- */
@@ -316,7 +316,6 @@ async function saveDraft(){if(!state.blob&&state.kind!=='text')return toast('Noc
   trimStart:$('#trimStart').value,trimEnd:$('#trimEnd').value,
   soundName:state.soundFile?state.soundFile.name:'',sound:state.soundFile||null,
   speed:state.speed,
-  bright:$('#brightRange').value,contrast:$('#contrastRange').value,sat:$('#satRange').value,
   at:new Date().toISOString()};
  await new Promise((res,rej)=>{const tx=d.transaction('drafts','readwrite');tx.objectStore('drafts').put(item);
   tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});toast('Entwurf auf diesem Gerät gespeichert.');return true;
@@ -341,7 +340,7 @@ async function listDrafts(){show('draftsView');
    $('#descInput').value=it.desc||'';$('#textInput').value=it.text||'';$('#subsInput').value=it.subs||'';
    $('#trimStart').value=it.trimStart||'0';$('#trimEnd').value=it.trimEnd||'';
    state.speed=it.speed||1;
-   $('#brightRange').value=it.bright||100;$('#contrastRange').value=it.contrast||100;$('#satRange').value=it.sat||100;
+   /* 100 (5491): alte Filterwerte im Entwurf werden ignoriert */
    openEdit()};
   const del=document.createElement('button');del.type='button';del.className='ghost';del.style.width='auto';del.textContent='Löschen';
   del.onclick=async()=>{if(!confirm('Entwurf wirklich löschen?'))return;const dd=await db();await new Promise(res=>{const tx=dd.transaction('drafts','readwrite');

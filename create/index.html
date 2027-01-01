@@ -1,5 +1,5 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070714"><meta name="color-scheme" content="dark">
-<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=95" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=95"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="create.css">
+<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=96" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=96"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="create.css">
 <style>
 /* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
    Hintergrund statisch/stabil (feste lvh-Hoehe, keine Animation).
@@ -96,9 +96,7 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
  <label for="subsInput">Untertitel</label><textarea id="subsInput" rows="2" placeholder="Untertitel hier eintragen …"></textarea>
  <div class="row"><div><label for="trimStart">Start (Sek.)</label><input type="text" inputmode="decimal" id="trimStart" value="0"></div>
  <div><label for="trimEnd">Ende (Sek., leer = Schluss)</label><input type="text" inputmode="decimal" id="trimEnd" placeholder="—"></div></div>
- <label for="brightRange">Helligkeit</label><input type="range" id="brightRange" min="50" max="150" value="100">
- <label for="contrastRange">Kontrast</label><input type="range" id="contrastRange" min="50" max="150" value="100">
- <label for="satRange">Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
+ <!-- 100 (5491): keine Filter im Create - Helligkeit/Kontrast/Saettigung-Regler entfernt -->
  <label for="descInput">Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
  <p class="hint">Schnitt, Untertitel und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist deine ungeschnittene Aufnahme.</p>
  <div class="notice">Deine Aufnahme bleibt auf diesem Gerät – als Entwurf oder Offline-Datei. Hier wird nichts gesendet und kein Kommentar geschrieben: Kommunikation außerhalb von Live und Spielen geht nur per Sprachnachricht. YouTube-Videos findest du im Erstellen-Bereich unter ▶ YouTube.</div>
