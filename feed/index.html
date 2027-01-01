@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=110" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=110"><link rel="manifest" href="/manifest.webmanifest?v=110">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=111" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=111"><link rel="manifest" href="/manifest.webmanifest?v=111">
 <meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, Chaträume, Freunde, Dating, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -144,7 +144,7 @@ button,.betaInfo a{min-width:48px}
 <p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 114? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 114):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 115? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 115):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -160,7 +160,7 @@ button,.betaInfo a{min-width:48px}
  <span class="btn">Freunde ansehen →</span></button>
 <button type="button" class="card dating" id="cDating" hidden aria-describedby="datingMeta" aria-label="Dating öffnen">
  <span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span>
- <span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Nach einem Match wie bei WhatsApp: Chat nur per Sprachnachricht, Anruf geht. Genaue Adresse oder Koordinaten sieht niemand, nur grobe Stadt/Entfernung beim Wischen.</span><span class="meta" id="datingMeta"></span>
+ <span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Nach einem Match wie bei WhatsApp: oben Bild und Name, Chat nur per Sprachnachricht, Anruf über 📞 im Match-Chat. Genaue Adresse oder Koordinaten sieht niemand, nur grobe Stadt/Entfernung beim Wischen.</span><span class="meta" id="datingMeta"></span>
  <span class="btn">Dating öffnen →</span></button>
 <button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
@@ -192,7 +192,7 @@ button,.betaInfo a{min-width:48px}
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  if(ios){const l=document.getElementById('apkLine');if(l)l.hidden=true}})();
 </script>
-<script src="../live/games.js?v=110"></script>
+<script src="../live/games.js?v=111"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -221,7 +221,7 @@ addEventListener('drop',e=>{
 addEventListener('paste',e=>{
  if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length)noUploadHome(e)});
 if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 114):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 115):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
