@@ -1,3 +1,33 @@
+// Snapshot 121 (KI4, Aufgaben 7531-7540), Ziel 2027.01.01-117:
+// Genau 8 Spiele, Server entscheidet, Mensch Safe/Pflichtwurf/
+// Blitz/10-s-Auto/Ziel-Tanz wie 120, keine versteckten Karten/
+// Antworten in Views, Bots erkennbar. Repariert: (1) Live-Leave
+// (legacy.js) loeschte per Hand-Reset auch bei Nicht-Zug-Leave
+// den offenen Mensch-Wuerfel/Pflichtwurf, Kniffel-Wurf und
+// Mau-Strafziehen des Spielers am Zug und setzte beendete
+// Spiele per Leave wieder auf active - jetzt nur left +
+// Engine-Normalize, Wiederbeitritt ehrlich 409 statt Fake-
+// already. (2) Normalize gab den Zug nach Zug-Leave korrekt
+// weiter, die Nachricht nannte aber weiter den Gegangenen als
+// Beginnenden (alle Spiele ausser Quiz, Domino-Eroeffner
+// inklusive) - unveraendert stale Nachricht wird jetzt auf den
+// echten Spieler am Zug gesetzt (idempotent).
+//
+// Snapshot 120 (KI4, Aufgaben 7431-7440), Version 2027.01.01-116:
+// Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
+// Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
+// werfbar, Werfen-Pflicht (wer kann und nicht wirft oder die
+// 10 s verstreichen laesst: Blitz, eigene Figur ins Haus),
+// 10-s-System-Auto per tick/runBots/verspaeteter Aktion,
+// anderer erst nach Zug-/Animationsende (nie zeitgleich),
+// Ziel-Tanz-Flag dauerhaft. 120: Engine in vielen
+// simulierten Partien/Fuzz erneut geprueft (Mensch inkl.
+// Sitz 0, Pflichtwurf/Blitz, Safe, Timeout, Ziel-Tanz,
+// Normalize-Idempotenz, alle 8 Spiele per Bots) - keine
+// Server-Aenderung noetig; Client-Fixes s. games/games.js
+// + games/mensch3d120.js (Sitz-0-Wuerfel, Geister-Ziel/
+// Blitz, Symbol-sicher). Regeln sonst wie Snapshot 119.
+//
 // Snapshot 119 (KI4, Aufgaben 7331-7340), Version 2027.01.01-115:
 // Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
 // Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
@@ -4366,6 +4396,20 @@ function normalizeStateInner(st) {
   const isLobby = isActive(st) && !st.game_over
     && (st.phase === 'waiting' || st.phase === 'lobby'
       || (st.phase == null && !startedMarker));
+  // Snapshot 121 (KI4): Zug-Spieler (oder Domino-Eroeffner vor
+  // dem ersten Stein) ist gegangen - die Bereinigung unten gibt
+  // den Zug korrekt weiter, liess aber die alte Nachricht stehen
+  // ("<Gegangener> beginnt", obwohl der Naechste am Zug ist).
+  // Nur merken; am Ende wird eine unveraendert stale Nachricht
+  // ersetzt, echte neue Nachrichten (Sieg/Fehlversuch/...) bleiben.
+  const leftTurnMessage = isActive(st) && !isLobby && !st.game_over
+    && !isQuiz(st) && st.players.length >= 2
+    && st.players.filter((p) => !p.left).length >= 2
+    && (st.players[st.turn]?.left
+      || (isDomino(st) && !(Array.isArray(st.chain) && st.chain.length)
+        && st.players.some((p) => p.left
+          && p.seat === String(st.opening_seat))))
+    ? st.message : null;
   if (isLudo(st)) {
     st.tokens = seatMap(st.tokens);
     for (const p of st.players) {
@@ -4983,6 +5027,18 @@ function normalizeStateInner(st) {
     }
   }
   clearEndedOpenMove(st); // Snapshot 84 (KI4): kein offener Zug/Geheimnis im Ende-Zustand
+  // Snapshot 121 (KI4): s. leftTurnMessage oben - stale Nachricht
+  // auf den echten Spieler am Zug setzen (zweites Normalize sieht
+  // keinen gegangenen Zug-Spieler mehr, also idempotent).
+  if (leftTurnMessage !== null && !st.game_over
+      && st.message === leftTurnMessage
+      && st.players[st.turn] && !st.players[st.turn].left) {
+    st.message = isDomino(st)
+      && !(Array.isArray(st.chain) && st.chain.length)
+      && st.opening_seat === st.players[st.turn].seat
+      ? `${playerName(st.players[st.turn])} beginnt mit dem höchsten Pasch und legt den ersten Stein`
+      : `${playerName(st.players[st.turn])} ist am Zug`;
+  }
   ludoSyncGoalDance(st); // Snapshot 109: dancing_tokens dauerhaft im State (oder weg bei anderen Spielen)
   scrubMessage(st); // Snapshot 77 (KI4): kein Geheimnis in der Meldung
   return st;

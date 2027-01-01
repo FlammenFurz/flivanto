@@ -1,3 +1,17 @@
+// Snapshot 121 / KI9 (7581-7590), Version 2027.01.01-117:
+// WebRTC-SDP/ICE-IPs in Dating-/Live-Signalen bleiben (Scrubber
+// zerstoerte candidate/o/c-IPs, Anruf/Video ging nie; Text/
+// Koordinaten in anderen SDP-Zeilen weiter raus), YouTube-
+// Suffix kidsyoutube/appyoutube + shorts-app/you-tube-app 410,
+// Filter filterpro/cam/camera/ar/transitionapp/filter.2 410
+// (filter.json blockt die Firewall als Scanner ehrlich 403)
+// ausser Live/Spiele, Standort position2daten/track2user/
+// dating2location 410, Voice-only matches/<id>/message|chat|
+// beitrag|antwort|typing + dating/<id>/beitrag + whatsapp/
+// message ehrlich auch ohne DB. WhatsApp-Pagination/ETag/
+// Unread + Dating-Gate-Flags in chatrooms.js (7582-7586).
+// Bots nie Dating, Auto-Live-Status ehrlich, Haupt-Admin nie
+// ausgesperrt, keine rohe IP ausser WebRTC-Peer-Signal.
 // Snapshot 120 / KI8 (7471-7480), Version 2027.01.01-116:
 // YouTube myyoutubeapp/myshorts/y0utube (Leet 0->o) ehrlich
 // 410, Filter filtervideo/templatevideo/filterphoto/filterz
@@ -324,7 +338,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-116'; // 120/7471, wie firewall.js
+export const FLIVANTO_VERSION = '2027.01.01-117'; // 121/7590
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -959,10 +973,24 @@ export function scrubCoordinates(value,depth=0){
    return out;}
  if(typeof value==='string'){
    if(isBase64Value(value))return value; // 100/5473
+   // 121/7581: WebRTC-SDP/ICE ist kein Text-Kanal, sondern der
+   // Anruf selbst - der IP-Scrubber zerstoerte a=candidate-/
+   // o=/c=-IPs in Dating-/Live-Signalen, der Peer bekam
+   // '[IP entfernt]' statt der Adresse und Video/Audio ging
+   // nie. Nur echte SDP- (v=0) / Candidate-Strings, nur IPs
+   // auf candidate/o/c-Zeilen schuetzen; Rest der SDP (Text,
+   // Koordinaten in anderen Zeilen) wird weiter gescrubbt.
+   const rtc121=[];let src121=value;
+   if(/^v=0\r?\n/.test(value)||/^candidate:[A-Za-z0-9+/=_-]+ \d+ (udp|tcp) /i.test(value)){
+     src121=value.split(/(\r?\n)/).map(line=>{
+       if(!/^(a=candidate:|candidate:|[oc]=IN IP[46] |o=- \S+ \d+ IN IP[46] )/.test(line))return line;
+       return line.replace(/(?<![0-9A-Za-z.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])|(?<![0-9A-Za-z:])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?![0-9A-Za-z_:])/g,
+         m=>{if(m.includes('.')&&!m.split('.').every(o=>Number(o)<=255))return m;
+           rtc121.push(m);return '\uE000'+(rtc121.length-1)+'\uE001';});}).join('');}
    // 102/5675: Unicode-Koordinaten wie chatrooms normalisieren
    // (Fullwidth-/arabische Ziffern, Unicode-Minus, Fullwidth-
    // Punkt/Doppelpunkt gingen sonst roh durch).
-   return value
+   return src121
    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'') // 111/6578 Zero-Width im Paar
    .replace(/[\uff01-\uff5e]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)) // 111 Fullwidth-ASCII (ｌａｔ=)
    .replace(/&#x([0-9a-f]{1,6});?/gi,(m,h)=>{const n=parseInt(h,16);
@@ -1015,7 +1043,8 @@ export function scrubCoordinates(value,depth=0){
    .replace(/(?<![0-9A-Za-z:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![0-9A-Za-z_:])/g,m=>
      // 114/6876: volle IPv6 auch rein numerisch (2001:0:0:0:0:0:0:1
      // hat 7 Doppelpunkte); Uhrzeit 12:30:45 (2) bleibt.
-     /[a-fA-F]/.test(m)||(m.match(/:/g)||[]).length>=4?'[IP entfernt]':m);}
+     /[a-fA-F]/.test(m)||(m.match(/:/g)||[]).length>=4?'[IP entfernt]':m)
+   .replace(/\uE000(\d+)\uE001/g,(m,i)=>rtc121[Number(i)]??m);} // 121/7581
  return value;}
 const SCRUB_HINT=/profile\d*location|gps\d*position|home\d*town|naehe|nähe|ip\d+client|remote\d*addr|home\d*city|current\d*city|user\d*city|profile\d*city|client\d*ip|remote\d*ip|ip\d*address|miles\d*away|wohnstadt|heimatstadt|whereabouts|bewegungs|aufenthaltsdaten|standortverlauf|location_?history|miles_away|away_miles|naehe_|nähe_|clientip|remoteip|userip|loginip|lastip|ipadresse|hostip|stadt|entfernung|distanz|luftlinie|proximity|range|residence|quarter|neighborhood|neighbourhood|lokation|three_words|gridref|os_grid|map_ref|"long"|city_name|_city|stadtname|ortsname|wohnort_name|heimatort_name|city_label|stadt_label|position_label|district_name|stadtteil_name|ungefaehr|(?:[0-9a-fA-F]{1,4}:){4,}[0-9a-fA-F]{1,4}|koordinaten|standortdaten|gpsdaten|geodaten|positionsdaten|position_[xy]|stadtteil|district|neighborhood|neighbourhood|quarter|current_position|last_position|gps_position|lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|town|village|gemeinde|birth|entfernt|markt|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
 async function scrubJsonResponse(response){
@@ -1509,6 +1538,11 @@ export async function handleRequest(request,env){
       ||/^(shorts(yt|youtube)|(my|google|official)(yt|youtube)(shorts?|kids|music)?)\d*$/.test(seg)
       ||/^(my|the|google|official)(youtube|yt)(app|apps|kids|music|shorts?|tv|premium|live|search|videos?|channel|studio|gaming|movies?)\d*$/.test(seg) // 120/7478 myyoutubeapp
       ||/^(my|the|google|official)shorts\d*$/.test(seg) // 120 myshorts
+      // 121/7587: Suffix-Komposita kidsyoutube/musicyoutube/
+      // appyoutube + shorts-app/you-tube-app waren 503 statt 410.
+      ||/^[a-z]+(youtube|yt)\d*$/.test(seg)
+      ||/^shorts-?(app|apps|video|videos)\d*$/.test(seg)
+      ||/^you-tube(-[a-z0-9-]+)?$/.test(seg)
       ||/(^|\.)(youtube|yt)(\.|$)/.test(seg);
   // 119/7351: Ziffern-Infix youtube2kids/yt2music/
   // youtube4k/my2youtube/shorts2yt/you2tube war 503 statt
@@ -1544,7 +1578,12 @@ export async function handleRequest(request,env){
        ||/^[a-z0-9-]*(filters?|templates?|vorlagen?|stickers?|overlays?|effects?|effekte?|facefilters?|beautyfilters?|gesichtsfilter)\d*(app|apps|pack|packs|set|bundle|studio|editor)?\d*$/.test(seg) // 118/7271 filter2app/effect2pack
        ||/^(effects?|effekte?)-(app|apps|pack|packs|set|bundle|studio|editor)\d*$/.test(seg)
        ||/^(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?|facefilters?|beautyfilters?|gesichtsfilter)\d*(video|videos|photo|foto|bild|image|effekt|effect|filter|template|vorlage|sticker|overlay)\d*$/.test(seg) // 119/7352, 120 filtervideo
-       ||/^(filter|template|effect|sticker|overlay|vorlage|effekt)z\d*$/.test(seg)); // 120 filterz/effectz
+       ||/^(filter|template|effect|sticker|overlay|vorlage|effekt)z\d*$/.test(seg) // 120 filterz/effectz
+       // 121/7588: filterpro/plus/max/cam/camera/ar, transition-
+       // app, filter.2 war 503 statt ehrlich 410 (.json=Firewall-403).
+       ||/^(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?|transitions?|facefilters?|beautyfilters?|gesichtsfilter)(pro|plus|max|cam|camera|ar|app|apps|x|me)\d*$/.test(seg)
+       ||/^(transitions?|uebergaenge?|übergänge?)-(app|apps|pack|packs)$/.test(seg)
+       ||/^(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?)\.[a-z0-9]+$/.test(seg));
   if(!/^(live|games|game-rooms)(\/|$)/.test(guardPath)
      &&routeSegs113.some((seg,i)=>!isNameSeg113(i)
        &&(filterSeg120(seg)||filterSeg120(seg.replace(/\d+/g,''))
@@ -1606,7 +1645,9 @@ export async function handleRequest(request,env){
     // locationtrack/locateuser/citylocation waren 503.
     ||/^(profile|account|member|gps|standort|location|track|city|stadt|ort|geo|position)\d*(location|standort|position|gps|track|tracking|town|city|stadt|ort)$/.test(seg)
     ||/^(home|my|current|user|profile)\d*(town|village|gemeinde|location|standort|position|gps|track)$/.test(seg)
-    ||/^(locate|find)\d*(user|me|person)$/.test(seg)
+    ||/^(locate|find|track)\d*(user|me|person)$/.test(seg) // 121/7589 track2user
+    ||/^(position|standort|location|gps|geo|koordinaten)\d*(daten|data)$/.test(seg) // 121 position2daten
+    ||/^dating\d*(location|standort|gps|geo|position)$/.test(seg) // 121 dating2location (nur dating/location grob)
     ||['latlon','lonlat'].includes(seg.replace(/\d+/g,''));
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
   // <name> sind Profile/Bilder, kein Standort (users/<id>/
@@ -1641,9 +1682,15 @@ export async function handleRequest(request,env){
         // bzw. Wahl); Voice-Segmente bleiben echt.
         ||(!/^(live|games|game-rooms|support|admin|moderation|report)(\/|$)/.test(guardPath)
           &&guardPath.split('/').some(seg=>
-            /^(text|send-text|text-send|sendtext|text-message|textnachricht\d*|schreiben|beitrag-schreiben|nachricht-senden|chattext|textchat|message-text|nachrichten-text|dm-text|privattext|text-beitrag|beitrag-text|send\d*text|text\d*send|nachricht\d*senden|chat\d*text|text\d*chat|dm\d*text|message\d*text|privat\d*text|nachricht\d*text|text\d*nachricht)$/.test(seg))) // 115/6976, 118/7276, 119/7354 chat2text/text2chat/dm2text
+            /^(text|send-text|text-send|sendtext|text-message|textnachricht\d*|schreiben|beitrag-schreiben|nachricht-senden|chattext|textchat|message-text|nachrichten-text|dm-text|privattext|text-beitrag|beitrag-text|send\d*text|text\d*send|nachricht\d*senden|chat\d*text|text\d*chat|dm\d*text|message\d*text|privat\d*text|nachricht\d*text|text\d*nachricht|chat\d*nachricht|nachricht\d*chat|privat\d*nachricht|dm\d*nachricht|message\d*send|send\d*message|kommentar\d*senden|antwort\d*senden|nachricht\d*schreiben)$/.test(seg))) // 115/6976, 118/7276, 119/7354, 121/7589 chat2nachricht u. a.
         ||/^(users\/[^/]+|profile|me)\/(message|messages|chat|dm)(\/(text|send))?$/.test(guardPath)
-        ||/^(dating|friends|inbox)\/\d+\/(message|messages|chat|dm|nachricht|nachrichten)$/.test(guardPath) // 119/7354 dating/<id>/nachricht
+        ||/^(dating|friends|inbox)\/\d+\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|antworten|reply|replies|typing|schreiben|text)$/.test(guardPath) // 119/7354, 121/7589 beitrag/antwort
+        // 121/7589: Match-Text auch ohne DB ehrlich voice_only
+        // (mit DB tat app.js es, ohne kam generisch 503);
+        // voice/call-signal bleiben echt.
+        ||/^matches\/\d+\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|antworten|reply|replies|typing|schreiben|text|textnachricht|kommentar|kommentare)$/.test(guardPath)
+        ||/^matches\/\d+\/call\/(message|messages|chat|dm|nachricht|text|beitrag|antwort|reply|typing)$/.test(guardPath)
+        ||/^chat-rooms\/whatsapp\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|reply|typing|text)$/.test(guardPath)
         ||/^videos\/\d+\/kommentare?$/.test(guardPath) // 119/7354 Text-Kommentar, Voice bleibt
         ||/^comments\/\d+\/(reply|antwort)\d*$/.test(guardPath))) // 119/7354 antwort2
     return errJson(400,'voice_only','Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');

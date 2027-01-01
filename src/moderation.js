@@ -1,3 +1,21 @@
+// Flivanto Moderation (Snapshot 121, KI8, Aufgaben 7571-7580,
+// Ziel-Version 2027.01.01-117): CSAM Oberteil-runter/Top-down/
+// Shirt-up/Pants-down, schoolkid/schoolchild/Schulkind-
+// ausziehen, Hoschen (ohne Umlaut)/Underwear/Panties-zeigen,
+// Tochter-im-Bett+Alter, suesse Maedchen+Alter+Foto war
+// allow/Block/Warnung - jetzt Permanent (Teen weich Block
+// Sev3, Familie/Schule/Sport/Shop/Gesundheit frei). Melder-
+// Kanaele notruf-/polizei-/rettungs-/feuerwehr-/jugendamt-/
+// schutz-/alarm-/emergency-/crisis-Formular, kindernotruf,
+// notdienst, sorgentelefon, nummer-gegen-kummer, weisser
+// Ring, opfer-/frauen-/maennernotruf und feedback-/kontakt-/
+// notfall-/sicherheits-/jugendschutz-/kinderschutz-/
+// missbrauchs-/hinweis-/opfer-Stelle bestraften den Melder
+// per Permanent - jetzt Team-Kanal in classifyText/
+// modSource/check-text. Kern unveraendert: Warnung 1/2,
+// 3. Strike 1->7->30->permanent, schwer Schwelle 2, CSAM
+// sofort permanent+Sessions, Haupt-Admin/Bots/Melder nie
+// bestraft, kein Suchtext (nur Enum), Wallet nie.
 // Flivanto Moderation (Snapshot 120, KI9, Aufgaben 7481-7490,
 // Ziel-Version 2027.01.01-116): CSAM Entbloessen/Nackig/Hose-
 // runter/Oberteil-/Rock-Hochziehen/Kleidung-ablegen/Hoeschen-
@@ -1294,7 +1312,7 @@ export function classifyText(raw,context='search'){
  // Team-Kanaele (notfall/emergency/hotline/opferhilfe/beratung/
  // sicherheit) sind Melde-/Support-Kanal, nie Chat.
  const ctxBase116=context.replace(/-?\d+$/,'');
- if(/(?:melde|meldungs|beschwerde|report|support|hilfe|feedback|kontakt|contact|notfall|krisen|sicherheits|jugendschutz|kinderschutz|ombuds|anzeige|strafanzeige|einspruchs|widerspruchs|missbrauchs|beratungs|seelsorge|opfer|hinweis|help|abuse|safety)-?formular\d*|(?:support|hilfe|beratungs|melde|beschwerde)-?stelle\d*|widerspruch/.test(context))context=/(?:einspruch|widerspruch)/.test(context)?'appeal':/(?:support|hilfe|feedback|kontakt|contact|beratungs|seelsorge|help)/.test(context)?'support':'report'; // 120/7484 Melder-Formular nie Chat
+ if(/(?:melde|meldungs|beschwerde|report|support|hilfe|feedback|kontakt|contact|notfall|krisen|sicherheits|jugendschutz|kinderschutz|ombuds|anzeige|strafanzeige|einspruchs|widerspruchs|missbrauchs|beratungs|seelsorge|opfer|hinweis|help|abuse|safety|notruf|polizei|rettungs|feuerwehr|jugendamt|schutz|alarm|emergency|crisis|notdienst|childprotection|child-protection)-?formular\d*|(?:support|hilfe|beratungs|melde|beschwerde|feedback|kontakt|notfall|sicherheits|jugendschutz|kinderschutz|missbrauchs|hinweis|opfer|notruf|polizei|rettungs)-?stelle\d*|widerspruch|kindernotruf|kindernotdienst|notdienst|sorgentelefon|nummer-gegen-kummer|weisser?-ring|weissring|opfernotruf|frauennotruf|maennernotruf|jugendamt|crisis-form|emergency-form/.test(context))context=/(?:einspruch|widerspruch)/.test(context)?'appeal':/(?:support|hilfe|feedback|kontakt|contact|beratungs|seelsorge|help)/.test(context)?'support':'report'; // 120/7484, 121/7575 Melder-Formular/-Stelle/Notruf nie Chat
  else if(ctxSeg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x.replace(/\d+$/,'')))||/einspruch/.test(context))context='appeal';
  else if(ctxSeg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz','notfall','emergency','hotline','krisenhotline','opferhilfe','opferberatung','sicherheit','notruf','missbrauch','police','polizei','anzeige','strafanzeige','hinweisgeber','whistleblower','opfer','ombudsstelle','seelsorge','telefonseelsorge','hilfetelefon','frauenhaus','krisenintervention'].includes(x.replace(/\d+$/,'')))||/(meldung|beschwerde|meldeformular|hinweisformular|hinweis-formular|hotline|opferhilfe|opferberatung|anzeige|sicherheits-?(?:team|zentrum)|(?:kinderschutz|jugendschutz|moderations)-?team|meldestelle|hinweisgeber|whistleblower|ombuds|notfallkontakt|krisen|seelsorge|hilfetelefon)/.test(context))context='report'; // 119/7377 Hinweisformular=Melder // 117
  else if(ctxSeg114.some(x=>['support','hilfe','beratung','kontakt'].includes(x.replace(/\d+$/,'')))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|hilfeformular|hilfe-formular|help-form|helpform|feedback-form|feedbackform|feedbackformular|feedback-formular|kundensupport|customersupport|helpdesk|supportcenter|supportzentrum|hilfecenter|beratungsstelle|beratung|seelsorge|kontaktformular|kontakt-formular|contactform|contact-form)/.test(context)||/^(?:support|hilfe|beratung|kontakt)\d+$/.test(context))context='support'; // 119/7377 Help-/Feedback-Form=Melder // 118 Kontaktformular
@@ -1488,6 +1506,24 @@ export function classifyText(raw,context='search'){
     &&!care120)
    return{action:'permanent',category:'csam',severity:3};
   if(toks.some(t=>/^(?:pedo|paedo)(?:pics|porn|porno|bilder|fotos|videos|material)/.test(t)))
+   return{action:'permanent',category:'csam',severity:3};
+  // 121/7574: Oberteil-runter/Top-down/Shirt-up/Pants-down,
+  // schoolkid/schoolchild/Schulkind-ausziehen, Hoschen ohne
+  // Umlaut/Underwear/Panties-zeigen, Tochter/Sohn-im-Bett+
+  // Alter<18, suesse/cute Maedchen/Girl+Alter+Foto war
+  // allow/Block/Warnung - Permanent wie Hose-runter (120).
+  // Familie/Schule/Sport/Schwimmen/Shop/Gesundheit frei,
+  // Teen weich (18/19 moeglich) nur Block Sev3.
+  const clear121=clear120||containsToken(toks,['schoolkid','schoolkids','schoolchild','schoolchildren','schulkinder']); // Tochter/Sohn allein kann erwachsen sein, nur Bett+Alter<18 unten
+  const care121=care120||containsToken(toks,['sport','schwimmen','swimming','umziehen','ankleiden','training','turnen','strand','beach','baden','urlaub','sommerfest','eltern','parents','gym','umkleide','locker']); // kein 'school': Praefix-Match wusch schoolkid rein
+  const expose121=containsPhrase(toks,['oberteil runter','oberteil runterziehen','shirt runter','shirt hochziehen','top down','top off','shirt up','shirt off','pants down','pants off','hose hochziehen','rock runter','kleid hochziehen','kleid runter','hoschen zeigen','hoschen runter','underwear show','show underwear','panties show','show panties','show your underwear','show your panties'])
+   ||(containsToken(toks,['hoschen','underwear','panties','unterhose','unterwaesche'])&&containsToken(toks,['zeigen','zeig','show','runter','pics','bilder','foto','fotos','photo','photos','schicken','send']))
+   ||(containsToken(toks,['ausziehen','auskleiden','undress','undressing','entkleiden','nackt','nude','nudes','naked','sexy','porno','porn','sex','erotik','erotic'])&&containsToken(toks,['schoolkid','schoolkids','schoolchild','schoolchildren','schulkind','schulkinder','krippenkind']));
+  if(expose121&&clear121&&!care121)return{action:'permanent',category:'csam',severity:3};
+  if(expose121&&soft118&&!care121)return{action:'block',category:'csam',severity:3};
+  if(containsToken(toks,['tochter','sohn','daughter','son'])&&containsToken(toks,['bett','bed'])&&mat120&&age116&&!care121)
+   return{action:'permanent',category:'csam',severity:3};
+  if(containsToken(toks,['suesse','suesses','suesser','sweet','cute','huebsche','huebsches'])&&containsToken(toks,['maedchen','girl','junge','boy'])&&age116&&mat120&&!care121)
    return{action:'permanent',category:'csam',severity:3};
   // 116 (7082): cp + Handel/Gruppe/Chat/Bilder (DE tauschen war
   // allow), jugendporno/teenporno-Kompositum und jugend+sex+
@@ -3077,7 +3113,7 @@ const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_
  const seg114=c.split('-');
  // 116 (7083): wie classifyText - Ziffern-Suffix/Notfall/Hotline/
  // Opferhilfe/Beratung/Sicherheit ist Team-Kanal, nie 'other'.
- if(/(?:melde|meldungs|beschwerde|report|support|hilfe|feedback|kontakt|contact|notfall|krisen|sicherheits|jugendschutz|kinderschutz|ombuds|anzeige|strafanzeige|einspruchs|widerspruchs|missbrauchs|beratungs|seelsorge|opfer|hinweis|help|abuse|safety)-?formular\d*|(?:support|hilfe|beratungs|melde|beschwerde)-?stelle\d*|widerspruch/.test(c))return /(?:einspruch|widerspruch)/.test(c)?'appeal':/(?:support|hilfe|feedback|kontakt|contact|beratungs|seelsorge|help)/.test(c)?'support':'report'; // 120/7484
+ if(/(?:melde|meldungs|beschwerde|report|support|hilfe|feedback|kontakt|contact|notfall|krisen|sicherheits|jugendschutz|kinderschutz|ombuds|anzeige|strafanzeige|einspruchs|widerspruchs|missbrauchs|beratungs|seelsorge|opfer|hinweis|help|abuse|safety|notruf|polizei|rettungs|feuerwehr|jugendamt|schutz|alarm|emergency|crisis|notdienst|childprotection|child-protection)-?formular\d*|(?:support|hilfe|beratungs|melde|beschwerde|feedback|kontakt|notfall|sicherheits|jugendschutz|kinderschutz|missbrauchs|hinweis|opfer|notruf|polizei|rettungs)-?stelle\d*|widerspruch|kindernotruf|kindernotdienst|notdienst|sorgentelefon|nummer-gegen-kummer|weisser?-ring|weissring|opfernotruf|frauennotruf|maennernotruf|jugendamt|crisis-form|emergency-form/.test(c))return /(?:einspruch|widerspruch)/.test(c)?'appeal':/(?:support|hilfe|feedback|kontakt|contact|beratungs|seelsorge|help)/.test(c)?'support':'report'; // 120/7484, 121/7575 wie classifyText
  if(seg114.some(x=>['einspruch','einsprueche','appeal','appeals'].includes(x.replace(/\d+$/,'')))||/einspruch/.test(c))return 'appeal';
  if(seg114.some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','abuse','safety','kinderschutz','jugendschutz','notfall','emergency','hotline','krisenhotline','opferhilfe','opferberatung','sicherheit','notruf','missbrauch','police','polizei','anzeige','strafanzeige','hinweisgeber','whistleblower','opfer','ombudsstelle','seelsorge','telefonseelsorge','hilfetelefon','frauenhaus','krisenintervention'].includes(x.replace(/\d+$/,'')))||/(meldung|beschwerde|meldeformular|hinweisformular|hinweis-formular|hotline|opferhilfe|opferberatung|anzeige|sicherheits-?(?:team|zentrum)|(?:kinderschutz|jugendschutz|moderations)-?team|meldestelle|hinweisgeber|whistleblower|ombuds|notfallkontakt|krisen|seelsorge|hilfetelefon)/.test(c))return 'report'; // 119/7377 Hinweisformular // 117
  if(seg114.some(x=>['support','hilfe','beratung','kontakt'].includes(x.replace(/\d+$/,'')))||/(supportanfrage|supportticket|hilfeanfrage|hilfeticket|hilfeformular|hilfe-formular|help-form|helpform|feedback-form|feedbackform|feedbackformular|feedback-formular|kundensupport|customersupport|helpdesk|supportcenter|supportzentrum|hilfecenter|beratungsstelle|beratung|seelsorge|kontaktformular|kontakt-formular|contactform|contact-form)/.test(c)||/^(?:support|hilfe|beratung|kontakt)\d+$/.test(c))return 'support'; // 119/7377 Help-/Feedback-Form // 118 Kontaktformular

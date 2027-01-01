@@ -1,3 +1,13 @@
+// Snapshot 121 (KI9, 7581-7590), Version 2027.01.01-117:
+// WhatsApp-Pagination echt (fetchN+1 je Typ behalten + SQL-
+// Tiebreak wie JS-Sort; Seite 2+ duplizierte/verlor Chats),
+// ETag mit me.id (Konto-Wechsel kein fremdes 304) + unquotiert
+// anerkannt, Query ehrlich (LIMIT/Type echt statt ignoriert,
+// Konflikt/limit=abc/0 ehrlich 400), Direct/Read ID-/Typ-
+// Konflikte 400 statt still erste Wahl, Dating-Gate-Flags wie
+// app.js strictFlag (Opt-in 'yes'/2, suspended 'off' offen).
+// Unread=Liste geprueft, Bots nie Dating, Voice-only, Anruf
+// nur Match (Signal-SDP-Fix im Router 7581).
 // Snapshot 119 (KI7, 7361-7370), Version 2027.01.01-115:
 // Bot-Flag wie app.js strictFlag/FLAG_SQL ('yes'/'on'/'ja'/2/
 // '2.0'/enabled zaehlt Bot: 🤖-Anzeige + Dating-Gate SQL+JS,
@@ -717,7 +727,10 @@ function eligibleSql(alias) {
   // Snapshot 70 (2456): email_verified_at=''/'0'/'false' ist NICHT
   // verifiziert (IS NOT NULL ließ es durch), deactivated_at='' ist
   // nicht deaktiviert, Flag-Schreibweisen wie strictFlag.
-  const flagTrue = col => `(COALESCE(${alias}.${col},0) IN (1,'1') OR lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT)))='true')`;
+  // 121/7586: Flag-Schreibweisen wie strictFlag/flagSql119
+  // ('yes'/2/'enabled' Haupt-Admin war fuer andere unsichtbar,
+  // obwohl JS ihn als Haupt-Admin kannte).
+  const flagTrue = col => flagSql119(`${alias}.${col}`);
   const mainAdminSql = `(lower(${alias}.username)='mrflammenfurz' AND (${flagTrue('is_main_admin')} OR ${flagTrue('is_admin')} OR ${alias}.role IN ('admin','superadmin')))`;
   return `${alias}.email_verified_at IS NOT NULL
     AND trim(CAST(${alias}.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
@@ -3029,10 +3042,12 @@ export function coarseDistanceBucket(aLat, aLon, bLat, bLon) {
   if (km < 75) return 'ca. 50 km';
   return 'über 50 km';
 }
-const optInSql = col =>
-  `(COALESCE(${col},0) IN (1,'1') OR lower(trim(CAST(COALESCE(${col},'') AS TEXT)))='true')`;
-const notSuspendedSql = col =>
-  `(COALESCE(${col},0) IN (0,'0') OR lower(trim(CAST(COALESCE(${col},'') AS TEXT))) IN ('false',''))`;
+// 121/7586: wie app.js matchGate strictFlag - Alt-Flag 'yes'/2/
+// 'enabled' ist Opt-in, 'off'/'no' ist nicht suspendiert. Vorher
+// zeigte die WhatsApp-Liste/match-voice kein Dating, obwohl
+// Anruf/Voice ueber app.js ging (oder umgekehrt geschlossen).
+const optInSql = col => flagSql119(col);
+const notSuspendedSql = col => `(NOT ${flagSql119(col)})`;
 // 97/5173: Stadt ist Stadtname, kein Standort-Code (Plus-Code/
 // Geohash/What3Words/DMS/Sentinel oeffneten das Gate und waeren
 // im Swipe als genaue Position lesbar gewesen).
@@ -3786,13 +3801,18 @@ async function handleChatRoomsInner(request, env, path) {
               AND (?=1 OR NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id)
                        OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))
-            ORDER BY COALESCE(lv.created_at,r.created_at) DESC,r.id DESC
+            ORDER BY COALESCE(lv.created_at,r.created_at) DESC,
+                     COALESCE(lv.id,0) DESC,r.id DESC -- 121/7582 wie JS-Sort
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, mainOn, mainOn, me.id, me.id,
             mainOn, me.id, me.id, fetchN + 1).all();
-        const rows = (results || []).slice(0, fetchN);
-        if ((results || []).length > fetchN) hasMore = true;
+        // 121/7582: fetchN+1 je Typ behalten, NICHT auf fetchN
+        // kappen - die globale Sortierung + Offset-Seite braucht
+        // den (fetchN+1)-ten Chat, sonst duplizierte/fehlten
+        // Eintraege ab Seite 2 (30 Freunde, limit=7).
+        const rows = results || [];
+        if (rows.length > fetchN) hasMore = true;
         let membersByRoom = new Map();
         if (rows.length) {
           const ids = rows.map(r => r.id);
@@ -3870,11 +3890,12 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-            ORDER BY COALESCE(lv.created_at,'1970-01-01') DESC,COALESCE(lv.id,0) DESC LIMIT ?`) // 116 leer unten
+            ORDER BY COALESCE(lv.created_at,'1970-01-01') DESC,
+                     COALESCE(lv.id,0) DESC,u.id DESC LIMIT ?`) // 116 leer unten, 121/7582 Tiebreak wie JS (leere Chats)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, me.id, fetchN + 1).all();
         if ((results || []).length > fetchN) hasMore = true;
-        for (const r of (results || []).slice(0, fetchN)) {
+        for (const r of (results || [])) { // 121/7582 fetchN+1 behalten
           const other = waPerson(r.user_id, r.username, r.display_name,
             r.avatar_url, r.is_test_bot);
           chats.push({ type: 'direct', id: r.user_id, user_id: r.user_id,
@@ -3920,7 +3941,8 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-            ORDER BY COALESCE(lv.created_at,mt.created_at) DESC,mt.id DESC
+            ORDER BY COALESCE(lv.created_at,mt.created_at) DESC,
+                     COALESCE(lv.id,0) DESC,mt.id DESC -- 121/7582
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
             // 117/7161: Gate erst nach SQL - Kandidaten holen,
@@ -4067,24 +4089,42 @@ async function handleChatRoomsInner(request, env, path) {
     }
     if (method === 'GET' && (seg.length === 1
         || (seg.length === 2 && seg[1] === 'poll'))) {
-      for (const k of url.searchParams.keys())
-        if (!['limit', 'type', 'offset', 'v', '_'].includes(k.toLowerCase()))
+      // 121/7584: Query ehrlich - Grossschreibung wurde erlaubt,
+      // aber ignoriert (LIMIT=1 lieferte 100, Type=group alles),
+      // doppelte widerspruechliche Parameter still erste Wahl,
+      // limit=abc/0/-1 still Default. Jetzt: Schluessel
+      // case-insensitiv echt, Konflikt/invalid ehrlich 400.
+      const q121 = {};
+      for (const [k, v] of url.searchParams.entries()) {
+        const lk = k.toLowerCase();
+        if (!['limit', 'type', 'offset', 'v', '_'].includes(lk))
           return fail(400, 'query_option_unsupported',
             'Diese Option gibt es in der Chatliste nicht.');
-      const offsetRaw = url.searchParams.get('offset');
+        if (q121[lk] !== undefined && q121[lk] !== v)
+          return fail(400, 'query_conflict',
+            'Widersprüchliche Angaben in der Chatliste. Bitte nur einen Wert je Option senden.');
+        q121[lk] = v; }
+      const offsetRaw = q121.offset ?? null;
       const offset = offsetRaw === null || offsetRaw === '' ? 0
         : (/^\d{1,5}$/.test(offsetRaw) ? Number(offsetRaw) : NaN);
       if (!Number.isSafeInteger(offset) || offset > 1000)
         return fail(400, 'invalid_offset',
           'Offset bitte als ganze Zahl von 0 bis 1000 angeben.');
-      const typeFilter = url.searchParams.get('type');
+      const typeFilter = q121.type === undefined ? null
+        : q121.type.trim().toLowerCase();
       if (typeFilter !== null && typeFilter !== ''
           && !['group', 'direct', 'dating', 'all'].includes(typeFilter))
         return fail(400, 'invalid_type',
           'Typ muss group, direct oder dating sein.');
+      const limitRaw121 = q121.limit;
+      if (limitRaw121 !== undefined && limitRaw121 !== ''
+          && !/^[1-9]\d{0,5}$/.test(limitRaw121.trim()))
+        return fail(400, 'invalid_limit',
+          'Limit bitte als ganze Zahl von 1 bis 100 angeben.');
       const rl = await rateLimit(env, me.id, 'whatsapp_list', 180, 60);
       if (rl) return rl;
-      const limit = clampLimit(url.searchParams.get('limit'), 100, 100);
+      const limit = limitRaw121 === undefined || limitRaw121 === ''
+        ? 100 : Math.min(100, Math.max(1, Number(limitRaw121)));
       let out;
       try { out = await waList(limit,
         typeFilter && typeFilter !== 'all' ? typeFilter : null, offset); }
@@ -4095,11 +4135,19 @@ async function handleChatRoomsInner(request, env, path) {
       // 118/7261: offset/type/next_offset in den ETag - eine leere
       // Seite bei offset=100 ist nicht dieselbe Antwort wie offset=0
       // (304 haette die falsche Seite bestaetigt).
+      // 121/7583: me.id in den ETag - Konto-Wechsel auf
+      // demselben Geraet durfte nie 304 auf die fremde Antwort
+      // geben (Liste/Poll teilen den ETag bewusst weiter).
+      // Unquotierter ETag
+      // (aus dem JSON-Feld kopiert) zaehlt wie quotiert/schwach.
       const etag = '"' + (await sha256(JSON.stringify(
-        [out.chats, out.has_more, out.next_offset, unreadTotal,
+        [me.id, out.chats, out.has_more,
+         out.next_offset, unreadTotal,
          offset, typeFilter || 'all', limit]))).slice(0, 32) + '"';
       const inm = (request.headers.get('if-none-match') || '')
-        .split(',').map(x => x.trim().replace(/^W\//i, '')); // 119 schwacher ETag
+        .split(',').map(x => { const t = x.trim().replace(/^W\//i, '');
+          return /^"[0-9a-f]{32}"$/i.test(t) ? t
+            : (/^[0-9a-f]{32}$/i.test(t) ? '"' + t.toLowerCase() + '"' : t); });
       if (inm.includes(etag) || inm.includes('*'))
         return new Response(null, { status: 304, headers: {
           etag, 'cache-control': 'private, no-cache',
@@ -4269,6 +4317,12 @@ async function handleChatRoomsInner(request, env, path) {
       if (seg[1] === 'direct') {
         if (unknownOption(body, ['user_id', 'friend_id']))
           return optionUnsupported('Diese Option gibt es beim Einzel-Chat nicht.');
+        // 121/7585: widerspruechliche Ziel-IDs nie still erste Wahl.
+        if (pickPresent(body.user_id) !== undefined
+            && pickPresent(body.friend_id) !== undefined
+            && String(body.user_id) !== String(body.friend_id))
+          return fail(400, 'chat_target_conflict',
+            'Widersprüchliche Ziel-Angaben. Es wurde kein Chat geöffnet.');
         const otherId = posInt(pickPresent(body.user_id, body.friend_id));
         if (!otherId || otherId === me.id)
           return fail(404, 'friend_not_found',
@@ -4317,7 +4371,24 @@ async function handleChatRoomsInner(request, env, path) {
       if (unknownOption(body, ['type', 'chat_type', 'id', 'room_id',
           'user_id', 'match_id']))
         return optionUnsupported('Diese Option gibt es beim Gelesen-Markieren nicht.');
-      const type = body.type || body.chat_type;
+      // 121/7585: Typ case-insensitiv, widerspruechliche Typ-/
+      // ID-Angaben ehrlich 400 statt still erste Wahl (falscher
+      // Chat wurde als gelesen markiert).
+      const typeA121 = typeof body.type === 'string'
+        ? body.type.trim().toLowerCase() : body.type;
+      const typeB121 = typeof body.chat_type === 'string'
+        ? body.chat_type.trim().toLowerCase() : body.chat_type;
+      if (pickPresent(typeA121) !== undefined
+          && pickPresent(typeB121) !== undefined && typeA121 !== typeB121)
+        return fail(400, 'chat_target_conflict',
+          'Widersprüchliche Typ-Angaben. Es wurde nichts markiert.');
+      const type = pickPresent(typeA121, typeB121);
+      const idVals121 = [...new Set(['id', 'room_id', 'user_id', 'match_id']
+        .filter(f => pickPresent(body[f]) !== undefined)
+        .map(f => String(body[f])))];
+      if (idVals121.length > 1)
+        return fail(400, 'chat_target_conflict',
+          'Widersprüchliche ID-Angaben. Es wurde nichts markiert.');
       const id = posInt(pickPresent(body.id, body.room_id,
         body.user_id, body.match_id));
       if (!['group', 'direct', 'dating'].includes(type) || !id)

@@ -1,3 +1,20 @@
+// Flivanto eigene Firewall (Snapshot 121, KI8, 7571-7580,
+// Version 2027.01.01-117): SQLi auch ohne Anfuehrungszeichen
+// 1 OR 1 IN (1,2)/1 AND (SELECT/1 OR NOT 1=2/1 OR 'a'='a'/
+// '' LIKE '%'/HAVING/GROUP BY/ORDER BY/LIMIT mit Quote oder
+// Kommentar + Blind-Funktionen MID/LEFT/ASCII(SUBSTRING(SELECT/
+// GTID_SUBSET/JSON_EXTRACT, Command |nc/;socat/;telnet/;ssh/
+// ;chown/;kill/;reboot/;shutdown/;systemctl/;docker/;kubectl/
+// ;aws/;gcloud + ;wget -qO- host|sh, SSRF private Ziele auch
+// im Fliesstext (http://127.0.0.1, //10.x, user@192.168.x,
+// Dezimal-/Hex-/Oktal-IP, [::ffff:7f00:1], NAT64/6to4),
+// Scanner-Pfade auch src/functions/_src/migrations/AUDIT/
+// TESTS/DEPLOY/MANIFEST/allowlist/_headers/_redirects +
+// Suffix md/txt/sha256/map/htm/xhtml/php5, Automation-UA
+// python-requests/curl/wget/Go/libwww/axios/Postman/OkHttp
+// (nur Mutation/Auth/Unbekannt, Lesen/Polling frei).
+// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt, keine
+// rohe IP (nur Hash), ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 120, KI8, 7471-7480,
 // Version 2027.01.01-116): SQLi auch ') OR ('1'='1 / ''='' /
 // 1 LIKE 1 / numerisch 1 AND 1=2 (Satzende) / CHAR() / '||1=1 /
@@ -204,8 +221,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '120.1'; // 120/7471-7480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-116'; // 120/7471
+export const FIREWALL_VERSION = '121.1'; // 121/7571-7580 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-117'; // 121/7571
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -277,10 +294,17 @@ const SCANNER_SEGMENTS = new Set([
   'settings.json', 'appsettings.json', 'env.local', 'wpadmin',
   'wplogin', 'idrsa', 'ided25519', 'awscredentials',
   'serviceaccount.json', 'requirements.txt', // 120/7473 wie Router 119
+  // 121/7573: eigener Code/Doku/Deploy nie per API abrufbar
+  // (src/firewall.js, AUDIT*.md, MANIFEST.sha256 gingen durch;
+  // Username-Segmente bleiben ausgenommen, s. Guard).
+  'src', 'functions', '_src', 'migrations', 'schema', 'deploy',
+  'manifest.sha256', 'deploy-allowlist.txt', 'make-deploy.sh',
+  '_headers', '_redirects', 'audit', 'tests', 'ki8',
+  'snapshot121-ki8', 'deploy-snapshot121',
 ]);
-const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx|rdb|crt|cer|der|lock|tfstate|har|pcap|mdb|accdb)$/i; // 109, 114/6878, 116/7078, 120/7473 rdb/crt/lock/tfstate
-const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid|burp\s?suite|palo\s?alto|detectify|probely|hostedscan|upguard|bitsight|securityscorecard|greynoise|naabu|dnsx|interactsh|tlsx|securitytrails)/i; // 112/6671, 120/7473
-const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
+const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup|env|sqlite\d?|db|key|pem|p12|pfx|keystore|jks|ovpn|kdbx|rdb|crt|cer|der|lock|tfstate|har|pcap|mdb|accdb|md|txt|sha256|map|htm|xhtml|json|xml|csv)$/i; // 109, 114/6878, 116/7078, 120/7473, 121/7573 md/txt/sha256/map/htm/json (keine API-Route endet so, Username ausgenommen)
+const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid|burp\s?suite|palo\s?alto|detectify|probely|hostedscan|upguard|bitsight|securityscorecard|greynoise|naabu|dnsx|interactsh|tlsx|securitytrails|httpx|ferox|dirsearch|gau|waybackurls|hakrawler|gospider|linkfinder|secretfinder|trufflehog|gitleaks|gitdumper|gittools|commix|sqliv|dork|recon-ng|theharvester|sherlock|holehe|maigret)/i; // 112/6671, 120/7473, 121/7573
+const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs|python-requests|python-urllib|curl\/|wget\/|go-http-client|libwww-perl|axios\/|postmanruntime|insomnia|okhttp|apache-httpclient|httpie|aiohttp|httplib|node-fetch|undici|reqwest|guzzlehttp|restsharp|httpclient)/i; // 121/7573 Skript-Clients nur Mutation/Auth/Unbekannt (Lesen/Polling frei, Haupt-Admin/Login nie)
 // 113/6775: reine Crawler/Scraper (keine In-App-Browser wie
 // WhatsApp/Telegram/Discord) - nur Mutation/Auth/Unbekannt
 // blockiert, Lesen/Link-Vorschau bleibt frei (s. Guard).
@@ -367,6 +391,33 @@ const PATTERNS = [
   ['ssti', /\{\{[^}]{0,80}(cycler|joiner|namespace|lipsum)\s*(\.|\()/i], // 113 Jinja-Globals, {{name}} bleibt
   ['ssti', /(\{\{|\$\{|#\{)[^}]{0,80}(constructor|prototype|__proto__|process\.|require\s*\()/i], // 116/7078 {{constructor.constructor}}
   ['xss', /<\s*(noscript|title|textarea|noembed|noframes|xmp)[^>]*>\s*<\s*(a|img|svg|math)\b[^>]*\bon\w+\s*=/i], // 112 mXSS
+  // 121/7571: SQLi ohne Quote (numerischer Kontext) - Satz-Text
+  // wie '1 oder 2 Pizzen'/'Limit 1 pro Person' bleibt frei,
+  // weil OR/AND + Vergleich/IN/SELECT/NOT bzw. Kommentar noetig.
+  ['sqli', /\b\d+\s+(or|and)\s+['"]?[\w]+['"]?\s+in\s*\(\s*['"]?[\w]+/i], // 1 OR 1 IN (1,2)
+  ['sqli', /\b\d+\s+(or|and)\s+\(\s*select\b/i], // 1 AND (SELECT
+  ['sqli', /\b\d+\s+(or|and)\s+not\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)/i], // 1 OR NOT 1=2
+  ['sqli', /\b\d+\s+(or|and)\s+not\s+(true|false)\b/i], // 1 OR NOT TRUE
+  ['sqli', /\b\d+\s+(or|and)\s+(['"])[a-z0-9_]*\2\s*=\s*(['"])[a-z0-9_]*\3/i], // 1 OR 'a'='a' / ''=''
+  ['sqli', /\b\d+\s+(or|and)\s+(['"])[a-z0-9_%]*\2\s+like\s+(['"])[a-z0-9_%]*\3/i], // 1 OR 'a' LIKE 'a'
+  ['sqli', /['"]\s*(or|and)\s+(['"])[a-z0-9_%]*\2\s+like\s+(['"])[a-z0-9_%]*\3/i], // 121 ' OR '' LIKE '%'
+  ['sqli', /['"]\s*(having|group\s+by|order\s+by|limit)\s+[\w(]/i], // ' HAVING 1=1 / ' ORDER BY 1 / ' LIMIT 0,1
+  ['sqli', /\b\d+\s+(group\s+by|order\s+by|having)\s+[\d(][^\n]{0,40}(--|#|\/\*|;)/i], // 1 GROUP BY 1,2-- / 1 ORDER BY 10--
+  ['sqli', /['"]\s*(or|and)\s+(mid|left|right|substr|substring|ascii|ord|hex|unhex|char|chr|length|version|database|user|schema)\s*\(/i], // ' OR MID(version(),1,1)=
+  ['sqli', /\b(gtid_subset|json_extract|json_value|extractvalue|updatexml|xmltype|sleep|benchmark|pg_sleep|waitfor\s+delay|load_file|into\s+(out|dump)file)\s*\(/i], // Blind-/Error-Funktionen auch ohne Quote
+  ['sqli', /\b(ascii|ord|length|mid|substr|substring)\s*\(\s*(ascii|ord|length|mid|substr|substring)?\s*\(?\s*\(\s*select\b/i], // ASCII(SUBSTRING((SELECT
+  // 121/7572: Command auch Pipe-nc/socat/Netz-/System-Tools.
+  ['command_injection', /(;|\|\||&&|\||&)\s*(nc|ncat|netcat|socat|telnet|ftp|ssh|scp|sftp)\s+[-\w.]/i], // |nc host / ;socat / ;ssh host
+  ['command_injection', /(;|\|\||&&|\||&)\s*(chown|chmod|kill|killall|reboot|shutdown|halt|poweroff|init|systemctl|service|docker|kubectl|aws|gcloud|az|iptables|ufw|crontab|useradd|usermod|passwd)\b/i], // ;reboot / ;docker run / ;kubectl get secrets
+  ['command_injection', /(;|\|\||&&|\||&)\s*(curl|wget)\s+-[a-z]*\s+\S+\s*\|\s*(sh|bash)\b/i], // ;wget -qO- host|sh
+  ['command_injection', /\|\s*(sh|bash|dash|zsh|python3?|perl|ruby|node|php)\s*(;|&&|\|\||$)/i], // curl host | sh (Pipe in Shell)
+  // 121/7572: SSRF private Ziele auch im Fliesstext (URL-Felder
+  // prueft inspectUrlValue zusaetzlich). Oeffentliche Links und
+  // nackte LAN-IP ohne Schema im Satz bleiben frei.
+  ['ssrf', /\bhttps?:\/\/(?:[^\s/@:]+(?::[^\s/@]*)?@)?(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[::1\]|\[::\]|\[::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}\]|\[64:ff9b::[0-9a-f:]|\[2002:[0-9a-f]{1,4}:[0-9a-f]{1,4}|\[fe[89ab][0-9a-f]:|\[f[cd][0-9a-f]{2}:)/i],
+  ['ssrf', /\bhttps?:\/\/(?:[^\s/@:]+(?::[^\s/@]*)?@)?(2130706433|2852039166|3232235521|2886729729|0x7f000001|0xa9fea9fe|0xc0a80101|0177\.0\.0\.1|0251\.0376\.0251\.0376|127\.1|0x7f\.0\.0\.1)([:\/?#\s]|$)/i], // Dezimal-/Hex-/Oktal-IP
+  ['ssrf', /(^|[\s"'(])\/\/(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\])/i], // //127.0.0.1 protokoll-relativ
+  ['ssrf', /\bhttps?:\/\/[^\s/]+\.(local|internal|lan|home|corp|intranet|private|svc|consul|localdomain|arpa|localhost)([:\/?#\s]|$)/i], // private Suffixe im Text
 ];
 
 // Felder, deren Inhalt nie als Text gescannt wird (Passwoerter
@@ -1397,7 +1448,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // (foo/shell.php hing allein am Router), Username-Segmente
   // (users/<name>, profile/avatar|banner/<name>) ausgenommen.
   const laterScanner = effective.some((s, i) => {
-    if (i === 0 || s === '.well-known') return false;
+    if (i === 0 || s === '.well-known' || effective[i - 1] === '.well-known') return false; // 121 .well-known/security.txt frei
     if (effective[i - 1] === 'users') return false;
     if (effective[i - 2] === 'profile'
         && ['avatar', 'banner'].includes(effective[i - 1])) return false;
@@ -1411,7 +1462,7 @@ export async function firewallGuard(request, env, opts = {}) {
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
         && (SCANNER_SEGMENTS.has(firstSeg) || SCANNER_SEGMENTS.has((effective[0] || '').replace(/\.+$/, '')) // 115 id_rsa
         || SCANNER_SEGMENTS.has(firstSeg.replace(/\d+/g, '')) // 120/7473 wp2admin/php2info
-        || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento)/.test(firstSeg) // 109 Scanner-Praefixe
+        || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento|audit|tests|snapshot|deploy-)/.test(firstSeg) // 109 Scanner-Praefixe, 121/7573 AUDIT121-KI8/TESTS120
         || SCANNER_SUFFIX.test(firstSeg)
         || /^\.[a-z]/i.test(firstSeg))))) {
     return block(403, 'scanner_path', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });

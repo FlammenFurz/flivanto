@@ -313,7 +313,7 @@
 import { moderate, ensureModeration, classifyText, classifyFields } from './moderation.js'; // Snapshot 97: Felder wie moderation.js
 // Snapshot 51 (KI4): Spiel-Engine in game-engine.js, geteilt mit den
 // Spiele-Raeumen ohne Stream (app.js). Sitz-ID im Live = user_id.
-import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as liveGameInit, gamePlay, gameView, parseState } from './game-engine.js';
+import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as liveGameInit, gamePlay, gameView, parseState, normalizeState as liveNormalizeState } from './game-engine.js';
 // Snapshot 57 (KI8): Allowlist auch im Live - NUR Mensch aergere
 // dich nicht, Vier gewinnt und Tic-Tac-Toe, selbst wenn die Engine
 // je wieder mehr kennt. Tic-Tac-Toe erst, wenn die Engine es kann.
@@ -3669,23 +3669,20 @@ async function liveCurrentGame(env,roomId){
 }
 // Snapshot 65 (KI4): Gewinner-Name aus display_name (vorher .name = undefined in der Meldung).
 function liveGameCleanLeave(st,playerIdx){
- const pl=st.players[playerIdx];if(!pl||pl.left)return 'active';
+ const pl=st.players[playerIdx];if(!pl||pl.left)return st.game_over?'ended':'active';
+ // Snapshot 121 (KI4, 7531-7540): Nur left markieren und die
+ // Engine normalisieren lassen. Die alten Hand-Resets hier
+ // liefen auch, wenn jemand ging, der NICHT am Zug war: Mensch-
+ // Wuerfel/Pflichtwurf (Blitz-Strafe umgangen, neuer Wurf),
+ // Kniffel-Wurf und Mau-Mau-Strafziehen (pending_draw) des
+ // Spielers am Zug wurden geloescht. Normalize kennt dagegen
+ // jeden Fall echt: Nicht-Zug-Leave laesst den offenen Zug
+ // stehen, Zug-Leave gibt frisch an den Naechsten weiter
+ // (inkl. 10-s-Deadline, Domino-Eroeffner, Memory-Karte),
+ // unter 2 Aktiven endet das Spiel mit Sieger/Nachricht.
  pl.left=true;
- const active=st.players.filter(p=>!p.left);
- if(st.turn===playerIdx&&active.length){
-  let n=playerIdx;for(let i=0;i<st.players.length;i++){n=(n+1)%st.players.length;if(!st.players[n].left)break}st.turn=n;
- }
- // Keine Phasenreste vererben (Snapshot 63, KI6 F3/F4).
- if(st.type==='ludo'){st.phase='roll';st.dice=null;st.roll_tries=0;st.movable=[]}
- if(st.type==='kniffel'){st.dice=[null,null,null,null,null];st.held=[false,false,false,false,false];st.roll_number=0;st.rolls_left=3;st.phase='roll';st.can_roll=true;st.can_score=false}
- if(st.type==='mau-mau'){st.after_draw=false;st.drawn_card=null;st.pending_draw=0}
- if(active.length<2&&!st.game_over){
-  st.game_over=true;st.phase='ended';
-  st.winner_seat=active.length===1?active[0].seat:null;st.draw=active.length!==1;
-  st.message=active.length===1?'🏆 '+(active[0].display_name||active[0].username||'Spieler')+' bleibt übrig – Spiel beendet (Mitspieler gegangen)':'Spiel beendet – zu wenige Mitspieler';
-  return 'ended';
- }
- return 'active';
+ liveNormalizeState(st);
+ return st.game_over?'ended':'active';
 }
 async function liveGameTick(env,row){
  if(!row||row.status!=='active')return row;
@@ -5195,6 +5192,7 @@ async function handleLive(request,env,url,path){
    if(action==='join'){
     const myPart=await liveParticipant(env,roomId,me.id);
     if(!isHost&&myPart?.role!=='guest')result=fail('Nur Host und Gäste im Live spielen mit. Werde erst Gast.',403);
+    else if(isPlayer&&st.players[playerIdx]?.left&&row.status==='active')result=fail('Du hast dieses Spiel verlassen – beim nächsten Spiel bist du wieder dabei.',409); // 121: kein Fake-already fuer toten Sitz
     else if(isPlayer)result={ok:true,already:true};
     else if(row.status==='active'&&LIVE_GAME_ALLOWLIST.includes(st.type))result=fail('Spiel läuft schon – beim nächsten Spiel bist du dabei.',409);
     else if(st.players.length>=meta.max)result=fail('Alle Spielplätze sind belegt.',409);
