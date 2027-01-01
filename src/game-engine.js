@@ -37,6 +37,19 @@
 // warf mitten im Siegeszug nach schon mutiertem Zustand
 // (winner_seat gesetzt, game_over noch false).
 //
+// Snapshot 97 (KI4, Aufgaben 5131-5140): Alle 8 Spiele je 100x
+// Bot/Bot + 100x Mensch/Bot (normal) + 25x leicht durchsimuliert
+// (1800 Partien, Invarianten/Geheimnis-Scan je Zug) plus Ziel-
+// proben (Mensch Safe/Start alle 8 Felder, Haus-Pflicht bei 6,
+// 3 Versuche, exakt ins Ziel, Bot Schlagen/Blocken/Gewinnen,
+// Kniffel alle 6^5 Wuerfe, Takeover/Sitz->Bot mitten im Spiel,
+// Fehlerzug ohne Mutation, View-Mutation isoliert) - eine
+// Luecke repariert: Mau-Mau-/Domino-Siegpunkte zaehlten die
+// Handwerte Gegangener mit (Geist-Farming: wer mit Bube+Ass
+// bzw. 5-5 ging, schenkte dem Sieger +31/+10 Punkte/Award,
+// obwohl er nicht mehr mitspielt; wie Ludo-Schlagen Snapshot
+// 96 zaehlen jetzt nur aktive Gegner, Domino auch blockiert).
+//
 // Snapshot 91 (KI4, Aufgaben 4531-4540): Normalize-Stabilitaet
 // aller 8 Spiele Schritt fuer Schritt geprueft (Bot/Bot, Mensch/
 // Bot, leicht/normal, JSON-Rundreise) - vier Diffs repariert:
@@ -1862,7 +1875,12 @@ function dominoFinish(st, winner, awards, blocked) {
     st.message = `🤝 Blockiert – Unentschieden mit je ${fewest} Restpunkten.`;
     return 0;
   }
-  const points = st.players.filter((p) => p.seat !== winner.seat)
+  // Snapshot 97 (KI4): Restpunkte Gegangener geben keine Punkte/
+  // keinen Award mehr (Geist-Farming wie Ludo-Schlagen Snapshot
+  // 96: wer mit voller Hand geht, schenkte dem Sieger sonst
+  // Punkte fuer einen Spieler, der gar nicht mehr mitspielt).
+  // hand_points bleibt als ehrliche Restpunkt-Anzeige stehen.
+  const points = st.players.filter((p) => p.seat !== winner.seat && !p.left)
     .reduce((sum, p) => sum + st.hand_points[p.seat], 0);
   st.winner_seat = winner.seat; st.draw = false; st.tied_seats = [];
   st.scores[winner.seat] = Number(st.scores[winner.seat] || 0) + points;
@@ -4471,7 +4489,9 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       st.wished_suit = wish;
       mauSync(st);
       if (!hand.length) { // Sieg: Punkte = Summe fremder Handwerte
-        const points = st.players.filter((x) => x.seat !== me.seat)
+        // Snapshot 97 (KI4): Handwerte Gegangener zaehlen nicht
+        // (Geist-Farming, s. dominoFinish) - nur aktive Gegner.
+        const points = st.players.filter((x) => x.seat !== me.seat && !x.left)
           .reduce((sum, x) => sum + st.hands[x.seat]
             .reduce((a, c) => a + mauCardValue(c), 0), 0);
         st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];

@@ -1,3 +1,10 @@
+// Snapshot 97 / KI7 (5161-5170): Normalisierung loescht '+2'/
+// '2e0'-Flags nie mehr auf 0 (Admin/Bann/Modus blieben sonst
+// weg), Rang '02'/'+2'/'.admin.' kanonisch, Haupt-Admin auch
+// Vollbreite/Zero-Width/Trenner (Floor), fremdes DB-Admin in
+// jeder Schreibweise max Moderator, Wallet-Textbruch CAST
+// REAL nie absenken, Health heilt Compat statt falschem
+// DB-Fehler, DB-Fehler ehrlich 503 statt 500.
 // Snapshot 96 / KI7 (5061-5070): DB-Normalisierung spiegelt
 // App-Flags (enabled/aktiv/active/wahr/t/2/01/+1 nie auf 0
 // loeschen, admin_mode ''/2/aktiv bleibt AN, is_banned bleibt),
@@ -152,14 +159,39 @@ async function ensureCompatOnce(env){
   // vorher wurde is_admin/admin_mode/is_banned 'enabled'/'aktiv'/2
   // hier auf 0 gesetzt (Admin/Floor weg, Bann aufgehoben), obwohl
   // app.js sie seit 95 als gesetzt liest. Nur Schreibweise angleichen.
-  const flagPos=(c)=>`(typeof(${c}) IN ('integer','real') AND ${c}>0 OR lower(trim(CAST(COALESCE(${c},'') AS TEXT))) IN ('1','1.0','01','+1','+1.0','true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t') OR (lower(trim(CAST(COALESCE(${c},'') AS TEXT))) GLOB '[0-9]*' AND lower(trim(CAST(COALESCE(${c},'') AS TEXT))) NOT GLOB '*[^0-9.]*' AND CAST(${c} AS REAL)>0))`;
-  const mainPred=`(lower(trim(username))='mrflammenfurz' AND (${flagPos('is_main_admin')} OR ${flagPos('is_admin')} OR lower(trim(COALESCE(role,''))) IN ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','2','2.0','3','3.0')))`;
+  // 97/5162: '+2'/'2e0'/'1.00' ist gesetzt wie app.js strictFlag -
+  // vorher wurde is_admin/is_banned/admin_mode damit hier auf 0
+  // normalisiert (Admin/Floor weg, Bann aufgehoben, Modus aus).
+  const flagPos=(c)=>{const t=`lower(trim(CAST(COALESCE(${c},'') AS TEXT)))`;
+    return `(typeof(${c}) IN ('integer','real') AND ${c}>0
+    OR ${t} IN ('true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t')
+    OR ((${t} GLOB '[0-9]*' OR ${t} GLOB '+[0-9]*')
+      AND ${t} NOT GLOB '*[^0-9.+eE-]*' AND ${t} NOT GLOB '*[0-9][+-]*'
+      AND ${t} NOT GLOB '*.*.*'
+      AND length(${t})-length(replace(${t},'e',''))<=1
+      AND CAST(${c} AS REAL)>0))`};
+  // 97/5161: Haupt-Admin-Name jede Schreibweise (Vollbreite der
+  // Buchstaben von mrflammenfurz, Zero-Width, Trenner/Leerzeichen).
+  const mainName=(()=>{let e=`CAST(COALESCE(username,'') AS TEXT)`;
+    for(const cp of [8203,8204,8205,8206,8207,8288,65279])e=`replace(${e},char(${cp}),'')`;
+    for(const ch of 'mrflaenuz'){const i=ch.charCodeAt(0)-97;
+      e=`replace(${e},'${String.fromCharCode(0xff41+i)}','${ch}')`;
+      e=`replace(${e},'${String.fromCharCode(0xff21+i)}','${ch}')`;}
+    for(const sep of [' ','.','_','-','＿','－','．'])e=`replace(${e},'${sep}','')`;
+    return `lower(trim(${e}))`})();
+  const roleText=`trim(lower(trim(COALESCE(role,''))),'._- ')`;
+  const roleNum=(n)=>`((${roleText} GLOB '[0-9]*' OR ${roleText} GLOB '+[0-9]*')
+    AND ${roleText} NOT GLOB '*[^0-9.+]*' AND ${roleText} NOT GLOB '*.*.*'
+    AND CAST(role AS REAL)=${n})`;
+  const superRole=`(${roleText} IN ('superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin') OR ${roleNum(3)})`;
+  const adminRole=`(${roleText} IN ('admin') OR ${roleNum(2)})`;
+  const mainPred=`(${mainName}='mrflammenfurz' AND (${flagPos('is_main_admin')} OR ${flagPos('is_admin')} OR ${superRole} OR ${adminRole}))`;
   const roleCase=`CASE
-      WHEN lower(trim(username))='mrflammenfurz' AND lower(trim(COALESCE(role,''))) IN ('superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','3','3.0') THEN 'superadmin'
-      WHEN lower(trim(username))='mrflammenfurz' AND lower(trim(COALESCE(role,''))) IN ('admin','2','2.0') THEN 'admin'
-      WHEN lower(trim(COALESCE(role,''))) IN ('mod','moderator','1','1.0') THEN 'moderator'
-      WHEN lower(trim(COALESCE(role,''))) IN ('user','0','0.0','') THEN 'user'
-      WHEN username NOT GLOB '*[^a-zA-Z0-9._ -]*' AND lower(trim(COALESCE(role,''))) IN ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','2','2.0','3','3.0') THEN 'moderator'
+      WHEN ${mainName}='mrflammenfurz' AND ${superRole} THEN 'superadmin'
+      WHEN ${mainName}='mrflammenfurz' AND ${adminRole} THEN 'admin'
+      WHEN ${roleText} IN ('mod','moderator') OR ${roleNum(1)} THEN 'moderator'
+      WHEN ${roleText} IN ('user','') OR ${roleNum(0)} THEN 'user'
+      WHEN ${mainName}<>'mrflammenfurz' AND (${superRole} OR ${adminRole}) THEN 'moderator'
       ELSE role END`;
   for(const sql of [
    // Rang kanonisch; fremdes DB-Admin max Moderator (auch in der
@@ -171,7 +203,7 @@ async function ensureCompatOnce(env){
    `UPDATE users SET is_banned=CASE WHEN ${flagPos('is_banned')} THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
    `UPDATE users SET admin_mode=CASE WHEN admin_mode IS NULL OR trim(CAST(admin_mode AS TEXT))='' THEN 1 WHEN ${flagPos('admin_mode')} THEN 1 ELSE 0 END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
    `INSERT OR IGNORE INTO wallets(user_id,coins,diamonds,updated_at) SELECT id,6711409396,55500000000,datetime('now') FROM users WHERE ${mainPred}`,
-   `UPDATE wallets SET coins=MAX(CASE WHEN typeof(coins) IN ('integer','real') THEN coins ELSE COALESCE(CAST(coins AS INTEGER),0) END,6711409396),diamonds=MAX(CASE WHEN typeof(diamonds) IN ('integer','real') THEN diamonds ELSE COALESCE(CAST(diamonds AS INTEGER),0) END,55500000000),updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE ${mainPred}) AND (typeof(coins) NOT IN ('integer','real') OR coins<6711409396 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<55500000000)`,
+   `UPDATE wallets SET coins=MAX(CASE WHEN typeof(coins) IN ('integer','real') THEN coins ELSE COALESCE(CAST(coins AS REAL),0) END,6711409396),diamonds=MAX(CASE WHEN typeof(diamonds) IN ('integer','real') THEN diamonds ELSE COALESCE(CAST(diamonds AS REAL),0) END,55500000000),updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE ${mainPred}) AND (typeof(coins) NOT IN ('integer','real') OR coins<6711409396 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<55500000000)`,
   ]){try{await env.DB.prepare(sql).run()}catch(e){console.error('router compat normalize',e&&e.message)}}
   // Snapshot 86: Echte DB-Probe - nur wenn sie scheitert, ist die
   // Datenbank wirklich nicht erreichbar (ehrlich 503 oben).
@@ -313,7 +345,12 @@ export async function handleRequest(request,env){
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
-  if(path==='health'){const hr=await handleNew(request,env); // 88/4270 Header auch Health
+  if(path==='health'){
+    // 97/5165: heilbare DB erst heilen (Compat), sonst falscher
+    // DB-Fehler bei ok Login. Echter Ausfall: Compat wirft, App-
+    // Health meldet dann ehrlich db:false/503.
+    if(env.DB){try{await ensureCompat(env)}catch(e){console.error('router health compat',e&&e.message)}}
+    const hr=await handleNew(request,env); // 88/4270 Header auch Health
     const hh=new Headers(hr.headers);
     if(!hh.has('x-content-type-options'))hh.set('x-content-type-options','nosniff');
     if(!hh.has('referrer-policy'))hh.set('referrer-policy','no-referrer');
@@ -392,6 +429,10 @@ export async function handleRequest(request,env){
   if(e&&e.code==='body_too_large') return errJson(413,'body_too_large','Anfrage zu groß.');
   if(e&&e.code==='invalid_json') return errJson(400,'invalid_json','Ungültige Anfrage.');
   if(e&&e.code==='unsupported_media_type') return errJson(415,'unsupported_media_type','Bitte JSON senden.'); // Snapshot 60 (KI8, 1475)
+  // 97/5167: DB-Fehler ehrlich 503 statt generisch 500.
+  if(/D1_ERROR|database is locked|no such table|no such column|SQLITE|readonly database|database disk image/i.test(String(e&&e.message||''))){
+    console.error('router db',e&&e.message);
+    return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}
   console.error('router',e&&e.message);
   return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
 }

@@ -18,6 +18,13 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 97 (KI7, 5161-5170): Login jede Schreibweise auch in
+// der DB (Vollbreite/Zero-Width/Trenner), Flags '+2'/'2e0' und
+// Rang '02'/'+2'/'.admin.' nie auf 0 loeschen, Zeitstempel
+// '0.00'/'-1' nie verifiziert, Premium-Plural/Synonyme ehrlich
+// 503, Health heilt Kern-Tabellen statt falschem DB-Fehler,
+// Wallet-Textbruch nie absenken (CAST REAL), DB-Fehler ehrlich
+// 503 statt 500. Floor nur MAX, Admin nur MrFlammenfurz.
 // Snapshot 96 (KI7, 5061-5070): Login/Register jede Schreibweise
 // (NFKC/Vollbreite/Zero-Width/E-Mail-Punkt), DB-Flags/Rang/Modus
 // active/wahr/t/haupt-admin/'2.0', Negativ-Zeitstempel nie
@@ -102,19 +109,36 @@ function isMainAdmin(u) {
   // 95/4964: jede Schreibweise (Vollbreite/Zero-Width/Leerzeichen),
   // aber keine Lookalikes - NFKC faltet nur echte Zeichenformen.
   return u.username.normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
-      .trim().toLowerCase() === MAIN_ADMIN_USERNAME
+      .trim().toLowerCase().replace(/[._\-\s]/g, '') === MAIN_ADMIN_USERNAME // 97/5161 Trenner-Variante
     && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
       || ROLES[roleNorm(u)] >= ROLES.admin);
 }
 // 92/4662: Alt-Text-Zeitstempel '0'/'false'/'null'/'' sind KEIN
 // Zeitpunkt (vorher galt email_verified_at='0' als bestaetigt und
 // suspended_until='false' lexikografisch als Sperre fuer immer).
-const presentTs = (v) => (typeof v === 'string'
-  // 96/5063: 'no'/'off'/'disabled'/'never' ist kein Zeitpunkt -
-  // email_verified_at='no' galt sonst als bestaetigt.
-  ? !['', '0', '0.0', 'false', 'null', 'no', 'nein', 'off', 'aus',
-      'disabled', 'never', '-', 'none', 'unverified'].includes(v.trim().toLowerCase())
-  : !!v && v !== 0);
+const presentTs = (v) => {
+  // 97/5163: '0.00'/'00'/'+0'/'-1' und negative Zahlen sind KEIN
+  // Zeitpunkt (vorher galt email_verified_at='0.00' als bestaetigt
+  // und deactivated_at='-1' als deaktiviert). Positive Alt-Zahl
+  // (Unix/Flag '1') bleibt ein Zeitpunkt.
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0;
+  if (typeof v === 'boolean') return v;
+  if (typeof v !== 'string') return !!v;
+  const t = v.trim().toLowerCase();
+  if (['', 'false', 'null', 'no', 'nein', 'off', 'aus',
+      'disabled', 'never', '-', 'none', 'unverified'].includes(t)) return false;
+  if (/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(t)) return Number(t) > 0;
+  return true;
+};
+// 97/5163: SQL-Spiegel von presentTs (keine kopierten Listen mehr,
+// die '0.00'/'-1' vergessen). ISO-Datum enthaelt T/Z/':' und ist
+// damit nie "numerisch"; '2026-01-01' castet auf 2026 > 0.
+const TS_ABSENT_SQL = (col) => {
+  const t = `lower(trim(CAST(COALESCE(${col},'') AS TEXT)))`;
+  return `(${col} IS NULL OR ${t} IN ('','false','null','no','nein','off','aus','disabled','never','-','none','unverified')
+    OR (${t} NOT GLOB '*[^0-9.+eE-]*' AND ${t} GLOB '*[0-9]*' AND CAST(${col} AS REAL) <= 0))`;
+};
+const VERIFIED_SQL = (col) => `(NOT ${TS_ABSENT_SQL(col)})`;
 // 96/5070: Ablauf/Sperre auch Unix-Sekunden/-Millisekunden und
 // DE-Datum (01.01.2028) echt parsen - vorher galt Unix-Sperre als
 // keine Sperre und Unix-Session wurde als korrupt geloescht.
@@ -123,9 +147,11 @@ function parseTsMs(v) {
     ? (v < 1e11 ? v * 1000 : v) : NaN;
   const raw = String(v ?? '').trim();
   if (!raw) return NaN;
-  if (/^\d{9,13}$/.test(raw)) { const n = Number(raw); return n < 1e11 ? n * 1000 : n; }
+  if (/^[+]?\d{9,13}(\.\d+)?$/.test(raw)) { const n = Number(raw); return n < 1e11 ? n * 1000 : n; } // 97/5170
   const de = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(raw);
   if (de) {
+    if (+de[2] < 1 || +de[2] > 12 || +de[1] < 1 || +de[1] > 31
+        || +(de[4] || 0) > 23 || +(de[5] || 0) > 59 || +(de[6] || 0) > 59) return NaN; // 97/5170 Sek. 99 rollte sonst gueltig
     const ms = Date.UTC(+de[3], +de[2] - 1, +de[1], +(de[4] || 0), +(de[5] || 0), +(de[6] || 0));
     const p = new Date(ms); // 31.02. rollt sonst auf Maerz = korrupt gueltig
     return p.getUTCDate() === +de[1] && p.getUTCMonth() === +de[2] - 1
@@ -160,7 +186,7 @@ function adminModeOn(u) {
   if (typeof v === 'boolean') return v;
   const t = flagText(v);
   if (t === '') return true;
-  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t) > 0;
+  if (/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(t)) return Number(t) > 0; // 97/5162 '+2'/'2e0' AN wie strictFlag
   if (['1', '1.0', 'true', 'on', 'an', 'yes', 'ja', 'enabled', 'aktiv', 'y', 'active', 'wahr', 't'].includes(t)) return true; // 95/4965+96/5063
   // 92/4661 + 93/4761: 'off'/'aus'/'disabled'/'hidden'/'versteckt'
   // ist AUS. Unbekannter Text ist fail-closed AUS (Admin versteckt),
@@ -1038,15 +1064,52 @@ const humanOk = (body) => body.human === true
 // die es nicht gibt, ist verboten - ehrlich 400, nichts passiert.
 const hasForeignField = (body, allowed) =>
   Object.keys(body).some((k) => !allowed.includes(k));
-// 96/5063: SQL-Spiegel von strictFlag (Alt-Text/Zahl >0) fuer
-// Login-Reihenfolge, Profil-Gate und Admin-Uebersicht.
-const FLAG_SQL = (col) => `((typeof(${col}) IN ('integer','real') AND ${col}>0)
-  OR lower(trim(CAST(COALESCE(${col},'') AS TEXT))) IN
-  ('1','1.0','01','+1','+1.0','2','2.0','true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t'))`;
-const MAIN_SQL = (alias) => `(lower(trim(${alias}.username))='mrflammenfurz'
+// 96/5063+97/5162: SQL-Spiegel von strictFlag - auch '+2'/'2e0'/
+// '1.00' ist gesetzt (vorher loeschte die Router-Normalisierung
+// solche Flags auf 0: Admin/Floor weg, Bann aufgehoben).
+const FLAG_SQL = (col) => {
+  const t = `lower(trim(CAST(COALESCE(${col},'') AS TEXT)))`;
+  return `((typeof(${col}) IN ('integer','real') AND ${col}>0)
+  OR ${t} IN ('true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t')
+  OR ((${t} GLOB '[0-9]*' OR ${t} GLOB '+[0-9]*')
+    AND ${t} NOT GLOB '*[^0-9.+eE-]*' AND ${t} NOT GLOB '*[0-9][+-]*'
+    AND ${t} NOT GLOB '*.*.*'
+    AND length(${t})-length(replace(${t},'e',''))<=1
+    AND CAST(${col} AS REAL)>0))`;
+};
+// 97/5161: DB-Schreibweisen normalisieren (Vollbreite, Zero-Width,
+// Leerzeichen) - Login fand sonst ein Alt-Konto mit Vollbreite-
+// Username/E-Mail nie, obwohl die Eingabe normalisiert war.
+const NORM_SQL = (col) => {
+  let e = `CAST(COALESCE(${col},'') AS TEXT)`;
+  for (const cp of [8203, 8204, 8205, 8206, 8207, 8288, 65279])
+    e = `replace(${e},char(${cp}),'')`;
+  const fw = (from, to) => { e = `replace(${e},'${from}','${to}')`; };
+  for (let i = 0; i < 26; i++) {
+    fw(String.fromCharCode(0xff41 + i), String.fromCharCode(97 + i));
+    fw(String.fromCharCode(0xff21 + i), String.fromCharCode(97 + i));
+  }
+  for (let i = 0; i < 10; i++) fw(String.fromCharCode(0xff10 + i), String(i));
+  fw('＠', '@'); fw('．', '.'); fw('＿', '_'); fw('－', '-');
+  return `lower(trim(replace(replace(${e},' ',''),char(9),'')))`;
+};
+// Trenner-frei fuer Username-Vergleiche (mr_flammenfurz = mrflammenfurz).
+const USERNAME_KEY_SQL = (col) =>
+  `replace(replace(replace(${NORM_SQL(col)},'.',''),'_',''),'-','')`;
+const usernameKey = (v) => norm(v).replace(/[._\-\s]/g, '');
+// 97/5162: Rang auch '02'/'+2'/'2.00'/'.admin.' (roleNorm-Spiegel).
+const ROLE_TEXT_SQL = (col) => `trim(lower(trim(COALESCE(${col},''))),'._- ')`;
+const ROLE_NUM_SQL = (col, n) => {
+  const t = ROLE_TEXT_SQL(col);
+  return `((${t} GLOB '[0-9]*' OR ${t} GLOB '+[0-9]*')
+    AND ${t} NOT GLOB '*[^0-9.+]*' AND ${t} NOT GLOB '*.*.*'
+    AND CAST(${col} AS REAL)=${n})`;
+};
+const MAIN_SQL = (alias) => `(${USERNAME_KEY_SQL(`${alias}.username`)}='mrflammenfurz'
   AND (${FLAG_SQL(`${alias}.is_main_admin`)} OR ${FLAG_SQL(`${alias}.is_admin`)}
-  OR lower(trim(COALESCE(${alias}.role,''))) IN
-  ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin','2','2.0','3','3.0')))`;
+  OR ${ROLE_TEXT_SQL(`${alias}.role`)} IN
+  ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin')
+  OR ${ROLE_NUM_SQL(`${alias}.role`, 2)} OR ${ROLE_NUM_SQL(`${alias}.role`, 3)}))`;
 
 // ---------- auth ----------
 async function register(env, req, body) {
@@ -1102,7 +1165,7 @@ async function register(env, req, body) {
   // nach dem Insert am Mail-Versand zu scheitern (email_failed).
   if (!emailConfigured(env) && !devMode) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
   if (emailConfigured(env) && !emailReady(env)) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
-  const existing = await first(env, 'SELECT id FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?2', username, email); // 93/100x: Alt-Mischschreibung darf kein Doppelkonto geben
+  const existing = await first(env, `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2`, usernameKey(username), email); // 93+97/5161: keine Doppelkonten per Schreibweise/Trenner
   if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
   const passwordHash = await hashPassword(password);
   let user;
@@ -1240,7 +1303,7 @@ async function verifyEmail(env, req, body) {
         usedAt, legacyRow.id).catch(() => null);
       if (!claim?.meta?.changes) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
       try {
-        await run(env, `UPDATE users SET email_verified_at=CASE WHEN email_verified_at IS NULL OR lower(trim(CAST(email_verified_at AS TEXT))) IN ('','0','false','null') THEN ?1 ELSE email_verified_at END, updated_at=?1 WHERE id=?2`, nowIso(), legacyRow.user_id);
+        await run(env, `UPDATE users SET email_verified_at=CASE WHEN ${TS_ABSENT_SQL('email_verified_at')} THEN ?1 ELSE email_verified_at END, updated_at=?1 WHERE id=?2`, nowIso(), legacyRow.user_id); // 97/5163 '0.00' echt setzen
         const user = await first(env, 'SELECT * FROM users WHERE id=?1', legacyRow.user_id);
         if (!user) throw new Error('user_missing_after_verify');
         const token = await createSession(env, req, user.id); // straight into the app, signed in
@@ -1279,7 +1342,7 @@ async function verifyEmail(env, req, body) {
   const usedAt = await consumeEmailToken(env, row);
   if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   try {
-    await run(env, `UPDATE users SET email_verified_at=CASE WHEN email_verified_at IS NULL OR lower(trim(CAST(email_verified_at AS TEXT))) IN ('','0','false','null') THEN ?1 ELSE email_verified_at END, updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
+    await run(env, `UPDATE users SET email_verified_at=CASE WHEN ${TS_ABSENT_SQL('email_verified_at')} THEN ?1 ELSE email_verified_at END, updated_at=?1 WHERE id=?2`, nowIso(), row.user_id); // 97/5163
     const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
     if (!user) throw new Error('user_missing_after_verify');
     const token = await createSession(env, req, user.id); // straight into the app, signed in
@@ -1311,7 +1374,7 @@ async function resendVerification(env, req, body) {
   if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
   // 95/4962: Alt-Dublette gleicher E-Mail (exakt klein, aber schon
   // bestaetigt/gesperrt) blockierte den Link fuer das echte Konto.
-  const cands = await all(env, 'SELECT * FROM users WHERE lower(trim(email))=?1 ORDER BY id ASC', email);
+  const cands = await all(env, `SELECT * FROM users WHERE ${NORM_SQL('email')}=?1 ORDER BY id ASC`, email); // 97/5161
   const user = cands.find((u) => !verifiedAt(u) && (!strictFlag(u.is_banned) || isMainAdmin(u))) || null;
   if (user && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
   return generic;
@@ -1319,6 +1382,7 @@ async function resendVerification(env, req, body) {
 
 const authTablesByDb = new WeakMap();
 async function ensureAuthTables(env) {
+  if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = authTablesByDb.get(env.DB);
   if (st?.ready) return;
   if (st?.promise) return st.promise;
@@ -1327,6 +1391,21 @@ async function ensureAuthTables(env) {
     await run(env, "CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     // profiles fehlt -> currentUser-JOIN kippt jede Route inkl. /api/me.
     await run(env, "CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY,account_visibility TEXT,show_city INTEGER,show_distance INTEGER)");
+    // 97/5165: email_tokens fehlte hier - Bestaetigung/Reset endete
+    // ohne Router-Compat mit 500, Health meldete falschen DB-Fehler.
+    await run(env, "CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,purpose TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+    // Kern-Spalten an Alt-users heilen (nur wenn Tabelle existiert,
+    // nie eine Fake-users-Tabelle anlegen).
+    const userCols = await env.DB.prepare('PRAGMA table_info(users)').all();
+    if ((userCols.results || []).length) {
+      for (const [n, d] of [['display_name', "TEXT NOT NULL DEFAULT ''"], ['password_hash', 'TEXT'],
+        ['birthdate', 'TEXT'], ['email_verified_at', 'TEXT'], ['role', "TEXT NOT NULL DEFAULT 'user'"],
+        ['is_admin', 'INTEGER NOT NULL DEFAULT 0'], ['is_main_admin', 'INTEGER NOT NULL DEFAULT 0'],
+        ['admin_mode', 'INTEGER NOT NULL DEFAULT 1'], ['is_banned', 'INTEGER NOT NULL DEFAULT 0'],
+        ['deactivated_at', 'TEXT'], ['suspended_until', 'TEXT'], ['city', 'TEXT']])
+        if (!(userCols.results || []).some((c) => c.name === n))
+          await run(env, `ALTER TABLE users ADD COLUMN ${n} ${d}`);
+    }
     for (const [table, cols] of [['sessions', [['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
       ['rate_limits', [['window_start', 'INTEGER NOT NULL DEFAULT 0'], ['count', 'INTEGER NOT NULL DEFAULT 0']]],
       ['profiles', [['account_visibility', 'TEXT'], ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]]]) {
@@ -1388,12 +1467,10 @@ async function login(env, req, body) {
   // 96/5070: Haupt-Admin/bestaetigte Dubletten zuerst, sonst fiel
   // das echte Konto bei >5 Alt-Dubletten aus dem LIMIT-5-Fenster.
   const cands = await all(env,
-    `SELECT * FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?1
+    `SELECT * FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2
      ORDER BY CASE WHEN ${MAIN_SQL('users')} THEN 0 ELSE 1 END,
-       CASE WHEN email_verified_at IS NOT NULL
-         AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN
-         ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none','unverified')
-         THEN 0 ELSE 1 END, id ASC LIMIT 5`, loginId);
+       CASE WHEN ${VERIFIED_SQL('email_verified_at')} THEN 0 ELSE 1 END, id ASC LIMIT 5`,
+    usernameKey(loginId), loginId); // 97/5161 jede Schreibweise/Trenner
   let user = null;
   for (const c of cands) {
     if (await verifyPassword(password, c.password_hash)) {
@@ -1457,7 +1534,7 @@ async function passwordResetRequest(env, req, body) {
   try { await ensureAuthTables(env); } catch { return generic; }
   if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
-  const cands = await all(env, 'SELECT * FROM users WHERE lower(trim(email))=?1 ORDER BY id ASC', email); // 95/4962
+  const cands = await all(env, `SELECT * FROM users WHERE ${NORM_SQL('email')}=?1 ORDER BY id ASC`, email); // 97/5161 // 95/4962
   const user = cands.find((u) => verifiedAt(u)) || null;
   if (user && verifiedAt(user) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
   return generic;
@@ -1575,6 +1652,7 @@ const PROFILE_IMAGE_CAPS = { avatar: 300 * 1024, banner: 600 * 1024 };
 const PROFILE_IMAGE_BODY_MAX = { avatar: 600000, banner: 1100000 };
 const profileTablesByDb = new WeakMap();
 async function ensureProfileTables(env) {
+  if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = profileTablesByDb.get(env.DB);
   if (st?.ready) return;
   if (st?.promise) return st.promise;
@@ -2139,6 +2217,7 @@ function walletView(w, user) {
 }
 const walletTablesByDb = new WeakMap();
 async function ensureWalletTables(env) {
+  if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = walletTablesByDb.get(env.DB);
   if (st?.ready) return;
   if (st?.promise) return st.promise;
@@ -2171,9 +2250,9 @@ async function getWallet(env, user) {
     await run(env,
       `UPDATE wallets SET
          coins=CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,?1)
-                    ELSE MAX(COALESCE(CAST(coins AS INTEGER),0),?1) END,
+                    ELSE MAX(COALESCE(CAST(coins AS REAL),0),?1) END,
          diamonds=CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,?2)
-                    ELSE MAX(COALESCE(CAST(diamonds AS INTEGER),0),?2) END,
+                    ELSE MAX(COALESCE(CAST(diamonds AS REAL),0),?2) END,
          updated_at=?3
        WHERE user_id=?4 AND (typeof(coins) NOT IN ('integer','real') OR coins<?1
                           OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<?2)`,
@@ -2399,7 +2478,7 @@ async function createReport(env, req, user, body) {
   if (!(await limitBy(env, req, 'report', String(user.id), 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Meldungen.');
   let targetId = null;
   if (body.target_username) {
-    const t = await first(env, 'SELECT id FROM users WHERE lower(username)=?1', norm(body.target_username)); // 93/100x
+    const t = await first(env, `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1`, usernameKey(body.target_username)); // 93+97/5161
     if (!t || t.id === user.id) return json(202, { ok: true }); // generic, no leak
     targetId = t.id;
   }
@@ -2556,6 +2635,7 @@ const GAME_ROOM_DDL = [
 // Snapshot 52 (KI7): wie Router-Compat je DB-Objekt statt global.
 const gameTablesByDb = new WeakMap();
 function ensureGameTables(env) {
+  if (!env?.DB) throw new Error('db_unavailable'); // 97/5165
   let gameTablesReady = gameTablesByDb.get(env.DB);
   if (!gameTablesReady) {
     gameTablesReady = (async () => {
@@ -3393,6 +3473,9 @@ export async function handleRequest(req, env) {
       // sondern alle Kern-Tabellen, ohne die Registrierung/Login/
       // Bestaetigung/Wallet wirklich scheitern wuerden. Keine
       // Nutzerzahlen, nur Ja/Nein je Tabelle.
+      // 97/5165: heilbare Kern-Tabellen erst heilen, dann messen -
+      // sonst falscher DB-Fehler, obwohl Login/Register laufen.
+      try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* Probe unten ehrlich */ }
       const checks = { users: false, sessions: false, profiles: false,
         wallets: false, email_tokens: false, rate_limits: false };
       try {
@@ -3487,18 +3570,20 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // 96/5065: Synonyme (abo/vip/pro/plus/membership/paywall/
     // topup/buy-coins/aufladen, premium_buy) ehrlich 503 statt
     // 401/404; Segmentgrenzen schuetzen /api/profiles u. ae.
-    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|paywall|topup|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy)(\/|$|[-_.])/.test(path)
-        || /^\/api\/wallet\/(topup|aufladen|buy)(\/|$|[-_.])/.test(path)) {
-      if (method === 'GET' && ['/api/premium', '/api/premium/status',
-        '/api/subscription', '/api/subscription/status', '/api/abo', '/api/abo/status',
-        '/api/vip', '/api/pro', '/api/plus', '/api/membership', '/api/membership/status'].includes(path))
+    // 97/5164: auch Plural/Synonyme (premiums/subscriptions/abos/
+    // wallet/top-up/coins/topup/buy/premium) ehrlich 503 bzw.
+    // Status-GET statt 401/404/405. /api/profiles bleibt frei
+    // (Segmentgrenze hinter pro).
+    if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|paywall|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/premium|premium\/kaufen)s?(\/|$|[-_.])/.test(path)
+        || /^\/api\/wallet\/(topup|top-up|aufladen|buy)(\/|$|[-_.])/.test(path)) {
+      if (method === 'GET' && /^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|paywall)s?([-/_](status|info))?$/.test(path))
         return json(200, { ok: true, premium_extras_only: true,
           premium_required_for_basic: false, premium_purchase_enabled: false,
           real_money_topup_enabled: false,
           message: 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
-      return /topup|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy/.test(path)
+      return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy/.test(path)
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
         : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
@@ -3695,17 +3780,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         `SELECT u.*, p.account_visibility AS account_visibility,
                 p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
          FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-         WHERE lower(trim(u.username))=lower(trim(?1)) AND u.email_verified_at IS NOT NULL
-         AND lower(trim(CAST(u.email_verified_at AS TEXT))) NOT IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none','unverified')
+         WHERE ${USERNAME_KEY_SQL('u.username')}=?1 AND ${VERIFIED_SQL('u.email_verified_at')}
          AND (NOT ${FLAG_SQL('u.is_banned')} OR ${MAIN_SQL('u')})
-         AND (u.suspended_until IS NULL
-           OR lower(trim(CAST(u.suspended_until AS TEXT))) IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none')
+         AND (${TS_ABSENT_SQL('u.suspended_until')}
            OR (julianday(u.suspended_until) IS NOT NULL AND julianday(u.suspended_until)<=julianday('now'))
            OR (trim(CAST(u.suspended_until AS TEXT)) GLOB '[0-9]*'
                AND trim(CAST(u.suspended_until AS TEXT)) NOT GLOB '*[^0-9]*'
                AND CAST(u.suspended_until AS INTEGER) < CAST(strftime('%s','now') AS INTEGER))
            OR ${MAIN_SQL('u')})
-         AND (u.deactivated_at IS NULL OR lower(trim(CAST(u.deactivated_at AS TEXT))) IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none'))`, userMatch[1]);
+         AND ${TS_ABSENT_SQL('u.deactivated_at')}`, usernameKey(userMatch[1])); // 97/5161+5163
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
       let canSee = target.id === user.id || (target.account_visibility || 'public') === 'public';
       if (!canSee && target.account_visibility === 'followers') {
@@ -3875,7 +3958,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         const stats = await first(env,
           `SELECT (SELECT COUNT(*) FROM users) AS users,
-                  (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN ('','0','0.0','false','null','no','nein','off','aus','disabled','never','-','none','unverified')) AS verified,
+                  (SELECT COUNT(*) FROM users WHERE ${VERIFIED_SQL('email_verified_at')}) AS verified,
                   (SELECT COUNT(*) FROM users WHERE ${FLAG_SQL('is_banned')}) AS banned,
                   (SELECT COUNT(*) FROM reports WHERE lower(trim(status))='open') AS open_reports,
                   (SELECT COUNT(*) FROM sessions WHERE julianday(expires_at)>julianday('now')
@@ -3899,7 +3982,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         // Escape LIKE wildcards: q is a literal search, not a pattern.
         const q = `%${norm(url.searchParams.get('q') || '').slice(0, 80).replace(/[%_\\]/g, '\\$&')}%`;
         const rows = await all(env,
-          `SELECT * FROM users WHERE username LIKE ?1 ESCAPE '\\' OR display_name LIKE ?1 ESCAPE '\\' ORDER BY id DESC LIMIT 101`, q);
+          `SELECT * FROM users WHERE ${NORM_SQL('username')} LIKE ?1 ESCAPE '\\' OR lower(COALESCE(display_name,'')) LIKE ?1 ESCAPE '\\' ORDER BY id DESC LIMIT 101`, q); // 97/5161
         return json(200, { ok: true, truncated: rows.length > 100,
           users: rows.slice(0, 100).map((u) => adminUserView(u, user)) });
       }
@@ -4058,6 +4141,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // falscher DB-Fehler; Guthaben wurde nicht gesenkt/geaendert.
     if (e && e.message === 'wallet_unavailable')
       return fail(503, 'wallet_unavailable', 'Guthaben gerade nicht verfügbar. Es wurde nichts geändert, bitte gleich erneut versuchen.');
+    // 97/5167: echter DB-Fehler (Lock/fehlende Tabelle) ehrlich
+    // 503 statt 500 - Login meldet dann nie faelschlich "falsches
+    // Passwort"/Interner Fehler bei gesunder Health.
+    if (/D1_ERROR|database is locked|no such table|no such column|SQLITE|readonly database|database disk image/i.test(String(e && e.message || ''))) {
+      console.error('app db', e && e.message);
+      return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+    }
     console.error('app', e && e.message);
     // Always JSON, never an empty/HTML error (that broke login once).
     return json(500, { ok: false, code: 'internal_error', error: 'Interner Fehler. Bitte versuche es gleich erneut.' });

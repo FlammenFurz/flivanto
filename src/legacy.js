@@ -1,3 +1,12 @@
+// Snapshot 97 (KI9, 5181-5190): Haupt-Admin-Schutz wie
+// moderation.js per Name MrFlammenfurz (nie gesperrt/geloescht/
+// Dating-pausiert, Wallet-Floor nie gesenkt), Admin-Rechte weiter
+// nur mit Flag/Rolle + Admin-Modus AN (AUS fail-closed). Dating-
+// Bio-Meldung nennt echte Schwelle (schwer/Wiederholung 2 statt
+// starr /3). Live-Felder nutzen classifyFields: Nachrichten-
+// Prozess-Rahmung stuft CSAM-Titel auf Block statt Permanent,
+// Doku-Feigenblatt waescht nichts rein. Kein Suchtext, keine
+// Fake-Daten, Wallet nie gesenkt.
 // Snapshot 96 (KI9, 5081-5090): Manueller Bann (update-user/
 // Meldung) stuft CSAM-Permanent nicht mehr auf 'manual' herunter,
 // Entbannung auch bei kaputter Strike-/Permanent-Art ohne
@@ -66,7 +75,7 @@
 // Kontext 'dating') statt nur per Client-check-text - direkter API-Aufruf
 // darf die Moderation nicht umgehen. moderation.js importiert nichts von
 // hier, also kein Zyklus.
-import { moderate, ensureModeration, classifyText } from './moderation.js';
+import { moderate, ensureModeration, classifyText, classifyFields } from './moderation.js'; // Snapshot 97: Felder wie moderation.js
 // Snapshot 51 (KI4): Spiel-Engine in game-engine.js, geteilt mit den
 // Spiele-Raeumen ohne Stream (app.js). Sitz-ID im Live = user_id.
 import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as liveGameInit, gamePlay, gameView, parseState } from './game-engine.js';
@@ -125,9 +134,9 @@ async function createSession(env,userId,request){
   // einen kuenftigen Aufrufer ohne eigene Pruefung.
   let user=null;
   try{user=await env.DB.prepare('SELECT username,is_admin,role,is_main_admin,admin_mode,is_banned,email_verified_at,birthdate,deactivated_at FROM users WHERE id=?').bind(userId).first()}
-  catch(e){user=await env.DB.prepare('SELECT is_banned,email_verified_at,NULL AS birthdate FROM users WHERE id=?').bind(userId).first()}
+  catch(e){user=await env.DB.prepare('SELECT username,is_banned,email_verified_at,NULL AS birthdate FROM users WHERE id=?').bind(userId).first()} // Snapshot 97: Username fuer Haupt-Admin-Schutz auch in Alt-DB
   const age=user?ageFromBirthdate(user.birthdate):null;
-  const appealOnly96=!!user&&bannedFlag(user.is_banned)&&!isMainAdmin(user);
+  const appealOnly96=!!user&&bannedFlag(user.is_banned)&&!isMainAdminName(user); // Snapshot 97: Haupt-Admin nie Einspruch-only
   // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei is_banned=1).
   // Snapshot 96: unverifiziert+gesperrt bekommt Einspruch-Sitzung
   // (moderation.js erlaubt den Einspruch, Login verweigerte sie).
@@ -156,14 +165,14 @@ async function getSessionUser(request,env){
   try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}
   catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,NULL AS admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e2){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}catch(e3){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND julianday(s.expires_at)>julianday('now')`).bind(tokenHash).first()}}}
   if(!user)return null;
-  if((!user.email_verified_at||user.deactivated_at)&&!(bannedFlag(user.is_banned)&&!isMainAdmin(user)))await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run(); // Snapshot 96: unverifiziert/deaktiviert+gesperrt behaelt Einspruch-Sitzung
+  if((!user.email_verified_at||user.deactivated_at)&&!(bannedFlag(user.is_banned)&&!isMainAdminName(user)))await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run(); // Snapshot 96: unverifiziert/deaktiviert+gesperrt behaelt Einspruch-Sitzung
   else{try{await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=datetime('now','-5 minutes'))").bind(tokenHash).run()}catch(e){}}
   return user;
 }
 async function requireUser(request,env){
   const user=await getSessionUser(request,env);
   if(!user)return {error:json({ok:false,code:'unauthorized',error:'Bitte zuerst anmelden'},401)};
-  if(bannedFlag(user.is_banned)&&!isMainAdmin(user))return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)}; // Haupt-Admin nie gesperrt
+  if(bannedFlag(user.is_banned)&&!isMainAdminName(user))return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)}; // Haupt-Admin nie gesperrt
   if(!user.email_verified_at)return {error:json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse.'},403)};
   if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
@@ -179,7 +188,7 @@ const flagSql=(alias,col)=>`lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT
 // (Instant/Offset, Sentinel frei, unlesbar fail-closed, Haupt-
 // Admin nie) fuer Login-Anzeige/Admin-Liste.
 function suspensionInfo96(u){
- if(!u||isMainAdmin(u))return null;
+ if(!u||isMainAdminName(u))return null; // Snapshot 97
  if(bannedFlag(u.is_banned))return{permanent:true,until:null,kind:String(u.suspension_kind||'permanent').trim().toLowerCase()||'permanent'};
  const raw=u.suspended_until==null?'':String(u.suspended_until).trim();
  if(!raw||['0','false','null'].includes(raw.toLowerCase()))return null;
@@ -247,6 +256,10 @@ const MAIN_ADMIN_USERNAME='mrflammenfurz';
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag ODER Admin-Rang).
 // Nur Flag zu pruefen liess einen Rang-Haupt-Admin am Wallet-Floor vorbei.
 const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.trim().toLowerCase()===MAIN_ADMIN_USERNAME&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||roleNorm95(u)==='admin'||roleNorm95(u)==='superadmin'); // Snapshot 95: Rolle trim/case + Alt-Flags, nie gesperrt
+// Snapshot 97: Schutz != Rechte (wie moderation.js Snapshot 94/96):
+// Name MrFlammenfurz schuetzt vor Sperre/Loeschung/Wallet-Senkung
+// auch wenn Flag/Rolle in Alt-DB fehlen, Admin-Rechte gibt er nie.
+const isMainAdminName=u=>!!u&&typeof u.username==='string'&&u.username.trim().toLowerCase()===MAIN_ADMIN_USERNAME;
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
@@ -510,10 +523,10 @@ async function moderateDatingBio(env,user,bio,label='Die Dating-Bio'){
   let code='blocked',error=`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert.`;
   if(r.main_admin)error=`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. (Haupt-Admin: keine Verwarnung, keine Sperre.)`;
   else if(r.permanent){code='permanent_ban';error=`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`}
-  else if(r.strike){code='strike';error=`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`}
-  else if(r.warned){code='warning';error=r.deduped
-    ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. Deine Verwarnung ${r.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
-    :`⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`}
+  else if(r.strike){code='strike';error=`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – ${r.threshold||3} Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`} // Snapshot 97: echte Schwelle
+  else if(r.warned){code='warning';const th97=r.threshold||3,left97=r.warnings_left??Math.max(th97-(r.warnings||0),0);error=r.deduped
+    ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. Deine Verwarnung ${r.warnings}/${th97} gilt weiter – noch ${left97} Verwarnung${left97===1?'':'en'} bis zur Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
+    :`⚠️ Verwarnung ${r.warnings}/${th97}: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. Noch ${left97} Verwarnung${left97===1?'':'en'} bis zur Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`}
   return json({ok:false,error,code,moderation:r},403);
 }
 function cleanText(v,max){
@@ -1274,7 +1287,7 @@ async function insertVoiceReport(env,reporterId,targetId,voiceType,voiceId,reaso
   return !!(r.meta&&r.meta.changes);
 }
 function isReportProtectedAdmin(user){
-  return isMainAdmin(user)||roleRank(effectiveRole(user))>=roleRank('admin');
+  return isMainAdminName(user)||roleRank(effectiveRole(user))>=roleRank('admin'); // Snapshot 97: Haupt-Admin nie Dating-pausiert
 }
 async function maybeAutoSuspendDatingForUnderageReports(env,targetId){
   let target=null;
@@ -2409,7 +2422,7 @@ const COIN_EUR=0.0149,DIAMOND_EUR=0.01;
 // (=100 Mio. EUR), Diamanten mind. 55.500.000.000 (=555 Mio. EUR),
 // gesamt 655 Mio. EUR. Shop-Kauf und Wallet-Adjust duerfen nie darunter.
 const MAIN_ADMIN_WALLET_FLOOR={coins:6711409396,diamonds:55500000000};
-const walletFloorFor=u=>isMainAdmin(u)?MAIN_ADMIN_WALLET_FLOOR:{coins:0,diamonds:0};
+const walletFloorFor=u=>isMainAdminName(u)?MAIN_ADMIN_WALLET_FLOOR:{coins:0,diamonds:0}; // Snapshot 97: Floor nie senken
 const SHOP_CATEGORIES=[
  {id:'coins',label:'Coins aufladen',icon:'🪙'},
  {id:'diamonds',label:'Diamanten',icon:'💎'},
@@ -2511,7 +2524,7 @@ async function loadWallet(env,userId,user){
  // MAX('text',Floor) der Text (SQLite-Typordnung), kaputter Altbestand
  // blieb so unter dem Floor. Numerisch exakt MAX, NULL/Text wird auf
  // mindestens den Floor repariert, nie darunter.
- if(isMainAdmin(user)&&user.id===userId)
+ if(isMainAdminName(user)&&user.id===userId) // Snapshot 97
    await env.DB.prepare(`UPDATE wallets SET coins=CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,?) ELSE MAX(COALESCE(CAST(coins AS INTEGER),0),?) END,diamonds=CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,?) ELSE MAX(COALESCE(CAST(diamonds AS INTEGER),0),?) END,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (typeof(coins) NOT IN ('integer','real') OR coins<? OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<?)`)
      .bind(MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds,MAIN_ADMIN_WALLET_FLOOR.diamonds,userId,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds).run();
  const w=await env.DB.prepare('SELECT coins,diamonds FROM wallets WHERE user_id=?').bind(userId).first();
@@ -3025,7 +3038,11 @@ async function moderateLiveFields(env,me,fields,source='live-gift',suffix='Es wu
  for(const f of fields){if(!f||!String(f).trim())continue;const c=classifyText(f,source);
   if(rank[c.action]>rank[worstCls.action]){worst=f;worstCls=c}}
  if(!worst)return null;
- if(worstCls.action==='block'&&classifyText(fields.filter(Boolean).join(' '),source).action==='allow')return null;
+ const fieldsCls=classifyFields(fields.filter(Boolean),source); // Snapshot 97: wie moderation.js (Nachrichten-Prozess Block statt Permanent)
+ if(fieldsCls.action==='allow')return null;
+ if(fieldsCls.action==='block'&&worstCls.action==='permanent')
+  return json({ok:false,code:'blocked',error:`🚫 Blockiert: schwer verbotene Inhalte sind in Flivanto verboten. ${suffix}`,moderation:{allowed:false,cls:fieldsCls,blocked:true}},403);
+ if(worstCls.action==='block'&&fieldsCls.action==='allow')return null;
  return moderateLiveText(env,me,worst,source,suffix);
 }
 function liveGiftEffectView(row){
@@ -3579,7 +3596,7 @@ async function handleSearchBuild(request,env,url,path){
  }
  if(request.method==='POST'&&(path==='me/deactivate'||path==='me/delete')){
   const isDelete=path==='me/delete';
-  if(isMainAdmin(me))return json({ok:false,error:'Das Haupt-Admin-Konto kann hier nicht deaktiviert oder gelöscht werden, damit das geschützte Guthaben erhalten bleibt.'},403);
+  if(isMainAdminName(me))return json({ok:false,error:'Das Haupt-Admin-Konto kann hier nicht deaktiviert oder gelöscht werden, damit das geschützte Guthaben erhalten bleibt.'},403);
   if(!await rateLimit(env,me.id,isDelete?'account_delete':'account_deactivate',5,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten und erneut versuchen.'},429);
   const row=await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(me.id).first();
@@ -5440,7 +5457,7 @@ async function handleApiRequest(context){
       dating_suspended:!!loaded.p.dating_suspended},url);
     if(checked.error)return checked.error; // atomar: bei Fehler wird NICHTS gespeichert
     const n=checked.next;
-    if('display_name' in parsed.body&&isImpersonatingName(n.display_name,loaded.u.username)&&!isMainAdmin(auth.user))
+    if('display_name' in parsed.body&&isImpersonatingName(n.display_name,loaded.u.username)&&!isMainAdminName(auth.user))
       return json({ok:false,code:'name_reserved',error:'Dieser Name ist reserviert. Bitte wähle einen anderen. Es wurde nichts gespeichert.'},400);
     // Snapshot 51: Name/Bio/Interessen serverseitig moderieren.
     {const modText=[('display_name' in parsed.body?n.display_name:''),('bio' in parsed.body?(n.bio||''):''),('interests' in parsed.body?(n.interests||''):'' )].filter(Boolean).join(' ');
@@ -5865,7 +5882,7 @@ async function handleApiRequest(context){
     // Snapshot 54 (KI8): erst Berechtigung pruefen, dann Token
     // verbrauchen (wie app.js) - sonst verbrannte ein gesperrtes/
     // deaktiviertes Konto seinen Link. Haupt-Admin nie gesperrt.
-    if(bannedFlag(row.is_banned)&&!isMainAdmin(row))
+    if(bannedFlag(row.is_banned)&&!isMainAdminName(row))
       return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt. Es wurde keine Anmeldung erstellt.'},403);
     if(row.deactivated_at)
       return json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert. Es wurde keine Anmeldung erstellt.'},403);
@@ -6841,8 +6858,8 @@ async function handleApiRequest(context){
         if(classifyText(displayName,'profile').action!=='allow')
           return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt.'},400);
       }
-      if(isMainAdmin(target)){
-        if(nextRole!=='superadmin'||isBanned===1)
+      if(isMainAdminName(target)){ // Snapshot 97: nie sperren/degradieren, Rechte weiter Flag/Rolle
+        if((isMainAdmin(target)&&nextRole!=='superadmin')||isBanned===1)
           return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gesperrt oder degradiert werden'},403);
         if(targetId!==admin.id)
           return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann von anderen Admins nicht geändert werden'},403);
@@ -6891,7 +6908,7 @@ async function handleApiRequest(context){
         return json({ok:false,code:'idempotency_key_invalid',error:'Bitte gültigen Idempotency-Key angeben.'},400);
       const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
-      if(isMainAdmin(target)&&targetId!==admin.id)
+      if(isMainAdminName(target)&&targetId!==admin.id) // Snapshot 97
         return json({ok:false,code:'main_admin_protected',error:'Das Guthaben des Haupt-Admins kann nur er selbst ändern'},403);
       if(targetId!==admin.id&&roleRank(effectiveRole(target))>=actorRank)
         return json({ok:false,error:'Du kannst das Guthaben nur bei niedrigerem Rang ändern'},403);
@@ -6970,7 +6987,7 @@ async function handleApiRequest(context){
       if(!Number.isSafeInteger(targetId)||targetId<1||targetId===admin.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
       const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
-      if(isMainAdmin(target))return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gelöscht werden'},403);
+      if(isMainAdminName(target))return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gelöscht werden'},403); // Snapshot 97
       if(roleRank(effectiveRole(target))>=actorRank)return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang löschen'},403);
       if(effectiveRole(target)==='superadmin'){
         const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('','0','false','null')").first();
@@ -7035,7 +7052,7 @@ async function handleApiRequest(context){
       const targetId=report.reported_id;
       const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404); // Snapshot 95: geloeschtes Ziel war Fake-Erfolg (Meldung actioned, nichts gesperrt)
-      if((action==='ban'||action==='dating_suspend')&&isMainAdmin(target))
+      if((action==='ban'||action==='dating_suspend')&&isMainAdminName(target)) // Snapshot 97
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
           :json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gesperrt oder pausiert werden'},403);
@@ -7136,7 +7153,7 @@ async function handleApiRequest(context){
       const row=await env.DB.prepare(`SELECT x.id,x.${ownerCol} AS user_id,x.mime,x.data_base64,x.byte_size,x.duration_ms,${type==='live_voice'?'NULL':"x.deleted_at"} AS deleted_at,u.username,u.role,u.is_admin,u.is_main_admin
         FROM ${table} x JOIN users u ON u.id=x.${ownerCol} WHERE x.id=?`).bind(Number(rawId)).first().catch(()=>null);
       if(!row||row.deleted_at)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
-      if(isMainAdmin(row)&&row.user_id!==admin.id)
+      if(isMainAdminName(row)&&row.user_id!==admin.id) // Snapshot 97
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
           :json({ok:false,code:'main_admin_protected',error:'Inhalte des Haupt-Admins kann nur er selbst moderieren'},403);
@@ -7161,7 +7178,7 @@ async function handleApiRequest(context){
       const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin,u.is_main_admin,${table==='comment_voice_messages'?'x.deleted_at':'NULL'} AS deleted_at
         FROM ${table} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
       if(!item||item.deleted_at)return json({ok:false,error:'Inhalt nicht gefunden'},404); // Snapshot 90 (4486): geloeschte Voice bleibt weg
-      if(isMainAdmin(item)&&item.user_id!==admin.id&&action!=='restore')
+      if(isMainAdminName(item)&&item.user_id!==admin.id&&action!=='restore') // Snapshot 97
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
           :json({ok:false,code:'main_admin_protected',error:'Inhalte des Haupt-Admins kann nur er selbst moderieren'},403);

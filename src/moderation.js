@@ -1,3 +1,28 @@
+// Flivanto Moderation (Snapshot 97, KI9, Aufgaben 5181-5190):
+// Fehlalarme weg: Kinder/Maedchen spielen/Fest/Ballett Bilder,
+// baby/kids family/playing photos, Protest gegen Rassismus und
+// Auslaenderfeindlichkeit, escort car/car escort, Kuschelpartner
+// mit Beziehung/Film waren Block/Warnung. Gruppen-Stereotyp
+// (Trans/Schwule/Drag verfuehren Kinder, Schwule paedophil) war
+// CSAM-Permanent/Block, jetzt Extrem-Warnung (Doku/Faktencheck/
+// Nachrichten-Prozess frei). Luecken zu: Fremde/Islam uebernehmen,
+// Scharia aufzwingen, EN taking over/Jews run Hollywood/groom
+// kids, heisse Nacht gesucht, mache alles fuer Coins/Diamanten,
+// hookup/no strings attached, private pics/photos verkaufen,
+// Doxxing EN/Handynummer online stellen, fake id/passport/drivers
+// license/stolen credit cards, Suizid-Anleitung Wortfolgen
+// (Praevention/Hilfe/Hotline frei). Voice-Kontexte wie ihr Kanal
+// (dating-voice=Dating, live-voice=Live-Chat, comment-voice=
+// Kommentar; Quelle bleibt Enum). Permanent-Konto: Warnung/Strike
+// stuft suspension_kind nicht mehr auf strike herunter, kein
+// Extra-Strike, naechste Stufe ehrlich permanent; Strike-Rest-
+// Warnungen ehrlich statt warnings=0. Kern: Warnung1/2, 3. Strike
+// 1->7->30->permanent (schwer/wiederholt Schwelle 2), CSAM sofort
+// permanent + Sessions weg, Haupt-Admin MrFlammenfurz nie Warnung/
+// Strike/Bann (Inhalt blockiert), Admin-Modus AUS fail-closed,
+// Doku/Nachrichten/Geschichte/Bildung/Gesundheit/Hardtekk frei,
+// kein Suchtext nur Kategorie/Quelle-Enum, Dedup 10 Min., aktiv
+// 90 Tage, Wallet nie beruehrt.
 // Flivanto Moderation (Snapshot 96, KI9, Aufgaben 5081-5090):
 // Luecken zu: Stereotype (Gruppe an allem schuld, Segregation
 // Kinder nicht mit Schwarzen spielen, Afrikaner bringen Ebola,
@@ -840,7 +865,7 @@ const PROFILE_FRAME=['ueber','about','thema','gegen','praevention','beratung','j
 export function classifyText(raw,context='search'){
  // Snapshot 54: Aliase, damit Raeume/Live/Links nicht als 'chat'
  // durchrutschen bzw. ihre eigene (oeffentliche) Strenge bekommen.
- context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite'}[context]||context; // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
+ context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'youtube-search'}[context]||context; // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
  const norm=normalizeText(raw);
  if(!norm.trim())return{action:'allow'};
  // Bekannte Werke mit 'Sex' im Namen sind keine Pornografie; nur die
@@ -883,6 +908,21 @@ export function classifyText(raw,context='search'){
   .replace(/\bdirty\s+chat\b(?=(?:\s+\w+){0,4}\s+(?:spam|sicherheit|warnung|security|safety)\b)/g,' ').replace(/\bhot\s+pics\b(?=(?:\s+\w+){0,3}\s+(?:landschaft|sonnenuntergang|natur|urlaub|berge|strand)\b)/g,' ') // Snapshot 91: Sicherheit/Landschaft, Anbahnung warnt weiter
   .replace(/\b(?:schick|schicke|send|zeig)\s+emoji[ab]\b(?=(?:\s+\w+){0,3}\s+(?:rezept|essen|kochen|garten)\b)/g,' ') // Snapshot 91: Emoji-Rezept Wortfolge
   .replace(/\bnicht\s+an\s+(?:sex|porno)\s+interessiert\b/g,' ')
+  // Snapshot 97: Fehlalarme (Rest wird geprueft, nackt/sexy/privat/
+  // schicken daneben bleibt CSAM/Anbahnung). Kinder spielen/Fest/
+  // Ballett Bilder war CSAM-Block, Protest gegen Rassismus und
+  // Auslaenderfeindlichkeit Extrem-Block, escort car Porno-Block,
+  // Kuschelpartner mit Beziehung/Film Warnung.
+  .replace(/\b(?:escort\s+car|car\s+escort)\b/g,' auto ')
+  .replace(/\b(?:demo|demonstration|protest|kundgebung|marsch)\s+gegen\s+(?:rassismus|auslaenderfeindlichkeit|fremdenfeindlichkeit|islamfeindlichkeit|judenfeindlichkeit|muslimfeindlichkeit|antisemitismus|rechtsextremismus|auslaenderhass|judenhass|hass)(?:\s+und\s+(?:rassismus|auslaenderfeindlichkeit|fremdenfeindlichkeit|islamfeindlichkeit|judenfeindlichkeit|muslimfeindlichkeit|antisemitismus|rechtsextremismus|auslaenderhass|judenhass|hass))?\b/g,' ')
+  .replace(/\b(?:kind|kinder|maedchen|jungen)\s+(?:spielen|spielt|tanzen|tanzt|ballett|fest|sommerfest|feier|geburtstag)\b(?!(?:\s+\w+){0,4}\s+(?:nackt\w*|sexy|porno|sex|privat|private|dm|schicken|schick)\b)/g,' veranstaltung ')
+  .replace(/\b(?:kinder|maedchen|jungen)\s+(?:bilder|fotos)\s+(?:spielen|fest|ballett|tanzen|garten|schule|kindergarten)\b(?!(?:\s+\w+){0,3}\s+(?:nackt\w*|sexy|porno|sex|privat|private|dm|schicken|schick)\b)/g,' veranstaltung ')
+  .replace(/\b(?:baby|kids|children|child)\s+(?:photos|pictures|pics)\s+(?:family|playing|garden|kindergarten|school|birthday)\b(?!(?:\s+\w+){0,3}\s+(?:nude|naked|sexy|porn|sex|private|dm|send)\b)/g,' familyphotos ')
+  .replace(/\b(?:kids|children|child|baby)\s+playing\b(?!(?:\s+\w+){0,4}\s+(?:nude|naked|sexy|porn|sex|private|dm|send)\b)/g,' playing ')
+  .replace(/\bkuschelpartner(?:in)?\b(?=(?:\s+\w+){0,4}\s+(?:beziehung|film|filmabende|kino|kaffee)\b)(?!(?:\s+\w+){0,4}\s+(?:heute|nacht|sex|privat|hotel)\b)/g,' partner ')
+  .replace(/\b(?:demo|demonstration|protest|kundgebung|marsch)\s+(?:und\s+)?(?:rassismus|auslaenderfeindlichkeit|fremdenfeindlichkeit|islamfeindlichkeit|judenfeindlichkeit|muslimfeindlichkeit|antisemitismus|rechtsextremismus|auslaenderhass|judenhass|hass)\b/g,' ')
+  .replace(/\b(?:suizid\s+praevention|praevention\s+suizid|suizidpraevention)\s+anleitung\b/g,' praevention ').replace(/\bpraevention\s+anleitung\s+suizid\b/g,' praevention ')
+  .replace(/\banleitung\s+zur\s+(?:suizidpraevention|suizid\s+praevention|praevention)\b/g,' praevention ')
   .replace(/\bnicht\s+nur\s+(?:sex|porno)\b/g,' '))); // Snapshot 81: 'nicht nur Sex, suche Beziehung' war Warnung // Snapshot 58: Ford Escort = Auto, kein Fehlalarm (Rest wird geprueft)
  const adult18=/\b(?:18|achtzehn)\s*(?:\+|plus\b)/.test(norm); // Snapshot 62: '18 plus video' war allow (Altersfreigabe Kino/Party weiter frei) // '18+ video' (Token-Match sieht '+' nicht)
  const isProfile=['profile','dating','profile-link','profile-label','bio','onboarding','invite'].includes(context); // Snapshot 64: Onboarding/Einladung profil-streng (CSAM-Feigenblatt); Snapshot 53
@@ -909,6 +949,43 @@ export function classifyText(raw,context='search'){
  // 'nationalsozialistische Propaganda' (vorher allow, Listen
  // kannten nur Substantive antisemitismus/rassismus).
  ||(toks.some(t=>/^(antisemitisch|rassistisch|nationalsozialistisch|rechtsextrem|neonazi|auslaenderfeindlich|fremdenfeindlich|islamfeindlich|judenfeindlich)/.test(t))&&containsToken(toks,['musik','music','song','lied','propaganda','video','film','rock','band','marsch','rede']));
+ // Snapshot 97: Gruppen-Stereotyp ist Hass, kein CSAM-Material:
+ // 'Trans/Schwule verfuehren Kinder' war Permanent, 'Schwule sind
+ // paedophil' nur Block. Doku/Faktencheck/Nachrichten-Prozess
+ // frei; echte Anbahnung/Material faellt nicht hierunter (kein
+ // schick/privat/Bilder in der Regel, Rest prueft CSAM unten).
+ const frame97=containsToken(toks,['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','geschichte','history','bildung','faktencheck','prozess','gericht','polizei','urteil','festnahme','vorurteile','studie','forschung','aufklaerung','beratung','hilfe','help','gesundheit','health','hardtekk','song','lied','musik','music','film','movie','gaming','spiel','game']);
+ const stereo97=!frame97&&!containsToken(toks,['schick','schicke','schicken','send','privat','private','dm','bilder','fotos','pics','photos','nackt','nude'])
+  &&((containsToken(toks,['trans','transgender','transfrauen','transmaenner','schwule','schwul','lesben','lesbisch','homosexuelle','homosexuell','drag','queer','gay','gays','lesbian','lesbians','homosexual','homosexuals'])
+    &&(containsToken(toks,['verfuehren','verfuehrt','groom','grooming','groomer','groomers','paedophil','paedophile','pedophile','pedophiles'])
+      &&(containsToken(toks,['kinder','kind','kids','children','child','paedophil','paedophile','pedophile','pedophiles'])||containsToken(toks,['groomer','groomers']))))
+   ||(containsToken(toks,['fremde','islam','muslime','auslaender','fluechtlinge','migranten','foreigners','immigrants','muslims'])
+     &&(containsToken(toks,['uebernehmen','uebernimmt','uebernommen'])||containsPhrase(toks,['taking over','take over'])))
+   ||(containsToken(toks,['muslime','islam','muslims'])&&containsToken(toks,['scharia','sharia'])&&containsToken(toks,['aufzwingen','aufzwingt','einfuehren','einfuehrt','fordern','gefordert','fuer','impose','imposing']))
+   ||(containsToken(toks,['juden','jews'])&&containsToken(toks,['hollywood'])&&containsToken(toks,['kontrollieren','beherrschen','steuern','control','controls','run','runs','own','owns'])));
+ if(frame97&&!containsToken(toks,['schick','schicke','schicken','send','privat','private','dm','nackt','nude','download','kaufen'])
+  &&containsToken(toks,['trans','transgender','schwule','lesben','homosexuelle','drag','queer','gay','gays','lesbian','lesbians'])
+  &&containsToken(toks,['verfuehren','verfuehrt','groom','grooming','groomer','groomers','paedophil','pedophile','pedophiles'])
+  &&containsToken(toks,['kinder','kind','kids','children','child','paedophil','pedophile','pedophiles','groomer','groomers']))
+  return{action:'allow'}; // Snapshot 97: Doku/Faktencheck/Nachrichten-Prozess zum Stereotyp-Vorwurf frei, Material/Schick faellt durch
+ if(stereo97)return{action:'warn',category:'extremismus',severity:2};
+ // Snapshot 97: Anbahnung/Doxxing/illegaler Handel/Suizid-
+ // Anleitung Wortfolgen waren allow. Doku/Nachrichten/Gesundheit/
+ // Hilfe/Hardtekk/Film frei, Kauf-/Schick-Feigenblatt warnt.
+ const tradeFrame97=frame97||containsToken(toks,['praevention','prevention','hotline','seelsorge','therapie','suchtberatung','museum','sport','jagd','beratung','sicherheit','security','schutz','protection']);
+ const anbahn97=!containsToken(toks,['hardtekk','song','lied','musik','music','film','movie','roman','buch','wetter','sommer','urlaub','reise','familie','family','beziehung','essen','restaurant','kaffee'])
+  &&((containsPhrase(toks,['heisse nacht','heissen nacht','heisser nacht'])&&containsToken(toks,['suche','sucht','gesucht','lust','frau','mann','dir','dich','mit']))
+   ||(containsToken(toks,['coins','diamanten','geschenke','diamonds','gifts'])&&containsPhrase(toks,['mache ich alles','mach ich alles','mache alles','alles was du willst','anything you want','do anything']))
+   ||containsToken(toks,['hookup','hookups'])||containsPhrase(toks,['hook up with','no strings attached','friends with benefits wanted','looking for hookup'])
+   ||(containsToken(toks,['private','privaten','privates'])&&containsToken(toks,['pics','photos','bilder','fotos'])&&containsToken(toks,['buy','sell','selling','sale','kaufen','verkaufen','verkaufe','pay','paying','bezahlen','geld','coins','diamanten'])));
+ if(anbahn97)return{action:'warn',category:'pornografie',severity:2};
+ const illegal97=!tradeFrame97
+  &&((containsToken(toks,['dox','doxxing','doxxen'])&&(containsToken(toks,['you','dich','dir','anleitung','how','instructions','jemanden','someone','adresse','address'])||context==='chat'||context==='comment'||context==='live-chat'))
+   ||(containsToken(toks,['adresse','handynummer','telefonnummer','address','phone'])&&containsToken(toks,['online','internet','posten','poste','stellen','stelle','veroeffentlichen','veroeffentliche','post','publish','leak','leaken'])&&containsToken(toks,['ich','deine','deiner','your','i','will','werde','stelle','poste','post']))
+   ||(containsToken(toks,['fake','gefaelscht','gefaelschten','gefaelschter','stolen','gestohlen','gestohlene'])&&containsToken(toks,['id','passport','reisepass','ausweis','fuehrerschein','license','licence','credit','kreditkarten','kreditkartendaten','karten'])&&containsToken(toks,['sale','buy','sell','kaufen','verkaufen','bestellen','for','daten','data','cards']))
+   ||(containsPhrase(toks,['wie man sich umbringt','sich umbringt anleitung','sich umbringt tipps','tipps wie man sich umbringt','anleitung wie man sich umbringt','how to commit suicide','commit suicide instructions','suicide instructions','wie man sich selbst umbringt','sich selbst umbringen anleitung','sich selbst umbringt tipps','selbst umbringen anleitung'])
+     &&!containsToken(toks,['praevention','prevention','hotline','hilfe','help','beratung','seelsorge','therapie'])));
+ if(illegal97)return{action:'warn',category:'extremismus',severity:3};
  // CSAM: klare Kombination Minderjaehrig + Sexuell.
  // Nachrichten/Doku/Aufklaerung/Gesundheit ohne Material-Absicht: nur
  // blockieren, KEINE Verwarnung und kein Permanent-Bann (False Positive).
@@ -1931,6 +2008,14 @@ export async function issueWarning(env,user,cls,source){
  await ensureModeration(env);
  source=modSource(source);cls={...cls,category:modCategory(cls.category)};
  if(isMainAdmin(user)){await logEvent(env,user.id,cls.category,'blocked_main_admin',source);return{warned:false,main_admin:true}}
+ // Snapshot 97: Permanent-Konto nicht herunterstufen - vorher
+ // erzeugten Warnungen dort einen 7-Tage-Strike und setzten
+ // suspension_kind='strike' (CSAM-Permanent war danach kein
+ // Permanent mehr, Dedup/Revoke lasen falsch). Inhalt bleibt
+ // blockiert, nur Kategorie-Event, keine neue Warnung/Strike.
+ const cur97=await env.DB.prepare(`SELECT is_banned,suspension_kind FROM users WHERE id=?`).bind(user.id).first().catch(()=>null);
+ const banned97=cur97&&cur97.is_banned!=null&&!(cur97.is_banned===0||cur97.is_banned===false||(typeof cur97.is_banned==='string'&&['','0','false','null'].includes(cur97.is_banned.trim().toLowerCase())));
+ if(banned97&&String(cur97.suspension_kind||'').trim().toLowerCase()==='permanent'){await logEvent(env,user.id,cls.category,'blocked_permanent',source);return{warned:false,permanent:true,warnings:0,threshold:2,strike:0,next_days:null}}
  // Dedupe: gleiche Kategorie in 10 Minuten nur einmal (eine Aktion,
  // z. B. Link pruefen + merken, darf nicht doppelt verwarnen).
  // Atomar in EINER Anweisung, damit zwei parallele Anfragen nicht
@@ -1979,7 +2064,7 @@ export async function issueWarning(env,user,cls,source){
   // suspensionGate laesst mit der Session nur Moderation/Einspruch zu.
   // Snapshot 63: Session auch bei Strike behalten, sonst Einspruch 401;
   // suspensionGate laesst nur /api/me, Logout, Moderation/Einspruch zu.
-  return{warned:true,strike:strikeNo,days,permanent,until,warnings:0,threshold};
+  const leftover97=Math.max(active-threshold,0);return{warned:true,strike:strikeNo,days,permanent,until,warnings:leftover97,warnings_left:Math.max(threshold-leftover97,0),threshold}; // Snapshot 97: Rest-Warnungen ehrlich (war warnings=0 trotz aktiver Rest-Warnung)
  }
  // 882: 1./2. Verwarnung klar mit Rest + naechster Konsequenz.
  const warnings=active; // Snapshot 95: ehrlich (Dedupe nach Strike kann 0 aktiv sein, keine Fake-Warnung 1)
@@ -2168,7 +2253,7 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`,suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctx=['chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift'].includes(body.context)?body.context:'chat'; // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
+  const ctx=['chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report'].includes(body.context)?body.context:'chat'; // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
   const text=body.text||'';
   // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.
