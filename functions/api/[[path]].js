@@ -1,5 +1,5 @@
-// Cloudflare Pages Functions entry (Snapshot 116, KI8,
-// Version 2027.01.01-112). Bind D1 as DB; set APP_ORIGIN,
+// Cloudflare Pages Functions entry (Snapshot 117, KI8,
+// Version 2027.01.01-113). Bind D1 as DB; set APP_ORIGIN,
 // FIREWALL_SALT (eigener IP-Hash-Salt, sonst Server-Secret-
 // Fallback in firewall.js),
 // EMAIL_FROM and BREVO_API_KEY (or RESEND_API_KEY) as Pages
@@ -34,6 +34,10 @@ export const onRequest = async ({ request, env }) => {
       'cross-origin-resource-policy': 'same-site',
       'x-permitted-cross-domain-policies': 'none',
       'x-robots-tag': 'noindex, nofollow',
+      // 117/7180: HSTS auch im Entry-Fehlerpfad (https).
+      ...(String(request?.url || '').startsWith('https:')
+        ? { 'strict-transport-security':
+            'max-age=31536000; includeSubDomains' } : {}),
     } });
   }
 };
