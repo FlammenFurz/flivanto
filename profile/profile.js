@@ -2576,22 +2576,12 @@
             ? '🖼️ Profilbild ändern / entfernen'
             : '📷 Profilbild einrichten') +
           '</button></div>' +
-          (!(avatarUrlOf(pv) || avatarUrlOf(me))
-            ? '<p class="flv-note flv-hint">👋 Noch kein Profilbild.</p>' : '') +
+          '' +
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
           ((state.dating && flagTrue(state.dating.profile_created)) || flagTrue(pv.dating_profile_created) ? 'Dating öffnen' : 'Dating-Profil erstellen') +
           '</button></div>' +
-          (p && (!bio || !interestList.length)
-            ? '<p class="flv-note flv-hint">💡 ' +
-              (!bio && !interestList.length ? 'Bio und Interessen fehlen noch'
-               : !bio ? 'Eine Bio fehlt noch' : 'Interessen fehlen noch') +
-              ' – über „Profil bearbeiten“ ergänzen.</p>' : '') +
-          '<p class="flv-note">' +
-          (!p ? '⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt. <button type="button" class="flv-btn sm alt" data-profile-retry>Erneut versuchen</button>'
-            : flagTrue(pv.dating_profile_created)
-            ? '💘 Dating-Profil da.'
-            : '💘 Kein Dating-Profil – Dating unsichtbar.') +
-          '</p>' +
+          '' +
+          (!p ? '<p class="flv-note">⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt. <button type="button" class="flv-btn sm alt" data-profile-retry>Erneut versuchen</button></p>' : '') +
           (strength ? '<div class="flv-strength"><div class="flv-strength-head">' +
             '<span>Profil-Stärke</span><b>' + strength.pct + ' %</b></div>' +
             '<div class="flv-strength-bar" role="progressbar" aria-valuemin="0" ' +
@@ -3642,30 +3632,20 @@
        nur Extra, Echtgeld aus; Retry laedt das Profil neu. */
     if (!plan || plan.unknown) return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Premium-Status unbekannt</span>' +
-      '<span>Dein Premium-Stand konnte nicht geladen werden. ' +
-      'Die Basis bleibt gratis, Premium ist nur Extra und ' +
-      'Echtgeld ist aus – es wird nichts abgebucht.</span>' +
+      '<span>Basis gratis, Premium nur Extra, Echtgeld aus.</span>' +
       '<button type="button" class="flv-btn sm alt" ' +
       'data-profile-retry>Erneut versuchen</button></div>';
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
-        '<span>Extras aktiv: ' +
-        'Profil hervorgehoben (⭐ Goldring), Dating „Wer mag mich“. ' +
-        'Große Geschenke ab 500 Coins sind im Live als ⭐ ' +
-        'gekennzeichnet und mit Coins sendbar.' +
+        '<span>⭐ Goldring + Dating „Wer mag mich“ aktiv.' +
         (plan.until ? ' · bis ' +
           esc(fmtDate(new Date(plan.until).toISOString()).split(',')[0])
           : '') + '.</span></div>';
     }
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
-      '<span>Die Basis bleibt gratis. Premium ist nur Extra: ' +
-      'Profil hervorheben (⭐ Goldring) ' +
-      'und im Dating sehen, wer dich mag. Große Geschenke ' +
-      'ab 500 Coins sind im Live als ⭐ gekennzeichnet. ' +
-      'Echtgeld ist aus – ' +
-      'nur Coins/Diamanten.</span>' +
+      '<span>Premium nur Extra: ⭐ Goldring + „Wer mag mich“. Echtgeld aus.</span>' +
       '<button type="button" class="flv-btn sm" ' +
       'id="flv-plan-premium-btn">⭐ Premium ansehen</button></div>';
   }
@@ -5000,21 +4980,20 @@
         'data-wallet-val="diamonds"') +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur),
         'data-wallet-val="total"') +
-      '<p class="flv-note">Alles benutzbar bis 0 – kein ' +
-      'Schutz, kein Mindestguthaben. Max = voller Stand.</p>' +
+      '<p class="flv-note">Alles bis 0 nutzbar. Echtgeld aus – ' +
+      'Geschenke nur im Live.</p>' +
       /* 114/6858: kein manuelles Neuladen noetig, Zahlen
          kommen quasi live in place; Retry nur bei Fehler. */
-      '<p class="flv-note">Stand aktualisiert sich automatisch.</p>' +
+      '' +
       (staleNote
         ? '<div class="flv-row"><button type="button" ' +
           'class="flv-btn alt" id="flv-wallet-refresh">' +
           '🔄 Guthaben erneut laden</button></div>' : '') +
-      '<p class="flv-note">Nur echter Serverstand.</p>' +
+      '' +
       (staleNote
         ? '<p class="flv-note">⚠️ ' + esc(staleNote) +
           ' Letzter bestätigter Stand bleibt stehen.</p>' : '') +
-      '<p class="flv-note">Echtgeld aus – nichts wird ' +
-      'abgebucht. Shop: Coins/Diamanten. Geschenke nur Live.</p>' +
+      '' +
       '<h3>🔁 Coins ⇄ Diamanten tauschen</h3>' +
       '<label class="flv-label" for="flv-ex-dir">Richtung</label>' +
       '<select class="flv-select" id="flv-ex-dir">' +
@@ -5032,7 +5011,7 @@
       'Max (alles)</button>' +
       '<button type="button" class="flv-chip-btn" id="flv-ex-swap">' +
       '⇄ Richtung tauschen</button></div>' +
-      '<p class="flv-note" id="flv-ex-preview">Betrag eingeben – du siehst vorher genau, was du bekommst.</p>' +
+      '<p class="flv-note" id="flv-ex-preview">Betrag eingeben.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-ex-btn" disabled>Tauschen</button></div>';
     var wr = $('#flv-wallet-refresh');
     if (wr) wr.addEventListener('click', function () {
@@ -5892,12 +5871,8 @@
           '</span><b>' + esc(fmtDate(g.created_at).split(',')[0] || '–') +
           '</b></div>';
       }).join('') +
-        '<p class="flv-note">🎁 Mehr Geschenke gibt es im Live – ' +
-        'dort kannst du sie senden und erhalten. Im Shop sind ' +
-        'Geschenke kein Inventar.</p>'
-        : '<p class="flv-note">Noch keine Geschenke erhalten. ' +
-          'Geschenke gibt es nur im Live – dort warten viele ' +
-          'verschiedene Geschenke auf dich.</p>');
+        '<p class="flv-note">🎁 Geschenke nur im Live.</p>'
+        : '<p class="flv-note">Noch keine Geschenke. 🎁 Nur im Live.</p>');
       var giftQ = body.querySelector('#flv-gifts-q');
       if (giftQ) giftQ.addEventListener('input', function () {
         var q = giftQ.value.trim().toLowerCase();
@@ -6501,14 +6476,9 @@
     /* Snapshot 88 (4252/4253): Basis gratis, Premium optional -
        klar vor Echtgeld/Kauf, kein Zwang, keine Abbuchung. */
     var planBanner = '<div class="flv-plan-banner">' +
-      '<b>🆓 Basis gratis</b><span>Profil, Chat und Live bleiben ' +
-      'in der Basis gratis. <b>⭐ Premium</b> ist nur Extra: ' +
-      'Profil hervorheben (⭐ Goldring) und im ' +
-      'Dating „Wer mag mich“. Große Geschenke ab 500 Coins ' +
-      'sind im Live als ⭐ gekennzeichnet (mit Coins sendbar, ' +
-      'nicht Premium-gesperrt) – optional, hier nur mit ' +
-      'Coins/Diamanten (Echtgeld ist aus), verlängert sich nie ' +
-      'automatisch.</span></div>';
+      '<b>🆓 Basis gratis</b><span><b>⭐ Premium</b> nur Extra: ' +
+      'Goldring + „Wer mag mich“. Nur Coins/Diamanten, ' +
+      'Echtgeld aus, keine automatische Verlängerung.</span></div>';
     /* Shop im Konto MIT Guthaben: gesamt, alles benutzbar,
        nur aus bestaetigtem Stand, sonst ehrlich '-'. */
     var shopBal = function (cur, icon) {
@@ -6603,7 +6573,7 @@
             ? '<div class="flv-row"><button type="button" ' +
               'class="flv-btn alt" id="flv-shop-reset">' +
               'Suche &amp; Filter zurücksetzen</button></div>' : '')) +
-      '<p class="flv-note">🎁 Geschenke kaufst du nicht als Inventar – sie werden nur im Live gesendet.</p>';
+      '<p class="flv-note">🎁 Geschenke nur im Live.</p>';
     var shopQ = body.querySelector('#flv-shop-q');
     if (shopFocusId || shopFocusSel) {
       var sf = body.querySelector(
@@ -7248,10 +7218,7 @@
          Zeile mit unbekanntem Artikel ist kein Premium-Beweis,
          sonst widerspraechen sich Abo-Liste und Profilkopf. */
       if (!(planNow && planNow.premium) && !flagPlanNow) {
-        html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
-          'bleibt gratis. Premium wäre nur Extra (' +
-          'Profil hervorheben (⭐ Goldring), Dating „Wer mag ' +
-          'mich“), nur mit Coins/Diamanten – Echtgeld ist aus' +
+        html += '<p class="flv-note">🆓 Basis gratis. Premium nur Extra, Echtgeld aus' +
           (anyAutoRenew
             ? '. ⚠️ Der Server meldet eine automatische ' +
               'Verlängerung – bitte prüfe das.</p>'
@@ -11326,8 +11293,8 @@
       .replace(/flivanto\s+(de|com|app|net|org|io|dev)\b/g, 'flivanto.$1')
       .replace(/flivanto\s*[.-]\s*/g, 'flivanto.') + ' ';
     var rules = [
-      [/beitrag|highlight|feed|entdecken|create|video hochladen|eigenes video|videochat|social login|google anmeld|apple anmeld|facebook anmeld|tiktok anmeld|youtube|vorlage/, 'Das gibt es in Flivanto nicht mehr – Beiträge/Highlights, Feed, Create-Menü, extra Videochat, Social-Login, eigene Videos, YouTube und Vorlagen sind entfernt. Kern bleibt: Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Anmelden geht nur mit E-Mail oder Benutzername.', null],
-      [/news|neuigkeiten/, 'Die News stehen im News-Bereich der App – dort steht, was sich in Flivanto geändert hat. Profil, Wallet, Support und Admin findest du weiter im Profil.', null],
+      [/beitrag|highlight|feed|entdecken|create|video hochladen|eigenes video|videochat|social login|google anmeld|apple anmeld|facebook anmeld|tiktok anmeld|youtube|vorlage/, 'Das gibt es nicht mehr. Kern: Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin, News. Anmelden nur mit E-Mail/Benutzername.', null],
+      [/news|neuigkeiten/, 'Die News stehen im News-Bereich der App.', null],
       /* 117/7152+7155+7156+7159: tausche/bis-0, Fehler-
          bericht, Admin-Badge vor Premium, Mail-Spam nur
          mit Mail-Kontext (Chat-Spam = Melden unten).
@@ -11338,7 +11305,7 @@
         { label: '👤 Profil / Support öffnen', view: 'profile' }],
       [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ipad|ios|safari|home-bildschirm|play ?store|app ?store|(mail|e-mail|bestätigungsmail|bestaetigungsmail).*(nicht angekommen|fehlt|kommt nicht)|domain|flivanto[.-][a-z]{2,}|flivantoapp|flivanto\.pages\.dev\.[a-z]|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht – nur genau flivanto.pages.dev ist echt, flivanto.de/.com/.app, flivanto-de.com oder flivanto.pages.dev mit Anhang gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
-      [/registrier|anmeld|login|konto erstellen|geburtstag.*18|18.*geburtstag|roboter|captcha|turnstile|passwort vergessen/, 'Es gibt zwei getrennte Wege: „Registrierung“ und „Anmeldung“ – jeder Knopf öffnet nur sein Formular. Registrierung nur 18 bis 120 Jahre mit Geburtstag und nur dem Haken „Ich bin kein Roboter“ (kein Captcha, kein Turnstile); erst nach der Registrierung geht es weiter, der Link in der Bestätigungs-E-Mail meldet dich direkt an. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen. Anmelden geht nur mit E-Mail oder Benutzername, kein Social-Login, auch auf mehreren Geräten. Passwort vergessen? Nutze „Passwort vergessen“ bei der Anmeldung.', null], /* 126/8049 + 132/8686 */
+      [/registrier|anmeld|login|konto erstellen|geburtstag.*18|18.*geburtstag|roboter|captcha|turnstile|passwort vergessen/, '„Registrierung“ und „Anmeldung“ sind getrennt. Registrierung 18–120 mit Geburtstag + Haken „Ich bin kein Roboter“; der Link in der Bestätigungs-Mail (evtl. Spam) meldet dich direkt an. Anmelden mit E-Mail/Benutzername, auch auf mehreren Geräten.', null], /* 126/8049 + 132/8686 */
       [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang|krone|sichtbar|symbol|zeichen|stern|schild)|(badge|abzeichen|krone|symbol).*(admin|owner|chef)/ /* 127/8145 */, /* 126/8045 */ 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
@@ -11346,25 +11313,25 @@
          Melden, nicht Posteingang/Dating (Mail-Spam steht
          oben bei Download/Domain). */
       [/melden|blockier|betrug|betrüger|spam|scam|phishing/, 'Spam, Betrug oder störende Leute: Melde die Person bzw. den Inhalt und blockiere sie – dann kann sie dich nicht mehr anschreiben. Klicke keine verdächtigen Links an und lade nichts von Fremden herunter; die echte App gibt es nur auf flivanto.pages.dev. Flivanto fragt dich nie im Chat nach Passwort, Adresse oder Geld – wer das tut, ist ein Betrüger, auch wenn er sich „Admin“ oder „Support“ nennt (Admins sind öffentlich nicht erkennbar).', null],
-      [/(gesichts|beauty|face)[- ]?filter|filter.*(kaufen|extra|premium|gibt es)|premium.*filter/, 'Filter-Extras gibt es nicht – Filter sind raus. Die Basis bleibt gratis (Profil, Chat, Live), ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating „Wer mag mich“. Echtgeld ist aus.', /* 123/7749 */
+      [/(gesichts|beauty|face)[- ]?filter|filter.*(kaufen|extra|premium|gibt es)|premium.*filter/, 'Filter gibt es nicht. Basis gratis, ⭐ Premium nur Extra, Echtgeld aus.', /* 123/7749 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
-      [/premium|basis.*(gratis|kostenlos|frei)|(gratis|kostenlos).*basis/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: Profil hervorheben (⭐ Goldring) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – dein voller Stand ist dafür benutzbar, er darf 0 werden (kein Schutz, kein Mindestguthaben). Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch. Filter-Extras gibt es nicht – Filter sind raus.', /* 118/7258 + 122/7649 */
+      [/premium|basis.*(gratis|kostenlos|frei)|(gratis|kostenlos).*basis/, 'Basis gratis. ⭐ Premium nur Extra: Goldring + „Wer mag mich“, im Shop mit Coins/Diamanten (Stand darf 0 werden). Echtgeld aus, keine automatische Verlängerung.', /* 118/7258 + 122/7649 */
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar|textchat/, 'Im Chat und im Dating-Match kannst du schreiben UND Sprachnachrichten senden 🎙️; in Live und Spielen geht Text oder Voice.' /* 133/8785 */,
         { label: '👤 Profil öffnen', view: 'profile' }],
-      [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang mit Text und Sprachnachricht weiter. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
+      [/dating|match|swipe|herz/, 'Dating nur mit eigenem Profil, Stadt + grober Standort (genaue Daten nie). Rechts ❤️, links ✕, hoch ⭐. Match = Chat im Posteingang.',
         { label: '💘 Dating öffnen', view: 'dating' }],
       [/freunde einladen|einladungskarte|invite.*karte|einladen.*karte|einladung|invite|einladen.*weg/, /* 126/8046 */ 'Unter „Freunde“ steht die Karte „Freunde einladen“ – sie teilt nur die echte Adresse flivanto.pages.dev (eine eigene Domain gibt es noch nicht). Mit „✕ Wegmachen“ machst du sie weg, und sie bleibt für dein Konto weg, auch nach Neuladen und auf anderen Geräten – nur der ausdrueckliche Knopf „Freunde einladen wieder anzeigen“ unter „Freunde“ zeigt sie wieder.', { label: '👥 Freunde öffnen', view: 'friends' }], /* 119/7343 + 121/7549 */
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
         { label: '👥 Freunde öffnen', view: 'friends' }],
-      [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
+      [/posteingang|aktivit|nachricht|chat/, 'Posteingang: „Aktivität“ + Match-Chats unter „Nachrichten“.',
         { label: '📥 Posteingang öffnen', view: 'inbox' }],
-      [/wallet|coins|diamant|shop|guthaben|tausch|bis 0|bis null|auf null|aufladen|paypal|stripe|echtgeld|kreditkarte|sepa|klarna|geschenk/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – alle sind benutzbar: mit „Max (alles)“ komplett tauschen, im Shop und für Premium kaufen und im Live Geschenke senden. Dein Stand darf 0 werden. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
+      [/wallet|coins|diamant|shop|guthaben|tausch|bis 0|bis null|auf null|aufladen|paypal|stripe|echtgeld|kreditkarte|sepa|klarna|geschenk/, 'Im Profil unter „Wallet“: alles bis 0 nutzbar (tauschen, Shop, Premium, Live-Geschenke). Echtgeld aus.',
         { label: '👤 Profil / Wallet öffnen', view: 'profile' }],
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
-      [/admin|moderator/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich gibt es nur im eigenen Profil des jeweiligen Kontos, nie öffentlich.', null],
-      [/profil|bio|stadt zeigen|profilbild|banner/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-Anzeige nur fürs Dating (nie im Profil), Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https, öffnen in einem neuen Tab; Video-Plattform-Links sind nicht möglich) ändern. Follower/Gefolgt antippen öffnet die echten Listen. Benutzername und Geburtstag sind fest; Standort steht nie im Profil.',
+      [/admin|moderator/, 'Admins sind öffentlich nicht erkennbar. Admin-Bereich nur im eigenen Konto.', null],
+      [/profil|bio|stadt zeigen|profilbild|banner/, 'Über „Profil bearbeiten“: Name, Bio, Interessen, Profilbild, Banner und bis zu 5 Links (nur https). Stadt nur im Dating, Standort nie im Profil. Benutzername/Geburtstag sind fest.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
       [/unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],

@@ -5,213 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=129" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=129"><link rel="manifest" href="/manifest.webmanifest?v=129">
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg?v=130" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=130"><link rel="manifest" href="/manifest.webmanifest?v=130">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
-<link rel="stylesheet" href="profile.css?v=129">
+<link rel="stylesheet" href="profile.css?v=130">
 </head>
 <body>
-<!-- Flivanto neu: Profil / Freunde / Posteingang / Dating.
-     Einbinden: dieses Markup + profile.css + profile.js in die App
-     uebernehmen, oder als eigene Seite ausliefern. Die API-Basis
-     (Standard: /api) kann per data-api-base am Root gesetzt werden. -->
-<!-- Nachrichtenblasen-Design (Snapshot 22): Auswahl oben im Direktnachrichten-Chat,
-     data-bubble-design wird von profile.js am Root/Chat/jeder Blase gepflegt.
-     Hook fuer Backend: window.setBubbleDesign(id) bzw.
-     FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
-     optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
-<!-- Snapshot 133 (8781-8790, KI9, ?v=129, Version
-     2027.01.01-129): Profil max Bild/Banner/Links,
-     Freunde einladen weg bleibt weg (Konto-Bindung),
-     Wallet alles bis 0 ehrlich, Support (Idempotenz
-     pro Versuch), Dating selbst erstellen sonst
-     unsichtbar (Konto-Wechsel/Start-Race, Match Text+
-     Voice), Admin nur versteckt (Widerspruch zu),
-     Test-Dating nur Haupt-Admin (Backend-Seed offen),
-     Texte kurz. Erfolg nur Server-Echo. -->
-<!-- Snapshot 132 (8681-8690, KI9): Profil/Wallet-
-     Anzeige (unbekannter EUR-Wert nie 0,00, Alias-
-     Widerspruch unbekannt, Zukunft nie '-1 Min.',
-     Zahlen-Warnung nur Gefolgt/Follower, Geburtstag
-     Berlin 18-120), Freunde einladen wegmachbar
-     bleibt weg (DB-Wieder-Anzeigen repariert, Echo/
-     Reihenfolge/Konto-Wechsel ehrlich), Registrierung
-     nur 'Ich bin kein Roboter' kein Captcha/Turnstile
-     18+, Login E-Mail/Benutzername. Erfolg Server-Echo. -->
-<!-- Snapshot 129 (8341-8350, ?v=128): Wallet-Overflow
-     Legacy (Exponent-Stand/Ziel-Limit ehrlich, alles
-     Coins+Diamanten bis exakt 0 keine Schutzgrenze),
-     Admin-Legacy-Flags versteckt kein Badge, Bot-Namen/
-     Legacy-Flags immer 🤖 nie Dating, Premium nur
-     Extras Basis frei, Freunde einladen wegmachbar
-     bleibt weg, Download/Domain/Spam ehrlich (nur
-     flivanto.pages.dev, keine eigene Domain, Mail
-     kann Spam). Erfolg nur Server-Echo. -->
-<!-- Snapshot 127 (8141-8150, ?v=128, Version
-     2027.01.01-123): Profil kompakt (Reiter volle
-     Breite auch ohne Dating), Wallet alles Coins+
-     Diamanten bis exakt 0 kein Schutz/Floor,
-     Premium nur Extras Basis frei, Admin versteckt
-     kein Badge/Symbol, Freunde einladen wegmachbar
-     bleibt weg, Download Android/iOS/iPad ehrlich
-     keine eigene Domain Mail kann Spam/fehlen.
-     Erfolg nur Server-Echo. -->
-<!-- Snapshot 126 (8041-8050, ?v=128, Version
-     2027.01.01-123): Profil/Wallet alles Coins+
-     Diamanten bis exakt 0 kein Schutz/Floor,
-     Premium nur Extras Basis frei ehrlich, Admin
-     versteckt kein Badge, Freunde einladen
-     wegmachbar bleibt weg, Support, Download
-     Android/iOS ehrlich keine eigene Domain
-     Mail kann Spam. Keine Beitraege/Highlights/
-     Social. Erfolg nur Server-Echo. -->
-<!-- Snapshot 125 (7941-7950, ?v=121, Version
-     2027.01.01-121): Profil kompakt (Banner/Avatar/
-     Karten enger, Treffer >=48px), Wallet alles bis
-     exakt 0 nie negativ (auch kein -0), Geschenke nur
-     Live/Shop ehrlich Echtgeld aus (Filter auch in
-     Beschreibung nie kaufbar, Dauer-Widerspruch leer),
-     Premium nur Extras Basis frei (Premium auch nur
-     im Namen nie Gratis-Basis), Admin versteckt kein
-     Badge (Legacy is_admin/is_main_admin + roles als
-     String, Widerspruch fail-closed, Schalter nur
-     eigenes Konto), Freunde einladen weg bleibt weg,
-     Support/Bug erreichbar (Kategorien Geschenke/
-     Fehler-melden, Deep-Links premium/coins/bug-report),
-     keine Beitraege/Highlights/Feed-Reste.
-     Erfolg nur Server-Echo. -->
-<!-- Snapshot 124 (7841-7850, ?v=120, Version
-     2027.01.01-120): Kern nur Dating/Chat/Live/Spiele/
-     Profil/Wallet/Geschenke/Support/Admin/News.
-     Beitraege/Highlights/Feed/Create/extra Videochat/
-     Social-Login/eigene Videos/YouTube/Vorlagen/Textchat
-     ausserhalb Live/Spiele komplett entfernt (Code/UI/
-     Deep-Links/CSS/Assistant-Video-Logik). Profil Maximum,
-     Wallet alles bis 0 kein Schutz/Floor (Underflow kein
-     Fake-0, EUR-Cent ehrlich), Shop Diamanten Premium nur
-     Extras Basis frei keine Filter, Premium-Status
-     unbekannt statt leer, Admin versteckt Modus nur
-     eigenes Konto, Freunde einladen weg bleibt weg,
-     Support/Bug, Auto-Live kein Flackern, Download
-     Android/iOS ehrlich keine eigene Domain Mail Spam.
-     Erfolg nur Server-Echo. -->
-<!-- Snapshot 123 (7741-7750, ?v=120, Version
-     2027.01.01-119): Profilzahlen Overflow-Titel,
-     Admin-Name nie leaken (SupportMax/Badge-Suffix/
-     Fake-Domain-Label), Wallet alles bis 0 kein
-     Schutz/Floor (EUR centgenau BigInt, camelCase-
-     Split), Shop Filter-Extras raus Premium nur
-     Extras Basis frei, Premium-Status Widerspruch/
-     unklar ehrlich unbekannt statt Basis/leer,
-     Admin versteckt (Alias-Gleichwertigkeit, Modus
-     nur eigenes Konto DB), Freunde einladen weg
-     bleibt weg nur ausdruecklicher Knopf (Speicher-
-     Blockade ehrlich), Support Dublette Autor/Bot
-     unbekannt Entwurf Emoji-Laenge Fokus, Auto-Live
-     kein Flackern (alle Zahlen-Knoten, Reiter-Fokus),
-     Download Android/iOS ehrlich keine eigene Domain
-     Fake-Varianten Mail kann Spam. Erfolg Server-Echo. -->
-<!-- Snapshot 122 (7641-7650, ?v=118, Version
-     2027.01.01-118): Profilzahlen/Bild (Emoji-Initial,
-     constructor-Interesse, Zukunft nicht 'jetzt'),
-     Wallet alles Coins/Diamanten bis exakt 0 kein
-     Schutz/Floor (Kleinststand nicht 0, EUR-Overflow
-     unbekannt), Shop/Premium nur Extras Basis frei
-     keine Filter-Extras (premium30d-Tier, constructor-
-     ID), Premium-Status unbekannt statt leer, Admin
-     versteckt kein Badge (true/1 kein Widerspruch,
-     AdminMax), Freunde einladen weg bleibt weg nur
-     ausdruecklicher Knopf zeigt wieder, Support/
-     Bug Entwurf gekuerzt Auto-Live Fokus bleibt,
-     Download Android/iOS ehrlich keine eigene Domain
-     Mail kann Spam, Voice ausser Live/Spiele,
-     Auto-Live kein Flackern (Fokus Knopf ohne id).
-     Erfolg nur Server-Echo. -->
-<!-- Snapshot 121 (7541-7550, ?v=117, Version
-     2027.01.01-117): Wallet-Echo Alias-Widerspruch im
-     Container kein Beweis (alles Coins/Diamanten bis 0
-     kein Schutz/Floor bleibt), Freunde einladen
-     wegmachbar bleibt weg (Teilen-Fehler nicht stumm,
-     Suche/Fokus bleibt), Premium nur Extras Basis frei
-     (extras/has-Flag), Admin versteckt kein Badge
-     (Chef/Boss/Schild-Name, voller Text geprueft),
-     Support/Bug ohne '?'-Entwurf fremder Konten,
-     Download Android/iOS ehrlich keine eigene Domain
-     (Fake-Varianten), Mail kann Spam, Auto-Live kein
-     Flackern (offene Bereiche/Fokus/Scroll bleiben).
-     Erfolg nur Server-Echo. -->
-<!-- Snapshot 119 (7341-7350, ?v=116, Version
-     2027.01.01-115): Wallet ALLES Coins/Diamanten
-     benutzen/tauschbar bis exakt 0 kein Schutz/Floor
-     (Split-Suffix-Aliase, Split-Widerspruch vergiftet
-     nicht), Freunde einladen wegmachbar bleibt weg
-     (pro Konto), Premium nur Extras Basis frei
-     (Flag-/Basis-Widerspruch nie Premium), Admin
-     versteckt kein Badge (Owner/Chef/Badge-Zeichen),
-     Download Android/iOS ehrlich keine eigene Domain
-     Mail kann Spam (Fake-TLDs), Auto-Live kein
-     Flackern (Chat in place, Wallet-Tick ohne
-     Mutationen). Erfolg nur Server-Echo. -->
-<!-- Snapshot 118 (7251-7260, ?v=114): Wallet Split-
-     Feld available_* vergiftet vollen Stand nicht mehr
-     (alles bis 0, Alias-Stand benutzbar), Premium nur
-     Extras (Basis-Tier+Premium-Name=Widerspruch, Basis
-     gratis), Support/Bug (iPadOS-Plattform, bug_report,
-     Auto offline aus, Dubletten-Titel unbekannt), Admin
-     versteckt kein Badge (Anzeigename auch in Blockliste/
-     Posteingang/Chat/Sprachkommentar), Auto-Live Zahlen
-     quasi live, Download Android/iOS keine Domain Mail
-     Spam ehrlich, Flivo Melden vor Chat. Erfolg nur
-     Server-Echo. -->
-<!-- Snapshot 117 (7151-7160, ?v=113, Version
-     2027.01.01-113): Wallet alles bis 0 kein Schutz
-     (tausche/bis-null), Premium nur Extras Basis frei,
-     Support/Bug (Fehlerbericht, Auto-Status), Admin
-     versteckt kein Badge (auch mit Premium-Wort),
-     Auto-Live Zahlen/Wallet/Support, Download/Domain/
-     Spam ehrlich (iOS ohne APK-Knopf, Fake-Domain,
-     Mail-Spam, Passwort-Mail). Erfolg nur Server-Echo. -->
-<!-- Snapshot 116 (7051-7060, ?v=114, Version
-     2027.01.01-112): Profil/Wallet alles benutzen/
-     tauschen/ausgeben bis 0 kein Schutz/Floor (Spread
-     bleibt bei Auto-Live erhalten), Premium nur Extras
-     Basis frei, Support/Bug (Auto-Status ohne Flackern,
-     429-Backoff), Admin versteckt kein Badge, Auto-Live
-     Zahlen in place ohne Flackern (fehlendes Feld loescht
-     keine bekannte Zahl), Download/Domain/Spam-Hinweise
-     (nur flivanto.pages.dev, keine eigene Domain, Mail
-     kann im Spam landen). Erfolg nur mit Server-Echo. -->
-<!-- Snapshot 114 (6851-6860, ?v=111): Profil max,
-     Wallet ALLES benutzen/tauschen/ausgeben bis 0 kein
-     Schutz/Floor, Shop, Premium nur Extras Basis frei,
-     Support/Bug-Reports, Admin versteckt kein Badge,
-     Auto-Live Zahlen quasi live ohne Flackern (Profil/
-     Wallet/Shop/Support in place, kein manuell noetig),
-     Download/Domain/Spam-Hinweise korrekt (nur
-     flivanto.pages.dev, keine eigene Domain, Mail kann
-     im Spam landen). Erfolg nur mit Server-Echo. -->
-<!-- Snapshot 113 (6751-6760, ?v=109): Profil/Wallet/
-     Premium/Support. Zahlen quasi live automatisch+sanft
-     (45 s, nur sichtbar, in place, Backoff, kein manuell),
-     Wallet alle Coins/Diamanten bis 0 kein Schutz/Floor,
-     Premium nur Extras Basis frei, Support/Bug-Reports,
-     Admin versteckt kein Badge, Download/Domain/Spam-
-     Hinweise erhalten. Erfolg nur mit Server-Echo. -->
-<!-- Snapshot 112 (6651-6660, ?v=109): Profil maximum
-     Bild/Banner/Links/Bio, Zahlen+Beitraege laden ehrlich
-     mit Fallback+Retry, Wallet ALLE Coins+Diamanten
-     benutzen/tauschen/ausgeben bis 0 (kein Schutz/Floor/
-     Mindestguthaben, Bestand unveraendert, nie negativ),
-     Premium nur Extras (Basis frei, Echtgeld ehrlich aus,
-     Shop im Konto), Admin versteckt (Modus-Schalter nur
-     eigenes Konto, andere sehen nie Admin), Support/
-     Bug-Reports schreiben + eigene sehen, Video-Plattform-
-     Bereich komplett raus (kein Profil-Tab, keine solchen
-     Profil-Links), Kommentare nur Voice, Download/Domain/
-     Spam-Hinweise ehrlich. Erfolg nur mit Server-Echo. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo"><img src="/logo.svg?v=129" alt="Flivanto" width="680" height="200"></div>
+    <div class="flv-logo"><img src="/logo.svg?v=130" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
@@ -223,13 +25,7 @@
   <section id="flv-view-profile" class="flv-view" role="tabpanel" aria-labelledby="flv-tab-profile"></section>
   <section id="flv-view-friends" class="flv-view" role="tabpanel" aria-labelledby="flv-tab-friends" hidden></section>
 
-  <!-- Flivo, der Flivanto-Assistent: fest im Posteingang verankert
-       (sichtbar nur bei view=inbox, von profile.js umgeschaltet), damit
-       er jeden Neuaufbau der Posteingang-Liste ueberlebt.
-       Schnittstelle fuer die Antwort-Logik (KI2): siehe Kommentar
-       "Flivo" in profile.js (window.FlivantoFlivo.setHandler,
-       Event flivanto:flivo-send, optional data-flivo-endpoint). -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <linearGradient id="flv-flivo-grad" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stop-color="#ff2e88"/><stop offset=".55" stop-color="#8b3dff"/>
@@ -254,7 +50,7 @@
       </span>
       <span class="flv-flivo-entry-tx">
         <b>Flivo <em>Assistent</em></b>
-        <span>Frag mich zu Flivanto – Wallet, Einstellungen, Dating, Freunde …</span>
+        <span>Frag mich zu Flivanto …</span>
       </span>
       <span class="flv-flivo-open" aria-hidden="true">Chat&nbsp;›</span>
     </button>
@@ -263,8 +59,7 @@
   <section id="flv-view-inbox" class="flv-view" role="tabpanel" aria-labelledby="flv-tab-inbox" hidden></section>
   <section id="flv-view-dating" class="flv-view" role="tabpanel" aria-labelledby="flv-dating-tab" hidden></section>
 
-  <!-- Flivo-Chat: kompaktes Bottom-Sheet, Oeffnen/Schliessen/Senden in profile.js -->
-  <div id="flv-flivo-backdrop" class="flv-flivo-backdrop" hidden></div>
+    <div id="flv-flivo-backdrop" class="flv-flivo-backdrop" hidden></div>
   <section id="flv-flivo-panel" class="flv-flivo-panel" role="dialog" aria-modal="true"
            aria-labelledby="flv-flivo-title" hidden>
     <header class="flv-flivo-head">
@@ -273,7 +68,7 @@
       </span>
       <span class="flv-flivo-head-tx">
         <b id="flv-flivo-title">Flivo</b>
-        <span>Dein Flivanto-Assistent</span>
+        <span>Assistent</span>
       </span>
       <button type="button" id="flv-flivo-clear" class="flv-flivo-icon"
               aria-label="Chatverlauf löschen" title="Chatverlauf löschen">↺</button>
@@ -282,7 +77,7 @@
     </header>
     <div id="flv-flivo-messages" class="flv-flivo-msgs" role="log" aria-live="polite"
          aria-label="Nachrichten mit Flivo">
-      <div class="flv-flivo-msg bot" data-flivo-welcome>Hi, ich bin Flivo 🔥 Frag mich etwas zu Flivanto – zum Beispiel zu Dating, Freunden oder deinem Posteingang.</div>
+      <div class="flv-flivo-msg bot" data-flivo-welcome>Hi, ich bin Flivo 🔥 Frag mich etwas zu Flivanto.</div>
     </div>
     <p id="flv-flivo-status" class="flv-flivo-status" role="status" aria-live="polite" hidden></p>
     <div class="flv-flivo-chips" aria-label="Vorschläge">
@@ -298,16 +93,13 @@
              autocomplete="off" enterkeyhint="send">
       <button type="submit" id="flv-flivo-send" disabled>Senden</button>
     </form>
-    <p class="flv-flivo-note">Der Verlauf bleibt nur in dieser Ansicht.</p>
+    <p class="flv-flivo-note">Nur in dieser Ansicht.</p>
   </section>
 
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
-<script src="profile.js?v=129" defer></script>
-<!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
-     profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
-     #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
-<script src="assistant.js?v=129" defer></script>
+<script src="profile.js?v=130" defer></script>
+<script src="assistant.js?v=130" defer></script>
 </body>
 </html>
