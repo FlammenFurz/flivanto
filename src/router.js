@@ -1,3 +1,6 @@
+// Snapshot 104 / KI8 (5871-5880): Support-/Bot-Routen auch
+// %-kodiert/Underscore echt (war 404), Scrubber Grad-Paar ohne
+// N/E. Firewall friend-/match-voice, Bots/Support-Strenge.
 // Snapshot 103 / KI8 (5771-5780) + 'Gerade nicht moeglich'-Fix:
 // Live-Muster (Health ok, Chat/Live/Feed/YT/Dating 503, me/
 // Wallet 401/200) = Compat-Kern-Spalte in Alt-DB (z. B.
@@ -615,6 +618,7 @@ export function scrubCoordinates(value){
    .replace(COORD_GEO_URI,'[Standort entfernt]')
    .replace(COORD_PLUS,'[Standort entfernt]')
    .replace(COORD_DMS,'[Standort entfernt]')
+   .replace(/-?\d{1,3}[.,]\d{2,}\s*°\s*[,; ]\s*-?\d{1,3}[.,]\d{2,}\s*°/g,'[Standort entfernt]') // 104/5873 Grad-Paar
    .replace(COORD_DEGREE,'[Standort entfernt]')
    .replace(COORD_LABELED,'[Standort entfernt]')
    .replace(COORD_NE,'[Standort entfernt]') // 96/5068
@@ -727,7 +731,8 @@ export async function handleRequest(request,env){
   // 102/5671+5673: Kodierte Exakt-Routen (health%2f, Einspruch,
   // dating/%6cocation) auf Normalform umschreiben, sonst waren
   // sie zwar nicht blockiert, aber ehrlich-404 statt Funktion.
-  if((FW_EXEMPT.has(guardPath)||guardPath==='dating/location')
+  if((FW_EXEMPT.has(guardPath)||guardPath==='dating/location'
+      ||/^(support\/bug-reports|admin\/support\/bug-reports(\/\d+\/status)?|admin\/test-bots\/seed)$/.test(guardPath)) // 104/5876
       &&guardPath!==path){
     try{request=new Request(
       new URL('/api/'+guardPath,request.url),request);}catch(e){}

@@ -1,3 +1,12 @@
+// Snapshot 104 (KI4, Aufgaben 5831-5840): 50 Test-Bots spielen
+// alle 8 Spiele (je 100x rotierend + Tim/Lisa normal, Uebernahme
+// mitten im Spiel) - is_test_bot wurde in der Engine komplett
+// fallengelassen (gamePlayer/normalizeState/View/Takeover), ein
+// Test-Bot-Konto war im Spiel nur am Namen erkennbar statt wie
+// oeffentlich per Flag. Jetzt ehrlich durchgereicht (KI-Fueller
+// Tim/Lisa nie is_test_bot, seatToBot loescht das Flag).
+// Bericht: work/snapshot104/ki4.md.
+//
 // Snapshot 103 (KI4, Aufgaben 5731-5740): Mensch/Bots tief
 // geprueft (alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot
 // normal + 25x leicht, Mensch-Regeln gegen unabhaengiges Modell,
@@ -853,6 +862,12 @@ const cleanSeatId = (v) => {
   if (typeof v === 'number' && Number.isFinite(v)) return String(v).slice(0, 128);
   return null;
 };
+// Snapshot 104 (KI4): Test-Bot-Flag wie strictFlag in app.js
+// lesen (DB 1, Session true), Muell bleibt false.
+const testBotFlag = (v) => v === true
+  || (typeof v === 'number' && Number.isFinite(v) && v > 0)
+  || (typeof v === 'string'
+    && ['1', 'true', 'yes', 'ja', 'on'].includes(v.trim().toLowerCase()));
 export function gamePlayer(u, i) {
   // Snapshot 70 (KI4): kaputte Eingabe wirft nicht und erzeugt nie
   // den Sitz 'undefined'/'null' (Zuschauer-Sitz-Kollision); Bots
@@ -873,10 +888,13 @@ export function gamePlayer(u, i) {
         || cleanPlayerName(src.name)
         || (src.is_ai ? BOT_NAMES[0]
           : cleanPlayerName(src.username) || 'Spieler'), // Snapshot 78: erster Bot = Bot Tim, normalizeState vergibt Lisa/... an weitere
-      is_ai: !!src.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
+      is_ai: !!src.is_ai,
+      // Snapshot 104: Test-Bot-Konto ehrlich markieren, KI nie.
+      is_test_bot: !src.is_ai && userId != null && testBotFlag(src.is_test_bot),
+      color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
   } catch { // werfende Getter (Snapshot 83): ehrlicher Leer-Sitz
     return { seat: `seat-${idx}`, user_id: null, username: null,
-      display_name: 'Spieler', is_ai: false,
+      display_name: 'Spieler', is_ai: false, is_test_bot: false,
       color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
   }
 }
@@ -2441,6 +2459,7 @@ function quizReveal(st, now, awards, reason) {
       st.streaks[p.seat] = 0;
     }
     return { seat: p.seat, name: playerName(p), is_ai: !!p.is_ai,
+      is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot),
       answered: !!a, choice: a ? a.choice : null, correct, points,
       elapsed_ms: a ? a.elapsed_ms : null,
       score: Number(st.scores[p.seat] || 0) };
@@ -2601,7 +2620,7 @@ function quizSanitizeReveal(raw, seats) {
       const correct = answered && r.choice === raw.correct_index;
       return { seat: String(r.seat),
         name: cleanPlayerName(r.name), // Snapshot 93: kein Bidi/Steuerzeichen
-        is_ai: !!r.is_ai, answered,
+        is_ai: !!r.is_ai, is_test_bot: !r.is_ai && testBotFlag(r.is_test_bot), answered,
         choice: answered ? r.choice : null,
         correct,
         points: correct && Number.isInteger(r.points)
@@ -2928,7 +2947,8 @@ export function diceByPlayer(st) {
     const seat = p && typeof p === 'object' ? p.seat ?? null : null;
     const raw = seat != null ? st.last_rolls?.[seat] : null;
     const e = raw && typeof raw === 'object' ? raw : null;
-    return { seat, name: playerName(p), is_ai: !!p?.is_ai, is_turn: st.turn === i && !st.game_over,
+    return { seat, name: playerName(p), is_ai: !!p?.is_ai,
+      is_test_bot: !p?.is_ai && testBotFlag(p?.is_test_bot), is_turn: st.turn === i && !st.game_over,
       value: isLudo(st) ? (e?.value ?? null) : null,
       dice: isKniffel(st) ? (Array.isArray(e?.dice) ? [...e.dice] : null) : (e?.value ?? null),
       held: isKniffel(st) ? (Array.isArray(e?.held) ? [...e.held] : null) : null,
@@ -3003,7 +3023,7 @@ function normalizeStateInner(st) {
   st.players = (Array.isArray(st.players) ? st.players.slice(0, 64) : []).map((p, i) => {
     if (!p || typeof p !== 'object' || Array.isArray(p)) {
       return { seat: `seat-${i}`, user_id: null, username: null,
-        display_name: null, is_ai: false, left: true };
+        display_name: null, is_ai: false, is_test_bot: false, left: true };
     }
     // Snapshot 93 (KI4): Namen/IDs wie gamePlayer bereinigen
     // (Steuer-/Bidi-Zeichen raus, user_id nur positiv-ganzzahlig,
@@ -3020,6 +3040,7 @@ function normalizeStateInner(st) {
       display_name: cleanPlayerName(p.display_name)
         || cleanPlayerName(p.name), // Snapshot 78: Bot-Name unten nach Bot-Reihenfolge (Tim/Lisa), nicht Sitz-Index
       is_ai: !!p.is_ai,
+      is_test_bot: !p.is_ai && userId != null && testBotFlag(p.is_test_bot),
     };
     if (p.left) clean.left = true;
     const color = cleanPlayerName(p.color, 20);
@@ -4518,7 +4539,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
           results: st.players.map((pl) => {
             const a = st.quiz_answers?.[pl.seat] || null;
             return { seat: pl.seat, name: playerName(pl),
-              is_ai: !!pl.is_ai, answered: !!a,
+              is_ai: !!pl.is_ai, is_test_bot: !pl.is_ai && testBotFlag(pl.is_test_bot), answered: !!a,
               choice: a ? a.choice : null,
               correct: !!a && a.choice === correctIndex, points: 0,
               elapsed_ms: a ? a.elapsed_ms : null,
@@ -5548,12 +5569,14 @@ export function gameView(st, meSeat, status, isHost = false) {
   const canPlay = playable && validCount;
   const scores = Object.fromEntries(st.players.map((p) => [p.seat, Number(st.scores?.[p.seat] || 0)]));
   const ranking = st.players.map((p) => ({
-    seat: p.seat, user_id: p.user_id ?? null, name: playerName(p), is_ai: !!p.is_ai, score: scores[p.seat],
+    seat: p.seat, user_id: p.user_id ?? null, name: playerName(p), is_ai: !!p.is_ai,
+    is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot), score: scores[p.seat],
   })).sort((a, b) => b.score - a.score);
   ranking.forEach((r, i) => { r.rank = i > 0 && ranking[i-1].score === r.score ? ranking[i-1].rank : i + 1; });
   const winner = st.players.find((p) => p.seat === st.winner_seat) || null;
   const winnerObj = winner && ended
-    ? { seat: winner.seat, user_id: winner.user_id ?? null, name: playerName(winner), is_ai: !!winner.is_ai } : null;
+    ? { seat: winner.seat, user_id: winner.user_id ?? null, name: playerName(winner), is_ai: !!winner.is_ai,
+      is_test_bot: !winner.is_ai && testBotFlag(winner.is_test_bot) } : null;
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     // Snapshot 71 (KI4): Kopie, damit Pollen/Zurueck (View lesen)
@@ -5854,7 +5877,7 @@ export function gameView(st, meSeat, status, isHost = false) {
         ...VIER, board: view.board, legal_columns: view.legal_columns,
         last_move: view.last_move, winning_line: view.winning_line,
         draw: !!view.draw, move_count: view.move_count,
-        discs: st.players.slice(0, 2).map((p) => ({ seat: p.seat, color: p.color, name: playerName(p), is_ai: !!p.is_ai })),
+        discs: st.players.slice(0, 2).map((p) => ({ seat: p.seat, color: p.color, name: playerName(p), is_ai: !!p.is_ai, is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot) })),
       },
     } : {}),
     ...(mauView ? {
@@ -5926,6 +5949,7 @@ export function gameView(st, meSeat, status, isHost = false) {
         draw: !!view.draw, move_count: view.move_count,
         symbols: st.players.slice(0, 2).map((p, i) => ({
           seat: p.seat, symbol: TTT.symbols[i], name: playerName(p), is_ai: !!p.is_ai,
+          is_test_bot: !p.is_ai && testBotFlag(p.is_test_bot),
         })),
       },
     } : {}),
@@ -6520,7 +6544,7 @@ export function takeoverSeat(st, seat, user) {
   // ID nur positiv-ganzzahlig (0/-1/1.5/NaN/Infinity/Riesen-
   // String erzeugten einen Mensch-Sitz ohne gueltige ID),
   // werfende Getter mutieren nichts und werfen nicht.
-  let userId = null, username = null, displayName = null;
+  let userId = null, username = null, displayName = null, isTestBot = false;
   try {
     if (!user || typeof user !== 'object') return null;
     // Snapshot 96 (KI4): Wie gamePlayer beide Formen lesen -
@@ -6535,6 +6559,7 @@ export function takeoverSeat(st, seat, user) {
     username = cleanPlayerName(user.username);
     displayName = cleanPlayerName(user.display_name)
       || cleanPlayerName(user.name);
+    isTestBot = testBotFlag(user.is_test_bot); // Snapshot 104
   } catch { return null; }
   if (userId == null) return null;
   if (!isActive(st) || st.game_over) return null;
@@ -6555,6 +6580,7 @@ export function takeoverSeat(st, seat, user) {
   if (st.last_move_ids) delete st.last_move_ids[target.seat];
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = false;
+  target.is_test_bot = isTestBot;
   target.user_id = userId;
   target.username = username;
   target.display_name = displayName || target.username || 'Spieler';
@@ -6577,6 +6603,7 @@ export function seatToBot(st, seat) {
   if (st.last_move_ids) delete st.last_move_ids[target.seat]; // Snapshot 98
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = true;
+  target.is_test_bot = false; // Snapshot 104: KI-Fueller ist kein Test-Konto
   target.user_id = null;
   target.username = null;
   target.display_name = botName;
@@ -6782,6 +6809,50 @@ export function validateGameVoiceAudio(audio) {
   return { audio: { mime, data_base64: b64, byte_size: bin.length,
     duration_ms: durationMs } };
 }
+
+// Snapshot 104 Integrator: D1 lehnt pragma_table_info() UND
+// PRAGMA-Statements ab (SQLITE_AUTH) - das war der Live-/Freunde-/
+// Follow-/Beitraege-'Interner Fehler' und Profil-Zahlen-Fehler.
+// Spalten stehen im CREATE-SQL in sqlite_master (ALTER ADD COLUMN
+// aktualisiert es), Parsing in JS wie Router-Compat/Chatrooms.
+function tableInfo104FromSql(sql) {
+  const body = String(sql || '').replace(/--[^\n]*/g, '');
+  const start = body.indexOf('('); if (start < 0) return [];
+  let depth = 0, end = -1;
+  for (let i = start; i < body.length; i++) {
+    if (body[i] === '(') depth++;
+    else if (body[i] === ')' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return [];
+  const parts = []; let cur = '', d = 0, q = null;
+  for (const ch of body.slice(start + 1, end)) {
+    if (q) { cur += ch; if (ch === q) q = null; continue; }
+    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+    if (ch === '(') d++; else if (ch === ')') d--;
+    if (ch === ',' && d === 0) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  const out = [];
+  for (const part of parts) {
+    const m = part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    if (!m) continue;
+    const name = (m[1] || m[2] || m[3] || m[4] || '').toLowerCase();
+    if (!name || ['constraint','primary','foreign','unique','check','key'].includes(name)) continue;
+    const rest = part.slice(m[0].length);
+    out.push({ name,
+      notnull: /\bNOT\s+NULL\b/i.test(rest) ? 1 : 0,
+      dflt_value: /\bDEFAULT\b/i.test(rest) ? 'x' : null,
+      pk: /\bPRIMARY\s+KEY\b/i.test(rest) ? 1 : 0 });
+  }
+  return out;
+}
+async function tableInfo104(env, table) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return { results: [] };
+  const row = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
+  return { results: row ? tableInfo104FromSql(row.sql) : [] };
+}
+
 const gvTablesByDb = new WeakMap();
 async function gvEnsureTables(env) {
   const st = gvTablesByDb.get(env.DB);
@@ -6806,7 +6877,7 @@ async function gvEnsureTables(env) {
     // vorher scheiterte der Unique-Index auf client_msg_id bei
     // einer Alt-Tabelle ohne diese Spalte und jeder Voice-
     // Request endete fuer immer mit 503, bevor das ALTER lief.
-    const cols = await env.DB.prepare('PRAGMA table_info(game_voice_messages)').all();
+    const cols = await tableInfo104(env,'game_voice_messages');
     const have = new Set((cols.results || []).map((c) => c.name));
     for (const [name, def] of [
         ['room_id', 'INTEGER NOT NULL DEFAULT 0'],

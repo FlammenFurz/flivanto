@@ -541,6 +541,7 @@ const posInt = v => {
 // Snapshot 70 (2456): 'TRUE'/'True' aus Alt-/Hand-Daten zählt wie
 // 'true' – sonst war ein Konto für sich selbst aktiv (requireAdult),
 // für alle anderen aber unsichtbar (eligibleSql), oder umgekehrt.
+const strictBot104 = v => v === 1 || v === true; // 104: nur echtes Flag
 const strictFlag = v => v === 1 || v === true || v === '1' ||
   (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 function clampLimit(v, def, max) {
@@ -708,7 +709,7 @@ async function getSessionUser(request, env) {
   try {
     user = await env.DB.prepare(
       `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-              u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at,u.suspended_until,u.admin_mode
+              u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at,u.suspended_until,u.admin_mode,u.is_test_bot
          FROM sessions s JOIN users u ON u.id=s.user_id
         WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
   } catch (e) {
@@ -716,13 +717,13 @@ async function getSessionUser(request, env) {
     try {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-                u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode
+                u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode,NULL AS is_test_bot
            FROM sessions s JOIN users u ON u.id=s.user_id
           WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
     } catch (e2) {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-                u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode
+                u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode,NULL AS is_test_bot
            FROM sessions s JOIN users u ON u.id=s.user_id
           WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
     }
@@ -1923,6 +1924,7 @@ const CHATROOM_ADD_COLUMNS = [
     ['users', 'deactivated_at', 'TEXT'],
     ['users', 'is_banned', 'INTEGER NOT NULL DEFAULT 0'],
     ['users', 'city', 'TEXT'],
+    ['users', 'is_test_bot', 'INTEGER NOT NULL DEFAULT 0'], // 104
     ['profiles', 'account_visibility', 'TEXT'],
     ['profiles', 'show_city', 'INTEGER NOT NULL DEFAULT 0'],
     ['profiles', 'show_distance', 'INTEGER NOT NULL DEFAULT 0'],
@@ -2132,7 +2134,7 @@ function roomView(r, meId, me = null) {
     my_invite: !!r.my_invite,
     my_join_request: !!r.my_join_request,
     member_count: Math.max(0, Math.floor(Number(r.member_count) || 0)),
-    creator: { id: r.creator_id, username: safeUsername(r.creator_username), display_name: safeDisplayName(r.creator_display_name, r.creator_username), avatar_url: safeAvatarUrl(r.creator_avatar_url, r.creator_username) }, // Snapshot 53: avatar_url auch beim Ersteller
+    creator: { id: r.creator_id, username: safeUsername(r.creator_username), display_name: safeDisplayName(r.creator_display_name, r.creator_username), avatar_url: safeAvatarUrl(r.creator_avatar_url, r.creator_username), is_test_bot: strictBot104(r.creator_is_test_bot) }, // Snapshot 53: avatar_url auch beim Ersteller
     is_creator: r.creator_id === meId,
     joined: ['creator', 'moderator', 'member'].includes(r.my_role),
     my_role: ['creator', 'moderator', 'member'].includes(r.my_role)
@@ -2201,7 +2203,7 @@ const ROOM_SELECT = `
            AND NOT EXISTS (SELECT 1 FROM blocks b
                             WHERE (b.blocker_id=? AND b.blocked_id=r.creator_id)
                                OR (b.blocker_id=r.creator_id AND b.blocked_id=?))) AS my_join_request,
-         cu.username AS creator_username,cu.display_name AS creator_display_name,cu.avatar_url AS creator_avatar_url,
+         cu.username AS creator_username,cu.display_name AS creator_display_name,cu.avatar_url AS creator_avatar_url,cu.is_test_bot AS creator_is_test_bot,
          (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
            WHERE m.room_id=r.id AND m.role IN ('creator','moderator','member')
              AND ${'ELIGIBLE_MU'}) AS member_count,
@@ -2979,7 +2981,9 @@ const roomVoiceView = (r, meId) => ({
   sender_id: r.sender_id, mine: r.sender_id === meId,
   sender: { id: r.sender_id, username: safeUsername(r.sender_username || null),
     display_name: safeDisplayName(r.sender_display_name, r.sender_username),
-    avatar_url: safeAvatarUrl(r.sender_avatar_url, r.sender_username) },
+    avatar_url: safeAvatarUrl(r.sender_avatar_url, r.sender_username),
+    is_test_bot: strictBot104(r.sender_is_test_bot) },
+  is_test_bot: strictBot104(r.sender_is_test_bot),
   mime: r.mime, byte_size: r.byte_size, duration_ms: r.duration_ms,
   created_at: safeTimestamp(r.created_at),
   client_msg_id: r.sender_id === meId ? (r.client_msg_id || null) : undefined,
@@ -3028,7 +3032,9 @@ const friendVoiceView = (r, meId) => ({
   mine: r.sender_id === meId,
   sender: { id: r.sender_id, username: safeUsername(r.sender_username || null),
     display_name: safeDisplayName(r.sender_display_name, r.sender_username),
-    avatar_url: safeAvatarUrl(r.sender_avatar_url, r.sender_username) },
+    avatar_url: safeAvatarUrl(r.sender_avatar_url, r.sender_username),
+    is_test_bot: strictBot104(r.sender_is_test_bot) },
+  is_test_bot: strictBot104(r.sender_is_test_bot),
   mime: r.mime, byte_size: r.byte_size, duration_ms: r.duration_ms,
   created_at: safeTimestamp(r.created_at), read_at: safeTimestamp(r.read_at),
   client_msg_id: r.sender_id === meId ? (r.client_msg_id || null) : undefined,
@@ -3520,7 +3526,7 @@ async function handleChatRoomsInner(request, env, path) {
       // Nur Threads mit noch bestehender Freundschaft/ohne Block;
       // kein Stadt-/Standort-/Rang-Feld, Ungelesen ehrlich gezählt.
       const { results } = await env.DB.prepare(
-        `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url,
+        `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_test_bot,
                 MAX(v.id) AS last_voice_id, MAX(v.created_at) AS last_at,
                 SUM(CASE WHEN v.receiver_id=? AND v.read_at IS NULL
                           AND v.deleted_at IS NULL THEN 1 ELSE 0 END)
@@ -3545,7 +3551,8 @@ async function handleChatRoomsInner(request, env, path) {
       const threads = results.slice(0, 100).map(r => ({
         user: { id: r.user_id, username: safeUsername(r.username),
           display_name: safeDisplayName(r.display_name, r.username),
-          avatar_url: safeAvatarUrl(r.avatar_url, r.username) },
+          avatar_url: safeAvatarUrl(r.avatar_url, r.username),
+          is_test_bot: strictBot104(r.is_test_bot) },
         last_voice_id: r.last_voice_id, last_at: safeTimestamp(r.last_at),
         unread_count: Math.max(0, Math.floor(Number(r.unread_count) || 0)),
       }));
@@ -3572,7 +3579,7 @@ async function handleChatRoomsInner(request, env, path) {
                v.duration_ms,v.client_msg_id,v.created_at,v.read_at,
                su.username AS sender_username,
                su.display_name AS sender_display_name,
-               su.avatar_url AS sender_avatar_url
+               su.avatar_url AS sender_avatar_url,su.is_test_bot AS sender_is_test_bot
           FROM friend_voice_messages v JOIN users su ON su.id=v.sender_id
          WHERE v.deleted_at IS NULL AND ${validVoiceSql('v.')}
            AND ((v.sender_id=? AND v.receiver_id=?)
@@ -3635,7 +3642,7 @@ async function handleChatRoomsInner(request, env, path) {
                   v.duration_ms,v.client_msg_id,v.created_at,v.read_at,
                   v.audio_hash,v.deleted_at,su.username AS sender_username,
                   su.display_name AS sender_display_name,
-                  su.avatar_url AS sender_avatar_url
+                  su.avatar_url AS sender_avatar_url,su.is_test_bot AS sender_is_test_bot
              FROM friend_voice_messages v JOIN users su ON su.id=v.sender_id
             WHERE v.sender_id=? AND v.client_msg_id=?`)
           .bind(me.id, clientMsgId).first();
@@ -3678,7 +3685,7 @@ async function handleChatRoomsInner(request, env, path) {
                 v.duration_ms,v.client_msg_id,v.created_at,v.read_at,
                 su.username AS sender_username,
                 su.display_name AS sender_display_name,
-                su.avatar_url AS sender_avatar_url
+                su.avatar_url AS sender_avatar_url,su.is_test_bot AS sender_is_test_bot
            FROM friend_voice_messages v JOIN users su ON su.id=v.sender_id
           WHERE v.id=?`).bind(inserted.meta.last_row_id).first();
       if (!saved) return unavailable();
@@ -4156,7 +4163,7 @@ async function handleChatRoomsInner(request, env, path) {
     // Einlader noch berechtigt. Sonst Badge über toter Einladung.
     const { results } = await env.DB.prepare(
       `SELECT iv.room_id,iv.created_at AS invited_at,
-              iu.username AS inviter_username,iu.display_name AS inviter_display_name,iu.avatar_url AS inviter_avatar_url
+              iu.username AS inviter_username,iu.display_name AS inviter_display_name,iu.avatar_url AS inviter_avatar_url,iu.is_test_bot AS inviter_is_test_bot
          FROM chat_room_invites iv
          JOIN users iu ON iu.id=iv.invited_by
          JOIN chat_rooms r ON r.id=iv.room_id
@@ -4206,7 +4213,7 @@ async function handleChatRoomsInner(request, env, path) {
       if (!room) continue;
       invites.push({
         room: roomView(room, me.id, me), invited_at: safeTimestamp(iv.invited_at),
-        invited_by: { username: safeUsername(iv.inviter_username), display_name: safeDisplayName(iv.inviter_display_name, iv.inviter_username), avatar_url: safeAvatarUrl(iv.inviter_avatar_url, iv.inviter_username) },
+        invited_by: { username: safeUsername(iv.inviter_username), display_name: safeDisplayName(iv.inviter_display_name, iv.inviter_username), avatar_url: safeAvatarUrl(iv.inviter_avatar_url, iv.inviter_username), is_test_bot: strictBot104(iv.inviter_is_test_bot) },
       });
     }
     const invitesTruncated = invites.length > 100;
@@ -4230,7 +4237,7 @@ async function handleChatRoomsInner(request, env, path) {
     { const modBlock = await moderationBlock(env, me, q, 'search'); if (modBlock) return modBlock; }
     const like = q.replace(/[\\%_]/g, c => '\\' + c) + '%';
     const { results } = await env.DB.prepare(
-      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url
+      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot
          FROM users u
         WHERE u.id<>? AND ${eligibleSql('u')}
           AND (u.username LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\')
@@ -4247,6 +4254,7 @@ async function handleChatRoomsInner(request, env, path) {
       users: (results || []).slice(0, 10).map(u => ({
       user_id: u.user_id, username: safeUsername(u.username),
       display_name: safeDisplayName(u.display_name, u.username), avatar_url: safeAvatarUrl(u.avatar_url, u.username),
+      is_test_bot: strictBot104(u.is_test_bot),
     })) });
   }
   if (seg[0] === 'admin' && seg[1] === 'reports') {
@@ -4270,8 +4278,8 @@ async function handleChatRoomsInner(request, env, path) {
       const { results } = await env.DB.prepare(
         `SELECT cr.id,cr.reason,cr.details,cr.status,cr.created_at,cr.central_report_id,
                 cr.room_id,r.name AS room_name,r.visibility AS room_visibility,
-                cr.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,
-                cr.reported_user_id,tu.username AS reported_username,tu.display_name AS reported_name,
+                cr.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,ru.is_test_bot AS reporter_is_test_bot,
+                cr.reported_user_id,tu.username AS reported_username,tu.display_name AS reported_name,tu.is_test_bot AS reported_is_test_bot,
                 cr.message_id,msg.body AS message_body,msg.deleted_at AS message_deleted_at,
                 EXISTS(SELECT 1 FROM chat_room_message_images im WHERE im.message_id=cr.message_id) AS message_has_image
            FROM chat_room_reports cr
@@ -4292,9 +4300,9 @@ async function handleChatRoomsInner(request, env, path) {
         created_at: safeTimestamp(r.created_at), central_report_id: r.central_report_id || null,
         room: { id: r.room_id, name: redactCoordinatesText(r.room_name || ''),
           visibility: r.room_visibility === 'private' ? 'private' : 'public' }, // 4147
-        reporter: { id: r.reporter_id, username: safeUsername(r.reporter_username), display_name: safeDisplayName(r.reporter_name, r.reporter_username) },
+        reporter: { id: r.reporter_id, username: safeUsername(r.reporter_username), display_name: safeDisplayName(r.reporter_name, r.reporter_username), is_test_bot: strictBot104(r.reporter_is_test_bot) },
         reported_user: r.reported_user_id ? {
-          id: r.reported_user_id, username: safeUsername(r.reported_username), display_name: safeDisplayName(r.reported_name, r.reported_username),
+          id: r.reported_user_id, username: safeUsername(r.reported_username), display_name: safeDisplayName(r.reported_name, r.reported_username), is_test_bot: strictBot104(r.reported_is_test_bot),
         } : null,
         message: r.message_id ? {
           id: r.message_id,
@@ -4389,8 +4397,8 @@ async function handleChatRoomsInner(request, env, path) {
         `SELECT vr.id,vr.context,vr.voice_id,vr.room_id,vr.match_id,
                 vr.reason,vr.details,vr.status,vr.created_at,
                 vr.central_report_id,vr.resolved_at,vr.resolved_by,
-                vr.reporter_id,ru.username AS reporter_username,
-                vr.reported_user_id,tu.username AS reported_username
+                vr.reporter_id,ru.username AS reporter_username,ru.is_test_bot AS reporter_is_test_bot,
+                vr.reported_user_id,tu.username AS reported_username,tu.is_test_bot AS reported_is_test_bot
            FROM voice_reports vr
            JOIN users ru ON ru.id=vr.reporter_id
            JOIN users tu ON tu.id=vr.reported_user_id
@@ -4408,8 +4416,8 @@ async function handleChatRoomsInner(request, env, path) {
           details: r.details ? redactCoordinatesText(r.details) : null,
           status: r.status, created_at: safeTimestamp(r.created_at),
           central_report_id: r.central_report_id || null,
-          reporter: { id: r.reporter_id, username: safeUsername(r.reporter_username) },
-          reported_user: { id: r.reported_user_id, username: safeUsername(r.reported_username) },
+          reporter: { id: r.reporter_id, username: safeUsername(r.reporter_username), is_test_bot: strictBot104(r.reporter_is_test_bot) },
+          reported_user: { id: r.reported_user_id, username: safeUsername(r.reported_username), is_test_bot: strictBot104(r.reported_is_test_bot) },
           audio_url: `/api/chat-rooms/admin/voice-reports/${r.id}/audio`,
           audit_url: `/api/chat-rooms/admin/voice-reports/${r.id}/audit`,
         })) });
@@ -4555,14 +4563,14 @@ async function handleChatRoomsInner(request, env, path) {
       // auch wenn das Konto inzwischen gesperrt/deaktiviert ist,
       // sonst ließe sich die Blockierung nie wieder aufheben.
       const { results } = await env.DB.prepare(
-        `SELECT u.id,u.username,u.display_name,u.avatar_url,b.created_at AS blocked_at
+        `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot,b.created_at AS blocked_at
            FROM blocks b JOIN users u ON u.id=b.blocked_id
           WHERE b.blocker_id=?
           ORDER BY b.created_at DESC LIMIT 201`).bind(me.id).all();
       // Snapshot 73 (2752): Kappung ehrlich melden statt Client raten lassen.
       const truncated = (results || []).length > 200;
       return json({ ok: true, truncated,
-        blocks: (results || []).slice(0, 200).map(u => ({ id: u.id, username: safeUsername(u.username), display_name: safeDisplayName(u.display_name, u.username), avatar_url: safeAvatarUrl(u.avatar_url, u.username), blocked_at: safeTimestamp(u.blocked_at) })) }); // 97/5175 kein Spread-Rohdaten
+        blocks: (results || []).slice(0, 200).map(u => ({ id: u.id, username: safeUsername(u.username), display_name: safeDisplayName(u.display_name, u.username), avatar_url: safeAvatarUrl(u.avatar_url, u.username), is_test_bot: strictBot104(u.is_test_bot), blocked_at: safeTimestamp(u.blocked_at) })) }); // 97/5175 kein Spread-Rohdaten
     }
     if (method === 'POST' && seg.length === 1) {
       const rl = await rateLimit(env, me.id, 'block', 20, 60);
@@ -5134,13 +5142,14 @@ async function handleChatRoomsInner(request, env, path) {
       // inaktive Personen zeigen – sonst sind sie unsichtbar,
       // nicht zurückziehbar und die Kappung ist unehrlich.
       const { results } = await env.DB.prepare(
-        `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,iv.created_at AS invited_at
+        `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,iv.created_at AS invited_at
            FROM chat_room_invites iv JOIN users u ON u.id=iv.user_id
           WHERE iv.room_id=?
           ORDER BY iv.created_at ASC LIMIT 201`).bind(roomId).all();
       return json({ ok: true, truncated: (results || []).length > 200,
         invites: (results || []).slice(0, 200).map(u => ({
         user_id: u.user_id, username: safeUsername(u.username), display_name: safeDisplayName(u.display_name, u.username),
+        is_test_bot: strictBot104(u.is_test_bot),
         avatar_url: safeAvatarUrl(u.avatar_url, u.username), invited_at: safeTimestamp(u.invited_at),
       })) });
     }
@@ -5249,13 +5258,14 @@ async function handleChatRoomsInner(request, env, path) {
       // Snapshot 78 (3259): Wie Einladungen – Anfragen inaktiver
       // Personen bleiben sichtbar/ablehnbar statt zu verschwinden.
       const { results } = await env.DB.prepare(
-        `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,jr.created_at AS requested_at
+        `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,jr.created_at AS requested_at
            FROM chat_room_join_requests jr JOIN users u ON u.id=jr.user_id
           WHERE jr.room_id=?
           ORDER BY jr.created_at ASC LIMIT 201`).bind(roomId).all();
       return json({ ok: true, truncated: (results || []).length > 200,
         join_requests: (results || []).slice(0, 200).map(u => ({
         user_id: u.user_id, username: safeUsername(u.username), display_name: safeDisplayName(u.display_name, u.username),
+        is_test_bot: strictBot104(u.is_test_bot),
         avatar_url: safeAvatarUrl(u.avatar_url, u.username), requested_at: safeTimestamp(u.requested_at),
       })) });
     }
@@ -5342,7 +5352,7 @@ async function handleChatRoomsInner(request, env, path) {
                v.client_msg_id,v.created_at,
                su.username AS sender_username,
                su.display_name AS sender_display_name,
-               su.avatar_url AS sender_avatar_url
+               su.avatar_url AS sender_avatar_url,su.is_test_bot AS sender_is_test_bot
           FROM chatroom_voice_messages v JOIN users su ON su.id=v.sender_id
          WHERE v.room_id=? AND v.deleted_at IS NULL
            AND ${validVoiceSql('v.')}
@@ -5425,7 +5435,7 @@ async function handleChatRoomsInner(request, env, path) {
                   v.duration_ms,v.client_msg_id,v.created_at,v.audio_hash,
                   v.deleted_at,su.username AS sender_username,
                   su.display_name AS sender_display_name,
-                  su.avatar_url AS sender_avatar_url
+                  su.avatar_url AS sender_avatar_url,su.is_test_bot AS sender_is_test_bot
              FROM chatroom_voice_messages v
              JOIN users su ON su.id=v.sender_id
             WHERE v.room_id=? AND v.sender_id=? AND v.client_msg_id=?`)
@@ -5489,7 +5499,7 @@ async function handleChatRoomsInner(request, env, path) {
                 v.duration_ms,v.client_msg_id,v.created_at,
                 su.username AS sender_username,
                 su.display_name AS sender_display_name,
-                su.avatar_url AS sender_avatar_url
+                su.avatar_url AS sender_avatar_url,su.is_test_bot AS sender_is_test_bot
            FROM chatroom_voice_messages v
            JOIN users su ON su.id=v.sender_id WHERE v.id=?`)
         .bind(inserted.meta.last_row_id).first();
@@ -5511,7 +5521,7 @@ async function handleChatRoomsInner(request, env, path) {
     const limit = clampLimit(url.searchParams.get('limit'), 100, 200);
     const offset = clampOffset(url.searchParams.get('offset'));
     const { results } = await env.DB.prepare(
-      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,m.role,m.joined_at,
+      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,m.role,m.joined_at,
               EXISTS(SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=u.id) AS blocked_by_me
          FROM chat_room_members m JOIN users u ON u.id=m.user_id
         WHERE m.room_id=? AND m.role IN ('creator','moderator','member')
@@ -5523,7 +5533,7 @@ async function handleChatRoomsInner(request, env, path) {
     const membersTruncated = (results || []).length > limit; // 2757
     const members = (results || []).slice(0, limit).map(m => ({
       id: m.user_id, user_id: m.user_id, username: safeUsername(m.username), display_name: safeDisplayName(m.display_name, m.username),
-      avatar_url: safeAvatarUrl(m.avatar_url, m.username),
+      avatar_url: safeAvatarUrl(m.avatar_url, m.username), is_test_bot: strictBot104(m.is_test_bot),
       // Snapshot 79 (3354): Alt-Rollen ('owner'/'admin') nicht roh
       // ausliefern – nur Whitelist, sonst member.
       role: ['creator', 'moderator', 'member'].includes(m.role) ? m.role : 'member',
@@ -5564,7 +5574,7 @@ async function handleChatRoomsInner(request, env, path) {
       const base = `
         SELECT msg.id,msg.sender_id,msg.body,msg.client_msg_id,msg.deleted_at,msg.created_at,
                su.username AS sender_username,su.display_name AS sender_display_name,
-               su.avatar_url AS sender_avatar_url,
+               su.avatar_url AS sender_avatar_url,su.is_test_bot AS sender_is_test_bot,
                im.mime AS image_mime,im.width AS image_width,
                im.height AS image_height,im.byte_size AS image_byte_size
           FROM chat_room_messages msg JOIN users su ON su.id=msg.sender_id
@@ -5593,9 +5603,11 @@ async function handleChatRoomsInner(request, env, path) {
       if (hasMore) rows = after !== null ? rows.slice(0, limit) : rows.slice(rows.length - limit);
       const messages = rows.map(m => ({
         id: m.id, sender_id: m.sender_id, avatar_url: safeAvatarUrl(m.sender_avatar_url, m.sender_username),
+        is_test_bot: strictBot104(m.sender_is_test_bot),
         sender: {
           id: m.sender_id, username: safeUsername(m.sender_username),
           display_name: safeDisplayName(m.sender_display_name, m.sender_username), avatar_url: safeAvatarUrl(m.sender_avatar_url, m.sender_username),
+          is_test_bot: strictBot104(m.sender_is_test_bot),
         },
         mine: m.sender_id === me.id,
         // Bild ohne Bildunterschrift wird als body=' ' gespeichert
@@ -5785,7 +5797,7 @@ async function handleChatRoomsInner(request, env, path) {
     // global gesperrte/deaktivierte Konten bleiben sichtbar und
     // entsperrbar, sonst wäre die Sperre über die UI unaufhebbar.
     const { results } = await env.DB.prepare(
-      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,
+      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,
               bn.reason,bn.created_at AS banned_at
          FROM chat_room_bans bn JOIN users u ON u.id=bn.user_id
         WHERE bn.room_id=?
@@ -5795,7 +5807,7 @@ async function handleChatRoomsInner(request, env, path) {
       truncated: (results || []).length > limit,
       bans: (results || []).slice(0, limit).map(b => ({
       user_id: b.user_id, username: safeUsername(b.username), display_name: safeDisplayName(b.display_name, b.username),
-      avatar_url: safeAvatarUrl(b.avatar_url, b.username),
+      avatar_url: safeAvatarUrl(b.avatar_url, b.username), is_test_bot: strictBot104(b.is_test_bot),
       // Snapshot 58: Alt-Sperrgrund mit verbotenem Text verstecken.
       reason: (b.reason && ['warn', 'permanent'].includes(classifyText(b.reason, 'chat').action)) ? null : (b.reason ? redactCoordinatesText(b.reason) : null), // 4147
       banned_at: safeTimestamp(b.banned_at),

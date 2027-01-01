@@ -46,7 +46,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '102.1';
+export const FIREWALL_VERSION = '104.1';
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -203,7 +203,7 @@ const KNOWN_PREFIXES = ['chat-rooms', 'live', 'dating', 'shop', 'users',
   'comments', 'youtube', 'admin', 'moderation', 'me', 'profile',
   'game-rooms', 'games', 'wallet', 'friends', 'inbox', 'messages',
   'feed', 'videos', 'media', 'auth', 'premium', 'report', 'search',
-  'follow', 'follow-requests', 'block', 'unmatch', 'nearby', 'profiles',
+  'follow', 'follow-requests', 'block', 'unmatch', 'nearby', 'profiles', 'support',
   'gifts', 'logout', 'logout-all', 'upload', 'health', 'location',
   'location-info', 'subscription', 'checkout', 'billing', 'abo',
   'topup', 'top-up', 'aufladen', 'buy-coins', 'buy-diamonds', 'vip',
@@ -220,7 +220,7 @@ export function classifyRoute(method, path) {
   else if (AUTH_PATHS.has(p) || p.startsWith('auth/social/callback/')) routeClass = 'auth';
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
-  else if (mutation && (/(^|\/)voice(\/|$)/.test(p) || p.includes('voice-')
+  else if (mutation && (/(^|[/-])voice(-audio)?(\/|$)/.test(p) // 104/5871 friend-/match-voice Upload-Kappe
     || p === 'profile/avatar' || p === 'profile/banner'
     || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
   else if (p === 'search' || p.startsWith('search/') || p.startsWith('youtube')) routeClass = 'search';
@@ -350,6 +350,50 @@ const FW_INDEXES = {
   idx_fw_buckets_window: FIREWALL_MIGRATION_SQL[4],
 };
 
+
+// Snapshot 104 Integrator: D1 lehnt pragma_table_info() UND
+// PRAGMA-Statements ab (SQLITE_AUTH) - das war der Live-/Freunde-/
+// Follow-/Beitraege-'Interner Fehler' und Profil-Zahlen-Fehler.
+// Spalten stehen im CREATE-SQL in sqlite_master (ALTER ADD COLUMN
+// aktualisiert es), Parsing in JS wie Router-Compat/Chatrooms.
+function tableInfo104FromSql(sql) {
+  const body = String(sql || '').replace(/--[^\n]*/g, '');
+  const start = body.indexOf('('); if (start < 0) return [];
+  let depth = 0, end = -1;
+  for (let i = start; i < body.length; i++) {
+    if (body[i] === '(') depth++;
+    else if (body[i] === ')' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return [];
+  const parts = []; let cur = '', d = 0, q = null;
+  for (const ch of body.slice(start + 1, end)) {
+    if (q) { cur += ch; if (ch === q) q = null; continue; }
+    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+    if (ch === '(') d++; else if (ch === ')') d--;
+    if (ch === ',' && d === 0) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  const out = [];
+  for (const part of parts) {
+    const m = part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    if (!m) continue;
+    const name = (m[1] || m[2] || m[3] || m[4] || '').toLowerCase();
+    if (!name || ['constraint','primary','foreign','unique','check','key'].includes(name)) continue;
+    const rest = part.slice(m[0].length);
+    out.push({ name,
+      notnull: /\bNOT\s+NULL\b/i.test(rest) ? 1 : 0,
+      dflt_value: /\bDEFAULT\b/i.test(rest) ? 'x' : null,
+      pk: /\bPRIMARY\s+KEY\b/i.test(rest) ? 1 : 0 });
+  }
+  return out;
+}
+async function tableInfo104(env, table) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return { results: [] };
+  const row = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
+  return { results: row ? tableInfo104FromSql(row.sql) : [] };
+}
+
 export async function ensureFirewallTables(env) {
   if (!env?.DB) throw new Error('db_unavailable');
   const st = tablesByDb.get(env.DB);
@@ -360,22 +404,13 @@ export async function ensureFirewallTables(env) {
     // wie KI5/KI8); gesund = fertig, sonst 1 Batch Heilung
     // (Tabellen -> Spalten -> Indizes, Reihenfolge im Batch).
     // 103/KI2: D1 lehnt pragma_table_info() ab (SQLITE_AUTH,
-    // Firewall-Heilung lief live nie) - PRAGMA table_info gebatcht.
+    // Firewall-Heilung lief live nie); 104: sqlite_master-Parsing.
     const fwTables = ['fw_buckets', 'fw_bans', 'fw_events'];
-    let fwOuts;
-    try {
-      fwOuts = await env.DB.batch([
-        ...fwTables.map(t => env.DB.prepare(`PRAGMA table_info(${t})`)),
-        env.DB.prepare(`SELECT name FROM sqlite_master
-          WHERE type='index' AND name IN ('idx_fw_events_ts','idx_fw_buckets_window')`),
-      ]);
-    } catch (e) {
-      fwOuts = [];
-      for (const t of fwTables)
-        fwOuts.push(await env.DB.prepare(`PRAGMA table_info(${t})`).all());
-      fwOuts.push(await env.DB.prepare(`SELECT name FROM sqlite_master
-        WHERE type='index' AND name IN ('idx_fw_events_ts','idx_fw_buckets_window')`).all());
-    }
+    // 104: auch PRAGMA-Statement lehnt D1 ab - sqlite_master-Parsing.
+    const fwOuts = [];
+    for (const t of fwTables) fwOuts.push(await tableInfo104(env, t));
+    fwOuts.push(await env.DB.prepare(`SELECT name FROM sqlite_master
+      WHERE type='index' AND name IN ('idx_fw_events_ts','idx_fw_buckets_window')`).all());
     const haveCols = { fw_buckets: new Set(), fw_bans: new Set(), fw_events: new Set() };
     const haveIdx = new Set();
     fwTables.forEach((t, i) => {
@@ -667,6 +702,36 @@ async function isMainLoginClaim(env, path, parsedBody) {
   } catch { return false; }
 }
 
+// 104/5867: Test-Bot-Login (TestBot1..50 / testbotN@flivanto-
+// test.invalid, DB-geprueft is_test_bot=1) umgeht Firewall-Rate/
+// Bann/UA wie der Haupt-Admin-Claim - 50 Bots von einer IP
+// einloggen+testen scheiterte sonst am Auth-Limit 60/5 Min.
+// Passwort prueft app.js (falsch = gezaehlt/429 dort); Bots
+// sind nie Admin, Angriffsmuster im Body bleiben blockiert.
+async function isTestBotLoginClaim(env, path, parsedBody) {
+  if (!parsedBody || path !== 'login' || !env?.DB) return false;
+  const ids = ['login', 'email', 'username']
+    .map((f) => parsedBody[f]).filter((v) => typeof v === 'string' && v.trim());
+  const wanted = new Set();
+  for (const v of ids) {
+    const u = usernameKey(v);
+    if (/^testbot([1-9]|[1-4][0-9]|50)$/.test(u)) wanted.add(u);
+    const e = emailNorm(v);
+    const m = /^testbot([1-9]|[1-4][0-9]|50)@flivanto-test\.invalid$/.exec(e);
+    if (m) wanted.add('testbot' + m[1]);
+  }
+  if (!wanted.size) return false;
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT username,email,is_test_bot FROM users
+       WHERE lower(username) IN (${[...wanted].map((_, i) => '?' + (i + 1)).join(',')}) LIMIT 5`)
+      .bind(...wanted).all();
+    return (rows.results || []).some((u) =>
+      (u.is_test_bot === 1 || u.is_test_bot === '1' || u.is_test_bot === true)
+      && wanted.has(String(u.username || '').toLowerCase()));
+  } catch { return false; }
+}
+
 // Haupt-Guard. opts: { user?, path?, now? } - user/path kann der
 // Router mitgeben, now ist nur fuer Tests. Rueckgabe:
 // { ok:true, request, routeClass, ipHash, userId, mainAdmin } oder
@@ -849,7 +914,8 @@ export async function firewallGuard(request, env, opts = {}) {
   // UA-Heuristik, IP-Bann oder Firewall-Rate ausgesperrt wird.
   const user = earlyUser;
   const mainAdmin = earlyMain;
-  const loginClaim = await isMainLoginClaim(env, path, parsedBody);
+  const loginClaim = await isMainLoginClaim(env, path, parsedBody)
+    || await isTestBotLoginClaim(env, path, parsedBody); // 104 Test-Bots
 
   const ua = request.headers.get('user-agent') || '';
   if (!neverBlock && !mainAdmin && !loginClaim && SCANNER_UA.test(ua)) { // 100/5462 nie ausgesperrt

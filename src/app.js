@@ -90,6 +90,50 @@ import { GAMES as ENGINE_GAMES, BOT_NAMES, gamePlayer, gameInit, gamePlay, gameV
 
 // Snapshot 99: kein Floor mehr. Exporte bleiben nur als 0-Compat
 // fuer Alt-Importeure - sie schuetzen/heilen nichts mehr.
+
+// Snapshot 104 Integrator: D1 lehnt pragma_table_info() UND
+// PRAGMA-Statements ab (SQLITE_AUTH) - das war der Live-/Freunde-/
+// Follow-/Beitraege-'Interner Fehler' und Profil-Zahlen-Fehler.
+// Spalten stehen im CREATE-SQL in sqlite_master (ALTER ADD COLUMN
+// aktualisiert es), Parsing in JS wie Router-Compat/Chatrooms.
+function tableInfo104FromSql(sql) {
+  const body = String(sql || '').replace(/--[^\n]*/g, '');
+  const start = body.indexOf('('); if (start < 0) return [];
+  let depth = 0, end = -1;
+  for (let i = start; i < body.length; i++) {
+    if (body[i] === '(') depth++;
+    else if (body[i] === ')' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return [];
+  const parts = []; let cur = '', d = 0, q = null;
+  for (const ch of body.slice(start + 1, end)) {
+    if (q) { cur += ch; if (ch === q) q = null; continue; }
+    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+    if (ch === '(') d++; else if (ch === ')') d--;
+    if (ch === ',' && d === 0) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  const out = [];
+  for (const part of parts) {
+    const m = part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    if (!m) continue;
+    const name = (m[1] || m[2] || m[3] || m[4] || '').toLowerCase();
+    if (!name || ['constraint','primary','foreign','unique','check','key'].includes(name)) continue;
+    const rest = part.slice(m[0].length);
+    out.push({ name,
+      notnull: /\bNOT\s+NULL\b/i.test(rest) ? 1 : 0,
+      dflt_value: /\bDEFAULT\b/i.test(rest) ? 'x' : null,
+      pk: /\bPRIMARY\s+KEY\b/i.test(rest) ? 1 : 0 });
+  }
+  return out;
+}
+async function tableInfo104(env, table) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return { results: [] };
+  const row = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
+  return { results: row ? tableInfo104FromSql(row.sql) : [] };
+}
+
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -460,7 +504,7 @@ async function extraNotNullCols(env, table, known) {
   if (perDb.has(table)) return perDb.get(table);
   let cols = [];
   try {
-    const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    const have = await tableInfo104(env, table);
     cols = (have.results || [])
       .filter((c) => !known.includes(c.name) && c.notnull && c.dflt_value == null && !c.pk
         && /^[A-Za-z_][A-Za-z0-9_]*$/.test(c.name))
@@ -1529,7 +1573,7 @@ async function ensureAuthTables(env) {
     await run(env, "CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,purpose TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     // Kern-Spalten an Alt-users heilen (nur wenn Tabelle existiert,
     // nie eine Fake-users-Tabelle anlegen).
-    const userCols = await env.DB.prepare('PRAGMA table_info(users)').all();
+    const userCols = await tableInfo104(env, 'users');
     if ((userCols.results || []).length) {
       for (const [n, d] of [['display_name', "TEXT NOT NULL DEFAULT ''"], ['password_hash', 'TEXT'],
         ['birthdate', 'TEXT'], ['email_verified_at', 'TEXT'], ['role', "TEXT NOT NULL DEFAULT 'user'"],
@@ -1555,11 +1599,17 @@ async function ensureAuthTables(env) {
         ['reason', 'TEXT'], ['details', 'TEXT']]],
       ['admin_audit', [['actor_id', 'INTEGER'], ['action', 'TEXT'],
         ['target_user_id', 'INTEGER'], ['details', 'TEXT'], ['created_at', 'TEXT']]]]) {
-      const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+      const have = await tableInfo104(env, table);
       for (const [n, d] of cols)
         if (!(have.results || []).some((c) => c.name === n))
           await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
     }
+    // 104: is_test_bot an Alt-users heilen (Live/Chat/Spiele/Dating
+    // lesen die Spalte; ohne Heilung Interner Fehler in Alt-DB).
+    try { const uc = await tableInfo104(env, 'users');
+      if (uc.results.length && !uc.results.some((c) => c.name === 'is_test_bot'))
+        await run(env, 'ALTER TABLE users ADD COLUMN is_test_bot INTEGER NOT NULL DEFAULT 0');
+    } catch { /* Select unten meldet ehrlich */ }
     await healUniqueIndex(env, 'idx_rate_limits_bucket_window', 'rate_limits',
       'bucket,window_start', [
         `DELETE FROM rate_limits WHERE EXISTS(SELECT 1 FROM rate_limits o
@@ -1659,8 +1709,20 @@ async function login(env, req, body) {
       }
       return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
     }
-    if (!isMainAdmin(user) && await loginRateLimited()) {
+    if (!isMainAdmin(user) && !strictFlag(user.is_test_bot) && await loginRateLimited()) {
       return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+    }
+  } else if (cands.some((c) => strictFlag(c.is_test_bot))) {
+    // 104/5861: 50 Test-Bots von derselben IP einloggen+testen -
+    // das IP-Limit (50/15 Min.) sperrte Bot 51 bzw. jeden weiteren
+    // Versuch aus. Wie Haupt-Admin: Passwort zuerst; richtiges
+    // Bot-Passwort geht immer, falsche Versuche werden gezaehlt
+    // (IP+Konto) und ab Limit 429. Bots sind nie Admin.
+    await pickUser();
+    if (!user || !strictFlag(user.is_test_bot)) {
+      if (await loginRateLimited())
+        return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+      return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
     }
   } else {
     if (await loginRateLimited()) {
@@ -1919,7 +1981,7 @@ async function ensureProfileReadTables(env) {
         ['moderation_status', "TEXT NOT NULL DEFAULT 'visible'"]],
     };
     for (const [table, cols] of Object.entries(wanted)) {
-      const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+      const have = await tableInfo104(env, table);
       const names = new Set((have.results || []).map((c) => c.name));
       for (const [n, d] of cols)
         if (!names.has(n)) await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
@@ -2059,7 +2121,7 @@ async function ensureProfileTablesOnce(env) {
   for (const sql of stmts) await run(env, sql);
   // users.avatar_url existiert im Schema; Alt-DBs ohne Spalte nur
   // ergaenzen, wenn sie fehlt (SQLite: kein ADD COLUMN IF NOT EXISTS).
-  const cols = await env.DB.prepare('PRAGMA table_info(users)').all();
+  const cols = await tableInfo104(env, 'users');
   if (!(cols.results || []).some((c) => c.name === 'avatar_url'))
     await run(env, 'ALTER TABLE users ADD COLUMN avatar_url TEXT');
 }
@@ -2609,7 +2671,7 @@ async function ensureWalletTables(env) {
     // 96/5066: Alt-Tabellen ohne Spalten heilen statt Wallet-500.
     for (const [table, cols] of [['wallets', [['user_id', 'INTEGER'], ['coins', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds', 'REAL NOT NULL DEFAULT 0'], ['updated_at', 'TEXT']]],
       ['wallet_transactions', [['user_id', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT 'other'"], ['coins_delta', 'INTEGER NOT NULL DEFAULT 0'], ['diamonds_delta', 'INTEGER NOT NULL DEFAULT 0'], ['coins_after', 'INTEGER'], ['diamonds_after', 'INTEGER'], ['idempotency_key', 'TEXT'], ['meta', 'TEXT'], ['created_at', 'TEXT']]]]) {
-      const have = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+      const have = await tableInfo104(env, table);
       for (const [n, d] of cols)
         if (!(have.results || []).some((c) => c.name === n))
           await run(env, `ALTER TABLE ${table} ADD COLUMN ${n} ${d}`);
@@ -3148,7 +3210,7 @@ function ensureGameTables(env) {
       for (const sql of GAME_ROOM_DDL) await run(env, sql);
       // Altbestand: game_room_messages.user_id war NOT NULL und ohne
       // kind - fuer System-Nachrichten (user_id NULL) einmal umbauen.
-      const cols = await all(env, 'PRAGMA table_info(game_room_messages)');
+      const cols = (await tableInfo104(env, 'game_room_messages')).results;
       const uid = cols.find((c) => c.name === 'user_id');
       if (uid && uid.notnull) {
         await run(env, 'ALTER TABLE game_room_messages RENAME TO game_room_messages_old51');
@@ -3163,12 +3225,12 @@ function ensureGameTables(env) {
       // Snapshot 71 (KI8, 2573/2575): Idempotenz-Schluessel wie in
       // Chatraeumen - Retry nach Timeout/Zurueck/Reload erstellt
       // keinen zweiten Spielraum und keine zweite Chat-Nachricht.
-      const roomCols = await all(env, 'PRAGMA table_info(game_rooms)');
+      const roomCols = (await tableInfo104(env, 'game_rooms')).results;
       if (!roomCols.some((c) => c.name === 'client_room_id'))
         await run(env, 'ALTER TABLE game_rooms ADD COLUMN client_room_id TEXT');
       await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_rooms_client
         ON game_rooms(host_id, client_room_id) WHERE client_room_id IS NOT NULL`);
-      const msgCols = await all(env, 'PRAGMA table_info(game_room_messages)');
+      const msgCols = (await tableInfo104(env, 'game_room_messages')).results;
       if (!msgCols.some((c) => c.name === 'client_msg_id'))
         await run(env, 'ALTER TABLE game_room_messages ADD COLUMN client_msg_id TEXT');
       await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_room_msg_client
@@ -3264,7 +3326,7 @@ async function mutateGameState(env, room, fn, expectedVersion = null) {
 
 async function gameRoomView(env, room, viewer) {
   const members = await all(env,
-    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name,u.avatar_url
+    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name,u.avatar_url,u.is_test_bot
      FROM game_room_members m JOIN users u ON u.id=m.user_id
      WHERE m.room_id=?1 ORDER BY CASE m.role WHEN 'player' THEN 0 ELSE 1 END, m.joined_at, m.user_id`,
     room.id);
@@ -3290,12 +3352,12 @@ async function gameRoomView(env, room, viewer) {
   const ai = st
     ? st.players.filter((x) => x.is_ai).map((x) => ({
         user_id: null, username: null, display_name: `${x.display_name} (Computer)`,
-        role: 'player', is_ai: true, ai_strength: room.ai_strength, is_host: false,
+        role: 'player', is_ai: true, is_test_bot: false, ai_strength: room.ai_strength, is_host: false,
         seat: x.seat, score: Number(st.scores?.[x.seat] || 0), left: !!x.left,
       }))
     : Array.from({ length: room.ai_fillers }, (_, i) => ({
         user_id: null, username: null, display_name: `${BOT_NAMES[i] || `Bot ${i + 1}`} (Computer)`,
-        role: 'player', is_ai: true, ai_strength: room.ai_strength, is_host: false,
+        role: 'player', is_ai: true, is_test_bot: false, ai_strength: room.ai_strength, is_host: false,
         seat: `ai-${i + 1}`, score: null,
       }));
   return {
@@ -3313,7 +3375,7 @@ async function gameRoomView(env, room, viewer) {
       const seat = st ? seatOfUser(st, m.user_id) : null;
       return {
         user_id: m.user_id, username: safeAltUsername(m.username), display_name: safeDisplayName(m), avatar_url: safeOwnAvatarUrl(m),
-        role: m.role, is_ai: false, is_host: m.user_id === room.host_id,
+        role: m.role, is_ai: false, is_test_bot: m.is_test_bot === 1 || m.is_test_bot === true, is_host: m.user_id === room.host_id,
         ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
         seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
       };
@@ -3358,6 +3420,7 @@ async function takeoverBotSeat(env, user, room, seat) {
     }
     taken = { seat: target.seat, botName: target.display_name };
     target.is_ai = false;
+    target.is_test_bot = user.is_test_bot === 1 || user.is_test_bot === true; // 104: Bot-Platz-Uebernahme behaelt Markierung
     target.user_id = user.id;
     target.username = user.username;
     target.display_name = user.display_name;
@@ -3378,7 +3441,7 @@ async function takeoverBotSeat(env, user, room, seat) {
       await mutateGameState(env, room, (st) => {
         const seat = seatOfUser(st, user.id);
         if (seat) {
-          seat.is_ai = true; seat.user_id = null; seat.username = null;
+          seat.is_ai = true; seat.is_test_bot = false; seat.user_id = null; seat.username = null;
           seat.display_name = taken.botName; seat.left = false;
         }
         return { result: { ok: true } };
@@ -3398,7 +3461,7 @@ async function seatToBot(env, user, room) {
     if (!seat) return { result: { ok: true } };
     const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
     botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
-    seat.is_ai = true; seat.user_id = null; seat.username = null;
+    seat.is_ai = true; seat.is_test_bot = false; seat.user_id = null; seat.username = null;
     seat.display_name = botName; seat.left = false;
     st.message = `${botName} (KI) spielt für ${user.display_name || user.username} weiter`;
     return { result: { ok: true } };
@@ -3902,7 +3965,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     try {
       freshRoom = await loadGameRoom(env, room.id);
       humans = await all(env,
-        `SELECT m.user_id,u.username,u.display_name FROM game_room_members m JOIN users u ON u.id=m.user_id
+        `SELECT m.user_id,u.username,u.display_name,u.is_test_bot FROM game_room_members m JOIN users u ON u.id=m.user_id
          WHERE m.room_id=?1 AND m.role='player'
          ORDER BY CASE WHEN m.user_id=?2 THEN 0 ELSE 1 END, m.joined_at, m.user_id`, room.id, room.host_id);
     } catch (e) { await unclaim(); throw e; }
@@ -3912,7 +3975,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (seated > gameMax) { await unclaim(); return fail(409, 'too_many_players', `Dieses Spiel geht mit höchstens ${gameMax} Spielern.`); }
     // Sitze: Menschen zuerst (Host zuerst), dann Bots Tim/Lisa/...
     const players = humans.map((h, i) => gamePlayer(
-      { seat: `seat-${i}`, user_id: h.user_id, username: h.username, display_name: h.display_name }, i));
+      { seat: `seat-${i}`, user_id: h.user_id, username: h.username, display_name: h.display_name, is_test_bot: h.is_test_bot }, i));
     for (let i = 0; i < room.ai_fillers; i++) {
       players.push(gamePlayer(
         { seat: `seat-${players.length}`, user_id: null, username: null, display_name: BOT_NAMES[i] || `Bot ${i + 1}`, is_ai: true },
@@ -3987,7 +4050,7 @@ async function ensureSupportTables(env) {
     await run(env, 'CREATE INDEX IF NOT EXISTS idx_support_bug_status ON support_bug_reports(status,id DESC)');
     // Test-Bot-Markierung an Alt-users heilen.
     try {
-      const cols = await env.DB.prepare('PRAGMA table_info(users)').all();
+      const cols = await tableInfo104(env, 'users');
       if ((cols.results || []).length
           && !(cols.results || []).some((c) => c.name === 'is_test_bot'))
         await run(env, 'ALTER TABLE users ADD COLUMN is_test_bot INTEGER NOT NULL DEFAULT 0');
@@ -4016,9 +4079,17 @@ function supportView(r) {
 async function createBugReport(env, user, body) {
   if (hasForeignField(body, ['category', 'title', 'description', 'app_version', 'platform']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es bei einer Bug-Meldung nicht. Es wurde nichts gesendet.');
+  // 104/5877: Typen/Laengen ehrlich ablehnen statt still kappen.
+  if (['category', 'title', 'description', 'app_version', 'platform']
+      .some((f) => body[f] !== undefined && body[f] !== null && typeof body[f] !== 'string'))
+    return fail(400, 'invalid_bug_report', 'Bitte Kategorie, Titel und Beschreibung als Text angeben. Es wurde nichts gesendet.');
   const category = cleanSupportText(body.category || 'bug', 20).toLowerCase();
-  const title = cleanSupportText(body.title, 120);
-  const description = cleanSupportText(body.description, 2000);
+  const title = cleanSupportText(body.title, 100000);
+  const description = cleanSupportText(body.description, 100000);
+  if (title.length > 120 || description.length > 2000
+      || cleanSupportText(body.app_version, 100000).length > 40
+      || cleanSupportText(body.platform, 100000).length > 40)
+    return fail(400, 'invalid_bug_report', 'Titel max. 120, Beschreibung max. 2000 Zeichen. Es wurde nichts gesendet.');
   if (!SUPPORT_CATEGORIES.includes(category))
     return fail(400, 'invalid_category', 'Bitte eine Kategorie wählen: ' + SUPPORT_CATEGORIES.join(', ') + '.');
   if (title.length < 3 || description.length < 5)
@@ -4044,59 +4115,112 @@ async function createBugReport(env, user, body) {
 // und legt keine doppelte Bot-Meldung an. Jeder Bot schreibt
 // seine Meldung in die Support-Bug-Reports.
 const TEST_BOT_DOMAIN = 'flivanto-test.invalid';
+const TEST_BOT_MAX = 50; // 104/5861: 50 Test-Bots
 const testBotPassword = (n) => `TestBot${n}!Flivanto-Bot`;
 async function seedTestBots(env, actor, body) {
   if (hasForeignField(body, ['count']))
     return fail(400, 'field_unsupported', 'Nur die Anzahl (count) geht hier. Es wurde nichts angelegt.');
-  const count = body.count === undefined ? 3 : body.count;
-  if (!Number.isSafeInteger(count) || count < 1 || count > 10)
-    return fail(400, 'invalid_count', 'Bitte 1 bis 10 Test-Bots wählen.');
+  const count = body.count === undefined ? TEST_BOT_MAX : body.count;
+  if (!Number.isSafeInteger(count) || count < 1 || count > TEST_BOT_MAX)
+    return fail(400, 'invalid_count', `Bitte 1 bis ${TEST_BOT_MAX} Test-Bots wählen.`);
   await ensureAuthTables(env);
   await ensureSupportTables(env);
-  const bots = [];
-  for (let n = 1; n <= count; n++) {
-    const username = `TestBot${n}`;
-    const email = `testbot${n}@${TEST_BOT_DOMAIN}`;
-    const password = testBotPassword(n);
-    const hash = await hashPassword(password);
-    let bot = await first(env, 'SELECT * FROM users WHERE lower(username)=?1', username.toLowerCase());
-    if (bot) {
-      await run(env,
-        `UPDATE users SET display_name=?1,email=?2,password_hash=?3,birthdate='2000-01-01',
-         email_verified_at=COALESCE(email_verified_at,?4),role='user',is_admin=0,
-         is_main_admin=0,is_banned=0,deactivated_at=NULL,is_test_bot=1 WHERE id=?5`,
-        `🤖 Test-Bot ${n}`, email, hash, nowIso(), bot.id);
-    } else {
-      const r = await run(env,
+  try { await ensureWalletTables(env); } catch { /* Wallet heilt beim Bot-Login */ }
+  const now = nowIso();
+  const specs = Array.from({ length: count }, (_, i) => {
+    const n = i + 1;
+    return { n, username: `TestBot${n}`,
+      email: `testbot${n}@${TEST_BOT_DOMAIN}`, password: testBotPassword(n) };
+  });
+  // 104: Bestand in EINER Abfrage statt 50x SELECT; Schreiben per
+  // D1-Batch (1 Subrequest je Block statt ~250 Einzel-Queries,
+  // die am Subrequest-Limit scheiterten). Ohne batch: sequenziell.
+  const existingRows = await all(env,
+    `SELECT id,username,email,is_test_bot FROM users WHERE lower(username) IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
+     OR lower(email) IN (${specs.map((_, i) => '?' + (specs.length + i + 1)).join(',')})`,
+    ...specs.map((b) => b.username.toLowerCase()), ...specs.map((b) => b.email));
+  // 104/5878: Echten Nutzer mit Bot-Namen/E-Mail nie uebernehmen
+  // (Passwort/Bann-Reset). Konflikt = 409, gar nichts geaendert.
+  for (const b of specs) {
+    const byName = existingRows.find((r) => String(r.username).toLowerCase() === b.username.toLowerCase());
+    if (byName && !strictFlag(byName.is_test_bot)
+        && String(byName.email || '').trim().toLowerCase() !== b.email)
+      return fail(409, 'test_bot_name_taken', `${b.username} ist ein echtes Konto und wird nicht uebernommen. Es wurde nichts angelegt.`);
+    const byMail = existingRows.find((r) => String(r.email || '').trim().toLowerCase() === b.email);
+    if (byMail && (!byName || byMail.id !== byName.id))
+      return fail(409, 'test_bot_email_taken', `Die Bot-E-Mail fuer ${b.username} gehoert einem anderen Konto. Es wurde nichts angelegt.`);
+  }
+  const existingByName = new Map(existingRows
+    .filter((r) => specs.some((b) => b.username.toLowerCase() === String(r.username).toLowerCase()))
+    .map((r) => [String(r.username).toLowerCase(), r.id]));
+  const hashes = await Promise.all(specs.map((b) => hashPassword(b.password)));
+  const runBatch = async (stmts) => {
+    if (!stmts.length) return [];
+    if (typeof env.DB.batch === 'function') return env.DB.batch(stmts);
+    const out = [];
+    for (const st of stmts) out.push(await st.run());
+    return out;
+  };
+  const userStmts = specs.map((b, i) => {
+    const id = existingByName.get(b.username.toLowerCase());
+    return id
+      ? env.DB.prepare(
+        `UPDATE users SET display_name=?1,email=?2,password_hash=?3,birthdate='2000-01-01',city='Bot-Stadt',
+         email_verified_at=?4,role='user',is_admin=0,is_main_admin=0,admin_mode=0,
+         is_banned=0,deactivated_at=NULL,is_test_bot=1 WHERE id=?5`)
+        .bind(`🤖 Test-Bot ${b.n}`, b.email, hashes[i], now, id)
+      : env.DB.prepare(
         `INSERT INTO users(username,display_name,email,password_hash,birthdate,city,
          email_verified_at,role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,created_at)
-         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,'user',0,0,1,0,1,?5)`,
-        username, `🤖 Test-Bot ${n}`, email, hash, nowIso());
-      bot = { id: r.meta?.last_row_id };
-    }
-    try { await ensureProfileRow(env, bot.id); } catch { /* Profil heilt beim Login */ }
-    // Bot schreibt seine Meldung in den Support (einmalig).
-    const title = `Test-Bot ${n} Meldung: Support-Funktion prüfen`;
-    const existing = await first(env,
-      'SELECT id FROM support_bug_reports WHERE user_id=?1 AND title=?2', bot.id, title);
-    let reportId = existing?.id || null;
-    if (!existing) {
-      const rr = await run(env,
-        `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
-         VALUES(?1,'bug',?2,?3,'test-bot','bot','open',?4)`,
-        bot.id, title,
-        `Hallo, ich bin Test-Bot ${n} (ausgedachte E-Mail ${email}, bestätigt). ` +
-        'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
-        nowIso());
-      reportId = rr.meta?.last_row_id;
-    }
-    bots.push({ id: bot.id, username, display_name: `🤖 Test-Bot ${n}`,
-      email, email_verified: true, password, is_test_bot: true,
-      bug_report_id: reportId });
+         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,'user',0,0,0,0,1,?5)`)
+        .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now);
+  });
+  const userResults = await runBatch(userStmts);
+  specs.forEach((b, i) => {
+    b.id = existingByName.get(b.username.toLowerCase())
+      || userResults[i]?.meta?.last_row_id;
+  });
+  // Profil + Wallet je Bot (0/0, kein Auffuellen), damit Bots
+  // alles testen koennen; Alt-NOT-NULL-Spalten mit Defaults.
+  try {
+    const [pExtra, wExtra] = await Promise.all([
+      extraNotNullCols(env, 'profiles', ['user_id']),
+      extraNotNullCols(env, 'wallets', ['user_id'])]);
+    const mk = (table, extra, id) => {
+      const cols = ['user_id', ...extra.map((c) => c.name)];
+      return env.DB.prepare(
+        `INSERT OR IGNORE INTO ${table}(${cols.join(',')}) VALUES(${cols.map((_, i) => '?' + (i + 1)).join(',')})`)
+        .bind(id, ...extra.map((c) => c.value));
+    };
+    await runBatch(specs.flatMap((b) => [mk('profiles', pExtra, b.id), mk('wallets', wExtra, b.id)]));
+  } catch { /* Profil/Wallet heilen beim Bot-Login */ }
+  // Jeder Bot schreibt seine Meldung in den Support (einmalig).
+  const reportRows = await all(env,
+    `SELECT id,user_id,title FROM support_bug_reports
+     WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+    ...specs.map((b) => b.id));
+  const reportByUser = new Map();
+  for (const r of reportRows) {
+    const b = specs.find((x) => x.id === r.user_id);
+    if (b && r.title === `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`)
+      reportByUser.set(b.n, r.id);
   }
+  const missing = specs.filter((b) => !reportByUser.has(b.n));
+  const reportResults = await runBatch(missing.map((b) => env.DB.prepare(
+    `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
+     VALUES(?1,'bug',?2,?3,'test-bot','bot','open',?4)`)
+    .bind(b.id, `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`,
+      `Hallo, ich bin Test-Bot ${b.n} (ausgedachte E-Mail ${b.email}, bestätigt). ` +
+      'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
+      now)));
+  missing.forEach((b, i) => reportByUser.set(b.n, reportResults[i]?.meta?.last_row_id));
+  const bots = specs.map((b) => ({ id: b.id, username: b.username,
+    display_name: `🤖 Test-Bot ${b.n}`, email: b.email, email_verified: true,
+    password: b.password, is_test_bot: true,
+    bug_report_id: reportByUser.get(b.n) || null }));
   try { await audit(env, actor, 'test_bots_seed', null, { count }); } catch { /* egal */ }
   return json(200, { ok: true, test_bots: bots,
-    message: 'Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt, Passwort als Bot erkennbar, Meldung steht im Support.' });
+    message: `${count} Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt, Passwort als Bot erkennbar, Meldung steht im Support.` });
 }
 
 export async function handleRequest(req, env) {

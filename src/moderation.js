@@ -1,3 +1,19 @@
+// Flivanto Moderation (Snapshot 104, KI9, Aufgaben 5881-5890):
+// Support/Bug-Report/Meldung/Einspruch ist ein privater Kanal ans
+// Team: Zitat beim Melden (auch CSAM-Zitat eines Opfers) war
+// Warnung/Permanent gegen den Melder - jetzt Kontext support/
+// report/appeal = allow, check-text kennt sie (vorher still chat
+// = Strike-Falle), moderate/issueWarning/permanentBan bestrafen
+// aus diesen Quellen nie (Defense in Depth, Event nur Enum).
+// Test-Bots (is_test_bot strikt 1/true): Inhalt bleibt blockiert,
+// aber keine Warnung/Strike/Permanent/Session-Loeschung, sonst
+// stirbt der Bot beim Moderations-Test und kann keine Fehler mehr
+// melden (Seed setzt nur is_banned zurueck, nicht Strike-Stand).
+// suspensionGate laesst gesperrte Konten an Support-Bug-Reports
+// (eigene) + Meldung, Admin-Support bleibt zu. Kern unveraendert:
+// Warnung 1/2, 3. Strike 1->7->30->permanent (schwer/wiederholt
+// Schwelle 2), CSAM permanent+Sessions, Haupt-Admin nie, kein
+// Suchtext, Firewall != Strike, Wallet nie beruehrt.
 // Flivanto Moderation (Snapshot 103, KI9, Aufgaben 5781-5790):
 // Luecken zu: paypig/findom/cashmaster, feet/foot/worn-panties-
 // Verkauf, unlock/paid pics dm, gilf/cougar/twink/ladyboy/
@@ -975,7 +991,14 @@ const PROFILE_FRAME=['ueber','about','thema','gegen','praevention','beratung','j
 export function classifyText(raw,context='search'){
  // Snapshot 54: Aliase, damit Raeume/Live/Links nicht als 'chat'
  // durchrutschen bzw. ihre eigene (oeffentliche) Strenge bekommen.
- context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'youtube-search'}[context]||context; // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
+ context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'youtube-search','bug-report':'support','bug_report':'support','support-bug':'support','bugreport':'support','melden':'report','meldung':'report','einspruch':'appeal'}[context]||context; // Snapshot 104: Support/Meldung/Einspruch Aliase // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
+ // Snapshot 104 (5881): Support/Bug-Report/Meldung/Einspruch geht
+ // privat ans Team (wie Einspruch-/Meldungs-Text in DB), nie
+ // oeffentlich. Wer Missbrauch zitiert, um ihn zu melden, darf
+ // dafuer keine Warnung/Strike/Permanent bekommen ('Er schrieb:
+ // schick Kinder nackt Bilder' war Permanent gegen das Opfer).
+ // Admin sieht den Text und kann getrennt handeln.
+ if(context==='support'||context==='report'||context==='appeal')return{action:'allow'};
  const norm=normalizeText(raw);
  if(!norm.trim())return{action:'allow'};
  // Bekannte Werke mit 'Sex' im Namen sind keine Pornografie; nur die
@@ -2197,6 +2220,50 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
 }
 
 // ---------- DB ----------
+
+// Snapshot 104 Integrator: D1 lehnt pragma_table_info() UND
+// PRAGMA-Statements ab (SQLITE_AUTH) - das war der Live-/Freunde-/
+// Follow-/Beitraege-'Interner Fehler' und Profil-Zahlen-Fehler.
+// Spalten stehen im CREATE-SQL in sqlite_master (ALTER ADD COLUMN
+// aktualisiert es), Parsing in JS wie Router-Compat/Chatrooms.
+function tableInfo104FromSql(sql) {
+  const body = String(sql || '').replace(/--[^\n]*/g, '');
+  const start = body.indexOf('('); if (start < 0) return [];
+  let depth = 0, end = -1;
+  for (let i = start; i < body.length; i++) {
+    if (body[i] === '(') depth++;
+    else if (body[i] === ')' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return [];
+  const parts = []; let cur = '', d = 0, q = null;
+  for (const ch of body.slice(start + 1, end)) {
+    if (q) { cur += ch; if (ch === q) q = null; continue; }
+    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+    if (ch === '(') d++; else if (ch === ')') d--;
+    if (ch === ',' && d === 0) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  const out = [];
+  for (const part of parts) {
+    const m = part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    if (!m) continue;
+    const name = (m[1] || m[2] || m[3] || m[4] || '').toLowerCase();
+    if (!name || ['constraint','primary','foreign','unique','check','key'].includes(name)) continue;
+    const rest = part.slice(m[0].length);
+    out.push({ name,
+      notnull: /\bNOT\s+NULL\b/i.test(rest) ? 1 : 0,
+      dflt_value: /\bDEFAULT\b/i.test(rest) ? 'x' : null,
+      pk: /\bPRIMARY\s+KEY\b/i.test(rest) ? 1 : 0 });
+  }
+  return out;
+}
+async function tableInfo104(env, table) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return { results: [] };
+  const row = await env.DB.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
+  return { results: row ? tableInfo104FromSql(row.sql) : [] };
+}
+
 const readyDbs=new WeakSet(); // Snapshot 56: pro DB statt global (2. DB im Isolate)
 export async function ensureModeration(env){
  if(!env.DB||readyDbs.has(env.DB))return;
@@ -2216,7 +2283,7 @@ export async function ensureModeration(env){
  for(const s of stmts)await env.DB.prepare(s).run();
  try{await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_appeal_open ON moderation_appeals(user_id) WHERE status='open'`).run()}catch(e){}
  for(const[n,d]of[['suspended_until','TEXT'],['suspension_kind','TEXT'],['ban_reason','TEXT'],['admin_mode','INTEGER NOT NULL DEFAULT 1']]){ // Snapshot 92: ban_reason fehlte in Alt-DB -> Permanent-Claim scheiterte // Snapshot 89: Admin-Modus-Gate
-  const cols=await env.DB.prepare(`PRAGMA table_info(users)`).all();
+  const cols=await tableInfo104(env,'users');
   if(!(cols.results||[]).some(c=>c.name===n))await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${n} ${d}`).run();
  }
  readyDbs.add(env.DB);
@@ -2280,15 +2347,31 @@ export function suspensionActive(u){
 // Snapshot 54 (888): In Warnungen/Strikes/Events stehen nur Kategorie
 // + Quelle als Enum, nie Such-/Chattext - auch wenn ein Aufrufer
 // versehentlich Freitext als source/category uebergibt.
-const MOD_SOURCES=new Set(['firewall','search','youtube-search','youtube-link','youtube-saved','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','youtube','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','other']); // Snapshot 65 // Snapshot 64
-const modSource=src=>MOD_SOURCES.has(src)?src:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','voice':'voice-report','comment_voice':'comment-voice','dating_voice':'dating-voice','live_voice':'live-voice'}[src]||'other'); // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
+const MOD_SOURCES=new Set(['firewall','search','youtube-search','youtube-link','youtube-saved','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','youtube','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','support','report','appeal','other']); // Snapshot 104: Support/Meldung/Einspruch Enum // Snapshot 65 // Snapshot 64
+const modSource=src=>MOD_SOURCES.has(src)?src:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','voice':'voice-report','comment_voice':'comment-voice','dating_voice':'dating-voice','live_voice':'live-voice','bug-report':'support','bug_report':'support','support-bug':'support','bugreport':'support','melden':'report','meldung':'report','einspruch':'appeal'}[src]||'other'); // Snapshot 104 // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
 const modCategory=cat=>['extremismus','pornografie','csam'].includes(cat)?cat:'pornografie';
 // Snapshot 98: Firewall/Scanner/Angriff ist eine eigene Kategorie
 // ausserhalb der Moderation - nie Verwarnung/Strike/Bann daraus,
 // sonst doppelte/fehlerhafte Bestrafung (Firewall-Bann zaehlt
 // nicht als Moderations-Strike und umgekehrt).
 const isFirewallSource=src=>/^(?:firewall|scanner|attack|waf|rate[-_ ]?limit|abuse[-_ ]?firewall)(?:[-_ ].*)?$/i.test(String(src||'').trim());
-const MOD_ACTIONS=new Set(['warn','warn_deduped','block','permanent','permanent_deduped','blocked_main_admin','blocked_permanent','blocked_banned','firewall_block','appeal_rejected','revoked_by_admin']);
+// Snapshot 104 (5883): privater Team-Kanal bestraft nie, auch wenn
+// ein Aufrufer direkt issueWarning/permanentBan mit Warn-Klasse
+// ruft. Quelle wird als Enum geloggt, Text nie gespeichert.
+const isTeamSource=src=>['support','report','appeal'].includes(modSource(src));
+// Snapshot 104 (5884): Test-Bot strikt wie Badge (nur 1/true,
+// 'true'/'false'/2 machen niemanden zum Bot). Objekt kann das
+// Feld fehlen lassen (Legacy-Session) -> DB fragen, Fehler = kein
+// Bot (fail-closed zur normalen Moderation).
+const strictTestBot=v=>v===1||v===true;
+async function isTestBotUser(env,user){
+ if(!user)return false;
+ if(strictTestBot(user.is_test_bot))return true;
+ if(user.is_test_bot!==undefined&&user.is_test_bot!==null)return false;
+ if(!env||!env.DB||user.id==null)return false;
+ try{const r=await env.DB.prepare(`SELECT is_test_bot FROM users WHERE id=?`).bind(user.id).first();return strictTestBot(r&&r.is_test_bot)}catch(e){return false}
+}
+const MOD_ACTIONS=new Set(['warn','warn_deduped','block','permanent','permanent_deduped','blocked_main_admin','blocked_permanent','blocked_banned','firewall_block','appeal_rejected','revoked_by_admin','blocked_test_bot','team_channel']); // Snapshot 104
 async function logEvent(env,userId,category,action,source){
  // Nur Enums speichern, nie Such-/Chattext - auch nicht ueber
  // einen versehentlichen Freitext als action/category/source.
@@ -2300,7 +2383,9 @@ export async function issueWarning(env,user,cls,source){
  await ensureModeration(env);
  if(isFirewallSource(source)){await logEvent(env,user&&user.id,null,'firewall_block','firewall');return{warned:false,firewall:true,blocked:true,strike:0}} // Snapshot 98: Firewall nie Strike
  source=modSource(source);cls={...cls,category:modCategory(cls.category)};
+ if(isTeamSource(source)){await logEvent(env,user&&user.id,cls.category,'team_channel',source);return{warned:false,team_channel:true,blocked:false,strike:0}} // Snapshot 104 (5883): Melden/Einspruch/Support nie Verwarnung
  if(isMainAdmin(user)){await logEvent(env,user.id,cls.category,'blocked_main_admin',source);return{warned:false,main_admin:true}}
+ if(await isTestBotUser(env,user)){await logEvent(env,user.id,cls.category,'blocked_test_bot',source);return{warned:false,test_bot:true,blocked:true,strike:0}} // Snapshot 104 (5884): Inhalt blockiert, Bot bleibt meldungsfaehig
  // Snapshot 97: Permanent-Konto nicht herunterstufen - vorher
  // erzeugten Warnungen dort einen 7-Tage-Strike und setzten
  // suspension_kind='strike' (CSAM-Permanent war danach kein
@@ -2367,7 +2452,9 @@ export async function permanentBan(env,user,category,source){
  await ensureModeration(env);
  if(isFirewallSource(source)){await logEvent(env,user&&user.id,null,'firewall_block','firewall');return{permanent:false,firewall:true,blocked:true}} // Snapshot 98: Firewall-Bann ist kein Moderations-Permanent (CSAM ueber normale Quelle bleibt permanent)
  source=modSource(source);category=modCategory(category);
+ if(isTeamSource(source)){await logEvent(env,user&&user.id,category,'team_channel',source);return{permanent:false,team_channel:true,blocked:false}} // Snapshot 104 (5883): Opfer-Zitat in Meldung/Support nie Permanent/Session-Loeschung
  if(isMainAdmin(user)){await logEvent(env,user.id,category,'blocked_main_admin',source);return{main_admin:true}}
+ if(await isTestBotUser(env,user)){await logEvent(env,user.id,category,'blocked_test_bot',source);return{permanent:false,test_bot:true,blocked:true,sessions_deleted:0}} // Snapshot 104 (5884)
  // Atomar beanspruchen: parallele CSAM-Versuche erzeugen genau
  // einen Permanent-Strike, nicht mehrere.
  // Snapshot 89: Claim auch bei Alt-is_banned='false'/'true'/2
@@ -2436,6 +2523,7 @@ function modError(r){
  if(r.firewall)return{error:'🚫 Blockiert: Diese Anfrage wurde von der Firewall abgelehnt. Das ist keine Verwarnung und kein Strike.',code:'firewall_block',moderation:r}; // Snapshot 98
  const cat=r.cls.category==='extremismus'?'rechtsextreme Inhalte':r.cls.category==='csam'?'schwer verbotene Inhalte':'pornografische Inhalte';
  if(r.main_admin)return{error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. (Haupt-Admin: keine Verwarnung, keine Sperre.)`,code:'blocked',moderation:r};
+ if(r.test_bot)return{error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. (Test-Bot: keine Verwarnung, kein Strike – Fehler weiter im Support melden.)`,code:'blocked',moderation:r}; // Snapshot 104 (5890) ehrlich statt Fake-Warnung
  if(r.permanent)return{error:`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten.${r.sessions_deleted?' Alle Sitzungen wurden beendet.':''} Einspruch ist nach neuer Anmeldung in der App möglich.`,code:'permanent_ban',moderation:r}; // Snapshot 92
  if(r.strike)return{error:`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – ${r.threshold||3} Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`,code:'strike',moderation:r};
  if(r.warned){
@@ -2466,7 +2554,7 @@ const idOk=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id)?id:null;
    youtube_saved. Moderation laeuft in jedem Fall ueber den
    echten Titel - kein Fail-open. */
 async function oembedOnce(url){
- const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),5000);
+ const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),3000); /* 104/5891: 3 statt 5 s je Stufe (3 Stufen + Frontend-Retry haengen sonst ~31 s) */
  try{
   const r=await fetch(url,{signal:ctl.signal,headers:{
    'accept':'application/json','accept-language':'de-DE,de;q=0.9,en;q=0.8',
@@ -2474,7 +2562,12 @@ async function oembedOnce(url){
   if(r.status===404||r.status===401){clearTimeout(to);return{failed:'not_found'}}
   if(!r.ok){clearTimeout(to);return{failed:'unavailable'}}
   const j=await r.json();clearTimeout(to);
-  if(!j||j.error)return{failed:'unavailable'};
+  if(!j)return{failed:'unavailable'};
+  /* 104/5891: noembed meldet geloeschte/private Videos als
+     200 mit error-Text - das ist ehrlich not_found, kein
+     unavailable (sonst wuerde der DB-Titel ein weg/private
+     Video wiederbeleben). Unbekannte Fehler bleiben unavailable. */
+  if(j.error)return{failed:/\b(401|404)\b|not found|private|unavailable video|does not exist/i.test(String(j.error))?'not_found':'unavailable'};
   const title=String(j.title||'').trim().slice(0,200);
   if(!title)return{failed:'unavailable'};
   return{title,author:String(j.author_name||'').slice(0,120)};
@@ -2581,7 +2674,7 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`,suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctx=['chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall'].includes(body.context)?body.context:'chat'; // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
+  const ctx=['chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','report','appeal'].includes(body.context)?body.context:'chat'; // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
   const text=body.text||'';
   // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.
@@ -2772,7 +2865,7 @@ export async function handleModeration(request,env,path){
 export async function suspensionGate(request,env,path){
  if(!env.DB)return null;
  // Anmeldung/Einspruch/eigenes Profil (fuer Sperr-Anzeige) bleiben offen.
- if(['login','logout','register','health','me/moderation','me/moderation/appeal','me/moderation/ack','verify-email','resend-verification','password-reset/request','password-reset/confirm','password-reset/confirm-page'].includes(path))return null; // Snapshot 59 (1383): Reset/Bestaetigung mit alter Session nicht vom Gate blocken (Einspruch-Weg)
+ if(['login','logout','register','health','me/moderation','me/moderation/appeal','me/moderation/ack','verify-email','resend-verification','password-reset/request','password-reset/confirm','password-reset/confirm-page','support/bug-reports','report'].includes(path))return null; // Snapshot 104 (5885): gesperrt/Bot-Alt-Strike darf Bug melden + melden, Admin-Support (admin/...) bleibt zu // Snapshot 59 (1383): Reset/Bestaetigung mit alter Session nicht vom Gate blocken (Einspruch-Weg)
  if(path.startsWith('auth/social/'))return null; // Snapshot 59: Social-Login = Einspruch-Sitzung
  if(path==='me'&&request.method==='GET')return null;
  // Snapshot 47: erst Spalten sicherstellen, dann Nutzer laden -
