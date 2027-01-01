@@ -1,3 +1,25 @@
+// Snapshot 98 (KI3, Aufgaben 5221-5230): alle 8 Spiele
+// erneut durchgespielt (je 100 Partien), kein neues Spiel.
+// Firewall: Raum-Polling war starres 3-s-Intervall ohne
+// 429-Backoff, ohne Single-Flight (bis 4 Polls parallel bei
+// 12-s-Timeout), Chat+Voice liefen nach Nachrichten-429
+// weiter, oeffentliche Liste retryte sofort aus der Queue,
+// Live-Refresh alle 60 s auch bei 429/Retry-After. Jetzt:
+// Timeout-Kette 3 s, bei 429 exponentiell 6/12/24/48/60 s
+// (Retry-After gewinnt, Deckel 120 s), Erfolg setzt zurueck,
+// Poll/Chat Single-Flight, nichts wird im Backoff geschickt.
+// Kaputte Rangliste (String) liess alle 8 Endstaende mit
+// ranking.map abstuerzen, kaputter Winner zeigte Fake-
+// Sieger 'Mitspieler', esc(NaN/{}) zeigte NaN/[object] -
+// jetzt sanitized (nur echte Sitze, endliche Zahlen).
+// Folgeauftrag: move_id-Idempotenz je Nutzer-Aktion
+// (Retry gleiche ID+Body, duplicate statt Doppelzug,
+// neue Aktion neue ID, Bot-Zuege ohne ID).
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag kein Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe-Punkte, Packen/Werfen+Riss,
+// Wuerfeln erst nach Zugende, Chat Text ODER Voice.
 // Snapshot 97 (KI3, Aufgaben 5121-5130): alle 8 Spiele
 // erneut durchgespielt, kein neues Spiel. Repariert:
 // Abort-Timer von roomApi/voiceApi wurde schon nach den
@@ -2772,7 +2794,12 @@
 
   function $(id) { return document.getElementById(id); }
   function esc(v) {
-    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    // Snapshot 98: NaN/Infinity/Objekte vom Server nie als
+    // 'NaN'/'[object Object]' anzeigen (kaputte Staende).
+    if (v == null || (typeof v === 'number' && !isFinite(v)) ||
+        typeof v === 'object' || typeof v === 'function' ||
+        typeof v === 'symbol') return '';
+    return String(v).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
@@ -4074,6 +4101,90 @@
     var code = (m ? m[1] : s.replace(/[\s-]/g, '')).toUpperCase();
     return /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(code) ? code : '';
   }
+  // Snapshot 98: Firewall-Backoff fuer alles Polling.
+  // 429 (Raum/Chat/Voice/oeffentliche Liste) pausiert das
+  // Polling exponentiell, Retry-After des Servers gewinnt,
+  // Erfolg setzt zurueck. Nutzer-Aktionen (Zug/Senden) bleiben
+  // moeglich, ihr 429 verlaengert die Pause nur.
+  var poll98 = { streak: 0, until: 0, inFlight: false,
+    chatInFlight: false, chatPendingRoom: null, voiceNext: 0 };
+  function retryAfterMs98(r) {
+    try {
+      var h = r && r.headers && r.headers.get
+        ? r.headers.get('retry-after') : null;
+      if (h == null || h === '') return 0;
+      var secs = Number(h);
+      var ms = isFinite(secs) ? secs * 1000
+        : Date.parse(h) - Date.now();
+      return isFinite(ms) ? Math.max(0, Math.min(120000, ms)) : 0;
+    } catch (e) { return 0; }
+  }
+  function note429_98(err) {
+    poll98.streak++;
+    var exp98 = Math.min(60000, 3000 * Math.pow(2, poll98.streak));
+    var delay98 = Math.min(120000,
+      Math.max(exp98, (err && err.retryAfterMs) || 0));
+    poll98.until = Math.max(poll98.until, Date.now() + delay98);
+    return delay98;
+  }
+  function pollWait98() {
+    return Math.max(0, poll98.until - Date.now());
+  }
+  function notePollOk98() { poll98.streak = 0; poll98.until = 0; }
+  function scheduleRoomPoll98() {
+    if (roomPoll) clearTimeout(roomPoll);
+    roomPoll = null;
+    if (!currentRoom || currentRoom.status === 'finished') return;
+    roomPoll = setTimeout(function () {
+      roomPoll = null; pollRoom();
+    }, Math.max(3000, pollWait98()));
+  }
+  function stopRoomPoll98() {
+    if (roomPoll) clearTimeout(roomPoll);
+    roomPoll = null;
+  }
+  // Snapshot 98: Rangliste/Winner nur mit echten Sitzen und
+  // endlichen Zahlen - kaputter Server-Stand darf weder
+  // abstuerzen (ranking.map auf String) noch Fake-Sieger
+  // ('Gewinner: Mitspieler') oder NaN-Punkte zeigen.
+  function knownSeats98(room, st) {
+    var seats98 = {};
+    [room && room.players, st && st.players].forEach(function (list98) {
+      if (Array.isArray(list98)) list98.forEach(function (p98) {
+        if (p98 && p98.seat != null) seats98[String(p98.seat)] = true;
+      });
+    });
+    return seats98;
+  }
+  function safeRanking98(room, st) {
+    var raw98 = (room && room.ranking) || (st && st.ranking);
+    if (!Array.isArray(raw98)) return [];
+    var seats98 = knownSeats98(room, st);
+    return raw98.filter(function (r98) {
+      return r98 && typeof r98 === 'object' && r98.seat != null &&
+        seats98[String(r98.seat)];
+    }).map(function (r98, i98) {
+      var rank98 = Math.floor(Number(r98.rank));
+      var score98 = Number(r98.score);
+      return { seat: r98.seat, name: r98.name, username: r98.username,
+        is_ai: r98.is_ai, avatar_url: r98.avatar_url,
+        rank: isFinite(rank98) && rank98 >= 1 ? rank98 : i98 + 1,
+        score: isFinite(score98) ? score98 : 0 };
+    });
+  }
+  function safeWinner98(room, st) {
+    var seats98 = knownSeats98(room, st);
+    var cands98 = [room && room.winner, st && st.winner,
+      st && st.winner_seat != null ? { seat: st.winner_seat } : null];
+    for (var i98 = 0; i98 < cands98.length; i98++) {
+      var w98 = cands98[i98];
+      if (typeof w98 === 'string' || typeof w98 === 'number')
+        w98 = { seat: w98 };
+      if (w98 && typeof w98 === 'object' && w98.seat != null &&
+          seats98[String(w98.seat)]) return w98;
+    }
+    return null;
+  }
   async function roomApi(path, method, body) {
     // 623: Zeitlimit, sonst haengt „busy“ bei totem Netz ewig.
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -4100,8 +4211,11 @@
     if (!r.ok || d.ok === false) {
       var err = new Error(d.error || ('Server-Antwort ' + r.status));
       err.status = r.status; err.code = d.code || '';
+      err.retryAfterMs = retryAfterMs98(r);
+      if (r.status === 429) note429_98(err);
       throw err;
     }
+    notePollOk98(); // Snapshot 98: Erfolg = Firewall wieder frei
     return d;
   }
   // 523: Ehrliche Fehler je Server-Code statt pauschal
@@ -4109,7 +4223,9 @@
   function roomErrorText(e, what) {
     if (e && e.status === 401) return '⚠️ ' + what + ' geht nur angemeldet – bitte erst auf der Startseite anmelden, dann hierher zurück.';
     if (e && e.code === 'room_not_found') return '⚠️ Raum nicht gefunden – Code prüfen (6 Zeichen) oder der Raum ist schon beendet/gelöscht. Nichts wurde geändert.';
-    if (e && e.status === 429) return '⚠️ Zu viele Versuche in kurzer Zeit – bitte kurz warten und dann nochmal.';
+    if (e && e.status === 429) return '⚠️ Zu viele Versuche in kurzer Zeit – bitte ' +
+      Math.max(1, Math.ceil(pollWait98() / 1000)) +
+      ' s warten, dann geht es automatisch weiter (kein Dauer-Polling gegen die Firewall).';
     if (e && e.status === 404 && !e.code) return '⚠️ Server-Räume sind noch nicht freigeschaltet (' + what + ' geht erst, wenn der Server die Raum-Funktion hat). Nichts wurde erstellt.';
     return '⚠️ ' + what + ' ging gerade nicht: ' + (e && e.message ? e.message : 'Netzwerkfehler') + ' – bitte nochmal versuchen.';
   }
@@ -4211,7 +4327,9 @@
   function normalizeRoom(r) {
     if (!r) return null;
     var aiIdx = 0, usedBotNames = {};
-    var players = (r.members || []).map(function (m) {
+    var players = (Array.isArray(r.members) ? r.members : [])
+      .filter(function (m) { return m && typeof m === 'object'; })
+      .map(function (m) {
       var ai = !!m.is_ai;
       var rawBot = ai ? String(m.display_name || '')
         .replace(/ \((Computer|KI)\)$/, '').trim() : '';
@@ -4260,7 +4378,11 @@
           Number(r.max_players) >= 2
         ? Math.min(8, Math.floor(Number(r.max_players))) : 4,
       myRole: r.my_role || null,
-      state: r.state || null, ranking: r.ranking || (r.state && r.state.ranking) || null,
+      state: r.state || null,
+      // Snapshot 98: nur echte Listen, sonst null
+      // (String-Rangliste stuerzte im Endstand ab).
+      ranking: Array.isArray(r.ranking) ? r.ranking
+        : (r.state && Array.isArray(r.state.ranking) ? r.state.ranking : null),
       winner: r.winner || (r.state && r.state.winner) || null,
       round: r.round == null ? (r.state && r.state.round) : r.round,
       mySeat: r.my_seat || null };
@@ -4475,8 +4597,7 @@
         pendingInvite83 === currentRoom.code) pendingInvite83 = '';
     renderRoom(); rememberRoom();
     backRoomEntered71(); // Snapshot 71: Spiel+Chat-Ebenen
-    if (roomPoll) clearInterval(roomPoll);
-    if (currentRoom && currentRoom.status !== 'finished') roomPoll = setInterval(pollRoom, 3000);
+    scheduleRoomPoll98(); // Snapshot 98: Timeout-Kette + Backoff
     if (currentRoom) pollChat();
     // Snapshot 78: mine-Markierung der oeffentlichen Liste
     // (Mitspielen/Du bist drin) bei Raumwechsel frisch laden.
@@ -4499,7 +4620,7 @@
     }
     currentRoom = null; roomMeId = null; chatMsgs = []; chatAfter = 0; pollFails = 0;
     lastRoomSig = '';
-    if (roomPoll) clearInterval(roomPoll);
+    stopRoomPoll98(); // Snapshot 98
     renderRoom(); rememberRoom();
     showPendingInvite84(); // Snapshot 84: Einladung nach Verlassen
     // Snapshot 78: Liste darf den verlassenen Raum nicht weiter
@@ -4776,14 +4897,16 @@
     }
   }
   function seatPerson(room, seat, extra) {
-    var p = (room.players || []).find(function (x) { return x.seat === seat; });
+    var p = (Array.isArray(room.players) ? room.players : [])
+      .find(function (x) { return x && x.seat === seat; });
     if (p) {
       // Ranglisten-/Gewinner-Eintrag darf das Bild mitbringen.
       if (extra && p.kind !== 'ai' && safeAvatarUrl(extra.avatar_url))
         return { name: p.name, username: p.username, avatar_url: extra.avatar_url };
       return p;
     }
-    var r = extra || (room.ranking || []).find(function (x) { return x.seat === seat; });
+    var r = extra || (Array.isArray(room.ranking) ? room.ranking : [])
+      .find(function (x) { return x && x.seat === seat; });
     if (!r) return null;
     return { name: r.name, username: r.username || null, seat: seat,
       is_ai: !!r.is_ai, kind: r.is_ai ? 'ai' : 'human',
@@ -5425,8 +5548,7 @@
     var board = normalizeC4Board(Object.assign({}, st, { players: players }));
     var winLine = normalizeC4WinLine(st, board);
     var draw = c4IsDraw(st, board, winLine);
-    var winner = room.winner || st.winner ||
-      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var winner = safeWinner98(room, st);
     if (!winner && winLine && (room.status === 'finished' || st.game_over)) {
       var wp = players[board[winLine[0][0]][winLine[0][1]]];
       if (wp) winner = { seat: wp.seat };
@@ -5520,8 +5642,8 @@
         ' – die Gewinnlinie leuchtet. Revanche geht unten mit einem Tipp 🔁</span></p>';
     else if (room.status === 'finished')
       html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
-    var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length && finished)
+    var ranking = safeRanking98(room, st);
+    if (ranking.length && finished)
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (rk) {
         return '<li' + (rk.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, rk.seat, rk), true) +
@@ -5670,8 +5792,7 @@
     var board = normalizeTttBoard(Object.assign({}, st, { players: players }));
     var winLine = normalizeTttWinLine(st, board);
     var draw = tttIsDraw(st, board, winLine);
-    var winner = room.winner || st.winner ||
-      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var winner = safeWinner98(room, st);
     if (!winner && winLine && (room.status === 'finished' || st.game_over)) {
       var wp = players[board[winLine[0][0]][winLine[0][1]]];
       if (wp) winner = { seat: wp.seat };
@@ -5767,8 +5888,8 @@
         ' – die Gewinn-Linie leuchtet. Revanche geht unten mit einem Tipp 🔁</span></p>';
     else if (room.status === 'finished')
       html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
-    var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length && finished)
+    var ranking = safeRanking98(room, st);
+    if (ranking.length && finished)
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (rk) {
         return '<li' + (rk.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, rk.seat, rk), true) +
@@ -6214,8 +6335,7 @@
     }
     kniffelPrev.sheets = JSON.parse(JSON.stringify(k.sheets));
     if (!banner) banner = kniffelPrev.banner;
-    var winner = room.winner || st.winner ||
-      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var winner = safeWinner98(room, st);
     var html = '<div class="gamestate kniffel" aria-live="polite">';
     html += '<p class="gamemsg">' + esc(st.message || 'Kniffel läuft.') + '</p>';
     if (room.status === 'playing' && st.turn_seat) {
@@ -6346,11 +6466,11 @@
         ' Punkten – Revanche geht unten mit einem Tipp 🔁</span></p>';
     else if (room.status === 'finished')
       html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
-    var ranking = room.ranking || st.ranking;
+    var ranking = safeRanking98(room, st);
     // Snapshot 77: Rangliste erst im Endstand wie die anderen
     // 6 Spiele (Engine liefert sie immer; mitten im Spiel nahm
     // sie dem Feld Hoehe und zeigte Zwischen-Punkte als Rang).
-    if (ranking && ranking.length && room.status === 'finished')
+    if (ranking.length && room.status === 'finished')
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -6410,10 +6530,10 @@
         var keepRoom76 = currentRoom.id;
         setRoomBusy(true);
         try {
-          var kd = await roomApi('/' + keepRoom76 + '/action', 'POST',
-            { action: ka.keepGeneric.id,
-              body: Object.assign({}, ka.keepGeneric.body || {},
-                { held: held.slice(), kept: held.slice() }) });
+          var kd = await postGameAction98(keepRoom76,
+            ka.keepGeneric.id,
+            Object.assign({}, ka.keepGeneric.body || {},
+              { held: held.slice(), kept: held.slice() }));
           if (!currentRoom || currentRoom.id !== keepRoom76) {
             setRoomBusy(false); return;
           }
@@ -6509,8 +6629,7 @@
     var turnIdx = players.findIndex(function (pl) {
       return st.turn_seat != null && String(pl.seat) === String(st.turn_seat);
     });
-    var winner = room.winner || st.winner ||
-      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var winner = safeWinner98(room, st);
     var finished = room.status === 'finished' || !!st.game_over || !!winner;
     var myTurn = !!(isPlayer && myIdx >= 0 && room.status === 'playing' &&
       !finished && (st.your_turn ||
@@ -6775,8 +6894,8 @@
         ' – Hand leer, Mau-Mau gewonnen! Revanche geht unten mit einem Tipp 🔁</span></p>';
     else if (finished)
       html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
-    var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length && finished)
+    var ranking = safeRanking98(room, st);
+    if (ranking.length && finished)
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -7025,8 +7144,7 @@
     var turnIdx = players.findIndex(function (pl) {
       return st.turn_seat != null && String(pl.seat) === String(st.turn_seat);
     });
-    var winner = room.winner || st.winner ||
-      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var winner = safeWinner98(room, st);
     var finished = room.status === 'finished' || !!st.game_over || !!winner;
     var myTurn = !!(isPlayer && myIdx >= 0 && room.status === 'playing' &&
       !finished && (st.your_turn ||
@@ -7318,8 +7436,8 @@
     else if (finished)
       html += '<p class="gamewinner">🏁 Spiel beendet' +
         (d.blocked ? ' – blockiert, wenigste Restpunkte gewinnen' : '') + '.</p>';
-    var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length && finished)
+    var ranking = safeRanking98(room, st);
+    if (ranking.length && finished)
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -7615,8 +7733,7 @@
     var turnIdx = players.findIndex(function (pl) {
       return st.turn_seat != null && String(pl.seat) === String(st.turn_seat);
     });
-    var winner = room.winner || st.winner ||
-      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var winner = safeWinner98(room, st);
     var finished = room.status === 'finished' || !!st.game_over || !!winner;
     var myTurn = !!(isPlayer && myIdx >= 0 && room.status === 'playing' &&
       !finished && (st.your_turn ||
@@ -7864,8 +7981,8 @@
         'Revanche geht unten 🔁</p>';
     else if (finished)
       html += '<p class="gamewinner">🏁 Spiel beendet – alle Paare gefunden.</p>';
-    var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length && finished)
+    var ranking = safeRanking98(room, st);
+    if (ranking.length && finished)
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -8048,8 +8165,7 @@
     var myIdx = players.findIndex(function (pl) {
       return room.mySeat != null && String(pl.seat) === String(room.mySeat);
     });
-    var winner = room.winner || st.winner ||
-      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var winner = safeWinner98(room, st);
     var finished = room.status === 'finished' || !!st.game_over || !!winner;
     var qKey = quizQuestionKey(room, quiz);
     var qKeySafe = qKey.replace(/[^A-Za-z0-9_-]/g, '-').slice(-40);
@@ -8274,8 +8390,8 @@
         'Revanche geht unten 🔁</p>';
     else if (finished)
       html += '<p class="gamewinner">🏁 Spiel beendet – alle Fragen durch.</p>';
-    var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length && finished)
+    var ranking = safeRanking98(room, st);
+    if (ranking.length && finished)
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -8504,7 +8620,7 @@
               : roomBusy ? '🎲 Würfeln …' : '🎲 Selbst würfeln') + '</button>' : '') +
         '</div>';
     }
-    var winner = room.winner || st.winner;
+    var winner = safeWinner98(room, st);
     if (winner)
       html += '<p class="gamewinner person winner-pop">' +
         '<span class="trophy" aria-hidden="true">✨</span>' +
@@ -8513,11 +8629,11 @@
         ' – Revanche geht unten mit einem Tipp 🔁</span></p>';
     else if (room.status === 'finished')
       html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
-    var ranking = room.ranking || st.ranking;
+    var ranking = safeRanking98(room, st);
     // Snapshot 77: Rangliste erst im Endstand wie die anderen
     // 6 Spiele (Engine liefert sie immer; mitten im Spiel nahm
     // sie dem Feld Hoehe und zeigte Zwischen-Punkte als Rang).
-    if (ranking && ranking.length && room.status === 'finished')
+    if (ranking.length && room.status === 'finished')
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -8837,6 +8953,92 @@
     if (preset && typeof preset === 'object') return preset;
     return {};
   }
+  // Snapshot 98 (Folgeauftrag): Idempotenz per move_id
+  // (Engine KI4). Jede Nutzer-Aktion bekommt eine eigene
+  // move_id im Zug-Body (Transportfeld, Marker bleibt auf
+  // dem Server geheim). Geht die Antwort verloren
+  // (Netzfehler/Timeout/5xx), wiederholt das Frontend
+  // einmal automatisch mit gleicher ID + gleichem Body -
+  // der Server antwortet duplicate:true statt Doppelzug.
+  // Bei 429 kein Auto-Retry (Firewall-Backoff), aber der
+  // manuelle Retry derselben Aktion bei unveraendertem
+  // Spielstand nutzt dieselbe ID. Neue Aktion, anderer
+  // Body oder neuer Spielstand = neue ID (sonst wuerde ein
+  // spaeterer gleicher Zug faelschlich als duplicate
+  // geschluckt). Bot-/Server-Zuege bekommen hier keine ID.
+  var pendingMove98 = null, moveSeq98 = 0;
+  function newMoveId98() {
+    moveSeq98++;
+    try {
+      if (typeof crypto !== 'undefined' && crypto.randomUUID)
+        return 'mv-' + crypto.randomUUID();
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        var buf98 = new Uint8Array(12);
+        crypto.getRandomValues(buf98);
+        return 'mv-' + Array.from(buf98).map(function (b98) {
+          return b98.toString(16).padStart(2, '0');
+        }).join('') + '-' + moveSeq98.toString(36);
+      }
+    } catch (e98) { /* Fallback unten */ }
+    return 'mv-' + Date.now().toString(36) + '-' +
+      moveSeq98.toString(36) + '-' +
+      Math.floor(Math.random() * 1e9).toString(36);
+  }
+  function moveBodyKey98(v98) {
+    if (v98 == null || typeof v98 !== 'object')
+      return JSON.stringify(v98);
+    if (Array.isArray(v98))
+      return '[' + v98.map(moveBodyKey98).join(',') + ']';
+    return '{' + Object.keys(v98).sort().map(function (k98) {
+      return JSON.stringify(k98) + ':' + moveBodyKey98(v98[k98]);
+    }).join(',') + '}';
+  }
+  async function postGameAction98(roomId98, actionId98, rawBody98) {
+    var clean98 = {};
+    Object.keys(rawBody98 || {}).forEach(function (k98) {
+      if (k98 !== 'move_id' && k98 !== 'client_move_id')
+        clean98[k98] = rawBody98[k98];
+    });
+    var key98 = String(roomId98) + '|' + actionId98 + '|' +
+      moveBodyKey98(clean98);
+    var sig98 = lastRoomSig;
+    var moveId98 = pendingMove98 && pendingMove98.key === key98 &&
+      pendingMove98.sig === sig98
+      ? pendingMove98.moveId : newMoveId98();
+    var payload98 = { action: actionId98,
+      body: Object.assign({}, clean98, { move_id: moveId98 }) };
+    for (var attempt98 = 0; ; attempt98++) {
+      try {
+        var d98 = await roomApi('/' + roomId98 + '/action', 'POST',
+          payload98);
+        if (pendingMove98 && pendingMove98.moveId === moveId98)
+          pendingMove98 = null;
+        return d98;
+      } catch (e98) {
+        var retryable98 = !e98 || !e98.status || e98.status >= 500;
+        if (retryable98 && attempt98 === 0) {
+          // Einmal automatisch wiederholen, gleicher Body +
+          // gleiche move_id (Server: duplicate statt Doppelzug).
+          await new Promise(function (res98) {
+            setTimeout(res98, 800);
+          });
+          if (currentRoom && String(currentRoom.id) ===
+              String(roomId98)) continue;
+        }
+        if (e98 && (e98.code === 'move_id_conflict' ||
+            e98.code === 'invalid_move_id')) {
+          // ID ist verbrannt/ungueltig: naechster Versuch frisch.
+          if (pendingMove98 && pendingMove98.moveId === moveId98)
+            pendingMove98 = null;
+        } else {
+          // Manueller Retry derselben Aktion bei gleichem
+          // Spielstand nutzt dieselbe ID + gleichen Body.
+          pendingMove98 = { key: key98, sig: sig98, moveId: moveId98 };
+        }
+        throw e98;
+      }
+    }
+  }
   async function sendGameAction(a, preset) {
     if (!currentRoom || !a || roomBusy) return;
     var body = actionBody(currentRoom, a, preset);
@@ -8844,8 +9046,7 @@
     var actRoom76 = currentRoom.id;
     setRoomBusy(true);
     try {
-      var d = await roomApi('/' + actRoom76 + '/action', 'POST',
-        { action: a.id, body: body });
+      var d = await postGameAction98(actRoom76, a.id, body);
       if (!currentRoom || currentRoom.id !== actRoom76) {
         try { sessionStorage.setItem('flivanto-game-room',
           String(actRoom76)); } catch (e76) {}
@@ -8853,7 +9054,9 @@
         return;
       }
       if (d.room) setRoom(d, true);
-      if (d.ended) roomMsg('🏁 Spiel beendet – Gewinner und Rangliste stehen im Raum.');
+      if (d.duplicate || (d.result && d.result.duplicate))
+        roomMsg('✓ Zug war schon angekommen – kein Doppelzug, der Stand ist aktuell.');
+      else if (d.ended) roomMsg('🏁 Spiel beendet – Gewinner und Rangliste stehen im Raum.');
       else if (d.bot_moves && d.bot_moves.length)
         roomMsg('✓ Zug gemacht – Bot hat schon geantwortet.');
     } catch (e) {
@@ -9207,8 +9410,11 @@
     if (!r.ok || d.ok === false) {
       var err = new Error(d.error || ('Server-Antwort ' + r.status));
       err.status = r.status; err.code = d.code || '';
+      err.retryAfterMs = retryAfterMs98(r); // Snapshot 98
+      if (r.status === 429) note429_98(err);
       throw err;
     }
+    notePollOk98(); // Snapshot 98
     return d;
   }
   function voiceErrorText89(e) {
@@ -9287,6 +9493,10 @@
   async function pollVoice89(roomId) {
     if (!currentRoom || String(currentRoom.id) !== String(roomId))
       return;
+    // Snapshot 98: im 429-Backoff und in der Voice-Fehler-
+    // Pause (404 = Funktion fehlt, erst in 60 s wieder
+    // fragen) gar nichts schicken.
+    if (pollWait98() > 0 || Date.now() < poll98.voiceNext) return;
     if (voice89.pollBusy) {
       // Snapshot 90: Poll des neuen Raums nicht verlieren,
       // nur weil der alte Raum noch laedt.
@@ -9310,6 +9520,10 @@
           setVoiceStatus89('', '');
       }
     } catch (e) {
+      if (e && e.status === 404)
+        poll98.voiceNext = Date.now() + 60000; // Snapshot 98
+      else if (!e || e.status !== 429)
+        poll98.voiceNext = Date.now() + 15000;
       if (!currentRoom || String(currentRoom.id) !== String(roomId))
         return;
       // Ehrlich, aber nur einmal melden (Poll alle 3 s) und
@@ -9436,11 +9650,23 @@
   async function pollChat() {
     if (!currentRoom) return;
     var roomId = currentRoom.id;
+    // Snapshot 98: im 429-Backoff gar nichts schicken und
+    // nie zwei Chat-Polls parallel (Request-Sturm). Nur ein
+    // Raumwechsel waehrend des Ladens wird nachgeholt.
+    if (pollWait98() > 0) return;
+    if (poll98.chatInFlight) {
+      if (String(poll98.chatPendingRoom) !== String(roomId))
+        poll98.chatPendingRoom = roomId;
+      return;
+    }
+    poll98.chatInFlight = true;
     try {
       for (var page = 0; page < 5; page++) {
         var md = await roomApi('/' + roomId + '/messages?after=' + chatAfter, 'GET');
         if (!currentRoom || currentRoom.id !== roomId) return;
-        (md.messages || []).forEach(function (m) {
+        (Array.isArray(md.messages) ? md.messages : [])
+          .forEach(function (m) {
+          if (!m || typeof m !== 'object') return;
           if (m.id > chatAfter) chatAfter = m.id;
           if (!chatMsgs.some(function (x) { return x.key === 't:' + m.id; }))
             chatMsgs.push({ id: m.id, key: 't:' + m.id, kind: m.is_system ? 'system' : (m.is_ai ? 'ai' : 'human'),
@@ -9454,14 +9680,39 @@
         if (!md.truncated) break;
       }
       renderChat();
-    } catch (e) { /* Chat-Fehler zeigt pollRoom als veralteten Stand */ }
+    } catch (e) {
+      // Chat-Fehler zeigt pollRoom als veralteten Stand.
+      // Snapshot 98: auch ohne 429 kurz pausieren statt alle
+      // 3 s gegen einen toten Server zu pollen (429 setzt
+      // roomApi schon den langen Backoff).
+      if (!e || e.status !== 429)
+        poll98.until = Math.max(poll98.until, Date.now() + 6000);
+    } finally {
+      poll98.chatInFlight = false;
+    }
     // Snapshot 89: Sprachnachrichten desselben Raums laden
     // (GET /api/games/<roomId>/voice), Fehler ehrlich im
     // Voice-Panel, Text bleibt unabhaengig davon nutzbar.
-    await pollVoice89(roomId);
+    // Snapshot 98: nach Nachrichten-429 kein Voice-Request
+    // hinterher (gleiche Firewall).
+    if (pollWait98() === 0) await pollVoice89(roomId);
+    var pendChat98 = poll98.chatPendingRoom;
+    poll98.chatPendingRoom = null;
+    if (pendChat98 != null && currentRoom &&
+        String(currentRoom.id) === String(pendChat98) &&
+        String(pendChat98) !== String(roomId))
+      pollChat();
   }
   async function pollRoom() {
-    if (!currentRoom || document.hidden) return;
+    // Snapshot 98: Timeout-Kette statt Intervall, Single-
+    // Flight und 429-Backoff - nie parallele Polls, nie
+    // Polling gegen eine sperrende Firewall.
+    if (!currentRoom) return;
+    if (document.hidden || pollWait98() > 0) {
+      scheduleRoomPoll98(); return;
+    }
+    if (poll98.inFlight) return; // laufender Poll ist frisch genug
+    poll98.inFlight = true;
     var roomId = currentRoom.id;
     var seq = ++pollSeq68;
     try {
@@ -9480,10 +9731,19 @@
       }
       await pollChat();
       renderRoom();
-      if (currentRoom && currentRoom.status === 'finished' && roomPoll) clearInterval(roomPoll);
     } catch (e) {
       if (!currentRoom || currentRoom.id !== roomId || seq !== pollSeq68) return;
-      pollFails++; renderRoom(); // letzten echten Stand behalten + markieren
+      pollFails++;
+      // Snapshot 98: Server-/Netzfehler auch mit wachsender
+      // Pause (6/12/24/30 s) statt 3-s-Dauerfeuer; 429 hat
+      // roomApi schon laenger pausiert.
+      if (!e || e.status !== 429)
+        poll98.until = Math.max(poll98.until, Date.now() +
+          Math.min(30000, 3000 * Math.pow(2, Math.min(pollFails, 4))));
+      renderRoom(); // letzten echten Stand behalten + markieren
+    } finally {
+      poll98.inFlight = false;
+      scheduleRoomPoll98();
     }
   }
   // 528 + Engine: Exakt diesen Bot-Sitz per takeover {seat}
@@ -9605,6 +9865,15 @@
     // Liste laden sperrt weder Start noch Zug. Zweiter Refresh
     // waehrend des Ladens wird danach einmal nachgeholt.
     if (publicBusy77) { publicRefreshQueued = true; return; }
+    // Snapshot 98: im 429-Backoff nicht laden (auch nicht
+    // automatisch nach Raumwechsel) - ehrlich sagen, wann.
+    if (pollWait98() > 0) {
+      setText($('publicRoomsHint'),
+        '⚠️ Zu viele Versuche in kurzer Zeit – bitte ' +
+        Math.max(1, Math.ceil(pollWait98() / 1000)) +
+        ' s warten, dann „Öffentliche Räume laden“ nochmal tippen.');
+      return;
+    }
     publicBusy77 = true;
     var refreshBtn77 = $('publicRoomsRefresh');
     if (refreshBtn77) {
@@ -9634,7 +9903,11 @@
         refreshBtn77.setAttribute('aria-busy', 'false');
       }
       if (publicRefreshQueued) {
-        publicRefreshQueued = false; loadPublicRooms();
+        publicRefreshQueued = false;
+        // Snapshot 98: nach 429/Fehler kein Sofort-Retry aus
+        // der Queue (das war ein zweiter Request gegen die
+        // sperrende Firewall); Erfolg darf einmal nachholen.
+        if (pollWait98() === 0) loadPublicRooms();
       }
     }
   }
@@ -10581,6 +10854,10 @@
     takeoverSeat: takeoverSeat, sendGameAction: sendGameAction,
     roomErrorText: roomErrorText, loadPublicRooms: loadPublicRooms,
     setRoom: setRoom, clearRoom: clearRoom,
+    pollRoom: pollRoom, pollChat: pollChat, // Snapshot 98
+    poll98: function () { return { streak: poll98.streak,
+      waitMs: pollWait98(), inFlight: poll98.inFlight,
+      chatInFlight: poll98.chatInFlight }; },
     state: function () { return { room: currentRoom, meId: roomMeId, chatAfter: chatAfter, chat: chatMsgs }; }
   };
   // Snapshot 71 Test-Haken: Zurueck-Stapel (Ebenen, Tiefe,
@@ -10713,11 +10990,31 @@
   // 176: Echter Live-Stand aus der API (wie auf Home) – keine
   // Fake-Zahlen. Aktualisierbar per Knopf und alle 60 s, solange
   // die Seite sichtbar ist; Fehler ehrlich mit Stand-Zeit.
+  // Snapshot 98: Timeout-Kette mit Backoff statt starrem
+  // 60-s-Intervall - bei 429/Fehler 60/120/240/300 s Pause
+  // (Retry-After gewinnt), Klick im Backoff schickt nichts.
   var liveInFlight = false, liveLoadedAt = 0, lastLiveText = '';
+  var live98 = { streak: 0, until: 0, timer: null };
+  function liveWait98() { return Math.max(0, live98.until - Date.now()); }
+  function scheduleLive98() {
+    if (live98.timer) clearTimeout(live98.timer);
+    live98.timer = setTimeout(function () {
+      live98.timer = null;
+      if (!document.hidden) loadLiveStatus();
+      else scheduleLive98();
+    }, Math.max(60000, liveWait98()));
+  }
   async function loadLiveStatus() {
     if (liveInFlight) return;
-    liveInFlight = true;
     var el = $('liveStatus'), btn = $('refreshLive');
+    if (liveWait98() > 0) {
+      setText(el, (lastLiveText ? lastLiveText + ' ' : '') +
+        '⚠️ Zu viele Versuche in kurzer Zeit – bitte ' +
+        Math.max(1, Math.ceil(liveWait98() / 1000)) +
+        ' s warten, dann aktualisiert es sich automatisch.');
+      return;
+    }
+    liveInFlight = true;
     btn.disabled = true;
     btn.setAttribute('aria-busy', 'true');
     // Snapshot 77: wie roomApi - alte WebViews ohne
@@ -10733,9 +11030,15 @@
         signal: c ? c.signal : undefined
       });
       var d = {}; try { d = await r.json(); } catch (e) {}
-      if (!r.ok || d.ok === false || !Array.isArray(d.live)) throw new Error('unvollständig');
+      if (!r.ok || d.ok === false || !Array.isArray(d.live)) {
+        var liveErr98 = new Error('unvollständig');
+        liveErr98.status = r.status;
+        liveErr98.retryAfterMs = retryAfterMs98(r);
+        throw liveErr98;
+      }
       var n = d.live.length;
       liveLoadedAt = Date.now();
+      live98.streak = 0; live98.until = 0; // Snapshot 98
       var time = new Date(liveLoadedAt).toLocaleTimeString('de-DE');
       lastLiveText = (n
         ? '🔴 ' + (n >= 30 ? 'Mindestens ' : '') + n + (n === 1 ? ' echtes Live läuft' : ' echte Lives laufen') +
@@ -10744,24 +11047,32 @@
         ' (Stand ' + time + ')';
       setText(el, lastLiveText);
     } catch (e) {
+      // Snapshot 98: Pause wachsen lassen statt alle 60 s
+      // weiter gegen Firewall/toten Server zu laufen.
+      live98.streak++;
+      var liveDelay98 = Math.min(300000, Math.max(
+        60000 * Math.pow(2, Math.min(live98.streak - 1, 3)),
+        (e && e.retryAfterMs) || 0));
+      live98.until = Date.now() + liveDelay98;
       // 229: Letzten echten Stand mit Zeit behalten statt ihn zu
       // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
-      setText(el, lastLiveText
+      setText(el, (lastLiveText
         ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
-        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
+        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz bleiben über Live und Raum erreichbar.') +
+        ' Nächster Versuch automatisch in ' +
+        Math.ceil(liveDelay98 / 1000) + ' s, bitte warten.');
     } finally {
       clearTimeout(t);
       liveInFlight = false;
       btn.disabled = false;
       btn.removeAttribute('aria-busy');
+      scheduleLive98(); // Snapshot 98
     }
   }
   $('refreshLive').onclick = loadLiveStatus;
   loadLiveStatus();
-  setInterval(function () {
-    if (!document.hidden) loadLiveStatus();
-  }, 60000);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && Date.now() - liveLoadedAt > 60000) loadLiveStatus();
+    if (!document.hidden && Date.now() - liveLoadedAt > 60000)
+      loadLiveStatus(); // Backoff-Guard ist in loadLiveStatus
   });
 })();
