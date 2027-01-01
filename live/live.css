@@ -1336,3 +1336,51 @@ body.in-room .panel{overscroll-behavior:contain}
 body.in-room,html.in-room{background:var(--bg)}
 body.in-room #roomView{background:radial-gradient(700px 500px at 20% 0%,rgba(255,46,136,.25),transparent 60%),radial-gradient(700px 500px at 90% 100%,rgba(0,207,255,.2),transparent 55%),var(--bg)}
 body.in-room .stage{background:transparent}
+
+/* 107 (6111/6115/6116): Fullscreen sauber, Mensch CSS-3D-Fallback,
+   Animationen nacheinander (Queue in live.js startet sie). */
+/* Scherben/Packen/Figuren-Hop pausiert gerendert; erst der
+   Queue-Schritt (anim-play-move/-kick) laesst sie laufen -
+   sonst liefen sie zeitgleich mit Wuerfel und Figur. */
+.ludo-board .screen-crack85,
+.ludo-board .pawn.person85.grabbing85,
+.ludo-board:has(.screen-crack85){animation-play-state:paused}
+.ludo-board.anim-play-kick .screen-crack85,
+.ludo-board.anim-play-kick .pawn.person85.grabbing85,
+.ludo-board.anim-play-kick:has(.screen-crack85){animation-play-state:running}
+.ludo-token.just-moved .pawn,
+.ludo-token.just-captured .pawn{animation-play-state:paused}
+.ludo-board.anim-play-move .ludo-token.just-moved .pawn,
+.ludo-board.anim-play-kick .ludo-token.just-captured .pawn{animation-play-state:running}
+/* Gluecksrad pausiert, bis die Queue es freigibt. */
+.wheel-disc.wheel-queued{animation-play-state:paused}
+/* Echtes Vollbild: Buehne/Chat/Steuerung/Sheets/Dialog/Toast
+   bleiben im Vollbild-Element sichtbar, kein schwarzer Rand. */
+#roomView:fullscreen,#roomView:-webkit-full-screen{position:fixed;inset:0;overflow:hidden}
+#roomView:fullscreen .panel,#roomView:-webkit-full-screen .panel{z-index:30}
+#roomView:fullscreen .control-dock,#roomView:-webkit-full-screen .control-dock{z-index:32}
+#roomView:fullscreen .toast,#roomView:-webkit-full-screen .toast{z-index:70}
+.gift-dialog::backdrop{background:rgba(3,3,12,.72)}
+/* Kein Three.js: CSS-3D-Brett ist der Fallback (data-renderer),
+   2D bleibt jederzeit waehlbar, Reduced Motion ohne Drehung. */
+.board-scene[data-renderer="css-3d-fallback"] .board-tilt{will-change:transform}
+@media (prefers-reduced-motion:reduce){
+  .ludo-board .screen-crack85,.wheel-disc.wheel-queued{animation:none!important}
+}
+/* 107 (6116) Fortsetzung: Wuerfel-CSS + andere Spiel-Animationen
+   pausiert, bis ihr Queue-Schritt sie startet; Gewinn zuletzt. */
+#activeGame:not(.anim-play-dice) .die3d.die-roll{animation-play-state:paused}
+#activeGame:not(.anim-play-game) .c4-disc.is-new,
+#activeGame:not(.anim-play-game) .ttt-piece.is-new,
+#activeGame:not(.anim-play-game) .mau-discard.is-played,
+#activeGame:not(.anim-play-game) .mau-hand-card.is-drawn,
+#activeGame:not(.anim-play-game) .domino-tile.is-played,
+#activeGame:not(.anim-play-game) .domino-hand-tile.is-drawn,
+#activeGame:not(.anim-play-game) .memory-tile.just-flipped .memory-tile-inner,
+#activeGame:not(.anim-play-game) .quiz-question.is-new,
+#activeGame:not(.anim-play-game) .quiz-option.just-revealed,
+#activeGame:not(.anim-play-game) .just-moved,
+#activeGame:not(.anim-play-game) .just-captured,
+#activeGame:not(.anim-play-game) .memory-card{animation-play-state:paused}
+#activeGame:not(.anim-play-win) .win-banner{animation-play-state:paused;opacity:0}
+#activeGame.anim-play-win .win-banner{opacity:1}

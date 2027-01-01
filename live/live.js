@@ -225,10 +225,53 @@
     if(img?.tagName === 'IMG' && img.hasAttribute('data-avatar-img') && img.parentElement)
       img.parentElement.textContent = img.dataset.initial || 'F';
   }, true);
+  /* 107 (6118): "Interner Fehler" nie roh zeigen, egal aus welcher
+     Quelle (API, Medien, Alt-Code): zentral im Toast entschaerfen,
+     nicht nur in api(). Server-Interna (SQL/Stack/Exception) auch. */
+  const SERVER_ERROR_TEXT = 'Der Live-Server hat gerade einen Fehler – nicht deine Schuld. Bitte gleich erneut tippen.';
+  function safeErrorText(text){
+    const t = String(text ?? '');
+    return /interner fehler|internal[_ ]?(server )?error|sqlite|d1[_ ]?(error|exception)|stack ?trace|traceback|uncaught exception/i.test(t)
+      ? SERVER_ERROR_TEXT : t;
+  }
   function toast(text){
-    els.toast.textContent = text; els.toast.classList.add('show');
+    els.toast.textContent = safeErrorText(text); els.toast.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(()=>els.toast.classList.remove('show'),3200);
   }
+  /* 107 (6116): Animationen nacheinander, nie zeitgleich.
+     Eine zentrale Queue fuer Live-Animationen (Wuerfel -> Figur
+     laeuft -> Arschtritt/Scherben, Herzen, Gluecksrad): jeder
+     Schritt startet erst, wenn der vorige fertig ist. Ueberlauf
+     (Herz-Spam) wird verworfen statt endlos gestaut; Spiel-
+     Schritte sind essential und gehen nie verloren. Raumwechsel
+     (clearAnimQueue) verwirft Wartendes der alten Sitzung.
+     Reduced Motion: Schritte laufen ohne Wartezeit durch. */
+  function reducedMotion(){
+    try{ return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; }
+    catch(e){ return false; }
+  }
+  let animChain = Promise.resolve(), animPending = 0, animGen = 0;
+  function enqueueAnim(label,ms,fn,opts = {}){
+    if(typeof fn !== 'function') return Promise.resolve(false);
+    if(animPending >= 16 && !opts.essential) return Promise.resolve(false);
+    const gen = animGen;
+    animPending++;
+    const run = async () => {
+      try{
+        if(gen !== animGen) return false;
+        if(opts.guard && !opts.guard()) return false;
+        fn();
+        const wait = reducedMotion() ? 0 : Math.max(0,Number(ms) || 0);
+        if(wait) await new Promise(r=>setTimeout(r,wait));
+        return true;
+      }catch(e){ return false; }
+      finally{ animPending--; }
+    };
+    const p = animChain.then(run,run);
+    animChain = p.catch(()=>{});
+    return p;
+  }
+  function clearAnimQueue(){ animGen++; }
   function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); r?.catch?.(()=>{}); }catch(e){} }
   function setBusy(btn,on){
     if(!btn) return;
@@ -513,11 +556,16 @@
      Server-Texte (4xx: Grund steht drin) bleiben, aber gedeckelt
      und ohne Steuerzeichen. */
   function apiErrorInfo(status,data){
-    const raw = typeof data?.error === 'string' ? data.error : '';
-    const server = Number(status) >= 500 || data?.code === 'internal_error'
-      || /interner fehler|internal (server )?error/i.test(raw);
+    // 107 (6118): Fehlertext kann in error/message/detail stehen,
+    // Code auch als internal/server_error - alles Server-Interna
+    // wird zur ehrlichen Meldung, nie roh ("Interner Fehler").
+    const raw = [data?.error,data?.message,data?.detail]
+      .find(v=>typeof v === 'string' && v.trim()) || '';
+    const server = Number(status) >= 500
+      || /^(internal(_error)?|server_error)$/i.test(String(data?.code || ''))
+      || safeErrorText(raw) !== raw;
     if(server) return {code:'server_error',serverError:true,
-      message:'Der Live-Server hat gerade einen Fehler – nicht deine Schuld. Bitte gleich erneut tippen.'};
+      message:SERVER_ERROR_TEXT};
     const clean = capText(raw.replace(/[\u0000-\u001f\u007f]+/g,' ').trim(),200);
     const code = typeof data?.code === 'string' && /^[a-z0-9_:-]{1,64}$/i.test(data.code)
       ? data.code : undefined;
@@ -1620,7 +1668,7 @@
     state.rejoining = false; state.rejoinToken = null; // Snapshot 83: alter Recover sperrt/kickt den neuen Raum nicht
     setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false);
     setBusy($('#reconnectBtn'),false); setBusy($('#overlaySendBtn'),false);
-    els.hearts.innerHTML = ''; // 92: fliegende Herzen der alten Sitzung nicht ins neue Live mitnehmen
+    els.hearts.innerHTML = ''; clearAnimQueue(); // 92/107: Herzen + Animations-Queue der alten Sitzung nicht ins neue Live mitnehmen
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; state.likeSince = 0; clearTimeout(state.likeTimer);
     state.tapInFlight = 0; state.polling = false; state.pollGen = (state.pollGen || 0) + 1; // 2913/2914 alte Vorgaenge blockieren neuen Raum nicht
@@ -1684,7 +1732,7 @@
     clearTimeout(state.hintTimer);
     if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
     stopPolling(); closeAllPeers(); stopMedia();
-    clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0; els.hearts.innerHTML = ''; // 92
+    clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0; els.hearts.innerHTML = ''; clearAnimQueue(); // 92/107
     if(els.giftDialog.open) els.giftDialog.close();
     // Toast/Dialog koennen im Vollbild in den Raum umgehaengt sein:
     // zurueck in die App, sonst bleibt der "Live beendet"-Toast im
@@ -2880,12 +2928,18 @@
     return '❄️';
   }
   function flyHeart(x,y){
-    while(els.hearts.children.length >= 40) els.hearts.firstChild.remove();
-    const heart = document.createElement('span');
-    heart.className = 'flying-heart'; heart.textContent = seasonalHeart();
-    heart.style.left = x + 'px'; heart.style.top = y + 'px';
-    heart.style.setProperty('--drift',(Math.random()*90-45) + 'px');
-    els.hearts.appendChild(heart); setTimeout(()=>heart.remove(),2500);
+    // 107 (6116): Herzen starten nacheinander aus der Queue
+    // (140 ms Abstand), statt alle im selben Moment loszufliegen.
+    const roomId = state.room?.id, gen = state.roomGen;
+    enqueueAnim('heart',140,()=>{
+      if(!sameSession(roomId,gen)) return;
+      while(els.hearts.children.length >= 40) els.hearts.firstChild.remove();
+      const heart = document.createElement('span');
+      heart.className = 'flying-heart'; heart.textContent = seasonalHeart();
+      heart.style.left = x + 'px'; heart.style.top = y + 'px';
+      heart.style.setProperty('--drift',(Math.random()*90-45) + 'px');
+      els.hearts.appendChild(heart); setTimeout(()=>heart.remove(),2500);
+    });
   }
   function queueLike(){
     if(!state.room) return;
@@ -3468,7 +3522,7 @@
         colors[i % colors.length] + ' ' + (i * step) + 'deg ' + ((i + 1) * step) + 'deg').join(',');
       const turn = -(idx * step + step / 2);
       disc = '<div class="wheel-wrap" aria-hidden="true"><div class="wheel-pointer">▼</div>'
-        + '<div class="wheel-disc' + (animate ? ' wheel-spin-once' : '') + '"'
+        + '<div class="wheel-disc' + (animate ? ' wheel-spin-once wheel-queued' : '') + '"'
         + ' style="background:conic-gradient(' + stops + ');--wheel-turn:' + turn + 'deg;transform:rotate(' + turn + 'deg)"></div></div>';
     }
     return '<div class="wheel-block"><h3>🎡 Glücksrad</h3>'
@@ -3692,6 +3746,13 @@
         + 'Tippe oben auf 🎁 und wähle ein Geschenk mit Aktions-Hinweis.</p>';
     }
     els.interactiveBody.innerHTML = html;
+    // 107 (6116): Gluecksraeder drehen nacheinander aus der
+    // Queue (pausiert gerendert), nie mehrere zeitgleich.
+    $$('.wheel-disc.wheel-queued',els.interactiveBody).forEach(disc=>{
+      enqueueAnim('wheel',2400,()=>{
+        if(disc.isConnected) disc.classList.remove('wheel-queued');
+      },{essential:true,guard:()=>disc.isConnected});
+    });
     $$('[data-keep]',els.interactiveBody).forEach(el=>{
       if(kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep];
     });
@@ -4073,7 +4134,15 @@
   function boardViewHtml(inner,label){
     const v = state.boardView;
     const is3d = v.mode === '3d';
-    return `<div class="board-scene ${is3d ? 'is-3d' : 'is-2d'}" role="group" aria-label="${esc(label)}">
+    /* 107 (6115): Kein Three.js im Live (kein Skript, kein
+       WebGLRenderer) - sauberer Fallback ist das eigene CSS-3D-
+       Brett (perspective/rotateX, 2D-Umschalter, Reduced Motion).
+       Nie ein totes Canvas oder Lade-Fehler; falls Three.js je
+       geladen wird, bleibt das Brett trotzdem spielbar (CSS),
+       bis eine echte Anbindung das Brett ersetzt. */
+    const renderer = typeof window.THREE !== 'undefined'
+      ? 'css-3d-board' : 'css-3d-fallback';
+    return `<div class="board-scene ${is3d ? 'is-3d' : 'is-2d'}" data-renderer="${renderer}" role="group" aria-label="${esc(label)}">
       <div class="board-tools" aria-label="Brett-Ansicht">
         <span class="board-view-switch" role="group" aria-label="Ansicht von oben">
           <button type="button" data-board-view="2d" aria-pressed="${!is3d}" title="2D-Ansicht von oben">2D von oben</button>
@@ -4443,7 +4512,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=102" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=103" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5955,9 +6024,66 @@
     if(gamePanel) gamePanel.scrollTop = savedScroll;
     if(focusSel){ const again = els.activeGame.querySelector(focusSel);
       if(again && !again.disabled) again.focus({preventScroll:true}); }
-    if(game.type === 'ludo'){ animateLudoTokens(game,prevLudoTokens);
-      animateLudoKick(capturedTokens,ludoGrabber); }
-    animateDiceFluid(); // 106: neuer Wurf rollt echt fluessig
+    /* 107 (6116): Nacheinander statt zeitgleich - erst wuerfelt
+       es (950 ms), dann laeuft die Figur (Zug-Dauer), dann erst
+       Arschtritt + Scherben (900 ms). CSS-Animationen (Scherben/
+       Packen/Figuren-Hop) sind pausiert gerendert und werden vom
+       jeweiligen Queue-Schritt gestartet (live.css .anim-play-*).
+       Die Wuerfel-Sperre deckt die ganze Kette, sonst wuerde ihr
+       Timer mitten in der Queue neu zeichnen und sie abbrechen. */
+    {
+      const animKey = state.gameSig;
+      const still = () => state.gameSig === animKey && els.activeGame.isConnected;
+      const hasDice = !!els.activeGame.querySelector('.die3d.die-roll');
+      const moveMs = game.type === 'ludo' ? ludoTurnAnimMs(game,prevLudoTokens) : 0;
+      const kickMs = game.type === 'ludo' && capturedTokens.size ? 900 : 0;
+      const totalMs = (hasDice ? 950 : 0) + moveMs + kickMs;
+      if(hasDice) enqueueAnim('dice',950,()=>{
+          els.activeGame.classList.add('anim-play-dice');
+          animateDiceFluid();
+        },{essential:true,guard:still});
+      // 107: Andere Spiele (Stein faellt, Karte, Paar, Antwort)
+      // pausiert gerendert, Queue startet sie; Gewinn-Banner erst
+      // danach als eigener Schritt, nie zeitgleich mit dem Zug.
+      if(game.type !== 'ludo' && els.activeGame.querySelector(
+          '.c4-disc.is-new,.ttt-piece.is-new,.mau-discard.is-played,'
+          + '.mau-hand-card.is-drawn,.domino-tile.is-played,'
+          + '.domino-hand-tile.is-drawn,.memory-tile.just-flipped,'
+          + '.quiz-question.is-new,.quiz-option.just-revealed,'
+          + '.just-moved,.just-captured,.memory-card'))
+        enqueueAnim('game-move',650,()=>
+          els.activeGame.classList.add('anim-play-game'),
+          {essential:true,guard:still});
+      else els.activeGame.classList.add('anim-play-game');
+      if(els.activeGame.querySelector('.win-banner'))
+        enqueueAnim('game-win',800,()=>
+          els.activeGame.classList.add('anim-play-win'),
+          {essential:true,guard:still});
+      if(game.type === 'ludo' && moveMs > 0)
+        enqueueAnim('ludo-move',moveMs,()=>{
+          els.activeGame.querySelector('.ludo-board')?.classList.add('anim-play-move');
+          animateLudoTokens(game,prevLudoTokens);
+        },{essential:true,guard:still});
+      else if(game.type === 'ludo')
+        els.activeGame.querySelector('.ludo-board')?.classList.add('anim-play-move');
+      if(kickMs) enqueueAnim('ludo-kick',kickMs,()=>{
+        els.activeGame.querySelector('.ludo-board')?.classList.add('anim-play-kick');
+        animateLudoKick(capturedTokens,ludoGrabber);
+      },{essential:true,guard:still});
+      if(game.type === 'ludo' && totalMs > 0 && !reducedMotion()){
+        state.ludoRollLockUntil = Math.max(state.ludoRollLockUntil,
+          Date.now() + totalMs);
+        clearTimeout(state.ludoRollLockTimer);
+        const lockRoomId = state.room?.id, lockGen = state.roomGen;
+        state.ludoRollLockTimer = setTimeout(()=>{
+          state.ludoRollLockTimer = null;
+          if(sameSession(lockRoomId,lockGen)
+             && state.room?.game?.type === 'ludo'){
+            state.gameSig = ''; renderGame();
+          }
+        },Math.max(30,state.ludoRollLockUntil - Date.now() + 30));
+      }
+    }
     $$('[data-game-sound]',els.activeGame).forEach(b=>b.onclick=()=>
       playGameSound(b.dataset.gameSound.split(',').map(Number)));
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
@@ -6313,7 +6439,7 @@
     if(!state.room) return;
     const heartsRoomId = state.room.id, heartsGen = state.roomGen; // 2915 + Snapshot 85: Herzen nicht in naechste Sitzung fliegen lassen
     const r = els.stage.getBoundingClientRect();
-    for(let i=0;i<5;i++) setTimeout(()=>{ if(sameSession(heartsRoomId,heartsGen)) flyHeart(r.width - 50 - Math.random()*60, r.height - 70 - Math.random()*50); }, i*110);
+    for(let i=0;i<5;i++){ if(sameSession(heartsRoomId,heartsGen)) flyHeart(r.width - 50 - Math.random()*60, r.height - 70 - Math.random()*50); } // 107: Queue staffelt
     queueLike();
   }
   function goFeature(feature){
@@ -6407,7 +6533,7 @@
         applyMediaState(); attachPreview();
         toast(state.mediaNotice || 'Kamera und Mikrofon an – noch nicht live.');
       }
-      catch(err){ toast(err.message); els.lobbyMessage.textContent = err.message; }
+      catch(err){ toast(err.message); els.lobbyMessage.textContent = safeErrorText(err.message); } // 107 (6118)
     };
     els.previewWrap?.addEventListener('click',previewTap);
     els.previewWrap?.addEventListener('keydown',e=>{
@@ -6500,8 +6626,15 @@
     if(els.fullscreenBtn){
       const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
       const fsOk = !!(els.roomView.requestFullscreen || els.roomView.webkitRequestFullscreen)
-        && document.fullscreenEnabled !== false;
-      els.fullscreenBtn.hidden = !fsOk;
+        && document.fullscreenEnabled !== false
+        && document.webkitFullscreenEnabled !== false;
+      // 107 (6111): Symbol bleibt immer sichtbar (klein, ohne
+      // Text). Wo echtes Fullscreen fehlt (z. B. iPhone-Safari
+      // fuer Elemente), fuellt das Live schon den ganzen Schirm
+      // (immersives CSS) und der Tipp sagt das ehrlich, statt
+      // dass der Knopf spurlos fehlt.
+      els.fullscreenBtn.hidden = false;
+      els.fullscreenBtn.dataset.fullscreenSupported = fsOk ? '1' : '0';
       // Toast + Geschenk-Dialog liegen sonst ausserhalb des Vollbild-
       // Elements und waeren im Vollbild unsichtbar; Chat-Overlay ist
       // schon in der Buehne. Beim Verlassen zurueck in die App (Lobby-
@@ -6516,17 +6649,21 @@
         if(host && els.toast.parentElement !== host) host.appendChild(els.toast);
         if(host && els.giftDialog.parentElement !== host && !els.giftDialog.open) host.appendChild(els.giftDialog);
       };
-      if(fsOk){
-        els.fullscreenBtn.onclick = async () => {
-          try{
-            if(fsEl()) exitFs();
-            else if(els.roomView.requestFullscreen) await els.roomView.requestFullscreen();
-            else els.roomView.webkitRequestFullscreen();
-          }catch(e){ toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
-        };
-        document.addEventListener('fullscreenchange',syncFs);
-        document.addEventListener('webkitfullscreenchange',syncFs);
-      }
+      els.fullscreenBtn.onclick = async () => {
+        try{
+          if(fsEl()){ exitFs(); return; }
+          if(!fsOk) throw new Error('fullscreen-unsupported');
+          if(els.roomView.requestFullscreen){
+            // navigationUI nur als Wunsch: lehnt der Browser die
+            // Option ab, plain erneut versuchen statt aufgeben.
+            try{ await els.roomView.requestFullscreen({navigationUI:'hide'}); }
+            catch(e1){ await els.roomView.requestFullscreen(); }
+          }else els.roomView.webkitRequestFullscreen();
+        }catch(e){ toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
+      };
+      document.addEventListener('fullscreenchange',syncFs);
+      document.addEventListener('webkitfullscreenchange',syncFs);
+      syncFs();
     }
     $('#gamesBtn').onclick = () => goFeature('games');
     $('#giftBtn').onclick = () => goFeature('gifts');
@@ -6607,7 +6744,11 @@
       });
     }
     const emojiPicker = $('#emojiPicker'), emojiBtn = $('#emojiBtn'), sendBtn = $('#overlaySendBtn');
-    const syncSendBtn = () => { sendBtn.hidden = !els.chatInput.value.trim(); };
+    const syncSendBtn = () => { sendBtn.hidden = !els.chatInput.value.trim();
+      // 107 (6117): Wahl Text ODER Voice sichtbar am Formular:
+      // Text im Feld = Text-Modus (➤), leer = Voice waehlbar (🎙️).
+      const form = $('#chatForm');
+      if(form) form.dataset.mode = els.chatInput.value.trim() ? 'text' : 'voice-or-text'; };
     els.chatInput.addEventListener('input',syncSendBtn);
     emojiBtn.onclick = () => {
       emojiPicker.hidden = !emojiPicker.hidden;
@@ -7122,7 +7263,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock}};
+  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,animQueue:{enqueue:enqueueAnim,pending:()=>animPending,clear:clearAnimQueue},cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock}};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
