@@ -381,9 +381,25 @@
     var ava = im.parentNode;
     if (ava) ava.textContent = im.getAttribute('data-initial') || '?';
   }, true);
+  /* 109/6353: Bild-Aliase sind dasselbe gespeicherte Bild -
+     sonst stand 'einrichten', obwohl Profilbild/Banner da ist.
+     Upload-/Entfernen-Echo bleibt streng avatar_url/banner_url. */
+  function avatarUrlOf(u) {
+    if (!u || typeof u !== 'object') return null;
+    return safeImgUrl(u.avatar_url) || safeImgUrl(u.avatar) ||
+      safeImgUrl(u.profile_picture_url) ||
+      safeImgUrl(u.profile_image_url) || safeImgUrl(u.photo_url) ||
+      safeImgUrl(u.image_url) || null;
+  }
+  function bannerUrlOf(u) {
+    if (!u || typeof u !== 'object') return null;
+    return safeImgUrl(u.banner_url) || safeImgUrl(u.banner) ||
+      safeImgUrl(u.cover_url) || safeImgUrl(u.header_url) ||
+      safeImgUrl(u.cover_image_url) || null;
+  }
   function avatar(u, sm) {
     var name = strVal(u.display_name) || strVal(u.username) || '?';
-    var url = safeImgUrl(u.avatar_url);
+    var url = avatarUrlOf(u);
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
       (url ? '<img alt="" data-initial="' + initial(name) +
         '" src="' + esc(url) + '">' : initial(name)) + '</div>';
@@ -1347,8 +1363,7 @@
     return v.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
   function bannerUrl(pv, me) {
-    return safeImgUrl(pv && pv.banner_url) ||
-      safeImgUrl(me && me.banner_url) || null;
+    return bannerUrlOf(pv) || bannerUrlOf(me) || null;
   }
   /* Profil-Stärke nur aus echten Feldern (Banner/Links liefert das
      Backend laut Vertrag). Stadt zählt nicht (privat ist ein Recht,
@@ -1356,7 +1371,7 @@
   function profileStrength(me, pv, interestList, links) {
     var items = [
       ['Anzeigename', !!strVal(me.display_name).trim()],
-      ['Profilbild', !!(safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url))],
+      ['Profilbild', !!(avatarUrlOf(pv) || avatarUrlOf(me))],
       ['Bio', !!bioText(me, pv)],
       ['Interessen', interestList.length > 0]
     ];
@@ -1445,16 +1460,32 @@
     var n = countVal(v); /* 1663 + 107/6151: ganze Zaehler, dt. Tausender */
     return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–';
   }
+  /* 109/6352: ID-/Pin-/Titel-/Bild-Aliase sind derselbe Beitrag -
+     sonst fehlten Highlights/Ansehen/Pin trotz gesunder Liste. */
+  function postIdOf(v) {
+    if (!v || typeof v !== 'object') return null;
+    var raw = validId(v.id) ? v.id
+      : validId(v.video_id) ? v.video_id
+      : validId(v.post_id) ? v.post_id : null;
+    return raw == null ? null : intVal(raw);
+  }
+  function postPinned(v) {
+    return !!v && (flagTrue(v.pinned) || flagTrue(v.is_pinned) ||
+      flagTrue(v.highlight) || flagTrue(v.is_highlight) ||
+      flagTrue(v.featured) || flagTrue(v.is_featured));
+  }
   function videoCardHtml(v, ownTab) {
-    var thumb = safeImgUrl(v.thumbnail_url);
+    var thumb = safeImgUrl(v.thumbnail_url) ||
+      safeImgUrl(v.thumbnail) || safeImgUrl(v.thumb_url) ||
+      safeImgUrl(v.cover_url) || safeImgUrl(v.poster_url);
     /* Snapshot 62 (1663): id true ist nicht Video 1, pinned 'false'
        ist kein Highlight, Objekt-Titel kein '[object Object]'. */
-    var id = validId(v.id) ? intVal(v.id) : null;
-    var pinned = flagTrue(v.pinned);
+    var id = postIdOf(v);
+    var pinned = postPinned(v);
     return '<div class="flv-post-wrap"><div class="flv-post">' +
       (thumb ? '<img class="flv-post-thumb" alt="" loading="lazy" src="' +
         esc(thumb) + '">' : '<div class="flv-post-thumb flv-post-noimg">🎬</div>') +
-      '<div class="flv-post-tx"><b>' + esc(strVal(v.title) || 'Ohne Titel') + '</b>' +
+      '<div class="flv-post-tx"><b>' + esc(strVal(v.title) || strVal(v.name) || strVal(v.caption) || 'Ohne Titel') + '</b>' +
       (pinned ? ' <span class="flv-pin-badge">⭐ Highlight</span>' : '') +
       '<span class="flv-post-meta">👁️ ' +
       postNum(v.views != null ? v.views : v.view_count) + /* 108/6252 */
@@ -1463,7 +1494,13 @@
       ' · 💬 ' +
       postNum(v.comments_count != null ? v.comments_count
         : v.comments) +
-      (strVal(v.username) ? ' · @' + esc(strVal(v.username)) : '') + '</span></div>' + /* 106/6052 */
+      ((strVal(v.username) ||
+        strVal(v.author && v.author.username) ||
+        strVal(v.user && v.user.username))
+        ? ' · @' + esc(strVal(v.username) ||
+          strVal(v.author && v.author.username) ||
+          strVal(v.user && v.user.username)) : '') +
+      '</span></div>' + /* 106/6052 + 109/6352 */
       '<div class="flv-post-act">' +
       (id
         ? '<a class="flv-btn sm alt" href="/#video/' + id + '">Ansehen</a>' : '') +
@@ -1491,8 +1528,13 @@
              ok:true + video_id + pinned exakt wie gesendet,
              kein Fremdkonto/Widerspruch (success:false u. a.).
              Kein Server-Text als Erfolgsmeldung. */
-          if (!r || r.ok !== true || intVal(r.video_id) !== pinId ||
-              r.pinned !== pin || echoForeignAccount(r) ||
+          var pinEchoId = intVal(wrapField(r, 'video_id')) != null
+            ? intVal(wrapField(r, 'video_id'))
+            : intVal(wrapField(r, 'id'));
+          var pinEchoVal = wrapField(r, 'pinned') !== undefined
+            ? wrapField(r, 'pinned') : wrapField(r, 'is_pinned');
+          if (!r || r.ok !== true || pinEchoId !== pinId ||
+              pinEchoVal !== pin || echoForeignAccount(r) ||
               !echoNoContradiction(r, ['ok'])) {
             loadPosts(postState.tab);
             throw new Error('Server hat den Highlight-Stand nicht bestätigt.');
@@ -1789,7 +1831,22 @@
           throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
         }
         var seenYt = {};
-        var saved = arrOf(savedList).filter(function (s) {
+        var saved = arrOf(savedList).map(function (s) {
+          /* 109/6352: youtube_id/id + name/channel-Aliase. */
+          var o = Object.assign({}, s);
+          if (!/^[A-Za-z0-9_-]{11}$/.test(strVal(o.video_id))) {
+            o.video_id = [o.youtube_id, o.youtubeId, o.id]
+              .filter(function (x) {
+                return /^[A-Za-z0-9_-]{11}$/.test(strVal(x));
+              })[0] || o.video_id;
+          }
+          if (!strVal(o.title)) o.title = strVal(o.name);
+          if (!strVal(o.author)) {
+            o.author = strVal(o.channel) || strVal(o.channel_name) ||
+              strVal(o.uploader);
+          }
+          return o;
+        }).filter(function (s) {
           /* Snapshot 62 (1663): dasselbe Video nur einmal zeigen. */
           if (!/^[A-Za-z0-9_-]{11}$/.test(strVal(s.video_id)) ||
               seenYt[s.video_id]) return false;
@@ -1862,13 +1919,13 @@
       }
       var seenVid = {};
       var videos = arrOf(videoList).filter(function (v) {
-        if (!validId(v.id)) return true;
-        var k = String(intVal(v.id));
+        if (postIdOf(v) == null) return true;
+        var k = String(postIdOf(v)); /* 109/6352 */
         if (seenVid[k]) return false;
         seenVid[k] = true; return true;
       });
       if (tab === 'highlights') {
-        var pinned = videos.filter(function (v) { return flagTrue(v.pinned); });
+        var pinned = videos.filter(postPinned); /* 109/6352 */
         done(pinned.length
           ? pinned.map(function (v) { return videoCardHtml(v, true); }).join('')
           : '<div class="flv-empty"><span class="big">⭐</span>Noch keine ' +
@@ -2478,6 +2535,27 @@
       r.result && r.result.profile,
       r.response && r.response.profile,
       r.payload && r.payload.profile,
+      /* 109/6351: alle Wrapper x Konto-Container gleich -
+         result/response/payload.me|profile|account fehlten. */
+      r.result && r.result.me && r.result.me.stats,
+      r.result && r.result.me && r.result.me.counts,
+      r.result && r.result.profile && r.result.profile.stats,
+      r.result && r.result.profile && r.result.profile.counts,
+      r.result && r.result.account && r.result.account.stats,
+      r.response && r.response.me && r.response.me.stats,
+      r.response && r.response.me && r.response.me.counts,
+      r.response && r.response.profile && r.response.profile.stats,
+      r.response && r.response.profile && r.response.profile.counts,
+      r.response && r.response.account && r.response.account.stats,
+      r.payload && r.payload.me && r.payload.me.stats,
+      r.payload && r.payload.me && r.payload.me.counts,
+      r.payload && r.payload.profile && r.payload.profile.stats,
+      r.payload && r.payload.profile && r.payload.profile.counts,
+      r.payload && r.payload.account && r.payload.account.stats,
+      r.data && r.data.account && r.data.account.stats,
+      r.data && r.data.account && r.data.account.counts,
+      r.me && r.me.stats, r.me && r.me.counts,
+      r.account && r.account.stats, r.account && r.account.counts,
       r.data, r.result, r.response, r.payload, r]; /* 5851 */
     var found = null, mergedP = {};
     for (var i = cands.length - 1; i >= 0; i--) {
@@ -2501,19 +2579,24 @@
        sonst stand '-' trotz gesunder Zahlen. */
     var alias = { following: ['following', 'following_count',
         'follows', 'following_total', 'followingCount',
-        'followed_count', 'followedCount', 'subscriptions_count'],
+        'followed_count', 'followedCount', 'subscriptions_count',
+        'followingUsers', 'abonniert_count'],
       followers: ['followers', 'followers_count',
         'follower_count', 'followers_total', 'followersCount',
-        'followerCount', 'fans_count', 'fansCount'],
+        'followerCount', 'fans_count', 'fansCount', 'follower_total',
+        'abonnenten_count'],
       videos_count: ['videos_count', 'videos', 'video_count',
         'posts_count', 'posts', 'videosCount', 'videoCount',
-        'postsCount', 'post_count', 'postCount', 'beitraege_count'],
+        'postsCount', 'post_count', 'postCount', 'beitraege_count',
+        'beitraege', 'uploads_count', 'upload_count'],
       likes_received: ['likes_received', 'likes',
         'likes_count', 'received_likes', 'likesReceived',
-        'likesCount', 'receivedLikes', 'hearts_count'],
+        'likesCount', 'receivedLikes', 'hearts_count',
+        'total_likes', 'likes_total'],
       comments_received: ['comments_received', 'comments',
         'comments_count', 'received_comments',
-        'commentsReceived', 'commentsCount', 'receivedComments'] };
+        'commentsReceived', 'commentsCount', 'receivedComments',
+        'total_comments', 'comments_total'] };
     var boxes = [r.stats, r.counts,
       r.profile && r.profile.stats, r.profile && r.profile.counts,
       r.user && r.user.stats, r.user && r.user.counts,
@@ -2623,8 +2706,8 @@
             !echoForeignAccount(r[1], pFallback)) {
           me = { username: pFallback.username,
             display_name: pFallback.display_name,
-            avatar_url: pFallback.avatar_url,
-            banner_url: pFallback.banner_url,
+            avatar_url: avatarUrlOf(pFallback),
+            banner_url: bannerUrlOf(pFallback),
             bio: pFallback.bio, _meUnavailable: true };
         } else if (meErr) throw meErr;
         else throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
@@ -2719,10 +2802,10 @@
           (banner ? 'ändern' : 'einrichten') + '</span></button>' +
           '<button type="button" id="flv-hero-avatar-btn" ' +
           'aria-label="Profilbild ' +
-          ((safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url))
+          ((avatarUrlOf(pv) || avatarUrlOf(me))
             ? 'ändern' : 'einrichten') + '">' +
           avatar({ display_name: me.display_name, username: me.username,
-            avatar_url: bustUrl(safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url)) }) +
+            avatar_url: bustUrl(avatarUrlOf(pv) || avatarUrlOf(me)) }) +
           '<span class="flv-ava-badge" aria-hidden="true">📷</span></button>' +
           '<div class="flv-name">' + esc(heroName) + '</div>' +
           '<p class="flv-user">@' + esc(me.username || '') +
@@ -2767,13 +2850,13 @@
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
           '<div class="flv-row"><button class="flv-btn' +
-          ((safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url)) ? ' alt' : '') +
+          ((avatarUrlOf(pv) || avatarUrlOf(me)) ? ' alt' : '') +
           '" id="flv-avatar-btn">' +
-          ((safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url))
+          ((avatarUrlOf(pv) || avatarUrlOf(me))
             ? '🖼️ Profilbild ändern / entfernen'
             : '📷 Profilbild einrichten') +
           '</button></div>' +
-          (!(safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url))
+          (!(avatarUrlOf(pv) || avatarUrlOf(me))
             ? '<p class="flv-note flv-hint">👋 Noch kein Profilbild – ' +
               'mit Bild erkennen dich andere in Live, Chat und Dating ' +
               'sofort. Einrichten dauert eine Minute.</p>' : '') +
@@ -2865,8 +2948,8 @@
          versuchen - ein kaputter Erstwert darf das gueltige Bild
          nicht verstecken; ohne Fallback ehrlich 'laedt nicht'
          statt 'einrichten' (gespeichert ist es ja). */
-      var altAvatar = safeImgUrl(me.avatar_url);
-      var altBanner = safeImgUrl(me.banner_url);
+      var altAvatar = avatarUrlOf(me);
+      var altBanner = bannerUrlOf(me);
       el.querySelectorAll('.flv-hero img').forEach(function (im) {
         im.addEventListener('error', function () {
           if (retryImg(im)) return; /* 5752 */
@@ -3012,12 +3095,12 @@
       var sl = $('#flv-edit-slot');
       return !!(sl && sl.querySelector('#flv-img-avatar'));
     });
-    var curAvatar = safeImgUrl(p.avatar_url) || safeImgUrl(me.avatar_url);
-    var altAvatar = curAvatar === safeImgUrl(p.avatar_url)
-      ? safeImgUrl(me.avatar_url) : safeImgUrl(p.avatar_url);
-    var curBanner = bannerUrl(p, me);
-    var altBanner = curBanner === safeImgUrl(p.banner_url)
-      ? safeImgUrl(me.banner_url) : safeImgUrl(p.banner_url);
+    var curAvatar = avatarUrlOf(p) || avatarUrlOf(me);
+    var altAvatar = curAvatar === avatarUrlOf(p)
+      ? avatarUrlOf(me) : avatarUrlOf(p);
+    var curBanner = bannerUrlOf(p) || bannerUrlOf(me);
+    var altBanner = curBanner === bannerUrlOf(p)
+      ? bannerUrlOf(me) : bannerUrlOf(p);
     var curLinks = profileLinks(p, me);
     function linkRowHtml(l) {
       return '<div class="flv-link-row">' +
@@ -3790,7 +3873,19 @@
   function balVal(v, cur) {
     /* 5651: Coins wie Diamanten auch Bruchteil, nie negativ -
        sonst stuende ein echter Stand als '-' und waere
-       unbenutzbar (kein Schutz, alles benutzbar bis 0). */
+       unbenutzbar (kein Schutz, alles benutzbar bis 0).
+       109/6354: Komma-Stand ('10,5') und Container
+       ({total|count|value|amount:..}) sind derselbe volle
+       Stand; negativ/Exponent/Hex bleibt unbekannt. */
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      var inner = ['total', 'count', 'value', 'amount'].filter(
+        function (g) { return v[g] !== undefined && v[g] !== null; });
+      if (inner.length !== 1) return null;
+      v = v[inner[0]];
+    }
+    if (typeof v === 'string' && /^[+-]?\d+,\d+$/.test(v.trim())) {
+      v = v.trim().replace(',', '.');
+    }
     var n = (cur === 'diamonds' || cur === 'coins')
       ? decVal(v) : null;
     return n != null && n >= 0 ? n : null;
@@ -3825,7 +3920,11 @@
        daneben, gewinnt er oben - ein niedrigeres Split-Feld
        senkt nie. Widerspruch der beiden = unbekannt. */
     var alt = null, altBad = false;
-    ['spendable_' + cur, 'exchangeable_' + cur].forEach(
+    ['spendable_' + cur, 'exchangeable_' + cur,
+     'spendable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
+     'exchangeable' + (cur === 'coins' ? 'Coins' : 'Diamonds'),
+     'usable_' + cur, 'available' + (cur === 'coins' ? 'Coins' : 'Diamonds')]
+      .forEach(
       function (f) {
         if (!(f in w) || w[f] === undefined || w[f] === null) return;
         var n = balVal(w[f], cur);
@@ -4110,6 +4209,16 @@
   /* Snapshot 89 (4351-4353): Admin-Modus AUS gilt als false UND
      als DB-0/'0' - Panel/Menue dann komplett weg, kein Badge,
      andere sehen nie einen Rang. Schalter nur MrFlammenfurz. */
+  /* 109/6356: Admin-Feld-Aliase (adminMode/role/rank/canAdmin)
+     nur fuer exakt MrFlammenfurz - Fremde sehen nie Schalter/
+     Panel/Badge, Namens-Gate in canAdmin/isMain bleibt. */
+  function adminField(me, names) {
+    if (!me) return undefined;
+    for (var i = 0; i < names.length; i++) {
+      if (me[names[i]] !== undefined) return me[names[i]];
+    }
+    return undefined;
+  }
   function adminModeOff(me) {
     /* Snapshot 95 (4952): wie Backend adminModeOn (app.js) -
        'off'/'aus'/'no'/'disabled'/-1/'0.0'/unbekannter Text ist
@@ -4117,7 +4226,8 @@
        obwohl der Server Admin sperrt. Fehlend/null/'' = AN
        (Altbestand), positive Zahl/'on'/'ja'/'aktiv' = AN. */
     if (!me) return false;
-    var v = me.admin_mode;
+    var v = adminField(me, ['admin_mode', 'adminMode',
+      'admin_enabled', 'adminEnabled']); /* 109/6356 */
     if (v === null || v === undefined || v === '') return false;
     if (typeof v === 'number') return !(v > 0);
     if (typeof v === 'boolean') return !v;
@@ -4152,15 +4262,16 @@
        Nur ohne Rang-Angabe zaehlt das abgeleitete Flag als Fallback. */
     /* Snapshot 60 (1461): Rang normalisiert vergleichen -
        ' Admin ' ist derselbe Rang, kein Aussperren des Admins. */
-    if (typeof me.role === 'string' && me.role.trim()) {
-      var r = normRole(me.role);
+    var roleRaw = adminField(me, ['role', 'user_role', 'rank']); /* 109/6356 */
+    if (typeof roleRaw === 'string' && roleRaw.trim()) {
+      var r = normRole(roleRaw);
       return r === 'admin' || r === 'superadmin';
     }
     /* Snapshot 74 (2867): kaputter Rang (Zahl/Objekt) ist ein
        Widerspruch, kein fehlender Rang - can_admin oeffnet dann
        nichts. Nur ganz ohne Rang zaehlt das Flag als Fallback. */
-    if (me.role !== undefined && me.role !== null &&
-        !(typeof me.role === 'string' && !me.role.trim())) {
+    if (roleRaw !== undefined && roleRaw !== null &&
+        !(typeof roleRaw === 'string' && !roleRaw.trim())) {
       return false;
     }
     /* 3469: Rang-Liste (roles) nur als Fallback ohne role -
@@ -4187,20 +4298,23 @@
        Quelle schlaegt ein An (Widerspruch = Panel zu, Schalter
        bleibt ueber isMainAdminAccount erreichbar). */
     var cap = me.capabilities && typeof me.capabilities === 'object'
-      ? me.capabilities.admin_panel : undefined;
+      ? adminField(me.capabilities, ['admin_panel', 'adminPanel'])
+      : undefined;
+    var canFlag = adminField(me, ['can_admin', 'canAdmin']);
     if ((cap === false || cap === 0) &&
-        (me.can_admin === true || me.can_admin === 1)) return false;
-    if ((me.can_admin === false || me.can_admin === 0) &&
+        (canFlag === true || canFlag === 1)) return false;
+    if ((canFlag === false || canFlag === 0) &&
         (cap === true || cap === 1)) return false;
     if (cap === true || cap === 1) return true;
-    return me.can_admin === true || me.can_admin === 1;
+    return canFlag === true || canFlag === 1; /* 109/6356 */
   }
   /* Snapshot 88: Schalter nur fuer MrFlammenfurz selbst (Haupt-Admin-
      Konto: Rang admin/superadmin oder admin_mode-Stand vom Server).
      Fremde Konten sehen nie einen Admin-Schalter. */
   function isMainAdminAccount(me) {
     if (!me || strVal(me.username).trim().toLowerCase() !== 'mrflammenfurz') return false;
-    var r = typeof me.role === 'string' ? normRole(me.role) : '';
+    var roleRaw2 = adminField(me, ['role', 'user_role', 'rank']);
+    var r = typeof roleRaw2 === 'string' ? normRole(roleRaw2) : ''; /* 109/6356 */
     /* 4352: ausdruecklicher Nicht-Admin-Rang versteckt auch den
        Schalter - Name allein zeigt nichts. */
     if (r === 'user' || r === 'moderator') return false;
@@ -4219,16 +4333,21 @@
         return rr3 === 'admin' || rr3 === 'superadmin';
       })) ||
       (me.capabilities && typeof me.capabilities === 'object' &&
-        (me.capabilities.admin_panel === true ||
-         me.capabilities.admin_panel === 1)) ||
+        (adminField(me.capabilities, ['admin_panel', 'adminPanel']) === true ||
+         adminField(me.capabilities, ['admin_panel', 'adminPanel']) === 1)) ||
       /* 4952: jeder Server-admin_mode-Stand (auch 'off'/-1)
          zeigt den Schalter, sonst kaeme er aus AUS nie wieder
          an. Name allein ohne Stand/Rang zeigt weiter nichts. */
-      typeof me.admin_mode === 'boolean' ||
-      typeof me.admin_mode === 'number' ||
-      (typeof me.admin_mode === 'string' &&
-       !!me.admin_mode.trim()) ||
-      me.can_admin === true || me.can_admin === 1;
+      typeof adminField(me, ['admin_mode', 'adminMode',
+        'admin_enabled', 'adminEnabled']) === 'boolean' ||
+      typeof adminField(me, ['admin_mode', 'adminMode',
+        'admin_enabled', 'adminEnabled']) === 'number' ||
+      (typeof adminField(me, ['admin_mode', 'adminMode',
+        'admin_enabled', 'adminEnabled']) === 'string' &&
+       !!adminField(me, ['admin_mode', 'adminMode',
+        'admin_enabled', 'adminEnabled']).trim()) ||
+      adminField(me, ['can_admin', 'canAdmin']) === true ||
+      adminField(me, ['can_admin', 'canAdmin']) === 1; /* 109/6356 */
   }
   function adminModeSwitchHtml(me) {
     if (!isMainAdminAccount(me)) return '';
@@ -5427,6 +5546,9 @@
     var seen = null, bad = false;
     priceSources(item, cur).forEach(function (raw) {
       if (raw === undefined || raw === null) return;
+      if (typeof raw === 'string' && /^\d+,\d+$/.test(raw.trim())) {
+        raw = raw.trim().replace(',', '.'); /* 109/6355 Komma-Preis */
+      }
       var n = decVal(raw);
       if (n == null || n < 0 || (seen != null && n !== seen)) {
         bad = true;
@@ -5482,7 +5604,15 @@
       if (!k || seenItem[k]) return false;
       seenItem[k] = true; return true;
     });
-    var allCats = arrOf(data.categories).filter(function (c) {
+    var allCats = arrOf(data.categories).map(function (c) {
+      if (!c || typeof c !== 'object') return c;
+      var o = Object.assign({}, c); /* 109/6355 category_id */
+      if (o.id === undefined && o.category_id !== undefined) {
+        o.id = o.category_id;
+      }
+      if (!strVal(o.label)) o.label = strVal(o.name) || strVal(o.title);
+      return o;
+    }).filter(function (c) {
       var k = idKey(c.id);
       if (!k || seenCat[k]) return false;
       seenCat[k] = true; return true;
@@ -5844,9 +5974,11 @@
         if (!shopState.catalog || shopState.catalog._owner !== ownKey()) {
           return toast('Shop bitte neu laden.');
         }
-        var item = (shopState.catalog.items || []).filter(function (i) {
+        /* 109/6355: Kauf sucht in der normalisierten Liste -
+           item_id-Artikel waren sichtbar, Klick tat aber nichts. */
+        var item = allItems.filter(function (i) {
           return String(i.id) === b.getAttribute('data-buy'); })[0];
-        if (!item) return;
+        if (!item) return toast('Artikel bitte neu laden.');
         var cur = b.getAttribute('data-cur');
         var price = priceOf(item, cur); /* 107/6154 */
         /* Snapshot 55 (KI7): beim Klick erneut pruefen - Guthaben kann
@@ -5902,7 +6034,7 @@
             var buyPaid = wrapField(r, 'paid');
             var buyInv = wrapList(r, 'inventory');
             var itemEchoOk = buyItem && typeof buyItem === 'object' &&
-              String(buyItem.id) === String(item.id);
+              String(buyItem.id !== undefined ? buyItem.id : buyItem.item_id) === String(item.id); /* 109/6355 */
             var paidOk = !!(buyPaid && // Snapshot 72: Paid-Echo Pflicht
               buyPaid.currency === cur &&
               decVal(buyPaid.amount) === price);
@@ -6458,7 +6590,8 @@
       reviewing: 'reviewing', in_review: 'reviewing',
       wird_geprüft: 'reviewing', wird_geprueft: 'reviewing',
       fixed: 'fixed', done: 'fixed', resolved: 'fixed',
-      behoben: 'fixed', closed: 'closed',
+      behoben: 'fixed', erledigt: 'fixed', closed: 'closed',
+      open_: 'open', neu: 'open', in_bearbeitung: 'reviewing',
       geschlossen: 'closed' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
@@ -6476,7 +6609,8 @@
       live: 'live', chat: 'chat', spiele: 'spiele',
       games: 'spiele', game: 'spiele', profil: 'profil',
       profile: 'profil', sonstiges: 'sonstiges',
-      other: 'sonstiges', sonstige: 'sonstiges' };
+      other: 'sonstiges', sonstige: 'sonstiges',
+      wallet_shop: 'wallet', anmeldung_konto: 'login' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -6502,7 +6636,33 @@
     return u && flagTrue(u.is_test_bot)
       ? ' <span class="flv-bot-badge">🤖 Test-Bot</span>' : '';
   }
+  /* 109/6357: Feld-Aliase sind dieselbe Meldung (eigene +
+     Admin-Liste/Status-Knoepfe), sonst fehlten Titel/Text/
+     Status-Aktionen trotz gesunder Liste. */
+  function supportNorm(t) {
+    if (!t || typeof t !== 'object') return t;
+    var o = Object.assign({}, t);
+    if (!validId(o.id)) {
+      o.id = validId(o.report_id) ? o.report_id
+        : validId(o.ticket_id) ? o.ticket_id
+        : validId(o.bug_report_id) ? o.bug_report_id : o.id;
+    }
+    if (!strVal(o.title)) o.title = strVal(o.subject) || strVal(o.name);
+    if (!strVal(o.description)) {
+      o.description = strVal(o.message) || strVal(o.body) ||
+        strVal(o.text) || strVal(o.details);
+    }
+    if (!strVal(o.category)) o.category = strVal(o.type) || strVal(o.kind);
+    if (!strVal(o.status)) o.status = strVal(o.state);
+    if (!strVal(o.username)) {
+      o.username = strVal(o.author && o.author.username) ||
+        strVal(o.user && o.user.username) || strVal(o.reporter);
+    }
+    if (!o.created_at) o.created_at = o.createdAt || o.date || o.time;
+    return o;
+  }
   function supportReportHtml(t, admin) {
+    t = supportNorm(t); /* 109/6357 */
     var meta = [];
     if (fmtDate(t.created_at)) {
       meta.push(esc(fmtDate(t.created_at))); /* 5859 */
@@ -6555,7 +6715,7 @@
       'support_reports', 'items']); /* 5856 */
     if (!list) return null;
     var seen = {};
-    return arrOf(list).filter(function (t) {
+    return arrOf(list).map(supportNorm).filter(function (t) { /* 109/6357 */
       if (!validId(t.id)) return true;
       var k = String(intVal(t.id));
       if (seen[k]) return false; seen[k] = true; return true;
@@ -6719,7 +6879,8 @@
       if (ver) payload.app_version = ver;
       api('/support/bug-reports', { method: 'POST',
         body: payload }).then(function (r) {
-        var rep = wrapField(r, 'bug_report'); /* 5856 */
+        var rep = supportNorm(wrapField(r, 'bug_report') ||
+          wrapField(r, 'report') || wrapField(r, 'ticket')); /* 5856 + 109/6357 */
         /* 106/6055: Echo muss MEINE Meldung sein - Art, Titel,
            Text und (falls angegeben) eigenes Konto muessen
            stimmen, eine fremde/alte Meldung ist kein Erfolg
@@ -6837,7 +6998,8 @@
               body: { status: want } })
             .then(function (r2) {
               if (!echoOk(r2) ||
-                  wrapField(r2, 'status') !== want) { /* 5856 */
+                  (wrapField(r2, 'status') !== undefined
+                  ? wrapField(r2, 'status') : wrapField(r2, 'state')) !== want) { /* 5856 + 109/6357 */
                 throw new Error(
                   'Server hat das nicht bestätigt.');
               }
