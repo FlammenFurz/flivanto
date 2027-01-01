@@ -1,4 +1,7 @@
-/* Flivanto Snapshot 98 / KI5 (5241–5250): keine CSS-Aenderung
+/* Flivanto Snapshot 99 / KI5 (5341–5350): Aufnehmen deaktiviert
+   sichtbar grau (Admin-Modus AUS/Nicht-Teilnehmer/Bann/Session
+   weg), aktiv bleibt Pink/Violett (Admin AN in Allgemein).
+   Flivanto Snapshot 98 / KI5 (5241–5250): keine CSS-Aenderung
    noetig (Listen-Fehler/Retry nutzt Bestand).
    Flivanto Snapshot 97 / KI5 (5141–5150): keine CSS-Aenderung
    noetig (Voice-Leisten/Likes-Zeilen nutzen Bestand).
@@ -420,6 +423,10 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
 .flvc-voice-actions{display:flex;gap:6px;flex-wrap:wrap}
 .flvc-voice-actions .flvc-btn{min-height:36px;padding:6px 10px;font-size:13px}
 .flvc-voice-bar .flvc-btn:disabled{opacity:.45;cursor:default}
+/* 99/5349: Grau statt nur blass-pink, wenn Voice gesperrt ist. */
+.flvc-voice-bar .flvc-btn.primary:disabled{background:#3a3a55;
+ background-image:none;box-shadow:none;color:#b9b9d6;
+ filter:grayscale(1)}
 
 /* Snapshot 88 (4245): Swipe-Geste Dating-Karte */
 .flvc-dating-card{transition:transform .18s ease;will-change:transform}
