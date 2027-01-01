@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=115" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=115"><link rel="manifest" href="/manifest.webmanifest?v=115">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=116" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=116"><link rel="manifest" href="/manifest.webmanifest?v=116">
 <meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, Chaträume, Freunde, Dating, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -135,7 +135,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 button,.betaInfo a{min-width:48px}
 .news .newsGo{min-width:48px;justify-content:center}
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 119 (7381-7390, KI9, Version 2027.01.01-115, Ziel ?v=115): Home/Feed News sichtbar Entfernt/Hinzugefügt/Repariert (Snapshot 119); Shell-NEWS-Inhalt = Integrator. Auto-Live quasi live (20 s sichtbar, ohne Flackern bei gleichem Stand), Voice ausser Live/Spiele, Download/Domain/Spam ehrlich unten. -->
+<!-- Snapshot 120 (7451-7460, KI6, Version 2027.01.01-116, Ziel ?v=116): Home/Feed News sichtbar Entfernt/Hinzugefügt/Repariert (Snapshot 120); Shell-NEWS-Inhalt = Integrator. Auto-Live quasi live (20 s sichtbar, ohne Flackern/Fokus-Verlust bei gleichem Stand), Gaming sichtbar, Voice ausser Live/Spiele, Download/Domain/Spam ehrlich unten, 429/Offline ehrlich. -->
 <!-- Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112, ?v=114).
      Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
      Dating nur mit eigenem Dating-Profil, keine Videos/Upload-Karte.
@@ -146,7 +146,7 @@ button,.betaInfo a{min-width:48px}
 <p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 119? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 119):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 120? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 120):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -164,8 +164,8 @@ button,.betaInfo a{min-width:48px}
  <span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span>
  <span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Nach einem Match wie bei WhatsApp: oben Bild und Name, Chat nur per Sprachnachricht, Anruf über 📞 im Match-Chat. Genaue Adresse oder Koordinaten sieht niemand, nur grobe Stadt/Entfernung beim Wischen.</span><span class="meta" id="datingMeta"></span>
  <span class="btn">Dating öffnen →</span></button>
-<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">
- <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
+<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Gaming Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">
+ <span class="ico" aria-hidden="true">🎮</span><span class="h">Gaming · Spiele-Raum</span>
  <span class="p" id="gamesText">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🀄, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">8 Spiele</span>
  <span class="btn">Jetzt spielen →</span></button>
 <button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: dein Profil und Posteingang">
@@ -194,7 +194,7 @@ button,.betaInfo a{min-width:48px}
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  if(ios){const l=document.getElementById('apkLine');if(l)l.hidden=true}})();
 </script>
-<script src="../live/games.js?v=115"></script>
+<script src="../live/games.js?v=116"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -223,7 +223,7 @@ addEventListener('drop',e=>{
 addEventListener('paste',e=>{
  if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length)noUploadHome(e)});
 if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 119):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 120):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
@@ -431,9 +431,10 @@ async function getJson(path){
    let ms=/^\d+$/.test(String(ra||'').trim())?+ra*1000
     :(ra&&Date.parse(ra)>Date.now()?Date.parse(ra)-Date.now():0);
    if(!ms)ms=Math.min(60000,5000*Math.pow(2,rateStep));
-   rateUntil=Date.now()+Math.min(Math.max(ms,1000),300000);
+   /* 120: laengere Wartezeit nie durch zweite 429 verkuerzen */
+   rateUntil=Math.max(rateUntil,Date.now()+Math.min(Math.max(ms,1000),300000));
    rateStep=Math.min(rateStep+1,4);scheduleRateWake()}
-  else if(r.ok)rateStep=0;
+  else if(r.ok&&Date.now()>=rateUntil)rateStep=0; /* 120: Parallel-Erfolg loescht 429-Backoff nicht */
   let d={};try{d=await r.json()}catch(e){}
   if(!d||typeof d!=='object'||Array.isArray(d))d={}; // 52 (607): "null"/Text ist kein Stand
   if(!r.ok||d.ok===false){const e=new Error(typeof d.error==='string'&&d.error?d.error:('Fehler '+r.status));
@@ -486,7 +487,7 @@ async function loadStand(manual,queueIfLoading){
   setRetryHidden(false);
   standFirst=false;return}
  if(wasOffline)announce=true; // 52 (605): Wieder-online wird angesagt
- wasOffline=false;setRetryHidden(true);
+ wasOffline=false; /* 120: Retry bleibt waehrend Laden sichtbar - Verstecken riss Fokus auf News/body */
  $('homeStatus').setAttribute('aria-busy','true'); // 51 (504)
  // 52 (606): aria-live erst unten beim Ergebnis – sonst schluckt das
  // Entfernen hier die Retry-/Rueckkehr-Ansage.
@@ -511,7 +512,9 @@ async function loadStand(manual,queueIfLoading){
    const username=cleanText(u.username); // 85 (3943)
    if(!username)throw new Error('Profil-Antwort unvollständig');
    const display=cleanText(u.display_name);
-   helloKnown=true;$('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';$('hello').title=display||username;
+   helloKnown=true;const helloTxt='Schön, dass du da bist, '+(display||username)+' 👋';
+   if($('hello').textContent!==helloTxt)$('hello').textContent=helloTxt; /* 120: kein DOM-Flackern */
+   if($('hello').title!==(display||username))$('hello').title=display||username;
    meta('profilMeta','@'+username);ok++;
   }).catch(e=>{note401(e);fail++;if(!helloKnown){$('hello').textContent='Schön, dass du da bist 👋';$('hello').removeAttribute('title')}meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
   // 54 (802/804): Profilbild + Dating-Sichtbarkeit aus derselben echten
@@ -583,6 +586,9 @@ async function loadStand(manual,queueIfLoading){
  const time=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
  $('homeStatus').textContent=!fail
   ?'Echter Stand von '+time+' Uhr – Live aktualisiert sich automatisch, alles andere jede Minute.'
+  :Date.now()<rateUntil?'Zu viele Anfragen – echter Stand lädt in '
+    +Math.ceil((rateUntil-Date.now())/1000)+' Sek. wieder. Alle Bereiche bleiben nutzbar.' /* 120 */
+  :!navigator.onLine?'Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.'
   :ok?'Stand von '+time+' Uhr teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
       :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
  setRetryHidden(!fail);
@@ -590,11 +596,14 @@ async function loadStand(manual,queueIfLoading){
  standFirst=false;
  if(standQueued){standQueued=false;await loadStand()} // 49 (335), 52 (606): Retry wartet die Queue ab
 }
-$('retryStand').onclick=()=>{const b=$('retryStand');if(b.disabled)return;
- if(document.activeElement===b){const n=$('newsHint');if(n)n.focus()} // 81 (3546): Deaktivieren wirft Fokus auf body
- b.disabled=true;
- $('homeStatus').setAttribute('aria-live','polite');$('homeStatus').textContent='Echter Stand wird geladen …';
- loadStand(true).finally(()=>{b.disabled=false})};
+/* 120: Retry nicht deaktivieren und Fokus nicht wegziehen -
+   loadStand reiht Doppel-Tipps ein, Fokus bleibt auf dem Knopf,
+   bis das Ergebnis ihn ehrlich versteckt (dann News-Fokus). */
+$('retryStand').onclick=()=>{
+ $('homeStatus').setAttribute('aria-live','polite');
+ if($('homeStatus').textContent!=='Echter Stand wird geladen …')
+  $('homeStatus').textContent='Echter Stand wird geladen …';
+ loadStand(true)};
 loadStand();
 setInterval(()=>{if(!document.hidden)loadStand()},60000);
 /* 113 (6794): Live-Stand quasi live ohne manuell - leichter Poll
@@ -612,6 +621,9 @@ async function pollLive(){
   if(e&&(e.code===401||['age_not_eligible','email_not_verified',
       'deactivated','account_banned','suspended','permanent_ban']
       .includes(e.apiCode)))loadStand(false,true);
+  else if(e&&e.code===429)clearLive('Zu viele Anfragen – Live-Stand lädt in '
+   +Math.max(1,Math.ceil((rateUntil-Date.now())/1000))+' Sek. wieder'); /* 120 */
+  else if(!navigator.onLine)clearLive('Live-Stand offline nicht ladbar');
   else clearLive('Live-Stand gerade nicht ladbar')}
  finally{livePolling=false}}
 scheduleLivePoll();
