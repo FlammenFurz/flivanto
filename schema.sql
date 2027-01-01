@@ -957,3 +957,24 @@ CREATE INDEX IF NOT EXISTS idx_voice_report_audit_report
 CREATE TABLE IF NOT EXISTS operator_migrations(
   name TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
+-- Snapshot 120 (KI7, 7461-7470, Zielversion 2027.01.01-116):
+-- Nur idempotente Indizes, keine Nutzer/Bots anlegen (50
+-- Test-Bots seedet nur Haupt-Admin in der App: echt DB,
+-- bestaetigte .invalid-Mail exakt je Bot, Zufallspasswort
+-- je Seed nur Hash + einmal in Seed-Antwort, 🤖 erkennbar,
+-- Support-Meldung je Bot, nie Dating/Anruf). Support-
+-- Pagination/Filter (Kategorie+Status+Cursor), Bot-Delete-
+-- Orphan-Cleanup (Spiel-Mitglieder/Live-Voice/Voice-Reports
+-- je Nutzer). Wallet ohne Floor, alles bis 0, nie negativ
+-- (Code+CHECK). Bestand/Wallet wird nicht geaendert.
+CREATE INDEX IF NOT EXISTS idx_support_bug_cat_status
+  ON support_bug_reports(category,status,id DESC);
+CREATE INDEX IF NOT EXISTS idx_game_room_members_user
+  ON game_room_members(user_id,room_id);
+CREATE INDEX IF NOT EXISTS idx_live_voice_user
+  ON live_voice_messages(user_id,id);
+CREATE INDEX IF NOT EXISTS idx_voice_reports_reporter
+  ON voice_reports(reporter_id,id);
+CREATE INDEX IF NOT EXISTS idx_voice_reports_reported
+  ON voice_reports(reported_user_id,id);

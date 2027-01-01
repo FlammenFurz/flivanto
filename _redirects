@@ -1,3 +1,8 @@
+# Snapshot 120 (7471-7480, KI8): plus AUDIT118/119,
+# TESTS117-119, snapshot*-ki*/*, dockerfile/package-lock/
+# terraform.tfstate, /*.txt, /*.zip (Verteidigung, falls je
+# der Arbeitsordner statt make-deploy-Ordner deployed wird;
+# echter Schutz ist make-deploy.sh-Allowlist).
 # Snapshot 117 (7171-7180, KI8): wie 116, plus AUDIT117/
 # .env.*/Dev-Vars/SSH-/Snapshot-/Backup-Pfade.
 # Snapshot 116 (7071-7080, KI8): Verteidigung, falls je der
@@ -40,3 +45,16 @@
 /backups/*  /  302
 /*.sql  /  302
 /*.md  /  302
+/AUDIT118.md  /  302
+/AUDIT119.md  /  302
+/TESTS117.md  /  302
+/TESTS118.md  /  302
+/TESTS119.md  /  302
+/snapshot120-ki8/*  /  302
+/dockerfile  /  302
+/Dockerfile  /  302
+/terraform.tfstate  /  302
+/*.txt  /  302
+/*.zip  /  302
+/*.tar.gz  /  302
+/schema/*  /  302
