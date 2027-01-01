@@ -1,3 +1,12 @@
+// Snapshot 115 / KI9 (6981-6990, Ziel 2027.01.01-111):
+// YouTube komplett raus auch im Legacy-Direktpfad -
+// youtube/saved-Handler (GET/POST/DELETE, Tabellenanlage)
+// geloescht, jede youtube/yt-Route ehrlich 410 vor DB/CSRF
+// statt 404/voice_only/Auth. Falsche 410-Texte korrigiert
+// ('Suche/Link/Merken geht dort' war Fake, Bereich ist weg).
+// Filter/Vorlagen weiter ehrlich 410 (live/gifts/effects
+// bleibt Live-Geschenk, kein Filter). Haupt-Admin nie Ban,
+// Bots nie Dating, Melder nie bestraft, kein Suchtext.
 // Snapshot 114 / KI9 (6881-6890): Gruppenchat-Meldung echt -
 // POST /report mit context group/room/group-chat/live/comment
 // war generisches 202 ohne gespeicherte Meldung (Fake-Erfolg,
@@ -4149,27 +4158,8 @@ async function handleLive(request,env,url,path){
  const roomId=(typeof body.room_id==='string'&&body.room_id?body.room_id
    :typeof body.live_session_id==='string'&&body.live_session_id?body.live_session_id
    :url.searchParams.get('room_id')||'').slice(0,80);
- if(path==='youtube/saved'&&['GET','POST','DELETE'].includes(request.method)){
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS youtube_saved (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id TEXT NOT NULL CHECK(length(video_id)=11),title TEXT,author TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))').run();
-  if(request.method==='GET'){const rows=await env.DB.prepare('SELECT video_id,title,author,created_at FROM youtube_saved WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(me.id).all();
-   const saved=[];for(const row of rows.results||[]){ // Snapshot 98: verbotene Alt-Titel nicht roh zurueckgeben
-    if(classifyFields([row.title,row.author],'youtube-saved').action!=='allow'){await env.DB.prepare('DELETE FROM youtube_saved WHERE user_id=? AND video_id=?').bind(me.id,row.video_id).run();continue}
-    saved.push(row)}
-   return json({ok:true,saved})}
-  // Snapshot 75 (KI8, 2980): strikt Text - ['abcdefghijk'] merkte echt,
-  // Objekt-Titel wurde '[object Object]' (Router: youtube/* laeuft ueber
-  // moderation.js, dies ist Defense in Depth fuer den Direktpfad).
-  if((body.video_id!==undefined&&typeof body.video_id!=='string')
-     ||(body.title!==undefined&&body.title!==null&&typeof body.title!=='string')
-     ||(body.author!==undefined&&body.author!==null&&typeof body.author!=='string'))
-   return json({ok:false,error:'Ungültige YouTube-Angaben.'},400);
-  const vid=typeof body.video_id==='string'&&body.video_id?body.video_id:(url.searchParams.get('video_id')||'');if(!/^[A-Za-z0-9_-]{11}$/.test(vid))return json({ok:false,error:'Ungültige YouTube-Video-ID.'},400);
-  if(request.method==='DELETE'){const del=await env.DB.prepare('DELETE FROM youtube_saved WHERE user_id=? AND video_id=?').bind(me.id,vid).run();const ch=(del&&del.meta&&del.meta.changes)||0;return json({ok:true,deleted:true,already_deleted:ch===0})} // Snapshot 98: ehrlich statt Fake-ok
-  if(typeof body.title!=='string'||!body.title.trim())return json({ok:false,code:'youtube_title_required',error:'Ohne geprüften Video-Titel wird nichts gemerkt. Bitte das Video über den YouTube-Bereich (YT) merken.'},400); // Snapshot 107: leerer Titel umging die Moderation
-  {const modErr=await moderateLiveFields(env,me,[body.title,typeof body.author==='string'?body.author:''],'youtube-saved','Das Video wurde nicht gemerkt.');if(modErr)return modErr} // Snapshot 98: Titel/Autor wie moderation.js pruefen, kein Legacy-Schlupfloch
-  await env.DB.prepare('INSERT INTO youtube_saved (user_id,video_id,title,author) VALUES (?,?,?,?) ON CONFLICT(user_id,video_id) DO UPDATE SET title=excluded.title,author=excluded.author').bind(me.id,vid,(typeof body.title==='string'?body.title:'').slice(0,200)||null,(typeof body.author==='string'?body.author:'').slice(0,120)||null).run();
-  return json({ok:true});
- }
+ if(path==='youtube/saved'||path.startsWith('youtube/')||path==='youtube')
+  return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410); // 115
  if(request.method==='POST'&&path==='live/start'){
   {const rl=await liveRate(env,me,'start',10);if(rl)return rl}
   // Snapshot 75 (KI8, 2971): Titel/force_new strikt - Array-Titel
@@ -5693,7 +5683,7 @@ async function handleApiRequest(context){
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
  if(/^(templates|vorlagen)(\/|$)/.test(gone111)
    ||(gone111.startsWith('youtube/')&&gone111.split('/').slice(1).some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang)/.test(seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,'')))))
-  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es im YouTube-Bereich nicht. Suche, Link einfügen und Merken geht dort.'},410);
+  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410);
  // 112 (6689): siehe Kopf. Vor CSRF/DB wie gone111, damit die
  // ehrliche Antwort auch ohne DB/Session kommt; echte Routen
  // (live/*, games-Engine ueber Live, studio, shop/catalog|
@@ -5701,7 +5691,7 @@ async function handleApiRequest(context){
  if(/^(filters?|effekte|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:live|youtube|create|studio)\/(?:face[-_]?filters?|beauty[-_]?filters?|filters?|effekte|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge)(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichtsfilter|overlays?|transitions?)(\/|$|\.|[-_])/.test(gone111))
-  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Im YouTube-Bereich geht Suche, Link einfügen und Merken.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
+  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)(\/|$)/.test(gone111))
@@ -5723,6 +5713,12 @@ async function handleApiRequest(context){
     const isBlock114=gone111.includes('block');
     return json({ok:false,code:'route_moved',error:isBlock114?'Blockieren geht direkt über Blockieren am Profil. Hier wurde niemand blockiert.':'Melden geht direkt über Melden am Profil oder im Raum. Hier wurde keine Meldung gesendet.',redirect:isBlock114?'/api/block':'/api/report'},410);
   }
+ // 115 (6986): YouTube komplett raus - jede Variante ehrlich
+ // 410 vor Auth/CSRF/DB statt 404/voice_only (Filter/Vorlagen
+ // oben schon youtube_templates_removed).
+ if(/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube2|youtube-music|ytshorts|yt-shorts|youtube-shorts)(\/|$|[-_.])/.test(gone111)
+   ||gone111.split('/').some(seg=>/^(youtube|yt|youtu-be|youtube-app|you-tube)$/.test(seg)))
+  return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
  // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
  // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).
  // Nur Mutationen mit Text-Segment; GET, Voice, Live, Spiele,

@@ -1,4 +1,27 @@
-// Snapshot 114 (KI4, Aufgaben 6831-6840): Bots sind jetzt hart
+// Snapshot 115 (KI4, Aufgaben 6931-6940), Version 2027.01.01-111:
+// Spiel-Engine komplett nachgeprueft (1800 Partien 2 Spieler:
+// alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot normal + 25x
+// leicht, dazu 600 Partien 3/4 Spieler, 200 Partien mit JSON-
+// Round-Trip je Poll, Regel-Proben und 20.000er Fuzz - alles
+// ohne Fehler): Server entscheidet Wuerfel/Zug/Sieger (Override-
+// Felder abgelehnt, keine Mutation), Mensch Safe 5/15/25/35 +
+// Start 0/10/20/30 nicht werfbar, Werfen-Pflicht (wer kann und
+// nicht wirft oder die Zeit verstreichen laesst: Blitz, eigene
+// Figur ins Haus; Normal-Bot 0x in 50 Partien, leicht fehlbar),
+// 10-s-Zug mit System-Auto per tick/runBots/verspaeteter Aktion,
+// anderer erst nach Animationsende (409 animation_pending ohne
+// Mutation, Deadline startet erst danach), dancing_tokens +
+// dance_pending_tokens dauerhaft im State (Ankunft = pending,
+// danach dauerhaft tanzend), genau 8 Spiele eingefroren, Bots
+// erkennbar (BOT_NAMES/is_bot/bot_label, Live ohne Bots),
+// versteckte Karten/Quiz-Antworten/Memory-Symbole leaken nie
+// in Views (Spieler/Zuschauer). Repariert: gameError warf bei
+// Symbol-/Array-mit-Symbol-Status (status>=503-Coercion) und
+// gameRandom bei Array-mit-Symbol/werfendem valueOf - beide
+// liefern jetzt ehrlich 400/invalid_move bzw. 0 statt zu werfen,
+// wie der Rest der Engine. Regeln sonst wie Snapshot 114.
+//
+//// Snapshot 114 (KI4, Aufgaben 6831-6840): Bots sind jetzt hart
 // als Bots gekennzeichnet - ein KI-Sitz kann keinen Menschen-
 // Namen mehr tragen (gamePlayer/normalizeState akzeptieren fuer
 // is_ai nur Namen aus BOT_NAMES, alles andere wird der erste
@@ -817,12 +840,20 @@ export const GAME_RETRYABLE_REASONS = Object.freeze([
   'animation_pending', 'not_started', 'question_running',
   'rate_limited', 'voice_unavailable']);
 export function gameError(status, code, error, extra = {}) {
+  // Snapshot 115 (KI4): kaputter Status (Symbol, Array mit
+  // Symbol, Objekt) warf bei status>=503 durch Coercion - nur
+  // echte HTTP-Status zaehlen, alles andere ehrlich 400.
+  const safeStatus = Number.isInteger(status)
+    && status >= 400 && status <= 599 ? status : 400;
   const reason = typeof code === 'string' && code ? code
-    : (status === 403 ? 'forbidden' : 'invalid_move');
-  const safeExtra = extra && typeof extra === 'object'
-    && !Array.isArray(extra) ? extra : {};
-  return { ...safeExtra, status, code: reason, reason,
-    retryable: status === 429 || status >= 503
+    : (safeStatus === 403 ? 'forbidden' : 'invalid_move');
+  let safeExtra = {};
+  try { // werfende Getter im extra duerfen nicht werfen
+    if (extra && typeof extra === 'object' && !Array.isArray(extra))
+      safeExtra = { ...extra };
+  } catch { safeExtra = {}; }
+  return { ...safeExtra, status: safeStatus, code: reason, reason,
+    retryable: safeStatus === 429 || safeStatus >= 503
       || GAME_RETRYABLE_REASONS.includes(reason),
     error: typeof error === 'string' && error ? error
       : 'Ungültiger Spielzug. Es wurde nichts geändert.' };
@@ -1177,7 +1208,8 @@ export function gameRandom(max) {
   // Snapshot 102 (KI4): Number(Symbol) wirft - kaputter Aufruf
   // liefert 0 statt zu werfen (wie max 0/NaN/Infinity).
   if (typeof max === 'symbol' || typeof max === 'bigint') return 0;
-  const n = Math.floor(Number(max));
+  let n;
+  try { n = Math.floor(Number(max)); } catch { return 0; } // 115: [Symbol]/valueOf
   if (!Number.isFinite(n) || n < 1) return 0;
   const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n;
 }

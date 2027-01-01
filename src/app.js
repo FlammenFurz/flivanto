@@ -20,6 +20,22 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 115 (KI7, 6961-6970), Version 2027.01.01-111:
+// Audit-P1 aus 114 gefixt: Bot-Passwort NICHT mehr aus der
+// Bot-Nummer/Code ableitbar. Jeder Seed erzeugt je Bot ein
+// neues Zufallspasswort (crypto.getRandomValues, 24 Byte,
+// Praefix nur erkennbar), zeigt es dem Haupt-Admin genau
+// einmal in der Seed-Antwort (no-store), speichert nur den
+// PBKDF2-Hash und loescht alle Bot-Sessions (Rotation: alte
+// Passwoerter/Sessions gelten nie weiter, auch das alte
+// deterministische aus <=114). Kein Secret im Code/Env
+// noetig; Liste gibt nie ein Passwort heraus. WhatsApp-
+// Chatliste wie 114 (chatrooms.js), Dating-Anruf-Signal mit
+// media=audio|video, ehrlich kein TURN/STUN vom Server
+// (turn_available:false, ice_servers:[]). 50 Bots echt DB/
+// bestaetigt .invalid/🤖/Support, nur Haupt-Admin seed/
+// loeschbar, nie Dating. Wallet alles bis 0. Migration
+// 6901-7000 nur Datei, nicht ausfuehren/veroeffentlichen.
 // Snapshot 114 (KI7, 6861-6870), Version 2027.01.01-110:
 // WhatsApp-Chatliste Backend in src/chatrooms.js (Gruppen+
 // Einzel+Dating-Match, Typ/letzte Voice/Zeit/ungelesen/
@@ -296,7 +312,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-110'; // 114/6868, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-111'; // 115/6968, Health+Status (Name historisch)
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -4399,6 +4415,7 @@ async function ensureDating112(env) {
        kind TEXT NOT NULL CHECK(kind IN
          ('ring','offer','answer','ice','accept','decline','hangup','ended')),
        call_id TEXT NOT NULL,payload TEXT,
+       media TEXT NOT NULL DEFAULT 'audio' CHECK(media IN ('audio','video')),
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)` });
     ddl.push(...alterMissing105(probe, 'matches',
       [['unmatched_at', 'TEXT'], ['created_at', 'TEXT']]));
@@ -4412,6 +4429,8 @@ async function ensureDating112(env) {
     ddl.push(...alterMissing105(probe, 'dating_call_signals',
       [['receiver_id', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT 'ring'"],
        ['call_id', "TEXT NOT NULL DEFAULT ''"], ['payload', 'TEXT'],
+       // 115/6964: Audio-/Video-Anruf unterscheiden (Alt='audio')
+       ['media', "TEXT NOT NULL DEFAULT 'audio'"],
        ['created_at', 'TEXT']]));
     if (!probe.indexes.has('idx_dating_voice_match')) ddl.push({ optional: true, sql:
       'CREATE INDEX IF NOT EXISTS idx_dating_voice_match ON dating_voice_messages(match_id,id)' });
@@ -4570,7 +4589,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       }
     }
     if (action === 'call/signal' && method === 'POST') {
-      if (hasForeignField(body, ['kind', 'call_id', 'payload', 'sdp', 'candidate']))
+      if (hasForeignField(body, ['kind', 'call_id', 'payload', 'sdp', 'candidate', 'media', 'call_type']))
         return fail(400, 'field_unsupported',
           'Diese Angabe gibt es bei der Anruf-Signalisierung nicht. Es wurde nichts gesendet.');
       const kind = isStr(body.kind) ? body.kind.trim().toLowerCase() : '';
@@ -4579,6 +4598,25 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           || !isStr(body.call_id) || !/^[A-Za-z0-9._:-]{1,64}$/.test(body.call_id))
         return fail(400, 'invalid_signal',
           'Ungültiges Anruf-Signal. Es wurde nichts gesendet.');
+      // 115/6964: media=audio|video (voice=audio), auch im
+      // Payload; Konflikt/ungueltig ehrlich 400 statt raten.
+      const mediaNorm = (v) => {
+        if (v === undefined || v === null || v === '') return null;
+        if (!isStr(v)) return 'invalid';
+        const m = v.trim().toLowerCase();
+        return m === 'video' ? 'video'
+          : (m === 'audio' || m === 'voice') ? 'audio' : 'invalid';
+      };
+      const mediaBody = mediaNorm(body.media ?? body.call_type);
+      const mediaPayload = (body.payload && typeof body.payload === 'object'
+        && !Array.isArray(body.payload))
+        ? mediaNorm(body.payload.media ?? body.payload.call_type) : null;
+      if (mediaBody === 'invalid' || mediaPayload === 'invalid'
+          || (mediaBody && mediaPayload && mediaBody !== mediaPayload))
+        return fail(400, 'invalid_media',
+          'Anruf-Typ bitte audio oder video. Es wurde nichts gesendet.',
+          { reason: 'invalid_media', retryable: false });
+      const media = mediaBody || mediaPayload || 'audio';
       const payloadRaw = body.payload !== undefined ? body.payload
         : (body.sdp !== undefined ? { sdp: body.sdp }
           : (body.candidate !== undefined ? { candidate: body.candidate } : null));
@@ -4602,16 +4640,24 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         return fail(429, 'rate_limited', 'Zu viele Anruf-Signale in kurzer Zeit. Bitte kurz warten.');
       const extra = await extraNotNullCols(env, 'dating_call_signals',
         ['id', 'match_id', 'sender_id', 'receiver_id', 'kind', 'call_id',
-         'payload', 'created_at']);
+         'payload', 'media', 'created_at']);
       const cols = ['match_id', 'sender_id', 'receiver_id', 'kind', 'call_id',
-        'payload', ...extra.map((c) => c.name)];
+        'payload', 'media', ...extra.map((c) => c.name)];
       const r = await run(env,
         `INSERT INTO dating_call_signals(${cols.join(',')})
          VALUES(${cols.map((_, i) => '?' + (i + 1)).join(',')})`,
-        matchId, user.id, gate.other_id, kind, body.call_id, payload,
+        matchId, user.id, gate.other_id, kind, body.call_id, payload, media,
         ...extra.map((c) => c.value));
+      // 115/6964 ehrlich: nur Signalisierung, KEIN TURN/STUN
+      // vom Server - direkte WebRTC-Verbindung kann in
+      // manchen Netzen (symmetrisches NAT/Firewall) scheitern.
       return json(201, { ok: true, id: r.meta?.last_row_id, match_id: matchId,
-        kind, call_id: body.call_id });
+        kind, call_id: body.call_id, media,
+        media_defaulted: !(mediaBody || mediaPayload),
+        turn_available: false, ice_servers: [],
+        webrtc: { signaling_only: true, turn_available: false,
+          stun_available: false, ice_servers: [],
+          note: 'Kein TURN-Server: Anruf geht nur als direkte Verbindung und kann in manchen Netzen scheitern.' } });
     }
     if (action === 'call/signals' && method === 'GET') {
       if (!(await rateOk(env, user, `dating-call-poll:${user.id}`, 180, 60)))
@@ -4622,7 +4668,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       if (!Number.isSafeInteger(after))
         return fail(400, 'invalid_cursor', 'Ungültiger Signal-Cursor.');
       const rows = await all(env,
-        `SELECT id,match_id,sender_id,kind,call_id,payload,created_at
+        `SELECT id,match_id,sender_id,kind,call_id,payload,media,created_at
          FROM dating_call_signals WHERE match_id=?1 AND id>?2
            AND (sender_id=?3 OR receiver_id=?3)
          ORDER BY id ASC LIMIT 101`, matchId, after, user.id);
@@ -4632,12 +4678,17 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       const nm = notModified(etag); if (nm) return nm;
       return json(200, { ok: true, match_id: matchId, other: gate.other,
         etag, has_more: rows.length > 100,
+        turn_available: false, ice_servers: [],
+        webrtc: { signaling_only: true, turn_available: false,
+          stun_available: false, ice_servers: [],
+          note: 'Kein TURN-Server: Anruf geht nur als direkte Verbindung und kann in manchen Netzen scheitern.' },
         next_after_id: page.length ? page[page.length - 1].id : after,
         signals: page.map((r) => { let pl = null;
           try { pl = r.payload ? JSON.parse(r.payload) : null; }
           catch { pl = r.payload; }
           return { id: r.id, match_id: r.match_id, sender_id: r.sender_id,
             mine: r.sender_id === user.id, kind: r.kind, call_id: r.call_id,
+            media: r.media === 'video' ? 'video' : 'audio',
             payload: pl, created_at: r.created_at }; }) },
         { etag, 'cache-control': 'private, no-cache' });
     }
@@ -4825,14 +4876,23 @@ async function deleteSupportReports(env, actor, ids) {
     message: deleted === 1 ? 'Meldung gelöscht.' : `${deleted} Meldungen gelöscht.` });
 }
 // Test-Bots: ausgedachte, bestaetigte E-Mail auf .invalid-Domain
-// (kann nie echt sein), Passwort als Bot erkennbar, oeffentlich
-// is_test_bot. Nur Haupt-Admin (Admin-Bereich) darf sie anlegen;
-// idempotent: erneutes Seed setzt Passwort/Bestaetigung zurueck
-// und legt keine doppelte Bot-Meldung an. Jeder Bot schreibt
-// seine Meldung in die Support-Bug-Reports.
+// (kann nie echt sein), oeffentlich is_test_bot + 🤖. Nur
+// Haupt-Admin (Admin-Bereich) darf sie anlegen/loeschen.
+// 115/6965 Audit-P1-Fix: Passwort war bis 114 deterministisch
+// aus der Bot-Nummer ableitbar (Formel im oeffentlichen Code =
+// alle Bot-Zugaenge bekannt). Jetzt je Seed + je Bot ein neues
+// Zufallspasswort (24 Byte crypto-Zufall, Praefix macht es nur
+// als Bot-Passwort erkennbar, der Rest ist das Geheimnis).
+// Kein Secret im Code/Env noetig und keins gespeichert: nur
+// PBKDF2-Hash in der DB, Klartext genau einmal in der Seed-
+// Antwort an den Haupt-Admin (json = no-store), nie in Liste/
+// Audit/Support. Erneutes Seed = Rotation: neues Passwort +
+// alle Bot-Sessions loeschen, altes Passwort gilt nie weiter.
+// Wer das Passwort verliert, seedet neu (bekommt neue).
+// Jeder Bot schreibt seine Meldung in die Support-Bug-Reports.
 const TEST_BOT_DOMAIN = 'flivanto-test.invalid';
 const TEST_BOT_MAX = 50; // 104/5861: 50 Test-Bots
-const testBotPassword = (n) => `TestBot${n}!Flivanto-Bot`;
+const newTestBotPassword = (n) => `TestBot${n}-🤖-${randomToken(24)}`;
 async function seedTestBots(env, actor, body) {
   if (hasForeignField(body, ['count']))
     return fail(400, 'field_unsupported', 'Nur die Anzahl (count) geht hier. Es wurde nichts angelegt.');
@@ -4846,7 +4906,7 @@ async function seedTestBots(env, actor, body) {
   const specs = Array.from({ length: count }, (_, i) => {
     const n = i + 1;
     return { n, username: `TestBot${n}`,
-      email: `testbot${n}@${TEST_BOT_DOMAIN}`, password: testBotPassword(n) };
+      email: `testbot${n}@${TEST_BOT_DOMAIN}`, password: newTestBotPassword(n) }; // 115 Rotation je Seed
   });
   // 104: Bestand in EINER Abfrage statt 50x SELECT; Schreiben per
   // D1-Batch (1 Subrequest je Block statt ~250 Einzel-Queries,
@@ -4901,6 +4961,25 @@ async function seedTestBots(env, actor, body) {
     b.id = existingByName.get(b.username.toLowerCase())
       || userResults[i]?.meta?.last_row_id;
   });
+  // 115/6965 Rotation vollstaendig: alle alten Bot-Sessions
+  // loeschen (auch Sessions aus der Zeit des alten, aus dem
+  // Code ableitbaren Passworts). Scheitert das, ehrlich 503
+  // statt Erfolg mit weiter gueltigen Alt-Sessions; erneutes
+  // Seed erzeugt dann neue Passwoerter + versucht es wieder.
+  try {
+    const sessProbe = await schemaProbe105(env, ['sessions']);
+    if (sessProbe.tables.has('sessions')) {
+      const ids115 = specs.map((b) => b.id);
+      await run(env,
+        `DELETE FROM sessions WHERE user_id IN (${ids115.map((_, i) => '?' + (i + 1)).join(',')})`,
+        ...ids115);
+    }
+  } catch (e) {
+    console.error('test bot session rotation', e && e.message);
+    return fail(503, 'test_bots_rotation_incomplete',
+      'Bot-Passwörter wurden neu erzeugt, aber alte Bot-Sitzungen konnten nicht gelöscht werden. Bitte erneut seeden, erst dann gelten die neuen Passwörter als sicher.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+  }
   // Profil + Wallet je Bot (0/0, kein Auffuellen), damit Bots
   // alles testen koennen; Alt-NOT-NULL-Spalten mit Defaults.
   try {
@@ -5007,9 +5086,11 @@ async function seedTestBots(env, actor, body) {
     display_name: `🤖 Test-Bot ${b.n}`, email: b.email, email_verified: true,
     password: b.password, is_test_bot: true,
     bug_report_id: reportByUser.get(b.n) || null }));
-  try { await audit(env, actor, 'test_bots_seed', null, { count }); } catch { /* egal */ }
+  // Audit nur Anzahl, nie Passwoerter (115/6965).
+  try { await audit(env, actor, 'test_bots_seed', null, { count, password_rotation: true }); } catch { /* egal */ }
   return json(200, { ok: true, test_bots: bots, verified: verifiedBots.length, count,
-    message: `${count} Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt, Passwort als Bot erkennbar, Meldung steht im Support.` });
+    password_shown_once: true, password_rotation: 'every_seed',
+    message: `${count} Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt. Die Zufallspasswörter stehen nur in dieser Antwort (sicher aufbewahren) - erneutes Seeden erzeugt neue und meldet alle Bots überall ab. Meldung steht im Support.` });
 }
 
 // 105: Test-Bots auflisten + loeschen (nur Haupt-Admin mit
@@ -5032,7 +5113,11 @@ async function listTestBots(env) {
       display_name: r.display_name, email: r.email,
       email_verified: presentTs(r.email_verified_at),
       is_test_bot: true, bug_reports: Number(r.reports) || 0 }));
-  return json(200, { ok: true, test_bots: bots, count: bots.length });
+  // 115/6965: Liste gibt nie Passwoerter heraus (nur Hash in
+  // der DB, Klartext nur einmal in der Seed-Antwort).
+  return json(200, { ok: true, test_bots: bots, count: bots.length,
+    password_available: false, password_shown_once: true,
+    password_rotation: 'every_seed' });
 }
 async function deleteTestBots(env, actor, body) {
   if (hasForeignField(body, ['count', 'keep_reports']))
@@ -5125,7 +5210,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 114, db: false, counts: null, test_bots_ready: false,
+    snapshot: 115, db: false, counts: null, test_bots_ready: false,
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',

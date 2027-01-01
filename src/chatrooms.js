@@ -1,3 +1,9 @@
+// Snapshot 115 (KI7, 6961-6970), Version 2027.01.01-111:
+// WhatsApp-Chatliste wie 114, Dating-Eintrag meldet ehrlich
+// call_media=[audio,video] + turn_available:false (nur
+// Signalisierung in app.js, kein TURN/STUN vom Server),
+// Gruppe/Einzel ehrlich call_available:false (kein Anruf
+// dort, nur Voice). Bot-Passwort-P1-Fix in app.js.
 // Snapshot 114 (KI7, 6861-6870): WhatsApp-Chatliste
 // GET chat-rooms/whatsapp (+/poll, ETag/304): Gruppen (nur
 // eigene Mitgliedschaft) + Einzel (gegenseitige Freunde mit
@@ -3771,6 +3777,7 @@ async function handleChatRoomsInner(request, env, path) {
               r.last_sender_avatar_url, r.last_sender_is_test_bot) : null,
             last_at: safeTimestamp(r.last_voice_at || r.created_at),
             unread_count: waUnread(r), voice_only: true,
+            call_available: false, // 115: Anruf nur Dating-Match
             voice_url: `/api/chat-rooms/${r.id}/voice` });
         }
       }
@@ -3813,6 +3820,7 @@ async function handleChatRoomsInner(request, env, path) {
             last_voice: waLastVoice(r, id => `/api/chat-rooms/friend-voice/${id}/audio`),
             last_at: safeTimestamp(r.last_voice_at),
             unread_count: waUnread(r), voice_only: true,
+            call_available: false, // 115: Anruf nur Dating-Match
             voice_url: `/api/chat-rooms/friend-voice?user_id=${r.user_id}` });
         }
       }
@@ -3865,6 +3873,8 @@ async function handleChatRoomsInner(request, env, path) {
             last_at: safeTimestamp(r.last_voice_at || r.match_created_at),
             unread_count: waUnread(r), voice_only: true,
             voice_url: `/api/chat-rooms/match-voice?match_id=${r.match_id}`,
+            call_available: true, call_media: ['audio', 'video'],
+            turn_available: false, ice_servers: [], // 115 ehrlich kein TURN
             call_signal_url: `/api/matches/${r.match_id}/call/signal`,
             call_signals_url: `/api/matches/${r.match_id}/call/signals` });
         }
@@ -4017,7 +4027,8 @@ async function handleChatRoomsInner(request, env, path) {
             is_private: true, my_role: 'creator', members,
             member_count: members.length, members_truncated: false,
             last_voice: null, last_at: null, unread_count: 0,
-            voice_only: true, voice_url: `/api/chat-rooms/${roomId}/voice` } }, 201);
+            voice_only: true, call_available: false,
+            voice_url: `/api/chat-rooms/${roomId}/voice` } }, 201);
       }
       if (seg[1] === 'direct') {
         if (unknownOption(body, ['user_id', 'friend_id']))
@@ -4063,6 +4074,7 @@ async function handleChatRoomsInner(request, env, path) {
               audio_url: `/api/chat-rooms/friend-voice/${last.id}/audio` } : null,
             last_at: last ? safeTimestamp(last.created_at) : null,
             unread_count: unread, voice_only: true,
+            call_available: false, // 115: Anruf nur Dating-Match
             voice_url: `/api/chat-rooms/friend-voice?user_id=${otherId}` } });
       }
       // read

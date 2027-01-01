@@ -131,8 +131,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '114.1'; // 114/6871-6880 Auto-Live-Polling fair + Muster/Scanner/SSRF; Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-110'; // 114/6871
+export const FIREWALL_VERSION = '115.1'; // 115/6971-6980 SSRF DNS-Localhost/eingebettete IP, Scanner id_rsa/phpinfo/swagger, Polling whatsapp/support; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-111'; // 115/6971
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -190,6 +190,8 @@ const SCANNER_SEGMENTS = new Set([
   'shell.php', 'cmd.php', 'eval.php', 'backup.sql', 'dump.sql', 'db.sql',
   'database.sql', '.ds_store', 'thumbs.db', 'id_rsa', 'credentials',
   'wp-json', 'wordpress', 'joomla', 'drupal', 'magento',
+  'phpinfo', 'swagger', 'swagger-ui', 'openapi.json', 'openapi',
+  'config.json', 'composer.lock', 'id-rsa', 'shell', 'cmd', 'eval', // 115/6972
 ]);
 const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml|zip|tar|gz|tgz|7z|rar|dump|backup)$/i; // 109, 114/6878 Archive/Dumps
 const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid)/i; // 112/6671
@@ -460,7 +462,8 @@ export function classifyRoute(method, path) {
       // Postfach/Aktivitaet/Dating-Profil/Bloecke/Badges.
       || ['chat-rooms', 'chat-rooms/blocks', 'friends',
           'follow-requests', 'inbox', 'me/activity',
-          'dating/profile'].includes(p)
+          'dating/profile', 'chat-rooms/whatsapp', // 115/6977 WhatsApp-Liste Auto-Live
+          'support/bug-reports'].includes(p) // 115/6977 Support-Status-Poll 45 s
       || p === 'messages' || /^matches\/\d+\/call\/signals$/.test(p)))
     || (m === 'POST' && p === 'live/heartbeat')) routeClass = 'polling';
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
@@ -542,7 +545,23 @@ function isPrivateHost(hostname) {
   if (!h || h === 'localhost' || h === 'metadata.google' || h === 'metadata'
     || h === 'instance-data' || h === 'instance-data-compute' // 107/6173 Cloud-Metadaten
     || h.endsWith('.local') || h.endsWith('.internal')
-    || h.endsWith('.lan') || h.endsWith('.home')) return true;
+    || h.endsWith('.lan') || h.endsWith('.home')
+    // 115/6971: DNS-Namen, die auf Localhost zeigen, und
+    // Wildcard-DNS mit eingebetteter privater IP in den
+    // Labels (127.0.0.1.nip.io, 10-0-0-5.sslip.io).
+    || h.endsWith('.localhost') || h === 'lvh.me' || h.endsWith('.lvh.me')
+    || h === 'localtest.me' || h.endsWith('.localtest.me')
+    || h === 'traefik.me' || h.endsWith('.traefik.me')) return true;
+  { const labels = h.split(/[.-]/);
+    for (let i = 0; i + 3 < labels.length; i++) {
+      const q = labels.slice(i, i + 4);
+      if (q.every((x) => /^\d{1,3}$/.test(x) && +x <= 255)) {
+        const [a, b] = [+q[0], +q[1]];
+        if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+          || (a === 192 && b === 168) || (a === 169 && b === 254)
+          || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
+      }
+    } }
   if (h === '::1' || h === '::' || /^fe[89ab]:/.test(h)
       || (h.startsWith('fc') || h.startsWith('fd')) && h.includes(':')) return true;
   // 100/5468: IPv4-mapped IPv6 (::ffff:7f00:1 = 127.0.0.1,
@@ -1156,11 +1175,12 @@ export async function firewallGuard(request, env, opts = {}) {
     if (effective[i - 2] === 'profile'
         && ['avatar', 'banner'].includes(effective[i - 1])) return false;
     const n = s.replace(/\.+$/, '').replace(/[_+]/g, '-');
-    return SCANNER_SEGMENTS.has(n) || SCANNER_SUFFIX.test(n);
+    return SCANNER_SEGMENTS.has(n) || SCANNER_SEGMENTS.has(s.replace(/\.+$/, '')) // 115 id_rsa roh
+      || SCANNER_SUFFIX.test(n);
   });
   if (!neverBlock && (segments.some((s) => s === '..') || laterScanner
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
-        && (SCANNER_SEGMENTS.has(firstSeg)
+        && (SCANNER_SEGMENTS.has(firstSeg) || SCANNER_SEGMENTS.has((effective[0] || '').replace(/\.+$/, '')) // 115 id_rsa
         || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento)/.test(firstSeg) // 109 Scanner-Praefixe
         || SCANNER_SUFFIX.test(firstSeg)
         || /^\.[a-z]/i.test(firstSeg))))) {

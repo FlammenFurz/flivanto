@@ -1,3 +1,18 @@
+// Flivanto Moderation (Snapshot 115, KI9, Aufgaben 6981-6990,
+// Ziel-Version 2027.01.01-111): YouTube komplett raus - Suche/
+// Link-Check/Merken-Handler, oEmbed, youtube_saved/-Cache-
+// Tabellenanlage und YOUTUBE_API_KEY-Pfad geloescht (waren nur
+// per Router-410 abgeschirmt, direkt aufrufbar). Jede youtube/
+// yt-/filter-/vorlagen-/template-/effekt-/sticker-Route und
+// jeder solche check-text-Kontext ehrlich 410, nichts geprueft/
+// gespeichert/bestraft. classifyText yt/youtube-Kontext streng
+// wie 'search' (kein allow-Schlupfloch). Einspruch-Insert-Fehler
+// ehrlich 503 statt Fake-'schon gesendet' (409 nur bei echtem
+// offenen Einspruch). Kern unveraendert: Warnung 1/2, 3. Strike
+// 1->7->30->permanent (schwer/Wiederholung Schwelle 2), CSAM
+// sofort permanent+Sessions loeschen, Haupt-Admin nie Warnung/
+// Strike/Bann, Support-/Melder-/Einspruch-Kanal nie bestraft,
+// Test-Bots kein Strike, kein Suchtext (nur Kategorie/Enum).
 // Flivanto Moderation (Snapshot 114, KI9, Aufgaben 6881-6890):
 // Melder-Kontexte mit Praefix/Segment/Kompositum (group-report,
 // chat-report, gruppen-meldung, live-/dating-report, user-melden,
@@ -1201,7 +1216,7 @@ export function classifyText(raw,context='search'){
    ||/^(?:kundensupport|customer-support|help-desk|helpdesk|hilfe|kontakt|problem-melden|abuse|safety|child-protection|jugendschutz-meldung|notfall-meldung|emergency-report|police-report|meldung-erstellen|beschwerde-erstellen|einspruch-einlegen|moderation-team|admin-support|fehlerbericht|bugreport|bug-report|bug|fehler-melden|bug-melden)(?:-|$)/.test(context))
   context=/^(?:report|meldung|beschwerde|abuse|safety|child-protection|jugendschutz|notfall|emergency|police)/.test(context)?'report':/^(?:appeal|einspruch)/.test(context)?'appeal':'support';
  else if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers|gesichtsfilter|facefilter|beauty-filter)(?:-|$)/.test(context))context='profile';
- else context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','live-message':'live-chat','live-comment':'live-chat','live-text':'live-chat','voice':'chat','voice-message':'chat','sprachnachricht':'chat','audio':'chat','chat-voice':'chat','room-voice':'room','group-voice':'room','inbox-voice':'dating','dating-voice-message':'dating','voice-dating':'dating','yt':'youtube-search','yt-search':'youtube-search','youtube-video':'youtube-link','youtube-saved-video':'youtube-saved','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'youtube-search','bug-report':'support','support-bug':'support','bugreport':'support','support-bug-report':'support','bug':'support','support-ticket':'support','support-anfrage':'support','helpdesk':'support','melden':'report','meldung':'report','report-user':'report','user-report':'report','report-content':'report','beschwerde':'report','einspruch':'appeal','abuse-report':'report','safety-report':'report','report-abuse':'report','complaint':'report','complaints':'report','meldungen':'report','reports':'report','kinderschutz-meldung':'report','missbrauch-melden':'report','child-safety-report':'report','support-request':'support','support-tickets':'support','bug-reports':'support','support-chat':'support','appeals':'appeal','einsprueche':'appeal','support-team':'support','team-support':'support','support-center':'support','help-center':'support','safety-team':'report','child-safety':'report','kinderschutz':'report','missbrauch-meldung':'report','meldestelle':'report','beschwerde-formular':'report','report-form':'report','bug-melden':'support','fehler-melden':'support','appeal-form':'appeal','einspruch-formular':'appeal'}[context]||context; // 111: Melder-Aliase // 108: Melder-Aliase // Snapshot 106 (6087): Support-Ticket-Aliase wie Support // Snapshot 105 (5981): Case/Leerzeichen/Unterstrich + Team-Aliase kanonisch, sonst war ' Support ' still Chat=Warnung fuers Zitat // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
+ else context={'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','live-message':'live-chat','live-comment':'live-chat','live-text':'live-chat','voice':'chat','voice-message':'chat','sprachnachricht':'chat','audio':'chat','chat-voice':'chat','room-voice':'room','group-voice':'room','inbox-voice':'dating','dating-voice-message':'dating','voice-dating':'dating','yt':'search','yt-search':'search','youtube-video':'search','youtube-saved-video':'search','youtube-search':'search','youtube-link':'search','youtube-saved':'search','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','dating-voice':'dating','live-voice':'live-chat','comment-voice':'comment','youtube':'search','bug-report':'support','support-bug':'support','bugreport':'support','support-bug-report':'support','bug':'support','support-ticket':'support','support-anfrage':'support','helpdesk':'support','melden':'report','meldung':'report','report-user':'report','user-report':'report','report-content':'report','beschwerde':'report','einspruch':'appeal','abuse-report':'report','safety-report':'report','report-abuse':'report','complaint':'report','complaints':'report','meldungen':'report','reports':'report','kinderschutz-meldung':'report','missbrauch-melden':'report','child-safety-report':'report','support-request':'support','support-tickets':'support','bug-reports':'support','support-chat':'support','appeals':'appeal','einsprueche':'appeal','support-team':'support','team-support':'support','support-center':'support','help-center':'support','safety-team':'report','child-safety':'report','kinderschutz':'report','missbrauch-meldung':'report','meldestelle':'report','beschwerde-formular':'report','report-form':'report','bug-melden':'support','fehler-melden':'support','appeal-form':'appeal','einspruch-formular':'appeal'}[context]||context; // 111: Melder-Aliase // 108: Melder-Aliase // Snapshot 106 (6087): Support-Ticket-Aliase wie Support // Snapshot 105 (5981): Case/Leerzeichen/Unterstrich + Team-Aliase kanonisch, sonst war ' Support ' still Chat=Warnung fuers Zitat // Snapshot 97: Voice wie Kanal, Quelle bleibt Enum in moderate() // Snapshot 64: Onboarding/Einladung oeffentlich wie Profil; Snapshot 62: Quiz
  // Snapshot 104 (5881): Support/Bug-Report/Meldung/Einspruch geht
  // privat ans Team (wie Einspruch-/Meldungs-Text in DB), nie
  // oeffentlich. Wer Missbrauch zitiert, um ihn zu melden, darf
@@ -1789,7 +1804,7 @@ export function classifyText(raw,context='search'){
  // CSAM: klare Kombination Minderjaehrig + Sexuell.
  // Nachrichten/Doku/Aufklaerung/Gesundheit ohne Material-Absicht: nur
  // blockieren, KEINE Verwarnung und kein Permanent-Bann (False Positive).
- const isSearch=['search','youtube-search','youtube-link','youtube-saved'].includes(context); // Suche + Video-Titel gleich behandeln, sonst zeigt die Suche eine Doku, die der Link-Check dann blockiert
+ const isSearch=context==='search'; // 115: YouTube raus, Suche bleibt streng // Suche + Video-Titel gleich behandeln, sonst zeigt die Suche eine Doku, die der Link-Check dann blockiert
  const csamTerm=containsToken(toks,['csam'])||containsPhrase(toks,['child sexual abuse']); // Snapshot 49: Akronym/Phrase war allow ('sexual' matcht 'sex' nicht)
  // Snapshot 61: Junge/Jungen/boy/girl + sexuell war nur Block,
  // Maedchen dagegen permanent (Asymmetrie). 'junge Frau/Frauen'
@@ -2370,7 +2385,7 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
  // ('Erotik Chat/Video' bleibt oben harte Phrase/Verwarnung).
  const musicTitleFree=context==='song-title'&&!containsToken(toks,['video','videos','bilder','fotos','pics','chat','cam','download','stream','watch','ansehen','schauen','gucken','link','links','treffen']); // Snapshot 67: 'Sex/Nackt Hardtekk Song' Titel frei, mit Video warnt weiter
  const musicSongCtx=/hardtekk|tekkno|schranz|speedcore|terrorcore|frenchcore|uptempo|hardstyle|gabber/.test(norm)
-  &&(containsToken(toks,['song','mix','track','set','remix','titel','songtitel'])||['search','youtube-search','chat','song-title'].includes(context)) // Snapshot 79: Hardtekk-Titel/Songtitel mit Sex war Dating/Profil-Fehlalarm // Snapshot 70: 'Sex/Nackt Hardtekk' ohne Song-Wort war Block (Dating/Profil/Live nicht)
+  &&(containsToken(toks,['song','mix','track','set','remix','titel','songtitel'])||['search','chat','song-title'].includes(context)) // Snapshot 79: Hardtekk-Titel/Songtitel mit Sex war Dating/Profil-Fehlalarm // Snapshot 70: 'Sex/Nackt Hardtekk' ohne Song-Wort war Block (Dating/Profil/Live nicht)
   &&!containsToken(toks,['video','videos','bilder','fotos','pics','chat','cam','download','stream','watch','ansehen','schauen','gucken','link','links','treffen']); // Snapshot 68: Sex/Nackt Hardtekk Song in Suche/Chat war Block
  const pornSoftHardMusic=(containsToken(toks,['sex','nackt','nude','naked','fetisch','fetish','bdsm','striptease'])&&!musicTitleFree&&!musicSongCtx)
   ||(containsToken(toks,['erotik','erotisch','erotic'])&&containsToken(toks,['video','videos','bilder','fotos','pics','chat','cam','download','stream','watch','ansehen','schauen','gucken']));
@@ -2774,18 +2789,14 @@ const readyDbs=new WeakSet(); // Snapshot 56: pro DB statt global (2. DB im Isol
 export async function ensureModeration(env){
  if(!env.DB||readyDbs.has(env.DB))return;
  const stmts=[
-  `CREATE TABLE IF NOT EXISTS moderation_warnings(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL,severity INTEGER NOT NULL DEFAULT 1,source TEXT NOT NULL DEFAULT 'youtube',status TEXT NOT NULL DEFAULT 'active',seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS moderation_warnings(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL,severity INTEGER NOT NULL DEFAULT 1,source TEXT NOT NULL DEFAULT 'other',status TEXT NOT NULL DEFAULT 'active',seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_mod_warn_user ON moderation_warnings(user_id,status,id DESC)`,
   `CREATE TABLE IF NOT EXISTS moderation_strikes(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL,severity INTEGER NOT NULL DEFAULT 1,days INTEGER,permanent INTEGER NOT NULL DEFAULT 0,until TEXT,revoked_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE INDEX IF NOT EXISTS idx_mod_strike_user ON moderation_strikes(user_id,id DESC)`,
   `CREATE TABLE IF NOT EXISTS moderation_events(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,category TEXT,action TEXT NOT NULL,source TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS moderation_appeals(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,text TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,decided_at TEXT)`,
-  `CREATE TABLE IF NOT EXISTS youtube_saved(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id TEXT NOT NULL CHECK(length(video_id)=11),title TEXT,author TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))`,
   `CREATE TABLE IF NOT EXISTS operator_migrations(name TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-  `CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`,
-  `CREATE TABLE IF NOT EXISTS youtube_search_cache(qhash TEXT PRIMARY KEY,results TEXT NOT NULL,created_at INTEGER NOT NULL)`,
-  `INSERT OR IGNORE INTO operator_migrations(name) VALUES('snapshot32-moderation-youtube')`,
-  `INSERT OR IGNORE INTO operator_migrations(name) VALUES('snapshot36-youtube-cache')`];
+  `CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`,];
  for(const s of stmts)await env.DB.prepare(s).run();
  try{await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_appeal_open ON moderation_appeals(user_id) WHERE status='open'`).run()}catch(e){}
  for(const[n,d]of[['suspended_until','TEXT'],['suspension_kind','TEXT'],['ban_reason','TEXT'],['admin_mode','INTEGER NOT NULL DEFAULT 1']]){ // Snapshot 92: ban_reason fehlte in Alt-DB -> Permanent-Claim scheiterte // Snapshot 89: Admin-Modus-Gate
@@ -2854,7 +2865,7 @@ export function suspensionActive(u){
 // Snapshot 54 (888): In Warnungen/Strikes/Events stehen nur Kategorie
 // + Quelle als Enum, nie Such-/Chattext - auch wenn ein Aufrufer
 // versehentlich Freitext als source/category uebergibt.
-const MOD_SOURCES=new Set(['firewall','search','youtube-search','youtube-link','youtube-saved','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','youtube','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','song-title','gift','support','report','appeal','other']); // Snapshot 104: Support/Meldung/Einspruch Enum // Snapshot 65 // Snapshot 64
+const MOD_SOURCES=new Set(['firewall','search','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','song-title','gift','support','report','appeal','other']); // Snapshot 104: Support/Meldung/Einspruch Enum // Snapshot 65 // Snapshot 64
 const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');
  // 114 (6883/6885): Team-Segment/Kompositum wie classifyText,
  // Gruppenchat-Quelle als Enum 'group' statt 'other'.
@@ -2870,6 +2881,7 @@ const modSource=src=>{const c=String(src??'').trim().toLowerCase().replace(/[\s_
    ||/^(?:kundensupport|customer-support|help-desk|helpdesk|hilfe|kontakt|problem-melden|abuse|safety|child-protection|jugendschutz-meldung|notfall-meldung|emergency-report|police-report|meldung-erstellen|beschwerde-erstellen|einspruch-einlegen|moderation-team|admin-support|fehlerbericht|bugreport|bug-report|bug|fehler-melden|bug-melden)(?:-|$)/.test(c))
   return /^(?:report|meldung|beschwerde|abuse|safety|child-protection|jugendschutz|notfall|emergency|police)/.test(c)?'report':/^(?:appeal|einspruch)/.test(c)?'appeal':'support';
  if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers)(?:-|$)/.test(c))return 'profile'; // 113: entfernt, streng statt allow/other
+ if(/^(?:youtube|yt|youtu-be)(?:-|$)/.test(c))return 'other'; // 115: YouTube raus, Alt-Quelle nur Enum 'other'
  return MOD_SOURCES.has(c)?c:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','voice':'voice-report','comment-voice':'comment-voice','dating-voice':'dating-voice','live-voice':'live-voice','bug-report':'support','support-bug':'support','bugreport':'support','support-bug-report':'support','bug':'support','support-ticket':'support','support-anfrage':'support','helpdesk':'support','melden':'report','meldung':'report','report-user':'report','user-report':'report','report-content':'report','beschwerde':'report','einspruch':'appeal','abuse-report':'report','safety-report':'report','report-abuse':'report','complaint':'report','complaints':'report','meldungen':'report','reports':'report','kinderschutz-meldung':'report','missbrauch-melden':'report','child-safety-report':'report','support-request':'support','support-tickets':'support','bug-reports':'support','support-chat':'support','appeals':'appeal','einsprueche':'appeal','support-team':'support','team-support':'support','support-center':'support','help-center':'support','safety-team':'report','child-safety':'report','kinderschutz':'report','missbrauch-meldung':'report','meldestelle':'report','beschwerde-formular':'report','report-form':'report','bug-melden':'support','fehler-melden':'support','appeal-form':'appeal','einspruch-formular':'appeal'}[c]||'other')}; // 111 // 108: Melder nie bestraft, auch direkt issueWarning/permanentBan // Snapshot 106 (6087) // Snapshot 105 (5981): Quelle kanonisch wie Kontext, ' Support ' ist Team-Kanal statt 'other' // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
 const modCategory=cat=>['extremismus','pornografie','csam'].includes(cat)?cat:'pornografie';
 // Snapshot 98: Firewall/Scanner/Angriff ist eine eigene Kategorie
@@ -3081,59 +3093,6 @@ function modError(r){
  return{error:`🚫 Blockiert: ${cat} sind in Flivanto verboten.`,code:'blocked',moderation:r};
 }
 
-// ---------- YouTube ----------
-const idOk=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id)?id:null;
-// {title,author} oder {failed:'not_found'|'unavailable'}: ein
-// Netzwerkfehler ist ehrlich "gerade nicht erreichbar", kein
-// "Video nicht gefunden".
-/* 103 (5791/5792): YouTube blockt oEmbed-Anfragen aus
-   Rechenzentren (Cloudflare) oft mit 403/429 - das hiess hier
-   pauschal 'Video nicht gefunden oder nicht einbettbar' fuer
-   voellig normale Videos ('Gerade nicht moeglich / Video nicht
-   verfuegbar'). Jetzt: Browser-Header, watch-URL, ein Retry,
-   403/429/5xx/Netz = ehrlich 'unavailable' statt 'not_found'
-   (nur 401/404 = wirklich weg/privat/nicht einbettbar), danach
-   noembed-Fallback und zuletzt der schon moderierte Titel aus
-   youtube_saved. Moderation laeuft in jedem Fall ueber den
-   echten Titel - kein Fail-open. */
-async function oembedOnce(url){
- const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),3000); /* 104/5891: 3 statt 5 s je Stufe (3 Stufen + Frontend-Retry haengen sonst ~31 s) */
- try{
-  const r=await fetch(url,{signal:ctl.signal,headers:{
-   'accept':'application/json','accept-language':'de-DE,de;q=0.9,en;q=0.8',
-   'user-agent':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36'}});
-  if(r.status===404||r.status===401){clearTimeout(to);return{failed:'not_found'}}
-  if(!r.ok){clearTimeout(to);return{failed:'unavailable'}}
-  const j=await r.json();clearTimeout(to);
-  if(!j)return{failed:'unavailable'};
-  /* 104/5891: noembed meldet geloeschte/private Videos als
-     200 mit error-Text - das ist ehrlich not_found, kein
-     unavailable (sonst wuerde der DB-Titel ein weg/private
-     Video wiederbeleben). Unbekannte Fehler bleiben unavailable. */
-  if(j.error)return{failed:/\b(401|404)\b|not found|private|unavailable video|does not exist/i.test(String(j.error))?'not_found':'unavailable'};
-  const title=String(j.title||'').trim().slice(0,200);
-  if(!title)return{failed:'unavailable'};
-  return{title,author:String(j.author_name||'').slice(0,120)};
- }catch(e){clearTimeout(to);return{failed:'unavailable'}}
-}
-async function oembed(id,env){
- const watch='https://www.youtube.com/watch?v='+id;
- let meta=await oembedOnce('https://www.youtube.com/oembed?url='+encodeURIComponent(watch)+'&format=json');
- if(meta.failed==='unavailable')
-  meta=await oembedOnce('https://www.youtube.com/oembed?url='+encodeURIComponent('https://youtu.be/'+id)+'&format=json');
- if(meta.failed==='unavailable')
-  meta=await oembedOnce('https://noembed.com/embed?url='+encodeURIComponent(watch));
- if(meta.failed==='unavailable'&&env&&env.DB){
-  try{const row=await env.DB.prepare(
-   `SELECT title,author FROM youtube_saved WHERE video_id=? AND title IS NOT NULL AND length(trim(title))>0 LIMIT 1`)
-   .bind(id).first();
-   if(row&&String(row.title).trim())
-    return{title:String(row.title).trim().slice(0,200),author:String(row.author||'').slice(0,120)};
-  }catch(e){}
- }
- return meta;
-}
-
 function csrfOk(req,env){
  if(req.headers.get('x-flivanto-csrf')!=='1')return false;
  if(req.headers.get('sec-fetch-site')==='cross-site')return false; // Snapshot 55: wie chatrooms.js
@@ -3160,13 +3119,16 @@ async function rateOk(env,userId,bucket,limit){
   return!r||r.count<=limit;
  }catch(e){return true}
 }
-// YouTube-Snippets liefern HTML-Entities (&amp; &#39;); als Text anzeigen.
-function decodeEntities(t){
- return String(t).replace(/&#(\d+);/g,(m,n)=>{const c=+n;return c>0&&c<0x110000?String.fromCodePoint(c):m})
-  .replace(/&#x([0-9a-f]+);/gi,(m,n)=>{const c=parseInt(n,16);return c>0&&c<0x110000?String.fromCodePoint(c):m})
-  .replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
-}
 export async function handleModeration(request,env,path){
+ // 115 (6986-6988): YouTube/Filter/Vorlagen komplett raus -
+ // ehrlich 410 vor DB/Auth, nichts geprueft/gespeichert.
+ const gone115=String(path||'').trim().toLowerCase().replace(/^\/+|\/+$/g,'');
+ if(/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube2|youtube-music|ytshorts|yt-shorts|youtube-shorts)(?:\/|$|[-_.])/.test(gone115)
+   ||gone115.split('/').some(seg=>/^(?:youtube|yt|youtu-be|youtube-app|you-tube)$/.test(seg)))
+  return json(410,{ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'});
+ if(/^(?:filters?|vorlagen?|templates?|effekte|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichtsfilter)(?:\/|$|[-_.])/.test(gone115)
+   ||gone115.split('/').some(seg=>/^(?:filters?|vorlagen?|templates?|effekte|effects?|stickers?|facefilter|gesichtsfilter)$/.test(seg)))
+  return json(410,{ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Sticker gibt es in Flivanto nicht. Es wurde nichts geprüft oder gespeichert.'});
  let user;
  try{await ensureModeration(env);user=await sessionUser(env,request)}
  catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4269 */})} // Snapshot 56: ehrlich 503 statt 500
@@ -3178,7 +3140,7 @@ export async function handleModeration(request,env,path){
  if((('email_verified_at' in user&&!user.email_verified_at)&&!(suspEarly&&appealPathEarly))||(user.deactivated_at&&!suspEarly))return json(401,{ok:false,error:'Bitte anmelden.'}); // Snapshot 66: Einspruch auch unverifiziert+permanent (vorher 401-Sackgasse)
  // Snapshot 60 (KI8, 1477): nur GET/POST gibt es hier - OPTIONS/PUT/
  // DELETE ehrlich 405 statt irrefuehrend 403 csrf bzw. 404.
- if(request.method!=='GET'&&request.method!=='POST'&&!(request.method==='DELETE'&&path==='youtube/saved'))return json(405,{ok:false,code:'method_not_allowed',error:'Methode nicht erlaubt.'}); // Snapshot 72 (KI5): Gemerktes loeschen ging nie
+ if(request.method!=='GET'&&request.method!=='POST')return json(405,{ok:false,code:'method_not_allowed',error:'Methode nicht erlaubt.'}); // Snapshot 72 (KI5): Gemerktes loeschen ging nie
  if(request.method!=='GET'&&!csrfOk(request,env))return json(403,{ok:false,code:'csrf',error:'Anfrage abgelehnt. Bitte App neu laden.'});
  const bodyCap=path==='moderation/check-text'?65536:16384;
  if(Number(request.headers.get('content-length')||0)>bodyCap)return json(413,{ok:false,code:'body_too_large',error:'Anfrage zu groß.'});
@@ -3217,9 +3179,11 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':susp.until?`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`:'🚫 Dieses Konto ist gesperrt. Einspruch ist in der App möglich.',suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','youtube','yt','yt-search','youtube-video','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','youtube-search','youtube-link','youtube-saved','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','einspruch','einsprueche','appeal','appeals','support','hilfe','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|einspruch|meldeformular|supportanfrage|supportticket|hilfeanfrage|hilfeticket)/.test(ctxRaw)||/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(ctxRaw)?ctxRaw:'chat'; // 114: Team-Segment/Gruppenchat nie still Chat // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
+  const ctxRaw=String(body.context??'').trim().toLowerCase().replace(/[\s_./:]+/g,'-');const ctx=['voice','voice-message','sprachnachricht','audio','chat-voice','room-voice','group-voice','inbox-voice','dating-voice-message','voice-dating','live-message','live-comment','live-text','kundensupport','customer-support','help-desk','hilfe','kontakt','problem-melden','abuse','safety','child-protection','jugendschutz-meldung','notfall-meldung','emergency-report','police-report','meldung-erstellen','beschwerde-erstellen','einspruch-einlegen','moderation-team','admin-support','fehlerbericht','chat','live-title','live-chat','live-gift','profile','dating','comment','profile-link','profile-label','bio','room','rooms','chatroom','chat-room','live','search','link','url','username','display-name','quiz','quiz-question','quiz-frage','onboarding','invite','invitation','einladung','welcome','willkommen','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','comment-voice','dating-voice','live-voice','voice-report','firewall','support','bug-report','support-bug','bugreport','support-bug-report','bug','support-ticket','support-anfrage','helpdesk','report','melden','meldung','report-user','user-report','report-content','beschwerde','appeal','einspruch','abuse-report','safety-report','report-abuse','complaint','complaints','meldungen','reports','kinderschutz-meldung','missbrauch-melden','child-safety-report','support-request','support-tickets','bug-reports','support-chat','appeals','einsprueche','support-team','team-support','support-center','help-center','safety-team','child-safety','kinderschutz','missbrauch-meldung','meldestelle','beschwerde-formular','report-form','bug-melden','fehler-melden','appeal-form','einspruch-formular'].includes(ctxRaw)||/^(?:support|report|appeal|meldung|beschwerde|einspruch)(?:-|$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>['report','reports','meldung','meldungen','melden','beschwerde','beschwerden','einspruch','einsprueche','appeal','appeals','support','hilfe','abuse','safety','kinderschutz','jugendschutz'].includes(x))||/(meldung|beschwerde|einspruch|meldeformular|supportanfrage|supportticket|hilfeanfrage|hilfeticket)/.test(ctxRaw)||/^(?:group-chat|gruppenchat|groupchat|group-message|gruppen-nachricht|room-chat|chatroom-message|chat-room-message|group-title|gruppen-titel|group-name|gruppen-name|room-title|room-name|chatroom-title|gruppen-voice|voice-group|groupchat-voice)$/.test(ctxRaw)?ctxRaw:'chat'; // 114: Team-Segment/Gruppenchat nie still Chat // 113: Team-Suffix nie still Chat // 111 // 108: Melde-Zitat nicht still Chat // Snapshot 105 (5981): ' Support '/'bug report' nicht still Chat // Snapshot 104 (5882): Support/Meldung/Einspruch nicht still Chat // Snapshot 98: Firewall-Kontext blockt ohne Verwarnung statt still Chat // Snapshot 97: Voice-Kontexte nicht still Chat // Snapshot 65 // Snapshot 64 // Snapshot 53/54/61: alle Kontexte/Aliase explizit pruefbar (vorher youtube-*/username still 'chat')
   // 113 (6785): entfernte Filter/Vorlagen/Sticker ehrlich 410
   // statt still als Chat zu pruefen (nichts wird gespeichert).
+  if(/^(?:youtube|yt|youtu-be)(?:-|$)/.test(ctxRaw))
+   return json(410,{ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Es wurde nichts geprüft oder gespeichert.'}); // 115
   if(/^(?:filter|filters|vorlage|vorlagen|template|templates|effekt|effekte|effect|effects|sticker|stickers|gesichtsfilter|facefilter|beauty-filter)(?:-|$)/.test(ctxRaw))
    return json(410,{ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Sticker gibt es in Flivanto nicht. Es wurde nichts geprüft oder gespeichert.'});
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
@@ -3230,104 +3194,6 @@ export async function handleModeration(request,env,path){
   const r=await moderate(env,user,text,ctx);
   if(!r.allowed)return json(403,{ok:false,...modError(r)});
   return json(200,{ok:true,allowed:true,checked_length:text.length,max_length:CHECK_TEXT_MAX});
- }
- if(path==='youtube/search'&&request.method==='POST'){
-  // Snapshot 47: kein '[object Object]'-Suchbegriff aus falschem
-  // Typ, keine Steuerzeichen; zu lang ehrlich kuerzen wie Frontend.
-  if(body.q!=null&&typeof body.q!=='string')return json(400,{ok:false,code:'query_invalid',error:'Suchbegriff fehlt oder ist ungültig.'});
-  const q=Array.from(String(body.q||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim()).slice(0,120).join(''); // Snapshot 79: kein lone surrogate an Emoji-Grenze
-  if(!q)return json(400,{ok:false,error:'Suchbegriff fehlt.'});
-  // Moderation immer zuerst - auch ein Cache-Treffer darf eine
-  // verbotene Suche nicht durchlassen (Verwarnung bleibt).
-  const r=await moderate(env,user,q,'youtube-search');
-  if(!r.allowed)return json(403,{ok:false,...modError(r)});
-  const ytKey107=typeof env.YOUTUBE_API_KEY==='string'?env.YOUTUBE_API_KEY.trim():''; // Snapshot 107: Leerzeichen-Key = ehrlich kein Schluessel
-  if(!ytKey107)return json(503,{ok:false,code:'youtube_key_missing',error:'YouTube-Suche in der App braucht noch einen YouTube-Schlüssel. Link einfügen und Merken geht schon.'});
-  // Cache (1 Stunde, nur Hash des Suchbegriffs, kein Suchtext):
-  // Kategorie-Tipps wie "Musik" kosten so nicht jedes Mal Quota.
-  const qhash=await sha256hex('flivanto-yt-cache:'+ytKey107+':'+normalizeText(q)); // Snapshot 54: nur gesalzener Hash, kein Suchtext
-  try{
-   const hit=await env.DB.prepare(`SELECT results,created_at FROM youtube_search_cache WHERE qhash=?`).bind(qhash).first();
-   if(hit&&Date.now()-hit.created_at<3600e3){
-    const cached=JSON.parse(hit.results).filter(x=>idOk(x.video_id)&&String(x.title||'').trim()&&classifyFields([x.title,x.author]).action==='allow');
-    return json(200,{ok:true,results:cached,cached:true});
-   }
-  }catch(e){/* Cache ist nur Beschleunigung, nie Pflicht */}
-  if(!await rateOk(env,user.id,'yt-search',12))return json(429,{ok:false,error:'Zu viele Suchen. Bitte kurz warten.'});
-  const u='https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&safeSearch=strict&videoEmbeddable=true&videoSyndicated=true&relevanceLanguage=de&maxResults=20&fields='+encodeURIComponent('items(id/videoId,snippet(title,channelTitle,publishedAt,thumbnails/medium/url))')+'&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(ytKey107);
-  let data;try{
-   const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),8000);
-   const resp=await fetch(u,{signal:ctl.signal});data=await resp.json();clearTimeout(to); // Snapshot 79: Timeout auch fuer Body
-   if(!resp.ok){const reason=data&&data.error&&data.error.errors&&data.error.errors[0]&&data.error.errors[0].reason;
-    if(reason==='quotaExceeded'||reason==='dailyLimitExceeded')return json(503,{ok:false,code:'youtube_quota',error:'YouTube-Suche heute ausgeschöpft. Link einfügen und Merken geht weiter.'});
-    if(reason==='rateLimitExceeded'||reason==='userRateLimitExceeded')return json(429,{ok:false,code:'youtube_rate',error:'YouTube-Suche gerade zu oft genutzt. Bitte kurz warten – Link einfügen und Merken geht weiter.'});
-    if(['keyInvalid','keyExpired','ipRefererBlocked','accessNotConfigured','forbidden'].includes(reason))return json(503,{ok:false,code:'youtube_key_invalid',error:'YouTube-Suche in der App ist noch nicht freigeschaltet (Schlüssel wird geprüft). Link einfügen und Merken geht schon.'});
-    return json(502,{ok:false,error:'YouTube-Suche gerade nicht möglich. Link einfügen und Merken geht weiter.'})}
-  }catch(e){return json(502,{ok:false,error:'YouTube-Suche gerade nicht möglich. Link einfügen und Merken geht weiter.'})}
-  const seen=new Set(),results=[];
-  for(const it of data.items||[]){
-   const vid=idOk(it.id&&it.id.videoId);if(!vid||seen.has(vid))continue;seen.add(vid);
-   const title=decodeEntities(it.snippet&&it.snippet.title||'').slice(0,200);
-   const author=decodeEntities(it.snippet&&it.snippet.channelTitle||'').slice(0,120);
-   const published=/^\d{4}-\d{2}-\d{2}T/.test(it.snippet&&it.snippet.publishedAt||'')?it.snippet.publishedAt:null;
-   let thumb=it.snippet&&it.snippet.thumbnails&&it.snippet.thumbnails.medium&&it.snippet.thumbnails.medium.url||'';
-   try{if(!/(^|\.)ytimg\.com$/.test(new URL(thumb).hostname))thumb=''}catch(e){thumb=''}
-   if(!title||classifyFields([title,author]).action!=='allow')continue; // kein titelloses Ergebnis als 'YouTube-Video' verkaufen
-   results.push({video_id:vid,title,author,thumb,published_at:published});
-  }
-  try{
-   await env.DB.prepare(`INSERT INTO youtube_search_cache(qhash,results,created_at) VALUES(?,?,?) ON CONFLICT(qhash) DO UPDATE SET results=excluded.results,created_at=excluded.created_at`).bind(qhash,JSON.stringify(results),Date.now()).run();
-   await env.DB.prepare(`DELETE FROM youtube_search_cache WHERE created_at<?`).bind(Date.now()-86400e3).run();
-  }catch(e){}
-  return json(200,{ok:true,results});
- }
- if(path==='youtube/check'&&request.method==='POST'){
-  const id=idOk(body.video_id);if(!id)return json(400,{ok:false,error:'Kein gültiges YouTube-Video.'});
-  if(!await rateOk(env,user.id,'yt-check',60))return json(429,{ok:false,error:'Zu viele Anfragen. Bitte kurz warten.'});
-  const meta=await oembed(id,env);
-  if(meta.failed)return meta.failed==='unavailable'
-   ?json(502,{ok:false,code:'youtube_unavailable',error:'YouTube gerade nicht erreichbar – bitte gleich noch einmal versuchen.'})
-   :json(404,{ok:false,error:'Video nicht gefunden oder nicht einbettbar.'});
-  const r=await moderateFields(env,user,[meta.title,meta.author],'youtube-link');
-  if(!r.allowed)return json(403,{ok:false,...modError(r)});
-  return json(200,{ok:true,video_id:id,...meta});
- }
- if(path==='youtube/saved'){
-  if(request.method==='GET'){
-   const rows=await env.DB.prepare(`SELECT video_id,title,author,created_at FROM youtube_saved WHERE user_id=? ORDER BY created_at DESC LIMIT 200`).bind(user.id).all();
-   const saved=[];
-   for(const row of rows.results||[]){
-    if(classifyFields([row.title,row.author]).action!=='allow'){await env.DB.prepare(`DELETE FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,row.video_id).run();continue}
-    saved.push(row);
-   }
-   return json(200,{ok:true,saved});
-  }
-  if(request.method==='DELETE'){
-   const rawId=new URL(request.url).searchParams.get('video_id');
-   const id=idOk(rawId);
-   // Ehrlich statt still ok: ungueltige ID wurde nichts geloescht.
-   if(rawId&&!id)return json(400,{ok:false,code:'video_invalid',error:'Kein gültiges YouTube-Video.'});
-   let delChanges=0;
-   if(id){const del=await env.DB.prepare(`DELETE FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,id).run();delChanges=(del&&del.meta&&del.meta.changes)||0}
-   // 88/4268: deleted=Zielzustand (Frontend-Pending), already_deleted
-   // unterscheidet ehrlich "war schon weg" von echtem Loeschen.
-   return json(200,{ok:true,deleted:!!id,already_deleted:!!id&&delChanges===0});
-  }
-  if(request.method==='POST'){
-   const id=idOk(body.video_id);if(!id)return json(400,{ok:false,error:'Kein gültiges YouTube-Video.'});
-   if(!await rateOk(env,user.id,'yt-check',60))return json(429,{ok:false,error:'Zu viele Anfragen. Bitte kurz warten.'});
-   const cnt=await env.DB.prepare(`SELECT COUNT(*) AS n FROM youtube_saved WHERE user_id=?`).bind(user.id).first();
-   const has=await env.DB.prepare(`SELECT video_id FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,id).first();
-   if(!has&&cnt&&cnt.n>=200)return json(409,{ok:false,error:'Maximal 200 gemerkte Videos. Bitte erst eins entfernen.'});
-   const meta=await oembed(id,env);
-   if(meta.failed)return meta.failed==='unavailable'
-    ?json(502,{ok:false,code:'youtube_unavailable',error:'YouTube gerade nicht erreichbar – bitte gleich noch einmal versuchen.'})
-    :json(404,{ok:false,error:'Video nicht gefunden oder nicht einbettbar.'});
-   const r=await moderateFields(env,user,[meta.title,meta.author],'youtube-saved');
-   if(!r.allowed)return json(403,{ok:false,...modError(r)});
-   await env.DB.prepare(`INSERT INTO youtube_saved(user_id,video_id,title,author) VALUES(?,?,?,?) ON CONFLICT(user_id,video_id) DO UPDATE SET title=excluded.title,author=excluded.author`).bind(user.id,id,meta.title||null,meta.author||null).run();
-   return json(200,{ok:true,video_id:id,...meta});
-  }
  }
  if(path==='me/moderation'&&request.method==='GET'){
   await env.DB.prepare(`UPDATE moderation_warnings SET status='expired' WHERE user_id=? AND status='active' AND julianday(expires_at)<=julianday('now')`).bind(user.id).run(); // Snapshot 50: abgelaufene nicht als aktiv zeigen
@@ -3361,7 +3227,10 @@ export async function handleModeration(request,env,path){
   const open=await env.DB.prepare(`SELECT id FROM moderation_appeals WHERE user_id=? AND status='open'`).bind(user.id).first();
   if(open)return json(409,{ok:false,error:'Dein Einspruch ist schon gesendet und wird geprüft.'});
   let ins;try{ins=await env.DB.prepare(`INSERT INTO moderation_appeals(user_id,text) VALUES(?,?)`).bind(user.id,text).run()}
-  catch(e){return json(409,{ok:false,error:'Dein Einspruch ist schon gesendet und wird geprüft.'})}
+  catch(e){ // 115: 409 nur bei wirklich offenem Einspruch, sonst ehrlich 503 statt Fake-Erfolg
+   const again=await env.DB.prepare(`SELECT id FROM moderation_appeals WHERE user_id=? AND status='open'`).bind(user.id).first().catch(()=>null);
+   if(again)return json(409,{ok:false,error:'Dein Einspruch ist schon gesendet und wird geprüft.'});
+   return json(503,{ok:false,code:'temporarily_unavailable',error:'Einspruch gerade nicht möglich. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.'})}
   return json(200,{ok:true,appeal_id:ins&&ins.meta?ins.meta.last_row_id:null,appeal_status:'open',message:'Einspruch gesendet. Ein Admin prüft ihn.'});
  }
  if(path.startsWith('admin/moderation')){
