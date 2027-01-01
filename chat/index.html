@@ -4,11 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=121" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=121"><link rel="manifest" href="/manifest.webmanifest?v=121">
-<link rel="stylesheet" href="chat.css?v=121">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=122" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=122"><link rel="manifest" href="/manifest.webmanifest?v=122">
+<link rel="stylesheet" href="chat.css?v=122">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 126 / KI1 (8001-8010): Chatliste kompakt
+  wie WhatsApp, oberer Bereich Suche/Filter/Gruppe(+ klein)/
+  Meldungen/Support auf-/zuklappbar standard ZU, Zustand
+  gemerkt (schon vor erstem Zeichnen, kein Aufblitzen/
+  Springen; andere Tabs synchron), Esc schliesst, keine
+  Erklaertexte im Klappbereich/Kontakte, Trefferflaechen
+  48px bei kleiner Optik, unten in allen Listen Platz fuer
+  Navigation (letzte Zeile komplett sichtbar), Zaehler
+  kurz ohne Live-Ansage-Spam, geoeffneter Chat Bestand
+  (Avatar+Name, Match Video/Anruf, Muster, Datum Mitte,
+  runde Leiste, gruener Mikro, Voice-only, Gruppen),
+  Auto-Live ohne Flackern/Scroll/Fokus, Kern/Loeschliste
+  Bestand geprueft, ?v=122, 2027.01.01-122.
   Flivanto Snapshot 125 / KI1 (7901-7910): Chatliste kompakt
   wie WhatsApp (Hats-Screenshot): kein grosser Flivanto/
   Chats-Kopf, keine langen Erklaertexte, nur schmale Zeile
@@ -21,7 +34,7 @@
   Platz fuer Navigation. Geoeffneter Chat unveraendert
   WhatsApp (Bild+Name, Video/Anruf Match, Muster, Datum
   Mitte, runde Leiste, gruener Mikro, Voice-only).
-  ?v=121, 2027.01.01-121.
+  ?v=122, 2027.01.01-121.
   Flivanto Snapshot 124 / KI1 (7801-7810): Chat wie WhatsApp
   eigenes Design, 100x kleinlich + Hats-Loeschliste komplett:
   Postfach-Alt-Tab raus (Chats+Gruppen+Matches eine Liste,
@@ -286,13 +299,13 @@
     <header class="flvc-top flvc-top-compact">
       <div class="flvc-list-bar">
         <h1 class="flvc-h1 flvc-list-title">Chats</h1>
-        <p id="flvc-room-count" class="flvc-room-count" role="status" aria-live="polite"></p>
+        <p id="flvc-room-count" class="flvc-room-count"></p>
         <button type="button" id="flvc-create-open" class="flvc-plus-btn"
-                aria-label="Gruppe erstellen" title="Gruppe erstellen">＋</button>
+                aria-label="Gruppe erstellen" title="Gruppe erstellen"><svg class="flvc-plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <button type="button" id="flvc-top-toggle" class="flvc-top-toggle"
                 aria-expanded="false" aria-controls="flvc-top-panel"
                 aria-label="Suche, Filter und mehr anzeigen"
-                title="Suche, Filter und mehr"><span class="flvc-top-chev" aria-hidden="true">⌄</span></button>
+                title="Suche, Filter und mehr"><svg class="flvc-top-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
       <div id="flvc-top-panel" class="flvc-top-panel" hidden>
         <label class="flvc-sr" for="flvc-search">Chats suchen</label>
@@ -307,10 +320,10 @@
           <button type="button" id="flvc-admin-open" class="flvc-btn ghost flvc-top-menu-btn" hidden>🛡️ Meldungen</button>
           <button type="button" class="flvc-btn ghost flvc-support-open flvc-top-menu-btn">🛟 Support / Bug</button>
         </div>
-        <p class="flvc-support-note">🎙️ Nur Sprachnachricht · 🤖 Test-Bot = keine echte Person</p>
       </div>
     </header>
 
+    <script>/*126/8001 Zustand vor erstem Zeichnen: kein Aufblitzen/Springen*/try{var o=localStorage.getItem('flvc-chat-top-open-v1');if(o===null)o=sessionStorage.getItem('flvc-chat-top-open-v1');if(o==='1'){document.getElementById('flvc-top-panel').hidden=false;var t=document.getElementById('flvc-top-toggle');t.setAttribute('aria-expanded','true');t.setAttribute('aria-label','Suche, Filter und mehr ausblenden')}}catch(e){}</script>
     <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
     <div id="flvc-rooms" class="flvc-rooms" aria-live="off"></div>
   </section>
@@ -337,13 +350,17 @@
 
     <button type="button" id="flvc-jump-new" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
 
-    <!-- Snapshot 89: Chaträume nur Sprachnachricht – kein Textfeld,
-         kein Emoji, kein Bild-Senden. Alt-Text/-Bild nur Verlauf. -->
-    <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
+    <!-- 126 TEXT: wie WhatsApp Text schreiben ODER
+         Sprachnachricht (grünes Mikro). Senden erscheint bei Text. -->
+    <div class="flvc-voice-bar" aria-label="Nachricht schreiben oder Sprachnachricht aufnehmen">
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
-          <span class="flvc-voice-note" id="flvc-room-voice-note" tabindex="0" role="button" aria-label="Nachricht: Text geht hier nicht, nur Sprachnachricht über den grünen Mikro-Knopf" title="Text geht hier nicht – nur Sprachnachricht">🎙️ Sprachnachricht</span>
+          <label class="flvc-sr" for="flvc-room-text-input">Nachricht schreiben</label>
+          <input id="flvc-room-text-input" class="flvc-text-input" type="text"
+                 placeholder="Nachricht schreiben …" maxlength="500"
+                 autocomplete="off" enterkeyhint="send">
         </div>
+        <button type="button" id="flvc-room-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
         <span id="flvc-room-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-room-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" hidden>Verwerfen</button>
@@ -363,7 +380,6 @@
   <section id="flvc-friends-view" class="flvc-view" aria-label="Freunde" hidden>
     <header class="flvc-top">
       <h1 class="flvc-h1">Kontakte</h1>
-      <p class="flvc-sub">Gegenseitig folgen = Freunde · nur 🎙️ Sprachnachricht</p>
       <!-- Snapshot 64 (1821): Freunde leicht einladen. Der Link führt
            nur zur Flivanto-Startseite (Registrierung/Anmeldung) –
            kein Referral-Code, keine Belohnung, kein automatischer
@@ -406,7 +422,7 @@
   <section id="flvc-dating-view" class="flvc-view" aria-label="Dating" hidden>
     <header class="flvc-top">
       <h1 class="flvc-h1">Dating</h1>
-      <p class="flvc-sub">18–120 · eigenes Profil + Stadt nötig · Koordinaten nie · 🎙️ erst nach Match</p>
+      <p class="flvc-sub">18–120 · Wischen: ← Nein · → Ja · ↑ Super-Like · Text erst nach Match</p>
       
     </header>
     <div id="flvc-dating-body"></div>
@@ -416,7 +432,7 @@
   <section id="flvc-inbox-view" class="flvc-view" aria-label="Postfach" hidden>
     <header class="flvc-top">
       <h1 class="flvc-h1">Postfach</h1>
-      <p class="flvc-sub">Freunde- und Match-Chats · nur 🎙️ Sprachnachricht · automatisch aktuell</p>
+      <p class="flvc-sub">Freunde- und Match-Chats · Text oder 🎙️ Sprachnachricht · automatisch aktuell</p>
       
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
@@ -461,12 +477,16 @@
     <div id="flvc-match-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Nachrichten mit deinem Match"></div>
     <button type="button" id="flvc-match-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
-    <!-- Dating nur Sprachnachricht: kein Textfeld, kein Emoji. -->
-    <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
+    <!-- 126 TEXT: Match Text ODER Sprachnachricht. -->
+    <div class="flvc-voice-bar" aria-label="Nachricht schreiben oder Sprachnachricht aufnehmen">
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
-          <span class="flvc-voice-note" tabindex="0" role="button" aria-label="Nachricht: Text geht hier nicht, nur Sprachnachricht über den grünen Mikro-Knopf" title="Text geht hier nicht – nur Sprachnachricht">🎙️ Sprachnachricht</span>
+          <label class="flvc-sr" for="flvc-match-text-input">Nachricht schreiben</label>
+          <input id="flvc-match-text-input" class="flvc-text-input" type="text"
+                 placeholder="Nachricht schreiben …" maxlength="1000"
+                 autocomplete="off" enterkeyhint="send">
         </div>
+        <button type="button" id="flvc-match-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
         <span id="flvc-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" hidden>Verwerfen</button>
@@ -496,14 +516,18 @@
     </header>
     <p id="flvc-friend-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
     <div id="flvc-friend-messages" class="flvc-messages" role="log" aria-live="off"
-         aria-label="Sprachnachrichten mit deinem Freund"></div>
+         aria-label="Nachrichten mit deinem Freund"></div>
     <button type="button" id="flvc-friend-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
-    <!-- Freunde nur Sprachnachricht: kein Textfeld, kein Emoji, kein Bild. -->
-    <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
+    <!-- 126 TEXT: Freunde Text ODER Sprachnachricht. -->
+    <div class="flvc-voice-bar" aria-label="Nachricht schreiben oder Sprachnachricht aufnehmen">
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
-          <span class="flvc-voice-note" tabindex="0" role="button" aria-label="Nachricht: Text geht hier nicht, nur Sprachnachricht über den grünen Mikro-Knopf" title="Text geht hier nicht – nur Sprachnachricht">🎙️ Sprachnachricht</span>
+          <label class="flvc-sr" for="flvc-friend-text-input">Nachricht schreiben</label>
+          <input id="flvc-friend-text-input" class="flvc-text-input" type="text"
+                 placeholder="Nachricht schreiben …" maxlength="1000"
+                 autocomplete="off" enterkeyhint="send">
         </div>
+        <button type="button" id="flvc-friend-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
         <span id="flvc-friend-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-friend-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" hidden>Verwerfen</button>
@@ -790,6 +814,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=121" defer></script>
+<script src="chat.js?v=122" defer></script>
 </body>
 </html>

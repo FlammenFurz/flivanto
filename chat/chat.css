@@ -908,3 +908,74 @@ button.flvc-ava img{border-radius:50%}
 .flvc-search-clear{width:40px;height:40px;right:4px}
 .flvc-room-meta .flvc-creator-chip button.flvc-ava::after{inset:-6px}
 .flvc-toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+
+/* 126/8001-8010: kompakt wie WhatsApp, pingelig.
+   Trefferflaeche 48px bei kleiner Optik (+/Pfeil 44,
+   Suche-X 40), Filter/Menue etwas hoeher, unten in
+   ALLEN Listen Platz fuer die Navigation (letzte
+   Zeile komplett sichtbar, nicht nur Chats). */
+.flvc-plus-btn,.flvc-top-toggle{position:relative}
+.flvc-plus-btn::after,.flvc-top-toggle::after{content:"";
+ position:absolute;inset:-2px;border-radius:50%}
+.flvc-plus-svg{width:20px;height:20px;display:block}
+.flvc-top-chev{width:20px;height:20px}
+.flvc-top-panel .flvc-search-clear::after{content:"";
+ position:absolute;inset:-4px;border-radius:50%}
+.flvc-top-panel .flvc-filter{min-height:40px}
+.flvc-top-menu-btn{min-height:44px}
+#flvc-friends-view,#flvc-dating-view,#flvc-inbox-view{
+ padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+@media (max-width:340px){
+ .flvc-plus-btn::after,.flvc-top-toggle::after{inset:-4px}}
+@media (prefers-reduced-motion:reduce){
+ .flvc-top-chev{transition:none}}
+
+/* 126 TEXT+DATING: WhatsApp-Eingabe (Textfeld + grünes
+   Mikro, Senden erscheint bei Text), Bubbles eigene
+   dunkelgrün / andere dunkel, Dating-Karte groß mit
+   X/Herz/Stern/Zurück, Filter kompakt, Leerzustand klein. */
+.flvc-text-input{flex:1;min-width:0;border:0;outline:0;background:transparent;
+ color:var(--txt);font:inherit;font-size:16px;min-height:44px;padding:6px 2px}
+.flvc-text-input::placeholder{color:var(--mut)}
+.flvc-msg-pill{cursor:text}
+.flvc-msg-pill:focus-within{border-color:#22c55e;
+ box-shadow:0 0 0 2px rgba(34,197,94,.35),0 6px 18px rgba(0,0,0,.4)}
+.flvc-btn.flvc-text-send{width:54px;height:54px;min-width:54px;border-radius:50%;
+ padding:0;font-size:22px;display:grid;place-items:center;flex:0 0 auto;
+ background:linear-gradient(135deg,#22c55e,#0e9f6e);color:#fff;
+ box-shadow:0 6px 20px rgba(34,197,94,.45)}
+.flvc-btn.flvc-text-send[hidden]{display:none}
+.flvc-msg{background:#1f2c34;color:#e9edef;border-color:rgba(255,255,255,.08);
+ white-space:pre-wrap;overflow-wrap:anywhere}
+.flvc-msg-row.mine .flvc-msg{background:#005c4b;color:#e7ffdb;
+ border-color:rgba(46,230,168,.25)}
+.flvc-dating-hero{width:100%;aspect-ratio:4/5;max-height:62dvh;object-fit:cover;
+ border-radius:20px;margin-top:12px;display:block;background:var(--card2)}
+.flvc-dating-hero-fallback{display:grid;place-items:center;font-size:96px;
+ font-weight:900;color:#fff;
+ background:linear-gradient(150deg,var(--pink),var(--vio),var(--blue))}
+.flvc-swipe-actions{grid-template-columns:1fr 1fr 1fr 1fr}
+.flvc-swipe-actions .flvc-btn{border-radius:999px;font-size:20px}
+.flvc-swipe-actions .pass{color:#ff5470}
+.flvc-swipe-actions .like{background:linear-gradient(135deg,#22c55e,#0e9f6e);color:#fff}
+.flvc-swipe-actions .super{color:#38bdf8}
+.flvc-swipe-actions .undo{color:#facc15}
+.flvc-swipe-actions .undo:disabled{opacity:.35}
+.flvc-dating-card.swipe-super{outline:3px solid #38bdf8}
+.flvc-dating-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:end;
+ margin:10px 0}
+.flvc-dating-filters label{display:flex;flex-direction:column;gap:4px;
+ font-size:12px;font-weight:800;color:var(--mut)}
+.flvc-dating-filters input,.flvc-dating-filters select{min-height:44px;
+ border-radius:12px;border:1px solid var(--line);background:var(--card2);
+ color:var(--txt);padding:8px 10px;font:inherit;max-width:110px}
+.flvc-dating-empty-compact{padding:18px 14px;text-align:center}
+@media (max-width:420px){
+ .flvc-swipe-actions{gap:6px}
+ .flvc-swipe-actions .flvc-btn{min-height:52px;padding:8px 4px}
+ .flvc-btn.flvc-text-send{width:50px;height:50px;min-width:50px}
+}
+@media (forced-colors:active){
+ .flvc-btn.flvc-text-send{forced-color-adjust:none;background:#0e9f6e;
+  color:#fff;border:1px solid ButtonText}
+}
