@@ -3296,3 +3296,151 @@ html{scroll-padding-bottom:calc(112px +
 .fun-bubble109{max-width:min(62vw,240px);font-size:12px;
  padding:5px 9px;border-width:2px;border-radius:12px;line-height:1.25}
 @media print{.ludo-dice-layer109,.fun-bubble109{display:none!important}}
+
+/* ===== Snapshot 129 (KI4, 8331-8340 + Hats 23:08/23:09) =====
+   Genau 8 Spiele, Spieleliste schoener, Kniffel in Karte,
+   Mensch-Wuerfel DEUTLICH kleiner an Hausecke, verdeckt
+   nichts, eigener Wuerfel klar antippbar wenn dran.
+   Fehler vorher: Namens-Chip (86px) machte Container
+   ~102px breit, Wuerfel (40/64px) lag mitten auf der
+   Hausfigur; Tap loeste nichts aus (s. games.js 129).
+   Jetzt: Container fest 56px, sichtbar 34px opak weiss
+   mit Farb-Rand + dunklen Augen (klar lesbar, nie
+   transparent), Treffer 58px unsichtbar um den Wuerfel,
+   Namens-Chip raus aus dem Overlay (Name steht in den
+   Status-Chips unter dem Brett + Haus-Label), Wuerfel
+   ragt nur 23px ins Brett (Hausfigur-Mitte ~12,3% =
+   39px bei 320px Brett, Figur-Rand ~28px: frei). */
+.ludo-dice-layer109{z-index:20}
+.ludo-house-die109{width:56px;height:56px;padding:11px;
+ box-sizing:border-box;gap:0;z-index:20}
+.ludo-house-die109.die-0{left:-22px;top:-22px}
+.ludo-house-die109.die-1{right:-22px;top:-22px}
+.ludo-house-die109.die-2{right:-22px;bottom:-22px}
+.ludo-house-die109.die-3{left:-22px;bottom:-22px}
+.ludo-house-die109 .die-name109{display:none}
+.ludo-house-die109 .dice-scene{width:34px!important;
+ height:34px!important;min-width:34px!important;
+ min-height:34px!important;opacity:1!important;
+ pointer-events:none}
+.ludo-house-die109 .dice-face{background:#ffffff;
+ color:#17102e;border:3px solid var(--pc);
+ border-radius:9px;opacity:1;
+ box-shadow:inset 0 -4px 8px #00000022,0 2px 6px #000a}
+.ludo-house-die109 .dice-pips{width:86%;height:86%;padding:4%}
+.ludo-house-die109 .dice-pip.on{background:#17102e;margin:8%}
+.ludo-house-die109 .dice-front{transform:translateZ(17px)}
+.ludo-house-die109 .dice-back{transform:rotateY(180deg) translateZ(17px)}
+.ludo-house-die109 .dice-right{transform:rotateY(90deg) translateZ(17px)}
+.ludo-house-die109 .dice-left{transform:rotateY(-90deg) translateZ(17px)}
+.ludo-house-die109 .dice-top{transform:rotateX(90deg) translateZ(17px)}
+.ludo-house-die109 .dice-bottom{transform:rotateX(-90deg) translateZ(17px)}
+.ludo-house-die109.inactive{opacity:1}
+.ludo-house-die109.inactive .dice-scene{filter:none;opacity:.92!important}
+/* Eigener Wuerfel wenn dran: klar antippbar, 58px Treffer
+   (unsichtbares ::before), gruener Ring + Puls nur am
+   aktiven Wuerfel (keine Brett-Animation zeitgleich). */
+.ludo-house-die109 .dice-scene.can-roll{pointer-events:auto;
+ cursor:pointer;touch-action:none;outline:3px solid #2ee66b;
+ outline-offset:2px;border-radius:11px;
+ box-shadow:0 0 0 3px #07031a,0 0 18px #2ee66bcc}
+.ludo-house-die109 .dice-scene.can-roll::before{content:"";
+ position:absolute;inset:-12px;border-radius:50%;
+ pointer-events:auto}
+.ludo-house-die109.active.mine .dice-scene.can-roll{
+ animation:diePulse129 1s ease-in-out infinite alternate}
+@keyframes diePulse129{from{box-shadow:0 0 0 3px #07031a,0 0 8px #2ee66b88}
+ to{box-shadow:0 0 0 3px #07031a,0 0 22px #2ee66b}}
+@media(prefers-reduced-motion:reduce){
+ .ludo-house-die109.active.mine .dice-scene.can-roll{animation:none}}
+/* WebGL 3D wie 2D: Wuerfel-Layer ueber Canvas, Ziel-Tanz
+   nur im Canvas (DOM-Tanz aus), Canvas verdeckt Wuerfel nie. */
+.mensch3d129-canvas{touch-action:none;overscroll-behavior:contain}
+.board3d-scene.webgl129-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl129-on .ludo-dice-layer109{z-index:20}
+/* Spieleliste schoener, Kniffel bleibt in der Karte:
+   Kachel-Wuerfel kleiner+zentriert, Vorschau eine Reihe
+   schrumpfend in der Karte, Karten-Fokus klar. */
+.game .ico{display:flex;align-items:center;justify-content:center}
+.game[data-type="kniffel"] .ico{font-size:15px;letter-spacing:-4px;
+ padding-right:4px;overflow:hidden}
+.pv-kniffel{max-width:100%;overflow:hidden}
+.pv-kniffel-dice{max-width:100%}
+.game:focus-within{outline:2px solid #22c8ff;outline-offset:2px}
+@media print{.mensch3d129-wrap,.ludo-dice-layer109{display:none!important}}
+
+/* 129 (Hats 23:10): EIN Wuerfel Brettmitte, passend
+   (40px, Logo rundherum sichtbar, Ziel-Figuren frei),
+   leuchtet/glueht in Farbe des Spielers am Zug (--pc),
+   nur aktiver Spieler antippen (58-64px Treffer),
+   Augen klar opak weiss/dunkel, nie transparent.
+   Ersetzt Hausecken-Wuerfel (Regeln oben bleiben als
+   Fallback-Basis, Mitte gewinnt durch Reihenfolge). */
+.ludo-center-die129{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ padding:12px;z-index:21}
+.ludo-center-die129 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important;
+ border-radius:12px;
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),
+  0 0 34px var(--pc)}
+.ludo-center-die129 .dice-face{background:#ffffff;
+ color:#17102e;border:3px solid var(--pc);opacity:1}
+.ludo-center-die129 .dice-front{transform:translateZ(20px)}
+.ludo-center-die129 .dice-back{transform:rotateY(180deg) translateZ(20px)}
+.ludo-center-die129 .dice-right{transform:rotateY(90deg) translateZ(20px)}
+.ludo-center-die129 .dice-left{transform:rotateY(-90deg) translateZ(20px)}
+.ludo-center-die129 .dice-top{transform:rotateX(90deg) translateZ(20px)}
+.ludo-center-die129 .dice-bottom{transform:rotateX(-90deg) translateZ(20px)}
+.ludo-center-die129.active .dice-scene{
+ animation:dieGlow129 1s ease-in-out infinite alternate}
+@keyframes dieGlow129{
+ from{box-shadow:0 0 0 3px #07031a,0 0 10px var(--pc),0 0 22px var(--pc)}
+ to{box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),0 0 44px var(--pc)}}
+.ludo-center-die129 .dice-scene.can-roll{outline:3px solid #2ee66b;
+ outline-offset:3px;pointer-events:auto;cursor:pointer}
+.ludo-center-die129 .dice-scene.can-roll::before{inset:-12px}
+.ludo-center-die129.inactive .dice-scene{opacity:.95!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-center-die129.active .dice-scene{animation:none}}
+
+/* 129 (Hats 23:12): Figur im Wuerfel-Weg faellt um und
+   steht am exakt gleichen Punkt wieder auf (nur
+   Animation 520ms, left/top/Spielstand unveraendert,
+   endet innerhalb des 980ms-Wuerfel-Schritts). */
+.ludo-token.dice-knocked129 .pawn3d{
+ animation:diceKnock129 .52s ease-in-out both!important;
+ transform-origin:50% 92%}
+@keyframes diceKnock129{
+ 0%{transform:rotate(0deg) translateY(0)}
+ 35%{transform:rotate(-78deg) translateY(6%)}
+ 55%{transform:rotate(-84deg) translateY(8%)}
+ 80%{transform:rotate(9deg) translateY(-4%)}
+ 100%{transform:rotate(0deg) translateY(0)}}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.dice-knocked129 .pawn3d{animation:none!important}}
+
+/* 129 Zauber: magische Funken auf dem Wuerfel-Pfad
+   (aktive Farbe + Gold), nur im Wuerfel-Schritt,
+   pointer-events aus, danach per JS entfernt. */
+.magic-spark129{position:absolute;width:11px;height:11px;
+ margin:-5px 0 0 -5px;pointer-events:none;z-index:22;
+ background:radial-gradient(circle,#fff 0 18%,#ffd60a 38%,
+  var(--pc,#c77dff) 68%,transparent 72%);
+ clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,
+  38% 62%,0 50%,38% 38%);
+ opacity:0;animation:magicSpark129 .42s ease-out both;
+ filter:drop-shadow(0 0 6px var(--pc,#c77dff))}
+@keyframes magicSpark129{
+ 0%{opacity:0;transform:scale(.3) rotate(0deg)}
+ 35%{opacity:1;transform:scale(1.25) rotate(70deg)}
+ 100%{opacity:0;transform:scale(.4) rotate(150deg) translateY(-8px)}}
+.ludo-token.dice-knocked129::after{content:"✦";position:absolute;
+ right:-4px;top:-10px;color:#ffd60a;font-size:16px;
+ text-shadow:0 0 8px var(--pc,#c77dff);pointer-events:none;
+ animation:magicSpark129 .52s ease-out both}
+@media(prefers-reduced-motion:reduce){
+ .magic-spark129,.ludo-token.dice-knocked129::after{display:none}}

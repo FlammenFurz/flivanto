@@ -1,3 +1,18 @@
+// Snapshot 129 (KI4, Aufgaben 8331-8340): genau 8
+// Spiele kein neues, Spieleliste schoener (Kniffel
+// in Karte, s. games.css 129), Mensch Raum genau 1
+// + Ersteller Mitglied (client_room_id bleibt bis
+// Erfolg stabil, ID-Typen normalisiert), EIN Wuerfel
+// Brettmitte passend 40px, Farbe Spieler am Zug
+// leuchtet, nur aktiver antippen, Tap wuerfelt
+// (pointerup-Fix), Augen klar opak, Logo/Figuren
+// frei, 2D/3D; Raum verlassen bei Tabwechsel/
+// Hintergrund/Schliessen/Back (Host=beendet, Gast=
+// Platz frei/Bot), Liste auto-live ohne alte Raeume,
+// lustig+fluessig, Animationen NIE zeitgleich, Ziel
+// tanzt, Scherben/Arschtritt/Blitz, 10s/Werfen-
+// Pflicht, mensch3d129.js bevorzugt (128/...-Aliase
+// bleiben), Wrap/CSS webgl129-on. AUDIT129-KI4.
 // Snapshot 127 (KI3, Aufgaben 8121-8130): Spieleliste
 // schoener, genau 8 Spiele kein neues, mensch3d128.js
 // unveraendert (Umbenennen macht der Integrator).
@@ -1000,7 +1015,7 @@
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
     quiz: 'Alle beantworten dieselbe Frage gleichzeitig: Du siehst eine Frage mit 4 Antworten (A, B, C, D) und einen Timer. Tippe die Antwort an, die du für richtig hältst, bevor die Zeit abläuft – deine Wahl steht dann fest und kann nicht mehr geändert werden. Richtig gibt Punkte, schnell richtig gibt noch mehr Punkte, falsch oder keine Antwort gibt keine Punkte. Nach jeder Frage zeigt die Auflösung die richtige Antwort und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt.',
-    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – ziehst du stattdessen eine andere Figur oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück ins Haus. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln. Jeder Spieler hat genau einen eigenen Würfel direkt an seinem Haus in der Brettecke (kein Würfel in der Brettmitte, kein zweiter Würfel) und nur der Würfel des Spielers am Zug ist aktiv. Die Figuren machen Sprüche und reagieren lustig: bei einer 6, beim Rauskommen, beim Arschtritt, im Ziel und beim Blitz gibt es eine Sprechblase. Alle Animationen laufen nacheinander: erst der eigene Würfel, dann Figur, dann Arschtritt, Flug und Bildschirm-Scherben – der nächste würfelt erst, wenn alles fertig ist, und der 10-s-Countdown startet erst dann. Figuren im Ziel tanzen die ganze Zeit. In der 3D-Ansicht steht das Brett als WebGL-Brett im UE5-Look da (eigene lokale Engine, kein UE5- oder Three.js-Original: Glas, Neon-Licht, Schatten, Reflexion); ohne WebGL oder in 2D-Ansicht läuft dasselbe Spiel als 2D-Brett.'
+    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – ziehst du stattdessen eine andere Figur oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück ins Haus. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln. In der Brettmitte steht genau ein passender Würfel in der Farbe des Spielers, der dran ist – er leuchtet magisch in seiner Farbe, rollt mit Zauber-Funken über das Brett und wirft Figuren im Weg nur als Animation um (sie stehen am gleichen Feld wieder auf) und nur der Spieler am Zug kann ihn antippen und würfeln. Die Figuren machen Sprüche und reagieren lustig: bei einer 6, beim Rauskommen, beim Arschtritt, im Ziel und beim Blitz gibt es eine Sprechblase. Alle Animationen laufen nacheinander: erst der eigene Würfel, dann Figur, dann Arschtritt, Flug und Bildschirm-Scherben – der nächste würfelt erst, wenn alles fertig ist, und der 10-s-Countdown startet erst dann. Figuren im Ziel tanzen die ganze Zeit. In der 3D-Ansicht steht das Brett als WebGL-Brett im UE5-Look da (eigene lokale Engine, kein UE5- oder Three.js-Original: Glas, Neon-Licht, Schatten, Reflexion); ohne WebGL oder in 2D-Ansicht läuft dasselbe Spiel als 2D-Brett.'
   };
 
   // Snapshot 64 (1831-1840): Kurzregel je Spiel fuer die
@@ -4085,6 +4100,7 @@
     // deklariert (Hoisting), speaking dann schon gesetzt.
     // Snapshot 91: gleiches fuer Chat-/Vorschau-Audio und
     // eine laufende Aufnahme (Geist-Audio/-Mikrofon).
+    leaveRoomOnExit129('tab'); // 129 anderer Reiter = Raum beendet
     stopSpeak91();
     pauseVoiceAudios91();
     abortVoiceRecording91('du bist zu Live gewechselt'); // 124
@@ -4095,6 +4111,102 @@
   // den applyHash dort kennt). In der Shell geht nur die Nachricht –
   // die Shell kennt kein Hash-Ziel, das wird hier nicht vorgetäuscht.
   function goLive() { go('flivanto:open-live', '../live/index.html#games'); }
+  // 129 (Hats 23:08): Spiele-Raum verlassen bei Tabwechsel
+  // (Home/Dating/Chat/Live/Profil), App schliessen/
+  // Hintergrund/Back raus. Literal: anderer Reiter =
+  // Raum beendet. Host geht = Raum ended (Backend),
+  // Gast geht = Platz frei bzw. Bot uebernimmt (Backend
+  // seatToBot). Nur Spiele-Raeume. keepalive-Fetch mit
+  // CSRF-Header ueberlebt Unload (sendBeacon kann keinen
+  // Header = Backend-CSRF wuerde ablehnen).
+  var exitLeave129Room = null;
+  function sendLeave129(id, reason) {
+    if (!id || exitLeave129Room === String(id)) return false;
+    exitLeave129Room = String(id);
+    try { sessionStorage.removeItem('flivanto-game-room'); }
+    catch (e) {}
+    try {
+      var pr = fetch('/api/game-rooms/' +
+        encodeURIComponent(id) + '/leave', {
+        method: 'POST', credentials: 'same-origin',
+        cache: 'no-store', keepalive: true,
+        headers: { 'content-type': 'application/json',
+          'x-flivanto-csrf': '1' },
+        body: JSON.stringify({ reason129: reason || 'exit' }) });
+      if (pr && pr.catch) pr.catch(function () {});
+    } catch (e2) {}
+    return true;
+  }
+  function leaveRoomOnExit129(reason) {
+    if (typeof currentRoom === 'undefined' || !currentRoom)
+      return false;
+    var room129 = currentRoom;
+    if (room129.status === 'finished') return false;
+    var isHost129 = typeof roomMeId !== 'undefined' &&
+      roomMeId != null && room129.hostId === roomMeId;
+    var me129 = typeof meInRoom === 'function' ? meInRoom() : null;
+    if (!me129 && !isHost129) return false;
+    if (!sendLeave129(room129.id, reason)) return false;
+    if (reason !== 'pagehide' && reason !== 'beforeunload') {
+      if (typeof clearRoom === 'function') clearRoom();
+      if (typeof roomMsg === 'function')
+        roomMsg(isHost129
+          ? 'Raum beendet – du hast den Spiele-Raum verlassen.'
+          : 'Spiele-Raum verlassen – dein Platz ist frei / ein Bot übernimmt.');
+      if (typeof loadPublicRooms === 'function')
+        loadPublicRooms(true); // Liste sofort auto-live
+    }
+    return true;
+  }
+  // 129 kein Doppelraum: vor Erstellen/Beitreten alten
+  // Raum erst verlassen (Host: beendet). Fehler = Abbruch,
+  // kein zweiter Raum neben dem alten.
+  async function leaveOldRoom129() {
+    if (typeof currentRoom === 'undefined' || !currentRoom ||
+        currentRoom.status === 'finished') return true;
+    var oldId129 = currentRoom.id;
+    try {
+      await roomApi('/' + oldId129 + '/leave', 'POST',
+        { reason129: 'switch-room' });
+    } catch (e) {
+      if (!e || e.status !== 404) return false;
+    }
+    exitLeave129Room = String(oldId129);
+    if (typeof clearRoom === 'function') clearRoom();
+    return true;
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', function () {
+      leaveRoomOnExit129('pagehide'); });
+    window.addEventListener('beforeunload', function () {
+      leaveRoomOnExit129('beforeunload'); });
+    window.addEventListener('pageshow', function (e) {
+      // BFCache-Rueckkehr: alter Raum ist beendet/verlassen,
+      // nie wiederbeleben - Liste frisch laden.
+      if (e && e.persisted && exitLeave129Room &&
+          typeof currentRoom !== 'undefined' && currentRoom &&
+          String(currentRoom.id) === exitLeave129Room) {
+        if (typeof clearRoom === 'function') clearRoom();
+        if (typeof loadPublicRooms === 'function')
+          loadPublicRooms(true);
+      }
+    });
+    window.addEventListener('message', function (e) {
+      if (!e || e.origin !== location.origin ||
+          e.source !== parent) return;
+      var d129 = e.data;
+      var type129 = typeof d129 === 'string' ? d129
+        : (d129 && d129.type) || '';
+      // Shell meldet Tabwechsel (Koordinator) oder Bereich
+      // wechselt weg: Raum sofort verlassen/beenden.
+      if (['flivanto:tab-change', 'flivanto:area-change',
+           'flivanto:leave-games', 'flivanto:open-home',
+           'flivanto:open-dating', 'flivanto:open-chat',
+           'flivanto:open-live', 'flivanto:open-profile',
+           'flivanto:open-news'].indexOf(type129) >= 0)
+        leaveRoomOnExit129('tab');
+    });
+  }
   // 124 Kern-Loeschung: kein Feed-/Create-/Videochat-
   // Link und kein doppeltes Menue in games/ (Home-
   // Knoepfe + goHome entfernt). Das Shell-Menue ist das
@@ -4302,17 +4414,15 @@
     var id = (typeof currentRoom !== 'undefined' && currentRoom &&
       currentRoom.id) ||
       (item && item.level.split(':').slice(1).join(':')) || null;
-    if (typeof currentRoom !== 'undefined' && currentRoom &&
+    // 129: Back raus = Raum verlassen (Host: beendet,
+    // Gast: Platz frei/Bot), kein Wieder-Oeffnen alter Raeume.
+    if (!leaveRoomOnExit129('back') &&
+        typeof currentRoom !== 'undefined' && currentRoom &&
         typeof clearRoom === 'function') clearRoom();
     setChatOpen71(true); // naechster Raum startet mit offenem Chat
-    if (id) {
-      try { sessionStorage.setItem('flivanto-game-room', String(id)); }
-      catch (e) {}
-    }
+    try { sessionStorage.removeItem('flivanto-game-room'); }
+    catch (e) {}
     if (typeof updateReopenBtn === 'function') updateReopenBtn();
-    if (typeof roomMsg === 'function')
-      roomMsg('↩️ Zurück zur Raumliste – der Raum läuft weiter. ' +
-        '„Letzten Raum wieder öffnen“ bringt dich zurück ins Spiel.');
     var panel = $('roomPanel');
     if (panel && panel.scrollIntoView)
       panel.scrollIntoView({ block: 'start' });
@@ -5249,7 +5359,7 @@
   // pollt sofort (visibilitychange unten). 429-Backoff
   // (pollWait98) gewinnt immer ueber das Intervall.
   var AUTO113 = { playingMs: 1000, waitingMs: 2500, // 114 quasi live
-    hiddenMs: 5000, chatMs: 2800, publicMs: 15000,
+    hiddenMs: 5000, chatMs: 2800, publicMs: 4000, // 129 Liste sofort auto-live
     liveMs: 20000 };
   function autoPollMs113(status, hidden) {
     if (status === 'finished' || !status) return 0;
@@ -5499,7 +5609,12 @@
         if (aiM102) counts102.bots++; else counts102.humans++;
       }
       var prioM102 = !!m.is_host ||
-        (r.my_user_id != null && m.user_id === r.my_user_id);
+        // 129: Zahl/String-Mismatch (7 vs "7") liess mich/
+        // Host aus der gedeckelten Liste fallen.
+        (seatText123(r.my_user_id) != null &&
+          seatText123(m.user_id) === seatText123(r.my_user_id)) ||
+        (seatText123(r.host_id) != null &&
+          seatText123(m.user_id) === seatText123(r.host_id));
       if (prioM102 && keptPrio102 < 8) keptPrio102++;
       else if (specM102 ? keptSpec102 >= 120 : keptSeated102 >= 24)
         return;
@@ -5588,16 +5703,14 @@
       mySeat: seatKey124(r.my_seat) }; // 124 Sitz 0 bleibt "0"
   }
   function rememberRoom() {
-    try {
-      if (currentRoom) sessionStorage.setItem('flivanto-game-room', String(currentRoom.id));
-      else sessionStorage.removeItem('flivanto-game-room');
-    } catch (e) {}
+    // 129: kein alter Raum wird gemerkt/wiedergeoeffnet.
+    try { sessionStorage.removeItem('flivanto-game-room'); }
+    catch (e) {}
     updateReopenBtn();
   }
   function updateReopenBtn() {
-    var id = null;
-    try { id = sessionStorage.getItem('flivanto-game-room'); } catch (e) {}
-    $('roomReopen').hidden = !id || !!currentRoom;
+    var b129 = $('roomReopen');
+    if (b129) b129.hidden = true; // 129 kein Reopen alter Raeume
   }
   // Snapshot 71: Raum-Einstieg = Ebenen Spiel + Chat (Chat
   // startet offen, erstes Zurueck schliesst ihn, zweites geht
@@ -5806,7 +5919,13 @@
         chatDraft78.room === String(currentRoom.id) ? chatDraft78.text : '';
     }
     lastRoomSig = currentRoom ? JSON.stringify(currentRoom) : '';
-    if (currentRoom && d.room.my_user_id != null) roomMeId = seatText123(d.room.my_user_id); // 128 ID-Typ
+    // 129: immer setzen (fehlend = null, kein stale User)
+    roomMeId = currentRoom ? seatText123(d.room.my_user_id) : null;
+    // 129: wieder Mitglied (neu erstellt/beigetreten) =
+    // naechstes Verlassen sendet wieder Leave.
+    if (currentRoom && exitLeave129Room ===
+        String(currentRoom.id) && meInRoom())
+      exitLeave129Room = null;
     if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
     pollFails = 0;
     // Snapshot 84: Einladung genau zu diesem Raum ist erledigt.
@@ -6242,7 +6361,9 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D126 || // 126
+  var mensch3d120 = window.FlivantoMensch3D129 || // 129
+    window.FlivantoMensch3D128 ||
+    window.FlivantoMensch3D126 || // 126
     window.FlivantoMensch3D125 ||
     window.FlivantoMensch3D124 ||
     window.FlivantoMensch3D123 ||
@@ -7356,14 +7477,14 @@
     if (ludoViewMode !== '3d')
       return 'Flach von oben (2D), bei Zoom Brett schieben, zwei Finger = zoomen';
     return mensch3d120 && mensch3d120.supported()
-      ? 'UE5-Look (lokale WebGL-Engine): Figur/Ziel antippen, eigener Würfel direkt an deinem Haus, Brett ziehen = Neigung, zwei Finger = zoomen'
+      ? 'UE5-Look (lokale WebGL-Engine): Figur/Ziel antippen, leuchtender Würfel in der Brettmitte in deiner Farbe antippen zum Würfeln, Brett ziehen = Neigung, zwei Finger = zoomen'
       : 'WebGL fehlt hier – 3D/CSS-Brett als Fallback, Brett ziehen = Neigung';
   }
   function boardWrap(inner, label, kind, overlay109) {
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7527,6 +7648,106 @@
     } else {
       setTimeout(done106, reducedMotion() ? 60 : 980);
     }
+  }
+  // 129 (Hats 23:12): Wuerfel rollt flueessig ueber das
+  // Spielfeld (Mitte -> Runde -> Mitte, 980ms = Wuerfel-
+  // Queue-Schritt, strikt vor Hopfen/Arschtritt/Scherben),
+  // Figuren im Weg fallen nur als Animation um und stehen
+  // am exakt gleichen Punkt wieder auf (left/top/Spielstand
+  // unveraendert, Klasse danach weg). 2D: DOM-Figur kippt,
+  // 3D: WebGL-Pawn kippt (knock129). Reduced Motion: kein
+  // Rollen ueber Brett, kein Umwerfen.
+  function diceRollOverBoard129(box) {
+    var center129 = box && box.querySelector('.ludo-center-die129');
+    var die129 = center129 && center129.querySelector('.dice3d');
+    if (!die129) return false;
+    restartRolling85(die129);
+    if (reducedMotion() || !center129.animate) return true;
+    var layer129 = box.querySelector('.ludo-dice-layer109');
+    var w129 = layer129 && layer129.getBoundingClientRect
+      ? layer129.getBoundingClientRect().width : 0;
+    if (!w129) return true;
+    var path129 = [[50,50],[24,32],[76,30],[78,72],[26,74],[50,50]];
+    center129.animate(path129.map(function (pt, i) {
+      return { transform: 'translate(-50%,-50%) translate(' +
+        ((pt[0]-50)/100*w129) + 'px,' + ((pt[1]-50)/100*w129) +
+        'px)', offset: i/(path129.length-1) };
+    }), { duration: 980, easing: 'ease-in-out' });
+    // 129 Zauber: magische Funken entlang des Wuerfel-Pfads
+    // (aktive Spielerfarbe + Gold), nur innerhalb des
+    // Wuerfel-Schritts (Delay+420ms <= 980ms), danach weg.
+    // Kein Spielstand, nur Effekt, 2D+3D (Overlay ueber Canvas).
+    if (layer129 && layer129.appendChild) {
+      var pc129 = center129.style &&
+        center129.style.getPropertyValue('--pc');
+      for (var sp129 = 0; sp129 < 18; sp129++) {
+        var f129 = sp129 / 17;
+        var seg129 = Math.min(path129.length - 2,
+          Math.floor(f129 * (path129.length - 1)));
+        var sf129 = f129 * (path129.length - 1) - seg129;
+        var sx129 = path129[seg129][0] +
+          (path129[seg129+1][0] - path129[seg129][0]) * sf129;
+        var sy129 = path129[seg129][1] +
+          (path129[seg129+1][1] - path129[seg129][1]) * sf129;
+        var spark129 = document.createElement('span');
+        spark129.className = 'magic-spark129';
+        spark129.style.left = (sx129 +
+          ((sp129 * 37) % 7) - 3) + '%';
+        spark129.style.top = (sy129 +
+          ((sp129 * 53) % 7) - 3) + '%';
+        spark129.style.animationDelay =
+          Math.round(f129 * 560) + 'ms';
+        if (pc129) spark129.style.setProperty('--pc', pc129);
+        layer129.appendChild(spark129);
+        (function (el129) {
+          setTimeout(function () {
+            if (el129.parentNode)
+              el129.parentNode.removeChild(el129);
+          }, 1150);
+        })(spark129);
+      }
+    }
+    // Figuren nahe am Pfad: Trefferzeit = Pfad-Fortschritt
+    var segLen129 = [], total129 = 0;
+    for (var s129 = 0; s129 < path129.length-1; s129++) {
+      var dl129 = Math.hypot(path129[s129+1][0]-path129[s129][0],
+        path129[s129+1][1]-path129[s129][1]);
+      segLen129.push(dl129); total129 += dl129;
+    }
+    var knockList129 = [];
+    box.querySelectorAll('.ludo-token').forEach(function (tok) {
+      var tx129 = parseFloat(tok.style.left),
+        ty129 = parseFloat(tok.style.top);
+      if (!isFinite(tx129) || !isFinite(ty129)) return;
+      var bestD129 = 1e9, bestP129 = 0, acc129 = 0;
+      for (var j129 = 0; j129 < path129.length-1; j129++) {
+        var ax129 = path129[j129][0], ay129 = path129[j129][1],
+          bx129 = path129[j129+1][0], by129 = path129[j129+1][1];
+        var vx129 = bx129-ax129, vy129 = by129-ay129;
+        var tt129 = Math.max(0, Math.min(1,
+          ((tx129-ax129)*vx129 + (ty129-ay129)*vy129) /
+          (vx129*vx129 + vy129*vy129 || 1)));
+        var dd129 = Math.hypot(tx129-(ax129+vx129*tt129),
+          ty129-(ay129+vy129*tt129));
+        if (dd129 < bestD129) { bestD129 = dd129;
+          bestP129 = (acc129 + segLen129[j129]*tt129)/total129; }
+        acc129 += segLen129[j129];
+      }
+      if (bestD129 > 9) return; // nicht im Weg
+      var delay129 = Math.round(bestP129 * 420);
+      tok.classList.add('dice-knocked129');
+      tok.style.animationDelay = delay129 + 'ms';
+      setTimeout(function () {
+        tok.classList.remove('dice-knocked129');
+        tok.style.animationDelay = '';
+      }, delay129 + 560);
+      var pi129 = /token-(\d)/.exec(tok.className || '');
+      if (pi129) knockList129.push({ pi: Number(pi129[1]),
+        ti: Number(tok.dataset.token), delay: delay129 });
+    });
+    if (knockList129.length && mensch3d120 &&
+        mensch3d120.knock129) mensch3d120.knock129(knockList129);
+    return true;
   }
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
     opts = opts || {};
@@ -10973,7 +11194,7 @@
     if (room.status === 'waiting') {
       setHtml(box, '<p class="roomhint">Nach dem Start steht hier das echte ' +
         'Mensch-ärgere-dich-nicht-Kreuzbrett in 3D von oben oder 2D von oben: ' +
-        'jeder hat seinen eigenen Würfel in seiner Farbe, Figuren, Punkte und ' +
+        'in der Mitte leuchtet der Würfel in der Farbe des Spielers am Zug, Figuren, Punkte und ' +
         'Gewinner kommen vom Server, Bot Tim/Bot Lisa würfelt und zieht selbst mit.</p>');
       return;
     }
@@ -11402,36 +11623,49 @@
       // Nur der aktive Wuerfel (Spieler am Zug, ich, darf
       // wuerfeln) ist tippbar; alle anderen sind sichtbar,
       // aber inaktiv (kein data-dice-roll, pointer-events aus).
+      // 129 (Hats 23:10): EIN passender Wuerfel in der
+      // Brettmitte (ersetzt Hausecken-Wuerfel), Farbe =
+      // Spieler am Zug, leuchtet/glueht in seiner Farbe.
+      // Nur aktiver Spieler kann antippen (canRoll+mine+
+      // isTurn, your_turn-Fallback), Tap wuerfelt (s. u.).
+      // 40px sichtbar, Logo/Figuren nicht dauerhaft
+      // verdeckt (Mitte, Zielreihen enden davor).
+      var turnPi129 = players.findIndex(function (pl) {
+        return turnSeat != null &&
+          String(pl.seat) === String(turnSeat); });
+      var centerPi129 = turnPi129 >= 0 ? turnPi129
+        : (myIdx >= 0 ? myIdx : 0);
+      var centerPl129 = players[centerPi129] || null;
+      var centerMine129 = !!(centerPl129 && room.mySeat != null &&
+        String(centerPl129.seat) === String(room.mySeat));
+      var centerActive129 = !!(canRoll && centerMine129 &&
+        (turnPi129 >= 0 || st.your_turn));
+      var centerShown129 = centerPl129
+        ? (st.phase === 'move' && diceVal ? diceVal
+          : diceHist.bySeat[centerPl129.seat] != null
+            ? diceHist.bySeat[centerPl129.seat] : null)
+        : null;
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
-        'aria-label="Würfel an den Häusern – jeder Spieler hat genau einen eigenen Würfel an seinem Haus">' +
-        players.map(function (pl, pi) {
-          var isTurn = turnSeat != null &&
-            String(pl.seat) === String(turnSeat) &&
-            room.status === 'playing'; // 118
-          var shown = isTurn && st.phase === 'move' && diceVal ? diceVal
-            : diceHist.bySeat[pl.seat] != null ? diceHist.bySeat[pl.seat] : null;
-          var mine = room.mySeat != null &&
-            String(pl.seat) === String(room.mySeat); // 118
-          var activeDie109 = !!(canRoll && mine && isTurn);
-          return '<div class="ludo-house-die109 die-' + pi +
-            (isTurn ? ' active' : ' inactive') +
-            (mine ? ' mine' : '') +
-            '" style="--pc:' + playerColor100(pi) + '">' +
-            dice3d(shown, false, activeDie109, pi, { seat: pl.seat,
-              focusKey: 'dice-' + pl.seat,
-              label: (activeDie109
-                ? 'Dein ' + colorName100(pi) + 'er Würfel an deinem Haus – antippen oder ziehen zum Würfeln'
-                : colorName100(pi) + 'er Würfel von ' + seatLabel(room, pl.seat) +
-                  ' an seinem Haus' +
-                  (shown != null ? ' zeigt ' + shown : ': noch kein Wurf') +
-                  (isTurn ? ', ist dran' : ', nicht dran')) }) +
-            '<span class="die-name109">' +
-            esc(colorName100(pi) + ' · ' + seatLabel(room, pl.seat)) +
-            (mine ? ' (du)' : '') +
-            (isTurn ? ' · ' + (st.phase === 'move' && diceVal
-              ? esc(diceVal) + ' Augen' : 'dran!') : '') +
-            '</span></div>';
-        }).join('') + '</div>';
+        'aria-label="Ein Würfel in der Brettmitte in der Farbe des Spielers, der dran ist">' +
+        (centerPl129
+          ? '<div class="ludo-house-die109 ludo-center-die129' +
+            (room.status === 'playing' ? ' active' : ' inactive') +
+            (centerMine129 ? ' mine' : '') +
+            '" style="--pc:' + playerColor100(centerPi129) + '">' +
+            dice3d(centerShown129, false, centerActive129,
+              centerPi129, { seat: centerPl129.seat,
+                focusKey: 'dice-center',
+                label: (centerActive129
+                  ? 'Dein ' + colorName100(centerPi129) +
+                    'er Würfel in der Brettmitte leuchtet – antippen zum Würfeln'
+                  : colorName100(centerPi129) + 'er Würfel von ' +
+                    seatLabel(room, centerPl129.seat) +
+                    ' in der Brettmitte' +
+                    (centerShown129 != null
+                      ? ' zeigt ' + centerShown129 : ': noch kein Wurf') +
+                    (room.status === 'playing' ? ', ist dran' : '')) }) +
+            '</div>'
+          : '') + '</div>';
       html += boardWrap(ludoBoard(room, st, canMove),
         'Mensch-ärgere-dich-nicht-Brett', 'ludo', diceLayer109);
       // Status-Chips unter dem Brett OHNE zweiten Wuerfel:
@@ -11448,7 +11682,7 @@
           var status = isTurn
             ? (st.phase === 'move' && diceVal
               ? 'hat <strong>' + esc(diceVal) + '</strong> gewürfelt, zieht jetzt'
-              : mine ? 'du bist dran – Würfel an deinem Haus!' : 'ist dran, würfelt …')
+              : mine ? 'du bist dran – leuchtenden Würfel in der Mitte antippen!' : 'ist dran, würfelt …')
             : shown != null ? 'zuletzt: <strong>' + esc(shown) + '</strong>'
             : 'noch kein Wurf';
           return '<div class="player-status-chip109' + (isTurn ? ' active' : '') +
@@ -11460,22 +11694,22 @@
             '<span class="player-die-status">' + status + '</span></div>';
         }).join('') + '</div>';
       html += '<div class="dice-row"><p class="roomhint">' + (rollLocked69 && rollAction && isPlayer
-          ? '<strong>⏳ Zug läuft noch …</strong> Erst wenn die Figur fertig gezogen ist, wird dein Würfel an deinem Haus freigegeben.'
+          ? '<strong>⏳ Zug läuft noch …</strong> Erst wenn die Figur fertig gezogen ist, wird der Würfel in der Brettmitte freigegeben.'
           : canRoll
           ? '<strong>Du bist dran – würfle selbst!</strong> Deinen ' +
             colorName100(myIdx >= 0 ? myIdx : 0) +
-            'en Würfel direkt an deinem Haus antippen oder ziehen. Ergebnis kommt vom Server.'
+            'en leuchtenden Würfel in der Brettmitte antippen. Ergebnis kommt vom Server.'
           : diceVal && st.phase === 'move'
             ? esc(turnSeat != null ? seatLabel(room, turnSeat) : '') + // 119
               ' hat <strong>' + esc(diceVal) + '</strong> gewürfelt und zieht jetzt.'
             : turnSeat != null ? esc(seatLabel(room, turnSeat)) + ' würfelt …' +
-                (turnIsBot ? ' (Bot würfelt selbst sichtbar mit seinem Würfel am Haus)' : '')
+                (turnIsBot ? ' (Bot würfelt selbst sichtbar mit dem Würfel in der Mitte)' : '')
               : 'Warten aufs Würfeln …') + '</p>' +
         // 112: genau EIN Wuerfel je Spieler - kein zweiter
         // Wuerfel-Knopf neben dem Haus-Wuerfel. Nur falls ich
         // (kaputter Stand) kein Haus habe, bleibt der Knopf.
         (rollAction && isPlayer && room.status === 'playing' &&
-            myIdx < 0
+            (myIdx < 0 || (canRoll && !centerActive129))
           ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1" ' +
             'data-focus-key="roll-btn" style="background:' +
             playerColor100(myIdx >= 0 ? myIdx : 0) + '"' +
@@ -11535,7 +11769,7 @@
                 ? ' disabled' : '') +
               '>' + esc(a.label || a.id) + '</button>';
           }).join('') + '</div>'
-        : '<p class="roomhint">Würfeln nur mit deinem eigenen Würfel an deinem Haus, Ziehen nur über deine Figuren.</p>';
+        : '<p class="roomhint">Würfeln nur mit dem leuchtenden Würfel in der Brettmitte, Ziehen nur über deine Figuren.</p>';
     }
     else if (room.status === 'playing')
       html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
@@ -11663,11 +11897,13 @@
         var drag80 = d._diceDrag80;
         if (!drag80 || e.pointerId !== drag80.id) return;
         d._diceDrag80 = null;
-        if (Math.abs(e.clientX + e.clientY - drag80.sum) > 24 &&
-            currentLudoRoll) {
-          d._dragRolled66 = true; // Click danach nicht doppelt wuerfeln
-          // 118: ohne folgenden Click blieb die Sperre stehen
-          // und schluckte den naechsten echten Tipp.
+        // 129 Tap-Fix: pointerdown preventDefault unter-
+        // drueckte den Click, pointerup rollte nur bei
+        // Drag >24px - einfacher Tap tat NICHTS (Wuerfel
+        // nicht nutzbar). Jetzt: Tap UND Ziehen wuerfeln
+        // direkt beim Loslassen, Click danach unterdrueckt.
+        if (currentLudoRoll) {
+          d._dragRolled66 = true;
           setTimeout(function () { d._dragRolled66 = false; }, 400);
           currentLudoRoll();
         }
@@ -11812,9 +12048,11 @@
         fx: { shatter: screenShatter106,
           rollOwnDice: function (seat109) {
             if (reducedMotion()) return;
-            var own = box.querySelector('[data-dice-seat="' +
-              selAttr(seat109) + '"] .dice3d');
-            if (own) restartRolling85(own);
+            if (!diceRollOverBoard129(box)) {
+              var own = box.querySelector('[data-dice-seat="' +
+                selAttr(seat109) + '"] .dice3d');
+              if (own) restartRolling85(own);
+            }
           },
           spruch: function (fun) { showFunBubble109(box, fun); } },
         onTokenTap: function (ti) {
@@ -11873,9 +12111,11 @@
       if (diceHist.justRolledSeat != null) // 120 Sitz 0
         enqueueDom107('dice', DUR107.dice, function () {
           if (reducedMotion()) return;
-          var rolled = box.querySelector('[data-dice-seat="' +
-            selAttr(diceHist.justRolledSeat) + '"] .dice3d');
-          if (rolled) restartRolling85(rolled);
+          if (!diceRollOverBoard129(box)) {
+            var rolled = box.querySelector('[data-dice-seat="' +
+              selAttr(diceHist.justRolledSeat) + '"] .dice3d');
+            if (rolled) restartRolling85(rolled);
+          }
         });
       if (pendingBlitz106) {
         enqueueDom107('blitz', DUR107.blitz, function () {
@@ -12970,13 +13210,14 @@
       : backDepth71 < depthAtStart;
   }
   function entryStaleMsg77(roomId) {
-    if (roomId) {
-      try { sessionStorage.setItem('flivanto-game-room', String(roomId)); }
-      catch (e) {}
-    }
+    // 129: Antwort kam nach Back/Tabwechsel - Raum sofort
+    // verlassen/beenden, kein alter/Doppel-Raum bleibt.
+    if (roomId) sendLeave129(roomId, 'stale-entry');
+    try { sessionStorage.removeItem('flivanto-game-room'); }
+    catch (e) {}
     updateReopenBtn();
-    roomMsg('↩️ Zurück zur Raumliste – der Raum läuft weiter. ' +
-      '„Letzten Raum wieder öffnen“ bringt dich ins Spiel.');
+    roomMsg('↩️ Zurück zur Raumliste – der Raum wurde verlassen/beendet.');
+    loadPublicRooms(true);
   }
   async function joinRoomById(id, mode) {
     if (roomBusy) return;
@@ -12984,6 +13225,15 @@
     var depth77 = backDepth71;
     setRoomBusy(true); roomMsg('Beitreten …');
     try {
+      // 129 anderer Raum = alten erst verlassen; gleicher
+      // Raum (Rollenwechsel) bleibt.
+      if (currentRoom && String(currentRoom.id) !== String(id)) {
+        if (!(await leaveOldRoom129())) {
+          roomMsg('⚠️ Alter Raum konnte nicht verlassen/beendet werden – nicht beigetreten.');
+          return;
+        }
+        prevRoom77 = null;
+      }
       var d = await roomApi('/' + id + '/join', 'POST',
         { mode: mode, replace_ai: false });
       if (entryStale77(prevRoom77, depth77)) {
@@ -13112,7 +13362,9 @@
           // Snapshot 99: eine kaputte Zeile (null/String)
           // riss vorher die ganze Liste in den Fehlerpfad.
           return r && typeof r === 'object' &&
-            isKnownGameType(r.game_type) && cleanText99(r.id) !== '';
+            isKnownGameType(r.game_type) && cleanText99(r.id) !== '' &&
+            // 129 keine alten/beendeten Raeume in der Liste
+            (r.status === 'waiting' || r.status === 'playing');
         });
       // Snapshot 102: Cache deckeln (20000 Raeume blieben
       // sonst im Speicher + jeder Busy-Render filterte
@@ -13245,13 +13497,20 @@
     var strength81 = aiStrength();
     setRoomBusy(true); roomMsg('Raum wird erstellt …');
     try {
+      if (!(await leaveOldRoom129())) {
+        roomMsg('⚠️ Alter Raum konnte nicht verlassen/beendet werden – kein zweiter Raum erstellt.');
+        return;
+      }
+      prevRoom77 = null; // 129 alter Raum ist weg
       var gg = games.find(function (x) { return x.type === $('roomGame').value; });
       var maxP = Number($('roomMax').value) || (gg ? gg.max : 4);
-      // 128: stabile client_room_id je Erstell-Absicht (Retry=gleicher Raum)
-      var payload128 = [$('roomGame').value,$('roomTitle').value.trim(),$('roomVisibility').value,$('roomMax').value,$('roomAi').value,strength81].join('|');
-      if (window.__flivCreateKey128For !== payload128) {
-        window.__flivCreateKey128For = payload128;
-        window.__flivCreateKey128 = 'r128-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,12);
+      // 129: client_room_id bleibt bis zum Erfolg stabil -
+      // auch wenn nach Timeout Titel/Einstellung geaendert
+      // wird (128: Payload-Wechsel = neuer Key = 2. Raum).
+      // Erst Erfolg (unten) loescht den Key; Duplicate vom
+      // Server = derselbe Raum, Ersteller bleibt Mitglied.
+      if (!window.__flivCreateKey128) {
+        window.__flivCreateKey128 = 'r129-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,12);
       }
       var d = await roomApi('', 'POST', {
         client_room_id: window.__flivCreateKey128,
@@ -13285,7 +13544,7 @@
           entryStaleMsg77(d.room && d.room.id); return;
         }
       }
-      window.__flivCreateKey128For = null; window.__flivCreateKey128 = null;
+      window.__flivCreateKey128 = null; // 129 Erfolg: naechster Raum neuer Key
       setRoom(d);
       roomMsg('✓ Raum erstellt' + (currentRoom.visibility === 'public'
         ? ' und öffentlich in der Liste sichtbar' : '') + '. Code ' + currentRoom.code +
@@ -13309,6 +13568,14 @@
     var depth77 = backDepth71;
     setRoomBusy(true); roomMsg('Beitreten …');
     try {
+      // 129 anderer Raum per Code = alten erst verlassen
+      if (currentRoom && currentRoom.code !== code) {
+        if (!(await leaveOldRoom129())) {
+          roomMsg('⚠️ Alter Raum konnte nicht verlassen/beendet werden – nicht beigetreten.');
+          return;
+        }
+        prevRoom77 = null;
+      }
       var mode = $('roomSpectator').checked ? 'spectator' : 'player';
       var d = await roomApi('/join', 'POST', { code: code, mode: mode, replace_ai: false });
       if (entryStale77(prevRoom77, depth77)) {
@@ -13715,6 +13982,7 @@
     // und Zieh-Reste (Geist-Zug nach Rueckkehr).
     if (document.hidden) {
       if (!hiddenAt93) hiddenAt93 = Date.now();
+      leaveRoomOnExit129('background'); // 129 Hintergrund = raus
       pauseVoiceAudios91();
       stopSpeak91();
       clearDragState92();
@@ -14228,7 +14496,7 @@
         }) &&
         Math.abs(mensch3d120.goalDancePose(0.37, 0, 0).bob -
           mensch3d120.goalDancePose(0.37 + Math.PI / 4.2, 0, 0).bob) < 0.001 &&
-        RULES.ludo.includes('genau einen eigenen Würfel') &&
+        RULES.ludo.includes('genau ein passender Würfel') &&
         RULES.ludo.includes('tanzen die ganze Zeit') &&
         typeof mensch3d120.supported() === 'boolean' &&
         RULES.ludo.includes('nacheinander');
@@ -14254,7 +14522,7 @@
           return t1.length > 5 &&
             t1 === mensch3d120.pickFun(ev109, 'seed-1');
         }) &&
-        RULES.ludo.includes('direkt an seinem Haus') &&
+        RULES.ludo.includes('Brettmitte') &&
         RULES.ludo.includes('Sprüche') &&
         typeof mensch3d120.perf === 'function' &&
         DUR107.spruch > 0;
@@ -14317,7 +14585,7 @@
         mensch3d120.pickFun('victim', 'x').length > 5 &&
         ludoCountdownLeft111(1000, 5000, 10, 2000) === 10 &&
         ludoCountdownLeft111(12000, 5000, 10, 7000) === 5 &&
-        RULES.ludo.includes('direkt an seinem Haus') &&
+        RULES.ludo.includes('Brettmitte') &&
         RULES.ludo.includes('UE5-Look');
     }
     // Snapshot 112: Reihenfolge exakt, Blitz->Flug->Spruch,
@@ -14877,7 +15145,7 @@
     out.textContent = r.ok
       ? '✅ Selbsttest auf diesem Gerät: 8 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory + Quiz), ' +
         'alle im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder, ' +
-        '3D/2D von oben, eigener Würfel direkt am Haus, Figuren-Sprüche, Ziel-Tanz, 3D-Figuren, ' +
+        '3D/2D von oben, leuchtender Würfel in der Brettmitte, Figuren-Sprüche, Ziel-Tanz, 3D-Figuren, ' +
         '10-s-Countdown, Werfen-Pflicht, Auto-Systemzug/Blitz), ' +
         'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
         'Tic-Tac-Toe-Brett ok (3 × 3, X/O, Gewinn-Linien, Unentschieden), ' +

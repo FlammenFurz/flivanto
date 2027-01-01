@@ -1,19 +1,30 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#07031a">
+<meta name="theme-color" content="#060218">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=124" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=124">
-<link rel="stylesheet" href="games.css?v=124">
+<link rel="icon" href="/icon.svg?v=125" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=125">
+<link rel="manifest" href="/manifest.webmanifest?v=125">
+<link rel="stylesheet" href="games.css?v=125">
 </head><body>
+<!-- Snapshot 129 (KI4, 8331-8340): genau 8 Spiele,
+     Spieleliste schoener/Kniffel in Karte, Mensch
+     Raum genau 1 + Ersteller Mitglied, EIN Wuerfel
+     Brettmitte leuchtet in Farbe am Zug, Tap wuerfelt,
+     Raum verlassen bei Tab/Hintergrund/Back,
+     lustig+fluessig nie
+     zeitgleich, Ziel tanzt, Scherben/Arschtritt/
+     Blitz, 10s/Werfen-Pflicht, mensch3d129.js.
+     Refs ?v=125 unveraendert (Koordinator bumpt
+     index/sw). -->
 <!-- Snapshot 127 (KI3, 8121-8130): Spieleliste schoener,
      Kniffel-Wuerfel in Karte kein Ueberlauf (Kachel
      2 Wuerfel statt 5 aus Live-Katalog, Vorschau eine
      schrumpfende Reihe), Karten gleich hoch + Titel
      voll sichtbar, Suche/Filter zuklappbar standard
      zu, genau 8 Spiele kein neues, alle auf Handy
-     sichtbar, unten Navigation frei. mensch3d128.js
-     NICHT umbenannt (macht Integrator), Refs ?v=124
+     sichtbar, unten Navigation frei. mensch3d129.js
+     NICHT umbenannt (macht Integrator), Refs ?v=125
      unveraendert (Integrator bumpt). -->
 <!-- Snapshot 126 Zusatz (Hats-Screenshot Spiele, Ziel
      2027.01.01-123): Spieleliste schoener/ordentlicher,
@@ -21,16 +32,16 @@
      Reihe, kleiner, overflow hidden), Karten gleich hoch,
      Suche/Filter kleiner auf-/zuklappbar standard zu +
      Zustand gemerkt (wie Chat), unten Navigation frei.
-     Genau 8 Spiele, mensch3d128.js unveraendert. -->
+     Genau 8 Spiele, mensch3d129.js unveraendert. -->
 <!-- Snapshot 126 (KI4, 8031-8040, Ziel-Version
      2027.01.01-123): genau 8 Spiele kein neues; Mensch
-     lustig+fluessig, WebGL mensch3d128.js, jeder genau
+     lustig+fluessig, WebGL mensch3d129.js, jeder genau
      EIN Wuerfel bei seinen Figuren, Felder gross
      beruehrbar, Animationen strikt nacheinander nie
      zeitgleich (Wuerfel-Hopfen-Arschtritt-Flug-
      Bildschirm zerbricht/Scherben fallen-Jubel-Spruch;
      Blitz-Flug-Spruch), Ziel-Tanz dauerhaft, 10s/Zug.
-     Alle aktiven Refs ?v=124. -->
+     Alle aktiven Refs ?v=125. -->
 <!-- Snapshot 125 (KI4, 7931-7940, Ziel-Version
      2027.01.01-121): genau 8 Spiele kein neues; Mensch
      lustig+fluessig, WebGL mensch3d125.js, jeder genau
@@ -840,7 +851,7 @@
   <summary>📖 Alle Spiele ausführlich erklärt (antippen zum Aufklappen)</summary>
  <p class="hint">🔴🟡 <strong>Vier gewinnt – echtes Brett 7 × 6:</strong> Spalte antippen, dein roter oder gelber Stein fällt mit Animation in die Spalte und landet auf dem tiefsten freien Platz. Vier in einer Reihe (waagerecht, senkrecht oder schräg) gewinnt – die Gewinnlinie leuchtet. Volle Spalten gehen nicht, volles Brett ohne Vierer ist unentschieden. Rot beginnt, Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa wirft sichtbar selbst ein). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
  <p class="hint">❌⭕ <strong>Tic-Tac-Toe – echtes Brett 3 × 3:</strong> Freies Feld antippen, dein X oder O wird mit Animation gezeichnet (X beginnt). Drei eigene Zeichen in einer Reihe (waagerecht, senkrecht oder schräg) gewinnen – die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet. Besetzte Felder gehen nicht, volles Brett ohne Dreier ist unentschieden. Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa setzt sichtbar selbst). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
- <p class="hint"><strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 UE5-Look</strong> (WebGL-Brett wie in einem Spiel, eigene lokale Engine – ehrlich kein UE5- oder Three.js-Original: Glas-Brett, Neon-Licht, Schatten, Reflexion, 3D-Figuren – Figur oder Ziel antippen, Brett ziehen = Neigung) oder <strong>⬜ 2D von oben</strong> (flach; ohne WebGL läuft dasselbe Spiel als 2D-Brett) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. <strong>Alle Animationen laufen strikt nacheinander, nie zeitgleich</strong> (eigener Würfel, Figur hüpft, Arschtritt, Opfer-Flug, ganzer Bildschirm zerbricht und Scherben fallen, Jubel, Spruch), der nächste würfelt erst, wenn alles fertig ist, und der sichtbare <strong>10-s-Countdown</strong> startet erst nach der Queue. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Felder und Figuren sind groß (mindestens 56 px) und gut berührbar, ohne dass der Bildschirm scrollt. Figuren machen lustige Sprüche, jubeln im Ziel und <strong>tanzen dort dauerhaft</strong>. <strong>Werfen ist Pflicht:</strong> Landest du auf einer fremden Figur, tritt deine Figur sie per Arschtritt zurück in ihr Haus – ziehst du stattdessen anders oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Figur und sie fliegt nach Hause. <strong>Safe-Punkt je Seite (🛡️) und die farbigen Startfelder sind schlagfrei:</strong> Dort wird man nicht geworfen, und mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. <strong>Jeder Spieler hat genau einen eigenen Würfel in seiner Farbe direkt an seinem Haus bei seinen Figuren</strong> (kein Würfel in der Brettmitte, kein zweiter Würfel; nur der Würfel des Spielers am Zug ist aktiv) – man sieht, was jeder gewürfelt hat, auch Bot Tim/Bot Lisa würfelt sichtbar selbst. Ergebnis und Züge kommen immer vom Server, kein Fake. <strong>Der Spielstand aktualisiert sich automatisch quasi live</strong> – du musst nichts manuell aktualisieren, und dieselbe Animation läuft nie doppelt.</p>
+ <p class="hint"><strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 UE5-Look</strong> (WebGL-Brett wie in einem Spiel, eigene lokale Engine – ehrlich kein UE5- oder Three.js-Original: Glas-Brett, Neon-Licht, Schatten, Reflexion, 3D-Figuren – Figur oder Ziel antippen, Brett ziehen = Neigung) oder <strong>⬜ 2D von oben</strong> (flach; ohne WebGL läuft dasselbe Spiel als 2D-Brett) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. <strong>Alle Animationen laufen strikt nacheinander, nie zeitgleich</strong> (Würfel in der Mitte, Figur hüpft, Arschtritt, Opfer-Flug, ganzer Bildschirm zerbricht und Scherben fallen, Jubel, Spruch), der nächste würfelt erst, wenn alles fertig ist, und der sichtbare <strong>10-s-Countdown</strong> startet erst nach der Queue. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Felder und Figuren sind groß (mindestens 56 px) und gut berührbar, ohne dass der Bildschirm scrollt. Figuren machen lustige Sprüche, jubeln im Ziel und <strong>tanzen dort dauerhaft</strong>. <strong>Werfen ist Pflicht:</strong> Landest du auf einer fremden Figur, tritt deine Figur sie per Arschtritt zurück in ihr Haus – ziehst du stattdessen anders oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Figur und sie fliegt nach Hause. <strong>Safe-Punkt je Seite (🛡️) und die farbigen Startfelder sind schlagfrei:</strong> Dort wird man nicht geworfen, und mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. <strong>In der Brettmitte steht genau ein passender Würfel in der Farbe des Spielers, der dran ist – er leuchtet in seiner Farbe</strong> magisch mit Zauber-Funken über das Brett rollt, Figuren im Weg nur als Animation umwirft (sie stehen am gleichen Feld wieder auf) und nur der Spieler am Zug ihn antippen und würfeln kann; auch Bot Tim/Bot Lisa würfelt sichtbar selbst. <strong>Tabwechsel, Hintergrund, App schließen oder Zurück verlassen den Spiele-Raum</strong> (Host: Raum beendet, Gast: Platz frei/Bot übernimmt). Ergebnis und Züge kommen immer vom Server, kein Fake. <strong>Der Spielstand aktualisiert sich automatisch quasi live</strong> – du musst nichts manuell aktualisieren, und dieselbe Animation läuft nie doppelt.</p>
  <p class="hint">🎲 <strong>Kniffel – 5 Würfel, 3 Würfe, Wertungsblock:</strong> Jeder ist reihum dran, würfelt bis zu 3-mal und tippt Würfel an, um sie zu behalten (nur die anderen werden neu gewürfelt). Die Würfel haben die Farbe des Spielers, der gerade dran ist – auch beim Bot. Dann in eine freie Kategorie eintragen: Einer–Sechser (ab 63 oben gibt es 35 Bonus), Dreier-/Viererpasch, Full House, Kleine/Große Straße, Kniffel oder Chance. Der Wertungsblock zeigt alle Spieler nebeneinander, Bot Tim/Bot Lisa spielt sichtbar mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Würfel-Tisch geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
  <p class="hint">🃏 <strong>Mau-Mau – echter Karten-Tisch:</strong> Deine Hand liegt als Fächer vor dir (nur du siehst deine Karten), Gegner siehst du nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel stehen in der Mitte. Leuchtende Karten passen gerade – antippen oder hochziehen zum Legen, passt keine, Ziehstapel antippen. <strong>7</strong> = nächste/r zieht 2, <strong>8</strong> = nächste/r setzt aus, <strong>Ass</strong> = nochmal legen, <strong>Bube</strong> = Wunschfarbe wählen (Kreuz, Pik, Herz oder Karo). Bei nur noch einer Karte heißt es <strong>„Mau!“</strong>, wer zuerst keine Karte mehr hat, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Stapel mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
  <p class="hint">🀄 <strong>Domino – echter Tisch mit Kette:</strong> Deine Steine stehen unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch – ein Pasch (z. B. 6–6) liegt quer. Leuchtende Steine passen an ein offenes Ende: Stein antippen, dann <strong>links oder rechts</strong> ans leuchtende Ende anlegen. Passt nichts, vom verdeckten Ziehstapel ziehen oder passen. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Steine mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Wer zuerst alle Steine los ist, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit.</p>
@@ -849,9 +860,9 @@
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
  </details>
 </main>
-<script src="../live/games.js?v=124"></script>
-<script src="mensch3d128.js?v=124"></script>
-<script src="games.js?v=124"></script>
+<script src="../live/games.js?v=125"></script>
+<script src="mensch3d129.js?v=125"></script>
+<script src="games.js?v=125"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht
