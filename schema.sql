@@ -1084,3 +1084,31 @@ CREATE INDEX IF NOT EXISTS idx_support_bug_status_user124
   ON support_bug_reports(status,user_id,id DESC);
 CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created124
   ON wallet_transactions(user_id,created_at DESC,id DESC);
+
+-- Snapshot 125 (KI7, 7961-7970, Zielversion 2027.01.01-121):
+-- Kern nur Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
+-- Support/Admin/News. YouTube/Filter/Vorlagen/eigene Videos/
+-- Beitraege/Feed/Create/Videochat/Social-Login/Text ausser-
+-- halb Live+Spiele sind im Code entfernt (Routen 410); Alt-
+-- Tabellen werden NICHT geloescht, keine Daten angefasst.
+-- Nur idempotente Indizes: WhatsApp-Ungelesen (Gruppen-
+-- Voice je Raum ohne Geloeschte, Einzel-Voice Empfaenger,
+-- last_read_voice_id), Dating-Call-Signal-Absender (Orphan-
+-- Cleanup), Live-Signal-Absender + Ablauf-Cleanup. Keine
+-- Nutzer/Bots anlegen (50 Test-Bots seedet nur Haupt-Admin:
+-- echt DB, bestaetigte .invalid-Mail, Zufallspasswort je
+-- Seed, erkennbar, Support-Meldung je Bot, nie Dating).
+-- Wallet ohne Floor, alles bis 0, nie negativ. Admin ver-
+-- steckt in DB, Modus nur eigenes Konto MrFlammenfurz.
+CREATE INDEX IF NOT EXISTS idx_chatroom_voice_room_deleted125
+  ON chatroom_voice_messages(room_id,deleted_at,id);
+CREATE INDEX IF NOT EXISTS idx_friend_voice_receiver_deleted125
+  ON friend_voice_messages(receiver_id,deleted_at,read_at,id);
+CREATE INDEX IF NOT EXISTS idx_chat_room_members_user_read125
+  ON chat_room_members(user_id,last_read_voice_id,room_id);
+CREATE INDEX IF NOT EXISTS idx_dating_call_sender125
+  ON dating_call_signals(sender_id,id);
+CREATE INDEX IF NOT EXISTS idx_live_signals_sender125
+  ON live_signals(sender_id,id);
+CREATE INDEX IF NOT EXISTS idx_live_signals_created125
+  ON live_signals(created_at,id);

@@ -1,3 +1,7 @@
+# Snapshot 125 (7991-8000, KI10): plus AUDIT124/
+# AUDIT125-KI10/TESTS124, snapshot125/deploy-snapshot125,
+# mensch3d124 (alt) -> / (Verteidigung, echter Schutz
+# ist make-deploy.sh). create/feed bleiben geloescht.
 # Snapshot 124 (7891-7900, KI10): create/feed geloescht
 # -> alte Links auf / (302), plus AUDIT123/
 # AUDIT124-KI10/TESTS123, snapshot124/deploy-snapshot124
@@ -100,3 +104,9 @@
 /deploy-snapshot124/*  /  302
 /create/*  /  302
 /feed/*  /  302
+/AUDIT124.md  /  302
+/AUDIT125-KI10.md  /  302
+/TESTS124.md  /  302
+/snapshot125-ki10/*  /  302
+/deploy-snapshot125/*  /  302
+/games/mensch3d124.js  /  302
