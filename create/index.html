@@ -1,5 +1,5 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070714"><meta name="color-scheme" content="dark">
-<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=106" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=106"><link rel="manifest" href="/manifest.webmanifest?v=106"><link rel="stylesheet" href="create.css?v=106">
+<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=107" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=107"><link rel="manifest" href="/manifest.webmanifest?v=107"><link rel="stylesheet" href="create.css?v=107">
 <style>
 /* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
    Hintergrund statisch/stabil (feste lvh-Hoehe, keine Animation).
@@ -63,7 +63,7 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   <div class="ytGrid" id="ytSavedList"></div>
   <p class="hint" id="ytHint">Suche und Ansehen bleiben in Flivanto – nichts öffnet sich außen. YouTube-Links in jeder Schreibweise (youtu.be, Shorts, Live, Music, YouTube Kids, TV, Live-Chat, mit/ohne https, kodiert oder als Weiterleitungs-Link) öffnen sich hier in Flivanto. Kein Upload, keine Beispielvideos, keine Vorlagen, Filter, Effekte oder Gesichtsfilter bei YouTube – nur echte Videos, die du einfügst, suchst oder gemerkt hast. Kein Text-Kommentar unter YouTube-Videos: Kommunikation außerhalb von Live und Spielen geht nur per Sprachnachricht. Auch ein YouTube-Link aus einem Profil öffnet sich hier in Flivanto (Video wird erst geprüft, dann hier abgespielt; Kanal-/Playlist-/Clip-Links sagen ehrlich, dass ein einzelner Video-Link nötig ist). Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen, ansehen und ♥ Merken geht trotzdem, und es wird keine Suche vorgetäuscht. Zurück geht immer genau einen Schritt zurück (erst Suchergebnisse/„Alle“ schließen, dann YT-Start, erst dort weiter im Verlauf) und stoppt das Video nicht. Wechselst du den Reiter, läuft das Video im Mini-Player in Flivanto weiter; es stoppt nur, wenn du ein Live anschaust oder selbst ein Live startest (oder mit Stopp). Offiziell eingebettet (youtube-nocookie), YouTube-Videos werden nicht heruntergeladen – einen YouTube-Download gibt es in Flivanto nicht. Rechtsextreme und pornografische Sachen sind gesperrt und geben eine Verwarnung; bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft). Sexuelle Inhalte mit Kindern führen sofort zur dauerhaften Sperre. Nachrichten, Doku, Gesundheit, Aufklärung und Hardtekk geben keine Verwarnung.</p>
  </section>
- <p class="hint"><b>Flivanto ist Beta.</b> Deine Aufnahmen und Entwürfe bleiben auf diesem Gerät – kein eigener Video-Upload. Flivanto gibt es nur unter <b>flivanto.pages.dev</b> (noch keine eigene Domain) – Android-App/APK nur von dort laden (Download auf Home), andere Adressen sind nicht Flivanto; für iPhone/iOS gibt es noch keine eigene App. Die Bestätigungs-E-Mail kann im Spam-/Junk-Ordner landen; Flivanto fragt per E-Mail nie nach Passwort oder Zahlung. Premium wäre nur für Extras – die Basis bleibt frei, Echtgeld ist aus.</p>
+ <p class="hint"><b>Flivanto ist Beta.</b> Deine Aufnahmen und Entwürfe bleiben auf diesem Gerät – kein eigener Video-Upload. Flivanto gibt es nur unter <b>flivanto.pages.dev</b> (noch keine eigene Domain) – <span id="apkHint">Android-App/APK nur von dort laden (Download auf Home), andere Adressen sind nicht Flivanto; </span>für iPhone/iOS gibt es noch keine eigene App. Die Bestätigungs-E-Mail kann im Spam-/Junk-Ordner landen; Flivanto fragt per E-Mail nie nach Passwort oder Zahlung. Premium wäre nur für Extras – die Basis bleibt frei, Echtgeld ist aus.</p>
 </section>
 
 <section id="cameraView" hidden>
@@ -109,4 +109,10 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
 <section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><p class="hint">Entwürfe liegen nur hier im Geräte-Speicher. Löschen entfernt sie endgültig von diesem Gerät.</p><div id="draftList"></div><button type="button" class="ghost" id="draftsBackBtn">← Zurück</button></section>
 </main>
 </div><div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
-<script src="create.js?v=106"></script></body></html>
+<script>/* 111 (6595, KI10): APK ist nur Android - auf iPhone/iPad
+   (auch iPadOS Desktop-Kennung + Touch) APK-Satz weg wie auf
+   Home (110), iOS-/Domain-/Spam-Info bleibt stehen. */
+(()=>{const ua=navigator.userAgent||'';
+ if(/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){
+  const l=document.getElementById('apkHint');if(l)l.hidden=true}})();</script>
+<script src="create.js?v=107"></script></body></html>

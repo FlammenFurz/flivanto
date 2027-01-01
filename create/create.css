@@ -350,3 +350,10 @@ button,input,textarea,select{min-height:48px}
 .ytCardTitle{min-height:48px}
 .draft .ghost{min-height:48px}
 @media(max-height:700px){.sideTools button{width:48px;height:48px}}
+
+/* Snapshot 111 (6594, KI10): Tippziele auch mind. 48px breit
+   (Chip war noch min-width:44px aus 108, Text-Knoepfe ohne
+   Mindestbreite) - Hoehe schon 48px aus 109. */
+button,input,textarea,select{min-width:48px}
+.chip{min-width:48px}
+.ytCardThumb{min-width:48px;min-height:48px}

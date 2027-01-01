@@ -2029,6 +2029,11 @@ async function ytOpenSearch(q){
  // Jetzt wird die laufende Anfrage uebernommen (Sequenz frisch,
  // Ergebnis wird gezeigt): eine Anfrage, kein toter Tipp.
  const box=$('#ytResults'),btn=$('#ytSearchBtn');
+ /* 111 (6593, KI10): alter Kein-Schluessel-/Quota-Status darf
+    nicht unter einer neuen Suche stehen bleiben (widerspraeche
+    z. B. Rate-/Netz-/Moderations-Meldung) - neue Suche loescht
+    ihn, ohne YOUTUBE_API_KEY setzt ihn der Fehler ehrlich neu. */
+ ytSetSearchStatus('');
  const btnHadFocus=document.activeElement===btn; // 79 (3348)
  // 69 (2344): gleiche Suche in anderer Schreibweise ist dieselbe
  // Suche - kein zweiter Server-Gang (doppelte Verwarnungs-Gefahr).
