@@ -1,3 +1,13 @@
+// Snapshot 135 (KI1, Aufgaben 8901-8910, Version
+// 2027.01.02-131): EIN Zauber-Wuerfel Brettmitte
+// aktive Farbe, rollt echt gerade ueber Spielfeld
+// statt kreisen, Augen wechseln, Landung klar,
+// Figuren um/gleiches Feld auf, sequentiell,
+// Hauswuerfel weg (rollCenterDie135). Unnoetige
+// Texte im Spielebereich entfernt/gekuerzt (Kopf/
+// Schritte, Ansicht-Hinweise, doppelte Status-
+// Saetze), Regeln/Status bleiben. Refs ?v=131.
+// AUDIT135-KI1. Basis 134:
 // Snapshot 134 (KI1, Aufgaben 8801-8810, Version
 // 2027.01.01-130): Zauber-Mensch Wuerfel rollt RICHTIG:
 // EIN Wuerfel Brettmitte, aktive Farbe leuchtet, EINE
@@ -6337,8 +6347,8 @@
       ', ' + free + ' frei) · ' + cnt102.spectators + ' Zuschauer' +
       (room.visibility === 'public' ? ' · 🌍 öffentlich' : ' · 🔒 nur mit Code') +
       (room.aiFill ? ' · KI-Stärke: ' + room.aiStrength : '') +
-      (me && me.spectator ? ' · Du bist Zuschauer: zusehen + Chat, nicht mitspielen.' : '') +
-      (!me ? ' · Du bist noch nicht Mitglied dieses Raums.' : '') +
+      (me && me.spectator ? ' · 👁️ Zuschauer' : '') +
+      (!me ? ' · Nicht Mitglied' : '') +
       (room.status === 'waiting' && cnt102.seated < 2
         ? ' · Zum Starten fehlen Spieler: Code teilen, öffentlichen Beitritt abwarten oder Bot hinzufügen.' : '') +
       (room.status === 'finished' ? ' · Dieser Raum ist beendet, Chat und Start sind aus.' : ''));
@@ -6445,10 +6455,10 @@
       b.disabled = chatOff || chatBusy70;
     });
     setText($('chatHint'), room.status === 'finished'
-      ? 'Raum beendet – Chat ist nur noch lesbar und anhörbar.'
-      : !me ? 'Erst beitreten, dann geht der Spiel-Chat (Text oder Sprachnachricht).'
-      : me.spectator ? 'Du bist Zuschauer und darfst Text oder Sprachnachricht schicken, aber nicht mitspielen. Bots schreiben hier nicht als Menschen mit.'
-      : 'Text oder Sprachnachricht – du suchst es unten aus. Bots schreiben hier nicht als Menschen mit.');
+      ? 'Raum beendet – Chat nur lesbar.'
+      : !me ? 'Erst beitreten, dann Chat.'
+      : me.spectator ? '👁️ Zuschauer: Chat geht, Mitspielen nicht.'
+      : '');
     // Snapshot 89: Raum beendet/Nicht-Mitglied stoppt eine
     // laufende Aufnahme ehrlich statt sie ins Leere laufen
     // zu lassen; Senden-Knoepfe sperrt syncVoiceUi89.
@@ -7668,8 +7678,8 @@
       Math.round(boardView.zoom * 100) + '" data-board="zoom" data-focus-key="board-zoom" aria-label="Brett-Zoom"></label>' +
       '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button>' +
       '<span data-board-viewhint="1">' + (boardViewMode === '3d'
-        ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
-        : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen') + '</span></div>';
+        ? 'Ziehen = Neigung · 2 Finger = Zoom'
+        : '2 Finger = Zoom') + '</span></div>';
   }
   function ludoViewControls() {
     return '<div class="boardctl ludo-viewctl" aria-label="Ansicht Mensch ärgere dich nicht">' +
@@ -7686,17 +7696,16 @@
       '<span data-ludo-viewhint="1">' + ludoViewHint107() + '</span></div>';
   }
   function ludoViewHint107() {
-    if (ludoViewMode !== '3d')
-      return 'Flach von oben (2D), bei Zoom Brett schieben, zwei Finger = zoomen';
+    if (ludoViewMode !== '3d') return '2 Finger = Zoom';
     return mensch3d120 && mensch3d120.supported()
-      ? 'UE5-Look (lokale WebGL-Engine): Figur/Ziel antippen, leuchtender Würfel in der Brettmitte in deiner Farbe antippen zum Würfeln, Brett ziehen = Neigung, zwei Finger = zoomen'
-      : 'WebGL fehlt hier – 3D/CSS-Brett als Fallback, Brett ziehen = Neigung';
+      ? 'Würfel Mitte antippen · Ziehen = Neigung'
+      : 'WebGL fehlt – 3D/CSS-Fallback';
   }
   function boardWrap(inner, label, kind, overlay109) {
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d135-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d135="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7765,8 +7774,8 @@
     });
     var hint = box.querySelector('[data-board-viewhint]');
     if (hint) setText(hint, boardViewMode === '3d'
-      ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
-      : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen');
+      ? 'Ziehen = Neigung · 2 Finger = Zoom'
+      : '2 Finger = Zoom');
     box.querySelectorAll('[data-board]').forEach(function (r) {
       if (document.activeElement !== r)
         r.value = r.dataset.board === 'zoom'
@@ -7882,6 +7891,9 @@
   // mit identischer Linie/Zeit/Drehung. Reduced Motion:
   // kein Rollen/Umwerfen, Ergebnis steht klar.
   function diceRollOverBoard134(box) {
+    if (mensch3d120 && mensch3d120.rollCenterDie135)
+      return mensch3d120.rollCenterDie135(box,
+        { reduced: reducedMotion() });
     if (mensch3d120 && mensch3d120.rollCenterDie134)
       return mensch3d120.rollCenterDie134(box,
         { reduced: reducedMotion() });
@@ -7889,8 +7901,8 @@
       return mensch3d120.rollCenterDie133(box,
         { reduced: reducedMotion() });
     var center134 = box && box.querySelector(
-      '.ludo-center-die134,.ludo-center-die130,' +
-      '.ludo-center-die129');
+      '.ludo-center-die135,.ludo-center-die134,' +
+      '.ludo-center-die130,.ludo-center-die129');
     var die134 = center134 && center134.querySelector('.dice3d');
     if (!die134) return false;
     if (reducedMotion() || !center134.animate ||
@@ -8001,7 +8013,8 @@
         var sf134 = st134 <= LEG134 ? ease134(slu134)
           : 1 - ease134(slu134);
         var spark134 = document.createElement('span');
-        spark134.className = 'magic-spark134 magic-spark130 ' +
+        spark134.className = 'magic-spark135 magic-spark134 ' +
+          'magic-spark130 ' +
           'magic-spark129';
         spark134.setAttribute('aria-hidden', 'true');
         spark134.style.left = (50 + dx134 * sf134) + '%';
@@ -8285,16 +8298,16 @@
     }).join(' · ');
     var hint = !canMoveTokens.length ? ''
       : selectedLudoToken != null && canMoveTokens.indexOf(selectedLudoToken) >= 0
-        ? ' <strong>Figur ' + (selectedLudoToken + 1) + ' gewählt: Zielfeld ◎ leuchtet – Zielfeld oder Figur nochmal antippen zum Ziehen.</strong>'
-        : ' <strong>Leuchtende Figur antippen: Zielfeld leuchtet. Oder Figur direkt ziehen.</strong>';
+        ? ' <strong>Figur ' + (selectedLudoToken + 1) + ' gewählt: Zielfeld ◎ antippen.</strong>'
+        : ' <strong>Leuchtende Figur antippen oder ziehen.</strong>';
     return html + '<p class="roomhint">Figuren: ' + legend +
-      ' · 🛡️ Safe-Punkt je Seite + Farb-Start: nicht werfbar' + hint + '</p>';
+      ' · 🛡️ Safe/Start: nicht werfbar' + hint + '</p>';
   }
   function stateLines(room, st) {
     if (room.gameType !== 'ludo' || !st.tokens) return '';
     return '<p class="roomhint state-line">' + (st.phase === 'move'
       ? 'Gewürfelt: <strong>' + esc(st.dice) + '</strong> – Figur wählen und ziehen.'
-      : 'Es wird gewürfelt – jeder würfelt selbst, wenn er dran ist.') + '</p>';
+      : 'Würfeln: Würfel in der Mitte antippen.') + '</p>';
   }
 
   // Ansicht verdrahten (Umschalter/Slider/Presets, Brett ziehen,
@@ -8625,13 +8638,11 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-c4-rematch="1" data-focus-key="c4-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
-        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Steine des Platzes bleiben.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     else if (room.status === 'playing' && !myTurn && isPlayer)
-      html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
+      html += '<p class="roomhint">Kein Zug für dich.</p>';
     // Zusatz-Aktionen des Servers (z. B. Host: Spiel beenden);
     // die Spalten-Zuege selbst sind die Spalten-Knoepfe oben.
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
@@ -8871,13 +8882,11 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-ttt-rematch="1" data-focus-key="ttt-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
-        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Zeichen (X/O) des Platzes bleiben.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     else if (room.status === 'playing' && !myTurn && isPlayer)
-      html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
+      html += '<p class="roomhint">Kein Zug für dich.</p>';
     // Zusatz-Aktionen des Servers (z. B. Host: Spiel beenden);
     // die Feld-Zuege selbst sind die Feld-Knoepfe oben.
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
@@ -9505,11 +9514,9 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-kniffel-rematch="1" data-focus-key="kniffel-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
-        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Wertungsblock des Platzes bleibt.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     if (ka.others.length && room.status === 'playing')
       html += '<div class="roombtns">' + ka.others.map(function (a, i) {
         return '<button type="button" class="detailbtn" data-kniffel-action="' + i +
@@ -9904,13 +9911,9 @@
               'data-focus-key="mau-pass">⏭️ Passen</button>'
             : '') + '</div>';
     } else if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
-        'Die Hände der Spieler bleiben verdeckt – du siehst nur ' +
-        'Kartenrücken und Anzahlen. Mitspielen geht über ' +
-        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Karten des Platzes bleiben.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     if (winner && finished)
       html += '<p class="gamewinner person winner-pop">' +
         '<span class="trophy" aria-hidden="true">✨</span>' +
@@ -10442,13 +10445,9 @@
               'data-focus-key="domino-pass">⏭️ Passen</button>'
             : '') + '</div>';
     } else if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
-        'Die Hände der Spieler bleiben verdeckt – du siehst nur ' +
-        'Stein-Rücken und Anzahlen. Mitspielen geht über ' +
-        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Steine des Platzes bleiben.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     if (winner && finished)
       html += '<p class="gamewinner person winner-pop">' +
         '<span class="trophy" aria-hidden="true">✨</span>' +
@@ -10989,12 +10988,9 @@
         '<span>Offen: <strong>' + (showingReveal ? 2 : openCards.length) + ' von 2</strong></span></p>';
     }
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
-        'Mitspielen geht über „Bot-Platz übernehmen“ an einem Bot-Platz ' +
-        'oben – Paare und Punkte des Platzes bleiben.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     if (winner && finished)
       html += '<p class="gamewinner person winner-pop">' +
         '<span class="trophy" aria-hidden="true">✨</span>' +
@@ -11398,12 +11394,9 @@
       html += '<p class="quiz-reveal">🔍 Auflösung läuft – richtige ' +
         'Antwort kommt vom Server …</p>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. ' +
-        'Mitspielen geht über „Bot-Platz übernehmen“ an einem Bot-Platz ' +
-        'oben – Punkte und Antworten des Platzes bleiben.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     if (winner && finished)
       html += '<p class="gamewinner person winner-pop">' +
         '<span class="trophy" aria-hidden="true">✨</span>' +
@@ -11909,10 +11902,7 @@
     }
     if (mustCapture106 && myTurn106 && !rollLocked69)
       html += '<p class="ludo-must106">⚔️ <strong>Werfen ist ' +
-        'Pflicht!</strong> Dein Fuß juckt schon 🦶 Die ' +
-        'leuchtende Wurf-Figur wirft per Arschtritt ins Haus 💥 ' +
-        'Andere Figur ziehen oder Zeit um = ' +
-        '⚡ Blitz auf deine eigene Wurf-Figur, sie fliegt nach Hause.</p>';
+        'Pflicht</strong> – sonst ⚡ Blitz!</p>';
     if (ludoClock106.autoText && room.status === 'playing')
       html += '<p class="ludo-auto106" role="status">' +
         esc(ludoClock106.autoText) + '</p>';
@@ -11988,7 +11978,7 @@
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
         'aria-label="Ein Würfel in der Brettmitte in der Farbe des Spielers, der dran ist">' +
         (centerPl129
-          ? '<div class="ludo-house-die109 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
+          ? '<div class="ludo-house-die109 ludo-center-die135 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
             (room.status === 'playing' ? ' active' : ' inactive') +
             (centerMine129 ? ' mine' : '') +
             '" style="--pc:' + playerColor100(centerPi129) + '">' +
@@ -12034,16 +12024,13 @@
             '<span class="player-die-status">' + status + '</span></div>';
         }).join('') + '</div>';
       html += '<div class="dice-row"><p class="roomhint">' + (rollLocked69 && rollAction && isPlayer
-          ? '<strong>⏳ Zug läuft noch …</strong> Erst wenn die Figur fertig gezogen ist, wird der Würfel in der Brettmitte freigegeben.'
+          ? '<strong>⏳ Zug läuft noch …</strong>'
           : canRoll
-          ? '<strong>Du bist dran – würfle selbst!</strong> Deinen ' +
-            colorName100(myIdx >= 0 ? myIdx : 0) +
-            'en leuchtenden Würfel in der Brettmitte antippen. Ergebnis kommt vom Server.'
+          ? '<strong>Du bist dran – Würfel Mitte antippen!</strong>'
           : diceVal && st.phase === 'move'
             ? esc(turnSeat != null ? seatLabel(room, turnSeat) : '') + // 119
-              ' hat <strong>' + esc(diceVal) + '</strong> gewürfelt und zieht jetzt.'
-            : turnSeat != null ? esc(seatLabel(room, turnSeat)) + ' würfelt …' +
-                (turnIsBot ? ' (Bot würfelt selbst sichtbar mit dem Würfel in der Mitte)' : '')
+              ' hat <strong>' + esc(diceVal) + '</strong> gewürfelt, zieht jetzt.'
+            : turnSeat != null ? esc(seatLabel(room, turnSeat)) + ' würfelt …'
               : 'Warten aufs Würfeln …') + '</p>' +
         // 130 Nachpruefung 23:24 (Hats): KEIN zweiter
         // Wuerfel/Knopf - gewuerfelt wird nur mit dem
@@ -12075,11 +12062,9 @@
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-ludo-rematch="1" data-focus-key="ludo-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
-      html += '<p class="roomhint">👁️ Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
-        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Figuren des Platzes bleiben.</p>';
+      html += '<p class="roomhint">👁️ Zuschauer – Mitspielen über „Bot-Platz übernehmen“ oben.</p>';
     else if (room.status === 'playing' && !me)
-      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
-        'dann kannst du einen Bot-Platz übernehmen.</p>';
+      html += '<p class="roomhint">Nicht Mitglied – erst als Zuschauer beitreten.</p>';
     else if (room.status === 'playing' && actions.length) {
       // 112: Wuerfeln/Ziehen nur ueber den eigenen Haus-
       // Wuerfel bzw. die Figuren (genau ein Wuerfel, nur
@@ -12103,10 +12088,10 @@
                 ? ' disabled' : '') +
               '>' + esc(a.label || a.id) + '</button>';
           }).join('') + '</div>'
-        : '<p class="roomhint">Würfeln nur mit dem leuchtenden Würfel in der Brettmitte, Ziehen nur über deine Figuren.</p>';
+        : ''; // 135: doppelter Hinweis weg (Status oben)
     }
     else if (room.status === 'playing')
-      html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
+      html += '<p class="roomhint">Kein Zug für dich.</p>';
     html += '</div>';
     setHtml(box, html);
     box.querySelectorAll('[data-game-action]').forEach(function (b) {

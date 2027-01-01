@@ -2,11 +2,20 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#060218">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=130" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=130">
-<link rel="manifest" href="/manifest.webmanifest?v=130">
-<link rel="stylesheet" href="games.css?v=130">
+<link rel="icon" href="/icon.svg?v=131" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=131">
+<link rel="manifest" href="/manifest.webmanifest?v=131">
+<link rel="stylesheet" href="games.css?v=131">
 </head><body>
+<!-- Snapshot 135 (KI1, 8901-8910, Version
+     2027.01.02-131): EIN Zauber-Wuerfel Brettmitte
+     aktive Farbe, rollt echt gerade ueber Spielfeld
+     statt kreisen, Augen wechseln, Landung klar,
+     Figuren um/gleiches Feld auf, sequentiell,
+     Hauswuerfel weg. Unnoetige Texte entfernt/
+     gekuerzt (Kopf/Schritte, doppelte Hinweise),
+     Regeln/Status bleiben. Refs meiner Dateien
+     ?v=131 (Icon/Manifest Integrator). AUDIT135-KI1. -->
 <!-- Snapshot 134 (KI1, 8801-8810, Version
      2027.01.01-130): Zauber-Mensch EIN Wuerfel
      Brettmitte aktive Farbe leuchtet, rollt EINE
@@ -18,13 +27,13 @@
      strikt sequentiell vor Arschtritt/Scherben/Blitz,
      Ziel-Tanz, 10s System, Haus-Wuerfel weg, 2D/3D
      gleicher Plan mensch3d134.js, Refs meiner Dateien
-     ?v=130 (Icon/Manifest Integrator). -->
+     ?v=131 (Icon/Manifest Integrator). -->
 <!-- Snapshot 133 (KI4, 8731-8740): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Raum
      erstellen genau 1 + Ersteller Mitglied, Tab-
      wechsel/App verlassen Raum beendet (Beacon/
      Leave, reason-Feld wie Backend), Liste keine
-     Doppel/alte Raeume, mensch3d133.js, Refs ?v=130. -->
+     Doppel/alte Raeume, mensch3d133.js, Refs ?v=131. -->
 <!-- Snapshot 129 (KI4, 8331-8340): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Mensch
      Raum genau 1 + Ersteller Mitglied, EIN Wuerfel
@@ -709,15 +718,7 @@
      (Mikrofon aus ohne onstop), Animations-Sperren
      laufen im Hintergrund nicht ab (s. games.js). -->
 <main>
- <p class="hello">🎮 Spiele-Raum</p>
- <h1><span class="grad">8 Spiele</span></h1>
- <p class="sub">Im Raum ohne Stream oder im Live. <strong>Regeln</strong> antippen oder direkt einen Raum erstellen.</p>
- <ol class="steps" aria-label="So startest du ein Spiel ohne Stream">
-  <li><strong>1. Spiel wählen</strong></li>
-  <li><strong>2. Raum erstellen</strong><span>Code teilen.</span></li>
-  <li><strong>3. Bot füllt auf</strong><span>🤖 Bot Tim / Bot Lisa, normal. Platz übernehmbar.</span></li>
-  <li><strong>4. Spielen + chatten</strong><span>Text oder Sprache.</span></li>
- </ol>
+ <h1><span class="grad">🎮 8 Spiele</span></h1>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="firstgames" aria-label="Die ersten 8 Spiele">
   <div class="listhead126">
@@ -746,7 +747,7 @@
  </section>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
   <h2>🎮 Raum ohne Live</h2>
-  <p class="roomhint">Code teilen oder per Code/öffentlich beitreten. Zuschauer sehen zu und chatten. Anmeldung nötig. <strong>Tabwechsel oder App schließen verlässt den Raum</strong> (Host beendet ihn).</p>
+  <p class="roomhint">Anmeldung nötig. <strong>Tabwechsel/App schließen verlässt den Raum</strong> (Host beendet ihn).</p>
   <div class="roomgrid">
    <label>Spiel
     <select id="roomGame" aria-label="Spiel für den Raum"></select>
@@ -825,7 +826,7 @@
    <div class="gameactions" id="gameActions" aria-label="Spiel-Aktionen"></div>
    <button type="button" class="detailbtn chat-open71" id="chatOpen71" hidden aria-expanded="false" aria-controls="chatLog">💬 Spiel-Chat öffnen</button>
    <h4>💬 Spiel-Chat</h4>
-   <p class="roomhint" id="chatHint">Text oder Sprachnachricht.</p>
+   <p class="roomhint" id="chatHint"></p>
    <div class="chatlog" id="chatLog" aria-live="polite" aria-label="Spiel-Chat Verlauf"></div>
    <div class="chatmode89" role="group" aria-label="Nachrichtenart aussuchen: Text oder Sprachnachricht">
     <button type="button" class="detailbtn chatmodebtn89 active89" id="chatModeText89" aria-pressed="true">✍️ Text</button>
@@ -865,21 +866,20 @@
   <button type="button" class="chip" id="refreshLive" hidden>↻ Live-Stand aktualisieren</button></p>
  <details class="allhints" id="allHints">
   <summary>📖 Regeln aller 8 Spiele</summary>
- <p class="hint">Ansicht oben: 🧊 3D oder ⬜ 2D von oben – Auswahl wird gemerkt.</p>
  <p class="hint">🔴🟡 <strong>Vier gewinnt (7 × 6):</strong> Spalte antippen, Stein fällt hinein. Vier in einer Reihe gewinnt. Rot beginnt.</p>
  <p class="hint">❌⭕ <strong>Tic-Tac-Toe (3 × 3):</strong> Freies Feld antippen (X beginnt). Drei in einer Reihe gewinnen.</p>
- <p class="hint">🎲 <strong>Mensch ärgere dich nicht:</strong> 6 = raus + nochmal. Ein Zauber-Würfel in der Mitte leuchtet in Spielerfarbe, nur wer dran ist tippt ihn an. ⏱️ 10 s pro Zug, sonst zieht es automatisch. 🦶 Werfen ist Pflicht – sonst ⚡ Blitz auf die eigene Figur. 🛡️ Safe-Punkt + Startfeld: dort wird niemand geworfen. Figuren im Ziel tanzen. Animationen laufen nacheinander.</p>
+ <p class="hint">🎲 <strong>Mensch ärgere dich nicht:</strong> 6 = raus + nochmal. Zauber-Würfel Mitte leuchtet in Spielerfarbe, nur wer dran ist tippt ihn an. ⏱️ 10 s/Zug, sonst Systemzug. 🦶 Werfen Pflicht – sonst ⚡ Blitz. 🛡️ Safe/Start: nicht werfbar. Ziel-Figuren tanzen.</p>
  <p class="hint">🎲 <strong>Kniffel:</strong> 5 Würfel, bis 3 Würfe – Würfel antippen zum Behalten. Dann freie Kategorie eintragen (Einer–Sechser, ab 63 oben +35 Bonus, Pasch, Full House, Straßen, Kniffel, Chance).</p>
  <p class="hint">🃏 <strong>Mau-Mau:</strong> Leuchtende Karte legen, sonst ziehen. 7 = nächste/r zieht 2, 8 = setzt aus, Ass = nochmal, Bube = Wunschfarbe. Eine Karte übrig = „Mau!“. Wer keine Karte mehr hat, gewinnt.</p>
  <p class="hint">🀄 <strong>Domino:</strong> Leuchtenden Stein an ein offenes Ende legen (links/rechts). Passt nichts: ziehen oder passen. Wer alle Steine los ist, gewinnt.</p>
  <p class="hint">🧠 <strong>Memory:</strong> Zwei Karten aufdecken. Gleiches Motiv = Paar + nochmal. Sonst drehen sie zurück. Meiste Paare gewinnen.</p>
  <p class="hint">❓ <strong>Quiz:</strong> Alle antworten gleichzeitig, 1 von 4 Antworten vor Timer-Ende. Richtig = Punkte, schnell = mehr.</p>
- <p class="hint">🤖 Bots heißen Bot Tim / Bot Lisa (KI), Standard normal. Ihr Platz ist übernehmbar, Stand bleibt.</p>
+ <p class="hint">🤖 Bot Tim / Bot Lisa (KI), normal. Platz übernehmbar, Stand bleibt.</p>
  </details>
 </main>
-<script src="../live/games.js?v=130"></script>
-<script src="mensch3d134.js?v=130"></script>
-<script src="games.js?v=130"></script>
+<script src="../live/games.js?v=131"></script>
+<script src="mensch3d135.js?v=131"></script>
+<script src="games.js?v=131"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht
