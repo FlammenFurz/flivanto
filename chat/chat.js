@@ -1,4 +1,8 @@
-/* Snapshot 97 / KI5 (5141–5150) – Voice-only 100x:
+/* Snapshot 98 / KI5 (5241–5250): Chaträume laden wieder
+   (Backend-Ensure 1 Probe statt ~200 D1-Calls, Allgemein
+   selbstheilend), Liste Retry/Backoff + alte Liste bleibt,
+   Polling-Backoff 429/503, Voice-only unverändert.
+   Snapshot 97 / KI5 (5141–5150) – Voice-only 100x:
    5141 Polling holt Raum-Detail frisch (Admin-Modus AN: Aufnehmen
    in 'Allgemein'/Moderations-Ansicht aktiv, AUS: normal/grau;
    Bann/Beitritt ohne Neuoeffnen aktuell), Hinweis widerspricht
@@ -474,6 +478,8 @@
     adminSeq: 0, activitySeq: 0,
     roomsOffset: 0, friendsSeq: 0, inboxSeq: 0,
     manageSeq: 0, profileSeq: 0, openSheet: null, roomsError: false,
+    roomsLoadedOnce: false, /* 98/5244: Fehler loescht echte Liste nie */
+    pollBackoffUntil: 0, pollFailures: 0, /* 98/5245: 429/503-Backoff */
     matchReadSentId: 0, voiceReadSentId: 0,
     voiceRecorder: null, voiceStream: null, voiceChunks: [],
     voiceStartedAt: 0, voiceTimerInt: null, voicePreviewData: null,
@@ -1061,8 +1067,22 @@
           var err = new Error(friendlyError(r.status, data));
           err.status = r.status;
           err.code = data && data.code ? String(data.code) : null;
+          /* 98/5245: retry_after ehrlich uebernehmen + Polling-
+             Backoff (429/503 = kein Request-Sturm gegen Firewall/
+             Rate-Limit, exponentiell bis 60 s). */
+          var ra = data && Number(data.retry_after_seconds);
+          err.retryAfter = isFinite(ra) && ra > 0
+            ? Math.min(120, Math.ceil(ra)) : null;
+          if (r.status === 429 || r.status === 503) {
+            state.pollFailures = Math.min(6, state.pollFailures + 1);
+            var waitSec = err.retryAfter ||
+              Math.min(60, 3 * Math.pow(2, state.pollFailures - 1));
+            state.pollBackoffUntil = Math.max(state.pollBackoffUntil,
+              Date.now() + waitSec * 1000);
+          }
           throw err;
         }
+        if (state.pollFailures > 0) state.pollFailures--;
         return data;
       }, function (e) { clearTimer(); throw e; });
     }, function (e) {
@@ -2089,6 +2109,22 @@
     });
   }
 
+  /* 98/5244: Raumliste bei 503/Netzfehler automatisch mit
+     Backoff erneut versuchen (kalter Server/Isolate), statt
+     sofort "Gerade nicht moeglich" + Alle (0) zu zeigen.
+     401/403/429 nie automatisch wiederholen (ehrlich/Backoff). */
+  function apiRoomsWithRetry(url, attempt) {
+    return api(url).catch(function (e) {
+      var retryable = !e.status || e.status === 502 ||
+        e.status === 503 || e.status === 504;
+      if (!retryable || attempt >= 2) throw e;
+      var wait = attempt === 0 ? 800 : 2000;
+      return new Promise(function (resolve) {
+        setTimeout(resolve, wait);
+      }).then(function () { return apiRoomsWithRetry(url, attempt + 1); });
+    });
+  }
+
   function loadRooms(showBusyBtn, append) {
     if (state.busy['load-rooms']) {
       if (!append) state.roomsPending = true;
@@ -2100,7 +2136,7 @@
     var url = '/chat-rooms?limit=100&offset=' + offset +
       (q ? '&q=' + encodeURIComponent(q) : '');
     return withBusy('load-rooms', showBusyBtn || null, 'Lädt …', function () {
-      return api(url).then(function (data) {
+      return apiRoomsWithRetry(url, 0).then(function (data) {
         var raw = Array.isArray(data.rooms) ? data.rooms : [];
         /* Server-Offset zaehlt rohe Zeilen, nicht deduplizierte -
            sonst laedt "Mehr" dieselbe Seite endlos erneut. */
@@ -2135,6 +2171,7 @@
         state.roomsHasMore = (typeof data.has_more === 'boolean'
           ? data.has_more : raw.length >= 100) && state.roomsNoNewPages < 3;
         state.roomsLoaded = true;
+        state.roomsLoadedOnce = true; /* 98/5244 */
         state.roomsError = false;
         if (!append) state.roomsBadgeUnknown = false; /* frischer Stand */
         /* Snapshot 62: Diese Antwort wurde vor einem erfolgreichen
@@ -2176,6 +2213,18 @@
         if (append) { /* geladene Räume behalten, Fehler ehrlich melden */
           renderRooms();
           toast(e.message);
+          throw e;
+        }
+        /* 98/5244: Echte, schon geladene Liste bei Refresh-Fehler
+           nie auf Alle (0) loeschen - letzter bekannter Stand +
+           ehrlicher Hinweis (401 ausgenommen: Session weg). */
+        if (state.roomsLoadedOnce && state.rooms.length &&
+            e.status !== 401) {
+          renderRooms();
+          setStatus(els.listStatus,
+            'Aktualisieren gerade nicht möglich: ' + e.message +
+            ' Angezeigt wird der letzte bekannte Stand.', true);
+          badgeUnknown('rooms');
           throw e;
         }
         /* Keine alten Filter-Zaehler ueber der Fehlermeldung stehen lassen. */
@@ -2348,6 +2397,7 @@
   function startPolling() {
     stopPolling();
     state.pollTimer = setInterval(function () {
+      if (Date.now() < state.pollBackoffUntil) return; /* 98/5245 */
       if (document.visibilityState !== 'visible') return;  // nur sichtbar
       if (!state.room || els.chatView.hidden) return;
       loadMessages(false).catch(function () { /* Status zeigt den Fehler */ });
@@ -7993,6 +8043,7 @@
   function startMatchPolling() {
     stopMatchPolling();
     state.matchPollTimer = setInterval(function () {
+      if (Date.now() < state.pollBackoffUntil) return; /* 98/5245 */
       if (document.visibilityState !== 'visible') return;
       if (!state.match || els.matchView.hidden) return;
       loadMatchMessages(false).catch(function () {});
@@ -8675,6 +8726,7 @@
   function startFriendPolling() {
     stopFriendPolling();
     state.friendPollTimer = setInterval(function () {
+      if (Date.now() < state.pollBackoffUntil) return; /* 98/5245 */
       if (document.visibilityState !== 'visible') return;
       if (!state.friend || !els.friendView || els.friendView.hidden) return;
       loadFriendMessages(false).catch(function () {});
