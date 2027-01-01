@@ -1,3 +1,23 @@
+// Snapshot 108 (KI4, Aufgaben 6231-6240): Ziel-Figuren tanzen
+// dauerhaft - die Engine liefert den Ziel-Zustand frisch aus den
+// Positionen 40..43 abgeleitet (nie Client-/Altbestand-Flag):
+// goal_tokens/dancing_tokens/dance_pending_tokens,
+// goal_tokens_by_seat/dancing_by_seat/goal_counts/
+// goal_complete_seats + goal_dance{permanent,state:'dancing'}
+// top-level und im ludo-Nest, entered_goal/in_goal in
+// last_move/Zug-Ergebnis/runBots. Die gerade ankommende Figur
+// ist waehrend ihrer Ankunfts-Animation ehrlich dance_pending
+// (starts_at = Animationsende, strikt nacheinander, nie
+// zeitgleich mit dem Hopfen) und tanzt danach bei jedem Poll/
+// JSON-Reload/Spielende weiter, ohne dass ein Timer sie stoppt;
+// schon im Ziel stehende Figuren tanzen auch waehrend fremder
+// Zuege/Animationen weiter. Animations-Sperre, 10-s-Deadline
+// (System wuerfelt/zieht), Werfen-Pflicht/Blitz ins Haus,
+// Safe 5/15/25/35 + Start 0/10/20/30, ein Wuerfel je Spieler,
+// Bots klar erkennbar (Bot Tim/Lisa, is_ai, user_id null,
+// normal), versteckte Karten/Quiz nie in der View und genau
+// 8 Spiele bleiben wie Snapshot 107.
+//
 // Snapshot 107 (KI4, Aufgaben 6131-6140): Mensch-Zuege laufen
 // strikt sequenziell - jede Server-Aktion (Wuerfeln 980 ms,
 // Figur huepft 240 ms/Schritt, Werfen/Blitz inkl. Bildschirm-
@@ -693,7 +713,10 @@ export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 4
   // schlagfrei, damit mehrere eigene Figuren dort stehen koennen,
   // ohne alle auf einmal geschlagen zu werden.
   safe_points: [5, 15, 25, 35],
-  safe_fields: [0, 5, 10, 15, 20, 25, 30, 35] };
+  safe_fields: [0, 5, 10, 15, 20, 25, 30, 35],
+  // Snapshot 108: Im Ziel (40..43) tanzt die Figur dauerhaft.
+  goal_dance: { state: 'dancing', permanent: true,
+    positions: [40, 41, 42, 43] } };
 export function ludoIsSafeField(absolute) {
   return Number.isInteger(absolute) && LUDO.safe_fields.includes(absolute);
 }
@@ -1276,6 +1299,16 @@ function ludoAnimationObject(st, now = Date.now()) {
     starts_turn: st.animation_starts_turn === true,
     sequential: true };
 }
+// Snapshot 108: Gespeicherte Animation ohne remaining_ms - die
+// Restzeit ist abgeleitet (animation_until - server_now) und
+// mutierte sonst bei jedem Normalize/Poll den gespeicherten
+// Zustand (DB-Schreib-Churn, Snapshot nie stabil). Ergebnis-/
+// View-Animationen liefern remaining_ms weiter frisch.
+function ludoStoredAnimation(anim) {
+  if (!anim) return null;
+  const { remaining_ms, ...stored } = anim;
+  return stored;
+}
 function ludoAnimationView(st, now = Date.now()) {
   const animation = isLudo(st) ? ludoAnimationObject(st, now) : null;
   return { animation, animation_pending: !!animation,
@@ -1289,6 +1322,72 @@ function ludoAnimationView(st, now = Date.now()) {
     animation_duration_ms: animation?.duration_ms ?? 0,
     animation_remaining_ms: animation?.remaining_ms ?? 0,
     animation_starts_turn: !!animation?.starts_turn };
+}
+// Snapshot 108: Dauerhafter Ziel-Tanz, nur aus echten Positionen
+// abgeleitet (ein gefaelschtes dancing-Flag im Altbestand zaehlt
+// nie, doppelte Ziel-Positionen desselben Sitzes nur einmal).
+// Die Figur des laufenden Ankunfts-Zugs startet erst am
+// Animationsende (dance_pending/starts_at), alle anderen Ziel-
+// Figuren tanzen sofort und ohne Endzeit weiter.
+export function ludoGoalDanceState(st, now = Date.now()) {
+  const empty = () => ({ goal_tokens: [], dancing_tokens: [],
+    dance_pending_tokens: [], goal_tokens_by_seat: {},
+    dancing_by_seat: {}, goal_counts: {},
+    goal_complete_seats: [],
+    goal_dance: { state: 'dancing', permanent: true,
+      positions: [...LUDO.goal_dance.positions], tokens: [],
+      active_count: 0, pending_count: 0 } });
+  try {
+    if (!isLudo(st) || !Array.isArray(st.players)) return empty();
+    const at = Number.isSafeInteger(now) ? now : Date.now();
+    const animating = ludoAnimationPending(st, at);
+    const lm = st.last_move && typeof st.last_move === 'object'
+      ? st.last_move : null;
+    const goalTokens = [], bySeat = {}, dancingBySeat = {},
+      counts = {}, complete = [];
+    for (const player of st.players.slice(0, 4)) {
+      const seat = player?.seat != null ? String(player.seat) : null;
+      if (!seat) continue;
+      const raw = Array.isArray(st.tokens?.[seat])
+        ? st.tokens[seat].slice(0, LUDO.tokens) : [];
+      const seenPos = new Set(), mine = [];
+      raw.forEach((pos, token) => {
+        if (!Number.isInteger(pos) || pos < LUDO.goalStart
+          || pos > LUDO.goalEnd || seenPos.has(pos)) return;
+        seenPos.add(pos);
+        const pending = animating && lm
+          && String(lm.seat) === seat && lm.token === token
+          && lm.to === pos && st.animation_seat === seat
+          && ['move', 'capture', 'lightning']
+            .includes(st.animation_kind);
+        const entry = { seat, token, position: pos,
+          goal_index: pos - LUDO.goalStart,
+          state: pending ? 'arriving' : 'dancing',
+          dancing: !pending, dance_pending: pending,
+          permanent: true,
+          starts_at: pending ? st.animation_until : null };
+        mine.push(entry); goalTokens.push(entry);
+      });
+      bySeat[seat] = mine.map((e) => ({ ...e }));
+      dancingBySeat[seat] = mine.filter((e) => e.dancing)
+        .map((e) => e.token);
+      counts[seat] = mine.length;
+      if (mine.length === LUDO.tokens) complete.push(seat);
+    }
+    const dancing = goalTokens.filter((e) => e.dancing)
+      .map((e) => ({ ...e }));
+    const pending = goalTokens.filter((e) => e.dance_pending)
+      .map((e) => ({ ...e }));
+    return { goal_tokens: goalTokens.map((e) => ({ ...e })),
+      dancing_tokens: dancing, dance_pending_tokens: pending,
+      goal_tokens_by_seat: bySeat, dancing_by_seat: dancingBySeat,
+      goal_counts: counts, goal_complete_seats: complete,
+      goal_dance: { state: 'dancing', permanent: true,
+        positions: [...LUDO.goal_dance.positions],
+        tokens: goalTokens.map((e) => ({ ...e })),
+        active_count: dancing.length,
+        pending_count: pending.length } };
+  } catch { return empty(); } // werfende Getter: ehrlich leer
 }
 function ludoSetAnimation(st, { kind, seat, nextSeat = null,
   startsTurn = false, durationMs, now = Date.now() }) {
@@ -3807,6 +3906,9 @@ function normalizeStateInner(st) {
           from: lm.from, to: lm.to,
           from_absolute: ludoAbsolute(idx, lm.from), to_absolute: toAbs,
           dice: diceVal, safe: penaltyOnly ? false : safe,
+          entered_goal: !penaltyOnly && lm.from < LUDO.goalStart
+            && lm.to >= LUDO.goalStart, // Snapshot 108
+          in_goal: !penaltyOnly && lm.to >= LUDO.goalStart,
           captured: capturedTokens.length,
           captured_tokens: capturedTokens,
           auto: lm.auto === true, timeout: lm.timeout === true,
@@ -3827,7 +3929,7 @@ function normalizeStateInner(st) {
           const anim = ludoAnimationObject(st);
           st.last_move.animation = anim
             && anim.kind !== 'roll' && anim.seat === seatId
-            ? anim : null;
+            ? ludoStoredAnimation(anim) : null; // Snapshot 108
         }
       } else st.last_move = null;
       ludoNormalizeDeadline(st, isLobby); // Snapshot 106/107
@@ -5884,7 +5986,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     if (action === 'tick' || action === 'animation_done') {
       return { ok: true, action, tick: true, timeout: false,
         changed: false, moves: [], waiting_animation: true,
-        ...ludoDeadlineView(st) };
+        ...ludoGoalDanceState(st), ...ludoDeadlineView(st) };
     }
     if (action === 'roll' || action === 'move') {
       return { error: { status: 409, code: 'animation_pending',
@@ -5902,7 +6004,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
   if (action === 'tick' || action === 'animation_done') {
     if (!ludoTurnExpired(st)) {
       return { ok: true, action, tick: true, timeout: false,
-        changed: false, moves: [], ...ludoDeadlineView(st) };
+        changed: false, moves: [], ...ludoGoalDanceState(st),
+        ...ludoDeadlineView(st) };
     }
     const out = ludoTimeoutAdvance(st, awards, 1, 'normal');
     return { ok: true, action, tick: true, timeout: true,
@@ -5956,7 +6059,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       // movable-Referenz mit dem gespeicherten Zustand. Deadline
       // laeuft weiter (10 s fuer Wuerfeln+Ziehen zusammen).
       return { ok: true, seat: me.seat, dice: st.dice, value: st.dice,
-        movable: [...st.movable], ...rollInfo, ...ludoDeadlineView(st) };
+        movable: [...st.movable], ...rollInfo, ...ludoGoalDanceState(st),
+        ...ludoDeadlineView(st) };
     }
     // Keine Figur kann ziehen. Bei 6: nochmal wuerfeln. Steht keine
     // eigene Figur auf der Laufstrecke (alle im Haus/Ziel): bis zu
@@ -5991,7 +6095,8 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       ludoSetTurnDeadline(st); // Fenster ab Animationsende
     }
     return { ok: true, seat: me.seat, dice: st.dice, value: st.dice,
-      movable: [], ...rollInfo, ...ludoDeadlineView(st) };
+      movable: [], ...rollInfo, ...ludoGoalDanceState(st),
+      ...ludoDeadlineView(st) };
   }
   if (action === 'move') {
     const rawToken = body.token;
@@ -6058,6 +6163,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     st.last_move = { seat: me.seat, token: t, move_token: t, from, to: dest,
       from_absolute: ludoAbsolute(idx, from), to_absolute: toAbsolute,
       dice: st.dice, safe: ludoIsSafeField(toAbsolute),
+      entered_goal: enteredGoal, in_goal: dest >= LUDO.goalStart, // 108
       captured: capturedTokens.length, // Snapshot 90 (KI4): Zaehler + Liste
       captured_tokens: capturedTokens,
       auto: opts.auto === true, timeout: opts.timeout === true,
@@ -6073,6 +6179,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     // teilten sonst Referenzen mit dem gespeicherten Zustand.
     const lastMoveCopy = JSON.parse(JSON.stringify(st.last_move));
     const moveInfo = { token: t, from, to: dest,
+      entered_goal: enteredGoal, in_goal: dest >= LUDO.goalStart,
       from_absolute: st.last_move.from_absolute, to_absolute: toAbsolute,
       safe: st.last_move.safe,
       captured_tokens: capturedTokens.map((c) => ({ ...c })),
@@ -6103,8 +6210,11 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       const animation = ludoSetAnimation(st, { kind: animKind,
         seat: me.seat, nextSeat: null, startsTurn: false,
         durationMs: animMs });
-      st.last_move.animation = animation;
+      st.last_move.animation = ludoStoredAnimation(animation); // 108
       moveInfo.animation = animation;
+      const gd = ludoGoalDanceState(st);
+      moveInfo.goal_dance = gd.goal_dance;
+      moveInfo.goal_tokens = gd.goal_tokens;
       moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
       ludoClearTurnDeadline(st); // Snapshot 106
       return { ok: true, status: 'ended', captured: captured.length,
@@ -6126,8 +6236,11 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       seat: me.seat,
       nextSeat: st.players[st.turn]?.seat ?? null,
       startsTurn: true, durationMs: animMs });
-    st.last_move.animation = animation;
+    st.last_move.animation = ludoStoredAnimation(animation); // 108
     moveInfo.animation = animation;
+    const gd = ludoGoalDanceState(st);
+    moveInfo.goal_dance = gd.goal_dance;
+    moveInfo.goal_tokens = gd.goal_tokens;
     moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
     ludoSetTurnDeadline(st);
     st.message = what + (extra ? `${playerName(me)} würfelt nochmal (6)` : `${playerName(st.players[st.turn])} ist am Zug`);
@@ -6581,6 +6694,7 @@ export function gameView(st, meSeat, status, isHost = false) {
     && !ludoAnimating
     ? ludoCaptureMoves(st, st.turn, st.dice) : [];
   const ludoEvent = isLudo(st) ? (view.last_move?.event ?? null) : null;
+  const ludoGoalDance = isLudo(st) ? ludoGoalDanceState(st) : null; // 108
   const ludoPenalty = isLudo(st) ? (view.last_move?.penalty ?? null) : null;
   // Snapshot 71 (KI4): Kniffel can_roll/can_score wie bei allen
   // anderen Spielen nur fuer den Betrachter am eigenen Zug -
@@ -6611,6 +6725,8 @@ export function gameView(st, meSeat, status, isHost = false) {
       safe_fields: [...LUDO.safe_fields],
       tokens_absolute: Object.fromEntries(st.players.map((p, pi) => [p.seat,
         (view.tokens?.[p.seat] || []).map((pos) => ludoAbsolute(pi, pos))])),
+      // Snapshot 108: dauerhafter Ziel-Tanz (abgeleitet, s. oben).
+      ...ludoGoalDance,
       ludo: { ...LUDO, starts: [...LUDO.starts], // Snapshot 79: keine Konstanten-Referenz
         safe_points: [...LUDO.safe_points], safe_fields: [...LUDO.safe_fields],
         last_move: view.last_move ?? null,
@@ -6625,7 +6741,8 @@ export function gameView(st, meSeat, status, isHost = false) {
         capture_tokens: ludoCapture.map((m) => m.token),
         mandatory_capture_tokens: ludoCapture.map((m) => m.token),
         capture_moves: ludoCapture,
-        last_event: ludoEvent, event: ludoEvent, penalty: ludoPenalty },
+        last_event: ludoEvent, event: ludoEvent, penalty: ludoPenalty,
+        ...JSON.parse(JSON.stringify(ludoGoalDance)) },
     } : {}),
     ...(isKniffel(st) ? {
       can_roll: kniffelCanRoll, can_score: kniffelCanScore,
@@ -7285,6 +7402,11 @@ function ludoTimeoutEntry(st, seat, action, r) {
     animation_pending: !!r.animation_pending,
     animation_until: r.animation_until ?? null,
     animation_kind: r.animation_kind ?? null,
+    entered_goal: !!r.entered_goal, in_goal: !!r.in_goal,
+    goal_dance: r.goal_dance
+      ? JSON.parse(JSON.stringify(r.goal_dance)) : null,
+    goal_tokens: r.goal_tokens
+      ? JSON.parse(JSON.stringify(r.goal_tokens)) : [],
     last_move: r.last_move
       ? JSON.parse(JSON.stringify(r.last_move)) : null };
 }
@@ -7326,7 +7448,7 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     seat: me.seat, nextSeat: st.players[st.turn]?.seat ?? null,
     startsTurn: true,
     durationMs: ludoAnimationDuration('penalty') });
-  st.last_move.animation = animation;
+  st.last_move.animation = ludoStoredAnimation(animation); // 108
   ludoSetTurnDeadline(st);
   st.message = `⚡ Blitz! Zeit um und Pflichtwurf verpasst – eigene Figur von ${playerName(me)} geht zurück ins Haus. ${playerName(st.players[st.turn])} ist am Zug`;
   const copy = JSON.parse(JSON.stringify(st.last_move));
@@ -7341,6 +7463,7 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     missed_captures: copy.missed_captures,
     penalty: copy.penalty, penalty_token: penalty.token,
     event: copy.event, last_move: copy,
+    ...ludoGoalDanceState(st),
     ...ludoDeadlineView(st) }; // Snapshot 107: inkl. Animation
 }
 function ludoTimeoutAdvance(st, awards, maxSteps = 1,
@@ -7509,6 +7632,11 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
               ? JSON.parse(JSON.stringify(r.animation)) : null,
             animation_pending: !!r.animation_pending,
             animation_until: r.animation_until ?? null,
+            entered_goal: !!r.entered_goal, in_goal: !!r.in_goal,
+            goal_dance: r.goal_dance
+              ? JSON.parse(JSON.stringify(r.goal_dance)) : null,
+            goal_tokens: r.goal_tokens
+              ? JSON.parse(JSON.stringify(r.goal_tokens)) : [],
             last_move: r.last_move
               ? JSON.parse(JSON.stringify(r.last_move)) : null } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';

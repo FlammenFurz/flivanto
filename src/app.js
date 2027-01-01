@@ -20,6 +20,13 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 108 (KI7, 6261-6270): 50 Test-Bots echt DB/bestaetigt
+// .invalid, Login+alle Kern-Endpunkte, Support-Loeschen nur
+// Haupt-Admin, Registrierung echter Grund+Retry (Stadt max. 80
+// wie Schema-CHECK, sonst falscher DB-Retry-Grund), Firewall
+// stark (Angriffsmuster auch Haupt-Admin-Session 403 statt
+// 503 durch verbrauchten Body), Haupt-Admin richtiges Passwort
+// nie ausgesperrt (auch Scanner-UA), Wallet alles bis 0.
 // Snapshot 107 (KI7, 6161-6170): Registrierung meldet den
 // ECHTEN Grund (reason: Stadt/Mail-Anbieter-Auth/Ablehnung/
 // voruebergehend/DB) + retryable/retry_after_seconds/
@@ -281,8 +288,13 @@ function isMainAdmin(u) {
   if (!u || typeof u.username !== 'string') return false;
   // 95/4964: jede Schreibweise (Vollbreite/Zero-Width/Leerzeichen),
   // aber keine Lookalikes - NFKC faltet nur echte Zeichenformen.
-  return u.username.normalize('NFKC').replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '') // 102/5661
-      .trim().toLowerCase().replace(/[._\-\s]/g, '') === MAIN_ADMIN_USERNAME // 97/5161 Trenner-Variante
+  /* 108/6257: Admin nur exakt MrFlammenfurz (Gross-/Klein,
+     Vollbreite, Zero-Width, Rand-Leerzeichen egal) + DB-Flag/
+     Rang. Trenner-Variante (mr_flammenfurz/mr.flammenfurz) ist
+     ein anderes Konto und bekommt nie Admin - wie Profil/
+     chatrooms/legacy, sonst Panel versteckt aber API offen. */
+  return u.username.normalize('NFKC').replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+      .trim().toLowerCase() === MAIN_ADMIN_USERNAME
     && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
       || ROLES[roleNorm(u)] >= ROLES.admin);
 }
@@ -1367,7 +1379,19 @@ const ROLE_NUM_SQL = (col, n) => {
     AND ${t} NOT GLOB '*[^0-9.+]*' AND ${t} NOT GLOB '*.*.*'
     AND CAST(${col} AS REAL)=${n})`;
 };
-const MAIN_SQL = (alias) => `(${USERNAME_KEY_SQL(`${alias}.username`)}='mrflammenfurz'
+/* 108/6257: SQL-Spiegel exakt MrFlammenfurz, keine Trenner. */
+const MAIN_NAME_SQL = (col) => {
+  let e = `CAST(COALESCE(${col},'') AS TEXT)`;
+  for (const cp of [173, 1564, 6158, 8203, 8204, 8205, 8206, 8207,
+    8288, 65279]) e = `replace(${e},char(${cp}),'')`;
+  for (const ch of 'mrflaenuz') {
+    const i = ch.charCodeAt(0) - 97;
+    e = `replace(${e},'${String.fromCharCode(0xff41 + i)}','${ch}')`;
+    e = `replace(${e},'${String.fromCharCode(0xff21 + i)}','${ch}')`;
+  }
+  return `lower(trim(${e}))`;
+};
+const MAIN_SQL = (alias) => `(${MAIN_NAME_SQL(`${alias}.username`)}='mrflammenfurz'
   AND (${FLAG_SQL(`${alias}.is_main_admin`)} OR ${FLAG_SQL(`${alias}.is_admin`)}
   OR ${ROLE_TEXT_SQL(`${alias}.role`)} IN
   ('admin','superadmin','super-admin','super_admin','super admin','administrator','hauptadmin','haupt-admin','haupt_admin','mainadmin','main_admin','main-admin')
@@ -1428,7 +1452,7 @@ async function register(env, req, body) {
   // Fallback bleibt rein server-erkannt (nie Client-Angabe) und
   // privat wie die Stadt (Opt-in-Anzeige unveraendert).
   const city = String(req.cf?.city || req.cf?.region || req.cf?.country
-    || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 100);
+    || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 80); // 108/6266 Schema-CHECK max. 80, sonst falscher DB-Grund
   if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
     { reason: 'city_not_detected', retryable: true, retry_after_seconds: 30, account_created: false }); // 107/6161
   try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* ehrlicher Fehler unten */ }
@@ -4280,16 +4304,41 @@ const SUPPORT_CATEGORIES = ['bug', 'login', 'wallet', 'live', 'chat', 'spiele', 
 const cleanSupportText = (v, max) => String(v ?? '')
   .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, ' ')
   .replace(/\s+/g, ' ').trim().slice(0, max);
+/* 108/6256: Beschreibung behaelt Absaetze (CSS pre-wrap),
+   Titel bleibt einzeilig. Steuer-/Bidi-Zeichen weiter raus. */
+const cleanSupportDesc = (v, max) => String(v ?? '')
+  .replace(/\r\n?/g, '\n')
+  .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, ' ')
+  .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n')
+  .trim().slice(0, max);
+/* 108/6256/6258: Alt-Schreibweisen kanonisch, Unbekannt ehrlich
+   'unknown' statt Fake-'open'/'bug'. */
+const SUPPORT_CAT_ALIAS = { bug: 'bug', fehler: 'bug',
+  login: 'login', anmeldung: 'login', konto: 'login',
+  account: 'login', wallet: 'wallet', shop: 'wallet',
+  guthaben: 'wallet', live: 'live', chat: 'chat',
+  spiele: 'spiele', games: 'spiele', game: 'spiele',
+  profil: 'profil', profile: 'profil',
+  sonstiges: 'sonstiges', sonstige: 'sonstiges', other: 'sonstiges' };
+const SUPPORT_STATUS_ALIAS = { open: 'open', offen: 'open',
+  new: 'open', pending: 'reviewing', in_progress: 'reviewing',
+  reviewing: 'reviewing', in_review: 'reviewing',
+  fixed: 'fixed', done: 'fixed', resolved: 'fixed',
+  behoben: 'fixed', closed: 'closed', geschlossen: 'closed' };
+const supportCatKey = (v) => SUPPORT_CAT_ALIAS[
+  String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')] || null;
+const supportStatusKey = (v) => SUPPORT_STATUS_ALIAS[
+  String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')] || null;
 function supportView(r) {
   return { id: r.id, user_id: r.user_id,
     username: r.username ? safeAltUsername(r.username) : null,
     is_test_bot: strictFlag(r.is_test_bot),
-    category: SUPPORT_CATEGORIES.includes(r.category) ? r.category : 'bug',
+    category: supportCatKey(r.category) || 'unknown', /* 108/6256 */
     title: cleanSupportText(r.title, 120),
-    description: cleanSupportText(r.description, 2000),
+    description: cleanSupportDesc(r.description, 2000),
     app_version: r.app_version ? cleanSupportText(r.app_version, 40) : null,
     platform: r.platform ? cleanSupportText(r.platform, 40) : null,
-    status: ['open', 'reviewing', 'fixed', 'closed'].includes(r.status) ? r.status : 'open',
+    status: supportStatusKey(r.status) || 'unknown', /* 108/6256 */
     created_at: r.created_at, updated_at: r.updated_at || null };
 }
 async function createBugReport(env, user, body) {
@@ -4299,14 +4348,14 @@ async function createBugReport(env, user, body) {
   if (['category', 'title', 'description', 'app_version', 'platform']
       .some((f) => body[f] !== undefined && body[f] !== null && typeof body[f] !== 'string'))
     return fail(400, 'invalid_bug_report', 'Bitte Kategorie, Titel und Beschreibung als Text angeben. Es wurde nichts gesendet.');
-  const category = cleanSupportText(body.category || 'bug', 20).toLowerCase();
+  const category = supportCatKey(body.category || 'bug');
   const title = cleanSupportText(body.title, 100000);
-  const description = cleanSupportText(body.description, 100000);
+  const description = cleanSupportDesc(body.description, 100000);
   if (title.length > 120 || description.length > 2000
       || cleanSupportText(body.app_version, 100000).length > 40
       || cleanSupportText(body.platform, 100000).length > 40)
     return fail(400, 'invalid_bug_report', 'Titel max. 120, Beschreibung max. 2000 Zeichen. Es wurde nichts gesendet.');
-  if (!SUPPORT_CATEGORIES.includes(category))
+  if (!category)
     return fail(400, 'invalid_category', 'Bitte eine Kategorie wählen: ' + SUPPORT_CATEGORIES.join(', ') + '.');
   if (title.length < 3 || description.length < 5)
     return fail(400, 'invalid_bug_report', 'Bitte Titel (mind. 3 Zeichen) und Beschreibung (mind. 5 Zeichen) angeben. Es wurde nichts gesendet.');
@@ -4587,10 +4636,16 @@ async function deleteTestBots(env, actor, body) {
 // Haupt-Admin-Passwort. Alles andere bleibt geblockt; CSRF,
 // Rate-Limit und Admin-Modus-Gate laufen danach normal weiter
 // (Bypass ist nur Firewall, nie Admin-Freigabe).
-async function mainAdminFirewallBypass107(req, env, parseClone, freshClone) {
+const FW_PATTERN_CATEGORIES108 = new Set(['xss','sqli','ssrf','traversal','xxe','command_injection','proto_pollution','json_bomb','scanner_path','null_byte','bad_path']);
+async function mainAdminFirewallBypass107(req, env, parseClone, freshClone, category) {
   try {
+    // 108/6267: Angriffsmuster bleiben blockiert (403), auch mit
+    // Haupt-Admin-Session - Bypass nur gegen Aussperren (Rate/
+    // Bann/UA/CSRF-Format), nie gegen Content-Angriffe. Und nie
+    // den verbrauchten Original-Body weitergeben (war 503).
+    if (FW_PATTERN_CATEGORIES108.has(category)) return null;
     const sessionUser = await currentUser(env, req).catch(() => null);
-    if (sessionUser && isMainAdmin(sessionUser)) return req;
+    if (sessionUser && isMainAdmin(sessionUser)) return freshClone || req;
     const url = new URL(req.url);
     const path = (url.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/').toLowerCase();
     if (req.method.toUpperCase() !== 'POST' || path !== '/api/login' || !parseClone) return null;
@@ -4629,7 +4684,7 @@ export async function handleRequest(req, env) {
       fw = { ok: true, request: req };
     }
     if (!fw.ok) {
-      const bypass = await mainAdminFirewallBypass107(req, env, parseClone, freshClone);
+      const bypass = await mainAdminFirewallBypass107(req, env, parseClone, freshClone, fw.category); // 108/6267
       if (!bypass) return fw.response;
       req = bypass;
     } else req = fw.request;
@@ -5167,13 +5222,20 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return await deleteTestBots(env, user, body);
       if (path === '/api/admin/support/bug-reports' && method === 'GET') {
         await ensureSupportTables(env);
-        const status = (url.searchParams.get('status') || '').trim().toLowerCase();
-        if (status && !['open', 'reviewing', 'fixed', 'closed'].includes(status))
+        const statusRaw = (url.searchParams.get('status') || '').trim();
+        const status = statusRaw ? supportStatusKey(statusRaw) : '';
+        if (statusRaw && !status)
           return fail(400, 'invalid_status', 'Status: open, reviewing, fixed oder closed.');
+        /* 108/6258: Alt-Status in DB ('Open'/'pending') zaehlt
+           zum kanonischen Filter, nicht unsichtbar. */
+        const statusSql = { open: "lower(trim(b.status)) IN ('open','offen','new')",
+          reviewing: "lower(trim(b.status)) IN ('reviewing','pending','in_progress','in-progress','in progress','in_review')",
+          fixed: "lower(trim(b.status)) IN ('fixed','done','resolved','behoben')",
+          closed: "lower(trim(b.status)) IN ('closed','geschlossen')" }[status];
         const rows = status
           ? await all(env, `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
-              LEFT JOIN users u ON u.id=b.user_id WHERE b.status=?1
-              ORDER BY b.id DESC LIMIT 201`, status)
+              LEFT JOIN users u ON u.id=b.user_id WHERE ${statusSql}
+              ORDER BY b.id DESC LIMIT 201`)
           : await all(env, `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
               LEFT JOIN users u ON u.id=b.user_id ORDER BY b.id DESC LIMIT 201`);
         return json(200, { ok: true, truncated: rows.length > 200,
@@ -5181,17 +5243,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       const supportStatusMatch = /^\/api\/admin\/support\/bug-reports\/(\d+)\/status$/.exec(path);
       if (supportStatusMatch && method === 'POST') {
-        if (!['open', 'reviewing', 'fixed', 'closed'].includes(body.status)
-            || hasForeignField(body, ['status']))
+        const wantStatus = supportStatusKey(body.status); /* 108/6258 */
+        if (!wantStatus || hasForeignField(body, ['status']))
           return fail(400, 'invalid_status', 'Status: open, reviewing, fixed oder closed. Es wurde nichts geändert.');
         await ensureSupportTables(env);
         const r = await run(env,
           'UPDATE support_bug_reports SET status=?1,updated_at=?2 WHERE id=?3',
-          body.status, nowIso(), Number(supportStatusMatch[1]));
+          wantStatus, nowIso(), Number(supportStatusMatch[1]));
         if (!r.meta?.changes) return fail(404, 'not_found', 'Bug-Meldung nicht gefunden.');
         try { await audit(env, user, 'support_bug_status', null,
-          { bug_report_id: Number(supportStatusMatch[1]), status: body.status }); } catch { /* egal */ }
-        return json(200, { ok: true, status: body.status });
+          { bug_report_id: Number(supportStatusMatch[1]), status: wantStatus }); } catch { /* egal */ }
+        return json(200, { ok: true, status: wantStatus });
       }
       // 106: Meldungen loeschen, nur Haupt-Admin (Gate oben +
       // isMainAdmin in deleteSupportReports). Einzel per POST

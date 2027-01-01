@@ -1,3 +1,10 @@
+// Snapshot 108 / KI8 (6271-6280): whereami-Kommentar-Bug zu
+// (Standort-Varianten ehrlich 410), Scrubber UTM/MGRS/Easting/
+// lat1/x_coord/location_name/exakte Distanz als Text, Voice-
+// Varianten (voice-note/friendvoice/voice+send/sprachnachricht)
+// Body-Kappe+415, kodierte Pfade 5-fach wie Firewall, Firewall
+// ehrlich 403/429. Voice-only ausser Live/Spiele (dort Wahl),
+// Standort nur grob Dating/Swipe, Koordinaten nie in Antworten.
 // Snapshot 107 / KI8 (6171-6180): Guard-Pfad dreifach kodiert
 // wie Firewall (%25252f/%2568ealth war 503 statt Health/410/
 // echter Route), Scrubber auch String-Koordinaten-Arrays/
@@ -188,8 +195,10 @@ async function loadFirewall(){
   }
   return firewallFnPromise;
 }
+/* 108/6257: Admin nur exakt MrFlammenfurz + DB-Flag/Rang;
+   Trenner-Variante ist ein anderes Konto, nie Admin. */
 const normMainName=v=>String(v||'').normalize('NFKC')
-  .replace(/[\u200b-\u200f\u2060\ufeff\s._-]+/g,'').toLowerCase();
+  .replace(/[\u200b-\u200f\u2060\ufeff]/g,'').trim().toLowerCase();
 async function isMainAdminSession(request,env){
   // Nur bei drohender Blockade geprueft (kein Kostenpfad normal).
   // Login-Behauptung allein umgeht nichts (Credential-Stuffing,
@@ -225,7 +234,7 @@ function scannerHit(rawPath,request){
   // Logout/Einspruch duerfen nie an einem UA-Wort haengen, und
   // der Haupt-Admin wird unten auch hier nie ausgesperrt.
   let decoded=rawPath;
-  for(let i=0;i<3;i++){try{const d=decodeURIComponent(decoded);
+  for(let i=0;i<5;i++){try{const d=decodeURIComponent(decoded); // 108/6277 fuenffach
     if(d===decoded)break;decoded=d}catch(e){return 'path'}} // 107/6171 dreifach kodiert
   if(/[\u0000-\u001f\u007f]/.test(decoded))return 'path';
   const segs=decoded.toLowerCase().split('/').filter(Boolean);
@@ -242,7 +251,7 @@ function scannerHit(rawPath,request){
 // Body-Limits je Route (Content-Length-Vorpruefung; Handler
 // pruefen den echten Body weiter selbst, Chunked inklusive).
 function bodyLimitFor(path){
-  if(/(^|[/+-])voice(-audio)?(\/|$)/.test(path))return 1600000; // 100 friend-/match-voice, 107 friend+voice (120s)
+  if(/(^|[/+-])(voice(-audio|-note|-chat)?|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(path))return 1600000; // 108/6275 Varianten // 100 friend-/match-voice, 107 friend+voice (120s)
   if(path==='profile/banner')return 1200000;
   if(path==='profile/avatar')return 700000;
   if(path.startsWith('dating/profile'))return 1600000; // Dating-Fotos
@@ -456,8 +465,7 @@ function compatNormalizeSqls(){
     for(const ch of 'mrflaenuz'){const i=ch.charCodeAt(0)-97;
       e=`replace(${e},'${String.fromCharCode(0xff41+i)}','${ch}')`;
       e=`replace(${e},'${String.fromCharCode(0xff21+i)}','${ch}')`;}
-    for(const sep of [' ','.','_','-','＿','－','．'])e=`replace(${e},'${sep}','')`;
-    return `lower(trim(${e}))`})();
+    return `lower(trim(${e}))`})(); /* 108/6257 Trenner bleiben */
   const roleText=`trim(lower(trim(COALESCE(role,''))),'._- ')`;
   const roleNum=(n)=>`((${roleText} GLOB '[0-9]*' OR ${roleText} GLOB '+[0-9]*')
     AND ${roleText} NOT GLOB '*[^0-9.+]*' AND ${roleText} NOT GLOB '*.*.*'
@@ -564,11 +572,12 @@ const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','latlng','lat
 // geolocation) statt nur exakter Namen; 'platform'/'relation'
 // bleiben (Token, kein Teilstring). Paare auch mit Leerzeichen,
 // beschriftete Einzelwerte (lat: 52.52) ebenfalls raus.
-const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng','latlon','lonlat','geo','breitengrad','laengengrad','längengrad','latdeg','londeg','standort']); // 93/95+96/5068 DE
+const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng','latlon','lonlat','geo','breitengrad','laengengrad','längengrad','latdeg','londeg','standort','easting','northing','utm','mgrs']); // 93/95+96/5068 DE, 108/6272 UTM/MGRS/Easting
 const stripZw=s=>String(s).replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,''); // 107/6175
 const isCoordKey=(k)=>COORD_KEYS.has(stripZw(k.normalize('NFKC')).toLowerCase()) // 103/5777 Fullwidth, 107 Zero-Width (l<ZW>at)
   ||stripZw(k.normalize('NFKC')).replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
-    .some(t=>COORD_TOKENS.has(t));
+    .some(t=>COORD_TOKENS.has(t)||/^(lat|lon|lng|latitude|longitude)\d+$/.test(t)) // 108/6272 lat1/lon1
+  ||/^[xy][_-]?coord/.test(stripZw(k.normalize('NFKC')).toLowerCase()); // 108/6272 x_coord/y_coord
 const numLike=x=>typeof x==='number'&&Number.isFinite(x)?x
   :(typeof x==='string'&&/^-?\d{1,3}([.,]\d+)?$/.test(x.trim())
     ?Number(x.trim().replace(',','.')):NaN); // 107/6175 String-Koordinaten
@@ -627,29 +636,35 @@ export function scrubCoordinates(value){
      // 101/5574: Adress-/Standort-Felder auch als Text/Objekt
      // raus (home_address/exactLocation/user_location/location_
      // data/geohash/what3words); location_updated_at bleibt.
-     const locKey=lk==='location'||lk.endsWith('_location')
+    const locKey=lk==='location'||lk.endsWith('_location')
+      ||(lk.startsWith('location_')&&lk!=='location_updated_at') // 108 Zeitstempel bleibt
+      ||lk==='place'||lk.startsWith('place_') // 108/6272 location_name/place_name
+      ||['venue','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text'].includes(lk) // 108/6272 Stadt nur Dating-Swipe (city bleibt)
        ||lk==='location_data'||lk==='location_info'
        ||['w3w','plus_code','pluscode','open_location_code','olc',
           'geohash','what3words','what_3_words'].includes(lk) // 106/6072
        ||lk.split('_').some(t=>['address','adresse','geohash','what3words'].includes(t));
      // 106/6072: exakte Distanz ist Standort (Triangulation),
      // nur Bucket-Label + eigene max_distance_km-Einstellung bleiben.
-     const distKey=(['distance_km','distance_m','distance_metres',
-       'distance_meters','exact_distance','dist_km','dist_m',
+    const distKey=(['distance_km','distance_m','distance_metres',
+       'distance_meters','exact_distance','dist_km','dist_m','dist',
        'entfernung_km','entfernung_m','distance_in_km','distance_in_m',
        'nearby_km','nearby_m','km_away','meters_away','metres_away',
-       'away_km','away_m'].includes(lk) // 107/6175 Varianten
-       ||((lk==='distance'||lk==='entfernung'||lk==='distance_bucket'
-         ||lk==='entfernung_bucket')
+       'away_km','away_m','away','range_km','range_m'].includes(lk) // 107/6175, 108/6274 dist/away/range
+       ||((lk==='distance'||lk==='entfernung')
          &&(typeof v==='number'
-           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?$/.test(v.trim())))))
-       &&typeof v!=='boolean'&&v!==null; // Bucket-Label/max_distance_km bleiben
+           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m|metern?|kilometern?)?$/i.test(v.trim())))) // 108/6274 '2.3 km' exakt
+       ||((lk==='distance_bucket'||lk==='entfernung_bucket')
+         &&(typeof v==='number'
+           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m)?$/i.test(v.trim())))))
+       &&typeof v!=='boolean'&&v!==null; // Bucket-Label ('unter 5 km')/max_distance_km bleiben
      // 102/5674: Strasse/Anschrift/Wohnadresse nie raus;
      // position/home nur als Adresse/Koordinaten raus
      // (numerische Queue-/Spiel-Position und Bereich 'home'
      // ohne Ziffer bleiben).
      const addrKey=lk.split('_').some(t=>['street','strasse','straße','anschrift','wohnadresse','residence','plz','postal','zip','hausnummer'].includes(t))
-       ||['postalcode','zipcode','housenumber'].includes(lk.replace(/_/g,'')); // 103/5777 PLZ/Hausnummer nie raus
+       ||['postalcode','zipcode','housenumber','wohnanschrift','heimadresse','privatadresse','wohnadresse2'].includes(lk.replace(/_/g,'')) // 103/5777, 108/6272 Komposita
+       ||/(anschrift|adresse)$/.test(lk.replace(/_/g,''));
      const posKey=(lk==='position'||lk.endsWith('_position')
        ||lk==='home'||lk.endsWith('_home')
        ||['wohnort','heimatort','aufenthaltsort','loc','locate',
@@ -690,10 +705,13 @@ export function scrubCoordinates(value){
    .replace(/[\uff10-\uff19]/g,c=>String(c.charCodeAt(0)-0xff10))
    .replace(/[\u0660-\u0669]/g,c=>String(c.charCodeAt(0)-0x0660))
    .replace(/[\u06f0-\u06f9]/g,c=>String(c.charCodeAt(0)-0x06f0))
-   .replace(/[\uff0e\u3002\u00b7]/g,'.')
+   .replace(/[\uff0e\u3002\u00b7\u066b]/g,'.') // 108/6273 arab. Dezimal
+   .replace(/[\uff0c\u060c\u3001]/g,',') // 108/6273 Fullwidth-/arab. Komma
    .replace(/\uff1a/g,':')
    .replace(/\b(?:[^\s,;]{2,}(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer)|(?:[A-ZÄÖÜ][a-zäöüß-]+\s+)?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer))\s+\d{1,4}[a-z]?\b/gi,'[Adresse entfernt]') // 106/6072
    .replace(/\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß-]{2,}\b/g,'[Adresse entfernt]') // 106/6072 PLZ+Stadt
+   .replace(/\b\d{1,2}[A-Z]\s+\d{5,6}\s+\d{6,7}\b/g,'[Standort entfernt]') // 108/6273 UTM 33U 390000 5820000
+   .replace(/\b\d{1,2}[A-Z]{3}\d{4,10}\b/g,'[Standort entfernt]') // 108/6273 MGRS
    .replace(COORD_GEOHASH,'[Standort entfernt]')
    .replace(COORD_GEO_URI,'[Standort entfernt]')
    .replace(COORD_PLUS,'[Standort entfernt]')
@@ -704,6 +722,7 @@ export function scrubCoordinates(value){
    .replace(COORD_DEGREE,'[Standort entfernt]')
    .replace(COORD_LABELED,'[Standort entfernt]')
    .replace(COORD_NE,'[Standort entfernt]') // 96/5068
+   .replace(/-?\d{1,3}[.,]\d{2,}\s*\)\s*\(\s*-?\d{1,3}[.,]\d{2,}/g,'[Standort entfernt]') // 108/6273 (52.52)(13.40)
    .replace(COORD_PAIR,'[Standort entfernt]')
    .replace(/-?\d{1,3}[.,]\d{2,}(?:\s+-\s+|\s+(?:und|and)\s+)-?\d{1,3}[.,]\d{2,}/gi,'[Standort entfernt]') // 103/5777 '52.5200 - 13.4050'/'und'
    .replace(COORD_PAIR1,'[Standort entfernt]') // 96/5068
@@ -715,7 +734,7 @@ export function scrubCoordinates(value){
    .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
      /[a-fA-F]/.test(m)?'[IP entfernt]':m);} // Uhrzeit 12:30:45 bleibt
  return value;}
-const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]/i; // 107 Entity/URL-kodiert
+const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range_km|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]/i; // 107 Entity/URL-kodiert
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
  if(!response.body)return response;
@@ -793,7 +812,7 @@ export async function handleRequest(request,env){
   // friend_voice bekam falsches 512-KB-Body-Limit). Routing
   // selbst bleibt der Original-Pfad (Handler ehrlich 404).
   let guardPath=path;
-  for(let i=0;i<3;i++){try{const d=decodeURIComponent(guardPath);
+  for(let i=0;i<5;i++){try{const d=decodeURIComponent(guardPath); // 108/6277
     if(d===guardPath)break;guardPath=d}catch(e){break}} // 107/6171 wie Firewall (dreifach)
   guardPath=guardPath.normalize('NFKC').toLowerCase() // 103 Fullwidth, 107 %4Cocation
     .replace(/%2f/g,'/').replace(/%5c/g,'/').replace(/\\/g,'/')
@@ -804,7 +823,11 @@ export async function handleRequest(request,env){
   // 100/5471: Scanner-Guard sperrt Haupt-Admin (gueltige
   // Session) nie aus und Health/Logout/Einspruch nie per UA.
   const scan=scannerHit(new URL(request.url).pathname,request);
-  if(scan&&!(scan==='ua'&&FW_EXEMPT.has(guardPath))
+  // 108/6268: Scanner-UA am Login sperrt den Haupt-Admin mit
+  // richtigem Passwort nicht aus - Firewall-Claim + Passwort-
+  // Pruefung in app.js entscheiden (falsch bleibt draussen,
+  // Nicht-Haupt-Admin-Login mit Scanner-UA blockt die Firewall).
+  if(scan&&!(scan==='ua'&&(FW_EXEMPT.has(guardPath)||guardPath==='login'))
       &&!(await isMainAdminSession(request,env)))
     return errJson(403,'forbidden','Anfrage abgelehnt.');
   let fwChecked=false; // 106/6073
@@ -812,6 +835,7 @@ export async function handleRequest(request,env){
     try{
       const fw=await loadFirewall();
       if(fw){
+        let fwClone=null; try{fwClone=request.clone()}catch(e){} // 108/6267 frischer Body fuer Bypass
         const verdict=await fw(request,env,{path,method});
         fwChecked=true;
         // KI7-Vertrag: {ok:true,request} (Body schon gelesen, diese
@@ -831,7 +855,16 @@ export async function handleRequest(request,env){
             error:typeof v.error==='string'&&v.error.length<=200?v.error:(v.status===429?'Zu viele Anfragen. Bitte kurz warten.':'Anfrage abgelehnt.'),
             retryAfter:Math.min(86400,Math.max(1,Number(v.retry_after??v.retryAfter??v.retry_after_seconds)||60))};
         }
-        if(block&&!(await isMainAdminSession(request,env))){ // 99: Haupt-Admin nie ausgesperrt, auch nicht per KI7-Verdict
+        // 108/6267: Angriffsmuster (XSS/SQLi/SSRF/...) bleiben
+        // auch fuer die Haupt-Admin-Session 403 - der Bypass
+        // schuetzt nur vor Aussperren (Rate/Bann/UA/Format).
+        // Frueher wurde jeder Block umgangen und der verbrauchte
+        // Body gab 503 statt ehrlichem 403.
+        const patternBlock=['xss','sqli','ssrf','traversal','xxe','command_injection','proto_pollution','json_bomb','scanner_path','null_byte','bad_path']
+          .includes(verdict&&verdict.category);
+        if(block&&!patternBlock&&(await isMainAdminSession(request,env))&&fwClone){
+          request=fwClone; if(fwChecked)markFirewallChecked(request);
+        }else if(block){ // 99: Haupt-Admin nie ausgesperrt, auch nicht per KI7-Verdict
           console.error('router firewall block',block.response?block.response.status:block.status,block.code||'');
           if(block.response)return finalize(block.response);
           return errJson(block.status,block.code,block.error,block.status===429?block.retryAfter:undefined);
@@ -880,7 +913,7 @@ export async function handleRequest(request,env){
         'password-reset','logout-all','admin-mode','check-text',
         'voice-audio','game-rooms','confirm-page']);
       let decodedRaw=rawSegPath;
-      for(let i=0;i<3;i++){try{const d=decodeURIComponent(decodedRaw);
+      for(let i=0;i<5;i++){try{const d=decodeURIComponent(decodedRaw); // 108/6277
         if(d===decodedRaw)break;decodedRaw=d}catch(e){break}} // 107/6171
       const rawSegs=decodedRaw.normalize('NFKC').replace(/\\/g,'/')
         .toLowerCase().split('/').map(s=>s.split(';')[0]
@@ -905,7 +938,7 @@ export async function handleRequest(request,env){
       if(Number(cl)>bodyLimitFor(guardPath))return errJson(413,'body_too_large','Anfrage zu groß.'); // 102/5676 Alias/kodiert
     }
     const ct=(request.headers.get('content-type')||'').toLowerCase();
-    const isVoicePath=/(^|[/+-])voice(-audio)?(\/|$)/.test(guardPath); // 100/102, 107 +voice
+    const isVoicePath=/(^|[/+-])(voice(-audio|-note|-chat)?|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(guardPath); // 108/6275 // 100/102, 107 +voice
     if(ct&&!ct.includes('application/json')&&(isVoicePath||guardPath==='dating/location'))
       return errJson(415,'unsupported_media_type',isVoicePath?'Sprachnachricht bitte als JSON (audio_base64, mime, duration_ms) senden.':'Bitte JSON senden.');
   }
@@ -939,7 +972,12 @@ export async function handleRequest(request,env){
   const locPath=guardPath; // 102/5673 auch %6cocation/doppelt kodiert
   const locSegs=locPath.split('/').filter(Boolean);
   const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|geolocation|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation)([-.;].*)?$/; // 102/5673 DE-/Kurz-Varianten
-  const isLocSeg=seg=>LOC_SEG.test(seg)||/[-+](location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse)$/.test(seg) // 107 +location||['whereami','locateme','findme'].includes(seg.replace(/-/g,'')); // 102/5673 my-position/where-am-i
+  // 108/6271: whereami/locateme/findme standen im Kommentar
+  // hinter // und waren nie aktiv (503 statt ehrlich 410).
+  const isLocSeg=seg=>LOC_SEG.test(seg)
+    ||/[-+](location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse)$/.test(seg) // 107 +location
+    ||['whereami','locateme','findme','standortlive','livelocation','livestandort','gpslive','livegps'].includes(seg.replace(/-/g,''))
+    ||/^(location|locations|standort|geo|gps|position|coords|ortung)\d+$/.test(seg); // 108 location2/geo2
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
   // <name> sind Profile/Bilder, kein Standort (users/<id>/
   // location bleibt verboten).

@@ -1,4 +1,13 @@
-// Flivanto eigene Firewall (Snapshot 107, KI8, Aufgaben 6171-6180).
+// Flivanto eigene Firewall (Snapshot 108, KI7, Aufgaben 6261-6270).
+// 108: Angriffsmuster bleiben auch mit Haupt-Admin-Session
+// blockiert (403, kein 503 durch verbrauchten Body im Router/
+// app-Bypass); Scanner-UA am Login sperrt Haupt-Admin mit
+// richtigem Passwort nie aus. Ehrlich kein absoluter Schutz.
+// Flivanto eigene Firewall (Snapshot 108, KI8, Aufgaben 6271-6280).
+// 108: Voice-Varianten Upload-Klasse, kodiert 5-fach wie Router,
+// XSS on*= auch ohne Anfuehrungszeichen, SSRF website/homepage-
+// Felder, 403/429 ehrlich (429 immer Retry-After, 403-Strike mit
+// Bann-Retry-After, sonst kein Retry-Versprechen).
 // 107: SSRF auch CamelCase-URL-Felder (websiteUrl/redirectUrl/
 // uri), Objekte in URL-Arrays, protokoll-relative Ziele
 // (//127.0.0.1, /\\127.0.0.1) und metadata.google; Skip-Scan
@@ -65,7 +74,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '107.1'; // 107: SSRF-CamelCase/Objekt-Array/+-Pfad
+export const FIREWALL_VERSION = '108.1'; // 108: Muster-Block auch Haupt-Admin 403, Login-UA sperrt Haupt-Admin nie aus (Router/app)
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -121,9 +130,9 @@ const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|w
 // Apostrophe ("geht's"), Mathe ("1=1"), Code-Woerter einzeln
 // ("select" allein) oder Voice-Metadaten loesen nichts aus.
 const PATTERNS = [
-  ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html)[\s/>]/i],
+  ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html|animate|set|handler)[\s/>]/i], // 108/6276 animate/set
   ['xss', /<\s*img[^>]+on\w+\s*=/i],
-  ['xss', /\bon(error|load|click|mouseover|focus|toggle|animationstart|animationend|pointerover|begin|end)\s*=\s*["'`]/i], // 106 onbegin/onend
+  ['xss', /\bon(error|load|click|mouseover|focus|toggle|animationstart|animationend|pointerover|begin|end)\s*=\s*["'`\w(]/i], // 106 onbegin/onend, 108/6276 auch unquoted onerror=alert(1)
   ['xss', /\bformaction\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html)\s*:/i], // 106
   ['xss', /(javascript|vbscript|data\s*:\s*text\/html)\s*:/i],
   ['xss', /document\s*\.\s*(cookie|location|write)\b/i],
@@ -154,7 +163,7 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto)($|_)/i; // 102/5668, 106 links/urls, 107 uri
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite)($|_)/i; // 108/6276 website/homepage // 102/5668, 106 links/urls, 107 uri
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
 const urlKeyNorm = (k) => String(k).replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
@@ -248,7 +257,7 @@ export function isFirewallMainAdmin(u) {
 // werden. Nur Klassifikation/NeverBlock, nie Routing/Anzeige.
 export function normalizeApiPath(pathname) {
   let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/');
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) { // 108/6277 wie Router
     try { const d = decodeURIComponent(p); if (d === p) break; p = d; }
     catch { break; }
   }
@@ -286,7 +295,7 @@ export function classifyRoute(method, path) {
   else if (AUTH_PATHS.has(p) || p.startsWith('auth/social/callback/')) routeClass = 'auth';
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
-  else if (mutation && (/(^|[/+-])voice(-audio)?(\/|$)/.test(p) // 104 friend-/match-voice, 107 friend+voice
+  else if (mutation && (/(^|[/+-])(voice(-audio|-note|-chat)?|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(p) // 108/6275 // 104 friend-/match-voice, 107 friend+voice
     || p === 'profile/avatar' || p === 'profile/banner'
     || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
     || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
@@ -306,7 +315,7 @@ export function classifyRoute(method, path) {
 
 function decodeRepeated(s, plusAsSpace = true) {
   let out = s;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) { // 108/6277
     try {
       // 107/6172: im Pfad ist '+' kein Leerzeichen (friend+voice).
       const next = decodeURIComponent(plusAsSpace ? out.replace(/\+/g, ' ') : out);

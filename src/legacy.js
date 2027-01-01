@@ -1,3 +1,12 @@
+// Snapshot 108 / KI9 (6281-6290): Test-Bot konnte per PATCH
+// me/profile dating_visible:true sein Alt-Dating wieder sichtbar
+// schalten (Dating-Routen waren zu, Profil-Update offen) - jetzt
+// 403 test_bot_not_dating, Anzeige fuer Bots immer aus, Aus/
+// Loeschen bleibt. Haupt-Admin in Admin-Liste bei Alt-is_banned
+// faelschlich als gesperrt gezeigt - jetzt nie gesperrt wie
+// suspensionInfo96. Live-Voice kaputt war 500, andere Voice 404 -
+// jetzt ehrlich 404 voice_not_found; Profil-Reload 503 statt 500.
+// Haupt-Admin nie Ban, Melder nie bestraft, kein Suchtext.
 // Snapshot 107 / KI9 (6181-6190): Bot mit Alt-Dating-Profil kam
 // per GET dating/profile + GET dating/preferences noch an seine
 // Dating-Daten (Schreiben/Discover/Swipe waren zu, Lesen offen) -
@@ -993,10 +1002,10 @@ async function readProfileJson(request){
   try{return {body:JSON.parse(text||'{}')}}
   catch(e){return profileError('body_invalid','Ungültige Daten. Es wurde nichts gespeichert.')}
 }
-function profileEditView(u,p){
+function profileEditView(u,p,isBot108=false){
   return {username:u.username,email:u.email||null,display_name:u.display_name,
     bio:u.bio||null,interests:p.interests||null,gender:p.gender||null,
-    dating_profile_created:hasDatingProfile(p),dating_visible:hasDatingProfile(p)&&!!p.dating_visible,dating_suspended:!!p.dating_suspended,
+    dating_profile_created:hasDatingProfile(p),dating_visible:!isBot108&&hasDatingProfile(p)&&!!p.dating_visible,dating_suspended:!!p.dating_suspended,
     show_city:isOptIn(p.show_city),show_distance:isOptIn(p.show_distance),account_visibility:['public','followers','private'].includes(p.account_visibility)?p.account_visibility:'public',
     city:u.city||null,city_editable:false,birthdate_editable:false,
     username_editable:false,email_editable:false,
@@ -2706,7 +2715,15 @@ async function loadWallet(env,userId,user){
  const w=await env.DB.prepare('SELECT coins,diamonds FROM wallets WHERE user_id=?').bind(userId).first();
  // Snapshot 91 (KI10): fehlende/kaputte Wallet nie als 0-Guthaben
  // melden (Fake-Senkung) - ehrlich Fehler wie app.js wallet_unavailable.
- if(!w||w.coins==null||w.diamonds==null||w.coins===''||w.diamonds===''||!Number.isFinite(Number(w.coins))||!Number.isFinite(Number(w.diamonds)))
+ /* 108/6253: negativ/kaputt/Hex-Text ist nie Fake-0 und nie
+    Guthaben - ehrlich unavailable, Stand bleibt unveraendert.
+    Alles bis exakt 0 geht, nie negativ (wie app.js). */
+ const balOk108=v=>(typeof v==='number'&&Number.isFinite(v))
+   ||(typeof v==='string'&&/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()));
+ if(!w||!balOk108(w.coins)||!balOk108(w.diamonds)
+   ||Number(w.coins)<0||Number(w.diamonds)<0
+   ||Number(w.coins)>Number.MAX_SAFE_INTEGER
+   ||Number(w.diamonds)>Number.MAX_SAFE_INTEGER)
    throw new Error('wallet_unavailable');
  return walletView(w);
 }
@@ -4130,8 +4147,8 @@ async function handleLive(request,env,url,path){
   if(!part)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
   const row=await env.DB.prepare('SELECT mime,data_base64,byte_size FROM live_voice_messages WHERE id=? AND room_id=?').bind(vid,roomId).first().catch(()=>null);
   if(!row||!['audio/webm','audio/ogg','audio/mp4'].includes(row.mime))return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
-  let bin;try{bin=atob(row.data_base64)}catch(e){return json({ok:false,error:'Sprachnachricht beschädigt.'},500)}
-  if(bin.length!==row.byte_size)return json({ok:false,error:'Sprachnachricht beschädigt.'},500);
+  let bin;try{bin=atob(row.data_base64)}catch(e){return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404)}
+  if(bin.length!==row.byte_size)return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
   const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
   return new Response(bytes,{status:200,headers:{'content-type':row.mime,'content-length':String(bytes.length),'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
  }
@@ -5577,11 +5594,13 @@ async function handleApiRequest(context){
     if(request.method==='GET'){
       const loaded=await loadOwnProfile(env,me);
       if(!loaded)return json({ok:false,error:'Profil nicht gefunden'},404);
-      return json({ok:true,profile:profileEditView(loaded.u,loaded.p)});
+      return json({ok:true,profile:profileEditView(loaded.u,loaded.p,strictBot104(auth.user.is_test_bot))});
     }
     if(!await rateLimit(env,me,'profile_edit',20,'minute'))
       return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.'},429);
     const parsed=await readProfileJson(request);if(parsed.error)return parsed.error;
+    if(parsed.body&&parsed.body.dating_visible===true&&strictBot104(auth.user.is_test_bot))
+      return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil. Es wurde nichts gespeichert.'},403);
     const loaded=await loadOwnProfile(env,me);
     if(!loaded)return json({ok:false,error:'Profil nicht gefunden'},404);
     const checked=validateProfilePatch(parsed.body,{
@@ -5619,8 +5638,8 @@ async function handleApiRequest(context){
     // einen veralteten Stadt-/Distanz-Stand sieht.
     try{await env.DB.prepare('UPDATE users SET show_city=?,show_distance=? WHERE id=?').bind(n.show_city?1:0,n.show_distance?1:0,me).run()}catch(e){}
     const after=await loadOwnProfile(env,me);
-    if(!after)return json({ok:false,error:'Profil konnte nicht erneut geladen werden'},500);
-    return json({ok:true,profile:profileEditView(after.u,after.p),matches_dissolved:matchesDissolved});
+    if(!after)return json({ok:false,code:'temporarily_unavailable',error:'Profil gerade nicht verfügbar. Bitte gleich noch einmal versuchen.'},503);
+    return json({ok:true,profile:profileEditView(after.u,after.p,strictBot104(auth.user.is_test_bot)),matches_dissolved:matchesDissolved});
   }
   if(request.method==='GET'&&path==='feed'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
@@ -6949,7 +6968,7 @@ async function handleApiRequest(context){
         return {id:u.id,username:u.username,display_name:safeProfileName(u.display_name,u.username),role,
           is_moderator:roleRank(role)>=1,is_admin:roleRank(role)>=2,is_superadmin:role==='superadmin',
           ...(actorRole==='superadmin'?{is_main_admin:isMainAdmin(u)}:{}),
-          is_banned:bannedFlag(u.is_banned),is_suspended:!!suspensionInfo96(u),suspension:suspensionInfo96(u),email_verified:!!u.email_verified, // Snapshot 96: Strike-Sperre war in der Liste unsichtbar
+          is_banned:!isMainAdminName(u)&&bannedFlag(u.is_banned),is_suspended:!!suspensionInfo96(u),suspension:suspensionInfo96(u),email_verified:!!u.email_verified, // Snapshot 96: Strike-Sperre war in der Liste unsichtbar
           dating_visible:!!u.dating_visible,dating_suspended:!!u.dating_suspended,is_test_bot:strictBot104(u.is_test_bot), // 105: Bot in Admin-Liste erkennbar
           ...(maySeeWallet?{coins:wallet.coins,diamonds:wallet.diamonds,coins_eur:wallet.coins_eur,
             diamonds_eur:wallet.diamonds_eur,total_eur:wallet.total_eur}:{wallet_hidden:true}),
