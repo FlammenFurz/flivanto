@@ -3,8 +3,6 @@
    ohne Sticky-Blur, Support-Liste ordentlich. */
 /* Flivanto Snapshot 106 / KI5 (6041-6050): Support-/Bot-Hinweis
    klein und ordentlich in Raeumen/Freunde/Dating/Postfach. */
-.flvc-support-note{margin:8px 0 0;color:var(--mut);font-size:12.5px;
- line-height:1.45}
 /* Flivanto Snapshot 102 / KI5 (5641–5650): Grau auch Ghost/
    Swipe deaktiviert, Foto-Swipe ohne Bild-Drag.
    Flivanto Snapshot 101 / KI5 (5541–5550): Aufnehmen/Senden
@@ -35,9 +33,6 @@
 /* Kopf / Liste */
 .flvc-top{position:sticky;top:65px;z-index:5;padding:16px 0 12px;
  background:linear-gradient(180deg,rgba(7,7,26,.97),rgba(7,7,26,.86));backdrop-filter:blur(8px)}
-.flvc-logo{font-size:21px;font-weight:900;
- background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue));
- -webkit-background-clip:text;background-clip:text;color:transparent}
 .flvc-h1{margin:8px 0 2px;font-size:27px;font-weight:900}
 .flvc-sub{margin:0;color:var(--mut);font-size:14px;line-height:1.45}
 .flvc-top-actions{display:flex;gap:8px;margin-top:14px}
@@ -85,7 +80,6 @@
  box-shadow:0 0 16px rgba(139,61,255,.45)}
 .flvc-room-main{flex:1;min-width:0}
 .flvc-room-name{margin:0;font-size:17px;font-weight:900;word-break:break-word}
-.flvc-room-desc{margin:3px 0 0;color:var(--mut);font-size:14px;line-height:1.45;word-break:break-word}
 .flvc-room-meta{margin:7px 0 0;color:var(--mut);font-size:13px;line-height:1.5}
 .flvc-room-meta .joined{color:var(--ok);font-weight:800}
 .flvc-room-actions{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
@@ -554,7 +548,6 @@ button.flvc-ava img{border-radius:50%}
 .flvc-room-preview{margin:2px 0 0;color:var(--mut);font-size:14px;
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flvc-room-preview.unread,.flvc-inbox-preview.unread{color:var(--txt);font-weight:800}
-.flvc-room-desc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flvc-wa-time{font-size:12px;color:var(--mut);white-space:nowrap}
 .flvc-wa-time.unread{color:var(--ok);font-weight:900}
 .flvc-unread-dot{background:var(--ok);color:#04240f}
@@ -815,7 +808,6 @@ button.flvc-ava img{border-radius:50%}
 .flvc-view{padding:0 10px calc(20px + env(safe-area-inset-bottom))}
 #flvc-list-view{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 .flvc-top{position:static;padding:8px 0 6px;background:transparent}
-.flvc-logo{display:none}
 .flvc-h1{margin:0;font-size:20px}
 .flvc-sub{margin:2px 0 0;font-size:12.5px;line-height:1.35}
 .flvc-list-bar{display:flex;align-items:center;gap:8px;min-height:44px}
@@ -849,8 +841,6 @@ button.flvc-ava img{border-radius:50%}
 .flvc-top-menu{display:flex;gap:8px;margin-top:8px}
 .flvc-top-menu-btn{flex:1;min-height:40px;padding:8px 10px;
  font-size:13.5px;border-radius:999px}
-.flvc-top-panel .flvc-support-note{margin:6px 2px 0;font-size:11.5px;
- line-height:1.35}
 .flvc-top-actions{margin-top:8px}
 .flvc-top-actions .flvc-btn{min-height:40px;padding:8px 14px;font-size:13.5px}
 #flvc-list-status{margin-top:8px;padding:9px 12px;font-size:13.5px}
@@ -866,7 +856,6 @@ button.flvc-ava img{border-radius:50%}
 .flvc-room-name,.flvc-inbox-name{font-size:16px;line-height:1.25}
 .flvc-room-preview,.flvc-inbox-preview{margin:1px 0 0;font-size:13.5px;
  line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.flvc-room-desc{display:none}
 .flvc-room-meta{margin:1px 0 0;font-size:12px;line-height:1.3;
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flvc-room-meta .flvc-creator-chip .flvc-ava{width:18px;height:18px;font-size:9px}
@@ -884,8 +873,8 @@ button.flvc-ava img{border-radius:50%}
 .flvc-room-actions .flvc-btn.sm{min-height:38px;padding:7px 13px;
  font-size:13px}
 .flvc-rooms .flvc-subhead{margin:12px 2px 2px;font-size:13.5px}
-.flvc-empty{padding:24px 16px;margin-top:10px;border-radius:16px}
-.flvc-empty .big{font-size:30px;margin-bottom:6px}
+.flvc-empty{padding:16px;margin-top:10px;border-radius:16px} /*134 kompakt*/
+.flvc-empty .big{font-size:24px;margin-bottom:4px}
 .flvc-load{padding:20px 16px}
 .flvc-load-more{margin:10px auto 2px;min-height:42px}
 @media (max-width:420px){
@@ -1010,3 +999,8 @@ textarea.flvc-text-input{resize:none;max-height:120px;overflow-y:auto;line-heigh
  letter-spacing:.04em}
 .flvc-room-preview.draft.unread,.flvc-inbox-preview.draft.unread{
  font-weight:900}
+
+/* 134/8819: 🤖 TEST-Dating-Modus (nur Haupt-Admin). */
+.flvc-test-hero{display:flex;align-items:center;justify-content:center;
+ min-height:180px;border-radius:16px;background:rgba(250,204,21,.14);
+ border:2px dashed #facc15}

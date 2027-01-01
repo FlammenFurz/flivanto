@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=129" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=129"><link rel="manifest" href="/manifest.webmanifest?v=129">
-<link rel="stylesheet" href="chat.css?v=129">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=130" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=130"><link rel="manifest" href="/manifest.webmanifest?v=130">
+<link rel="stylesheet" href="chat.css?v=130">
 </head>
 <body>
 <!--
@@ -16,7 +16,7 @@
   Dating-Swipe, 50 🤖 TEST-Datingprofile nur Haupt-Admin/
   Beta (Server entscheidet, explizites Test-Flag, keine
   echten Fotos), lange Erklaertexte entfernt/gekuerzt.
-  Version 2027.01.01-129, ?v=129. Kein mensch in chat/.
+  Version 2027.01.01-130, ?v=130. Kein mensch in chat/.
   Flivanto Snapshot 130 / KI1 (8401-8410): Chat kompakt
   WhatsApp, Klappbereich standard ZU, Gruppe nur kleines +,
   Name oben, Text (mehrzeilig, Enter sendet, Shift+Enter
@@ -312,7 +312,7 @@
   Auth: bestehende Flivanto-Session (Cookie, same-origin) + x-flivanto-csrf.
 -->
 <main id="flv-chat-root" class="flvc" data-api-base="/api">
-  <noscript><p class="flvc-status err">Chat, Kontakte und Dating brauchen JavaScript. Bitte aktiviere JavaScript in deinem Browser und lade die Seite neu.</p></noscript>
+  <noscript><p class="flvc-status err">Bitte JavaScript aktivieren.</p></noscript>
 
   <!-- ===== Bereiche ===== -->
   <nav id="flvc-tabs" class="flvc-tabs" aria-label="Bereiche">
@@ -349,7 +349,7 @@
         <div id="flvc-filters" class="flvc-filters" role="group" aria-label="Chats filtern"></div>
         <div class="flvc-top-menu">
           <button type="button" id="flvc-admin-open" class="flvc-btn ghost flvc-top-menu-btn" hidden>🛡️ Meldungen</button>
-          <button type="button" class="flvc-btn ghost flvc-support-open flvc-top-menu-btn">🛟 Support / Bug</button>
+          <button type="button" class="flvc-btn ghost flvc-support-open flvc-top-menu-btn">🛟 Support</button>
         </div>
       </div>
     </header>
@@ -675,7 +675,7 @@
       <h2 id="flvc-support-title">🛟 Support / Bug melden</h2>
       <button type="button" id="flvc-support-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <p class="flvc-note">An Support/Admin. 🤖 Test-Bots sind kein Support. Keine Passwörter/Adressen.</p>
+    <p class="flvc-note">🤖 Test-Bots sind kein Support. Keine Passwörter/Adressen.</p>
     <form id="flvc-support-form" novalidate>
       <label class="flvc-label" for="flvc-support-category">Art</label>
       <select id="flvc-support-category" class="flvc-input">
@@ -844,6 +844,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=129" defer></script>
+<script src="chat.js?v=130" defer></script>
 </body>
 </html>

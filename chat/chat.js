@@ -1,4 +1,10 @@
-/* Snapshot 133 / KI2 (8711-8720 + Zusatz): WhatsApp kompakt,
+/* Snapshot 134 / KI5 (8841-8850): Swipe-Geste laesst Seite
+   scrollen (pan-y, Hoch-Super nur ab Foto/Platzhalter),
+   Discover/Nearby + Wer-mag-mich laden Folgeseiten echt
+   (next_offset, dedupliziert, leere gefilterte Seite blockiert
+   nicht mehr), Entwurf ueberlebt Reload (sessionStorage,
+   konto-gebunden, Logout loescht). Version Integrator.
+   Snapshot 133 / KI2 (8711-8720 + Zusatz): WhatsApp kompakt,
    Klappbereich standard ZU (Session-Fallback nur wenn
    localStorage nicht schreibbar), Gruppe nur +, Name oben,
    Text+Voice Einzel/Gruppe/Raum/Dating-Match, Entwurf/
@@ -13,7 +19,7 @@
    Fotos/Banner/Links bei TEST, Swipe/Match/Chat/Call
    testbar. Lange Erklaertexte entfernt/gekuerzt, kurze
    Sicherheits-/Datenschutz-/Fehlerhinweise bleiben.
-   Version 2027.01.01-129, ?v=129, kein mensch in chat/.
+   Version 2027.01.01-130, ?v=130, kein mensch in chat/.
    Snapshot 129 / KI1 (8301-8310) - Audit128-Chat-Detailfehler
    gefixt: 8301 kompakt zuklappbar standard ZU (removeItem/
    clear = zu, Session-Fallback nur bei localStorage-Fehler),
@@ -861,6 +867,7 @@
     peopleSeq: 0, blocks: null,
     datingProfile: undefined, // undefined=unbekannt, sonst echtes Profil-Objekt
     datingMode: 'discover', datingCards: [], nearbyRadius: 50,
+    datingNextOffset: null, datingPageOffset: 0, /* 134 Pagination */
     inbox: null, inboxLoaded: false, activity: null, activityFilter: 'all',
     inboxUnread: 0, activityUnread: 0, /* echte Postfach-Badge-Teile */
     roomsHasMore: false, adminReportStatus: 'open',
@@ -941,7 +948,8 @@
     callStarting: false, /* 120/7406 Anruf-Mikrofon-Frage laeuft */
     autoLiveForcePending: false,
     textDrafts: {}, textPendingIds: {}, /* 127/8103-8105 Entwurf je Chat */
-    canSeeDatingTestProfiles: null /* 133: null=unbekannt, Server entscheidet */
+    canSeeDatingTestProfiles: null, /* 133: null=unbekannt, Server entscheidet */
+    datingTest134: null, datingTestSeq134: 0 /* 134 TEST-Modus */
   };
 
   /* 125/7902: Oberer Bereich (Suche/Filter/Meldungen/
@@ -2063,6 +2071,7 @@
             state.canModerateGlobal = false;
             state.isAdminGlobal = false;
             state.canSeeDatingTestProfiles = null; /* 133 */
+            clearStoredTextDrafts134(); /* 134 Entwurf weg */
             if (els.adminOpen) els.adminOpen.hidden = true;
             /* 102/5644: 401 schliesst auch ein offenes Admin-
                Sheet (Meldungen), nicht nur den Knopf. */
@@ -3026,18 +3035,18 @@
       empty.appendChild(el('span', 'big',
         state.query.trim() ? '🔎' : '💬'));
       empty.appendChild(el('div', null, state.query.trim()
-        ? 'Kein Chat passt zu deiner Suche.'
+        ? 'Kein Treffer.'
         : state.filter === 'single'
-          ? 'Noch keine Einzel-Chats. Freunde findest du unter Kontakte.'
+          ? 'Noch keine Einzel-Chats.'
           : state.filter === 'matches'
-            ? 'Noch keine Matches. Matches erscheinen hier automatisch als Chat.'
+            ? 'Noch keine Matches.'
             : state.filter === 'unread'
               ? 'Alles gelesen. 🎉'
               : state.filter === 'invites'
               ? 'Keine offenen Einladungen.'
               : state.filter === 'groups'
-              ? 'Noch keine Gruppen – oben auf + tippen und die erste Gruppe erstellen.'
-              : 'Noch keine Chats – oben auf + tippen für eine Gruppe oder einem Freund schreiben.')); /* 120/7401 */
+              ? 'Noch keine Gruppen. Oben: +'
+              : 'Noch keine Chats.')); /* 134/8828 kurz */
       /* 122/7601: Leer wegen Suche - Knopf muss die Suche
          loeschen, sonst blieb die Liste trotz "Alle Chats
          zeigen"/Gruppe-erstellen leer (Query blieb stehen). */
@@ -3068,8 +3077,7 @@
           (state.filter === 'all' || state.filter === 'single')) {
         els.rooms.appendChild(el('p', 'flvc-note',
           'Einzel-Chats konnten nicht geladen werden: ' +
-          safeUserMessage(state.friendThreadsError) +
-          ' Sie erscheinen automatisch, sobald es wieder geht.'));
+          safeUserMessage(state.friendThreadsError)));
       }
       appendLoadMore();
       return;
@@ -3109,7 +3117,7 @@
 
         : room.my_invite ? '✉️ Du bist eingeladen'
         : room.my_join_request ? '⏳ Beitrittsanfrage läuft'
-        : '👥 Gruppe – beitreten und mitlesen';
+        : '👥 Gruppe';
       /* 132: Entwurf auch Creator/Admin/Haupt-Admin ohne joined
          (Text-Gate offen), nicht nur Mitgliedern zeigen. */
       var roomDraft = roomVoiceGateOpen(room)
@@ -3169,10 +3177,7 @@
       if (room.joined) {
         if (meta.childNodes.length) meta.appendChild(document.createTextNode(' · '));
         meta.appendChild(el('span', 'joined', 'Du bist dabei'));
-      } else if (room.my_join_request) {
-        if (meta.childNodes.length) meta.appendChild(document.createTextNode(' · '));
-        meta.appendChild(el('span', 'pending', 'Anfrage läuft'));
-      }
+      } /*134: Anfrage steht schon in Vorschau*/
       /* 125/7903: Meta (Teilnehmer/Ersteller) nur bei nicht
          beigetretenen Gruppen bzw. blockiertem Ersteller;
          beigetreten = Name+Vorschau wie WhatsApp. */
@@ -3499,7 +3504,10 @@
         /* Server-Offset zaehlt rohe Zeilen, nicht deduplizierte -
            sonst laedt "Mehr" dieselbe Seite endlos erneut. */
         state.roomsOffset = offset + raw.length;
-        if (data.me && validId(data.me.id) != null) state.myId = validId(data.me.id);
+        if (data.me && validId(data.me.id) != null) {
+          state.myId = validId(data.me.id);
+          restoreTextDrafts134(); /* 134 Entwurf nach Reload */
+        }
         var seenRoom = Object.create(null);
         var mapped = raw.filter(function (r) {
           /* Snapshot 78 (3259): Keine Fake-Räume mit kaputter ID.
@@ -3589,6 +3597,7 @@
             state.isAdminGlobal = isTrue(data.me.is_admin);
         }
         els.adminOpen.hidden = !state.canModerateGlobal;
+        syncDatingTab(); /* 134 TEST-Tab Haupt-Admin */
         /* 4747: Admin bleibt versteckt – Rechteverlust schliesst
            auch ein offenes Meldungen-Sheet sofort. */
         if (!state.canModerateGlobal && state.openSheet === 'admin') {
@@ -6541,7 +6550,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-129', /* 133/8717 */
+        app_version: '2027.01.01-130', /* 134/8820 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -8129,8 +8138,9 @@
       !nestedOptOut(state.datingProfile, 'profile_created') && /* 3753 */
       !ageOutOfRange(state.datingProfile) &&
       !explicitlyIneligible(state.datingProfile));
-    tab.hidden = !created;
-    if (!created && state.tab === 'dating' &&
+    /* 134: Haupt-Admin darf TEST auch ohne eigenes Profil testen. */
+    tab.hidden = !(created || canSeeDatingTestProfiles());
+    if (!created && !canSeeDatingTestProfiles() && state.tab === 'dating' &&
         els.datingView && !els.datingView.hidden) {
       showTab('rooms');
     }
@@ -8183,6 +8193,7 @@
     state.datingSeq++; state.inboxSeq++; state.datingLoadSeq++;
     state.datingCards = []; state.matchNotice = null; state.matchNoticeId = null;
     state.datingRawCapped = false;
+    state.datingNextOffset = null; state.datingPageOffset = 0; /* 134 */
     state.inbox = null; state.inboxLoaded = false;
     state.inboxRawCapped = false;
   }
@@ -8248,6 +8259,258 @@
           });
       });
   }
+  /* 134/8819: 🤖 TEST-Dating-Modus, NUR Haupt-Admin.
+     Eigene Admin-API, nie im echten Swipe/Match/Suche/Zähler
+     normaler Nutzer. Server entscheidet (404 = sofort zu).
+     Keine echten Fotos: Initialen-Avatar. */
+  function datingTestFail134(e) {
+    if (e && (e.status === 404 || e.status === 401)) {
+      state.canSeeDatingTestProfiles = false;
+      state.datingTest134 = null;
+      if (state.datingMode === 'test') state.datingMode = 'discover';
+      syncDatingTab(); renderDating();
+      toast('🤖 TEST nur Haupt-Admin (Admin-Modus an).');
+      return true;
+    }
+    toast(e && e.message ? e.message : 'Fehler.');
+    return false;
+  }
+  function loadDatingTest134() {
+    if (!canSeeDatingTestProfiles()) return Promise.resolve();
+    var seq = ++state.datingTestSeq134;
+    return Promise.all([
+      api('/admin/dating-test/profiles?only_unswiped=1'),
+      api('/admin/dating-test/matches'),
+      api('/admin/dating-test')
+    ]).then(function (r) {
+      if (seq !== state.datingTestSeq134) return;
+      captureDatingTestAccess(r[2]);
+      state.datingTest134 = {
+        profiles: (r[0].profiles || []).filter(isDatingTestProfile),
+        matches: (r[1].matches || []).filter(function (m) {
+          return m && isDatingTestProfile(m.profile);
+        }),
+        seeded: num(r[2].seeded) || 0
+      };
+      if (state.datingMode === 'test' && state.tab === 'dating')
+        renderDating();
+    }).catch(function (e) {
+      if (seq === state.datingTestSeq134) datingTestFail134(e);
+    });
+  }
+  function datingTestSwipe134(dir) {
+    var t = state.datingTest134;
+    var card = t && t.profiles[0];
+    if (!card || state.busy['dating-test']) return;
+    state.busy['dating-test'] = true;
+    api('/admin/dating-test/swipe', { method: 'POST',
+      body: { slot: card.slot, direction: dir } })
+      .then(function (r) {
+        toast(r.matched ? '🤖 TEST Match!' :
+          dir === 'up' ? '⭐ Super-Like (TEST)' : 'Gespeichert (TEST).');
+        return loadDatingTest134();
+      }).catch(datingTestFail134)
+      .then(function () { state.busy['dating-test'] = false; });
+  }
+  function datingTestChat134(matchId, box) {
+    box.replaceChildren(loadingBox('🤖 TEST-Chat lädt …'));
+    api('/admin/dating-test/matches/' + matchId + '/chat')
+      .then(function (r) {
+        captureDatingTestAccess(r);
+        box.replaceChildren();
+        box.appendChild(el('p', 'flvc-test-note',
+          '🤖 TEST-Chat · keine echte Person'));
+        (r.messages || []).forEach(function (m) {
+          var row = el('div', 'flvc-msg ' +
+            (m.sender === 'admin' ? 'me' : 'other'));
+          if (m.kind === 'voice' && m.data_base64 &&
+              ['audio/webm', 'audio/ogg', 'audio/mp4']
+                .indexOf(m.mime) !== -1 &&
+              /^[A-Za-z0-9+/=]+$/.test(m.data_base64)) {
+            var audio = document.createElement('audio');
+            audio.controls = true; audio.preload = 'metadata';
+            audio.src = 'data:' + m.mime + ';base64,' + m.data_base64;
+            row.appendChild(audio);
+          } else {
+            row.appendChild(el('p', null,
+              (m.sender === 'test' ? '🤖 ' : '') +
+              String(m.body || '')));
+          }
+          box.appendChild(row);
+        });
+        var input = document.createElement('input');
+        input.type = 'text'; input.maxLength = 1000;
+        input.placeholder = '🤖 TEST Nachricht …';
+        input.setAttribute('aria-label', 'TEST Nachricht');
+        var send = smallBtn('Senden', 'primary', function () {
+          var text = input.value.trim();
+          if (!text) return;
+          send.disabled = true;
+          api('/admin/dating-test/matches/' + matchId + '/chat',
+            { method: 'POST', body: { body: text } })
+            .then(function () { datingTestChat134(matchId, box); })
+            .catch(function (e) {
+              send.disabled = false; datingTestFail134(e);
+            });
+        });
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') send.click();
+        });
+        var recBtn = smallBtn('🎙️ Voice', 'ghost', function () {
+          if (!navigator.mediaDevices ||
+              !window.MediaRecorder) {
+            toast('Voice hier nicht möglich.'); return;
+          }
+          recBtn.disabled = true;
+          navigator.mediaDevices.getUserMedia({ audio: true })
+            .then(function (stream) {
+              var chunks = [], started = Date.now();
+              var rec = new MediaRecorder(stream);
+              rec.ondataavailable = function (ev) {
+                if (ev.data && ev.data.size) chunks.push(ev.data);
+              };
+              rec.onstop = function () {
+                stream.getTracks().forEach(function (tr) {
+                  tr.stop();
+                });
+                var blob = new Blob(chunks,
+                  { type: rec.mimeType || 'audio/webm' });
+                var mime = blob.type.split(';')[0];
+                if (['audio/webm', 'audio/ogg', 'audio/mp4']
+                    .indexOf(mime) === -1) mime = 'audio/webm';
+                var reader = new FileReader();
+                reader.onload = function () {
+                  var b64 = String(reader.result || '')
+                    .split(',')[1] || '';
+                  api('/admin/dating-test/matches/' + matchId +
+                      '/voice', { method: 'POST', body: {
+                    duration_ms: Math.max(500,
+                      Date.now() - started),
+                    mime: mime, data_base64: b64 } })
+                    .then(function () {
+                      datingTestChat134(matchId, box);
+                    }).catch(datingTestFail134);
+                };
+                reader.readAsDataURL(blob);
+              };
+              rec.start();
+              recBtn.textContent = '⏹️ Stopp';
+              recBtn.disabled = false;
+              recBtn.onclick = function () { rec.stop(); };
+              setTimeout(function () {
+                if (rec.state !== 'inactive') rec.stop();
+              }, 120000);
+            }).catch(function () {
+              recBtn.disabled = false;
+              toast('Mikrofon nicht erlaubt.');
+            });
+        });
+        var row2 = el('div', 'flvc-dating-filters');
+        row2.appendChild(input); row2.appendChild(send);
+        row2.appendChild(recBtn);
+        box.appendChild(row2);
+      }).catch(function (e) { datingTestFail134(e); });
+  }
+  function datingTestPanel134() {
+    var wrap = el('div', 'flvc-card');
+    wrap.appendChild(el('h2', null, '🤖 TEST-Dating (nur Haupt-Admin)'));
+    wrap.appendChild(el('p', 'flvc-test-note',
+      '🤖 TEST – keine echten Personen/Fotos. Normale Nutzer ' +
+      'sehen das nie.'));
+    var t = state.datingTest134;
+    var bar = el('div', 'flvc-dating-filters');
+    bar.appendChild(smallBtn('🌱 50 TEST seeden', 'primary',
+      function () {
+        api('/admin/dating-test/seed', { method: 'POST',
+          body: { count: 50 } }).then(function (r) {
+          toast('🤖 ' + r.seeded + ' TEST bereit.');
+          return loadDatingTest134();
+        }).catch(datingTestFail134);
+      }));
+    bar.appendChild(smallBtn('↩️ Undo', 'ghost', function () {
+      api('/admin/dating-test/undo', { method: 'POST', body: {} })
+        .then(function () { return loadDatingTest134(); })
+        .catch(datingTestFail134);
+    }));
+    bar.appendChild(smallBtn('🗑️ TEST löschen', 'ghost',
+      function () {
+        if (!window.confirm('Alle 🤖 TEST-Profile löschen?'))
+          return;
+        api('/admin/dating-test/delete', { method: 'POST',
+          body: {} }).then(function () {
+          toast('🤖 TEST gelöscht.');
+          return loadDatingTest134();
+        }).catch(datingTestFail134);
+      }));
+    wrap.appendChild(bar);
+    if (!t) {
+      wrap.appendChild(loadingBox('🤖 TEST lädt …'));
+      loadDatingTest134();
+      return wrap;
+    }
+    wrap.appendChild(el('p', 'flvc-note',
+      '🤖 ' + t.seeded + '/50 TEST · ' + t.matches.length +
+      ' Matches · ' + t.profiles.length + ' übrig'));
+    var card = t.profiles[0];
+    if (card) {
+      var c = el('article', 'flvc-dating-card');
+      var hero = el('div',
+        'flvc-dating-hero flvc-dating-hero-fallback flvc-test-hero',
+        '🤖 ' + String(card.initials || 'TEST'));
+      c.appendChild(hero);
+      c.appendChild(el('p', 'flvc-test-note',
+        '🤖 TEST-Profil – keine echte Person, kein echtes Foto.'));
+      c.appendChild(el('h2', 'flvc-dating-name',
+        nameOf(card) + ', ' + card.age));
+      c.appendChild(el('p', 'flvc-dating-meta',
+        [card.gender, card.city,
+         'ca. ' + card.distance_km + ' km',
+         card.interests].filter(Boolean).join(' · ')));
+      c.appendChild(el('p', 'flvc-dating-bio',
+        String(card.bio || '')));
+      var startX = null, startY = null;
+      c.addEventListener('pointerdown', function (e) {
+        startX = e.clientX; startY = e.clientY;
+      });
+      c.addEventListener('pointerup', function (e) {
+        if (startX == null) return;
+        var dx = e.clientX - startX, dy = e.clientY - startY;
+        startX = startY = null;
+        if (dy < -60 && Math.abs(dy) > Math.abs(dx))
+          datingTestSwipe134('up');
+        else if (dx > 60) datingTestSwipe134('right');
+        else if (dx < -60) datingTestSwipe134('left');
+      });
+      var btns = el('div', 'flvc-dating-filters');
+      [['✕ Nein', 'left'], ['⭐ Super', 'up'],
+       ['❤️ Ja', 'right']].forEach(function (b) {
+        btns.appendChild(smallBtn(b[0], 'ghost', function () {
+          datingTestSwipe134(b[1]);
+        }));
+      });
+      c.appendChild(btns);
+      wrap.appendChild(c);
+    } else {
+      wrap.appendChild(el('p', 'flvc-note',
+        t.seeded ? '🤖 Alle TEST geswiped. Undo oder neu seeden.'
+          : '🤖 Noch keine TEST. Oben seeden.'));
+    }
+    if (t.matches.length) {
+      wrap.appendChild(el('h2', 'flvc-subhead', '🤖 TEST-Matches'));
+      t.matches.forEach(function (m) {
+        var row = el('div', 'flvc-dating-filters');
+        row.appendChild(el('span', null,
+          nameOf(m.profile) + ', ' + m.profile.age));
+        var chatBox = el('div');
+        row.appendChild(smallBtn('💬 Chat', 'ghost', function () {
+          datingTestChat134(m.match_id, chatBox);
+        }));
+        wrap.appendChild(row);
+        wrap.appendChild(chatBox);
+      });
+    }
+    return wrap;
+  }
   function loadDating() {
     var loadSeq = ++state.datingLoadSeq;
     state.datingGateError = null;
@@ -8255,14 +8518,17 @@
     loadDatingProfile().then(function (p) {
       if (loadSeq !== state.datingLoadSeq) return; /* neuerer Stand gewinnt */
       if (!(p && isTrue(p.profile_created)) || isTestBot(p)) {
-        /* Ohne Profil kein Dating-Bereich (Tab ist schon versteckt).
-           108/6241: Test-Bot-Profil oeffnet Dating nie. */
+        /* 134: Haupt-Admin ohne Profil direkt in TEST-Modus. */
+        if (canSeeDatingTestProfiles() && !isTestBot(p)) {
+          state.datingMode = 'test'; renderDating(); return;
+        }
         toast('Dating erscheint erst, wenn du dein Dating-Profil in deinem Profil erstellt hast.');
         if (state.tab === 'dating') showTab('rooms');
         return;
       }
       renderDating();
-      if (datingActive(p) && state.datingMode !== 'matches') loadDatingCards(); /* 112/6641 */
+      if (datingActive(p) && state.datingMode !== 'matches' &&
+          state.datingMode !== 'test') loadDatingCards(); /* 112/6641+134 */
     }).catch(function (e) {
       if (loadSeq !== state.datingLoadSeq) return;
       els.datingBody.replaceChildren(errorBox(e.message, loadDating));
@@ -8297,6 +8563,17 @@
     var body = els.datingBody;
     var p = state.datingProfile;
     body.replaceChildren();
+    /* 134: TEST-Modus unabhaengig vom eigenen Dating-Profil. */
+    if (state.datingMode === 'test' && canSeeDatingTestProfiles()) {
+      var back134 = smallBtn('💘 Echtes Dating', 'ghost', function () {
+        state.datingMode = 'discover'; renderDating();
+        if (datingActive(state.datingProfile)) loadDatingCards();
+      });
+      body.appendChild(back134);
+      body.appendChild(datingTestPanel134());
+      return;
+    }
+    if (state.datingMode === 'test') state.datingMode = 'discover';
     if (!p) { body.appendChild(loadingBox('Dating wird geladen …')); return; }
 
     if (isTrue(p.dating_suspended)) {
@@ -8357,6 +8634,14 @@
       });
       bar.appendChild(b);
     });
+    if (canSeeDatingTestProfiles()) { /* 134 nur Haupt-Admin */
+      var testBtn = el('button', 'flvc-filter', '🤖 TEST');
+      testBtn.type = 'button';
+      testBtn.addEventListener('click', function () {
+        state.datingMode = 'test'; renderDating();
+      });
+      bar.appendChild(testBtn);
+    }
     var editBtn = el('button', 'flvc-filter', '✏️ Mein Profil');
     editBtn.type = 'button';
     editBtn.addEventListener('click', openDatingProfileForm);
@@ -8651,7 +8936,9 @@
   }
   function loadDatingCardsQuiet126() {
     if (!datingActive(state.datingProfile) ||
-        state.datingMode === 'matches') return Promise.resolve();
+        state.datingMode === 'matches' ||
+        state.datingMode === 'test' ||
+        state.datingPageOffset > 0) return Promise.resolve(); /* 134 */
     var mode = state.datingMode;
     var radius130 = state.nearbyRadius;
     var seq130 = state.datingSeq;
@@ -8698,15 +8985,22 @@
       renderDatingCards();
     }).catch(function () { /* still: nächster Tick */ });
   }
-  function loadDatingCards() {
+  function loadDatingCards(more134, auto134) {
     if (!datingActive(state.datingProfile)) return Promise.resolve();
-    state.matchNotice = null; state.matchNoticeId = null;
+    var more = more134 === true; /* Klick-Event ist kein more */
+    if (more && state.datingNextOffset == null)
+      return Promise.resolve();
+    if (!more) { state.matchNotice = null; state.matchNoticeId = null; }
     var seq = ++state.datingSeq;
     var mode = state.datingMode;
+    var offset134 = more ? state.datingNextOffset : 0;
     var cardsKey = mode + ':' + state.nearbyRadius; /* 100/5445 */
-    var url = mode === 'nearby'
+    var url = (mode === 'nearby'
       ? '/nearby?radius=' + encodeURIComponent(state.nearbyRadius)
-      : '/dating/discover';
+      : '/dating/discover') +
+      (offset134 > 0
+        ? (mode === 'nearby' ? '&offset=' : '?offset=') + offset134
+        : '');
     return apiGetWithRetry(url).then(function (data) { /* 103/5745 */
       /* Veraltete Antwort (Modus/Radius gewechselt oder Dating inzwischen
          aus) darf keine Karten mehr zeigen. */
@@ -8741,14 +9035,36 @@
       captureDatingTestAccess(data); /* 133 vor Filter */
       restoreUndo130(data); /*130/8412 Undo nach Reload*/
       state.datingCardsKey = cardsKey;
-      state.datingCards = rawCards
+      /* 134/8843: Folgeseite echt erreichbar (next_offset),
+         sonst war alles hinter Seite 1 unerreichbar, sobald
+         der Client Seite 1 komplett herausfilterte. */
+      var next134 = state.datingRawCapped
+        ? (num(data.next_offset) != null ? num(data.next_offset)
+          : offset134 + rawCards.length) : null;
+      state.datingNextOffset = next134 != null && next134 > offset134
+        ? next134 : null;
+      state.datingPageOffset = offset134;
+      var fresh134 = rawCards
         .filter(function (card) {
           if (!datingCardVisible(card, mode)) return false;
           if (seenCard[String(card.id)]) return false;
           seenCard[String(card.id)] = true;
           return true;
         });
+      if (more) {
+        var known134 = Object.create(null);
+        state.datingCards.forEach(function (c) {
+          known134[String(c.id)] = true; });
+        fresh134 = fresh134.filter(function (c) {
+          return !known134[String(c.id)]; });
+        state.datingCards = state.datingCards.concat(fresh134);
+      } else state.datingCards = fresh134;
       renderDatingCards();
+      /* Leere gefilterte Seite mit Folgeseite: begrenzt
+         automatisch weiter, statt Sackgasse. */
+      if (more && !fresh134.length &&
+          state.datingNextOffset != null && (auto134 || 0) < 5)
+        return loadDatingCards(true, (auto134 || 0) + 1);
     }).catch(function (e) {
       if (seq !== state.datingSeq) return;
       /* 99/5345: Echte Karten bei transientem Fehler behalten
@@ -8782,31 +9098,30 @@
     var btn = el('button', 'flvc-btn ghost', '💘 Wer mag mich?');
     btn.type = 'button';
     var list = el('div');
-    btn.addEventListener('click', function () {
-      /* 4643: Nur bei aktivem Dating (Profil+Stadt+Standort);
-         Basis/Swipe gratis, nur diese Liste ist Premium. */
+    /* 134/8845: Folgeseiten echt laden (next_offset),
+       dedupliziert; ohne Premium nur Anzahl wie bisher. */
+    var likesSeen134 = Object.create(null);
+    function loadLikes134(offset134, append134) {
       if (!datingActive(state.datingProfile)) {
         toast('Dating ist nicht aktiv (Profil + Stadt + grober Standort nötig).');
         renderDating(); return;
       }
       btn.disabled = true; btn.textContent = 'Lädt …';
-      api('/dating/likes').then(function (r) {
+      api('/dating/likes' + (offset134 > 0
+        ? '?offset=' + offset134 : '')).then(function (r) {
         captureDatingTestAccess(r); /* 133 vor Filter */
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
-        list.replaceChildren();
+        if (!append134) {
+          list.replaceChildren();
+          likesSeen134 = Object.create(null);
+        }
         if (!datingActive(state.datingProfile)) { renderDating(); return; }
         var likeCount = count(r && r.count);
-        /* 4743: Zaehler/Profile muessen zusammenpassen – sonst
-           ehrlicher Fehler statt falschem 50+/„niemand“/Premium-
-           Erfolg. Basis/Swipe bleibt gratis, nur Liste Premium. */
         if (likeCount == null ||
-            (isTrue(r && r.truncated) && isTrue(r && r.premium) &&
-             Array.isArray(r.profiles) &&
-             likeCount <= r.profiles.length) ||
             (isTrue(r && r.premium) &&
              (!Array.isArray(r.profiles) ||
-              (likeCount > 0 && !r.profiles.length) ||
-              r.profiles.length > likeCount))) /* 5147 */
+              (likeCount > offset134 && !r.profiles.length) ||
+              r.profiles.length > likeCount))) /* 5147+134 */
           throw new Error('„Wer mag mich“ konnte nicht sicher geladen werden.');
         var label = String(likeCount); /*130/8415 echte Anzahl*/
         if (!isTrue(r && r.premium)) {
@@ -8817,22 +9132,22 @@
           return;
         }
         var profiles = Array.isArray(r.profiles) ? r.profiles : [];
-        if (!profiles.length) {
+        if (!profiles.length && !append134) {
           list.appendChild(el('p', 'flvc-note',
             '⭐ Premium aktiv. Noch niemand.')); /* 133 */
           return;
         }
-        list.appendChild(el('p', 'flvc-note',
-          '⭐ ' + label + ' mögen dich. ❤️ = Match.')); /* 133 */
-        /*130/8418: Wer-mag-mich ist KEINE Swipe-Karte: keine
-          Stadt/Entfernung hier (nur Swipe), Koordinaten nie.*/
-        var seenLike = Object.create(null);
+        if (!append134)
+          list.appendChild(el('p', 'flvc-note',
+            '⭐ ' + label + ' mögen dich. ❤️ = Match.')); /* 133 */
+        /*130/8418: keine Stadt/Entfernung hier (nur Swipe).*/
         var visibleProfiles = profiles.filter(function (c) {
           if (!datingCardVisible(c, 'likes') ||
-              seenLike[String(c.id)]) return false;
-          seenLike[String(c.id)] = true; return true;
+              likesSeen134[String(c.id)]) return false;
+          likesSeen134[String(c.id)] = true; return true;
         });
-        if (visibleProfiles.length < profiles.length) {
+        if (visibleProfiles.length < profiles.length &&
+            !append134) {
           list.appendChild(el('p', 'flvc-note',
             'Einzelne Profile gerade nicht sichtbar.')); /* 133 */
         }
@@ -8852,9 +9167,7 @@
           yes.type = 'button';
           yes.setAttribute('aria-label', nameOf(c) + ' zurück liken');
           yes.addEventListener('click', function () {
-            /* 4643: Erst Server-Erfolg entfernt die Zeile. */
             swipeCard(c, true, false, yes).then(function (ok) {
-              /* 4948: Blockierte Person bleibt in keiner Likes-Zeile. */
               if (ok || blockedIdSet()[String(c.id)]) row.remove();
             }); });
           var no = el('button', 'flvc-btn ghost', '✕');
@@ -8867,13 +9180,25 @@
           row.appendChild(yes); row.appendChild(no);
           list.appendChild(row);
         });
-        if (isTrue(r.truncated))
-          list.appendChild(el('p', 'flvc-note',
-            'Weitere Personen stehen dahinter – nach deinen Entscheidungen hier erneut laden.'));
+        var next134 = (isTrue(r.truncated) || isTrue(r.has_more))
+          ? num(r.next_offset) : null;
+        if (next134 != null && next134 > offset134) {
+          var more134 = el('button', 'flvc-btn ghost',
+            'Weitere laden');
+          more134.type = 'button';
+          more134.addEventListener('click', function () {
+            more134.remove();
+            loadLikes134(next134, true);
+          });
+          list.appendChild(more134);
+        }
       }).catch(function (e) {
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
         toast(e.message);
       });
+    }
+    btn.addEventListener('click', function () {
+      loadLikes134(0, false);
     });
     box.appendChild(btn);
     box.appendChild(list);
@@ -8884,7 +9209,10 @@
     var startX = 0, startY = 0, dx = 0, dy126 = 0, dragging = false;
     var activePointer = null; /* 5044: ein Finger, kein Kapern */
     var suppressClickUntil = 0; /* 102/5645 */
-    wrap.style.touchAction = 'none'; /* 126: hoch = Super-Like */
+    /* 134/8841: Seite scrollt ueber der Karte (pan-y),
+       links/rechts wischen geht ueberall, hoch = Super-Like
+       ab Foto/Platzhalter (dort touch-action none). */
+    wrap.style.touchAction = 'pan-y';
     /* 102/5645: Ziehen ab Foto ist Swipe, Tippen oeffnet weiter
        gross – Klick nach echtem Ziehen wird unterdrueckt. */
     wrap.addEventListener('click', function (ev) {
@@ -8986,6 +9314,14 @@
       againBtn.type = 'button';
       againBtn.addEventListener('click', loadDatingCards);
       emptyWrap.appendChild(againBtn);
+      if (state.datingNextOffset != null) { /* 134 Folgeseite */
+        var moreBtn134 = el('button', 'flvc-btn primary',
+          'Weitere Profile laden');
+        moreBtn134.type = 'button';
+        moreBtn134.addEventListener('click', function () {
+          loadDatingCards(true); });
+        emptyWrap.appendChild(moreBtn134);
+      }
       if (state.lastSwipe126) {
         var undoEmpty = el('button', 'flvc-btn ghost undo', '↩️ Letzte Entscheidung zurück');
         undoEmpty.type = 'button';
@@ -9031,6 +9367,15 @@
     if (state.datingCards.length > 1)
       box.appendChild(el('p', 'flvc-room-count',
         'Noch ' + (state.datingCards.length - 1) + ' darunter.')); /* 133 */
+    if (state.datingNextOffset != null &&
+        state.datingCards.length <= 2) { /* 134 Folgeseite */
+      var moreStack134 = el('button', 'flvc-btn ghost',
+        'Weitere Profile laden');
+      moreStack134.type = 'button';
+      moreStack134.addEventListener('click', function () {
+        loadDatingCards(true); });
+      box.appendChild(moreStack134);
+    }
     /* 133/8711: kein zweites Undo unter der Karte (↩️ in der Karte). */
   }
   function datingCardEl(card) {
@@ -9116,6 +9461,7 @@
       img.title = 'Foto groß ansehen (in Flivanto)';
       img.tabIndex = 0; img.setAttribute('role', 'button');
       img.draggable = false; /* 102/5645: Swipe statt Bild-Drag */
+      img.style.touchAction = 'none'; /* 134 Hoch-Super ab Foto */
       img.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); img.click(); }
       });
@@ -9132,6 +9478,7 @@
           (isDatingTestProfile(card) ? ' flvc-test-hero' : ''),
         isDatingTestProfile(card) ? '🤖 TEST' /* 133 */
           : (name || '?').trim().charAt(0).toUpperCase() || '?');
+      heroFallback.style.touchAction = 'none'; /* 134 */
       heroFallback.setAttribute('aria-label',
         isDatingTestProfile(card) ? '🤖 TEST-Profil, kein echtes Foto'
           : 'Kein Profilbild');
@@ -13740,7 +14087,8 @@
           if (state.datingMode === 'matches') {
             var matchBox = $('flvc-dating-matches');
             if (matchBox) jobs.push(loadDatingMatches(matchBox));
-          } else if (!state.datingDragging126 &&
+          } else if (state.datingMode !== 'test' &&
+              !state.datingDragging126 &&
               !state.busy['dating-undo'] &&
               state.autoLiveTick % 4 === 0) {
             /* 126 DATING Auto-Live: alle ~16 s still neue
@@ -13760,9 +14108,10 @@
             if (changed && state.tab === 'dating' &&
                 els.datingView && !els.datingView.hidden &&
                 !state.openSheet && !busyUi) {
-              renderDating();
+              if (state.datingMode !== 'test') renderDating();
               if (datingActive(prof) &&
-                  state.datingMode !== 'matches') loadDatingCards();
+                  state.datingMode !== 'matches' &&
+                  state.datingMode !== 'test') loadDatingCards();
             }
           }).catch(function () {}));
         }
@@ -13831,11 +14180,64 @@
     var id = textTargetId(kind);
     return id != null && voiceTargetCurrent(kind, id);
   }
+  /* 134/8849: Entwurf ueberlebt Reload wie WhatsApp -
+     sessionStorage (Tab zu = weg, nie localStorage),
+     konto-gebunden (fremdes Konto sieht ihn nie), gedeckelt.
+     Logout/401 loescht ihn. */
+  var DRAFT_KEY134 = 'flvc-text-drafts-v1';
+  var draftsRestored134 = false;
+  function persistTextDrafts134() {
+    try {
+      if (state.myId == null || state.sessionLost) return;
+      var keys = Object.keys(state.textDrafts || {})
+        .filter(function (k) {
+          return /^(room|match|friend):\d+$/.test(k) &&
+            typeof state.textDrafts[k] === 'string' &&
+            state.textDrafts[k].trim();
+        }).slice(0, 50);
+      if (!keys.length) {
+        window.sessionStorage.removeItem(DRAFT_KEY134);
+        return;
+      }
+      var out = {};
+      keys.forEach(function (k) {
+        out[k] = state.textDrafts[k].slice(0, 1000); });
+      window.sessionStorage.setItem(DRAFT_KEY134,
+        JSON.stringify({ uid: String(state.myId), drafts: out }));
+    } catch (e) { /* Speicher zu: Entwurf bleibt Sitzung */ }
+  }
+  function restoreTextDrafts134() {
+    if (draftsRestored134 || state.myId == null) return;
+    draftsRestored134 = true;
+    try {
+      var raw = window.sessionStorage.getItem(DRAFT_KEY134);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (!data || String(data.uid) !== String(state.myId) ||
+          !data.drafts || typeof data.drafts !== 'object') {
+        window.sessionStorage.removeItem(DRAFT_KEY134);
+        return;
+      }
+      Object.keys(data.drafts).slice(0, 50).forEach(function (k) {
+        if (/^(room|match|friend):\d+$/.test(k) &&
+            typeof data.drafts[k] === 'string' &&
+            data.drafts[k].trim() &&
+            !state.textDrafts[k])
+          state.textDrafts[k] = data.drafts[k].slice(0, 1000);
+      });
+    } catch (e) { /* kaputt/blockiert: ehrlich ohne Entwurf */ }
+  }
+  function clearStoredTextDrafts134() {
+    draftsRestored134 = false;
+    try { window.sessionStorage.removeItem(DRAFT_KEY134); }
+    catch (e) {}
+  }
   function saveTextDraft(kind) {
     var ui = textUi(kind), key = textDraftKey(kind, textTargetId(kind));
     if (!ui.input || !key) return;
     if (ui.input.value) state.textDrafts[key] = ui.input.value;
     else delete state.textDrafts[key];
+    persistTextDrafts134(); /* 134 */
   }
   function restoreTextDraft(kind) {
     var ui = textUi(kind), key = textDraftKey(kind, textTargetId(kind));
@@ -13857,6 +14259,7 @@
     if (key) {
       delete state.textDrafts[key];
       delete state.textPendingIds[key];
+      persistTextDrafts134(); /* 134 */
     }
     var ui = textUi(kind);
     if (ui.input) ui.input.value = '';
@@ -14004,6 +14407,7 @@
         if (rest) state.textDrafts[draftKey] = rest;
         else delete state.textDrafts[draftKey];
       }
+      persistTextDrafts134(); /* 134 gesendeter Entwurf weg */
     }).catch(function (e) {
       /* 129/8304: hier landen nur Join-/POST-Fehler. */
       /* Entwurf + client_msg_id bleiben fuer ehrlichen Retry. */
