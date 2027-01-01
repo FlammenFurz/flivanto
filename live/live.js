@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 122 (KI2, 7611-7620), Version 2027.01.01-118
+  const MAX_PEOPLE = 20; // Snapshot 123 (KI2, 7711-7720), Version 2027.01.01-119
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -642,7 +642,7 @@
       res = await fetch(apiBase + path, {
         ...options, // 122 (7620) Optionen duerfen CSRF/Content-Type nie ueberschreiben
         credentials:'include', cache:'no-store',
-        headers:{'content-type':'application/json','x-flivanto-csrf':'1', ...(options.headers||{})},
+        headers:{...(options.headers||{}),'content-type':'application/json','x-flivanto-csrf':'1'}, // 123 (7711) erzwungene Header zuletzt
         signal: ctrl ? ctrl.signal : undefined,
         body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body
       });
@@ -1307,11 +1307,15 @@
       if(gen === state.mediaGen) toast('Bildschirmfreigabe beendet.'); return; // Snapshot 85
     }
     if(document.hidden) return; // 101 (5518): Freigabe nie im Hintergrund starten
+    // 123 (7712): Ohne Sende-Recht (publishing=false/20. Gast)
+    // wuerde die Aufnahme nur lokal laufen und nie gesendet -
+    // ehrlich gar nicht erst starten statt "wird geteilt".
+    if(!canSendMedia()){ toast('Bildschirm teilen geht erst, wenn du als Host/Gast im Video bist.'); return; }
     if(!navigator.mediaDevices?.getDisplayMedia){ toast('Bildschirmfreigabe wird hier nicht unterstützt.'); return; }
     try{
       state.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
       // 100 (5418): Freigabe, die erst im Hintergrund startet, sofort aus.
-      if(gen !== state.mediaGen || document.hidden){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118); return; }
+      if(gen !== state.mediaGen || document.hidden || !canSendMedia()){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118); return; } // 123 (7712) Recht waehrend Auswahl verloren
       const track = state.screenStream.getVideoTracks()[0]; // 115 (6917) kein Gesichtsfilter/Composite
       if(!track){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118);
         if(gen === state.mediaGen) toast('Bildschirmfreigabe nicht möglich.'); return; } // 118 kein Crash ohne Video-Track
@@ -2226,7 +2230,7 @@
       // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
       // nicht im neuen Raum landen und afterMessage nicht verstellen.
       if(!sameSession(roomId,gen) || state.leaving) return;
-      for(const message of Array.isArray(data.messages) ? data.messages : []){ // 102 String/Objekt = keine Zeichen-Nachrichten/kein Crash
+      for(const message of (Array.isArray(data.messages) ? data.messages : []).slice(0,200)){ // 102 + 123 (7713) Riesenliste friert Poll nicht ein, Rest naechster Poll (Cursor nur Verarbeitetes)
         if(Number.isFinite(Number(message.id))) state.afterMessage = Math.max(state.afterMessage,Number(message.id)); // 93 NaN-ID vergiftet den Cursor nicht
         addChat(message);
         // Kein Host-Auto-Start mehr: Interaktive Geschenk-Effekte
@@ -2241,7 +2245,7 @@
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
       // Snapshot 84: Session mitgeben - ein angestautes Alt-Signal
       // darf nach Rejoin ins selbe Live keinen Peer mehr aufbauen.
-      for(const signal of Array.isArray(data.signals) ? data.signals : []){ // 102 s. messages
+      for(const signal of (Array.isArray(data.signals) ? data.signals : []).slice(0,200)){ // 102 + 123 (7713) s. messages
         if(Number.isFinite(Number(signal.id))) state.afterSignal = Math.max(state.afterSignal,Number(signal.id)); // 93 s. afterMessage
         // 120 (7411): Signale strikt nacheinander, aber ein
         // haengendes Offer/Answer blockiert die Kette nicht
@@ -2928,6 +2932,19 @@
         // Video-Stream durch Audio-Stream zu ersetzen (Bild weg).
         if(!peer.stream.getTracks().includes(event.track)) peer.stream.addTrack(event.track);
       }else peer.stream = incoming121;
+      // 123 (7714): Genau ein Track je Art - alte/zusaetzliche
+      // Tracks desselben Peers (Rejoin, kaputter Sender) liefen
+      // sonst als Geister-Audio/-Bild im Stream weiter. Beendete
+      // Tracks raus statt als Standbild/Stille haengen zu bleiben.
+      peer.stream.getTracks().forEach(t=>{
+        if(t !== event.track && (t.kind === event.track.kind || t.readyState === 'ended')){
+          try{ peer.stream.removeTrack(t); }catch(e){}
+        }});
+      event.track.onended = () => {
+        if(state.peers.get(peerId) !== peer) return;
+        try{ peer.stream?.removeTrack(event.track); }catch(e){}
+        renderTiles();
+      };
       renderTiles();
     };
     pc.onicecandidate = event => {
@@ -3007,7 +3024,7 @@
     // nur recvonly-Peers zu den Publishern und warten aufs Offer.
     // Snapshot 68: kaputte Teilnehmer-Zeilen ohne echte ID duerfen
     // keinen NaN-Peer erzeugen, der nie wieder aufgeraeumt wird.
-    const validId = p => Number.isFinite(Number(p?.user_id)) && Number(p.user_id) > 0;
+    const validId = p => Number.isSafeInteger(Number(p?.user_id)) && Number(p.user_id) > 0; // 123 (7715) 1.5/Riesen-ID = kein Geister-Peer
     const capped = cappedPublisherIds();
     const desired = new Set((canSendMedia()
       // Snapshot 69 (2311): Zuschauer alle (sie empfangen), Host/Gaeste
@@ -4997,7 +5014,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=118" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=119" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei

@@ -1,4 +1,8 @@
-/* Snapshot 122 (KI3, 7621-7630, Version 2027.01.01-118):
+/* Snapshot 123 (KI2, 7711-7720, Version 2027.01.01-119):
+   erneut geprueft - genau 8 Spiele kein neues, nur Host+
+   Gaeste in den 20, keine Bots im Live, Mensch-Animationen
+   strikt nacheinander (Queue in live.js), Katalog unveraendert.
+   Snapshot 122 (KI3, 7621-7630, Version 2027.01.01-118):
    erneut geprueft - genau 8 Spiele kein neues, nur Host+
    Gaeste in den 20, keine Bots im Live, Mensch wie im
    Raum (ein Wuerfel je Spieler, Animationen nacheinander,

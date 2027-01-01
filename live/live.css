@@ -1625,3 +1625,11 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
    bleibt stumm (live.js), keine Animationen zeitgleich (Queue).
    Kein YouTube/Gesichtsfilter/Vorlagen im Live; keine CSS-
    Aenderung noetig (Reduced Motion oben deckt Puls/Herzen ab). */
+
+/* ===== Snapshot 123 KI2 (7711-7720), Version 2027.01.01-119 =====
+   Erneut geprueft: Live bis 20 Host+Gaeste, Geschenke nur Live,
+   Text/Voice waehlbar, Auto-Live quasi live, kein Flackern,
+   Hintergrund stoppt Kamera/Mikro/Remote-Audio, Stumm bleibt
+   stumm, keine Animationen zeitgleich (Queue in live.js).
+   Kein YouTube/Gesichtsfilter/Vorlagen im Live; keine CSS-
+   Aenderung noetig (Reduced Motion oben deckt Puls/Herzen ab). */
