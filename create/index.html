@@ -1,9 +1,9 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070714"><meta name="color-scheme" content="dark">
-<title>Flivanto Starten</title><link rel="icon" href="/icon.svg?v=113" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=113"><link rel="manifest" href="/manifest.webmanifest?v=113"><link rel="stylesheet" href="create.css?v=113">
+<title>Flivanto Starten</title><link rel="icon" href="/icon.svg?v=114" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=114"><link rel="manifest" href="/manifest.webmanifest?v=114"><link rel="stylesheet" href="create.css?v=114">
 <meta name="description" content="Flivanto starten: Live, Chaträume, Dating (nur mit eigenem Dating-Profil), Spiele-Raum mit 8 Spielen und Profil. Kein eigener Video-Upload.">
 </head><body>
-<!-- Snapshot 117 (7151-7160, KI6, Version 2027.01.01-113, ?v=113): Create ehrlich schlank, Wallet bis 0/Premium nur Extras/Support/Download/Domain/Spam wie Profil. -->
-<!-- Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112, ?v=113): Create ehrlich schlank -
+<!-- Snapshot 118 (7291-7300, KI10, Ziel ?v=114): Create schlanker Start-Hub in fester Reihenfolge Dating/Chat/Live/Gaming (+Profil), kein YouTube/Filter/Vorlagen/Upload, Auto-Live-Badge quasi live (20 s sichtbar, echt aus /api/live). -->
+<!-- Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112, ?v=114): Create ehrlich schlank -
      Live-/Dating-Stand quasi live automatisch (20 s sichtbar,
      Live-Badge/Meta echt aus /api/live, Fehler raeumt Stand weg).
      nur Start-Hub fuer Live/Chat/Dating/Gaming/Profil.
@@ -15,13 +15,13 @@
 <noscript><p class="hint">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht. Es wird nichts heruntergeladen oder hochgeladen.</p></noscript>
 <main class="hub">
 <h1>Was möchtest du <span class="grad">starten</span>?</h1>
-<p class="sub">Dating, Chaträume, Live und Spiele – ehrlich schlank, ohne eigenen Video-Upload, keine Filter, keine Vorlagen.</p>
+<p class="sub">Dating, Chat, Live und Gaming – ehrlich schlank, ohne eigenen Video-Upload, kein YouTube, keine Filter, keine Vorlagen.</p>
 <p class="status" id="hubStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" class="retry" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="card live" id="liveCard" data-go="live" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden aria-hidden="true"></span><span class="ico" aria-hidden="true">🎥</span><span class="h">Live starten</span><span class="p">Live gehen oder echte Lives ansehen. Im Live und in Spielen geht Text oder Sprachnachricht.</span><span class="meta" id="liveMeta"></span><span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
-<button type="button" class="card chat" data-go="chat"><span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span><span class="p">Gruppenräume wie bei WhatsApp: öffentlich oder privat, mit Teilnehmern und Einladungen. Kommunikation nur per Sprachnachricht, kein Text-Chat (Text geht nur in Live und Spielen).</span><span class="btn">Räume entdecken →</span></button>
 <button type="button" class="card dating" data-go="dating" id="datingCard" hidden aria-describedby="datingMeta"><span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span><span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Nach einem Match wie bei WhatsApp: oben Bild und Name, Chat nur per Sprachnachricht, Anruf über 📞 im Match-Chat. Genaue Adresse oder Koordinaten sieht niemand, nur grobe Stadt/Entfernung beim Wischen.</span><span class="meta" id="datingMeta"></span><span class="btn">Dating öffnen →</span></button>
-<button type="button" class="card games" data-go="games"><span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span><span class="p">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – die 8 Spiele im Live oder ohne Stream im Raum.</span><span class="btn">Jetzt spielen →</span></button>
+<button type="button" class="card chat" data-go="chat"><span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span><span class="p">Gruppenräume wie bei WhatsApp: öffentlich oder privat, mit Teilnehmern und Einladungen. Kommunikation nur per Sprachnachricht, kein Text-Chat (Text geht nur in Live und Spielen).</span><span class="btn">Räume entdecken →</span></button>
+<button type="button" class="card live" id="liveCard" data-go="live" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden aria-hidden="true"></span><span class="ico" aria-hidden="true">🎥</span><span class="h">Live starten</span><span class="p">Live gehen oder echte Lives ansehen. Der Live-Stand aktualisiert sich automatisch alle 20 Sekunden. Im Live und in Spielen geht Text oder Sprachnachricht.</span><span class="meta" id="liveMeta"></span><span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
+<button type="button" class="card games" data-go="games"><span class="ico" aria-hidden="true">🎮</span><span class="h">Gaming</span><span class="p">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – die 8 Spiele im Live oder ohne Stream im Raum.</span><span class="btn">Jetzt spielen →</span></button>
 <button type="button" class="card profil" data-go="profile"><span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span><span class="p">Profilbild, Banner, Bio und Links, Wallet und Shop im Konto, Support &amp; Bug-Reports. Alle Coins und Diamanten sind benutzbar – auch komplett bis 0, nie negativ. Premium ist nur Extra, die Basis bleibt frei, Echtgeld ist aus.</span><span class="btn">Zum Profil →</span></button>
 <section class="beta" aria-label="Beta und App-Download">
 <p><b>Flivanto ist Beta.</b> Echtgeld ist aus, nichts ist ein Fake-Kauf. Premium wäre nur für Extras – die Basis (Live, Chat, Dating, Spiele, Profil) bleibt frei.</p>
@@ -32,4 +32,4 @@
 <p><b>Fehler gefunden?</b> Im Profil unter „Support &amp; Bug-Reports“ melden – du siehst dort den Status deiner Meldung.</p>
 </section>
 </main>
-<script src="create.js?v=113"></script></body></html>
+<script src="create.js?v=114"></script></body></html>

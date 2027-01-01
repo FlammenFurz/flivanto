@@ -1,6 +1,6 @@
 'use strict';
-/* Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112,
-   ?v=113): Create ist ein ehrlich
+/* Snapshot 118 (7291-7300, KI10, Ziel ?v=114; Basis 116,
+   ?v=114): Create ist ein ehrlich
    schlanker Start-Hub (Dating/Chat/Live/Spiele/Profil).
    Kein Video-Upload, kein Video-Plattform-Bereich, keine
    Filter/Vorlagen, keine Bearbeitung, kein doppeltes Menue,
