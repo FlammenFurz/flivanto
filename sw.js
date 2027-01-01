@@ -1,7 +1,7 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2027.01.01-88';
+const VERSION='2027.01.01-89';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg','/icon.svg','/icon-maskable.svg'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=89','/icon.svg?v=89','/icon-maskable.svg?v=89'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -41,7 +41,8 @@ self.addEventListener('message',e=>{
 });
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
-  if(e.request.method!=='GET'||u.pathname.startsWith('/api/')||
+  if(e.request.method!=='GET'||u.origin!==self.location.origin||
+     u.pathname.startsWith('/api/')||
      u.pathname.endsWith('.apk')||u.pathname==='/app-version.json')return;
   const net=fetch(e.request);
   /* 75 (2905): Cache-Put per waitUntil absichern – sonst kann
@@ -73,8 +74,7 @@ self.addEventListener('fetch',e=>{
     }
     return r;
   }).catch(async()=>{
-    const hit=await caches.match(e.request,
-      e.request.mode==='navigate'?{ignoreSearch:true}:undefined);
+    const hit=await caches.match(e.request,{ignoreSearch:true});
     if(hit)return hit;
     // Offline ohne Cache: nur die Shell selbst aus dem Cache, keine
     // Shell in einem Unterbereich verschachteln; sonst ehrlich 503.

@@ -1,49 +1,46 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t d">
  <title id="t">Flivanto</title>
- <desc id="d">Eigenes Flivanto-Logo: fettes weisses F, Flammenzunge als mittlerer Balken, Flamme ueber dem oberen Balken und Cyan-Live-Punkt auf dunklem Hintergrund.</desc>
- <!-- Snapshot 92 (KI1, Aufgaben 4601-4610): neues Logo, sichtbar anders
-      und besser als Snapshot 91. Statt Farb-Verlaufs-F mit Cyan-Play-Balken
-      jetzt ein fettes weisses F (Stamm 112, oberer Balken 92 hoch: bei
-      32 px noch 7,0/5,8 px, bei 48 px 10,5/8,6 px) als klare Silhouette.
-      Der mittlere F-Balken ist eine Flammenzunge (Gelb-Orange-Pink mit
-      hellem Kern, Spitze x382 buendig zum oberen Balken), dazu eine
-      Flammen-Krone ueber dem oberen Balken und ein Cyan-Live-Punkt
-      unten rechts (r26). Zeichen x128-384, y70-442, exakt zentriert.
-      Nur Farbflaechen, keine Konturen, eigenes Design, keine fremden
-      Assets. Regel Hats: bei jedem App-Update neues, besseres Logo;
-      Handy-Startbild aendert sich mit (Manifest ?v=88, APK 2.0). -->
+ <desc id="d">Eigenes Flivanto-Logo: ganzes F als Flammen-Silhouette in Gelb, Orange und Pink mit weissem Flammenkern und Cyan-Play-Dreieck auf dunklem Hintergrund.</desc>
+ <!-- Snapshot 93 (KI1, Aufgaben 4701-4710): neues Logo, sichtbar anders
+      und besser als Snapshot 92. Statt weissem F mit Flammenzunge und
+      Cyan-Punkt jetzt das GANZE F als eine Flammen-Silhouette
+      (Gelb-Orange-Pink): oberer Balken endet in einer aufsteigenden
+      Flammenspitze, mittlerer Balken in einer Flammenspitze nach
+      rechts, weisser Flammenkern im Stamm, Cyan-Play-Dreieck unten
+      rechts (Live/YouTube). Fetter als 92: Stamm 128, oberer Balken
+      ca. 84-104, mittlerer 88 hoch: bei 32 px noch 8,0 / 5,3-6,5 /
+      5,5 px, Luecke zwischen den Balken 3,5 px; bei 48 px 12,0 /
+      7,9-9,8 / 8,3 / 5,3 px. Zeichen x120-408, y60-428, Mitte
+      x264/y244 nahe Rastermitte. Nur Farbflaechen, keine Konturen,
+      eigenes Design, keine fremden Assets. Regel Hats: bei jedem
+      App-Update neues, besseres Logo; Handy-Startbild aendert sich
+      mit (Manifest ?v=89, APK 2.1). -->
  <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-   <stop offset="0" stop-color="#2a065e"/><stop offset=".55" stop-color="#12042f"/><stop offset="1" stop-color="#050118"/>
+   <stop offset="0" stop-color="#17053d"/><stop offset=".55" stop-color="#0b0224"/><stop offset="1" stop-color="#03182b"/>
   </linearGradient>
-  <linearGradient id="fgrad" x1="0" y1="0" x2="0" y2="1">
-   <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dbeafe"/>
-  </linearGradient>
-  <linearGradient id="flame" x1="0" y1="1" x2="1" y2="0">
-   <stop offset="0" stop-color="#ffcf3f"/><stop offset=".45" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff2e88"/>
+  <linearGradient id="flame" x1="0" y1="0" x2=".35" y2="1">
+   <stop offset="0" stop-color="#ffd23f"/><stop offset=".45" stop-color="#ff7a00"/><stop offset="1" stop-color="#ff2e88"/>
   </linearGradient>
   <linearGradient id="core" x1="0" y1="1" x2="0" y2="0">
-   <stop offset="0" stop-color="#fff3b3"/><stop offset="1" stop-color="#ffffff"/>
+   <stop offset="0" stop-color="#fff7cc"/><stop offset="1" stop-color="#ffffff"/>
   </linearGradient>
   <linearGradient id="play" x1="0" y1="0" x2="1" y2="1">
-   <stop offset="0" stop-color="#00e5ff"/><stop offset="1" stop-color="#0090ff"/>
+   <stop offset="0" stop-color="#00e5ff"/><stop offset="1" stop-color="#0084ff"/>
   </linearGradient>
-  <radialGradient id="glowP"><stop offset="0" stop-color="#ff2e88" stop-opacity=".34"/><stop offset="1" stop-color="#ff2e88" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowO"><stop offset="0" stop-color="#ff7a00" stop-opacity=".36"/><stop offset="1" stop-color="#ff7a00" stop-opacity="0"/></radialGradient>
   <radialGradient id="glowC"><stop offset="0" stop-color="#00cfff" stop-opacity=".30"/><stop offset="1" stop-color="#00cfff" stop-opacity="0"/></radialGradient>
-  <clipPath id="squircle"><rect width="512" height="512" rx="118"/></clipPath>
   <g id="mark">
-   <path fill="url(#flame)" d="M308 180 C290 130 312 94 352 70 C358 96 382 112 380 144 C378 174 340 194 308 180 Z"/>
-   <path fill="url(#core)" d="M332 168 C326 142 336 120 354 106 C358 126 368 136 366 152 C364 170 342 178 332 168 Z"/>
-   <path fill="url(#fgrad)" d="M128 424 V168 Q128 150 146 150 H364 Q382 150 382 168 V224 Q382 242 364 242 H240 V424 Q240 442 222 442 H146 Q128 442 128 424 Z"/>
-   <path fill="url(#flame)" d="M240 274 C296 262 342 280 382 318 C342 356 296 370 240 362 Z"/>
-   <path fill="url(#core)" d="M240 302 C280 296 312 304 338 318 C312 332 280 338 240 334 Z"/>
-   <circle cx="358" cy="404" r="26" fill="url(#play)"/>
+   <path fill="url(#flame)" d="M120 408 V124 Q120 104 140 104 H332 C362 104 388 88 406 58 C412 96 404 134 386 160 C374 178 356 188 332 188 H248 V264 H328 C350 264 368 278 382 308 C368 338 350 352 328 352 H248 V408 Q248 428 228 428 H140 Q120 428 120 408 Z"/>
+   <path fill="url(#core)" d="M184 404 C158 376 154 340 168 312 C176 296 190 284 204 276 C202 296 214 308 214 330 C214 362 204 388 184 404 Z"/>
+   <path fill="url(#play)" d="M344 368 Q344 356 356 362 L398 390 Q408 397 398 404 L356 432 Q344 438 344 426 Z"/>
   </g>
  </defs>
+ <clipPath id="squircle"><rect width="512" height="512" rx="118"/></clipPath>
  <g clip-path="url(#squircle)">
   <rect width="512" height="512" fill="url(#bg)"/>
-  <ellipse cx="470" cy="16" rx="270" ry="210" fill="url(#glowP)"/>
-  <ellipse cx="16" cy="504" rx="280" ry="220" fill="url(#glowC)"/>
+  <ellipse cx="478" cy="10" rx="280" ry="220" fill="url(#glowO)"/>
+  <ellipse cx="10" cy="510" rx="290" ry="230" fill="url(#glowC)"/>
  </g>
  <use href="#mark"/>
 </svg>
