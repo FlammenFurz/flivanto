@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=85" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=85"><link rel="manifest" href="/manifest.webmanifest">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=88" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=88"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -136,7 +136,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
 <!-- Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
      Dating nur mit eigenem Dating-Profil, keine Videos/Upload-Karte.
-     Snapshot 92 (4691-4700, KI10): Historien-Kommentar entfernt. -->
+     Snapshot 93 (4791-4800, KI10): Historien-Kommentar entfernt. -->
 <main>
 <p class="hello" id="hello">Schön, dass du da bist 👋</p>
 <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
@@ -447,6 +447,9 @@ async function loadStand(manual){
   // 54 (810): offline keine alten Freunde-Zahlen/Avatare, Dating-Karte
   // ohne frischen Beleg verstecken statt alten Stand zu zeigen.
   setPeopleStack('friendStack',[]);hideDating();meta('datingMeta','');
+  /* 93 (4794): offline ist der Mini-Zustand unbekannt, kein
+     falsches „laeuft gerade“ (Shell fragt beim Online frisch). */
+  if(ytNow&&!ytNow.ended&&!ytNow.error){ytNow.unknown=true;ytNow.playing=false}
   meta('liveMeta','Live-Stand offline nicht ladbar');setYtSavedMeta('Gemerkt-Stand offline nicht ladbar');
   meta('chatMeta','Chat-Stand offline nicht ladbar');meta('freundeMeta','Freunde-Stand offline nicht ladbar');
   meta('profilMeta','Profil-Stand offline nicht ladbar');
@@ -632,6 +635,7 @@ async function loadStand(manual){
   :ok?'Stand von '+time+' Uhr teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
       :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
  setRetryHidden(!fail);
+ askYtState(); // 93 (4794): Mini-Zustand frisch statt alter Anzeige
  standFirst=false;
  if(standQueued){standQueued=false;await loadStand()} // 49 (335), 52 (606): Retry wartet die Queue ab
 }
