@@ -1,6 +1,6 @@
 'use strict';
-/* Snapshot 119 (7381-7390, KI9, Version 2027.01.01-115,
-   Ziel ?v=115; Basis 118): Create ist ein ehrlich
+/* Snapshot 120 (7451-7460, KI6, Version 2027.01.01-116,
+   Ziel ?v=116; Basis 119): Create ist ein ehrlich
    schlanker Start-Hub (Dating/Chat/Live/Spiele/Profil).
    Kein Video-Upload, kein Video-Plattform-Bereich, keine
    Filter/Vorlagen, keine Bearbeitung, kein doppeltes Menue,
@@ -146,10 +146,12 @@
       var ms = /^\d+$/.test(String(ra || '').trim()) ? +ra * 1000
         : (ra && Date.parse(ra) > Date.now() ? Date.parse(ra) - Date.now() : 0);
       if (!ms) ms = Math.min(60000, 5000 * Math.pow(2, rateStep));
-      rateUntil = Date.now() + Math.min(Math.max(ms, 1000), 300000);
+      /* 120: laengere Wartezeit nie durch zweite 429 verkuerzen */
+      rateUntil = Math.max(rateUntil,
+        Date.now() + Math.min(Math.max(ms, 1000), 300000));
       rateStep = Math.min(rateStep + 1, 4);
       scheduleWake();
-    } else if (r.ok) rateStep = 0;
+    } else if (r.ok && Date.now() >= rateUntil) rateStep = 0;
   }
   function setRetry(hidden) {
     if (!retryBtn) return;
@@ -196,7 +198,9 @@
     }
     loading = true; standAt = Date.now();
     var seq = ++standSeq;
-    if (retryBtn) retryBtn.disabled = true;
+    /* 120: Retry nicht deaktivieren - das warf den Fokus auf
+       body. Doppel-Tipps reiht loadStand ein (standQueued). */
+    if (retryBtn) retryBtn.setAttribute('aria-busy', 'true');
     if (statusEl) {
       statusEl.setAttribute('aria-busy', 'true');
       if (manual) setStatusText('Echter Stand wird geladen …');
@@ -244,6 +248,7 @@
           'Dating ist erst sichtbar, wenn du selbst ein Dating-Profil erstellt hast (im Profil). Alle anderen Bereiche gehen schon.');
       }
       setRetry(true);
+      loadLive(); /* 120: nach Sperr-Ende Live sofort frisch */
     }).catch(function (e) {
       if (seq !== standSeq) return;
       if (isSessionError(e)) { handleSession(e); return; }
@@ -256,13 +261,14 @@
           ' Sek. wieder. Alle Bereiche bleiben nutzbar.');
         setRetry(false); scheduleWake(); return;
       }
-      setStatusText(
-        'Echter Stand gerade nicht ladbar – Dating bleibt versteckt, bis er da ist. Alle anderen Bereiche bleiben nutzbar.');
+      setStatusText(!navigator.onLine
+        ? 'Du bist gerade offline – Dating zeigt sich erst mit echtem Stand. Alle anderen Bereiche bleiben antippbar.'
+        : 'Echter Stand gerade nicht ladbar – Dating bleibt versteckt, bis er da ist. Alle anderen Bereiche bleiben nutzbar.');
       setRetry(false);
     }).finally(function () {
       if (timer) clearTimeout(timer);
       loading = false;
-      if (retryBtn) retryBtn.disabled = false;
+      if (retryBtn) retryBtn.removeAttribute('aria-busy');
       if (statusEl) statusEl.removeAttribute('aria-busy');
       if (standQueued) {
         var m = standManualQueued;
@@ -374,7 +380,15 @@
       if (seq !== liveSeq) return;
       if (isSessionError(e)) { handleSession(e); return; }
       if (isBannedError(e)) { handleBanned(); return; }
-      clearLive('Live-Stand gerade nicht ladbar');
+      /* 120: 429/Offline ehrlich statt generisch */
+      if (e && e.code === 429) {
+        clearLive('Zu viele Anfragen – Live-Stand lädt in ' +
+          Math.max(1, Math.ceil((rateUntil - Date.now()) / 1000)) +
+          ' Sek. wieder');
+        scheduleWake();
+      } else if (!navigator.onLine) {
+        clearLive('Live-Stand offline nicht ladbar');
+      } else clearLive('Live-Stand gerade nicht ladbar');
     }).finally(function () {
       if (timer) clearTimeout(timer);
       liveLoading = false;
