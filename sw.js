@@ -1,3 +1,12 @@
+// Snapshot 133 (KI10 8791-8800): Version 2027.01.01-129,
+// neues besseres Zauber-Logo (?v=129, Zauberstab/Funken/
+// grosser Wuerfel) in App/Web, mensch3d133. Update NUR
+// bei App-Neustart automatisch ohne Bestaetigung: kein
+// skipWaiting/claim, KEIN Broadcast/postMessage an offene
+// Tabs (nur Antwort auf get-version ueber den Port des
+// Fragenden), kein Hinweis/Pause/Reload waehrend Nutzung.
+// APK unveraendert selten 5.7/50 (s. app-version.json),
+// kein Zwang/Dialog, Home-Icon erst seltenes APK-Update.
 // Snapshot 132 (KI6 8651-8660): Update nur bei App-Neustart
 // automatisch ohne Bestaetigung (kein skipWaiting/claim,
 // keine Activate-Message an offene Tabs = kein Hinweis/
@@ -32,9 +41,9 @@
 // neues Logo/Icon (?v=118, F/Chat/Herz/Live-Puls/Mikro/Wuerfel),
 // Auto-Live quasi live, sanfter Neustart nie Eingabe/Live/
 // Spiel/Anruf/Aufnahme (API/Version/Worker immer frisch).
-const VERSION='2027.01.01-128';
+const VERSION='2027.01.01-129';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=128','/icon.svg?v=128','/icon-maskable.svg?v=128','/icon-192.png?v=128','/icon-512.png?v=128','/icon-maskable-512.png?v=128','/icon-180.png?v=128'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=129','/icon.svg?v=129','/icon-maskable.svg?v=129','/icon-192.png?v=129','/icon-512.png?v=129','/icon-maskable-512.png?v=129','/icon-180.png?v=129'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

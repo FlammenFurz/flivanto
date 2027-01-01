@@ -217,3 +217,22 @@
 /TESTS132.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
+
+# Snapshot 133 (KI10 8791-8800): Version 2027.01.01-129,
+# Logo/Icon ?v=129, Spiele mensch3d133 (132 alt/geloescht,
+# ehrlich 410 per Firewall-Guard, kein 302 hier). Audit/
+# Test-Dateien nie cachen/indexieren (/*.md deckt sie
+# schon, explizit fuer 132/133). Kein Captcha/Turnstile
+# in CSP (connect/frame nur 'self').
+/AUDIT132-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT133-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS133.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d132.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow

@@ -181,3 +181,14 @@
 /snapshot132-ki*/* / 302
 /deploy-snapshot131/* / 302
 /deploy-snapshot132/* / 302
+
+# Snapshot 133 Verteidigung (KI10, Arbeitsordner nie
+# deployen): Version 2027.01.01-129, mensch3d133 ist
+# aktuell; mensch3d132 alt/geloescht = ehrlich 410 per
+# Firewall-Guard, bewusst KEIN 302 hier (wuerde das
+# Geloeschtsein maskieren, s. Snapshot-129-Kommentar).
+/AUDIT132-KI10.md  /  302
+/AUDIT133-KI10.md  /  302
+/TESTS133.md  /  302
+/snapshot133-ki*/*  /  302
+/deploy-snapshot133/*  /  302
