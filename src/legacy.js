@@ -1,3 +1,15 @@
+// Snapshot 125 / KI7 (7961-7970, Version 2027.01.01-121):
+// 410-Aliase wie Router (Explore/Entdecken/For-You/Newsfeed/
+// Timeline/Pinwand/Kurzvideos/Clips, Calls/Anruf, Social-
+// Login-Anbieter/SSO, Likes, Ziffern-Suffixe, profile/videos,
+// users/<n>/beitrag|kommentare), doppelte Menues/Aliase
+// (chat/game/livestream/menu/nav/inbox, messages GET) auch
+// direkt 410 statt DB-503, gone-Normalisierung mehrfach
+// kodiert + Unterstrich (social_login/video_chat), Nutzer-
+// name-Segment users/youtube|filter bleibt Profil (war 410),
+// Voice whatsapp/message + dm/nachricht/tippen/typing oben
+// voice_only. Kern Dating/Chat/Live/Spiele/Profil/Wallet/
+// Geschenke/Support/Admin/News unveraendert.
 // Snapshot 124 / KI9 (7881-7890, Version 2027.01.01-120):
 // Hats: komplett loeschen YouTube/Gesichtsfilter/Vorlagen/
 // Effekte/eigene Videos/alte Spiele/Beitraege/Highlights/Feed/
@@ -4613,15 +4625,25 @@ async function handleApiRequest(context){
  // catalog|purchase, location-info, dating/location, me/stats,
  // admin/stats, live/gifts/effects) bleiben unberuehrt.
  let gone111=path.toLowerCase();
- try{gone111=decodeURIComponent(gone111)}catch(e){} // 113: %66ilter/filter%73 ehrlich wie filter
- gone111=gone111.replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+ // 125/7968: mehrfach kodiert + Unterstrich wie Router
+ // (social_login/video_chat/%252f waren DB-503 statt 410).
+ for(let i=0;i<8;i++){try{const d=decodeURIComponent(gone111);
+   if(d===gone111)break;gone111=d}catch(e){break}}
+ gone111=gone111.replace(/\\/g,'/').replace(/_/g,'-')
+   .replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'')
+   .split('/').map(seg=>seg.split(';')[0].replace(/\.+$/,''))
+   .filter(Boolean).join('/');
  // 124: komplett geloeschte Funktionen ehrlich 410 vor CSRF/DB
  // (Hats). Kern Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
  // Support/Admin/News bleibt; users/<name> bleibt Profil.
- if(/^(auth\/social|social-login|social|feed|videos?|comments?|kommentare|like|upload|media|studio|create|highlights?|posts?|beitraege|beitrag|stories|story|reels?|shorts|videochat|video-chat|confirm-device-change|profile-videos)(\/|$)/.test(gone111)
+ if(/^(auth\/social|social-login|social|oauth|sso|feed|videos?|comments?|kommentare|like|likes|upload|media|studio|create|highlights?|posts?|beitraege|beitrag|stories|story|reels?|shorts|kurzvideos?|clips?|video-clips|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|videochat|video-chat|videocall|video-call|calls?|anruf|videoanruf|confirm-device-change|profile-videos)\d*(\/|$)/.test(gone111) // 125/7962
+   ||/^auth\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(\/|$)/.test(gone111)
+   ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord)-login(\/|$)/.test(gone111)
+   ||/^login\/(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(\/|$)/.test(gone111)
    ||/^me\/(videos|profile-videos|highlights)(\/|$)/.test(gone111)
+   ||/^profile\/(videos|video|highlights|posts|beitrag|kommentare)(\/|$)/.test(gone111) // 125 profile/videos war 503
    ||(/^admin\/content(\/|$)/.test(gone111)&&gone111!=='admin/content/voice-audio')
-   ||/^users\/[^/]+\/(videos|highlights|posts)(\/|$)/.test(gone111))
+   ||/^users\/[^/]+\/(videos|video|highlights|posts|beitrag|kommentare)(\/|$)/.test(gone111))
   return json({ok:false,code:'feature_removed',error:'Diese Funktion wurde komplett entfernt. Flivanto ist jetzt Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Es wurde nichts gesendet, gespeichert oder abgebucht.'},410);
  if(gone111==='stats'||gone111.startsWith('stats/'))
   return json({ok:false,code:'stats_removed',error:'Diese Statistik gibt es nicht mehr. Eigene Zahlen stehen unter Mein Profil.',redirect:'/api/me/stats'},410);
@@ -4645,13 +4667,19 @@ async function handleApiRequest(context){
  if(/^(filters?|filterapp|effektapp|beautyapp|effekte?|effects?|vorlagen?|templates?|stickers?|editor)\d*(\/|$|\.|[-_])/.test(gone111) // 118: filterapp
    ||/^(?:live|youtube|create|studio|profile|dating|chat|games?)\/(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|filters?|effekte?|effects?|vorlagen?|templates?|stickers?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
    ||/^(?:face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|uebergaenge|uebergang)\d*(\/|$|\.|[-_])/.test(gone111)
-   ||gone111.split('/').some(seg=>/^(?:filters?|filterapp|effektapp|beautyapp|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|effekte?|vorlagen?|templates?|stickers?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*$/.test(seg))) // 118 filterapp-Segment // 117/116 (live/gifts/effects bleibt echt)
+   // 125/7968: Nutzername-Segment bleibt Profil (users/filter
+   // war 410), skin plain wie beauty.
+   ||gone111.split('/').some((seg,i)=>!((gone111.split('/')[0]==='users'&&i===1)
+      ||(gone111.split('/')[0]==='profile'
+        &&['avatar','banner'].includes(gone111.split('/')[1])&&i===2))
+     &&/^(?:filters?|filterapp|effektapp|beautyapp|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|effekte?|vorlagen?|templates?|stickers?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty|skin|skin[-_]?mode)\d*$/.test(seg))) // 118 filterapp-Segment // 117/116 (live/gifts/effects bleibt echt)
   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)\d*(\/|$)/.test(gone111)) // 119/7379 checkout2
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
- if(gone111!=='dating/location'&&gone111!=='location-info'&&(/^(gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some(seg=>/^(?:location|gps|coordinates?|koordinaten|geolocation|latlng|lat-lng|latitude|longitude|standort|position|distance|distanz|entfernung|map|karte)\d*$/.test(seg)))) // 117/116: Standort-Segment/Ziffern ehrlich 410, dating/location+location-info+nearby echt
+ if(gone111!=='dating/location'&&gone111!=='location-info'&&(/^(gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some((seg,i)=>!(gone111.split('/').length===2&&gone111.split('/')[0]==='users'&&i===1)
+     &&/^(?:location|gps|coordinates?|koordinaten|geolocation|latlng|lat-lng|latitude|longitude|standort|position|distance|distanz|entfernung|map|karte)\d*$/.test(seg)))) // 117/116 + 125 users/location=Nutzername
   return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
  if(/^(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
   return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
@@ -4673,7 +4701,11 @@ async function handleApiRequest(context){
  // oben schon youtube_templates_removed).
  if(/^(youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(\/|$|[-_.+])/.test(gone111)
    ||/^(ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be|ytshorts|yt-shorts)\d*(\/|$|[-_.+])/.test(gone111) // 118: ytshorts2
-   ||gone111.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos|ytshorts)\d*$/.test(seg))) // 118 ytshorts-Segment // 117/116
+   // 125/7968: users/youtube bleibt Profil wie im Router.
+   ||gone111.split('/').some((seg,i)=>!((gone111.split('/')[0]==='users'&&i===1)
+      ||(gone111.split('/')[0]==='profile'
+        &&['avatar','banner'].includes(gone111.split('/')[1])&&i===2))
+     &&(/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos|ytshorts)\d*$/.test(seg)))) // 118 ytshorts-Segment // 117/116
   return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
  // 123/7786: entferntes erstes Segment normalisiert (Trenner raus,
  // Leet 0/1/3/4, Ziffern-Suffix raus) ehrlich 410 statt DB-503:
@@ -4711,6 +4743,22 @@ async function handleApiRequest(context){
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&(/^dating\/(messages|chat)\/(text|antwort|antworten|reply|replies|chatnachricht|privatnachricht|direktnachricht|kurznachricht|beitrag|kommentieren|posten|nachricht|textnachricht)\d*$/.test(gone111)||/^dating\/(antwort|antworten|reply|replies|chatnachricht|privatnachricht|direktnachricht|kurznachricht|beitrag|kommentieren|posten|nachricht|textnachricht)\d*(\/|$)/.test(gone111))) // 120/7488 Dating-Antwort/Beitrag voice_only // 119/7378
   return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+ // 125/7964: whatsapp/message + dm/nachricht/tippen/typing
+ // oben voice_only statt DB-503 (Live/Spiele/Support/Admin
+ // Text bleibt, deren Praefixe stehen hier nicht).
+ if(request.method!=='GET'
+    &&(/^(whatsapp|dm|private-message)\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|reply|typing|schreiben|schriftlich|chatten|texten|kurzmitteilung|tippen|text|note|notiz|text-message|send-text)\d*$/.test(gone111)
+      ||/^(dm|nachricht|nachrichten|tippen|typing|tastatur|private-message|direktnachricht|kurznachricht|textnachricht)\d*$/.test(gone111)))
+  return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+ // 125/7968: doppelte Menues/Aliase auch direkt 410 statt
+ // DB-503 (Router tat es schon; messages nur GET, Text-
+ // Mutationen oben voice_only, chat-rooms/games/live echt).
+ if(/^(chat|chats|chatroom|chatrooms|game|spiel|spiele|game-room|spielraum|livestream|livestreams|live-rooms|stream|streams|dating-app|menu|menue|navigation|nav|inbox)(\/|$)/.test(gone111)
+    ||(request.method==='GET'&&/^messages(\/|$)/.test(gone111))
+    ||['home/menu','me/menu','profile/menu'].includes(gone111)
+    ||/^chat-rooms\/(chatliste|inbox|threads)(\/|$)/.test(gone111)
+    ||gone111==='chat-rooms/whatsapp/group')
+  return json({ok:false,code:'feature_removed',error:'Diese Funktion wurde komplett entfernt. Flivanto ist jetzt Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Es wurde nichts gesendet, gespeichert oder abgebucht.'},410);
  if(request.method!=='GET'&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}

@@ -1,3 +1,23 @@
+// Snapshot 125 (KI9, Aufgaben 7981-7990), Version 2027.01.01-121:
+// Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
+// Sieger, versteckte Karten/Quiz-Antworten nie in Views,
+// Mensch Safe 5/15/25/35 + Start 0/10/20/30 schlagfrei, Werfen-
+// Pflicht sonst Blitz eigene Figur ins Haus, 10-s-Deadline
+// System automatisch, Ziel-Tanz dauerhaft, Bots klar Bot
+// Tim/Lisa + Platz uebernehmbar, Live nur Host+Gaeste ohne Bots,
+// Bots/Test-Bots nie Dating (Engine traegt keine Dating-Felder,
+// Bot-Sitze user_id/username null). Repariert: Bot-Kennzeichnung
+// war spoofbar - ein Mensch konnte sich woertlich wie das Bot-
+// Label nennen ("🤖 Bot Tim (KI)", auch "bot tim"/"🤖 Daniel
+// (KI)"/nur Username) und stand dann mit identischem Namen wie
+// der echte Bot in Anzeige/Ranking/Message, waehrend die
+// Vereindeutigung (Snapshot 105) nur den exakten Namen "Bot Tim"
+// sah und der Bot nicht auswich. Jetzt werden 🤖/(KI)-Marker bei
+// Nicht-Test-Bot-Menschen in gamePlayer/normalizeState/
+// takeoverSeat entfernt und Bot-Namen case-/marker-insensitiv
+// vereindeutigt (Bot weicht aus); echte Test-Bots behalten ihr
+// 🤖. Regeln sonst wie Snapshot 124.
+//
 // Snapshot 124 (KI4, Aufgaben 7831-7840), Version 2027.01.01-120:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
 // Sieger, versteckte Karten/Quiz-Antworten nie in Views,
@@ -1469,6 +1489,26 @@ const strictFlag = (v) => v === true
   || (typeof v === 'string'
     && ['1', 'true', 'yes', 'ja', 'on'].includes(v.trim().toLowerCase()));
 const testBotFlag = strictFlag;
+// Snapshot 125 (KI9): Bot-Label-Spoofing durch Menschen-Namen.
+// Das Bot-Label ist "🤖 Bot Tim (KI)"; ein Mensch mit genau
+// diesem Anzeigenamen (oder "bot tim"/"🤖 Daniel (KI)"/nur
+// Username) sah aus wie ein Bot und kollidierte mit dem echten
+// Bot, weil die Vereindeutigung nur exakte BOT_NAMES sah.
+// Marker 🤖/(KI) werden bei Menschen entfernt (Test-Bot-Konten
+// behalten ihr 🤖 als ehrliche Kennzeichnung), Bot-Namen
+// werden case-/marker-insensitiv verglichen (Bot weicht aus).
+const botNameKey = (name) => (typeof name === 'string'
+  ? name.replace(/🤖/g, '').replace(/\(\s*ki\s*\)/gi, '')
+    .replace(/\s+/g, ' ').trim().toLowerCase() : '');
+const canonicalBotName = (name) => BOT_NAMES
+  .find((n) => botNameKey(n) === botNameKey(name)) || null;
+const cleanHumanName = (name, isTestBot) => {
+  if (!name || isTestBot) return name;
+  const out = name.replace(/🤖/g, '')
+    .replace(/\(\s*ki\s*\)/gi, '')
+    .replace(/\s+/g, ' ').trim();
+  return out || null;
+};
 export function gamePlayer(u, i) {
   // Snapshot 70 (KI4): kaputte Eingabe wirft nicht und erzeugt nie
   // den Sitz 'undefined'/'null' (Zuschauer-Sitz-Kollision); Bots
@@ -1482,10 +1522,14 @@ export function gamePlayer(u, i) {
       : validUserId('user_id' in src ? src.user_id : src.id);
     const seat = cleanSeatId(src.seat)
       || (userId != null ? String(userId) : `seat-${idx}`);
+    // Snapshot 125 (KI9): s. cleanHumanName (Bot-Label-Spoof).
+    const isTestBot = !isAi && userId != null
+      && testBotFlag(src.is_test_bot);
     return { seat,
       // Snapshot 72 (KI4): Bot ist nie ein Mensch (user_id/username null).
       user_id: userId,
-      username: isAi ? null : cleanPlayerName(src.username),
+      username: isAi ? null
+        : cleanHumanName(cleanPlayerName(src.username), isTestBot),
       // Snapshot 114: Bot traegt nie einen Menschen-Namen -
       // nur BOT_NAMES sind erlaubt, sonst erster Bot-Name
       // (normalizeState vereindeutigt zu Lisa/Max/...).
@@ -1494,13 +1538,14 @@ export function gamePlayer(u, i) {
           ? cleanPlayerName(src.display_name)
           : BOT_NAMES.includes(cleanPlayerName(src.name))
             ? cleanPlayerName(src.name) : BOT_NAMES[0])
-        : cleanPlayerName(src.display_name)
-          || cleanPlayerName(src.name)
-          || cleanPlayerName(src.username) || 'Spieler',
+        : cleanHumanName(cleanPlayerName(src.display_name), isTestBot)
+          || cleanHumanName(cleanPlayerName(src.name), isTestBot)
+          || cleanHumanName(cleanPlayerName(src.username), isTestBot)
+          || 'Spieler',
       is_ai: isAi,
       is_bot: isAi, // Snapshot 114: explizit gekennzeichnet
       // Snapshot 104: Test-Bot-Konto ehrlich markieren, KI nie.
-      is_test_bot: !isAi && userId != null && testBotFlag(src.is_test_bot),
+      is_test_bot: isTestBot,
       color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
   } catch { // werfende Getter (Snapshot 83): ehrlicher Leer-Sitz
     return { seat: `seat-${idx}`, user_id: null, username: null,
@@ -4323,6 +4368,9 @@ function normalizeStateInner(st) {
     // Sitz-Objekte werden nicht mehr '[object Object]').
     const isAi = strictFlag(p.is_ai); // Snapshot 116: 'false' ist kein Bot
     const userId = isAi ? null : validUserId(p.user_id);
+    // Snapshot 125 (KI9): s. cleanHumanName (Bot-Label-Spoof).
+    const isTestBot = !isAi && userId != null
+      && testBotFlag(p.is_test_bot);
     const clean = {
       seat: cleanSeatId(p.seat)
         || (userId != null ? String(userId) : `seat-${i}`),
@@ -4330,7 +4378,8 @@ function normalizeStateInner(st) {
       // mit user_id/username am KI-Sitz wird hier ehrlich genullt
       // (gamePlayer tat das schon, normalizeState nicht).
       user_id: userId,
-      username: isAi ? null : cleanPlayerName(p.username),
+      username: isAi ? null
+        : cleanHumanName(cleanPlayerName(p.username), isTestBot),
       // Snapshot 114: Bot-Name nur aus BOT_NAMES (s. gamePlayer),
       // Vergabe unten nach Bot-Reihenfolge (Tim/Lisa/...).
       display_name: isAi
@@ -4338,10 +4387,11 @@ function normalizeStateInner(st) {
           ? cleanPlayerName(p.display_name)
           : BOT_NAMES.includes(cleanPlayerName(p.name))
             ? cleanPlayerName(p.name) : null)
-        : cleanPlayerName(p.display_name) || cleanPlayerName(p.name),
+        : cleanHumanName(cleanPlayerName(p.display_name), isTestBot)
+          || cleanHumanName(cleanPlayerName(p.name), isTestBot),
       is_ai: isAi,
       is_bot: isAi, // Snapshot 114
-      is_test_bot: !isAi && userId != null && testBotFlag(p.is_test_bot),
+      is_test_bot: isTestBot,
     };
     if (strictFlag(p.left)) clean.left = true; // Snapshot 116
     const color = cleanPlayerName(p.color, 20);
@@ -4369,9 +4419,16 @@ function normalizeStateInner(st) {
     // - ein Mensch namens "Bot Tim" plus KI Bot Tim standen doppelt
     // in Anzeige/Ranking (Uebernahme-Ziel unklar). Der Mensch
     // behaelt seinen Namen, der Bot weicht auf den naechsten aus.
-    const usedBotNames = new Set(st.players
-      .filter((p) => !p.is_ai && p.display_name)
-      .map((p) => p.display_name));
+    // Snapshot 125 (KI9): auch "bot tim"/Username-Spoofs zaehlen
+    // als belegter Bot-Name, der Bot weicht dann aus.
+    const usedBotNames = new Set();
+    for (const p of st.players) {
+      if (p.is_ai) continue;
+      if (p.display_name) usedBotNames.add(p.display_name);
+      const canon = canonicalBotName(p.display_name)
+        || canonicalBotName(p.username);
+      if (canon) usedBotNames.add(canon);
+    }
     for (const p of st.players) {
       if (!p.is_ai) continue;
       if (!p.display_name || usedBotNames.has(p.display_name)) {
@@ -8761,10 +8818,13 @@ export function takeoverSeat(st, seat, user) {
     if (byId != null && byUserId != null
       && String(byId) !== String(byUserId)) return null;
     userId = byId ?? byUserId;
-    username = cleanPlayerName(user.username);
-    displayName = cleanPlayerName(user.display_name)
-      || cleanPlayerName(user.name);
     isTestBot = testBotFlag(user.is_test_bot); // Snapshot 104
+    // Snapshot 125 (KI9): s. cleanHumanName (Bot-Label-Spoof).
+    username = cleanHumanName(cleanPlayerName(user.username),
+      isTestBot);
+    displayName = cleanHumanName(cleanPlayerName(user.display_name),
+      isTestBot)
+      || cleanHumanName(cleanPlayerName(user.name), isTestBot);
   } catch { return null; }
   if (userId == null) return null;
   if (!isActive(st) || st.game_over) return null;
@@ -8791,6 +8851,25 @@ export function takeoverSeat(st, seat, user) {
   target.username = username;
   target.display_name = displayName || target.username || 'Spieler';
   delete target.left;
+  // Snapshot 125 (KI9): Heisst der neue Mensch wie ein Bot
+  // ("Bot Lisa"), weicht der gleichnamige Bot sofort aus statt
+  // erst beim naechsten Normalize (Duplikat im gespeicherten
+  // Zustand, Uebernahme-Ziel unklar).
+  {
+    const canon = canonicalBotName(target.display_name)
+      || canonicalBotName(target.username);
+    if (canon) {
+      const used = new Set(st.players.map((x) => x.display_name));
+      used.add(canon);
+      for (const x of st.players) {
+        if (x.is_ai && canonicalBotName(x.display_name) === canon) {
+          x.display_name = BOT_NAMES.find((n) => !used.has(n))
+            || x.display_name;
+          used.add(x.display_name);
+        }
+      }
+    }
+  }
   // Snapshot 106: Neuer Besitzer am Zug bekommt sein 10-s-Fenster.
   if (isLudo(st) && st.players[st.turn]?.seat === target.seat
     && st.phase !== 'waiting' && st.phase !== 'lobby') {
@@ -8813,7 +8892,14 @@ export function seatToBot(st, seat) {
   if (!target || target.is_ai || target.left) return null;
   // Snapshot 105 (KI4): Name auch gegen Menschen-Sitze frei
   // waehlen (Mensch "Bot Tim" + neuer KI Bot Tim = doppelt).
-  const used = new Set(st.players.map((x) => x.display_name));
+  // Snapshot 125 (KI9): "bot tim"/Username-Spoofs sind belegt.
+  const used = new Set();
+  for (const x of st.players) {
+    if (x.display_name) used.add(x.display_name);
+    const canon = canonicalBotName(x.display_name)
+      || canonicalBotName(x.username);
+    if (canon) used.add(canon);
+  }
   const botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
   const replaced = target.display_name || target.username;
   if (st.last_move_ids) delete st.last_move_ids[target.seat]; // Snapshot 98

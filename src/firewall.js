@@ -1,5 +1,6 @@
-// Flivanto eigene Firewall (Snapshot 124, KI8, 7871-7880,
-// Version 2027.01.01-120): JS-Injection '";alert(1)/'-alert(1)-'/
+// Flivanto eigene Firewall (Snapshot 125, KI8, 7971-7980,
+// Version 2027.01.01-121, Integrator-Versionssprung; Regeln
+// wie 124 geprueft): JS-Injection '";alert(1)/'-alert(1)-'/
 // ${alert(1)}/{{alert(1)}} war offen, SQLi numerisch 1 IN
 // (SELECT/1 XOR 1=1/1 LIKE 1-- offen, Command ;ifconfig/
 // ;netstat/;nmap/;tcpdump u. a. Netz-Tools offen, harmloses

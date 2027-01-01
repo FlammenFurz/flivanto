@@ -1,5 +1,5 @@
-// Flivanto Moderation (Snapshot 124, KI8, Aufgaben 7871-7880,
-// Ziel-Version 2027.01.01-120): Melder-Kanaele feuerwehr/
+// Flivanto Moderation (Snapshot 125, KI8, Aufgaben 7971-7980,
+// Ziel-Version 2027.01.01-121, Integrator-Versionssprung): Melder-Kanaele feuerwehr/
 // crisis (nackt), (rettungs-/einsatz-)leitstelle, ordnungs-/
 // sozial-/gesundheitsamt, familienhilfe, kundendienst/
 // kundenservice und feedback (nackt) bestraften den Melder

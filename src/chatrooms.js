@@ -1,3 +1,14 @@
+// Snapshot 125 (KI6, 7951-7960), Version 2027.01.01-121:
+// Chatliste kompakt (name/avatar_url/preview/preview_text/
+// time je Eintrag, Mitglieder-Vorschau max. 8 nur fuer die
+// ausgelieferte Seite statt aller Offset-Zeilen), Dating-
+// Kandidaten in Batches gescannt (kein endloses has_more bei
+// >500 Gate-ungueltigen Matches), Read-Race gebunden (neue
+// Voice waehrend Read bleibt ungelesen), Suche Umlaut-sicher,
+// 429 mit Retry-After-Header, unread_scope ehrlich, geloeschte
+// Chatlisten-Aliase (chat-liste/chatlist/conversations/
+// whatsapp/list|chats|inbox) ehrlich 410. Voice-only, Bots
+// nie Dating, Standort nur grob nur Dating (Swipe) unveraendert.
 // Snapshot 124 (KI7, 7861-7870), Version 2027.01.01-120:
 // Hats: Nicht-Kern komplett geloescht - doppelte Chatlisten-
 // Aliase chatliste/inbox/threads + whatsapp/group (Singular)
@@ -2238,8 +2249,13 @@ async function rateLimit(env, userId, action, limit, windowSec) {
     await env.DB.prepare('DELETE FROM rate_limits WHERE bucket=? AND window_start<?')
       .bind(bucket, windowStart - 2 * 86400).run().catch(() => {});
   if (row && row.count <= limit) return null;
-  return fail(429, 'rate_limited', 'Zu viele Anfragen. Bitte kurz warten.',
-    { retry_after_seconds: Math.max(1, windowStart + windowSec - nowSec) });
+  const retry125 = Math.max(1, windowStart + windowSec - nowSec);
+  // 125/7955: Retry-After auch als Header (Polling-Clients
+  // lesen den Header, nicht nur den Body) - fair statt Flackern.
+  return json({ ok: false, code: 'rate_limited',
+    error: 'Zu viele Anfragen. Bitte kurz warten.',
+    retry_after_seconds: retry125 }, 429,
+    { 'retry-after': String(retry125) });
 }
 
 // ---------- Ansichten / Laden ----------
@@ -3578,7 +3594,11 @@ async function handleChatRoomsInner(request, env, path) {
   const method = request.method.toUpperCase();
   // 124/7870: doppelte Chatlisten-Aliase komplett geloescht
   // (Kern ist nur whatsapp), ehrlich 410 auch ohne DB/Auth.
-  if (['chatliste', 'inbox', 'threads'].includes(seg[0]))
+  if (['chatliste', 'chat-liste', 'chatlist', 'inbox', 'threads',
+       'conversations', 'gespraeche'].includes(seg[0])
+      || (seg[0] === 'whatsapp' && seg.length === 2
+        && ['list', 'chats', 'inbox', 'threads', 'chatliste',
+            'chat-liste', 'conversations'].includes(seg[1]))) // 125/7960
     return fail(410, 'feature_removed',
       'Diese Chatliste wurde entfernt. Bitte die Chatliste (whatsapp) verwenden.');
 
@@ -3774,12 +3794,40 @@ async function handleChatRoomsInner(request, env, path) {
       created_at: safeTimestamp(r.last_voice_at),
       audio_url: audioUrl(r.last_voice_id) } : null;
     const waUnread = r => Math.max(0, Math.floor(Number(r.unread_count) || 0));
+    // 125/7951: kompakte Chatliste - jede Zeile traegt oben
+    // Name/Avatar/Vorschau/Zeit/Ungelesen, ohne dass das
+    // Frontend je Typ anders graben muss (WhatsApp-Zeile).
+    const waPreview = (lastVoice, lastSenderName) => lastVoice ? {
+      kind: 'voice', voice_id: lastVoice.id, mine: lastVoice.mine,
+      sender_id: lastVoice.sender_id,
+      sender_name: lastSenderName || null,
+      duration_ms: lastVoice.duration_ms,
+      created_at: lastVoice.created_at } : null;
+    const waPreviewText = (lastVoice, lastSenderName) => {
+      if (!lastVoice) return 'Noch keine Sprachnachricht';
+      const sec = Math.max(1, Math.round((Number(lastVoice.duration_ms) || 0) / 1000));
+      const dur = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+      const who = lastVoice.mine ? 'Du' : (lastSenderName || 'Sprachnachricht');
+      return '🎙 ' + who + ' · ' + dur; };
+    const waCompact = (chat, avatarUrl, senderName) => ({
+      ...chat, name: chat.name || chat.title,
+      avatar_url: avatarUrl || null,
+      preview: waPreview(chat.last_voice, senderName),
+      preview_text: waPreviewText(chat.last_voice, senderName),
+      time: chat.last_at || null });
     async function waList(limit, typeFilter, offset = 0, search124 = '') {
       // 124/7863: Suche vor Pagination (SQL-LIKE, escaped) -
       // sonst fehlten Treffer hinter der ersten Seite.
       const like124 = search124
         ? '%' + search124.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%'
         : null;
+      // 125/7957: SQLite lower() ist ASCII-only - 'Änne' fand
+      // Suche 'änne' nie. Umlaute/Akzente im SQL mit senken.
+      const sqlLower125 = (x) => ['Ä|ä','Ö|ö','Ü|ü','À|à','Á|á',
+        'Â|â','È|è','É|é','Ê|ê','Ì|ì','Í|í','Ò|ò','Ó|ó','Ù|ù',
+        'Ú|ú','Ç|ç','Ñ|ñ'].reduce((e, pr) => {
+          const [a, b] = pr.split('|');
+          return `replace(${e},'${a}','${b}')`; }, `lower(${x})`);
       const chats = []; let hasMore = false;
       const fetchN = limit + offset; // 117/7163 Offset-Seite echt
       const mainOn = isMainAdminModeOn(me) ? 1 : 0;
@@ -3832,15 +3880,15 @@ async function handleChatRoomsInner(request, env, path) {
               AND (?=1 OR NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id)
                        OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))
-              ${like124 ? `AND (lower(r.name) LIKE ? ESCAPE '\\'
-                    OR lower(cu.username) LIKE ? ESCAPE '\\'
-                    OR lower(COALESCE(cu.display_name,'')) LIKE ? ESCAPE '\\'
+              ${like124 ? `AND (${sqlLower125('r.name')} LIKE ? ESCAPE '\\'
+                    OR ${sqlLower125('cu.username')} LIKE ? ESCAPE '\\'
+                    OR ${sqlLower125("COALESCE(cu.display_name,'')")} LIKE ? ESCAPE '\\'
                     OR EXISTS (SELECT 1 FROM chat_room_members sm
                                  JOIN users su2 ON su2.id=sm.user_id
                                 WHERE sm.room_id=r.id
                                   AND sm.role IN ('creator','moderator','member')
-                                  AND (lower(su2.username) LIKE ? ESCAPE '\\'
-                                    OR lower(COALESCE(su2.display_name,'')) LIKE ? ESCAPE '\\')))` : ''}
+                                  AND (${sqlLower125('su2.username')} LIKE ? ESCAPE '\\'
+                                    OR ${sqlLower125("COALESCE(su2.display_name,'')")} LIKE ? ESCAPE '\\')))` : ''}
             ORDER BY COALESCE(julianday(lv.created_at),
                        julianday(r.created_at),0) DESC,
                      COALESCE(lv.id,0) DESC,r.id DESC -- 123 Instant, 121 Tiebreak
@@ -3856,45 +3904,13 @@ async function handleChatRoomsInner(request, env, path) {
         // Eintraege ab Seite 2 (30 Freunde, limit=7).
         const rows = results || [];
         if (rows.length > fetchN) hasMore = true;
-        let membersByRoom = new Map();
-        if (rows.length) {
-          const ids = rows.map(r => r.id);
-          // 117/7162: Vorschau je Raum (max. 50), nicht global
-          // LIMIT 1000 - spaete Raeume zeigten sonst 0 Mitglieder.
-          // 123/7781: D1 erlaubt max. 100 Bind-Parameter - bei
-          // >99 Gruppen (limit=100+fetchN+1) sprengte IN(...) das
-          // Limit und die ganze Liste war ehrlich-aber-falsch 503.
-          const memRows123 = [];
-          for (let i123 = 0; i123 < ids.length; i123 += 50) {
-            const chunk123 = ids.slice(i123, i123 + 50);
-            const mem = await env.DB.prepare(
-              `SELECT room_id,role,user_id,username,display_name,
-                      avatar_url,is_test_bot FROM (
-                 SELECT mm.room_id,mm.role,u.id AS user_id,u.username,
-                        u.display_name,u.avatar_url,u.is_test_bot,
-                        ROW_NUMBER() OVER (PARTITION BY mm.room_id
-                          ORDER BY CASE mm.role WHEN 'creator' THEN 0
-                            WHEN 'moderator' THEN 1 ELSE 2 END,u.id) AS rn
-                   FROM chat_room_members mm JOIN users u ON u.id=mm.user_id
-                  WHERE mm.room_id IN (${chunk123.map(() => '?').join(',')})
-                    AND mm.role IN ('creator','moderator','member')
-                    AND (${eligibleSql('u')} OR u.id=?))
-                WHERE rn<=50 ORDER BY room_id,rn`)
-              .bind(...chunk123, me.id).all();
-            memRows123.push(...(mem.results || []));
-          }
-          for (const x of memRows123) {
-            if (!membersByRoom.has(x.room_id)) membersByRoom.set(x.room_id, []);
-            const arr = membersByRoom.get(x.room_id);
-            if (arr.length < 50) arr.push(waPerson(x.user_id, x.username,
-              x.display_name, x.avatar_url, x.is_test_bot, x.role));
-          }
-        }
+        // 125/7952: Mitglieder-Vorschau erst fuer die
+        // ausgelieferte Seite (unten), nicht fuer alle
+        // Offset-Zeilen - offset=10000 lud sonst 10101 Raeume
+        // x 50 Mitglieder in ~200 Queries je Poll.
         for (const r of rows) {
-          const members = membersByRoom.get(r.id) || [];
-          const memberCount = Math.max(members.length,
-            Math.floor(Number(r.member_count) || 0));
-          chats.push({ type: 'group', id: r.id, room_id: r.id,
+          const memberCount = Math.floor(Number(r.member_count) || 0);
+          chats.push(waCompact({ type: 'group', id: r.id, room_id: r.id,
             title: ['warn', 'permanent'].includes(classifyText(r.name || '', 'room').action)
               ? '🚫 Entfernter Raumname' : redactCoordinatesText(r.name || ''),
             name: ['warn', 'permanent'].includes(classifyText(r.name || '', 'room').action)
@@ -3904,8 +3920,8 @@ async function handleChatRoomsInner(request, env, path) {
             is_private: r.visibility === 'private', my_role: r.my_role,
             creator: waPerson(r.creator_id, r.creator_username,
               r.creator_display_name, r.creator_avatar_url, r.creator_is_test_bot),
-            members, member_count: memberCount,
-            members_truncated: memberCount > members.length,
+            members: [], member_count: memberCount,
+            members_truncated: memberCount > 0,
             last_voice: waLastVoice(r, id => `/api/chat-rooms/voice/${id}/audio`),
             last_sender: r.last_voice_id ? waPerson(r.last_sender_id,
               r.last_sender_username, r.last_sender_display_name,
@@ -3913,7 +3929,12 @@ async function handleChatRoomsInner(request, env, path) {
             last_at: safeTimestamp(r.last_voice_at || r.created_at),
             unread_count: waUnread(r), voice_only: true,
             call_available: false, // 115: Anruf nur Dating-Match
-            voice_url: `/api/chat-rooms/${r.id}/voice` });
+            voice_url: `/api/chat-rooms/${r.id}/voice` },
+            safeAvatarUrl(r.creator_avatar_url, r.creator_username),
+            r.last_voice_id ? (waPerson(r.last_sender_id,
+              r.last_sender_username, r.last_sender_display_name,
+              r.last_sender_avatar_url,
+              r.last_sender_is_test_bot).display_name) : null));
         }
       }
       if (!typeFilter || typeFilter === 'direct') {
@@ -3942,8 +3963,8 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-              ${like124 ? `AND (lower(u.username) LIKE ? ESCAPE '\\'
-                    OR lower(COALESCE(u.display_name,'')) LIKE ? ESCAPE '\\')` : ''}
+              ${like124 ? `AND (${sqlLower125('u.username')} LIKE ? ESCAPE '\\'
+                    OR ${sqlLower125("COALESCE(u.display_name,'')")} LIKE ? ESCAPE '\\')` : ''}
             ORDER BY COALESCE(julianday(lv.created_at),0) DESC,
                      COALESCE(lv.id,0) DESC,u.id DESC LIMIT ?`) // 123 Instant
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
@@ -3953,18 +3974,29 @@ async function handleChatRoomsInner(request, env, path) {
         for (const r of (results || [])) { // 121/7582 fetchN+1 behalten
           const other = waPerson(r.user_id, r.username, r.display_name,
             r.avatar_url, r.is_test_bot);
-          chats.push({ type: 'direct', id: r.user_id, user_id: r.user_id,
+          chats.push(waCompact({ type: 'direct', id: r.user_id, user_id: r.user_id,
             title: other.display_name || other.username, other,
             members: [other], member_count: 2, members_truncated: false,
             last_voice: waLastVoice(r, id => `/api/chat-rooms/friend-voice/${id}/audio`),
             last_at: safeTimestamp(r.last_voice_at),
             unread_count: waUnread(r), voice_only: true,
             call_available: false, // 115: Anruf nur Dating-Match
-            voice_url: `/api/chat-rooms/friend-voice?user_id=${r.user_id}` });
+            voice_url: `/api/chat-rooms/friend-voice?user_id=${r.user_id}` },
+            other.avatar_url,
+            r.last_sender_id === me.id ? null
+              : (other.display_name || other.username)));
         }
       }
       if ((!typeFilter || typeFilter === 'dating')
           && !strictBot104(me.is_test_bot)) { // Bots nie Dating
+        // 125/7953: Kandidaten in Batches scannen, bis
+        // fetchN+1 Gate-gueltige da sind oder alle durch sind.
+        // Vorher Deckel 501: >500 ungueltige Matches = has_more
+        // fuer immer, jede Folgeseite leer (Endlos-Pagination).
+        let datingKept = 0, datingScanned125 = 0;
+        let datingExhausted125 = false;
+        while (datingKept <= fetchN && datingScanned125 < 10000) {
+        const batch125 = Math.min(501, 10000 - datingScanned125);
         const { results } = await env.DB.prepare(
           `SELECT mt.id AS match_id,mt.created_at AS match_created_at,
                   u.id AS user_id,u.username,u.display_name,u.avatar_url,
@@ -3996,31 +4028,35 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-              ${like124 ? `AND (lower(u.username) LIKE ? ESCAPE '\\'
-                    OR lower(COALESCE(u.display_name,'')) LIKE ? ESCAPE '\\')` : ''}
+              ${like124 ? `AND (${sqlLower125('u.username')} LIKE ? ESCAPE '\\'
+                    OR ${sqlLower125("COALESCE(u.display_name,'')")} LIKE ? ESCAPE '\\')` : ''}
             ORDER BY COALESCE(julianday(lv.created_at),
                        julianday(mt.created_at),0) DESC,
                      COALESCE(lv.id,0) DESC,mt.id DESC -- 123 Instant
-            LIMIT ?`)
+            LIMIT ? OFFSET ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
             ...(like124 ? [like124, like124] : []),
-            // 117/7161: Gate erst nach SQL - Kandidaten holen,
-            // gueltige bis fetchN+1 sammeln statt Limit vorher.
-            // 118/7261: Deckel als Variable (s. has_more unten).
-            Math.max(fetchN + 1, 501)).all();
-        const datingCap118 = Math.max(fetchN + 1, 501);
-        let datingKept = 0;
-        for (const r of (results || [])) {
+            batch125, datingScanned125).all();
+        const rows125 = results || [];
+        if (rows125.length < batch125) datingExhausted125 = true;
+        datingScanned125 += rows125.length;
+        // 125/7953: Gate-Checks in 25er-Chunks parallel
+        // (601 Matches sequenziell = ~0,8 s je Poll), Reihen-
+        // folge der Liste bleibt exakt die SQL-Sortierung.
+        for (let ci125 = 0; ci125 < rows125.length; ci125 += 25) {
+        const chunkRows125 = rows125.slice(ci125, ci125 + 25);
+        const gates125 = await Promise.all(chunkRows125.map(r =>
+          datingVoiceGate(env, me, r.match_id)));
+        for (let gi125 = 0; gi125 < chunkRows125.length; gi125++) {
+          const r = chunkRows125[gi125];
           if (datingKept > fetchN) { hasMore = true; break; }
-          // Echtes Dating-Gate (beide Profil/Stadt/grob, kein
-          // Bot/Block): Match ohne Gate nicht als Chat zeigen.
-          const gate = await datingVoiceGate(env, me, r.match_id);
+          const gate = gates125[gi125];
           if (gate && gate.unavailable) throw new Error('dating_unavailable');
           if (!gate) continue;
           datingKept++;
           const other = waPerson(r.user_id, r.username, r.display_name,
             r.avatar_url, r.is_test_bot);
-          chats.push({ type: 'dating', id: r.match_id, match_id: r.match_id,
+          chats.push(waCompact({ type: 'dating', id: r.match_id, match_id: r.match_id,
             title: other.display_name || other.username, other,
             members: [other], member_count: 2, members_truncated: false,
             last_voice: waLastVoice(r, id => `/api/chat-rooms/match-voice/${id}/audio`),
@@ -4033,16 +4069,20 @@ async function handleChatRoomsInner(request, env, path) {
             ice_servers: [{ urls: ['stun:stun.cloudflare.com:3478',
               'stun:stun.l.google.com:19302'] }],
             call_signal_url: `/api/matches/${r.match_id}/call/signal`,
-            call_signals_url: `/api/matches/${r.match_id}/call/signals` });
+            call_signals_url: `/api/matches/${r.match_id}/call/signals` },
+            other.avatar_url,
+            r.last_sender_id === me.id ? null
+              : (other.display_name || other.username)));
+        }
+        if (datingKept > fetchN) break;
+        }
+        if (datingExhausted125) break;
         }
         if (datingKept > fetchN) hasMore = true;
-        // 118/7261: nur wenn der Deckel echt erreicht wurde UND
-        // noch nicht fetchN+1 Gueltige da sind - bei >500 Matches
-        // und grosser Seite meldete >=501 sonst Fake-has_more
-        // (next_offset lief endlos auf leere Seiten).
-        else if ((results || []).length >= datingCap118
-            && datingKept <= fetchN)
-          hasMore = true; // Kandidaten-Deckel: Rest ehrlich melden
+        // 125/7953: nur noch ehrliches has_more, wenn der
+        // Scan-Deckel (10000 Kandidaten) echt erreicht wurde.
+        else if (!datingExhausted125)
+          hasMore = true;
       }
       // 118/7261: stabile Reihenfolge auch bei gleicher Zeit/ohne
       // Voice (leere Chats) - sonst sprang die Liste je Poll und
@@ -4150,7 +4190,46 @@ async function handleChatRoomsInner(request, env, path) {
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))`,
           me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id);
-      return { chats: chats.slice(offset, offset + limit),
+      const page125 = chats.slice(offset, offset + limit);
+      // 125/7952: Mitglieder-Vorschau kompakt (max. 8 Avatar-
+      // Stapel) und nur fuer Gruppen dieser Seite laden.
+      const pageGroups125 = page125.filter(c => c.type === 'group');
+      if (pageGroups125.length) {
+        const ids125 = pageGroups125.map(c => c.id);
+        const memRows125 = [];
+        for (let i125 = 0; i125 < ids125.length; i125 += 50) {
+          const chunk125 = ids125.slice(i125, i125 + 50);
+          const mem125 = await env.DB.prepare(
+            `SELECT room_id,role,user_id,username,display_name,
+                    avatar_url,is_test_bot FROM (
+               SELECT mm.room_id,mm.role,u.id AS user_id,u.username,
+                      u.display_name,u.avatar_url,u.is_test_bot,
+                      ROW_NUMBER() OVER (PARTITION BY mm.room_id
+                        ORDER BY CASE mm.role WHEN 'creator' THEN 0
+                          WHEN 'moderator' THEN 1 ELSE 2 END,u.id) AS rn
+                 FROM chat_room_members mm JOIN users u ON u.id=mm.user_id
+                WHERE mm.room_id IN (${chunk125.map(() => '?').join(',')})
+                  AND mm.role IN ('creator','moderator','member')
+                  AND (${eligibleSql('u')} OR u.id=?))
+              WHERE rn<=8 ORDER BY room_id,rn`)
+            .bind(...chunk125, me.id).all();
+          memRows125.push(...(mem125.results || []));
+        }
+        const byRoom125 = new Map();
+        for (const x of memRows125) {
+          if (!byRoom125.has(x.room_id)) byRoom125.set(x.room_id, []);
+          const arr125 = byRoom125.get(x.room_id);
+          if (arr125.length < 8) arr125.push(waPerson(x.user_id,
+            x.username, x.display_name, x.avatar_url,
+            x.is_test_bot, x.role));
+        }
+        for (const c of pageGroups125) {
+          c.members = byRoom125.get(c.id) || [];
+          c.member_count = Math.max(c.members.length, c.member_count);
+          c.members_truncated = c.member_count > c.members.length;
+        }
+      }
+      return { chats: page125,
         unread_total: unreadTotal116,
         has_more: hasMore || chats.length > offset + limit,
         next_offset: (hasMore || chats.length > offset + limit)
@@ -4240,7 +4319,12 @@ async function handleChatRoomsInner(request, env, path) {
       return json({ ok: true, chats: out.chats, has_more: out.has_more,
         offset, next_offset: out.next_offset,
         query: search124 || null, // 124/7863 Suche ehrlich echo
-        unread_total: unreadTotal, voice_only: true, etag,
+        unread_total: unreadTotal,
+        // 125/7959: ehrlich - unread_total zaehlt den Typ-
+        // Filter (Suche verkleinert die Badge-Zahl nie).
+        unread_scope: typeFilter && typeFilter !== 'all'
+          ? typeFilter : 'all',
+        voice_only: true, etag,
         poll: seg[1] === 'poll', next_poll_after_ms: 5000 },
         200, { etag, 'cache-control': 'private, no-cache' });
     }
@@ -4400,14 +4484,19 @@ async function handleChatRoomsInner(request, env, path) {
           ...memberIds.map(id => { const r = memberRows.find(x => x.id === id);
             return waPerson(r.id, r.username, r.display_name, r.avatar_url,
               r.is_test_bot, 'member'); })];
+        const now125 = new Date().toISOString();
         return json({ ok: true, duplicate: false, voice_only: true,
-          chat: { type: 'group', id: roomId, room_id: roomId, title: nameRaw,
+          // 125/7951+7958: kompakt wie Liste, last_at=Erstellung
+          // (Liste sortiert leere Gruppe nach created_at - null
+          // hier liess die Zeile beim naechsten Poll springen).
+          chat: waCompact({ type: 'group', id: roomId, room_id: roomId, title: nameRaw,
             name: nameRaw, description: descRaw, visibility: 'private',
             is_private: true, my_role: 'creator', members,
             member_count: members.length, members_truncated: false,
-            last_voice: null, last_at: null, unread_count: 0,
+            last_voice: null, last_at: now125, unread_count: 0,
             voice_only: true, call_available: false,
-            voice_url: `/api/chat-rooms/${roomId}/voice` } }, 201);
+            voice_url: `/api/chat-rooms/${roomId}/voice` },
+            safeAvatarUrl(me.avatar_url, me.username), null) }, 201);
       }
       if (seg[1] === 'direct') {
         if (unknownOption(body, ['user_id', 'friend_id']))
@@ -4434,7 +4523,8 @@ async function handleChatRoomsInner(request, env, path) {
               WHERE ((sender_id=? AND receiver_id=?)
                   OR (sender_id=? AND receiver_id=?))
                 AND deleted_at IS NULL AND ${validVoiceSql('')}
-              ORDER BY id DESC LIMIT 1`)
+              ORDER BY COALESCE(julianday(created_at),0) DESC,
+                       id DESC LIMIT 1`) /* 125/7958 wie Liste */
             .bind(me.id, otherId, otherId, me.id).first();
           const u = await env.DB.prepare(
             `SELECT COUNT(*) AS n FROM friend_voice_messages
@@ -4449,7 +4539,7 @@ async function handleChatRoomsInner(request, env, path) {
         const other = waPerson(otherId, gate.username, gate.display_name,
           gate.avatar_url, otherRow?.is_test_bot);
         return json({ ok: true, voice_only: true,
-          chat: { type: 'direct', id: otherId, user_id: otherId,
+          chat: waCompact({ type: 'direct', id: otherId, user_id: otherId,
             title: other.display_name || other.username, other,
             members: [other], member_count: 2, members_truncated: false,
             last_voice: last ? { id: last.id, kind: 'voice',
@@ -4460,7 +4550,10 @@ async function handleChatRoomsInner(request, env, path) {
             last_at: last ? safeTimestamp(last.created_at) : null,
             unread_count: unread, voice_only: true,
             call_available: false, // 115: Anruf nur Dating-Match
-            voice_url: `/api/chat-rooms/friend-voice?user_id=${otherId}` } });
+            voice_url: `/api/chat-rooms/friend-voice?user_id=${otherId}` },
+            other.avatar_url,
+            last && last.sender_id !== me.id
+              ? (other.display_name || other.username) : null) });
       }
       // read
       if (unknownOption(body, ['type', 'chat_type', 'id', 'room_id',
@@ -4501,7 +4594,8 @@ async function handleChatRoomsInner(request, env, path) {
           // 116/7063: echte Zahl gelesener Voice zaehlen (vorher
           // meta.changes=1 Zeile, auch beim 2. Read ohne Ungelesen).
           const cnt116 = await env.DB.prepare(
-            `SELECT COUNT(*) AS n FROM chatroom_voice_messages v
+            `SELECT COUNT(*) AS n, MAX(v.id) AS max_id
+               FROM chatroom_voice_messages v
                JOIN users su ON su.id=v.sender_id
               WHERE v.room_id=? AND v.id>COALESCE(?,0)
                 AND v.sender_id<>? AND v.deleted_at IS NULL
@@ -4512,29 +4606,48 @@ async function handleChatRoomsInner(request, env, path) {
             .bind(id, mem.last_read_voice_id || 0, me.id, me.id, me.id)
             .first().catch(() => null);
           marked116 = Math.max(0, Math.floor(Number(cnt116?.n) || 0));
+          // 125/7956: Wasserzeichen nur bis zur gezaehlten
+          // Voice - eine waehrend des Reads eintreffende neue
+          // Voice wurde sonst ungesehen als gelesen markiert
+          // (Badge verschwand, Flackern). MAX() nie zurueck.
+          const wm125 = Math.max(0, Math.floor(Number(cnt116?.max_id) || 0));
           upd = await env.DB.prepare(
             `UPDATE chat_room_members
-                SET last_read_voice_id=COALESCE(
-                  (SELECT MAX(id) FROM chatroom_voice_messages
-                    WHERE room_id=?),0)
-              WHERE room_id=? AND user_id=?`).bind(id, id, me.id).run();
+                SET last_read_voice_id=MAX(COALESCE(last_read_voice_id,0),?)
+              WHERE room_id=? AND user_id=?`).bind(wm125, id, me.id).run();
         } else if (type === 'direct') {
           const gate = await friendVoiceGate(env, me, id);
           if (gate && gate.unavailable) return waUnavailable();
           if (!gate) return fail(404, 'chat_not_found', 'Chat nicht gefunden.');
+          // 125/7956: nur bis zur jetzt sichtbaren Voice lesen.
+          const mxD125 = await env.DB.prepare(
+            `SELECT MAX(id) AS max_id FROM friend_voice_messages
+              WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
+                AND deleted_at IS NULL AND ${validVoiceSql('')}`)
+            .bind(id, me.id).first().catch(() => null);
           upd = await env.DB.prepare(
             `UPDATE friend_voice_messages SET read_at=CURRENT_TIMESTAMP
               WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
-                AND deleted_at IS NULL AND ${validVoiceSql('')}`).bind(id, me.id).run(); // 119 nur gueltige zaehlen
+                AND id<=?
+                AND deleted_at IS NULL AND ${validVoiceSql('')}`)
+            .bind(id, me.id, Math.max(0, Number(mxD125?.max_id) || 0)).run();
         } else {
           const gate = await datingVoiceGate(env, me, id);
           if (gate && gate.unavailable) return waUnavailable();
           if (!gate) return fail(404, 'chat_not_found', 'Chat nicht gefunden.');
+          const mxM125 = await env.DB.prepare(
+            `SELECT MAX(id) AS max_id FROM dating_voice_messages
+              WHERE match_id=? AND receiver_id=? AND read_at IS NULL
+                AND sender_id=? AND deleted_at IS NULL
+                AND ${validVoiceSql('')}`)
+            .bind(id, me.id, gate.other_id).first().catch(() => null);
           upd = await env.DB.prepare(
             `UPDATE dating_voice_messages SET read_at=CURRENT_TIMESTAMP
               WHERE match_id=? AND receiver_id=? AND read_at IS NULL
-                AND sender_id=?
-                AND deleted_at IS NULL AND ${validVoiceSql('')}`).bind(id, me.id, gate.other_id).run(); // 119 nur Match-Partner+gueltig
+                AND sender_id=? AND id<=?
+                AND deleted_at IS NULL AND ${validVoiceSql('')}`)
+            .bind(id, me.id, gate.other_id,
+              Math.max(0, Number(mxM125?.max_id) || 0)).run(); // 125/7956
         }
         return json({ ok: true, type, id, unread_count: 0,
           marked_read: type === 'group' && typeof marked116 === 'number'

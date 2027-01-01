@@ -20,6 +20,15 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 125 (KI6, 7951-7960), Version 2027.01.01-121:
+// Dating-Poll-ETag konto-gebunden (user.id) + has_more im
+// ETag, If-None-Match '*' gibt nie 304 (wie Chatliste 124),
+// schwach/unquotiert/Gross anerkannt; Status-ETag ebenso.
+// Dating-429 mit retry_after_seconds. Chatliste kompakt/
+// Pagination/Read-Race in chatrooms.js. Bots nie Dating,
+// Voice-only, Anruf nur Match (WebRTC/STUN, TURN ehrlich
+// false), Standort nur grob nur Dating, Support/Bots nur
+// Haupt-Admin seed/loeschbar unveraendert geprueft.
 // Snapshot 124 (KI9, 7881-7890), Zielversion 2027.01.01-120:
 // Kern nur Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
 // Support/Admin/News. Seed-Erfolg geht nie verloren: scheitert
@@ -407,7 +416,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-120'; // 124, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-121'; // 125, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -778,6 +787,14 @@ function json(status, obj, extraHeaders = {}) {
 const fail = (status, code, error, extra) => json(status, {
   ok: false, code, error, reason: code,
   retryable: status === 429 || status >= 503, ...(extra || {}) });
+// 125/7954: If-None-Match einheitlich - schwach W/, unquotiert
+// und Grossbuchstaben zaehlen, '*' gibt NIE 304 (konto-gebundene
+// Antworten duerfen ohne echten ETag nicht leer bestaetigt werden).
+const inmMatches125 = (header, etag) => String(header || '')
+  .split(',').map((x) => { const t = x.trim().replace(/^W\//i, '');
+    return /^"[0-9a-f]{32}"$/i.test(t) ? t.toLowerCase()
+      : (/^[0-9a-f]{32}$/i.test(t) ? '"' + t.toLowerCase() + '"' : t); })
+  .includes(etag);
 
 // ---------- DB helpers ----------
 const first = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).first();
@@ -4743,14 +4760,11 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
   // 114/6864: leichtes Polling - ETag aus Cursor+IDs, 304 ohne Body.
   const pollEtag = async (parts) => '"' + (await sha256hex(
     JSON.stringify(parts))).slice(0, 32) + '"';
-  const notModified = (etag) => {
-    const inm = ((req && req.headers.get('if-none-match')) || '')
-      .split(',').map((x) => x.trim());
-    return (inm.includes(etag) || inm.includes('*'))
+  const notModified = (etag) =>
+    inmMatches125(req && req.headers.get('if-none-match'), etag) // 125/7954 kein '*'
       ? new Response(null, { status: 304, headers: { etag,
           'cache-control': 'private, no-cache',
           'x-content-type-options': 'nosniff' } }) : null;
-  };
   if (action === 'location' || action === 'standort')
     return fail(410, 'dating_location_only',
       'Standort gibt es nur grob im Dating (Swipe), nicht im Match-Chat oder Anruf. Es wurde nichts gespeichert oder gezeigt.',
@@ -4769,7 +4783,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
     if (action === 'voice' || action === 'chat' || action === 'messages') {
       if (method === 'GET') {
         if (!(await rateOk(env, user, `dating-voice-list:${user.id}`, 120, 60)))
-          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
         const afterRaw = url.searchParams.get('after_id');
         const after = afterRaw === null || afterRaw === '0' ? 0
           : (/^\d{1,15}$/.test(afterRaw) ? Number(afterRaw) : NaN);
@@ -4785,7 +4799,11 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
              AND length(data_base64)>0
              ORDER BY id ASC LIMIT 51`, matchId, after); // 116/7064 keine Fake-Voice
         const page = rows.slice(0, 50);
-        const etag = await pollEtag(['dating-voice', matchId, after,
+        // 125/7954: user.id (mine/other unterscheiden sich je
+        // Konto - Konto-Wechsel bekam fremdes 304) + has_more
+        // (51. Voice aenderte sonst nichts am ETag).
+        const etag = await pollEtag(['dating-voice', user.id, matchId, after,
+          rows.length > 50,
           page.map((r) => [r.id, r.read_at || null])]);
         const nm = notModified(etag); if (nm) return nm;
         return json(200, { ok: true, match_id: matchId, other: gate.other,
@@ -4979,7 +4997,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       }
       if (!media) media = 'audio';
       if (!(await rateOk(env, user, `dating-call-signal:${user.id}`, 120, 60)))
-        return fail(429, 'rate_limited', 'Zu viele Anruf-Signale in kurzer Zeit. Bitte kurz warten.');
+        return fail(429, 'rate_limited', 'Zu viele Anruf-Signale in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
       const extra = await extraNotNullCols(env, 'dating_call_signals',
         ['id', 'match_id', 'sender_id', 'receiver_id', 'kind', 'call_id',
          'payload', 'media', 'created_at']);
@@ -5002,7 +5020,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
     }
     if (action === 'call/signals' && method === 'GET') {
       if (!(await rateOk(env, user, `dating-call-poll:${user.id}`, 180, 60)))
-        return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
+        return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
       const afterRaw = url.searchParams.get('after_id');
       const after = afterRaw === null || afterRaw === '0' ? 0
         : (/^\d{1,15}$/.test(afterRaw) ? Number(afterRaw) : NaN);
@@ -5015,8 +5033,8 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
            AND datetime(replace(created_at,'T',' '))>=datetime('now','-10 minutes')
          ORDER BY id ASC LIMIT 101`, matchId, after, user.id); // 116 kein Geist-Klingeln alter Signale
       const page = rows.slice(0, 100);
-      const etag = await pollEtag(['dating-call', matchId, after,
-        page.map((r) => r.id)]);
+      const etag = await pollEtag(['dating-call', user.id, matchId, after,
+        rows.length > 100, page.map((r) => r.id)]); // 125/7954
       const nm = notModified(etag); if (nm) return nm;
       return json(200, { ok: true, match_id: matchId, other: gate.other,
         etag, has_more: rows.length > 100,
@@ -6031,7 +6049,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 124, db: false, counts: null, test_bots_ready: false, // 124/7881
+    snapshot: 125, db: false, counts: null, test_bots_ready: false, // 125/7960
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -6099,9 +6117,7 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
     [APP_VERSION_113, counts, ready]))).slice(0, 32) + '"';
   // 119/7367: schwacher Validator W/"..." ist derselbe ETag
   // (Proxy/Browser darf ihn so senden, Polling sonst nie 304).
-  const inm = ((req && req.headers.get('if-none-match')) || '')
-    .split(',').map((x) => x.trim().replace(/^W\//i, ''));
-  if (inm.includes(etag) || inm.includes('*'))
+  if (inmMatches125(req && req.headers.get('if-none-match'), etag)) // 125/7954
     return new Response(null, { status: 304, headers: { etag,
       'cache-control': 'public, max-age=5, must-revalidate',
       'x-content-type-options': 'nosniff' } });
@@ -6582,7 +6598,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // Snapshot 62 (KI8, 1676): schwerer Mehrquellen-Verlauf war
       // ungedrosselt (9 Abfragen je Aufruf) - grosszuegig 60/Min.
       if (!(await rateOk(env, user, `wallet-transactions:${user.id}`, 60, 60)))
-        return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
+        return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
       // Snapshot 37: alle Buchungen an einer Stelle (Tausch/Admin, Shop,
       // Live-Geschenke gesendet/erhalten, Live-Extras). Jede Quelle einzeln
       // abgesichert, falls eine Tabelle in der Live-DB noch fehlt.
@@ -6734,7 +6750,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         // Snapshot 62 (KI8, 1676): Admin-/Mod-Lesezugriffe waren
         // ungedrosselt - grosszuegig, Panel laedt mehrere auf einmal.
         if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
-          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
         const rows = await all(env,
           `SELECT r.id,r.reason,r.details,r.context,r.target_type,r.target_id,r.status,r.created_at,
                   rep.username AS reporter, tgt.username AS target,
@@ -6887,7 +6903,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       if (path === '/api/admin/overview' && method === 'GET') {
         if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
-          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
         const stats = await first(env,
           `SELECT (SELECT COUNT(*) FROM users) AS users,
                   (SELECT COUNT(*) FROM users WHERE ${FLAG_SQL('is_test_bot')}) AS test_bots,
@@ -6937,7 +6953,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       if (path === '/api/admin/audit' && method === 'GET') {
         if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
-          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
         // Akteur nur innerhalb des Admin-Panels (nie oeffentlich).
         const rows = await all(env,
           `SELECT a.*, u.username AS actor_username FROM admin_audit a
