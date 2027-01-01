@@ -3040,3 +3040,70 @@ CREATE INDEX IF NOT EXISTS idx_support_user134
 CREATE INDEX IF NOT EXISTS idx_entitlements_active134
   ON user_entitlements(user_id,category,expires_at)
   WHERE quantity>0;
+
+-- Snapshot 135 (KI3, 8921-8930): 50 🤖 TEST-Dating-Profile
+-- nur Haupt-Admin (Code-Gate 404 sonst), eigene Tabellen,
+-- nie echtes Dating/Test-Bots, keine echten Personen/Fotos.
+-- Ungueltige/Doppel-Slots + Orphans weg, Guards+Indizes.
+-- Idempotent. Migration: migration-snapshot135-... (Datei).
+DELETE FROM dating_test_call_signals WHERE match_id IN
+  (SELECT m.id FROM dating_test_matches m
+    JOIN dating_test_profiles p ON p.id=m.profile_id
+    WHERE p.slot NOT BETWEEN 1 AND 50 OR EXISTS(
+      SELECT 1 FROM dating_test_profiles o
+      WHERE o.slot=p.slot AND o.rowid<p.rowid));
+DELETE FROM dating_test_messages WHERE match_id IN
+  (SELECT m.id FROM dating_test_matches m
+    JOIN dating_test_profiles p ON p.id=m.profile_id
+    WHERE p.slot NOT BETWEEN 1 AND 50 OR EXISTS(
+      SELECT 1 FROM dating_test_profiles o
+      WHERE o.slot=p.slot AND o.rowid<p.rowid));
+DELETE FROM dating_test_matches WHERE profile_id IN
+  (SELECT id FROM dating_test_profiles p
+    WHERE p.slot NOT BETWEEN 1 AND 50 OR EXISTS(
+      SELECT 1 FROM dating_test_profiles o
+      WHERE o.slot=p.slot AND o.rowid<p.rowid));
+DELETE FROM dating_test_swipes WHERE profile_id IN
+  (SELECT id FROM dating_test_profiles p
+    WHERE p.slot NOT BETWEEN 1 AND 50 OR EXISTS(
+      SELECT 1 FROM dating_test_profiles o
+      WHERE o.slot=p.slot AND o.rowid<p.rowid));
+DELETE FROM dating_test_profiles
+ WHERE slot NOT BETWEEN 1 AND 50 OR EXISTS(
+   SELECT 1 FROM dating_test_profiles o
+   WHERE o.slot=dating_test_profiles.slot
+     AND o.rowid<dating_test_profiles.rowid);
+DELETE FROM dating_test_call_signals WHERE match_id NOT IN
+  (SELECT id FROM dating_test_matches);
+DELETE FROM dating_test_messages WHERE match_id NOT IN
+  (SELECT id FROM dating_test_matches);
+DELETE FROM dating_test_matches WHERE profile_id NOT IN
+  (SELECT id FROM dating_test_profiles);
+DELETE FROM dating_test_swipes WHERE profile_id NOT IN
+  (SELECT id FROM dating_test_profiles);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_test_slot133
+  ON dating_test_profiles(slot);
+CREATE INDEX IF NOT EXISTS idx_dating_test_match133
+  ON dating_test_matches(admin_id,unmatched_at,id DESC);
+CREATE INDEX IF NOT EXISTS idx_dating_test_msg133
+  ON dating_test_messages(match_id,id);
+CREATE INDEX IF NOT EXISTS idx_dating_test_signal133
+  ON dating_test_call_signals(match_id,id);
+CREATE TRIGGER IF NOT EXISTS trg_dating_test_profile135_ins
+BEFORE INSERT ON dating_test_profiles
+WHEN NEW.slot NOT BETWEEN 1 AND 50 OR NEW.age NOT BETWEEN 18 AND 120
+  OR NEW.display_name NOT LIKE '🤖 TEST%'
+  OR NEW.bio NOT LIKE '🤖 TEST%' OR NEW.city<>'Test-Stadt'
+  OR NEW.initials NOT GLOB 'T[0-9]*' OR length(NEW.initials)>3
+  OR NEW.gender NOT IN ('weiblich','männlich','divers')
+  OR NEW.distance_km NOT BETWEEN 0 AND 100
+BEGIN SELECT RAISE(ABORT,'dating_test_invalid135'); END;
+CREATE TRIGGER IF NOT EXISTS trg_dating_test_profile135_upd
+BEFORE UPDATE ON dating_test_profiles
+WHEN NEW.slot NOT BETWEEN 1 AND 50 OR NEW.age NOT BETWEEN 18 AND 120
+  OR NEW.display_name NOT LIKE '🤖 TEST%'
+  OR NEW.bio NOT LIKE '🤖 TEST%' OR NEW.city<>'Test-Stadt'
+  OR NEW.initials NOT GLOB 'T[0-9]*' OR length(NEW.initials)>3
+  OR NEW.gender NOT IN ('weiblich','männlich','divers')
+  OR NEW.distance_km NOT BETWEEN 0 AND 100
+BEGIN SELECT RAISE(ABORT,'dating_test_invalid135'); END;

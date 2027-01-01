@@ -1,50 +1,13 @@
-// Snapshot 134 (KI9 8881-8890): Version 2027.01.01-130,
-// neues besseres Zauber-Logo (?v=130, grosser Zauber-
-// Wuerfel Mitte, Zauberstab/Funken) in App/Web,
-// mensch3d134 (Spiele-KI/Integrator). Update NUR
-// bei App-Neustart automatisch ohne Bestaetigung: kein
-// skipWaiting/claim, KEIN Broadcast/postMessage an offene
-// Tabs (nur Antwort auf get-version ueber den Port des
-// Fragenden), kein Hinweis/Pause/Reload waehrend Nutzung.
-// APK unveraendert selten 5.7/50 (s. app-version.json),
-// kein Zwang/Dialog, Home-Icon erst seltenes APK-Update.
-// Snapshot 132 (KI6 8651-8660): Update nur bei App-Neustart
-// automatisch ohne Bestaetigung (kein skipWaiting/claim,
-// keine Activate-Message an offene Tabs = kein Hinweis/
-// Pause/Reload waehrend Nutzung), APK selten 1x Monat/
-// wichtig (5.7/50 unveraendert, s. app-version.json),
-// Download Android/iOS ehrlich keine Domain/Mail Spam
-// (index.html), nur Ich bin kein Roboter (kein Captcha/
-// Turnstile hier/in _headers-CSP). /api/ nie Cache=live.
-// Snapshot 130 (KI10 8491-8500): Version 2027.01.01-128, neues Logo/Icon (?v=128) in App/Web, APK bleibt Huelle ohne Update-Zwang/Dialog (Home-Icon aendert sich erst mal nicht), Web-Inhalt beim App-Neustart automatisch neu, waehrend Nutzung kein Update-Hinweis/Pausieren/Stoeren.
-// Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-// Snapshot 126 (KI6 8051-8060): Version 2027.01.01-125,
-// neues Logo/Icon (?v=128), Auto-Live Update-Check,
-// sanfter Neustart nie Eingabe/Live/Spiel/Anruf/Aufnahme/
-// offline (Shell), YouTube/Filter/Feed/Create/Beitraege/
-// Videochat/Social bleiben geloescht: keine CORE-/Cache-
-// Eintraege dafuer, alte Caches loescht Activate.
-// Snapshot 125 (KI10 7991-8000): Version 2027.01.01-121,
-// neues Logo/Icon (?v=121), Auto-Live Update-Check,
-// create/feed bleiben geloescht: keine CORE-/Cache-
-// Eintraege dafuer, alte Caches loescht Activate.
-// Snapshot 124 (KI10 7891-7900): Version 2027.01.01-120,
-// neues Logo/Icon (?v=120), Auto-Live Update-Check,
-// create/feed komplett geloescht: keine CORE-/Cache-
-// Eintraege dafuer, alte Caches loescht Activate.
-// /api/ nie gecacht, kein Reload-Loop (SW laedt nie selbst
-// neu; 132: keine Activate-Message an offene Tabs).
-// Snapshot 123 (KI6 7751-7760): Version 2027.01.01-119,
-// Logo/Icon (?v=120), Auto-Live quasi live, sanfter Neustart
-// nie Eingabe/Live/Spiel/Anruf/Aufnahme (API/Version/Worker
-// immer frisch, Offline nur echte Shell/Assets, kein Fake).
-// Snapshot 122 (KI10 7691-7700): Version 2027.01.01-118,
-// neues Logo/Icon (?v=118, F/Chat/Herz/Live-Puls/Mikro/Wuerfel),
-// Auto-Live quasi live, sanfter Neustart nie Eingabe/Live/
-// Spiel/Anruf/Aufnahme (API/Version/Worker immer frisch).
-const VERSION='2027.01.01-130';
+// Snapshot 135 (KI9 8981-8990): Version 2027.01.02-131,
+// Logo/Icon ?v=131, mensch3d135 (Integrator benennt um).
+// Web-Update nur bei App-Neustart automatisch ohne
+// Bestaetigung: kein skipWaiting/claim, kein Broadcast/
+// Banner/Pause/Reload waehrend Nutzung (nur get-version-
+// Antwort an den Fragenden). APK selten/unveraendert
+// 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
+const VERSION='2027.01.02-131';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=130','/icon.svg?v=130','/icon-maskable.svg?v=130','/icon-192.png?v=130','/icon-512.png?v=130','/icon-maskable-512.png?v=130','/icon-180.png?v=130'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=131','/icon.svg?v=131','/icon-maskable.svg?v=131','/icon-192.png?v=131','/icon-512.png?v=131','/icon-maskable-512.png?v=131','/icon-180.png?v=131'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

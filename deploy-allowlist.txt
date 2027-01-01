@@ -1,45 +1,8 @@
-# Snapshot 134 (8881-8890, KI9): Allowlist unveraendert,
-# mensch3d134 statt 133 in games/ (make-deploy prueft
-# hart: genau eine, 133 verboten), Logo/Icon ?v=130,
-# functions + src -> functions/_src Pflicht (Deploy
-# enthaelt functions/_src), AUDIT134-KI9/TESTS134
-# bleiben draussen. Ehrlich 38 Dateien im Deploy.
-# Snapshot 133 (8791-8800, KI10): Allowlist unveraendert,
-# mensch3d133 statt 132 in games/ (make-deploy prueft
-# hart: genau eine, 132 verboten), Logo/Icon ?v=130,
-# AUDIT133-KI10/TESTS133 bleiben draussen. Ehrlich 38
-# Dateien im Deploy (gezaehlt im /tmp-Test, s. Audit).
-# Snapshot 130 (8491-8500, KI10): Allowlist unveraendert, mensch3d130 statt 129 in games/, AUDIT130-KI10/TESTS130 bleiben draussen. Ehrlich 38 Dateien im Deploy (Basis 129 war schon 38, keine Funktionsdatei fuer genannte 37 geloescht).
-# Snapshot 126 (8091-8100, KI10): Allowlist unveraendert
-# (kein create/feed/schema/migrations/Doku), AUDIT126-KI10.md
-# bleibt draussen.
-# Snapshot 125 (7991-8000, KI10): Allowlist unveraendert
-# (kein create/feed/schema/migrations/Doku), Spiele nur
-# mensch3d125 statt mensch3d124 (make-deploy.sh prueft
-# das hart). AUDIT125-KI10.md bleibt draussen.
-# Snapshot 124 (7891-7900, KI10): create/ + feed/ KOMPLETT
-# raus (Hats bestaetigt: Feed/Create/YouTube/Filter/Vorlagen/
-# eigene Videos/Beitraege/extra Videochat/Social-Login/
-# doppelte Menues geloescht; bleibt Dating/Chat/Live/Spiele/
-# Profil/Wallet/Geschenke/Support/Admin/News). AUDIT124-KI10
-# bleibt draussen.
-# Snapshot 123 (7791-7800, KI10): Allowlist unveraendert,
-# AUDIT123-KI10.md bleibt draussen.
-# Snapshot 122 (7691-7700, KI10): Allowlist unveraendert
-# (41 Dateien), AUDIT122-KI10.md bleibt draussen.
-# Snapshot 121 (7571-7580, KI8): wie 116, JSON nur
-# app-version.json, Doppel-Endungen/node_modules/vendor/
-# FIFO verboten, Fehler loescht halben Deploy-Ordner
-# (make-deploy.sh). AUDIT121-KI8.md bleibt draussen.
-# Snapshot 116 (7071-7080, KI8): Deploy-Allowlist.
-# Nur diese Pfade duerfen in den Deploy-Ordner. Alles andere
-# (schema.sql, migrations/, *.md, MANIFEST.sha256, Skript/
-# Liste) bleibt draussen und ist nie oeffentlich.
-# src/ wird NICHT als /src deployed (waere oeffentlich
-# abrufbar, _redirects schlaegt statische Dateien nicht
-# sicher): make-deploy.sh kopiert es nach functions/_src/
-# (Unterstrich-Ordner = keine Pages-Route, wird nur von
-# functions/api/[[path]].js importiert und gebundelt).
+# Snapshot 135 (KI9 8981-8990): nur diese Pfade deployen
+# (schema/migrations/*.md/MANIFEST bleiben draussen).
+# src -> functions/_src (keine Pages-Route, nie /src),
+# functions/_src im Deploy Pflicht. games: genau
+# mensch3d135 (134 verboten, make-deploy prueft hart).
 _headers
 _redirects
 app-version.json

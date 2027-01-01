@@ -1,47 +1,9 @@
-# Snapshot 129 (8351-8360, KI6): geloeschte Bereiche bleiben
-# 410, nie 302 auf / - create/feed + alte mensch3d*.js standen
-# hier als 302 und maskierten das Geloeschtsein (Audit128
-# offen). Rausgenommen statt 410 hineinzuschreiben: Cloudflare
-# Pages _redirects kann nur 200/301/302/303/307/308, eine
-# 410-Zeile ist ungueltig (Wrangler lehnt sie ab). Ehrlich 410
-# antwortet firewallGuard/isStaticGonePath (src/firewall.js);
-# Integrator muss statische Gone-Pfade per Pages-Function/
-# Middleware dorthin routen, sonst SPA-Fallback (AUDIT129-KI6).
-# Kein Captcha/Turnstile: nur 'Ich bin kein Roboter' (App).
-# Verteidigung unten wie bisher (echter Schutz: make-deploy).
-# Snapshot 126 (8091-8100, KI10): plus AUDIT125/
-# AUDIT126-KI10/TESTS125, snapshot126/deploy-snapshot126
-# (Verteidigung, echter Schutz ist make-deploy.sh).
-# Snapshot 125 (7991-8000, KI10): plus AUDIT124/
-# AUDIT125-KI10/TESTS124, snapshot125/deploy-snapshot125,
-# mensch3d124 (alt) -> / (Verteidigung, echter Schutz
-# ist make-deploy.sh). create/feed bleiben geloescht.
-# Snapshot 124 (7891-7900, KI10): create/feed geloescht
-# -> alte Links auf / (302), plus AUDIT123/
-# AUDIT124-KI10/TESTS123, snapshot124/deploy-snapshot124
-# (Verteidigung, echter Schutz ist make-deploy.sh).
-# Snapshot 123 (7791-7800, KI10): plus AUDIT122/
-# AUDIT123-KI10/TESTS122, snapshot123/deploy-snapshot123
-# (Verteidigung, echter Schutz ist make-deploy.sh).
-# Snapshot 122 (7691-7700, KI10): plus AUDIT121(-KI10)/
-# AUDIT122-KI10/TESTS121, snapshot122/deploy-snapshot122
-# (Verteidigung, echter Schutz ist make-deploy.sh).
-# Snapshot 121 (7571-7580, KI8): plus AUDIT120/121-KI8,
-# TESTS120(-KI7), KI3-120, snapshot121/deploy-snapshot121,
-# /*.map, /*.sha256, /functions/_src/* (Verteidigung,
-# echter Schutz ist make-deploy.sh-Allowlist).
-# Snapshot 120 (7471-7480, KI8): plus AUDIT118/119,
-# TESTS117-119, snapshot*-ki*/*, dockerfile/package-lock/
-# terraform.tfstate, /*.txt, /*.zip (Verteidigung, falls je
-# der Arbeitsordner statt make-deploy-Ordner deployed wird;
-# echter Schutz ist make-deploy.sh-Allowlist).
-# Snapshot 117 (7171-7180, KI8): wie 116, plus AUDIT117/
-# .env.*/Dev-Vars/SSH-/Snapshot-/Backup-Pfade.
-# Snapshot 116 (7071-7080, KI8): Verteidigung, falls je der
-# ganze Arbeitsordner statt make-deploy.sh-Ordner deployed
-# wird. Im sauberen Deploy existieren diese Pfade gar nicht
-# (src liegt als functions/_src, schema/migrations/Doku
-# bleiben draussen). App-Routen sind keine davon.
+# Snapshot 135 (KI9 8981-8990): Verteidigung, falls je der
+# Arbeitsordner statt make-deploy-Ordner deployed wird
+# (echter Schutz: Allowlist). Geloeschte Bereiche + alte
+# mensch3d*.js (134) bewusst KEIN 302 hier: ehrlich 410
+# per Middleware/Firewall, 302 wuerde Loeschung maskieren.
+# _redirects kann kein 410 (nur 200/301/302/303/307/308).
 /src/*  /  302
 /functions/*  /  302
 /schema.sql  /  302
@@ -131,7 +93,6 @@
 /TESTS126.md  /  302
 /snapshot127-ki10/*  /  302
 /deploy-snapshot127/*  /  302
-# Snapshot 129 Verteidigung (Arbeitsordner nie deployen):
 /AUDIT127.md  /  302
 /AUDIT128.md  /  302
 /AUDIT129-KI6.md  /  302
@@ -153,55 +114,36 @@
 /graphql  /  302
 /telescope/*  /  302
 /horizon/*  /  302
-/AUDIT128.md / 302
-/AUDIT129.md / 302
-/TESTS127.md / 302
-/TESTS128.md / 302
-/TESTS129.md / 302
-/deploy-snapshot128/* / 302
-/deploy-snapshot129/* / 302
-# Snapshot 130 Verteidigung (KI9): Arbeitsordner nie deployen
-/AUDIT130-KI9.md / 302
-/snapshot130-ki9/* / 302
-/deploy-snapshot130/* / 302
-
-# Snapshot 130 Verteidigung:
+/AUDIT129.md  /  302
+/TESTS129.md  /  302
+/AUDIT130-KI9.md  /  302
+/snapshot130-ki9/*  /  302
+/deploy-snapshot130/*  /  302
 /AUDIT130-KI10.md  /  302
 /AUDIT130.md  /  302
 /TESTS130.md  /  302
 /snapshot130-ki10/*  /  302
-/deploy-snapshot130/*  /  302
-
-# Snapshot 132 Verteidigung (KI6, Arbeitsordner nie deployen):
-/AUDIT131.md / 302
-/AUDIT132-KI6.md / 302
-/TESTS131.md / 302
-/TESTS132.md / 302
-/snapshot131-ki*/* / 302
-/snapshot132-ki*/* / 302
-/deploy-snapshot131/* / 302
-/deploy-snapshot132/* / 302
-
-# Snapshot 133 Verteidigung (KI10, Arbeitsordner nie
-# deployen): Version 2027.01.01-129, mensch3d133 ist
-# aktuell; mensch3d132 alt/geloescht = ehrlich 410 per
-# Firewall-Guard, bewusst KEIN 302 hier (wuerde das
-# Geloeschtsein maskieren, s. Snapshot-129-Kommentar).
+/AUDIT131.md  /  302
+/AUDIT132-KI6.md  /  302
+/TESTS131.md  /  302
+/TESTS132.md  /  302
+/snapshot131-ki*/*  /  302
+/snapshot132-ki*/*  /  302
+/deploy-snapshot131/*  /  302
+/deploy-snapshot132/*  /  302
 /AUDIT132-KI10.md  /  302
 /AUDIT133-KI10.md  /  302
 /TESTS133.md  /  302
 /snapshot133-ki*/*  /  302
 /deploy-snapshot133/*  /  302
-
-# Snapshot 134 Verteidigung (KI8, Arbeitsordner nie
-# deployen): Version 2027.01.01-130, mensch3d134 ist
-# aktuell; mensch3d133 alt/geloescht = ehrlich 410 per
-# Middleware/Firewall, bewusst KEIN 302 hier (wuerde
-# das Geloeschtsein maskieren). Geloeschte Bereiche
-# (YouTube/Filter/Vorlagen/Videos/Beitraege/Feed/Create/
-# Videochat/Social) ebenfalls kein 302, nur 410.
 /AUDIT133-KI8.md  /  302
 /AUDIT134-KI8.md  /  302
 /TESTS134.md  /  302
 /snapshot134-ki*/*  /  302
 /deploy-snapshot134/*  /  302
+/AUDIT134-KI9.md  /  302
+/AUDIT135-KI9.md  /  302
+/AUDIT135.md  /  302
+/TESTS135.md  /  302
+/snapshot135-ki*/*  /  302
+/deploy-snapshot135/*  /  302

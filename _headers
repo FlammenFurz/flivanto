@@ -83,77 +83,9 @@
 /*.map
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
-/AUDIT120.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT121-KI8.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS120.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
 /functions/_src/*
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
-/AUDIT121.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT121-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT122-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS121.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT122.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT123-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS122.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT123.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT124-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS123.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT124.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT125-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS124.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT125.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT126-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS125.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT126.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT127-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS126.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-# Snapshot 129 (8357): geloeschte Bereiche nie cachen/indexieren,
-# ehrlich 410 per Firewall-Guard (s. _redirects-Kommentar).
 /create/*
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
@@ -181,77 +113,13 @@
 /turnstile/*
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
-/AUDIT128.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT129-KI6.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS127.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS128.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
 
-/AUDIT130-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS130.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
 
-# Snapshot 132 (KI6 8651-8660): Audit/Test-Dateien nie
-# cachen/indexieren (/*.md deckt sie schon, explizit fuer
-# 131/132). Kein Captcha/Turnstile in CSP (connect/frame
-# nur 'self'), nur Ich bin kein Roboter in der App.
-/AUDIT131.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT132-KI6.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS131.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS132.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
 
-# Snapshot 133 (KI10 8791-8800): Version 2027.01.01-130,
-# Logo/Icon ?v=130, Spiele mensch3d133 (132 alt/geloescht,
-# ehrlich 410 per Firewall-Guard, kein 302 hier). Audit/
-# Test-Dateien nie cachen/indexieren (/*.md deckt sie
-# schon, explizit fuer 132/133). Kein Captcha/Turnstile
-# in CSP (connect/frame nur 'self').
-/AUDIT132-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT133-KI10.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS133.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
 /games/mensch3d132.js
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 134 (KI8 8871-8880): Version 2027.01.01-130,
-# mensch3d134 aktuell, mensch3d133 alt/geloescht ehrlich
-# 410 per Middleware/Firewall (kein 302). Geloeschte
-# Bereiche nie cachen/indexieren. Kein Captcha/Turnstile
-# in CSP (connect/frame nur 'self'), nur Ich bin kein
-# Roboter in der App, 18-120 Registrierung.
-/AUDIT133-KI8.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/AUDIT134-KI8.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/TESTS134.md
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
 /games/mensch3d133.js
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
@@ -277,5 +145,18 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /my-videos/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Snapshot 135 (KI9): Version 2027.01.02-131, mensch3d135
+# aktuell, mensch3d134 alt = 410 per Middleware/Firewall
+# (kein 302). Kein Captcha/Turnstile in CSP (nur 'self').
+/games/mensch3d134.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT135-KI9.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS135.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
