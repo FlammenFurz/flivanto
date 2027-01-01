@@ -1,3 +1,12 @@
+// Flivanto eigene Firewall (Snapshot 124, KI8, 7871-7880,
+// Version 2027.01.01-120): JS-Injection '";alert(1)/'-alert(1)-'/
+// ${alert(1)}/{{alert(1)}} war offen, SQLi numerisch 1 IN
+// (SELECT/1 XOR 1=1/1 LIKE 1-- offen, Command ;ifconfig/
+// ;netstat/;nmap/;tcpdump u. a. Netz-Tools offen, harmloses
+// 'Create table for dinner' war SQLi-Fehlalarm (jetzt
+// Identifier+Klammer noetig), OPTIONS sperrte Haupt-Admin
+// mit Session aus (405) - jetzt nie. Haupt-Admin/Health/
+// Appeal/Logout nie ausgesperrt, keine rohe IP (nur Hash).
 // Flivanto eigene Firewall (Snapshot 123, KI8, 7771-7780,
 // Version 2027.01.01-119): Anonym-Rate fair (Search/Write/
 // Live/Upload/Admin anonym = Limit statt 3x, Lesen/Polling/
@@ -241,8 +250,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '123.1'; // 123/7771-7780 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-119'; // 123/7771
+export const FIREWALL_VERSION = '124.1'; // 124/7871-7880 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-120'; // 124/7871
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -378,7 +387,7 @@ const PATTERNS = [
   ['sqli', /['"]\s*;\s*--/],
   ['sqli', /['"]\s*\/\*\s*$|['"]\/\*/], // 114/6878 admin'/* Kommentar-Abschneiden
   ['sqli', /['"]\s*--(\s|$)/], // 109/6371 admin'--
-  ['sqli', /\b(delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|create\s+table|grant\s+\w+\s+on)\b/i], // 109/6371 auch ohne Semikolon
+  ['sqli', /\b(delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|grant\s+\w+\s+on)\b|\bcreate\s+table\s+(if\s+not\s+exists\s+)?[\w\"'`\[]+\s*\(/i], // 109/6371, 124 'create table for dinner' kein Fehlalarm
   ['ssti', /\$\{[^}]{0,80}(jndi|ldap|rmi|dns)\s*:/i], // 112 Log4Shell vor SSRF
   ['xxe', /<!\s*entity\s+%|%\s*\w+\s*;\s*<!|system\s+["'](file|http|https|php):/i], // 112 XXE-Parameter vor Traversal
   ['traversal', /(\.\.[/\\]){1,}/],
@@ -439,6 +448,22 @@ const PATTERNS = [
   ['ssrf', /\bhttps?:\/\/(?:[^\s/@:]+(?::[^\s/@]*)?@)?(2130706433|2852039166|3232235521|2886729729|0x7f000001|0xa9fea9fe|0xc0a80101|0177\.0\.0\.1|0251\.0376\.0251\.0376|127\.1|0x7f\.0\.0\.1)([:\/?#\s]|$)/i], // Dezimal-/Hex-/Oktal-IP
   ['ssrf', /(^|[\s"'(])\/\/(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\])/i], // //127.0.0.1 protokoll-relativ
   ['ssrf', /\bhttps?:\/\/[^\s/]+\.(local|internal|lan|home|corp|intranet|private|svc|consul|localdomain|arpa|localhost)([:\/?#\s]|$)/i], // private Suffixe im Text
+  // 124/7871: JS-Kontext-Injection (Quote+Semikolon/Minus+
+  // alert/eval, Template ${alert(1)}) - harmloses 'alert ist
+  // Englisch'/${name}/{{name}} bleibt Text (Klammer noetig).
+  ['xss', /['"`]\s*;\s*(alert|prompt|confirm|eval|fetch|document\s*\.\s*(cookie|location|write)|window\s*\.\s*location|location\s*=)/i],
+  ['xss', /['"]\s*-\s*(alert|prompt|confirm|eval)\s*\(/i],
+  ['ssti', /(\$\{|#\{|\{\{)\s*(alert|prompt|confirm|eval|fetch|document|window|process|require|globalThis)\s*[.(]/i],
+  // 124/7872: SQLi numerisch ohne Quote/OR (1 IN (SELECT,
+  // 1 XOR 1=1, 1 LIKE 1--) - Mathe '1 in (1,2)'/'1 xor 0'
+  // bleibt frei (SELECT/Kommentar/Vergleich noetig).
+  ['sqli', /\b\d+\s+in\s*\(\s*select\b/i],
+  ['sqli', /\b\d+\s+xor\s+\d+\s*(>=|<=|<>|!=|=|>|<)\s*\d+/i],
+  ['sqli', /\b\d+\s+like\s+\d+\s*(--|#|;|\/\*)/i],
+  // 124/7873: Netz-/System-Tools nach Trenner (Flag/Host/
+  // Satzende noetig, '; route ist Englisch' bleibt Text).
+  ['command_injection', /(;|\|\||&&|\||&)\s*(ifconfig|netstat|arp|ss|lsof|tcpdump|nmap|hydra|strace|ltrace|iptables|route)(\s+-\w|\s+[\w-]+\.[a-z]{2,}\b|\s+\d{1,3}(\.\d{1,3}){3}\b|\s*(;|&&|\|\||\||&|$))/i],
+  ['command_injection', /(;|\|\||&&|\||&)\s*ip\s+(a|addr|address|link|route|neigh)\b/i],
 ];
 
 // Felder, deren Inhalt nie als Text gescannt wird (Passwoerter
@@ -1444,7 +1469,7 @@ export async function firewallGuard(request, env, opts = {}) {
   };
 
   // --- (a) Methoden-/Pfad-/URL-Validierung ---
-  if (!METHODS.has(method) && !neverBlock) { // 122 Health/Logout/Einspruch nie Firewall-blockiert (auch OPTIONS)
+  if (!METHODS.has(method) && !neverBlock && !earlyMain) { // 122 Health/Logout/Einspruch nie, 124 Haupt-Admin nie (auch OPTIONS)
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
   if (method === 'HEAD' && !neverBlock && !earlyMain

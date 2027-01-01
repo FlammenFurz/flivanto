@@ -1,3 +1,13 @@
+// Snapshot 124 / KI9 (7881-7890, Version 2027.01.01-120):
+// Hats: komplett loeschen YouTube/Gesichtsfilter/Vorlagen/
+// Effekte/eigene Videos/alte Spiele/Beitraege/Highlights/Feed/
+// Create-Menue/extra Videochat/Social-Login/Textchat ausserhalb
+// Live/Spiele/doppelte Menues. Bleibt Dating/Chat/Live/Spiele/
+// Profil/Wallet/Geschenke/Support/Admin/News. Social-Login-,
+// Feed-, Video-/Beitrags-, Kommentar-, Studio-Code hier echt
+// entfernt, Routen ehrlich 410 vor CSRF/DB. Token/Mail an
+// Test-Bot/.invalid in Legacy-Register/Resend + sendEmail
+// gestoppt (war: Konto+Token+Brevo-Mail an .invalid).
 // Snapshot 123 / KI9 (7781-7790, Version 2027.01.01-119):
 // activeEffectsFor gechunked (D1-Bind-Limit 100: >100 Nutzer
 // in Discover/Nearby/Inbox/Live war 503 bzw. still keine
@@ -1036,19 +1046,6 @@ function safePublicText(v,max=200,fallback='',context='chat'){
   if(!t)return fallback;
   return ['warn','permanent'].includes(classifyText(t,context).action)?fallback:t;
 }
-// Video-URL darf https (Abspielen ist Nutzeraktion, visibleVideoWhere
-// erlaubt es), aber keine Zugangsdaten/lokalen Ziele; das Thumbnail
-// laedt automatisch im Feed -> nur eigener Media-Pfad (kein Tracker).
-function safeVideoUrl(v){
-  if(isSafeMediaPath(v))return v;
-  if(typeof v!=='string'||v.length>500)return null;
-  try{const u=new URL(v);
-    return u.protocol==='https:'&&u.port!=='0'&&!u.username&&!u.password&&isPublicLinkHostname(u.hostname)?u.href:null; // Snapshot 77 (KI8, 3175): Port 0 kein Ziel
-  }catch(e){return null}
-}
-function safeThumbnailUrl(v){return isSafeMediaPath(v)?v:null}
-// Snapshot 68 (KI8, 2276): Stadt/Username aus Altbestand nicht roh
-// (Bidi/Zero-Width/Verbotenes) in Feed/Dating/Profil/Wallet-Detail.
 function safeCity(v){
  const c=[...stripInvisible(v).replace(/\s+/g,' ').trim()].slice(0,80).join('').trim();
  if(!c)return null;
@@ -1351,171 +1348,6 @@ function validateCommentVoiceAudio(input){
   if(hasMetadata)return {error:json({ok:false,code:'voice_metadata',error:'Diese Sprachnachricht enthält Metadaten und wurde nicht gesendet. Bitte in der App aufnehmen.'},400)};
   return {audio:{mime,data_base64:b64,byte_size:bin.length,duration_ms:durationMs}};
 }
-const commentVoiceReadyByDb=new WeakSet();
-async function ensureCommentVoiceTable(env){
-  if(commentVoiceReadyByDb.has(env.DB))return;
-  const stmts=[
-   `CREATE TABLE IF NOT EXISTS comment_voice_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,target_type TEXT NOT NULL CHECK(target_type IN ('video')),target_id INTEGER NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),data_base64 TEXT NOT NULL DEFAULT '',byte_size INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),audio_hash TEXT,moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden')),deleted_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-   `CREATE INDEX IF NOT EXISTS idx_comment_voice_target ON comment_voice_messages(target_type,target_id,id)`,
-   `CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`,
-   `CREATE TABLE IF NOT EXISTS blocks (blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY (blocker_id,blocked_id),CHECK (blocker_id<>blocked_id))`,
-   'CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id,action,window_start))'];
-  for(const sql of stmts)await env.DB.prepare(sql).run();
-  // Alt-Tabelle ohne neue Spalten idempotent nachziehen.
-  const cols=await tableInfo104(env,'comment_voice_messages');
-  const have=new Set((cols.results||[]).map(c=>c.name));
-  for(const [name,def] of [['client_msg_id','TEXT'],['audio_hash','TEXT'],['moderation_status',"TEXT NOT NULL DEFAULT 'visible'"],['deleted_at','TEXT']])
-    if(!have.has(name))await env.DB.prepare(`ALTER TABLE comment_voice_messages ADD COLUMN ${name} ${def}`).run();
-  commentVoiceReadyByDb.add(env.DB);
-}
-function commentVoiceView(r,meId){
-  return {id:r.id,kind:'voice',target_type:r.target_type,target_id:r.target_id,
-    user_id:r.user_id,username:safeUsername(r.username),display_name:safeProfileName(r.display_name,r.username),is_test_bot:strictBot104(r.is_test_bot), // 106: Bot erkennbar
-    mine:r.user_id===meId,reportable:r.user_id!==meId,mime:r.mime,byte_size:r.byte_size,duration_ms:r.duration_ms,
-    created_at:r.created_at,audio_url:`/api/comments/voice/${r.id}/audio`};
-}
-async function handleCommentVoice(request,env,url,path){
-  const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-  const me=auth.user;
-  try{await ensureCommentVoiceTable(env);await ensureVisibilityColumns(env)}
-  catch(e){console.error('comment voice ensure',e&&e.message);
-    return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'},503)}
-  const seg=path.split('/'); // comments/voice[/<id>[/audio]]
-  const voiceUnavailable=()=>json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'},503);
-  if(request.method==='GET'&&seg.length===2){
-    const targetType=url.searchParams.get('target_type');
-    const rawTarget=url.searchParams.get('target_id');
-    if(targetType!=='video'||!rawTarget||!/^[1-9]\d*$/.test(rawTarget)||!Number.isSafeInteger(Number(rawTarget)))
-      return json({ok:false,code:'invalid_target',error:'Kommentare gehen nur zu einem Video. Bitte ein gültiges Video wählen.'},400);
-    const targetId=Number(rawTarget);
-    const beforeRaw=url.searchParams.get('before_id');
-    if(beforeRaw!==null&&(!/^[1-9]\d*$/.test(beforeRaw)||!Number.isSafeInteger(Number(beforeRaw))))
-      return json({ok:false,code:'invalid_before_id',error:'Ungültiger Kommentar-Cursor.'},400);
-    if(!await visibleRealVideo(env,me.id,targetId))
-      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden.'},404);
-    const beforeId=beforeRaw===null?null:Number(beforeRaw);
-    const rows=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,c.mime,c.byte_size,c.duration_ms,c.created_at,users.username,users.display_name,users.is_test_bot FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.target_type='video' AND c.target_id=? AND c.deleted_at IS NULL AND COALESCE(c.moderation_status,'visible')='visible' AND (? IS NULL OR c.id<?) AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?)) ORDER BY c.id DESC LIMIT 51`)
-      .bind(targetId,beforeId,beforeId,me.id,me.id).all();
-    const all=rows.results||[];
-    const page=all.slice(0,50).reverse();
-    const effects=await activeEffectsFor(env,page.map(c=>c.user_id));
-    return json({ok:true,has_more:all.length>50,
-      comments:page.map(c=>({...commentVoiceView(c,me.id),...effectView(effects.get(c.user_id))}))});
-  }
-  if(request.method==='POST'&&seg.length===2){
-    const body=await safeBody(request,COMMENT_VOICE_BODY_CAP);
-    if(['body','text','message','comment'].some(f=>body[f]!==undefined&&body[f]!==null&&String(body[f]).trim()!==''))
-      return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
-    const allowed=new Set(['target_type','target_id','audio_base64','mime','duration_ms','client_msg_id']);
-    if(Object.keys(body).some(k=>!allowed.has(k)))
-      return json({ok:false,code:'comment_unsupported',error:'Kommentar-Sprachnachrichten sind sofort und öffentlich; Zusatzangaben gibt es nicht. Es wurde nichts gesendet.'},400);
-    if(body.target_type!=='video'||!Number.isSafeInteger(body.target_id)||body.target_id<1)
-      return json({ok:false,code:'invalid_target',error:'Kommentare gehen nur zu einem Video. Bitte ein gültiges Video wählen.'},400);
-    let clientMsgId=null;
-    if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''){
-      if(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
-        return json({ok:false,code:'invalid_client_msg_id',error:'Ungültige client_msg_id.'},400);
-      clientMsgId=body.client_msg_id;
-    }
-    const v=validateCommentVoiceAudio(body);
-    if(v.error)return v.error;
-    if(!await visibleRealVideo(env,me.id,body.target_id))
-      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden.'},404);
-    const audioHash=await sha256(v.audio.data_base64);
-    const duplicateResponse=async()=>{
-      if(!clientMsgId)return null;
-      const dup=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,c.mime,c.byte_size,c.duration_ms,c.created_at,c.audio_hash,c.deleted_at,users.username,users.display_name,users.is_test_bot FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.user_id=? AND c.client_msg_id=?`)
-        .bind(me.id,clientMsgId).first();
-      if(!dup)return null;
-      if(dup.target_type!=='video'||dup.target_id!==body.target_id||dup.audio_hash!==audioHash)
-        return json({ok:false,code:'client_msg_conflict',error:'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.'},409);
-      return json({ok:true,id:dup.id,duplicate:true,deleted:!!dup.deleted_at,
-        comment:dup.deleted_at?null:commentVoiceView(dup,me.id)});
-    };
-    const dupRes=await duplicateResponse();
-    if(dupRes)return dupRes;
-    if(!await rateLimit(env,me.id,'comment_voice',10,'minute')||!await rateLimit(env,me.id,'comment_voice_day',200,'day'))
-      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
-    // Insert nur bei noch sichtbarem Video (Block/Sichtbarkeit
-    // zwischen Prüfung und Insert schliesst den Kommentar).
-    let inserted;
-    try{
-      inserted=await env.DB.prepare(`INSERT OR IGNORE INTO comment_voice_messages (target_type,target_id,user_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash) SELECT 'video',v.id,?,?,?,?,?,?,? FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE v.id=? AND ${visibleVideoWhere()}`)
-        .bind(me.id,v.audio.mime,v.audio.data_base64,v.audio.byte_size,v.audio.duration_ms,clientMsgId,audioHash,body.target_id,me.id,me.id,me.id,me.id,me.id,me.id,me.id).run();
-    }catch(e){console.error('comment voice insert',e&&e.message);return voiceUnavailable()}
-    if(!(inserted.meta&&inserted.meta.changes)){
-      const dup2=await duplicateResponse();
-      if(dup2)return dup2;
-      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden.'},404);
-    }
-    const saved=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,c.mime,c.byte_size,c.duration_ms,c.created_at,users.username,users.display_name,users.is_test_bot FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.id=?`)
-      .bind(inserted.meta.last_row_id).first();
-    return json({ok:true,id:saved.id,duplicate:false,comment:commentVoiceView(saved,me.id)},201);
-  }
-  if(request.method==='GET'&&seg.length===4&&seg[3]==='audio'){
-    if(!/^[1-9]\d*$/.test(seg[2])||!Number.isSafeInteger(Number(seg[2])))
-      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
-    if(!await rateLimit(env,me.id,'comment_voice_audio',120,'minute'))
-      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
-    const row=await env.DB.prepare(`SELECT c.id,c.target_id,c.user_id,c.mime,c.data_base64,c.byte_size,c.duration_ms FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.id=? AND c.deleted_at IS NULL AND COALESCE(c.moderation_status,'visible')='visible' AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?))`)
-      .bind(Number(seg[2]),me.id,me.id).first();
-    if(!row||!await visibleRealVideo(env,me.id,row.target_id))
-      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
-    const recheck=validateCommentVoiceAudio({mime:row.mime,audio_base64:row.data_base64,duration_ms:row.duration_ms});
-    if(recheck.error||recheck.audio.byte_size!==row.byte_size)
-      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
-    let bin;try{bin=atob(row.data_base64)}catch(e){return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404)}
-    const bytes=new Uint8Array(bin.length);
-    for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
-    return new Response(bytes,{status:200,headers:{'content-type':row.mime,'content-length':String(bytes.length),'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
-  }
-  if(request.method==='POST'&&seg.length===4&&seg[3]==='report'){ // Snapshot 90 (4485): Voice-Kommentar melden
-    const body=await safeBody(request);
-    if(body.block_target===true||body.block===true||body.anonymous===true)
-      return json({ok:false,code:'report_unsupported',error:'Eine Meldung blockiert niemanden und ist nicht anonym gegenüber dem Team. Bitte getrennt blockieren. Es wurde keine Meldung gesendet.'},400);
-    const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(body.reason)?body.reason:null;
-    if(!await rateLimit(env,me.id,'report_min',3,'minute')||!await rateLimit(env,me.id,'report',10,'day'))
-      return json({ok:false,code:'rate_limited',error:'Melde-Limit erreicht. Bitte später erneut versuchen.'},429);
-    if(!reason||!/^[1-9]\d*$/.test(seg[2])||!Number.isSafeInteger(Number(seg[2])))return reportAccepted();
-    const voiceId=Number(seg[2]);
-    const owner=await env.DB.prepare('SELECT user_id FROM comment_voice_messages WHERE id=? AND deleted_at IS NULL').bind(voiceId).first().catch(()=>null);
-    if(owner&&owner.user_id!==me.id){
-      const details=(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500):'')||null;
-      const inserted=await insertVoiceReport(env,me.id,owner.user_id,'comment_voice',voiceId,reason,details).catch(()=>false);
-      if(inserted&&reason==='underage_suspected')await maybeAutoSuspendDatingForUnderageReports(env,owner.user_id);
-    }
-    return reportAccepted();
-  }
-  if(request.method==='DELETE'&&(seg.length===3||seg.length===2)){
-    const rawId=seg.length===3?seg[2]:url.searchParams.get('id');
-    if(!rawId||!/^[1-9]\d*$/.test(rawId)||!Number.isSafeInteger(Number(rawId)))
-      return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400);
-    const voiceId=Number(rawId);
-    const row=await env.DB.prepare('SELECT id,user_id,deleted_at FROM comment_voice_messages WHERE id=?').bind(voiceId).first();
-    if(!row||row.user_id!==me.id)
-      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
-    if(row.deleted_at)return json({ok:true,deleted_voice_id:voiceId,already_deleted:true});
-    if(!await rateLimit(env,me.id,'comment_voice_delete',30,'minute'))
-      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
-    await env.DB.prepare("UPDATE comment_voice_messages SET deleted_at=CURRENT_TIMESTAMP,data_base64='',byte_size=0 WHERE id=? AND user_id=? AND deleted_at IS NULL")
-      .bind(voiceId,me.id).run();
-    return json({ok:true,deleted_voice_id:voiceId,already_deleted:false});
-  }
-  return json({ok:false,code:'method_not_allowed',error:'Methode nicht erlaubt.'},405);
-}
-
-// --- Nachrichtenblasen-Design (Snapshot 22) ---
-// Das Design gilt fuer ALLE Chats des Nutzers (Direktnachrichten +
-// Live-Chat), aber nur fuer Nachrichten, die NACH dem Speichern
-// gesendet werden: users.bubble_design + bubble_design_valid_from
-// halten die aktuelle Einstellung, und jede Nachricht bekommt beim
-// Senden eine unveraenderliche Kopie (messages.bubble_design bzw.
-// live_messages.bubble_design, nur kind='chat'). Alte Nachrichten
-// behalten ihr altes Design bzw. NULL = Standard; ein spaeteres
-// Speichern aendert nie eine bereits gesendete Nachricht.
-// Gespeichert wird nur ein kanonisches JSON aus der Allowlist unten
-// (kein freies CSS/HTML vom Client). preset 'standard' bzw. null
-// setzt auf Standard zurueck (gespeichert als NULL).
 const BUBBLE_DESIGN_PRESETS={
  standard:{label:'Standard',design:null},
  frog:{label:'Frosch',design:{preset:'frog',background:'#14532d',gradient_to:'#22c55e',text_color:'#052e16',border_color:'#16a34a',radius:18,tail:true,pattern:'dots',opacity:1,font_size:15}},
@@ -1671,15 +1503,13 @@ async function ensureReportTargetColumns(env){
   reportTargetReadyByDb.add(env.DB);
 }
 function voiceReportKind(v){
-  return {'comment_voice':'comment_voice','comment-voice':'comment_voice','dating_voice':'dating_voice','dating-voice':'dating_voice','live_voice':'live_voice','live-voice':'live_voice','room_voice':'room_voice','room-voice':'room_voice','group_voice':'room_voice','group-voice':'room_voice','chatroom_voice':'room_voice','chatroom-voice':'room_voice','gruppen_voice':'room_voice','gruppen-voice':'room_voice','friend_voice':'friend_voice','friend-voice':'friend_voice'}[v]||null; // 114: Gruppen-/Freunde-Voice meldbar
+  return { // 124 Kommentar-Voice komplett entfernt
+    'dating_voice':'dating_voice','dating-voice':'dating_voice','live_voice':'live_voice','live-voice':'live_voice','room_voice':'room_voice','room-voice':'room_voice','group_voice':'room_voice','group-voice':'room_voice','chatroom_voice':'room_voice','chatroom-voice':'room_voice','gruppen_voice':'room_voice','gruppen-voice':'room_voice','friend_voice':'friend_voice','friend-voice':'friend_voice'}[v]||null; // 114: Gruppen-/Freunde-Voice meldbar
 }
 async function insertVoiceReport(env,reporterId,targetId,voiceType,voiceId,reason,details){
   await ensureReportTargetColumns(env);
-  await ensureCommentVoiceTable(env);
   await ensureLiveTables(env);
-  const existsSql=voiceType==='comment_voice'
-    ?`EXISTS (SELECT 1 FROM comment_voice_messages WHERE id=? AND user_id=? AND deleted_at IS NULL)`
-    :voiceType==='dating_voice'
+  const existsSql=voiceType==='dating_voice'
     ?`EXISTS (SELECT 1 FROM dating_voice_messages WHERE id=? AND sender_id=? AND receiver_id=? AND deleted_at IS NULL)`
     :voiceType==='room_voice' // 114: Gruppen-Voice, Autor=Ziel
     ?`EXISTS (SELECT 1 FROM chatroom_voice_messages WHERE id=? AND sender_id=? AND deleted_at IS NULL)`
@@ -1687,7 +1517,7 @@ async function insertVoiceReport(env,reporterId,targetId,voiceType,voiceId,reaso
     ?`EXISTS (SELECT 1 FROM friend_voice_messages WHERE id=? AND sender_id=? AND receiver_id=? AND deleted_at IS NULL)`
     :`EXISTS (SELECT 1 FROM live_voice_messages v WHERE v.id=? AND v.user_id=?
         AND EXISTS (SELECT 1 FROM live_participants lp WHERE lp.room_id=v.room_id AND lp.user_id=?))`;
-  const existsBinds=(voiceType==='comment_voice'||voiceType==='room_voice')?[voiceId,targetId]:[voiceId,targetId,reporterId];
+  const existsBinds=voiceType==='room_voice'?[voiceId,targetId]:[voiceId,targetId,reporterId];
   const r=await env.DB.prepare(`INSERT INTO reports
       (reporter_id,reported_id,context,reason,details,message_id,target_user_id,target_type,target_id)
     SELECT ?,?,?,?,?,NULL,?,?,?
@@ -1831,34 +1661,9 @@ async function ensureVisibilityColumns(env){return legacyEnsureOnce(env,'visibil
 // 18-120 Berlin/nicht gesperrt, nicht pausiert, kein Block in beide
 // Richtungen, abspielbare URL, Konto-/Video-Sichtbarkeit. 'friends' =
 // gegenseitiges Folgen. Eigenes Video ist fuer den Creator sichtbar.
-function visibleVideoWhere(){
-  return `${eligibleTarget()} AND (NOT ${flagSql122('p.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}
-    AND (substr(v.video_url,1,8)='https://' OR substr(v.video_url,1,11)='/api/media/')
-    AND (u.id=? OR ((COALESCE(p.account_visibility,'public')='public'
-        OR (p.account_visibility='followers' AND EXISTS(SELECT 1 FROM follows af
-            WHERE af.follower_id=? AND af.following_id=u.id))) AND (
-      COALESCE(v.visibility,'public')='public'
-      OR (v.visibility='followers' AND EXISTS(SELECT 1 FROM follows vf
-            WHERE vf.follower_id=? AND vf.following_id=u.id))
-      OR (v.visibility='friends' AND EXISTS(SELECT 1 FROM follows vf1
-            WHERE vf1.follower_id=? AND vf1.following_id=u.id)
-          AND EXISTS(SELECT 1 FROM follows vf2
-            WHERE vf2.follower_id=u.id AND vf2.following_id=?)))))`;
-}
-// Followbares Ziel (2x "?" = meId): nur oeffentliches Konto. Direkt-Follow
-// auf followers/private wuerde sich selbst Zugang verschaffen, deshalb
-// generisch 404 wie nicht existent, bis Follow-Anfragen existieren.
 function followableWhere(){
   return `${eligibleTarget()} AND (NOT ${flagSql122('p.dating_suspended')})
     AND COALESCE(p.account_visibility,'public')='public' AND ${NO_BLOCK_WITH_ME}`;
-}
-async function visibleRealVideo(env,meId,videoId){
-  if(!Number.isSafeInteger(videoId)||videoId<1)return null;
-  await ensureVisibilityColumns(env);
-  return env.DB.prepare(`SELECT v.id,v.user_id,v.video_url FROM videos v
-    JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id
-    WHERE v.id=? AND ${visibleVideoWhere()}`)
-    .bind(videoId,meId,meId,meId,meId,meId,meId,meId).first();
 }
 async function followableUser(env,meId,targetId){
   await ensureVisibilityColumns(env);
@@ -1867,11 +1672,6 @@ async function followableUser(env,meId,targetId){
     WHERE u.id=? AND ${followableWhere()}`).bind(targetId,meId,meId).first();
 }
 // Zaehler nur von echt berechtigten Personen (Altlasten zaehlen nicht).
-async function eligibleLikeCount(env,videoId){
-  const r=await env.DB.prepare(`SELECT COUNT(*) AS count FROM video_likes vl
-    JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=? AND ${eligibleTarget('lu')}`)
-    .bind(videoId).first();return r?r.count:0;
-}
 async function eligibleFollowerCount(env,targetId){
   const r=await env.DB.prepare(`SELECT COUNT(*) AS count FROM follows f
     JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}`)
@@ -1958,6 +1758,7 @@ async function checkPassword(password,stored){
 }
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function sendEmail(env,email,name,subject,htmlBody){name=escapeHtml(name);
+ if(/\.invalid\s*$/i.test(String(email||'')))return false; // 124: nie Mail an Test-Bot/.invalid
   const from=envValue(env,'EMAIL_FROM');
   try{
     const resendKey=envValue(env,'RESEND_API_KEY');
@@ -1973,18 +1774,8 @@ async function sendEmail(env,email,name,subject,htmlBody){name=escapeHtml(name);
   }catch(e){return false}
   return false;
 }
-async function sendSocialLinkEmail(env,user,providerLabel){
-  // Benachrichtigung bei Erst-Verknuepfung (Runde 21, P1-1): Der
-  // Konto-Inhaber erfaehrt davon, auch wenn die Verknuepfung ueber
-  // eine bestaetigte Netzwerk-E-Mail entstanden ist.
-  if(!user||!user.email)return false;
-  return sendEmail(env,user.email,user.display_name,'Flivanto: Netzwerk-Konto verknüpft',
-    `<h1>Netzwerk-Konto verknüpft, ${escapeHtml(user.display_name)}!</h1>`+
-    `<p>Dein Flivanto-Konto wurde gerade mit einem ${escapeHtml(providerLabel)}-Konto verknüpft. Ab jetzt ist auch die Anmeldung über ${escapeHtml(providerLabel)} möglich. Alle bisherigen Anmeldungen wurden aus Sicherheitsgründen widerrufen.</p>`+
-    `<p>Warst du das nicht? Dann melde dich sofort beim Support und ändere dein Passwort.</p>`);
-}
 async function sendVerificationEmail(env,email,name,link){
-  return sendEmail(env,email,name,'Bitte bestätige deine Flivanto-Registrierung',`<h1>Willkommen bei Flivanto, ${escapeHtml(name)}!</h1><p>Bitte bestätige deine E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Öffne den Link auf einem beliebigen Gerät – danach bist du direkt in der App. Anmeldung ist auf mehreren Geräten erlaubt. Der Link ist 24 Stunden gültig und nur einmal nutzbar.</p><p>Warst du das nicht? Dann ignoriere diese E-Mail.</p>`);
+  return sendEmail(env,email,name,'Bitte bestätige deine Flivanto-Registrierung',`<h1>Willkommen bei Flivanto, ${escapeHtml(name)}!</h1><p>Bitte bestätige deine E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Öffne den Link auf einem beliebigen Gerät – danach bist du direkt in der App. Anmeldung ist auf mehreren Geräten erlaubt. Der Link ist 24 Stunden gültig und nur einmal nutzbar.</p><p>Diese E-Mail kann im Spam-Ordner landen. Warst du das nicht? Dann ignoriere sie.</p>`);
 }
 // --- Mehrere Geraete erlaubt (2026-12-31) ---
 // 1 Geraet pro Account wurde entfernt: Anmeldung auf mehreren Geraeten
@@ -1994,13 +1785,6 @@ async function sendVerificationEmail(env,email,name,link){
 // "Ich bin kein Roboter", 18-120 (Europe/Berlin), E-Mail-Bestaetigung.
 // Alte Geraetewechsel-Links aus frueheren E-Mails sind harmlos: Die
 // Seite unten aendert nichts und widerruft keine Sessions.
-function deviceChangeConfirmPage(){
-  return html('<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Flivanto Anmeldung</title></head><body style="font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 16px;line-height:1.5">'+
-  '<h1>✅ Kein Gerätewechsel mehr nötig</h1>'+
-  '<p>Du kannst dich bei Flivanto auf mehreren Geräten anmelden. Eine Bestätigung per E-Mail ist dafür nicht mehr nötig, und deine bestehenden Anmeldungen bleiben gültig.</p>'+
-  '<p><a href="/">Jetzt anmelden</a></p></body></html>');
-}
-
 // --- E-Mail-Bestaetigung Auto-Login ---
 // GET aendert NICHTS (Mail-Scanner/Prefetch): nur Zwischenseite, die
 // automatisch per POST bestaetigt. Kein Extra-Klick, kein Captcha,
@@ -2014,784 +1798,8 @@ function verifyEmailPage(token){
   `let done=false;async function go(){if(done)return;done=true;const msg=document.getElementById('msg'),btn=document.getElementById('btn');btn.style.display='none';msg.textContent='Deine E-Mail-Adresse wird bestätigt …';try{const r=await fetch('/api/verify-email',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token})});const d=await r.json().catch(()=>({}));if(r.ok&&d.ok&&d.session){location.replace(d.redirect||'/?verified=1');return}msg.textContent=d.error||d.message||'Das hat nicht geklappt. Bitte melde dich an oder lasse dir eine neue Bestätigungs-E-Mail senden.';if(d.redirect){const a=document.createElement('a');a.href=d.redirect;a.textContent=' Jetzt anmelden';msg.appendChild(a)}}catch(e){msg.textContent='Verbindung fehlgeschlagen. Bitte erneut versuchen.';btn.style.display='';done=false}}`+
   `document.getElementById('btn').onclick=go;go();</script></body></html>`);
 }
-// --- Social Login / OAuth (vorbereitet, ehrlich deaktiviert ohne Secrets) ---
-// Keine Fake-Anmeldung: Ein Anbieter ist nur aktiv, wenn alle seine
-// Server-Secrets UND E-Mail-Versand UND die kanonische HTTPS-APP_ORIGIN
-// in Cloudflare gesetzt sind (Runde 21, P1-4/P1-6). Client-Secrets und
-// Provider-Access-Tokens werden nie ans Frontend gegeben und Provider-
-// Tokens werden nicht gespeichert. Nach dem OAuth-Callback entsteht erst
-// ein kurzlebiger Pending-Schritt: Geburtstag/18-120 (Europe/Berlin),
-// "Ich bin kein Roboter" (kein Captcha) und automatische Stadt nur
-// vom Server werden dort serverseitig geprueft. Ein Konto pro Person
-// (Benutzername/E-Mail eindeutig), Anmeldung auf mehreren Geraeten.
-// bevor ein Konto erstellt oder eine Session ausgegeben wird. Altbestand-
-// Zeilen (State/Pending/Identitaeten) werden nie blind vertraut: Pending-
-// Berechtigung wird im Complete neu abgeleitet (P0-2).
-// Cookies (P0-1): __Secure- statt __Host-, weil __Host- Path=/ erzwingt
-// und Browser das Cookie mit Path=/api/auth/social sonst verwerfen.
-// Apple-Callback ist Cross-Site-POST (form_post): State-Cookie braucht
-// dafuer SameSite=None;Secure, sonst sendet der Browser es nicht.
-// CSRF-Schutz bleibt State-Cookie == State-Query == DB-Hash.
-const SOCIAL_STATE_COOKIE='__Secure-flivanto_oauth_state';
-const SOCIAL_PENDING_COOKIE='__Secure-flivanto_social_pending';
-const SOCIAL_STATE_MINUTES=10;
-const SOCIAL_PENDING_MINUTES=30;
-const SOCIAL_PROVIDER_IDS=['google','facebook','apple','tiktok','instagram','microsoft','github','discord','x'];
-const SOCIAL_PROVIDERS={
-  google:{label:'Google',required:['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET'],clientIdEnv:'GOOGLE_CLIENT_ID',clientSecretEnv:'GOOGLE_CLIENT_SECRET',authUrl:()=>'https://accounts.google.com/o/oauth2/v2/auth',tokenUrl:'https://oauth2.googleapis.com/token',scope:'openid email profile',pkce:true,oidc:true,note:'Google Cloud OAuth-Webclient'},
-  facebook:{label:'Facebook',required:['FACEBOOK_CLIENT_ID','FACEBOOK_CLIENT_SECRET'],clientIdEnv:'FACEBOOK_CLIENT_ID',clientSecretEnv:'FACEBOOK_CLIENT_SECRET',authUrl:()=>'https://www.facebook.com/dialog/oauth',tokenUrl:'https://graph.facebook.com/oauth/access_token',scope:'public_profile,email',pkce:false,note:'Meta-App mit Facebook Login; E-Mail wird nicht als verifiziert uebernommen'},
-  apple:{label:'Apple',required:['APPLE_CLIENT_ID','APPLE_TEAM_ID','APPLE_KEY_ID','APPLE_PRIVATE_KEY'],clientIdEnv:'APPLE_CLIENT_ID',authUrl:()=>'https://appleid.apple.com/auth/authorize',tokenUrl:'https://appleid.apple.com/auth/token',scope:'name email',pkce:false,oidc:true,apple:true,note:'Apple Developer Services ID, Team ID, Key ID und .p8-Privatschluessel'},
-  tiktok:{label:'TikTok',required:['TIKTOK_CLIENT_KEY','TIKTOK_CLIENT_SECRET'],clientIdEnv:'TIKTOK_CLIENT_KEY',clientSecretEnv:'TIKTOK_CLIENT_SECRET',clientIdParam:'client_key',authUrl:()=>'https://www.tiktok.com/v2/auth/authorize/',tokenUrl:'https://open.tiktokapis.com/v2/oauth/token/',scope:'user.info.basic',scopeSeparator:',',pkce:true,note:'TikTok Login Kit; liefert keine E-Mail'},
-  instagram:{label:'Instagram',required:['INSTAGRAM_CLIENT_ID','INSTAGRAM_CLIENT_SECRET'],clientIdEnv:'INSTAGRAM_CLIENT_ID',clientSecretEnv:'INSTAGRAM_CLIENT_SECRET',authUrl:()=>'https://www.instagram.com/oauth/authorize',tokenUrl:'https://api.instagram.com/oauth/access_token',scope:'instagram_business_basic',pkce:false,note:'Nur Instagram Business/Creator-Konten; liefert keine E-Mail'},
-  microsoft:{label:'Microsoft',required:['MICROSOFT_CLIENT_ID','MICROSOFT_CLIENT_SECRET'],clientIdEnv:'MICROSOFT_CLIENT_ID',clientSecretEnv:'MICROSOFT_CLIENT_SECRET',authUrl:env=>`https://login.microsoftonline.com/${encodeURIComponent(envValue(env,'MICROSOFT_TENANT_ID')||'common')}/oauth2/v2.0/authorize`,tokenUrl:env=>`https://login.microsoftonline.com/${encodeURIComponent(envValue(env,'MICROSOFT_TENANT_ID')||'common')}/oauth2/v2.0/token`,scope:'openid profile email',pkce:true,oidc:true,note:'Microsoft Entra App-Registrierung; MICROSOFT_TENANT_ID optional (Standard common); E-Mail zaehlt nur mit Domain-Eigentumsnachweis als bestaetigt'},
-  github:{label:'GitHub',required:['GITHUB_CLIENT_ID','GITHUB_CLIENT_SECRET'],clientIdEnv:'GITHUB_CLIENT_ID',clientSecretEnv:'GITHUB_CLIENT_SECRET',authUrl:()=>'https://github.com/login/oauth/authorize',tokenUrl:'https://github.com/login/oauth/access_token',scope:'read:user user:email',pkce:true,note:'GitHub OAuth App'},
-  discord:{label:'Discord',required:['DISCORD_CLIENT_ID','DISCORD_CLIENT_SECRET'],clientIdEnv:'DISCORD_CLIENT_ID',clientSecretEnv:'DISCORD_CLIENT_SECRET',authUrl:()=>'https://discord.com/oauth2/authorize',tokenUrl:'https://discord.com/api/oauth2/token',scope:'identify email',pkce:true,note:'Discord Developer Application'},
-  x:{label:'X',required:['X_CLIENT_ID','X_CLIENT_SECRET'],clientIdEnv:'X_CLIENT_ID',clientSecretEnv:'X_CLIENT_SECRET',authUrl:()=>'https://x.com/i/oauth2/authorize',tokenUrl:'https://api.x.com/2/oauth2/token',scope:'tweet.read users.read users.email',pkce:true,note:'X Developer App, OAuth 2.0 vertraulicher Client'}
-};
-function socialProvider(id){return Object.prototype.hasOwnProperty.call(SOCIAL_PROVIDERS,id)?SOCIAL_PROVIDERS[id]:null}
-function socialEnabled(env,id){
-  const p=socialProvider(id);
-  return !!p&&emailConfigured(env)&&!!canonicalAppOrigin(env)
-    &&p.required.every(name=>!!envValue(env,name));
-}
-function socialConfig(env){return Object.entries(SOCIAL_PROVIDERS).map(([id,p])=>({id,label:p.label,enabled:socialEnabled(env,id),note:p.note}))}
-function socialRedirectUri(env,id){return `${canonicalAppOrigin(env)}/api/auth/social/callback/${id}`}
-function base64UrlBytes(bytes){let bin='';for(const b of bytes)bin+=String.fromCharCode(b);return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
-function base64UrlText(text){return base64UrlBytes(new TextEncoder().encode(text))}
-function base64UrlDecode(text){const pad='='.repeat((4-text.length%4)%4);const bin=atob((text+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(bin,c=>c.charCodeAt(0))}
-async function sha256Bytes(text){return new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))}
-function timingSafeEqual(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
-const isHex64=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-function socialSubject(v){
-  // P1-5: String(undefined) darf nie ein Subjekt werden - sonst teilen
-  // sich alle fehlerhaften Profilantworten eine Identitaet.
-  const s=(typeof v==='string'||typeof v==='number')?String(v):'';
-  if(!s||s==='undefined'||s==='null'||s.length>255)throw new Error('provider subject invalid');
-  return s;
-}
-function socialCookieName(url,kind){
-  if(url.protocol==='https:')return kind==='state'?SOCIAL_STATE_COOKIE:SOCIAL_PENDING_COOKIE;
-  return kind==='state'?'flivanto_oauth_state':'flivanto_social_pending';
-}
-function socialSetCookie(url,kind,value,maxAge,providerId){
-  const secure=url.protocol==='https:';
-  const sameSite=(secure&&kind==='state'&&providerId==='apple')?'None':'Lax';
-  return `${socialCookieName(url,kind)}=${value}; HttpOnly${secure?'; Secure':''}; SameSite=${sameSite}; Path=/api/auth/social; Max-Age=${maxAge}`;
-}
-function socialClearCookie(url,kind,providerId){return socialSetCookie(url,kind,'',0,providerId)}
-function socialCookieValue(request,url,kind){
-  // Auf HTTPS nur der __Secure--Name, kein Fallback auf den Namen, den
-  // eine Subdomain setzen koennte (P1-4). Plain nur localhost-HTTP-Dev.
-  if(url.protocol==='https:')return cookieValue(request,socialCookieName(url,kind));
-  if(url.protocol==='http:'&&isLocalhostUrl(url))return cookieValue(request,socialCookieName(url,kind));
-  return null;
-}
-function validSocialPending(p){
-  // P0-2: Altbestand-Zeilen strikt pruefen. email_verified zaehlt nur
-  // als exakt 0/1 (2 oder 'false' waeren truthy), Provider nur Whitelist,
-  // Subjekt/Geraete-Hash in gueltiger Form.
-  return !!p&&!!socialProvider(p.provider)
-    &&typeof p.provider_user_id==='string'
-    &&p.provider_user_id.length>=1&&p.provider_user_id.length<=255
-    &&!['undefined','null'].includes(p.provider_user_id)
-    &&(p.email_verified===0||p.email_verified===1)
-    &&isHex64(p.device_hash)
-    &&isHex64(p.token_hash);
-}
-async function socialFetch(url,init={}){
-  // P1-5: kein haengender Provider-Fetch ohne Timeout.
-  return fetch(url,{...init,signal:AbortSignal.timeout(8000)});
-}
-async function tableColumns(env,table){
-  const info=await tableInfo104(env,table);
-  const rows=(info&&info.results)||[];
-  return rows.length?new Set(rows.map(r=>r.name)):null;
-}
-async function ensureSocialTables(env){return legacyEnsureOnce(env,'social',async()=>{
-  const providerCheck=`CHECK(provider IN (${SOCIAL_PROVIDER_IDS.map(id=>`'${id}'`).join(',')}))`;
-  const creates=[
-    `CREATE TABLE IF NOT EXISTS social_identities (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL ${providerCheck},provider_user_id TEXT NOT NULL CHECK(length(provider_user_id) BETWEEN 1 AND 255),email_at_link TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_login_at TEXT,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider))`,
-    `CREATE TABLE IF NOT EXISTS oauth_states (state_hash TEXT PRIMARY KEY CHECK(length(state_hash)=64 AND state_hash NOT GLOB '*[^0-9a-f]*'),provider TEXT NOT NULL ${providerCheck},code_verifier TEXT,nonce TEXT,device_hash TEXT NOT NULL CHECK(length(device_hash)=64 AND device_hash NOT GLOB '*[^0-9a-f]*'),expires_at TEXT NOT NULL CHECK(datetime(expires_at) IS NOT NULL),used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    `CREATE TABLE IF NOT EXISTS social_pending_logins (token_hash TEXT PRIMARY KEY CHECK(length(token_hash)=64 AND token_hash NOT GLOB '*[^0-9a-f]*'),provider TEXT NOT NULL ${providerCheck},provider_user_id TEXT NOT NULL CHECK(length(provider_user_id) BETWEEN 1 AND 255),existing_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,email TEXT,email_verified INTEGER NOT NULL DEFAULT 0 CHECK(email_verified IN (0,1)),display_name TEXT,username_hint TEXT,avatar_url TEXT,device_hash TEXT NOT NULL CHECK(length(device_hash)=64 AND device_hash NOT GLOB '*[^0-9a-f]*'),expires_at TEXT NOT NULL CHECK(datetime(expires_at) IS NOT NULL),used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    // Audit fuer Verknuepfungen (P1-1), bewusst ohne PII/Token.
-    `CREATE TABLE IF NOT EXISTS social_link_events (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL ${providerCheck},event TEXT NOT NULL CHECK(event IN ('linked','created','unlinked')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-    'CREATE TABLE IF NOT EXISTS device_accounts (device_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
-    'CREATE TABLE IF NOT EXISTS wallets (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
-    'CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,login_hash TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
-    'CREATE TABLE IF NOT EXISTS registration_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,email TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
-    'CREATE INDEX IF NOT EXISTS idx_social_identities_user ON social_identities(user_id)',
-    'CREATE INDEX IF NOT EXISTS idx_oauth_states_expires ON oauth_states(expires_at)',
-    'CREATE INDEX IF NOT EXISTS idx_social_pending_expires ON social_pending_logins(expires_at)',
-    'CREATE INDEX IF NOT EXISTS idx_social_link_events_user ON social_link_events(user_id,created_at)',
-    // P1-3: Zaehlabfragen brauchen Indizes, sonst wird Altbestand langsam.
-    'CREATE INDEX IF NOT EXISTS idx_login_attempts_hash_created ON login_attempts(login_hash,created_at)',
-    'CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_created ON login_attempts(ip_hash,created_at)',
-    'CREATE INDEX IF NOT EXISTS idx_registration_attempts_ip_created ON registration_attempts(ip_hash,created_at)',
-    'CREATE INDEX IF NOT EXISTS idx_registration_attempts_email_created ON registration_attempts(email,created_at)'
-  ];
-  await legacyBatch(env,creates);
-  // P0-3: CREATE TABLE IF NOT EXISTS ist auf Altbestand-Tabellen ein
-  // No-op. Deshalb Spalten verifizieren und fail-closed abbrechen
-  // (503 social_schema_invalid), statt mit fehlenden Spalten/UNIQUEs
-  // weiterzulaufen. Unique-Indizes schlagen bei Dubletten fehl - dann
-  // muss der Betreiber erst das Audit aus
-  // migration-round21-social-login-hardening.sql ausfuehren.
-  const required={
-    social_identities:['user_id','provider','provider_user_id','email_at_link','last_login_at'],
-    oauth_states:['state_hash','provider','code_verifier','nonce','device_hash','expires_at','used_at'],
-    social_pending_logins:['token_hash','provider','provider_user_id','existing_user_id','email','email_verified','display_name','username_hint','avatar_url','device_hash','expires_at','used_at'],
-    users:['id','username','display_name','email','city','birthdate','email_verified_at','is_admin','is_banned'],
-    device_accounts:['device_hash','user_id'],
-    wallets:['user_id']
-  };
-  for(const [table,cols] of Object.entries(required)){
-    const have=await tableColumns(env,table);
-    if(!have||cols.some(c=>!have.has(c))){
-      const err=new Error('social schema invalid: '+table);err.code='social_schema_invalid';throw err;
-    }
-    // Klartext-Token-/Secret-Spalten aus einer Altversion duerfen nicht
-    // still weiter existieren, waehrend der Flow laeuft.
-    if(['social_identities','oauth_states','social_pending_logins'].includes(table)
-      &&[...have].some(c=>/token|secret|password/i.test(c)&&!['token_hash'].includes(c))){
-      const err=new Error('social schema invalid: '+table);err.code='social_schema_invalid';throw err;
-    }
-  }
-  try{
-    await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_social_identities_provider_subject ON social_identities(provider,provider_user_id)').run();
-    await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_social_identities_user_provider ON social_identities(user_id,provider)').run();
-  }catch(e){
-    const err=new Error('social schema invalid: duplicate identities');err.code='social_schema_invalid';throw err;
-  }
-})}
-async function cleanupSocialArtifacts(env){
-  // P1-9: Abgelaufene/benutzte Zeilen mit PII (Pending) bzw. Verifier/
-  // Nonce (State) und alte Rate-Limit-Zeilen nicht unbegrenzt liegen
-  // lassen. Opportunistisch bei Social-Traffic; ein Cron bleibt
-  // Betreiber-Aufgabe (siehe Bericht).
-  try{
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM oauth_states WHERE expires_at<=datetime('now') OR used_at IS NOT NULL"),
-      env.DB.prepare("DELETE FROM social_pending_logins WHERE expires_at<=datetime('now') OR used_at IS NOT NULL"),
-      env.DB.prepare("DELETE FROM login_attempts WHERE created_at<=datetime('now','-1 day')"),
-      env.DB.prepare("DELETE FROM registration_attempts WHERE created_at<=datetime('now','-1 day')")
-    ]);
-  }catch(e){/* Aufraeumen darf den Flow nicht blockieren */}
-}
-async function socialRateLimit(env,scopeKey,limit,windowMinutes){
-  // Eigene Zaehl-Namespaces in login_attempts (P1-3): Social-Versuche
-  // duerfen die IP-Zaehlung des Passwort-Logins nicht vergiften, deshalb
-  // steht in ip_hash ein eigener Hash-Namespace statt der reinen IP.
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,login_hash TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
-  const loginHash=await sha256('social-rate:'+scopeKey);
-  const row=await env.DB.prepare(`SELECT COUNT(*) AS count FROM login_attempts WHERE login_hash=? AND created_at>datetime('now','-${windowMinutes} minutes')`).bind(loginHash).first();
-  if(row&&row.count>=limit)return false;
-  await env.DB.prepare('INSERT INTO login_attempts (ip_hash,login_hash) VALUES (?,?)')
-    .bind(await sha256('social-rate-ip:'+scopeKey),loginHash).run();
-  return true;
-}
-async function appleClientSecret(env){
-  const pem=String(envValue(env,'APPLE_PRIVATE_KEY')||'').replace(/\\n/g,'\n');
-  const b64=pem.replace(/-----BEGIN PRIVATE KEY-----/g,'').replace(/-----END PRIVATE KEY-----/g,'').replace(/\s/g,'');
-  if(!b64)throw new Error('Apple private key missing');
-  const key=await crypto.subtle.importKey('pkcs8',base64UrlDecode(b64.replace(/\+/g,'-').replace(/\//g,'_')),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
-  const now=Math.floor(Date.now()/1000);
-  const header=base64UrlText(JSON.stringify({alg:'ES256',kid:envValue(env,'APPLE_KEY_ID'),typ:'JWT'}));
-  const payload=base64UrlText(JSON.stringify({iss:envValue(env,'APPLE_TEAM_ID'),iat:now,exp:now+600,aud:'https://appleid.apple.com',sub:envValue(env,'APPLE_CLIENT_ID')}));
-  const signingInput=`${header}.${payload}`;
-  const signature=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(signingInput)));
-  return `${signingInput}.${base64UrlBytes(signature)}`;
-}
-const socialJwksCache=new Map();
-async function verifySocialIdToken(env,providerId,token,nonce){
-  if(typeof token!=='string'||token.split('.').length!==3)throw new Error('id_token missing');
-  const [headB64,payloadB64,sigB64]=token.split('.');
-  const header=JSON.parse(new TextDecoder().decode(base64UrlDecode(headB64)));
-  const claims=JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadB64)));
-  // P1-5: Algorithmus pro Anbieter festgelegt, kein Downgrade.
-  const expectedAlg=providerId==='apple'?'ES256':'RS256';
-  if(header.alg!==expectedAlg)throw new Error('unsupported id_token alg');
-  const jwksUrl=providerId==='google'?'https://www.googleapis.com/oauth2/v3/certs':providerId==='apple'?'https://appleid.apple.com/auth/keys':'https://login.microsoftonline.com/common/discovery/v2.0/keys';
-  const loadJwks=async()=>{
-    const r=await socialFetch(jwksUrl,{headers:{accept:'application/json'}});
-    if(!r.ok)throw new Error('jwks unavailable');
-    const jwks={keys:(await r.json()).keys||[],expires:Date.now()+3600000};
-    socialJwksCache.set(jwksUrl,jwks);
-    return jwks;
-  };
-  let jwks=socialJwksCache.get(jwksUrl);
-  if(!jwks||jwks.expires<Date.now())jwks=await loadJwks();
-  let jwk=jwks.keys.find(k=>k.kid===header.kid);
-  if(!jwk){
-    // Key-Rotation: einmal frisch laden statt bis zu 1 Std. Ausfall.
-    jwks=await loadJwks();
-    jwk=jwks.keys.find(k=>k.kid===header.kid);
-  }
-  if(!jwk)throw new Error('signing key not found');
-  const importAlg=expectedAlg==='RS256'?{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'}:{name:'ECDSA',namedCurve:'P-256'};
-  const key=await crypto.subtle.importKey('jwk',jwk,importAlg,false,['verify']);
-  const verifyAlg=expectedAlg==='RS256'?{name:'RSASSA-PKCS1-v1_5'}:{name:'ECDSA',hash:'SHA-256'};
-  const ok=await crypto.subtle.verify(verifyAlg,key,base64UrlDecode(sigB64),new TextEncoder().encode(`${headB64}.${payloadB64}`));
-  if(!ok)throw new Error('id_token signature invalid');
-  const now=Math.floor(Date.now()/1000);
-  const clientId=envValue(env,SOCIAL_PROVIDERS[providerId].clientIdEnv);
-  const audiences=Array.isArray(claims.aud)?claims.aud:[claims.aud];
-  // Strikte Claims: fehlendes exp/iat darf nicht durch undefined-
-  // Vergleiche durchrutschen; nbf/azp werden mitgeprueft.
-  if(!audiences.includes(clientId)
-    ||typeof claims.sub!=='string'||!claims.sub||claims.sub.length>255
-    ||typeof claims.exp!=='number'||claims.exp<=now
-    ||typeof claims.iat!=='number'||claims.iat>now+300
-    ||(typeof claims.nbf==='number'&&claims.nbf>now+300)
-    ||(claims.azp!==undefined&&claims.azp!==clientId))
-    throw new Error('id_token claims invalid');
-  // P0-2: Nonce ist bei OIDC Pflicht - eine Alt-State-Zeile ohne Nonce
-  // darf die Pruefung nicht ueberspringen.
-  if(!isHex64(nonce)||claims.nonce!==nonce)throw new Error('id_token nonce invalid');
-  if(providerId==='google'&&claims.iss!=='https://accounts.google.com'&&claims.iss!=='accounts.google.com')throw new Error('id_token issuer invalid');
-  if(providerId==='apple'&&claims.iss!=='https://appleid.apple.com')throw new Error('id_token issuer invalid');
-  if(providerId==='microsoft'){
-    const tenant=envValue(env,'MICROSOFT_TENANT_ID')||'common';
-    const expected=['common','organizations','consumers'].includes(tenant)?null:`https://login.microsoftonline.com/${tenant}/v2.0`;
-    if(expected?claims.iss!==expected:!/^https:\/\/login\.microsoftonline\.com\/[0-9a-f-]{36}\/v2\.0$/i.test(claims.iss||''))throw new Error('id_token issuer invalid');
-  }
-  return claims;
-}
-function socialUsernameHint(v){
-  if(typeof v!=='string')return null;
-  const hint=v.trim().toLowerCase().replace(/^@/,'').replace(/[^a-z0-9._-]/g,'').slice(0,30);
-  return hint.length>=3?hint:null;
-}
-function socialDisplayName(v){
-  // Bidi-/Unsichtbar-Zeichen aus Provider-Namen entfernen (Spoofing).
-  const name=normalizeDisplayName(typeof v==='string'?v.replace(BIDI_OR_INVISIBLE,''):'');
-  return name||null;
-}
-async function socialTokenExchange(env,providerId,code,codeVerifier){
-  const p=SOCIAL_PROVIDERS[providerId];
-  const redirectUri=socialRedirectUri(env,providerId);
-  const clientId=envValue(env,p.clientIdEnv);
-  const clientSecret=p.clientSecretEnv?envValue(env,p.clientSecretEnv):null;
-  let response;
-  if(providerId==='facebook'){
-    // P1-9: Secret im POST-Body statt in der Query-URL (Logs).
-    const form=new URLSearchParams({client_id:clientId,client_secret:clientSecret,redirect_uri:redirectUri,code});
-    response=await socialFetch(p.tokenUrl,{method:'POST',headers:{accept:'application/json','content-type':'application/x-www-form-urlencoded'},body:form});
-  }else if(providerId==='instagram'){
-    const form=new FormData();
-    form.set('client_id',clientId);form.set('client_secret',clientSecret);form.set('grant_type','authorization_code');form.set('redirect_uri',redirectUri);form.set('code',code);
-    response=await socialFetch(p.tokenUrl,{method:'POST',body:form,headers:{accept:'application/json'}});
-  }else{
-    const form=new URLSearchParams();
-    form.set('grant_type','authorization_code');form.set('code',code);form.set('redirect_uri',redirectUri);
-    if(codeVerifier)form.set('code_verifier',codeVerifier);
-    const headers={accept:'application/json','content-type':'application/x-www-form-urlencoded','user-agent':'Flivanto'};
-    if(providerId==='x'){
-      // RFC 6749: Client-ID/Secret vor Basic-Auth URL-kodieren.
-      headers.authorization='Basic '+btoa(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`);
-    }else{
-      form.set(p.clientIdParam||'client_id',clientId);
-      form.set('client_secret',providerId==='apple'?await appleClientSecret(env):clientSecret);
-    }
-    const tokenUrl=typeof p.tokenUrl==='function'?p.tokenUrl(env):p.tokenUrl;
-    response=await socialFetch(tokenUrl,{method:'POST',headers,body:form});
-  }
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok||data.error||!data.access_token)throw new Error('provider token exchange failed');
-  return data;
-}
-async function hmacSha256Hex(secret,text){
-  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const sig=new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(text)));
-  return [...sig].map(x=>x.toString(16).padStart(2,'0')).join('');
-}
-async function socialProfile(env,providerId,tokenData,nonce,appleUserJson){
-  // Provider-Tokens bleiben im Arbeitsspeicher: nie DB, nie Frontend.
-  // Avatar-URLs fremder Anbieter werden nicht gespeichert (Tracking/
-  // Altbestand-PII); avatarUrl ist deshalb immer null, bis es echte
-  // eigene Media-Speicherung gibt.
-  const accessToken=tokenData.access_token;
-  const bearer={authorization:`Bearer ${accessToken}`,accept:'application/json','user-agent':'Flivanto'};
-  let data=null,claims=null;
-  if(providerId==='google'||providerId==='microsoft'||providerId==='apple'){
-    claims=await verifySocialIdToken(env,providerId,tokenData.id_token,nonce);
-  }
-  if(providerId==='google'){
-    const r=await socialFetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:bearer});
-    if(!r.ok)throw new Error('provider profile failed');
-    data=await r.json();
-    if(data.sub!==claims.sub)throw new Error('provider subject mismatch');
-    // P0-4: E-Mail und Verifiziert-Flag nur als Paar aus derselben
-    // Quelle; ID-Token-E-Mail muss dieselbe sein, sonst unverifiziert.
-    const email=normalizeEmail(data.email)||null;
-    const claimsEmail=normalizeEmail(claims.email)||null;
-    const emailVerified=!!email&&isValidEmail(email)&&data.email_verified===true
-      &&(!claimsEmail||claimsEmail===email);
-    return {subject:socialSubject(data.sub),email:email&&isValidEmail(email)?email:null,emailVerified,displayName:socialDisplayName(data.name),usernameHint:socialUsernameHint((data.email||'').split('@')[0]),avatarUrl:null};
-  }
-  if(providerId==='microsoft'){
-    const r=await socialFetch('https://graph.microsoft.com/oidc/userinfo',{headers:bearer});
-    if(r.ok)data=await r.json();
-    // P0-4: preferred_username (UPN) ist ein Login-Name, keine
-    // bestaetigte E-Mail, und faellt als Quelle weg. Verifiziert
-    // zaehlt die E-Mail nur mit Domain-Eigentumsnachweis
-    // (xms_edov / verified_primary_email); sonst ehrlich ueber den
-    // Bestaetigungslink. Vor Aktivierung gegen die echte Entra-App
-    // verifizieren, ob diese Claims geliefert werden.
-    const email=normalizeEmail((data&&data.email)||claims.email)||null;
-    const emailVerified=!!email&&isValidEmail(email)&&(
-      claims.xms_edov===true||claims.xms_edov==='true'
-      ||normalizeEmail(claims.verified_primary_email||'')===email);
-    return {subject:socialSubject(claims.sub),email:email&&isValidEmail(email)?email:null,emailVerified,displayName:socialDisplayName((data&&data.name)||claims.name),usernameHint:socialUsernameHint(email?email.split('@')[0]:''),avatarUrl:null};
-  }
-  if(providerId==='apple'){
-    let firstName='',lastName='';
-    try{const parsed=appleUserJson?JSON.parse(appleUserJson):null;firstName=parsed?.name?.firstName||'';lastName=parsed?.name?.lastName||''}catch(e){}
-    const email=normalizeEmail(claims.email)||null;
-    const emailVerified=!!email&&isValidEmail(email)&&(claims.email_verified===true||claims.email_verified==='true');
-    return {subject:socialSubject(claims.sub),email:email&&isValidEmail(email)?email:null,emailVerified,displayName:socialDisplayName(`${firstName} ${lastName}`),usernameHint:socialUsernameHint(email?email.split('@')[0]:''),avatarUrl:null};
-  }
-  if(providerId==='facebook'){
-    const proof=await hmacSha256Hex(envValue(env,'FACEBOOK_CLIENT_SECRET'),accessToken);
-    // Access-Token als Bearer statt Query (P1-9); appsecret_proof ist
-    // ein HMAC, kein Secret, und bleibt Query-Parameter.
-    const q=new URLSearchParams({fields:'id,name,email',appsecret_proof:proof});
-    const r=await socialFetch(`https://graph.facebook.com/me?${q}`,{headers:bearer});
-    if(!r.ok)throw new Error('provider profile failed');
-    data=await r.json();
-    const email=normalizeEmail(data.email)||null;
-    return {subject:socialSubject(data.id),email:email&&isValidEmail(email)?email:null,emailVerified:false,displayName:socialDisplayName(data.name),usernameHint:socialUsernameHint(email?email.split('@')[0]:data.name),avatarUrl:null};
-  }
-  if(providerId==='tiktok'){
-    const subject=socialSubject(tokenData.open_id);
-    const r=await socialFetch('https://open.tiktokapis.com/v2/user/info/?fields=open_id,union_id,display_name',{headers:bearer});
-    if(r.ok){const body=await r.json().catch(()=>({}));data=body.data?.user||null}
-    if(data&&String(data.open_id)!==subject)throw new Error('provider subject mismatch');
-    return {subject,email:null,emailVerified:false,displayName:socialDisplayName(data?.display_name),usernameHint:null,avatarUrl:null};
-  }
-  if(providerId==='instagram'){
-    const subject=socialSubject(tokenData.user_id);
-    // Instagram-Graph verlangt das Token als Query-Parameter; TLS
-    // schuetzt den Transport, die URL wird nirgends geloggt.
-    const q=new URLSearchParams({fields:'user_id,username,name,account_type',access_token:accessToken});
-    const r=await socialFetch(`https://graph.instagram.com/me?${q}`,{headers:{accept:'application/json'}});
-    if(r.ok)data=await r.json().catch(()=>null);
-    if(data&&data.user_id!==undefined&&String(data.user_id)!==subject)throw new Error('provider subject mismatch');
-    return {subject,email:null,emailVerified:false,displayName:socialDisplayName(data?.name||data?.username),usernameHint:socialUsernameHint(data?.username),avatarUrl:null};
-  }
-  if(providerId==='github'){
-    const r=await socialFetch('https://api.github.com/user',{headers:{...bearer,'x-github-api-version':'2022-11-28'}});
-    if(!r.ok)throw new Error('provider profile failed');
-    data=await r.json();
-    let email=normalizeEmail(data.email)||null,emailVerified=false;
-    if(email&&!isValidEmail(email))email=null;
-    const er=await socialFetch('https://api.github.com/user/emails',{headers:{...bearer,'x-github-api-version':'2022-11-28'}});
-    if(er.ok){
-      const emails=await er.json().catch(()=>[]);
-      // noreply-Adressen sind nicht zustellbar (Bestaetigungs-Mail kaeme
-      // nie an) und zaehlen nicht als Konto-E-Mail.
-      const usable=(Array.isArray(emails)?emails:[]).filter(x=>x&&x.verified
-        &&isValidEmail(normalizeEmail(x.email))
-        &&!normalizeEmail(x.email).endsWith('@users.noreply.github.com'));
-      const chosen=usable.find(x=>x.primary)||usable[0];
-      if(chosen){email=normalizeEmail(chosen.email);emailVerified=true}
-      else if(email&&email.endsWith('@users.noreply.github.com'))email=null;
-    }
-    return {subject:socialSubject(data.id),email,emailVerified,displayName:socialDisplayName(data.name||data.login),usernameHint:socialUsernameHint(data.login),avatarUrl:null};
-  }
-  if(providerId==='discord'){
-    const r=await socialFetch('https://discord.com/api/users/@me',{headers:bearer});
-    if(!r.ok)throw new Error('provider profile failed');
-    data=await r.json();
-    const email=normalizeEmail(data.email)||null;
-    return {subject:socialSubject(data.id),email:email&&isValidEmail(email)?email:null,emailVerified:!!email&&isValidEmail(email)&&data.verified===true,displayName:socialDisplayName(data.global_name||data.username),usernameHint:socialUsernameHint(data.username),avatarUrl:null};
-  }
-  if(providerId==='x'){
-    const r=await socialFetch('https://api.x.com/2/users/me?user.fields=username,name,confirmed_email',{headers:bearer});
-    if(!r.ok)throw new Error('provider profile failed');
-    const body=await r.json().catch(()=>({}));
-    data=body.data;
-    const email=normalizeEmail(data?.confirmed_email)||null;
-    return {subject:socialSubject(data?.id),email:email&&isValidEmail(email)?email:null,emailVerified:!!email&&isValidEmail(email),displayName:socialDisplayName(data?.name||data?.username),usernameHint:socialUsernameHint(data?.username),avatarUrl:null};
-  }
-  throw new Error('unknown provider');
-}
-async function handleSocialStart(request,env,url){
-  const body=await safeBody(request);
-  const providerId=typeof body.provider==='string'?body.provider:'';
-  const provider=socialProvider(providerId);
-  if(!provider)return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);
-  if(!socialEnabled(env,providerId))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);
-  // P1-4: Nur auf der kanonischen Origin starten (keine Preview-Domain).
-  if(url.origin!==canonicalAppOrigin(env))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist auf dieser Adresse nicht aktiviert.`},503);
-  if(body.website!==undefined&&body.website!=='')return json({ok:false,error:'Anmeldung abgelehnt'},400); // Snapshot 73 (KI8): Honeypot strikt
-  if(typeof body.form_started_at!=='number'||!Number.isFinite(body.form_started_at)||Date.now()-body.form_started_at<3000||Date.now()-body.form_started_at>3600e3)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429); // Snapshot 72 (KI8)
-  if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
-  // Snapshot 73 (KI8, 2778): device_id mit falschem Typ wurde still
-  // ignoriert (Platzhalter-Hash) statt abgelehnt.
-  if(body.device_id!==undefined&&(typeof body.device_id!=='string'||body.device_id.trim().length>256))
-    return json({ok:false,code:'device_id_invalid',error:'Ungültige Gerätekennung.'},400);
-  // device_id ist optional (Mehrgeraete-Anmeldung). Nur wenn der
-  // Client eine mitschickt, wird der Social-Flow an sie gebunden;
-  // ohne sie gilt ein fester Platzhalter-Hash (State-Cookie schuetzt).
-  await ensureSocialTables(env);
-  await cleanupSocialArtifacts(env);
-  const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
-  if(!(await socialRateLimit(env,`start:${providerId}:${ipHash}`,10,15)))
-    return json({ok:false,error:'Zu viele Anmeldeversuche. Bitte später erneut versuchen.'},429,{'retry-after':'900'});
-  const state=randomToken();
-  const nonce=provider.oidc?randomToken():null;
-  const codeVerifier=provider.pkce?(randomToken()+randomToken()).slice(0,96):null;
-  const deviceHash=await sha256(typeof body.device_id==='string'&&body.device_id.trim()&&body.device_id.trim().length<=256?body.device_id.trim():'flivanto-no-device');
-  await env.DB.prepare(`INSERT INTO oauth_states (state_hash,provider,code_verifier,nonce,device_hash,expires_at) VALUES (?,?,?,?,?,datetime('now','+${SOCIAL_STATE_MINUTES} minutes'))`).bind(await sha256(state),providerId,codeVerifier,nonce,deviceHash).run();
-  const authUrl=new URL(provider.authUrl(env));
-  authUrl.searchParams.set(provider.clientIdParam||'client_id',envValue(env,provider.clientIdEnv));
-  authUrl.searchParams.set('redirect_uri',socialRedirectUri(env,providerId));
-  authUrl.searchParams.set('response_type','code');
-  authUrl.searchParams.set('scope',provider.scope);
-  authUrl.searchParams.set('state',state);
-  if(nonce)authUrl.searchParams.set('nonce',nonce);
-  if(codeVerifier){
-    authUrl.searchParams.set('code_challenge',base64UrlBytes(await sha256Bytes(codeVerifier)));
-    authUrl.searchParams.set('code_challenge_method','S256');
-  }
-  if(providerId==='apple')authUrl.searchParams.set('response_mode','form_post');
-  if(providerId==='google'){authUrl.searchParams.set('access_type','online');authUrl.searchParams.set('prompt','select_account')}
-  return json({ok:true,provider:providerId,authorize_url:authUrl.toString()},200,{'set-cookie':socialSetCookie(url,'state',state,SOCIAL_STATE_MINUTES*60,providerId)});
-}
-function socialRedirect(env,url,status,providerId,extraHeaders={}){
-  const target=new URL('/',canonicalAppOrigin(env)||url.origin);
-  target.searchParams.set('social',status);
-  if(providerId)target.searchParams.set('provider',providerId);
-  return new Response(null,{status:303,headers:responseHeaders({location:target.toString(),'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'},extraHeaders)});
-}
-async function handleSocialCallback(request,env,url,providerId){
-  const provider=socialProvider(providerId);
-  if(!provider||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);
-  if(url.origin!==canonicalAppOrigin(env))return socialRedirect(env,url,'error',providerId);
-  let code='',state='',providerError='',appleUserJson=null;
-  if(request.method==='POST'){
-    if(providerId!=='apple')return socialRedirect(env,url,'error',providerId);
-    const form=await request.formData().catch(()=>null);
-    if(!form)return socialRedirect(env,url,'error',providerId);
-    code=String(form.get('code')||'');state=String(form.get('state')||'');providerError=String(form.get('error')||'');appleUserJson=form.get('user')?String(form.get('user')):null;
-  }else{
-    code=url.searchParams.get('code')||'';state=url.searchParams.get('state')||'';providerError=url.searchParams.get('error')||'';
-  }
-  // State-Cookie nur loeschen, wenn der Aufruf zum laufenden Flow
-  // gehoert (Cookie == State-Parameter). Ein fremder Top-Level-Aufruf
-  // mit ?error=x darf den Flow im Opfer-Browser nicht abbrechen.
-  const cookieState=socialCookieValue(request,url,'state')||'';
-  const stateMatches=isHex64(state)&&timingSafeEqual(cookieState,state);
-  const clearState=stateMatches?{'set-cookie':socialClearCookie(url,'state',providerId)}:{};
-  if(providerError)return socialRedirect(env,url,'cancelled',providerId,clearState);
-  if(!code||!stateMatches)return socialRedirect(env,url,'error',providerId,clearState);
-  await ensureSocialTables(env);
-  await cleanupSocialArtifacts(env);
-  const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
-  if(!(await socialRateLimit(env,`callback:${providerId}:${ipHash}`,30,15)))
-    return socialRedirect(env,url,'error',providerId,clearState);
-  const stateHash=await sha256(state);
-  const row=await env.DB.prepare("SELECT provider,code_verifier,nonce,device_hash FROM oauth_states WHERE state_hash=? AND provider=? AND used_at IS NULL AND expires_at>datetime('now')").bind(stateHash,providerId).first();
-  if(!row)return socialRedirect(env,url,'error',providerId,clearState);
-  // P0-2: Alt-State-Zeilen ohne Nonce/PKCE/Geraete-Hash sind ein
-  // Downgrade und werden verworfen statt durchgelassen.
-  const stateRowValid=isHex64(row.device_hash)
-    &&(!provider.oidc||isHex64(row.nonce))
-    &&(!provider.pkce||(typeof row.code_verifier==='string'
-      &&row.code_verifier.length>=43&&row.code_verifier.length<=128
-      &&/^[A-Za-z0-9._~-]+$/.test(row.code_verifier)));
-  if(!stateRowValid){
-    await env.DB.prepare('DELETE FROM oauth_states WHERE state_hash=?').bind(stateHash).run();
-    return socialRedirect(env,url,'error',providerId,clearState);
-  }
-  // Atomar beanspruchen und Verifier/Nonce sofort wischen (P1-9).
-  const claim=await env.DB.prepare("UPDATE oauth_states SET used_at=CURRENT_TIMESTAMP,code_verifier=NULL,nonce=NULL WHERE state_hash=? AND used_at IS NULL AND expires_at>datetime('now')").bind(stateHash).run();
-  if(!claim.meta||!claim.meta.changes)return socialRedirect(env,url,'error',providerId,clearState);
-  try{
-    const tokenData=await socialTokenExchange(env,providerId,code,row.code_verifier);
-    const profile=await socialProfile(env,providerId,tokenData,row.nonce,appleUserJson);
-    const subject=socialSubject(profile.subject);
-    const profileEmail=profile.email&&isValidEmail(profile.email)?profile.email:null;
-    const profileEmailVerified=!!profileEmail&&profile.emailVerified===true;
-    let existingUserId=null;
-    const identities=await env.DB.prepare('SELECT user_id FROM social_identities WHERE provider=? AND provider_user_id=?').bind(providerId,subject).all();
-    const identityRows=(identities&&identities.results)||[];
-    if(identityRows.length>1)throw new Error('duplicate identity');
-    if(identityRows.length===1)existingUserId=identityRows[0].user_id;
-    else if(profileEmail&&profileEmailVerified){
-      // Auto-Verknuepfung nur an ein eindeutig gefundenes, verifiziertes,
-      // nicht gesperrtes Konto - und nie an ein Admin-Konto (P1-1: Admin
-      // nur ueber bereits verknuepfte Identitaet, nicht per E-Mail).
-      const matches=await env.DB.prepare('SELECT id,is_admin,is_banned FROM users WHERE lower(email)=? AND email_verified_at IS NOT NULL').bind(profileEmail).all();
-      const matchRows=(matches&&matches.results)||[];
-      if(matchRows.length===1&&!flagTrue(matchRows[0].is_admin)&&!bannedFlag(matchRows[0].is_banned))
-        existingUserId=matchRows[0].id;
-    }
-    if(existingUserId){
-      const existing=await env.DB.prepare('SELECT is_banned FROM users WHERE id=?').bind(existingUserId).first();
-      if(!existing||bannedFlag(existing.is_banned))return socialRedirect(env,url,'error',providerId,clearState);
-    }
-    const pendingToken=randomToken();
-    await env.DB.prepare(`INSERT INTO social_pending_logins (token_hash,provider,provider_user_id,existing_user_id,email,email_verified,display_name,username_hint,avatar_url,device_hash,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now','+${SOCIAL_PENDING_MINUTES} minutes'))`)
-      .bind(await sha256(pendingToken),providerId,subject,existingUserId,profileEmail,profileEmailVerified?1:0,socialDisplayName(profile.displayName),profile.usernameHint,null,row.device_hash).run();
-    const headers=new Headers();
-    headers.append('set-cookie',socialClearCookie(url,'state',providerId));
-    headers.append('set-cookie',socialSetCookie(url,'pending',pendingToken,SOCIAL_PENDING_MINUTES*60,providerId));
-    return socialRedirect(env,url,'complete',providerId,headers);
-  }catch(e){
-    if(e&&e.code==='social_schema_invalid')throw e;
-    return socialRedirect(env,url,'error',providerId,clearState);
-  }
-}
-async function socialPendingRow(request,env,url){
-  const pendingCookie=socialCookieValue(request,url,'pending')||'';
-  if(!isHex64(pendingCookie))return null;
-  await ensureSocialTables(env);
-  const row=await env.DB.prepare("SELECT * FROM social_pending_logins WHERE token_hash=? AND used_at IS NULL AND expires_at>datetime('now')").bind(await sha256(pendingCookie)).first();
-  // P0-2: Ungueltige Altbestand-Zeile gilt als abgelaufen (410),
-  // nie als Berechtigung und nie als 500.
-  return validSocialPending(row)?row:null;
-}
-async function handleSocialPending(request,env,url){
-  const pending=await socialPendingRow(request,env,url);
-  if(!pending)return json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410);
-  if(!(await socialRateLimit(env,`pending:${pending.token_hash}`,60,30)))
-    return json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410);
-  let requiresBirthdate=true,existingAccount=false,city=serverCity(request);
-  if(pending.existing_user_id){
-    const user=await env.DB.prepare('SELECT birthdate,city FROM users WHERE id=?').bind(pending.existing_user_id).first();
-    if(!user)return json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410);
-    existingAccount=true;
-    const age=ageFromBirthdate(user.birthdate);
-    requiresBirthdate=!(age!==null&&age>=18);
-    city=user.city||city;
-  }
-  return json({ok:true,pending:{provider:pending.provider,label:SOCIAL_PROVIDERS[pending.provider].label,existing_account:existingAccount,requires_birthdate:requiresBirthdate,email:pending.email,email_verified:pending.email_verified===1,display_name:pending.display_name,username_hint:pending.username_hint,city}});
-}
-async function handleSocialComplete(request,env,url){
-  await ensureDatingTables(env); // Profil-Spalten mit show_city/show_distance Default 0
-  const body=await safeBody(request);
-  if(body.website!==undefined&&body.website!=='')return json({ok:false,error:'Anmeldung abgelehnt'},400); // Snapshot 73 (KI8): Honeypot strikt
-  if(typeof body.form_started_at!=='number'||!Number.isFinite(body.form_started_at)||Date.now()-body.form_started_at<3000||Date.now()-body.form_started_at>3600e3)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429); // Snapshot 72 (KI8)
-  if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
-  // Snapshot 73 (KI8, 2778): falsche Feld-Typen nicht still durch
-  // Provider-Hints ersetzen bzw. die Geraetebindung umgehen lassen
-  // (device_id:123 wurde ignoriert, username:[...] fiel auf den Hint).
-  if(body.device_id!==undefined&&(typeof body.device_id!=='string'||body.device_id.trim().length>256))
-    return json({ok:false,code:'device_id_invalid',error:'Ungültige Gerätekennung.'},400);
-  for(const field of ['username','email','display_name','birthdate']){
-    if(body[field]!==undefined&&typeof body[field]!=='string')
-      return json({ok:false,code:'invalid_fields',error:'Bitte alle Felder als Text eingeben.'},400);
-  }
-  const pending=await socialPendingRow(request,env,url);
-  if(!pending)return json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410);
-  // device_id optional: Nur wenn Start UND Abschluss eine mitschicken,
-  // muessen sie uebereinstimmen (Flow-Schutz). Kein Geraete-Limit.
-  if(typeof body.device_id==='string'&&body.device_id.trim()&&body.device_id.trim().length<=256){
-    const deviceHash=await sha256(body.device_id.trim());
-    const noDeviceHash=await sha256('flivanto-no-device');
-    if(!timingSafeEqual(pending.device_hash,noDeviceHash)&&!timingSafeEqual(deviceHash,pending.device_hash))
-      return json({ok:false,code:'social_device_mismatch',error:'Diese Social-Anmeldung wurde in einem anderen Browser gestartet. Bitte starte sie hier erneut.'},409);
-  }
-  // Pending wird beim Beanspruchen geloescht statt mit PII als
-  // used_at-Zeile liegen zu bleiben (P1-9). Atomar: genau ein Erfolg.
-  const claimPending=async()=>{
-    const claim=await env.DB.prepare("DELETE FROM social_pending_logins WHERE token_hash=? AND used_at IS NULL AND expires_at>datetime('now')").bind(pending.token_hash).run();
-    return !!(claim.meta&&claim.meta.changes);
-  };
-  const pendingGone=()=>json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-  // P1-3: Jeden Complete-Versuch zaehlen, BEVOR Existenz von
-  // Benutzername/E-Mail verraten wird (Enumeration-Orakel). Nach
-  // 10 Versuchen ist das Pending entwertet.
-  if(!(await socialRateLimit(env,`complete:${pending.token_hash}`,10,30))){
-    await claimPending();
-    return pendingGone();
-  }
-  await cleanupSocialArtifacts(env);
-  if(pending.existing_user_id){
-    const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role,is_main_admin,admin_mode FROM users WHERE id=?').bind(pending.existing_user_id).first();
-    if(!user){await claimPending();return pendingGone()}
-    // Snapshot 59 (1383): Social-Login Gesperrter = Einspruch-Sitzung statt Sackgasse (Gate blockiert den Rest, Haupt-Admin nie gesperrt).
-    // P0-2: Berechtigung neu ableiten statt existing_user_id zu
-    // vertrauen. Entweder die Identitaet gehoert genau diesem Konto,
-    // oder die anbieter-bestaetigte E-Mail passt zur verifizierten
-    // Konto-E-Mail. Admin-Konten: kein Auto-Link per E-Mail (P1-1).
-    const identity=await env.DB.prepare('SELECT user_id FROM social_identities WHERE provider=? AND provider_user_id=?').bind(pending.provider,pending.provider_user_id).first();
-    const identityMatches=!!identity&&identity.user_id===user.id;
-    const emailLinkOk=!identity&&pending.email_verified===1&&!!pending.email
-      &&isValidEmail(normalizeEmail(pending.email))
-      &&normalizeEmail(pending.email)===normalizeEmail(user.email||'')
-      &&!!user.email_verified_at&&!user.is_admin;
-    if(!identityMatches&&!emailLinkOk){
-      await claimPending();
-      return json({ok:false,code:'social_link_not_proven',error:'Diese Social-Anmeldung konnte nicht sicher zugeordnet werden. Bitte starte sie erneut.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-    }
-    // P1-1: Zweite Identitaet desselben Anbieters bekommt keine
-    // stille Session (frueher INSERT OR IGNORE auf UNIQUE-Konflikt).
-    const sameProvider=await env.DB.prepare('SELECT provider_user_id FROM social_identities WHERE user_id=? AND provider=?').bind(user.id,pending.provider).first();
-    if(sameProvider&&sameProvider.provider_user_id!==pending.provider_user_id){
-      await claimPending();
-      return json({ok:false,code:'social_identity_conflict',error:'Für dieses Netzwerk ist schon ein anderes Konto mit deinem Flivanto-Konto verbunden. Es wurde keine Anmeldung erstellt.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-    }
-    const isNewLink=!identityMatches;
-    // Alter 18-120 Europe/Berlin (Altbestand): Nur fehlendes
-    // Geburtsdatum darf einmalig nachgetragen werden, vorhandene
-    // ungueltige/<18/>120-Werte nie ueberschrieben. Geschrieben wird
-    // erst nach allen Pruefungen im Batch unten (P1-2).
-    let birthdateToFill=null;
-    const age=ageFromBirthdate(user.birthdate);
-    if(age===null||age<18){
-      if(user.birthdate!==null&&user.birthdate!==undefined&&user.birthdate!==''){
-        await claimPending();
-        return json({ok:false,code:'age_not_eligible',error:'Flivanto ist nur für Personen von 18 bis 120 Jahren. Mit diesem Konto ist keine Anmeldung möglich.'},403,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-      }
-      const check=validateRegistrationBirthdate(body.birthdate);
-      if(!check.ok)return json({ok:false,error:check.error,code:check.code},check.status);
-      birthdateToFill=check.birthdate;
-    }
-    // P1-2: E-Mail-Status VOR Identitaet/Geburtstag pruefen.
-    // Unverifiziert -> Bestaetigungs-Mail, aber nichts binden.
-    if(!user.email_verified_at){
-      if(!(await claimPending()))return pendingGone();
-      await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
-      await env.DB.prepare('UPDATE email_verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL').bind(user.id).run();
-      const verificationValue=randomToken();
-      await env.DB.prepare("INSERT INTO email_verification_tokens (user_id,token_hash,expires_at) VALUES (?,?,datetime('now','+24 hours'))").bind(user.id,await sha256(verificationValue)).run();
-      const sent=await sendVerificationEmail(env,user.email,user.display_name,`${emailLinkOrigin(env,url)}/api/verify-email?token=${verificationValue}`);
-      return json({ok:false,code:'email_not_verified',email_sent:sent,error:sent?'Bitte bestätige zuerst deine E-Mail-Adresse. Wir haben dir eine neue Bestätigungs-E-Mail gesendet.':'Bitte bestätige zuerst deine E-Mail-Adresse. Die E-Mail konnte gerade nicht gesendet werden.'},403,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-    }
-    // Mehrere Geraete erlaubt: keine Geraetebindung, keine
-    // Geraetewechsel-E-Mail, bestehende Sessions bleiben.
-    // Stadt Bestandskonto: fehlende Stadt einmalig serverseitig
-    // nachtragen, nie Client-Wert; ohne erkannte Stadt kein Abschluss.
-    let cityToFill=null;
-    if(!user.city||!String(user.city).trim()){
-      cityToFill=serverCity(request);
-      if(!cityToFill)return json({ok:false,error:CITY_UNDETECTED_ERROR,code:'city_not_detected'},503);
-    }
-    if(!(await claimPending()))return pendingGone();
-    const stmts=[];
-    if(birthdateToFill)stmts.push(env.DB.prepare("UPDATE users SET birthdate=? WHERE id=? AND (birthdate IS NULL OR birthdate='')").bind(birthdateToFill,user.id));
-    if(cityToFill)stmts.push(env.DB.prepare("UPDATE users SET city=? WHERE id=? AND (city IS NULL OR trim(city)='')").bind(cityToFill,user.id));
-    if(isNewLink)stmts.push(env.DB.prepare('INSERT INTO social_identities (user_id,provider,provider_user_id,email_at_link,last_login_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)').bind(user.id,pending.provider,pending.provider_user_id,null));
-    else stmts.push(env.DB.prepare('UPDATE social_identities SET last_login_at=CURRENT_TIMESTAMP WHERE provider=? AND provider_user_id=? AND user_id=?').bind(pending.provider,pending.provider_user_id,user.id));
-    stmts.push(env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(user.id));
-    stmts.push(env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(user.id));
-    try{
-      await env.DB.batch(stmts);
-    }catch(e){
-      if(e&&/unique|constraint/i.test(String(e.message||e)))
-        return json({ok:false,code:'social_identity_conflict',error:'Diese Social-Anmeldung steht im Konflikt mit einer vorhandenen Verbindung. Es wurde keine Anmeldung erstellt. Bitte starte sie erneut.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-      throw e;
-    }
-    if(birthdateToFill)user.birthdate=birthdateToFill;
-    if(cityToFill)user.city=cityToFill;
-    if(isNewLink){
-      // Erst-Verknuepfung: alte Sessions widerrufen, Audit-Eintrag und
-      // Benachrichtigungs-E-Mail an die Konto-Adresse (P1-1/P1-8).
-      await ensureSessionsTable(env);
-      await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(user.id).run();
-      try{await env.DB.prepare("INSERT INTO social_link_events (user_id,provider,event) VALUES (?,?, 'linked')").bind(user.id,pending.provider).run()}catch(e){}
-      await sendSocialLinkEmail(env,user,SOCIAL_PROVIDERS[pending.provider].label);
-    }
-    const sessionTokenValue=await createSession(env,user.id,request);
-    const headers=new Headers();
-    headers.append('set-cookie',sessionSetCookie(url,sessionTokenValue));
-    headers.append('set-cookie',socialClearCookie(url,'pending',pending.provider));
-    return json({ok:true,user:selfUser(user),provider:pending.provider,session:{expires_in:SESSION_MAX_AGE}},200,headers);
-  }
-  // Neuanlage: erst alles validieren, dann Pending beanspruchen,
-  // dann schreiben; bei Batch-Fehler Waisen-Konto zurueckabwickeln.
-  const username=normalizeUsername(body.username||pending.username_hint);
-  const displayName=normalizeDisplayName(body.display_name||pending.display_name);
-  const email=normalizeEmail(body.email||pending.email);
-  if(!username||!displayName||!email||!body.birthdate)return json({ok:false,error:'Benutzername, Name, E-Mail und Geburtstag sind Pflicht'},400);
-  if(BIDI_OR_INVISIBLE.test(displayName))return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte ohne versteckte Sonderzeichen.'},400);
-  const birthdateCheck=validateRegistrationBirthdate(body.birthdate);
-  if(!birthdateCheck.ok)return json({ok:false,error:birthdateCheck.error,code:birthdateCheck.code},birthdateCheck.status);
-  if(!isValidUsername(username))return json({ok:false,code:'username_invalid',error:'Benutzername: bitte 3 bis 30 Zeichen, nur Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich (keine Leerzeichen).'},400);
-  if(isReservedUsername(username)||isImpersonatingName(displayName,username))return json({ok:false,code:'username_reserved',error:'Dieser Name ist reserviert. Bitte wähle einen anderen.'},400);
-  if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
-  if(displayName.length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
-  if(classifyText(username+' '+displayName,'profile').action!=='allow')
-    return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.'},400);
-  const city=serverCity(request);
-  if(!city)return json({ok:false,error:CITY_UNDETECTED_ERROR,code:'city_not_detected'},503);
-  const orphanIdentity=await env.DB.prepare('SELECT user_id FROM social_identities WHERE provider=? AND provider_user_id=?').bind(pending.provider,pending.provider_user_id).first();
-  if(orphanIdentity){
-    await claimPending();
-    return json({ok:false,code:'social_link_not_proven',error:'Diese Social-Anmeldung konnte nicht sicher zugeordnet werden. Bitte starte sie erneut.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-  }
-  const existingUser=await env.DB.prepare('SELECT id FROM users WHERE lower(username)=? OR lower(email)=?').bind(username,email).first();
-  if(existingUser)return json({ok:false,code:'account_exists',error:'Benutzername oder E-Mail ist schon registriert. Bitte melde dich mit dem vorhandenen Konto an; eine Verknüpfung mit unverifizierter Netzwerk-E-Mail ist aus Sicherheitsgründen nicht möglich.'},409);
-  const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
-  const attempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM registration_attempts WHERE (ip_hash=? OR email=?) AND created_at>datetime('now','-1 hour')").bind(ipHash,email).first();
-  if(attempts&&attempts.count>=5)return json({ok:false,error:'Zu viele Versuche. Bitte später erneut versuchen.'},429);
-  if(!(await claimPending()))return pendingGone();
-  await env.DB.prepare('INSERT INTO registration_attempts (ip_hash,email) VALUES (?,?)').bind(ipHash,email).run();
-  const providerEmailVerified=pending.email_verified===1&&!!pending.email
-    &&isValidEmail(normalizeEmail(pending.email))&&normalizeEmail(pending.email)===email;
-  let userId=null;
-  try{
-    const result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,avatar_url,city,birthdate,email_verified_at) VALUES (?,?,?,?,?,?,?,CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END)')
-      .bind(username,displayName,email,null,null,city,birthdateCheck.birthdate,providerEmailVerified?1:0).run();
-    userId=result.meta.last_row_id;
-    await env.DB.batch([
-      env.DB.prepare('INSERT INTO social_identities (user_id,provider,provider_user_id,email_at_link,last_login_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)').bind(userId,pending.provider,pending.provider_user_id,null),
-      env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(userId),
-      env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId)
-    ]);
-  }catch(e){
-    // Rueckabwicklung: kein Waisen-Konto, das Benutzername/E-Mail
-    // blockiert, wenn die Identitaet im Rennen verloren ging.
-    if(userId)try{await env.DB.prepare('DELETE FROM users WHERE id=?').bind(userId).run()}catch(_){}
-    if(e&&/unique|constraint/i.test(String(e.message||e)))
-      return json({ok:false,code:'account_exists',error:'Benutzername, E-Mail oder Netzwerk-Konto ist schon registriert. Bitte melde dich mit dem vorhandenen Konto an.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-    throw e;
-  }
-  try{await env.DB.prepare("INSERT INTO social_link_events (user_id,provider,event) VALUES (?,?, 'created')").bind(userId,pending.provider).run()}catch(e){}
-  const user=await env.DB.prepare('SELECT id,username,display_name,email,city,is_admin,role,is_main_admin,admin_mode FROM users WHERE id=?').bind(userId).first();
-  if(!providerEmailVerified){
-    await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
-    const verificationValue=randomToken();
-    await env.DB.prepare("INSERT INTO email_verification_tokens (user_id,token_hash,expires_at) VALUES (?,?,datetime('now','+24 hours'))").bind(userId,await sha256(verificationValue)).run();
-    const sent=await sendVerificationEmail(env,email,displayName,`${emailLinkOrigin(env,url)}/api/verify-email?token=${verificationValue}`);
-    return json({ok:true,created:true,email_verified:false,email_sent:sent,city,message:sent?'Konto erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach; danach kommst du direkt in die App.':'Konto erstellt, aber die Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte lasse sie dir im Anmeldebereich erneut senden.'},201,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-  }
-  const sessionTokenValue=await createSession(env,userId,request);
-  const headers=new Headers();
-  headers.append('set-cookie',sessionSetCookie(url,sessionTokenValue));
-  headers.append('set-cookie',socialClearCookie(url,'pending',pending.provider));
-  return json({ok:true,created:true,email_verified:true,user:selfUser(user),provider:pending.provider,city,session:{expires_in:SESSION_MAX_AGE}},201,headers);
-}
-async function handleSocialUnlink(request,env,url){
-  // Verknuepfung widerrufen (P1-1): nur eingeloggt (requireAdult),
-  // nur "Ich bin kein Roboter", nie die letzte Anmeldemethode loeschen.
-  const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-  const body=await safeBody(request);
-  if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
-  const providerId=typeof body.provider==='string'?body.provider:'';
-  if(!socialProvider(providerId))return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);
-  await ensureSocialTables(env);
-  const me=auth.user;
-  const identity=await env.DB.prepare('SELECT id FROM social_identities WHERE user_id=? AND provider=?').bind(me.id,providerId).first();
-  if(!identity)return json({ok:false,code:'social_not_linked',error:'Dieses Netzwerk ist nicht mit deinem Konto verbunden.'},404);
-  const account=await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(me.id).first();
-  const others=await env.DB.prepare('SELECT COUNT(*) AS count FROM social_identities WHERE user_id=? AND provider<>?').bind(me.id,providerId).first();
-  if(!(account&&account.password_hash)&&!(others&&others.count>0))
-    return json({ok:false,code:'social_last_login_method',error:'Das ist deine einzige Anmeldemethode. Lege zuerst ein Passwort fest oder verknüpfe ein weiteres Netzwerk, sonst würdest du dich aussperren.'},409);
-  await env.DB.prepare('DELETE FROM social_identities WHERE user_id=? AND provider=?').bind(me.id,providerId).run();
-  try{await env.DB.prepare("INSERT INTO social_link_events (user_id,provider,event) VALUES (?,?, 'unlinked')").bind(me.id,providerId).run()}catch(e){}
-  // Andere Sessions widerrufen, aktuelle bleibt.
-  const token=sessionToken(request);
-  if(token)await env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').bind(me.id,await sha256(token)).run();
-  await sendEmail(env,me.email,me.display_name,'Flivanto: Netzwerk-Konto getrennt',
-    `<h1>Netzwerk-Konto getrennt, ${escapeHtml(me.display_name)}!</h1>`+
-    `<p>Die Verbindung zu ${escapeHtml(SOCIAL_PROVIDERS[providerId].label)} wurde von deinem Flivanto-Konto entfernt. Alle anderen Anmeldungen wurden widerrufen.</p>`+
-    `<p>Warst du das nicht? Dann ändere sofort dein Passwort und melde dich beim Support.</p>`);
-  return json({ok:true,provider:providerId,unlinked:true});
-}
-
+// 124: Social-Login-Code komplett entfernt (Hats). Alt-
+// Artefakte raeumt revokeAccountArtifacts weiter auf.
 async function revokeAccountArtifacts(env,targetId,includeIdentities){
   // P1-7: Sperre/Loeschung widerruft Social-Pending, Geraetewechsel-
   // und Bestaetigungs-Token explizit, unabhaengig von FK-Cascade im
@@ -2860,15 +1868,14 @@ const SHOP_CATALOG=[
  {id:'gift_crown',category:'gifts',name:'Stern',icon:'⭐',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:100,price_diamonds:149,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
  {id:'gift_rocket',category:'gifts',name:'Rakete',icon:'🚀',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
  {id:'gift_castle',category:'gifts',name:'Schloss',icon:'🏰',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
- {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
+ {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Dating, Profil und Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
+ {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Dating, Profil und Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Dating, Profil und Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
  {id:'boost_profile_24h',category:'boosts',name:'Profil-Boost 24 Stunden',icon:'🚀',description:'24 Stunden: Dein Profil wird in Dating-Entdecken und „In der Nähe“ innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:1},
- {id:'boost_video_24h',category:'boosts',name:'Video-Boost 24 Stunden',icon:'📈',description:'24 Stunden: Deine sichtbaren Videos werden im Feed vor Videos ohne Boost einsortiert.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:1,effect_status:'active'},
  {id:'boost_dating_7d',category:'boosts',name:'Dating-Boost 7 Tage',icon:'💘',description:'7 Tage: Dein Profil wird in Dating-Entdecken innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:800,price_diamonds:1192,grant_type:'entitlement',grant_amount:1,duration_days:7},
- {id:'profile_frame_neon',category:'profile_effects',name:'Neon-Profilrahmen',icon:'✨',description:'30 Tage: ✨ Neon-Zeichen und Leucht-Effekt an deinem Namen in Feed, Dating und Kommentaren.',price_coins:250,price_diamonds:373,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'profile_name_flame',category:'profile_effects',name:'Flammen-Name',icon:'🔥',description:'30 Tage: 🔥 Flammen-Zeichen und Feuer-Farbe an deinem Namen in Feed, Dating und Kommentaren.',price_coins:400,price_diamonds:596,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'profile_badge_king',category:'profile_effects',name:'Stern-Abzeichen',icon:'🌟',description:'30 Tage: 🌟 Stern-Abzeichen an deinem Namen in Feed, Dating und Kommentaren.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'profile_frame_neon',category:'profile_effects',name:'Neon-Profilrahmen',icon:'✨',description:'30 Tage: ✨ Neon-Zeichen und Leucht-Effekt an deinem Namen in Dating, Profil und Live.',price_coins:250,price_diamonds:373,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'profile_name_flame',category:'profile_effects',name:'Flammen-Name',icon:'🔥',description:'30 Tage: 🔥 Flammen-Zeichen und Feuer-Farbe an deinem Namen in Dating, Profil und Live.',price_coins:400,price_diamonds:596,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'profile_badge_king',category:'profile_effects',name:'Stern-Abzeichen',icon:'🌟',description:'30 Tage: 🌟 Stern-Abzeichen an deinem Namen in Dating, Profil und Live.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,duration_days:30},
  {id:'live_hearts',category:'live_effects',name:'Herz-Regen Live-Effekt',icon:'💖',description:'30 Tage: Herz-Regen-Effekt in deinem echten Live.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:30,effect_status:'active'},
  {id:'live_fire',category:'live_effects',name:'Feuer Live-Effekt',icon:'🔥',description:'30 Tage: Feuer-Effekt in deinem echten Live.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:30,effect_status:'active'},
  {id:'live_crown',category:'live_effects',name:'Stern Live-Effekt',icon:'⭐',description:'30 Tage: Stern-Effekt in deinem echten Live.',price_coins:1500,price_diamonds:2235,grant_type:'entitlement',grant_amount:1,duration_days:30,effect_status:'active'}
@@ -3023,7 +2030,7 @@ async function loadInventory(env,userId){
 // Premium/Effekte sind gekaufte Anzeige, kein Admin-/Rang-Zeichen.
 async function activeEffectsFor(env,userIds){
  const ids=[...new Set((userIds||[]).filter(id=>Number.isInteger(id)&&id>0))];
- const out=new Map(ids.map(id=>[id,{premium:false,profile_effects:[],profile_boost:false,dating_boost:false,video_boost:false,live_effects:[]}]));
+ const out=new Map(ids.map(id=>[id,{premium:false,profile_effects:[],profile_boost:false,dating_boost:false,live_effects:[]}]));
  if(!ids.length)return out;
  await ensureShopTables(env);
  // 123/7785: D1-Bind-Limit 100 - Discover/Nearby/Inbox/Live mit
@@ -3045,12 +2052,11 @@ async function activeEffectsFor(env,userIds){
    else if(r.category==='profile_effects'&&known)e.profile_effects.push(r.item_id);
    else if(r.item_id==='boost_profile_24h')e.profile_boost=true;
    else if(r.item_id==='boost_dating_7d')e.dating_boost=true;
-   else if(r.item_id==='boost_video_24h')e.video_boost=true;
    else if(r.category==='live_effects'&&known)e.live_effects.push(r.item_id);
  }
  return out;
 }
-const effectView=e=>({premium:!!(e&&e.premium),profile_effects:(e&&e.profile_effects)||[],live_effects:(e&&e.live_effects)||[],video_boost:!!(e&&e.video_boost)});
+const effectView=e=>({premium:!!(e&&e.premium),profile_effects:(e&&e.profile_effects)||[],live_effects:(e&&e.live_effects)||[]});
 async function hasActivePremium(env,userId){
  const m=await activeEffectsFor(env,[userId]);return !!(m.get(userId)&&m.get(userId).premium);
 }
@@ -3225,7 +2231,6 @@ async function ensureAdminPanelSchema(env){return legacyEnsureOnce(env,'admin_pa
   await ensureDatingTables(env);
   await ensureVisibilityColumns(env);
   await ensureShopTables(env);
-  await ensureCommentVoiceTable(env); // 89: Moderation der Voice-Kommentare
   const userCols=await tableInfo104(env,'users');
   if(!(userCols.results||[]).some(r=>r.name==='is_main_admin'))
     await env.DB.prepare('ALTER TABLE users ADD COLUMN is_main_admin INTEGER NOT NULL DEFAULT 0').run();
@@ -3240,11 +2245,6 @@ async function ensureAdminPanelSchema(env){return legacyEnsureOnce(env,'admin_pa
   const auditCols=await tableInfo104(env,'admin_audit_log');
   if(!(auditCols.results||[]).some(r=>r.name==='details'))
     await env.DB.prepare('ALTER TABLE admin_audit_log ADD COLUMN details TEXT').run();
-  for(const table of ['videos','comments']){
-    const cols=await tableInfo104(env,table);
-    if(!(cols.results||[]).some(r=>r.name==='moderation_status'))
-      await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))`).run();
-  }
   // Snapshot 89: Admin-Eintrag in der DB nur Haupt-Admin
   // MrFlammenfurz. Andere bekommen Admin nie: Alt-Eintraege
   // (role admin/superadmin, is_admin/is_main_admin) werden bereinigt,
@@ -3254,8 +2254,6 @@ async function ensureAdminPanelSchema(env){return legacyEnsureOnce(env,'admin_pa
     env.DB.prepare("UPDATE users SET role=CASE WHEN role IN ('admin','superadmin') THEN 'moderator' ELSE role END,is_admin=0,is_main_admin=0 WHERE lower(username)<>? AND (is_admin=1 OR is_main_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_shop_purchases_created ON shop_purchases(created_at DESC,id DESC)'),
-    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
-    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_comments_moderation ON comments(moderation_status,created_at DESC)')
   ]);
 })}
 async function adminAudit(env,admin,action,targetId,details){
@@ -3290,12 +2288,6 @@ async function adminOverview(env,actor){
     (SELECT COUNT(*) FROM reports WHERE status='open') AS reports_open,
     (SELECT COUNT(*) FROM reports WHERE status='reviewing') AS reports_reviewing,
     (SELECT COUNT(*) FROM reports WHERE status='open' AND context='dating') AS dating_reports_open,
-    (SELECT COUNT(*) FROM videos) AS videos_total,
-    (SELECT COUNT(*) FROM videos WHERE moderation_status='hidden') AS videos_hidden,
-    (SELECT COUNT(*) FROM comments) AS comments_total,
-    (SELECT COUNT(*) FROM comments WHERE moderation_status='hidden') AS comments_hidden,
-    (SELECT COUNT(*) FROM comment_voice_messages WHERE deleted_at IS NULL) AS comment_voice_total,
-    (SELECT COUNT(*) FROM comment_voice_messages WHERE deleted_at IS NULL AND moderation_status='hidden') AS comment_voice_hidden,
     (SELECT COUNT(*) FROM shop_purchases) AS shop_purchases_total,
     (SELECT COALESCE(SUM(coins),0) FROM wallets) AS coins_total,
     (SELECT COALESCE(SUM(diamonds),0) FROM wallets) AS diamonds_total,
@@ -3317,15 +2309,15 @@ async function adminOverview(env,actor){
     system:{
       database:'connected',
       email:{configured:emailConfigured(env),provider:emailConfigured(env)?emailProvider:null,from_configured:!!envValue(env,'EMAIL_FROM')},
-      social_login:socialConfig(env),
+      social_login:[], // 124 Social-Login entfernt
       shop:{enabled:true,topup_enabled:false,topup_providers:[
         {id:'paypal',label:'PayPal',enabled:false},
         {id:'stripe',label:'Karte / Apple Pay / Google Pay',enabled:false}]},
-      upload_enabled:UPLOAD_ENABLED,
+      upload_enabled:false,
       ...(isSuper?{main_admin_present:stats.main_admin_present>0}:{}),
-      effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:true
+      effects_enabled:false,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:false
     },
-    shop_enabled:true,topup_enabled:false,upload_enabled:UPLOAD_ENABLED
+    shop_enabled:true,topup_enabled:false,upload_enabled:false
   };
 }
 
@@ -3763,54 +2755,22 @@ async function liveAwardGame(env,roomId,userId,points,win){
   ON CONFLICT(room_id,user_id) DO UPDATE SET points=points+excluded.points,wins=wins+excluded.wins,updated_at=CURRENT_TIMESTAMP`).bind(roomId,userId,points||0,win?1:0).run();
 }
 
-async function ensureStudioTables(env){
- await env.DB.batch([
-  env.DB.prepare('CREATE TABLE IF NOT EXISTS video_view_events (id INTEGER PRIMARY KEY AUTOINCREMENT,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,viewer_id INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'),
-  env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_video_view_events_video_created ON video_view_events(video_id,created_at)'),
-  env.DB.prepare('CREATE TABLE IF NOT EXISTS follow_events (id INTEGER PRIMARY KEY AUTOINCREMENT,follower_id INTEGER NOT NULL,following_id INTEGER NOT NULL,delta INTEGER NOT NULL CHECK(delta IN (-1,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'),
-  env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_follow_events_following_created ON follow_events(following_id,created_at)'),
-  env.DB.prepare('CREATE TRIGGER IF NOT EXISTS trg_follow_event_insert AFTER INSERT ON follows BEGIN INSERT INTO follow_events (follower_id,following_id,delta) VALUES (NEW.follower_id,NEW.following_id,1); END'),
-  env.DB.prepare('CREATE TRIGGER IF NOT EXISTS trg_follow_event_delete AFTER DELETE ON follows BEGIN INSERT INTO follow_events (follower_id,following_id,delta) VALUES (OLD.follower_id,OLD.following_id,-1); END'),
-  env.DB.prepare('CREATE TABLE IF NOT EXISTS studio_interests (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN (\'creator_shop\',\'marketplace\',\'start_week\',\'friendly_community\')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,kind))')
- ]);
-}
-async function studioPeriod(env,me,fromDays,toDays){
- const from=`datetime('now','-${fromDays} days')`,to=toDays?`datetime('now','-${toDays} days')`:`datetime('now','+1 day')`;
- const row=await env.DB.prepare(`SELECT
-  (SELECT COUNT(*) FROM video_view_events e JOIN videos v ON v.id=e.video_id WHERE v.user_id=? AND e.created_at>=${from} AND e.created_at<${to}) AS views,
-  (SELECT COALESCE(SUM(delta),0) FROM follow_events WHERE following_id=? AND created_at>=${from} AND created_at<${to}) AS net_followers,
-  (SELECT COALESCE(SUM(diamonds),0) FROM live_gift_events WHERE host_id=? AND applied=1 AND created_at>=${from} AND created_at<${to}) AS reward_diamonds,
-  (SELECT COUNT(*) FROM live_rooms WHERE host_id=? AND created_at>=${from} AND created_at<${to}) AS live_rooms,
-  (SELECT COALESCE(SUM(likes_count),0) FROM live_rooms WHERE host_id=? AND created_at>=${from} AND created_at<${to}) AS live_likes,
-  (SELECT COALESCE(SUM(coins),0) FROM live_gift_events WHERE host_id=? AND applied=1 AND created_at>=${from} AND created_at<${to}) AS live_gift_coins`).bind(me,me,me,me,me,me).first().catch(()=>null);
- const r=row||{};return {views:Number(r.views||0),net_followers:Number(r.net_followers||0),rewards_eur:Math.round(Number(r.reward_diamonds||0)*0.01*100)/100,live_rooms:Number(r.live_rooms||0),live_likes:Number(r.live_likes||0),live_gift_coins:Number(r.live_gift_coins||0)};
-}
-
-
 // --- Suche-Bau: Feed/Profile/Sicherheit/Abos/Live-Wuensche (lokal) ---
 // Alle Tabellen idempotent; Migration: migration-search-build.sql.
 // Keine Fake-Daten: Zaehler/Listen kommen nur aus echten Zeilen.
 async function ensureSearchBuildTables(env){return legacyEnsureOnce(env,'search',async()=>{
- const creates=[
-  `CREATE TABLE IF NOT EXISTS video_saves (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))`,
-  `CREATE TABLE IF NOT EXISTS video_reposts (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))`,
-  `CREATE TABLE IF NOT EXISTS video_shares (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-  'CREATE INDEX IF NOT EXISTS idx_video_shares_video ON video_shares(video_id)',
-  `CREATE TABLE IF NOT EXISTS feed_feedback (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,creator_id INTEGER NOT NULL,video_id INTEGER NOT NULL DEFAULT 0,kind TEXT NOT NULL CHECK(kind IN ('not_interested','hide_creator')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,kind,creator_id,video_id))`,
+ const creates=[ // 124: Video/Feed-Tabellen werden nicht mehr angelegt
   `CREATE TABLE IF NOT EXISTS live_wishes (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,host_id INTEGER NOT NULL,label TEXT NOT NULL,gift_name TEXT NOT NULL,points INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','fulfilled','closed')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,fulfilled_at TEXT)`,
   'CREATE INDEX IF NOT EXISTS idx_live_wishes_room ON live_wishes(room_id,status,id)',
   `CREATE TABLE IF NOT EXISTS live_play_queue (room_id TEXT NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','invited','declined','left')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id))`,
   'CREATE INDEX IF NOT EXISTS idx_live_play_queue_room ON live_play_queue(room_id,status,created_at)'
  ];
- const cols=[
-  ['videos','pinned_at','TEXT'],
+ const cols=[ // 124: kein videos.pinned_at/comments.client_msg_id mehr
   ['users','deactivated_at','TEXT'],
   ['profiles','activity_read_at','TEXT'],
   ['sessions','user_agent','TEXT'],
   ['sessions','last_seen_at','TEXT'],
   ['live_memberships','cancelled_at','TEXT'],
-  // Snapshot 71 (KI8, 2575): Kommentar-Idempotenz-Schluessel.
-  ['comments','client_msg_id','TEXT']
  ];
  // 99: gesund = 1 Probe. Optionale Tabellen (live_memberships/
  // comments/videos/profiles/sessions/users) nur heilen, wenn sie
@@ -3820,17 +2780,15 @@ async function ensureSearchBuildTables(env){return legacyEnsureOnce(env,'search'
  // ist - hier bewusst Ready trotz optional fehlender Tabelle,
  // weil deren ensure die Spalte beim Anlegen mitbringt bzw.
  // Router-Compat sie nachzieht).
- const tables=['video_saves','video_reposts','video_shares','feed_feedback','live_wishes','live_play_queue',
-   'videos','users','profiles','sessions','live_memberships','comments'];
- const idxNames=['idx_video_shares_video','idx_live_wishes_room','idx_live_play_queue_room','idx_comments_client'];
+ const tables=['live_wishes','live_play_queue',
+   'users','profiles','sessions','live_memberships'];
+ const idxNames=['idx_live_wishes_room','idx_live_play_queue_room'];
  let st=await legacyProbe(env,tables,cols,idxNames);
- const coreMissing=st.tablesMissing.filter(t=>!['videos','users','profiles','sessions','live_memberships','comments'].includes(t));
+ const coreMissing=st.tablesMissing.filter(t=>!['users','profiles','sessions','live_memberships'].includes(t));
  if(!coreMissing.length&&!st.colsMissing.length&&!st.indexMissing.length)return;
  await legacyBatch(env,creates);
  st=await legacyProbe(env,tables,cols,idxNames);
  await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
- if(st.have.has('t:comments'))
-   try{await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_comments_client ON comments(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL').run()}catch(e){}
 })}
 function deviceLabelFromUa(ua){
  const s=String(ua||'');
@@ -3838,39 +2796,8 @@ function deviceLabelFromUa(ua){
  const browser=/Edg\//i.test(s)?'Edge':/Firefox\//i.test(s)?'Firefox':/Chrome\//i.test(s)?'Chrome':/Safari\//i.test(s)?'Safari':'Browser';
  return os+' · '+browser;
 }
-async function videoCardRows(env,meId,whereSql,binds,orderSql){
- await ensureVisibilityColumns(env);await ensureSearchBuildTables(env);
- const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,v.visibility,v.pinned_at,u.id AS user_id,u.username,u.display_name,u.is_test_bot,CASE WHEN u.id=? THEN u.city ELSE NULL END AS city /* 110/6444 Stadt fremd nur Dating-Swipe */,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,(SELECT COUNT(*) FROM video_shares vs WHERE vs.video_id=v.id) AS shares_count,(SELECT COUNT(*) FROM video_saves vv WHERE vv.video_id=v.id) AS saves_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me,EXISTS(SELECT 1 FROM video_saves ms WHERE ms.video_id=v.id AND ms.user_id=?) AS saved_by_me,EXISTS(SELECT 1 FROM video_reposts mr WHERE mr.video_id=v.id AND mr.user_id=?) AS reposted_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${whereSql} ORDER BY ${orderSql} LIMIT 100`)
-  .bind(meId,meId,meId,meId,meId,...binds).all();
- const effects=await activeEffectsFor(env,(rows.results||[]).map(v=>v.user_id));
- return (rows.results||[]).map(v=>({id:v.id,title:safePublicText(v.title,120,'Video','video-title'),description:safePublicText(v.description,500,'','video-title'),video_url:safeVideoUrl(v.video_url),thumbnail_url:safeThumbnailUrl(v.thumbnail_url),views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:safeUsername(v.username),display_name:safeProfileName(v.display_name,v.username),is_test_bot:strictBot104(v.is_test_bot),city:safeCity(v.city), /* 106: Bot im Feed erkennbar */ likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,...effectView(effects.get(v.user_id))}));
-}
-async function profileVideosFor(env,meId,ownerId,tab,isSelf){
- const visible=`${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible'`;
- const visBinds=[meId,meId,meId,meId,meId,meId,meId];
- if(tab==='videos'){
-  if(isSelf)return videoCardRows(env,meId,`v.user_id=? AND COALESCE(v.moderation_status,'visible')='visible' AND COALESCE(v.visibility,'public')<>'private'`,[ownerId],`CASE WHEN v.pinned_at IS NULL THEN 1 ELSE 0 END,v.pinned_at DESC,v.created_at DESC`);
-  return videoCardRows(env,meId,`${visible} AND v.user_id=?`,[...visBinds,ownerId],`CASE WHEN v.pinned_at IS NULL THEN 1 ELSE 0 END,v.pinned_at DESC,v.created_at DESC`);
- }
- if(tab==='private'){
-  if(!isSelf)return [];
-  return videoCardRows(env,meId,`v.user_id=? AND v.visibility='private'`,[ownerId],`v.created_at DESC`);
- }
- if(tab==='liked'){
-  if(!isSelf)return null;
-  return videoCardRows(env,meId,`${visible} AND EXISTS(SELECT 1 FROM video_likes lk WHERE lk.video_id=v.id AND lk.user_id=?)`,[...visBinds,ownerId],`v.created_at DESC`);
- }
- if(tab==='saved'){
-  if(!isSelf)return null;
-  return videoCardRows(env,meId,`${visible} AND EXISTS(SELECT 1 FROM video_saves sv WHERE sv.video_id=v.id AND sv.user_id=?)`,[...visBinds,ownerId],`v.created_at DESC`);
- }
- if(tab==='reposts'){
-  return videoCardRows(env,meId,`${visible} AND EXISTS(SELECT 1 FROM video_reposts rp WHERE rp.video_id=v.id AND rp.user_id=?)`,[...visBinds,ownerId],`v.created_at DESC`);
- }
- return null;
-}
 async function handleSearchBuild(request,env,url,path){
- const isNew=path==='me/password'||path==='me/sessions'||path==='me/sessions/revoke'||path==='me/blocks'||path==='me/blocks/unblock'||path==='me/export'||path==='me/deactivate'||path==='me/delete'||path==='me/subscriptions'||path==='me/subscriptions/cancel'||path==='me/activity/read'||path==='me/profile-videos'||path==='me/videos/pin'||path==='videos/save'||path==='videos/repost'||path==='videos/share'||path==='feed/feedback'||path==='wallet/transactions'||path.startsWith('users/');
+ const isNew=path==='me/password'||path==='me/sessions'||path==='me/sessions/revoke'||path==='me/blocks'||path==='me/blocks/unblock'||path==='me/export'||path==='me/deactivate'||path==='me/delete'||path==='me/subscriptions'||path==='me/subscriptions/cancel'||path==='me/activity/read'||path==='wallet/transactions'||path.startsWith('users/');
  if(!isNew)return null;
  const auth=await requireAdult(request,env);if(auth.error)return auth.error;
  const me=auth.user;
@@ -4115,97 +3042,6 @@ async function handleSearchBuild(request,env,url,path){
   await env.DB.prepare(`INSERT INTO profiles (user_id,activity_read_at) VALUES (?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET activity_read_at=CURRENT_TIMESTAMP`).bind(me.id).run();
   return json({ok:true,unread:0});
  }
- if(request.method==='GET'&&path==='me/profile-videos'){
-  const tabRaw=String(url.searchParams.get('tab')||'videos');
-  const tab=tabRaw==='highlights'?'videos':tabRaw; // 104: Highlights = gepinnte Beitraege
-  if(!['videos','reposts','liked','saved','private'].includes(tab))return json({ok:false,error:'Unbekannter Profil-Bereich.'},400);
-  const videos=await profileVideosFor(env,me.id,me.id,tab,true);
-  return json({ok:true,tab,videos:videos||[]});
- }
- if(request.method==='POST'&&path==='me/videos/pin'){
-  // Snapshot 61 (KI8, 1576): Pin-Mutation war ungedrosselt
-  // (video_action daneben hat 120/Min.).
-  if(!await rateLimit(env,me.id,'video_pin',60,'minute'))
-   return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
-  // Snapshot 70 (KI8, 2472): pinned:"false" pinnte, String-ID wurde
-  // koerziert, erneutes Pin/Unpin war Fake-Erfolg.
-  // Snapshot 83 (KI8, 3774/3777): duration/position/expires wurden
-  // still ignoriert - Video war dauerhaft an Standardposition gepinnt.
-  if(['duration','duration_days','duration_hours','position','order','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
-   return json({ok:false,code:'video_pin_unsupported',error:'Anpinnen gilt ohne Dauer und ohne feste Position. Es wurde nichts geändert.'},400);
-  const videoId=body.video_id,pin=body.pinned===undefined?true:body.pinned;
-  if(!Number.isSafeInteger(videoId)||videoId<1||typeof pin!=='boolean')return json({ok:false,error:'Video fehlt.'},400);
-  const own=await env.DB.prepare('SELECT id,pinned_at FROM videos WHERE id=? AND user_id=?').bind(videoId,me.id).first();
-  if(!own)return json({ok:false,error:'Video nicht gefunden.'},404);
-  if(pin===!!own.pinned_at)return json({ok:false,code:pin?'already_pinned':'not_pinned',error:pin?'Dieses Video ist schon angepinnt.':'Dieses Video ist nicht angepinnt.'},409);
-  if(pin&&!own.pinned_at){
-   const c=await env.DB.prepare('SELECT COUNT(*) AS c FROM videos WHERE user_id=? AND pinned_at IS NOT NULL').bind(me.id).first();
-   if(Number(c?.c||0)>=3)return json({ok:false,code:'pin_limit',error:'Du kannst höchstens 3 Videos anpinnen. Löse zuerst eine Anpinnung.'},409);
-  }
-  await env.DB.prepare(`UPDATE videos SET pinned_at=${pin?'CURRENT_TIMESTAMP':'NULL'} WHERE id=? AND user_id=?`).bind(videoId,me.id).run();
-  return json({ok:true,video_id:videoId,pinned:pin,message:pin?'Video angepinnt. Es steht oben in deinem Profil.':'Anpinnung gelöst.'});
- }
- if(request.method==='POST'&&(path==='videos/save'||path==='videos/repost'||path==='videos/share'||path==='feed/feedback')){
-  // Snapshot 69 (KI8, 2378): String-ID/Tippfehler-Aktion wurden
-  // koerziert ('unsav' speicherte statt zu entfernen).
-  const videoId=body.video_id;
-  if(!Number.isSafeInteger(videoId)||videoId<1)return json({ok:false,error:'Video fehlt.'},400);
-  const allowedActions=path==='videos/save'?[undefined,'save','unsave']
-   :path==='videos/repost'?[undefined,'repost','unrepost']
-   :path==='feed/feedback'?[undefined,'undo']:[undefined];
-  if(!allowedActions.includes(body.action))
-   return json({ok:false,error:'Ungültige Aktion.'},400);
-  // Snapshot 83 (KI8, 3774/3777): Sammlung/Zitat/Empfaenger/privat/
-  // Planen/Block/Meldung wurden still ignoriert - gemerkt/empfohlen/
-  // nur gezaehlt bzw. nur Feedback, niemand bekam etwas, kein Block.
-  const unsupported83={
-   'videos/save':['collection','folder','collection_id','remind_at','scheduled_at'],
-   'videos/repost':['comment','quote','private','is_private','scheduled_at','audience'],
-   'videos/share':['recipient_id','recipient_user_id','to_user_id','message','private','is_private','scheduled_at'],
-   'feed/feedback':['block_creator','block','report','hide_all','duration','duration_days','expires_at']}[path]||[];
-  if(unsupported83.some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false&&body[f]!==''))
-   return json({ok:false,code:'video_action_unsupported',error:'Diese Angabe gibt es hier nicht (keine Sammlung, kein Zitat, kein Empfänger, kein Planen, kein Blockieren über Feedback). Es wurde nichts geändert.'},400);
-  if(!await rateLimit(env,me.id,'video_action',120,'minute'))
-   return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
-  const visible=await visibleRealVideo(env,me.id,videoId);
-  if(path==='feed/feedback'&&body.action==='undo'){
-   if(body.creator_id!==undefined&&(!Number.isSafeInteger(body.creator_id)||body.creator_id<1))
-    return json({ok:false,error:'Ungültige Person.'},400);
-   let undone=(await env.DB.prepare('DELETE FROM feed_feedback WHERE user_id=? AND video_id=?').bind(me.id,videoId).run()).meta?.changes||0;
-   if(body.creator_id!==undefined)
-    undone+=(await env.DB.prepare('DELETE FROM feed_feedback WHERE user_id=? AND creator_id=? AND kind=?').bind(me.id,body.creator_id,'hide_creator').run()).meta?.changes||0;
-   if(!undone)return json({ok:false,error:'Kein Feedback zum Rückgängigmachen gefunden.'},404);
-   return json({ok:true,undone:true,message:'Rückgängig gemacht.'});
-  }
-  if(!visible)return json({ok:false,error:'Video nicht gefunden'},404);
-  if(path==='videos/save'){
-   const on=body.action!=='unsave';
-   if(on)await env.DB.prepare('INSERT OR IGNORE INTO video_saves (user_id,video_id) VALUES (?,?)').bind(me.id,videoId).run();
-   else await env.DB.prepare('DELETE FROM video_saves WHERE user_id=? AND video_id=?').bind(me.id,videoId).run();
-   const c=await env.DB.prepare('SELECT COUNT(*) AS c FROM video_saves WHERE video_id=?').bind(videoId).first();
-   return json({ok:true,saved:on,saves_count:Number(c?.c||0)});
-  }
-  if(path==='videos/repost'){
-   const on=body.action!=='unrepost';
-   if(on)await env.DB.prepare('INSERT OR IGNORE INTO video_reposts (user_id,video_id) VALUES (?,?)').bind(me.id,videoId).run();
-   else await env.DB.prepare('DELETE FROM video_reposts WHERE user_id=? AND video_id=?').bind(me.id,videoId).run();
-   return json({ok:true,reposted:on,message:on?'Video empfohlen. Es steht in deinem Profil unter Empfohlen.':'Empfehlung entfernt.'});
-  }
-  if(path==='videos/share'){
-   // Snapshot 69 (2378): Teilen zaehlte unbegrenzt je Klick und auch
-   // aufs eigene Video (Zahlen-Farming wie frueher Views).
-   const seen=visible.user_id===me.id?true:!!await env.DB.prepare("SELECT 1 x FROM video_shares WHERE user_id=? AND video_id=? AND created_at>datetime('now','-1 day') LIMIT 1").bind(me.id,videoId).first().catch(()=>null);
-   if(!seen)await env.DB.prepare('INSERT INTO video_shares (user_id,video_id) VALUES (?,?)').bind(me.id,videoId).run();
-   const c=await env.DB.prepare('SELECT COUNT(*) AS c FROM video_shares WHERE video_id=?').bind(videoId).first();
-   return json({ok:true,counted:!seen,shares_count:Number(c?.c||0),link:'/#video/'+videoId});
-  }
-  if(body.kind!==undefined&&!['hide_creator','not_interested'].includes(body.kind))
-   return json({ok:false,error:'Ungültiges Feedback.'},400);
-  const kind=body.kind==='hide_creator'?'hide_creator':'not_interested';
-  await env.DB.prepare('INSERT OR REPLACE INTO feed_feedback (user_id,creator_id,video_id,kind,created_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)')
-   .bind(me.id,visible.user_id,kind==='hide_creator'?0:videoId,kind).run();
-  return json({ok:true,kind,creator_id:visible.user_id,message:kind==='hide_creator'?'Videos dieser Person werden in „Für dich“ ausgeblendet.':'Verstanden. Du siehst in „Für dich“ weniger davon.'});
- }
  if(request.method==='GET'&&path==='wallet/transactions'){
   const filter=String(url.searchParams.get('filter')||'all');
   const data=await loadWalletTransactions(env,me.id);
@@ -4226,7 +3062,7 @@ async function handleSearchBuild(request,env,url,path){
   // warf URIError -> 500; Extra-Segmente (users/x/videos/extra)
   // lieferten Videos statt ehrlich 404.
   let decodedName='';try{decodedName=decodeURIComponent(parts[0]||'')}catch(e){return json({ok:false,error:'Profil nicht gefunden.'},404)}
-  if(parts.length>2||(parts.length===2&&parts[1]!=='videos'))return json({ok:false,error:'Profil nicht gefunden.'},404);
+  if(parts.length>1)return json({ok:false,error:'Profil nicht gefunden.'},404); // 124 keine Profil-Videos/Highlights
   const username=normalizeUsername(decodedName);
   if(!username)return json({ok:false,error:'Profil nicht gefunden.'},404);
   const target=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.avatar_url,u.city,u.is_test_bot,COALESCE(p.account_visibility,'public') AS account_visibility,COALESCE(p.show_city,0) AS show_city,p.interests FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE lower(u.username)=? AND ${eligibleTarget('u')} AND (NOT ${flagSql122('p.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}`)
@@ -4240,18 +3076,10 @@ async function handleSearchBuild(request,env,url,path){
   // wurde bei show_city auch Nicht-Followern gezeigt.
   const canSee=isSelf||target.account_visibility==='public'
     ||(target.account_visibility==='followers'&&following);
-  if(parts[1]==='videos'){
-   const tab=String(url.searchParams.get('tab')||'videos');
-   if(!['videos','reposts'].includes(tab))return json({ok:false,error:'Unbekannter Profil-Bereich.'},400);
-   if(!canSee)return json({ok:true,tab,videos:[],restricted:true});
-   const videos=await profileVideosFor(env,me.id,target.id,tab,isSelf);
-   return json({ok:true,tab,videos:videos||[]});
-  }
-  if(parts.length!==1)return json({ok:false,error:'Profil nicht gefunden.'},404);
-  const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')}) AS following,(SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}) AS followers,(SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')}) AS likes_received`).bind(target.id,target.id,target.id).first():null;
+  const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')}) AS following,(SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}) AS followers`).bind(target.id,target.id).first():null; // 124 kein Video-Like-Zaehler
   const media=canSee?await loadProfileMediaView(env,target.id,target.username):{banner_url:null,links:[]};
   const effects=await activeEffectsFor(env,[target.id]);
-  return json({ok:true,profile:{user_id:target.id,username:safeUsername(target.username),display_name:safeProfileName(target.display_name,target.username),is_test_bot:strictBot104(target.is_test_bot),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:isSelf?safeCity(target.city):null /* 110/6444 Stadt nur Dating-Swipe, nie Profil */,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
+  return json({ok:true,profile:{user_id:target.id,username:safeUsername(target.username),display_name:safeProfileName(target.display_name,target.username),is_test_bot:strictBot104(target.is_test_bot),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:isSelf?safeCity(target.city):null /* 110/6444 Stadt nur Dating-Swipe, nie Profil */,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0}:null,...effectView(effects.get(target.id))}});
  }
  return json({ok:false,error:'Route nicht gefunden'},404);
 }
@@ -5768,8 +4596,8 @@ async function handleApiRequest(context){
  const path=url.pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
  // Snapshot 49: ehrlich 413 statt still {} bei Riesen-Body (Apple-
  // Callback ist ein Formular des Anbieters, kein JSON von uns).
- if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')
-    &&Number(request.headers.get('content-length')||0)>(request.method==='POST'&&(path==='comments/voice'||path==='live/voice')?COMMENT_VOICE_BODY_CAP:MAX_BODY_BYTES)) // 89/100x: Voice 120 s
+ if(request.method!=='GET'
+    &&Number(request.headers.get('content-length')||0)>(request.method==='POST'&&path==='live/voice'?COMMENT_VOICE_BODY_CAP:MAX_BODY_BYTES)) // 124/89 Voice 120 s
    return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
  // Alte Echtgeld-/Payout-Routen bleiben blockiert. Der neue Shop verkauft
  // nur mit vorhandenem Coins-/Diamanten-Guthaben ueber /shop/purchase;
@@ -5787,6 +4615,14 @@ async function handleApiRequest(context){
  let gone111=path.toLowerCase();
  try{gone111=decodeURIComponent(gone111)}catch(e){} // 113: %66ilter/filter%73 ehrlich wie filter
  gone111=gone111.replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+ // 124: komplett geloeschte Funktionen ehrlich 410 vor CSRF/DB
+ // (Hats). Kern Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
+ // Support/Admin/News bleibt; users/<name> bleibt Profil.
+ if(/^(auth\/social|social-login|social|feed|videos?|comments?|kommentare|like|upload|media|studio|create|highlights?|posts?|beitraege|beitrag|stories|story|reels?|shorts|videochat|video-chat|confirm-device-change|profile-videos)(\/|$)/.test(gone111)
+   ||/^me\/(videos|profile-videos|highlights)(\/|$)/.test(gone111)
+   ||(/^admin\/content(\/|$)/.test(gone111)&&gone111!=='admin/content/voice-audio')
+   ||/^users\/[^/]+\/(videos|highlights|posts)(\/|$)/.test(gone111))
+  return json({ok:false,code:'feature_removed',error:'Diese Funktion wurde komplett entfernt. Flivanto ist jetzt Dating, Chat, Live, Spiele, Profil, Wallet, Geschenke, Support, Admin und News. Es wurde nichts gesendet, gespeichert oder abgebucht.'},410);
  if(gone111==='stats'||gone111.startsWith('stats/'))
   return json({ok:false,code:'stats_removed',error:'Diese Statistik gibt es nicht mehr. Eigene Zahlen stehen unter Mein Profil.',redirect:'/api/me/stats'},410);
  if(gone111==='profiles'||gone111.startsWith('profiles/'))
@@ -5875,12 +4711,9 @@ async function handleApiRequest(context){
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&(/^dating\/(messages|chat)\/(text|antwort|antworten|reply|replies|chatnachricht|privatnachricht|direktnachricht|kurznachricht|beitrag|kommentieren|posten|nachricht|textnachricht)\d*$/.test(gone111)||/^dating\/(antwort|antworten|reply|replies|chatnachricht|privatnachricht|direktnachricht|kurznachricht|beitrag|kommentieren|posten|nachricht|textnachricht)\d*(\/|$)/.test(gone111))) // 120/7488 Dating-Antwort/Beitrag voice_only // 119/7378
   return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
- if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
+ if(request.method!=='GET'&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}
- if(request.method==='GET'&&path==='auth/social/config'){return json({ok:true,providers:socialConfig(env)})}
- if(request.method==='POST'&&path==='auth/social/start'&&!env.DB){const body=await safeBody(request);const provider=socialProvider(body.provider);if(!provider)return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);if(!socialEnabled(env,body.provider))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4262 */},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
- if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')&&!env.DB){const providerId=path.slice('auth/social/callback/'.length);if(!socialProvider(providerId)||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4262 */},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
  if(!env.DB)return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4262 */},503);
  try{
   // Snapshot 54 (KI8): Health ehrlich - echte DB-Probe statt hart
@@ -5898,7 +4731,7 @@ async function handleApiRequest(context){
     }catch(e){for(const k of Object.keys(checks))checks[k]=false}
     const db=Object.values(checks).every(Boolean);
     let emailReady=false;try{const u=new URL(String(envValue(env,'APP_ORIGIN')||'').replace(/\/$/,''));emailReady=emailConfigured(env)&&(u.protocol==='https:'||u.hostname==='localhost'||u.hostname==='127.0.0.1')}catch(e){}
-    return json({ok:db,app:'Flivanto',db,checks,database:db?'connected':'unavailable',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:UPLOAD_ENABLED,profile_image_upload_enabled:true,email_verification:emailReady,games:availableLiveGames(),captcha:false,human_checkbox_only:true,age_min:18,age_max:120,multi_device:true,social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)},db?200:503)}
+    return json({ok:db,app:'Flivanto',db,checks,database:db?'connected':'unavailable',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:false,upload_enabled:false,media_storage:false,profile_image_upload_enabled:true,email_verification:emailReady,games:availableLiveGames(),captcha:false,human_checkbox_only:true,age_min:18,age_max:120,multi_device:true,social_login:[]},db?200:503)}
   await ensureSearchBuildTables(env);
   if(request.method==='GET'&&path==='profiles'){return json({ok:false,error:'Bitte Dating-Entdecken verwenden'},410)}
   if(request.method==='GET'&&path==='me'){
@@ -5909,12 +4742,6 @@ async function handleApiRequest(context){
     return json({ok:true,user:selfUser(auth.user)});
   }
   {const sb=await handleSearchBuild(request,env,url,path);if(sb)return sb}
-  if(request.method==='POST'&&path==='auth/social/start'){return await handleSocialStart(request,env,url)}
-  if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')){return await handleSocialCallback(request,env,url,path.slice('auth/social/callback/'.length))}
-  if(request.method==='GET'&&path==='auth/social/pending'){return await handleSocialPending(request,env,url)}
-  if(request.method==='POST'&&path==='auth/social/complete'){return await handleSocialComplete(request,env,url)}
-  if(request.method==='POST'&&path==='auth/social/unlink'){return await handleSocialUnlink(request,env,url)}
-
   if(path==='me/profile'){
     // Eigenes Profil echt laden/speichern (Runde 15). Identitaet nur aus
     // der Session; CSRF greift global fuer Nicht-GET. Antwort enthaelt
@@ -5978,21 +4805,6 @@ async function handleApiRequest(context){
     const after=await loadOwnProfile(env,me);
     if(!after)return json({ok:false,code:'temporarily_unavailable',error:'Profil gerade nicht verfügbar. Bitte gleich noch einmal versuchen.'},503);
     return json({ok:true,profile:profileEditView(after.u,after.p,strictBot104(auth.user.is_test_bot)),matches_dissolved:matchesDissolved});
-  }
-  if(request.method==='GET'&&path==='feed'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    await ensureVisibilityColumns(env);await ensureSearchBuildTables(env);
-    const meId=auth.user.id;
-    const tabRaw=String(url.searchParams.get('tab')||'foryou');if(!['foryou','following'].includes(tabRaw))return json({ok:false,error:'Unbekannter Feed-Bereich.'},400);const tab=tabRaw; // Snapshot 70 (2477)
-    const wantedId=Number(url.searchParams.get('video_id')||0);
-    let extra='',extraBinds=[];
-    if(Number.isSafeInteger(wantedId)&&wantedId>0){extra=' AND v.id=?';extraBinds=[wantedId]}
-    else if(tab==='following'){extra=' AND EXISTS(SELECT 1 FROM follows ff WHERE ff.follower_id=? AND ff.following_id=v.user_id)';extraBinds=[meId]}
-    else{extra=` AND NOT EXISTS(SELECT 1 FROM feed_feedback fb WHERE fb.user_id=? AND fb.creator_id=v.user_id AND v.user_id<>? AND (fb.kind='hide_creator' OR (fb.kind='not_interested' AND fb.created_at>datetime('now','-30 days'))))`;extraBinds=[meId,meId]}
-    const realVideos=await videoCardRows(env,meId,`${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible'${extra}`,[meId,meId,meId,meId,meId,meId,meId,...extraBinds],`v.created_at DESC`);
-    realVideos.sort((a,b)=>Number(b.video_boost)-Number(a.video_boost));
-    const videos=realVideos.slice(0,30);
-    return json({ok:true,tab,videos,empty_reason:videos.length?null:(tab==='following'?'following_empty':'no_videos')});
   }
   if(path==='me/bubble-design'||path==='me/message-bubble-design'){
     // Eigenes Nachrichtenblasen-Design fuer alle Chats (Snapshot 22).
@@ -6103,14 +4915,8 @@ async function handleApiRequest(context){
     const typeFilter=String(url.searchParams.get('type')||'all');
     const follows=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,f.created_at FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY f.created_at DESC LIMIT 30`).bind(me,me,me).all();
     for(const x of follows.results||[])items.push({type:'follow',user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),is_test_bot:strictBot104(x.is_test_bot),text:(safeProfileName(x.display_name,x.username)||safeUsername(x.username))+' folgt dir jetzt.',created_at:x.created_at});
-    const likes=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,v.id AS video_id,v.title,vl.created_at FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users u ON u.id=vl.user_id WHERE v.user_id=? AND vl.user_id<>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY vl.created_at DESC LIMIT 30`).bind(me,me,me,me).all().catch(()=>({results:[]}));
-    for(const x of likes.results||[])items.push({type:'like',user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),is_test_bot:strictBot104(x.is_test_bot),video_id:x.video_id,text:(safeProfileName(x.display_name,x.username)||safeUsername(x.username))+' hat dein Video gelikt.',created_at:x.created_at});
-    const comments=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,v.id AS video_id,c.body,c.created_at FROM comments c JOIN videos v ON v.id=c.video_id JOIN users u ON u.id=c.user_id WHERE v.user_id=? AND c.user_id<>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY c.created_at DESC LIMIT 30`).bind(me,me,me,me).all().catch(()=>({results:[]}));
-    for(const x of comments.results||[])items.push({type:'comment',user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),is_test_bot:strictBot104(x.is_test_bot),video_id:x.video_id,text:(safeProfileName(x.display_name,x.username)||safeUsername(x.username))+' hat kommentiert: '+safePublicText(x.body,120,'','comment'),created_at:x.created_at});
     const gifts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,g.item_id,g.created_at FROM gift_events g JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY g.created_at DESC LIMIT 30`).bind(me,me,me).all().catch(()=>({results:[]}));
     for(const x of gifts.results||[])items.push({type:'gift',user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),is_test_bot:strictBot104(x.is_test_bot),text:(safeProfileName(x.display_name,x.username)||safeUsername(x.username))+' hat dir ein Geschenk im Live gesendet.',created_at:x.created_at});
-    const reposts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,v.id AS video_id,rp.created_at FROM video_reposts rp JOIN videos v ON v.id=rp.video_id JOIN users u ON u.id=rp.user_id WHERE v.user_id=? AND rp.user_id<>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY rp.created_at DESC LIMIT 30`).bind(me,me,me,me).all().catch(()=>({results:[]}));
-    for(const x of reposts.results||[])items.push({type:'repost',user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),is_test_bot:strictBot104(x.is_test_bot),video_id:x.video_id,text:(safeProfileName(x.display_name,x.username)||safeUsername(x.username))+' hat dein Video empfohlen.',created_at:x.created_at});
     const reqs=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY fr.created_at DESC LIMIT 30`).bind(me,me,me).all().catch(()=>({results:[]}));
     for(const x of reqs.results||[])items.push({type:'follow_request',user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),is_test_bot:strictBot104(x.is_test_bot),text:(safeProfileName(x.display_name,x.username)||safeUsername(x.username))+' möchte dir folgen.',created_at:x.created_at});
     items.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
@@ -6121,48 +4927,16 @@ async function handleApiRequest(context){
     try{const since=readAt||'';
      const cnt=async(sql,...binds)=>{const r=await env.DB.prepare(sql).bind(...binds).first().catch(()=>null);return Number(r?.n||0)};
      const total=await cnt(`SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND f.created_at>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME}`,me,since,me,me)
-      +await cnt(`SELECT COUNT(*) AS n FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users u ON u.id=vl.user_id WHERE v.user_id=? AND vl.user_id<>? AND vl.created_at>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME}`,me,me,since,me,me)
-      +await cnt(`SELECT COUNT(*) AS n FROM comments c JOIN videos v ON v.id=c.video_id JOIN users u ON u.id=c.user_id WHERE v.user_id=? AND c.user_id<>? AND c.created_at>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME}`,me,me,since,me,me)
       +await cnt(`SELECT COUNT(*) AS n FROM gift_events g JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 AND g.created_at>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME}`,me,since,me,me)
-      +await cnt(`SELECT COUNT(*) AS n FROM video_reposts rp JOIN videos v ON v.id=rp.video_id JOIN users u ON u.id=rp.user_id WHERE v.user_id=? AND rp.user_id<>? AND rp.created_at>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME}`,me,me,since,me,me)
       +await cnt(`SELECT COUNT(*) AS n FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND fr.created_at>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME}`,me,since,me,me);
      unread=Math.max(unread,total);}catch(e){}
     const filtered=typeFilter==='all'?items:items.filter(x=>x.type===typeFilter||(typeFilter==='follow'&&x.type==='follow_request'));
     return json({ok:true,activity:filtered.slice(0,100),unread,truncated:filtered.length>100||unread>filtered.length,read_at:readAt});
   }
-  if(request.method==='GET'&&path==='me/videos'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureVisibilityColumns(env);
-    await ensureSearchBuildTables(env);const rows=await env.DB.prepare(`SELECT id,title,description,video_url,thumbnail_url,views,visibility,moderation_status,created_at,pinned_at FROM videos WHERE user_id=? ORDER BY CASE WHEN pinned_at IS NULL THEN 1 ELSE 0 END,pinned_at DESC,created_at DESC LIMIT 100`).bind(auth.user.id).all();
-    return json({ok:true,videos:(rows.results||[]).map(v=>({...v,pinned:!!v.pinned_at}))});
-  }
-  if(request.method==='POST'&&path==='videos/view'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;const body=await safeBody(request);const videoId=body.video_id;
-    // Snapshot 84 (KI8, 3874/3877): count/amount/Watchtime/anonym
-    // wurden still ignoriert - gezaehlt wurde genau 1 View offen.
-    if(['count','amount','quantity'].some(f=>body[f]!==undefined&&body[f]!==1)
-       ||['watch_seconds','duration_seconds','watched_seconds'].some(f=>body[f]!==undefined&&body[f]!==null)
-       ||body.anonymous===true)
-      return json({ok:false,code:'video_view_unsupported',error:'Ein Aufruf zählt höchstens einen View; Anzahl, Watchtime oder anonym gibt es hier nicht. Es wurde kein View gezählt.'},400);
-    // Snapshot 68 (KI8, 2273): View-Farming ungedrosselt, auch auf
-    // das eigene Video (Studio-Zahlen beliebig aufblasbar).
-    if(!await rateLimit(env,auth.user.id,'video_view',120,'minute'))
-      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
-    const visible=Number.isSafeInteger(videoId)&&videoId>=1?await visibleRealVideo(env,auth.user.id,videoId):null;
-    if(!visible)return json({ok:false,error:'Video nicht gefunden'},404);
-    await ensureStudioTables(env);
-    const current=await env.DB.prepare('SELECT views FROM videos WHERE id=?').bind(videoId).first();
-    if(visible.user_id===auth.user.id)
-      return json({ok:true,views:Number(current?.views||0),counted:false});
-    // Ein Zaehler je Zuschauer und Tag, Wiederholen zaehlt nicht.
-    const seen=await env.DB.prepare("SELECT 1 x FROM video_view_events WHERE video_id=? AND viewer_id=? AND created_at>datetime('now','-1 day') LIMIT 1").bind(videoId,auth.user.id).first().catch(()=>null);
-    if(seen)return json({ok:true,views:Number(current?.views||0),counted:false});
-    await env.DB.batch([env.DB.prepare('UPDATE videos SET views=views+1 WHERE id=?').bind(videoId),env.DB.prepare('INSERT INTO video_view_events (video_id,viewer_id) VALUES (?,?)').bind(videoId,auth.user.id)]);
-    const r=await env.DB.prepare('SELECT views FROM videos WHERE id=?').bind(videoId).first();return json({ok:true,views:Number(r?.views||0),counted:true});
-  }
   if(path==='live'||path.startsWith('live/'))return handleLive(request,env,url,path);
   if(request.method==='GET'&&path==='search'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureVisibilityColumns(env);const me=auth.user.id;
-    const q=String(url.searchParams.get('q')||'').trim().slice(0,80);if(q.length<2)return json({ok:true,users:[],videos:[],results:[],empty_reason:'query_too_short'});
+    const q=String(url.searchParams.get('q')||'').trim().slice(0,80);if(q.length<2)return json({ok:true,users:[],results:[],empty_reason:'query_too_short'});
     // Snapshot 59 (KI9, 1386): globale Suche war die letzte unmoderierte
     // Suche (Raum-/YouTube-Suche pruefen schon) und ungedrosselt.
     // Porno/Rechtsextrem = Block+Verwarnung/Strike, Doku/Hardtekk frei,
@@ -6171,20 +4945,16 @@ async function handleApiRequest(context){
     {const modErr=await moderateLiveText(env,auth.user,q,'search','Die Suche wurde nicht ausgeführt.');if(modErr)return modErr}
     const like='%'+q.replace(/[%_\\]/g,'\\$&').toLowerCase()+'%';
     const users=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot,COALESCE(p.account_visibility,'public') AS account_visibility,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AS following_by_me,EXISTS(SELECT 1 FROM follow_requests fr WHERE fr.requester_id=? AND fr.target_id=u.id AND fr.status='pending') AS requested_by_me FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id<>? AND ${eligibleTarget('u')} AND (NOT ${flagSql122('p.dating_suspended')}) AND ${NO_BLOCK_WITH_ME} AND (lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\') ORDER BY u.display_name LIMIT 30`).bind(me,me,me,me,me,like,like).all();
-    const videos=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,u.id AS user_id,u.username,u.display_name,u.is_test_bot FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible' AND (lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\') ORDER BY v.created_at DESC LIMIT 30`).bind(me,me,me,me,me,me,me,like,like,like).all();
     const userList=(users.results||[]).map(x=>({...x,is_test_bot:strictBot104(x.is_test_bot),username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),following_by_me:!!x.following_by_me,requested_by_me:!!x.requested_by_me}));
-    // Snapshot 67 (KI8, 2171): Such-Videos waren roh (Titel/Beschreibung/
-    // Name/Thumbnail-Tracker), Feed-Karten sind es nicht mehr.
-    const videoList=(videos.results||[]).map(v=>({id:v.id,title:safePublicText(v.title,120,'Video','video-title'),description:safePublicText(v.description,500,'','video-title'),video_url:safeVideoUrl(v.video_url),thumbnail_url:safeThumbnailUrl(v.thumbnail_url),views:v.views,created_at:v.created_at,user_id:v.user_id,username:safeUsername(v.username),display_name:safeProfileName(v.display_name,v.username),is_test_bot:strictBot104(v.is_test_bot)})); // 106: Bot in Suche erkennbar
-    return json({ok:true,users:userList,videos:videoList,results:[...userList,...videoList],empty_reason:(userList.length||videoList.length)?null:'no_results'});
+    return json({ok:true,users:userList,results:userList,empty_reason:userList.length?null:'no_results'}); // 124 Suche nur Nutzer (Profil/Chat/Dating), keine Videos
   }
   if(request.method==='GET'&&path==='wallet'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,...await loadWallet(env,auth.user.id,auth.user),shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:true,inventory:await loadInventory(env,auth.user.id),...await loadWalletTransactions(env,auth.user.id)});
+    return json({ok:true,...await loadWallet(env,auth.user.id,auth.user),shop_enabled:true,topup_enabled:false,effects_enabled:false,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:false,inventory:await loadInventory(env,auth.user.id),...await loadWalletTransactions(env,auth.user.id)});
   }
   if(request.method==='GET'&&path==='shop/catalog'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:true,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),
+    return json({ok:true,effects_enabled:false,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:false,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),
       wallet:await loadWallet(env,auth.user.id,auth.user),inventory:await loadInventory(env,auth.user.id),
       topup:{enabled:false,providers:[{id:'paypal',label:'PayPal',enabled:false},{id:'stripe',label:'Karte / Apple Pay / Google Pay',enabled:false}],
       packs:TOPUP_PACKS,message:'Aufladung mit echtem Geld ist noch nicht aktiviert, bis PayPal/Stripe echt verbunden sind. Kaufen geht jetzt mit Coins oder Diamanten.'}});
@@ -6205,49 +4975,14 @@ async function handleApiRequest(context){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     return await handleGiftsReceived(env,auth.user);
   }
-  if(request.method==='GET'&&path==='studio'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureStudioTables(env);
-    const joined=await env.DB.prepare('SELECT kind FROM studio_interests WHERE user_id=?').bind(auth.user.id).all().catch(()=>({results:[]}));
-    return json({ok:true,current:await studioPeriod(env,auth.user.id,7,0),previous:await studioPeriod(env,auth.user.id,14,7),joined:(joined.results||[]).map(x=>x.kind),creator_shop_enabled:false,marketplace_enabled:false,payout_enabled:false});
-  }
-  if(request.method==='POST'&&path==='studio/join'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;const body=await safeBody(request);
-    const kinds=['creator_shop','marketplace','start_week','friendly_community'];if(!kinds.includes(body.kind))return json({ok:false,error:'Unbekannte Teilnahme'},400);
-    await ensureStudioTables(env);await env.DB.prepare('INSERT OR IGNORE INTO studio_interests (user_id,kind) VALUES (?,?)').bind(auth.user.id,body.kind).run();
-    return json({ok:true,kind:body.kind,joined:true,enabled:false});
-  }
   if(request.method==='GET'&&path==='me/stats'){
-    // Eigene Statistiken (Runde 13): Identitaet nur aus der Session,
-    // kein user_id/creator_id-Parameter (keine Fremdabfrage). Echte
-    // COUNT(*)-Werte; eine echte 0 bleibt 0, Fehler sind keine Nullen.
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     await ensureVisibilityColumns(env);
     const me=auth.user.id;
     const row=await env.DB.prepare(`SELECT
       (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS following,
-      (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS followers,
-      (SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=lu.id) OR (bl.blocker_id=lu.id AND bl.blocked_id=?))) AS likes_received,
-      (SELECT COUNT(*) FROM comments c JOIN videos v ON v.id=c.video_id JOIN users cu ON cu.id=c.user_id WHERE v.user_id=? AND ${eligibleTarget('cu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=cu.id) OR (bl.blocker_id=cu.id AND bl.blocked_id=?))) AS comments_received,
-      (SELECT COUNT(*) FROM videos WHERE user_id=?) AS videos_count`).bind(me,me,me,me,me,me,me,me,me,me,me,me,me).first();
-    return json({ok:true,stats:{following:row?.following||0,followers:row?.followers||0,
-      likes_received:row?.likes_received||0,comments_received:row?.comments_received||0,
-      videos_count:row?.videos_count||0}});
-  }
-  if(request.method==='GET'&&path==='videos/config'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,upload_enabled:UPLOAD_ENABLED,reason:'media_storage_not_configured',message:UPLOAD_DISABLED_ERROR});
-  }
-  if(request.method!=='GET'&&/^videos\/[1-9]\d*\/comments$/.test(path)){ // 109: Text-Kommentar ehrlich voice_only statt upload_disabled
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
-  }
-  if(request.method!=='GET'&&(path==='videos'||path.startsWith('videos/')||path==='upload')){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
-  }
-  if(request.method==='GET'&&path.startsWith('media/')){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:false,error:'Video nicht gefunden'},404);
+      (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS followers`).bind(me,me,me,me,me,me).first(); // 124 keine Video-Zaehler
+    return json({ok:true,stats:{following:row?.following||0,followers:row?.followers||0}});
   }
   if(request.method==='POST'&&path==='resend-verification'){
     const body=await safeBody(request);const email=normalizeEmail(body.email);
@@ -6259,8 +4994,9 @@ async function handleApiRequest(context){
         const attempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM registration_attempts WHERE (ip_hash=? OR email=?) AND created_at>datetime('now','-1 hour')").bind(ipHash,email).first();
         if(!attempts||attempts.count<5){
           await env.DB.prepare('INSERT INTO registration_attempts (ip_hash,email) VALUES (?,?)').bind(ipHash,email).run();
-          const user=await env.DB.prepare('SELECT id,display_name,email,email_verified_at FROM users WHERE lower(email)=?').bind(email).first();
-          if(user&&!user.email_verified_at){
+          const user=await env.DB.prepare('SELECT id,display_name,email,email_verified_at,is_test_bot FROM users WHERE lower(email)=?').bind(email).first();
+          // 124: kein Token/Mail an Test-Bot/.invalid (generisch 202)
+          if(user&&!user.email_verified_at&&!strictBot104(user.is_test_bot)&&!/\.invalid$/i.test(user.email||'')){
             await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
             await env.DB.prepare("UPDATE email_verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL").bind(user.id).run();
             const token=randomToken();
@@ -6294,7 +5030,7 @@ async function handleApiRequest(context){
     if(!birthdateCheck.ok)return json({ok:false,error:birthdateCheck.error,code:birthdateCheck.code},birthdateCheck.status);
     if(!isValidUsername(username))return json({ok:false,code:'username_invalid',error:'Benutzername: bitte 3 bis 30 Zeichen, nur Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich (keine Leerzeichen).'},400);
     if(isReservedUsername(username)||isImpersonatingName(displayName,username))return json({ok:false,code:'username_reserved',error:'Dieser Name ist reserviert. Bitte wähle einen anderen.'},400);
-    if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
+    if(!isValidEmail(email)||/\.invalid$/i.test(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben. Ausgedachte .invalid-Adressen gehen nicht; es wurde kein Konto angelegt und keine E-Mail gesendet.'},400); // 124 Token/Mail an Bot/.invalid war moeglich
     if(typeof body.display_name==='string'&&body.display_name.trim().length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
     if(typeof body.password!=='string'||body.password.length<8||body.password.length>200)return json({ok:false,error:'Passwort muss 8 bis 200 Zeichen haben'},400); // Snapshot 55: Kappe wie app.js
     if(body.bio!==undefined&&body.bio!==null&&typeof body.bio!=='string')return json({ok:false,code:'bio_invalid',error:'Bio: bitte Text eingeben.'},400); // Snapshot 73 (KI8)
@@ -6342,7 +5078,7 @@ async function handleApiRequest(context){
     }
     const link=`${emailLinkOrigin(env,url)}/api/verify-email?token=${token}`;
     const sent=await sendVerificationEmail(env,email,displayName,link);
-    return json({ok:true,id:userId,city,email_sent:sent,message:sent?'Bitte prüfe dein E-Mail-Postfach und klicke auf den Bestätigungslink. Keine Mail bekommen? Im Anmeldebereich kannst du sie erneut senden lassen.':'Konto erstellt, aber die Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte lasse sie dir im Anmeldebereich erneut senden.'},201);
+    return json({ok:true,id:userId,city,email_sent:sent,message:sent?'Bitte prüfe dein E-Mail-Postfach und klicke auf den Bestätigungslink – danach bist du direkt in der App angemeldet. Die E-Mail kann auch im Spam-Ordner landen, bitte dort nachsehen. Keine Mail bekommen? Im Anmeldebereich kannst du sie erneut senden lassen.':'Konto erstellt, aber die Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte lasse sie dir im Anmeldebereich erneut senden.'},201);
   }
   if(request.method==='GET'&&path==='verify-email'){
     // Nur Zwischenseite, NICHTS aendern, kein DB-Lookup (Scanner/Prefetch).
@@ -6464,18 +5200,6 @@ async function handleApiRequest(context){
     const sessionTokenValue=await createSession(env,user.id,request);
     return json({ok:true,user:selfUser(user),session:{expires_in:SESSION_MAX_AGE},...(appealOnly?{appeal_only:true,suspension:susp96,message:susp96.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt. Du kannst in der App Einspruch einlegen.':`🚫 Konto gesperrt${susp96.until?` bis ${new Date(susp96.until).toLocaleString('de-DE')}`:''}. Du kannst in der App Einspruch einlegen.`}:{})},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
   }
-  if(request.method==='GET'&&path==='confirm-device-change'){
-    // Alt-Link aus frueheren E-Mails: nichts aendern, keine Sessions
-    // widerrufen, nur erklaeren, dass Anmeldung ueberall geht.
-    return deviceChangeConfirmPage();
-  }
-  if(request.method==='POST'&&path==='confirm-device-change'){
-    // Alt-Clients: ehrlich ok, aber keine Aenderung noetig.
-    return json({ok:true,device_changed:false,sessions_revoked:false,code:'device_change_not_needed',message:'Kein Gerätewechsel mehr nötig: Anmeldung ist auf mehreren Geräten erlaubt, bestehende Anmeldungen bleiben gültig.'});
-  }
-  // /api/stats (Runde 13 entfernt): lieferte Zaehler fuer beliebige
-  // creator_id/video_id und Fake-0 ohne Parameter. Eigene Zahlen gibt
-  // es nur noch ueber /api/me/stats, Admin-Zahlen ueber /api/admin/stats.
   if(request.method==='POST'&&path==='follow'){
     // Actor: Session+verifiziert+nicht gesperrt+18-120 Berlin (auch Admin).
     // Ziel nur sichtbar/eligible/nicht blockiert, sonst generisch 404
@@ -6520,58 +5244,6 @@ async function handleApiRequest(context){
     if(!await followableUser(env,me.id,targetId))
       return json({ok:false,code:'target_not_found',error:'Nutzer nicht gefunden'},404);
     return json({ok:true,following:true,requested:false,followers:await eligibleFollowerCount(env,targetId)});
-  }
-  if(request.method==='POST'&&path==='like'){
-    // Wie Follow; Video muss fuer mich sichtbar sein (visibleVideoWhere,
-    // dieselbe Sichtbarkeit wie Feed/Kommentare). Selbst-Like bleibt
-    // erlaubt (1 Like/Konto, idempotent, eigenes Video ist sichtbar).
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    const me=auth.user;await ensureVisibilityColumns(env);
-    const parsed=await readActionBody(request,'video_id',['like','unlike']);
-    if(parsed.error)return parsed.error;
-    const videoId=parsed.body.video_id;
-    if(!await rateLimit(env,me.id,'video_like',120,'minute'))
-      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
-    if(parsed.body.action==='unlike'){
-      await env.DB.prepare('DELETE FROM video_likes WHERE user_id=? AND video_id=?')
-        .bind(me.id,videoId).run();
-      const visible=await visibleRealVideo(env,me.id,videoId);
-      return json({ok:true,liked:false,
-        likes:visible?await eligibleLikeCount(env,videoId):null});
-    }
-    if(!await visibleRealVideo(env,me.id,videoId))
-      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden'},404);
-    await env.DB.prepare(`INSERT OR IGNORE INTO video_likes (user_id,video_id)
-      SELECT ?,v.id FROM videos v JOIN users u ON u.id=v.user_id
-      LEFT JOIN profiles p ON p.user_id=u.id
-      WHERE v.id=? AND ${visibleVideoWhere()}`)
-      .bind(me.id,videoId,me.id,me.id,me.id,me.id,me.id,me.id,me.id).run();
-    if(!await visibleRealVideo(env,me.id,videoId))
-      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden'},404);
-    return json({ok:true,liked:true,likes:await eligibleLikeCount(env,videoId)});
-  }
-  // 111: Text unter Voice-Pfad ehrlich voice_only statt 405
-  // (Voice-Report comments/voice/<id>/report bleibt echt).
-  if(request.method!=='GET'&&path.startsWith('comments/voice/')
-     &&path.split('/').some(seg=>['text','message','messages','nachricht','textnachricht','send-text','text-message'].includes(seg))){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
-  }
-  if(path==='comments/voice'||path.startsWith('comments/voice/'))return handleCommentVoice(request,env,url,path); // 89
-  if(request.method==='GET'&&path==='comments'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    const rawVideoId=url.searchParams.get('video_id');const videoId=Number(rawVideoId);
-    if(!rawVideoId||!Number.isInteger(videoId)||videoId<1)return json({ok:false,error:'Ungültiges Video'},400);
-    if(!await visibleRealVideo(env,auth.user.id,videoId))return json({ok:false,error:'Video nicht gefunden'},404);
-    const rows=await env.DB.prepare(`SELECT comments.id,comments.body,comments.created_at,users.id AS user_id,users.username,users.display_name,users.is_test_bot FROM comments JOIN users ON users.id=comments.user_id WHERE comments.video_id=? AND COALESCE(comments.moderation_status,'visible')='visible' AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?)) ORDER BY comments.id DESC LIMIT 100`).bind(videoId,auth.user.id,auth.user.id).all();
-    const commentEffects=await activeEffectsFor(env,(rows.results||[]).map(c=>c.user_id));
-    return json({ok:true,comments:(rows.results||[]).map(c=>({id:c.id,body:safePublicText(c.body,500,'🚫 Entfernter Kommentar','comment'),created_at:c.created_at,user_id:c.user_id,username:safeUsername(c.username),display_name:safeProfileName(c.display_name,c.username),is_test_bot:strictBot104(c.is_test_bot),...effectView(commentEffects.get(c.user_id))}))}); // 106: Bot erkennbar
-  }
-  if(request.method==='POST'&&path==='comments'){
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    // Snapshot 88 (Hats): Ausserhalb Live/Spiele alles per
-    // Sprachnachricht - Text-Kommentare ehrlich ablehnen.
-    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
   }
   if(request.method==='POST'&&path==='location'){return json({ok:false,error:'Bitte den groben Dating-Standort verwenden'},410)}
   // Snapshot 109 (6386): Text-Varianten ehrlich voice_only statt
@@ -7323,7 +5995,7 @@ async function handleApiRequest(context){
     // Nutzer, Rollen, Guthaben, Kaeufe, Audit und System nur ab Admin.
     // Alle Wege: echte Session + E-Mail bestaetigt + nicht gesperrt +
     // Alter 18-120 Europe/Berlin (requireAdult in beiden Guards).
-    const moderationRoute=['admin/reports','admin/reports/action','admin/content','admin/content/action','admin/content/voice-audio'].includes(path); // Snapshot 90 (4486)
+    const moderationRoute=['admin/reports','admin/reports/action','admin/content/voice-audio'].includes(path); // 124 Content-Liste/Aktion (Videos/Kommentare) entfernt // Snapshot 90 (4486)
     const auth=moderationRoute?await requireModerator(request,env):await requireAdmin(request,env);
     if(auth.error)return auth.error;
     const admin=auth.user;
@@ -7550,15 +6222,14 @@ async function handleApiRequest(context){
 
     if(request.method==='GET'&&path==='admin/reports'){
       const status=['open','reviewing','actioned','dismissed'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):'open';
-      const context=['dating','chat','profile','comment_voice','dating_voice','live_voice','room_voice','friend_voice'].includes(url.searchParams.get('context'))?url.searchParams.get('context'):null; // 114 Gruppen-/Freunde-Voice // Snapshot 90 (4485)
-      await ensureReportTargetColumns(env);await ensureCommentVoiceTable(env);await ensureLiveTables(env);
+      const context=['dating','chat','profile','dating_voice','live_voice','room_voice','friend_voice'].includes(url.searchParams.get('context'))?url.searchParams.get('context'):null; // 114 Gruppen-/Freunde-Voice // Snapshot 90 (4485)
+      await ensureReportTargetColumns(env);await ensureLiveTables(env);
       const limit=adminLimit(url,100),offset=adminOffset(url);
       const stmt=env.DB.prepare(`SELECT r.id,r.context,r.reason,r.details,r.status,r.created_at,
           r.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,
           r.reported_id,tu.username AS reported_username,tu.display_name AS reported_name,
           tu.role AS reported_role,tu.is_admin AS reported_is_admin,tu.is_main_admin AS reported_is_main_admin_flag,tu.is_test_bot AS reported_is_test_bot,ru.is_test_bot AS reporter_is_test_bot,
           msg.body AS reported_message, r.target_type, r.target_id,
-          cv.duration_ms AS comment_voice_duration, cv.mime AS comment_voice_mime, cv.deleted_at AS comment_voice_deleted,
           dv.duration_ms AS dating_voice_duration, dv.mime AS dating_voice_mime, dv.deleted_at AS dating_voice_deleted,
           lv.duration_ms AS live_voice_duration, lv.mime AS live_voice_mime,
           rv.duration_ms AS room_voice_duration, rv.mime AS room_voice_mime, rv.deleted_at AS room_voice_deleted,
@@ -7566,7 +6237,6 @@ async function handleApiRequest(context){
         FROM reports r
         JOIN users ru ON ru.id=r.reporter_id JOIN users tu ON tu.id=r.reported_id
         LEFT JOIN messages msg ON msg.id=r.message_id
-        LEFT JOIN comment_voice_messages cv ON r.target_type='comment_voice' AND cv.id=CAST(r.target_id AS INTEGER)
         LEFT JOIN dating_voice_messages dv ON r.target_type='dating_voice' AND dv.id=CAST(r.target_id AS INTEGER)
         LEFT JOIN live_voice_messages lv ON r.target_type='live_voice' AND lv.id=CAST(r.target_id AS INTEGER)
         LEFT JOIN chatroom_voice_messages rv ON r.target_type='room_voice' AND rv.id=CAST(r.target_id AS INTEGER)
@@ -7578,12 +6248,12 @@ async function handleApiRequest(context){
       // Snapshot 74 (KI8, 2880): Alt-Text/Namen nicht roh ins Panel
       // (Bidi/HTML aus Altbestand, wie app.js moderation/reports).
       const reports=(rows.results||[]).map(r=>({
-        id:r.id,context:['dating','chat','profile','comment_voice','dating_voice','live_voice','room_voice','friend_voice'].includes(r.context)?r.context:'profile',
-        voice:['comment_voice','dating_voice','live_voice','room_voice','friend_voice'].includes(r.target_type)&&/^[1-9]\d*$/.test(String(r.target_id||''))
+        id:r.id,context:['dating','chat','profile','dating_voice','live_voice','room_voice','friend_voice'].includes(r.context)?r.context:'profile',
+        voice:['dating_voice','live_voice','room_voice','friend_voice'].includes(r.target_type)&&/^[1-9]\d*$/.test(String(r.target_id||''))
           ?{type:r.target_type,id:Number(r.target_id),
-            duration_ms:r.target_type==='comment_voice'?r.comment_voice_duration:r.target_type==='dating_voice'?r.dating_voice_duration:r.target_type==='room_voice'?r.room_voice_duration:r.target_type==='friend_voice'?r.friend_voice_duration:r.live_voice_duration,
-            mime:r.target_type==='comment_voice'?r.comment_voice_mime:r.target_type==='dating_voice'?r.dating_voice_mime:r.target_type==='room_voice'?r.room_voice_mime:r.target_type==='friend_voice'?r.friend_voice_mime:r.live_voice_mime,
-            deleted:!!(r.target_type==='comment_voice'?r.comment_voice_deleted:r.target_type==='dating_voice'?r.dating_voice_deleted:r.target_type==='room_voice'?r.room_voice_deleted:r.target_type==='friend_voice'?r.friend_voice_deleted:false),
+            duration_ms:r.target_type==='dating_voice'?r.dating_voice_duration:r.target_type==='room_voice'?r.room_voice_duration:r.target_type==='friend_voice'?r.friend_voice_duration:r.live_voice_duration,
+            mime:r.target_type==='dating_voice'?r.dating_voice_mime:r.target_type==='room_voice'?r.room_voice_mime:r.target_type==='friend_voice'?r.friend_voice_mime:r.live_voice_mime,
+            deleted:!!(r.target_type==='dating_voice'?r.dating_voice_deleted:r.target_type==='room_voice'?r.room_voice_deleted:r.target_type==='friend_voice'?r.friend_voice_deleted:false),
             audio_url:`/api/admin/content/voice-audio?type=${r.target_type}&id=${Number(r.target_id)}`}:null,
         reason:['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(r.reason)?r.reason:'other',
         details:r.details?safePublicText(r.details,500,'','report').replace(/[<>]/g,''):r.details, // 106: Melder-Zitat fuer Team lesbar, nicht als Chat versteckt
@@ -7648,63 +6318,14 @@ async function handleApiRequest(context){
       return json({ok:true,status:newStatus});
     }
 
-    if(request.method==='GET'&&path==='admin/content'){
-      const typeRaw=url.searchParams.get('type');
-      const type=['videos','comments','comment_voice'].includes(typeRaw)?typeRaw:(typeRaw===null?'videos':null); // 89
-      if(!type)return json({ok:false,code:'invalid_type',error:'Ungültiger Inhaltstyp.'},400);
-      const status=['visible','hidden'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):null;
-      const limit=adminLimit(url,50),offset=adminOffset(url),like=adminSearch(url);
-      let rows;
-      if(type==='videos'){
-        const clauses=[],binds=[];
-        if(status){clauses.push('v.moderation_status=?');binds.push(status)}
-        if(like){clauses.push("(lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\')");binds.push(like,like,like)}
-        rows=await env.DB.prepare(`SELECT v.id,v.user_id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,
-            v.title,v.description,v.video_url,v.visibility,v.views,v.moderation_status,v.created_at,
-            (SELECT COUNT(*) FROM comments c WHERE c.video_id=v.id) AS comments_count
-          FROM videos v JOIN users u ON u.id=v.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
-          ORDER BY v.created_at DESC,v.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
-      }else if(type==='comments'){
-        const clauses=[],binds=[];
-        if(status){clauses.push('c.moderation_status=?');binds.push(status)}
-        if(like){clauses.push("(lower(c.body) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\')");binds.push(like,like)}
-        rows=await env.DB.prepare(`SELECT c.id,c.video_id,c.live_session_id,c.user_id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,
-            c.body,c.moderation_status,c.created_at
-          FROM comments c JOIN users u ON u.id=c.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
-          ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
-      }else{ // 89: Voice-Kommentare moderieren (kein Audio in der Liste)
-        const clauses=['c.deleted_at IS NULL'],binds=[];
-        if(status){clauses.push('c.moderation_status=?');binds.push(status)}
-        if(like){clauses.push("lower(u.username) LIKE ? ESCAPE '\\'");binds.push(like)}
-        rows=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,
-            c.mime,c.duration_ms,c.moderation_status,c.created_at
-          FROM comment_voice_messages c JOIN users u ON u.id=c.user_id WHERE ${clauses.join(' AND ')}
-          ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
-      }
-      const canSeeRoles=actorRank>=roleRank('admin');
-      const items=(rows.results||[]).map(x=>{
-        const {role,is_admin,is_main_admin,...rest}=x; // is_main_admin nie ausgeben (nur Superadmin-Flag unten)
-        // Snapshot 74 (KI8, 2880): Alt-Text/Namen/URL nicht roh.
-        rest.username=safeUsername(x.username);rest.display_name=safeProfileName(x.display_name,x.username);
-        if('title' in rest)rest.title=safePublicText(x.title,200,'Video','video-title').replace(/[<>]/g,'');
-        if('description' in rest)rest.description=safePublicText(x.description,500,'','video-title').replace(/[<>]/g,'');
-        if('body' in rest)rest.body=safePublicText(x.body,500,'🚫 Entfernter Kommentar','comment').replace(/[<>]/g,'');
-        if('video_url' in rest)rest.video_url=safeVideoUrl(x.video_url);
-        return {...rest,
-          ...(canSeeRoles?{owner_role:effectiveRole(x)}:{}),
-          ...(actorRole==='superadmin'?{owner_is_main_admin:isMainAdmin(x)}:{})};
-      });
-      return json({ok:true,type,items});
-    }
-
     if(request.method==='GET'&&path==='admin/content/voice-audio'){ // Snapshot 90 (4486): Voice-Meldung anhoeren, kein Audio in Listen
       const type=voiceReportKind(url.searchParams.get('type'));
       const rawId=url.searchParams.get('id');
       if(!type||!rawId||!/^[1-9]\d*$/.test(rawId)||!Number.isSafeInteger(Number(rawId)))
         return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
-      await ensureCommentVoiceTable(env);await ensureLiveTables(env);await ensureReportTargetColumns(env);
-      const table=type==='comment_voice'?'comment_voice_messages':type==='dating_voice'?'dating_voice_messages':type==='room_voice'?'chatroom_voice_messages':type==='friend_voice'?'friend_voice_messages':'live_voice_messages'; // 114
-      const ownerCol=(type==='dating_voice'||type==='room_voice'||type==='friend_voice')?'sender_id':'user_id';
+      await ensureLiveTables(env);await ensureReportTargetColumns(env);
+      const table=type==='dating_voice'?'dating_voice_messages':type==='room_voice'?'chatroom_voice_messages':type==='friend_voice'?'friend_voice_messages':'live_voice_messages'; // 124 kein Kommentar-Voice
+      const ownerCol=type==='live_voice'?'user_id':'sender_id';
       const row=await env.DB.prepare(`SELECT x.id,x.${ownerCol} AS user_id,x.mime,x.data_base64,x.byte_size,x.duration_ms,${type==='live_voice'?'NULL':"x.deleted_at"} AS deleted_at,u.username,u.role,u.is_admin,u.is_main_admin
         FROM ${table} x JOIN users u ON u.id=x.${ownerCol} WHERE x.id=?`).bind(Number(rawId)).first().catch(()=>null);
       if(!row||row.deleted_at)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
@@ -7724,29 +6345,6 @@ async function handleApiRequest(context){
       return new Response(bytes,{status:200,headers:{'content-type':row.mime,'content-length':String(bytes.length),'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
     }
 
-    if(request.method==='POST'&&path==='admin/content/action'){
-      const body=await safeBody(request);
-      const type=['videos','comments','comment_voice','comment_voice_messages'].includes(body.type)?body.type:null; // 89
-      const table=type&&type.startsWith('comment_voice')?'comment_voice_messages':type;
-      const id=body.id,action=['hide','restore','delete'].includes(body.action)?body.action:null; // Snapshot 73 (KI8): strikt
-      if(!type||!Number.isSafeInteger(id)||id<1||!action)return json({ok:false,error:'Ungültige Moderationsaktion'},400);
-      const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin,u.is_main_admin,${table==='comment_voice_messages'?'x.deleted_at':'NULL'} AS deleted_at
-        FROM ${table} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
-      if(!item||item.deleted_at)return json({ok:false,error:'Inhalt nicht gefunden'},404); // Snapshot 90 (4486): geloeschte Voice bleibt weg
-      if(isMainAdminName(item)&&item.user_id!==admin.id&&action!=='restore') // Snapshot 97
-        return actorRank<roleRank('admin')
-          ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
-          :json({ok:false,code:'main_admin_protected',error:'Inhalte des Haupt-Admins kann nur er selbst moderieren'},403);
-      if(item.user_id!==admin.id&&roleRank(effectiveRole(item))>actorRank)
-        return actorRank<roleRank('admin')
-          ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
-          :json({ok:false,error:'Du kannst Inhalte eines höheren Rangs nicht moderieren'},403);
-      if(action==='delete')await env.DB.prepare(`DELETE FROM ${table} WHERE id=?`).bind(id).run();
-      else await env.DB.prepare(`UPDATE ${table} SET moderation_status=? WHERE id=?`).bind(action==='hide'?'hidden':'visible',id).run();
-      await audit('content-'+action,item.user_id,{type,content_id:id});
-      return json({ok:true,type,id,action,moderation_status:action==='delete'?null:(action==='hide'?'hidden':'visible')});
-    }
-
     return json({ok:false,error:'Route nicht gefunden'},404);
   }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
@@ -7763,7 +6361,6 @@ function apiErrorResponse(error){
   if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
   if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
   if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415);
-  if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Bitte später erneut versuchen.'},503);
   console.error(error);return json({ok:false,code:'temporarily_unavailable',error:'Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.'},503) /* 110/6446 nie Interner Fehler */;
 }
 export async function onRequest(context){

@@ -1,3 +1,10 @@
+// Snapshot 124 (KI7, 7861-7870), Version 2027.01.01-120:
+// Hats: Nicht-Kern komplett geloescht - doppelte Chatlisten-
+// Aliase chatliste/inbox/threads + whatsapp/group (Singular)
+// ehrlich 410 (Kern: whatsapp + whatsapp/groups). WhatsApp-
+// Suche serverseitig (?q=/?search=, Konflikt 400, LIKE-
+// escaped, vor Pagination, ETag inkl. Suche), ETag '*' gibt
+// nie mehr 304 (konto-gebunden bleibt me.id + Router-Session).
 // Snapshot 123 (KI9, 7781-7790), Version 2027.01.01-119:
 // D1-Bind-Limit (100): Mitglieder-Vorschau/Gruppen-Mitglieder-
 // Lookup gechunked (>100 Gruppen bzw. >98 Mitglieder war 503),
@@ -3569,6 +3576,11 @@ async function handleChatRoomsInner(request, env, path) {
       .replace(/_/g, '-').replace(/\+/g, '-')) // 103 send+text/friend+voice
       .filter(Boolean) : [];
   const method = request.method.toUpperCase();
+  // 124/7870: doppelte Chatlisten-Aliase komplett geloescht
+  // (Kern ist nur whatsapp), ehrlich 410 auch ohne DB/Auth.
+  if (['chatliste', 'inbox', 'threads'].includes(seg[0]))
+    return fail(410, 'feature_removed',
+      'Diese Chatliste wurde entfernt. Bitte die Chatliste (whatsapp) verwenden.');
 
   const TEXT_SEGS = ['text', 'message', 'messages', 'comment',
     'comments', 'image', 'images', 'sticker', 'gif', 'location',
@@ -3612,7 +3624,7 @@ async function handleChatRoomsInner(request, env, path) {
     (posInt(seg[0]) && seg[1] === 'messages') ||
     (posInt(seg[0]) && seg[1] === 'voice' && seg.length >= 3 &&
       seg.slice(2).some(segText)) ||
-    (['whatsapp', 'chatliste', 'inbox', 'threads'].includes(seg[0]) &&
+    (['whatsapp'].includes(seg[0]) && // 124 Aliase oben 410
       seg.length >= 2 && seg.slice(1).some(segText) &&
       !(seg.length === 2 && seg[1] === 'poll')) || // 114 poll!=Umfrage
     (posInt(seg[0]) && segText(seg[1]));
@@ -3743,7 +3755,7 @@ async function handleChatRoomsInner(request, env, path) {
   // Senden/Hoeren: Gruppe POST/GET :roomId/voice, Einzel
   // friend-voice, Dating match-voice + Anruf app.js
   // /api/matches/:id/call/signal|signals. Nur Voice.
-  if (['whatsapp', 'chatliste', 'inbox', 'threads'].includes(seg[0])) {
+  if (seg[0] === 'whatsapp') { // 124 nur Kern-Chatliste
     const waUnavailable = () => fail(503, 'chat_list_unavailable',
       'Chatliste gerade nicht verfügbar. Es wurde nichts geändert. Bitte gleich noch einmal versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
@@ -3762,7 +3774,12 @@ async function handleChatRoomsInner(request, env, path) {
       created_at: safeTimestamp(r.last_voice_at),
       audio_url: audioUrl(r.last_voice_id) } : null;
     const waUnread = r => Math.max(0, Math.floor(Number(r.unread_count) || 0));
-    async function waList(limit, typeFilter, offset = 0) {
+    async function waList(limit, typeFilter, offset = 0, search124 = '') {
+      // 124/7863: Suche vor Pagination (SQL-LIKE, escaped) -
+      // sonst fehlten Treffer hinter der ersten Seite.
+      const like124 = search124
+        ? '%' + search124.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%'
+        : null;
       const chats = []; let hasMore = false;
       const fetchN = limit + offset; // 117/7163 Offset-Seite echt
       const mainOn = isMainAdminModeOn(me) ? 1 : 0;
@@ -3815,13 +3832,24 @@ async function handleChatRoomsInner(request, env, path) {
               AND (?=1 OR NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id)
                        OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))
+              ${like124 ? `AND (lower(r.name) LIKE ? ESCAPE '\\'
+                    OR lower(cu.username) LIKE ? ESCAPE '\\'
+                    OR lower(COALESCE(cu.display_name,'')) LIKE ? ESCAPE '\\'
+                    OR EXISTS (SELECT 1 FROM chat_room_members sm
+                                 JOIN users su2 ON su2.id=sm.user_id
+                                WHERE sm.room_id=r.id
+                                  AND sm.role IN ('creator','moderator','member')
+                                  AND (lower(su2.username) LIKE ? ESCAPE '\\'
+                                    OR lower(COALESCE(su2.display_name,'')) LIKE ? ESCAPE '\\')))` : ''}
             ORDER BY COALESCE(julianday(lv.created_at),
                        julianday(r.created_at),0) DESC,
                      COALESCE(lv.id,0) DESC,r.id DESC -- 123 Instant, 121 Tiebreak
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, mainOn, mainOn, me.id, me.id,
-            mainOn, me.id, me.id, fetchN + 1).all();
+            mainOn, me.id, me.id,
+            ...(like124 ? [like124, like124, like124, like124, like124] : []),
+            fetchN + 1).all();
         // 121/7582: fetchN+1 je Typ behalten, NICHT auf fetchN
         // kappen - die globale Sortierung + Offset-Seite braucht
         // den (fetchN+1)-ten Chat, sonst duplizierte/fehlten
@@ -3914,10 +3942,13 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
+              ${like124 ? `AND (lower(u.username) LIKE ? ESCAPE '\\'
+                    OR lower(COALESCE(u.display_name,'')) LIKE ? ESCAPE '\\')` : ''}
             ORDER BY COALESCE(julianday(lv.created_at),0) DESC,
                      COALESCE(lv.id,0) DESC,u.id DESC LIMIT ?`) // 123 Instant
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
-            me.id, me.id, fetchN + 1).all();
+            me.id, me.id,
+            ...(like124 ? [like124, like124] : []), fetchN + 1).all();
         if ((results || []).length > fetchN) hasMore = true;
         for (const r of (results || [])) { // 121/7582 fetchN+1 behalten
           const other = waPerson(r.user_id, r.username, r.display_name,
@@ -3965,11 +3996,14 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
+              ${like124 ? `AND (lower(u.username) LIKE ? ESCAPE '\\'
+                    OR lower(COALESCE(u.display_name,'')) LIKE ? ESCAPE '\\')` : ''}
             ORDER BY COALESCE(julianday(lv.created_at),
                        julianday(mt.created_at),0) DESC,
                      COALESCE(lv.id,0) DESC,mt.id DESC -- 123 Instant
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
+            ...(like124 ? [like124, like124] : []),
             // 117/7161: Gate erst nach SQL - Kandidaten holen,
             // gueltige bis fetchN+1 sammeln statt Limit vorher.
             // 118/7261: Deckel als Variable (s. has_more unten).
@@ -4132,13 +4166,23 @@ async function handleChatRoomsInner(request, env, path) {
       const q121 = {};
       for (const [k, v] of url.searchParams.entries()) {
         const lk = k.toLowerCase();
-        if (!['limit', 'type', 'offset', 'v', '_'].includes(lk))
+        if (!['limit', 'type', 'offset', 'q', 'search', 'v', '_'].includes(lk)) // 124/7863 Suche
           return fail(400, 'query_option_unsupported',
             'Diese Option gibt es in der Chatliste nicht.');
         if (q121[lk] !== undefined && q121[lk] !== v)
           return fail(400, 'query_conflict',
             'Widersprüchliche Angaben in der Chatliste. Bitte nur einen Wert je Option senden.');
         q121[lk] = v; }
+      // 124/7863: q/search sind dieselbe Suche - Widerspruch
+      // ehrlich 400 statt still erste Wahl (Query-Konflikt).
+      if (q121.q !== undefined && q121.search !== undefined
+          && q121.q.trim() !== q121.search.trim())
+        return fail(400, 'query_conflict',
+          'Widersprüchliche Suche in der Chatliste. Bitte nur einen Wert senden.');
+      const search124 = (q121.q ?? q121.search ?? '').trim();
+      if (search124.length > 64 || /[\u0000-\u001f\u007f]/.test(search124))
+        return fail(400, 'invalid_search',
+          'Suche bitte mit maximal 64 Zeichen angeben.');
       const offsetRaw = q121.offset ?? null;
       const offset = offsetRaw === null || offsetRaw === '' ? 0
         : (/^\d{1,5}$/.test(offsetRaw) ? Number(offsetRaw) : NaN);
@@ -4165,7 +4209,8 @@ async function handleChatRoomsInner(request, env, path) {
         ? 100 : Math.min(100, Math.max(1, Number(limitRaw121)));
       let out;
       try { out = await waList(limit,
-        typeFilter && typeFilter !== 'all' ? typeFilter : null, offset); }
+        typeFilter && typeFilter !== 'all' ? typeFilter : null, offset,
+        search124); } // 124/7863
       catch (e) { console.error('whatsapp list', e && e.message); return waUnavailable(); }
       const unreadTotal = out.unread_total; // 116 echt, nicht nur Seite
       // 116/7062: ETag ueber die ganze Antwort - Beschreibung/
@@ -4181,31 +4226,36 @@ async function handleChatRoomsInner(request, env, path) {
       const etag = '"' + (await sha256(JSON.stringify(
         [me.id, out.chats, out.has_more,
          out.next_offset, unreadTotal,
-         offset, typeFilter || 'all', limit]))).slice(0, 32) + '"';
+         offset, typeFilter || 'all', limit,
+         search124.toLowerCase()]))).slice(0, 32) + '"'; // 124 Suche im ETag
       const inm = (request.headers.get('if-none-match') || '')
         .split(',').map(x => { const t = x.trim().replace(/^W\//i, '');
           // 122/7686: quotiert-Grossbuchstaben zaehlt wie klein.
           return /^"[0-9a-f]{32}"$/i.test(t) ? t.toLowerCase()
             : (/^[0-9a-f]{32}$/i.test(t) ? '"' + t.toLowerCase() + '"' : t); });
-      if (inm.includes(etag) || inm.includes('*'))
+      if (inm.includes(etag)) // 124/7864 '*' gibt nie 304 (konto-gebunden)
         return new Response(null, { status: 304, headers: {
           etag, 'cache-control': 'private, no-cache',
           'x-content-type-options': 'nosniff' } });
       return json({ ok: true, chats: out.chats, has_more: out.has_more,
         offset, next_offset: out.next_offset,
+        query: search124 || null, // 124/7863 Suche ehrlich echo
         unread_total: unreadTotal, voice_only: true, etag,
         poll: seg[1] === 'poll', next_poll_after_ms: 5000 },
         200, { etag, 'cache-control': 'private, no-cache' });
     }
+    if (seg.length === 2 && seg[1] === 'group') // 124/7870 Duplikat geloescht
+      return fail(410, 'feature_removed',
+        'Diese Funktion wurde entfernt. Gruppe erstellen geht über whatsapp/groups.');
     if (method === 'POST' && seg.length === 2
-        && ['groups', 'group', 'direct', 'read'].includes(seg[1])) {
+        && ['groups', 'direct', 'read'].includes(seg[1])) {
       const { body, error } = await readBody(request);
       if (error) return error;
       if (['text', 'body', 'message', 'caption', 'transcript',
            'message_text', 'body_text'].some(f =>
             body[f] !== undefined && body[f] !== null && body[f] !== ''))
         return voiceOnlyErr(); // Text ehrlich ablehnen, nie senden
-      if (seg[1] === 'groups' || seg[1] === 'group') {
+      if (seg[1] === 'groups') { // 124 Singular oben 410
         if (unknownOption(body, ['name', 'description', 'member_ids',
             'client_room_id']))
           return optionUnsupported('Diese Option gibt es beim Gruppe-Erstellen nicht.');

@@ -1,3 +1,33 @@
+// Snapshot 124 (KI4, Aufgaben 7831-7840), Version 2027.01.01-120:
+// Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
+// Sieger, versteckte Karten/Quiz-Antworten nie in Views,
+// Bots klar Bot Tim/Lisa (normale Staerke) + Platz uebernehmbar
+// bei gleichem Zustand, Live nur Host+Gaeste ohne Bots, Mensch
+// Safe 5/15/25/35 + Start 0/10/20/30 schlagfrei, Werfen-Pflicht
+// sonst Blitz eigene Figur ins Haus (Arschtritt beim Werfen),
+// 10-s-Deadline System automatisch, Animationen nie zeitgleich
+// (Queue-Vertrag), Ziel-Tanz dancing_tokens dauerhaft.
+// Repariert: (1) Deep-Junk (Symbol/BigInt/Funktion, eigenes
+// toString/valueOf wie {toString:0} aus JSON, Nicht-Plain-Objekte,
+// werfende Getter, zu tiefe/grosse Teilbaeume) an EINER Stelle
+// (scores/winner_seat/turn/last_move/last_roll u. a.) liess
+// Normalize werfen und den GANZEN Zustand als leer/disabled
+// zurueckgeben bzw. BigInt ueberlebte bis zum JSON-Speichern -
+// jetzt wird solcher Junk ehrlich zu null bereinigt, das Spiel
+// bleibt bestehen und ist JSON-sicher/idempotent. (2) Punkte
+// strikt gelesen: [999999]/true/{valueOf} minteten per Number()-
+// Coercion Punkte, nur echte Zahl/Ziffern-String zaehlt.
+// (3) takeoverSeat verweigerte als einziger Bot-Weg den Live-
+// Kontext nicht (Bot-Platz im Live uebernehmbar, obwohl Live
+// nur Host+Gaeste ohne Bots ist) - jetzt null wie seatToBot/
+// botMove/runBots. (4) Overflow: animation_seq-Kappe 1e9 liess
+// die naechste Animation die seq/ID wiederverwenden (Queue-
+// Eintrag >1e9 fiel in Normalize raus, seq sprang auf 0/1) -
+// Kappe jetzt MAX_SAFE_INTEGER-1; move_count/attempts/round-
+// Kappen (100000/99999) liessen Zaehler/Event-IDs in sehr
+// langen Partien zurueckspringen - auf 10 Mio. angehoben.
+// Regeln sonst wie Snapshot 123.
+//
 // Snapshot 123 (KI3, Aufgaben 7721-7730), Ziel 2027.01.01-119:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
 // Sieger, versteckte Karten/Quiz-Antworten nie in Views,
@@ -1889,7 +1919,7 @@ function ludoNormalizeAnimationQueue(st, isLobby, now = Date.now()) {
     try {
       if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
       const seq = e.seq, kind = e.kind;
-      if (!Number.isSafeInteger(seq) || seq < 1 || seq > 1000000000
+      if (!Number.isSafeInteger(seq) || seq < 1 || seq > Number.MAX_SAFE_INTEGER - 1
         || !LUDO_ANIMATION_KINDS.includes(kind)
         || e.id !== `ludo-anim-${seq}-${kind}`
         || !seatOk(e.seat)
@@ -2073,7 +2103,7 @@ function ludoSetAnimation(st, { kind, seat, nextSeat = null,
   const last = st.animation_queue[st.animation_queue.length - 1];
   const seq = Math.max(
     Number.isSafeInteger(st.animation_seq)
-      && st.animation_seq >= 0 && st.animation_seq < 1000000000
+      && st.animation_seq >= 0 && st.animation_seq < Number.MAX_SAFE_INTEGER - 1
       ? st.animation_seq : 0,
     last && Number.isSafeInteger(last.seq) ? last.seq : 0) + 1;
   // Snapshot 116: Ferne Zukunfts-Queue/-Animation (Normalize
@@ -2107,7 +2137,7 @@ function ludoSetAnimation(st, { kind, seat, nextSeat = null,
 // wird geraeumt statt den Zug fuer immer zu blockieren.
 function ludoNormalizeAnimation(st, isLobby, now = Date.now()) {
   st.animation_seq = Number.isSafeInteger(st.animation_seq)
-    && st.animation_seq >= 0 && st.animation_seq <= 1000000000
+    && st.animation_seq >= 0 && st.animation_seq <= Number.MAX_SAFE_INTEGER - 1
     ? st.animation_seq : 0;
   const seatOk = (seat) => seat != null
     && st.players.some((p) => p.seat === String(seat));
@@ -2824,7 +2854,7 @@ function mauNormalize(st) {
     || (!drewNothing && !st.hands[turnSeat]?.includes(st.drawn_card))) {
     st.drawn_card = null; st.after_draw = false; // Snapshot 63: kein Erbe nach Leave
   }
-  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 10000000) : 0;
   const lm = st.last_move;
   st.last_move = lm && st.players.some((p) => p.seat === String(lm.seat))
     && ['play_card', 'draw_card', 'pass'].includes(lm.action)
@@ -3104,7 +3134,7 @@ function dominoNormalize(st) {
   }
   st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
     ? st.turn : 0;
-  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 10000000) : 0;
   st.consecutive_passes = Number.isInteger(st.consecutive_passes)
     ? Math.max(0, Math.min(st.players.length, st.consecutive_passes)) : 0;
   // Snapshot 79 (KI4): Laufendes Spiel kann nie schon alle
@@ -3328,8 +3358,8 @@ function memoryNormalize(st) {
   for (const p of st.players) st.scores[p.seat] = Math.max(0, Number(st.scores[p.seat] || 0));
   st.turn = Number.isInteger(st.turn) && st.turn >= 0
     && st.turn < Math.max(1, st.players.length) ? st.turn : 0;
-  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
-  st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0 ? Math.min(st.attempts, 100000) : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 10000000) : 0;
+  st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0 ? Math.min(st.attempts, 10000000) : 0;
   // Snapshot 71 (KI4): Lobby (phase waiting/lobby) startet sich
   // nicht selbst - vorher setzte die Lobby-Bereinigung flipped=[]
   // und das naechste Normalisieren (View/Speichern nach Leave in
@@ -4217,29 +4247,61 @@ function normalizeStateInner(st) {
   // gegen kaputte Riesen-Strukturen (echte Spielstaende sind klein).
   {
     const path = new WeakSet(); let nodes = 0;
-    const walk = (obj, depth) => {
-      if (!obj || typeof obj !== 'object' || depth > 12 || nodes > 50000) return;
-      if (path.has(obj)) return;
-      path.add(obj); nodes++;
-      if (Array.isArray(obj)) {
-        if (obj.length > 20000) obj.length = 20000;
-        for (let i = 0; i < obj.length; i++) {
-          if (!(i in obj)) obj[i] = null;
-          else if (obj[i] && typeof obj[i] === 'object') {
-            if (path.has(obj[i])) obj[i] = null; else walk(obj[i], depth + 1);
-          }
-        }
-      } else {
-        for (const k of Object.keys(obj)) {
-          const v = obj[k];
-          if (v && typeof v === 'object') {
-            if (path.has(v)) obj[k] = null; else walk(v, depth + 1);
-          }
-        }
-      }
-      path.delete(obj); // geteilte Referenzen (last_roll) sind keine Zyklen
+    // Snapshot 124 (KI4): Deep-Junk ehrlich zu null statt den
+    // ganzen Zustand zu verlieren. Symbol/BigInt/Funktion in
+    // irgendeinem Feld (scores, winner_seat, turn, last_move,
+    // last_roll ...) liess Coercionen (Number/String/Property-
+    // Zugriff) werfen - Normalize gab dann leer/disabled zurueck,
+    // obwohl nur ein Feld kaputt war; BigInt ueberlebte sonst bis
+    // zum JSON-Speichern. Eigenes toString/valueOf (JSON:
+    // {toString:0}) wirft bei jeder Coercion und steht in keinem
+    // echten Spielstand - weg damit. Nicht-Plain-Objekte (Date/
+    // Map/Klassen) und zu tiefe/grosse Teilbaeume werden null,
+    // werfende Getter je Feld null statt Gesamtverlust.
+    const plain = (o) => {
+      const proto = Object.getPrototypeOf(o);
+      return proto === Object.prototype || proto === null;
     };
-    walk(st, 0);
+    const setKey = (obj, k, v) => {
+      // defineProperty statt Zuweisung: '__proto__' setzte sonst
+      // den Prototyp, ein werfender Getter ohne Setter liess die
+      // Zuweisung selbst werfen (Snapshot 124).
+      Object.defineProperty(obj, k, { value: v, writable: true,
+        enumerable: true, configurable: true });
+    };
+    const junkLeaf = (v) => v === undefined
+      || typeof v === 'symbol' || typeof v === 'bigint'
+      || typeof v === 'function';
+    const walk = (obj, depth, root = false) => { // false = Teilbaum ersetzen
+      if (depth > 12 || nodes > 50000 || path.has(obj)) return false;
+      if (!root && !Array.isArray(obj) && !plain(obj)) return false;
+      path.add(obj); nodes++;
+      try {
+        if (Array.isArray(obj)) {
+          if (obj.length > 20000) obj.length = 20000;
+          for (let i = 0; i < obj.length; i++) {
+            let v;
+            try { v = i in obj ? obj[i] : null; } catch { v = null; }
+            if (junkLeaf(v)) setKey(obj, i, null);
+            else if (v && typeof v === 'object'
+              && !walk(v, depth + 1)) setKey(obj, i, null);
+          }
+        } else {
+          for (const k of Object.keys(obj)) {
+            if (k === 'toString' || k === 'valueOf'
+              || k === 'toPrimitive') { delete obj[k]; continue; }
+            let v;
+            try { v = obj[k]; } catch { setKey(obj, k, null); continue; }
+            if (junkLeaf(v)) setKey(obj, k, null);
+            else if (v && typeof v === 'object'
+              && !walk(v, depth + 1)) setKey(obj, k, null);
+          }
+        }
+      } catch { path.delete(obj); return false; }
+      path.delete(obj); // geteilte Referenzen (last_roll) sind keine Zyklen
+      return true;
+    };
+    walk(st, 0, true);
   }
   // Snapshot 64 (KI9): kaputter Altbestand darf nie werfen/haengen.
   // Nicht-Objekt-Sitze sind verloren (left), doppelte Sitz-IDs werden
@@ -4340,20 +4402,29 @@ function normalizeStateInner(st) {
   // (Ranking/Host-Ende/Awards rechnen sonst mit NaN weiter).
   // Snapshot 69: plus Deckel - kein Spiel vergibt je 1 Mio. Punkte.
   for (const p of st.players) {
-    const v = Number(st.scores[p.seat]);
+    // Snapshot 124 (KI4): strikt lesen - Number([999999])/
+    // Number(true)/Number({valueOf}) minteten Punkte aus Junk.
+    const rawScore = st.scores[p.seat];
+    const v = typeof rawScore === 'number' ? rawScore
+      : (typeof rawScore === 'string' && /^\d+$/.test(rawScore.trim())
+        ? Number(rawScore.trim()) : NaN);
     // Snapshot 79 (KI4): Punkte sind immer ganze Zahlen.
     st.scores[p.seat] = Number.isFinite(v) && v > 0
       ? Math.min(Math.floor(v), 1000000) : 0;
   }
-  st.round = Number.isInteger(st.round) && st.round >= 1 ? Math.min(st.round, 99999) : 1;
+  // Snapshot 124: Kappe 99999 liess die Runde in sehr langen
+  // Partien zurueckspringen (nextTurn zaehlt darueber hinaus).
+  st.round = Number.isInteger(st.round) && st.round >= 1 ? Math.min(st.round, 10000000) : 1;
   // Snapshot 79 (KI4): Whitelist-Skalare der View duerfen keine
   // Alt-Objekte sein (type/move_count/attempts als {extra:...}
   // standen roh in der Zuschauer-View).
   st.type = typeof st.type === 'string' ? st.type.slice(0, 40) : null;
+  // Snapshot 124: Kappen wie round (s. oben) - Event-IDs aus
+  // move_count duerfen sich nicht wiederholen.
   st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0
-    ? Math.min(st.move_count, 100000) : 0;
+    ? Math.min(st.move_count, 10000000) : 0;
   st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0
-    ? Math.min(st.attempts, 100000) : 0;
+    ? Math.min(st.attempts, 10000000) : 0;
   st.game_over = strictFlag(st.game_over); // Snapshot 116
   if ('closed' in st) st.closed = strictFlag(st.closed);
   st.title = typeof st.title === 'string' && st.title ? st.title.slice(0, 80) : (isActive(st) ? GAMES[st.type].title : 'Spiel');
@@ -8668,6 +8739,11 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
 // Identitaet am Sitz wechselt, Figuren/Punkte/Zug/Wuerfel bleiben.
 export function takeoverSeat(st, seat, user) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
+  // Snapshot 124 (KI4): Live nur Host+Gaeste, keine Bots - als
+  // einziger Bot-Weg verweigerte takeoverSeat den Live-Kontext
+  // nicht (seatToBot/botMove/runBots taten es schon). Ein Bot-
+  // Platz im Live-Zustand ist kein Gast-Platz zum Uebernehmen.
+  if (isLiveGameContext(st)) return null;
   // Snapshot 68 (KI4): ohne gueltigen User nichts mutieren
   // (vorher warf user.id erst NACH is_ai=false). Snapshot 93:
   // ID nur positiv-ganzzahlig (0/-1/1.5/NaN/Infinity/Riesen-

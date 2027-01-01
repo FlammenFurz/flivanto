@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 124 (KI9, 7881-7890), Zielversion 2027.01.01-120:
+// Kern nur Dating/Chat/Live/Spiele/Profil/Wallet/Geschenke/
+// Support/Admin/News. Seed-Erfolg geht nie verloren: scheitert
+// ein Schritt NACH der Passwort-Rotation, stehen die Einmal-
+// Passwoerter trotzdem in der 503-Antwort an den Haupt-Admin
+// (no-store) statt nur als Hash in der DB. Bot-Loeschung raeumt
+// auch Bot-Raeume ohne echte Mitglieder, Chat-Bilder, Video-
+// Abhaengige VOR dem Video und *_by-/Audit-Referenzen. Kein
+// Mail-Token/Mail an Test-Bot/.invalid zentral in mailTokenLink
+// + sendEmail (Defense in Depth). Status Snapshot 124/-120.
+// 50 Bots echt DB/bestaetigt .invalid/Zufallspasswort je Seed,
+// nie Dating, Wallet alles bis 0 nie negativ, Admin versteckt.
 // Snapshot 122 (KI7, 7661-7670), Zielversion 2027.01.01-118
 // (Versions-/News-/Logo-/APK-Bump macht der Integrator):
 // Bot-Flag Spiel strict, Bot-Standort/Sichtbarkeit/Dating-
@@ -395,7 +407,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-119'; // 123, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-120'; // 124, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -1341,6 +1353,13 @@ function emailReady(env) {
   return emailConfigured(env) && !!canonicalAppOrigin(env);
 }
 async function sendEmail(env, to, subject, html) {
+  // 124/7885: nie Mail an ausgedachte .invalid-Adressen (Test-
+  // Bots) - unzustellbar, Brevo-Bounce/Kontingent, keine private
+  // Adresse in Mails. Aufrufer melden ehrlich/ generisch.
+  if (/\.invalid\s*$/i.test(String(to || ''))) {
+    const e = new Error('email_rejected');
+    e.reason107 = 'email_rejected'; e.retryable107 = false; throw e;
+  }
   // Snapshot 58 (KI8, 1276): Timeout wie legacy.js - ein haengender
   // Mail-Anbieter darf Registrierung/Reset nicht endlos blockieren.
   // 106: EIN Retry bei transientem Fehler (Netz/Timeout/429/5xx),
@@ -1408,6 +1427,14 @@ async function issueEmailToken(env, user, purpose) {
   return { token, id: res.meta?.last_row_id };
 }
 async function mailTokenLink(env, user, purpose) {
+  // 124/7885: kein Mail-Token an Test-Bots/.invalid, auch wenn
+  // ein kuenftiger Aufrufer den Guard vergisst (Reset/Resend
+  // pruefen schon; Bot-Zugang nur per Seed-Rotation).
+  if (strictFlag(user?.is_test_bot)
+      || /\.invalid\s*$/i.test(String(user?.email || ''))) {
+    const e = new Error('email_rejected');
+    e.reason107 = 'email_rejected'; e.retryable107 = false; throw e;
+  }
   // Snapshot 49: alten Link erst nach erfolgreichem Versand entwerten.
   // Vorher loeschte issueEmailToken ihn sofort - schlug der Versand
   // fehl, war der alte Link tot und der neue nie angekommen.
@@ -5277,6 +5304,20 @@ const mainAdminModeOk117 = (u) => !!u && isMainAdmin(u) && adminModeOn(u);
 const TEST_BOT_DOMAIN = 'flivanto-test.invalid';
 const TEST_BOT_MAX = 50; // 104/5861: 50 Test-Bots
 const newTestBotPassword = (n) => `TestBot${n}-🤖-${randomToken(24)}`;
+// 124/7883: Seed-Erfolg verloren - scheiterte ein Schritt nach
+// dem Schreiben der neuen Hashes (Profil/Wallet/Support/Verify),
+// meldete der Seed nur 503 und die Einmal-Passwoerter waren weg
+// (nur Hash in DB, alte Sessions/Passwoerter schon rotiert).
+// Jetzt stehen sie auch in der Fehlerantwort an den Haupt-Admin
+// (json=no-store, nur Haupt-Admin+Modus erreicht den Seed).
+const seedFail124 = (specs, code, message, extra = {}) => fail(503, code,
+  message + ' Die neuen Zufallspasswörter stehen in dieser Antwort (sicher aufbewahren); erneutes Seeden erzeugt wieder neue.',
+  { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30,
+    password_shown_once: true, password_rotation: 'every_seed',
+    test_bots: specs.map((b) => ({ id: Number.isSafeInteger(b.id) ? b.id : null,
+      username: b.username, is_test_bot: true,
+      display_name: `🤖 Test-Bot ${b.n}`, email: b.email,
+      email_verified: true, password: b.password })), ...extra });
 async function seedTestBots(env, actor, body) {
   if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
   if (hasForeignField(body, ['count']))
@@ -5367,7 +5408,13 @@ async function seedTestBots(env, actor, body) {
         .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now,
           ...uExtra.map((c) => c.value));
   });
-  const userResults = await runBatch(userStmts);
+  let userResults;
+  try { userResults = await runBatch(userStmts); }
+  catch (e) { // 124/7883 Teil-Rotation ohne Batch: Passwoerter retten
+    console.error('test bot seed users', e && e.message);
+    return seedFail124(specs, 'test_bots_incomplete',
+      'Test-Bots konnten nicht vollständig in der Datenbank angelegt werden. Bitte erneut seeden.');
+  }
   specs.forEach((b, i) => {
     b.id = existingByName.get(b.username.toLowerCase())
       || userResults[i]?.meta?.last_row_id;
@@ -5391,9 +5438,8 @@ async function seedTestBots(env, actor, body) {
     }
   }
   if (specs.some((b) => !Number.isSafeInteger(b.id)))
-    return fail(503, 'test_bots_incomplete',
-      'Test-Bots konnten in der Datenbank nicht bestätigt werden. Bitte erneut seeden (dabei gibt es neue Zufallspasswörter).',
-      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+    return seedFail124(specs, 'test_bots_incomplete', // 124/7883
+      'Test-Bots konnten in der Datenbank nicht bestätigt werden. Bitte erneut seeden.');
   // 115/6965 Rotation vollstaendig: alle alten Bot-Sessions
   // loeschen (auch Sessions aus der Zeit des alten, aus dem
   // Code ableitbaren Passworts). Scheitert das, ehrlich 503
@@ -5414,9 +5460,8 @@ async function seedTestBots(env, actor, body) {
     }
   } catch (e) {
     console.error('test bot session rotation', e && e.message);
-    return fail(503, 'test_bots_rotation_incomplete',
-      'Bot-Passwörter wurden neu erzeugt, aber alte Bot-Sitzungen konnten nicht gelöscht werden. Bitte erneut seeden, erst dann gelten die neuen Passwörter als sicher.',
-      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+    return seedFail124(specs, 'test_bots_rotation_incomplete', // 124/7883
+      'Bot-Passwörter wurden neu erzeugt, aber alte Bot-Sitzungen konnten nicht gelöscht werden. Bitte erneut seeden, erst dann gelten die neuen Passwörter als sicher.');
   }
   // Profil + Wallet je Bot (0/0, kein Auffuellen), damit Bots
   // alles testen koennen; Alt-NOT-NULL-Spalten mit Defaults.
@@ -5491,12 +5536,14 @@ async function seedTestBots(env, actor, body) {
   // Jeder Bot schreibt seine Meldung in den Support (einmalig).
   // 122/7662: nur Seed-Titel laden (Bot kann tausende eigene
   // Meldungen haben - unbegrenzt lud der Seed alle).
+  let reportByUser;
+  try {
   const reportRows = await all(env,
     `SELECT id,user_id,title FROM support_bug_reports
      WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
        AND title LIKE 'Test-Bot % Meldung: Support-Funktion prüfen'`,
     ...specs.map((b) => b.id));
-  const reportByUser = new Map();
+  reportByUser = new Map();
   const reportIds122 = new Map(); // 122: Dubletten alle aktuell
   for (const r of reportRows) {
     const b = specs.find((x) => x.id === r.user_id);
@@ -5543,6 +5590,11 @@ async function seedTestBots(env, actor, body) {
         reportByUser.set(b.n, r.id);
     }
   }
+  } catch (e) { // 124/7883 Support-Schritt darf Passwoerter nicht fressen
+    console.error('test bot seed support', e && e.message);
+    return seedFail124(specs, 'test_bots_incomplete',
+      'Die Support-Meldungen der Test-Bots konnten nicht bestätigt werden. Bitte erneut seeden.');
+  }
   // 107/6163: Erfolg nur, was die DB wirklich zeigt - alle
   // Bots bestaetigt, als Bot markiert, .invalid-Mail, nicht
   // gesperrt. Sonst ehrlich 503 statt Fake-'50 angelegt'.
@@ -5587,8 +5639,9 @@ async function seedTestBots(env, actor, body) {
   // Meldung wirklich in der DB hat (kein Fake-'50 bereit').
   if (verifiedBots.length !== count
       || specs.some((b) => !reportByUser.get(b.n)))
-    return fail(503, 'test_bots_incomplete', `Nur ${verifiedBots.length} von ${count} Test-Bots konnten in der Datenbank bestätigt werden. Bitte erneut seeden.`,
-      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30, verified: verifiedBots.length, count });
+    return seedFail124(specs, 'test_bots_incomplete', // 124/7883
+      `Nur ${verifiedBots.length} von ${count} Test-Bots konnten in der Datenbank bestätigt werden. Bitte erneut seeden.`,
+      { verified: verifiedBots.length, count });
   const bots = specs.map((b) => ({ id: b.id, username: b.username,
     // 120/7461: Frontend-Vertrag (profile.js) verlangt
     // is_test_bot:true je Bot - fehlte, UI warf Erfolg weg.
@@ -5764,6 +5817,60 @@ async function deleteTestBots(env, actor, body) {
     ['rate_limit_counters', ['user_id']],
     ['videos', ['user_id']],
   ];
+  // 124/7882: Abhaengige VOR den Orphan-Deletes - sie standen
+  // dahinter, die Video-Subquery war dann schon leer und echte
+  // Kommentare/Likes an Bot-Videos blieben verwaist. Ebenso
+  // Chat-Bilder vor den Bot-Nachrichten.
+  const dep124 = await schemaProbe105(env, ['videos', 'comments',
+    'video_likes', 'video_reposts', 'video_saves', 'video_shares',
+    'video_view_events', 'feed_feedback', 'comment_voice_messages',
+    'chat_room_message_images', 'chat_room_messages']);
+  if (dep124.tables.has('videos')) {
+    for (const t of ['comments', 'video_likes', 'video_reposts',
+        'video_saves', 'video_shares', 'video_view_events',
+        'feed_feedback']) {
+      if (dep124.tables.has(t) && colNames105(dep124, t).has('video_id'))
+        stmts.push(env.DB.prepare(
+          `DELETE FROM ${t} WHERE video_id IN
+           (SELECT id FROM videos WHERE user_id IN (${inList}))`).bind(...ids));
+    }
+    if (dep124.tables.has('comment_voice_messages')
+        && colNames105(dep124, 'comment_voice_messages').has('target_id'))
+      stmts.push(env.DB.prepare(
+        `DELETE FROM comment_voice_messages WHERE target_type='video'
+         AND CAST(target_id AS INTEGER) IN
+         (SELECT id FROM videos WHERE user_id IN (${inList}))`).bind(...ids));
+  }
+  if (dep124.tables.has('chat_room_message_images')
+      && dep124.tables.has('chat_room_messages')
+      && colNames105(dep124, 'chat_room_message_images').has('message_id'))
+    stmts.push(env.DB.prepare(
+      `DELETE FROM chat_room_message_images WHERE message_id IN
+       (SELECT id FROM chat_room_messages WHERE sender_id IN (${inList}))`).bind(...ids));
+  // 124/7882: *_by-/Audit-Referenzen echter Zeilen nicht ver-
+  // waisen lassen: nullable -> NULL (Zeile bleibt), NOT NULL
+  // (Ban/Audit durch Bot war nie gueltig) -> Zeile loeschen.
+  const ref124 = await schemaProbe105(env, ['chat_room_messages',
+    'chatroom_voice_messages', 'reports', 'chat_room_reports',
+    'voice_reports', 'matches', 'admin_audit', 'admin_audit_log',
+    'chat_room_bans', 'voice_report_audit']);
+  for (const [t, c] of [['chat_room_messages', 'deleted_by'],
+      ['chatroom_voice_messages', 'deleted_by'],
+      ['reports', 'resolved_by'], ['chat_room_reports', 'resolved_by'],
+      ['voice_reports', 'resolved_by'], ['matches', 'unmatched_by'],
+      ['admin_audit', 'actor_id'], ['admin_audit', 'target_user_id'],
+      ['admin_audit_log', 'target_user_id']]) {
+    if (ref124.tables.has(t) && colNames105(ref124, t).has(c))
+      stmts.push(env.DB.prepare(
+        `UPDATE ${t} SET ${c}=NULL WHERE ${c} IN (${inList})`).bind(...ids));
+  }
+  for (const [t, c] of [['chat_room_bans', 'banned_by'],
+      ['admin_audit_log', 'admin_user_id'],
+      ['voice_report_audit', 'actor_id']]) {
+    if (ref124.tables.has(t) && colNames105(ref124, t).has(c))
+      stmts.push(env.DB.prepare(
+        `DELETE FROM ${t} WHERE ${c} IN (${inList})`).bind(...ids));
+  }
   const probe120 = await schemaProbe105(env,
     orphan120.map(([t]) => t));
   for (const [t, cols] of orphan120) {
@@ -5780,19 +5887,105 @@ async function deleteTestBots(env, actor, body) {
     stmts.push(env.DB.prepare(
       `DELETE FROM ${t} WHERE ${parts.join(' OR ')}`).bind(...binds));
   }
-  // 122/7663: Abhaengige an Bot-Videos zuerst (sonst Orphans
-  // an geloeschtem Video), nur vorhandene Tabellen/Spalten.
-  const videoDep122 = ['comments', 'video_likes', 'video_reposts',
-    'video_saves', 'video_shares', 'video_view_events', 'feed_feedback'];
-  const videoProbe122 = await schemaProbe105(env, ['videos', ...videoDep122]);
-  if (videoProbe122.tables.has('videos')) {
-    for (const t of videoDep122) {
-      if (videoProbe122.tables.has(t)
-          && colNames105(videoProbe122, t).has('video_id'))
+  // 124/7882: Bot-Raeume loeschen, wenn kein echter Mensch
+  // drin ist (Mitglieder/Teilnehmer/Nachrichten echter Nutzer
+  // halten den Raum; dann bleibt nur creator/host als Historie
+  // stehen statt echte Inhalte zu loeschen). Abhaengige der
+  // qualifizierenden Raeume zuerst. Nur vorhandene Tabellen.
+  const room124 = await schemaProbe105(env, ['chat_rooms',
+    'chat_room_members', 'chat_room_messages', 'chatroom_voice_messages',
+    'chat_room_bans', 'chat_room_invites', 'chat_room_join_requests',
+    'chat_room_reports', 'game_rooms', 'game_room_members',
+    'game_room_state', 'game_room_messages', 'live_rooms',
+    'live_participants', 'live_alerts', 'live_battles', 'live_polls',
+    'live_room_extras', 'live_room_settings', 'live_messages',
+    'live_signals', 'live_guest_requests']);
+  const has124 = (t, c) => room124.tables.has(t)
+    && (!c || colNames105(room124, t).has(c));
+  // 124: bind-frei qualifizieren (50 IDs x 3 Subqueries waeren
+  // 150 Binds > D1-Limit 100): Creator/Host ist exakt einer der
+  // TestBot1..50 mit Bot-Flag, und kein Mitglied/Teilnehmer/
+  // Nachricht eines Nicht-Bots haelt den Raum.
+  const botNames124 = Array.from({ length: TEST_BOT_MAX },
+    (_, i) => `'testbot${i + 1}'`).join(',');
+  const isBot124 = (alias) =>
+    `EXISTS (SELECT 1 FROM users bu WHERE bu.id=${alias}
+     AND lower(bu.username) IN (${botNames124})
+     AND ${FLAG_SQL('bu.is_test_bot')})`;
+  const noReal124 = (table, userCol, roomCol = 'room_id') =>
+    has124(table) ? ` AND NOT EXISTS (SELECT 1 FROM ${table} m
+      LEFT JOIN users mu ON mu.id=m.${userCol}
+      WHERE m.${roomCol}=ROOMID AND (mu.id IS NULL
+        OR NOT (lower(mu.username) IN (${botNames124})
+          AND ${FLAG_SQL('mu.is_test_bot')})))` : '';
+  // 124: Raeume mit echten Mitgliedern an ein echtes Mitglied
+  // uebergeben, sonst loescht FK ON DELETE CASCADE sie beim
+  // Bot-User-Delete samt echter Inhalte.
+  const reassign124 = (roomTable, ownerCol, memberTable, userCol) => {
+    if (!has124(roomTable, ownerCol) || !has124(memberTable)) return;
+    stmts.push(env.DB.prepare(
+      `UPDATE ${roomTable} SET ${ownerCol}=(
+         SELECT MIN(m.${userCol}) FROM ${memberTable} m
+         JOIN users mu ON mu.id=m.${userCol}
+         WHERE m.room_id=${roomTable}.id
+           AND NOT (lower(mu.username) IN (${botNames124})
+             AND ${FLAG_SQL('mu.is_test_bot')}))
+       WHERE ${isBot124(`${roomTable}.${ownerCol}`)}
+         AND EXISTS (SELECT 1 FROM ${memberTable} m
+           JOIN users mu ON mu.id=m.${userCol}
+           WHERE m.room_id=${roomTable}.id
+             AND NOT (lower(mu.username) IN (${botNames124})
+               AND ${FLAG_SQL('mu.is_test_bot')}))`));
+  };
+  reassign124('chat_rooms', 'creator_id', 'chat_room_members', 'user_id');
+  reassign124('game_rooms', 'host_id', 'game_room_members', 'user_id');
+  reassign124('live_rooms', 'host_id', 'live_participants', 'user_id');
+  if (has124('chat_rooms', 'creator_id')) {
+    const qual = `SELECT id FROM chat_rooms
+      WHERE ${isBot124('chat_rooms.creator_id')}`
+      + noReal124('chat_room_members', 'user_id').replaceAll('ROOMID', 'chat_rooms.id')
+      + noReal124('chat_room_messages', 'sender_id').replaceAll('ROOMID', 'chat_rooms.id');
+    for (const t of ['chat_room_bans', 'chat_room_invites',
+        'chat_room_join_requests', 'chat_room_reports',
+        'chat_room_messages', 'chatroom_voice_messages',
+        'chat_room_members']) {
+      if (has124(t, 'room_id'))
         stmts.push(env.DB.prepare(
-          `DELETE FROM ${t} WHERE video_id IN
-           (SELECT id FROM videos WHERE user_id IN (${inList}))`).bind(...ids));
+          `DELETE FROM ${t} WHERE room_id IN (${qual})`));
     }
+    stmts.push(env.DB.prepare(
+      `DELETE FROM chat_rooms WHERE id IN (${qual})`));
+  }
+  if (has124('game_rooms', 'host_id')) {
+    const qual = `SELECT id FROM game_rooms
+      WHERE ${isBot124('game_rooms.host_id')}`
+      + noReal124('game_room_members', 'user_id').replaceAll('ROOMID', 'game_rooms.id');
+    for (const t of ['game_room_state', 'game_room_messages',
+        'game_room_members']) {
+      if (has124(t, 'room_id'))
+        stmts.push(env.DB.prepare(
+          `DELETE FROM ${t} WHERE room_id IN (${qual})`));
+    }
+    stmts.push(env.DB.prepare(
+      `DELETE FROM game_rooms WHERE id IN (${qual})`));
+  }
+  if (has124('live_rooms', 'host_id')) {
+    const qual = `SELECT id FROM live_rooms
+      WHERE ${isBot124('live_rooms.host_id')}`
+      + noReal124('live_participants', 'user_id').replaceAll('ROOMID', 'live_rooms.id');
+    for (const t of ['live_alerts', 'live_polls', 'live_room_extras',
+        'live_room_settings', 'live_messages', 'live_signals',
+        'live_guest_requests', 'live_participants']) {
+      if (has124(t, 'room_id'))
+        stmts.push(env.DB.prepare(
+          `DELETE FROM ${t} WHERE room_id IN (${qual})`));
+    }
+    if (has124('live_battles', 'room_id'))
+      stmts.push(env.DB.prepare(
+        `DELETE FROM live_battles WHERE room_id IN (${qual})
+         OR opponent_room_id IN (${qual})`));
+    stmts.push(env.DB.prepare(
+      `DELETE FROM live_rooms WHERE id IN (${qual})`));
   }
   // 122/7663: reportsDeleted aus echtem Batch-Ergebnis statt
   // Vorher-Zaehlung (Race meldete sonst zu viele).
@@ -5838,7 +6031,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 122, db: false, counts: null, test_bots_ready: false, // 122/7669
+    snapshot: 124, db: false, counts: null, test_bots_ready: false, // 124/7881
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
