@@ -1,3 +1,24 @@
+/* Snapshot 124 / KI1 (7801-7810) - Chat wie WhatsApp,
+   eigenes Design, 100x kleinlich + Loeschliste: 7801
+   Liste (Keep-Tail nur bei vollen 100 gemappten Gruppen,
+   Server-has_more gilt; Postfach-Alt-Tab/UI-Weg raus,
+   showTab inbox -> Chats), 7802 Gruppen-Suche lokal
+   wortweise wie Einzel/Match, 7803 Gruppen Bestand,
+   7804 Kopf Bild+Name (Profil-Links leer = entfernt,
+   Avatar-URL absolute API nicht mehr verworfen),
+   7805 Anruf (abgelaufenes Fremd-Angebot blockiert
+   eigenen Anruf nicht; Signal-Junk/Cursor monoton,
+   Angebotszeit auch Epoch), 7806 Muster/Datum Bestand,
+   7807 Leiste ohne Emoji/Anhang/Kamera-Fake, Gruppe/
+   Freund ohne Fake-Video/Anruf (nur Match echt),
+   Support nur ein Knopf, 7808 Voice (Doppel-Stopp
+   killt Stream vor finalem Chunk nicht; Gate-Verlust
+   auch waehrend Stopp verwirft), 7809 Auto-Live/ETag
+   (Generation: In-Flight-GET fuellt Cache nach
+   Mutation/401 nicht mit Altstand), 7810 Tests,
+   ?v=120 / 2027.01.01-120. Kein Textchat (nur Voice),
+   kein Feed/Create-Link/Beitrag/Highlight/Social-
+   Login in chat/. News liegt nicht in chat/. */
 /* Snapshot 123 / KI1 (7701-7710) - Chat wie WhatsApp,
    eigenes Design, 100x kleinlich: 7701 Liste (Einzel-
    Fehler auch bei leerer Liste ehrlich), 7702 Suche
@@ -1685,6 +1706,10 @@
      nach Aenderung/Session-Wechsel. Nur ASCII-ETags
      begrenzter Laenge, Cache gedeckelt (Suche-URLs). */
   var apiEtagCache = Object.create(null);
+  var apiEtagGen = 0; /* 124/7809 */
+  function clearApiEtagCache() {
+    apiEtagCache = Object.create(null); apiEtagGen++;
+  }
   function apiEtagValid(v) {
     return typeof v === 'string' && /^[\x21-\x7e]{1,200}$/.test(v);
   }
@@ -1694,7 +1719,7 @@
        neue Aufrufer duerfen sie nicht mehr teilen. */
     if (opts.method && opts.method !== 'GET') {
       apiGetInFlight = Object.create(null);
-      apiEtagCache = Object.create(null); /* 123/7709 */
+      clearApiEtagCache(); /* 123/7709 + 124/7809 */
     }
     /* 100/5444: Nur die juengste Anfrage bestimmt den Session-
        Stand – eine alte Erfolg-Antwort darf ein frisches 401
@@ -1717,6 +1742,7 @@
     }
     var isGet = !opts.method || opts.method === 'GET';
     var etagHit = isGet && !opts.__noEtag ? apiEtagCache[path] : null;
+    var etagGenAtStart = apiEtagGen; /* 124/7809 */
     var reqHeaders = Object.assign({ 'x-flivanto-csrf': '1' },
       opts.body ? { 'Content-Type': 'application/json' } : {},
       etagHit ? { 'If-None-Match': etagHit.etag } : {});
@@ -1783,7 +1809,7 @@
           /* 99/5344: 401 = Session weg. Admin-Recht und jedes
              Voice-Gate sofort zu (Aufnehmen grau), statt mit
              stale can_send_voice weiter aktiv zu zeigen. */
-          if (r.status === 401) apiEtagCache = Object.create(null);
+          if (r.status === 401) clearApiEtagCache(); /* 124/7809 */
           if (r.status === 401 && apiSeq >= state.sessionSeq) {
             state.sessionSeq = apiSeq;
             state.sessionLost = true;
@@ -1807,7 +1833,11 @@
             syncVoiceUi();
           }
         }
-        if (isGet && r.headers && r.headers.get) {
+        /* 124/7809: GET startete vor Mutation/401 und kam
+           danach zurueck - sein Altstand darf den geleerten
+           ETag-Cache nicht wieder fuellen (304 = veraltet). */
+        if (isGet && etagGenAtStart === apiEtagGen &&
+            r.headers && r.headers.get) {
           var newEtag = null;
           try { newEtag = r.headers.get('etag'); } catch (e) {}
           if (apiEtagValid(newEtag)) {
@@ -2013,10 +2043,15 @@
     var prefixes = [API + '/media/', API + '/profile/avatar/',
       API + '/profile/banner/', '/api/media/', '/api/profile/avatar/',
       '/api/profile/banner/'];
-    var own = prefixes.some(function (pre) { return url.indexOf(pre) === 0; });
-    if (!own) return null;
+    var ownPrefix = null;
+    prefixes.forEach(function (pre) {
+      if (!ownPrefix && url.indexOf(pre) === 0) ownPrefix = pre;
+    });
+    if (!ownPrefix) return null;
+    /* 124/7804: '//' nur im Rest pruefen - absolute API-Basis
+       (https://host/api/...) verwarf sonst jedes Avatar. */
     if (/[\\\s\u0000-\u001f"'<>]/.test(url) || /%(2e|2f|5c)/i.test(url) ||
-        url.indexOf('//') !== -1 ||
+        url.slice(ownPrefix.length).indexOf('//') !== -1 ||
         url.split('/').indexOf('..') !== -1) return null;
     /* 5043: Bild-URL darf keine Koordinaten in Query/Fragment
        tragen (DOM/Netzwerk-Log waere ein Standort-Leak). */
@@ -2330,6 +2365,12 @@
       ['avatar_url', 'banner_url', 'city'].forEach(function (k) {
         if (k in rawProfile && !rawProfile[k]) delete merged[k];
       });
+      /* 124/7804: Frisch leere Link-Liste = Links entfernt -
+         Alt-Links duerfen nicht weiter im Profil stehen. */
+      ['links', 'profile_links'].forEach(function (k) {
+        if (Array.isArray(rawProfile[k]) && !rawProfile[k].length)
+          delete merged[k];
+      });
       renderPersonProfile(merged);
     }).catch(function () {
       if (seq !== state.personProfileSeq) return;
@@ -2519,11 +2560,10 @@
     if (state.roomsQueryLoaded === rawQ) return true;
     var q = foldSearchText(rawQ);
     var creator = room.creator || {};
-    return [room.name, room.description, room.owner_name,
-      creator.display_name, creator.username]
-      .some(function (v) {
-        return foldSearchText(v).indexOf(q) !== -1;
-      });
+    /* 124/7802: wortweise wie Einzel/Match - "Mueller Max"
+       findet die Gruppe "Max Müller" lokal sofort. */
+    return foldQueryMatch([room.name, room.description,
+      room.owner_name, creator.display_name, creator.username], q);
   }
   /* 118/7241: Zukunfts-Zeit (Uhr/Server) klemmt auf jetzt,
      sonst klebt ein Chat fuer immer oben; Gleichstand stabil
@@ -3148,9 +3188,7 @@
            Seiten behalten (statt Liste nie wieder frisch
            oder auf Seite 1 zurueckgesetzt). Nur bei
            gleicher Suche, sonst gilt die neue Suche pur. */
-        var keepTail = !append && state.autoLiveQuiet &&
-          raw.length >= 100 && state.roomsOffset > 100 &&
-          state.roomsQueryLoaded === q ? state.rooms.slice(100) : null;
+        var keepTail = null; /* 124/7801 unten nach mapped */
         var prevOffset = state.roomsOffset;
         var prevHasMore = state.roomsHasMore;
         /* Server-Offset zaehlt rohe Zeilen, nicht deduplizierte -
@@ -3166,6 +3204,13 @@
               seenRoom[String(r.id)]) return false;
           seenRoom[String(r.id)] = true; return true;
         }).map(normalizeRoomListEntry);
+        /* 124/7801: Tail nur, wenn Seite 1 echt 100 gemappte
+           Gruppen hat - bei Junk/Dubletten (mapped<100) fielen
+           sonst Gruppen mapped..99 aus der Liste. Dann ehrlich
+           Seite 1 pur + "Mehr" (Server-has_more unten). */
+        if (!append && state.autoLiveQuiet && mapped.length >= 100 &&
+            state.roomsOffset > 100 && state.roomsQueryLoaded === q)
+          keepTail = state.rooms.slice(100);
         if (append) {
           var known = Object.create(null);
           state.rooms.forEach(function (r) { known[String(r.id)] = true; });
@@ -3190,11 +3235,13 @@
         }
         /* Snapshot 73 (2759): Server-has_more schlaegt die 100er-Raterei
            (genau 100 Raeume sind nicht „mehr verfuegbar“). */
-        state.roomsHasMore = keepTail ? prevHasMore
+        state.roomsHasMore = (keepTail &&
+            typeof data.has_more !== 'boolean' &&
+            data.has_more == null ? prevHasMore
           : (typeof data.has_more === 'boolean'
           ? data.has_more
           : data.has_more != null ? isTrue(data.has_more)
-          : raw.length >= 100) && state.roomsNoNewPages < 3;
+          : raw.length >= 100)) && state.roomsNoNewPages < 3;
         state.roomsLoaded = true;
         state.roomsLoadedOnce = true; /* 98/5244 */
         if (!append) state.roomsQueryLoaded = q; /* 99/5341 */
@@ -6163,7 +6210,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-119', /* 123/7710 */
+        app_version: '2027.01.01-120', /* 124/7810 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6556,6 +6603,10 @@
     updateInboxBadge();
   }
   function showTab(name) {
+    /* 124/7801: Postfach-Alt-Tab komplett raus - Matches/
+       Freunde stehen in der einen WhatsApp-Chatliste, jeder
+       alte inbox-Rueckweg landet in Chats (ein Weg). */
+    if (name === 'inbox') name = 'rooms';
     /* 4644: Auch bei noch unbekanntem Profil-Stand bleibt Dating
        inkl. Navigation zu – erst der bestaetigte eigene Profil-
        Stand oeffnet den Bereich (Inhalt dann weiter Stadt+grober
@@ -10119,9 +10170,15 @@
       api('/matches/' + encodeURIComponent(call.matchId) +
         '/call/signals?after_id=' + (call.cursor || 0)).then(function (data) {
         if (!state.matchCall || state.matchCall !== call) return;
-        call.cursor = data.next_after_id || call.cursor;
-        (data.signals || []).forEach(function (s) {
-          if (s.mine || s.call_id !== call.callId) return;
+        /* 124/7805: Cursor nur monoton numerisch, Signal-Junk
+           (null/String) darf den Poll nicht crashen. */
+        var nextCursor = num(data && data.next_after_id);
+        if (nextCursor != null && nextCursor > (call.cursor || 0))
+          call.cursor = nextCursor;
+        (Array.isArray(data && data.signals) ? data.signals : [])
+          .forEach(function (s) {
+          if (!s || typeof s !== 'object' || s.mine ||
+              String(s.call_id) !== String(call.callId)) return;
           if (s.kind === 'answer' && s.payload && s.payload.sdp &&
               !call.pc.currentRemoteDescription) {
             /* 119/7303: "laeuft" erst nach echtem SDP-Erfolg,
@@ -10184,10 +10241,15 @@
        annehmen (Gegenseite hat schon aufgegeben). */
     if (pending && pending.at && Date.now() - pending.at > 110000) {
       state.pendingCallOffer = null;
+      /* 124/7805: Abgelaufenes Angebot eines ANDEREN Matches
+         darf den eigenen neuen Anruf hier nicht blockieren. */
+      var wasThisMatch = String(pending.matchId) === String(matchId);
       pending = null;
-      setStatus(els.matchStatus,
-        'Der eingehende Anruf ist abgelaufen – Sprachnachricht geht weiter.', true);
-      return;
+      if (wasThisMatch) {
+        setStatus(els.matchStatus,
+          'Der eingehende Anruf ist abgelaufen – Sprachnachricht geht weiter.', true);
+        return;
+      }
     }
     var accepting = pending && String(pending.matchId) === String(matchId);
     /* 115/6943: Ton-Angebot kann nicht per Video-Knopf
@@ -10315,11 +10377,20 @@
            Cursor/Angebot des alten Matches hier nie setzen. */
         if (!state.match || String(state.match.match_id) !==
             String(conv.match_id) || els.matchView.hidden) return;
-        state.matchCallCursor = data.next_after_id || state.matchCallCursor;
-        (data.signals || []).forEach(function (s) {
-          if (s.mine || s.kind !== 'offer' || !s.payload || !s.payload.sdp)
+        var nextCallCursor = num(data && data.next_after_id);
+        if (nextCallCursor != null &&
+            nextCallCursor > (state.matchCallCursor || 0))
+          state.matchCallCursor = nextCallCursor;
+        (Array.isArray(data && data.signals) ? data.signals : [])
+          .forEach(function (s) {
+          if (!s || typeof s !== 'object' || s.mine ||
+              s.kind !== 'offer' || !s.payload || !s.payload.sdp ||
+              (typeof s.call_id !== 'string' &&
+               typeof s.call_id !== 'number'))
             return;
-          var offerAt = Date.parse(s.created_at || 0);
+          /* 124/7805: Angebotszeit auch Epoch s/ms, nicht nur ISO. */
+          var offerDate = parseDate(s.created_at);
+          var offerAt = offerDate ? offerDate.getTime() : NaN;
           var age = Date.now() - offerAt;
           if (!(age >= -60000 && age < 120000)) return;
           var offerVideo = /(^|\n)m=video/.test(s.payload.sdp);
@@ -11644,7 +11715,9 @@
      beim Senden. Kein Fake-Erfolg, nichts wird gesendet. */
   function dropVoiceIfGateLost() {
     var recTarget = state.voiceRecordingTarget;
-    if (recTarget && state.voiceRecorder &&
+    /* 124/7808: Gate-Verlust auch waehrend des Stopps -
+       sonst wurde die Vorschau still verworfen statt ehrlich. */
+    if (recTarget && (state.voiceRecorder || state.voiceStopping) &&
         !voiceTargetCurrent(recTarget.kind, recTarget.id)) {
       stopVoiceRecording(true, recTarget.kind);
       toast('Aufnahme verworfen – Sprachnachrichten sind hier nicht verfügbar (z. B. gesperrt oder blockiert).');
@@ -11771,6 +11844,10 @@
       state.voiceStoppingRec = null;
     }
     if (!rec) {
+      /* 124/7808: Zweiter Stopp waehrend Stopp laeuft (finale
+         Chunks ab 119,5 s / Doppel-Tipp) darf den Stream nicht
+         vor dem stop-Event killen (letztes Stueck Stimme weg). */
+      if (!discard && state.voiceStopping) { syncVoiceUi(); return; }
       if (discard) state.voiceRecordingTarget = null;
       stopVoiceStream(); syncVoiceUi();
       if (discard && targetKind) scrollChatBottomIfNear(targetKind);
@@ -12417,22 +12494,8 @@
     if (state.matchCall && state.matchCall.video) endMatchCall(true);
     else if (!state.matchCall) startMatchCall(true); /* 115/6943 */
   });
-  /* 115/6943/6946: Ehrlich deaktivierte Icons erklaeren sich
-     beim Antippen, statt Fake-Funktion vorzutaueschen. */
-  document.querySelectorAll('.flvc-unavail').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var k = b.getAttribute('data-unavail');
-      toast(k === 'emoji'
-        ? 'Emoji gibt es im Chat nicht – hier geht nur Sprachnachricht. Text und Emoji gibt es nur in Live und Spielen.'
-        : k === 'attach'
-        ? 'Anhänge gibt es im Chat nicht – hier geht nur Sprachnachricht.'
-        : k === 'camera'
-        ? 'Kamera gibt es im Chat nicht – hier geht nur Sprachnachricht.'
-        : k === 'group-video' || k === 'group-call'
-        ? 'Anrufe in Gruppen gibt es noch nicht – Sprachnachricht geht hier, Live geht im Live-Bereich.'
-        : 'Anrufe mit Freunden gibt es noch nicht – hier geht Sprachnachricht, Anruf geht im Match-Chat.');
-    });
-  });
+  /* 124/7807: Fake-Icons (Emoji/Anhang/Kamera, Gruppe/
+     Freund Video/Anruf) komplett entfernt - kein Handler. */
   /* 117/7146+7147: Nachrichten-Leiste antippen erklaert
      Voice-only ehrlich (kein verstecktes Textfeld, Text nur
      Live/Spiele) und zeigt auf den gruenen Mikro-Knopf. */

@@ -794,3 +794,11 @@ button.flvc-ava img{border-radius:50%}
    breit beruehrbar (native Controls), Touch-Bestand
    sonst geprueft (Kopf/Pille/Mikro/Suche/Filter >=48). */
 .flvc-msg-voice audio,.flvc-voice-preview audio{min-width:48px}
+
+/* 124/7806+7807: Pille ohne Fake-Icons - Voice-Notiz hat
+   Platz, runde Leiste + gruener Mikro bleiben; Kopf ohne
+   Fake-Video/Anruf (nur Match echt) bleibt >=48px. */
+.flvc-msg-pill{padding:3px 16px;min-height:56px}
+.flvc-msg-pill .flvc-voice-note{font-size:16px}
+.flvc-tabs{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}
+@media (max-width:380px){.flvc-msg-pill{padding:3px 12px}}
