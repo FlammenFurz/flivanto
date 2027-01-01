@@ -6,8 +6,11 @@
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   Cross-Origin-Resource-Policy: same-site
   X-Permitted-Cross-Domain-Policies: none
-  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), display-capture=(self), fullscreen=(self "https://www.youtube-nocookie.com"), autoplay=(self "https://www.youtube-nocookie.com"), encrypted-media=(self "https://www.youtube-nocookie.com"), picture-in-picture=(self "https://www.youtube-nocookie.com"), accelerometer=(self "https://www.youtube-nocookie.com"), gyroscope=(self "https://www.youtube-nocookie.com"), clipboard-read=(self), clipboard-write=(self), web-share=(self), screen-wake-lock=(self), payment=(), usb=(), bluetooth=(), serial=(), hid=(), midi=(), magnetometer=(), xr-spatial-tracking=(), interest-cohort=(), browsing-topics=(), local-fonts=(), window-management=(), idle-detection=(), periodic-background-sync=(), publickey-credentials-get=(), publickey-credentials-create=(), document-domain=(), sync-xhr=(), speaker-selection=(), unload=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=(), shared-storage=(), shared-storage-select-url=(), identity-credentials-get=(), otp-credentials=(), ambient-light-sensor=(), gamepad=(), compute-pressure=(), keyboard-map=(), smart-card=(), local-network-access=(), captured-surface-control=(), deferred-fetch=(), deferred-fetch-minimal=(), loopback-network=(), private-network-access=(), cross-origin-isolated=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
+  X-DNS-Prefetch-Control: off
+  Origin-Agent-Cluster: ?1
+  Cross-Origin-Embedder-Policy: unsafe-none
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), display-capture=(self), fullscreen=(self), autoplay=(self), encrypted-media=(), picture-in-picture=(self), accelerometer=(self), gyroscope=(self), clipboard-read=(self), clipboard-write=(self), web-share=(self), screen-wake-lock=(self), payment=(), usb=(), bluetooth=(), serial=(), hid=(), midi=(), magnetometer=(), xr-spatial-tracking=(), interest-cohort=(), browsing-topics=(), local-fonts=(), window-management=(), idle-detection=(), periodic-background-sync=(), publickey-credentials-get=(), publickey-credentials-create=(), document-domain=(), sync-xhr=(), speaker-selection=(), unload=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=(), shared-storage=(), shared-storage-select-url=(), identity-credentials-get=(), otp-credentials=(), ambient-light-sensor=(), gamepad=(), compute-pressure=(), keyboard-map=(), smart-card=(), local-network-access=(), captured-surface-control=(), deferred-fetch=(), deferred-fetch-minimal=(), loopback-network=(), private-network-access=(), cross-origin-isolated=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
 /
   Cache-Control: no-cache
 /*.html
@@ -28,6 +31,9 @@
   Cache-Control: no-store
 /api/*
   Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
 /flivanto.apk
   Cache-Control: no-cache
   Content-Disposition: attachment; filename="flivanto.apk"

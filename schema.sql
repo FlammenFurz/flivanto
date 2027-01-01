@@ -656,3 +656,54 @@ CREATE TABLE IF NOT EXISTS fw_bans(subject TEXT PRIMARY KEY,until INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS fw_events(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER NOT NULL,category TEXT NOT NULL,route_class TEXT NOT NULL,ip_hash TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_fw_events_ts ON fw_events(ts);
 CREATE INDEX IF NOT EXISTS idx_fw_buckets_window ON fw_buckets(window_start);
+
+-- Snapshot 112 (KI9, Aufgaben 6681-6690, Version 2027.01.01-108):
+-- Nur idempotente Ergaenzungen (CREATE ... IF NOT EXISTS), keine
+-- echten Nutzerdaten aendern, keine Nutzer/Bots anlegen (die 50
+-- Test-Bots seedet die App und setzt is_test_bot=1, erkennbar
+-- ueber den Index unten; Bots nie Dating ist App-Regel ueber
+-- is_test_bot, ein Tabellen-CHECK kann das nicht leisten).
+-- Support-Tabelle (support_bug_reports oben) + Admin-DB-Felder
+-- (users.is_admin/role/is_main_admin/admin_mode oben, nur
+-- Haupt-Admin MrFlammenfurz, Admin-Modus nur in seinem Konto)
+-- bekommen Indizes; Wallet bleibt OHNE Floor/Schutz/Auto-
+-- Auffuellen (keine Floor-Spalte, alles benutzbar bis 0, nie
+-- negativ per CHECK oben). Dating-Voice-Tabelle fehlte im
+-- frischen Schema (App heilte sie selbst) - jetzt wie in
+-- legacy.js/chatrooms.js. Dating-Anruf-Felder als eigene
+-- Tabelle (nur Match-Bezug, keine Koordinaten, keine private
+-- Adresse, kein Suchtext); Match-Indizes fuer beide Seiten.
+CREATE INDEX IF NOT EXISTS idx_users_test_bot ON users(is_test_bot,id);
+CREATE INDEX IF NOT EXISTS idx_users_admin ON users(is_main_admin,is_admin,role);
+CREATE INDEX IF NOT EXISTS idx_matches_user_a ON matches(user_a_id,unmatched_at,id DESC);
+CREATE INDEX IF NOT EXISTS idx_matches_user_b ON matches(user_b_id,unmatched_at,id DESC);
+CREATE TABLE IF NOT EXISTS dating_voice_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+  data_base64 TEXT NOT NULL DEFAULT '',
+  byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+  duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+  client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+  audio_hash TEXT, read_at TEXT, deleted_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_dating_voice_match ON dating_voice_messages(match_id,id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_voice_client
+  ON dating_voice_messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS dating_calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  caller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  callee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'voice' CHECK(kind IN ('voice','video')),
+  status TEXT NOT NULL DEFAULT 'ringing'
+    CHECK(status IN ('ringing','accepted','declined','missed','ended','cancelled')),
+  started_at TEXT, ended_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK(caller_id<>callee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dating_calls_match ON dating_calls(match_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_dating_calls_callee ON dating_calls(callee_id,status,id DESC);
