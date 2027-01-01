@@ -1,10 +1,10 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Dating. Chat. Live. Spiele.</title>
-<link rel="manifest" href="/manifest.webmanifest?v=108">
+<link rel="manifest" href="/manifest.webmanifest?v=109">
 <meta name="description" content="Flivanto – Dating, Chat, Live und 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Profil in einer App.">
-<link rel="icon" href="/icon.svg?v=108" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=108">
+<link rel="icon" href="/icon.svg?v=109" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=109">
 <meta name="theme-color" content="#060218">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Dating. Chat. Live. Spiele.">
 <meta property="og:description" content="Dating, Chat, Live, 8 Spiele und Profil in einer App.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=108">
+<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=109">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
@@ -73,6 +73,30 @@ body.immersive-live{overflow:hidden;overscroll-behavior:none;background:#000}
 body.immersive-live #topbar,body.immersive-live #nav{display:none!important}
 body.immersive-live #app{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh}
 body.immersive-live #frame{flex:1 1 auto;width:100%;height:100%;min-height:0}
+/* 113 (6705): kleiner Live-Status in der Kopfleiste + Update-Hinweis.
+   Ruhig, kein Blinken ausser kurz bei neuem Live; im Live-Vollbild
+   ist die Kopfleiste weg, nur der kleine Hinweis darf unten stehen. */
+#livePill{flex:0 0 auto;padding:7px 10px;font-size:12px;font-weight:800;
+ border-radius:999px;background:#ffffff14;color:#cfc8ff;white-space:nowrap}
+#livePill.isLive{background:#ff2e8833;color:#fff;box-shadow:0 0 12px #ff2e8866}
+#livePill.isOff{background:#ffffff0d;color:#9a93c4}
+#livePill.isUpdate{background:linear-gradient(90deg,#ff2e88,#2255ff);color:#fff}
+#livePill.pulse{animation:flvPop .5s ease}
+@media(max-width:480px){#livePill{padding:6px 8px;font-size:11px}}
+#nav button{position:relative}
+#navLiveBadge{position:absolute;top:3px;right:calc(50% - 24px);min-width:17px;
+ height:17px;padding:0 4px;border-radius:999px;background:#ff2e88;color:#fff;
+ font-size:10px;font-weight:900;line-height:17px;text-align:center;
+ box-shadow:0 0 10px #ff2e88aa}
+#updateBanner{position:fixed;left:12px;right:12px;z-index:55;display:flex;
+ gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;
+ bottom:calc(66px + env(safe-area-inset-bottom));padding:10px 12px;
+ border-radius:16px;background:#140b33f2;border:1px solid #ffffff33;
+ box-shadow:0 8px 30px #000a;font-size:14px;text-align:center}
+#updateBanner[hidden]{display:none}
+body.immersive-live #updateBanner{bottom:calc(14px + env(safe-area-inset-bottom))}
+#updateBanner button{padding:8px 14px;font-size:13px}
+@media (prefers-reduced-motion:reduce){#livePill.pulse{animation:none}}
 
 /* Snapshot 25 (KI3): UI-Politur Shell – Handy zuerst, kleine Symbole,
    klare Abstaende, keine Ueberlappungen. Nur Style, keine Funktion. */
@@ -538,7 +562,7 @@ body.immersive-live #homeHub{display:none!important}
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=108" alt="" width="680" height="200"></div>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=109" alt="" width="680" height="200"></div>
  <div class="sub">Dating. Chat. Live. Spiele.</div>
  <ul class="gateChips" aria-label="Was Flivanto kann"><li>💘 Dating</li><li>💬 Chat</li><li>🔴 Live</li><li>🎮 8 Spiele</li></ul>
  <div class="card">
@@ -574,8 +598,8 @@ body.immersive-live #homeHub{display:none!important}
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=108" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=108" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=109" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=109" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -583,8 +607,9 @@ body.immersive-live #homeHub{display:none!important}
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=108" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=109" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
+ <div id="updateBanner" role="status" aria-live="polite" hidden><span id="updateBannerText">🔄 Neue Version bereit.</span><button type="button" class="primary" id="updateNowBtn">Jetzt neu laden</button><button type="button" class="ghost" id="updateLaterBtn">Später</button></div>
  <section id="homeHub" aria-label="Hauptbereiche" hidden>
   <button type="button" id="homeDating" hidden data-home-go="profile/index.html?view=dating" aria-label="Dating öffnen"><span class="ico" aria-hidden="true">💘</span>Dating<small>Leute kennenlernen</small></button>
   <button type="button" data-home-go="chat/index.html" aria-label="Chat öffnen"><span class="ico" aria-hidden="true">💬</span>Chat<small>Chaträume</small></button>
@@ -595,14 +620,14 @@ body.immersive-live #homeHub{display:none!important}
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
   <button type="button" id="navDating" hidden data-nav="dating" data-src="profile/index.html?view=dating" aria-label="Dating"><span class="ico" aria-hidden="true">💘</span><span class="lbl">Dating</span></button>
-  <button type="button" data-nav="live" data-src="live/index.html#live" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span></button>
+  <button type="button" data-nav="live" data-src="live/index.html#live" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span><span id="navLiveBadge" hidden aria-hidden="true"></span></button>
   <button type="button" data-nav="chat" data-src="chat/index.html" aria-label="Chat"><span class="ico" aria-hidden="true">💬</span><span class="lbl">Chat</span></button>
   <button type="button" data-nav="spiele" data-src="games/index.html" aria-label="Spiele"><span class="ico" aria-hidden="true">🎮</span><span class="lbl">Spiele</span></button>
   <button type="button" data-nav="profil" data-src="profile/index.html?view=profile" aria-label="Profil"><span class="ico" aria-hidden="true">👤</span><span class="lbl">Profil</span></button>
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=108" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=109" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 112 (KI1): Menue ohne Doppelungen – Hauptbereiche
      stehen in Navigation + Home-Karten, hier nur der Rest. -->
@@ -621,7 +646,7 @@ body.immersive-live #homeHub{display:none!important}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.01-108';
+const VERSION='2027.01.01-109';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -733,7 +758,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=108';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=109';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -2315,8 +2340,11 @@ async function checkUpdate(restore){
      immer warten und der versprochene Selbst-Neustart kaeme nie.
      Aktivierung anstossen; Activate behaelt alte Caches, falls
      die neue Shell fehlt, Offline bleibt also ehrlich die alte. */
-  if(worker&&worker.state==='installed'&&worker.postMessage)
-   try{worker.postMessage('flivanto:skip-waiting')}catch(e){}
+  if(worker&&worker.state==='installed'&&worker.postMessage){
+   /* 113 (6703): Wer selbst „Update prüfen“ tippt, will den Neustart –
+      Auto-Logik unten darf ihn dann nicht als „beschäftigt“ aufschieben. */
+   if(typeof flvApproveUpdateReload==='function')flvApproveUpdateReload();
+   try{worker.postMessage('flivanto:skip-waiting')}catch(e){}}
   if(stale())return;
   if(worker)
    /* 67 (2109): Selbst-Neustart gibt es nur, wenn diese Seite schon
@@ -2336,7 +2364,14 @@ async function checkUpdate(restore){
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
+/* 113 (6710) News vorbereitet, Eintrag setzt der Integrator mit
+   Version 2027.01.01-109, z. B. Titel „Auto-Live-Status“, Entfernt:
+   „Manuelles Aktualisieren für neue Versionen“, Hinzugefügt:
+   „App prüft selbst auf Updates und Live-Stand, kleiner Live-Status
+   oben, Online/Offline-Anzeige“, Repariert: „Neustart nie mitten in
+   Eingabe, Live oder Spiel – Hinweis und Neustart im sicheren Moment“. */
 const NEWS=[
+ {"date": "01.01.2027", "version": "2027.01.01-109", "title": "Aufgaben 6701–6800, Auto-Live-Status zuerst: App lädt Veränderungen quasi live selbst, neues Logo, Dating, Chat, Live und Spiele", "removed": ["Altes Logo entfernt", "Manuelles Aktualisieren entfernt: kein Aktualisieren-Knopf mehr nötig, die App hält sich selbst frisch", "YouTube-Bereich und Gesichtsfilter/Vorlagen bleiben komplett entfernt", "Kein neues Spiel, weiter genau 8 Spiele", "Text außerhalb von Live und Spielen entfernt, dort nur Sprachnachricht", "Freunde-einladen-Kasten als Zwang entfernt, mit X wegmachbar und bleibt weg", "Kein Admin-Badge, andere sehen MrFlammenfurz nicht als Admin"], "added": ["Auto-Live-Status zuerst: App prüft selbst alle paar Sekunden Live-Stand, Nachrichten, Spielstand und neue Version, Veränderungen erscheinen quasi live ohne manuell zu aktualisieren, kleiner Live-Status oben mit Online/Offline und Live-Zahl", "Neue Version startet sanft von selbst neu, aber nie mitten in Eingabe, Live oder Spiel, dann Hinweis und Neustart im sicheren Moment", "Neues besseres Logo: Herz-Kometen-F mit Live-Puls-Ring, App-Bild auf dem Startbildschirm ändert sich mit dem Update", "Dating wie WhatsApp: Match-Liste, Match-Chat nur Sprachnachricht und Anruf, Chat, Live bis 20 und Gaming mit genau 8 Spielen", "Mensch lustig und flüssig, jeder eigener Würfel bei seinen Figuren, Animationen nie zeitgleich, Ziel-Figuren tanzen dauerhaft, Scherben, Arschtritt, Blitz und 10 Sekunden pro Zug", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, Fehler unter Support / Bug melden", "Wallet alles benutzen bis 0, Premium nur Extras Basis gratis, Admin versteckt über Datenbank", "App-Download ehrlich: Android APK von der Webseite, iOS Safari zum Home-Bildschirm, noch keine eigene Domain, Bestätigungs-Mail kann im Spam landen"], "fixed": ["Live-Liste, Chat, Dating, Spiele, Profil-Zahlen und Home aktualisieren sich automatisch ohne Flackern, Scroll-Sprung oder Aufnahme-Abbruch", "Firewall lässt Auto-Live-Polling fair durch, Haupt-Admin wird nie ausgesperrt, keine rohe IP gespeichert", "Moderation, Support-Melder nie bestraft, CSAM sofort permanent, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Sauberer Code, Zielwert 10.000 ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
  {"date": "01.01.2027", "version": "2027.01.01-108", "title": "Aufgaben 6601–6700, Beta, alles 100-mal sehr pingelig geprüft, neues Logo, Dating, Chat, Live und Spiele im Mittelpunkt", "removed": ["Altes Logo entfernt", "Alter Video-Reiter komplett entfernt: Navigation jetzt mit Dating, Chat, Live und Spiele im Mittelpunkt", "Doppelte Menü-Einträge entfernt: Hauptbereiche stehen nur noch in der Navigation und als Home-Karten, das Menü zeigt nur noch den Rest", "Alte Zusatz-Hinweise in Start und Menü entfernt, Wallet-Hinweise bereinigt", "Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei"], "added": ["Neues besseres Logo: Herz-Kometen-F mit dickem F, Herz, Cyan-Orbit und Funken, einfacher und klarer, auch klein gut lesbar – App-Bild auf dem Startbildschirm ändert sich mit, auch als PNG für iPhone/iOS und Android", "Home zeigt jetzt Karten für Dating, Chat, Live und Spiele direkt oben – ein Tipp und du bist da", "Navigation neu: Home, Dating, Live, Chat, Spiele und Profil – Dating erscheint erst, wenn du dein eigenes Dating-Profil erstellt hast", "App-Download ehrlich: Android-App als APK nur für Android direkt von der Webseite herunterladen, Installation evtl. erst erlauben, iOS noch keine App im App Store – in Safari öffnen, Teilen, Zum Home-Bildschirm", "Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungs- und Passwort-Mail kann derzeit im Spam landen – bitte auch den Spam-/Junk-Ordner prüfen", "Premium nur Extras, Basis gratis", "Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel", "Beta bereit: ehrlich Beta – Echtgeld bleibt aus, kein Fake"], "fixed": ["Start, Login und Registrierung geprüft: nur für registrierte Personen, zwei Start-Knöpfe Registrierung und Anmeldung, je nur eigenes Formular, nur Ich bin kein Roboter, kein Captcha, 18 bis 120 Jahre, Bestätigungslink führt direkt in die App", "Ladebalken nur wenn eingeloggt, danach Willkommen, Zurück genau einen Schritt, erst am Anfang beendet Zurück", "Alle 8 Spiele fehlerfrei, Live und Spiele Text oder Sprachnachricht zur Wahl, sonst nur Sprachnachricht, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer", "Sauberer Code, Zielwert 10.000: ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
  {"date": "01.01.2027", "version": "2027.01.01-107", "title": "Aufgaben 6501–6600, Beta, alles 100-mal sehr pingelig geprüft, neues Logo, Mensch lustiger und flüssiger, Würfel bei den Figuren", "removed": ["Altes Logo entfernt", "Kein neues Spiel, weiter genau 8 Spiele, erst laufen alle fehlerfrei", "Gemeinsamer Würfel entfernt: jeder Spieler hat genau einen eigenen Würfel direkt bei seinen Figuren", "Zeitgleiche Animationen entfernt: Würfel, Hopfen, Arschtritt, Flug, Scherben, Blitz, Jubel und Spruch laufen nie zeitgleich, immer strikt nacheinander", "Kleine schwer berührbare Spielfelder entfernt: Felder sind groß und gut berührbar", "Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl", "Alles benutzen bis 0", "Freunde-einladen-Kasten als Zwang entfernt: mit X wegmachbar und bleibt weg", "Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin", "APK-Knopf auf iPhone und iPad entfernt: dort nur der Safari-Weg zum Home-Bildschirm"], "added": ["Neues besseres Logo: eigenes Kometen-Kronen-F mit dickem F, Flammenkrone, Kometen-Flügel, Cyan-Balken, Orbit-Bogen, Play-Kern und Nova-Stern, einfacher und bewusst klarer, auch klein gut lesbar, App-Bild auf dem Startbildschirm ändert sich mit, auch als PNG für iPhone/iOS und Android", "Mensch ärgere dich nicht lustiger und flüssiger: Sprüche und Jubel, jeder Spieler genau ein Würfel direkt bei seinen Figuren, Felder groß berührbar, Animationen nie zeitgleich", "Figuren im Ziel tanzen die ganze Zeit dauerhaft", "Beim Rauswerfen zerbricht der ganze Bildschirm mit fallenden Scherben, dazu Arschtritt-Wurf und Blitz, alles nacheinander, nie zeitgleich", "10 Sekunden Zeit für den Zug, danach geht es automatisch weiter, Werfen ist Pflicht, wer kann und nicht wirft, den trifft der Blitz und seine eigene Figur fliegt ins Haus", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, echte Fehler im Menü unter Support / Bug melden melden, echte Bug-Reports gehen an den Support", "Freunde einladen wegmachbar: Kasten mit X schließen, bleibt über Neuladen weg, nur ausdrücklicher Knopf öffnet wieder", "Tauschen und ausgeben, nie negativ, kein Auto-Auffüllen", "App-Download ehrlich: Android-App als APK nur für Android direkt von der Webseite herunterladen, Installation evtl. erst erlauben, iOS noch keine App im App Store, in Safari öffnen, Teilen, Zum Home-Bildschirm", "Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungs- und Passwort-Mail kann derzeit im Spam landen, bitte auch den Spam-/Junk-Ordner prüfen", "Eigene extrem starke Firewall gegen Angriffe und Missbrauch plus stärkere Schutz-Header, senkt Risiken deutlich, ist aber ehrlich kein absoluter Schutz", "Premium nur Extras, Basis gratis", "Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel", "Beta bereit: ehrlich Beta, Echtgeld bleibt aus, kein Fake"], "fixed": ["Start, Login und Registrierung geprüft: nur für registrierte Personen, zwei Start-Knöpfe Registrierung und Anmeldung, je nur eigenes Formular, nur Ich bin kein Roboter, kein Captcha, 18 bis 120 Jahre, Bestätigungslink führt direkt in die App", "Start flüssig und nie leer: beim Prüfen ist das Logo sichtbar statt eines leeren Verlaufs, Ladebalken nur wenn eingeloggt, danach Willkommen", "Home und Navigation Home, Live, Chat, Profil bleibt gleich, Logo oben führt zu Home, Zurück genau einen Schritt, erst am Anfang beendet Zurück", "News oben im Menü und auf Home zeigt die neueste Version zuerst, mit Suche und Neu-Punkt bis zum Ansehen", "Download geprüft: Android-APK nur auf Android sichtbar, iOS Safari zum Home-Bildschirm, keine eigene Domain, Bestätigungs- und Passwort-Mail kann im Spam landen", "Mensch lustiger und flüssiger: eigener Würfel je Spieler bei den Figuren, Felder groß berührbar, Animationen nie zeitgleich, Würfel, Hopfen, Arschtritt, Flug, ganzer Bildschirm zerbricht mit fallenden Scherben, Jubel, Konfetti, Spruch, Blitz trifft wer kann und nicht wirft, 10 Sekunden pro Zug sonst zieht das System automatisch, Figuren im Ziel tanzen dauerhaft", "Live, Chat, Freunde, Profil, Firewall, 50 Test-Bots mit Support-Meldungen und Moderation geprüft und repariert", "Alle 8 Spiele fehlerfrei, Live und Spiele Text oder Sprachnachricht zur Wahl, sonst nur Sprachnachricht, Standort nur grob nur Dating nur Swipe, Koordinaten nie gezeigt", "Haupt-Admin wird nie ausgesperrt: Login mit richtigem Passwort geht immer, Firewall sperrt ihn nicht aus", "Sauberer Code, Zielwert 10.000: ehrlich Beta, Wert machen echte Nutzer, kein Fake"]},
  {"date": "01.01.2027", "version": "2027.01.01-106", "title": "Aufgaben 6401–6500, Beta, alles 100-mal sehr pingelig geprüft, neues Logo, Mensch lustiger und flüssiger, Würfel bei den Figuren", "removed": ["Altes Logo entfernt", "APK-Knopf auf iPhone und iPad am Start und auf Home entfernt: die Android-App wurde dort noch angezeigt, obwohl sie auf iOS nicht läuft, auf iOS steht nur noch der Safari-Weg zum Home-Bildschirm", "Kein neues Spiel, weiter genau 8 Spiele, erst laufen alle fehlerfrei", "Text außerhalb von Live und Spielen entfernt: dort nur Sprachnachricht, in Live und Spielen Text oder Sprachnachricht zur Wahl", "Kein Admin-Badge: andere sehen MrFlammenfurz nicht als Admin"], "added": ["Neues besseres Logo: eigenes Aurora-Prisma-F mit dickem F, Flammenkrone, Prisma-Facetten, Orbit-Bogen, Play-Kern und Nova-Stern, bewusst klarer und auch klein gut lesbar, App-Bild auf dem Startbildschirm ändert sich mit, auch als PNG für iPhone/iOS und Android", "App-Download ehrlich: Android-App als APK nur für Android direkt von der Webseite herunterladen, Installation evtl. erst erlauben, iOS noch keine App im App Store, in Safari öffnen, Teilen, Zum Home-Bildschirm", "Noch keine eigene Domain: aktuelle Adresse ist flivanto.pages.dev, und die Bestätigungs- und Passwort-Mail kann derzeit im Spam landen, bitte auch den Spam-/Junk-Ordner prüfen", "Beta bereit: ehrlich Beta, Echtgeld bleibt aus, kein Fake", "50 Test-Bots prüfen sehr kleinlich mit, klar als Test-Bot gekennzeichnet, nie im Dating, echte Fehler im Menü unter Support / Bug melden melden", "Premium nur Extras, Basis gratis", "Admin versteckt mit Modus über die Datenbank, viele Admin-Funktionen nur im versteckten Panel"], "fixed": ["Start, Login und Registrierung geprüft: nur für registrierte Personen, zwei Start-Knöpfe Registrierung und Anmeldung, je nur eigenes Formular, nur Ich bin kein Roboter, kein Captcha, 18 bis 120 Jahre, Bestätigungslink führt direkt in die App", "Roboter-Haken ist jetzt eine große Tippfläche, Geburtstags-Grenzen 18 bis 120 werden auch nach Mitternacht ohne Neuladen frisch gerechnet", "Start flüssig und nie leer: beim Prüfen ist das Logo sichtbar statt eines leeren Verlaufs, Ladebalken nur wenn eingeloggt, danach Willkommen", "Home und Navigation Home, Live, Chat, Profil bleibt gleich, Logo oben führt zu Home, Zurück genau einen Schritt, erst am Anfang beendet Zurück", "News oben im Menü und auf Home zeigt die neueste Version zuerst, mit Suche und Neu-Punkt bis zum Ansehen", "Download geprüft: Android-APK nur auf Android sichtbar, iOS Safari zum Home-Bildschirm, keine eigene Domain, Mail kann im Spam landen", "Mensch lustiger und flüssiger: Sprüche und Jubel, jeder Spieler genau ein Würfel direkt bei seinen Figuren, Felder groß berührbar, Animationen nie zeitgleich, Würfel, Hopfen, Arschtritt, Flug, ganzer Bildschirm zerbricht mit fallenden Scherben, Jubel, Konfetti, Spruch, Blitz trifft wer kann und nicht wirft, 10 Sekunden pro Zug sonst zieht das System automatisch, Figuren im Ziel tanzen dauerhaft", "Live, Chat, Freunde, Profil, Firewall, 50 Test-Bots mit Support-Meldungen und Moderation geprüft und repariert"]},
@@ -2634,7 +2669,7 @@ function onboardingSteps(){
   ?latest.added.slice(0,3):[];
  return [
  {title:'👋 Willkommen bei Flivanto!',
-  body:'<img class="ob-logo" src="/logo.svg?v=108" alt="Flivanto" width="680" height="200">'
+  body:'<img class="ob-logo" src="/logo.svg?v=109" alt="Flivanto" width="680" height="200">'
    +'<p>Schön, dass du da bist'+handle+'!</p>'+
    '<p>Im Mittelpunkt stehen Dating, Chat, Live und Spiele. '+
    'Wir zeigen dir kurz die ersten Schritte: Profilbild, '+
@@ -2773,42 +2808,234 @@ $('#mLogout').onclick=async e=>{const b=e.currentTarget;if(b.disabled)return;
   // abgemeldet hat – nicht behaupten "du bist noch angemeldet".
   sheet('🚪 Abmelden','<p>Abmelden konnte nicht bestätigt werden: '+esc(err.message)+
    '</p><p>Bitte versuch es noch einmal oder lade die App neu, um deinen Stand zu sehen.</p>')}};
+/* ===== 113 KI1 (6701-6710): Auto-Live-Status =====
+   Ziel: Veraenderungen quasi live, ohne manuelles Aktualisieren.
+   6701 Periodisch (ruhig): Service-Worker-Update + Versionsprobe
+        alle 60 s, Live-Zaehler alle 45 s – nur sichtbar + online,
+        mit Backoff bei Fehlern, sofort bei Rueckkehr/Online.
+   6702 Neue Version: sanft selbst neu laden, sobald es sicher ist.
+   6703 Nie mitten in Eingabe/Live/Spiel zerstoeren: dann Hinweis
+        (Banner + Pill) und Neustart im sicheren Moment.
+   6704 Kein Reload-Loop: sessionStorage-Guard (max. 2 Auto-
+        Neustarts in 5 Minuten, danach nur noch per Knopf).
+   6705 Sichtbarer kleiner Live-Status oben + Badge am Live-Reiter.
+   6706 Online/Offline ehrlich anzeigen; offline keine Pruefungen.
+   6707 API nie cachen: api() ist no-store, sw.js laesst /api/ durch.
+   6708 Sichtbarkeit: versteckt = pausieren, zurueck = sofort pruefen.
+   6709 Erster Install / kein Controller: kein Zwangs-Neustart.
+   6710 News-Eintrag vorbereitet (Kommentar ueber NEWS). */
+let flvPendingUpdate=false,flvUpdateApproved=false,flvReloading=false,
+ flvBannerDismissed=false,flvSwReg=null,flvLastUpdateCheck=0,
+ flvLastLiveCheck=0,flvLiveCount=null,flvLiveFailStreak=0,
+ flvHadController=('serviceWorker' in navigator)
+  &&!!navigator.serviceWorker.controller;
+function flvApproveUpdateReload(){flvUpdateApproved=true}
+function flvOnline(){return navigator.onLine!==false}
+function flvPaintPill(){
+ const pill=$('#livePill');if(!pill)return;
+ pill.classList.remove('isLive','isOff','isUpdate');
+ let txt,label;
+ if(flvPendingUpdate){pill.classList.add('isUpdate');
+  txt='🔄 Update';label='Neue Version bereit – tippen zum neu laden'}
+ else if(!flvOnline()){pill.classList.add('isOff');
+  txt='⚪ Offline';label='Offline – keine Verbindung'}
+ else if(typeof flvLiveCount==='number'&&flvLiveCount>0){
+  pill.classList.add('isLive');
+  txt='🔴 '+(flvLiveCount>=30?'mind. ':'')+flvLiveCount+' live';
+  label=flvLiveCount+' Live'+(flvLiveCount===1?'':'s')
+   +' gerade – tippen zum Ansehen'}
+ else{txt='🟢 Online';label='Online'
+  +(flvLiveCount===0?' – gerade kein Live':'')}
+ pill.textContent=txt;pill.setAttribute('aria-label',label);
+ pill.title=label;
+ const badge=$('#navLiveBadge');
+ if(badge){const n=(flvOnline()&&typeof flvLiveCount==='number')
+   ?flvLiveCount:0;
+  badge.hidden=n<=0;badge.textContent=n>99?'99+':String(n)}}
+function flvShowBanner(){
+ const b=$('#updateBanner');if(!b)return;
+ const t=$('#updateBannerText');
+ if(t)t.textContent=flvBusyReason()
+  ?'🔄 Neue Version bereit – Neustart, sobald du fertig bist.'
+  :'🔄 Neue Version bereit.';
+ b.hidden=flvBannerDismissed;flvPaintPill()}
+/* 6703: Beschaeftigt = Live/Spiel offen, Vollbild, oder irgendwo
+   (Shell oder Bereichs-iframe, gleiche Origin) eine Eingabe mit
+   Inhalt bzw. ein fokussiertes Eingabefeld. Im Zweifel (iframe
+   nicht lesbar) gilt nur Bereich/Vollbild – nie raten, dass eine
+   fremde Seite leer ist, aber auch nie fuer immer blockieren. */
+function flvDocBusy(doc){
+ try{
+  const ae=doc.activeElement;
+  if(ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'
+   ||ae.tagName==='SELECT'||ae.isContentEditable))return true;
+  const fields=doc.querySelectorAll(
+   'input,textarea,[contenteditable="true"]');
+  for(const f of fields){
+   /* Unsichtbare Felder (Gate nach Login, geschlossene Sheets)
+      duerfen den Neustart nicht fuer immer blockieren. */
+   if(!f.getClientRects||!f.getClientRects().length)continue;
+   if(f.type==='hidden'||f.type==='checkbox'||f.type==='radio'
+    ||f.type==='submit'||f.type==='button'||f.type==='file')continue;
+   if(f.isContentEditable){if((f.textContent||'').trim())return true}
+   else if(typeof f.value==='string'&&f.value.trim())return true}
+  if(doc.querySelector('[data-recording="true"],.recording'))
+   return true;
+ }catch(e){}
+ return false}
+function flvBusyReason(){
+ if(document.body.classList.contains('immersive-live'))return 'live';
+ const src=typeof navCurrentSrc==='string'?navCurrentSrc:'';
+ if(/^live\//.test(src))return 'live';
+ if(/^games\//.test(src))return 'spiel';
+ /* Offenes Sheet/Menue (News lesen, Wallet, Support) nicht
+    unter den Fingern weg neu laden – erst nach dem Schliessen. */
+ if($('#sheet').classList.contains('on')
+  ||$('#drawer').classList.contains('on'))return 'eingabe';
+ if(flvDocBusy(document))return 'eingabe';
+ try{const fr=$('#frame');
+  if(fr&&fr.contentDocument&&flvDocBusy(fr.contentDocument))
+   return 'eingabe'}catch(e){}
+ return ''}
+/* 6704: Loop-Guard. Zaehlt Auto-Neustarts in dieser Sitzung;
+   mehr als 2 in 5 Minuten = Banner/Knopf statt Endlos-Neustart
+   (z. B. wenn ein Deploy flackert oder der Cache klemmt). */
+function flvAutoReloadAllowed(){
+ try{const raw=sessionStorage.getItem('flivanto:autoReload');
+  const st=raw?JSON.parse(raw):null,now=Date.now();
+  if(!st||now-(st.at||0)>5*60*1000)return true;
+  return (st.count||0)<2}catch(e){return true}}
+function flvNoteAutoReload(){
+ try{const raw=sessionStorage.getItem('flivanto:autoReload');
+  const st=raw?JSON.parse(raw):null,now=Date.now();
+  const fresh=!st||now-(st.at||0)>5*60*1000;
+  sessionStorage.setItem('flivanto:autoReload',JSON.stringify(
+   {at:fresh?now:st.at,count:fresh?1:(st.count||0)+1,
+    from:VERSION}))}catch(e){}}
+function flvDoReload(manual){
+ if(flvReloading)return;
+ if(!manual&&!flvAutoReloadAllowed()){flvShowBanner();return}
+ flvReloading=true;
+ if(!manual)flvNoteAutoReload();
+ /* Wartenden Worker erst jetzt aktivieren (sicherer Moment bzw.
+    ausdruecklicher Tipp) – controllerchange laedt dann neu;
+    ohne wartenden Worker (Versionsprobe) direkt neu laden,
+    die Navigation kommt im SW immer zuerst vom Netz. */
+ const w=flvSwReg&&flvSwReg.waiting;
+ if(w&&w.postMessage&&flvHadController){
+  flvUpdateApproved=true;
+  try{w.postMessage('flivanto:skip-waiting')}catch(e){}
+  setTimeout(()=>{if(flvReloading)location.reload()},2500);
+ }else location.reload()}
+function flvMarkPendingUpdate(){
+ if(flvReloading)return;
+ const was=flvPendingUpdate;flvPendingUpdate=true;
+ if(!was)flvBannerDismissed=false;
+ flvShowBanner();flvMaybeAutoReload()}
+function flvMaybeAutoReload(){
+ if(!flvPendingUpdate||flvReloading)return;
+ if(flvUpdateApproved){flvDoReload(true);return}
+ if(flvBusyReason()){flvShowBanner();return}
+ if(!flvAutoReloadAllowed()){flvShowBanner();return}
+ /* Kurze Gnadenfrist, damit ein gerade getippter Bereichswechsel
+    nicht sofort weggerissen wird; danach erneut sicher pruefen. */
+ setTimeout(()=>{if(flvPendingUpdate&&!flvReloading
+  &&!flvBusyReason())flvDoReload(false)},1200)}
+/* 6701/6709: SW-Update suchen. Gefundene Version wird NICHT sofort
+   aktiviert (kein Zerstoeren von Live/Spiel/Eingabe), sondern als
+   „bereit“ gemerkt; Aktivierung erst im sicheren Moment oben.
+   Erste Installation (kein alter Controller) = kein Neustart. */
+function flvWatchWorker(w){
+ if(!w||w._flvWatched113||!w.addEventListener)return;
+ try{w._flvWatched113=true}catch(e){}
+ w.addEventListener('statechange',()=>{
+  if(w.state==='installed'&&flvHadController)flvMarkPendingUpdate()})}
+async function flvCheckUpdate(){
+ if(document.hidden||!flvOnline())return;
+ flvLastUpdateCheck=Date.now();
+ /* Versionsprobe als Rueckfallebene (auch ohne SW): sw.js frisch
+    vom Netz (no-store, wird im SW nie gecacht), VERSION vergleichen. */
+ try{const r=await fetch('/sw.js?check='+Date.now(),
+   {cache:'no-store',credentials:'same-origin'});
+  if(r.ok){const txt=await r.text();
+   const m=txt.match(/const VERSION='([^']+)'/);
+   if(m&&m[1]&&m[1]!==VERSION)flvMarkPendingUpdate()}}catch(e){}
+ if(flvSwReg){try{await flvSwReg.update()}catch(e){}
+  flvWatchWorker(flvSwReg.installing);
+  if(flvSwReg.waiting&&flvHadController)flvMarkPendingUpdate()}}
+/* 6701/6705: Echter Live-Zaehler aus /api/live (wie Home-Karte,
+   Server deckelt die Liste auf 30 -> ab 30 ehrlich „mind.“).
+   Nur eingeloggt, sichtbar, online; Fehler = Backoff, alter
+   Zaehler wird offline nicht als frisch behauptet (Pill/Badge). */
+async function flvCheckLive(){
+ if(document.hidden||!flvOnline()||!currentUser)return;
+ flvLastLiveCheck=Date.now();
+ try{const d=await api('/api/live');
+  if(!d||!Array.isArray(d.live))throw new Error('bad');
+  const n=d.live.length,prev=flvLiveCount;
+  flvLiveCount=n;flvLiveFailStreak=0;flvPaintPill();
+  if(prev!==null&&n>prev&&!/^live\//.test(navCurrentSrc||'')){
+   const pill=$('#livePill');
+   if(pill){pill.classList.remove('pulse');
+    void pill.offsetWidth;pill.classList.add('pulse')}}
+  try{$('#frame').contentWindow.postMessage(
+   {type:'flivanto:live-count',count:n},location.origin)}catch(e){}
+ }catch(e){flvLiveFailStreak=Math.min(flvLiveFailStreak+1,4);
+  flvPaintPill()}}
+function flvTick(){
+ if(document.hidden)return;
+ const now=Date.now();
+ if(flvPendingUpdate)flvMaybeAutoReload();
+ if(flvOnline()&&now-flvLastUpdateCheck>=60000)flvCheckUpdate();
+ const liveEvery=45000*Math.pow(2,flvLiveFailStreak);
+ if(flvOnline()&&now-flvLastLiveCheck>=liveEvery)flvCheckLive()}
+$('#livePill').onclick=()=>{
+ if(flvPendingUpdate){flvDoReload(true);return}
+ if(flvOnline()&&flvLiveCount>0){go('live/index.html#live');return}
+ flvCheckUpdate();flvCheckLive()};
+$('#updateNowBtn').onclick=()=>flvDoReload(true);
+$('#updateLaterBtn').onclick=()=>{flvBannerDismissed=true;
+ $('#updateBanner').hidden=true;flvPaintPill()};
+window.addEventListener('online',()=>{flvPaintPill();
+ flvLastUpdateCheck=0;flvLastLiveCheck=0;flvTick()});
+window.addEventListener('offline',()=>flvPaintPill());
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)return;
+ flvPaintPill();
+ /* 6708: Zurueck in der App = sofort frisch pruefen, aber nicht
+    bei jedem kurzen Wischen (30-s-Mindestabstand), und ein
+    aufgeschobener Neustart darf jetzt im sicheren Moment laufen. */
+ const now=Date.now();
+ if(now-flvLastUpdateCheck>=30000)flvCheckUpdate();
+ if(now-flvLastLiveCheck>=30000)flvCheckLive();
+ if(flvPendingUpdate)flvMaybeAutoReload()});
+window.addEventListener('pageshow',e=>{
+ if(e.persisted){flvPaintPill();flvLastUpdateCheck=0;
+  flvLastLiveCheck=0;flvTick()}});
+flvPaintPill();
+setTimeout(flvTick,2500);
+setInterval(flvTick,15000);
 if('serviceWorker' in navigator){
- // Nur neu laden, wenn eine ALTE Version ersetzt wird. Bei der allerersten
- // Installation gab es vorher keinen Controller – ein Neustart wuerde nur
- // z. B. eine halb ausgefuellte Anmeldung loeschen.
- const hadController=!!navigator.serviceWorker.controller;
- let reloaded=false,lastUpdateCheck=0;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
-  if(reloaded||!hadController)return;
-  reloaded=true;location.reload();});
- navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(r=>{
-  /* 81 (3507): Schon wartende neue Version beim Start aktivieren
-     statt ewig zu warten (s. checkUpdate); controllerchange oben
-     startet dann ehrlich neu.
-     82 (3607): Auch das Sichtbarkeits-Update der lange offenen
-     App muss den wartenden Worker anstossen – vorher fand
-     r.update() die neue Version, sie wartete aber fuer immer
-     und der Selbst-Neustart kam nie (nur manuelles „Update
-     prüfen“ oder App-Neustart half). Installiert sie erst
-     nach r.update(), stoesst der statechange sie an. */
-  const pokeWaiting=()=>{
-   if(hadController&&r.waiting&&r.waiting.postMessage)
-    try{r.waiting.postMessage('flivanto:skip-waiting')}catch(e){}};
-  const watchInstalling=()=>{const w=r.installing;
-   if(!w||w._flvWatched||!w.addEventListener)return;
-   try{w._flvWatched=true}catch(e){}
-   w.addEventListener('statechange',()=>{
-    if(w.state==='installed')pokeWaiting()})};
-  const checkForUpdate=()=>{lastUpdateCheck=Date.now();
-   r.update().then(()=>{pokeWaiting();watchInstalling()})
-    .catch(()=>{})};
-  pokeWaiting();checkForUpdate();
-  // Lange offene App: beim Zurueckkehren erneut auf Updates pruefen
-  // (hoechstens einmal pro Minute), Selbst-Update wie oben.
-  document.addEventListener('visibilitychange',()=>{
-   if(document.hidden||Date.now()-lastUpdateCheck<60000)return;
-   checkForUpdate()});
- }).catch(()=>{});
+  /* 6709: Erste Installation ersetzt nichts – kein Neustart,
+     sonst loescht er z. B. eine halb ausgefuellte Anmeldung.
+     Spaeterer Wechsel: nur neu laden, wenn freigegeben/sicher;
+     sonst bleibt die alte Seite ehrlich stehen und der Banner
+     bzw. der sichere Moment loest den Neustart aus. */
+  if(!flvHadController)return;
+  if(flvReloading){location.reload();return}
+  if(flvUpdateApproved||!flvBusyReason())flvDoReload(false);
+  else flvMarkPendingUpdate()});
+ navigator.serviceWorker.addEventListener('message',e=>{
+  /* Neuer Worker in einem anderen Tab aktiviert: hier ehrlich
+     als bereit merken statt still auf alter Version zu bleiben. */
+  if(e.data&&e.data.type==='flivanto:sw-activated'
+   &&e.data.version&&e.data.version!==VERSION
+   &&flvHadController)flvMarkPendingUpdate()});
+ navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'})
+  .then(r=>{flvSwReg=r;
+   flvWatchWorker(r.installing);
+   if(r.waiting&&flvHadController)flvMarkPendingUpdate();
+   flvCheckUpdate()}).catch(()=>{});
 }
 window.__flvReady=true;</script><script>/* 103 Watchdog: Script-Fehler darf nie leeren Start hinterlassen */setTimeout(function(){if(window.__flvReady)return;var a=document.getElementById('authAnim');if(a)a.className='';['gate','app','drawer','sheet'].forEach(function(id){var e=document.getElementById(id);if(e)e.inert=false});var m=document.getElementById('msg');if(m)m.textContent='Der Start hat nicht geklappt. Bitte Seite neu laden.'},12000)</script></body></html>

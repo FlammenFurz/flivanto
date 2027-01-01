@@ -1,7 +1,7 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2027.01.01-108';
+const VERSION='2027.01.01-109';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=108','/icon.svg?v=108','/icon-maskable.svg?v=108','/icon-192.png?v=108','/icon-512.png?v=108','/icon-maskable-512.png?v=108','/icon-180.png?v=108'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=109','/icon.svg?v=109','/icon-maskable.svg?v=109','/icon-192.png?v=109','/icon-512.png?v=109','/icon-maskable-512.png?v=109','/icon-180.png?v=109'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -34,6 +34,13 @@ self.addEventListener('activate',e=>{
         .map(k=>caches.delete(k)));
     }
     await self.clients.claim();
+    /* 113 (6701): Alle offenen Tabs ehrlich informieren, dass eine
+       neue Version aktiv ist – die Shell zeigt dann Hinweis bzw.
+       laedt im sicheren Moment neu, statt still alt zu bleiben. */
+    const cs=await self.clients.matchAll(
+      {type:'window',includeUncontrolled:true});
+    cs.forEach(c=>{try{c.postMessage(
+      {type:'flivanto:sw-activated',version:VERSION})}catch(e){}});
   })());
 });
 /* Snapshot 81 (3507): Wartete die Installation ohne Shell (kein
@@ -43,11 +50,19 @@ self.addEventListener('activate',e=>{
    Offline bleibt dann ehrlich die alte Version. */
 self.addEventListener('message',e=>{
   if(e.data==='flivanto:skip-waiting')self.skipWaiting();
+  /* 113 (6701): Shell darf die aktive Version abfragen. */
+  if(e.data&&e.data.type==='flivanto:get-version'
+     &&e.ports&&e.ports[0])
+    e.ports[0].postMessage({type:'flivanto:version',version:VERSION});
 });
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
+  /* 113 (6707): API, Versionsdateien und der Worker selbst gehen
+     IMMER ans Netz und werden nie gecacht – sonst zeigte die App
+     alte Live-Zaehler bzw. saehe ein Update nie. */
   if(e.request.method!=='GET'||u.origin!==self.location.origin||
-     u.pathname.startsWith('/api/')||
+     u.pathname==='/api'||u.pathname.startsWith('/api/')||
+     u.pathname==='/sw.js'||
      u.pathname.endsWith('.apk')||u.pathname==='/app-version.json')return;
   const net=fetch(e.request);
   /* 75 (2905): Cache-Put per waitUntil absichern – sonst kann

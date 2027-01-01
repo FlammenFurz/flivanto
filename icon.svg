@@ -16,4 +16,4 @@
 <path d="M392 362C338 316 314 286 314 252c0-30 22-50 48-50 16 0 27 8 30 20 3-12 14-20 30-20 26 0 48 20 48 50 0 34-24 64-78 110z" fill="url(#heart)" stroke="#16043a" stroke-width="11" stroke-linejoin="round"/>
 <path d="M392 238c-4-10-16-16-27-12-12 4-18 18-13 30 4 10 16 14 26 10 12-4 19-17 14-28z" fill="#ffd7e2" opacity=".85"/>
 <path d="M74 58l11 27 27 11-27 11-11 27-11-27-27-11 27-11z" fill="#ffffff"/>
-<path d="M448 392l9 22 22 9-22 9-9 22-9-22-22-9 22-9z" fill="#ffd23f"/></svg>
+<path d="M448 392l9 22 22 9-22 9-9 22-9-22-22-9 22-9z" fill="#ffd23f"/><g id="live-pulse113"><circle cx="450" cy="81" r="46" fill="none" stroke="#22d3ee" stroke-width="7" opacity=".55"/><circle cx="450" cy="81" r="23" fill="#ff2e4d" stroke="#ffffff" stroke-width="5"/></g></svg>
