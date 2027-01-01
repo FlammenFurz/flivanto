@@ -839,10 +839,26 @@
       /* 102/5643: "52 Punkt 520008" / "52&#46;520008" ist
          dieselbe Koordinate wie mit Punkt. */
       .replace(/(\d{1,3})\s+Punkt\s+(\d{3,})/gi, '$1.$2')
-      .replace(/(\d)\s*(?:&#46;|&#x2e;|&period;)\s*(?=\d)/gi, '$1.');
+      .replace(/(\d)\s*(?:&#46;|&#x2e;|&period;)\s*(?=\d)/gi, '$1.')
+      /* 103/5743: %2E-Punkt und Entity-Komma zwischen Ziffern
+         (52%2E520008%2C13%2E404954) sind dieselbe Koordinate. */
+      .replace(/(\d)%(?:25)?2e(?=\d)/gi, '$1.')
+      .replace(/(\d)\s*(?:&#44;|&#x2c;|&comma;)\s*(?=\d)/gi, '$1,');
   }
   function redactCoordinates(text) {
     return normalizeCoordText(text)
+      /* 103/5743: Himmelsrichtung als Wort (North/East/Nord/Ost,
+         degrees), Label mit is/ist, Maidenhead 10-stellig,
+         UTM mit Leerzeichen nach der Zone, w3w-Label,
+         DMS in Worten und DMS nur mit Leerzeichen + N/E. */
+      .replace(/[+-]?\d{1,3}[.,]\d{3,}\s*(?:degrees?\s*)?(?:north|south|east|west|nord|süd|sued|ost)\b/gi, '[Standort entfernt]')
+      .replace(/\b(?:north|south|east|west|nord|süd|sued|ost)\s*[+-]?\d{1,3}[.,]\d{3,}/gi, '[Standort entfernt]')
+      .replace(/[+-]?\d{1,3}[.,]\d{3,}\s*degrees?\b/gi, '[Standort entfernt]')
+      .replace(/(?<![0-9A-Za-z.])[A-R]{2}\d{2}[A-Za-z]{2}\d{2}[A-Za-z]{2}(?![0-9A-Za-z])/g, '[Standort entfernt]')
+      .replace(/\b\d{1,2}\s+[A-HJ-NP-Z]\s+\d{5,6}\s+\d{6,7}\b/gi, '[Standort entfernt]')
+      .replace(/\bw3w\s*[:=]?\s*[\p{L}]+\.[\p{L}]+\.[\p{L}]+/giu, '[Standort entfernt]')
+      .replace(/\b\d{1,3}\s*(?:degrees?|grad)\s+\d{1,2}\s*(?:minutes?|minuten)\s+\d{1,2}(?:[.,]\d+)?\s*(?:seconds?|sekunden)?\s*(?:north|south|east|west|nord|süd|sued|ost|[NSEW])?\b/gi, '[Standort entfernt]')
+      .replace(/\b\d{1,3}\s+\d{1,2}\s+\d{1,2}(?:[.,]\d+)?\s*[NSEW]\b/g, '[Standort entfernt]')
       /* 102/5643: Geohash/Maidenhead nackt, MGRS mit Leerzeichen
          nach der Zone, Easting/Northing, what3words mit Label,
          GPS als Mikrograd-Ganzzahlen sind genaue Orte. */
@@ -885,8 +901,8 @@
       .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
       /* 101/5543: JSON-Label ("lat":…/'latitude':/lat => …);
          Breite/Länge nur mit Dezimalwert ("Breite 52 cm" bleibt). */
-      .replace(/["']?\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)["']?\.?\s*(?:=>|[:=])?\s*[+-]?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
-      .replace(/\b(?:breite|länge|laenge)\.?\s*(?:=>|[:=])?\s*[+-]?\d{1,3}[.,]\d{2,}/gi, '[Standort entfernt]')
+      .replace(/["']?\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)["']?\.?\s*(?:=>|[:=]|\b(?:is|ist)\b)?\s*[+-]?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]') /* 103/5743 is/ist */
+      .replace(/\b(?:breite|länge|laenge)\.?\s*(?:=>|[:=]|\b(?:is|ist)\b)?\s*[+-]?\d{1,3}[.,]\d{2,}/gi, '[Standort entfernt]')
       /* 5043: Himmelsrichtung als Praefix/Suffix (N52.520008,
          13.404954E) und Pipe-Paar sind genaue Koordinaten. */
       .replace(/\b[NSEW]\s*-?\d{1,3}[.,]\d{3,}\b/gi, '[Standort entfernt]')
@@ -1212,8 +1228,13 @@
     if (status >= 500) return 'Server gerade nicht erreichbar. Bitte versuche es gleich erneut.';
     return 'Das hat nicht geklappt. Bitte versuche es erneut.';
   }
+  var apiGetInFlight = Object.create(null); /* 103/5741 */
   function api(path, opts) {
     opts = opts || {};
+    /* 103/5741: Mutation macht laufende Listen-GETs alt –
+       neue Aufrufer duerfen sie nicht mehr teilen. */
+    if (opts.method && opts.method !== 'GET')
+      apiGetInFlight = Object.create(null);
     /* 100/5444: Nur die juengste Anfrage bestimmt den Session-
        Stand – eine alte Erfolg-Antwort darf ein frisches 401
        nicht heilen (Aufnehmen falsch aktiv) und ein altes 401
@@ -1312,6 +1333,42 @@
          (Server/CORS/Abbruch sehen gleich aus) – ehrlich offen. */
       throw new Error('Die Anfrage konnte nicht abgeschlossen werden. Bitte prüfe deine Verbindung und versuche es erneut.');
     });
+  }
+
+  /* 103/5741: "Gerade nicht moeglich" (503 vom Router/Backend,
+     z. B. Compat-/Ensure-Heilung oder DB-Lock beim parallelen
+     Laden aller Tabs) darf Chat/Freunde/Postfach/Dating nicht
+     sofort toeten. Bisher retryte nur die Raumliste; Freunde-,
+     Dating- und Postfach-GETs zeigten den 503 sofort. Jetzt:
+     alle Listen-GETs retryen transient (408/500/502/503/504/
+     Netz, nie Timeout/401/403/404), retry_after wird geehrt.
+     Identische GETs laufen nur einmal gleichzeitig (Badges +
+     Freunde + Postfach luden blocks/friend-voice/dating-
+     profile/inbox parallel mehrfach = Burst gegen D1). */
+  function apiGetWithRetry(url, attempt) {
+    attempt = attempt || 0;
+    return api(url).catch(function (e) {
+      var retryable = !e.timeout &&
+        (!e.status || e.status === 408 || e.status === 500 ||
+        e.status === 502 || e.status === 503 || e.status === 504);
+      if (!retryable || attempt >= 2) throw e;
+      var wait = e.retryAfter
+        ? Math.min(10000, Math.max(800, e.retryAfter * 1000))
+        : (attempt === 0 ? 800 : 2500);
+      return new Promise(function (resolve) {
+        setTimeout(resolve, wait);
+      }).then(function () { return apiGetWithRetry(url, attempt + 1); });
+    });
+  }
+  function apiGetShared(url) {
+    if (apiGetInFlight[url]) return apiGetInFlight[url];
+    var p = apiGetWithRetry(url);
+    apiGetInFlight[url] = p;
+    function clear() {
+      if (apiGetInFlight[url] === p) delete apiGetInFlight[url];
+    }
+    p.then(clear, clear);
+    return p;
   }
 
   /* Moderations-Check: der Server prüft den ganzen Text in einem
@@ -2350,20 +2407,8 @@
      Backoff erneut versuchen (kalter Server/Isolate), statt
      sofort "Gerade nicht moeglich" + Alle (0) zu zeigen.
      401/403/429 nie automatisch wiederholen (ehrlich/Backoff). */
-  function apiRoomsWithRetry(url, attempt) {
-    return api(url).catch(function (e) {
-      /* 99/5341: Nach 30-s-Timeout nicht noch zweimal 30 s
-         haengen – ehrlich melden, Nutzer kann erneut tippen. */
-      var retryable = !e.timeout &&
-        (!e.status || e.status === 408 || e.status === 500 ||
-        e.status === 502 || e.status === 503 || e.status === 504);
-      if (!retryable || attempt >= 2) throw e;
-      var wait = attempt === 0 ? 800 : 2000;
-      return new Promise(function (resolve) {
-        setTimeout(resolve, wait);
-      }).then(function () { return apiRoomsWithRetry(url, attempt + 1); });
-    });
-  }
+  /* 103/5741: Raumliste nutzt denselben GET-Retry wie alle Tabs. */
+  function apiRoomsWithRetry(url) { return apiGetWithRetry(url); }
 
   function loadRooms(showBusyBtn, append) {
     if (state.busy['load-rooms']) {
@@ -2383,7 +2428,7 @@
     var url = '/chat-rooms?limit=100&offset=' + offset +
       (q ? '&q=' + encodeURIComponent(q) : '');
     return withBusy('load-rooms', showBusyBtn || null, 'Lädt …', function () {
-      return apiRoomsWithRetry(url, 0).then(function (data) {
+      return apiRoomsWithRetry(url).then(function (data) {
         /* 99/5341: Suche inzwischen gewechselt – diese Antwort
            gehoert zur alten Suche und darf Zaehler/Liste unter
            dem neuen Suchtext nicht falsch zeigen. Neu laden. */
@@ -6101,10 +6146,10 @@
       els.friendsBody.replaceChildren(loadingBox('Freunde werden geladen …'));
     }
     return Promise.all([
-      api('/friends').catch(function (e) { return { loadError: e.message }; }),
-      api('/follow-requests').catch(function (e) { return { loadError: e.message }; }),
-      api('/chat-rooms/blocks').catch(function (e) { return { loadError: e.message }; }),
-      api('/chat-rooms/friend-voice').catch(function (e) { return { loadError: e.message }; })
+      apiGetShared('/friends').catch(function (e) { return { loadError: e.message }; }),
+      apiGetShared('/follow-requests').catch(function (e) { return { loadError: e.message }; }),
+      apiGetShared('/chat-rooms/blocks').catch(function (e) { return { loadError: e.message }; }),
+      apiGetShared('/chat-rooms/friend-voice').catch(function (e) { return { loadError: e.message }; })
     ]).then(function (all) {
       if (seq !== state.friendsSeq) return; /* veraltete Antwort */
       /* 99/5345: ok:true ohne die versprochenen Arrays ist ein
@@ -6586,7 +6631,7 @@
   }
   function loadDatingProfile() {
     var seq = ++state.profileSeq;
-    return api('/dating/profile').then(function (data) {
+    return apiGetShared('/dating/profile').then(function (data) {
       /* 101/5545: profile fehlt/kein Objekt ist kaputter Erfolg,
          kein "kein Dating-Profil" (Tab/Match wuerden falsch
          schliessen). profile:null bleibt ehrlich "keins". */
@@ -6979,7 +7024,7 @@
     var url = mode === 'nearby'
       ? '/nearby?radius=' + encodeURIComponent(state.nearbyRadius)
       : '/dating/discover';
-    return api(url).then(function (data) {
+    return apiGetWithRetry(url).then(function (data) { /* 103/5745 */
       /* Veraltete Antwort (Modus/Radius gewechselt oder Dating inzwischen
          aus) darf keine Karten mehr zeigen. */
       if (seq !== state.datingSeq || mode !== state.datingMode ||
@@ -8009,7 +8054,7 @@
         return null;
       }
       var matchReadSeqAtStart = state.matchReadSeq;
-      return api('/inbox').then(function (data) {
+      return apiGetShared('/inbox').then(function (data) { /* 103/5745 */
         if (seq !== state.inboxSeq) return;
         if (!Array.isArray(data.conversations)) throw unexpectedError();
         /* Snapshot 47: doppelte Match-Zeilen nur einmal, Ungelesen
@@ -9200,7 +9245,7 @@
   }
   function loadFriendThreads() {
     var seq = ++state.friendThreadsSeq;
-    return api('/chat-rooms/friend-voice').then(function (data) {
+    return apiGetShared('/chat-rooms/friend-voice').then(function (data) {
       if (seq !== state.friendThreadsSeq) return;
       if (!Array.isArray(data.threads)) throw new Error(
         'Freunde-Chats konnten nicht geladen werden (unerwartete Server-Antwort).');
@@ -10471,7 +10516,7 @@
        Parallel gestartet zählten Freunde-/Aktivitäten-/Postfach-
        Badges Blockierte mit, wenn ihre Antwort vor der Blockliste
        da war – und niemand rechnete danach neu. */
-    return api('/chat-rooms/blocks').then(function (data) {
+    return apiGetShared('/chat-rooms/blocks').then(function (data) {
       if (!fresh()) return;
       /* 99/5346: kaputte Blockliste loescht keine Blocks. */
       if (!Array.isArray(data.blocks)) throw unexpectedError();
@@ -10599,7 +10644,7 @@
           renderMatchMessages(false);
         }
       }).catch(function () { /* Initialen-Fallback bleibt */ });
-      api('/follow-requests').then(function (data) {
+      apiGetShared('/follow-requests').then(function (data) {
         if (!fresh() || friendsSeq !== state.friendsSeq) return;
         if (!Array.isArray(data.incoming)) throw unexpectedError();
         var rawIncoming = data.incoming;
@@ -10633,7 +10678,7 @@
       loadDatingProfile().then(function (p) {
         if (!fresh() || inboxSeq !== state.inboxSeq) return;
         if (!datingActive(p)) { clearMatchBadge(); return; }
-        return api('/inbox').then(function (data) {
+        return apiGetShared('/inbox').then(function (data) {
           if (!fresh() || inboxSeq !== state.inboxSeq) return;
           if (!Array.isArray(data.conversations)) {
             throw unexpectedError();
