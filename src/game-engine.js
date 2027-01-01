@@ -1,4 +1,27 @@
-// Snapshot 118 (KI4, Aufgaben 7231-7240):
+// Snapshot 119 (KI4, Aufgaben 7331-7340), Version 2027.01.01-115:
+// Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
+// Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
+// werfbar, Werfen-Pflicht (wer kann und nicht wirft oder die
+// 10 s verstreichen laesst: Blitz, eigene Figur ins Haus),
+// 10-s-System-Auto per tick/runBots/verspaeteter Aktion,
+// anderer erst nach Zug-/Animationsende (nie zeitgleich),
+// Ziel-Tanz-Flag dauerhaft. Repariert: Wuerfel-Anzeige und
+// Spruch trugen keine Bot-Kennzeichnung - dice_by_player hatte
+// nur is_ai, last_rolls/last_roll (Mensch + Kniffel, State und
+// View inkl. ludo-Nest) und last_spruch/spruch hatten gar kein
+// is_ai/is_bot/bot_label, ein Bot war dort nur am Namen
+// erkennbar, anders als View/Ranking/Winner/runBots sonst
+// (Snapshot 114/118). Jetzt frisch vom Sitz abgeleitet
+// (Takeover/Sitz->Bot aktualisiert Name + Label mit).
+// (2) Normalize war bei umbenanntem Sitz nicht idempotent:
+// captured_tokens verwies auf einen Sitz, den es nicht mehr
+// gab (tokens-Fremd-Key wurde erst am Normalize-Ende gekappt,
+// die last_move-Pruefung lief vorher dagegen) - erster Poll
+// zeigte Arschtritt/Event/Spruch, zweiter loeschte sie.
+// Captures zaehlen jetzt nur fuer echte Spieler-Sitze.
+// Regeln sonst wie Snapshot 118.
+//
+//// Snapshot 118 (KI4, Aufgaben 7231-7240):
 // Genau 8 Spiele, Server entscheidet Wuerfel/Karten/Punkte/
 // Sieger, Mensch Safe 5/15/25/35 + Start 0/10/20/30 nicht
 // werfbar, Werfen-Pflicht (wer kann und nicht wirft oder die
@@ -1659,6 +1682,8 @@ function ludoPickSpruch(st, kind, seat) {
     && pool.length > 1) index = (index + 1) % pool.length;
   const name = playerName(player);
   return { id: `${kind}-${index + 1}`, kind, seat, name,
+    is_ai: !!player.is_ai, is_bot: !!player.is_ai, // Snapshot 119
+    bot_label: botLabel(player),
     text: ludoSpruchRender(kind, index, name), at: Date.now() };
 }
 function ludoSetSpruch(st, kind, seat) {
@@ -1682,6 +1707,8 @@ function ludoCleanSpruch(raw, st) {
     if (!player) return null;
     const name = playerName(player);
     return { id: raw.id, kind, seat: player.seat, name,
+      is_ai: !!player.is_ai, is_bot: !!player.is_ai, // Snapshot 119
+      bot_label: botLabel(player),
       text: ludoSpruchRender(kind, index, name),
       at: Number.isSafeInteger(raw.at) ? raw.at : null };
   } catch { return null; } // werfende Getter: ehrlich kein Spruch
@@ -4044,12 +4071,16 @@ function normalizeLastRolls(st) {
     const e = raw[p.seat];
     if (!e || typeof e !== 'object') continue;
     if (isLudo(st) && Number.isInteger(e.value) && e.value >= 1 && e.value <= 6) {
-      out[p.seat] = { seat: p.seat, name: playerName(p), value: e.value, dice: e.value,
+      out[p.seat] = { seat: p.seat, name: playerName(p),
+        is_ai: !!p.is_ai, is_bot: !!p.is_ai, bot_label: botLabel(p), // 119
+        value: e.value, dice: e.value,
         roll_tries: Number.isInteger(e.roll_tries) ? e.roll_tries : null,
         round: Number.isInteger(e.round) ? e.round : null };
     } else if (isKniffel(st) && Array.isArray(e.dice) && e.dice.length === KNIFFEL.dice
       && e.dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6)) {
-      out[p.seat] = { seat: p.seat, name: playerName(p), dice: [...e.dice],
+      out[p.seat] = { seat: p.seat, name: playerName(p),
+        is_ai: !!p.is_ai, is_bot: !!p.is_ai, bot_label: botLabel(p), // 119
+        dice: [...e.dice],
         held: [0, 1, 2, 3, 4].map((i) => !!(Array.isArray(e.held) && e.held[i])),
         roll_number: Number.isInteger(e.roll_number) ? Math.max(1, Math.min(3, e.roll_number)) : null,
         round: Number.isInteger(e.round) ? e.round : null };
@@ -4060,7 +4091,9 @@ function normalizeLastRolls(st) {
   if (isLudo(st) && !Object.keys(out).length && st.phase === 'move'
     && Number.isInteger(st.dice) && st.players[st.turn]) {
     const p = st.players[st.turn];
-    out[p.seat] = { seat: p.seat, name: playerName(p), value: st.dice, dice: st.dice,
+    out[p.seat] = { seat: p.seat, name: playerName(p),
+      is_ai: !!p.is_ai, is_bot: !!p.is_ai, bot_label: botLabel(p), // 119
+      value: st.dice, dice: st.dice,
       roll_tries: st.roll_tries ?? null, round: st.round || 1 };
   }
   st.last_rolls = out;
@@ -4079,6 +4112,7 @@ export function diceByPlayer(st) {
     const raw = seat != null ? st.last_rolls?.[seat] : null;
     const e = raw && typeof raw === 'object' ? raw : null;
     return { seat, name: playerName(p), is_ai: !!p?.is_ai,
+      is_bot: !!p?.is_ai, bot_label: botLabel(p), // Snapshot 119
       is_test_bot: !p?.is_ai && testBotFlag(p?.is_test_bot), is_turn: st.turn === i && !st.game_over,
       value: isLudo(st) ? (e?.value ?? null) : null,
       dice: isKniffel(st) ? (Array.isArray(e?.dice) ? [...e.dice] : null) : (e?.value ?? null),
@@ -4470,6 +4504,12 @@ function normalizeStateInner(st) {
           : (Array.isArray(lm.captured_tokens) ? lm.captured_tokens : [])
             .filter((c) => {
               if (!c || String(c.seat) === seatId
+                // Snapshot 119: nur echte Sitze - ein tokens-
+                // Fremd-Key (umbenannter Sitz) wird erst am
+                // Normalize-Ende gekappt, sonst zeigte der
+                // erste Poll einen Wurf gegen einen Geist-Sitz
+                // und der zweite loeschte Event/Spruch wieder.
+                || !st.players.some((p) => p.seat === String(c.seat))
                 || !tokenOk(c.token)
                 || c.from_absolute !== toAbs
                 || st.tokens[String(c.seat)]?.[c.token] !== LUDO.house
@@ -6494,7 +6534,9 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       st.dice_seat = me.seat; // Snapshot 63: Wuerfel-Eigentuemer
       st.phase = st.rolls_left > 0 ? 'roll' : 'score';
       st.can_roll = st.rolls_left > 0; st.can_score = true;
-      const entry = { seat: me.seat, name: playerName(me), dice: [...st.dice], held: [...st.held],
+      const entry = { seat: me.seat, name: playerName(me),
+        is_ai: !!me.is_ai, is_bot: !!me.is_ai, bot_label: botLabel(me), // 119
+        dice: [...st.dice], held: [...st.held],
         roll_number: st.roll_number, round: st.round };
       st.last_rolls[me.seat] = entry; st.last_roll = entry;
       st.message = `🎲 ${playerName(me)} würfelt ${st.dice.join('-')} (Wurf ${st.roll_number} von 3)`
@@ -6762,7 +6804,9 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     st.turn_system_rolled = opts.system === true;
     // Eigener Wuerfel je Spieler: letzter Wurf dieses Sitzes bleibt
     // in der View stehen, bis er wieder wuerfelt.
-    const entry = { seat: me.seat, name: playerName(me), value: st.dice, dice: st.dice,
+    const entry = { seat: me.seat, name: playerName(me),
+      is_ai: !!me.is_ai, is_bot: !!me.is_ai, bot_label: botLabel(me), // 119
+      value: st.dice, dice: st.dice,
       roll_tries: st.roll_tries || 0, round: st.round || 1 };
     st.last_rolls = st.last_rolls || {};
     st.last_rolls[me.seat] = entry; st.last_roll = entry;

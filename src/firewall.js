@@ -1,3 +1,16 @@
+// Flivanto eigene Firewall (Snapshot 119, KI8, 7371-7380,
+// Version 2027.01.01-115): SQLi auch REGEXP/XOR/CASE WHEN/
+// IS NOT NULL/NOT FALSE/IN-Liste/SOUNDS LIKE + admin'#,
+// Command ;ls -la/;env/;printenv/;curl <host>, SSTI
+// {{7*'7'}}, SSRF auch flache Komposita auf bild/foto/datei/
+// pfad/album/galerie + rueckruf/domainname/webcam, private
+// Hosts localhost.localdomain/broadcasthost/ip6-localhost/
+// *.home.arpa/*.corp/*.intranet/*.private + NAT64 mit
+// privater IPv4 + nackte Oktal-IP + %09/Tab im Host,
+// Auto-Live-Polling auch notifications/me/notifications/
+// inbox+me/unread (war unknown/120 + IP-Bann). Haupt-Admin/
+// Health/Status/Logout nie ausgesperrt, keine rohe IP (nur
+// Hash), ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 118, KI8, 7271-7280,
 // Version 2027.01.01-114): SQLi auch OR EXISTS/IN(SELECT/
 // (1=1)/TRUE--/LIKE/BETWEEN/NOT-Vergleich + MySQL-Conditional-
@@ -173,8 +186,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '118.1'; // 118/7271-7280 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-114'; // 118/7271
+export const FIREWALL_VERSION = '119.1'; // 119/7371-7380 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-115'; // 119/7371
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -275,6 +288,13 @@ const PATTERNS = [
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w%]+['"]?\s+like\s+['"]/i], // 118/7271 OR 'a' LIKE 'a
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+between\s+['"]?[\w]+/i], // 118/7271 OR 2 BETWEEN 1 AND 3
   ['sqli', /['"]\s*(or|and)\s+not\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)/i], // 118/7271 OR NOT 1=2
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+(regexp|sounds\s+like)\s+['"]/i], // 119/7371 OR 'x' REGEXP 'x
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+xor\s+['"]?[\w]+/i], // 119/7371 OR 1 XOR 1
+  ['sqli', /['"]\s*(or|and)\s+case\s+when\b/i], // 119/7371 OR CASE WHEN
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+is\s+(not\s+)?(null|true|false)\b/i], // 119/7371 OR 1 IS NOT NULL
+  ['sqli', /['"]\s*(or|and)\s+not\s+(true|false)\b/i], // 119/7371 OR NOT FALSE
+  ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s+in\s*\(\s*['"]?[\w]+/i], // 119/7371 OR 1 IN (1,2)
+  ['sqli', /\w['"]#($|\s)/], // 119/7371 admin'# Kommentar-Abschneiden
   ['sqli', /\b(extractvalue|updatexml|xmltype)\s*\(/i], // 110/6476
   ['sqli', /['"]\s*(or|and)\s+['"]?[\w]+['"]?\s*(>=|<=|<>|!=|=|>|<)\s*['"]?[\w]+/i], // 111/6572 ' OR 2>1-- / 'a'<'b
   ['sqli', /\b(sleep|benchmark|pg_sleep)\s*\(|\bwaitfor\s+delay\b/i], // 111 WAITFOR DELAY ohne Klammer
@@ -294,12 +314,13 @@ const PATTERNS = [
   ['command_injection', /(;\s*|\|\s*|&&\s*|\$\()\s*(rm\s+-rf|cat\s+\/etc|wget\s+https?:|curl\s+https?:|nc\s+-|bash\s+-|sh\s+-c|powershell\b)/i],
   ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm|id|whoami|uname|hostname|env|printenv)\b/i], // 110/6476 Backtick, 113 `id`
   ['command_injection', /(;|\|\||&&|\|)\s*(id|whoami|uname|hostname)(\s+-\w+)?\s*(;|&&|\|\||\||$)/i], // 113 ||id/&&whoami, normaler Text bleibt
+  ['command_injection', /(;|\|\||&&|\$\()\s*(ls\s+-[a-z]|env\s*($|;|\|)|printenv\b|curl\s+[\w-]+\.[a-z]{2,}\b)/i], // 119/7372 ;ls -la/;env/;curl host (Doku-Text ohne Trenner frei)
   ['ssrf', /\b(file|gopher|dict|ftp|tftp|ldap|ldaps|smb|afp|jar|netdoc|php|expect|phar|zip|rar|ssh2|data):\/\//i], // 111/6573 Wrapper, 113 ldaps/smb/afp
   ['ssrf', /\bphp:(filter|input|memory|temp)\b/i], // 111 php:filter ohne //
   ['ssrf', /\b(jar|netdoc):(https?|file):/i], // 110/6476 jar:http: ohne //
   ['ssrf', /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/i],
   ['ssrf', /169\.254\.170\.2|fd00:ec2::254|metadata\.google\b|instance-data\b/i], // 112/6671 Cloud-Metadaten
-  ['ssti', /(\{\{|\$\{|#\{|<%[=#]?|\{%)\s*[^}]{0,60}(\d\s*[*+]\s*\d|config|self\.|request\.|__class__|__subclasses__|import\s+os|system\s*\()/i], // 112 SSTI, normaler Text {{name}} bleibt
+  ['ssti', /(\{\{|\$\{|#\{|<%[=#]?|\{%)\s*[^}]{0,60}(\d\s*[*+]\s*['"]?\d|config|self\.|request\.|__class__|__subclasses__|import\s+os|system\s*\()/i], // 112 SSTI, 119/7372 {{7*'7'}}, {{name}} bleibt
   ['crlf', /(%0d%0a|%0a|%0d|\r\n|\n|\r)\s*(set-cookie|location|content-type|content-length|transfer-encoding)\s*:/i], // 112 Header-Injection
   ['ldap_injection', /\)\s*\(\s*[|&!]\s*\(?\s*[\w-]+\s*=|\*\s*\)\s*\(\s*[\w-]+\s*=/], // 112 LDAP-Filter
   ['xpath_injection', /['"]\s*(or|and)\s+(count|substring|string-length)\s*\(|\/\/\w+\[\s*@?[\w-]+\s*=/i], // 112 XPath
@@ -333,15 +354,17 @@ const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k))
   // (downloadlink/redirecturl/callbackurl/imageurl/
   // zieladresse gingen durch, download_link war geblockt).
   || (() => { const f = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
-       return (/(url|uri|link|adresse)$/.test(f) && f.length > 7)
+       return (/(url|uri|link|adresse|bild|foto|datei|pfad|album|galerie)$/.test(f) && f.length > 7) // 119/7373 profilbild/videodatei/dateipfad
          || ['weiterleitung', 'umleitung', 'rueckleitung',
-             'rückleitung', 'ziel'].includes(f); })();
+             'rückleitung', 'ziel', 'rueckruf', 'rückruf',
+             'domainname', 'webcam'].includes(f); })();
 // 107/6173: Ziel-URL pruefen, auch protokoll-relativ (//host,
 // /\\host) und nackte IP/localhost ohne Schema - Handler, die
 // das gegen die eigene Origin aufloesen, landeten sonst intern.
 function inspectUrlValue(cur) {
   const c = inspectText(cur); if (c) return c;
-  const v = cur.trim();
+  const v = cur.trim().replace(/[\t\n\r]/g, '') // 119/7374 Browser strippt Tab/Newline im Host
+    .replace(/%09|%0a|%0d/gi, '');
   if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(v)) return null; // 110/6476 Bild-Data-URL kein SSRF
   let candidate = null;
   if (/^(\/\/|\/\\|\\\\\\)/.test(v)) candidate = 'https:' + v.replace(/\\/g, '/');
@@ -352,7 +375,7 @@ function inspectUrlValue(cur) {
   // pruefen; normaler Text mit Leerzeichen bleibt Text.
   // 118/7272: nackte Dezimal-/Hex-IP ohne Schema/Punkte
   // (2130706433/0x7f000001 = 127.0.0.1, URL-Parser normalisiert).
-  else if (/^(0x[0-9a-f]+|\d{7,10})([:\/?#]|$)/i.test(v))
+  else if (/^(0x[0-9a-f]+|\d{7,10}|0[0-7]{7,11})([:\/?#]|$)/i.test(v)) // 119/7374 nackte Oktal-IP 017700000001
     candidate = 'https://' + v;
   else if (/^(localhost|\[[0-9a-fA-F:]+\])([:\/?#]|$)/i.test(v)
       || /^[a-z0-9-]+(\.[a-z0-9-]+)+([:\/?#]|$)/i.test(v)
@@ -499,7 +522,7 @@ const KNOWN_PREFIXES = ['chat-rooms', 'live', 'dating', 'shop', 'users',
   'comments', 'admin', 'moderation', 'me', 'profile', 'matches', // 112 youtube raus, 113 matches echt (Call-Signale)
   'game-rooms', 'games', 'wallet', 'friends', 'inbox', 'messages',
   'feed', 'videos', 'media', 'auth', 'premium', 'report', 'search',
-  'follow', 'follow-requests', 'block', 'unmatch', 'nearby', 'profiles', 'support',
+  'follow', 'follow-requests', 'block', 'unmatch', 'nearby', 'profiles', 'support', 'notifications', // 119/7375
   'gifts', 'logout', 'logout-all', 'upload', 'health', 'location',
   'location-info', 'subscription', 'checkout', 'billing', 'abo',
   'topup', 'top-up', 'aufladen', 'buy-coins', 'buy-diamonds', 'vip',
@@ -517,7 +540,7 @@ export function classifyRoute(method, path) {
   else if (AUTH_PATHS.has(p) || p.startsWith('auth/social/callback/')) routeClass = 'auth';
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
-  else if (mutation && (/(^|[/+-])(voice(-audio|-note|-chat)?|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(p) // 108/6275 // 104 friend-/match-voice, 107 friend+voice
+  else if (mutation && (/(^|[/+-])(voice(-audio|-note|-chat)?|voice2(note|audio)|friend2voice|sprach2nachricht|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(p) // 108/6275 // 104 friend-/match-voice, 107 friend+voice
     || p === 'profile/avatar' || p === 'profile/banner'
     || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
     || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
@@ -554,6 +577,8 @@ export function classifyRoute(method, path) {
           'me', 'me/profile', 'me/stats', 'wallet', 'wallet/transactions', 'feed', // 118/7278
           'profiles', 'home', 'dating/likes', 'dating/matches',
           'gifts/received', 'shop/catalog', 'me/blocks',
+          'notifications', 'me/notifications', // 119/7375 Badge-Poll
+          'inbox/unread', 'me/unread',
           'me/subscriptions'].includes(p)
       || p === 'messages' || /^matches\/\d+\/call\/signals$/.test(p)))
     || (m === 'POST' && p === 'live/heartbeat')) routeClass = 'polling';
@@ -652,7 +677,11 @@ function isPrivateHost(hostname) {
     || h === 'traefik.me' || h.endsWith('.traefik.me')
     || h === 'localho.st' || h.endsWith('.localho.st') // 117/7176
     || h === 'vcap.me' || h.endsWith('.vcap.me')
-    || h === 'local.gd' || h.endsWith('.local.gd')) return true; // 118/7272
+    || h === 'local.gd' || h.endsWith('.local.gd') // 118/7272
+    || h === 'localhost.localdomain' || h === 'broadcasthost' // 119/7374
+    || h === 'ip6-localhost' || h === 'ip6-loopback'
+    || h.endsWith('.home.arpa') || h.endsWith('.corp')
+    || h.endsWith('.intranet') || h.endsWith('.private')) return true;
   { const labels = h.split(/[.-]/);
     for (let i = 0; i + 3 < labels.length; i++) {
       const q = labels.slice(i, i + 4);
@@ -674,6 +703,16 @@ function isPrivateHost(hostname) {
   const compat = /^::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
   if (compat) {
     const a = parseInt(compat[1], 16) >> 8, b = parseInt(compat[1], 16) & 255;
+    if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 169 && b === 254)
+      || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;
+  }
+  // 119/7374: NAT64 64:ff9b::/96 + local-use 64:ff9b:1::/48
+  // mit eingebetteter privater IPv4 (a9fe:a9fe=169.254.169.254).
+  const nat64 = (h.startsWith('64:ff9b::') || h.startsWith('64:ff9b:1:'))
+    ? /:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h) : null;
+  if (nat64) {
+    const a = parseInt(nat64[1], 16) >> 8, b = parseInt(nat64[1], 16) & 255;
     if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
       || (a === 192 && b === 168) || (a === 169 && b === 254)
       || (a === 100 && b >= 64 && b <= 127) || a >= 224) return true;

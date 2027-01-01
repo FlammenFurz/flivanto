@@ -1,3 +1,13 @@
+// Snapshot 119 / KI8 (7371-7380, Version 2027.01.01-115):
+// Text-Ziffern-Suffix (chat/text2, messages/text2) ehrlich
+// voice_only statt DB-503, entfernte Echtgeld-/Upload-
+// Varianten mit Ziffern-Suffix (wallet/buy2, shop/checkout2,
+// upload2, videos/upload2, topup2/paypal2) ehrlich 410/503
+// statt DB-503 (nichts abgebucht/hochgeladen; echte Routen
+// shop/catalog|purchase, wallet/transactions, videos/<id>
+// unberuehrt). Kern unveraendert: Bots nie Dating/erkennbar,
+// Haupt-Admin nie Ban, Melder nie bestraft, kein Suchtext/
+// Koordinaten gespeichert.
 // Snapshot 118 / KI9 (7281-7290): ytshorts2/filterapp (auch
 // Segment) ehrlich 410 statt DB-503, Fehler ehrlich reason
 // (=Code)+retryable direkt im json-Helfer (410/Upload/Social-
@@ -5733,10 +5743,10 @@ async function handleApiRequest(context){
   return json({ok:false,code:'profiles_removed',error:'Bitte Dating-Entdecken verwenden.',redirect:'/api/dating/discover'},410);
  if(gone111==='location'||gone111.startsWith('location/'))
   return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
- if(gone111==='upload'||gone111.startsWith('upload/')||gone111==='videos/upload'||gone111.startsWith('videos/upload/'))
+ if(/^(upload\d*|videos\/upload\d*)(\/|$)/.test(gone111)) // 119/7379 upload2/videos/upload2
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
- if(gone111==='topup'||gone111.startsWith('topup/')||gone111==='shop/topup'||gone111.startsWith('shop/topup/')
-   ||/^(paypal|stripe|payout|payouts|create-paypal-order|paypal-return|create-checkout-session|stripe-webhook|request-payout)(\/|$)/.test(gone111)
+ if(/^(topup\d*|shop\/topup\d*)(\/|$)/.test(gone111) // 119/7379 topup2
+   ||/^(paypal|stripe|payout|payouts|create-paypal-order|paypal-return|create-checkout-session|stripe-webhook|request-payout)\d*(\/|$)/.test(gone111)
    ||gone111==='admin/payouts'||gone111.startsWith('admin/payouts/'))
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
  if(/^(templates|vorlagen)(\/|$)/.test(gone111)
@@ -5753,7 +5763,7 @@ async function handleApiRequest(context){
   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
- if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)(\/|$)/.test(gone111))
+ if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)\d*(\/|$)/.test(gone111)) // 119/7379 checkout2
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
  if(gone111!=='dating/location'&&gone111!=='location-info'&&(/^(gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some(seg=>/^(?:location|gps|coordinates?|koordinaten|geolocation|latlng|lat-lng|latitude|longitude|standort|position|distance|distanz|entfernung|map|karte)\d*$/.test(seg)))) // 117/116: Standort-Segment/Ziffern ehrlich 410, dating/location+location-info+nearby echt
   return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
@@ -5765,7 +5775,7 @@ async function handleApiRequest(context){
     return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
   if(/^(games|game)\/(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
     return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
-  if(/^(shop\/(paypal|stripe|checkout|topup|buy|coins|diamonds)|wallet\/(buy|topup|checkout|paypal|stripe)|coins\/(buy|topup|checkout)|diamonds\/(buy|topup)|buy\/(coins|diamonds))(\/|$)/.test(gone111))
+  if(/^(shop\/(paypal|stripe|checkout|topup|buy|coins|diamonds)|wallet\/(buy|topup|checkout|paypal|stripe)|coins\/(buy|topup|checkout)|diamonds\/(buy|topup)|buy\/(coins|diamonds))\d*(\/|$)/.test(gone111)) // 119/7379 wallet/buy2
     return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
   if(/^(groups|group|rooms|room|chat-rooms|chatroom|gruppenchat|groupchat|dating)\/(report|block)$/.test(gone111)
     ||/^(report|block)\/(group|groups|room|rooms|chat|dating|user)$/.test(gone111)){
@@ -5785,15 +5795,17 @@ async function handleApiRequest(context){
  // Support (Meldung ans Team), Admin, Auth und Dating (dort
  // Bot-/Profil-Codes) bleiben wie sie sind.
  if(request.method!=='GET'&&/^(rooms|groups|group|gruppen|chat|chat-rooms|chatroom|gruppenchat|groupchat|inbox|postfach|friends|freunde|freund|match|matches|kommentare|nachrichten|comments|messages|voice|friend-voice|match-voice|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls|dm|direct|private|privat|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(gone111) // 116/114: Text-Varianten ehrlich voice_only
-    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms','typing','tastatur','txt','texting','schreibnachricht','send-message','message-send','nachricht-senden','eingabe'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
+    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms','typing','tastatur','txt','texting','schreibnachricht','send-message','message-send','nachricht-senden','eingabe'].includes(seg.replace(/\.[a-z0-9]+$/,'').replace(/\d+$/,'')))) // 119/7378 text2
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  // 117 (7186): Text unter Voice-Praefix (sprachnachricht/audio/
  // chat-/room-/group-/dating-voice) ehrlich voice_only statt
  // CSRF/404; Senden der Sprachnachricht selbst (send/voice)
  // und Live-Text bleiben unberuehrt.
  if(request.method!=='GET'&&/^(sprachnachricht|sprachnachrichten|audio|audionachricht|chat-voice|room-voice|group-voice|dating-voice|voice-message|voice-messages)\//.test(gone111)
-    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','nachricht','nachrichten','textnachricht','txt','typing','tastatur','keyboard','schreiben','tippen','texten','chatten','sms'].includes(seg.replace(/\.[a-z0-9]+$/,''))))
+    &&gone111.split('/').slice(1).some(seg=>['text','message','messages','nachricht','nachrichten','textnachricht','txt','typing','tastatur','keyboard','schreiben','tippen','texten','chatten','sms'].includes(seg.replace(/\.[a-z0-9]+$/,'').replace(/\d+$/,'')))) // 119/7378 text2
   return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+ if(request.method!=='GET'&&/^dating\/(messages|chat)\/text\d*$/.test(gone111)) // 119/7378 dating/messages/text2
+  return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}

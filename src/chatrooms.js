@@ -1,3 +1,11 @@
+// Snapshot 119 (KI7, 7361-7370), Version 2027.01.01-115:
+// Bot-Flag wie app.js strictFlag/FLAG_SQL ('yes'/'on'/'ja'/2/
+// '2.0'/enabled zaehlt Bot: 🤖-Anzeige + Dating-Gate SQL+JS,
+// vorher nur 1/'true' - Alt-Bot war ohne Roboter sichtbar und
+// im Dating nicht ausgeschlossen). WhatsApp: ETag schwach W/
+// anerkannt, Read zaehlt nur gueltige Voice (direct/dating),
+// Dating-Unread/letzte Voice nur Match-Teilnehmer, Gruppen-
+// Race gleiche client_room_id = duplicate statt 503.
 // Snapshot 118 (KI7, 7261-7263), Version 2027.01.01-114:
 // Bot-Flag wie app/SQL ('1'/'true' zaehlt, 🤖 erzwingen -
 // Text-Flag-Bots waren ohne Roboter sichtbar), WhatsApp-
@@ -620,10 +628,25 @@ const posInt = v => {
 // 118/7262: wie strictFlag/app/SQL - auch Text '1'/'true' ist ein
 // Bot (Alt-DB), sonst fehlte 🤖 und is_test_bot meldete falsch
 // false, obwohl SQL ihn schon als Bot ausschloss (Dating).
-const strictBot104 = v => v === 1 || v === true || v === '1' ||
-  (typeof v === 'string' && v.trim().toLowerCase() === 'true');
-const strictFlag = v => v === 1 || v === true || v === '1' ||
-  (typeof v === 'string' && v.trim().toLowerCase() === 'true');
+// 119/7362: exakt wie app.js strictFlag - 'yes'/'on'/'ja'/2/
+// '2.0'/'+1'/'enabled' ist gesetzt, '0'/'false'/'off' nie.
+const strictFlag = v => v === true
+  || (typeof v === 'number' && Number.isFinite(v) && v > 0)
+  || (typeof v === 'string' && (() => { const t = v.trim().toLowerCase();
+      return (/^[+]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t) && Number(t) > 0)
+        || ['true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t'].includes(t); })());
+const strictBot104 = strictFlag;
+// 119/7363: SQL-Spiegel davon (wie app.js FLAG_SQL) fuer das
+// Dating-Gate - NOT IN (1,'1') liess 'yes'/2-Bots ins Dating.
+const flagSql119 = col => { const t = `lower(trim(CAST(COALESCE(${col},'') AS TEXT)))`;
+  return `((typeof(${col}) IN ('integer','real') AND ${col}>0)
+    OR ${t} IN ('true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t')
+    OR ((${t} GLOB '[0-9]*' OR ${t} GLOB '+[0-9]*')
+      AND ${t} NOT GLOB '*[^0-9.+eE-]*' AND ${t} NOT GLOB '*[0-9][+-]*'
+      AND ${t} NOT GLOB '*.*.*'
+      AND length(${t})-length(replace(${t},'e',''))<=1
+      AND CAST(${col} AS REAL)>0))`; };
+const notBotSql119 = col => `(NOT ${flagSql119(col)})`;
 function clampLimit(v, def, max) {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 1) return def;
@@ -3052,10 +3075,8 @@ const VOICE_GATE_FROM = `
    AND NOT EXISTS (SELECT 1 FROM blocks bk
      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
         OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-   AND COALESCE(u.is_test_bot,0) NOT IN (1,'1')
-   AND lower(trim(CAST(COALESCE(u.is_test_bot,'') AS TEXT)))<>'true'
-   AND COALESCE(mu.is_test_bot,0) NOT IN (1,'1')
-   AND lower(trim(CAST(COALESCE(mu.is_test_bot,'') AS TEXT)))<>'true'`; // 109/6363 Bots nie Dating
+   AND ${notBotSql119('u.is_test_bot')}
+   AND ${notBotSql119('mu.is_test_bot')}`; // 109/6363+119 Bots nie Dating
 const voiceGateSql = (select) =>
   `SELECT ${select}` + VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u'))
     .replace('OPTIN_OP_CITY', optInSql('op.show_city'))
@@ -3877,6 +3898,8 @@ async function handleChatRoomsInner(request, env, path) {
                   lv.created_at AS last_voice_at,
                   (SELECT COUNT(*) FROM dating_voice_messages v
                     WHERE v.match_id=mt.id AND v.receiver_id=?
+                      AND v.sender_id IN (mt.user_a_id,mt.user_b_id)
+                      AND v.sender_id<>v.receiver_id
                       AND v.read_at IS NULL AND v.deleted_at IS NULL
                       AND ${validVoiceSql('v.')}) AS unread_count
              FROM matches mt
@@ -3885,13 +3908,15 @@ async function handleChatRoomsInner(request, env, path) {
              LEFT JOIN dating_voice_messages lv ON lv.id=(
                SELECT v.id FROM dating_voice_messages v
                 WHERE v.match_id=mt.id AND v.deleted_at IS NULL
+                  AND v.sender_id IN (mt.user_a_id,mt.user_b_id)
+                  AND v.receiver_id IN (mt.user_a_id,mt.user_b_id)
+                  AND v.sender_id<>v.receiver_id
                   AND ${validVoiceSql('v.')}
                 ORDER BY v.id DESC LIMIT 1)
             WHERE mt.unmatched_at IS NULL
               AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
               AND ${eligibleSql('u')}
-              AND COALESCE(u.is_test_bot,0) NOT IN (1,'1')
-              AND lower(trim(CAST(COALESCE(u.is_test_bot,'') AS TEXT)))<>'true'
+              AND ${notBotSql119('u.is_test_bot')}
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
@@ -4001,12 +4026,13 @@ async function handleChatRoomsInner(request, env, path) {
              JOIN profiles mp ON mp.user_id=?
              JOIN users mu ON mu.id=?
             WHERE v.receiver_id=? AND v.read_at IS NULL
+              AND v.sender_id IN (mt.user_a_id,mt.user_b_id)
+              AND v.sender_id<>v.receiver_id
               AND v.deleted_at IS NULL AND ${validVoiceSql('v.')}
               AND mt.unmatched_at IS NULL
               AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
               AND ${eligibleSql('u')}
-              AND COALESCE(u.is_test_bot,0) NOT IN (1,'1')
-              AND lower(trim(CAST(COALESCE(u.is_test_bot,'') AS TEXT)))<>'true'
+              AND ${notBotSql119('u.is_test_bot')}
               AND datetime(op.dating_profile_created_at)>='2000-01-01'
               AND datetime(mp.dating_profile_created_at)>='2000-01-01'
               AND ${optInSql('op.dating_visible')}
@@ -4027,8 +4053,7 @@ async function handleChatRoomsInner(request, env, path) {
                     IN ('public','followers')
               AND COALESCE(mp.account_visibility,'public')
                     IN ('public','followers')
-              AND COALESCE(mu.is_test_bot,0) NOT IN (1,'1')
-              AND lower(trim(CAST(COALESCE(mu.is_test_bot,'') AS TEXT)))<>'true'
+              AND ${notBotSql119('mu.is_test_bot')}
               AND mt.user_a_id<>mt.user_b_id -- 117/7161 Count=Gate
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
@@ -4074,7 +4099,7 @@ async function handleChatRoomsInner(request, env, path) {
         [out.chats, out.has_more, out.next_offset, unreadTotal,
          offset, typeFilter || 'all', limit]))).slice(0, 32) + '"';
       const inm = (request.headers.get('if-none-match') || '')
-        .split(',').map(x => x.trim());
+        .split(',').map(x => x.trim().replace(/^W\//i, '')); // 119 schwacher ETag
       if (inm.includes(etag) || inm.includes('*'))
         return new Response(null, { status: 304, headers: {
           etag, 'cache-control': 'private, no-cache',
@@ -4194,6 +4219,36 @@ async function handleChatRoomsInner(request, env, path) {
         } catch (e) {
           if (roomId) await env.DB.prepare('DELETE FROM chat_rooms WHERE id=?')
             .bind(roomId).run().catch(() => {});
+          // 119/7369: Race - gleicher client_room_id parallel
+          // erstellt (Unique-Index): fertige Gruppe = duplicate
+          // statt 503, andere Daten ehrlich 409 wie oben.
+          if (!roomId && clientRoomId) {
+            const dup119 = await env.DB.prepare(
+              `SELECT id,name,description FROM chat_rooms
+                WHERE creator_id=? AND client_room_id=?`)
+              .bind(me.id, clientRoomId).first().catch(() => null);
+            if (dup119 && (dup119.name !== nameRaw
+                || (dup119.description || '') !== descRaw))
+              return fail(409, 'client_room_conflict',
+                'Diese Gruppe wurde mit anderem Namen schon erstellt. Bitte Liste aktualisieren.');
+            if (dup119) {
+              const mem119 = await env.DB.prepare(
+                `SELECT user_id FROM chat_room_members
+                  WHERE room_id=? AND role IN ('creator','moderator','member')`)
+                .bind(dup119.id).all().catch(() => ({ results: [] }));
+              const have119 = new Set((mem119.results || []).map(x => x.user_id));
+              if (have119.size === memberIds.length + 1 && have119.has(me.id)
+                  && memberIds.every(id => have119.has(id)))
+                return json({ ok: true, duplicate: true, type: 'group',
+                  id: dup119.id, room_id: dup119.id, voice_only: true,
+                  voice_url: `/api/chat-rooms/${dup119.id}/voice` });
+              if (have119.size > memberIds.length + 1
+                  || [...have119].some(id => id !== me.id && !memberIds.includes(id)))
+                return fail(409, 'client_room_conflict',
+                  'Diese Gruppe wurde mit anderen Mitgliedern schon erstellt. Es wurde nichts geändert. Bitte Liste aktualisieren.');
+              // Mitglieder des Gewinners noch nicht fertig: 503 unten (Retry = duplicate)
+            }
+          }
           console.error('whatsapp group', e && e.message);
           return waUnavailable();
         }
@@ -4304,7 +4359,7 @@ async function handleChatRoomsInner(request, env, path) {
           upd = await env.DB.prepare(
             `UPDATE friend_voice_messages SET read_at=CURRENT_TIMESTAMP
               WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
-                AND deleted_at IS NULL`).bind(id, me.id).run();
+                AND deleted_at IS NULL AND ${validVoiceSql('')}`).bind(id, me.id).run(); // 119 nur gueltige zaehlen
         } else {
           const gate = await datingVoiceGate(env, me, id);
           if (gate && gate.unavailable) return waUnavailable();
@@ -4312,7 +4367,8 @@ async function handleChatRoomsInner(request, env, path) {
           upd = await env.DB.prepare(
             `UPDATE dating_voice_messages SET read_at=CURRENT_TIMESTAMP
               WHERE match_id=? AND receiver_id=? AND read_at IS NULL
-                AND deleted_at IS NULL`).bind(id, me.id).run();
+                AND sender_id=?
+                AND deleted_at IS NULL AND ${validVoiceSql('')}`).bind(id, me.id, gate.other_id).run(); // 119 nur Match-Partner+gueltig
         }
         return json({ ok: true, type, id, unread_count: 0,
           marked_read: type === 'group' && typeof marked116 === 'number'

@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 119 (KI7, 7361-7370), Version 2027.01.01-115:
+// Bot-Flag-Schreibweisen ('yes'/'on'/2) in chatrooms wie hier
+// (🤖 + nie Dating, SQL-Spiegel), Support-Anzeige erzwingt 🤖
+// (display_name), Bot-Meldung beim Re-Seed auf echte Version/
+// Kategorie/Plattform gebracht (Status bleibt, kein Reopen),
+// Bot-Liste exakt in SQL (kein LIMIT-201-Verdrängen), Seed
+// verifiziert Wallet nie negativ, Status zaehlt Bots distinct,
+// ETag auch schwach (W/) in Status+WhatsApp, WhatsApp-Read
+// zaehlt nur gueltige Voice, Dating-Unread/letzte Voice nur
+// Match-Teilnehmer, Gruppen-Race client_room_id = duplicate
+// statt 503. 50 Bots echt DB/bestaetigt .invalid/Zufalls-
+// passwort je Seed nur Hash+einmal Antwort, nie Dating.
 // Snapshot 118 (KI7, 7261-7270), Version 2027.01.01-114:
 // Dating-Anruf meldet ehrlich STUN (wie Live/Chat-Frontend,
 // oeffentliche STUN-Server, kein Secret) + weiter kein TURN
@@ -340,7 +352,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-114'; // 118/7268, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-115'; // 119/7361, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -4885,9 +4897,16 @@ const supportKeyNorm = (v) => String(v ?? '').normalize('NFKC')
 const supportCatKey = (v) => SUPPORT_CAT_ALIAS[supportKeyNorm(v)] || null;
 const supportStatusKey = (v) => SUPPORT_STATUS_ALIAS[supportKeyNorm(v)] || null;
 function supportView(r) {
+  const bot119 = strictFlag(r.is_test_bot);
   return { id: r.id, user_id: r.user_id,
     username: r.username ? safeAltUsername(r.username) : null,
-    is_test_bot: strictFlag(r.is_test_bot),
+    // 119/7364: Bot auch in Support-Listen klar 🤖 erkennbar,
+    // selbst wenn Anzeigename geaendert wurde (wie publicUser).
+    display_name: bot119
+      ? '🤖 ' + String(cleanSupportText(r.display_name, 60)
+          || r.username || 'Test-Bot').replace(/^🤖\s*/, '')
+      : (r.display_name ? cleanSupportText(r.display_name, 60) : null),
+    is_test_bot: bot119,
     category: supportCatKey(r.category) || 'unknown', /* 108/6256 */
     title: cleanSupportText(r.title, 120),
     description: cleanSupportDesc(r.description, 2000),
@@ -4933,10 +4952,10 @@ async function createBugReport(env, user, body) {
   // 111/6563: Meldung steht schon in der DB - scheitert nur das
   // Zuruecklesen, ist 503 falsch (Retry wuerde duplizieren).
   const row = await first(env,
-    `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
+    `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
      LEFT JOIN users u ON u.id=b.user_id WHERE b.id=?1`, r.meta?.last_row_id)
     .catch(() => null);
-  return json(201, { ok: true, bug_report: supportView(row || { id: r.meta?.last_row_id, user_id: user.id, category, title, description, status: 'open' }) });
+  return json(201, { ok: true, bug_report: supportView(row || { id: r.meta?.last_row_id, user_id: user.id, username: user.username, display_name: user.display_name, is_test_bot: user.is_test_bot, category, title, description, status: 'open' }) });
 }
 // 106: Support-Meldungen loeschen - NUR Haupt-Admin (Admin-
 // Bereich-Gate oben: nur MrFlammenfurz + Modus an, sonst 404;
@@ -5171,14 +5190,25 @@ async function seedTestBots(env, actor, body) {
     if (b && r.title === `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`)
       reportByUser.set(b.n, r.id);
   }
+  // 119/7365: vorhandene Bot-Meldung auf echte Version/
+  // Kategorie/Plattform/Beschreibung bringen (Alt-Meldung mit
+  // alter Version zaehlte sonst als aktuell). Status bleibt
+  // (fixed/closed wird nie still wieder geoeffnet).
+  const existing119 = specs.filter((b) => reportByUser.has(b.n));
+  if (existing119.length) await runBatch(existing119.map((b) => env.DB.prepare(
+    `UPDATE support_bug_reports SET category='bug',description=?1,
+     app_version=?2,platform='bot' WHERE id=?3 AND user_id=?4`)
+    .bind(`Hallo, ich bin Test-Bot ${b.n} (ausgedachte E-Mail ${b.email}, bestätigt). ` +
+      'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
+      APP_VERSION_113, reportByUser.get(b.n), b.id)));
   const missing = specs.filter((b) => !reportByUser.has(b.n));
   const reportResults = await runBatch(missing.map((b) => env.DB.prepare(
     `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
-     VALUES(?1,'bug',?2,?3,'2027.01.01-114','bot','open',?4) /* 118/7265 echte Version */`)
+     VALUES(?1,'bug',?2,?3,?5,'bot','open',?4) /* 119/7361 echte Version */`)
     .bind(b.id, `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`,
       `Hallo, ich bin Test-Bot ${b.n} (ausgedachte E-Mail ${b.email}, bestätigt). ` +
       'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
-      now)));
+      now, APP_VERSION_113)));
   missing.forEach((b, i) => reportByUser.set(b.n, reportResults[i]?.meta?.last_row_id));
   // 111/6562: Meldungs-ID notfalls aus der DB bestaetigen statt
   // null zu melden, obwohl die Meldung steht (Meta kann fehlen).
@@ -5199,7 +5229,8 @@ async function seedTestBots(env, actor, body) {
   const verifyRows = await all(env,
     `SELECT id,username,display_name,email,password_hash,birthdate,role,email_verified_at,is_test_bot,is_banned,suspended_until,deactivated_at,is_admin,is_main_admin,
             EXISTS(SELECT 1 FROM profiles p WHERE p.user_id=users.id) AS has_profile,
-            EXISTS(SELECT 1 FROM wallets w WHERE w.user_id=users.id) AS has_wallet
+            EXISTS(SELECT 1 FROM wallets w WHERE w.user_id=users.id
+              AND COALESCE(w.coins,0)>=0 AND COALESCE(w.diamonds,0)>=0) AS has_wallet
      FROM users WHERE id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
     ...specs.map((b) => b.id)).catch(async () => all(env,
     // Alt-DB ohne profiles/wallets-Tabelle: ehrlich ohne
@@ -5254,11 +5285,17 @@ async function seedTestBots(env, actor, body) {
 async function listTestBots(env, actor) {
   if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
   await ensureSupportTables(env);
+  // 119/7366: exakt TestBot1..50 schon in SQL - LIMIT 201 nach
+  // Flag allein liess fremde Flag-Konten echte Bots verdraengen.
+  const botNames119 = Array.from({ length: TEST_BOT_MAX },
+    (_, i) => `'testbot${i + 1}'`).join(',');
   const rows = await all(env,
     `SELECT u.id,u.username,u.display_name,u.email,u.email_verified_at,
             (SELECT COUNT(*) FROM support_bug_reports b WHERE b.user_id=u.id) AS reports
      FROM users u WHERE ${FLAG_SQL('u.is_test_bot')}
-     ORDER BY u.id ASC LIMIT 201`);
+       AND lower(trim(u.username)) IN (${botNames119})
+       AND lower(trim(u.email)) = lower(trim(u.username)) || '@${TEST_BOT_DOMAIN}'
+     ORDER BY u.id ASC LIMIT ${TEST_BOT_MAX}`);
   const bots = rows.filter((r) => /^testbot([1-9]|[1-4]\d|50)$/.test(String(r.username || '').toLowerCase())
     && String(r.email || '').trim().toLowerCase()
       === `${String(r.username).toLowerCase()}@${TEST_BOT_DOMAIN}`) // 117/7165 exakt
@@ -5368,7 +5405,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 118, db: false, counts: null, test_bots_ready: false, // 118/7268
+    snapshot: 119, db: false, counts: null, test_bots_ready: false, // 119/7361
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -5385,7 +5422,7 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   // ensureAuthTables heilt - Status ist read-only (kein DDL),
   // also Fallback ohne die Spalte statt ehrlich-falschem 503.
   const statusSql117 = (susp) => `SELECT
-        (SELECT COUNT(*) FROM users u WHERE ${botSql}) AS test_bots,
+        (SELECT COUNT(DISTINCT lower(trim(u.username))) FROM users u WHERE ${botSql}) AS test_bots,
         (SELECT COUNT(DISTINCT lower(trim(u.username))) FROM users u WHERE ${botSql}
           AND ${VERIFIED_SQL('u.email_verified_at')}
           AND NOT ${FLAG_SQL('u.is_banned')}
@@ -5430,8 +5467,10 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   // ohne Body = leichtes Auto-Live-Polling, keine Nutzerdaten.
   const etag = '"' + (await sha256hex(JSON.stringify(
     [APP_VERSION_113, counts, ready]))).slice(0, 32) + '"';
+  // 119/7367: schwacher Validator W/"..." ist derselbe ETag
+  // (Proxy/Browser darf ihn so senden, Polling sonst nie 304).
   const inm = ((req && req.headers.get('if-none-match')) || '')
-    .split(',').map((x) => x.trim());
+    .split(',').map((x) => x.trim().replace(/^W\//i, ''));
   if (inm.includes(etag) || inm.includes('*'))
     return new Response(null, { status: 304, headers: { etag,
       'cache-control': 'public, max-age=5, must-revalidate',
@@ -5997,7 +6036,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/support/bug-reports' && method === 'GET') {
       await ensureSupportTables(env);
       const rows = await all(env,
-        `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
+        `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
          LEFT JOIN users u ON u.id=b.user_id WHERE b.user_id=?1
          ORDER BY b.id DESC LIMIT 101`, user.id);
       return json(200, { ok: true, truncated: rows.length > 100,
@@ -6105,7 +6144,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const where112 = [status ? statusSql : null,
           category ? categorySql : null].filter(Boolean);
         const rows = await all(env,
-          `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
+          `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
            LEFT JOIN users u ON u.id=b.user_id
            ${where112.length ? 'WHERE ' + where112.join(' AND ') : ''}
            ORDER BY b.id DESC LIMIT 201`);
