@@ -1,4 +1,20 @@
-/* Snapshot 101 / KI5 (5541–5550) – Voice-only 100x:
+/* Snapshot 102 / KI5 (5641–5650) – Voice-only 100x:
+   5641 Zaehler gedeckelt (nie 1e+21), Datum ohne Zeit echt
+   (Tag war Zeitzone), zuletzt-aktiv nur mit Datum.
+   5642 Initial-Fehler behaelt Voice-Verlauf in der Ansicht.
+   5643 Koordinaten nie: Geohash/Maidenhead nackt, MGRS mit
+   Zonen-Leerzeichen, Easting/Northing, Grad-Wert einzeln,
+   Emoji/+ /&-Paar, GPS-Mikrograd, Punkt-Dezimal, doppelt
+   kodiert, HTML-Entity, Zifferngruppen, what3words-Label,
+   DMS-Sekunden (NFKC ″->′′). 5644 401 schliesst Admin-Sheet.
+   5645 Swipe auch ab Dating-Foto (Tap oeffnet weiter).
+   5646 Meldung nur mit echter Ziel-/Nachrichten-ID.
+   5647 Standort nur Dating/Klick/grob (Bestand).
+   5648 Alte Recorder-Chunks nie in neue Aufnahme, leere
+   Vorschau sendet nicht, Freunde-Chat null-sicher.
+   5649 Grau auch Ghost/Swipe. 5650 Tests.
+   Wallet unberuehrt, nichts veroeffentlicht.
+   Vorher Snapshot 101 / KI5 (5541–5550) – Voice-only 100x:
    5541 Raumliste: Erfolg ohne me/me-Felder loescht Admin-/
    Moderations-Stand nicht (Aufnehmen in Allgemein nicht
    falsch grau), Liste/Retry Bestand (kein falsches Alle (0)).
@@ -610,7 +626,8 @@
       v = Number(v);
     }
     if (typeof v !== 'number' || !isFinite(v)) return null;
-    return Math.max(0, Math.floor(v));
+    /* 102/5641: Absurde Zaehler deckeln – nie "1e+21 Teilnehmer". */
+    return Math.min(999999999, Math.max(0, Math.floor(v)));
   }
   /* Snapshot 66 (2051/2052): Nur echtes Wahr zählt – der String
      "false" (oder 2/"ja") darf Dating nicht öffnen, kein Match,
@@ -818,10 +835,28 @@
       .replace(/([0-9])[\u0300-\u036f]+(?=[0-9.,])/g, '$1')
       .replace(/[\u00b7\u2027\u22c5](?=\d)/g, '.')
       .replace(/[\u00ba\u02da]/g, '°')
-      .replace(/[\u2212\u2013\u2014](?=\d)/g, '-'); /* 5143 zuerst */
+      .replace(/[\u2212\u2013\u2014](?=\d)/g, '-') /* 5143 zuerst */
+      /* 102/5643: "52 Punkt 520008" / "52&#46;520008" ist
+         dieselbe Koordinate wie mit Punkt. */
+      .replace(/(\d{1,3})\s+Punkt\s+(\d{3,})/gi, '$1.$2')
+      .replace(/(\d)\s*(?:&#46;|&#x2e;|&period;)\s*(?=\d)/gi, '$1.');
   }
   function redactCoordinates(text) {
     return normalizeCoordText(text)
+      /* 102/5643: Geohash/Maidenhead nackt, MGRS mit Leerzeichen
+         nach der Zone, Easting/Northing, what3words mit Label,
+         GPS als Mikrograd-Ganzzahlen sind genaue Orte. */
+      .replace(/(?<![0-9A-Za-z.])(?=[0-9bcdefghjkmnpqrstuvwxyz]*\d)(?=[0-9bcdefghjkmnpqrstuvwxyz]*[bcdefghjkmnpqrstuvwxyz])[0-9bcdefghjkmnpqrstuvwxyz]{9,12}(?![0-9A-Za-z.])/gi, '[Standort entfernt]')
+      .replace(/(?<![0-9A-Za-z.])[A-R]{2}\d{2}[A-Za-z]{2}(?:\d{2})?(?![0-9A-Za-z])/g, '[Standort entfernt]')
+      .replace(/\b\d{1,2}\s+[A-HJ-NP-Z]\s+[A-HJ-NP-Z]{2}\s+\d{2,5}\s+\d{2,5}\b/gi, '[Standort entfernt]')
+      .replace(/\b(?:easting|northing|rechtswert|hochwert)\s*[:=]?\s*\d{5,7}\b/gi, '[Standort entfernt]')
+      .replace(/\bwhat3words\s*[:=]?\s*[\p{L}]+\.[\p{L}]+\.[\p{L}]+/giu, '[Standort entfernt]')
+      .replace(/\b(?:gps|koordinaten|coordinates?|position|standort)\b[^0-9+\-]{0,20}?[+-]?\d{7,9}\s*[,;/ ]\s*[+-]?\d{7,9}\b/gi, '[Standort entfernt]')
+      /* 102/5643: Grad-Wert einzeln (52.520008° / … Grad Nord),
+         Paar mit Emoji/+ /& als Trenner, Zifferngruppen. */
+      .replace(/[+-]?\d{1,3}[.,]\d{3,}\s*(?:°|Grad\b)(?:\s*(?:Nord|Süd|Ost|West|N|S|E|W)\b)?/gi, '[Standort entfernt]')
+      .replace(/[+-]?\d{1,3}[.,]\d{3,}\s*[^\w\s.,;:/|_\\-]{1,4}\s*[+-]?\d{1,3}[.,]\d{3,}/gu, '[Standort entfernt]')
+      .replace(/-?\d{1,3}[.,]\d{3}\s\d{3}\s*[,;/]\s*-?\d{1,3}[.,]\d{3}\s\d{3}/g, '[Standort entfernt]')
       /* 99/5343: UTM/MGRS ist ein genauer Ort ohne Dezimalpaar. */
       .replace(/\b\d{1,2}[A-HJ-NP-Z]\s+\d{5,6}\s+\d{6,7}\b/gi, '[Standort entfernt]')
       .replace(/\b\d{1,2}[A-HJ-NP-Z]{3}\d{10,13}\b/gi, '[Standort entfernt]')
@@ -858,7 +893,7 @@
       .replace(/\b-?\d{1,3}[.,]\d{3,}\s*[NSEW]\b/gi, '[Standort entfernt]')
       /* 101/5543: Paar mit %2C/Bullet/Tilde/sowie/bis, +-Vorzeichen,
          d-Suffix, N/E ohne Trenner, _/' als Dezimalzeichen. */
-      .replace(/[+-]?\d{1,3}[.,]\d{3,}d?\s*(?:[,;/|_\\•·~]|%2c|%3b|%20,?)\s*[+-]?\d{1,3}[.,]\d{3,}d?/gi, '[Standort entfernt]')
+      .replace(/[+-]?\d{1,3}[.,]\d{3,}d?\s*(?:[,;/|_\\•·~]|%252c|%2c|%3b|%20,?)\s*[+-]?\d{1,3}[.,]\d{3,}d?/gi, '[Standort entfernt]')
       .replace(/[+-]?\d{1,3}[.,]\d{3,}\s+(?:sowie|bis)\s+[+-]?\d{1,3}[.,]\d{3,}/gi, '[Standort entfernt]')
       .replace(/\d{1,3}[.,]\d{3,}[NSEW]\d{1,3}[.,]\d{3,}[NSEW]/gi, '[Standort entfernt]')
       .replace(/\d{1,3}[_']\d{3,}\s*[,;/]\s*\d{1,3}[_']\d{3,}/g, '[Standort entfernt]')
@@ -878,9 +913,9 @@
       .replace(/\b(?:gps|koordinaten|coordinates?|position|standort)\s*[:=]\s*-?\d{1,3}[.,]\d{2,}\s*[,;/| ]\s*-?\d{1,3}[.,]\d{2,}/gi, '[Standort entfernt]')
       /* 4944: DMS auch ohne Himmelsrichtung + what3words-artige
          Drei-Wort-Adresse (///wort.wort.wort) sind genaue Orte. */
-      .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g, '[Standort entfernt]')
+      .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*(?:["″]|['′]{2}))?/g, '[Standort entfernt]') /* 102/5643 */
       .replace(/\/{3}[\p{L}]+\.[\p{L}]+\.[\p{L}]+/gu, '[Standort entfernt]')
-      .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
+      .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*(?:["″]|['′]{2}))?\s*[NSEW]\b/gi, '[Standort entfernt]') /* 102/5643 */
       .replace(/\b\d{1,3}[.,]\d{3,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
   }
   /* 99/5343: Vergleich gegen die normalisierte Form – ein
@@ -1239,6 +1274,11 @@
             state.canModerateGlobal = false;
             state.isAdminGlobal = false;
             if (els.adminOpen) els.adminOpen.hidden = true;
+            /* 102/5644: 401 schliesst auch ein offenes Admin-
+               Sheet (Meldungen), nicht nur den Knopf. */
+            if (state.openSheet === 'admin') {
+              state.adminReports = []; closeSheets();
+            }
             syncVoiceUi();
           }
           throw err;
@@ -1816,9 +1856,14 @@
     var probe = new Date(Date.UTC(y, mo - 1, dnum));
     if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 ||
         probe.getUTCDate() !== dnum) return null;
-    var iso = s.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+    /* 102/5641: Zeitzonen-Suffix nur mit Uhrzeit – bei reinem
+       Datum frass "-29" den Tag und jedes Datum war kaputt. */
+    var iso = s.replace(' ', 'T');
     if (!m[4]) iso += 'T00:00:00Z';
-    else if (!m[7]) iso += 'Z';
+    else {
+      iso = iso.replace(/([+-]\d{2})$/, '$1:00');
+      if (!m[7]) iso += 'Z';
+    }
     var d = new Date(iso);
     return isNaN(d) ? null : d;
   }
@@ -2046,7 +2091,8 @@
       }
       /* Ersteller mit Profilbild/Initialen statt nur Name (falls
          die API creator.avatar_url liefert; sonst ehrlich Initialen). */
-      if (room.last_message_at) {
+      /* 102/5641: Kaputtes Datum nie als "zuletzt aktiv " leer. */
+      if (room.last_message_at && relativeLabel(room.last_message_at)) {
         parts.push('zuletzt aktiv ' + relativeLabel(room.last_message_at));
       }
       meta.textContent = parts.join(' · ');
@@ -3264,7 +3310,12 @@
         return;
       }
       if (initial) {
-        els.messages.replaceChildren();
+        /* 102/5642: Geladener Voice-/Alt-Verlauf bleibt sichtbar,
+           Fehler kommt dazu statt alles zu ersetzen. */
+        var hadContent = !!(state.roomVoice.length ||
+          state.messages.length);
+        if (hadContent) renderMessages(false);
+        else els.messages.replaceChildren();
         var box = el('div', 'flvc-chat-empty');
         box.appendChild(el('span', 'big', '⚠️'));
         box.appendChild(el('div', null, e.message));
@@ -4252,6 +4303,15 @@
       var errBoxR = $('flvc-report-error');
       errBoxR.textContent = 'Dieser Raum konnte nicht sicher zugeordnet werden. Bitte Raum erneut öffnen und erneut melden.';
       errBoxR.hidden = false;
+      return;
+    }
+    /* 102/5646: Meldung nur mit echter Ziel-/Nachrichten-ID –
+       kaputt wird ehrlich abgelehnt statt an die API geschickt. */
+    if ((ctx.kind !== 'room' && validId(ctx.userId) == null) ||
+        (ctx.messageId != null && validId(ctx.messageId) == null)) {
+      var errBoxId = $('flvc-report-error');
+      errBoxId.textContent = 'Diese Meldung konnte nicht sicher zugeordnet werden. Bitte Ansicht aktualisieren und erneut melden.';
+      errBoxId.hidden = false;
       return;
     }
     var reason = $('flvc-report-reason').value;
@@ -7090,10 +7150,19 @@
   function bindSwipeGesture(wrap, card) {
     var startX = 0, startY = 0, dx = 0, dragging = false;
     var activePointer = null; /* 5044: ein Finger, kein Kapern */
+    var suppressClickUntil = 0; /* 102/5645 */
     wrap.style.touchAction = 'pan-y';
+    /* 102/5645: Ziehen ab Foto ist Swipe, Tippen oeffnet weiter
+       gross – Klick nach echtem Ziehen wird unterdrueckt. */
+    wrap.addEventListener('click', function (ev) {
+      if (Date.now() < suppressClickUntil &&
+          ev.target.closest('img')) {
+        ev.preventDefault(); ev.stopPropagation();
+      }
+    }, true);
     wrap.addEventListener('pointerdown', function (ev) {
       if (dragging) return;
-      if (ev.target.closest('button, a, input, select, textarea, img')) return;
+      if (ev.target.closest('button, a, input, select, textarea')) return;
       dragging = true; dx = 0; startX = ev.clientX; startY = ev.clientY;
       activePointer = ev.pointerId;
       try { wrap.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -7118,6 +7187,7 @@
       /* 100/5445: Diagonales Scrollen ist keine Entscheidung.
          101/5545: Endposition frisch messen, nicht letztes Move. */
       dx = ev.clientX - startX; /* 101/5545 */
+      if (Math.abs(dx) > 10) suppressClickUntil = Date.now() + 400;
       var dy = Math.abs(ev.clientY - startY);
       if (dx > 90 && dy < Math.abs(dx)) swipeCard(card, true, false, null);
       else if (dx < -90 && dy < Math.abs(dx)) swipeCard(card, false, false, null);
@@ -7257,6 +7327,7 @@
       img.addEventListener('error', function () { img.remove(); });
       img.title = 'Foto groß ansehen (in Flivanto)';
       img.tabIndex = 0; img.setAttribute('role', 'button');
+      img.draggable = false; /* 102/5645: Swipe statt Bild-Drag */
       img.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); img.click(); }
       });
@@ -9875,8 +9946,8 @@
         return;
       }
     } else if (kind === 'friend') {
-      if (!state.friend || !voiceTargetCurrent('friend',
-          state.friend.user.id)) {
+      if (!state.friend || !state.friend.user ||
+          !voiceTargetCurrent('friend', state.friend.user.id)) { /* 102/5648 */
         toast('Sprachnachrichten gehen nur mit gegenseitigen Freunden und nicht an blockierte Personen. Es wurde nichts aufgenommen.');
         if (state.friend) friendGone();
         return;
@@ -9969,6 +10040,10 @@
           tr.addEventListener('ended', voiceFailed);
         });
         rec.addEventListener('dataavailable', function (ev) {
+          /* 102/5648: Spaete Chunks einer verworfenen Aufnahme
+             nie in die naechste Aufnahme mischen. */
+          if (gen !== state.voiceGen || state.voiceRecorder !== rec)
+            return;
           if (ev.data && ev.data.size) state.voiceChunks.push(ev.data);
           /* 4647: Hart max. 120 s auch wenn der Timer im
              Hintergrund gedrosselt wird. */
@@ -10088,7 +10163,8 @@
             !voiceTargetCurrent(kind, targetId) ||
             !(preview.durationMs >= 500 &&
               preview.durationMs <= 120000) ||
-            !preview.blob || preview.blob.size > 1000000 ||
+            !preview.blob || preview.blob.size < 1 ||
+            preview.blob.size > 1000000 || /* 102/5648 */
             ['audio/webm', 'audio/ogg', 'audio/mp4']
               .indexOf(preview.mime) === -1) {
           var gateErr = new Error('Sprachnachrichten sind hier ' +
