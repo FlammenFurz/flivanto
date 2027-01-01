@@ -114,7 +114,11 @@
   }) : null;
 
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-  function nameOf(p){return p?.display_name || p?.username || 'Flivanto'}
+  function nameOf(p){ // 95: nur echte Strings, sonst crashte initial().trim()
+    const n = typeof p?.display_name === 'string' && p.display_name.trim() ? p.display_name
+      : typeof p?.username === 'string' && p.username.trim() ? p.username : '';
+    return n || 'Flivanto';
+  }
   // 93 100x: Zaehler vom Server nie als NaN/negativ anzeigen - ein
   // kaputter likes_count machte likesShown per Math.max(NaN) fuer die
   // ganze Sitzung zu "♥ NaN".
@@ -3320,11 +3324,14 @@
     const byType = new Map(catalog.map(g=>[g.type,g]));
     els.gameCatalog.innerHTML = LIVE_GAME_TYPES.map(type=>{
       const g = byType.get(type) || {type,title:LIVE_GAME_TITLES[type],icon:'🎮',min:2,max:type==='vier-gewinnt'||type==='tic-tac-toe'?2:4,desc:''};
-      const players = g.min === g.max ? g.min + ' Spieler' : g.min + '–' + g.max + ' Spieler';
+      // 95: Katalogwerte nie ungeprueft anzeigen (NaN/undefined/99 Spieler).
+      const maxP = type==='vier-gewinnt'||type==='tic-tac-toe' ? 2 : 4;
+      const minP = Math.min(maxP,Math.max(2,Math.floor(Number(g.min)) || 2));
+      const players = minP === maxP ? maxP + ' Spieler' : minP + '–' + maxP + ' Spieler';
       const cls = type === 'tic-tac-toe' ? 'tictactoe' : type;
       return `<button class="game-card game-card-${cls}" type="button" data-game="${esc(type)}" ${cardOff}>
-        <span class="icon">${esc(g.icon || '🎮')}</span><strong>${esc(g.title || LIVE_GAME_TITLES[type])}</strong>
-        <small>${players} · nur Multiplayer${g.desc ? ' · ' + esc(g.desc) : ''}</small>
+        <span class="icon">${esc(typeof g.icon === 'string' && g.icon ? g.icon : '🎮')}</span><strong>${esc(typeof g.title === 'string' && g.title ? g.title : LIVE_GAME_TITLES[type])}</strong>
+        <small>${players} · nur Multiplayer${typeof g.desc === 'string' && g.desc ? ' · ' + esc(g.desc) : ''}</small>
       </button>`;
     }).join('');
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
@@ -6008,7 +6015,7 @@
       if(open){ open.classList.remove('sheet-open'); syncBackStack(); return; }
       // 91 gleiche Reihenfolge wie Handy-Zurueck (backLevels:
       // emoji unter voice): erst Aufnahme, dann Emoji-Auswahl.
-      if(state.voiceRecording || state.voiceStarting || state.voicePreview){ cancelVoiceRecording?.(); return; } // 92/93 Vorschau/Start verwerfen, Live bleibt
+      if(state.voiceRecording || state.voiceStarting || (state.voicePreview && !state.voiceSending)){ cancelVoiceRecording?.(); return; } // 92/93/95 wie Zurueck: waehrend Senden keine Voice-Ebene, Escape faellt durch
       if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
       if(state.arrangeMode) setArrangeMode(false);
     });
@@ -6054,7 +6061,7 @@
     $('#chatForm').onsubmit = async e => {
       e.preventDefault();
       const text = els.chatInput.value.trim(); if(!text || !state.room || state.chatSending) return;
-      if(state.voiceRecording || state.voicePreview){ toast('Sprachnachricht offen – erst ➤ senden oder ✕ verwerfen, dann Text.'); return; } // 90/92 Text ODER Sprache
+      if(state.voiceRecording || state.voiceStarting || state.voicePreview || state.voiceSending){ toast('Sprachnachricht offen – erst ➤ senden oder ✕ verwerfen, dann Text.'); return; } // 90/92/95 Text ODER Sprache, auch Mikro-Startphase
       state.chatSending = true;
       const roomId = state.room.id, chatGen = state.roomGen; // Snapshot 84: Session
       // Gleiche Nachricht + gleicher Raum = gleicher client_msg_id, damit
@@ -6180,20 +6187,25 @@
     if(voiceCancelBtn) voiceCancelBtn.onclick = () => cancelVoiceRecording();
     if(voiceDiscardBtn) voiceDiscardBtn.onclick = () => cancelVoiceRecording();
     if(voicePlayBtn) voicePlayBtn.onclick = async () => {
-      if(!voicePreview || voiceSending) return;
+      const pv = voicePreview;
+      if(!pv || voiceSending) return;
       stopVoicePlayback(); // nie zwei Sprachnachrichten gleichzeitig
-      if(!voicePreview.audio){
-        voicePreview.url = URL.createObjectURL(voicePreview.blob);
-        voicePreview.audio = new Audio(voicePreview.url);
-        voicePreview.audio.onended = () => { voicePlayBtn.textContent = '▶';
-          voicePlayBtn.setAttribute('aria-label','Vorschau anhören'); };
+      if(!pv.audio){
+        pv.url = URL.createObjectURL(pv.blob);
+        pv.audio = new Audio(pv.url);
+        pv.audio.onended = () => { if(voicePreview === pv){ voicePlayBtn.textContent = '▶';
+          voicePlayBtn.setAttribute('aria-label','Vorschau anhören'); } };
       }
-      const au = voicePreview.audio;
+      const au = pv.audio;
       if(!au.paused){ au.pause(); voicePlayBtn.textContent = '▶';
         voicePlayBtn.setAttribute('aria-label','Vorschau anhören'); return; }
-      try{ await au.play(); voicePlayBtn.textContent = '⏸';
+      try{ await au.play();
+        // 95: Waehrend play() verworfen/verlassen -> nicht weiter
+        // spielen und keinen ⏸-Zustand auf die naechste Vorschau setzen.
+        if(voicePreview !== pv){ au.pause(); return; }
+        voicePlayBtn.textContent = '⏸';
         voicePlayBtn.setAttribute('aria-label','Vorschau pausieren'); }
-      catch(e){ toast('Vorschau geht hier nicht. ➤ senden oder ✕ verwerfen geht weiter.'); }
+      catch(e){ if(voicePreview === pv) toast('Vorschau geht hier nicht. ➤ senden oder ✕ verwerfen geht weiter.'); }
     };
     if(voiceSendBtn) voiceSendBtn.onclick = async () => {
       const pv = voicePreview;
@@ -6206,6 +6218,12 @@
       voiceSending = true; voiceSendingGen = pv.gen; syncVoiceUi(); syncBackStack();
       try{
         const buf = new Uint8Array(await pv.blob.arrayBuffer());
+        // 95: Verlassen waehrend des Lesens darf nicht doch noch in
+        // das verlassene Live senden (Sitzung erneut pruefen).
+        if(!sameSession(pv.roomId,pv.gen)){
+          if(voicePreview === pv) discardVoicePreview();
+          toast('Live verlassen – Sprachnachricht nicht gesendet.'); return;
+        }
         let bin = ''; for(let i=0;i<buf.length;i+=8192) bin += String.fromCharCode(...buf.subarray(i,i+8192));
         const data = await api('/live/voice',{method:'POST',body:{room_id:pv.roomId,
           client_msg_id:pv.msgId,
@@ -6245,7 +6263,13 @@
       voiceStarting = true; syncVoiceUi();
       let stream;
       try{ stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
-      catch(e){ voiceStarting = false; syncVoiceUi(); toast('Mikrofon nicht erlaubt. Text geht weiter.'); return; }
+      catch(e){
+        // 95: Abgebrochener Alt-Start darf einen inzwischen neu
+        // gestarteten Mikro-Dialog nicht entwaffnen (voiceStarting/
+        // Zurueck-Ebene/Text-Sperre) und keinen falschen Toast zeigen.
+        if(startSeq !== voiceStartSeq) return;
+        voiceStarting = false; syncVoiceUi(); toast('Mikrofon nicht erlaubt. Text geht weiter.'); return;
+      }
       if(startSeq !== voiceStartSeq){ stream.getTracks().forEach(tr=>tr.stop()); return; } // abgebrochen/verlassen
       voiceStarting = false;
       if(!sameSession(roomId,gen)){
