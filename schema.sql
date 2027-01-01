@@ -264,10 +264,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_email_verification_token_hash ON email_ver
 CREATE TABLE IF NOT EXISTS device_accounts (device_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS registration_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,email TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,login_hash TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
--- Guthaben-Floor Haupt-Admin (Runde 24): Coins mind. 6711409396
--- (100 Mio. EUR), Diamanten mind. 55500000000 (555 Mio. EUR), gesamt
--- 655 Mio. EUR, nie senken. Durchgesetzt in API (Shop/Wallet-Adjust)
--- und migration-round24-main-admin-wallet-floor.sql (nur MAX, kein Seed).
+-- Snapshot 99: KEIN Guthaben-Floor/Mindestguthaben mehr. Alle Coins
+-- und Diamanten sind benutzbar, Stand darf 0 werden, nie negativ,
+-- kein Auto-Auffuellen. Bestehende Staende bleiben unveraendert.
 CREATE TABLE IF NOT EXISTS wallets (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS follows (follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(follower_id,following_id),CHECK(follower_id<>following_id));
 CREATE TABLE IF NOT EXISTS video_likes (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id));
@@ -465,11 +464,7 @@ UPDATE users SET role='moderator', is_admin=0, is_main_admin=0
 UPDATE users SET is_admin=CASE WHEN lower(username)='mrflammenfurz'
   AND (role IN ('admin','superadmin') OR COALESCE(is_main_admin,0)=1)
   THEN 1 ELSE 0 END;
-INSERT OR IGNORE INTO wallets(user_id, coins, diamonds)
- SELECT id, 6711409396, 55500000000 FROM users WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz';
-UPDATE wallets SET coins=MAX(coins,6711409396), diamonds=MAX(diamonds,55500000000)
- WHERE user_id IN (SELECT id FROM users WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz')
-   AND (coins<6711409396 OR diamonds<55500000000);
+INSERT OR IGNORE INTO wallets(user_id, coins, diamonds) SELECT id, 0, 0 FROM users WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz'; -- Snapshot 99: kein Floor, kein Auffuellen
 CREATE INDEX IF NOT EXISTS idx_live_gift_events_host_applied ON live_gift_events(host_id,applied,id DESC);
 CREATE INDEX IF NOT EXISTS idx_shop_purchases_applied ON shop_purchases(user_id,applied,id DESC);
 CREATE INDEX IF NOT EXISTS idx_live_guest_requests_status ON live_guest_requests(room_id,status);
@@ -486,14 +481,8 @@ CREATE TABLE IF NOT EXISTS live_extra_charges (id INTEGER PRIMARY KEY AUTOINCREM
 CREATE TABLE IF NOT EXISTS admin_wallet_adjustments (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,target_user_id INTEGER NOT NULL,currency TEXT NOT NULL CHECK(currency IN ('coins','diamonds')),delta INTEGER NOT NULL CHECK(delta<>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(actor_id,idempotency_key));
 CREATE INDEX IF NOT EXISTS idx_live_extra_charges_user ON live_extra_charges(user_id,id DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_wallet_adjustments_target ON admin_wallet_adjustments(target_user_id,id DESC);
--- Haupt-Admin-Wallet-Floor erneut nur MAX-anhebend sichern
--- (6.711.409.396 Coins / 55.500.000.000 Diamanten, nie senken,
--- kein Nutzer wird erstellt).
-INSERT OR IGNORE INTO wallets(user_id, coins, diamonds)
- SELECT id, 6711409396, 55500000000 FROM users WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz';
-UPDATE wallets SET coins=MAX(coins,6711409396), diamonds=MAX(diamonds,55500000000)
- WHERE user_id IN (SELECT id FROM users WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz')
-   AND (coins<6711409396 OR diamonds<55500000000);
+-- Snapshot 99: kein Wallet-Floor, kein Auffuellen (kein Nutzer erstellt).
+INSERT OR IGNORE INTO wallets(user_id, coins, diamonds) SELECT id, 0, 0 FROM users WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz'; -- Snapshot 99: kein Floor, kein Auffuellen
 
 -- Snapshot 27: Chatraeume
 -- Snapshot 27 (KI1): Echte Text-Chaträume.
