@@ -3574,3 +3574,62 @@ html{scroll-padding-bottom:calc(112px +
  animation:none!important}
 @media print{.mensch3d133-wrap,.mensch3d132-wrap{
  display:none!important}}
+
+/* ===== Snapshot 134 (KI1, 8801-8810) Zauber-Wuerfel =====
+   EIN Wuerfel Brettmitte (40px sichtbar/64px Treffer),
+   leuchtet in aktiver Spielerfarbe (--pc), rollt EINE
+   gerade Linie Mitte->Brettseite->dieselbe Linie zurueck
+   (720ms) + Settle 260ms = 980ms Queue-Schritt, kein
+   Kreisen/Orbit/Zigzag/Huepfen (JS: mensch3d134
+   rollCenterDie134, 2D delegiert, gleicher Plan).
+   Figuren im Weg: Hin+Rueck je 240ms umfallen und exakt
+   gleiches Feld aufstehen, Ende <=960ms vor Hopfen/
+   Arschtritt/Scherben/Blitz. Haus-Wuerfel bleiben weg. */
+.ludo-center-die134{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ padding:12px;z-index:21}
+.ludo-center-die134 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important}
+.ludo-center-die134.active .dice-scene{
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),
+  0 0 34px var(--pc)}
+/* Waehrend der Fahrt: kein Antippen (kein Doppel-Wurf
+   mitten im Rollen), Glow staerker, kein CSS-Tumble. */
+.ludo-center-die134.dice-rolling134,
+.ludo-center-die130.dice-rolling134{pointer-events:none}
+.ludo-center-die134.dice-rolling134 .dice-scene{
+ animation:none;will-change:transform;
+ box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),
+  0 0 48px var(--pc)}
+.ludo-center-die134 .dice3d.rolling{animation:none;
+ will-change:transform}
+/* Umwerfen 240ms je Pass (Hin+Rueck), Delay setzt JS
+   per Timer auf 0 - Klasse kommt erst zum Treffer. */
+.ludo-token.dice-knocked134 .pawn3d{
+ animation:diceKnock129 .24s ease-in-out both!important;
+ animation-delay:0ms!important;transform-origin:50% 92%}
+.ludo-token.dice-knocked134::after{content:"✦";
+ animation:magicSpark129 .24s ease-out both;
+ animation-delay:0ms}
+.magic-spark134{animation-duration:.3s}
+.mensch3d134-wrap{position:absolute;inset:0;
+ overflow:hidden;pointer-events:none}
+.mensch3d134-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl134-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl134-on .ludo-dice-layer109{z-index:20}
+/* Haus-Wuerfel hart weg, auch aus altem/gemorphtem DOM;
+   nur der eine Mitte-Wuerfel (134/130/129) bleibt. */
+.ludo-house-die109:not(.ludo-center-die134):not(.ludo-center-die130):not(.ludo-center-die129),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.dice-knocked134 .pawn3d{animation:none!important}
+ .magic-spark134,.ludo-token.dice-knocked134::after{
+  display:none}
+ .ludo-center-die134.active .dice-scene{animation:none}}
+@media print{.mensch3d134-wrap{display:none!important}}

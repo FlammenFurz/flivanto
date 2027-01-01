@@ -1,10 +1,30 @@
+// Snapshot 134 (KI1, Aufgaben 8801-8810, Version
+// 2027.01.01-130): Zauber-Mensch Wuerfel rollt RICHTIG:
+// EIN Wuerfel Brettmitte, aktive Farbe leuchtet, EINE
+// gerade Linie Mitte->Brettseite->dieselbe Linie zurueck
+// Mitte (kein Kreisen/Orbit/Zigzag/Huepfen), Drehachse
+// senkrecht zur Fahrt, Winkel=Weg/20px, Augen ueber
+// echte Nachbarflaechen, Landung Ergebnis klar+Settle,
+// 720+260=980ms Queue-Schritt. Figuren im Weg fallen
+// Hin+Rueck je 240ms, stehen exakt gleiches Feld auf,
+// Ende <=960ms strikt vor Hopfen/Arschtritt/Scherben/
+// Blitz. 2D delegiert an mensch3d134.rollCenterDie134
+// (gleicher Plan wie 3D), lokaler Fallback identisch
+// gerade. Haus-Wuerfel bleiben weg. Refs ?v=130.
+// AUDIT134-KI1.
+// Snapshot 134 (KI6, Aufgaben 8851-8860), Version
+// 2027.01.01-130: Pending-Leave-Retry feuert nicht mehr,
+// waehrend man schon in einem NEUEN Raum ist (Server
+// verlaesst sonst alle eigenen Raeume inkl. neuem);
+// Reopen-Marke wird nur fuer genau den verlassenen Raum
+// geloescht. AUDIT134-KI6.
 // Snapshot 133 (KI4, Aufgaben 8731-8740): genau 8
 // Spiele, Kniffel in Karte, Raum genau 1/Ersteller
 // Mitglied, Tab/App verlassen beendet Raum (Beacon
 // pagehide/beforeunload + Keepalive-Leave, Body
 // {reason:tab_switch|app_background|back|manual}
 // statt reason129=Backend-400!), Liste ohne Doppel/
-// alte Raeume, mensch3d133.js bevorzugt, ?v=129.
+// alte Raeume, mensch3d133.js bevorzugt, ?v=130.
 // AUDIT133-KI4.
 // Snapshot 132 (KI5, Aufgaben 8641-8650): Spiele-
 // Raeume genau 1/Ersteller Mitglied+Host, Tab/App-
@@ -4204,6 +4224,11 @@
           typeof meInRoom === 'function' && meInRoom()) {
         pendingLeaveDone132(id); return; // wieder drin
       }
+      // 134: In neuem Raum nie Alt-Leave senden - Server
+      // verlaesst dabei alle eigenen Raeume (auch den neuen).
+      // Marke bleibt, Retry erst wenn wieder draussen.
+      if (typeof currentRoom !== 'undefined' && currentRoom &&
+          String(currentRoom.id) !== String(id)) return;
       if (exitLeave129Room === String(id))
         exitLeave129Room = null; // Retry darf erneut senden
       sendLeave129(id, 'retry');
@@ -4213,8 +4238,12 @@
     if (!id || exitLeave129Room === String(id)) return false;
     exitLeave129Room = String(id);
     pendingLeave130(id);
-    try { sessionStorage.removeItem('flivanto-game-room'); }
-    catch (e) {}
+    // 134: Reopen-Marke nur loeschen, wenn sie diesen Raum meint.
+    try {
+      if (sessionStorage.getItem('flivanto-game-room') ===
+          String(id))
+        sessionStorage.removeItem('flivanto-game-room');
+    } catch (e) {}
     // 130: Liste sofort korrekt - verlassenen Raum lokal raus,
     // nicht erst nach Server-Antwort/4-s-Poll wieder zeigen.
     if (typeof publicRoomsCache83 !== 'undefined' &&
@@ -4245,19 +4274,20 @@
     var leaveUrl133 = '/api/game-rooms/' +
       encodeURIComponent(id) + '/leave';
     var leaveBody133 = JSON.stringify({ reason: reason133 });
-    // 133 Beacon beim App-Schliessen: sendBeacon ueberlebt
-    // Unload zuverlaessiger als Fetch; kein CSRF-Header
-    // moeglich, Backend akzeptiert exakten Same-Origin-
-    // Origin. text/plain = kein Preflight, Backend parst
-    // JSON-Text. Keine Antwort -> Pending-Marke bleibt,
-    // Retry ist idempotent (already_left).
+    // 133 Beacon beim App-Schliessen, 134 KRITISCH: Blob
+    // text/plain wurde von der Firewall mit 415 geblockt
+    // (Mutation nur application/json) - Leave kam beim
+    // App-Schliessen nie an, Raum blieb als Leiche stehen.
+    // Leerer Beacon: kein Body = kein 415, kein Preflight,
+    // Same-Origin-Origin genuegt Engine-CSRF, reason
+    // defaultet serverseitig auf manual (gleiche Wirkung).
+    // Keine Antwort -> Pending-Marke bleibt, Retry
+    // idempotent (already_left).
     if ((reason === 'pagehide' || reason === 'beforeunload') &&
         typeof navigator !== 'undefined' &&
         navigator.sendBeacon) {
       try {
-        if (navigator.sendBeacon(leaveUrl133,
-            new Blob([leaveBody133],
-              { type: 'text/plain;charset=UTF-8' })))
+        if (navigator.sendBeacon(leaveUrl133))
           return true;
       } catch (e133) {}
     }
@@ -4339,6 +4369,12 @@
       leaveRoomOnExit129('pagehide'); });
     window.addEventListener('beforeunload', function () {
       leaveRoomOnExit129('beforeunload'); });
+    // 134: freeze (App eingefroren) ohne visibilitychange
+    // beendet den Raum genauso wie Hintergrund.
+    if (typeof document !== 'undefined' &&
+        document.addEventListener)
+      document.addEventListener('freeze', function () {
+        leaveRoomOnExit129('background'); });
     window.addEventListener('pageshow', function (e) {
       // BFCache-Rueckkehr: alter Raum ist beendet/verlassen,
       // nie wiederbeleben - Liste frisch laden.
@@ -6532,7 +6568,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D133 || // 133
+  var mensch3d120 = window.FlivantoMensch3D134 || // 134
+    window.FlivantoMensch3D133 ||
     window.FlivantoMensch3D132 ||
     window.FlivantoMensch3D131 ||
     window.FlivantoMensch3D130 || // 130
@@ -7659,7 +7696,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7824,256 +7861,231 @@
       setTimeout(done106, reducedMotion() ? 60 : 980);
     }
   }
-  // 133 (Hats 23:49): Zauber-Wuerfel ROLLT statt kreist:
-  // gerade Linie Mitte -> Brettseite -> gerade zurueck
-  // zur Mitte (kein Orbit/keine Runde), Drehachse senk-
-  // recht zur Fahrtrichtung, Drehwinkel = Weg/Radius
-  // (Rollen ohne Rutschen), Rueckweg dreht rueckwaerts,
-  // Landung in der Mitte mit Ergebnis-Augen klar oben/
-  // vorne (Settle-Puls), Figuren im Weg fallen sequen-
-  // tiell im Wuerfel-Schritt und stehen gleiches Feld.
-  // 129 (Hats 23:12): Wuerfel rollt flueessig ueber das
-  // Spielfeld (Mitte -> Runde -> Mitte, 980ms = Wuerfel-
-  // Queue-Schritt, strikt vor Hopfen/Arschtritt/Scherben),
-  // Figuren im Weg fallen nur als Animation um und stehen
-  // am exakt gleichen Punkt wieder auf (left/top/Spielstand
-  // unveraendert, Klasse danach weg). 2D: DOM-Figur kippt,
-  // 3D: WebGL-Pawn kippt (knock129). Reduced Motion: kein
-  // Rollen ueber Brett, kein Umwerfen.
-  // 130: Ease-Umkehr fuer cubic-bezier(.42,0,.58,1)
-  // (ease-in-out): Zeitanteil t zu Weganteil p, damit
-  // Umwerfen/Funken exakt dann starten, wenn der Wuerfel
-  // an der Stelle ist (129: Delay max 420ms bei 980ms
-  // Roll = Figuren fielen bis ~500ms zu frueh, 2D-Delay
-  // stand am Button statt an .pawn3d = gar kein Delay).
-  function easeInOutTime130(p) {
-    // Nachpruefung 23:24: echte Umkehr - Weganteil p ->
-    // Zeitanteil. Vorher vorwaerts gerechnet (x loesen,
-    // y zurueck): Figur fiel bei 25% Weg nach 77 statt
-    // 222ms (600ms Fahrt), also ~145ms vor dem Wuerfel.
-    p = Math.max(0, Math.min(1, Number(p) || 0));
-    var lo = 0, hi = 1, u = p;
-    for (var i = 0; i < 24; i++) {
-      u = (lo + hi) / 2;
-      var y = 3 * (1 - u) * u * u + u * u * u; // y1=0,y2=1
-      if (y < p) lo = u; else hi = u;
+  // 134 (KI1): Zauber-Wuerfel ROLLT RICHTIG gerade ueber
+  // das Brett, NICHT kreisen/orbiten/zigzag/huepfen:
+  // EINE gerade Linie Brettmitte -> Brettseite -> auf
+  // exakt derselben Linie zurueck in die Mitte. Dreh-
+  // achse senkrecht zur Fahrt, Winkel = Weg/20px (halbe
+  // 40px-Wuerfelbreite, Rollen ohne Rutschen), Augen
+  // wechseln ueber echte Nachbarflaechen, Landung in
+  // der Mitte mit Ergebnis klar + Settle-Puls.
+  // Fahrt 720ms (360 hin + 360 zurueck, Ease-in-out je
+  // Bein: steht kurz am Umkehrpunkt) + Settle 260ms =
+  // 980ms Wuerfel-Queue-Schritt, strikt vor Hopfen/
+  // Arschtritt/Scherben/Blitz/Spruch. Figuren im Weg
+  // fallen auf Hin- UND Rueckweg je 240ms um und stehen
+  // exakt auf demselben Feld wieder auf (left/top/
+  // Spielstand unveraendert), Ende <=960ms.
+  // Normalfall: mensch3d134.rollCenterDie134 (derselbe
+  // Plan wie 3D, auch fuer Live-Queue exportiert).
+  // Nur wenn das Modul fehlt: lokaler Fallback unten
+  // mit identischer Linie/Zeit/Drehung. Reduced Motion:
+  // kein Rollen/Umwerfen, Ergebnis steht klar.
+  function diceRollOverBoard134(box) {
+    if (mensch3d120 && mensch3d120.rollCenterDie134)
+      return mensch3d120.rollCenterDie134(box,
+        { reduced: reducedMotion() });
+    if (mensch3d120 && mensch3d120.rollCenterDie133)
+      return mensch3d120.rollCenterDie133(box,
+        { reduced: reducedMotion() });
+    var center134 = box && box.querySelector(
+      '.ludo-center-die134,.ludo-center-die130,' +
+      '.ludo-center-die129');
+    var die134 = center134 && center134.querySelector('.dice3d');
+    if (!die134) return false;
+    if (reducedMotion() || !center134.animate ||
+        !die134.animate) return true; // Ergebnis steht klar
+    var layer134 = box.querySelector('.ludo-dice-layer109');
+    var w134 = layer134 && layer134.getBoundingClientRect
+      ? layer134.getBoundingClientRect().width : 0;
+    if (!isFinite(w134) || w134 <= 10) return true;
+    var TRAVEL134 = 720, LEG134 = 360, SETTLE134 = 260,
+      KNOCK134 = 240;
+    var endX134 = Number(die134.dataset &&
+      die134.dataset.endX106) || 720;
+    var endY134 = Number(die134.dataset &&
+      die134.dataset.endY106) || 720;
+    // Ergebnis aus Endpose -> Diagonale wie Plan134.
+    var value134 = 1;
+    for (var vv134 = 1; vv134 <= 6; vv134++)
+      if (DICE_ROT[vv134][0] === endX134 - 720 &&
+          DICE_ROT[vv134][1] === endY134 - 720)
+        value134 = vv134;
+    var targets134 = [[79,27],[79,73],[21,73],[21,27]];
+    var tgt134 = targets134[(value134 - 1) % 4];
+    var dx134 = tgt134[0] - 50, dy134 = tgt134[1] - 50;
+    var legPct134 = Math.hypot(dx134, dy134);
+    var legPx134 = legPct134 / 100 * w134;
+    var maxAng134 = legPx134 / 20 * 180 / Math.PI;
+    var ax134 = -dy134 / legPct134, ay134 = dx134 / legPct134;
+    var base134 = ' rotateX(' + (endX134 - 720) +
+      'deg) rotateY(' + (endY134 - 720) + 'deg)';
+    var ease134 = function (u) {
+      u = Math.max(0, Math.min(1, u));
+      return u < 0.5 ? 2 * u * u
+        : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    };
+    var easeInv134 = function (e) {
+      e = Math.max(0, Math.min(1, e));
+      return e < 0.5 ? Math.sqrt(e / 2)
+        : 1 - Math.sqrt((1 - e) / 2);
+    };
+    // Gebackene Frames: Position + Drehung synchron.
+    var centerFrames134 = [], dieFrames134 = [], N134 = 36;
+    for (var i134 = 0; i134 <= N134; i134++) {
+      var t134 = i134 / N134 * TRAVEL134;
+      var lu134 = t134 <= LEG134 ? t134 / LEG134
+        : (t134 - LEG134) / LEG134;
+      var f134 = t134 <= LEG134 ? ease134(lu134)
+        : 1 - ease134(lu134);
+      if (i134 === 0 || i134 === N134) f134 = 0;
+      centerFrames134.push({ offset: i134 / N134,
+        transform: 'translate(-50%,-50%) translate(' +
+          (dx134 * f134 / 100 * w134).toFixed(1) + 'px,' +
+          (dy134 * f134 / 100 * w134).toFixed(1) + 'px)' });
+      dieFrames134.push({ offset: i134 / N134,
+        transform: 'rotate3d(' + ax134.toFixed(4) + ',' +
+          ay134.toFixed(4) + ',0,' +
+          (maxAng134 * f134).toFixed(1) + 'deg)' + base134 });
     }
-    u = (lo + hi) / 2;
-    return 3 * (1 - u) * (1 - u) * u * 0.42 +
-      3 * (1 - u) * u * u * 0.58 + u * u * u; // x: Zeit
-  }
-  function diceRollOverBoard129(box) {
-    var center129 = box && box.querySelector(
-      '.ludo-center-die130,.ludo-center-die129');
-    var die129 = center129 && center129.querySelector('.dice3d');
-    if (!die129) return false;
-    // 133: KEIN restartRolling85-Tumble mehr (drehte unab-
-    // haengig von der Fahrt = Kreisen-Gefuehl); Drehung
-    // unten exakt zur geraden Rollfahrt synchron.
-    if (reducedMotion() || !center129.animate ||
-        !die129.animate) return true; // Ergebnis steht klar
-    var layer129 = box.querySelector('.ludo-dice-layer109');
-    var w129 = layer129 && layer129.getBoundingClientRect
-      ? layer129.getBoundingClientRect().width : 0;
-    if (!isFinite(w129) || w129 <= 10) return true;
-    // 130: Fahrt 600ms + Aufstehen 380ms = 980ms Queue-
-    // Schritt, alles endet VOR Hopfen/Arschtritt/Scherben.
-    var TRAVEL130 = 600, KNOCK130 = 380;
-    // 133 gerade Roll-Linie hin und zurueck, Richtung
-    // wechselt mit dem Ergebnis (4 Diagonalen).
-    var endX133 = Number(die129.dataset &&
-      die129.dataset.endX106) || 720;
-    var endY133 = Number(die129.dataset &&
-      die129.dataset.endY106) || 720;
-    var targets133 = [[79,29],[79,71],[21,71],[21,29]];
-    var tgt133 = targets133[Math.abs(
-      Math.round(endX133 + endY133)) % 4];
-    var path129 = [[50,50], tgt133, [50,50]];
-    var segLen129 = [], total129 = 0;
-    for (var s129 = 0; s129 < path129.length - 1; s129++) {
-      var dl129 = Math.hypot(path129[s129+1][0]-path129[s129][0],
-        path129[s129+1][1]-path129[s129][1]);
-      segLen129.push(dl129); total129 += dl129;
+    if (center134._dieRoll130) {
+      try { center134._dieRoll130.cancel(); } catch (e) {}
     }
-    // 130: Offsets nach Bogenlaenge (129 gleichmaessig =
-    // Tempo sprang je Segment bis 1,6x, ruckelig).
-    var accOff130 = 0;
-    if (center129._dieRoll130) {
-      try { center129._dieRoll130.cancel(); } catch (e) {}
+    if (die134._rollAnim106) {
+      try { die134._rollAnim106.cancel(); } catch (e) {}
     }
-    center129._dieRoll130 = center129.animate(
-      path129.map(function (pt, i) {
-        var off = i === 0 ? 0 : accOff130 / total129;
-        if (i < segLen129.length) accOff130 += segLen129[i];
-        return { transform: 'translate(-50%,-50%) translate(' +
-          ((pt[0]-50)/100*w129) + 'px,' +
-          ((pt[1]-50)/100*w129) + 'px)',
-          offset: i === path129.length - 1 ? 1 : off };
-      }), { duration: TRAVEL130, easing: 'ease-in-out' });
-    // 133 Roll-Drehung: Achse = (-dy,dx,0) senkrecht zur
-    // Fahrt, Winkel = Weglaenge/Radius (40px-Wuerfel,
-    // r=20px) in Grad; hin +Winkel, zurueck rueckwaerts
-    // auf 0 = Ergebnis-Lage (rotateX/Y aus data-end-720)
-    // landet exakt und lesbar in der Mitte. Gleiche
-    // Dauer/Easing/Offsets wie Fahrt = kein Rutschen.
-    var dx133 = tgt133[0] - 50, dy133 = tgt133[1] - 50;
-    var dist133 = Math.hypot(dx133, dy133) / 100 * w129;
-    var ang133 = dist133 / 20 * 180 / Math.PI;
-    var ax133 = -dy133 / Math.hypot(dx133, dy133);
-    var ay133 = dx133 / Math.hypot(dx133, dy133);
-    var base133 = ' rotateX(' + (endX133 - 720) +
-      'deg) rotateY(' + (endY133 - 720) + 'deg)';
-    var rollTf133 = function (deg133) {
-      return 'rotate3d(' + ax133.toFixed(4) + ',' +
-        ay133.toFixed(4) + ',0,' + deg133.toFixed(1) +
-        'deg)' + base133; };
-    if (die129._rollAnim106) {
-      try { die129._rollAnim106.cancel(); } catch (e) {}
-    }
-    die129.classList.add('rolling');
-    var scene133 = die129.parentElement;
-    if (scene133 && scene133.classList)
-      scene133.classList.add('dice-rolling106');
-    die129.dataset.rollingUntil106 =
-      String(Date.now() + 980);
-    var gen133 = (die129._rollGen117 || 0) + 1;
-    die129._rollGen117 = gen133;
-    die129._rollAnim106 = die129.animate([
-      { transform: rollTf133(0), offset: 0 },
-      { transform: rollTf133(ang133), offset: 0.5 },
-      { transform: rollTf133(0), offset: 1 }
-    ], { duration: TRAVEL130, easing: 'ease-in-out' });
-    // 133 Landung: kurzer Settle-Puls (Augen klar gross),
-    // endet mit dem 980ms-Wuerfel-Schritt vor Hopfen.
-    if (scene133 && scene133.animate) {
-      if (scene133._settle133) {
-        try { scene133._settle133.cancel(); } catch (e) {}
+    center134.classList.add('dice-rolling134');
+    die134.classList.add('rolling');
+    var scene134 = die134.parentElement;
+    if (scene134 && scene134.classList)
+      scene134.classList.add('dice-rolling106');
+    die134.dataset.rollingUntil106 =
+      String(Date.now() + TRAVEL134 + SETTLE134);
+    var gen134 = (die134._rollGen117 || 0) + 1;
+    die134._rollGen117 = gen134;
+    center134._dieRoll130 = center134.animate(
+      centerFrames134, { duration: TRAVEL134,
+        easing: 'linear', fill: 'forwards' });
+    die134._rollAnim106 = die134.animate(dieFrames134,
+      { duration: TRAVEL134, easing: 'linear',
+        fill: 'forwards' });
+    if (scene134 && scene134.animate) {
+      if (scene134._settle133) {
+        try { scene134._settle133.cancel(); } catch (e) {}
       }
-      scene133._settle133 = scene133.animate([
+      scene134._settle133 = scene134.animate([
         { transform: 'scale(1)', offset: 0 },
         { transform: 'scale(1.16)', offset: 0.35 },
         { transform: 'scale(1)', offset: 1 }
-      ], { duration: KNOCK130, delay: TRAVEL130,
-        easing: 'ease-out' });
+      ], { duration: SETTLE134, delay: TRAVEL134,
+        easing: 'ease-out', fill: 'forwards' });
     }
     setTimeout(function () {
-      if (die129._rollGen117 !== gen133) return;
-      die129.classList.remove('rolling');
-      if (scene133 && scene133.classList)
-        scene133.classList.remove('dice-rolling106');
-      if (die129.dataset)
-        delete die129.dataset.rollingUntil106;
-      die129._rollAnim106 = null;
-    }, TRAVEL130 + KNOCK130);
-    // 130 Zauber-Funken exakt auf der Wuerfel-Position,
-    // Ende <= 600+320=920ms, DOM weg <=940ms (<980).
-    if (layer129 && layer129.appendChild) {
-      var pc129 = center129.style &&
-        center129.style.getPropertyValue('--pc');
-      for (var sp129 = 0; sp129 < 18; sp129++) {
-        var f129 = sp129 / 17;
-        var seg129 = Math.min(path129.length - 2,
-          Math.floor(f129 * (path129.length - 1)));
-        // Weganteil f129 gleichmaessig ueber Segmente ->
-        // echten Bogenanteil fuer Position+Zeit rechnen.
-        var segF130 = f129 * (path129.length - 1) - seg129;
-        var arc130 = 0;
-        for (var a130 = 0; a130 < seg129; a130++)
-          arc130 += segLen129[a130];
-        arc130 = (arc130 + segLen129[seg129] * segF130) /
-          total129;
-        var sx129 = path129[seg129][0] +
-          (path129[seg129+1][0] - path129[seg129][0]) * segF130;
-        var sy129 = path129[seg129][1] +
-          (path129[seg129+1][1] - path129[seg129][1]) * segF130;
-        var spark129 = document.createElement('span');
-        spark129.className = 'magic-spark130 magic-spark129';
-        spark129.setAttribute('aria-hidden', 'true');
-        spark129.style.left = (sx129 +
-          ((sp129 * 37) % 7) - 3) + '%';
-        spark129.style.top = (sy129 +
-          ((sp129 * 53) % 7) - 3) + '%';
-        var sparkDelay130 = Math.round(
-          easeInOutTime130(arc130) * TRAVEL130);
-        spark129.style.animationDelay = sparkDelay130 + 'ms';
-        if (pc129) spark129.style.setProperty('--pc', pc129);
-        layer129.appendChild(spark129);
-        (function (el129, ms130) {
+      if (die134._rollGen117 !== gen134) return;
+      center134.classList.remove('dice-rolling134');
+      die134.classList.remove('rolling');
+      if (scene134 && scene134.classList)
+        scene134.classList.remove('dice-rolling106');
+      if (die134.dataset) delete die134.dataset.rollingUntil106;
+      die134._rollAnim106 = null;
+    }, TRAVEL134 + SETTLE134);
+    // Funken exakt auf der geraden Linie, aktive Farbe,
+    // Ende <=940ms im Wuerfel-Schritt.
+    if (layer134 && layer134.appendChild) {
+      var pc134 = center134.style &&
+        center134.style.getPropertyValue('--pc');
+      for (var sp134 = 0; sp134 < 16; sp134++) {
+        var st134 = (sp134 + 1) / 17 * TRAVEL134;
+        var slu134 = st134 <= LEG134 ? st134 / LEG134
+          : (st134 - LEG134) / LEG134;
+        var sf134 = st134 <= LEG134 ? ease134(slu134)
+          : 1 - ease134(slu134);
+        var spark134 = document.createElement('span');
+        spark134.className = 'magic-spark134 magic-spark130 ' +
+          'magic-spark129';
+        spark134.setAttribute('aria-hidden', 'true');
+        spark134.style.left = (50 + dx134 * sf134) + '%';
+        spark134.style.top = (50 + dy134 * sf134) + '%';
+        spark134.style.animationDelay =
+          Math.round(st134) + 'ms';
+        if (pc134) spark134.style.setProperty('--pc', pc134);
+        layer134.appendChild(spark134);
+        (function (el134, ms134) {
           setTimeout(function () {
-            if (el129.parentNode)
-              el129.parentNode.removeChild(el129);
-          }, ms130);
-        })(spark129, sparkDelay130 + 340);
+            if (el134.parentNode)
+              el134.parentNode.removeChild(el134);
+          }, ms134);
+        })(spark134, Math.min(940, Math.round(st134) + 300));
       }
     }
-    // Figuren im Weg: Trefferzeit = Wuerfel-Position.
-    // Sichtbare Position zaehlt: Preplace-Versatz (Figur
-    // steht waehrend Wuerfel-Schritt am Startfeld, DOM-
-    // left/top ist schon Ziel) einrechnen, sonst fiel sie
-    // am falschen Feld / gar nicht. left/top/Spielstand
-    // bleiben unveraendert = Aufstehen exakt gleiches Feld.
-    var knockList129 = [];
+    // Figuren im Weg: Projektion auf die Linie, Treffer
+    // Hin+Rueck (wie diceHitTimes134), je 240ms fallen
+    // und exakt gleiches Feld wieder aufstehen.
+    var knockList134 = [];
     box.querySelectorAll('.ludo-token').forEach(function (tok) {
-      var tx129 = parseFloat(tok.style.left),
-        ty129 = parseFloat(tok.style.top);
-      if (!isFinite(tx129) || !isFinite(ty129)) return;
+      var tx134 = parseFloat(tok.style.left),
+        ty134 = parseFloat(tok.style.top);
+      if (!isFinite(tx134) || !isFinite(ty134)) return;
       if (tok.dataset && tok.dataset.preplaced110) {
-        var m130 = /translate\((-?[\d.]+)px,(-?[\d.]+)px\)\s*$/
+        var m134 = /translate\((-?[\d.]+)px,(-?[\d.]+)px\)\s*$/
           .exec(tok.style.transform || '');
-        if (m130) {
-          tx129 += Number(m130[1]) / w129 * 100;
-          ty129 += Number(m130[2]) / w129 * 100;
+        if (m134) {
+          tx134 += Number(m134[1]) / w134 * 100;
+          ty134 += Number(m134[2]) / w134 * 100;
         }
       }
-      var bestD129 = 1e9, bestP129 = 0, acc129 = 0;
-      for (var j129 = 0; j129 < path129.length-1; j129++) {
-        var ax129 = path129[j129][0], ay129 = path129[j129][1],
-          bx129 = path129[j129+1][0], by129 = path129[j129+1][1];
-        var vx129 = bx129-ax129, vy129 = by129-ay129;
-        var tt129 = Math.max(0, Math.min(1,
-          ((tx129-ax129)*vx129 + (ty129-ay129)*vy129) /
-          (vx129*vx129 + vy129*vy129 || 1)));
-        var dd129 = Math.hypot(tx129-(ax129+vx129*tt129),
-          ty129-(ay129+vy129*tt129));
-        if (dd129 < bestD129) { bestD129 = dd129;
-          bestP129 = (acc129 + segLen129[j129]*tt129)/total129; }
-        acc129 += segLen129[j129];
-      }
-      if (bestD129 > 9) return; // nicht im Weg
-      var delay129 = Math.round(
-        easeInOutTime130(bestP129) * TRAVEL130);
-      // 130: Delay als CSS-Var am Token, .pawn3d/::after
-      // lesen sie (animation-delay vererbt nicht).
-      // Generation: alter Cleanup darf neuen Wurf nicht
-      // vorzeitig aufstehen lassen.
-      var gen130 = (tok._knock130Gen || 0) + 1;
-      tok._knock130Gen = gen130;
-      tok.classList.add('dice-knocked130');
-      tok.classList.add('dice-knocked129');
-      if (tok.style.setProperty)
-        tok.style.setProperty('--knock130-delay',
-          delay129 + 'ms');
-      setTimeout(function () {
-        if (tok._knock130Gen !== gen130) return;
-        tok.classList.remove('dice-knocked130');
-        tok.classList.remove('dice-knocked129');
-        if (tok.style.removeProperty)
-          tok.style.removeProperty('--knock130-delay');
-      }, delay129 + KNOCK130);
-      var pi129 = /token-(\d)/.exec(tok.className || '');
-      var ti130 = Number(tok.dataset && tok.dataset.token);
-      if (pi129 && Number.isInteger(ti130) &&
-          ti130 >= 0 && ti130 <= 3)
-        knockList129.push({ pi: Number(pi129[1]),
-          ti: ti130, delay: delay129 });
+      var fHit134 = ((tx134 - 50) * dx134 +
+        (ty134 - 50) * dy134) / (legPct134 * legPct134);
+      if (fHit134 < 0.10 - 1e-9 || fHit134 > 1 + 1e-9) return;
+      var cx134 = 50 + dx134 * fHit134,
+        cy134 = 50 + dy134 * fHit134;
+      if (Math.hypot(tx134 - cx134, ty134 - cy134) > 9)
+        return; // nicht im Weg
+      var out134 = Math.round(easeInv134(fHit134) * LEG134);
+      var back134 = Math.round(LEG134 +
+        easeInv134(1 - fHit134) * LEG134);
+      var hits134 = back134 - out134 < KNOCK134 + 40
+        ? [out134] : [out134, back134];
+      var genTok134 = (tok._knock130Gen || 0) + 1;
+      tok._knock130Gen = genTok134;
+      hits134.forEach(function (delay134) {
+        setTimeout(function () {
+          if (tok._knock130Gen !== genTok134) return;
+          if (tok.style.setProperty)
+            tok.style.setProperty('--knock130-delay', '0ms');
+          tok.classList.remove('dice-knocked134');
+          tok.classList.remove('dice-knocked130');
+          tok.classList.remove('dice-knocked129');
+          void tok.offsetWidth; // Animations-Neustart
+          tok.classList.add('dice-knocked134');
+          tok.classList.add('dice-knocked130');
+          tok.classList.add('dice-knocked129');
+        }, delay134);
+        setTimeout(function () {
+          if (tok._knock130Gen !== genTok134) return;
+          tok.classList.remove('dice-knocked134');
+          tok.classList.remove('dice-knocked130');
+          tok.classList.remove('dice-knocked129');
+          if (tok.style.removeProperty)
+            tok.style.removeProperty('--knock130-delay');
+        }, delay134 + KNOCK134);
+        var pi134 = /token-(\d)/.exec(tok.className || '');
+        var ti134 = Number(tok.dataset && tok.dataset.token);
+        if (pi134 && Number.isInteger(ti134) &&
+            ti134 >= 0 && ti134 <= 3)
+          knockList134.push({ pi: Number(pi134[1]),
+            ti: ti134, delay: delay134 });
+      });
     });
-    if (knockList129.length && mensch3d120) {
-      if (mensch3d120.knock130) mensch3d120.knock130(knockList129);
-      else if (mensch3d120.knock129)
-        mensch3d120.knock129(knockList129);
+    if (knockList134.length && mensch3d120) {
+      if (mensch3d120.knock134)
+        mensch3d120.knock134(knockList134);
+      else if (mensch3d120.knock130)
+        mensch3d120.knock130(knockList134);
     }
     return true;
   }
+  var diceRollOverBoard129 = diceRollOverBoard134; // 134
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
     opts = opts || {};
     var known = Number.isInteger(value) && value >= 1 && value <= 6;
@@ -11976,7 +11988,7 @@
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
         'aria-label="Ein Würfel in der Brettmitte in der Farbe des Spielers, der dran ist">' +
         (centerPl129
-          ? '<div class="ludo-house-die109 ludo-center-die130 ludo-center-die129' +
+          ? '<div class="ludo-house-die109 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
             (room.status === 'playing' ? ' active' : ' inactive') +
             (centerMine129 ? ' mine' : '') +
             '" style="--pc:' + playerColor100(centerPi129) + '">' +
@@ -13539,8 +13551,11 @@
     // 129: Antwort kam nach Back/Tabwechsel - Raum sofort
     // verlassen/beenden, kein alter/Doppel-Raum bleibt.
     if (roomId) sendLeave129(roomId, 'stale-entry');
-    try { sessionStorage.removeItem('flivanto-game-room'); }
-    catch (e) {}
+    try {
+      if (!roomId || sessionStorage.getItem(
+          'flivanto-game-room') === String(roomId))
+        sessionStorage.removeItem('flivanto-game-room');
+    } catch (e) {} // 134 fremde/neue Marke bleibt
     updateReopenBtn();
     roomMsg('↩️ Zurück zur Raumliste – der Raum wurde verlassen/beendet.');
     loadPublicRooms(true);

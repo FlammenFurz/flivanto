@@ -2,17 +2,29 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#060218">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=129" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=129">
-<link rel="manifest" href="/manifest.webmanifest?v=129">
-<link rel="stylesheet" href="games.css?v=129">
+<link rel="icon" href="/icon.svg?v=130" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=130">
+<link rel="manifest" href="/manifest.webmanifest?v=130">
+<link rel="stylesheet" href="games.css?v=130">
 </head><body>
+<!-- Snapshot 134 (KI1, 8801-8810, Version
+     2027.01.01-130): Zauber-Mensch EIN Wuerfel
+     Brettmitte aktive Farbe leuchtet, rollt EINE
+     gerade Linie Mitte->Brettseite->dieselbe Linie
+     zurueck (kein Kreisen/Orbit/Zigzag/Huepfen),
+     Drehung Weg/20px, Augen echte Nachbarflaechen,
+     Landung Ergebnis klar+Settle 720+260=980ms,
+     Figuren Hin+Rueck je 240ms um+gleiches Feld auf,
+     strikt sequentiell vor Arschtritt/Scherben/Blitz,
+     Ziel-Tanz, 10s System, Haus-Wuerfel weg, 2D/3D
+     gleicher Plan mensch3d134.js, Refs meiner Dateien
+     ?v=130 (Icon/Manifest Integrator). -->
 <!-- Snapshot 133 (KI4, 8731-8740): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Raum
      erstellen genau 1 + Ersteller Mitglied, Tab-
      wechsel/App verlassen Raum beendet (Beacon/
      Leave, reason-Feld wie Backend), Liste keine
-     Doppel/alte Raeume, mensch3d133.js, Refs ?v=129. -->
+     Doppel/alte Raeume, mensch3d133.js, Refs ?v=130. -->
 <!-- Snapshot 129 (KI4, 8331-8340): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Mensch
      Raum genau 1 + Ersteller Mitglied, EIN Wuerfel
@@ -698,13 +710,13 @@
      laufen im Hintergrund nicht ab (s. games.js). -->
 <main>
  <p class="hello">🎮 Spiele-Raum</p>
- <h1>Die ersten <span class="grad">8 Spiele</span></h1>
- <p class="sub">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – <strong>ohne Stream im Raum</strong> oder im Live. Tippe bei einem Spiel auf <strong>Regeln</strong> für die Erklärung mit Vorschau oder auf <strong>🎮 Raum ohne Live</strong> und spiele direkt los.</p>
+ <h1><span class="grad">8 Spiele</span></h1>
+ <p class="sub">Im Raum ohne Stream oder im Live. <strong>Regeln</strong> antippen oder direkt einen Raum erstellen.</p>
  <ol class="steps" aria-label="So startest du ein Spiel ohne Stream">
-  <li><strong>1. Spiel wählen</strong><span>Unten eines der 8 Spiele antippen.</span></li>
-  <li><strong>2. Raum erstellen</strong><span>Code teilen – Freunde treten ohne Stream bei.</span></li>
-  <li><strong>3. Bot füllt auf</strong><span>Fehlen Spieler: 🤖 Bot Tim / Bot Lisa, Stärke Standard <strong>normal</strong>. Ein echter Spieler kann den Bot-Platz übernehmen, Stand bleibt.</span></li>
-  <li><strong>4. Spielen + chatten</strong><span>Spielfeld passt aufs Handy, Spiel-Chat ist direkt darunter – Text oder Sprachnachricht, du suchst es aus.</span></li>
+  <li><strong>1. Spiel wählen</strong></li>
+  <li><strong>2. Raum erstellen</strong><span>Code teilen.</span></li>
+  <li><strong>3. Bot füllt auf</strong><span>🤖 Bot Tim / Bot Lisa, normal. Platz übernehmbar.</span></li>
+  <li><strong>4. Spielen + chatten</strong><span>Text oder Sprache.</span></li>
  </ol>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="firstgames" aria-label="Die ersten 8 Spiele">
@@ -723,19 +735,18 @@
   <p class="filterrow"><span id="activeFilters" role="status" aria-live="polite"></span>
    <button type="button" class="chip" id="resetFilters" hidden>✕ Filter zurücksetzen</button></p>
  </div>
- <!--130: Suche/Filter bei jedem Laden standard zu (kein gemerkter Offen-Zustand).-->
- <p class="count" id="gameCount" role="status" aria-live="polite"></p>
- <p class="filterrow"><button type="button" class="chip" id="selfTest">🧪 Spiele + Bretter prüfen (auf diesem Gerät)</button>
+  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
+ <p class="filterrow" hidden><button type="button" class="chip" id="selfTest">🧪 Spiele + Bretter prüfen (auf diesem Gerät)</button>
   <span id="selfTestResult" role="status" aria-live="polite"></span></p>
  <section class="detail" id="gameDetail" hidden role="region" aria-label="Spiel-Details"></section>
  <div class="grid" id="gameGrid"></div>
- <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.</span><br>
+ <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden.</span><br>
   <button type="button" class="back" id="resetSearch">Alle 8 Spiele anzeigen</button>
   <button type="button" class="back" id="reloadCatalog" hidden>Seite neu laden</button></p>
  </section>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
   <h2>🎮 Raum ohne Live</h2>
-  <p class="roomhint">Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. <strong>Genau ein Raum pro Ersteller, Ersteller ist Mitglied und Host.</strong> <strong>Tabwechsel, Hintergrund, App schließen oder Zurück aus dem Spiel verlassen den Raum</strong> (Host: Raum beendet, Gast: Platz frei/Bot übernimmt) – kein alter Raum bleibt in der Liste. Die öffentliche Liste aktualisiert sich automatisch und zeigt jeden Raum und jeden Ersteller nur einmal.</p>
+  <p class="roomhint">Code teilen oder per Code/öffentlich beitreten. Zuschauer sehen zu und chatten. Anmeldung nötig. <strong>Tabwechsel oder App schließen verlässt den Raum</strong> (Host beendet ihn).</p>
   <div class="roomgrid">
    <label>Spiel
     <select id="roomGame" aria-label="Spiel für den Raum"></select>
@@ -761,10 +772,10 @@
    <label>KI-Stärke
     <select id="roomAiStrength" aria-label="KI-Stärke, Standard ist normal">
      <option value="leicht">Leicht</option>
-     <option value="normal" selected>Normal (Standard, wie ein normaler Spieler)</option>
+     <option value="normal" selected>Normal (Standard)</option>
     </select>
    </label>
-   <label class="checkrow"><input type="checkbox" id="roomSpectator"> 👁️ Als Zuschauer beitreten (nur zusehen + Chat, KI-Platz später übernehmbar)</label>
+   <label class="checkrow"><input type="checkbox" id="roomSpectator"> 👁️ Als Zuschauer beitreten</label>
   </div>
   <div class="roombtns">
    <button type="button" class="playbtn" id="roomCreate">Raum erstellen</button>
@@ -779,7 +790,7 @@
    <button type="button" class="detailbtn" id="publicRoomsRefresh">↻ Öffentliche Räume laden</button>
   </div>
   <h3>🌍 Öffentliche Räume</h3>
-  <p class="roomhint" id="publicRoomsHint">Öffentliche Räume werden automatisch geladen und aktualisiert – nur echte Räume vom Server, keine Beispiel-Räume.</p>
+  <p class="roomhint" id="publicRoomsHint">Öffentliche Räume laden …</p>
   <ul class="playerlist" id="publicRooms" aria-label="Öffentliche Spiele-Räume"></ul>
   <div class="waiting" id="waitingRoom" hidden>
    <h3 id="waitingTitle">Warteraum</h3>
@@ -791,8 +802,7 @@
    <h4>👁️ Zuschauer</h4>
    <ul class="playerlist" id="spectatorList" aria-label="Zuschauer im Raum"></ul>
    <div class="hostbots" id="hostBots" hidden>
-    <h4>🤖 KI-Mitspieler (nur Host, nur im Warteraum)</h4>
-    <p class="roomhint">Bots füllen Plätze und heißen immer Bot Tim, Bot Lisa … mit (KI) dahinter – keine Fake-Menschen. Stärke Standard normal wie ein normaler Spieler.</p>
+    <h4>🤖 KI-Mitspieler</h4>
     <div class="roombtns">
      <button type="button" class="detailbtn" id="botMinus" aria-label="Einen Bot weniger">− Bot</button>
      <span id="botCount" role="status"></span>
@@ -815,7 +825,7 @@
    <div class="gameactions" id="gameActions" aria-label="Spiel-Aktionen"></div>
    <button type="button" class="detailbtn chat-open71" id="chatOpen71" hidden aria-expanded="false" aria-controls="chatLog">💬 Spiel-Chat öffnen</button>
    <h4>💬 Spiel-Chat</h4>
-   <p class="roomhint" id="chatHint">Spieler und Zuschauer können schreiben oder eine Sprachnachricht schicken. Bots schreiben hier nicht als Menschen mit.</p>
+   <p class="roomhint" id="chatHint">Text oder Sprachnachricht.</p>
    <div class="chatlog" id="chatLog" aria-live="polite" aria-label="Spiel-Chat Verlauf"></div>
    <div class="chatmode89" role="group" aria-label="Nachrichtenart aussuchen: Text oder Sprachnachricht">
     <button type="button" class="detailbtn chatmodebtn89 active89" id="chatModeText89" aria-pressed="true">✍️ Text</button>
@@ -834,7 +844,7 @@
     <button type="button" class="playbtn" id="chatSend">Senden</button>
    </div>
    <div class="voicepanel89" id="voicePanel89" hidden>
-    <p class="roomhint" id="voiceHint89">🎙️ Sprachnachricht aufnehmen (max. 2 Minuten), anhören und erst dann senden – oder verwerfen. Nichts wird ohne dein Senden geschickt.</p>
+    <p class="roomhint" id="voiceHint89">🎙️ Max. 2 Min. Erst anhören, dann senden.</p>
     <div class="voicerow89">
      <button type="button" class="playbtn" id="voiceRecord89">🎙️ Aufnehmen</button>
      <span class="voicetimer89" id="voiceTimer89" role="timer" aria-label="Aufnahmezeit" hidden>🔴 0:00 / 2:00</span>
@@ -851,24 +861,25 @@
    <p class="roomhint" id="chatCount" role="status"></p>
   </div>
  </section>
- <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird automatisch geladen und aktualisiert …</span>
-  <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
+ <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Live-Stand lädt …</span>
+  <button type="button" class="chip" id="refreshLive" hidden>↻ Live-Stand aktualisieren</button></p>
  <details class="allhints" id="allHints">
-  <summary>📖 Alle Spiele ausführlich erklärt (antippen zum Aufklappen)</summary>
- <p class="hint">🔴🟡 <strong>Vier gewinnt – echtes Brett 7 × 6:</strong> Spalte antippen, dein roter oder gelber Stein fällt mit Animation in die Spalte und landet auf dem tiefsten freien Platz. Vier in einer Reihe (waagerecht, senkrecht oder schräg) gewinnt – die Gewinnlinie leuchtet. Volle Spalten gehen nicht, volles Brett ohne Vierer ist unentschieden. Rot beginnt, Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa wirft sichtbar selbst ein). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
- <p class="hint">❌⭕ <strong>Tic-Tac-Toe – echtes Brett 3 × 3:</strong> Freies Feld antippen, dein X oder O wird mit Animation gezeichnet (X beginnt). Drei eigene Zeichen in einer Reihe (waagerecht, senkrecht oder schräg) gewinnen – die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet. Besetzte Felder gehen nicht, volles Brett ohne Dreier ist unentschieden. Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa setzt sichtbar selbst). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
- <p class="hint"><strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 UE5-Look</strong> (WebGL-Brett wie in einem Spiel, eigene lokale Engine – ehrlich kein UE5- oder Three.js-Original: Glas-Brett, Neon-Licht, Schatten, Reflexion, 3D-Figuren – Figur oder Ziel antippen, Brett ziehen = Neigung) oder <strong>⬜ 2D von oben</strong> (flach; ohne WebGL läuft dasselbe Spiel als 2D-Brett) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. <strong>Alle Animationen laufen strikt nacheinander, nie zeitgleich</strong> (Würfel in der Mitte, Figur hüpft, Arschtritt, Opfer-Flug, ganzer Bildschirm zerbricht und Scherben fallen, Jubel, Spruch), der nächste würfelt erst, wenn alles fertig ist, und der sichtbare <strong>10-s-Countdown</strong> startet erst nach der Queue. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Felder und Figuren sind groß (mindestens 56 px) und gut berührbar, ohne dass der Bildschirm scrollt. Figuren machen lustige Sprüche, jubeln im Ziel und <strong>tanzen dort dauerhaft</strong>. <strong>Werfen ist Pflicht:</strong> Landest du auf einer fremden Figur, tritt deine Figur sie per Arschtritt zurück in ihr Haus – ziehst du stattdessen anders oder lässt die Zeit verstreichen, trifft ein Blitz deine eigene Figur und sie fliegt nach Hause. <strong>Safe-Punkt je Seite (🛡️) und die farbigen Startfelder sind schlagfrei:</strong> Dort wird man nicht geworfen, und mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. <strong>In der Brettmitte steht genau ein passender Würfel in der Farbe des Spielers, der dran ist – er leuchtet in seiner Farbe</strong> magisch mit Zauber-Funken über das Brett rollt, Figuren im Weg nur als Animation umwirft (sie stehen am gleichen Feld wieder auf) und nur der Spieler am Zug ihn antippen und würfeln kann; auch Bot Tim/Bot Lisa würfelt sichtbar selbst. <strong>Tabwechsel, Hintergrund, App schließen oder Zurück verlassen den Spiele-Raum</strong> (Host: Raum beendet, Gast: Platz frei/Bot übernimmt). Ergebnis und Züge kommen immer vom Server, kein Fake. <strong>Der Spielstand aktualisiert sich automatisch quasi live</strong> – du musst nichts manuell aktualisieren, und dieselbe Animation läuft nie doppelt.</p>
- <p class="hint">🎲 <strong>Kniffel – 5 Würfel, 3 Würfe, Wertungsblock:</strong> Jeder ist reihum dran, würfelt bis zu 3-mal und tippt Würfel an, um sie zu behalten (nur die anderen werden neu gewürfelt). Die Würfel haben die Farbe des Spielers, der gerade dran ist – auch beim Bot. Dann in eine freie Kategorie eintragen: Einer–Sechser (ab 63 oben gibt es 35 Bonus), Dreier-/Viererpasch, Full House, Kleine/Große Straße, Kniffel oder Chance. Der Wertungsblock zeigt alle Spieler nebeneinander, Bot Tim/Bot Lisa spielt sichtbar mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Würfel-Tisch geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
- <p class="hint">🃏 <strong>Mau-Mau – echter Karten-Tisch:</strong> Deine Hand liegt als Fächer vor dir (nur du siehst deine Karten), Gegner siehst du nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel stehen in der Mitte. Leuchtende Karten passen gerade – antippen oder hochziehen zum Legen, passt keine, Ziehstapel antippen. <strong>7</strong> = nächste/r zieht 2, <strong>8</strong> = nächste/r setzt aus, <strong>Ass</strong> = nochmal legen, <strong>Bube</strong> = Wunschfarbe wählen (Kreuz, Pik, Herz oder Karo). Bei nur noch einer Karte heißt es <strong>„Mau!“</strong>, wer zuerst keine Karte mehr hat, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Stapel mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
- <p class="hint">🀄 <strong>Domino – echter Tisch mit Kette:</strong> Deine Steine stehen unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch – ein Pasch (z. B. 6–6) liegt quer. Leuchtende Steine passen an ein offenes Ende: Stein antippen, dann <strong>links oder rechts</strong> ans leuchtende Ende anlegen. Passt nichts, vom verdeckten Ziehstapel ziehen oder passen. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Steine mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Wer zuerst alle Steine los ist, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit.</p>
- <p class="hint">🧠 <strong>Memory – Paare finden:</strong> Alle Karten liegen verdeckt im Raster. Wer dran ist, deckt zwei Karten auf – sie drehen sich mit Flip-Animation um. Gleiches Motiv = <strong>Paar + Punkt</strong>, die Karten bleiben offen und du darfst nochmal. Kein Paar: Karten drehen sich zurück und der Nächste ist dran – merk dir, wo die Motive lagen! Oben umschaltbar: <strong>🧊 3D von oben</strong> (Tisch geneigt, Karten mit Tiefe) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Wer am Ende die meisten Paare hat, gewinnt. Bot Tim/Bot Lisa deckt sichtbar selbst mit auf.</p>
- <p class="hint">❓ <strong>Quiz – 4 Antworten, Timer, Punkte:</strong> Alle beantworten dieselbe Frage gleichzeitig. Eine von <strong>4 Antworten (A–D)</strong> antippen, bevor der <strong>Timer</strong> abläuft – deine Wahl steht dann fest. Richtig gibt <strong>Punkte</strong>, schnell richtig noch mehr. Danach zeigt die <strong>Auflösung</strong> die richtige Antwort grün und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt. Bot Tim/Bot Lisa antwortet sichtbar selbst mit – seine Wahl siehst du in der Auflösung. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Frage-Karte geneigt wie auf dem Tisch) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
- <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
+  <summary>📖 Regeln aller 8 Spiele</summary>
+ <p class="hint">Ansicht oben: 🧊 3D oder ⬜ 2D von oben – Auswahl wird gemerkt.</p>
+ <p class="hint">🔴🟡 <strong>Vier gewinnt (7 × 6):</strong> Spalte antippen, Stein fällt hinein. Vier in einer Reihe gewinnt. Rot beginnt.</p>
+ <p class="hint">❌⭕ <strong>Tic-Tac-Toe (3 × 3):</strong> Freies Feld antippen (X beginnt). Drei in einer Reihe gewinnen.</p>
+ <p class="hint">🎲 <strong>Mensch ärgere dich nicht:</strong> 6 = raus + nochmal. Ein Zauber-Würfel in der Mitte leuchtet in Spielerfarbe, nur wer dran ist tippt ihn an. ⏱️ 10 s pro Zug, sonst zieht es automatisch. 🦶 Werfen ist Pflicht – sonst ⚡ Blitz auf die eigene Figur. 🛡️ Safe-Punkt + Startfeld: dort wird niemand geworfen. Figuren im Ziel tanzen. Animationen laufen nacheinander.</p>
+ <p class="hint">🎲 <strong>Kniffel:</strong> 5 Würfel, bis 3 Würfe – Würfel antippen zum Behalten. Dann freie Kategorie eintragen (Einer–Sechser, ab 63 oben +35 Bonus, Pasch, Full House, Straßen, Kniffel, Chance).</p>
+ <p class="hint">🃏 <strong>Mau-Mau:</strong> Leuchtende Karte legen, sonst ziehen. 7 = nächste/r zieht 2, 8 = setzt aus, Ass = nochmal, Bube = Wunschfarbe. Eine Karte übrig = „Mau!“. Wer keine Karte mehr hat, gewinnt.</p>
+ <p class="hint">🀄 <strong>Domino:</strong> Leuchtenden Stein an ein offenes Ende legen (links/rechts). Passt nichts: ziehen oder passen. Wer alle Steine los ist, gewinnt.</p>
+ <p class="hint">🧠 <strong>Memory:</strong> Zwei Karten aufdecken. Gleiches Motiv = Paar + nochmal. Sonst drehen sie zurück. Meiste Paare gewinnen.</p>
+ <p class="hint">❓ <strong>Quiz:</strong> Alle antworten gleichzeitig, 1 von 4 Antworten vor Timer-Ende. Richtig = Punkte, schnell = mehr.</p>
+ <p class="hint">🤖 Bots heißen Bot Tim / Bot Lisa (KI), Standard normal. Ihr Platz ist übernehmbar, Stand bleibt.</p>
  </details>
 </main>
-<script src="../live/games.js?v=129"></script>
-<script src="mensch3d133.js?v=129"></script>
-<script src="games.js?v=129"></script>
+<script src="../live/games.js?v=130"></script>
+<script src="mensch3d134.js?v=130"></script>
+<script src="games.js?v=130"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht
