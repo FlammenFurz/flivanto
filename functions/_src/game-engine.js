@@ -62,7 +62,7 @@
 // TypedArray) wurden mutiert zurueckgegeben (JSON davon ist
 // String/Zahl, gespeicherter Zustand wechselte beim Lesen) -
 // jetzt ein vollstaendiger, idempotenter Leer-Zustand.
-// Regeln sonst wie Snapshot 125. Refs ?v=124, mensch3d128.js.
+// Regeln sonst wie Snapshot 125. Refs ?v=128, mensch3d128.js.
 //
 // Snapshot 125 (KI9, Aufgaben 7981-7990), Version 2027.01.01-121:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
@@ -1080,7 +1080,7 @@ export const GAMES = {
   ludo: { title: 'Mensch ärgere dich nicht', icon: '🎲', min: 2, max: 4 },
   'vier-gewinnt': { title: 'Vier gewinnt', icon: '🔴', min: 2, max: 2 },
   'tic-tac-toe': { title: 'Tic-Tac-Toe', icon: '❌', min: 2, max: 2 },
-  kniffel: { title: 'Kniffel', icon: '🎲🎲🎲🎲🎲', min: 2, max: 4 },
+  kniffel: { title: 'Kniffel', icon: '🎲🎲', min: 2, max: 4 }, // 130: Kachel ohne Ueberlauf
   'mau-mau': { title: 'Mau-Mau', icon: '🃏', min: 2, max: 4 },
   domino: { title: 'Domino', icon: '🀄', min: 2, max: 4 },
   memory: { title: 'Memory', icon: '🧠', min: 2, max: 4 },
@@ -1152,8 +1152,8 @@ export const LUDO_TURN_MS = 10000; // Snapshot 106: max. 10 s je Zug
 // 120 ms Packen + 220 ms Tritt + 1500 ms Bildschirmbruch,
 // Blitz-Flug/Bruch ebenso, Ziel-Jubel 1500 ms nach Ankunft).
 export const LUDO_ANIMATION_MS = { roll: 980, step: 240,
-  capture_extra: 1840, lightning_extra: 1840, penalty_only: 1600,
-  goal_cheer: 1500, max: 4000 };
+  capture_extra: 4260, lightning_extra: 3800, penalty_only: 2650,
+  goal_cheer: 1500, max: 9000 };
 export function ludoAnimationDuration(kind, steps = 1,
   enteredGoal = false) {
   const n = Number.isInteger(steps)
@@ -10059,7 +10059,7 @@ export const GAME_ROOM_LEAVE = deepFreeze({
   guest_waiting: 'seat_free',
   spectator: 'member_removed',
   rooms_per_user: 1,
-  stale_after_ms: 2 * 3600 * 1000,
+  stale_after_ms: 2 * 3600 * 1000, // 130 nur Nur-Host/ohne Mitglied; mit Gaesten 24h
   list: 'no_ended_or_stale_rooms',
 });
 export function gameRoomLeavePlan({ isHost, status, role } = {}) {
@@ -10088,11 +10088,22 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
     - GAME_ROOM_LEAVE.stale_after_ms).toISOString();
   let ids = [];
   try {
+    // 130/KI6: >2h loeschte Raeume MIT Gaesten (Join/Chat
+    // aktualisieren updated_at nicht). Jetzt: >2h nur ohne
+    // Mitglieder/ohne Host-Mitglied/nur Host; mit anderen
+    // Menschen erst >24h ohne Raum-/State-Aktivitaet.
+    const dayCutoff130 = new Date((Number.isFinite(now) ? now : Date.now())
+      - 24 * 3600 * 1000).toISOString();
     const { results } = await env.DB.prepare(
-      `SELECT id FROM game_rooms
-        WHERE status IN ('waiting','playing')
-          AND replace(COALESCE(updated_at,created_at),' ','T') < ?
-        ORDER BY id ASC LIMIT 100`).bind(cutoff).all();
+      `SELECT r.id FROM game_rooms r
+        LEFT JOIN game_room_state st ON st.room_id=r.id
+        WHERE r.status IN ('waiting','playing')
+          AND ((replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+                AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                               WHERE m.room_id=r.id AND m.user_id<>r.host_id))
+               OR (replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+                   AND replace(COALESCE(st.updated_at,r.created_at),' ','T') < ?))
+        ORDER BY r.id ASC LIMIT 100`).bind(cutoff, dayCutoff130, dayCutoff130).all();
     ids = (results || []).map((r) => r.id).filter((id) => gvPosInt(id));
   } catch (e) {
     if (/no such table/i.test(String(e?.message || e))) return { deleted: 0 };
@@ -10247,7 +10258,8 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
          FROM game_rooms r
          LEFT JOIN game_room_members m
            ON m.room_id=r.id AND m.user_id=?
-        WHERE r.id<>? AND (m.user_id IS NOT NULL OR r.host_id=?)`)
+        WHERE r.id<>? AND r.status IN ('waiting','playing')
+          AND (m.user_id IS NOT NULL OR r.host_id=?)`) // 130 beendete Raeume/Chat nie mitloeschen
       .bind(me.id, roomId, me.id).all().catch(() => ({ results: [] }));
     for (const other of others.results || []) {
       await grLeaveOne(env, me, other, other.role || 'player');

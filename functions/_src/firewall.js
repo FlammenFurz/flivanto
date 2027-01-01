@@ -1,5 +1,26 @@
+// Flivanto eigene Firewall (Snapshot 132, KI8, 8671-8680):
+// Statische Gone-Pfade auch mit Doppel-/Fremd-Endung
+// (feed.html.html/feed.js), Zero-Width/Homoglyph, CamelCase,
+// -2/beta-Suffix, ytube/youtu.be/effekt/vorlage/gesicht-/
+// beauty-/ar-/camera-Filter, Facetime/Zoom/Skype, Social-
+// Login-Provider (facebook-login, login/google, signin-*,
+// oauth2/oidc/saml) ehrlich 410; Kern (chat/live/games/
+// profile/dating/support/news, mensch3d132.js) nie Gone.
+// Geloeschte API-Routen (feed/videos/media/upload/comments/
+// auth-social) sind 'unknown' statt Polling/Write/Upload-
+// Kappe. inspectText: Function/eval/Timer mit Quote, Oktal-/
+// Hex-/Dezimal-IP-Host, Shell-/Interpreter-Kommandos mit
+// Argumenten. Harmlos-Fuzz ohne Fehlalarm, keine rohe IP,
+// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt.
+// Flivanto eigene Firewall (Snapshot 130, KI8, 8471-8480,
+// Version 2027.01.01-128): aktuelle Mensch-Datei war 410
+// (Ausnahme stand auf alter Datei), Haupt-Admin-Rang jetzt
+// trenner-unempfindlich wie Router (exakter Name + DB bleibt
+// Pflicht, Fremde nie Admin). Harmlos-Fuzz 10000 ohne
+// Fehlalarm. Haupt-Admin/Health/Appeal/Logout nie aus,
+// keine rohe IP, ehrlich kein absoluter Schutz.
 // Flivanto eigene Firewall (Snapshot 129, KI6, 8351-8360,
-// Version 2027.01.01-124): Audit128-Restformen + 128-Fehlalarme
+// Version 2027.01.01-128): Audit128-Restformen + 128-Fehlalarme
 // repariert: Operator-SQLi nur noch mit Zahl/Quote/Kommentar
 // ('and songs like this'/'or music like hardtekk'/'show tables
 // at the restaurant' waren sqli-403), Rest 1 OR a=a/NOT a/
@@ -293,8 +314,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '129.1'; // 129/8351-8360 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-124'; // 129/8351 wie Moderation/Audit128 (Integrator: 129-Version)
+export const FIREWALL_VERSION = '132.1'; // 132/8671-8680 // 130/8471-8480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-128'; // 130/8471-8480
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -393,7 +414,24 @@ const CRAWLER_UA = /(gptbot|chatgpt-user|ccbot|bytespider|ahrefsbot|semrushbot|m
 // Angriffsmuster mit wenigen Fehlalarmen. Normale deutsche Texte,
 // Apostrophe ("geht's"), Mathe ("1=1"), Code-Woerter einzeln
 // ("select" allein) oder Voice-Metadaten loesen nichts aus.
+const PATTERNS131=[{re:/powershell\s+-enc\b/i,cat:'command'}];
 const PATTERNS = [
+  // 132/8673: Code-Ausfuehrung mit Quote (Function/eval/
+  // Timer war nur mit bestimmter Quote-Form geblockt),
+  // Shell-/Interpreter-Kommandos nur mit Argumenten
+  // (harmloses 'python is a snake'/'cmd key' bleibt Text).
+  ['xss', /\b(?:new\s+)?Function\s*\(\s*['"`]/],
+  ['xss', /\beval\s*\(\s*['"`]/],
+  ['xss', /\b(?:setTimeout|setInterval)\s*\(\s*['"`]/],
+  ['command', /\bpowershell(?:\.exe)?\s+-(?:enc|encodedcommand|e|command|c)\b/i],
+  ['command', /\bcmd(?:\.exe)?\s+\/c\s+\S/i],
+  ['command', /\bbash\s+-i\b[^\n]{0,60}\/dev\/tcp\//i],
+  ['command', /\bnc\s+(?:-e|-c)\s+\/(?:bin|usr\/bin)\//i],
+  ['command', /\b(?:python3?|node|deno|bun|perl|ruby|php)\s+-(?:c|e|r)\s+['"`]/i],
+  ['command', /<\?php\b[^>]{0,120}\b(?:system|exec|shell_exec|passthru|eval)\s*\(/i],
+  // 132/8673: nackte Oktal-/Hex-/Dezimal-IP als Host in
+  // URL-Form (017700000001 = 127.0.0.1) auch im Text.
+  ['ssrf', /https?:\/\/(?:0[0-7]{7,11}|0x[0-9a-f]{6,8}|\d{7,10})(?::\d+)?(?:[/?#]|$)/i],
   ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html|animate|set|handler|marquee|isindex|keygen)[\s/>]/i], // 108/6276, 110/6476 marquee/isindex/keygen
   ['xss', /<\s*img[^>]+on\w+\s*=/i],
   ['xss', /\bon(error|load|click|dblclick|mouseover|mouseenter|mouseleave|mousedown|mouseup|focus|focusin|focusout|blur|toggle|start|begin|animationstart|animationend|transitionend|pointerover|pointerenter|pointerdown|keydown|keyup|keypress|input|change|submit|contextmenu|wheel|scroll|resize|dragstart|drop|play|canplay|loadeddata|begin|end|paste|copy|cut|auxclick|pointermove|pointerup|pointercancel|pointerout|pointerleave|touchstart|touchend|touchmove|animationcancel|beforeinput|compositionstart|compositionend|invalid|search|select|slotchange|beforetoggle|canplaythrough|cuechange|durationchange|emptied|ended|formdata|loadedmetadata|loadstart|message|offline|online|pagehide|pageshow|pause|playing|popstate|progress|ratechange|reset|seeked|seeking|stalled|suspend|timeupdate|unload|volumechange|waiting|gotpointercapture|lostpointercapture|visibilitychange|beforeunload|hashchange|afterprint|beforeprint|drag|dragend|dragenter|dragleave|dragover|abort)\s*=\s*["'`\w(]/i], // 106/108, 109/6371 Handler-Liste vollstaendig
@@ -625,7 +663,8 @@ function isOpenRedirect129(key, value) {
   return /^(?:https?:)?\/\//i.test(v) || /^\/\\/.test(v)
     || /^\\\\/.test(v) || /^[a-z][a-z0-9+.-]*:/i.test(v);
 }
-// 129/8357: geloeschte Bereiche bleiben 410, auch statisch.
+// 130/KI9 (8488): geloeschte Bereiche bleiben 410, auch statisch.
+// 129/8357: dito, Middleware functions/_middleware.js routet hierher.
 // Pages-_redirects kann nur 200/301/302/303/307/308 (410 waere
 // ungueltig und wuerde die Datei kippen) - create/feed standen
 // dort als 302 auf / und maskierten das Geloeschtsein. Guard
@@ -633,29 +672,97 @@ function isOpenRedirect129(key, value) {
 // haengt; Integrator muss statische Gone-Pfade per Function/
 // Middleware hierher routen (functions/ ist nicht KI6-Datei),
 // sonst faellt Pages auf die SPA zurueck (s. AUDIT129-KI6).
-// Aktuelle Dateien (mensch3d128.js, chat/live/games/profile)
+// Aktuelle Dateien (mensch3d132.js, chat/live/games/profile)
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
-  let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/');
+  let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/')
+    // 132/8671: Zero-Width/Bidi + Homoglyphen wie Moderation,
+    // sonst war /fe<ZWSP>ed bzw. /f<kyrill-e>ed kein Gone-Pfad.
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+    .replace(/[аеорсухіјѕһкмнтвαορτυχικνε]/g, (c) => ({'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ї':'i','ј':'j','һ':'h','к':'k','м':'m','н':'h','т':'t','в':'b','α':'a','ο':'o','ρ':'p','τ':'t','υ':'u','χ':'x','ι':'i','κ':'k','ν':'v','ε':'e'})[c] || c);
   for (let i = 0; i < 8; i++) {
     try { const d = decodeURIComponent(p); if (d === p) break; p = d; }
     catch { break; }
   }
-  const segs = p.toLowerCase().split('/')
-    .map((x) => x.split(';')[0].replace(/\.+$/, '')
-      .replace(/[_+]/g, '-')).filter(Boolean);
+  p = p.normalize('NFKC')
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '');
+  // 132/8671: Punkt-Segmente wie der Browser aufloesen
+  // (/chat/../feed ist /feed, /feed/../chat bleibt Kern).
+  const rawSegs = [];
+  for (const seg of p.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') { rawSegs.pop(); continue; }
+    rawSegs.push(seg);
+  }
+  const stripExt132 = (x) => {
+    let y = x;
+    // 132/8671: Endungen wiederholt + jede Datei-Endung
+    // (feed.html.html, feed.htm.json, feed.js/css/php5/jsp/
+    // xml/txt waren SPA statt 410). Kern-Dateien wie
+    // mensch3d132.js/chat.js werden unten nie Gone, weil
+    // ihr erstes Segment Kern ist.
+    for (let i = 0; i < 4; i++) {
+      const z = y.replace(/\.+$/, '')
+        .replace(/\.(?:html?|json|php\d?|aspx?|jsp|xml|txt|js|css|map|ico|png|jpe?g|svg|webp|gif|mp4|webm|mp3|wav|pdf|zip|gz|tar|sql|bak|old|orig|swp|env|cfg|ini|log|md|yml|yaml|toml)$/, '');
+      if (z === y) break;
+      y = z;
+    }
+    return y.replace(/\.+$/, '');
+  };
+  const segs = rawSegs
+    .map((x) => stripExt132(x.split(';')[0]
+      .replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+      .replace(/[_+]/g, '-'))) // 132 CamelCase vor lower
+    .filter(Boolean);
   if (!segs.length || segs[0] === 'api') return false;
   const first = segs[0];
-  if (['create', 'feed', 'youtube', 'yt', 'you-tube', 'ytmusic',
-      'youtubemusic', 'youtubeshorts', 'ytshorts', 'shorts',
-      'filter', 'filters', 'vorlagen', 'templates', 'effekte',
-      'effects', 'sticker', 'stickers', 'video-upload',
-      'upload-video', 'own-videos', 'my-videos', 'captcha',
-      'turnstile', 'recaptcha', 'hcaptcha'].includes(first)) return true;
+  // 132/8671: Login-Seite selbst ist Kern, Provider darunter
+  // ist geloeschtes Social-Login.
+  if (first === 'login' && segs[1]) return true;
+  if (first === 'signin' || first === 'sign-in') return true;
+  /* 130/KI9 + 132/8671: alle komplett geloeschten Bereiche
+     ehrlich 410, auch statisch. Kern nie Gone. */
+  if (['create', 'create-menu', 'feed', 'youtube', 'yt',
+      'you-tube', 'ytmusic', 'youtubemusic', 'youtubeshorts',
+      'ytshorts', 'shorts', 'filter', 'filters', 'face-filter',
+      'face-filters', 'gesichtsfilter', 'vorlagen', 'templates',
+      'template', 'effekte', 'effects', 'effect', 'sticker',
+      'stickers', 'video-upload', 'upload-video', 'own-videos',
+      'own-video', 'my-videos', 'videos', 'videochat',
+      'video-chat', 'posts', 'post', 'beitraege', 'beitrag',
+      'highlights', 'highlight', 'social-login', 'social',
+      'start-hub', 'captcha', 'turnstile', 'recaptcha',
+      'hcaptcha',
+      // 132/8671 Rest-Aliase
+      'ytube', 'youtu-be', 'youtu.be', 'youtube-music', 'youtube-musik',
+      'yt-music', 'youtubevideos', 'ytvideos', 'myyoutube',
+      'y0utube', 'effekt', 'vorlage', 'gesicht-filter',
+      'facefilters', 'beauty-filter', 'ar-filter',
+      'camera-filter', 'kamera-filter', 'photo-filter',
+      'bildfilter', 'filter-app', 'template-app',
+      'sticker-pack', 'face-time', 'facetime', 'zoom',
+      'skype', 'telefonat', 'anrufen', 'sociallogin',
+      'oauth2', 'oidc', 'saml', 'openid', 'video',
+      'google-login', 'facebook-login', 'apple-login',
+      'tiktok-login', 'instagram-login', 'microsoft-login',
+      'discord-login', 'github-login', 'twitter-login',
+      'twitch-login', 'spotify-login', 'telegram-login',
+      'linkedin-login', 'snapchat-login', 'reddit-login',
+      'steam-login', 'paypal-login', 'signal-login',
+      'whatsapp-login', 'x-login'].includes(first)) return true;
   if (/^(?:youtube|yt|filter|vorlagen|template|effekt|effect|sticker|captcha|turnstile)\d+$/.test(first)) return true;
-  // Alte Mensch-3D-Dateien geloescht, aktuelle 128 bleibt.
-  if (first === 'games' && /^mensch3d\d+\.js$/.test(segs[1] || '')
-      && segs[1] !== 'mensch3d128.js') return true;
+  if (['oauth','sso','google-login','explore','entdecken','for-you','newsfeed','timeline','comments','kommentare','likes','upload','media','profile-videos','videocall','video-call','calls','call','roulette','slot','slots','poker','schach','chess','bingo','blackjack','facefilter','beauty','skin','wallpaper','hintergrund','reels','stories','pinwand','studio','creator','kurzvideos','clips','hochladen','erstellen'].includes(first)) return true;
+  if (first==='auth'&&segs[1]) return true;
+  if (/^(?:feed|posts|videochat|social|create|social-login|own-videos)\d+$/.test(first)) return true;
+  // 132/8671: Suffix-Formen (feed-2, feed-beta, youtube-app,
+  // filter-pro, signin-google, sign-in-with-google).
+  if (/^(?:feed|create|youtube|yt|filter|filters|vorlagen|templates|effekte|effects|sticker|stickers|videochat|video-chat|social|social-login|posts|highlights|stories|reels|shorts|explore|studio|creator|captcha|turnstile|upload|media|comments|videos|own-videos|my-videos|oauth|sso|facetime|zoom|skype)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|-alt|-old|-test|-dev|-live|-x)$/.test(first)) return true;
+  if (/^(?:feed|create|youtube|filter|vorlagen|templates|effekte|effects|sticker|videochat|social|posts|highlights|stories|reels|shorts|explore|studio|captcha|turnstile|upload|media|comments|videos)(?:beta|alpha|app|pro|plus|new|test|dev)$/.test(first)) return true; // 132 feedbeta
+  if (/^(?:signin|sign-in)(?:-|$)/.test(first)) return true;
+  if (/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in|auth|oauth|sso)$/.test(first)) return true;
+  // Alte Mensch-3D-Dateien geloescht, aktuelle 131 bleibt.
+  if (first === 'games' && /^mensch3d\d+\.js$/.test(rawSegs[1] || '')
+      && rawSegs[1] !== 'mensch3d132.js') return true;
   return false;
 }
 export function staticGoneResponse(pathname) {
@@ -769,12 +876,16 @@ export function isFirewallMainAdmin(u) {
   // ('super admin', 'haupt_admin', '2.0', '+3', '03', Zahl 2/3) -
   // sonst verlor der Haupt-Admin nur in der Firewall seinen
   // Schutz und wurde rate-gebannt, obwohl app.js ihn kennt.
-  const role = String(u.role ?? '').trim().toLowerCase().replace(/^[._-]+|[._-]+$/g, '');
+  // 130/8476 trenner-unempfindlich wie Router-Rettung (exakter
+  // Name oben bleibt Pflicht, Fremde werden nie Admin).
+  const roleRaw = String(u.role ?? '').trim().toLowerCase();
+  const role = roleRaw.replace(/[._\-\s]+/g, '');
   return flagTrue(u.is_main_admin) || flagTrue(u.is_admin)
-    || ['admin', 'superadmin', 'administrator', 'super-admin', 'super_admin',
-      'super admin', 'hauptadmin', 'haupt-admin', 'haupt_admin',
-      'mainadmin', 'main_admin', 'main-admin'].includes(role)
-    || (/^[+]?\d+(\.0+)?$/.test(role) && Number(role) >= 2 && Number(role) <= 3);
+    || ['admin', 'superadmin', 'administrator', 'hauptadmin',
+      'mainadmin'].includes(role)
+    // Zahl-Rang auf Rohwert pruefen ('2.00' nicht zu '200').
+    || (/^[+]?\d+(\.0+)?$/.test(roleRaw)
+      && Number(roleRaw) >= 2 && Number(roleRaw) <= 3);
 }
 
 // Pfad normalisieren wie Router: /api-Praefix weg, klein,
@@ -825,14 +936,15 @@ export function normalizeApiPath(pathname) {
 
 const AUTH_PATHS = new Set(['login', 'register', 'verify-email',
   'resend-verification', 'password-reset/request',
-  'password-reset/confirm', 'password-reset/confirm-page',
-  'auth/social/start', 'auth/social/complete', 'auth/social/unlink']);
+  'password-reset/confirm', 'password-reset/confirm-page']);
+  // 132/8672: auth/social/* ist geloescht (410 im Router),
+  // keine Auth-Klasse mit grosszuegigem Limit mehr.
 const KNOWN_PREFIXES = ['chat-rooms', 'live', 'dating', 'shop', 'users',
-  'comments', 'admin', 'moderation', 'me', 'profile', 'matches', // 112 youtube raus, 113 matches echt (Call-Signale)
+  'admin', 'moderation', 'me', 'profile', 'matches', // 132/8672 comments/feed/videos/media/auth geloescht
   'game-rooms', 'games', 'wallet', 'friends', 'inbox', 'messages',
-  'feed', 'videos', 'media', 'auth', 'premium', 'report', 'search',
+  'premium', 'report', 'search',
   'follow', 'follow-requests', 'block', 'unmatch', 'nearby', 'profiles', 'support', 'notifications', // 119/7375
-  'gifts', 'logout', 'logout-all', 'upload', 'health', 'location',
+  'gifts', 'logout', 'logout-all', 'health', 'location', // 132/8672 upload geloescht
   'location-info', 'subscription', 'checkout', 'billing', 'abo',
   'topup', 'top-up', 'aufladen', 'buy-coins', 'buy-diamonds', 'vip',
   'pro', 'plus', 'membership', 'paywall', 'like',
@@ -846,13 +958,20 @@ export function classifyRoute(method, path) {
   const mutation = m !== 'GET' && m !== 'HEAD';
   let routeClass;
   if (p === 'health' || p === 'status' || p === 'live-status') routeClass = 'health'; // 114/6877 wie Router FW_EXEMPT
-  else if (AUTH_PATHS.has(p) || p.startsWith('auth/social/callback/')) routeClass = 'auth';
+  else if (AUTH_PATHS.has(p)) routeClass = 'auth'; // 132/8672 Social-Login weg
+  // 132/8672: Geloeschte Bereiche bekommen die enge
+  // unknown-Klasse (120/Min, 32-KB-Kappe) statt Polling/
+  // Write/Upload - Router antwortet dort ehrlich 410.
+  else if (/^(?:feed|videos?|media|upload|comments?|kommentare|likes|posts?|beitraege|beitrag|highlights?|stories|reels|shorts|explore|entdecken|for-you|newsfeed|timeline|pinwand|studio|creator|create|create-menu|youtube|yt|ytube|youtu-be|filter|filters|vorlagen|templates|effekte|effects|sticker|stickers|videochat|video-chat|videocall|video-call|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|facetime|face-time|zoom|skype|telefonat|anrufen|hochladen|erstellen|kurzvideos|clips|own-videos|my-videos|video-upload|upload-video|profile-videos|roulette|slot|slots|poker|schach|chess|bingo|blackjack|wallpaper|hintergrund)(?:\/|-|\d|$)/.test(p)
+    || /^auth\//.test(p) || /^login\//.test(p)
+    || /^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|$)/.test(p)
+    || /^(?:signin|sign-in)(?:-|\/|$)/.test(p)) routeClass = 'unknown';
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
   else if (mutation && (/(^|[/+-])(voice(-audio|-note|-chat)?|voice2(note|audio)|friend2voice|sprach2nachricht|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(p) // 108/6275 // 104 friend-/match-voice, 107 friend+voice
     || p === 'profile/avatar' || p === 'profile/banner'
     || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
-    || p === 'upload' || p.startsWith('upload/') || p.startsWith('media/'))) routeClass = 'upload'; // 122 uploadXYZ ist keine Upload-Route
+    )) routeClass = 'upload'; // 132/8672 upload/media geloescht=unknown, Avatar/Banner/Dating/Voice bleiben Upload
   else if (p === 'search' || p.startsWith('search/')) routeClass = 'search'; // 112 youtube raus
   // 113/6771: Auto-Poll-Endpunkte eigene Klasse (s. Limits) -
   // Live-Raum/Heartbeat/Lobby, Spiele-Raum/Chat, Chat-Raum-
@@ -883,7 +1002,7 @@ export function classifyRoute(method, path) {
           // Shop-/Block-Stand pollt die App selbst - IP-Bann
           // Fremder darf das eingeloggte Auto-Live nicht
           // abwuergen (User-Limit 900 bleibt die Bremse).
-          'me', 'me/profile', 'me/stats', 'wallet', 'wallet/transactions', 'feed', // 118/7278
+          'me', 'me/profile', 'me/stats', 'wallet', 'wallet/transactions', // 132/8672 feed geloescht
           'profiles', 'home', 'dating/likes', 'dating/matches',
           'gifts/received', 'shop/catalog', 'me/blocks',
           'notifications', 'me/notifications', // 119/7375 Badge-Poll
@@ -893,7 +1012,7 @@ export function classifyRoute(method, path) {
           // Kommentare/Fremdprofil (User-Limit bleibt 900, nur
           // IP-Bann Fremder wuergt eingeloggtes Polling nicht ab;
           // Avatar-Bild bleibt read, anonym/CGNAT).
-          'shop', 'dating/preferences', 'comments'].includes(p)
+          'shop', 'dating/preferences'].includes(p) // 132/8672 comments geloescht
       || /^users\/[^/]+$/.test(p)
       || p === 'messages' || /^matches\/\d+\/call\/signals$/.test(p)))
     || (m === 'POST' && /(^|\/)heartbeat$/.test(p)) // 120/7474
@@ -1935,7 +2054,8 @@ export async function firewallGuard(request, env, opts = {}) {
   // Angriffsmuster im Body: blocken. Strike nur bei Auth/Admin/
   // Upload (klare Angriffsflaeche); Chat-/Profil-Text kann ein
   // Zitat sein - Block ohne Bann, Moderation entscheidet weiter.
-  if (parsedBody && !neverBlock) {
+  const reporter131=isApi&&['report','support/bug-reports'].includes(path);
+  if (parsedBody && !neverBlock && !reporter131) {
     const category = inspectJson(parsedBody, 0, { nodes: 0 });
     if (category) {
       const severe = ['auth', 'admin', 'upload', 'unknown'].includes(routeClass)
