@@ -310,3 +310,8 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .sideTools button{width:44px;height:44px}
 .chip{min-height:44px}
 input[type=range]{min-height:44px}
+
+/* 95 (4993): kein Tipp-Effekt bei YouTube - Big-Play schrumpft
+   nicht, YT-Knoepfe werden beim Tippen nicht durchsichtig. */
+.ytBigPlay:active{transform:translate(-50%,-50%)}
+.ytCard button:active{opacity:1}

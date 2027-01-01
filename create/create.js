@@ -326,7 +326,7 @@ async function listDrafts(){show('draftsView');
   rq.onsuccess=()=>res(rq.result.sort((a,b)=>b.id-a.id))});
  const list=$('#draftList');list.innerHTML=items.length?'':'<p class="hint">Noch keine Entwürfe.</p>';
  items.forEach(it=>{const url=it.blob?URL.createObjectURL(it.blob):'';if(url)draftUrls.push(url);const row=document.createElement('div');row.className='draft';
-  row.innerHTML=(it.kind==='image'?`<img src="${url}">`:it.kind==='video'?`<video src="${url}" muted playsinline></video>`:'<div style="width:44px;text-align:center;font-size:26px">✍️</div>')+
+  row.innerHTML=(it.kind==='image'?`<img src="${url}" alt="">`:it.kind==='video'?`<video src="${url}" muted playsinline></video>`:'<div style="width:44px;text-align:center;font-size:26px">✍️</div>')+
    `<div><b></b><small>${new Date(it.at).toLocaleString('de-DE')} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät</small></div>`;
   row.querySelector('b').textContent=it.desc||it.name;
   const open=document.createElement('button');open.type='button';open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
@@ -353,7 +353,8 @@ async function listDrafts(){show('draftsView');
    bei Live (anschauen/selbst starten), Stopp oder Moderation.
    Standalone/Fallback: lokales Embed. Snapshot 93 (4791-4800,
    KI10): Intent-Deep-Link und Kanal-Live-Chat mit v= oeffnen
-   intern; toter Historien-Kommentar entfernt. */
+   intern. Snapshot 95 (4991-5000, KI10): Kanal-Tab-/
+   Themen-/Embed-Playlist-Links ehrlich benannt. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 let ytStopGen=0; // 82 (3644): Stopp/Live seit dem Einfuegen = kein Auto-Start mehr
@@ -1021,6 +1022,8 @@ function ytRejectLink(raw){const t=ytLinkNorm(raw); // 86 (4095) + 90 (4499)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941) + 82 (3646): auch /user//c/
   ?'Das ist eine Live-Übersicht eines Kanals ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/(?:streams|videos|shorts|playlists|community|featured|about)(?:[/?#.]|$)|(?:gaming|podcasts|music)(?:[/?#.]|$))/i.test(t)
+  ?'Das ist eine Kanal-/Themen-Übersicht ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:channel\/|c\/|user\/|@)/i.test(t)
   ?'Das ist ein Kanal-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   /* 82 (3646): kaputte Video-ID ehrlich benennen statt
@@ -1029,7 +1032,7 @@ function ytRejectLink(raw){const t=ytLinkNorm(raw); // 86 (4095) + 90 (4499)
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:watch\?[^\s]*(?:\bv=|video_id=|videoId=)|(?:shorts|live|v|e)\/[^/?#\s]+|embed\/(?!videoseries(?:[/?#]|$)|live_stream(?:[/?#]|$))[^/?#\s]+)/i.test(t) // 91 (4584)
    ||/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*youtu\.be\.?\/[^/?#\s]+/i.test(t) // 86 (4091): www.youtu.be
   ?'Die Video-ID in diesem Link ist ungültig (11 Zeichen) – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|embed\?[^\s]*\blist=|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:results\?|feed\/|trending|subscriptions|history|library|hashtag\/)/i.test(t) // 90 (4493): Hashtag-Seite ehrlich als Uebersicht
   ?'Das ist eine YouTube-Übersichts-/Suchseite – Suchbegriff unten in Flivanto eingeben oder einen einzelnen Video-Link einfügen.'
