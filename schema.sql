@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS users (
   -- Kompatibilitaets-Flag fuer admin/superadmin und wird synchron gehalten.
   role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','moderator','admin','superadmin')),
   is_banned INTEGER NOT NULL DEFAULT 0 CHECK(is_banned IN (0,1)),
+  suspended_until TEXT, -- 117/7164 frisch im Schema (Alt-DB heilt Code)
+  suspension_kind TEXT,
   deactivated_at TEXT,
   is_main_admin INTEGER NOT NULL DEFAULT 0,
   is_test_bot INTEGER NOT NULL DEFAULT 0, -- 110/6461: 50 Test-Bots erkennbar
@@ -781,3 +783,21 @@ CREATE INDEX IF NOT EXISTS idx_dating_call_match_created
   ON dating_call_signals(match_id,created_at,id);
 CREATE INDEX IF NOT EXISTS idx_chatroom_voice_sender
   ON chatroom_voice_messages(sender_id,room_id,id);
+
+-- Snapshot 117 (KI7, 7161-7170, Version 2027.01.01-113):
+-- Nur idempotente Indizes, keine Nutzer/Bots anlegen (50
+-- Test-Bots seedet nur Haupt-Admin in der App: echt DB,
+-- bestaetigte .invalid-Mail exakt je Bot, Zufallspasswort
+-- nur Hash, 🤖 erkennbar, Support-Meldung je Bot, nie
+-- Dating). Wallet ohne Floor, alles bis 0, nie negativ
+-- (Code). Admin DB versteckt, nur MrFlammenfurz.
+CREATE INDEX IF NOT EXISTS idx_support_bug_user_title
+  ON support_bug_reports(user_id,title,id);
+CREATE INDEX IF NOT EXISTS idx_chat_room_members_room_role
+  ON chat_room_members(room_id,role,user_id);
+CREATE INDEX IF NOT EXISTS idx_matches_active_a
+  ON matches(user_a_id,id DESC) WHERE unmatched_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_matches_active_b
+  ON matches(user_b_id,id DESC) WHERE unmatched_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_users_username_lower
+  ON users(lower(trim(username)));

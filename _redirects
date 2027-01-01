@@ -1,3 +1,5 @@
+# Snapshot 117 (7171-7180, KI8): wie 116, plus AUDIT117/
+# .env.*/Dev-Vars/SSH-/Snapshot-/Backup-Pfade.
 # Snapshot 116 (7071-7080, KI8): Verteidigung, falls je der
 # ganze Arbeitsordner statt make-deploy.sh-Ordner deployed
 # wird. Im sauberen Deploy existieren diese Pfade gar nicht
@@ -23,3 +25,18 @@
 /composer.json  /  302
 /config.json  /  302
 /openapi.json  /  302
+/AUDIT117.md  /  302
+/.env.*  /  302
+/.dev.vars  /  302
+/.dev.vars.*  /  302
+/.ssh/*  /  302
+/id_rsa*  /  302
+/id_ed25519*  /  302
+/wrangler.json  /  302
+/wrangler.jsonc  /  302
+/.wrangler/*  /  302
+/snapshot117-ki8/*  /  302
+/deploy-snapshot*  /  302
+/backups/*  /  302
+/*.sql  /  302
+/*.md  /  302
