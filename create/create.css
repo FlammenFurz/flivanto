@@ -335,7 +335,18 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 }
 
 /* Snapshot 108 (6295, KI10): Trefferflaechen mind. 44px */
-.chip,.pill,.ytCardBtns button,.ytResultsHead button,
+.chip,.ytCardBtns button,.ytResultsHead button,
 .ytRecent button,.ytNotice button{min-height:44px}
-.chip,.pill,.ytNotice button{min-width:44px}
+.chip,.ytNotice button{min-width:44px}
 input[type="search"],input[type="text"],input[type="url"]{min-height:48px}
+
+/* Snapshot 109 (6394, KI10): alle Tippziele mind. 48px - schlaegt
+   die aelteren 30-44px-Regeln oben (Kamera-Symbole, Chips,
+   YT-Knoepfe, Karten-/Verlauf-/Hinweis-Knoepfe, Entwuerfe). */
+button,input,textarea,select{min-height:48px}
+.iconbtn,.sideTools button,.smallBtn,.ytGoBtn{width:48px;height:48px}
+.ytNotice button{min-width:48px;min-height:48px}
+.ytBigPlay{min-width:48px;min-height:48px}
+.ytCardTitle{min-height:48px}
+.draft .ghost{min-height:48px}
+@media(max-height:700px){.sideTools button{width:48px;height:48px}}
