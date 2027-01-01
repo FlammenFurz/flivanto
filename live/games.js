@@ -1,4 +1,8 @@
-/* Snapshot 125 (KI3, 7921-7930, Version 2027.01.01-121):
+/* Snapshot 126 (KI2, 8011-8020, Version 2027.01.01-122):
+   erneut geprueft - genau 8 Spiele kein neues, nur Host+
+   Gaeste in den 20, keine Bots im Live, Mensch-Wuerfel je
+   Spieler sanitisiert (live.js), Katalog unveraendert.
+   Snapshot 125 (KI3, 7921-7930, Version 2027.01.01-121):
    erneut geprueft - genau 8 Spiele kein neues, nur Host+
    Gaeste in den 20 (Extra-Host-Zeile = Gast, live.js),
    keine Bots im Live, Katalog unveraendert.

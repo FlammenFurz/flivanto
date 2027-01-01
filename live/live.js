@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 125 (KI3, 7921-7930), Version 2027.01.01-121
+  const MAX_PEOPLE = 20; // Snapshot 126 (KI2, 8011-8020), Version 2027.01.01-122
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -344,6 +344,11 @@
     // laeuft leer aus: pumpAnimQueue prueft animRunning === job.
     if(animRunning){ const running = animRunning; animRunning = null;
       running.resolve(false); }
+    // 126 (8012): Sichtbare Herz-/Blitz-Knoten der alten Sitzung
+    // sofort raus, sonst liefen sie zeitgleich zur ersten
+    // Animation des neuen Lives weiter.
+    try{ els.hearts?.replaceChildren();
+      els.activeGame?.querySelectorAll('.blitz108').forEach(el=>el.remove()); }catch(e){}
   }
   function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); r?.catch?.(()=>{}); }catch(e){} }
   function setBusy(btn,on){
@@ -1751,7 +1756,8 @@
     // Viewer-Zeile doppelt bzw. der Host erschien als Gast.
     const rank = r => r === 'host' ? 3 : r === 'guest' ? 2 : r === 'viewer' ? 1 : 0;
     const byId = new Map();
-    for(const p of list){ const id = Number(p?.user_id); if(!(Number.isSafeInteger(id) && id > 0)) continue; // 102 keine Riesen-ID-Kollisionen
+    for(const p of (Array.isArray(list) ? list : [])){ // 126 (8013) kaputte Liste crasht Poll nicht
+      const id = Number(p?.user_id); if(!(Number.isSafeInteger(id) && id > 0)) continue; // 102 keine Riesen-ID-Kollisionen
       const old = byId.get(id);
       if(!old || rank(p.role) > rank(old.role)) byId.set(id,p); }
     return [...byId.values()];
@@ -4617,7 +4623,7 @@
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
   const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory']; // Snapshot 62: zugbasiert; Quiz laeuft gleichzeitig fuer Host+Gaeste und sperrt sich selbst (quizCanAnswer)
-  function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
+  function myGameIdx(game){ return (Array.isArray(game?.players) ? game.players : []).findIndex(p=>p && Number(p.user_id) === Number(state.me?.user_id)); } // 126 (8019)
   /* Snapshot 58 (Hats): Jeder Spieler hat seine Farbe und seinen
      eigenen Wuerfel in genau dieser Farbe (Roter Spieler = roter
      Wuerfel, Blau = blau usw.), mit sichtbarem Ergebnis. Farben
@@ -4634,7 +4640,7 @@
   function dieHtml(value,extraClass = '',color = null){
     const raw = Number(value);
     const style = color ? ` style="--die:${color[0]};--die-pip:${['#eab308','#f97316'].includes(color[0]) ? '#431407' : '#fff'}"` : '';
-    if(!(raw >= 1 && raw <= 6))
+    if(!(Number.isInteger(raw) && raw >= 1 && raw <= 6)) // 126 (8014) 2.5 ist kein Wuerfel-Ergebnis
       return `<span class="die3d die-empty ${extraClass}"${style} role="img" aria-label="Würfel, noch kein Ergebnis">–</span>`;
     const v = Math.round(raw);
     const pips = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[v];
@@ -4653,23 +4659,30 @@
      Felder falls geliefert). Kein erfundenes Ergebnis: wer noch
      nicht gewuerfelt hat, zeigt ehrlich "noch kein Wurf". */
   function observeDice(game){
-    const players = game.players || [];
-    const key = (state.room?.id || '') + '|' + game.type + '|' + (game.id ?? '') + '|' + players.map(p=>(p.seat ?? '') + ':' + (p.user_id ?? '')).join(','); // 111 (6511) Sitz-Neubesetzung erbt keinen alten Wuerfel
+    // 126 (8014): Kaputte Spielerliste (Objekt/Null-Zeilen) crasht
+    // keinen Poll; doppelte Sitze teilen sich nie einen Wuerfel -
+    // erster Sitz gewinnt, jeder Spieler genau ein eigener Wuerfel.
+    const seenSeat126 = new Set();
+    const players = (Array.isArray(game?.players) ? game.players : [])
+      .filter(p=>p && typeof p === 'object')
+      .filter(p=>{ const k = String(p.seat ?? ''); if(seenSeat126.has(k)) return false;
+        seenSeat126.add(k); return true; });
+    const key = (state.room?.id || '') + '|' + (game?.type || '') + '|' + (game?.id ?? '') // 126 (8014) + '|' + players.map(p=>(p.seat ?? '') + ':' + (p.user_id ?? '')).join(','); // 111 (6511) Sitz-Neubesetzung erbt keinen alten Wuerfel
     if(state.lastDice.key !== key) state.lastDice = {key,bySeat:{}};
     const bySeat = state.lastDice.bySeat;
     // 108 (6213): Alte Wuerfel weg - Sitze, die nicht mehr im
     // Spiel sind, verlieren ihren gemerkten Wuerfel sofort.
     const liveSeats = new Set(players.map(pl=>String(pl.seat)));
     Object.keys(bySeat).forEach(k=>{ if(!liveSeats.has(k)) delete bySeat[k]; });
-    const maxDice = game.type === 'kniffel' ? 5 : 1; // Mensch: genau 1 je Spieler
+    const maxDice = game?.type === 'kniffel' ? 5 : 1; // Mensch: genau 1 je Spieler
     const put = (seat,vals)=>{
       // Server-Formen: Zahl, Liste oder Objekt {value} / {dice:[...]}
       let v = vals;
       if(v && typeof v === 'object' && !Array.isArray(v)) v = v.dice ?? v.value ?? v.values ?? v.roll;
       const list = (Array.isArray(v) ? v : [v]).map(Number).filter(x=>x >= 1 && x <= 6).slice(0,maxDice);
       if(seat != null && list.length) bySeat[String(seat)] = list; };
-    const maps = [game.dice_by_player,game.kniffel?.dice_by_player,game.ludo?.dice_by_player,
-      game.last_dice,game.last_rolls,game.kniffel?.last_rolls,game.ludo?.last_rolls,game.rolls_by_player];
+    const maps = [game?.dice_by_player,game?.kniffel?.dice_by_player,game?.ludo?.dice_by_player,
+      game?.last_dice,game?.last_rolls,game?.kniffel?.last_rolls,game?.ludo?.last_rolls,game?.rolls_by_player];
     players.forEach(p=>{
       maps.forEach(m=>{
         if(Array.isArray(m)){ const e = m.find(x=>x && String(x.seat) === String(p.seat)); if(e) put(p.seat,e); }
@@ -4677,13 +4690,14 @@
       });
       put(p.seat,p.dice ?? p.last_dice ?? p.last_roll ?? p.last_rolls);
     });
-    const owner = game.dice_owner_seat ?? game.dice_seat ?? game.turn_seat;
-    if(game.type === 'ludo' && game.phase === 'move' && game.dice) put(owner,game.dice);
-    if(game.type === 'kniffel' && kniffelRollsLeft(game) < 3) put(owner,kniffelDiceOf(game));
+    const owner = game?.dice_owner_seat ?? game?.dice_seat ?? game?.turn_seat;
+    if(game?.type === 'ludo' && game.phase === 'move' && game.dice) put(owner,game.dice);
+    if(game?.type === 'kniffel' && kniffelRollsLeft(game) < 3) put(owner,kniffelDiceOf(game));
     return bySeat;
   }
   function playerDiceHtml(game){
-    if(!['ludo','kniffel'].includes(game.type) || !(game.players || []).length) return '';
+    if(!game || !['ludo','kniffel'].includes(game.type)
+       || !(Array.isArray(game.players) ? game.players : []).length) return ''; // 126 (8014)
     const bySeat = observeDice(game);
     const count = game.type === 'kniffel' ? 5 : 1;
     /* 108 (6213): Genau ein Wuerfel(-Satz) je Spieler auf dem
@@ -4692,11 +4706,15 @@
        Liste steht er deshalb ohne zweiten kleinen Wuerfel, nur
        mit Name/Ergebnis. Alle anderen: genau ihr letzter
        Wuerfel, beim naechsten Wurf ersetzt (alte weg). */
-    const turnPlayer = (game.players || []).find(pl=>String(pl.seat) === String(game.turn_seat));
+    const turnPlayer = (Array.isArray(game.players) ? game.players : []).find(pl=>pl && String(pl.seat) === String(game.turn_seat)); // 126 (8014)
     const bigDieShown = game.type === 'kniffel'
       || !!(turnPlayer && ((game.dice && game.phase !== 'roll')
         || (game.status === 'active' && game.phase === 'roll')));
-    const rows = (game.players || []).map((p,pi)=>{
+    const seenRow126 = new Set();
+    const rows = (Array.isArray(game.players) ? game.players : [])
+      .filter(p=>p && typeof p === 'object')
+      .filter(p=>{ const k = String(p.seat ?? ''); if(seenRow126.has(k)) return false; seenRow126.add(k); return true; }) // 126 (8014) ein Wuerfel je Sitz
+      .map((p,pi)=>{
       const color = playerColor(game,pi);
       const vals = bySeat[String(p.seat)] || [];
       const turn = String(game.turn_seat) === String(p.seat) && game.status === 'active';
@@ -4858,8 +4876,8 @@
     const legal = canPlay ? c4LegalColumns(game,board) : [];
     const landing = {};
     legal.forEach(c=>{ for(let r=5;r>=0;r--) if(!board[r*7+c]){ landing[c] = r*7+c; break; } });
-    const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
-    const turnIdx = (game.players || []).indexOf(turnPlayer);
+    const turnPlayer = players126.find(p=>String(p.seat) === String(game.turn_seat)); // 126 (8015)
+    const turnIdx = players126.indexOf(turnPlayer);
     let head = '';
     if(game.status === 'active'){
       head = canPlay
@@ -5095,7 +5113,31 @@
     return {set,must:!!(game?.must_capture || game?.ludo?.must_capture) && set.size > 0};
   }
   function ludoHtml(game,changed,captured,grabber,blitz108){
-    const movable = game.your_turn && game.phase === 'move' ? (game.movable || []) : [];
+    // 126 (8015): Kaputter Server-Stand crasht das Brett nie und
+    // landet nie roh im HTML: Wuerfel nur ganzzahlig 1-6 (vorher
+    // XSS-/Text-Loch ueber game.dice), movable nur Figuren 0-3,
+    // max. 4 Spieler (5. Spieler crashte Haus/Ziel), je Sitz nur
+    // einer (eigener Wuerfel), Figuren nur -1..43, max. 4 je Spieler.
+    game = game && typeof game === 'object' ? game : {};
+    changed = changed instanceof Set ? changed : new Set();
+    captured = captured instanceof Set ? captured : new Set();
+    blitz108 = blitz108 instanceof Set ? blitz108 : new Set();
+    const diceVal126 = Number.isInteger(Number(game.dice))
+      && Number(game.dice) >= 1 && Number(game.dice) <= 6 ? Number(game.dice) : 0;
+    const movable = game.your_turn && game.phase === 'move'
+      ? [...new Set((Array.isArray(game.movable) ? game.movable : [])
+          .map(Number).filter(ti=>Number.isInteger(ti) && ti >= 0 && ti <= 3))] : [];
+    const seenSeat126 = new Set();
+    const players126 = (Array.isArray(game.players) ? game.players : [])
+      .filter(p=>p && typeof p === 'object')
+      .filter(p=>{ const k = String(p.seat ?? ''); if(seenSeat126.has(k)) return false;
+        seenSeat126.add(k); return true; }).slice(0,4);
+    const tokensOf126 = p => {
+      const raw = game.tokens && typeof game.tokens === 'object'
+        ? (game.tokens[p.seat] || game.tokens[p.user_id] || []) : [];
+      return (Array.isArray(raw) ? raw : []).slice(0,4).map(v=>{
+        const n = Math.floor(Number(v));
+        return Number.isFinite(n) ? Math.max(-1,Math.min(43,n)) : -1; }); };
     // 108 (6217): Pflichtwurf sichtbar - Server meldet must_capture
     // + capture_tokens; diese Figuren muessen werfen, jede andere
     // Wahl loest die Blitz-Strafe aus (Engine-Regel, hier ehrlich
@@ -5126,7 +5168,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=121" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=122" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5138,27 +5180,26 @@
       + '<path d="M50 50 L50 4 M50 50 L86 14 M50 50 L97 48 M50 50 L82 88 M50 50 L48 97 M50 50 L14 84 M50 50 L3 46 M50 50 L18 12 M38 30 L62 28 L70 44 L58 62 L40 64 L30 46 Z M50 50 L70 44 M50 50 L30 46 M62 28 L86 14 M40 64 L14 84"/></svg></span>'
       + '<span data-ludo-kick-badge aria-hidden="true" style="position:absolute;left:50%;top:8%;transform:translateX(-50%) rotate(-4deg);z-index:21;pointer-events:none;background:linear-gradient(90deg,#f59e0b,#ef4444);color:#fff;font-weight:1000;font-size:clamp(13px,3.6vw,19px);padding:6px 12px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.55);white-space:nowrap">' + (blitz108 && blitz108.size && !(captured && captured.size) ? '⚡ Blitz! Pflichtwurf verpasst – Figur ins Haus! 💥' : '🦶 Arschtritt! 💥 Scherben!') + '</span>';
     // Zielfeld-Markierung fuer jede bewegbare eigene Figur.
-    const myIdx = myGameIdx(game);
+    const myIdx = players126.findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); // 126 (8015)
     if(myIdx >= 0 && movable.length){
-      const myList = (game.tokens || {})[game.players[myIdx].seat]
-        || (game.tokens || {})[game.players[myIdx].user_id] || [];
+      const myList = tokensOf126(players126[myIdx]);
       movable.forEach(ti=>{
         const pos = myList[ti]; if(pos === undefined) return;
-        const dest = pos < 0 ? 0 : pos + Number(game.dice || 0);
+        const dest = pos < 0 ? 0 : pos + diceVal126;
         if(dest > 43) return;
         const [x,y] = ludoXY(myIdx,dest,ti);
         cells += `<span class="ludo-dest" style="left:${ludoPct(x)};top:${ludoPct(y)}" aria-hidden="true"></span>`;
       });
     }
     const seen = {}, cellTotals = {};
-    (game.players || []).forEach((p,pi)=>{
-      ((game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || []).forEach((pos,ti)=>{
+    players126.forEach((p,pi)=>{ // 126 (8015)
+      tokensOf126(p).forEach((pos,ti)=>{
         const [cx,cy] = ludoXY(pi,pos,ti); const k = cx + ',' + cy;
         cellTotals[k] = (cellTotals[k] || 0) + 1;
       });
     });
-    const tokens = (game.players || []).map((p,pi)=>{
-      const list = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
+    const tokens = players126.map((p,pi)=>{ // 126 (8015)
+      const list = tokensOf126(p);
       return list.map((pos,ti)=>{
         const [x,y] = ludoXY(pi,pos,ti);
         const key = x + ',' + y;
@@ -5166,7 +5207,7 @@
         const [offX,offY,stackScale] = ludoStackOffset(cellTotals[key] || 1,stackIdx); // 4113
         const mine = Number(p.user_id) === Number(state.me?.user_id);
         const can = mine && movable.includes(ti);
-        const targetPos = pos < 0 ? 0 : pos + Number(game.dice || 0);
+        const targetPos = pos < 0 ? 0 : pos + diceVal126; // 126 (8015)
         const style = `left:${ludoPct(x)};top:${ludoPct(y)};--pawn:${LUDO_COLORS[pi % 4]};--stack-scale:${stackScale};transform:translate(calc(-50% + ${offX}%),calc(-58% + ${offY}%)) scale(${stackScale})`;
         const safeKind = ludoSafeKind(pi,pos);
         const where = pos < 0 ? 'im Haus' : pos >= 43 ? 'im Ziel' : pos >= 40 ? 'auf Zielfeld ' + (pos - 39)
@@ -5190,11 +5231,11 @@
     const turnIdx = (game.players || []).indexOf(turnPlayer);
     const turnColor = turnIdx >= 0 ? playerColor(game,turnIdx) : null;
     let dice = '';
-    if(game.dice && game.phase !== 'roll'){
+    if(diceVal126 && game.phase !== 'roll'){ // 126 (8015) nie roh ins HTML
       const who = game.phase === 'move' && turnPlayer
-        ? (game.your_turn ? 'Du hast' : esc(nameOf(turnPlayer)) + ' hat') + ' ' + game.dice + ' gewürfelt'
+        ? (game.your_turn ? 'Du hast' : esc(nameOf(turnPlayer)) + ' hat') + ' ' + diceVal126 + ' gewürfelt'
           + (game.your_turn ? ' – leuchtende Figur ziehen' : '')
-        : 'Gewürfelt: ' + game.dice;
+        : 'Gewürfelt: ' + diceVal126;
       dice = `<div class="dice-row ludo-dice"><span>${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus' : ''}</span></div>`; // 109 (6313) genau ein Wuerfel je Spieler
     }else if(game.status === 'active' && game.phase === 'roll' && turnPlayer){
       dice = `<div class="dice-row ludo-dice"><span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus)' : ''}</span></div>`; // 109 (6313)
@@ -5206,14 +5247,14 @@
     const diceBySeat109 = observeDice(game);
     const corner109 = [['22px','22px'],['calc(100% - 22px)','22px'],
       ['calc(100% - 22px)','calc(100% - 22px)'],['22px','calc(100% - 22px)']]; // 111 (6511) 40px-Wuerfel auf Handy-Brett nicht mehr am Rand abgeschnitten
-    const cornerDice109 = (game.players || []).slice(0,4).map((p,pi)=>{
+    const cornerDice109 = players126.map((p,pi)=>{ // 126 (8015) genau ein Wuerfel je Spieler
       const vals109 = diceBySeat109[String(p.seat)] || [];
       const isTurn109 = turnPlayer && String(game.turn_seat) === String(p.seat);
-      const anim109 = isTurn109 && game.dice && game.phase !== 'roll'
-        ? diceAnimClass(game,[game.dice]) : '';
-      const val109 = isTurn109 && game.dice && game.phase !== 'roll' ? game.dice : vals109[0];
+      const anim109 = isTurn109 && diceVal126 && game.phase !== 'roll'
+        ? diceAnimClass(game,[diceVal126]) : ''; // 126 (8015)
+      const val109 = isTurn109 && diceVal126 && game.phase !== 'roll' ? diceVal126 : vals109[0];
       const dieLabel111 = val109
-        ? (isTurn109 && game.dice && game.phase !== 'roll' ? ': ' + val109 : ', letzter Wurf ' + val109)
+        ? (isTurn109 && diceVal126 && game.phase !== 'roll' ? ': ' + val109 : ', letzter Wurf ' + val109)
         : ', noch kein Wurf';
       return `<span class="ludo-home-die${isTurn109 && game.status === 'active' ? ' is-turn' : ''}" data-home-die="${pi}" data-home-die-seat="${esc(p.seat ?? '')}" style="left:${corner109[pi][0]};top:${corner109[pi][1]}" role="img" aria-label="${esc(nameOf(p))} (${LUDO_NAMES[pi % 4]}) Würfel bei den Figuren${dieLabel111}">${dieHtml(val109,'die-small ' + anim109,playerColor(game,pi))}</span>`;
     }).join('');
@@ -5265,15 +5306,16 @@
   function ludoAutoToken(game){
     if(!game || game.type !== 'ludo' || game.status !== 'active'
        || !game.is_player || !game.your_turn || game.phase !== 'move') return null;
-    const movable = [...new Set((game.movable || []).map(Number)
+    const movable = [...new Set((Array.isArray(game.movable) ? game.movable : []).map(Number) // 126 (8019)
       .filter(ti=>Number.isInteger(ti) && ti >= 0 && ti <= 3))];
     if(!movable.length) return null;
     const {set:capSet,must} = ludoCaptureSet(game);
     if(must){ const hit = movable.find(ti=>capSet.has(ti)); if(hit !== undefined) return hit; }
     const myIdx = myGameIdx(game);
-    const list = myIdx >= 0
-      ? ((game.tokens || {})[game.players[myIdx].seat]
-         || (game.tokens || {})[game.players[myIdx].user_id] || []) : [];
+    const rawList126 = myIdx >= 0 && game.tokens && typeof game.tokens === 'object'
+      ? (game.tokens[game.players[myIdx].seat]
+         || game.tokens[game.players[myIdx].user_id] || []) : [];
+    const list = Array.isArray(rawList126) ? rawList126 : []; // 126 (8019)
     const posOf = ti => Number.isFinite(Number(list[ti])) ? Number(list[ti]) : -1;
     if(Number(game.dice) === 6){ const out = movable.find(ti=>posOf(ti) < 0);
       if(out !== undefined) return out; }
@@ -5407,7 +5449,11 @@
       const token111 = ludoAutoToken(game);
       state.ludoClock.firedKey = key;
       if(token111 === null){
-        enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true});
+        // 126 (8018): Uhr starb hier fuer immer (firedKey gesetzt,
+        // kein Retry/Poll) - jetzt Blitz im Queue-Schritt, dann
+        // Stand holen und max. 3x nach 3 s ehrlich erneut pruefen.
+        enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true})
+          .then(ok126=>{ if(ok126 && sameSession(autoRoomId,autoGen)) pollRoom(); autoRetry111(); });
         toast('⚡ 10s um – aber keine Figur ziehbar.');
         return;
       }
@@ -5478,7 +5524,8 @@
         {transform:'translateX(-50%) rotate(-4deg) scale(1)',opacity:1}
       ],{duration:650,easing:'cubic-bezier(.2,1.4,.3,1)'}); }catch(e){}
       if(grabber){
-        const [pi,ti] = grabber.split(':');
+        const [pi,ti] = String(grabber).split(':'); // 126 (8019)
+        if(!/^[0-3]$/.test(pi) || !/^[0-3]$/.test(ti)) return;
         const leg = els.activeGame.querySelector(
           `.ludo-token[data-pi="${pi}"][data-ti="${ti}"] .p-leg-r`);
         if(leg?.animate) try{ leg.animate([
@@ -5491,7 +5538,8 @@
     if(phase !== 'fly' || !captured || !captured.size) return;
     let flyDelay114 = 0; // 114 mehrere Geschlagene nacheinander
     captured.forEach(k=>{
-      const [pi,ti] = k.split(':');
+      const [pi,ti] = String(k).split(':'); // 126 (8019)
+      if(!/^[0-3]$/.test(pi) || !/^[0-3]$/.test(ti)) return; // kein Selector aus Fremd-Key
       const el = els.activeGame.querySelector(`.ludo-token[data-pi="${pi}"][data-ti="${ti}"]`);
       if(!el?.animate) return;
       const base = el.style.transform || 'translate(-50%,-58%)';
@@ -5521,9 +5569,12 @@
     if(!game || game.type !== 'ludo' || !prevTokens) return 0;
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
     let ms = 0;
-    (game.players || []).forEach((p,pi)=>{
-      const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
-      const was = prevTokens[p.seat] || prevTokens[p.user_id] || [];
+    (Array.isArray(game.players) ? game.players : []).slice(0,4).forEach((p,pi)=>{ // 126 (8019)
+      if(!p || typeof p !== 'object') return;
+      const nowRaw = game.tokens && typeof game.tokens === 'object' ? (game.tokens[p.seat] || game.tokens[p.user_id] || []) : [];
+      const wasRaw = prevTokens && typeof prevTokens === 'object' ? (prevTokens[p.seat] || prevTokens[p.user_id] || []) : [];
+      const now = Array.isArray(nowRaw) ? nowRaw.slice(0,4) : [];
+      const was = Array.isArray(wasRaw) ? wasRaw : [];
       now.forEach((pos,ti)=>{
         const before = was[ti];
         if(before === undefined || before === pos) return;
@@ -5539,9 +5590,12 @@
     if(!prevTokens || !els.activeGame) return;
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     let delay114 = 0; // 114 Figuren nacheinander, nie zeitgleich
-    (game.players || []).forEach((p,pi)=>{
-      const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
-      const was = prevTokens[p.seat] || prevTokens[p.user_id] || [];
+    (Array.isArray(game.players) ? game.players : []).slice(0,4).forEach((p,pi)=>{ // 126 (8019)
+      if(!p || typeof p !== 'object') return;
+      const nowRaw = game.tokens && typeof game.tokens === 'object' ? (game.tokens[p.seat] || game.tokens[p.user_id] || []) : [];
+      const wasRaw = prevTokens && typeof prevTokens === 'object' ? (prevTokens[p.seat] || prevTokens[p.user_id] || []) : [];
+      const now = Array.isArray(nowRaw) ? nowRaw.slice(0,4) : [];
+      const was = Array.isArray(wasRaw) ? wasRaw : [];
       now.forEach((pos,ti)=>{
         const before = was[ti];
         if(before === undefined || before === pos) return;
@@ -6527,9 +6581,12 @@
     if(game.type === 'ludo'){
       if(state.prevBoardType === 'ludo' && state.prevBoard && !Array.isArray(state.prevBoard)){
         const diffs = [];
-        (game.players || []).forEach((p,pi)=>{
-          const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
-          const was = state.prevBoard[p.seat] || state.prevBoard[p.user_id] || []; // 4112 seat- oder user_id-Schluessel
+        (Array.isArray(game.players) ? game.players : []).slice(0,4).forEach((p,pi)=>{ // 126 (8020)
+          if(!p || typeof p !== 'object') return;
+          const nowRaw = game.tokens && typeof game.tokens === 'object' ? (game.tokens[p.seat] || game.tokens[p.user_id] || []) : [];
+          const wasRaw = state.prevBoard[p.seat] || state.prevBoard[p.user_id] || []; // 4112
+          const now = Array.isArray(nowRaw) ? nowRaw.slice(0,4) : [];
+          const was = Array.isArray(wasRaw) ? wasRaw : [];
           now.forEach((pos,ti)=>{ if(was[ti] !== undefined && was[ti] !== pos)
             diffs.push({pi,ti,pos,was:was[ti]}); });
         });
@@ -6572,13 +6629,13 @@
       if(freshMove && Array.isArray(lm.captured_tokens) && lm.captured_tokens.length){
         lm.captured_tokens.forEach(c=>{
           const pi = (game.players || []).findIndex(p=>String(p.seat) === String(c.seat));
-          if(pi >= 0 && Number.isInteger(Number(c.token))) capturedTokens.add(pi + ':' + Number(c.token));
+          if(pi >= 0 && pi <= 3 && Number.isInteger(Number(c.token)) && Number(c.token) >= 0 && Number(c.token) <= 3) capturedTokens.add(pi + ':' + Number(c.token)); // 126 (8020) nur echte Figuren 0-3
         });
         const gpi = (game.players || []).findIndex(p=>String(p.seat) === String(lm.seat));
-        if(gpi >= 0 && Number.isInteger(Number(lm.token))) ludoGrabber = gpi + ':' + Number(lm.token);
+        if(gpi >= 0 && gpi <= 3 && Number.isInteger(Number(lm.token)) && Number(lm.token) >= 0 && Number(lm.token) <= 3) ludoGrabber = gpi + ':' + Number(lm.token); // 126 (8020)
       }else if(capturedTokens.size && lm && Array.isArray(lm.captured_tokens) && lm.captured_tokens.length){
         const gpi = (game.players || []).findIndex(p=>String(p.seat) === String(lm.seat));
-        if(gpi >= 0 && Number.isInteger(Number(lm.token))) ludoGrabber = gpi + ':' + Number(lm.token);
+        if(gpi >= 0 && gpi <= 3 && Number.isInteger(Number(lm.token)) && Number(lm.token) >= 0 && Number(lm.token) <= 3) ludoGrabber = gpi + ':' + Number(lm.token); // 126 (8020)
       }
       if(!ludoGrabber && capturedTokens.size) ludoGrabber = diffGrabber; // 91
       // 108 (6216/6217): Blitz-Strafe vom Server (last_event
@@ -6591,7 +6648,7 @@
           && state.ludoBlitzSeen108 !== evKey108 && game.status === 'active'){
         const bpi = (game.players || []).findIndex(pl=>String(pl.seat) === String(ev108.seat));
         const bti = Number(ev108.token);
-        if(bpi >= 0 && Number.isInteger(bti)){
+        if(bpi >= 0 && bpi <= 3 && Number.isInteger(bti) && bti >= 0 && bti <= 3){ // 126 (8020)
           blitzTokens108.add(bpi + ':' + bti);
           capturedTokens.delete(bpi + ':' + bti); // Blitz, kein Arschtritt
           changedTokens.add(bpi + ':' + bti);
@@ -6663,7 +6720,7 @@
       if(myTokens.length){ const cap111 = ludoCaptureSet(game);
         body += '<div class="answer-grid">' + myTokens.map((rawPos,i)=>{
         const pos = Number.isFinite(Number(rawPos)) ? Math.floor(Number(rawPos)) : -1; // 122 (7614) Position nie roh ins HTML
-        const can = game.your_turn && game.phase === 'move' && (game.movable || []).includes(i);
+        const can = game.your_turn && game.phase === 'move' && i <= 3 && (Array.isArray(game.movable) ? game.movable : []).map(Number).includes(i); // 126 (8015) kaputtes movable crasht nicht
         const capMark111 = can && cap111.must && cap111.set.has(i) ? ' 🦶 Pflichtwurf!'
           : can && cap111.must ? ' ⚡ sonst Blitz-Strafe!' : '';
         return `<button type="button" class="${can ? 'is-movable-btn' : ''}${capMark111.includes('Pflichtwurf') ? ' is-capture-btn111' : capMark111 ? ' is-blitz-risk-btn111' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Haus' : pos >= 43 ? 'Ziel' : pos >= 40 ? 'Zielfeld ' + (pos - 39) : 'Feld ' + (pos + 1)}${can ? ' ▶ ziehen' : ''}${capMark111}</button>`;
@@ -6808,7 +6865,7 @@
         : moveMs > 0 || !!els.activeGame.querySelector('.ludo-token.just-moved');
       const kickMs = game.type === 'ludo' && capturedTokens.size ? 700 : 0;
       const blitzMs = game.type === 'ludo' && blitzTokens108.size ? 650 : 0;
-      const flyMs = kickMs || blitzMs ? 900 * Math.max(capturedTokens.size,blitzTokens108.size,1) : 0; // 114 Fluege nacheinander
+      const flyMs = kickMs || blitzMs ? 900 * Math.max(capturedTokens.size + blitzTokens108.size,1) : 0; // 114/126 (8016) Schlag+Blitz fliegen beide nacheinander, Dauer = Summe
       const shatterMs = flyMs ? 750 : 0;
       const gameMoveMs = game.type !== 'ludo' && hasMoveAnim ? 700 : 0;
       const ludoMoveMs = game.type === 'ludo' && hasMoveAnim ? Math.max(moveMs,600) : 0;
@@ -6818,7 +6875,7 @@
       if(hasDice) enqueueAnim('dice',950,()=>{
           els.activeGame.classList.add('anim-play-dice');
           animateDiceFluid();
-        },{essential:true,guard:still,onReject:()=>els.activeGame.classList.add('anim-play-dice')}); // 114
+        },{essential:true,guard:still,onReject:()=>{ els.activeGame.classList.add('anim-play-dice'); animateDiceFluid(); }}); // 114/126 (8017) Queue-voll: Wuerfel animiert trotzdem im eigenen Schritt
       if(gameMoveMs) enqueueAnim('game-move',gameMoveMs,()=>
           els.activeGame.classList.add('anim-play-game'),
           {essential:true,guard:still,onReject:()=>els.activeGame.classList.add('anim-play-game')});
@@ -6829,22 +6886,23 @@
           board108()?.classList.add('anim-play-move');
           const excl = new Set([...capturedTokens,...blitzTokens108]);
           animateLudoTokens(game,prevLudoTokens,excl);
-        },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-move')});
+        },{essential:true,guard:still,onReject:()=>{ board108()?.classList.add('anim-play-move');
+          animateLudoTokens(game,prevLudoTokens,new Set([...capturedTokens,...blitzTokens108])); }}); // 126 (8017)
       else if(game.type === 'ludo') enqueueAnim('ludo-move',0,()=>
           board108()?.classList.add('anim-play-move'),
           {essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-move')});
       if(kickMs) enqueueAnim('ludo-kick',kickMs,()=>{
         board108()?.classList.add('anim-play-kick');
         animateLudoKick(capturedTokens,ludoGrabber,'kick');
-      },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-kick')});
+      },{essential:true,guard:still,onReject:()=>{ board108()?.classList.add('anim-play-kick'); animateLudoKick(capturedTokens,ludoGrabber,'kick'); }}); // 126 (8017) Arschtritt auch bei voller Queue
       if(blitzMs) enqueueAnim('ludo-blitz',blitzMs,()=>{
         board108()?.classList.add('anim-play-blitz');
         showBlitz108();
-      },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-blitz')});
+      },{essential:true,guard:still,onReject:()=>{ board108()?.classList.add('anim-play-blitz'); showBlitz108(); }}); // 126 (8017) Blitz auch bei voller Queue
       if(flyMs) enqueueAnim('ludo-fly',flyMs,()=>{
         board108()?.classList.add('anim-play-fly');
-        animateLudoKick(capturedTokens.size ? capturedTokens : blitzTokens108,null,'fly');
-      },{essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-fly')});
+        animateLudoKick(new Set([...capturedTokens,...blitzTokens108]),null,'fly'); // 126 (8016) Blitz-Figur flog sonst nie, wenn zeitgleich geschlagen wurde
+      },{essential:true,guard:still,onReject:()=>{ board108()?.classList.add('anim-play-fly'); animateLudoKick(new Set([...capturedTokens,...blitzTokens108]),null,'fly'); }}); // 126 (8016/8017)
       if(shatterMs) enqueueAnim('ludo-shatter',shatterMs,()=>
           board108()?.classList.add('anim-play-shatter'),
           {essential:true,guard:still,onReject:()=>board108()?.classList.add('anim-play-shatter')});
