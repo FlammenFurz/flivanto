@@ -2210,9 +2210,8 @@
         echoNoContradiction(r[2], ['ok']) && r[2].stats &&
         typeof r[2].stats === 'object') ? r[2].stats : null; /* 4651 */
       var num = function (v) { var n = st ? intVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* Snapshot 62 (1663) */
-      var showCity = optInFlag([pv, me], 'show_city'); /* 3261 */
-      var cityName = safeCityName(pv.city) || safeCityName(me.city); /* 3361 */
-      var city = showCity && cityName ? ' · 📍 ' + esc(cityName) : '';
+      /* Snapshot 95 (4951): Standort nie im Profil (auch nicht
+         Opt-in-Stadt im Kopf) - Stadt nur im Dating-Bereich. */
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
          ohne Dubletten (Gross-/Kleinschreibung egal) anzeigen. */
       var heroName = strVal(me.display_name).trim() || me.username || '';
@@ -2248,7 +2247,7 @@
             avatar_url: bustUrl(safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url)) }) +
           '<span class="flv-ava-badge" aria-hidden="true">📷</span></button>' +
           '<div class="flv-name">' + esc(heroName) + '</div>' +
-          '<p class="flv-user">@' + esc(me.username || '') + city + '</p>' +
+          '<p class="flv-user">@' + esc(me.username || '') + '</p>' +
           '<div id="flv-plan-slot">' + planHeroHtml(plan) + '</div>' +
           (bio ? '<p class="flv-bio">' + esc(bio) + '</p>' : '') +
           (interestList.length ? '<div class="flv-chips" style="justify-content:center">' +
@@ -2295,7 +2294,7 @@
           (!p ? '⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt, bitte Seite neu laden.'
             : flagTrue(pv.dating_profile_created)
             ? '💘 Dating-Profil vorhanden – ob Dating an ist, siehst du im Dating-Bereich.'
-            : '💘 Noch kein Dating-Profil. Dating geht nur mit eigenem Profil, gezeigter Stadt und grobem Standort.') +
+            : '💘 Noch kein Dating-Profil. Dating geht nur mit eigenem Profil und Stadt nur im Dating (nie im Profil).') +
           '</p>' +
           (strength ? '<div class="flv-strength"><div class="flv-strength-head">' +
             '<span>Profil-Stärke</span><b>' + strength.pct + ' %</b></div>' +
@@ -2583,11 +2582,11 @@
       '<p class="flv-note" id="flv-links-status" role="status" aria-live="polite"></p>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-city"' +
       (optInFlag([p, me], 'show_city') ? ' checked' : '') +
-      '> Meine Stadt' + ((safeCityName(p.city) || safeCityName(me.city)) ? ' (' + esc(safeCityName(p.city) || safeCityName(me.city)) + ')' : '') + ' anderen zeigen (sonst bleibt sie versteckt)</label>' +
+      '> Meine Stadt nur im Dating zeigen (nie im Profil, sonst versteckt)</label>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-distance"' +
       (optInFlag([p, me], 'show_distance') ? ' checked' : '') +
       '> Grobe Entfernung anderen zeigen (sonst versteckt)</label>' +
-      '<p class="flv-note">Benutzername, Geburtstag und Stadt sind fest und können nicht geändert werden.</p>' +
+      '<p class="flv-note">Benutzername und Geburtstag sind fest und können nicht geändert werden. Standort steht nie im Profil.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-f-save">Speichern</button>' +
       '<button class="flv-btn alt" id="flv-f-cancel">Abbrechen</button></div>'));
     /* Snapshot 83 (3770): Editor neu geoeffnet ersetzt den
@@ -2974,6 +2973,19 @@
   /* Snapshot 60 (1463-1466): Flags nur als echtes true/1 - ein
      String 'false' ist nie aktiv/offen/aktuell/gekuerzt. */
   function flagTrue(v) { return v === true || v === 1; }
+  /* Snapshot 95 (4953): Ablauf nur als echtes Zukunftsdatum oder
+     ausdruecklich null/fehlend (unbefristet). 0/false/''/Zahl ist
+     kein Lifetime-Beweis - sonst waere Premium/Inventar ewig aktiv. */
+  function expiryTime(v) {
+    if (typeof v !== 'string' || !v.trim()) return NaN;
+    var t = Date.parse(v.trim().replace(' ', 'T') +
+      (/Z|[+-]\d\d:?\d\d$/.test(v.trim()) ? '' : 'Z'));
+    return isFinite(t) ? t : NaN;
+  }
+  function expiryOk(v) {
+    return v === null || v === undefined ||
+      expiryTime(v) > Date.now();
+  }
   function isTrunc(r) { return !!r && flagTrue(r.truncated); }
   /* Snapshot 88 (4251/4252): Premium hebt das Profil hervor,
      die Basis bleibt gratis. Plan nur aus echten Serverdaten
@@ -2988,10 +3000,10 @@
       var known = /^premium(_|$)/.test(strVal(x.item_id).trim()) ||
         normField(x.category) === 'premium';
       if (!known || !flagTrue(x.active)) return;
-      var t = x.expires_at ? Date.parse(String(x.expires_at)
-        .replace(' ', 'T') +
-        (/Z|[+-]\d\d:?\d\d$/.test(x.expires_at) ? '' : 'Z')) : NaN;
-      if (x.expires_at && !(isFinite(t) && t > Date.now())) return;
+      /* 4953: Menge 0/krumm ist kein Besitz (wie Shop-Inventar). */
+      if (x.quantity != null && !(intVal(x.quantity) > 0)) return;
+      if (!expiryOk(x.expires_at)) return;
+      var t = expiryTime(x.expires_at);
       active = true;
       if (isFinite(t) && (until == null || t > until)) until = t;
     });
@@ -3347,13 +3359,22 @@
      als DB-0/'0' - Panel/Menue dann komplett weg, kein Badge,
      andere sehen nie einen Rang. Schalter nur MrFlammenfurz. */
   function adminModeOff(me) {
-    /* Snapshot 91 (4552): DB-Text 'false' ist AUS wie im Backend
-       (adminModeOn) - sonst zeigte der Schalter AN und das Panel
-       bliebe sichtbar, obwohl der Server alles sperrt. */
-    return !!me && (me.admin_mode === false || me.admin_mode === 0 ||
-      me.admin_mode === '0' ||
-      (typeof me.admin_mode === 'string' &&
-       me.admin_mode.trim().toLowerCase() === 'false'));
+    /* Snapshot 95 (4952): wie Backend adminModeOn (app.js) -
+       'off'/'aus'/'no'/'disabled'/-1/'0.0'/unbekannter Text ist
+       AUS (fail-closed), sonst zeigte das Profil Panel+AN,
+       obwohl der Server Admin sperrt. Fehlend/null/'' = AN
+       (Altbestand), positive Zahl/'on'/'ja'/'aktiv' = AN. */
+    if (!me) return false;
+    var v = me.admin_mode;
+    if (v === null || v === undefined || v === '') return false;
+    if (typeof v === 'number') return !(v > 0);
+    if (typeof v === 'boolean') return !v;
+    if (typeof v !== 'string') return true;
+    var t = v.trim().toLowerCase();
+    if (!t) return false;
+    if (/^-?\d+(\.\d+)?$/.test(t)) return !(Number(t) > 0);
+    return ['true', 'on', 'an', 'yes', 'ja', 'enabled', 'aktiv', 'y']
+      .indexOf(t) < 0;
   }
   function canAdmin(me) {
     if (!me) return false;
@@ -3435,14 +3456,13 @@
       (me.capabilities && typeof me.capabilities === 'object' &&
         (me.capabilities.admin_panel === true ||
          me.capabilities.admin_panel === 1)) ||
-      typeof me.admin_mode === 'boolean' || me.admin_mode === 0 ||
-      me.admin_mode === 1 || me.admin_mode === '0' ||
-      me.admin_mode === '1' ||
-      /* 4552: 'false'/'true' (DB-Text) zeigt den Schalter auch,
-         sonst kaeme er aus AUS nie wieder an. */
+      /* 4952: jeder Server-admin_mode-Stand (auch 'off'/-1)
+         zeigt den Schalter, sonst kaeme er aus AUS nie wieder
+         an. Name allein ohne Stand/Rang zeigt weiter nichts. */
+      typeof me.admin_mode === 'boolean' ||
+      typeof me.admin_mode === 'number' ||
       (typeof me.admin_mode === 'string' &&
-       ['true', 'false'].indexOf(
-         me.admin_mode.trim().toLowerCase()) >= 0) ||
+       !!me.admin_mode.trim()) ||
       me.can_admin === true || me.can_admin === 1;
   }
   function adminModeSwitchHtml(me) {
@@ -3478,17 +3498,14 @@
         ? bd[2] + '.' + bd[1] + '.' + bd[0] : '–');
     }
     var cityShown = optInFlag([pv, me], 'show_city'); /* 3261 */
-    var safeCity = safeCityName(pv.city) || safeCityName(me.city); /* 3361 */
-    if (strVal(pv.city) || strVal(me.city)) info += kvRow('Stadt (automatisch, fest)',
-      (safeCity || '–') + (safeCity && cityShown
-        ? ' · wird anderen gezeigt' : ' · versteckt'));
+    /* 4951: kein Stadtname/Standort in den Profil-Einstellungen. */
     var cityToggle = '<label class="flv-check"><input type="checkbox" ' +
       'id="flv-city-toggle"' + (cityShown ? ' checked' : '') +
       (profileLoaded ? '' : ' disabled') +
-      '> 📍 Meine Stadt anderen zeigen</label>' +
+      '> 📍 Meine Stadt nur im Dating zeigen (nie im Profil)</label>' +
       '<p class="flv-note" id="flv-city-status" role="status" aria-live="polite">' +
       (profileLoaded
-        ? (cityShown ? 'Andere sehen deine Stadt im Profil und im Dating.'
+        ? (cityShown ? 'Andere sehen deine Stadt nur im Dating, nie im Profil.'
                      : 'Deine Stadt ist versteckt. Für Dating muss sie an sein.')
         : '⚠️ Stadt-Einstellung konnte nicht geladen werden – Schalter gesperrt.') +
       '</p>';
@@ -3598,6 +3615,13 @@
   /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
      Anzeige bleibt Serverstand (per MAX angehoben), Tausch/Shop duerfen
      den Floor nie antasten - Vorschau/Knoepfe sperren das vorher. */
+  /* Snapshot 95 (4957): Gesamtwert centgenau ohne Float-Drift
+     bei Floor-Betraegen (Coins*149 + Diamanten*100, /100 Cent). */
+  function walletTotalEur(w) {
+    var c = balVal(w && w.coins), d = balVal(w && w.diamonds);
+    return c == null || d == null ? null
+      : Math.round((c * 149 + d * 100) / 100) / 100;
+  }
   function spendable(cur) {
     var w = walletState.wallet || {};
     var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
@@ -3639,10 +3663,7 @@
         /* Snapshot 59 (1372): Gesamtwert nur aus beiden echten
            (angehobenen) Staenden - fehlt eine Waehrung, ist der
            Server-Gesamtwert veraltet/falsch und wird ehrlich '–'. */
-        w.total_eur = (balVal(w.coins) != null && balVal(w.diamonds) != null)
-          ? Math.round((balVal(w.coins) * 0.0149 +
-              balVal(w.diamonds) * 0.01) * 100) / 100
-          : null;
+        w.total_eur = walletTotalEur(w); /* 4957 */
       }
     }
     /* Snapshot 65 (1961): Wallet nie senken (MAX) - ein kaputtes/
@@ -3681,11 +3702,7 @@
        vom Server ist kein Guthaben-Wert; fehlt eine Waehrung,
        ist der Gesamtwert ehrlich unbekannt. Nie senken: Staende
        oben bleiben per MAX angehoben. */
-    w = Object.assign({}, w, { total_eur:
-      balVal(w.coins) != null && balVal(w.diamonds) != null
-        ? Math.round((balVal(w.coins) * 0.0149 +
-            balVal(w.diamonds) * 0.01) * 100) / 100
-        : null });
+    w = Object.assign({}, w, { total_eur: walletTotalEur(w) });
     walletState.wallet = w;
     var staleNote = walletState.loadError; walletState.loadError = '';
     /* Snapshot 51 (574): Shop darf keinen aelteren Katalog-Stand nutzen. */
@@ -4197,8 +4214,14 @@
         if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(floorAfter('coins', t.coins_after)));
         if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(floorAfter('diamonds', t.diamonds_after)));
         return '<div class="flv-kv" data-tx-row data-search="' +
-          esc(((strVal(t.title) || txLabel(t.kind)) + ' ' +
-            strVal(t.kind) + ' ' + strVal(t.detail) + ' ' +
+          /* 4956: Suche nur ueber sichtbaren Text - versteckter
+             Echtgeld-Titel/-Detail darf per Suche nicht auffindbar
+             sein (wie Shop-Suche 4759). */
+          esc((((strVal(t.title) && !realMoneyText(t.title))
+              ? t.title : txLabel(t.kind)) + ' ' +
+            strVal(t.kind) + ' ' +
+            ((strVal(t.detail) && !realMoneyText(t.detail))
+              ? t.detail.replace(/_/g, ' ') : '') + ' ' +
             strVal(t.created_at) + ' ' + tid2).toLowerCase()) +
           '"><span>' +
           esc((strVal(t.title) && !realMoneyText(t.title)
@@ -4575,10 +4598,14 @@
     /* Snapshot 93 (4754): Artikel mit Echtgeld-Preisfeld sind hier
        nie kaufbar (Echtgeld ehrlich aus), auch mit Coin-Preis. */
     var realMoneyPriced = function (i) {
-      return ['price_eur', 'eur_price', 'price_money', 'money_price',
-        'price_usd', 'usd_price', 'real_money_price'].some(function (k) {
-        return i[k] !== undefined && i[k] !== null && i[k] !== 0 &&
-          i[k] !== '0' && i[k] !== false;
+      /* Snapshot 95 (4955): jedes Fiat-/Echtgeld-Preisfeld
+         (price_gbp, fiat_price, amount_eur, cash_price ...) macht
+         den Artikel hier unkaufbar, nicht nur EUR/USD-Liste. */
+      return Object.keys(i).some(function (k) {
+        return /(eur|usd|gbp|chf|fiat|cash|money|real[_-]?money)/i
+            .test(k) &&
+          i[k] !== undefined && i[k] !== null && i[k] !== 0 &&
+          i[k] !== '0' && i[k] !== false && i[k] !== '';
       });
     };
     var buyable = function (i) {
@@ -4659,10 +4686,7 @@
       /* Snapshot 60 (1467): Menge 0/krumm ist kein Besitz. */
       if (i.quantity != null && !(intVal(i.quantity) != null &&
           intVal(i.quantity) > 0)) return false; /* 1666: '1e3' keine Menge */
-      if (!i.expires_at) return true;
-      var t = Date.parse(String(i.expires_at).replace(' ', 'T') +
-        (/Z|[+-]\d\d:?\d\d$/.test(i.expires_at) ? '' : 'Z'));
-      return isFinite(t) && t > Date.now();
+      return expiryOk(i.expires_at); /* 4954: 0/false != ewig */
     };
     /* Snapshot 62 (1666): ein Artikel nur einmal im Besitz -
        aktive Zeile gewinnt, sonst die erste; nicht aktiv UND
@@ -4948,11 +4972,7 @@
                 if (x.active !== undefined && !flagTrue(x.active)) {
                   return false;
                 }
-                if (!x.expires_at) return true;
-                var expT = Date.parse(String(x.expires_at)
-                  .replace(' ', 'T') +
-                  (/Z|[+-]\d\d:?\d\d$/.test(x.expires_at) ? '' : 'Z'));
-                return isFinite(expT) && expT > Date.now();
+                return expiryOk(x.expires_at); /* 4954 */
                 }));
             };
             var invOk = invListOk(r.inventory);
@@ -4994,10 +5014,8 @@
               var invRow = arrOf(r.inventory).filter(function (x) {
                 return String(x.item_id) === String(item.id);
               })[0];
-              var expT2 = invRow && invRow.expires_at
-                ? Date.parse(String(invRow.expires_at).replace(' ', 'T') +
-                  (/Z|[+-]\d\d:?\d\d$/.test(invRow.expires_at)
-                    ? '' : 'Z')) : NaN;
+              var expT2 = invRow ? expiryTime(invRow.expires_at)
+                : NaN; /* 4954 */
               applyPlanHero({ premium: true,
                 until: isFinite(expT2) ? expT2 : null });
               refreshAcc('flv-subs-acc');
@@ -5296,11 +5314,10 @@
       /* Snapshot 60 (1463): aktiv nur true/1 und nicht abgelaufen -
          'false'/gestern abgelaufen ist kein aktives Abo. */
       var subActive = function (x) {
-        if (!flagTrue(x.active)) return false;
-        if (!x.expires_at) return true;
-        var t = Date.parse(String(x.expires_at).replace(' ', 'T') +
-          (/Z|[+-]\d\d:?\d\d$/.test(x.expires_at) ? '' : 'Z'));
-        return isFinite(t) && t > Date.now();
+        /* 4953/4954: Menge 0 und Ablauf 0/false sind nicht aktiv. */
+        return flagTrue(x.active) &&
+          !(x.quantity != null && !(intVal(x.quantity) > 0)) &&
+          expiryOk(x.expires_at);
       };
       var subCancelled = function (x) {
         return typeof x.cancelled_at === 'string' &&
@@ -5328,8 +5345,15 @@
       if (planNow && planNow.premium) {
         /* Kein Kündigungs-Button: Premium verlängert sich nie automatisch,
            ein Button ohne Wirkung wäre unehrlich. */
-        html += '<p class="flv-note">Premium verlängert sich nicht automatisch – ' +
-          'es läuft einfach zum Ablaufdatum aus, ohne Abbuchung.</p>';
+        /* 4958: Server-auto_renew:true nicht mit 'nie automatisch'
+           ueberschreiben - Widerspruch ehrlich zeigen. */
+        html += premium.some(function (x) {
+            return flagTrue(x.auto_renew); })
+          ? '<p class="flv-note">⚠️ Der Server meldet für Premium ' +
+            'eine automatische Verlängerung – bitte prüfe das. ' +
+            'Echtgeld wird hier nicht abgebucht.</p>'
+          : '<p class="flv-note">Premium verlängert sich nicht automatisch – ' +
+            'es läuft einfach zum Ablaufdatum aus, ohne Abbuchung.</p>';
       }
       mems.forEach(function (m) {
         /* Snapshot 62 (1670): Art nur fanclub/subscription (Server-
@@ -5498,7 +5522,7 @@
               savedBool === null || savedBool !== want) {
             throw new Error('Server hat die Stadt-Einstellung nicht übernommen.');
           }
-          toast(want ? '📍 Stadt wird jetzt gezeigt.' : '📍 Stadt ist jetzt versteckt.');
+          toast(want ? '📍 Stadt wird nur im Dating gezeigt, nie im Profil.' : '📍 Stadt ist jetzt versteckt.');
           refresh('profile');
         })
         .catch(function (e) {
@@ -6074,7 +6098,9 @@
                     intVal(w.diamonds_delta) ===
                       payload.diamonds_delta));
               });
-            if (!echoOk || !adminWrapOk ||
+            /* 4959: ok:true ist Pflicht wie bei allen anderen
+               Aktionen - Ziel-Echo allein ohne ok ist kein Erfolg. */
+            if (!r || r.ok !== true || !echoOk || !adminWrapOk ||
                 !echoNoContradiction(r, ['ok'])) {
               toast('⚠️ Server hat die Änderung nicht bestätigt – Liste wird neu geladen.');
               if (act === 'wallet-adjust' && id === Number(me.id)) loadWallet();
@@ -7790,7 +7816,7 @@
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
       [/admin|moderator/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich gibt es nur im eigenen Profil des jeweiligen Kontos, nie öffentlich.', null],
-      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https; YouTube-Links öffnen in Flivanto im YT-Bereich, andere in einem neuen Tab) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername, Geburtstag und Stadt selbst sind fest.',
+      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-Anzeige nur fürs Dating (nie im Profil), Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https; YouTube-Links öffnen in Flivanto im YT-Bereich, andere in einem neuen Tab) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername und Geburtstag sind fest; Standort steht nie im Profil.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
       [/melden|blockier|unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
