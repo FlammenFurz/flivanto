@@ -595,6 +595,11 @@
       sessions: 'sessions', geraete: 'sessions', password: 'password',
       support: 'support', bug: 'support', bugs: 'support',
       hilfe: 'support', 'fehler-melden': 'support',
+      /* 125/7947: Support/Premium/Wallet auch per
+         naheliegendem Deep-Link erreichbar. */
+      'bug-report': 'support', fehler: 'support',
+      'support-bug': 'support', premium: 'shop',
+      coins: 'wallet', diamanten: 'wallet',
       passwort: 'password' }; /* 124: posts/highlights weg */
     return map[v] || null;
   }
@@ -3250,6 +3255,7 @@
   }
   function fmtNum(v) {
     var n = numVal(v);
+    if (n === 0) n = 0; /* 125/7942: -0 ist 0, nie negativ zeigen */
     if (n == null) return '–';
     var s = n.toLocaleString('de-DE',
       { maximumFractionDigits: 15 }); /* 5754: Kleinststand != 0 */
@@ -3260,6 +3266,7 @@
   }
   function fmtEur(v) {
     var n = numVal(v);
+    if (n === 0) n = 0; /* 125/7942: kein -0,00 EUR */
     return n == null ? '–' : n.toLocaleString('de-DE',
       { style: 'currency', currency: 'EUR' });
   }
@@ -3308,6 +3315,7 @@
       }
     }
     if (strNonZero && v === 0) return null; /* 124/7842 */
+    if (v === 0) v = 0; /* 125/7942: -0 -> echtes 0 */
     return typeof v === 'number' && isFinite(v) &&
       Math.abs(v) <= Number.MAX_SAFE_INTEGER ? v : null;
   }
@@ -3640,7 +3648,7 @@
     /* 124/7843: premium_off/expired ist AUS, nie Premium. */
     var premOffField = [i.tier, i.plan, i.type, i.premium_plan,
       i.subscription_plan, i.category, i.category_id, i.id,
-      i.item_id, i.sku, i.slug].some(function (v) {
+      i.item_id, i.sku, i.slug, i.name, i.title].some(function (v) {
         return /premium[\s_-]+(off|expired|inactive|cancelled|canceled|disabled|aus)([\s_-]|$)/.test(normField(v) || strVal(v).toLowerCase());
       });
     if (premOffField) return false;
@@ -3665,7 +3673,13 @@
       return !/(^|[_\-+])(not|no|non)[_-]premium/.test(v) &&
         /(^|[_\-+\s])premium([_\-+\s]|\d|$)/.test(v);
     };
-    var named = tierPrem || cats.some(tok0) || ids.some(tok0);
+    /* 125/7944: Premium auch nur im Namen/Titel ist
+       Premium-Extra, nie Gratis-Basis (Basis bleibt frei). */
+    var namePrem = [i.name, i.title].map(function (v) {
+      return strVal(v).trim().toLowerCase();
+    }).some(tok0);
+    var named = tierPrem || cats.some(tok0) || ids.some(tok0) ||
+      namePrem;
     var flagOn = flagTrue(i.premium) || flagTrue(i.is_premium) ||
       flagTrue(i.premium_active) || flagTrue(i.extras_premium) ||
       flagTrue(i.has_premium); /* 121/7543 */
@@ -3685,7 +3699,7 @@
     if (flagOff && (named || flagOn)) return false;
     if (flagOn) return true;
     if (tierPrem) return true;
-    return cats.some(tok0) || ids.some(tok0);
+    return cats.some(tok0) || ids.some(tok0) || namePrem;
   }
   /* 123/7743: Filter-Extras sind raus - ein Katalog-
      Artikel als (Gesichts-/Beauty-/Face-)Filter ist
@@ -3694,7 +3708,8 @@
   function isFilterItem(i) {
     if (!i || typeof i !== 'object') return false;
     var fields = [i.category, i.category_id, i.id, i.item_id,
-      i.sku, i.slug, i.type, i.tier, i.name, i.title]
+      i.sku, i.slug, i.type, i.tier, i.name, i.title,
+      i.subtitle, i.label, i.description] /* 125/7943 */
       .map(function (v) { return strVal(v).toLowerCase(); })
       .join(' ');
     return /(^|[^a-zäöüß])(gesichts|beauty|face)?[\s_-]*filters?(paket|set|pack|bundle|box)?([^a-zäöüß]|$)/
@@ -4278,6 +4293,39 @@
     return ['true', 'on', 'an', 'yes', 'ja', 'enabled', 'aktiv', 'y']
       .indexOf(t) < 0;
   }
+  /* 125/7945: roles auch als String/CSV ('admin',
+     'admin,user') - Widerspruch bleibt fail-closed. */
+  function roleList(me) {
+    if (!me) return [];
+    if (Array.isArray(me.roles)) return me.roles;
+    if (typeof me.roles === 'string') {
+      return me.roles.split(/[,;|]+/).map(function (x) {
+        return x.trim();
+      }).filter(Boolean);
+    }
+    return [];
+  }
+  function adminFlag(me) {
+    /* 125/7945: Legacy nur is_admin/is_main_admin (wie
+       isMainAdminMe) ist derselbe Admin-Beweis; An+Aus
+       zugleich ist Widerspruch = kein Panel. */
+    var isOff = function (v) {
+      return v === false || v === 0 || v === -1 ||
+        (typeof v === 'string' &&
+         /^(false|0|off|aus|no|nein)$/i.test(v.trim()));
+    };
+    var admOn = flagTrue(me && me.is_admin) ||
+      flagTrue(me && me.isAdmin);
+    var mainOn = flagTrue(me && me.is_main_admin) ||
+      flagTrue(me && me.isMainAdmin);
+    var admOff = isOff(me && me.is_admin) ||
+      isOff(me && me.isAdmin);
+    /* is_main_admin=0 allein ist kein Aus (Admin ohne
+       Haupt-Status); Haupt-An + Admin-Aus widerspricht. */
+    if (mainOn && admOff && !admOn) return 'conflict';
+    if (admOn || mainOn) return true;
+    return admOff ? false : null;
+  }
   function canAdmin(me) {
     if (!me) return false;
     /* Snapshot 66 (2069): Nur der Haupt-Admin ist Admin. Panel nur
@@ -4316,10 +4364,9 @@
     /* 3469: Rang-Liste (roles) nur als Fallback ohne role -
        ein ausdruecklicher Nicht-Admin-Rang oben gewinnt immer. */
     /* 124/7845: roles admin+user = Widerspruch, kein Panel. */
-    if (Array.isArray(me.roles) &&
-        me.roles.some(function (x) { var r0 = normRole(x); return r0 === 'admin' || r0 === 'superadmin'; }) &&
-        me.roles.some(function (x) { var r1 = normRole(x); return r1 === 'user' || r1 === 'moderator'; })) return false;
-    if (Array.isArray(me.roles) && me.roles.some(function (x) {
+    if (roleList(me).some(function (x) { var r0 = normRole(x); return r0 === 'admin' || r0 === 'superadmin'; }) &&
+        roleList(me).some(function (x) { var r1 = normRole(x); return r1 === 'user' || r1 === 'moderator'; })) return false;
+    if (roleList(me).some(function (x) {
       var rr = normRole(x);
       return rr === 'admin' || rr === 'superadmin';
     })) return true;
@@ -4327,8 +4374,8 @@
        (user/moderator) schlaegt ein widersprechendes
        can_admin-Flag - wie ein bekannter Rang oben. Nur
        MrFlammenfurz mit Admin-Rang sieht das Panel. */
-    if (Array.isArray(me.roles) && me.roles.length &&
-        me.roles.every(function (x) {
+    if (roleList(me).length &&
+        roleList(me).every(function (x) {
           var rr2 = normRole(x);
           return rr2 === 'user' || rr2 === 'moderator';
         })) return false;
@@ -4348,8 +4395,13 @@
         (canFlag === true || canFlag === 1)) return false;
     if ((canFlag === false || canFlag === 0) &&
         (cap === true || cap === 1)) return false;
+    if (adminFlag(me) === 'conflict') return false; /* 125/7945 */
+    if (adminFlag(me) === false &&
+        (cap === true || cap === 1 ||
+         canFlag === true || canFlag === 1)) return false;
     if (cap === true || cap === 1) return true;
-    return canFlag === true || canFlag === 1; /* 109/6356 */
+    if (canFlag === true || canFlag === 1) return true;
+    return adminFlag(me) === true; /* 125/7945 Legacy-Flag */
   }
   /* Snapshot 88: Schalter nur fuer MrFlammenfurz selbst (Haupt-Admin-
      Konto: Rang admin/superadmin oder admin_mode-Stand vom Server).
@@ -4363,18 +4415,20 @@
     if (r === 'user' || r === 'moderator') return false;
     /* 4454: ausdrueckliche Nicht-Admin-Rangliste versteckt den
        Schalter auch bei widersprechendem can_admin/capabilities. */
-    if (Array.isArray(me.roles) && me.roles.length &&
-        me.roles.every(function (x) {
+    if (roleList(me).length &&
+        roleList(me).every(function (x) {
           var rr = normRole(x);
           return rr === 'user' || rr === 'moderator';
         })) return false;
+    if (adminFlag(me) === 'conflict') return false; /* 125/7945 */
     return r === 'admin' || r === 'superadmin' ||
+      adminFlag(me) === true || /* 125/7945 Schalter erreichbar */
       /* 5060: roles-Admin (canAdmin-Weg) braucht den Schalter
          auch, sonst Panel ohne Weg, ihn auszuschalten. */
-      (Array.isArray(me.roles) && me.roles.some(function (x) {
+      roleList(me).some(function (x) {
         var rr3 = normRole(x);
         return rr3 === 'admin' || rr3 === 'superadmin';
-      })) ||
+      }) ||
       (me.capabilities && typeof me.capabilities === 'object' &&
         (adminField(me.capabilities, ['admin_panel', 'adminPanel']) === true ||
          adminField(me.capabilities, ['admin_panel', 'adminPanel']) === 1)) ||
@@ -5826,11 +5880,19 @@
           ? item.id : 'Artikel')) + '</b> ' + tierBadge + '</span>' +
       /* Snapshot 58 (1268): Dauer/Gutschrift nur als echte positive
          ganze Zahl - 'false'/negativ/kaputt ist keine Angabe. */
-      (validPrice(item.duration_days || item.durationDays ||
-          item.days)
-        ? '<span class="flv-note">' +
-          fmtNum(item.duration_days || item.durationDays ||
-            item.days) + ' Tage</span>' : '') + '</div>' +
+      /* 125/7943: Dauer-Alias-Widerspruch (30 vs 7 Tage)
+         zeigt keine der beiden als echt. */
+      (function () {
+        var ds = [item.duration_days, item.durationDays,
+          item.days].filter(function (v) {
+            return v !== undefined && v !== null && v !== '';
+          });
+        var dn = ds.map(intVal);
+        return ds.length && dn.every(function (n) {
+            return n != null && n > 0 && n === dn[0];
+          }) ? '<span class="flv-note">' + fmtNum(dn[0]) +
+            ' Tage</span>' : '';
+      })() + '</div>' +
       /* Snapshot 74 (2866): Server-Beschreibung darf keinen
          Echtgeld-Kauf versprechen (PayPal/Stripe/Euro) - hier
          wird nur mit Coins/Diamanten gekauft, Text faellt weg. */
@@ -7116,7 +7178,12 @@
       spiel: 'spiele', lives: 'live', chats: 'chat',
       /* 118/7254: Server-/Alt-Schreibweisen derselben Art. */
       bug_report: 'bug', bug_reports: 'bug',
-      fehler_meldung: 'bug', problem: 'bug' };
+      fehler_meldung: 'bug', problem: 'bug',
+      /* 125/7947: Geschenke gibt es im Live, Fehler-melden
+         ist Bug - sonst 'Art unbekannt' trotz klarer Art. */
+      geschenke: 'live', geschenk: 'live', gifts: 'live',
+      gift: 'live', fehler_melden: 'bug',
+      support: 'sonstiges', hilfe: 'sonstiges' };
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }

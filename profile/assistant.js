@@ -1,4 +1,4 @@
-/* Flivanto - Flivo Assistent (Snapshot 124, KI5)
+/* Flivanto - Flivo Assistent (Snapshot 125, KI5)
    Ehrliche lokale Logik, kein externes KI-Modell.
    Kern nur: Dating, Chat, Live, Spiele, Profil, Wallet,
    Geschenke, Support, Admin, News. Feed/Beitraege/

@@ -811,3 +811,35 @@ html.embedded .flv-tabs{margin-top:0}
 /* 122/7646: Wieder-Anzeigen-Knopf gut tippbar. */
 #flv-invite-reopen-row{margin-top:14px}
 #flv-invite-reopen{min-height:48px}
+
+/* 125/7941: Profil kompakt - Banner/Avatar/Karten enger,
+   Banner bleibt voll sichtbar (kein Avatar darauf),
+   alle Trefferflaechen bleiben >=48px. */
+.flv-top{padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:7px}
+.flv-logo img{height:26px}
+.flv-tabs{margin-top:7px}
+.flv-card{padding:13px 14px;margin-top:10px;border-radius:16px}
+.flv-hero{padding:0 14px 12px}
+.flv-banner{height:104px;margin:0 -14px}
+#flv-hero-banner-btn{width:calc(100% + 28px)}
+#flv-hero-avatar-btn{margin:8px auto 0}
+.flv-hero .flv-ava{width:76px;height:76px;font-size:32px}
+.flv-name{font-size:20px;margin:7px 0 1px}
+.flv-bio{margin-top:7px}
+.flv-links{margin-top:8px;gap:6px}
+.flv-stats{margin-top:10px}
+.flv-stats b{font-size:17px}
+.flv-row{margin-top:10px}
+.flv-plan{margin:8px auto 0;padding:8px 10px}
+.flv-strength{margin-top:10px}
+.flv-acc{margin-top:8px}
+.flv-acc summary{padding:11px 13px}
+.flv-shop-item{padding:10px;margin-top:8px}
+@media(max-width:430px){.flv-banner{height:88px}
+ .flv-hero .flv-ava{width:70px;height:70px;font-size:29px}}
+@media(max-width:400px){.flv-hero{padding-inline:12px}
+ .flv-banner{margin-inline:-12px}
+ #flv-hero-banner-btn{width:calc(100% + 24px)}}
+@media(max-width:360px){.flv-hero{padding-inline:11px}
+ .flv-banner{margin-inline:-11px}
+ #flv-hero-banner-btn{width:calc(100% + 22px)}}
