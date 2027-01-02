@@ -1582,3 +1582,21 @@ body{background-attachment:scroll}
 @media(forced-colors:active){
  .flvc-plus-btn,.flvc-top-toggle{border:1px solid ButtonText}
  .flvc-action{border:1px solid ButtonText}}
+
+/* ===== 149/KI3 (10321-10330) WhatsApp kompakt, pingelig
+   Nur Paint/Touch: Voice-Player lief schmal ueber
+   (Play 48 + Wave min 90 + Zeit > Bubble auf 320px),
+   jetzt Wave darf schrumpfen, Zeit bleibt lesbar.
+   Klappbereich/+/Kopf/Composer Bestand 44-52px. ===== */
+.flvc-vp146{min-width:0;max-width:100%}
+.flvc-vp-wave{min-width:56px}
+.flvc-vp-time{white-space:nowrap}
+@media(max-width:340px){
+ .flvc-vp146{gap:6px}
+ .flvc-vp-play{width:44px;height:44px}
+ .flvc-vp-wave{height:44px;min-width:48px;gap:1px}
+ .flvc-vp-time{font-size:11px}
+ .flvc-list-bar{gap:6px}
+}
+@media(forced-colors:active){
+ .flvc-vp-wave{border:1px solid ButtonText}}

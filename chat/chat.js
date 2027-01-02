@@ -1,3 +1,17 @@
+/* Snapshot149 KI3 (10321-10330): Chat WhatsApp kompakt.
+ 10321 Kopf repariert (4x head/3x title/ui150.css 4x raus,
+ Charset zuerst, Refs ?v=146), 10322 Klappbereich standard
+ ZU Bestand, 10323 Gruppe nur kleines + Bestand, 10324
+ Name oben: Umbenennen zieht Titel-Aria (Match/Freund) +
+ Freund-Meta (@name) mit, 10325 Text+Voice Composer
+ Bestand, 10326 Wellenform: Cache auch fuer lange
+ Data-URLs (Hash-Schluessel, gedeckelt), Balken decken
+ ganzes Audio ab, Observer endet bei entferntem Player,
+ 10327 Melden: neues Ziel = Grund/Ergaenzung leer (keine
+ fremde alte Ergaenzung), 10328 Blockieren Bestand,
+ 10329 schmaler Voice-Player ohne Ueberlauf (CSS),
+ 10330 Tests. Ziel 2027.01.02-145, nicht veroeffentlicht,
+ keine Fake-Nutzer/Chats. Backend unveraendert. */
 /* Snapshot148 KI2 (10211-10220): Dating-Iframe/Entdecken/
    Matches/Swipe/Undo/Filter geprueft, kein Endlos-Laden
    (Lightbox 12s-Timeout+Retry), 50 TEST nur Haupt-Admin+
@@ -13,9 +27,9 @@
  10236 Melden: Grund-Allowlist + kein Passwort/Kennwort in
  Ergaenzung, 10237 Blockieren/Entblocken Bestand,
  10238 Support: stabiles Idempotency-Key (Retry kein
- Duplikat), app_version einmal 2027.01.02-144, kein
+ Duplikat), app_version einmal 2027.01.02-145, kein
  Passwort in Titel/Beschreibung, 10239 Fehlerdatei-Scrub
- (fehler.js 148), 10240 Tests. Refs ?v=144 Chat/Fehler,
+ (fehler.js 148), 10240 Tests. Refs ?v=146 Chat/Fehler,
  nicht veroeffentlicht, keine Fake-Nutzer/Chats. */
 /* Snapshot 147/KI4 (10131-10140): Chat WhatsApp-Style.
  10131 Einzel+Gruppen kompakte Liste Bestand, 10132 Klapp-
@@ -33,7 +47,7 @@
  10138 Melden/Blockieren Bestand, 10139 Auto-Live ohne
  Flackern/Fokusverlust Bestand, 10140 kein Endlos-Laden
  (s. 10135/10137) + Tests. Version 2027.01.02-144,
- Refs ?v=144, nicht veroeffentlicht, keine Fake-Nutzer. */
+ Refs ?v=146, nicht veroeffentlicht, keine Fake-Nutzer. */
 /* Snapshot 146/KI4 (10031-10040): Chat WhatsApp kompakt.
  10031 Liste Einzel+Gruppen Bestand, 10032 Klappbereich
  standard ZU (Suche/Filter/kleines +/Meldungen/Support),
@@ -48,7 +62,7 @@
  10038 Auto-Live: offener Chat bei Sichtbar/Online/
  Fokus sofort frisch, 10039 Melden/Blockieren Bestand,
  10040 Melder nie bestraft (moderation.js 146-Block).
- Ziel 2027.01.02-144, Version/?v Integrator (141 bleibt),
+ Ziel 2027.01.02-145, Version/?v Integrator (141 bleibt),
  nicht veroeffentlicht. Genau 8 Spiele, Geloeschtes 410,
  kein CDN, keine Fake-Chats/Zahlen. */
 /* Snapshot 145/KI4 (9931-9940): Chat WhatsApp kompakt.
@@ -63,7 +77,7 @@
  9936 Auto-Live Fokus/Scroll, 9937 Maximum Glas/Neon,
  alte Voice-only-Kommentare raus, 9938 Profilbild Kopf
  eager/Fehlerdatei, 9939 Bots/Wallet/Firewall/8 Spiele
- unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=144,
+ unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=146,
  nicht veroeffentlicht. Backend unveraendert. */
 /* Snapshot 144/KI3 (9821-9830): Chat WhatsApp-Style.
  Einzel+Gruppen kompakte Liste, Klappbereich standard ZU,
@@ -2584,7 +2598,7 @@
         if (!avatarRetried135) {
           avatarRetried135 = true;
           img.src = url + (url.indexOf('?') === -1 ? '?' : '&') +
-            'r=' + Date.now();
+            'flvretry=' + Date.now() /*149/10316 Server kennt nur flvretry/flvbust*/;
           return;
         }
         img.remove();
@@ -2627,7 +2641,7 @@
     img.addEventListener('error', function () {
       if (!bannerRetried135) { bannerRetried135 = true;
         img.src = url + (url.indexOf('?') === -1 ? '?' : '&') +
-          'r=' + Date.now(); return; }
+          'flvretry=' + Date.now() /*149/10316 Server kennt nur flvretry/flvbust*/; return; }
       box.remove(); });
     img.src = url;
     box.appendChild(img);
@@ -5342,10 +5356,10 @@
       imgZoomSet148(1); });
     $('flvc-imgview-retry').addEventListener('click', function () {
       if (!imgZoom148.src) return;
-      var base = imgZoom148.src.replace(/([?&])r=\d+(&|$)/, '$1')
+      var base = imgZoom148.src.replace(/([?&])(?:r|flvretry)=\d+(&|$)/, '$1') /*149*/
         .replace(/[?&]$/, '');
       imgViewLoad148(base + (base.indexOf('?') === -1 ? '?' : '&') +
-        'r=' + Date.now());
+        'flvretry=' + Date.now() /*149/10316 Server kennt nur flvretry/flvbust*/);
     });
     img.addEventListener('dblclick', function (ev) {
       ev.preventDefault();
@@ -6000,6 +6014,13 @@
     if ((ctx.kind === 'message' || ctx.kind === 'member' ||
          ctx.kind === 'room') && ctx.roomId == null && state.room)
       ctx = Object.assign({}, ctx, { roomId: state.room.id });
+    /*149/10327: Neues Melde-Ziel startet leer - alte
+      Ergaenzung/Grund einer abgebrochenen Meldung darf
+      nie an eine andere Person/Raum mitgesendet werden. */
+    if (state.reportCtx !== ctx) {
+      $('flvc-report-reason').value = '';
+      $('flvc-report-note').value = '';
+    }
     state.reportCtx = ctx;
     $('flvc-report-who').textContent = ctx.textId != null
       ? 'Du meldest eine Textnachricht von „' + ctx.name + '“.' +
@@ -7105,10 +7126,7 @@
           Math.random().toString(36).slice(2, 10);
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-144', /*147*/
-        app_version: '2027.01.02-144', /*147 KI3*/
-        app_version: '2027.01.02-144', /*147 KI7*/
-        app_version: '2027.01.02-144', /*148 einmal statt 3x*/
+        app_version: '2027.01.02-146', /*150 einmal*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web',
@@ -8994,8 +9012,25 @@
     state.datingTestError135 = null;
     var seq = ++state.datingTestSeq134;
     var fast135 = { timeoutMs: 8000 };
+    /*149/10318: TEST nutzt dieselben echten Filter wie
+      Entdecken (Alter/Geschlecht/Entfernung aus den eigenen
+      Preferences), statt Filter nur zu behaupten. Ohne
+      Dating-Profil: alle 50, ehrlich ungefiltert.*/
+    var tp149 = (state.datingProfile &&
+      state.datingProfile.preferences) || {};
+    var tq149 = ['only_unswiped=1'];
+    if (['female', 'male', 'diverse'].indexOf(
+        tp149.looking_for_gender) !== -1)
+      tq149.push('gender=' + tp149.looking_for_gender);
+    if (strictAge(tp149.age_min) != null)
+      tq149.push('age_min=' + strictAge(tp149.age_min));
+    if (strictAge(tp149.age_max) != null)
+      tq149.push('age_max=' + strictAge(tp149.age_max));
+    if ([0, 5, 10, 25, 50, 100].indexOf(
+        num(tp149.max_distance_km)) !== -1)
+      tq149.push('max_distance_km=' + num(tp149.max_distance_km));
     return Promise.all([
-      api('/admin/dating-test/profiles?only_unswiped=1', fast135),
+      api('/admin/dating-test/profiles?' + tq149.join('&'), fast135),
       api('/admin/dating-test/matches', fast135),
       api('/admin/dating-test', fast135)
     ]).then(function (r) {
@@ -9348,7 +9383,7 @@
       wrap.appendChild(c);
     } else {
       wrap.appendChild(el('p', 'flvc-note',
-        t.seeded ? '🤖 Alle TEST geswiped. Undo oder neu seeden.'
+        t.seeded ? '🤖 Keine TEST zu deinen Filtern / alle geswiped. Undo, Filter ändern oder neu seeden.' /*149/10318*/
           : '🤖 Noch keine TEST. Oben seeden.'));
     }
     if (t.matches.length) {
@@ -9963,6 +9998,18 @@
         : '');
     state.datingCardsLoading137 = true; /*137*/
     state.datingCardsLoadingKey137 = loadKey137;
+    /*149/10311 harte UI-Deadline wie Matches: nach 9 s ohne
+      Karten Fehler+Retry statt Spinner (Retry-Logik dahinter
+      darf den Fehler bei Erfolg noch ersetzen).*/
+    var deadline149 = setTimeout(function () {
+      if (seq !== state.datingSeq || state.datingCards.length ||
+          state.tab !== 'dating') return;
+      var box149 = $('flvc-dating-cards');
+      if (box149 && box149.isConnected)
+        box149.replaceChildren(errorBox(
+          'Profile laden zu lange. Bitte versuche es erneut.',
+          loadDatingCards));
+    }, 9000);
     return apiGetWithRetry(url, 0,
       { timeoutMs: 6000, maxAttempt: 1 }).then(function (data) { /*135*/
       /* Veraltete Antwort (Modus/Radius gewechselt oder Dating inzwischen
@@ -10057,10 +10104,12 @@
         });
       }
     }).then(function (v) {
+      clearTimeout(deadline149); /*149*/
       if (seq === state.datingSeq)
         state.datingCardsLoading137 = false; /*137*/
       return v;
     }, function (e) {
+      clearTimeout(deadline149); /*149*/
       if (seq === state.datingSeq)
         state.datingCardsLoading137 = false;
       throw e;
@@ -10529,8 +10578,14 @@
       }
       events.forEach(function (ev) {
         var card = el('div', 'flvc-event146');
-        card.appendChild(el('h3', null,
+        var head149 = el('div', 'flvc-dating-head');
+        head149.appendChild(avatar({ id: ev.host_id,
+          username: ev.host_username,
+          display_name: ev.host_display_name,
+          avatar_url: ev.host_avatar_url }, true)); /*149/10316*/
+        head149.appendChild(el('h3', null,
           cleanDisplayText(ev.title, 80) || 'Speed-Dating'));
+        card.appendChild(head149);
         var when = parseDate(ev.starts_at);
         card.appendChild(el('p', 'flvc-dating-meta', [
           when ? when.toLocaleString('de-DE',
@@ -10552,7 +10607,10 @@
         joinBtn.type = 'button';
         joinBtn.addEventListener('click', function () {
           joinBtn.disabled = true;
-          api('/dating/events/' + (ev.joined ? 'leave' : 'join'),
+          /* 149/10357: Host ohne Teilnahme-Zeile (joined=false)
+             trat per Absage-Knopf dem eigenen Event bei. */
+          api('/dating/events/' +
+            ((ev.is_host || ev.joined) ? 'leave' : 'join'),
             { method: 'POST', timeoutMs: 8000,
               body: { event_id: idNum(ev.id) } }).then(function (r) {
             if (!r || String(r.event_id) !== String(ev.id))
@@ -10583,6 +10641,8 @@
         renderEvents146(r.events.filter(function (ev) {
           return ev && validId(ev.id) != null && parseDate(ev.starts_at);
         }));
+        if (r.truncated) list.appendChild(el('p', 'flvc-note',
+          'Es gibt weitere Termine – gezeigt werden die nächsten 30.')); /*149/10357*/
       }).catch(function (e) {
         btn.disabled = false; btn.textContent = 'Termine laden';
         list.replaceChildren(errorBox(e.message, loadEvents146));
@@ -10986,7 +11046,7 @@
         if (!heroRetried135) { heroRetried135 = true;
           img.src = String(photo) +
             (String(photo).indexOf('?') === -1 ? '?' : '&') +
-            'r=' + Date.now(); return; }
+            'flvretry=' + Date.now() /*149/10316 Server kennt nur flvretry/flvbust*/; return; }
         var lupeParent148 = img.parentNode; /*148 vor Entfernen*/
         /*141/9524: Kaputtes Hero = Platzhalter statt Luecke. */
         if (img.classList.contains('flvc-dating-hero') &&
@@ -13816,6 +13876,15 @@
           state.friend.user, freshFriend146.user);
         els.friendName.textContent = nameOf(freshFriend146.user);
         els.friendName.title = nameOf(freshFriend146.user);
+        /*149/10324: Meta (@name) + Titel-Aria mit umbenennen
+          (wie Match 148), sonst alter Name oben fuer SR. */
+        if (state.friend.mutualConfirmed)
+          els.friendMeta.textContent =
+            usernameLabel(freshFriend146.user.username) || '';
+        if (els.friendName.parentElement)
+          els.friendName.parentElement.setAttribute('aria-label',
+            'Profil von ' + nameOf(freshFriend146.user) +
+            ' anzeigen');
         if (els.friendAva) { /*148/10234 Aria mit*/
           els.friendAva.replaceChildren(
             avatar(freshFriend146.user, false, true));
@@ -14578,8 +14647,17 @@
   var voicePeaksKeys146 = [];
   var voiceAudioCtx146 = null;
   function voicePeaks146(src) {
-    if (src.length < 2000 && voicePeaksCache146[src])
-      return voicePeaksCache146[src];
+    /*149/10326: Cache-Schluessel ist der Hash der ganzen
+      Quelle - lange Data-URLs (TEST-Voice) wurden sonst bei
+      jedem Re-Render neu gefetcht/dekodiert. Gedeckelt
+      wie bisher (60), kein Base64-Berg als Schluessel. */
+    var h149 = 2166136261;
+    for (var i149 = 0; i149 < src.length; i149++)
+      h149 = Math.imul(h149 ^ src.charCodeAt(i149), 16777619);
+    var cacheKey149 = voiceSrcKey147(src) + ':' +
+      (h149 >>> 0).toString(36); /*149 Doppel-Hash*/
+    if (voicePeaksCache146[cacheKey149])
+      return voicePeaksCache146[cacheKey149];
     /*147: kein Endlos-Pending - Fetch-Timeout 10 s,
       Groessenlimit 8 MB, Decode-Timeout 8 s. Danach
       ehrlich flache Linie, Wiedergabe geht weiter. */
@@ -14613,8 +14691,10 @@
           })]);
       }).then(function (decoded) {
         var ch = decoded.getChannelData(0);
+        /*149/10326: ceil statt floor - der Audio-Schwanz
+          hinter 36*floor fehlte sonst in der Wellenform. */
         var bars = 36, peaks = [], per = Math.max(1,
-          Math.floor(ch.length / bars));
+          Math.ceil(ch.length / bars));
         for (var i = 0; i < bars; i++) {
           var max = 0, start = i * per;
           var step = Math.max(1, Math.floor(per / 64));
@@ -14633,15 +14713,13 @@
     job.catch(function () {
       if (fetchTimer147) clearTimeout(fetchTimer147);
     });
-    if (src.length < 2000) {
-      voicePeaksCache146[src] = job;
-      voicePeaksKeys146.push(src);
-      if (voicePeaksKeys146.length > 60)
-        delete voicePeaksCache146[voicePeaksKeys146.shift()];
-      job.catch(function () {
-        delete voicePeaksCache146[src];
-      });
-    }
+    voicePeaksCache146[cacheKey149] = job;
+    voicePeaksKeys146.push(cacheKey149);
+    if (voicePeaksKeys146.length > 60)
+      delete voicePeaksCache146[voicePeaksKeys146.shift()];
+    job.catch(function () {
+      delete voicePeaksCache146[cacheKey149];
+    });
     return job;
   }
   function voicePlayer146(src, durationMs, label, onError) {
@@ -14704,6 +14782,9 @@
     }
     function loadWave() {
       if (waveState !== 'pending') return;
+      if (!wrap.isConnected && waveState === 'pending' &&
+          !audio.paused) { /*149: Play laeuft, laden ok*/ }
+      else if (!wrap.isConnected) return; /*149/10326*/
       waveState = 'loading';
       voicePeaks146(src).then(function (peaks) {
         waveState = 'ready';
@@ -14788,6 +14869,10 @@
     });
     if (typeof IntersectionObserver !== 'undefined') {
       var io = new IntersectionObserver(function (entries) {
+        /*149/10326: Re-Render entfernt Player oft vor dem
+          Sichtbarwerden - Observer dann beenden statt
+          ewig zu halten / fuer losgeloesten Player laden. */
+        if (!wrap.isConnected) { io.disconnect(); return; }
         if (entries.some(function (e) { return e.isIntersecting; })) {
           io.disconnect(); loadWave();
         }
@@ -16086,6 +16171,11 @@
               els.matchName.textContent =
                 nameOf(freshMatch146.user);
               els.matchName.title = nameOf(freshMatch146.user);
+              /*149/10324: Titel-Aria mit umbenennen. */
+              if (els.matchName.parentElement)
+                els.matchName.parentElement.setAttribute(
+                  'aria-label', 'Profil von ' +
+                  nameOf(freshMatch146.user) + ' anzeigen');
               /*148/10234: Meta/Aria oben mit umbenennen*/
               if (!isDatingTestProfile(freshMatch146.user))
                 els.matchMeta.textContent =
@@ -16502,13 +16592,17 @@
   }
   function queue146Save(list146) {
     var mine147 = list146.slice(0, 20);
+    var saved149 = false;
     try {
+      /*149: fremde Eintraege nicht auf 20 abschneiden -
+         Platz ist 40 gesamt, eigene max. 20. */
       var foreign147 = queue147LoadAll().filter(function (q) {
         return state.myId == null || q.owner == null ||
           String(q.owner) !== String(state.myId);
-      }).slice(0, 20);
+      }).slice(0, Math.max(0, 40 - mine147.length));
       localStorage.setItem(QUEUE146_KEY,
         JSON.stringify(foreign147.concat(mine147)));
+      saved149 = true;
     } catch (e) {}
     /*147: Status in Liste/Raum/Freund/Match sichtbar. */
     document.querySelectorAll('[data-queue147]')
@@ -16519,6 +16613,21 @@
             'werden bei Verbindung gesendet (noch nicht gesendet).'
           : '';
       });
+    return saved149; /*149 ehrlich: voll = nicht geparkt*/
+  }
+  /*149 PWA Offline-Queue: Background-Sync registrieren, wo
+     der Browser es kann (Chrome/Android). SW stoesst dann
+     offene Fenster an; ohne Sync bleibt online/Start/
+     Rueckkehr der ehrliche Weg. Nie Erfolg behaupten. */
+  function queue149RegisterSync() {
+    try {
+      if (!('serviceWorker' in navigator) ||
+          !navigator.serviceWorker.ready) return;
+      navigator.serviceWorker.ready.then(function (reg149) {
+        if (reg149 && reg149.sync && reg149.sync.register)
+          return reg149.sync.register('flivanto-msg-queue149');
+      }).catch(function () {});
+    } catch (e) {}
   }
   function queue146Add(kind, targetId, body, clientId) {
     if (state.myId == null) return false; /*147 ohne Konto nie parken*/
@@ -16529,7 +16638,11 @@
     list146.push({ kind: kind, targetId: targetId, body: body,
       client_msg_id: clientId, queued_at: Date.now(),
       owner: String(state.myId) });
-    queue146Save(list146);
+    /*149: nur geparkt behaupten, wenn echt gespeichert. */
+    if (!queue146Save(list146) || !queue146Load().some(
+        function (q) { return q.client_msg_id === clientId; }))
+      return false;
+    queue149RegisterSync();
     return true;
   }
   var queue146Flushing = false;
@@ -16605,6 +16718,25 @@
     queue147Attempts = {}; /*147 frische Verbindung, frisch zaehlen*/
     queue146Flush();
   });
+  /*149: Rueckkehr in die App / SW-Sync-Anstoss sendet
+     Geparktes (kein Update-Check, kein Banner). */
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && navigator.onLine) queue146Flush();
+  });
+  window.addEventListener('message', function (ev149) {
+    if (ev149.origin === location.origin && ev149.data &&
+        ev149.data.type === 'flivanto:queue-flush149')
+      queue146Flush();
+  });
+  try {
+    if ('serviceWorker' in navigator)
+      navigator.serviceWorker.addEventListener('message',
+        function (ev149) {
+          if (ev149.data &&
+              ev149.data.type === 'flivanto:queue-flush149')
+            queue146Flush();
+        });
+  } catch (e) {}
   function sendTextMessage(kind) {
     var ui = textUi(kind);
     if (!ui.input) return;
