@@ -1452,9 +1452,6 @@ body.in-room .stage{background:transparent}
 .ludo-board.anim-play-shatter [data-ludo-kick-badge]{opacity:1}
 /* 6313: Wuerfel bei den Figuren an der Haus-Ecke (genau einer
    je Spieler, Spielerfarbe, Zug-Spieler leuchtet). */
-.ludo-home-die{position:absolute;z-index:7;transform:translate(-50%,-50%);pointer-events:none;line-height:0}
-.ludo-home-die .die3d.die-small{width:40px;height:40px}
-.ludo-home-die.is-turn{filter:drop-shadow(0 0 10px #4ade80)}
 .die3d.die-small{width:48px;height:48px}
 /* 6314: Felder/Buttons gross beruehrbar >=48px. Der spaetere
    6278-Block senkte vieles auf 44px - hier wieder 48px. Kleine
@@ -1669,25 +1666,6 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
   top:calc(var(--sat,0px) + 176px)}
 .stage:has(>.reconnect-bar:not([hidden])) .stage-hint{display:none}
 .reconnect-bar{max-width:calc(100% - var(--sal,0px) - var(--sar,0px) - 24px)}
-.ludo-home-die{width:min(26px,6.2%);aspect-ratio:1}
-.ludo-home-die .die3d.die-small{
-  width:100%;height:100%;padding:12%;border-radius:22%}
-
-/* 129 (8327, Hats): Mensch-Wuerfel deutlich kleiner, fest
-   (nie transparent), Augen klar, eigener antippbar.
-   Sichtbar 26px/6,2 % Brett in freier Eckzelle - Hausfiguren
-   frei. Trefferflaeche eigener Wuerfel >=48px per ::after
-   (nur can-roll, dann ist keine Figur ziehbar). */
-.ludo-home-die .die3d.die-small{opacity:1;background:linear-gradient(145deg,color-mix(in srgb,var(--die,#e7e5e4) 45%,#fff),var(--die,#d6d3d1) 60%,color-mix(in srgb,var(--die,#a8a29e) 80%,#000));border:2px solid rgba(0,0,0,.55);box-shadow:0 2px 6px rgba(0,0,0,.55);gap:1px}
-.ludo-home-die .die3d.die-empty{opacity:1;font-size:14px}
-.ludo-home-die .die3d i.pip{background:var(--die-pip,#fff);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
-button.ludo-home-die{pointer-events:auto;cursor:pointer;border:0;padding:0;background:none}
-button.ludo-home-die::after{content:"";position:absolute;inset:-11px;border-radius:50%}
-button.ludo-home-die.can-roll{filter:drop-shadow(0 0 8px #4ade80)}
-button.ludo-home-die.can-roll .die3d{outline:2px solid #4ade80;outline-offset:1px}
-button.ludo-home-die:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:50%}
-.ludo-home-die.is-mine .die3d{box-shadow:0 0 0 2px #fff,0 2px 6px rgba(0,0,0,.55)}
-@media (prefers-reduced-motion:reduce){button.ludo-home-die.can-roll{filter:none}}
 
 /* 129 (8327, Hats 23:10): Mensch-Wuerfel Mitte passend.
    Klein (30px/6,8 % Brett), fest, Augen klar, aktive
@@ -1781,12 +1759,9 @@ body.in-room .video-tile.local.screen-share .tile-bg{transform:none}
  .game-card-kniffel .icon{font-size:19px}
 }
 
-/* 130 Nachpruefung 23:24 (Hats: Mitte-Wuerfel, andere
-   weg): Haus-Wuerfel im Live komplett weg - alte
-   .ludo-home-die-Regeln oben sind tot, auch aus altem
-   DOM kann keiner mehr erscheinen. Sichtbar bleibt nur
-   der eine leuchtende Zauber-Wuerfel in der Brettmitte
-   (.ludo-center-die). Status-Zeilen ohne Wuerfel-Set. */
+/* 137 (9184): Haus-Wuerfel weg, tote Regeln entfernt.
+   Nur Zauber-Wuerfel Mitte (.ludo-center-die); Guard
+   unten haelt auch Alt-DOM unsichtbar. */
 .ludo-home-die{display:none!important}
 .player-dice-set:empty{display:none}
 
@@ -1821,3 +1796,7 @@ body.in-room .video-tile.local.screen-share .tile-bg{transform:none}
    kein Broken-Image-Rahmen waehrend Retry (live.js). */
 .host-avatar img,.player-avatar img,.chat-avatar img,
 .video-tile .avatar img{background:linear-gradient(135deg,var(--pink),var(--violet),var(--blue))}
+
+/* 137 KI9: Auto-Badge sichtbar, kompakt; Explainer kurz. */
+.rooms-auto{min-width:0;padding-inline:8px}
+.live-explainer-list{font-size:13.5px}

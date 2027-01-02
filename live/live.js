@@ -813,8 +813,8 @@
     const el = document.getElementById('explainerTurn');
     if(el && state.turnConfigured !== null)
       el.textContent = state.turnConfigured
-        ? 'TURN-Server aktiv.'
-        : 'noch kein TURN-Server – Video kann in manchen Netzen scheitern.';
+        ? 'TURN aktiv.'
+        : 'kein TURN – Video kann in manchen Netzen scheitern.';
   }
   function rememberIce(data){
     // 102 (5612): ICE-Liste pruefen, bevor sie in RTCPeerConnection
@@ -1533,6 +1533,7 @@
   }
   function setRoomsAutoStatus(mode){
     const el = els.roomsAutoStatus; if(!el) return;
+    el.hidden = false; // 137 (9185) Badge war hidden, nie sichtbar
     if(mode === 'auto' && document.hidden) mode = 'paused'; // 120 (7418): im Hintergrund nie "Auto" behaupten
     const label = mode === 'stale' ? '● Veraltet'
       : mode === 'error' ? '● Fehler'
@@ -1541,18 +1542,20 @@
     el.classList.toggle('is-stale', mode === 'stale' || mode === 'paused');
     el.classList.toggle('is-error', mode === 'error');
     const stand = state.roomsUpdatedAt
-      ? ' Letzter Stand: ' + new Date(state.roomsUpdatedAt)
+      ? ' Stand ' + new Date(state.roomsUpdatedAt)
           .toLocaleTimeString('de-DE') + '.' : '';
     const title114 = (mode === 'error'
-      ? 'Die Live-Liste konnte nicht geladen werden. Neuer Versuch läuft automatisch.'
+      ? 'Liste nicht geladen. Neuer Versuch automatisch.'
       : mode === 'stale'
-      ? 'Die gezeigte Live-Liste kann veraltet sein. Neuer Versuch läuft automatisch.'
-      : mode === 'paused' // 130 (8430) Pause ehrlich statt Auto-Text
-      ? 'Die Live-Liste pausiert im Hintergrund und aktualisiert sich bei Rückkehr sofort automatisch.'
-      : 'Die Liste aktualisiert sich automatisch alle paar Sekunden. Im Hintergrund pausiert sie.')
+      ? 'Liste evtl. veraltet. Neuer Versuch automatisch.'
+      : mode === 'paused' // 130 Pause ehrlich statt Auto-Text
+      ? 'Pause im Hintergrund, bei Rückkehr sofort frisch.'
+      : 'Aktualisiert sich alle paar Sekunden.')
       + stand;
-    if(el.title !== title114) el.title = title114; // 114
-    el.setAttribute('aria-label',label.replace('● ','') + ': ' + title114); // 130 Badge auch fuer Screenreader
+    if(el.title !== title114) el.title = title114;
+    const aria137 = label.replace('● ','') + ': ' + title114;
+    if(el.getAttribute('aria-label') !== aria137)
+      el.setAttribute('aria-label',aria137); // 137 kein 5s-Spam
   }
   function clearRoomsRetry(){
     clearTimeout(state.roomsRetryTimer); state.roomsRetryTimer = null;
@@ -3237,7 +3240,7 @@
         // scheitern. Einmal pro Sitzung, Rest (Chat/Herzen/
         // Geschenke/Spiele) laeuft unabhaengig weiter.
         state.turnHintGen = state.roomGen;
-        toast('Video geht gerade nicht – noch kein TURN-Server, in manchen Netzen scheitert es. Chat/Spiele gehen weiter.');
+        toast('Video geht nicht (kein TURN). Chat/Spiele gehen.');
       }
       if(['failed','disconnected'].includes(pc.connectionState)){
         setTimeout(()=>{ if(state.peers.get(peerId) === peer && ['failed','disconnected'].includes(pc.connectionState)) restartPeer(peerId); },2500); // 121 connecting/new nicht abreissen
@@ -3700,7 +3703,7 @@
       ? 'Geschenke gibt es nur im Live.' // 117 (7114) Lobby ehrlich, Karten deaktiviert
       : isHost()
       ? 'Du bist Host – Geschenke bekommst du.'
-      : 'Geschenke = Battle-Punkte. Coins bis 0 nutzbar.'; // 99 Wallet: voller Stand nutzbar
+      : 'Geschenke = Battle-Punkte. Coins bis 0.'; // 99 voller Stand nutzbar
   }
   function renderGifts(force = false){
     /* 71 Karten nicht bei jedem Oeffnen neu bauen (Flackern/Scroll-
@@ -3714,7 +3717,7 @@
       renderGiftLabels(); return; }
     state.giftSig = sig;
     renderGiftStrip();
-    const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length + ' Geschenke';
+    const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length; // 137 kurz
     const heading = $('#giftDialogHeading'); if(heading) heading.textContent = 'Geschenk senden · ' + gifts.length;
     els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join(''); // 113 alle 71, ohne Filter
     $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.gift));
@@ -3727,7 +3730,7 @@
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
     closeGiftActionForm();
     renderGifts();
-    els.giftMessage.textContent = isHost() ? 'Im eigenen Live kannst du dir kein Geschenk senden. Zuschauer senden dir Geschenke.' : '';
+    els.giftMessage.textContent = isHost() ? 'Du bist Host – Geschenke bekommst du.' : '';
     if(!els.giftDialog.open) els.giftDialog.showModal();
     syncBackStack(); // 71: Dialog ueber dem Geschenk-Panel
   }
@@ -4557,7 +4560,7 @@
       : state.me?.role === 'guest' && inLiveVideo(state.me?.user_id)
       ? 'Host startet, du kannst als Gast beitreten.'
       : state.me?.role === 'guest'
-      ? 'Alle 19 Gästeplätze sind belegt – du siehst zu und spielst erst mit, wenn ein Platz frei wird.' // 120 (7412/7417) 20. Gast ehrlich
+      ? '19 Gästeplätze voll – du siehst zu, bis Platz frei wird.' // 120 20. Gast ehrlich
       : 'Nur Host + Gäste spielen. 🙋 Gast werden, wenn Platz frei ist.'; // 117 (7115)
     // 90 (4419): Karten aus games.js (einzige Quelle), gefiltert auf
     // genau die 8 Typen in Vertrags-Reihenfolge - ein 9./fremder
@@ -5354,7 +5357,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=132" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=133" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5466,9 +5469,9 @@
       ? ` style="--active-die:${activeColor129[0]}"` : '';
     const centerLabel129 = active129
       ? (canRoll129
-        ? `Dein ${activeColor129[1]}er Würfel in der Mitte – antippen zum Würfeln`
+        ? `Dein ${activeColor129[1]}er Würfel Mitte – antippen`
         : `${activeColor129[1]}er Würfel in der Mitte, ${nameOf(active129)} ist dran`
-          + (centerVal129 ? ', gewürfelt: ' + centerVal129 : ', noch kein Wurf'))
+          + (centerVal129 ? ': ' + centerVal129 : ''))
       : 'Würfel in der Mitte';
     const centerDice129 = canRoll129
       ? `<button type="button" class="${centerCls129}" data-center-die data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
@@ -5543,15 +5546,14 @@
     const kick = captured && captured.size
       ? '<p class="panel-note" role="status" style="font-weight:1000">🦶 Arschtritt! Geschlagene Figur fliegt ins Haus – 💥 Bildschirm-Scherben!</p>' : '';
     return kick + '<details class="panel-note rules134" data-ludo-rules><summary>📜 Regeln</summary><div style="line-height:1.55">'
-      + '<strong>6 = raus, Pflicht!</strong> + nochmal würfeln · Ein Zauber-Würfel in der Mitte, leuchtet in Spielerfarbe · '
-      + '⏱️ <strong>10s</strong> pro Wurf/Zug · ⚡ <strong>Auto-Blitz:</strong> nach 10s würfelt/zieht es selbst (Pflichtwurf zuerst) · '
-      + '🦶 <strong>Arschtritt:</strong> wer geschlagen wird, fliegt ins Haus, 💥 mit Bildschirm-Scherben · '
-      + '⚠️ <strong>Pflichtwurf:</strong> Kannst du werfen, musst du werfen (🦶-Figur) – andere Figur = ⚡ Blitz-Strafe · '
-      + '💃 Figuren im Ziel tanzen dauerhaft · '
-      + '🛡 Safe-Punkt + ★ Startfeld: dort wird niemand geworfen · '
-      + '🏠 Alle Figuren im Haus/Ziel: 3 Wurf-Versuche für die 6 · '
-      + '🏁 Ziel nur mit exakter Zahl, eigene Figuren im Ziel nicht überspringen · '
-      + '👑 Alle 4 Figuren im Ziel = gewonnen.</div></details>';
+      + '<strong>6=raus, Pflicht!</strong> + nochmal · Würfel Mitte, Spielerfarbe · '
+      + '⏱️ <strong>10s</strong>/Wurf/Zug, dann ⚡ Auto (Pflichtwurf zuerst) · '
+      + '🦶 Geschlagen = Arschtritt ins Haus, 💥 Scherben · '
+      + '⚠️ Pflichtwurf: kannst du werfen, musst du – sonst ⚡ · '
+      + '💃 Ziel-Figuren tanzen · 🛡 Safe/★ Start: kein Werfen · '
+      + '🏠 Alle im Haus/Ziel: 3 Versuche für 6 · '
+      + '🏁 Ziel exakt, eigene dort nicht überspringen · '
+      + '👑 Alle 4 im Ziel = gewonnen.</div></details>';
   }
   function ludoClockKey(game){
     if(!game || game.type !== 'ludo' || game.status !== 'active') return '';
@@ -7759,7 +7761,7 @@
     const gdh = $('#giftDialogHeading');
     if(gdh) gdh.textContent = 'Geschenk senden · ' + giftCountTxt;
     const agb = $('#allGiftsBtn');
-    if(agb) agb.textContent = 'Alle ' + giftCountTxt + ' Geschenke';
+    if(agb) agb.textContent = 'Alle ' + giftCountTxt; // 137 kurz
     $('#startLiveBtn').onclick = startLive;
     // 118: Kein manueller Aktualisieren-/Retry-Knopf - Liste laeuft automatisch.
     $('#flipCameraBtn').onclick = flipCamera;

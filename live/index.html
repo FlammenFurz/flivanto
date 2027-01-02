@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="de">
-<head><script src="/fehler.js?v=132"></script>
+<head><script src="/fehler.js?v=133"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#060218">
   <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=132" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=132"><link rel="manifest" href="/manifest.webmanifest?v=132">
-  <link rel="stylesheet" href="./live.css?v=132">
-  <!-- Snapshot 136 (KI6, 8951-8960), Version ?v=132: Avatar-Fallback (Profilbild statt nur F, Retry statt Cache-F), sonst wie 134: Live fullscreen + Chat-Overlay kleine Symbole, Grid 20, 71 Geschenke nur Live, Gastplatz Host+19, Text/Voice, Spiele nur Host/Gaeste, Zauber-Wuerfel Mitte rollt echt (kein Kreisen), TURN ehrlich fehlt, Kamera/Mikro Hintergrund aus, nur kurze Hinweise -->
+  <link rel="icon" href="/icon.svg?v=133" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=133"><link rel="manifest" href="/manifest.webmanifest?v=133">
+  <link rel="stylesheet" href="./live.css?v=133">
+  <!-- Snapshot 137 (KI9, 9181-9190), ?v=133: Live/Gaming/Geschenke Kern, Wuerfel Mitte, Auto-Live-Badge sichtbar, Texte kurz. Grid 20, 71 Geschenke nur Live, Spiele nur Host+Gaeste, TURN ehrlich, Hintergrund Kamera/Mikro aus. -->
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -21,12 +21,12 @@
         <section id="liveExplainer" class="live-explainer" aria-labelledby="liveExplainerHeading">
           <div class="live-explainer-head"><h2 id="liveExplainerHeading">🔴 Live kurz erklärt</h2><button id="liveExplainerHideBtn" class="secondary compact" type="button">Verstanden</button></div>
           <ul class="live-explainer-list">
-            <li>🔴 <strong>Starten:</strong> Kamera antippen, Titel, „Live starten“. Zuschauen: Live antippen, Kamera/Mikro bleiben aus.</li>
-            <li>🙋 <strong>Gast:</strong> anfragen, Host entscheidet. Host + 19 Gäste = 20, nur sie spielen.</li>
-            <li>💬 <strong>Chat:</strong> Text + ➤ oder 🎙️ Sprache (max. 2 Min.). 🎁 <span id="explainerGiftCount">71</span> Geschenke, nur im Live an den Host.</li>
-            <li>🎲 <strong>Mensch:</strong> Zauber-Würfel in der Mitte, nur wer dran ist tippt ihn an. 6 = raus + nochmal, ⏱️ 10 s, 🦶 Pflichtwurf sonst ⚡.</li>
-            <li>📡 <strong>Verbindung:</strong> <span id="explainerTurn">noch kein TURN-Server – Video kann in manchen Netzen scheitern.</span></li>
-            <li>📵 Hintergrund: Kamera + Mikro gehen aus. 🤖 Test-Bots sind gekennzeichnet.</li>
+            <li>🔴 <strong>Starten:</strong> Kamera antippen, Titel, „Live starten“. Zuschauen: Live antippen (Kamera/Mikro aus).</li>
+            <li>🙋 <strong>Gast:</strong> anfragen, Host entscheidet. Host+19=20, nur sie spielen.</li>
+            <li>💬 <strong>Chat:</strong> Text ➤ oder 🎙️ (max. 2 Min.). 🎁 <span id="explainerGiftCount">71</span> nur im Live an Host.</li>
+            <li>🎲 <strong>Mensch:</strong> Würfel Mitte, nur wer dran ist tippt. 6=raus+nochmal, ⏱️10s, Pflichtwurf sonst ⚡.</li>
+            <li>📡 <strong>Verbindung:</strong> <span id="explainerTurn">kein TURN – Video kann in manchen Netzen scheitern.</span></li>
+            <li>📵 Hintergrund: Kamera+Mikro aus. 🤖 Test-Bots gekennzeichnet.</li>
             <li>🛟 Fehler: ⋯ → „Support / Fehler melden“.</li>
           </ul>
         </section>
@@ -82,7 +82,7 @@
               </div>
               <div id="guestReqBar" class="guest-req-bar" hidden></div>
               <div id="reconnectBar" class="reconnect-bar" hidden>
-                <span id="reconnectText">Verbindung unterbrochen. Wir versuchen es weiter …</span>
+                <span id="reconnectText">Verbindung weg – neuer Versuch …</span>
                 <button id="reconnectBtn" class="mini" type="button">Erneut verbinden</button>
               </div>
               <div id="liveChatOverlay" class="live-chat-overlay">
@@ -163,7 +163,7 @@
                 <button id="allGiftsBtn" class="secondary compact" type="button">Alle 71</button>
               <button type="button" class="sheet-close" data-sheet-close aria-label="Geschenke schließen">×</button></div>
               <div id="giftStrip" class="gift-strip"></div>
-              <p class="panel-note" id="giftPanelNote">Geschenke = Battle-Punkte, Herzen ×3.</p>
+              <p class="panel-note" id="giftPanelNote">Geschenke = Battle-Punkte.</p>
             </section>
 
             <section id="interactivePanel" class="panel interactive-panel" aria-labelledby="interactiveHeading">
@@ -189,7 +189,7 @@
 
           <aside class="side-column">
             <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
-              <div class="panel-head"><h2 id="playersHeading">🙋 Gäste, Spieler &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
+              <div class="panel-head"><h2 id="playersHeading">🙋 Gäste &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
               <button id="guestRequestBtn" class="primary compact" type="button" hidden>🙋 Gast werden</button>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
@@ -209,7 +209,7 @@
 
     <dialog id="giftDialog" class="gift-dialog">
       <form method="dialog" class="dialog-head"><h2 id="giftDialogHeading">Geschenk senden · 71</h2><button class="icon-button" type="submit" aria-label="Schließen">×</button></form>
-      <p class="dialog-note" id="giftDialogNote">Nur an den Host. Coins bis 0. Ab 100 Coins zweimal tippen.</p>
+      <p class="dialog-note" id="giftDialogNote">Nur an Host. Coins bis 0. Ab 100: 2× tippen.</p>
       <div id="giftAction" class="gift-action" hidden>
         <h3 id="giftActionTitle"></h3>
         <p id="giftActionNote" class="panel-note"></p>
@@ -222,7 +222,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=132"></script>
-  <script src="./live.js?v=132"></script>
+  <script src="./games.js?v=133"></script>
+  <script src="./live.js?v=133"></script>
 </body>
 </html>
