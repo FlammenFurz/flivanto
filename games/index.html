@@ -1,23 +1,32 @@
-<!doctype html><html lang="de"><head><script src="/fehler.js?v=132"></script><meta charset="utf-8">
+<!doctype html><html lang="de"><head><script src="/fehler.js?v=133"></script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#060218">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=132" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=132">
-<link rel="manifest" href="/manifest.webmanifest?v=132">
-<link rel="stylesheet" href="games.css?v=132">
+<link rel="icon" href="/icon.svg?v=133" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=133">
+<link rel="manifest" href="/manifest.webmanifest?v=133">
+<link rel="stylesheet" href="games.css?v=133">
 </head><body>
-<!-- Snapshot 136 (KI1, 8901-8910, Version
-     2027.01.02-132): EIN Zauber-Wuerfel Brettmitte
+<!-- Snapshot 137 (KI5, 9141-9150): EIN Zauber-Wuerfel
+     Brettmitte, aktive Farbe nur wenn wirklich dran
+     (sonst neutral), rollt gerade ueber Brett statt
+     kreisen/tumble, Figuren Hin+Rueck um + gleiches
+     Feld auf, sequentiell 980ms, Fallback-Roll
+     abbrechbar (Raumwechsel raeumt Timer/Funken/
+     Knock/rollingUntil). mensch3d137.js + Aliase 137
+     erstellt Integrator, Refs meiner Dateien ?v=133
+     (Icon/Manifest/fehler.js Integrator). AUDIT137-KI5. -->
+<!-- Snapshot 137 (KI1, 8901-8910, Version
+     2027.01.02-133): EIN Zauber-Wuerfel Brettmitte
      aktive Farbe, rollt echt gerade ueber Spielfeld
      statt kreisen, Augen wechseln, Landung klar,
      Figuren um/gleiches Feld auf, sequentiell,
      Hauswuerfel weg. Unnoetige Texte entfernt/
      gekuerzt (Kopf/Schritte, doppelte Hinweise),
      Regeln/Status bleiben. Refs meiner Dateien
-     ?v=132 (Icon/Manifest Integrator). AUDIT135-KI1. -->
+     ?v=133 (Icon/Manifest Integrator). AUDIT135-KI1. -->
 <!-- Snapshot 134 (KI1, 8801-8810, Version
-     2027.01.02-132): Zauber-Mensch EIN Wuerfel
+     2027.01.02-133): Zauber-Mensch EIN Wuerfel
      Brettmitte aktive Farbe leuchtet, rollt EINE
      gerade Linie Mitte->Brettseite->dieselbe Linie
      zurueck (kein Kreisen/Orbit/Zigzag/Huepfen),
@@ -27,13 +36,13 @@
      strikt sequentiell vor Arschtritt/Scherben/Blitz,
      Ziel-Tanz, 10s System, Haus-Wuerfel weg, 2D/3D
      gleicher Plan mensch3d134.js, Refs meiner Dateien
-     ?v=132 (Icon/Manifest Integrator). -->
+     ?v=133 (Icon/Manifest Integrator). -->
 <!-- Snapshot 133 (KI4, 8731-8740): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Raum
      erstellen genau 1 + Ersteller Mitglied, Tab-
      wechsel/App verlassen Raum beendet (Beacon/
      Leave, reason-Feld wie Backend), Liste keine
-     Doppel/alte Raeume, mensch3d133.js, Refs ?v=132. -->
+     Doppel/alte Raeume, mensch3d133.js, Refs ?v=133. -->
 <!-- Snapshot 129 (KI4, 8331-8340): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Mensch
      Raum genau 1 + Ersteller Mitglied, EIN Wuerfel
@@ -868,7 +877,7 @@
   <summary>📖 Regeln aller 8 Spiele</summary>
  <p class="hint">🔴🟡 <strong>Vier gewinnt (7 × 6):</strong> Spalte antippen, Stein fällt hinein. Vier in einer Reihe gewinnt. Rot beginnt.</p>
  <p class="hint">❌⭕ <strong>Tic-Tac-Toe (3 × 3):</strong> Freies Feld antippen (X beginnt). Drei in einer Reihe gewinnen.</p>
- <p class="hint">🎲 <strong>Mensch ärgere dich nicht:</strong> 6 = raus + nochmal. Zauber-Würfel Mitte leuchtet in Spielerfarbe, nur wer dran ist tippt ihn an. ⏱️ 10 s/Zug, sonst Systemzug. 🦶 Werfen Pflicht – sonst ⚡ Blitz. 🛡️ Safe/Start: nicht werfbar. Ziel-Figuren tanzen.</p>
+ <p class="hint">🎲 <strong>Mensch ärgere dich nicht:</strong> 6 = raus + nochmal. Ein Zauber-Würfel Mitte leuchtet in der Farbe, wer dran ist – nur der tippt ihn an. Er rollt über das Brett und wirft Figuren im Weg um, sie stehen auf demselben Feld wieder auf. ⏱️ 10 s/Zug, sonst Systemzug. 🦶 Werfen Pflicht – sonst ⚡ Blitz. 🛡️ Safe/Start: nicht werfbar. Ziel-Figuren tanzen.</p>
  <p class="hint">🎲 <strong>Kniffel:</strong> 5 Würfel, bis 3 Würfe – Würfel antippen zum Behalten. Dann freie Kategorie eintragen (Einer–Sechser, ab 63 oben +35 Bonus, Pasch, Full House, Straßen, Kniffel, Chance).</p>
  <p class="hint">🃏 <strong>Mau-Mau:</strong> Leuchtende Karte legen, sonst ziehen. 7 = nächste/r zieht 2, 8 = setzt aus, Ass = nochmal, Bube = Wunschfarbe. Eine Karte übrig = „Mau!“. Wer keine Karte mehr hat, gewinnt.</p>
  <p class="hint">🀄 <strong>Domino:</strong> Leuchtenden Stein an ein offenes Ende legen (links/rechts). Passt nichts: ziehen oder passen. Wer alle Steine los ist, gewinnt.</p>
@@ -877,9 +886,9 @@
  <p class="hint">🤖 Bot Tim / Bot Lisa (KI), normal. Platz übernehmbar, Stand bleibt.</p>
  </details>
 </main>
-<script src="../live/games.js?v=132"></script>
-<script src="mensch3d136.js?v=132"></script>
-<script src="games.js?v=132"></script>
+<script src="../live/games.js?v=133"></script>
+<script src="mensch3d137.js?v=133"></script>
+<script src="games.js?v=133"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht

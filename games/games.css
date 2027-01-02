@@ -3634,7 +3634,7 @@ html{scroll-padding-bottom:calc(112px +
  .ludo-center-die134.active .dice-scene{animation:none}}
 @media print{.mensch3d134-wrap{display:none!important}}
 
-/* ===== Snapshot 136 (KI1, 8901-8910) Zauber-Wuerfel =====
+/* ===== Snapshot 137 (KI1, 8901-8910) Zauber-Wuerfel =====
    EIN Wuerfel Brettmitte (40px/64px Treffer), aktive
    Spielerfarbe (--pc), rollt gerade ueber Spielfeld
    (JS rollCenterDie135), Landung klar, Figuren um/
@@ -3658,9 +3658,9 @@ html{scroll-padding-bottom:calc(112px +
 .ludo-center-die135 .dice3d.rolling{animation:none;
  will-change:transform}
 .magic-spark135{animation-duration:.3s}
-.mensch3d136-wrap{position:absolute;inset:0;
+.mensch3d137-wrap{position:absolute;inset:0;
  overflow:hidden;pointer-events:none}
-.mensch3d136-canvas{touch-action:none;
+.mensch3d137-canvas{touch-action:none;
  overscroll-behavior:contain}
 .board3d-scene.webgl135-on .ludo-token.in-goal .pawn3d{
  animation:none!important}
@@ -3672,4 +3672,49 @@ html{scroll-padding-bottom:calc(112px +
 @media(prefers-reduced-motion:reduce){
  .magic-spark135{display:none}
  .ludo-center-die135.active .dice-scene{animation:none}}
-@media print{.mensch3d136-wrap{display:none!important}}
+@media print{.mensch3d137-wrap{display:none!important}}
+
+/* ===== Snapshot 137 (KI5, 9141-9150) Zauber-Wuerfel =====
+   EIN Wuerfel Brettmitte (40px/64px Treffer), aktive
+   Spielerfarbe (--pc) nur wenn wirklich dran, sonst
+   neutral/inactive ohne Glow. Rollt EINE gerade Linie
+   ueber das Brett und zurueck (JS rollCenterDie137,
+   Fallback identisch), kein Kreisen/Tumble/Huepfen.
+   Figuren Hin+Rueck je 240ms um, gleiches Feld auf.
+   Hauswuerfel weg. mensch3d137.js: Integrator. */
+.ludo-center-die137{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ padding:12px;z-index:21}
+.ludo-center-die137 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important}
+.ludo-center-die137.active .dice-scene{
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),
+  0 0 34px var(--pc)}
+.ludo-center-die137.inactive .dice-scene{box-shadow:none}
+.ludo-center-die137.dice-rolling137,
+.ludo-center-die137.dice-rolling134{pointer-events:none}
+.ludo-center-die137.dice-rolling137 .dice-scene,
+.ludo-center-die137.dice-rolling134 .dice-scene{
+ animation:none;will-change:transform;
+ box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),
+  0 0 48px var(--pc)}
+.ludo-center-die137 .dice3d.rolling{animation:none;
+ will-change:transform}
+.magic-spark137{animation-duration:.3s}
+.mensch3d137-wrap{position:absolute;inset:0;
+ overflow:hidden;pointer-events:none}
+.mensch3d137-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl137-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl137-on .ludo-dice-layer109{z-index:20}
+.ludo-house-die109:not(.ludo-center-die137):not(.ludo-center-die135):not(.ludo-center-die134):not(.ludo-center-die130):not(.ludo-center-die129),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+@media(prefers-reduced-motion:reduce){
+ .magic-spark137{display:none}
+ .ludo-center-die137.active .dice-scene{animation:none}}
+@media print{.mensch3d137-wrap{display:none!important}}

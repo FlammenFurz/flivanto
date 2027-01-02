@@ -1,15 +1,27 @@
-// Snapshot 136 (KI1, Aufgaben 8901-8910, Version
-// 2027.01.02-132): EIN Zauber-Wuerfel Brettmitte
+// Snapshot 137 (KI5, Aufgaben 9141-9150): EIN Zauber-
+// Wuerfel Brettmitte, aktive Farbe nur wenn wirklich
+// dran (sonst neutral, keine Farb-Luege, Wuerfel bleibt
+// sichtbar), rollt gerade ueber Brett statt kreisen/
+// tumble (rollCenterDie137 bevorzugt, 135/134/133-
+// Fallback, lokaler Fallback identische Linie),
+// Figuren Hin+Rueck um + gleiches Feld auf, strikt
+// sequentiell 980ms. Fallback-Roll jetzt abbrechbar
+// (Timer/WAAPI/Funken/Knock-Registry, Raumwechsel
+// raeumt alles inkl. Scene-Klasse + rollingUntil).
+// mensch3d137.js erstellt Integrator (Aliase 137 +
+// P1-Cancel dort). Refs ?v=133. AUDIT137-KI5.
+// Snapshot 137 (KI1, Aufgaben 8901-8910, Version
+// 2027.01.02-133): EIN Zauber-Wuerfel Brettmitte
 // aktive Farbe, rollt echt gerade ueber Spielfeld
 // statt kreisen, Augen wechseln, Landung klar,
 // Figuren um/gleiches Feld auf, sequentiell,
 // Hauswuerfel weg (rollCenterDie135). Unnoetige
 // Texte im Spielebereich entfernt/gekuerzt (Kopf/
 // Schritte, Ansicht-Hinweise, doppelte Status-
-// Saetze), Regeln/Status bleiben. Refs ?v=132.
+// Saetze), Regeln/Status bleiben. Refs ?v=133.
 // AUDIT135-KI1. Basis 134:
 // Snapshot 134 (KI1, Aufgaben 8801-8810, Version
-// 2027.01.02-132): Zauber-Mensch Wuerfel rollt RICHTIG:
+// 2027.01.02-133): Zauber-Mensch Wuerfel rollt RICHTIG:
 // EIN Wuerfel Brettmitte, aktive Farbe leuchtet, EINE
 // gerade Linie Mitte->Brettseite->dieselbe Linie zurueck
 // Mitte (kein Kreisen/Orbit/Zigzag/Huepfen), Drehachse
@@ -23,7 +35,7 @@
 // gerade. Haus-Wuerfel bleiben weg. Refs ?v=130.
 // AUDIT134-KI1.
 // Snapshot 134 (KI6, Aufgaben 8851-8860), Version
-// 2027.01.02-132: Pending-Leave-Retry feuert nicht mehr,
+// 2027.01.02-133: Pending-Leave-Retry feuert nicht mehr,
 // waehrend man schon in einem NEUEN Raum ist (Server
 // verlaesst sonst alle eigenen Raeume inkl. neuem);
 // Reopen-Marke wird nur fuer genau den verlassenen Raum
@@ -6082,6 +6094,17 @@
       // mitnehmen (zweiter Finger tippt Beitreten, erster
       // laesst im neuen Raum los = Geist-Zug/versetzte Karte).
       clearDragState92();
+      // 137: Fallback-Wuerfelroll des alten Raums abbrechen
+      // (Timer/WAAPI/Funken/Knock), kein Geist-Umwerfen im
+      // neuen Raum (Morph-Knoten). Modul-Cancel macht reset().
+      if (typeof cancelCenterDieRoll137 === 'function')
+        cancelCenterDieRoll137(document);
+      document.querySelectorAll('.magic-spark137,' +
+        '.magic-spark135').forEach(function (sp137) {
+        if (sp137.remove) sp137.remove();
+        else if (sp137.parentNode)
+          sp137.parentNode.removeChild(sp137);
+      });
       document.querySelectorAll('.ludo-token').forEach(function (tok) {
         // Snapshot 85: Animations-Klassen des alten Raums weg.
         if (tok.classList) {
@@ -6091,6 +6114,14 @@
           tok.classList.remove('grabbing85'); // Snapshot 86
           tok.classList.remove('kicking106');
           tok.classList.remove('blitz-hit106');
+          // 137: Knock-Klassen/Delay nie in neuen Raum.
+          tok.classList.remove('dice-knocked134');
+          tok.classList.remove('dice-knocked130');
+          tok.classList.remove('dice-knocked129');
+          tok._knock130Gen = (tok._knock130Gen || 0) + 1;
+          tok._knock133Gen = (tok._knock133Gen || 0) + 1;
+          if (tok.style && tok.style.removeProperty)
+            tok.style.removeProperty('--knock130-delay');
         }
         var pawn85 = tok.querySelector && tok.querySelector('.pawn3d');
         if (pawn85 && pawn85.classList) {
@@ -6578,7 +6609,10 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D134 || // 134
+  var mensch3d120 = window.FlivantoMensch3D137 || // 137
+    window.FlivantoMensch3D137 ||
+    window.FlivantoMensch3D135 ||
+    window.FlivantoMensch3D134 || // 134
     window.FlivantoMensch3D133 ||
     window.FlivantoMensch3D132 ||
     window.FlivantoMensch3D131 ||
@@ -7705,7 +7739,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d136-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d136="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d137-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d137="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7870,6 +7904,63 @@
       setTimeout(done106, reducedMotion() ? 60 : 980);
     }
   }
+  // 137: Lokaler Fallback-Roll (ohne mensch3d-Modul) ist
+  // abbrechbar. Registry am Center-Knoten: Timer, WAAPI,
+  // Funken, Knock-Figuren. Cancel raeumt ALLES (Klassen,
+  // Scene-Schatten, rollingUntil, Knock-Generationen),
+  // damit Raumwechsel/Neustart kein Geist-Umwerfen und
+  // keine Sperre in den neuen Raum traegt. Figuren stehen
+  // dabei exakt auf ihrem Feld (left/top nie angefasst).
+  function cancelCenterDieRoll137(root137) {
+    if (!root137 || !root137.querySelectorAll) return;
+    root137.querySelectorAll('.ludo-center-die137,' +
+      '.ludo-center-die135,.ludo-center-die134,' +
+      '.ludo-center-die130,.ludo-center-die129')
+      .forEach(function (c137) {
+        (c137._dieRollTimers137 || []).forEach(function (t137) {
+          clearTimeout(t137); });
+        c137._dieRollTimers137 = [];
+        [c137._dieRoll130, c137._dieRollAnim137,
+          c137._settle137].forEach(function (a137) {
+          if (a137) try { a137.cancel(); } catch (e137) {} });
+        c137._dieRoll130 = null; c137._dieRollAnim137 = null;
+        c137._settle137 = null;
+        (c137._dieSparks137 || []).forEach(function (sp137) {
+          if (sp137.parentNode)
+            sp137.parentNode.removeChild(sp137); });
+        c137._dieSparks137 = [];
+        (c137._dieKnockToks137 || []).forEach(function (tok137) {
+          tok137._knock130Gen =
+            (tok137._knock130Gen || 0) + 1;
+          tok137._knock133Gen =
+            (tok137._knock133Gen || 0) + 1;
+          if (tok137.classList) {
+            tok137.classList.remove('dice-knocked134');
+            tok137.classList.remove('dice-knocked130');
+            tok137.classList.remove('dice-knocked129');
+          }
+          if (tok137.style && tok137.style.removeProperty)
+            tok137.style.removeProperty('--knock130-delay');
+        });
+        c137._dieKnockToks137 = [];
+        if (c137.classList) {
+          c137.classList.remove('dice-rolling134');
+          c137.classList.remove('dice-rolling137');
+        }
+        var die137 = c137.querySelector &&
+          c137.querySelector('.dice3d');
+        if (die137) {
+          die137._rollGen117 = (die137._rollGen117 || 0) + 1;
+          if (die137.classList) die137.classList.remove('rolling');
+          if (die137.dataset) delete die137.dataset.rollingUntil106;
+          die137._rollAnim106 = null;
+          var scene137 = die137.parentElement;
+          if (scene137 && scene137.classList)
+            scene137.classList.remove('dice-rolling106');
+          if (scene137) scene137._settle133 = null;
+        }
+      });
+  }
   // 134 (KI1): Zauber-Wuerfel ROLLT RICHTIG gerade ueber
   // das Brett, NICHT kreisen/orbiten/zigzag/huepfen:
   // EINE gerade Linie Brettmitte -> Brettseite -> auf
@@ -7891,6 +7982,9 @@
   // mit identischer Linie/Zeit/Drehung. Reduced Motion:
   // kein Rollen/Umwerfen, Ergebnis steht klar.
   function diceRollOverBoard134(box) {
+    if (mensch3d120 && mensch3d120.rollCenterDie137)
+      return mensch3d120.rollCenterDie137(box,
+        { reduced: reducedMotion() });
     if (mensch3d120 && mensch3d120.rollCenterDie135)
       return mensch3d120.rollCenterDie135(box,
         { reduced: reducedMotion() });
@@ -7901,8 +7995,9 @@
       return mensch3d120.rollCenterDie133(box,
         { reduced: reducedMotion() });
     var center134 = box && box.querySelector(
-      '.ludo-center-die135,.ludo-center-die134,' +
-      '.ludo-center-die130,.ludo-center-die129');
+      '.ludo-center-die137,.ludo-center-die135,' +
+      '.ludo-center-die134,.ludo-center-die130,' +
+      '.ludo-center-die129');
     var die134 = center134 && center134.querySelector('.dice3d');
     if (!die134) return false;
     if (reducedMotion() || !center134.animate ||
@@ -7960,12 +8055,18 @@
           ay134.toFixed(4) + ',0,' +
           (maxAng134 * f134).toFixed(1) + 'deg)' + base134 });
     }
-    if (center134._dieRoll130) {
-      try { center134._dieRoll130.cancel(); } catch (e) {}
-    }
-    if (die134._rollAnim106) {
-      try { die134._rollAnim106.cancel(); } catch (e) {}
-    }
+    // 137: vorherigen Fallback-Roll komplett abbrechen
+    // (Timer/Funken/Knock), dann Registry frisch fuellen.
+    cancelCenterDieRoll137(box);
+    center134._dieRollTimers137 = [];
+    center134._dieSparks137 = [];
+    center134._dieKnockToks137 = [];
+    var timer137 = function (fn137, ms137) {
+      var id137 = setTimeout(fn137, ms137);
+      center134._dieRollTimers137.push(id137);
+      return id137;
+    };
+    center134.classList.add('dice-rolling137');
     center134.classList.add('dice-rolling134');
     die134.classList.add('rolling');
     var scene134 = die134.parentElement;
@@ -7975,31 +8076,45 @@
       String(Date.now() + TRAVEL134 + SETTLE134);
     var gen134 = (die134._rollGen117 || 0) + 1;
     die134._rollGen117 = gen134;
-    center134._dieRoll130 = center134.animate(
-      centerFrames134, { duration: TRAVEL134,
-        easing: 'linear', fill: 'forwards' });
-    die134._rollAnim106 = die134.animate(dieFrames134,
-      { duration: TRAVEL134, easing: 'linear',
-        fill: 'forwards' });
-    if (scene134 && scene134.animate) {
-      if (scene134._settle133) {
-        try { scene134._settle133.cancel(); } catch (e) {}
+    try {
+      center134._dieRoll130 = center134.animate(
+        centerFrames134, { duration: TRAVEL134,
+          easing: 'linear', fill: 'forwards' });
+      die134._rollAnim106 = die134.animate(dieFrames134,
+        { duration: TRAVEL134, easing: 'linear',
+          fill: 'forwards' });
+      center134._dieRollAnim137 = die134._rollAnim106;
+      if (scene134 && scene134.animate) {
+        scene134._settle133 = scene134.animate([
+          { transform: 'scale(1)', offset: 0 },
+          { transform: 'scale(1.16)', offset: 0.35 },
+          { transform: 'scale(1)', offset: 1 }
+        ], { duration: SETTLE134, delay: TRAVEL134,
+          easing: 'ease-out', fill: 'forwards' });
+        center134._settle137 = scene134._settle133;
       }
-      scene134._settle133 = scene134.animate([
-        { transform: 'scale(1)', offset: 0 },
-        { transform: 'scale(1.16)', offset: 0.35 },
-        { transform: 'scale(1)', offset: 1 }
-      ], { duration: SETTLE134, delay: TRAVEL134,
-        easing: 'ease-out', fill: 'forwards' });
+    } catch (e137) {
+      // 137: WAAPI-Fehler darf keine Klassen/Sperre
+      // stehen lassen - Ergebnis steht klar in der Mitte,
+      // Queue-Schritt (980ms) bleibt trotzdem sequentiell.
+      cancelCenterDieRoll137(box);
+      return true;
     }
-    setTimeout(function () {
+    timer137(function () {
       if (die134._rollGen117 !== gen134) return;
+      center134.classList.remove('dice-rolling137');
       center134.classList.remove('dice-rolling134');
       die134.classList.remove('rolling');
       if (scene134 && scene134.classList)
         scene134.classList.remove('dice-rolling106');
       if (die134.dataset) delete die134.dataset.rollingUntil106;
       die134._rollAnim106 = null;
+      center134._dieRoll130 = null;
+      center134._dieRollAnim137 = null;
+      center134._settle137 = null;
+      center134._dieRollTimers137 = [];
+      center134._dieSparks137 = [];
+      center134._dieKnockToks137 = [];
     }, TRAVEL134 + SETTLE134);
     // Funken exakt auf der geraden Linie, aktive Farbe,
     // Ende <=940ms im Wuerfel-Schritt.
@@ -8013,7 +8128,8 @@
         var sf134 = st134 <= LEG134 ? ease134(slu134)
           : 1 - ease134(slu134);
         var spark134 = document.createElement('span');
-        spark134.className = 'magic-spark135 magic-spark134 ' +
+        spark134.className = 'magic-spark137 magic-spark135 ' +
+          'magic-spark134 ' +
           'magic-spark130 ' +
           'magic-spark129';
         spark134.setAttribute('aria-hidden', 'true');
@@ -8023,8 +8139,9 @@
           Math.round(st134) + 'ms';
         if (pc134) spark134.style.setProperty('--pc', pc134);
         layer134.appendChild(spark134);
+        center134._dieSparks137.push(spark134); // 137
         (function (el134, ms134) {
-          setTimeout(function () {
+          timer137(function () {
             if (el134.parentNode)
               el134.parentNode.removeChild(el134);
           }, ms134);
@@ -8061,8 +8178,9 @@
         ? [out134] : [out134, back134];
       var genTok134 = (tok._knock130Gen || 0) + 1;
       tok._knock130Gen = genTok134;
+      center134._dieKnockToks137.push(tok); // 137
       hits134.forEach(function (delay134) {
-        setTimeout(function () {
+        timer137(function () {
           if (tok._knock130Gen !== genTok134) return;
           if (tok.style.setProperty)
             tok.style.setProperty('--knock130-delay', '0ms');
@@ -8074,7 +8192,7 @@
           tok.classList.add('dice-knocked130');
           tok.classList.add('dice-knocked129');
         }, delay134);
-        setTimeout(function () {
+        timer137(function () {
           if (tok._knock130Gen !== genTok134) return;
           tok.classList.remove('dice-knocked134');
           tok.classList.remove('dice-knocked130');
@@ -8091,7 +8209,9 @@
       });
     });
     if (knockList134.length && mensch3d120) {
-      if (mensch3d120.knock134)
+      if (mensch3d120.knock137)
+        mensch3d120.knock137(knockList134);
+      else if (mensch3d120.knock134)
         mensch3d120.knock134(knockList134);
       else if (mensch3d120.knock130)
         mensch3d120.knock130(knockList134);
@@ -8099,6 +8219,7 @@
     return true;
   }
   var diceRollOverBoard129 = diceRollOverBoard134; // 134
+  var diceRollOverBoard137 = diceRollOverBoard134; // 137
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
     opts = opts || {};
     var known = Number.isInteger(value) && value >= 1 && value <= 6;
@@ -11970,6 +12091,15 @@
       var centerMine129 = !!(centerPl129 && room.mySeat != null &&
         String(centerPl129.seat) === String(room.mySeat));
       var centerActive129 = !!(canRoll && centerMine129);
+      // 137: aktive Farbe NUR wenn wirklich jemand dran ist
+      // (ich darf wuerfeln oder turn_seat ist ein Spieler
+      // dieses Raums). Veralteter/weggefallener turn_seat:
+      // der EINE Mitte-Wuerfel bleibt sichtbar, aber neutral
+      // (kein Glow in fremder Farbe, kein "ist dran"-Label).
+      var centerTurnKnown137 = !!(centerActive129 ||
+        turnPi129 >= 0);
+      var centerGlow137 = room.status === 'playing' &&
+        centerTurnKnown137;
       var centerShown129 = centerPl129
         ? (st.phase === 'move' && diceVal ? diceVal
           : diceHist.bySeat[centerPl129.seat] != null
@@ -11978,22 +12108,30 @@
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
         'aria-label="Ein Würfel in der Brettmitte in der Farbe des Spielers, der dran ist">' +
         (centerPl129
-          ? '<div class="ludo-house-die109 ludo-center-die135 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
-            (room.status === 'playing' ? ' active' : ' inactive') +
+          ? '<div class="ludo-house-die109 ludo-center-die137 ludo-center-die135 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
+            (centerGlow137 ? ' active' : ' inactive') +
             (centerMine129 ? ' mine' : '') +
-            '" style="--pc:' + playerColor100(centerPi129) + '">' +
+            '" style="--pc:' + (centerTurnKnown137
+              ? playerColor100(centerPi129) : '#8b85b8') + '">' +
             dice3d(centerShown129, false, centerActive129,
-              centerPi129, { seat: centerPl129.seat,
+              centerTurnKnown137 ? centerPi129 : null,
+              { seat: centerPl129.seat,
                 focusKey: 'dice-center',
                 label: (centerActive129
                   ? 'Dein ' + colorName100(centerPi129) +
                     'er Würfel in der Brettmitte leuchtet – antippen zum Würfeln'
-                  : colorName100(centerPi129) + 'er Würfel von ' +
-                    seatLabel(room, centerPl129.seat) +
-                    ' in der Brettmitte' +
-                    (centerShown129 != null
-                      ? ' zeigt ' + centerShown129 : ': noch kein Wurf') +
-                    (room.status === 'playing' ? ', ist dran' : '')) }) +
+                  : centerTurnKnown137
+                    ? colorName100(centerPi129) + 'er Würfel von ' +
+                      seatLabel(room, centerPl129.seat) +
+                      ' in der Brettmitte' +
+                      (centerShown129 != null
+                        ? ' zeigt ' + centerShown129
+                        : ': noch kein Wurf') +
+                      (room.status === 'playing' ? ', ist dran' : '')
+                    : 'Würfel in der Brettmitte' +
+                      (centerShown129 != null
+                        ? ' zeigt ' + centerShown129
+                        : ': noch kein Wurf')) }) +
             '</div>'
           : '') + '</div>';
       html += boardWrap(ludoBoard(room, st, canMove),
@@ -12030,7 +12168,7 @@
           : diceVal && st.phase === 'move'
             ? esc(turnSeat != null ? seatLabel(room, turnSeat) : '') + // 119
               ' hat <strong>' + esc(diceVal) + '</strong> gewürfelt, zieht jetzt.'
-            : turnSeat != null ? esc(seatLabel(room, turnSeat)) + ' würfelt …'
+            : turnPi129 >= 0 ? esc(seatLabel(room, turnSeat)) + ' würfelt …'
               : 'Warten aufs Würfeln …') + '</p>' +
         // 130 Nachpruefung 23:24 (Hats): KEIN zweiter
         // Wuerfel/Knopf - gewuerfelt wird nur mit dem
@@ -12167,7 +12305,7 @@
         best.dispatchEvent(ev111);
       }, true);
     }
-    wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn,.ludo-center-die130');
+    wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn,.ludo-center-die137,.ludo-center-die130');
     // Wuerfeln: nur der Spieler am Zug, eigener farbiger Wuerfel.
     function doRoll() {
       if (!rollAction || !canRoll || roomBusy || queueBusy111() ||
@@ -12367,11 +12505,12 @@
         fx: { shatter: screenShatter106,
           rollOwnDice: function (seat109) {
             if (reducedMotion()) return;
-            if (!diceRollOverBoard129(box)) {
-              var own = box.querySelector('[data-dice-seat="' +
-                selAttr(seat109) + '"] .dice3d');
-              if (own) restartRolling85(own);
-            }
+            // 137: nur gerade ueber das Brett rollen, nie
+            // Tumble/Kreisen auf der Stelle. Kein Mitte-
+            // Wuerfel im DOM = Ergebnis steht klar, der
+            // 980ms-Queue-Schritt bleibt sequentiell.
+            diceRollOverBoard137(box);
+            void seat109;
           },
           spruch: function (fun) { showFunBubble109(box, fun); } },
         onTokenTap: function (ti) {
@@ -12430,11 +12569,8 @@
       if (diceHist.justRolledSeat != null) // 120 Sitz 0
         enqueueDom107('dice', DUR107.dice, function () {
           if (reducedMotion()) return;
-          if (!diceRollOverBoard129(box)) {
-            var rolled = box.querySelector('[data-dice-seat="' +
-              selAttr(diceHist.justRolledSeat) + '"] .dice3d');
-            if (rolled) restartRolling85(rolled);
-          }
+          // 137: wie WebGL-Pfad, kein Tumble-Fallback.
+          diceRollOverBoard137(box);
         });
       if (pendingBlitz106) {
         enqueueDom107('blitz', DUR107.blitz, function () {
