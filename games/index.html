@@ -1,19 +1,30 @@
-<!doctype html><html lang="de"><head><script src="/fehler.js?v=135"></script><meta charset="utf-8">
+<!doctype html><html lang="de"><head><script src="/fehler.js?v=137"></script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#060218">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=135" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=135">
-<link rel="manifest" href="/manifest.webmanifest?v=135">
-<link rel="stylesheet" href="games.css?v=135">
+<link rel="icon" href="/icon.svg?v=137" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=137">
+<link rel="manifest" href="/manifest.webmanifest?v=137">
+<link rel="stylesheet" href="games.css?v=137">
 </head><body>
+<!-- Snapshot 141 (KI5, 9541-9550): genau 8 Spiele,
+     Zauber-Mensch nur EIN Mitte-Wuerfel (141/140/139),
+     rollt gerade ueber Brett, Figuren um/auf gleiches
+     Feld, Raum Tab/App beendet, mensch3d141.js statt
+     140. Refs ?v= Integrator. AUDIT141-KI5. -->
+<!-- Snapshot 140 (KI3, 9421-9430): Maximum Design
+     Spieleliste genau 8 inkl. Kniffel (CSS 140,
+     Akzent je Spiel, Handy schnell ohne Gross-
+     Blur/Fixed-Background), Raum Tab/App beendet
+     UI mit Grund-Meldung + BFCache-Erklaerung.
+     Refs ?v=137 Integrator. AUDIT140-KI3. -->
 <!-- Snapshot 139 (KI4, 9331-9340): Maximum Design
      Glas/Neon/3D-Hologramm Spieleliste+Raum (CSS 139,
      genau 8 inkl. Kniffel, Handy uebersichtlich/
      schnell, keine Funktion kaputt), Raum Tab/App
      beendet genau 1 (Dedupe voll+getrimmt/Code,
      Shell-Tab-Ziel, Create-Key-4xx). mensch-Datei
-     nicht angefasst, Refs ?v=135 Integrator.
+     nicht angefasst, Refs ?v=137 Integrator.
      AUDIT139-KI4. -->
 <!-- Snapshot 138 (KI6, 9251-9260): genau 8 Spiele,
      EIN Zauber-Wuerfel Mitte immer sichtbar, aktive
@@ -22,7 +33,7 @@
      gleiches Feld auf, sequentiell 980ms, Raum Tab/
      App/Back beendet (auch finished), Liste genau 1
      je Ersteller. mensch3d138.js statt 137, Refs
-     eigener Dateien ?v=135 (fehler/Icon/Manifest/
+     eigener Dateien ?v=137 (fehler/Icon/Manifest/
      live/games.js Integrator). AUDIT138-KI6. -->
 <!-- Snapshot 137 (KI5, 9141-9150): EIN Zauber-Wuerfel
      Brettmitte, aktive Farbe nur wenn wirklich dran
@@ -31,7 +42,7 @@
      Feld auf, sequentiell 980ms, Fallback-Roll
      abbrechbar (Raumwechsel raeumt Timer/Funken/
      Knock/rollingUntil). mensch3d137.js + Aliase 137
-     erstellt Integrator, Refs meiner Dateien ?v=135
+     erstellt Integrator, Refs meiner Dateien ?v=137
      (Icon/Manifest/fehler.js Integrator). AUDIT137-KI5. -->
 <!-- Snapshot 137 (KI1, 8901-8910, Version
      2027.01.02-133): EIN Zauber-Wuerfel Brettmitte
@@ -41,7 +52,7 @@
      Hauswuerfel weg. Unnoetige Texte entfernt/
      gekuerzt (Kopf/Schritte, doppelte Hinweise),
      Regeln/Status bleiben. Refs meiner Dateien
-     ?v=135 (Icon/Manifest Integrator). AUDIT135-KI1. -->
+     ?v=137 (Icon/Manifest Integrator). AUDIT135-KI1. -->
 <!-- Snapshot 134 (KI1, 8801-8810, Version
      2027.01.02-133): Zauber-Mensch EIN Wuerfel
      Brettmitte aktive Farbe leuchtet, rollt EINE
@@ -53,13 +64,13 @@
      strikt sequentiell vor Arschtritt/Scherben/Blitz,
      Ziel-Tanz, 10s System, Haus-Wuerfel weg, 2D/3D
      gleicher Plan mensch3d134.js, Refs meiner Dateien
-     ?v=135 (Icon/Manifest Integrator). -->
+     ?v=137 (Icon/Manifest Integrator). -->
 <!-- Snapshot 133 (KI4, 8731-8740): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Raum
      erstellen genau 1 + Ersteller Mitglied, Tab-
      wechsel/App verlassen Raum beendet (Beacon/
      Leave, reason-Feld wie Backend), Liste keine
-     Doppel/alte Raeume, mensch3d133.js, Refs ?v=135. -->
+     Doppel/alte Raeume, mensch3d133.js, Refs ?v=137. -->
 <!-- Snapshot 129 (KI4, 8331-8340): genau 8 Spiele,
      Spieleliste schoener/Kniffel in Karte, Mensch
      Raum genau 1 + Ersteller Mitglied, EIN Wuerfel
@@ -773,7 +784,7 @@
  </section>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
   <h2>🎮 Raum ohne Live</h2>
-  <p class="roomhint">Anmeldung nötig. <strong>Tabwechsel/App schließen verlässt den Raum</strong> (Host beendet ihn).</p>
+  <p class="roomhint">Anmeldung nötig. <strong>Anderer Reiter, App im Hintergrund oder App schließen verlässt den Raum</strong> – Host beendet ihn für alle, als Gast wird dein Platz frei (Bot kann übernehmen).</p>
   <div class="roomgrid">
    <label>Spiel
     <select id="roomGame" aria-label="Spiel für den Raum"></select>
@@ -903,9 +914,9 @@
  <p class="hint">🤖 Bot Tim / Bot Lisa (KI), normal. Platz übernehmbar, Stand bleibt.</p>
  </details>
 </main>
-<script src="../live/games.js?v=135"></script>
-<script src="mensch3d139.js?v=135"></script>
-<script src="games.js?v=135"></script>
+<script src="../live/games.js?v=137"></script>
+<script src="mensch3d141.js?v=137"></script>
+<script src="games.js?v=137"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht

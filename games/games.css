@@ -3887,3 +3887,119 @@ body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),tran
 .game{background:linear-gradient(155deg,var(--glass2),var(--glass) 55%,rgba(10,8,36,.72));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 34px rgba(0,0,0,.45),0 0 22px rgba(139,61,255,.20)}
 .playbtn,.livebtn{background:linear-gradient(100deg,#ff2e88,#8b3dff 55%,#2277ff);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 10px 24px rgba(0,0,0,.42),0 0 20px rgba(255,46,136,.42)}
 input,select,textarea{background-color:rgba(10,8,36,.66)}
+
+/* ===== Snapshot 140 (KI3, 9421-9430) Maximum Design =====
+   Spieleliste genau 8 inkl. Kniffel, Glas/Neon/3D-
+   Hologramm, Handy uebersichtlich + schnell.
+   Repariert: 139/KI2-Schicht (spaeter, gleiche
+   Spezifitaet) ueberschrieb die Akzent-Karten aus
+   139/KI4 generisch - alle 8 Karten sahen gleich
+   lila aus, Kniffel-Gruen/Mensch-Rot weg. Akzent
+   hier wieder je Spiel. Handy schnell: kein
+   background-attachment:fixed (iOS/Android-Scroll-
+   Ruckeln + Neuzeichnen), kein backdrop-blur auf
+   den grossen Scroll-Panels (GPU), Glas bleibt
+   ueber Verlaeufe. Keine Dauer-Animation. */
+body{background-attachment:scroll}
+.firstgames,.roompanel,.detail,.tools{
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+.game{background:linear-gradient(150deg,
+  color-mix(in srgb,var(--accent126,#7b2bff) 30%,#ffffff14),
+  #12082ed9 58%,#060218f2);
+ border:1px solid color-mix(in srgb,var(--accent126,#7b2bff) 60%,#ffffff2e);
+ box-shadow:inset 0 1px 0 #ffffff4d,
+  inset 0 -14px 24px #00000055,
+  inset 0 3px 0 var(--accent126,#7b2bff),
+  0 10px 24px #00000066,
+  0 0 20px color-mix(in srgb,var(--accent126,#7b2bff) 36%,transparent)}
+@supports not (background:color-mix(in srgb,red 50%,blue)){
+ .game{background:linear-gradient(150deg,#2b1454,#12082e 58%,#060218);
+  border:1px solid #ffffff33}}
+.game .ico{background:linear-gradient(145deg,#ffffff38,
+  color-mix(in srgb,var(--accent126,#7b2bff) 62%,#12082e));
+ box-shadow:inset 0 1px 0 #ffffff80,inset 0 -8px 14px #0000004d,
+  0 8px 16px #00000066,
+  0 0 18px color-mix(in srgb,var(--accent126,#7b2bff) 50%,transparent)}
+.game[data-type="kniffel"] .ico{font-size:17px;letter-spacing:-5px;
+ padding-right:5px;text-shadow:0 0 12px #2ee66bcc,0 2px 6px #000}
+.game .meta{color:#cfc8ff}
+.cardbtns .detailbtn,.cardbtns .playbtn{min-height:44px}
+.cardbtns .detailbtn:active,.cardbtns .playbtn:active{
+ transform:scale(.97)}
+.roommsg{min-height:1.35em}
+@media(max-width:640px){
+ .game{box-shadow:inset 0 1px 0 #ffffff40,
+  inset 0 3px 0 var(--accent126,#7b2bff),
+  0 6px 16px #00000059,
+  0 0 12px color-mix(in srgb,var(--accent126,#7b2bff) 28%,transparent)}}
+@media(max-width:360px){.game[data-type="kniffel"] .ico{font-size:15px}}
+@media(prefers-reduced-motion:reduce){
+ .cardbtns .detailbtn:active,.cardbtns .playbtn:active{
+  transform:none}}
+@media(prefers-reduced-transparency:reduce){
+ .game,.firstgames,.roompanel,.detail{background:#12082e}}
+@media(forced-colors:active){
+ .game,.firstgames,.roompanel,.detail{border:1px solid CanvasText;
+  box-shadow:none;background:Canvas;color:CanvasText}
+ .game::before,.game::after{display:none}}
+@media print{.game,.firstgames,.roompanel{box-shadow:none;
+ background:#fff;color:#000}.game::before,.game::after{display:none}}
+
+/* ===== Snapshot 141 (KI5, 9541-9550) Zauber-Wuerfel =====
+   EIN Wuerfel Brettmitte (40px/64px Treffer), aktive
+   Spielerfarbe (--pc) nur playing+wirklich dran, sonst
+   neutral/inactive ohne Glow, immer sichtbar. Rollt
+   EINE gerade Linie ueber das Brett und zurueck
+   (rollCenterDie141, Fallback identisch), kein Kreisen.
+   Figuren Hin+Rueck je 240ms um, gleiches Feld auf.
+   Hauswuerfel weg. mensch3d141.js statt 140.
+   139/140-Klassen hatten im Spiele-Raum gar kein CSS
+   (nur 138) - 141-Schicht schliesst das. AUDIT141-KI5. */
+.ludo-center-die141{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ padding:12px;z-index:21}
+.ludo-center-die141 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important}
+.ludo-center-die141.active .dice-scene{
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),
+  0 0 34px var(--pc)}
+.ludo-center-die141.inactive .dice-scene{box-shadow:none}
+.ludo-center-die141.dice-rolling141,
+.ludo-center-die141.dice-rolling140,
+.ludo-center-die141.dice-rolling139,
+.ludo-center-die141.dice-rolling138{pointer-events:none}
+.ludo-center-die141.dice-rolling141 .dice-scene,
+.ludo-center-die141.dice-rolling140 .dice-scene,
+.ludo-center-die141.dice-rolling139 .dice-scene{
+ animation:none;will-change:transform;
+ box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),
+  0 0 48px var(--pc)}
+.ludo-center-die141 .dice3d.rolling{animation:none;
+ will-change:transform}
+.ludo-token.dice-knocked141 .pawn3d{
+ animation:diceKnock129 .24s ease-in-out both!important;
+ animation-delay:var(--knock141-delay,0ms)!important;
+ transform-origin:50% 92%}
+.ludo-token.dice-knocked141::after{content:"✦";
+ animation:magicSpark129 .24s ease-out both;
+ animation-delay:var(--knock141-delay,0ms)}
+.magic-spark141{animation-duration:.3s}
+.mensch3d141-wrap{position:absolute;inset:0;
+ overflow:hidden;pointer-events:none}
+.mensch3d141-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl141-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl141-on .ludo-dice-layer109{z-index:20}
+.ludo-house-die109:not(.ludo-center-die141):not(.ludo-center-die140):not(.ludo-center-die139):not(.ludo-center-die138):not(.ludo-center-die137):not(.ludo-center-die135):not(.ludo-center-die134):not(.ludo-center-die130):not(.ludo-center-die129),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.dice-knocked141 .pawn3d{animation:none!important}
+ .magic-spark141,.ludo-token.dice-knocked141::after{
+  display:none}
+ .ludo-center-die141.active .dice-scene{animation:none}}
+@media print{.mensch3d141-wrap{display:none!important}}
