@@ -5467,9 +5467,13 @@
        exakt bruchteilig gut - Vorschau/Echo ebenso, damit
        Max wirklich alles bis 0 tauscht. */
     if (got <= 0 && n > 0) {
+      /* 145/9981: Server (139/9367) gibt fuer Kleinst-Diamanten
+         mind. 1 ganzen Coin (Bruch-Coins gibt es nicht), Quelle
+         wird exakt 0. Vorschau/Echo zeigten 0,30 Coins und der
+         echte Tausch galt danach als nicht bestaetigt. */
       got = dir === 'coins_to_diamonds'
         ? n * (p === 0 ? 149 / 100 : 149 * (100 - p) / 10000)
-        : n * (p === 0 ? 100 / 149 : (100 - p) / 149);
+        : 1;
     }
     return got;
   }
@@ -5622,6 +5626,17 @@
          warnen und sperren, statt erst den Server ablehnen zu lassen.
          Unbekanntes Guthaben entscheidet weiter der Server. */
       /* Snapshot 99: Sperre nur ueber dem vollen Stand. */
+      /* 145/9988: Coins sind ganzzahlig (Server 139/9367) -
+         10,5 Coins zeigte eine Gutschrift und aktivierte den
+         Knopf, der Tausch scheiterte dann erst am Server.
+         Diamanten duerfen Bruch sein (bis exakt 0). */
+      if (dir.value === 'coins_to_diamonds' &&
+          !Number.isSafeInteger(n)) {
+        out.textContent = 'Coins bitte als ganze Zahl tauschen, ' +
+          'z. B. 10 oder 1.000. Diamanten dürfen Bruch sein.';
+        if (exBtn) exBtn.disabled = true;
+        return null;
+      }
       var cur = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
       var have = exchangeable(cur);
       if (have != null && n > have) {
@@ -7927,7 +7942,9 @@
       admin: 'sonstiges', news: 'sonstiges',
       einstellungen: 'profil', fehlerdatei: 'fehlerdatei',
       fehlerliste: 'fehlerdatei', fehler_datei: 'fehlerdatei',
-      fehler_liste: 'fehlerdatei' }; /* 143 wie Backend */
+      fehler_liste: 'fehlerdatei', errorlog: 'fehlerdatei',
+      error_log: 'fehlerdatei', fehlerlog: 'fehlerdatei',
+      fehler_log: 'fehlerdatei' }; /* 143/145 wie Backend */
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -8588,12 +8605,26 @@
            Text und (falls angegeben) eigenes Konto muessen
            stimmen, eine fremde/alte Meldung ist kein Erfolg
            und loescht den Entwurf nicht. */
+        /* 145/KI7: Server normalisiert Fehlerdatei (Titel/
+           Kopf) auf fehlerdatei und scrubbt Titel/Text -
+           Echo darf das nicht als fremd/fehlgeschlagen
+           werten (Meldung stand sonst in DB, UI sagte nein
+           und Retry duplizierte die Verwirrung). Konto-ID
+           prueft weiter unten. */
+        var fehlerEcho145 =
+          supportCatKey(rep && rep.category) === 'fehlerdatei' &&
+          (payload.category === 'fehlerdatei' ||
+           /^(?:flivanto\s+)?fehler(?:datei|liste)\b/i.test(t) ||
+           /^flivanto\s+fehlerdatei\b/i.test(d));
         if (!echoOk(r) || !rep || !validId(rep.id) ||
-            supportCatKey(rep.category) !== payload.category || /* 108/6256 */
-            strVal(rep.title).replace(/\s+/g, ' ').trim() !==
-              t.replace(/\s+/g, ' ') ||
-            strVal(rep.description).replace(/\s+/g, ' ').trim() !==
-              d.replace(/\s+/g, ' ') ||
+            (!fehlerEcho145 &&
+             supportCatKey(rep.category) !== payload.category) ||
+            (!fehlerEcho145 &&
+             strVal(rep.title).replace(/\s+/g, ' ').trim() !==
+              t.replace(/\s+/g, ' ')) ||
+            (!fehlerEcho145 &&
+             strVal(rep.description).replace(/\s+/g, ' ').trim() !==
+              d.replace(/\s+/g, ' ')) ||
             (strVal(rep.username).trim() &&
              strVal(rep.username).trim().toLowerCase() !==
                ownKey())) { /* 111/6554: fehlend != fremd */
@@ -11657,9 +11688,9 @@
           throw new Error('Server hat das nicht bestätigt.');
         } /* 4656 */
         var count = countN;
-        /* 5056: '50+' nur bei echt >50, nicht bei truncated+3. */
-        var countLabel = (isTrunc(r) && count > 50
-          ? '50+' : String(count));
+        /* 145/9985: Server zaehlt exakt (144), auch ohne
+           Premium - '50+' versteckte die echte Zahl (z. B. 73). */
+        var countLabel = String(count);
         if (!flagTrue(r.premium)) {
           list.innerHTML = '<p class="flv-note">🔒 ' + (count
             ? countLabel + (count === 1 ? ' Person mag' : ' Personen mögen') +
