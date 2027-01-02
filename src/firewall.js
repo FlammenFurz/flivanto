@@ -1,5 +1,9 @@
-// Flivanto Firewall (Snapshot 137, KI8, Aufgaben 9171-9180:
-// mensch3d137.js erlaubt, mensch3d137/alt ehrlich 410.
+// Flivanto Firewall (Snapshot 139, KI8, Aufgaben 9371-9380:
+// mensch3d139.js erlaubt, mensch3d138/alt ehrlich 410.
+// Melder-Aliase wie suspensionGate duerfen Angriffstext
+// zitieren (kein 403/Strike), Struktur bleibt zu.
+// Flivanto Firewall (Snapshot 138, KI8, Aufgaben 9271-9280:
+// mensch3d138.js erlaubt, mensch3d137/alt ehrlich 410.
 // Melder-Aliase wie suspensionGate duerfen Angriffstext
 // zitieren (kein 403/Strike), Struktur-Angriffe bleiben zu.
 // 'drop table tennis' ist Sport, kein SQLi. Haupt-Admin nie
@@ -25,13 +29,13 @@
 // Angriffstext zitieren (Melder nie bestraft), Struktur-
 // Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben zu.
 // Geloeschte Bereiche ehrlich 410 (isStaticGonePath, auch
-// statisch per Middleware), games/mensch3d137.js erlaubt,
-// mensch3d137/alt 410. Kein Captcha (nur 'Ich bin kein
+// statisch per Middleware), games/mensch3d139.js erlaubt,
+// mensch3d138/alt 410. Kein Captcha (nur 'Ich bin kein
 // Roboter' in der App). Keine rohe IP gespeichert/geloggt,
 // nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
-export const FIREWALL_VERSION = '137.1'; // 137/9171-9180
+export const FIREWALL_VERSION = '139.1'; // 139/9371-9380
 export const FLIVANTO_VERSION = '2027.01.02-133'; // 135/8991-9000
 
 // Routenklassen: limit = Requests je windowSec und User-ID
@@ -397,7 +401,7 @@ function isOpenRedirect129(key, value) {
 // haengt; Integrator muss statische Gone-Pfade per Function/
 // Middleware hierher routen (functions/ ist nicht KI6-Datei),
 // sonst faellt Pages auf die SPA zurueck (s. AUDIT129-KI6).
-// Aktuelle Dateien (mensch3d137.js, chat/live/games/profile)
+// Aktuelle Dateien (mensch3d139.js, chat/live/games/profile)
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
   let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/')
@@ -425,7 +429,7 @@ export function isStaticGonePath(pathname) {
     // 132/8671: Endungen wiederholt + jede Datei-Endung
     // (feed.html.html, feed.htm.json, feed.js/css/php5/jsp/
     // xml/txt waren SPA statt 410). Kern-Dateien wie
-    // mensch3d137.js/chat.js werden unten nie Gone, weil
+    // mensch3d139.js/chat.js werden unten nie Gone, weil
     // ihr erstes Segment Kern ist.
     for (let i = 0; i < 4; i++) {
       const z = y.replace(/\.+$/, '')
@@ -521,12 +525,12 @@ export function isStaticGonePath(pathname) {
       || /^(?:dating|chat|live)-videochat\d*$/.test(first)
       || ['video-telefonie','video-telefonat','chat-videochat'].includes(first))
     return true;
-  // 137/9171: aktuelle mensch3d137.js erlaubt, nie 410.
-  // Alte/Alt-Formen (136/135/134, Grossschreibung, .min.js,
+  // 139/9371: aktuelle mensch3d139.js erlaubt, nie 410.
+  // Alte/Alt-Formen (138/137/136, Grossschreibung, .min.js,
   // ohne Punkt, ;-Param, Extra-Segment) ehrlich 410.
   if (first === 'games' && rawSegs[1]
       && /^mensch3d\d+(?:\.min)?(?:\.js|js)(?:;.*)?$/i.test(rawSegs[1])
-      && !(rawSegs[1] === 'mensch3d137.js' && rawSegs.length === 2))
+      && !(rawSegs[1] === 'mensch3d139.js' && rawSegs.length === 2))
     return true;
   return false;
 }
@@ -1823,12 +1827,13 @@ export async function firewallGuard(request, env, opts = {}) {
   // 135/8994: Support/Report-Text darf zitieren, Struktur-
   // Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben
   // blockiert - vorher war der ganze Body ungeprueft.
-  // 137/9172: Melder-Aliase exakt wie suspensionGate
+  // 139/9379: Melder-Aliase exakt wie suspensionGate
+  // (138/9272, erneut geprueft)
   // (moderation.js) - vorher 403 xss/sqli + Strike gegen
   // den Melder auf meldung/beschwerde (Klasse unknown).
   // Handler antwortet dort ehrlich 404/410, nur kein
   // Strike/403 fuer das Zitat; Struktur bleibt blockiert.
-  const reporter137 = isApi && (['report', 'support/bug-reports',
+  const reporter138 = isApi && (['report', 'support/bug-reports',
     'support/bug-report', 'support/bugreports', 'bug-report',
     'support/report', 'support/meldung', 'meldung',
     'beschwerde', 'einspruch', 'anzeige', 'strafanzeige',
@@ -1842,7 +1847,7 @@ export async function firewallGuard(request, env, opts = {}) {
     || path.startsWith('support/bug-reports/')
     || path.startsWith('support/bug-report/'));
   if (parsedBody && !neverBlock) {
-    const category = inspectJson(parsedBody, 0, { nodes: 0 }, reporter137);
+    const category = inspectJson(parsedBody, 0, { nodes: 0 }, reporter138);
     if (category) {
       const severe = ['auth', 'admin', 'upload', 'unknown'].includes(routeClass)
         || category === 'proto_pollution' || category === 'json_bomb';
