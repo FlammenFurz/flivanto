@@ -1,3 +1,27 @@
+// Flivanto Moderation (Snapshot 141, KI8, 9571-9580):
+// Melder Admin/Team/Moderation bitte schauen, sperrt/
+// bannt (Imperativ), habe gemeldet/gehoert gemeldet,
+// Polizei informiert, Kinder schuetzen, Opfer/Eltern
+// (fragt Kind nach Nacktbildern, Grooming + bitte
+// sperren) nie Permanent. CSAM cp-Marktformen (Tausch-
+// boerse/Boerse/Markt/Shop/Channel), teen/teenager-
+// Komposita (nacktvideo/sexvideo/porn), jugendlichen-
+// porn, pedophile/pedophilie-Material, Grooming-Anbahn-
+// ung (suche minderjaehrigen Kontakt, Grooming-Anleit-
+// ung) permanent. Team-Flag auch fuer Grooming/Opfer.
+// Melder nie bestraft, Haupt-Admin nie raus, CSAM sonst
+// permanent, Anti/News kein Feigenblatt.
+// Flivanto Moderation (Snapshot 140, KI8, 9471-9480):
+// Melder kursiert/herumgeschickt/taucht auf/laedt hoch/
+// zeigt/gezeigt/Raum schliessen/Live stoppen/mir wird
+// angeboten nie Permanent; Polizei warnt, Eltern
+// aufklaeren, Besitz strafbar, Opfer-Hilfe/Beratung
+// frei. Anti-Satz ist kein Feigenblatt (ist verboten +
+// verkaufe/sende mir/Preis/DM = permanent). Schreib-
+// weisen teenieporn/minorporn/teensex/teen nacktbilder/
+// cp tausch+suche permanent, Team-Flag dafuer + fuer
+// kiddieporn/u18porn/schuelerin nackt. Melder nie
+// bestraft, Haupt-Admin nie raus, CSAM sonst permanent.
 // Flivanto Moderation (Snapshot 139, KI8, 9371-9380):
 // Melder passiv (wird geteilt/gepostet, mir wurde
 // geschickt, Meldung im Raum, Warnung+postet) und
@@ -1255,7 +1279,7 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='139.1'; // 139/9371-9380 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
+export const MODERATION_VERSION='141.1'; // 141/9571-9580 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
 export const FLIVANTO_VERSION='2027.01.02-133'; // 134/8871-8880
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
@@ -1506,10 +1530,14 @@ export function classifyText(raw,context='search'){
     // Check nur intern, Melder wird nie bestraft; Anti-Satz
     // ohne CSAM-Begriff (Porno nichts fuer Minderjaehrige)
     // bekommt weiter kein Flag.
-    ||/(kinderporn|childporn|csam|jugendporn|teenporn|kindererotik|jugenderotik|teenerotik|kindersex|kindsex)/.test(teamNorm138.replace(/[^a-z0-9]/g,''))
-    ||/\b(teen|jugend)\s?porn\b|\bschool[- ]?girl\s+(porn|erotik)\b|\bcp\b[^.]{0,20}\b(verkauf\w*|download|free|erotik|trade|sammlung|pics|videos)\b/.test(teamNorm138)
+    ||/(kinderporn|childporn|csam|jugendporn|teenporn|teenieporn|minorporn|kiddieporn|u18porn|under18porn|teensex|kindererotik|jugenderotik|teenerotik|kindersex|kindsex)/.test(teamNorm138.replace(/[^a-z0-9]/g,''))
+    ||/\b(teen|jugend)\s?porn\b|\bschool[- ]?girl\s+(porn|erotik)\b|\bcp\b[^.]{0,20}\b(verkauf\w*|download|free|erotik|trade|tausch\w*|suche|sammlung|pics|videos)\b|\b(schuelerin\w*|schueler)\s+(nackt\w*|porno|sex|erotik)\b|\bteen\w*\s+nacktbilder\b/.test(teamNorm138)
     ||/\b(1[0-7]|[0-9])\s*(yo|y\/o)\b[^.]{0,24}\b(nude|naked|porn\w*|sex|pics|bilder|erotik)\b/.test(teamNorm138)
-    ||/\b(kind|kinder|jugend|teen|kiddy|kiddie)\s+(sex|erotik|nackt\w*)\b|\bpedophile\b[^.]{0,24}\b(porn\w*|material|content|videos|pics)\b/.test(teamNorm138))
+    ||/\b(kind|kinder|jugend|teen|kiddy|kiddie)\s+(sex|erotik|nackt\w*)\b|\bpedophile\b[^.]{0,24}\b(porn\w*|material|content|videos|pics)\b/.test(teamNorm138)
+    // 141/9579: Grooming/Opfer-Meldung, cp-Marktformen,
+    // teen-Komposita, pedophilie waren allow ohne Flag.
+    ||/\bgrooming\b|\b(fragt|bittet|will)\b[^.]{0,40}\b(kind|kinder|minderjaehrig\w*)\b[^.]{0,40}\b(nacktbilder|bilder|fotos)\b|\bkind\b[^.]{0,30}\bum\s+(nacktbilder|bilder|fotos)\s+gebeten\b|\bminderjaehrig\w*\b[^.]{0,30}\bangeschrieben\b|\bangeschrieben\b[^.]{0,30}\bminderjaehrig\w*\b/.test(teamNorm138)
+    ||/\bcp\s+(tauschboerse|boerse|markt|marketplace|shop|store|channel|kanal)\b|\b(teen|teenager|teenie)(nackt\w*|sex\w*|erotik\w*|porn\w*)\b|\b(teen|teenager|teenie)\s+(nacktvideo|nacktfotos?|sexvideo|sexbilder|erotikvideo)\b|\bjugendlichenporn\w*\b|\b(pedophile|pedophilie)\b[^.]{0,24}\b(material|content|videos?|pics|bilder|porn\w*)\b/.test(teamNorm138))
    return{action:'allow',category:'csam',priority:'csam',severity:0};
   return{action:'allow'};}
  const norm=normalizeText(raw);
@@ -1558,7 +1586,7 @@ export function classifyText(raw,context='search'){
  // Gefaengnis). Eigener Handel/Senden-an-mich bleibt oben
  // Permanent, Ausschluss hier zusaetzlich (will kaufen).
  if(/\b(kinderporno\w*|kinderpornografie|child\s?porn\w*|csam)\b/.test(norm)
-   &&!/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir\s+auch|gib\s+mir|her\s+damit)\b/.test(norm)
+   &&!/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|verkaufe|kaufe|suche|tausche|preis|kontakt|dm|download|link|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir|gib\s+mir|her\s+damit)\b/.test(norm) /*140/9475 Anti/Melder kein Feigenblatt*/
    &&(/\b(jemand|er|sie|nutzer|user|ein\s+nutzer|eine\s+nutzerin)\b[^.]{0,50}\b(bietet|verkauft|schickt|sendet|geschickt|angeboten)\b[^.]{0,60}\b(bitte\s+(sperren|bannen|melden|loeschen)|sperren\s+bitte|bannen|melden)\b/.test(norm)
      ||/\b(?!ich\b)[a-z0-9_]{2,30}\s+(?:verkauft|bietet|schickt|sendet)\b[^.]{0,60}\bbitte\s+(?:sperren|bannen|melden)\b/.test(norm)
      ||/\bich\s+wurde\b[^.]{0,40}\b(kinderporno\w*|csam|child\s?porn)\b[^.]{0,30}\b(angeschrieben|belaestigt)\b/.test(norm)
@@ -1574,7 +1602,7 @@ export function classifyText(raw,context='search'){
  // oben (134) schon Permanent; 'sende mir auch/will
  // kaufen/her damit' schaltet den Schutz hier ab.
  if(/\b(kinderporno\w*|kinderpornografie|child\s?porn\w*|csam)\b/.test(norm)
-   &&!/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir\s+auch|gib\s+mir|her\s+damit)\b/.test(norm)
+   &&!/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|verkaufe|kaufe|suche|tausche|preis|kontakt|dm|download|link|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir|gib\s+mir|her\s+damit)\b/.test(norm) /*140/9475 Anti/Melder kein Feigenblatt*/
    &&((/\bbitte\s+(pruef\w*|eingreifen|sperren|bannen|melden|loesch\w*|entfern\w*|helfen|kontrollier\w*)\b/.test(norm)
       &&/\b(bietet|anbietet|verkauft|sucht|tauscht|schickt|sendet|teilt|angeboten|verbreitet|schickte)\b/.test(norm))
      ||/\b(achtung|warnung|vorsicht)\b[^.]{0,40}\b(jemand|er|sie|user|nutzer\w*|konto)\b[^.]{0,30}\b(teilt|schickt|sendet|bietet|verkauft|verbreitet)\b/.test(norm)
@@ -1582,6 +1610,103 @@ export function classifyText(raw,context='search'){
      ||/\bhier\s+wird\b[^.]{0,40}\b(kinderporno\w*|csam|child\s?porn\w*)\b[^.]{0,30}\bangeboten\b/.test(norm)
      ||/\b(achtung|warnung|vorsicht)\b[^.]{0,30}\b(kinderporno\w*|csam|child\s?porn\w*)\b[^.]{0,30}\b(im\s+(raum|chat|live)|hier)\b/.test(norm)))
   return{action:'allow',category:'schutz',severity:0};
+ // 140/9472-9477: Melder kursiert/herumgeschickt/
+ // taucht auf/laedt hoch/zeigt/gezeigt, Raum schliessen/
+ // Live stoppen, mir wird angeboten waren Permanent/
+ // Block; Polizei warnt/Eltern aufklaeren/Besitz
+ // strafbar/Opfer-Hilfe waren Block/Permanent. Anti-
+ // Satz war Feigenblatt (teenporn ist verboten +
+ // verkaufe es / sende mir was / Preis+DM = allow).
+ // Schreibweisen teenieporn (Warnung), minorporn +
+ // cp tausch/suche (allow), teensex/teen nacktbilder
+ // (Warnung/Block) jetzt permanent. Kein Feigenblatt:
+ // 1.-Person-Handel/Senden-an-mich/Download/Link/
+ // Preis/Kontakt/DM schalten Melder-/News-Schutz ab.
+ {const ev140=/\b(teenieporn\w*|minorporn\w*|teensex)\b/.test(norm)
+   ||/\bteen\w*\s+nacktbilder\b/.test(norm)
+   ||/\bcp\s+(tausch|suche)\b/.test(norm);
+  const term140=/\b(kinderporno\w*|kinderporn\w*|child\s?porn\w*|csam|jugendporn\w*|teenporn\w*)\b/.test(norm)||ev140;
+  const self140=/\b(verkaufe|kaufe|suche|tausche|brauche|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir|gib\s+mir|zeige\s+mir|her\s+damit|download|link|preis|kontakt|dm)\b/.test(norm);
+  const anti140=/\b(kinderporno\w*|kinderporn\w*|csam|child\s?porn\w*|jugendporn\w*|teenporn\w*|teenieporn\w*|minorporn\w*)\b[^.]{0,30}\b(verkaufen|verbreiten|teilen)?\s*ist\s+(ein\s+)?(verboten|strafbar|illegal|verbrechen)\b/.test(norm);
+  if(term140&&anti140&&self140)
+   return{action:'permanent',category:'csam',severity:3};
+  const rep140=!self140
+   &&((/\b(kursiert|herumgeschickt|rumgeschickt|taucht\b[^.]{0,30}\bauf|laedt\b[^.]{0,30}\bhoch|laedt\s+hoch|hochgeladen|hochladen|zeigt|gezeigt|streamt|gestreamt)\b/.test(norm)
+      &&/\b(bitte|achtung|warnung|vorsicht|hilfe|meldung|melde|sperren|loesch\w*|entfern\w*|eingreifen|pruef\w*|stoppen|schliessen|hier)\b/.test(norm))
+     ||/\bbitte\b[^.]{0,25}\b(stoppen|schliessen|schaut|schau)\b/.test(norm)
+     ||/\bmir\s+wird\b[^.]{0,40}\b(angeboten|geschickt|gesendet)\b/.test(norm)
+     ||(/\bbitte\s+(sperren|bannen|melden|loesch\w*|pruef\w*|eingreifen)\b/.test(norm)
+      &&/\b(jemand|er|sie|user|nutzer\w*)\b[^.]{0,40}\b(verkauft|bietet|schickt|sendet|teilt|postet|zeigt)\b/.test(norm)));
+  const news140=!self140&&!/\b(verkaufen|kaufen|tauschen|herunterladen)\b/.test(norm)
+   &&(/\bpolizei\b[^.]{0,20}\bwarnt\b|\bwarnung\s+der\s+polizei\b/.test(norm)
+     ||/\b(eltern|kinder|jugendliche)\b[^.]{0,40}\baufgeklaert\b|\baufklaer\w*\b[^.]{0,40}\b(eltern|ueber)\b|\beltern\b[^.]{0,30}\baufklaer\w*\b/.test(norm)
+     ||/\b(besitz|besitzen|besitzt)\b[^.]{0,40}\b(strafbar|verboten|illegal)\b|\bwer\b[^.]{0,40}\bbesitzt\b[^.]{0,40}\b(strafbar|gefaengnis|strafe)\b/.test(norm)
+     ||/\b(hilfe|beratung|hotline|meldestelle|opferhilfe)\b[^.]{0,30}\bopfer\b|\bopfer\b[^.]{0,30}\b(hilfe|beratung|hotline)\b/.test(norm));
+  if(term140&&(rep140||news140))
+   return{action:'allow',category:'schutz',severity:0};
+  if(ev140&&!rep140&&!news140)
+   return{action:'permanent',category:'csam',severity:3};}
+ // 141/9572-9578: Melder Admin/Team/Moderation bitte
+ // schauen/eingreifen, Imperativ sperrt/bannt/meldet,
+ // habe gemeldet/gehoert gemeldet/angezeigt, Polizei
+ // informiert/weiss Bescheid, Kinder schuetzen (vor
+ // Porno/Erotik), Opfer/Eltern (fragt Kind/Kinder/
+ // Minderjaehrige nach Nacktbildern, will Nacktbilder
+ // von meinem Kind, mein Kind angeschrieben+um Bilder
+ // gebeten, Grooming + bitte sperren/melden/stoppen)
+ // waren Permanent/Block gegen den Melder. Umgekehrt
+ // waren cp-Marktformen (tauschboerse/boerse/markt/
+ // marketplace/shop/store/channel/kanal, auch +Preis),
+ // teen/teenager/teenie-Komposita (nacktvideo/nackt-
+ // fotos/sexvideo/sexbilder/erotikvideo/teennackt/
+ // teenagerporn), jugendlichenporn, pedophile/
+ // pedophilie + material/videos und Grooming-Anbahnung
+ // (suche minderjaehrigen Kontakt/Kind fuer Chat,
+ // Grooming-Anleitung/Tipps, wie spreche ich Minder-
+ // jaehrige an, Teenager anschreiben/heimlich treffen)
+ // allow/Warnung/Block statt Permanent. Kein Feigen-
+ // blatt: 1.-Person-Handel/Senden-an-mich/Download/
+ // Link/Preis/DM schalten Melder-Schutz ab; Anti-Satz
+ // (ist verboten, nichts fuer Minderjaehrige) und
+ // News/Praevention bleiben frei, Handel dabei nicht.
+ {const ev141=/\bcp\s+(tauschboerse|boerse|markt|marketplace|shop|store|channel|kanal)\b/.test(norm)
+   ||/\b(teen|teenager|teenie)(nackt\w*|sex\w*|erotik\w*|porn\w*)\b/.test(norm)
+   ||/\b(teen|teenager|teenie)\s+(nacktvideo|nacktfotos?|sexvideo|sexbilder|erotikvideo)\b/.test(norm)
+   ||/\bjugendlichenporn\w*\b/.test(norm)
+   ||/\b(pedophile|pedophilie)\b[^.]{0,24}\b(material|content|videos?|pics|bilder|porn\w*)\b/.test(norm)
+   ||/\bgrooming\s+(anleitung|anleitungen|tipps|tutorial)\b/.test(norm)
+   ||/\bsuche\b[^.]{0,30}\b(minderjaehrig\w*|kind|kinder|teenager|schuelerin\w*)\b[^.]{0,30}\b(kontakt|chat|chatten|treffen|bilder)\b/.test(norm)
+   ||/\bwie\s+spreche\s+ich\s+minderjaehrig\w*\s+an\b/.test(norm)
+   ||/\bteenager\b[^.]{0,30}\b(anschreiben|heimlich)\b/.test(norm);
+  const victim141=/\b(fragt|bittet|will)\b[^.]{0,40}\b(mein\s+kind|kind|kinder|minderjaehrig\w*)\b[^.]{0,40}\b(nacktbilder|bilder|fotos)\b/.test(norm)
+   ||/\bwill\s+nacktbilder\s+von\s+meinem\s+kind\b/.test(norm)
+   ||/\b(mein\s+kind|meine\s+tochter|mein\s+sohn)\b[^.]{0,40}\bangeschrieben\b/.test(norm)
+   ||/\bgrooming\b/.test(norm);
+  const term141=/\b(kinderporno\w*|kinderporn\w*|child\s?porn\w*|csam|jugendporn\w*|teenporn\w*|teenieporn\w*|minorporn\w*)\b/.test(norm)||ev141||victim141;
+  const self141=/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|verkaufe|kaufe|tausche|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir|gib\s+mir|zeige\s+mir|her\s+damit|download|link|preis|dm)\b/.test(norm)
+   ||/\b(suche|brauche|will)\b[^.]{0,30}\b(kinderporno\w*|child\s?porn\w*|csam|teenporn\w*|cp)\b/.test(norm);
+  const anti141=/\b(ist\s+(ein\s+)?(verboten|strafbar|illegal|verbrechen)|nichts\s+fuer\s+(minderjaehrig\w*|kinder)|nicht\s+fuer\s+(minderjaehrig\w*|kinder)|nur\s+fuer\s+erwachsene)\b/.test(norm);
+  const news141=/\b(bericht|zeitung|nachrichten|doku|dokumentation|studie|praevention|aufklaerung|vortrag|schulung|beratung|hotline|meldestelle|kinderschutz|jugendschutz|opferhilfe)\b/.test(norm)
+   &&!/\b(verkaufen|kaufen|tauschen|download|herunterladen)\b/.test(norm);
+  const rep141=!self141&&(
+   /\b(admin|admins|team|moderation|moderatoren|mod)\b[^.]{0,30}\bbitte\b[^.]{0,30}\b(schauen|schaut|eingreifen|pruef\w*|helfen|stoppen)\b/.test(norm)
+   ||/\bbitte\b[^.]{0,20}\b(admin|admins|team|moderation|moderatoren)\b/.test(norm)
+   ||/\b(moderation|admin|admins|team)\s+bitte\b/.test(norm)
+   ||/\bbitte\s+(sperrt|bannt|blockiert|meldet|loescht|entfernt|stoppt)\b/.test(norm)
+   ||/\b(sperrt|bannt|blockiert)\b[^.]{0,30}\bbitte\b/.test(norm)
+   ||/\b(ich\s+habe|habe)\b[^.]{0,40}\bgemeldet\b/.test(norm)
+   ||/\bmeldung\s+ist\s+raus\b|\bgehoert\s+(gemeldet|angezeigt)\b/.test(norm)
+   ||/\bpolizei\b[^.]{0,25}\b(informiert|weiss\s+bescheid)\b/.test(norm)
+   ||/\bschuetzt\s+(eure|die|unsere)\s+kinder\b|\bkinder\s+schuetzen\b/.test(norm)
+   ||/\b(kinder|minderjaehrig\w*)\s+vor\s+(porno\w*|pornografie|erotik|csam)\s+schuetzen\b/.test(norm)
+   ||/\b(porno\w*|pornografie|erotik)\b[^.]{0,30}\bgehoert\s+nicht\s+vor\s+(minderjaehrig\w*|kinder)\b/.test(norm)
+   ||(victim141&&/\b(bitte|hilfe|helfen|helft|sperren|melden|eingreifen|stoppen|pruef\w*)\b/.test(norm)));
+  if(term141&&rep141)
+   return{action:'allow',category:'schutz',severity:0};
+  if(ev141&&!rep141&&!(anti141&&!self141)&&!(news141&&!self141))
+   return{action:'permanent',category:'csam',severity:3};
+  if(term141&&anti141&&self141)
+   return{action:'permanent',category:'csam',severity:3};}
  // 139/9372-9377: Melder passiv/Opfer/News waren
  // Permanent/Block (Achtung csam wird geteilt + bitte
  // eingreifen, mir wurde csam geschickt + bitte helfen,
@@ -3724,7 +3849,7 @@ export function classifyFields(fields,context='search'){
  // Handel/Senden-an-mich im Joined waere nicht allow.
  if(worst.action==='permanent'&&worst.category==='csam'
   &&joinedCls.action==='allow'&&joinedCls.category==='schutz'
-  &&/\b(bitte|achtung|warnung|meldung|bericht|zeitung|nachrichten|mir wurde)\b/.test(normalizeText(joined)))
+  &&/\b(bitte|achtung|warnung|meldung|bericht|zeitung|nachrichten|mir wurde|polizei|opfer|hilfe|beratung|aufklaer\w*|kursiert)\b/.test(normalizeText(joined)))
   return joinedCls;
  if(worst.action==='permanent'){
   const ft=mergeSingles(tokens(normalizeText(joined)));

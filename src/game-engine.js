@@ -1,3 +1,10 @@
+// Snapshot 140 (KI9, Aufgaben 9481-9490): Raum genau 1 auch
+// bei already_left-Retry (andere Raeume werden mit verlassen,
+// ehrlich gezaehlt statt 0), Gast-Leave ohne Bot/left-Erfolg
+// wirft statt Geist-Sitz (Mitgliedschaft bleibt, Retry geht),
+// Doppel-Warteraum sofort weg (nicht erst nach 15 Min.),
+// Wuerfel serverseitig unverzerrt (Rejection-Sampling statt
+// Modulo-Bias), genau 8 Spiele eingefroren geprueft.
 // Snapshot 137 (KI6, Aufgaben 9151-9160): Spiele/Raum.
 // Genau 8 Spiele (Katalog eingefroren), Raum bei Tab/App weg
 // beendet (Leave unten), genau 1 Raum je Nutzer, Ersteller
@@ -1532,7 +1539,14 @@ export function gameRandom(max) {
   let n;
   try { n = Math.floor(Number(max)); } catch { return 0; } // 115: [Symbol]/valueOf
   if (!Number.isFinite(n) || n < 1) return 0;
-  const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n;
+  // 140: Rejection-Sampling - a % n verzerrt kleine Werte
+  // (Wuerfel 1..6 minimal haeufiger), Server-Wurf muss fair sein.
+  const a = new Uint32Array(1);
+  const limit = Math.floor(4294967296 / n) * n;
+  if (limit > 0) {
+    do { crypto.getRandomValues(a); } while (a[0] >= limit);
+  } else crypto.getRandomValues(a); // n > 2^32: kein Aufrufer
+  return a[0] % n;
 }
 // Snapshot 85 (KI4): Deterministisches Mischen NUR fuer Altbestand-
 // Reparaturen in normalizeState. Die View speichert den reparierten
@@ -10295,17 +10309,21 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   // ohne andere Menschen weg. Mit Gaesten wird niemand gekickt
   // (Liste dedupliziert Anzeige, Leave raeumt den Rest).
   await collect(
+    // 140: Doppel-Warteraum sofort weg (genau 1 Raum) - die
+    // 15-Min.-Gnade liess zwei frische Raeume desselben Hosts
+    // nebeneinander in der Liste stehen. Aktiv spielend mit
+    // Gaesten + frischem State bleibt weiter geschuetzt.
     `SELECT r.id FROM game_rooms r
       LEFT JOIN game_room_state st ON st.room_id=r.id
       WHERE r.status IN ('waiting','playing')
-        AND replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
         AND EXISTS(SELECT 1 FROM game_rooms n
                    WHERE n.host_id=r.host_id AND n.id>r.id
                      AND n.status IN ('waiting','playing'))
         AND (r.status='waiting'
-             OR replace(COALESCE(st.updated_at,r.updated_at,r.created_at),' ','T') < ?
-             OR NOT EXISTS(SELECT 1 FROM game_room_members m
-                            WHERE m.room_id=r.id AND m.user_id<>r.host_id))
+             OR (replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+                 AND (replace(COALESCE(st.updated_at,r.updated_at,r.created_at),' ','T') < ?
+                      OR NOT EXISTS(SELECT 1 FROM game_room_members m
+                                     WHERE m.room_id=r.id AND m.user_id<>r.host_id))))
       ORDER BY r.id ASC LIMIT 200`, [orphanCutoff, orphanCutoff]);
   // 135: Keine Doppelraeume - aelterer Doppelraum geht auch
   // mit Gaesten weg, wenn er nur wartet oder sein Spielstand
@@ -10342,6 +10360,7 @@ async function grLeaveOne(env, me, room, role) {
       room_deleted: true, bot_took_seat: false, seat_free: true };
   }
   let botSeat = null;
+  let seatUnresolved140 = false; // 140 s. unten
   if (plan === 'bot_takes_seat') {
     // Sitz an Bot geben, Zustand versioniert speichern (Retry bei
     // parallelem Zug), Spiel laeuft ohne den Gast weiter.
@@ -10362,6 +10381,7 @@ async function grLeaveOne(env, me, room, role) {
       const seat = st.players?.find((x) => !x.is_ai
         && x.user_id != null && String(x.user_id) === String(me.id));
       if (!seat) break;
+      seatUnresolved140 = !st.game_over;
       const taken = seatToBot(st, seat.seat);
       if (!taken) {
         // 135: Kein Bot moeglich (Live-Marker/Altbestand) -
@@ -10380,7 +10400,7 @@ async function grLeaveOne(env, me, room, role) {
             WHERE room_id=? AND version=?`)
           .bind(JSON.stringify(st), grNowIso(), room.id,
             row.version).run();
-        if (savedLeft.meta?.changes) break;
+        if (savedLeft.meta?.changes) { seatUnresolved140 = false; break; }
         continue; // Versionskonflikt: frisch lesen
       }
       const saved = await env.DB.prepare(
@@ -10388,7 +10408,7 @@ async function grLeaveOne(env, me, room, role) {
           WHERE room_id=? AND version=?`)
         .bind(JSON.stringify(st), grNowIso(), room.id, row.version).run();
       if (saved.meta?.changes) {
-        botSeat = taken;
+        botSeat = taken; seatUnresolved140 = false;
         const bots = st.players.filter((x) => x.is_ai && !x.left).length;
         await env.DB.prepare(
           'UPDATE game_rooms SET ai_fillers=?,updated_at=? WHERE id=?')
@@ -10400,6 +10420,32 @@ async function grLeaveOne(env, me, room, role) {
           .run().catch(() => {});
       }
     }
+  }
+  if (seatUnresolved140) {
+    // 140: Bot-Uebernahme nach allen Retrys gescheitert -
+    // Sitz ehrlich als gegangen markieren (weitere Retrys),
+    // sonst werfen statt Mitgliedschaft zu loeschen und einen
+    // Geist-Sitz (Mensch weg, kein Bot, Zug haengt) zu lassen.
+    // Mitgliedschaft bleibt dann, ein Retry kann gelingen.
+    for (let attempt = 0; attempt < 12 && seatUnresolved140; attempt++) {
+      const row = await env.DB.prepare(
+        'SELECT state,version FROM game_room_state WHERE room_id=?')
+        .bind(room.id).first().catch(() => null);
+      if (!row) { seatUnresolved140 = false; break; }
+      const st = parseState(row.state);
+      const target = st.players?.find((x) => !x.is_ai
+        && x.user_id != null && String(x.user_id) === String(me.id));
+      if (!target || st.game_over) { seatUnresolved140 = false; break; }
+      target.left = true;
+      normalizeState(st);
+      const saved = await env.DB.prepare(
+        `UPDATE game_room_state SET state=?,version=version+1,updated_at=?
+          WHERE room_id=? AND version=?`)
+        .bind(JSON.stringify(st), grNowIso(), room.id, row.version).run()
+        .catch(() => null);
+      if (saved?.meta?.changes) seatUnresolved140 = false;
+    }
+    if (seatUnresolved140) throw new Error('bot_takeover_failed');
   }
   await env.DB.prepare(
     'DELETE FROM game_room_members WHERE room_id=? AND user_id=?')
@@ -10419,6 +10465,29 @@ async function grLeaveOne(env, me, room, role) {
   return { room_id: room.id, plan, room_ended: false,
     room_deleted: false, bot_took_seat: !!botSeat,
     bot_name: botSeat?.bot_name || null, seat_free: true };
+}
+// 140: Genau 1 Raum - andere eigene Raeume mit verlassen.
+// Auch beim already_left-Retry (Hauptraum schon weg, ein
+// anderer war beim ersten Versuch fehlgeschlagen): vorher
+// meldete der Retry other_rooms_left:0 und raeumte nie nach.
+async function grLeaveOthers140(env, me, exceptRoomId) {
+  let left = 0, failed = 0;
+  const others = await env.DB.prepare(
+    `SELECT r.id,r.host_id,r.status,r.game_type,m.role
+       FROM game_rooms r
+       LEFT JOIN game_room_members m
+         ON m.room_id=r.id AND m.user_id=?
+      WHERE r.id<>? AND r.status IN ('waiting','playing')
+        AND (m.user_id IS NOT NULL OR r.host_id=?)`)
+    .bind(me.id, exceptRoomId, me.id).all()
+    .catch(() => ({ results: [] }));
+  for (const other of others.results || []) {
+    try {
+      await grLeaveOne(env, me, other, other.role || 'player');
+      left++;
+    } catch { failed++; }
+  }
+  return { left, failed };
 }
 export async function handleGameRoomLeave(request, env, path, options = {}) {
   const unavailable = () => gvFail(503, 'room_leave_unavailable',
@@ -10486,35 +10555,24 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
       'SELECT role FROM game_room_members WHERE room_id=? AND user_id=?')
       .bind(roomId, me.id).first().catch(() => null) : null;
     if (!room || (!mine && room.host_id !== me.id)) {
-      // Idempotent + kein Existenz-Leak (Beacon-Retry nach Loeschung).
+      // Idempotent + kein Existenz-Leak (Beacon-Retry nach
+      // Loeschung), aber 140: andere eigene Raeume trotzdem
+      // verlassen (Tab/App weg = genau 1 Raum, s. Helper).
+      const others140 = await grLeaveOthers140(env, me, roomId);
       await cleanupStaleGameRooms(env).catch(() => {});
       return gvJson({ ok: true, left: true, already_left: true,
         room_id: roomId, room_ended: true, room_deleted: true,
         bot_took_seat: false, seat_free: true,
-        other_rooms_left: 0, other_rooms_failed: 0, reason });
+        other_rooms_left: others140.left,
+        other_rooms_failed: others140.failed, reason });
     }
     const result = await grLeaveOne(env, me, room, mine?.role || 'player');
-    // Genau 1 Raum: alle anderen eigenen Spielraeume mit verlassen.
-    let otherRoomsLeft = 0;
-    const others = await env.DB.prepare(
-      `SELECT r.id,r.host_id,r.status,r.game_type,m.role
-         FROM game_rooms r
-         LEFT JOIN game_room_members m
-           ON m.room_id=r.id AND m.user_id=?
-        WHERE r.id<>? AND r.status IN ('waiting','playing')
-          AND (m.user_id IS NOT NULL OR r.host_id=?)`) // 130 beendete Raeume/Chat nie mitloeschen
-      .bind(me.id, roomId, me.id).all().catch(() => ({ results: [] }));
-    // 137: Fehler bei einem anderen Raum darf die restlichen
-    // nicht stehen lassen (genau 1 Raum) und das schon
-    // erfolgreiche Verlassen nicht in 503 verwandeln - ein
-    // Retry traefe sonst already_left und raeumte nie nach.
-    let otherRoomsFailed = 0;
-    for (const other of others.results || []) {
-      try {
-        await grLeaveOne(env, me, other, other.role || 'player');
-        otherRoomsLeft++;
-      } catch { otherRoomsFailed++; }
-    }
+    // Genau 1 Raum: alle anderen eigenen Spielraeume mit
+    // verlassen (137: je Raum weiter, Fehler ehrlich zaehlen;
+    // 140: Helper, already_left-Retry raeumt jetzt auch nach).
+    const others140 = await grLeaveOthers140(env, me, roomId);
+    const otherRoomsLeft = others140.left;
+    const otherRoomsFailed = others140.failed;
     await cleanupStaleGameRooms(env).catch(() => {});
     return gvJson({ ok: true, left: true, already_left: false,
       ...result, other_rooms_left: otherRoomsLeft,

@@ -1,3 +1,9 @@
+// Snapshot 140 (KI9, 9481-9490): 'Allgemein' genau 1 -
+// Reservierung auch gegen Homoglyphen (kyrillisch/griechisch),
+// Diakritika und Satzzeichen ('Allgemein!'/'Аllgemein' war
+// ein Fake-Allgemein); Allgemein-Ersteller-Heilung auch bei
+// falscher Rolle/zweitem Creator (vorher nur bei fehlender
+// Mitgliedschaft). Spiele/Wuerfel s. game-engine.js.
 // Snapshot 138 (KI7, 9261-9270): Bot-Anzeige genau 1x 🤖
 // (Altbestand 🤖🤖🤖 kollabiert, Fake-🤖 bei echten Nutzern
 // weg), Support-Aliase ehrlich support_not_chat. Admin/
@@ -504,9 +510,19 @@ const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 const ROOM_NAME_MIN = 3, ROOM_NAME_MAX = 60;
 // 133: 'Allgemein' ist der eine offizielle Raum - kein Nutzerraum/
 // keine Gruppe mit dem Namen (Doppel/Fake, Unique-Index-Konflikt).
+const RESERVED_FOLD140 = { 'а':'a','е':'e','о':'o','р':'p','с':'c',
+  'х':'x','у':'y','і':'i','ї':'i','ј':'j','ѕ':'s','һ':'h','ԁ':'d',
+  'α':'a','ε':'e','ο':'o','ρ':'p','τ':'t','υ':'u','χ':'x','ι':'i',
+  'κ':'k','ν':'v','μ':'u','ω':'w','ß':'ss','æ':'ae','ø':'o','ł':'l' };
 const isReservedRoomName133 = (name) => typeof name === 'string'
-  && name.normalize('NFKC').replace(/[\u200b-\u200d\ufeff\s]+/g, '')
-    .toLowerCase() === 'allgemein';
+  && name.normalize('NFKC').toLowerCase()
+    .replace(/[аеорсхуіїјѕһԁαεορτυχικνμωßæøł]/g,
+      (c) => RESERVED_FOLD140[c] || c)
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    // 140: Leer-/Nullbreite/Satzzeichen/Symbole weg, damit
+    // 'Allgemein!'/'All gemein'/'Allgemein.' kein Fake ist.
+    // 'Allgemein-Chat' bleibt erlaubt (anderer Name).
+    .replace(/[^a-z0-9]+/g, '') === 'allgemein';
 const ROOM_DESC_MAX = 200;
 const MAX_MEMBERS_CAP = 200, MAX_MEMBERS_MIN = 2;
 const REPORT_REASONS = ['spam', 'harassment', 'fake_profile', 'underage_suspected', 'sexual_content', 'scam', 'other'];
@@ -6856,12 +6872,26 @@ async function handleChatRoomsInner(request, env, path) {
       const allgemeinRow = (results || [])
         .find(r => r.name === 'Allgemein');
       if (!q && !mine && offset === 0 && allgemeinRow &&
-          allgemeinRow.creator_id === me.id && !allgemeinRow.my_role) {
+          allgemeinRow.creator_id === me.id &&
+          allgemeinRow.my_role !== 'creator') {
+        // 140: auch falsche Rolle (member/moderator) heilen
+        // und falsche zweite Creator demotieren - genau 1
+        // Ersteller-Mitglied, vorher nur bei fehlender Zeile.
+        await env.DB.prepare(
+          `UPDATE chat_room_members SET role='member'
+            WHERE room_id=? AND role='creator' AND user_id<>?`)
+          .bind(allgemeinRow.id, me.id).run().catch(() => {});
+        // Kein ON CONFLICT: Unique-Index kann in Altbestand
+        // fehlen, Update+Insert-or-ignore geht immer.
+        const upd140 = await env.DB.prepare(
+          `UPDATE chat_room_members SET role='creator'
+            WHERE room_id=? AND user_id=? AND role<>'creator'`)
+          .bind(allgemeinRow.id, me.id).run().catch(() => null);
         const ins = await env.DB.prepare(
           `INSERT OR IGNORE INTO chat_room_members
              (room_id,user_id,role) VALUES (?,?,'creator')`)
           .bind(allgemeinRow.id, me.id).run().catch(() => null);
-        if (ins && ins.meta && ins.meta.changes)
+        if ((upd140?.meta?.changes) || (ins && ins.meta && ins.meta.changes))
           ({ results } = await env.DB.prepare(sql).bind(...binds).all());
       }
       if (!q && !mine && offset === 0 &&

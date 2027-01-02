@@ -1,3 +1,9 @@
+// Flivanto Firewall (Snapshot 141, KI8, Aufgaben 9571-9580:
+// mensch3d141.js erlaubt, mensch3d140/alt ehrlich 410.
+// Melder nie bestraft, Haupt-Admin nie ausgesperrt.
+// Flivanto Firewall (Snapshot 140, KI8, Aufgaben 9471-9480:
+// mensch3d140.js erlaubt, mensch3d139/alt ehrlich 410.
+// Melder nie bestraft, Haupt-Admin nie ausgesperrt.
 // Flivanto Firewall (Snapshot 139, KI8, Aufgaben 9371-9380:
 // mensch3d139.js erlaubt, mensch3d138/alt ehrlich 410.
 // Melder-Aliase wie suspensionGate duerfen Angriffstext
@@ -29,13 +35,13 @@
 // Angriffstext zitieren (Melder nie bestraft), Struktur-
 // Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben zu.
 // Geloeschte Bereiche ehrlich 410 (isStaticGonePath, auch
-// statisch per Middleware), games/mensch3d139.js erlaubt,
-// mensch3d138/alt 410. Kein Captcha (nur 'Ich bin kein
+// statisch per Middleware), games/mensch3d140.js erlaubt,
+// mensch3d139/alt 410. Kein Captcha (nur 'Ich bin kein
 // Roboter' in der App). Keine rohe IP gespeichert/geloggt,
 // nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
-export const FIREWALL_VERSION = '139.1'; // 139/9371-9380
+export const FIREWALL_VERSION = '141.1'; // 141/9571-9580
 export const FLIVANTO_VERSION = '2027.01.02-133'; // 135/8991-9000
 
 // Routenklassen: limit = Requests je windowSec und User-ID
@@ -525,12 +531,12 @@ export function isStaticGonePath(pathname) {
       || /^(?:dating|chat|live)-videochat\d*$/.test(first)
       || ['video-telefonie','video-telefonat','chat-videochat'].includes(first))
     return true;
-  // 139/9371: aktuelle mensch3d139.js erlaubt, nie 410.
-  // Alte/Alt-Formen (138/137/136, Grossschreibung, .min.js,
+  // 141/9571: aktuelle mensch3d141.js erlaubt, nie 410.
+  // Alte/Alt-Formen (140/139/138, Grossschreibung, .min.js,
   // ohne Punkt, ;-Param, Extra-Segment) ehrlich 410.
   if (first === 'games' && rawSegs[1]
       && /^mensch3d\d+(?:\.min)?(?:\.js|js)(?:;.*)?$/i.test(rawSegs[1])
-      && !(rawSegs[1] === 'mensch3d139.js' && rawSegs.length === 2))
+      && !(rawSegs[1] === 'mensch3d141.js' && rawSegs.length === 2))
     return true;
   return false;
 }

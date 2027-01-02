@@ -20,6 +20,24 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 141 (KI7, 9561-9570): Doppelte JSON-Schluessel
+// (auch \u-escaped/verschachtelt) ehrlich 400 statt still
+// letzter Wert gewinnt (Login als zweites Konto, Seed/
+// Delete count 1->50, Match-Text/Voice/Signal, Support,
+// 50 TEST; Nicht-Admin weiter 404 vor Body-Parse, Klammern
+// in Strings kein Fehlalarm). Wallet-Drop-nach-Ready heilt
+// (getWallet/applyWalletDelta/Exchange/Seed/Health Force-
+// Reheal+Retry statt dauerhaft 503). Fehlerdatei-Bereinigung
+// in fehler.js (Passwort ist/lautet, Telefon mit Punkten,
+// Komma-Koordinaten). Migration 141 nur Datei + schema.sql.
+// Snapshot 140 (KI7, 9461-9470): DB-Auto-Heal auch nach
+// Drop-nach-Ready (Support immer Probe, Dating112/Test/
+// Profil Force-Reheal+Retry, messages-Tabelle im Dating-
+// Ensure, Gate-DB-Fehler nicht mehr als 404 geschluckt),
+// Query-Parameter auf Login/Status/Dating-Match/50-TEST/
+// Bot-Routen ehrlich 400 statt still ignoriert (Seed/Delete
+// ?count=1 seedete/loeschte 50, doppeltes gender= Fake-
+// Filter). 50 TEST/Bots nur Haupt-Admin+Modus unveraendert.
 // Snapshot 139 (KI7, 9361-9370): fehlerdatei-Support echt
 // (Kategorie/Filter/Alias, 138-Integratorhinweis), Bot-Name
 // genau 1x 🤖 (Anzeige/Rename/Liste/Support, Fake-🤖 weg),
@@ -1756,6 +1774,36 @@ async function mailTokenLink(env, user, purpose) {
 // ---------- request parsing / CSRF ----------
 // Snapshot 53 (KI2): groessere Kappe nur fuer die zwei Profilbild-
 // POSTs (Base64), alle anderen Routen bleiben bei MAX_BODY.
+// 141/9561: JSON.parse laesst bei doppelten Schluesseln still
+// den letzten Wert gewinnen ({"login":"Alice","login":"Bob"}
+// loggte als Bob ein, {"count":1,"count":50} seedete/loeschte
+// 50). Scanner laeuft erst auf gueltigem JSON, kennt Strings/
+// Escapes (Klammern im Text kein Fehlalarm) und dekodiert
+// Schluessel (log\u0069n = login), auch verschachtelt.
+function hasDupJsonKeys141(text) {
+  const stack = []; let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') { if (text[j] === '\\') j++; j++; }
+      const top = stack[stack.length - 1];
+      if (top && top.obj && top.expectKey) {
+        let key; try { key = JSON.parse(text.slice(i, j + 1)); } catch { key = text.slice(i, j + 1); }
+        if (top.keys.has(key)) return true;
+        top.keys.add(key); top.expectKey = false;
+      }
+      i = j + 1; continue;
+    }
+    if (ch === '{') stack.push({ obj: true, keys: new Set(), expectKey: true });
+    else if (ch === '[') stack.push({ obj: false });
+    else if (ch === '}' || ch === ']') stack.pop();
+    else if (ch === ',') { const top = stack[stack.length - 1];
+      if (top && top.obj) top.expectKey = true; }
+    i++;
+  }
+  return false;
+}
 async function readBody(req, maxBody = MAX_BODY) {
   const len = Number(req.headers.get('content-length') || 0);
   if (len > maxBody) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
@@ -1793,6 +1841,10 @@ async function readBody(req, maxBody = MAX_BODY) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return { error: fail(400, 'invalid_json', 'Ungültige Anfrage.') };
     }
+    // 141/9561: doppelte Angabe ehrlich 400, nichts passiert
+    // (kein Login/Seed/Delete/Senden mit dem letzten Wert).
+    if (hasDupJsonKeys141(text))
+      return { error: fail(400, 'invalid_json', 'Ungültige Anfrage: eine Angabe steht doppelt. Es wurde nichts ausgeführt.') };
     return { body };
   } catch { return { error: fail(400, 'invalid_json', 'Ungültige Anfrage.') }; }
 }
@@ -1827,6 +1879,18 @@ const humanOk = (body) => body.human === true
 // die es nicht gibt, ist verboten - ehrlich 400, nichts passiert.
 const hasForeignField = (body, allowed) =>
   Object.keys(body).some((k) => !allowed.includes(k));
+// 140/9465-9468: Query wie Body-Felder - unbekannt/doppelt
+// ehrlich 400 statt still ignoriert (Fake-Filter, Seed/
+// Delete ?count=1 wirkte als 50, Cursor doppelt = erster).
+function queryBad140(url, allowed = []) {
+  if (!url?.searchParams) return false;
+  const seen = new Set();
+  for (const k of url.searchParams.keys()) {
+    if (seen.has(k) || !allowed.includes(k)) return true;
+    seen.add(k);
+  }
+  return false;
+}
 // 96/5063+97/5162: SQL-Spiegel von strictFlag - auch '+2'/'2e0'/
 // '1.00' ist gesetzt (vorher loeschte die Router-Normalisierung
 // solche Flags auf 0: Admin/Floor weg, Bann aufgehoben).
@@ -2472,6 +2536,9 @@ async function healUserId138(env, user) {
   return user;
 }
 async function login(env, req, body) {
+  // 140/9468: ?foo=1 wurde still ignoriert (Login trotzdem ok).
+  try { if (queryBad140(new URL(req.url)))
+    return fail(400, 'login_field_unsupported', 'Diese Angabe gibt es bei der Anmeldung nicht. Du wurdest nicht angemeldet.'); } catch { /* URL kaputt: unten ehrlich */ }
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
   // Snapshot 85 (KI8, 3974/3977): remember_me:false/session_days:1
   // wurden still ignoriert - die Sitzung lief trotzdem 30 Tage.
@@ -2845,11 +2912,16 @@ async function patchProfile(env, req, user, body) {
 // selbstheilend in app.js: fehlende Tabellen/Spalten werden
 // angelegt, echte Zahlen aus der DB, kein Fake-0 bei Fehler.
 const profileReadByDb = new WeakMap();
-async function ensureProfileReadTables(env) {
+async function ensureProfileReadTables(env, force140 = false) {
   if (!env?.DB) throw new Error('db_unavailable');
   const st = profileReadByDb.get(env.DB);
-  if (st?.ready) return;
-  if (st?.promise) return st.promise;
+  if (st?.promise) {
+    if (!force140) return st.promise;
+    await st.promise.catch(() => {}); // 140/9461 wie Auth 138
+    return ensureProfileReadTables(env, true);
+  }
+  if (st?.ready && !force140) return;
+  if (force140) profileReadByDb.delete(env.DB);
   const promise = (async () => {
     await ensureAuthTables(env);
     // 105: 1 Probe statt 6 CREATE + 6 tableInfo je kaltem
@@ -3102,11 +3174,16 @@ const PROFILE_IMAGE_CAPS = { avatar: 300 * 1024, banner: 600 * 1024 };
 // bekommt statt body_too_large; hart begrenzt bleibt es trotzdem.
 const PROFILE_IMAGE_BODY_MAX = { avatar: 600000, banner: 1100000 };
 const profileTablesByDb = new WeakMap();
-async function ensureProfileTables(env) {
+async function ensureProfileTables(env, force140 = false) {
   if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = profileTablesByDb.get(env.DB);
-  if (st?.ready) return;
-  if (st?.promise) return st.promise;
+  if (st?.promise) {
+    if (!force140) return st.promise;
+    await st.promise.catch(() => {}); // 140/9461 Drop-nach-Ready
+    return ensureProfileTables(env, true);
+  }
+  if (st?.ready && !force140) return;
+  if (force140) profileTablesByDb.delete(env.DB);
   const promise = ensureProfileTablesOnce(env)
     .then(() => profileTablesByDb.set(env.DB, { ready: true }))
     .catch((e) => { profileTablesByDb.delete(env.DB); throw e; });
@@ -3142,10 +3219,19 @@ async function attachProfileMedia(env, u) {
   // Fehler degradiert ehrlich auf Alt-Feld/leer statt /api/me zu kippen.
   try {
     await ensureProfileTables(env);
-    const row = await first(env,
+    let row;
+    try { row = await first(env,
       `SELECT (SELECT etag FROM profile_media WHERE user_id=?1 AND kind='avatar') AS avatar_v,
               (SELECT etag FROM profile_media WHERE user_id=?1 AND kind='banner') AS banner_v,
               (SELECT links_json FROM profile_links WHERE user_id=?1) AS links_json`, u.id);
+    } catch (e) { // 140/9461: Drop-nach-Ready heilen statt Avatar/Links fuer immer leer
+      if (!/no such (table|column)|has no column/i.test(String(e && e.message || ''))) throw e;
+      await ensureProfileTables(env, true);
+      row = await first(env,
+        `SELECT (SELECT etag FROM profile_media WHERE user_id=?1 AND kind='avatar') AS avatar_v,
+              (SELECT etag FROM profile_media WHERE user_id=?1 AND kind='banner') AS banner_v,
+              (SELECT links_json FROM profile_links WHERE user_id=?1) AS links_json`, u.id);
+    }
     u._avatar_version = row?.avatar_v || null;
     u._banner_version = row?.banner_v || null;
     u._profile_links_json = row?.links_json || '[]';
@@ -3797,10 +3883,19 @@ async function getWallet(env, user) {
   // Nur fehlende Zeile = neues leeres Wallet (0/0). Ein BESTEHENDER
   // Stand wird nie erhoeht/gesenkt/geheilt (Snapshot 99: kein
   // MAX, kein Auffuellen auf irgendeinen Wert, fuer niemanden).
-  await insertRowWithDefaults(env, 'wallets', ['user_id'], [user.id]); // 101 Zusatz
+  // 141/9562: wallets nach Ready-Cache gedroppt = Wallet/Profil
+  // dauerhaft 503. Force-Reheal + 1 Retry (Insert war wirkungslos).
+  const loadWallet141 = async () => {
+    await insertRowWithDefaults(env, 'wallets', ['user_id'], [user.id]); // 101 Zusatz
+    return first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
+  };
   let wallet;
   try {
-    wallet = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
+    try { wallet = await loadWallet141(); }
+    catch (e0) {
+      if (!/no such (table|column)|has no column/i.test(String(e0?.message || ''))) throw e0;
+      await ensureWalletTables(env, true); wallet = await loadWallet141();
+    }
   } catch (e) {
     // Kaputter Int64-Riesenstand: ehrlich unavailable statt 500,
     // der Stand wird dabei nie gesenkt/veraendert.
@@ -3854,8 +3949,16 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   if (!Number.isSafeInteger(coinsDelta)) return { invalid_coins: true };
   const key = idempotencyKey || `sys-${randomToken(16)}`;
   await ensureWalletTables(env);
-  const existing = await first(env,
-    'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
+  // 141/9562: Ledger nach Ready gedroppt heilen statt 503 fuer immer.
+  let existing;
+  try { existing = await first(env,
+    'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key); }
+  catch (e0) {
+    if (!/no such (table|column)|has no column/i.test(String(e0?.message || ''))) throw e0;
+    await ensureWalletTables(env, true);
+    existing = await first(env,
+      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
+  }
   if (existing) {
     // 93/4763: gleicher Key, gleicher Betrag, aber anderer Akteur
     // (Admin-Adjust meta.by) ist kein Duplicate des eigenen Vorgangs.
@@ -4066,8 +4169,16 @@ async function walletExchange(env, req, user, body) {
     // Alles-Tauschs findet die Quellwaehrung schon leer vor und
     // muss das Original als duplicate melden, nicht "zu wenig".
     await ensureWalletTables(env);
-    const existing = await first(env,
-      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
+    // 141/9562: Drop-nach-Ready Force-Reheal (s. applyWalletDelta).
+    let existing;
+    try { existing = await first(env,
+      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key); }
+    catch (e0) {
+      if (!/no such (table|column)|has no column/i.test(String(e0?.message || ''))) throw e0;
+      await ensureWalletTables(env, true);
+      existing = await first(env,
+        'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
+    }
     if (existing) {
       let existingDirection = null;
       try { existingDirection = JSON.parse(existing.meta || '{}').direction || null; } catch { /* Alt-Meta */ }
@@ -4127,9 +4238,19 @@ async function walletExchange(env, req, user, body) {
   // Limit (vorher 429 statt Idempotenz-Echo nach 30 Versuchen).
   if (!allIn) {
     await ensureWalletTables(env);
-    const existing = await first(env,
+    // 141/9562: .catch(null) schluckte den Drop (Duplicate-Check
+    // still weg, Tausch dann 503) - Force-Reheal + Retry.
+    let existing;
+    try { existing = await first(env,
       'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2',
-      user.id, key).catch(() => null);
+      user.id, key); }
+    catch (e0) {
+      if (!/no such (table|column)|has no column/i.test(String(e0?.message || ''))) throw e0;
+      await ensureWalletTables(env, true);
+      existing = await first(env,
+        'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2',
+        user.id, key);
+    }
     if (existing) {
       let exDir = null;
       try { exDir = JSON.parse(existing.meta || '{}').direction || null; } catch { /* Alt-Meta */ }
@@ -5299,21 +5420,36 @@ async function gameRooms(env, req, user, body, path, method, url) {
 // /api/matches/:id/call/signal (POST), .../call/signals (GET
 // Polling), Aliase unter /api/dating/matches/:id/... ebenso.
 const dating112ByDb = new WeakMap();
-async function ensureDating112(env) {
+async function ensureDating112(env, force140 = false) {
   if (!env?.DB) throw new Error('db_unavailable');
   const st = dating112ByDb.get(env.DB);
-  if (st?.ready) return;
-  if (st?.promise) return st.promise;
+  if (st?.promise) {
+    if (!force140) return st.promise;
+    await st.promise.catch(() => {}); // 140/9463 Drop-nach-Ready
+    return ensureDating112(env, true);
+  }
+  if (st?.ready && !force140) return;
+  if (force140) dating112ByDb.delete(env.DB);
   const promise = (async () => {
-    const probe = await schemaProbe105(env, ['matches',
+    const probe = await schemaProbe105(env, ['matches', 'messages',
       'dating_voice_messages', 'dating_call_signals',
-      'idx_dating_voice_match', 'idx_dating_call_match']);
+      'idx_dating_voice_match', 'idx_dating_call_match',
+      'idx_messages_match', 'idx_msg_client']); // 140/9463
     const ddl = [];
     if (!probe.tables.has('matches')) ddl.push({ sql:
       `CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY AUTOINCREMENT,
        user_a_id INTEGER NOT NULL,user_b_id INTEGER NOT NULL,
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,unmatched_at TEXT,
        UNIQUE(user_a_id,user_b_id))` });
+    // 140/9463: Match-Text (messages) fehlte im Ensure -
+    // Tabelle weg = Chat dauerhaft 503, nie geheilt.
+    if (!probe.tables.has('messages')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS messages(
+       id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+       sender_id INTEGER NOT NULL,receiver_id INTEGER NOT NULL,
+       body TEXT NOT NULL DEFAULT '',client_msg_id TEXT,
+       bubble_design TEXT,read_at TEXT,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)` });
     if (!probe.tables.has('dating_voice_messages')) ddl.push({ sql:
       `CREATE TABLE IF NOT EXISTS dating_voice_messages(
        id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
@@ -5334,7 +5470,12 @@ async function ensureDating112(env) {
        media TEXT NOT NULL DEFAULT 'audio' CHECK(media IN ('audio','video')),
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)` });
     ddl.push(...alterMissing105(probe, 'matches',
-      [['unmatched_at', 'TEXT'], ['created_at', 'TEXT']]));
+      [['unmatched_at', 'TEXT'], ['created_at', 'TEXT']]),
+      ...alterMissing105(probe, 'messages', // 140/9463
+      [['match_id', 'INTEGER'], ['sender_id', 'INTEGER'],
+       ['receiver_id', 'INTEGER'], ['body', "TEXT NOT NULL DEFAULT ''"],
+       ['client_msg_id', 'TEXT'], ['bubble_design', 'TEXT'],
+       ['read_at', 'TEXT'], ['created_at', 'TEXT']]));
     ddl.push(...alterMissing105(probe, 'dating_voice_messages',
       [['receiver_id', 'INTEGER'], ['mime', "TEXT NOT NULL DEFAULT 'audio/webm'"],
        ['data_base64', "TEXT NOT NULL DEFAULT ''"],
@@ -5352,6 +5493,10 @@ async function ensureDating112(env) {
       'CREATE INDEX IF NOT EXISTS idx_dating_voice_match ON dating_voice_messages(match_id,id)' });
     if (!probe.indexes.has('idx_dating_call_match')) ddl.push({ optional: true, sql:
       'CREATE INDEX IF NOT EXISTS idx_dating_call_match ON dating_call_signals(match_id,id)' });
+    if (!probe.indexes.has('idx_messages_match')) ddl.push({ optional: true, sql:
+      'CREATE INDEX IF NOT EXISTS idx_messages_match ON messages(match_id,id)' }); // 140/9463
+    if (!probe.indexes.has('idx_msg_client')) ddl.push({ optional: true, sql:
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client ON messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL' });
     await runDdl105(env, ddl);
   })().then(() => dating112ByDb.set(env.DB, { ready: true }))
     .catch((e) => { dating112ByDb.delete(env.DB); throw e; });
@@ -5398,7 +5543,7 @@ async function matchGate112(env, user, matchId) {
      LEFT JOIN profiles mp ON mp.user_id=?2
      WHERE m.id=?1 AND (m.user_a_id=?2 OR m.user_b_id=?2)
        AND m.user_a_id<>m.user_b_id`,
-    matchId, user.id).catch(() => null);
+    matchId, user.id); // 140/9463 DB-Fehler ehrlich rauf (Heal+Retry), nicht 404-Fake
   const cityOk116 = (c) => typeof c === 'string'
     && !['', '0', 'false', 'null', 'true', 'none', '-']
       .includes(c.trim().toLowerCase())
@@ -5453,7 +5598,7 @@ async function matchGate112(env, user, matchId) {
 const datingUnavailable112 = () => fail(503, 'temporarily_unavailable',
   'Dating-Chat ist gerade nicht verfügbar. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.',
   { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
-async function datingMatch112(env, user, matchId, action, method, body, url, req = null) {
+async function datingMatch112(env, user, matchId, action, method, body, url, req = null, retried140 = false) {
   // 114/6864: leichtes Polling - ETag aus Cursor+IDs, 304 ohne Body.
   const pollEtag = async (parts) => '"' + (await sha256hex(
     JSON.stringify(parts))).slice(0, 32) + '"';
@@ -5474,10 +5619,31 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       { reason: 'unsupported_content', retryable: false });
   let gate;
   try { gate = await matchGate112(env, user, matchId); }
-  catch (e) { console.error('dating gate', e && e.message); return datingUnavailable112(); }
+  catch (e) {
+    // 140/9463: Tabelle/Spalte nach Ready gedroppt - Force-
+    // Heal + 1 Retry statt dauerhaft 503/404 (wie Auth 138).
+    if (!/no such (table|column)|has no column/i.test(String(e && e.message || ''))) {
+      console.error('dating gate', e && e.message); return datingUnavailable112();
+    }
+    try {
+      await ensureAuthTables(env, true);
+      await ensureProfileReadTables(env, true);
+      await ensureDating112(env, true);
+      gate = await matchGate112(env, user, matchId);
+    } catch (e2) { console.error('dating gate', e2 && e2.message); return datingUnavailable112(); }
+  }
   if (!gate) return fail(404, 'match_not_found',
     'Chat nicht gefunden. Chat und Anruf gehen nur nach einem Match.',
     { reason: 'match_not_found', retryable: false });
+  // 140/9467: Query ehrlich (nach Gate, kein Match-Oracle):
+  // ?foo=/doppelter Cursor wurde still ignoriert.
+  const allowedQ140 = method !== 'GET' ? []
+    : action === 'voice' ? ['after_id', 'before_id']
+    : action === 'call/signals' ? ['after_id']
+    : ['text', 'message', 'messages', 'chat', 'nachricht'].includes(action)
+      ? ['before_id'] : [];
+  if (queryBad140(url, allowedQ140))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts gesendet.');
   // 129/8317: Insert nur, wenn das Gate im selben Statement noch
   // offen ist (Audit128 F10). Flag-SQL wie strictFlag/chatrooms.
   const flag129 = FLAG_SQL; // vorhandener strictFlag-Spiegel
@@ -6056,6 +6222,17 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         { etag, 'cache-control': 'private, no-cache' });
     }
   } catch (e) {
+    // 140/9463: Lesen nach Drop heilen+Retry (POST nie blind
+    // wiederholen - Insert koennte schon stehen, Duplikat).
+    if (method === 'GET' && !retried140
+        && /no such (table|column)|has no column/i.test(String(e && e.message || ''))) {
+      try {
+        await ensureAuthTables(env, true);
+        await ensureProfileReadTables(env, true);
+        await ensureDating112(env, true);
+        return datingMatch112(env, user, matchId, action, method, body, url, req, true);
+      } catch { /* unten ehrlich 503 */ }
+    }
     console.error('dating match', e && e.message);
     return datingUnavailable112();
   }
@@ -6070,7 +6247,11 @@ const supportByDb = new WeakMap();
 async function ensureSupportTables(env) {
   if (!env?.DB) throw new Error('db_unavailable');
   const st = supportByDb.get(env.DB);
-  if (st?.ready) return;
+  // 140/9462: KEIN Ready-Cache - Support-Tabelle nach Ready
+  // gedroppt = Bot-Seed/Liste + Meldungen dauerhaft 503,
+  // Seed rotierte dabei jedes Mal die Bot-Passwoerter.
+  // Support-Routen sind selten, Probe je Aufruf ist billig
+  // (gesund 0 Writes) und heilt Drop/Guard sofort.
   if (st?.promise) return st.promise;
   const promise = (async () => {
     // 105: 1 Probe, gesund 0 Writes (s. schemaProbe105).
@@ -6169,7 +6350,7 @@ async function ensureSupportTables(env) {
       }
     } catch { /* Probe-Fehler: Insert meldet ehrlich 503 */ }
     await runDdl105(env, ddl);
-  })().then(() => supportByDb.set(env.DB, { ready: true }))
+  })().then(() => supportByDb.delete(env.DB)) // 140/9462 naechster Aufruf probt echt
     .catch((e) => { supportByDb.delete(env.DB); throw e; });
   supportByDb.set(env.DB, { promise });
   return promise;
@@ -6474,8 +6655,10 @@ const seedFail124 = (specs, code, message, extra = {}) => fail(503, code,
       username: b.username, is_test_bot: true,
       display_name: `🤖 Test-Bot ${b.n}`, email: b.email,
       email_verified: true, password: b.password })), ...extra });
-async function seedTestBots(env, actor, body) {
+async function seedTestBots(env, actor, body, url = null) {
   if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
+  if (queryBad140(url)) // 140/9466 ?count=1 seedete still 50
+    return fail(400, 'field_unsupported', 'Anzahl bitte im Body (count), nicht in der URL. Es wurde nichts angelegt.');
   if (hasForeignField(body, ['count']))
     return fail(400, 'field_unsupported', 'Nur die Anzahl (count) geht hier. Es wurde nichts angelegt.');
   const count = body.count === undefined ? TEST_BOT_MAX : body.count;
@@ -6483,7 +6666,7 @@ async function seedTestBots(env, actor, body) {
     return fail(400, 'invalid_count', `Bitte 1 bis ${TEST_BOT_MAX} Test-Bots wählen.`);
   await ensureAuthTables(env);
   await ensureSupportTables(env);
-  try { await ensureWalletTables(env); } catch { /* Wallet heilt beim Bot-Login */ }
+  try { await ensureWalletTables(env, true); } catch { /* 141/9562 Drop-nach-Ready: Seed-Verifizierung scheiterte sonst 0/50, obwohl Bots angelegt waren */ }
   const now = nowIso();
   const specs = Array.from({ length: count }, (_, i) => {
     const n = i + 1;
@@ -6838,8 +7021,10 @@ async function seedTestBots(env, actor, body) {
 // versehentlich gesetztem Flag) wird nie angefasst, der
 // Haupt-Admin schon gar nicht. Support-Meldungen der Bots
 // werden mitgeloescht, ausser keep_reports=true.
-async function listTestBots(env, actor) {
+async function listTestBots(env, actor, url = null) {
   if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
+  if (queryBad140(url)) // 140/9466 ?foo= still ignoriert
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es bei den Test-Bots nicht.');
   await ensureSupportTables(env);
   // 119/7366: exakt TestBot1..50 schon in SQL - LIMIT 201 nach
   // Flag allein liess fremde Flag-Konten echte Bots verdraengen.
@@ -6872,8 +7057,10 @@ async function listTestBots(env, actor) {
     password_available: false, password_shown_once: true,
     password_rotation: 'every_seed' });
 }
-async function deleteTestBots(env, actor, body) {
+async function deleteTestBots(env, actor, body, url = null) {
   if (!mainAdminModeOk117(actor)) return fail(404, 'not_found', 'Nicht gefunden.');
+  if (queryBad140(url)) // 140/9466 ?count=1 loeschte still 50
+    return fail(400, 'field_unsupported', 'Anzahl bitte im Body (count), nicht in der URL. Es wurde nichts gelöscht.');
   if (hasForeignField(body, ['count', 'keep_reports']))
     return fail(400, 'field_unsupported', 'Nur count (1-50) und keep_reports gehen hier. Es wurde nichts gelöscht.');
   const count = body.count === undefined ? TEST_BOT_MAX : body.count;
@@ -7207,11 +7394,16 @@ async function deleteTestBots(env, actor, body) {
 // Fotos: Initialen-Avatar. Match/Antwort/Call-Accept simuliert
 // und als TEST markiert. Seed/Loeschen nur Haupt-Admin.
 const datingTestByDb133 = new WeakMap();
-async function ensureDatingTest133(env) {
+async function ensureDatingTest133(env, force140 = false) {
   if (!env?.DB) throw new Error('db_unavailable');
   const st = datingTestByDb133.get(env.DB);
-  if (st?.ready) return;
-  if (st?.promise) return st.promise;
+  if (st?.promise) {
+    if (!force140) return st.promise;
+    await st.promise.catch(() => {}); // 140/9464 Drop-nach-Ready
+    return ensureDatingTest133(env, true);
+  }
+  if (st?.ready && !force140) return;
+  if (force140) datingTestByDb133.delete(env.DB);
   const promise = (async () => {
     const probe = await schemaProbe105(env, ['dating_test_profiles',
       'dating_test_swipes', 'dating_test_matches',
@@ -7383,7 +7575,7 @@ async function datingTest133(env, actor, method, path, body, url) {
     catch (e) {
       if (!/no such (table|column).*dating_test_|dating_test_.*has no column/i
           .test(String(e && e.message || ''))) throw e;
-      await ensureDatingTest133(env);
+      await ensureDatingTest133(env, true); // 140/9464 Ready-Cache heilte nie
       return datingTestInner133(env, actor, method, path, body, url);
     }
   })();
@@ -7401,6 +7593,22 @@ async function datingTest133(env, actor, method, path, body, url) {
 }
 async function datingTestInner133(env, actor, method, path, body, url) {
   const short133 = (status, code, error) => fail(status, code, error);
+  // 140/9465: Query ehrlich - unbekannt/doppelt war still
+  // ignoriert (?count=1 seedete 50, gender doppelt = Fake-
+  // Filter, Cursor doppelt = erster). Unbekannte Pfade
+  // bleiben 404 wie bisher.
+  const dtMatch140 = /^\/api\/admin\/dating-test\/matches\/\d+\/(chat|voice|call\/signal|call\/signals)$/.exec(path);
+  const dtAllowed140 = dtMatch140
+    ? (method === 'GET' && dtMatch140[1] === 'chat' ? ['after_id']
+      : method === 'GET' && dtMatch140[1] === 'call/signals' ? ['after_id'] : [])
+    : path === '/api/admin/dating-test/profiles' && method === 'GET'
+      ? ['gender', 'age_min', 'age_max', 'max_distance_km', 'only_unswiped']
+    : ['/api/admin/dating-test', '/api/admin/dating-test/seed',
+       '/api/admin/dating-test/delete', '/api/admin/dating-test/swipe',
+       '/api/admin/dating-test/undo', '/api/admin/dating-test/matches',
+       '/api/admin/dating-test/report-error'].includes(path) ? [] : null;
+  if (dtAllowed140 && queryBad140(url, dtAllowed140))
+    return short133(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts geändert.');
   // 134/8814: Status/Probe nur Haupt-Admin (Gate oben, sonst 404).
   if (path === '/api/admin/dating-test' && method === 'GET') {
     const n = await first(env, `SELECT
@@ -7835,6 +8043,9 @@ async function datingTestInner133(env, actor, method, path, body, url) {
 // Hinweis Integrator: Router/Firewall kennen die Route noch
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
+  // 140/9468: ?foo= still ignoriert - ehrlich 400.
+  try { if (req && queryBad140(new URL(req.url)))
+    return fail(400, 'field_unsupported', 'Diese Angabe gibt es beim Status nicht.'); } catch { /* unten ehrlich */ }
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
     snapshot: 138, db: false, counts: null, test_bots_ready: false, // 138/9201
     checked_at: nowIso() };
@@ -8049,6 +8260,12 @@ async function handleRequestInner135(req, env) {
       // 97/5165: heilbare Kern-Tabellen erst heilen, dann messen -
       // sonst falscher DB-Fehler, obwohl Login/Register laufen.
       try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* Probe unten ehrlich */ }
+      // 141/9562: wallets nach Ready gedroppt meldete Health
+      // dauerhaft 503, obwohl Login/Register heilen - einmal
+      // Force-Reheal, Probe unten misst dann ehrlich.
+      try { const w141 = await first(env,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='wallets'");
+        if (!w141) await ensureWalletTables(env, true); } catch { /* Probe unten ehrlich */ }
       // Snapshot 98: Firewall-Tabellen selbst heilen; ihr Fehlen ist
       // kein App-DB-Fehler (Firewall fail-open), wird aber ehrlich
       // als eigener Check ausgewiesen statt verschwiegen.
@@ -8640,12 +8857,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return await datingTest133(env, user, method, path, body, url);
       // 103 Support im Admin-Bereich + Test-Bots anlegen.
       if (path === '/api/admin/test-bots/seed' && method === 'POST')
-        return await seedTestBots(env, user, body);
+        return await seedTestBots(env, user, body, url); // 140/9466
       // 105: Bots sehen + loeschen, nur Haupt-Admin/Modus (Gate oben).
       if (path === '/api/admin/test-bots' && method === 'GET')
-        return await listTestBots(env, user);
+        return await listTestBots(env, user, url); // 140/9466
       if (path === '/api/admin/test-bots/delete' && method === 'POST')
-        return await deleteTestBots(env, user, body);
+        return await deleteTestBots(env, user, body, url); // 140/9466
       if (path === '/api/admin/support/bug-reports' && method === 'GET') {
         if (!mainAdminModeOk117(user)) return fail(404, 'not_found', 'Nicht gefunden.'); // 117/7166
         // 122/7666: unbekannte Filter (q/user_id/limit) ehrlich
