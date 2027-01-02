@@ -861,3 +861,11 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-bot-badge{white-space:nowrap}
 .flv-dcard .flv-name,.flv-dcard .flv-user{overflow-wrap:anywhere}
 .flv-dcard{touch-action:pan-y}
+
+/* 137/9135+9138: Profilbild/Banner ohne Inline-Luecke,
+   Mitte bleibt Mitte, Ist-Bild staucht nicht, Zuschnitt
+   nie breiter als das Handy. */
+.flv-ava img,.flv-dphoto img{display:block;object-position:center}
+.flv-banner img{object-position:center}
+.flv-img-current img{flex:0 0 auto}
+.flv-crop canvas{max-width:100%}

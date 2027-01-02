@@ -428,20 +428,25 @@
     if (!src || src.indexOf('data:') === 0 || tries >= 2) return false;
     im.setAttribute('data-img-retry', String(tries + 1));
     /* 135: Zeitstempel statt flvretry=1/2 - ein gecachtes 404
-       unter der vorhersagbaren Retry-URL kam sonst wieder. */
-    var base = src.replace(/([?&])(flvretry|flvbust)=[^&]*&?/g, '$1')
+       unter der vorhersagbaren Retry-URL kam sonst wieder.
+       137/9137: Fragment ans Ende, sonst landet der Buster im
+       Fragment und der Cache liefert denselben Fehler. */
+    var hashAt = src.indexOf('#');
+    var frag = hashAt >= 0 ? src.slice(hashAt) : '';
+    var base = (hashAt >= 0 ? src.slice(0, hashAt) : src)
+      .replace(/([?&])(flvretry|flvbust)=[^&]*&?/g, '$1')
       .replace(/[?&]$/, '');
     setTimeout(function () {
       if (!im.isConnected) return;
       im.src = base + (base.indexOf('?') >= 0 ? '&' : '?') +
-        'flvretry=' + Date.now();
+        'flvretry=' + Date.now() + frag;
     }, 700 * (tries + 1) + Math.floor(Math.random() * 400));
     return true;
   }
   document.addEventListener('error', function (ev) {
     var im = ev.target;
     if (!im || im.tagName !== 'IMG' ||
-        !im.closest || !im.closest('.flv-ava') ||
+        !im.closest || !im.closest('.flv-ava,.flv-dphoto') ||
         im.closest('#flv-hero-avatar-btn')) return;
     if (retryImg(im)) return;
     flvLogError('Bild', 'Bild lädt nicht: ' +
@@ -454,6 +459,11 @@
      Upload-/Entfernen-Echo bleibt streng avatar_url/banner_url. */
   function avatarUrlOf(u) {
     if (!u || typeof u !== 'object') return null;
+    /* 137/9136: ausdrueckliches Aus (null/'') im Hauptfeld
+       schlaegt alte Alias-Felder - sonst taucht ein entferntes
+       Profilbild ueber photo_url u. a. wieder auf. */
+    if ('avatar_url' in u && (u.avatar_url === null ||
+        u.avatar_url === '')) return null;
     return safeImgUrl(u.avatar_url) || safeImgUrl(u.avatar) ||
       safeImgUrl(u.profile_picture_url) ||
       safeImgUrl(u.profile_image_url) || safeImgUrl(u.photo_url) ||
@@ -461,6 +471,8 @@
   }
   function bannerUrlOf(u) {
     if (!u || typeof u !== 'object') return null;
+    if ('banner_url' in u && (u.banner_url === null ||
+        u.banner_url === '')) return null; /* 137/9136 wie oben */
     return safeImgUrl(u.banner_url) || safeImgUrl(u.banner) ||
       safeImgUrl(u.cover_url) || safeImgUrl(u.header_url) ||
       safeImgUrl(u.cover_image_url) || null;
@@ -468,8 +480,12 @@
   function avatar(u, sm) {
     var name = safeDisplayName(u) || '?'; /* 122/7645 kein Schild-Initial */
     var url = avatarUrlOf(u);
+    /* 137/9135: kein Referrer an fremde Bild-Hosts, kleine
+       Avatare lazy (Hero gross bleibt sofort). */
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
-      (url ? '<img alt="" data-initial="' + initial(name) +
+      (url ? '<img alt="" decoding="async" referrerpolicy="no-referrer"' +
+        (sm ? ' loading="lazy"' : '') +
+        ' data-initial="' + initial(name) +
         '" src="' + esc(url) + '">' : initial(name)) + '</div>';
   }
   function when(ts) {
@@ -1081,6 +1097,12 @@
        '/\\fremd.example' im Browser eine fremde Adresse machen;
        https nur mit echtem Host und ohne Zugangsdaten. */
     if (/[\s"'<>\\\u0000-\u001f\u007f]/.test(v)) return null;
+    /* 137/9137: bekannter Bildpfad ohne fuehrenden Slash ist
+       derselbe eigene Pfad (relativ wuerde er unter /profile/
+       falsch landen); alles andere Relative bleibt draussen. */
+    if (/^(api\/)?profile\/(avatar|banner)\/[^/?#]+/.test(v)) {
+      v = '/' + v;
+    }
     if (/^\/(?!\/)/.test(v)) {
       /* Snapshot 62 (1661): '..'/'.' (auch %2e/%2f/%5c-kodiert)
          wuerde der Browser zu einem anderen Pfad normalisieren -
@@ -1098,6 +1120,15 @@
     }
     try {
       var iu = new URL(v);
+      /* 137/9137: absolute eigene URL auf den Pfad kuerzen -
+         sonst greift der Cache-Buster (nur '/'-Pfade) nicht und
+         nach dem Wechsel steht das alte Bild aus dem Cache da.
+         Zugangsdaten bleiben auch hier draussen. */
+      if (typeof location !== 'undefined' && location.origin &&
+          iu.origin === location.origin && !iu.username &&
+          !iu.password) {
+        return safeImgUrl(iu.pathname + iu.search + iu.hash);
+      }
       /* Snapshot 70 (2461/2462): https-Bilder nur von oeffentlichen
          Hosts - localhost/IP/.local waere ein lokaler Probe-/
          Tracking-Abruf aus fremden Profil-/Thumbnail-Daten. */
@@ -1599,7 +1630,7 @@
       '" tabindex="-1">' +
       '<label class="flv-label" for="flv-img-file-' + kind + '">' + label +
       '</label><p class="flv-note">' + hint + '</p>' +
-      (cur ? '<div class="flv-img-current"><img alt="Aktuelles Bild" src="' +
+      (cur ? '<div class="flv-img-current"><img alt="Aktuelles Bild" decoding="async" referrerpolicy="no-referrer" src="' +
         esc(bustUrl(cur)) + '"' +
         (alt && alt !== cur ? ' data-alt-src="' + esc(bustUrl(alt)) + '"' : '') +
         '><span>Aktuell gespeichert</span></div>' : '') +
@@ -1614,7 +1645,7 @@
       'accept="image/*" capture="' +
       (kind === 'avatar' ? 'user' : 'environment') + '">' +
       '<div class="flv-crop" hidden>' +
-      '<p class="flv-note"><b>Vorschau</b> – so wird das Bild gespeichert:</p>' +
+      '<p class="flv-note"><b>Vorschau</b></p>' +
       '<canvas role="img" aria-label="Vorschau des Zuschnitts"></canvas>' +
       '<label class="flv-label">Zoom <input type="range" data-crop="zoom" ' +
       'min="100" max="300" value="100"></label>' +
@@ -1623,7 +1654,7 @@
       '<label class="flv-label">Oben ↕ Unten <input type="range" ' +
       'data-crop="y" min="-100" max="100" value="0"></label>' +
       '<p class="flv-note" data-crop-info></p>' +
-      '<p class="flv-note">Tipp: Bild direkt ziehen zum Verschieben.</p>' +
+      '<p class="flv-note">Bild ziehen zum Verschieben.</p>' +
       '<div class="flv-row"><button type="button" class="flv-btn alt" ' +
       'data-crop-rotate>↻ 90° drehen</button></div>' +
       '<div class="flv-row"><button type="button" class="flv-btn" ' +
@@ -1649,9 +1680,14 @@
         if (i === qualities.length - 1 && round === 6) return null;
       }
       var smaller = document.createElement('canvas');
-      smaller.width = Math.max(64, Math.round(src.width * 0.75));
-      smaller.height = Math.max(64, Math.round(src.height * 0.75));
+      /* 137/9133: Seitenverhaeltnis halten (Banner wurde am
+         64px-Boden sonst gestaucht), nie unter 32px kuerzere Seite. */
+      var shrink = Math.max(0.75, 32 / Math.min(src.width, src.height));
+      if (shrink >= 1) return null; /* kleiner geht nicht, nie oversize */
+      smaller.width = Math.max(1, Math.round(src.width * shrink));
+      smaller.height = Math.max(1, Math.round(src.height * shrink));
       var sctx = smaller.getContext('2d');
+      if (!sctx) return null;
       sctx.fillStyle = '#07071a';
       sctx.fillRect(0, 0, smaller.width, smaller.height);
       sctx.drawImage(src, 0, 0, smaller.width, smaller.height);
@@ -1733,12 +1769,19 @@
       wrap.querySelector('[data-crop=y]').value = '0';
     }
     function clearPick(msg) {
+      pickSeq++; /* 137/9131: Abbrechen schlaegt spaetes Dekodieren */
       navRemove('crop:' + kind);
       if (img && img.close) { try { img.close(); } catch (e) {} } /* 104/5847 */
       img = null; rot = 0; cropBox.hidden = true; file.value = '';
       if (camFile) camFile.value = '';
       if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
       if (msg) status.textContent = msg;
+    }
+    /* 137/9131: ungueltige neue Datei loescht keine gueltige
+       Vorschau - nur diese Auswahl wird verworfen. */
+    function rejectPick(msg) {
+      file.value = ''; if (camFile) camFile.value = '';
+      status.textContent = msg + (img ? ' Vorschau bleibt.' : '');
     }
     var curImg = wrap.querySelector('.flv-img-current img');
     if (curImg) curImg.addEventListener('error', function () {
@@ -1776,25 +1819,30 @@
          unten (Canvas sendet ohnehin nur WebP/JPEG ans Backend). */
       var extOk = /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name || '');
       if (IMG_TYPES.indexOf(f.type) < 0 && !(f.type === '' && extOk)) {
-        clearPick('⚠️ Nur JPEG, PNG, WebP, GIF oder HEIC. Nichts wurde geändert.');
+        rejectPick('⚠️ Nur JPEG, PNG, WebP, GIF oder HEIC.');
         return;
       }
       if (!f.size || f.size > IMG_MAX_BYTES) {
-        clearPick('⚠️ Bild zu groß (max. 15 MB). Nichts wurde geändert.');
+        rejectPick(f.size ? '⚠️ Bild zu groß (max. 15 MB).'
+          : '⚠️ Bild ist leer.');
         return;
       }
       status.textContent = 'Bild wird geladen …';
       var accept = function (source, w, h) {
-        if (myPick !== pickSeq) return; /* veraltete Auswahl verwerfen */
+        if (myPick !== pickSeq) { /* veraltete Auswahl verwerfen */
+          if (source && source.close) { try { source.close(); } catch (e) {} }
+          return;
+        }
         /* Snapshot 68 (2261/2262): Editor wurde waehrend des
            Dekodierens neu gezeichnet (Refresh) - Auswahl ehrlich
            als verworfen melden statt still auf abgetrenntem DOM. */
         if (!document.contains(wrap)) {
-          return toast('Bildauswahl verworfen – bitte Bild erneut wählen. Nichts wurde gespeichert.');
+          if (source && source.close) { try { source.close(); } catch (e) {} }
+          return toast('Bildauswahl verworfen – bitte erneut wählen.');
         }
         if (w < 100 || h < 100 || w > 12000 || h > 12000) {
-          clearPick('⚠️ Bildmaße unpassend (100–12000 px je Seite). ' +
-            'Nichts wurde geändert.');
+          if (source && source.close) { try { source.close(); } catch (e) {} }
+          rejectPick('⚠️ Bildmaße unpassend (100–12000 px).');
           return;
         }
         if (img && img !== source && img.close) {
@@ -1803,17 +1851,16 @@
         img = source; imgW = w; imgH = h; rot = 0;
         resetSliders();
         wrap.querySelector('[data-crop-info]').textContent =
-          'Original: ' + w + '×' + h + ' px · Gespeichert: max. ' +
-          outW + '×' + outH + ' px, komprimiert (WebP/JPEG).' +
-          (f.type === 'image/gif' ? ' GIF wird als Standbild gespeichert.' : '');
+          w + '×' + h + ' px → max. ' + outW + '×' + outH + ' px.' +
+          (f.type === 'image/gif' ? ' GIF als Standbild.' : '');
         cropBox.hidden = false;
         status.textContent = '';
         navPush('crop:' + kind, 'profile', function () {
           if (busy) {
-            toast('Bitte kurz warten – das Bild wird gerade gespeichert.');
+            toast('Bitte kurz warten – Bild speichert.');
             return false;
           }
-          clearPick('Verworfen – nichts wurde geändert.');
+          clearPick('Verworfen.');
         }, function () {
           return document.contains(cropBox) && !cropBox.hidden;
         });
@@ -1822,12 +1869,11 @@
       var failLoad = function () {
         if (myPick !== pickSeq) return;
         if (!document.contains(wrap)) {
-          return toast('Bildauswahl verworfen – bitte Bild erneut wählen. Nichts wurde gespeichert.');
+          return toast('Bildauswahl verworfen – bitte erneut wählen.');
         }
-        clearPick('⚠️ Datei ist kein lesbares Bild' +
-          (/heic|heif/i.test(f.type + ' ' + (f.name || ''))
-            ? ' – dieses HEIC kann dein Browser nicht oeffnen, bitte als JPEG exportieren' : '') +
-          '. Nichts wurde geändert.');
+        rejectPick(/heic|heif/i.test(f.type + ' ' + (f.name || ''))
+          ? '⚠️ HEIC hier nicht lesbar – bitte JPEG.'
+          : '⚠️ Kein lesbares Bild.');
       };
       /* EXIF-Drehung von Handyfotos beachten, wo der Browser es kann. */
       if (window.createImageBitmap) {
@@ -1855,13 +1901,13 @@
     });
     cancelBtn.addEventListener('click', function () {
       if (busy) return;
-      clearPick('Verworfen – nichts wurde geändert.');
+      clearPick('Verworfen.');
     });
     saveBtn.addEventListener('click', function () {
       if (!img || busy) return;
       /* Snapshot 67 (2161): kein stilles Verwerfen, wenn parallel
          ein Bild entfernt/gespeichert wird. */
-      if (imgOpBusy) return toast('Bitte kurz warten – ein Bild wird gerade gespeichert/entfernt.');
+      if (imgOpBusy) return toast('Bitte kurz warten – Bild speichert.');
       busy = true; imgOpBusy = true;
       saveBtn.disabled = true; cancelBtn.disabled = true; file.disabled = true;
       /* 104/5847: Vorschau darf sich waehrend Upload nicht vom
@@ -1878,7 +1924,7 @@
         ' input,#flv-img-' + (kind === 'avatar' ? 'banner' : 'avatar') +
         ' button')).filter(function (x) { return !x.disabled; });
       locked.forEach(function (x) { x.disabled = true; });
-      status.textContent = 'Komprimiert und lädt hoch …';
+      status.textContent = 'Lädt hoch …';
       var dataUrl;
       try {
         dataUrl = canvasDataUrl(canvas,
@@ -1894,9 +1940,7 @@
         if (rotateBtn) rotateBtn.disabled = false;
         cropInputs.forEach(function (x) { x.disabled = false; }); /* 104/5847 */
         locked.forEach(function (x) { x.disabled = false; });
-        status.textContent = '⚠️ Bild konnte nicht klein genug ' +
-          'vorbereitet werden. ' + /* 104/5847 */
-          'Nichts wurde gespeichert.';
+        status.textContent = '⚠️ Bild zu groß zum Speichern.'; /* 104/5847 */
         return;
       }
       var kb = Math.max(1, Math.round(dataUrl.length * 3 / 4 / 1024));
@@ -1954,8 +1998,7 @@
         }
         flvLogError('Bild', 'Gespeichertes Bild lädt nicht: ' +
           String(url).split('?')[0]);
-        var e = new Error('Gespeichert, lädt aber nicht. ' +
-          'Bitte unten „Erneut versuchen“ tippen.');
+        var e = new Error('Gespeichert, lädt aber nicht.');
         e.savedButBroken = true; reject(e);
       }
       im.onload = function () { finish(im.naturalWidth > 0); };
@@ -2047,7 +2090,11 @@
         /* 76: Etag muss zum hochgeladenen Bild gehoeren (Alt-Echo
            des alten Bilds ist kein Erfolg). */
         if (!window.crypto || !crypto.subtle || !crypto.subtle.digest) {
-          throw new Error('Server hat das neue Bild nicht bestätigt.');
+          /* 137/9134: Echo da, Pruefung hier unmoeglich - nie
+             falsch 'nicht gespeichert' behaupten. */
+          var noCrypto = new Error(
+            'Gespeichert, Prüfung hier nicht möglich.');
+          noCrypto.savedButBroken = true; throw noCrypto;
         }
         var b64 = String(dataUrl).split(',')[1] || '';
         return crypto.subtle.digest('SHA-256',
@@ -2066,7 +2113,7 @@
   }
   function removeProfileImage(kind, btn) {
     var label = kind === 'avatar' ? 'Profilbild' : 'Banner';
-    if (imgOpBusy) return toast('Bitte kurz warten – ein Bild wird gerade gespeichert.');
+    if (imgOpBusy) return toast('Bitte kurz warten – Bild speichert.');
     if (!confirm(label + ' wirklich entfernen?')) return;
     imgOpBusy = true;
     btn.disabled = true;
@@ -2597,7 +2644,7 @@
           '<button type="button" id="flv-hero-banner-btn" class="flv-banner' +
           (banner ? '' : ' flv-banner-empty') +
           '" aria-label="Banner ' + (banner ? 'ändern' : 'einrichten') + '">' +
-          (banner ? '<img alt="" data-hero-img="banner" src="' +
+          (banner ? '<img alt="" decoding="async" referrerpolicy="no-referrer" data-hero-img="banner" src="' +
             esc(bustUrl(banner)) + '">' : '') +
           '<span class="flv-banner-cta">🌄 Banner ' +
           (banner ? 'ändern' : 'einrichten') + '</span></button>' +
@@ -2775,7 +2822,7 @@
           if (isBanner) {
             im.parentNode.classList.add('flv-banner-empty');
             var cta = im.parentNode.querySelector('.flv-banner-cta');
-            if (cta) cta.textContent = '🌄 Banner ändern (lädt gerade nicht)';
+            if (cta) cta.textContent = '🌄 Banner lädt nicht';
             im.parentNode.setAttribute('aria-label',
               'Banner ändern, lädt gerade nicht');
             im.remove();
@@ -2970,17 +3017,15 @@
     }
     slot.innerHTML =
       (opts.imagesOnly
-        ? '<p class="flv-note">⚠️ Profil-Details konnten nicht geladen ' +
-          'werden – Profilbild und Banner kannst du trotzdem ' +
-          'einrichten. Bio/Links bitte nach Neuladen ändern.</p>' : '') +
-      imagePickerHtml('avatar', '🖼️ Profilbild hochladen / ändern',
-        'Max. 15 MB. Quadratisch, max. 512×512 px.',
+        ? '<p class="flv-note">⚠️ Details laden nicht – Bilder gehen trotzdem.</p>' : '') +
+      imagePickerHtml('avatar', '🖼️ Profilbild',
+        'Max. 15 MB, quadratisch.',
         curAvatar, altAvatar) +
       (curAvatar
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
           'id="flv-avatar-remove">Profilbild entfernen</button></div>' : '') +
-      imagePickerHtml('banner', '🌄 Banner hochladen / ändern',
-        'Max. 15 MB. Breit, max. 1280 px.',
+      imagePickerHtml('banner', '🌄 Banner',
+        'Max. 15 MB, breit.',
         curBanner, altBanner) +
       (curBanner
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
@@ -11260,7 +11305,9 @@
     el.innerHTML =
       '<div class="flv-card flv-dcard"><div class="flv-dphoto">' +
       (photo
-        ? '<img alt="" src="' + esc(photo) + '">' : initial(c.display_name || c.username)) + '</div>' +
+        ? '<img alt="" decoding="async" referrerpolicy="no-referrer" data-initial="' +
+          initial(c.display_name || c.username) + '" src="' + esc(photo) + '">'
+        : initial(c.display_name || c.username)) + '</div>' +
       '<div class="flv-dbody"><div class="flv-name">' + esc(safeDisplayName(c)) + testBotBadge(c) + '</div>' + /* 107/6157 */
       '<p class="flv-user">@' + esc(c.username) + (meta ? ' · ' + esc(meta) : '') + '</p>' +
       (c.dating_bio || c.bio ? '<p class="flv-bio">' + esc(c.dating_bio || c.bio) + '</p>' : '') +
@@ -11550,7 +11597,7 @@
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
       [/admin|moderator/, 'Admins sind öffentlich nicht erkennbar. Admin-Bereich nur im eigenen Konto.', null],
-      [/profil|bio|stadt zeigen|profilbild|banner/, 'Über „Profil bearbeiten“: Name, Bio, Interessen, Profilbild, Banner und bis zu 5 Links (nur https). Stadt nur im Dating, Standort nie im Profil. Benutzername/Geburtstag sind fest.',
+      [/profil|bio|stadt zeigen|profilbild|banner/, 'Über „Profil bearbeiten“: Profilbild, Banner, Bio, Links. Standort nie im Profil.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
       [/unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
