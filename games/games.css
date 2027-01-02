@@ -4276,8 +4276,8 @@ body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),trans
  animation:magicSpark129 .24s ease-out both;
  animation-delay:var(--knock148-delay,0ms)}
 .magic-spark148{animation-duration:.3s}
-.mensch3d150-wrap,.mensch3d148-wrap{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.mensch3d150-canvas,.mensch3d148-canvas{touch-action:none;overscroll-behavior:contain}
+.mensch3d153-wrap,.mensch3d152-wrap,.mensch3d148-wrap{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.mensch3d153-canvas,.mensch3d152-canvas,.mensch3d148-canvas{touch-action:none;overscroll-behavior:contain}
 .ludo-house-die109:not(.ludo-center-die148):not(.ludo-center-die147):not(.ludo-center-die146):not(.ludo-center-die145),
 .ludo-house-die109.die-0,.ludo-house-die109.die-1,
 .ludo-house-die109.die-2,.ludo-house-die109.die-3,
@@ -4312,8 +4312,8 @@ body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),trans
  animation:magicSpark129 .24s ease-out both;
  animation-delay:var(--knock149-delay,0ms)}
 .magic-spark149{animation-duration:.3s}
-.mensch3d150-wrap{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.mensch3d150-canvas{touch-action:none;overscroll-behavior:contain}
+.mensch3d153-wrap,.mensch3d152-wrap{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.mensch3d153-canvas,.mensch3d152-canvas{touch-action:none;overscroll-behavior:contain}
 .ludo-house-die109:not(.ludo-center-die149):not(.ludo-center-die148):not(.ludo-center-die147):not(.ludo-center-die146):not(.ludo-center-die145),
 .ludo-house-die109.die-0,.ludo-house-die109.die-1,
 .ludo-house-die109.die-2,.ludo-house-die109.die-3,
@@ -4321,4 +4321,381 @@ body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),trans
 @media(prefers-reduced-motion:reduce){
  .ludo-token.dice-knocked149 .pawn3d{animation:none!important}
  .magic-spark149,.ludo-token.dice-knocked149::after{display:none}}
-@media print{.mensch3d150-wrap{display:none!important}}
+@media print{.mensch3d153-wrap,.mensch3d152-wrap{display:none!important}}
+
+/* ===== Snapshot 153 (KI19, 12081-12090) Spieleliste
+   schoen, genau 8, Kniffel-Rahmen. NICHT veroeffentlicht,
+   Version unveraendert (2027.01.02-151).
+   ECHTER FEHLER 152: .card-kniffel142 hatte KEINE feste
+   Grid-Zeile, .cardbtns aber grid-row:5 (Handy:3).
+   Definite-Zeile wird zuerst platziert, die Auto-Wuerfel-
+   reihe landete deshalb in Zeile 6 (Handy:4) = UNTER den
+   Knoepfen statt darueber, und machte die Kniffel-Karte
+   (grid-auto-rows:1fr: alle 8) unnoetig hoch. Jetzt hat
+   Kniffel eine eigene Zeile VOR den Knoepfen, alle
+   anderen 7 Karten unveraendert gleich hoch, Knoepfe
+   weiter unten buendig. Kein neues Spiel, kein CDN,
+   keine Dauer-Animation, kein Blur auf der Liste. */
+/* 12081 Kniffel-Zeile fest vor den Knoepfen (Desktop) */
+.game[data-type="kniffel"]{
+ grid-template-rows:minmax(42px,auto) auto auto auto auto 1fr}
+.game[data-type="kniffel"] .card-kniffel142{grid-row:5}
+.game[data-type="kniffel"] .cardbtns{grid-row:6}
+/* 12082 Kniffel-Rahmen: Wuerfelreihe als gerahmtes Tablett,
+   zentriert (vorher linksbuendig width:min(210px,100%)
+   ohne auto-Margin), Drehung der Wuerfel bleibt im
+   Rahmen (Padding statt Clip an der Kartenkante). */
+.card-kniffel142{box-sizing:border-box;justify-self:center;
+ margin:2px auto 0;padding:6px;width:min(224px,100%);
+ border:1px solid #2ee66b59;border-radius:14px;
+ background:linear-gradient(150deg,#2ee66b1f,#12082e80 60%,#22c8ff14);
+ box-shadow:inset 0 1px 0 #ffffff2e,inset 0 -8px 14px #00000040,
+  0 6px 14px #0000004d}
+.card-kniffel-die142{min-width:0}
+/* 12083 Listen- + Kartenrahmen ruhig/schoen: Aussenrahmen
+   ohne overflow:hidden (Fokus-Ring der Knoepfe wird nie
+   abgeschnitten), Akzent je Spiel bleibt, Karten-Tipp
+   skaliert nicht mehr die ganze Karte (Rahmen-Zittern
+   beim Knopf-Tipp weg, Knopf-Feedback bleibt). */
+.firstgames{overflow:visible}
+.game:active{transform:none}
+.game:focus-within{outline:2px solid #22c8ff;outline-offset:2px}
+.game::after{bottom:1px}
+/* 12084/12085 Handy: Kniffel-Zeile 3, Knoepfe Zeile 4;
+   Titel darf 4 Zeilen (Mensch-Titel wurde bei 320px in
+   ~73px Spalte von der 3-Zeilen-Klemme abgeschnitten),
+   Wuerfel-Tablett kompakt, Knoepfe bleiben 48px hoch. */
+@media(max-width:640px){
+ .game[data-type="kniffel"]{
+  grid-template-rows:minmax(42px,auto) auto auto 1fr}
+ .game[data-type="kniffel"] .card-kniffel142{grid-row:3}
+ .game[data-type="kniffel"] .cardbtns{grid-row:4}
+ .card-kniffel142{gap:4px;padding:4px;width:100%}
+ .card-kniffel-die142{max-width:32px;border-width:1px}
+ .game .h{-webkit-line-clamp:4}
+ .game[data-type="kniffel"] .ico{font-size:14px;
+  letter-spacing:-5px;padding-right:5px}}
+@media(max-width:360px){
+ .game[data-type="kniffel"] .ico{font-size:13px}
+ .card-kniffel142{gap:3px;padding:3px}}
+/* 12086 Grosse Breiten: Tablett waechst nicht ueber die
+   Karte, Wuerfel bleiben eine Reihe (5er-Raster). */
+@media(min-width:900px){
+ .card-kniffel142{width:min(240px,100%)}}
+/* 12087/12088 Bewegung/Transparenz/Druck/Forced-Colors:
+   neue Schicht darf alte Schutzregeln nicht ueberschreiben. */
+@media(prefers-reduced-motion:reduce){
+ .game,.card-kniffel-die142{transform:none!important;
+  transition:none!important}}
+@media(prefers-reduced-transparency:reduce){
+ .firstgames,.game,.card-kniffel142{background:#12082e}}
+@media(forced-colors:active){
+ .firstgames,.game,.card-kniffel142{
+  border:1px solid CanvasText;box-shadow:none;
+  background:Canvas;color:CanvasText}
+ .game::before,.game::after{display:none}
+ .card-kniffel-die142{border:1px solid CanvasText;
+  box-shadow:none}}
+@media print{
+ .firstgames,.game{box-shadow:none;background:#fff;color:#000}
+ .game::before,.game::after{display:none}
+ .card-kniffel142{display:none!important}}
+/* 153/KI20 Zusatz Hats: Parabelwurf-Schatten, Bounce,
+   Figur-Namen, kompakte Mensch-Toolbar. */
+.magic-die-shadow{position:absolute;left:50%;top:50%;
+ width:58px;height:20px;border-radius:50%;z-index:20;
+ pointer-events:none;opacity:.42;will-change:transform,opacity;
+ background:radial-gradient(ellipse at center,
+  rgba(0,0,0,.62) 0%,var(--pc,#7b2bff) 46%,
+  transparent 72%);filter:blur(2px)}
+.magic-die-bounce{will-change:transform;
+ transform-origin:50% 92%}
+.ludo-token .pawn-name{position:absolute;left:50%;top:-14px;
+ transform:translateX(-50%);z-index:7;max-width:76px;
+ padding:1px 6px;border-radius:999px;pointer-events:none;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ font-size:10px;line-height:1.35;font-weight:700;color:#fff;
+ background:rgba(7,3,26,.78);border:1px solid var(--pc,#fff3);
+ text-shadow:0 1px 2px #000}
+.ludo-toolbar-compact{display:flex;flex-wrap:nowrap;gap:6px;
+ align-items:center;overflow-x:auto;scrollbar-width:none;
+ padding:4px 2px;margin:2px 0}
+.ludo-toolbar-compact::-webkit-scrollbar{display:none}
+.ludo-toolbar-compact .detailbtn{min-height:44px;
+ padding:6px 10px;white-space:nowrap;flex:0 0 auto}
+.ludo-toolbar-compact label{min-height:44px;flex:0 0 auto}
+.ludo-toolbar-compact input[type="range"]{width:76px;
+ min-height:44px}
+.ludo-toolbar-compact [data-ludo-vibration][aria-pressed="true"]{
+ outline:2px solid #2ee66b;outline-offset:1px}
+.ludo-toolbar-compact [data-ludo-viewhint]{font-size:11px;
+ white-space:nowrap;opacity:.85}
+@media(prefers-reduced-motion:reduce){
+ .magic-die-shadow{display:none!important}
+ .magic-die-bounce{will-change:auto}}
+@media print{.magic-die-shadow,.ludo-toolbar-compact{
+ display:none!important}}
+/* Snapshot 153/KI21 (12101-12110): Mensch strikt
+   sequentiell. Arschtritt-/Opfer-Gliedmassen ohne
+   Transition (160/180ms liefen sonst nach Klassen-
+   Entfernen in Opfer-Flug/Scherben hinein), Blitz-
+   Tumble volle Flugdauer 1,05s (war 0,82s), Ziel-Tanz
+   nie waehrend Preplace/Hopfen/Tritt/Flug/Blitz (DOM
+   tanzte schon am Startfeld in die Queue hinein;
+   WebGL _busy132 machte es schon richtig). Version/
+   mensch3d152 unveraendert, kein CDN. */
+.ludo-token.kicking106 .pawn-leg,
+.ludo-token.kicking106 .pawn-arm,
+.ludo-token.captured .pawn-arm,
+.ludo-token.grabbing85 .pawn-arm{transition:none!important}
+.ludo-token.blitz-hit106 .pawn3d.tumble{
+ animation-duration:1.05s!important}
+.ludo-token.in-goal[data-preplaced110] .pawn3d,
+.ludo-token.in-goal.hopping .pawn3d,
+.ludo-token.in-goal.captured .pawn3d,
+.ludo-token.in-goal.kicking106 .pawn3d,
+.ludo-token.in-goal.blitz-hit106 .pawn3d,
+.ludo-token.in-goal.entering .pawn3d{
+ animation:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.in-goal[data-preplaced110] .pawn3d,
+ .ludo-token.in-goal.hopping .pawn3d{
+  animation:none!important;
+  transform:translateY(-8%) rotate(-4deg)}}
+@media print{.screen-shatter106,.blitz106{display:none!important}}
+
+/* 153/KI21 Zusatz: Figuren-Namen sichtbar (Name+Nummer
+   als Tag ueber jeder Figur, Haus-/Legenden-Name bleibt),
+   echte Toolbar (3D/2D/Zoom/Reset/Vibration-Opt-in). */
+.ludo-toolbar153{display:flex;flex-wrap:wrap;gap:8px;
+ align-items:center}
+.ludo-toolbar153 .detailbtn{min-height:44px}
+.ludo-token-name153{position:absolute;left:50%;top:-15px;
+ transform:translateX(-50%);z-index:12;pointer-events:none;
+ max-width:72px;overflow:hidden;text-overflow:ellipsis;
+ white-space:nowrap;font-size:9px;font-weight:800;
+ line-height:1.25;padding:1px 6px;border-radius:999px;
+ color:#fff;background:#12071fd9;border:1.5px solid #fff;
+ box-shadow:0 2px 6px #0009}
+@media(max-width:430px){.ludo-token-name153{max-width:58px;
+ font-size:8px;top:-13px}}
+@media print{.ludo-toolbar153,.ludo-token-name153{display:none!important}}
+/* Snapshot 153 (KI22 Zusatz Hats): andere Spiele Layout.
+   Kniffel Overflow, Kartenhoehe gleich, Buttons 48px,
+   Vier gewinnt/Domino Handy-Breite, BottomNav-Abstand,
+   Regeln-Sheet scrollbar. Genau 8, Version unveraendert. */
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.grid{align-items:stretch}
+.game{height:100%}
+.game .rule{overflow-wrap:anywhere}
+.cardbtns .detailbtn,.cardbtns .playbtn,.gameactions .detailbtn,
+.gameactions .playbtn,.kniffel-score-btn,.domino-end{
+ min-height:48px}
+.kniffel-sheetwrap{max-width:100%;overflow-x:auto;
+ -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.kniffel-sheet{min-width:min(520px,160vw)}
+.kniffel-dice{max-width:100%}
+.kniffel-die-btn{min-width:52px;min-height:48px}
+.c4-board{max-width:100%;margin-inline:auto}
+.c4-col{min-height:48px}
+.domino-scene,.domino-table,.domino-chain{max-width:100%}
+.domino-chain{overflow-wrap:anywhere}
+.domino-hand{max-width:100%}
+.mau-hand{max-width:100%}
+.detail{max-height:calc(100dvh - 120px);overflow-y:auto;
+ overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+@media(max-width:430px){
+ .kniffel-sheet{min-width:440px;font-size:13px}
+ .kniffel-sheet th,.kniffel-sheet td{padding:7px 6px}
+ .domino-chain-tile .domino-tile{max-width:18vw}
+ .detail{max-height:calc(100dvh - 96px)}
+}
+@media print{.detail{max-height:none;overflow:visible}
+ body{padding-bottom:0}}
+/* 153/KI38 12273-12274: Melden/Blockieren auch im laufenden Spiel.
+   Toggle nur im Spiel/Endstand (im Warteraum sind Listen offen),
+   aufgeklappt zeigen sich Spieler+Zuschauer mit Safety-Knoepfen. */
+#safetyToggle153{display:none}
+body.playing-room #safetyToggle153{display:inline-block;min-height:44px;margin:4px 0}
+body.playing-room .waiting.safety-open153 #playerList,
+body.playing-room .waiting.safety-open153 #spectatorList{display:block;max-height:32dvh;overflow:auto}
+.chatmsg .safety146{min-width:44px;min-height:44px;padding:2px 6px;vertical-align:middle}
+
+/*153 Kniffel-Fix KI16*/@media(max-width:430px){body.playing-room .dice-scene.small{width:48px;height:48px;min-width:0;min-height:0}}
+@media(max-width:360px){body.playing-room .dice-scene.small{width:44px;height:44px}}
+.kniffel-sheet{min-width:0}
+@media(max-width:430px){.kniffel-sheet{font-size:12.5px}.kniffel-sheet th,.kniffel-sheet td{padding:6px 2px}.kniffel-score-btn{min-width:44px;padding:6px 5px}}
+@media print{.kniffel-sheet{min-width:0}}
+
+/* Snapshot 155/KI17 (13061-13070): Mensch strikt sequentiell.
+   Gliedmassen ohne Transition: die Basis-Transition
+   (Arm .18s/Bein .16s) galt nach Entfernen von
+   .kicking106/.captured wieder und liess Arme/Bein in
+   Opfer-Flug bzw. Scherben zuruecklaufen (zeitgleich);
+   Ziel-Arme hoben sich per Transition schon waehrend
+   Wuerfel/Hopfen, bevor der Ziel-Tanz dran war. Posen
+   wechseln jetzt exakt am Queue-Schritt, Tanz/Kick/
+   Tumble-Animationen selbst unveraendert. */
+.ludo-token .person85 .pawn-arm,
+.ludo-token .person85 .pawn-leg{transition:none!important}
+/* ===== Snapshot 155 (KI19, 13081-13090) Spieleliste
+   huebsch, Kniffel Overflow, gleiche Hoehe =====
+   Genau 8 Spiele, kein neues, kein CDN, keine Dauer-
+   Animation, kein Blur auf der Liste, Version
+   unveraendert, NICHT veroeffentlicht.
+   Echte Restfehler der Basis (deploy154):
+   - Kniffel-Extra-Wuerfelzeile machte per
+     grid-auto-rows:1fr ALLE 8 Karten unnoetig hoch
+     (grosse Leerflaeche vor den Knoepfen der 7).
+   - Kniffel-Icon 🎲🎲 (17px, -5px) fuellte die 42px-
+     Kachel randvoll, breite Android-Emoji wurden von
+     .ico{overflow:hidden} angeschnitten.
+   - Bei 320px: Titelspalte nur ~65px (Mensch-Titel
+     4 Zeilen), Knopf nur ~35px ("Regeln" von
+     overflow:hidden angeschnitten).
+   - Wertungsblock: Zwischen-/Gesamt-Zeile hatte
+     durchscheinenden Hintergrund, beim seitlichen
+     Wischen schienen Zahlen durch die klebende
+     Kategorie-Spalte. */
+ /* 13081 Gleiche Hoehe, aber kompakt: Zeilen weiter
+    1fr (alle 8 gleich hoch, Knoepfe unten buendig),
+    Leerraum verteilt sich als ruhiger Abstand statt
+    einer grossen Luecke direkt vor den Knoepfen. */
+.grid{align-items:stretch}
+.game{height:100%;align-content:space-between;
+ grid-template-rows:minmax(42px,auto) auto auto auto auto}
+.game[data-type="kniffel"]{
+ grid-template-rows:minmax(42px,auto) auto auto auto auto auto}
+.cardbtns{align-self:end}
+ /* 13082 Kniffel-Tablett kompakt + feste Hoehe: die
+    Extra-Zeile treibt die Kartenhoehe nicht mehr
+    (Desktop 46->40px, Handy ~38->32px), Wuerfel
+    bleiben eine Reihe IN der Karte, Drehung hat
+    Platz im Tablett statt an der Kartenkante. */
+.card-kniffel142{height:40px;align-items:center;
+ padding:4px 6px}
+.card-kniffel-die142{width:auto;height:100%;
+ max-width:32px;aspect-ratio:1}
+ /* 13083 Kniffel-Icon nie angeschnitten: zwei
+    Wuerfel kleiner + enger, sicher in der 42px-
+    Kachel (auch breite Emoji-Schriften). */
+.game[data-type="kniffel"] .ico{font-size:14px;
+ letter-spacing:-7px;padding-right:7px}
+ /* 13084 Titel/Meta/Regel ordentlich begrenzt:
+    Meta max. 2 Zeilen, Regel 2 statt 3, Fit 1 Zeile
+    mit Ellipsis - keine Karte waechst durch Text,
+    alle bleiben gleich hoch. */
+.game .meta{display:-webkit-box;-webkit-line-clamp:2;
+ -webkit-box-orient:vertical;overflow:hidden}
+.game .rule{-webkit-line-clamp:2}
+.game .fit{display:block;white-space:nowrap;text-overflow:ellipsis;
+ -webkit-line-clamp:1}
+.game .h{hyphens:auto}
+ /* 13085 Knoepfe exakt gleich gross, Text nie
+    angeschnitten: feste 48px Hoehe (Touch), Wort
+    darf umbrechen statt Clip. */
+.cardbtns .detailbtn,.cardbtns .playbtn{height:48px;
+ min-height:48px;overflow-wrap:anywhere}
+ /* 13086 Detail-Vorschau Kniffel: Drehung/Schatten
+    der 5 Wuerfel wird nicht mehr von
+    .preview{overflow:hidden} abgeschnitten,
+    Blatt bleibt in der Breite. */
+.pv-kniffel{padding:4px 2px;box-sizing:border-box}
+.pv-kniffel-dice{padding:3px 2px;box-sizing:border-box}
+ /* 13087/13088 Wertungsblock: klebende Kategorie-
+    Spalte deckend (auch Zwischen-/Gesamt-Zeile),
+    Kopfecke klebt mit, Wischen bleibt im Block. */
+.kniffel-sheet tbody th{background:#17102e}
+.kniffel-sheet tr.subtotal th{background:#241a45}
+.kniffel-sheet tr.total th{background:#3a2f14}
+.kniffel-sheet thead th:first-child{position:sticky;
+ left:0;z-index:2;background:#1d1438}
+.kniffel-sheetwrap{max-width:100%}
+ /* 13089 Handy: Liste huebsch + kompakt, gleiche
+    Hoehe ohne Kniffel-Aufschlag, Titel 3 statt
+    4 Zeilen (schmalere Symbolspalte), Knoepfe
+    breiter statt angeschnitten. */
+@media(max-width:640px){
+ .game{grid-template-columns:36px minmax(0,1fr);
+  grid-template-rows:minmax(36px,auto) auto auto;
+  gap:3px 7px;padding:10px 9px 9px;min-height:0}
+ .game[data-type="kniffel"]{
+  grid-template-rows:minmax(36px,auto) auto auto auto}
+ .game .ico{width:36px;height:36px;font-size:20px;
+  border-radius:12px}
+ .game[data-type="kniffel"] .ico{font-size:13px;
+  letter-spacing:-6px;padding-right:6px}
+ .game .h{font-size:14px;-webkit-line-clamp:3}
+ .card-kniffel142{height:32px;padding:3px 4px;
+  gap:4px}
+ .card-kniffel-die142{max-width:26px}
+ .cardbtns{gap:5px}
+ .cardbtns .detailbtn,.cardbtns .playbtn{
+  font-size:11.5px;padding:4px 1px}}
+@media(max-width:360px){
+ body{padding-left:6px;padding-right:6px}
+ .firstgames{padding:10px 7px}
+ .grid{gap:6px}
+ .game{padding:9px 8px 8px}
+ .game .h{font-size:13.5px}
+ .card-kniffel142{height:30px;gap:3px;padding:3px}
+ .cardbtns .detailbtn,.cardbtns .playbtn{
+  font-size:11px}}
+ /* 13090 Sehr schmal (<=300px, z. B. Fold zu):
+    Kniffel-Wuerfel im Raum schrumpfen mit statt
+    seitlich ueberzulaufen (5x44px+Gaps > Breite),
+    3D-Flaechen passend, Liste bleibt 2-spaltig
+    gleich hoch. Bewegung/Druck/Forced-Colors:
+    neue Schicht bricht alte Schutzregeln nicht. */
+@media(max-width:340px){
+ body.playing-room .dice-scene.small{width:40px;
+  height:40px}
+ body.playing-room .dice-scene.small .dice-face{
+  font-size:28px}
+ body.playing-room .dice-scene.small .dice-front{
+  transform:translateZ(20px)}
+ body.playing-room .dice-scene.small .dice-back{
+  transform:rotateY(180deg) translateZ(20px)}
+ body.playing-room .dice-scene.small .dice-right{
+  transform:rotateY(90deg) translateZ(20px)}
+ body.playing-room .dice-scene.small .dice-left{
+  transform:rotateY(-90deg) translateZ(20px)}
+ body.playing-room .dice-scene.small .dice-top{
+  transform:rotateX(90deg) translateZ(20px)}
+ body.playing-room .dice-scene.small .dice-bottom{
+  transform:rotateX(-90deg) translateZ(20px)}}
+@media(max-width:300px){
+ body.playing-room .dice-scene.small{width:36px;
+  height:36px}
+ body.playing-room .dice-scene.small .dice-face{
+  font-size:25px}
+ body.playing-room .dice-scene.small .dice-front{
+  transform:translateZ(18px)}
+ body.playing-room .dice-scene.small .dice-back{
+  transform:rotateY(180deg) translateZ(18px)}
+ body.playing-room .dice-scene.small .dice-right{
+  transform:rotateY(90deg) translateZ(18px)}
+ body.playing-room .dice-scene.small .dice-left{
+  transform:rotateY(-90deg) translateZ(18px)}
+ body.playing-room .dice-scene.small .dice-top{
+  transform:rotateX(90deg) translateZ(18px)}
+ body.playing-room .dice-scene.small .dice-bottom{
+  transform:rotateX(-90deg) translateZ(18px)}}
+@media(prefers-reduced-motion:reduce){
+ .game,.card-kniffel-die142,.pv-kniffel-die{
+  transform:none!important;transition:none!important}}
+@media(prefers-reduced-transparency:reduce){
+ .game,.card-kniffel142{background:#12082e}}
+@media(forced-colors:active){
+ .game,.card-kniffel142{border:1px solid CanvasText;
+  box-shadow:none;background:Canvas;color:CanvasText}
+ .card-kniffel-die142{border:1px solid CanvasText;
+  box-shadow:none}
+ .kniffel-sheet tbody th,.kniffel-sheet tr.subtotal th,
+ .kniffel-sheet tr.total th,
+ .kniffel-sheet thead th:first-child{
+  background:Canvas;color:CanvasText}}
+@media print{
+ .game{box-shadow:none;background:#fff;color:#000}
+ .card-kniffel142{display:none!important}
+ .kniffel-sheet tbody th{background:#fff}}

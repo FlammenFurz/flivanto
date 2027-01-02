@@ -1,6 +1,15 @@
+// Snapshot 155 (KI17, Aufgaben 13061-13070): Mensch
+// Animationen strikt sequentiell (Wuerfel->Hopfen->
+// Arschtritt->Flug->Scherben->Jubel/Konfetti->Spruch,
+// Blitz->Flug->Spruch), Ziel-Tanz dauerhaft als einzige
+// Ausnahme, 10s erst nach Queue-Ende. Fixes: Plan-Opfer
+// 16, Treter=last_move, Reduced-Stand je Queue-Schritt
+// eingefroren, Lokal-Blitz 2D exakt + kein Server-Doppel,
+// Ansichtwechsel raeumt Queue/FX, kein Geist-Buzz bei
+// Abbruch. Version/Dateinamen unveraendert, REPORT.md.
 // Snapshot 149 (KI5 10341-10350): genau 8 Spiele kein
-// neues, mensch3d150.js statt 148 (148/alt 410), Version
-// 2027.01.02-145 Refs ?v=146, Modul/rollCenterDie149
+// neues, mensch3d155.js statt 148 (148/alt 410), Version
+// 2027.01.02-145 Refs ?v=151, Modul/rollCenterDie149
 // bevorzugt, EIN Zauber-Wuerfel Mitte aktive Farbe gerade
 // ueber Brett, Figuren gleiches Feld, Arschtritt/Scherben/
 // Blitz/Ziel-Tanz sequentiell, 10s System, Touch >=56px,
@@ -10,8 +19,8 @@
 // f>1 raus), Transform-Regex Leerzeichen/translate3d,
 // token-10 nicht Spieler 1. AUDIT149-KI5.
 // Snapshot 148 (KI6 10251-10260): genau 8 Spiele kein
-// neues, mensch3d150.js statt 147 (147/alt 410), Version
-// 2027.01.02-145 Refs ?v=146, Modul/rollCenterDie148
+// neues, mensch3d155.js statt 147 (147/alt 410), Version
+// 2027.01.02-145 Refs ?v=151, Modul/rollCenterDie148
 // bevorzugt, EIN Zauber-Wuerfel Mitte aktive Farbe gerade
 // ueber Brett, Figuren gleiches Feld, Arschtritt/Scherben/
 // Blitz/Ziel-Tanz sequentiell, 10s System, Touch >=56px,
@@ -1987,6 +1996,7 @@
   }
   // Wertung eines Wurfs in einer Kategorie (Anzeige-Vorschau).
   function kniffelScore(catId, dice) {
+    catId = kniffelCatId(catId); // 153/KI22 Alias wie Engine
     var d = (Array.isArray(dice) ? dice.slice(0, 16) : []).filter(function (v) { // 124
       return Number.isInteger(v) && v >= 1 && v <= 6;
     });
@@ -2522,6 +2532,7 @@
       return null;
     }
     if (typeof raw === 'object') {
+      if (raw.left != null && raw.right != null) return dominoParseTile(raw.left + '-' + raw.right); /*152 Orientierung*/
       if (raw.tile != null) return dominoParseTile(raw.tile);
       if (raw.id != null) return dominoParseTile(raw.id);
       var a = raw.a != null ? raw.a : raw.left != null ? raw.left
@@ -5708,7 +5719,11 @@
       } catch (e) { return null; }
       u = m[1];
     }
-    if (!/^\/api\/media\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(u) && !/^\/api\/profile\/avatar\/[a-z0-9._-]+(\?v=[0-9a-f]{8,64})?$/.test(u)) return null;
+    /*153/KI6+KI44: thumb/flvretry/flvbust in jeder Reihenfolge
+      und auch ohne v= sind dieselbe eigene Bild-URL (KI44:
+      thumb ohne v=, v= auch nicht nur Hex) - alte enge
+      Reihenfolge verwarf sie. Fremde Parameter bleiben draussen. */
+    if (!/^\/api\/media\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(u) && !/^\/api\/profile\/avatar\/[A-Za-z0-9._-]+(\?(v=[0-9A-Za-z._-]+|thumb=1|flvretry=[0-9]+|flvbust=[0-9]+)(&(v=[0-9A-Za-z._-]+|thumb=1|flvretry=[0-9]+|flvbust=[0-9]+))*)?$/.test(u)) return null;
     if (u.indexOf('//') >= 0 || u.split('/').indexOf('..') >= 0 ||
         u.charAt(u.length - 1) === '/') return null;
     return u;
@@ -5729,14 +5744,34 @@
     var first96 = Array.from(name.trim())[0] || '?';
     var initial = esc(first96.toUpperCase());
     var url = safeAvatarUrl(p.avatar_url || p.host_avatar_url);
+    /*153/12333: Spiele-Avatare 26-36px = 96px-Thumbnail.*/
+    if (url && url.indexOf('/api/profile/avatar/') === 0 &&
+        !/[?&]thumb=/.test(url))
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + 'thumb=1';
     if (!url) return '<span class="' + cls + '" aria-hidden="true">' + initial + '</span>';
     return '<span class="' + cls + '"><img data-avatar="1" data-initial="' + initial +
       '" src="' + esc(url) + '" alt="" loading="lazy" decoding="async" width="64" height="64" referrerpolicy="no-referrer"></span>';
   }
   // Kaputtes/fehlendes Bild ehrlich durch Initiale ersetzen.
+  /*153/11956: ein Kurzfehler (503/429, Cache-404) war sofort
+    fuer die ganze Ansicht Initiale - einmal frisch mit
+    flvretry=<Zeit> (Server: nie immutable) erneut, erst dann
+    ehrlich Initiale. */
   document.addEventListener('error', function (e) {
     var img = e && e.target;
     if (img && img.dataset && img.dataset.avatar && img.parentNode) {
+      var src153 = img.getAttribute('src') || '';
+      if (!img.dataset.avatarRetry153 && src153.indexOf('/api/profile/avatar/') === 0) {
+        img.dataset.avatarRetry153 = '1';
+        var base153 = src153.replace(/([?&])(flvretry|flvbust)=[0-9]+&?/g, '$1')
+          .replace(/[?&]$/, '');
+        setTimeout(function () {
+          if (img.isConnected) img.src = base153 +
+            (base153.indexOf('?') >= 0 ? '&' : '?') +
+            'flvretry=' + Date.now();
+        }, 800);
+        return;
+      }
       img.parentNode.textContent = img.dataset.initial || '?';
     }
   }, true);
@@ -6307,6 +6342,11 @@
       ludoClock106.autoText = ''; ludoClock106.autoSig = '';
       ludoClock106.firedKey = ''; ludoClock106.polledKey = '';
     }
+    // 155/KI17: kein Geist-Buzz aus Abbruch-Endposen,
+    // kein Lokal-Blitz-Merker in den neuen Raum.
+    ludoBuzzSuppress155 = Date.now() + 1000;
+    if (typeof ludoLocalBlitz155 !== 'undefined')
+      ludoLocalBlitz155 = null;
     if (typeof ludoFxCleanup106 === 'function') ludoFxCleanup106();
     // Snapshot 107: Animations-Queue + WebGL des alten Raums
     // stoppen, kein Geist-Zug/Blitz im neuen Raum.
@@ -6353,6 +6393,12 @@
       // neuen Raum (Morph-Knoten). Modul-Cancel macht reset().
       if (typeof cancelCenterDieRoll137 === 'function')
         cancelCenterDieRoll137(document);
+      document.querySelectorAll('.magic-die-shadow')
+        .forEach(function (sh153) {
+          if (sh153.remove) sh153.remove();
+          else if (sh153.parentNode)
+            sh153.parentNode.removeChild(sh153);
+        });
       document.querySelectorAll('.magic-spark149,.magic-spark148,.magic-spark147,.magic-spark146,.magic-spark145,.magic-spark144,.magic-spark143,' +
         '.magic-spark142,.magic-spark141,' +
         '.magic-spark140,.magic-spark139,' +
@@ -6471,6 +6517,10 @@
         text: draftIn78b ? draftIn78b.value || '' : '' };
     }
     currentRoom = null; roomMeId = null; chatMsgs = []; chatAfter = 0; pollFails = 0;
+    var rr153 = $('roomRules'); // 153 Regeln alter Raum zu
+    if (rr153) rr153.hidden = true;
+    var rb153 = $('roomRulesBtn');
+    if (rb153) rb153.setAttribute('aria-expanded', 'false');
     lastRoomSig = '';
     stopRoomPoll98(); // Snapshot 98
     renderRoom(); rememberRoom();
@@ -6546,12 +6596,14 @@
           { hour: '2-digit', minute: '2-digit' }) + '</span>' : '';
       // Profilbild: aus der Nachricht oder vom Raum-Mitglied.
       var who = m;
-      if (!m.is_system && !safeAvatarUrl(m.avatar_url) && currentRoom) {
-        var member = (currentRoom.players || []).find(function (p) {
+      var member = null; /* 153/KI38: auch fuer Melden/Blockieren */
+      if (!m.is_system && currentRoom) {
+        member = (currentRoom.players || []).find(function (p) {
           return p.kind !== 'ai' && ((m.user_id != null && p.id === m.user_id) ||
             (m.username && p.username === m.username));
         });
-        if (member) who = { name: m.name, avatar_url: member.avatar_url };
+        if (member && !safeAvatarUrl(m.avatar_url))
+          who = { name: m.name, avatar_url: member.avatar_url };
       }
       var body89;
       if (m.kind === 'voice') {
@@ -6564,13 +6616,35 @@
           '" src="' + esc(src89) + '" aria-label="Sprachnachricht von ' +
           esc(displayName(m)) + ' anhören"></audio>';
       } else body89 = esc(m.text);
+      /* 153/KI38 12273-12274: Autor auch direkt an der Nachricht
+         melden/blockieren (Zuschauer >100 / schon gegangen war
+         sonst unerreichbar). Nur echte Fremde mit ID+Username. */
+      var safety153 = '';
+      var uid153 = Number(m.user_id);
+      var un153 = m.username || (member && member.username) || '';
+      if (!m.is_system && !m.is_ai && un153 &&
+          Number.isSafeInteger(uid153) && uid153 > 0 &&
+          !(roomMeId != null && seatText123(m.user_id) === roomMeId)) {
+        var nm153 = esc(displayName(m));
+        safety153 = ' <button type="button" class="detailbtn safety146" data-safety146="report" data-uid146="' + uid153 + '" data-un146="' + esc(un153) + '" data-name146="' + nm153 + '" aria-label="' + nm153 + ' melden">🚩</button>' +
+          ' <button type="button" class="detailbtn safety146" data-safety146="block" data-uid146="' + uid153 + '" data-un146="' + esc(un153) + '" data-name146="' + nm153 + '" aria-label="' + nm153 + ' blockieren">⛔</button>';
+      }
       return '<p data-chat-key="' + esc(m.key || ((m.kind === 'voice' ? 'v:' : 't:') + m.id)) +
         '" class="chatmsg' + (m.is_system ? ' system' : '') +
         (m.kind === 'voice' ? ' voice89' : '') +
         (roomMeId != null && seatText123(m.user_id) === roomMeId ? ' mine' : '') + '">' +
         avatarHtml(who, true) + '<span><strong>' + esc(displayName(m)) +
-        (m.role === 'spectator' ? ' 👁️' : '') + ':</strong> ' + body89 + time + '</span></p>';
+        (m.role === 'spectator' ? ' 👁️' : '') + ':</strong> ' + body89 + time + safety153 + '</span></p>';
     }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste oder nimm eine Sprachnachricht auf!</p>');
+    /* 153/KI38: Chat-Safety-Knoepfe verdrahten (onclick idempotent). */
+    if (log.querySelectorAll) log.querySelectorAll('[data-safety146]')
+      .forEach(function (b153) {
+        b153.onclick = function () {
+          return safetyAction146(b153.dataset.safety146,
+            Number(b153.dataset.uid146), b153.dataset.un146,
+            b153.dataset.name146, b153);
+        };
+      });
     if (chatChanged && nearBottom) log.scrollTop = log.scrollHeight;
   }
   function renderRoom() {
@@ -6592,6 +6666,9 @@
       // (versteckten) DOM, Geheimnisse inklusive.
       setHtml($('gameActions'), ''); setHtml($('chatLog'), '');
       setHtml($('playerList'), ''); setHtml($('spectatorList'), '');
+      box.classList.remove('safety-open153'); /* 153/KI38 */
+      var st153 = $('safetyToggle153');
+      if (st153) st153.setAttribute('aria-expanded', 'false');
       // Snapshot 78: auch Raum-Code (Geheimnis), Titel, Hinweis
       // und Chat-Entwurf/Zaehler aus dem versteckten DOM raeumen.
       setText($('waitingCode'), ''); setText($('waitingTitle'), '');
@@ -6711,6 +6788,7 @@
     setHtml($('spectatorList'), spectators.slice(0, 100).map(function (p) {
       return '<li><span class="person">' + avatarHtml(p) + '<span>' +
         esc(displayName(p)) + ' 👁️ Zuschauer' +
+        (p.isHost ? ' 👑 Host' : '') + // 153/KI23 Name/Rolle echt
         (p.id === roomMeId ? ' (du)' : '') + '</span></span>' +
         safety146(p) + '</li>';
     }).join('') + (cnt102.spectators > Math.min(100, spectators.length)
@@ -6851,12 +6929,12 @@
         headers: { 'content-type': 'application/json',
           'x-flivanto-csrf': '1' },
         body: JSON.stringify(kind === 'report' ? {
-          reason: 'Verhalten im Spiele-Raum',
+          reason: 'other', /*151 Enum, sonst Fake-202*/
           details: 'Meldung aus dem Spiele-Raum' +
             (game146 ? ' (' + game146 + ')' : '') +
             (roomId146 ? ', Raum ' + roomId146 : '') + '.',
-          target_username: username, target_type: 'user',
-          context: 'chat'
+          target_user_id: uid, /*151 Legacy braucht ID*/
+          context: 'game'
         } : { target_user_id: uid })
       });
       var d146 = {};
@@ -6864,6 +6942,12 @@
       if (!r146.ok || d146.ok === false)
         throw new Error(d146.error ||
           ('Server-Antwort ' + r146.status));
+      /* 153/KI38: Erfolg am Knopf ehrlich zeigen (Chat rendert
+         nicht neu, 'Wirklich?' bliebe sonst stehen), gesperrt
+         gegen Doppel-Meldung. */
+      if (btn) { btn.disabled = true;
+        btn.textContent = kind === 'report'
+          ? '🚩✓ Gemeldet' : '⛔ Blockiert'; }
       roomMsg(kind === 'report'
         ? '🚩 Meldung zu ' + name + ' erhalten – das Team prüft sie. Niemand wurde dadurch blockiert.'
         : '⛔ ' + name + ' blockiert. Aufheben geht im Profil unter Blockierte.');
@@ -7169,16 +7253,34 @@
     if (animQ107.busy()) return true;
     return !!(mensch3d120 && mensch3d120.queueState().busy);
   }
+  // 155/KI17: Reduced-Stand beim Einreihen einfrieren.
+  // Umschalten mitten in der Sequenz liess sonst einen
+  // 0-ms-Schritt doch voll animieren (Scherben-Canvas
+  // 1500 statt Riss 700, Spruch 1600 statt 950, Flug
+  // 1050) = zeitgleich zum naechsten Schritt/Countdown.
+  // Der Override gilt nur synchron im Job-Start, alle
+  // Dauern/Timer werden dort fest verdrahtet.
+  var reducedOverride155 = null;
+  function withReduced155(value155, fn155) {
+    var prev155 = reducedOverride155;
+    reducedOverride155 = !!value155;
+    try { return fn155(); }
+    finally { reducedOverride155 = prev155; }
+  }
   function enqueueDom107(name, ms, run, onDone118) {
     // 110: Reduced haelt Riss (700) + Spruch (1600) als
     // eigenen Schritt, Bewegung bleibt aus.
+    var red155 = reducedMotion();
     var eff110 = ms;
-    if (reducedMotion())
+    if (red155)
       eff110 = name === 'shatter' ? 700
         : name === 'spruch' ? 1600 : 0;
     // 118: Endpose als onDone (laeuft vor dem naechsten
     // Job), nicht per setTimeout einen Tick danach.
-    return animQ107.enqueue(name, eff110, run, onDone118);
+    return animQ107.enqueue(name, eff110, function () {
+      withReduced155(red155, function () {
+        if (run) run(); });
+    }, onDone118);
   }
   // 6321: Sprechblase der Figur (eigener Queue-Schritt, wird
   // erst aufgerufen, wenn alles davor fertig ist). Position
@@ -7270,6 +7372,20 @@
   // Loop). pointsPct: Wegpunkte in Brett-Prozent, letzter
   // Punkt = Endposition des Tokens (left/top bleibt stehen,
   // transform ist nur der Versatz dorthin zurueck).
+  // 155/KI17: Referenz ist das echte DOM-Feld (left/top
+  // inkl. Stapel-Offset), nicht der ungestapelte Endpunkt:
+  // gestapelte Figuren landeten sonst um den Stapel-Versatz
+  // daneben, und der lokale Blitz (DOM steht noch auf dem
+  // Feld, Flugziel Haus) flog mit Doppel-Versatz und
+  // sprang am Ende aufs Feld zurueck.
+  function tokenDomPct155(tok) {
+    if (!tok || !tok.style) return null;
+    var lx = parseFloat(tok.style.left);
+    var ty = parseFloat(tok.style.top);
+    return isFinite(lx) && isFinite(ty) &&
+      lx >= -20 && lx <= 120 && ty >= -20 && ty <= 120
+      ? [lx, ty] : null;
+  }
   function animateTokenPath109(tok, pointsPct, ms, mode) {
     if (!tok || reducedMotion() || !tok.animate ||
         !Array.isArray(pointsPct) || pointsPct.length < 2 ||
@@ -7286,12 +7402,13 @@
     var bw = rect && rect.width > 10 ? rect.width : 340;
     var bh = rect && rect.height > 10 ? rect.height : bw;
     var end = pointsPct[pointsPct.length - 1];
+    var ref155 = tokenDomPct155(tok) || end; // 155/KI17 s. o.
     var tiltEl = tok.closest ? tok.closest('[data-board3d]') : null;
     var tilt = tiltEl && tiltEl.classList.contains('view-3d')
       ? parseFloat(tiltEl.style.getPropertyValue('--tilt')) || 0 : 0;
     function frame109(pt, lift, scale, rot, offset) {
-      var dx = (pt[0] - end[0]) / 100 * bw;
-      var dy = (pt[1] - end[1]) / 100 * bh - lift;
+      var dx = (pt[0] - ref155[0]) / 100 * bw;
+      var dy = (pt[1] - ref155[1]) / 100 * bh - lift;
       return { transform: 'translate(-50%,-82%) translate(' +
           dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)' +
           (tilt ? ' rotateX(' + (-tilt) + 'deg)' : '') +
@@ -7324,12 +7441,21 @@
             i % 2 ? 5 : -5, (i + 0.5) / steps));
         }
       }
+      // 155/KI17: Landung exakt auf dem DOM-Feld inkl.
+      // Stapel-Offset, kein Snap am Animationsende.
+      frames[frames.length - 1] = frame109(ref155, 0, 1, 0, 1);
     }
     if (tok._anim109) { try { tok._anim109.cancel(); } catch (e) {} }
+    // 155/KI17: Ziel != DOM-Feld (lokaler Blitz ins Haus)
+    // = Endpose halten, bis Server-Stand/Cleanup sie loest
+    // (preplaced-Marke, clearPreplace110 bricht WAAPI ab).
+    var hold155 = Math.abs(end[0] - ref155[0]) > 5 ||
+      Math.abs(end[1] - ref155[1]) > 5; // Stapel max. ~3,6%
     tok._anim109 = tok.animate(frames,
       { duration: ms, easing: mode === 'fly'
           ? 'cubic-bezier(.25,.7,.35,1)' : 'ease-in-out',
-        fill: 'backwards' });
+        fill: hold155 ? 'forwards' : 'backwards' });
+    if (hold155 && tok.dataset) tok.dataset.preplaced110 = '1';
     return true;
   }
   // 110: Figur bis zu ihrem Queue-Schritt am STARTFELD
@@ -7350,14 +7476,23 @@
       ? board.getBoundingClientRect() : null);
     var bw = rect && rect.width > 10 ? rect.width : 340;
     var bh = rect && rect.height > 10 ? rect.height : bw;
-    var dx = (fromPct[0] - endPct[0]) / 100 * bw;
-    var dy = (fromPct[1] - endPct[1]) / 100 * bh;
+    // 155/KI17: Referenz = echtes DOM-Feld inkl. Stapel-
+    // Offset (s. animateTokenPath109), sonst Startversatz.
+    var ref155 = tokenDomPct155(tok) || endPct;
+    var dx = (fromPct[0] - ref155[0]) / 100 * bw;
+    var dy = (fromPct[1] - ref155[1]) / 100 * bh;
     tok.style.transform = 'translate(-50%,-82%) translate(' +
       dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
     tok.dataset.preplaced110 = '1';
   }
   function clearPreplace110(tok) {
     if (!tok) return;
+    // 155/KI17: gehaltene WAAPI-Endpose (lokaler Blitz)
+    // mitloesen, sonst Doppel-Versatz am Server-Stand.
+    if (tok._anim109) {
+      try { tok._anim109.cancel(); } catch (e) {}
+      tok._anim109 = null;
+    }
     tok.style.transform = '';
     if (tok.dataset) delete tok.dataset.preplaced110;
   }
@@ -7400,7 +7535,24 @@
         lm.token === b.ti ? 0 : 1;
       return aAtk - bAtk;
     });
-    return { changes: changes, moves: moves, victims: victims };
+    // 155/KI17: Treter ist last_move, nicht blind moves[0].
+    // Poll-Diff ohne Angreifer-Hopfen (Angreifer stand schon
+    // am Schlagfeld) trat sonst gar nicht oder eine fremde
+    // Figur, und der Capture-Spruch kam vom falschen Sitz.
+    // Nur echte Brett-Spieler/Figuren 0-3, sonst moves[0].
+    var atk155 = null;
+    if (lm && Number.isInteger(lm.token) && lm.token >= 0 &&
+        lm.token <= 3) {
+      var atkPi155 = (st.players || []).slice(0, 4)
+        .findIndex(function (pl) {
+          return String(pl.seat) === String(lm.seat); });
+      if (atkPi155 >= 0)
+        atk155 = { seat: (st.players || [])[atkPi155].seat,
+          pi: atkPi155, ti: lm.token };
+    }
+    if (!atk155 && moves.length) atk155 = moves[0];
+    return { changes: changes, moves: moves, victims: victims,
+      attacker155: atk155 };
   }
   function ludoPlan107(room, st, diceHist, pendingBlitz) {
     var ch = ludoChanges107(st, pendingBlitz);
@@ -7430,23 +7582,24 @@
       fun109 = funFor109('winner', winner.seat, null,
         (st.players || []).slice(0, 4).findIndex(function (pl) {
           return String(pl.seat) === String(winner.seat); })); // 118
-    else if (ch.victims.length && ch.moves.length) {
+    else if (ch.victims.length && ch.attacker155) {
       // 112: Angreifer und Opfer sprechen abwechselnd
       // (deterministisch je Seed), nicht immer nur der Treter.
+      // 155/KI17: Treter = last_move (s. ludoChanges107).
       var parity112 = 0;
       for (var pi112 = 0; pi112 < seed109.length; pi112++)
         parity112 += seed109.charCodeAt(pi112);
       fun109 = parity112 % 2
         ? funFor109('victim', ch.victims[0].seat,
             ch.victims[0].ti, ch.victims[0].pi)
-        : funFor109('capture', ch.moves[0].seat,
-            ch.moves[0].ti, ch.moves[0].pi);
+        : funFor109('capture', ch.attacker155.seat,
+            ch.attacker155.ti, ch.attacker155.pi);
     }
     else if (ch.victims.length)
       // 111: Opfer-Spruch auch ohne sichtbaren Angreifer-Zug.
       fun109 = funFor109('victim', ch.victims[0].seat,
         ch.victims[0].ti, ch.victims[0].pi);
-    else if (pendingBlitz)
+    else if (pendingBlitz && !pendingBlitz._played155)
       fun109 = funFor109('blitz', pendingBlitz.seat,
         pendingBlitz.token, pendingBlitz.pi);
     else if (ch.moves.some(function (m) {
@@ -7474,7 +7627,9 @@
     }
     var input = {
       dice: !!(diceHist && diceHist.justRolledSeat != null), // 120 Sitz 0
-      blitz: !!pendingBlitz,
+      // 155/KI17: lokal schon gespielter Blitz (2D) zaehlt
+      // nicht noch einmal in Plan/Sperre/Countdown.
+      blitz: !!(pendingBlitz && !pendingBlitz._played155),
       fun: !!fun109,
       moves: ch.moves.map(function (m) {
         return { enter: m.from === -1,
@@ -7500,7 +7655,7 @@
               DUR107.hopStep; });
       if (input.captures)
         ms += DUR107.kick +
-          Math.min(15, input.captures) * DUR107.fly + // 148 wie Modul planSteps (15)
+          Math.min(16, input.captures) * DUR107.fly + // 155/KI17 wie Modul planSteps (16)
           DUR107.shatter;
       if (input.cheer) ms += DUR107.cheer;
       if (input.confetti) ms += DUR107.confetti;
@@ -7740,6 +7895,10 @@
     interval: null, firedKey: '', polledKey: '', onTimeout: null,
     autoText: '', autoSig: '', serverTimer: false, holdUntil111: 0,
     held115: false, heldEndsAt115: 0 }; // 115 Queue-Hold
+  // 155/KI17: lokal (2D) schon gespielter Blitz - die
+  // Server-Meldung desselben Blitzes darf ihn nicht ein
+  // zweites Mal spielen (WebGL dedupt im Modul, DOM nicht).
+  var ludoLocalBlitz155 = null;
   // 111 rein/testbar: waehrend Queue-Hold steht die Anzeige
   // auf vollen 10 s, sie tickt erst nach Queue-Ende.
   function ludoCountdownLeft111(endsAt, holdUntil, limit, now) {
@@ -7876,7 +8035,9 @@
     ludoFx106.raf = 0;
     if (document.querySelectorAll) {
       document.querySelectorAll(
-        '.screen-shatter106,.blitz106,.screen-crack86')
+        // 155/KI17: Konfetti mit abraeumen (Abbruch/Ansicht-
+        // wechsel liess es in den naechsten Schritt regnen).
+        '.screen-shatter106,.blitz106,.screen-crack86,.confetti')
         .forEach(function (c) { if (c.remove) c.remove(); });
       // 110: vorgehaltene Figuren (Startfeld-Versatz) bei
       // Raumwechsel/Abbruch zuruecksetzen, sonst klebt eine
@@ -8056,6 +8217,9 @@
         if (bolt.remove) bolt.remove(); }, 650));
     }
     if (!tok || phase107 === 'bolt') return;
+    // 153/KI21: Reduced = keine Blitz-Pose/Tumble und kein
+    // 60-ms-Klassen-Timer in den naechsten Queue-Schritt.
+    if (reducedMotion()) return;
     tok.classList.add('blitz-hit106');
     var pawn = tok.querySelector && tok.querySelector('.pawn3d');
     if (pawn) pawn.classList.add('tumble');
@@ -8069,9 +8233,13 @@
     ludoAnimTimers85.push(setTimeout(function () {
       tok.classList.remove('blitz-hit106');
       if (pawn) pawn.classList.remove('tumble');
-    }, reducedMotion() ? 60 : phase107 === 'fly' ? 1050 : 1450));
+    }, phase107 === 'fly' ? 1050 : 1450)); // 153/KI21 s. oben
   }
   function reducedMotion() {
+    // 155/KI17: eingefrorener Queue-Stand (s. enqueueDom107)
+    if (typeof reducedOverride155 !== 'undefined' &&
+        reducedOverride155 != null)
+      return reducedOverride155;
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   function boardControls(label) {
@@ -8090,8 +8258,47 @@
         ? 'Ziehen = Neigung · 2 Finger = Zoom'
         : '2 Finger = Zoom') + '</span></div>';
   }
+  // 153/KI20+KI21 Vibration nur Opt-in, EIN Schalter fuer
+  // Wuerfel-Landung (KI20) und Arschtritt/Blitz/Landung
+  // (KI21, sequentiell am Queue-Schritt): Standard AUS,
+  // Toolbar schaltet. Kanonischer Key flivanto-dice-vibration
+  // (mensch3d-Modul liest ihn), KI21-Key wird mitgefuehrt/
+  // mitgeschrieben, damit ein gesetztes Opt-in nicht verloren
+  // geht. Kein Vibrieren bei Reduced Motion/versteckter Seite.
+  function diceVibrationOn() {
+    try { return localStorage.getItem(
+        'flivanto-dice-vibration') === '1' ||
+      localStorage.getItem('flivanto-ludo-vibrate153') === '1'; }
+    catch (e) { return false; }
+  }
+  function setDiceVibration153(on153) {
+    try {
+      localStorage.setItem('flivanto-dice-vibration',
+        on153 ? '1' : '0');
+      localStorage.setItem('flivanto-ludo-vibrate153',
+        on153 ? '1' : '0');
+    } catch (e) {}
+  }
+  function diceVibrate(pattern) {
+    if (!diceVibrationOn() || reducedMotion() ||
+        !navigator.vibrate || document.hidden)
+      return false;
+    try { return navigator.vibrate(pattern) !== false; }
+    catch (e) { return false; }
+  }
+  // 155/KI17: Queue-Abbruch (Raum/Ansicht) loest onDone-
+  // Endposen aus - ihre Landungs-Vibration ist ein Geist
+  // im neuen Raum/der neuen Ansicht. Kurz sperren.
+  var ludoBuzzSuppress155 = 0;
+  function ludoBuzz153(kind153) {
+    if (Date.now() < ludoBuzzSuppress155) return false;
+    return diceVibrate(kind153 === 'kick' ? [45, 35, 90]
+      : kind153 === 'blitz' ? [85, 45, 85] : [28]);
+  }
   function ludoViewControls() {
-    return '<div class="boardctl ludo-viewctl" aria-label="Ansicht Mensch ärgere dich nicht">' +
+    var vibOn153 = diceVibrationOn();
+    var vibCan153 = !!navigator.vibrate;
+    return '<div class="boardctl ludo-viewctl ludo-toolbar-compact ludo-toolbar153" role="toolbar" aria-label="Mensch Toolbar: Ansicht, Zoom, Vibration">' +
       '<span class="viewtoggle" role="group" aria-label="Ansicht wählen: 3D von oben oder 2D von oben">' +
       '<button type="button" class="detailbtn viewbtn' + (ludoViewMode === '3d' ? ' on' : '') +
       '" data-ludo-view="3d" data-focus-key="ludo-view-3d" aria-pressed="' + (ludoViewMode === '3d') +
@@ -8101,7 +8308,18 @@
       '">⬜ 2D von oben</button></span>' +
       '<label>Zoom <input type="range" min="80" max="130" step="5" value="' +
       Math.round(ludoZoom * 100) + '" data-ludo-zoom="1" data-focus-key="ludo-zoom" aria-label="Brett-Zoom"></label>' +
-      '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button>' +
+      '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset" aria-label="Ansicht zurücksetzen" title="Ansicht zurück">↺</button>' +
+      '<button type="button" class="detailbtn' +
+      (vibOn153 ? ' on' : '') +
+      '" data-ludo-vibration="1" data-ludo-vibrate153="1" data-focus-key="ludo-vibration" aria-pressed="' +
+      vibOn153 + '"' + (vibCan153 ? '' : ' disabled') +
+      ' aria-label="Vibration bei Würfel-Landen, Arschtritt, Blitz und Landung ' +
+      (vibCan153 ? (vibOn153 ? 'aus' : 'an') +
+        'schalten' : 'auf diesem Gerät nicht möglich') +
+      '" title="' + (vibCan153
+        ? 'Vibration bei Würfel-Landen, Arschtritt, Blitz und Landung'
+        : 'Gerät kann keine Vibration') + '">📳 Vibration ' +
+      (vibOn153 ? 'an' : 'aus') + '</button>' +
       '<span data-ludo-viewhint="1">' + ludoViewHint107() + '</span></div>';
   }
   function ludoViewHint107() {
@@ -8114,7 +8332,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d150-wrap mensch3d148-wrap mensch3d147-wrap mensch3d146-wrap mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d150="1" data-mensch3d148="1" data-mensch3d147="1" data-mensch3d146="1" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d142="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d153-wrap mensch3d152-wrap mensch3d148-wrap mensch3d147-wrap mensch3d146-wrap mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d153="1" data-mensch3d152="1" data-mensch3d148="1" data-mensch3d147="1" data-mensch3d146="1" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d142="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -8155,9 +8373,45 @@
   }
   function setLudoViewMode(mode, box) {
     if (mode !== '3d' && mode !== '2d') return;
+    if (mode === ludoViewMode) {
+      if (box) applyLudoView(box);
+      return;
+    }
+    // 155/KI17: Ansichtwechsel mitten in der Sequenz darf
+    // DOM- und WebGL-Queue nicht parallel laufen lassen
+    // (2D->3D: DOM-FX feuerte weiter, Canvas stand schon
+    // am Endstand; 3D->2D umgekehrt). Laufende Sequenz
+    // ehrlich abbrechen: Endposen, FX/WAAPI/Klassen weg,
+    // beide Ansichten zeigen danach denselben Endstand.
+    // Sperre/Countdown laufen bis zum geplanten Queue-Ende
+    // weiter (kein frueherer Zug, 10 s erst danach).
+    ludoBuzzSuppress155 = Date.now() + 1000;
+    if (animQ107) animQ107.clear();
+    ludoFxCleanup106();
+    if (typeof cancelCenterDieRoll137 === 'function')
+      cancelCenterDieRoll137(document);
+    if (document.querySelectorAll) {
+      document.querySelectorAll('.ludo-token')
+        .forEach(function (tok155) {
+          if (tok155.classList) tok155.classList.remove(
+            'hopping', 'entering', 'captured', 'kicking106',
+            'blitz-hit106', 'grabbing85');
+          var pawn155 = tok155.querySelector &&
+            tok155.querySelector('.pawn3d');
+          if (pawn155 && pawn155.classList)
+            pawn155.classList.remove('hop', 'tumble', 'cheer');
+          clearPreplace110(tok155);
+        });
+      document.querySelectorAll('.ludo-board.crack-shake85')
+        .forEach(function (b155) {
+          b155.classList.remove('crack-shake85'); });
+    }
     ludoViewMode = mode;
     try { localStorage.setItem('flivanto-ludo-view', mode); } catch (e) {}
     if (box) applyLudoView(box); // nur Klasse/Transform, kein Flackern
+    if (typeof currentRoom !== 'undefined' && currentRoom &&
+        currentRoom.gameType === 'ludo' &&
+        typeof renderRoom === 'function') renderRoom();
   }
   function applyBoardView(box) {
     var scene = box.querySelector('.board3d-scene');
@@ -8345,8 +8599,15 @@
           if (die137.dataset) delete die137.dataset.rollingUntil106;
           die137._rollAnim106 = null;
           var scene137 = die137.parentElement;
-          if (scene137 && scene137.classList)
+          if (scene137 && scene137.classList) {
             scene137.classList.remove('dice-rolling106');
+            scene137.classList.remove('magic-die-bounce');
+          }
+          if (c137._dieShadow153 &&
+              c137._dieShadow153.parentNode)
+            c137._dieShadow153.parentNode.removeChild(
+              c137._dieShadow153);
+          c137._dieShadow153 = null;
           if (scene137) scene137._settle133 = null;
         }
       });
@@ -8510,8 +8771,11 @@
       return e < 0.5 ? Math.sqrt(e / 2)
         : 1 - Math.sqrt((1 - e) / 2);
     };
-    // Gebackene Frames: Position + Drehung synchron.
-    var centerFrames134 = [], dieFrames134 = [], N134 = 36;
+    // 153/KI20 Gebackene Frames: Bodenlinie + Parabel-
+    // Hoehe + Schatten + Drehung synchron.
+    var centerFrames134 = [], dieFrames134 = [],
+      shadowFrames134 = [], N134 = 36;
+    var peak134 = Math.max(28, Math.min(72, w134 * 0.18));
     for (var i134 = 0; i134 <= N134; i134++) {
       var t134 = i134 / N134 * TRAVEL134;
       var lu134 = t134 <= LEG134 ? t134 / LEG134
@@ -8519,10 +8783,21 @@
       var f134 = t134 <= LEG134 ? ease134(lu134)
         : 1 - ease134(lu134);
       if (i134 === 0 || i134 === N134) f134 = 0;
+      var legF134 = t134 <= LEG134 ? f134 : 1 - f134;
+      var h134 = 4 * legF134 * (1 - legF134);
       centerFrames134.push({ offset: i134 / N134,
         transform: 'translate(-50%,-50%) translate(' +
           (dx134 * f134 / 100 * w134).toFixed(1) + 'px,' +
-          (dy134 * f134 / 100 * w134).toFixed(1) + 'px)' });
+          (dy134 * f134 / 100 * w134).toFixed(1) +
+          'px) translateY(' + (-peak134 * h134).toFixed(1) +
+          'px) scale(' + (1 + 0.18 * h134).toFixed(3) + ')' });
+      shadowFrames134.push({ offset: i134 / N134,
+        opacity: 0.42 - 0.24 * h134,
+        transform: 'translate(-50%,-50%) translate(' +
+          (dx134 * f134 / 100 * w134).toFixed(1) + 'px,' +
+          (dy134 * f134 / 100 * w134).toFixed(1) +
+          'px) scale(' + (1.15 - 0.45 * h134).toFixed(3) +
+          ')' });
       dieFrames134.push({ offset: i134 / N134,
         transform: 'rotate3d(' + ax134.toFixed(4) + ',' +
           ay134.toFixed(4) + ',0,' +
@@ -8553,6 +8828,20 @@
       String(Date.now() + TRAVEL134 + SETTLE134);
     var gen134 = (die134._rollGen117 || 0) + 1;
     die134._rollGen117 = gen134;
+    var shadow134 = null;
+    try {
+      if (layer134 && layer134.appendChild) {
+        shadow134 = document.createElement('span');
+        shadow134.className = 'magic-die-shadow';
+        shadow134.setAttribute('aria-hidden', 'true');
+        var pcShadow134 = center134.style &&
+          center134.style.getPropertyValue('--pc');
+        if (pcShadow134)
+          shadow134.style.setProperty('--pc', pcShadow134);
+        layer134.appendChild(shadow134);
+        center134._dieShadow153 = shadow134;
+      }
+    } catch (e) { shadow134 = null; }
     try {
       center134._dieRoll130 = center134.animate(
         centerFrames134, { duration: TRAVEL134,
@@ -8561,11 +8850,23 @@
         { duration: TRAVEL134, easing: 'linear',
           fill: 'forwards' });
       center134._dieRollAnim137 = die134._rollAnim106;
+      if (shadow134 && shadow134.animate)
+        center134._dieShadowAnim153 = shadow134.animate(
+          shadowFrames134, { duration: TRAVEL134,
+            easing: 'linear', fill: 'forwards' });
+      if (scene134 && scene134.classList)
+        scene134.classList.add('magic-die-bounce');
       if (scene134 && scene134.animate) {
         scene134._settle133 = scene134.animate([
-          { transform: 'scale(1)', offset: 0 },
-          { transform: 'scale(1.16)', offset: 0.35 },
-          { transform: 'scale(1)', offset: 1 }
+          { transform: 'translateY(0) scale(1.14,.8)',
+            offset: 0 },
+          { transform: 'translateY(-14px) scale(1.04,1.08)',
+            offset: 0.32 },
+          { transform: 'translateY(0) scale(1.07,.9)',
+            offset: 0.58 },
+          { transform: 'translateY(-6px) scale(1,1.03)',
+            offset: 0.8 },
+          { transform: 'translateY(0) scale(1)', offset: 1 }
         ], { duration: SETTLE134, delay: TRAVEL134,
           easing: 'ease-out', fill: 'forwards' });
         center134._settle137 = scene134._settle133;
@@ -8577,6 +8878,15 @@
       cancelCenterDieRoll137(box);
       return true;
     }
+    if (diceVibrationOn()) {
+      timer137(function () {
+        if (die134._rollGen117 === gen134) diceVibrate(12);
+      }, LEG134);
+      timer137(function () {
+        if (die134._rollGen117 === gen134)
+          diceVibrate([18, 40, 28]);
+      }, TRAVEL134);
+    }
     timer137(function () {
       if (die134._rollGen117 !== gen134) return;
       center134.classList.remove('dice-rolling149','dice-rolling148','dice-rolling147','dice-rolling146','dice-rolling145','dice-rolling144','dice-rolling143','dice-rolling142','dice-rolling141');
@@ -8586,8 +8896,13 @@
       center134.classList.remove('dice-rolling137');
       center134.classList.remove('dice-rolling134');
       die134.classList.remove('rolling');
-      if (scene134 && scene134.classList)
+      if (scene134 && scene134.classList) {
         scene134.classList.remove('dice-rolling106');
+        scene134.classList.remove('magic-die-bounce');
+      }
+      if (shadow134 && shadow134.parentNode)
+        shadow134.parentNode.removeChild(shadow134);
+      center134._dieShadow153 = null;
       if (die134.dataset) delete die134.dataset.rollingUntil106;
       die134._rollAnim106 = null;
       center134._dieRoll130 = null;
@@ -8953,12 +9268,19 @@
           (safeKind86 ? ' on-' + safeKind86 + '86' : '') +
           '" data-token="' + ti + '" data-seat="' + esc(p.seat) + '" data-pos="' + pos +
           '" data-focus-key="token-' + esc(p.seat) + '-' + ti +
-          '" style="left:' + pct[0] + '%;top:' + pct[1] + '%"' + (movable ? '' : ' disabled') +
+          '" style="left:' + pct[0] + '%;top:' + pct[1] +
+          '%;--pc:' + playerColor100(pi3) + '"' +
+          (movable ? '' : ' disabled') +
           ' aria-label="Figur ' + (ti + 1) + ' (' + colorName100(pi3) + ') von ' +
           esc(seatLabel(room, p.seat)) + ' ' + where +
           (movable ? (selectedLudoToken === ti
             ? ' – gewählt, nochmal antippen oder Zielfeld antippen zum Ziehen'
             : ' – antippen zum Auswählen, ziehen zum Ziehen') : '') + '">' +
+          '<span class="pawn-name ludo-token-name153" aria-hidden="true" style="border-color:' +
+          PLAYER_COLORS[pi3] + '">' +
+          esc(String(seatLabel(room, p.seat))
+            .split(/\s+/)[0].slice(0, 12)) +
+          ' · ' + (ti + 1) + '</span>' +
           pawnHtml(pi3) + '<small aria-hidden="true">' +
           (ti + 1) + '</small></button>';
       });
@@ -9017,6 +9339,26 @@
       if (ludoZoom <= 1) { ludoPanX = 0; ludoPanY = 0; }
       applyLudoView(box);
     };
+    box.querySelectorAll('[data-ludo-vibration]')
+      .forEach(function (vibBtn153) {
+      vibBtn153.onclick = function () {
+        var next153 = !diceVibrationOn();
+        setDiceVibration153(next153);
+        box.querySelectorAll('[data-ludo-vibration]')
+          .forEach(function (b153) {
+            b153.classList.toggle('on', next153);
+            b153.setAttribute('aria-pressed',
+              String(next153));
+            b153.textContent = '📳 Vibration ' +
+              (next153 ? 'an' : 'aus');
+          });
+        // Test-Puls nur direkt nach Nutzer-Opt-in (Geste).
+        if (next153) diceVibrate(15);
+        else if (navigator.vibrate) {
+          try { navigator.vibrate(0); } catch (e) {}
+        }
+      };
+    });
     var reset = box.querySelector('[data-board-reset]');
     if (reset) reset.onclick = function () {
       var scene0 = box.querySelector('.board3d-scene');
@@ -12309,6 +12651,19 @@
         pendingBlitz106 = { seat: autoInfo106.seat,
           token: autoInfo106.token, pi: blitzPi106 >= 0 ? blitzPi106 : 0,
           from: blitzFrom106 }; // 120 kein Geister-Blitz
+        // 155/KI17: derselbe Blitz lief lokal (2D) schon -
+        // nur noch Diff-Opfer ausschliessen, nicht erneut
+        // Blitz/Flug/Spruch einreihen (s. Plan/DOM unten).
+        if (ludoLocalBlitz155 &&
+            ludoLocalBlitz155.roomId === String(room.id) &&
+            ludoLocalBlitz155.sig === String(autoInfo106.seat) +
+              ':' + autoInfo106.token + ':' + blitzFrom106 &&
+            Date.now() - ludoLocalBlitz155.at < 30000) {
+          pendingBlitz106._played155 = true;
+          ludoLocalBlitz155 = null;
+        } else if (ludoLocalBlitz155 &&
+            Date.now() - ludoLocalBlitz155.at >= 30000)
+          ludoLocalBlitz155 = null;
       }
     }
     // Snapshot 107: Animations-Queue-Plan (strikt
@@ -12477,16 +12832,28 @@
                 pi: myPi106 >= 0 ? myPi106 : 0, from: cap106.from },
                 blitzFun109);
             } else {
+              // 155/KI17: Server-Meldung desselben Blitzes
+              // spaeter nicht doppelt spielen (s. oben).
+              ludoLocalBlitz155 = { roomId: ctx106.roomId,
+                sig: String(room.mySeat) + ':' + cap106.token +
+                  ':' + cap106.from, at: Date.now() };
+              var localBlitzRan155 = false;
               enqueueDom107('blitz', DUR107.blitz, function () {
+                ludoBuzz153('blitz'); // 155 wie Server-Blitz
                 blitzStrike106($('gameActions'), room.mySeat,
                   cap106.token, myPi106 >= 0 ? myPi106 : 0,
                   cap106.from, 'bolt');
               });
               enqueueDom107('blitz-fly', DUR107.fly,
                 function () {
+                  localBlitzRan155 = true;
                   blitzStrike106($('gameActions'), room.mySeat,
                     cap106.token, myPi106 >= 0 ? myPi106 : 0,
                     cap106.from, 'fly');
+                }, function () {
+                  // Endpose im Haus halten (kein clearPreplace,
+                  // Server-Stand loest sie), nur Landungs-Buzz.
+                  if (localBlitzRan155) ludoBuzz153('land');
                 });
               blitzWait107 = enqueueDom107('spruch', DUR107.spruch,
                 function () {
@@ -13053,6 +13420,10 @@
             safe: !!ludoSafeKind86(myIdx, destPos107) });
         });
       }
+      // 155/KI17: FX-Dauern (Scherben/Spruch/Wuerfel) mit
+      // demselben Reduced-Stand wie die WebGL-Queue-Schritte
+      // dieses Syncs, nicht mit dem Live-Stand beim Feuern.
+      var fxReduced155 = reducedMotion();
       sync107 = mensch3d120.sync({
         box: box, roomId: room.id,
         players: (st.players || []).slice(0, 4).map(function (pl, pi) {
@@ -13069,21 +13440,27 @@
           ? winner.seat : null,
         view: { mode: ludoViewMode, tilt: ludoTilt, zoom: ludoZoom,
           panX: ludoPanX, panY: ludoPanY },
-        reduced: reducedMotion(), colors: PLAYER_COLORS,
+        reduced: fxReduced155, colors: PLAYER_COLORS,
         xyFn: ludoXY, stackFn: ludoStackOffset86,
         trackXY: LUDO_TRACK, homeXY: LUDO_HOME,
         safePoints: LUDO_SAFE86,
-        fx: { shatter: screenShatter106,
+        fx: { shatter: function (x155, y155) {
+            withReduced155(fxReduced155, function () {
+              screenShatter106(x155, y155); }); },
           rollOwnDice: function (seat109) {
-            if (reducedMotion()) return;
+            if (fxReduced155) return;
             // 137: nur gerade ueber das Brett rollen, nie
             // Tumble/Kreisen auf der Stelle. Kein Mitte-
             // Wuerfel im DOM = Ergebnis steht klar, der
             // 980ms-Queue-Schritt bleibt sequentiell.
-            diceRollOverBoard138(box);
+            withReduced155(fxReduced155, function () {
+              diceRollOverBoard138(box); });
             void seat109;
           },
-          spruch: function (fun) { showFunBubble109(box, fun); } },
+          spruch: function (fun) {
+            withReduced155(fxReduced155, function () {
+              showFunBubble109(box, fun); }); },
+          vibrate: ludoBuzz153 },
         onTokenTap: function (ti) {
           if (selectedLudoToken === ti) { moveToken(ti); return; }
           selectedLudoToken = ti;
@@ -13119,7 +13496,12 @@
       var boardRect111 = boardEl111 &&
         boardEl111.getBoundingClientRect
         ? boardEl111.getBoundingClientRect() : null;
-      if (pendingBlitz106 && pendingBlitz106.from >= 0)
+      if (pendingBlitz106 && pendingBlitz106._played155)
+        // 155/KI17: Figur steht schon im Haus (DOM + gehaltene
+        // Endpose loesen), nicht ans Schlagfeld zurueckhalten.
+        clearPreplace110(
+          tokEl107(pendingBlitz106.seat, pendingBlitz106.token));
+      else if (pendingBlitz106 && pendingBlitz106.from >= 0)
         preplaceToken110(
           tokEl107(pendingBlitz106.seat, pendingBlitz106.token),
           ludoPct(ludoXY(pendingBlitz106.pi,
@@ -13141,15 +13523,21 @@
         enqueueDom107('dice', DUR107.dice, function () {
           if (reducedMotion()) return;
           // 137: wie WebGL-Pfad, kein Tumble-Fallback.
+          // 153: Landungs-Vibration macht KI20 in
+          // diceRollOverBoard138 (Opt-in-Timer), kein
+          // zweiter KI21-Landungs-Buzz obendrauf.
           diceRollOverBoard138(box);
         });
-      if (pendingBlitz106) {
+      if (pendingBlitz106 && !pendingBlitz106._played155) {
         enqueueDom107('blitz', DUR107.blitz, function () {
+          ludoBuzz153('blitz'); // 153 nur erlaubt/opt-in
           blitzStrike106(box, pendingBlitz106.seat,
             pendingBlitz106.token, pendingBlitz106.pi,
             pendingBlitz106.from, 'bolt');
         });
+        pendingBlitz106._ran153 = false;
         enqueueDom107('blitz-fly', DUR107.fly, function () {
+          pendingBlitz106._ran153 = true;
           blitzStrike106(box, pendingBlitz106.seat,
             pendingBlitz106.token, pendingBlitz106.pi,
             pendingBlitz106.from, 'fly');
@@ -13159,6 +13547,8 @@
         }, function () { // 118 Endpose vor naechstem Job
           clearPreplace110(tokEl107(pendingBlitz106.seat,
             pendingBlitz106.token));
+          if (pendingBlitz106._ran153)
+            ludoBuzz153('land'); // 153 Landung im Haus
         });
       }
       ch107.moves.forEach(function (m107) {
@@ -13171,7 +13561,9 @@
               Math.max(0, m107.to)) * DUR107.hopStep
           : Math.min(6, Math.max(1, m107.to - m107.from)) *
             DUR107.hopStep;
+        m107._ran153 = false;
         enqueueDom107('hop', ms107, function () {
+          m107._ran153 = true;
           var tok = tokEl107(m107.seat, m107.ti);
           if (!tok) return;
           if (reducedMotion()) { clearPreplace110(tok); return; }
@@ -13205,6 +13597,7 @@
             tok118.classList.remove('entering');
             clearPreplace110(tok118);
           }
+          if (m107._ran153) ludoBuzz153('land'); // 153
         });
       });
       if (ch107.victims.length) {
@@ -13213,22 +13606,30 @@
         // das Opfer, erst danach zerbricht der Bildschirm.
         enqueueDom107('kick', DUR107.kick, function () {
           if (reducedMotion()) return;
-          var atkMove = ch107.moves[0];
+          var atkMove = ch107.attacker155 || ch107.moves[0]; // 155/KI17 Treter=last_move
           var atk = atkMove && tokEl107(atkMove.seat, atkMove.ti);
           if (atk) {
             // 115: nur kicking106 (0,78s = Queue-Schritt).
             // grabbing85 (0,95s) lief sonst zeitgleich auf
             // derselben Figur und in den Opfer-Flug hinein.
             atk.classList.add('kicking106');
+            // 153: Vibration am Tritt-Treffer (~46% von 780ms),
+            // nur wenn Klasse noch laeuft (kein Geist nach Abbruch).
+            ludoAnimTimers85.push(setTimeout(function () {
+              if (atk.classList.contains('kicking106'))
+                ludoBuzz153('kick');
+            }, reducedMotion() ? 0 : 360));
           }
         }, function () { // 118
-          var atkMove118 = ch107.moves[0];
+          var atkMove118 = ch107.attacker155 || ch107.moves[0]; // 155/KI17
           var atk118 = atkMove118 &&
             tokEl107(atkMove118.seat, atkMove118.ti);
           if (atk118) atk118.classList.remove('kicking106');
         });
         ch107.victims.forEach(function (v107) {
+          v107._ran153 = false;
           enqueueDom107('victim-fly', DUR107.fly, function () {
+            v107._ran153 = true;
             var tok = tokEl107(v107.seat, v107.ti);
             if (!tok) return;
             if (reducedMotion()) { clearPreplace110(tok); return; }
@@ -13246,6 +13647,7 @@
             var pawn118 = tok118.querySelector('.pawn3d');
             if (pawn118) pawn118.classList.remove('tumble');
             clearPreplace110(tok118);
+            if (v107._ran153) ludoBuzz153('land'); // 153
           });
         });
         enqueueDom107('shatter', DUR107.shatter, function () {
@@ -13262,7 +13664,18 @@
             }, 500));
           }
           var hitX = null, hitY = null;
-          if (tok && tok.getBoundingClientRect) {
+          // 153/KI21: Ursprung = Schlagfeld (v0.from) wie
+          // WebGL 132. Vorher Opfer-Rect nach dem Flug =
+          // Haus-Ecke, Bruch kam aus der falschen Ecke.
+          if (board && v0 && board.getBoundingClientRect) {
+            var br153 = board.getBoundingClientRect();
+            var pct153 = ludoPct(ludoXY(v0.pi, v0.from, v0.ti));
+            if (isFinite(br153.left) && isFinite(br153.width) &&
+                isFinite(pct153[0]) && isFinite(pct153[1])) {
+              hitX = br153.left + pct153[0] / 100 * br153.width;
+              hitY = br153.top + pct153[1] / 100 * br153.height;
+            }
+          } else if (tok && tok.getBoundingClientRect) {
             var r = tok.getBoundingClientRect();
             hitX = r.left + r.width / 2;
             hitY = r.top + r.height / 2;
@@ -13424,6 +13837,14 @@
         return;
       }
       if (d.room) setRoom(d, true);
+      // 153/KI22 Zusatz: dezente echte Vibration nur andere
+      // Spiele (nicht Mensch), nur nach Server-Erfolg, 12ms,
+      // Ende [20,40,20]; ohne API/Erlaubnis still nichts.
+      try { if (currentRoom.gameType !== 'ludo' &&
+          diceVibrationOn() && !reducedMotion() &&
+          !document.hidden &&
+          typeof navigator !== 'undefined' && navigator.vibrate)
+        navigator.vibrate(d.ended ? [20, 40, 20] : 12); } catch (e153) {}
       if (d.duplicate || (d.result && d.result.duplicate))
         roomMsg('✓ Zug war schon angekommen – kein Doppelzug, der Stand ist aktuell.');
       else if (d.ended) roomMsg('🏁 Spiel beendet – Gewinner und Rangliste stehen im Raum.');
@@ -14884,6 +15305,32 @@
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229)
       $('roomJoin').onclick();
   });
+  // 153/KI23 Zusatz Regeln/Toolbar: im Raum war das Regeln-
+  // Detail per playing-room-CSS versteckt und kein Knopf da -
+  // echte Regeln des laufenden Spiels direkt im Raum zeigen.
+  $('roomRulesBtn').onclick = function () {
+    var box153 = $('roomRules'), btn153 = $('roomRulesBtn');
+    if (!currentRoom || !box153) return;
+    var open153 = box153.hidden;
+    if (open153) {
+      var g153 = games.find(function (x) {
+        return x.type === currentRoom.gameType; });
+      box153.textContent = (g153 ? g153.icon + ' ' + g153.title + ': ' : '') +
+        (RULES[currentRoom.gameType] || 'Regel wird im Live erklärt.');
+    }
+    box153.hidden = !open153;
+    btn153.setAttribute('aria-expanded', String(open153));
+  };
+  /* 153/KI38 12273-12274: Im Spiel waren Spieler-/Zuschauerliste
+     (mit Melden/Blockieren) per CSS versteckt. Toggle klappt sie
+     kompakt auf, ohne das Feld dauerhaft zu verdraengen. */
+  var safetyToggle153 = $('safetyToggle153');
+  if (safetyToggle153) safetyToggle153.onclick = function () {
+    var box153 = $('waitingRoom');
+    var open153 = !!(box153 && box153.classList &&
+      box153.classList.toggle('safety-open153'));
+    safetyToggle153.setAttribute('aria-expanded', String(open153));
+  };
   $('roomLeave').onclick = async function () {
     if (!currentRoom || roomBusy) return;
     var isHost = currentRoom.hostId === roomMeId;
@@ -15000,7 +15447,7 @@
             lines: [String(gameTitle146), 'Raum-Code: ' + shareCode79],
             url: link || location.origin + '/' });
           if (r146 === 'downloaded' && currentRoom)
-            roomMsg('✓ Spiel-Karte heruntergeladen, Einladung kopiert.');
+            roomMsg('✓ Spiel-Karte heruntergeladen – bitte selbst senden.');
           return;
         }
       } catch (e146) { /* Dialog/Text-Fallback unten */ }
@@ -16612,7 +17059,7 @@
         plan147.travelMs + plan147.settleMs === 980 &&
         games.length === 8 && catalogOk;
     }
-    // Snapshot 148: mensch3d150 + 147-Aliase, Version -144.
+    // Snapshot 148: mensch3d152 + 147-Aliase, Version -144.
     var ludoOk148 = false;
     if (mensch3d120 && mensch3d120.diceRollPlan148) {
       var plan148 = mensch3d120.diceRollPlan148(1, 360);
@@ -16645,7 +17092,7 @@
         mensch3d120.knockPose148(240, 0).lean === 0 &&
         games.length === 8 && catalogOk;
     }
-    // Snapshot 149: mensch3d150 + 148-Aliase, Version -145.
+    // Snapshot 149: mensch3d152 + 148-Aliase, Version -145.
     var ludoOk149 = false;
     if (mensch3d120 && mensch3d120.diceRollPlan149) {
       var plan149 = mensch3d120.diceRollPlan149(1, 360);
@@ -16653,7 +17100,7 @@
       var f149 = mensch3d120.diceFaces149;
       ludoOk149 =
         mensch3d120.version149 === 149 &&
-        mensch3d120.appVersion150 === '2027.01.02-146' &&
+        mensch3d120.appVersion150 === '2027.01.02-151' &&
         mensch3d120.version148 === 148 &&
         mensch3d120.boardDice149 === false &&
         mensch3d120.houseDice149 === false &&
@@ -16678,7 +17125,53 @@
         mensch3d120.knockPose149(240, 0).lean === 0 &&
         games.length === 8 && catalogOk;
     }
-    var ok = catalogOk && games.length === 8 && ludoOk149 && ludoOk148 && ludoOk147 && ludoOk146 && ludoOk145 &&
+    // Snapshot 155/KI17 (13061-13070): Sequenz-Regressionen.
+    var ludoOk155 = false;
+    if (mensch3d120) {
+      var plan155 = mensch3d120.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 16, cheer: true,
+        fun: true });
+      var prevTok155 = prevTokens, prevWin155 = ludoWinnerSeat107;
+      prevTokens = { 'a:0': 10, 'b:0': 20 };
+      var ch155 = ludoChanges107({ players: [{ seat: 'a' },
+          { seat: 'b' }], tokens: { a: [10], b: [-1] },
+        last_move: { seat: 'a', token: 0 } }, null);
+      prevTokens = { 'a:0': -1 };
+      var played155 = ludoPlan107(
+        { id: 'r155', status: 'playing' },
+        { players: [{ seat: 'a' }], tokens: { a: [-1] },
+          move_count: 7 },
+        { justRolledSeat: null, bySeat: {} },
+        { seat: 'a', token: 0, pi: 0, from: 10,
+          _played155: true });
+      prevTokens = prevTok155; ludoWinnerSeat107 = prevWin155;
+      ludoOk155 =
+        plan155.steps.filter(function (x) {
+          return x.name.indexOf('victim-fly') === 0;
+        }).length === 16 &&
+        plan155.steps.map(function (x) { return x.name; })
+          .join(',') === 'dice,hop0,kick,' +
+            'victim-fly0,victim-fly1,victim-fly2,victim-fly3,' +
+            'victim-fly4,victim-fly5,victim-fly6,victim-fly7,' +
+            'victim-fly8,victim-fly9,victim-fly10,' +
+            'victim-fly11,victim-fly12,victim-fly13,' +
+            'victim-fly14,victim-fly15,shatter,cheer,spruch' &&
+        ch155.attacker155 && ch155.attacker155.seat === 'a' &&
+        ch155.attacker155.ti === 0 && ch155.moves.length === 0 &&
+        ch155.victims.length === 1 &&
+        played155.ms === 0 && !played155.fun109 &&
+        withReduced155(true, function () {
+          return reducedMotion(); }) === true &&
+        withReduced155(false, function () {
+          return reducedMotion(); }) === false &&
+        JSON.stringify(tokenDomPct155(
+          { style: { left: '12.5%', top: '87.5%' } })) ===
+          '[12.5,87.5]' &&
+        tokenDomPct155({ style: { left: 'x', top: '1%' } }) ===
+          null &&
+        LUDO_TURN_SECONDS106 === 10 && games.length === 8;
+    }
+    var ok = catalogOk && games.length === 8 && ludoOk155 && ludoOk149 && ludoOk148 && ludoOk147 && ludoOk146 && ludoOk145 &&
       ludoOk144 &&
       ludoOk143 &&
       ludoOk141 &&
@@ -16703,6 +17196,7 @@
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86,
+      ludoOk155: ludoOk155,
       ludoOk149: ludoOk149, ludoOk148: ludoOk148,
       ludoOk147: ludoOk147, ludoOk146: ludoOk146,
       ludoOk106: ludoOk106, ludoOk107: ludoOk107, ludoOk109: ludoOk109,
