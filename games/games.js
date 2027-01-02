@@ -1,15 +1,15 @@
-// Snapshot 135 (KI1, Aufgaben 8901-8910, Version
-// 2027.01.02-131): EIN Zauber-Wuerfel Brettmitte
+// Snapshot 136 (KI1, Aufgaben 8901-8910, Version
+// 2027.01.02-132): EIN Zauber-Wuerfel Brettmitte
 // aktive Farbe, rollt echt gerade ueber Spielfeld
 // statt kreisen, Augen wechseln, Landung klar,
 // Figuren um/gleiches Feld auf, sequentiell,
 // Hauswuerfel weg (rollCenterDie135). Unnoetige
 // Texte im Spielebereich entfernt/gekuerzt (Kopf/
 // Schritte, Ansicht-Hinweise, doppelte Status-
-// Saetze), Regeln/Status bleiben. Refs ?v=131.
+// Saetze), Regeln/Status bleiben. Refs ?v=132.
 // AUDIT135-KI1. Basis 134:
 // Snapshot 134 (KI1, Aufgaben 8801-8810, Version
-// 2027.01.01-130): Zauber-Mensch Wuerfel rollt RICHTIG:
+// 2027.01.02-132): Zauber-Mensch Wuerfel rollt RICHTIG:
 // EIN Wuerfel Brettmitte, aktive Farbe leuchtet, EINE
 // gerade Linie Mitte->Brettseite->dieselbe Linie zurueck
 // Mitte (kein Kreisen/Orbit/Zigzag/Huepfen), Drehachse
@@ -23,7 +23,7 @@
 // gerade. Haus-Wuerfel bleiben weg. Refs ?v=130.
 // AUDIT134-KI1.
 // Snapshot 134 (KI6, Aufgaben 8851-8860), Version
-// 2027.01.01-130: Pending-Leave-Retry feuert nicht mehr,
+// 2027.01.02-132: Pending-Leave-Retry feuert nicht mehr,
 // waehrend man schon in einem NEUEN Raum ist (Server
 // verlaesst sonst alle eigenen Raeume inkl. neuem);
 // Reopen-Marke wird nur fuer genau den verlassenen Raum
@@ -7705,7 +7705,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d135-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d135="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d136-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d136="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';

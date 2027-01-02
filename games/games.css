@@ -3634,7 +3634,7 @@ html{scroll-padding-bottom:calc(112px +
  .ludo-center-die134.active .dice-scene{animation:none}}
 @media print{.mensch3d134-wrap{display:none!important}}
 
-/* ===== Snapshot 135 (KI1, 8901-8910) Zauber-Wuerfel =====
+/* ===== Snapshot 136 (KI1, 8901-8910) Zauber-Wuerfel =====
    EIN Wuerfel Brettmitte (40px/64px Treffer), aktive
    Spielerfarbe (--pc), rollt gerade ueber Spielfeld
    (JS rollCenterDie135), Landung klar, Figuren um/
@@ -3658,9 +3658,9 @@ html{scroll-padding-bottom:calc(112px +
 .ludo-center-die135 .dice3d.rolling{animation:none;
  will-change:transform}
 .magic-spark135{animation-duration:.3s}
-.mensch3d135-wrap{position:absolute;inset:0;
+.mensch3d136-wrap{position:absolute;inset:0;
  overflow:hidden;pointer-events:none}
-.mensch3d135-canvas{touch-action:none;
+.mensch3d136-canvas{touch-action:none;
  overscroll-behavior:contain}
 .board3d-scene.webgl135-on .ludo-token.in-goal .pawn3d{
  animation:none!important}
@@ -3672,4 +3672,4 @@ html{scroll-padding-bottom:calc(112px +
 @media(prefers-reduced-motion:reduce){
  .magic-spark135{display:none}
  .ludo-center-die135.active .dice-scene{animation:none}}
-@media print{.mensch3d135-wrap{display:none!important}}
+@media print{.mensch3d136-wrap{display:none!important}}
