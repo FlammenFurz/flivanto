@@ -214,6 +214,11 @@
       .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 […]')
       .replace(/\b[A-Z]{2}\d{2}(?:\s?\d{4}){3,}(?:\s?\d{1,3})?\b/g, '[IBAN]')
       .replace(/\b\d{1,3}\.\d{2,}\s*,\s*\d{1,3}\.\d{2,}\b/g, '[Standort]')
+      /* 140/9456: Koordinaten auch deutsch (50,9795, 11,0328)
+         und Kartennummern (13-19 Ziffern) sind privat;
+         Datum/Betrag mit Punkten bleiben stehen. */
+      .replace(/\b\d{1,3},\d{3,}\s*,\s*\d{1,3},\d{3,}\b/g, '[Standort]')
+      .replace(/\b(?:\d[ -]?){12,18}\d\b/g, '[Karte]')
       /* 139/9356: Telefonnummer ist privat wie E-Mail/IBAN -
          Datum (02.01.2027) und Betrag (1.000) bleiben stehen. */
       .replace(/(?:\+|00)\d[\d\s\/-]{6,}\d/g, '[Telefon]')
@@ -224,7 +229,12 @@
          Benutzername stand in der Fehlerdatei. */
       .replace(/\/(profile)\/(avatar|banner)\/([^/?#\s'"]+)/g,
         '/$1/$2/[…]')
-      .replace(/\/(avatar|banner|users|user|profile|chat|rooms|room|live)\/(?!me\b|self\b|avatar\b|banner\b)([^/?#\s'"]+)/g,
+      /* 140/9456: auch /dating|friends|inbox/<Name> ist privat;
+         generische Support-/Wallet-Pfade bleiben lesbar, nur
+         reine Nummern-/E-Mail-Segmente fallen weg. */
+      .replace(/\/(support|admin|wallet|shop|games|news|gifts|subscriptions|sessions|blocks)\/(\d+|[^/?#\s'"]*(?:@|%40)[^/?#\s'"]*)/g,
+        '/$1/[…]')
+      .replace(/\/(avatar|banner|users|user|profile|chat|rooms|room|live|dating|friends|inbox)\/(?!me\b|self\b|avatar\b|banner\b)([^/?#\s'"]+)/g,
         function (m, seg, name) {
           return /\.(js|css|html|png|jpe?g|svg|json|webmanifest)$/i
             .test(name) ? m : '/' + seg + '/[…]';
@@ -687,8 +697,11 @@
     /* 137/9136: ausdrueckliches Aus (null/'') im Hauptfeld
        schlaegt alte Alias-Felder - sonst taucht ein entferntes
        Profilbild ueber photo_url u. a. wieder auf. */
+    /* 141/9552: auch nur Leerzeichen ist ausdruecklich
+       entfernt und schlaegt alte Alias-Felder. */
     if ('avatar_url' in u && (u.avatar_url === null ||
-        u.avatar_url === '')) return null;
+        (typeof u.avatar_url === 'string' &&
+         !u.avatar_url.trim()))) return null;
     return safeImgUrl(u.avatar_url) || safeImgUrl(u.avatar) ||
       safeImgUrl(u.profile_picture_url) ||
       safeImgUrl(u.profile_image_url) || safeImgUrl(u.photo_url) ||
@@ -697,10 +710,22 @@
   function bannerUrlOf(u) {
     if (!u || typeof u !== 'object') return null;
     if ('banner_url' in u && (u.banner_url === null ||
-        u.banner_url === '')) return null; /* 137/9136 wie oben */
+        (typeof u.banner_url === 'string' &&
+         !u.banner_url.trim()))) return null; /* 141/9552 */
     return safeImgUrl(u.banner_url) || safeImgUrl(u.banner) ||
       safeImgUrl(u.cover_url) || safeImgUrl(u.header_url) ||
       safeImgUrl(u.cover_image_url) || null;
+  }
+  /* 141/9552: ausdrueckliches Aus in der Profil-Quelle
+     (pv avatar_url null/leer) schlaegt ein altes Bild aus
+     /me - sonst taucht ein entferntes Profilbild wieder
+     auf. Fehlt das Feld in pv, traegt /me wie bisher. */
+  function avatarUrl2(pv, me) {
+    if (pv && typeof pv === 'object' && 'avatar_url' in pv &&
+        (pv.avatar_url === null ||
+         (typeof pv.avatar_url === 'string' &&
+          !pv.avatar_url.trim()))) return null;
+    return avatarUrlOf(pv) || avatarUrlOf(me) || null;
   }
   function avatar(u, sm) {
     var name = safeDisplayName(u) || '?'; /* 122/7645 kein Schild-Initial */
@@ -709,7 +734,8 @@
        Avatare lazy (Hero gross bleibt sofort). */
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
       (url ? '<img alt="" decoding="async" referrerpolicy="no-referrer"' +
-        (sm ? ' loading="lazy"' : '') +
+        /* 140/9451: Hero-Profilbild zuerst laden, kleine lazy. */
+        (sm ? ' loading="lazy"' : ' fetchpriority="high"') +
         ' data-initial="' + initial(name) +
         '" src="' + esc(url) + '">' : initial(name)) + '</div>';
   }
@@ -760,6 +786,12 @@
       lazyDetails('flv-support-acc', 'Support', loadSupport);
       var sacc = el.querySelector('#flv-support-acc');
       if (sacc) sacc.addEventListener('toggle', navSyncAccordions);
+      /* 140/9455: #fehlerliste/#support oeffnet auch, wenn
+         das Profil selbst nicht laedt (401/Serverfehler) -
+         die Fehlerliste ist lokal, Download/Kopieren geht. */
+      if (pendingSection && openSection(pendingSection)) {
+        pendingSection = null; cleanSetupUrl();
+      }
     }
   }
   /* 5259: Retry-Knopf bleibt waehrend des 429-Backoffs ehrlich
@@ -880,6 +912,7 @@
      bzw. Anmelden + Neuladen noch ans Ziel fuehrt. */
   var pendingSetup = null;
   var pendingSection = null;
+  var pendingErr = false; /* 140/9455: direkt zur Fehlerliste */
   /* Snapshot 65 (1968): Wallet/Shop/Admin & Co. per Deep-Link
      (#wallet/#shop/#admin/#buchungen/#geschenke/#einstellungen,
      ?section=..., FlivantoProfile.setup('wallet')) direkt oeffnen -
@@ -898,12 +931,40 @@
       /* 125/7947: Support/Premium/Wallet auch per
          naheliegendem Deep-Link erreichbar. */
       'bug-report': 'support', fehler: 'support',
-      'support-bug': 'support', premium: 'shop',
+      /* 140/9455: Fehlerdatei auch unter ihrem Namen
+         erreichbar (#fehlerliste/#fehlerdatei), nicht nur
+         versteckt im Support-Formular. */
+      fehlerliste: 'support', fehlerdatei: 'support',
+      'fehler-datei': 'support', 'fehler-liste': 'support',
+      errorlog: 'support', 'error-log': 'support',
+      errors: 'support', fehlerprotokoll: 'support',
+      'support-bug': 'support', premium: 'premium', /* 141/9554 */
       coins: 'wallet', diamanten: 'wallet',
       passwort: 'password' }; /* 124: posts/highlights weg */
     return map[v] || null;
   }
+  function errTarget(raw) {
+    var v = String(raw || '').trim().toLowerCase().replace(/^#/, '');
+    return ['fehler', 'fehlerliste', 'fehlerdatei', 'fehler-datei',
+      'fehler-liste', 'errorlog', 'error-log', 'errors',
+      'fehlerprotokoll'].indexOf(v) >= 0;
+  }
   function openSection(kind) {
+    /* 141/9554: #premium/setup('premium') landet in der
+       Premium-Kategorie (Extras), nicht nur im Shop. */
+    if (kind === 'premium') {
+      if (typeof shopState !== 'undefined' && shopState) {
+        shopState.category = 'premium';
+        shopState.q = ''; shopState.affordable = false;
+        var pBody = document.querySelector(
+          '#flv-shop-acc .flv-acc-body');
+        if (pBody && shopState.catalog &&
+            shopState.catalog._owner === ownKey()) {
+          renderShop(pBody);
+        }
+      }
+      kind = 'shop';
+    }
     var secCard = { wallet: 'flv-wallet-card', settings: 'flv-settings-card',
       shop: 'flv-wallet-card', transactions: 'flv-wallet-card',
       gifts: 'flv-wallet-card', admin: 'flv-admin-card',
@@ -919,7 +980,18 @@
       support: 'flv-support-acc' };
     if (!secCard[kind]) return false;
     var acc = secAcc[kind] && document.getElementById(secAcc[kind]);
-    if (acc) { acc.open = true; navSyncAccordions(); }
+    if (acc) {
+      var wasOpen140 = acc.open;
+      acc.open = true; navSyncAccordions();
+      /* 140/9454+9455: schon offenes, aber fehlgeschlagenes
+         Akkordeon (kein data-loaded, kein Toggle mehr) laedt
+         sonst nie neu - Premium/Fehlerliste blieben Sackgasse. */
+      if (wasOpen140 && !acc.getAttribute('data-loaded') &&
+          typeof accLoaders !== 'undefined' && accLoaders[acc.id]) {
+        acc.setAttribute('data-loaded', '1');
+        accLoaders[acc.id](acc.querySelector('.flv-acc-body'));
+      }
+    }
     var target = acc || document.getElementById(secCard[kind]);
     if (!target) {
       if (kind === 'admin') toast('Dieser Bereich ist in deinem Profil nicht verfügbar.'); /* 74 (2870): kein Rang-Hinweis */
@@ -929,6 +1001,29 @@
     setTimeout(function () { target.classList.remove('flv-setup-focus'); }, 2600);
     var reduced = window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (kind === 'support' && pendingErr) {
+      /* 140/9455: Fehlerliste steht unter dem Support-
+         Formular - direkt dorthin scrollen, sobald der
+         Lazy-Loader sie gerendert hat (Toggle ist async). */
+      var tries140 = 0;
+      var scrollErr140 = function () {
+        var head = document.getElementById('flv-err-head');
+        if (head) {
+          pendingErr = false;
+          head.classList.add('flv-setup-focus');
+          setTimeout(function () {
+            head.classList.remove('flv-setup-focus');
+          }, 2600);
+          head.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth',
+            block: 'start' });
+          return;
+        }
+        if (++tries140 < 8) setTimeout(scrollErr140, 150);
+        else pendingErr = false;
+      };
+      setTimeout(scrollErr140, 60);
+      return true;
+    }
     setTimeout(function () {
       target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth',
         block: 'start' });
@@ -968,7 +1063,12 @@
       var qs0 = new URLSearchParams(location.search);
       pendingSection = sectionTarget(location.hash) ||
         sectionTarget(qs0.get('section')) || sectionTarget(qs0.get('setup'));
-    } catch (e) { pendingSection = sectionTarget(location.hash); }
+      pendingErr = errTarget(location.hash) ||
+        errTarget(qs0.get('section')) || errTarget(qs0.get('setup'));
+    } catch (e) {
+      pendingSection = sectionTarget(location.hash);
+      pendingErr = errTarget(location.hash);
+    }
   }
 
   /* ---------- Navigation ---------- */
@@ -1013,7 +1113,8 @@
     b.addEventListener('click', function () {
       if (b.getAttribute('data-view') !== 'profile' &&
           (pendingSetup || pendingSection)) {
-        pendingSetup = null; pendingSection = null; cleanSetupUrl();
+        pendingSetup = null; pendingSection = null;
+        pendingErr = false; cleanSetupUrl();
       }
       show(b.getAttribute('data-view'));
     });
@@ -1024,6 +1125,7 @@
     var sec = t ? null : sectionTarget(location.hash);
     if (!t && !sec) return;
     pendingSetup = t; pendingSection = sec;
+    pendingErr = !t && errTarget(location.hash); /* 140/9455 */
     show('profile');
     if (state.loaded.profile && state.me) {
       if (t) consumePendingSetup();
@@ -1310,11 +1412,15 @@
     return t;
   }
   function safeImgUrl(v) {
-    if (typeof v !== 'string' || !v) return null;
+    if (typeof v !== 'string') return null;
+    /* 140/9451: Leerzeichen um die gespeicherte URL sind
+       kein kaputtes Bild (stand sonst 'einrichten'). */
+    v = v.trim();
+    if (!v) return null;
     /* Backend darf das Bild als Pfad, https-URL oder data_url liefern. */
     /* Snapshot 62 (1661): GIF ist ein gueltiges Profilbild-Format
        (Backend-Vertrag); Base64 nur mit korrekter Fuellung. */
-    if (/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(v) &&
+    if (/^data:image\/(jpeg|png|webp|gif|avif);base64,([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/i.test(v) &&
         v.indexOf(',') < v.length - 1) {
       return v.length <= 3000000 ? v : null;
     }
@@ -1697,6 +1803,11 @@
     return v.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
   function bannerUrl(pv, me) {
+    /* 141/9552: wie avatarUrl2 - Aus in pv schlaegt /me. */
+    if (pv && typeof pv === 'object' && 'banner_url' in pv &&
+        (pv.banner_url === null ||
+         (typeof pv.banner_url === 'string' &&
+          !pv.banner_url.trim()))) return null;
     return bannerUrlOf(pv) || bannerUrlOf(me) || null;
   }
   /* Profil-Stärke nur aus echten Feldern (Banner/Links liefert das
@@ -1704,8 +1815,9 @@
      kein Mangel). */
   function profileStrength(me, pv, interestList, links) {
     var items = [
-      ['Anzeigename', !!strVal(me.display_name).trim()],
-      ['Profilbild', !!(avatarUrlOf(pv) || avatarUrlOf(me))],
+      ['Anzeigename', !!(strVal(me.display_name).trim() ||
+        strVal(pv && pv.display_name).trim())], /* 141/9551 */
+      ['Profilbild', !!avatarUrl2(pv, me)], /* 141/9552 */
       ['Bio', !!bioText(me, pv)],
       ['Interessen', interestList.length > 0]
     ];
@@ -1845,7 +1957,7 @@
      Browser es dekodieren (Safari), geht es; sonst ehrlicher Fehler
      statt unsichtbarer Datei im Auswahl-Dialog. */
   var IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif',
-    'image/heic', 'image/heif'];
+    'image/avif', 'image/heic', 'image/heif']; /* 140/9451 AVIF */
   function imagePickerHtml(kind, label, hint, currentUrl, altUrl) {
     var cur = safeImgUrl(currentUrl);
     /* Snapshot 70 (2461/2462): zweite Quelle als Fallback, falls
@@ -1861,7 +1973,7 @@
         '><span>Aktuell gespeichert</span></div>' : '') +
       '<input class="flv-input" type="file" id="flv-img-file-' + kind +
       '" accept="image/jpeg,image/png,image/webp,image/gif,' +
-      'image/heic,image/heif,.heic,.heif">' +
+      'image/avif,image/heic,image/heif,image/jpg,.heic,.heif,.avif,.jfif,.jpe">' + /* 141/9552 */
       /* 1813: direkt fotografieren (Profilbild: Frontkamera,
          Banner: Rueckkamera); Auswahl aus Galerie bleibt daneben. */
       '<div class="flv-row"><label class="flv-btn alt flv-cam-btn" ' +
@@ -2034,6 +2146,13 @@
       }
       curImg.remove();
     });
+    /* 140/9452: wie Hero - Cache-404 ohne error-Event. */
+    if (curImg && curImg.complete && curImg.naturalWidth === 0 &&
+        (/^\/(api\/)?profile\/(avatar|banner)\//.test(
+          curImg.getAttribute('src') || '') ||
+         (curImg.getAttribute('src') || '').indexOf('data:') === 0)) {
+      curImg.dispatchEvent(new Event('error'));
+    }
     function onPick(input) {
       var myPick = ++pickSeq; /* spaetere Auswahl gewinnt, nie die aeltere */
       var f = input.files && input.files[0];
@@ -2042,9 +2161,19 @@
       /* Snapshot 58 (1261): Manche Android-Galerien liefern keinen
          MIME-Typ - dann entscheidet die Endung + echtes Dekodieren
          unten (Canvas sendet ohnehin nur WebP/JPEG ans Backend). */
-      var extOk = /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name || '');
-      if (IMG_TYPES.indexOf(f.type) < 0 && !(f.type === '' && extOk)) {
-        rejectPick('⚠️ Nur JPEG, PNG, WebP, GIF oder HEIC.');
+      var extOk = /\.(jpe?g|jfif|jpe|png|webp|gif|avif|heic|heif)$/i.test(f.name || '');
+      /* 141/9552: manche Android-Galerien melden JPEG/PNG
+         als image/jpg, image/pjpeg oder image/x-png -
+         dasselbe Bild, Dekodieren prueft echt. */
+      var fType = String(f.type || '').toLowerCase()
+        .split(';')[0].trim()
+        .replace('image/jpg', 'image/jpeg')
+        .replace('image/pjpeg', 'image/jpeg')
+        .replace('image/x-png', 'image/png')
+        .replace('image/heic-sequence', 'image/heic')
+        .replace('image/heif-sequence', 'image/heif');
+      if (IMG_TYPES.indexOf(fType) < 0 && !(fType === '' && extOk)) {
+        rejectPick('⚠️ Nur JPEG, PNG, WebP, GIF, AVIF oder HEIC.');
         return;
       }
       if (!f.size || f.size > IMG_MAX_BYTES) {
@@ -2102,10 +2231,21 @@
       };
       /* EXIF-Drehung von Handyfotos beachten, wo der Browser es kann. */
       if (window.createImageBitmap) {
-        createImageBitmap(f, { imageOrientation: 'from-image' })
-          .then(function (bmp) { accept(bmp, bmp.width, bmp.height); })
-          .catch(function () {
-            createImageBitmap(f).then(function (bmp) {
+        /* 140/9451: manche Browser werfen bei der Option
+           synchron statt Promise-Reject - dann ehrlich
+           ohne EXIF-Option erneut, nie 'laedt' haengen. */
+        var bmpP;
+        try {
+          bmpP = createImageBitmap(f,
+            { imageOrientation: 'from-image' });
+        } catch (e) { bmpP = Promise.reject(e); }
+        bmpP.then(function (bmp) {
+            accept(bmp, bmp.width, bmp.height);
+          }).catch(function () {
+            var bmpP2;
+            try { bmpP2 = createImageBitmap(f); }
+            catch (e) { bmpP2 = Promise.reject(e); }
+            bmpP2.then(function (bmp) {
               accept(bmp, bmp.width, bmp.height);
             }).catch(failLoad);
           });
@@ -2375,7 +2515,8 @@
             !echoes.length) {
           throw new Error('Server hat das Entfernen nicht bestätigt.');
         }
-        if (echoes.some(function (v) { return v !== null && v !== ''; })) {
+        if (echoes.some(function (v) { return v !== null &&
+            !(typeof v === 'string' && !v.trim()); })) { /* 141/9552 leer=entfernt */
           throw new Error('Server meldet das Bild noch als gespeichert.');
         }
         imgBust = Date.now();
@@ -2809,7 +2950,11 @@
          Opt-in-Stadt im Kopf) - Stadt nur im Dating-Bereich. */
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
          ohne Dubletten (Gross-/Kleinschreibung egal) anzeigen. */
-      var heroName = safeDisplayName(me); /* 107/6157 kein Admin-Badge-Name */
+      /* 141/9551: Anzeigename nur in /me/profile ist
+         derselbe Name (nicht Benutzername/fehlend). */
+      var heroName = safeDisplayName({ display_name:
+        strVal(me.display_name).trim() ? me.display_name
+          : pv.display_name, username: me.username });
       var seenInterest = Object.create(null), interestList /* 122/7641 constructor-Interesse */ = strVal(pv.interests).split(',')
         .map(function (i) { return i.trim(); })
         .filter(function (i) {
@@ -2875,10 +3020,10 @@
           (banner ? 'ändern' : 'einrichten') + '</span></button>' +
           '<button type="button" id="flv-hero-avatar-btn" ' +
           'aria-label="Profilbild ' +
-          ((avatarUrlOf(pv) || avatarUrlOf(me))
+          ((avatarUrl2(pv, me))
             ? 'ändern' : 'einrichten') + '">' +
-          avatar({ display_name: me.display_name, username: me.username,
-            avatar_url: bustUrl(avatarUrlOf(pv) || avatarUrlOf(me)) }) +
+          avatar({ display_name: heroName, username: me.username, /* 141/9551 */
+            avatar_url: bustUrl(avatarUrl2(pv, me)) }) +
           '<span class="flv-ava-badge" aria-hidden="true">📷</span></button>' +
           '<p class="flv-note" id="flv-hero-img-note" ' +
           'role="status" hidden></p>' +
@@ -2923,9 +3068,9 @@
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
           '<div class="flv-row"><button class="flv-btn' +
-          ((avatarUrlOf(pv) || avatarUrlOf(me)) ? ' alt' : '') +
+          ((avatarUrl2(pv, me)) ? ' alt' : '') +
           '" id="flv-avatar-btn">' +
-          ((avatarUrlOf(pv) || avatarUrlOf(me))
+          ((avatarUrl2(pv, me))
             ? '🖼️ Profilbild ändern / entfernen'
             : '📷 Profilbild einrichten') +
           '</button></div>' +
@@ -3012,8 +3157,9 @@
          versuchen - ein kaputter Erstwert darf das gueltige Bild
          nicht verstecken; ohne Fallback ehrlich 'laedt nicht'
          statt 'einrichten' (gespeichert ist es ja). */
-      var altAvatar = avatarUrlOf(me);
-      var altBanner = bannerUrlOf(me);
+      /* 141/9552: kein Alt-Fallback auf entferntes Bild. */
+      var altAvatar = avatarUrl2(pv, me) ? avatarUrlOf(me) : null;
+      var altBanner = bannerUrl(pv, me) ? bannerUrlOf(me) : null;
       el.querySelectorAll('.flv-hero img').forEach(function (im) {
         im.addEventListener('error', function () {
           if (retryImg(im)) return; /* 5752 */
@@ -3069,6 +3215,17 @@
               'Profilbild ändern, lädt gerade nicht');
           }
         });
+      });
+      /* 140/9452: schon vor dem Listener kaputt geladenes
+         eigenes Bild (Cache-404) meldet kein error mehr -
+         ehrlich Retry/Notiz statt kaputtem Icon. */
+      el.querySelectorAll('.flv-hero img').forEach(function (im) {
+        var isrc = im.getAttribute('src') || '';
+        if (im.complete && im.naturalWidth === 0 &&
+            (/^\/(api\/)?profile\/(avatar|banner)\//.test(isrc) ||
+             isrc.indexOf('data:') === 0)) {
+          im.dispatchEvent(new Event('error'));
+        }
       });
       bindAccountSections(me);
       /* 121/7547: offene Bereiche wieder oeffnen (Lazy-
@@ -3225,12 +3382,12 @@
       var sl = $('#flv-edit-slot');
       return !!(sl && sl.querySelector('#flv-img-avatar'));
     });
-    var curAvatar = avatarUrlOf(p) || avatarUrlOf(me);
-    var altAvatar = curAvatar === avatarUrlOf(p)
-      ? avatarUrlOf(me) : avatarUrlOf(p);
-    var curBanner = bannerUrlOf(p) || bannerUrlOf(me);
-    var altBanner = curBanner === bannerUrlOf(p)
-      ? bannerUrlOf(me) : bannerUrlOf(p);
+    var curAvatar = avatarUrl2(p, me); /* 141/9552 */
+    var altAvatar = curAvatar && curAvatar === avatarUrlOf(p)
+      ? avatarUrlOf(me) : curAvatar ? avatarUrlOf(p) : null;
+    var curBanner = bannerUrl(p, me);
+    var altBanner = curBanner && curBanner === bannerUrlOf(p)
+      ? bannerUrlOf(me) : curBanner ? bannerUrlOf(p) : null;
     var curLinks = profileLinks(p, me);
     function linkRowHtml(l) {
       return '<div class="flv-link-row">' +
@@ -3269,7 +3426,7 @@
         ? '<div class="flv-row"><button type="button" ' +
           'class="flv-btn alt" id="flv-f-cancel">Schließen</button></div>'
         : ('<label class="flv-label" for="flv-f-name">Anzeigename <span class="flv-count" data-count-for="flv-f-name"></span></label>' +
-      '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(strVal(me.display_name)) + '">' +
+      '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(strVal(me.display_name).trim() ? me.display_name : strVal(p.display_name)) + '">' + /* 141/9551 */
       '<label class="flv-label" for="flv-f-bio">Bio <span class="flv-count" data-count-for="flv-f-bio"></span></label>' +
       '<textarea class="flv-textarea" id="flv-f-bio" maxlength="200">' + esc(bioText(me, p)) + '</textarea>' +
       '<p class="flv-note">Max. 200 Zeichen, Zeilenumbrüche bleiben. Leer speichern entfernt die Bio.</p>' +
@@ -4019,7 +4176,7 @@
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
-        '<span>Goldring + „Wer mag mich“ aktiv.' +
+        '<span>Goldring + „Wer mag mich“ aktiv' +
         (plan.until ? ' · bis ' +
           esc(fmtDate(new Date(plan.until).toISOString()).split(',')[0])
           : '') + '.</span>' +
@@ -4036,8 +4193,12 @@
       'id="flv-plan-premium-btn">⭐ Premium ansehen</button></div>';
   }
   function openPremiumShop() {
-    /* 4252: direkt in die Premium-Kategorie, Katalog laedt lazy. */
+    /* 4252: direkt in die Premium-Kategorie, Katalog laedt lazy.
+       140/9454: alte Suche/'nur bezahlbare' darf die Extras
+       nicht verstecken (leere Sackgasse trotz Katalog). */
     shopState.category = 'premium';
+    shopState.q = '';
+    shopState.affordable = false;
     var body = document.querySelector('#flv-shop-acc .flv-acc-body');
     if (body && shopState.catalog &&
         shopState.catalog._owner === ownKey()) renderShop(body);
@@ -4234,6 +4395,16 @@
       priceOf(i, 'diamonds') == null &&
       (priceZero(i, 'coins') || priceZero(i, 'diamonds') ||
        basisCat); /* 5656 + 107/6154/6159 */
+  }
+  /* 141/9554: Premium-Extra mit ausdruecklich Preis 0
+     ist kein Gratis-Basis-Artikel, darf aber nicht
+     unsichtbar sein (leere Premium-Sackgasse trotz
+     Katalog) - sichtbar ohne Kauf-Knopf. */
+  function premiumZeroItem(i) {
+    return !!i && typeof i === 'object' && isPremiumItem(i) &&
+      priceOf(i, 'coins') == null &&
+      priceOf(i, 'diamonds') == null &&
+      (priceZero(i, 'coins') || priceZero(i, 'diamonds'));
   }
   /* Snapshot 61 (1565): ganze Betraege nur als Zahl oder reine
      Ziffernfolge - '1e3'/'0x10' ist kein Guthaben/Preis/Zaehler. */
@@ -4988,9 +5159,10 @@
     return '<div class="flv-card" id="flv-support-card">' +
       '<h2>🛟 Support &amp; Bug-Reports</h2>' +
       '<p class="flv-note">Meldung schreiben, Status hier sehen. ' +
+      'Dort auch die 🧾 Fehlerliste (Download/Teilen/Kopieren). ' +
       '🤖 = Test-Bot.</p>' +
       '<details class="flv-acc" id="flv-support-acc">' +
-      '<summary>🐞 Fehler melden / Support</summary>' +
+      '<summary>🐞 Fehler melden / Fehlerliste / Support</summary>' +
       '<div class="flv-acc-body"><p class="flv-note">Lädt …</p>' +
       '</div></details></div>';
   }
@@ -6399,6 +6571,9 @@
     if (freeBasis) {
       btns = '<button type="button" class="flv-btn sm alt" disabled>' +
         'Gratis · in der Basis enthalten</button>';
+    } else if (premiumZeroItem(item)) { /* 141/9554 */
+      btns = '<button type="button" class="flv-btn sm alt" disabled>' +
+        '⭐ Premium-Extra · kein Kauf nötig</button>';
     }
     [['coins', '🪙', ''], ['diamonds', '💎', ' alt']]
       .forEach(function (o) {
@@ -6646,12 +6821,12 @@
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
         (priceOf(i, 'coins') != null ||
          priceOf(i, 'diamonds') != null ||
-         isFreeBasisItem(i)); /* 5656 + 107/6154 */
+         isFreeBasisItem(i) || premiumZeroItem(i)); /* 141/9554 */
     };
     var cats = [{ id: 'all', label: 'Alle', icon: '🛒' }]
       .concat(allCats.filter(function (c) {
         return allItems.some(function (i) {
-          return String(i.category) === String(c.id) && buyable(i); });
+          return normField(i.category) === normField(c.id) && buyable(i); }); /* 141/9554 */
       }));
     /* 106/6054: Premium-Artikel ohne eigene Katalog-Kategorie
        (Kategorie z. B. premium_extras oder gar keine) muessen
@@ -6661,20 +6836,21 @@
        auch wenn gerade kein Premium-Artikel im Katalog ist -
        'Premium ansehen' darf nicht stumm bei 'Alle' landen.
        Basis bleibt gratis (Banner oben). */
-    if (!cats.some(function (c) {
-          return String(c.id) === 'premium'; })) {
+    if (!cats.some(function (c) { /* 141/9554 'Premium' ist dieselbe Kategorie, kein zweiter Chip */
+          return normField(c.id) === 'premium'; })) {
       cats.push({ id: 'premium', label: 'Premium', icon: '⭐' });
     }
     /* Snapshot 49 (365): verschwundene Kategorie nicht als leere
        Sackgasse stehen lassen, Artikel ohne gueltigen Preis gar nicht
        erst mit totem Kaufbereich zeigen. */
-    if (!cats.some(function (c) { return String(c.id) === String(shopState.category); })) {
+    if (!cats.some(function (c) { return normField(c.id) === normField(shopState.category); })) { /* 141/9554 */
       shopState.category = 'all';
     }
     var itemsInCat = allItems.filter(function (i) {
       return buyable(i) &&
         (shopState.category === 'all' ||
-         String(i.category) === String(shopState.category) ||
+         normField(i.category) ===
+           normField(shopState.category) || /* 141/9554 */
          /* 106/6054: Premium-Ansicht = alle Premium-Artikel,
             egal welche Kategorie der Katalog ihnen gibt. */
          (shopState.category === 'premium' && isPremiumItem(i)));
@@ -6685,7 +6861,7 @@
     var minPrice = function (i) {
       /* 5155: Preisvergleich in EUR-Wert (Coin=1,49 Cent,
          Diamant=1 Cent), nicht Rohzahl Coins vs. Diamanten. */
-      if (isFreeBasisItem(i)) return 0; /* 4254 */
+      if (isFreeBasisItem(i) || premiumZeroItem(i)) return 0; /* 141/9554 */
       var ps = [];
       if (priceOf(i, 'coins') != null) ps.push(priceOf(i, 'coins') * 149);
       if (priceOf(i, 'diamonds') != null) ps.push(priceOf(i, 'diamonds') * 100); /* 5656 + 107/6154 */
@@ -6699,7 +6875,7 @@
          versteckter Kategorie-ID, Artikel-ID nur wenn sie als
          Namens-Fallback wirklich sichtbar ist. */
       var catRow = allCats.filter(function (c) {
-        return String(c.id) === String(i.category); })[0];
+        return normField(c.id) === normField(i.category); })[0]; /* 141/9554 */
       var catLabel = catRow && strVal(catRow.label) &&
         !realMoneyText(catRow.label) ? catRow.label : '';
       var visId = (!strVal(i.name) || realMoneyText(i.name)) &&
@@ -6709,7 +6885,7 @@
           ' ' + catLabel + ' ' + visId).toLowerCase()
           .indexOf(q) < 0) return false;
       if (shopState.affordable) {
-        var okAff = isFreeBasisItem(i) ||
+        var okAff = isFreeBasisItem(i) || premiumZeroItem(i) || /* 141/9554 */
           ['coins', 'diamonds'].some(function (cur) {
             var can = shopUsable(cur), pr = priceOf(i, cur);
             return pr != null && can != null && pr <= can; /* 5656 + 107/6154 voller Stand bis 0 */
@@ -6922,7 +7098,7 @@
       '<div class="flv-chips">' + cats.map(function (c) {
         return '<button type="button" class="flv-chip-btn' +
           (normField(c.id) === 'premium' ? ' flv-chip-premium' : '') +
-          (String(shopState.category) === String(c.id) ? ' on' : '') +
+          (normField(shopState.category) === normField(c.id) ? ' on' : '') + /* 141/9554 */
           '" data-shop-cat="' + esc(c.id) + '"' +
           (shopState.buying ? ' disabled' : '') + '>' +
           esc(safeIcon(c.icon, '')) + ' ' +
@@ -8032,7 +8208,7 @@
       /* 135 Fehler-Datei: Liste sehen, Download/Teilen, an
          Admin senden (Support-Meldung). Nur bereinigte
          Fehler dieser Sitzung, keine privaten Inhalte. */
-      '<h3>🧾 Fehlerliste</h3>' +
+      '<h3 id="flv-err-head" tabindex="-1">🧾 Fehlerliste</h3>' +
       '<p class="flv-note">Alle Bereiche auf diesem Gerät, ' +
       'auch nach Neuladen – ohne private Inhalte. Nichts ' +
       'wird automatisch gesendet.</p><div id="flv-err-list"></div>' +
@@ -12084,7 +12260,9 @@
     setup: function (kind) {
       var sec = sectionTarget(kind);
       if (sec) {
-        pendingSection = sec; pendingSetup = null; show('profile');
+        pendingSection = sec; pendingSetup = null;
+        pendingErr = errTarget(kind); /* 140/9455 */
+        show('profile');
         if (state.loaded.profile && state.me && openSection(sec)) {
           pendingSection = null; cleanSetupUrl();
         }

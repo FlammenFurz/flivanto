@@ -1008,3 +1008,7 @@ body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),tran
 .flv-btn{box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 8px 20px rgba(0,0,0,.38)}
 .flv-ava{box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 0 16px rgba(255,46,136,.38)}
 @media(prefers-reduced-transparency:reduce){.flv-top,.flv-tabs{backdrop-filter:none;-webkit-backdrop-filter:none;background:#12082e}}
+
+/* 140/9455: Fehlerliste per Deep-Link anspringbar. */
+#flv-err-head{scroll-margin-top:16px}
+#flv-err-head:focus{outline:none}
