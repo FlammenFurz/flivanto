@@ -1,11 +1,11 @@
 #!/bin/sh
-# Snapshot 136 (KI9 8981-8990): sauberer Deploy aus der
+# Snapshot 137 (KI9 8981-8990): sauberer Deploy aus der
 # Allowlist (nie Arbeitsordner: schema/migrations/Doku
 # bleiben draussen). src -> functions/_src (Unterstrich =
 # keine Route, nie oeffentlich /src), Entry-Import
 # ../_src/router.js hart verifiziert, functions/_src im
 # Arbeitsordner muss exakt src entsprechen. games: genau
-# mensch3d136, 134/alt verboten. Fehler loescht den
+# mensch3d137, 134/alt verboten. Fehler loescht den
 # halben Deploy-Ordner. Aufruf: ./make-deploy.sh <ziel>
 # (Ziel leer/neu, nicht im Snapshot-Ordner).
 set -eu
@@ -118,10 +118,10 @@ done
 if [ -e "$OUT/src" ]; then
   echo "FEHLER: /src darf nie im Deploy sein" >&2; exit 1
 fi
-# 135: Web-Version ueberall 2027.01.02-132 (SW + app-version).
-if ! grep -q "VERSION='2027.01.02-132'" "$OUT/sw.js" \
-    || ! grep -q '"webVersion": "2027.01.02-132"' "$OUT/app-version.json"; then
-  echo "FEHLER: Version nicht 2027.01.02-132 (sw.js/app-version.json)" >&2
+# 135: Web-Version ueberall 2027.01.02-133 (SW + app-version).
+if ! grep -q "VERSION='2027.01.02-133'" "$OUT/sw.js" \
+    || ! grep -q '"webVersion": "2027.01.02-133"' "$OUT/app-version.json"; then
+  echo "FEHLER: Version nicht 2027.01.02-133 (sw.js/app-version.json)" >&2
   exit 1
 fi
 # 126/8098: Spiele genau eine mensch3d-Version (125 oder
@@ -133,8 +133,8 @@ for old130 in 124 125 126 127 128 129 130 131 132 133 134 135; do
     exit 1
   fi
 done
-if [ ! -f "$OUT/games/mensch3d136.js" ]; then
-  echo "FEHLER: Deploy braucht genau games/mensch3d136.js" >&2
+if [ ! -f "$OUT/games/mensch3d137.js" ]; then
+  echo "FEHLER: Deploy braucht genau games/mensch3d137.js" >&2
   exit 1
 fi
 # 135: genau eine mensch3d*.js insgesamt (kein 136+/Duplikat).
