@@ -19,7 +19,7 @@
    Fotos/Banner/Links bei TEST, Swipe/Match/Chat/Call
    testbar. Lange Erklaertexte entfernt/gekuerzt, kurze
    Sicherheits-/Datenschutz-/Fehlerhinweise bleiben.
-   Version 2027.01.01-130, ?v=130, kein mensch in chat/.
+   Version 2027.01.02-132, ?v=130, kein mensch in chat/.
    Snapshot 129 / KI1 (8301-8310) - Audit128-Chat-Detailfehler
    gefixt: 8301 kompakt zuklappbar standard ZU (removeItem/
    clear = zu, Session-Fallback nur bei localStorage-Fehler),
@@ -2081,7 +2081,7 @@
             }
             syncVoiceUi();
           }
-          throw err;
+          if(window.flvLogError&&r.status>=400)window.flvLogError('api',path.split('?')[0]+' '+r.status+' '+err.message);throw err;
         }
         if (state.pollFailures > 0) state.pollFailures--;
         if (apiSeq >= state.sessionSeq) {
@@ -2162,11 +2162,13 @@
     });
   }
   function apiGetShared(url, opts135) {
-    if (apiGetInFlight[url]) return apiGetInFlight[url];
+    /*136: schneller Aufrufer darf nicht an langsamer Badge-Anfrage haengen*/
+    var key136=url+'|'+((opts135&&opts135.timeoutMs)||'')+'|'+((opts135&&opts135.maxAttempt)!=null?opts135.maxAttempt:'');
+    if (apiGetInFlight[key136]) return apiGetInFlight[key136];
     var p = apiGetWithRetry(url, 0, opts135);
-    apiGetInFlight[url] = p;
+    apiGetInFlight[key136] = p;
     function clear() {
-      if (apiGetInFlight[url] === p) delete apiGetInFlight[url];
+      if (apiGetInFlight[key136] === p) delete apiGetInFlight[key136];
     }
     p.then(clear, clear);
     return p;
@@ -6585,7 +6587,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-131', /* 134/8820 */
+        app_version: '2027.01.02-132', /* 134/8820 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -8183,7 +8185,7 @@
   function loadDatingProfile() {
     var seq = ++state.profileSeq;
     return apiGetShared('/dating/profile',
-      { timeoutMs: 8000, maxAttempt: 1 }).then(function (data) { /*135*/
+      { timeoutMs: 6000, maxAttempt: 1 }).then(function (data) { /*135*/
       /* 101/5545: profile fehlt/kein Objekt ist kaputter Erfolg,
          kein "kein Dating-Profil" (Tab/Match wuerden falsch
          schliessen). profile:null bleibt ehrlich "keins". */
@@ -9097,7 +9099,7 @@
         ? (mode === 'nearby' ? '&offset=' : '?offset=') + offset134
         : '');
     return apiGetWithRetry(url, 0,
-      { timeoutMs: 8000, maxAttempt: 1 }).then(function (data) { /*135*/
+      { timeoutMs: 6000, maxAttempt: 1 }).then(function (data) { /*135*/
       /* Veraltete Antwort (Modus/Radius gewechselt oder Dating inzwischen
          aus) darf keine Karten mehr zeigen. */
       if (seq !== state.datingSeq || mode !== state.datingMode ||
@@ -10347,7 +10349,7 @@
       }
       var matchReadSeqAtStart = state.matchReadSeq;
       return apiGetShared('/inbox',
-        { timeoutMs: 8000, maxAttempt: 1 }).then(function (data) { /*135*/
+        { timeoutMs: 6000, maxAttempt: 1 }).then(function (data) { /*135*/
         captureDatingTestAccess(data); /* 133 vor Filter */
         if (seq !== state.inboxSeq) return;
         if (!Array.isArray(data.conversations)) throw unexpectedError();
@@ -14036,7 +14038,7 @@
           if (state.tab === 'rooms') renderRooms(); /* 114/6849 */
           return;
         }
-        return apiGetShared('/inbox').then(function (data) {
+        return apiGetShared('/inbox',{timeoutMs:6000,maxAttempt:1}).then(function (data) {
           captureDatingTestAccess(data); /* 133 vor Filter */
           if (!fresh() || inboxSeq !== state.inboxSeq) return;
           if (!Array.isArray(data.conversations)) {
