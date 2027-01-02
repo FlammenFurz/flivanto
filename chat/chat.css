@@ -1460,3 +1460,41 @@ body{background-attachment:scroll}
  .flvc-sheet{background:Canvas;border:1px solid ButtonText;box-shadow:none}
  .flvc-room:has(.flvc-unread-dot),.flvc-wa-row:has(.flvc-unread-dot){
   box-shadow:inset 3px 0 0 ButtonText}}
+/*146/10024 Match-Modal Glas-Neon, eigenes CSS kein CDN*/
+.flvc-match-modal146{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(5,2,20,.72);backdrop-filter:blur(10px)}
+.flvc-match-modal-box146{width:min(420px,100%);text-align:center;padding:26px 20px;border-radius:26px;color:#fff;background:linear-gradient(155deg,rgba(255,46,136,.28),rgba(139,29,255,.24) 55%,rgba(34,200,255,.20));border:1px solid rgba(255,150,210,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 24px 60px rgba(0,0,0,.55),0 0 34px rgba(255,46,136,.35)}
+.flvc-match-hearts146{font-size:52px;line-height:1.1}
+.flvc-match-modal-actions146{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+@media(prefers-reduced-transparency:reduce){.flvc-match-modal146{backdrop-filter:none;background:rgba(5,2,20,.94)}.flvc-match-modal-box146{background:#1b0f3d}}
+@media(forced-colors:active){.flvc-match-modal-box146{background:Canvas;color:CanvasText;border-color:ButtonText;box-shadow:none}}
+/*146 Eisbrecher/Uebersetzung kompakt Glas*/
+.flvc-ice146{display:flex;gap:8px;flex-wrap:wrap;padding:6px 10px;justify-content:center;margin-top:12px}
+.flvc-ice-list146{flex-basis:100%;display:flex;flex-direction:column;gap:6px}
+.flvc-ice-list146[hidden]{display:none}
+
+/* ===== 146/KI4 Voice-Wellenform + Events/Share/Eisbrecher
+   Glass-Neon, kein CDN, keine Dauer-Animation. ===== */
+.flvc-vp146{display:flex;align-items:center;gap:8px;min-width:min(260px,62vw)}
+.flvc-vp-play{flex:0 0 auto;width:48px;height:48px;border-radius:50%;
+ border:1px solid rgba(255,255,255,.35);color:#fff;cursor:pointer;
+ background:linear-gradient(135deg,#0e9f6e,#22c55e);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 8px 20px rgba(0,0,0,.42),0 0 16px rgba(46,230,168,.45)}
+.flvc-vp-play svg{width:24px;height:24px;display:block;margin:auto}
+.flvc-vp-wave{flex:1 1 auto;display:flex;align-items:center;gap:2px;
+ height:48px;min-width:90px;cursor:pointer;border-radius:12px;padding:0 2px}
+.flvc-vp-wave:focus-visible{outline:2px solid var(--neon-cyan,#22c8ff);outline-offset:2px}
+.flvc-vp-bar{flex:1 1 0;min-width:2px;border-radius:999px;
+ background:rgba(190,200,255,.38)}
+.flvc-vp-bar.on{background:linear-gradient(180deg,#2ee6a8,#22c8ff);
+ box-shadow:0 0 8px rgba(46,230,168,.55)}
+.flvc-vp-bar.pending{background:rgba(190,200,255,.22)}
+.flvc-vp-bar.flat{background:rgba(190,200,255,.30)}
+.flvc-vp-time{flex:0 0 auto;font-size:12px;font-weight:800;
+ font-variant-numeric:tabular-nums;opacity:.92}
+.flvc-vp-audio{display:none}
+.flvc-ice146 .flvc-btn{min-height:44px}
+.flvc-event146{padding:12px;margin-top:10px}
+.flvc-event146 h3{margin:0 0 4px;font-size:16px}
+@media(forced-colors:active){
+ .flvc-vp-play{background:ButtonFace;color:ButtonText;border:1px solid ButtonText;box-shadow:none}
+ .flvc-vp-bar{background:GrayText}.flvc-vp-bar.on{background:ButtonText;box-shadow:none}}

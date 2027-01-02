@@ -1,3 +1,20 @@
+/* Snapshot 146/KI4 (10031-10040): Chat WhatsApp kompakt.
+ 10031 Liste Einzel+Gruppen Bestand, 10032 Klappbereich
+ standard ZU (Suche/Filter/kleines +/Meldungen/Support),
+ 10033 Name oben + Sync bei Umbenennen (Match/Freund),
+ 10034 Text+Voice beide Bestand, 10035 Sprachnachricht
+ ECHTE Wellenform aus den Audio-Daten (WebAudio-Decode,
+ keine Fake-Balken) + Play/Pause/Seek/Zeit in Raum/
+ Match/Freund/TEST, 10036 Badge ehrlich: '+' auch bei
+ gekappten Einzel/Match-Quellen, unbekannt bei Fehler,
+ 10037 kein Flackern/Fokusverlust (stabiler Fokus-
+ Schluessel, Playback/Fokus-Restore im Player),
+ 10038 Auto-Live: offener Chat bei Sichtbar/Online/
+ Fokus sofort frisch, 10039 Melden/Blockieren Bestand,
+ 10040 Melder nie bestraft (moderation.js 146-Block).
+ Ziel 2027.01.02-142, Version/?v Integrator (141 bleibt),
+ nicht veroeffentlicht. Genau 8 Spiele, Geloeschtes 410,
+ kein CDN, keine Fake-Chats/Zahlen. */
 /* Snapshot 145/KI4 (9931-9940): Chat WhatsApp kompakt.
  9931 Liste Zukunfts-Zeit/Fokus Entwurf+Ungelesen/Leerstand
  mit weiteren Seiten ehrlich/Tastatur-Oeffnen Creator-Admin-
@@ -10,7 +27,7 @@
  9936 Auto-Live Fokus/Scroll, 9937 Maximum Glas/Neon,
  alte Voice-only-Kommentare raus, 9938 Profilbild Kopf
  eager/Fehlerdatei, 9939 Bots/Wallet/Firewall/8 Spiele
- unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=141,
+ unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=142,
  nicht veroeffentlicht. Backend unveraendert. */
 /* Snapshot 144/KI3 (9821-9830): Chat WhatsApp-Style.
  Einzel+Gruppen kompakte Liste, Klappbereich standard ZU,
@@ -875,6 +892,7 @@
     friendInviteLink: $('flvc-friend-invite-link'),
     friendInviteShare: $('flvc-friend-invite-share'),
     friendInviteCopy: $('flvc-friend-invite-copy'),
+    friendInviteCard: $('flvc-friend-invite-card'), /*146*/
     friendInviteStatus: $('flvc-friend-invite-status'),
     friendInviteClose: $('flvc-friend-invite-close'),
     friendInviteOpen: $('flvc-friend-invite-open'), /* 109/6343 */
@@ -930,6 +948,7 @@
     peopleSeq: 0, blocks: null,
     datingProfile: undefined, // undefined=unbekannt, sonst echtes Profil-Objekt
     datingMode: 'discover', datingCards: [], nearbyRadius: 50,
+    datingDaily146: null, datingDailySeq146: 0, /*146 Daily echt*/
     datingNextOffset: null, datingPageOffset: 0, /* 134 Pagination */
     inbox: null, inboxLoaded: false, activity: null, activityFilter: 'all',
     inboxUnread: 0, activityUnread: 0, /* echte Postfach-Badge-Teile */
@@ -1155,6 +1174,10 @@
      ", 3 ungelesen" duerfen den Fokus beim Auto-Live-
      Re-Render nicht verlieren. */
   function focusKeyOf(node) {
+    /*146: stabiler Schluessel (Voice-Play wechselt
+      Abspielen/Pause, Fokus darf nicht verloren gehen).*/
+    if (node.dataset && node.dataset.focusKey)
+      return node.dataset.focusKey;
     var key = node.getAttribute('aria-label') ||
       (node.textContent || '').trim().slice(0, 80) || '';
     /*145: Ungelesen+Entwurf in beliebiger Reihenfolge raus.*/
@@ -3141,6 +3164,7 @@
       state.canModerateGlobal, state.isAdminGlobal,
       state.friendUnread, state.inboxUnread,
       state.roomsBadgePlus, state.friendBadgePlus,
+      state.inboxBadgePlus, state.inboxBadgeUnknown, /*146*/
       state.canSeeDatingTestProfiles, /* 133 */
       state.textDrafts]); /* 130/8407 Entwurf-Vorschau */
     if (liveRenderSkip('rooms', els.rooms, sig)) return;
@@ -3157,7 +3181,10 @@
     /* 138/9221: kein "N Chats" neben "Chats" (Filter/Liste zeigen es). */
     /* Echte Badge: ungelesene Nachrichten + offene Einladungen.
        Nicht aus Suchergebnissen rechnen (gefilterte Teilmenge). */
-    if (state.roomsBadgeUnknown && !state.roomsError) {
+    if ((state.roomsBadgeUnknown || state.friendThreadsError ||
+        state.inboxBadgeUnknown) && !state.roomsError) {
+      /*146: Einzel-/Match-Teil unbekannt (Ladefehler) =
+        Summe unbekannt, nie falsch exakt aus Resten.*/
       /* Snapshot 61: Lesestand-Race – Summe ist unbekannt, kein
          falsch exakter Stand aus der alten Raumliste. */
       badgeUnknown('rooms');
@@ -3170,10 +3197,14 @@
         (state.inboxLoaded ? (count(state.inboxUnread) || 0) : 0);
       /* 114/6842: Chats-Badge zaehlt alle Chatarten. */
       state.roomsBadgeSum = badgeSum;
-      state.roomsBadgePlus = !!state.roomsHasMore;
+      /*146: '+' auch wenn Einzel-/Match-Quelle gekappt ist
+        (weitere Ungelesene moeglich), nicht nur Gruppen.*/
+      state.roomsBadgePlus = !!state.roomsHasMore ||
+        !!state.friendBadgePlus ||
+        !!(state.inboxLoaded && state.inboxBadgePlus);
       /* Weitere Seiten sind nicht mitgezaehlt: '+' statt falscher
          exakter Zahl (auch bei 0 auf der ersten Seite). */
-      setTabBadge('rooms', state.roomsHasMore ? badgeSum + '+' : badgeSum);
+      setTabBadge('rooms', state.roomsBadgePlus ? badgeSum + '+' : badgeSum);
     } else if (state.roomsBadgeSum != null && !state.roomsError) {
       setTabBadge('rooms', state.roomsBadgePlus
         ? state.roomsBadgeSum + '+' : state.roomsBadgeSum);
@@ -4905,18 +4936,13 @@
       if (m.kind === 'voice') {
         bubble.appendChild(el('span', 'flvc-voice-meta',
           '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
-        var vaudio = document.createElement('audio');
-        vaudio.controls = true; vaudio.preload = 'none';
-        bindVoiceAudio(vaudio); /* 4446 */
-        vaudio.src = m.audio_url;
-        vaudio.setAttribute('aria-label',
-          'Sprachnachricht von ' + nameOf(m) + ' abspielen, Dauer ' +
-          voiceDurationLabel(m.duration_ms));
-        vaudio.addEventListener('error', function () {
-          setStatus(els.chatStatus,
-            'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
-        });
-        bubble.appendChild(vaudio);
+        bubble.appendChild(voicePlayer146(m.audio_url,
+          m.duration_ms,
+          'Sprachnachricht von ' + nameOf(m) + ', Dauer ' +
+          voiceDurationLabel(m.duration_ms), function () {
+            setStatus(els.chatStatus,
+              'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
+          })); /*146 Wellenform echt*/
         var vActs = el('div', 'flvc-voice-actions');
         if (mine) {
           vActs.appendChild(smallBtn('🗑️ Löschen', 'ghost',
@@ -6789,7 +6815,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-141', /*145/KI4 Ziel*/
+        app_version: '2027.01.02-142', /*146*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -7597,6 +7623,7 @@
     if (!els.friendInviteLink) return;
     var link = friendInviteLink();
     els.friendInviteLink.value = link;
+    if (els.friendInviteCard) els.friendInviteCard.disabled = !usable; /*146*/
     var usable = !!link;
     if (els.friendInviteShare) els.friendInviteShare.disabled = !usable;
     if (els.friendInviteCopy) els.friendInviteCopy.disabled = !usable;
@@ -7688,6 +7715,14 @@
           }
         });
       }
+      if (window.flvShareCard) {
+        return window.flvShareCard({ icon: '🔥',
+          title: 'Freunde einladen',
+          text: friendInviteText(false), url: link })
+          .then(function () {
+            setFriendInviteStatus('Einladung bereit – Teilen entscheidet die gewählte App.');
+          });
+      }
       return navigator.share({
         title: 'Flivanto – Freunde einladen',
         text: friendInviteText(false),
@@ -7723,6 +7758,30 @@
     els.friendInviteCopy.addEventListener('click', function () {
       withBusy('friend-invite-copy', els.friendInviteCopy, 'Kopieren …',
         copyFriendInvite);
+    });
+  }
+  if (els.friendInviteCard) { /*146 Invite-Karte, keine Belohnung*/
+    els.friendInviteCard.addEventListener('click', function () {
+      var link = friendInviteLink(); if (!link) { syncFriendInvite(); return; }
+      var username = friendInviteUsername();
+      var btn = els.friendInviteCard; btn.disabled = true;
+      var done146 = function () { btn.disabled = false; };
+      try {
+        if (window.parent !== window && window.parent.flvShareCard146) {
+          window.parent.flvShareCard146({ kind: 'einladung', emoji: '💌',
+            title: 'Komm zu Flivanto',
+            lines: ['Dating, Chat, Live und Spiele.',
+              username ? 'Finde mich als @' + username : '',
+              'Keine Belohnung – einfach dabei sein.'].filter(Boolean),
+            url: link }).then(function (r) { done146();
+              setFriendInviteStatus(r === 'aborted' ? 'Teilen abgebrochen.'
+                : r === 'downloaded' ? 'Karte heruntergeladen, Link kopiert.'
+                : 'Teilen abgeschlossen.'); },
+            function () { done146(); setFriendInviteStatus('Teilen ging nicht – Link kopieren geht.'); });
+          return;
+        }
+      } catch (e) { /* Fallback */ }
+      done146(); shareFriendInvite(els.friendInviteShare);
     });
   }
   if (els.friendInviteLink) {
@@ -8401,6 +8460,7 @@
       showTab('rooms');
     }
   }
+  var deepLink146Done = false; /*146: Modus nur einmal aus URL*/
   function loadDatingProfile() {
     var seq = ++state.profileSeq;
     return apiGetShared('/dating/profile',
@@ -8433,7 +8493,20 @@
       captureDatingTestAccess(data); /* 133 */
       rememberMe(state.datingProfile);
       syncDatingTab();
-      if(new URLSearchParams(location.search).get('view')==='dating'&&datingActive(fetched))showTab('dating'); /*129 eine Dating-UI*/
+      /*146: Entdecken/In der Naehe/Matches/Daily echt per
+         mode, aber nur einmal - spaetere Polls setzen den
+         Modus nie zurueck und reissen niemanden aus einem
+         anderen Bereich. */
+      if (!deepLink146Done) {
+        var q146 = new URLSearchParams(location.search);
+        if (q146.get('view') === 'dating' && datingActive(fetched)) {
+          deepLink146Done = true;
+          var mode146 = q146.get('mode');
+          if (['discover', 'nearby', 'matches', 'daily'].indexOf(mode146) !== -1)
+            state.datingMode = mode146;
+          showTab('dating');
+        }
+      }
       /* Snapshot 80 (3460): Dating inzwischen aus (anderes Gerät/
          Pause/Alter) – offener Match-Chat wird sofort geschlossen,
          statt Nachrichten weiter lesbar zu lassen. */
@@ -8484,8 +8557,8 @@
       !explicitlyIneligible(p)); /* 3652 eigenes Gate ehrlich */
   }
   function pauseDating() {
-    confirmAction('Dating pausieren?',
-      'Unsichtbar, Matches enden endgültig, Standort wird gelöscht.' /* 133 */,
+    confirmAction('Dezent-Modus an?',
+      'Du bist im Dating versteckt, Matches enden endgültig, Standort wird gelöscht.' /*146*/,
       'Ja, pausieren', function () {
         return api('/dating/profile', { method: 'POST', timeoutMs: 8000,
           body: { dating_visible: false } }) /*137*/.then(function () {
@@ -8603,6 +8676,8 @@
     api('/admin/dating-test/swipe', { method: 'POST', timeoutMs: 8000,
       body: { slot: card.slot, direction: dir } }) /*137*/
       .then(function (r) {
+        if (isTrue(r && r.matched) && validId(r.match_id) != null)
+          showMatchModal146(card, r.match_id, true); /*146*/
         toast(isTrue(r && r.matched) ? '🤖 TEST Match!' : /*141 strikt*/
           dir === 'up' ? '⭐ Super-Like (TEST)' : 'Gespeichert (TEST).');
         return loadDatingTest134();
@@ -8643,11 +8718,12 @@
                       .indexOf(vm.mime) === -1 ||
                     !/^[A-Za-z0-9+/=]+$/.test(vm.data_base64 || ''))
                   throw new Error('🤖 TEST Voice nicht verfügbar.');
-                var audio = document.createElement('audio');
-                audio.controls = true; audio.preload = 'metadata';
-                audio.src = 'data:' + vm.mime + ';base64,' +
-                  vm.data_base64;
-                row.replaceChildren(audio);
+                row.replaceChildren(voicePlayer146(
+                  'data:' + vm.mime + ';base64,' + vm.data_base64,
+                  m.duration_ms, '🤖 TEST Sprachnachricht',
+                  function () {
+                    toast('🤖 TEST Voice nicht verfügbar.');
+                  })); /*146 Wellenform echt*/
               }).catch(function (e) {
                 vBtn.disabled = false;
                 vBtn.textContent = '🎙️ Voice erneut laden';
@@ -8866,6 +8942,20 @@
         else if (dx < -60 && Math.abs(dx) > Math.abs(dy))
           datingTestSwipe134('left');
       });
+      c.tabIndex = 0; /*146 Tastatur wie echtes Dating*/
+      c.setAttribute('aria-label',
+        '🤖 TEST-Profil. Pfeil links Nein, rechts Ja, hoch Super-Like.');
+      c.addEventListener('keydown', function (ev) {
+        if (ev.target.closest('button, a, input, select, textarea'))
+          return;
+        if (ev.key === 'ArrowLeft') {
+          ev.preventDefault(); datingTestSwipe134('left');
+        } else if (ev.key === 'ArrowRight') {
+          ev.preventDefault(); datingTestSwipe134('right');
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault(); datingTestSwipe134('up');
+        }
+      });
       var btns = el('div', 'flvc-dating-filters');
       [['✕ Nein', 'left'], ['⭐ Super', 'up'],
        ['❤️ Ja', 'right']].forEach(function (b) {
@@ -8929,7 +9019,8 @@
       }
       renderDating();
       if (datingActive(p) && state.datingMode !== 'matches' &&
-          state.datingMode !== 'test') loadDatingCards(); /* 112/6641+134 */
+          state.datingMode !== 'test' &&
+          state.datingMode !== 'daily') loadDatingCards(); /*112+146*/
     }).catch(function (e) {
       if (loadSeq !== state.datingLoadSeq) return;
       /*135: gezeigten Stand nicht durch Fehler ersetzen. */
@@ -9037,13 +9128,14 @@
     var bar = el('div', 'flvc-filters');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Dating-Modus');
-    [['matches', '💬 Matches'], ['discover', '💘 Entdecken'], ['nearby', '📍 In der Nähe']].forEach(function (m) { /* 112/6641 */
+    [['matches', '💬 Matches'], ['discover', '💘 Entdecken'], ['daily', '🌅 Daily'], ['nearby', '📍 In der Nähe']] /*146*/.forEach(function (m) { /* 112/6641 */
       var b = el('button', 'flvc-filter' + (state.datingMode === m[0] ? ' on' : ''), m[1]);
       b.type = 'button';
       b.setAttribute('aria-pressed', state.datingMode === m[0] ? 'true' : 'false');
       b.addEventListener('click', function () {
         state.datingMode = m[0]; renderDating();
-        if (m[0] !== 'matches') loadDatingCards(); /* 112/6641 */
+        if (m[0] !== 'matches' && m[0] !== 'daily')
+          loadDatingCards(); /*112+146 Daily laedt selbst*/
       });
       bar.appendChild(b);
     });
@@ -9059,7 +9151,7 @@
     editBtn.type = 'button';
     editBtn.addEventListener('click', openDatingProfileForm);
     bar.appendChild(editBtn);
-    var pauseBtn = el('button', 'flvc-filter', '⏸️ Pausieren');
+    var pauseBtn = el('button', 'flvc-filter', '🙈 Dezent-Modus'); /*146*/
     pauseBtn.type = 'button';
     pauseBtn.addEventListener('click', pauseDating);
     bar.appendChild(pauseBtn);
@@ -9100,6 +9192,20 @@
       loadDatingMatches(matchBox);
       return;
     }
+    if (state.datingMode === 'daily') { /*146/10025*/
+      body.appendChild(el('h2', 'flvc-subhead', '🌅 Daily Match'));
+      body.appendChild(el('p', 'flvc-note',
+        'Ein echtes Profil für heute zu deinen Filtern. ' +
+        'Keine Prozent-Angabe, keine Fake-Profile.'));
+      var dailyBox146 = el('div');
+      dailyBox146.id = 'flvc-dating-daily';
+      dailyBox146.appendChild(loadingBox(
+        'Daily Match wird geladen …', loadDailyMatch146));
+      body.appendChild(dailyBox146);
+      body.appendChild(datingFilterBox126());
+      loadDailyMatch146();
+      return;
+    }
     if (state.datingMode === 'nearby') {
       var radiusRow = el('div', 'flvc-sort-row');
 
@@ -9131,6 +9237,7 @@
     body.appendChild(datingFilterBox126());
     body.appendChild(boostBox126());
     body.appendChild(likesBoxEl());
+    body.appendChild(eventsBox146()); /*146*/
     /*135: bekannte Karten sofort statt Lade-Flackern. */
     if (state.datingCards.length || state.matchNotice)
       renderDatingCards();
@@ -9370,6 +9477,7 @@
   function loadDatingCardsQuiet126() {
     if (!datingActive(state.datingProfile) ||
         state.datingMode === 'matches' ||
+        state.datingMode === 'daily' || /*146*/
         state.datingMode === 'test' ||
         state.datingPageOffset > 0) return Promise.resolve(); /* 134 */
     var mode = state.datingMode;
@@ -9419,7 +9527,9 @@
     }).catch(function () { /* still: nächster Tick */ });
   }
   function loadDatingCards(more134, auto134) {
-    if (!datingActive(state.datingProfile)) return Promise.resolve();
+    if (!datingActive(state.datingProfile) ||
+        state.datingMode === 'daily') /*146 Daily eigener Weg*/
+      return Promise.resolve();
     var more = more134 === true; /* Klick-Event ist kein more */
     /* 137/9122: Doppelklick stapelt keine Requests, aber
        Modus-/Radiuswechsel darf nie am Guard haengen. */
@@ -9548,6 +9658,304 @@
     });
   }
 
+  /*146 Eisbrecher echt: Vorschlaege NUR aus echten
+    Interessen (Match-Profil + eigenes Dating-Profil),
+    gemeinsame zuerst. Kein Interesse = ehrlich leer, nichts
+    erfunden. Klick fuellt nur das Eingabefeld - gesendet
+    wird ausschliesslich vom Nutzer selbst. Diskret: lokal. */
+  function icebreakerSuggestions146() {
+    if (!state.match || !state.match.user) return [];
+    var other146 = interestTags(state.match.user.interests);
+    var mine146 = interestTags(state.datingProfile &&
+      state.datingProfile.interests);
+    var mineKeys146 = Object.create(null);
+    mine146.forEach(function (x) { mineKeys146[x.toLowerCase()] = true; });
+    var common146 = other146.filter(function (x) {
+      return mineKeys146[x.toLowerCase()]; });
+    var rest146 = other146.filter(function (x) {
+      return !mineKeys146[x.toLowerCase()]; });
+    var out146 = [];
+    common146.slice(0, 2).forEach(function (x) {
+      out146.push('Hi! ' + x + ' mag ich auch. ' +
+        'Was gefällt dir daran am meisten?');
+    });
+    rest146.slice(0, 2).forEach(function (x) {
+      out146.push('Hi! In deinem Profil steht ' + x + '. ' +
+        'Erzähl mal, wie bist du dazu gekommen?');
+    });
+    if (!out146.length && mine146.length)
+      out146.push('Hi! Ich mag ' + mine146[0] + '. ' +
+        'Was machst du gern in deiner Freizeit?');
+    return out146.slice(0, 3);
+  }
+  /*146 Uebersetzung DE/EN ehrlich: nur feste Wendungen/
+    Woerter lokal (Regeln), kein Server, kein Fake. Ist ein
+    Wort unbekannt, wird NICHTS ersetzt und ehrlich gesagt,
+    dass es lokal nicht geht. */
+  var TRANSLATE146 = {
+    'hallo': 'hello', 'hi': 'hi', 'danke': 'thank you',
+    'bitte': 'please', 'ja': 'yes', 'nein': 'no',
+    'wie geht es dir': 'how are you',
+    'mir geht es gut': 'I am fine',
+    'guten morgen': 'good morning',
+    'guten abend': 'good evening',
+    'gute nacht': 'good night',
+    'bis später': 'see you later',
+    'bis bald': 'see you soon',
+    'ich freue mich': 'I am happy',
+    'was machst du': 'what are you doing',
+    'woher kommst du': 'where are you from',
+    'schön dich kennenzulernen': 'nice to meet you',
+    'magst du': 'do you like', 'ich mag': 'I like',
+    'musik': 'music', 'sport': 'sport', 'filme': 'movies',
+    'kochen': 'cooking', 'reisen': 'travelling',
+    'natur': 'nature', 'spiele': 'games', 'gaming': 'gaming'
+  };
+  function translateLocal146(text) {
+    var raw146 = String(text || '').trim();
+    if (!raw146) return null;
+    var punct146 = /[.!?]+$/.test(raw146)
+      ? raw146.match(/[.!?]+$/)[0] : '';
+    var core146 = raw146.replace(/[.!?]+$/, '').trim()
+      .toLowerCase().replace(/\s+/g, ' ');
+    var rev146 = Object.create(null);
+    Object.keys(TRANSLATE146).forEach(function (k) {
+      rev146[TRANSLATE146[k]] = k; });
+    if (TRANSLATE146[core146])
+      return { text: TRANSLATE146[core146] + punct146, dir: 'DE→EN' };
+    if (rev146[core146])
+      return { text: rev146[core146] + punct146, dir: 'EN→DE' };
+    return null; /* unbekannt = ehrlich nicht verfuegbar */
+  }
+  (function bindIceTranslate146() {
+    var iceBtn146 = $('flvc-ice-btn146');
+    var iceList146 = $('flvc-ice-list146');
+    var trBtn146 = $('flvc-translate-btn146');
+    if (iceBtn146 && iceList146)
+      iceBtn146.addEventListener('click', function () {
+        var sugg146 = icebreakerSuggestions146();
+        iceList146.replaceChildren();
+        iceList146.hidden = false;
+        if (!sugg146.length) {
+          iceList146.appendChild(el('p', 'flvc-note',
+            'Keine Interessen im Profil – kein Eisbrecher ' +
+            'erfunden. Schreib einfach selbst hi.'));
+          return;
+        }
+        iceList146.appendChild(el('p', 'flvc-note',
+          'Nur Vorschläge aus echten Interessen. ' +
+          'Tippen füllt das Feld, senden musst du selbst.'));
+        sugg146.forEach(function (s) {
+          var b146 = el('button', 'flvc-btn ghost', s);
+          b146.type = 'button';
+          b146.addEventListener('click', function () {
+            var input146 = $('flvc-match-text-input');
+            if (!input146) return;
+            input146.value = s;
+            input146.dispatchEvent(new Event('input',
+              { bubbles: true }));
+            syncTextUi('match');
+            iceList146.hidden = true;
+            input146.focus();
+            toast('Vorschlag im Feld – senden musst du selbst.');
+          });
+          iceList146.appendChild(b146);
+        });
+      });
+    if (trBtn146)
+      trBtn146.addEventListener('click', function () {
+        var input146 = $('flvc-match-text-input');
+        if (!input146 || !input146.value.trim()) {
+          toast('Erst Text schreiben, dann 🌐 DE↔EN. ' +
+            'Nur feste Wendungen lokal.');
+          return;
+        }
+        var r146 = translateLocal146(input146.value);
+        if (!r146) {
+          toast('Übersetzung dafür lokal nicht verfügbar ' +
+            '(nur feste Wendungen, kein Fake). Text bleibt.');
+          return;
+        }
+        input146.value = r146.text;
+        input146.dispatchEvent(new Event('input',
+          { bubbles: true }));
+        syncTextUi('match');
+        toast('Lokal übersetzt (' + r146.dir + '). ' +
+          'Prüfen und selbst senden.');
+      });
+  })();
+  /*146/10024 Match-Modal (Glas-Neon, eigenes CSS, kein CDN):
+    nur bei bestaetigtem Match (matched:true + echte ID, vom
+    Aufrufer geprueft). Chat oeffnet erst ueber frische Inbox-
+    Zeile (openMatch-Gate), Weiter/ESC/Backdrop = weiterswipen.
+    Melden/Blockieren ueber ⋯ wie ueberall. Diskret: kein
+    Inhalt, keine Prozent-/Online-Angabe. */
+  function showMatchModal146(card, matchId, isTest146) {
+    if (!card || validId(matchId) == null) return;
+    var old146 = document.querySelector('.flvc-match-modal146');
+    if (old146) old146.remove();
+    var prevFocus146 = document.activeElement;
+    var overlay146 = el('div', 'flvc-match-modal146');
+    var box146 = el('div', 'flvc-match-modal-box146');
+    box146.setAttribute('role', 'dialog');
+    box146.setAttribute('aria-modal', 'true');
+    box146.setAttribute('aria-label',
+      (isTest146 ? '🤖 TEST Match mit ' : 'Match mit ') + nameOf(card));
+    box146.appendChild(el('div', 'flvc-match-hearts146', '💘'));
+    box146.appendChild(el('h2', null,
+      (isTest146 ? '🤖 TEST Match mit ' : '💘 Match mit ') +
+      nameOf(card)));
+    box146.appendChild(el('p', 'flvc-note', isTest146
+      ? '🤖 TEST – keine echte Person. Text + Voice im TEST-Chat.'
+      : 'Ihr mögt euch gegenseitig. Text + Sprachnachricht ' +
+        'gehen jetzt, Anruf direkt (kein TURN-Server).'));
+    var row146 = el('div', 'flvc-match-modal-actions146');
+    var chatBtn146 = el('button', 'flvc-btn primary', '💬 Chat öffnen');
+    chatBtn146.type = 'button';
+    var moreBtn146 = el('button', 'flvc-btn ghost', '💘 Weiter swipen');
+    moreBtn146.type = 'button';
+    function close146() {
+      overlay146.remove();
+      document.removeEventListener('keydown', key146, true);
+      if (prevFocus146 && prevFocus146.focus) {
+        try { prevFocus146.focus(); } catch (e) {}
+      }
+    }
+    function key146(ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); close146(); }
+      if (ev.key === 'Tab') {
+        var btns146 = box146.querySelectorAll('button');
+        if (!btns146.length) return;
+        var first146 = btns146[0];
+        var last146 = btns146[btns146.length - 1];
+        if (ev.shiftKey && document.activeElement === first146) {
+          ev.preventDefault(); last146.focus();
+        } else if (!ev.shiftKey &&
+            document.activeElement === last146) {
+          ev.preventDefault(); first146.focus();
+        }
+      }
+    }
+    chatBtn146.addEventListener('click', function () {
+      close146();
+      if (isTest146) {
+        state.datingMode = 'test'; showTab('dating'); renderDating();
+        return;
+      }
+      state.matchReturnTab = 'dating';
+      loadInbox().then(function () {
+        var conv146 = (state.inbox || []).filter(function (c) {
+          return String(c.match_id) === String(matchId) &&
+            c.user && String(c.user.id) === String(card.id);
+        })[0];
+        if (conv146) openMatch(conv146);
+        else showTab('inbox');
+      }).catch(function () { showTab('inbox'); });
+    });
+    moreBtn146.addEventListener('click', close146);
+    row146.appendChild(chatBtn146);
+    row146.appendChild(moreBtn146);
+    if (!isTest146)
+      row146.appendChild(personMenuBtn({ kind: 'dating',
+        userId: card.id, name: nameOf(card) }));
+    box146.appendChild(row146);
+    overlay146.appendChild(box146);
+    overlay146.addEventListener('click', function (ev) {
+      if (ev.target === overlay146) close146();
+    });
+    document.addEventListener('keydown', key146, true);
+    document.body.appendChild(overlay146);
+    chatBtn146.focus();
+  }
+  /*146/10025 Daily Match laden: Timeout+1 Retry, Fehler mit
+    Retry statt Endlos-Laden (Fehlerdatei erfasst API-Fehler
+    ueber fehler.js). Karte = normale Swipe-Karte (Buttons,
+    Geste, Tastatur, Undo, Melden/Blockieren). */
+  function loadDailyMatch146() {
+    if (!datingActive(state.datingProfile) ||
+        state.datingMode !== 'daily') return Promise.resolve();
+    var seq146 = ++state.datingDailySeq146;
+    return apiGetWithRetry('/dating/daily-match', 0,
+      { timeoutMs: 6000, maxAttempt: 1 }).then(function (data) {
+      if (seq146 !== state.datingDailySeq146 ||
+          state.datingMode !== 'daily' || state.tab !== 'dating')
+        return;
+      var box146 = $('flvc-dating-daily');
+      if (!box146) return;
+      if (!data || typeof data.date !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(data.date))
+        throw unexpectedError();
+      captureDatingTestAccess(data);
+      restoreUndo130(data);
+      state.datingDaily146 = data;
+      box146.replaceChildren();
+      if (!data.profile) {
+        box146.appendChild(emptyBox('🌅',
+          'Heute kein echtes Profil zu deinen Filtern. ' +
+          'Filter ändern oder morgen erneut prüfen.',
+          '💘 Entdecken', function () {
+            state.datingMode = 'discover'; renderDating();
+            loadDatingCards();
+          }));
+        return;
+      }
+      var card146 = data.profile;
+      var wasSwiped146 = state.swipedIds[String(card146.id)];
+      delete state.swipedIds[String(card146.id)];
+      var visible146 = datingCardVisible(card146, 'discover');
+      if (wasSwiped146) state.swipedIds[String(card146.id)] = true;
+      if (!visible146) {
+        box146.appendChild(errorBox(
+          'Daily Match konnte nicht sicher gezeigt werden.',
+          loadDailyMatch146));
+        return;
+      }
+      if (isTrue(data.already_decided)) {
+        var info146 = el('div', 'flvc-card');
+        info146.appendChild(el('h2', null, isTrue(data.matched)
+          ? '💘 Daily Match: ihr habt ein Match'
+          : isTrue(data.liked)
+            ? '❤️ Daily Match: Like gesendet'
+            : '✕ Daily Match: heute übersprungen'));
+        info146.appendChild(el('p', 'flvc-note',
+          'Morgen gibt es ein neues Daily Match.'));
+        if (isTrue(data.matched) && validId(data.match_id) != null) {
+          var open146 = el('button', 'flvc-btn primary',
+            '💬 Chat öffnen');
+          open146.type = 'button';
+          open146.addEventListener('click', function () {
+            showMatchModal146(card146, data.match_id, false);
+          });
+          info146.appendChild(open146);
+        }
+        var disc146 = el('button', 'flvc-btn ghost',
+          '💘 Weiter entdecken');
+        disc146.type = 'button';
+        disc146.addEventListener('click', function () {
+          state.datingMode = 'discover'; renderDating();
+          loadDatingCards();
+        });
+        info146.appendChild(disc146);
+        box146.appendChild(info146);
+      }
+      box146.appendChild(datingCardEl(card146));
+      if (isTrue(data.already_decided)) {
+        box146.querySelectorAll(
+          '.flvc-swipe-actions button:not(.undo)')
+          .forEach(function (b) { b.disabled = true; });
+      }
+    }).catch(function (e) {
+      if (seq146 !== state.datingDailySeq146 ||
+          state.datingMode !== 'daily') return;
+      var box146 = $('flvc-dating-daily');
+      if (box146) box146.replaceChildren(
+        errorBox(e && e.message, loadDailyMatch146));
+      if (e && e.code && e.code.indexOf('dating_') === 0) {
+        state.datingGateError = e.message;
+        loadDatingProfile().then(renderDating).catch(renderDating);
+      }
+    });
+  }
   /* Snapshot 88 (4243/4245): Premium "Wer mag mich" + Swipe-Geste.
      Ohne Premium nur Anzahl, keine Namen (Server). */
   function likesBoxEl() {
@@ -9636,6 +10044,9 @@
               if (ok || blockedIdSet()[String(c.id)]) row.remove();
             }); });
           row.appendChild(yes); row.appendChild(no);
+          /*146 Melden/Blockieren auch in Wer-mag-mich.*/
+          row.appendChild(personMenuBtn({ kind: 'dating',
+            userId: c.id, name: nameOf(c) }));
           list.appendChild(row);
         });
         var next134 = (isTrue(r.truncated) || isTrue(r.has_more))
@@ -9660,6 +10071,131 @@
     });
     box.appendChild(btn);
     box.appendChild(list);
+    return box;
+  }
+  /*146 Zusatz: Speed-Dating-Events echt vom Server.
+    Nur echte Termine/Teilnehmer, leer ehrlich, 18+ ueber
+    Dating-Gate, Stadt grob (Host-Stadt), kein Preis.
+    Lokaler Launch/Creator: Host echte Person mit
+    Melden/Blockieren, keine Fake-Lokalzahlen. */
+  function eventsBox146() {
+    var box = el('div', 'flvc-card flvc-dating-tool');
+    box.appendChild(el('h2', null, '🎉 Speed-Dating (18+)'));
+    var list = el('div');
+    var btn = el('button', 'flvc-btn ghost', 'Termine laden');
+    btn.type = 'button';
+    function renderEvents146(events) {
+      list.replaceChildren();
+      if (!events.length) {
+        list.appendChild(el('p', 'flvc-note',
+          'Noch keine Termine. Erstelle den ersten in deiner Stadt.'));
+        return;
+      }
+      events.forEach(function (ev) {
+        var card = el('div', 'flvc-event146');
+        card.appendChild(el('h3', null,
+          cleanDisplayText(ev.title, 80) || 'Speed-Dating'));
+        var when = parseDate(ev.starts_at);
+        card.appendChild(el('p', 'flvc-dating-meta', [
+          when ? when.toLocaleString('de-DE',
+            { day: '2-digit', month: '2-digit', hour: '2-digit',
+              minute: '2-digit' }) + ' Uhr' : '',
+          safeCity(ev.city) ? '📍 ' + safeCity(ev.city) : '',
+          (count(ev.participant_count) || 0) + '/' +
+            (count(ev.capacity) || 0) + ' dabei',
+          ev.host_display_name
+            ? 'von ' + cleanDisplayText(ev.host_display_name, 40) : ''
+        ].filter(Boolean).join(' · ')));
+        var row = el('div', 'flvc-dating-filters');
+        var joinBtn = el('button',
+          'flvc-btn ' + (ev.joined ? 'ghost' : 'primary'),
+          ev.is_host ? 'Event absagen'
+            : ev.joined ? 'Nicht mehr dabei' : 'Ich bin dabei');
+        joinBtn.type = 'button';
+        joinBtn.addEventListener('click', function () {
+          joinBtn.disabled = true;
+          api('/dating/events/' + (ev.joined ? 'leave' : 'join'),
+            { method: 'POST', timeoutMs: 8000,
+              body: { event_id: idNum(ev.id) } }).then(function (r) {
+            if (!r || String(r.event_id) !== String(ev.id))
+              throw new Error('Event konnte nicht sicher bestätigt werden.');
+            toast(r.cancelled ? 'Event abgesagt.'
+              : r.joined ? 'Du bist dabei. 🎉'
+              : 'Du bist nicht mehr dabei.');
+            loadEvents146();
+          }).catch(function (e) {
+            joinBtn.disabled = false; toast(e.message);
+          });
+        });
+        row.appendChild(joinBtn);
+        if (!ev.is_host && validId(ev.host_id) != null)
+          row.appendChild(personMenuBtn({ kind: 'dating',
+            userId: ev.host_id,
+            name: cleanDisplayText(ev.host_display_name, 40) || 'Host' }));
+        card.appendChild(row);
+        list.appendChild(card);
+      });
+    }
+    function loadEvents146() {
+      btn.disabled = true; btn.textContent = 'Lädt …';
+      api('/dating/events', { timeoutMs: 8000 }).then(function (r) {
+        btn.disabled = false; btn.textContent = 'Termine laden';
+        if (!r || !Array.isArray(r.events))
+          throw new Error('Termine konnten nicht sicher geladen werden.');
+        renderEvents146(r.events.filter(function (ev) {
+          return ev && validId(ev.id) != null && parseDate(ev.starts_at);
+        }));
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = 'Termine laden';
+        list.replaceChildren(errorBox(e.message, loadEvents146));
+      });
+    }
+    btn.addEventListener('click', loadEvents146);
+    box.appendChild(btn);
+    box.appendChild(list);
+    var titleIn = el('input', 'flvc-input');
+    titleIn.placeholder = 'Titel, z. B. Speed-Dating Café';
+    titleIn.maxLength = 80;
+    titleIn.setAttribute('aria-label', 'Event-Titel');
+    var whenIn = el('input', 'flvc-input');
+    whenIn.type = 'datetime-local';
+    whenIn.setAttribute('aria-label', 'Event-Start');
+    var capIn = el('input', 'flvc-input');
+    capIn.type = 'number'; capIn.min = '2'; capIn.max = '50';
+    capIn.value = '20';
+    capIn.setAttribute('aria-label', 'Plätze (2 bis 50)');
+    var createBtn = el('button', 'flvc-btn primary',
+      'Speed-Dating erstellen');
+    createBtn.type = 'button';
+    createBtn.addEventListener('click', function () {
+      var title = titleIn.value.trim();
+      var when = whenIn.value ? new Date(whenIn.value) : null;
+      var cap = num(capIn.value);
+      if (!title || !when || isNaN(when) ||
+          when.getTime() < Date.now() + 5 * 60000 ||
+          cap == null || cap % 1 !== 0 || cap < 2 || cap > 50) {
+        toast('Titel, Zukunfts-Termin und 2–50 Plätze nötig. Es wurde nichts erstellt.');
+        return;
+      }
+      createBtn.disabled = true;
+      api('/dating/events', { method: 'POST', timeoutMs: 8000,
+        body: { title: title, starts_at: when.toISOString(),
+          capacity: cap } }).then(function (r) {
+          createBtn.disabled = false;
+          if (!r || validId(r.event_id) == null)
+            throw new Error('Event konnte nicht sicher bestätigt werden.');
+          toast(r.duplicate ? 'Dieses Event gibt es schon.'
+            : 'Speed-Dating erstellt. 🎉');
+          titleIn.value = '';
+          loadEvents146();
+        }).catch(function (e) {
+          createBtn.disabled = false; toast(e.message);
+        });
+    });
+    box.appendChild(titleIn);
+    box.appendChild(whenIn);
+    box.appendChild(capIn);
+    box.appendChild(createBtn);
     return box;
   }
   /* Karte ziehen: rechts Like, links Nein. Knoepfe bleiben. */
@@ -9764,6 +10300,43 @@
     wrap.addEventListener('pointerup', end);
     wrap.addEventListener('pointercancel', cancelGesture);
   }
+  /*146 Share-Card Match: Bild ueber Shell-Helfer, bewusst
+     OHNE Name/Foto der anderen Person (Privatsphaere). */
+  function shareMatchCard146(btn) {
+    var done = function (msg) { if (msg) toast(msg); };
+    var opts = { kind: 'match', emoji: '💘',
+      title: 'Match bei Flivanto',
+      lines: ['Ich habe ein Match!', 'Text + Sprachnachricht gehen jetzt.'],
+      url: location.origin + '/' };
+    if (btn) btn.disabled = true;
+    var finish = function () { if (btn) btn.disabled = false; };
+    try {
+      if (window.parent !== window && window.parent.flvShareCard146) {
+        window.parent.flvShareCard146(opts).then(function (r) {
+          finish(); done(r === 'downloaded'
+            ? 'Match-Karte heruntergeladen, Link kopiert.' : '');
+        }, function () { finish(); done('Teilen ging nicht.'); });
+        return;
+      }
+    } catch (e) { /* Fallback unten */ }
+    var text = opts.title + '\n' + opts.lines.join('\n') + '\n' + opts.url;
+    if (navigator.share) {
+      navigator.share({ title: opts.title, text: text, url: opts.url })
+        .then(finish, function (e) { finish();
+          if (!e || e.name !== 'AbortError') done('Teilen ging nicht.'); });
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        finish(); done('Match-Text kopiert.');
+      }, function () { finish(); done('Kopieren ging nicht.'); });
+    } else { finish(); done(opts.url); }
+  }
+  function matchShareBtn146() {
+    var b = el('button', 'flvc-btn ghost', '💘 Match-Karte teilen');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Match-Karte teilen, ohne Name oder Foto der anderen Person');
+    b.addEventListener('click', function () { shareMatchCard146(b); });
+    return b;
+  }
   function renderDatingCards() {
     var box = $('flvc-dating-cards');
     if (!box) return;
@@ -9807,6 +10380,7 @@
       openOnly.type = 'button';
       openOnly.addEventListener('click', function () { showTab('inbox'); });
       onlyMatch.appendChild(openOnly);
+      onlyMatch.appendChild(matchShareBtn146()); /*146*/
       var moreProfiles = el('button', 'flvc-btn ghost', 'Weitere Profile laden');
       moreProfiles.type = 'button';
       moreProfiles.addEventListener('click', loadDatingCards);
@@ -9823,6 +10397,7 @@
       openInbox.type = 'button';
       openInbox.addEventListener('click', function () { showTab('inbox'); });
       matchBox.appendChild(openInbox);
+      matchBox.appendChild(matchShareBtn146()); /*146*/
       box.appendChild(matchBox);
     }
     /*142/9618: "x Profile"-Zeile weg (unnuetz, Karte zaehlt).*/
@@ -10092,6 +10667,7 @@
           function (c) { return String(c.id) !== String(last.card.id); }));
         renderDatingCards();
       }
+      if (state.datingMode === 'daily') loadDailyMatch146(); /*146*/
       toast('Entscheidung zurückgenommen.' +
         (last.superLike ? ' Das Super-Like-Tageslimit bleibt verbraucht.' : ''));
       loadBadges();
@@ -10132,6 +10708,13 @@
         : 'Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       renderDating(); return Promise.resolve(false);
     }
+    if (state.datingMode === 'daily' && state.datingDaily146 &&
+        isTrue(state.datingDaily146.already_decided) &&
+        state.datingDaily146.profile &&
+        String(state.datingDaily146.profile.id) === String(card.id)) {
+      toast('Daily Match heute schon entschieden. Undo geht, wenn es deine letzte Entscheidung war.');
+      return Promise.resolve(false);
+    }
     if (personBusy(card.id)) return Promise.resolve(false);
     return withBusy('person-' + card.id, btn, '…', function () {
       return api('/dating/swipe', { method: 'POST', timeoutMs: 8000, body: {
@@ -10164,6 +10747,8 @@
           return String(c.id) !== String(card.id);
         });
         renderDatingCards();
+        if (state.datingMode === 'daily')
+          loadDailyMatch146(); /*146 entschiedener Stand*/
         /* 4149: Match nur mit echter Match-ID – matched:true
            ohne ID ist kein schreibbarer Match-Chat. */
         if (unknownMatch || (data && isTrue(data.matched) &&
@@ -10174,8 +10759,17 @@
         } else if (data && isTrue(data.matched)) {
           state.matchNotice = nameOf(card); state.matchNoticeId = card.id;
           renderDatingCards(); /* Hinweis bleibt auch nach weiteren Swipes */
+          showMatchModal146(card, data.match_id, false); /*146*/
           toast('💘 Match mit „' + nameOf(card) + '“! Ihr könnt jetzt schreiben und Sprachnachrichten senden.');
           loadBadges();
+          /* 146/KI2 Share-Card nur nach echtem Match, ohne fremden
+             Namen/Foto. Ruhezeit: kein Auto-Open, nur Toast. */
+          if (window.flvShareCard &&
+              !(window.flvQuietNow && window.flvQuietNow())) {
+            window.flvShareCard({ icon: '💘', title: 'Match!',
+              text: 'Ich habe ein Match bei Flivanto 💘 Dating, Chat, Live und Spiele in einer App.',
+              url: window.location.origin + '/' });
+          }
         } else if (liked) {
           toast(superLike ? 'Super-Like gesendet. ⭐' : 'Like gesendet. ❤️');
         }
@@ -12513,7 +13107,25 @@
       var empty = el('div', 'flvc-chat-empty');
       empty.appendChild(el('span', 'big', '💬'));
       empty.appendChild(el('div', null,
-        'Noch keine Nachrichten.')); /*144 kurz*/
+        '💘 Ihr habt ein Match! Schreib die erste Nachricht.'));
+      /*146 Eisbrecher: antippen fuellt nur das Feld,
+        gesendet wird erst von dir (kein Auto-Senden).*/
+      var ice146 = el('div', 'flvc-ice146');
+      ['Hi! Schön, dass wir ein Match haben 😊',
+       'Was machst du am liebsten am Wochenende?',
+       'Kaffee oder Tee? ☕'].forEach(function (text146) {
+        var chip146 = el('button', 'flvc-btn ghost', text146);
+        chip146.type = 'button';
+        chip146.addEventListener('click', function () {
+          var ui146 = textUi('match');
+          if (!ui146.input || ui146.input.disabled) return;
+          ui146.input.value = text146;
+          saveTextDraft('match'); syncTextUi('match');
+          ui146.input.focus();
+        });
+        ice146.appendChild(chip146);
+      });
+      empty.appendChild(ice146);
       box.appendChild(empty);
       els.matchJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
@@ -12555,18 +13167,13 @@
         var voiceBox = el('div', 'flvc-msg flvc-msg-voice');
         voiceBox.appendChild(el('span', 'flvc-voice-meta',
           '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
-        var audio = document.createElement('audio');
-        audio.controls = true; audio.preload = 'none';
-        bindVoiceAudio(audio); /* 4446 */
-        audio.src = m.audio_url;
-        audio.setAttribute('aria-label',
-          'Sprachnachricht abspielen, Dauer ' +
-          voiceDurationLabel(m.duration_ms));
-        audio.addEventListener('error', function () {
-          setStatus(els.matchStatus,
-            'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
-        });
-        voiceBox.appendChild(audio);
+        voiceBox.appendChild(voicePlayer146(m.audio_url,
+          m.duration_ms,
+          'Sprachnachricht, Dauer ' +
+          voiceDurationLabel(m.duration_ms), function () {
+            setStatus(els.matchStatus,
+              'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
+          })); /*146 Wellenform echt*/
         var vActions = el('div', 'flvc-voice-actions');
         if (isTrue(m.mine)) {
           vActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
@@ -12726,6 +13333,26 @@
       return s + (count(t.unread_count) || 0);
     }, 0);
     state.friendThreadsError = null;
+    /*146/10033: Umbenannt waehrend Freunde-Chat offen =
+      Name/Avatar oben frisch, ohne Re-Render/Flackern.*/
+    if (state.friend && state.friend.user && els.friendView &&
+        !els.friendView.hidden) {
+      var freshFriend146 = state.friendThreads.filter(
+        function (t) {
+          return t.user && String(t.user.id) ===
+            String(state.friend.user.id);
+        })[0];
+      if (freshFriend146 &&
+          nameOf(freshFriend146.user) !==
+            nameOf(state.friend.user)) {
+        state.friend.user = Object.assign({},
+          state.friend.user, freshFriend146.user);
+        els.friendName.textContent = nameOf(freshFriend146.user);
+        els.friendName.title = nameOf(freshFriend146.user);
+        if (els.friendAva) els.friendAva.replaceChildren(
+          avatar(freshFriend146.user, false, true));
+      }
+    }
     updateInboxBadge();
     if (state.tab === 'rooms' && els.listView && !els.listView.hidden)
       renderRooms(); /* 114/6847 */
@@ -13216,18 +13843,13 @@
         var voiceBox = el('div', 'flvc-msg flvc-msg-voice');
         voiceBox.appendChild(el('span', 'flvc-voice-meta',
           '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
-        var audio = document.createElement('audio');
-        audio.controls = true; audio.preload = 'none';
-        bindVoiceAudio(audio);
-        audio.src = m.audio_url;
-        audio.setAttribute('aria-label',
-          'Sprachnachricht abspielen, Dauer ' +
-          voiceDurationLabel(m.duration_ms));
-        audio.addEventListener('error', function () {
-          setStatus(els.friendStatus,
-            'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
-        });
-        voiceBox.appendChild(audio);
+        voiceBox.appendChild(voicePlayer146(m.audio_url,
+          m.duration_ms,
+          'Sprachnachricht, Dauer ' +
+          voiceDurationLabel(m.duration_ms), function () {
+            setStatus(els.friendStatus,
+              'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
+          })); /*146 Wellenform echt*/
         var vActions = el('div', 'flvc-voice-actions');
         if (isTrue(m.mine)) {
           vActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
@@ -13401,13 +14023,23 @@
       if (!a.getAttribute('src')) continue;
       /* 5046: Spielendes Audio gewinnt gegen ein nur
          fokussiertes (pausiertes) davor im Verlauf. */
+      /*146: Fokus steht auf Play/Wellenform des Players,
+        nicht auf dem versteckten Audio-Element.*/
+      var vp146 = a.closest ? a.closest('.flvc-vp146') : null;
+      var focusKind146 = a === document.activeElement ? 'audio'
+        : vp146 && vp146.contains(document.activeElement)
+        ? (document.activeElement.classList &&
+           document.activeElement.classList.contains('flvc-vp-wave')
+           ? 'wave' : 'play') : null;
       if (!a.paused) {
         return { src: a.getAttribute('src'), time: a.currentTime || 0,
-                 playing: true, focused: a === document.activeElement };
+                 playing: true, focused: !!focusKind146,
+                 focusKind: focusKind146 };
       }
-      if (a === document.activeElement && !focusedOnly) {
+      if (focusKind146 && !focusedOnly) {
         focusedOnly = { src: a.getAttribute('src'),
-          time: a.currentTime || 0, playing: false, focused: true };
+          time: a.currentTime || 0, playing: false, focused: true,
+          focusKind: focusKind146 };
       }
     }
     return focusedOnly;
@@ -13433,13 +14065,234 @@
       if (saved.time > 0 && a.readyState === 0)
         a.addEventListener('loadedmetadata', seek, { once: true });
       else seek();
-      if (saved.focused) { try { a.focus({ preventScroll: true }); } catch (e) { a.focus(); } }
+      if (saved.focused) {
+        var vpR = a.closest ? a.closest('.flvc-vp146') : null;
+        var focusEl = saved.focusKind === 'wave' && vpR
+          ? vpR.querySelector('.flvc-vp-wave')
+          : saved.focusKind === 'play' && vpR
+          ? vpR.querySelector('.flvc-vp-play') : a;
+        if (focusEl) {
+          try { focusEl.focus({ preventScroll: true }); }
+          catch (e) { focusEl.focus(); }
+        }
+      }
       if (saved.playing) {
         var pr = a.play();
         if (pr && pr.catch) pr.catch(function () {});
       }
       return;
     }
+  }
+
+  /*146/10035: Echter Voice-Player mit Wellenform.
+    Balken kommen aus den dekodierten Audio-Daten dieser
+    Sprachnachricht (WebAudio), nie erfunden/Zufall.
+    Laden erst sichtbar/Play (kein Datenberg in der Liste),
+    Cache je Audio-URL (gedeckelt). Dekodieren geht nicht
+    (Codec/Browser): ehrlich flache Linie + Hinweis, die
+    Wiedergabe ueber das echte Audio-Element geht weiter.
+    Play/Pause, Seek per Tipp/Tastatur, Zeit echt. */
+  var voicePeaksCache146 = Object.create(null);
+  var voicePeaksKeys146 = [];
+  var voiceAudioCtx146 = null;
+  function voicePeaks146(src) {
+    if (src.length < 2000 && voicePeaksCache146[src])
+      return voicePeaksCache146[src];
+    var job = fetch(src, { credentials: 'same-origin' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('audio ' + r.status);
+        return r.arrayBuffer();
+      }).then(function (buf) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) throw new Error('no webaudio');
+        if (!voiceAudioCtx146) voiceAudioCtx146 = new AC();
+        return voiceAudioCtx146.decodeAudioData(buf);
+      }).then(function (decoded) {
+        var ch = decoded.getChannelData(0);
+        var bars = 36, peaks = [], per = Math.max(1,
+          Math.floor(ch.length / bars));
+        for (var i = 0; i < bars; i++) {
+          var max = 0, start = i * per;
+          var step = Math.max(1, Math.floor(per / 64));
+          for (var j = start; j < Math.min(ch.length, start + per);
+               j += step) {
+            var v = Math.abs(ch[j]);
+            if (v > max) max = v;
+          }
+          peaks.push(max);
+        }
+        var top = Math.max.apply(null, peaks) || 1;
+        return peaks.map(function (v) {
+          return Math.max(0.06, Math.sqrt(v / top));
+        });
+      });
+    if (src.length < 2000) {
+      voicePeaksCache146[src] = job;
+      voicePeaksKeys146.push(src);
+      if (voicePeaksKeys146.length > 60)
+        delete voicePeaksCache146[voicePeaksKeys146.shift()];
+      job.catch(function () {
+        delete voicePeaksCache146[src];
+      });
+    }
+    return job;
+  }
+  function voicePlayer146(src, durationMs, label, onError) {
+    var wrap = el('div', 'flvc-vp146');
+    var audio = document.createElement('audio');
+    audio.preload = 'none';
+    audio.className = 'flvc-vp-audio';
+    audio.setAttribute('aria-hidden', 'true');
+    audio.tabIndex = -1;
+    bindVoiceAudio(audio);
+    audio.src = src;
+    var play = el('button', 'flvc-vp-play');
+    play.type = 'button';
+    play.dataset.focusKey = 'vp-play:' + src.slice(0, 120);
+    play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>';
+    var wave = el('div', 'flvc-vp-wave');
+    wave.tabIndex = 0;
+    wave.setAttribute('role', 'slider');
+    wave.setAttribute('aria-label', 'Position der Sprachnachricht');
+    wave.setAttribute('aria-valuemin', '0');
+    wave.setAttribute('aria-valuemax', '100');
+    wave.setAttribute('aria-valuenow', '0');
+    wave.dataset.focusKey = 'vp-wave:' + src.slice(0, 120);
+    var bars = [];
+    for (var i = 0; i < 36; i++) {
+      var bar = el('span', 'flvc-vp-bar pending');
+      bar.style.height = '18%';
+      wave.appendChild(bar); bars.push(bar);
+    }
+    var time = el('span', 'flvc-vp-time',
+      '0:00 / ' + voiceDurationLabel(durationMs));
+    var waveState = 'pending', pendingSeek = null;
+    function dur() {
+      return isFinite(audio.duration) && audio.duration > 0
+        ? audio.duration : (count(durationMs) || 0) / 1000;
+    }
+    function fmt(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      return Math.floor(sec / 60) + ':' +
+        String(sec % 60).padStart(2, '0');
+    }
+    function sync() {
+      var d = dur(), ratio = d > 0
+        ? Math.min(1, (audio.currentTime || 0) / d) : 0;
+      bars.forEach(function (b, idx) {
+        b.classList.toggle('on', (idx + 0.5) / bars.length <= ratio);
+      });
+      wave.setAttribute('aria-valuenow',
+        String(Math.round(ratio * 100)));
+      wave.setAttribute('aria-valuetext',
+        fmt(audio.currentTime) + ' von ' + fmt(d));
+      time.textContent = fmt(audio.currentTime) + ' / ' + fmt(d);
+      var playing = !audio.paused && !audio.ended;
+      play.innerHTML = playing
+        ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.6v14H7Zm6.4 0H17v14h-3.6Z"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>';
+      play.setAttribute('aria-label',
+        (playing ? 'Pause: ' : 'Abspielen: ') + label);
+      play.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    }
+    function loadWave() {
+      if (waveState !== 'pending') return;
+      waveState = 'loading';
+      voicePeaks146(src).then(function (peaks) {
+        waveState = 'ready';
+        peaks.forEach(function (v, idx) {
+          if (bars[idx]) {
+            bars[idx].style.height =
+              Math.round(12 + v * 88) + '%';
+            bars[idx].classList.remove('pending');
+          }
+        });
+        sync();
+      }).catch(function () {
+        waveState = 'failed';
+        bars.forEach(function (b) {
+          b.style.height = '12%';
+          b.classList.remove('pending');
+          b.classList.add('flat');
+        });
+        wave.title = 'Wellenform nicht verfügbar';
+        sync();
+      });
+    }
+    function seekRatio(ratio) {
+      ratio = Math.max(0, Math.min(1, ratio));
+      loadWave();
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        try {
+          audio.currentTime = Math.min(
+            ratio * audio.duration,
+            Math.max(0, audio.duration - 0.05));
+        } catch (e) {}
+        sync();
+      } else {
+        pendingSeek = ratio;
+        audio.preload = 'metadata';
+        try { audio.load(); } catch (e) {}
+      }
+    }
+    play.addEventListener('click', function () {
+      loadWave();
+      if (!audio.paused && !audio.ended) { audio.pause(); return; }
+      if (audio.ended) { try { audio.currentTime = 0; } catch (e) {} }
+      var pr = audio.play();
+      if (pr && pr.catch) pr.catch(function () {
+        if (onError) onError();
+        sync();
+      });
+    });
+    wave.addEventListener('click', function (ev) {
+      var rect = wave.getBoundingClientRect();
+      if (rect.width > 0)
+        seekRatio((ev.clientX - rect.left) / rect.width);
+    });
+    wave.addEventListener('keydown', function (ev) {
+      var d = dur(), cur = d > 0 ? (audio.currentTime || 0) / d : 0;
+      if (ev.key === 'ArrowRight') {
+        ev.preventDefault(); seekRatio(cur + 0.1);
+      } else if (ev.key === 'ArrowLeft') {
+        ev.preventDefault(); seekRatio(cur - 0.1);
+      } else if (ev.key === 'Home') {
+        ev.preventDefault(); seekRatio(0);
+      } else if (ev.key === 'End') {
+        ev.preventDefault(); seekRatio(1);
+      } else if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault(); play.click();
+      }
+    });
+    ['play', 'pause', 'ended', 'timeupdate', 'seeked',
+     'durationchange'].forEach(function (evName) {
+      audio.addEventListener(evName, sync);
+    });
+    audio.addEventListener('loadedmetadata', function () {
+      if (pendingSeek != null) {
+        var ratio = pendingSeek; pendingSeek = null;
+        seekRatio(ratio);
+      }
+      sync();
+    });
+    audio.addEventListener('error', function () {
+      if (audio.getAttribute('src') && onError) onError();
+      sync();
+    });
+    if (typeof IntersectionObserver !== 'undefined') {
+      var io = new IntersectionObserver(function (entries) {
+        if (entries.some(function (e) { return e.isIntersecting; })) {
+          io.disconnect(); loadWave();
+        }
+      }, { rootMargin: '120px' });
+      io.observe(wrap);
+    }
+    wrap.appendChild(play);
+    wrap.appendChild(wave);
+    wrap.appendChild(time);
+    wrap.appendChild(audio);
+    sync();
+    return wrap;
   }
   function bindVoiceAudio(audio) {
     if (!audio || audio.dataset.flvcVoiceBound) return audio;
@@ -14332,6 +15185,70 @@
   /* 123/7704: Gruppen-Kopf-Handler steht nur einmal
      (oben bei renderMembers) - die 122-Kopie oeffnete
      die Gruppeninfo je Tipp doppelt (sheetSeq/Fokus). */
+  /*146 Zusatz: Share Card Match echt - Karte lokal aus
+    echten Match-Namen (kein Standort, kein Foto der
+    anderen Person, kein Fake). Teilen nur auf Tipp. */
+  function shareMatchNamesCard146(conv) {
+    var canvas = document.createElement('canvas');
+    canvas.width = 1080; canvas.height = 1350;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) { toast('Share Card geht auf diesem Gerät nicht.'); return; }
+    var grad = ctx.createLinearGradient(0, 0, 1080, 1350);
+    grad.addColorStop(0, '#ff2e88');
+    grad.addColorStop(0.55, '#8b3dff');
+    grad.addColorStop(1, '#22c8ff');
+    ctx.fillStyle = '#0b0618'; ctx.fillRect(0, 0, 1080, 1350);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(60, 60, 960, 1230, 64);
+    else ctx.rect(60, 60, 960, 1230);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(11,6,24,0.82)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(90, 90, 900, 1170, 52);
+    else ctx.rect(90, 90, 900, 1170);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = '900 92px system-ui, sans-serif';
+    ctx.fillText('💘 Match!', 540, 360);
+    ctx.font = '800 64px system-ui, sans-serif';
+    var myName = cleanDisplayText(
+      state.myPerson && (state.myPerson.display_name ||
+        state.myPerson.username), 30) || 'Ich';
+    ctx.fillText(myName, 540, 560);
+    ctx.font = '900 72px system-ui, sans-serif';
+    ctx.fillText('&', 540, 680);
+    ctx.font = '800 64px system-ui, sans-serif';
+    ctx.fillText(cleanDisplayText(nameOf(conv.user), 30), 540, 800);
+    ctx.font = '700 44px system-ui, sans-serif';
+    ctx.fillStyle = '#dbe4ff';
+    ctx.fillText('auf Flivanto', 540, 960);
+    ctx.font = '600 36px system-ui, sans-serif';
+    ctx.fillText('Dating · Chat · Live · Spiele', 540, 1040);
+    canvas.toBlob(function (blob) {
+      if (!blob) { toast('Share Card konnte nicht erstellt werden.'); return; }
+      var file = null;
+      try {
+        file = new File([blob], 'flivanto-match.png',
+          { type: 'image/png' });
+      } catch (e) {}
+      if (file && navigator.share && navigator.canShare &&
+          navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file],
+          title: '💘 Match auf Flivanto',
+          text: 'Wir haben ein Match auf Flivanto! 💘' })
+          .catch(function () {});
+        return;
+      }
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = 'flivanto-match.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      toast('Share Card heruntergeladen.');
+    }, 'image/png');
+  }
   $('flvc-match-menu-open').addEventListener('click', function () {
     if (!state.match || !state.match.user || state.match.user.id == null) return;
     var conv = state.match;
@@ -14342,6 +15259,9 @@
       'An Moderation/Admin.' /* 133 */, false, function () {
       openReport({ kind: 'match', userId: conv.user.id, name: nameOf(conv.user) });
     }));
+    list.appendChild(actionButton('💘 Share Card teilen',
+      'Match-Karte mit euren Namen, ohne Standort/Foto.', false,
+      function () { closeSheets(); shareMatchNamesCard146(conv); }));
     list.appendChild(actionButton('💔 Match aufheben',
       'Der Chat wird für beide geschlossen. Ihr könnt euch danach keine Nachrichten mehr senden.',
       false, function () {
@@ -14642,6 +15562,27 @@
             return true;
           });
           state.inboxLoaded = true;
+          /*146/10033: Umbenannt waehrend Match offen =
+            Name/Avatar oben frisch, ohne Re-Render/Flackern.*/
+          if (state.match && state.match.user &&
+              els.matchView && !els.matchView.hidden) {
+            var freshMatch146 = state.inbox.filter(function (c) {
+              return String(c.match_id) ===
+                String(state.match.match_id) && c.user &&
+                String(c.user.id) ===
+                String(state.match.user.id);
+            })[0];
+            if (freshMatch146 &&
+                nameOf(freshMatch146.user) !==
+                  nameOf(state.match.user)) {
+              state.match.user = freshMatch146.user;
+              els.matchName.textContent =
+                nameOf(freshMatch146.user);
+              els.matchName.title = nameOf(freshMatch146.user);
+              if (els.matchAva) els.matchAva.replaceChildren(
+                avatar(freshMatch146.user, false, true));
+            }
+          }
           state.inboxUnread = inboxUnreadTotal(data);
           /* Snapshot 74 (2858): wie loadInbox Server-truncated. */
           state.inboxRawCapped = typeof data.truncated === 'boolean'
@@ -14729,13 +15670,27 @@
     state.autoLiveLastAt = Date.now();
     state.autoLiveTick++;
     var badgesDue = !!force || state.autoLiveTick % 2 === 0;
+    var jobs = [];
+    /*146/10038: Sichtbar/Online/Fokus = offener Chat sofort
+      frisch (nicht erst naechster 4s-Poll). Load-Guards der
+      Loader verhindern Doppel; Composer/Fokus/Playback
+      bleiben durch Render-Restore erhalten.*/
+    if (force && !state.openSheet) {
+      if (state.room && els.chatView && !els.chatView.hidden)
+        jobs.push(loadMessages(false).catch(function () {}));
+      else if (state.match && els.matchView &&
+          !els.matchView.hidden)
+        jobs.push(loadMatchMessages(false).catch(function () {}));
+      else if (state.friend && els.friendView &&
+          !els.friendView.hidden)
+        jobs.push(loadFriendMessages(false).catch(function () {}));
+    }
     var busyUi = !!(state.voiceRecorder || state.voicePending ||
       state.voiceStopping || /* 119/7306/7307 */
       state.voicePreviewData || state.busy['voice-send'] ||
       state.matchCall || state.pendingCallOffer ||
       state.callStarting || state.openSheet); /* 120/7409 */
     var scrolling = Date.now() - autoLiveLastScrollAt < 900;
-    var jobs = [];
     state.autoLiveBusy = true;
     state.autoLiveQuiet = true;
     try {
@@ -14990,6 +15945,92 @@
     }
     syncJump145(kind); /*145*/
   }
+  /*146 Nachrichten-Queue echt (PWA offline): Text offline
+    oder bei Netzfehler lokal (nur dieses Geraet, max 20,
+    7 Tage) mit client_msg_id (Server-Dedupe) parken, bei
+    online der Reihe nach echt senden. Status ehrlich:
+    geparkt != gesendet. 4xx (Block/Wortfilter) = ehrlich
+    verwerfen + melden, 401/429/Netz = behalten. Voice wird
+    NICHT geparkt (kein Fake), nur Text. */
+  var QUEUE146_KEY = 'flivanto:msgQueue146';
+  function queue146Load() {
+    try {
+      var a146 = JSON.parse(localStorage.getItem(QUEUE146_KEY) || '[]');
+      if (!Array.isArray(a146)) return [];
+      var cut146 = Date.now() - 7 * 24 * 3600 * 1000;
+      return a146.filter(function (q) {
+        return q && ['room', 'match', 'friend'].indexOf(q.kind) !== -1 &&
+          validId(q.targetId) != null &&
+          typeof q.body === 'string' && q.body.trim() &&
+          q.body.length <= 1000 &&
+          typeof q.client_msg_id === 'string' &&
+          /^[A-Za-z0-9._:-]{1,64}$/.test(q.client_msg_id) &&
+          num(q.queued_at) > cut146;
+      }).slice(0, 20);
+    } catch (e) { return []; }
+  }
+  function queue146Save(list146) {
+    try {
+      localStorage.setItem(QUEUE146_KEY,
+        JSON.stringify(list146.slice(0, 20)));
+    } catch (e) {}
+    var el146 = $('flvc-queue146');
+    if (el146) el146.textContent = list146.length
+      ? '📥 ' + list146.length + ' Nachricht(en) geparkt – ' +
+        'werden bei Verbindung gesendet (noch nicht gesendet).'
+      : '';
+  }
+  function queue146Add(kind, targetId, body, clientId) {
+    var list146 = queue146Load();
+    if (list146.some(function (q) {
+      return q.client_msg_id === clientId; })) return true;
+    if (list146.length >= 20) return false;
+    list146.push({ kind: kind, targetId: targetId, body: body,
+      client_msg_id: clientId, queued_at: Date.now() });
+    queue146Save(list146);
+    return true;
+  }
+  var queue146Flushing = false;
+  function queue146Flush() {
+    if (queue146Flushing || !navigator.onLine) return;
+    var list146 = queue146Load();
+    queue146Save(list146);
+    if (!list146.length) return;
+    queue146Flushing = true;
+    var q146 = list146[0];
+    var path146 = q146.kind === 'room'
+      ? '/chat-rooms/' + encodeURIComponent(q146.targetId) + '/messages'
+      : q146.kind === 'match' ? '/messages'
+      : '/chat-rooms/friend-text';
+    var payload146 = q146.kind === 'match'
+      ? { match_id: idNum(q146.targetId), body: q146.body,
+          client_msg_id: q146.client_msg_id }
+      : q146.kind === 'friend'
+      ? { user_id: idNum(q146.targetId), body: q146.body,
+          client_msg_id: q146.client_msg_id }
+      : { body: q146.body, client_msg_id: q146.client_msg_id };
+    api(path146, { method: 'POST', timeoutMs: 10000,
+      body: payload146 }).then(function () {
+      queue146Save(queue146Load().filter(function (x) {
+        return x.client_msg_id !== q146.client_msg_id; }));
+      toast('📥 Geparkte Nachricht gesendet.');
+      queue146Flushing = false;
+      queue146Flush();
+    }).catch(function (e) {
+      queue146Flushing = false;
+      if (e && e.status >= 400 && e.status < 500 &&
+          e.status !== 401 && e.status !== 408 &&
+          e.status !== 429) {
+        queue146Save(queue146Load().filter(function (x) {
+          return x.client_msg_id !== q146.client_msg_id; }));
+        toast('Geparkte Nachricht nicht gesendet: ' +
+          (e.message || 'abgelehnt.'));
+        queue146Flush();
+      }
+      /* Netz/401/429: ehrlich geparkt lassen. */
+    });
+  }
+  window.addEventListener('online', queue146Flush);
   function sendTextMessage(kind) {
     var ui = textUi(kind);
     if (!ui.input) return;
@@ -15038,6 +16079,17 @@
       payload = { user_id: idNum(targetId), body: body,
                   client_msg_id: pending.id };
       reload = function () { return loadFriendMessages(false); };
+    }
+    if (!navigator.onLine) { /*146 offline parken*/
+      if (queue146Add(kind, targetId, body, pending.id)) {
+        delete state.textPendingIds[draftKey];
+        if (ui.input.value === raw ||
+            ui.input.value.trim() === body) ui.input.value = '';
+        saveTextDraft(kind); syncTextUi(kind);
+        toast('📥 Offline geparkt – wird bei Verbindung ' +
+          'gesendet. Noch nicht gesendet.');
+      } else toast('Queue voll (20). Nachricht bleibt im Feld.');
+      return;
     }
     state.busy[busyKey] = true; syncTextUi(kind);
     /* 129/8306: Creator/Admin ohne joined erst
@@ -15104,6 +16156,20 @@
       persistTextDrafts134(); /* 134 gesendeter Entwurf weg */
     }).catch(function (e) {
       /* 129/8304: hier landen nur Join-/POST-Fehler. */
+      /*146 Netzfehler/Timeout: echt parken (client_msg_id
+        dedupe), Feld leeren, Status ehrlich geparkt. */
+      if ((!e || !e.status || e.timeout) &&
+          queue146Add(kind, targetId, body, pending.id)) {
+        delete state.textPendingIds[draftKey];
+        if (String(textTargetId(kind)) === String(targetId) &&
+            (ui.input.value === raw ||
+             ui.input.value.trim() === body)) {
+          ui.input.value = ''; saveTextDraft(kind);
+        }
+        toast('📥 Verbindung weg – Nachricht geparkt, ' +
+          'wird bei Verbindung gesendet.');
+        return;
+      }
       /* Entwurf + client_msg_id bleiben fuer ehrlichen Retry. */
       toast(e.message || 'Nachricht konnte nicht gesendet werden.');
       if (focusComposer145 && !state.openSheet &&
@@ -15141,8 +16207,24 @@
 
   /* ================= Start ================= */
   setView('rooms');
+  /*146: Home-Suche landet echt in der Personensuche (Freunde)
+     und sucht den uebergebenen Begriff sofort (max. 80 Zeichen). */
+  try {
+    var start146 = new URLSearchParams(location.search);
+    if (start146.get('view') === 'friends') {
+      showTab('friends');
+      var qStart146 = (start146.get('q') || '').slice(0, 80);
+      if (qStart146 && els.peopleSearch) {
+        els.peopleSearch.value = qStart146;
+        els.peopleSearch.dispatchEvent(new Event('input'));
+      } else if (els.peopleSearch) {
+        els.peopleSearch.focus({ preventScroll: true });
+      }
+    }
+  } catch (e146) { /* kaputte URL = normaler Start */ }
   renderRooms();          // zeigt ehrlich „werden geladen …“
   loadRooms();
   loadFriendThreads();    /* 114/6841 Einzel-Chats in der Liste */
   loadBadges();           // echte Zähler: Follow-Anfragen + Match-Postfach
+  queue146Flush(); /*146 geparkte Nachrichten bei Start*/
 })();
