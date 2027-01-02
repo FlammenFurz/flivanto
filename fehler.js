@@ -1,6 +1,13 @@
+/* Flivanto Fehlerdatei 149 (KI7 10361-10370): Version
+   2027.01.02-145. Automatisch JS/Lade/Promise/Konsole/CSP/
+   Offline/API (fetch+XHR, nur Route+Status, nie Body).
+   Scrub neu: Kennwort/Sicherheitsantwort auch ohne ist/:
+   (vergessen/falsch bleibt lesbar), schrieb mir ohne :,
+   Nachricht von X:, wohne in Stadt, JWT eyJ, Amex-Karte.
+   Keine Passwoerter/privaten Inhalte, nichts auto gesendet. */
 /* Flivanto Fehlerdatei 147: Version 2027.01.02-144,
 /* Flivanto Fehlerdatei 148 (KI4 10231-10240): Version
-   2027.01.02-144. Scrub neu: Kennwort/Sicherheits-
+   2027.01.02-145. Scrub neu: Kennwort/Sicherheits-
    antwort, Chatverlauf/Transkript/schrieb mir, Gruppen-/
    Raum-/Chatname, Benutzer:/Nutzer Name, Geburtstag als
    Textdatum, Adresse/Wohnadresse, API-IDs in chat-rooms/
@@ -9,7 +16,7 @@
 /* Flivanto Fehlerdatei 147: Version 2027.01.02-143,
    Summary ohne Inhalte (flvErrorSummary), Clean wie 145. */
 /* Flivanto Fehlerdatei 147 (KI7 10161-10170): Version
-   2027.01.02-144. Scrub neu: api key (Leerzeichen),
+   2027.01.02-145. Scrub neu: api key (Leerzeichen),
    Passphrase/Wiederherstellungs-/Recovery-Code, private
    key, TOTP, otp ist <Code>, message is/war, DM/
    Direktnachricht, Name:/Vorname/Nachname, Stadt/Wohnort,
@@ -48,7 +55,7 @@
    Auch alte Eintraege
    werden beim Laden/Export erneut bereinigt und zurueck-
    geschrieben, damit nichts Privates in der Datei bleibt. */
-(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-144',timer=0,queue=[];
+(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-146',timer=0,queue=[];
 var AREAS=['Home','Chat/Dating','Live','Spiele','Profil','Wallet','Support','Admin','News'];
 function scrubPath148(m){var keep={me:1,self:1,discover:1,matches:1,nearby:1,messages:1,voice:1,join:1,report:1,visibility:1,blocks:1,admin:1,reports:1,action:1,'friend-text':1,'friend-voice':1,'bug-reports':1,avatar:1,banner:1,invite:1,requests:1,members:1,leave:1,delete:1,read:1,typing:1};
  var coll={users:1,user:1,avatar:1,banner:1,profile:1,friends:1,blocks:1,'chat-rooms':1,rooms:1,room:1,matches:1,live:1,events:1,'bug-reports':1,reports:1,support:1,wallet:1,shop:1,games:1,news:1,gifts:1,subscriptions:1,sessions:1,dating:1,inbox:1,chat:1};
@@ -85,6 +92,12 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
  .replace(/\b([Nn]utzer|[Bb]enutzer)\s+[A-ZÄÖÜ][a-zäöüß-]{2,}(?:\s+[A-ZÄÖÜ][a-zäöüß-]{2,})?/g,'$1 [Name]') /*148 Nutzer Max Mustermann*/
  .replace(/\b(geburtstag|geboren|geburtsdatum)\b[^\n]{0,24}?\b\d{1,2}\.\s*(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+\d{4}\b/gi,'$1 [Datum]') /*148 Textdatum*/
  .replace(/\b(wohnadresse|adresse|anschrift)\b\s*(?:ist|lautet|[:=])\s*[^\n]*/gi,'$1: [Adresse]') /*148 Adresse ganz, nicht nur Strasse*/
+ .replace(/\b(kennwort|sicherheitsantwort|sicherheitsfrage)\b\s+(?!(?:vergessen|falsch|geht|kaputt|aendern|ändern|zuruecksetzen|zurücksetzen)\b)[^\n]*/gi,'$1=[entfernt]') /*149 ohne ist/:, Fehlerwort bleibt*/
+ .replace(/\b(schrieb(?: mir| dir| uns)?)\s+(?!nicht\b|keine\b)[^\n]{4,}/gi,'$1: [Inhalt]') /*149 ohne Doppelpunkt*/
+ .replace(/\b(nachricht|dm|privatnachricht|direktnachricht)\s+von\s+[^:\n]{1,40}:\s*[^\n]*/gi,'$1: [Inhalt]') /*149 Nachricht von X:*/
+ .replace(/\b(wohne|wohnt|lebe|lebt)\s+in\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 in [Ort]') /*149 Wohnort*/
+ .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[entfernt]') /*149 JWT ganz*/
+ .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g,'[Karte]') /*149 Amex*/
  .replace(/Bearer\s+\S+/gi,'Bearer [entfernt]')
  .replace(/\b(authorization|basic)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi,'$1=[entfernt]') /* 142 Basic-Zugangsdaten */
  .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w-]+(?:\s*\.\s*[\w-]+)+/gi,'[E-Mail]') /* 142/145 [at]-Mail */
@@ -226,6 +239,22 @@ if(window.fetch&&!window.fetch.__flv142){var origFetch142=window.fetch;
    function(e){if(e&&e.name!=='AbortError')apiLog(path,'keine Verbindung')});
   return result};
  wrappedFetch142.__flv142=1;window.fetch=wrappedFetch142}
+/*149/10361: XHR wie fetch automatisch (nur eigene /api/-Route
+  + Status, nie Body/Passwort), Dedupe ueber apiLog. */
+if(window.XMLHttpRequest&&!window.XMLHttpRequest.__flv149){var X149=window.XMLHttpRequest;
+ var open149=X149.prototype.open,send149=X149.prototype.send;
+ X149.prototype.open=function(m,u){try{var url149=new URL(u,location.href);
+  this.__flv149=(url149.origin===location.origin&&url149.pathname.indexOf('/api/')===0)
+   ?scrubPath148(url149.pathname):''}catch(e){this.__flv149=''}
+  return open149.apply(this,arguments)};
+ X149.prototype.send=function(){var self149=this;
+  if(self149.__flv149){self149.addEventListener('load',function(){
+    if(self149.status>=400&&[401,403,404].indexOf(self149.status)<0)
+     apiLog(self149.__flv149,'HTTP '+self149.status)});
+   self149.addEventListener('error',function(){
+    apiLog(self149.__flv149,'keine Verbindung')})}
+  return send149.apply(this,arguments)};
+ X149.__flv149=1}
 window.flvErrorText=function(maxLen){var a=load();
  var head='Flivanto Fehlerdatei\nVersion: '+V+'\nGerät: '+device()+
   '\nErstellt: '+new Date().toLocaleString('de-DE')+

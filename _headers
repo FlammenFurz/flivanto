@@ -269,10 +269,10 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-/ui148.js
+/ui150.js
   Cache-Control: no-cache
   X-Robots-Tag: noindex, nofollow
-/ui148.css
+/ui150.css
   Cache-Control: no-cache
   X-Robots-Tag: noindex, nofollow
 /recht.html
@@ -300,10 +300,10 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 148 (KI10 10291-10300): Version 2027.01.02-144,
-# mensch3d148 aktuell no-cache, mensch3d147/alt 410 per
+# Snapshot 148 (KI10 10291-10300): Version 2027.01.02-145,
+# mensch3d150 aktuell no-cache, mensch3d147/alt 410 per
 # Firewall (hier nur no-store/noindex, kein 302).
-/games/mensch3d148.js
+/games/mensch3d150.js
   Cache-Control: no-cache
   X-Robots-Tag: noindex, nofollow
 /AUDIT148-KI10.md
@@ -313,5 +313,28 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /CLEANUP148-PLAN.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Snapshot 149 (KI10 10391-10400): Version 2027.01.02-145,
+# mensch3d150/ui149 aktuell no-cache, mensch3d148/ui148
+# alt 410 per Firewall (hier nur no-store/noindex, kein 302).
+# Update nur App-Neustart, APK 5.7/50 selten kein Zwang.
+/games/mensch3d148.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/ui150.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/ui150.css
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT149-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS149-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/CLEANUP149-PLAN.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow

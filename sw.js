@@ -1,14 +1,17 @@
-// Snapshot 147: Version 2027.01.02-144,
-// Logo/Icon/Fehlerdatei ?v=144. Shell netz-zuerst nur
-// Snapshot 147 (KI9 10181-10190): Version 2027.01.02-144,
-// Snapshot 148 (KI2 10211-10220): Version 2027.01.02-144,
-// Dating/Lupe, Refs ?v=144 (Integrator: Live/Spiele/Backend).
+// Snapshot 149 (KI10 10391-10400): Version 2027.01.02-145,
+// Update nur App-Neustart, APK 5.7/50 selten kein Zwang,
+// PWA Offline-Queue Sync-Anstoss, alte Caches weg.
+// Snapshot 147: Version 2027.01.02-145,
+// Logo/Icon/Fehlerdatei ?v=146. Shell netz-zuerst nur
+// Snapshot 147 (KI9 10181-10190): Version 2027.01.02-145,
+// Snapshot 148 (KI2 10211-10220): Version 2027.01.02-145,
+// Dating/Lupe, Refs ?v=146 (Integrator: Live/Spiele/Backend).
 // Snapshot 147: Version 2027.01.02-143,
-// Logo/Icon/Fehlerdatei ?v=144. Shell netz-zuerst nur
+// Logo/Icon/Fehlerdatei ?v=146. Shell netz-zuerst nur
 // Snapshot 147 (KI9 10181-10190): Version 2027.01.02-143,
-// Snapshot 148 (KI9 10281-10290): Version 2027.01.02-144,
-// Logo/Icon/Fehlerdatei ?v=144, ehrliche Offline-Seite.
-// Logo/Icon/Fehlerdatei ?v=144, neues Logo. Shell netz-zuerst nur
+// Snapshot 148 (KI9 10281-10290): Version 2027.01.02-145,
+// Logo/Icon/Fehlerdatei ?v=146, ehrliche Offline-Seite.
+// Logo/Icon/Fehlerdatei ?v=146, neues Logo. Shell netz-zuerst nur
 // beim Start/Neustart, Bereiche+Version-Assets cache-
 // zuerst: kein Versions-Mix/Banner/Pause waehrend Nutzung.
 // Web-Update nur bei App-Neustart automatisch ohne
@@ -16,9 +19,9 @@
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-144';
+const VERSION='2027.01.02-146';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest?v=144','/fehler.js?v=144','/ui148.js?v=144','/ui148.css?v=144','/recht.html','/logo.svg?v=144','/icon.svg?v=144','/icon-192.png?v=144','/icon-512.png?v=144','/icon-maskable-512.png?v=144','/icon-180.png?v=144','/chat/index.html','/chat/chat.css?v=144','/chat/chat.js?v=144','/profile/index.html','/profile/profile.css?v=144','/profile/profile.js?v=144']; /*146 Offline: Shell+ui147/Recht+Chat/Dating+Profil precached, /api nie*/
+const CORE=['/','/index.html','/manifest.webmanifest?v=146','/fehler.js?v=146','/ui150.js?v=146','/ui150.css?v=146','/recht.html','/logo.svg?v=146','/icon.svg?v=146','/icon-192.png?v=146','/icon-512.png?v=146','/icon-maskable-512.png?v=146','/icon-180.png?v=146','/chat/index.html','/chat/chat.css?v=146','/chat/chat.js?v=146','/profile/index.html','/profile/profile.css?v=146','/profile/profile.js?v=146']; /*149 Offline: Shell+ui149/Recht+Chat/Profil precached, /api nie*/
 /*148/KI9: Offline-Navigation ehrlich mit Rueckweg statt
    nacktem Text; Nicht-Navigation bleibt schlicht 503. */
 const offlineResp=req=>req.mode==='navigate'
@@ -27,7 +30,7 @@ const offlineResp=req=>req.mode==='navigate'
   +'<title>Flivanto offline</title></head>'
   +'<body style="margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;padding:24px">'
   +'<h1>Offline</h1><p>Diese Seite ist noch nicht gespeichert und braucht Internet. '
-  +'Gespeicherte Seiten (Start, Chat, Profil, Recht) gehen auch offline.</p>'
+  +'Gespeicherte Seiten (Start, Chat, Profil, Recht) gehen auch offline, geparkte Textnachrichten werden bei Verbindung gesendet.</p>'
   +'<p><a href="/" style="color:#00F5D4;font-weight:800">Zur Startseite</a></p></body></html>',
   {status:503,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}})
  :new Response('Offline – diese Seite ist noch nicht gespeichert.',
@@ -84,6 +87,18 @@ self.addEventListener('message',e=>{
   if(e.data&&e.data.type==='flivanto:get-version'
      &&e.ports&&e.ports[0])
     e.ports[0].postMessage({type:'flivanto:version',version:VERSION});
+});
+/*149/KI10 PWA Offline-Queue: Background-Sync stoesst nur
+   offene Fenster zum echten Senden an (Queue liegt konto-
+   gebunden im Chat, SW sendet selbst nichts und erfindet
+   keinen Erfolg). Kein Fenster = bleibt ehrlich geparkt,
+   naechster Start/online sendet. Kein Update-Banner. */
+self.addEventListener('sync',e=>{
+  if(e.tag!=='flivanto-msg-queue149')return;
+  e.waitUntil(self.clients.matchAll({type:'window',
+    includeUncontrolled:true}).then(cs=>Promise.all(
+    cs.map(c=>{try{c.postMessage(
+      {type:'flivanto:queue-flush149'})}catch(_){}}))));
 });
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);

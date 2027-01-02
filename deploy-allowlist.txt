@@ -1,18 +1,16 @@
-# Snapshot 148 Version 2027.01.02-144 Aufgaben10201-10300
+# Snapshot 150 Version 2027.01.02-146 Aufgaben10401-10900 (50 KIs)
 # NICHT veroeffentlicht. Nur diese Pfade deployen
 # (schema/migrations/*.md/MANIFEST bleiben draussen).
 # src -> functions/_src (keine Pages-Route, nie /src),
 # functions/_src im Deploy Pflicht. games: genau
-# mensch3d148 (147/alt verboten, make-deploy prueft hart:
-# Version -144, ?v=144, APK 5.7/50 Hash, Update nur
-# Neustart, News 148 genau 1x, Beta/Domain/Spam,
+# mensch3d150 (149/alt verboten, make-deploy prueft hart:
+# Version -146, ?v=146, APK 5.7/50 Hash, Update nur
+# Neustart selten kein Zwang, PWA Offline-Queue Sync,
+# News 150 genau 1x, Beta/Domain/Spam,
 # functions/_src=src, genau 8 Spiele, Geloeschtes 410,
-# nur Roboter-Haken, ui148.js/css + recht.html Pflicht,
-# Deploy genau 39 Dateien: assistant.js in profile.js,
-# Spiele-Katalog in mensch3d148.js, kein maskable-SVG;
-# 148/KI10: 50 Bots TEST_BOT_MAX=50 + is_test_bot,
-# Support support_bug_reports, Admin versteckt DB
-# (admin_mode nur Haupt-Admin) hart geprueft).
+# nur Roboter-Haken, ui150.js/css + recht.html Pflicht,
+# Deploy genau 39 Dateien, kein maskable-SVG,
+# 50 Bots/Support/Admin-DB Marker hart geprueft).
 _headers
 _redirects
 app-version.json
@@ -33,6 +31,6 @@ games
 live
 profile
 src -> functions/_src
-ui148.js
-ui148.css
+ui150.js
+ui150.css
 recht.html

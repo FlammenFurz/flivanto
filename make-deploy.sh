@@ -1,5 +1,5 @@
 #!/bin/sh
-# Snapshot 148 Version 2027.01.02-144 Aufgaben10201-10300 (KI10 10291-10300)
+# Snapshot 150 Version 2027.01.02-146 Aufgaben10401-10900 (50 KIs)
 # NICHT veroeffentlicht (Integrator):
 # sauberer Deploy aus der
 # Allowlist (nie Arbeitsordner: schema/migrations/Doku
@@ -7,7 +7,7 @@
 # keine Route, nie oeffentlich /src), Entry-Import
 # ../_src/router.js hart verifiziert, functions/_src im
 # Arbeitsordner muss exakt src entsprechen. games: genau
-# mensch3d148, 147/alt verboten. Hart geprueft:
+# mensch3d150, 148/alt verboten. Hart geprueft:
 # functions/_src=src (genau 7 Module), genau 8 Spiele,
 # Geloeschtes bleibt 410 (kein Deploy-Ordner/302 dafuer),
 # nur Roboter-Haken (kein Captcha-Widget), Download/
@@ -153,34 +153,34 @@ if grep -R -i -E -q 'cdn\.jsdelivr|unpkg\.com|cdnjs|fonts\.googleapis|fonts\.gst
     "$OUT/index.html" "$OUT/chat" "$OUT/live" "$OUT/games" "$OUT/profile" "$OUT/sw.js" "$OUT/fehler.js"; then
   echo "FEHLER: CDN-Link im Deploy (eigenes CSS/JS Pflicht)" >&2; exit 1
 fi
-# 148: Web-Version ueberall 2027.01.02-144, kein ?v=143,
-# News 148 oben genau 1x, Home Neu in 148, genau 1x const VERSION,
-# Deploy genau 39 Dateien inkl. functions/_src+mensch3d148
+# 148: Web-Version ueberall 2027.01.02-146, kein ?v=146,
+# News 150 oben genau 1x, Home Neu in 150, genau 1x const VERSION,
+# Deploy genau 39 Dateien inkl. functions/_src+mensch3d150
 # (143: 3x = SyntaxError/Shell tot), Nav Home/Dating/Live/
 # Chat/Spiele/Profil, keine doppelten Script-Refs Spiele, APK 5.7/50 + Hash, Update
 # nur Neustart (kein self.skipWaiting/clients.claim im SW),
 # Beta-Text sichtbar (gateNote-Zeile, nicht nur News/Kommentar).
-if ! grep -q "VERSION='2027.01.02-144'" "$OUT/sw.js" \
-    || ! grep -q "const VERSION='2027.01.02-144'" "$OUT/index.html" \
-    || ! grep -q "V='2027.01.02-144'" "$OUT/fehler.js" \
-    || ! grep -q '"webVersion": "2027.01.02-144"' "$OUT/app-version.json" \
-    || ! grep -q '"version": "2027.01.02-144"' "$OUT/index.html" \
-    || ! grep -q 'Neu in 148' "$OUT/index.html" \
-    || ! grep -q '?v=144' "$OUT/manifest.webmanifest"; then
-  echo "FEHLER: Version nicht 2027.01.02-144 ueberall" >&2
+if ! grep -q "VERSION='2027.01.02-146'" "$OUT/sw.js" \
+    || ! grep -q "const VERSION='2027.01.02-146'" "$OUT/index.html" \
+    || ! grep -q "V='2027.01.02-146'" "$OUT/fehler.js" \
+    || ! grep -q '"webVersion": "2027.01.02-146"' "$OUT/app-version.json" \
+    || ! grep -q '"version": "2027.01.02-146"' "$OUT/index.html" \
+    || ! grep -q 'Neu in 150' "$OUT/index.html" \
+    || ! grep -q '?v=146' "$OUT/manifest.webmanifest"; then
+  echo "FEHLER: Version nicht 2027.01.02-146 ueberall" >&2
   exit 1
 fi
-if grep -R -E -q '\?v=143["'"'"']' "$OUT/index.html" "$OUT/chat" "$OUT/live" \
+if grep -R -E -q '\?v=144["'"'"']' "$OUT/index.html" "$OUT/chat" "$OUT/live" \
     "$OUT/games" "$OUT/profile" "$OUT/manifest.webmanifest" "$OUT/sw.js"; then
-  echo "FEHLER: alte Referenz ?v=143 im Deploy" >&2; exit 1
+  echo "FEHLER: alte Referenz ?v=144 im Deploy" >&2; exit 1
 fi
-n_ver=$(grep -c "const VERSION='2027.01.02-144'" "$OUT/index.html" || true)
+n_ver=$(grep -c "const VERSION='2027.01.02-146'" "$OUT/index.html" || true)
 if [ "$n_ver" != 1 ]; then
-  echo "FEHLER: index braucht genau 1x const VERSION -144, gefunden: $n_ver" >&2; exit 1
+  echo "FEHLER: index braucht genau 1x const VERSION -145, gefunden: $n_ver" >&2; exit 1
 fi
-nav_order=$(grep -o 'data-nav="[a-z]*"' "$OUT/index.html" | head -n 6 | tr '\n' ' ')
-if [ "$nav_order" != 'data-nav="home" data-nav="dating" data-nav="live" data-nav="chat" data-nav="spiele" data-nav="profil" ' ]; then
-  echo "FEHLER: Nav-Reihenfolge nicht Home/Dating/Live/Chat/Spiele/Profil: $nav_order" >&2; exit 1
+nav_order=$(grep -o 'data-nav="[a-z]*"' "$OUT/index.html" | head -n 5 | tr '\n' ' ')
+if [ "$nav_order" != 'data-nav="home" data-nav="dating" data-nav="live" data-nav="chat" data-nav="profil" ' ]; then
+  echo "FEHLER: Nav-Reihenfolge nicht Home/Dating/Live/Chat/Profil (5 Tabs, Spiele-Karte Home): $nav_order" >&2; exit 1
 fi
 if ! grep -q 'id="navDating" hidden' "$OUT/index.html"; then
   echo "FEHLER: Dating-Nav muss ohne Dating-Profil versteckt starten" >&2; exit 1
@@ -216,14 +216,14 @@ fi
 # 126/8098: Spiele genau eine mensch3d-Version (125 oder
 # 126, je nachdem ob die Spiele-KI schon umgestellt hat),
 # nie beide, nie keine, nie das alte 124.
-for old130 in 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147; do
+for old130 in 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149; do
   if [ -e "$OUT/games/mensch3d$old130.js" ]; then
-    echo "FEHLER: Deploy darf kein games/mensch3d$old130.js enthalten (148 statt alt)" >&2
+    echo "FEHLER: Deploy darf kein games/mensch3d$old130.js enthalten (150 statt alt)" >&2
     exit 1
   fi
 done
-if [ ! -f "$OUT/games/mensch3d148.js" ]; then
-  echo "FEHLER: Deploy braucht genau games/mensch3d148.js" >&2
+if [ ! -f "$OUT/games/mensch3d150.js" ]; then
+  echo "FEHLER: Deploy braucht genau games/mensch3d150.js" >&2
   exit 1
 fi
 # 139: genau eine mensch3d*.js insgesamt (kein 140+/Duplikat).
@@ -305,7 +305,7 @@ fi
 for bad in schema.sql migrations src create feed DEPLOY.md TESTS.md \
     AUDIT114.md AUDIT115.md AUDIT116.md AUDIT117.md AUDIT118.md \
     AUDIT119.md AUDIT120.md AUDIT121-KI8.md AUDIT121.md AUDIT121-KI10.md \
-    AUDIT122-KI10.md AUDIT122.md AUDIT123-KI10.md AUDIT123.md AUDIT124-KI10.md AUDIT124.md AUDIT125-KI10.md AUDIT125.md AUDIT126-KI10.md AUDIT126.md AUDIT127-KI10.md AUDIT127.md AUDIT128.md AUDIT129-KI10.md AUDIT129.md AUDIT130-KI10.md AUDIT130.md AUDIT131.md AUDIT132-KI10.md AUDIT132.md AUDIT133-KI10.md AUDIT133.md AUDIT134-KI9.md AUDIT134.md AUDIT135-KI9.md AUDIT135.md TESTS134.md TESTS135.md TESTS136.md AUDIT136.md AUDIT137.md TESTS137.md AUDIT138-KI10.md AUDIT139-KI10.md AUDIT143-KI10.md TESTS143.md AUDIT144-KI10.md AUDIT145.md AUDIT146-KI10.md AUDIT146.md TESTS146.md CLEANUP146.md AUDIT148-KI10.md TESTS148-KI10.md CLEANUP148-PLAN.md AUDIT147-KI10.md TESTS147-KI10.md CLEANUP147-PLAN.md profile/assistant.js live/games.js icon-maskable.svg games/mensch3d147.js games/mensch3d146.js TESTS145.md CLEANUP145.md games/mensch3d145.js games/mensch3d143.js games/mensch3d142.js TESTS138.md TESTS139.md AUDIT138.md AUDIT139.md TESTS129.md TESTS130.md TESTS131.md TESTS132.md TESTS133.md games/mensch3d132.js games/mensch3d133.js games/mensch3d134.js TESTS126.md TESTS125.md TESTS124.md games/mensch3d124.js TESTS123.md TESTS122.md TESTS117.md TESTS118.md TESTS119.md TESTS121.md \
+    AUDIT122-KI10.md AUDIT122.md AUDIT123-KI10.md AUDIT123.md AUDIT124-KI10.md AUDIT124.md AUDIT125-KI10.md AUDIT125.md AUDIT126-KI10.md AUDIT126.md AUDIT127-KI10.md AUDIT127.md AUDIT128.md AUDIT129-KI10.md AUDIT129.md AUDIT130-KI10.md AUDIT130.md AUDIT131.md AUDIT132-KI10.md AUDIT132.md AUDIT133-KI10.md AUDIT133.md AUDIT134-KI9.md AUDIT134.md AUDIT135-KI9.md AUDIT135.md TESTS134.md TESTS135.md TESTS136.md AUDIT136.md AUDIT137.md TESTS137.md AUDIT138-KI10.md AUDIT139-KI10.md AUDIT143-KI10.md TESTS143.md AUDIT144-KI10.md AUDIT145.md AUDIT146-KI10.md AUDIT146.md TESTS146.md CLEANUP146.md AUDIT149-KI10.md TESTS149-KI10.md CLEANUP149-PLAN.md AUDIT148-KI10.md TESTS148-KI10.md CLEANUP148-PLAN.md AUDIT147-KI10.md TESTS147-KI10.md CLEANUP147-PLAN.md profile/assistant.js live/games.js icon-maskable.svg games/mensch3d149.js ui149.js ui149.css games/mensch3d148.js games/mensch3d147.js games/mensch3d146.js ui148.js ui148.css TESTS145.md CLEANUP145.md games/mensch3d145.js games/mensch3d143.js games/mensch3d142.js TESTS138.md TESTS139.md AUDIT138.md AUDIT139.md TESTS129.md TESTS130.md TESTS131.md TESTS132.md TESTS133.md games/mensch3d132.js games/mensch3d133.js games/mensch3d134.js TESTS126.md TESTS125.md TESTS124.md games/mensch3d124.js TESTS123.md TESTS122.md TESTS117.md TESTS118.md TESTS119.md TESTS121.md \
     TESTS120.md TESTS120-KI7.md KI3-120.md MANIFEST.sha256 deploy-allowlist.txt make-deploy.sh \
     dockerfile package-lock.json terraform.tfstate; do
   if [ -e "$OUT/$bad" ]; then
@@ -313,7 +313,7 @@ for bad in schema.sql migrations src create feed DEPLOY.md TESTS.md \
     exit 1
   fi
 done
-BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d125.js -o -iname mensch3d126.js -o -iname mensch3d127.js -o -iname mensch3d128.js -o -iname mensch3d129.js -o -iname mensch3d130.js -o -iname mensch3d131.js -o -iname mensch3d132.js -o -iname mensch3d133.js -o -iname mensch3d134.js -o -iname mensch3d135.js -o -iname mensch3d136.js -o -iname mensch3d137.js -o -iname mensch3d138.js -o -iname mensch3d139.js -o -iname mensch3d140.js -o -iname mensch3d141.js -o -iname mensch3d142.js -o -iname mensch3d143.js -o -iname mensch3d144.js -o -iname mensch3d145.js -o -iname mensch3d146.js -o -iname mensch3d147.js -o -iname ui147.js -o -iname ui147.css -o -iname assistant.js -o -iname icon-maskable.svg'
+BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d125.js -o -iname mensch3d126.js -o -iname mensch3d127.js -o -iname mensch3d128.js -o -iname mensch3d129.js -o -iname mensch3d130.js -o -iname mensch3d131.js -o -iname mensch3d132.js -o -iname mensch3d133.js -o -iname mensch3d134.js -o -iname mensch3d135.js -o -iname mensch3d136.js -o -iname mensch3d137.js -o -iname mensch3d138.js -o -iname mensch3d139.js -o -iname mensch3d140.js -o -iname mensch3d141.js -o -iname mensch3d142.js -o -iname mensch3d143.js -o -iname mensch3d144.js -o -iname mensch3d145.js -o -iname mensch3d146.js -o -iname mensch3d147.js -o -iname mensch3d148.js -o -iname mensch3d149.js -o -iname ui149.js -o -iname ui149.css -o -iname ui147.js -o -iname ui147.css -o -iname ui148.js -o -iname ui148.css -o -iname assistant.js -o -iname icon-maskable.svg'
 # shellcheck disable=SC2086
 if find "$OUT" \( $BADFIND \) | grep -q .; then
   echo "FEHLER: Verbotene Datei im Deploy-Ordner gefunden" >&2
@@ -362,9 +362,9 @@ find "$OUT" -type f -print | while IFS= read -r f; do
       exit 1 ;;
   esac
 done
-# 148/KI10: ui148+recht im Deploy, Register terms
-# kanonisch (kein agb-Feld), News 148 genau 1x.
-for req146 in ui148.js ui148.css recht.html; do
+# 148/KI10: ui149+recht im Deploy, Register terms
+# kanonisch (kein agb-Feld), News 150 genau 1x.
+for req146 in ui150.js ui150.css recht.html; do
   if [ ! -f "$OUT/$req146" ]; then
     echo "FEHLER: $req146 fehlt im Deploy" >&2; exit 1
   fi
@@ -375,13 +375,13 @@ if ! grep -q 'name="terms"' "$OUT/index.html" \
     || grep -q "body.agb" "$OUT/functions/_src/app.js"; then
   echo "FEHLER: Register terms/agb nicht vereinheitlicht" >&2; exit 1
 fi
-n_news148=$(grep -c '"version": "2027.01.02-144"' "$OUT/index.html" || true)
+n_news148=$(grep -c '"version": "2027.01.02-146"' "$OUT/index.html" || true)
 if [ "$n_news148" != 1 ]; then
-  echo "FEHLER: News 148 genau 1x, gefunden: $n_news148" >&2; exit 1
+  echo "FEHLER: News 150 genau 1x, gefunden: $n_news148" >&2; exit 1
 fi
-if ! grep -q "CURRENT_MENSCH_FILE = 'mensch3d148.js'" \
+if ! grep -q "CURRENT_MENSCH_FILE = 'mensch3d150.js'" \
     "$OUT/functions/_src/firewall.js"; then
-  echo "FEHLER: Firewall CURRENT_MENSCH_FILE nicht 148" >&2; exit 1
+  echo "FEHLER: Firewall CURRENT_MENSCH_FILE nicht 150" >&2; exit 1
 fi
 # 148/KI10 10291-10300: genau 39 Dateien hart, 50 Bots
 # erkennbar, Support-Bug-Reports, Admin versteckt DB.
@@ -396,9 +396,21 @@ if ! grep -q 'const TEST_BOT_MAX = 50' "$OUT/functions/_src/app.js" \
     || ! grep -q 'isMainAdmin(u) ? { admin_mode: modeOn }' "$OUT/functions/_src/app.js"; then
   echo "FEHLER: 50 Bots/Support/Admin-DB Marker fehlt" >&2; exit 1
 fi
-if [ -e "$OUT/ui147.js" ] || [ -e "$OUT/ui147.css" ] \
+if [ -e "$OUT/ui148.js" ] || [ -e "$OUT/ui148.css" ] \
+    || [ -e "$OUT/ui147.js" ] || [ -e "$OUT/ui147.css" ] \
+    || [ -e "$OUT/games/mensch3d148.js" ] \
     || [ -e "$OUT/games/mensch3d147.js" ]; then
-  echo "FEHLER: alte ui147/mensch3d147 im Deploy" >&2; exit 1
+  echo "FEHLER: alte ui148/mensch3d148 im Deploy" >&2; exit 1
+fi
+# 149/KI10 10391-10400: Update nur Neustart/APK selten kein
+# Zwang + PWA Offline-Queue + kein maskable-SVG hart.
+if ! grep -q '"apkUpdate": "rare-monthly-or-important-only"' "$OUT/app-version.json" \
+    || ! grep -q 'flivanto-msg-queue149' "$OUT/sw.js" \
+    || ! grep -q 'flivanto-msg-queue149' "$OUT/chat/chat.js" \
+    || ! grep -q 'queue149RegisterSync' "$OUT/chat/chat.js" \
+    || ! grep -q 'flivanto:queue-flush149' "$OUT/chat/chat.js" \
+    || grep -q 'icon-maskable.svg' "$OUT/manifest.webmanifest"; then
+  echo "FEHLER: Update/APK/Offline-Queue/Manifest 149 verletzt" >&2; exit 1
 fi
 trap - EXIT
 echo "OK: $(find "$OUT" -type f | wc -l | tr -d ' ') Dateien in $OUT"

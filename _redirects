@@ -210,3 +210,11 @@
 /AUDIT148*  /  302
 /TESTS148*  /  302
 /CLEANUP148*  /  302
+
+# Snapshot 149: Arbeitsordner/Audit nie deployen
+/s149-ki10/*  /  302
+/snapshot149-ki*/*  /  302
+/deploy-snapshot149/*  /  302
+/AUDIT149*  /  302
+/TESTS149*  /  302
+/CLEANUP149*  /  302

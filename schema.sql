@@ -4500,3 +4500,19 @@ CREATE TABLE IF NOT EXISTS coin_refund_revokes148(purchase_id INTEGER PRIMARY KE
 CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_kind148 ON wallet_transactions(user_id,kind,id DESC);
 INSERT OR IGNORE INTO operator_migrations(name)
   VALUES('snapshot148-aufgaben-10261-10270');
+
+-- Snapshot149 KI7 (10361-10370), Version 2027.01.02-145.
+-- Fehlerdatei/Support/Bots/DSGVO/Admin-KPI: nur Indizes,
+-- kein Seed, keine Daten/Wallet anfassen.
+CREATE INDEX IF NOT EXISTS idx_support_bug_cat149
+  ON support_bug_reports(category,status,id DESC);
+CREATE INDEX IF NOT EXISTS idx_reports_reporter_status149
+  ON reports(reporter_id,status,id DESC);
+CREATE INDEX IF NOT EXISTS idx_referrals146_status149
+  ON referrals146(status,inviter_id,invitee_id);
+CREATE INDEX IF NOT EXISTS idx_coin_refund_revokes149_user
+  ON coin_refund_revokes148(user_id,purchase_id);
+CREATE INDEX IF NOT EXISTS idx_chat_drafts149_user
+  ON chat_drafts(user_id,updated_at DESC);
+INSERT OR IGNORE INTO operator_migrations(name)
+  VALUES('snapshot149-aufgaben-10361-10370');
