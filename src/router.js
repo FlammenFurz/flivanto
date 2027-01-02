@@ -459,7 +459,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-144'; // 143/KI10
+export const FLIVANTO_VERSION = '2027.01.02-146'; // 149/KI7 10361-10370
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -2615,6 +2615,15 @@ export async function handleRequest(request,env){
   // nie in DB/Admin-Liste landen. Idempotency-Key-Header
   // wird Body-Key, wenn keiner gesetzt ist.
   const redact135=v=>typeof v!=='string'?v:v
+    /* 149/10362-63: auch 'Passwort ist ...'/Kennwort/JWT/
+       Handy/Karte (app.js scrubbt zusaetzlich serverseitig). */
+    .replace(/\b(passwort|password|passwd|pwd|kennwort|zugangsdaten|sicherheitsantwort|passphrase)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*("[^"]*"|'[^']*'|\S+)/gi,'$1: [entfernt]')
+    .replace(/\b(kennwort|sicherheitsantwort)\b\s+(?!(?:vergessen|falsch|geht|kaputt)\b)\S+/gi,'$1: [entfernt]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[entfernt]')
+    .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,6}(?:\s?[A-Z0-9]{1,4})?\b/gi,'[IBAN entfernt]') /*149 vor Karte*/
+    .replace(/\b(?:\d{4}[ -]){3}\d{4}\b/g,'[Karte entfernt]')
+    .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g,'[Karte entfernt]')
+    .replace(/(?<!\d)(?:\+|00|0)\d[\d\s\/()-]{6,}\d(?!\d)/g,m=>m.replace(/\D/g,'').length>=7?'[Telefon entfernt]':m) /*149 Datum bleibt*/
     .replace(/\b(passwort|password|passwd|pwd|token|secret|api[-_ ]?key|authorization|cookie|session|pin|code)\b\s*[:=]\s*\S+/gi,'$1: [entfernt]')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/g,'Bearer [entfernt]')
     .replace(/\b(xkeysib|sk|ghp|gho|github_pat)-[A-Za-z0-9_-]{8,}/g,'[entfernt]')

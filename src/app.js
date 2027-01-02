@@ -20,6 +20,12 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 149 (KI7, 10361-10370), Zielversion 2027.01.02-145:
+// Fehlerdatei automatisch (fetch+XHR) ohne Passwoerter/private
+// Inhalte (Client+Server-Scrub gleich, normaler Support
+// Geheimnisse raus), 50 Bots 🤖 Support-Reports, DSGVO
+// Download/Loechen vollstaendiger, Admin versteckt, KPI echt
+// (Referrals/Reports/Overview ohne Bots, Status-Altformen).
 // Snapshot 146 (KI1, 10001-10010), Zielversion 2027.01.02-144
 // Snapshot 147 (KI1, 10101-10110), Zielversion 2027.01.02-144
 // Snapshot 148 (KI1, 10201-10210), Zielversion 2027.01.02-144
@@ -37,10 +43,10 @@
 // generischem 202 ohne je einen Link (Produktion weiter
 // generisch, kein Konto-Leak). Frontend: fehlendes </form>
 // fLogin, Chips-Sperre nach busy, Staerke-Meter-Reset.
-// Snapshot 147 (KI5, 10141-10150), Version 2027.01.02-144:
+// Snapshot 147 (KI5, 10141-10150), Version 2027.01.02-145:
 // Spiele-Raum genau 1 je Nutzer auch per API (Beitritt/
 // Erstellen verlaesst andere Raeume, s. Helper unten).
-// Snapshot 147 (KI7, 10161-10170), Version 2027.01.02-144:
+// Snapshot 147 (KI7, 10161-10170), Version 2027.01.02-145:
 // Fehlerdatei-Scrub (api key/Passphrase/Recovery/TOTP/otp ist/
 // DM/Name/Stadt/Raum-ID, Client+Server), Plattform-Punktform
 // ehrlich erkannt, Bot-Seed terms_accepted_at, KPI Support/
@@ -655,7 +661,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.02-144'; // 145/KI1 9901 // 143/KI10 Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.02-146'; // 149/KI6 10351-10360 // 145/KI1 9901 // 143/KI10 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -887,13 +893,23 @@ function isImpersonatingName(name, username) {
 }
 // Snapshot 52 (KI7): keine Steuer-/Bidi-/Zero-Width-Zeichen in Namen,
 // Bio und Raumtiteln (Spoofing/unsichtbare Zeichen in Listen/Chats).
-const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(s); // 148/10202 Soft-Hyphen/ALM/Bidi-Isolates fehlten
+const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufffc\u{e0000}-\u{e007f}]/u.test(s); // 148/10202 + 149/10301 Hangul-/Braille-Filler, Tag-Zeichen, Objekt-Ersatz fehlten (unsichtbarer Name ging durch)
+// 149/10301: Name nur aus Kombinations-/Variationszeichen
+// (z. B. U+0301, U+FE0F) ist sichtbar leer, obwohl kein
+// Steuerzeichen darin ist. Echtes Basiszeichen muss bleiben;
+// Emoji mit Variationszeichen (Herz) bleibt erlaubt.
+const hasVisibleBase149 = (s) => typeof s === 'string'
+  && s.replace(/[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufffc\p{M}\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu, '').length > 0;
 // 148/10202: neues Passwort nie nur Leerzeichen/Steuerzeichen
 // ('        ' ging als 8-Zeichen-Passwort durch). Bestand-
 // Login unveraendert, nur Register/Reset/Wechsel pruefen neu.
+// 149/10302: auch nur unsichtbar (ZWSP/Soft-Hyphen/Variation/
+// Filler) oder C1-Steuerzeichen (U+0085) ging durch - nie
+// tippbar, Meter sagte trotzdem 'okay'. Sichtbares Zeichen
+// ist Pflicht, Passphrase mit Leerzeichen bleibt erlaubt.
 const newPasswordBad148 = (pw) => typeof pw !== 'string'
-  || pw.length < 8 || pw.length > 200 || !pw.trim()
-  || /[\u0000-\u001f\u007f]/.test(pw);
+  || pw.length < 8 || pw.length > 200 || !hasVisibleBase149(pw)
+  || /[\u0000-\u001f\u007f-\u009f]/.test(pw);
 
 function b64url(bytes) {
   let bin = '';
@@ -1265,7 +1281,7 @@ async function createSession(env, req, userId) {
     // 137/9104: Extra-NOT-NULL-Spalten + Alt-id ohne PK mitfuellen.
     await insertRow137(env, 'sessions',
       ['user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at'],
-      [userId, tokenHash, (req.headers.get('user-agent') || '').slice(0, 200),
+      [userId, tokenHash, [...(req.headers.get('user-agent') || '')].slice(0, 200).join('') /*149/10310 Codepoints, kein halbes Surrogat in Geraete-Liste*/,
         addMs(SESSION_DAYS * 86400e3), nowIso()],
       ['id', 'user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at', 'created_at']);
   } catch (e) {
@@ -1278,7 +1294,7 @@ async function createSession(env, req, userId) {
       missingCol ? ['user_id', 'token_hash', 'expires_at']
         : ['user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at'],
       missingCol ? [userId, tokenHash, addMs(SESSION_DAYS * 86400e3)]
-        : [userId, tokenHash, (req.headers.get('user-agent') || '').slice(0, 200),
+        : [userId, tokenHash, [...(req.headers.get('user-agent') || '')].slice(0, 200).join('') /*149/10310 Codepoints, kein halbes Surrogat in Geraete-Liste*/,
           addMs(SESSION_DAYS * 86400e3), nowIso()],
       ['id', 'user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at', 'created_at']);
   }
@@ -2226,7 +2242,7 @@ async function register(env, req, body) {
   if (/\.invalid$/i.test(email))
     return fail(400, 'invalid_email', 'Ausgedachte .invalid-Adressen sind nur für Test-Bots. Bitte eine echte E-Mail-Adresse eingeben. Es wurde kein Konto angelegt.',
       { reason: 'invalid_email', retryable: false, account_created: false });
-  if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.', { reason: 'invalid_name', retryable: false, account_created: false }); // 110/6466
+  if (!displayName || [...displayName].length > 50 || hasControlChars(displayName) || !hasVisibleBase149(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 sichtbare Zeichen.', { reason: 'invalid_name', retryable: false, account_created: false }); // 110/6466
   // 133/8765: 🤖 nur echte Test-Bots/Test-Profile, nie Registrierung.
   // 142/9667: auch 'x🤖 Bot' - Normale nie als Bot erkennbar.
   if (displayName.includes('🤖')) return fail(400, 'invalid_name', '🤖 nur für Test-Bots.', { reason: 'invalid_name', retryable: false, account_created: false });
@@ -2431,20 +2447,47 @@ async function register(env, req, body) {
     ...(devToken ? { dev_token: devToken } : {}) });
 }
 
+// 149/10304-10305: Mail-Seiten im Register-Glass-Neon-Konzept
+// (wie Gate-Karte, nur Inline-CSS wegen LANDING_CSP, kein
+// externes Bild/CDN, kein Blur auf Scroll-Flaechen).
+const LANDING_GLASS149 = `<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 14px;color:#fff;background:radial-gradient(60% 50% at 20% 0,rgba(255,46,136,.55),transparent),radial-gradient(60% 50% at 90% 100%,rgba(34,85,255,.55),transparent),#07031a}
+.card{width:min(420px,100%);text-align:center;padding:26px 20px;border-radius:26px;border:1px solid rgba(190,210,255,.34);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.04) 42%,rgba(10,8,36,.55)),linear-gradient(150deg,rgba(255,46,136,.16),rgba(123,43,255,.14) 55%,rgba(34,200,255,.14)),rgba(16,10,44,.88);box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 28px 60px rgba(0,0,0,.58),0 0 42px rgba(139,61,255,.38)}
+h1{margin:0 0 8px;font-size:40px;font-weight:900;background:linear-gradient(90deg,#ff2e93,#9d4edd,#22c8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+p{line-height:1.45}.age{display:inline-block;padding:5px 12px;border-radius:999px;border:1px solid #ff2e93;background:rgba(255,46,147,.18);font-weight:800;font-size:13px}
+form{display:flex;flex-direction:column;gap:12px;text-align:left}
+input[type=password]{min-height:50px;padding:12px 14px;border-radius:16px;border:1px solid rgba(170,195,255,.3);background:linear-gradient(180deg,rgba(6,3,24,.72),rgba(20,14,54,.58));color:#fff;font-size:16px;width:100%}
+input[type=password]:focus{outline:2px solid #22c8ff;outline-offset:0}
+label.human{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 14px;border-radius:16px;border:1px solid rgba(170,195,255,.26);background:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.04));font-weight:800;cursor:pointer}
+label.human:has(>input:checked){border-color:rgba(48,209,88,.65);box-shadow:0 0 20px rgba(48,209,88,.38)}
+label.human input{width:22px;height:22px;accent-color:#30d158;flex:0 0 auto}
+button{min-height:50px;border:0;border-radius:18px;padding:12px 16px;font-weight:800;font-size:16px;cursor:pointer;background:linear-gradient(90deg,#ff2e93,#8b5cf6,#22d3ee);color:#fff;box-shadow:0 14px 30px rgba(255,46,136,.4),0 0 24px rgba(123,43,255,.4)}
+button:disabled{opacity:.55;cursor:default}
+a{color:#7dd3fc;font-weight:800}
+:focus-visible{outline:3px solid #22d3ee;outline-offset:2px}
+@media(prefers-reduced-transparency:reduce){.card{background:#1a0f42}}
+@media(forced-colors:active){.card,label.human{border:1px solid ButtonText}h1{color:ButtonText;background:none}}
+</style>`;
 function verifyLandingPage(token) {
   // Scanner-safe: GET changes nothing; page POSTs once and lands in the app.
   const html = `<!doctype html><html lang="de"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flivanto – E-Mail bestätigen</title>
-<body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
-<h1>Flivanto</h1><p id="s">E-Mail wird bestätigt …</p>
+<title>Flivanto – E-Mail bestätigen</title>${LANDING_GLASS149}
+<body><main class="card"><h1>Flivanto</h1><p><span class="age">18+ · Nur für Erwachsene (18–120)</span></p><p id="s" role="status" aria-live="polite">E-Mail wird bestätigt …</p><p id="retry149" hidden><button type="button" id="retryBtn149">Erneut versuchen</button></p></main>
 <script>
 try{history.replaceState(null,'','/api/verify-email')}catch(e){} // Snapshot 72 (KI8): Token nicht in History
-fetch('/api/verify-email',{method:'POST',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
-body:JSON.stringify({token:${scriptJson(token)}})})
-.then(r=>r.json()).then(d=>{ if(d.ok){ location.href='/'; }
-else{const s=document.getElementById('s');s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.style.color='#ff8fbf';a.textContent='Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern';s.append(document.createElement('br'),document.createElement('br'),a);} })
-.catch(()=>document.getElementById('s').textContent='Fehler. Bitte Link erneut öffnen.');
+const s149=document.getElementById('s'),r149=document.getElementById('retry149');
+let busy149=false;
+async function go149(){if(busy149)return;busy149=true;r149.hidden=true;s149.textContent='E-Mail wird bestätigt …';
+ try{const r=await fetch('/api/verify-email',{method:'POST',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({token:${scriptJson(token)}})});
+  const d=await r.json().catch(()=>null);
+  if(d&&d.ok){location.href='/';return}
+  if(d&&d.error){s149.textContent=d.error;const a=document.createElement('a');a.href='/';a.textContent='Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern';s149.append(document.createElement('br'),document.createElement('br'),a);return}
+  throw new Error('bad149');
+ }catch(e){/* 149/10304: Netzfehler - Token steht nicht mehr in der URL (replaceState), Retry nutzt die Closure statt 'Link erneut oeffnen'. */
+  s149.textContent='Verbindung fehlgeschlagen. Der Link bleibt gültig – bitte erneut versuchen.';r149.hidden=false}
+ finally{busy149=false}}
+document.getElementById('retryBtn149').onclick=go149;go149();
 </script></body></html>`;
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': LANDING_CSP } });
 }
@@ -3231,7 +3274,7 @@ async function patchProfile(env, req, user, body) {
   if ('display_name' in body) {
     if (typeof body.display_name !== 'string') return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
     const v = body.display_name.trim();
-    if (!v || [...v].length > 50 || hasControlChars(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
+    if (!v || [...v].length > 50 || hasControlChars(v) || !hasVisibleBase149(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 sichtbare Zeichen.'); // 149/10301
     if (isImpersonatingName(v, user.username) && !isMainAdmin(user)) return fail(400, 'name_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
     // 133/8765: 🤖 nur echte Test-Bots, kein Fake-Bot per Umbenennen.
     // 142/9667: auch 'x🤖' bei Normalen nie.
@@ -4345,8 +4388,21 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM dating_test_messages WHERE match_id IN (SELECT id FROM dating_test_matches WHERE admin_id=?1)',
       'DELETE FROM dating_test_matches WHERE admin_id=?1',
       'DELETE FROM dating_test_swipes WHERE admin_id=?1',
+      // 149/10367: ohne FK-Cascade (D1) blieben eigene
+      // Kommentare/Likes/Interessen/Refund-Marker/Audit stehen.
+      'DELETE FROM comments WHERE user_id=?1',
+      'DELETE FROM video_likes WHERE user_id=?1',
+      'DELETE FROM likes WHERE user_id=?1',
+      'DELETE FROM studio_interests WHERE user_id=?1',
+      'DELETE FROM coin_refund_revokes148 WHERE user_id=?1',
+      'DELETE FROM admin_audit WHERE actor_id=?1 OR target_user_id=?1',
+      'DELETE FROM admin_audit_log WHERE admin_user_id=?1 OR target_user_id=?1',
+      'DELETE FROM chat_room_bans WHERE banned_by=?1',
     ];
     for (const sql of cleanup) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
+    try { await run(env,
+      'UPDATE feature_flags146 SET updated_by=NULL WHERE updated_by=?1',
+      user.id); } catch { /* Tabelle fehlt */ } // 149/10367
     /*148/10229: Versuchs-Zaehler mit eigener E-Mail bzw.
       Login-Hash (Benutzername/E-Mail) sind Personendaten
       und gehoeren mit weg; IP-Hashes bleiben (kein Konto-Bezug). */
@@ -4401,7 +4457,14 @@ function walletView(w, user) {
     premium_extras_only: true, premium_required_for_basic: false, // 92/4667
     // 147/10153: VIP ist kein eigenes Produkt/Abo, nur ein
     // anderer Name fuer dieselben Premium-Extras. Basis frei.
-    vip_separate_product: false, vip_is_premium_alias: true,
+    vip_separate_product: true, vip_is_premium_alias: false, // 150 Abo-Stufen Free/Plus/Premium/VIP, Echtgeld aus ehrlich
+    paywall_tiers150: [
+      { id: 'free', label: 'Free', price_eur_month: 0, coins_bonus: 0, boost: false, super_like_per_day: 1, verification_free: true },
+      { id: 'plus', label: 'Plus', price_eur_month: 9.99, coins_bonus: 500, boost: true, super_like_per_day: 5, verification_free: true },
+      { id: 'premium', label: 'Premium', price_eur_month_min: 19.99, price_eur_month_max: 24.99, coins_bonus: 1500, boost: true, super_like_per_day: 10, verification_free: true },
+      { id: 'vip', label: 'VIP', price_eur_month_min: 39.99, price_eur_month_max: 49.99, coins_bonus: 4000, boost: true, super_like_per_day: 25, verification_free: true },
+    ],
+    paywall_real_money_enabled: false, verification_free: true,
     extras_available: ['wer_mag_mich', 'super_herzen', 'boost', 'highlight'],
   };
 }
@@ -4595,6 +4658,7 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   const txExtra = await extraNotNullCols(env, 'wallet_transactions',
     ['id', 'user_id', 'kind', 'coins_delta', 'diamonds_delta',
      'coins_after', 'diamonds_after', 'idempotency_key', 'meta', 'created_at']);
+  const claim150 = randomToken(16); // 150: nur eigener Claim darf buchen
   const walletStmts = [
     env.DB.prepare(
       `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta${txExtra.map((c) => ',' + c.name).join('')})
@@ -4602,14 +4666,14 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
        WHERE w.user_id=?1 AND w.coins+?3>=0 AND w.diamonds+?4>=0
          AND w.coins+?3<=?7 AND w.diamonds+?4<=?7
          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
-      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), Number.MAX_SAFE_INTEGER,
+      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify({ ...meta, _claim150: claim150 }), Number.MAX_SAFE_INTEGER,
         ...txExtra.map((c) => c.value)),
     env.DB.prepare(
       `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
        WHERE user_id=?4 AND coins+?1>=0 AND diamonds+?2>=0
          AND coins+?1<=?5 AND diamonds+?2<=?5
-         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?6)`)
-      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, key),
+         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?6 AND t.meta LIKE ?7)`)
+      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, key, '%"_claim150":"' + claim150 + '"%'),
   ];
   // 107/6165: ohne DB.batch (lokaler Shim) sequenziell mit
   // denselben >=0-Guards (bis 0, nie negativ) statt 500;
@@ -4838,6 +4902,16 @@ async function walletExchange(env, req, user, body) {
           'Betrag zu klein fuer 1 Coin. Bitte mehr Diamanten tauschen oder mit Max den vollen Rest tauschen (dann exakt 0). Es wurde nichts getauscht.',
           { reason: 'amount_too_small', retryable: false, balance_unchanged: true });
     }
+    // 149/10351: Mindest-1-Coin fuer <1 Diamant war ein
+    // Geschenk-Kreislauf (1 Coin Geschenk -> 0,75 Diamanten
+    // Host -> voller Rest -> 1 Coin -> wieder Geschenk ...,
+    // Wallet nie leer, Ranking/Gift-Coins endlos farmbar).
+    // Unter 1 Diamant ehrlich zu klein, nichts abbuchen;
+    // Rest erst auf >=1 auffuellen, dann Max bis exakt 0.
+    if (direction === 'diamonds_to_coins' && amount < 1)
+      return fail(400, 'amount_too_small',
+        'Rest unter 1 Diamant ist zu klein fuer 1 Coin. Bitte erst auf mindestens 1 Diamant auffuellen (z. B. 1 Coin tauschen), dann mit Max den vollen Rest tauschen (danach exakt 0). Es wurde nichts getauscht.',
+        { reason: 'amount_too_small', retryable: false, balance_unchanged: true });
     // 139/9367: Klein-Diamanten (0,5) gaben Bruch-Coins und
     // scheiterten am DB-Guard (503, Quelle nie 0). Coins sind
     // ganzzahlig: mind. 1 Coin, Quelle wird exakt 0. Diamanten-
@@ -5067,8 +5141,8 @@ async function ensureZusatz146(env) {
 }
 async function flagRow146(env, key) {
   await ensureZusatz146(env);
-  const row = await first(env,
-    'SELECT * FROM feature_flags146 WHERE key=?1', key).catch(() => null);
+  const row = await first(env, // 150 fail-closed: DB-Fehler = Fehler, nie Default AN
+    'SELECT * FROM feature_flags146 WHERE key=?1', key);
   const def = FLAG_DEFAULTS146[key];
   if (row) return { key, enabled: strictFlag(row.enabled),
     rollout_percent: Math.max(0, Math.min(100,
@@ -5126,13 +5200,27 @@ async function referralView146(env, user) {
     return fail(403, 'test_bot_no_referral',
       'Test-Bots bekommen keine Invite-Belohnung.');
   const code = await referralCodeFor146(env, user);
+  await ensureWalletTables(env); // 149/10355 Ledger echt lesbar
+  // 149/10355: Wallet-Buchung und Status-Flip sind zwei
+  // Schritte (Ledger-Key macht sie idempotent). Stand die
+  // Buchung schon, der Flip aber noch nicht, meldete die
+  // Ansicht pending/0 Coins, obwohl die Coins echt da
+  // waren. Gezaehlt wird deshalb der echte Ledger-Stand:
+  // gebucht = rewarded, egal ob der Flip schon steht.
   const counts = await first(env,
     `SELECT
-       SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,
-       SUM(CASE WHEN status='rewarded' THEN 1 ELSE 0 END) AS rewarded,
-       COALESCE(SUM(CASE WHEN status='rewarded' THEN reward_coins ELSE 0 END),0)
-         AS coins_earned
-     FROM referrals146 WHERE inviter_id=?1`, user.id);
+       SUM(CASE WHEN r.status='pending' AND t.id IS NULL
+             THEN 1 ELSE 0 END) AS pending,
+       SUM(CASE WHEN r.status='rewarded' OR t.id IS NOT NULL
+             THEN 1 ELSE 0 END) AS rewarded,
+       COALESCE(SUM(CASE WHEN r.status='rewarded' OR t.id IS NOT NULL
+             THEN MAX(r.reward_coins, COALESCE(t.coins_delta,0))
+             ELSE 0 END),0) AS coins_earned
+     FROM referrals146 r
+     LEFT JOIN wallet_transactions t
+       ON t.user_id=r.inviter_id AND t.kind='referral_reward'
+      AND t.idempotency_key='referral146-' || r.invitee_id
+     WHERE r.inviter_id=?1`, user.id);
   const flag = await flagForUser146(env, user.id, 'referral_reward');
   return json(200, { ok: true, code,
     invite_link: `https://flivanto.pages.dev/?ref=${encodeURIComponent(code)}`,
@@ -5351,6 +5439,19 @@ const REFUND_DAYS148 = {
   live_hearts: 30, live_fire: 30, live_crown: 30,
 };
 const REFUND_CATS148 = ['premium', 'boosts', 'profile_effects', 'live_effects'];
+// 149/10352: Item und Kategorie muessen zusammenpassen
+// (premium_7d in 'boosts' zeigte Erstattung, Server lehnte
+// dann ab bzw. suchte das Entitlement in der falschen Art).
+const REFUND_ITEM_CAT149 = {
+  premium_7d: 'premium', premium_30d: 'premium', premium_90d: 'premium',
+  boost_profile_24h: 'boosts', boost_dating_7d: 'boosts',
+  highlight_profile_7d: 'profile_effects',
+  profile_frame_neon: 'profile_effects',
+  profile_name_flame: 'profile_effects',
+  profile_badge_king: 'profile_effects',
+  live_hearts: 'live_effects', live_fire: 'live_effects',
+  live_crown: 'live_effects',
+};
 async function coinRefund146(env, user, body) {
   if (hasForeignField(body, ['purchase_id'])
       || !Number.isSafeInteger(body.purchase_id) || body.purchase_id < 1)
@@ -5368,7 +5469,7 @@ async function coinRefund146(env, user, body) {
     return fail(409, 'refund_coins_only',
       'Erstattung geht nur fuer abgeschlossene Coin-Kaeufe, nie Echtgeld. Es wurde nichts erstattet.');
   const days148 = REFUND_DAYS148[purchase.item_id];
-  if (!days148 || !REFUND_CATS148.includes(purchase.category)
+  if (!days148 || REFUND_ITEM_CAT149[purchase.item_id] !== purchase.category
       || purchase.grant_type !== 'entitlement')
     return fail(409, 'refund_not_supported',
       'Dieser Kauf ist nicht erstattbar (nur Premium/Boost/Effekt mit Coin-Preis). Es wurde nichts erstattet und nichts veraendert.');
@@ -5376,7 +5477,10 @@ async function coinRefund146(env, user, body) {
   const createdRaw = String(purchase.created_at || '');
   const createdMs = Date.parse(createdRaw.replace(' ', 'T')
     + (/Z$/.test(createdRaw) ? '' : 'Z'));
-  if (!Number.isFinite(createdMs) || Date.now() - createdMs > 14 * 86400e3)
+  // 149/10352: Kaufdatum in der Zukunft (Alt-/Junk-Zeile)
+  // war ewig innerhalb der 14 Tage erstattbar.
+  if (!Number.isFinite(createdMs) || createdMs > Date.now() + 300000
+      || Date.now() - createdMs > 14 * 86400e3)
     return fail(409, 'refund_window_closed',
       'Coin-Erstattung geht nur innerhalb von 14 Tagen nach dem Kauf. Es wurde nichts erstattet.');
   const existing = await first(env,
@@ -5575,35 +5679,67 @@ async function coinRefund146(env, user, body) {
 }
 async function refundList146(env, user) {
   await ensureZusatz146(env);
-  const rows = await all(env,
-    `SELECT p.id,p.item_id,p.category,p.pay_currency,p.price_amount,
-            p.created_at, r.status AS refund_status
-     FROM shop_purchases p
-     LEFT JOIN coin_refunds146 r ON r.purchase_id=p.id
-     WHERE p.user_id=?1 AND p.applied=1
-     ORDER BY p.id DESC LIMIT 101`, user.id).catch(() => []);
+  // 149/10352: Liste = Server-Wahrheit. Vorher Knopf auch
+  // fuer abgelaufene Leistung, falsche Kategorie zum Item,
+  // Zukunfts-Kaufdatum und Bruch-/Junk-Preis (Server lehnte
+  // dann ab), und bei DB-Fehler ehrlich-falsch leer.
+  let rows;
+  try {
+    rows = await all(env,
+      `SELECT p.id,p.item_id,p.category,p.pay_currency,p.price_amount,
+              p.grant_type,p.created_at, r.status AS refund_status,
+              EXISTS(SELECT 1 FROM user_entitlements e
+                WHERE e.user_id=p.user_id
+                  AND typeof(e.quantity) IN ('integer','real')
+                  AND e.quantity>=1
+                  AND e.quantity=CAST(e.quantity AS INTEGER)
+                  AND datetime(e.expires_at) IS NOT NULL
+                  AND datetime(e.expires_at)>datetime('now')
+                  AND ((p.category='premium' AND e.category='premium'
+                        AND e.item_id IN
+                          ('premium_7d','premium_30d','premium_90d'))
+                       OR (p.category<>'premium'
+                           AND e.item_id=p.item_id
+                           AND e.category=p.category)))
+                AS entitlement_active
+       FROM shop_purchases p
+       LEFT JOIN coin_refunds146 r ON r.purchase_id=p.id
+       WHERE p.user_id=?1 AND p.applied=1
+       ORDER BY p.id DESC LIMIT 101`, user.id);
+  } catch {
+    return fail(503, 'refunds_unavailable',
+      'Erstattungs-Liste gerade nicht verfuegbar. Es wurde nichts veraendert.',
+      { retryable: true });
+  }
+  const createdMs149 = (v) => {
+    const s = String(v || '');
+    const ms = Date.parse(s.replace(' ', 'T')
+      + (/Z$/.test(s) ? '' : 'Z'));
+    return Number.isFinite(ms) ? ms : null;
+  };
   return json(200, { ok: true, truncated: rows.length > 100,
-    purchases: rows.slice(0, 100).map((p) => ({
-      id: p.id, item_id: String(p.item_id || ''),
-      category: String(p.category || ''),
-      pay_currency: p.pay_currency,
-      price_amount: Number(p.price_amount),
-      created_at: p.created_at,
-      refund_status: p.refund_status || null,
-      // 148/10265: nur echte Zeit-Entitlements innerhalb von
-      // 14 Tagen zeigen den Knopf (Pakete/Live-Abo nie, sonst
-      // versprach die Liste eine Erstattung, die es nicht gibt).
-      refundable: p.pay_currency === 'coins' && !p.refund_status
-        && REFUND_CATS148.includes(String(p.category || ''))
-        && !!REFUND_DAYS148[String(p.item_id || '')]
-        && Number.isFinite(Date.parse(String(p.created_at || '')
-             .replace(' ', 'T')
-             + (/Z$/.test(String(p.created_at || '')) ? '' : 'Z')))
-        && Date.now() - Date.parse(String(p.created_at || '')
-             .replace(' ', 'T')
-             + (/Z$/.test(String(p.created_at || '')) ? '' : 'Z'))
-           <= 14 * 86400e3,
-    })),
+    purchases: rows.slice(0, 100).map((p) => {
+      const ms = createdMs149(p.created_at);
+      const price = Number(p.price_amount);
+      return {
+        id: p.id, item_id: String(p.item_id || ''),
+        category: String(p.category || ''),
+        pay_currency: p.pay_currency,
+        price_amount: Number.isFinite(price) ? price : null,
+        created_at: p.created_at,
+        refund_status: p.refund_status || null,
+        // 148/10265 + 149/10352: Knopf nur, wenn der Server
+        // die Erstattung auch echt machen wuerde.
+        refundable: p.pay_currency === 'coins' && !p.refund_status
+          && p.grant_type === 'entitlement'
+          && REFUND_ITEM_CAT149[String(p.item_id || '')]
+             === String(p.category || '')
+          && Number.isSafeInteger(price) && price >= 1
+          && !!Number(p.entitlement_active)
+          && ms !== null && ms <= Date.now() + 300000
+          && Date.now() - ms <= 14 * 86400e3,
+      };
+    }),
     note: 'Erstattung nur Coins fuer Premium/Boost/Effekt, nur innerhalb von 14 Tagen und nur, wenn die Leistung noch laeuft; die gekaufte Dauer wird dann abgezogen. Pakete und Live-Abo sind nicht erstattbar. Kein Echtgeld.' });
 }
 async function safeCount146(env, sql, ...bind) {
@@ -5655,8 +5791,16 @@ async function adminKpi146(env) {
     safeCount146(env, `SELECT COUNT(DISTINCT e.user_id) n FROM user_entitlements e
       JOIN users u ON u.id=e.user_id WHERE ${real} AND e.category='premium'
         AND e.quantity>=1 AND datetime(e.expires_at)>datetime('now')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 WHERE status='pending'`),
-    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 WHERE status='rewarded'`),
+    // 149/10369: Referrals ohne Bot-Seiten (Alt-Bot-Zeile
+    // machte pending echt, obwohl Bots nie Referral geben).
+    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 r
+      JOIN users a ON a.id=r.invitee_id JOIN users b ON b.id=r.inviter_id
+      WHERE r.status='pending' AND NOT ${FLAG_SQL('a.is_test_bot')}
+        AND NOT ${FLAG_SQL('b.is_test_bot')}`),
+    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 r
+      JOIN users a ON a.id=r.invitee_id JOIN users b ON b.id=r.inviter_id
+      WHERE r.status='rewarded' AND NOT ${FLAG_SQL('a.is_test_bot')}
+        AND NOT ${FLAG_SQL('b.is_test_bot')}`),
     safeCount146(env, `SELECT COUNT(*) n FROM users u WHERE ${real} AND ${verified}
       AND julianday(u.created_at)<=julianday('now','-7 days')`),
     safeCount146(env, `SELECT COUNT(DISTINCT u.id) n FROM users u
@@ -5676,7 +5820,7 @@ async function adminKpi146(env) {
         AND b.title NOT LIKE 'Test-Bot % Meldung:%'`),
     safeCount146(env, `SELECT COUNT(*) n FROM reports r
       JOIN users u ON u.id=r.reporter_id WHERE ${real}
-        AND lower(trim(r.status))='open'`),
+        AND lower(trim(r.status)) IN ('open','offen','new','neu')`), /* 149 Alt-Status */
     safeCount146(env, `SELECT COUNT(*) n FROM support_bug_reports b
       LEFT JOIN users u ON u.id=b.user_id
       WHERE lower(trim(b.status)) IN ('open','offen','new','neu')
@@ -5863,28 +6007,42 @@ async function retentionRun146(env, user) {
 }
 async function adminErrorMonitoring146(env) {
   await ensureSupportTables(env);
-  const byStatus = await all(env,
-    `SELECT lower(trim(status)) AS status, COUNT(*) AS n
-     FROM support_bug_reports
-     WHERE lower(trim(category))='fehlerdatei'
-        OR lower(trim(title)) LIKE 'fehlerdatei%'
-     GROUP BY lower(trim(status))`).catch(() => []);
-  const latest = await all(env,
-    `SELECT id,status,category,app_version,platform,created_at
-     FROM support_bug_reports
-     WHERE lower(trim(category))='fehlerdatei'
-        OR lower(trim(title)) LIKE 'fehlerdatei%'
-     ORDER BY id DESC LIMIT 20`).catch(() => []);
-  const total = await safeCount146(env,
-    `SELECT COUNT(*) n FROM support_bug_reports
-     WHERE lower(trim(category))='fehlerdatei'
-        OR lower(trim(title)) LIKE 'fehlerdatei%'`);
+  // 149/10361: Alias-Kategorien/Titel/Kopf wie Support-Filter
+  // (fehler_liste & Co. fehlten), Status kanonisch (offen=open),
+  // Bot-Meldungen getrennt + 🤖-Flag, keine Inhalte.
+  const where149 = `(lower(trim(b.category)) IN
+      ('fehlerdatei','fehlerliste','fehler_datei','fehler_liste',
+       'fehler-liste','fehler-datei','fehler datei','fehler liste',
+       'errorlog','error_log','error-log','fehlerlog','fehler_log',
+       'fehler-log')
+     OR lower(trim(b.title)) LIKE 'fehlerdatei%'
+     OR lower(trim(b.title)) LIKE 'fehlerliste%'
+     OR lower(trim(b.title)) LIKE 'flivanto fehlerdatei%'
+     OR lower(trim(b.description)) LIKE 'flivanto fehlerdatei%')`;
+  const rows149 = await all(env,
+    `SELECT b.id,b.status,b.category,b.app_version,b.platform,
+            b.created_at,u.is_test_bot
+     FROM support_bug_reports b LEFT JOIN users u ON u.id=b.user_id
+     WHERE ${where149} ORDER BY b.id DESC LIMIT 1001`).catch(() => null);
+  if (rows149 === null)
+    return json(200, { ok: true, source: 'support_bug_reports',
+      fehlerdatei_total: null, by_status: {}, latest: [],
+      note: 'Fehler-Monitoring gerade nicht verfuegbar, keine erfundene 0.' });
+  const byStatus = {};
+  let botTotal149 = 0;
+  for (const r of rows149) {
+    const k = supportStatusKey(r.status) || 'unknown';
+    byStatus[k] = (byStatus[k] || 0) + 1;
+    if (strictFlag(r.is_test_bot)) botTotal149++;
+  }
   return json(200, { ok: true, source: 'support_bug_reports',
-    fehlerdatei_total: total,
-    by_status: Object.fromEntries(byStatus.map((r) =>
-      [String(r.status || 'unknown'), Number(r.n) || 0])),
-    latest: latest.map((r) => ({ id: r.id,
+    fehlerdatei_total: rows149.length > 1000 ? null : rows149.length,
+    fehlerdatei_truncated: rows149.length > 1000,
+    fehlerdatei_test_bots: botTotal149,
+    by_status: byStatus,
+    latest: rows149.slice(0, 20).map((r) => ({ id: r.id,
       status: supportStatusKey(r.status) || 'unknown',
+      is_test_bot: strictFlag(r.is_test_bot),
       app_version: supportAppVersion145(r.app_version),
       platform: supportPlatform145(r.platform),
       created_at: r.created_at })),
@@ -7947,10 +8105,33 @@ const scrubFehlerdatei143 = (v) => { const paths145 = [];
      /api/chat-rooms/12/messages), Nutzer-/Token-Segment
      schon hier ersetzt wie fehler.js. */
   .replace(/\/api\/[A-Za-z0-9._~\/-]{1,80}/g, (m) => {
-    paths145.push(m
-      .replace(/(\/(?:users|avatar|banner)\/)[^\/]+/gi, '$1[Name]')
-      .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi, '$1[entfernt]')
-      .replace(/(\/(?:rooms|room|bug-reports|reports|live|matches|events)\/)(?!me\b|discover\b)[A-Za-z0-9_-]+/gi, '$1[ID]')); /* 147 Raum-/Meldungs-ID */
+    /* 149/10362: wie fehler.js scrubPath148 - ID/Name in
+       chat-rooms/friends/blocks/profile/support/admin raus,
+       Route lesbar (Server war schwaecher als Client). */
+    const keep149 = { me:1, self:1, discover:1, matches:1,
+      nearby:1, messages:1, voice:1, join:1, report:1,
+      visibility:1, blocks:1, admin:1, reports:1, action:1,
+      'friend-text':1, 'friend-voice':1, 'bug-reports':1,
+      avatar:1, banner:1, invite:1, requests:1, members:1,
+      leave:1, delete:1, read:1, typing:1 };
+    const coll149 = { users:1, user:1, avatar:1, banner:1,
+      profile:1, friends:1, blocks:1, 'chat-rooms':1,
+      rooms:1, room:1, matches:1, live:1, events:1,
+      'bug-reports':1, reports:1, support:1, wallet:1,
+      shop:1, games:1, news:1, gifts:1, subscriptions:1,
+      sessions:1, dating:1, inbox:1, chat:1 };
+    const seg149 = m.replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi,
+      '$1[entfernt]').split('/');
+    paths145.push(seg149.map((x, i) => {
+      const prev = seg149[i - 1] || '';
+      if (!x || x === 'api') return x;
+      if (/^\d+$/.test(x)) return '[ID]';
+      if (x.includes('@') || /%40/i.test(x)) return '[Name]';
+      if (coll149[prev] && !keep149[x])
+        return ['users','user','avatar','banner','profile']
+          .includes(prev) ? '[Name]' : '[ID]';
+      return x;
+    }).join('/'));
     return '\u0001' + (paths145.length - 1) + '\u0002'; })
   .replace(/https?:\/\/\S+/gi, '[Link]')
   .replace(/\bwww\.\S+/gi, '[Link]')
@@ -7965,6 +8146,23 @@ const scrubFehlerdatei143 = (v) => { const paths145 = [];
   .replace(/\b(dm|direktnachricht|privatnachricht|nachricht|message)\s*(?:[:=]|ist|lautet|war|is)\s+[^\n]{4,}/gi, '$1: [Inhalt]') /* 147 DM/message is */
   .replace(/\b(vorname|nachname|name|stadt|wohnort|ort)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1: [entfernt]') /* 147 Name/Stadt */
   .replace(/\b([Vv]orname|[Nn]achname|[Ww]ohnort|[Ss]tadt)\s+(?:ist\s+)?[A-ZÄÖÜ][a-zäöüß-]{2,}/g, '$1 [entfernt]') /* 147 ohne Doppelpunkt */
+  /* 149/10362: 148-Client-Regeln fehlten serverseitig
+     (Kennwort/Chatverlauf/Gruppenname/Benutzer/Adresse
+     lagen roh in der DB, wenn Client umgangen wurde). */
+  .replace(/\b(kennwort|passwort|password|sicherheitsantwort|sicherheitsfrage|antwort auf (?:die )?sicherheitsfrage)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi, '$1=[entfernt]')
+  .replace(/\b(kennwort|sicherheitsantwort|sicherheitsfrage)\b\s+(?!(?:vergessen|falsch|geht|kaputt|aendern|ändern|zuruecksetzen|zurücksetzen)\b)[^\n]*/gi, '$1=[entfernt]')
+  .replace(/\b(chatverlauf|transkript|voice[- ]?inhalt|sprachnachricht[- ]?inhalt|nachrichteninhalt)\s*(?:[:=]|ist|lautet|war)\s+[^\n]{4,}/gi, '$1: [Inhalt]')
+  .replace(/\b(schrieb(?: mir| dir| uns)?|geschrieben|zitiert)\s*[:=]\s*[^\n]{4,}/gi, '$1: [Inhalt]')
+  .replace(/\b(schrieb(?: mir| dir| uns)?)\s+(?!nicht\b|keine\b)[^\n]{4,}/gi, '$1: [Inhalt]')
+  .replace(/\b(nachricht|dm|privatnachricht|direktnachricht)\s+von\s+[^:\n]{1,40}:\s*[^\n]*/gi, '$1: [Inhalt]')
+  .replace(/\b(gruppenname|raumname|chatname|gruppe|raum|chat)\s*(?:[:=]|ist|lautet)\s+[^\n]{2,}/gi, (m, k) => /^(gruppe|raum|chat)$/i.test(k) && /fehlgeschlagen|kaputt|laedt|lädt|erstellen|voll|offline|leer|geschlossen|nicht|weg|bereit|aktiv/i.test(m) ? m : k + ': [entfernt]')
+  .replace(/\b(benutzer|nutzer|user|konto)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1: [Name]')
+  .replace(/\b([Nn]utzer|[Bb]enutzer)\s+[A-ZÄÖÜ][a-zäöüß-]{2,}(?:\s+[A-ZÄÖÜ][a-zäöüß-]{2,})?/g, '$1 [Name]')
+  .replace(/\b(geburtstag|geboren|geburtsdatum)\b[^\n]{0,24}?\b\d{1,2}\.\s*(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+\d{4}\b/gi, '$1 [Datum]')
+  .replace(/\b(wohnadresse|adresse|anschrift)\b\s*(?:ist|lautet|[:=])\s*[^\n]*/gi, '$1: [Adresse]')
+  .replace(/\b(wohne|wohnt|lebe|lebt)\s+in\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1 in [Ort]')
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[entfernt]')
+  .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g, '[Karte]')
   .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
   .replace(/\b(authorization|basic)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]')
   .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi, '[IBAN]')
@@ -8022,6 +8220,24 @@ const isFehlerdatei145 = (category, title, description) =>
    dort an jedem Scrub vorbei. Nur echte App-Formen
    (Frontend: Android/iOS/Web, profil-vNN, Bot: bot +
    Version) bleiben, Rest ehrlich null. */
+/* 149/10363: Normaler Support bleibt Wort fuer Wort, aber
+   Geheimnisse (Passwort/Kennwort/Token/Mail/Handy/IBAN/
+   Karte/JWT) landen nie in der DB - vorher nur Router-
+   Redact mit [:=], 'Passwort ist ...' lag roh drin.
+   Erfundene Bot-Mail (.invalid) bleibt erkennbar. */
+const scrubSupportSecrets149 = (v) => String(v ?? '')
+  .replace(/\b(passwort|password|passwd|pwd|kennwort|zugangsdaten|geheimnis|geheim|passphrase|wiederherstellungscode|recovery[\s_-]?code|private[\s_-]?key|api[\s_-]?key|sicherheitsantwort)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]') /* 149 Wert=1 Token, Resttext bleibt */
+  .replace(/\b(kennwort|sicherheitsantwort)\b\s+(?!(?:vergessen|falsch|geht|kaputt|aendern|ändern)\b)\S+/gi, '$1=[entfernt]')
+  .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
+  .replace(/\b(token|secret|authorization|cookie|session[_-]?id|sessionid|session|jwt|otp|csrf|xsrf|totp)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]')
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[entfernt]')
+  .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+    (m) => /\.invalid$/i.test(m) ? m : '[E-Mail]')
+  .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi, '[IBAN]')
+  .replace(/\b(?:\d{4}[ -]){3}\d{4}\b/g, '[Karte]')
+  .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g, '[Karte]')
+  .replace(/(?<!\d)(?:\+|00|0)\d[\d\s\/()-]{6,}\d(?!\d)(?!\s*(?:Coins|Diamanten)\b)/g,
+    (m) => m.replace(/\D/g, '').length >= 7 ? '[Telefon]' : m); /* 149 Datum ist kein Telefon */
 const supportPlatform145 = (v) => {
   const t = cleanSupportText(v, 40);
   const m = /^(android|ios|web|bot)$/i.exec(t);
@@ -8118,16 +8334,19 @@ function supportView(r) {
     // 142/9665: Alt-Fake-🤖-Titel Normaler nie als Bot zeigen.
     title: bot119 ? cleanSupportText(
         isFehlerdatei145(r.category, r.title, r.description)
-          ? scrubFehlerdatei143(r.title) : r.title, 120)
+          ? scrubFehlerdatei143(r.title)
+          : scrubSupportSecrets149(r.title), 120) /* 149 Altbestand */
       : cleanSupportText(
           isFehlerdatei145(r.category, r.title, r.description)
-            ? scrubFehlerdatei143(r.title) : r.title, 120)
+            ? scrubFehlerdatei143(r.title)
+            : scrubSupportSecrets149(r.title), 120)
           .replace(/🤖️?\s*/g, '').trim(),
     /* 143: Alt-Fehlerdatei (bis 142 als bug + schwache
        Client-Bereinigung) auch beim Lesen bereinigt. */
     description: cleanSupportDesc(
       isFehlerdatei145(r.category, r.title, r.description)
-        ? scrubFehlerdatei143(r.description) : r.description, 2000),
+        ? scrubFehlerdatei143(r.description)
+        : scrubSupportSecrets149(r.description), 2000), /* 149 */
     app_version: supportAppVersion145(r.app_version), /* 145 */
     platform: supportPlatform145(r.platform), /* 145 */
     status: supportStatusKey(r.status) || 'unknown', /* 108/6256 */
@@ -8166,9 +8385,11 @@ async function createBugReport(env, user, body) {
      (Admin-Filter findet sie), nicht roh als bug/login. */
   if (isFehler144 && category) category = 'fehlerdatei';
   const title = cleanSupportText(isFehler144
-    ? scrubFehlerdatei143(body.title) : body.title, 100000);
+    ? scrubFehlerdatei143(body.title)
+    : scrubSupportSecrets149(body.title), 100000); /* 149/10363 */
   const description = cleanSupportDesc(isFehler144
-    ? scrubFehlerdatei143(body.description) : body.description, 100000);
+    ? scrubFehlerdatei143(body.description)
+    : scrubSupportSecrets149(body.description), 100000);
   /* 145/KI7: Laenge ehrlich pruefen, Wert nur Whitelist. */
   const appVersionRaw145 = cleanSupportText(body.app_version, 100000);
   const platformRaw145 = cleanSupportText(body.platform, 100000);
@@ -9798,9 +10019,7 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   try { if (req && queryBad140(new URL(req.url)))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es beim Status nicht.'); } catch { /* unten ehrlich */ }
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 148, db: false, counts: null, test_bots_ready: false, // 146 Version 2027.01.02-144
-    snapshot: 148, db: false /*148/10230*/, counts: null, test_bots_ready: false, // 146 Version 2027.01.02-143
-    snapshot: 148, db: false, counts: null, test_bots_ready: false, // 148/KI7 Version 2027.01.02-144
+    snapshot: 150, db: false, counts: null, test_bots_ready: false, // 146 Version 2027.01.02-145
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -10106,31 +10325,32 @@ async function handleRequestInner135(req, env) {
       const token = url.searchParams.get('token') || '';
       const html = `<!doctype html><html lang="de"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flivanto – Neues Passwort</title>
-<body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
-<h1>🔥 Flivanto</h1><p>Neues Passwort setzen (mind. 8 Zeichen):</p>
-<form id="f" style="display:flex;flex-direction:column;gap:12px;max-width:340px;margin:0 auto">
-<input id="p1" type="password" autocomplete="new-password" placeholder="Neues Passwort" required minlength="8" maxlength="200"
- style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
-<input id="p2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" required minlength="8" maxlength="200"
- style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
-<label style="font-size:14px"><input type="checkbox" id="human" required> Ich bin kein Roboter</label>
-<button style="border:0;border-radius:999px;padding:14px;font-weight:800;font-size:16px;cursor:pointer;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff">Passwort speichern</button>
-</form><p id="s" role="status"></p>
+<title>Flivanto – Neues Passwort</title>${LANDING_GLASS149}
+<body><main class="card"><h1>Flivanto</h1><p><span class="age">18+ · Nur für Erwachsene (18–120)</span></p><p>Neues Passwort setzen (mind. 8 Zeichen mit sichtbaren Zeichen):</p>
+<form id="f">
+<input id="p1" type="password" autocomplete="new-password" placeholder="Neues Passwort" aria-label="Neues Passwort, mindestens 8 Zeichen" required minlength="8" maxlength="200">
+<input id="p2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" aria-label="Passwort wiederholen" required minlength="8" maxlength="200">
+<label class="human"><input type="checkbox" id="human" required> Ich bin kein Roboter</label>
+<button id="save149">Passwort speichern</button>
+</form><p id="s" role="status" aria-live="polite"></p></main>
 <script>
-document.getElementById('f').onsubmit=async e=>{e.preventDefault();
- const s=document.getElementById('s'),p1=document.getElementById('p1').value,p2=document.getElementById('p2').value;
- if(p1.length<8||!p1.trim()){s.textContent='Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.';return} // 148/10202
+try{history.replaceState(null,'','/api/password-reset/confirm-page')}catch(e){} // 149/10303 Token nicht in History (Verify tat das, Reset nicht)
+let busy149=false;
+document.getElementById('f').onsubmit=async e=>{e.preventDefault();if(busy149)return;
+ const s=document.getElementById('s'),i1=document.getElementById('p1'),i2=document.getElementById('p2'),p1=i1.value,p2=i2.value;
+ const visible149=p1.replace(/[\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufffc\\p{M}\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]/gu,'');
+ if(p1.length<8||!visible149){s.textContent='Passwort mindestens 8 Zeichen mit sichtbaren Zeichen.';return} // 149/10302 wie Server
  if(p1!==p2){s.textContent='Die Passwörter stimmen nicht überein.';return}
- s.textContent='Wird gespeichert …';
+ busy149=true;document.getElementById('save149').disabled=true;s.textContent='Wird gespeichert …';
  try{const r=await fetch('/api/password-reset/confirm',{method:'POST',
   headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
   body:JSON.stringify({token:${scriptJson(token)},password:p1,human:document.getElementById('human').checked})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok&&d.ok){s.textContent='Passwort geändert. Du wirst zur Anmeldung weitergeleitet …';
-   setTimeout(()=>location.href='/',1200);}
-  else{s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.style.color='#ff8fbf';a.textContent='Zur Anmeldung – dort kannst du einen neuen Link anfordern';s.append(document.createElement('br'),document.createElement('br'),a);}
- }catch(err){s.textContent='Fehler. Bitte Link erneut öffnen.'}};
+  if(r.ok&&d.ok){i1.value='';i2.value='';s.textContent='Passwort geändert. Du wirst zur Anmeldung weitergeleitet …';
+   setTimeout(()=>location.href='/',1200);return}
+  s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.textContent='Zur Anmeldung – dort kannst du einen neuen Link anfordern';s.append(document.createElement('br'),document.createElement('br'),a);
+ }catch(err){s.textContent='Verbindung fehlgeschlagen. Der Link bleibt gültig – bitte erneut speichern.'}
+ busy149=false;document.getElementById('save149').disabled=false};
 </script></body></html>`;
       return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': LANDING_CSP } });
     }
@@ -10161,7 +10381,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           premium_extras_purchase_enabled: true,
           premium_purchase_currency: 'coins_or_diamonds',
           premium_real_money_purchase_enabled: false,
-          vip_separate_product: false, vip_is_premium_alias: true, // 147/10153
+          vip_separate_product: true, vip_is_premium_alias: false, // 150 Abo-Stufen Free/Plus/Premium/VIP, Echtgeld aus ehrlich
+    paywall_tiers150: [
+      { id: 'free', label: 'Free', price_eur_month: 0, coins_bonus: 0, boost: false, super_like_per_day: 1, verification_free: true },
+      { id: 'plus', label: 'Plus', price_eur_month: 9.99, coins_bonus: 500, boost: true, super_like_per_day: 5, verification_free: true },
+      { id: 'premium', label: 'Premium', price_eur_month_min: 19.99, price_eur_month_max: 24.99, coins_bonus: 1500, boost: true, super_like_per_day: 10, verification_free: true },
+      { id: 'vip', label: 'VIP', price_eur_month_min: 39.99, price_eur_month_max: 49.99, coins_bonus: 4000, boost: true, super_like_per_day: 25, verification_free: true },
+    ],
+    paywall_real_money_enabled: false, verification_free: true, // 147/10153
           extras_available: ['wer_mag_mich', 'super_herzen', 'boost', 'highlight'],
           message: 'Premium/VIP: nur Extras (Wer mag mich, Super-Herzen, Boost, Highlight), Basis gratis. Kauf im Shop mit Coins/Diamanten, Echtgeld aus.' });
       if (method !== 'POST')
@@ -10182,7 +10409,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
               premium_extras_only: true, premium_required_for_basic: false,
               premium_extras_purchase_enabled: true,
               premium_purchase_currency: 'coins_or_diamonds',
-              vip_separate_product: false, vip_is_premium_alias: true,
+              vip_separate_product: true, vip_is_premium_alias: false, // 150 Abo-Stufen Free/Plus/Premium/VIP, Echtgeld aus ehrlich
+    paywall_tiers150: [
+      { id: 'free', label: 'Free', price_eur_month: 0, coins_bonus: 0, boost: false, super_like_per_day: 1, verification_free: true },
+      { id: 'plus', label: 'Plus', price_eur_month: 9.99, coins_bonus: 500, boost: true, super_like_per_day: 5, verification_free: true },
+      { id: 'premium', label: 'Premium', price_eur_month_min: 19.99, price_eur_month_max: 24.99, coins_bonus: 1500, boost: true, super_like_per_day: 10, verification_free: true },
+      { id: 'vip', label: 'VIP', price_eur_month_min: 39.99, price_eur_month_max: 49.99, coins_bonus: 4000, boost: true, super_like_per_day: 25, verification_free: true },
+    ],
+    paywall_real_money_enabled: false, verification_free: true,
               premium_real_money_purchase_enabled: false });
     }
 
@@ -10356,11 +10590,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/me/privacy' && method === 'POST') return await setPrivacy146(env, user, body);
     if (path === '/api/me/profile-tips' && method === 'GET') return await profileTips146(env, user);
     if (path === '/api/me/feature-flags' && method === 'GET') return await ownFeatureFlags146(env, user);
-    if (path === '/api/me/creator-status' && method === 'GET')
+    if ((path === '/api/me/creator-status' || path === '/api/me/creator')
+        && method === 'GET')
       return json(200, { ok: true, creator: creatorStatus146() });
-    // 147/10155: jede Creator-Unterroute (payout/withdraw/kyc/
-    // tax/invoice/...) ehrlich 503, nichts anlegen/speichern.
-    if (/^\/api\/me\/creator\/.+$/.test(path) && method === 'POST')
+    // 147/10155 + 149/10354: jede Creator-Unterroute (payout/
+    // withdraw/kyc/tax/invoice/...) in JEDER Methode ehrlich
+    // 503 (GET/PUT/DELETE fielen auf generisch 404), nichts
+    // anlegen/speichern, keine sensiblen Daten einsammeln.
+    if (/^\/api\/me\/creator(\/.+)?$/.test(path)
+        || path === '/api/me/creator-status')
       return fail(503, 'creator_not_active',
         'Creator-Auszahlung/KYC/Steuern/Rechnungen sind nicht aktiv. Es wurde nichts angelegt, nichts gespeichert und kein Echtgeld bewegt. Bitte keine IBAN, Ausweis- oder Steuerdaten senden.',
         { retryable: false, creator: creatorStatus146() });
@@ -10828,16 +11066,19 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                     AND NOT ${FLAG_SQL('is_test_bot')}) AS verified_without_test_bots,
                   (SELECT COUNT(*) FROM users WHERE ${FLAG_SQL('is_banned')}
                     AND NOT ${FLAG_SQL('is_test_bot')}) AS banned_without_test_bots,
-                  (SELECT COUNT(*) FROM reports WHERE lower(trim(status))='open') AS open_reports,
-                  (SELECT COUNT(*) FROM sessions WHERE julianday(expires_at)>julianday('now')
+                  (SELECT COUNT(*) FROM reports r JOIN users ru ON ru.id=r.reporter_id
+                    WHERE lower(trim(r.status)) IN ('open','offen','new','neu')
+                      AND NOT ${FLAG_SQL('ru.is_test_bot')}) AS open_reports, /* 149/10369 Bot/Alt-Status */
+                  (SELECT COUNT(*) FROM sessions JOIN users su ON su.id=sessions.user_id
+                    WHERE NOT ${FLAG_SQL('su.is_test_bot')} AND (julianday(expires_at)>julianday('now')
                     OR (trim(CAST(expires_at AS TEXT)) GLOB '[0-9]*'
                         AND trim(CAST(expires_at AS TEXT)) NOT GLOB '*[^0-9]*'
                         AND ((CAST(expires_at AS INTEGER)>CAST(strftime('%s','now') AS INTEGER)
                              AND CAST(expires_at AS INTEGER)<100000000000)
                           OR CAST(expires_at AS INTEGER)/1000>CAST(strftime('%s','now') AS INTEGER)))
                     OR (CAST(expires_at AS TEXT) GLOB '[0-9][0-9].[0-9][0-9].[0-9][0-9][0-9][0-9]*'
-                        AND julianday(substr(expires_at,7,4)||'-'||substr(expires_at,4,2)||'-'||substr(expires_at,1,2))>julianday('now'))
-                  ) AS active_sessions`); // 96/5067+5070 ehrliche Zaehler, korrupt nie aktiv
+                        AND julianday(substr(expires_at,7,4)||'-'||substr(expires_at,4,2)||'-'||substr(expires_at,1,2))>julianday('now')))
+                  ) AS active_sessions`); /* 149 Bots nicht als aktive Nutzer */ // 96/5067+5070 ehrliche Zaehler, korrupt nie aktiv
         // Snapshot 55 (KI8): wie Health emailReady statt nur
         // emailConfigured (ungueltige APP_ORIGIN = nicht bereit).
         // Snapshot 98 Folgeauftrag: Firewall-Status nur hier im

@@ -6627,22 +6627,42 @@ async function handleChatRoomsInner(request, env, path) {
     // Porno/Rechtsextrem blocken+verwarnen, Doku/Hardtekk frei,
     // Haupt-Admin nur blockiert, kein Suchtext gespeichert.
     { const modBlock = await moderationBlock(env, me, q, 'search'); if (modBlock) return modBlock; }
-    const like = q.replace(/[\\%_]/g, c => '\\' + c) + '%';
-    const { results } = await env.DB.prepare(
-      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot
-         FROM users u
+    /*149/10317 Lupe echt: Umlaute falten (MÜLLER/mueller
+      findet Müller), Avatar-ETag aus profile_media statt
+      leerer Alt-Kopie. Fehlt die Tabelle (Alt-DB), ehrlich
+      ohne Join weiter statt 500.*/
+    const fold149 = s => String(s || '').toLowerCase()
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const foldSql149 = col =>
+      `replace(replace(replace(replace(replace(replace(replace(replace(lower(COALESCE(${col},'')),'Ä','ae'),'Ö','oe'),'Ü','ue'),'ä','ae'),'ö','oe'),'ü','ue'),'ß','ss'),'é','e')`;
+    const like = fold149(q).replace(/[\\%_]/g, c => '\\' + c) + '%';
+    const likeBot149 = q.replace(/[\\%_]/g, c => '\\' + c) + '%';
+    const searchSql149 = pm => `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,u.is_test_bot${pm ? ',pm149.etag AS _avatar_etag149' : ',NULL AS _avatar_etag149'}
+         FROM users u${pm ? " LEFT JOIN profile_media pm149 ON pm149.user_id=u.id AND pm149.kind='avatar'" : ''}
         WHERE u.id<>? AND ${eligibleSql('u')}
-          AND (u.username LIKE ? ESCAPE '\\'
+          AND (${foldSql149('u.username')} LIKE ? ESCAPE '\\'
             OR (CASE WHEN ${flagSql119('u.is_test_bot')}
                       THEN '🤖 ' ELSE '' END
                 || COALESCE(u.display_name,'')) LIKE ? ESCAPE '\\'
-            OR u.display_name LIKE ? ESCAPE '\\')
+            OR ${foldSql149('u.display_name')} LIKE ? ESCAPE '\\')
           AND NOT EXISTS (SELECT 1 FROM blocks b
                            WHERE (b.blocker_id=? AND b.blocked_id=u.id)
                               OR (b.blocker_id=u.id AND b.blocked_id=?))
-        ORDER BY u.username ASC LIMIT 11 OFFSET ?`)
-      .bind(me.id, like, like, like, me.id, me.id,
-        clampOffset(url.searchParams.get('offset'))).all();
+        ORDER BY u.username ASC LIMIT 11 OFFSET ?`;
+    let results;
+    try {
+      ({ results } = await env.DB.prepare(searchSql149(true))
+        .bind(me.id, like, likeBot149, like, me.id, me.id,
+          clampOffset(url.searchParams.get('offset'))).all());
+    } catch (e149) {
+      if (!/no such (table|column).*profile_media|profile_media.*has no column/i
+          .test(String(e149 && e149.message || ''))) throw e149;
+      ({ results } = await env.DB.prepare(searchSql149(false))
+        .bind(me.id, like, likeBot149, like, me.id, me.id,
+          clampOffset(url.searchParams.get('offset'))).all());
+    }
     // Snapshot 75 (2952): Kappung ehrlich (LIMIT+1) - genau 10
     // Treffer sind komplett, der 11. wird nicht still verschluckt.
     const searchTruncated = (results || []).length > 10;
@@ -6652,7 +6672,10 @@ async function handleChatRoomsInner(request, env, path) {
       next_offset: searchTruncated ? searchOffset + 10 : null,
       users: (results || []).slice(0, 10).map(u => ({
       user_id: u.user_id, username: safeUsername(u.username),
-      display_name: botDisplay126(u.display_name, u.username, u.is_test_bot), avatar_url: safeAvatarUrl(u.avatar_url, u.username),
+      display_name: botDisplay126(u.display_name, u.username, u.is_test_bot),
+      avatar_url: u._avatar_etag149 && /^[0-9a-f]{8,64}$/.test(u._avatar_etag149) && /^[A-Za-z0-9._-]+$/.test(u.username || '')
+        ? `/api/profile/avatar/${u.username}?v=${u._avatar_etag149}`
+        : safeAvatarUrl(u.avatar_url, u.username), /*149/10316*/
       is_test_bot: strictBot104(u.is_test_bot),
     })) });
   }

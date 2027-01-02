@@ -1,8 +1,8 @@
 // Flivanto Firewall (Snapshot 148, KI6, Aufgaben
-// 10251-10260, Version 2027.01.02-144, mensch3d148
+// 10251-10260, Version 2027.01.02-145, mensch3d150
 // aktuell, mensch3d147/alt 410):
 // Flivanto Firewall (Snapshot 148, KI8, Aufgaben
-// 10271-10280, Version 2027.01.02-144, mensch3d148
+// 10271-10280, Version 2027.01.02-145, mensch3d150
 // erlaubt, mensch3d147/alt 410): Geloeschte Singular-
 // Digit-Aliase (video148/post148/highlight148/
 // sociallogin148/google-login148/loginwithgoogle148 u. a.)
@@ -10,10 +10,10 @@
 // Haupt-Admin nie ausgesperrt, Melder nie bestraft,
 // Health/Logout nie blockiert, Rate-Limits je Klasse.
 // Flivanto Firewall (Snapshot 147, KI5, Aufgaben
-// 10141-10150, Version 2027.01.02-144, mensch3d147
+// 10141-10150, Version 2027.01.02-145, mensch3d147
 // aktuell, mensch3d146/alt 410):
 // Flivanto Firewall (Snapshot 147, KI8, Aufgaben
-// 10171-10180, Version 2027.01.02-144, mensch3d147
+// 10171-10180, Version 2027.01.02-145, mensch3d147
 // erlaubt, mensch3d146/alt 410): Punkt-/Hyphen-Varianten
 // (.mensch3d147.js, mensch3d-146.js, mensch-3d146.js)
 // waren SPA statt 410 - jetzt Gone, exakte aktuelle Datei
@@ -22,7 +22,7 @@
 // Haupt-Admin nie ausgesperrt, Health/Logout nie blockiert,
 // keine rohe IP (nur gesalzener Hash), kein Captcha.
 // Flivanto Firewall (Snapshot 146, KI8, Aufgaben
-// 10071-10080, Version 2027.01.02-144, mensch3d146
+// 10071-10080, Version 2027.01.02-145, mensch3d146
 // aktuell, mensch3d145/alt 410):
 // /app-version.json exakt oeffentlich (APK-Check), andere
 // .json weiter 403; isStaticGonePath strippt Query/Fragment
@@ -111,13 +111,14 @@
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
 export const FIREWALL_VERSION = '145.1'; // 145/9971-9980
-export const FLIVANTO_VERSION = '2027.01.02-144'; // 145/9971-9980
+export const FLIVANTO_VERSION = '2027.01.02-146'; // 145/9971-9980
 // 146/10071-10080: einzige Code-Stelle fuer die aktuelle
 // Mensch-Datei (nicht umbenennen, Version nicht bumpen).
 // 147/10147: einzige Code-Stelle fuer die aktuelle
 // Mensch-Datei; 146/alt jede Form 410 (s. unten).
 // 148/KI10 10291-10300: mensch3d148 aktuell, 147/alt 410.
-export const CURRENT_MENSCH_FILE = 'mensch3d148.js';
+// 149/KI5 10341-10350: mensch3d150 aktuell, 148/alt 410.
+export const CURRENT_MENSCH_FILE = 'mensch3d150.js';
 // 146: exakt diese eine oeffentliche JSON-Datei (APK-/
 // Versions-Check, deploy-allowlist) ist kein Scanner;
 // jede andere .json-Datei bleibt scanner_path 403.
@@ -491,7 +492,7 @@ function isOpenRedirect129(key, value) {
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
   // 146/10073: Query/Fragment gehoeren nie zum Pfad -
-  // aktuelle Datei mit ?v=144/#x war faelschlich Gone,
+  // aktuelle Datei mit ?v=146/#x war faelschlich Gone,
   // geloeschte Bereiche mit Query bleiben Gone.
   let p = String(pathname || '').split(/[?#]/)[0]
     .normalize('NFKC').replace(/\\/g, '/')
@@ -682,7 +683,7 @@ export function isStaticGonePath(pathname) {
   // Segment, Root-/Fremdpfad) ehrlich 410. Nutzername-
   // Segment users/<name> bleibt Profil.
   if (rawSegs.some((seg, i) => !(first === 'users' && i === 1)
-      && (/^\.?mensch[-_.]?3d[-_.]?\d+(?:[._-].*|[a-z].*)?$/i.test(seg) /*148 mensch3d148x/html alt-Form 410, exakt aktuell nie*/
+      && (/^\.?mensch[-_.]?3d[-_.]?\d+(?:[._-].*|[a-z].*)?$/i.test(seg) /*148 mensch3d150x/html alt-Form 410, exakt aktuell nie*/
         || /^\.?mensch[-_.]?3d[-_.]?\d+[-_.]?js$/i.test(seg))
       && !(first === 'games' && rawSegs.length === 2
         && rawSegs[1] === CURRENT_MENSCH_FILE)))

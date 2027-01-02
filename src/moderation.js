@@ -1,5 +1,5 @@
 // Flivanto Moderation (Snapshot 148, KI8, 10271-10280,
-// Version 2027.01.02-144): CSAM-Umgehungen zu - 'suche
+// Version 2027.01.02-145): CSAM-Umgehungen zu - 'suche
 // c p/c/p', 'c p gesucht', 'c.p./cp. gesucht', 'tausch/
 // handel/kauf/angebot cp' und Doppel-Leerzeichen-Kette
 // 's u c h e  c p' waren allow, jetzt sofort permanent.
@@ -7,7 +7,7 @@
 // bitte melden) bleibt allow schutz, Haupt-Admin nie
 // Strike/Ban, Strikes 1->7->30->permanent, kein Captcha.
 // Flivanto Moderation (Snapshot 147, KI8, 10171-10180,
-// Version 2027.01.02-144): CSAM-Umgehungen zu - 'suche
+// Version 2027.01.02-145): CSAM-Umgehungen zu - 'suche
 // c.p/c_p/c-p', Einzelbuchstaben 's u c h e c p' und EN
 // 'looking for/want/need/seeking cp' waren allow, jetzt
 // sofort permanent. Melder/Opfer (jemand sucht cp bitte
@@ -1344,7 +1344,7 @@ const enc=new TextEncoder();
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
 export const MODERATION_VERSION='145.1'; // 145/9971-9980 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.02-144'; // 145/9971-9980
+export const FLIVANTO_VERSION='2027.01.02-146'; // 145/9971-9980
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
