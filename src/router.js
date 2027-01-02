@@ -459,7 +459,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-146'; // 149/KI7 10361-10370
+export const FLIVANTO_VERSION = '2027.01.02-151'; // 149/KI7 10361-10370
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -571,7 +571,7 @@ function bodyLimitFor(path){
   return 524288;
 }
 
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','feed/feedback','me/export','upload','videos','videos/config','me/profile-videos','me/videos/pin','comments','like']); // Snapshot 83 (KI8, 3774): comments/like fehlten - Legacy-Handler existierten, Router antwortete generisch 404 (wie feed/feedback Snapshot 69)
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','me/export']); // 153/KI46 12351: feed/upload/videos/comments/like/profiles geloescht (410 unten), nie mehr Legacy // Snapshot 83 (KI8, 3774): comments/like fehlten - Legacy-Handler existierten, Router antwortete generisch 404 (wie feed/feedback Snapshot 69)
 // Snapshot 69 (KI8, 2377): feed/feedback fehlte in der Whitelist -
 // Legacy-Handler existierte, Router antwortete generisch 404.
 // youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
@@ -579,7 +579,7 @@ const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read',
 // Snapshot 46: upload/videos/media auch ans Legacy-Backend, sonst
 // antwortete der Router generisch 404 statt ehrlich 503
 // upload_disabled (Video-Upload entfernt, kein Frontend ruft ihn).
-const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/','videos/','media/','users/','comments/']; // 89: comments/voice* ans Legacy
+const LEGACY_PREFIX=['live/','dating/','shop/','users/']; // 153/KI46 12351: auth/social+videos+media+comments geloescht (410), kein Legacy-Prefix mehr
 // Snapshot 89: Legacy-Admin-Routen ohne app.js-Gegenstueck ans Legacy
 // (admin/users|overview|audit bleiben app.js). Modus AUS sperrt sie
 // dort ueber users.admin_mode aus der DB (Legacy-Session laedt ihn).
@@ -600,7 +600,7 @@ const compatFailByDb=new WeakMap(); // 101: Kern-Fehler-Cooldown (kein Probe-Stu
 // Kern fehlt nach Heilung = ehrlich 503 (Eintritt/Health nie
 // blockiert, siehe Aufrufer).
 const COMPAT_DDL=[
- ['users','table',`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,password_hash TEXT,birthdate TEXT,city TEXT,email_verified_at TEXT,role TEXT NOT NULL DEFAULT 'user',is_admin INTEGER NOT NULL DEFAULT 0,is_main_admin INTEGER NOT NULL DEFAULT 0,admin_mode INTEGER NOT NULL DEFAULT 1,is_banned INTEGER NOT NULL DEFAULT 0,deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0,is_test_bot INTEGER NOT NULL DEFAULT 0,created_at TEXT,updated_at TEXT)`], // 137/9101
+ ['users','table',`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,password_hash TEXT,birthdate TEXT,city TEXT,email_verified_at TEXT,role TEXT NOT NULL DEFAULT 'user',is_admin INTEGER NOT NULL DEFAULT 0,is_main_admin INTEGER NOT NULL DEFAULT 0,admin_mode INTEGER NOT NULL DEFAULT 0,is_banned INTEGER NOT NULL DEFAULT 0,deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0,is_test_bot INTEGER NOT NULL DEFAULT 0,created_at TEXT,updated_at TEXT)`], // 137/9101
  ['email_tokens','table',`CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL CHECK(purpose IN ('verify','password_reset')),token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')))`],
  ['idx_email_tokens_user','index',`CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose)`],
  ['rate_limits','table',`CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`],
@@ -626,7 +626,7 @@ const COMPAT_ADD_COLUMNS=[
     ['users','email_verified_at','TEXT'],['users','birthdate','TEXT'],
     ['users','display_name',"TEXT NOT NULL DEFAULT ''"],['users','password_hash','TEXT'],
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
-    ['users','admin_mode','INTEGER NOT NULL DEFAULT 1'], // Snapshot 88 Admin-Modus-Schalter
+    ['users','admin_mode','INTEGER NOT NULL DEFAULT 0'], // Snapshot 88 Admin-Modus-Schalter
     ['users','is_admin','INTEGER NOT NULL DEFAULT 0'],['users','role',"TEXT NOT NULL DEFAULT 'user'"],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
     ['users','show_distance','INTEGER NOT NULL DEFAULT 0'],['users','visibility',"TEXT NOT NULL DEFAULT 'public'"],
     ['users','ban_reason','TEXT'],['users','suspended_until','TEXT'],['users','suspension_kind','TEXT'],['users','updated_at','TEXT'],['users','bio','TEXT'],['users','avatar_url','TEXT'],['users','deactivated_at','TEXT'],
@@ -643,7 +643,7 @@ const COMPAT_ADD_COLUMNS=[
     // Snapshot 22: Nachrichtenblasen-Design (Einstellung+Gueltig-ab am
     // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
     ['users','bubble_design','TEXT'],['users','bubble_design_valid_from','TEXT'],
-    ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT'],['live_messages','client_msg_id','TEXT'],
+    ['messages','bubble_design','TEXT'],['messages','edited_at','TEXT'],['friend_text_messages','edited_at','TEXT'],['live_messages','bubble_design','TEXT'], /*155/13128*/['live_messages','client_msg_id','TEXT'],
     // Snapshot 90: Dating-Gate-Spalten (Profil/Stadt/grob) auf Alt-DBs.
     ['users','city','TEXT'],['profiles','dating_profile_created_at','TEXT'],
     ['profiles','dating_visible','INTEGER NOT NULL DEFAULT 0'],
@@ -1478,11 +1478,22 @@ async function cleanupGameRooms129(env){
   return (r&&r.deleted)||0;
 }
 export async function handleRequest(request,env){
-  {const p131=new URL(request.url).pathname.toLowerCase(); if(/^\/api\/(?:games?\/)?(?:roulette|slots?|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(?:\/|$)/.test(p131)) return new Response(JSON.stringify({ok:false,error:'feature_removed',code:'feature_removed'}),{status:410,headers:{'content-type':'application/json'}});}
+  // 153/KI46 12352: geloeschte Spiele unten per guardPath-410
+  // (roh hier umging errJson/finalize + kodiert/;-Form = 503).
  const errJson=(status,code,error,retryAfter)=>{ // 120/7475: 429 immer, 503-voruebergehend 5 s ehrlich
    const ra120=retryAfter!==undefined&&retryAfter!==null?Math.min(3600,Math.max(1,Math.ceil(Number(retryAfter)||60)))
      :status===429?60:(status===503&&code==='temporarily_unavailable')?5:null;
    return new Response(JSON.stringify({ok:false,code,reason:code,error,retryable:status===429||status===408||status>=500,...(ra120?{retry_after:ra120}:{})}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()','cross-origin-opener-policy':'same-origin-allow-popups','cross-origin-resource-policy':'same-site','x-permitted-cross-domain-policies':'none','x-robots-tag':'noindex, nofollow',...(String(request.url).startsWith('https:')?{'strict-transport-security':'max-age=31536000; includeSubDomains'}:{}),...(status===405?{allow:'GET, POST, PUT, PATCH, DELETE, HEAD'}:{}),...(ra120?{'retry-after':String(ra120)}:{})}});}; // 109/6375/6376/6378
+ // 153/KI45 12346: 9. Spiel ehrlich 410 wie jede API-Antwort
+ // (reason/retryable/Security-Header via errJson, vorher rohe
+ // Response ohne sie) und auch kodiert (%72oulette, roulette%2f,
+ // %67ames/poker liefen in 503 statt 410). Genau 8 Spiele bleiben.
+ {let p153=new URL(request.url).pathname.toLowerCase();
+  for(let i=0;i<8;i++){try{const d=decodeURIComponent(p153);
+    if(d===p153)break;p153=d}catch{break}}
+  p153=p153.replace(/\\/g,'/');
+  if(/^\/api\/(?:games?\/)?(?:roulette|slots?|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(?:\/|$)/.test(p153))
+    return errJson(410,'feature_removed','Entfernt.');}
  // 98: Security-Header + Koordinaten-Scrub + Retry-After zentral
  // fuer JEDE Antwort (auch Gate/Health/Firewall, die frueher am
  // Header-/Scrub-Pfad vorbeiliefen).
@@ -1541,19 +1552,20 @@ export async function handleRequest(request,env){
                d.retry_after=Math.ceil(Number(d.retry_after_seconds));
              if(response.status===429&&d.retry_after===undefined)
                d.retry_after=Number(ra)>0?Number(ra):60;
-             // 120/7475: Body=Header, 1..3600 (negativ/0/Riesen-
-             // Wert war widerspruechlich bzw. Auto-Live wartete
-             // ewig); 403 mit retry_after bekommt auch Header.
-             if(d.retry_after!==undefined){
-               const n120=Number(d.retry_after);
-               if(Number.isFinite(n120)&&n120>0)
-                 d.retry_after=Math.min(3600,Math.max(1,Math.ceil(n120)));
-               else delete d.retry_after;}
-             if(d.retry_after_seconds!==undefined){
-               const n120=Number(d.retry_after_seconds);
-               if(Number.isFinite(n120)&&n120>0)
-                 d.retry_after_seconds=Math.min(3600,Math.max(1,Math.ceil(n120)));
-               else delete d.retry_after_seconds;}
+             // 120/7475: Body=Header (negativ/0/Riesen-Wert war
+             // widerspruechlich); 403 mit retry_after bekommt
+             // auch Header. 155/13371: Cap war 3600 - Tages-
+             // Limits (86400-Fenster, Swipe/Export/Upload) und
+             // laengere Firewall-Banns wurden auf 1 h gekuerzt,
+             // Client kam ehrlich zu frueh wieder und lief erneut
+             // in 429. Cap jetzt 86400, beide Felder synchron
+             // (groesserer Wert gewinnt, nie der kleinere).
+             {const cand155=[d.retry_after,d.retry_after_seconds]
+               .map(Number).filter(n=>Number.isFinite(n)&&n>0);
+              if(cand155.length){
+                const v155=Math.min(86400,Math.max(1,Math.ceil(Math.max(...cand155))));
+                d.retry_after=v155;d.retry_after_seconds=v155;}
+              else{delete d.retry_after;delete d.retry_after_seconds;}}
              if([403,429,503].includes(response.status)
                 &&d.retry_after!==undefined){
                const h2=new Headers(response.headers);
@@ -1582,8 +1594,8 @@ export async function handleRequest(request,env){
        .test(new URL(request.url).pathname)
      &&/^image\/(jpeg|png|webp|gif)$/
        .test((headers.get('content-type')||'').split(';')[0].trim())
-     &&/^private, max-age=(300|31536000)(, immutable)?$/
-       .test(headers.get('cache-control')||'');
+     &&/^private, (no-cache|max-age=(300|31536000)(, immutable)?)$/
+       .test(headers.get('cache-control')||''); /*155/12998 no-cache-Revalidierung*/
    if(!imgCache147)headers.set('cache-control','no-store');
    headers.delete('expires');headers.delete('pragma');
    // 109/6375: CSP/Permissions/COOP/CORP zentral, Handler-CSP
@@ -1677,7 +1689,16 @@ export async function handleRequest(request,env){
  try{
   // 123/7762: If-None-Match bei Session-Cookie nie roh an den
   // Handler (fremdes 304 nach Konto-Wechsel, s. finalize).
-  if(request.method.toUpperCase()==='GET'
+  /*155/12997 Profilbild/Banner-GET: ETag ist der Inhalts-
+    Hash, keine konto-gebundene Antwort. Sichtbarkeit/Block
+    prueft der Handler VOR jedem 304. Darum hier weder
+    If-None-Match strippen noch ETag ans Cookie binden -
+    vorher lud der Handler bei jeder Revalidierung das volle
+    Bild aus der DB, der Router warf es dann als 304 weg,
+    und der ETag wechselte mit jeder Session-Rotation. */
+  const isProfileImg155=/^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/i
+    .test(new URL(request.url).pathname.replace(/\/{2,}/g,'/'));
+  if(request.method.toUpperCase()==='GET'&&!isProfileImg155
      &&request.headers.get('cookie')){
     // Auch ohne If-None-Match binden, sonst ist der erste
     // ETag ungebunden und der zweite (gebundene) ein anderer.
@@ -1997,7 +2018,11 @@ export async function handleRequest(request,env){
   if(!['GET','POST','PUT','PATCH','DELETE','HEAD'].includes(method))
     return errJson(405,'method_not_allowed','Methode nicht erlaubt.');
   if(method==='HEAD'){
-    if(!['health','status','live-status'].includes(guardPath)) return errJson(405,'method_not_allowed','Methode nicht erlaubt.'); // 113 Auto-Live-Status HEAD
+    /*155/12997 HEAD auch aufs Profilbild/Banner (nur Lesen,
+      Handler prueft Sichtbarkeit wie bei GET, Body weg). */
+    if(!['health','status','live-status'].includes(guardPath)
+       &&!/^profile\/(avatar|banner)\/[a-z0-9._-]+$/.test(guardPath))
+      return errJson(405,'method_not_allowed','Methode nicht erlaubt.'); // 113 Auto-Live-Status HEAD
     const getRes=await handleRequest(new Request(request,{method:'GET'}),env);
     return new Response(null,{status:getRes.status,headers:getRes.headers});
   }
@@ -2220,12 +2245,13 @@ export async function handleRequest(request,env){
     (method==='POST'&&['messages','messages/text','messages/send',
       'dating/messages','dating/messages/text','dating/chat',
       'dating/swipe/undo','dating/undo'].includes(guardPath)) ||
-    (/^chat-rooms\/(friend-text|match-text)(\/read|\/\d+)?$/.test(guardPath)) ||
+    (/^chat-rooms\/(friend-text|match-text)(\/read|\/\d+(\/edit)?)?$/.test(guardPath)) ||
     (/^chat-rooms\/(friend-voice|match-voice)\/text$/.test(guardPath)&&method==='POST') ||
     (/^chat-rooms\/\d+\/(messages|text)$/.test(guardPath)&&['POST','GET'].includes(method)) ||
     (/^chat-rooms\/\d+\/voice\/(text|message|messages)$/.test(guardPath)&&method==='POST') ||
     (/^(dating\/)?matches\/\d+\/(text|message|messages|chat|nachricht|voice)$/.test(guardPath)&&['POST','GET'].includes(method));
   if(['POST','PUT','PATCH','DELETE'].includes(method)&&!canonicalText126
+     &&!routeSegs113.some(seg=>/^comments?\d*$/.test(seg.replace(/^-+|-+$/g,''))) // 153/KI46 12353 Kommentare geloescht: 410 unten statt 400
      &&(['friends/messages','inbox/messages','comments','comments/text'].includes(guardPath)
         ||/^(messages|comments|dating\/messages|dating\/chat|friends\/messages|inbox\/messages)\/(text|send|send-text|text-message|nachricht|nachrichten|schreiben)$/.test(guardPath)
         ||/^comments\/\d+\/text$/.test(guardPath)
@@ -2340,8 +2366,33 @@ export async function handleRequest(request,env){
     'telefonanruf','audiocall','audio-call','google-meet',
     'creator','creators','meet','telefonieren','voicechat','voice-chat','sprachchat','audiochat','audio-chat','auth',
     'my-feed','news-feed','discover-feed','fyp','create-menu','creator-studio','zoom-meeting','teams','teams-call','microsoft-teams','webex','gotomeeting','google-meet2','shorts-app']); // 135/8971
-  const segGone124=routeSegs113.some((seg,i)=>!isNameSeg113(i)
-    &&(GONE_SEG126.has(seg)
+  // 153/KI46 12354: feed-2/_feed/feed_/posts2/stories2 waren
+  // 503 statt 410 - Segment trimmen + Ziffern-Suffix weg.
+  const segNorm153=seg=>seg.replace(/^-+|-+$/g,'')
+    .replace(/-?\d+$/,'');
+  // 153/KI46 12355: geloeschte Spiele (genau 8 Kernspiele
+  // bleiben) als Segment ueberall, Namens-Segment bleibt Profil.
+  const GONE_GAME153=new Set(['roulette','slots','slot','bingo',
+    'poker','schach','chess','blackjack','wuerfelspiel',
+    'ratespiel','guess-game']);
+  const segGone124=routeSegs113.some((rawSeg,i)=>{
+    if(isNameSeg113(i))return false;
+    const seg=segNorm153(rawSeg);
+    // 153/KI46 12356: keine Blanket-Ausnahme live/games/
+    // support/admin mehr (live/feed, games/videos, live/
+    // comments waren 503) - nur echte Kern-Routen frei:
+    // live/like, live/events|poll/create, dating/likes,
+    // Match-Call, Profil-Links, me/creator eng (147).
+    if(guardPath==='live/like'&&seg==='like')return false;
+    if(['live/events/create','live/poll/create'].includes(guardPath)
+       &&seg==='create')return false;
+    if(routeSegs113[0]==='me'&&routeSegs113[1]==='creator'
+       &&['creator','creators','upload','kyc'].includes(seg))
+      return false;
+    if(routeSegs113[0]==='profile'
+       &&['social','oauth','oauth2','sso'].includes(seg))
+      return false;
+    return GONE_SEG126.has(seg)||GONE_GAME153.has(seg)
       // like/likes/comment(s)/call(s) als Segment geloescht,
       // ausser Kern dating/likes + Match-Anruf.
       ||((seg==='like'||seg==='likes')&&guardPath!=='dating/likes')
@@ -2351,11 +2402,7 @@ export async function handleRequest(request,env){
       // 126/8082 Komposita + Provider-Login als Segment.
       ||/^(video-?hochladen|beitrag-?erstellen|neuer-?beitrag|video-?erstellen|create-?video|video-?create)$/.test(seg)
       ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login\d*$/.test(seg) // 135 google-login2
-      ||/^(oauth|sso|openid)-(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)\d*$/.test(seg)) // 135 oauth-google
-    &&!['live','games','game-rooms','support','admin'].includes(routeSegs113[0])
-    &&!(routeSegs113[0]==='me'&&routeSegs113[1]==='creator') /*147/10155 Creator ehrlich 503 statt 410, auch kyc/upload*/
-    &&!(routeSegs113[0]==='profile'
-      &&['social','oauth','oauth2','sso'].includes(seg)));
+      ||/^(oauth|sso|openid)-(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)\d*$/.test(seg);}); // 135 oauth-google
   if(aliasGone124||segGone124
      ||/^(feed|create|videos?|comments?|kommentare?|like|likes|profiles|explore|entdecken|foryou|for-you|newsfeed|timeline|pinwand|kurzvideos?|shortvideos|clips?|videoclips|video-clips|videochat|video-chat|videocall|video-call|call|calls|anruf|videoanruf|social|oauth|oauth2|sso|social-login|sociallogin|openid|oidc|saml|studio|upload|media|hochladen|videoupload|uploadvideo|erstellen|reposts?|telefonat|facetime|face-time|zoom|skype|videotelefonie|videotelefonat|anrufen|sprachanruf|telefonanruf|audiocall|audio-call|google-meet|creators?|own-videos|my-videos|ownvideos|myvideos|oauth2callback|sso-login|openid-connect|facefilter|beautyfilter)\d*(\/|$)/.test(guardPath) // 133+125 Aliase
      ||/^auth\/(social|social-login|oauth|oauth2|sso|openid|google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype)(\/|$)/.test(guardPath) // 125+126/8082 Social-Login-Anbieter
@@ -2368,6 +2415,20 @@ export async function handleRequest(request,env){
      ||/^chat-rooms\/(chatliste|inbox|threads)(\/|$)/.test(guardPath)
      ||guardPath==='chat-rooms/whatsapp/group')
     return errJson(410,'feature_removed','Entfernt.'); // 133 kurz
+  // 153/KI3 (11924+11927): Echtgeld-Routen ehrlich 410 VOR dem
+  // DB-Gate (wie Legacy gone111). Ohne DB kam sonst retryable
+  // 503 'gleich erneut' fuer Topup/PayPal/Stripe/Checkout -
+  // Echtgeld ist aber dauerhaft aus, nichts wird abgebucht.
+  // Kern shop/catalog|purchase + wallet/exchange unberuehrt.
+  // 155/13378: Webhook-Varianten (webhooks/stripe, stripe/webhook,
+  // paypal-webhook, payments/webhook) fielen auf 404/401 statt
+  // ehrlich 410 - es gibt KEINEN Webhook-Endpunkt, keine Signatur-
+  // pruefung und keine Gutschrift per Webhook, solange Echtgeld aus ist.
+  if(/^(webhooks?|stripe-webhook|paypal-webhook)(\/|$)/.test(guardPath)
+     ||/^(stripe|paypal|payments?)\/webhooks?(\/|$)/.test(guardPath)
+     ||/^(topup|top-up|paypal|stripe|payout|payouts|checkout|payments?|create-paypal-order|paypal-return|create-checkout-session|stripe-webhook|request-payout|buy-coins|buy-diamonds)\d*(\/|$)/.test(guardPath)
+     ||/^(shop\/(topup|top-up|paypal|stripe|checkout|buy|coins|diamonds)|wallet\/(topup|top-up|buy|checkout|paypal|stripe)|coins\/(buy|topup|top-up|checkout)|diamonds\/(buy|topup|top-up)|buy\/(coins|diamonds)|admin\/payouts)\d*(\/|$)/.test(guardPath))
+    return errJson(410,'topup_not_activated','Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.');
   if(!env.DB&&!['health','status','live-status'].includes(guardPath)) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
@@ -2494,12 +2555,13 @@ export async function handleRequest(request,env){
       try{
         const {results}=await env.DB.prepare(
           `SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,
-             u.avatar_url AS host_avatar_url,
+             u.avatar_url AS host_avatar_url,NULL AS host_avatar_etag153,pm153.etag AS host_avatar_etag153,
              (SELECT COUNT(*) FROM game_room_members m
                WHERE m.room_id=r.id AND m.role='player') AS players,
              (SELECT COUNT(*) FROM game_room_members m
                WHERE m.room_id=r.id AND m.role='spectator') AS spectators
             FROM game_rooms r JOIN users u ON u.id=r.host_id
+            LEFT JOIN profile_media pm153 ON pm153.user_id=u.id AND pm153.kind='avatar' /*153/11951*/
            WHERE r.visibility='public'
              AND r.status IN ('waiting','playing')
              AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe',
@@ -2545,9 +2607,19 @@ export async function handleRequest(request,env){
             host_username:r.host_username,
             host_display_name:String(r.host_display_name||'').slice(0,80),
             is_mine:r.host_id===me129.id,
-            host_avatar_url:(typeof r.host_avatar_url==='string'
-              &&/^\/api\/profile\/avatar\/[A-Za-z0-9._-]{1,64}$/
-                .test(r.host_avatar_url))?r.host_avatar_url:null,
+            /*153/11951: gespeicherte URL traegt ?v=<ETag> - alte
+              Regex ohne Query verwarf JEDES echte Profilbild in
+              der Spiele-Liste (nur Initiale). Jetzt: frischer
+              profile_media-ETag zuerst, sonst nur eigener Name
+              mit optionalem ?v= (Imitation bleibt draussen).*/
+            host_avatar_url:(()=>{const hn153=String(r.host_username||'');
+              if(/^[A-Za-z0-9._-]{1,64}$/.test(hn153)
+                &&/^[a-f0-9]{8,64}$/.test(String(r.host_avatar_etag153||'')))
+                return '/api/profile/avatar/'+hn153+'?v='+r.host_avatar_etag153;
+              const m153=typeof r.host_avatar_url==='string'
+                &&/^\/api\/profile\/avatar\/([A-Za-z0-9._-]{1,64})(\?v=[a-f0-9]{8,64})?$/
+                  .exec(r.host_avatar_url);
+              return m153&&m153[1]===hn153?r.host_avatar_url:null})(),
             max_players:r.max_players,players:r.players,
             spectators:r.spectators,ai_fillers:r.ai_fillers,
             ai_strength:r.ai_strength,created_at:r.created_at}))}),
@@ -2641,10 +2713,21 @@ export async function handleRequest(request,env){
           details:'description',stack:'description',
           beschreibung:'description',titel:'title'};
         for(const [a,c] of Object.entries(alias135)){
-          if(b135[a]!==undefined){if(b135[c]===undefined)b135[c]=b135[a];delete b135[a];}}
+          // 153/12177: Alias+Kanonisch mit anderem Wert wurde
+          // still verworfen (falsche Meldung gespeichert) -
+          // Konflikt bleibt stehen, app.js lehnt ehrlich ab.
+          if(b135[a]!==undefined){
+            if(b135[c]===undefined){b135[c]=b135[a];delete b135[a];}
+            else if(b135[c]===b135[a])delete b135[a];}}
         for(const z of ['zeit','time','occurred_at','client_time','timestamp','datum'])
           delete b135[z]; // Server-Zeit (created_at) ist die Wahrheit
         const idem135=request.headers.get('idempotency-key');
+        // 153/12177: Header- und Body-Key verschieden wurde
+        // still einer ignoriert (Retry konnte duplizieren).
+        if(idem135&&b135.idempotency_key!==undefined
+            &&String(b135.idempotency_key)!==idem135.trim())
+          return errJson(400,'idempotency_key_invalid',
+            'Meldung konnte nicht sicher gestartet werden. Bitte erneut versuchen. Es wurde nichts gesendet.');
         if(idem135&&b135.idempotency_key===undefined)
           b135.idempotency_key=idem135.trim();
         for(const f of ['title','description','app_version','platform'])
@@ -2656,6 +2739,29 @@ export async function handleRequest(request,env){
         try{if(request.cf)dispatchReq135.cf=request.cf;}catch(e){}
       }}catch(e){/* kaputtes JSON meldet app.js ehrlich */}
   }
+  // 155/13377: Idempotency-Key-Header galt nur fuer Support -
+  // Shop/Wallet-Tausch/Live-Geschenk/Admin-Wallet mit Standard-
+  // Header (ohne Body-Key) bekamen 400 idempotency_key_invalid,
+  // obwohl der Key da war. Header wird Body-Key; Header!=Body
+  // ehrlich 400 statt still einen zu ignorieren (Doppelbuchung).
+  if(method==='POST'&&request.headers.get('idempotency-key')
+     &&['shop/purchase','wallet/exchange','live/gifts/send',
+        'live/send-gift','admin/wallet-adjust'].includes(guardPath)){
+    try{const b155=await dispatchReq135.clone().json();
+      if(b155&&typeof b155==='object'&&!Array.isArray(b155)){
+        const hdr155=request.headers.get('idempotency-key').trim();
+        if(b155.idempotency_key!==undefined
+            &&String(b155.idempotency_key).trim()!==hdr155)
+          return finalize(errJson(400,'idempotency_key_invalid',
+            'Konnte nicht sicher gestartet werden. Bitte erneut versuchen. Es wurde nichts gebucht.'));
+        if(b155.idempotency_key===undefined){
+          b155.idempotency_key=hdr155;
+          const h155=new Headers(dispatchReq135.headers);
+          h155.delete('content-length');
+          dispatchReq135=new Request(dispatchReq135.url,
+            {method,headers:h155,body:JSON.stringify(b155)});
+          try{if(request.cf)dispatchReq135.cf=request.cf;}catch(e){}
+        }}}catch(e){/* kaputtes JSON meldet Handler ehrlich */}}
   const dispatch=async(req)=>{
     if(guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') return handleModeration(req,env,guardPath);
     if(/^games\/(\d+\/voice|voice\/)/.test(guardPath)||/^game-rooms\/\d+\/voice/.test(guardPath)) return handleGameVoice(req,env,guardPath); // Snapshot 89

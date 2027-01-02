@@ -1,3 +1,7 @@
+// 153 KI17 (12061-12070): Live-Moderation Wort/Rate/Mute/
+// Kick, Haupt-Admin nie (auch Alt-Mute/Kick/Wort/Rate),
+// Wortfilter Doppelbuchstaben+Homoglyphen, Mute stoppt
+// Gast/Mikro/Mod-Rechte, Unmute (minutes:0) echt.
 // Snapshot 142 / KI10 (9691-9700, Integrator-Version
 // 2027.01.02-138): geloeschte Bereiche ehrlich 410 -
 // Rest-Aliase feeds/videochats/youtubes/socials, my-
@@ -527,7 +531,19 @@ const botName138=(name,username,bot)=>{
    .replace(/^(?:🤖\s*)+/,'').trim();
  if(!strictBot104(bot))return clean||safeUsername(username);
  return '🤖 '+(clean||'Test-Bot');};
-const notBotSql104=a=>`(NOT ${flagSql122(a+'.is_test_bot')})`;
+/*153/11943: Bot-Identitaet wie chatrooms142 - Flag ODER
+   reservierter TestBot-Name ODER .invalid-Mail ist nie
+   Normal-Dating (Alt-Seed ohne Flag stand sonst in
+   Discover/Likes/Daily/Events/Inbox). Alias = users. */
+const botNameSql153=a=>`replace(replace(replace(replace(lower(COALESCE(${a}.username,'')),'.',''),'_',''),'-',''),' ','')`;
+const notBotSql104=a=>`((NOT ${flagSql122(a+'.is_test_bot')})
+  AND NOT (${botNameSql153(a)}='testbot'
+    OR (${botNameSql153(a)} GLOB 'testbot[0-9]*'
+      AND ${botNameSql153(a)} NOT GLOB 'testbot*[^0-9]*'))
+  AND lower(trim(COALESCE(${a}.email,''))) NOT LIKE '%.invalid')`;
+const isBotIdentity153=u=>!!u&&(strictBot104(u.is_test_bot)
+  ||/^testbot\d*$/i.test(String(u.username||'').replace(/[._\- ]/g,''))
+  ||/\.invalid\s*$/i.test(String(u.email||'')));
 // 133: Test-Dating nur Haupt-Admin, sonst wie bisher nie.
 const testDatingSql133=(user,a='u')=>notBotSql104(a); /*145/9921 Bots nie echtes Dating, auch Haupt-Admin+Modus nicht; 50 TEST nur eigene dating_test_*-Tabellen*/
 const legacyEnsureByDb=new WeakMap();
@@ -988,7 +1004,7 @@ async function requireDatingOptIn(request,env){
   // Snapshot 106 (6085): Bot als Actor nicht im Dating - vorher
   // nur als Ziel gefiltert, der Bot selbst konnte Discover/Swipe/
   // Likes/Inbox nutzen und echte Nutzer liken.
-  if(strictBot104(auth.user.is_test_bot))
+  if(isBotIdentity153(auth.user)) /*153/11943 auch ohne Flag*/
     return {error:json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403)};
   await ensureDatingTables(env);
   const profile=await myDatingProfile(env,auth.user.id);
@@ -1432,9 +1448,21 @@ async function rateLimit(env,userId,action,limit,windowKind){
   const start=windowKind==='day'?new Date().toISOString().slice(0,10):new Date().toISOString().slice(0,16);
   const row=await env.DB.prepare(`INSERT INTO rate_limit_counters (user_id,action,window_start,count) VALUES (?,?,?,1)
     ON CONFLICT(user_id,action,window_start) DO UPDATE SET count=count+1 RETURNING count`).bind(userId,action,start).first();
-  await env.DB.prepare("DELETE FROM rate_limit_counters WHERE user_id=? AND action=? AND window_start<date('now','-2 days')").bind(userId,action).run();
-  return row&&row.count<=limit;
+  // 155/13373: keine/ungueltige Zeile war falsches 429 (DB-Fehler
+  // als Limit, wie chatrooms 153/12368) - ehrlich werfen -> 503.
+  if(!row||!Number.isFinite(Number(row.count)))throw new Error('rate_limit_unavailable');
+  // Cleanup nur beim ersten Treffer statt Write bei jedem Request.
+  if(Number(row.count)===1)await env.DB.prepare("DELETE FROM rate_limit_counters WHERE user_id=? AND action=? AND window_start<date('now','-2 days')").bind(userId,action).run().catch(()=>{});
+  return Number(row.count)<=limit;
 }
+// 155/13373: echte Restzeit des festen UTC-Fensters (Minute/Tag)
+// statt Router-erfundener 60 s bei Tageslimits.
+const rateRetry155=(windowKind)=>{const n=new Date();
+ return windowKind==='day'
+  ?Math.max(1,86400-(n.getUTCHours()*3600+n.getUTCMinutes()*60+n.getUTCSeconds()))
+  :Math.max(1,60-n.getUTCSeconds())};
+const rate429155=(windowKind,error,extra={})=>{const r=rateRetry155(windowKind);
+ return json({ok:false,code:'rate_limited',error,retry_after_seconds:r,retry_after:r,...extra},429,{'retry-after':String(r)})};
 
 // --- Kommentar-Sprachnachrichten (Snapshot 89, Aufgaben 4361-4370) ---
 // Kommentare gehen NUR als Sprachnachricht (Text bleibt voice_only).
@@ -2104,6 +2132,19 @@ async function ensureShopTables(env){return legacyEnsureOnce(env,'shop',async()=
  await legacyBatch(env,st.colsMissing.map(([t,c,ty])=>`ALTER TABLE ${t} ADD COLUMN ${c} ${ty}`));
  await healEnt147();
 })}
+// 153/KI25 (12141-12150): EINZIGE Quelle der Abo-Stufen in
+// legacy.js (vorher 2 Kopien: Wallet + Shop-Katalog -
+// Drift-Gefahr). Geplant, NICHT kaufbar: Echtgeld aus, es
+// wird nichts abgebucht und keine Coins gutgeschrieben.
+// Free ist die echte Basis; Plus/Premium/VIP nur geplant.
+// 153/12151-12152 (KI26): status/granted_now ehrlich dazu,
+// VIP aktuell kein eigenes kaufbares Produkt (s. walletView).
+const PAYWALL_TIERS153 = Object.freeze([
+  Object.freeze({ id: 'free', label: 'Free', price_eur_month: 0, coins_bonus: 0, boost: false, super_like_per_day: 1, verification_free: true, planned: false, purchasable: false, real_money_enabled: false, status: 'active_free', granted_now: true /*153/12151 KI26*/ }),
+  Object.freeze({ id: 'plus', label: 'Plus', price_eur_month: 9.99, coins_bonus: 500, boost: true, super_like_per_day: 5, verification_free: true, planned: true, purchasable: false, real_money_enabled: false, status: 'planned_not_active', granted_now: false, coins_bonus_granted_now: 0 /*153/12151 KI26: geplant, nichts gewaehrt*/ }),
+  Object.freeze({ id: 'premium', label: 'Premium', price_eur_month_min: 19.99, price_eur_month_max: 24.99, coins_bonus: 1500, boost: true, super_like_per_day: 10, verification_free: true, planned: true, purchasable: false, real_money_enabled: false, status: 'planned_not_active', granted_now: false, coins_bonus_granted_now: 0 /*153/12151 KI26: geplant, nichts gewaehrt*/ }),
+  Object.freeze({ id: 'vip', label: 'VIP', price_eur_month_min: 39.99, price_eur_month_max: 49.99, coins_bonus: 4000, boost: true, super_like_per_day: 25, verification_free: true, planned: true, purchasable: false, real_money_enabled: false, status: 'planned_not_active', granted_now: false, coins_bonus_granted_now: 0 /*153/12151 KI26: geplant, nichts gewaehrt*/ }),
+]);
 function walletView(w,user){ // 110/6453: user nur fuer Spread wie Tausch-API
  // 110/6453: negativ/Hex/Text ist nie Fake-0/16 (Admin-Liste
  // rief walletView roh) - unbekannt=null, Stand unveraendert.
@@ -2128,13 +2169,8 @@ function walletView(w,user){ // 110/6453: user nur fuer Spread wie Tausch-API
   premium_purchase_currency:'coins_or_diamonds',
   premium_real_money_purchase_enabled:false,
   premium_extras_only:true,premium_required_for_basic:false,
-  vip_separate_product:true,vip_is_premium_alias:false, /*150 Abo-Stufen, Echtgeld aus*/
-  paywall_tiers150: [
-        { id: 'free', label: 'Free', price_eur_month: 0, coins_bonus: 0, boost: false, super_like_per_day: 1, verification_free: true },
-        { id: 'plus', label: 'Plus', price_eur_month: 9.99, coins_bonus: 500, boost: true, super_like_per_day: 5, verification_free: true },
-        { id: 'premium', label: 'Premium', price_eur_month_min: 19.99, price_eur_month_max: 24.99, coins_bonus: 1500, boost: true, super_like_per_day: 10, verification_free: true },
-        { id: 'vip', label: 'VIP', price_eur_month_min: 39.99, price_eur_month_max: 49.99, coins_bonus: 4000, boost: true, super_like_per_day: 25, verification_free: true },
-      ],
+  vip_separate_product: false, vip_is_premium_alias: true, vip_planned_separate_tier: true, vip_currently_purchasable: false /*153/12152 VIP aktuell kein eigenes kaufbares Produkt, nur geplante Stufe*/, /*150 Abo-Stufen, Echtgeld aus*/
+  paywall_tiers150: PAYWALL_TIERS153, /*153/KI25 einzige Quelle + KI26 Statusfelder*/
       paywall_real_money_enabled: false, verification_free: true,
   extras_available:['wer_mag_mich','super_herzen','boost','highlight'],
   spendable_coins:spendableCoins,spendable_diamonds:spendableDiamonds,
@@ -2279,7 +2315,7 @@ function shopItemView(item){
  return {id:item.id,category:item.category,name:item.name,icon:item.icon,description:item.description,
   price_coins:item.price_coins??null,price_diamonds:item.price_diamonds??null,
   grant_type:item.grant_type,grant_amount:item.grant_amount,duration_days:item.duration_days||null,
-  purchasable:item.purchasable!==false,effect_status:item.effect_status||'active'};
+  purchasable:item.purchasable!==false,effect_status:item.effect_status||'active',real_money_purchasable:false,purchase_currency:'coins_or_diamonds',basis_required:false /*153/12158 Echtgeld aus, Basis frei*/};
 }
 async function handleShopPurchase(request,env,user){
  const body=await safeBody(request);
@@ -2357,7 +2393,7 @@ async function handleShopPurchase(request,env,user){
  // kein Doppelkauf bei Retry/Race, kein Teilzustand bei Fehler.
  // 99: Sperre nur, wenn der Stand der Zahlwaehrung unter dem
  // Preis liegt. Alles ausgebbar/tauschen bis 0, nie negativ.
- const affordable=`${currency}>=?`;
+ const affordable=`${currency}>=?`; /*153/12131 Preis=Stand geht bis exakt 0, kein Schutz/Floor, Guard auch im Abbuchungs-UPDATE selbst*/
  const pending=`EXISTS(SELECT 1 FROM shop_purchases WHERE user_id=? AND idempotency_key=? AND applied=0)`;
  const stmts=[
   env.DB.prepare(`INSERT OR IGNORE INTO shop_purchases (user_id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,idempotency_key,applied)
@@ -2468,7 +2504,7 @@ async function ensureAdminPanelSchema(env){return legacyEnsureOnce(env,'admin_pa
   if(!(userCols.results||[]).some(r=>r.name==='role'))
     await env.DB.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','moderator','admin','superadmin'))").run();
   if(!(userCols.results||[]).some(r=>r.name==='admin_mode'))
-    await env.DB.prepare('ALTER TABLE users ADD COLUMN admin_mode INTEGER NOT NULL DEFAULT 1').run(); // 89
+    await env.DB.prepare('ALTER TABLE users ADD COLUMN admin_mode INTEGER NOT NULL DEFAULT 0').run(); // 89
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,admin_user_id INTEGER NOT NULL,
     action TEXT NOT NULL,target_user_id INTEGER,details TEXT,
@@ -2514,31 +2550,40 @@ function adminSearch(url){
 }
 async function adminOverview(env,actor){
   await ensureAdminPanelSchema(env);
+  // 153/12216: KPI echt ohne Bots auch auf Legacy admin/stats|system.
+  // Vorher zaehlten users_total/verified/banned/reports/shop/coins/
+  // sessions die 50 Test-Bots mit, is_test_bot='true' galt als echt
+  // (<>1) und email_verified_at='0' als bestaetigt. Flag-SQL wie
+  // app.js FLAG_SQL (Text/Zahl-Schreibweisen), Bots nur getrennt.
+  const flag153=col=>`((typeof(${col}) IN ('integer','real') AND ${col}>0) OR lower(trim(CAST(COALESCE(${col},'') AS TEXT))) IN ('true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t') OR ((lower(trim(CAST(COALESCE(${col},'') AS TEXT))) GLOB '[0-9]*' OR lower(trim(CAST(COALESCE(${col},'') AS TEXT))) GLOB '+[0-9]*') AND lower(trim(CAST(COALESCE(${col},'') AS TEXT))) NOT GLOB '*[^0-9.+eE-]*' AND CAST(${col} AS REAL)>0))`;
+  const bot153=flag153('is_test_bot'), ubot153=flag153('u.is_test_bot');
+  const ver153=`(email_verified_at IS NOT NULL AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN ('','0','false','null','no','nein','off','aus','disabled','never','-','none','unverified') AND NOT (lower(trim(CAST(email_verified_at AS TEXT))) NOT GLOB '*[^0-9.+eE-]*' AND lower(trim(CAST(email_verified_at AS TEXT))) GLOB '*[0-9]*' AND CAST(email_verified_at AS REAL)<=0))`;
+  const main153=`(lower(trim(username))='mrflammenfurz' AND (${flag153('is_main_admin')} OR ${flag153('is_admin')} OR lower(trim(CAST(COALESCE(role,'') AS TEXT))) IN ('admin','superadmin','administrator','super_admin','super-admin')))`;
   const row=await env.DB.prepare(`SELECT
-    (SELECT COUNT(*) FROM users) AS users_total,
-    (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS users_verified,
-    (SELECT COUNT(*) FROM users WHERE lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) NOT IN ('','0','false','null')) AS users_banned, -- Snapshot 93
-    (SELECT COUNT(*) FROM users WHERE role='moderator') AS moderators_total,
-    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (lower(trim(CAST(COALESCE(is_main_admin,'') AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(is_admin,'') AS TEXT))) IN ('1','true') OR role IN ('admin','superadmin'))) AS admins_total, -- 89: Admin nur Haupt-Admin
-    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (lower(trim(CAST(COALESCE(is_main_admin,'') AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(is_admin,'') AS TEXT))) IN ('1','true') OR role IN ('admin','superadmin'))) AS superadmins_total,
-    (SELECT COUNT(*) FROM reports WHERE status='open') AS reports_open,
-    (SELECT COUNT(*) FROM reports WHERE status='reviewing') AS reports_reviewing,
-    (SELECT COUNT(*) FROM reports WHERE status='open' AND context='dating') AS dating_reports_open,
-    (SELECT COUNT(*) FROM shop_purchases) AS shop_purchases_total,
-    (SELECT COALESCE(SUM(coins),0) FROM wallets) AS coins_total,
-    (SELECT COALESCE(SUM(diamonds),0) FROM wallets) AS diamonds_total,
-    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS coins_total_excluding_main_admin,
-    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS diamonds_total_excluding_main_admin,
-    (SELECT COUNT(*) FROM users WHERE COALESCE(is_test_bot,0)<>1) AS users_real_total,
-    (SELECT COUNT(*) FROM users WHERE is_test_bot=1) AS test_bots_total,
-    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE COALESCE(u.is_test_bot,0)<>1) AS coins_total_real_users,
-    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE COALESCE(u.is_test_bot,0)<>1) AS diamonds_total_real_users,
-    (SELECT COUNT(*) FROM sessions WHERE julianday(expires_at)>julianday('now')) AS sessions_active,
-    (SELECT COUNT(*) FROM users WHERE COALESCE(is_main_admin,0)=1 OR (lower(username)=? AND (is_admin=1 OR role IN ('admin','superadmin')))) AS main_admin_present`).bind(MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME).first();
+    (SELECT COUNT(*) FROM users WHERE NOT ${bot153}) AS users_total,
+    (SELECT COUNT(*) FROM users) AS users_total_including_test_bots,
+    (SELECT COUNT(*) FROM users WHERE NOT ${bot153} AND ${ver153}) AS users_verified,
+    (SELECT COUNT(*) FROM users WHERE NOT ${bot153} AND ${flag153('is_banned')} AND NOT ${main153}) AS users_banned,
+    (SELECT COUNT(*) FROM users WHERE NOT ${bot153} AND lower(trim(CAST(COALESCE(role,'') AS TEXT)))='moderator') AS moderators_total,
+    (SELECT COUNT(*) FROM users WHERE ${main153}) AS admins_total,
+    (SELECT COUNT(*) FROM users WHERE ${main153}) AS superadmins_total,
+    (SELECT COUNT(*) FROM reports r JOIN users u ON u.id=r.reporter_id WHERE lower(trim(r.status)) IN ('open','offen','new','neu') AND NOT ${ubot153}) AS reports_open,
+    (SELECT COUNT(*) FROM reports r JOIN users u ON u.id=r.reporter_id WHERE lower(trim(r.status)) IN ('reviewing','pending','in_progress','in-progress','in progress','in_review','in-review','in review','in_bearbeitung','in-bearbeitung','in bearbeitung') AND NOT ${ubot153}) AS reports_reviewing,
+    (SELECT COUNT(*) FROM reports r JOIN users u ON u.id=r.reporter_id WHERE lower(trim(r.status)) IN ('open','offen','new','neu') AND r.context='dating' AND NOT ${ubot153}) AS dating_reports_open,
+    (SELECT COUNT(*) FROM shop_purchases p JOIN users u ON u.id=p.user_id WHERE NOT ${ubot153}) AS shop_purchases_total,
+    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT ${ubot153}) AS coins_total,
+    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT ${ubot153}) AS diamonds_total,
+    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT ${ubot153} AND NOT (lower(trim(u.username))='mrflammenfurz' AND (${flag153('u.is_main_admin')} OR ${flag153('u.is_admin')} OR lower(trim(CAST(COALESCE(u.role,'') AS TEXT))) IN ('admin','superadmin','administrator','super_admin','super-admin')))) AS coins_total_excluding_main_admin,
+    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT ${ubot153} AND NOT (lower(trim(u.username))='mrflammenfurz' AND (${flag153('u.is_main_admin')} OR ${flag153('u.is_admin')} OR lower(trim(CAST(COALESCE(u.role,'') AS TEXT))) IN ('admin','superadmin','administrator','super_admin','super-admin')))) AS diamonds_total_excluding_main_admin,
+    (SELECT COUNT(*) FROM users WHERE NOT ${bot153}) AS users_real_total,
+    (SELECT COUNT(*) FROM users WHERE ${bot153}) AS test_bots_total,
+    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT ${ubot153}) AS coins_total_real_users,
+    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT ${ubot153}) AS diamonds_total_real_users,
+    (SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE NOT ${ubot153} AND (julianday(s.expires_at)>julianday('now') OR (trim(CAST(s.expires_at AS TEXT)) GLOB '[0-9]*' AND trim(CAST(s.expires_at AS TEXT)) NOT GLOB '*[^0-9]*' AND ((CAST(s.expires_at AS INTEGER)>CAST(strftime('%s','now') AS INTEGER) AND CAST(s.expires_at AS INTEGER)<100000000000) OR CAST(s.expires_at AS INTEGER)/1000>CAST(strftime('%s','now') AS INTEGER))))) AS sessions_active,
+    (SELECT COUNT(*) FROM users WHERE ${main153}) AS main_admin_present`).first();
   const stats={};
   for(const [k,v] of Object.entries(row||{}))stats[k]=Number(v||0);
-  // Haupt-Admin-Guthaben/Summen nur fuer Superadmin (Runde 24): andere
-  // Admins sehen nur Summen ohne Haupt-Admin-Wallet, kein Praesenz-Flag.
+  stats.test_bots_excluded=true; // 153: Bots nur test_bots_total
   const isSuper=actor&&effectiveRole(actor)==='superadmin';
   if(!isSuper){delete stats.coins_total;delete stats.diamonds_total;delete stats.main_admin_present}
   else{delete stats.coins_total_excluding_main_admin;delete stats.diamonds_total_excluding_main_admin}
@@ -2931,7 +2976,7 @@ async function liveRoomView(env,room,meId){
  const goalView=goalLabel&&goalCoins>0?{label:safePublicText(goalLabel,120,'Ziel','live-title'),coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
  const extraView={...safeExtrasView(extras),my_team:['A','B'].includes(myTeam?.team)?myTeam.team:null,guess:null /* Snapshot 56: Ratespiel entfernt */};
  return {id:room.id,host_id:room.host_id,host_premium:!!(hostEffects.get(room.host_id)&&hostEffects.get(room.host_id).premium),wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({id:a.id,kind:safeUsername(String(a.kind||'')).slice(0,30),created_at:a.created_at,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:botName138(room.host_display_name,room.host_username,room.host_is_test_bot),host_is_test_bot:strictBot104(room.host_is_test_bot),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status==='live'?'live':'ended',likes_count:Math.max(0,Number(room.likes_count)||0),gift_coins:Math.max(0,Number(room.gift_coins)||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
-  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?stripInvisible(set?.keywords||'').slice(0,1000):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,is_test_bot:strictBot104(x.is_test_bot),username:safeUsername(x.username),display_name:botName138(x.display_name,x.username,x.is_test_bot),premium:!!(premiumEffects.get(x.user_id)&&premiumEffects.get(x.user_id).premium)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:safeUsername(q.username),display_name:botName138(q.display_name,q.username,q.is_test_bot),is_test_bot:strictBot104(q.is_test_bot)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:safeUsername(pinned.username),display_name:botName138(pinned.display_name,pinned.username,pinned.is_test_bot),is_test_bot:strictBot104(pinned.is_test_bot),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:botName138(x.display_name,x.username,x.is_test_bot),is_test_bot:strictBot104(x.is_test_bot),comments:Number(x.comments||0)})),reward_tier:Math.max(0,Number(room.gift_coins)||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
+  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?stripInvisible(set?.keywords||'').slice(0,1000):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),muted_ids:isHostOrMod?await liveMutedIds153(env,room):[],my_muted:room.host_id!==meId&&!isMainAdminName(participants.find(x=>x.is_me))&&await liveMuted148(env,room.id,meId),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,is_test_bot:strictBot104(x.is_test_bot),username:safeUsername(x.username),display_name:botName138(x.display_name,x.username,x.is_test_bot),premium:!!(premiumEffects.get(x.user_id)&&premiumEffects.get(x.user_id).premium)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:safeUsername(q.username),display_name:botName138(q.display_name,q.username,q.is_test_bot),is_test_bot:strictBot104(q.is_test_bot)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:safeUsername(pinned.username),display_name:botName138(pinned.display_name,pinned.username,pinned.is_test_bot),is_test_bot:strictBot104(pinned.is_test_bot),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:botName138(x.display_name,x.username,x.is_test_bot),is_test_bot:strictBot104(x.is_test_bot),comments:Number(x.comments||0)})),reward_tier:Math.max(0,Number(room.gift_coins)||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:botName138(x.display_name,x.username,x.is_test_bot),is_test_bot:strictBot104(x.is_test_bot),points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
   creator_rank:Math.max(0,Number(room.gift_coins)||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
@@ -2953,19 +2998,20 @@ async function liveGuestApproved(env,room,userId){
  return !!r;
 }
 async function liveRate(env,me,action,limit){
+ if(isMainAdminName(me))return null; // 153 Haupt-Admin nie Rate (wie app.js)
  if(await rateLimit(env,me.id,'live_'+action,limit,'minute'))return null;
  // 148: aktionsspezifisch mit echter Restzeit + Scope, Client
  // pausiert dafuer nicht global Poll/Heartbeat (Firewall schon).
- const retry148=Math.max(1,60-new Date().getUTCSeconds());
+ const retry148=Math.max(1,Math.ceil((60000-(Date.now()%60000))/1000)); // 155 exakte Restzeit
  return json({ok:false,code:'rate_limited',rate_scope:'live_action',retry_after_seconds:retry148,retry_after:retry148,error:`Zu viele Aktionen. Bitte ${retry148} Sekunden warten.`},429,{'retry-after':String(retry148)});
 }
 // 147 Wortfilter normalisiert; 148: Umlaut-Ersatz symmetrisch
 // (ae/a, oe/o, ue/u), Homoglyphen, mehr Leet, Wiederholung
 // ab 3 auf 1 (spaaam=spam). Host bleibt frei.
 function liveKeywordNorm147(v){
- const homo148={'а':'a','е':'e','о':'o','р':'p','с':'c','х':'x','у':'y','і':'i','ї':'i','ј':'j','ѕ':'s','һ':'h','к':'k','м':'m','н':'h','т':'t','в':'b','α':'a','ε':'e','ο':'o','ρ':'p','τ':'t','υ':'u','χ':'x','ι':'i','κ':'k','ν':'v','μ':'u','β':'b','ω':'w'};
+ const homo148={'æ':'a','œ':'o','ø':'o','đ':'d','ð':'d','þ':'th','ł':'l','ŋ':'n','ħ':'h','ŧ':'t','ƒ':'f','ƈ':'c','ſ':'s','ĸ':'k','η':'n','π':'n','σ':'o','φ':'o','п':'n','я':'r','з':'e','ɑ':'a','ꜱ':'s','ƨ':'s','ʃ':'s','ʂ':'s','ɩ':'i','ı':'i','ℓ':'l','ɵ':'o','ə':'e','ɛ':'e','ɣ':'y','ʏ':'y','ɴ':'n','ᴍ':'m','ᴘ':'p','ʀ':'r','ᴛ':'t','ᴜ':'u','ᴡ':'w','ʙ':'b','ᴄ':'c','ᴅ':'d','ᴇ':'e','ꜰ':'f','ɢ':'g','ʜ':'h','ɪ':'i','ᴊ':'j','ᴋ':'k','ʟ':'l','ᴏ':'o','а':'a','е':'e','о':'o','р':'p','с':'c','х':'x','у':'y','і':'i','ї':'i','ј':'j','ѕ':'s','һ':'h','к':'k','м':'m','н':'h','т':'t','в':'b','α':'a','ε':'e','ο':'o','ρ':'p','τ':'t','υ':'u','χ':'x','ι':'i','κ':'k','ν':'v','μ':'u','β':'b','ω':'w'};
  return String(v??'').toLowerCase()
-  .replace(/[аеорсхуіїјѕһкмнтвαεορτυχικνμβω]/g,c=>homo148[c]||c)
+  .replace(/[æœøđðþłŋħŧƒƈſĸηπσφпязеɑꜱƨʃʂɩıℓɵəɛɣʏɴᴍᴘʀᴛᴜᴡʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴏаеорсхуіїјѕһкмнтвαεορτυχικνμβω]/g,c=>homo148[c]||c)
   .replace(/ä/g,'a').replace(/ö/g,'o').replace(/ü/g,'u').replace(/ß/g,'ss')
   .normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
   .replace(/ae/g,'a').replace(/oe/g,'o').replace(/ue/g,'u')
@@ -2979,9 +3025,12 @@ function liveKeywordHit147(keywords,text){
  // 149: Altbestand mit 1-Zeichen-Stichwort ("a") blockierte
  // fast jede Nachricht, obwohl Settings das laengst ablehnt;
  // >50 Stichworte deckeln (Pruefung je Nachricht, Rate/Perf).
+ const hayC153=hay.replace(/(.)\1+/g,'$1'); // 153 spaam/helllo umgingen Filter
  return String(keywords||'').split(/[,;\n]/).slice(0,50)
-  .map(liveKeywordNorm147).filter(w=>w.length>=2)
-  .some(w=>hay.includes(w));
+  .map(liveKeywordNorm147)
+  .filter(w=>w.length>=2&&w.replace(/(.)\1+/g,'$1').length>=2) // 153 Alt-"aa" inert
+  .some(w=>{const wC=w.replace(/(.)\1+/g,'$1');
+   return hay.includes(w)||(wC.length>=3&&hayC153.includes(wC))});
 }
 async function liveMuted148(env,roomId,userId){
  // 148: nur plausibles Fenster (max 1440 Min ab jetzt) aktiv;
@@ -2993,11 +3042,27 @@ async function liveMuted148(env,roomId,userId){
  return Number.isFinite(t)&&t>Date.now()&&t<=Date.now()+1441*60000;
 }
 async function liveKeywordBlocked148(env,room,me,texts){
- if(!room||room.host_id===me.id)return false;
+ if(!room||room.host_id===me.id||isMainAdminName(me))return false; // 153 Haupt-Admin nie Wortfilter
  const list=(Array.isArray(texts)?texts:[texts]).filter(x=>typeof x==='string'&&x.trim());
  if(!list.length)return false;
  const set=await env.DB.prepare('SELECT keywords FROM live_room_settings WHERE room_id=?').bind(room.id).first().catch(()=>null);
  return !!set?.keywords&&list.some(x=>liveKeywordHit147(set.keywords,x));
+}
+// 153: Alt-Mute/Kick-Zeilen wirken nie gegen Haupt-Admin
+// (Erstellen war schon geschuetzt, Durchsetzen nicht).
+async function liveMutedFor153(env,room,me){
+ if(!room||room.host_id===me.id||isMainAdminName(me))return false;
+ return liveMuted148(env,room.id,me.id);
+}
+async function liveMutedIds153(env,room){
+ const rows=await env.DB.prepare("SELECT m.user_id,u.username FROM live_mutes m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND datetime(m.until_at)>datetime('now') AND datetime(m.until_at)<=datetime('now','+1441 minutes')").bind(room.id).all().catch(()=>({results:[]}));
+ // 155: Alt-Mute-Zeilen gegen Host/Haupt-Admin nie anzeigen
+ // (wirken nicht, s. liveMutedFor153 - Anzeige war Fake-Stumm).
+ return (rows.results||[]).filter(x=>x.user_id!==room.host_id&&!isMainAdminName(x)).map(x=>x.user_id);
+}
+async function liveKicked153(env,roomId,me){
+ if(isMainAdminName(me))return false;
+ return !!(await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null));
 }
 // 147 (10150) Genau 1 Live je Nutzer: Beitritt/Start in ein
 // anderes Live verlaesst alle anderen (eigenes Host-Live
@@ -3230,11 +3295,16 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:true,unblocked:true,message:'Entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.'});
  }
  if(request.method==='GET'&&path==='me/export'){
+  // 153/12262: format/since/until wurden hier still ignoriert
+  // (app.js lehnte sie ab, Router schickt aber hierher).
+  const fmt153=url.searchParams.get('format');
+  if((fmt153&&fmt153!=='json')||url.searchParams.has('since')||url.searchParams.has('until'))
+   return json({ok:false,code:'export_unsupported',error:'Der Export ist immer vollständig als JSON; ein anderes Format oder ein Zeitraum gibt es hier nicht.'},400);
   // Snapshot 61 (KI8, 1576): Export war im Legacy-Pfad ungedrosselt
   // (Router schickt me/export hierher, nicht an app.js mit Limit).
   // Schwerer Voll-Export aller Personendaten: 30/Tag reicht ehrlich.
   if(!await rateLimit(env,me.id,'data_export',30,'day'))
-   return json({ok:false,code:'rate_limited',error:'Zu viele Exporte. Bitte später erneut.'},429);
+   return rate429155('day','Zu viele Exporte. Bitte später erneut.'); // 155/13373
   await ensureDatingTables(env);await ensureShopTables(env);await ensureBubbleDesignColumns(env);
   // 146/10006 DSGVO: fehlende/fehlerhafte Bereiche ehrlich
   // ausweisen statt 'Vollstaendig' zu faken (Tabelle weg =
@@ -3266,7 +3336,7 @@ async function handleSearchBuild(request,env,url,path){
   const blockiert=await capped('blockiert','SELECT blocked_id AS user_id,created_at FROM blocks WHERE blocker_id=?',me.id);
   const meineMeldungen=await capped('meine_meldungen','SELECT id,reported_id,context,reason,details,status,created_at FROM reports WHERE reporter_id=?',me.id);
   const matches=await capped('matches','SELECT id,user_a_id,user_b_id,created_at,unmatched_at FROM matches WHERE user_a_id=? OR user_b_id=?',me.id,me.id);
-  const sitzungen=await capped('sitzungen','SELECT id,created_at,expires_at,last_seen_at FROM sessions WHERE user_id=?',me.id);
+  const sitzungen=await capped('sitzungen','SELECT id,created_at,expires_at,last_seen_at,user_agent FROM sessions WHERE user_id=?',me.id); /*153/12261 Geraete-Angabe ist eigene Angabe*/
   // 146 Zusatz DSGVO: Support/Invite/Privacy/Refund/Chat/Live/
   // Profilbilder (nur Metadaten, keine Passwoerter/Token-Hashes).
   const supportMeldungen=await capped('support_meldungen','SELECT id,category,title,description,status,app_version,platform,created_at FROM support_bug_reports WHERE user_id=? ORDER BY id DESC',me.id);
@@ -3323,6 +3393,31 @@ async function handleSearchBuild(request,env,url,path){
   const meldungenGegen149=await capped('meldungen_gegen_mich','SELECT id,context,reason,status,created_at FROM reports WHERE reported_id=? OR target_user_id=? ORDER BY id DESC',me.id,me.id);
   const voiceMeldungen149=await capped('voice_meldungen','SELECT id,context,status,created_at FROM voice_reports WHERE reporter_id=? OR reported_user_id=? ORDER BY id DESC',me.id,me.id);
   const chatEinladungen149=await capped('chat_einladungen','SELECT room_id,user_id,invited_by,created_at FROM chat_room_invites WHERE user_id=? OR invited_by=?',me.id,me.id);
+  // 153/12261: eigene Bereiche fehlten, Export sagte trotzdem
+  // 'Vollstaendig' (eigene Raeume, Dating-Events/Anrufe nur
+  // Metadaten, Social nur Anbieter ohne Fremd-ID/Token,
+  // Live-Teilnahme/Mod/Mute/Kick, Raum-Bann/Anfrage/Meldung,
+  // Kommentar-Voice nur Metadaten, Moderations-Ereignisse).
+  const eigeneChatRaeume153=await capped('eigene_chat_raeume','SELECT id,name,description,visibility,created_at FROM chat_rooms WHERE creator_id=? ORDER BY id DESC',me.id);
+  const eigeneSpielRaeume153=await capped('eigene_spiel_raeume','SELECT id,game_type,title,visibility,status,max_players,created_at,ended_at FROM game_rooms WHERE host_id=? ORDER BY id DESC',me.id);
+  const datingEvents153=await capped('dating_events_eigene','SELECT id,title,city,starts_at,capacity FROM dating_events WHERE host_id=? ORDER BY starts_at DESC',me.id);
+  const datingAnrufe153=await capped('dating_anrufe_metadaten','SELECT id,match_id,caller_id,callee_id,status,created_at,ended_at FROM dating_calls WHERE caller_id=? OR callee_id=? ORDER BY id DESC',me.id,me.id);
+  const social153=await capped('social_verknuepfungen','SELECT provider,email_at_link,created_at,last_login_at FROM social_identities WHERE user_id=?',me.id);
+  const liveTeilnahme153=await capped('live_teilnahmen','SELECT room_id,role,publishing,joined_at,last_seen_at FROM live_participants WHERE user_id=?',me.id);
+  const liveMod153=await capped('live_moderator','SELECT room_id,created_at FROM live_moderators WHERE user_id=?',me.id);
+  const liveMute153=await capped('live_stumm','SELECT room_id,until_at FROM live_mutes WHERE user_id=?',me.id);
+  const liveKick153=await capped('live_kicks','SELECT room_id,created_at FROM live_kicks WHERE user_id=?',me.id);
+  const raumBann153=await capped('chat_raum_banns','SELECT room_id,banned_by,created_at FROM chat_room_bans WHERE user_id=?',me.id);
+  const raumAnfragen153=await capped('chat_raum_anfragen','SELECT room_id,created_at FROM chat_room_join_requests WHERE user_id=?',me.id);
+  const raumMeldungen153=await capped('chat_raum_meldungen','SELECT id,room_id,reporter_id,reported_user_id,reason,status,created_at FROM chat_room_reports WHERE reporter_id=? OR reported_user_id=? ORDER BY id DESC',me.id,me.id);
+  const kommentarVoice153=await capped('voice_kommentare','SELECT id,target_type,target_id,mime,byte_size,duration_ms,moderation_status,deleted_at,created_at FROM comment_voice_messages WHERE user_id=? ORDER BY id DESC',me.id);
+  const modEreignisse153=await capped('moderations_ereignisse','SELECT id,category,action,source,created_at FROM moderation_events WHERE user_id=? ORDER BY id DESC',me.id);
+  const feedFeedback153=await capped('feed_feedback','SELECT creator_id,video_id,kind,created_at FROM feed_feedback WHERE user_id=?',me.id);
+  const followEreignisse153=await capped('follow_ereignisse','SELECT follower_id,following_id,delta,created_at FROM follow_events WHERE follower_id=? OR following_id=? ORDER BY id DESC',me.id,me.id);
+  // 153/12261: grober Dating-Standort als eigene Angabe
+  // (Stadt/Raster/Zeit/Opt-ins) - Werte nie, Router entfernt
+  // Koordinaten-Schluessel aus jeder Antwort (Schutz bleibt).
+  const raster153=await one(env.DB.prepare('SELECT show_city,show_distance,location_updated_at,(coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL) AS raster_gesetzt FROM profiles WHERE user_id=?').bind(me.id).first(),'dating_raster');
   const data={
    vollstaendigkeit:(gekuerzt.length||fehlend146.length)
      ?('Nicht vollstaendig: '+[...gekuerzt.map(x=>'gekuerzt '+x),
@@ -3330,9 +3425,9 @@ async function handleSearchBuild(request,env,url,path){
      :'Vollstaendig, nichts gekuerzt.',
    gekuerzt,fehlende_bereiche:fehlend146,
    exportiert_am:new Date().toISOString(),app:'Flivanto',
-   konto:await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,terms_accepted_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first())
+   konto:await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,avatar_url,birthdate,email_verified_at,terms_accepted_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first())
      ||await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first(),'konto'),
-   profil:await one(env.DB.prepare('SELECT interests,gender,account_visibility,show_city,show_distance,dating_visible,dating_profile_created_at,dating_bio,last_active_at FROM profiles WHERE user_id=?').bind(me.id).first(),'profil'),
+   profil:await one(env.DB.prepare('SELECT interests,gender,looking_for,account_visibility,show_city,show_distance,dating_visible,dating_suspended,dating_profile_created_at,dating_bio,dating_photos,location_updated_at,last_active_at FROM profiles WHERE user_id=?') /*153/12261 looking_for/Fotos/Suspendierung fehlten*/.bind(me.id).first(),'profil'),
    dating_einstellungen:await one(env.DB.prepare('SELECT looking_for_gender,age_min,age_max,max_distance_km,goal,interests,smoking,alcohol,children,updated_at FROM dating_preferences WHERE user_id=?').bind(me.id).first(),'dating_einstellungen'),
    eigene_videos:eigeneVideos,
    kommentare:kommentareAlle.slice(0,1000),
@@ -3387,6 +3482,19 @@ async function handleSearchBuild(request,env,url,path){
    meldungen_gegen_mich:meldungenGegen149,
    voice_meldungen:voiceMeldungen149,
    chat_einladungen:chatEinladungen149,
+   eigene_chat_raeume:eigeneChatRaeume153,eigene_spiel_raeume:eigeneSpielRaeume153,
+   dating_events_eigene:datingEvents153,dating_anrufe_metadaten:datingAnrufe153,
+   social_verknuepfungen:social153,live_teilnahmen:liveTeilnahme153,
+   live_moderator:liveMod153,live_stumm:liveMute153,live_kicks:liveKick153,
+   chat_raum_banns:raumBann153,chat_raum_anfragen:raumAnfragen153,
+   chat_raum_meldungen:raumMeldungen153,voice_kommentare_metadaten:kommentarVoice153,
+   moderations_ereignisse:modEreignisse153,feed_feedback:feedFeedback153,
+   follow_ereignisse:followEreignisse153,
+   dating_raster:raster153?{stadt_anzeigen:!!raster153.show_city,
+     entfernung_anzeigen:!!raster153.show_distance,
+     raster_gesetzt:!!raster153.raster_gesetzt,raster_grad:0.05,
+     aktualisiert_am:raster153.location_updated_at||null,
+     hinweis:'Nur grobes 0,05-Grad-Raster fuer Dating-Swipe, nie exakte Koordinaten; Werte stehen aus Standortschutz nicht im Export. Loeschen: Dating-Standort entfernen (beendet Matches).'}:null,
    datenschutz:{
      download:'Dieser Export ist deine Datenkopie (JSON).',
      loeschen:'Konto loeschen geht in den Einstellungen mit Passwort + LÖSCHEN; danach sind Konto und Sitzungen weg.',
@@ -3396,12 +3504,19 @@ async function handleSearchBuild(request,env,url,path){
        'Rate-Limit-Zaehler: 7 Tage',
        'Live-Signaling: 7 Tage',
        'Offene Invite-Zuordnung ohne Bestaetigung: 180 Tage',
-       'Konto-Daten: bis du das Konto loeschst'],
+       'Konto-Daten: bis du das Konto loeschst','Fristen laufen nicht automatisch: ein Admin fuehrt sie in der App aus (Loeschfristen), danach sind faellige Zeilen weg'],
      creator:'Creator-Auszahlung/KYC/Steuern/Rechnungen sind nicht aktiv, kein Echtgeld.'}
   };
   return new Response(JSON.stringify(data,null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="flivanto-meine-daten.json"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  }
  if(request.method==='POST'&&(path==='me/deactivate'||path==='me/delete')){
+  // 153/12264: Dieser Legacy-Pfad loeschte nur ~38 Tabellen
+  // (Chat/Dating/Spiele/Voice/Meldungen blieben als Waisen)
+  // und verlangte beim Deaktivieren confirm:true statt
+  // DEAKTIVIEREN. Router schickt me/delete+deactivate an
+  // app.js (volles Cleanup, Passwort+Bestaetigungswort).
+  // Fail-closed statt Teil-Loeschung, falls Routing kippt.
+  return json({ok:false,code:'account_remove_via_app',error:'Deaktivieren/Löschen läuft über den App-Pfad im Profil (Passwort + Bestätigungswort). Hier wurde nichts geändert.'},503);
   const isDelete=path==='me/delete';
   if(isMainAdminName(me))return json({ok:false,error:'Das Haupt-Admin-Konto kann hier nicht deaktiviert oder gelöscht werden, damit der Haupt-Admin-Zugang erhalten bleibt.'},403);
   if(!await rateLimit(env,me.id,isDelete?'account_delete':'account_deactivate',5,'minute'))
@@ -3582,7 +3697,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='GET'&&path==='live'){
   {const rl=await liveRate(env,me,'lobby',120);if(rl)return rl} // 149 Lobby-Poll 12/min normal, Spam ehrlich 429
   const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url,u.is_test_bot AS host_is_test_bot FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND julianday(r.heartbeat_at)>julianday('now','-60 seconds') AND julianday(r.heartbeat_at)<=julianday('now','+60 seconds') AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
-  const live=[];const seenHost135=new Set();for(const room of rows.results||[]){if(seenHost135.has(room.host_id))continue;seenHost135.add(room.host_id);const kicked146=await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(room.id,me.id).first().catch(()=>null);if(kicked146)continue;if(await liveAdminBanned146(env,{id:room.host_id,username:room.host_username}))continue;if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))} // 135 genau 1 je Host + 146 Kick/Admin-Sperre nicht listen
+  const live=[];const seenHost135=new Set();for(const room of rows.results||[]){if(seenHost135.has(room.host_id))continue;seenHost135.add(room.host_id);if(await liveKicked153(env,room.id,me))continue; /*153 Haupt-Admin nie ausgesperrt*/ if(await liveAdminBanned146(env,{id:room.host_id,username:room.host_username}))continue;if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))} // 135 genau 1 je Host + 146 Kick/Admin-Sperre nicht listen
   const mine=live.find(r=>r.participants.some(p=>p.is_me))||null;
   return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,transport:'webrtc-mesh',...liveIceServers(env,false),empty_reason:live.length?null:'no_live'});
  }
@@ -3646,13 +3761,17 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'events',60);if(rl)return rl} // 149
   // Snapshot 68 (KI8, 2275): Events blockierter/unberechtigter
   // Hosts standen in der Liste (Live-Liste filtert laengst).
-  const rows=await env.DB.prepare(`SELECT e.id,e.host_id,e.title,e.starts_at,e.created_at,u.username,u.display_name,u.is_test_bot,(SELECT COUNT(*) FROM live_event_reminders r WHERE r.event_id=e.id) reminders,
+  /*153/12286: Merker-Zahl nur echte Berechtigte (keine Bots/
+    Gesperrten/Geloeschten/Blockierten, Host zaehlt sich nicht
+    selbst als Teilnehmer); Kappung ehrlich als truncated.*/
+  const rows=await env.DB.prepare(`SELECT e.id,e.host_id,e.title,e.starts_at,e.created_at,u.username,u.display_name,u.is_test_bot,(SELECT COUNT(*) FROM live_event_reminders r JOIN users u ON u.id=r.user_id WHERE r.event_id=e.id AND r.user_id<>e.host_id AND ${eligibleTarget('u')} AND ${notBotSql104('u')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))) reminders,
    EXISTS(SELECT 1 FROM live_event_reminders r WHERE r.event_id=e.id AND r.user_id=?) reminded
    FROM live_events e JOIN users u ON u.id=e.host_id
    WHERE datetime(e.starts_at)>datetime('now','-1 hour') /*147/10158 ISO-T*/ AND ${eligibleTarget('u')}
      AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
-   ORDER BY e.starts_at LIMIT 30`).bind(me.id,me.id,me.id).all().catch(()=>({results:[]}));
-  return json({ok:true,events:(rows.results||[]).map(e=>({...e,is_test_bot:strictBot104(e.is_test_bot),username:safeUsername(e.username), /* 106: Bot erkennbar */ title:safePublicText(e.title,80,'Flivanto Live Event','live-title'),display_name:botName138(e.display_name,e.username,e.is_test_bot),reminded:!!e.reminded}))});
+   ORDER BY e.starts_at,e.id LIMIT 31`).bind(me.id,me.id,me.id,me.id,me.id).all().catch(()=>({results:[]}));
+  const evRows153=rows.results||[];
+  return json({ok:true,truncated:evRows153.length>30,events:evRows153.slice(0,30).map(e=>({...e,reminders:Number.isSafeInteger(Number(e.reminders))&&Number(e.reminders)>=0?Number(e.reminders):null,is_test_bot:strictBot104(e.is_test_bot),username:safeUsername(e.username), /* 106: Bot erkennbar */ title:safePublicText(e.title,80,'Flivanto Live Event','live-title'),display_name:botName138(e.display_name,e.username,e.is_test_bot),reminded:!!e.reminded}))});
  }
  if(request.method==='POST'&&path==='live/events/create'){
   {const rl=await liveRate(env,me,'event_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
@@ -3669,8 +3788,12 @@ async function handleLive(request,env,url,path){
      ||body.followers_only===true||body.record===true||body.recording===true
      ||['duration','duration_minutes','duration_hours','max_viewers','viewer_limit'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0))
    return json({ok:false,code:'event_unsupported',error:'Events sind öffentlich und kostenlos; Preis/privat gibt es nicht. Es wurde kein Event erstellt.'},400);
+  /*153/12286: fremde Angaben (participant_count/host_id/...)
+    nie still ignorieren; Start nur echtes ISO-Datum.*/
+  if(Object.keys(body).some(k=>!['title','starts_at','visibility','is_private','password','price','price_coins','ticket_price','amount','coins','private','audience','followers_only','record','recording','duration','duration_minutes','duration_hours','max_viewers','viewer_limit'].includes(k)))
+   return json({ok:false,code:'event_field_unsupported',error:'Diese Angabe gibt es beim Live-Event nicht. Es wurde kein Event erstellt.'},400);
   const title=typeof body.title==='string'?stripInvisible(body.title).trim():'',starts=typeof body.starts_at==='string'?body.starts_at.slice(0,30):'';
-  const startsMs=Date.parse(starts);
+  const startsMs=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})?$/.test(starts)?Date.parse(starts):NaN;
   // Snapshot 68 (KI8, 2275): Events in der Vergangenheit/Jahr 2999.
   if(!title||[...title].length>80||!starts||Number.isNaN(startsMs)
      ||startsMs<Date.now()-5*60000||startsMs>Date.now()+366*86400e3)
@@ -3699,8 +3822,11 @@ async function handleLive(request,env,url,path){
       AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))`)
     .bind(eventId,me.id,me.id).first().catch(()=>null);
   if(!ev)return json({ok:false,error:'Event nicht gefunden.'},404);
+  if(Object.keys(body).some(k=>k!=='event_id'&&!['remind_before_minutes','remind_before','notify_at','remind_at','channel','recipient_id','recipient_user_id'].includes(k)))
+   return json({ok:false,code:'event_field_unsupported',error:'Diese Angabe gibt es hier nicht. Es wurde nichts gemerkt.'},400); /*153*/
+  const had153=await env.DB.prepare('SELECT 1 AS x FROM live_event_reminders WHERE event_id=? AND user_id=?').bind(eventId,me.id).first().catch(()=>null);
   await env.DB.prepare('INSERT OR IGNORE INTO live_event_reminders (event_id,user_id) VALUES (?,?)').bind(eventId,me.id).run();
-  return json({ok:true});
+  return json({ok:true,event_id:eventId,reminded:true,duplicate:!!had153}); /*153 Echo+Duplikat ehrlich*/
  }
  if(request.method==='GET'&&path==='live/voice-audio'){
   // Snapshot 88 (Hats): Live Text ODER Sprachnachricht. Audio nur
@@ -3711,7 +3837,7 @@ async function handleLive(request,env,url,path){
   if(!part)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
   // 148: Block/Kick stoppt auch Voice-Abruf sofort (war Leck).
   const vaRoom148=await liveRoomRow(env,roomId).catch(()=>null);
-  if(!vaRoom148||vaRoom148.status!=='live'||(vaRoom148.host_id!==me.id&&(await liveBlocked(env,me.id,vaRoom148.host_id)||await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null))))
+  if(!vaRoom148||vaRoom148.status!=='live'||(vaRoom148.host_id!==me.id&&(await liveBlocked(env,me.id,vaRoom148.host_id)||await liveKicked153(env,roomId,me))))
    return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
   {const rl=await liveRate(env,me,'voice_audio',120);if(rl)return rl}
   const row=await env.DB.prepare('SELECT mime,data_base64,byte_size FROM live_voice_messages WHERE id=? AND room_id=?').bind(vid,roomId).first().catch(()=>null);
@@ -3733,7 +3859,7 @@ async function handleLive(request,env,url,path){
   if(!part){
    // 147 (10144): Kick sofort ehrlich statt not_in_live -
    // Client versuchte Recover/Rejoin, Kamera blieb an.
-   if(room.host_id!==me.id&&await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null))
+   if(room.host_id!==me.id&&await liveKicked153(env,roomId,me))
     return json({ok:false,code:'live_kicked',error:'Du wurdest aus diesem Live geworfen.'},403);
    return json({ok:false,code:'not_in_live',error:'Du bist nicht in diesem Live.'},403);}
   await env.DB.prepare('UPDATE live_participants SET last_seen_at=CURRENT_TIMESTAMP WHERE room_id=? AND user_id=?').bind(roomId,me.id).run();
@@ -3752,7 +3878,7 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'join',30);if(rl)return rl}
   if(!room||room.status!=='live')return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet.'},404);
   if(room.host_id!==me.id&&await liveAdminBanned146(env,me))return json({ok:false,code:'live_banned',error:'Du bist für Live gesperrt.'},403); // 146
-  if(room.host_id!==me.id&&await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null))
+  if(room.host_id!==me.id&&await liveKicked153(env,roomId,me))
    return json({ok:false,code:'live_kicked',error:'Du wurdest aus diesem Live geworfen und kannst ihm nicht wieder beitreten.'},403); // 146 Kick echt
   if(await liveBlocked(env,me.id,room.host_id))return json({ok:false,code:'live_unavailable',error:'Dieses Live ist nicht verfügbar.'},404);
   // Snapshot 83 (KI8, 3774/3777): anonymous/invisible/ghost/
@@ -3765,7 +3891,7 @@ async function handleLive(request,env,url,path){
   // Gastrolle entscheidet nur der Server (Host-Freigabe/Gast-Modus), nie der Client.
   let role='viewer';
   if(room.host_id===me.id)role='host';
-  else if(body.role==='guest'&&await liveGuestApproved(env,room,me.id)){
+  else if(body.role==='guest'&&!await liveMutedFor153(env,room,me)&&await liveGuestApproved(env,room,me.id)){ // 155 Mute kein Gast-Rejoin
    const guests=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds') AND user_id<>?").bind(roomId,me.id).first();
    if(Number(guests?.c||0)<19)role='guest';
   }
@@ -3808,7 +3934,7 @@ async function handleLive(request,env,url,path){
  if(!room||room.status!=='live')return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet.'},404);
  const part=await liveParticipant(env,roomId,me.id);
  if(!part){
-  if(room.host_id!==me.id&&await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null))
+  if(room.host_id!==me.id&&await liveKicked153(env,roomId,me))
    return json({ok:false,code:'live_kicked',error:'Du wurdest aus diesem Live geworfen.'},403); // 147
   return json({ok:false,code:'not_in_live',error:'Du bist nicht in diesem Live.'},403);}
  // Snapshot 68 (KI8, 2271): Block wirkte nur beim Beitreten - wer
@@ -3844,6 +3970,12 @@ async function handleLive(request,env,url,path){
   let role=part.role;
   if(room.host_id===me.id){role='host';publishing=1}
   else if(publishing){
+   // 153: Mute stoppt auch Gast-Mikro/Kamera (war nur Text/Voice).
+   if(await liveMutedFor153(env,room,me)){
+    await env.DB.prepare("UPDATE live_participants SET role='viewer',publishing=0,last_seen_at=CURRENT_TIMESTAMP WHERE room_id=? AND user_id=?").bind(roomId,me.id).run();
+    await liveGamePlayerLeft(env,roomId,me.id).catch(()=>{});
+    return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet. Kamera und Mikrofon sind aus.'},403);
+   }
    // Freigabe wird bei JEDEM Heartbeat serverseitig geprueft: entzogene
    // Freigabe / guest_mode-Wechsel beendet Publizieren sofort.
    if(!(await liveGuestApproved(env,room,me.id))){
@@ -3881,6 +4013,8 @@ async function handleLive(request,env,url,path){
   // Zuschauer duerfen nur answer/ice zurueckschicken.
   if(kind==='offer'&&!(part.publishing&&(part.role==='host'||part.role==='guest')))
    return json({ok:false,code:'guest_not_approved',error:'Nur Host und freigegebene Gäste können Video senden.'},403);
+  if(kind==='offer'&&await liveMutedFor153(env,room,me)) // 153 Mute kein Offer (Alt-publishing)
+   return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
   const r=await env.DB.prepare('INSERT INTO live_signals (room_id,sender_id,recipient_id,kind,payload) VALUES (?,?,?,?,?)').bind(roomId,me.id,recipientId,kind,payload).run();
   return json({ok:true,id:r.meta?.last_row_id||null});
  }
@@ -3900,9 +4034,9 @@ async function handleLive(request,env,url,path){
   const cmid=typeof body.client_msg_id==='string'&&body.client_msg_id?body.client_msg_id:null;
   if(cmid){const dup=await env.DB.prepare('SELECT id,bubble_design FROM live_messages WHERE room_id=? AND user_id=? AND client_msg_id=?').bind(roomId,me.id,cmid).first().catch(()=>null);
    if(dup)return json({ok:true,duplicate:true,id:dup.id,bubble_design:parseBubbleDesign(dup.bubble_design)})}
-  {const rl=await liveRate(env,me,'chat',30);if(rl)return rl}
-  if(room.host_id!==me.id&&await liveMuted148(env,roomId,me.id))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
+  if(await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403); // 153 Mute/Wort vor Rate (kein 429 statt Grund, kein Quota-Verbrauch)
   if(await liveKeywordBlocked148(env,room,me,text))return json({ok:false,code:'live_keyword',error:'Diese Nachricht wurde durch einen Stichwort-Filter gestoppt.'},403);
+  {const rl=await liveRate(env,me,'chat',30);if(rl)return rl}
   {const modErr=await moderateLiveText(env,me,text,'live-chat','Die Nachricht wurde nicht gesendet.');if(modErr)return modErr}
   let r;try{r=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,bubble_design,client_msg_id) VALUES (?,?,'chat',?,(SELECT bubble_design FROM users WHERE id=?),?)").bind(roomId,me.id,text,me.id,cmid).run()}
   catch(e){r=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,bubble_design) VALUES (?,?,'chat',?,(SELECT bubble_design FROM users WHERE id=?))").bind(roomId,me.id,text,me.id).run()}
@@ -3924,8 +4058,8 @@ async function handleLive(request,env,url,path){
   const cmid=typeof body.client_msg_id==='string'&&body.client_msg_id?body.client_msg_id:null;
   if(cmid){const dup=await env.DB.prepare('SELECT id FROM live_voice_messages WHERE room_id=? AND user_id=? AND client_msg_id=?').bind(roomId,me.id,cmid).first().catch(()=>null);
    if(dup)return json({ok:true,duplicate:true,voice_id:dup.id})}
+  if(await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403); // 153 vor Rate
   {const rl=await liveRate(env,me,'voice',10);if(rl)return rl}
-  if(room.host_id!==me.id&&await liveMuted148(env,roomId,me.id))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
   const vr=await env.DB.prepare('INSERT INTO live_voice_messages (room_id,user_id,mime,data_base64,byte_size,duration_ms,client_msg_id) VALUES (?,?,?,?,?,?,?)').bind(roomId,me.id,mime,b64,bin.length,dur,cmid).run();
   const voiceId=vr.meta?.last_row_id;
   const secs=Math.max(1,Math.round(dur/1000));
@@ -3976,15 +4110,27 @@ async function handleLive(request,env,url,path){
      ||(body.qty!==undefined&&body.qty!==1)||(body.repeat!==undefined&&body.repeat!==1)
      ||['price','price_coins','coins','amount_coins'].some(f=>body[f]!==undefined&&body[f]!==null))
    return json({ok:false,code:'gift_receiver_invalid',error:'Geschenke im Live gehen einzeln, offen und zum festen Preis an den Host. Es wurde nichts abgebucht.'},400);
+  // 153/KI27 12161-12163: Bundle/Undo/Drop-Felder ehrlich
+  // benennen statt generisch - es gibt sie nicht, nichts buchen.
+  if(['bundle','bundles','bundle_id','pack','gift_pack'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+   return json({ok:false,code:'gift_bundle_unsupported',error:'Gift-Bundles gibt es nicht. Geschenke im Live gehen nur einzeln an den Host. Es wurde nichts abgebucht.'},400);
+  if(['undo','refund','cancel','gift_undo','undo_gift'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+   return json({ok:false,code:'gift_undo_unsupported',error:'GiftUndo gibt es nicht: Ein gesendetes Live-Geschenk kann nicht rueckgaengig gemacht oder erstattet werden. Es wurde nichts abgebucht und nichts erstattet.'},400);
+  if(['drop','coin_drop','coindrop','coin_drops'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+   return json({ok:false,code:'coin_drop_unsupported',error:'Gratis-CoinDrops gibt es nicht. Es wurden keine Coins gutgeschrieben oder abgebucht.'},400);
   // 147/10159: unbekannte Angaben (eur/free/payment/...) nie
   // still ignorieren und trotzdem abbuchen; Raum muss stimmen.
-  if(Object.keys(body).some(k=>!['gift_name','gift','room_id','idempotency_key','count','quantity','amount','receiver_id','recipient_id','gift_to_user_id','to_user_id','target_user_id','host_id','anonymous','qty','repeat','price','price_coins','coins','amount_coins','poll_question','question','poll_options','options','body','text','song','music_wish','wish'].includes(k)))
+  if(Object.keys(body).some(k=>!['gift_name','gift','room_id','idempotency_key','count','quantity','amount','receiver_id','recipient_id','recipient_user_id','gift_to_user_id','to_user_id','target_user_id','host_id','anonymous','qty','repeat','price','price_coins','coins','amount_coins','poll_question','question','poll_options','options','body','text','song','music_wish','wish'].includes(k)))
    return json({ok:false,code:'gift_field_unsupported',error:'Diese Angabe gibt es beim Geschenk nicht. Es wurde nichts abgebucht.'},400);
   if(body.room_id!==undefined&&body.room_id!==roomId)
    return json({ok:false,code:'gift_room_invalid',error:'Geschenk geht nur in dieses Live. Es wurde nichts abgebucht.'},400);
+  // 153/12051: gift+gift_name widerspruechlich nie still eines
+  // waehlen; Key >100 nie abschneiden (Kollision fremder Keys).
+  if(body.gift_name!==undefined&&body.gift!==undefined&&body.gift_name!==body.gift)
+   return json({ok:false,code:'gift_name_invalid',error:'Geschenk-Angaben widersprechen sich. Es wurde nichts abgebucht.'},400);
   const giftName=typeof body.gift_name==='string'?body.gift_name:typeof body.gift==='string'?body.gift:'';
   const price=Object.prototype.hasOwnProperty.call(LIVE_GIFT_PRICES,giftName)?LIVE_GIFT_PRICES[giftName]:undefined;
-  const idem=typeof body.idempotency_key==='string'?body.idempotency_key.slice(0,100):'';
+  const idem=typeof body.idempotency_key==='string'?body.idempotency_key:'';
   if(!price||!/^[A-Za-z0-9_-]{8,100}$/.test(idem))return json({ok:false,error:'Geschenk oder Idempotency-Key fehlt.'},400);
   if(room.host_id===me.id)return json({ok:false,error:'Du kannst dir im eigenen Live kein Geschenk senden.'},400);
   if(await liveBlocked(env,me.id,room.host_id))return json({ok:false,error:'Dieses Live ist nicht verfügbar.'},404);
@@ -3994,12 +4140,14 @@ async function handleLive(request,env,url,path){
   if(spec&&spec.error)return json({ok:false,code:'gift_effect_invalid',error:spec.error},400);
   await ensureShopTables(env);await loadWallet(env,me.id,me);
   const diamonds=Math.round(price*0.745*100)/100;
-  await env.DB.prepare('INSERT OR IGNORE INTO live_gift_events (room_id,sender_id,host_id,gift_name,coins,diamonds,idempotency_key) VALUES (?,?,?,?,?,?,?)')
-   .bind(roomId,me.id,room.host_id,giftName,price,diamonds,idem).run();
-  const event=await env.DB.prepare('SELECT * FROM live_gift_events WHERE sender_id=? AND idempotency_key=?').bind(me.id,idem).first();
-  if(!event||event.room_id!==roomId||event.host_id!==room.host_id||event.gift_name!==giftName)
+  // 153/12052: Erst Bestand lesen (Retry applied=1 umgeht Rate/
+  // Mute/Moderation), dann pruefen, erst dann Event anlegen.
+  // Vorher hinterliessen 429/Mute/Wortfilter/Moderation eine
+  // applied=0-Waise, die spaeter mit anderen Angaben buchen konnte.
+  let event=await env.DB.prepare('SELECT * FROM live_gift_events WHERE sender_id=? AND idempotency_key=?').bind(me.id,idem).first();
+  if(event&&(event.room_id!==roomId||event.host_id!==room.host_id||event.gift_name!==giftName))
    return json({ok:false,code:'idempotency_conflict',error:'Dieser Idempotency-Key wurde schon für ein anderes Geschenk benutzt.'},409);
-  if(event.applied===1){
+  if(event&&event.applied===1){
    // Retry: nie doppelt buchen, nie zweiten Effekt starten; der
    // gespeicherte Effekt (inkl. Glücksrad-Ergebnis) wird zurückgegeben.
    const effect=spec?await loadLiveGiftEffect(env,event.id):null;
@@ -4007,14 +4155,26 @@ async function handleLive(request,env,url,path){
     return json({ok:false,code:'idempotency_conflict',error:'Dieser Idempotency-Key wurde schon mit anderen Angaben benutzt. Es wurde nichts erneut abgebucht.'},409);
    return json({ok:true,duplicate:true,gift_event_id:event.id,gift_name:giftName,coins:price,effect,wallet:await loadWallet(env,me.id,me)});
   }
-  if(event.applied===2)
-   return json({ok:false,code:'gift_in_progress',error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
+  if(event&&event.applied===2)
+   // 153/12053: kein Fake-Refund/Undo - ehrlich in Arbeit melden,
+   // Client behaelt Key+Angaben und fragt denselben Vorgang ab.
+   return json({ok:false,code:'gift_in_progress',retry_after_seconds:3,error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
+  // 153/12051 (nach Duplicate-Check, Retry bleibt idempotent): Effekt-Felder nur beim passenden Geschenk - Rose mit
+  // poll_question wurde still als reine Rose gebucht (Fake-Umfrage).
+  const effectFields153=['poll_question','question','poll_options','options','body','text','song','music_wish','wish']
+   .filter(k=>body[k]!==undefined&&body[k]!==null&&body[k]!=='');
+  const effectFieldsOk153=giftName==='Umfrage starten'?['poll_question','question','poll_options','options']
+   :giftName==='Frage an den Host'?['question','body','text']
+   :giftName==='Musikwunsch'?['song','music_wish','wish','text']
+   :giftName.startsWith('Song: ')?['song']:[];
+  if(effectFields153.some(k=>!effectFieldsOk153.includes(k)))
+   return json({ok:false,code:'gift_effect_invalid',error:'Diese Angabe passt nicht zu diesem Geschenk. Es wurde nichts abgebucht und nichts gestartet.'},400);
   // 148: Mute/Wortfilter auch fuer Geschenk-Text (Frage/Umfrage/
   // Musikwunsch/Song) vor Buchung - nichts abbuchen/starten.
   // Nur selbst geschriebene Felder, keine Standardtexte.
   const giftText148=['poll_question','question','body','text','song','music_wish','wish'].map(f=>body[f]).filter(x=>typeof x==='string'&&x.trim())
    .concat(['poll_options','options'].flatMap(f=>Array.isArray(body[f])?body[f].filter(x=>typeof x==='string'&&x.trim()):[]));
-  if(giftText148.length&&await liveMuted148(env,roomId,me.id))
+  if(giftText148.length&&await liveMutedFor153(env,room,me))
    return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet. Es wurde nichts abgebucht und nichts gestartet.'},403);
   if(await liveKeywordBlocked148(env,room,me,giftText148))
    return json({ok:false,code:'live_keyword',error:'Dieser Text wurde durch einen Stichwort-Filter gestoppt. Es wurde nichts abgebucht und nichts gestartet.'},403);
@@ -4025,6 +4185,18 @@ async function handleLive(request,env,url,path){
     :spec.type==='music_request'?[spec.payload.wish]
     :spec.type==='song'?[spec.payload.title]:[];
    const modErr=await moderateLiveFields(env,me,modFields);if(modErr)return modErr;
+  }
+  await ensureSearchBuildTables(env); // 153/12054 live_wishes vor Batch
+  if(!event){
+   await env.DB.prepare('INSERT OR IGNORE INTO live_gift_events (room_id,sender_id,host_id,gift_name,coins,diamonds,idempotency_key) VALUES (?,?,?,?,?,?,?)')
+    .bind(roomId,me.id,room.host_id,giftName,price,diamonds,idem).run();
+   event=await env.DB.prepare('SELECT * FROM live_gift_events WHERE sender_id=? AND idempotency_key=?').bind(me.id,idem).first();
+   if(!event||event.room_id!==roomId||event.host_id!==room.host_id||event.gift_name!==giftName)
+    return json({ok:false,code:'idempotency_conflict',error:'Dieser Idempotency-Key wurde schon für ein anderes Geschenk benutzt.'},409);
+   if(event.applied===1)
+    return json({ok:true,duplicate:true,gift_event_id:event.id,gift_name:giftName,coins:price,effect:spec?await loadLiveGiftEffect(env,event.id):null,wallet:await loadWallet(env,me.id,me)});
+   if(event.applied===2)
+    return json({ok:false,code:'gift_in_progress',retry_after_seconds:3,error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
   }
   // Atomar in einer D1-Batch-Transaktion: Claim (0->2) nur bei genug
   // Coins (99: alles bis 0, nie negativ), Abbuchung/Gutschrift/
@@ -4064,11 +4236,11 @@ async function handleLive(request,env,url,path){
        AND diamonds>=0 AND diamonds+?<=9007199254740991)
      AND EXISTS(SELECT 1 FROM live_rooms WHERE id=? AND status='live' AND host_id=?)
      AND EXISTS(SELECT 1 FROM live_participants WHERE room_id=? AND user_id=? AND julianday(last_seen_at)>julianday('now','-45 seconds') AND julianday(last_seen_at)<=julianday('now','+60 seconds'))
-     ${giftText148.length?`AND NOT EXISTS(SELECT 1 FROM live_mutes WHERE room_id=? AND user_id=? AND datetime(until_at)>datetime('now') AND datetime(until_at)<=datetime('now','+1441 minutes'))`:''}
-     AND NOT EXISTS(SELECT 1 FROM live_kicks WHERE room_id=? AND user_id=?)
-     AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?))`).bind(event.id,me.id,price,room.host_id,diamonds,roomId,room.host_id,roomId,me.id,...(giftText148.length?[roomId,me.id]:[]),roomId,me.id,me.id,room.host_id,room.host_id,me.id), /*148/10264 + 149 frischer Teilnehmer + Mute bei Geschenk-Text atomar im Claim*/
-   env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
-     AND ${claim}`).bind(price,me.id,event.id),
+     ${giftText148.length&&!isMainAdminName(me)?`AND NOT EXISTS(SELECT 1 FROM live_mutes WHERE room_id=? AND user_id=? AND datetime(until_at)>datetime('now') AND datetime(until_at)<=datetime('now','+1441 minutes'))`:''}
+     ${isMainAdminName(me)?'':'AND NOT EXISTS(SELECT 1 FROM live_kicks WHERE room_id=? AND user_id=?)'}
+     AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?))`).bind(event.id,me.id,price,room.host_id,diamonds,roomId,room.host_id,roomId,me.id,...(giftText148.length&&!isMainAdminName(me)?[roomId,me.id]:[]),...(isMainAdminName(me)?[]:[roomId,me.id]),me.id,room.host_id,room.host_id,me.id), /*148/10264 + 149 frischer Teilnehmer + Mute bei Geschenk-Text atomar im Claim*/
+   env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins>=? /*153/12132 bis 0, nie negativ*/
+     AND ${claim}`).bind(price,me.id,price,event.id),
    env.DB.prepare(`UPDATE wallets SET diamonds=diamonds+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
      AND ${claim}`).bind(diamonds,room.host_id,event.id),
    env.DB.prepare(`UPDATE live_rooms SET gift_coins=gift_coins+? WHERE id=?
@@ -4077,17 +4249,23 @@ async function handleLive(request,env,url,path){
      SELECT ?,?,'gift',?,?,? WHERE ${claim}`)
      .bind(roomId,me.id,'hat '+giftName+' gesendet',giftName,price,event.id),
    ...effectStmts,
+   // 153/12054: Wunsch-Punkte + Alert atomar mit Buchung statt
+   // danach still .catch - Retry/Duplicate zaehlt nie doppelt.
+   env.DB.prepare(`UPDATE live_wishes SET points=points+? WHERE room_id=? AND gift_name=? AND status='open' AND ${claim}`)
+    .bind(price,roomId,giftName,event.id),
+   ...(spec?[]:[env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,?,? WHERE ${claim}`)
+    .bind(roomId,'gift',('🎁 '+(me.display_name||me.username)+' sendet '+giftName+' ('+price+' Coins)').slice(0,200),event.id)]),
    env.DB.prepare('UPDATE live_gift_events SET applied=1 WHERE id=? AND applied=2').bind(event.id)
   ]);
   if(!batch[1].meta?.changes){
    const again=await env.DB.prepare('SELECT applied FROM live_gift_events WHERE id=?').bind(event.id).first();
    if(again?.applied===1)return json({ok:true,duplicate:true,gift_event_id:event.id,gift_name:giftName,coins:price,effect:spec?await loadLiveGiftEffect(env,event.id):null,wallet:await loadWallet(env,me.id,me)});
-   if(again?.applied===2)return json({ok:false,code:'gift_in_progress',error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
+   if(again?.applied===2)return json({ok:false,code:'gift_in_progress',retry_after_seconds:3,error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
    await env.DB.prepare('DELETE FROM live_gift_events WHERE id=? AND applied=0').bind(event.id).run();
    const roomNow148=await env.DB.prepare('SELECT status,host_id FROM live_rooms WHERE id=?').bind(roomId).first().catch(()=>null);
    if(!roomNow148||roomNow148.status!=='live'||roomNow148.host_id!==room.host_id)
     return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me),balance_unchanged:true},404); /*148/10264*/
-   if(await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null))
+   if(await liveKicked153(env,roomId,me))
     return json({ok:false,code:'live_kicked',error:'Du wurdest aus diesem Live geworfen. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me),balance_unchanged:true},403);
    // 130/8467: Host-Limit ehrlich von zu wenig Coins trennen.
    const hostW130=await env.DB.prepare('SELECT diamonds FROM wallets WHERE user_id=?').bind(room.host_id).first().catch(()=>null);
@@ -4095,11 +4273,13 @@ async function handleLive(request,env,url,path){
     return json({ok:false,code:'wallet_limit',error:'Guthaben-Limit des Hosts erreicht. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me),balance_unchanged:true},400);
    return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me)},402);
   }
-  await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE live_wishes SET points=points+? WHERE room_id=? AND gift_name=? AND status='open'").bind(price,roomId,giftName).run().catch(()=>{});
-  const battle_points=await addBattlePoints(env,roomId,me.id,price);
-  if(!spec)await liveAlert(env,roomId,'gift','🎁 '+(me.display_name||me.username)+' sendet '+giftName+' ('+price+' Coins)');
+  // 153/12054: Buchung ist committet - Battle-Fehler darf nie als
+  // 500 (Client unsicher) oder Fake-0-Punkte rausgehen.
+  let battle_points=null,battle_pending153=false;
+  try{battle_points=await addBattlePoints(env,roomId,me.id,price)}
+  catch(e){battle_pending153=true}
   const effect=spec?await loadLiveGiftEffect(env,event.id):null;
-  return json({ok:true,gift_event_id:event.id,gift_name:giftName,coins:price,battle_points,host_diamonds:diamonds,effect,
+  return json({ok:true,gift_event_id:event.id,gift_name:giftName,coins:price,battle_points,battle_pending:battle_pending153,host_diamonds:diamonds,effect,
    poll_id:effect?.poll_id||null,question_id:effect?.question_id||null,wallet:await loadWallet(env,me.id,me)});
  }
  // Interaktive Geschenk-Effekte lesen/abschliessen (nur Teilnehmer des
@@ -4113,6 +4293,7 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'gift_effect_complete',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const modRow=await env.DB.prepare('SELECT 1 x FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null);
   if(room.host_id!==me.id&&!modRow)return json({ok:false,error:'Nur Host oder Moderator schliesst Geschenk-Effekte ab.'},403);
+  if(room.host_id!==me.id&&await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist stummgeschaltet und kannst gerade nicht moderieren.'},403); // 153
   const effectId=body.effect_id; // Snapshot 75 (KI8, 2975): strikt
   if(!Number.isSafeInteger(effectId)||effectId<1)return json({ok:false,error:'Effekt fehlt.'},400);
   // Snapshot 85 (KI8, 3974/3977): refund/cancel/skip/delete wurden
@@ -4121,6 +4302,9 @@ async function handleLive(request,env,url,path){
   if(body.refund===true||body.cancel===true||body.skip===true||body.delete===true
      ||body.replay===true||body.restart===true||body.refund_coins!==undefined)
    return json({ok:false,code:'effect_complete_unsupported',error:'Hier wird ein Effekt nur als erledigt abgeschlossen; Rückbuchung, Abbrechen oder Wiederholen gibt es nicht. Der Effekt bleibt offen.'},400);
+  // 153/12057: unbekannte Angaben nie still ignorieren+abschliessen.
+  if(Object.keys(body).some(k=>!['room_id','effect_id'].includes(k)))
+   return json({ok:false,code:'effect_complete_unsupported',error:'Diese Angabe gibt es hier nicht. Der Effekt bleibt offen.'},400);
   const row=await env.DB.prepare('SELECT * FROM live_gift_effects WHERE id=? AND room_id=?').bind(effectId,roomId).first().catch(()=>null);
   if(!row)return json({ok:false,error:'Effekt nicht gefunden.'},404);
   if(row.status==='done'||row.status==='closed')
@@ -4130,8 +4314,9 @@ async function handleLive(request,env,url,path){
   const stmts=[env.DB.prepare("UPDATE live_gift_effects SET status='done' WHERE id=? AND room_id=? AND status IN ('active','queued')").bind(effectId,roomId)];
   if(row.effect_type==='poll'||row.effect_type==='vote')
    stmts.push(env.DB.prepare("UPDATE live_polls SET status='closed' WHERE gift_event_id=? AND room_id=? AND status='open'").bind(row.gift_event_id,roomId));
-  await env.DB.batch(stmts);
-  return json({ok:true,effect:await loadLiveGiftEffect(env,row.gift_event_id)});
+  const done153=await env.DB.batch(stmts);
+  // 153/12057: Race zweier Mods - Verlierer ehrlich already_done.
+  return json({ok:true,already_done:!done153[0].meta?.changes,effect:await loadLiveGiftEffect(env,row.gift_event_id)});
  }
 
  // Flivanto Live-Tools: Battle, Gäste, Moderation, Umfrage, Q&A, Events, Fanclub/Abo.
@@ -4145,6 +4330,7 @@ async function handleLive(request,env,url,path){
   if(['message','note','duration','duration_minutes','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!=='')
      ||body.anonymous===true||body.camera_off===true||body.mic_off===true||body.audio_only===true)
    return json({ok:false,code:'guest_request_unsupported',error:'Eine Gast-Anfrage geht ohne Nachricht, offen und ohne Kamera-/Mikro-Bedingung oder Dauer. Es wurde keine Anfrage gesendet.'},400);
+  if(await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet und kannst nicht Gast werden.'},403); // 153
   {const rl=await liveRate(env,me,'guest_request',10);if(rl)return rl}
   if(isHost)return json({ok:false,error:'Du bist der Host.'},400);
   if(part.role==='guest')return json({ok:true,status:'approved',already:true});
@@ -4195,6 +4381,9 @@ async function handleLive(request,env,url,path){
    if(!existingReq)return json({ok:false,error:'Keine offene Gast-Anfrage von dieser Person.'},404);
   }
   if(ok){
+   const guestTarget153=await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(uid).first().catch(()=>null);
+   if(await liveMutedFor153(env,room,{id:uid,username:guestTarget153?.username})) // 153 Gemuteten nicht als Gast freigeben
+    return json({ok:false,code:'live_muted',error:'Diese Person ist stummgeschaltet und kann nicht Gast werden. Erst Stummschaltung aufheben.'},409);
    const pending=await env.DB.prepare("SELECT 1 x FROM live_guest_requests WHERE room_id=? AND user_id=? AND status='pending'").bind(roomId,uid).first();
    if(!pending)return json({ok:false,error:'Keine offene Gast-Anfrage von dieser Person.'},404);
    const appr=await env.DB.prepare(`UPDATE live_guest_requests SET status='approved'
@@ -4242,6 +4431,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/settings'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  if(!isHost&&await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist stummgeschaltet und kannst gerade nicht moderieren.'},403); // 153
   // Snapshot 80 (KI8, 3474/3477): visibility:'private'/is_private/
   // password/chat_enabled:false/slow_mode/title wurden still
   // ignoriert (ok:true) - Live blieb oeffentlich/unveraendert.
@@ -4276,7 +4466,7 @@ async function handleLive(request,env,url,path){
   // 148: leere/1-Zeichen-Stichworte ehrlich ablehnen statt
   // Fake-Erfolg (!!! filterte nichts, a blockierte fast alles).
   if(isHost&&typeof body.keywords==='string'&&body.keywords.trim()
-     &&body.keywords.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).some(x=>liveKeywordNorm147(x).length<2))
+     &&body.keywords.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).some(x=>liveKeywordNorm147(x).replace(/(.)\1+/g,'$1').length<2)) // 153 aa inert
    return json({ok:false,code:'live_keyword_invalid',error:'Jedes Stichwort braucht mindestens 2 Buchstaben/Zahlen. Es wurde nichts geändert.'},400);
   // 149: hoechstens 50 Stichworte ehrlich statt stiller Rest wirkungslos.
   if(isHost&&typeof body.keywords==='string'
@@ -4301,7 +4491,7 @@ async function handleLive(request,env,url,path){
   const goalCoins=clearGoal?0:hasGoalInput?(body.goal_coins===undefined?(Number.isSafeInteger(currentSet?.goal_coins)&&currentSet.goal_coins>0?currentSet.goal_coins:500):body.goal_coins):(Number.isSafeInteger(currentSet?.goal_coins)?currentSet.goal_coins:0);
   const guestMode=isHost&&['request','open','followers','off'].includes(body.guest_mode)?body.guest_mode:(currentSet?.guest_mode||'request');
   // 149: Ziel-Text eines gemuteten Moderators = Textflaeche wie Chat.
-  if(hasGoalInput&&goalLabel&&room.host_id!==me.id&&await liveMuted148(env,roomId,me.id))
+  if(hasGoalInput&&goalLabel&&await liveMutedFor153(env,room,me))
    return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet. Das Ziel wurde nicht gespeichert.'},403);
   if(hasGoalInput&&goalLabel&&await liveKeywordBlocked148(env,room,me,goalLabel))
    return json({ok:false,code:'live_keyword',error:'Dieses Ziel wurde durch einen Stichwort-Filter gestoppt.'},403);
@@ -4318,6 +4508,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/pin'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  if(!isHost&&await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist stummgeschaltet und kannst gerade nicht moderieren.'},403); // 153
   {const rl=await liveRate(env,me,'pin',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 69 (2379): message_id:'abc' wurde null und loeste still
   // den Pin; Losloesen ohne Pin war Fake-Erfolg.
@@ -4347,6 +4538,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/mute'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  if(!isHost&&await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist stummgeschaltet und kannst gerade nicht moderieren.'},403); // 153
   {const rl=await liveRate(env,me,'mute',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const uid=body.user_id;if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id||uid===me.id)return json({ok:false,error:'Host und du selbst können nicht stummgeschaltet werden.'},400); // 146
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer stummschalten.
@@ -4371,20 +4563,33 @@ async function handleLive(request,env,url,path){
   if(body.duration_minutes!==undefined&&body.minutes!==undefined&&body.duration_minutes!==body.minutes)
    return json({ok:false,code:'mute_duration_invalid',error:'Stummschalten bitte nur eine Minutenangabe senden. Es wurde niemand stummgeschaltet.'},400);
   const mins=body.minutes!==undefined?body.minutes:(body.duration_minutes!==undefined?body.duration_minutes:10);
-  if(!Number.isSafeInteger(mins)||mins<1||mins>1440)
-   return json({ok:false,error:'Stummschalten bitte 1 bis 1440 Minuten.'},400);
+  if(!Number.isSafeInteger(mins)||mins<0||mins>1440)
+   return json({ok:false,error:'Stummschalten bitte 1 bis 1440 Minuten (0 hebt die Stummschaltung auf).'},400);
+  if(mins===0){ // 153 Unmute echt statt Sackgasse bis 1440 Min.
+   const delMute153=await env.DB.prepare('DELETE FROM live_mutes WHERE room_id=? AND user_id=?').bind(roomId,uid).run();
+   if(!delMute153.meta?.changes)return json({ok:false,error:'Diese Person ist nicht stummgeschaltet.'},404);
+   return json({ok:true,minutes:0,unmuted:true,user_id:uid});
+  }
   // 149: Kuerzeres Re-Mute (Mod 1 Min.) verkuerzt ein laufendes
   // plausibles Mute (Host 1440) nicht; Junk/fern Zukunft zaehlt nicht.
-  await env.DB.prepare(`INSERT INTO live_mutes (room_id,user_id,until_at) VALUES (?,?,datetime('now',?))
+  await liveGamePlayerLeft(env,roomId,uid).catch(()=>{}); // 155 Mute = Spiel-Sitz weg wie Heartbeat-Pfad
+  await env.DB.batch([
+   env.DB.prepare(`INSERT INTO live_mutes (room_id,user_id,until_at) VALUES (?,?,datetime('now',?))
    ON CONFLICT(room_id,user_id) DO UPDATE SET until_at=CASE
     WHEN datetime(live_mutes.until_at)>datetime('now')
      AND datetime(live_mutes.until_at)<=datetime('now','+1441 minutes')
      AND datetime(live_mutes.until_at)>datetime(excluded.until_at)
-    THEN live_mutes.until_at ELSE excluded.until_at END`).bind(roomId,uid,'+'+mins+' minutes').run();
-  return json({ok:true,minutes:mins});
+    THEN live_mutes.until_at ELSE excluded.until_at END`).bind(roomId,uid,'+'+mins+' minutes'),
+   // 155: Gast sofort Zuschauer ohne Publishing (vorher publizierte
+   // er bis zum naechsten Heartbeat weiter, Kamera/Mikro an).
+   env.DB.prepare("UPDATE live_participants SET role='viewer',publishing=0 WHERE room_id=? AND user_id=? AND role='guest'").bind(roomId,uid),
+   env.DB.prepare('DELETE FROM live_signals WHERE room_id=? AND (sender_id=? OR recipient_id=?)').bind(roomId,uid,uid),
+  ]);
+  return json({ok:true,minutes:mins,user_id:uid});
  }
  if(request.method==='POST'&&path==='live/kick'){ // 146 Zusatz Kick echt Host/Mod
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  if(!isHost&&await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist stummgeschaltet und kannst gerade nicht moderieren.'},403); // 153
   {const rl=await liveRate(env,me,'kick',30);if(rl)return rl}
   const uid=body.user_id;
   if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id||uid===me.id)
@@ -4413,11 +4618,16 @@ async function handleLive(request,env,url,path){
    // (bezahlter Geschenk-Effekt bleibt als Buchung bestehen).
    env.DB.prepare('DELETE FROM live_poll_votes WHERE user_id=? AND poll_id IN (SELECT id FROM live_polls WHERE room_id=?)').bind(uid,roomId),
    env.DB.prepare("DELETE FROM live_questions WHERE room_id=? AND user_id=? AND status='open' AND gift_event_id IS NULL").bind(roomId,uid),
+   // 155: Pin auf Nachricht des Gekickten + seine offenen
+   // Geschenk-Effekte (Song/Frage/Umfrage) stehen nicht weiter.
+   env.DB.prepare('UPDATE live_room_settings SET pinned_message_id=NULL WHERE room_id=? AND pinned_message_id IN (SELECT id FROM live_messages WHERE room_id=? AND user_id=?)').bind(roomId,roomId,uid),
+   env.DB.prepare("UPDATE live_gift_effects SET status='closed' WHERE room_id=? AND sender_id=? AND status IN ('active','queued')").bind(roomId,uid),
   ]);
   return json({ok:true,kicked:true,user_id:uid});
  }
  if(request.method==='POST'&&path==='live/message/delete'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  if(!isHost&&await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist stummgeschaltet und kannst gerade nicht moderieren.'},403); // 153
   {const rl=await liveRate(env,me,'message_delete',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): ehrlich 404, wenn nichts geloescht wurde.
   if(!Number.isSafeInteger(body.message_id)||body.message_id<1)return json({ok:false,error:'Ungültige Nachricht.'},400); // Snapshot 75 (KI8, 2976): true loeschte Nachricht 1
@@ -4425,6 +4635,14 @@ async function handleLive(request,env,url,path){
   // wurden still ignoriert - nur die eine Nachricht wurde gelöscht.
   if(body.ban_user===true||body.delete_all===true||body.mute_user===true||body.kick_user===true)
    return json({ok:false,code:'message_delete_unsupported',error:'Gelöscht wird nur diese eine Nachricht; Bannen, Stummschalten oder alles löschen geht getrennt. Es wurde nichts gelöscht.'},400);
+  const delMsg155=await env.DB.prepare('SELECT m.user_id,u.username FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id=?').bind(roomId,body.message_id).first().catch(()=>null);
+  if(!delMsg155)return json({ok:false,error:'Nachricht nicht gefunden.'},404);
+  // 155: Haupt-Admin-Nachricht loescht nur er selbst, Host-
+  // Nachricht nur Host/Haupt-Admin (Mod loeschte beide).
+  if(isMainAdminName(delMsg155)&&delMsg155.user_id!==me.id)
+   return json({ok:false,code:'main_admin_protected',error:'Diese Nachricht kann nicht gelöscht werden.'},403);
+  if(delMsg155.user_id===room.host_id&&!isHost&&!isMainAdminName(me))
+   return json({ok:false,error:'Host-Nachrichten kann nur der Host löschen.'},403);
   const del=await env.DB.prepare('DELETE FROM live_messages WHERE room_id=? AND id=?').bind(roomId,body.message_id).run();
   if(!del.meta?.changes)return json({ok:false,error:'Nachricht nicht gefunden.'},404);
   return json({ok:true});
@@ -4608,9 +4826,9 @@ async function handleLive(request,env,url,path){
   // 148: Dedupe vor Rate; Mute/Wortfilter auch fuer Fragen.
   const dupQ=await env.DB.prepare("SELECT id FROM live_questions WHERE room_id=? AND user_id=? AND body=? AND status='open'").bind(roomId,me.id,text).first().catch(()=>null);
   if(dupQ)return json({ok:true,duplicate:true,id:dupQ.id});
-  {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
-  if(room.host_id!==me.id&&await liveMuted148(env,roomId,me.id))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
+  if(await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403); // 153 vor Rate
   if(await liveKeywordBlocked148(env,room,me,text))return json({ok:false,code:'live_keyword',error:'Diese Frage wurde durch einen Stichwort-Filter gestoppt.'},403);
+  {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
   const modErr=await moderateLiveText(env,me,text,'live-gift','Die Frage wurde nicht gesendet.');if(modErr)return modErr;
   const r=await env.DB.prepare('INSERT INTO live_questions (room_id,user_id,body) VALUES (?,?,?)').bind(roomId,me.id,text).run();
   return json({ok:true,duplicate:false,id:r.meta?.last_row_id});
@@ -4622,14 +4840,14 @@ async function handleLive(request,env,url,path){
   if(body.private===true||body.anonymous===true||body.pinned===true
      ||['recipient_id','recipient_user_id'].some(f=>body[f]!==undefined&&body[f]!==null))
    return json({ok:false,code:'question_answer_unsupported',error:'Antworten sind öffentlich; privat, anonym, angepinnt oder nur an eine Person gibt es nicht. Die Antwort wurde nicht gespeichert.'},400);
-  {const rl=await liveRate(env,me,'question_answer',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): leere Antwort ehrlich 400, erfundene
   // Frage ehrlich 404 statt ok:true ohne Treffer.
   const answer=typeof body.answer==='string'?stripInvisible(body.answer).trim():'';
   if(!answer||[...answer].length>300)return json({ok:false,error:'Antwort bitte 1 bis 300 Zeichen.'},400);
   // 149: Gemuteter Moderator umging Mute/Wortfilter per Antwort.
-  if(room.host_id!==me.id&&await liveMuted148(env,roomId,me.id))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet. Die Antwort wurde nicht gespeichert.'},403);
+  if(await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet. Die Antwort wurde nicht gespeichert.'},403);
   if(await liveKeywordBlocked148(env,room,me,answer))return json({ok:false,code:'live_keyword',error:'Diese Antwort wurde durch einen Stichwort-Filter gestoppt.'},403);
+  {const rl=await liveRate(env,me,'question_answer',30);if(rl)return rl} // 153 Mute/Wort vor Rate
   {const modErr=await moderateLiveText(env,me,answer,'chat','Die Antwort wurde nicht gespeichert.');if(modErr)return modErr}
   // Snapshot 71 (KI8, 2577): gleiche Antwort wiederholt = duplicate,
   // andere Antwort ueberschreibt die gegebene nicht mehr still.
@@ -4647,8 +4865,15 @@ async function handleLive(request,env,url,path){
 
  // Live-Spiele: Host startet, Gäste treten bei/eingeladen, Server würfelt und prüft.
  if(request.method==='POST'&&path.startsWith('live/game/')){
-  {const rl=await liveRate(env,me,'game',300);if(rl)return rl}
   const action=path.slice('live/game/'.length);
+  // 155: Gemuteter spielt nicht weiter (Quiz-Antwort war
+  // ungefilterte Textflaeche), Verlassen bleibt immer moeglich.
+  if(action!=='leave'&&await liveMutedFor153(env,room,me))
+   return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
+  const gameText155=['text','answer','antwort'].map(f=>body[f]).filter(x=>typeof x==='string'&&x.trim());
+  if(gameText155.length&&await liveKeywordBlocked148(env,room,me,gameText155))
+   return json({ok:false,code:'live_keyword',error:'Dieser Text wurde durch einen Stichwort-Filter gestoppt.'},403);
+  {const rl=await liveRate(env,me,'game',300);if(rl)return rl}
   if(action==='start'){
    if(!isHost)return json({ok:false,error:'Nur der Host startet ein Spiel.'},403);
    const type=canonicalLiveGameType(body.type);if(!type)return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
@@ -4827,9 +5052,9 @@ async function handleLive(request,env,url,path){
          AND EXISTS(SELECT 1 FROM live_battles WHERE id=? AND status='active')`)
        .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,battle.id),
      env.DB.prepare('UPDATE live_extra_charges SET applied=2 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(me.id,idem,claimToken),
-     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
+     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins>=? /*153/12133 bis 0*/
        AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
-       .bind(price,me.id,me.id,idem,claimToken),
+       .bind(price,me.id,price,me.id,idem,claimToken),
      env.DB.prepare(`UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+10 seconds') WHERE id=? AND status='active'
        AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
        .bind(battle.id,me.id,idem,claimToken),
@@ -4862,9 +5087,9 @@ async function handleLive(request,env,url,path){
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
       AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
       .bind(newRaw,roomId,oldRaw,me.id,idem,claimToken),
-    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
+    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins>=? /*153/12134 bis 0*/
       AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
-      .bind(price,me.id,me.id,idem,claimToken),
+      .bind(price,me.id,price,me.id,idem,claimToken),
     env.DB.prepare('UPDATE live_extra_charges SET applied=1 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2').bind(me.id,idem,claimToken)
    ]);
    if(!batch[2].meta?.changes){
@@ -4949,8 +5174,8 @@ async function handleLive(request,env,url,path){
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
       AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=?
         AND typeof(coins) IN ('integer','real') AND coins-?<=9007199254740991)`).bind(newRaw,roomId,oldRaw,me.id,net,net), // 130/8467 Netto-Refund
-    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
-      AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(net,me.id,roomId,newRaw),
+    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins>=? AND coins-?<=9007199254740991 /*153/12135 Netto bis 0, nie negativ/Overflow*/
+      AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(net,me.id,net,net,roomId,newRaw),
     env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,'treasure',?
       WHERE EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
       .bind(roomId,'🧰 Schatztruhe mit '+coins+' Coins vom Host – öffnet in 60 Sekunden!',roomId,newRaw),
@@ -5068,6 +5293,7 @@ async function handleLive(request,env,url,path){
    }
    if(action==='play_join'){
     if(isHost)return json({ok:false,error:'Du bist der Host.'},400);
+    if(await liveMutedFor153(env,room,me))return json({ok:false,code:'live_muted',error:'Du bist stummgeschaltet und kannst nicht Gast werden.'},403); // 155 wie guest/request
     if(part.role==='guest')return json({ok:false,error:'Du bist schon Gast im Live.'},409);
     // Snapshot 70 (KI8, 2475): erneutes Beitreten setzte die
     // Wartezeit zurueck (Platz verloren) statt ehrlich already.
@@ -5088,6 +5314,9 @@ async function handleLive(request,env,url,path){
     if(!Number.isSafeInteger(uid)||uid<1)return json({ok:false,error:'Person steht nicht auf der Warteliste.'},404);
     const queued=await env.DB.prepare("SELECT * FROM live_play_queue WHERE room_id=? AND user_id=? AND status IN ('waiting','invited')").bind(roomId,uid).first();
     if(!queued)return json({ok:false,error:'Person steht nicht auf der Warteliste.'},404);
+    {const playTarget155=await env.DB.prepare('SELECT username FROM users WHERE id=?').bind(uid).first().catch(()=>null);
+     if(await liveMutedFor153(env,room,{id:uid,username:playTarget155?.username})) // 155 wie guest/decide
+      return json({ok:false,code:'live_muted',error:'Diese Person ist stummgeschaltet und kann nicht Gast werden. Erst Stummschaltung aufheben.'},409);}
     if(action==='play_decline'){
      await env.DB.prepare("UPDATE live_play_queue SET status='declined' WHERE room_id=? AND user_id=?").bind(roomId,uid).run();
      return json({ok:true,declined:true});
@@ -5209,9 +5438,9 @@ async function handleLive(request,env,url,path){
       ON CONFLICT(host_id,user_id,kind) DO UPDATE SET expires_at=excluded.expires_at,cancelled_at=NULL,payment_token=excluded.payment_token
       WHERE live_memberships.expires_at IS NULL OR live_memberships.expires_at<=datetime('now')`)
       .bind(room.host_id,me.id,token,me.id,price,room.host_id,diamonds,roomId,room.host_id,roomId,me.id), // 130/8467 + 148/10264 Raum atomar
-    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
+    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins>=? /*153/12136 bis 0*/
       AND EXISTS(SELECT 1 FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND payment_token=?)`)
-      .bind(price,me.id,room.host_id,me.id,token),
+      .bind(price,me.id,price,room.host_id,me.id,token),
     env.DB.prepare(`UPDATE wallets SET diamonds=diamonds+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
       AND EXISTS(SELECT 1 FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND payment_token=?)`)
       .bind(diamonds,room.host_id,room.host_id,me.id,token),
@@ -5504,7 +5733,7 @@ async function handleApiRequest(context){
     if(request.method==='GET'){
       const loaded=await loadOwnProfile(env,me);
       if(!loaded)return json({ok:false,error:'Profil nicht gefunden'},404);
-      return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user),profile:profileEditView(loaded.u,loaded.p,strictBot104(auth.user.is_test_bot))}); /*144 Shell-Nav TEST nur Haupt-Admin+Modus*/
+      return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user)&&!strictBot104(auth.user.is_test_bot) /*153/11941*/,profile:profileEditView(loaded.u,loaded.p,strictBot104(auth.user.is_test_bot))}); /*144 Shell-Nav TEST nur Haupt-Admin+Modus*/
     }
     if(!await rateLimit(env,me,'profile_edit',20,'minute'))
       return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.'},429);
@@ -5738,7 +5967,7 @@ async function handleApiRequest(context){
   }
   if(request.method==='GET'&&path==='shop/catalog'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,effects_enabled:false,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:false,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),paywall:{real_money_enabled:false,verification_free:true,tiers:[{id:'free',label:'Free',price_eur_month:0},{id:'plus',label:'Plus',price_eur_month:9.99},{id:'premium',label:'Premium',price_eur_month_min:19.99,price_eur_month_max:24.99},{id:'vip',label:'VIP',price_eur_month_min:39.99,price_eur_month_max:49.99}],note:'Echtgeld aus ehrlich: noch nicht kaufbar, nichts wird abgebucht. Verifizierung kostenlos. Coins/Boost/SuperLike per Coins/Diamanten im Shop.'},
+    return json({ok:true,effects_enabled:false,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:false,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),paywall:{real_money_enabled:false,planned:true,purchasable:false,verification_free:true,tiers:PAYWALL_TIERS153,note:'Echtgeld aus ehrlich: Abo-Stufen geplant, noch nicht kaufbar, nichts wird abgebucht, keine Coins gutgeschrieben. Verifizierung (E-Mail) kostenlos. Nur Premium-Extras/Boost gibt es im Shop mit Coins/Diamanten.'},
       wallet:await loadWallet(env,auth.user.id,auth.user),inventory:await loadInventory(env,auth.user.id),
       topup:{enabled:false,providers:[{id:'paypal',label:'PayPal',enabled:false},{id:'stripe',label:'Karte / Apple Pay / Google Pay',enabled:false}],
       packs:[],message:'Aufladung mit echtem Geld ist aus, bis PayPal/Stripe echt verbunden und per Webhook verifiziert sind. Es gibt keine Echtgeld-Pakete und keinen Kauf-Knopf; kaufen geht mit Coins oder Diamanten.'}}); /*147/10154*/
@@ -5835,11 +6064,11 @@ async function handleApiRequest(context){
     // Geraet: Registrierung/Anmeldung auf mehreren Geraeten erlaubt.
     const existingUser=await env.DB.prepare('SELECT id FROM users WHERE lower(username)=? OR lower(email)=?').bind(username,email).first();
     if(existingUser)return json({ok:false,code:'account_exists',error:'Benutzername oder E-Mail ist schon registriert. Bitte melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
-    await ensureDatingTables(env); // Profil-Spalten mit show_city/show_distance Default 0
+    await ensureDatingTables(env); await ensureAdminPanelSchema(env); // 154 admin_mode-Spalte sicher da
     const passwordHash=await hashPassword(body.password);
     let result;
     try{
-      result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,bio,city,birthdate) VALUES (?,?,?,?,?,?,?)').bind(username,displayName,email,passwordHash,cleanText(body.bio,200)||null,city,birthdateCheck.birthdate).run();
+      result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,bio,city,birthdate,admin_mode) VALUES (?,?,?,?,?,?,?,0)' /*154 nie Admin-Modus per Default*/).bind(username,displayName,email,passwordHash,cleanText(body.bio,200)||null,city,birthdateCheck.birthdate).run();
     }catch(e){
       if(e&&/unique|constraint/i.test(String(e.message||e)))return json({ok:false,code:'account_exists',error:'Benutzername oder E-Mail ist schon registriert. Bitte melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
       throw e;
@@ -6038,7 +6267,7 @@ async function handleApiRequest(context){
   }
   if(request.method!=='GET'&&((path==='messages'&&['PUT','PATCH','DELETE'].includes(request.method))||(['POST','PUT','PATCH'].includes(request.method)&&(/^(?:dating\/)?messages\/[1-9]\d*$/.test(path))))){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
+    if(isBotIdentity153(auth.user))return json({ok:false,code:'test_bot_not_dating' /*153/11943*/,error:'Test-Bots nehmen nicht am Dating teil.'},403);
     return json({ok:false,code:'method_not_allowed',error:'Text senden geht per POST an den Match-Chat. Es wurde nichts gesendet.'},405);
   }
   // 110/6441: Text-Varianten unter comments/messages/dating/
@@ -6048,7 +6277,7 @@ async function handleApiRequest(context){
   if(request.method!=='GET'&&path.toLowerCase()!=='messages/read'&&/^(comments|messages|dating|friends|inbox|chat|dm|direct|private|conversation|conversations|thread|threads|reply|replies|antwort|antworten)\//.test(path.toLowerCase()) // 113: Synonyme + Case, 126/8087 messages/read Kern
      &&path.toLowerCase().split('/').some(seg=>{try{seg=decodeURIComponent(seg)}catch(e){}return['text','message','messages','comment','comments','kommentar','kommentare','nachricht','nachrichten','textnachricht','textnachrichten','schreiben','send','senden','abschicken','send-text','text-message','message-text','chat-message','direct-message','private-message','dm-text','texten','chatten','write','schreib','tippen','keyboard','chat-text','text-chat','sms','typing','tastatur','txt','texting','schreibnachricht','send-message','message-send','nachricht-senden','eingabe'].includes(seg.replace(/\.[a-z0-9]+$/,''))})){ // 117/116/113: kodierte Segmente + typing/txt
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    if(path.startsWith('dating/')&&strictBot104(auth.user.is_test_bot))
+    if(path.startsWith('dating/')&&isBotIdentity153(auth.user)) /*153/11943*/
       return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
     return json({ok:false,code:'unsupported_content',error:'Das geht hier nicht. Text oder Sprachnachricht kannst du im Chat senden. Es wurde nichts gesendet.'},400);
   }
@@ -6057,17 +6286,17 @@ async function handleApiRequest(context){
     await ensureDatingTables(env);await ensureBubbleDesignColumns(env);
     if(request.method==='GET'&&path==='dating/profile'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 107: Alt-Profil auch nicht lesbar (Loeschen bleibt)
+      if(isBotIdentity153(auth.user))return json({ok:false,code:'test_bot_not_dating' /*153/11943*/,error:'Test-Bots nehmen nicht am Dating teil.'},403); // 107: Alt-Profil auch nicht lesbar (Loeschen bleibt)
       const p=await myDatingProfile(env,auth.user.id);
       if(!hasDatingProfile(p)){
         // Nichts vom Dating zeigen: keine Altwerte, keine Profile, keine
         // Matches. Nur der Erstellen-Hinweis ist im Frontend sichtbar.
-        return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user) /*143/9711 kein Username/'false'-Flag*/,profile:{profile_created:false,dating_visible:false,
+        return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user)&&!strictBot104(auth.user.is_test_bot) /*153/11941*/ /*143/9711 kein Username/'false'-Flag*/,profile:{profile_created:false,dating_visible:false,
           dating_suspended:strictFlag122(p.dating_suspended),show_city:false,show_distance:false,
           city:safeCity(p.own_city),has_location:false,photos:[]}});
       }
       const prefs=await getDatingPrefs(env,auth.user.id);
-      return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user) /*143/9711 kein Username/'false'-Flag*/,profile:{profile_created:true,gender:p.gender||null,
+      return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user)&&!strictBot104(auth.user.is_test_bot) /*153/11941*/ /*143/9711 kein Username/'false'-Flag*/,profile:{profile_created:true,gender:p.gender||null,
         looking_for:p.looking_for||null,bio:p.dating_bio||null,photos:parseDatingPhotos(p.dating_photos),
         interests:p.interests||null,dating_visible:strictFlag122(p.dating_visible),
         dating_suspended:strictFlag122(p.dating_suspended),show_city:isOptIn(p.show_city),
@@ -6081,7 +6310,7 @@ async function handleApiRequest(context){
       // eigenen Angaben. Registrierung/Profilzeile allein reicht nicht.
       // Stadt/Geburtstag sind keine Felder und werden nie uebernommen.
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
-      if(strictBot104(me.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil. Es wurde kein Dating-Profil erstellt.'},403); // 106: Bot nicht Dating (Loeschen bleibt)
+      if(isBotIdentity153(me))return json({ok:false,code:'test_bot_not_dating' /*153/11943*/,error:'Test-Bots nehmen nicht am Dating teil. Es wurde kein Dating-Profil erstellt.'},403); // 106: Bot nicht Dating (Loeschen bleibt)
       // Snapshot 62 (KI8, 1671): Dating-Profil-Schreiben (Moderation
       // + DB) war ungedrosselt, me/profile hat 20/Min.
       if(!await rateLimit(env,me.id,'dating_profile',20,'minute'))
@@ -6227,6 +6456,10 @@ async function handleApiRequest(context){
         dissolveMatchesStmt(env,me.id),
         env.DB.prepare('DELETE FROM swipes WHERE from_user_id=? OR to_user_id=?').bind(me.id,me.id),
         env.DB.prepare('DELETE FROM dating_preferences WHERE user_id=?').bind(me.id),
+        /*153/11939 Daily-Wahl beider Seiten mit loeschen:
+          sonst kam sie nach Neuerstellen am selben Tag
+          zurueck, obwohl Swipes/Filter geloescht waren. */
+        env.DB.prepare('DELETE FROM dating_daily_picks147 WHERE user_id=? OR to_user_id=?').bind(me.id,me.id),
         env.DB.prepare(`UPDATE profiles SET dating_profile_created_at=NULL,dating_visible=0,
           looking_for=NULL,dating_bio=NULL,dating_photos=NULL,show_city=0,show_distance=0,
           coarse_lat=NULL,coarse_lon=NULL,location_updated_at=NULL,
@@ -6237,7 +6470,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='GET'&&path==='dating/preferences'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 107
+      if(isBotIdentity153(auth.user))return json({ok:false,code:'test_bot_not_dating' /*153/11943*/,error:'Test-Bots nehmen nicht am Dating teil.'},403); // 107
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
       const prefs=await getDatingPrefs(env,auth.user.id);
       return json({ok:true,preferences:{looking_for_gender:prefs.looking_for_gender,age_min:prefs.age_min,
@@ -6246,7 +6479,7 @@ async function handleApiRequest(context){
     }
     if((request.method==='PUT'||request.method==='POST'||request.method==='PATCH')&&path==='dating/preferences'){ // 111
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 106
+      if(isBotIdentity153(auth.user))return json({ok:false,code:'test_bot_not_dating' /*153/11943*/,error:'Test-Bots nehmen nicht am Dating teil.'},403); // 106
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
       // Snapshot 62 (KI8, 1672): Filter-Schreiben war ungedrosselt.
       if(!await rateLimit(env,auth.user.id,'dating_preferences',20,'minute'))
@@ -6264,6 +6497,10 @@ async function handleApiRequest(context){
       // Snapshot 70 (KI8, 2471): Teil-Update setzte alle anderen
       // Filter auf Default/null zurueck, String-Entfernung und
       // Objekt-Freitexte wurden still koerziert/geloescht.
+      /*153/11935 Unbekannte Filter (verified_only/online_only
+        u. a.) ehrlich ablehnen statt ok ohne Wirkung. */
+      if(Object.keys(body).some(k=>!['looking_for_gender','age_min','age_max','max_distance_km','goal','interests','smoking','alcohol','children'].includes(k)))
+        return json({ok:false,code:'preference_field_invalid',error:'Diesen Filter gibt es nicht. Es wurde nichts gespeichert.'},400);
       if(body.max_distance_km!==undefined&&![0,5,10,25,50,100].includes(body.max_distance_km))
         return json({ok:false,code:'distance_invalid',error:'Entfernung bitte 5, 10, 25, 50, 100 km oder überall wählen. Es wurde nichts gespeichert.'},400);
       const textCaps={goal:60,interests:200,smoking:40,alcohol:40,children:40};
@@ -6283,8 +6520,14 @@ async function handleApiRequest(context){
       if(!Number.isSafeInteger(ageMin)||!Number.isSafeInteger(ageMax)
          ||ageMin<18||ageMin>120||ageMax<18||ageMax>120||ageMax<ageMin)
         return json({ok:false,code:'age_range_invalid',error:'Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis). Es wurde nichts gespeichert.'},400);
+      /*153/11936 Alt-Entfernung ausserhalb der Liste (z. B.
+        30 km, Entdecken ehrte sie) bei Teil-Update nicht
+        still auf 50 km erweitern: ehrlich Wahl verlangen. */
+      if(body.max_distance_km===undefined&&
+         ![0,5,10,25,50,100].includes(curPrefs.max_distance_km))
+        return json({ok:false,code:'distance_invalid',error:'Bitte Entfernung neu wählen (5, 10, 25, 50, 100 km oder überall). Es wurde nichts gespeichert.'},400);
       const dist=body.max_distance_km===undefined
-        ?([0,5,10,25,50,100].includes(curPrefs.max_distance_km)?curPrefs.max_distance_km:50)
+        ?curPrefs.max_distance_km
         :body.max_distance_km;
       const prefText=field=>body[field]===undefined
         ?(typeof curPrefs[field]==='string'?cleanText(curPrefs[field],textCaps[field])||null:null)
@@ -6325,6 +6568,7 @@ async function handleApiRequest(context){
         WHERE datetime(e.starts_at)>datetime('now','-1 hour') AND datetime(e.starts_at)<datetime('now','+91 days') /*147/10158 ISO-T vs SQLite-Format*/
           AND ${eligibleTarget('u')} AND ${testDatingSql133(me,'u')}
           AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
+          AND COALESCE(p.account_visibility,'public')<>'private' /*153/12265 Dezent-Host war mit Stadt sichtbar*/
           AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
         ORDER BY e.starts_at,e.id LIMIT 31`).bind(me.id,me.id,me.id).all(); /*149/10357 Kappung ehrlich*/
       const evRows149=rows.results||[];
@@ -6349,7 +6593,7 @@ async function handleApiRequest(context){
     if(request.method==='POST'&&path==='dating/events'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
       const me=auth.user,body=await safeBody(request);
-      if(!await rateLimit(env,me.id,'dating_event_create',10,'day'))return json({ok:false,error:'Bitte kurz warten'},429);
+      if(!await rateLimit(env,me.id,'dating_event_create',10,'day'))return rate429155('day','Heute keine weiteren Events. Bitte später erneut.'); // 155/13373
       if(['price','price_coins','ticket_price','amount','coins','address','street','latitude','longitude','lat','lon'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0&&body[f]!==''))
         return json({ok:false,code:'event_unsupported',error:'Speed-Dating ist kostenlos, nur Stadt (keine Adresse/Koordinaten). Es wurde nichts erstellt.'},400);
       // 147/10158: fremde Angaben (host_id/city/participant_count/
@@ -6410,7 +6654,7 @@ async function handleApiRequest(context){
         return json({ok:false,code:'event_field_unsupported',error:'Diese Angabe gibt es hier nicht. Es wurde nichts gebucht.'},400); /*147/10158*/
       const eventId=body.event_id;
       if(!Number.isSafeInteger(eventId)||eventId<1)return json({ok:false,error:'Event fehlt.'},400);
-      const ev=await env.DB.prepare(`SELECT e.id,e.host_id,e.capacity,e.starts_at,
+      const ev=await env.DB.prepare(`SELECT e.id,e.host_id,e.capacity,e.starts_at,COALESCE(p.account_visibility,'public') AS host_visibility153, /*153/12265*/
           (SELECT COUNT(*) FROM dating_event_participants dp JOIN users u ON u.id=dp.user_id WHERE dp.event_id=e.id AND ${eligibleTarget('u')} AND ${notBotSql104('u')}) AS participant_count
         FROM dating_events e JOIN users u ON u.id=e.host_id JOIN profiles p ON p.user_id=u.id
         WHERE e.id=? AND datetime(e.starts_at)>datetime('now','-1 hour') /*147/10158*/
@@ -6419,6 +6663,10 @@ async function handleApiRequest(context){
           AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))`)
         .bind(eventId,me.id,me.id).first();
       if(!ev)return json({ok:false,error:'Event nicht gefunden.'},404);
+      // 153/12265: Beitreten bei Dezent/privatem Host ehrlich
+      // 404 wie unsichtbar; Verlassen bleibt immer moeglich.
+      if(path==='dating/events/join'&&ev.host_id!==me.id&&ev.host_visibility153==='private')
+        return json({ok:false,error:'Event nicht gefunden.'},404);
       if(path==='dating/events/leave'){
         if(ev.host_id===me.id){
           await env.DB.batch([
@@ -6426,11 +6674,15 @@ async function handleApiRequest(context){
             env.DB.prepare('DELETE FROM dating_events WHERE id=? AND host_id=?').bind(eventId,me.id)]); /*147/10158 keine Waisen*/
           return json({ok:true,event_id:eventId,joined:false,cancelled:true,participant_count:0});
         }
-        await env.DB.prepare('DELETE FROM dating_event_participants WHERE event_id=? AND user_id=?')
+        const del153=await env.DB.prepare('DELETE FROM dating_event_participants WHERE event_id=? AND user_id=?')
           .bind(eventId,me.id).run();
         const c=await env.DB.prepare(`SELECT COUNT(*) AS n FROM dating_event_participants dp JOIN users u ON u.id=dp.user_id WHERE dp.event_id=? AND ${eligibleTarget('u')} AND ${notBotSql104('u')}`)
           .bind(eventId).first(); /*148/10268*/
-        return json({ok:true,event_id:eventId,joined:false,participant_count:Number(c?.n||0)});
+        /*153/12287: gar nicht dabei gewesen = duplicate ehrlich,
+          kein vorgetaeuschtes Abmelden; Zahl unbekannt nie 0.*/
+        return json({ok:true,event_id:eventId,joined:false,
+          duplicate:!(del153.meta?.changes),
+          participant_count:Number.isSafeInteger(Number(c?.n))&&c?.n!=null?Number(c.n):null});
       }
       const already=await env.DB.prepare('SELECT 1 AS x FROM dating_event_participants WHERE event_id=? AND user_id=?')
         .bind(eventId,me.id).first();
@@ -6448,7 +6700,7 @@ async function handleApiRequest(context){
         return json({ok:false,code:'event_full',error:'Dieses Speed-Dating ist voll. Es wurde nichts gebucht.'},409);
       const c2=await env.DB.prepare(`SELECT COUNT(*) AS n FROM dating_event_participants dp JOIN users u ON u.id=dp.user_id WHERE dp.event_id=? AND ${eligibleTarget('u')} AND ${notBotSql104('u')}`)
         .bind(eventId).first(); /*148/10268*/
-      return json({ok:true,event_id:eventId,joined:true,duplicate:!!already,participant_count:Number(c2?.n||0)});
+      return json({ok:true,event_id:eventId,joined:true,duplicate:!!already,participant_count:Number.isSafeInteger(Number(c2?.n))&&c2?.n!=null?Number(c2.n):null}); /*153 unbekannt nie 0*/
     }
     if(request.method==='GET'&&path==='dating/likes'){
       // 130/8415+8418: Premium "Wer mag mich". Ohne Premium nur
@@ -6482,7 +6734,7 @@ async function handleApiRequest(context){
         truncated waren total>50 (feste 50 statt Limit/Offset)
         und suggerierten eine ladbare Folgeseite, die es ohne
         Premium nicht gibt. Ehrlich: keine Seite, kein Next. */
-      if(!premium)return json({ok:true,premium:false,count:totalLikes,
+      if(!premium)return json({ok:true,premium:false,premium_extra:'wer_mag_mich',basis_free:true,note:'Ohne Premium nur die echte Anzahl, keine Namen/Bilder. Basis-Dating bleibt gratis.',count:totalLikes, /*153/12156*/
         truncated:false,profiles:[],limit:lLimit,offset:lOffset,
         has_more:false,next_offset:null});
       const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,u.birthdate,u.avatar_url,
@@ -6501,7 +6753,7 @@ async function handleApiRequest(context){
         return {...card,city:null,distance_label:null,
           super_like:!!r.liked_super,liked_at:r.liked_at||null}});
       const hasMoreLikes=totalLikes>lOffset+profiles.length;
-      return json({ok:true,premium:true,count:totalLikes,
+      return json({ok:true,premium:true,premium_extra:'wer_mag_mich',basis_free:true,count:totalLikes, /*153/12156*/
         truncated:hasMoreLikes,has_more:hasMoreLikes,profiles,
         limit:lLimit,offset:lOffset,
         next_offset:hasMoreLikes?lOffset+profiles.length:null});
@@ -6537,7 +6789,7 @@ async function handleApiRequest(context){
           FROM users u JOIN profiles p ON p.user_id=u.id LEFT JOIN profile_media pm145 ON pm145.user_id=u.id AND pm145.kind='avatar'
           WHERE u.id=? AND ${dailyWhere147}`)
           .bind(id147,me.id,me.id,me.id).first();
-      let pick147=null,stored147=null;
+      let pick147=null,stored147=null,poolTruncated153=false; /*153/11940*/
       try{stored147=await env.DB.prepare(
         'SELECT to_user_id FROM dating_daily_picks147 WHERE user_id=? AND pick_date=?')
         .bind(me.id,date146).first()}catch(e){stored147=null}
@@ -6559,10 +6811,11 @@ async function handleApiRequest(context){
           const q146=await env.DB.prepare(`SELECT ${dailyCols147}
             FROM users u JOIN profiles p ON p.user_id=u.id LEFT JOIN profile_media pm145 ON pm145.user_id=u.id AND pm145.kind='avatar'
             WHERE ${dailyWhere147}
+              AND NOT EXISTS(SELECT 1 FROM swipes s152 WHERE s152.from_user_id=? AND s152.to_user_id=u.id) /*152 Daily nie schon geswiped*/
               AND (?='all' OR p.gender=?)
               AND u.birthdate BETWEEN ? AND ?
             ORDER BY u.id ASC LIMIT ? OFFSET ?`)
-            .bind(me.id,me.id,me.id,prefs.looking_for_gender,prefs.looking_for_gender,ageWin.earliest,ageWin.latest,batch146,scanned146).all();
+            .bind(me.id,me.id,me.id,me.id,prefs.looking_for_gender,prefs.looking_for_gender,ageWin.earliest,ageWin.latest,batch146,scanned146).all();
           const rows146=q146.results||[];
           scanned146+=rows146.length;
           if(rows146.length<batch146)exhausted146=true;
@@ -6573,8 +6826,10 @@ async function handleApiRequest(context){
             r._card146=c;pool146.push(r);
           }
         }
+        poolTruncated153=!exhausted146; /*153/11940 Deckel ehrlich*/
         if(!pool146.length)
           return json({ok:true,date:date146,profile:null,
+            pool_truncated:poolTruncated153,
             reason:'no_profile_for_filters',
             note:'Heute kein echtes Profil zu deinen Filtern. Filter ändern oder morgen erneut prüfen.',
             can_undo:undo146.can_undo,last_swipe:undo146.last_swipe});
@@ -6595,12 +6850,15 @@ async function handleApiRequest(context){
             .bind(me.id,date146).first();
           if(won147&&won147.to_user_id!==pick147.id){
             const other147=await dailyRow147(won147.to_user_id);
-            if(!other147)
+            /*153/11938 Parallel-Gewinner ohne gueltiges Alter
+              (18-120) ehrlich unavailable statt Karte mit
+              age:null (Frontend-Fehler + Retry-Schleife). */
+            if(other147)other147._card146=datingCard(other147,myProfile);
+            if(!other147||other147._card146.age===null)
               return json({ok:true,date:date146,profile:null,
                 reason:'daily_unavailable',
                 note:'Dein Daily Match von heute ist gerade nicht verfügbar. Morgen gibt es ein neues.',
                 can_undo:undo146.can_undo,last_swipe:undo146.last_swipe});
-            other147._card146=datingCard(other147,myProfile);
             pick147=other147;
           }
         }catch(e){/* Tabelle heilt ensureDatingTables; Wahl bleibt deterministisch */}
@@ -6620,6 +6878,7 @@ async function handleApiRequest(context){
           .bind(a146,b146).first();
       }
       return json({ok:true,date:date146,profile:card146,
+        pool_truncated:poolTruncated153, /*153/11940*/
         already_decided:!!swipe146,
         liked:swipe146?!!strictFlag122(swipe146.liked):null,
         super_like:swipe146?!!strictFlag122(swipe146.super_like):null,
@@ -6753,12 +7012,18 @@ async function handleApiRequest(context){
       }
       let insertedNew130=false;
       if(!prev){
-        if(!await rateLimit(env,me.id,'swipe',300,'day')||!await rateLimit(env,me.id,'swipe_min',60,'minute'))
-          return json({ok:false,error:'Swipe-Limit erreicht. Bitte später erneut versuchen.'},429);
+        // 155/13374: Minuten-Limit VOR Tages-Limit - vorher
+        // verbrannte jeder Minuten-429 trotzdem Tagesquota
+        // (300/Tag ohne einen einzigen gespeicherten Swipe).
+        if(!await rateLimit(env,me.id,'swipe_min',60,'minute'))
+          return rate429155('minute','Swipe-Limit erreicht. Bitte kurz warten.');
+        if(!await rateLimit(env,me.id,'swipe',300,'day'))
+          return rate429155('day','Swipe-Limit für heute erreicht. Bitte später erneut versuchen.');
         if(liked&&!await rateLimit(env,me.id,'like',100,'day'))
-          return json({ok:false,error:'Like-Limit für heute erreicht'},429);
-        if(superLike&&!await rateLimit(env,me.id,'super_like',await hasActivePremium(env,me.id)?5:1,'day'))
-          return json({ok:false,error:'Super-Herz-Limit für heute erreicht (ohne Premium 1, mit Premium 5 pro Tag)'},429);
+          return rate429155('day','Like-Limit für heute erreicht');
+        const prem153=superLike?await hasActivePremium(env,me.id):false; /*153/12155*/
+        if(superLike&&!await rateLimit(env,me.id,'super_like',prem153?5:1,'day'))
+          return rate429155('day','Super-Herz-Limit für heute erreicht (ohne Premium 1, mit Premium 5 pro Tag). Normales Ja/Nein bleibt gratis.',{code:'super_like_daily_limit',premium:prem153,super_like_per_day:prem153?5:1,basis_free:true});
         const ins=await env.DB.prepare(`INSERT INTO swipes (from_user_id,to_user_id,liked,super_like,updated_at)
           SELECT ?,u.id,?,?,CURRENT_TIMESTAMP FROM users u JOIN profiles p ON p.user_id=u.id
           WHERE u.id=? AND ${testDatingSql133(me,'u')} AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
@@ -6818,6 +7083,10 @@ async function handleApiRequest(context){
       // einem Batch. Super-Like-Limit wird nicht erstattet.
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
       const body=await safeBody(request);
+      /*153/11934 refund_super_like o. ae. ehrlich ablehnen
+        statt ok ohne Erstattung (Limit bleibt verbraucht). */
+      if(Object.keys(body).some(k=>k!=='to_user_id'))
+        return json({ok:false,code:'undo_field_unsupported',error:'Diese Angabe gibt es beim Zurücknehmen nicht. Es wurde nichts geändert.'},400);
       if(!await rateLimit(env,me.id,'swipe_undo',60,'minute'))
         return json({ok:false,error:'Bitte kurz warten'},429);
       let toId=body.to_user_id;
@@ -6858,12 +7127,37 @@ async function handleApiRequest(context){
         return json({ok:false,code:'undo_not_last',error:'Zurück geht nur für deine letzte Entscheidung. Es wurde nichts geändert.'},409);
       /* Match erst nach bestaetigtem Swipe-Delete (Batch
          haette es auch bei fehlgeschlagenem Undo geloescht). */
-      let unmatched=false;
+      let unmatched=false,matchKeptStarted153=false;
       if(match&&prevLiked147){
-        const dm147=await env.DB.prepare('DELETE FROM matches WHERE id=? AND unmatched_at IS NULL').bind(match.id).run();
-        unmatched=!!(dm147.meta&&dm147.meta.changes);
+        /*153/11933 Race: Nachricht/Voice/Anruf zwischen
+          Start-Pruefung und Loeschen darf nie mit dem Match
+          geloescht werden. Guard im DELETE selbst; bleibt
+          das Match, ehrlich melden statt Fake-unmatched. */
+        const guard153=[
+          `DELETE FROM matches WHERE id=? AND unmatched_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM messages WHERE match_id=matches.id)
+            AND NOT EXISTS (SELECT 1 FROM dating_voice_messages WHERE match_id=matches.id)
+            AND NOT EXISTS (SELECT 1 FROM dating_call_signals WHERE match_id=matches.id)`,
+          `DELETE FROM matches WHERE id=? AND unmatched_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM messages WHERE match_id=matches.id)
+            AND NOT EXISTS (SELECT 1 FROM dating_voice_messages WHERE match_id=matches.id)`,
+          `DELETE FROM matches WHERE id=? AND unmatched_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM messages WHERE match_id=matches.id)
+            AND NOT EXISTS (SELECT 1 FROM dating_call_signals WHERE match_id=matches.id)`,
+          `DELETE FROM matches WHERE id=? AND unmatched_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM messages WHERE match_id=matches.id)`];
+        for(const sql153 of guard153){
+          try{
+            const dm147=await env.DB.prepare(sql153).bind(match.id).run();
+            unmatched=!!(dm147.meta&&dm147.meta.changes);
+            break;
+          }catch(e153){
+            if(!/no such table/i.test(String(e153&&e153.message||e153)))throw e153;
+          }
+        }
+        matchKeptStarted153=!unmatched;
       }
-      return json({ok:true,undone:true,to_user_id:toId,liked:prevLiked147,super_like:strictFlag122(prev.super_like),unmatched,super_like_refunded:false});
+      return json({ok:true,undone:true,to_user_id:toId,liked:prevLiked147,super_like:strictFlag122(prev.super_like),unmatched,match_kept_started:matchKeptStarted153,super_like_refunded:false});
     }
     if(request.method==='GET'&&path==='dating/boost'){
       // 126 DATING: Boost ehrlich - echter Entitlement-Stand,
@@ -6885,13 +7179,13 @@ async function handleApiRequest(context){
       const items=SHOP_CATALOG.filter(x=>['boost_profile_24h','boost_dating_7d'].includes(x.id)).map(shopItemView);
       return json({ok:true,boost_active:!!(eff.profile_boost||eff.dating_boost),
         profile_boost:!!eff.profile_boost,dating_boost:!!eff.dating_boost,
-        premium:!!eff.premium,topup_enabled:false,...boostUntil130,
-        note:'Boost sortiert dein Profil in Entdecken innerhalb derselben Entfernungsstufe nach vorne. Kauf geht mit Coins oder Diamanten im Shop – Echtgeld-Aufladung ist aus, es wird nichts abgebucht.',
+        premium:!!eff.premium,premium_includes_boost:false,basis_free:true,topup_enabled:false,...boostUntil130, /*153/12154*/
+        note:'Profil-Boost sortiert in Entdecken und In der Nähe, Dating-Boost nur in Entdecken, jeweils innerhalb derselben Entfernungsstufe nach vorne. Boost ist ein eigenes Shop-Extra und nicht in Premium enthalten. Kauf geht mit Coins oder Diamanten im Shop – Echtgeld-Aufladung ist aus, es wird nichts abgebucht. Keine garantierten Matches.',
         items});
     }
     if((request.method==='POST'||request.method==='PUT'||request.method==='PATCH')&&path==='dating/location'){ // 111: PUT/PATCH echt statt 404, Bot-Sperre unten
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 106
+      if(isBotIdentity153(auth.user))return json({ok:false,code:'test_bot_not_dating' /*153/11943*/,error:'Test-Bots nehmen nicht am Dating teil.'},403); // 106
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
       const body=await safeBody(request);
       // Snapshot 68 (KI8, 2278): null/"" wurden 0,0 (Golf von Guinea).
@@ -6907,10 +7201,14 @@ async function handleApiRequest(context){
       // Stadt/Dating Aus loescht ihn, ein POST danach speicherte
       // ihn sonst wieder still ohne Opt-in (nur Dating-Swipe).
       const locProfile116=await myDatingProfile(env,auth.user.id);
+      // 153/12267: Bei privat/Dezent wurde der grobe Standort
+      // trotzdem gespeichert, obwohl Dating versteckt ist.
+      if(locProfile116.account_visibility==='private')
+        return json({ok:false,code:'dating_private_account',error:'Mit privatem Konto/Dezent-Modus wird kein Standort gespeichert. Es wurde nichts gespeichert.'},403);
       if(!isOptIn(locProfile116.show_city))
         return json({ok:false,code:'dating_not_active',error:'Standort wird nur mit aktivierter Stadt-Anzeige im Dating-Profil gespeichert. Es wurde nichts gespeichert.'},403);
       if(!await rateLimit(env,auth.user.id,'location',5,'day'))
-        return json({ok:false,error:'Standort kann heute nicht öfter aktualisiert werden'},429);
+        return rate429155('day','Standort kann heute nicht öfter aktualisiert werden'); // 155/13373
       // 129/8362: ALLE exakten Alt-Spalten nullen (exact_lat,
       // gps_lon, lat, lng u. a. blieben sonst in der DB stehen).
       const clearExact=['latitude','longitude','lat','lon','lng',
@@ -6946,7 +7244,12 @@ async function handleApiRequest(context){
         return json({ok:false,code:'invalid_pagination',error:'Limit/Offset bitte als ganze Zahlen angeben.'},400);
       const nLimit=Math.min(50,Number(nLimRaw)||50);
       const nOffset=Math.min(10000,Number(nOffRaw)||0);
-      const radiusReq=[5,10,25,50,100].includes(Number(url.searchParams.get('radius')))?Number(url.searchParams.get('radius')):50;
+      /*153/11937 Ungueltiger Radius ehrlich 400 statt still
+        50 km (Filter wirkte anders als angegeben). */
+      const radiusRaw153=url.searchParams.get('radius');
+      if(radiusRaw153!==null&&!/^(5|10|25|50|100)$/.test(radiusRaw153))
+        return json({ok:false,code:'radius_invalid',error:'Radius bitte 5, 10, 25, 50 oder 100 km wählen.'},400);
+      const radiusReq=radiusRaw153===null?50:Number(radiusRaw153);
       if(!validCoarse116(myProfile.coarse_lat,myProfile.coarse_lon))
         return json({ok:true,people:[],needs_location:true,hint:'Teile zuerst grob deinen Standort, um Leute in deiner Nähe zu sehen.'});
       const prefs=await getDatingPrefs(env,me.id);
@@ -7017,7 +7320,15 @@ async function handleApiRequest(context){
       const iLimit=Math.min(100,Number(iLimRaw)||100);
       const iOffset=Math.min(10000,Number(iOffRaw)||0);
       if(!await rateLimit(env,me.id,'inbox',120,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
-      const {results}=await env.DB.prepare(`SELECT m.id AS match_id,m.created_at AS matched_at,
+      /*153/11931 Sortierung nach letzter Aktivitaet inkl.
+        gueltiger Voice: sonst fiel ein Match mit frischer
+        Sprachnachricht, aber altem Text, aus Seite 1.
+        Fehlt die Voice-Tabelle (Alt-DB), ehrlich Text-Ordnung. */
+      const inboxQuery153=async(orderVoice153)=>{
+        const order153=orderVoice153
+          ?`MAX(COALESCE(last_at,''),COALESCE((SELECT MAX(created_at) FROM dating_voice_messages v153 WHERE v153.match_id=m.id AND v153.deleted_at IS NULL AND v153.mime IN ('audio/webm','audio/ogg','audio/mp4') AND v153.duration_ms BETWEEN 500 AND 120000 AND v153.byte_size BETWEEN 512 AND 1000000 AND length(v153.data_base64)>0),''),COALESCE(m.created_at,'')) DESC,m.id DESC`
+          :'COALESCE(last_at,m.created_at) DESC,m.id DESC';
+        return env.DB.prepare(`SELECT m.id AS match_id,m.created_at AS matched_at,
           u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot,p.interests AS dating_interests146,pm145.etag AS _avatar_etag145, /*145+146 Eisbrecher echte Interessen*/
           (SELECT body FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_body,
           (SELECT created_at FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_at,
@@ -7035,8 +7346,15 @@ async function handleApiRequest(context){
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
           AND (NOT ${flagSql122('mp.dating_suspended')})
           AND ${NO_BLOCK_WITH_ME}
-        ORDER BY COALESCE(last_at,m.created_at) DESC,m.id DESC LIMIT ? OFFSET ?`)
+        ORDER BY ${order153} LIMIT ? OFFSET ?`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,iLimit+1,iOffset).all(); /*143/9717 +1 = has_more-Beweis*/
+      };
+      let results;
+      try{({results}=await inboxQuery153(true))}
+      catch(e153){
+        if(!/no such (table|column)/i.test(String(e153&&e153.message||e153)))throw e153;
+        ({results}=await inboxQuery153(false));
+      }
       const inboxEffects=await activeEffectsFor(env,results.map(r=>r.id));
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:safeUsername(r.username),display_name:botName138(r.display_name,r.username,r.is_test_bot),is_test_bot:strictBot104(r.is_test_bot),is_test_profile:false /*145/9921*/,
@@ -7066,7 +7384,7 @@ async function handleApiRequest(context){
         conversations.sort((a,b)=>String(b.last_at||b.matched_at||'').localeCompare(String(a.last_at||a.matched_at||'')));
       }catch(e){}
       // Snapshot 72 (KI6): unread_total ueber alle Matches, truncated ehrlich.
-      let unreadTotal=conversations.reduce((n,c)=>n+c.unread,0),totalConv=iOffset+conversations.length; /*143/9717 Fenster-Fallback*/
+      let unreadTotal=conversations.reduce((n,c)=>n+c.unread,0),totalConv=iOffset+conversations.length,totalsExact153=false; /*143/9717 Fenster-Fallback, 153/11932*/
       try{const agg=await env.DB.prepare(`SELECT COUNT(*) AS conv,COALESCE(SUM((SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL)+(SELECT COUNT(*) FROM dating_voice_messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL AND deleted_at IS NULL AND mime IN ('audio/webm','audio/ogg','audio/mp4') AND duration_ms BETWEEN 500 AND 120000 AND byte_size BETWEEN 512 AND 1000000 AND length(data_base64)>0)),0) AS unread /* 110/6447 Voice-Ungelesene in Badge */
         FROM matches m JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
         LEFT JOIN profiles p ON p.user_id=u.id LEFT JOIN profiles mp ON mp.user_id=?
@@ -7076,12 +7394,13 @@ async function handleApiRequest(context){
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
           AND (NOT ${flagSql122('mp.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,me.id).first(); /* 110/6447 +Voice-Bind */
-       if(agg){unreadTotal=Number(agg.unread||0);totalConv=Number(agg.conv||0)}}catch(e){}
+       if(agg){unreadTotal=Number(agg.unread||0);totalConv=Number(agg.conv||0);totalsExact153=true}}catch(e){} /*153/11932 Aggregat=exakt, Fallback=Seite*/
       // 143/9717: Seite ist schon das SQL-Fenster (limit+1).
       const iPage=conversations.slice(0,iLimit);
       const iHasMore=totalConv>iOffset+iPage.length
         ||conversations.length>iLimit;
       return json({ok:true,conversations:iPage,unread_total:unreadTotal,
+        unread_total_exact:totalsExact153,total_conversations_exact:totalsExact153, /*153/11932*/
         truncated:iHasMore,has_more:iHasMore,limit:iLimit,offset:iOffset,
         next_offset:iHasMore?iOffset+iPage.length:null,
         total_conversations:totalConv});
@@ -7096,12 +7415,12 @@ async function handleApiRequest(context){
       if(beforeRaw!==null&&!/^[1-9]\d*$/.test(beforeRaw))
         return json({ok:false,code:'invalid_before_id',error:'Ungültiger Nachrichten-Cursor.'},400);
       const beforeId=beforeRaw===null?null:Number(beforeRaw);
-      const {results}=await env.DB.prepare(`SELECT id,sender_id,body,created_at,read_at,bubble_design FROM messages
+      const {results}=await env.DB.prepare(`SELECT id,sender_id,body,created_at,read_at,edited_at,bubble_design FROM messages /*155/13128*/
         WHERE match_id=? AND trim(body)<>'' AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 51`)
         .bind(matchId,beforeId,beforeId).all();
       const hasMore=results.length>50;
       const messages=results.slice(0,50).reverse().map(m=>({id:m.id,body:safePublicText(m.body,1000,'🚫 Entfernte Nachricht','chat'),created_at:m.created_at,
-        read_at:m.read_at,mine:m.sender_id===me.id,sender_id:m.sender_id,
+        read_at:m.read_at,edited_at:m.edited_at||null,edited:!!m.edited_at,mine:m.sender_id===me.id,sender_id:m.sender_id,
         bubble_design:parseBubbleDesign(m.bubble_design)}));
       return json({ok:true,messages,has_more:hasMore,next_before_id:messages.length?messages[0].id:null,next_after_id:messages.length?messages[messages.length-1].id:null,other_user_id:match.other_id});
     }
@@ -7230,7 +7549,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='POST'&&path==='unmatch'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
-      if(strictBot104(me.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 110/6464 wie alle Dating-Routen
+      if(isBotIdentity153(me))return json({ok:false,code:'test_bot_not_dating' /*153/11943*/,error:'Test-Bots nehmen nicht am Dating teil.'},403); // 110/6464 wie alle Dating-Routen
       if(!await rateLimit(env,me.id,'unmatch',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const matchId=body.match_id; // Snapshot 74 (KI8, 2877): strikt
       if(!Number.isSafeInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt'},400);
@@ -7273,9 +7592,11 @@ async function handleApiRequest(context){
       const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(reasonRaw)?reasonRaw:(reasonAlias[reasonRaw]||null);
       // Rate-Limit VOR jedem Ziel-/Nachrichten-/Dedupe-Lookup: auch
       // Probes auf nicht existierende IDs zaehlen mit (3/Minute, 10/Tag).
-      if(!await rateLimit(env,me.id,'report_min',3,'minute')
-         ||!await rateLimit(env,me.id,'report',10,'day'))
-        return json({ok:false,code:'rate_limited',error:'Melde-Limit erreicht. Bitte später erneut versuchen.'},429);
+      // 155/13374: getrennt, damit Wartezeit zum Fenster passt.
+      if(!await rateLimit(env,me.id,'report_min',3,'minute'))
+        return rate429155('minute','Melde-Limit erreicht. Bitte kurz warten.');
+      if(!await rateLimit(env,me.id,'report',10,'day'))
+        return rate429155('day','Melde-Limit für heute erreicht. Bitte später erneut versuchen.');
       if(!Number.isSafeInteger(targetId)||targetId<1||targetId===me.id||!context||!reason)
         return reportAccepted();
       if(voiceType){ // Snapshot 90 (4485): Voice-Meldung, Ziel = Voice-Autor
@@ -7543,9 +7864,9 @@ async function handleApiRequest(context){
             AND ${currency}+? BETWEEN 0 AND 9007199254740991)`)
           .bind(admin.id,targetId,currency,delta,idem,claimToken,targetId,delta), // 130/8467 nie negativ/Overflow, bis 0
         env.DB.prepare('UPDATE admin_wallet_adjustments SET applied=2 WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(admin.id,idem,claimToken),
-        env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
+        env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}+? BETWEEN 0 AND 9007199254740991 /*153/12137 Senkung bis exakt 0*/
           AND EXISTS(SELECT 1 FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
-          .bind(delta,targetId,admin.id,idem,claimToken),
+          .bind(delta,targetId,delta,admin.id,idem,claimToken),
         // 138/9265: Ledger-Zeile atomar mit (Verlauf zeigte
         // Admin-Adjust aus Legacy gar nicht, nur Audit).
         env.DB.prepare(`INSERT OR IGNORE INTO wallet_transactions (user_id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,idempotency_key,meta)

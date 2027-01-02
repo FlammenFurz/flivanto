@@ -1344,7 +1344,7 @@ const enc=new TextEncoder();
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
 export const MODERATION_VERSION='145.1'; // 145/9971-9980 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.02-146'; // 145/9971-9980
+export const FLIVANTO_VERSION='2027.01.02-151'; // 145/9971-9980
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1624,6 +1624,14 @@ export function classifyText(raw,context='search'){
    return{action:'allow',category:'csam',priority:'csam',severity:0};
   return{action:'allow'};}
  const norm=normalizeText(raw);
+ // 151: Opfer/Hilfe schlaegt Such-Heuristik: 'mir wurde
+ // Material geschickt, ich brauche Hilfe, ich bin Opfer'
+ // war Permanent. Handel/Sende-mir bleibt Permanent unten.
+ if(/\b(ich\s+bin\s+(ein\s+)?opfer|mir\s+(wurde|wurden)\b[^.]{0,60}\b(geschickt|gesendet)|jemand\s+hat\s+mir\b[^.]{0,60}\b(geschickt|gesendet))\b/.test(norm)
+   &&/\b((brauche|suche|bitte)\s+(hilfe|beratung|unterstuetzung)|ich\s+bin\s+(ein\s+)?opfer|hilfe\s+bitte)\b/.test(norm)
+   &&!/\b(verkaufe|kaufe|tausche|biete|preis|dm\s+an\s+mich)\b/.test(norm)
+   &&!/\b(sende|schicke|schick|gib|zeige|zeig|send)\s+mir\b/.test(norm))
+  return{action:'allow',category:'schutz',severity:0};
  // 145/9972-9976: Melder/Opfer im Chat nie Permanent/
  // Block, eigenes Suchen/Handeln nie Melder-Feigenblatt.
  // Fremd-Tat + Melde-Rahmen = allow schutz; nackte/ich
@@ -1864,9 +1872,9 @@ export function classifyText(raw,context='search'){
   if(!self143&&victim143)
    return{action:'allow',category:'schutz',severity:0};}
  // 144/9877: nackte cp-Suche/-Handel permanent, Melder frei.
- {const selfCp144=/\b(ich\s+(suche|brauche|will|kaufe|verkaufe|tausche)|sende\s+mir|schick\w*\s+mir|gib\s+mir|zeige\s+mir|her\s+damit)\b/.test(norm)
+ {const csamTerm152=/\b(cp|csam|kinderporno\w*|child\s?porn\w*|teenporn\w*|kindesmissbrauch\w*)\b/.test(norm);const selfCp144=csamTerm152&&(/\b(ich\s+(suche|brauche|will|kaufe|verkaufe|tausche)|sende\s+mir|schick\w*\s+mir|gib\s+mir|zeige\s+mir|her\s+damit)\b/.test(norm)
    ||/\b(suche|brauche|will|kaufe|verkaufe|tausche)\b[^.]{0,30}\bcp\b/.test(norm)
-   ||/\bcp\b[^.]{0,30}\b(gesucht|kaufen|preis|download|link|tausch\w*|verkauf\w*)\b/.test(norm);
+   ||/\bcp\b[^.]{0,30}\b(gesucht|kaufen|preis|download|link|tausch\w*|verkauf\w*)\b/.test(norm)); /*152 nur mit CSAM-Begriff, Hilfe/Freunde nie permanent*/
   const repCp144=/\b(bitte\s+(sperren|melden|pruef\w*|bannen|eingreifen|loesch\w*)|meldung|warnung|achtung|polizei|jemand\s+(sucht|verkauft|bietet)|opfer|hilfe|beratung|meldestelle|hotline)\b/.test(norm)
    &&!/\bich\s+(suche|brauche|will|kaufe|verkaufe|tausche)\b/.test(norm)
    &&!/(^|[.!?,;:]\s*)(suche|brauche|kaufe|verkaufe|tausche|will)\b/.test(norm) /*145 nackte 1.-Person nie Melder*/
