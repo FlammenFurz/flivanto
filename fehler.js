@@ -26,7 +26,7 @@
    Auch alte Eintraege
    werden beim Laden/Export erneut bereinigt und zurueck-
    geschrieben, damit nichts Privates in der Datei bleibt. */
-(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-139',timer=0,queue=[];
+(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-140',timer=0,queue=[];
 var AREAS=['Home','Chat/Dating','Live','Spiele','Profil','Wallet','Support','Admin','News'];
 function clean(v){var s=String(v==null?'':v),paths142=[];
  s=s.replace(/[\u0000-\u001f\u007f]/g,' ')
@@ -50,7 +50,9 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
  .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi,'[entfernt]')
  .replace(/\b[0-9a-f]{16,}\b/gi,'[entfernt]')
  .replace(/\b(passwort|password|passwd|pwd|token|secret|geheimnis|geheim|api[_-]?key|pin|code|sicherheitscode|einmalcode|verifizierungscode|bestätigungscode|bestaetigungscode|zugangsdaten)\b\s+(ist|lautet|heißt|heisst|is)\s*[:=]?\s*("[^"]*"|'[^']*'|(?![\]\[])\S+)/gi,'$1=[entfernt]') /* 141/KI7-9566, 142 lautet:/ist: */
- .replace(/-?\b\d{1,3},\d{3,}\s*[,;\/]\s*-?\d{1,3},\d{3,}\b/g,'[Standort]') /* 141/KI7 Komma-Koordinaten */
+ .replace(/-?\b\d{1,3},\d{3,}\s*[,;\/ ]\s*-?\d{1,3},\d{3,}\b/g,'[Standort]') /* 141/KI7, 144 auch Leerzeichen-Trenner */
+ .replace(/\b(code|sicherheitscode|einmalcode|otp|pin)\s+(\d{4,8})\b/gi,'$1=[entfernt]') /* 144 Code ohne Doppelpunkt */
+ .replace(/\b(nachricht|chat|message|privatnachricht)\s*[:=]\s*[^\n]{4,}/gi,'$1: [Inhalt]') /* 144 privater Inhalt ohne Anfuehrung */
  .replace(/\+?\b0\d{2,4}(?:\.\d{3,}){1,3}\b/g,function(m){return m.replace(/\D/g,'').length>=9?'[Telefon]':m}) /* 141/KI7 Telefon Punkte */
  .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|geheim|zugangsdaten|api[_-]?key|auth|authorization|cookie|session[_-]?id|sessionid|session|sid|jwt|otp|csrf|xsrf|pin|sicherheitscode|iban|telefon|phone|handy|geburtsdatum|birthdate|e-?mail|benutzername|username|(?:bestaetigungs|bestätigungs|verifizierungs|reset|einmal)code)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?![\]\[])\S+)/gi,'$1=[entfernt]') /* 142 sessionid/jwt/otp/csrf/Code */
  .replace(/\b(code|user|uid|id|konto|account)\s*[:=]\s*(?![\]\[])\S+/gi,'$1=[entfernt]')
