@@ -2096,3 +2096,94 @@ body.fs141 .stage-top{
   .tools-menu{-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(forced-colors:active){
   .tile-label,.tile-state{border:1px solid ButtonText;box-shadow:none}}
+
+/* ===== Snapshot 142 KI4 (9631-9640) Live =====
+   9632 Kleine Symbole: Trefferflaeche ::after inset:-9px auf
+   36-38px-Knoepfen mit 5-8px Abstand ueberlappte die Nachbarn
+   um bis 13px - der spaetere Knopf (Herz/Share) stahl Tipps,
+   die Gift/Gaeste galten, und umgekehrt an der Eingabe. Jetzt
+   -3px: 42-44px Trefferflaeche, keine Ueberlappung, Symbol
+   bleibt klein. Steuer-Spalte (gap 8) ebenso.
+   9633 Grid bis 20: ab 10 Kacheln sind Namen/Avatar in
+   ~70px-Kacheln zu gross (Ellipsis frass den Namen, Initiale
+   34px+). Kleinere Schrift/Padding, Avatar skaliert mit.
+   Arrange-Kachel per Tastatur sichtbar fokussiert.
+   9638 Maximum Design handy-schnell: kein Backdrop-Blur mehr
+   auf kleinen Symbolen/Pillen/Eingabe ueber laufendem Video
+   (bis ~15 Flaechen Dauer-Repaint); Glas aus Verlauf +
+   deckenderer Grund, Neon-Rand bleibt. Blur bleibt nur auf
+   wenigen grossen Flaechen (Panel/Tools/Dialog-Backdrop). */
+.overlay-icon-btn::after,body.in-room .control::before{inset:-3px}
+.overlay-icon-btn,body.in-room .control,.overlay-input-wrap input,
+.host-pill,.viewer-pill,.close-live,.rank-chip,.guest-req-chip,
+.interactive-chip,.reconnect-bar,.guest-req-bar .request,
+.stage-hint,.voice-preview{
+  -webkit-backdrop-filter:none;backdrop-filter:none}
+.overlay-icon-btn,body.in-room .control{
+  background:linear-gradient(155deg,rgba(38,28,86,.78),rgba(8,7,26,.78))}
+.host-pill,.viewer-pill,.close-live,.rank-chip,.guest-req-chip,
+.interactive-chip{
+  background:linear-gradient(155deg,rgba(38,28,86,.72),rgba(8,7,26,.72))}
+.overlay-input-wrap input{background:rgba(8,7,26,.72)}
+.stage[data-count="10"] .tile-label,.stage[data-count="11"] .tile-label,
+.stage[data-count="12"] .tile-label,.stage[data-count="13"] .tile-label,
+.stage[data-count="14"] .tile-label,.stage[data-count="15"] .tile-label,
+.stage[data-count="16"] .tile-label,.stage[data-count="17"] .tile-label,
+.stage[data-count="18"] .tile-label,.stage[data-count="19"] .tile-label,
+.stage[data-count="20"] .tile-label{
+  left:4px;bottom:4px;max-width:calc(100% - 8px);
+  padding:2px 6px;font-size:10px}
+.stage[data-count="10"] .video-tile .avatar,.stage[data-count="11"] .video-tile .avatar,
+.stage[data-count="12"] .video-tile .avatar,.stage[data-count="13"] .video-tile .avatar,
+.stage[data-count="14"] .video-tile .avatar,.stage[data-count="15"] .video-tile .avatar,
+.stage[data-count="16"] .video-tile .avatar,.stage[data-count="17"] .video-tile .avatar,
+.stage[data-count="18"] .video-tile .avatar,.stage[data-count="19"] .video-tile .avatar,
+.stage[data-count="20"] .video-tile .avatar{font-size:clamp(18px,4.5vw,40px)}
+.stage.arrange-mode .video-tile:focus-visible{
+  outline:3px solid #67e8f9;outline-offset:-3px}
+@media(prefers-reduced-transparency:reduce){
+  .overlay-icon-btn,body.in-room .control,.host-pill,.viewer-pill,
+  .close-live,.rank-chip,.guest-req-chip,.interactive-chip,
+  .overlay-input-wrap input{background:#100c2c}}
+@media(forced-colors:active){
+  .stage.arrange-mode .video-tile:focus-visible{
+    outline:3px solid Highlight}}
+
+/* ===== Snapshot 143 KI4 (9731-9740) Live =====
+   9732 Kleine Symbole: 142 korrigierte Overlay/Steuerung, aber
+   Voice-Play/Emoji/Schliessen/Brett-Werkzeuge (alle 48px) hatten
+   weiter ::after inset:-9px = 66px Trefferflaeche, die Nachbarn
+   ueberlappte (Brett gap 5px: 13px, Emoji in Eingabe: bis in
+   Voice/Senden, Schliessen ueber Zuschauer-Pille). Jetzt -2px
+   = 52px, keine Ueberlappung, Symbol bleibt klein.
+   9734 Geschenk-Abstimmung: >=100-Bestaetigung am Poll-Knopf
+   sichtbar (vorher nur Toast, Knopf sah unveraendert aus).
+   9739 Maximum Design handy-schnell: kein Backdrop-Blur mehr
+   auf Emoji-Picker/Brett-Werkzeugen ueber laufendem Video/
+   Brett; Glas aus Verlauf + deckenderer Grund, Neon bleibt.
+   Blur bleibt nur Panel/Tools/Dialog-Backdrop/Topbar. */
+.voice-play-btn::after,.overlay-emoji-btn::after,
+.close-live::after,.board-tools button::after{inset:-2px}
+.poll-option.is-armed{outline:2px solid #fbbf24;outline-offset:-2px;
+  background:linear-gradient(155deg,rgba(251,191,36,.34),rgba(255,46,136,.22)),rgba(16,14,42,.88)}
+.emoji-picker,.board-tools button,.board-view-switch{
+  -webkit-backdrop-filter:none;backdrop-filter:none}
+.emoji-picker{background:linear-gradient(155deg,rgba(38,28,86,.92),rgba(10,8,36,.94))}
+.board-tools button{background:linear-gradient(155deg,rgba(38,28,86,.88),rgba(8,7,26,.88))}
+@media(prefers-reduced-transparency:reduce){
+  .emoji-picker,.board-tools button,.poll-option.is-armed{background:#100c2c}}
+@media(forced-colors:active){
+  .poll-option.is-armed{outline:2px solid Highlight}}
+
+/* 143/KI9 9783: Kein Blur auf Scroll-Listen: Live-Chat-
+   Nachrichten (viele, scrollend) + Kachel-Labels (bis 20)
+   + Gast-Anfragen-Liste ohne backdrop-filter, dafuer
+   deckenderer Verlauf. Blur bleibt nur fixe Pillen/Menues. */
+.overlay-chat-list .chat-message,.overlay-chat-list .empty,
+.tile-label,.tile-state,.guest-req-bar .request{
+ background:linear-gradient(160deg,rgba(24,18,58,.88),rgba(8,7,26,.92));
+ -webkit-backdrop-filter:none;backdrop-filter:none}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(prefers-reduced-transparency:reduce){
+ .overlay-chat-list .chat-message,.tile-label,.tile-state{background:#140b33}}

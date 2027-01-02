@@ -402,7 +402,10 @@
     try{ els.hearts?.replaceChildren();
       els.activeGame?.querySelectorAll('.blitz108,.ludo-magic-sparks').forEach(el=>el.remove()); }catch(e){} // 129 Zauber-Funken nie in neue Sitzung
   }
-  function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); return r?.catch ? r.catch(()=>{}) : Promise.resolve(); }catch(e){ return Promise.resolve(); } } // 140 (9442) awaitbar, Aufrufer ohne await unveraendert
+  function exitFs(){ // 143 (9731): nur eigenes Live-Vollbild beenden, nie ein fremdes Element (z. B. Shell/Video) aus dem Vollbild werfen
+    const fsEl143 = document.fullscreenElement || document.webkitFullscreenElement;
+    if(fsEl143 !== els.roomView) return Promise.resolve();
+    try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); return r?.catch ? r.catch(()=>{}) : Promise.resolve(); }catch(e){ return Promise.resolve(); } } // 140 (9442) awaitbar, Aufrufer ohne await unveraendert
   function setBusy(btn,on){
     if(!btn) return;
     btn.disabled = !!on;
@@ -821,11 +824,28 @@
         ? 'TURN aktiv.'
         : 'kein TURN – Video kann in manchen Netzen scheitern.';
     const el = document.getElementById('explainerTurn');
-    if(el) el.textContent = txt139;
+    if(el && el.textContent !== txt139) el.textContent = txt139; // 143 (9737) kein DOM-Schreiben je Poll
     const menu139 = document.getElementById('turnStatus139');
-    if(menu139) menu139.textContent = 'Verbindung: ' + txt139;
+    const menuTxt143 = 'Verbindung: ' + txt139;
+    if(menu139 && menu139.textContent !== menuTxt143) menu139.textContent = menuTxt143;
+  }
+  function applyIceToPeers142(prevJson142){ // 142 (9637)
+    // ICE-Liste hat sich geaendert (TURN dazu/weg, Zugangsdaten
+    // rotiert): bestehende Peers behielten sonst fuer immer die
+    // alte Konfiguration (z. B. STUN-only aus dem createPeer-
+    // Fallback, obwohl der Poll TURN schon wieder meldet).
+    // setConfiguration wirkt ab naechster Renegotiation/ICE-
+    // Restart; kein restartIce hier (Viewer koennen kein Offer
+    // senden, ein erzwungener Restart bliebe bei ihnen haengen -
+    // failed Peers baut restartPeer ohnehin mit neuer Liste neu).
+    if(JSON.stringify(state.iceServers) === prevJson142) return;
+    state.peers.forEach(peer=>{
+      try{ peer.pc?.setConfiguration?.({iceServers:state.iceServers,
+        bundlePolicy:'max-bundle'}); }catch(e){}
+    });
   }
   function rememberIce(data){
+    const prevIceJson142 = JSON.stringify(state.iceServers); // 142 (9637)
     // 102 (5612): ICE-Liste pruefen, bevor sie in RTCPeerConnection
     // geht - ein kaputter Server-Stand (Riesenliste, Fremd-Schema,
     // Nicht-Strings) liess den Konstruktor werfen und riss
@@ -846,7 +866,7 @@
             .some(u=>/^turns?:/.test(String(u))));
         if(!state.iceServers.length)
           state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
-        syncTurnHint135();
+        syncTurnHint135(); applyIceToPeers142(prevIceJson142); // 142 (9637)
       }
       return;
     }
@@ -908,7 +928,7 @@
       if(!state.iceServers.length)
         state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
     }
-    syncTurnHint135();
+    syncTurnHint135(); applyIceToPeers142(prevIceJson142); // 142 (9637)
   }
 
   function mediaError(e){
@@ -1264,6 +1284,7 @@
   function attachPreview(){
     document.body.classList.toggle('rear-camera', state.facingMode !== 'user');
     const hasVideo = !!state.localStream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
+    if(els.preview?.style.filter) els.preview.style.filter = ''; // 143 (9738) Vorschau roh wie Kachel, kein Alt-Filter
     const previewStream121 = hasVideo ? state.localStream : null; // 121 (7515) gleicher Stream = kein Neu-Attach/Flackern
     if(els.preview.srcObject !== previewStream121) els.preview.srcObject = previewStream121;
     if(els.previewBg && els.previewBg.srcObject !== previewStream121) els.previewBg.srcObject = previewStream121;
@@ -1569,6 +1590,7 @@
     if(mode === 'auto' && document.hidden) mode = 'paused'; // 120 (7418): im Hintergrund nie "Auto" behaupten
     const label = mode === 'stale' ? '● Veraltet'
       : mode === 'error' ? '● Fehler'
+      : mode === 'loading' ? '● Lädt' // 142 (9639) erster Ladevorgang
       : mode === 'paused' ? '● Pause' : '● Auto';
     if(el.textContent !== label) el.textContent = label;
     el.classList.toggle('is-stale', mode === 'stale' || mode === 'paused');
@@ -1582,10 +1604,16 @@
       ? 'Liste evtl. veraltet. Neuer Versuch automatisch.'
       : mode === 'paused' // 130 Pause ehrlich statt Auto-Text
       ? 'Pause im Hintergrund, bei Rückkehr sofort frisch.'
+      : mode === 'loading' ? 'Echte Lives werden geladen.' // 142 (9639)
       : 'Aktualisiert sich alle paar Sekunden.')
       + stand;
     if(el.title !== title114) el.title = title114;
-    const aria137 = label.replace('● ','') + ': ' + title114;
+    // 142 (9639): Aria-Label OHNE Stand-Uhrzeit - sie aenderte
+    // sich bei jedem 5-s-Poll und Screenreader meldeten den
+    // Auto-Status staendig neu, obwohl sich nichts geaendert
+    // hatte. Die Uhrzeit bleibt im title (Hover/langer Tipp).
+    const aria137 = label.replace('● ','') + ': '
+      + title114.replace(/ Stand [^.]*\.$/,'');
     if(el.getAttribute('aria-label') !== aria137)
       el.setAttribute('aria-label',aria137); // 137 kein 5s-Spam
   }
@@ -1597,6 +1625,11 @@
     const auto = !!(opts && opts.auto);
     if(manual === true){ clearRoomsRetry(); state.roomsNextDelay = ROOMS_AUTO_MS; }
     if(auto && !lobbyAutoActive()){ stopRoomsAuto(); return; } // nie im Hintergrund/in ein Live hinein
+    // 143 (9735): Auch manuelle Aufrufer (Verlassen/Start-Fehler/
+    // Block) feuern versteckt keine Listen-Anfrage; Rueckkehr
+    // laedt sofort frisch (onForeground), Badge ehrlich Pause.
+    if(document.hidden){ stopRoomsAuto(); state.roomsRetryPending = true;
+      if(!state.room) setRoomsAutoStatus('paused'); return; }
     if(!state.room && typeof navigator !== 'undefined' && navigator.onLine === false){ // 129 (8322) auch erster/manueller Ladeversuch offline ehrlich statt API ins Leere
       // Offline ehrlich als veraltet zeigen, aber keine Anfrage
       // ins Leere feuern; "online" laedt sofort neu.
@@ -1637,6 +1670,11 @@
     // Liste/Rejoin, sonst blieb der alte Stand (falscher Rejoin-Knopf).
     if(state.roomsLoading){ state.roomsReload = true; return; }
     state.roomsLoading = true;
+    // 142 (9639): Vor dem ersten echten Stand ehrlich "Laedt"
+    // zeigen statt verstecktem Badge (Auto-Status fehlte ganz,
+    // bis die erste Antwort da war). Spaetere Takte kippen
+    // nicht auf Laedt (kein Flackern, s. Kommentar unten).
+    if(!state.roomsLoadedOnce && !state.room) setRoomsAutoStatus('loading');
     state.roomsNextDelay = ROOMS_AUTO_MS;
     // Auto-Takt darf den Status nicht alle 5 s auf "Laedt" kippen
     // (Flackern); nur der erste/manuelle Ladevorgang zeigt es.
@@ -2870,6 +2908,23 @@
       tile.classList.toggle('is-guest', person.role !== 'host');
       if(tile.dataset.role !== person.role) tile.dataset.role = person.role; // 121 kein DOM-Schreiben im Poll
       tile.classList.toggle('arrange-pick', state.arrangePick === Number(person.user_id));
+      // 142 (9633): Anordnen ging nur per Tipp - Tastatur/
+      // Screenreader kamen an keine Kachel. Nur im Arrange-Modus
+      // fokussierbar (sonst 20 zusaetzliche Tab-Stopps im Live),
+      // Name als Label, Enter/Leertaste = arrangeTap (s. bind).
+      const wantTab142 = state.arrangeMode ? 0 : -1;
+      if(tile.tabIndex !== wantTab142) tile.tabIndex = wantTab142;
+      // 143 (9733): aria-label auf div ohne Rolle wird von
+      // Screenreadern ignoriert - im Arrange-Modus echter Knopf.
+      if(state.arrangeMode){ if(tile.getAttribute('role') !== 'button') tile.setAttribute('role','button'); }
+      else if(tile.hasAttribute('role')) tile.removeAttribute('role');
+      if(state.arrangeMode){
+        const tileLabel142 = 'Kachel ' + nameOf(person)
+          + (state.arrangePick === Number(person.user_id)
+            ? ', ausgewählt, Zielkachel wählen' : ', zum Tauschen wählen');
+        if(tile.getAttribute('aria-label') !== tileLabel142)
+          tile.setAttribute('aria-label',tileLabel142);
+      }else if(tile.hasAttribute('aria-label')) tile.removeAttribute('aria-label');
       const wantIndex = list.indexOf(person);
       if(els.grid.children[wantIndex] !== tile)
         els.grid.insertBefore(tile, els.grid.children[wantIndex] || null);
@@ -3873,8 +3928,23 @@
     if(gridTop140) els.giftGrid.scrollTop = gridTop140;
     if(stripLeft140 && els.giftStrip) els.giftStrip.scrollLeft = stripLeft140;
   }
+  function ensureGiftDialogHome142(){ // 142 (9634/9631)
+    // Dialog zieht ins Vollbild-Element um (syncFs), aber war er
+    // beim Vollbild-Ende offen, blieb er im dann versteckten
+    // Raum haengen: naechstes showModal() aus der Lobby/neuem
+    // Live war unsichtbar (display:none-Vorfahre). Vor jedem
+    // Oeffnen und nach dem Schliessen Heimat pruefen: Vollbild
+    // = Raum, sonst App. Offener Dialog wird nie umgehaengt.
+    if(!els.giftDialog || els.giftDialog.open) return;
+    const inFs142 = (document.fullscreenElement
+      || document.webkitFullscreenElement) === els.roomView; // 143 (9731) fremdes Vollbild != Raum ist sichtbar
+    const host142 = inFs142 ? els.roomView : app;
+    if(host142 && els.giftDialog.parentElement !== host142)
+      host142.appendChild(els.giftDialog);
+  }
   function openGiftDialog(){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
+    ensureGiftDialogHome142(); // 142 (9634)
     closeGiftActionForm();
     renderGifts();
     els.giftMessage.textContent = isHost() ? 'Du bist Host – Geschenke bekommst du.' : '';
@@ -3887,6 +3957,8 @@
     state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     $$('[data-gift],[data-strip-gift]').forEach(b=>b.classList.remove('is-armed'));
     renderGiftLabels();
+    // 143 (9734): Arm-Stand auch in Geschenk-Abstimmung loeschen
+    if(state.room){ state.interactive.sig = ''; renderInteractive(); }
   }
   function renderGiftLabels(){
     $$('[data-gift],[data-strip-gift]').forEach(b=>{
@@ -3917,6 +3989,7 @@
     // das ist die ausdrueckliche Bestaetigung statt Doppel-Tippen.
     if(!opts.confirmed && coins >= 100 && !(state.giftArm.name === name && Date.now() - state.giftArm.at < 4000)){
       state.giftArm = {name,at:Date.now()}; renderGiftLabels();
+      state.interactive.sig = ''; renderInteractive(); // 143 (9734) Poll-Knopf zeigt Bestaetigung
       clearTimeout(state.giftArmTimer);
       const armAt120 = state.giftArm.at, armRoom120 = state.room.id, armGen120 = state.roomGen;
       state.giftArmTimer = setTimeout(()=>{ // 120 (7416): Alt-Timer entwaffnet keine neue Bestaetigung
@@ -4200,7 +4273,8 @@
     if(!giftCoins(name)){ toast('Dieses Geschenk gibt es nicht im Live-Katalog.'); return; } // 117 (7114) kein Formular fuer Fremd-Geschenk
     const kind = giftActionKind(name), coins = giftCoins(name).toLocaleString('de-DE');
     state.interactive.formGift = name;
-    if(!els.giftDialog.open){ renderGifts(); els.giftDialog.showModal(); }
+    if(!els.giftDialog.open){ ensureGiftDialogHome142(); // 142 (9634)
+      renderGifts(); els.giftDialog.showModal(); }
     syncBackStack(); // 71: Aktionsformular = oberste Ebene
     els.giftGrid.hidden = true;
     if(els.giftDialogNote) els.giftDialogNote.hidden = true;
@@ -4515,12 +4589,14 @@
       songQueue.slice(0,20).map(e=>[e.id,effectType(e),e.status,songQueueTitle(e),effectSenderName(e)]),songQueue.length,
       ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy,ia.ready,
       state.giftSending, // Snapshot 81: Poll-Geschenk-Knoepfe folgen der Buchung
+      state.giftArm.name, // 143 (9734) >=100-Bestaetigung am Poll-Knopf sichtbar
       !!els.interactivePanel?.classList.contains('sheet-open'),!!els.giftDialog?.open]); // Snapshot 81: Gluecksrad-Animation erst bei sichtbarem Panel, Sig-Wechsel beim Oeffnen zeichnet neu
     if(sig === ia.sig && els.interactiveBody.innerHTML) return;
     // Eingaben (Antwort/Host-Umfrage) beim Neuzeichnen behalten.
     const kept = {};
     $$('[data-keep]',els.interactiveBody).forEach(el=>{ kept[el.dataset.keep] = el.value; });
     const focusKeep = document.activeElement?.dataset?.keep;
+    const focusPollGift143 = document.activeElement?.dataset?.pollGift; // 143 (9734) Neuzeichnen frisst Fokus nicht
     // Snapshot 70 (KI2, 2418): Offene Host-Umfrage bleibt offen,
     // wenn eine neue Frage/ein Effekt das Panel neu zeichnet –
     // sonst klappte sie beim Tippen zu (Fokus im geschlossenen
@@ -4561,7 +4637,10 @@
             const attr = poll.kind === 'gift'
               ? 'data-poll-gift="' + esc(o) + '"'
               : 'data-poll-choice="' + i + '"';
-            return '<button class="poll-option' + (mine === i ? ' is-mine' : '') + '" type="button" ' + attr
+            const armed143 = poll.kind === 'gift' && state.giftArm.name === o
+              && Date.now() - state.giftArm.at < 4000; // 143 (9734)
+            return '<button class="poll-option' + (mine === i ? ' is-mine' : '')
+              + (armed143 ? ' is-armed' : '') + '" type="button" ' + attr
               // Snapshot 70 (KI2, 2413): Geschenk-Abstimmung heisst
               // Geschenk senden – der Host kann sich selbst keins
               // senden, Knopf ehrlich aus statt Fehler nach dem Tipp.
@@ -4571,7 +4650,8 @@
               // wirkend, Tipp stumm verworfen bzw. "wird schon gesendet".
               + (ia.busy || (poll.kind === 'gift' && (isHost() || state.giftSending)) ? ' disabled aria-busy="true"' : '') + '>'
               + '<span class="poll-bar" style="width:' + pct + '%"></span>'
-              + '<span class="poll-label"><span>' + esc(o) + (mine === i ? ' ✓' : '') + '</span>'
+              + '<span class="poll-label"><span>' + esc(o) + (mine === i ? ' ✓' : '')
+              + (armed143 ? ' · Nochmal tippen zum Senden' : '') + '</span>'
               + '<span>' + c.toLocaleString('de-DE') + (poll.kind === 'gift' ? ' Coins' : '') + ' · ' + pct + '%</span></span></button>';
           }).join('')
         + '</div>'
@@ -4669,6 +4749,12 @@
     $$('[data-keep]',els.interactiveBody).forEach(el=>{
       if(kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep];
     });
+    if(focusPollGift143 && (!document.activeElement
+       || document.activeElement === document.body)){
+      const pb143 = $$('[data-poll-gift]',els.interactiveBody)
+        .find(x=>x.dataset.pollGift === focusPollGift143);
+      if(pb143 && !pb143.disabled) pb143.focus({preventScroll:true});
+    }
     if(focusKeep){
       const el = $$('[data-keep]',els.interactiveBody).find(x=>x.dataset.keep === focusKeep); // 122 (7614) kein Selector aus Server-ID (Crash/Injection)
       if(el){ el.focus({preventScroll:true}); el.setSelectionRange?.(el.value.length,el.value.length); }
@@ -4847,9 +4933,16 @@
         toast('Nur Host und Gäste im Video (bis 20) spielen mit. Erst die Lobby bereinigen.'); return;
       }
     }
-    if(action === 'begin'){
-      const n = new Set((game?.players || []).map(p=>Number(p.user_id))).size;
-      if(!game || game.status !== 'lobby' || n < 2){ toast('Zum Starten braucht es mindestens 2 Spieler in der Lobby.'); return; }
+    if(action === 'begin' || action === 'rematch'){ // 142 (9635)
+      // Spielerzahl ehrlich pruefen: kaputter/alter Stand mit
+      // 1 Spieler (Revanche nach Verlassen) oder mehr als
+      // gameMax (5 in 2er-Spiel) startete bisher trotzdem -
+      // Engine/Zugfolge liefen dann gegen eine falsche Liste.
+      const n = new Set((game?.players || [])
+        .map(p=>Number(p.user_id)).filter(id=>id > 0)).size;
+      if(action === 'begin' && (!game || game.status !== 'lobby' || n < 2)){ toast('Zum Starten braucht es mindestens 2 Spieler in der Lobby.'); return; }
+      if(action === 'rematch' && n < 2){ toast('Revanche braucht mindestens 2 Spieler. Erst Gäste einladen.'); return; }
+      if(n > gameMax){ toast('Zu viele Spieler für dieses Spiel (' + n + ' von ' + gameMax + '). Erst die Lobby bereinigen.'); return; }
     }
     if(action === 'invite'){
       syncGameInvited(game,gameType);
@@ -6109,6 +6202,14 @@
       }
       const cells = [...el.querySelectorAll('i')];
       if(cells.length !== 9) return;
+      // 142 (9636): finalPips wurde NACH showFace(startValue)
+      // gelesen - der Restore-Timer unten setzte damit die
+      // STARTflaeche als Endergebnis (gleiche -60ms wie der
+      // echte Ergebnis-Timer, aber spaeter registriert = er
+      // gewann). Mitte-Wuerfel zeigte nach dem Rollen die
+      // falsche Zahl, bis ein Poll neu zeichnete. Mitte hat
+      // ihren eigenen Ergebnis-Timer, hier nichts wiederherstellen.
+      if(center129) return;
       const finalPips = cells.map(c=>c.classList.contains('pip'));
       if(!finalPips.some(Boolean)) return;
       const faces = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
@@ -6121,7 +6222,7 @@
       });
       setTimeout(()=>{ if(el.isConnected)
         cells.forEach((c,ci)=>c.classList.toggle('pip',finalPips[ci])); },
-        center129 ? LUDO_ROLL_MS129 - 60 : 760); // Augen landen exakt auf Server-Ergebnis
+        760); // Augen landen exakt auf Server-Ergebnis (142 Mitte s. oben)
     });
   }
   /* 108 (6216): Arschtritt/Flug/Scherben/Blitz sind getrennte
@@ -8076,7 +8177,7 @@
     els.guestBtn.onclick = becomeGuest;
     if(els.guestRequestBtn) els.guestRequestBtn.onclick = becomeGuest;
     if(els.fullscreenBtn){
-      const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+      const fsEl = () => (document.fullscreenElement || document.webkitFullscreenElement) === els.roomView ? els.roomView : null; // 143 (9731) nur Raum-Vollbild zaehlt
       // 139 (9321): Standard- und WebKit-Weg getrennt pruefen -
       // vorher sperrte ein false-Flag des ANDEREN Wegs echtes
       // Vollbild aus (Knopf sagte faelschlich "geht hier nicht").
@@ -8151,8 +8252,14 @@
       // 141 (9532): F = Vollbild an/aus (Desktop/Tastatur), nie
       // beim Tippen, nie ueber Dialog/Menue, nie mit Modifier.
       document.addEventListener('keydown',e=>{
-        if(e.key?.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey
-           || !state.room || els.giftDialog?.open || !els.toolsMenu?.hidden) return;
+        // 142 (9631): e.repeat - F gedrueckt halten toggelte
+        // Vollbild im Sekundentakt an/aus (Busy-Sperre endet
+        // nach jedem Wechsel). Sheet/Emoji sind Ebenen wie
+        // Dialog/Menue: F darf nicht unter ihnen umschalten.
+        if(e.repeat || e.key?.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey
+           || !state.room || els.giftDialog?.open || !els.toolsMenu?.hidden
+           || document.querySelector('.panel.sheet-open') || state.arrangeMode
+           || !document.getElementById('emojiPicker')?.hidden) return; // 143 (9731) Anordnen ist eigene Ebene
         const t = e.target;
         if(t?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
         e.preventDefault(); toggleFs141();
@@ -8340,6 +8447,7 @@
       // sendete Wieder-Oeffnen+Tipp innerhalb 4 s ein >=100-
       // Geschenk ohne frischen Warnhinweis (Meldung war geleert).
       if(state.giftArm.name && !state.giftSending) disarmGift();
+      ensureGiftDialogHome142(); // 142 (9631) nach Vollbild-Ende zurueck in die App
       syncBackStack();
     });
     // 140 (9444): Neu-Pille tippen = ans Ende; selbst runter = Pille weg.
@@ -8362,6 +8470,12 @@
     syncKeyboardInset();
     $$('[data-layout-btn]').forEach(b=>b.onclick=()=>setLayout(b.dataset.layoutBtn));
     $('#arrangeBtn').onclick = () => setArrangeMode(!state.arrangeMode);
+    els.stage.addEventListener('keydown',e=>{ // 142 (9633)
+      if(e.repeat || !state.arrangeMode || (e.key !== 'Enter' && e.key !== ' ')) return; // 143 (9733) Taste halten tauschte im Sekundentakt
+      const tile = e.target.closest?.('.video-tile');
+      if(!tile || e.target.closest('button,input,select,a')) return;
+      e.preventDefault(); arrangeTap(tile);
+    });
     els.stage.addEventListener('pointerdown',e=>{
       if(e.button != null && e.button !== 0) return; // 2920 Rechts-/Mittelklick = keine Herzen/kein Tausch
       if(state.arrangeMode){
@@ -8739,10 +8853,18 @@
       if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
       cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90
       stopRoomsAuto(); // 113 Liste pausiert, Rueckkehr laedt sofort
-      stopPolling(); closeAllPeers(); stopMedia();
+      // 143 (9736): Stumm/Kamera-aus merken wie visibilitychange -
+      // stopMedia() setzte micOn/cameraOn auf true, Bfcache-
+      // Rueckkehr schaltete stummes Mikro heimlich wieder an.
+      if(state.localStream || state.screenStream || state.mediaPromise
+         || state.mediaRestarting)
+        state.bgMediaToggles = {mic:state.micOn, cam:state.cameraOn,
+          roomId:state.room?.id || null, gen:state.roomGen};
+      stopPolling(); closeAllPeers(); stopMedia(true);
     });
     window.addEventListener('pageshow',e=>{
-      if(e.persisted && !state.room){ // 113 Bfcache-Rueckkehr: Stand sofort frisch
+      if(e.persisted && !state.room){ state.bgMediaToggles = null; // 143 (9736) Lobby-Vorschau bleibt ehrlich aus
+        // 113 Bfcache-Rueckkehr: Stand sofort frisch
         const wait116 = (state.roomsNextAttemptAt || 0) - Date.now();
         if(wait116 > 0 && (state.roomsAuthBlocked || state.roomsErrorShown || state.roomsStale))
           scheduleRoomsAuto(wait116); // 116 (7012) 429/Auth/Fehler-Pause auch hier respektieren
