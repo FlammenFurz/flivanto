@@ -459,7 +459,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-139'; // 143/KI10
+export const FLIVANTO_VERSION = '2027.01.02-140'; // 143/KI10
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,

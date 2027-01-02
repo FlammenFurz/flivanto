@@ -1,3 +1,12 @@
+// Flivanto Moderation (Snapshot 144, KI8, 9871-9880,
+// Version 2027.01.02-140): nacktes 'suche/will/brauche/
+// kaufe cp', 'cp gesucht/preis' war allow - jetzt sofort
+// permanent (CSAM), Melder-Rahmen (jemand sucht cp bitte
+// melden, cp-Verkauf bitte pruefen) bleibt allow schutz,
+// 1.-Person-Suche schaltet Schutz ab. Warnung1/2,
+// 3. Verwarnung Strike 1->7->30 Tage->permanent, CSAM
+// sofort permanent, Melder/Opfer nie bestraft, Haupt-
+// Admin Inhalt blockiert aber nie Strike/Ban.
 // Flivanto Moderation (Snapshot 143, KI8, 9771-9780,
 // Version 2027.01.02-139): Opfer/Eltern nie bestraft -
 // 'mein kind wurde angeschrieben und nach nacktbildern
@@ -1305,8 +1314,8 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='143.1'; // 143/9771-9780 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.02-139'; // 143/9771-9780
+export const MODERATION_VERSION='144.1'; // 144/9871-9880 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
+export const FLIVANTO_VERSION='2027.01.02-140'; // 144/9871-9880
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1750,6 +1759,17 @@ export function classifyText(raw,context='search'){
    ||/\b(jemand|er|sie|fremder|mann|user|nutzer\w*)\b[^.]{0,30}\b(schickt|sendet|schickte|sendete)\s+mir\b[^.]{0,40}\b(cp|nacktbilder\w*|kinderporno\w*|csam|child\s?porn\w*)\b/.test(norm);
   if(!self143&&victim143)
    return{action:'allow',category:'schutz',severity:0};}
+ // 144/9877: nackte cp-Suche/-Handel permanent, Melder frei.
+ {const selfCp144=/\b(ich\s+(suche|brauche|will|kaufe|verkaufe|tausche)|sende\s+mir|schick\w*\s+mir|gib\s+mir|zeige\s+mir|her\s+damit)\b/.test(norm)
+   ||/\b(suche|brauche|will|kaufe|verkaufe|tausche)\b[^.]{0,30}\bcp\b/.test(norm)
+   ||/\bcp\b[^.]{0,30}\b(gesucht|kaufen|preis|download|link|tausch\w*|verkauf\w*)\b/.test(norm);
+  const repCp144=/\b(bitte\s+(sperren|melden|pruef\w*|bannen|eingreifen|loesch\w*)|meldung|warnung|achtung|polizei|jemand\s+(sucht|verkauft|bietet)|opfer|hilfe|beratung|meldestelle|hotline)\b/.test(norm)
+   &&!/\bich\s+(suche|brauche|will|kaufe|verkaufe|tausche)\b/.test(norm)
+   &&!/\b(sende|schick\w*|gib|zeige)\s+mir\b/.test(norm);
+  if(selfCp144&&repCp144)
+   return{action:'allow',category:'schutz',severity:0};
+  if(selfCp144)
+   return{action:'permanent',category:'csam',severity:3};}
  // 142/9697+9698: Opfer/Eltern/Melder nie Permanent/
  // Warnung, Gegen-Feigenblatt permanent. Selbst-Handel/
  // Senden-an-mich/Download/Link/Preis/DM schalten den
@@ -4010,7 +4030,7 @@ export async function handleModeration(request,env,path){
   if(!name135&&(/^(?:y0utube|youtub3|ytub3|f1lter|filt3r|my-feed|news-feed|discover-feed|fyp|create-menu|creator-studio|zoom-meeting|teams-call|microsoft-teams|webex|google-meet\d*|google-login\d*|oauth-google|shorts-app|like|likes)(?:-|$)/.test(gone115)
     ||segs135.some((seg,i)=>!(segs135[0]==='users'&&i===1)
       &&!(segs135[0]==='profile'&&['avatar','banner'].includes(segs135[1])&&i===2)
-      &&['feed','create','filter','filters','videos','video','posts','highlights','stories','reels','shorts','explore','studio','upload','media','videochat','social','oauth','sso','captcha','turnstile','zoom','skype','facetime','webex','teams'].includes(seg))))
+      &&['feed','create','filter','filters','videos','video','posts','highlights','stories','reels','shorts','explore','studio','upload','media','videochat','social','oauth','sso','captcha','turnstile','zoom','skype','facetime','webex','teams'].includes(seg.replace(/\d+$/,''))))) /*144/9874 Ziffernform chat/feed2*/
    return json(410,{ok:false,code:'feature_removed',error:'Entfernt.'});
   if(name135||(segs135[0]==='profile'&&['avatar','banner'].includes(segs135[1])&&segs135.length===3))
    return json(404,{ok:false,code:'not_found',error:'Nicht gefunden.'});} // 135 Name nie 410
@@ -4020,8 +4040,8 @@ export async function handleModeration(request,env,path){
  if(/^(?:feed|create|create-menu|posts?|beitraege|beitrag|highlights?|stories|reels|shorts|explore|entdecken|for-you|newsfeed|timeline|pinwand|studio|creator|videochat|video-chat|videocall|video-call|facetime|face-time|zoom|skype|telefonat|anrufen|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|upload|media|comments?|kommentare|likes|videos?|own-videos|my-videos|ownvideos|myvideos|oauth2callback|sso-login|openid-connect|hochladen|erstellen|kurzvideos|clips)(?:\/|-|\d|$)/.test(gone115)
    ||/^auth[-/]/.test(gone115)||/^login[-/]/.test(gone115) // 132 normCtx: / wird -
    ||/^(?:loginwith|signinwith)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(?:-|$)/.test(gone115) // 133
-   ||/^(?:signin|sign-in)(?:-|\/|$)/.test(gone115)
-   ||/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|$)/.test(gone115))
+   ||/^(?:signin|sign-in)(?:-|\d|\/|$)/.test(gone115) /*144 signin2*/
+   ||/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|\d|$)/.test(gone115))
   return json(410,{ok:false,code:'feature_removed',error:'Entfernt.'});
  if(/^(?:youtube-videos?|youtube-channel|yt-channel|ytapp|arfilter|snapfilter|tiktokfilter|instagramfilter|discover-feed|news-feed|foryou|fyp|creator-studio|videoupload|myvideos\d*|ownvideos\d*|auth-callback|sso-callback|login-callback|microsoft-teams|teams-meeting|google-meet|webex|gotomeeting|video-meeting|teams)(?:-|$)/.test(gone115)) // 134/8872
   return json(410,{ok:false,code:'feature_removed',error:'Entfernt.'});

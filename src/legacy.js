@@ -5040,7 +5040,7 @@ async function handleApiRequest(context){
     if(request.method==='GET'){
       const loaded=await loadOwnProfile(env,me);
       if(!loaded)return json({ok:false,error:'Profil nicht gefunden'},404);
-      return json({ok:true,profile:profileEditView(loaded.u,loaded.p,strictBot104(auth.user.is_test_bot))});
+      return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user),profile:profileEditView(loaded.u,loaded.p,strictBot104(auth.user.is_test_bot))}); /*144 Shell-Nav TEST nur Haupt-Admin+Modus*/
     }
     if(!await rateLimit(env,me,'profile_edit',20,'minute'))
       return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.'},429);
@@ -5844,7 +5844,8 @@ async function handleApiRequest(context){
       const lLimit=Math.min(50,Number(lLimRaw)||50);
       const lOffset=Math.min(10000,Number(lOffRaw)||0);
       const premium=await hasActivePremium(env,me.id);
-      const likesWhere=`sw.to_user_id=? AND sw.liked=1 AND u.id<>? AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')}
+      const likesAgeWin144=birthdateWindowForAge(18,120); /*144 Count=Zeilen, sonst Pagination wiederholt/ueberspringt*/
+      const likesWhere=`sw.to_user_id=? AND sw.liked=1 AND u.id<>? AND u.birthdate BETWEEN ? AND ? AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')}
           AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
           AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND NOT EXISTS (SELECT 1 FROM swipes mine WHERE mine.from_user_id=? AND mine.to_user_id=u.id)
@@ -5852,7 +5853,7 @@ async function handleApiRequest(context){
       const countRow=await env.DB.prepare(`SELECT COUNT(*) AS n
         FROM swipes sw JOIN users u ON u.id=sw.from_user_id
         JOIN profiles p ON p.user_id=u.id WHERE ${likesWhere}`)
-        .bind(me.id,me.id,me.id,me.id,me.id).first();
+        .bind(me.id,me.id,likesAgeWin144.earliest,likesAgeWin144.latest,me.id,me.id,me.id).first(); /*144*/
       const totalLikes=Number(countRow&&countRow.n||0);
       if(!premium)return json({ok:true,premium:false,count:totalLikes,
         truncated:totalLikes>50,profiles:[],limit:lLimit,offset:lOffset,
@@ -5863,7 +5864,7 @@ async function handleApiRequest(context){
         FROM swipes sw JOIN users u ON u.id=sw.from_user_id JOIN profiles p ON p.user_id=u.id
         WHERE ${likesWhere}
         ORDER BY sw.super_like DESC,sw.created_at DESC,sw.from_user_id DESC LIMIT ? OFFSET ?`)
-        .bind(me.id,me.id,me.id,me.id,me.id,lLimit,lOffset).all();
+        .bind(me.id,me.id,likesAgeWin144.earliest,likesAgeWin144.latest,me.id,me.id,me.id,lLimit,lOffset).all(); /*144*/
       const rows=(results||[]).filter(r=>{const a=ageFromBirthdate(r.birthdate);return a!==null&&a>=18&&a<=120});
       const effects=await activeEffectsFor(env,rows.map(r=>r.id));
       const profiles=rows.map(r=>{const e=effects.get(r.id);
@@ -5974,6 +5975,18 @@ async function handleApiRequest(context){
       // derselben Entscheidung (inkl. schon Super) bleibt ok.
       if(prev&&superLike&&!prev.super_like)
         return json({ok:false,code:'decision_already_made',error:'Deine Entscheidung steht schon – ein Super-Herz kann nicht nachträglich gesetzt werden.'},409);
+      /*144/9816 Wiederholung auf inzwischen Bot (normaler
+        Nutzer)/blockiert/privat/pausiert/ohne Dating-Profil
+        war Fake-ok matched:false statt ehrlich 404.
+        Haupt-Admin+Modus TEST bleibt erlaubt (testDatingSql). */
+      if(prev){
+        const still144=await env.DB.prepare(`SELECT u.id FROM users u JOIN profiles p ON p.user_id=u.id
+          WHERE u.id=? AND ${testDatingSql133(me,'u')} AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')}) /*144 Stadt echt wie Discover*/
+            AND COALESCE(p.account_visibility,'public') IN ('public','followers')
+            AND ${eligibleTarget()} AND ${NO_BLOCK_WITH_ME}`)
+          .bind(toId,me.id,me.id).first();
+        if(!still144)return json({ok:false,code:'profile_unavailable',error:'Profil nicht verfügbar. Deine alte Entscheidung kannst du zurücknehmen.'},404);
+      }
       let insertedNew130=false;
       if(!prev){
         if(!await rateLimit(env,me.id,'swipe',300,'day')||!await rateLimit(env,me.id,'swipe_min',60,'minute'))
@@ -5984,7 +5997,7 @@ async function handleApiRequest(context){
           return json({ok:false,error:'Super-Herz-Limit für heute erreicht (ohne Premium 1, mit Premium 5 pro Tag)'},429);
         const ins=await env.DB.prepare(`INSERT INTO swipes (from_user_id,to_user_id,liked,super_like,updated_at)
           SELECT ?,u.id,?,?,CURRENT_TIMESTAMP FROM users u JOIN profiles p ON p.user_id=u.id
-          WHERE u.id=? AND ${testDatingSql133(me,'u')} AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
+          WHERE u.id=? AND ${testDatingSql133(me,'u')} AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
             AND COALESCE(p.account_visibility,'public') IN ('public','followers')
             AND ${eligibleTarget()} AND ${NO_BLOCK_WITH_ME}
           ON CONFLICT(from_user_id,to_user_id) DO NOTHING`)
