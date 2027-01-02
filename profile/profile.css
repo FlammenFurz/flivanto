@@ -869,3 +869,142 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-banner img{object-position:center}
 .flv-img-current img{flex:0 0 auto}
 .flv-crop canvas{max-width:100%}
+
+/* 139/9351 Maximum Design (Hats bestaetigt): Glas, Neon,
+   3D-Hologramm - uebersichtlich, Handy-schnell, keine
+   Funktion kaputt. Nur Optik: kein Layout-/JS-Eingriff,
+   Trefferflaechen >=48px bleiben, Text-Kontrast bleibt.
+   Schnell: kein backdrop-filter auf Karten (nur Kopf wie
+   bisher), Animation nur Avatar-Ring (transform, GPU),
+   Schatten auf kleinen Handys reduziert. */
+.flv{--mut:#c2c2e2;--line:rgba(139,61,255,.45);
+ background:
+  radial-gradient(520px 280px at 12% -4%,rgba(255,46,136,.34),transparent 62%),
+  radial-gradient(520px 280px at 92% 2%,rgba(34,200,255,.28),transparent 62%),
+  radial-gradient(700px 420px at 50% 108%,rgba(139,61,255,.30),transparent 65%),
+  linear-gradient(180deg,#0a0620,#07071a 40%,#05051a)}
+.flv-top{background:linear-gradient(180deg,rgba(10,6,32,.92),rgba(10,6,32,.78));
+ border-bottom:1px solid rgba(34,200,255,.28);
+ box-shadow:0 10px 28px rgba(0,0,0,.38)}
+.flv-tabs button{background:linear-gradient(160deg,rgba(38,34,92,.88),rgba(16,16,48,.88));
+ border-color:rgba(139,61,255,.42);color:#d8d8f2;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 4px 14px rgba(0,0,0,.30)}
+.flv-tabs button.on{background:linear-gradient(92deg,var(--pink),var(--vio) 55%,var(--blue));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.35),
+  0 0 18px rgba(255,46,136,.50),0 6px 18px rgba(0,0,0,.38)}
+.flv-card{position:relative;
+ background:linear-gradient(155deg,rgba(42,38,104,.92),rgba(18,18,52,.94) 55%,rgba(12,12,40,.96));
+ border:1px solid rgba(139,61,255,.45);border-radius:20px;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.16),
+  inset 0 -18px 30px rgba(34,200,255,.05),
+  0 14px 34px rgba(0,0,0,.42),0 0 22px rgba(139,61,255,.14)}
+.flv-hero{isolation:isolate}
+.flv-hero::before{content:"";position:absolute;inset:0;z-index:-1;
+ pointer-events:none;
+ background:
+  linear-gradient(115deg,transparent 30%,rgba(255,255,255,.10) 45%,transparent 60%),
+  radial-gradient(320px 150px at 50% 0%,rgba(34,200,255,.22),transparent 70%),
+  radial-gradient(260px 140px at 85% 30%,rgba(255,46,136,.18),transparent 70%)}
+.flv-banner{box-shadow:inset 0 -34px 44px rgba(5,5,26,.45),
+ 0 8px 22px rgba(0,0,0,.35)}
+#flv-hero-banner-btn::after{content:"";position:absolute;inset:0;
+ pointer-events:none;
+ background:linear-gradient(180deg,rgba(255,255,255,.14),transparent 42%,rgba(5,5,26,.28))}
+#flv-hero-avatar-btn{isolation:isolate}
+#flv-hero-avatar-btn::before{content:"";position:absolute;inset:-6px;
+ border-radius:50%;z-index:-1;pointer-events:none;
+ background:conic-gradient(from 0deg,var(--pink),var(--vio),var(--blue),var(--ok),var(--pink));
+ -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));
+ mask:radial-gradient(farthest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));
+ filter:drop-shadow(0 0 10px rgba(34,200,255,.65))}
+.flv-hero-premium #flv-hero-avatar-btn::before{
+ background:conic-gradient(from 0deg,#fbbf24,#fff3c4,#f59e0b,#fbbf24);
+ filter:drop-shadow(0 0 12px rgba(251,191,36,.75))}
+.flv-hero .flv-ava{border-color:rgba(10,6,32,.9);
+ box-shadow:0 10px 26px rgba(0,0,0,.48),0 0 24px rgba(139,61,255,.45)}
+.flv-ava-badge{background:linear-gradient(160deg,#26225c,#12122b);
+ border-color:var(--blue);box-shadow:0 0 12px rgba(34,200,255,.55)}
+.flv-name{text-shadow:0 0 18px rgba(139,61,255,.55)}
+.flv-stats>div{flex:1;margin:0 5px;padding:7px 4px;border-radius:14px;
+ background:linear-gradient(160deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
+ border:1px solid rgba(139,61,255,.35);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+.flv-btn{background:linear-gradient(92deg,var(--pink),var(--vio) 58%,#5b2ee5);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.32),
+  0 8px 20px rgba(255,46,136,.32),0 4px 12px rgba(0,0,0,.34)}
+.flv-btn.blue{background:linear-gradient(92deg,var(--vio),var(--blue));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.32),
+  0 8px 20px rgba(34,200,255,.30),0 4px 12px rgba(0,0,0,.34)}
+.flv-btn.alt{background:linear-gradient(160deg,rgba(46,42,112,.92),rgba(22,22,64,.92));
+ border:1px solid rgba(139,61,255,.48);color:#fff;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 5px 14px rgba(0,0,0,.32)}
+.flv-btn.danger{background:rgba(255,84,112,.08);box-shadow:none}
+.flv-btn:active,.flv-tabs button:active,.flv-chip-btn:active{
+ transform:translateY(1px) scale(.99)}
+.flv-btn:disabled{box-shadow:none}
+.flv-input,.flv-select,.flv-textarea,.flv-search{
+ background:linear-gradient(160deg,rgba(10,10,36,.92),rgba(16,16,52,.92));
+ border-color:rgba(139,61,255,.45);color:#fff;
+ box-shadow:inset 0 2px 8px rgba(0,0,0,.35)}
+.flv-input:focus,.flv-select:focus,.flv-textarea:focus,.flv-search:focus{
+ border-color:var(--blue);outline:2px solid rgba(34,200,255,.65);
+ outline-offset:1px;box-shadow:0 0 14px rgba(34,200,255,.35)}
+.flv-acc{background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.02));
+ border:1px solid rgba(139,61,255,.38);border-radius:16px;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.flv-chips span,.flv-chip-btn,.flv-links a,.flv-tier-badge{
+ background:linear-gradient(160deg,rgba(46,42,112,.90),rgba(20,20,60,.90));
+ border:1px solid rgba(34,200,255,.38);color:#fff;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 4px 12px rgba(0,0,0,.28)}
+.flv-strength-bar{background:rgba(10,10,36,.85);
+ border-color:rgba(139,61,255,.45);
+ box-shadow:inset 0 2px 6px rgba(0,0,0,.45)}
+.flv-strength-bar i{background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue),var(--ok));
+ box-shadow:0 0 12px rgba(34,200,255,.65)}
+.flv-plan{background:linear-gradient(155deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
+ border-color:rgba(139,61,255,.45);color:#d8d8f2}
+.flv-plan-premium{box-shadow:inset 0 1px 0 rgba(255,255,255,.18),
+ 0 0 22px rgba(251,191,36,.30)}
+.flv-kv{border-bottom-color:rgba(139,61,255,.28)}
+.flv-shop-item,.flv-support-ticket,.flv-admin-user,.flv-dcard{
+ background:linear-gradient(155deg,rgba(42,38,104,.88),rgba(16,16,50,.92));
+ border:1px solid rgba(139,61,255,.42);border-radius:16px;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 24px rgba(0,0,0,.36)}
+.flv-shop-premium{border-color:rgba(251,191,36,.72);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 20px rgba(251,191,36,.24)}
+.flv-person{border-bottom-color:rgba(139,61,255,.28)}
+.flv-toast{background:linear-gradient(160deg,rgba(38,34,92,.96),rgba(14,14,44,.96));
+ border:1px solid rgba(34,200,255,.50);
+ box-shadow:0 12px 30px rgba(0,0,0,.5),0 0 18px rgba(34,200,255,.30)}
+.flv :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){
+ #flv-hero-avatar-btn::before{animation:flv-holo-spin 9s linear infinite}
+ @keyframes flv-holo-spin{to{transform:rotate(360deg)}}}
+@media(prefers-reduced-motion:reduce){
+ #flv-hero-avatar-btn::before{animation:none}
+ .flv-btn:active,.flv-tabs button:active,.flv-chip-btn:active{transform:none}}
+@media(prefers-reduced-transparency:reduce){
+ .flv-card,.flv-tabs button,.flv-acc,.flv-shop-item,.flv-dcard{
+  background:#16163a}}
+@media(forced-colors:active){
+ .flv-card,.flv-btn,.flv-tabs button,.flv-acc{box-shadow:none}
+ #flv-hero-avatar-btn::before{display:none}}
+@media(max-width:430px){
+ .flv-card{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),
+  0 8px 20px rgba(0,0,0,.40)}
+ .flv-btn{box-shadow:inset 0 1px 0 rgba(255,255,255,.30),
+  0 5px 14px rgba(0,0,0,.34)}}
+
+/* ===== 139/KI2 Maximum Glas Neon 3D-Hologramm ===== Nur Paint, kein Layout/keine Funktion. Handy schnell: kein Blur auf Scroll-Listen, Blur nur kleine fixe/klebende Leisten, keine Dauer-Animation. */
+:root{color-scheme:dark;--holo-blue:#22c8ff;--glass:rgba(24,18,58,.62);--glass2:rgba(38,28,86,.55);--glass-line:rgba(160,190,255,.28)}
+html{background:#050214}
+body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),transparent 62%),radial-gradient(560px 320px at 92% 0%,rgba(34,200,255,.24),transparent 62%),radial-gradient(700px 420px at 50% 112%,rgba(139,61,255,.26),transparent 65%),repeating-linear-gradient(0deg,rgba(160,200,255,.028) 0 1px,transparent 1px 4px),linear-gradient(180deg,#0a0524,#050214 55%,#07031a);background-attachment:fixed}
+:focus-visible{outline:2px solid var(--holo-blue);outline-offset:2px}
+@media(prefers-reduced-transparency:reduce){body{background:#07031a}}
+@media(forced-colors:active){body{background:Canvas}}
+.flv-card,.flv-hero,.flv-chat-card,.flv-shop-item,.flv-person,.flv-dcard{background:linear-gradient(155deg,var(--glass2),var(--glass) 55%,rgba(10,8,36,.72));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 34px rgba(0,0,0,.45),0 0 22px rgba(139,61,255,.20)}
+.flv-top,.flv-tabs{background:linear-gradient(180deg,rgba(18,12,52,.90),rgba(9,5,32,.84));border-bottom:1px solid var(--glass-line);box-shadow:0 10px 28px rgba(0,0,0,.42);backdrop-filter:blur(12px) saturate(1.35);-webkit-backdrop-filter:blur(12px) saturate(1.35)}
+.flv-input,.flv-select,.flv-textarea,.flv-search{background:rgba(10,8,36,.66);border:1px solid var(--glass-line);box-shadow:inset 0 8px 18px rgba(0,0,0,.28)}
+.flv-btn{box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 8px 20px rgba(0,0,0,.38)}
+.flv-ava{box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 0 16px rgba(255,46,136,.38)}
+@media(prefers-reduced-transparency:reduce){.flv-top,.flv-tabs{backdrop-filter:none;-webkit-backdrop-filter:none;background:#12082e}}

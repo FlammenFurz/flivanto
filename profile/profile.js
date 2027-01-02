@@ -193,50 +193,247 @@
     var t = $('#flv-toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(t._h); t._h = setTimeout(function () { t.hidden = true; }, 3400);
   }
-  /* 135/8961 Fehlerliste nur auf diesem Geraet (Speicher, kein
-     Konto): Zeit + Bereich + kurze Meldung. Bereinigt: keine
-     E-Mail, kein Token/Passwort, keine URL-Query, kein
-     Benutzername in Bildpfaden, keine Chat-/Profilinhalte. */
+  /* 135/8961 + 138/9211-9220 Fehlerliste/Protokoll: JS-, API- und
+     Ladefehler automatisch, Liste/Download/Teilen/Kopieren/An-Admin.
+     Zwei Quellen werden ehrlich zusammengefuehrt: diese Sitzung
+     (Profil) + globale Fehlerdatei aller Bereiche (fehler.js,
+     localStorage 'flivanto:errorLog:v1'). Profil-Fehler werden
+     zusaetzlich dorthin geschrieben (bleiben nach Neuladen da).
+     NIE Passwoerter/private Inhalte: alles wird beim Schreiben
+     UND beim Lesen erneut bereinigt (E-Mail, Token/JWT, Secret-
+     Werte, Query, Nutzername/ID in Pfaden, Koordinaten, IBAN),
+     keine Chat-/Formularinhalte, nichts wird automatisch
+     gesendet - Download/Teilen/Admin nur per Knopf. */
   var flvErrLog = [];
+  var FLV_ERR_KEY = 'flivanto:errorLog:v1';
   function flvErrClean(v) {
     return String(v == null ? '' : v)
       .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[E-Mail]')
       .replace(/https?:\/\/[^\s'"]+/g, '[Link]')
-      .replace(/\/(avatar|banner)\/[^/?#\s'"]+/g, '/$1/[Name]')
-      .replace(/([?&][^=\s&]+)=[^\s&'"]+/g, '$1=[…]')
-      .replace(/\b(token|password|passwort|secret|cookie|session|authorization)\b\s*[:=]\s*\S+/gi, '$1=[…]')
-      .replace(/\b[A-Za-z0-9+/=_-]{32,}\b/g, '[…]')
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[…]')
+      .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 […]')
+      .replace(/\b[A-Z]{2}\d{2}(?:\s?\d{4}){3,}(?:\s?\d{1,3})?\b/g, '[IBAN]')
+      .replace(/\b\d{1,3}\.\d{2,}\s*,\s*\d{1,3}\.\d{2,}\b/g, '[Standort]')
+      /* 139/9356: Telefonnummer ist privat wie E-Mail/IBAN -
+         Datum (02.01.2027) und Betrag (1.000) bleiben stehen. */
+      .replace(/(?:\+|00)\d[\d\s\/-]{6,}\d/g, '[Telefon]')
+      .replace(/\b0\d{2,4}[\s\/-]\d{3,}(?:[\s\/-]\d+)?\b/g, '[Telefon]')
+      .replace(/\b01[5-7]\d{8,9}\b/g, '[Telefon]')
+      /* 139/9356: /profile/avatar/<Name> zuerst - die alte
+         Ein-Segment-Regel machte /profile/[…]/<Name> und der
+         Benutzername stand in der Fehlerdatei. */
+      .replace(/\/(profile)\/(avatar|banner)\/([^/?#\s'"]+)/g,
+        '/$1/$2/[…]')
+      .replace(/\/(avatar|banner|users|user|profile|chat|rooms|room|live)\/(?!me\b|self\b|avatar\b|banner\b)([^/?#\s'"]+)/g,
+        function (m, seg, name) {
+          return /\.(js|css|html|png|jpe?g|svg|json|webmanifest)$/i
+            .test(name) ? m : '/' + seg + '/[…]';
+        })
+      .replace(/\?[^\s'"]*/g, '')
+      .replace(/\b(token|password|passwort|secret|cookie|session|authorization|api[-_ ]?key|auth|code|otp|pin)\b\s*(?:[:=]|ist|lautet)?\s*["']?[^\s"',;]+/gi, '$1=[…]')
+      .replace(/\b[A-Za-z0-9+/=_-]{24,}\b/g, '[…]')
       .replace(/[\u0000-\u001f\u007f]/g, ' ')
       .replace(/\s+/g, ' ').trim().slice(0, 180);
   }
-  function flvLogError(area, msg) {
-    var a = flvErrClean(area).slice(0, 40) || 'App';
-    var m = flvErrClean(msg) || 'Fehler';
-    var now = Date.now(), last = flvErrLog[flvErrLog.length - 1];
-    if (last && last.area === a && last.msg === m &&
-        now - last.at < 30000) { last.count++; last.at = now; return; }
-    flvErrLog.push({ at: now, area: a, msg: m, count: 1 });
-    if (flvErrLog.length > 50) flvErrLog.shift();
+  function flvErrKind(area, msg) {
+    if (/^(GET|POST|PUT|PATCH|DELETE) \//.test(area)) return 'api';
+    if (area === 'Bild') return 'laden';
+    if (area === 'Netz') return 'netz';
+    if (area === 'Sicherheit') return 'sicherheit';
+    return 'js';
   }
-  function flvErrText() {
+  function flvErrStored() {
+    try {
+      var a = JSON.parse(localStorage.getItem(FLV_ERR_KEY) || '[]');
+      if (!Array.isArray(a)) return [];
+      return a.filter(function (e) {
+        return e && typeof e === 'object';
+      }).slice(-100).map(function (e) {
+        var at = Date.parse(e.t);
+        return { at: isFinite(at) ? at : 0,
+          area: flvErrClean(e.area).slice(0, 40) || 'App',
+          kind: flvErrClean(e.kind).slice(0, 20) || 'fehler',
+          msg: flvErrClean(e.msg) || 'Fehler',
+          count: Math.max(1, Math.min(999, Number(e.n) || 1)) };
+      }).filter(function (e) { return e.at > 0; });
+    } catch (e) { return []; }
+  }
+  /* 138/9214: Sitzung + globale Datei, neueste zuerst, gleiche
+     Meldung binnen 10 s nur einmal (Profil + fehler.js loggen
+     denselben JS-/Ladefehler sonst doppelt). */
+  function flvErrAll() {
+    var session = flvErrLog.map(function (e) {
+      var kind = flvErrKind(e.area, e.msg);
+      return { at: e.at, area: 'Profil', kind: kind,
+        msg: kind === 'js' ? e.msg : e.area + ': ' + e.msg,
+        count: e.count };
+    });
+    var all = session.concat(flvErrStored())
+      .sort(function (a, b) { return b.at - a.at; });
+    var out = [];
+    /* 139/9356: derselbe Fehler kommt als 'Bild: img …'
+       (Profil) und 'img …' (fehler.js) - Praefix zaehlt
+       beim Zusammenfuehren nicht, sonst steht er 3x da. */
+    var errKey = function (m) {
+      return String(m).replace(
+        /^(Bild|Netz|Sicherheit|App|Profil): /, '');
+    };
+    all.forEach(function (e) {
+      var dup = null;
+      for (var i = 0; i < out.length; i++) {
+        if (errKey(out[i].msg) === errKey(e.msg) &&
+            Math.abs(out[i].at - e.at) < 10000) { dup = out[i]; break; }
+      }
+      if (dup) dup.count = Math.max(dup.count, e.count);
+      else out.push(e);
+    });
+    return out.slice(0, 100);
+  }
+  function flvErrPersist(area, msg) {
+    try {
+      var kind = flvErrKind(area, msg);
+      var entry = { t: new Date().toISOString(), area: 'Profil',
+        kind: kind, msg: kind === 'js' ? msg : area + ': ' + msg,
+        version: '', device: '', n: 1 };
+      try {
+        var sc = document.querySelector(
+          'script[src*="profile.js"]');
+        var m = sc && /[?&]v=([\w.-]+)/.exec(
+          sc.getAttribute('src') || '');
+        if (m) entry.version = m[1];
+        var ua = navigator.userAgent || '';
+        entry.device = (/Android/i.test(ua) ? 'Android'
+          : /iPhone|iPad/i.test(ua) ? 'iOS' : 'Web') + ' ' +
+          (screen.width || 0) + 'x' + (screen.height || 0) + ' ' +
+          (navigator.onLine ? 'online' : 'offline');
+      } catch (e) {}
+      var a = [];
+      try {
+        var raw = JSON.parse(localStorage.getItem(FLV_ERR_KEY) ||
+          '[]');
+        if (Array.isArray(raw)) a = raw;
+      } catch (e) {}
+      var last = a[a.length - 1];
+      if (last && last.kind === entry.kind &&
+          last.area === entry.area && last.msg === entry.msg &&
+          Date.now() - Date.parse(last.t) < 60000) {
+        last.n = (Number(last.n) || 1) + 1; last.t = entry.t;
+      } else a.push(entry);
+      localStorage.setItem(FLV_ERR_KEY,
+        JSON.stringify(a.slice(-100)));
+    } catch (e) {}
+  }
+  function flvLogError(area, msg) {
+    try {
+      var a = flvErrClean(area).slice(0, 40) || 'App';
+      var m = flvErrClean(msg) || 'Fehler';
+      var now = Date.now(), last = flvErrLog[flvErrLog.length - 1];
+      if (last && last.area === a && last.msg === m &&
+          now - last.at < 30000) {
+        last.count++; last.at = now;
+      } else {
+        flvErrLog.push({ at: now, area: a, msg: m, count: 1 });
+        if (flvErrLog.length > 50) flvErrLog.shift();
+      }
+      flvErrPersist(a, m);
+    } catch (e) {}
+  }
+  /* 138/9219: maxLen = Support-Formular (2000): Kopf + neueste
+     Eintraege, die ehrlich passen, Rest als Zahl genannt -
+     vorher schnitt slice(0,1900) die NEUESTEN Fehler ab. */
+  function flvErrText(maxLen) {
+    var all = flvErrAll();
     var lines = ['Flivanto Fehlerliste',
       'Erstellt: ' + new Date().toLocaleString('de-DE'),
+      'Gespeicherte Fehler dieses Geräts (alle Bereiche).',
       'Ohne private Inhalte (keine E-Mail, kein Passwort, ' +
       'keine Chats).', ''];
-    if (!flvErrLog.length) lines.push('Keine Fehler in dieser Sitzung.');
-    flvErrLog.forEach(function (e) {
-      lines.push(new Date(e.at).toLocaleString('de-DE') +
-        ' · ' + e.area + ': ' + e.msg +
-        (e.count > 1 ? ' (' + e.count + '×)' : ''));
+    if (!all.length) lines.push('Keine Fehler gespeichert.');
+    var omitted = 0;
+    all.forEach(function (e) {
+      var line = new Date(e.at).toLocaleString('de-DE') +
+        ' · ' + e.area + ' · ' + e.kind + ': ' + e.msg +
+        (e.count > 1 ? ' (' + e.count + '×)' : '');
+      if (maxLen && lines.join('\n').length + line.length + 40 >
+          maxLen) { omitted++; return; }
+      lines.push(line);
     });
+    if (omitted) lines.push('… und ' + omitted +
+      ' ältere Fehler (Download enthält alle).');
     return lines.join('\n');
   }
+  function flvErrClear() {
+    flvErrLog.length = 0;
+    try { localStorage.removeItem(FLV_ERR_KEY); } catch (e) {}
+    try { /* Zaehler im Hauptmenue (Eltern-Dokument) ehrlich 0 */
+      var b = window.parent && window.parent !== window &&
+        window.parent.document.getElementById('errCount');
+      if (b) b.textContent = '';
+    } catch (e) {}
+  }
+  /* 138/9211: JS-Fehler mit Datei:Zeile (nur Dateiname, kein
+     Pfad/Query), Ladefehler in Capture-Phase - gleiches Format
+     wie fehler.js, damit die Zusammenfuehrung dedupliziert.
+     Avatar-Bilder bleiben beim Retry-Handler unten. */
   window.addEventListener('error', function (ev) {
-    if (ev && ev.message) flvLogError('App', ev.message);
-  });
+    try {
+      var t = ev && ev.target;
+      if (t && t !== window && t.tagName) {
+        if (t.tagName === 'IMG' && t.closest &&
+            t.closest('.flv-ava,.flv-dphoto')) return;
+        var src = String(t.src || t.href || '').split('?')[0]
+          .replace(location.origin, '');
+        flvLogError('Bild', t.tagName.toLowerCase() +
+          ' lädt nicht: ' + src);
+        return;
+      }
+      if (ev && ev.message) {
+        flvLogError('App', ev.message + (ev.filename
+          ? ' ' + String(ev.filename).split('/').pop()
+              .split('?')[0] + ':' + (ev.lineno || '')
+          : ''));
+      }
+    } catch (e) {}
+  }, true);
   window.addEventListener('unhandledrejection', function (ev) {
     var r = ev && ev.reason;
-    flvLogError('App', (r && r.message) || 'Unbekannter Fehler');
+    flvLogError('App', (r && r.message) ||
+      (typeof r === 'string' ? r : 'Unbekannter Fehler'));
+  });
+  try {
+    var origConsoleError = console.error;
+    console.error = function () {
+      try {
+        flvLogError('App', Array.prototype.map.call(arguments,
+          function (x) {
+            return (x && x.message) || String(x);
+          }).join(' '));
+      } catch (e) {}
+      return origConsoleError.apply(console, arguments);
+    };
+  } catch (e) {}
+  window.addEventListener('offline', function () {
+    flvLogError('Netz', 'Offline');
+  });
+  document.addEventListener('securitypolicyviolation',
+    function (ev) {
+      try {
+        flvLogError('Sicherheit', 'CSP: ' +
+          (ev.violatedDirective || 'Regel') + ' ' +
+          String(ev.blockedURI || '').split('?')[0]
+            .replace(location.origin, ''));
+      } catch (e) {}
+    });
+  /* 138/9213: langsames Laden ehrlich protokollieren. */
+  window.addEventListener('load', function () {
+    try {
+      var nav = performance.getEntriesByType &&
+        performance.getEntriesByType('navigation')[0];
+      var ms = nav ? (nav.domContentLoadedEventEnd || nav.duration)
+        : 0;
+      if (ms > 10000) flvLogError('Bild',
+        'Profil lädt langsam (' + Math.round(ms / 1000) + ' s)');
+    } catch (e) {}
   });
   /* Snapshot 98 (5259): 429-Backoff ehrlich - Retry-After (Header
      Sekunden/HTTP-Datum oder retry_after-Felder) wird gelesen,
@@ -287,6 +484,7 @@
   function api(path, opts) {
     opts = opts || {};
     var method = opts.method || 'GET';
+    var apiStartedAt = Date.now(); /* 138/9212 langsam */
     var backoffKey = method + ' ' + path;
     var until = apiBackoffUntil[backoffKey] || 0;
     if (until > Date.now()) {
@@ -315,7 +513,10 @@
             var rl1 = rateLimitError(parseRetryAfterSec(
               r.headers && r.headers.get
                 ? r.headers.get('retry-after') : null, null));
-            apiBackoffUntil[backoffKey] = rl1.retryAt; throw rl1;
+            apiBackoffUntil[backoffKey] = rl1.retryAt;
+            flvLogError(method + ' ' + path.split('?')[0],
+              'HTTP 429'); /* 138/9212 */
+            throw rl1;
           }
           var httpErr = new Error(r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
             : r.status >= 500 ? 'Serverfehler (' + r.status + '). Bitte erneut versuchen.'
@@ -364,6 +565,8 @@
               r.headers && r.headers.get
                 ? r.headers.get('retry-after') : null, data));
             apiBackoffUntil[backoffKey] = rl2.retryAt;
+            flvLogError(method + ' ' + path.split('?')[0],
+              'HTTP 429'); /* 138/9212 */
             rl2.data = data; throw rl2;
           }
           var err = new Error(internalErr
@@ -375,11 +578,33 @@
             'HTTP ' + r.status + (err.code ? ' ' + err.code : ''));
           throw err;
         }
+        /* 138/9212: Erfolg, aber >10 s = Ladeproblem im Protokoll */
+        if (Date.now() - apiStartedAt > 10000) {
+          flvLogError(method + ' ' + path.split('?')[0],
+            'Langsam (' + Math.round(
+              (Date.now() - apiStartedAt) / 1000) + ' s)');
+        }
         return data;
+      }, function () {
+        /* 138/9212: Antwort-Body nicht lesbar war vorher
+           unprotokolliert und ohne ehrliche Meldung. */
+        flvLogError(method + ' ' + path.split('?')[0],
+          'Antwort nicht lesbar (HTTP ' + r.status + ')');
+        var readErr = new Error('Server-Antwort nicht lesbar (' +
+          r.status + '). Bitte erneut versuchen.');
+        readErr.status = r.status;
+        throw readErr;
       });
-    }, function () {
-      flvLogError(method + ' ' + path.split('?')[0], 'Keine Verbindung');
-      throw new Error('Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.');
+    }, function (fetchErr) {
+      /* 138/9212: eigener Timeout/Abbruch ist kein Netzfehler. */
+      var aborted = fetchErr && fetchErr.name === 'AbortError';
+      flvLogError(method + ' ' + path.split('?')[0],
+        aborted ? 'Zeitüberschreitung'
+          : (navigator.onLine === false
+            ? 'Keine Verbindung (offline)' : 'Keine Verbindung'));
+      throw new Error(aborted
+        ? 'Zeitüberschreitung. Bitte erneut versuchen.'
+        : 'Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.');
     }).then(function (v) { clearTimeout(timer); return v; },
       function (e) { clearTimeout(timer); throw e; });
   }
@@ -2807,9 +3032,19 @@
             ' lädt nicht');
           var note135 = el.querySelector('#flv-hero-img-note');
           if (note135) {
+            /* 139/9352: fallen Profilbild UND Banner aus,
+               nennt die Notiz beide statt nur das letzte. */
+            var failed139 = (note135.getAttribute(
+              'data-failed') || '').split(',').filter(Boolean);
+            var kind139 = isBanner ? 'Banner' : 'Profilbild';
+            if (failed139.indexOf(kind139) < 0) {
+              failed139.push(kind139);
+            }
+            note135.setAttribute('data-failed',
+              failed139.join(','));
             note135.hidden = false;
             note135.innerHTML = '⚠️ ' +
-              (isBanner ? 'Banner' : 'Profilbild') +
+              failed139.join(' und ') +
               ' lädt gerade nicht. ' +
               '<button type="button" class="flv-btn sm alt" ' +
               'id="flv-hero-img-retry">Erneut versuchen</button>';
@@ -3787,7 +4022,12 @@
         '<span>Goldring + „Wer mag mich“ aktiv.' +
         (plan.until ? ' · bis ' +
           esc(fmtDate(new Date(plan.until).toISOString()).split(',')[0])
-          : '') + '.</span></div>';
+          : '') + '.</span>' +
+        /* 139/9354: auch mit aktivem Premium sind die
+           Extras/Verlaengerung erreichbar (kein Sackgassen-
+           Kopf), Basis bleibt gratis, Echtgeld aus. */
+        '<button type="button" class="flv-btn sm alt" ' +
+        'id="flv-plan-premium-btn">⭐ Premium-Extras ansehen</button></div>';
     }
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
@@ -7793,11 +8033,14 @@
          Admin senden (Support-Meldung). Nur bereinigte
          Fehler dieser Sitzung, keine privaten Inhalte. */
       '<h3>🧾 Fehlerliste</h3>' +
-      '<p class="flv-note">Nur diese Sitzung, ohne private ' +
-      'Inhalte.</p><div id="flv-err-list"></div>' +
+      '<p class="flv-note">Alle Bereiche auf diesem Gerät, ' +
+      'auch nach Neuladen – ohne private Inhalte. Nichts ' +
+      'wird automatisch gesendet.</p><div id="flv-err-list"></div>' +
       '<div class="flv-row">' +
       '<button type="button" class="flv-btn alt" ' +
       'id="flv-err-download">⬇️ Download</button>' +
+      '<button type="button" class="flv-btn alt" ' +
+      'id="flv-err-copy">📋 Kopieren</button>' +
       '<button type="button" class="flv-btn alt" ' +
       'id="flv-err-share">↗️ Teilen</button>' +
       '<button type="button" class="flv-btn" ' +
@@ -7826,88 +8069,147 @@
       el.addEventListener('change', saveDraft);
     });
     saveDraft();
-    /* 135 Fehler-Datei-UI */
+    /* 135 + 138/9216-9219 Fehler-Datei-UI: Liste = Sitzung +
+       globale Fehlerdatei, neueste zuerst, live aktualisiert
+       solange offen; Download/Teilen/Kopieren ehrlich mit
+       Abbruch-/Fehler-Rueckmeldung statt stillem Schlucken. */
     var errListEl = body.querySelector('#flv-err-list');
     var errStatus = body.querySelector('#flv-err-status');
+    var errSig = '';
+    var errSending = false; /* 138/9219 */
     var renderErrList = function () {
-      if (!errListEl) return;
-      errListEl.innerHTML = flvErrLog.length
-        ? flvErrLog.slice().reverse().map(function (e) {
+      if (!errListEl || !errListEl.isConnected) return;
+      var all = flvErrAll();
+      var sig = all.map(function (e) {
+        return e.at + ':' + e.count + ':' + e.msg;
+      }).join('|'); /* 139/9356 */
+      if (sig === errSig) return;
+      errSig = sig;
+      errListEl.innerHTML = all.length
+        ? '<p class="flv-note"><b>' + all.length +
+          ' gespeicherte Fehler</b> (neueste zuerst' +
+          (all.length > 50 ? ', Anzeige: neueste 50' : '') +
+          ')</p>' + all.slice(0, 50).map(function (e) {
             return '<p class="flv-note">' +
               esc(new Date(e.at).toLocaleString('de-DE')) +
-              ' · <b>' + esc(e.area) + '</b>: ' + esc(e.msg) +
+              ' · <b>' + esc(e.area) + ' · ' + esc(e.kind) +
+              '</b>: ' + esc(e.msg) +
               (e.count > 1 ? ' (' + e.count + '×)' : '') + '</p>';
           }).join('')
-        : '<p class="flv-note">Keine Fehler in dieser Sitzung.</p>';
+        : '<p class="flv-note">Keine Fehler gespeichert.</p>';
+      ['#flv-err-download', '#flv-err-share', '#flv-err-copy',
+       '#flv-err-admin', '#flv-err-clear'].forEach(function (sel) {
+        var b = body.querySelector(sel);
+        if (b) b.disabled = !all.length ||
+          (errSending && sel === '#flv-err-admin');
+      });
     };
     renderErrList();
+    var errTimer = setInterval(function () {
+      if (!errListEl || !errListEl.isConnected) {
+        clearInterval(errTimer); return;
+      }
+      renderErrList();
+    }, 5000);
+    var errDone = function (m) {
+      if (errStatus) errStatus.textContent = m;
+    };
+    var errCopy = function () {
+      var text = flvErrText();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(
+          function () {
+            errDone('✅ Fehlerliste kopiert – jetzt einfügen/teilen.');
+            return true;
+          }, function () { return false; });
+      }
+      return Promise.resolve(false);
+    };
     var errDownload = function () {
       try {
         var blob = new Blob([flvErrText()],
           { type: 'text/plain;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'flivanto-fehlerliste.txt';
+        a.href = url;
+        a.download = 'flivanto-fehlerliste-' +
+          new Date().toISOString().slice(0, 10) + '.txt';
         document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-        if (errStatus) errStatus.textContent =
-          '✅ Fehlerliste heruntergeladen.';
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+        errDone('✅ Fehlerliste heruntergeladen.');
       } catch (e) {
-        if (errStatus) errStatus.textContent =
-          '⚠️ Download ging nicht – bitte Teilen versuchen.';
+        errCopy().then(function (ok) {
+          errDone(ok
+            ? '⚠️ Download ging nicht – Fehlerliste stattdessen kopiert.'
+            : '⚠️ Download und Kopieren gingen nicht – bitte Teilen versuchen.');
+        });
       }
     };
     var errDlBtn = body.querySelector('#flv-err-download');
     if (errDlBtn) errDlBtn.addEventListener('click', errDownload);
+    var errCopyBtn = body.querySelector('#flv-err-copy');
+    if (errCopyBtn) errCopyBtn.addEventListener('click', function () {
+      errCopy().then(function (ok) {
+        if (!ok) errDownload();
+      });
+    });
     var errShareBtn = body.querySelector('#flv-err-share');
     if (errShareBtn) errShareBtn.addEventListener('click', function () {
       var text = flvErrText();
-      var done = function (m) {
-        if (errStatus) errStatus.textContent = m; };
+      var shareFail = function (e) {
+        if (e && e.name === 'AbortError') {
+          errDone('Teilen abgebrochen – nichts wurde geteilt.');
+          return;
+        }
+        errCopy().then(function (ok) {
+          if (ok) return;
+          errDone('⚠️ Teilen ging nicht – Download wird versucht.');
+          errDownload();
+        });
+      };
       try {
         var file = null;
-        try { file = new File([text], 'flivanto-fehlerliste.txt',
+        try { file = new File([text],
+          'flivanto-fehlerliste.txt',
           { type: 'text/plain' }); } catch (e) {}
         if (file && navigator.canShare &&
             navigator.canShare({ files: [file] })) {
           navigator.share({ title: 'Flivanto Fehlerliste',
             files: [file] }).then(function () {
-            done('✅ Fehlerliste geteilt.');
-          }).catch(function () {});
+            errDone('✅ Fehlerliste geteilt.');
+          }, shareFail);
           return;
         }
         if (navigator.share) {
           navigator.share({ title: 'Flivanto Fehlerliste',
             text: text }).then(function () {
-            done('✅ Fehlerliste geteilt.');
-          }).catch(function () {});
+            errDone('✅ Fehlerliste geteilt.');
+          }, shareFail);
           return;
         }
-      } catch (e) {}
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          done('✅ Fehlerliste kopiert – jetzt einfügen/teilen.');
-        }).catch(errDownload);
-      } else errDownload();
+      } catch (e) { shareFail(e); return; }
+      errCopy().then(function (ok) { if (!ok) errDownload(); });
     });
     var errClearBtn = body.querySelector('#flv-err-clear');
     if (errClearBtn) errClearBtn.addEventListener('click', function () {
-      flvErrLog.length = 0; renderErrList();
-      if (errStatus) errStatus.textContent = 'Fehlerliste geleert.';
+      flvErrClear(); /* Sitzung + globale Datei, sonst kommen
+                        die Eintraege sofort wieder (138/9219) */
+      errSig = ''; renderErrList();
+      errDone('Fehlerliste geleert (dieses Gerät).');
     });
     var errAdminBtn = body.querySelector('#flv-err-admin');
     if (errAdminBtn) errAdminBtn.addEventListener('click', function () {
-      if (!flvErrLog.length)
+      if (!flvErrAll().length)
         return toast('Keine Fehler in der Liste.');
       if (!ownKey() || ownKey() !== supportOwner)
         return toast('Konto gewechselt – bitte Support neu laden. ' +
           'Es wurde nichts gesendet.');
-      errAdminBtn.disabled = true;
+      errSending = true; errAdminBtn.disabled = true;
       var payload = { category: 'bug',
         title: 'Fehlerliste (App)',
-        description: flvErrText().slice(0, 1900),
+        description: flvErrText(1900),
         platform: supportPlatform(),
-        idempotency_key: idemKey('errlog135') };
+        idempotency_key: idemKey('errlog138') };
       var ver2 = supportAppVersion();
       if (ver2) payload.app_version = ver2;
       api('/support/bug-reports', { method: 'POST', body: payload })
@@ -7918,15 +8220,17 @@
               strVal(rep2.title).trim() !== payload.title)
             throw new Error('Server hat die Fehlerliste nicht ' +
               'bestätigt – bitte erneut versuchen.');
-          if (errStatus) errStatus.textContent =
-            '✅ Fehlerliste an Admin gesendet (Meldung #' +
-            intVal(rep2.id) + ').';
+          errDone('✅ Fehlerliste an Admin gesendet (Meldung #' +
+            intVal(rep2.id) + '). Die Liste bleibt auf deinem ' +
+            'Gerät, bis du sie leerst.');
           toast('✅ Fehlerliste gesendet.');
           renderList();
         }).catch(function (e) {
-          if (errStatus) errStatus.textContent = '⚠️ ' + e.message +
-            ' Nichts wurde gesendet – Download/Teilen geht weiter.';
-        }).then(function () { errAdminBtn.disabled = false; });
+          errDone('⚠️ ' + e.message +
+            ' Nichts wurde gesendet – Download/Teilen geht weiter.');
+        }).then(function () {
+          errSending = false; errSig = ''; renderErrList();
+        });
     });
     var listSeq = 0; /* 104/5848: alte Liste ueberschreibt neue nie */
     var supportOwner = ownKey(); /* 114/6856 */
