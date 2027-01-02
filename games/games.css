@@ -3952,7 +3952,7 @@ body{background-attachment:scroll}
    EINE gerade Linie ueber das Brett und zurueck
    (rollCenterDie141, Fallback identisch), kein Kreisen.
    Figuren Hin+Rueck je 240ms um, gleiches Feld auf.
-   Hauswuerfel weg. mensch3d141.js statt 140.
+   Hauswuerfel weg. mensch3d142.js statt 140.
    139/140-Klassen hatten im Spiele-Raum gar kein CSS
    (nur 138) - 141-Schicht schliesst das. AUDIT141-KI5. */
 .ludo-center-die141{left:50%!important;top:50%!important;
@@ -4003,3 +4003,109 @@ body{background-attachment:scroll}
   display:none}
  .ludo-center-die141.active .dice-scene{animation:none}}
 @media print{.mensch3d141-wrap{display:none!important}}
+
+/* ===== Snapshot 142 (KI5, 9641-9650) Maximum Design
+   Spieleliste + Kniffel in Karte + Text+Voice =====
+   Kniffel-Karte zeigt 5 Wuerfel IN der Karte (vorher
+   nur 🎲🎲-Icon, echte Wuerfel erst im Detail).
+   Kompakt, eine Reihe, kein Layout-Sprung der anderen
+   7 Karten (grid-auto-rows gleich hoch), Handy
+   schnell: kein Blur/keine Dauer-Animation. */
+.card-kniffel142{grid-column:1/-1;display:grid;
+ grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;
+ width:min(210px,100%);margin-top:2px}
+.card-kniffel-die142{aspect-ratio:1;max-width:38px;width:100%;
+ justify-self:center;border-radius:24%;display:flex;
+ align-items:center;justify-content:center;color:#fff;
+ border:2px solid #ffffffcc;overflow:hidden;
+ box-shadow:inset 0 2px 0 #ffffff99,
+  inset 0 -6px 10px #00000038,0 6px 12px #00000066,
+  0 0 12px #2ee66b40}
+.card-kniffel-die142:nth-child(odd){transform:rotate(-3deg)}
+.card-kniffel-die142:nth-child(even){
+ transform:rotate(3deg) translateY(1px)}
+.card-kniffel-die142 .dice-pips{width:80%;height:80%}
+.game[data-type="kniffel"]{box-shadow:inset 0 1px 0 #ffffff4d,
+ inset 0 -14px 24px #00000055,inset 0 3px 0 #2ee66b,
+ 0 10px 24px #00000066,0 0 24px #2ee66b59}
+@media(max-width:360px){
+ .card-kniffel142{gap:4px;width:min(180px,100%)}
+ .card-kniffel-die142{max-width:32px;border-width:1px}}
+@media(prefers-reduced-motion:reduce){
+ .card-kniffel-die142{transform:none!important}}
+@media(forced-colors:active){
+ .card-kniffel-die142{border:1px solid CanvasText;
+  box-shadow:none}}
+@media print{.card-kniffel142{display:none!important}}
+/* 142 Text+Voice gleichzeitig: beide Zeilen stehen
+   immer da (JS nimmt hidden weg), kompakt gestapelt,
+   geschlossener Chat versteckt weiter alles. */
+.voicepanel89{margin-top:8px}
+body.chat-closed71 .voicepanel89,
+body.chat-closed71 .chatrow,
+body.chat-closed71 .quickrow{display:none!important}
+.chatmodebtn89.active89{border-color:#2ee66b;
+ box-shadow:inset 0 1px 0 #ffffff40,0 0 12px #2ee66b40}
+
+/* ===== Snapshot 143 (KI5, 9741-9750) Zauber-Wuerfel =====
+   EIN Wuerfel Brettmitte (40px/64px Treffer), aktive
+   Spielerfarbe (--pc) leuchtet, sonst neutral. Rollt
+   EINE gerade Linie ueber das Brett und zurueck
+   (rollCenterDie143, Fallback identisch), kein Kreisen.
+   Figuren Hin+Rueck je 240ms um, gleiches Feld auf.
+   Hauswuerfel weg. mensch3d143.js statt 142.
+   142-Klassen hatten im Spiele-Raum gar kein CSS
+   (nur 141) - 143-Schicht schliesst 143+142. */
+.ludo-center-die143{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ padding:12px;z-index:21}
+.ludo-center-die143 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important}
+.ludo-center-die143.active .dice-scene{
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),
+  0 0 34px var(--pc)}
+.ludo-center-die143.inactive .dice-scene{box-shadow:none}
+.ludo-center-die143.dice-rolling143,
+.ludo-center-die143.dice-rolling142,
+.ludo-center-die143.dice-rolling141{pointer-events:none}
+.ludo-center-die143.dice-rolling143 .dice-scene,
+.ludo-center-die143.dice-rolling142 .dice-scene,
+.ludo-center-die143.dice-rolling141 .dice-scene{
+ animation:none;will-change:transform;
+ box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),
+  0 0 48px var(--pc)}
+.ludo-center-die143 .dice3d.rolling{animation:none;
+ will-change:transform}
+.ludo-token.dice-knocked143 .pawn3d{
+ animation:diceKnock129 .24s ease-in-out both!important;
+ animation-delay:var(--knock143-delay,0ms)!important;
+ transform-origin:50% 92%}
+.ludo-token.dice-knocked143::after{content:"✦";
+ animation:magicSpark129 .24s ease-out both;
+ animation-delay:var(--knock143-delay,0ms)}
+.magic-spark143{animation-duration:.3s}
+.mensch3d143-wrap{position:absolute;inset:0;
+ overflow:hidden;pointer-events:none}
+.mensch3d143-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl143-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl143-on .ludo-dice-layer109{z-index:20}
+.ludo-house-die109:not(.ludo-center-die143):not(.ludo-center-die142):not(.ludo-center-die141):not(.ludo-center-die140):not(.ludo-center-die139):not(.ludo-center-die138):not(.ludo-center-die137):not(.ludo-center-die135):not(.ludo-center-die134):not(.ludo-center-die130):not(.ludo-center-die129),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.dice-knocked143 .pawn3d{animation:none!important}
+ .magic-spark143,.ludo-token.dice-knocked143::after{
+  display:none}
+ .ludo-center-die143.active .dice-scene{animation:none}}
+@media print{.mensch3d143-wrap{display:none!important}}
+
+/* 143/KI9: kein Blur auf Scroll-Listen, Reduced-Motion gilt
+   fuer die ganze Seite (Deko-Animation/Transition aus). */
+.game-card,.room-card{-webkit-backdrop-filter:none;backdrop-filter:none}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
