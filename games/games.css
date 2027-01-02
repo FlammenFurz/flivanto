@@ -4181,9 +4181,9 @@ body.chat-closed71 .quickrow{display:none!important}
  animation:magicSpark129 .24s ease-out both;
  animation-delay:var(--knock145-delay,0ms)}
 .magic-spark145{animation-duration:.3s}
-.mensch3d146-wrap,.mensch3d145-wrap{position:absolute;inset:0;
+.mensch3d147-wrap,.mensch3d146-wrap,.mensch3d145-wrap{position:absolute;inset:0;
  overflow:hidden;pointer-events:none}
-.mensch3d146-canvas,.mensch3d145-canvas{touch-action:none;
+.mensch3d147-canvas,.mensch3d146-canvas,.mensch3d145-canvas{touch-action:none;
  overscroll-behavior:contain}
 .board3d-scene.webgl145-on .ludo-token.in-goal .pawn3d{
  animation:none!important}
@@ -4196,7 +4196,7 @@ body.chat-closed71 .quickrow{display:none!important}
  .ludo-token.dice-knocked145 .pawn3d{animation:none!important}
  .magic-spark145,.ludo-token.dice-knocked145::after{
   display:none}}
-@media print{.mensch3d146-wrap,.mensch3d145-wrap{display:none!important}}
+@media print{.mensch3d147-wrap,.mensch3d146-wrap,.mensch3d145-wrap{display:none!important}}
 
 /*145 Glass Neon Pink Purple Cyan eigenes CSS kein CDN*/
 :root{--g145p:#ff2e9a;--g145v:#8b5cf6;--g145c:#22d3ee}
@@ -4243,3 +4243,46 @@ body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),trans
  .safety146{border:1px solid CanvasText;
   background:Canvas;color:CanvasText}}
 @media print{.safety146{display:none!important}}
+
+/* Snapshot 147 (KI5 10141-10150): mensch3d147-Wrap/Canvas
+   wie 146, Ziel-Tanz/Scherben/Blitz ganzer Bildschirm
+   bleibt, Touch-Hitflaeche Figur/Ziel 56px (oben). */
+.mensch3d147-wrap{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.mensch3d147-canvas{touch-action:none;overscroll-behavior:contain}
+@media print{.mensch3d147-wrap{display:none!important}}
+
+/* Snapshot 148 (KI6 10251-10260): EIN Zauber-Wuerfel
+   Mitte 148=145-Geometrie, aktive Farbe leuchtet,
+   Haus-Wuerfel weg, Ziel-Tanz bleibt, Reduced/Print. */
+.ludo-center-die148{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ min-width:64px;min-height:64px;padding:12px;z-index:21}
+.ludo-center-die148 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important}
+.ludo-center-die148.active .dice-scene{
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),0 0 34px var(--pc)}
+.ludo-center-die148.inactive .dice-scene{box-shadow:none}
+.ludo-center-die148.dice-rolling148{pointer-events:none}
+.ludo-center-die148.dice-rolling148 .dice-scene{
+ animation:none;will-change:transform;
+ box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),0 0 48px var(--pc)}
+.ludo-token.dice-knocked148 .pawn3d{
+ animation:diceKnock129 .24s ease-in-out both!important;
+ animation-delay:var(--knock148-delay,0ms)!important;
+ transform-origin:50% 92%}
+.ludo-token.dice-knocked148::after{content:"✦";
+ animation:magicSpark129 .24s ease-out both;
+ animation-delay:var(--knock148-delay,0ms)}
+.magic-spark148{animation-duration:.3s}
+.mensch3d148-wrap{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.mensch3d148-canvas{touch-action:none;overscroll-behavior:contain}
+.ludo-house-die109:not(.ludo-center-die148):not(.ludo-center-die147):not(.ludo-center-die146):not(.ludo-center-die145),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.dice-knocked148 .pawn3d{animation:none!important}
+ .magic-spark148,.ludo-token.dice-knocked148::after{display:none}}
+@media print{.mensch3d148-wrap{display:none!important}}
