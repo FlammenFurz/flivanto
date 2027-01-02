@@ -1,4 +1,4 @@
-/* Snapshot155 KI22 (13111-13120): Thread-Titel/Aria folgt
+/* Snapshot156 KI22 (13111-13120): Thread-Titel/Aria folgt
    Name oben, Platzhalter nennt Ziel, Limit/Over sichtbar,
    Voice-Titel folgt Zustand, Vorschau ersetzt Text-Pille.
    Snapshot153 KI10 (11991-12000): Chat Text/Voice/Wellenform/
@@ -13,8 +13,8 @@
  Anzeigename-Wechsel zieht Kopf/Meta/Aria mit, Gruppen-Initiale
  als Graphem. Version unveraendert, nicht veroeffentlicht. */
 /* Snapshot149 KI3 (10321-10330): Chat WhatsApp kompakt.
- 10321 Kopf repariert (4x head/3x title/ui155.css 4x raus,
- Charset zuerst, Refs ?v=151), 10322 Klappbereich standard
+ 10321 Kopf repariert (4x head/3x title/ui156.css 4x raus,
+ Charset zuerst, Refs ?v=152), 10322 Klappbereich standard
  ZU Bestand, 10323 Gruppe nur kleines + Bestand, 10324
  Name oben: Umbenennen zieht Titel-Aria (Match/Freund) +
  Freund-Meta (@name) mit, 10325 Text+Voice Composer
@@ -43,7 +43,7 @@
  10238 Support: stabiles Idempotency-Key (Retry kein
  Duplikat), app_version einmal 2027.01.02-145, kein
  Passwort in Titel/Beschreibung, 10239 Fehlerdatei-Scrub
- (fehler.js 148), 10240 Tests. Refs ?v=151 Chat/Fehler,
+ (fehler.js 148), 10240 Tests. Refs ?v=152 Chat/Fehler,
  nicht veroeffentlicht, keine Fake-Nutzer/Chats. */
 /* Snapshot 147/KI4 (10131-10140): Chat WhatsApp-Style.
  10131 Einzel+Gruppen kompakte Liste Bestand, 10132 Klapp-
@@ -61,7 +61,7 @@
  10138 Melden/Blockieren Bestand, 10139 Auto-Live ohne
  Flackern/Fokusverlust Bestand, 10140 kein Endlos-Laden
  (s. 10135/10137) + Tests. Version 2027.01.02-144,
- Refs ?v=151, nicht veroeffentlicht, keine Fake-Nutzer. */
+ Refs ?v=152, nicht veroeffentlicht, keine Fake-Nutzer. */
 /* Snapshot 146/KI4 (10031-10040): Chat WhatsApp kompakt.
  10031 Liste Einzel+Gruppen Bestand, 10032 Klappbereich
  standard ZU (Suche/Filter/kleines +/Meldungen/Support),
@@ -91,7 +91,7 @@
  9936 Auto-Live Fokus/Scroll, 9937 Maximum Glas/Neon,
  alte Voice-only-Kommentare raus, 9938 Profilbild Kopf
  eager/Fehlerdatei, 9939 Bots/Wallet/Firewall/8 Spiele
- unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=151,
+ unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=152,
  nicht veroeffentlicht. Backend unveraendert. */
 /* Snapshot 144/KI3 (9821-9830): Chat WhatsApp-Style.
  Einzel+Gruppen kompakte Liste, Klappbereich standard ZU,
@@ -7736,7 +7736,7 @@
           Math.random().toString(36).slice(2, 10);
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-151', /*150 einmal*/
+        app_version: '2027.01.02-152', /*150 einmal*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web',
