@@ -1,15 +1,16 @@
-import { staticGoneResponse } from './_src/firewall.js';
-// 143/9771-9780, Version 2027.01.02-139: Geloeschte
-// statische Bereiche ehrlich 410, jede Methode. Kern +
-// games/mensch3d143.js durch next(), mensch3d142/alt 410
-// (firewall.js isStaticGonePath, KI8/Integrator). Kein
-// Captcha hier, kein Update-Banner/Pause.
-export const onRequest=async(context)=>{
+import { firewallGuard } from './_src/firewall.js';
+// 144/9871-9880, Version 2027.01.02-140: Statik durch den
+// Firewall-Guard - Scanner/Source/Migrationen/Doku 403,
+// geloeschte Bereiche + mensch3d143/alt ehrlich 410,
+// Kern + games/mensch3d144.js + HEAD/OPTIONS durch next().
+// /api nie hier anfassen (Router-Guard, Body/Rate einmal).
+// Kein Captcha, kein Update-Banner/Pause.
+export const onRequest = async (context) => {
   let pathname;
-  try{pathname=new URL(context.request.url).pathname}
-  catch{return context.next()}
-  if(typeof context.next!=='function')return staticGoneResponse(pathname)
-    ||new Response('Nicht gefunden.',{status:404});
-  const r=staticGoneResponse(pathname);
-  return r||context.next();
+  try { pathname = new URL(context.request.url).pathname; }
+  catch { return context.next(); }
+  if (/^\/api(?=\/|$)/i.test(pathname)) return context.next();
+  const r = await firewallGuard(context.request, context.env || {});
+  if (!r.ok) return r.response;
+  return context.next();
 };
