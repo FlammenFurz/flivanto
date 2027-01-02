@@ -1600,3 +1600,111 @@ body{background-attachment:scroll}
 }
 @media(forced-colors:active){
  .flvc-vp-wave{border:1px solid ButtonText}}
+
+/*152 Chat Glass Neon Extras*/
+.flvc-x152-row{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:4px 2px}
+.flvc-x152-btn{min-width:36px;height:36px;border-radius:999px;border:1px solid rgba(0,245,212,.45);background:rgba(255,255,255,.07);color:#fff;font-size:15px}
+.flvc-x152-chip{white-space:nowrap;border-radius:999px;border:1px solid rgba(255,46,147,.45);background:rgba(255,46,147,.12);color:#fff;padding:7px 10px;font-size:12px}
+.flvc-x152-sheet{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px}
+.flvc-x152-item{border-radius:14px;border:1px solid rgba(157,78,221,.5);background:rgba(20,12,40,.85);color:#fff;padding:10px;font-size:13px;text-align:left}
+.flvc-x152-pin{margin:6px;padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.08);border:1px solid rgba(0,245,212,.5);backdrop-filter:blur(14px);color:#fff;display:flex;justify-content:space-between;gap:8px}
+.flvc-x152-hit{outline:2px solid #00F5D4!important}
+.flvc-x152-react{display:inline-block;margin-left:6px;background:rgba(255,46,147,.25);border-radius:999px;padding:1px 7px}
+.flvc-x152-speed{font-size:12px;min-width:42px}
+
+/*153/KI9 (11981-11990) Chatliste WhatsApp kompakt:
+  Namens-Badges (Dein Raum/Privat/Voll) sprengten auf
+  schmalen Handys die Zeile (nowrap+flex:0), Name wird
+  jetzt gekuerzt, Badge gedeckelt, Zeile bleibt 1-zeilig.
+  Klappbereich bleibt standard zu, Gruppe nur kleines +.*/
+.flvc-room-name{overflow:hidden;max-width:100%}
+.flvc-room-name-txt{flex:1 1 auto}
+.flvc-room-name .flvc-badge{max-width:38%;overflow:hidden;
+ text-overflow:ellipsis}
+.flvc-list-bar .flvc-list-title{white-space:nowrap;
+ overflow:hidden;text-overflow:ellipsis}
+@media(forced-colors:active){
+ .flvc-room-name .flvc-badge{border:1px solid ButtonText}}
+/*153 KI10 Tempo/Wellenform: Knopf echtes 44px-Touchziel,
+ Player bleibt schmal ohne Ueberlauf (Welle schrumpft),
+ Fokus sichtbar, forced-colors ehrlich.*/
+.flvc-x152-speed{flex:0 0 auto;min-width:44px;height:44px;
+ padding:0 6px;font-weight:800;cursor:pointer}
+.flvc-x152-speed:focus-visible{outline:2px solid var(--neon-cyan,#22c8ff);
+ outline-offset:2px}
+@media(max-width:380px){
+ .flvc-vp146{gap:5px}
+ .flvc-vp-wave{min-width:36px}
+ .flvc-x152-speed{min-width:44px;padding:0 4px}}
+@media(forced-colors:active){
+ .flvc-x152-speed{background:ButtonFace;color:ButtonText;
+  border:1px solid ButtonText}}
+/*153/12001-12008 Action-Sheet, Reaktion, Pin, Zitat-Chip*/
+.flvc-x153-overlay{position:fixed;inset:0;background:rgba(5,2,16,.62);z-index:90;display:flex;align-items:flex-end;justify-content:center}
+.flvc-x153-sheet{width:min(520px,100%);max-height:86vh;overflow:auto;background:rgba(22,12,44,.97);border:1px solid rgba(0,245,212,.45);border-radius:22px 22px 0 0;padding:14px;display:grid;gap:8px;color:#fff}
+.flvc-x153-reacts{display:flex;gap:6px;justify-content:space-between}
+.flvc-x153-emoji{flex:1;min-height:48px;font-size:24px;border-radius:999px;border:1px solid rgba(255,46,147,.5);background:rgba(255,255,255,.07)}
+.flvc-x153-item{min-height:48px;border-radius:14px;border:1px solid rgba(157,78,221,.55);background:rgba(255,255,255,.06);color:#fff;font-size:15px;text-align:left;padding:10px 14px}
+.flvc-x153-note{margin:0;font-size:12px;opacity:.75}
+.flvc-x153-edit{width:100%;box-sizing:border-box;border-radius:14px;padding:10px;font-size:15px}
+.flvc-x153-react{display:inline-block;margin-left:6px;background:rgba(255,46,147,.28);border-radius:999px;padding:1px 7px}
+.flvc-x153-pin{margin:6px;padding:8px 10px;border-radius:16px;background:rgba(255,255,255,.08);border:1px solid rgba(255,46,147,.55);display:flex;justify-content:space-between;gap:8px}
+.flvc-x153-pin-go{flex:1;background:none;border:0;color:#fff;text-align:left;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flvc-x153-quote{margin:4px 0;padding:7px 10px;border-left:3px solid #00F5D4;background:rgba(255,255,255,.08);border-radius:10px;color:#fff;font-size:12px;display:flex;justify-content:space-between;gap:8px;white-space:pre-wrap;word-break:break-word}
+/*153 KI12: Archiv/Stumm/Ungelesen + Suche im Chat*/
+.flvc-wa-wrap153{display:flex;align-items:center;gap:2px}
+.flvc-wa-wrap153>.flvc-wa-row{flex:1;min-width:0}
+.flvc-row-menu153{flex:0 0 auto;min-width:40px;min-height:44px;border:0;background:transparent;color:var(--mut,#b9b6d6);font-size:20px;font-weight:900;cursor:pointer;border-radius:12px}
+.flvc-row-menu153:focus-visible{outline:2px solid #00F5D4;outline-offset:1px}
+.flvc-pref153-icons{display:block;font-size:12px;line-height:1.2}
+.flvc-unread-dot.muted153{background:#5b5f73!important;color:#e8eaf2;box-shadow:none}
+.flvc-unread-dot.marked153{min-width:20px;padding:0;font-size:9px}
+.flvc-search153{display:flex;gap:6px;align-items:center;padding:6px 2px}
+.flvc-search153[hidden]{display:none}
+.flvc-search153-input{flex:1;min-width:0;min-height:40px;border-radius:999px;border:1px solid rgba(0,245,212,.45);background:rgba(255,255,255,.08);color:#fff;padding:8px 14px;font-size:14px}
+.flvc-search153-count{flex:0 0 auto;font-size:12px;font-weight:800;color:#b9b6d6;min-width:38px;text-align:center}
+.flvc-hit153-current{outline:3px solid #FF2E93!important;outline-offset:1px}
+@media(forced-colors:active){.flvc-row-menu153{color:ButtonText}.flvc-search153-input{background:Canvas;color:CanvasText;border-color:ButtonText}}
+/*153/KI13 12021-12026: [hidden] echt zu (display:grid
+  ueberstimmte es, Sheet war immer offen), 44px Touch,
+  Pin bricht um statt zu ueberlaufen, Fokus sichtbar*/
+.flvc-x152-sheet[hidden]{display:none!important}
+.flvc-x152-btn{min-width:44px;min-height:44px}
+.flvc-x152-chip{min-height:44px}
+.flvc-x152-item{min-height:44px}
+.flvc-x152-pin{align-items:center;overflow-wrap:anywhere}
+.flvc-x152-pin span{min-width:0}
+.flvc-x152-btn:focus-visible,.flvc-x152-chip:focus-visible,
+.flvc-x152-item:focus-visible{outline:2px solid #00F5D4;outline-offset:1px}
+@media(forced-colors:active){
+ .flvc-x152-btn,.flvc-x152-chip,.flvc-x152-item,.flvc-x152-pin{
+  background:ButtonFace;color:ButtonText;border:1px solid ButtonText}}
+
+/*153 Swipe-Buttons KI26*/.swipeBtns .super{grid-column:auto!important}
+
+/*155/KI22 13116-13118 Chat-Thread WhatsApp: leere Meta-Zeile
+  kollabiert (Name mittig statt Kopf hoeher), Name oben ist
+  48px-Tippziel, Voice-Vorschau ersetzt die deaktivierte
+  Text-Pille statt beide Composer zu stapeln (Entwurf bleibt
+  erhalten, Mikro fuer Neuaufnahme bleibt), Ueberlaenge am
+  Sende-Knopf sichtbar statt erst per Toast.*/
+.flvc-chat-title{display:flex;flex-direction:column;justify-content:center;min-height:48px;cursor:pointer}
+.flvc-chat-title p:empty{display:none}
+.flvc-voice-bar:has(.flvc-voice-preview:not([hidden])) .flvc-msg-pill,
+.flvc-voice-bar:has(.flvc-voice-preview:not([hidden])) .flvc-text-send{display:none}
+.flvc-voice-bar:has(.flvc-voice-preview:not([hidden])) .flvc-voice-row{justify-content:flex-end}
+.flvc-btn.flvc-text-send[data-over155="1"]{background:linear-gradient(135deg,#f59e0b,#dc2626)}
+.flvc-text-input[aria-invalid="true"]{color:#fca5a5}
+/*155/13124+13127 aktive Reaktion + Bearbeitet-Marker*/
+.flvc-x153-emoji-on155{outline:3px solid #00F5D4;outline-offset:1px;background:rgba(0,245,212,.22)}
+.flvc-x153-emoji[disabled]{opacity:.35}
+.flvc-edited155{opacity:.65;font-size:.85em}
+.flvc-x153-item:focus-visible,.flvc-x153-emoji:focus-visible,.flvc-x153-pin-go:focus-visible{outline:2px solid #00F5D4;outline-offset:1px}
+@media(forced-colors:active){.flvc-x153-emoji-on155{outline:3px solid Highlight}.flvc-x153-sheet,.flvc-x153-item,.flvc-x153-pin{background:Canvas;color:CanvasText;border:1px solid ButtonText}}
+
+/*155/KI46 13360: Inbox-/Aktivitaets-Zeilen wie Raum-Zeilen
+  (143/KI3) - ausserhalb Sichtfeld nicht rendern, Hoehe
+  reserviert gegen Scroll-Sprung/Flackern. Nachrichten
+  bewusst weiter ohne (Scrollhoehe, s. 143/KI3). */
+.flvc-inbox-row{content-visibility:auto;
+ contain-intrinsic-size:auto 60px}

@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="de">
 <head><meta charset="utf-8">
-<!-- Snapshot149 KI9 10381-10390: Kopf repariert (1x head/Charset/Viewport/Titel, ui150.css 1x statt 4x), Ziel -145 Integrator. -->
+<!-- Snapshot149 KI9 10381-10390: Kopf repariert (1x head/Charset/Viewport/Titel, ui155.css 1x statt 4x), Ziel -145 Integrator. -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
 <title>Flivanto – Chats</title>
 <style>html{background:#0b0618;color-scheme:dark}</style><script>/*149/KI9 Anzeige frueh (Prefs inkl. Preset/Kontrast/Dezent, kein Flackern)*/try{var s149=JSON.parse(localStorage.getItem('flv:prefs146:v1')||'{}');var h149=document.documentElement;if(['normal','large','xlarge'].includes(s149.font))h149.dataset.flvFont=s149.font;h149.dataset.flvContrast=s149.contrast?'on':'off';h149.dataset.flvDiscreet=s149.discreet?'on':'off';if(['neon','pink','purple','cyan'].includes(s149.preset))h149.dataset.flvPreset=s149.preset}catch(e){}</script>
-<script src="/fehler.js?v=146"></script><link rel="stylesheet" href="/ui150.css?v=146"><script src="/ui150.js?v=146" defer></script>
-<link rel="icon" href="/icon.svg?v=146" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=146"><link rel="manifest" href="/manifest.webmanifest?v=146">
-<link rel="stylesheet" href="chat.css?v=146">
+<script src="/fehler.js?v=151"></script><link rel="stylesheet" href="/ui155.css?v=151"><script src="/ui155.js?v=151" defer></script>
+<link rel="icon" href="/icon.svg?v=151" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=151"><link rel="manifest" href="/manifest.webmanifest?v=151">
+<link rel="stylesheet" href="chat.css?v=151">
 </head>
 <body>
 <!-- Flivanto Chat/Dating. Dating nur eigenes Profil, TEST nur Haupt-Admin, Text+Voice. -->
@@ -32,6 +32,7 @@
       <div class="flvc-list-bar">
         <h1 class="flvc-h1 flvc-list-title">Chats</h1>
         <button type="button" id="flvc-create-open" class="flvc-plus-btn"
+                aria-haspopup="dialog" aria-controls="flvc-create-sheet"
                 aria-label="Gruppe erstellen" title="Gruppe erstellen"><svg class="flvc-plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         <button type="button" id="flvc-top-toggle" class="flvc-top-toggle"
                 aria-expanded="false" aria-controls="flvc-top-panel"
@@ -41,7 +42,7 @@
       <div id="flvc-top-panel" class="flvc-top-panel" hidden>
         <label class="flvc-sr" for="flvc-search">Chats suchen</label>
         <div class="flvc-search-wrap">
-          <input id="flvc-search" class="flvc-search" type="search" placeholder="Suchen …"
+          <input id="flvc-search" class="flvc-search" type="search" maxlength="80" placeholder="Suchen …"
                  autocomplete="off" enterkeyhint="search">
           <button type="button" id="flvc-search-clear" class="flvc-search-clear"
                   aria-label="Suche löschen" hidden>✕</button>
@@ -142,7 +143,7 @@
       </section>
       <label class="flvc-sr" for="flvc-people-search">Personen suchen</label>
       <div class="flvc-search-wrap">
-        <input id="flvc-people-search" class="flvc-search" type="search"
+        <input id="flvc-people-search" class="flvc-search" type="search" maxlength="80"
                placeholder="Person suchen (Name oder @nutzername) …"
                autocomplete="off" enterkeyhint="search">
         <button type="button" id="flvc-people-search-clear" class="flvc-search-clear"
@@ -170,7 +171,7 @@
       
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
-        <input id="flvc-inbox-search" class="flvc-search" type="search" enterkeyhint="search"
+        <input id="flvc-inbox-search" class="flvc-search" type="search" maxlength="80" enterkeyhint="search"
                placeholder="Chat suchen (Name oder @nutzername) …" autocomplete="off">
         <button type="button" id="flvc-inbox-search-clear" class="flvc-search-clear"
                 aria-label="Chat-Suche löschen" hidden>✕</button>
@@ -557,7 +558,7 @@
        aria-label="Bildansicht mit Zoom" hidden>
     <button type="button" id="flvc-imgview-close" class="flvc-icon flvc-imgview-close"
             aria-label="Bildansicht schließen">✕</button>
-    <img id="flvc-imgview-img" alt="" draggable="false">
+    <img id="flvc-imgview-img" alt="" draggable="false" decoding="async" fetchpriority="high">
     <p id="flvc-imgview-status" class="flvc-imgview-status148"
        role="status" aria-live="polite" hidden></p>
     <button type="button" id="flvc-imgview-retry" class="flvc-btn primary flvc-imgview-retry148"
@@ -573,6 +574,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=146" defer></script>
+<script src="chat.js?v=151" defer></script>
 </body>
 </html>

@@ -1,6 +1,20 @@
+/* Snapshot155 KI22 (13111-13120): Thread-Titel/Aria folgt
+   Name oben, Platzhalter nennt Ziel, Limit/Over sichtbar,
+   Voice-Titel folgt Zustand, Vorschau ersetzt Text-Pille.
+   Snapshot153 KI10 (11991-12000): Chat Text/Voice/Wellenform/
+ Tempo/Name oben. 11991 Offline-Queue Codepoints statt UTF-16
+ (Emoji-Text parkbar, Raum 500/Einzel+Match 1000), Zukunfts-
+ Eintraege verfallen. 11992 Vorschau wird erst nach echt
+ gestarteter Aufnahme ersetzt (Mikro-Fehler loescht sie nicht).
+ 11993 Wellenform alle Kanaele, Cache-Fehler loescht nie
+ neueren Eintrag, Pending ehrlich flach. 11994 Tempo-Knopf
+ sofort im Player, Rate+Fokus ueberleben Re-Render, Aria mit
+ aktuellem Tempo. 11995 Name oben: @name/Avatar-Wechsel ohne
+ Anzeigename-Wechsel zieht Kopf/Meta/Aria mit, Gruppen-Initiale
+ als Graphem. Version unveraendert, nicht veroeffentlicht. */
 /* Snapshot149 KI3 (10321-10330): Chat WhatsApp kompakt.
- 10321 Kopf repariert (4x head/3x title/ui150.css 4x raus,
- Charset zuerst, Refs ?v=146), 10322 Klappbereich standard
+ 10321 Kopf repariert (4x head/3x title/ui155.css 4x raus,
+ Charset zuerst, Refs ?v=151), 10322 Klappbereich standard
  ZU Bestand, 10323 Gruppe nur kleines + Bestand, 10324
  Name oben: Umbenennen zieht Titel-Aria (Match/Freund) +
  Freund-Meta (@name) mit, 10325 Text+Voice Composer
@@ -29,7 +43,7 @@
  10238 Support: stabiles Idempotency-Key (Retry kein
  Duplikat), app_version einmal 2027.01.02-145, kein
  Passwort in Titel/Beschreibung, 10239 Fehlerdatei-Scrub
- (fehler.js 148), 10240 Tests. Refs ?v=146 Chat/Fehler,
+ (fehler.js 148), 10240 Tests. Refs ?v=151 Chat/Fehler,
  nicht veroeffentlicht, keine Fake-Nutzer/Chats. */
 /* Snapshot 147/KI4 (10131-10140): Chat WhatsApp-Style.
  10131 Einzel+Gruppen kompakte Liste Bestand, 10132 Klapp-
@@ -47,7 +61,7 @@
  10138 Melden/Blockieren Bestand, 10139 Auto-Live ohne
  Flackern/Fokusverlust Bestand, 10140 kein Endlos-Laden
  (s. 10135/10137) + Tests. Version 2027.01.02-144,
- Refs ?v=146, nicht veroeffentlicht, keine Fake-Nutzer. */
+ Refs ?v=151, nicht veroeffentlicht, keine Fake-Nutzer. */
 /* Snapshot 146/KI4 (10031-10040): Chat WhatsApp kompakt.
  10031 Liste Einzel+Gruppen Bestand, 10032 Klappbereich
  standard ZU (Suche/Filter/kleines +/Meldungen/Support),
@@ -77,7 +91,7 @@
  9936 Auto-Live Fokus/Scroll, 9937 Maximum Glas/Neon,
  alte Voice-only-Kommentare raus, 9938 Profilbild Kopf
  eager/Fehlerdatei, 9939 Bots/Wallet/Firewall/8 Spiele
- unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=146,
+ unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=151,
  nicht veroeffentlicht. Backend unveraendert. */
 /* Snapshot 144/KI3 (9821-9830): Chat WhatsApp-Style.
  Einzel+Gruppen kompakte Liste, Klappbereich standard ZU,
@@ -1138,6 +1152,10 @@
       (topPanelOpen ? 'Suche, Filter und mehr ausblenden'
         : 'Suche, Filter und mehr anzeigen') +
       (active && !topPanelOpen ? ' (Suche/Filter aktiv)' : ''));
+    /*153/11985: Titel folgt dem Zustand (war statisch).*/
+    els.topToggle.title = topPanelOpen
+      ? 'Suche, Filter und mehr ausblenden'
+      : 'Suche, Filter und mehr';
   }
   if (els.topToggle) {
     els.topToggle.addEventListener('click', function () {
@@ -1178,6 +1196,17 @@
     els.topPanel.addEventListener('keydown', function (ev) {
       if (!ev || ev.key !== 'Escape' || !topPanelOpen) return;
       var t = ev.target;
+      /*153/11986: Esc in der Suche loescht zuerst Suche
+        UND state.query (nativ leerte nur das Feld, Liste
+        blieb gefiltert + Aktiv-Punkt stehen). Zweites Esc
+        (Feld leer) schliesst den Klappbereich.*/
+      if (t && els.search && t === els.search && t.value) {
+        ev.preventDefault();
+        clearTimeout(searchTimer);
+        t.value = ''; state.query = '';
+        syncSearchClear(); renderRooms(); loadRooms();
+        return;
+      }
       if (t && t.tagName === 'INPUT' && t.value) return;
       ev.preventDefault();
       setTopPanelOpen(false);
@@ -1674,7 +1703,11 @@
     return u ? '@' + u : '';
   }
   function normalizeSearchQuery(v) {
-    return str(v).trim().replace(/^(?:@+\s*)+/, '').replace(/\s+/g, ' ').trim();
+    /*153/KI8 (11971): max. 80 Zeichen wie Home-Suche, per
+      Codepoint geschnitten (Emoji nie halbiert); Paste oder
+      ?q= mit Riesen-Text geht nie als Riesen-URL ans Backend.*/
+    return Array.from(str(v).trim().replace(/^(?:@+\s*)+/, '')
+      .replace(/\s+/g, ' ').trim()).slice(0, 80).join('').trim();
   }
   /* Snapshot 65 (1956): Textfelder ehrlich – Objekte/Arrays aus
      einer kaputten Antwort nie als „[object Object]“ zeigen. */
@@ -1812,13 +1845,26 @@
      stuende ein der 50 Bots ohne 🤖 da / im Dating).
      'false'/'0'/2/'yes' macht niemanden zum Bot. */
   function isBotFlagValue(v) {
-    return v === true || v === 1 ||
-      (typeof v === 'string' &&
-        ['1', 'true'].indexOf(v.trim().toLowerCase()) !== -1);
+    /*153/11943: wie Backend strictFlag - 'yes'/'on'/2/
+       '2.0'/'+1' ist Bot, '0'/'false'/'off' nie. Vorher
+       stand Alt-Bot 'yes'/2 ohne \u{1F916} in echter Karte. */
+    if (v === true) return true;
+    if (typeof v === 'number') return isFinite(v) && v > 0;
+    if (typeof v !== 'string') return false;
+    var t = v.trim().toLowerCase();
+    return (/^[+]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t) &&
+        Number(t) > 0) ||
+      ['true', 'yes', 'ja', 'on', 'an', 'enabled', 'aktiv',
+       'y', 'active', 'wahr', 't'].indexOf(t) !== -1;
   }
   function isTestBot(u) {
     var p = personLike(u);
-    return !!(p && isBotFlagValue(p.is_test_bot));
+    /*153/11943: reservierter TestBot-Name/.invalid-Mail
+       ist Bot auch ohne Flag (wie chatrooms142). */
+    return !!(p && (isBotFlagValue(p.is_test_bot) ||
+      /^testbot\d*$/i.test(String(p.username || '')
+        .replace(/[._\- ]/g, '')) ||
+      /\.invalid\s*$/i.test(String(p.email || ''))));
   }
   /* 133 ZUSATZ 50 Dating-Testprofile: NUR mit explizitem
      Test-Flag (Server-Vertrag is_test_profile, Aliase fuer
@@ -1865,34 +1911,29 @@
   /* Berechtigung nur vom Server uebernehmen (nie selbst
      setzen): explizites false gilt auch fuer Admin. */
   function captureDatingTestAccess(data) {
-    if (!data || typeof data !== 'object' || Array.isArray(data))
+    /*153/11942: NUR Top-Level-Vertragsfeld als echtes
+       Boolean. Vorher gaben Aliase und verschachtelte
+       me/profile/viewer/user-Objekte (fremde Person in
+       Karte/Match) ein TEST-Ja, 'true'-Text reichte.
+       Server sendet can_see_dating_test_profiles bool. */
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        typeof data.can_see_dating_test_profiles !== 'boolean')
       return;
-    var keys = ['can_see_test_profiles',
-      'can_see_dating_test_profiles',
-      'dating_test_profiles_visible', 'test_profiles_visible',
-      /*135 nur Admin, kein Beta-Flag*/];
-    [data, data.me, data.profile, data.viewer, data.user]
-      .forEach(function (src) {
-        if (!src || typeof src !== 'object' ||
-            Array.isArray(src)) return;
-        keys.forEach(function (k) {
-          if (k in src && src[k] != null)
-            state.canSeeDatingTestProfiles = isTrue(src[k]);
-        });
-        /* 137/9127: Server-Nein schliesst TEST sofort. */
-        if (state.canSeeDatingTestProfiles === false &&
-            (state.datingTest134 || state.datingMode === 'test')) {
-          state.datingTest134 = null;
-          if (state.datingMode === 'test')
-            state.datingMode = 'discover';
-          if (typeof syncDatingTab === 'function')
-            syncDatingTab();
-          if (state.tab === 'dating' &&
-              typeof renderDating === 'function' &&
-              els.datingView && !els.datingView.hidden)
-            renderDating();
-        }
-      });
+    state.canSeeDatingTestProfiles =
+      data.can_see_dating_test_profiles;
+    /* 137/9127: Server-Nein schliesst TEST sofort. */
+    if (state.canSeeDatingTestProfiles === false &&
+        (state.datingTest134 || state.datingMode === 'test')) {
+      state.datingTest134 = null;
+      if (state.datingMode === 'test')
+        state.datingMode = 'discover';
+      if (typeof syncDatingTab === 'function')
+        syncDatingTab();
+      if (state.tab === 'dating' &&
+          typeof renderDating === 'function' &&
+          els.datingView && !els.datingView.hidden)
+        renderDating();
+    }
   }
   function nameOf(u) {
     var p = personLike(u);
@@ -1911,7 +1952,7 @@
       if (name.indexOf('\u{1F916}') === -1)
         name = /TEST/.test(name) ? '\u{1F916} ' + name
           : name + ' \u{1F916} TEST';
-    } else if (isBotFlagValue(p.is_test_bot) &&
+    } else if (isTestBot(p) && /*153/11943 Identitaet*/
         name.indexOf('\u{1F916}') === -1) name += ' \u{1F916} Test-Bot';
     return name;
   }
@@ -2089,6 +2130,7 @@
     return 'Das hat nicht geklappt. Bitte versuche es erneut.';
   }
   var apiGetInFlight = Object.create(null); /* 103/5741 */
+  var apiGetRecent155 = Object.create(null); /*155/KI46 13354*/
   /* 123/7709: ETag-Revalidierung fuer GET-Polls (Liste/
      Verlauf/Badges alle 4-8 s): Server-ETag merken, per
      If-None-Match fragen, 304 = letzter echter Stand
@@ -2110,6 +2152,7 @@
        neue Aufrufer duerfen sie nicht mehr teilen. */
     if (opts.method && opts.method !== 'GET') {
       apiGetInFlight = Object.create(null);
+      apiGetRecent155 = Object.create(null); /*155/KI46 Mutation=frisch*/
       clearApiEtagCache(); /* 123/7709 + 124/7809 */
     }
     /* 100/5444: Nur die juengste Anfrage bestimmt den Session-
@@ -2213,7 +2256,8 @@
           /* 99/5344: 401 = Session weg. Admin-Recht und jedes
              Voice-Gate sofort zu (Aufnehmen grau), statt mit
              stale can_send_voice weiter aktiv zu zeigen. */
-          if (r.status === 401) clearApiEtagCache(); /* 124/7809 */
+          if (r.status === 401) { clearApiEtagCache();
+            apiGetRecent155 = Object.create(null); } /*124+155/KI46*/
           if (r.status === 401 && apiSeq >= state.sessionSeq) {
             state.sessionSeq = apiSeq;
             state.sessionLost = true;
@@ -2325,12 +2369,23 @@
     /*136: schneller Aufrufer darf nicht an langsamer Badge-Anfrage haengen*/
     var key136=url+'|'+((opts135&&opts135.timeoutMs)||'')+'|'+((opts135&&opts135.maxAttempt)!=null?opts135.maxAttempt:'');
     if (apiGetInFlight[key136]) return apiGetInFlight[key136];
+    /*155/KI46 13354: Auto-Live-Liste und Badges (nach Blocks)
+      luden friend-voice/inbox/dating-profile zeitversetzt
+      doppelt - InFlight-Dedupe griff nicht mehr. Erfolg
+      1,5 s teilen (Mutation/401 leert oben), Fehler nie. */
+    var recent155 = apiGetRecent155[key136];
+    if (recent155 && Date.now() - recent155.at < 1500)
+      return Promise.resolve(
+        JSON.parse(JSON.stringify(recent155.data)));
     var p = apiGetWithRetry(url, 0, opts135);
     apiGetInFlight[key136] = p;
     function clear() {
       if (apiGetInFlight[key136] === p) delete apiGetInFlight[key136];
     }
-    p.then(clear, clear);
+    p.then(function (data) {
+      clear();
+      apiGetRecent155[key136] = { at: Date.now(), data: data };
+    }, clear);
     return p;
   }
 
@@ -2432,7 +2487,7 @@
       if (senderLike && senderActorId == null) {
         senderActorId = n.user_id != null ? n.user_id : n.id;
       }
-      if (isBotFlagValue(n.is_test_bot)) botFlag = true;
+      if (isTestBot(n)) botFlag = true; /*153/11943*/
       if (nestedOptOut(n, 'show_city')) cityOptOut = true;
       if (nestedOptOut(n, 'show_distance')) distanceOptOut = true;
       fields.forEach(function (f) {
@@ -2442,7 +2497,7 @@
     fields.forEach(function (f) { if (u[f] != null) out[f] = u[f]; });
     /* 106/6046: Ein top-level is_test_bot:false darf ein
        verschachteltes true nicht loeschen (Bot nie als Mensch). */
-    if (botFlag || isBotFlagValue(u.is_test_bot))
+    if (botFlag || isTestBot(u)) /*153/11943*/
       out.is_test_bot = true;
     if (cityOptOut) out.show_city = false; /* 3752 */
     if (distanceOptOut) out.show_distance = false; /* 3752 */
@@ -2579,6 +2634,12 @@
       ? testAvatarSvg145(person) /*145/9929 TEST-SVG, kein Foto*/
       : safeImgUrl(person.avatar_url, person.username) ||
         avatarFallback144(person); /* 2458+144/9853 */
+    /*153/12331: Chat-Avatare sind max. 72px - echtes 96px-
+      Thumbnail statt vollem 512px-Bild (Server faellt ohne
+      Thumb ehrlich aufs Hauptbild zurueck, v= bleibt).*/
+    if (url && /\/profile\/avatar\//.test(url) &&
+        !/[?&]thumb=/.test(url))
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + 'thumb=1';
     if (url) {
       var img = document.createElement('img');
       img.alt = '';
@@ -2586,10 +2647,16 @@
       if (eager145) img.fetchPriority = 'high';
       img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
-      var avatarRetried135 = url.indexOf('?v=') < 0 &&
-        url.indexOf('/api/profile/avatar/') === 0; /*144: Fallback-404 kein Retry*/
+      /*153/11960: auch der unversionierte Fallback bekommt
+        EINEN frischen Versuch - ein Kurzfehler (503/429) setzte
+        vorher sofort 5 Min. Negativ-Cache, ein gerade erst
+        hochgeladenes Bild blieb im Chat Initiale. Erst der
+        zweite Fehler (echtes 404) setzt die Ruhezeit. */
+      var avatarRetried135 = false;
       img.addEventListener('error', function () {
-        if (avatarRetried135 && usernameOf(person.username))
+        if (avatarRetried135 && usernameOf(person.username) &&
+            url.indexOf('?v=') < 0 &&
+            url.indexOf('/api/profile/avatar/') === 0)
           avatarMiss144[usernameOf(person.username).toLowerCase()] =
             Date.now() + 300000; /*144/9853*/
         /*135: kaputter Browser-Cache darf Bild nicht dauerhaft
@@ -2599,6 +2666,16 @@
           avatarRetried135 = true;
           img.src = url + (url.indexOf('?') === -1 ? '?' : '&') +
             'flvretry=' + Date.now() /*149/10316 Server kennt nur flvretry/flvbust*/;
+          return;
+        }
+        /*155/12999 Thumb-URL endgueltig kaputt: einmal das
+          Hauptbild ohne thumb=1, erst dann Initialen. */
+        if (/[?&]thumb=1(&|$)/.test(url) && !img.dataset.mainTried155) {
+          img.dataset.mainTried155 = '1';
+          avatarRetried135 = false;
+          url = url.replace(/([?&])thumb=1&?/g, '$1')
+            .replace(/[?&]$/, '');
+          img.src = url;
           return;
         }
         img.remove();
@@ -2631,6 +2708,11 @@
     if (isDatingTestProfile(p)) return null; /* 133 kein echtes Foto */
     var url = safeImgUrl(p.banner_url, p.username); /* 2458 */
     if (!url) return null;
+    /*153/12331+12334: Banner-Zeile ist ~104px hoch - 480px-
+      Thumbnail statt 1280px-Hauptbild (Alt-96px-Thumb
+      liefert der Server hier nicht, s. serveProfileImage).*/
+    if (/\/profile\/banner\//.test(url) && !/[?&]thumb=/.test(url))
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + 'thumb=1';
     var box = el('div', 'flvc-banner');
     box.setAttribute('aria-hidden', 'true');
     var img = document.createElement('img');
@@ -2993,6 +3075,289 @@
     return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
+
+  /*153 KI12 (12011-12013,12019): Archiv/Stumm/Als-ungelesen
+    ECHT lokal auf diesem Geraet (152-Kommentar behauptete
+    Stumm/Archiv, Code fehlte komplett). Konto-gebunden
+    (myId im Schluessel, fremdes Konto sieht nichts), nur
+    Chat-Schluessel+Zeitstempel, nie Name/Text. Kein Server-
+    Stand wird vorgetaeuscht: Archiv versteckt nur hier,
+    Stumm = graue Zahl + nicht in Chats-Badge (Push/Ton
+    gibt es nicht), Ungelesen-Markierung = Punkt hier,
+    Server-Lesestand unveraendert. */
+  function chatPrefKey153(kind, id) {
+    var v = validId(id);
+    if (v == null) return null;
+    if (kind === 'group') return 'g:' + v;
+    if (kind === 'single') return 's:' + v;
+    if (kind === 'match') return 'm:' + v;
+    return null;
+  }
+  function loadChatPrefs153() {
+    if (state.myId == null) return {};
+    try {
+      var raw = localStorage.getItem(
+        'flv153-chat-prefs-v1:' + String(state.myId));
+      if (!raw) return {};
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || Array.isArray(data) ||
+          !data.chats || typeof data.chats !== 'object' ||
+          Array.isArray(data.chats)) return {};
+      var now = Date.now(), out = {};
+      Object.keys(data.chats).slice(0, 500).forEach(function (k) {
+        /*155/13140: wie validId - g:0/Riesen-ID ist kein
+          echter Chat-Schluessel. */
+        if (!/^[gsm]:[1-9]\d{0,15}$/.test(k)) return;
+        var v = data.chats[k];
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+        var e = {};
+        ['a', 'u'].forEach(function (f) {
+          if (typeof v[f] === 'number' && isFinite(v[f]) &&
+              v[f] > 1577836800000 && v[f] < now + 86400000)
+            e[f] = Math.floor(v[f]);
+        });
+        if (v.m === 'inf') e.m = 'inf';
+        else if (typeof v.m === 'number' && isFinite(v.m) &&
+            v.m > now && v.m < now + 366 * 86400000)
+          e.m = Math.floor(v.m);
+        if (Object.keys(e).length) out[k] = e;
+      });
+      return out;
+    } catch (e) { return {}; }
+  }
+  function saveChatPrefs153(chats) {
+    if (state.myId == null) return false;
+    try {
+      var keys = Object.keys(chats);
+      if (!keys.length) {
+        localStorage.removeItem(
+          'flv153-chat-prefs-v1:' + String(state.myId));
+        return true;
+      }
+      localStorage.setItem('flv153-chat-prefs-v1:' +
+        String(state.myId), JSON.stringify({ v: 1, chats: chats }));
+      return true;
+    } catch (e) { return false; }
+  }
+  function chatPref153(key) {
+    return (key && loadChatPrefs153()[key]) || {};
+  }
+  function prefFlags153(pref) {
+    pref = pref || {};
+    return { archived: !!pref.a, marked: !!pref.u,
+      muted: pref.m === 'inf' ||
+        (typeof pref.m === 'number' && pref.m > Date.now()),
+      muteUntil: pref.m || null };
+  }
+  function setChatPref153(key, patch) {
+    if (!key || state.myId == null) {
+      toast('Das geht erst nach dem Anmelden.');
+      return false;
+    }
+    var chats = loadChatPrefs153();
+    var cur = Object.assign({}, chats[key] || {});
+    Object.keys(patch).forEach(function (f) {
+      if (patch[f] == null) delete cur[f];
+      else cur[f] = patch[f];
+    });
+    if (Object.keys(cur).length) chats[key] = cur;
+    else delete chats[key];
+    /* Deckel 500: aelteste Eintraege raus, nie endlos wachsen. */
+    var keys = Object.keys(chats);
+    if (keys.length > 500) {
+      keys.sort(function (x, y) {
+        function ts(k) { var v = chats[k];
+          return Math.max(v.a || 0, v.u || 0,
+            /*155/13133: 'inf'-Stumm ist kein Alt-Eintrag (0
+              verdraengte ihn am 500er-Deckel zuerst). */
+            v.m === 'inf' ? Date.now()
+              : typeof v.m === 'number' ? v.m : 0); }
+        return ts(y) - ts(x);
+      });
+      var kept = {};
+      keys.slice(0, 500).forEach(function (k) { kept[k] = chats[k]; });
+      chats = kept;
+    }
+    if (!saveChatPrefs153(chats)) {
+      toast('Konnte auf diesem Gerät nicht gespeichert werden.');
+      return false;
+    }
+    return true;
+  }
+  function clearMarked153(key) {
+    if (key && chatPref153(key).u)
+      setChatPref153(key, { u: null });
+  }
+  /*155/13131: Chat endet echt (Block/Unmatch/Verlassen/
+    Loeschen) = Archiv/Stumm/Markiert dieses Chats weg,
+    sonst taucht er bei Neu-Folgen/Rejoin mysterioes
+    archiviert/stumm wieder auf. Nur vorhandene Prefs
+    anfassen (kein Toast/Schreiben ohne Eintrag). */
+  function clearChatPref155(key) {
+    if (key && Object.keys(chatPref153(key)).length)
+      setChatPref153(key, { a: null, m: null, u: null });
+  }
+  function prefArchived155(kind, id) {
+    return prefFlags153(
+      chatPref153(chatPrefKey153(kind, id))).archived;
+  }
+  function muteUntilLabel153(pref) {
+    if (!pref || !pref.m) return '';
+    if (pref.m === 'inf') return 'immer';
+    var until155 = new Date(pref.m);
+    var opts155 = { day: '2-digit', month: '2-digit',
+      hour: '2-digit', minute: '2-digit' };
+    /*155/13133: Jahreswechsel nicht als gleiches Jahr lesen. */
+    if (until155.getFullYear() !== new Date().getFullYear())
+      opts155.year = 'numeric';
+    return 'bis ' + until155.toLocaleString('de-DE', opts155);
+  }
+  /*153: Archiv/Stumm/Ungelesen-Aktionen fuer Listen- und
+    Chat-Menue (ein Weg). ctx: {key,name,reportKind,userId,
+    roomId,isCreator}. Melden/Blockieren laufen ueber die
+    echten Server-Pfade (openReport/blockPerson). */
+  function appendPrefActions153(list, ctx) {
+    var pref = chatPref153(ctx.key), fl = prefFlags153(pref);
+    function done(msg, badgeRelevant155) {
+      /*155/13134: waehrend Suche ist die Gruppenliste nur
+        eine Teilmenge - alte exakte Badge waere nach
+        Archiv/Stumm falsch, ehrlich '?' bis Suche weg. */
+      if (badgeRelevant155 &&
+          normalizeSearchQuery(state.query))
+        state.roomsBadgeSum = null;
+      closeSheets(); renderRooms(); toast(msg);
+    }
+    list.appendChild(actionButton(
+      fl.archived ? '📦 Aus dem Archiv holen' : '📦 Archivieren',
+      'Nur auf diesem Gerät. Filter „Archiv“ zeigt ihn, Suche ' +
+      'findet ihn unter den geladenen Chats. Neue Nachrichten ' +
+      'holen ihn nicht zurück.',
+      false, function () {
+        if (setChatPref153(ctx.key,
+            { a: fl.archived ? null : Date.now() }))
+          done(fl.archived ? '„' + ctx.name + '“ ist wieder in den Chats.'
+            : '„' + ctx.name + '“ archiviert (nur dieses Gerät).', true);
+      }));
+    if (fl.muted) {
+      list.appendChild(actionButton('🔔 Stumm aufheben',
+        'Stumm ' + muteUntilLabel153(pref) +
+        ' (nur dieses Gerät).', false, function () {
+          if (setChatPref153(ctx.key, { m: null }))
+            done('„' + ctx.name + '“ ist nicht mehr stumm.', true);
+        }));
+    } else {
+      [['🔇 Stumm für 8 Stunden', 8 * 3600000],
+       ['🔇 Stumm für 1 Woche', 7 * 86400000],
+       ['🔇 Stumm immer', 'inf']].forEach(function (opt, i) {
+        list.appendChild(actionButton(opt[0],
+          i ? null : 'Nur auf diesem Gerät: 🔇, graue Zahl, ' +
+            'zählt nicht in die Chats-Badge. Push/Ton gibt ' +
+            'es in Flivanto noch nicht.',
+          false, function () {
+            if (setChatPref153(ctx.key, { m: opt[1] === 'inf'
+                ? 'inf' : Date.now() + opt[1] }))
+              done('„' + ctx.name + '“ stumm (nur dieses Gerät).', true);
+          }));
+      });
+    }
+    list.appendChild(actionButton(
+      fl.marked ? '● Ungelesen-Markierung entfernen'
+        : '● Als ungelesen markieren',
+      'Nur auf diesem Gerät (grüner Punkt). Server-Lesestand ' +
+      'bleibt, Öffnen entfernt die Markierung.',
+      false, function () {
+        if (setChatPref153(ctx.key,
+            { u: fl.marked ? null : Date.now() }))
+          done(fl.marked ? 'Markierung entfernt.'
+            : '„' + ctx.name + '“ als ungelesen markiert.');
+      }));
+  }
+  function openChatListMenu153(ctx) {
+    if (!ctx || !ctx.key) return;
+    var list = $('flvc-action-list');
+    list.replaceChildren();
+    $('flvc-action-title').textContent = ctx.name;
+    appendPrefActions153(list, ctx);
+    if (ctx.reportKind === 'room' && !ctx.isCreator) {
+      list.appendChild(actionButton('🚩 Raum melden',
+        'An Moderation/Admin.', false, function () {
+          openReport({ kind: 'room', userId: null,
+            name: ctx.name, roomId: ctx.roomId, messageId: null });
+        }));
+    } else if (ctx.reportKind === 'friend' ||
+        ctx.reportKind === 'match') {
+      list.appendChild(actionButton('🚩 Melden',
+        'An Moderation/Admin.', false, function () {
+          openReport({ kind: ctx.reportKind,
+            userId: ctx.userId, name: ctx.name });
+        }));
+      list.appendChild(actionButton('⛔ Blockieren',
+        ctx.reportKind === 'match'
+          ? 'Beendet das Match und entfernt Folgen in beide Richtungen.'
+          : 'Beendet Folgen und diesen Freunde-Chat.',
+        true, function () {
+          closeSheets();
+          confirmAction('Person blockieren?',
+            '„' + ctx.name + '“ wird blockiert' +
+            (ctx.reportKind === 'match'
+              ? ' und das Match beendet.' : '.'),
+            'Ja, blockieren', function () {
+              return blockPerson({ kind: ctx.reportKind,
+                userId: ctx.userId, name: ctx.name })
+                .then(function () {
+                  /*153: nur bei echtem Block-Stand raeumen
+                    (Busy-Fruehreturn loescht nichts). */
+                  if (blockedIdSet()[String(ctx.userId)]) {
+                    setChatPref153(ctx.key,
+                      { a: null, m: null, u: null });
+                    renderRooms();
+                  }
+                });
+            });
+        }));
+    }
+    openSheet('action');
+  }
+  /*153: 🔇/📦 + Ungelesen-Pille (stumm/archiviert grau,
+     markiert ohne Zahl = Punkt, Server-Zahl bleibt echt). */
+  function prefSide153(side, pref, unread) {
+    var fl = prefFlags153(pref);
+    if (fl.muted || fl.archived) {
+      var icons = el('span', 'flvc-pref153-icons',
+        (fl.archived ? '📦' : '') + (fl.muted ? '🔇' : ''));
+      icons.setAttribute('aria-hidden', 'true');
+      side.appendChild(icons);
+    }
+    if (unread) side.appendChild(el('span',
+      'flvc-unread-dot' + (fl.muted || fl.archived
+        ? ' muted153' : ''),
+      unread > 99 ? '99+' : String(unread)));
+    else if (fl.marked) side.appendChild(el('span',
+      'flvc-unread-dot marked153', '●'));
+    return fl;
+  }
+  function prefAria153(pref) {
+    var fl = prefFlags153(pref), out = '';
+    if (fl.archived) out += ', archiviert';
+    if (fl.muted) out += ', stumm ' + muteUntilLabel153(pref);
+    if (fl.marked) out += ', als ungelesen markiert';
+    return out;
+  }
+  function wrapRowMenu153(row, ctx) {
+    var wrap = el('div', 'flvc-wa-wrap153');
+    wrap.appendChild(row);
+    var b = el('button', 'flvc-row-menu153', '⋯');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Optionen für ' + ctx.name +
+      ': Archiv, Stumm, Ungelesen, Melden, Blockieren');
+    b.setAttribute('aria-haspopup', 'dialog');
+    b.addEventListener('click', function (ev) {
+      ev.stopPropagation(); openChatListMenu153(ctx);
+    });
+    wrap.appendChild(b);
+    return wrap;
+  }
+
   /* ================= Raumliste ================= */
   /* Snapshot 32: Filter-Chips + klare Reihenfolge (Ungelesen/Einladung
      zuerst, dann eigene Räume, dann Rest alphabetisch). Gefiltert wird
@@ -3001,7 +3366,7 @@
   var ROOM_FILTERS = [
     ['all', 'Alle'], ['single', 'Einzel'], ['groups', 'Gruppen'],
     ['matches', 'Matches'], ['unread', 'Ungelesen'],
-    ['invites', 'Eingeladen']
+    ['invites', 'Eingeladen'], ['archived', 'Archiv'] /*153*/
   ];
   function roomMatchesFilter(room, filter) {
     if (filter === 'single' || filter === 'matches') return false;
@@ -3011,6 +3376,7 @@
       return !!room.joined && u != null && u > 0;
     }
     if (filter === 'invites') return !!(room.my_invite && !room.joined);
+    if (filter === 'archived') return !!room.joined; /*153*/
     return true;
   }
   function renderFilters() {
@@ -3144,35 +3510,56 @@
   function waEntries(filter) {
     var out = [];
     var blockedWa = blockedIdSet(); /* 119/7301 */
+    /*153: Archiv nur im Archiv-Filter oder bei Suche sichtbar
+      (wie WhatsApp), Markiert zaehlt im Ungelesen-Filter,
+      Blockierte bleiben immer draussen. */
+    var prefs153 = loadChatPrefs153();
+    var searching153 = !!normalizeSearchQuery(state.query);
+    function prefOf(kind, id) {
+      var k = chatPrefKey153(kind, id);
+      return (k && prefs153[k]) || {};
+    }
+    function prefGate(pref) {
+      var fl = prefFlags153(pref);
+      if (filter === 'archived') return fl.archived;
+      if (fl.archived && !searching153 &&
+          filter !== 'invites') return false;
+      return true;
+    }
     if (filter === 'all' || filter === 'groups' ||
-        filter === 'unread' || filter === 'invites') {
+        filter === 'unread' || filter === 'invites' ||
+        filter === 'archived') {
       state.rooms.forEach(function (r) {
         if (!roomMatchesFilter(r, filter === 'all' ? 'all' : filter))
           return;
         if (!waRoomQueryMatch(r)) return; /* 120/7402 */
+        var pref = r.joined ? prefOf('group', r.id) : {};
+        if (!prefGate(pref)) return;
         var u = r.joined ? (count(r.unread_count) || 0) : 0;
-        if (filter === 'unread' && !u) return;
-        out.push({ kind: 'group', room: r, unread: u,
+        if (filter === 'unread' && !u && !pref.u) return;
+        out.push({ kind: 'group', room: r, unread: u, pref: pref,
           invite: !!(r.my_invite && !r.joined),
           discover: !r.joined && !(r.my_invite && !r.joined),
           ts: waTs(r.last_message_at || r.created_at) });
       });
     }
     if (filter === 'all' || filter === 'single' ||
-        filter === 'unread') {
+        filter === 'unread' || filter === 'archived') {
       (state.friendThreads || []).forEach(function (t) {
         if (!t || !t.user || blockedWa[String(t.user.id)] ||
             !waQueryMatch(t.user, (t.preview_text || '') + ' ' +
               draftPreview('friend', t.user.id))) return; /* 126+132 Entwurf-Suche */
+        var pref = prefOf('single', t.user.id);
+        if (!prefGate(pref)) return;
         var u = count(t.unread_count) || 0;
-        if (filter === 'unread' && !u) return;
+        if (filter === 'unread' && !u && !pref.u) return;
         out.push({ kind: 'single', thread: t, unread: u,
-          ts: waTs(t.last_at) });
+          pref: pref, ts: waTs(t.last_at) });
       });
     }
     if ((filter === 'all' || filter === 'matches' ||
-        filter === 'unread') && state.inboxLoaded &&
-        Array.isArray(state.inbox)) {
+        filter === 'unread' || filter === 'archived') &&
+        state.inboxLoaded && Array.isArray(state.inbox)) {
       state.inbox.forEach(function (c) {
         /* 114/6849: Bot-Match nie in der Chatliste/Dating. */
         if (!c || !c.user ||
@@ -3180,13 +3567,21 @@
             blockedWa[String(c.user.id)] ||
             !waQueryMatch(c.user, (c.preview_text || c.last_body || '') +
               ' ' + draftPreview('match', c.match_id))) return; /* 126+132 */
+        var pref = prefOf('match', c.match_id);
+        if (!prefGate(pref)) return;
         var u = count(c.unread) || 0;
-        if (filter === 'unread' && !u) return;
+        if (filter === 'unread' && !u && !pref.u) return;
         out.push({ kind: 'match', conv: c, unread: u,
-          ts: waTs(c.last_at || c.matched_at) });
+          pref: pref, ts: waTs(c.last_at || c.matched_at) });
       });
     }
-    function rank(e) { return e.invite ? 0 : e.discover ? 2 : 1; }
+    function rank(e) {
+      if (e.invite) return 0;
+      /*153: Archivierte Suchtreffer unter den normalen. */
+      if (prefFlags153(e.pref).archived && filter !== 'archived')
+        return 3;
+      return e.discover ? 2 : 1;
+    }
     out.sort(function (a, b) {
       return rank(a) - rank(b) || b.ts - a.ts ||
         (b.unread - a.unread) ||
@@ -3222,19 +3617,23 @@
         (t.last_at ? '🎙️ Sprachnachricht' : ''))); /* 138 ehrlich */
     row.appendChild(main);
     var side = el('div', 'flvc-inbox-side');
+    var pref153 = chatPref153(chatPrefKey153('single', t.user.id));
     side.appendChild(el('div',
       'flvc-wa-time' + (unread ? ' unread' : ''), waTime(t.last_at)));
-    if (unread) side.appendChild(el('span', 'flvc-unread-dot',
-      unread > 99 ? '99+' : String(unread)));
+    prefSide153(side, pref153, unread); /*153*/
     row.appendChild(side);
     row.setAttribute('aria-label', 'Einzel-Chat mit ' +
       nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : '') +
+      prefAria153(pref153) + /*153*/
       (friendDraft ? ', Entwurf vorhanden' : '')); /* 132 */
     row.addEventListener('click', function () {
       openFriendVoice(t.user, { serverThread: true,
         mutual: !!t.mutualConfirmed, returnTab: 'rooms' });
     });
-    return row;
+    return wrapRowMenu153(row, { /*153*/
+      key: chatPrefKey153('single', t.user.id),
+      name: nameOf(t.user), reportKind: 'friend',
+      userId: t.user.id });
   }
   function renderRooms() {
     var sig = liveSigOf([liveMinute(), state.filter,
@@ -3252,6 +3651,7 @@
       state.roomsBadgePlus, state.friendBadgePlus,
       state.inboxBadgePlus, state.inboxBadgeUnknown, /*146*/
       state.canSeeDatingTestProfiles, /* 133 */
+      loadChatPrefs153(), /*153 Archiv/Stumm/Markiert*/
       state.textDrafts]); /* 130/8407 Entwurf-Vorschau */
     if (liveRenderSkip('rooms', els.rooms, sig)) return;
     preserveListUi(els.listView, renderRoomsNow);
@@ -3274,13 +3674,42 @@
       /* Snapshot 61: Lesestand-Race – Summe ist unbekannt, kein
          falsch exakter Stand aus der alten Raumliste. */
       badgeUnknown('rooms');
-    } else if (!state.query.trim() && !state.roomsError) {
+    } else if (!normalizeSearchQuery(state.query) &&
+        !state.roomsError) { /*155/13135 '@' ist keine Suche*/
       var badgeSum = state.rooms.reduce(function (sum, r) {
         var u = count(r.unread_count);
         return sum + (r.joined && u != null && u > 0 ? u : 0) +
           (r.my_invite && !r.joined ? 1 : 0);
       }, 0) + (count(state.friendUnread) || 0) +
         (state.inboxLoaded ? (count(state.inboxUnread) || 0) : 0);
+      /*153: Stumm/Archiviert (dieses Geraet) zaehlt nicht in
+        die Chats-Badge. Abgezogen wird nur Bekanntes aus den
+        geladenen Listen; ist eine Quelle gekappt, bleibt das
+        '+' unten ehrlich stehen. Markiert addiert nichts. */
+      var prefsBadge153 = loadChatPrefs153();
+      function badgeOff153(kind, id, u) {
+        var k = chatPrefKey153(kind, id);
+        var fl = prefFlags153(k && prefsBadge153[k]);
+        return (fl.muted || fl.archived) && u > 0 ? u : 0;
+      }
+      badgeSum -= state.rooms.reduce(function (sum, r) {
+        return sum + (r.joined
+          ? badgeOff153('group', r.id, count(r.unread_count) || 0)
+          : 0);
+      }, 0);
+      badgeSum -= (state.friendThreads || []).reduce(
+        function (sum, t) {
+          return sum + (t && t.user
+            ? badgeOff153('single', t.user.id,
+                count(t.unread_count) || 0) : 0);
+        }, 0);
+      if (state.inboxLoaded && Array.isArray(state.inbox))
+        badgeSum -= state.inbox.reduce(function (sum, c) {
+          return sum + (c
+            ? badgeOff153('match', c.match_id,
+                count(c.unread) || 0) : 0);
+        }, 0);
+      badgeSum = Math.max(0, badgeSum);
       /* 114/6842: Chats-Badge zaehlt alle Chatarten. */
       state.roomsBadgeSum = badgeSum;
       /*146: '+' auch wenn Einzel-/Match-Quelle gekappt ist
@@ -3319,30 +3748,51 @@
     }
     if (!entries.length) {
       var empty = el('div', 'flvc-empty');
+      /*155/13135/13138: '@'/Leerzeichen ist keine Suche;
+        Archivierte machen 'Noch keine Chats'/'Alles
+        gelesen' sonst falsch. */
+      var qNorm155 = normalizeSearchQuery(state.query);
+      var archivedAll155 = qNorm155 ? [] : waEntries('archived');
+      var archivedUnread155 = archivedAll155.filter(
+        function (e) {
+          return e.unread > 0 || (e.pref && e.pref.u);
+        });
       empty.appendChild(el('span', 'big',
-        state.query.trim() ? '🔎' : '💬'));
+        qNorm155 ? '🔎' : '💬'));
       /*145: Filter leer, weitere Gruppen-Seiten offen = ehrlich.*/
-      var emptyMore145 = !state.query.trim() && state.roomsHasMore &&
-        ['all', 'groups', 'unread', 'invites'].indexOf(state.filter) !== -1;
+      var emptyMore145 = !qNorm155 && state.roomsHasMore &&
+        ['all', 'groups', 'unread', 'invites', 'archived'].indexOf(state.filter) !== -1; /*153*/
       empty.appendChild(el('div', null, emptyMore145
         ? 'Hier noch nichts geladen. Weitere Gruppen können folgen.'
-        : state.query.trim()
+        : qNorm155
         ? 'Kein Treffer.'
         : state.filter === 'single'
           ? 'Noch keine Einzel-Chats.'
           : state.filter === 'matches'
             ? 'Noch keine Matches.'
             : state.filter === 'unread'
-              ? 'Alles gelesen. 🎉'
+              ? (archivedUnread155.length
+                  ? 'Hier keine ungelesenen Chats. Archivierte mit Ungelesen stehen im Archiv.'
+                  : 'Alles gelesen. 🎉')
               : state.filter === 'invites'
               ? 'Keine offenen Einladungen.'
+              : state.filter === 'archived'
+              ? 'Nichts archiviert. Archivieren geht über ⋯ an einem Chat (nur dieses Gerät).'
               : state.filter === 'groups'
               ? 'Noch keine Gruppen. Oben: +'
+              : archivedAll155.length
+              ? 'Keine Chats hier. Archivierte stehen im Archiv.'
               : 'Noch keine Chats.')); /* 134/8828 kurz */
+      /*155/13135: Suche sieht nur Geladenes (Einzel/Match
+        lokal, Gruppen seitenweise) - Kappung ehrlich. */
+      if (qNorm155 && (state.roomsHasMore ||
+          state.friendBadgePlus || state.inboxRawCapped))
+        empty.appendChild(el('p', 'flvc-note',
+          'Gesucht wird in den geladenen Chats. Weitere Treffer können in älteren Chats stehen.'));
       /* 122/7601: Leer wegen Suche - Knopf muss die Suche
          loeschen, sonst blieb die Liste trotz "Alle Chats
          zeigen"/Gruppe-erstellen leer (Query blieb stehen). */
-      var searching = !!state.query.trim();
+      var searching = !!qNorm155; /*155/13135*/
       /* 127/8102: Gruppe erstellen NUR ueber das kleine + oben,
          kein zweiter grosser Erstellen-Knopf im Leerstand. */
       if (searching || (state.filter !== 'all' &&
@@ -3361,12 +3811,25 @@
         });
         empty.appendChild(b);
       }
+      if (!searching && archivedAll155.length &&
+          (state.filter === 'all' ||
+           (state.filter === 'unread' &&
+            archivedUnread155.length))) {
+        var archBtn155 = el('button', 'flvc-btn primary',
+          '📦 Archiv zeigen');
+        archBtn155.type = 'button';
+        archBtn155.addEventListener('click', function () {
+          state.filter = 'archived'; renderRooms();
+        });
+        empty.appendChild(archBtn155);
+      }
       els.rooms.appendChild(empty);
       /* 123/7701: Einzel-Chat-Fehler auch bei leerer Liste
          ehrlich zeigen - "Noch keine Chats" allein war
          falsch, wenn nur die Freunde-Threads fehlten. */
       if (state.friendThreadsError &&
-          (state.filter === 'all' || state.filter === 'single')) {
+          (state.filter === 'all' || state.filter === 'single' ||
+           state.filter === 'archived' || state.filter === 'unread')) {
         els.rooms.appendChild(el('p', 'flvc-note',
           'Einzel-Chats nicht geladen: ' +
           safeUserMessage(state.friendThreadsError)));
@@ -3533,12 +3996,30 @@
       }
       var waSide = el('div', 'flvc-inbox-side');
       var waUnread = room.joined ? (count(room.unread_count) || 0) : 0;
+      var roomPref153 = room.joined
+        ? chatPref153(chatPrefKey153('group', room.id)) : {};
       waSide.appendChild(el('div',
         'flvc-wa-time' + (waUnread ? ' unread' : ''),
         waTime(room.last_message_at || room.created_at)));
-      if (waUnread) waSide.appendChild(el('span', 'flvc-unread-dot',
-        waUnread > 99 ? '99+' : String(waUnread)));
+      prefSide153(waSide, roomPref153, waUnread); /*153*/
       card.appendChild(waSide);
+      if (room.joined) { /*153 ⋯ nur fuer eigene Gruppen*/
+        var roomMenu153 = el('button', 'flvc-row-menu153', '⋯');
+        roomMenu153.type = 'button';
+        roomMenu153.setAttribute('aria-label', 'Optionen für ' +
+          (cleanDisplayText(room.name, 80) || 'Chatraum') +
+          ': Archiv, Stumm, Ungelesen, Melden');
+        roomMenu153.setAttribute('aria-haspopup', 'dialog');
+        roomMenu153.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          openChatListMenu153({
+            key: chatPrefKey153('group', room.id),
+            name: cleanDisplayText(room.name, 80) || 'Chatraum',
+            reportKind: 'room', roomId: room.id,
+            isCreator: !!room.is_creator });
+        });
+        card.appendChild(roomMenu153);
+      }
       /* 125/7903: leere Aktionen gar nicht anhaengen (Gap/
          Breite ohne Inhalt quetschte Name und Zeit). */
       if (actions.childNodes.length) card.appendChild(actions);
@@ -3565,6 +4046,7 @@
             (cleanDisplayText(room.name, 80) || 'Chatraum') + ' öffnen' +
             ((count(room.unread_count) || 0) > 0 && room.joined
               ? ', ' + count(room.unread_count) + ' ungelesen' : '') +
+            prefAria153(roomPref153) + /*153*/
             (roomDraft ? ', Entwurf vorhanden' : '')); /* 132 */
           card.addEventListener('keydown', function (ev) {
             if ((ev.key === 'Enter' || ev.key === ' ') &&
@@ -3578,7 +4060,13 @@
             Sichtbar erst bei Fokus, Zeilen-Tipp oeffnet weiter.*/
           var openBtn145 = el('button', 'flvc-room-open145',
             'Gruppen-Chat ' +
-            (cleanDisplayText(room.name, 80) || 'Chatraum') + ' öffnen');
+            (cleanDisplayText(room.name, 80) || 'Chatraum') + ' öffnen' +
+            /*155/13139: wie role=button-Zweig, sonst hoert SR
+              weder Ungelesen noch Archiv/Stumm/Markiert. */
+            ((count(room.unread_count) || 0) > 0 && room.joined
+              ? ', ' + count(room.unread_count) + ' ungelesen' : '') +
+            prefAria153(roomPref153) +
+            (roomDraft ? ', Entwurf vorhanden' : ''));
           openBtn145.type = 'button';
           openBtn145.addEventListener('click', function (ev) {
             ev.stopPropagation(); openRoom(room);
@@ -3590,12 +4078,19 @@
     });
     /* 114/6841: gemischt anhaengen, Entdecken abgesetzt. */
     var discoverHeadDone = false;
+    var archivedHeadDone153 = false;
     entries.forEach(function (e) {
       if (e.discover && !discoverHeadDone &&
           (state.filter === 'all' || state.filter === 'groups')) {
         els.rooms.appendChild(sectionHead(
           'Gruppen entdecken'));
         discoverHeadDone = true;
+      }
+      /*153: archivierte Suchtreffer klar abgesetzt. */
+      if (!archivedHeadDone153 && state.filter !== 'archived' &&
+          prefFlags153(e.pref).archived) {
+        els.rooms.appendChild(sectionHead('📦 Archiviert'));
+        archivedHeadDone153 = true;
       }
       if (e.kind === 'group') {
         var card = cardByRoom[String(e.room.id)];
@@ -3607,7 +4102,8 @@
       }
     });
     if (state.friendThreadsError &&
-        (state.filter === 'all' || state.filter === 'single')) {
+        (state.filter === 'all' || state.filter === 'single' ||
+         state.filter === 'archived' || state.filter === 'unread')) {
       els.rooms.appendChild(el('p', 'flvc-note',
         'Einzel-Chats nicht aktualisiert: ' +
         safeUserMessage(state.friendThreadsError)));
@@ -4139,6 +4635,7 @@
       loadRooms();
       return;
     }
+    clearMarked153(chatPrefKey153('group', room.id)); /*153*/
     stopVoiceRecording(true, 'room'); discardVoicePreview('room');
     /* Snapshot 65 (1951): Ungelesen-Stand beim Öffnen festhalten.
        Neue Nachrichten per Polling dürfen ein Defizit älterer
@@ -4157,6 +4654,7 @@
     syncVoiceUi();
     syncRoomHead145(); /*145 Name/Avatar/Aria aus einem Stand*/
     els.roomMeta.textContent = cleanDisplayText(room.description, 200);
+    els.roomMeta.title = els.roomMeta.textContent; /*153*/
     els.messages.replaceChildren(loadingBox('Lädt …', /*144*/
       function () { loadMessages(true).catch(function () {}); }));
     setStatus(els.chatStatus, '');
@@ -4534,7 +5032,12 @@
       state.rooms.forEach(function (r) {
         if (String(r.id) === String(readRoomId)) {
           readRoomKnown = true;
-          adjustRoomsBadge(-(count(r.unread_count) || 0));
+          /*153: stumm/archiviert zaehlte nicht in die Badge,
+            Lesen darf nicht doppelt abziehen. */
+          var fl153 = prefFlags153(chatPref153(
+            chatPrefKey153('group', r.id)));
+          if (!fl153.muted && !fl153.archived)
+            adjustRoomsBadge(-(count(r.unread_count) || 0));
           r.unread_count = 0;
         }
       });
@@ -4890,6 +5393,38 @@
 
   /*145/9933: Gruppenname oben - ein Sync fuer Kopf-Name,
      Titel (Ellipsis), Avatar-Initiale und Aria-Labels.*/
+  /*153: Initiale als Graphem (Flagge/Familie/ZWJ bleibt
+    ganz statt halbem Emoji im Kopf-Avatar). */
+  function headInitial153(name, fallback) {
+    var clean153 = cleanDisplayText(name, 80);
+    if (!clean153) return fallback;
+    try {
+      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+        var seg153 = new Intl.Segmenter('de',
+          { granularity: 'grapheme' }).segment(clean153);
+        var first153 = seg153[Symbol.iterator]().next();
+        if (first153.value && first153.value.segment)
+          return first153.value.segment.toUpperCase();
+      }
+    } catch (e153) {}
+    return (Array.from(clean153)[0] || fallback).toUpperCase();
+  }
+  /*155/KI22 13111: Browser-/SR-Titel folgt dem offenen
+    Thread (Name oben), nie stale vom vorigen Chat. */
+  function syncThreadTitle155() {
+    var view155 = !els.chatView.hidden ? ['room', els.roomName]
+      : !els.matchView.hidden ? ['match', els.matchName]
+      : !els.friendView.hidden ? ['friend', els.friendName] : null;
+    if (!view155) { document.title = 'Flivanto \u2013 Chats'; return; }
+    var name155 = cleanDisplayText(view155[1] &&
+      view155[1].textContent, 80);
+    if (!name155) return;
+    document.title = name155 + ' \u00b7 Flivanto';
+    var sec155 = view155[0] === 'room' ? els.chatView
+      : view155[0] === 'match' ? els.matchView : els.friendView;
+    if (sec155) sec155.setAttribute('aria-label',
+      (view155[0] === 'room' ? 'Chat in ' : 'Chat mit ') + name155);
+  }
   function syncRoomHead145() {
     if (!state.room) return;
     var name145 = cleanDisplayText(state.room.name, 80) || 'Chatraum';
@@ -4899,7 +5434,9 @@
       .setAttribute('aria-label', 'Gruppeninfo und Mitglieder von ' +
         name145 + ' anzeigen');
     if (els.roomAva) els.roomAva.textContent =
-      (Array.from(name145)[0] || '👥').toUpperCase();
+      headInitial153(name145, '👥'); /*153 Graphem*/
+    syncThreadTitle155(); /*155 Umbenennen: Titel mit*/
+    if (typeof syncTextUi === 'function') syncTextUi('room');
   }
   function updateRoomMeta() {
     var bits = [];
@@ -4910,6 +5447,7 @@
     if (state.room && state.room.is_private) bits.push('🔒 Privat');
     if (state.room && cleanDisplayText(state.room.description, 200)) bits.push(cleanDisplayText(state.room.description, 200)); /* 2358 */
     els.roomMeta.textContent = bits.join(' · ');
+    els.roomMeta.title = els.roomMeta.textContent; /*153 Ellipsis*/
     /* 115/6943: Avatar-Knopf bleibt Avatar, Zahl steht in der
        Meta-Zeile + im aria-label. */
     if (els.membersOpen) els.membersOpen.setAttribute('aria-label',
@@ -4917,8 +5455,7 @@
       (cleanDisplayText(state.room && state.room.name, 80) || 'Chatraum') +
       ' anzeigen' + (total ? ' (' + total + ' Teilnehmer)' : '')); /*145*/
     if (els.roomAva && state.room) els.roomAva.textContent =
-      (Array.from(cleanDisplayText(state.room.name, 80))[0] || '👥')
-        .toUpperCase();
+      headInitial153(state.room.name, '👥'); /*153 Graphem*/
   }
 
   /* ================= Nachrichten rendern ================= */
@@ -5035,6 +5572,12 @@
           vActs.appendChild(smallBtn('🗑️ Löschen', 'ghost',
             function (b) { deleteRoomVoiceMessage(m, b); }));
         } else if (m.user_id != null) {
+          /*153/KI14 (12035): Moderation loescht fremde Voice wie
+            fremden Text (Backend prueft Hierarchie). */
+          if (canModerate()) {
+            vActs.appendChild(smallBtn('🗑️ Löschen (Moderation)', 'ghost',
+              function (b) { deleteRoomVoiceMessage(m, b); }));
+          }
           vActs.appendChild(smallBtn('🚩 Melden', 'ghost', function () {
             openReport({ kind: 'member', userId: m.user_id,
               name: nameOf(m), voiceId: m.voice_id });
@@ -5064,7 +5607,7 @@
           var img = document.createElement('img');
           img.className = 'flvc-msg-img';
           img.alt = 'Bild von ' + nameOf(m);
-          img.loading = 'lazy';
+          img.loading = 'lazy'; img.decoding = 'async'; /*153/12335*/
           var iw = num(m.image.width), ih = num(m.image.height);
           if (iw > 0 && ih > 0) {
             img.width = Math.min(4096, Math.round(iw));
@@ -5260,8 +5803,12 @@
     var out = $('flvc-imgview-out'), inn = $('flvc-imgview-in');
     if (out) out.disabled = imgZoom148.scale <= 1;
     if (inn) inn.disabled = imgZoom148.scale >= 4;
+    var rst153 = $('flvc-imgview-reset'); /*153/KI8 11978*/
+    if (rst153) rst153.disabled = imgZoom148.scale <= 1 &&
+      !imgZoom148.x && !imgZoom148.y;
   }
   function imgZoomSet148(scale) {
+    if (!isFinite(scale)) return; /*153/KI8 11977 NaN nie Zoom*/
     imgZoom148.scale = scale;
     if (scale <= 1) { imgZoom148.x = 0; imgZoom148.y = 0; }
     imgZoomApply148();
@@ -5307,7 +5854,8 @@
     imgViewReturnFocus = document.activeElement;
     img.alt = alt || 'Bild';
     imgZoom148.scale = 1; imgZoom148.x = 0; imgZoom148.y = 0;
-    imgZoom148.pointers = {};
+    imgZoom148.pointers = {}; imgZoom148.lastTap = 0; /*153/KI8 11977*/
+    imgZoom148.pinchDist = 0; imgZoom148.moved153 = false;
     view.hidden = false;
     imgZoomApply148();
     imgViewLoad148(String(src));
@@ -5325,7 +5873,8 @@
     img.style.transform = '';
     img.classList.remove('loading148', 'zoomed148', 'dragging148');
     imgZoom148.scale = 1; imgZoom148.x = 0; imgZoom148.y = 0;
-    imgZoom148.pointers = {};
+    imgZoom148.pointers = {}; imgZoom148.lastTap = 0; /*153/KI8 11977*/
+    imgZoom148.pinchDist = 0; imgZoom148.src = '';
     imgViewStatus148('', false);
     if (imgViewReturnFocus && imgViewReturnFocus.isConnected) {
       imgViewReturnFocus.focus();
@@ -5362,6 +5911,9 @@
         'flvretry=' + Date.now() /*149/10316 Server kennt nur flvretry/flvbust*/);
     });
     img.addEventListener('dblclick', function (ev) {
+      /*153/KI8 (11977): Touch-Doppeltipp loeste schon Zoom aus,
+        nachlaufendes dblclick toggelte sofort zurueck auf 100%.*/
+      if (Date.now() - (imgZoom148.touchZoomAt153 || 0) < 600) return;
       ev.preventDefault();
       imgZoomSet148(imgZoom148.scale > 1 ? 1 : 2);
     });
@@ -5370,10 +5922,13 @@
       imgZoomSet148(imgZoom148.scale + (ev.deltaY < 0 ? 0.25 : -0.25));
     }, { passive: false });
     img.addEventListener('pointerdown', function (ev) {
+      if (Object.keys(imgZoom148.pointers).length >= 2) return; /*153/KI8 11976 3. Finger nie*/
       imgZoom148.pointers[ev.pointerId] =
         { x: ev.clientX, y: ev.clientY };
       imgZoom148.downAt = Date.now();
       imgZoom148.downX = ev.clientX; imgZoom148.downY = ev.clientY;
+      imgZoom148.moved153 = Object.keys(imgZoom148.pointers).length > 1;
+      if (imgZoom148.moved153) imgZoom148.lastTap = 0;
       var ids = Object.keys(imgZoom148.pointers);
       if (ids.length === 2) {
         var a = imgZoom148.pointers[ids[0]];
@@ -5390,8 +5945,12 @@
       var dx = ev.clientX - prev.x, dy = ev.clientY - prev.y;
       imgZoom148.pointers[ev.pointerId] =
         { x: ev.clientX, y: ev.clientY };
-      imgZoom148.downAt = Date.now();
-      imgZoom148.downX = ev.clientX; imgZoom148.downY = ev.clientY;
+      /*153/KI8 (11975): downAt/downX/downY NICHT bei jedem Move
+        ueberschreiben - sonst galt langes Ziehen/Pannen beim
+        Loslassen als kurzer Tipp und Doppeltipp-Zoom sprang.*/
+      if (Math.hypot(ev.clientX - imgZoom148.downX,
+          ev.clientY - imgZoom148.downY) >= 12)
+        imgZoom148.moved153 = true;
       var ids = Object.keys(imgZoom148.pointers);
       if (ids.length === 2 && imgZoom148.pinchDist > 0) {
         var a = imgZoom148.pointers[ids[0]];
@@ -5406,14 +5965,25 @@
       }
     });
     function imgPointerEnd148(ev) {
+      if (!imgZoom148.pointers[ev.pointerId]) return; /*153/KI8 11976 fremder/3. Finger nie*/
       var wasSingle = Object.keys(imgZoom148.pointers).length === 1 &&
         !!imgZoom148.pointers[ev.pointerId];
       delete imgZoom148.pointers[ev.pointerId];
       if (!Object.keys(imgZoom148.pointers).length)
         img.classList.remove('dragging148');
+      else { /*153/KI8 11976 Pinch->1 Finger: Rest nie Tipp,
+               Pinch-Basis weg (kein Zoom-Sprung beim 2. Finger)*/
+        imgZoom148.moved153 = true; imgZoom148.lastTap = 0;
+        imgZoom148.pinchDist = 0;
+        var rest153 = imgZoom148.pointers[
+          Object.keys(imgZoom148.pointers)[0]];
+        imgZoom148.downX = rest153.x; imgZoom148.downY = rest153.y;
+        imgZoom148.downAt = Date.now();
+      }
       /*148 Doppeltipp (Touch) wie Doppeltklick, nur ohne
         Ziehen: kurzer Tipp zweimal hintereinander. */
-      if (wasSingle && ev.type === 'pointerup' &&
+      if (wasSingle && !imgZoom148.moved153 && /*153/KI8 11975*/
+          ev.type === 'pointerup' &&
           ev.pointerType === 'touch' &&
           Date.now() - imgZoom148.downAt < 300 &&
           Math.hypot(ev.clientX - imgZoom148.downX,
@@ -5421,6 +5991,7 @@
         var now = Date.now();
         if (now - imgZoom148.lastTap < 350) {
           imgZoom148.lastTap = 0;
+          imgZoom148.touchZoomAt153 = now; /*153/KI8 11977*/
           imgZoomSet148(imgZoom148.scale > 1 ? 1 : 2);
         } else imgZoom148.lastTap = now;
       }
@@ -5770,6 +6341,25 @@
           memberTotal + ' Teilnehmern – weitere können fehlen.'
         : 'Zeigt ' + state.members.length + ' von ' + memberTotal + ' Teilnehmern.'));
     }
+    /*153/KI14 (12031/12032): eigene Rolle/Rechte ehrlich oben +
+      Mitglied einladen direkt hier (vorher nur versteckt im
+      Raum-Menue), nur fuer Ersteller/Raum-Mod/Admin. */
+    var myRole153 = state.me && state.me.global
+      ? 'Du schaust als Moderation zu (kein Teilnehmer).'
+      : state.me && state.me.role === 'owner'
+      ? 'Du bist Inhaber: einladen, Moderatoren, entfernen, sperren.'
+      : state.me && state.me.role === 'moderator'
+      ? 'Du bist Raum-Moderator: einladen, entfernen, sperren.'
+      : state.me
+      ? 'Du bist Teilnehmer: schreiben und Sprachnachrichten senden.'
+      : '';
+    if (myRole153) els.members.appendChild(el('p', 'flvc-note', myRole153));
+    if (canManageAccess()) {
+      var invite153 = el('button', 'flvc-btn primary', '➕ Mitglied einladen');
+      invite153.type = 'button';
+      invite153.addEventListener('click', function () { openManage(); });
+      els.members.appendChild(invite153);
+    }
     if (!sorted.length) {
       els.members.appendChild(el('p', 'flvc-note',
         'Kein Teilnehmer passt zu deiner Suche.'));
@@ -5842,6 +6432,10 @@
       ctx.kind === 'room' ? cleanDisplayText(state.room && state.room.name, 80) || 'Raum' : ctx.name;
 
     if (ctx.kind === 'room') {
+      if (state.room && state.room.joined) /*153*/
+        appendPrefActions153(list, {
+          key: chatPrefKey153('group', state.room.id),
+          name: cleanDisplayText(state.room.name, 80) || 'Raum' });
       list.appendChild(actionButton('👥 Teilnehmer anzeigen', null, false, function () {
         renderMembers(); openSheet('members');
       }));
@@ -6237,6 +6831,7 @@
     return api('/chat-rooms/' + encodeURIComponent(room.id) + '/leave', { method: 'POST', body: {} })
       .then(function (data) {
         if (!roomEchoMatches(data, room.id)) throw actionMismatchError();
+        clearChatPref155(chatPrefKey153('group', room.id)); /*155*/
         toast('Du hast „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ verlassen.'); /* 2459 */
         if (state.room && String(state.room.id) === String(room.id)) showList(true); /* 129/8307 */
         return loadRooms();
@@ -6249,6 +6844,7 @@
         if (!roomEchoMatches(data, room.id) ||
             !actionIdMatches(data, ['deleted_room_id', 'deleted_id'], room.id))
           throw actionMismatchError();
+        clearChatPref155(chatPrefKey153('group', room.id)); /*155*/
         toast('Chatraum „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ wurde gelöscht.'); /* 2459 */
         if (state.room && String(state.room.id) === String(room.id)) showList(true); /* 129/8307 */
         return loadRooms();
@@ -6259,6 +6855,20 @@
      inkl. Badge und Aktivitaeten. Server blendet zusaetzlich aus. */
   function applyBlockEverywhere(userId, name) {
     var uid = String(userId);
+    /*155/13131: Block beendet Einzel-/Match-Chat echt -
+      Archiv/Stumm/Markiert nicht fuer spaeter aufheben
+      (Liste raeumte nur, Chat-Menues nicht). Match-IDs
+      vor dem Filtern unten einsammeln. */
+    clearChatPref155(chatPrefKey153('single', userId));
+    if (Array.isArray(state.inbox))
+      state.inbox.forEach(function (c) {
+        if (c && c.user && String(c.user.id) === uid)
+          clearChatPref155(chatPrefKey153('match', c.match_id));
+      });
+    if (state.match && state.match.user &&
+        String(state.match.user.id) === uid)
+      clearChatPref155(
+        chatPrefKey153('match', state.match.match_id));
     state.blockedIdsLocal[uid] = Date.now();
     if (name) state.blockedLocalNames[uid] = name;
     delete state.unblockedLocal[uid]; /* frischer Block schlägt Entblock-Marke */
@@ -7126,7 +7736,7 @@
           Math.random().toString(36).slice(2, 10);
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-146', /*150 einmal*/
+        app_version: '2027.01.02-151', /*150 einmal*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web',
@@ -7413,6 +8023,8 @@
     els.search.value = ''; state.query = ''; syncSearchClear();
     renderRooms(); loadRooms(); els.search.focus(); /* 114/6843 */
   });
+  els.search.addEventListener('search', function () { /*153/KI8 11972*/
+    els.search.dispatchEvent(new Event('input')); });
   els.search.addEventListener('input', function () {
     syncSearchClear();
     clearTimeout(searchTimer);
@@ -7455,6 +8067,7 @@
     queueBackSync(); /* 2554–2556: Ansicht = eine Zurück-Ebene */
     var isTab = ['rooms', 'friends', 'dating', 'inbox'].indexOf(name) !== -1;
     if (els.tabs) els.tabs.hidden = !isTab;
+    syncThreadTitle155(); /*155 Name oben = Titel, Liste = neutral*/
     if (isTab) {
       state.tab = name;
       els.tabs.querySelectorAll('.flvc-tab').forEach(function (b) {
@@ -8002,8 +8615,8 @@
     if (!els.friendInviteLink) return;
     var link = friendInviteLink();
     els.friendInviteLink.value = link;
-    if (els.friendInviteCard) els.friendInviteCard.disabled = !usable; /*146*/
-    var usable = !!link;
+    var usable = !!link; /*151 usable vor Nutzung*/
+    if (els.friendInviteCard) els.friendInviteCard.disabled = !usable;
     if (els.friendInviteShare) els.friendInviteShare.disabled = !usable;
     if (els.friendInviteCopy) els.friendInviteCopy.disabled = !usable;
     if (!usable) {
@@ -8166,11 +8779,13 @@
                 friendInviteRef148.rewardCoins
                 ? friendInviteRef148.rewardCoins +
                   ' Coins nach bestaetigter Registrierung.'
-                : 'Ohne Code keine Belohnung – einfach dabei sein.'
+                : friendInviteRefValid148()
+                ? 'Invite-Belohnung ist gerade nicht aktiv.'
+                : 'Ohne Code keine Belohnung – einfach dabei sein.' /*153/12282 Code da != ohne Code*/
               ].filter(Boolean), /*148/10267 ehrlich*/
             url: link }).then(function (r) { done146();
               setFriendInviteStatus(r === 'aborted' ? 'Teilen abgebrochen.'
-                : r === 'downloaded' ? 'Karte heruntergeladen, Link kopiert.'
+                : r === 'downloaded' ? 'Karte heruntergeladen – bitte selbst senden.' /*153 Clipboard kann fehlschlagen*/
                 : 'Teilen abgeschlossen.'); },
             function () { done146(); setFriendInviteStatus('Teilen ging nicht – Link kopieren geht.'); });
           return;
@@ -8742,6 +9357,11 @@
     });
   }
   if (els.peopleSearch) {
+    /*153/KI8 (11972): natives X im type=search feuert in
+      manchen Browsern nur 'search', kein 'input' - sonst
+      blieben alte Treffer stehen, obwohl Feld leer ist.*/
+    els.peopleSearch.addEventListener('search', function () {
+      els.peopleSearch.dispatchEvent(new Event('input')); });
     els.peopleSearch.addEventListener('input', function () {
       clearTimeout(peopleTimer);
       var q = normalizeSearchQuery(els.peopleSearch.value);
@@ -9262,8 +9882,11 @@
           return api('/admin/dating-test/seed',
             { method: 'POST', timeoutMs: 10000,
               body: { count: 50 } }) /*137*/.then(function (r) {
+            /*153/11944 ehrliche Zahl + Support-Stand*/
             toast('🤖 ' + Math.min(50, Math.max(0,
-              num(r && r.seeded) || 0)) + ' TEST bereit.'); /*141*/
+              num(r && r.seeded) || 0)) + '/50 TEST bereit.' +
+              (r && r.support_report_created === false
+                ? ' Support-Meldung fehlt.' : ''));
             return loadDatingTest134();
           });
         });
@@ -9282,8 +9905,12 @@
         testAction141(function () {
           return api('/admin/dating-test/delete',
             { method: 'POST', timeoutMs: 10000,
-              body: {} }) /*137*/.then(function () {
-            toast('🤖 TEST gelöscht.');
+              body: {} }) /*137*/.then(function (r) {
+            /*153/11945 echte geloeschte Zahl*/
+            toast('🤖 ' + Math.max(0, num(r && r.deleted) || 0) +
+              ' TEST gelöscht.' +
+              (r && r.support_reports_deleted === -1
+                ? ' Support-Meldung blieb stehen.' : ''));
             return loadDatingTest134();
           });
         });
@@ -9791,14 +10418,13 @@
           isTrue(r && r.boost_active)
             ? '🚀 Boost aktiv.'
             : 'Boost aus. Keine garantierten Matches.')); /* 133 */
-        var until130 = r && (r.dating_boost_until ||
-          r.profile_boost_until);
-        if (isTrue(r && r.boost_active) && until130)
-          info.appendChild(el('p', 'flvc-note',
-            'Boost läuft bis ' + String(until130).slice(0, 16)
-              .replace('T', ' ') + ' Uhr (Serverzeit).'));
+        /*153/12154 beide Boosts getrennt, nicht nur frueheres Datum*/
+        [['Profil-Boost (Entdecken + In der Nähe)', r && r.profile_boost_until], ['Dating-Boost (nur Entdecken)', r && r.dating_boost_until]].forEach(function (b153) {
+          if (isTrue(r && r.boost_active) && b153[1])
+            info.appendChild(el('p', 'flvc-note', b153[0] + ' läuft bis ' + String(b153[1]).slice(0, 16).replace('T', ' ') + ' Uhr (Serverzeit).'));
+        });
         info.appendChild(el('p', 'flvc-note',
-          'Nur im Shop mit Coins/Diamanten. Echtgeld aus.' /*135*/));
+          'Eigenes Shop-Extra, nicht in Premium enthalten. Nur im Shop mit Coins/Diamanten. Echtgeld aus.' /*135+153/12154*/));
       }).catch(function (e) {
         btn.disabled = false; btn.textContent = '🚀 Boost';
         toast(e.message);
@@ -10167,8 +10793,20 @@
     'magst du': 'do you like', 'ich mag': 'I like',
     'musik': 'music', 'sport': 'sport', 'filme': 'movies',
     'kochen': 'cooking', 'reisen': 'travelling',
-    'natur': 'nature', 'spiele': 'games', 'gaming': 'gaming'
+    'natur': 'nature', 'spiele': 'games', 'gaming': 'gaming',
+    /*153/KI13 12025: mehr feste Wendungen, weiter nur lokal*/
+    'ich vermisse dich': 'I miss you',
+    'kein problem': 'no problem', 'gute idee': 'good idea',
+    'vielleicht später': 'maybe later',
+    'hast du zeit': 'do you have time',
+    'ich bin da': 'I am here', 'alles gut': 'all good',
+    'viel spaß': 'have fun', 'herzlichen glückwunsch':
+      'happy birthday', 'frohes neues jahr': 'happy new year',
+    'kommst du live': 'are you going live',
+    'ich schaue zu': 'I am watching'
   };
+  var TRANSLATE_ALIAS153 = { "i'm fine": 'mir geht es gut',
+    "i'm here": 'ich bin da', "i'm watching": 'ich schaue zu' };
   function translateLocal146(text) {
     var raw146 = String(text || '').trim();
     if (!raw146) return null;
@@ -10179,11 +10817,18 @@
     var rev146 = Object.create(null);
     Object.keys(TRANSLATE146).forEach(function (k) {
       rev146[TRANSLATE146[k]] = k; });
-    if (TRANSLATE146[core146])
-      return { text: TRANSLATE146[core146] + punct146, dir: 'DE→EN' };
-    if (rev146[core146])
-      return { text: rev146[core146] + punct146, dir: 'EN→DE' };
-    return null; /* unbekannt = ehrlich nicht verfuegbar */
+    var hit153 = TRANSLATE146[core146]
+      ? { text: TRANSLATE146[core146], dir: 'DE→EN' }
+      : (rev146[core146] ? { text: rev146[core146], dir: 'EN→DE' }
+      : (TRANSLATE_ALIAS153[core146]
+        ? { text: TRANSLATE_ALIAS153[core146], dir: 'EN→DE' } : null));
+    if (!hit153) return null; /* unbekannt = ehrlich nicht verfuegbar */
+    /*153/KI13: Satzanfang-Grossschreibung des Originals erhalten*/
+    if (/^[A-ZÄÖÜ]/.test(raw146))
+      hit153.text = hit153.text.charAt(0).toUpperCase() +
+        hit153.text.slice(1);
+    hit153.text += punct146;
+    return hit153;
   }
   (function bindIceTranslate146() {
     var iceBtn146 = $('flvc-ice-btn146');
@@ -10382,8 +11027,15 @@
             state.datingMode = 'discover'; renderDating();
             loadDatingCards();
           }));
+        if (data.pool_truncated === true)
+          box146.appendChild(el('p', 'flvc-note',
+            'Sehr viele Profile: geprüft wurden die ersten Profile. Filter enger stellen.')); /*153/11940*/
         return;
       }
+      /*153/11940 Auswahl-Deckel ehrlich zeigen. */
+      if (data.pool_truncated === true)
+        box146.appendChild(el('p', 'flvc-note',
+          'Sehr viele Profile: Daily heute aus den zuerst geprüften Profilen.'));
       var card146 = data.profile;
       var wasSwiped146 = state.swipedIds[String(card146.id)];
       delete state.swipedIds[String(card146.id)];
@@ -10428,6 +11080,19 @@
         box146.querySelectorAll(
           '.flvc-swipe-actions button:not(.undo)')
           .forEach(function (b) { b.disabled = true; });
+        /*153/11940 Undo an der Daily-Karte nur, wenn Daily
+          wirklich die letzte Entscheidung war und der Server
+          Undo erlaubt - sonst nahm es eine andere Person
+          zurueck, waehrend Daily entschieden blieb. */
+        if (!isTrue(data.can_undo) || !state.lastSwipe126 ||
+            String(state.lastSwipe126.card.id) !==
+              String(card146.id)) {
+          box146.querySelectorAll('.flvc-swipe-actions button.undo')
+            .forEach(function (b) {
+              b.disabled = true;
+              b.title = 'Zurück geht nur, wenn Daily deine letzte Entscheidung war.';
+            });
+        }
       }
     }).catch(function (e) {
       if (seq146 !== state.datingDailySeq146 ||
@@ -10613,8 +11278,13 @@
             ((ev.is_host || ev.joined) ? 'leave' : 'join'),
             { method: 'POST', timeoutMs: 8000,
               body: { event_id: idNum(ev.id) } }).then(function (r) {
-            if (!r || String(r.event_id) !== String(ev.id))
-              throw new Error('Event konnte nicht sicher bestätigt werden.');
+            if (!r || String(r.event_id) !== String(ev.id) ||
+                typeof r.joined !== 'boolean' ||
+                r.joined !== !(ev.is_host || ev.joined) ||
+                (r.participant_count != null &&
+                 (!Number.isSafeInteger(r.participant_count) ||
+                  r.participant_count < 0)))
+              throw new Error('Event konnte nicht sicher bestätigt werden.'); /*153/12287 kein Fake-Toast*/
             toast(r.cancelled ? 'Event abgesagt.'
               : r.joined ? 'Du bist dabei. 🎉'
               : 'Du bist nicht mehr dabei.');
@@ -10638,9 +11308,13 @@
         btn.disabled = false; btn.textContent = 'Termine laden';
         if (!r || !Array.isArray(r.events))
           throw new Error('Termine konnten nicht sicher geladen werden.');
-        renderEvents146(r.events.filter(function (ev) {
+        var okEv153 = r.events.filter(function (ev) {
           return ev && validId(ev.id) != null && parseDate(ev.starts_at);
-        }));
+        });
+        renderEvents146(okEv153);
+        if (okEv153.length < r.events.length)
+          list.appendChild(el('p', 'flvc-note',
+            'Einige Termine konnten nicht sicher angezeigt werden.')); /*153 nie fake-leer*/
         if (r.truncated) list.appendChild(el('p', 'flvc-note',
           'Es gibt weitere Termine – gezeigt werden die nächsten 30.')); /*149/10357*/
       }).catch(function (e) {
@@ -10680,8 +11354,9 @@
         body: { title: title, starts_at: when.toISOString(),
           capacity: cap } }).then(function (r) {
           createBtn.disabled = false;
-          if (!r || validId(r.event_id) == null)
-            throw new Error('Event konnte nicht sicher bestätigt werden.');
+          if (!r || validId(r.event_id) == null ||
+              typeof r.duplicate !== 'boolean')
+            throw new Error('Event konnte nicht sicher bestätigt werden.'); /*153*/
           toast(r.duplicate ? 'Dieses Event gibt es schon.'
             : 'Speed-Dating erstellt. 🎉');
           titleIn.value = '';
@@ -10712,14 +11387,18 @@
        gross – Klick nach echtem Ziehen wird unterdrueckt. */
     wrap.addEventListener('click', function (ev) {
       if (Date.now() < suppressClickUntil &&
-          ev.target.closest('img')) {
+          ev.target.closest('img, .flvc-lupe148')) { /*153/KI8 11973 Swipe nie Lupe*/
         ev.preventDefault(); ev.stopPropagation();
       }
     }, true);
     wrap.addEventListener('pointerdown', function (ev) {
       if (ev.button != null && ev.button !== 0) return; /*141 Rechts-/Mittelklick wischt nie*/
       if (dragging) return;
-      if (ev.target.closest('button, a, input, select, textarea')) return;
+      /*153/KI8 (11973): Swipe darf auf der Lupe starten (Tap =
+        Lupe, Ziehen = Swipe, Klick danach unterdrueckt);
+        andere Knoepfe/Links/Felder starten nie einen Swipe.*/
+      if (ev.target.closest('button, a, input, select, textarea') &&
+          !ev.target.closest('.flvc-lupe148')) return;
       dragging = true; dx = 0; dy126 = 0;
       startX = ev.clientX; startY = ev.clientY;
       state.datingDragging126 = true;
@@ -10740,6 +11419,7 @@
           sonst blieb Like/Nein-Farbe an der Karte kleben.*/
         wrap.classList.remove('dragging', 'swipe-super',
           'swipe-like', 'swipe-no');
+        suppressClickUntil = Date.now() + 400; /*153/KI8 11979 Scroll-Abbruch nie Lupe/Bild*/
         try { wrap.releasePointerCapture(ev.pointerId); } catch (e) {}
         wrap.style.transform = ''; return;
       }
@@ -10793,6 +11473,8 @@
     /* 5044: Abbruch (Scroll/System) ist keine Entscheidung. */
     var cancelGesture = function (ev) {
       if (!dragging || ev.pointerId !== activePointer) return;
+      if (Math.abs(dx) > 10 || Math.abs(dy126) > 10)
+        suppressClickUntil = Date.now() + 400; /*153/KI8 11979 Abbruch nie Lupe*/
       dragging = false; activePointer = null; dx = 0;
       state.datingDragging126 = false;
       wrap.classList.remove('swipe-like', 'swipe-no', 'swipe-super', 'dragging');
@@ -10815,7 +11497,7 @@
       if (window.parent !== window && window.parent.flvShareCard146) {
         window.parent.flvShareCard146(opts).then(function (r) {
           finish(); done(r === 'downloaded'
-            ? 'Match-Karte heruntergeladen, Link kopiert.' : '');
+            ? 'Match-Karte heruntergeladen – bitte selbst senden.' : '');
         }, function () { finish(); done('Teilen ging nicht.'); });
         return;
       }
@@ -11178,8 +11860,10 @@
       if (!r || String(r.to_user_id) !== String(last.card.id))
         throw new Error('Zurücknehmen konnte nicht sicher bestätigt werden. Bitte Ansicht aktualisieren.');
       delete state.swipedIds[String(last.card.id)];
+      /*153/11933 Match mit Nachrichten bleibt bestehen. */
       if (state.matchNoticeId != null &&
-          String(state.matchNoticeId) === String(last.card.id)) {
+          String(state.matchNoticeId) === String(last.card.id) &&
+          !isTrue(r.match_kept_started)) {
         state.matchNotice = null; state.matchNoticeId = null;
       }
       state.lastSwipe126 = null;
@@ -11192,8 +11876,10 @@
         renderDatingCards();
       }
       if (state.datingMode === 'daily') loadDailyMatch146(); /*146*/
-      toast('Entscheidung zurückgenommen.' +
-        (last.superLike ? ' Das Super-Like-Tageslimit bleibt verbraucht.' : ''));
+      toast(isTrue(r.match_kept_started)
+        ? 'Entscheidung zurückgenommen. Der Match-Chat bleibt, weil schon Nachrichten da sind – im Postfach beenden oder blockieren.'
+        : 'Entscheidung zurückgenommen.' +
+          (last.superLike ? ' Das Super-Like-Tageslimit bleibt verbraucht.' : '')); /*153/11933*/
       loadBadges();
       return true;
     }).catch(function (e) {
@@ -11948,7 +12634,14 @@
         state.inboxRawCapped = typeof data.truncated === 'boolean'
           ? data.truncated
           : (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
-        state.inboxBadgePlus = state.inboxRawCapped;
+        /*153/11932 Server-Aggregat ist exakt ueber alle
+          Matches: kein falsches '+' an der Badge, wenn
+          keine Zeile herausgefiltert wurde. */
+        state.inboxBadgePlus = state.inboxRawCapped &&
+          !(data.unread_total_exact === true &&
+            Array.isArray(data.conversations) &&
+            data.conversations.length === state.inbox.length &&
+            matchReadSeqAtStart === state.matchReadSeq);
         state.inboxBadgeUnknown = false;
         updateInboxBadge();
           if (state.tab === 'rooms') renderRooms(); /* 114/6847 */
@@ -12052,28 +12745,54 @@
     var side = el('div', 'flvc-inbox-side');
     /* 116/7041: Zeit wie Gruppen/Einzel (Uhrzeit/Gestern/
        Wochentag/Datum), ungelesen gruen - nicht relativ. */
+    var matchPref153 = chatPref153(
+      chatPrefKey153('match', conv.match_id));
     side.appendChild(el('div',
       'flvc-wa-time' + (unread ? ' unread' : ''),
       waTime(conv.last_at || conv.matched_at)));
-    if (unread) {
-      side.appendChild(el('span', 'flvc-unread-dot',
-        unread > 99 ? '99+' : String(unread))); /* 6649 nie '?' */
-    }
+    prefSide153(side, matchPref153, unread); /*153, 6649 nie '?'*/
     row.appendChild(side);
     row.setAttribute('aria-label', 'Chat mit ' + nameOf(conv.user) +
       (unread ? ', ' + unread + ' ungelesen' : '') +
+      prefAria153(matchPref153) + /*153*/
       (matchDraft ? ', Entwurf vorhanden' : '')); /* 132 */
     row.addEventListener('click', function () {
       state.matchReturnTab = origin === 'dating' ? 'dating'
         : origin === 'rooms' ? 'rooms' : 'inbox'; /* 114/6841 */
       openMatch(conv);
     });
-    return row;
+    /*153: ⋯-Menue nur in der Chatliste, Dating/Postfach
+      bleiben schlank (Icons zeigen den Stand trotzdem). */
+    return origin === 'rooms' ? wrapRowMenu153(row, {
+      key: chatPrefKey153('match', conv.match_id),
+      name: nameOf(conv.user), reportKind: 'match',
+      userId: conv.user.id }) : row;
   }
   /* 112/6641: Dating-Match-Liste laedt ueber denselben echten
      Postfach-Stand (Bots/Blockierte/Duplikate schon ehrlich
      gefiltert, Badge stimmt) und rendert nur die Zeilen hier.
      Fehler = ehrlich mit Retry statt leerer Fake-Liste. */
+  /*155/13132: Archiv gilt auch hier (vorher nur Chats-
+    Liste, Match stand trotz 📦 weiter im Dating/Postfach).
+    Hinweis statt stillem Verschwinden. */
+  function appendDatingMatches155(box) {
+    if (state.inboxRawCapped)
+      box.appendChild(el('p', 'flvc-note',
+        'Nur 100 neueste Match-Chats.'));
+    var archivedHidden155 = 0;
+    (state.inbox || []).forEach(function (conv) {
+      if (prefArchived155('match', conv.match_id)) {
+        archivedHidden155++; return;
+      }
+      box.appendChild(matchChatRow(conv, 'dating'));
+    });
+    if (archivedHidden155)
+      box.appendChild(el('p', 'flvc-note',
+        '📦 ' + archivedHidden155 + (archivedHidden155 === 1
+          ? ' Match-Chat archiviert' : ' Match-Chats archiviert') +
+        ' – in Chats → Archiv.'));
+    return archivedHidden155;
+  }
   function loadDatingMatches(box) {
     var seq = ++state.datingMatchesSeq;
     if (!datingActive(state.datingProfile)) {
@@ -12085,15 +12804,11 @@
         state.inbox.length && box.isConnected) {
       var cacheSig137 = liveSigOf([liveMinute(), state.inbox,
         state.inboxRawCapped, state.canSeeDatingTestProfiles,
+        loadChatPrefs153(), /*155/13132 Archiv-Sig*/
         state.textDrafts]);
       if (!liveRenderSkip('datingMatches', box, cacheSig137)) {
         box.replaceChildren();
-        if (state.inboxRawCapped)
-          box.appendChild(el('p', 'flvc-note',
-            'Nur 100 neueste Match-Chats.'));
-        state.inbox.forEach(function (conv) {
-          box.appendChild(matchChatRow(conv, 'dating'));
-        });
+        appendDatingMatches155(box); /*155*/
         liveRenderDone('datingMatches', box, cacheSig137);
       }
     }
@@ -12163,17 +12878,12 @@
       /* 113/6746: unveraenderte Match-Liste nicht neu bauen. */
       var sig = liveSigOf([liveMinute(), state.inbox,
         state.inboxRawCapped, state.canSeeDatingTestProfiles,
+        loadChatPrefs153(), /*155/13132 Archiv-Sig*/
         state.textDrafts]); /* 130/8407+133 */
       if (liveRenderSkip('datingMatches', box, sig)) return;
       preserveListUi(els.datingView, function () {
         box.replaceChildren();
-        if (state.inboxRawCapped) {
-          box.appendChild(el('p', 'flvc-note',
-            'Nur 100 neueste Match-Chats.' /* 133 */));
-        }
-        state.inbox.forEach(function (conv) {
-          box.appendChild(matchChatRow(conv, 'dating'));
-        });
+        appendDatingMatches155(box); /*155*/
       });
       liveRenderDone('datingMatches', box, sig);
     }).catch(function (e) {
@@ -12197,6 +12907,7 @@
          gesperrten Postfach (Sig-Skip frass sie). */
       els.inboxSearch ? els.inboxSearch.value : '',
       !!(els.inboxUnreadOnly && els.inboxUnreadOnly.checked),
+      loadChatPrefs153(), /*155/13132*/
       state.textDrafts]);
     if (liveRenderSkip('inboxLocked', els.inboxBody, sig)) {
       syncInboxControls(); return;
@@ -12238,6 +12949,7 @@
       !!(state.datingProfile &&
         isTrue(state.datingProfile.profile_created)),
       blockedIdSet(), state.canSeeDatingTestProfiles,
+      loadChatPrefs153(), /*155/13132*/
       state.textDrafts]); /* 130/8407+133 */
     if (liveRenderSkip('inbox', els.inboxBody, sig)) {
       syncInboxControls(); return;
@@ -12264,9 +12976,19 @@
     var q = foldSearchText(normalizeSearchQuery(
       els.inboxSearch.value)); /* 120/7402 */
     var unreadOnly = els.inboxUnreadOnly.checked;
+    var archivedHiddenInbox155 = 0;
     var list = (state.inbox || []).filter(function (c) {
       var unread = count(c.unread) || 0;
-      if (unreadOnly && unread === 0) return false;
+      var prefInbox155 = chatPref153(
+        chatPrefKey153('match', c.match_id));
+      /*155/13132: archiviert nur bei Suche sichtbar
+        (wie Chats-Liste), 13137: Markiert zaehlt im
+        Ungelesen-Filter wie dort. */
+      if (!q && prefFlags153(prefInbox155).archived) {
+        archivedHiddenInbox155++; return false;
+      }
+      if (unreadOnly && unread === 0 && !prefInbox155.u)
+        return false;
       if (!q) return true;
       /* 4449: Suche nur Name/@Name – Alt-Text ist nur Verlauf
          im Chat, keine durchsuchbare Nachricht mehr. */
@@ -12297,15 +13019,26 @@
       return;
     }
     if (!list.length) {
-      body.appendChild(emptyBox('🔎',
-        unreadOnly ? 'Keine ungelesenen Chats in den geladenen Match-Chats.'
+      body.appendChild(emptyBox(
+        archivedHiddenInbox155 && !q && !unreadOnly ? '📦' : '🔎',
+        archivedHiddenInbox155 && !q && !unreadOnly
+          ? 'Alle Match-Chats archiviert – in Chats → Archiv.'
+          : unreadOnly ? 'Keine ungelesenen Chats in den geladenen Match-Chats.'
           : 'Kein geladener Chat passt zu deiner Suche.'));
       return;
     }
     list.forEach(function (conv) {
       body.appendChild(matchChatRow(conv, 'inbox')); /* 112/6641 */
     });
+    if (archivedHiddenInbox155 && !q)
+      body.appendChild(el('p', 'flvc-note',
+        '📦 ' + archivedHiddenInbox155 +
+        (archivedHiddenInbox155 === 1
+          ? ' Match-Chat archiviert' : ' Match-Chats archiviert') +
+        ' – in Chats → Archiv.')); /*155/13132*/
   }
+  if (els.inboxSearch) els.inboxSearch.addEventListener('search', function () {
+    els.inboxSearch.dispatchEvent(new Event('input')); }); /*153/KI8 11972*/
   if (els.inboxSearch) els.inboxSearch.addEventListener('input', function () {
     syncInboxControls(); renderInbox();
   });
@@ -13159,6 +13892,7 @@
       else loadInbox(); /* 112/6641 */ return;
     }
     conv = freshConv;
+    clearMarked153(chatPrefKey153('match', conv.match_id)); /*153*/
     stopVoiceRecording(true, 'match'); discardVoicePreview('match');
     /* Snapshot 65 (1952): Ungelesen-Stand beim Öffnen festhalten. */
     state.matchReadGate = { matchId: conv.match_id,
@@ -13191,6 +13925,7 @@
     els.matchMeta.textContent = isDatingTestProfile(conv.user)
       ? '🤖 TEST-Profil · keine echte Person' /* 133 bleibt */
       : (conv.user && usernameLabel(conv.user.username)) || '';
+    els.matchMeta.title = els.matchMeta.textContent; /*153*/
       /* 138/9227 kein "Ihr habt ein Match" unter dem Namen */
     els.matchMessages.replaceChildren(loadingBox('Lädt …', function () { loadMatchMessages(true); })); /*139*/
     setStatus(els.matchStatus, '');
@@ -13315,6 +14050,7 @@
       var old = byId[String(m.id)];
       if (old) {
         if (!!old.read_at !== !!m.read_at || str(old.body) !== str(m.body) ||
+            str(old.edited_at) !== str(m.edited_at) || /*155/13128*/
             isTrue(old.mine) !== isTrue(m.mine) ||
             old.kind !== m.kind) {
           Object.assign(old, m); changed = true;
@@ -13682,6 +14418,7 @@
       var row = el('div', 'flvc-msg-row one145' +
         (mine145 ? ' mine' : '') + (grouped145 ? ' grouped' : ''));
       row.dataset.msgId = String(m.id); /* 119/7308 */
+      row.dataset.textId = String(m.text_id != null ? m.text_id : m.id); /*153/12006*/
       row.appendChild(avatar(mine145
         ? (state.myPerson || { display_name: 'Du' })
         : state.match.user, !mine145 && !grouped145));
@@ -13730,6 +14467,8 @@
         /* 130/8406: Text-Bubble wie Voice: eigene loeschen,
            fremde melden/blockieren (vorher gar keine Aktion). */
         var textBox = el('div', 'flvc-msg', cleanMessageText(m.body));
+        if (m.edited_at || isTrue(m.edited)) textBox.appendChild(
+          el('span', 'flvc-edited155', ' (bearbeitet)')); /*155/13128*/
         var tActions = el('div', 'flvc-voice-actions');
         if (isTrue(m.mine)) {
           tActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
@@ -13870,17 +14609,25 @@
             String(state.friend.user.id);
         })[0];
       if (freshFriend146 &&
-          nameOf(freshFriend146.user) !==
-            nameOf(state.friend.user)) {
+          (nameOf(freshFriend146.user) !==
+            nameOf(state.friend.user) ||
+           /*153: nur @name/Avatar gewechselt = Kopf trotzdem
+             frisch, sonst alter @name/altes Bild oben. */
+           usernameLabel(freshFriend146.user.username) !==
+             usernameLabel(state.friend.user.username) ||
+           str(freshFriend146.user.avatar_url) !==
+             str(state.friend.user.avatar_url))) {
         state.friend.user = Object.assign({},
           state.friend.user, freshFriend146.user);
         els.friendName.textContent = nameOf(freshFriend146.user);
         els.friendName.title = nameOf(freshFriend146.user);
         /*149/10324: Meta (@name) + Titel-Aria mit umbenennen
           (wie Match 148), sonst alter Name oben fuer SR. */
-        if (state.friend.mutualConfirmed)
+        if (state.friend.mutualConfirmed) {
           els.friendMeta.textContent =
             usernameLabel(freshFriend146.user.username) || '';
+          els.friendMeta.title = els.friendMeta.textContent;
+        } /*153*/
         if (els.friendName.parentElement)
           els.friendName.parentElement.setAttribute('aria-label',
             'Profil von ' + nameOf(freshFriend146.user) +
@@ -13894,6 +14641,7 @@
           els.friendAva.title = 'Profil von ' +
             nameOf(freshFriend146.user) + ' anzeigen';
         }
+        syncTextUi('friend'); /*155 Platzhalter/Titel neuer Name*/
       }
     }
     updateInboxBadge();
@@ -13949,8 +14697,16 @@
     var q = els.inboxSearch
       ? foldSearchText(normalizeSearchQuery(els.inboxSearch.value)) : '';
     var unreadOnly = !!(els.inboxUnreadOnly && els.inboxUnreadOnly.checked);
+    var archivedHiddenFriend155 = 0;
     var shown = threads.filter(function (t) {
-      if (unreadOnly && !(count(t.unread_count) > 0)) return false;
+      var prefFriend155 = chatPref153(
+        chatPrefKey153('single', t.user.id));
+      /*155/13132/13137 wie Match-Liste oben. */
+      if (!q && prefFlags153(prefFriend155).archived) {
+        archivedHiddenFriend155++; return false;
+      }
+      if (unreadOnly && !(count(t.unread_count) > 0) &&
+          !prefFriend155.u) return false;
       if (!q) return true;
       return foldQueryMatch([nameOf(t.user),
         usernameLabel(t.user.username), t.preview_text,
@@ -13958,7 +14714,9 @@
     });
     if (!shown.length) {
       body.appendChild(el('p', 'flvc-note',
-        'Kein Freunde-Chat passt zu deiner Suche.'));
+        archivedHiddenFriend155 && !q && !unreadOnly
+          ? '📦 Alle Freunde-Chats archiviert – in Chats → Archiv.'
+          : 'Kein Freunde-Chat passt zu deiner Suche.'));
       return;
     }
     shown.forEach(function (t) {
@@ -13977,20 +14735,29 @@
           (t.last_at ? '🎙️ Sprachnachricht' : ''))); /* 138 */
       row.appendChild(main);
       var side = el('div', 'flvc-inbox-side');
+      var inboxPref153 = chatPref153(
+        chatPrefKey153('single', t.user.id));
       side.appendChild(el('div',
         'flvc-wa-time' + (unread ? ' unread' : ''),
         waTime(t.last_at))); /* 116/7041 */
-      if (unread) side.appendChild(el('span', 'flvc-unread-dot',
-        unread > 99 ? '99+' : String(unread)));
+      prefSide153(side, inboxPref153, unread); /*153*/
       row.appendChild(side);
       row.setAttribute('aria-label', 'Freunde-Chat mit ' +
         nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : '') +
+        prefAria153(inboxPref153) + /*153*/
         (inboxFriendDraft ? ', Entwurf vorhanden' : '')); /* 133 */
       row.addEventListener('click', function () {
         openFriendVoice(t.user, { serverThread: true, mutual: !!t.mutualConfirmed });
       });
       body.appendChild(row);
     });
+    if (archivedHiddenFriend155 && !q)
+      body.appendChild(el('p', 'flvc-note',
+        '📦 ' + archivedHiddenFriend155 +
+        (archivedHiddenFriend155 === 1
+          ? ' Freunde-Chat archiviert'
+          : ' Freunde-Chats archiviert') +
+        ' – in Chats → Archiv.')); /*155/13132*/
     if (state.friendBadgePlus) {
       body.appendChild(el('p', 'flvc-note',
         'Zeigt höchstens deine 100 neuesten Freunde-Chats.'));
@@ -14026,6 +14793,7 @@
       toast('Nachrichten gehen nur mit gegenseitigen Freunden. Ihr müsst euch gegenseitig folgen.');
       loadFriends(); return;
     }
+    clearMarked153(chatPrefKey153('single', pid)); /*153*/
     stopVoiceRecording(true, 'friend'); discardVoicePreview('friend');
     /* 4642: Server-Thread allein oeffnet nur den Ladevorgang;
        Aufnehmen/Senden erst nach Mutual-Bestaetigung (Freunde-
@@ -14055,6 +14823,7 @@
     els.friendMeta.textContent = state.friend.mutualConfirmed
       ? (usernameLabel(person.username) || '')
       : 'Wird geprüft …'; /* 138/9227 kein Freunde-Satz */
+    els.friendMeta.title = els.friendMeta.textContent; /*153*/
     els.friendMessages.replaceChildren(
       loadingBox('Lädt …', function () { loadFriendMessages(true); })); /*139*/
     setStatus(els.friendStatus, '');
@@ -14160,6 +14929,7 @@
       if (old) {
         if (!!old.read_at !== !!m.read_at ||
             str(old.body) !== str(m.body) ||
+            str(old.edited_at) !== str(m.edited_at) || /*155/13128*/
             isTrue(old.mine) !== isTrue(m.mine) || old.kind !== m.kind) {
           Object.assign(old, m); changed = true;
         }
@@ -14375,6 +15145,7 @@
       var row = el('div', 'flvc-msg-row one145' +
         (mineF145 ? ' mine' : '') + (groupedF145 ? ' grouped' : ''));
       row.dataset.msgId = String(m.id); /* 119/7308 */
+      row.dataset.textId = String(m.text_id != null ? m.text_id : m.id); /*153/12006*/
       row.appendChild(avatar(mineF145
         ? (state.myPerson || { display_name: 'Du' })
         : state.friend.user, !mineF145 && !groupedF145));
@@ -14421,6 +15192,8 @@
       } else {
         /* 130/8404: Text-Bubble wie Voice (s. Match). */
         var fTextBox = el('div', 'flvc-msg', cleanMessageText(m.body));
+        if (m.edited_at || isTrue(m.edited)) fTextBox.appendChild(
+          el('span', 'flvc-edited155', ' (bearbeitet)')); /*155/13128*/
         var fActions = el('div', 'flvc-voice-actions');
         if (isTrue(m.mine)) {
           fActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
@@ -14573,16 +15346,21 @@
         : vp146 && vp146.contains(document.activeElement)
         ? (document.activeElement.classList &&
            document.activeElement.classList.contains('flvc-vp-wave')
-           ? 'wave' : 'play') : null;
+           ? 'wave'
+           : document.activeElement.classList &&
+             document.activeElement.classList.contains(
+               'flvc-x152-speed') ? 'speed' : 'play') : null;
       if (!a.paused) {
         return { src: a.getAttribute('src'), time: a.currentTime || 0,
                  playing: true, focused: !!focusKind146,
-                 focusKind: focusKind146 };
+                 focusKind: focusKind146,
+                 rate153: a.playbackRate }; /*153 Tempo*/
       }
       if (focusKind146 && !focusedOnly) {
         focusedOnly = { src: a.getAttribute('src'),
           time: a.currentTime || 0, playing: false, focused: true,
-          focusKind: focusKind146 };
+          focusKind: focusKind146,
+          rate153: a.playbackRate }; /*153 Tempo*/
       }
     }
     return focusedOnly;
@@ -14593,6 +15371,23 @@
     for (var i = 0; i < audios.length; i++) {
       var a = audios[i];
       if (a.getAttribute('src') !== saved.src) continue;
+      /*153: Tempo ueberlebt Re-Render (Polling), Knopf zeigt
+        denselben Stand statt wieder 1x zu behaupten. */
+      if ([1, 1.5, 2].indexOf(saved.rate153) !== -1) {
+        try { a.preservesPitch = true; } catch (e153) {}
+        a.playbackRate = saved.rate153;
+        var vp153 = a.closest ? a.closest('.flvc-vp146') : null;
+        var sp153 = vp153 && vp153.querySelector('.flvc-x152-speed');
+        if (sp153) {
+          sp153.textContent =
+            String(saved.rate153).replace('.', ',') + '×';
+          sp153.setAttribute('aria-label',
+            'Tempo der Sprachnachricht: aktuell ' +
+            sp153.textContent +
+            '. Tippen wechselt 1×, 1,5×, 2×');
+          sp153.title = sp153.getAttribute('aria-label');
+        }
+      }
       /* 119/7306: preload=none – Seek vor Metadaten ging auf
          manchen Geraeten auf 0 zurueck (Playback-Neustart). */
       var seek = function () {
@@ -14612,6 +15407,8 @@
         var vpR = a.closest ? a.closest('.flvc-vp146') : null;
         var focusEl = saved.focusKind === 'wave' && vpR
           ? vpR.querySelector('.flvc-vp-wave')
+          : saved.focusKind === 'speed' && vpR
+          ? vpR.querySelector('.flvc-x152-speed')
           : saved.focusKind === 'play' && vpR
           ? vpR.querySelector('.flvc-vp-play') : a;
         if (focusEl) {
@@ -14682,6 +15479,9 @@
         var AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) throw new Error('no webaudio');
         if (!voiceAudioCtx146) voiceAudioCtx146 = new AC();
+        if (voiceAudioCtx146.state === 'suspended' &&
+            voiceAudioCtx146.resume)
+          voiceAudioCtx146.resume().catch(function () {});
         return Promise.race([
           voiceAudioCtx146.decodeAudioData(buf),
           new Promise(function (_, reject147) {
@@ -14690,7 +15490,13 @@
             }, 8000);
           })]);
       }).then(function (decoded) {
-        var ch = decoded.getChannelData(0);
+        /*153: alle Kanaele - nur rechts hoerbares Audio war
+          sonst ehrlich flach, obwohl Stimme da ist. */
+        var chans153 = [];
+        for (var c153 = 0;
+             c153 < (decoded.numberOfChannels || 1); c153++)
+          chans153.push(decoded.getChannelData(c153));
+        var ch = chans153[0];
         /*149/10326: ceil statt floor - der Audio-Schwanz
           hinter 36*floor fehlte sonst in der Wellenform. */
         var bars = 36, peaks = [], per = Math.max(1,
@@ -14700,8 +15506,10 @@
           var step = Math.max(1, Math.floor(per / 64));
           for (var j = start; j < Math.min(ch.length, start + per);
                j += step) {
-            var v = Math.abs(ch[j]);
-            if (v > max) max = v;
+            for (var c2 = 0; c2 < chans153.length; c2++) {
+              var v = Math.abs(chans153[c2][j]);
+              if (v > max) max = v;
+            }
           }
           peaks.push(max);
         }
@@ -14718,7 +15526,10 @@
     if (voicePeaksKeys146.length > 60)
       delete voicePeaksCache146[voicePeaksKeys146.shift()];
     job.catch(function () {
-      delete voicePeaksCache146[cacheKey149];
+      /*153: verdraengter alter Job loescht nie den neueren
+        Cache-Eintrag derselben Quelle. */
+      if (voicePeaksCache146[cacheKey149] === job)
+        delete voicePeaksCache146[cacheKey149];
     });
     return job;
   }
@@ -14738,7 +15549,8 @@
     var wave = el('div', 'flvc-vp-wave');
     wave.tabIndex = 0;
     wave.setAttribute('role', 'slider');
-    wave.setAttribute('aria-label', 'Position der Sprachnachricht');
+    wave.setAttribute('aria-label',
+      'Position: ' + label); /*153 Absender/Dauer fuer SR*/
     wave.setAttribute('aria-valuemin', '0');
     wave.setAttribute('aria-valuemax', '100');
     wave.setAttribute('aria-valuenow', '0');
@@ -14746,11 +15558,36 @@
     var bars = [];
     for (var i = 0; i < 36; i++) {
       var bar = el('span', 'flvc-vp-bar pending');
-      bar.style.height = '18%';
+      bar.style.height = '12%'; /*153 pending = flach, kein Fake*/
       wave.appendChild(bar); bars.push(bar);
     }
+    wave.title = 'Wellenform lädt …'; /*153 ehrlich pending*/
     var time = el('span', 'flvc-vp-time',
       '0:00 / ' + voiceDurationLabel(durationMs));
+    /*153/11994 Tempo sofort im Player (nicht erst 2-s-Scan
+      der 152-Extras: kein Layout-Sprung, kein fehlender
+      Knopf). Scan erkennt ihn und legt keinen zweiten an. */
+    var speed153 = el('button', 'flvc-x152-btn flvc-x152-speed',
+      '1×');
+    speed153.type = 'button';
+    speed153.dataset.focusKey = 'vp-speed:' + voiceSrcKey147(src);
+    speed153.setAttribute('aria-label',
+      'Tempo der Sprachnachricht: aktuell 1×. ' +
+      'Tippen wechselt 1×, 1,5×, 2×');
+    speed153.title = speed153.getAttribute('aria-label');
+    speed153.addEventListener('click', function () {
+      var rates153 = [1, 1.5, 2];
+      var i153 = rates153.indexOf(audio.playbackRate);
+      try { audio.preservesPitch = true; } catch (e153) {}
+      audio.playbackRate = rates153[(i153 + 1) % 3];
+      speed153.textContent =
+        String(audio.playbackRate).replace('.', ',') + '×';
+      speed153.setAttribute('aria-label',
+        'Tempo der Sprachnachricht: aktuell ' +
+        speed153.textContent +
+        '. Tippen wechselt 1×, 1,5×, 2×');
+      speed153.title = speed153.getAttribute('aria-label');
+    });
     var waveState = 'pending', pendingSeek = null;
     function dur() {
       return isFinite(audio.duration) && audio.duration > 0
@@ -14788,6 +15625,7 @@
       waveState = 'loading';
       voicePeaks146(src).then(function (peaks) {
         waveState = 'ready';
+        wave.removeAttribute('title'); /*153 geladen*/
         peaks.forEach(function (v, idx) {
           if (bars[idx]) {
             bars[idx].style.height =
@@ -14882,6 +15720,8 @@
     wrap.appendChild(play);
     wrap.appendChild(wave);
     wrap.appendChild(time);
+    wrap.appendChild(speed153); /*153 Tempo*/
+    wrap.dataset.x152 = '1'; /*152-Scan: kein zweiter Knopf*/
     wrap.appendChild(audio);
     sync();
     return wrap;
@@ -15041,11 +15881,19 @@
         }
         ui.record.setAttribute('aria-label', recording
           ? 'Aufnahme stoppen'
+          : kind === 'room' && roomBlocked && state.room &&
+              isTrue(state.room.room_banned)
+            ? 'Sprachnachricht nicht möglich: du bist hier gesperrt'
+          : kind === 'room' && roomBlocked
+            ? 'Sprachnachricht nicht möglich: nur Teilnehmer' /*153/KI14*/
           : stopping ? 'Aufnahme wird beendet'
           : state.voicePending && state.voicePendingKind === kind
           ? 'Mikrofon wird geöffnet'
           : otherBusy ? 'Aufnahme läuft in einem anderen Chat'
-          : 'Sprachnachricht aufnehmen');
+          : preview ? 'Neue Sprachnachricht aufnehmen ' +
+              '(ersetzt die Vorschau erst nach Aufnahmestart)'
+          : 'Sprachnachricht aufnehmen'); /*153*/
+        ui.record.title = ui.record.getAttribute('aria-label');
         ui.record.classList.toggle('recording', recording);
         ui.record.setAttribute('aria-pressed',
           recording ? 'true' : 'false');
@@ -15056,8 +15904,12 @@
       if (ui.cancel) ui.cancel.hidden = !recording && !stopping &&
         !(state.voicePending && state.voicePendingKind === kind);
       if (ui.preview) ui.preview.hidden = !preview || recording;
-      if (ui.send) ui.send.disabled =
+      if (ui.send) { ui.send.disabled =
         !preview || !!state.busy['voice-send'] || roomBlocked;
+        ui.send.title = state.busy['voice-send']
+          ? 'Sprachnachricht wird gesendet'
+          : roomBlocked ? 'Sprachnachricht hier nicht möglich'
+          : 'Sprachnachricht senden'; } /*155*/
       /* 4942: Waehrend des Sendens Vorschau nicht verwerfbar –
          sonst 'geloescht', aber Server sendet sie trotzdem. */
       if (ui.discard) ui.discard.disabled = !!state.busy['voice-send'];
@@ -15249,7 +16101,13 @@
       toast('Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. Schreiben geht trotzdem – einfach unten ins Nachrichtenfeld tippen.');
       return;
     }
-    discardVoicePreview();
+    /*153: Vorschau erst ersetzen, wenn die neue Aufnahme
+      echt laeuft - Mikro-Fehler/Abbruch loescht sie nicht.
+      Nur ihr Abspielen pausiert fuer die Mikro-Frage. */
+    ['room', 'match', 'friend'].forEach(function (k153) {
+      var pa153 = voiceUi(k153).previewAudio;
+      if (pa153) pa153.pause();
+    });
     /* 4445: Generation entwertet spaete Mikrofon-Antworten
        (Verwerfen/Wechsel waehrend der Berechtigungsfrage). */
     var gen = ++state.voiceGen;
@@ -15394,6 +16252,7 @@
           syncVoiceUi();
         });
         try { rec.start(250); } catch (e) { voiceFailed(); return; }
+        discardVoicePreview(); /*153 erst jetzt ersetzt*/
         syncVoiceUi();
         scrollChatBottomIfNear(kind); /* 119/7305 Timer-Hoehe */
         var tick = function () {
@@ -15609,7 +16468,9 @@
   function deleteRoomVoiceMessage(m, btn) {
     var roomId = state.room ? state.room.id : m.room_id;
     confirmAction('Sprachnachricht löschen?',
-      'Diese Sprachnachricht wird für alle im Raum entfernt.',
+      isTrue(m.mine)
+        ? 'Diese Sprachnachricht wird für alle im Raum entfernt.'
+        : 'Moderation: Diese fremde Sprachnachricht wird für alle im Raum entfernt.', /*153/KI14*/
       'Ja, löschen', function () {
         return api('/chat-rooms/voice/' +
           encodeURIComponent(m.voice_id),
@@ -15703,6 +16564,9 @@
     var list = $('flvc-action-list');
     list.replaceChildren();
     $('flvc-action-title').textContent = nameOf(conv.user);
+    appendPrefActions153(list, { /*153*/
+      key: chatPrefKey153('single', conv.user.id),
+      name: nameOf(conv.user) });
     list.appendChild(actionButton('🚩 Melden',
       'An Moderation/Admin.' /* 133 */, false, function () {
       openReport({ kind: 'friend', userId: conv.user.id,
@@ -15847,6 +16711,9 @@
     var list = $('flvc-action-list');
     list.replaceChildren();
     $('flvc-action-title').textContent = nameOf(conv.user);
+    appendPrefActions153(list, { /*153*/
+      key: chatPrefKey153('match', conv.match_id),
+      name: nameOf(conv.user) });
     list.appendChild(actionButton('🚩 Melden',
       'An Moderation/Admin.' /* 133 */, false, function () {
       openReport({ kind: 'match', userId: conv.user.id, name: nameOf(conv.user) });
@@ -15869,6 +16736,8 @@
                       ['match_id', 'unmatched_match_id', 'deleted_match_id'],
                       conv.match_id))
                   throw actionMismatchError();
+                clearChatPref155(
+                  chatPrefKey153('match', conv.match_id)); /*155*/
                 toast(data && isTrue(data.already_unmatched)
                   ? 'Match war schon aufgehoben.' : 'Match aufgehoben.');
                 var wasInMatch = state.match &&
@@ -16165,8 +17034,15 @@
                 String(state.match.user.id);
             })[0];
             if (freshMatch146 &&
-                nameOf(freshMatch146.user) !==
-                  nameOf(state.match.user)) {
+                (nameOf(freshMatch146.user) !==
+                  nameOf(state.match.user) ||
+                 /*153 s. Freund: @name/Avatar/TEST-Wechsel*/
+                 usernameLabel(freshMatch146.user.username) !==
+                   usernameLabel(state.match.user.username) ||
+                 str(freshMatch146.user.avatar_url) !==
+                   str(state.match.user.avatar_url) ||
+                 isDatingTestProfile(freshMatch146.user) !==
+                   isDatingTestProfile(state.match.user))) {
               state.match.user = freshMatch146.user;
               els.matchName.textContent =
                 nameOf(freshMatch146.user);
@@ -16177,9 +17053,12 @@
                   'aria-label', 'Profil von ' +
                   nameOf(freshMatch146.user) + ' anzeigen');
               /*148/10234: Meta/Aria oben mit umbenennen*/
-              if (!isDatingTestProfile(freshMatch146.user))
-                els.matchMeta.textContent =
-                  usernameLabel(freshMatch146.user.username) || '';
+              els.matchMeta.textContent =
+                isDatingTestProfile(freshMatch146.user)
+                ? '🤖 TEST-Profil · keine echte Person'
+                : usernameLabel(freshMatch146.user.username) || '';
+              els.matchMeta.title = els.matchMeta.textContent;
+              /*153 TEST-Status oben ehrlich mitziehen*/
               if (els.matchAva) {
                 els.matchAva.replaceChildren(
                   avatar(freshMatch146.user, false, true));
@@ -16189,6 +17068,7 @@
                 els.matchAva.title = 'Profil von ' +
                   nameOf(freshMatch146.user) + ' anzeigen';
               }
+              syncTextUi('match'); /*155 Platzhalter/Titel neuer Name*/
             }
           }
           state.inboxUnread = inboxUnreadTotal(data);
@@ -16534,8 +17414,29 @@
     var voiceBusy = textVoiceBusy(kind); /* 129/8303 */
     var busyKey = 'text-send-' + kind + ':' + String(textTargetId(kind));
     ui.input.disabled = !gate || voiceBusy;
-    ui.input.placeholder = gate ? 'Nachricht …'
-      : 'Schreiben nicht möglich'; /* 138/9224 kurz */
+    /*155/KI22 13114: Platzhalter nennt den Thread wie
+      WhatsApp (Name oben = Ziel unten, kein Fremd-Chat). */
+    var threadName155 = kind === 'room'
+      ? cleanDisplayText(state.room && state.room.name, 40)
+      : kind === 'match'
+      ? (state.match && state.match.user
+          ? cleanDisplayText(nameOf(state.match.user), 40) : '')
+      : (state.friend && state.friend.user
+          ? cleanDisplayText(nameOf(state.friend.user), 40) : '');
+    var writeLabel155 = threadName155
+      ? 'Nachricht ' + (kind === 'room' ? 'in ' : 'an ') +
+        threadName155 + ' schreiben' : 'Nachricht schreiben';
+    ui.input.setAttribute('aria-label', writeLabel155);
+    /*153/KI14 (12033): Grund ehrlich statt pauschal zu. */
+    ui.input.placeholder = gate
+      ? (threadName155 ? 'Nachricht ' +
+          (kind === 'room' ? 'in ' : 'an ') + threadName155 + ' …'
+          : 'Nachricht …')
+      : state.sessionLost ? 'Bitte neu anmelden'
+      : kind === 'room' && state.room && isTrue(state.room.room_banned)
+        ? 'Du bist hier gesperrt'
+      : kind === 'room' ? 'Nur Teilnehmer können schreiben'
+      : 'Schreiben nicht möglich';
     ui.send.hidden = !gate || voiceBusy || !ui.input.value.trim();
     /* 138/9224 WhatsApp: Text da = Senden statt Mikro (nie
        beide Kreise), Aufnahme/Vorschau behaelt Mikro/Stopp. */
@@ -16543,6 +17444,21 @@
     if (mic138) mic138.hidden = gate && !voiceBusy &&
       !!ui.input.value.trim();
     ui.send.disabled = !!state.busy[busyKey];
+    /*155 13115: Limit (Raum 500, sonst 1000) schon beim
+      Tippen ehrlich: aria-invalid + Rest im Titel, Senden
+      bleibt tippbar und erklaert per Toast statt totem Knopf.*/
+    var max155 = kind === 'room' ? 500 : 1000;
+    var len155 = codePointLen(ui.input.value.trim());
+    var over155 = len155 > max155;
+    ui.input.setAttribute('aria-invalid', over155 ? 'true' : 'false');
+    ui.send.dataset.over155 = over155 ? '1' : '';
+    ui.send.title = state.busy[busyKey] ? 'Nachricht wird gesendet'
+      : over155 ? 'Zu lang: ' + len155 + '/' + max155 + ' Zeichen'
+      : len155 > max155 * 0.8
+        ? 'Textnachricht senden (' + len155 + '/' + max155 + ')'
+        : 'Textnachricht senden';
+    ui.send.setAttribute('aria-label', ui.send.title);
+    if (textViewVisible(kind)) syncThreadTitle155();
     /* 130/8408: mehrzeilig wie WhatsApp, Feld waechst bis
        120px mit (versteckt: keine Hoehe festnageln). */
     if (ui.input.tagName === 'TEXTAREA') {
@@ -16576,10 +17492,17 @@
         return q && ['room', 'match', 'friend'].indexOf(q.kind) !== -1 &&
           validId(q.targetId) != null &&
           typeof q.body === 'string' && q.body.trim() &&
-          q.body.length <= 1000 &&
+          /*153: Codepoints wie Server/Senden (UTF-16-Laenge
+            sperrte Emoji-Texte >500 Zeichen aus der Queue),
+            Raum max. 500, Einzel/Match max. 1000. */
+          codePointLen(q.body.trim()) <=
+            (q.kind === 'room' ? 500 : 1000) &&
           typeof q.client_msg_id === 'string' &&
           /^[A-Za-z0-9._:-]{1,64}$/.test(q.client_msg_id) &&
-          num(q.queued_at) > cut146;
+          num(q.queued_at) > cut146 &&
+          /*153: Zukunfts-Stempel (Uhr/Tamper) verfaellt ehrlich
+            statt ewig geparkt zu bleiben (5 Min. Toleranz). */
+          num(q.queued_at) <= Date.now() + 5 * 60 * 1000;
       }).slice(0, 40);
     } catch (e) { return []; }
   }
@@ -16651,16 +17574,28 @@
     danach ehrlich geparkt, neuer Versuch bei online/Start. */
   var queue147Attempts = {};
   var queue147Timer = null;
-  function queue147ScheduleRetry(clientId) {
+  function queue147ScheduleRetry(clientId, retryAfterSec153) {
+    /*153/KI35: laufender Timer verbrennt keine Versuche;
+      429-Retry-After des Servers wird respektiert (nie
+      frueher erneut senden als erlaubt, max. 10 Min).*/
+    if (queue147Timer) return;
     var n147 = (queue147Attempts[clientId] || 0) + 1;
     queue147Attempts[clientId] = n147;
-    if (n147 > 8 || queue147Timer) return;
+    if (n147 > 8) return;
+    var wait153 = Math.min(15000 * Math.pow(2, n147 - 1), 120000);
+    if (isFinite(retryAfterSec153) && retryAfterSec153 > 0)
+      wait153 = Math.max(wait153,
+        Math.min(retryAfterSec153 * 1000, 600000));
     queue147Timer = setTimeout(function () {
       queue147Timer = null;
       queue146Flush();
-    }, Math.min(15000 * Math.pow(2, n147 - 1), 120000));
+    }, wait153);
   }
   function queue146Flush() {
+    /*153/KI35: geparkt-Banner auch offline zeigen (Konto
+      bekannt), sonst wirkt Geparktes wie verloren.*/
+    if (state.myId != null && !queue146Flushing)
+      queue146Save(queue146Load());
     if (queue146Flushing || !navigator.onLine ||
         state.myId == null) return; /*147 erst mit Konto*/
     var list146 = queue146Load();
@@ -16710,7 +17645,7 @@
       } else if (!e || e.status !== 401) {
         /* Netz/408/429/5xx: begrenzt erneut versuchen.
            401: ehrlich geparkt, kein Retry-Sturm. */
-        queue147ScheduleRetry(q146.client_msg_id);
+        queue147ScheduleRetry(q146.client_msg_id, e && e.retryAfter); /*153*/
       }
     });
   }
@@ -16911,6 +17846,718 @@
     syncTextUi(kind);
   });
 
+  /*152 Chat WhatsApp Glass Neon Extras, 153 KI11/KI12/KI13
+    zusammengefuehrt: +-Sheet (Wuerfel crypto/Live/Gift ehrlich
+    ohne Fake-Room/-Buchung/Date-Pin/Umfrage/View-Once-Hinweis),
+    SmartReply regelbasiert aus letzter Nachricht (keine KI),
+    Suche im Chat mit Treffer-Navigation (KI12, ersetzt prompt),
+    Archiv/Stumm/Ungelesen echt in der Liste oben (KI12,
+    appendPrefActions153), Action-Sheet statt prompt-Menue
+    (KI11: Reply/Reaktionen/Msg-Pin/Weiterleiten/Bearbeiten/
+    Loeschen), Voice-Tempo 1/1,5/2x. fill() ueberschreibt
+    keinen Entwurf und fuellt nur den Composer der eigenen
+    Ansicht (kein versteckter Raum-Fallback), Date-Pin pro
+    Gespraech (kind+ID) statt pro Ansichtstyp (leakte sonst in
+    fremde Chats), Alt-Pins geloescht, Pin/Reaktion je Chat.
+    Ehrlich lokal wo kein Backend: Reaktion/Pin/Date-Pin nur
+    auf diesem Geraet, Geschenke nur im Live, hier wird
+    nichts gebucht. */
+  (function chatExtras152() {
+    function LS153(){return state.myId?'flv152chat:'+state.myId:null;} /*153 konto-gebunden*/
+    function load() { if(!LS153())return {}; try { var o = JSON.parse(localStorage.getItem(LS153()) || '{}');
+      return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
+      catch (e) { return {}; } }
+    var REACT155 = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
+    /*155/13123+13130: Speicher ehrlich begrenzen statt still
+      vollaufen (Quota-Fehler = Reaktion/Pin war weg, UI tat
+      so als ob). Nur gueltige Reaktionen/Pins behalten,
+      max. 300 Reaktionen (aelteste raus), save meldet Erfolg. */
+    function prune155(o) {
+      var reacts = [];
+      Object.keys(o).forEach(function (k) {
+        if (k.indexOf('react153:') === 0) {
+          if (REACT155.indexOf(o[k]) === -1) delete o[k];
+          else reacts.push(k);
+        } else if (k.indexOf('msgpin153:') === 0) {
+          var pin = o[k];
+          if (!pin || !/^[A-Za-z0-9_-]+$/.test(String(pin.id || '')) ||
+              typeof pin.text !== 'string' || !pin.text.trim())
+            delete o[k];
+          else pin.text = pin.text.slice(0, 160);
+        } });
+      while (reacts.length > 300) delete o[reacts.shift()];
+      return o; }
+    function save(o) { if (!LS153()) return false;
+      try { localStorage.setItem(LS153(),
+        JSON.stringify(prune155(o))); return true; }
+      catch (e) { return false; } }
+    function visibleInput() {
+      var ids = ['flvc-room-text-input', 'flvc-match-text-input', 'flvc-friend-text-input'];
+      for (var i = 0; i < ids.length; i++) { var n = $(ids[i]); if (n && n.offsetParent !== null && !n.disabled) return n; }
+      return null; /*153: nie verstecktes Feld eines anderen Chats*/
+    }
+    function viewKey() {
+      /*153: Pin/Reaktion je echtem Chat, nicht je Ansicht
+        (vorher teilten alle Raeume denselben Pin). */
+      var v = document.querySelector('.flvc-chatview:not([hidden])');
+      if (!v) return 'chat';
+      if (v.id === 'flvc-chat-view' && state.room)
+        return 'g:' + state.room.id;
+      if (v.id === 'flvc-match-view' && state.match)
+        return 'm:' + state.match.match_id;
+      if (v.id === 'flvc-friend-view' && state.friend &&
+          state.friend.user)
+        return 's:' + state.friend.user.id;
+      return v.id;
+    }
+    /*12026: Alt-Pins (nur Ansichtstyp) loeschen, nie anzeigen*/
+    (function () { var o = load(), dirty = false;
+      Object.keys(o).forEach(function (k) {
+        if (/^pin:flvc-(chat|match|friend)-view$/.test(k) || k === 'pin:chat') {
+          delete o[k]; dirty = true; } });
+      if (dirty) save(o); })();
+    function kindOfView(v) {
+      return !v ? null : v.id === 'flvc-match-view' ? 'match'
+        : v.id === 'flvc-friend-view' ? 'friend'
+        : v.id === 'flvc-chat-view' ? 'room' : null; }
+    function pinKey153() {
+      var v = document.querySelector('.flvc-chatview:not([hidden])');
+      var kind = kindOfView(v), id = kind ? textTargetId(kind) : null;
+      return (kind && id != null && String(id) !== '')
+        ? 'pin:' + kind + ':' + String(id) : null; }
+    function inputForBar(bar) {
+      var v = bar && bar.closest ? bar.closest('.flvc-chatview') : null;
+      if (!v || v.hidden) return null;
+      var n = v.querySelector('.flvc-text-input');
+      return (n && !n.disabled) ? n : null; }
+    /*12021-12024+KI12: Entwurf erhalten, nur anhaengen;
+      mit bar nur dessen Composer, ohne bar nur sichtbares
+      Feld (nie verstecktes Feld eines anderen Chats). */
+    function fill(text, bar) {
+      var n = bar ? inputForBar(bar) : visibleInput();
+      if (!n) { toast('Erst einen Chat öffnen – nichts eingefügt.'); return false; }
+      var cur = n.value;
+      n.value = cur.trim() ? cur.replace(/\s+$/, '') + '\n' + text : text;
+      n.dispatchEvent(new Event('input', { bubbles: true }));
+      try { n.focus({ preventScroll: true }); } catch (e) { n.focus(); }
+      try { n.setSelectionRange(n.value.length, n.value.length); } catch (e2) {}
+      return true; }
+    function dice153() { /*12021: crypto statt Math.random*/
+      try { var a = new Uint32Array(1);
+        do { crypto.getRandomValues(a); } while (a[0] >= 4294967292);
+        return 1 + (a[0] % 6); }
+      catch (e) { return 1 + Math.floor(Math.random() * 6); } }
+    /*12024: regelbasiert, ehrlich keine KI*/
+    function smartReplies153(bar) {
+      var v = bar && bar.closest ? bar.closest('.flvc-chatview') : null;
+      var msgs = v ? v.querySelectorAll('.flvc-msg') : [];
+      var last = '';
+      for (var i = msgs.length - 1; i >= 0; i--) { /*nie auf eigene*/
+        var w = msgs[i].closest ? msgs[i].closest('.flvc-msg-wrap') : null;
+        if (w && w.querySelector('.flvc-msg-who-mine145')) continue;
+        last = msgs[i].textContent.toLowerCase(); break; }
+      if (/wann|uhr|zeit|treffen/.test(last))
+        return ['Passt mir! 😊', 'Wann genau?', 'Heute Abend?'];
+      if (/\?/.test(last))
+        return ['Ja, gern! 😊', 'Erzähl mehr!', 'Gute Frage – du zuerst?'];
+      if (/danke|schön|schoen|toll|super/.test(last))
+        return ['Sehr gern! 😊', 'Freut mich!', 'Erzähl mehr!'];
+      return ['Klingt gut! 😊', 'Erzähl mehr!', 'Wann hast du Zeit?']; }
+    document.querySelectorAll('.flvc-voice-bar').forEach(function (bar) {
+      if (bar.dataset.x152) return; bar.dataset.x152 = '1';
+      var row = el('div', 'flvc-x152-row');
+      var plus = el('button', 'flvc-x152-btn', '+'); plus.type = 'button';
+      plus.setAttribute('aria-label', 'Mehr: Würfel, Live, Date-Pin, Umfrage');
+      plus.setAttribute('aria-expanded', 'false');
+      var search = el('button', 'flvc-x152-btn', '🔎'); search.type = 'button';
+      search.setAttribute('aria-label', 'Suche im Chat');
+      row.appendChild(plus); row.appendChild(search);
+      var chips = smartReplies153(bar).map(function (s) {
+        var c = el('button', 'flvc-x152-chip', s); c.type = 'button';
+        c.setAttribute('aria-label', 'Antwortvorschlag (regelbasiert, keine KI): ' + s);
+        c.addEventListener('click', function () { fill(c.textContent, bar); });
+        row.appendChild(c); return c; });
+      bar._x153chips = chips;
+      bar.insertBefore(row, bar.firstChild);
+      var sheet = el('div', 'flvc-x152-sheet'); sheet.hidden = true;
+      function closeSheet() { sheet.hidden = true;
+        plus.setAttribute('aria-expanded', 'false'); }
+      function item(label, fn) {
+        var b = el('button', 'flvc-x152-item', label); b.type = 'button';
+        b.addEventListener('click', function () { closeSheet(); fn(); });
+        sheet.appendChild(b);
+      }
+      item('🎲 Zauber-Würfel werfen', function () {
+        fill('🎲 Zauber-Würfel: ' + dice153() + ' gewürfelt!', bar);
+      });
+      item('📡 Live-Einladung', function () { /*12022 kein Fake-Room*/
+        fill('📡 Ich gehe auf Flivanto live – komm gern vorbei, ' +
+          'sobald mein Live-Room offen ist!', bar);
+      });
+      item('🎁 Geschenk (nur im Live)', function () { /*12023*/
+        toast('Geschenke gehen nur im Live (71 Stück). ' +
+          'Hier im Chat wird nichts gesendet oder gebucht.');
+        fill('🎁 Geschenke gibt es im Live-Stream – komm vorbei!', bar);
+      });
+      item('🗳️ Umfrage / Wer würde eher', function () {
+        fill('🗳️ Wer würde eher …? Antworte mit A oder B!', bar);
+      });
+      item('👁️ Einmal ansehen (View Once)', function () {
+        /*153: kein Fake-Schalter. Backend lehnt view_once
+          bei Text/Voice ehrlich ab, Bild geht im Einzel-
+          Chat nicht. Nichts wird gesendet. */
+        toast('Einmal ansehen gibt es in Flivanto noch nicht. ' +
+          'Text und Sprachnachricht bleiben im Chat sichtbar, ' +
+          'Bilder gehen im Einzel-Chat nicht. Es wurde nichts gesendet.');
+      });
+      item('📌 Date-Pin setzen (Treffpunkt/Zeit/Link)', function () {
+        var key = pinKey153();
+        if (!key) { toast('Erst einen Chat öffnen – kein Date-Pin gesetzt.'); return; }
+        var t = prompt('Date-Pin nur für diesen Chat (lokal auf ' +
+          'diesem Gerät): Treffpunkt, Uhrzeit oder Link');
+        t = t == null ? '' : String(t).trim().slice(0, 160);
+        if (!t) return;
+        var o = load(); o[key] = t; save(o); renderPin();
+      });
+      bar.appendChild(sheet);
+      plus.addEventListener('click', function () {
+        sheet.hidden = !sheet.hidden;
+        plus.setAttribute('aria-expanded', sheet.hidden ? 'false' : 'true'); });
+      sheet.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') { closeSheet(); plus.focus(); } });
+      /*153 KI12 (12017): Suche nur im offenen Chat, nur
+        geladene Nachrichten, Umlaut-Faltung wie Listen-
+        Suche, alle Treffer markiert, vor/zurueck, Zaehler.
+        Knoepfe (Melden/Blockieren) und Geloescht-Platz-
+        halter sind keine Treffer. */
+      var searchBar = el('div', 'flvc-search153');
+      searchBar.hidden = true;
+      var sInput = document.createElement('input');
+      sInput.type = 'search';
+      sInput.className = 'flvc-search153-input';
+      sInput.placeholder = 'Im Chat suchen (geladene Nachrichten) …';
+      sInput.setAttribute('aria-label',
+        'Suche im Chat, nur geladene Nachrichten');
+      sInput.maxLength = 80;
+      var sCount = el('span', 'flvc-search153-count', '');
+      sCount.setAttribute('aria-live', 'polite');
+      var sPrev = el('button', 'flvc-x152-btn', '↑');
+      sPrev.type = 'button';
+      sPrev.setAttribute('aria-label', 'Vorheriger Treffer');
+      var sNext = el('button', 'flvc-x152-btn', '↓');
+      sNext.type = 'button';
+      sNext.setAttribute('aria-label', 'Nächster Treffer');
+      var sClose = el('button', 'flvc-x152-btn', '✕');
+      sClose.type = 'button';
+      sClose.setAttribute('aria-label', 'Suche schließen');
+      searchBar.appendChild(sInput); searchBar.appendChild(sCount);
+      searchBar.appendChild(sPrev); searchBar.appendChild(sNext);
+      searchBar.appendChild(sClose);
+      bar.appendChild(searchBar);
+      var hits153 = [], hitIdx153 = -1, hitView155 = '';
+      function bubbleText153(m) {
+        var c = m.cloneNode(true);
+        /*155/13136: 'Sprachnachricht · 0:12' ist Meta, kein
+          Inhalt - Suche danach traf jede Voice. */
+        c.querySelectorAll('.flvc-voice-actions,.flvc-voice-meta,' +
+          '.flvc-x152-react,' +
+          '.flvc-x153-react,button,audio,img').forEach(function (x) { x.remove(); });
+        return c.textContent.trim();
+      }
+      function clearHits153() {
+        document.querySelectorAll(
+          '.flvc-x152-hit,.flvc-hit153-current').forEach(
+          function (m) {
+            m.classList.remove('flvc-x152-hit');
+            m.classList.remove('flvc-hit153-current');
+          });
+        hits153 = []; hitIdx153 = -1;
+      }
+      function showHit153(i) {
+        /*155/13136: leere Suche = kein Zaehler (Enter zeigte
+          '0 Treffer'); Chatwechsel/Poll-Rebuild macht ALLE
+          Treffer stale, nicht nur den ersten pruefen. */
+        if (!normalizeSearchQuery(sInput.value)) {
+          sCount.textContent = ''; return;
+        }
+        if (hits153.length && (hitView155 !== viewKey() ||
+            hits153.some(function (m) { return !m.isConnected; }))) {
+          runSearch153(); return;
+        }
+        if (!hits153.length) { sCount.textContent = '0 Treffer'; return; }
+        hitIdx153 = ((i % hits153.length) + hits153.length) %
+          hits153.length;
+        hits153.forEach(function (m, j) {
+          m.classList.toggle('flvc-hit153-current',
+            j === hitIdx153);
+        });
+        sCount.textContent = (hitIdx153 + 1) + '/' +
+          hits153.length;
+        hits153[hitIdx153].scrollIntoView({ block: 'center' });
+      }
+      function runSearch153() {
+        clearHits153();
+        hitView155 = viewKey(); /*155/13136*/
+        var q = foldSearchText(normalizeSearchQuery(sInput.value));
+        if (!q) { sCount.textContent = ''; return; }
+        var view = document.querySelector(
+          '.flvc-chatview:not([hidden])');
+        if (!view) { sCount.textContent = '0 Treffer'; return; }
+        view.querySelectorAll('.flvc-messages .flvc-msg')
+          .forEach(function (m) {
+            var t = bubbleText153(m);
+            if (!t || t === 'Nachricht gelöscht' ||
+                t === 'Nachricht von der Moderation entfernt' ||
+                t === 'Nachricht ohne Inhalt') return;
+            if (foldQueryMatch([t], q)) {
+              m.classList.add('flvc-x152-hit');
+              hits153.push(m);
+            }
+          });
+        if (hits153.length) showHit153(hits153.length - 1);
+        else sCount.textContent = '0 Treffer';
+      }
+      var searchTimer153 = null;
+      sInput.addEventListener('input', function () {
+        clearTimeout(searchTimer153);
+        searchTimer153 = setTimeout(runSearch153, 200);
+      });
+      sInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          showHit153(hitIdx153 + (ev.shiftKey ? -1 : 1));
+        } else if (ev.key === 'Escape') {
+          searchBar.hidden = true; clearHits153();
+        }
+      });
+      sPrev.addEventListener('click', function () {
+        showHit153(hitIdx153 - 1); });
+      sNext.addEventListener('click', function () {
+        showHit153(hitIdx153 + 1); });
+      sClose.addEventListener('click', function () {
+        searchBar.hidden = true; clearHits153();
+        sInput.value = ''; sCount.textContent = '';
+      });
+      search.addEventListener('click', function () {
+        searchBar.hidden = !searchBar.hidden;
+        if (!searchBar.hidden) { sInput.focus(); runSearch153(); }
+        else clearHits153();
+      });
+      /*155/13136: Suchleiste bleibt beim Chatwechsel offen
+        (gleiche Ansicht) - Treffer/Zaehler gehoerten zum
+        alten Chat, bis man tippte. */
+      setInterval(function () {
+        if (!searchBar.hidden && hitView155 &&
+            hitView155 !== viewKey()) runSearch153();
+      }, 2000);
+    });
+    /*153: eine renderPin fuer alle: KI13 pinKey153 (je
+      Gespraech) + idempotent (KI12/KI13: kein 3s-Flackern,
+      Fokus auf ✕ geht nicht verloren). KI12-Suchleiste oben
+      ersetzt die prompt-Suche (KI12/KI13). */
+    function renderPin() {
+      var key = pinKey153(), o = load(), t = key ? o[key] : null;
+      var v = document.querySelector('.flvc-chatview:not([hidden])');
+      var old = document.querySelector('.flvc-x152-pin');
+      /*12026: idempotent, kein 3s-Neuaufbau/Fokusverlust*/
+      if (old && t && old.dataset.key === key && old.dataset.text === t &&
+          v && old.parentNode === v) return;
+      if (old) old.remove();
+      if (!t || !v) return;
+      var card = el('div', 'flvc-x152-pin');
+      card.dataset.key = key; card.dataset.text = t;
+      var label = el('span', null, '📌 ' + t + ' (lokal, nur dieser Chat)');
+      card.appendChild(label);
+      var x = el('button', 'flvc-x152-btn', '✕'); x.type = 'button';
+      x.setAttribute('aria-label', 'Date-Pin entfernen');
+      x.addEventListener('click', function () {
+        var o2 = load(); delete o2[key]; save(o2); renderPin();
+      });
+      card.appendChild(x);
+      var msgs = v.querySelector('.flvc-messages');
+      if (msgs) v.insertBefore(card, msgs); else v.appendChild(card);
+    }
+    /*155/KI46 13356: versteckt keine DOM-Scans (Akku/Flackern)*/
+    setInterval(function () {
+      if (!document.hidden) renderPin();
+    }, 3000); renderPin();
+    /* Voice-Tempo + Reaktions-Badges + SmartReply-Refresh */
+    function scan() {
+      document.querySelectorAll('.flvc-voice-bar').forEach(function (bar) {
+        if (!bar._x153chips) return;
+        var next = smartReplies153(bar);
+        bar._x153chips.forEach(function (c, i) {
+          if (c.textContent !== next[i]) { c.textContent = next[i];
+            c.setAttribute('aria-label',
+              'Antwortvorschlag (regelbasiert, keine KI): ' + next[i]); } });
+      });
+      document.querySelectorAll('.flvc-vp146').forEach(function (vp) {
+        /*153: Player bringt Tempo-Knopf schon mit (dataset
+          gesetzt) - hier nur Fallback fuer Alt-Player, nie
+          ein zweiter Knopf, Label aus echtem Tempo. */
+        if (vp.dataset.x152 ||
+            vp.querySelector('.flvc-x152-speed')) return;
+        vp.dataset.x152 = '1';
+        var a0 = vp.querySelector('audio');
+        var rate0 = a0 && [1, 1.5, 2].indexOf(a0.playbackRate) !== -1
+          ? a0.playbackRate : 1;
+        var b = el('button', 'flvc-x152-btn flvc-x152-speed',
+          String(rate0).replace('.', ',') + '×'); b.type = 'button';
+        b.setAttribute('aria-label',
+          'Tempo der Sprachnachricht: aktuell ' + b.textContent +
+          '. Tippen wechselt 1×, 1,5×, 2×');
+        b.title = b.getAttribute('aria-label');
+        b.addEventListener('click', function () {
+          var a = vp.querySelector('audio'); if (!a) return;
+          var rates = [1, 1.5, 2], i = rates.indexOf(a.playbackRate);
+          try { a.preservesPitch = true; } catch (e153) {}
+          a.playbackRate = rates[(i + 1) % 3];
+          b.textContent = String(a.playbackRate).replace('.', ',') + '×';
+          b.setAttribute('aria-label',
+            'Tempo der Sprachnachricht: aktuell ' + b.textContent +
+            '. Tippen wechselt 1×, 1,5×, 2×');
+          b.title = b.getAttribute('aria-label');
+        });
+        vp.appendChild(b);
+      });
+    }
+    setInterval(function () { /*155/KI46 13356*/
+      if (!document.hidden) scan();
+    }, 2000); scan();
+    /*153/12001-12008: Action-Sheet statt prompt(): Reply mit
+      Zitat-Chip, Reaktionen (6, Toggle, nur dieses Geraet),
+      Pin getrennt vom Date-Pin (nur Geraet, Sprung zur
+      Nachricht), Weiterleiten (Eingabe+Kopieren), Bearbeiten
+      echt per Backend (nur eigene Textnachricht Freund/Match),
+      Loeschen ueber den echten Loeschen-Knopf der Bubble. */
+    function msgText153(m) {
+      var c = m.cloneNode(true);
+      c.querySelectorAll('.flvc-voice-actions,.flvc-x152-react,' +
+        '.flvc-x153-react,.flvc-edited155,button,audio,img').forEach(function (n) { n.remove(); }); /*155/13127*/
+      var t = c.textContent.replace(/\s+/g, ' ').trim();
+      if(!t&&m.querySelector('img'))return '🖼️ Bild'; return t || '🎙️ Sprachnachricht';
+    }
+    function rowOf153(m) {
+      return m.closest ? m.closest('.flvc-msg-row') : null;
+    }
+    function key153(m) {
+      /*155/13123: kein Text-Fallback (gleicher Text = gleiche
+        Reaktion auf fremder Nachricht). Ohne ID keine Reaktion. */
+      var r = rowOf153(m);
+      return (r && /^[A-Za-z0-9_-]+$/.test(r.dataset.msgId || ''))
+        ? viewKey() + ':' + r.dataset.msgId : null;
+    }
+    function placeholder155(text) {
+      return text === 'Nachricht gelöscht' ||
+        text === 'Nachricht von der Moderation entfernt' ||
+        text === 'Nachricht ohne Inhalt'; }
+    function renderReact153() {
+      var o = load(), dirty = false;
+      /*153 KI12: nur sichtbare Ansicht, Schluessel ist je Chat.
+        155/13124: Platzhalter (geloescht/moderiert) traegt
+        keine Reaktion mehr, gespeicherte wird entfernt. */
+      document.querySelectorAll(
+        '.flvc-chatview:not([hidden]) .flvc-msg').forEach(function (m) {
+        var k = key153(m), v = k ? o['react153:' + k] : null;
+        if (v && placeholder155(msgText153(m))) {
+          delete o['react153:' + k]; v = null; dirty = true; }
+        if (v && REACT155.indexOf(v) === -1) v = null;
+        var b = m.querySelector('.flvc-x153-react');
+        if (v && !b) m.appendChild(el('span', 'flvc-x153-react', v));
+        /*155/KI46 13355: gleicher Text nie neu schreiben (Mutation)*/
+        else if (v && b && b.textContent !== v) b.textContent = v;
+        else if (!v && b) b.remove();
+      });
+      if (dirty) save(o);
+    }
+    function renderMsgPin153() {
+      /*155/13125+13126: idempotent wie Date-Pin (vorher
+        Neuaufbau alle 2,5s = Fokus auf Pin-Knoepfen weg),
+        ID validiert, Text folgt Edit, geloeschte Nachricht
+        loest den Pin (kein Alt-Inhalt als Pin-Karte). */
+      var view = viewKey(), o = load(), pin = o['msgpin153:' + view];
+      var v = document.querySelector('.flvc-chatview:not([hidden])');
+      var old = document.querySelector('.flvc-x153-pin');
+      if (pin && (!/^[A-Za-z0-9_-]+$/.test(String(pin.id || '')) ||
+          !pin.text)) { delete o['msgpin153:' + view]; save(o); pin = null; }
+      if (pin && v) {
+        var row = v.querySelector('.flvc-msg-row[data-msg-id="' +
+          String(pin.id) + '"] .flvc-msg');
+        if (row) {
+          var now = msgText153(row);
+          if (placeholder155(now)) {
+            delete o['msgpin153:' + view]; save(o); pin = null;
+          } else if (now.slice(0, 160) !== pin.text) {
+            pin.text = now.slice(0, 160); save(o);
+          } } }
+      if (!pin || !v) { if (old) old.remove(); return; }
+      if (old && old.dataset.key === view &&
+          old.dataset.pinId === String(pin.id) &&
+          old.dataset.text === pin.text && old.parentNode === v) return;
+      if (old) old.remove();
+      var card = el('div', 'flvc-x153-pin');
+      card.dataset.key = view; card.dataset.pinId = String(pin.id);
+      card.dataset.text = pin.text;
+      var go = el('button', 'flvc-x153-pin-go',
+        '📌 Angeheftet (nur auf diesem Gerät): ' + pin.text);
+      go.type = 'button';
+      go.setAttribute('aria-label', 'Zur angehefteten Nachricht springen');
+      go.addEventListener('click', function () {
+        var r = v.querySelector('.flvc-msg-row[data-msg-id="' +
+          String(pin.id) + '"]');
+        if (r) { r.scrollIntoView({ block: 'center' });
+          r.classList.add('flvc-x152-hit');
+          setTimeout(function () { r.classList.remove('flvc-x152-hit'); }, 1600); }
+        else toast('Nachricht ist hier gerade nicht geladen.');
+      });
+      var x = el('button', 'flvc-x152-btn', '✕'); x.type = 'button';
+      x.setAttribute('aria-label', 'Anheftung entfernen');
+      x.addEventListener('click', function () {
+        var o2 = load(); delete o2['msgpin153:' + view];
+        save(o2); renderMsgPin153();
+      });
+      card.appendChild(go); card.appendChild(x);
+      var msgs = v.querySelector('.flvc-messages');
+      if (msgs) v.insertBefore(card, msgs);
+    }
+    setInterval(function () { if (document.hidden) return; /*155/KI46*/ renderReact153(); renderMsgPin153();
+      sweepQuote155(); }, 2500); /*155/13121 Chip-Waisen weg*/
+    function sweepQuote155() {
+      /*155/13121: Chip ohne Zitat im Feld (gesendet/geleert/
+        von Hand geloescht) ist eine Waise -> entfernen. */
+      document.querySelectorAll('.flvc-x153-quote').forEach(
+        function (chip) {
+          var n = chip._input155;
+          if (!n || !chip._prefix155 ||
+              n.value.indexOf(chip._prefix155) !== 0) {
+            if (n && n._quote155 === chip._prefix155)
+              n._quote155 = null;
+            chip.remove(); } });
+    }
+    function quoteChip153(text, m) {
+      /*155/13121+13122: Zitat in den Composer genau dieser
+        Ansicht (nie sichtbares Feld eines anderen Chats),
+        altes Zitat wird ersetzt statt gestapelt, Gesamtlaenge
+        bleibt im Limit (Raum 500 / 1:1 1000, Codepoints). */
+      var v = m && m.closest ? m.closest('.flvc-chatview') : null;
+      var n = v && !v.hidden ? v.querySelector('.flvc-text-input') : null;
+      if (!n || n.disabled) { toast('Erst einen Chat öffnen – nichts eingefügt.'); return; }
+      var draft = n.value;
+      if (n._quote155 && draft.indexOf(n._quote155) === 0)
+        draft = draft.slice(n._quote155.length);
+      var max = v.id === 'flvc-chat-view' ? 500 : 1000;
+      var room = max - Array.from(draft).length;
+      var snippet = Array.from(String(text)).slice(0, 120).join('');
+      var prefix = '↩️ „' + snippet + '“\n';
+      if (Array.from(prefix).length > room) {
+        var keep = room - 6; /* ↩️ „…“ + Zeilenumbruch */
+        if (keep < 10) { toast('Entwurf ist zu lang für ein Zitat (max. ' + max + ' Zeichen). Nichts eingefügt.'); return; }
+        snippet = Array.from(snippet).slice(0, keep - 1).join('') + '…';
+        prefix = '↩️ „' + snippet + '“\n';
+      }
+      document.querySelectorAll('.flvc-x153-quote').forEach(
+        function (c) { if (c._input155 === n) c.remove(); });
+      n.value = prefix + draft; n._quote155 = prefix;
+      n.dispatchEvent(new Event('input', { bubbles: true }));
+      var chip = el('div', 'flvc-x153-quote', prefix.trim());
+      chip._input155 = n; chip._prefix155 = prefix;
+      var x = el('button', 'flvc-x152-btn', '✕'); x.type = 'button';
+      x.setAttribute('aria-label', 'Zitat entfernen');
+      x.addEventListener('click', function () {
+        if (n.value.indexOf(prefix) === 0) {
+          n.value = n.value.slice(prefix.length);
+          n.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        n._quote155 = null; chip.remove(); n.focus();
+      });
+      chip.appendChild(x);
+      if (n.parentNode) n.parentNode.insertBefore(chip, n);
+      n.focus();
+    }
+    var sheet153 = null, sheetReturn155 = null;
+    function closeSheet153() {
+      /*155/13129: Fokus zurueck zur Nachricht statt body. */
+      if (sheet153) { sheet153.remove(); sheet153 = null;
+        if (sheetReturn155 && sheetReturn155.isConnected &&
+            sheetReturn155.focus) sheetReturn155.focus();
+        sheetReturn155 = null; }
+    }
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') closeSheet153();
+      else if (ev.key === 'Tab' && sheet153) { /*155/13129*/
+        var f = sheet153.querySelectorAll(
+          'button:not([disabled]),textarea:not([disabled])');
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault(); last.focus();
+        } else if (!ev.shiftKey &&
+            document.activeElement === last) {
+          ev.preventDefault(); first.focus(); } }
+    });
+    function openSheet153(m) {
+      closeSheet153();
+      var row = rowOf153(m), text = msgText153(m);
+      var mine = !!(row && row.classList.contains('mine'));
+      var isVoice = m.classList.contains('flvc-msg-voice');
+      var view = viewKey(); /*153 KI12: g:/m:/s:<id> je Chat*/
+      var kind = (view.indexOf('s:') === 0 ||
+          view === 'flvc-friend-view') ? 'friend'
+        : (view.indexOf('m:') === 0 ||
+          view === 'flvc-match-view') ? 'match' : 'room';
+      var delBtn = null;
+      m.querySelectorAll('button').forEach(function (b) {
+        if (/Löschen/.test(b.textContent)) delBtn = b;
+      });
+      sheet153 = el('div', 'flvc-x153-overlay');
+      var box = el('div', 'flvc-x153-sheet');
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true'); /*155/13129*/
+      box.setAttribute('aria-label', 'Nachrichten-Aktionen');
+      var reacts = el('div', 'flvc-x153-reacts');
+      var reactKey155 = key153(m);
+      var curReact155 = reactKey155
+        ? load()['react153:' + reactKey155] : null;
+      REACT155.forEach(function (e) {
+        var b = el('button', 'flvc-x153-emoji' +
+          (curReact155 === e ? ' flvc-x153-emoji-on155' : ''), e);
+        b.type = 'button';
+        /*155/13124: aktive Reaktion sichtbar + aria-pressed,
+          Platzhalter/ohne ID ehrlich deaktiviert. */
+        b.setAttribute('aria-pressed',
+          curReact155 === e ? 'true' : 'false');
+        b.disabled = !reactKey155 || placeholder155(text);
+        b.setAttribute('aria-label', 'Reaktion ' + e +
+          ' (nur auf diesem Gerät)' +
+          (curReact155 === e ? ', aktiv, tippen entfernt sie' : ''));
+        b.addEventListener('click', function () {
+          var o = load(), k = 'react153:' + reactKey155;
+          if (o[k] === e) delete o[k]; else o[k] = e;
+          if (!save(o)) toast('Reaktion konnte auf diesem Gerät nicht gespeichert werden (Speicher voll?).');
+          renderReact153(); closeSheet153();
+        });
+        reacts.appendChild(b);
+      });
+      box.appendChild(reacts);
+      box.appendChild(el('p', 'flvc-x153-note',
+        'Reaktion & Anpinnen: nur auf diesem Gerät.'));
+      function item(label, fn) {
+        var b = el('button', 'flvc-x153-item', label); b.type = 'button';
+        b.addEventListener('click', function () { closeSheet153(); fn(); });
+        box.appendChild(b); return b;
+      }
+      if (!placeholder155(text)) item('↩️ Antworten', function () {
+        quoteChip153(text, m); /*155/13122*/
+      });
+      if (!placeholder155(text)) item('📋 Kopieren', function () {
+        if (navigator.clipboard && navigator.clipboard.writeText)
+          navigator.clipboard.writeText(text).then(function(){toast('Kopiert.');},function(){toast('Kopieren ging nicht.');});
+        else toast('Kopieren geht hier nicht.');
+      });
+      var oPin = load(), pinned = oPin['msgpin153:' + view] &&
+        String(oPin['msgpin153:' + view].id) ===
+        String(row && row.dataset.msgId);
+      if (pinned || (!placeholder155(text) && row &&
+          /^[A-Za-z0-9_-]+$/.test(row.dataset.msgId || '')))
+      item(pinned ? '📌 Anheftung lösen' : '📌 Anpinnen', function () {
+        var o = load();
+        if (pinned) delete o['msgpin153:' + view];
+        else o['msgpin153:' + view] = {
+          id: row.dataset.msgId, text: text.slice(0, 160) };
+        if (!save(o)) toast('Anpinnen konnte auf diesem Gerät nicht gespeichert werden (Speicher voll?).');
+        renderMsgPin153(); /*155/13126*/
+      });
+      if (mine && !isVoice && kind !== 'room' &&
+          row && (row.dataset.textId || row.dataset.msgId)) {
+        var editBtn = el('button', 'flvc-x153-item', '✏️ Bearbeiten');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', function () {
+          var ta = el('textarea', 'flvc-x153-edit');
+          ta.value = text; editBtn.disabled=true; ta.rows = 3; ta.maxLength = 1000; /*155/13127 Marker steht nicht im Text*/
+          ta.setAttribute('aria-label', 'Nachricht bearbeiten');
+          var saveB = el('button', 'flvc-x153-item', '💾 Speichern');
+          saveB.type = 'button';
+          saveB.addEventListener('click', function () {
+            var val = ta.value.trim();
+            if (!val) { toast('Nachricht darf nicht leer sein.'); return; }
+            if (val === text.trim()) { toast('Nichts geändert.'); closeSheet153(); return; } /*155/13127*/
+            saveB.disabled = true; cancelB.disabled = true;
+            api('/chat-rooms/' + kind + '-text/' +
+              encodeURIComponent(row.dataset.textId || row.dataset.msgId) +
+              '/edit', { method: 'POST', body: { body: val } })
+              .then(function (data) {
+                if (!data || !data.body) throw new Error('Bearbeiten nicht bestätigt.'); val=data.body;
+                m.childNodes.forEach(function (n) {
+                  if (n.nodeType === 3) n.textContent = '';
+                });
+                m.insertBefore(document.createTextNode(val),
+                  m.firstChild);
+                if (!m.querySelector('.flvc-edited155'))
+                  m.appendChild(el('span', 'flvc-edited155',
+                    ' (bearbeitet)')); /*155/13127+13128*/
+                renderMsgPin153(); /* Pin-Text folgt Edit */
+                toast(data.unchanged ? 'Nichts geändert.'
+                  : 'Nachricht bearbeitet.'); closeSheet153();
+              }).catch(function (e) {
+                saveB.disabled = false; cancelB.disabled = false;
+                toast(e.message || 'Bearbeiten ging nicht.');
+              });
+          });
+          var cancelB = el('button', 'flvc-x153-item', '✕ Abbrechen');
+          cancelB.type = 'button'; /*155/13127*/
+          cancelB.addEventListener('click', function () {
+            ta.remove(); saveB.remove(); cancelB.remove();
+            editBtn.disabled = false; editBtn.focus(); });
+          box.appendChild(ta); box.appendChild(saveB);
+          box.appendChild(cancelB); ta.focus();
+          try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e155) {}
+        });
+        box.appendChild(editBtn);
+      }
+      if (delBtn) item('🗑️ Löschen', function () { delBtn.click(); });
+      item('✕ Schließen', function () {});
+      sheetReturn155 = document.activeElement;
+      sheet153.appendChild(box);
+      sheet153.addEventListener('click', function (ev) {
+        if (ev.target === sheet153) closeSheet153();
+      });
+      document.body.appendChild(sheet153);
+      var first = box.querySelector('button');
+      if (first) first.focus();
+    }
+    var press153 = null, pressXY155 = null, pressOpened155 = 0;
+    document.addEventListener('contextmenu', function (ev) {
+      var m = ev.target.closest && ev.target.closest('.flvc-msg');
+      if (!m) return;
+      ev.preventDefault();
+      /*155/13129: Android feuert contextmenu nach Langdruck
+        zusaetzlich - nicht doppelt oeffnen/Fokus klauen. */
+      if (Date.now() - pressOpened155 < 700 && sheet153) return;
+      openSheet153(m);
+    });
+    document.addEventListener('touchstart', function (ev) {
+      var m = ev.target.closest && ev.target.closest('.flvc-msg');
+      if (!m || ev.target.closest('button,audio')) return;
+      var t = ev.touches && ev.touches[0];
+      pressXY155 = t ? [t.clientX, t.clientY] : null;
+      press153 = setTimeout(function () {
+        pressOpened155 = Date.now(); openSheet153(m); }, 550);
+    }, { passive: true });
+    document.addEventListener('touchmove', function (ev) {
+      /*155/13129: kleine Fingerbewegung ist kein Scrollen. */
+      var t = ev.touches && ev.touches[0];
+      if (press153 && t && pressXY155 &&
+          Math.hypot(t.clientX - pressXY155[0],
+            t.clientY - pressXY155[1]) > 12) {
+        clearTimeout(press153); press153 = null; }
+    }, { passive: true });
+    ['touchend', 'touchcancel'].forEach(function (t) {
+      document.addEventListener(t, function () {
+        if (press153) { clearTimeout(press153); press153 = null; }
+      }, { passive: true });
+    });
+  })();
+
   /* ================= Start ================= */
   setView('rooms');
   /*146: Home-Suche landet echt in der Personensuche (Freunde)
@@ -16919,7 +18566,7 @@
     var start146 = new URLSearchParams(location.search);
     if (start146.get('view') === 'friends') {
       showTab('friends');
-      var qStart146 = (start146.get('q') || '').slice(0, 80);
+      var qStart146 = Array.from(start146.get('q') || '').slice(0, 80).join(''); /*153/KI8 11971 Emoji nie halb*/
       if (qStart146 && els.peopleSearch) {
         els.peopleSearch.value = qStart146;
         els.peopleSearch.dispatchEvent(new Event('input'));
