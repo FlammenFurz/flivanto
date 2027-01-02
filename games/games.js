@@ -1,3 +1,26 @@
+// Snapshot 139 (KI4, Aufgaben 9331-9340): Maximum
+// Design Glas/Neon/3D-Hologramm Spieleliste (CSS
+// 139, genau 8 inkl. Kniffel, Handy uebersichtlich/
+// schnell, keine Funktion geaendert), Raum genau 1:
+// Dedupe-Schluessel voll+getrimmt (64er-Kuerzung/
+// Leerzeichen ergaben Doppel-/Geist-Raeume), Code-
+// Dedupe, Shell-Tab-Ziel generisch, Create-Key bei
+// definitivem 4xx frei (Retry kein toter Key).
+// Tab/App/Back beendet weiter (129-138). mensch-
+// Datei nicht angefasst. AUDIT139-KI4. Basis:
+// Snapshot 138 (KI6, Aufgaben 9251-9260): genau 8
+// Spiele (Icons fest, Live-Katalog kann Katalog nicht
+// mehr toeten), EIN Zauber-Wuerfel Mitte immer sichtbar
+// (auch ohne players, aktive Farbe nur playing+bekannt,
+// sonst neutral), rollt gerade ueber Brett (138/137,
+// Modul-Fail -> lokaler Fallback statt gar kein Roll),
+// Figuren Hin+Rueck um/gleiches Feld auf, sequentiell
+// 980ms, Raum Tab/App/Back beendet auch finished/
+// Nichtmitglied-Ansicht, Liste genau 1 je Ersteller
+// (erst gueltig, dann dedupe, alle Host-IDs), Host ohne
+// Mitgliedschafts-Zeile zaehlt wie Mitglied (Pending-
+// Leave toetet eigenen Raum nicht). mensch3d138.js,
+// Refs eigener Dateien ?v=135. AUDIT138-KI6. Basis:
 // Snapshot 137 (KI5, Aufgaben 9141-9150): EIN Zauber-
 // Wuerfel Brettmitte, aktive Farbe nur wenn wirklich
 // dran (sonst neutral, keine Farb-Luege, Wuerfel bleibt
@@ -9,7 +32,7 @@
 // (Timer/WAAPI/Funken/Knock-Registry, Raumwechsel
 // raeumt alles inkl. Scene-Klasse + rollingUntil).
 // mensch3d137.js erstellt Integrator (Aliase 137 +
-// P1-Cancel dort). Refs ?v=133. AUDIT137-KI5.
+// P1-Cancel dort). Refs ?v=135. AUDIT137-KI5.
 // Snapshot 137 (KI1, Aufgaben 8901-8910, Version
 // 2027.01.02-133): EIN Zauber-Wuerfel Brettmitte
 // aktive Farbe, rollt echt gerade ueber Spielfeld
@@ -18,7 +41,7 @@
 // Hauswuerfel weg (rollCenterDie135). Unnoetige
 // Texte im Spielebereich entfernt/gekuerzt (Kopf/
 // Schritte, Ansicht-Hinweise, doppelte Status-
-// Saetze), Regeln/Status bleiben. Refs ?v=133.
+// Saetze), Regeln/Status bleiben. Refs ?v=135.
 // AUDIT135-KI1. Basis 134:
 // Snapshot 134 (KI1, Aufgaben 8801-8810, Version
 // 2027.01.02-133): Zauber-Mensch Wuerfel rollt RICHTIG:
@@ -3397,36 +3420,18 @@
   // nur das Symbol liefern, nie ein neuntes Spiel einschleusen.
   // Live-kompatibel: dieselben Spiel-IDs und Felder
   // (type/title/icon/min/max/category) wie die Live-Liste.
-  var liveGames = Array.isArray(window.FLIVANTO_LIVE_GAMES)
-    ? window.FLIVANTO_LIVE_GAMES : [];
-  function liveIcon(type, fallback) {
-    var g = liveGames.find(function (x) { return x && x.type === type; });
-    var icon = (g && typeof g.icon === 'string' && g.icon) || fallback;
-    // 127: Nur EIN Zeichen in die Kartenkachel - der
-    // Live-Katalog liefert z. B. Kniffel als 5 Wuerfel,
-    // das lief in der 42px-Kachel ueber/wurde
-    // abgeschnitten. Segmenter haelt ZWJ-/VS16-Emoji
-    // zusammen, Fallback: erstes Codepoint-Zeichen.
-    try {
-      if (typeof Intl !== 'undefined' && Intl.Segmenter) {
-        var seg = new Intl.Segmenter(undefined,
-          { granularity: 'grapheme' });
-        var first = seg.segment(icon)[Symbol.iterator]().next();
-        if (first && first.value && first.value.segment)
-          return first.value.segment;
-      }
-    } catch (e127) {}
-    var chars = Array.from(icon);
-    return chars.length ? chars[0] +
-      (chars[1] === '\uFE0F' ? chars[1] : '') : fallback;
-  }
+  // 138: Icons fest wie Kniffel/Mau-Mau/Domino/Memory/
+  // Quiz. Vorher lieferte der Live-Katalog das Icon fuer
+  // Mensch/Vier/Tic, validateCatalog verlangte aber exakt
+  // 🎲/🔴/❌ - ein anderes Live-Icon machte catalogOk
+  // false und sperrte alle 8 Spiele + Raum-Erstellung.
   var games = [
     { type: 'ludo', title: 'Mensch ärgere dich nicht',
-      icon: liveIcon('ludo', '🎲'), min: 2, max: 4, category: 'board' },
+      icon: '🎲', min: 2, max: 4, category: 'board' },
     { type: 'vier-gewinnt', title: 'Vier gewinnt',
-      icon: liveIcon('vier-gewinnt', '🔴'), min: 2, max: 2, category: 'board' },
+      icon: '🔴', min: 2, max: 2, category: 'board' },
     { type: 'tic-tac-toe', title: 'Tic-Tac-Toe',
-      icon: liveIcon('tic-tac-toe', '❌'), min: 2, max: 2, category: 'board' },
+      icon: '❌', min: 2, max: 2, category: 'board' },
     { type: 'kniffel', title: 'Kniffel',
       // 127: 2 Wuerfel passen in die Kartenkachel und
       // unterscheiden sich vom Mensch-Wuerfel; die
@@ -3490,6 +3495,8 @@
       Object.keys(RULES).length === 8 &&
       Object.keys(PREVIEWS).length === 8 &&
       Object.keys(SHORT).length === 8 &&
+      Object.keys(NOTES).length === 8 &&
+      Object.keys(ALIASES).length === 8 &&
       list.every(function (g) { return !!SHORT[g.type]; });
   }
   var catalogOk = validateCatalog(games);
@@ -4241,9 +4248,15 @@
   }
   function retryPendingLeave130() {
     pendingLeaves132().forEach(function (id) {
-      if (typeof currentRoom !== 'undefined' && currentRoom &&
-          String(currentRoom.id) === String(id) &&
-          typeof meInRoom === 'function' && meInRoom()) {
+      // 138: Host zaehlt wie Mitglied - ohne Mitglieds-
+      // Zeile (Erstell-Race) toetete der Pending-Retry
+      // den eigenen, gerade geoeffneten Raum.
+      var inOwn138 = typeof currentRoom !== 'undefined' &&
+        currentRoom && String(currentRoom.id) === String(id) &&
+        ((typeof meInRoom === 'function' && meInRoom()) ||
+         (typeof roomMeId !== 'undefined' && roomMeId != null &&
+          currentRoom.hostId === roomMeId));
+      if (inOwn138) {
         pendingLeaveDone132(id); return; // wieder drin
       }
       // 134: In neuem Raum nie Alt-Leave senden - Server
@@ -4337,20 +4350,27 @@
     if (typeof currentRoom === 'undefined' || !currentRoom)
       return false;
     var room129 = currentRoom;
-    if (room129.status === 'finished') return false;
     var isHost129 = typeof roomMeId !== 'undefined' &&
       roomMeId != null && room129.hostId === roomMeId;
     var me129 = typeof meInRoom === 'function' ? meInRoom() : null;
-    if (!me129 && !isHost129) return false;
-    // 133: Leave schon unterwegs (Doppel-Trigger) darf die
-    // Ansicht nicht im toten Raum stehen lassen.
-    sendLeave129(room129.id, reason);
+    // 138: auch finished/Nichtmitglied-Ansicht raeumen.
+    // Vorher blieb der beendete/fremde Raum bei Tab/App-
+    // Wechsel als Geist-Ansicht stehen (Reopen/Revanche
+    // auf totem Raum, genau-1 kaputt). Mitglied/Host
+    // sendet Leave (finished: nur Mitgliedschaft weg,
+    // Chat bleibt serverseitig), sonst nur Ansicht weg.
+    if (me129 || isHost129) sendLeave129(room129.id, reason);
+    else exitLeave129Room = String(room129.id); // 138 BFCache
     if (reason !== 'pagehide' && reason !== 'beforeunload') {
       if (typeof clearRoom === 'function') clearRoom();
       if (typeof roomMsg === 'function')
-        roomMsg(isHost129
+        roomMsg(room129.status === 'finished'
+          ? 'Beendeter Raum verlassen – zurück zur Raumliste.'
+          : isHost129
           ? 'Raum beendet – du hast den Spiele-Raum verlassen.'
-          : 'Spiele-Raum verlassen – dein Platz ist frei / ein Bot übernimmt.');
+          : me129
+          ? 'Spiele-Raum verlassen – dein Platz ist frei / ein Bot übernimmt.'
+          : 'Zurück zur Raumliste.');
       if (typeof loadPublicRooms === 'function')
         loadPublicRooms(true); // Liste sofort auto-live
     }
@@ -4418,11 +4438,25 @@
         : (d129 && d129.type) || '';
       // Shell meldet Tabwechsel (Koordinator) oder Bereich
       // wechselt weg: Raum sofort verlassen/beenden.
+      // 139: Ziel generisch mitlesen - Shell-Tabs
+      // jenseits der festen Liste (Wallet/Support/
+      // Admin/...) beenden den Raum genauso; Ziel
+      // Spiele selbst beendet nie.
+      var target139 = d129 && typeof d129 === 'object'
+        ? String(d129.tab || d129.area ||
+            d129.target || '').toLowerCase() : '';
+      var toGames139 = ['games', 'spiele', 'game',
+        'spiele-raum'].indexOf(target139) >= 0;
       if (['flivanto:tab-change', 'flivanto:area-change',
            'flivanto:leave-games', 'flivanto:open-home',
            'flivanto:open-dating', 'flivanto:open-chat',
            'flivanto:open-live', 'flivanto:open-profile',
-           'flivanto:open-news'].indexOf(type129) >= 0)
+           'flivanto:open-news', 'flivanto:open-wallet',
+           'flivanto:open-support', 'flivanto:open-admin',
+           'flivanto:open-settings'].indexOf(type129) >= 0
+          ? !toGames139
+          : !!(target139 && !toGames139 &&
+              /tab|area|open|leave/.test(type129)))
         leaveRoomOnExit129('tab');
     });
   }
@@ -6099,8 +6133,8 @@
       // neuen Raum (Morph-Knoten). Modul-Cancel macht reset().
       if (typeof cancelCenterDieRoll137 === 'function')
         cancelCenterDieRoll137(document);
-      document.querySelectorAll('.magic-spark137,' +
-        '.magic-spark135').forEach(function (sp137) {
+      document.querySelectorAll('.magic-spark138,' +
+        '.magic-spark137,.magic-spark135').forEach(function (sp137) {
         if (sp137.remove) sp137.remove();
         else if (sp137.parentNode)
           sp137.parentNode.removeChild(sp137);
@@ -6168,10 +6202,15 @@
     roomMeId = currentRoom ? seatText123(d.room.my_user_id) : null;
     // 129: wieder Mitglied (neu erstellt/beigetreten) =
     // naechstes Verlassen sendet wieder Leave.
+    // 138: Host zaehlt wie Mitglied (s. retryPending) -
+    // sonst blockierte die alte Exit-Marke den naechsten
+    // Tab-Leave und die Pending-Marke blieb stehen.
+    var ownRoom138 = !!(currentRoom && (meInRoom() ||
+      (roomMeId != null && currentRoom.hostId === roomMeId)));
     if (currentRoom && exitLeave129Room ===
-        String(currentRoom.id) && meInRoom())
+        String(currentRoom.id) && ownRoom138)
       exitLeave129Room = null;
-    if (currentRoom && meInRoom() &&
+    if (currentRoom && ownRoom138 &&
         typeof pendingLeaveDone132 === 'function')
       pendingLeaveDone132(currentRoom.id); // 132 nur eigene
     if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
@@ -6609,7 +6648,7 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D137 || // 137
+  var mensch3d120 = window.FlivantoMensch3D138 || // 138
     window.FlivantoMensch3D137 ||
     window.FlivantoMensch3D135 ||
     window.FlivantoMensch3D134 || // 134
@@ -7739,7 +7778,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d137-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d137="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -7913,8 +7952,9 @@
   // dabei exakt auf ihrem Feld (left/top nie angefasst).
   function cancelCenterDieRoll137(root137) {
     if (!root137 || !root137.querySelectorAll) return;
-    root137.querySelectorAll('.ludo-center-die137,' +
-      '.ludo-center-die135,.ludo-center-die134,' +
+    root137.querySelectorAll('.ludo-center-die138,' +
+      '.ludo-center-die137,.ludo-center-die135,' +
+      '.ludo-center-die134,' +
       '.ludo-center-die130,.ludo-center-die129')
       .forEach(function (c137) {
         (c137._dieRollTimers137 || []).forEach(function (t137) {
@@ -7946,6 +7986,7 @@
         if (c137.classList) {
           c137.classList.remove('dice-rolling134');
           c137.classList.remove('dice-rolling137');
+          c137.classList.remove('dice-rolling138');
         }
         var die137 = c137.querySelector &&
           c137.querySelector('.dice3d');
@@ -7982,22 +8023,31 @@
   // mit identischer Linie/Zeit/Drehung. Reduced Motion:
   // kein Rollen/Umwerfen, Ergebnis steht klar.
   function diceRollOverBoard134(box) {
-    if (mensch3d120 && mensch3d120.rollCenterDie137)
-      return mensch3d120.rollCenterDie137(box,
+    // 138: Modul-Fail (false: kein Mitte-Knoten/WAAPI-
+    // Fehler) darf nicht "gar kein Roll" heissen - dann
+    // lokaler Fallback unten, gleiche Linie/Zeit. Vorher
+    // gab das blinde return false den Roll einfach auf.
+    var rolled138 = false;
+    if (mensch3d120 && mensch3d120.rollCenterDie138)
+      rolled138 = mensch3d120.rollCenterDie138(box,
         { reduced: reducedMotion() });
-    if (mensch3d120 && mensch3d120.rollCenterDie135)
-      return mensch3d120.rollCenterDie135(box,
+    else if (mensch3d120 && mensch3d120.rollCenterDie137)
+      rolled138 = mensch3d120.rollCenterDie137(box,
         { reduced: reducedMotion() });
-    if (mensch3d120 && mensch3d120.rollCenterDie134)
-      return mensch3d120.rollCenterDie134(box,
+    else if (mensch3d120 && mensch3d120.rollCenterDie135)
+      rolled138 = mensch3d120.rollCenterDie135(box,
         { reduced: reducedMotion() });
-    if (mensch3d120 && mensch3d120.rollCenterDie133)
-      return mensch3d120.rollCenterDie133(box,
+    else if (mensch3d120 && mensch3d120.rollCenterDie134)
+      rolled138 = mensch3d120.rollCenterDie134(box,
         { reduced: reducedMotion() });
+    else if (mensch3d120 && mensch3d120.rollCenterDie133)
+      rolled138 = mensch3d120.rollCenterDie133(box,
+        { reduced: reducedMotion() });
+    if (rolled138) return true;
     var center134 = box && box.querySelector(
-      '.ludo-center-die137,.ludo-center-die135,' +
-      '.ludo-center-die134,.ludo-center-die130,' +
-      '.ludo-center-die129');
+      '.ludo-center-die138,.ludo-center-die137,' +
+      '.ludo-center-die135,.ludo-center-die134,' +
+      '.ludo-center-die130,.ludo-center-die129');
     var die134 = center134 && center134.querySelector('.dice3d');
     if (!die134) return false;
     if (reducedMotion() || !center134.animate ||
@@ -8066,6 +8116,7 @@
       center134._dieRollTimers137.push(id137);
       return id137;
     };
+    center134.classList.add('dice-rolling138');
     center134.classList.add('dice-rolling137');
     center134.classList.add('dice-rolling134');
     die134.classList.add('rolling');
@@ -8102,6 +8153,7 @@
     }
     timer137(function () {
       if (die134._rollGen117 !== gen134) return;
+      center134.classList.remove('dice-rolling138');
       center134.classList.remove('dice-rolling137');
       center134.classList.remove('dice-rolling134');
       die134.classList.remove('rolling');
@@ -8128,7 +8180,8 @@
         var sf134 = st134 <= LEG134 ? ease134(slu134)
           : 1 - ease134(slu134);
         var spark134 = document.createElement('span');
-        spark134.className = 'magic-spark137 magic-spark135 ' +
+        spark134.className = 'magic-spark138 magic-spark137 ' +
+          'magic-spark135 ' +
           'magic-spark134 ' +
           'magic-spark130 ' +
           'magic-spark129';
@@ -8209,7 +8262,9 @@
       });
     });
     if (knockList134.length && mensch3d120) {
-      if (mensch3d120.knock137)
+      if (mensch3d120.knock138)
+        mensch3d120.knock138(knockList134);
+      else if (mensch3d120.knock137)
         mensch3d120.knock137(knockList134);
       else if (mensch3d120.knock134)
         mensch3d120.knock134(knockList134);
@@ -8220,6 +8275,8 @@
   }
   var diceRollOverBoard129 = diceRollOverBoard134; // 134
   var diceRollOverBoard137 = diceRollOverBoard134; // 137
+  var diceRollOverBoard138 = diceRollOverBoard134; // 138
+  var cancelCenterDieRoll138 = cancelCenterDieRoll137; // 138
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
     opts = opts || {};
     var known = Number.isInteger(value) && value >= 1 && value <= 6;
@@ -12096,26 +12153,31 @@
       // dieses Raums). Veralteter/weggefallener turn_seat:
       // der EINE Mitte-Wuerfel bleibt sichtbar, aber neutral
       // (kein Glow in fremder Farbe, kein "ist dran"-Label).
-      var centerTurnKnown137 = !!(centerActive129 ||
-        turnPi129 >= 0);
-      var centerGlow137 = room.status === 'playing' &&
-        centerTurnKnown137;
+      // 138: aktive Farbe nur playing + wirklich dran.
+      // Vorher faerbte ein alter turn_seat den Wuerfel
+      // auch in waiting/finished in Spielerfarbe.
+      var centerTurnKnown138 = room.status === 'playing' &&
+        !!(centerActive129 || turnPi129 >= 0);
+      var centerTurnKnown137 = centerTurnKnown138;
+      var centerGlow137 = centerTurnKnown138;
       var centerShown129 = centerPl129
         ? (st.phase === 'move' && diceVal ? diceVal
           : diceHist.bySeat[centerPl129.seat] != null
             ? diceHist.bySeat[centerPl129.seat] : null)
         : null;
+      // 138: EIN Mitte-Wuerfel immer, auch wenn players
+      // (noch) leer/kaputt ist - dann neutral ohne Farbe.
+      // Vorher fehlte der Wuerfel dann ganz auf dem Brett.
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
         'aria-label="Ein Würfel in der Brettmitte in der Farbe des Spielers, der dran ist">' +
-        (centerPl129
-          ? '<div class="ludo-house-die109 ludo-center-die137 ludo-center-die135 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
+        ('<div class="ludo-house-die109 ludo-center-die138 ludo-center-die137 ludo-center-die135 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
             (centerGlow137 ? ' active' : ' inactive') +
             (centerMine129 ? ' mine' : '') +
             '" style="--pc:' + (centerTurnKnown137
               ? playerColor100(centerPi129) : '#8b85b8') + '">' +
             dice3d(centerShown129, false, centerActive129,
               centerTurnKnown137 ? centerPi129 : null,
-              { seat: centerPl129.seat,
+              { seat: centerPl129 ? centerPl129.seat : null,
                 focusKey: 'dice-center',
                 label: (centerActive129
                   ? 'Dein ' + colorName100(centerPi129) +
@@ -12132,8 +12194,7 @@
                       (centerShown129 != null
                         ? ' zeigt ' + centerShown129
                         : ': noch kein Wurf')) }) +
-            '</div>'
-          : '') + '</div>';
+            '</div>') + '</div>';
       html += boardWrap(ludoBoard(room, st, canMove),
         'Mensch-ärgere-dich-nicht-Brett', 'ludo', diceLayer109);
       // Status-Chips unter dem Brett OHNE zweiten Wuerfel:
@@ -12305,7 +12366,7 @@
         best.dispatchEvent(ev111);
       }, true);
     }
-    wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn,.ludo-center-die137,.ludo-center-die130');
+    wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn,.ludo-center-die138,.ludo-center-die137,.ludo-center-die130');
     // Wuerfeln: nur der Spieler am Zug, eigener farbiger Wuerfel.
     function doRoll() {
       if (!rollAction || !canRoll || roomBusy || queueBusy111() ||
@@ -12509,7 +12570,7 @@
             // Tumble/Kreisen auf der Stelle. Kein Mitte-
             // Wuerfel im DOM = Ergebnis steht klar, der
             // 980ms-Queue-Schritt bleibt sequentiell.
-            diceRollOverBoard137(box);
+            diceRollOverBoard138(box);
             void seat109;
           },
           spruch: function (fun) { showFunBubble109(box, fun); } },
@@ -12570,7 +12631,7 @@
         enqueueDom107('dice', DUR107.dice, function () {
           if (reducedMotion()) return;
           // 137: wie WebGL-Pfad, kein Tumble-Fallback.
-          diceRollOverBoard137(box);
+          diceRollOverBoard138(box);
         });
       if (pendingBlitz106) {
         enqueueDom107('blitz', DUR107.blitz, function () {
@@ -13722,6 +13783,34 @@
   // Beitritts-Knoepfe sperren/freigeben kann (Morph statt
   // Neuaufbau, kein Flackern) - waehrend Busy waren sie aktiv
   // und joinRoomById verwarf den Tipp still.
+  // 139: Dedupe-Schluessel voll + getrimmt. Vorher
+  // seatText123 (64 Zeichen gekuerzt, Leerzeichen
+  // blieben): zwei Raeume/Hosts mit gleichem 64er-
+  // Praefix verschmolzen (echter Raum verschwand),
+  // " 5 "/"Anna " vs 5/"anna" ergaben 2 Raeume
+  // desselben Erstellers in der Liste (genau-1 kaputt).
+  function roomKey139(r) {
+    var id139 = r && cleanText99(r.id).trim();
+    return id139 || null;
+  }
+  function hostKeys139(r) {
+    var ks139 = [];
+    [r && r.host_id, r && r.host_user_id].forEach(
+      function (v139) {
+        var t139 = cleanText99(v139).trim();
+        if (t139) ks139.push('id:' + t139);
+      });
+    var u139 = cleanText99(r && r.host_username)
+      .trim().toLowerCase();
+    if (u139) ks139.push('u:' + u139);
+    // Gleicher Raum-Code = derselbe Raum, auch wenn
+    // Server ihn doppelt mit anderer ID/ohne Host
+    // liefert (genau 1 in der Liste).
+    var c139 = cleanText99(r && r.code).trim()
+      .toUpperCase();
+    if (c139) ks139.push('c:' + c139);
+    return ks139;
+  }
   function renderPublicRooms83() {
     // 132: Anzeige garantiert dedupliziert (Raum-ID), auch
     // wenn der Cache aus einem anderen Pfad Duplikate hat.
@@ -13734,20 +13823,21 @@
         // (Cache kann aus anderem Pfad stammen).
         if (r132.status !== 'waiting' &&
             r132.status !== 'playing') return false;
-        var k132 = seatText123(r132.id);
+        // 138: erst gueltig, dann dedupe - ein Raum mit
+        // fremdem Spiel darf den echten Raum desselben
+        // Erstellers nicht blockieren. Alle Host-IDs
+        // merken (host_id/host_user_id/Username gemischt
+        // ergab sonst 2 Raeume desselben Erstellers).
+        if (!isKnownGameType(r132.game_type)) return false;
+        var k132 = roomKey139(r132); // 139 voll+getrimmt
         if (!k132) return false;
         if (seenRender132[k132]) return false;
+        var hks138 = hostKeys139(r132); // 139
+        if (hks138.some(function (h138) {
+          return seenHost133[h138]; })) return false;
         seenRender132[k132] = true;
-        // 133: genau 1 Raum je Ersteller auch im Render.
-        var hk133 = seatText123(r132.host_id) != null
-          ? 'id:' + seatText123(r132.host_id)
-          : seatText123(r132.host_user_id) != null
-          ? 'id:' + seatText123(r132.host_user_id)
-          : cleanText99(r132.host_username)
-          ? 'u:' + cleanText99(r132.host_username)
-              .toLowerCase() : '';
-        if (hk133 && seenHost133[hk133]) return false;
-        if (hk133) seenHost133[hk133] = true;
+        hks138.forEach(function (h138) {
+          seenHost133[h138] = true; });
         return true;
       });
     // Snapshot 100: Riesen-Liste (3000 Raeume = 1,4 MB HTML)
@@ -13862,27 +13952,26 @@
         }).map(function (x132) { return x132.r; });
       var rooms = rawRooms132
         .filter(function (r) { // 128 Dedup nach Raum-ID
-          if (r && typeof r === 'object') { var k128 = seatText123(r.id);
-            if (k128) { if (seenRoom128[k128]) return false; seenRoom128[k128] = true; }
-            // 132: genau 1 Raum je Ersteller (nicht je Spiel).
-            // Identitaet nur echt (ID/Username); fehlt sie,
-            // NICHT nach Spiel kollabieren (130 warf alle
-            // Raeume eines Spiels ohne Username bis auf 1 weg).
-            var hk132 = seatText123(r.host_id) != null
-              ? 'id:' + seatText123(r.host_id)
-              : seatText123(r.host_user_id) != null
-              ? 'id:' + seatText123(r.host_user_id)
-              : cleanText99(r.host_username)
-              ? 'u:' + cleanText99(r.host_username)
-                  .toLowerCase() : '';
-            if (hk132 && seenHost132[hk132]) return false;
-            if (hk132) seenHost132[hk132] = true; }
-          // Snapshot 99: eine kaputte Zeile (null/String)
-          // riss vorher die ganze Liste in den Fehlerpfad.
-          return r && typeof r === 'object' &&
-            isKnownGameType(r.game_type) && cleanText99(r.id) !== '' &&
-            // 129 keine alten/beendeten Raeume in der Liste
-            (r.status === 'waiting' || r.status === 'playing');
+          // 138: erst gueltig, dann dedupe. Vorher markierte
+          // ein beendeter/fremder/kaputter Raum (neuester
+          // zuerst sortiert) den Ersteller als gesehen und
+          // der echte offene Raum desselben Erstellers
+          // verschwand aus der Liste. Alle Host-IDs merken
+          // (gemischte Felder = sonst Doppelraum).
+          if (!r || typeof r !== 'object' ||
+              !isKnownGameType(r.game_type) ||
+              cleanText99(r.id) === '' ||
+              (r.status !== 'waiting' &&
+               r.status !== 'playing')) return false;
+          var k128 = roomKey139(r); // 139 voll+getrimmt
+          if (!k128 || seenRoom128[k128]) return false;
+          var hks138b = hostKeys139(r); // 139
+          if (hks138b.some(function (h138) {
+            return seenHost132[h138]; })) return false;
+          seenRoom128[k128] = true;
+          hks138b.forEach(function (h138) {
+            seenHost132[h138] = true; });
+          return true;
         });
       // Snapshot 102: Cache deckeln (20000 Raeume blieben
       // sonst im Speicher + jeder Busy-Render filterte
@@ -14035,7 +14124,13 @@
         entryStaleMsg77(null); return; // 132 kein Raum im Weg
       }
       var gg = games.find(function (x) { return x.type === $('roomGame').value; });
-      var maxP = Number($('roomMax').value) || (gg ? gg.max : 4);
+      // 139: Unbekanntes Spiel nie an Server senden
+      // (kaputtes Select ergab sonst Fremd-Raum/400
+      // mit haengendem Create-Key).
+      if (!gg) { roomMsg('⚠️ Bitte ein Spiel aus der Liste wählen – kein Raum erstellt.'); return; }
+      var maxP = Number($('roomMax').value) || gg.max;
+      if (!(maxP >= gg.min && maxP <= gg.max))
+        maxP = gg.max; // 139 Plaetze immer im Spielbereich
       // 129: client_room_id bleibt bis zum Erfolg stabil -
       // auch wenn nach Timeout Titel/Einstellung geaendert
       // wird (128: Payload-Wechsel = neuer Key = 2. Raum).
@@ -14149,6 +14244,13 @@
     } catch (e) {
       // 132: Key bleibt bei Netz-/Serverfehler (Retry =
       // derselbe eine Raum), nur Erfolg/Stale loescht ihn.
+      // 139: Definitives 4xx (ausser 408/409/429) heisst
+      // kein Raum entstanden - Key frei, sonst blockiert
+      // der tote Key jeden Retry 15 Min (Reload inklusive)
+      // bzw. liefert einen Raum mit alten Einstellungen.
+      if (e && e.status >= 400 && e.status < 500 &&
+          [408, 409, 429].indexOf(e.status) < 0)
+        clearCreateKey133();
       if (!entryStale77(prevRoom77, depth77, gen77))
         roomError(e, 'Raum erstellen');
     }
@@ -15696,7 +15798,34 @@
           .join(',') === 'blitz,blitz-fly,spruch' &&
         games.length === 8;
     }
-    var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
+    // Snapshot 138: mensch3d138 + Zauber-Wuerfel-Plan
+    // (1 Mitte, gerade, 720+260=980, Hin+Rueck-Treffer,
+    // Knock auf gleiches Feld) + genau 8 Spiele.
+    var ludoOk138 = false;
+    if (mensch3d120 && mensch3d120.diceRollPlan138) {
+      var plan138 = mensch3d120.diceRollPlan138(1, 360);
+      var hits138 = mensch3d120.diceHitTimes138(
+        plan138, 64.5, 38.5);
+      ludoOk138 =
+        mensch3d120.version138 === 138 &&
+        mensch3d120.appVersion138 === '2027.01.02-134' &&
+        mensch3d120.boardDice138 === false &&
+        mensch3d120.houseDice138 === false &&
+        mensch3d120.dice138.count === 1 &&
+        mensch3d120.dice138.position === 'center' &&
+        typeof mensch3d120.rollCenterDie138 === 'function' &&
+        typeof mensch3d120.knock138 === 'function' &&
+        plan138.straight === true && plan138.orbit === false &&
+        plan138.travelMs + plan138.settleMs === 980 &&
+        plan138.samples[0].x === 50 &&
+        plan138.samples[plan138.samples.length - 1].x === 50 &&
+        hits138.length === 2 && hits138[0] === 180 &&
+        hits138[1] === 540 &&
+        mensch3d120.knockPose138(240, 0).lean === 0 &&
+        games.length === 8 && catalogOk;
+    }
+    var ok = catalogOk && games.length === 8 && ludoOk138 &&
+      ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       ludoOk113 && ludoOk114 && ludoOk115 && ludoOk116 &&
       ludoOk117 && ludoOk118 && ludoOk119 && ludoOk120 &&
@@ -15725,7 +15854,7 @@
       ludoOk120: ludoOk120, ludoOk121: ludoOk121,
       ludoOk122: ludoOk122, ludoOk123: ludoOk123,
       ludoOk124: ludoOk124, ludoOk125: ludoOk125,
-      ludoOk126: ludoOk126,
+      ludoOk126: ludoOk126, ludoOk138: ludoOk138,
       webgl107: mensch3d120 ? mensch3d120.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,

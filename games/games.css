@@ -3718,3 +3718,172 @@ html{scroll-padding-bottom:calc(112px +
  .magic-spark137{display:none}
  .ludo-center-die137.active .dice-scene{animation:none}}
 @media print{.mensch3d137-wrap{display:none!important}}
+
+/* ===== Snapshot 138 (KI6, 9251-9260) Zauber-Wuerfel =====
+   EIN Wuerfel Brettmitte (40px/64px Treffer), aktive
+   Spielerfarbe (--pc) nur playing+wirklich dran, sonst
+   neutral/inactive ohne Glow, immer sichtbar. Rollt
+   EINE gerade Linie ueber das Brett und zurueck
+   (rollCenterDie138, Fallback identisch), kein Kreisen.
+   Figuren Hin+Rueck je 240ms um, gleiches Feld auf.
+   Hauswuerfel weg. mensch3d138.js. AUDIT138-KI6. */
+.ludo-center-die138{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ padding:12px;z-index:21}
+.ludo-center-die138 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important}
+.ludo-center-die138.active .dice-scene{
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),
+  0 0 34px var(--pc)}
+.ludo-center-die138.inactive .dice-scene{box-shadow:none}
+.ludo-center-die138.dice-rolling138,
+.ludo-center-die138.dice-rolling137,
+.ludo-center-die138.dice-rolling134{pointer-events:none}
+.ludo-center-die138.dice-rolling138 .dice-scene,
+.ludo-center-die138.dice-rolling137 .dice-scene,
+.ludo-center-die138.dice-rolling134 .dice-scene{
+ animation:none;will-change:transform;
+ box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),
+  0 0 48px var(--pc)}
+.ludo-center-die138 .dice3d.rolling{animation:none;
+ will-change:transform}
+.magic-spark138{animation-duration:.3s}
+.mensch3d138-wrap{position:absolute;inset:0;
+ overflow:hidden;pointer-events:none}
+.mensch3d138-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl138-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl138-on .ludo-dice-layer109{z-index:20}
+.ludo-house-die109:not(.ludo-center-die138):not(.ludo-center-die137):not(.ludo-center-die135):not(.ludo-center-die134):not(.ludo-center-die130):not(.ludo-center-die129),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+@media(prefers-reduced-motion:reduce){
+ .magic-spark138{display:none}
+ .ludo-center-die138.active .dice-scene{animation:none}}
+@media print{.mensch3d138-wrap{display:none!important}}
+
+/* ===== Snapshot 139 (KI4, 9331-9340) Maximum Design =====
+   Hats bestaetigt: ganze App wie Bild, Glas/Neon/3D-
+   Hologramm, uebersichtlich Handy, schnell, keine
+   Funktion kaputt. Hier Spieleliste + Raum (genau 8
+   inkl. Kniffel): Glas-Karten mit Neon-Akzent je
+   Spiel, Hologramm-Sheen (statisch, keine Dauer-
+   Animation = Akku/Tempo), 3D-Kachel, Kniffel-
+   Wuerfel gross in Karte/Vorschau. Blur nur auf
+   wenigen Panels, Karten ohne backdrop-filter
+   (Handy-GPU), Fallback deckend. */
+body{background:
+ radial-gradient(60% 34% at 12% 0%,#ff2e8833,transparent 70%),
+ radial-gradient(55% 30% at 92% 8%,#22c8ff2e,transparent 70%),
+ radial-gradient(70% 40% at 50% 108%,#7b2bff38,transparent 70%),
+ #060218}
+h1 .grad{filter:drop-shadow(0 0 14px #ff2e8866)}
+.listhead126>h2{background:linear-gradient(90deg,#fff,#9fd8ff 55%,#ff9ec7);
+ -webkit-background-clip:text;background-clip:text;color:transparent}
+.count{display:inline-block;padding:5px 11px;border-radius:999px;
+ background:#ffffff12;border:1px solid #ffffff26;color:#d8d2ff;
+ box-shadow:inset 0 1px 0 #ffffff2e}
+.firstgames,.roompanel{border:1px solid #ffffff26;border-radius:24px;
+ padding:14px 12px;margin-bottom:14px;
+ background:linear-gradient(155deg,#ffffff14,#12082e66 55%,#22c8ff0d);
+ box-shadow:inset 0 1px 0 #ffffff33,0 18px 42px #00000066,
+  0 0 0 1px #7b2bff14,0 0 34px #7b2bff1f}
+@supports(backdrop-filter:blur(1px)){
+ .firstgames,.roompanel,.detail,.tools{
+  backdrop-filter:blur(14px) saturate(155%);
+  -webkit-backdrop-filter:blur(14px) saturate(155%)}}
+.game{position:relative;isolation:isolate;
+ background:linear-gradient(150deg,
+  color-mix(in srgb,var(--accent126,#7b2bff) 26%,#ffffff14),
+  #12082ecc 58%,#060218e6);
+ border:1px solid color-mix(in srgb,var(--accent126,#7b2bff) 55%,#ffffff2e);
+ box-shadow:inset 0 1px 0 #ffffff4d,
+  inset 0 -14px 24px #00000055,
+  0 10px 24px #00000066,
+  0 0 18px color-mix(in srgb,var(--accent126,#7b2bff) 34%,transparent);
+ transition:transform .18s ease,box-shadow .18s ease}
+.game::before{content:"";position:absolute;inset:0;z-index:0;
+ pointer-events:none;border-radius:inherit;
+ background:linear-gradient(115deg,#ffffff2e 0%,transparent 34%,
+  transparent 62%,color-mix(in srgb,var(--accent126,#7b2bff) 22%,transparent) 100%)}
+.game::after{content:"";position:absolute;left:10px;right:10px;
+ bottom:0;height:3px;border-radius:99px;z-index:0;pointer-events:none;
+ background:linear-gradient(90deg,transparent,var(--accent126,#7b2bff),transparent);
+ box-shadow:0 0 12px var(--accent126,#7b2bff)}
+.game>*{position:relative;z-index:1}
+@media(hover:hover) and (pointer:fine){
+ .game:hover{transform:translateY(-3px);
+  box-shadow:inset 0 1px 0 #ffffff66,inset 0 -14px 24px #00000055,
+   0 16px 32px #00000073,
+   0 0 28px color-mix(in srgb,var(--accent126,#7b2bff) 52%,transparent)}}
+.game:active{transform:scale(.985)}
+.game .ico{transform:perspective(220px) rotateX(8deg) rotateY(-7deg);
+ background:linear-gradient(145deg,#ffffff38,
+  color-mix(in srgb,var(--accent126,#7b2bff) 58%,#12082e));
+ border:1px solid #ffffff4d;
+ box-shadow:inset 0 1px 0 #ffffff80,inset 0 -8px 14px #0000004d,
+  0 8px 16px #00000066,
+  0 0 16px color-mix(in srgb,var(--accent126,#7b2bff) 45%,transparent);
+ text-shadow:0 2px 8px #00000088}
+.game .h{text-shadow:0 1px 10px #00000099}
+.game[data-type="kniffel"] .ico{font-size:17px;letter-spacing:-5px;
+ padding-right:5px;text-shadow:0 0 10px #2ee66bcc,0 2px 6px #000}
+.cardbtns .detailbtn{background:#ffffff1a;
+ border:1px solid #ffffff33;box-shadow:inset 0 1px 0 #ffffff33}
+.cardbtns .playbtn{box-shadow:inset 0 1px 0 #ffffff59,
+ 0 6px 16px #ff2e8859,0 0 16px #7b2bff40}
+.cardbtns .detailbtn:focus-visible,.cardbtns .playbtn:focus-visible,
+.toolstoggle126:focus-visible{outline:3px solid #22c8ff;outline-offset:2px}
+.toolstoggle126{background:linear-gradient(145deg,#ffffff24,#12082e99);
+ box-shadow:inset 0 1px 0 #ffffff40,0 8px 20px #00000055}
+.detail{border:1px solid #ffffff33;
+ background:linear-gradient(155deg,#ffffff17,#12082ed9 58%,#22c8ff12);
+ box-shadow:inset 0 1px 0 #ffffff40,0 20px 44px #00000073,
+  0 0 34px #7b2bff2e}
+.pv-kniffel-die{border:2px solid #ffffffcc;
+ box-shadow:inset 0 2px 0 #ffffff99,inset 0 -10px 16px #00000038,
+  0 10px 18px #00000066,0 0 16px #2ee66b40}
+.pv-kniffel-die:nth-child(odd){transform:rotate(-3deg)}
+.pv-kniffel-die:nth-child(even){transform:rotate(3deg) translateY(2px)}
+.pv-kniffel-sheet{background:#ffffff10;border:1px solid #ffffff26;
+ border-radius:14px;padding:9px 11px;
+ box-shadow:inset 0 1px 0 #ffffff2e}
+.roompanel h2,.roompanel h3{text-shadow:0 0 16px #22c8ff59}
+.roompanel select,.roompanel input[type="text"]{
+ min-height:44px;font-size:16px;color:#fff;
+ background:#0b0524cc;border:1px solid #ffffff33;border-radius:13px;
+ box-shadow:inset 0 1px 0 #ffffff1f}
+.roompanel select:focus-visible,.roompanel input:focus-visible{
+ outline:3px solid #22c8ff;outline-offset:1px}
+#publicRooms li{background:linear-gradient(150deg,#ffffff14,#12082e99);
+ border:1px solid #ffffff26;border-radius:16px;
+ box-shadow:inset 0 1px 0 #ffffff2e,0 10px 22px #0000004d}
+.waiting{background:#ffffff0d;border:1px solid #ffffff2e;
+ border-radius:18px;box-shadow:inset 0 1px 0 #ffffff2e}
+@media(max-width:640px){
+ .firstgames,.roompanel{padding:12px 10px;border-radius:20px}
+ .game{min-height:142px}}
+@media(max-width:360px){.game[data-type="kniffel"] .ico{font-size:15px}}
+@media(prefers-reduced-motion:reduce){
+ .game,.game .ico,.pv-kniffel-die{transform:none!important;
+  transition:none!important}}
+@media(forced-colors:active){
+ .game,.firstgames,.roompanel,.detail{border:1px solid CanvasText;
+  box-shadow:none}.game::before,.game::after{display:none}}
+@media print{.firstgames,.roompanel,.game{box-shadow:none;
+ background:#fff;color:#000}.game::before,.game::after{display:none}}
+
+/* ===== 139/KI2 Maximum Glas Neon 3D-Hologramm ===== Nur Paint, kein Layout/keine Funktion. Handy schnell: kein Blur auf Scroll-Listen, Blur nur kleine fixe/klebende Leisten, keine Dauer-Animation. */
+:root{color-scheme:dark;--holo-blue:#22c8ff;--glass:rgba(24,18,58,.62);--glass2:rgba(38,28,86,.55);--glass-line:rgba(160,190,255,.28)}
+html{background:#050214}
+body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),transparent 62%),radial-gradient(560px 320px at 92% 0%,rgba(34,200,255,.24),transparent 62%),radial-gradient(700px 420px at 50% 112%,rgba(139,61,255,.26),transparent 65%),repeating-linear-gradient(0deg,rgba(160,200,255,.028) 0 1px,transparent 1px 4px),linear-gradient(180deg,#0a0524,#050214 55%,#07031a);background-attachment:fixed}
+:focus-visible{outline:2px solid var(--holo-blue);outline-offset:2px}
+@media(prefers-reduced-transparency:reduce){body{background:#07031a}}
+@media(forced-colors:active){body{background:Canvas}}
+.game{background:linear-gradient(155deg,var(--glass2),var(--glass) 55%,rgba(10,8,36,.72));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 34px rgba(0,0,0,.45),0 0 22px rgba(139,61,255,.20)}
+.playbtn,.livebtn{background:linear-gradient(100deg,#ff2e88,#8b3dff 55%,#2277ff);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 10px 24px rgba(0,0,0,.42),0 0 20px rgba(255,46,136,.42)}
+input,select,textarea{background-color:rgba(10,8,36,.66)}
