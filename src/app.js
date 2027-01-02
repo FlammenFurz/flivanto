@@ -20,13 +20,21 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
-// Snapshot 136 (KI3, 8921-8930): 50 🤖 TEST-Dating nur
+// Snapshot 137 (KI1, 9101-9110): Login/DB Auto-Heal idempotent:
+// fehlende users-Tabelle wird angelegt (Login/Register/Health
+// waren auf leerer DB dauerhaft 503), dating_test-ALTER echt in
+// der Probe, Login zieht Haupt-Admin nicht mehr bei jedem Login
+// als Kandidat (falscher Name+Haupt-Passwort loggte als Haupt-
+// Admin ein), Trenner-/Vollbreite-Schreibweisen in DB gefunden,
+// Session/Mail-Token/Register mit Extra-NOT-NULL + Alt-id ohne
+// PK, Force-Reheal nach DB-Fehler statt Ready-Cache fuer immer.
+// Snapshot 137 (KI3, 8921-8930): 50 🤖 TEST-Dating nur
 // Haupt-Admin+Modus (sonst 404), eigene Tabellen, nie echtes
 // Dating/Test-Bots. Laden haengt nicht: kein Ensure-Probe je
 // Lesen (nur bei fehlender Tabelle), 1 Query Liste/Status,
 // Doppel-Auth je Request weg, 10s-Timeout ehrlich 503+Retry.
 // Seed/Loeschen idempotent, Voice nur echt, Name kanonisch TEST.
-// Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.02-132
+// Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.02-133
 // (Version/News/Logo/APK: Integrator): Dating-Match-Insert
 // spiegelt Haupt-Admin-Gate (Bann-Flag sperrt Haupt-Admin nie:
 // Lesen ging, Senden war 404), 50 TEST-Dating treu wie echt
@@ -34,7 +42,7 @@
 // Richtung/Liked-Konflikt 400, Filter-Geschlecht female/male/
 // diverse + 0 km = ueberall, Seed exakt count + Support-Dedupe,
 // Match-Chat neueste 200 + after_id, Voice-Base64 echt).
-// Snapshot 134 (KI7, 8861-8870), Zielversion 2027.01.02-132
+// Snapshot 134 (KI7, 8861-8870), Zielversion 2027.01.02-133
 // (Version/News/Logo/APK: Integrator): Bot-Flag exakt nur
 // TestBot1..50+.invalid, Support-Seed-Titel auch 🤖-/Klein-
 // Variante reserviert, Bruch-Coins nie spendable (Migration
@@ -42,7 +50,7 @@
 // Refill), Premium-Kategorie/Item kanonisch nur Extras,
 // Admin nur MrFlammenfurz superadmin DB, Profilzahlen ohne
 // Bots/versteckte Videos. Migration nur Datei, NICHT live.
-// Snapshot 133 (KI7, 8761-8770), Zielversion 2027.01.02-132
+// Snapshot 133 (KI7, 8761-8770), Zielversion 2027.01.02-133
 // (Version/News/Logo/APK: Integrator): Dating-Match-Gate auch
 // eigene Sperre/Verifizierung/Alter frisch aus DB, Fake-🤖 nur
 // echte Bots (Register/Profil/Ausgabe), Support-Seed-Titel
@@ -459,7 +467,8 @@ async function runDdl105(env, entries) {
   let firstErr = null;
   for (const e of list) {
     try { await env.DB.prepare(e.sql).run(); }
-    catch (err) { if (!e.optional && !firstErr) firstErr = err; }
+    catch (err) { if (/duplicate column|already exists/i.test(String(err&&err.message||''))) continue; // 137/9110 idempotent
+      if (!e.optional && !firstErr) firstErr = err; }
   }
   if (firstErr) throw firstErr;
 }
@@ -473,7 +482,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.02-132'; // 134/8811 Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.02-133'; // 134/8811 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -894,15 +903,33 @@ async function extraNotNullCols(env, table, known) {
   return cols;
 }
 async function insertRowWithDefaults(env, table, knownCols, knownVals) {
-  const extra = await extraNotNullCols(env, table, knownCols);
-  const cols = [...knownCols, ...extra.map((c) => c.name)];
-  const vals = [...knownVals, ...extra.map((c) => c.value)];
-  return run(env,
-    `INSERT OR IGNORE INTO ${table}(${cols.join(',')}) VALUES(${cols.map((_, i) => '?' + (i + 1)).join(',')})`,
-    ...vals);
+  return insertRow137(env, table, knownCols, knownVals, knownCols, true); // 137
 }
 const ensureProfileRow = (env, userId) =>
   insertRowWithDefaults(env, 'profiles', ['user_id'], [userId]);
+// 137/9104-9107: Alt-Tabelle mit id-Spalte ohne PK (per ALTER
+// geheilt): INSERT ohne id liess id NULL (Session/User/Token
+// danach unauffindbar). Dann id=max+1 mitschreiben, Retry 1x.
+const manualIdByDb = new WeakMap();
+async function manualId137(env, table) {
+  let perDb = manualIdByDb.get(env.DB);
+  if (!perDb) { perDb = new Map(); manualIdByDb.set(env.DB, perDb); }
+  if (perDb.has(table)) return perDb.get(table);
+  let manual = false;
+  try { const c = (await tableInfo104(env, table)).results
+    .find((x) => x.name === 'id'); manual = !!c && !c.pk; } catch { /* nein */ }
+  perDb.set(table, manual); return manual;
+}
+async function insertRow137(env, table, cols, vals, known = cols, orIgnore = false) {
+  const extra = await extraNotNullCols(env, table, known);
+  const allCols = [...cols, ...extra.map((c) => c.name)];
+  const allVals = [...vals, ...extra.map((c) => c.value)];
+  const manual = !allCols.includes('id') && await manualId137(env, table);
+  const sql = `INSERT ${orIgnore ? 'OR IGNORE ' : ''}INTO ${table}(${manual ? 'id,' : ''}${allCols.join(',')}) VALUES(${manual ? `(SELECT COALESCE(MAX(id),0)+1 FROM ${table}),` : ''}${allCols.map((_, i) => '?' + (i + 1)).join(',')})`;
+  try { return await run(env, sql, ...allVals); }
+  catch (e) { if (manual && /unique/i.test(String(e?.message || '')))
+    return run(env, sql, ...allVals); throw e; }
+}
 
 async function rateLimit(env, bucket, limit, windowSec) {
   // 101 Zusatz: Kern-Tabellen/Spalten (rate_limits.bucket) erst
@@ -972,16 +999,21 @@ async function createSession(env, req, userId) {
   // Snapshot 48: abgelaufene Sitzungen des Kontos gleich mit raeumen.
   try { await run(env, "DELETE FROM sessions WHERE user_id=?1 AND replace(expires_at,' ','T')<=?2", userId, nowIso()); } catch { /* egal */ }
   const token = randomToken();
+  const tokenHash = await sha256hex(token);
   try {
-    await run(env,
-      'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at, last_seen_at) VALUES(?1,?2,?3,?4,?5)',
-      userId, await sha256hex(token), (req.headers.get('user-agent') || '').slice(0, 200),
-      addMs(SESSION_DAYS * 86400e3), nowIso());
+    // 137/9104: Extra-NOT-NULL-Spalten + Alt-id ohne PK mitfuellen.
+    await insertRow137(env, 'sessions',
+      ['user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at'],
+      [userId, tokenHash, (req.headers.get('user-agent') || '').slice(0, 200),
+        addMs(SESSION_DAYS * 86400e3), nowIso()],
+      ['id', 'user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at', 'created_at']);
   } catch (e) {
     // 93: Alt-Sessions ohne user_agent/last_seen_at darf Login nicht kippen.
     if (!/no such column/i.test(String(e && e.message || ''))) throw e;
-    await run(env, 'INSERT INTO sessions(user_id, token_hash, expires_at) VALUES(?1,?2,?3)',
-      userId, await sha256hex(token), addMs(SESSION_DAYS * 86400e3));
+    extraColsByDb.delete(env.DB); manualIdByDb.delete(env.DB); // 137 Cache neu
+    await insertRow137(env, 'sessions', ['user_id', 'token_hash', 'expires_at'],
+      [userId, tokenHash, addMs(SESSION_DAYS * 86400e3)],
+      ['id', 'user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at', 'created_at']);
   }
   // Snapshot 50: Multi-Device bleibt, aber kein unbegrenztes
   // Session-Wachstum per Login-Schleife (aelteste ueber 100 weg).
@@ -997,20 +1029,26 @@ async function currentUser(env, req) {
   if (!token) return null; // anonym: keine DB-Abfrage (Admin versteckt)
   if (req && typeof req === 'object') {
     const hit135 = currentUserByReq135.get(req);
-    if (hit135) return hit135;
+    // 137/9105: Cache nur fuer gleiches Token+gleiche DB.
+    if (hit135 && hit135.token === token && hit135.db === env.DB) return hit135.row;
   }
   // 93/100x: Alt-Sitzung (Legacy) + sessions ohne last_seen_at/
   // profiles-Tabelle kippten sonst jede Route inkl. /api/me mit 500,
   // bis ein Login heilte. Cache je DB, Fehler meldet Query ehrlich.
   try { await ensureAuthTables(env); } catch { /* Query unten ehrlich */ }
-  const row = await first(env,
+  const sessionQuery137 = () => first(env,
     `SELECT u.*, s.id AS session_id, s.expires_at AS session_expires_at, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
             p.show_city AS profile_show_city, p.show_distance AS profile_show_distance,
             ui.friend_invite_dismissed AS friend_invite_dismissed
      FROM sessions s JOIN users u ON u.id = s.user_id
      LEFT JOIN profiles p ON p.user_id = u.id
      LEFT JOIN user_ui_preferences ui ON ui.user_id = u.id
-     WHERE s.token_hash = ?1`, await sha256hex(token)); // 96/5070 Ablauf in JS parsen (Unix/DE)
+     WHERE s.token_hash = ?1`, tokenHash137); // 96/5070 Ablauf in JS parsen (Unix/DE)
+  const tokenHash137 = await sha256hex(token);
+  let row;
+  try { row = await sessionQuery137(); }
+  catch (e) { // 137/9105: Tabelle/Spalte nach Ready-Cache weg -> Force-Heal+1 Retry
+    await ensureAuthTables(env, true); row = await sessionQuery137(); }
   if (!row) return null;
   // 95/4968: korruptes expires_at ('false'/'9999-99-99') sortiert
   // lexikografisch nach "jetzt" und galt ewig - echt parsen.
@@ -1039,7 +1077,7 @@ async function currentUser(env, req) {
   if (!seenMs || Date.now() - seenMs > 3600e3) {
     try { await run(env, 'UPDATE sessions SET last_seen_at=?1 WHERE id=?2', nowIso(), row.session_id); } catch { /* egal */ }
   }
-  if (req && typeof req === 'object') currentUserByReq135.set(req, row);
+  if (req && typeof req === 'object') currentUserByReq135.set(req, { token, db: env.DB, row }); // 137
   return row;
 }
 function requireRole(user, minRole) {
@@ -1517,10 +1555,14 @@ const LANDING_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src '
 
 async function issueEmailToken(env, user, purpose) {
   const token = randomToken();
-  const res = await run(env,
-    'INSERT INTO email_tokens(user_id, purpose, token_hash, expires_at) VALUES(?1,?2,?3,?4)',
-    user.id, purpose, await sha256hex(token), addMs(TOKEN_HOURS * 3600e3));
-  return { token, id: res.meta?.last_row_id };
+  const tokenHash = await sha256hex(token);
+  const res = await insertRow137(env, 'email_tokens',
+    ['user_id', 'purpose', 'token_hash', 'expires_at'],
+    [user.id, purpose, tokenHash, addMs(TOKEN_HOURS * 3600e3)],
+    ['id', 'user_id', 'purpose', 'token_hash', 'expires_at', 'used_at', 'created_at']); // 137/9107
+  const row = await first(env, 'SELECT id FROM email_tokens WHERE token_hash=?1', tokenHash)
+    .catch(() => null);
+  return { token, id: row?.id ?? res.meta?.last_row_id };
 }
 async function mailTokenLink(env, user, purpose) {
   // 124/7885: kein Mail-Token an Test-Bots/.invalid, auch wenn
@@ -1797,20 +1839,25 @@ async function register(env, req, body) {
   try {
     // 105: fremde NOT-NULL-Spalten der Alt-users mit Typ-Default
     // fuellen (wie profiles/wallets), sonst Register/Seed 503.
-    const uExtra = await extraNotNullCols(env, 'users', USER_KNOWN_COLS105);
-    const res = await run(env,
-      `INSERT INTO users(username, display_name, email, password_hash, birthdate, city${uExtra.map((c) => ',' + c.name).join('')})
-       VALUES(?1,?2,?3,?4,?5,?6${uExtra.map((_, i) => ',?' + (i + 7)).join('')})`,
-      username, displayName, email, passwordHash, parseBirthdate(body.birthdate).iso, city,
-      ...uExtra.map((c) => c.value)); // 96/5064
+    const res = await insertRow137(env, 'users',
+      ['username', 'display_name', 'email', 'password_hash', 'birthdate', 'city'],
+      [username, displayName, email, passwordHash, parseBirthdate(body.birthdate).iso, city],
+      USER_KNOWN_COLS105); // 137/9106 Extra-NOT-NULL + Alt-id ohne PK
     const id = res.meta?.last_row_id;
     try {
-      await run(env, 'INSERT INTO wallets(user_id, coins, diamonds) VALUES(?1,0,0)', id);
-      user = await first(env, 'SELECT * FROM users WHERE id=?1', id);
+      user = await first(env,
+        'SELECT * FROM users WHERE username=?1 AND email=?2 ORDER BY id DESC LIMIT 1',
+        username, email) || await first(env, 'SELECT * FROM users WHERE id=?1', id);
+      if (!user?.id) throw new Error('user_missing_after_register');
+      try { await insertRowWithDefaults(env, 'wallets',
+        ['user_id', 'coins', 'diamonds'], [user.id, 0, 0]); }
+      catch (e3) { await ensureWalletTables(env, true); // 137 Force-Heal+Retry
+        await insertRowWithDefaults(env, 'wallets',
+          ['user_id', 'coins', 'diamonds'], [user.id, 0, 0]); }
     } catch (e2) {
       // Snapshot 52 (KI7): kein verwaistes, nie bestaetigbares Konto
       // (Retry waere sonst fuer immer 409 already_registered).
-      try { await run(env, 'DELETE FROM users WHERE id=?1', id); } catch { /* egal */ }
+      try { await run(env, 'DELETE FROM users WHERE id=?1', user?.id ?? id); } catch { /* egal */ }
       throw e2;
     }
   } catch (e) {
@@ -2069,19 +2116,26 @@ const authTablesByDb = new WeakMap();
 // 101 Zusatz: Alt-Tabellen ohne PK/Unique liessen ON CONFLICT
 // (rate_limits) hart scheitern und INSERT OR IGNORE
 // (wallets/profiles) Duplikate anlegen. Dedupe + Unique-Index.
-async function ensureAuthTables(env) {
+async function ensureAuthTables(env, force137 = false) {
   if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = authTablesByDb.get(env.DB);
-  if (st?.ready) return;
   if (st?.promise) return st.promise;
+  if (st?.ready && !force137) return;
+  if (force137) { authTablesByDb.delete(env.DB);
+    extraColsByDb.delete(env.DB); manualIdByDb.delete(env.DB); } // 137/9110
   const promise = (async () => {
     // 105: 1 Probe statt ~19 Einzel-Queries + Heal-Writes je
     // kaltem Request (s. schemaProbe105). Gesund = fertig.
     const probe = await schemaProbe105(env, ['users', 'sessions', 'profiles',
       'rate_limits', 'reports', 'admin_audit', 'email_tokens', 'user_ui_preferences',
+      'dating_test_profiles', 'dating_test_swipes', 'dating_test_matches',
+      'dating_test_messages', 'dating_test_call_signals', // 137/9102 Probe fehlte, ALTER war tot
       'idx_rate_limits_bucket_window', 'idx_profiles_user_unique']);
     const ddl = [];
     const creates = {
+      // 137/9101: leere DB ohne users war dauerhaft 503 (nie
+      // geheilt). Frische Tabelle mit allen Kern-Spalten, idempotent.
+      users: "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,password_hash TEXT,birthdate TEXT,city TEXT,email_verified_at TEXT,role TEXT NOT NULL DEFAULT 'user',is_admin INTEGER NOT NULL DEFAULT 0,is_main_admin INTEGER NOT NULL DEFAULT 0,admin_mode INTEGER NOT NULL DEFAULT 1,is_banned INTEGER NOT NULL DEFAULT 0,deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT,show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0,is_test_bot INTEGER NOT NULL DEFAULT 0,created_at TEXT,updated_at TEXT)", 
       rate_limits: 'CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))',
       sessions: "CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
       // profiles fehlt -> currentUser-JOIN kippt jede Route inkl. /api/me.
@@ -2094,13 +2148,17 @@ async function ensureAuthTables(env) {
       user_ui_preferences: "CREATE TABLE IF NOT EXISTS user_ui_preferences(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,friend_invite_dismissed INTEGER NOT NULL DEFAULT 0 CHECK(friend_invite_dismissed IN (0,1)),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)", 
     };
     for (const [t, sql] of Object.entries(creates))
-      if (!probe.tables.has(t)) ddl.push({ sql });
+      if (!probe.tables.has(t)) {
+        // 137/9108: Index gleichen Namens blockiert CREATE TABLE
+        // (SQLite-Namensraum) - Junk-Index droppen, keine Daten weg.
+        if (probe.indexes.has(t)) ddl.push({ optional: true, sql: `DROP INDEX IF EXISTS ${t}` });
+        ddl.push({ sql }); }
     // Kern-Spalten an Alt-users heilen (nur wenn Tabelle existiert,
     // nie eine Fake-users-Tabelle anlegen). is_test_bot inklusive
     // (Live/Chat/Spiele/Dating lesen die Spalte).
     // 105: username/email/created_at mitheilen - Seed/Register
     // INSERTen created_at, Alt-users ohne Spalte gab 503.
-    ddl.push(...alterMissing105(probe, 'users', [['username', 'TEXT'], ['email', 'TEXT'],
+    ddl.push(...alterMissing105(probe, 'users', [['id', 'INTEGER'], ['username', 'TEXT'], ['email', 'TEXT'], // 137/9102
       ['created_at', 'TEXT'], ['display_name', "TEXT NOT NULL DEFAULT ''"],
       ['password_hash', 'TEXT'], ['birthdate', 'TEXT'], ['email_verified_at', 'TEXT'],
       ['role', "TEXT NOT NULL DEFAULT 'user'"], ['is_admin', 'INTEGER NOT NULL DEFAULT 0'],
@@ -2111,18 +2169,19 @@ async function ensureAuthTables(env) {
       ['show_distance', 'INTEGER NOT NULL DEFAULT 0'], ['updated_at', 'TEXT'],
       ['is_test_bot', 'INTEGER NOT NULL DEFAULT 0'], ['ban_reason', 'TEXT'],
       ['suspension_kind', 'TEXT']])); // 122/7662 Seed/Bann-Spalten heilen
-    for (const [table, cols] of [['sessions', [['user_id', 'INTEGER'], ['token_hash', 'TEXT'],
-        ['expires_at', 'TEXT'], ['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT']]],
+    for (const [table, cols] of [['sessions', [['id', 'INTEGER'], ['user_id', 'INTEGER'], ['token_hash', 'TEXT'],
+        ['expires_at', 'TEXT'], ['user_agent', "TEXT NOT NULL DEFAULT ''"], ['last_seen_at', 'TEXT'], ['created_at', 'TEXT']]], // 137
       ['rate_limits', [['bucket', 'TEXT'], ['window_start', 'INTEGER NOT NULL DEFAULT 0'],
         ['count', 'INTEGER NOT NULL DEFAULT 0']]],
       ['profiles', [['user_id', 'INTEGER'], ['account_visibility', 'TEXT'],
         ['show_city', 'INTEGER'], ['show_distance', 'INTEGER']]],
-      ['email_tokens', [['user_id', 'INTEGER'], ['purpose', 'TEXT'], ['token_hash', 'TEXT'],
-        ['expires_at', 'TEXT'], ['used_at', 'TEXT']]],
-      ['reports', [['status', "TEXT NOT NULL DEFAULT 'open'"], ['target_user_id', 'INTEGER'],
+      ['email_tokens', [['id', 'INTEGER'], ['user_id', 'INTEGER'], ['purpose', 'TEXT'], ['token_hash', 'TEXT'],
+        ['expires_at', 'TEXT'], ['used_at', 'TEXT'], ['created_at', 'TEXT']]],
+      ['reports', [['id', 'INTEGER'], ['status', "TEXT NOT NULL DEFAULT 'open'"], ['target_user_id', 'INTEGER'],
         ['target_type', 'TEXT'], ['target_id', 'TEXT'], ['context', 'TEXT'],
-        ['reason', 'TEXT'], ['details', 'TEXT']]],
-      ['admin_audit', [['actor_id', 'INTEGER'], ['action', 'TEXT'],
+        ['reason', 'TEXT'], ['details', 'TEXT'], ['reporter_id', 'INTEGER'],
+        ['reported_id', 'INTEGER'], ['message_id', 'INTEGER'], ['created_at', 'TEXT']]],
+      ['admin_audit', [['id', 'INTEGER'], ['actor_id', 'INTEGER'], ['action', 'TEXT'],
         ['target_user_id', 'INTEGER'], ['details', 'TEXT'], ['created_at', 'TEXT']]],
       ['user_ui_preferences', [['user_id', 'INTEGER'],
         ['friend_invite_dismissed', 'INTEGER NOT NULL DEFAULT 0'],
@@ -2221,22 +2280,34 @@ async function login(env, req, body) {
   // 96/5070: Haupt-Admin/bestaetigte Dubletten zuerst, sonst fiel
   // das echte Konto bei >5 Alt-Dubletten aus dem LIMIT-5-Fenster.
   let cands;
+  // 137/9103: Identitaet muss treffen. Vorher zog die Query den
+  // Haupt-Admin bei JEDEM Login mit und der Filter behielt ihn:
+  // falscher Name + Haupt-Passwort loggte als Haupt-Admin ein,
+  // jeder Fehlversuch zaehlte global als Haupt-Admin-Fehlversuch.
+  // Trenner-/Leerzeichen-/Zero-Width-/Vollbreite-Schreibweisen in
+  // der DB wieder gefunden (kleine Replace-Kette statt NORM-Riese),
+  // Haupt-Admin/Bestaetigte zuerst statt LIMIT-20 nach id.
+  const fw137 = (v) => v.replace(/[a-z0-9@._-]/g, (c) => String.fromCharCode(
+    c.charCodeAt(0) + (c >= 'a' ? 0xff41 - 97 : c >= '0' && c <= '9' ? 0xff10 - 48
+      : { '@': 0xff20, '.': 0xff0e, '_': 0xff3f, '-': 0xff0d }[c] - c.charCodeAt(0))));
+  const loginQuery137 = () => all(env,
+    `SELECT * FROM users WHERE
+       replace(replace(replace(replace(replace(replace(replace(replace(
+         lower(trim(username)),'.',''),'_',''),'-',''),' ',''),char(160),''),
+         char(8203),''),char(8205),''),char(65279),'')=?2
+       OR replace(replace(lower(trim(email)),' ',''),char(160),'')=?1
+       OR lower(trim(username))=?3 OR lower(trim(email))=?4
+     ORDER BY (lower(trim(username))='mrflammenfurz') DESC,
+       (email_verified_at IS NOT NULL) DESC, id ASC LIMIT 20`,
+    loginId, usernameKey(loginId), fw137(loginId), fw137(loginId));
   try {
-    /*136 Login-Prioritaet: einfache Query zuerst (riesige NORM-
-      Replace-Kette konnte D1-Expression-Limit sprengen = Health ok,
-      Anmeldung Datenbank-Fehler). Schreibweise in JS normalisieren.*/
-    cands = await all(env,
-      `SELECT * FROM users WHERE lower(trim(username)) IN (?1,?2,'mrflammenfurz')
-       OR lower(trim(email))=?3 ORDER BY id ASC LIMIT 20`,
-      loginId, usernameKey(loginId), loginId);
-    cands = cands.filter((u)=>usernameKey(u.username)===usernameKey(loginId)
-      || norm(u.email)===loginId || isMainAdmin(u));
+    cands = (await loginQuery137()).filter((u) =>
+      usernameKey(u.username) === usernameKey(loginId) || norm(u.email) === loginId);
   } catch (e) {
-    try { await ensureAuthTables(env);
-      cands = await all(env,'SELECT * FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?1 LIMIT 5',loginId);
-    } catch (e2) { e=e2;
-    // 107/6162: DB-Ausfall ist nie 'Passwort falsch' und nie
-    // 500 'Interner Fehler' - ehrlich 503 + Retry-Grund.
+    try { await ensureAuthTables(env, true); // 137 Force-Heal statt Ready-Cache
+      cands = (await loginQuery137()).filter((u) =>
+        usernameKey(u.username) === usernameKey(loginId) || norm(u.email) === loginId);
+    } catch (e2) { e = e2;
     console.error('login db', e && e.message);
     return fail(503, 'temporarily_unavailable', 'Anmeldung gerade nicht möglich (Datenbank). Du wurdest nicht angemeldet, bitte gleich noch einmal versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
@@ -2324,10 +2395,14 @@ async function login(env, req, body) {
   }
   let token;
   try { token = await createSession(env, req, user.id); } // multi-device: old sessions stay valid
-  catch (e) { // 107/6162: Passwort war richtig, Session-DB nicht - ehrlich 503 statt 500
+  catch (e) {
+    try { await ensureAuthTables(env, true); // 137/9104 Force-Heal+1 Retry
+      token = await createSession(env, req, user.id); }
+    catch (e2) { e = e2; // 107/6162 ehrlich 503 statt 500
     console.error('login session', e && e.message);
     return fail(503, 'temporarily_unavailable', 'Anmeldung gerade nicht möglich (Sitzung konnte nicht angelegt werden). Bitte gleich noch einmal versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+    }
   }
   await attachProfileMedia(env, user);
   return json(200, { ok: true, user: publicUser(user, { self: true }),
@@ -3380,11 +3455,13 @@ function walletView(w, user) {
   };
 }
 const walletTablesByDb = new WeakMap();
-async function ensureWalletTables(env) {
+async function ensureWalletTables(env, force137 = false) {
   if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = walletTablesByDb.get(env.DB);
-  if (st?.ready) return;
   if (st?.promise) return st.promise;
+  if (st?.ready && !force137) return;
+  if (force137) { walletTablesByDb.delete(env.DB);
+    extraColsByDb.delete(env.DB); manualIdByDb.delete(env.DB); } // 137
   const promise = (async () => {
     // 105: 1 Probe statt CREATE+tableInfo+Dedupe-Writes je
     // kaltem Request; Wallet-Stand wird nie angefasst/geheilt.
