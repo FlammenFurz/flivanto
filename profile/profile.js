@@ -245,7 +245,7 @@
             .test(name) ? m : '/' + seg + '/[…]';
         })
       .replace(/\?[^\s'"]*/g, '')
-      .replace(/\b(token|password|passwort|passphrase|secret|cookie|session|authorization|api[-_ ]?key|private[-_ ]?key|recovery[-_ ]?code|wiederherstellungscode|totp|auth|code|otp|pin)\b\s*(?:[:=]|ist|lautet)?\s*["']?[^\s"',;]+/gi, '$1=[…]') /* 147 */
+      .replace(/\b(token|password|passwort|kennwort|sicherheitsantwort|passphrase|secret|cookie|session|authorization|api[-_ ]?key|private[-_ ]?key|recovery[-_ ]?code|wiederherstellungscode|totp|auth|code|otp|pin)\b\s*(?:[:=]|ist|lautet)?\s*["']?[^\s"',;]+/gi, '$1=[…]') /* 147 */
       .replace(/\b[A-Za-z0-9+/=_-]{24,}\b/g, '[…]')
       .replace(/[\u0000-\u001f\u007f]/g, ' ')
       .replace(/\s+/g, ' ').trim().slice(0, 180);
@@ -323,7 +323,9 @@
         if (m) entry.version = m[1];
         var ua = navigator.userAgent || '';
         entry.device = (/Android/i.test(ua) ? 'Android'
-          : /iPhone|iPad/i.test(ua) ? 'iOS' : 'Web') + ' ' +
+          : /iPhone|iPad/i.test(ua) ? 'iOS'
+          : /Windows/i.test(ua) ? 'Windows'
+          : /Macintosh|Mac OS/i.test(ua) ? 'Mac' : 'Web') + ' ' + /* 149 ehrlich */
           (screen.width || 0) + 'x' + (screen.height || 0) + ' ' +
           (navigator.onLine ? 'online' : 'offline');
       } catch (e) {}
@@ -5592,7 +5594,9 @@
          1 Coin sind zu klein (sonst Splitting = Mint). */
       got = dir === 'coins_to_diamonds'
         ? n * (p === 0 ? 149 / 100 : 149 * (100 - p) / 10000)
-        : (isFull147 ? 1 : 0);
+        /* 149/10351: <1 Diamant nie 1 Coin (Geschenk-Kreislauf
+           1 Coin -> 0,75 Diamanten -> 1 Coin), wie Server. */
+        : (isFull147 && n >= 1 ? 1 : 0);
     }
     return got;
   }
@@ -5693,6 +5697,15 @@
         ? '<p class="flv-note">⚠️ ' + esc(staleNote) +
           ' Letzter bestätigter Stand bleibt stehen.</p>' : '') +
       '' +
+      '<h3>👑 Abo-Stufen</h3>' +
+      '<table class="flv-paywall150"><thead><tr><th>Stufe</th><th>Preis/Monat</th><th>Coins</th><th>Boost</th><th>SuperLike/Tag</th></tr></thead><tbody>' +
+      '<tr><td>Free</td><td>0 €</td><td>–</td><td>–</td><td>1</td></tr>' +
+      '<tr><td>Plus</td><td>9,99 €</td><td>500</td><td>✓</td><td>5</td></tr>' +
+      '<tr><td>Premium</td><td>19,99–24,99 €</td><td>1.500</td><td>✓</td><td>10</td></tr>' +
+      '<tr><td>VIP</td><td>39,99–49,99 €</td><td>4.000</td><td>✓</td><td>25</td></tr>' +
+      '</tbody></table>' +
+      '<p class="flv-note">✅ Verifizierung kostenlos für alle Stufen. Echtgeld ist aus: Abo noch nicht kaufbar, es wird nichts abgebucht. Coins, Boost und SuperLike gehen schon per Coins/Diamanten im Shop. Basis bleibt gratis.</p>' +
+      '<div class="flv-row"><button type="button" class="flv-btn" disabled aria-disabled="true">Upgrade – Echtgeld aus, noch nicht kaufbar</button></div>' +
       '<h3>🔁 Coins ⇄ Diamanten tauschen</h3>' +
       '<label class="flv-label" for="flv-ex-dir">Richtung</label>' +
       '<select class="flv-select" id="flv-ex-dir">' +
