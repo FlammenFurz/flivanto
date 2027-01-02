@@ -1,3 +1,4 @@
+/* 148 (KI5 10241): Fullscreen-Desktop Panel an 9:16-Buehne verankert, Grid20/71 Geschenke nur Live unveraendert. */
 :root{
   color-scheme:dark;
   --bg:#080716;--panel:#121126;--panel2:#191736;--line:rgba(255,255,255,.12);
@@ -2295,3 +2296,9 @@ body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),trans
   .live-events146,.live-keywords146{background:#100c2c}}
 @media(forced-colors:active){
   .live-events146,.live-keywords146,.follow-btn{border:2px solid ButtonText;box-shadow:none}}
+
+/* 148 (10241) Desktop-Vollbild: Sheet-Panel an zentrierter
+   9:16-Buehne statt am Fensterrand (Chat/Dock schon dort). */
+@media (min-width:900px){
+  body.in-room .panel{right:calc((100vw - min(100vw,56.25dvh))/2 + 8px)}
+}

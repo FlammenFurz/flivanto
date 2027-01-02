@@ -4,6 +4,11 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
+  /* 148 (KI5 10241-10250): Fullscreen/Grid20/71 nur Live,
+     Wortfilter/Mute auch Frage+Geschenk-Text, Rate-429
+     aktionsspezifisch ohne Global-Pause, Haupt-Admin nie
+     Mute/Kick, Kamera/Mic Hintergrund auch Lobby-Vorschau,
+     TURN-Credentials nie aus Lobby, TURN fehlt ehrlich. */
   const MAX_PEOPLE = 20; // Snapshot 127 (KI2, 8111-8120), Version 2027.01.01-123 (unveraendert)
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
@@ -177,6 +182,11 @@
      Bild fragen gar nicht erst an. */
   const avatarMiss135 = new Map(); // username -> bis wann kein Bild
   function avatarFallback135(p){
+    /*147 Explizites avatar_url=null/'' (entfernt/privat)
+      schlaegt Username-Fallback wie im Chat - sonst kam
+      das entfernte Bild im Live zurueck. */
+    if(p && 'avatar_url' in p && (p.avatar_url===null ||
+      (typeof p.avatar_url==='string' && !p.avatar_url.trim()))) return '';
     const u = typeof p?.username === 'string' ? p.username.trim() : '';
     if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(u) || isTestBot(p)) return '';
     if((avatarMiss135.get(u) || 0) > Date.now()) return '';
@@ -589,7 +599,7 @@
       const l = localStorage.getItem('flivanto-live-layout');
       if(['host-right','grid','host-top'].includes(l)) state.layout = l;
       const o = JSON.parse(localStorage.getItem('flivanto-live-tile-order') || '[]');
-      if(Array.isArray(o)) state.tileOrder = o.map(Number).filter(Number.isFinite);
+      if(Array.isArray(o)) state.tileOrder = [...new Set(o.map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))].slice(0,20); // 148 Grid20: keine Doppel/Junk/Riesenliste
     }catch(e){}
     applyLayout();
   }
@@ -735,7 +745,10 @@
     try{ const parsed = await res.json(); if(parsed && typeof parsed === 'object') data = parsed; }
     catch(e){ if(e?.name === 'AbortError'){ const err = new Error('Zeitüberschreitung. Bitte Verbindung prüfen und erneut tippen.'); err.code = 'network'; throw err; } }
     finally{ if(timer) clearTimeout(timer); }
-    if(res.status === 429){
+    // 148: aktionsspezifisches Live-429 (Chat/Geschenk/...) pausiert
+    // nicht global Poll/Heartbeat; nur Firewall-429 tut das.
+    const actionRate148 = res.status === 429 && data.rate_scope === 'live_action';
+    if(res.status === 429 && !actionRate148){
       const ra = Number(res.headers?.get?.('retry-after'));
       noteRateLimit(Number.isFinite(ra) ? ra : NaN);
     } else if(res.ok) state.rateLimitStreak = 0;
@@ -752,6 +765,8 @@
       // "erneut tippen" raten, Ausgang ist sicher (nichts lief).
       const err = new Error(res.status === 410
         ? 'Diese Funktion gibt es nicht mehr (410). Live, Spiele und Geschenke im Live gehen weiter.'
+        : actionRate148
+        ? (info.message || 'Zu viele Aktionen. Bitte kurz warten.')
         : res.status === 429
         ? 'Zu viele Anfragen gerade. Bitte ' + Math.max(1,Math.ceil(rateLimitWaitMs()/1000)) + ' s warten und dann erneut tippen.'
         : info.message ? info.message
@@ -761,7 +776,7 @@
         : res.status === 429 ? 'rate_limited'
         : info.code || (res.ok ? 'unconfirmed' : undefined); err.data = data;
       err.serverError = info.serverError;
-      if(res.status === 429) err.retryAfterMs = rateLimitWaitMs();
+      if(res.status === 429) err.retryAfterMs = actionRate148 ? Math.max(1000,(Number(data.retry_after_seconds)||5)*1000) : rateLimitWaitMs(); // 148
       // Snapshot 69 (KI2, 2319): Block gilt im Live. Meldet der Server
       // eine Personen-Blockierung, sofort raus aus dem Raum
       // (Kamera/Mikro/Peers aus) statt Chat/Geschenke/Spiele weiter
@@ -904,8 +919,11 @@
       // 145 (9945): Schema/Host/Transport sind case-insensitiv
       // (TURN:HOST:3478?transport=UDP aus Env ist gueltig und
       // wurde vorher ehrlich falsch als kein TURN verworfen).
-      const m = /^(stun|turn|turns):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/i.exec(u);
+      const m = /^(stun|turn|turns):(\[(?:[0-9a-fA-F:]+|::ffff:(?:\d{1,3}\.){3}\d{1,3})\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/i.exec(u);
       if(!m) return false;
+      // 148: IPv4-Oktette 0-255 wie Server (999... kein TURN)
+      const host148 = m[2].replace(/^\[|\]$/g,'').replace(/^::ffff:/i,'');
+      if(/^[0-9.]+$/.test(host148) && !(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host148) && host148.split('.').every(o=>Number(o)<=255))) return false;
       if(m[1].toLowerCase() === 'stun' && m[4]) return false; // STUN kennt kein ?transport
       // 146 (10048): turns (TLS) nur TCP - udp wirft in RTCPeerConnection
       if(m[1].toLowerCase() === 'turns' && /transport=udp/i.test(m[4] || '')) return false;
@@ -917,9 +935,9 @@
         + (transport ? transport.toLowerCase() : ''));
     for(const srv of servers.slice(0,128)){ // 145 (9945) TURN auch hinter 32 STUN-Zeilen finden, Liste bleibt gedeckelt
       if(!srv || typeof srv !== 'object') continue;
-      const hasCred138 = typeof srv.username === 'string' && srv.username.length >= 1
+      const hasCred138 = typeof srv.username === 'string' && srv.username.trim().length >= 1
         && srv.username.length <= 512 && !/[\u0000-\u001f\u007f]/.test(srv.username) // 146 (10048)
-        && typeof srv.credential === 'string' && srv.credential.length >= 1
+        && typeof srv.credential === 'string' && srv.credential.trim().length >= 1
         && srv.credential.length <= 512 && !/[\u0000-\u001f\u007f]/.test(srv.credential);
       const urls = [...new Set((Array.isArray(srv.urls) ? srv.urls : [srv.urls])
         .filter(u=>iceUrlOk138(u) && (hasCred138 || !/^turns?:/i.test(u)))
@@ -957,6 +975,11 @@
       if(!state.iceServers.length)
         state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
     }
+    // 148: Lobby liefert keine TURN-Credentials mehr, meldet aber
+    // turn_credentials_in_room - Anzeige bleibt ehrlich
+    // "eingerichtet", volle ICE kommt erst Start/Join/Poll.
+    if(data?.turn_configured === true && data?.turn_credentials_in_room === true
+       && !state.turnConfigured) state.turnConfigured = true;
     // 145 (9945): Liste, mit der RTCPeerConnection schon geworfen
     // hat, nicht bei jedem Poll erneut als TURN einrichten -
     // sonst Peer-Fehler im Takt und Anzeige falsch. Andere/
@@ -2562,6 +2585,7 @@
       if(e.status === 410){ toast(e.message); leaveRoom(false,true); return; }
       // 77: live_unavailable = Personen-Block, ehrlich melden statt "beendet".
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
+      else if(e.status === 403 && e.code === 'live_kicked'){ toast('Du wurdest aus diesem Live geworfen. Kamera und Mikrofon sind aus.'); leaveRoom(false,true); } // 147
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
       else if(e.status === 429){ // 98 ehrliche Pause statt Fake-verbunden
@@ -2666,6 +2690,10 @@
       }
       // 77: live_unavailable = Personen-Block, ehrlich melden statt "beendet".
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
+      else if(e.status === 403 && e.code === 'live_kicked'){ // 147 kein Recover/Rejoin
+        toast('Du wurdest aus diesem Live geworfen. Kamera und Mikrofon sind aus.');
+        leaveRoom(false,true);
+      }
       else if(e.status === 403 && e.code === 'not_in_live'){
         if(!(await recoverRoom(roomId)) && sameSession(roomId,gen)){
           toast('Du bist nicht mehr in diesem Live.');
@@ -3134,6 +3162,7 @@
     const id = Number(p?.user_id);
     if(!canModerate() || !p || p.is_me || id === Number(state.me?.user_id)
        || id === Number(state.room?.host_id)
+       || String(p.username || '').trim().toLowerCase() === 'mrflammenfurz' // 148 Haupt-Admin nie Mute/Kick (Server auch)
        || !(Number.isSafeInteger(id) && id > 0)) return '';
     const busy = state.modBusy146.has(id);
     const armed = kind => state.modArm146.kind === kind
@@ -3161,7 +3190,7 @@
       state.modArm146 = {kind,id:userId,at:Date.now()};
       state.playersSig = ''; renderPlayers();
       toast(kind === 'mute'
-        ? `🔇 ${name} 10 Minuten stummschalten (kein Chat, keine Sprachnachricht)? Nochmal tippen.`
+        ? `🔇 ${name} 10 Minuten stummschalten (kein Chat, keine Sprachnachricht, keine Frage/Geschenk-Text)? Nochmal tippen.`
         : `🚪 ${name} aus diesem Live werfen? Die Person kann diesem Live nicht wieder beitreten. Nochmal tippen.`);
       return;
     }
@@ -3381,7 +3410,10 @@
         try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store',signal:voiceCtrl121?.signal}); // 91 apiBase statt hart /api
           if(!stillHere() || voiceSeq124 !== voicePlaySeq124){ resetPlay(); return; } // 124 (7813)
           if(r.status===429){ const ra=Number(r.headers?.get?.('retry-after'));
-            noteRateLimit(Number.isFinite(ra)?ra:NaN); throw rateLimitError(); }
+            // 148: aktionsspezifisch != globale Pause (Poll weiter)
+            const scope148=await r.clone().json().then(d=>d?.rate_scope).catch(()=>null);
+            if(scope148!=='live_action'){ noteRateLimit(Number.isFinite(ra)?ra:NaN); throw rateLimitError(); }
+            throw new Error('Zu viele Aktionen. Bitte '+(Number.isFinite(ra)&&ra>0?ra:5)+' Sekunden warten.'); }
           if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
           const blob=await r.blob();
           if(!stillHere() || voiceSeq124 !== voicePlaySeq124){ resetPlay(); return; } // 124 (7813)
@@ -5802,7 +5834,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=134" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=144" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5908,7 +5940,7 @@
       && Number(active129.user_id) === Number(state.me?.user_id)
       && ludoCanRoll(game) && !state.gameBusy;
     const centerDie129 = dieHtml(centerVal129,'die-small ' + centerAnim129,activeColor129);
-    const centerCls129 = 'ludo-center-die ludo-center-die139 ludo-center-die140' + (active129 ? ' is-active' : '') // 140 (9448) 139-Modul findet Mitte zuerst, kein Zweit-Wuerfel
+    const centerCls129 = 'ludo-center-die ludo-center-die148 ludo-center-die147 ludo-center-die146 ludo-center-die139 ludo-center-die140' // 147 genau EIN Mitte-Wuerfel + (active129 ? ' is-active' : '') // 140 (9448) 139-Modul findet Mitte zuerst, kein Zweit-Wuerfel
       + (canRoll129 ? ' can-roll' : '');
     const centerStyle129 = activeColor129
       ? ` style="--active-die:${activeColor129[0]};--pc:${activeColor129[0]}"` : ''; // 140 (9448) --pc fuer Funken/Ring in aktiver Farbe
@@ -5921,8 +5953,8 @@
       // (Spielende) - inneres role=img wird im aeusseren verschluckt.
       : 'Würfel in der Mitte' + (centerVal129 ? ': ' + centerVal129 : '');
     const centerDice129 = canRoll129
-      ? `<button type="button" class="${centerCls129}" data-center-die data-center-die140 data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
-      : `<span class="${centerCls129}" data-center-die data-center-die140${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
+      ? `<button type="button" class="${centerCls129}" data-center-die data-center-die148 data-center-die147 data-center-die140 data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
+      : `<span class="${centerCls129}" data-center-die data-center-die148 data-center-die147 data-center-die140${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
     return boardViewHtml(`<div class="ludo-board board-3d" role="group" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}${centerDice129}</div>`,'Mensch ärgere dich nicht Brett')
       + dice + ludoClockHtml(game) + ludoRulesHtml(game,captured);
   }
@@ -8374,7 +8406,14 @@
         els.fullscreenBtn.title = on ? 'Vollbild beenden (F)' : 'Vollbild (F)'; // 141
         const host = on ? els.roomView : app;
         if(host && els.toast.parentElement !== host) host.appendChild(els.toast);
-        if(host && els.giftDialog.parentElement !== host && !els.giftDialog.open) host.appendChild(els.giftDialog);
+        if(host && els.giftDialog.parentElement !== host){
+          // 148: offener Dialog zieht mit um (sonst unsichtbar im/
+          // ausserhalb Vollbild), Formular-Stand bleibt im DOM.
+          const wasOpen148 = els.giftDialog.open;
+          if(wasOpen148) els.giftDialog.close();
+          host.appendChild(els.giftDialog);
+          if(wasOpen148 && !els.giftDialog.open) els.giftDialog.showModal();
+        }
       };
       let fsBusy139 = false; // 139 (9321) Doppel-Tipp-Rennen
       // 140 (9442): WebKit meldet Vollbild nur per Event (kein Promise) -
@@ -9204,23 +9243,27 @@
     // Vordergrund-Neustart mit gemerktem Stumm-Stand. Nur im Raum,
     // Lobby-Vorschau bleibt unberuehrt.
     let shellHidden146 = false, shellHideTimer146 = null;
-    if(typeof IntersectionObserver !== 'undefined' && els.stage){
+    // 148: auch Lobby-Vorschau aus, wenn Shell das iframe versteckt
+    // (vorher nur Raum-Buehne beobachtet, Vorschau-Kamera lief).
+    // App-Element beobachten: verstecktes iframe = Intersection 0,
+    // Scrollen in der Lobby bleibt sichtbar/intersecting.
+    if(typeof IntersectionObserver !== 'undefined' && (app || els.stage)){
       new IntersectionObserver(entries146=>{
         const vis146 = entries146.some(en=>en.isIntersecting
           && en.intersectionRatio > 0);
         if(vis146){
           clearTimeout(shellHideTimer146); shellHideTimer146 = null;
           if(shellHidden146){ shellHidden146 = false;
-            if(state.room && !document.hidden) onForeground130(); }
+            if(!document.hidden) onForeground130(); } // 148 Lobby: Vorschau bleibt aus, Liste frisch
           return;
         }
-        if(!state.room || shellHidden146 || shellHideTimer146) return;
+        if(shellHidden146 || shellHideTimer146) return;
         shellHideTimer146 = setTimeout(()=>{
           shellHideTimer146 = null;
-          if(!state.room || document.hidden) return; // hidden = onBackground schon gelaufen
+          if(document.hidden) return; // hidden = onBackground schon gelaufen
           shellHidden146 = true; onBackground();
         },300);
-      },{threshold:[0,0.01]}).observe(els.stage);
+      },{threshold:[0,0.01]}).observe(app || els.stage);
     }
     window.addEventListener('focus',()=>{ // 113
       if(lobbyAutoActive() && !state.busy && !state.roomsLoading
