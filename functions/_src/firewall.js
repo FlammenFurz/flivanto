@@ -1,5 +1,14 @@
+// Flivanto Firewall (Snapshot 144, KI8, Aufgaben
+// 9871-9880, Version 2027.01.02-140): mensch3d144.js
+// erlaubt, mensch3d143/alt in jeder Form 410. Middleware
+// routet Statik durch den Guard: Scanner/Source/
+// Migrationen/Doku statisch 403, Geloeschtes 410, Kern
+// + HEAD/OPTIONS statisch frei. Gone-Ziffernformen
+// (stories2/reels2/sso2/signin2, chat/feed2) 410,
+// sslip/nip-Dashed-IP im Text SSRF. Melder/Opfer nie
+// bestraft, Haupt-Admin nie ausgesperrt, keine rohe IP.
 // Flivanto Firewall (Snapshot 143, KI8, Aufgaben
-// 9771-9780, Version 2027.01.02-139): mensch3d143.js
+// 9771-9780, Version 2027.01.02-139): mensch3d144.js
 // erlaubt, mensch3d142/alt in jeder Form 410. Plural-
 // App-Aliase (feeds-app/videochats2/sociallogins/
 // auth-google2) und geloeschtes Segment unter Kern-
@@ -60,8 +69,8 @@
 // nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
-export const FIREWALL_VERSION = '143.1'; // 143/9771-9780
-export const FLIVANTO_VERSION = '2027.01.02-139'; // 143/9771-9780
+export const FIREWALL_VERSION = '144.1'; // 144/9871-9880
+export const FLIVANTO_VERSION = '2027.01.02-140'; // 144/9871-9880
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -306,6 +315,7 @@ const PATTERNS = [
   ['ssrf', /\bhttps?:\/\/(?:[^\s/@:]+(?::[^\s/@]*)?@)?(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[::1\]|\[::\]|\[::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}\]|\[64:ff9b::[0-9a-f:]|\[2002:[0-9a-f]{1,4}:[0-9a-f]{1,4}|\[fe[89ab][0-9a-f]:|\[f[cd][0-9a-f]{2}:)/i],
   ['ssrf', /\bhttps?:\/\/(?:[^\s/@:]+(?::[^\s/@]*)?@)?(2130706433|2852039166|3232235521|2886729729|0x7f000001|0xa9fea9fe|0xc0a80101|0177\.0\.0\.1|0251\.0376\.0251\.0376|127\.1|0x7f\.0\.0\.1)([:\/?#\s]|$)/i], // Dezimal-/Hex-/Oktal-IP
   ['ssrf', /(^|[\s"'(])\/\/(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\])/i], // //127.0.0.1 protokoll-relativ
+  ['ssrf', /\bhttps?:\/\/(?:[^\s/]+\.)?(?:127-\d{1,3}-\d{1,3}-\d{1,3}|10-\d{1,3}-\d{1,3}-\d{1,3}|192-168-\d{1,3}-\d{1,3}|172-(?:1[6-9]|2\d|3[01])-\d{1,3}-\d{1,3}|169-254-\d{1,3}-\d{1,3})\.(?:sslip\.io|nip\.io|xip\.io)\b/i], // 144/9875 Dashed-IP Wildcard-DNS im Text (URL-Feld fing es schon)
   ['ssrf', /\bhttps?:\/\/[^\s/]+\.(local|internal|lan|home|corp|intranet|private|svc|consul|localdomain|arpa|localhost)([:\/?#\s]|$)/i], // private Suffixe im Text
   // 124/7871: JS-Kontext-Injection (Quote+Semikolon/Minus+
   // alert/eval, Template ${alert(1)}) - harmloses 'alert ist
@@ -586,8 +596,8 @@ export function isStaticGonePath(pathname) {
         'gesichtsfilter'].includes(segs[1])
       || /^(?:feeds|videochats|youtubes|socials|filters|templates|vorlagen|effekte|effects|stickers|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|videos|comments)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|\d+)$/.test(segs[1] || ''))
     return true;
-  // 143/9771: aktuelle mensch3d143.js erlaubt, nie 410.
-  // Alte/Alt-Formen (142/141/140/alt, Grossschreibung, .min.js,
+  // 144/KI10: aktuelle mensch3d144.js erlaubt, nie 410.
+  // Alte/Alt-Formen (143/142/141/alt, Grossschreibung, .min.js,
   // ohne Endung/Punkt, .json/.css/.bak, ;-Param, Extra-
   // Segment, Root-/Fremdpfad) ehrlich 410. Nutzername-
   // Segment users/<name> bleibt Profil.
@@ -595,7 +605,7 @@ export function isStaticGonePath(pathname) {
       && (/^mensch3d\d+(?:[._-].*)?$/i.test(seg)
         || /^mensch3d\d+js$/i.test(seg)))
       && !(first === 'games' && rawSegs.length === 2
-        && rawSegs[1] === 'mensch3d143.js'))
+        && rawSegs[1] === 'mensch3d144.js'))
     return true;
   return false;
 }
@@ -1601,10 +1611,17 @@ export async function firewallGuard(request, env, opts = {}) {
   };
 
   // --- (a) Methoden-/Pfad-/URL-Validierung ---
-  if (!METHODS.has(method) && !neverBlock && !earlyMain) { // 122 Health/Logout/Einspruch nie, 124 Haupt-Admin nie (auch OPTIONS)
+  // 144/9873: Statik GET/HEAD/OPTIONS frei (Middleware routet
+  // Statik jetzt durch den Guard, HEAD war 405), andere
+  // Methoden statisch 405. API strikt wie bisher; Health/
+  // Logout/Einspruch/Haupt-Admin nie methoden-blockiert.
+  if (!isApi && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
-  if (method === 'HEAD' && !neverBlock && !earlyMain
+  if (isApi && !METHODS.has(method) && !neverBlock && !earlyMain) { // 122 Health/Logout/Einspruch nie, 124 Haupt-Admin nie (auch OPTIONS)
+    return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
+  }
+  if (isApi && method === 'HEAD' && !neverBlock && !earlyMain
       && !['health', 'status', 'live-status'].includes(path)) { // 114/6877, 122 Logout/Einspruch/Haupt-Admin frei
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
