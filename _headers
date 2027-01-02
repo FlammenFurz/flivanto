@@ -190,3 +190,26 @@
 /TESTS139.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
+
+# Snapshot 143 (KI10 9791-9800): Version 2027.01.02-139,
+# mensch3d143 aktuell, mensch3d139-142 alt = 410 per
+# Firewall (kein 302). Update nur App-Neustart, APK
+# 5.7/50 unveraendert selten kein Zwang.
+/games/mensch3d139.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d140.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d141.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d142.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT143-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS143.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow

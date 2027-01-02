@@ -1,13 +1,15 @@
-// Snapshot 141 (KI9 9581-9590): Version 2027.01.02-137,
-// Logo/Icon/Fehlerdatei ?v=137.
+// Snapshot 143 (KI10 9791-9800): Version 2027.01.02-139,
+// Logo/Icon/Fehlerdatei ?v=139. Shell netz-zuerst nur
+// beim Start/Neustart, Bereiche+Version-Assets cache-
+// zuerst: kein Versions-Mix/Banner/Pause waehrend Nutzung.
 // Web-Update nur bei App-Neustart automatisch ohne
 // Bestaetigung: kein skipWaiting/claim, kein Broadcast/
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-137';
+const VERSION='2027.01.02-139';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest?v=137','/fehler.js?v=137','/logo.svg?v=137','/icon.svg?v=137','/icon-maskable.svg?v=137','/icon-192.png?v=137','/icon-512.png?v=137','/icon-maskable-512.png?v=137','/icon-180.png?v=137'];
+const CORE=['/','/index.html','/manifest.webmanifest?v=139','/fehler.js?v=139','/logo.svg?v=139','/icon.svg?v=139','/icon-maskable.svg?v=139','/icon-192.png?v=139','/icon-512.png?v=139','/icon-maskable-512.png?v=139','/icon-180.png?v=139'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -70,6 +72,33 @@ self.addEventListener('fetch',e=>{
      u.pathname==='/api'||u.pathname.startsWith('/api/')||
      u.pathname==='/sw.js'||
      u.pathname.endsWith('.apk')||u.pathname==='/app-version.json')return;
+  /* 143/KI10: Bereiche + ?v=-Assets cache-zuerst (alter
+     Stand bleibt waehrend Nutzung komplett alt, kein Mix
+     nach Deploy). Nur Shell (/ + /index.html) netz-zuerst,
+     damit der App-Neustart die neue Version laedt. */
+  const area=/^\/(chat|live|games|profile)\//.test(u.pathname)
+    ||/[?&]v=\d+/.test(u.search);
+  if(area){
+    e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).then(r=>{
+      const cc=r.headers.get('cache-control')||'';
+      const ct=r.headers.get('content-type')||'';
+      if(r.ok&&r.status===200&&!/no-store|private/i.test(cc)
+        &&!(/\.(svg|png|css|js|webmanifest|json)$/.test(u.pathname)
+          &&/text\/html/i.test(ct))
+        &&!/[?&](token|code|password|secret|auth|session|confirm|reset)=/i.test(u.search)
+        &&!r.headers.has('set-cookie')&&!e.request.headers.has('range')){
+        const copy=r.clone();
+        e.waitUntil(caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{}));
+      }
+      return r;
+    }).catch(async()=>{
+      const hit=await caches.match(e.request,{ignoreSearch:true});
+      if(hit)return hit;
+      return new Response('Offline – diese Seite ist noch nicht gespeichert.',
+        {status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
+    })));
+    return;
+  }
   const net=fetch(e.request);
   /* 75 (2905): Cache-Put per waitUntil absichern – sonst kann
      der Browser den Worker nach der Antwort stoppen, bevor

@@ -3918,3 +3918,276 @@ UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP
  WHERE unmatched_at IS NULL
    AND (user_a_id IN (SELECT id FROM users WHERE is_test_bot=1)
      OR user_b_id IN (SELECT id FROM users WHERE is_test_bot=1));
+
+-- Snapshot 143 KI6 (9751-9760): Fehlerdatei-Kategorie-Index
+-- (Admin-Filter), Alt-Titel-Umkat. nur in Migration 143.
+CREATE INDEX IF NOT EXISTS idx_support_fehlerdatei143
+  ON support_bug_reports(category,id DESC);
+
+-- Snapshot 143 KI7 (9761-9770) Zielversion 2027.01.02-139.
+-- Idempotent, keine Daten zerstoeren, kein Seed hier (50 Bots
+-- + 50 TEST-Dating seedet/loescht nur Haupt-Admin in der App).
+-- 9761: Migration 142 war lokal nicht ausfuehrbar (38x
+-- verschachteltes replace = 'parser stack overflow') und
+-- schwaechte die 133-Caps (Bot/Rollen-Aliase/Zahlenraenge).
+-- Jetzt flache rekursive Normalisierung (Soft-Hyphen/Bidi/
+-- Zero-Width raus, Vollbreite gefaltet, Rand-Leerzeichen egal,
+-- Trenner/Lookalikes bleiben fremd) + volle 133-Cap-Semantik.
+-- 9762/9764: Kerntabellen anlegen, falls fehlend (leere DB),
+-- Bestand nie anfassen; alte Trigger-Generationen ersetzen.
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,
+  password_hash TEXT,birthdate TEXT,city TEXT,email_verified_at TEXT,
+  role TEXT NOT NULL DEFAULT 'user',is_admin INTEGER NOT NULL DEFAULT 0,
+  is_main_admin INTEGER NOT NULL DEFAULT 0,
+  admin_mode INTEGER NOT NULL DEFAULT 1,is_banned INTEGER NOT NULL DEFAULT 0,
+  deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,
+  ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT,
+  show_city INTEGER NOT NULL DEFAULT 0,
+  show_distance INTEGER NOT NULL DEFAULT 0,
+  is_test_bot INTEGER NOT NULL DEFAULT 0,created_at TEXT,updated_at TEXT);
+CREATE TABLE IF NOT EXISTS reports(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,reporter_id INTEGER,
+  reported_id INTEGER,context TEXT,reason TEXT,details TEXT,
+  message_id INTEGER,status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at TEXT,resolved_by INTEGER,target_user_id INTEGER,
+  target_type TEXT,target_id TEXT);
+CREATE INDEX IF NOT EXISTS idx_reports_status_id143
+  ON reports(status,id DESC);
+CREATE TABLE IF NOT EXISTS wallet_transactions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,
+  diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,
+  diamonds_after INTEGER,idempotency_key TEXT,meta TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id,idempotency_key));
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_id143
+  ON wallet_transactions(user_id,id DESC);
+CREATE TABLE IF NOT EXISTS support_bug_reports(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+  category TEXT NOT NULL DEFAULT 'bug',title TEXT NOT NULL,
+  description TEXT NOT NULL,app_version TEXT,platform TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_support_bug_user143
+  ON support_bug_reports(user_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_support_bug_status143
+  ON support_bug_reports(status,id DESC);
+-- 9766: TEST-Dating-Tabellen (eigene, nie echtes Dating),
+-- Slot 1-50 eindeutig; Alt-Dubletten/Ausreisser wie 141
+-- aufraeumen, echte Nutzerdaten unberuehrt.
+CREATE TABLE IF NOT EXISTS dating_test_profiles(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slot INTEGER NOT NULL UNIQUE CHECK(slot BETWEEN 1 AND 50),
+  display_name TEXT NOT NULL DEFAULT '🤖 TEST',
+  initials TEXT NOT NULL DEFAULT 'T',
+  avatar_hue INTEGER NOT NULL DEFAULT 320,
+  age INTEGER NOT NULL DEFAULT 30,
+  gender TEXT NOT NULL DEFAULT 'divers',
+  city TEXT NOT NULL DEFAULT 'Test-Stadt',
+  distance_km INTEGER NOT NULL DEFAULT 5,
+  bio TEXT NOT NULL DEFAULT '🤖 TEST',
+  interests TEXT NOT NULL DEFAULT 'TEST',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT);
+CREATE TABLE IF NOT EXISTS dating_test_swipes(
+  admin_id INTEGER NOT NULL,profile_id INTEGER NOT NULL,
+  liked INTEGER NOT NULL DEFAULT 0,
+  super_like INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT,
+  PRIMARY KEY(admin_id,profile_id));
+CREATE TABLE IF NOT EXISTS dating_test_matches(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,admin_id INTEGER NOT NULL,
+  profile_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,unmatched_at TEXT,
+  UNIQUE(admin_id,profile_id));
+CREATE TABLE IF NOT EXISTS dating_test_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+  sender TEXT NOT NULL DEFAULT 'test',
+  kind TEXT NOT NULL DEFAULT 'text',body TEXT NOT NULL DEFAULT '',
+  mime TEXT,data_base64 TEXT,duration_ms INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT);
+CREATE TABLE IF NOT EXISTS dating_test_call_signals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+  sender TEXT NOT NULL DEFAULT 'test',
+  kind TEXT NOT NULL DEFAULT 'ended',call_id TEXT NOT NULL DEFAULT '',
+  payload TEXT,media TEXT NOT NULL DEFAULT 'audio',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+DELETE FROM dating_test_profiles
+ WHERE slot NOT BETWEEN 1 AND 50
+    OR EXISTS(SELECT 1 FROM dating_test_profiles o
+       WHERE o.slot=dating_test_profiles.slot
+         AND o.rowid<dating_test_profiles.rowid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_test_slot143
+  ON dating_test_profiles(slot);
+CREATE INDEX IF NOT EXISTS idx_dating_test_match143
+  ON dating_test_matches(admin_id,unmatched_at,id DESC);
+CREATE INDEX IF NOT EXISTS idx_dating_test_msg143
+  ON dating_test_messages(match_id,id);
+CREATE INDEX IF NOT EXISTS idx_dating_test_signal143
+  ON dating_test_call_signals(match_id,id);
+-- 9765: Alt-Fake-🤖-Support-Titel Normaler bereinigen.
+-- 142 erkannte Haupt-Admin nur exakt kleingeschrieben (Soft-
+-- Hyphen/Vollbreite-Titel waere gestrippt worden) und Bot nur
+-- =1. Jetzt normalisiert; echte Bot-/Haupt-Admin-Titel bleiben.
+UPDATE support_bug_reports
+SET title=trim(replace(title,'🤖',''))
+WHERE title LIKE '%🤖%'
+  AND length(trim(replace(title,'🤖','')))>=3
+  AND EXISTS(SELECT 1 FROM users u
+    WHERE u.id=support_bug_reports.user_id
+      AND COALESCE(u.is_test_bot,0)=0
+      AND NOT EXISTS(WITH RECURSIVE n143(i,acc) AS (
+  SELECT 0,'' UNION ALL
+  SELECT i+1,acc||CASE
+    WHEN unicode(substr(trim(CAST(COALESCE(u.username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) IN (173,1564,6158,8203,8204,8205,8206,8207,8234,
+      8235,8236,8237,8238,8288,8294,8295,8296,8297,65279) THEN ''
+    WHEN unicode(substr(trim(CAST(COALESCE(u.username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) BETWEEN 65313 AND 65370
+      THEN lower(char(unicode(substr(trim(CAST(COALESCE(u.username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1))-65248))
+    ELSE lower(substr(trim(CAST(COALESCE(u.username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) END
+  FROM n143 WHERE i<length(trim(CAST(COALESCE(u.username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND i<64)
+ SELECT 1 FROM n143
+  WHERE i=length(trim(CAST(COALESCE(u.username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND length(trim(CAST(COALESCE(u.username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)))<=64
+    AND acc='mrflammenfurz'));
+-- 9763/9767: Fremd-Admin max. Moderator, Bot immer user,
+-- Name allein vergibt nichts; Haupt-Admin in jeder echten
+-- Schreibweise unveraendert. Alt-Bestand gleich mit deckeln
+-- (nur Flag-/Rollen-Konten, Haupt-Admin/Bot-Sonderfall wie 133).
+UPDATE users SET role='moderator',is_admin=0,is_main_admin=0
+ WHERE COALESCE(is_test_bot,0)<>1
+   AND NOT EXISTS(WITH RECURSIVE n143(i,acc) AS (
+  SELECT 0,'' UNION ALL
+  SELECT i+1,acc||CASE
+    WHEN unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) IN (173,1564,6158,8203,8204,8205,8206,8207,8234,
+      8235,8236,8237,8238,8288,8294,8295,8296,8297,65279) THEN ''
+    WHEN unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) BETWEEN 65313 AND 65370
+      THEN lower(char(unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1))-65248))
+    ELSE lower(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) END
+  FROM n143 WHERE i<length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND i<64)
+ SELECT 1 FROM n143
+  WHERE i=length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)))<=64
+    AND acc='mrflammenfurz')
+   AND (COALESCE(is_admin,0)<>0 OR COALESCE(is_main_admin,0)<>0
+     OR lower(trim(COALESCE(role,''))) IN ('admin','superadmin',
+       'super-admin','super_admin','super admin','administrator',
+       'hauptadmin','haupt-admin','haupt_admin','mainadmin',
+       'main_admin','main-admin','2','3','2.0','3.0','+2','+3',
+       '02','03'));
+UPDATE users SET role='user',is_admin=0,is_main_admin=0,
+  admin_mode=0,show_city=0,show_distance=0,visibility='public'
+ WHERE COALESCE(is_test_bot,0)=1
+   AND (COALESCE(role,'')<>'user' OR COALESCE(is_admin,0)<>0
+     OR COALESCE(is_main_admin,0)<>0 OR COALESCE(admin_mode,0)<>0
+     OR COALESCE(show_city,0)<>0 OR COALESCE(show_distance,0)<>0
+     OR COALESCE(visibility,'')<>'public');
+DROP TRIGGER IF EXISTS trg_users_admin_cap129_ins;
+DROP TRIGGER IF EXISTS trg_users_admin_cap129_upd;
+DROP TRIGGER IF EXISTS trg_users_admin_cap132_ins;
+DROP TRIGGER IF EXISTS trg_users_admin_cap132_upd;
+DROP TRIGGER IF EXISTS trg_users_admin_cap133_ins;
+DROP TRIGGER IF EXISTS trg_users_admin_cap133_upd;
+DROP TRIGGER IF EXISTS trg_users_admin_cap142_ins;
+DROP TRIGGER IF EXISTS trg_users_admin_cap142_upd;
+DROP TRIGGER IF EXISTS trg_users_admin_cap143_ins;
+DROP TRIGGER IF EXISTS trg_users_admin_cap143_upd;
+CREATE TRIGGER trg_users_admin_cap143_ins
+AFTER INSERT ON users
+WHEN (COALESCE(NEW.is_test_bot,0)=1
+   OR COALESCE(NEW.is_admin,0)<>0
+   OR COALESCE(NEW.is_main_admin,0)<>0
+   OR lower(trim(COALESCE(NEW.role,''))) NOT IN ('user','moderator'))
+BEGIN
+  UPDATE users SET role=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 'user'
+      WHEN lower(trim(COALESCE(role,''))) IN ('mod','1','1.0','+1','01',
+        'admin','superadmin','super-admin','super_admin','super admin',
+        'administrator','hauptadmin','haupt-admin','haupt_admin',
+        'mainadmin','main_admin','main-admin','2','3','2.0','3.0',
+        '+2','+3','02','03') OR COALESCE(is_admin,0)<>0
+        OR COALESCE(is_main_admin,0)<>0 THEN 'moderator'
+      ELSE 'user' END,
+    is_admin=0,is_main_admin=0,
+    admin_mode=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 0
+      ELSE admin_mode END,
+    show_city=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 0
+      ELSE show_city END,
+    show_distance=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 0
+      ELSE show_distance END,
+    visibility=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 'public'
+      ELSE visibility END
+   WHERE id=NEW.id AND (
+     (COALESCE(is_test_bot,0)=1 AND (COALESCE(role,'')<>'user'
+       OR COALESCE(is_admin,0)<>0 OR COALESCE(is_main_admin,0)<>0
+       OR COALESCE(admin_mode,0)<>0 OR COALESCE(show_city,0)<>0
+       OR COALESCE(show_distance,0)<>0
+       OR COALESCE(visibility,'')<>'public'))
+     OR (COALESCE(is_test_bot,0)<>1
+       AND NOT EXISTS(WITH RECURSIVE n143(i,acc) AS (
+  SELECT 0,'' UNION ALL
+  SELECT i+1,acc||CASE
+    WHEN unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) IN (173,1564,6158,8203,8204,8205,8206,8207,8234,
+      8235,8236,8237,8238,8288,8294,8295,8296,8297,65279) THEN ''
+    WHEN unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) BETWEEN 65313 AND 65370
+      THEN lower(char(unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1))-65248))
+    ELSE lower(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) END
+  FROM n143 WHERE i<length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND i<64)
+ SELECT 1 FROM n143
+  WHERE i=length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)))<=64
+    AND acc='mrflammenfurz')
+       AND (COALESCE(is_admin,0)<>0 OR COALESCE(is_main_admin,0)<>0
+         OR lower(trim(COALESCE(role,'')))
+            NOT IN ('user','moderator'))));
+END;
+CREATE TRIGGER trg_users_admin_cap143_upd
+AFTER UPDATE ON users
+WHEN (COALESCE(NEW.is_test_bot,0)=1
+   OR COALESCE(NEW.is_admin,0)<>0
+   OR COALESCE(NEW.is_main_admin,0)<>0
+   OR lower(trim(COALESCE(NEW.role,''))) NOT IN ('user','moderator'))
+BEGIN
+  UPDATE users SET role=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 'user'
+      WHEN lower(trim(COALESCE(role,''))) IN ('mod','1','1.0','+1','01',
+        'admin','superadmin','super-admin','super_admin','super admin',
+        'administrator','hauptadmin','haupt-admin','haupt_admin',
+        'mainadmin','main_admin','main-admin','2','3','2.0','3.0',
+        '+2','+3','02','03') OR COALESCE(is_admin,0)<>0
+        OR COALESCE(is_main_admin,0)<>0 THEN 'moderator'
+      ELSE 'user' END,
+    is_admin=0,is_main_admin=0,
+    admin_mode=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 0
+      ELSE admin_mode END,
+    show_city=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 0
+      ELSE show_city END,
+    show_distance=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 0
+      ELSE show_distance END,
+    visibility=CASE WHEN COALESCE(is_test_bot,0)=1 THEN 'public'
+      ELSE visibility END
+   WHERE id=NEW.id AND (
+     (COALESCE(is_test_bot,0)=1 AND (COALESCE(role,'')<>'user'
+       OR COALESCE(is_admin,0)<>0 OR COALESCE(is_main_admin,0)<>0
+       OR COALESCE(admin_mode,0)<>0 OR COALESCE(show_city,0)<>0
+       OR COALESCE(show_distance,0)<>0
+       OR COALESCE(visibility,'')<>'public'))
+     OR (COALESCE(is_test_bot,0)<>1
+       AND NOT EXISTS(WITH RECURSIVE n143(i,acc) AS (
+  SELECT 0,'' UNION ALL
+  SELECT i+1,acc||CASE
+    WHEN unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) IN (173,1564,6158,8203,8204,8205,8206,8207,8234,
+      8235,8236,8237,8238,8288,8294,8295,8296,8297,65279) THEN ''
+    WHEN unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) BETWEEN 65313 AND 65370
+      THEN lower(char(unicode(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1))-65248))
+    ELSE lower(substr(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)),i+1,1)) END
+  FROM n143 WHERE i<length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND i<64)
+ SELECT 1 FROM n143
+  WHERE i=length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288))) AND length(trim(CAST(COALESCE(username,'') AS TEXT),char(32,9,10,13,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8239,8287,12288)))<=64
+    AND acc='mrflammenfurz')
+       AND (COALESCE(is_admin,0)<>0 OR COALESCE(is_main_admin,0)<>0
+         OR lower(trim(COALESCE(role,'')))
+            NOT IN ('user','moderator'))));
+END;
+-- 9769: Marker idempotent (kein Seed, keine Nutzer anlegen).
+CREATE TABLE IF NOT EXISTS operator_migrations(
+  name TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO operator_migrations(name)
+  VALUES('snapshot143-aufgaben-9761-9770');
