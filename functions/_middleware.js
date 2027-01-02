@@ -1,7 +1,7 @@
 import { staticGoneResponse } from './_src/firewall.js';
-// 135/8981-8990, Version 2027.01.02-133: Geloeschte
+// 143/9771-9780, Version 2027.01.02-139: Geloeschte
 // statische Bereiche ehrlich 410, jede Methode. Kern +
-// games/mensch3d137.js durch next(), mensch3d134/alt 410
+// games/mensch3d143.js durch next(), mensch3d142/alt 410
 // (firewall.js isStaticGonePath, KI8/Integrator). Kein
 // Captcha hier, kein Update-Banner/Pause.
 export const onRequest=async(context)=>{
