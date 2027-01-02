@@ -271,11 +271,11 @@
 
 # 155/KI46 13353: Snapshot-Dateinamen + ?v= = immutable
 # (neuer Snapshot = neuer Name/?v=, nie gleicher Inhalt neu)
-/ui155.js
+/ui156.js
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
   X-Robots-Tag: noindex, nofollow
-/ui155.css
+/ui156.css
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
   X-Robots-Tag: noindex, nofollow
@@ -311,7 +311,7 @@
 # Snapshot 148 (KI10 10291-10300): Version 2027.01.02-145,
 # mensch3d152 aktuell no-cache, mensch3d147/alt 410 per
 # Firewall (hier nur no-store/noindex, kein 302).
-/games/mensch3d155.js
+/games/mensch3d156.js
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
   X-Robots-Tag: noindex, nofollow
@@ -343,7 +343,7 @@
   X-Robots-Tag: noindex, nofollow
 
 # Snapshot 153 KI30 (12191-12200): Version unveraendert
-# 2027.01.02-151, ui152/mensch3d152 aktuell, alt 410 per
+# 2027.01.02-152, ui152/mensch3d152 aktuell, alt 410 per
 # Firewall (hier nur no-store/noindex, kein 302).
 /REPORT.md
   Cache-Control: no-store
@@ -371,7 +371,7 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 155 KI50 (13391-13400): Arbeitsordner/Audit 154+155
+# Snapshot 156 KI50 (13391-13400): Arbeitsordner/Audit 154+155
 # no-store (Firewall blockt generisch snapshot*/deploy-*,
 # hier nur Defense; Version weiter -149 bis Integrator -151).
 /AUDIT154*.md

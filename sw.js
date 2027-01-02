@@ -2,16 +2,16 @@
 // Update nur App-Neustart, APK 5.7/50 selten kein Zwang,
 // PWA Offline-Queue Sync-Anstoss, alte Caches weg.
 // Snapshot 147: Version 2027.01.02-145,
-// Logo/Icon/Fehlerdatei ?v=151. Shell netz-zuerst nur
+// Logo/Icon/Fehlerdatei ?v=152. Shell netz-zuerst nur
 // Snapshot 147 (KI9 10181-10190): Version 2027.01.02-145,
 // Snapshot 148 (KI2 10211-10220): Version 2027.01.02-145,
-// Dating/Lupe, Refs ?v=151 (Integrator: Live/Spiele/Backend).
+// Dating/Lupe, Refs ?v=152 (Integrator: Live/Spiele/Backend).
 // Snapshot 147: Version 2027.01.02-143,
-// Logo/Icon/Fehlerdatei ?v=151. Shell netz-zuerst nur
+// Logo/Icon/Fehlerdatei ?v=152. Shell netz-zuerst nur
 // Snapshot 147 (KI9 10181-10190): Version 2027.01.02-143,
 // Snapshot 148 (KI9 10281-10290): Version 2027.01.02-145,
-// Logo/Icon/Fehlerdatei ?v=151, ehrliche Offline-Seite.
-// Logo/Icon/Fehlerdatei ?v=151, neues Logo. Shell netz-zuerst nur
+// Logo/Icon/Fehlerdatei ?v=152, ehrliche Offline-Seite.
+// Logo/Icon/Fehlerdatei ?v=152, neues Logo. Shell netz-zuerst nur
 // beim Start/Neustart, Bereiche+Version-Assets cache-
 // zuerst: kein Versions-Mix/Banner/Pause waehrend Nutzung.
 // Web-Update nur bei App-Neustart automatisch ohne
@@ -19,13 +19,13 @@
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-151';
+const VERSION='2027.01.02-152';
 const CACHE='flivanto-'+VERSION;
 /*155/KI46 13351: '/' nicht doppelt precachen (=/index.html,
    ~525KB je Update), icon-180/maskable nicht offline-kritisch
    (Browser holt sie bei Installation; 192/512 bleiben).
    Offline-'/' faellt unten auf /index.html zurueck. */
-const CORE=['/index.html','/manifest.webmanifest?v=151','/fehler.js?v=151','/ui155.js?v=151','/ui155.css?v=151','/recht.html','/logo.svg?v=151','/icon.svg?v=151','/icon-192.png?v=151','/icon-512.png?v=151','/chat/index.html','/chat/chat.css?v=151','/chat/chat.js?v=151','/profile/index.html','/profile/profile.css?v=151','/profile/profile.js?v=151']; /*149 Offline: Shell+ui149/Recht+Chat/Profil precached, /api nie*/
+const CORE=['/index.html','/manifest.webmanifest?v=152','/fehler.js?v=152','/ui156.js?v=152','/ui156.css?v=152','/recht.html','/logo.svg?v=152','/icon.svg?v=152','/icon-192.png?v=152','/icon-512.png?v=152','/chat/index.html','/chat/chat.css?v=152','/chat/chat.js?v=152','/profile/index.html','/profile/profile.css?v=152','/profile/profile.js?v=152']; /*149 Offline: Shell+ui149/Recht+Chat/Profil precached, /api nie*/
 /*148/KI9: Offline-Navigation ehrlich mit Rueckweg statt
    nacktem Text; Nicht-Navigation bleibt schlicht 503. */
 const offlineResp=req=>req.mode==='navigate'

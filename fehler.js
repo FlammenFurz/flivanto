@@ -60,7 +60,7 @@
    Auch alte Eintraege
    werden beim Laden/Export erneut bereinigt und zurueck-
    geschrieben, damit nichts Privates in der Datei bleibt. */
-(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-151',timer=0,queue=[];
+(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-152',timer=0,queue=[];
 var AREAS=['Home','Chat/Dating','Live','Spiele','Profil','Wallet','Support','Admin','News'];
 function scrubPath148(m){var keep={me:1,self:1,discover:1,matches:1,nearby:1,messages:1,voice:1,join:1,report:1,visibility:1,blocks:1,admin:1,reports:1,action:1,'friend-text':1,'friend-voice':1,'bug-reports':1,avatar:1,banner:1,invite:1,requests:1,members:1,leave:1,delete:1,read:1,typing:1};
  var coll={users:1,user:1,avatar:1,banner:1,profile:1,friends:1,blocks:1,'chat-rooms':1,rooms:1,room:1,matches:1,live:1,events:1,'bug-reports':1,reports:1,support:1,wallet:1,shop:1,games:1,news:1,gifts:1,subscriptions:1,sessions:1,dating:1,inbox:1,chat:1};
