@@ -1,5 +1,5 @@
-// Cloudflare Pages Functions entry (Snapshot 136, KI9,
-// Version 2027.01.02-132). Bind D1 as DB; set APP_ORIGIN,
+// Cloudflare Pages Functions entry (Snapshot 137, KI9,
+// Version 2027.01.02-133). Bind D1 as DB; set APP_ORIGIN,
 // FIREWALL_SALT (eigener IP-Hash-Salt, sonst Server-Secret-
 // Fallback in firewall.js),
 // EMAIL_FROM and BREVO_API_KEY (or RESEND_API_KEY) as Pages
