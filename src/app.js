@@ -20,6 +20,34 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 146 (KI1, 10001-10010), Zielversion 2027.01.02-144
+// Snapshot 147 (KI1, 10101-10110), Zielversion 2027.01.02-144
+// Snapshot 148 (KI1, 10201-10210), Zielversion 2027.01.02-144
+// (Version/News: Integrator): Schema-Ende vervollstaendigt,
+// Login-Identitaet reihenfolgeunabhaengig (Trenner+exakt),
+// Bidi-/Soft-Hyphen in Namen ehrlich abgelehnt, Leerzeichen-
+// Passwort abgelehnt, Verify-Doppelklick duplicate statt 400,
+// Cookie-Dublette: gueltiges Token gewinnt, Gate-Logo 1x.
+// Snapshot 146 (KI1, 10001-10010), Zielversion 2027.01.02-143
+// Snapshot 147 (KI1, 10101-10110), Zielversion 2027.01.02-143
+// (Version/News: Integrator): Register-Race gegen Schema-
+// Trigger login_identity_taken137 ehrlich 409 statt 503-
+// Retry, Resend/Reset im lokalen Dev-Modus (nur localhost,
+// kein Mail-Anbieter) mit dev_token wie Register statt
+// generischem 202 ohne je einen Link (Produktion weiter
+// generisch, kein Konto-Leak). Frontend: fehlendes </form>
+// fLogin, Chips-Sperre nach busy, Staerke-Meter-Reset.
+// Snapshot 147 (KI5, 10141-10150), Version 2027.01.02-144:
+// Spiele-Raum genau 1 je Nutzer auch per API (Beitritt/
+// Erstellen verlaesst andere Raeume, s. Helper unten).
+// Snapshot 147 (KI7, 10161-10170), Version 2027.01.02-144:
+// Fehlerdatei-Scrub (api key/Passphrase/Recovery/TOTP/otp ist/
+// DM/Name/Stadt/Raum-ID, Client+Server), Plattform-Punktform
+// ehrlich erkannt, Bot-Seed terms_accepted_at, KPI Support/
+// Reports/Live ohne Test-Bots (Bot-Zahlen getrennt), Feature-
+// Flags nur bekannte (unbekannt 400, Beschreibung nur Default
+// an Nutzer), Admin-Live stale+Bot-Teilnehmer getrennt,
+// DSGVO-Loeschen Voice/Mitgliedschaften/eigene Raeume mit.
 // Snapshot 146 (KI1, 10001-10010), Zielversion 2027.01.02-142
 // (Version/News: Integrator): Register Interessen-Chips echt in
 // profiles.interests + AGB-Zustimmung echt in
@@ -627,7 +655,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.02-142'; // 145/KI1 9901 // 143/KI10 Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.02-144'; // 145/KI1 9901 // 143/KI10 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -859,7 +887,13 @@ function isImpersonatingName(name, username) {
 }
 // Snapshot 52 (KI7): keine Steuer-/Bidi-/Zero-Width-Zeichen in Namen,
 // Bio und Raumtiteln (Spoofing/unsichtbare Zeichen in Listen/Chats).
-const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(s);
+const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(s); // 148/10202 Soft-Hyphen/ALM/Bidi-Isolates fehlten
+// 148/10202: neues Passwort nie nur Leerzeichen/Steuerzeichen
+// ('        ' ging als 8-Zeichen-Passwort durch). Bestand-
+// Login unveraendert, nur Register/Reset/Wechsel pruefen neu.
+const newPasswordBad148 = (pw) => typeof pw !== 'string'
+  || pw.length < 8 || pw.length > 200 || !pw.trim()
+  || /[\u0000-\u001f\u007f]/.test(pw);
 
 function b64url(bytes) {
   let bin = '';
@@ -1210,7 +1244,10 @@ function readCookie(req) {
       const token = v.join('=');
       // Snapshot 48: echtes Token ist 43 Zeichen base64url - alles
       // andere gar nicht erst hashen/vergleichen.
-      return /^[A-Za-z0-9_-]{20,100}$/.test(token) ? token : null;
+      // 148/10208: Cookie-Dublette (Alt-Pfad) - kaputter erster
+      // Wert verdeckte die gueltige zweite Session (401 trotz
+      // Login). Erster gueltiger Wert gewinnt.
+      if (/^[A-Za-z0-9_-]{20,100}$/.test(token)) return token;
     }
   }
   return null;
@@ -1744,7 +1781,7 @@ function emailConfigured(env) {
 function emailReady(env) {
   return emailConfigured(env) && !!canonicalAppOrigin(env);
 }
-async function sendEmail(env, to, subject, html) {
+async function sendEmail(env, to, subject, html, text) { // 147/KI9 Text-Teil
   // 124/7885: nie Mail an ausgedachte .invalid-Adressen (Test-
   // Bots) - unzustellbar, Brevo-Bounce/Kontingent, keine private
   // Adresse in Mails. Aufrufer melden ehrlich/ generisch.
@@ -1770,13 +1807,13 @@ async function sendEmail(env, to, subject, html) {
     ? () => fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST', signal: AbortSignal.timeout(6000),
         headers: { 'api-key': brevoKey, 'content-type': 'application/json' },
-        body: JSON.stringify({ sender: { email: from, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html }),
+        body: JSON.stringify({ sender: { email: from, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html, ...(text ? { textContent: text } : {}) }), // 147/KI9
       })
     : resendKey
       ? () => fetch('https://api.resend.com/emails', {
           method: 'POST', signal: AbortSignal.timeout(6000),
           headers: { authorization: `Bearer ${resendKey}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ from, to, subject, html }),
+          body: JSON.stringify({ from, to, subject, html, ...(text ? { text } : {}) }), // 147/KI9
         })
       : null;
   if (!attempt) { const e = new Error('email_not_configured');
@@ -1875,10 +1912,17 @@ async function mailTokenLink(env, user, purpose) {
   const text = purpose === 'verify'
     ? 'Bestätige deine E-Mail-Adresse, danach bist du direkt in der App angemeldet:'
     : 'Setze dein Passwort zurück:';
+  // 147/KI9: Name kann leer sein ('Hallo ,'), Fremd-Anforderung
+  // ehrlich ignorierbar, Text-Teil fuer Mail-Clients ohne HTML.
   // No postal address in outgoing mail (owner privacy rule).
+  const greet147 = String(user.display_name || '').trim();
+  const ignore147 = purpose === 'verify'
+    ? 'Wenn du dich nicht bei Flivanto registriert hast, ignoriere diese Mail einfach – ohne Klick passiert nichts.'
+    : 'Wenn du kein neues Passwort angefordert hast, ignoriere diese Mail – dein Passwort bleibt unverändert.';
   try {
     await sendEmail(env, user.email, subject,
-      `<p>Hallo ${escapeHtml(user.display_name)},</p><p>${text}</p><p><a href="${link}">${link}</a></p><p>Der Link gilt ${TOKEN_HOURS} Stunden.</p>`);
+      `<p>Hallo${greet147 ? ' ' + escapeHtml(greet147) : ''},</p><p>${text}</p><p><a href="${link}">${link}</a></p><p>Der Link gilt ${TOKEN_HOURS} Stunden und funktioniert nur einmal.</p><p>${ignore147}</p><p>Flivanto Beta (18+) · flivanto.pages.dev – noch keine eigene Domain.</p>`,
+      `Hallo${greet147 ? ' ' + greet147 : ''},\n\n${text}\n${link}\n\nDer Link gilt ${TOKEN_HOURS} Stunden und funktioniert nur einmal.\n${ignore147}\n\nFlivanto Beta (18+) · flivanto.pages.dev – noch keine eigene Domain.`);
   } catch (e) {
     // Neuer Token ist nie angekommen: weg damit, alter Link bleibt.
     try { await run(env, 'DELETE FROM email_tokens WHERE token_hash=?1', tokenHash); } catch { /* egal */ }
@@ -1886,6 +1930,20 @@ async function mailTokenLink(env, user, purpose) {
   }
   await dropOthersSafe144(); // 144/9804 s. oben
   return token;
+}
+
+// 147/KI9: Willkommens-Mail erst nach echter Bestaetigung (einmalig,
+// Aufrufer nur bei vorher unbestaetigt), nie an Bots/.invalid
+// (sendEmail-Guard), keine private Adresse, ehrlich Beta/18+/
+// keine eigene Domain/Push gibt es noch nicht. Fehler nie fatal:
+// Bestaetigung+Login duerfen an Brevo nicht scheitern.
+async function sendWelcomeMail147(env, user) {
+  if (!user || strictFlag(user.is_test_bot) || !emailConfigured(env)) return;
+  const greet = String(user.display_name || '').trim();
+  const origin = canonicalAppOrigin(env) || 'https://flivanto.pages.dev';
+  await sendEmail(env, user.email, 'Willkommen bei Flivanto',
+    `<p>Hallo${greet ? ' ' + escapeHtml(greet) : ''},</p><p>Willkommen bei Flivanto – deine E-Mail ist bestätigt und du bist direkt in der App angemeldet.</p><p>Flivanto ist eine Beta nur für Erwachsene (18+): Dating, Chat, Live und Spiele. Android: APK auf der Startseite. iOS: Safari → Teilen → Zum Home-Bildschirm. Noch keine eigene Domain: <a href="${origin}">${origin.replace('https://', '')}</a>. Push-Benachrichtigungen gibt es noch nicht.</p><p>Gib Passwörter und Codes nie an andere weiter – Flivanto fragt im Chat nie danach.</p>`,
+    `Hallo${greet ? ' ' + greet : ''},\n\nWillkommen bei Flivanto – deine E-Mail ist bestätigt und du bist direkt in der App angemeldet.\n\nFlivanto ist eine Beta nur für Erwachsene (18+): Dating, Chat, Live und Spiele. Android: APK auf der Startseite. iOS: Safari -> Teilen -> Zum Home-Bildschirm. Noch keine eigene Domain: ${origin}. Push-Benachrichtigungen gibt es noch nicht.\n\nGib Passwörter und Codes nie an andere weiter – Flivanto fragt im Chat nie danach.`);
 }
 
 // ---------- request parsing / CSRF ----------
@@ -2176,7 +2234,7 @@ async function register(env, req, body) {
   // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
   if (classifyText(username + ' ' + displayName, 'profile').action !== 'allow')
     return fail(400, 'name_not_allowed', 'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.', { reason: 'name_not_allowed', retryable: false, account_created: false }); // 110/6466
-  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.', { reason: 'weak_password', retryable: false, account_created: false }); // 110/6466
+  if (newPasswordBad148(password)) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.', { reason: 'weak_password', retryable: false, account_created: false }); // 110/6466 + 148/10202
   const age = ageFromBirthdate(body.birthdate);
   if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.', { reason: 'invalid_birthdate', retryable: false, account_created: false }); // 110/6466
   if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.', { reason: 'age_not_eligible', retryable: false, account_created: false }); // 110/6466
@@ -2189,8 +2247,8 @@ async function register(env, req, body) {
   // 'Server nicht erreichbar', Registrierung war unmoeglich.
   // Fallback bleibt rein server-erkannt (nie Client-Angabe) und
   // privat wie die Stadt (Opt-in-Anzeige unveraendert).
-  const city = String(req.cf?.city || req.cf?.region || req.cf?.country
-    || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 80); // 108/6266 Schema-CHECK max. 80, sonst falscher DB-Grund
+  const city = [...String(req.cf?.city || req.cf?.region || req.cf?.country
+    || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim()].slice(0, 80).join(''); // 108/6266 + 148/10201 Codepoints, kein halbes Surrogat
   if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
     { reason: 'city_not_detected', retryable: true, retry_after_seconds: 30, account_created: false }); // 107/6161
   try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* ehrlicher Fehler unten */ }
@@ -2246,7 +2304,10 @@ async function register(env, req, body) {
       USER_KNOWN_COLS105); // 137/9106 Extra-NOT-NULL + Alt-id ohne PK
     let res;
     try { res = await insertUser138(); }
-    catch (e0) { if (/unique/i.test(String(e0?.message || ''))) throw e0;
+    // 147/10101: Schema-Trigger meldet die Race als
+    // login_identity_taken137, nicht als UNIQUE - sonst
+    // Heal+Retry und am Ende 503 'Datenbank' statt 409.
+    catch (e0) { if (/unique|login_identity_taken/i.test(String(e0?.message || ''))) throw e0;
       await ensureAuthTables(env, true); res = await insertUser138(); } // 138/9206
     const id = res.meta?.last_row_id;
     try {
@@ -2320,7 +2381,7 @@ async function register(env, req, body) {
       throw e2;
     }
   } catch (e) {
-    if (/unique/i.test(String(e?.message || ''))) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
+    if (/unique|login_identity_taken/i.test(String(e?.message || ''))) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
     // 106: ehrlich 503 retryable statt 500 (s. oben).
     console.error('register insert', e && e.message);
     return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich (Datenbank). Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
@@ -2481,6 +2542,25 @@ async function markVerified138(env, userId) {
   try { await upd(); }
   catch { await ensureAuthTables(env, true); await upd(); }
 }
+// 148/10205: Doppelklick/zwei Tabs auf dem Bestaetigungslink -
+// der Verlierer der Token-Race sah 'Link ungueltig', obwohl der
+// Gewinner schon eingeloggt hatte (Cookie im selben Browser).
+// Nur mit eigener Session desselben Kontos duplicate, sonst tot.
+async function verifyDuplicate148(env, req, body) {
+  if (!isStr(body.token) || body.token.trim().length > 200) return null;
+  const tokenHash = await sha256hex(body.token.trim());
+  const used = await first(env,
+    `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='verify' AND used_at IS NOT NULL`,
+    tokenHash).catch(() => null)
+    || await first(env,
+      'SELECT user_id FROM email_verification_tokens WHERE token_hash=?1 AND used_at IS NOT NULL',
+      tokenHash).catch(() => null);
+  const me = used ? await currentUser(env, req).catch(() => null) : null;
+  if (!used || !me || me.id !== used.user_id || !verifiedAt(me)) return null;
+  await rewardReferral146(env, me.id).catch(() => {});
+  await attachProfileMedia(env, me);
+  return json(200, { ok: true, duplicate: true, user: publicUser(me, { self: true }) });
+}
 async function verifyEmail(env, req, body) {
   // 146/10003: Query-Angaben ehrlich 400 statt still ignoriert.
   try { if (queryBad140(new URL(req.url)))
@@ -2517,7 +2597,7 @@ async function verifyEmail(env, req, body) {
       const claim = await run(env,
         `UPDATE email_verification_tokens SET used_at=?1 WHERE ${lWhere138} AND used_at IS NULL`,
         usedAt, ...lBind138).catch(() => null); // 138/9207
-      if (!claim?.meta?.changes) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+      if (!claim?.meta?.changes) return await verifyDuplicate148(env, req, body) || fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.'); // 148/10205
       try {
         await markVerified138(env, legacyRow.user_id); // 97/5163 + 138/9206
         const user = await first(env, 'SELECT * FROM users WHERE id=?1', legacyRow.user_id);
@@ -2526,6 +2606,8 @@ async function verifyEmail(env, req, body) {
         if (!presentTs(legacyRow.email_verified_at))
           await rewardReferral146(env, user.id).catch((e) =>
             console.error('referral reward', e && e.message));
+        if (!presentTs(legacyRow.email_verified_at))
+          await sendWelcomeMail147(env, user).catch(() => {}); // 147/KI9
         await dropOtherVerifyTokens(env, user.id);
         await attachProfileMedia(env, user);
         return json(200, { ok: true, user: publicUser(user, { self: true }) },
@@ -2542,28 +2624,16 @@ async function verifyEmail(env, req, body) {
     // Kontos ist die Wiederholung ehrlich ok (duplicate, keine neue
     // Session) - ohne/fremde Session bleibt der verbrauchte Link
     // tot, er wird kein wiederverwendbarer Login-Link.
-    if (isStr(body.token) && body.token.trim().length <= 200) {
-      const tokenHash = await sha256hex(body.token.trim()); // 142/9663
-      const used = await first(env,
-        `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='verify' AND used_at IS NOT NULL`,
-        tokenHash).catch(() => null)
-        || await first(env,
-          'SELECT user_id FROM email_verification_tokens WHERE token_hash=?1 AND used_at IS NOT NULL',
-          tokenHash).catch(() => null);
-      const me = used ? await currentUser(env, req).catch(() => null) : null;
-      if (used && me && me.id === used.user_id && verifiedAt(me)) {
-        await rewardReferral146(env, me.id).catch(() => {}); // 146 idempotent
-        await attachProfileMedia(env, me);
-        return json(200, { ok: true, duplicate: true, user: publicUser(me, { self: true }) });
-      }
-    }
+    const dup148 = await verifyDuplicate148(env, req, body); // 148/10205
+    if (dup148) return dup148;
     if (!(await limitBy(env, req, 'verify-email', '', 30, 3600)))
       return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
     return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   }
   if (!isMainAdmin(row) && (strictFlag(row.is_banned) || presentTs(row.deactivated_at) || !adultOk(row.birthdate))) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // 102/5662 Haupt-Admin nie ausgesperrt
   const usedAt = await consumeEmailToken(env, row);
-  if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  if (!usedAt) return await verifyDuplicate148(env, req, body) // 148/10205 Race-Verlierer
+    || fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   try {
     await markVerified138(env, row.user_id); // 97/5163 + 138/9206
     const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
@@ -2572,6 +2642,8 @@ async function verifyEmail(env, req, body) {
     if (!presentTs(row.email_verified_at))
       await rewardReferral146(env, user.id).catch((e) =>
         console.error('referral reward', e && e.message));
+    if (!presentTs(row.email_verified_at))
+      await sendWelcomeMail147(env, user).catch(() => {}); // 147/KI9
     await dropOtherVerifyTokens(env, user.id);
     await attachProfileMedia(env, user);
     return json(200, { ok: true, user: publicUser(user, { self: true }) },
@@ -2591,6 +2663,16 @@ async function recentMailToken(env, userId, purpose) {
       > Date.now() + (TOKEN_HOURS * 3600 - 600) * 1000);
   } catch { return false; }
 }
+// 147/10102: lokaler Dev-Modus ohne Mail-Anbieter - Register
+// gab dev_token (nur localhost), Resend/Reset gaben aber
+// generisches 202 und legten nie einen Link an (mailTokenLink-
+// Dev-Pfad war durch emailConfigured-Gate unerreichbar).
+// Produktion (kein DEV_MODE oder fremde Origin): unveraendert
+// generisch, kein Token, kein Konto-Leak.
+const devMailTokenOk147 = (env, req) => env.DEV_MODE === '1'
+  && !emailConfigured(env)
+  && ['localhost', '127.0.0.1', '[::1]'].includes(
+    (() => { try { return new URL(req.url).hostname; } catch { return ''; } })());
 async function resendVerification(env, req, body) {
   // 146/10003: Query-Angaben ehrlich 400 statt still ignoriert.
   try { if (queryBad140(new URL(req.url)))
@@ -2638,10 +2720,17 @@ async function resendVerification(env, req, body) {
   // 120/7466: nie Mail-Token an Test-Bot/.invalid (unzustellbar,
   // Bot-Zugang nur per Seed-Rotation durch Haupt-Admin).
   if (user) await healUserId138(env, user); // 138/9207
+  let devToken147 = null; // 147 s. devMailTokenOk147
   if (user && !strictFlag(user.is_test_bot) && !/\.invalid$/i.test(email)
-      && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)
-      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'verify'))) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
-  return generic;
+      && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user))
+      && (emailConfigured(env) || devMailTokenOk147(env, req))
+      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'verify'))) {
+    try { const t147 = await mailTokenLink(env, user, 'verify');
+      if (devMailTokenOk147(env, req)) devToken147 = t147;
+    } catch { /* generic answer */ } }
+  return devToken147 ? json(202, { ok: true,
+    message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet. Bitte auch im Spam-Ordner nachsehen.',
+    dev_token: devToken147 }) : generic;
 }
 
 const authTablesByDb = new WeakMap();
@@ -2861,7 +2950,7 @@ async function login(env, req, body) {
   // gegen ihn werden gezaehlt und verzoegert statt ihn zu sperren.
   const loginRateLimited = async () => {
     if (!(await limitBy(env, req, 'login-ip', '', 50, 900))) return true;
-    return !(await limitBy(env, req, 'login', loginId, 10, 900));
+    return !(await limitBy(env, req, 'login', loginIds[0] || loginId, 10, 900)); // 148/10206 Trenner/exakt gleicher Zaehler
   };
   // 95/4961: Alt-Dubletten (MrFlammenfurz + mrflammenfurz, Leer-
   // zeichen in der DB): exakte Schreibweise waehlte das falsche
@@ -2900,9 +2989,16 @@ async function login(env, req, body) {
   // mr_flammenfurz + Admin-Passwort loggte als Superadmin ein,
     // obwohl isMainAdmin Trenner-Namen nie Admin gibt. Normale
   // Konten behalten die Trenner-Schreibweise fuer sich selbst.
+  // 148/10206: alle angegebenen Schreibweisen zaehlen, nicht
+  // nur die erste - login:'mr_flammenfurz' + username:
+  // 'MrFlammenfurz' gab 401, umgekehrte Reihenfolge 200.
+  // Haupt-Admin weiter nur exakt (eine Angabe muss exakt sein),
+  // Trenner allein bleibt 401, fremder Name+Admin-PW 401.
+  const loginNorms148 = ['login', 'email', 'username']
+    .filter((f) => isStr(body[f]) && norm(body[f])).map((f) => norm(body[f]));
   const candOk144 = (u) => isMainAdmin(u)
-    ? (norm(u.username) === loginId || norm(u.email) === loginId)
-    : (usernameKey(u.username) === usernameKey(loginId) || norm(u.email) === loginId);
+    ? loginNorms148.some((v) => norm(u.username) === v || norm(u.email) === v)
+    : loginNorms148.some((v) => usernameKey(u.username) === usernameKey(v) || norm(u.email) === v);
   try { cands = (await loginCands138()).filter(candOk144); }
   catch (e) {
     try { await ensureAuthTables(env, true); // 137 Force-Heal statt Ready-Cache
@@ -2988,6 +3084,12 @@ async function login(env, req, body) {
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
     }
   }
+  // 147/10156: Invite-Belohnung idempotent nachholen, falls sie
+  // bei der Bestaetigung nicht ging (Flag aus/Einlader gesperrt/
+  // Wallet-Fehler) - sonst blieb sie fuer immer offen. Nur
+  // bestaetigte echte Registrierung, Ledger-Key verhindert Doppel.
+  if (!appealOnly && verifiedAt(user))
+    await rewardReferral146(env, user.id).catch(() => {});
   await attachProfileMedia(env, user);
   return json(200, { ok: true, user: publicUser(user, { self: true }),
     ...(appealOnly ? { appeal_only: true,
@@ -3036,10 +3138,17 @@ async function passwordResetRequest(env, req, body) {
     if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
   }
   if (user) await healUserId138(env, user); // 138/9207
+  let devToken147 = null; // 147 s. devMailTokenOk147
   if (user && !strictFlag(user.is_test_bot) && !/\.invalid$/i.test(email)
-      && (verifiedAt(user) || isMainAdmin(user)) && emailConfigured(env) // 120/7466
-      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'password_reset'))) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
-  return generic;
+      && (verifiedAt(user) || isMainAdmin(user))
+      && (emailConfigured(env) || devMailTokenOk147(env, req)) // 120/7466 + 147 Dev
+      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'password_reset'))) {
+    try { const t147 = await mailTokenLink(env, user, 'password_reset');
+      if (devMailTokenOk147(env, req)) devToken147 = t147;
+    } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
+  return devToken147 ? json(202, { ok: true,
+    message: 'Wenn ein Konto existiert, wurde ein Link gesendet.',
+    dev_token: devToken147 }) : generic;
 }
 async function passwordResetConfirm(env, req, body) {
   // 146/10003: Query-Angaben ehrlich 400 statt still ignoriert.
@@ -3060,7 +3169,7 @@ async function passwordResetConfirm(env, req, body) {
     'keep_sessions', 'keep_other_sessions', 'logout_all']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Das Passwort wurde nicht geändert, der Link bleibt gültig.');
   const password = isStr(body.password) ? body.password : '';
-  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  if (newPasswordBad148(password)) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.'); // 148/10202
   const row = await peekEmailToken(env, body.token, 'password_reset');
   // 146/10005: nur ungueltige Token zaehlen (Raten), gueltiger
   // Link nie 429 (Haupt-Admin wie alle, geteiltes NAT).
@@ -3162,6 +3271,17 @@ async function patchProfile(env, req, user, body) {
   }
   if ('visibility' in body) {
     if (!['public', 'followers', 'private'].includes(body.visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
+    /*148/10227: Dezent an = privat; Sichtbarkeit daneben
+      auf oeffentlich zu stellen umging den Dezent-Modus
+      (Dating/Suche wieder sichtbar, Schalter sagte an). */
+    if (body.visibility !== 'private') {
+      const priv148 = await first(env,
+        'SELECT discreet_mode FROM user_privacy146 WHERE user_id=?1', user.id)
+        .catch(() => null);
+      if (strictFlag(priv148?.discreet_mode))
+        return fail(409, 'discreet_active',
+          'Dezent-Modus ist an (Profil privat). Bitte erst den Dezent-Modus ausschalten. Es wurde nichts geändert.');
+    }
     sets.push(`visibility=?${i++}`); vals.push(body.visibility);
   }
   if ('friend_invite_dismissed' in body
@@ -3706,15 +3826,30 @@ function validateProfileImage(kind, dataUrl) {
 }
 async function setProfileImage(env, user, kind, body) {
   await ensureProfileTables(env);
-  if (!(await rateOk(env, user, `profile-${kind}:${user.id}`, 15, 3600))
-      || !(await rateOk(env, user, `profile-${kind}-day:${user.id}`, 60, 86400))) {
-    return fail(429, 'rate_limited', 'Zu viele Uploads. Bitte später erneut.');
-  }
+  /*147/10124 Erst validieren, dann Rate-Limit zaehlen:
+    kaputte/zu grosse Uploads frassen vorher das Stunden-
+    Limit, bis auch ein gueltiges Bild 429 bekam. Thumb
+    wird mitvalidiert: kaputtes Thumb loeschte vorher still
+    das alte Thumbnail und meldete ok. */
   const foreign = Object.keys(body).filter((k) =>
     !['data_url', 'thumb_data_url'].includes(k)); // 146 Thumbnail
   if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.slice(0, 5).map((k) => k.slice(0, 40)).join(', ')}`);
   const v = validateProfileImage(kind, body.data_url);
   if (v.error) return v.error;
+  let thumb147 = null;
+  if (body.thumb_data_url !== undefined && body.thumb_data_url !== null
+      && body.thumb_data_url !== '') {
+    const tv147 = validateProfileImage(kind, body.thumb_data_url);
+    if (tv147.error || tv147.image.byte_size > 65536
+        || tv147.image.width > 512 || tv147.image.height > 512)
+      return fail(400, 'invalid_thumbnail',
+        'Thumbnail ungültig. Es wurde nichts gespeichert.');
+    thumb147 = tv147.image;
+  }
+  if (!(await rateOk(env, user, `profile-${kind}:${user.id}`, 15, 3600))
+      || !(await rateOk(env, user, `profile-${kind}-day:${user.id}`, 60, 86400))) {
+    return fail(429, 'rate_limited', 'Zu viele Uploads. Bitte später erneut.');
+  }
   const etag = (await sha256hex(v.image.data_base64)).slice(0, 32);
   await run(env,
     `INSERT INTO profile_media(user_id, kind, mime, data_base64, byte_size, width, height, etag, updated_at)
@@ -3729,10 +3864,15 @@ async function setProfileImage(env, user, kind, body) {
   // wird ein altes Thumb entfernt, damit kein Altbild bleibt.
   try {
     await ensureZusatz146(env);
-    const tv = body.thumb_data_url
-      ? validateProfileImage(kind, body.thumb_data_url) : null;
-    if (tv && !tv.error && tv.image.byte_size <= 65536
-        && tv.image.width <= 512 && tv.image.height <= 512) {
+    const tv = thumb147 ? { image: thumb147 } : null; /*147 vorvalidiert*/
+    /*148/10222: altes Thumb ZUERST loeschen - schlug der
+      Insert fehl, blieb vorher das ALTE Thumbnail stehen
+      (Listen zeigten das alte Bild, Hauptbild war neu).
+      Jetzt: Insert-Fehler = kein Thumb, ehrlicher
+      Hauptbild-Fallback beim GET. */
+    await run(env, 'DELETE FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2',
+      user.id, kind);
+    if (tv) {
       await run(env,
         `INSERT INTO profile_thumbs146(user_id,kind,mime,data_base64,byte_size,width,height,etag,updated_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
@@ -3743,16 +3883,17 @@ async function setProfileImage(env, user, kind, body) {
         user.id, kind, tv.image.mime, tv.image.data_base64,
         tv.image.byte_size, tv.image.width, tv.image.height,
         (await sha256hex(tv.image.data_base64)).slice(0, 32), nowIso());
-    } else {
-      await run(env, 'DELETE FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2',
-        user.id, kind);
     }
   } catch { /* Hauptbild steht, Thumb ist nur Beschleunigung */ }
   if (kind === 'avatar') {
     // users.avatar_url synchron halten, damit Chat/Live/Freunde
     // (lesen die Spalte direkt) dasselbe Bild zeigen.
     user.avatar_url = `/api/profile/avatar/${user.username}?v=${etag}`;
-    try { await run(env, 'UPDATE users SET avatar_url=?1 WHERE id=?2', user.avatar_url, user.id); } catch { /* Media-Zeile zaehlt */ }
+    /*148/10222: Sync einmal wiederholen - ein Kurzfehler
+      liess Chat/Live/Freunde dauerhaft das alte/kein Bild
+      zeigen, obwohl das Profil das neue hatte. */
+    try { await run(env, 'UPDATE users SET avatar_url=?1 WHERE id=?2', user.avatar_url, user.id); }
+    catch { try { await run(env, 'UPDATE users SET avatar_url=?1 WHERE id=?2', user.avatar_url, user.id); } catch { /* Media-Zeile zaehlt */ } }
   }
   await attachProfileMedia(env, user);
   const view = publicUser(user, { self: true });
@@ -3913,7 +4054,17 @@ async function serveProfileImage(env, req, user, kind, username, url) {
   }
   const freshEtag = (await sha256hex(row.data_base64)).slice(0, 32);
   const etag = `"${freshEtag}"`;
-  const versioned = url.searchParams.get('v') === freshEtag;
+  /*147/10124 Thumb-URL traegt ?v=<Hauptbild-ETag>&thumb=1.
+    148/10223: v muss der ECHTE Haupt- oder Thumb-ETag sein -
+    vorher machte irgendein Hex-v die Antwort immutable,
+    obwohl sie den NEUEN Thumb unter einer ALTEN/fremden
+    Version auslieferte (Cache-Vergiftung). Bust-/Retry-URLs
+    sind Einmal-URLs und werden nie immutable gecacht. */
+  const mainEtag148 = (await sha256hex(checked.image.data_base64)).slice(0, 32);
+  const versioned = !url.searchParams.has('flvbust')
+    && !url.searchParams.has('flvretry')
+    && (url.searchParams.get('v') === freshEtag
+      || url.searchParams.get('v') === mainEtag148);
   const headers = {
     'content-type': row.mime,
     etag,
@@ -3925,7 +4076,8 @@ async function serveProfileImage(env, req, user, kind, username, url) {
     'content-disposition': 'inline',
     'referrer-policy': 'no-referrer',
   };
-  if ((req.headers.get('if-none-match') || '').split(',').map((s) => s.trim()).includes(etag)) {
+  /*147 Schwache Validatoren W/"..." + * wie sonst anerkennen. */
+  if (inmMatches125(req.headers.get('if-none-match'), etag)) {
     return new Response(null, { status: 304, headers });
   }
   let bin;
@@ -3963,7 +4115,7 @@ async function changePassword(env, req, user, body) {
     return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
   }
   const password = isStr(body.new_password) ? body.new_password : '';
-  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  if (newPasswordBad148(password)) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.'); // 148/10202
   // Snapshot 68 (KI8, 2279): gleiches Passwort wie bisher wurde
   // "geaendert" (Legacy-Pfad lehnt das laengst ab).
   if (password === body.current_password) return fail(400, 'same_password', 'Das neue Passwort muss anders sein als das aktuelle.');
@@ -3991,7 +4143,7 @@ async function changePassword(env, req, user, body) {
   // Brevo-Kontingent) - wie Reset/Resend seit 120/7466.
   if (emailConfigured(env) && !strictFlag(user.is_test_bot)
       && !/\.invalid$/i.test(String(user.email || ''))) {
-    try { await sendEmail(env, user.email, 'Flivanto – Passwort geändert', '<p>Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet.</p>'); } catch { /* non-fatal */ }
+    try { await sendEmail(env, user.email, 'Flivanto – Passwort geändert', '<p>Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet. Warst du das nicht, setze dein Passwort über „Passwort vergessen?“ neu und melde dich über Support in der App.</p>', 'Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet. Warst du das nicht, setze dein Passwort über „Passwort vergessen?“ neu und melde dich über Support in der App.'); } catch { /* non-fatal */ } // 147/KI9
   }
   return json(200, { ok: true, message: 'Passwort geändert, andere Geräte abgemeldet.' },
     rotated.meta?.changes ? { 'set-cookie': sessionCookie(req, freshToken, SESSION_DAYS * 86400) } : {});
@@ -4141,8 +4293,73 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM user_privacy146 WHERE user_id=?1',
       'DELETE FROM coin_refunds146 WHERE user_id=?1',
       'DELETE FROM profile_thumbs146 WHERE user_id=?1',
+      // 147 DSGVO: Voice-Audio/Mitgliedschaften/eigene Raeume
+      // fehlten - ohne FK-Cascade blieb Audio des geloeschten
+      // Kontos in der DB. Bilder vor Nachrichten (message_id).
+      'DELETE FROM chat_room_message_images WHERE message_id IN (SELECT id FROM chat_room_messages WHERE sender_id=?1)',
+      'DELETE FROM dating_voice_messages WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM chatroom_voice_messages WHERE sender_id=?1',
+      'DELETE FROM friend_voice_messages WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM live_voice_messages WHERE user_id=?1',
+      'DELETE FROM game_voice_messages WHERE sender_id=?1',
+      'DELETE FROM comment_voice_messages WHERE user_id=?1',
+      'DELETE FROM dating_call_signals WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM dating_calls WHERE caller_id=?1 OR callee_id=?1',
+      'DELETE FROM chat_room_members WHERE user_id=?1',
+      'DELETE FROM game_room_members WHERE user_id=?1',
+      'DELETE FROM game_room_messages WHERE user_id=?1',
+      'DELETE FROM dating_event_participants WHERE user_id=?1',
+      'DELETE FROM dating_events WHERE host_id=?1',
+      'DELETE FROM device_accounts WHERE user_id=?1',
+      'DELETE FROM live_kicks WHERE user_id=?1',
+      'DELETE FROM live_admin_bans WHERE user_id=?1',
+      // Eigene Raeume mit Abhaengigen (Host/Ersteller weg =
+      // Raum weg, sonst verwaister Raum mit fremden Inhalten).
+      'DELETE FROM live_alerts WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_battles WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1) OR opponent_room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_polls WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_room_settings WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_room_extras WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_participants WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_signals WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_messages WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_rooms WHERE host_id=?1',
+      'DELETE FROM chat_room_members WHERE room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?1)',
+      'DELETE FROM chat_room_messages WHERE room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?1)',
+      'DELETE FROM chatroom_voice_messages WHERE room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?1)',
+      'DELETE FROM chat_rooms WHERE creator_id=?1',
+      'DELETE FROM game_room_members WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_room_messages WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_voice_messages WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_room_state WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_rooms WHERE host_id=?1',
+      // 148/10229: Daily-Pick (147), Raum-Abhaengige eigener
+      // Live-Raeume, Voice-Meldungen, Alt-Live-Sessions und
+      // Admin-Wallet-Ziel blieben als Waisen zurueck.
+      'DELETE FROM dating_daily_picks147 WHERE user_id=?1 OR to_user_id=?1',
+      'DELETE FROM voice_report_audit WHERE actor_id=?1 OR report_id IN (SELECT id FROM voice_reports WHERE reporter_id=?1 OR reported_user_id=?1)',
+      'DELETE FROM voice_reports WHERE reporter_id=?1 OR reported_user_id=?1',
+      'DELETE FROM live_sessions WHERE user_id=?1',
+      'DELETE FROM admin_wallet_adjustments WHERE target_user_id=?1',
+      'DELETE FROM dating_test_call_signals WHERE match_id IN (SELECT id FROM dating_test_matches WHERE admin_id=?1)',
+      'DELETE FROM dating_test_messages WHERE match_id IN (SELECT id FROM dating_test_matches WHERE admin_id=?1)',
+      'DELETE FROM dating_test_matches WHERE admin_id=?1',
+      'DELETE FROM dating_test_swipes WHERE admin_id=?1',
     ];
     for (const sql of cleanup) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
+    /*148/10229: Versuchs-Zaehler mit eigener E-Mail bzw.
+      Login-Hash (Benutzername/E-Mail) sind Personendaten
+      und gehoeren mit weg; IP-Hashes bleiben (kein Konto-Bezug). */
+    try {
+      if (typeof user.email === 'string' && user.email.trim())
+        await run(env, 'DELETE FROM registration_attempts WHERE lower(email)=?1',
+          user.email.trim().toLowerCase());
+      for (const login148 of [user.username, user.email]) {
+        if (typeof login148 === 'string' && login148.trim())
+          await run(env, 'DELETE FROM login_attempts WHERE login_hash=?1',
+            await sha256hex(login148.trim().toLowerCase()));
+      }
+    } catch { /* Tabellen fehlen in Alt-DB */ }
     const delUser = await run(env, 'DELETE FROM users WHERE id=?1', user.id); // cascades wallet/sessions/tokens
     if (!delUser.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 88/4264
   }
@@ -4182,6 +4399,10 @@ function walletView(w, user) {
     premium_purchase_currency: 'coins_or_diamonds',
     premium_real_money_purchase_enabled: false,
     premium_extras_only: true, premium_required_for_basic: false, // 92/4667
+    // 147/10153: VIP ist kein eigenes Produkt/Abo, nur ein
+    // anderer Name fuer dieselben Premium-Extras. Basis frei.
+    vip_separate_product: false, vip_is_premium_alias: true,
+    extras_available: ['wer_mag_mich', 'super_herzen', 'boost', 'highlight'],
   };
 }
 const walletTablesByDb = new WeakMap();
@@ -4522,9 +4743,11 @@ async function walletExchange(env, req, user, body) {
     'recipient_user_id', 'gift_to_user_id', 'to_user_id', 'user_id',
     'all_in', 'use_all_balance', 'all_balance'].includes(k)))
     return fail(400, 'exchange_field_unsupported', 'Diese Angabe gibt es beim Tauschen nicht. Es wurde nichts getauscht.');
-  // Haupt-Admin tauscht fair ohne Spread, exakt gerundet per
-  // BigInt (Coins->Diamanten (n*149+50)/100, Diamanten->Coins
-  // (n*100+74)/149), bis zum vollen Stand. Andere: 10% Spread.
+  // Haupt-Admin tauscht fair ohne Spread per BigInt, aber
+  // 148/10261 nie aufgerundet: Aufrunden war per Split Mint
+  // (2 Coins -> 3 Diamanten -> 3x 1 Diamant -> 3 Coins).
+  // Abrunden verliert <1 Zieleinheit, erzeugt nie Guthaben;
+  // Mindest-1-Coin nur fuer den vollen Rest (unten).
   const main = isMainAdmin(user);
   // 100/5465: Kurs exakt rational per BigInt fuer ALLE (Float
   // rundete bei Riesenbetraegen falsch und konnte Zielbetrag
@@ -4534,12 +4757,12 @@ async function walletExchange(env, req, user, body) {
     if (Number.isSafeInteger(amt)) {
       const a = BigInt(amt);
       return direction === 'coins_to_diamonds'
-        ? Number(main ? (a * 149n + 50n) / 100n : (a * 1341n) / 1000n)
-        : Number(main ? (a * 100n + 74n) / 149n : (a * 90n) / 149n);
+        ? Number(main ? (a * 149n) / 100n : (a * 1341n) / 1000n)
+        : Number(main ? (a * 100n) / 149n : (a * 90n) / 149n);
     }
     return direction === 'coins_to_diamonds'
-      ? (main ? Math.round(amt * 149 / 100) : Math.floor(amt * 1341 / 1000))
-      : (main ? Math.round(amt * 100 / 149) : Math.floor(amt * 90 / 149));
+      ? Math.floor(amt * (main ? 149 / 100 : 1341 / 1000))
+      : Math.floor(amt * (main ? 100 / 149 : 90 / 149));
   };
   const expectedFail = (gotAmount) => {
     for (const f of ['to_amount', 'expected_amount', 'expected_coins', 'expected_diamonds', 'receive_amount']) {
@@ -4603,6 +4826,18 @@ async function walletExchange(env, req, user, body) {
   // exakt bruchteilig gutschreiben (Diamanten/Coins REAL),
   // alles tauschen bis 0 geht immer, nie negativ.
   if (gotAmount <= 0) {
+    // 147/10151: Mindest-1-Coin fuer Kleinst-Diamanten war
+    // splittbar (0,01 D -> 1 C, beliebig oft = Guthaben
+    // erzeugen). Nur der volle Rest (all_in bzw. Betrag =
+    // ganzer Stand) darf so auf exakt 0 gehen; Teilbetraege
+    // unter 1 Coin ehrlich ablehnen, nichts abbuchen.
+    if (direction === 'diamonds_to_coins' && !allIn) {
+      const w147 = await getWallet(env, user);
+      if (amount !== w147.diamonds)
+        return fail(400, 'amount_too_small',
+          'Betrag zu klein fuer 1 Coin. Bitte mehr Diamanten tauschen oder mit Max den vollen Rest tauschen (dann exakt 0). Es wurde nichts getauscht.',
+          { reason: 'amount_too_small', retryable: false, balance_unchanged: true });
+    }
     // 139/9367: Klein-Diamanten (0,5) gaben Bruch-Coins und
     // scheiterten am DB-Guard (503, Quelle nie 0). Coins sind
     // ganzzahlig: mind. 1 Coin, Quelle wird exakt 0. Diamanten-
@@ -4812,6 +5047,13 @@ async function ensureZusatz146(env) {
          CHECK(status IN ('pending','completed')),
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        completed_at TEXT)`,
+    // 148/10262: Refund-Revoke-Marker (atomar mit Entzug +
+    // Ledger + Wallet in einer Batch, cap_at = neues Ablauf-
+    // Ende nach Abzug der gekauften Dauer, s. coinRefund146).
+    `CREATE TABLE IF NOT EXISTS coin_refund_revokes148(
+       purchase_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+       token TEXT NOT NULL, cap_at TEXT,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS profile_thumbs146(
        user_id INTEGER NOT NULL, kind TEXT NOT NULL
          CHECK(kind IN ('avatar','banner')),
@@ -4845,11 +5087,17 @@ async function flagForUser146(env, userId, key) {
 }
 async function ownFeatureFlags146(env, user) {
   await ensureZusatz146(env);
-  const rows = await all(env, 'SELECT key FROM feature_flags146').catch(() => []);
-  const keys = [...new Set([...Object.keys(FLAG_DEFAULTS146),
-    ...rows.map((r) => String(r.key))])].sort();
+  // 147: Nur wirklich eingebaute Flags zeigen. Unbekannte
+  // DB-Keys (Altbestand/Admin-Tippfehler) waren als aktive
+  // Variante B sichtbar, obwohl nichts dahinter steckt.
+  const keys = Object.keys(FLAG_DEFAULTS146).sort();
   const flags = [];
-  for (const key of keys) flags.push(await flagForUser146(env, user.id, key));
+  for (const key of keys) {
+    const f = await flagForUser146(env, user.id, key);
+    // Admin-Beschreibung ist interne Notiz, nie an Nutzer.
+    if (f) flags.push({ ...f,
+      description: FLAG_DEFAULTS146[key].description });
+  }
   return json(200, { ok: true, flags,
     note: 'Variante B = aktiv im Rollout, A = Kontrolle/aus. Zuordnung ist stabil pro Konto.' });
 }
@@ -4893,6 +5141,10 @@ async function referralView146(env, user) {
     pending: Number(counts?.pending) || 0,
     rewarded: Number(counts?.rewarded) || 0,
     coins_earned: Number(counts?.coins_earned) || 0,
+    reward_only_after_verified_registration: true, // 147/10156
+    share_text: 'Komm zu Flivanto: '
+      + `https://flivanto.pages.dev/?ref=${encodeURIComponent(code)}`
+      + ` (Code ${code})`,
     rule: 'Belohnung gibt es erst, wenn die eingeladene Person sich echt registriert UND ihre E-Mail bestaetigt hat. Pro eingeladenem Konto genau einmal.' });
 }
 // Nur nach echter Bestaetigung aufrufen. Wallet-Buchung ist per
@@ -4927,10 +5179,20 @@ async function rewardReferral146(env, inviteeId) {
   return { rewarded: true, duplicate: !!result.duplicate };
 }
 function creatorStatus146() {
+  // 147/10155: ehrlich vorbereitet, nichts aktiv, keine
+  // sensiblen Daten einsammeln (keine IBAN/Ausweis/Steuer-ID),
+  // solange Auszahlung/KYC/Steuern/Rechnungen nicht stehen.
   return { payout_active: false, kyc_active: false, tax_active: false,
     invoices_active: false, real_money_active: false,
+    collect_sensitive_data: false,
     status: 'nicht aktiv',
-    message: 'Creator-Auszahlung, KYC, Steuern und Rechnungen sind nicht aktiv. Es gibt kein Echtgeld und keine Auszahlung; Coins/Diamanten sind nur App-Guthaben.' };
+    prepared_steps: [
+      { step: 'Auszahlungs-Anbieter (PayPal Business/Stripe) echt verbinden', done: false },
+      { step: 'KYC/Identitaetspruefung ueber den Anbieter aktivieren', done: false },
+      { step: 'Steuerliche Erfassung und Rechnungen/Gutschriften klaeren', done: false },
+      { step: 'Creator-Bedingungen und Mindest-Auszahlung veroeffentlichen', done: false },
+    ],
+    message: 'Creator-Auszahlung, KYC, Steuern und Rechnungen sind nicht aktiv und nur vorbereitet. Es gibt kein Echtgeld und keine Auszahlung; Coins/Diamanten sind nur App-Guthaben. Bitte keine IBAN, Ausweis- oder Steuerdaten senden.' };
 }
 async function privacyView146(env, user) {
   await ensureZusatz146(env);
@@ -4962,21 +5224,37 @@ async function setPrivacy146(env, user, body) {
   const cur = await first(env,
     'SELECT * FROM user_privacy146 WHERE user_id=?1', user.id).catch(() => null);
   let prevVisibility = cur?.prev_visibility || null;
+  const wasDiscreet148 = strictFlag(cur?.discreet_mode);
   // Echte Wirkung: Dezent an = Profil privat (Suche/Fremdprofil
   // folgen account_visibility), aus = vorherige Sichtbarkeit zurueck.
+  /*148/10227: manuell privat + Dezent an/aus machte das
+    Profil oeffentlich (prev war null -> 'public'); und ein
+    fehlgeschlagenes Visibility-Update meldete trotzdem
+    'Profil privat, Dating versteckt'. Jetzt: vorherige
+    Sichtbarkeit ehrlich merken (auch 'private') und den
+    DB-Stand verifizieren, sonst ehrlich 503, nichts gesetzt. */
   try {
     await run(env, 'INSERT OR IGNORE INTO profiles(user_id) VALUES(?1)', user.id);
     const prof = await first(env,
       'SELECT account_visibility FROM profiles WHERE user_id=?1', user.id)
       .catch(() => null);
-    if (want && prof && prof.account_visibility !== 'private')
+    if (want && !wasDiscreet148)
       prevVisibility = ['public', 'followers', 'private']
-        .includes(prof.account_visibility) ? prof.account_visibility : 'public';
+        .includes(prof?.account_visibility) ? prof.account_visibility : 'public';
+    const targetVis148 = want ? 'private' : (prevVisibility || 'public');
     await run(env,
       'UPDATE profiles SET account_visibility=?1 WHERE user_id=?2',
-      want ? 'private' : (prevVisibility || 'public'), user.id);
+      targetVis148, user.id);
+    const check148 = await first(env,
+      'SELECT account_visibility FROM profiles WHERE user_id=?1', user.id);
+    if (check148?.account_visibility !== targetVis148)
+      throw new Error('visibility_not_saved');
     if (!want) prevVisibility = null;
-  } catch { /* Alt-Schema ohne Spalte: Modus steht trotzdem */ }
+  } catch {
+    return fail(503, 'discreet_not_saved',
+      'Dezent-Modus konnte gerade nicht sicher gespeichert werden. Es wurde nichts geändert.',
+      { retryable: true });
+  }
   await run(env,
     `INSERT INTO user_privacy146(user_id,discreet_mode,prev_visibility,updated_at)
      VALUES(?1,?2,?3,?4)
@@ -4984,8 +5262,12 @@ async function setPrivacy146(env, user, body) {
        prev_visibility=excluded.prev_visibility, updated_at=excluded.updated_at`,
     user.id, want, prevVisibility, nowIso());
   return json(200, { ok: true, discreet_mode: !!want,
+    /*147/10125 Wirkung ehrlich: Dating versteckt + Matches
+      pausiert (nicht geloescht), Aus stellt Sichtbarkeit
+      wieder her. Dating endgueltig pausieren ist getrennt
+      im Dating (Matches enden dann). */
     message: want
-      ? 'Dezent-Modus an: Dein Profil ist privat, Stadt/Distanz bleiben versteckt.'
+      ? 'Dezent-Modus an: Profil privat, im Dating versteckt, Matches pausiert (nicht gelöscht), Stadt/Distanz versteckt.'
       : 'Dezent-Modus aus: Deine vorherige Profil-Sichtbarkeit gilt wieder.' });
 }
 async function profileTips146(env, user) {
@@ -5014,8 +5296,13 @@ async function profileTips146(env, user) {
   const checks = [
     ['display_name', 'Anzeigename', !!String(src.display_name || '').trim(),
       'Gib dir einen klaren Anzeigenamen.'],
+    /*147/10126 Nur echtes eigenes Bild zaehlt: irgendein
+      avatar_url-Text (fremd/kaputt/entfernt) machte den
+      Tipp faelschlich 'da'. Eigener Pfad oder Media-Zeile. */
     ['avatar', 'Profilbild',
-      Number(src.has_avatar) > 0 || !!String(src.avatar_url || '').trim(),
+      Number(src.has_avatar) > 0
+        || /^\/api\/profile\/avatar\/[A-Za-z0-9._-]+(\?v=[a-f0-9]{8,64})?$/
+          .test(String(src.avatar_url || '').trim()),
       'Lade ein Profilbild hoch – Profile mit Bild werden eher angesehen.'],
     ['banner', 'Banner', Number(src.has_banner) > 0,
       'Ein Banner macht dein Profil persoenlicher.'],
@@ -5025,16 +5312,45 @@ async function profileTips146(env, user) {
       'Trage Interessen ein, damit andere Gespraechsstoff finden.'],
     ['links', 'Links', Array.isArray(links) && links.length > 0,
       'Optional: verlinke ein oeffentliches Profil von dir.'],
+    /*147 Junk-Zeitstempel ist kein selbst erstelltes
+      Dating-Profil (wie hasDatingProfile im Dating-Gate). */
     ['dating', 'Dating-Profil',
-      presentTs(src.dating_profile_created_at),
+      typeof src.dating_profile_created_at === 'string'
+        && /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/
+          .test(src.dating_profile_created_at.trim())
+        && src.dating_profile_created_at.trim() >= '2000-01-01',
       'Erstelle ein Dating-Profil, wenn du im Dating sichtbar sein willst.'],
   ];
   const done = checks.filter((c) => c[2]).length;
+  /*147 Ehrlich regelbasiert, keine KI: nur echte Felder. */
   return json(200, { ok: true, enabled: true,
+    source: 'rules', ai: false,
+    note: 'Regelbasierte Tipps aus deinen echten Profilfeldern – keine KI, nichts erfunden.',
     completeness_percent: Math.round(done * 100 / checks.length),
     fields: checks.map((c) => ({ key: c[0], label: c[1], done: c[2] })),
     tips: checks.filter((c) => !c[2]).map((c) => c[3]) });
 }
+// 148/10262-10265: Coin-Erstattung atomar + ehrlich.
+// - Nur echte Zeit-Entitlements (Premium/Boost/Effekt) sind
+//   erstattbar; Coin-/Diamanten-Pakete + Live-Abo nicht (Host-
+//   Diamanten sind schon gutgeschrieben, Rueckbuchung wuerde
+//   Guthaben erzeugen oder den Host ins Minus ziehen).
+// - Abgelaufene/verbrauchte Leistung: keine Erstattung.
+// - Stapelung: Erstattung zieht genau die gekaufte Dauer vom
+//   Gesamt-Ende ab (cap_at im Marker), nicht das ganze Paket
+//   (30d+7d gestapelt, 30d erstattet = 7d bleiben, nicht 37d;
+//   gleiches Paket 2x, 1x erstattet = halbe Zeit bleibt).
+// - Entzug + Ledger-Claim + Wallet-Gutschrift + Abschluss in
+//   EINER D1-Batch (Marker-Token): parallele Refunds koennen
+//   nie Coins gutgeschrieben bekommen, bevor der Entzug steht.
+const REFUND_DAYS148 = {
+  premium_7d: 7, premium_30d: 30, premium_90d: 90,
+  boost_profile_24h: 1, boost_dating_7d: 7,
+  highlight_profile_7d: 7, profile_frame_neon: 30,
+  profile_name_flame: 30, profile_badge_king: 30,
+  live_hearts: 30, live_fire: 30, live_crown: 30,
+};
+const REFUND_CATS148 = ['premium', 'boosts', 'profile_effects', 'live_effects'];
 async function coinRefund146(env, user, body) {
   if (hasForeignField(body, ['purchase_id'])
       || !Number.isSafeInteger(body.purchase_id) || body.purchase_id < 1)
@@ -5051,6 +5367,11 @@ async function coinRefund146(env, user, body) {
       || Number(purchase.price_amount) < 1 || !strictFlag(purchase.applied))
     return fail(409, 'refund_coins_only',
       'Erstattung geht nur fuer abgeschlossene Coin-Kaeufe, nie Echtgeld. Es wurde nichts erstattet.');
+  const days148 = REFUND_DAYS148[purchase.item_id];
+  if (!days148 || !REFUND_CATS148.includes(purchase.category)
+      || purchase.grant_type !== 'entitlement')
+    return fail(409, 'refund_not_supported',
+      'Dieser Kauf ist nicht erstattbar (nur Premium/Boost/Effekt mit Coin-Preis). Es wurde nichts erstattet und nichts veraendert.');
   const coins = Number(purchase.price_amount);
   const createdRaw = String(purchase.created_at || '');
   const createdMs = Date.parse(createdRaw.replace(' ', 'T')
@@ -5058,59 +5379,199 @@ async function coinRefund146(env, user, body) {
   if (!Number.isFinite(createdMs) || Date.now() - createdMs > 14 * 86400e3)
     return fail(409, 'refund_window_closed',
       'Coin-Erstattung geht nur innerhalb von 14 Tagen nach dem Kauf. Es wurde nichts erstattet.');
-  const claim = await run(env,
-    `INSERT OR IGNORE INTO coin_refunds146(purchase_id,user_id,coins,status)
-     VALUES(?1,?2,?3,'pending')`, purchase.id, user.id, coins);
   const existing = await first(env,
-    'SELECT * FROM coin_refunds146 WHERE purchase_id=?1', purchase.id);
+    'SELECT * FROM coin_refunds146 WHERE purchase_id=?1', purchase.id)
+    .catch(() => null);
   if (existing && existing.user_id !== user.id)
     return fail(404, 'purchase_not_found', 'Kauf nicht gefunden.');
   if (existing?.status === 'completed')
     return json(200, { ok: true, duplicate: true, refunded_coins: coins,
       wallet: walletView(await getWallet(env, user), user) });
-  if (claim.meta?.changes) {
-    // Anspruch echt zuruecknehmen, sonst Coins + Leistung doppelt.
-    let revoked = false;
-    try {
-      if (purchase.category === 'premium') {
-        const upd = await run(env,
-          `UPDATE user_entitlements
-             SET expires_at=datetime('now'),
-                 cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),
-                 updated_at=CURRENT_TIMESTAMP
-           WHERE user_id=?1 AND item_id=?2 AND quantity>=1
-             AND datetime(expires_at) IS NOT NULL
-             AND datetime(expires_at)>datetime('now')`,
-          user.id, purchase.item_id);
-        revoked = !!upd.meta?.changes;
-      } else {
-        const upd = await run(env,
-          `UPDATE user_entitlements SET quantity=quantity-1,
-             updated_at=CURRENT_TIMESTAMP
-           WHERE user_id=?1 AND item_id=?2 AND quantity>=1`,
-          user.id, purchase.item_id);
-        revoked = !!upd.meta?.changes;
-      }
-    } catch { revoked = false; }
-    if (!revoked) {
-      await run(env, 'DELETE FROM coin_refunds146 WHERE purchase_id=?1',
-        purchase.id).catch(() => {});
-      return fail(409, 'refund_already_used',
-        'Dieser Kauf ist schon verbraucht oder abgelaufen. Es wurde nichts erstattet.');
-    }
+  // Alt-Ablauf (vor 148): Ledger steht schon, Abschluss fehlt -
+  // nur noch ehrlich abschliessen, nie doppelt gutschreiben.
+  const ledgerKey148 = `refund146-${purchase.id}`;
+  const ledger148 = await first(env,
+    `SELECT * FROM wallet_transactions
+      WHERE user_id=?1 AND idempotency_key=?2`, user.id, ledgerKey148)
+    .catch(() => null);
+  if (ledger148) {
+    if (ledger148.kind !== 'coin_refund'
+        || Number(ledger148.coins_delta) !== coins)
+      return fail(409, 'idempotency_conflict',
+        'Dieser Kauf wurde bereits anders erstattet. Es wurde nichts veraendert.');
+    await run(env,
+      `INSERT OR IGNORE INTO coin_refunds146(purchase_id,user_id,coins,status,completed_at)
+       VALUES(?1,?2,?3,'completed',?4)`,
+      purchase.id, user.id, coins, nowIso()).catch(() => {});
+    await run(env,
+      `UPDATE coin_refunds146 SET status='completed', completed_at=?1
+        WHERE purchase_id=?2 AND user_id=?3`,
+      nowIso(), purchase.id, user.id).catch(() => {});
+    return json(200, { ok: true, duplicate: true, refunded_coins: coins,
+      wallet: walletView(await getWallet(env, user), user) });
   }
-  const result = await applyWalletDelta(env, user, coins, 0, 'coin_refund',
-    `refund146-${purchase.id}`, { purchase_id: purchase.id });
-  if (!result || result.conflict || result.overflow || result.too_small)
+  // Marker steht = Entzug ist schon atomar passiert, nur die
+  // Gutschrift fehlt (z. B. Wallet-Limit): idempotent nachholen.
+  const marker148 = await first(env,
+    'SELECT purchase_id FROM coin_refund_revokes148 WHERE purchase_id=?1',
+    purchase.id).catch(() => null);
+  if (marker148) {
+    const result = await applyWalletDelta(env, user, coins, 0, 'coin_refund',
+      ledgerKey148, { purchase_id: purchase.id });
+    if (!result || result.conflict || result.overflow || result.too_small)
+      return fail(503, 'refund_pending',
+        'Erstattung ist vorgemerkt, Buchung gerade nicht moeglich. Bitte erneut versuchen – doppelt gibt es nichts.',
+        { retryable: true });
+    await run(env,
+      `UPDATE coin_refunds146 SET status='completed', completed_at=?1
+        WHERE purchase_id=?2 AND user_id=?3`,
+      nowIso(), purchase.id, user.id).catch(() => {});
+    return json(200, { ok: true, duplicate: !!result.duplicate,
+      refunded_coins: coins, real_money: false,
+      wallet: walletView(result.wallet, user) });
+  }
+  // Wallet-Limit ehrlich VOR dem Entzug (nichts entziehen,
+  // wenn die Gutschrift gar nicht passen wuerde).
+  const wallet148 = await getWallet(env, user);
+  if (wallet148.coins + coins > Number.MAX_SAFE_INTEGER)
+    return fail(409, 'wallet_limit',
+      'Guthaben-Limit erreicht. Es wurde nichts erstattet und nichts entzogen.');
+  const token148 = randomToken();
+  const isPremium148 = purchase.category === 'premium';
+  // cap_at: Gesamt-Ende minus gekaufte Dauer (Premium ueber
+  // alle Pakete, sonst das eigene Item-Ende). Nur ?-Parameter
+  // in exakter Reihenfolge (Luecken in ?N-Nummerierung werfen
+  // in SQLite/D1 'column index out of range').
+  const capSql148 = isPremium148
+    ? `datetime((SELECT MAX(expires_at) FROM user_entitlements
+         WHERE user_id=? AND category='premium' AND quantity>=1
+           AND datetime(expires_at)>datetime('now')), '-${days148} days')`
+    : `datetime((SELECT expires_at FROM user_entitlements
+         WHERE user_id=? AND item_id=? AND category=?
+           AND quantity>=1 AND datetime(expires_at)>datetime('now')),
+         '-${days148} days')`;
+  const capBind148 = isPremium148
+    ? [user.id] : [user.id, purchase.item_id, purchase.category];
+  const activeSql148 = isPremium148
+    ? `EXISTS(SELECT 1 FROM user_entitlements WHERE user_id=?
+         AND category='premium' AND quantity>=1
+         AND datetime(expires_at)>datetime('now'))`
+    : `EXISTS(SELECT 1 FROM user_entitlements WHERE user_id=?
+         AND item_id=? AND category=? AND quantity>=1
+         AND datetime(expires_at)>datetime('now'))`;
+  const stmts148 = [
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO coin_refunds146(purchase_id,user_id,coins,status)
+       VALUES(?,?,?,'pending')`)
+      .bind(purchase.id, user.id, coins),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO coin_refund_revokes148(purchase_id,user_id,token,cap_at)
+       SELECT ?,?,?,${capSql148}
+        WHERE EXISTS(SELECT 1 FROM coin_refunds146
+                WHERE purchase_id=? AND user_id=? AND status='pending')
+          AND ${activeSql148}`)
+      .bind(purchase.id, user.id, token148, ...capBind148,
+        purchase.id, user.id, ...capBind148),
+    env.DB.prepare(isPremium148
+      ? `UPDATE user_entitlements
+           SET expires_at=(SELECT cap_at FROM coin_refund_revokes148
+                             WHERE purchase_id=? AND token=?),
+               cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),
+               updated_at=CURRENT_TIMESTAMP
+          WHERE user_id=? AND category='premium' AND quantity>=1
+            AND datetime(expires_at)>datetime('now')
+            AND datetime(expires_at)>(SELECT cap_at
+                  FROM coin_refund_revokes148
+                  WHERE purchase_id=? AND token=?)
+            AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                  WHERE purchase_id=? AND token=?)`
+      : `UPDATE user_entitlements
+           SET expires_at=(SELECT cap_at FROM coin_refund_revokes148
+                             WHERE purchase_id=? AND token=?),
+               cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),
+               updated_at=CURRENT_TIMESTAMP
+          WHERE user_id=? AND item_id=? AND category=?
+            AND quantity>=1 AND datetime(expires_at)>datetime('now')
+            AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                  WHERE purchase_id=? AND token=?)`)
+      .bind(...(isPremium148
+        ? [purchase.id, token148, user.id,
+           purchase.id, token148, purchase.id, token148]
+        : [purchase.id, token148, user.id,
+           purchase.item_id, purchase.category,
+           purchase.id, token148])),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO wallet_transactions
+         (user_id,kind,coins_delta,diamonds_delta,coins_after,
+          diamonds_after,idempotency_key,meta)
+       SELECT ?,'coin_refund',?,0,w.coins+?,w.diamonds,?,?
+         FROM wallets w
+        WHERE w.user_id=? AND w.coins+?<=?
+          AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                WHERE purchase_id=? AND token=?)`)
+      .bind(user.id, coins, coins, ledgerKey148,
+        JSON.stringify({ purchase_id: purchase.id }),
+        user.id, coins, Number.MAX_SAFE_INTEGER,
+        purchase.id, token148),
+    env.DB.prepare(
+      `UPDATE wallets SET coins=coins+?, updated_at=?
+        WHERE user_id=? AND coins+?<=?
+          AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                WHERE purchase_id=? AND token=?)
+          AND EXISTS(SELECT 1 FROM wallet_transactions
+                WHERE user_id=? AND idempotency_key=?)`)
+      .bind(coins, nowIso(), user.id, coins,
+        Number.MAX_SAFE_INTEGER, purchase.id, token148,
+        user.id, ledgerKey148),
+    env.DB.prepare(
+      `UPDATE coin_refunds146 SET status='completed', completed_at=?
+        WHERE purchase_id=? AND user_id=?
+          AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                WHERE purchase_id=? AND token=?)
+          AND EXISTS(SELECT 1 FROM wallet_transactions
+                WHERE user_id=? AND idempotency_key=?)`)
+      .bind(nowIso(), purchase.id, user.id,
+        purchase.id, token148, user.id, ledgerKey148),
+  ];
+  let results148;
+  if (typeof env.DB.batch === 'function') {
+    results148 = await env.DB.batch(stmts148);
+  } else {
+    results148 = [];
+    for (const stmt148 of stmts148) results148.push(await stmt148.run());
+  }
+  if (!results148[1].meta?.changes) {
+    // Kein Marker: paralleler Refund war schneller (dann steht
+    // Marker/Abschluss) oder Leistung ist verbraucht/abgelaufen.
+    const again148 = await first(env,
+      'SELECT * FROM coin_refunds146 WHERE purchase_id=?1', purchase.id)
+      .catch(() => null);
+    if (again148?.status === 'completed' && again148.user_id === user.id)
+      return json(200, { ok: true, duplicate: true, refunded_coins: coins,
+        wallet: walletView(await getWallet(env, user), user) });
+    const markerAgain148 = await first(env,
+      'SELECT purchase_id FROM coin_refund_revokes148 WHERE purchase_id=?1',
+      purchase.id).catch(() => null);
+    if (markerAgain148)
+      return fail(503, 'refund_pending',
+        'Erstattung laeuft gerade. Bitte gleich erneut versuchen – doppelt gibt es nichts.',
+        { retryable: true });
+    await run(env,
+      `DELETE FROM coin_refunds146 WHERE purchase_id=?1 AND user_id=?2
+         AND status='pending'
+         AND NOT EXISTS(SELECT 1 FROM coin_refund_revokes148
+                          WHERE purchase_id=?1)`,
+      purchase.id, user.id).catch(() => {});
+    return fail(409, 'refund_already_used',
+      'Dieser Kauf ist schon verbraucht oder abgelaufen. Es wurde nichts erstattet.');
+  }
+  if (!results148[3].meta?.changes)
     return fail(503, 'refund_pending',
       'Erstattung ist vorgemerkt, Buchung gerade nicht moeglich. Bitte erneut versuchen – doppelt gibt es nichts.',
       { retryable: true });
-  await run(env,
-    `UPDATE coin_refunds146 SET status='completed', completed_at=?1
-     WHERE purchase_id=?2`, nowIso(), purchase.id);
-  return json(200, { ok: true, duplicate: !!result.duplicate,
+  return json(200, { ok: true, duplicate: false,
     refunded_coins: coins, real_money: false,
-    wallet: walletView(result.wallet, user) });
+    wallet: walletView(await getWallet(env, user), user) });
 }
 async function refundList146(env, user) {
   await ensureZusatz146(env);
@@ -5129,9 +5590,21 @@ async function refundList146(env, user) {
       price_amount: Number(p.price_amount),
       created_at: p.created_at,
       refund_status: p.refund_status || null,
-      refundable: p.pay_currency === 'coins' && !p.refund_status,
+      // 148/10265: nur echte Zeit-Entitlements innerhalb von
+      // 14 Tagen zeigen den Knopf (Pakete/Live-Abo nie, sonst
+      // versprach die Liste eine Erstattung, die es nicht gibt).
+      refundable: p.pay_currency === 'coins' && !p.refund_status
+        && REFUND_CATS148.includes(String(p.category || ''))
+        && !!REFUND_DAYS148[String(p.item_id || '')]
+        && Number.isFinite(Date.parse(String(p.created_at || '')
+             .replace(' ', 'T')
+             + (/Z$/.test(String(p.created_at || '')) ? '' : 'Z')))
+        && Date.now() - Date.parse(String(p.created_at || '')
+             .replace(' ', 'T')
+             + (/Z$/.test(String(p.created_at || '')) ? '' : 'Z'))
+           <= 14 * 86400e3,
     })),
-    note: 'Erstattung nur Coins, nur innerhalb von 14 Tagen und nur, wenn der Kauf noch nicht verbraucht ist. Kein Echtgeld.' });
+    note: 'Erstattung nur Coins fuer Premium/Boost/Effekt, nur innerhalb von 14 Tagen und nur, wenn die Leistung noch laeuft; die gekaufte Dauer wird dann abgezogen. Pakete und Live-Abo sind nicht erstattbar. Kein Echtgeld.' });
 }
 async function safeCount146(env, sql, ...bind) {
   try {
@@ -5150,7 +5623,7 @@ async function adminKpi146(env) {
     matchesActive, likes, messagesTotal, chatSenders7, chatSenders30,
     roomMessages, purchasers, premiumActive, referralPending,
     referralRewarded, cohort7, retained7, liveNow, supportOpen,
-    reportsOpen] = await Promise.all([
+    reportsOpen, supportOpenBots, liveNowBots] = await Promise.all([
     safeCount146(env, `SELECT COUNT(*) n FROM users u WHERE ${real}`),
     safeCount146(env, `SELECT COUNT(*) n FROM users u WHERE ${real} AND ${verified}`),
     safeCount146(env, `SELECT COUNT(*) n FROM profiles p JOIN users u ON u.id=p.user_id
@@ -5190,12 +5663,29 @@ async function adminKpi146(env) {
       JOIN sessions s ON s.user_id=u.id WHERE ${real} AND ${verified}
         AND julianday(u.created_at)<=julianday('now','-7 days')
         AND julianday(s.last_seen_at)>=julianday('now','-7 days')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM live_rooms
-      WHERE status='live' AND julianday(heartbeat_at)>=julianday('now','-2 minutes')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM support_bug_reports
-      WHERE lower(trim(status)) IN ('open','offen','new','neu')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM reports
-      WHERE lower(trim(status))='open'`),
+    // 147: test_bots_excluded galt nicht fuer Support/Reports/
+    // Live - 50 Bot-Seed-Meldungen machten support_open=52.
+    safeCount146(env, `SELECT COUNT(*) n FROM live_rooms r
+      JOIN users u ON u.id=r.host_id WHERE ${real}
+        AND r.status='live'
+        AND julianday(r.heartbeat_at)>=julianday('now','-2 minutes')`),
+    safeCount146(env, `SELECT COUNT(*) n FROM support_bug_reports b
+      LEFT JOIN users u ON u.id=b.user_id
+      WHERE lower(trim(b.status)) IN ('open','offen','new','neu')
+        AND (u.id IS NULL OR NOT ${FLAG_SQL('u.is_test_bot')})
+        AND b.title NOT LIKE 'Test-Bot % Meldung:%'`),
+    safeCount146(env, `SELECT COUNT(*) n FROM reports r
+      JOIN users u ON u.id=r.reporter_id WHERE ${real}
+        AND lower(trim(r.status))='open'`),
+    safeCount146(env, `SELECT COUNT(*) n FROM support_bug_reports b
+      LEFT JOIN users u ON u.id=b.user_id
+      WHERE lower(trim(b.status)) IN ('open','offen','new','neu')
+        AND ((u.id IS NOT NULL AND ${FLAG_SQL('u.is_test_bot')})
+          OR b.title LIKE 'Test-Bot % Meldung:%')`),
+    safeCount146(env, `SELECT COUNT(*) n FROM live_rooms r
+      JOIN users u ON u.id=r.host_id
+      WHERE ${FLAG_SQL('u.is_test_bot')} AND r.status='live'
+        AND julianday(r.heartbeat_at)>=julianday('now','-2 minutes')`),
   ]);
   return json(200, { ok: true, source: 'database', test_bots_excluded: true,
     note: 'Nur echte DB-Zahlen. null = Tabelle/Wert nicht verfuegbar, keine erfundene 0. Prozent = null bei Nenner 0.',
@@ -5216,8 +5706,9 @@ async function adminKpi146(env) {
       premium_percent_of_verified: rate146(premiumActive, verifiedN),
       referrals_pending: referralPending,
       referrals_rewarded: referralRewarded },
-    live: { live_now: liveNow },
-    support: { support_open: supportOpen, reports_open: reportsOpen } });
+    live: { live_now: liveNow, live_now_test_bots: liveNowBots },
+    support: { support_open: supportOpen, reports_open: reportsOpen,
+      support_open_test_bots: supportOpenBots } });
 }
 async function adminLive146(env, user, method, path, body) {
   if (path === '/api/admin/live' && method === 'GET') {
@@ -5226,8 +5717,19 @@ async function adminLive146(env, user, method, path, body) {
       rows = await all(env,
         `SELECT r.id,r.title,r.status,r.gift_coins,r.created_at,
                 r.heartbeat_at,u.username AS host,
+                u.is_test_bot AS host_is_test_bot,
+                (julianday(r.heartbeat_at)<julianday('now','-2 minutes'))
+                  AS stale,
                 (SELECT COUNT(*) FROM live_participants p
-                  WHERE p.room_id=r.id) AS participants
+                  JOIN users pu ON pu.id=p.user_id
+                  WHERE p.room_id=r.id
+                    AND NOT ${FLAG_SQL('pu.is_test_bot')})
+                  AS participants,
+                (SELECT COUNT(*) FROM live_participants p
+                  JOIN users pu ON pu.id=p.user_id
+                  WHERE p.room_id=r.id
+                    AND ${FLAG_SQL('pu.is_test_bot')})
+                  AS participants_test_bots
          FROM live_rooms r JOIN users u ON u.id=r.host_id
          WHERE r.status='live' ORDER BY r.heartbeat_at DESC LIMIT 101`);
     } catch { rows = null; }
@@ -5236,8 +5738,13 @@ async function adminLive146(env, user, method, path, body) {
     return json(200, { ok: true, truncated: rows.length > 100,
       rooms: rows.slice(0, 100).map((r) => ({ id: String(r.id),
         title: safeAltText(r.title, 120, 'Flivanto Live', 'profile'),
-        host: safeAltUsername(r.host), gift_coins: Number(r.gift_coins) || 0,
+        host: safeAltUsername(r.host),
+        host_is_test_bot: strictFlag(r.host_is_test_bot),
+        // 147: Alt-Raum ohne Heartbeat ist nicht 'live jetzt'.
+        stale: Number(r.stale) === 1,
+        gift_coins: Math.max(0, Number(r.gift_coins) || 0),
         participants: Number(r.participants) || 0,
+        participants_test_bots: Number(r.participants_test_bots) || 0,
         created_at: r.created_at, heartbeat_at: r.heartbeat_at })) });
   }
   const endMatch = /^\/api\/admin\/live\/([A-Za-z0-9_-]{1,80})\/end$/.exec(path);
@@ -5267,10 +5774,8 @@ async function adminLive146(env, user, method, path, body) {
 async function adminFlags146(env, user, method, body) {
   await ensureZusatz146(env);
   if (method === 'GET') {
-    const rows = await all(env, 'SELECT key FROM feature_flags146')
-      .catch(() => []);
-    const keys = [...new Set([...Object.keys(FLAG_DEFAULTS146),
-      ...rows.map((r) => String(r.key))])].sort();
+    // 147: nur eingebaute Flags (s. ownFeatureFlags146).
+    const keys = Object.keys(FLAG_DEFAULTS146).sort();
     const flags = [];
     const userIds = await all(env,
       `SELECT u.id FROM users u WHERE NOT ${FLAG_SQL('u.is_test_bot')}
@@ -5299,6 +5804,13 @@ async function adminFlags146(env, user, method, body) {
         || (body.description !== undefined && !isStr(body.description)))
       return fail(400, 'invalid_flag',
         'Flag braucht key, enabled (an/aus) und rollout_percent 0–100. Es wurde nichts geaendert.');
+    // 147: Unbekanntes Flag wuerde Nutzern als aktiv gezeigt,
+    // obwohl keine Funktion dahinter steckt - ehrlich 400.
+    if (!FLAG_DEFAULTS146[body.key])
+      return fail(400, 'unknown_flag',
+        'Dieses Feature gibt es nicht. Eingebaute Flags: '
+        + Object.keys(FLAG_DEFAULTS146).sort().join(', ')
+        + '. Es wurde nichts geaendert.');
     await run(env,
       `INSERT INTO feature_flags146(key,enabled,rollout_percent,description,updated_by,updated_at)
        VALUES(?1,?2,?3,?4,?5,?6)
@@ -5808,6 +6320,33 @@ async function blockedWithHost(env, userId, hostId) {
         OR (blocker_id=?2 AND blocked_id=?1)`, userId, hostId));
   } catch { return false; }
 }
+// 147 (10150) Genau 1 Spiele-Raum je Nutzer, auch wenn der
+// Client das Verlassen des alten Raums auslaesst (2. Geraet/
+// API direkt): andere aktive Raeume verlassen wie Leave -
+// Host-Raum endet, Gast-Sitz im laufenden Spiel an Bot.
+// Erstellen: Host-Raeume bleiben der 130-Logik (409 mit
+// Gaesten/frisch, Solo weg), nur Gast-Raeume gehen hier.
+async function leaveOtherGameRooms147(env, user, exceptId, includeHost) {
+  const rows = await all(env,
+    `SELECT r.id,r.host_id,r.status,r.ai_strength,m.role
+       FROM game_rooms r
+       LEFT JOIN game_room_members m
+         ON m.room_id=r.id AND m.user_id=?1
+      WHERE r.id<>?2 AND r.status IN ('waiting','playing')
+        AND (m.user_id IS NOT NULL OR r.host_id=?1)`,
+    user.id, exceptId || 0).catch(() => []);
+  for (const other of rows || []) {
+    const isHost147 = other.host_id === user.id;
+    if (isHost147 && !includeHost) continue;
+    if (!isHost147 && other.status === 'playing' && other.role === 'player')
+      await seatToBot(env, user, other).catch(() => {});
+    await run(env, 'DELETE FROM game_room_members WHERE room_id=?1 AND user_id=?2',
+      other.id, user.id).catch(() => {});
+    if (isHost147)
+      await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE id=?2`,
+        nowIso(), other.id).catch(() => {});
+  }
+}
 async function joinGameRoom(env, user, room, mode, replaceAi = false) {
   if (await blockedWithHost(env, user.id, room.host_id))
     return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und dem Host besteht eine Blockierung.');
@@ -5815,6 +6354,7 @@ async function joinGameRoom(env, user, room, mode, replaceAi = false) {
   // Alt-Raeume nicht erlaubter Spiele: kein Beitritt mehr (Host
   // kann sie noch beenden, Mitglieder koennen gehen).
   if (!canonicalGameType(room.game_type)) return invalidGameFail();
+  await leaveOtherGameRooms147(env, user, room.id, true); // 147 genau 1 Raum
   const mine = await first(env, 'SELECT role,ai_slot FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
   // Mitten im Spiel als Spieler rein: nur ueber einen Bot-Platz.
   if (mode === 'player' && room.status === 'playing' && mine?.role !== 'player') {
@@ -5970,6 +6510,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{});
         const heal130 = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', dup.id, user.id).catch(() => null);
         if (!heal130) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.', { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+        await leaveOtherGameRooms147(env, user, dup.id, true); // 147 Retry = dieser Raum ist der eine
         return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung, 130 geprueft
       }
     }
@@ -5983,6 +6524,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     // Raum). Aktiver eigener Raum mit anderen Menschen = ehrlich
     // 409, niemand wird gekickt; nur-Host-Alt-Raeume werden ganz
     // geloescht (nicht nur ended-Leichen in DB/Liste).
+    await leaveOtherGameRooms147(env, user, 0, false); // 147 Gast-Raeume weg, Host s. 130
     {
       const active130 = await all(env, `SELECT r.id,r.created_at,
         EXISTS(SELECT 1 FROM game_room_members m WHERE m.room_id=r.id AND m.user_id<>r.host_id) AS has_others
@@ -7407,7 +7949,8 @@ const scrubFehlerdatei143 = (v) => { const paths145 = [];
   .replace(/\/api\/[A-Za-z0-9._~\/-]{1,80}/g, (m) => {
     paths145.push(m
       .replace(/(\/(?:users|avatar|banner)\/)[^\/]+/gi, '$1[Name]')
-      .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi, '$1[entfernt]'));
+      .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi, '$1[entfernt]')
+      .replace(/(\/(?:rooms|room|bug-reports|reports|live|matches|events)\/)(?!me\b|discover\b)[A-Za-z0-9_-]+/gi, '$1[ID]')); /* 147 Raum-/Meldungs-ID */
     return '\u0001' + (paths145.length - 1) + '\u0002'; })
   .replace(/https?:\/\/\S+/gi, '[Link]')
   .replace(/\bwww\.\S+/gi, '[Link]')
@@ -7417,6 +7960,11 @@ const scrubFehlerdatei143 = (v) => { const paths145 = [];
   .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w-]+(?:\s*\.\s*[\w-]+)+/gi, '[E-Mail]')
   .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi, '$1=[entfernt]') /* 145 mehrwortig */
   .replace(/\bzugangsdaten\b\s*[:=]?\s*\S+(?:\s*\/\s*\S+)?/gi, 'Zugangsdaten=[entfernt]')
+  .replace(/\b(passphrase|wiederherstellungscode|recovery[\s_-]?code|private[\s_-]?key|api[\s_-]?key|totp)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])?\s*[^\n]*/gi, '$1=[entfernt]') /* 147 wie fehler.js */
+  .replace(/\b(otp|einmalcode|sicherheitscode|verifizierungscode|bestätigungscode|bestaetigungscode|pin|code)\b\s+(?:ist|lautet|heißt|heisst|is)\s*[:=]?\s*\S+/gi, '$1=[entfernt]') /* 147 otp ist Code */
+  .replace(/\b(dm|direktnachricht|privatnachricht|nachricht|message)\s*(?:[:=]|ist|lautet|war|is)\s+[^\n]{4,}/gi, '$1: [Inhalt]') /* 147 DM/message is */
+  .replace(/\b(vorname|nachname|name|stadt|wohnort|ort)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1: [entfernt]') /* 147 Name/Stadt */
+  .replace(/\b([Vv]orname|[Nn]achname|[Ww]ohnort|[Ss]tadt)\s+(?:ist\s+)?[A-ZÄÖÜ][a-zäöüß-]{2,}/g, '$1 [entfernt]') /* 147 ohne Doppelpunkt */
   .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
   .replace(/\b(authorization|basic)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]')
   .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi, '[IBAN]')
@@ -7480,7 +8028,10 @@ const supportPlatform145 = (v) => {
   if (m) return m[1].toLowerCase() === 'ios' ? 'iOS'
     : m[1].toLowerCase() === 'bot' ? 'bot'
     : m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
-  const d = /^(Android|iOS|Web) (\d{2,5}x\d{2,5}) (online|offline)$/
+  // 147: Index sendete 'Android · 390x844 · online' (Punktform)
+  // und Windows/Mac - beides wurde ehrlich null, Geraet fehlte
+  // in der Admin-Meldung. Kanonisch ohne Punkte speichern.
+  const d = /^(Android|iOS|Web|Windows|Mac)(?: · | )(\d{2,5}x\d{2,5})(?: · | )(online|offline)$/
     .exec(t);
   return d ? `${d[1]} ${d[2]} ${d[3]}` : null;
 };
@@ -7883,6 +8434,11 @@ async function seedTestBots(env, actor, body, url = null) {
     .map((r) => [String(r.username).trim().toLowerCase(), r.id]));
   const hashes = await Promise.all(specs.map((b) => hashPassword(b.password)));
   const uExtra = await extraNotNullCols(env, 'users', USER_KNOWN_COLS105); // 105 Alt-NOT-NULL
+  // 147: Bot = echte Registrierung inkl. AGB-Zeitpunkt
+  // (stand NULL da). Nur wenn Spalte existiert (Alt-DB).
+  const termsProbe147 = await schemaProbe105(env, ['users']).catch(() => null);
+  const hasTerms147 = !!termsProbe147
+    && colNames105(termsProbe147, 'users').has('terms_accepted_at');
   const runBatch = async (stmts) => {
     if (!stmts.length) return [];
     if (typeof env.DB.batch === 'function') return env.DB.batch(stmts);
@@ -7900,14 +8456,14 @@ async function seedTestBots(env, actor, body, url = null) {
         // 122/7662: Bio/Avatar-URL eines Alt-Bots (Menschen-Foto/
         // -Text) blieben stehen - Bot sah aus wie echter Mensch.
         `UPDATE users SET username=?1,display_name=?2,email=?3,password_hash=?4,birthdate='2000-01-01',city='Bot-Stadt',bio=NULL,avatar_url=NULL,ban_reason=NULL,
-         email_verified_at=?5,role='user',is_admin=0,is_main_admin=0,admin_mode=0,
+         email_verified_at=?5,${hasTerms147 ? 'terms_accepted_at=?5,' : ''}role='user',is_admin=0,is_main_admin=0,admin_mode=0,
          visibility='public',show_city=0,show_distance=0,
          is_banned=0,deactivated_at=NULL,suspended_until=NULL,suspension_kind=NULL,is_test_bot=1 WHERE id=?6`) // 107/6163 Sperre zurueck, Bot kann sich einloggen+testen
         .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now, id)
       : env.DB.prepare(
         `INSERT INTO users(username,display_name,email,password_hash,birthdate,city,
-         email_verified_at,role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,visibility,show_city,show_distance,created_at${uExtra.map((c) => ',' + c.name).join('')})
-         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,'user',0,0,0,0,1,'public',0,0,?5${uExtra.map((_, k) => ',?' + (k + 6)).join('')})`)
+         email_verified_at,${hasTerms147 ? 'terms_accepted_at,' : ''}role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,visibility,show_city,show_distance,created_at${uExtra.map((c) => ',' + c.name).join('')})
+         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,${hasTerms147 ? '?5,' : ''}'user',0,0,0,0,1,'public',0,0,?5${uExtra.map((_, k) => ',?' + (k + 6)).join('')})`)
         .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now,
           ...uExtra.map((c) => c.value));
   });
@@ -8709,7 +9265,7 @@ const datingTestView133 = (r) => ({ id: r.id, slot: r.slot,
     'Natur, Fotografie', 'Bücher, Musik'].includes(r.interests)
     ? r.interests : 'TEST', // 135/8922 kein freier DB-Text
   swipe: r.liked == null ? null
-    : { liked: !!Number(r.liked), super_like: !!Number(r.super_like) },
+    : { liked: strictFlag(r.liked), super_like: strictFlag(r.super_like) }, /*147 Alt-Flag strikt*/
   match_id: r.match_id || null, matched: !!r.match_id });
 async function datingTestProfile133(env, body) {
   const bySlot = Number.isSafeInteger(body.slot);
@@ -8852,13 +9408,15 @@ async function datingTestInner133(env, actor, method, path, body, url) {
           WHERE user_id=?1 AND title=?2 AND id<>?3`,
           actor.id, title, old.id);
         await run(env, `UPDATE support_bug_reports SET category='chat',
-          description='50 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.',
-          app_version=?1,platform='bot' WHERE id=?2`, APP_VERSION_113, old.id);
+          description=?3, /*147 echte Anzahl statt fix 50*/
+          app_version=?1,platform='bot' WHERE id=?2`, APP_VERSION_113, old.id,
+          `${count} 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.`);
       } else {
         const r = await run(env, `INSERT INTO support_bug_reports
           (user_id,category,title,description,app_version,platform,status,created_at)
-          VALUES(?1,'chat',?2,'50 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.',?3,'bot','open',?4)`,
-          actor.id, title, APP_VERSION_113, nowIso());
+          VALUES(?1,'chat',?2,?5,?3,'bot','open',?4)`,
+          actor.id, title, APP_VERSION_113, nowIso(),
+          `${count} 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.`);
         supportId = r.meta?.last_row_id || null;
       }
     } catch { /* Seed steht, Support-ID ehrlich null */ }
@@ -8946,8 +9504,8 @@ async function datingTestInner133(env, actor, method, path, body, url) {
     const prevSwipe134 = await first(env,
       `SELECT liked,super_like FROM dating_test_swipes
         WHERE admin_id=?1 AND profile_id=?2`, actor.id, profile.id);
-    if (prevSwipe134 && (!!Number(prevSwipe134.liked) !== liked
-        || !!Number(prevSwipe134.super_like) !== superLike))
+    if (prevSwipe134 && (strictFlag(prevSwipe134.liked) !== liked
+        || strictFlag(prevSwipe134.super_like) !== superLike)) /*147*/
       return short133(409, 'decision_already_made',
         'Entscheidung steht schon. Erst rückgängig machen.');
     await run(env, `INSERT INTO dating_test_swipes(admin_id,profile_id,liked,super_like,updated_at)
@@ -9008,12 +9566,18 @@ async function datingTestInner133(env, actor, method, path, body, url) {
     if (Number(started134?.n || 0) > 0)
       return short133(409, 'undo_match_started',
         'Zurück geht nicht mehr: schon Nachrichten/Anruf im Match.');
-    const del = await run(env, `DELETE FROM dating_test_swipes
-      WHERE admin_id=?1 AND profile_id=?2`, actor.id, profile.id);
-    if (!del.meta?.changes) return short133(404, 'nothing_to_undo', 'Nichts rückgängig.');
-    await run(env, `UPDATE dating_test_matches SET unmatched_at=?3
-      WHERE admin_id=?1 AND profile_id=?2 AND unmatched_at IS NULL`,
-      actor.id, profile.id, nowIso());
+    /*147 Swipe+Match in einem Batch (Fehler dazwischen
+      liess sonst Match ohne Swipe stehen). */
+    const delStmts147 = [
+      env.DB.prepare(`DELETE FROM dating_test_swipes
+        WHERE admin_id=?1 AND profile_id=?2`).bind(actor.id, profile.id),
+      env.DB.prepare(`UPDATE dating_test_matches SET unmatched_at=?3
+        WHERE admin_id=?1 AND profile_id=?2 AND unmatched_at IS NULL`)
+        .bind(actor.id, profile.id, nowIso())];
+    const delBatch147 = typeof env.DB.batch === 'function'
+      ? await env.DB.batch(delStmts147)
+      : [await delStmts147[0].run(), await delStmts147[1].run()];
+    if (!delBatch147[0]?.meta?.changes) return short133(404, 'nothing_to_undo', 'Nichts rückgängig.');
     return json(200, { ok: true, undone: true, profile_id: profile.id,
       slot: profile.slot, message: 'Rückgängig.' });
   }
@@ -9234,7 +9798,9 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   try { if (req && queryBad140(new URL(req.url)))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es beim Status nicht.'); } catch { /* unten ehrlich */ }
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 146, db: false, counts: null, test_bots_ready: false, // 146 Version 2027.01.02-142
+    snapshot: 148, db: false, counts: null, test_bots_ready: false, // 146 Version 2027.01.02-144
+    snapshot: 148, db: false /*148/10230*/, counts: null, test_bots_ready: false, // 146 Version 2027.01.02-143
+    snapshot: 148, db: false, counts: null, test_bots_ready: false, // 148/KI7 Version 2027.01.02-144
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -9544,9 +10110,9 @@ async function handleRequestInner135(req, env) {
 <body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
 <h1>🔥 Flivanto</h1><p>Neues Passwort setzen (mind. 8 Zeichen):</p>
 <form id="f" style="display:flex;flex-direction:column;gap:12px;max-width:340px;margin:0 auto">
-<input id="p1" type="password" autocomplete="new-password" placeholder="Neues Passwort" required
+<input id="p1" type="password" autocomplete="new-password" placeholder="Neues Passwort" required minlength="8" maxlength="200"
  style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
-<input id="p2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" required
+<input id="p2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" required minlength="8" maxlength="200"
  style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
 <label style="font-size:14px"><input type="checkbox" id="human" required> Ich bin kein Roboter</label>
 <button style="border:0;border-radius:999px;padding:14px;font-weight:800;font-size:16px;cursor:pointer;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff">Passwort speichern</button>
@@ -9554,7 +10120,7 @@ async function handleRequestInner135(req, env) {
 <script>
 document.getElementById('f').onsubmit=async e=>{e.preventDefault();
  const s=document.getElementById('s'),p1=document.getElementById('p1').value,p2=document.getElementById('p2').value;
- if(p1.length<8){s.textContent='Passwort mindestens 8 Zeichen.';return}
+ if(p1.length<8||!p1.trim()){s.textContent='Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.';return} // 148/10202
  if(p1!==p2){s.textContent='Die Passwörter stimmen nicht überein.';return}
  s.textContent='Wird gespeichert …';
  try{const r=await fetch('/api/password-reset/confirm',{method:'POST',
@@ -9595,8 +10161,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           premium_extras_purchase_enabled: true,
           premium_purchase_currency: 'coins_or_diamonds',
           premium_real_money_purchase_enabled: false,
-          real_money_topup_enabled: false,
-          message: 'Premium: nur Extra, Basis gratis. Kauf im Shop mit Coins/Diamanten.' });
+          vip_separate_product: false, vip_is_premium_alias: true, // 147/10153
+          extras_available: ['wer_mag_mich', 'super_herzen', 'boost', 'highlight'],
+          message: 'Premium/VIP: nur Extras (Wer mag mich, Super-Herzen, Boost, Highlight), Basis gratis. Kauf im Shop mit Coins/Diamanten, Echtgeld aus.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false }, { allow: 'GET, POST' });
       // 121/7565: /premium/buy + /buy/premium + /shop/premium
@@ -9615,6 +10182,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
               premium_extras_only: true, premium_required_for_basic: false,
               premium_extras_purchase_enabled: true,
               premium_purchase_currency: 'coins_or_diamonds',
+              vip_separate_product: false, vip_is_premium_alias: true,
               premium_real_money_purchase_enabled: false });
     }
 
@@ -9790,10 +10358,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/me/feature-flags' && method === 'GET') return await ownFeatureFlags146(env, user);
     if (path === '/api/me/creator-status' && method === 'GET')
       return json(200, { ok: true, creator: creatorStatus146() });
-    if (/^\/api\/me\/creator\/(payout|kyc|tax|invoice|invoices)$/.test(path)
-        && method === 'POST')
+    // 147/10155: jede Creator-Unterroute (payout/withdraw/kyc/
+    // tax/invoice/...) ehrlich 503, nichts anlegen/speichern.
+    if (/^\/api\/me\/creator\/.+$/.test(path) && method === 'POST')
       return fail(503, 'creator_not_active',
-        'Creator-Auszahlung/KYC/Steuern/Rechnungen sind nicht aktiv. Es wurde nichts angelegt und kein Echtgeld bewegt.',
+        'Creator-Auszahlung/KYC/Steuern/Rechnungen sind nicht aktiv. Es wurde nichts angelegt, nichts gespeichert und kein Echtgeld bewegt. Bitte keine IBAN, Ausweis- oder Steuerdaten senden.',
         { retryable: false, creator: creatorStatus146() });
     if (path === '/api/wallet/refund' && method === 'POST') return await coinRefund146(env, user, body);
     if (path === '/api/wallet/refunds' && method === 'GET') return await refundList146(env, user);
@@ -9910,7 +10479,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // wurden still ignoriert (feste 200er-Liste).
       const TX_KINDS = ['exchange', 'admin_adjust', 'shop', 'live_gift_sent',
         'live_gift_received', 'live_extra', 'live_treasure', 'gift_sent', 'gift_received',
-        'live_treasure_create', 'live_treasure_refund', 'live_subscription_received'];
+        'live_treasure_create', 'live_treasure_refund', 'live_subscription_received',
+        'referral_reward', 'coin_refund']; // 147/10152 Ledger-Arten vollstaendig
       if ((kind && !TX_KINDS.includes(kind))
           || ['limit', 'offset', 'cursor', 'page'].some((f) => url.searchParams.has(f)))
         return fail(400, 'transactions_unsupported', 'Unbekannte Buchungsart oder Seitenangabe; die Liste zeigt fest die neuesten 200 Buchungen.');
@@ -9965,11 +10535,19 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const giftRecv = want('gift_received') ? await src('gift', `SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
         FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      // 147/10152: Legacy-Admin schreibt Claim UND Ledger-Zeile
+      // (admin-adjust-<actor>-<key>) - ohne Dedupe stand dieselbe
+      // Anpassung doppelt im Verlauf. Nur Alt-Zeilen ohne
+      // Ledger-Eintrag zusaetzlich zeigen.
       const legacyAdj = want('admin_adjust') ? await src('admin', `SELECT id,'admin_adjust' AS kind,
         (CASE WHEN currency='coins' THEN delta ELSE 0 END) AS coins_delta,
         (CASE WHEN currency='diamonds' THEN delta ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,'Legacy' AS detail
-        FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+        FROM admin_wallet_adjustments a WHERE a.target_user_id=?1 AND a.applied=1
+          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t
+            WHERE t.user_id=a.target_user_id AND t.kind='admin_adjust'
+              AND t.idempotency_key='admin-adjust-' || a.actor_id || '-' || a.idempotency_key)
+        ORDER BY a.id DESC LIMIT 201`, user.id) : [];
       // Snapshot 45: Quelle je Zeile, IDs sind je Tabelle nur lokal
       // eindeutig ("Nr. 1" gaebe es sonst mehrfach in der Liste).
       const tag = (list, source) => list.map((r) => ({ ...r, source }));

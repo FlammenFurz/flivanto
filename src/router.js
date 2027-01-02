@@ -459,7 +459,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-142'; // 143/KI10
+export const FLIVANTO_VERSION = '2027.01.02-144'; // 143/KI10
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -1567,9 +1567,24 @@ export async function handleRequest(request,env){
    if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
    if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
    if(!headers.has('x-frame-options'))headers.set('x-frame-options','DENY');
-   // 109/6376: /api/ nie gecacht - Handler-Cache (Avatar private
-   // max-age) wird nicht uebernommen, no-store wird erzwungen.
-   headers.set('cache-control','no-store');
+   /*147/10124 /api/ bleibt no-store - EINZIGE Ausnahme:
+     Profilbild/Banner-GET (200/304, Bild-Typ) mit strikt
+     privatem Handler-Cache. Vorher erzwang no-store auch
+     dort: versionierte Avatar-URLs (?v=ETag, immutable)
+     wurden in Header/Profil/Chat/Dating/Live bei jedem
+     Poll neu geladen, der ganze Avatar-Cache war wirkungs-
+     los. Private Cache = nur Browser des Nutzers, kein
+     Shared-Cache; Block/Privat prueft der Handler vor
+     jeder Auslieferung, neue Version = neue URL. */
+   const imgCache147=(request.method==='GET'||request.method==='HEAD')
+     &&(response.status===200||response.status===304)
+     &&/^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/
+       .test(new URL(request.url).pathname)
+     &&/^image\/(jpeg|png|webp|gif)$/
+       .test((headers.get('content-type')||'').split(';')[0].trim())
+     &&/^private, max-age=(300|31536000)(, immutable)?$/
+       .test(headers.get('cache-control')||'');
+   if(!imgCache147)headers.set('cache-control','no-store');
    headers.delete('expires');headers.delete('pragma');
    // 109/6375: CSP/Permissions/COOP/CORP zentral, Handler-CSP
    // (Landing/Confirm-Page, Bild-sandbox) bleibt unangetastet.
@@ -2338,6 +2353,7 @@ export async function handleRequest(request,env){
       ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login\d*$/.test(seg) // 135 google-login2
       ||/^(oauth|sso|openid)-(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)\d*$/.test(seg)) // 135 oauth-google
     &&!['live','games','game-rooms','support','admin'].includes(routeSegs113[0])
+    &&!(routeSegs113[0]==='me'&&routeSegs113[1]==='creator') /*147/10155 Creator ehrlich 503 statt 410, auch kyc/upload*/
     &&!(routeSegs113[0]==='profile'
       &&['social','oauth','oauth2','sso'].includes(seg)));
   if(aliasGone124||segGone124

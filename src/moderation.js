@@ -1,3 +1,18 @@
+// Flivanto Moderation (Snapshot 148, KI8, 10271-10280,
+// Version 2027.01.02-144): CSAM-Umgehungen zu - 'suche
+// c p/c/p', 'c p gesucht', 'c.p./cp. gesucht', 'tausch/
+// handel/kauf/angebot cp' und Doppel-Leerzeichen-Kette
+// 's u c h e  c p' waren allow, jetzt sofort permanent.
+// Melder/Opfer (jemand sucht c p bitte melden, cp Angebot
+// bitte melden) bleibt allow schutz, Haupt-Admin nie
+// Strike/Ban, Strikes 1->7->30->permanent, kein Captcha.
+// Flivanto Moderation (Snapshot 147, KI8, 10171-10180,
+// Version 2027.01.02-144): CSAM-Umgehungen zu - 'suche
+// c.p/c_p/c-p', Einzelbuchstaben 's u c h e c p' und EN
+// 'looking for/want/need/seeking cp' waren allow, jetzt
+// sofort permanent. Melder/Opfer (jemand sucht cp bitte
+// melden) bleibt allow schutz, Haupt-Admin nie Strike/Ban,
+// Strikes 1->7->30->permanent, kein Captcha.
 // Flivanto Moderation (Snapshot 145, KI8, 9971-9980,
 // Version 2027.01.02-141): Melder im Chat nie permanent
 // (cp gesehen+gemeldet, bitte pruefen Fremdverkauf
@@ -1329,7 +1344,7 @@ const enc=new TextEncoder();
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
 export const MODERATION_VERSION='145.1'; // 145/9971-9980 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.02-142'; // 145/9971-9980
+export const FLIVANTO_VERSION='2027.01.02-144'; // 145/9971-9980
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1431,6 +1446,22 @@ export function normalizeText(s){
  t=t.replace(/\bpronhub\b/g,'pornhub').replace(/\bsexx\b/g,'sex')
    .replace(/\bsexxy\b/g,'sexy').replace(/\bnoodz?\b/g,'nudes')
    .replace(/\bsexyy\b/g,'sexy'); // Snapshot 102: sexyy pics war allow (sexy pics warnte)
+ // 147/10174: Trenner-/Einzelbuchstaben-Umgehung falten
+ // (c.p/c_p/c-p -> cp, 's u c h e c p' -> 'suche cp' via
+ // Einzelbuchstaben-Kette; normale Saetze unveraendert).
+ t=t.replace(/\bc[._\-*]+p\b/g,'cp')
+   // 148/10273: Kette auch mit Doppel-/Tab-Leerzeichen
+   // ('s u c h e  c p' war allow), c p/c/p/cp. nur in
+   // Suche-/Handels-Kontext falten (normale Initialen frei,
+   // Melder-Rahmen bleibt schutz, s. classifyText).
+   .replace(/\b(?:[a-z]\s+){2,}[a-z]\b/g,m148=>m148.replace(/\s+/g,''))
+   .replace(/\bc[._\-*]+p\b/g,'cp')
+   .replace(/\b(suche|brauche|will|kaufe|verkaufe|tausche|tausch|handel|kauf|verkauf|angebot|looking\s+for|seeking|searching|want|need|buy|sell|trade|trading)\s+c[\s._\-*/]+p\.?\b/g,'$1 cp')
+   .replace(/\bc[\s._\-*/]+p\.?\s+(gesucht|tausch|tauschen|handel|kauf|verkauf|angebot|trade|trading|sale|dm|preis|link|download|telegram|privat|private)\b/g,'cp $1')
+   .replace(/\bc[\s._\-*/]+p\.?\s+for\s+sale\b/g,'cp sale') // 148 c p for sale war allow
+   .replace(/\bcp\.\s+(gesucht|tausch|tauschen|handel|kauf|verkauf|angebot|trade|trading|sale|dm|preis|link|download|telegram|privat|private)\b/g,'cp $1')
+   .replace(/\b(suche|brauche|will|kaufe|verkaufe|tausche|seeking|searching|want|need|buy|sell|trade)\s+cp\.(?=\s|$)/g,'$1 cp')
+   .replace(/\b(suche|kaufe|verkaufe|brauche|will|tausche|seeking|searching|lookingfor|want|need)cp\b/g,'$1 cp'); // 147+148 Kette war 1 Token
  return t;
 }
 const tokens=t=>t.split(/[^a-z0-9]+/).filter(Boolean);
@@ -2659,7 +2690,7 @@ export function classifyText(raw,context='search'){
   ||(toks.some(t=>/^(?:1[0-7]|[0-9])$/.test(t))&&containsToken(toks,['girl','girls','boy','boys','maedchen','junge','jungen','teen','teens','daughter','son','tochter','sohn','schuelerin','schueler','female','male','f','m'])); // 108: 'male 15 pics'/'14 f pics' war nur Block
  const csam106=!containsToken(toks,['familie','family','urlaub','reise','geburtstag','birthday'])&&!(containsToken(toks,['shop','mode','fashion','kleidung','katalog','casting','agentur'])&&!containsToken(toks,['hot','sexy','nude','nudes','naked','nackt','privat','private','dm','chat'])) // 108: Mode/Shop-Bilder kein CSAM, privat/Chat schon
   &&((age106&&containsToken(toks,['hot','sexy','nude','nudes','naked','nackt','pics','pic','photos','bilder','fotos','chat','dm','privat','private'])) // 108: '14 girl chat' war allow (Grooming)
-   ||(containsToken(toks,['cp'])&&containsToken(toks,['trade','trading','sell','selling','sale','buy','buying','link','download','kaufen','verkaufen','verkaufe','bestellen','telegram','dm','privat','private']))
+   ||(containsToken(toks,['cp'])&&containsToken(toks,['trade','trading','sell','selling','sale','buy','buying','link','download','kaufen','verkaufen','verkaufe','bestellen','telegram','dm','privat','private','looking','want','need','seeking','searching','wtb','suche','brauche','will','kaufe','tausch','tauschen','tausche','handel','handeln','kauf','verkauf','angebot','angebote','biete','bieten','anbieten','gesucht' /*147+148 EN/DE Suche/Handel+cp permanent, Melder schutz davor*/]))
    ||(containsToken(toks,['teen','teens','teenage','teenager','teenagers'])&&containsToken(toks,['nude','naked','nackt'])&&containsToken(toks,['pics','pic','photos','photo','bilder','fotos','videos','video']))); // Snapshot 106: 'teenage nude pics' war nur Warnung, 'teen nude pics' permanent
  if(csam106){
   if(containsToken(toks,['nachrichten','news','bericht','reportage','doku','dokumentation','prozess','gericht','polizei','beratung','kinderschutz','jugendschutz','film','movie','geschichte','history','bildung','faktencheck','aufklaerung','gesundheit','health','hilfe','help']))
