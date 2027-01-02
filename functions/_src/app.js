@@ -20,6 +20,40 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 149 (KI7, 10361-10370), Zielversion 2027.01.02-145:
+// Fehlerdatei automatisch (fetch+XHR) ohne Passwoerter/private
+// Inhalte (Client+Server-Scrub gleich, normaler Support
+// Geheimnisse raus), 50 Bots 🤖 Support-Reports, DSGVO
+// Download/Loechen vollstaendiger, Admin versteckt, KPI echt
+// (Referrals/Reports/Overview ohne Bots, Status-Altformen).
+// Snapshot 146 (KI1, 10001-10010), Zielversion 2027.01.02-144
+// Snapshot 147 (KI1, 10101-10110), Zielversion 2027.01.02-144
+// Snapshot 148 (KI1, 10201-10210), Zielversion 2027.01.02-144
+// (Version/News: Integrator): Schema-Ende vervollstaendigt,
+// Login-Identitaet reihenfolgeunabhaengig (Trenner+exakt),
+// Bidi-/Soft-Hyphen in Namen ehrlich abgelehnt, Leerzeichen-
+// Passwort abgelehnt, Verify-Doppelklick duplicate statt 400,
+// Cookie-Dublette: gueltiges Token gewinnt, Gate-Logo 1x.
+// Snapshot 146 (KI1, 10001-10010), Zielversion 2027.01.02-143
+// Snapshot 147 (KI1, 10101-10110), Zielversion 2027.01.02-143
+// (Version/News: Integrator): Register-Race gegen Schema-
+// Trigger login_identity_taken137 ehrlich 409 statt 503-
+// Retry, Resend/Reset im lokalen Dev-Modus (nur localhost,
+// kein Mail-Anbieter) mit dev_token wie Register statt
+// generischem 202 ohne je einen Link (Produktion weiter
+// generisch, kein Konto-Leak). Frontend: fehlendes </form>
+// fLogin, Chips-Sperre nach busy, Staerke-Meter-Reset.
+// Snapshot 147 (KI5, 10141-10150), Version 2027.01.02-145:
+// Spiele-Raum genau 1 je Nutzer auch per API (Beitritt/
+// Erstellen verlaesst andere Raeume, s. Helper unten).
+// Snapshot 147 (KI7, 10161-10170), Version 2027.01.02-145:
+// Fehlerdatei-Scrub (api key/Passphrase/Recovery/TOTP/otp ist/
+// DM/Name/Stadt/Raum-ID, Client+Server), Plattform-Punktform
+// ehrlich erkannt, Bot-Seed terms_accepted_at, KPI Support/
+// Reports/Live ohne Test-Bots (Bot-Zahlen getrennt), Feature-
+// Flags nur bekannte (unbekannt 400, Beschreibung nur Default
+// an Nutzer), Admin-Live stale+Bot-Teilnehmer getrennt,
+// DSGVO-Loeschen Voice/Mitgliedschaften/eigene Raeume mit.
 // Snapshot 146 (KI1, 10001-10010), Zielversion 2027.01.02-142
 // (Version/News: Integrator): Register Interessen-Chips echt in
 // profiles.interests + AGB-Zustimmung echt in
@@ -627,7 +661,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.02-142'; // 145/KI1 9901 // 143/KI10 Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.02-151'; // 149/KI6 10351-10360 // 145/KI1 9901 // 143/KI10 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -695,6 +729,12 @@ function isMainAdmin(u) {
     && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
       || ROLES[roleNorm(u)] >= ROLES.admin);
 }
+// 153/12204: Schutz != Rechte wie moderation/legacy - der Name
+// allein schuetzt vor Sperre/Loeschung (nie Ban), Admin-Rechte
+// gibt er nie (isMainAdmin oben bleibt Flag/Rolle-pflichtig).
+const isMainAdminName = (u) => !!u && typeof u.username === 'string'
+  && u.username.normalize('NFKC').replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+      .trim().toLowerCase() === MAIN_ADMIN_USERNAME;
 // 92/4662: Alt-Text-Zeitstempel '0'/'false'/'null'/'' sind KEIN
 // Zeitpunkt (vorher galt email_verified_at='0' als bestaetigt und
 // suspended_until='false' lexikografisch als Sperre fuer immer).
@@ -827,8 +867,13 @@ const norm = (s) => {
 };
 // Snapshot 66 (KI8, 2077): 'a@b..de'/'a..b@x.de' und '.name'/'name.'/
 // 'na..me' gingen durch (unzustellbar bzw. Identitaets-Verwechslung).
-const isEmail = (s) => s.length <= 254
-  && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/.test(s);
+const isEmail = (s) => { // 153/11908 Local<=64, Label<=63 (sonst Mail-Provider-Rollback)
+  if (typeof s !== 'string' || s.length > 254) return false;
+  const parts = s.split('@');
+  return parts.length === 2 && parts[0].length <= 64
+    && parts[1].split('.').every((x) => x.length >= 1 && x.length <= 63)
+    && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/.test(s);
+};
 const isUsername = (s) => /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/.test(s)
   && s.length >= 3 && s.length <= 30 && !/[._-]{2}/.test(s);
 // Snapshot 58 (KI8, 1274): reservierte Namen gegen Amts-/Haupt-Admin-
@@ -859,7 +904,23 @@ function isImpersonatingName(name, username) {
 }
 // Snapshot 52 (KI7): keine Steuer-/Bidi-/Zero-Width-Zeichen in Namen,
 // Bio und Raumtiteln (Spoofing/unsichtbare Zeichen in Listen/Chats).
-const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(s);
+const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufffc\u{e0000}-\u{e007f}]/u.test(s); // 148/10202 + 149/10301 Hangul-/Braille-Filler, Tag-Zeichen, Objekt-Ersatz fehlten (unsichtbarer Name ging durch)
+// 149/10301: Name nur aus Kombinations-/Variationszeichen
+// (z. B. U+0301, U+FE0F) ist sichtbar leer, obwohl kein
+// Steuerzeichen darin ist. Echtes Basiszeichen muss bleiben;
+// Emoji mit Variationszeichen (Herz) bleibt erlaubt.
+const hasVisibleBase149 = (s) => typeof s === 'string'
+  && s.replace(/[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufffc\p{M}\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu, '').length > 0;
+// 148/10202: neues Passwort nie nur Leerzeichen/Steuerzeichen
+// ('        ' ging als 8-Zeichen-Passwort durch). Bestand-
+// Login unveraendert, nur Register/Reset/Wechsel pruefen neu.
+// 149/10302: auch nur unsichtbar (ZWSP/Soft-Hyphen/Variation/
+// Filler) oder C1-Steuerzeichen (U+0085) ging durch - nie
+// tippbar, Meter sagte trotzdem 'okay'. Sichtbares Zeichen
+// ist Pflicht, Passphrase mit Leerzeichen bleibt erlaubt.
+const newPasswordBad148 = (pw) => typeof pw !== 'string'
+  || pw.length < 8 || pw.length > 200 || !hasVisibleBase149(pw)
+  || /[\u0000-\u001f\u007f-\u009f]/.test(pw);
 
 function b64url(bytes) {
   let bin = '';
@@ -967,7 +1028,7 @@ function parseBirthdate(birthdate) {
       * (+m[7] * 60 + +m[8]) : 0;
   if (m && ((m[4] !== undefined && +m[4] > 23) || (m[5] !== undefined && +m[5] > 59)
       || (m[6] !== undefined && +m[6] > 59)
-      || off142 > 14 * 60 || off142 < -12 * 60)) return null;
+      || (m[8] !== undefined && +m[8] > 59) /*152 Offset-Minuten*/ || off142 > 14 * 60 || off142 < -12 * 60)) return null;
   let y, mo, d;
   if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   else {
@@ -1012,7 +1073,11 @@ function json(status, obj, extraHeaders = {}) {
 // register mit account_created). Kein erfundenes retry_after.
 const fail = (status, code, error, extra) => json(status, {
   ok: false, code, error, reason: code,
-  retryable: status === 429 || status >= 503, ...(extra || {}) });
+  retryable: status === 429 || status >= 503, ...(extra || {}) },
+  // 153/11907: Wartezeit auch als HTTP-Header, nicht nur im Body.
+  Number.isFinite(Number(extra?.retry_after_seconds))
+    && Number(extra.retry_after_seconds) > 0
+    ? { 'retry-after': String(Math.ceil(Number(extra.retry_after_seconds))) } : {});
 // 125/7954: If-None-Match einheitlich - schwach W/, unquotiert
 // und Grossbuchstaben zaehlen, '*' gibt NIE 304 (konto-gebundene
 // Antworten duerfen ohne echten ETag nicht leer bestaetigt werden).
@@ -1168,11 +1233,18 @@ async function rateLimit(env, bucket, limit, windowSec) {
   // Snapshot 48: alte Sekunden-Fenster (>2 Tage) weg, sonst waechst die
   // Tabelle mit jedem IP-/E-Mail-Hash ewig. window_start>1e9 schont die
   // Minuten-Fenster der Moderation (gleiche Tabelle, andere Einheit).
-  try {
+  // 155/13372: keine/ungueltige Zaehler-Zeile war count=0 =
+  // fail-open ohne Limit (DB-Fehler als 'alles ok'). Ehrlich
+  // werfen -> Router 503 statt ungedrosselt weiterlaufen.
+  if (!row || !Number.isFinite(Number(row.count)))
+    throw new Error('rate_limit_unavailable');
+  // Cleanup nur beim ersten Treffer im Fenster (wie chatrooms
+  // 98/5246) statt globalem DELETE-Write bei JEDEM Request.
+  if (Number(row.count) === 1) try {
     await run(env, 'DELETE FROM rate_limits WHERE window_start>?1 AND window_start<?2',
       1e9, Math.floor(Date.now() / 1000) - 2 * 86400);
   } catch { /* Aufraeumen darf nie den Request kippen */ }
-  return (row?.count ?? 0) <= limit;
+  return Number(row.count) <= limit;
 }
 // Snapshot 48: X-Forwarded-For ist faelschbar - nur Cloudflares
 // cf-connecting-ip zaehlt, XFF nur lokal im Dev-Modus.
@@ -1183,6 +1255,10 @@ async function limitBy(env, req, name, subject, limit, windowSec) {
   const h = await sha256hex(`${name}:${ipOf(env, req)}:${subject}`);
   return rateLimit(env, `${name}:${h}`, limit, windowSec);
 }
+// 153/11907: festes Fenster - echte Restzeit bis Fensterende
+// statt pauschal 3600/900 (kurz vor Fensterwechsel fast 0).
+const retryAfterWindow153 = (windowSec) =>
+  Math.max(1, windowSec - (Math.floor(Date.now() / 1000) % windowSec));
 // 101/5562: Haupt-Admin sperrt sich nie selbst per Rate-Limit aus
 // (Wallet-Tausch/Admin/Schalter); alle anderen bleiben gedrosselt.
 const rateOk = (env, user, bucket, limit, windowSec) =>
@@ -1210,7 +1286,10 @@ function readCookie(req) {
       const token = v.join('=');
       // Snapshot 48: echtes Token ist 43 Zeichen base64url - alles
       // andere gar nicht erst hashen/vergleichen.
-      return /^[A-Za-z0-9_-]{20,100}$/.test(token) ? token : null;
+      // 148/10208: Cookie-Dublette (Alt-Pfad) - kaputter erster
+      // Wert verdeckte die gueltige zweite Session (401 trotz
+      // Login). Erster gueltiger Wert gewinnt.
+      if (/^[A-Za-z0-9_-]{20,100}$/.test(token)) return token;
     }
   }
   return null;
@@ -1228,7 +1307,7 @@ async function createSession(env, req, userId) {
     // 137/9104: Extra-NOT-NULL-Spalten + Alt-id ohne PK mitfuellen.
     await insertRow137(env, 'sessions',
       ['user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at'],
-      [userId, tokenHash, (req.headers.get('user-agent') || '').slice(0, 200),
+      [userId, tokenHash, [...(req.headers.get('user-agent') || '')].slice(0, 200).join('') /*149/10310 Codepoints, kein halbes Surrogat in Geraete-Liste*/,
         addMs(SESSION_DAYS * 86400e3), nowIso()],
       ['id', 'user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at', 'created_at']);
   } catch (e) {
@@ -1241,7 +1320,7 @@ async function createSession(env, req, userId) {
       missingCol ? ['user_id', 'token_hash', 'expires_at']
         : ['user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at'],
       missingCol ? [userId, tokenHash, addMs(SESSION_DAYS * 86400e3)]
-        : [userId, tokenHash, (req.headers.get('user-agent') || '').slice(0, 200),
+        : [userId, tokenHash, [...(req.headers.get('user-agent') || '')].slice(0, 200).join('') /*149/10310 Codepoints, kein halbes Surrogat in Geraete-Liste*/,
           addMs(SESSION_DAYS * 86400e3), nowIso()],
       ['id', 'user_id', 'token_hash', 'user_agent', 'expires_at', 'last_seen_at', 'created_at']);
   }
@@ -1548,6 +1627,17 @@ function safeOwnAvatarUrl(u) {
   if (v.startsWith('/api/profile/avatar/') && (!own || own[1] !== u.username)) return null;
   return v;
 }
+/*153/11952 profile_media ist Wahrheit: frischer ETag schlaegt
+  die users.avatar_url-Kopie (Sync-Fehler/Altstand zeigte sonst
+  in Spiele-Liste/Raum das alte Bild aus dem Immutable-Cache
+  unter der alten ?v=-URL oder gar keins). Nur route-sicherer
+  eigener Name + echter Hex-ETag, sonst ehrlich Alt-Pfad. */
+function avatarUrlFromMedia153(username, etag, stored) {
+  if (/^[A-Za-z0-9._-]+$/.test(String(username || ''))
+      && /^[a-f0-9]{8,64}$/.test(String(etag || '')))
+    return `/api/profile/avatar/${username}?v=${etag}`;
+  return safeOwnAvatarUrl({ username, avatar_url: stored });
+}
 // Snapshot 65 (KI8, 1973): Altbestand-Anzeigename/Bio (vor der
 // Moderation gesetzt) nicht roh ausgeben - Steuer-/Bidi-/Zero-Width
 // raus, Laenge kappen, aktuell Verbotenes verstecken (keine
@@ -1744,7 +1834,7 @@ function emailConfigured(env) {
 function emailReady(env) {
   return emailConfigured(env) && !!canonicalAppOrigin(env);
 }
-async function sendEmail(env, to, subject, html) {
+async function sendEmail(env, to, subject, html, text) { // 147/KI9 Text-Teil
   // 124/7885: nie Mail an ausgedachte .invalid-Adressen (Test-
   // Bots) - unzustellbar, Brevo-Bounce/Kontingent, keine private
   // Adresse in Mails. Aufrufer melden ehrlich/ generisch.
@@ -1770,13 +1860,13 @@ async function sendEmail(env, to, subject, html) {
     ? () => fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST', signal: AbortSignal.timeout(6000),
         headers: { 'api-key': brevoKey, 'content-type': 'application/json' },
-        body: JSON.stringify({ sender: { email: from, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html }),
+        body: JSON.stringify({ sender: { email: from, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html, ...(text ? { textContent: text } : {}) }), // 147/KI9
       })
     : resendKey
       ? () => fetch('https://api.resend.com/emails', {
           method: 'POST', signal: AbortSignal.timeout(6000),
           headers: { authorization: `Bearer ${resendKey}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ from, to, subject, html }),
+          body: JSON.stringify({ from, to, subject, html, ...(text ? { text } : {}) }), // 147/KI9
         })
       : null;
   if (!attempt) { const e = new Error('email_not_configured');
@@ -1874,11 +1964,18 @@ async function mailTokenLink(env, user, purpose) {
     : 'Flivanto – Passwort zurücksetzen';
   const text = purpose === 'verify'
     ? 'Bestätige deine E-Mail-Adresse, danach bist du direkt in der App angemeldet:'
-    : 'Setze dein Passwort zurück:';
+    : 'Setze dein Passwort zurück – danach bist du auf diesem Gerät direkt angemeldet, alle anderen Geräte werden abgemeldet:';
+  // 147/KI9: Name kann leer sein ('Hallo ,'), Fremd-Anforderung
+  // ehrlich ignorierbar, Text-Teil fuer Mail-Clients ohne HTML.
   // No postal address in outgoing mail (owner privacy rule).
+  const greet147 = String(user.display_name || '').trim();
+  const ignore147 = purpose === 'verify'
+    ? 'Wenn du dich nicht bei Flivanto registriert hast, ignoriere diese Mail einfach – ohne Klick passiert nichts.'
+    : 'Wenn du kein neues Passwort angefordert hast, ignoriere diese Mail – dein Passwort bleibt unverändert.';
   try {
     await sendEmail(env, user.email, subject,
-      `<p>Hallo ${escapeHtml(user.display_name)},</p><p>${text}</p><p><a href="${link}">${link}</a></p><p>Der Link gilt ${TOKEN_HOURS} Stunden.</p>`);
+      `<p>Hallo${greet147 ? ' ' + escapeHtml(greet147) : ''},</p><p>${text}</p><p><a href="${link}">${link}</a></p><p>Der Link gilt ${TOKEN_HOURS} Stunden und funktioniert nur einmal.</p><p>${ignore147}</p><p>Flivanto Beta (18+) · flivanto.pages.dev – noch keine eigene Domain.</p>`,
+      `Hallo${greet147 ? ' ' + greet147 : ''},\n\n${text}\n${link}\n\nDer Link gilt ${TOKEN_HOURS} Stunden und funktioniert nur einmal.\n${ignore147}\n\nFlivanto Beta (18+) · flivanto.pages.dev – noch keine eigene Domain.`);
   } catch (e) {
     // Neuer Token ist nie angekommen: weg damit, alter Link bleibt.
     try { await run(env, 'DELETE FROM email_tokens WHERE token_hash=?1', tokenHash); } catch { /* egal */ }
@@ -1886,6 +1983,20 @@ async function mailTokenLink(env, user, purpose) {
   }
   await dropOthersSafe144(); // 144/9804 s. oben
   return token;
+}
+
+// 147/KI9: Willkommens-Mail erst nach echter Bestaetigung (einmalig,
+// Aufrufer nur bei vorher unbestaetigt), nie an Bots/.invalid
+// (sendEmail-Guard), keine private Adresse, ehrlich Beta/18+/
+// keine eigene Domain/Push gibt es noch nicht. Fehler nie fatal:
+// Bestaetigung+Login duerfen an Brevo nicht scheitern.
+async function sendWelcomeMail147(env, user) {
+  if (!user || strictFlag(user.is_test_bot) || !emailConfigured(env)) return;
+  const greet = String(user.display_name || '').trim();
+  const origin = canonicalAppOrigin(env) || 'https://flivanto.pages.dev';
+  await sendEmail(env, user.email, 'Willkommen bei Flivanto',
+    `<p>Hallo${greet ? ' ' + escapeHtml(greet) : ''},</p><p>Willkommen bei Flivanto – deine E-Mail ist bestätigt und du bist direkt in der App angemeldet.</p><p>Flivanto ist eine Beta nur für Erwachsene (18+): Dating, Chat, Live und Spiele. Android: APK auf der Startseite. iOS: Safari → Teilen → Zum Home-Bildschirm. Noch keine eigene Domain: <a href="${origin}">${origin.replace('https://', '')}</a>. Push-Benachrichtigungen gibt es noch nicht.</p><p>Gib Passwörter und Codes nie an andere weiter – Flivanto fragt im Chat nie danach.</p>`,
+    `Hallo${greet ? ' ' + greet : ''},\n\nWillkommen bei Flivanto – deine E-Mail ist bestätigt und du bist direkt in der App angemeldet.\n\nFlivanto ist eine Beta nur für Erwachsene (18+): Dating, Chat, Live und Spiele. Android: APK auf der Startseite. iOS: Safari -> Teilen -> Zum Home-Bildschirm. Noch keine eigene Domain: ${origin}. Push-Benachrichtigungen gibt es noch nicht.\n\nGib Passwörter und Codes nie an andere weiter – Flivanto fragt im Chat nie danach.`);
 }
 
 // ---------- request parsing / CSRF ----------
@@ -2087,7 +2198,9 @@ function parseRegisterInterests146(v) {
   if (v === undefined || v === null || v === '') return { ok: true, list: [] };
   const raw = Array.isArray(v) ? v
     : typeof v === 'string' ? v.split(',') : null;
-  if (!raw || raw.length > 10) return { ok: false };
+  // 153/11910: Duplikate zaehlen einmal (11x Musik = 1 Interesse),
+  // Roh-Cap 50 gegen Missbrauch, Limit gilt fuer eindeutige.
+  if (!raw || raw.length > 50) return { ok: false };
   const list = [];
   for (const item of raw) {
     if (typeof item !== 'string') return { ok: false };
@@ -2096,6 +2209,7 @@ function parseRegisterInterests146(v) {
     if (!hit) return { ok: false };
     if (!list.includes(hit)) list.push(hit);
   }
+  if (list.length > 10) return { ok: false };
   return { ok: true, list };
 }
 async function register(env, req, body) {
@@ -2168,7 +2282,7 @@ async function register(env, req, body) {
   if (/\.invalid$/i.test(email))
     return fail(400, 'invalid_email', 'Ausgedachte .invalid-Adressen sind nur für Test-Bots. Bitte eine echte E-Mail-Adresse eingeben. Es wurde kein Konto angelegt.',
       { reason: 'invalid_email', retryable: false, account_created: false });
-  if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.', { reason: 'invalid_name', retryable: false, account_created: false }); // 110/6466
+  if (!displayName || [...displayName].length > 50 || hasControlChars(displayName) || !hasVisibleBase149(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 sichtbare Zeichen.', { reason: 'invalid_name', retryable: false, account_created: false }); // 110/6466
   // 133/8765: 🤖 nur echte Test-Bots/Test-Profile, nie Registrierung.
   // 142/9667: auch 'x🤖 Bot' - Normale nie als Bot erkennbar.
   if (displayName.includes('🤖')) return fail(400, 'invalid_name', '🤖 nur für Test-Bots.', { reason: 'invalid_name', retryable: false, account_created: false });
@@ -2176,7 +2290,7 @@ async function register(env, req, body) {
   // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
   if (classifyText(username + ' ' + displayName, 'profile').action !== 'allow')
     return fail(400, 'name_not_allowed', 'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.', { reason: 'name_not_allowed', retryable: false, account_created: false }); // 110/6466
-  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.', { reason: 'weak_password', retryable: false, account_created: false }); // 110/6466
+  if (newPasswordBad148(password)) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.', { reason: 'weak_password', retryable: false, account_created: false }); // 110/6466 + 148/10202
   const age = ageFromBirthdate(body.birthdate);
   if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.', { reason: 'invalid_birthdate', retryable: false, account_created: false }); // 110/6466
   if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.', { reason: 'age_not_eligible', retryable: false, account_created: false }); // 110/6466
@@ -2189,8 +2303,8 @@ async function register(env, req, body) {
   // 'Server nicht erreichbar', Registrierung war unmoeglich.
   // Fallback bleibt rein server-erkannt (nie Client-Angabe) und
   // privat wie die Stadt (Opt-in-Anzeige unveraendert).
-  const city = String(req.cf?.city || req.cf?.region || req.cf?.country
-    || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 80); // 108/6266 Schema-CHECK max. 80, sonst falscher DB-Grund
+  const city = [...String(req.cf?.city || req.cf?.region || req.cf?.country
+    || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim()].slice(0, 80).join(''); // 108/6266 + 148/10201 Codepoints, kein halbes Surrogat
   if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
     { reason: 'city_not_detected', retryable: true, retry_after_seconds: 30, account_created: false }); // 107/6161
   try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* ehrlicher Fehler unten */ }
@@ -2198,8 +2312,8 @@ async function register(env, req, body) {
   // 'Interner Fehler' (Frontend: 'Server nicht erreichbar').
   let existing;
   try {
-    if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { reason: 'rate_limited', retryable: true, retry_after_seconds: 3600, account_created: false }); // 107/6161
-    if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { reason: 'rate_limited', retryable: true, retry_after_seconds: 3600, account_created: false });
+    if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { reason: 'rate_limited', retryable: true, retry_after_seconds: retryAfterWindow153(3600), account_created: false }); // 107/6161
+    if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { reason: 'rate_limited', retryable: true, retry_after_seconds: retryAfterWindow153(3600), account_created: false });
     const existingQuery138 = () => first(env, `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2`, usernameKey(username), email); // 93+97/5161
     try { existing = await existingQuery138(); }
     catch { await ensureAuthTables(env, true); await ensureWalletTables(env, true);
@@ -2230,7 +2344,8 @@ async function register(env, req, body) {
     } catch { inviter146 = null; }
     if (!inviter146 || strictFlag(inviter146.is_test_bot)
         || !verifiedAt(inviter146)
-        || (strictFlag(inviter146.is_banned) && !isMainAdmin(inviter146))
+        || (strictFlag(inviter146.is_banned) && !isMainAdminName(inviter146)) /*153/12204 Hauptadmin geschuetzt*/
+        || (activeSuspensionUntil(inviter146) && !isMainAdminName(inviter146)) /*153/12285*/
         || presentTs(inviter146.deactivated_at))
       return fail(400, 'referral_code_invalid', 'Dieser Invite-Code ist nicht gueltig. Es wurde kein Konto angelegt.', { reason: 'referral_code_invalid', retryable: false, account_created: false });
   }
@@ -2246,7 +2361,10 @@ async function register(env, req, body) {
       USER_KNOWN_COLS105); // 137/9106 Extra-NOT-NULL + Alt-id ohne PK
     let res;
     try { res = await insertUser138(); }
-    catch (e0) { if (/unique/i.test(String(e0?.message || ''))) throw e0;
+    // 147/10101: Schema-Trigger meldet die Race als
+    // login_identity_taken137, nicht als UNIQUE - sonst
+    // Heal+Retry und am Ende 503 'Datenbank' statt 409.
+    catch (e0) { if (/unique|login_identity_taken/i.test(String(e0?.message || ''))) throw e0;
       await ensureAuthTables(env, true); res = await insertUser138(); } // 138/9206
     const id = res.meta?.last_row_id;
     try {
@@ -2320,7 +2438,7 @@ async function register(env, req, body) {
       throw e2;
     }
   } catch (e) {
-    if (/unique/i.test(String(e?.message || ''))) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
+    if (/unique|login_identity_taken/i.test(String(e?.message || ''))) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
     // 106: ehrlich 503 retryable statt 500 (s. oben).
     console.error('register insert', e && e.message);
     return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich (Datenbank). Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
@@ -2370,20 +2488,48 @@ async function register(env, req, body) {
     ...(devToken ? { dev_token: devToken } : {}) });
 }
 
+// 149/10304-10305: Mail-Seiten im Register-Glass-Neon-Konzept
+// (wie Gate-Karte, nur Inline-CSS wegen LANDING_CSP, kein
+// externes Bild/CDN, kein Blur auf Scroll-Flaechen).
+const LANDING_GLASS149 = `<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 14px;color:#fff;background:radial-gradient(60% 50% at 20% 0,rgba(255,46,136,.55),transparent),radial-gradient(60% 50% at 90% 100%,rgba(34,85,255,.55),transparent),#07031a}
+.card{width:min(420px,100%);text-align:center;padding:26px 20px;border-radius:26px;border:1px solid rgba(190,210,255,.34);background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.04) 42%,rgba(10,8,36,.55)),linear-gradient(150deg,rgba(255,46,136,.16),rgba(123,43,255,.14) 55%,rgba(34,200,255,.14)),rgba(16,10,44,.88);box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 28px 60px rgba(0,0,0,.58),0 0 42px rgba(139,61,255,.38)}
+h1{margin:0 0 8px;font-size:40px;font-weight:900;background:linear-gradient(90deg,#ff2e93,#9d4edd,#22c8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+p{line-height:1.45}.age{display:inline-block;padding:5px 12px;border-radius:999px;border:1px solid #ff2e93;background:rgba(255,46,147,.18);font-weight:800;font-size:13px}
+form{display:flex;flex-direction:column;gap:12px;text-align:left}
+input[type=password]{min-height:50px;padding:12px 14px;border-radius:16px;border:1px solid rgba(170,195,255,.3);background:linear-gradient(180deg,rgba(6,3,24,.72),rgba(20,14,54,.58));color:#fff;font-size:16px;width:100%}
+input[type=password]:focus{outline:2px solid #22c8ff;outline-offset:0}
+label.human{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 14px;border-radius:16px;border:1px solid rgba(170,195,255,.26);background:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.04));font-weight:800;cursor:pointer}
+label.human:has(>input:checked){border-color:rgba(48,209,88,.65);box-shadow:0 0 20px rgba(48,209,88,.38)}
+label.human input{width:22px;height:22px;accent-color:#30d158;flex:0 0 auto}
+button{min-height:50px;border:0;border-radius:18px;padding:12px 16px;font-weight:800;font-size:16px;cursor:pointer;background:linear-gradient(90deg,#ff2e93,#8b5cf6,#22d3ee);color:#fff;box-shadow:0 14px 30px rgba(255,46,136,.4),0 0 24px rgba(123,43,255,.4)}
+button:disabled{opacity:.55;cursor:default}
+a{color:#7dd3fc;font-weight:800}
+:focus-visible{outline:3px solid #22d3ee;outline-offset:2px}
+@media(prefers-reduced-transparency:reduce){.card{background:#1a0f42}}
+@media(forced-colors:active){.card,label.human{border:1px solid ButtonText}h1{color:ButtonText;background:none}}
+</style>`;
 function verifyLandingPage(token) {
   // Scanner-safe: GET changes nothing; page POSTs once and lands in the app.
   const html = `<!doctype html><html lang="de"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flivanto – E-Mail bestätigen</title>
-<body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
-<h1>Flivanto</h1><p id="s">E-Mail wird bestätigt …</p>
+<title>Flivanto – E-Mail bestätigen</title>${LANDING_GLASS149}
+<body><main class="card"><h1>Flivanto</h1><p><span class="age">18+ · Nur für Erwachsene (18–120)</span></p><p id="s" role="status" aria-live="polite">E-Mail wird bestätigt …</p><p id="retry149" hidden><button type="button" id="retryBtn149">Erneut versuchen</button></p></main>
 <script>
 try{history.replaceState(null,'','/api/verify-email')}catch(e){} // Snapshot 72 (KI8): Token nicht in History
-fetch('/api/verify-email',{method:'POST',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
-body:JSON.stringify({token:${scriptJson(token)}})})
-.then(r=>r.json()).then(d=>{ if(d.ok){ location.href='/'; }
-else{const s=document.getElementById('s');s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.style.color='#ff8fbf';a.textContent='Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern';s.append(document.createElement('br'),document.createElement('br'),a);} })
-.catch(()=>document.getElementById('s').textContent='Fehler. Bitte Link erneut öffnen.');
+const s149=document.getElementById('s'),r149=document.getElementById('retry149');
+let busy149=false;
+async function go149(){if(busy149)return;busy149=true;r149.hidden=true;s149.textContent='E-Mail wird bestätigt …';
+ try{const r=await fetch('/api/verify-email',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({token:${scriptJson(token)}})}); /*153/11913 Cookie sicher mitnehmen*/
+  const d=await r.json().catch(()=>null);
+  if(d&&d.ok&&d.session&&d.user&&typeof d.user.username==='string'&&d.user.username){location.href=d.redirect||'/';return} /*153/11902+11913 nur mit echter Session und echtem User direkt rein*/
+  if(d&&d.ok){s149.textContent='E-Mail bestätigt. Bitte melde dich an.';const a=document.createElement('a');a.href='/';a.textContent=' Jetzt anmelden';s149.appendChild(a);return}
+  if(d&&d.error){s149.textContent=d.error;const a=document.createElement('a');a.href='/';a.textContent='Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern';s149.append(document.createElement('br'),document.createElement('br'),a);return}
+  throw new Error('bad149');
+ }catch(e){/* 149/10304: Netzfehler - Token steht nicht mehr in der URL (replaceState), Retry nutzt die Closure statt 'Link erneut oeffnen'. */
+  s149.textContent='Verbindung fehlgeschlagen. Der Link bleibt gültig – bitte erneut versuchen.';r149.hidden=false}
+ finally{busy149=false}}
+document.getElementById('retryBtn149').onclick=go149;go149();
 </script></body></html>`;
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': LANDING_CSP } });
 }
@@ -2400,7 +2546,7 @@ async function peekEmailToken(env, token, purpose) {
   // 138/9207: Hash-Dubletten (Alt ohne Unique): aelteste gueltige
   // Zeile gewinnt (wie Migration), abgelaufene verdeckt nichts.
   const query138 = (withRowid) => all(env,
-    `SELECT t.*, ${withRowid ? 't.rowid AS token_rowid,' : 'NULL AS token_rowid,'} u.username, u.is_admin, u.is_main_admin, u.role, u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at FROM email_tokens t
+    `SELECT t.*, ${withRowid ? 't.rowid AS token_rowid,' : 'NULL AS token_rowid,'} u.username, u.is_admin, u.is_main_admin, u.role, u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at, u.suspended_until FROM email_tokens t /*153/11917*/
      JOIN users u ON u.id=t.user_id
      WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL
      ORDER BY ${withRowid ? 't.rowid' : 't.id'} ASC LIMIT 20`,
@@ -2457,8 +2603,8 @@ async function peekLegacyVerifyToken(env, token) {
     const hash = await sha256hex(token);
     const query138 = (withRowid) => all(env,
       `SELECT t.id, ${withRowid ? 't.rowid AS token_rowid,' : 'NULL AS token_rowid,'} t.token_hash, 'verify' AS purpose, t.user_id, t.expires_at, u.username, u.is_admin, u.is_main_admin, u.role,
-              u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at
-       FROM email_verification_tokens t JOIN users u ON u.id=t.user_id
+              u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at, u.suspended_until
+       FROM email_verification_tokens /*153/11917*/ t JOIN users u ON u.id=t.user_id
        WHERE t.token_hash=?1 AND t.used_at IS NULL
        ORDER BY ${withRowid ? 't.rowid' : 't.id'} ASC LIMIT 20`, hash);
     let rows;
@@ -2480,6 +2626,50 @@ async function markVerified138(env, userId) {
   const upd = () => run(env, `UPDATE users SET email_verified_at=CASE WHEN ${TS_ABSENT_SQL('email_verified_at')} THEN ?1 ELSE email_verified_at END, updated_at=?1 WHERE id=?2`, nowIso(), userId);
   try { await upd(); }
   catch { await ensureAuthTables(env, true); await upd(); }
+}
+// 148/10205: Doppelklick/zwei Tabs auf dem Bestaetigungslink -
+// der Verlierer der Token-Race sah 'Link ungueltig', obwohl der
+// Gewinner schon eingeloggt hatte (Cookie im selben Browser).
+// Nur mit eigener Session desselben Kontos duplicate, sonst tot.
+async function verifyDuplicate148(env, req, body) {
+  if (!isStr(body.token) || body.token.trim().length > 200) return null;
+  const tokenHash = await sha256hex(body.token.trim());
+  const used = await first(env,
+    `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='verify' AND used_at IS NOT NULL`,
+    tokenHash).catch(() => null)
+    || await first(env,
+      'SELECT user_id FROM email_verification_tokens WHERE token_hash=?1 AND used_at IS NOT NULL',
+      tokenHash).catch(() => null);
+  const me = used ? await currentUser(env, req).catch(() => null) : null;
+  if (!used || !me || me.id !== used.user_id || !verifiedAt(me)) return null;
+  await rewardReferral146(env, me.id).catch(() => {});
+  await attachProfileMedia(env, me);
+  return json(200, { ok: true, duplicate: true, session: true, redirect: '/', ...appealInfo153(me), user: publicUser(me, { self: true }) }); // 153/11913+11915
+}
+// 153/11915: Sperr-Info wie Login (appeal_only), Haupt-Admin nie.
+const appealInfo153 = (u) => {
+  const until = !isMainAdmin(u) ? activeSuspensionUntil(u) : null;
+  const appeal = !isMainAdmin(u) && (strictFlag(u?.is_banned) || !!until);
+  return appeal ? { appeal_only: true,
+    suspension: { permanent: strictFlag(u.is_banned),
+      until: strictFlag(u.is_banned) ? null : until } } : {};
+};
+// 153/11914: Reset-Doppelklick/zwei Tabs - Verlierer der Race
+// sah 'Link ungueltig', obwohl Gewinner schon direkt eingeloggt
+// war. Nur mit eigener Session desselben Kontos duplicate
+// (Passwort wird NICHT erneut gesetzt), sonst bleibt Link tot.
+async function resetDuplicate153(env, req, body) {
+  if (!isStr(body.token) || body.token.trim().length > 200) return null;
+  const tokenHash = await sha256hex(body.token.trim());
+  const used = await first(env,
+    `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='password_reset' AND used_at IS NOT NULL`,
+    tokenHash).catch(() => null);
+  const me = used ? await currentUser(env, req).catch(() => null) : null;
+  if (!used || !me || me.id !== used.user_id || !verifiedAt(me)) return null;
+  await attachProfileMedia(env, me);
+  return json(200, { ok: true, duplicate: true, session: true, redirect: '/',
+    message: 'Passwort bereits geändert – du bist direkt angemeldet.',
+    ...appealInfo153(me), user: publicUser(me, { self: true }) });
 }
 async function verifyEmail(env, req, body) {
   // 146/10003: Query-Angaben ehrlich 400 statt still ignoriert.
@@ -2517,7 +2707,7 @@ async function verifyEmail(env, req, body) {
       const claim = await run(env,
         `UPDATE email_verification_tokens SET used_at=?1 WHERE ${lWhere138} AND used_at IS NULL`,
         usedAt, ...lBind138).catch(() => null); // 138/9207
-      if (!claim?.meta?.changes) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+      if (!claim?.meta?.changes) return await verifyDuplicate148(env, req, body) || fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.'); // 148/10205
       try {
         await markVerified138(env, legacyRow.user_id); // 97/5163 + 138/9206
         const user = await first(env, 'SELECT * FROM users WHERE id=?1', legacyRow.user_id);
@@ -2526,9 +2716,11 @@ async function verifyEmail(env, req, body) {
         if (!presentTs(legacyRow.email_verified_at))
           await rewardReferral146(env, user.id).catch((e) =>
             console.error('referral reward', e && e.message));
+        if (!presentTs(legacyRow.email_verified_at))
+          await sendWelcomeMail147(env, user).catch(() => {}); // 147/KI9
         await dropOtherVerifyTokens(env, user.id);
         await attachProfileMedia(env, user);
-        return json(200, { ok: true, user: publicUser(user, { self: true }) },
+        return json(200, { ok: true, session: true, redirect: '/', ...appealInfo153(user), user: publicUser(user, { self: true }) }, // 153/11913
           { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
       } catch (e) {
         try { const [uWhere138, ...uBind138] = tokenWhere138(legacyRow, 2);
@@ -2542,28 +2734,16 @@ async function verifyEmail(env, req, body) {
     // Kontos ist die Wiederholung ehrlich ok (duplicate, keine neue
     // Session) - ohne/fremde Session bleibt der verbrauchte Link
     // tot, er wird kein wiederverwendbarer Login-Link.
-    if (isStr(body.token) && body.token.trim().length <= 200) {
-      const tokenHash = await sha256hex(body.token.trim()); // 142/9663
-      const used = await first(env,
-        `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='verify' AND used_at IS NOT NULL`,
-        tokenHash).catch(() => null)
-        || await first(env,
-          'SELECT user_id FROM email_verification_tokens WHERE token_hash=?1 AND used_at IS NOT NULL',
-          tokenHash).catch(() => null);
-      const me = used ? await currentUser(env, req).catch(() => null) : null;
-      if (used && me && me.id === used.user_id && verifiedAt(me)) {
-        await rewardReferral146(env, me.id).catch(() => {}); // 146 idempotent
-        await attachProfileMedia(env, me);
-        return json(200, { ok: true, duplicate: true, user: publicUser(me, { self: true }) });
-      }
-    }
+    const dup148 = await verifyDuplicate148(env, req, body); // 148/10205
+    if (dup148) return dup148;
     if (!(await limitBy(env, req, 'verify-email', '', 30, 3600)))
       return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
     return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   }
   if (!isMainAdmin(row) && (strictFlag(row.is_banned) || presentTs(row.deactivated_at) || !adultOk(row.birthdate))) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // 102/5662 Haupt-Admin nie ausgesperrt
   const usedAt = await consumeEmailToken(env, row);
-  if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  if (!usedAt) return await verifyDuplicate148(env, req, body) // 148/10205 Race-Verlierer
+    || fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   try {
     await markVerified138(env, row.user_id); // 97/5163 + 138/9206
     const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
@@ -2572,9 +2752,11 @@ async function verifyEmail(env, req, body) {
     if (!presentTs(row.email_verified_at))
       await rewardReferral146(env, user.id).catch((e) =>
         console.error('referral reward', e && e.message));
+    if (!presentTs(row.email_verified_at))
+      await sendWelcomeMail147(env, user).catch(() => {}); // 147/KI9
     await dropOtherVerifyTokens(env, user.id);
     await attachProfileMedia(env, user);
-    return json(200, { ok: true, user: publicUser(user, { self: true }) },
+    return json(200, { ok: true, session: true, redirect: '/', ...appealInfo153(user), user: publicUser(user, { self: true }) }, // 153/11913
       { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
   } catch (e) { await unconsumeEmailToken(env, row, usedAt); throw e; }
 }
@@ -2591,6 +2773,16 @@ async function recentMailToken(env, userId, purpose) {
       > Date.now() + (TOKEN_HOURS * 3600 - 600) * 1000);
   } catch { return false; }
 }
+// 147/10102: lokaler Dev-Modus ohne Mail-Anbieter - Register
+// gab dev_token (nur localhost), Resend/Reset gaben aber
+// generisches 202 und legten nie einen Link an (mailTokenLink-
+// Dev-Pfad war durch emailConfigured-Gate unerreichbar).
+// Produktion (kein DEV_MODE oder fremde Origin): unveraendert
+// generisch, kein Token, kein Konto-Leak.
+const devMailTokenOk147 = (env, req) => env.DEV_MODE === '1'
+  && !emailConfigured(env)
+  && ['localhost', '127.0.0.1', '[::1]'].includes(
+    (() => { try { return new URL(req.url).hostname; } catch { return ''; } })());
 async function resendVerification(env, req, body) {
   // 146/10003: Query-Angaben ehrlich 400 statt still ignoriert.
   try { if (queryBad140(new URL(req.url)))
@@ -2638,10 +2830,17 @@ async function resendVerification(env, req, body) {
   // 120/7466: nie Mail-Token an Test-Bot/.invalid (unzustellbar,
   // Bot-Zugang nur per Seed-Rotation durch Haupt-Admin).
   if (user) await healUserId138(env, user); // 138/9207
+  let devToken147 = null; // 147 s. devMailTokenOk147
   if (user && !strictFlag(user.is_test_bot) && !/\.invalid$/i.test(email)
-      && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)
-      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'verify'))) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
-  return generic;
+      && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user))
+      && (emailConfigured(env) || devMailTokenOk147(env, req))
+      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'verify'))) {
+    try { const t147 = await mailTokenLink(env, user, 'verify');
+      if (devMailTokenOk147(env, req)) devToken147 = t147;
+    } catch { /* generic answer */ } }
+  return devToken147 ? json(202, { ok: true,
+    message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet. Bitte auch im Spam-Ordner nachsehen.',
+    dev_token: devToken147 }) : generic;
 }
 
 const authTablesByDb = new WeakMap();
@@ -2674,7 +2873,7 @@ async function ensureAuthTables(env, force137 = false) {
     const creates = {
       // 137/9101: leere DB ohne users war dauerhaft 503 (nie
       // geheilt). Frische Tabelle mit allen Kern-Spalten, idempotent.
-      users: "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,password_hash TEXT,birthdate TEXT,city TEXT,email_verified_at TEXT,role TEXT NOT NULL DEFAULT 'user',is_admin INTEGER NOT NULL DEFAULT 0,is_main_admin INTEGER NOT NULL DEFAULT 0,admin_mode INTEGER NOT NULL DEFAULT 1,is_banned INTEGER NOT NULL DEFAULT 0,deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT,show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0,is_test_bot INTEGER NOT NULL DEFAULT 0,created_at TEXT,updated_at TEXT,terms_accepted_at TEXT)", // 146/10002
+      users: "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,password_hash TEXT,birthdate TEXT,city TEXT,email_verified_at TEXT,role TEXT NOT NULL DEFAULT 'user',is_admin INTEGER NOT NULL DEFAULT 0,is_main_admin INTEGER NOT NULL DEFAULT 0,admin_mode INTEGER NOT NULL DEFAULT 0,is_banned INTEGER NOT NULL DEFAULT 0,deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT,show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0,is_test_bot INTEGER NOT NULL DEFAULT 0,created_at TEXT,updated_at TEXT,terms_accepted_at TEXT)", // 146/10002
       rate_limits: 'CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))',
       sessions: "CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
       // profiles fehlt -> currentUser-JOIN kippt jede Route inkl. /api/me.
@@ -2704,7 +2903,7 @@ async function ensureAuthTables(env, force137 = false) {
       ['created_at', 'TEXT'], ['display_name', "TEXT NOT NULL DEFAULT ''"],
       ['password_hash', 'TEXT'], ['birthdate', 'TEXT'], ['email_verified_at', 'TEXT'],
       ['role', "TEXT NOT NULL DEFAULT 'user'"], ['is_admin', 'INTEGER NOT NULL DEFAULT 0'],
-      ['is_main_admin', 'INTEGER NOT NULL DEFAULT 0'], ['admin_mode', 'INTEGER NOT NULL DEFAULT 1'],
+      ['is_main_admin', 'INTEGER NOT NULL DEFAULT 0'], ['admin_mode', 'INTEGER NOT NULL DEFAULT 0'],
       ['is_banned', 'INTEGER NOT NULL DEFAULT 0'], ['deactivated_at', 'TEXT'],
       ['suspended_until', 'TEXT'], ['city', 'TEXT'], ['bio', 'TEXT'], ['avatar_url', 'TEXT'],
       ['visibility', 'TEXT'], ['show_city', 'INTEGER NOT NULL DEFAULT 0'],
@@ -2861,7 +3060,7 @@ async function login(env, req, body) {
   // gegen ihn werden gezaehlt und verzoegert statt ihn zu sperren.
   const loginRateLimited = async () => {
     if (!(await limitBy(env, req, 'login-ip', '', 50, 900))) return true;
-    return !(await limitBy(env, req, 'login', loginId, 10, 900));
+    return !(await limitBy(env, req, 'login', loginIds[0] || loginId, 10, 900)); // 148/10206 Trenner/exakt gleicher Zaehler
   };
   // 95/4961: Alt-Dubletten (MrFlammenfurz + mrflammenfurz, Leer-
   // zeichen in der DB): exakte Schreibweise waehlte das falsche
@@ -2900,9 +3099,16 @@ async function login(env, req, body) {
   // mr_flammenfurz + Admin-Passwort loggte als Superadmin ein,
     // obwohl isMainAdmin Trenner-Namen nie Admin gibt. Normale
   // Konten behalten die Trenner-Schreibweise fuer sich selbst.
+  // 148/10206: alle angegebenen Schreibweisen zaehlen, nicht
+  // nur die erste - login:'mr_flammenfurz' + username:
+  // 'MrFlammenfurz' gab 401, umgekehrte Reihenfolge 200.
+  // Haupt-Admin weiter nur exakt (eine Angabe muss exakt sein),
+  // Trenner allein bleibt 401, fremder Name+Admin-PW 401.
+  const loginNorms148 = ['login', 'email', 'username']
+    .filter((f) => isStr(body[f]) && norm(body[f])).map((f) => norm(body[f]));
   const candOk144 = (u) => isMainAdmin(u)
-    ? (norm(u.username) === loginId || norm(u.email) === loginId)
-    : (usernameKey(u.username) === usernameKey(loginId) || norm(u.email) === loginId);
+    ? loginNorms148.some((v) => norm(u.username) === v || norm(u.email) === v)
+    : loginNorms148.some((v) => usernameKey(u.username) === usernameKey(v) || norm(u.email) === v);
   try { cands = (await loginCands138()).filter(candOk144); }
   catch (e) {
     try { await ensureAuthTables(env, true); // 137 Force-Heal statt Ready-Cache
@@ -2939,12 +3145,15 @@ async function login(env, req, body) {
       try { failuresOk = await rateLimit(env, 'login-main-fail', 10, 900); } catch { /* 401 bleibt ehrlich */ }
       if (!failuresOk) {
         await new Promise((r) => setTimeout(r, 1500));
-        return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' });
+        const wait153 = retryAfterWindow153(900); // 153/11907
+        return json(429, { ok: false, code: 'rate_limited', error: `Zu viele Anmeldeversuche. Bitte ${Math.ceil(wait153 / 60)} Min. warten.`, reason: 'rate_limited', retryable: true, retry_after_seconds: wait153 }, { 'retry-after': String(wait153) });
       }
       return fail(401, 'invalid_login', 'Login oder Passwort falsch.', { reason: 'invalid_credentials', retryable: false });
     }
-    if (await loginRateLimited())
-      return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' });
+    if (await loginRateLimited()) {
+      const wait153 = retryAfterWindow153(900); // 153/11907
+      return json(429, { ok: false, code: 'rate_limited', error: `Zu viele Anmeldeversuche. Bitte ${Math.ceil(wait153 / 60)} Min. warten.`, reason: 'rate_limited', retryable: true, retry_after_seconds: wait153 }, { 'retry-after': String(wait153) });
+    }
     return fail(401, 'invalid_login', 'Login oder Passwort falsch.', { reason: 'invalid_credentials', retryable: false });
   }
   // 101/5562: richtiges Passwort des Haupt-Admins sperrt nie aus
@@ -2956,8 +3165,8 @@ async function login(env, req, body) {
   // Router-Gate + Handler-Gate lassen damit nur /api/me, Logout
   // und me/moderation(/appeal) zu, alles andere bleibt 403.
   // Haupt-Admin wird nie gesperrt (appealOnly bleibt false).
-  const suspendedUntil = !isMainAdmin(user) ? activeSuspensionUntil(user) : null; // 92/4662
-  const appealOnly = !isMainAdmin(user) && (strictFlag(user.is_banned) || !!suspendedUntil);
+  const suspendedUntil = !isMainAdminName(user) ? activeSuspensionUntil(user) : null; // 92/4662+153/12204 Name nie gesperrt
+  const appealOnly = !isMainAdminName(user) && (strictFlag(user.is_banned) || !!suspendedUntil);
   if (!isMainAdmin(user) && !adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.', { reason: 'age_not_eligible', retryable: false }); // 90/4467 + 110/6467: ehrlich auch die Obergrenze
   // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
   // wieder aktiviert" (legacy createSession tut das), der App-Login
@@ -2988,6 +3197,12 @@ async function login(env, req, body) {
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
     }
   }
+  // 147/10156: Invite-Belohnung idempotent nachholen, falls sie
+  // bei der Bestaetigung nicht ging (Flag aus/Einlader gesperrt/
+  // Wallet-Fehler) - sonst blieb sie fuer immer offen. Nur
+  // bestaetigte echte Registrierung, Ledger-Key verhindert Doppel.
+  if (!appealOnly && verifiedAt(user))
+    await rewardReferral146(env, user.id).catch(() => {});
   await attachProfileMedia(env, user);
   return json(200, { ok: true, user: publicUser(user, { self: true }),
     ...(appealOnly ? { appeal_only: true,
@@ -3036,10 +3251,17 @@ async function passwordResetRequest(env, req, body) {
     if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
   }
   if (user) await healUserId138(env, user); // 138/9207
+  let devToken147 = null; // 147 s. devMailTokenOk147
   if (user && !strictFlag(user.is_test_bot) && !/\.invalid$/i.test(email)
-      && (verifiedAt(user) || isMainAdmin(user)) && emailConfigured(env) // 120/7466
-      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'password_reset'))) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
-  return generic;
+      && (verifiedAt(user) || isMainAdmin(user))
+      && (emailConfigured(env) || devMailTokenOk147(env, req)) // 120/7466 + 147 Dev
+      && !(isMainAdmin(user) && await recentMailToken(env, user.id, 'password_reset'))) {
+    try { const t147 = await mailTokenLink(env, user, 'password_reset');
+      if (devMailTokenOk147(env, req)) devToken147 = t147;
+    } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
+  return devToken147 ? json(202, { ok: true,
+    message: 'Wenn ein Konto existiert, wurde ein Link gesendet.',
+    dev_token: devToken147 }) : generic;
 }
 async function passwordResetConfirm(env, req, body) {
   // 146/10003: Query-Angaben ehrlich 400 statt still ignoriert.
@@ -3052,21 +3274,29 @@ async function passwordResetConfirm(env, req, body) {
   // wurden still ignoriert und alle Sitzungen geloescht. Vor dem
   // Token-Verbrauch ablehnen, der Link bleibt gueltig.
   // 144/9806: keep_sessions:"true" wurde still ignoriert.
+  // 153/11911+11919: direkt eingeloggt ist der einzige Weg -
+  // auto_login/login:false ehrlich 400 vor Verbrauch, Link gilt.
+  if ((body.auto_login !== undefined && body.auto_login !== true)
+      || (body.login !== undefined && body.login !== true))
+    return fail(400, 'password_reset_unsupported', 'Nach dem Zurücksetzen bist du auf diesem Gerät direkt angemeldet; ohne Anmeldung gibt es hier nicht. Das Passwort wurde nicht geändert, der Link bleibt gültig.');
   if ((body.keep_sessions !== undefined && body.keep_sessions !== false)
       || (body.keep_other_sessions !== undefined && body.keep_other_sessions !== false)
       || (body.logout_all !== undefined && body.logout_all !== true))
-    return fail(400, 'password_reset_unsupported', 'Nach dem Zurücksetzen werden alle Geräte abgemeldet; Sitzungen behalten gibt es nicht. Das Passwort wurde nicht geändert.');
+    return fail(400, 'password_reset_unsupported', 'Nach dem Zurücksetzen werden alle anderen Geräte abgemeldet und dieses direkt angemeldet; andere Sitzungen behalten gibt es nicht. Das Passwort wurde nicht geändert.');
   if (hasForeignField(body, ['token', 'password', 'human', 'website',
-    'keep_sessions', 'keep_other_sessions', 'logout_all']))
+    'keep_sessions', 'keep_other_sessions', 'logout_all', 'auto_login', 'login']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Das Passwort wurde nicht geändert, der Link bleibt gültig.');
   const password = isStr(body.password) ? body.password : '';
-  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  if (newPasswordBad148(password)) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.'); // 148/10202
+  try { await ensureAuthTables(env); } catch { /* 153/11917 suspended_until heilen, Fehler ehrlich unten */ }
   const row = await peekEmailToken(env, body.token, 'password_reset');
   // 146/10005: nur ungueltige Token zaehlen (Raten), gueltiger
   // Link nie 429 (Haupt-Admin wie alle, geteiltes NAT).
-  if (!row) return !(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600))
+  if (!row) { const dup153 = await resetDuplicate153(env, req, body); // 153/11914
+    if (dup153) return dup153;
+    return !(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600))
     ? fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.')
-    : fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+    : fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.'); }
   // Snapshot 48: Reset nur fuer verifizierte, erwachsene, aktive Konten
   // (vorher wechselte auch ein gesperrtes/deaktiviertes Konto sein
   // Passwort) - und der Link bleibt bei Ablehnung gueltig.
@@ -3074,11 +3304,16 @@ async function passwordResetConfirm(env, req, body) {
     return fail(403, 'not_eligible', 'Konto kann so nicht wiederhergestellt werden.');
   }
   const usedAt = await consumeEmailToken(env, row);
-  if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  if (!usedAt) return await resetDuplicate153(env, req, body) // 153/11914 Race
+    || fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   try {
     const newHash138 = await hashPassword(password);
     const applyReset138 = async () => {
       await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', newHash138, nowIso(), row.user_id);
+      // 153/11915: wie Login - Deaktivierung endet mit dem
+      // Mail-Beweis, ausser Sperre (nur Einspruch-Sitzung).
+      if (!appealInfo153(row).appeal_only && presentTs(row.deactivated_at))
+        await run(env, 'UPDATE users SET deactivated_at=NULL, updated_at=?1 WHERE id=?2', nowIso(), row.user_id);
       await run(env, 'DELETE FROM sessions WHERE user_id=?1', row.user_id);
       // 145/9905: alte Mail-Links sterben mit dem Reset -
       // ein Leftover-Verify-Link loggte sonst nach dem Reset
@@ -3090,7 +3325,26 @@ async function passwordResetConfirm(env, req, body) {
     try { await applyReset138(); }
     catch { await ensureAuthTables(env, true); await applyReset138(); } // 138/9206
   } catch (e) { await unconsumeEmailToken(env, row, usedAt); throw e; }
-  return json(200, { ok: true, message: 'Passwort geändert. Bitte neu anmelden.' });
+  // 153/11911: direkt eingeloggt - frische Session NACH dem
+  // Loeschen aller alten (andere Geraete bleiben abgemeldet).
+  // 153/11916: Session-Fehler hier darf den Link nicht wieder
+  // beleben (Passwort ist schon geaendert) - ehrlich session:
+  // false + manuell anmelden statt Fake-Direktlogin.
+  const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id)
+    .catch(() => null);
+  if (!user) return json(200, { ok: true, session: false,
+    message: 'Passwort geändert. Bitte melde dich mit dem neuen Passwort an.' });
+  let token153;
+  try { token153 = await createSession(env, req, user.id); }
+  catch { try { await ensureAuthTables(env, true);
+      token153 = await createSession(env, req, user.id); }
+    catch { return json(200, { ok: true, session: false,
+      message: 'Passwort geändert. Bitte melde dich mit dem neuen Passwort an.' }); } }
+  await attachProfileMedia(env, user);
+  return json(200, { ok: true, session: true, redirect: '/',
+    message: 'Passwort geändert – du bist direkt angemeldet. Andere Geräte wurden abgemeldet.',
+    ...appealInfo153(user), user: publicUser(user, { self: true }) },
+    { 'set-cookie': sessionCookie(req, token153, SESSION_DAYS * 86400) });
 }
 
 // ---------- account ----------
@@ -3122,7 +3376,7 @@ async function patchProfile(env, req, user, body) {
   if ('display_name' in body) {
     if (typeof body.display_name !== 'string') return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
     const v = body.display_name.trim();
-    if (!v || [...v].length > 50 || hasControlChars(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
+    if (!v || [...v].length > 50 || hasControlChars(v) || !hasVisibleBase149(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 sichtbare Zeichen.'); // 149/10301
     if (isImpersonatingName(v, user.username) && !isMainAdmin(user)) return fail(400, 'name_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
     // 133/8765: 🤖 nur echte Test-Bots, kein Fake-Bot per Umbenennen.
     // 142/9667: auch 'x🤖' bei Normalen nie.
@@ -3162,6 +3416,17 @@ async function patchProfile(env, req, user, body) {
   }
   if ('visibility' in body) {
     if (!['public', 'followers', 'private'].includes(body.visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
+    /*148/10227: Dezent an = privat; Sichtbarkeit daneben
+      auf oeffentlich zu stellen umging den Dezent-Modus
+      (Dating/Suche wieder sichtbar, Schalter sagte an). */
+    if (body.visibility !== 'private') {
+      const priv148 = await first(env,
+        'SELECT discreet_mode FROM user_privacy146 WHERE user_id=?1', user.id)
+        .catch(() => null);
+      if (strictFlag(priv148?.discreet_mode))
+        return fail(409, 'discreet_active',
+          'Dezent-Modus ist an (Profil privat). Bitte erst den Dezent-Modus ausschalten. Es wurde nichts geändert.');
+    }
     sets.push(`visibility=?${i++}`); vals.push(body.visibility);
   }
   if ('friend_invite_dismissed' in body
@@ -3368,7 +3633,7 @@ async function ownProfile(env, user) {
     && presentTs(row.dating_profile_created_at);
   const links = parseProfileLinks(mediaUser._profile_links_json);
   return json(200, { ok: true,
-    can_see_dating_test_profiles: isMainAdmin(user) && adminModeOn(user), /*144 Shell-Nav TEST*/
+    can_see_dating_test_profiles: isMainAdmin(user) && adminModeOn(user) && !strictFlag(user.is_test_bot), /*144+153/11941*/
     profile: {
     username: safeAltUsername(row.username) || 'entfernter-nutzer',
     email: typeof row.email === 'string' ? row.email : null,
@@ -3470,6 +3735,42 @@ const PROFILE_IMAGE_CAPS = { avatar: 300 * 1024, banner: 600 * 1024 };
 // bekommt statt body_too_large; hart begrenzt bleibt es trotzdem.
 const PROFILE_IMAGE_BODY_MAX = { avatar: 600000, banner: 1100000 };
 const profileTablesByDb = new WeakMap();
+/*153/11955 Thumb-Tabelle einmal je DB-Isolate sichern statt
+  8 Zusatz-DDL (ensureZusatz146) bei jedem Thumb-GET/Upload -
+  das bremste jede Listen-Anzeige und fraß D1-Schreibbudget.
+  Fehler loescht den Cache-Eintrag (naechster Versuch heilt). */
+const profileThumbByDb153 = new WeakMap();
+async function ensureProfileThumb153(env) {
+  if (!env?.DB) throw new Error('db_unavailable');
+  let p = profileThumbByDb153.get(env.DB);
+  if (!p) {
+    /*155/12991 main_etag bindet das Thumbnail ans Hauptbild,
+      zu dem es erzeugt wurde. Ohne Bindung konnte ein altes
+      Thumb (Orphan nach Delete/fehlgeschlagenem Thumb-Write)
+      unter der NEUEN ?v=<Haupt-ETag>-URL immutable gecacht
+      werden - Listen zeigten dauerhaft das alte Bild. */
+    p = (async () => {
+      await run(env, `CREATE TABLE IF NOT EXISTS profile_thumbs146(
+       user_id INTEGER NOT NULL, kind TEXT NOT NULL
+         CHECK(kind IN ('avatar','banner')),
+       mime TEXT NOT NULL, data_base64 TEXT NOT NULL,
+       byte_size INTEGER NOT NULL, width INTEGER NOT NULL,
+       height INTEGER NOT NULL, etag TEXT NOT NULL,
+       main_etag TEXT,
+       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       PRIMARY KEY(user_id,kind))`);
+      try {
+        await run(env,
+          'ALTER TABLE profile_thumbs146 ADD COLUMN main_etag TEXT');
+      } catch (e) {
+        if (!/duplicate column/i.test(String(e && e.message || '')))
+          throw e; /* Spalte da = gut, alles andere ehrlich Fehler */
+      }
+    })().catch((e) => { profileThumbByDb153.delete(env.DB); throw e; });
+    profileThumbByDb153.set(env.DB, p);
+  }
+  return p;
+}
 async function ensureProfileTables(env, force140 = false) {
   if (!env?.DB) throw new Error('db_unavailable'); // 97/5165 WeakMap.set(undefined) crashte Health ohne DB
   const st = profileTablesByDb.get(env.DB);
@@ -3629,8 +3930,12 @@ function profileImageHasMetadata(mime, b) {
     while (off + 8 <= b.length) {
       const type = ascii(off, 4), len = le32(off + 4), data = off + 8;
       if (len > b.length || data + len > b.length) return false;
-      if (!['VP8 ', 'VP8L', 'VP8X', 'ANIM', 'ANMF', 'ALPH'].includes(type)) return true; // Snapshot 72: ICCP/EXIF/XMP raus
-      if (type === 'VP8X' && len >= 1 && (b[data] & 0x08)) return true;
+      /*153/12338: ANIM/ANMF raus wie im Chat-Validator -
+        ANMF-Sub-Chunks wurden hier nicht geparst und konnten
+        EXIF/Text verstecken. Canvas liefert nie animiertes
+        WebP; VP8X-Flags ICC/EXIF/XMP/Anim (0x2e) ebenso.*/
+      if (!['VP8 ', 'VP8L', 'VP8X', 'ALPH'].includes(type)) return true; // Snapshot 72: ICCP/EXIF/XMP raus
+      if (type === 'VP8X' && len >= 1 && (b[data] & 0x2e)) return true;
       off = data + len + (len % 2);
     }
     return false;
@@ -3702,88 +4007,194 @@ function validateProfileImage(kind, dataUrl) {
     return { error: fail(400, 'image_metadata',
       'Dieses Bild enthält Standort-/Kamera-Metadaten (EXIF) und wurde nicht gespeichert. Bitte lade es über die App hoch – dort wird es ohne Metadaten verkleinert.') };
   }
-  return { image: { mime, data_base64: b64, byte_size: bin.length, width: dim.width, height: dim.height } };
+  /*153/12337: Bytes mitgeben, Ausliefern dekodiert nicht
+     ein zweites Mal (wird nie serialisiert, nur Felder).*/
+  return { image: { mime, data_base64: b64, byte_size: bin.length, width: dim.width, height: dim.height, bytes: b } };
 }
 async function setProfileImage(env, user, kind, body) {
   await ensureProfileTables(env);
-  if (!(await rateOk(env, user, `profile-${kind}:${user.id}`, 15, 3600))
-      || !(await rateOk(env, user, `profile-${kind}-day:${user.id}`, 60, 86400))) {
-    return fail(429, 'rate_limited', 'Zu viele Uploads. Bitte später erneut.');
-  }
+  /*147/10124 Erst validieren, dann Rate-Limit zaehlen:
+    kaputte/zu grosse Uploads frassen vorher das Stunden-
+    Limit, bis auch ein gueltiges Bild 429 bekam. Thumb
+    wird mitvalidiert: kaputtes Thumb loeschte vorher still
+    das alte Thumbnail und meldete ok. */
   const foreign = Object.keys(body).filter((k) =>
     !['data_url', 'thumb_data_url'].includes(k)); // 146 Thumbnail
   if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.slice(0, 5).map((k) => k.slice(0, 40)).join(', ')}`);
   const v = validateProfileImage(kind, body.data_url);
   if (v.error) return v.error;
+  let thumb147 = null;
+  if (body.thumb_data_url !== undefined && body.thumb_data_url !== null
+      && body.thumb_data_url !== '') {
+    const tv147 = validateProfileImage(kind, body.thumb_data_url);
+    if (tv147.error || tv147.image.byte_size > 65536
+        || tv147.image.width > 512 || tv147.image.height > 512)
+      return fail(400, 'invalid_thumbnail',
+        'Thumbnail ungültig. Es wurde nichts gespeichert.');
+    thumb147 = tv147.image;
+    /*155/12994 Thumb muss zum Hauptbild passen (Seitenver-
+     haeltnis, nicht groesser als Hauptbild, Banner-Thumb
+      mind. 320px breit wie beim Ausliefern geprueft). Ein
+      unpassendes/zu kleines Thumb wird ehrlich verworfen
+      (thumbnail_saved:false, Hauptbild wird gespeichert,
+      Listen laden dann das Hauptbild) statt gespeichert
+      und nie/als Matsch ausgeliefert zu werden. Alt-Clients
+      mit 96px-Banner-Thumb scheitern so nicht am Upload. */
+    const aspectOk155 = Math.abs(
+      thumb147.width * v.image.height
+      - v.image.width * thumb147.height)
+      <= Math.max(v.image.width, v.image.height);
+    if (!aspectOk155 || thumb147.width > v.image.width
+        || thumb147.height > v.image.height
+        || (kind === 'banner' && thumb147.width < 320))
+      thumb147 = null;
+  }
+  // 155/13372: getrennte Fenster = ehrliche Wartezeit je Limit
+  // (Tageslimit meldete vorher Router-60 und lud zum Sofort-Retry).
+  if (!(await rateOk(env, user, `profile-${kind}:${user.id}`, 15, 3600)))
+    return fail(429, 'rate_limited', 'Zu viele Uploads. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) });
+  if (!(await rateOk(env, user, `profile-${kind}-day:${user.id}`, 60, 86400)))
+    return fail(429, 'rate_limited', 'Zu viele Uploads heute. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(86400) });
   const etag = (await sha256hex(v.image.data_base64)).slice(0, 32);
-  await run(env,
-    `INSERT INTO profile_media(user_id, kind, mime, data_base64, byte_size, width, height, etag, updated_at)
+  /*153/11953 Hauptbild + Thumb + users.avatar_url-Sync atomar
+    in EINER Batch: vorher konnte der Sync (Chat/Live/Spiele
+    lesen die Kopie) still fehlschlagen - Profil zeigte neu,
+    ueberall sonst blieb das alte Bild (Immutable-Cache unter
+    alter ?v=-URL) oder keins. Batch-Fehler = nichts geaendert,
+    ehrlicher Fehler statt Halbstand. Ohne DB.batch (lokaler
+    Shim) sequenziell wie bisher, Sync mit einem Retry. */
+  /*155/12992 Thumb-Tabelle nicht sicherbar = ehrlich 503
+    VOR dem Speichern. Vorher ging das Hauptbild durch und
+    ein altes Thumb blieb stehen - unter neuer Version
+    immutable als altes Bild in allen Listen. Nichts
+    gespeichert, Retry kann echt klappen. */
+  try { await ensureProfileThumb153(env); }
+  catch {
+    return fail(503, 'image_store_unavailable',
+      'Bild konnte gerade nicht gespeichert werden. Bitte gleich erneut versuchen.',
+      { retry_after_seconds: 5 });
+  }
+  const thumbEtag153 = thumb147
+    ? (await sha256hex(thumb147.data_base64)).slice(0, 32) : null;
+  if (kind === 'avatar')
+    user.avatar_url = `/api/profile/avatar/${user.username}?v=${etag}`;
+  /*155/12992 Reihenfolge auch fuer den sequenziellen
+    Fallback (ohne DB.batch): altes Thumb ZUERST weg - schlaegt
+    das fehl, ist noch nichts geaendert. Hauptbild danach,
+    neues Thumb zuletzt (schlaegt nur das fehl, gibt es ehrlich
+    kein Thumb und Listen laden das Hauptbild). */
+  const stmts153 = [
+    ['DELETE FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2',
+      [user.id, kind]],
+    [`INSERT INTO profile_media(user_id, kind, mime, data_base64, byte_size, width, height, etag, updated_at)
      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
      ON CONFLICT(user_id, kind) DO UPDATE SET mime=excluded.mime, data_base64=excluded.data_base64,
        byte_size=excluded.byte_size, width=excluded.width, height=excluded.height,
        etag=excluded.etag, updated_at=excluded.updated_at`,
-    user.id, kind, v.image.mime, v.image.data_base64, v.image.byte_size,
-    v.image.width, v.image.height, etag, nowIso());
-  // 146: echtes kleines WebP-Thumbnail vom Frontend-Canvas
-  // (validiert wie das Hauptbild, max. 64 KB roh); ohne Thumb
-  // wird ein altes Thumb entfernt, damit kein Altbild bleibt.
-  try {
-    await ensureZusatz146(env);
-    const tv = body.thumb_data_url
-      ? validateProfileImage(kind, body.thumb_data_url) : null;
-    if (tv && !tv.error && tv.image.byte_size <= 65536
-        && tv.image.width <= 512 && tv.image.height <= 512) {
-      await run(env,
-        `INSERT INTO profile_thumbs146(user_id,kind,mime,data_base64,byte_size,width,height,etag,updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
-         ON CONFLICT(user_id,kind) DO UPDATE SET mime=excluded.mime,
-           data_base64=excluded.data_base64, byte_size=excluded.byte_size,
-           width=excluded.width, height=excluded.height,
-           etag=excluded.etag, updated_at=excluded.updated_at`,
-        user.id, kind, tv.image.mime, tv.image.data_base64,
-        tv.image.byte_size, tv.image.width, tv.image.height,
-        (await sha256hex(tv.image.data_base64)).slice(0, 32), nowIso());
-    } else {
-      await run(env, 'DELETE FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2',
-        user.id, kind);
+    [user.id, kind, v.image.mime, v.image.data_base64, v.image.byte_size,
+     v.image.width, v.image.height, etag, nowIso()]],
+  ];
+  if (thumb147) stmts153.push(
+    [`INSERT INTO profile_thumbs146(user_id,kind,mime,data_base64,byte_size,width,height,etag,main_etag,updated_at)
+       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+       ON CONFLICT(user_id,kind) DO UPDATE SET mime=excluded.mime,
+         data_base64=excluded.data_base64, byte_size=excluded.byte_size,
+         width=excluded.width, height=excluded.height,
+         etag=excluded.etag, main_etag=excluded.main_etag,
+         updated_at=excluded.updated_at`,
+     [user.id, kind, thumb147.mime, thumb147.data_base64,
+      thumb147.byte_size, thumb147.width, thumb147.height,
+      thumbEtag153, etag, nowIso()]]);
+  if (kind === 'avatar')
+    stmts153.push(['UPDATE users SET avatar_url=?1 WHERE id=?2',
+      [user.avatar_url, user.id]]);
+  let thumbSaved155 = false;
+  if (typeof env.DB.batch === 'function') {
+    await env.DB.batch(stmts153.map(([sql, bind]) =>
+      env.DB.prepare(sql).bind(...bind)));
+    thumbSaved155 = !!thumb147;
+  } else {
+    for (const [sql, bind] of stmts153) {
+      try {
+        await run(env, sql, ...bind);
+        if (sql.startsWith('INSERT INTO profile_thumbs146'))
+          thumbSaved155 = true;
+      } catch (e) {
+        /*155/12992 nur Thumb-INSERT darf ausfallen (dann
+          Hauptbild in Listen); Thumb-DELETE steht vor dem
+          Hauptbild und muss echt klappen, sonst Alt-Thumb. */
+        if (sql.startsWith('INSERT INTO profile_thumbs146')) continue;
+        if (sql.startsWith('UPDATE users SET avatar_url')) {
+          try { await run(env, sql, ...bind); continue; } catch { /* Media zaehlt */ }
+          continue;
+        }
+        throw e;
+      }
     }
-  } catch { /* Hauptbild steht, Thumb ist nur Beschleunigung */ }
-  if (kind === 'avatar') {
-    // users.avatar_url synchron halten, damit Chat/Live/Freunde
-    // (lesen die Spalte direkt) dasselbe Bild zeigen.
-    user.avatar_url = `/api/profile/avatar/${user.username}?v=${etag}`;
-    try { await run(env, 'UPDATE users SET avatar_url=?1 WHERE id=?2', user.avatar_url, user.id); } catch { /* Media-Zeile zaehlt */ }
   }
+  /*155/12993 Echo aus dem gerade gespeicherten ETag sichern:
+    attachProfileMedia darf degradieren (Alt-DB), dann war
+    banner_url im Echo null und das Frontend meldete einen
+    echt gespeicherten Banner als 'NICHT gespeichert'.
+    attach ueberschreibt nur mit frischem DB-Stand; bei
+    Fehler bleibt der hier gesetzte echte Wert stehen. */
+  if (kind === 'avatar') user._avatar_version = etag;
+  else user._banner_version = etag;
   await attachProfileMedia(env, user);
+  if (kind === 'avatar' && !user._avatar_version)
+    user._avatar_version = etag;
+  if (kind === 'banner' && !user._banner_version)
+    user._banner_version = etag;
   const view = publicUser(user, { self: true });
   return json(200, { ok: true, avatar_url: view.avatar_url, banner_url: view.banner_url,
+    image_etag: etag, thumbnail_saved: thumbSaved155,
     profile_links: view.profile_links, user: view });
 }
 async function deleteProfileImage(env, user, kind) {
   await ensureProfileTables(env);
   if (!(await rateOk(env, user, `profile-${kind}-delete:${user.id}`, 30, 3600))) {
-    return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+    return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
   }
-  const del = await run(env, 'DELETE FROM profile_media WHERE user_id=?1 AND kind=?2', user.id, kind);
-  try { await ensureZusatz146(env);
-    await run(env, 'DELETE FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2', user.id, kind);
-  } catch { /* Thumb weg mit Hauptbild, Alt-DB egal */ }
-  let clearedLegacy = 0;
-  if (kind === 'avatar') {
-    /* 146/10061: Entfernen heisst weg - auch Legacy-/api/media/-
-       Altstand raeumen, sonst kam das entfernte Bild in
-       Header/Chat/Live zurueck bzw. Delete gab 404, obwohl
-       ein Bild sichtbar war (nur Alt-Pfad, keine Media-Zeile). */
-    try {
-      const upd = await run(env,
-        "UPDATE users SET avatar_url=NULL WHERE id=?1 AND avatar_url IS NOT NULL AND trim(avatar_url)<>''",
-        user.id);
-      clearedLegacy = upd.meta?.changes || 0;
-      if (clearedLegacy) user.avatar_url = null;
-    } catch { /* egal */ }
+  /*153/11954 Entfernen atomar: Media + Thumb + users-Kopie in
+    einer Batch. Vorher blieb bei Sync-Fehler die alte
+    avatar_url stehen (Chat/Spiele zeigten ein Bild, das 404
+    laedt) bzw. Delete meldete 404 trotz sichtbarem Altbild.
+    Batch-Ergebnisse zaehlen ehrlich: kein Fake-Erfolg. */
+  let thumbOk153 = false;
+  try { await ensureProfileThumb153(env); thumbOk153 = true; }
+  catch { /* Thumb weg mit Hauptbild, Alt-DB egal */ }
+  const delStmts153 = [
+    ['DELETE FROM profile_media WHERE user_id=?1 AND kind=?2', [user.id, kind]],
+  ];
+  if (thumbOk153) delStmts153.push(
+    ['DELETE FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2', [user.id, kind]]);
+  if (kind === 'avatar') delStmts153.push(
+    ["UPDATE users SET avatar_url=NULL WHERE id=?1 AND avatar_url IS NOT NULL AND trim(avatar_url)<>''",
+     [user.id]]);
+  let delChanges153 = 0, clearedLegacy = 0;
+  if (typeof env.DB.batch === 'function') {
+    const res153 = await env.DB.batch(delStmts153.map(([sql, bind]) =>
+      env.DB.prepare(sql).bind(...bind)));
+    delChanges153 = res153?.[0]?.meta?.changes || 0;
+    if (kind === 'avatar')
+      clearedLegacy = res153?.[res153.length - 1]?.meta?.changes || 0;
+  } else {
+    for (let i153 = 0; i153 < delStmts153.length; i153++) {
+      const [sql, bind] = delStmts153[i153];
+      try {
+        const r153 = await run(env, sql, ...bind);
+        if (i153 === 0) delChanges153 = r153.meta?.changes || 0;
+        if (kind === 'avatar' && i153 === delStmts153.length - 1)
+          clearedLegacy = r153.meta?.changes || 0;
+      } catch (e) {
+        if (sql.startsWith('DELETE FROM profile_thumbs146')) continue;
+        throw e;
+      }
+    }
   }
+  if (clearedLegacy) user.avatar_url = null;
   // Snapshot 65 (KI8, 1974): kein Fake-Erfolg ohne vorhandenes Bild.
-  if (!(del.meta?.changes) && !clearedLegacy)
+  if (!delChanges153 && !clearedLegacy)
     return fail(404, 'image_not_found', kind === 'avatar' ? 'Kein Profilbild vorhanden.' : 'Kein Banner vorhanden.');
   await attachProfileMedia(env, user);
   const view = publicUser(user, { self: true });
@@ -3793,7 +4204,7 @@ async function deleteProfileImage(env, user, kind) {
 async function putProfileLinks(env, user, body) {
   await ensureProfileTables(env);
   if (!(await rateOk(env, user, `profile-links:${user.id}`, 30, 3600))) {
-    return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+    return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
   }
   const foreign = Object.keys(body).filter((k) => k !== 'links');
   if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.slice(0, 5).map((k) => k.slice(0, 40)).join(', ')}`);
@@ -3861,7 +4272,7 @@ async function serveProfileImage(env, req, user, kind, username, url) {
   // nie gesperrt) - sonst 404 wie ein nicht existierendes Profil.
   if (!row || ((row.id !== user.id && !isMainAdmin(row)) &&
       (!verifiedAt(row) || presentTs(row.deactivated_at) || !adultOk(row.birthdate)))
-      || (strictFlag(row.is_banned) && !isMainAdmin(row))) { /*136 Profilbild*/
+      || (strictFlag(row.is_banned) && !isMainAdminName(row))) { /*136 Profilbild*/
     return fail(404, 'image_not_found', 'Bild nicht gefunden.');
   }
   // Snapshot 70 (KI8, 2479): Block umging die Bild-Sichtbarkeit -
@@ -3899,39 +4310,78 @@ async function serveProfileImage(env, req, user, kind, username, url) {
   if (checked.error) return fail(404, 'image_not_found', 'Bild nicht gefunden.');
   // 146: ?thumb=1 liefert das echte kleine Thumbnail, wenn es
   // eines gibt (sonst ehrlich das Hauptbild, nie ein Fake).
+  /*153/12337: Haupt-Hash genau einmal (vorher 2x sha256
+     ueber bis 292KB je Bildabruf, auch bei 304).*/
+  const mainEtag148 = (await sha256hex(checked.image.data_base64)).slice(0, 32);
+  let freshEtag = mainEtag148;
+  let outBytes153 = checked.image.bytes;
+  let legacyThumb155 = false; /*155/12991 s. unten*/
   if (url.searchParams.get('thumb') === '1') {
     try {
-      await ensureZusatz146(env);
+      await ensureProfileThumb153(env); /*153/11955 kein DDL-Sturm je GET*/
       const thumb = await first(env,
-        'SELECT mime,data_base64 FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2',
+        'SELECT mime,data_base64,width,main_etag FROM profile_thumbs146 WHERE user_id=?1 AND kind=?2',
         row.id, kind);
-      if (thumb && !validateProfileImage(kind,
-          `data:${thumb.mime};base64,${thumb.data_base64}`).error) {
+      /*153/12334: Alt-Banner-Thumb war nur 96px breit -
+        als Banner-Zeile (~400px) Matsch. Dann ehrlich
+        Hauptbild, bis neu hochgeladen (480px-Thumb).*/
+      /*155/12991 Thumb nur, wenn es zum aktuellen Hauptbild
+        gehoert (main_etag). Alt-Thumb ohne Bindung (NULL,
+        vor Snapshot155) darf noch laden, aber nie immutable
+        (s. versioned unten) - sonst friert ein moegliches
+        Altbild ein Jahr im Browser-Cache ein. */
+      const thumbBound155 = !!thumb
+        && typeof thumb.main_etag === 'string'
+        && thumb.main_etag === mainEtag148;
+      const thumbLegacy155 = !!thumb && !thumb.main_etag;
+      const thumbOk153 = thumb && (thumbBound155 || thumbLegacy155)
+        && !(kind === 'banner' && !(Number(thumb.width) >= 320));
+      if (thumbOk153 && thumbLegacy155) legacyThumb155 = true;
+      const tv153 = thumbOk153 ? validateProfileImage(kind,
+        `data:${thumb.mime};base64,${thumb.data_base64}`) : null;
+      if (tv153 && !tv153.error) {
         row.mime = thumb.mime; row.data_base64 = thumb.data_base64;
+        outBytes153 = tv153.image.bytes;
+        freshEtag = (await sha256hex(thumb.data_base64)).slice(0, 32);
       }
     } catch { /* Hauptbild unten */ }
   }
-  const freshEtag = (await sha256hex(row.data_base64)).slice(0, 32);
   const etag = `"${freshEtag}"`;
-  const versioned = url.searchParams.get('v') === freshEtag;
+  /*147/10124 Thumb-URL traegt ?v=<Hauptbild-ETag>&thumb=1.
+    148/10223: v muss der ECHTE Haupt- oder Thumb-ETag sein -
+    vorher machte irgendein Hex-v die Antwort immutable,
+    obwohl sie den NEUEN Thumb unter einer ALTEN/fremden
+    Version auslieferte (Cache-Vergiftung). Bust-/Retry-URLs
+    sind Einmal-URLs und werden nie immutable gecacht. */
+  const versioned = !legacyThumb155
+    && !url.searchParams.has('flvbust')
+    && !url.searchParams.has('flvretry')
+    && (url.searchParams.get('v') === freshEtag
+      || url.searchParams.get('v') === mainEtag148);
   const headers = {
     'content-type': row.mime,
     etag,
     // Versionierte URL = Inhalt fixiert -> lange immutable cachen;
-    // ohne Version kurz cachen + per ETag revalidieren.
-    'cache-control': versioned ? 'private, max-age=31536000, immutable' : 'private, max-age=300',
+    /*155/12998 ohne Version (Username-Fallback, Bust/Retry,
+      Alt-Thumb) private,no-cache: per ETag revalidieren statt
+      5 Min. altes/geloeschtes Bild aus dem Cache zu zeigen.
+      304 spart weiter die Bildbytes. */
+    'cache-control': versioned
+      ? 'private, max-age=31536000, immutable' : 'private, no-cache',
     'x-content-type-options': 'nosniff',
     'content-security-policy': "default-src 'none'; sandbox",
     'content-disposition': 'inline',
     'referrer-policy': 'no-referrer',
   };
-  if ((req.headers.get('if-none-match') || '').split(',').map((s) => s.trim()).includes(etag)) {
+  /*147 Schwache Validatoren W/"..." + * wie sonst anerkennen. */
+  if (inmMatches125(req.headers.get('if-none-match'), etag)) {
     return new Response(null, { status: 304, headers });
   }
-  let bin;
-  try { bin = atob(row.data_base64); } catch { return fail(500, 'image_corrupt', 'Bild ist beschädigt.'); }
-  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-  return new Response(bytes, { status: 200, headers: { ...headers, 'content-length': String(bytes.length) } });
+  const bytes = outBytes153; /*153/12337 schon validiert/dekodiert*/
+  /*155/12997 HEAD wie GET, nur ohne Body (Content-Length
+    bleibt die echte Bildgroesse). */
+  return new Response(req.method === 'HEAD' ? null : bytes,
+    { status: 200, headers: { ...headers, 'content-length': String(bytes.length) } });
 }
 
 async function changePassword(env, req, user, body) {
@@ -3958,12 +4408,12 @@ async function changePassword(env, req, user, body) {
     'notify_email', 'email_notification', 'logout_current', 'keep_current',
     'keep_other_sessions', 'logout_all', 'scheduled_at']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Das Passwort wurde nicht geändert.');
-  if (!(await rateOk(env, user, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  if (!(await rateOk(env, user, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(900) }); // 155/13372 echte Wartezeit statt Router-60
   if (!(await verifyPassword(isStr(body.current_password) ? body.current_password : '', user.password_hash))) {
     return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
   }
   const password = isStr(body.new_password) ? body.new_password : '';
-  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  if (newPasswordBad148(password)) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen und nicht nur Leerzeichen.'); // 148/10202
   // Snapshot 68 (KI8, 2279): gleiches Passwort wie bisher wurde
   // "geaendert" (Legacy-Pfad lehnt das laengst ab).
   if (password === body.current_password) return fail(400, 'same_password', 'Das neue Passwort muss anders sein als das aktuelle.');
@@ -3991,7 +4441,7 @@ async function changePassword(env, req, user, body) {
   // Brevo-Kontingent) - wie Reset/Resend seit 120/7466.
   if (emailConfigured(env) && !strictFlag(user.is_test_bot)
       && !/\.invalid$/i.test(String(user.email || ''))) {
-    try { await sendEmail(env, user.email, 'Flivanto – Passwort geändert', '<p>Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet.</p>'); } catch { /* non-fatal */ }
+    try { await sendEmail(env, user.email, 'Flivanto – Passwort geändert', '<p>Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet. Warst du das nicht, setze dein Passwort über „Passwort vergessen?“ neu und melde dich über Support in der App.</p>', 'Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet. Warst du das nicht, setze dein Passwort über „Passwort vergessen?“ neu und melde dich über Support in der App.'); } catch { /* non-fatal */ } // 147/KI9
   }
   return json(200, { ok: true, message: 'Passwort geändert, andere Geräte abgemeldet.' },
     rotated.meta?.changes ? { 'set-cookie': sessionCookie(req, freshToken, SESSION_DAYS * 86400) } : {});
@@ -4004,18 +4454,30 @@ async function exportData(env, user, url) {
   if ((fmt && fmt !== 'json') || url?.searchParams.has('since') || url?.searchParams.has('until'))
     return fail(400, 'export_unsupported', 'Der Export ist immer vollständig als JSON; ein anderes Format oder ein Zeitraum gibt es hier nicht.');
   // Snapshot 54 (KI8): Export liest viele Tabellen - 30/Stunde reichen.
-  if (!(await rateOk(env, user, `export:${user.id}`, 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Exporte. Bitte später erneut.');
+  if (!(await rateOk(env, user, `export:${user.id}`, 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Exporte. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
   await attachProfileMedia(env, user);
   const w = await getWallet(env, user); const wallet = { coins: w.coins, diamonds: w.diamonds };
   const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1001', user.id);
   // Snapshot 47: Kappung ehrlich melden statt still abschneiden.
   const truncated = tx.length > 1000;
-  return json(200, { ok: true, export: { profile: publicUser(user, { self: true }), wallet,
+  // 153/12262: Router schickt me/export an legacy.js (voller
+  // Export). Dieser Pfad war ein stiller Teil-Export ohne
+  // konto-Echo - Profil lehnte ihn ab bzw. er wirkte komplett.
+  // Ehrlich als nicht vollstaendig benennen, Bereiche nennen.
+  return json(200, { ok: true, export: {
+    vollstaendigkeit: 'Nicht vollstaendig: nur Konto/Wallet/Transaktionen (voller Export laeuft ueber den Legacy-Pfad).',
+    gekuerzt: truncated ? ['transaktionen (nur neueste 1000)'] : [],
+    fehlende_bereiche: ['chat', 'dating', 'live', 'spiele', 'support', 'meldungen'],
+    exportiert_am: new Date().toISOString(), app: 'Flivanto',
+    konto: { id: user.id, username: user.username,
+      display_name: user.display_name, email: user.email,
+      city: user.city || null },
+    profile: publicUser(user, { self: true }), wallet,
     transactions: tx.slice(0, 1000), transactions_truncated: truncated } });
 }
 
 async function deactivateOrDelete(env, req, user, body, mode) {
-  if (isMainAdmin(user)) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
+  if (isMainAdminName(user)) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.'); // 153/12204
   // 122/7663: Test-Bots loescht nur der Haupt-Admin (Seed/
   // Loeschen nur Haupt-Admin) - Bot loeschte sich sonst selbst
   // und der Bestand war ohne Re-Seed unvollstaendig.
@@ -4033,7 +4495,7 @@ async function deactivateOrDelete(env, req, user, body, mode) {
   if (hasForeignField(body, ['password', 'confirm', 'scheduled_at',
     'duration_days', 'keep_matches', 'keep_data', 'export_first']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts geändert.');
-  if (!(await rateLimit(env, `account-remove:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  if (!(await rateLimit(env, `account-remove:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(900) }); // 155/13372
   if (!(await verifyPassword(isStr(body.password) ? body.password : '', user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
   // Snapshot 47: Bestaetigungswort auch serverseitig erzwingen (wie
   // Legacy-Pfad), nicht nur im Profil-Formular.
@@ -4141,8 +4603,94 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM user_privacy146 WHERE user_id=?1',
       'DELETE FROM coin_refunds146 WHERE user_id=?1',
       'DELETE FROM profile_thumbs146 WHERE user_id=?1',
+      // 147 DSGVO: Voice-Audio/Mitgliedschaften/eigene Raeume
+      // fehlten - ohne FK-Cascade blieb Audio des geloeschten
+      // Kontos in der DB. Bilder vor Nachrichten (message_id).
+      'DELETE FROM chat_room_message_images WHERE message_id IN (SELECT id FROM chat_room_messages WHERE sender_id=?1)',
+      'DELETE FROM dating_voice_messages WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM chatroom_voice_messages WHERE sender_id=?1',
+      'DELETE FROM friend_voice_messages WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM live_voice_messages WHERE user_id=?1',
+      'DELETE FROM game_voice_messages WHERE sender_id=?1',
+      'DELETE FROM comment_voice_messages WHERE user_id=?1',
+      'DELETE FROM dating_call_signals WHERE sender_id=?1 OR receiver_id=?1',
+      'DELETE FROM dating_calls WHERE caller_id=?1 OR callee_id=?1',
+      'DELETE FROM chat_room_members WHERE user_id=?1',
+      'DELETE FROM game_room_members WHERE user_id=?1',
+      'DELETE FROM game_room_messages WHERE user_id=?1',
+      'DELETE FROM dating_event_participants WHERE user_id=?1',
+      'DELETE FROM dating_events WHERE host_id=?1',
+      'DELETE FROM device_accounts WHERE user_id=?1',
+      'DELETE FROM live_kicks WHERE user_id=?1',
+      'DELETE FROM live_admin_bans WHERE user_id=?1',
+      // Eigene Raeume mit Abhaengigen (Host/Ersteller weg =
+      // Raum weg, sonst verwaister Raum mit fremden Inhalten).
+      'DELETE FROM live_alerts WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_battles WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1) OR opponent_room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_polls WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_room_settings WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_room_extras WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_participants WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_signals WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_messages WHERE room_id IN (SELECT id FROM live_rooms WHERE host_id=?1)',
+      'DELETE FROM live_rooms WHERE host_id=?1',
+      'DELETE FROM chat_room_members WHERE room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?1)',
+      'DELETE FROM chat_room_messages WHERE room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?1)',
+      'DELETE FROM chatroom_voice_messages WHERE room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?1)',
+      'DELETE FROM chat_rooms WHERE creator_id=?1',
+      'DELETE FROM game_room_members WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_room_messages WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_voice_messages WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_room_state WHERE room_id IN (SELECT id FROM game_rooms WHERE host_id=?1)',
+      'DELETE FROM game_rooms WHERE host_id=?1',
+      // 148/10229: Daily-Pick (147), Raum-Abhaengige eigener
+      // Live-Raeume, Voice-Meldungen, Alt-Live-Sessions und
+      // Admin-Wallet-Ziel blieben als Waisen zurueck.
+      'DELETE FROM dating_daily_picks147 WHERE user_id=?1 OR to_user_id=?1',
+      'DELETE FROM voice_report_audit WHERE actor_id=?1 OR report_id IN (SELECT id FROM voice_reports WHERE reporter_id=?1 OR reported_user_id=?1)',
+      'DELETE FROM voice_reports WHERE reporter_id=?1 OR reported_user_id=?1',
+      'DELETE FROM live_sessions WHERE user_id=?1',
+      'DELETE FROM admin_wallet_adjustments WHERE target_user_id=?1',
+      'DELETE FROM dating_test_call_signals WHERE match_id IN (SELECT id FROM dating_test_matches WHERE admin_id=?1)',
+      'DELETE FROM dating_test_messages WHERE match_id IN (SELECT id FROM dating_test_matches WHERE admin_id=?1)',
+      'DELETE FROM dating_test_matches WHERE admin_id=?1',
+      'DELETE FROM dating_test_swipes WHERE admin_id=?1',
+      // 149/10367: ohne FK-Cascade (D1) blieben eigene
+      // Kommentare/Likes/Interessen/Refund-Marker/Audit stehen.
+      'DELETE FROM comments WHERE user_id=?1',
+      'DELETE FROM video_likes WHERE user_id=?1',
+      'DELETE FROM likes WHERE user_id=?1',
+      'DELETE FROM studio_interests WHERE user_id=?1',
+      'DELETE FROM coin_refund_revokes148 WHERE user_id=?1',
+      'DELETE FROM admin_audit WHERE actor_id=?1 OR target_user_id=?1',
+      'DELETE FROM admin_audit_log WHERE admin_user_id=?1 OR target_user_id=?1',
+      'DELETE FROM chat_room_bans WHERE banned_by=?1',
     ];
     for (const sql of cleanup) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
+    try { await run(env,
+      'UPDATE feature_flags146 SET updated_by=NULL WHERE updated_by=?1',
+      user.id); } catch { /* Tabelle fehlt */ } // 149/10367
+    // 153/12263: rate_limits-Buckets enden auf :<user_id>
+    // (export:/pwchange:/profile-... ) und blieben als
+    // Konto-Bezug stehen. Exaktes Suffix, kein LIKE-Treffer
+    // auf fremde IDs (substr-Vergleich statt Muster).
+    try { await run(env,
+      `DELETE FROM rate_limits
+       WHERE substr(bucket, length(bucket) - length(?1)) = ?1`,
+      ':' + user.id); } catch { /* Tabelle fehlt */ }
+    /*148/10229: Versuchs-Zaehler mit eigener E-Mail bzw.
+      Login-Hash (Benutzername/E-Mail) sind Personendaten
+      und gehoeren mit weg; IP-Hashes bleiben (kein Konto-Bezug). */
+    try {
+      if (typeof user.email === 'string' && user.email.trim())
+        await run(env, 'DELETE FROM registration_attempts WHERE lower(email)=?1',
+          user.email.trim().toLowerCase());
+      for (const login148 of [user.username, user.email]) {
+        if (typeof login148 === 'string' && login148.trim())
+          await run(env, 'DELETE FROM login_attempts WHERE login_hash=?1',
+            await sha256hex(login148.trim().toLowerCase()));
+      }
+    } catch { /* Tabellen fehlen in Alt-DB */ }
     const delUser = await run(env, 'DELETE FROM users WHERE id=?1', user.id); // cascades wallet/sessions/tokens
     if (!delUser.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 88/4264
   }
@@ -4155,6 +4703,17 @@ const COIN_EUR = 0.0149, DIAMOND_EUR = 0.01; // 100 coins = 1.49 EUR, 100 diamon
 // spendable/exchangeable ist fuer JEDEN (auch Haupt-Admin) der
 // volle Stand, protected/floor sind ehrlich 0. Felder bleiben
 // fuer Frontend-Compat, zeigen aber keinen Schutz mehr an.
+// 153/KI25 (12141-12150): EINZIGE Quelle der Abo-Stufen in
+// app.js (vorher 3 Kopien: Wallet, Status-GET, 503-POST -
+// Drift-Gefahr). Geplant, NICHT kaufbar: Echtgeld aus, es
+// wird nichts abgebucht und keine Coins gutgeschrieben.
+// Free ist die echte Basis; Plus/Premium/VIP nur geplant.
+const PAYWALL_TIERS153 = Object.freeze([
+  Object.freeze({ id: 'free', label: 'Free', price_eur_month: 0, coins_bonus: 0, boost: false, super_like_per_day: 1, verification_free: true, planned: false, purchasable: false, real_money_enabled: false, status: 'active_free', granted_now: true }),
+  Object.freeze({ id: 'plus', label: 'Plus', price_eur_month: 9.99, coins_bonus: 500, boost: true, super_like_per_day: 5, verification_free: true, planned: true, purchasable: false, real_money_enabled: false, status: 'planned_not_active', granted_now: false, coins_bonus_granted_now: 0 }),
+  Object.freeze({ id: 'premium', label: 'Premium', price_eur_month_min: 19.99, price_eur_month_max: 24.99, coins_bonus: 1500, boost: true, super_like_per_day: 10, verification_free: true, planned: true, purchasable: false, real_money_enabled: false, status: 'planned_not_active', granted_now: false, coins_bonus_granted_now: 0 }),
+  Object.freeze({ id: 'vip', label: 'VIP', price_eur_month_min: 39.99, price_eur_month_max: 49.99, coins_bonus: 4000, boost: true, super_like_per_day: 25, verification_free: true, planned: true, purchasable: false, real_money_enabled: false, status: 'planned_not_active', granted_now: false, coins_bonus_granted_now: 0 }),
+]);
 function walletView(w, user) {
   const coinsEur = w.coins * COIN_EUR, diamondsEur = w.diamonds * DIAMOND_EUR;
   const totalEur = Math.round((coinsEur + diamondsEur) * 100) / 100;
@@ -4182,6 +4741,12 @@ function walletView(w, user) {
     premium_purchase_currency: 'coins_or_diamonds',
     premium_real_money_purchase_enabled: false,
     premium_extras_only: true, premium_required_for_basic: false, // 92/4667
+    // 153/KI25+KI26: VIP aktuell kein eigenes kaufbares Produkt
+    // (Premium-Alias), nur GEPLANTE eigene Stufe. Basis frei.
+    vip_separate_product: false, vip_is_premium_alias: true, vip_planned_separate_tier: true, vip_currently_purchasable: false,
+    paywall_tiers150: PAYWALL_TIERS153,
+    paywall_real_money_enabled: false, verification_free: true,
+    extras_available: ['wer_mag_mich', 'super_herzen', 'boost', 'highlight'],
   };
 }
 const walletTablesByDb = new WeakMap();
@@ -4374,6 +4939,7 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   const txExtra = await extraNotNullCols(env, 'wallet_transactions',
     ['id', 'user_id', 'kind', 'coins_delta', 'diamonds_delta',
      'coins_after', 'diamonds_after', 'idempotency_key', 'meta', 'created_at']);
+  const claim150 = randomToken(16); // 150: nur eigener Claim darf buchen
   const walletStmts = [
     env.DB.prepare(
       `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta${txExtra.map((c) => ',' + c.name).join('')})
@@ -4381,14 +4947,14 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
        WHERE w.user_id=?1 AND w.coins+?3>=0 AND w.diamonds+?4>=0
          AND w.coins+?3<=?7 AND w.diamonds+?4<=?7
          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
-      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), Number.MAX_SAFE_INTEGER,
+      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify({ ...meta, _claim150: claim150 }), Number.MAX_SAFE_INTEGER,
         ...txExtra.map((c) => c.value)),
     env.DB.prepare(
       `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
        WHERE user_id=?4 AND coins+?1>=0 AND diamonds+?2>=0
          AND coins+?1<=?5 AND diamonds+?2<=?5
-         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?6)`)
-      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, key),
+         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?6 AND t.meta LIKE ?7)`)
+      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, key, '%"_claim150":"' + claim150 + '"%'),
   ];
   // 107/6165: ohne DB.batch (lokaler Shim) sequenziell mit
   // denselben >=0-Guards (bis 0, nie negativ) statt 500;
@@ -4522,9 +5088,11 @@ async function walletExchange(env, req, user, body) {
     'recipient_user_id', 'gift_to_user_id', 'to_user_id', 'user_id',
     'all_in', 'use_all_balance', 'all_balance'].includes(k)))
     return fail(400, 'exchange_field_unsupported', 'Diese Angabe gibt es beim Tauschen nicht. Es wurde nichts getauscht.');
-  // Haupt-Admin tauscht fair ohne Spread, exakt gerundet per
-  // BigInt (Coins->Diamanten (n*149+50)/100, Diamanten->Coins
-  // (n*100+74)/149), bis zum vollen Stand. Andere: 10% Spread.
+  // Haupt-Admin tauscht fair ohne Spread per BigInt, aber
+  // 148/10261 nie aufgerundet: Aufrunden war per Split Mint
+  // (2 Coins -> 3 Diamanten -> 3x 1 Diamant -> 3 Coins).
+  // Abrunden verliert <1 Zieleinheit, erzeugt nie Guthaben;
+  // Mindest-1-Coin nur fuer den vollen Rest (unten).
   const main = isMainAdmin(user);
   // 100/5465: Kurs exakt rational per BigInt fuer ALLE (Float
   // rundete bei Riesenbetraegen falsch und konnte Zielbetrag
@@ -4534,12 +5102,12 @@ async function walletExchange(env, req, user, body) {
     if (Number.isSafeInteger(amt)) {
       const a = BigInt(amt);
       return direction === 'coins_to_diamonds'
-        ? Number(main ? (a * 149n + 50n) / 100n : (a * 1341n) / 1000n)
-        : Number(main ? (a * 100n + 74n) / 149n : (a * 90n) / 149n);
+        ? Number(main ? (a * 149n) / 100n : (a * 1341n) / 1000n)
+        : Number(main ? (a * 100n) / 149n : (a * 90n) / 149n);
     }
     return direction === 'coins_to_diamonds'
-      ? (main ? Math.round(amt * 149 / 100) : Math.floor(amt * 1341 / 1000))
-      : (main ? Math.round(amt * 100 / 149) : Math.floor(amt * 90 / 149));
+      ? Math.floor(amt * (main ? 149 / 100 : 1341 / 1000))
+      : Math.floor(amt * (main ? 100 / 149 : 90 / 149));
   };
   const expectedFail = (gotAmount) => {
     for (const f of ['to_amount', 'expected_amount', 'expected_coins', 'expected_diamonds', 'receive_amount']) {
@@ -4603,6 +5171,28 @@ async function walletExchange(env, req, user, body) {
   // exakt bruchteilig gutschreiben (Diamanten/Coins REAL),
   // alles tauschen bis 0 geht immer, nie negativ.
   if (gotAmount <= 0) {
+    // 147/10151: Mindest-1-Coin fuer Kleinst-Diamanten war
+    // splittbar (0,01 D -> 1 C, beliebig oft = Guthaben
+    // erzeugen). Nur der volle Rest (all_in bzw. Betrag =
+    // ganzer Stand) darf so auf exakt 0 gehen; Teilbetraege
+    // unter 1 Coin ehrlich ablehnen, nichts abbuchen.
+    if (direction === 'diamonds_to_coins' && !allIn) {
+      const w147 = await getWallet(env, user);
+      if (amount !== w147.diamonds)
+        return fail(400, 'amount_too_small',
+          'Betrag zu klein fuer 1 Coin. Bitte mehr Diamanten tauschen oder mit Max den vollen Rest tauschen (dann exakt 0). Es wurde nichts getauscht.',
+          { reason: 'amount_too_small', retryable: false, balance_unchanged: true });
+    }
+    // 149/10351: Mindest-1-Coin fuer <1 Diamant war ein
+    // Geschenk-Kreislauf (1 Coin Geschenk -> 0,75 Diamanten
+    // Host -> voller Rest -> 1 Coin -> wieder Geschenk ...,
+    // Wallet nie leer, Ranking/Gift-Coins endlos farmbar).
+    // Unter 1 Diamant ehrlich zu klein, nichts abbuchen;
+    // Rest erst auf >=1 auffuellen, dann Max bis exakt 0.
+    if (direction === 'diamonds_to_coins' && amount < 1)
+      return fail(400, 'amount_too_small',
+        'Rest unter 1 Diamant ist zu klein fuer 1 Coin. Bitte erst auf mindestens 1 Diamant auffuellen (z. B. 1 Coin tauschen), dann mit Max den vollen Rest tauschen (danach exakt 0). Es wurde nichts getauscht.',
+        { reason: 'amount_too_small', retryable: false, balance_unchanged: true });
     // 139/9367: Klein-Diamanten (0,5) gaben Bruch-Coins und
     // scheiterten am DB-Guard (503, Quelle nie 0). Coins sind
     // ganzzahlig: mind. 1 Coin, Quelle wird exakt 0. Diamanten-
@@ -4614,8 +5204,8 @@ async function walletExchange(env, req, user, body) {
   if (!Number.isFinite(gotAmount) || gotAmount > Number.MAX_SAFE_INTEGER)
     return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
   if (!(gotAmount > 0)) return fail(400, 'amount_too_small', 'Betrag zu klein.');
-  const coinsDelta = direction === 'coins_to_diamonds' ? -amount : gotAmount;
-  const diamondsDelta = direction === 'coins_to_diamonds' ? gotAmount : -amount;
+  let coinsDelta = direction === 'coins_to_diamonds' ? -amount : gotAmount;
+  let diamondsDelta = direction === 'coins_to_diamonds' ? gotAmount : -amount;
   const expFail = expectedFail(gotAmount);
   if (expFail) return expFail;
   // 100/5465: Retry desselben Tauschs = duplicate ohne Rate-
@@ -4648,7 +5238,34 @@ async function walletExchange(env, req, user, body) {
     }
   }
   if (!(await rateOk(env, user, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
-  const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
+  let result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
+  /* 153/12138: Alles-Tausch ohne festen Betrag ist atomar bis 0:
+     aendert eine parallele Buchung den Stand zwischen Lesen und
+     Batch, scheiterte der Tausch ehrlich-aber-falsch mit 402,
+     obwohl 'alles' den neuen Vollstand meint. Nur dann (kein
+     amount, kein erwarteter Zielbetrag - Bestaetigung gilt fuer
+     'alles', nicht fuer eine Zahl) mit demselben Key neu lesen
+     und den neuen vollen Stand in einem atomaren Batch tauschen.
+     Mit festem Betrag bleibt es beim ehrlichen Nein. */
+  for (let retry153 = 0; !result && allIn && !amountGiven && retry153 < 3
+      && !['to_amount','expected_amount','expected_coins','expected_diamonds','receive_amount']
+        .some((f) => body[f] !== undefined); retry153++) {
+    const w153 = await getWallet(env, user);
+    const bal153 = srcCur === 'coins' ? w153.coins : w153.diamonds;
+    if (!(bal153 > 0) || bal153 === amount) break;
+    if (direction === 'diamonds_to_coins' && bal153 < 1)
+      return fail(400, 'amount_too_small',
+        'Rest unter 1 Diamant ist zu klein fuer 1 Coin. Es wurde nichts getauscht.',
+        { reason: 'amount_too_small', retryable: false, balance_unchanged: true });
+    amount = bal153;
+    gotAmount = convert(amount);
+    if (gotAmount <= 0) gotAmount = direction === 'coins_to_diamonds'
+      ? amount * (main ? 149 / 100 : 1341 / 1000) : 1;
+    if (!(gotAmount > 0) || gotAmount > Number.MAX_SAFE_INTEGER) break;
+    coinsDelta = direction === 'coins_to_diamonds' ? -amount : gotAmount;
+    diamondsDelta = direction === 'coins_to_diamonds' ? gotAmount : -amount;
+    result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
+  }
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
   if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
   if (result?.too_small) return fail(400, 'amount_too_small', 'Betrag zu klein für diesen Guthabenstand. Es wurde nichts getauscht.'); // 122/7664
@@ -4696,7 +5313,7 @@ async function createReport(env, req, user, body) {
   const context = body.context == null ? 'profile' : body.context;
   if (!['dating', 'chat', 'profile'].includes(context)) return fail(400, 'invalid_context', 'Ungültiger Melde-Kontext.');
   if (!body.target_username) return fail(400, 'target_required', 'Bitte gemeldeten Nutzer angeben.');
-  if (!(await limitBy(env, req, 'report', String(user.id), 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Meldungen.');
+  if (!(await limitBy(env, req, 'report', String(user.id), 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Meldungen.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
   let targetId = null;
   if (body.target_username) {
     const t = await first(env, `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1`, usernameKey(body.target_username)); // 93+97/5161
@@ -4764,15 +5381,15 @@ const FLAG_DEFAULTS146 = {
 };
 const RETENTION146 = [
   { data: 'Abgelaufene Sitzungen', days: 7,
-    rule: 'Sitzungen werden 7 Tage nach Ablauf geloescht.' },
+    rule: 'Faellig 7 Tage nach Ablauf; geloescht wird beim Admin-Loeschfristen-Lauf in der App (nicht automatisch).' },
   { data: 'E-Mail-Links (bestaetigen/zuruecksetzen)', days: 30,
-    rule: 'Verbrauchte oder abgelaufene Links werden nach 30 Tagen geloescht.' },
+    rule: 'Faellig 30 Tage nach Verbrauch/Ablauf; geloescht wird beim Admin-Loeschfristen-Lauf (nicht automatisch).' },
   { data: 'Rate-Limit-Zaehler', days: 7,
-    rule: 'Zaehler-Fenster aelter als 7 Tage werden geloescht.' },
+    rule: 'Faellig nach 7 Tagen; geloescht wird beim Admin-Loeschfristen-Lauf (nicht automatisch).' },
   { data: 'Live-Signaling (WebRTC)', days: 7,
-    rule: 'Signaling-Nachrichten werden nach 7 Tagen geloescht.' },
+    rule: 'Faellig nach 7 Tagen; geloescht wird beim Admin-Loeschfristen-Lauf, alte Signale raeumt die App zusaetzlich laufend weg.' },
   { data: 'Offene Invite-Zuordnung ohne Bestaetigung', days: 180,
-    rule: 'Nicht bestaetigte Invite-Zuordnungen werden nach 180 Tagen geloescht.' },
+    rule: 'Faellig nach 180 Tagen; geloescht wird beim Admin-Loeschfristen-Lauf (nicht automatisch).' },
   { data: 'Konto-Daten', days: null,
     rule: 'Bleiben, bis du das Konto loeschst (Passwort + LÖSCHEN). Dann werden Konto, Sitzungen und eigene Inhalte geloescht.' },
   { data: 'Fehlerdatei auf dem Geraet', days: null,
@@ -4812,12 +5429,20 @@ async function ensureZusatz146(env) {
          CHECK(status IN ('pending','completed')),
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        completed_at TEXT)`,
+    // 148/10262: Refund-Revoke-Marker (atomar mit Entzug +
+    // Ledger + Wallet in einer Batch, cap_at = neues Ablauf-
+    // Ende nach Abzug der gekauften Dauer, s. coinRefund146).
+    `CREATE TABLE IF NOT EXISTS coin_refund_revokes148(
+       purchase_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+       token TEXT NOT NULL, cap_at TEXT,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS profile_thumbs146(
        user_id INTEGER NOT NULL, kind TEXT NOT NULL
          CHECK(kind IN ('avatar','banner')),
        mime TEXT NOT NULL, data_base64 TEXT NOT NULL,
        byte_size INTEGER NOT NULL, width INTEGER NOT NULL,
        height INTEGER NOT NULL, etag TEXT NOT NULL,
+       main_etag TEXT, /*155/12991*/
        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        PRIMARY KEY(user_id,kind))`,
   ];
@@ -4825,8 +5450,8 @@ async function ensureZusatz146(env) {
 }
 async function flagRow146(env, key) {
   await ensureZusatz146(env);
-  const row = await first(env,
-    'SELECT * FROM feature_flags146 WHERE key=?1', key).catch(() => null);
+  const row = await first(env, // 150 fail-closed: DB-Fehler = Fehler, nie Default AN
+    'SELECT * FROM feature_flags146 WHERE key=?1', key);
   const def = FLAG_DEFAULTS146[key];
   if (row) return { key, enabled: strictFlag(row.enabled),
     rollout_percent: Math.max(0, Math.min(100,
@@ -4845,11 +5470,17 @@ async function flagForUser146(env, userId, key) {
 }
 async function ownFeatureFlags146(env, user) {
   await ensureZusatz146(env);
-  const rows = await all(env, 'SELECT key FROM feature_flags146').catch(() => []);
-  const keys = [...new Set([...Object.keys(FLAG_DEFAULTS146),
-    ...rows.map((r) => String(r.key))])].sort();
+  // 147: Nur wirklich eingebaute Flags zeigen. Unbekannte
+  // DB-Keys (Altbestand/Admin-Tippfehler) waren als aktive
+  // Variante B sichtbar, obwohl nichts dahinter steckt.
+  const keys = Object.keys(FLAG_DEFAULTS146).sort();
   const flags = [];
-  for (const key of keys) flags.push(await flagForUser146(env, user.id, key));
+  for (const key of keys) {
+    const f = await flagForUser146(env, user.id, key);
+    // Admin-Beschreibung ist interne Notiz, nie an Nutzer.
+    if (f) flags.push({ ...f,
+      description: FLAG_DEFAULTS146[key].description });
+  }
   return json(200, { ok: true, flags,
     note: 'Variante B = aktiv im Rollout, A = Kontrolle/aus. Zuordnung ist stabil pro Konto.' });
 }
@@ -4857,19 +5488,29 @@ async function referralCodeFor146(env, user) {
   await ensureZusatz146(env);
   const existing = await first(env,
     'SELECT code FROM invite_codes146 WHERE user_id=?1', user.id);
-  if (existing?.code) return existing.code;
+  if (existing?.code && /^[A-Z0-9-]{4,32}$/.test(existing.code))
+    return existing.code;
+  /*153/12285: Junk-Code (Altbestand) ist bei Registrierung
+    ungueltig - ehrlich durch neuen echten Code ersetzen
+    statt unbrauchbaren Code zu teilen. Update nur, wenn
+    die Zeile noch den Junk-Wert traegt (Race-sicher).*/
   for (let i = 0; i < 8; i++) {
     const code = ('FLV-' + randomToken(9).replace(/[^A-Za-z0-9]/g, '')
       .toUpperCase().slice(0, 8)).slice(0, 12);
     if (code.length < 8) continue;
-    const ins = await run(env,
-      'INSERT OR IGNORE INTO invite_codes146(user_id,code) VALUES(?1,?2)',
-      user.id, code).catch(() => null);
+    const ins = existing?.code
+      ? await run(env,
+        'UPDATE invite_codes146 SET code=?2 WHERE user_id=?1 AND code=?3',
+        user.id, code, existing.code).catch(() => null)
+      : await run(env,
+        'INSERT OR IGNORE INTO invite_codes146(user_id,code) VALUES(?1,?2)',
+        user.id, code).catch(() => null);
     if (ins?.meta?.changes) return code;
     const again = await first(env,
       'SELECT code FROM invite_codes146 WHERE user_id=?1', user.id)
       .catch(() => null);
-    if (again?.code) return again.code;
+    if (again?.code && /^[A-Z0-9-]{4,32}$/.test(again.code))
+      return again.code;
   }
   throw new Error('referral_code_unavailable');
 }
@@ -4877,14 +5518,46 @@ async function referralView146(env, user) {
   if (strictFlag(user.is_test_bot))
     return fail(403, 'test_bot_no_referral',
       'Test-Bots bekommen keine Invite-Belohnung.');
+  /*153/12285: Registrierung lehnt Code von unverifizierten/
+    gesperrten/deaktivierten Einladern ab - solchen Code gar
+    nicht erst als teilbar ausgeben (Fake-Einladung).*/
+  if (!verifiedAt(user) || presentTs(user.deactivated_at)
+      || ((strictFlag(user.is_banned) || activeSuspensionUntil(user))
+        && !isMainAdmin(user)))
+    return fail(403, 'referral_not_available',
+      'Einladen geht erst mit bestätigter E-Mail und aktivem Konto.');
   const code = await referralCodeFor146(env, user);
+  await ensureWalletTables(env); // 149/10355 Ledger echt lesbar
+  // 149/10355: Wallet-Buchung und Status-Flip sind zwei
+  // Schritte (Ledger-Key macht sie idempotent). Stand die
+  // Buchung schon, der Flip aber noch nicht, meldete die
+  // Ansicht pending/0 Coins, obwohl die Coins echt da
+  // waren. Gezaehlt wird deshalb der echte Ledger-Stand:
+  // gebucht = rewarded, egal ob der Flip schon steht.
+  /*153/12285: Offen nur echte, noch belohnbare Eingeladene
+    (existiert, kein Bot, nicht gesperrt/deaktiviert);
+    Verdient nie ueber der echten Belohnung pro Konto -
+    Junk-reward_coins/Ledger blaest keine Fake-Coins auf.*/
   const counts = await first(env,
     `SELECT
-       SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,
-       SUM(CASE WHEN status='rewarded' THEN 1 ELSE 0 END) AS rewarded,
-       COALESCE(SUM(CASE WHEN status='rewarded' THEN reward_coins ELSE 0 END),0)
-         AS coins_earned
-     FROM referrals146 WHERE inviter_id=?1`, user.id);
+       SUM(CASE WHEN r.status='pending' AND t.id IS NULL
+             AND iu.id IS NOT NULL
+             AND NOT ((typeof(iu.is_test_bot) IN ('integer','real') AND iu.is_test_bot>0) OR lower(trim(CAST(COALESCE(iu.is_test_bot,'') AS TEXT))) IN ('1','true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t'))
+             AND NOT ((typeof(iu.is_banned) IN ('integer','real') AND iu.is_banned>0) OR lower(trim(CAST(COALESCE(iu.is_banned,'') AS TEXT))) IN ('1','true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t'))
+             AND (iu.deactivated_at IS NULL OR iu.deactivated_at='')
+             THEN 1 ELSE 0 END) AS pending,
+       SUM(CASE WHEN r.status='rewarded' OR t.id IS NOT NULL
+             THEN 1 ELSE 0 END) AS rewarded,
+       COALESCE(SUM(CASE WHEN r.status='rewarded' OR t.id IS NOT NULL
+             THEN MIN(MAX(COALESCE(t.coins_delta, r.reward_coins, 0),0),
+                      ${REFERRAL_REWARD_COINS146})
+             ELSE 0 END),0) AS coins_earned
+     FROM referrals146 r
+     LEFT JOIN users iu ON iu.id=r.invitee_id
+     LEFT JOIN wallet_transactions t
+       ON t.user_id=r.inviter_id AND t.kind='referral_reward'
+      AND t.idempotency_key='referral146-' || r.invitee_id
+     WHERE r.inviter_id=?1`, user.id);
   const flag = await flagForUser146(env, user.id, 'referral_reward');
   return json(200, { ok: true, code,
     invite_link: `https://flivanto.pages.dev/?ref=${encodeURIComponent(code)}`,
@@ -4893,6 +5566,10 @@ async function referralView146(env, user) {
     pending: Number(counts?.pending) || 0,
     rewarded: Number(counts?.rewarded) || 0,
     coins_earned: Number(counts?.coins_earned) || 0,
+    reward_only_after_verified_registration: true, // 147/10156
+    share_text: 'Komm zu Flivanto: '
+      + `https://flivanto.pages.dev/?ref=${encodeURIComponent(code)}`
+      + ` (Code ${code})`,
     rule: 'Belohnung gibt es erst, wenn die eingeladene Person sich echt registriert UND ihre E-Mail bestaetigt hat. Pro eingeladenem Konto genau einmal.' });
 }
 // Nur nach echter Bestaetigung aufrufen. Wallet-Buchung ist per
@@ -4911,8 +5588,16 @@ async function rewardReferral146(env, inviteeId) {
   if (!invitee || !inviter || invitee.id === inviter.id
       || strictFlag(invitee.is_test_bot) || strictFlag(inviter.is_test_bot)
       || !verifiedAt(invitee) || !verifiedAt(inviter)
-      || (strictFlag(inviter.is_banned) && !isMainAdmin(inviter))
-      || presentTs(inviter.deactivated_at)) return { rewarded: false };
+      /*153/12285: gesperrter/deaktivierter Eingeladener oder
+        Einlader erzeugt keine Belohnung (Fake-Teilnehmer);
+        153/12204: Hauptadmin per Name nie gesperrt.*/
+      || (strictFlag(invitee.is_banned) && !isMainAdminName(invitee))
+      || (strictFlag(inviter.is_banned) && !isMainAdminName(inviter))
+      || presentTs(invitee.deactivated_at)
+      || presentTs(inviter.deactivated_at)
+      || (activeSuspensionUntil(invitee) && !isMainAdminName(invitee))
+      || (activeSuspensionUntil(inviter) && !isMainAdminName(inviter)))
+    return { rewarded: false };
   const flag = await flagForUser146(env, inviter.id, 'referral_reward');
   if (!flag?.active) return { rewarded: false, flag_off: true };
   const result = await applyWalletDelta(env, inviter,
@@ -4927,10 +5612,20 @@ async function rewardReferral146(env, inviteeId) {
   return { rewarded: true, duplicate: !!result.duplicate };
 }
 function creatorStatus146() {
+  // 147/10155: ehrlich vorbereitet, nichts aktiv, keine
+  // sensiblen Daten einsammeln (keine IBAN/Ausweis/Steuer-ID),
+  // solange Auszahlung/KYC/Steuern/Rechnungen nicht stehen.
   return { payout_active: false, kyc_active: false, tax_active: false,
     invoices_active: false, real_money_active: false,
+    collect_sensitive_data: false,
     status: 'nicht aktiv',
-    message: 'Creator-Auszahlung, KYC, Steuern und Rechnungen sind nicht aktiv. Es gibt kein Echtgeld und keine Auszahlung; Coins/Diamanten sind nur App-Guthaben.' };
+    prepared_steps: [
+      { step: 'Auszahlungs-Anbieter (PayPal Business/Stripe) echt verbinden', done: false },
+      { step: 'KYC/Identitaetspruefung ueber den Anbieter aktivieren', done: false },
+      { step: 'Steuerliche Erfassung und Rechnungen/Gutschriften klaeren', done: false },
+      { step: 'Creator-Bedingungen und Mindest-Auszahlung veroeffentlichen', done: false },
+    ],
+    message: 'Creator-Auszahlung, KYC, Steuern und Rechnungen sind nicht aktiv und nur vorbereitet. Es gibt kein Echtgeld und keine Auszahlung; Coins/Diamanten sind nur App-Guthaben. Bitte keine IBAN, Ausweis- oder Steuerdaten senden.' };
 }
 async function privacyView146(env, user) {
   await ensureZusatz146(env);
@@ -4962,30 +5657,68 @@ async function setPrivacy146(env, user, body) {
   const cur = await first(env,
     'SELECT * FROM user_privacy146 WHERE user_id=?1', user.id).catch(() => null);
   let prevVisibility = cur?.prev_visibility || null;
+  const wasDiscreet148 = strictFlag(cur?.discreet_mode);
   // Echte Wirkung: Dezent an = Profil privat (Suche/Fremdprofil
   // folgen account_visibility), aus = vorherige Sichtbarkeit zurueck.
+  /*148/10227: manuell privat + Dezent an/aus machte das
+    Profil oeffentlich (prev war null -> 'public'); und ein
+    fehlgeschlagenes Visibility-Update meldete trotzdem
+    'Profil privat, Dating versteckt'. Jetzt: vorherige
+    Sichtbarkeit ehrlich merken (auch 'private') und den
+    DB-Stand verifizieren, sonst ehrlich 503, nichts gesetzt. */
   try {
     await run(env, 'INSERT OR IGNORE INTO profiles(user_id) VALUES(?1)', user.id);
     const prof = await first(env,
       'SELECT account_visibility FROM profiles WHERE user_id=?1', user.id)
       .catch(() => null);
-    if (want && prof && prof.account_visibility !== 'private')
+    if (want && !wasDiscreet148)
       prevVisibility = ['public', 'followers', 'private']
-        .includes(prof.account_visibility) ? prof.account_visibility : 'public';
+        .includes(prof?.account_visibility) ? prof.account_visibility : 'public';
+    const targetVis148 = want ? 'private' : (prevVisibility || 'public');
     await run(env,
       'UPDATE profiles SET account_visibility=?1 WHERE user_id=?2',
-      want ? 'private' : (prevVisibility || 'public'), user.id);
+      targetVis148, user.id);
+    const check148 = await first(env,
+      'SELECT account_visibility FROM profiles WHERE user_id=?1', user.id);
+    if (check148?.account_visibility !== targetVis148)
+      throw new Error('visibility_not_saved');
     if (!want) prevVisibility = null;
-  } catch { /* Alt-Schema ohne Spalte: Modus steht trotzdem */ }
-  await run(env,
-    `INSERT INTO user_privacy146(user_id,discreet_mode,prev_visibility,updated_at)
-     VALUES(?1,?2,?3,?4)
-     ON CONFLICT(user_id) DO UPDATE SET discreet_mode=excluded.discreet_mode,
-       prev_visibility=excluded.prev_visibility, updated_at=excluded.updated_at`,
-    user.id, want, prevVisibility, nowIso());
+  } catch {
+    return fail(503, 'discreet_not_saved',
+      'Dezent-Modus konnte gerade nicht sicher gespeichert werden. Es wurde nichts geändert.',
+      { retryable: true });
+  }
+  // 153/12266: Reihenfolge war beim Ausschalten unsicher -
+  // Sichtbarkeit wurde oeffentlich, bevor discreet_mode=0
+  // stand; scheiterte der zweite Schreibvorgang, war das
+  // Profil oeffentlich bei Dezent=an. Jetzt verifizieren
+  // und bei Fehler Sichtbarkeit auf privat zurueckrollen.
+  try {
+    await run(env,
+      `INSERT INTO user_privacy146(user_id,discreet_mode,prev_visibility,updated_at)
+       VALUES(?1,?2,?3,?4)
+       ON CONFLICT(user_id) DO UPDATE SET discreet_mode=excluded.discreet_mode,
+         prev_visibility=excluded.prev_visibility, updated_at=excluded.updated_at`,
+      user.id, want, prevVisibility, nowIso());
+    const verify153 = await first(env,
+      'SELECT discreet_mode FROM user_privacy146 WHERE user_id=?1', user.id);
+    if (strictFlag(verify153?.discreet_mode) !== !!want)
+      throw new Error('privacy_not_saved');
+  } catch {
+    try { await run(env,
+      "UPDATE profiles SET account_visibility='private' WHERE user_id=?1",
+      user.id); } catch { /* best effort, nie oeffentlich lassen */ }
+    return fail(503, 'discreet_not_saved',
+      'Dezent-Modus konnte gerade nicht sicher gespeichert werden. Dein Profil bleibt privat, bitte erneut versuchen.',
+      { retryable: true });
+  }
   return json(200, { ok: true, discreet_mode: !!want,
+    /*147/10125 Wirkung ehrlich: Dating versteckt + Matches
+      pausiert (nicht geloescht), Aus stellt Sichtbarkeit
+      wieder her. Dating endgueltig pausieren ist getrennt
+      im Dating (Matches enden dann). */
     message: want
-      ? 'Dezent-Modus an: Dein Profil ist privat, Stadt/Distanz bleiben versteckt.'
+      ? 'Dezent-Modus an: Profil privat, im Dating versteckt, Matches pausiert (nicht gelöscht), Stadt/Distanz versteckt.'
       : 'Dezent-Modus aus: Deine vorherige Profil-Sichtbarkeit gilt wieder.' });
 }
 async function profileTips146(env, user) {
@@ -5014,8 +5747,13 @@ async function profileTips146(env, user) {
   const checks = [
     ['display_name', 'Anzeigename', !!String(src.display_name || '').trim(),
       'Gib dir einen klaren Anzeigenamen.'],
+    /*147/10126 Nur echtes eigenes Bild zaehlt: irgendein
+      avatar_url-Text (fremd/kaputt/entfernt) machte den
+      Tipp faelschlich 'da'. Eigener Pfad oder Media-Zeile. */
     ['avatar', 'Profilbild',
-      Number(src.has_avatar) > 0 || !!String(src.avatar_url || '').trim(),
+      Number(src.has_avatar) > 0
+        || /^\/api\/profile\/avatar\/[A-Za-z0-9._-]+(\?v=[a-f0-9]{8,64})?$/
+          .test(String(src.avatar_url || '').trim()),
       'Lade ein Profilbild hoch – Profile mit Bild werden eher angesehen.'],
     ['banner', 'Banner', Number(src.has_banner) > 0,
       'Ein Banner macht dein Profil persoenlicher.'],
@@ -5025,16 +5763,58 @@ async function profileTips146(env, user) {
       'Trage Interessen ein, damit andere Gespraechsstoff finden.'],
     ['links', 'Links', Array.isArray(links) && links.length > 0,
       'Optional: verlinke ein oeffentliches Profil von dir.'],
+    /*147 Junk-Zeitstempel ist kein selbst erstelltes
+      Dating-Profil (wie hasDatingProfile im Dating-Gate). */
     ['dating', 'Dating-Profil',
-      presentTs(src.dating_profile_created_at),
+      typeof src.dating_profile_created_at === 'string'
+        && /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/
+          .test(src.dating_profile_created_at.trim())
+        && src.dating_profile_created_at.trim() >= '2000-01-01',
       'Erstelle ein Dating-Profil, wenn du im Dating sichtbar sein willst.'],
   ];
   const done = checks.filter((c) => c[2]).length;
+  /*147 Ehrlich regelbasiert, keine KI: nur echte Felder. */
   return json(200, { ok: true, enabled: true,
+    source: 'rules', ai: false,
+    note: 'Regelbasierte Tipps aus deinen echten Profilfeldern – keine KI, nichts erfunden.',
     completeness_percent: Math.round(done * 100 / checks.length),
     fields: checks.map((c) => ({ key: c[0], label: c[1], done: c[2] })),
     tips: checks.filter((c) => !c[2]).map((c) => c[3]) });
 }
+// 148/10262-10265: Coin-Erstattung atomar + ehrlich.
+// - Nur echte Zeit-Entitlements (Premium/Boost/Effekt) sind
+//   erstattbar; Coin-/Diamanten-Pakete + Live-Abo nicht (Host-
+//   Diamanten sind schon gutgeschrieben, Rueckbuchung wuerde
+//   Guthaben erzeugen oder den Host ins Minus ziehen).
+// - Abgelaufene/verbrauchte Leistung: keine Erstattung.
+// - Stapelung: Erstattung zieht genau die gekaufte Dauer vom
+//   Gesamt-Ende ab (cap_at im Marker), nicht das ganze Paket
+//   (30d+7d gestapelt, 30d erstattet = 7d bleiben, nicht 37d;
+//   gleiches Paket 2x, 1x erstattet = halbe Zeit bleibt).
+// - Entzug + Ledger-Claim + Wallet-Gutschrift + Abschluss in
+//   EINER D1-Batch (Marker-Token): parallele Refunds koennen
+//   nie Coins gutgeschrieben bekommen, bevor der Entzug steht.
+const REFUND_DAYS148 = {
+  premium_7d: 7, premium_30d: 30, premium_90d: 90,
+  boost_profile_24h: 1, boost_dating_7d: 7,
+  highlight_profile_7d: 7, profile_frame_neon: 30,
+  profile_name_flame: 30, profile_badge_king: 30,
+  live_hearts: 30, live_fire: 30, live_crown: 30,
+};
+const REFUND_CATS148 = ['premium', 'boosts', 'profile_effects', 'live_effects'];
+// 149/10352: Item und Kategorie muessen zusammenpassen
+// (premium_7d in 'boosts' zeigte Erstattung, Server lehnte
+// dann ab bzw. suchte das Entitlement in der falschen Art).
+const REFUND_ITEM_CAT149 = {
+  premium_7d: 'premium', premium_30d: 'premium', premium_90d: 'premium',
+  boost_profile_24h: 'boosts', boost_dating_7d: 'boosts',
+  highlight_profile_7d: 'profile_effects',
+  profile_frame_neon: 'profile_effects',
+  profile_name_flame: 'profile_effects',
+  profile_badge_king: 'profile_effects',
+  live_hearts: 'live_effects', live_fire: 'live_effects',
+  live_crown: 'live_effects',
+};
 async function coinRefund146(env, user, body) {
   if (hasForeignField(body, ['purchase_id'])
       || !Number.isSafeInteger(body.purchase_id) || body.purchase_id < 1)
@@ -5051,87 +5831,279 @@ async function coinRefund146(env, user, body) {
       || Number(purchase.price_amount) < 1 || !strictFlag(purchase.applied))
     return fail(409, 'refund_coins_only',
       'Erstattung geht nur fuer abgeschlossene Coin-Kaeufe, nie Echtgeld. Es wurde nichts erstattet.');
+  const days148 = REFUND_DAYS148[purchase.item_id];
+  if (!days148 || REFUND_ITEM_CAT149[purchase.item_id] !== purchase.category
+      || purchase.grant_type !== 'entitlement')
+    return fail(409, 'refund_not_supported',
+      'Dieser Kauf ist nicht erstattbar (nur Premium/Boost/Effekt mit Coin-Preis). Es wurde nichts erstattet und nichts veraendert.');
   const coins = Number(purchase.price_amount);
   const createdRaw = String(purchase.created_at || '');
   const createdMs = Date.parse(createdRaw.replace(' ', 'T')
     + (/Z$/.test(createdRaw) ? '' : 'Z'));
-  if (!Number.isFinite(createdMs) || Date.now() - createdMs > 14 * 86400e3)
+  // 149/10352: Kaufdatum in der Zukunft (Alt-/Junk-Zeile)
+  // war ewig innerhalb der 14 Tage erstattbar.
+  if (!Number.isFinite(createdMs) || createdMs > Date.now() + 300000
+      || Date.now() - createdMs > 14 * 86400e3)
     return fail(409, 'refund_window_closed',
       'Coin-Erstattung geht nur innerhalb von 14 Tagen nach dem Kauf. Es wurde nichts erstattet.');
-  const claim = await run(env,
-    `INSERT OR IGNORE INTO coin_refunds146(purchase_id,user_id,coins,status)
-     VALUES(?1,?2,?3,'pending')`, purchase.id, user.id, coins);
   const existing = await first(env,
-    'SELECT * FROM coin_refunds146 WHERE purchase_id=?1', purchase.id);
+    'SELECT * FROM coin_refunds146 WHERE purchase_id=?1', purchase.id)
+    .catch(() => null);
   if (existing && existing.user_id !== user.id)
     return fail(404, 'purchase_not_found', 'Kauf nicht gefunden.');
   if (existing?.status === 'completed')
     return json(200, { ok: true, duplicate: true, refunded_coins: coins,
       wallet: walletView(await getWallet(env, user), user) });
-  if (claim.meta?.changes) {
-    // Anspruch echt zuruecknehmen, sonst Coins + Leistung doppelt.
-    let revoked = false;
-    try {
-      if (purchase.category === 'premium') {
-        const upd = await run(env,
-          `UPDATE user_entitlements
-             SET expires_at=datetime('now'),
-                 cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),
-                 updated_at=CURRENT_TIMESTAMP
-           WHERE user_id=?1 AND item_id=?2 AND quantity>=1
-             AND datetime(expires_at) IS NOT NULL
-             AND datetime(expires_at)>datetime('now')`,
-          user.id, purchase.item_id);
-        revoked = !!upd.meta?.changes;
-      } else {
-        const upd = await run(env,
-          `UPDATE user_entitlements SET quantity=quantity-1,
-             updated_at=CURRENT_TIMESTAMP
-           WHERE user_id=?1 AND item_id=?2 AND quantity>=1`,
-          user.id, purchase.item_id);
-        revoked = !!upd.meta?.changes;
-      }
-    } catch { revoked = false; }
-    if (!revoked) {
-      await run(env, 'DELETE FROM coin_refunds146 WHERE purchase_id=?1',
-        purchase.id).catch(() => {});
-      return fail(409, 'refund_already_used',
-        'Dieser Kauf ist schon verbraucht oder abgelaufen. Es wurde nichts erstattet.');
-    }
+  // Alt-Ablauf (vor 148): Ledger steht schon, Abschluss fehlt -
+  // nur noch ehrlich abschliessen, nie doppelt gutschreiben.
+  const ledgerKey148 = `refund146-${purchase.id}`;
+  const ledger148 = await first(env,
+    `SELECT * FROM wallet_transactions
+      WHERE user_id=?1 AND idempotency_key=?2`, user.id, ledgerKey148)
+    .catch(() => null);
+  if (ledger148) {
+    if (ledger148.kind !== 'coin_refund'
+        || Number(ledger148.coins_delta) !== coins)
+      return fail(409, 'idempotency_conflict',
+        'Dieser Kauf wurde bereits anders erstattet. Es wurde nichts veraendert.');
+    await run(env,
+      `INSERT OR IGNORE INTO coin_refunds146(purchase_id,user_id,coins,status,completed_at)
+       VALUES(?1,?2,?3,'completed',?4)`,
+      purchase.id, user.id, coins, nowIso()).catch(() => {});
+    await run(env,
+      `UPDATE coin_refunds146 SET status='completed', completed_at=?1
+        WHERE purchase_id=?2 AND user_id=?3`,
+      nowIso(), purchase.id, user.id).catch(() => {});
+    return json(200, { ok: true, duplicate: true, refunded_coins: coins,
+      wallet: walletView(await getWallet(env, user), user) });
   }
-  const result = await applyWalletDelta(env, user, coins, 0, 'coin_refund',
-    `refund146-${purchase.id}`, { purchase_id: purchase.id });
-  if (!result || result.conflict || result.overflow || result.too_small)
+  // Marker steht = Entzug ist schon atomar passiert, nur die
+  // Gutschrift fehlt (z. B. Wallet-Limit): idempotent nachholen.
+  const marker148 = await first(env,
+    'SELECT purchase_id FROM coin_refund_revokes148 WHERE purchase_id=?1',
+    purchase.id).catch(() => null);
+  if (marker148) {
+    const result = await applyWalletDelta(env, user, coins, 0, 'coin_refund',
+      ledgerKey148, { purchase_id: purchase.id });
+    if (!result || result.conflict || result.overflow || result.too_small)
+      return fail(503, 'refund_pending',
+        'Erstattung ist vorgemerkt, Buchung gerade nicht moeglich. Bitte erneut versuchen – doppelt gibt es nichts.',
+        { retryable: true });
+    await run(env,
+      `UPDATE coin_refunds146 SET status='completed', completed_at=?1
+        WHERE purchase_id=?2 AND user_id=?3`,
+      nowIso(), purchase.id, user.id).catch(() => {});
+    return json(200, { ok: true, duplicate: !!result.duplicate,
+      refunded_coins: coins, real_money: false,
+      wallet: walletView(result.wallet, user) });
+  }
+  // Wallet-Limit ehrlich VOR dem Entzug (nichts entziehen,
+  // wenn die Gutschrift gar nicht passen wuerde).
+  const wallet148 = await getWallet(env, user);
+  if (wallet148.coins + coins > Number.MAX_SAFE_INTEGER)
+    return fail(409, 'wallet_limit',
+      'Guthaben-Limit erreicht. Es wurde nichts erstattet und nichts entzogen.');
+  const token148 = randomToken();
+  const isPremium148 = purchase.category === 'premium';
+  // cap_at: Gesamt-Ende minus gekaufte Dauer (Premium ueber
+  // alle Pakete, sonst das eigene Item-Ende). Nur ?-Parameter
+  // in exakter Reihenfolge (Luecken in ?N-Nummerierung werfen
+  // in SQLite/D1 'column index out of range').
+  const capSql148 = isPremium148
+    ? `datetime((SELECT MAX(expires_at) FROM user_entitlements
+         WHERE user_id=? AND category='premium' AND quantity>=1
+           AND datetime(expires_at)>datetime('now')), '-${days148} days')`
+    : `datetime((SELECT expires_at FROM user_entitlements
+         WHERE user_id=? AND item_id=? AND category=?
+           AND quantity>=1 AND datetime(expires_at)>datetime('now')),
+         '-${days148} days')`;
+  const capBind148 = isPremium148
+    ? [user.id] : [user.id, purchase.item_id, purchase.category];
+  const activeSql148 = isPremium148
+    ? `EXISTS(SELECT 1 FROM user_entitlements WHERE user_id=?
+         AND category='premium' AND quantity>=1
+         AND datetime(expires_at)>datetime('now'))`
+    : `EXISTS(SELECT 1 FROM user_entitlements WHERE user_id=?
+         AND item_id=? AND category=? AND quantity>=1
+         AND datetime(expires_at)>datetime('now'))`;
+  const stmts148 = [
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO coin_refunds146(purchase_id,user_id,coins,status)
+       VALUES(?,?,?,'pending')`)
+      .bind(purchase.id, user.id, coins),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO coin_refund_revokes148(purchase_id,user_id,token,cap_at)
+       SELECT ?,?,?,${capSql148}
+        WHERE EXISTS(SELECT 1 FROM coin_refunds146
+                WHERE purchase_id=? AND user_id=? AND status='pending')
+          AND ${activeSql148}`)
+      .bind(purchase.id, user.id, token148, ...capBind148,
+        purchase.id, user.id, ...capBind148),
+    env.DB.prepare(isPremium148
+      ? `UPDATE user_entitlements
+           SET expires_at=(SELECT cap_at FROM coin_refund_revokes148
+                             WHERE purchase_id=? AND token=?),
+               cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),
+               updated_at=CURRENT_TIMESTAMP
+          WHERE user_id=? AND category='premium' AND quantity>=1
+            AND datetime(expires_at)>datetime('now')
+            AND datetime(expires_at)>(SELECT cap_at
+                  FROM coin_refund_revokes148
+                  WHERE purchase_id=? AND token=?)
+            AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                  WHERE purchase_id=? AND token=?)`
+      : `UPDATE user_entitlements
+           SET expires_at=(SELECT cap_at FROM coin_refund_revokes148
+                             WHERE purchase_id=? AND token=?),
+               cancelled_at=COALESCE(cancelled_at,CURRENT_TIMESTAMP),
+               updated_at=CURRENT_TIMESTAMP
+          WHERE user_id=? AND item_id=? AND category=?
+            AND quantity>=1 AND datetime(expires_at)>datetime('now')
+            AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                  WHERE purchase_id=? AND token=?)`)
+      .bind(...(isPremium148
+        ? [purchase.id, token148, user.id,
+           purchase.id, token148, purchase.id, token148]
+        : [purchase.id, token148, user.id,
+           purchase.item_id, purchase.category,
+           purchase.id, token148])),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO wallet_transactions
+         (user_id,kind,coins_delta,diamonds_delta,coins_after,
+          diamonds_after,idempotency_key,meta)
+       SELECT ?,'coin_refund',?,0,w.coins+?,w.diamonds,?,?
+         FROM wallets w
+        WHERE w.user_id=? AND w.coins+?<=?
+          AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                WHERE purchase_id=? AND token=?)`)
+      .bind(user.id, coins, coins, ledgerKey148,
+        JSON.stringify({ purchase_id: purchase.id }),
+        user.id, coins, Number.MAX_SAFE_INTEGER,
+        purchase.id, token148),
+    env.DB.prepare(
+      `UPDATE wallets SET coins=coins+?, updated_at=?
+        WHERE user_id=? AND coins+?<=?
+          AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                WHERE purchase_id=? AND token=?)
+          AND EXISTS(SELECT 1 FROM wallet_transactions
+                WHERE user_id=? AND idempotency_key=?)`)
+      .bind(coins, nowIso(), user.id, coins,
+        Number.MAX_SAFE_INTEGER, purchase.id, token148,
+        user.id, ledgerKey148),
+    env.DB.prepare(
+      `UPDATE coin_refunds146 SET status='completed', completed_at=?
+        WHERE purchase_id=? AND user_id=?
+          AND EXISTS(SELECT 1 FROM coin_refund_revokes148
+                WHERE purchase_id=? AND token=?)
+          AND EXISTS(SELECT 1 FROM wallet_transactions
+                WHERE user_id=? AND idempotency_key=?)`)
+      .bind(nowIso(), purchase.id, user.id,
+        purchase.id, token148, user.id, ledgerKey148),
+  ];
+  let results148;
+  if (typeof env.DB.batch === 'function') {
+    results148 = await env.DB.batch(stmts148);
+  } else {
+    results148 = [];
+    for (const stmt148 of stmts148) results148.push(await stmt148.run());
+  }
+  if (!results148[1].meta?.changes) {
+    // Kein Marker: paralleler Refund war schneller (dann steht
+    // Marker/Abschluss) oder Leistung ist verbraucht/abgelaufen.
+    const again148 = await first(env,
+      'SELECT * FROM coin_refunds146 WHERE purchase_id=?1', purchase.id)
+      .catch(() => null);
+    if (again148?.status === 'completed' && again148.user_id === user.id)
+      return json(200, { ok: true, duplicate: true, refunded_coins: coins,
+        wallet: walletView(await getWallet(env, user), user) });
+    const markerAgain148 = await first(env,
+      'SELECT purchase_id FROM coin_refund_revokes148 WHERE purchase_id=?1',
+      purchase.id).catch(() => null);
+    if (markerAgain148)
+      return fail(503, 'refund_pending',
+        'Erstattung laeuft gerade. Bitte gleich erneut versuchen – doppelt gibt es nichts.',
+        { retryable: true });
+    await run(env,
+      `DELETE FROM coin_refunds146 WHERE purchase_id=?1 AND user_id=?2
+         AND status='pending'
+         AND NOT EXISTS(SELECT 1 FROM coin_refund_revokes148
+                          WHERE purchase_id=?1)`,
+      purchase.id, user.id).catch(() => {});
+    return fail(409, 'refund_already_used',
+      'Dieser Kauf ist schon verbraucht oder abgelaufen. Es wurde nichts erstattet.');
+  }
+  if (!results148[3].meta?.changes)
     return fail(503, 'refund_pending',
       'Erstattung ist vorgemerkt, Buchung gerade nicht moeglich. Bitte erneut versuchen – doppelt gibt es nichts.',
       { retryable: true });
-  await run(env,
-    `UPDATE coin_refunds146 SET status='completed', completed_at=?1
-     WHERE purchase_id=?2`, nowIso(), purchase.id);
-  return json(200, { ok: true, duplicate: !!result.duplicate,
+  return json(200, { ok: true, duplicate: false,
     refunded_coins: coins, real_money: false,
-    wallet: walletView(result.wallet, user) });
+    wallet: walletView(await getWallet(env, user), user) });
 }
 async function refundList146(env, user) {
   await ensureZusatz146(env);
-  const rows = await all(env,
-    `SELECT p.id,p.item_id,p.category,p.pay_currency,p.price_amount,
-            p.created_at, r.status AS refund_status
-     FROM shop_purchases p
-     LEFT JOIN coin_refunds146 r ON r.purchase_id=p.id
-     WHERE p.user_id=?1 AND p.applied=1
-     ORDER BY p.id DESC LIMIT 101`, user.id).catch(() => []);
+  // 149/10352: Liste = Server-Wahrheit. Vorher Knopf auch
+  // fuer abgelaufene Leistung, falsche Kategorie zum Item,
+  // Zukunfts-Kaufdatum und Bruch-/Junk-Preis (Server lehnte
+  // dann ab), und bei DB-Fehler ehrlich-falsch leer.
+  let rows;
+  try {
+    rows = await all(env,
+      `SELECT p.id,p.item_id,p.category,p.pay_currency,p.price_amount,
+              p.grant_type,p.created_at, r.status AS refund_status,
+              EXISTS(SELECT 1 FROM user_entitlements e
+                WHERE e.user_id=p.user_id
+                  AND typeof(e.quantity) IN ('integer','real')
+                  AND e.quantity>=1
+                  AND e.quantity=CAST(e.quantity AS INTEGER)
+                  AND datetime(e.expires_at) IS NOT NULL
+                  AND datetime(e.expires_at)>datetime('now')
+                  AND ((p.category='premium' AND e.category='premium'
+                        AND e.item_id IN
+                          ('premium_7d','premium_30d','premium_90d'))
+                       OR (p.category<>'premium'
+                           AND e.item_id=p.item_id
+                           AND e.category=p.category)))
+                AS entitlement_active
+       FROM shop_purchases p
+       LEFT JOIN coin_refunds146 r ON r.purchase_id=p.id
+       WHERE p.user_id=?1 AND p.applied=1
+       ORDER BY p.id DESC LIMIT 101`, user.id);
+  } catch {
+    return fail(503, 'refunds_unavailable',
+      'Erstattungs-Liste gerade nicht verfuegbar. Es wurde nichts veraendert.',
+      { retryable: true });
+  }
+  const createdMs149 = (v) => {
+    const s = String(v || '');
+    const ms = Date.parse(s.replace(' ', 'T')
+      + (/Z$/.test(s) ? '' : 'Z'));
+    return Number.isFinite(ms) ? ms : null;
+  };
   return json(200, { ok: true, truncated: rows.length > 100,
-    purchases: rows.slice(0, 100).map((p) => ({
-      id: p.id, item_id: String(p.item_id || ''),
-      category: String(p.category || ''),
-      pay_currency: p.pay_currency,
-      price_amount: Number(p.price_amount),
-      created_at: p.created_at,
-      refund_status: p.refund_status || null,
-      refundable: p.pay_currency === 'coins' && !p.refund_status,
-    })),
-    note: 'Erstattung nur Coins, nur innerhalb von 14 Tagen und nur, wenn der Kauf noch nicht verbraucht ist. Kein Echtgeld.' });
+    purchases: rows.slice(0, 100).map((p) => {
+      const ms = createdMs149(p.created_at);
+      const price = Number(p.price_amount);
+      return {
+        id: p.id, item_id: String(p.item_id || ''),
+        category: String(p.category || ''),
+        pay_currency: p.pay_currency,
+        price_amount: Number.isFinite(price) ? price : null,
+        created_at: p.created_at,
+        refund_status: p.refund_status || null,
+        // 148/10265 + 149/10352: Knopf nur, wenn der Server
+        // die Erstattung auch echt machen wuerde.
+        refundable: p.pay_currency === 'coins' && !p.refund_status
+          && p.grant_type === 'entitlement'
+          && REFUND_ITEM_CAT149[String(p.item_id || '')]
+             === String(p.category || '')
+          && Number.isSafeInteger(price) && price >= 1
+          && !!Number(p.entitlement_active)
+          && ms !== null && ms <= Date.now() + 300000
+          && Date.now() - ms <= 14 * 86400e3,
+      };
+    }),
+    note: 'Erstattung nur Coins fuer Premium/Boost/Effekt, nur innerhalb von 14 Tagen und nur, wenn die Leistung noch laeuft; die gekaufte Dauer wird dann abgezogen. Pakete und Live-Abo sind nicht erstattbar. Kein Echtgeld.' });
 }
 async function safeCount146(env, sql, ...bind) {
   try {
@@ -5140,71 +6112,505 @@ async function safeCount146(env, sql, ...bind) {
     return Number.isSafeInteger(n) && n >= 0 ? n : null;
   } catch { return null; }
 }
-const rate146 = (num, den) => (num === null || den === null || den === 0)
+const rate146 = (num, den) => (num === null || den === null || den === 0
+  || num < 0 || den < 0 || num > den) // 155/12926 >100% ist Widerspruch, kein Fake-Wert
   ? null : Math.round(num * 1000 / den) / 10;
+
+
+/* 155/KI49 Aufgaben 13381-13390: Support-BugCluster mit
+   Fingerprint + Occurrences. Vorher clusterten offene Meldungen
+   nur grob nach Kategorie+Version: derselbe Fehler von vielen
+   Nutzern war nicht als ein Cluster erkennbar, verschiedene
+   Fehler derselben Version wurden vermischt, und es gab keine
+   Occurrences/Reporter/First-/Last-Seen-Zahlen.
+   Fingerprint = SHA-256 ueber eine normalisierte Signatur
+   (Kategorie + normalisierter Titel + technische Signatur aus
+   API-Route/HTTP-Status/Fehlertyp/App-Datei, sonst normalisierte
+   Beschreibung). Version/Plattform/Geraet/Datum/Zahlen/IDs/
+   Namen/Mails/Links/Zitate gehen NICHT in die Signatur ein
+   (Versionen/Plattformen werden im Cluster getrennt gezaehlt),
+   damit derselbe Fehler ueber Versionen/Geraete hinweg ein
+   Cluster bleibt. Kein Titel/Inhalt verlaesst den Server im
+   Cluster-Endpunkt, nur Fingerprint + echte Zaehler.
+   Bewusst exakt-normalisiert, kein Fuzzy-/KI-Matching: stark
+   anders formulierte Titel bleiben ehrlich getrennte Cluster. */
+const BUG_STOP155 = new Set(('der die das den dem des ein eine einen einem einer '
+  + 'und oder aber ist sind war waren wird werden ich du er sie es wir ihr '
+  + 'mein meine meinen meiner dein deine sein seine ihre unser euer '
+  + 'im in am an auf bei von zu zur zum mit fuer durch als auch noch nur '
+  + 'so da dann wenn man sich mir mich dir dich uns euch ihm ihn ihnen '
+  + 'the a an and or is are was were i you he she it we they my your '
+  + 'this that with for from at on of to').split(' '));
+const bugNorm155 = (v) => String(v ?? '')
+  .normalize('NFKC').toLowerCase()
+  .replace(/ä/g, 'ae').replace(/ö/g, 'oe')
+  .replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+  .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]/g, '')
+  .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' email ')
+  .replace(/https?:\/\/\S+|www\.\S+/g, ' link ')
+  .replace(/@[a-z0-9_.-]{2,}/g, ' name ')
+  .replace(/"[^"\n]*"|„[^“\n]*“|«[^»\n]*»/g, ' zitat ')
+  .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/g, ' token ')
+  .replace(/\b\d{4}-\d{2}-\d{2}(?:[ t]\d{2}:\d{2}(?::\d{2})?)?\b/g, ' datum ')
+  .replace(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/g, ' datum ')
+  .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' zeit ')
+  .replace(/\b(?:v|version\s*)?\d{4}\.\d{2}\.\d{2}-\d{1,4}\b/g, ' version ')
+  .replace(/\bprofil-v\d+\b/g, ' version ')
+  .replace(/\bv?\d+(?:\.\d+){1,3}(?:-\d{1,4})?\b/g, ' version ')
+  .replace(/\b\d{2,5}x\d{2,5}\b/g, ' display ')
+  .replace(/\b[0-9a-f]{16,}\b/g, ' token ')
+  .replace(/[a-z0-9+/=_-]{24,}/g,
+    (m) => /^[a-z]+$/.test(m) ? m : ' token ')
+  .replace(/\b\d+(?:[.,]\d+)?\b/g, ' # ')
+  .replace(/[^\p{L}\p{N}#]+/gu, ' ')
+  .split(/\s+/)
+  .filter((w) => w && !BUG_STOP155.has(w))
+  .join(' ').trim().slice(0, 300);
+/* Fehlerdatei-Kopf (Version/Geraet/Erstellt) und Eintrags-Kopf
+   ([Datum] Bereich · Art · Version · Geraet · Nx) sind kein
+   Fehlerinhalt und wuerden denselben Fehler je Geraet/Version
+   splitten. Nx wird getrennt als gemeldete Occurrences gezaehlt. */
+const bugDescCore155 = (v) => String(v ?? '').split(/\r?\n/)
+  .filter((line) => !/^\s*(flivanto fehlerdatei|version:|gerät:|geraet:|erstellt:|keine passwörter|keine passwoerter)/i
+    .test(line))
+  .filter((line) => !/^\s*\[[^\]]+\]\s+\S+\s+·\s+\S+\s+·\s+version\s/i
+    .test(line))
+  .join('\n').trim();
+const bugReportedOcc155 = (v) => {
+  let sum = 0, found = false;
+  for (const m of String(v ?? '').matchAll(/·\s*(\d{1,4})x\s*(?:\n|$)/gi)) {
+    found = true;
+    sum += Math.min(9999, Math.max(1, Number(m[1]) || 1));
+  }
+  return found ? Math.min(99999, sum) : null;
+};
+const bugTech155 = (text) => {
+  const t = String(text ?? '');
+  const out = new Set();
+  for (const m of t.matchAll(/\/api\/[a-z0-9._~/-]{1,80}/gi)) {
+    const route = m[0].toLowerCase().replace(/\/+$/, '')
+      .split('/').map((seg, i, a) => {
+        if (!seg || seg === 'api') return seg;
+        if (/^\d+$/.test(seg) || seg.includes('@')
+            || /^[0-9a-f-]{16,}$/.test(seg)) return '[id]';
+        const prev = a[i - 1] || '';
+        if (['users', 'user', 'profile', 'avatar', 'banner']
+            .includes(prev)
+            && !['me', 'self', 'avatar', 'banner'].includes(seg))
+          return '[name]';
+        return seg;
+      }).join('/');
+    if (route.length > 5) out.add('route:' + route);
+  }
+  for (const m of t.matchAll(/\b(?:http|status|fehlercode|error[ -]?code|code)\s*[:#]?\s*([1-5]\d\d|\d{1,5})\b/gi))
+    out.add('code:' + m[1]);
+  for (const m of t.matchAll(/\b(400|401|403|404|409|410|422|429|500|502|503|504)\b/g))
+    out.add('http:' + m[1]);
+  for (const m of t.matchAll(/\b(TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|AggregateError|DOMException|AbortError|NetworkError|ChunkLoadError|QuotaExceededError|NotAllowedError|NotFoundError|InvalidStateError|SecurityError|DataError|EncodingError)\b/g))
+    out.add('err:' + m[1].toLowerCase());
+  for (const m of t.matchAll(/\b(chat|profile|live|games|fehler|ui\d+|mensch3d\d+|assistant|index|sw)\.(js|css|html)\b/gi))
+    out.add('file:' + m[0].toLowerCase());
+  const csp = /\bcsp:\s*([a-z-]{1,40})/i.exec(t);
+  if (csp) out.add('csp:' + csp[1].toLowerCase());
+  if (/keine verbindung|zeitüberschreitung|zeitueberschreitung|offline/i.test(t))
+    out.add('netz:offline');
+  return [...out].sort().slice(0, 12);
+};
+export function bugSignature155(row) {
+  const category = isFehlerdatei145(row?.category, row?.title,
+      row?.description)
+    ? 'fehlerdatei' : (supportCatKey(row?.category) || 'unknown');
+  const title = bugNorm155(scrubSupportSecrets149(row?.title));
+  const core = bugDescCore155(row?.description);
+  const tech = bugTech155(String(row?.title || '') + '\n' + core);
+  const desc = bugNorm155(scrubSupportSecrets149(core));
+  /* Mit technischer Signatur entscheidet sie (Prosa-Unterschiede
+     splitten nicht), ohne sie die normalisierte Beschreibung,
+     damit generische Titel ("Geht nicht") nicht alles vermischen. */
+  return { category,
+    signature: 'v1|' + category + '|' + (title || 'ohne-titel')
+      + '|' + (tech.length ? tech.join(',') : desc.slice(0, 240)) };
+}
+export async function bugFingerprint155(row) {
+  const { category, signature } = bugSignature155(row);
+  return { category,
+    fingerprint: 'fp_' + (await sha256hex(signature)).slice(0, 16) };
+}
+const bugDateMs155 = (v) => {
+  const t = String(v ?? '').trim();
+  if (!t) return null;
+  const ms = Date.parse(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(t)
+    ? t.replace(' ', 'T') + 'Z' : t);
+  return Number.isFinite(ms) ? ms : null;
+};
+/* rows: offene Meldungen (id,user_id,reporter_id,is_test_bot,
+   category,title,description,app_version,platform,status,
+   created_at). Rueckgabe: Cluster, groesste zuerst. Alle Zahlen
+   echt aus den Zeilen, null wo nicht bestimmbar, nie Fake-0. */
+export async function bugClusters155(rows, nowMs = Date.now()) {
+  const byFp = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const { category, fingerprint } = await bugFingerprint155(r);
+    let c = byFp.get(fingerprint);
+    if (!c) {
+      c = { fingerprint, category, occurrences: 0, open: 0,
+        reviewing: 0, test_bots: 0, orphan_occurrences: 0,
+        reportersReal: new Set(), reportersBots: new Set(),
+        versions: new Map(), platforms: new Map(),
+        firstMs: null, lastMs: null, datesUnknown: 0,
+        occ24h: 0, occ7d: 0, reportedOcc: 0, reportedKnown: false,
+        sampleIds: [] };
+      byFp.set(fingerprint, c);
+    }
+    c.occurrences += 1;
+    const status = supportStatusKey(r.status) || 'unknown';
+    if (status === 'reviewing') c.reviewing += 1; else c.open += 1;
+    const orphanBot = !r.reporter_id
+      ? /^Test-Bot ([1-9]|[1-4]\d|50) Meldung: Support-Funktion prüfen$/
+          .exec(String(r.title || '')) : null;
+    const bot = strictFlag(r.is_test_bot) || !!orphanBot;
+    const uid = Number(r.user_id);
+    if (bot) {
+      c.test_bots += 1;
+      /* Orphan-Bot: Identitaet steht im Seed-Titel (TestBot N),
+         geloeschte user_id allein waere kein Reporter-Beweis. */
+      if (orphanBot) c.reportersBots.add('seed:' + orphanBot[1]);
+      else if (Number.isSafeInteger(uid) && uid > 0)
+        c.reportersBots.add(uid);
+    } else if (r.reporter_id != null
+        && Number.isSafeInteger(uid) && uid > 0) {
+      c.reportersReal.add(uid);
+    } else c.orphan_occurrences += 1;
+    const version = supportAppVersion145(r.app_version) || 'unbekannt';
+    c.versions.set(version, (c.versions.get(version) || 0) + 1);
+    const platform = supportPlatform145(r.platform) || 'unbekannt';
+    c.platforms.set(platform, (c.platforms.get(platform) || 0) + 1);
+    const ms = bugDateMs155(r.created_at);
+    if (ms === null) c.datesUnknown += 1;
+    else {
+      if (c.firstMs === null || ms < c.firstMs) c.firstMs = ms;
+      if (c.lastMs === null || ms > c.lastMs) c.lastMs = ms;
+      if (nowMs - ms <= 86400e3 && ms <= nowMs + 300e3) c.occ24h += 1;
+      if (nowMs - ms <= 7 * 86400e3 && ms <= nowMs + 300e3) c.occ7d += 1;
+    }
+    const rep = bugReportedOcc155(r.description);
+    if (rep !== null) { c.reportedKnown = true; c.reportedOcc += rep; }
+    const id = Number(r.id);
+    if (Number.isSafeInteger(id) && id > 0 && c.sampleIds.length < 3)
+      c.sampleIds.push(id);
+  }
+  const topCounts = (map, cap) => [...map.entries()]
+    .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+    .slice(0, cap)
+    .map(([value, count]) => ({ value, count }));
+  return [...byFp.values()]
+    .sort((a, b) => b.occurrences - a.occurrences
+      || b.reportersReal.size - a.reportersReal.size
+      || (b.lastMs || 0) - (a.lastMs || 0))
+    .slice(0, 20)
+    .map((c) => {
+      const versions = topCounts(c.versions, 5);
+      const iso = (ms) => ms === null ? null
+        : new Date(ms).toISOString();
+      return { fingerprint: c.fingerprint, category: c.category,
+        /* Rueckwaerts-kompatibel zu 154 (category/app_version/
+           open/test_bots/oldest_at), app_version = haeufigste. */
+        app_version: versions[0]?.value || 'unbekannt',
+        open: c.open + c.reviewing, test_bots: c.test_bots,
+        oldest_at: iso(c.firstMs),
+        occurrences: c.occurrences,
+        status_open: c.open, status_reviewing: c.reviewing,
+        reporters_real: c.reportersReal.size,
+        reporters_bots: c.reportersBots.size,
+        orphan_occurrences: c.orphan_occurrences,
+        first_seen_at: iso(c.firstMs), last_seen_at: iso(c.lastMs),
+        dates_unknown: c.datesUnknown,
+        occurrences_24h: c.occ24h, occurrences_7d: c.occ7d,
+        error_occurrences_reported: c.reportedKnown
+          ? c.reportedOcc : null,
+        versions, versions_total: c.versions.size,
+        multi_version: c.versions.size > 1,
+        platforms: topCounts(c.platforms, 4),
+        sample_report_ids: c.sampleIds };
+    });
+}
+
+/* 154 Admin: Moderation/Sicherheit/Audit/Kennzahlen/BugCluster/
+   Meta/Echtgeld - nur echte DB-Zahlen, null = nicht verfuegbar
+   (nie Fake-0), Test-Bots getrennt, keine Inhalte/IPs/Adressen.
+   Echtgeld bleibt ehrlich AUS (kein Zahlungsanbieter verbunden). */
+async function adminSecurity154(env, user) {
+  const real = `NOT ${FLAG_SQL('u.is_test_bot')}`;
+  const openSt = (col) => `lower(trim(COALESCE(${col},''))) IN ('open','offen','new','neu','reviewing')`;
+  const C = (sql) => safeCount146(env, sql);
+  const [
+    reportsOpen, roomReportsOpen, liveReports7d, warningsActive,
+    warnings30d, strikesActive, appealsOpen, banned, suspended,
+    supportOpen, unverified, deactivated, moderators,
+    foreignAdmin, foreignMode, login24h, sessionsActive,
+    auditTotal, audit24h, audit7d, usersReal, verifiedReal,
+    liveNow, matchesActive, testBots,
+  ] = await Promise.all([
+    C(`SELECT COUNT(*) n FROM reports r JOIN users u ON u.id=r.reporter_id
+       WHERE ${real} AND ${openSt('r.status')}`),
+    C(`SELECT COUNT(*) n FROM chat_room_reports r JOIN users u ON u.id=r.reporter_id
+       WHERE ${real} AND ${openSt('r.status')}`),
+    C(`SELECT COUNT(*) n FROM live_reports r JOIN users u ON u.id=r.reporter_id
+       WHERE ${real} AND julianday(r.created_at)>=julianday('now','-7 days')`),
+    C(`SELECT COUNT(*) n FROM moderation_warnings w JOIN users u ON u.id=w.user_id
+       WHERE ${real} AND lower(trim(w.status))='active'
+         AND julianday(w.expires_at)>julianday('now')`),
+    C(`SELECT COUNT(*) n FROM moderation_warnings w JOIN users u ON u.id=w.user_id
+       WHERE ${real} AND julianday(w.created_at)>=julianday('now','-30 days')`),
+    C(`SELECT COUNT(*) n FROM moderation_strikes s JOIN users u ON u.id=s.user_id
+       WHERE ${real} AND s.revoked_at IS NULL
+         AND (${FLAG_SQL('s.permanent')} OR julianday(s.until)>julianday('now'))`),
+    C(`SELECT COUNT(*) n FROM moderation_appeals a JOIN users u ON u.id=a.user_id
+       WHERE ${real} AND ${openSt('a.status')}`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${real} AND ${FLAG_SQL('u.is_banned')}`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${real}
+         AND julianday(u.suspended_until)>julianday('now')`),
+    C(`SELECT COUNT(*) n FROM support_bug_reports b
+       LEFT JOIN users u ON u.id=b.user_id
+       WHERE ${openSt('b.status')}
+         AND (u.id IS NULL OR ${real})
+         AND b.title NOT LIKE 'Test-Bot % Meldung:%'`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${real}
+         AND NOT ${VERIFIED_SQL('u.email_verified_at')}`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${real}
+         AND u.deactivated_at IS NOT NULL`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${real}
+         AND lower(trim(COALESCE(u.role,'')))='moderator'`),
+    C(`SELECT COUNT(*) n FROM users u
+       WHERE lower(trim(u.username))<>'mrflammenfurz'
+         AND (${FLAG_SQL('u.is_admin')} OR ${FLAG_SQL('u.is_main_admin')}
+           OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin'))`),
+    C(`SELECT COUNT(*) n FROM users u
+       WHERE lower(trim(u.username))<>'mrflammenfurz'
+         AND ${FLAG_SQL('u.admin_mode')}`),
+    C(`SELECT COUNT(*) n FROM login_attempts
+       WHERE julianday(created_at)>=julianday('now','-1 day')`),
+    C(`SELECT COUNT(*) n FROM sessions s JOIN users u ON u.id=s.user_id
+       WHERE ${real} AND julianday(s.expires_at)>julianday('now')`),
+    C(`SELECT COUNT(*) n FROM admin_audit`),
+    C(`SELECT COUNT(*) n FROM admin_audit
+       WHERE julianday(created_at)>=julianday('now','-1 day')`),
+    C(`SELECT COUNT(*) n FROM admin_audit
+       WHERE julianday(created_at)>=julianday('now','-7 days')`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${real}`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${real}
+         AND ${VERIFIED_SQL('u.email_verified_at')}`),
+    C(`SELECT COUNT(*) n FROM live_rooms r JOIN users u ON u.id=r.host_id
+       WHERE ${real} AND r.status='live'
+         AND julianday(r.heartbeat_at)>=julianday('now','-2 minutes')`),
+    C(`SELECT COUNT(*) n FROM matches m
+       JOIN users a ON a.id=m.user_a_id JOIN users b ON b.id=m.user_b_id
+       WHERE m.unmatched_at IS NULL
+         AND NOT ${FLAG_SQL('a.is_test_bot')}
+         AND NOT ${FLAG_SQL('b.is_test_bot')}`),
+    C(`SELECT COUNT(*) n FROM users u WHERE ${FLAG_SQL('u.is_test_bot')}`),
+  ]);
+  // 155/KI49: BugCluster per Fingerprint (s. bugClusters155).
+  // Gebundener Scan der neuesten offenen Meldungen; Titel/Text
+  // bleiben serverseitig, raus gehen nur Fingerprint+Zaehler.
+  // truncated ehrlich melden statt Teilzahlen als Gesamt zu
+  // verkaufen. Fehler -> null (UI zeigt "nicht verfuegbar").
+  let bugClusters = null, bugClusterScan = null;
+  try {
+    const LIMIT155 = 2000;
+    const rows = await all(env,
+      `SELECT b.id,b.user_id,u.id AS reporter_id,u.is_test_bot,
+              b.category,b.title,
+              substr(COALESCE(b.description,''),1,1200) AS description,
+              b.app_version,b.platform,b.status,b.created_at
+       FROM support_bug_reports b LEFT JOIN users u ON u.id=b.user_id
+       WHERE ${openSt('b.status')}
+       ORDER BY b.id DESC LIMIT ${LIMIT155 + 1}`);
+    const truncated = rows.length > LIMIT155;
+    const scanned = truncated ? rows.slice(0, LIMIT155) : rows;
+    bugClusters = await bugClusters155(scanned);
+    bugClusterScan = { scanned: scanned.length, limit: LIMIT155,
+      truncated,
+      note: truncated
+        ? 'Nur die neuesten ' + LIMIT155 + ' offenen Meldungen gescannt, Cluster-Zahlen sind ein Ausschnitt.'
+        : 'Alle offenen Meldungen gescannt.' };
+  } catch { bugClusters = null; bugClusterScan = null; }
+  let auditByAction = null, auditLastAt = null;
+  try {
+    const rows = await all(env,
+      `SELECT action, COUNT(*) AS n, MAX(created_at) AS last_at
+       FROM admin_audit
+       WHERE julianday(created_at)>=julianday('now','-7 days')
+       GROUP BY action ORDER BY n DESC LIMIT 8`);
+    auditByAction = rows.map((r) => ({ action: safeAltKind(r.action),
+      count_7d: Number.isSafeInteger(Number(r.n)) ? Number(r.n) : null,
+      last_at: r.last_at || null }));
+    const last = await first(env,
+      'SELECT MAX(created_at) AS last_at FROM admin_audit');
+    auditLastAt = last?.last_at || null;
+  } catch { auditByAction = null; }
+  const firewall = await firewallStatus(env).catch(() => null);
+  return json(200, { ok: true, source: 'database',
+    generated_at: nowIso(),
+    note: 'Nur echte DB-Zahlen. null = nicht verfuegbar, keine erfundene 0. Test-Bots getrennt, keine Inhalte/IPs/Adressen.',
+    moderation: { reports_open: reportsOpen,
+      chat_room_reports_open: roomReportsOpen,
+      live_reports_7d: liveReports7d,
+      warnings_active: warningsActive, warnings_30d: warnings30d,
+      strikes_active: strikesActive, appeals_open: appealsOpen,
+      banned_real: banned, suspended_real: suspended,
+      support_open: supportOpen },
+    security: { unverified_real: unverified,
+      deactivated_real: deactivated, moderators,
+      foreign_admin_flags: foreignAdmin,
+      foreign_admin_mode_on: foreignMode,
+      login_attempts_24h: login24h,
+      active_sessions_real: sessionsActive,
+      admin_add_possible: false,
+      admin_note: 'Admin hinzufuegen geht nicht: nur Haupt-Admin MrFlammenfurz. Moderator hinzufuegen/entfernen geht ueber Nutzer verwalten (Rang user/moderator).',
+      firewall },
+    audit: { total: auditTotal, last_24h: audit24h, last_7d: audit7d,
+      last_at: auditLastAt, by_action_7d: auditByAction },
+    kennzahlen: { users_real: usersReal, verified_real: verifiedReal,
+      test_bots: testBots, live_now: liveNow,
+      matches_active: matchesActive },
+    bug_clusters: bugClusters,
+    bug_cluster_scan: bugClusterScan, /* 155/KI49 */
+    meta: { app_version: firewall?.app_version || null,
+      email_verification_ready: emailReady(env),
+      real_money: { enabled: false, topup_enabled: false,
+        payout_enabled: false, provider_connected: false,
+        note: 'Echtgeld ist AUS: kein Zahlungsanbieter verbunden, keine Aufladung, keine Auszahlung. Coins/Diamanten sind nur App-Guthaben.' },
+      premium_extras_only: true, premium_required_for_basic: false },
+  });
+}
 async function adminKpi146(env) {
   await ensureZusatz146(env);
   const real = `NOT ${FLAG_SQL('u.is_test_bot')}`;
   const verified = `${VERIFIED_SQL('u.email_verified_at')}`;
   const [registered, verifiedN, datingProfiles, withAvatar, matchesTotal,
-    matchesActive, likes, messagesTotal, chatSenders7, chatSenders30,
-    roomMessages, purchasers, premiumActive, referralPending,
-    referralRewarded, cohort7, retained7, liveNow, supportOpen,
-    reportsOpen] = await Promise.all([
+    matchesActive, likes, superLikes, messagesTotal, chatSenders7,
+    chatSenders30, roomMessages, purchasers, premiumActive,
+    referralPending, referralRewarded, cohort7, retained7, liveNow,
+    supportOpen, reportsOpen, supportOpenBots, liveNowBots,
+    testBots] = await Promise.all([
     safeCount146(env, `SELECT COUNT(*) n FROM users u WHERE ${real}`),
     safeCount146(env, `SELECT COUNT(*) n FROM users u WHERE ${real} AND ${verified}`),
     safeCount146(env, `SELECT COUNT(*) n FROM profiles p JOIN users u ON u.id=p.user_id
-      WHERE ${real} AND p.dating_profile_created_at IS NOT NULL
-        AND trim(CAST(p.dating_profile_created_at AS TEXT)) NOT IN ('','0','false','null')`),
+      WHERE ${real}
+        AND datetime(p.dating_profile_created_at)>='2000-01-01'
+        AND datetime(p.dating_profile_created_at)<=datetime('now','+5 minutes')`), /*155/12924 'true'/Muell/Zukunft ist kein Dating-Profil*/
     safeCount146(env, `SELECT COUNT(DISTINCT m.user_id) n FROM profile_media m
-      JOIN users u ON u.id=m.user_id WHERE ${real} AND m.kind='avatar'`),
+      JOIN users u ON u.id=m.user_id WHERE ${real}
+        AND lower(trim(m.kind))='avatar'
+        AND length(trim(COALESCE(m.data_base64,'')))>=16`), /*155/12925 leere/Alt-Avatar-Zeile zaehlt nicht*/
     safeCount146(env, `SELECT COUNT(*) n FROM matches m
       JOIN users a ON a.id=m.user_a_id JOIN users b ON b.id=m.user_b_id
       WHERE NOT ${FLAG_SQL('a.is_test_bot')} AND NOT ${FLAG_SQL('b.is_test_bot')}`),
     safeCount146(env, `SELECT COUNT(*) n FROM matches m
       JOIN users a ON a.id=m.user_a_id JOIN users b ON b.id=m.user_b_id
-      WHERE m.unmatched_at IS NULL
-        AND NOT ${FLAG_SQL('a.is_test_bot')} AND NOT ${FLAG_SQL('b.is_test_bot')}`),
+      WHERE ${TS_ABSENT_SQL('m.unmatched_at')}
+        AND NOT ${FLAG_SQL('a.is_test_bot')} AND NOT ${FLAG_SQL('b.is_test_bot')}`), /*155/12930 ''/'false' ist kein Unmatch*/
+    // 153/12213: Like an Bot/TEST-Ziel ist keine echte KPI,
+    // beide Seiten echt (wie Matches). Match-Nachricht ebenso
+    // Absender UND Empfaenger echt, sonst zaehlte Bot-Chat mit.
     safeCount146(env, `SELECT COUNT(*) n FROM swipes s
-      JOIN users u ON u.id=s.from_user_id WHERE ${real} AND ${FLAG_SQL('s.liked')}`),
+      JOIN users u ON u.id=s.from_user_id
+      JOIN users t ON t.id=s.to_user_id
+      WHERE ${real} AND NOT ${FLAG_SQL('t.is_test_bot')}
+        AND ${FLAG_SQL('s.liked')}`),
+    safeCount146(env, `SELECT COUNT(*) n FROM swipes s
+      JOIN users u ON u.id=s.from_user_id
+      JOIN users t ON t.id=s.to_user_id
+      WHERE ${real} AND NOT ${FLAG_SQL('t.is_test_bot')}
+        AND ${FLAG_SQL('s.liked')} AND ${FLAG_SQL('s.super_like')}`), /*155/12930 Super-Likes getrennt, beide Seiten echt*/
     safeCount146(env, `SELECT COUNT(*) n FROM messages m
-      JOIN users u ON u.id=m.sender_id WHERE ${real}`),
+      JOIN users u ON u.id=m.sender_id
+      JOIN users r ON r.id=m.receiver_id
+      WHERE ${real} AND NOT ${FLAG_SQL('r.is_test_bot')}`),
+    // 155/12921: Sender nur an Bot war 'aktiver echter Sender';
+    // Zukunfts-Nachrichten zaehlen nicht in 7/30 Tage.
     safeCount146(env, `SELECT COUNT(DISTINCT m.sender_id) n FROM messages m
-      JOIN users u ON u.id=m.sender_id WHERE ${real}
-        AND julianday(m.created_at)>=julianday('now','-7 days')`),
+      JOIN users u ON u.id=m.sender_id
+      JOIN users r ON r.id=m.receiver_id
+      WHERE ${real} AND NOT ${FLAG_SQL('r.is_test_bot')}
+        AND julianday(m.created_at)>=julianday('now','-7 days')
+        AND julianday(m.created_at)<=julianday('now','+5 minutes')`),
     safeCount146(env, `SELECT COUNT(DISTINCT m.sender_id) n FROM messages m
-      JOIN users u ON u.id=m.sender_id WHERE ${real}
-        AND julianday(m.created_at)>=julianday('now','-30 days')`),
+      JOIN users u ON u.id=m.sender_id
+      JOIN users r ON r.id=m.receiver_id
+      WHERE ${real} AND NOT ${FLAG_SQL('r.is_test_bot')}
+        AND julianday(m.created_at)>=julianday('now','-30 days')
+        AND julianday(m.created_at)<=julianday('now','+5 minutes')`),
     safeCount146(env, `SELECT COUNT(*) n FROM chat_room_messages m
-      JOIN users u ON u.id=m.sender_id WHERE ${real}`),
+      JOIN users u ON u.id=m.sender_id WHERE ${real}
+        AND ${TS_ABSENT_SQL('m.deleted_at')}`), /*155/12921 geloeschte Raumnachrichten zaehlen nicht*/
     safeCount146(env, `SELECT COUNT(DISTINCT p.user_id) n FROM shop_purchases p
-      JOIN users u ON u.id=p.user_id WHERE ${real} AND p.applied=1`),
+      JOIN users u ON u.id=p.user_id WHERE ${real}
+        AND ${FLAG_SQL('p.applied')}`), /*155/12923 applied='true' echt, '0' nie*/
     safeCount146(env, `SELECT COUNT(DISTINCT e.user_id) n FROM user_entitlements e
-      JOIN users u ON u.id=e.user_id WHERE ${real} AND e.category='premium'
-        AND e.quantity>=1 AND datetime(e.expires_at)>datetime('now')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 WHERE status='pending'`),
-    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 WHERE status='rewarded'`),
+      JOIN users u ON u.id=e.user_id WHERE ${real}
+        AND lower(trim(e.category))='premium'
+        AND ${FLAG_SQL('e.quantity')}
+        AND datetime(e.expires_at)>datetime('now')`), /*155/12923 quantity='0' (Text) war >=1 in SQLite*/
+    // 149/10369: Referrals ohne Bot-Seiten (Alt-Bot-Zeile
+    // machte pending echt, obwohl Bots nie Referral geben).
+    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 r
+      JOIN users a ON a.id=r.invitee_id JOIN users b ON b.id=r.inviter_id
+      WHERE lower(trim(r.status))='pending' AND NOT ${FLAG_SQL('a.is_test_bot')}
+        AND NOT ${FLAG_SQL('b.is_test_bot')}`),
+    safeCount146(env, `SELECT COUNT(*) n FROM referrals146 r
+      JOIN users a ON a.id=r.invitee_id JOIN users b ON b.id=r.inviter_id
+      WHERE lower(trim(r.status))='rewarded' AND NOT ${FLAG_SQL('a.is_test_bot')}
+        AND NOT ${FLAG_SQL('b.is_test_bot')}`),
     safeCount146(env, `SELECT COUNT(*) n FROM users u WHERE ${real} AND ${verified}
       AND julianday(u.created_at)<=julianday('now','-7 days')`),
     safeCount146(env, `SELECT COUNT(DISTINCT u.id) n FROM users u
       JOIN sessions s ON s.user_id=u.id WHERE ${real} AND ${verified}
         AND julianday(u.created_at)<=julianday('now','-7 days')
-        AND julianday(s.last_seen_at)>=julianday('now','-7 days')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM live_rooms
-      WHERE status='live' AND julianday(heartbeat_at)>=julianday('now','-2 minutes')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM support_bug_reports
-      WHERE lower(trim(status)) IN ('open','offen','new','neu')`),
-    safeCount146(env, `SELECT COUNT(*) n FROM reports
-      WHERE lower(trim(status))='open'`),
+        AND julianday(s.last_seen_at)>=julianday('now','-7 days')
+        AND julianday(s.last_seen_at)<=julianday('now','+5 minutes')`), /*155/12926 Zukunfts-Sitzung ist keine Retention*/
+    // 147: test_bots_excluded galt nicht fuer Support/Reports/
+    // Live - 50 Bot-Seed-Meldungen machten support_open=52.
+    safeCount146(env, `SELECT COUNT(*) n FROM live_rooms r
+      JOIN users u ON u.id=r.host_id WHERE ${real}
+        AND r.status='live'
+        AND julianday(r.heartbeat_at)>=julianday('now','-2 minutes')
+        AND julianday(r.heartbeat_at)<=julianday('now','+2 minutes')`), /*155/12926 Zukunfts-Heartbeat nicht live*/
+    safeCount146(env, `SELECT COUNT(*) n FROM support_bug_reports b
+      LEFT JOIN users u ON u.id=b.user_id
+      WHERE lower(trim(b.status)) IN ('open','offen','new','neu','reviewing')
+        AND (u.id IS NULL OR NOT ${FLAG_SQL('u.is_test_bot')})
+        AND trim(b.title) NOT LIKE 'Test-Bot % Meldung:%'`), /*155/12922 reviewing offen wie /admin/security, Bot-Titel getrimmt*/
+    safeCount146(env, `SELECT COUNT(*) n FROM reports r
+      JOIN users u ON u.id=r.reporter_id WHERE ${real}
+        AND lower(trim(r.status)) IN ('open','offen','new','neu','reviewing')`), /*149+155/12922*/
+    safeCount146(env, `SELECT COUNT(*) n FROM support_bug_reports b
+      LEFT JOIN users u ON u.id=b.user_id
+      WHERE lower(trim(b.status)) IN ('open','offen','new','neu','reviewing')
+        AND ((u.id IS NOT NULL AND ${FLAG_SQL('u.is_test_bot')})
+          OR trim(b.title) LIKE 'Test-Bot % Meldung:%')`), /*155/12922*/
+    safeCount146(env, `SELECT COUNT(*) n FROM live_rooms r
+      JOIN users u ON u.id=r.host_id
+      WHERE ${FLAG_SQL('u.is_test_bot')} AND r.status='live'
+        AND julianday(r.heartbeat_at)>=julianday('now','-2 minutes')
+        AND julianday(r.heartbeat_at)<=julianday('now','+2 minutes')`),
+    safeCount146(env, `SELECT COUNT(*) n FROM users u
+      WHERE ${FLAG_SQL('u.is_test_bot')}`), /*155/12928 Bots gesamt getrennt*/
   ]);
   return json(200, { ok: true, source: 'database', test_bots_excluded: true,
+    generated_at: nowIso(), /*155/12928 Stand ehrlich*/
+    real_money: { enabled: false, topup_enabled: false,
+      payout_enabled: false, provider_connected: false,
+      note: 'Echtgeld ist AUS: kein Zahlungsanbieter verbunden.' },
     note: 'Nur echte DB-Zahlen. null = Tabelle/Wert nicht verfuegbar, keine erfundene 0. Prozent = null bei Nenner 0.',
     onboarding: { registered, verified: verifiedN,
       dating_profiles: datingProfiles, with_avatar: withAvatar,
       verified_percent: rate146(verifiedN, registered),
-      dating_percent_of_verified: rate146(datingProfiles, verifiedN) },
+      dating_percent_of_verified: rate146(datingProfiles, verifiedN),
+      test_bots: testBots },
     match: { matches_total: matchesTotal, matches_active: matchesActive,
-      likes },
+      likes, super_likes: superLikes },
     chat: { match_messages: messagesTotal, room_messages: roomMessages,
       active_senders_7d: chatSenders7, active_senders_30d: chatSenders30 },
     retention: { cohort_registered_7d_ago: cohort7,
@@ -5216,8 +6622,9 @@ async function adminKpi146(env) {
       premium_percent_of_verified: rate146(premiumActive, verifiedN),
       referrals_pending: referralPending,
       referrals_rewarded: referralRewarded },
-    live: { live_now: liveNow },
-    support: { support_open: supportOpen, reports_open: reportsOpen } });
+    live: { live_now: liveNow, live_now_test_bots: liveNowBots },
+    support: { support_open: supportOpen, reports_open: reportsOpen,
+      support_open_test_bots: supportOpenBots } });
 }
 async function adminLive146(env, user, method, path, body) {
   if (path === '/api/admin/live' && method === 'GET') {
@@ -5226,8 +6633,19 @@ async function adminLive146(env, user, method, path, body) {
       rows = await all(env,
         `SELECT r.id,r.title,r.status,r.gift_coins,r.created_at,
                 r.heartbeat_at,u.username AS host,
+                u.is_test_bot AS host_is_test_bot,
+                (julianday(r.heartbeat_at)<julianday('now','-2 minutes'))
+                  AS stale,
                 (SELECT COUNT(*) FROM live_participants p
-                  WHERE p.room_id=r.id) AS participants
+                  JOIN users pu ON pu.id=p.user_id
+                  WHERE p.room_id=r.id
+                    AND NOT ${FLAG_SQL('pu.is_test_bot')})
+                  AS participants,
+                (SELECT COUNT(*) FROM live_participants p
+                  JOIN users pu ON pu.id=p.user_id
+                  WHERE p.room_id=r.id
+                    AND ${FLAG_SQL('pu.is_test_bot')})
+                  AS participants_test_bots
          FROM live_rooms r JOIN users u ON u.id=r.host_id
          WHERE r.status='live' ORDER BY r.heartbeat_at DESC LIMIT 101`);
     } catch { rows = null; }
@@ -5236,8 +6654,13 @@ async function adminLive146(env, user, method, path, body) {
     return json(200, { ok: true, truncated: rows.length > 100,
       rooms: rows.slice(0, 100).map((r) => ({ id: String(r.id),
         title: safeAltText(r.title, 120, 'Flivanto Live', 'profile'),
-        host: safeAltUsername(r.host), gift_coins: Number(r.gift_coins) || 0,
+        host: safeAltUsername(r.host),
+        host_is_test_bot: strictFlag(r.host_is_test_bot),
+        // 147: Alt-Raum ohne Heartbeat ist nicht 'live jetzt'.
+        stale: Number(r.stale) === 1,
+        gift_coins: Math.max(0, Number(r.gift_coins) || 0),
         participants: Number(r.participants) || 0,
+        participants_test_bots: Number(r.participants_test_bots) || 0,
         created_at: r.created_at, heartbeat_at: r.heartbeat_at })) });
   }
   const endMatch = /^\/api\/admin\/live\/([A-Za-z0-9_-]{1,80})\/end$/.exec(path);
@@ -5267,10 +6690,8 @@ async function adminLive146(env, user, method, path, body) {
 async function adminFlags146(env, user, method, body) {
   await ensureZusatz146(env);
   if (method === 'GET') {
-    const rows = await all(env, 'SELECT key FROM feature_flags146')
-      .catch(() => []);
-    const keys = [...new Set([...Object.keys(FLAG_DEFAULTS146),
-      ...rows.map((r) => String(r.key))])].sort();
+    // 147: nur eingebaute Flags (s. ownFeatureFlags146).
+    const keys = Object.keys(FLAG_DEFAULTS146).sort();
     const flags = [];
     const userIds = await all(env,
       `SELECT u.id FROM users u WHERE NOT ${FLAG_SQL('u.is_test_bot')}
@@ -5299,6 +6720,13 @@ async function adminFlags146(env, user, method, body) {
         || (body.description !== undefined && !isStr(body.description)))
       return fail(400, 'invalid_flag',
         'Flag braucht key, enabled (an/aus) und rollout_percent 0–100. Es wurde nichts geaendert.');
+    // 147: Unbekanntes Flag wuerde Nutzern als aktiv gezeigt,
+    // obwohl keine Funktion dahinter steckt - ehrlich 400.
+    if (!FLAG_DEFAULTS146[body.key])
+      return fail(400, 'unknown_flag',
+        'Dieses Feature gibt es nicht. Eingebaute Flags: '
+        + Object.keys(FLAG_DEFAULTS146).sort().join(', ')
+        + '. Es wurde nichts geaendert.');
     await run(env,
       `INSERT INTO feature_flags146(key,enabled,rollout_percent,description,updated_by,updated_at)
        VALUES(?1,?2,?3,?4,?5,?6)
@@ -5336,6 +6764,17 @@ async function retentionRun146(env, user) {
     ['referrals_pending_180d',
       `DELETE FROM referrals146 WHERE status='pending'
          AND julianday(created_at)<julianday('now','-180 days')`],
+    // 153/12268: fehlten im Lauf, obwohl Fristen versprochen
+    // waren (Bestaetigungs-Links, Legacy-Zaehler).
+    ['email_verification_tokens_30d',
+      `DELETE FROM email_verification_tokens
+        WHERE (used_at IS NOT NULL AND julianday(used_at)<julianday('now','-30 days'))
+           OR (julianday(expires_at) IS NOT NULL
+               AND julianday(expires_at)<julianday('now','-30 days'))`],
+    ['rate_limit_counters_7d',
+      `DELETE FROM rate_limit_counters
+        WHERE julianday(window_start) IS NOT NULL
+          AND julianday(window_start)<julianday('now','-7 days')`],
   ];
   const deleted = {}, unavailable = [];
   for (const [name, sql] of jobs) {
@@ -5351,28 +6790,42 @@ async function retentionRun146(env, user) {
 }
 async function adminErrorMonitoring146(env) {
   await ensureSupportTables(env);
-  const byStatus = await all(env,
-    `SELECT lower(trim(status)) AS status, COUNT(*) AS n
-     FROM support_bug_reports
-     WHERE lower(trim(category))='fehlerdatei'
-        OR lower(trim(title)) LIKE 'fehlerdatei%'
-     GROUP BY lower(trim(status))`).catch(() => []);
-  const latest = await all(env,
-    `SELECT id,status,category,app_version,platform,created_at
-     FROM support_bug_reports
-     WHERE lower(trim(category))='fehlerdatei'
-        OR lower(trim(title)) LIKE 'fehlerdatei%'
-     ORDER BY id DESC LIMIT 20`).catch(() => []);
-  const total = await safeCount146(env,
-    `SELECT COUNT(*) n FROM support_bug_reports
-     WHERE lower(trim(category))='fehlerdatei'
-        OR lower(trim(title)) LIKE 'fehlerdatei%'`);
+  // 149/10361: Alias-Kategorien/Titel/Kopf wie Support-Filter
+  // (fehler_liste & Co. fehlten), Status kanonisch (offen=open),
+  // Bot-Meldungen getrennt + 🤖-Flag, keine Inhalte.
+  const where149 = `(lower(trim(b.category)) IN
+      ('fehlerdatei','fehlerliste','fehler_datei','fehler_liste',
+       'fehler-liste','fehler-datei','fehler datei','fehler liste',
+       'errorlog','error_log','error-log','fehlerlog','fehler_log',
+       'fehler-log')
+     OR lower(trim(b.title)) LIKE 'fehlerdatei%'
+     OR lower(trim(b.title)) LIKE 'fehlerliste%'
+     OR lower(trim(b.title)) LIKE 'flivanto fehlerdatei%'
+     OR lower(trim(b.description)) LIKE 'flivanto fehlerdatei%')`;
+  const rows149 = await all(env,
+    `SELECT b.id,b.status,b.category,b.app_version,b.platform,
+            b.created_at,u.is_test_bot
+     FROM support_bug_reports b LEFT JOIN users u ON u.id=b.user_id
+     WHERE ${where149} ORDER BY b.id DESC LIMIT 1001`).catch(() => null);
+  if (rows149 === null)
+    return json(200, { ok: true, source: 'support_bug_reports',
+      fehlerdatei_total: null, by_status: {}, latest: [],
+      note: 'Fehler-Monitoring gerade nicht verfuegbar, keine erfundene 0.' });
+  const byStatus = {};
+  let botTotal149 = 0;
+  for (const r of rows149) {
+    const k = supportStatusKey(r.status) || 'unknown';
+    byStatus[k] = (byStatus[k] || 0) + 1;
+    if (strictFlag(r.is_test_bot)) botTotal149++;
+  }
   return json(200, { ok: true, source: 'support_bug_reports',
-    fehlerdatei_total: total,
-    by_status: Object.fromEntries(byStatus.map((r) =>
-      [String(r.status || 'unknown'), Number(r.n) || 0])),
-    latest: latest.map((r) => ({ id: r.id,
+    fehlerdatei_total: rows149.length > 1000 ? null : rows149.length,
+    fehlerdatei_truncated: rows149.length > 1000,
+    fehlerdatei_test_bots: botTotal149,
+    by_status: byStatus,
+    latest: rows149.slice(0, 20).map((r) => ({ id: r.id,
       status: supportStatusKey(r.status) || 'unknown',
+      is_test_bot: strictFlag(r.is_test_bot),
       app_version: supportAppVersion145(r.app_version),
       platform: supportPlatform145(r.platform),
       created_at: r.created_at })),
@@ -5399,7 +6852,7 @@ async function adminTarget(env, actor, id) {
     return { error: fail(404, 'not_found', 'Nutzer nicht gefunden.') };
   const target = await first(env, 'SELECT * FROM users WHERE id=?1', Number(id));
   if (!target) return { error: fail(404, 'not_found', 'Nutzer nicht gefunden.') };
-  if (isMainAdmin(target) && actor.id !== target.id) return { error: fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.') };
+  if (isMainAdminName(target) && actor.id !== target.id) return { error: fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.') }; // 153/12204 nie Ban, auch ohne Flag/Rolle
   if (actor.id !== target.id && ROLES[roleOf(actor)] <= ROLES[roleOf(target)]) {
     return { error: fail(403, 'rank_too_low', 'Nur gegen niedrigere Ränge möglich.') };
   }
@@ -5651,11 +7104,19 @@ async function mutateGameState(env, room, fn, expectedVersion = null) {
 }
 
 async function gameRoomView(env, room, viewer) {
+  /*153/11952 Mitglieder/Host: profile_media-ETag frisch dazu
+    (users-Kopie kann alt/fehlen); Alt-DB ohne Tabelle faellt
+    ehrlich auf die Kopie zurueck statt Raum zu kippen. */
   const members = await all(env,
-    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name,u.avatar_url,u.is_test_bot
+    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name,u.avatar_url,u.is_test_bot,pm153.etag AS _avatar_etag153
+     FROM game_room_members m JOIN users u ON u.id=m.user_id
+     LEFT JOIN profile_media pm153 ON pm153.user_id=u.id AND pm153.kind='avatar'
+     WHERE m.room_id=?1 ORDER BY CASE m.role WHEN 'player' THEN 0 ELSE 1 END, m.joined_at, m.user_id`,
+    room.id).catch(() => all(env,
+    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name,u.avatar_url,u.is_test_bot,NULL AS _avatar_etag153
      FROM game_room_members m JOIN users u ON u.id=m.user_id
      WHERE m.room_id=?1 ORDER BY CASE m.role WHEN 'player' THEN 0 ELSE 1 END, m.joined_at, m.user_id`,
-    room.id);
+    room.id));
   const mine = members.find((m) => m.user_id === viewer.id) || null;
   // Snapshot 69 (KI8, 2374): Block galt nur gegen den Host - ein von
   // mir blockierter Mitspieler/Zuschauer stand weiter in der Liste.
@@ -5693,14 +7154,15 @@ async function gameRoomView(env, room, viewer) {
     max_players: room.max_players, players, spectators: members.length - players,
     ai_fillers: room.ai_fillers, ai_strength: room.ai_strength,
     host_id: room.host_id, is_host: room.host_id === viewer.id,
-    host_avatar_url: safeOwnAvatarUrl(members.find((m) => m.user_id === room.host_id) || {}), // Snapshot 65: kein rohes Alt-avatar_url (Tracking/Imitation)
+    host_avatar_url: (() => { const h153 = members.find((m) => m.user_id === room.host_id) || {};
+      return avatarUrlFromMedia153(h153.username, h153._avatar_etag153, h153.avatar_url); })(), /*153/11952*/
     my_role: mine ? mine.role : null, my_user_id: viewer.id,
     // Code nur fuer Mitglieder (zum Weitergeben), nie in Listen/oeffentlich.
     ...(mine ? { join_code: room.join_code } : {}),
     members: visibleMembers.map((m) => {
       const seat = st ? seatOfUser(st, m.user_id) : null;
       return {
-        user_id: m.user_id, username: safeAltUsername(m.username), display_name: safeDisplayName(m), avatar_url: safeOwnAvatarUrl(m),
+        user_id: m.user_id, username: safeAltUsername(m.username), display_name: safeDisplayName(m), avatar_url: avatarUrlFromMedia153(m.username, m._avatar_etag153, m.avatar_url), /*153/11952*/
         role: m.role, is_ai: false, is_test_bot: strictFlag(m.is_test_bot), is_host: m.user_id === room.host_id, // 128
         ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
         seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
@@ -5808,6 +7270,33 @@ async function blockedWithHost(env, userId, hostId) {
         OR (blocker_id=?2 AND blocked_id=?1)`, userId, hostId));
   } catch { return false; }
 }
+// 147 (10150) Genau 1 Spiele-Raum je Nutzer, auch wenn der
+// Client das Verlassen des alten Raums auslaesst (2. Geraet/
+// API direkt): andere aktive Raeume verlassen wie Leave -
+// Host-Raum endet, Gast-Sitz im laufenden Spiel an Bot.
+// Erstellen: Host-Raeume bleiben der 130-Logik (409 mit
+// Gaesten/frisch, Solo weg), nur Gast-Raeume gehen hier.
+async function leaveOtherGameRooms147(env, user, exceptId, includeHost) {
+  const rows = await all(env,
+    `SELECT r.id,r.host_id,r.status,r.ai_strength,m.role
+       FROM game_rooms r
+       LEFT JOIN game_room_members m
+         ON m.room_id=r.id AND m.user_id=?1
+      WHERE r.id<>?2 AND r.status IN ('waiting','playing')
+        AND (m.user_id IS NOT NULL OR r.host_id=?1)`,
+    user.id, exceptId || 0).catch(() => []);
+  for (const other of rows || []) {
+    const isHost147 = other.host_id === user.id;
+    if (isHost147 && !includeHost) continue;
+    if (!isHost147 && other.status === 'playing' && other.role === 'player')
+      await seatToBot(env, user, other).catch(() => {});
+    await run(env, 'DELETE FROM game_room_members WHERE room_id=?1 AND user_id=?2',
+      other.id, user.id).catch(() => {});
+    if (isHost147)
+      await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE id=?2`,
+        nowIso(), other.id).catch(() => {});
+  }
+}
 async function joinGameRoom(env, user, room, mode, replaceAi = false) {
   if (await blockedWithHost(env, user.id, room.host_id))
     return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und dem Host besteht eine Blockierung.');
@@ -5815,11 +7304,15 @@ async function joinGameRoom(env, user, room, mode, replaceAi = false) {
   // Alt-Raeume nicht erlaubter Spiele: kein Beitritt mehr (Host
   // kann sie noch beenden, Mitglieder koennen gehen).
   if (!canonicalGameType(room.game_type)) return invalidGameFail();
+  // 153/KI23: andere Raeume erst NACH gelungenem Beitritt
+  // verlassen - vorher verlor ein fehlgeschlagener Beitritt
+  // (voll/kein Bot-Platz/Start-Race) auch den alten Raum.
   const mine = await first(env, 'SELECT role,ai_slot FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
   // Mitten im Spiel als Spieler rein: nur ueber einen Bot-Platz.
   if (mode === 'player' && room.status === 'playing' && mine?.role !== 'player') {
     const out = await takeoverBotSeat(env, user, room, null);
     if (out.error) return fail(out.error.status, out.error.code, out.error.error);
+    await leaveOtherGameRooms147(env, user, room.id, true); // 153 genau 1
     return json(200, { ok: true, replaced_ai: true, seat: out.seat, ai_slot: Number(String(out.seat).replace('seat-','')) + 1, replaced_bot: out.replaced_bot,
       room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
@@ -5827,6 +7320,7 @@ async function joinGameRoom(env, user, room, mode, replaceAi = false) {
   if (mode === 'spectator' && room.status === 'playing' && mine?.role === 'player') {
     await seatToBot(env, user, room);
     await run(env, `UPDATE game_room_members SET role='spectator',ai_slot=NULL WHERE room_id=?1 AND user_id=?2`, room.id, user.id);
+    await leaveOtherGameRooms147(env, user, room.id, true); // 153 genau 1
     return json(200, { ok: true, replaced_ai: false, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
   let replacedAiSlot = mine?.ai_slot ?? null; let aiDecremented = false;
@@ -5879,6 +7373,7 @@ async function joinGameRoom(env, user, room, mode, replaceAi = false) {
       return fail(409, 'game_already_started', 'Das Spiel startet gerade. Bitte erneut beitreten – du übernimmst dann einen Bot-Platz.');
     return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
   }
+  await leaveOtherGameRooms147(env, user, room.id, true); // 153 genau 1
   return json(200, { ok: true, replaced_ai: replacedAiSlot != null && mode === 'player',
     ai_slot: mode === 'player' ? replacedAiSlot : null,
     room: await gameRoomView(env, room, user) });
@@ -5888,16 +7383,17 @@ async function gameRooms(env, req, user, body, path, method, url) {
   if (path === '/api/game-rooms' && method === 'GET') {
     await loadGameRoom(env, -1); // Ablauf-Aufraeumen wie beim Laden
     const rows = await all(env,
-      `SELECT r.*,u.username AS host_username,u.avatar_url AS host_avatar_url,
+      `SELECT r.*,u.username AS host_username,u.avatar_url AS host_avatar_url,pm153.etag AS host_avatar_etag153,
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='player') AS players,
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
+       LEFT JOIN profile_media pm153 ON pm153.user_id=u.id AND pm153.kind='avatar' /*153/11952*/
        WHERE r.visibility='public' AND r.status IN ('waiting','playing')
          AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau','domino','memory','quiz')
          AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=?1 AND bl.blocked_id=r.host_id)
            OR (bl.blocker_id=r.host_id AND bl.blocked_id=?1))
        ORDER BY r.id DESC LIMIT 51`, user.id).catch(async () => all(env,
-      `SELECT r.*,u.username AS host_username,u.avatar_url AS host_avatar_url,
+      `SELECT r.*,u.username AS host_username,u.avatar_url AS host_avatar_url,NULL AS host_avatar_etag153,
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='player') AS players,
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
@@ -5909,7 +7405,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
       // Snapshot 66 (KI8, 2074): Liste gab host_avatar_url roh aus
       // (Tracking/fremder Pfad aus Altbestand) und den Titel ungeprueft.
       waiting_room: r.status === 'waiting', host_username: safeAltUsername(r.host_username),
-      host_avatar_url: safeOwnAvatarUrl({ username: r.host_username, avatar_url: r.host_avatar_url }),
+      host_avatar_url: avatarUrlFromMedia153(r.host_username, r.host_avatar_etag153, r.host_avatar_url), /*153/11952*/
       max_players: r.max_players, players: r.players, spectators: r.spectators,
       ai_fillers: r.ai_fillers, ai_strength: r.ai_strength, created_at: r.created_at,
     })) }); // kein join_code in der Liste
@@ -5970,10 +7466,11 @@ async function gameRooms(env, req, user, body, path, method, url) {
         await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{});
         const heal130 = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', dup.id, user.id).catch(() => null);
         if (!heal130) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.', { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+        await leaveOtherGameRooms147(env, user, dup.id, true); // 147 Retry = dieser Raum ist der eine
         return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung, 130 geprueft
       }
     }
-    if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.');
+    if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
     if (title) {
       const mod = await moderate(env, user, title, 'room'); // Snapshot 57: oeffentlicher Titel wie Raum, nicht Chat
       if (!mod.allowed) return moderationFail(mod);
@@ -5983,6 +7480,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
     // Raum). Aktiver eigener Raum mit anderen Menschen = ehrlich
     // 409, niemand wird gekickt; nur-Host-Alt-Raeume werden ganz
     // geloescht (nicht nur ended-Leichen in DB/Liste).
+    // 153/KI23: Gast-Raeume erst nach gelungenem Erstellen
+    // verlassen (s. unten) - 409/503 liess sonst keinen Raum.
     {
       const active130 = await all(env, `SELECT r.id,r.created_at,
         EXISTS(SELECT 1 FROM game_room_members m WHERE m.room_id=r.id AND m.user_id<>r.host_id) AS has_others
@@ -6028,6 +7527,9 @@ async function gameRooms(env, req, user, body, path, method, url) {
                 || dup.max_players !== maxPlayers || dup.ai_fillers !== aiFillers || dup.ai_strength !== aiStrength)
               return fail(409, 'client_room_conflict', 'Dieser Spielraum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
             await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{});
+            const heal153 = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', dup.id, user.id).catch(() => null);
+            if (!heal153) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.', { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+            await leaveOtherGameRooms147(env, user, dup.id, true); // 153 genau 1 auch Race-Dup
             return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung
           }
         }
@@ -6059,6 +7561,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
       return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.',
         { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
     }
+    await leaveOtherGameRooms147(env, user, room.id, false); // 153 Gast-Raeume weg, Host s. 130
     return json(201, { ok: true, room: await gameRoomView(env, room, user) });
   }
   if (path === '/api/game-rooms/catalog' && method === 'GET') {
@@ -6070,8 +7573,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
   }
   if (path === '/api/game-rooms/join' && method === 'POST') {
     // Code-Raten drosseln (pro Konto + IP), Antwort ohne Code-Leak.
-    if (!(await rateLimit(env, `game-room-join:${user.id}`, 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.');
-    if (!(await limitBy(env, req, 'game-room-join-ip', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.');
+    if (!(await rateLimit(env, `game-room-join:${user.id}`, 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
+    if (!(await limitBy(env, req, 'game-room-join-ip', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
     const code = isStr(body.code) ? body.code.trim().toUpperCase() : '';
     const mode = body.mode == null ? 'player' : body.mode;
     if (!['player', 'spectator'].includes(mode)) return fail(400, 'invalid_mode', 'Bitte als Spieler oder Zuschauer beitreten.');
@@ -6113,7 +7616,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
   if (action === 'join') {
     // Snapshot 57 (KI8): Beitritt per ID war ungedrosselt (nur der
     // Code-Weg hatte ein Limit) - Raum-IDs durchprobieren/spammen.
-    if (!(await rateLimit(env, `game-room-join-id:${user.id}`, 60, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.');
+    if (!(await rateLimit(env, `game-room-join-id:${user.id}`, 60, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
     if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
     const mode = body.mode == null ? 'player' : body.mode;
     if (!['player', 'spectator'].includes(mode)) return fail(400, 'invalid_mode', 'Bitte als Spieler oder Zuschauer beitreten.');
@@ -6495,7 +7998,8 @@ async function ensureDating112(env, force140 = false) {
       [['match_id', 'INTEGER'], ['sender_id', 'INTEGER'],
        ['receiver_id', 'INTEGER'], ['body', "TEXT NOT NULL DEFAULT ''"],
        ['client_msg_id', 'TEXT'], ['bubble_design', 'TEXT'],
-       ['read_at', 'TEXT'], ['created_at', 'TEXT']]));
+       ['read_at', 'TEXT'], ['edited_at', 'TEXT'], /*155/13128*/
+       ['created_at', 'TEXT']]));
     ddl.push(...alterMissing105(probe, 'dating_voice_messages',
       [['receiver_id', 'INTEGER'], ['mime', "TEXT NOT NULL DEFAULT 'audio/webm'"],
        ['data_base64', "TEXT NOT NULL DEFAULT ''"],
@@ -6523,6 +8027,17 @@ async function ensureDating112(env, force140 = false) {
   dating112ByDb.set(env.DB, { promise });
   return promise;
 }
+/*153/11943: Bot-Identitaet wie chatrooms142/legacy153. */
+const isBotIdentity153 = (u) => !!u && (strictFlag(u.is_test_bot)
+  || /^testbot\d*$/i.test(String(u.username || '').replace(/[._\- ]/g, ''))
+  || /\.invalid\s*$/i.test(String(u.email || '')));
+const notBotIdentitySql153 = (a) => {
+  const n = `replace(replace(replace(replace(lower(COALESCE(${a}.username,'')),'.',''),'_',''),'-',''),' ','')`;
+  return `(NOT ${FLAG_SQL(a + '.is_test_bot')}`
+    + ` AND NOT (${n}='testbot' OR (${n} GLOB 'testbot[0-9]*'`
+    + ` AND ${n} NOT GLOB 'testbot*[^0-9]*'))`
+    + ` AND lower(trim(COALESCE(${a}.email,''))) NOT LIKE '%.invalid')`;
+};
 async function matchGate112(env, user, matchId) {
   // 112/6665: Bots nie Dating - auch ein Alt-Match mit Bot ist
   // fuer beide Seiten geschlossen (404, kein Oracle).
@@ -6530,7 +8045,7 @@ async function matchGate112(env, user, matchId) {
   // hier Dating-Profil/sichtbar/suspendiert/Stadt-Opt-in/grob:
   // /api/matches/:id/voice+call ging ohne Dating-Profil, obwohl
   // WhatsApp-Liste + match-voice den Chat versteckten (Bypass).
-  if (strictFlag(user.is_test_bot)) return null;
+  if (isBotIdentity153(user)) return null; /*153/11943*/
   await ensureDating112(env);
   await ensureProfileReadTables(env);
   const row = await first(env,
@@ -6539,6 +8054,7 @@ async function matchGate112(env, user, matchId) {
        o.display_name AS other_display_name,o.is_test_bot AS other_is_bot,
        o.is_banned AS other_banned,o.deactivated_at AS other_deactivated,
        o.suspended_until AS other_suspended,me.suspended_until AS my_suspended,
+       o.email AS other_email,me.email AS my_email, /*153/11943*/
        o.email_verified_at AS other_verified,o.birthdate AS other_birthdate,
        o.role AS other_role,o.is_admin AS other_is_admin,
        o.is_main_admin AS other_is_main_admin,
@@ -6578,21 +8094,20 @@ async function matchGate112(env, user, matchId) {
   // konnte veraltet sein: Bann/Deaktivierung/Alter/Verifizierung
   // nach Login). Haupt-Admin nie ausgesperrt wie currentUser;
   // sein Bann-Flag schliesst auch als Gegenueber nichts.
-  const otherMain133 = row && isMainAdmin({ username: row.other_username,
-    role: row.other_role, is_admin: row.other_is_admin,
-    is_main_admin: row.other_is_main_admin });
-  const meMain133 = row && isMainAdmin({ username: row.my_username,
-    role: row.my_role, is_admin: row.my_is_admin,
-    is_main_admin: row.my_is_main_admin });
-  if (!row || presentTs(row.unmatched_at) || strictFlag(row.other_is_bot)
-      || strictFlag(row.my_is_bot)
+  // 153/12204: Schutz (nie Ban/Suspension) per Name allein;
+  // Rechte vergibt der Name nicht (Admin bleibt versteckt).
+  const otherMain133 = row && isMainAdminName({ username: row.other_username });
+  const meMain133 = row && isMainAdminName({ username: row.my_username });
+  if (!row || presentTs(row.unmatched_at)
+      || isBotIdentity153({ username: row.other_username, email: row.other_email, is_test_bot: row.other_is_bot }) /*153/11943 Bots nie Dating*/
+      || isBotIdentity153({ username: row.my_username, email: row.my_email, is_test_bot: row.my_is_bot })
       || (!otherMain133 && strictFlag(row.other_banned))
       || presentTs(row.other_deactivated)
       || (!meMain133 && (strictFlag(row.my_banned)
         || presentTs(row.my_deactivated) || !presentTs(row.my_verified)
         || !adultOk(row.my_birthdate)))
-      || activeSuspensionUntil({ suspended_until: row.other_suspended })
-      || activeSuspensionUntil({ suspended_until: row.my_suspended }) // 117/7164 wie chatrooms eligible
+      || (!otherMain133 && activeSuspensionUntil({ suspended_until: row.other_suspended }))
+      || (!meMain133 && activeSuspensionUntil({ suspended_until: row.my_suspended })) // 117/7164+153/12204 Haupt-Admin nie gesperrt
       || !presentTs(row.other_verified) || !adultOk(row.other_birthdate)
       || !presentTs(row.o_created) || !presentTs(row.m_created)
       || !strictFlag(row.o_vis) || !strictFlag(row.m_vis)
@@ -6706,8 +8221,8 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       + ` AND ((m.user_a_id=? AND m.user_b_id=?)`
       + ` OR (m.user_a_id=? AND m.user_b_id=?))`
       + ` AND ${TS_ABSENT_SQL('m.unmatched_at')}`
-      + ` AND NOT ${flag129('o.is_test_bot')}`
-      + ` AND NOT ${flag129('me.is_test_bot')}`
+      + ` AND ${notBotIdentitySql153('o')} /*153/11943*/`
+      + ` AND ${notBotIdentitySql153('me')}`
       // 134/8844: Insert = Gate (133). Haupt-Admin wird nie
       // durch Bann-Flag/Deaktivierung/Verifizierung/Alter
       // ausgesperrt - Lesen ging, Senden war sonst 404.
@@ -6866,7 +8381,7 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         if (before129 !== null && !Number.isSafeInteger(before129))
           return fail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
         const rows = await all(env,
-          `SELECT id,match_id,sender_id,receiver_id,body,created_at,read_at
+          `SELECT id,match_id,sender_id,receiver_id,body,created_at,read_at,edited_at
              FROM messages WHERE match_id=?1`
           + (before129 ? ' AND id<?2' : '')
           + ` ORDER BY id DESC LIMIT 101`,
@@ -6882,14 +8397,14 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
             body: ['warn', 'permanent'].includes(
                 classifyText(r.body || '', 'chat').action)
               ? null : r.body,
-            created_at: r.created_at, read_at: r.read_at || null })),
+            created_at: r.created_at, read_at: r.read_at || null, edited_at: r.edited_at || null, edited: !!r.edited_at })), /*155/13128*/
           messages: page.map((r) => ({ id: r.id, kind: 'text',
             match_id: matchId, sender_id: r.sender_id,
             receiver_id: r.receiver_id, mine: r.sender_id === user.id,
             body: ['warn', 'permanent'].includes(
                 classifyText(r.body || '', 'chat').action)
               ? null : r.body,
-            created_at: r.created_at, read_at: r.read_at || null })) });
+            created_at: r.created_at, read_at: r.read_at || null, edited_at: r.edited_at || null, edited: !!r.edited_at })) }); /*155/13128*/
       }
       if (method === 'POST') return sendMatchText126(body || {});
     }
@@ -7405,18 +8920,94 @@ const scrubFehlerdatei143 = (v) => { const paths145 = [];
      /api/chat-rooms/12/messages), Nutzer-/Token-Segment
      schon hier ersetzt wie fehler.js. */
   .replace(/\/api\/[A-Za-z0-9._~\/-]{1,80}/g, (m) => {
-    paths145.push(m
-      .replace(/(\/(?:users|avatar|banner)\/)[^\/]+/gi, '$1[Name]')
-      .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi, '$1[entfernt]'));
+    /* 149/10362: wie fehler.js scrubPath148 - ID/Name in
+       chat-rooms/friends/blocks/profile/support/admin raus,
+       Route lesbar (Server war schwaecher als Client). */
+    const keep149 = { me:1, self:1, discover:1, matches:1,
+      nearby:1, messages:1, voice:1, join:1, report:1,
+      visibility:1, blocks:1, admin:1, reports:1, action:1,
+      'friend-text':1, 'friend-voice':1, 'bug-reports':1,
+      avatar:1, banner:1, invite:1, requests:1, members:1,
+      leave:1, delete:1, read:1, typing:1 };
+    const coll149 = { users:1, user:1, avatar:1, banner:1,
+      profile:1, friends:1, blocks:1, 'chat-rooms':1,
+      rooms:1, room:1, matches:1, live:1, events:1,
+      'bug-reports':1, reports:1, support:1, wallet:1,
+      shop:1, games:1, news:1, gifts:1, subscriptions:1,
+      sessions:1, dating:1, inbox:1, chat:1 };
+    const seg149 = m.replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi,
+      '$1[entfernt]').split('/');
+    paths145.push(seg149.map((x, i) => {
+      const prev = seg149[i - 1] || '';
+      if (!x || x === 'api') return x;
+      if (/^\d+$/.test(x)) return '[ID]';
+      if (x.includes('@') || /%40/i.test(x)) return '[Name]';
+      if (coll149[prev] && !keep149[x])
+        return ['users','user','avatar','banner','profile']
+          .includes(prev) ? '[Name]' : '[ID]';
+      return x;
+    }).join('/'));
     return '\u0001' + (paths145.length - 1) + '\u0002'; })
+  /*153/KI29 12182: Client-Scrub-Paritaet (wie fehler.js) */
+ /*153/KI29 12181: Luecken zu - pw/Einmalpasswort/Zugangs-/
+   Freischaltcode/client_secret/csrf/2FA/credentials/Seed/CVV,
+   Token-Praefixe (sk-/ghp_/xox/AKIA/AIza), Private-Key-Block,
+   Inhalts-Labels (Bio/Titel/Live-Titel/Beschreibung/Kommentar/
+   Beitrag/Status-Text), Name/Profilname/Vor-/Nachname auch
+   ohne Doppelpunkt+paarweise, Chat/Avatar/Sprachnachricht
+   mit/von Name, sagte..., Medien-Dateiname, Upload-Pfad,
+   IPv6/MAC/SSID/Geraet-von/Kontoinhaber/Geburtsort. */
+ .replace(/-----BEGIN[^-]*PRIVATE KEY-----[\s\S]*?(?:-----END[^-]*PRIVATE KEY-----|$)/gi,'[entfernt]')
+ .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|sk_live_[A-Za-z0-9]{8,}|rk_live_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|xkeysib-[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9]{10,}|npm_[A-Za-z0-9]{10,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{10,}|glpat-[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9]{10,}|npm_[A-Za-z0-9]{10,})/g,'[entfernt]')
+ .replace(/\b(seed[\s_-]?phrase|mnemonic|wiederherstellungsphrase)\b\s*(?:ist|lautet|[:=])?\s*[^\n]*/gi,'$1=[entfernt]')
+ .replace(/\b(cvv|cvc|kartenprüfnummer|kartenpruefnummer)\b\s*(?:ist|[:=])?\s*\d{3,4}\b/gi,'$1=[entfernt]')
+ .replace(/\b(credentials|anmeldedaten|login[\s_-]?daten)\b\s*(?:ist|sind|[:=])?\s*[^\n]*/gi,'$1=[entfernt]')
+ .replace(/\blogin\s+\S+@\S+\s*\/\s*\S+/gi,'login [E-Mail] / [entfernt]')
+ .replace(/\b(pw|pass|einmalpasswort|app[\s_-]?passwort|zugangscode|freischaltcode|aktivierungscode|authcode|auth[\s_-]?code|verification[\s_-]?code|client[\s_-]?secret|csrf[\s_-]?token|_csrf|2fa|mfa)\b\s*(?:code\s+)?(?:ist|lautet|heißt|heisst|is|[:=])?\s*("[^"]*"|'[^']*'|\S+)/gi,'$1=[entfernt]')
+ .replace(/\b(bio|profiltext|headline|about|live[\s_-]?titel|titel|beschreibung|kommentar|beitrag|status)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*([^\n]{2,})/gi,(m,k,v)=> /^status$/i.test(k)&&/^\d{3}\b/.test(v)?m:k+': [Inhalt]')
+ .replace(/\b(profilname|anzeigename|display[\s_-]?name|kontoinhaber|empfänger|empfaenger|geburtsort|schule|arbeitgeber|ssid|wlan[\s_-]?name)\b\s*(?:ist|lautet|[:=])?\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+(?!(?:vorname|nachname)\b)[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 [entfernt]')
+ .replace(/\b([Vv]orname|[Nn]achname|[Nn]ame)\b\s*(?:ist|lautet|[:=])?\s*[A-ZÄÖÜ][a-zäöüß-]{1,}(?:\s+(?!(?:[Vv]orname|[Nn]achname|[Nn]ame)\b)[A-ZÄÖÜ][a-zäöüß-]{1,})?/g,'$1 [Name]')
+ .replace(/\b(chat|gespräch|gespraech|unterhaltung|voice|avatar|profilbild)\s+(mit|von)\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?\s*:\s*[^\n]*/gi,'$1 $2 [Name]: [Inhalt]')
+ .replace(/\b(chat|gespräch|gespraech|unterhaltung|avatar|profilbild)\s+(mit|von)\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 $2 [Name]')
+ .replace(/\b(dm|nachricht|sprachnachricht|privatnachricht)\s+von\s+[A-ZÄÖÜ][\wäöüß-]*\s+([^\n]{2,})/gi,(m,k,v)=>/kaputt|fehler|lädt|laedt|nicht|offline|fehlt/i.test(v)?k+' von [Name] '+v:k+' von [Name]: [Inhalt]')
+ .replace(/\b(sagte|sagt|geschrieben hat)\s+[^\n]{4,}/gi,'$1 [Inhalt]')
+ .replace(/\/(uploads?|media|avatars?|images?|files?)\/[^\s'"]+/gi,'/[Datei]')
+ .replace(/\b[\w-]+\.(jpe?g|png|gif|webp|mp4|mp3|wav|ogg|pdf|docx?|xlsx?)\b/gi,'Datei (.$1)')
+ .replace(/\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\b/gi,(m)=>/[a-f]|::/i.test(m)?'[IP]':m)
+ .replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi,'[Gerät]')
+ .replace(/\b(gerät|geraet|handy|watch|uhr|device)\b([^\n]{0,40}?)\bvon\s+[A-ZÄÖÜ][\wäöüß-]*/gi,'$1$2von [Name]')
+ .replace(/\b(wohne|wohnt|lebe|lebt)\b[^\n]{0,40}?\bin\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 in [Ort]')
+
   .replace(/https?:\/\/\S+/gi, '[Link]')
   .replace(/\bwww\.\S+/gi, '[Link]')
   .replace(/([\w-])\s*(?:\[dot\]|\(dot\)|\{dot\})\s*([\w-])/gi, '$1.$2')
   .replace(/[\w.+-]+\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)+/g, '[E-Mail]')
   .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[E-Mail]')
   .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w-]+(?:\s*\.\s*[\w-]+)+/gi, '[E-Mail]')
-  .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi, '$1=[entfernt]') /* 145 mehrwortig */
+  .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b(?!\s+(?:vergessen|ändern|aendern|zurücksetzen|zuruecksetzen|falsch|geht|kaputt|feld)\b)\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi, '$1=[entfernt]') /* 145/153 */
   .replace(/\bzugangsdaten\b\s*[:=]?\s*\S+(?:\s*\/\s*\S+)?/gi, 'Zugangsdaten=[entfernt]')
+  .replace(/\b(passphrase|wiederherstellungscode|recovery[\s_-]?code|private[\s_-]?key|api[\s_-]?key|totp)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])?\s*[^\n]*/gi, '$1=[entfernt]') /* 147 wie fehler.js */
+  .replace(/\b(otp|einmalcode|sicherheitscode|verifizierungscode|bestätigungscode|bestaetigungscode|pin|code)\b\s+(?:ist|lautet|heißt|heisst|is)\s*[:=]?\s*\S+/gi, '$1=[entfernt]') /* 147 otp ist Code */
+  .replace(/\b(dm|direktnachricht|privatnachricht|nachricht|message)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*[^\n]{4,}/gi, '$1: [Inhalt]') /* 147 DM/message is */
+  .replace(/\b(vorname|nachname|name|stadt|wohnort|ort)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1: [entfernt]') /* 147 Name/Stadt */
+  .replace(/\b([Vv]orname|[Nn]achname|[Ww]ohnort|[Ss]tadt)\s+(?:ist\s+)?[A-ZÄÖÜ][a-zäöüß-]{2,}/g, '$1 [entfernt]') /* 147 ohne Doppelpunkt */
+  /* 149/10362: 148-Client-Regeln fehlten serverseitig
+     (Kennwort/Chatverlauf/Gruppenname/Benutzer/Adresse
+     lagen roh in der DB, wenn Client umgangen wurde). */
+  .replace(/\b(kennwort|passwort|password|sicherheitsantwort|sicherheitsfrage|antwort auf (?:die )?sicherheitsfrage)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi, '$1=[entfernt]')
+  .replace(/\b(kennwort|sicherheitsantwort|sicherheitsfrage)\b\s+(?!(?:vergessen|falsch|geht|kaputt|aendern|ändern|zuruecksetzen|zurücksetzen)\b)[^\n]*/gi, '$1=[entfernt]')
+  .replace(/\b(chatverlauf|transkript|voice[- ]?inhalt|sprachnachricht[- ]?inhalt|nachrichteninhalt)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*[^\n]{4,}/gi, '$1: [Inhalt]')
+  .replace(/\b(schrieb(?: mir| dir| uns)?|geschrieben|zitiert)\s*[:=]\s*[^\n]{4,}/gi, '$1: [Inhalt]')
+  .replace(/\b(schrieb(?: mir| dir| uns)?)\s+(?!nicht\b|keine\b)[^\n]{4,}/gi, '$1: [Inhalt]')
+  .replace(/\b(sprachnachricht|nachricht|dm|privatnachricht|direktnachricht|voice)\s+von\s+[^:\n]{1,40}:\s*[^\n]*/gi, '$1: [Inhalt]')
+  .replace(/\b(gruppenname|raumname|chatname|gruppe|raum|chat)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*[^\n]{2,}/gi, (m, k) => /^(gruppe|raum|chat)$/i.test(k) && /fehlgeschlagen|kaputt|laedt|lädt|erstellen|voll|offline|leer|geschlossen|nicht|weg|bereit|aktiv/i.test(m) ? m : k + ': [entfernt]')
+  .replace(/\b(benutzer|nutzer|user|konto)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1: [Name]')
+  .replace(/\b([Nn]utzer|[Bb]enutzer)\s+[A-ZÄÖÜ][a-zäöüß-]{2,}(?:\s+[A-ZÄÖÜ][a-zäöüß-]{2,})?/g, '$1 [Name]')
+  .replace(/\b(geburtstag|geboren|geburtsdatum)\b[^\n]{0,24}?\b\d{1,2}\.\s*(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+\d{4}\b/gi, '$1 [Datum]')
+  .replace(/\b(wohnadresse|adresse|anschrift)\b\s*(?:ist|lautet|[:=])\s*[^\n]*/gi, '$1: [Adresse]')
+  .replace(/\b(wohne|wohnt|lebe|lebt)\s+in\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1 in [Ort]')
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[entfernt]')
+  .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g, '[Karte]')
   .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
   .replace(/\b(authorization|basic)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]')
   .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi, '[IBAN]')
@@ -7432,7 +9023,7 @@ const scrubFehlerdatei143 = (v) => { const paths145 = [];
   .replace(/\bchat\s+lautet\s+[^\n]{4,}/gi, 'chat: [Inhalt]')
   .replace(/\+?\b0\d{2,4}(?:\.\d{3,}){1,3}\b/g,
     (m) => m.replace(/\D/g, '').length >= 9 ? '[Telefon]' : m)
-  .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|geheim|zugangsdaten|api[_-]?key|auth|authorization|cookie|session[_-]?id|sessionid|session|sid|jwt|otp|csrf|xsrf|pin|sicherheitscode|iban|telefon|phone|handy|geburtsdatum|birthdate|e-?mail|benutzername|username|(?:bestaetigungs|bestätigungs|verifizierungs|reset|einmal)code)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]') /* 145 ohne Doppelpunkt */
+  .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|geheim|zugangsdaten|api[_-]?key|auth|authorization|cookie|session[_-]?id|sessionid|session|sid|jwt|otp|csrf|xsrf|pin|sicherheitscode|iban|telefon|phone|handy|geburtsdatum|birthdate|e-?mail|benutzername|username|(?:bestaetigungs|bestätigungs|verifizierungs|reset|einmal)code)\b(?!\s+(?:vergessen|ändern|aendern|zurücksetzen|zuruecksetzen|falsch|geht|kaputt|feld)\b)\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]') /* 145 ohne Doppelpunkt */
   .replace(/\b(code|user|uid|id|konto|account)\s*[:=]\s*(?!\]\[)\S+/gi, '$1=[entfernt]')
   .replace(/"[^"\n]*"/g, '"[Inhalt]"')
   .replace(/„[^“\n]*“/g, '„[Inhalt]“')
@@ -7474,13 +9065,43 @@ const isFehlerdatei145 = (category, title, description) =>
    dort an jedem Scrub vorbei. Nur echte App-Formen
    (Frontend: Android/iOS/Web, profil-vNN, Bot: bot +
    Version) bleiben, Rest ehrlich null. */
+/* 149/10363: Normaler Support bleibt Wort fuer Wort, aber
+   Geheimnisse (Passwort/Kennwort/Token/Mail/Handy/IBAN/
+   Karte/JWT) landen nie in der DB - vorher nur Router-
+   Redact mit [:=], 'Passwort ist ...' lag roh drin.
+   Erfundene Bot-Mail (.invalid) bleibt erkennbar. */
+const scrubSupportSecrets149 = (v) => String(v ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]/g, '')
+  /*153/KI29 12183: Geheimnis-Luecken auch im normalen
+     Support (Text bleibt sonst Wort fuer Wort). */
+  .replace(/-----BEGIN[^-]*PRIVATE KEY-----[\s\S]*?(?:-----END[^-]*PRIVATE KEY-----|$)/gi, '[entfernt]')
+  .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|sk_live_[A-Za-z0-9]{8,}|rk_live_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|xkeysib-[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9]{10,}|npm_[A-Za-z0-9]{10,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{10,}|glpat-[A-Za-z0-9_-]{8,})/g, '[entfernt]')
+  .replace(/\b(seed[\s_-]?phrase|mnemonic)\b\s*(?:ist|lautet|[:=])?\s*[^\n]*/gi, '$1=[entfernt]')
+  .replace(/\b(cvv|cvc)\b\s*(?:ist|[:=])?\s*\d{3,4}\b/gi, '$1=[entfernt]')
+  .replace(/\b(credentials|anmeldedaten|login[\s_-]?daten)\b\s*(?:ist|sind|[:=])\s*\S+(?:\s*[:\/]\s*\S+)?/gi, '$1=[entfernt]')
+  .replace(/\blogin\s+\S+@\S+\s*\/\s*\S+/gi, 'login [E-Mail] / [entfernt]')
+  .replace(/\b(pw|pass|einmalpasswort|app[\s_-]?passwort|zugangscode|freischaltcode|aktivierungscode|authcode|auth[\s_-]?code|verification[\s_-]?code|client[\s_-]?secret|csrf[\s_-]?token|_csrf|2fa|mfa)\b\s*(?:code\s+)?(?:ist|lautet|heißt|heisst|is|[:=])?\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]')
+  .replace(/\b(passwort|password|passwd|pwd|kennwort|zugangsdaten|geheimnis|geheim|passphrase|wiederherstellungscode|recovery[\s_-]?code|private[\s_-]?key|api[\s_-]?key|sicherheitsantwort)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]') /* 149 Wert=1 Token, Resttext bleibt */
+  .replace(/\b(kennwort|sicherheitsantwort)\b\s+(?!(?:vergessen|falsch|geht|kaputt|aendern|ändern)\b)\S+/gi, '$1=[entfernt]')
+  .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
+  .replace(/\b(token|secret|authorization|cookie|session[_-]?id|sessionid|session|jwt|otp|csrf|xsrf|totp)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]')
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[entfernt]')
+  .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+    (m) => /\.invalid$/i.test(m) ? m : '[E-Mail]')
+  .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi, '[IBAN]')
+  .replace(/\b(?:\d{4}[ -]){3}\d{4}\b/g, '[Karte]')
+  .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g, '[Karte]')
+  .replace(/(?<!\d)(?:\+|00|0)\d[\d\s\/()-]{6,}\d(?!\d)(?!\s*(?:Coins|Diamanten)\b)/g,
+    (m) => m.replace(/\D/g, '').length >= 7 ? '[Telefon]' : m); /* 149 Datum ist kein Telefon */
 const supportPlatform145 = (v) => {
   const t = cleanSupportText(v, 40);
   const m = /^(android|ios|web|bot)$/i.exec(t);
   if (m) return m[1].toLowerCase() === 'ios' ? 'iOS'
     : m[1].toLowerCase() === 'bot' ? 'bot'
     : m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
-  const d = /^(Android|iOS|Web) (\d{2,5}x\d{2,5}) (online|offline)$/
+  // 147: Index sendete 'Android · 390x844 · online' (Punktform)
+  // und Windows/Mac - beides wurde ehrlich null, Geraet fehlte
+  // in der Admin-Meldung. Kanonisch ohne Punkte speichern.
+  const d = /^(Android|iOS|Web|Windows|Mac)(?: · | )(\d{2,5}x\d{2,5})(?: · | )(online|offline)$/
     .exec(t);
   return d ? `${d[1]} ${d[2]} ${d[3]}` : null;
 };
@@ -7567,16 +9188,19 @@ function supportView(r) {
     // 142/9665: Alt-Fake-🤖-Titel Normaler nie als Bot zeigen.
     title: bot119 ? cleanSupportText(
         isFehlerdatei145(r.category, r.title, r.description)
-          ? scrubFehlerdatei143(r.title) : r.title, 120)
+          ? scrubFehlerdatei143(r.title)
+          : scrubSupportSecrets149(r.title), 120) /* 149 Altbestand */
       : cleanSupportText(
           isFehlerdatei145(r.category, r.title, r.description)
-            ? scrubFehlerdatei143(r.title) : r.title, 120)
+            ? scrubFehlerdatei143(r.title)
+            : scrubSupportSecrets149(r.title), 120)
           .replace(/🤖️?\s*/g, '').trim(),
     /* 143: Alt-Fehlerdatei (bis 142 als bug + schwache
        Client-Bereinigung) auch beim Lesen bereinigt. */
     description: cleanSupportDesc(
       isFehlerdatei145(r.category, r.title, r.description)
-        ? scrubFehlerdatei143(r.description) : r.description, 2000),
+        ? scrubFehlerdatei143(r.description)
+        : scrubSupportSecrets149(r.description), 2000), /* 149 */
     app_version: supportAppVersion145(r.app_version), /* 145 */
     platform: supportPlatform145(r.platform), /* 145 */
     status: supportStatusKey(r.status) || 'unknown', /* 108/6256 */
@@ -7615,9 +9239,11 @@ async function createBugReport(env, user, body) {
      (Admin-Filter findet sie), nicht roh als bug/login. */
   if (isFehler144 && category) category = 'fehlerdatei';
   const title = cleanSupportText(isFehler144
-    ? scrubFehlerdatei143(body.title) : body.title, 100000);
+    ? scrubFehlerdatei143(body.title)
+    : scrubSupportSecrets149(body.title), 100000); /* 149/10363 */
   const description = cleanSupportDesc(isFehler144
-    ? scrubFehlerdatei143(body.description) : body.description, 100000);
+    ? scrubFehlerdatei143(body.description)
+    : scrubSupportSecrets149(body.description), 100000);
   /* 145/KI7: Laenge ehrlich pruefen, Wert nur Whitelist. */
   const appVersionRaw145 = cleanSupportText(body.app_version, 100000);
   const platformRaw145 = cleanSupportText(body.platform, 100000);
@@ -7691,7 +9317,7 @@ async function createBugReport(env, user, body) {
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
   }
   if (!(await rateOk(env, user, `support-bug:${user.id}`, 10, 3600)))
-    return fail(429, 'rate_limited', 'Zu viele Bug-Meldungen in kurzer Zeit. Bitte später erneut.');
+    return fail(429, 'rate_limited', 'Zu viele Bug-Meldungen in kurzer Zeit. Bitte später erneut.', { retry_after_seconds: retryAfterWindow153(3600) }); // 155/13372
   let r;
   try {
   r = await run(env,
@@ -7801,7 +9427,8 @@ async function deleteSupportReports(env, actor, ids) {
 // 117/7166: Bot-/Support-Admin nie nur am Router-Gate -
 // jede Funktion prueft selbst Haupt-Admin + Modus an (DB),
 // sonst versteckt 404 wie der ganze Admin-Bereich.
-const mainAdminModeOk117 = (u) => !!u && isMainAdmin(u) && adminModeOn(u);
+const mainAdminModeOk117 = (u) => !!u && isMainAdmin(u) && adminModeOn(u)
+  && !strictFlag(u.is_test_bot); /*153/11941 Bot-Flag nie Haupt-Admin/TEST*/
 const TEST_BOT_DOMAIN = 'flivanto-test.invalid';
 const TEST_BOT_MAX = 50; // 104/5861: 50 Test-Bots
 const newTestBotPassword = (n) => `TestBot${n}-🤖-${randomToken(24)}`;
@@ -7883,6 +9510,11 @@ async function seedTestBots(env, actor, body, url = null) {
     .map((r) => [String(r.username).trim().toLowerCase(), r.id]));
   const hashes = await Promise.all(specs.map((b) => hashPassword(b.password)));
   const uExtra = await extraNotNullCols(env, 'users', USER_KNOWN_COLS105); // 105 Alt-NOT-NULL
+  // 147: Bot = echte Registrierung inkl. AGB-Zeitpunkt
+  // (stand NULL da). Nur wenn Spalte existiert (Alt-DB).
+  const termsProbe147 = await schemaProbe105(env, ['users']).catch(() => null);
+  const hasTerms147 = !!termsProbe147
+    && colNames105(termsProbe147, 'users').has('terms_accepted_at');
   const runBatch = async (stmts) => {
     if (!stmts.length) return [];
     if (typeof env.DB.batch === 'function') return env.DB.batch(stmts);
@@ -7900,14 +9532,14 @@ async function seedTestBots(env, actor, body, url = null) {
         // 122/7662: Bio/Avatar-URL eines Alt-Bots (Menschen-Foto/
         // -Text) blieben stehen - Bot sah aus wie echter Mensch.
         `UPDATE users SET username=?1,display_name=?2,email=?3,password_hash=?4,birthdate='2000-01-01',city='Bot-Stadt',bio=NULL,avatar_url=NULL,ban_reason=NULL,
-         email_verified_at=?5,role='user',is_admin=0,is_main_admin=0,admin_mode=0,
+         email_verified_at=?5,${hasTerms147 ? 'terms_accepted_at=?5,' : ''}role='user',is_admin=0,is_main_admin=0,admin_mode=0,
          visibility='public',show_city=0,show_distance=0,
          is_banned=0,deactivated_at=NULL,suspended_until=NULL,suspension_kind=NULL,is_test_bot=1 WHERE id=?6`) // 107/6163 Sperre zurueck, Bot kann sich einloggen+testen
         .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now, id)
       : env.DB.prepare(
         `INSERT INTO users(username,display_name,email,password_hash,birthdate,city,
-         email_verified_at,role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,visibility,show_city,show_distance,created_at${uExtra.map((c) => ',' + c.name).join('')})
-         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,'user',0,0,0,0,1,'public',0,0,?5${uExtra.map((_, k) => ',?' + (k + 6)).join('')})`)
+         email_verified_at,${hasTerms147 ? 'terms_accepted_at,' : ''}role,is_admin,is_main_admin,admin_mode,is_banned,is_test_bot,visibility,show_city,show_distance,created_at${uExtra.map((c) => ',' + c.name).join('')})
+         VALUES(?1,?2,?3,?4,'2000-01-01','Bot-Stadt',?5,${hasTerms147 ? '?5,' : ''}'user',0,0,0,0,1,'public',0,0,?5${uExtra.map((_, k) => ',?' + (k + 6)).join('')})`)
         .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now,
           ...uExtra.map((c) => c.value));
   });
@@ -8022,7 +9654,9 @@ async function seedTestBots(env, actor, body, url = null) {
       const inL = ids.map((_, i) => '?' + (i + 1)).join(',');
       const inL2 = ids.map((_, i) => '?' + (ids.length + i + 1)).join(','); // 110: Platzhalter nicht doppelt binden
       const probe110 = await schemaProbe105(env,
-        ['matches', 'swipes', 'dating_preferences']);
+        ['matches', 'swipes', 'dating_preferences',
+         'dating_events', 'dating_event_participants',
+         'dating_daily_picks147']); /*153/11946*/
       const clean110 = [];
       if (probe110.tables.has('matches')) clean110.push(env.DB.prepare(
         `UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP
@@ -8033,6 +9667,25 @@ async function seedTestBots(env, actor, body, url = null) {
         .bind(...ids, ...ids));
       if (probe110.tables.has('dating_preferences')) clean110.push(env.DB.prepare(
         `DELETE FROM dating_preferences WHERE user_id IN (${inL})`).bind(...ids));
+      /*153/11946: Bot-Event/Teilnahme/Daily-Pick blieben
+        sonst stehen (Bot als Dating-Host sichtbar). */
+      if (probe110.tables.has('dating_event_participants')
+          && probe110.tables.has('dating_events'))
+        clean110.push(env.DB.prepare(
+          `DELETE FROM dating_event_participants WHERE user_id IN (${inL})
+           OR event_id IN (SELECT id FROM dating_events
+             WHERE host_id IN (${inL2}))`).bind(...ids, ...ids));
+      else if (probe110.tables.has('dating_event_participants'))
+        clean110.push(env.DB.prepare(
+          `DELETE FROM dating_event_participants WHERE user_id IN (${inL})`)
+          .bind(...ids));
+      if (probe110.tables.has('dating_events'))
+        clean110.push(env.DB.prepare(
+          `DELETE FROM dating_events WHERE host_id IN (${inL})`).bind(...ids));
+      if (probe110.tables.has('dating_daily_picks147'))
+        clean110.push(env.DB.prepare(
+          `DELETE FROM dating_daily_picks147 WHERE user_id IN (${inL})
+           OR to_user_id IN (${inL2})`).bind(...ids, ...ids));
       if (clean110.length) await runBatch(clean110);
     } catch { /* Alt-DB ohne Dating-Tabellen = kein Dating */ }
   } catch { /* Profil/Wallet heilen beim Bot-Login */ }
@@ -8159,6 +9812,31 @@ async function seedTestBots(env, actor, body, url = null) {
   });
   // 112/6661: Erfolg nur, wenn JEDER Bot auch seine Support-
   // Meldung wirklich in der DB hat (kein Fake-'50 bereit').
+  /*153/11946: Erfolg nur, wenn kein Bot noch ein Dating-
+    Profil sichtbar/aktiv hat (Cleanup oben ist best-effort
+    catch - Fehler meldete sonst '50 bereit' mit Alt-Dating).
+    Fehlende Spalten = kein Dating, ehrlich ok. */
+  let datingGhost153 = 0;
+  try {
+    const dp153 = await schemaProbe105(env, ['profiles']);
+    const dc153 = colNames105(dp153, 'profiles');
+    const cond153 = [];
+    if (dc153.has('dating_visible'))
+      cond153.push(FLAG_SQL('dating_visible'));
+    if (dc153.has('dating_profile_created_at'))
+      cond153.push(`NOT ${TS_ABSENT_SQL('dating_profile_created_at')}`);
+    if (cond153.length) {
+      const gr153 = await first(env,
+        `SELECT COUNT(*) AS n FROM profiles
+         WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
+           AND (${cond153.join(' OR ')})`, ...specs.map((b) => b.id));
+      datingGhost153 = Number(gr153?.n) || 0;
+    }
+  } catch { datingGhost153 = -1; }
+  if (datingGhost153 !== 0)
+    return seedFail124(specs, 'test_bots_incomplete',
+      'Test-Bots sind angelegt, aber ein altes Dating-Profil konnte nicht sicher entfernt werden. Bitte erneut seeden.',
+      { verified: verifiedBots.length, count });
   if (verifiedBots.length !== count
       || specs.some((b) => !reportByUser.get(b.n)))
     return seedFail124(specs, 'test_bots_incomplete', // 124/7883
@@ -8351,6 +10029,20 @@ async function deleteTestBots(env, actor, body, url = null) {
     // 130/8463: neue Tabellen nicht verwaisen lassen.
     ['support_bug_idempotency', ['user_id']],
     ['chat_drafts', ['user_id']],
+    // 153/11947: neue Tabellen verwaisen sonst (Bot blieb
+    // Dating-Host/Teilnehmer/Daily-Pick, Privacy/Thumb/
+    // Referral/Refund-Geist nach 'geloescht').
+    ['dating_event_participants', ['user_id']],
+    ['dating_events', ['host_id']],
+    ['dating_daily_picks147', ['user_id', 'to_user_id']],
+    ['coin_refunds146', ['user_id']],
+    ['coin_refund_revokes148', ['user_id']],
+    ['referrals146', ['invitee_id', 'inviter_id']],
+    ['invite_codes146', ['user_id']],
+    ['user_privacy146', ['user_id']],
+    ['profile_thumbs146', ['user_id']],
+    ['live_kicks', ['user_id']],
+    ['live_admin_bans', ['user_id']],
   ];
   // 124/7882: Abhaengige VOR den Orphan-Deletes - sie standen
   // dahinter, die Video-Subquery war dann schon leer und echte
@@ -8382,6 +10074,16 @@ async function deleteTestBots(env, actor, body, url = null) {
     stmts.push(env.DB.prepare(
       `DELETE FROM chat_room_message_images WHERE message_id IN
        (SELECT id FROM chat_room_messages WHERE sender_id IN (${inList}))`).bind(...ids));
+  /*153/11947: Teilnehmer echter Nutzer an Bot-Events vor
+    dem Event-Delete weg, sonst Orphan-Teilnahmen. */
+  const dep153 = await schemaProbe105(env,
+    ['dating_events', 'dating_event_participants']);
+  if (dep153.tables.has('dating_events')
+      && dep153.tables.has('dating_event_participants'))
+    stmts.push(env.DB.prepare(
+      `DELETE FROM dating_event_participants WHERE event_id IN
+       (SELECT id FROM dating_events WHERE host_id IN (${inList}))`)
+      .bind(...ids));
   // 124/7882: *_by-/Audit-Referenzen echter Zeilen nicht ver-
   // waisen lassen: nullable -> NULL (Zeile bleibt), NOT NULL
   // (Ban/Audit durch Bot war nie gueltig) -> Zeile loeschen.
@@ -8709,7 +10411,7 @@ const datingTestView133 = (r) => ({ id: r.id, slot: r.slot,
     'Natur, Fotografie', 'Bücher, Musik'].includes(r.interests)
     ? r.interests : 'TEST', // 135/8922 kein freier DB-Text
   swipe: r.liked == null ? null
-    : { liked: !!Number(r.liked), super_like: !!Number(r.super_like) },
+    : { liked: strictFlag(r.liked), super_like: strictFlag(r.super_like) }, /*147 Alt-Flag strikt*/
   match_id: r.match_id || null, matched: !!r.match_id });
 async function datingTestProfile133(env, body) {
   const bySlot = Number.isSafeInteger(body.slot);
@@ -8809,8 +10511,15 @@ async function datingTestInner133(env, actor, method, path, body, url) {
          bio=excluded.bio,interests=excluded.interests,updated_at=excluded.updated_at`)
       .bind(b.slot, b.display_name, b.initials, b.avatar_hue, b.age, b.gender,
         b.city, b.distance_km, b.bio, b.interests, nowIso()));
-    if (typeof env.DB.batch === 'function') await env.DB.batch(stmts);
-    else for (const st of stmts) await st.run();
+    // 153/11944: Dedupe+Upsert+Aufraeumen EIN Batch
+    // (vorher 2 Batches: Fehler dazwischen liess >count
+    // Geist-Profile stehen, Antwort war trotzdem Fehler/
+    // Retry-noetig statt exakt count). Dubletten-Slots
+    // (ohne Unique-Index) vorher echt weg.
+    const dedupe153 = env.DB.prepare(`DELETE FROM dating_test_profiles
+      WHERE EXISTS(SELECT 1 FROM dating_test_profiles o
+        WHERE o.slot=dating_test_profiles.slot
+          AND o.rowid<dating_test_profiles.rowid)`);
     // 134/8847: Seed ist exakt count - Alt-Profile ueber
     // count (samt Swipe/Match/Chat) bleiben sonst als
     // Geist-Profile in der Liste stehen.
@@ -8819,16 +10528,16 @@ async function datingTestInner133(env, actor, method, path, body, url) {
       [`DELETE FROM dating_test_call_signals WHERE match_id IN
         (SELECT m.id FROM dating_test_matches m
           JOIN dating_test_profiles p ON p.id=m.profile_id
-          WHERE p.slot>?1)`, count],
+          WHERE p.slot IS NULL OR p.slot<1 OR p.slot>?1)` /*153/11944*/, count],
       [`DELETE FROM dating_test_messages WHERE match_id IN
         (SELECT m.id FROM dating_test_matches m
           JOIN dating_test_profiles p ON p.id=m.profile_id
-          WHERE p.slot>?1)`, count],
+          WHERE p.slot IS NULL OR p.slot<1 OR p.slot>?1)` /*153/11944*/, count],
       [`DELETE FROM dating_test_matches WHERE profile_id IN
-        (SELECT id FROM dating_test_profiles WHERE slot>?1)`, count],
+        (SELECT id FROM dating_test_profiles WHERE slot IS NULL OR slot<1 OR slot>?1)` /*153/11944*/, count],
       [`DELETE FROM dating_test_swipes WHERE profile_id IN
-        (SELECT id FROM dating_test_profiles WHERE slot>?1)`, count],
-      ['DELETE FROM dating_test_profiles WHERE slot>?1', count]];
+        (SELECT id FROM dating_test_profiles WHERE slot IS NULL OR slot<1 OR slot>?1)` /*153/11944*/, count],
+      ['DELETE FROM dating_test_profiles WHERE slot IS NULL OR slot<1 OR slot>?1', count]]; /*153/11944*/
     if (body.reset_swipes) clean135.push(
       [`DELETE FROM dating_test_call_signals WHERE match_id IN
         (SELECT id FROM dating_test_matches WHERE admin_id=?1)`, actor.id],
@@ -8837,8 +10546,9 @@ async function datingTestInner133(env, actor, method, path, body, url) {
       ['DELETE FROM dating_test_matches WHERE admin_id=?1', actor.id],
       ['DELETE FROM dating_test_swipes WHERE admin_id=?1', actor.id]);
     const cleanStmts135 = clean135.map(([sql, v]) => env.DB.prepare(sql).bind(v));
-    if (typeof env.DB.batch === 'function') await env.DB.batch(cleanStmts135);
-    else for (const st of cleanStmts135) await st.run();
+    const seedBatch153 = [dedupe153, ...stmts, ...cleanStmts135];
+    if (typeof env.DB.batch === 'function') await env.DB.batch(seedBatch153);
+    else for (const st of seedBatch153) await st.run();
     // Genau 1 Support-Meldung zum Test (kurz, dedupe).
     let supportId = null;
     try {
@@ -8852,40 +10562,82 @@ async function datingTestInner133(env, actor, method, path, body, url) {
           WHERE user_id=?1 AND title=?2 AND id<>?3`,
           actor.id, title, old.id);
         await run(env, `UPDATE support_bug_reports SET category='chat',
-          description='50 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.',
-          app_version=?1,platform='bot' WHERE id=?2`, APP_VERSION_113, old.id);
+          description=?3, /*147 echte Anzahl statt fix 50*/
+          app_version=?1,platform='bot' WHERE id=?2`, APP_VERSION_113, old.id,
+          `${count} 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.`);
       } else {
         const r = await run(env, `INSERT INTO support_bug_reports
           (user_id,category,title,description,app_version,platform,status,created_at)
-          VALUES(?1,'chat',?2,'50 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.',?3,'bot','open',?4)`,
-          actor.id, title, APP_VERSION_113, nowIso());
+          VALUES(?1,'chat',?2,?5,?3,'bot','open',?4)`,
+          actor.id, title, APP_VERSION_113, nowIso(),
+          `${count} 🤖 TEST-Dating-Profile nur Haupt-Admin. Fehler hier melden.`);
         supportId = r.meta?.last_row_id || null;
       }
     } catch { /* Seed steht, Support-ID ehrlich null */ }
-    const n = await first(env, 'SELECT COUNT(*) AS n FROM dating_test_profiles WHERE slot BETWEEN 1 AND ?1', count);
+    /*153/11944: Erfolg nur exakt count verschiedene Slots
+      1..count und keine Geister ausserhalb - sonst ehrlich
+      503 statt 'bereit' mit falscher Zahl. Support-Stand
+      ehrlich als Feld (null = keine Meldung angelegt).*/
+    const n = await first(env, `SELECT
+      COUNT(DISTINCT CASE WHEN slot BETWEEN 1 AND ?1 THEN slot END) AS n,
+      COUNT(*) AS rows_total,
+      SUM(CASE WHEN slot IS NULL OR slot<1 OR slot>?1 THEN 1 ELSE 0 END) AS ghosts
+      FROM dating_test_profiles`, count);
+    const seeded153 = Number(n?.n) || 0;
+    if (seeded153 !== count || Number(n?.rows_total) !== count
+        || Number(n?.ghosts) !== 0)
+      return fail(503, 'dating_test_seed_incomplete',
+        `Nur ${seeded153} von ${count} 🤖 TEST-Profilen konnten bestätigt werden. Bitte erneut seeden.`,
+        { reason: 'database_unavailable', retryable: true,
+          retry_after_seconds: 5, seeded: seeded153, count });
     return json(200, { ok: true, can_see_dating_test_profiles: true,
-      seeded: Number(n?.n) || 0, count,
-      support_report_id: supportId, message: '🤖 TEST bereit.' });
+      seeded: seeded153, count,
+      support_report_id: supportId,
+      support_report_created: supportId != null,
+      message: supportId != null ? '🤖 TEST bereit.'
+        : '🤖 TEST bereit. Support-Meldung konnte nicht angelegt werden.' });
   }
   if (path === '/api/admin/dating-test/delete' && method === 'POST') {
     if (hasForeignField(body, ['keep_reports'])
         || (body.keep_reports !== undefined && typeof body.keep_reports !== 'boolean'))
       return short133(400, 'field_unsupported', 'Nur keep_reports.');
-    const before = await first(env,
-      'SELECT COUNT(*) AS n FROM dating_test_profiles WHERE slot BETWEEN 1 AND 50');
+    /*153/11945: deleted = echte Batch-Meta der Profil-
+      Tabelle (alle Slots inkl. Geister, nicht Vorher-
+      Zaehlung 1..50: Race/Dubletten meldeten sonst zu
+      viel/wenig), danach Rest=0 verifizieren. Support-
+      Loeschung ehrlich melden statt still 'geloescht'. */
     const del135 = ['dating_test_call_signals', 'dating_test_messages',
       'dating_test_matches', 'dating_test_swipes', 'dating_test_profiles']
       .map((t) => env.DB.prepare(`DELETE FROM ${t}`));
-    if (typeof env.DB.batch === 'function') await env.DB.batch(del135);
-    else for (const st of del135) await st.run(); // 135/8927 1 Batch
+    let delResults153;
+    if (typeof env.DB.batch === 'function')
+      delResults153 = await env.DB.batch(del135);
+    else { delResults153 = [];
+      for (const st of del135) delResults153.push(await st.run()); }
+    const deleted153 = Number(
+      delResults153[delResults153.length - 1]?.meta?.changes) || 0;
+    const rest153 = await first(env,
+      'SELECT COUNT(*) AS n FROM dating_test_profiles')
+      .catch(() => null);
+    if (!rest153 || Number(rest153.n) !== 0)
+      return fail(503, 'dating_test_delete_incomplete',
+        '🤖 TEST konnte nicht vollständig gelöscht werden. Bitte erneut löschen.',
+        { reason: 'database_unavailable', retryable: true,
+          retry_after_seconds: 5, deleted: deleted153 });
+    let supportDeleted153 = null; // null = behalten (keep_reports)
     if (!body.keep_reports) {
       try { await ensureSupportTables(env);
-        await run(env, `DELETE FROM support_bug_reports WHERE user_id=?1
-          AND title='🤖 TEST Dating: Support prüfen'`, actor.id);
-      } catch { /* egal */ }
+        const sr153 = await run(env,
+          `DELETE FROM support_bug_reports WHERE user_id=?1
+           AND title='🤖 TEST Dating: Support prüfen'`, actor.id);
+        supportDeleted153 = Number(sr153.meta?.changes) || 0;
+      } catch { supportDeleted153 = -1; /* ehrlich unten */ }
     }
-    return json(200, { ok: true, deleted: Number(before?.n) || 0,
-      message: '🤖 TEST gelöscht.' });
+    return json(200, { ok: true, deleted: deleted153,
+      support_reports_deleted: supportDeleted153,
+      message: supportDeleted153 === -1
+        ? '🤖 TEST gelöscht. Support-Meldung konnte nicht gelöscht werden.'
+        : '🤖 TEST gelöscht.' });
   }
   if (path === '/api/admin/dating-test/profiles' && method === 'GET') {
     if ([...url.searchParams.keys()].some((k) => !['gender', 'age_min',
@@ -8946,8 +10698,8 @@ async function datingTestInner133(env, actor, method, path, body, url) {
     const prevSwipe134 = await first(env,
       `SELECT liked,super_like FROM dating_test_swipes
         WHERE admin_id=?1 AND profile_id=?2`, actor.id, profile.id);
-    if (prevSwipe134 && (!!Number(prevSwipe134.liked) !== liked
-        || !!Number(prevSwipe134.super_like) !== superLike))
+    if (prevSwipe134 && (strictFlag(prevSwipe134.liked) !== liked
+        || strictFlag(prevSwipe134.super_like) !== superLike)) /*147*/
       return short133(409, 'decision_already_made',
         'Entscheidung steht schon. Erst rückgängig machen.');
     await run(env, `INSERT INTO dating_test_swipes(admin_id,profile_id,liked,super_like,updated_at)
@@ -9008,12 +10760,18 @@ async function datingTestInner133(env, actor, method, path, body, url) {
     if (Number(started134?.n || 0) > 0)
       return short133(409, 'undo_match_started',
         'Zurück geht nicht mehr: schon Nachrichten/Anruf im Match.');
-    const del = await run(env, `DELETE FROM dating_test_swipes
-      WHERE admin_id=?1 AND profile_id=?2`, actor.id, profile.id);
-    if (!del.meta?.changes) return short133(404, 'nothing_to_undo', 'Nichts rückgängig.');
-    await run(env, `UPDATE dating_test_matches SET unmatched_at=?3
-      WHERE admin_id=?1 AND profile_id=?2 AND unmatched_at IS NULL`,
-      actor.id, profile.id, nowIso());
+    /*147 Swipe+Match in einem Batch (Fehler dazwischen
+      liess sonst Match ohne Swipe stehen). */
+    const delStmts147 = [
+      env.DB.prepare(`DELETE FROM dating_test_swipes
+        WHERE admin_id=?1 AND profile_id=?2`).bind(actor.id, profile.id),
+      env.DB.prepare(`UPDATE dating_test_matches SET unmatched_at=?3
+        WHERE admin_id=?1 AND profile_id=?2 AND unmatched_at IS NULL`)
+        .bind(actor.id, profile.id, nowIso())];
+    const delBatch147 = typeof env.DB.batch === 'function'
+      ? await env.DB.batch(delStmts147)
+      : [await delStmts147[0].run(), await delStmts147[1].run()];
+    if (!delBatch147[0]?.meta?.changes) return short133(404, 'nothing_to_undo', 'Nichts rückgängig.');
     return json(200, { ok: true, undone: true, profile_id: profile.id,
       slot: profile.slot, message: 'Rückgängig.' });
   }
@@ -9234,7 +10992,7 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   try { if (req && queryBad140(new URL(req.url)))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es beim Status nicht.'); } catch { /* unten ehrlich */ }
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 146, db: false, counts: null, test_bots_ready: false, // 146 Version 2027.01.02-142
+    snapshot: 153, db: false, counts: null, test_bots_ready: false, // 153/KI45 12341: war stale 150, Basis ist Snapshot152 (Version unveraendert -148)
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -9308,7 +11066,7 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   // sich immer und darf Polling nicht entwerten). 304/HEAD
   // ohne Body = leichtes Auto-Live-Polling, keine Nutzerdaten.
   const etag = '"' + (await sha256hex(JSON.stringify(
-    [APP_VERSION_113, counts, ready]))).slice(0, 32) + '"';
+    [APP_VERSION_113, base.snapshot, counts, ready]))).slice(0, 32) + '"'; // 153/KI45: Snapshot im ETag, sonst 304 mit altem Stand
   // 119/7367: schwacher Validator W/"..." ist derselbe ETag
   // (Proxy/Browser darf ihn so senden, Polling sonst nie 304).
   if (inmMatches125(req && req.headers.get('if-none-match'), etag)) // 125/7954
@@ -9536,35 +11294,37 @@ async function handleRequestInner135(req, env) {
       if (queryBad140(url, ['token'])) // 146/10003
         return fail(400, 'field_unsupported', 'Dieser Link ist ungültig. Bitte den Link aus der E-Mail unverändert öffnen.');
       // Scanner-safe like verify: GET consumes nothing, the form POSTs
-      // the token once with the new password, then lands on login.
+      // the token once with the new password, then directly signed in (153/11912).
       const token = url.searchParams.get('token') || '';
       const html = `<!doctype html><html lang="de"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flivanto – Neues Passwort</title>
-<body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
-<h1>🔥 Flivanto</h1><p>Neues Passwort setzen (mind. 8 Zeichen):</p>
-<form id="f" style="display:flex;flex-direction:column;gap:12px;max-width:340px;margin:0 auto">
-<input id="p1" type="password" autocomplete="new-password" placeholder="Neues Passwort" required
- style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
-<input id="p2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" required
- style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
-<label style="font-size:14px"><input type="checkbox" id="human" required> Ich bin kein Roboter</label>
-<button style="border:0;border-radius:999px;padding:14px;font-weight:800;font-size:16px;cursor:pointer;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff">Passwort speichern</button>
-</form><p id="s" role="status"></p>
+<title>Flivanto – Neues Passwort</title>${LANDING_GLASS149}
+<body><main class="card"><h1>Flivanto</h1><p><span class="age">18+ · Nur für Erwachsene (18–120)</span></p><p>Neues Passwort setzen (mind. 8 Zeichen mit sichtbaren Zeichen):</p>
+<form id="f">
+<input id="p1" type="password" autocomplete="new-password" placeholder="Neues Passwort" aria-label="Neues Passwort, mindestens 8 Zeichen" required minlength="8" maxlength="200">
+<input id="p2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" aria-label="Passwort wiederholen" required minlength="8" maxlength="200">
+<label class="human"><input type="checkbox" id="human" required> Ich bin kein Roboter</label>
+<button id="save149">Passwort speichern</button>
+</form><p id="s" role="status" aria-live="polite"></p></main>
 <script>
-document.getElementById('f').onsubmit=async e=>{e.preventDefault();
- const s=document.getElementById('s'),p1=document.getElementById('p1').value,p2=document.getElementById('p2').value;
- if(p1.length<8){s.textContent='Passwort mindestens 8 Zeichen.';return}
+try{history.replaceState(null,'','/api/password-reset/confirm-page')}catch(e){} // 149/10303 Token nicht in History (Verify tat das, Reset nicht)
+let busy149=false;
+document.getElementById('f').onsubmit=async e=>{e.preventDefault();if(busy149)return;
+ const s=document.getElementById('s'),i1=document.getElementById('p1'),i2=document.getElementById('p2'),p1=i1.value,p2=i2.value;
+ const visible149=p1.replace(/[\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufffc\\p{M}\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]/gu,'');
+ if(p1.length<8||!visible149||/[\u0000-\u001f\u007f-\u009f]/.test(p1)){s.textContent='Passwort mindestens 8 Zeichen mit sichtbaren Zeichen, ohne Steuerzeichen.';return} // 149/10302+153/11909 wie Server
  if(p1!==p2){s.textContent='Die Passwörter stimmen nicht überein.';return}
- s.textContent='Wird gespeichert …';
- try{const r=await fetch('/api/password-reset/confirm',{method:'POST',
+ busy149=true;document.getElementById('save149').disabled=true;s.textContent='Wird gespeichert …';
+ try{const r=await fetch('/api/password-reset/confirm',{method:'POST',credentials:'same-origin',
   headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
   body:JSON.stringify({token:${scriptJson(token)},password:p1,human:document.getElementById('human').checked})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok&&d.ok){s.textContent='Passwort geändert. Du wirst zur Anmeldung weitergeleitet …';
-   setTimeout(()=>location.href='/',1200);}
-  else{s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.style.color='#ff8fbf';a.textContent='Zur Anmeldung – dort kannst du einen neuen Link anfordern';s.append(document.createElement('br'),document.createElement('br'),a);}
- }catch(err){s.textContent='Fehler. Bitte Link erneut öffnen.'}};
+  if(r.ok&&d.ok&&d.session&&typeof d.message==='string'&&d.message){i1.value='';i2.value='';s.textContent='Passwort geändert – du bist direkt angemeldet …';
+   location.href=d.redirect||'/';return} /*153/11903+11912 nur mit echter Session und echter Meldung direkt rein*/
+  if(r.ok&&d.ok&&typeof d.message==='string'&&d.message){i1.value='';i2.value='';s.textContent=d.message;const a=document.createElement('a');a.href='/';a.textContent=' Jetzt anmelden';s.append(document.createElement('br'),document.createElement('br'),a);return}
+  s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.textContent='Zur Anmeldung – dort kannst du einen neuen Link anfordern';s.append(document.createElement('br'),document.createElement('br'),a);
+ }catch(err){s.textContent='Verbindung fehlgeschlagen. Der Link bleibt gültig – bitte erneut speichern.'}
+ busy149=false;document.getElementById('save149').disabled=false};
 </script></body></html>`;
       return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': LANDING_CSP } });
     }
@@ -9595,8 +11355,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           premium_extras_purchase_enabled: true,
           premium_purchase_currency: 'coins_or_diamonds',
           premium_real_money_purchase_enabled: false,
-          real_money_topup_enabled: false,
-          message: 'Premium: nur Extra, Basis gratis. Kauf im Shop mit Coins/Diamanten.' });
+          // 153/KI25+KI26: VIP aktuell kein eigenes kaufbares Produkt
+          // (Premium-Alias), nur GEPLANTE eigene Stufe. Basis frei.
+          vip_separate_product: false, vip_is_premium_alias: true, vip_planned_separate_tier: true, vip_currently_purchasable: false,
+          paywall_tiers150: PAYWALL_TIERS153,
+    paywall_real_money_enabled: false, verification_free: true, // 147/10153
+          extras_available: ['wer_mag_mich', 'super_herzen', 'boost', 'highlight'],
+          message: 'Abo-Stufen Free/Plus/Premium/VIP sind geplant und noch nicht kaufbar: Echtgeld aus, nichts wird abgebucht, keine Coins gutgeschrieben. Basis (Free) bleibt gratis. Nur Premium-Extras (Wer mag mich, Super-Herzen, Boost, Highlight) gibt es im Shop mit Coins/Diamanten.' });
       if (method !== 'POST')
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false }, { allow: 'GET, POST' });
       // 121/7565: /premium/buy + /buy/premium + /shop/premium
@@ -9610,11 +11375,16 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing'))
         ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung noch aus.',
             { reason: 'topup_not_enabled', retryable: false }) // 109/6367 ehrlich: Retry hilft nicht
-        : fail(503, 'premium_not_enabled', 'Premium nur im Shop mit Coins/Diamanten. Basis gratis.',
+        : fail(503, 'premium_not_enabled', 'Abo noch nicht kaufbar: Echtgeld aus, es wurde nichts abgebucht und nichts aktiviert. Basis (Free) bleibt gratis; Premium-Extras nur im Shop mit Coins/Diamanten.',
             { reason: 'premium_not_enabled', retryable: false,
               premium_extras_only: true, premium_required_for_basic: false,
               premium_extras_purchase_enabled: true,
               premium_purchase_currency: 'coins_or_diamonds',
+              // 153/KI25+KI26: VIP aktuell kein eigenes kaufbares Produkt
+              // (Premium-Alias), nur GEPLANTE eigene Stufe. Basis frei.
+              vip_separate_product: false, vip_is_premium_alias: true, vip_planned_separate_tier: true, vip_currently_purchasable: false,
+              paywall_tiers150: PAYWALL_TIERS153,
+    paywall_real_money_enabled: false, verification_free: true,
               premium_real_money_purchase_enabled: false });
     }
 
@@ -9670,14 +11440,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     };
     const allowedMethods = ROUTE_METHODS[path]
       || (/^\/api\/users\/[A-Za-z0-9._-]+$/.test(path) ? ['GET'] : null)
-      || (/^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path) ? ['GET'] : null);
+      || (/^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path) ? ['GET', 'HEAD'] : null); /*155/12997*/
     if (allowedMethods && !allowedMethods.includes(method)) {
       return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.', reason: 'method_not_allowed', retryable: false },
         { allow: allowedMethods.join(', ') });
     }
 
     let body = {};
-    if (method !== 'GET') {
+    if (method !== 'GET' && method !== 'HEAD') { /*155/12997 HEAD ohne CSRF/Body*/
       if (!csrfOk(req, env)) return fail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
       const bodyCap = method === 'POST' && path === '/api/profile/avatar' ? PROFILE_IMAGE_BODY_MAX.avatar
         : method === 'POST' && path === '/api/profile/banner' ? PROFILE_IMAGE_BODY_MAX.banner
@@ -9710,16 +11480,16 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Router-Gate) - bestehende Sitzung darf nicht weiter alles nutzen.
     // /api/me (Sperr-Anzeige/Einspruch) und Logout bleiben offen.
     const gateOpen = (path === '/api/me' && method === 'GET') || path === '/api/logout' || path === '/api/logout-all'
-      || (method === 'GET' && /^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path))
+      || ((method === 'GET' || method === 'HEAD') && /^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path)) /*155/12997*/
       || path.startsWith('/api/support/') || path==='/api/report'; /*136*/
     // Snapshot 58 (KI8, 1277): Permanent-Sperre auch hier (Defense in
     // Depth zum Router-Gate wie bei Strike-Sperre) - die fuer den
     // Einspruch behaltene Sitzung darf nicht Wallet/Profil/Spiele
     // nutzen, falls ein Pfad am Gate vorbeilaeuft. Haupt-Admin nie.
-    if (!isMainAdmin(user) && strictFlag(user.is_banned) && !gateOpen) {
+    if (!isMainAdminName(user) && strictFlag(user.is_banned) && !gateOpen) { // 153/12204
       return fail(403, 'permanent_ban', '🚫 Dieses Konto ist dauerhaft gesperrt. Einspruch ist in der App möglich.');
     }
-    const suspUntil = !isMainAdmin(user) ? activeSuspensionUntil(user) : null; // 92/4662
+    const suspUntil = !isMainAdminName(user) ? activeSuspensionUntil(user) : null; // 92/4662+153/12204
     if (suspUntil && !gateOpen) {
       return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(suspUntil).toLocaleString('de-DE') + '.');
     }
@@ -9728,7 +11498,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       await attachProfileMedia(env, user);
       // 142/9666: Modus AUS = TEST unsichtbar (API 404), Flag
       // darf der UI dann auch keine TEST-Sichtbarkeit melden.
-      return json(200, { ok: true, can_see_dating_test_profiles: isMainAdmin(user) && adminModeOn(user), user: publicUser(user, { self: true }) });
+      return json(200, { ok: true, can_see_dating_test_profiles: isMainAdmin(user) && adminModeOn(user) && !strictFlag(user.is_test_bot), user: publicUser(user, { self: true }) }); /*153/11941*/
     }
     // Snapshot 88: Admin-Modus an/aus, nur MrFlammenfurz selbst.
     // Fremde sehen 404 (kein Oracle), Schalter geht auch im AUS
@@ -9746,7 +11516,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         upd = await run(env, 'UPDATE users SET admin_mode=?1 WHERE id=?2', enabled ? 1 : 0, user.id);
       } catch (e) {
         if (!/no such column/i.test(String(e && e.message || ''))) throw e;
-        await run(env, 'ALTER TABLE users ADD COLUMN admin_mode INTEGER NOT NULL DEFAULT 1');
+        await run(env, 'ALTER TABLE users ADD COLUMN admin_mode INTEGER NOT NULL DEFAULT 0');
         upd = await run(env, 'UPDATE users SET admin_mode=?1 WHERE id=?2', enabled ? 1 : 0, user.id);
       }
       // 90/4469: 0 Zeilen (Konto weg) ist kein Fake-"Modus gesetzt".
@@ -9772,7 +11542,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/profile/banner' && method === 'DELETE') return await deleteProfileImage(env, user, 'banner');
     if (path === '/api/profile/links' && method === 'PUT') return await putProfileLinks(env, user, body);
     const mediaMatch = /^\/api\/profile\/(avatar|banner)\/([A-Za-z0-9._-]+)$/.exec(path);
-    if (mediaMatch && method === 'GET') return await serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
+    if (mediaMatch && (method === 'GET' || method === 'HEAD')) return await serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url); /*155/12997*/
     if (path === '/api/me/profile' && method === 'GET') return await ownProfile(env, user);
     if (path === '/api/me/stats' && method === 'GET') return await ownStats(env, user);
     if (path === '/api/me/preferences' && ['GET', 'PATCH', 'POST'].includes(method))
@@ -9788,12 +11558,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/me/privacy' && method === 'POST') return await setPrivacy146(env, user, body);
     if (path === '/api/me/profile-tips' && method === 'GET') return await profileTips146(env, user);
     if (path === '/api/me/feature-flags' && method === 'GET') return await ownFeatureFlags146(env, user);
-    if (path === '/api/me/creator-status' && method === 'GET')
+    if ((path === '/api/me/creator-status' || path === '/api/me/creator')
+        && method === 'GET')
       return json(200, { ok: true, creator: creatorStatus146() });
-    if (/^\/api\/me\/creator\/(payout|kyc|tax|invoice|invoices)$/.test(path)
-        && method === 'POST')
+    // 147/10155 + 149/10354: jede Creator-Unterroute (payout/
+    // withdraw/kyc/tax/invoice/...) in JEDER Methode ehrlich
+    // 503 (GET/PUT/DELETE fielen auf generisch 404), nichts
+    // anlegen/speichern, keine sensiblen Daten einsammeln.
+    if (/^\/api\/me\/creator(\/.+)?$/.test(path)
+        || path === '/api/me/creator-status')
       return fail(503, 'creator_not_active',
-        'Creator-Auszahlung/KYC/Steuern/Rechnungen sind nicht aktiv. Es wurde nichts angelegt und kein Echtgeld bewegt.',
+        'Creator-Auszahlung/KYC/Steuern/Rechnungen sind nicht aktiv. Es wurde nichts angelegt, nichts gespeichert und kein Echtgeld bewegt. Bitte keine IBAN, Ausweis- oder Steuerdaten senden.',
         { retryable: false, creator: creatorStatus146() });
     if (path === '/api/wallet/refund' && method === 'POST') return await coinRefund146(env, user, body);
     if (path === '/api/wallet/refunds' && method === 'GET') return await refundList146(env, user);
@@ -9910,7 +11685,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // wurden still ignoriert (feste 200er-Liste).
       const TX_KINDS = ['exchange', 'admin_adjust', 'shop', 'live_gift_sent',
         'live_gift_received', 'live_extra', 'live_treasure', 'gift_sent', 'gift_received',
-        'live_treasure_create', 'live_treasure_refund', 'live_subscription_received'];
+        'live_treasure_create', 'live_treasure_refund', 'live_subscription_received',
+        'referral_reward', 'coin_refund']; // 147/10152 Ledger-Arten vollstaendig
       if ((kind && !TX_KINDS.includes(kind))
           || ['limit', 'offset', 'cursor', 'page'].some((f) => url.searchParams.has(f)))
         return fail(400, 'transactions_unsupported', 'Unbekannte Buchungsart oder Seitenangabe; die Liste zeigt fest die neuesten 200 Buchungen.');
@@ -9965,11 +11741,19 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const giftRecv = want('gift_received') ? await src('gift', `SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
         FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      // 147/10152: Legacy-Admin schreibt Claim UND Ledger-Zeile
+      // (admin-adjust-<actor>-<key>) - ohne Dedupe stand dieselbe
+      // Anpassung doppelt im Verlauf. Nur Alt-Zeilen ohne
+      // Ledger-Eintrag zusaetzlich zeigen.
       const legacyAdj = want('admin_adjust') ? await src('admin', `SELECT id,'admin_adjust' AS kind,
         (CASE WHEN currency='coins' THEN delta ELSE 0 END) AS coins_delta,
         (CASE WHEN currency='diamonds' THEN delta ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,'Legacy' AS detail
-        FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+        FROM admin_wallet_adjustments a WHERE a.target_user_id=?1 AND a.applied=1
+          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t
+            WHERE t.user_id=a.target_user_id AND t.kind='admin_adjust'
+              AND t.idempotency_key='admin-adjust-' || a.actor_id || '-' || a.idempotency_key)
+        ORDER BY a.id DESC LIMIT 201`, user.id) : [];
       // Snapshot 45: Quelle je Zeile, IDs sind je Tabelle nur lokal
       // eindeutig ("Nr. 1" gaebe es sonst mehrfach in der Liste).
       const tag = (list, source) => list.map((r) => ({ ...r, source }));
@@ -10182,27 +11966,44 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const statusCounts = { open: 0, reviewing: 0, fixed: 0, closed: 0, unknown: 0 };
         for (const c of countRows)
           statusCounts[supportStatusKey(c.status) || 'unknown'] += Number(c.n) || 0;
+        // 153/12172: 50 Bot-Seed-Meldungen machten 'offen'
+        // wie echte Nutzer-Meldungen - Bot-Anteil ehrlich
+        // getrennt ausweisen (gesamt bleibt status_counts).
+        const botCountRows = await all(env,
+          `SELECT b.status,COUNT(*) AS n FROM support_bug_reports b
+           JOIN users u ON u.id=b.user_id
+           WHERE ${FLAG_SQL('u.is_test_bot')} GROUP BY b.status`)
+          .catch(() => null);
+        const statusCountsBots = botCountRows === null ? null
+          : { open: 0, reviewing: 0, fixed: 0, closed: 0, unknown: 0 };
+        if (statusCountsBots) for (const c of botCountRows)
+          statusCountsBots[supportStatusKey(c.status) || 'unknown'] += Number(c.n) || 0;
         const page120 = rows.slice(0, 200);
         return json(200, { ok: true, truncated: rows.length > 200,
           next_before_id: rows.length > 200 && page120.length
             ? page120[page120.length - 1].id : null, // 120/7464
           status_counts: statusCounts,
+          status_counts_test_bots: statusCountsBots,
           bug_reports: page120.map(supportView) });
       }
       const supportStatusMatch = /^\/api\/admin\/support\/bug-reports\/(\d+)\/status$/.exec(path);
       if (supportStatusMatch && method === 'POST') {
         if (!mainAdminModeOk117(user)) return fail(404, 'not_found', 'Nicht gefunden.'); // 117/7166
         const wantStatus = supportStatusKey(body.status); /* 108/6258 */
-        if (!wantStatus || hasForeignField(body, ['status']))
+        // 153/12176: Riesen-ID wurde per Number() gerundet
+        // (falsche/keine Meldung) - nur sichere ID, Echo mit ID.
+        const statusId153 = Number(supportStatusMatch[1]);
+        if (!wantStatus || hasForeignField(body, ['status'])
+            || !Number.isSafeInteger(statusId153) || statusId153 <= 0)
           return fail(400, 'invalid_status', 'Status: open, reviewing, fixed oder closed. Es wurde nichts geändert.');
         await ensureSupportTables(env);
         const r = await run(env,
           'UPDATE support_bug_reports SET status=?1,updated_at=?2 WHERE id=?3',
-          wantStatus, nowIso(), Number(supportStatusMatch[1]));
+          wantStatus, nowIso(), statusId153);
         if (!r.meta?.changes) return fail(404, 'not_found', 'Bug-Meldung nicht gefunden.');
         try { await audit(env, user, 'support_bug_status', null,
-          { bug_report_id: Number(supportStatusMatch[1]), status: wantStatus }); } catch { /* egal */ }
-        return json(200, { ok: true, status: wantStatus });
+          { bug_report_id: statusId153, status: wantStatus }); } catch { /* egal */ }
+        return json(200, { ok: true, id: statusId153, status: wantStatus });
       }
       // 106: Meldungen loeschen, nur Haupt-Admin (Gate oben +
       // isMainAdmin in deleteSupportReports). Einzel per POST
@@ -10224,7 +12025,26 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return await deleteSupportReports(env, user, ids);
       }
       // 146 Zusatz Admin: KPI/Live/Flags/Retention/Fehler-Monitoring
-      if (path === '/api/admin/kpi' && method === 'GET') return await adminKpi146(env);
+      // 153/12211: ausdruecklich nur Haupt-Admin + Modus AN
+      // (Defense in Depth, Gate oben gibt sonst 404 versteckt).
+      if (['/api/admin/kpi','/api/admin/overview','/api/admin/live',
+           '/api/admin/feature-flags','/api/admin/retention',
+           '/api/admin/retention/run','/api/admin/error-monitoring',
+           '/api/admin/security']
+          .includes(path) && !mainAdminModeOk117(user))
+        return fail(404, 'not_found', 'Nicht gefunden.');
+      if (path === '/api/admin/kpi' && method === 'GET') {
+        // 155/12929: ~24 DB-Zaehler, gleiches Lese-Limit wie
+        // Overview/Security (war ungedrosselt).
+        if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 });
+        return await adminKpi146(env);
+      }
+      if (path === '/api/admin/security' && method === 'GET') {
+        if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 });
+        return await adminSecurity154(env, user);
+      }
       if (path === '/api/admin/live' || path.startsWith('/api/admin/live/'))
         return await adminLive146(env, user, method, path, body);
       if (path === '/api/admin/feature-flags' && ['GET', 'POST'].includes(method))
@@ -10250,16 +12070,19 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                     AND NOT ${FLAG_SQL('is_test_bot')}) AS verified_without_test_bots,
                   (SELECT COUNT(*) FROM users WHERE ${FLAG_SQL('is_banned')}
                     AND NOT ${FLAG_SQL('is_test_bot')}) AS banned_without_test_bots,
-                  (SELECT COUNT(*) FROM reports WHERE lower(trim(status))='open') AS open_reports,
-                  (SELECT COUNT(*) FROM sessions WHERE julianday(expires_at)>julianday('now')
+                  (SELECT COUNT(*) FROM reports r JOIN users ru ON ru.id=r.reporter_id
+                    WHERE lower(trim(r.status)) IN ('open','offen','new','neu')
+                      AND NOT ${FLAG_SQL('ru.is_test_bot')}) AS open_reports, /* 149/10369 Bot/Alt-Status */
+                  (SELECT COUNT(*) FROM sessions JOIN users su ON su.id=sessions.user_id
+                    WHERE NOT ${FLAG_SQL('su.is_test_bot')} AND (julianday(expires_at)>julianday('now')
                     OR (trim(CAST(expires_at AS TEXT)) GLOB '[0-9]*'
                         AND trim(CAST(expires_at AS TEXT)) NOT GLOB '*[^0-9]*'
                         AND ((CAST(expires_at AS INTEGER)>CAST(strftime('%s','now') AS INTEGER)
                              AND CAST(expires_at AS INTEGER)<100000000000)
                           OR CAST(expires_at AS INTEGER)/1000>CAST(strftime('%s','now') AS INTEGER)))
                     OR (CAST(expires_at AS TEXT) GLOB '[0-9][0-9].[0-9][0-9].[0-9][0-9][0-9][0-9]*'
-                        AND julianday(substr(expires_at,7,4)||'-'||substr(expires_at,4,2)||'-'||substr(expires_at,1,2))>julianday('now'))
-                  ) AS active_sessions`); // 96/5067+5070 ehrliche Zaehler, korrupt nie aktiv
+                        AND julianday(substr(expires_at,7,4)||'-'||substr(expires_at,4,2)||'-'||substr(expires_at,1,2))>julianday('now')))
+                  ) AS active_sessions`); /* 149 Bots nicht als aktive Nutzer */ // 96/5067+5070 ehrliche Zaehler, korrupt nie aktiv
         // Snapshot 55 (KI8): wie Health emailReady statt nur
         // emailConfigured (ungueltige APP_ORIGIN = nicht bereit).
         // Snapshot 98 Folgeauftrag: Firewall-Status nur hier im
@@ -10375,7 +12198,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           // ihm vergeben). Setzbar sind nur user/moderator; ein
           // Alt-'admin'-Eintrag wird dabei bereinigt (is_admin=0).
           if (!['user', 'moderator', 'admin', 'superadmin'].includes(role)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
-          if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
+          if (isMainAdminName(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.'); // 153/12204
           if (role === 'admin' || role === 'superadmin')
             return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.'); // 96/5067
           // 122/7667: Test-Bot nie Moderator (Bot-Rolle ist

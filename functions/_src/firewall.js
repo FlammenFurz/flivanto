@@ -1,5 +1,37 @@
+// Flivanto Firewall (Snapshot 153, KI30, Aufgaben
+// 12191-12200, Version UNVERAENDERT 2027.01.02-151,
+// mensch3d152/ui152 aktuell): alte ui-Dateien in jeder
+// Form 410 (ui151.min.js/ui-151.js/.ui151.js/x/ui151.js/
+// ui152x.js waren SPA), Geloeschtes mit Scanner-Endung
+// (feed.php/feed.json) ehrlich 410 statt 403+Strike,
+// statischer Scanner-Block loest Session lazy auf:
+// Haupt-Admin nie Strike/Bann, eingeloggter Strike aufs
+// Konto statt geteilte IP. Rate/Bans sonst unveraendert.
+// Flivanto Firewall (Snapshot 148, KI6, Aufgaben
+// 10251-10260, Version 2027.01.02-145, mensch3d152
+// aktuell, mensch3d147/alt 410):
+// Flivanto Firewall (Snapshot 148, KI8, Aufgaben
+// 10271-10280, Version 2027.01.02-145, mensch3d152
+// erlaubt, mensch3d147/alt 410): Geloeschte Singular-
+// Digit-Aliase (video148/post148/highlight148/
+// sociallogin148/google-login148/loginwithgoogle148 u. a.)
+// waren SPA statt 410 - jetzt Gone, Kern/users nie.
+// Haupt-Admin nie ausgesperrt, Melder nie bestraft,
+// Health/Logout nie blockiert, Rate-Limits je Klasse.
+// Flivanto Firewall (Snapshot 147, KI5, Aufgaben
+// 10141-10150, Version 2027.01.02-145, mensch3d147
+// aktuell, mensch3d146/alt 410):
+// Flivanto Firewall (Snapshot 147, KI8, Aufgaben
+// 10171-10180, Version 2027.01.02-145, mensch3d147
+// erlaubt, mensch3d146/alt 410): Punkt-/Hyphen-Varianten
+// (.mensch3d147.js, mensch3d-146.js, mensch-3d146.js)
+// waren SPA statt 410 - jetzt Gone, exakte aktuelle Datei
+// mit ?v= nie. logout-all war unknown-Klasse statt write
+// (Guard-Ausgang blieb frei, Klasse jetzt ehrlich write).
+// Haupt-Admin nie ausgesperrt, Health/Logout nie blockiert,
+// keine rohe IP (nur gesalzener Hash), kein Captcha.
 // Flivanto Firewall (Snapshot 146, KI8, Aufgaben
-// 10071-10080, Version 2027.01.02-142, mensch3d146
+// 10071-10080, Version 2027.01.02-145, mensch3d146
 // aktuell, mensch3d145/alt 410):
 // /app-version.json exakt oeffentlich (APK-Check), andere
 // .json weiter 403; isStaticGonePath strippt Query/Fragment
@@ -88,10 +120,14 @@
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
 export const FIREWALL_VERSION = '145.1'; // 145/9971-9980
-export const FLIVANTO_VERSION = '2027.01.02-142'; // 145/9971-9980
+export const FLIVANTO_VERSION = '2027.01.02-151'; // 145/9971-9980
 // 146/10071-10080: einzige Code-Stelle fuer die aktuelle
 // Mensch-Datei (nicht umbenennen, Version nicht bumpen).
-export const CURRENT_MENSCH_FILE = 'mensch3d146.js';
+// 147/10147: einzige Code-Stelle fuer die aktuelle
+// Mensch-Datei; 146/alt jede Form 410 (s. unten).
+// 148/KI10 10291-10300: mensch3d148 aktuell, 147/alt 410.
+// 149/KI5 10341-10350: mensch3d152 aktuell, 148/alt 410.
+export const CURRENT_MENSCH_FILE = 'mensch3d155.js';
 // 146: exakt diese eine oeffentliche JSON-Datei (APK-/
 // Versions-Check, deploy-allowlist) ist kein Scanner;
 // jede andere .json-Datei bleibt scanner_path 403.
@@ -465,7 +501,7 @@ function isOpenRedirect129(key, value) {
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
   // 146/10073: Query/Fragment gehoeren nie zum Pfad -
-  // aktuelle Datei mit ?v=142/#x war faelschlich Gone,
+  // aktuelle Datei mit ?v=151/#x war faelschlich Gone,
   // geloeschte Bereiche mit Query bleiben Gone.
   let p = String(pathname || '').split(/[?#]/)[0]
     .normalize('NFKC').replace(/\\/g, '/')
@@ -624,7 +660,7 @@ export function isStaticGonePath(pathname) {
     return true;
   // 145/9978: users/<name> ist Profil, nie Gone (auch
   // videos2/feed2 als Nutzername); Klammern explizit.
-  if (first !== 'users' && (['live', 'games', 'chat', 'profile', 'wallet',
+  if (first !== 'users' && !(first === 'me' && segs[1] === 'creator') /*147/10155*/ && (['live', 'games', 'chat', 'profile', 'wallet',
         'support', 'admin', 'news', 'me'].includes(first)
       && ['feeds', 'videochats', 'youtubes', 'socials',
         'filters', 'templates', 'vorlagen', 'effekte',
@@ -636,16 +672,40 @@ export function isStaticGonePath(pathname) {
         'gesichtsfilter'].includes(segs[1])
       || /^(?:feeds|videochats|youtubes|socials|filters|templates|vorlagen|effekte|effects|stickers|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|videos|comments)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|\d+)$/.test(segs[1] || '')))
     return true;
-  // 145/9971+146: CURRENT_MENSCH_FILE erlaubt, nie 410.
+  // 148/10272: Singular-/Provider-Digit-Aliase Geloeschter
+  // waren SPA statt 410 (video148, post-148, highlight148,
+  // sociallogin148, google-login148, google148-login,
+  // loginwithgoogle148, beitrag148, like148, call148,
+  // videocall148, beauty148, timeline148, reel148 u. a.).
+  // Nur erstes Segment: users/<name> bleibt Profil, Kern
+  // (dating/chat/live/games/wallet/support/admin/news/
+  // profile/login/register, auch mit Ziffer) nie Gone.
+  if (/^(?:video|post|highlight|sociallogin|beitrag|kommentar|like|likes|call|calls|videocall|video-call|beauty|skin|wallpaper|hintergrund|entdecken|timeline|newsfeed|for-you|foryou|fyp|clips|kurzvideos|hochladen|erstellen|pinwand|reel|story|short|template)(?:-?\d+)$/.test(first)
+      || /^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)(?:-?\d+)?-(?:login|signin|sign-in)-?\d*$/.test(first)
+      || /^(?:loginwith|signinwith)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)\d+$/.test(first))
+    return true;
+  if (/^(?:feed|youtube|yt|videochat|social|create|filter|filters|templates|vorlagen|effekte|effects|sticker|stickers|captcha|turnstile|videos|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|comments)\d+[a-z]+$/.test(first))
+    return true; // 148 feed148x/youtube148x war SPA
+  // 145/9971+146+147: CURRENT_MENSCH_FILE erlaubt, nie 410.
   // Alte/Alt-Formen (144/143/alt, Grossschreibung, .min.js,
   // ohne Endung/Punkt, .json/.css/.bak, ;-Param, Extra-
   // Segment, Root-/Fremdpfad) ehrlich 410. Nutzername-
   // Segment users/<name> bleibt Profil.
   if (rawSegs.some((seg, i) => !(first === 'users' && i === 1)
-      && (/^mensch3d\d+(?:[._-].*)?$/i.test(seg)
-        || /^mensch3d\d+js$/i.test(seg)))
+      && (/^\.?mensch[-_.]?3d[-_.]?\d+(?:[._-].*|[a-z].*)?$/i.test(seg) /*148 mensch3d152x/html alt-Form 410, exakt aktuell nie*/
+        || /^\.?mensch[-_.]?3d[-_.]?\d+[-_.]?js$/i.test(seg))
       && !(first === 'games' && rawSegs.length === 2
-        && rawSegs[1] === CURRENT_MENSCH_FILE))
+        && rawSegs[1] === CURRENT_MENSCH_FILE)))
+    return true;
+  // 151: alte uiNNN.js/css ehrlich 410, nur ui152 aktuell.
+  // 153/12194: jede Alt-Form wie mensch3d (ui151.min.js,
+  // ui-151.js, .ui151.js, x/ui151.js, ui152x.js, ui155.json,
+  // ui155.js/extra waren SPA statt 410). Exakt /ui155.js|css
+  // bleibt aktuell, users/<name> bleibt Profil.
+  if (rawSegs.some((seg, i) => !(first === 'users' && i === 1)
+      && /^\.?ui[-_.]?\d+(?:[._-].*|[a-z].*)?$/i.test(seg)
+      && !(rawSegs.length === 1
+        && (seg === 'ui155.js' || seg === 'ui155.css'))))
     return true;
   return false;
 }
@@ -729,7 +789,9 @@ function jsonResponse(status, code, error, retryAfterSec) {
   // nur wenn es wirklich eine Wartezeit gibt (429/Bann).
   const body = { ok: false, code, reason: code, error,
     retryable: status === 429 || status === 408 || status >= 500 };
-  if (retryAfterSec) body.retry_after = Math.max(1, Math.ceil(retryAfterSec));
+  if (retryAfterSec) { // 155/13379 beide Schreibweisen synchron
+    body.retry_after = Math.max(1, Math.ceil(retryAfterSec));
+    body.retry_after_seconds = body.retry_after; }
   return new Response(JSON.stringify(body), { status, headers });
 }
 
@@ -914,7 +976,7 @@ export function classifyRoute(method, path) {
     || (m === 'POST' && /^matches\/\d+\/call\/signals$/.test(p))) routeClass = 'polling'; // 120 Call-Signale ICE-Burst
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
     || p.startsWith('game-rooms')) routeClass = mutation ? 'live' : 'read';
-  else if (/^(health|status|live-status|logout|login|register)-/.test(p)) routeClass = 'unknown'; // 122 health-foo erbt kein Write-Limit
+  else if (p !== 'logout-all' && /^(health|status|live-status|logout|login|register)-/.test(p)) routeClass = 'unknown'; // 147 logout-all exakt=write/Ausgang // 122 health-foo erbt kein Write-Limit
   else if (!KNOWN_PREFIXES.some((k) => p === k || p.startsWith(`${k}/`)
     || p.startsWith(`${k}-`))) routeClass = 'unknown';
   else routeClass = mutation ? 'write' : 'read';
@@ -1628,8 +1690,10 @@ export async function firewallGuard(request, env, opts = {}) {
   // 101/5567: Identitaet VOR strukturellen Blocks aufloesen -
   // Haupt-Admin-Session wurde sonst an langer URL/Query-Muster/
   // Header-Limit blockiert und bekam sogar einen Strike.
-  const earlyUser = isApi ? await resolveUser(env, request, url, opts) : null;
-  const earlyMain = isFirewallMainAdmin(earlyUser);
+  // 153/12192: let, weil statischer Block die Session unten
+  // lazy nachloest (kein DB-Lookup je Asset, nur bei Block).
+  let earlyUser = isApi ? await resolveUser(env, request, url, opts) : null;
+  let earlyMain = isFirewallMainAdmin(earlyUser);
   const claimPath = isApi && ['login', 'password-reset/request',
     'resend-verification'].includes(path);
   const structuralExempt = neverBlock || earlyMain || claimPath;
@@ -1669,7 +1733,10 @@ export async function firewallGuard(request, env, opts = {}) {
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
   if (isApi && method === 'HEAD' && !neverBlock && !earlyMain
-      && !['health', 'status', 'live-status'].includes(path)) { // 114/6877, 122 Logout/Einspruch/Haupt-Admin frei
+      && !['health', 'status', 'live-status'].includes(path)
+      /*155/12997 HEAD aufs Profilbild/Banner ist reines Lesen
+        (Sichtbarkeit prueft der Handler wie bei GET).*/
+      && !/^profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path)) { // 114/6877, 122 Logout/Einspruch/Haupt-Admin frei
     return block(405, 'method', 'method_not_allowed', 'Methode nicht erlaubt.');
   }
   if (!structuralExempt && request.url.length > MAX_URL_LENGTH) { // 100/5467+101 Haupt-Admin/Login nie blockiert
@@ -1714,19 +1781,30 @@ export async function firewallGuard(request, env, opts = {}) {
   // (Query egal, Pfad kanonisch); Grossschreibung/Unterpfad/
   // Suffix/API-Form bleiben scanner_path 403 wie jede .json.
   const publicAppVersion = !isApi && rawPath === PUBLIC_APP_VERSION_PATH;
-  if (!neverBlock && !publicAppVersion && (segments.some((s) => s === '..') || laterScanner
+  const scannerPath153 = !neverBlock && !publicAppVersion && (segments.some((s) => s === '..') || laterScanner
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
         && (SCANNER_SEGMENTS.has(firstSeg) || SCANNER_SEGMENTS.has((effective[0] || '').replace(/\.+$/, '')) // 115 id_rsa
         || SCANNER_SEGMENTS.has(firstSeg.replace(/\d+/g, '')) // 120/7473 wp2admin/php2info
         || SCANNER_SEGMENTS.has(firstSeg.replace(/\.[a-z0-9]+$/, '')) // 129/8353 swagger-ui.html
         || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento|audit|tests|snapshot|deploy-)/.test(firstSeg) // 109 Scanner-Praefixe, 121/7573 AUDIT121-KI8/TESTS120
         || SCANNER_SUFFIX.test(firstSeg)
-        || /^\.[a-z]/i.test(firstSeg))))) {
-    return block(403, 'scanner_path', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
+        || /^\.[a-z]/i.test(firstSeg))));
+  // 153/12192+12195: Geloeschtes/Alte Dateien ehrlich 410
+  // VOR Scanner-403 (feed.php/feed.json/ui151.js.map waren
+  // 403+Strike statt 410). Statischer Block loest die
+  // Session lazy auf: Haupt-Admin nie Strike/Bann/ausge-
+  // sperrt, eingeloggter Strike aufs Konto statt IP (CGNAT).
+  const staticGone153 = !isApi && isStaticGonePath(rawPath);
+  if (!isApi && (staticGone153 || scannerPath153) && !earlyUser) {
+    earlyUser = await resolveUser(env, request, url, opts);
+    earlyMain = isFirewallMainAdmin(earlyUser);
   }
-  if (!isApi && isStaticGonePath(rawPath)) { // 129/8357 geloescht bleibt 410, nie 302/SPA
+  if (staticGone153) { // 129/8357 geloescht bleibt 410, nie 302/SPA
     return block(410, 'feature_removed', 'feature_removed',
       'Dieser Bereich wurde entfernt.');
+  }
+  if (scannerPath153) {
+    return block(403, 'scanner_path', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
   if (!isApi) {
     // Statische App-Dateien liefert Pages; Firewall ist API-Schicht.

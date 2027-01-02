@@ -1,3 +1,26 @@
+// Snapshot 155 (KI17, Aufgaben 13061-13070): Mensch
+// Animations-Dauer = Frontend-Queue exakt (Arschtritt je
+// Opfer/Scherben/Blitz/Spruch/Jubel), 10-s-Fenster erst
+// nach Queue-Ende. Sonst unveraendert, REPORT.md.
+// Snapshot 153 (KI48, Aufgaben 12371-12380): AntiCheat
+// versteckte Karten. Server entscheidet weiter alles.
+// Repariert: (1) Mau-Mau-Ziehen verriet in der oeffentlichen
+// Meldung, ob die verdeckt gezogene Karte legbar ist (Bluff
+// weg, Gegner grenzte die Karte ein) - Meldung jetzt neutral,
+// legal_cards nur im Ergebnis/der View des Ziehers. (2) Domino-
+// Ziehen verriet ebenso, ob der verdeckte Stein an ein Ende
+// passt - neutral. (3) Domino-Eroeffnung nannte Pasch/Stein
+// des Eroeffners - neutral erster Stein. (4) Alt-Meldungen mit
+// diesen Lecks werden in scrubMessage generisch ersetzt.
+// (5) Reparatur-Neuausteilen/-Mischen (Mau/Domino/Memory/Quiz)
+// war aus oeffentlichem Material + 32-Bit-Seed nachrechenbar/
+// brute-forcebar (eigene Hand = Seed-Orakel) - Seed jetzt mit
+// ephemerem Server-Geheimnis des Isolates gemischt, nie in
+// View/State, Polls im selben Isolate bleiben stabil.
+// (6) runBots: Mau-Karte nur bei echtem play_card im Bot-Move.
+// (7) Geheimnis-Alt-Feld-Varianten (drawn_tile/opponent_tiles/
+// hidden_tiles/memory_deck/quiz_correct/...) erben nie.
+// Genau 8 Spiele, Kern/410/Roboter/Wallet/Admin/Update wie 152.
 // Snapshot 142 (KI9, Aufgaben 9681-9690): Genau 8 Spiele
 // doppelt gesperrt (ACTIVE-Liste UND Katalog), Mensch
 // Pflichtwurf/Blitz auch fuer gegangene/beendete Sitze leer,
@@ -1220,28 +1243,48 @@ export function isLiveGameContext(st) {
   } catch { return false; }
 }
 export const LUDO_TURN_MS = 10000; // Snapshot 106: max. 10 s je Zug
-// Snapshot 107: Animations-Dauern = Frontend-Timing (Wuerfel
-// 980 ms, Hopfen 240 ms/Schritt, Werfen: Angreifer-Hopfen +
-// 120 ms Packen + 220 ms Tritt + 1500 ms Bildschirmbruch,
-// Blitz-Flug/Bruch ebenso, Ziel-Jubel 1500 ms nach Ankunft).
+// Snapshot 155/KI17 (13067): Animations-Dauer exakt wie die
+// Frontend-Queue (games.js/mensch3d155.js DUR), sonst startet
+// das 10-s-Fenster serverseitig, waehrend Spruch/Scherben
+// noch laufen, und der Systemzug kommt vor Countdown-0:
+// Wuerfel 980+Spruch 950, Hopfen 240/Schritt, Raus 550,
+// Arschtritt 780+Flug 1050 je Opfer+Scherben 1500+Spruch,
+// Blitz 650+Flug 1050+Spruch, Ziel-Jubel 900+Spruch,
+// Sieg +Konfetti 1800. Normaler Zug ohne Spruch = nur Hopfen.
 export const LUDO_ANIMATION_MS = { roll: 980, step: 240,
-  capture_extra: 4260, lightning_extra: 3800, penalty_only: 2650,
-  goal_cheer: 1500, max: 9000 };
+  enter: 550, kick: 780, fly: 1050, shatter: 1500,
+  blitz: 650, cheer: 900, spruch: 950, confetti: 1800,
+  capture_extra: 4280, lightning_extra: 2650,
+  penalty_only: 2650, goal_cheer: 1850, max: 18000 };
 export function ludoAnimationDuration(kind, steps = 1,
-  enteredGoal = false) {
+  enteredGoal = false, opts = {}) {
+  const o = enteredGoal && typeof enteredGoal === 'object'
+    ? enteredGoal : (opts && typeof opts === 'object' ? opts : {});
+  const goal = enteredGoal === true || o.enteredGoal === true ||
+    o.goal === true;
   const n = Number.isInteger(steps)
     ? Math.max(1, Math.min(6, steps)) : 1;
+  const hop = o.enter === true ? LUDO_ANIMATION_MS.enter
+    : n * LUDO_ANIMATION_MS.step;
   let ms;
-  if (kind === 'roll') ms = LUDO_ANIMATION_MS.roll;
+  if (kind === 'roll')
+    ms = LUDO_ANIMATION_MS.roll + LUDO_ANIMATION_MS.spruch;
   else if (kind === 'capture') {
-    ms = n * LUDO_ANIMATION_MS.step + LUDO_ANIMATION_MS.capture_extra;
+    const victims = Number.isInteger(o.captures)
+      ? Math.max(1, Math.min(15, o.captures)) : 1;
+    ms = hop + LUDO_ANIMATION_MS.kick +
+      victims * LUDO_ANIMATION_MS.fly +
+      LUDO_ANIMATION_MS.shatter + LUDO_ANIMATION_MS.spruch;
   } else if (kind === 'lightning') {
-    ms = n * LUDO_ANIMATION_MS.step + LUDO_ANIMATION_MS.lightning_extra;
+    ms = LUDO_ANIMATION_MS.blitz + LUDO_ANIMATION_MS.fly + hop +
+      (goal ? LUDO_ANIMATION_MS.cheer : 0) +
+      LUDO_ANIMATION_MS.spruch;
   } else if (kind === 'penalty') ms = LUDO_ANIMATION_MS.penalty_only;
-  else ms = (n + 1) * LUDO_ANIMATION_MS.step; // move: Hopfen + Absetzen
-  if (enteredGoal) {
-    ms = Math.max(ms, n * LUDO_ANIMATION_MS.step
-      + LUDO_ANIMATION_MS.goal_cheer + LUDO_ANIMATION_MS.step);
+  else {
+    ms = hop + (goal ? LUDO_ANIMATION_MS.cheer : 0) +
+      (o.winner === true ? LUDO_ANIMATION_MS.confetti : 0) +
+      (o.fun === true || goal || o.winner === true ||
+        o.enter === true ? LUDO_ANIMATION_MS.spruch : 0);
   }
   return Math.min(LUDO_ANIMATION_MS.max, ms);
 }
@@ -1590,9 +1633,23 @@ export function gameRandom(max) {
 // (Stapel-/Hand-/Deck-Reihenfolge), damit Spieler das Ergebnis
 // nicht aus oeffentlichen Daten nachrechnen koennen. Echte neue
 // Spiele/Zuege mischen weiter mit gameRandom (crypto).
+// 153/KI48: Ephemeres Server-Geheimnis je Isolate. Ohne es war
+// der 32-Bit-Seed aus oeffentlichem Material (Nachricht/Punkte/
+// Sitze) bzw. per Brute-Force gegen die eigene reparierte Hand
+// nachrechenbar = alle fremden Karten/Steine/Memory-Paare und
+// die Quiz-Reparaturfrage vorhersagbar. Das Geheimnis steht nie
+// in State/View/DB; Polls im selben Isolate bleiben stabil,
+// ein gespeicherter Zug friert den reparierten Stand echt ein.
+const REPAIR_SECRET = (() => {
+  try {
+    const b = new Uint8Array(32);
+    crypto.getRandomValues(b);
+    return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  } catch { return ''; }
+})();
 function repairHash(material) {
   let h = 2166136261 >>> 0;
-  const str = String(material ?? '');
+  const str = REPAIR_SECRET + '|' + String(material ?? '');
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 16777619) >>> 0;
@@ -1809,7 +1866,12 @@ const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'shi
   // View schon, im gespeicherten Zustand blieben sie liegen).
   'answer_key', 'correct_answer_key', 'opponent_hand',
   'opponent_hands', 'hidden_cards', 'hidden_hand', 'deck_order',
-  'memory_solution', 'quiz_solution', 'correct_option'];
+  'memory_solution', 'quiz_solution', 'correct_option',
+  // 153/KI48: weitere Geheimnis-Alt-Feld-Varianten.
+  'drawn_tile', 'opponent_tiles', 'opponent_tile', 'hidden_tiles',
+  'hidden_tile', 'tile_hand', 'memory_deck', 'quiz_correct',
+  'solution_index', 'bot_plan', 'legal_cards', 'legal_tiles',
+  'legal_moves', 'hand_tiles'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 // Snapshot 90 (KI4): Alle spiel-spezifischen Felder der 8 Spiele
 // an einer Stelle. gameInit loescht sie komplett und jeder Zweig
@@ -1858,6 +1920,9 @@ const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
   'stock', 'answer_key', 'correct_answer_key', 'opponent_hand',
   'opponent_hands', 'hidden_cards', 'hidden_hand', 'deck_order',
   'memory_solution', 'quiz_solution', 'correct_option',
+  'drawn_tile', 'opponent_tiles', 'opponent_tile', 'hidden_tiles',
+  'hidden_tile', 'tile_hand', 'memory_deck', 'quiz_correct',
+  'solution_index', 'bot_plan',
   'wished_suit'];
 function clearGameFields(st) { for (const k of GAME_FIELDS) delete st[k]; }
 // Snapshot 84 (KI4): Beendetes Spiel hat keinen offenen Zug mehr.
@@ -2639,7 +2704,8 @@ export function vierEmptyBoard() {
 // Unterste freie Reihe einer Spalte, null wenn voll/ungueltig.
 export function vierDropRow(board, column) {
   if (!Number.isInteger(column) || column < 0 || column >= VIER.cols) return null;
-  for (let row = VIER.rows - 1; row >= 0; row--) if (!board?.[row]?.[column]) return row;
+  // 153/KI22: nur null/undefined/'' ist leer - Sitz 0 ist belegt.
+  for (let row = VIER.rows - 1; row >= 0; row--) { const v = board?.[row]?.[column]; if (v == null || v === '') return row; }
   return null;
 }
 export function vierLegalColumns(board) {
@@ -2651,7 +2717,7 @@ const VIER_DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]]; // waagerecht, senkrecht, d
 // Vierer-Linie durch (row, column) fuer seat, als [{row, column} x4]
 // in Linien-Reihenfolge, sonst null. Der gelegte Stein liegt in der Linie.
 export function vierWinningLine(board, seat, row, column) {
-  if (!seat || board?.[row]?.[column] !== seat) return null;
+  if (seat == null || seat === '' || board?.[row]?.[column] == null || String(board[row][column]) !== String(seat)) return null; // 153/KI22 Sitz 0
   for (const [dr, dc] of VIER_DIRS) {
     const cells = [{ row, column }];
     for (const sign of [1, -1]) {
@@ -2659,7 +2725,7 @@ export function vierWinningLine(board, seat, row, column) {
         const r = row + sign * dr * k, c = column + sign * dc * k;
         // Snapshot 75 (KI4): lueckenhaftes Brett (fehlende Reihen)
         // warf hier, obwohl der Einstieg schon ?. nutzte.
-        if (r < 0 || r >= VIER.rows || c < 0 || c >= VIER.cols || board[r]?.[c] !== seat) break;
+        if (r < 0 || r >= VIER.rows || c < 0 || c >= VIER.cols || board[r]?.[c] == null || String(board[r][c]) !== String(seat)) break;
         if (sign > 0) cells.push({ row: r, column: c }); else cells.unshift({ row: r, column: c });
       }
     }
@@ -2687,12 +2753,12 @@ export function vierFindLine(board, seat) {
 // der gelegte Stein - die Linie wechselte beim Pollen. Kaputte
 // Alt-Linien fallen weiter auf das frische Ableiten zurueck.
 function storedWinningLine(board, line, seat, connect, rows, cols, withCell) {
-  if (!seat || !Array.isArray(line) || line.length !== connect) return null;
+  if (seat == null || seat === '' || !Array.isArray(line) || line.length !== connect) return null; // 153/KI22
   const cells = [];
   for (const c of line) {
     if (!c || !Number.isInteger(c.row) || !Number.isInteger(c.column)
       || c.row < 0 || c.row >= rows || c.column < 0 || c.column >= cols
-      || board?.[c.row]?.[c.column] !== seat) return null;
+      || board?.[c.row]?.[c.column] == null || String(board[c.row][c.column]) !== String(seat)) return null;
     cells.push({ row: c.row, column: c.column });
   }
   const dr = cells[1].row - cells[0].row;
@@ -2762,7 +2828,7 @@ export function tttEmptyBoard() {
 export function tttLegalCells(board) {
   const out = [];
   for (let row = 0; row < TTT.size; row++) for (let column = 0; column < TTT.size; column++) {
-    if (!board?.[row]?.[column]) out.push({ row, column, cell: row * TTT.size + column });
+    const v153 = board?.[row]?.[column]; if (v153 == null || v153 === '') out.push({ row, column, cell: row * TTT.size + column }); // 153/KI22 Sitz 0 belegt
   }
   return out;
 }
@@ -2773,9 +2839,9 @@ const TTT_LINES = [
 ];
 // Dreier-Linie von seat als [{row, column, cell} x3], sonst null.
 export function tttWinningLine(board, seat) {
-  if (!seat) return null;
+  if (seat == null || seat === '') return null; // 153/KI22 Sitz 0
   for (const line of TTT_LINES) {
-    if (line.every(([r, c]) => board?.[r]?.[c] === seat)) {
+    if (line.every(([r, c]) => board?.[r]?.[c] != null && String(board[r][c]) === String(seat))) {
       return line.map(([row, column]) => ({ row, column, cell: row * TTT.size + column }));
     }
   }
@@ -2825,7 +2891,7 @@ function tttNormalizeBoard(st) {
 export function kniffelScore(dice, category) {
   if (!Array.isArray(dice) || dice.length !== KNIFFEL.dice
     || dice.some((d) => !Number.isInteger(d) || d < 1 || d > 6)) return null;
-  const cat = KNIFFEL_CATEGORIES.find((c) => c.id === category);
+  const cat = KNIFFEL_CATEGORIES.find((c) => c.id === kniffelCategory(category)); // 153/KI22 Alias wie Score-Aktion
   if (!cat) return null;
   const counts = [0, 0, 0, 0, 0, 0, 0];
   dice.forEach((d) => { counts[d]++; });
@@ -3444,7 +3510,7 @@ function dominoNormalize(st) {
       }
       st.boneyard = set;
       st.move_count = 0; st.consecutive_passes = 0; st.last_move = null;
-      st.message = '🀄 Domino wurde ehrlich neu ausgeteilt – höchster Pasch beginnt';
+      st.message = '🀄 Domino wurde ehrlich neu ausgeteilt – erster Stein beginnt'; // 153: kein Pasch-Verrat
     }
   }
   st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
@@ -5575,7 +5641,7 @@ function normalizeStateInner(st) {
     st.message = isDomino(st)
       && !(Array.isArray(st.chain) && st.chain.length)
       && st.opening_seat === st.players[st.turn].seat
-      ? `${playerName(st.players[st.turn])} beginnt mit dem höchsten Pasch und legt den ersten Stein`
+      ? `${playerName(st.players[st.turn])} beginnt und legt den ersten Stein`
       : `${playerName(st.players[st.turn])} ist am Zug`;
   }
   ludoSyncGoalDance(st); // Snapshot 109: dancing_tokens dauerhaft im State (oder weg bei anderen Spielen)
@@ -5590,6 +5656,17 @@ function normalizeStateInner(st) {
 function scrubMessage(st) {
   if (!st.message) return;
   const msg = st.message;
+  // 153/KI48: Alt-Meldungen verrieten die Legbarkeit/Passung
+  // verdeckt gezogener Karten/Steine bzw. den Eroeffnungs-
+  // Pasch - generisch ersetzen statt weiter in jeder View.
+  if (isMau(st) && /zieht eine Karte und (darf sie legen|kann sie nicht legen)/.test(msg)) {
+    st.message = '🃏 Mau-Mau läuft – Karte legen oder ziehen'; return;
+  }
+  if (isDomino(st) && (/zieht einen Stein vom Stapel und (kann jetzt legen|muss weiter ziehen)/
+      .test(msg) || /beginnt mit dem höchsten (Pasch|Stein)/.test(msg)
+      || /neu ausgeteilt – höchster Pasch beginnt/.test(msg))) {
+    st.message = '🀄 Domino läuft – Stein anlegen, ziehen oder passen'; return;
+  }
   if (isMau(st)) {
     const open = new Set(st.discard_pile || []);
     const secret = [...Object.values(st.hands || {}).flat(), ...(st.deck || [])]
@@ -5728,9 +5805,9 @@ export function gameInit(st) {
     st.opening_tile = opening?.tile ?? null;
     st.turn = Math.max(0, st.players.findIndex((p) => p.seat === st.opening_seat));
     dominoSync(st);
-    const op = dominoTileParts(opening?.tile) || { is_double: true };
-    st.message = `${playerName(st.players[st.turn])} beginnt mit dem höchsten `
-      + `${op.is_double ? 'Pasch' : 'Stein'} und legt den ersten Stein`;
+    // 153/KI48: Pasch/Stein des Eroeffners ist verdeckte Hand-
+    // Info - oeffentlich nur, wer den ersten Stein legt.
+    st.message = `${playerName(st.players[st.turn])} beginnt und legt den ersten Stein`;
     return st;
   }
   if (isMau(st)) {
@@ -6931,9 +7008,9 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       st.last_move = { seat: me.seat, action: 'draw_tile', tile: null, end: null };
       dominoSync(st);
       const nowLegal = dominoLegalMoves(st, me.seat);
-      st.message = `🀄 ${playerName(me)} zieht einen Stein vom Stapel`
-        + (nowLegal.length ? ' und kann jetzt legen'
-          : st.boneyard.length ? ' und muss weiter ziehen' : ' – Stapel leer, passen');
+      // 153/KI48: Ob der verdeckte Stein passt, weiss nur der
+      // Zieher (legal_moves/can_* nur in seinem Ergebnis).
+      st.message = `🀄 ${playerName(me)} zieht einen Stein vom Stapel`;
       return { ok: true, seat: me.seat, action: 'draw_tile', drawn_count: 1,
         hand_count: hand.length, stock_count: st.stock_count,
         can_draw: !nowLegal.length && st.boneyard.length > 0,
@@ -7083,9 +7160,10 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       st.last_move = { seat: me.seat, action: 'draw_card', card: null };
       mauSync(st);
       const legal = mauLegalCards(st, me.seat);
+      // 153/KI48: Legbarkeit der verdeckten Karte nur fuer den
+      // Zieher (legal_cards im Ergebnis/seiner View), Meldung neutral.
       st.message = drawn.length
         ? `🃏 ${playerName(me)} zieht eine Karte`
-          + (legal.length ? ' und darf sie legen oder passen' : ' und kann sie nicht legen – passen')
         : `🃏 Keine Karte mehr zum Ziehen – ${playerName(me)} muss passen`;
       return { ok: true, seat: me.seat, action: 'draw_card', drawn_count: drawn.length,
         can_pass: true, legal_cards: legal, hand_count: hand.length };
@@ -7611,8 +7689,13 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
     const animKind = penalty ? 'lightning'
       : capturedTokens.length ? 'capture' : 'move';
     const animSteps = cameOut ? 1 : st.dice;
+    // 155/KI17: echte Frontend-Sequenz (Opferzahl, Raus,
+    // Safe-/Ziel-/Sieg-Spruch) fuer Animationsende + 10 s.
     const animMs = ludoAnimationDuration(animKind, animSteps,
-      enteredGoal);
+      enteredGoal, { captures: capturedTokens.length,
+        enter: cameOut, winner: willWin,
+        fun: cameOut || enteredGoal || willWin ||
+          ludoIsSafeField(toAbsolute) });
     if (tokens.every((x) => x >= LUDO.goalStart)) { // alle 4 im Ziel
       st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
       st.message = `🏆 ${playerName(me)} gewinnt Mensch ärgere dich nicht!`
@@ -7946,7 +8029,9 @@ export function gameView(st, meSeat, status, isHost = false) {
       playable_tiles: [...new Set(legalMoves.map((m) => m.tile))],
       can_draw: myTurn && !!st.can_draw, can_pass: myTurn && !!st.can_pass,
       opening_seat: st.opening_seat ?? null,
-      opening_tile: base.is_player && st.opening_seat === me
+      // 153/KI48: Eroeffnungsstein nur fuer den Eroeffner im
+      // laufenden Spiel (nicht Lobby/Ende/Zuschauer).
+      opening_tile: base.is_player && canPlay && st.opening_seat === me
         && !(st.chain || []).length ? st.opening_tile : null,
       must_play_opening: myTurn && !(st.chain || []).length,
       consecutive_passes: st.consecutive_passes || 0,
@@ -9097,7 +9182,7 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     if (r?.error) break;
     moves.push({ seat: current.seat, name: playerName(current), action: move.action,
       is_ai: true, is_bot: true, bot_label: botLabel(current), // Snapshot 114
-      ...(isMau(st) && move.body?.card ? { card: move.body.card } : {}),
+      ...(isMau(st) && move.action === 'play_card' && move.body?.card ? { card: move.body.card } : {}), // 153: Ziehen/Passen nie mit Karte
       ...(isDomino(st) && move.action === 'play_tile' && move.body?.tile
         ? { tile: move.body.tile, end: move.body.end } : {}),
       // Memory: aufgedeckte Karte ist oeffentlich (Index + Symbol),
@@ -9370,7 +9455,15 @@ const gvJson = (data, status = 200) => new Response(JSON.stringify(data), {
     'referrer-policy': 'no-referrer' } });
 const gvFail = (status, code, error, extra = {}) => { // 112: reason/retryable
   const { status: _s, ...rest } = gameError(status, code, error, extra);
-  return gvJson({ ok: false, ...rest }, status);
+  const r = gvJson({ ok: false, ...rest }, status);
+  // 155/13375: Retry-After auch als Header (nur Body vorher).
+  const ra155 = Number(rest.retry_after_seconds);
+  if (Number.isFinite(ra155) && ra155 > 0) {
+    const h = new Headers(r.headers);
+    h.set('retry-after', String(Math.ceil(ra155)));
+    return new Response(r.body, { status, headers: h });
+  }
+  return r;
 };
 const gvPosInt = (v) => {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 1 ? v : null;
@@ -9381,10 +9474,19 @@ const gvPosInt = (v) => {
 };
 const gvFlagTrue = (v) => v === 1 || v === true ||
   (typeof v === 'string' && ['1', 'true'].includes(v.trim().toLowerCase()));
-const gvIsMainAdmin = (u) => !!u && typeof u.username === 'string'
-  && u.username.trim().toLowerCase() === 'mrflammenfurz'
+// 153/12204: Name normalisiert wie app/moderation (NFKC/
+// Zero-Width) + Alt-Rollen; Schutz (Name allein, nie Ban)
+// getrennt von Rechten (Flag/Rolle).
+const gvMainName153 = (u) => !!u && typeof u.username === 'string'
+  && u.username.normalize('NFKC')
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+    .trim().toLowerCase() === 'mrflammenfurz';
+const gvIsMainAdmin = (u) => gvMainName153(u)
   && (gvFlagTrue(u.is_main_admin) || gvFlagTrue(u.is_admin)
-    || u.role === 'admin' || u.role === 'superadmin');
+    || ['admin','superadmin','administrator','hauptadmin','mainadmin']
+        .includes(String(u.role || '').trim().toLowerCase().replace(/[._\-\s]+/g, ''))
+    || (/^[+]?\d+(\.0+)?$/.test(String(u.role || '').trim())
+        && Number(u.role) >= 2 && Number(u.role) <= 3));
 function gvAge(birthdate) { // 18-120 nach Europe/Berlin, sonst null
   if (typeof birthdate !== 'string') return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthdate);
@@ -9408,7 +9510,7 @@ function gvAge(birthdate) { // 18-120 nach Europe/Berlin, sonst null
 // wenn die Session sie liefert (u.* enthaelt birthdate).
 function gvEligible(u, { strictBirthdate = false } = {}) {
   if (!u || !gvPosInt(u.id)) return false;
-  const main = gvIsMainAdmin(u);
+  const main = gvMainName153(u); // 153/12204 nie Ban/Sperre, Rechte bleiben gvIsMainAdmin
   if (!main && suspensionActive(u)) return false;
   if (u.is_banned != null && !main
       && !(u.is_banned === 0 || u.is_banned === false
@@ -9696,11 +9798,19 @@ async function gvRateLimit(env, userId, action, limit, windowSec) {
     `INSERT INTO rate_limits (bucket,window_start,count) VALUES (?,?,1)
      ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1
      RETURNING count`).bind(bucket, windowStart).first();
-  await env.DB.prepare('DELETE FROM rate_limits WHERE bucket=? AND window_start<?')
-    .bind(bucket, windowStart - 2 * 86400).run().catch(() => {});
-  if (row && row.count <= limit) return null;
+  // 155/13375: keine/ungueltige Zeile = DB-Fehler ehrlich 503
+  // statt falschem 429 (wie chatrooms 153/12368).
+  if (!row || !Number.isFinite(Number(row.count)))
+    return gvFail(503, 'temporarily_unavailable',
+      'Gerade nicht möglich. Bitte erneut versuchen.',
+      { reason: 'database_unavailable', retry_after_seconds: 30 });
+  if (Number(row.count) === 1) // Cleanup nur erster Treffer
+    await env.DB.prepare('DELETE FROM rate_limits WHERE bucket=? AND window_start<?')
+      .bind(bucket, windowStart - 2 * 86400).run().catch(() => {});
+  if (Number(row.count) <= limit) return null;
+  const retry155 = Math.max(1, windowStart + windowSec - nowSec);
   return gvFail(429, 'rate_limited', 'Zu viele Anfragen. Bitte kurz warten.',
-    { retry_after_seconds: Math.max(1, windowStart + windowSec - nowSec) });
+    { retry_after_seconds: retry155, retry_after: retry155 });
 }
 function gvCsrfOk(request, env) {
   if (request.headers.get('x-flivanto-csrf') !== '1') return false;
@@ -10279,8 +10389,8 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   const orphanCutoff = new Date(nowMs
     - GAME_ROOM_LEAVE.orphan_grace_ms).toISOString();
   const ids = new Set();
-  // 135/137: Ersteller ist genau ein Spieler-Mitglied.
-  // Altbestand mit Ersteller als Zuschauer wird geheilt;
+  // 135/137: Ersteller ist genau ein Mitglied (Spieler oder
+  // gewaehlter Zuschauer, 153/KI23 s. unten).
   // fehlt die Mitgliedschaft ganz (Erstell-Race), wird der
   // Ersteller Mitglied, solange Raum oder Spielstand frisch
   // sind - auch mit Gaesten und im laufenden Spiel (137:
@@ -10289,19 +10399,10 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   // ohne frischen Spielstand bleiben Waise (Host ist weg,
   // kein Wiederbeleben). Tolerant bei Alt-Schema.
   let healedHostMembers = 0;
-  try {
-    const upd = await env.DB.prepare(
-      `UPDATE game_room_members SET role='player'
-        WHERE role<>'player' AND EXISTS(
-          SELECT 1 FROM game_rooms r
-           WHERE r.id=game_room_members.room_id
-             AND r.host_id=game_room_members.user_id
-             AND r.status IN ('waiting','playing'))`).run();
-    healedHostMembers += upd.meta?.changes || 0;
-  } catch (e) {
-    if (!/no such (table|column)/i.test(String(e?.message || e)))
-      throw e;
-  }
+  // 153/KI23: Zuschauer-Host ist echt (Checkbox/Rollenwechsel,
+  // Start kennt Host ohne Sitz) - Cleanup darf ihn nicht bei
+  // jedem Listen-Laden zum Spieler zwingen (Platz-Zahl kaputt,
+  // Wahl weg). Geheilt wird nur fehlende Mitgliedschaft unten.
   try {
     const ins = await env.DB.prepare(
       `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role)
