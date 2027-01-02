@@ -269,6 +269,11 @@
           area: flvErrClean(e.area).slice(0, 40) || 'App',
           kind: flvErrClean(e.kind).slice(0, 20) || 'fehler',
           msg: flvErrClean(e.msg) || 'Fehler',
+          /* 144/9863: Version/Geraet nicht wegwerfen. */
+          version: /^[\d.-]{1,20}$/.test(e.version || '')
+            ? String(e.version) : '',
+          device: /^(Android|iOS|Web) \d+x\d+ (online|offline)$/
+            .test(e.device || '') ? String(e.device) : '',
           count: Math.max(1, Math.min(999, Number(e.n) || 1)) };
       }).filter(function (e) { return e.at > 0; });
     } catch (e) { return []; }
@@ -281,7 +286,7 @@
       var kind = flvErrKind(e.area, e.msg);
       return { at: e.at, area: 'Profil', kind: kind,
         msg: kind === 'js' ? e.msg : e.area + ': ' + e.msg,
-        count: e.count };
+        version: '', device: '', count: e.count };
     });
     var all = session.concat(flvErrStored())
       .sort(function (a, b) { return b.at - a.at; });
@@ -359,6 +364,8 @@
   function flvErrText(maxLen) {
     var all = flvErrAll();
     var lines = ['Flivanto Fehlerliste',
+      'Version: ' + (all[0] && all[0].version || 'unbekannt') +
+        ' · Gerät: ' + (all[0] && all[0].device || 'unbekannt'),
       'Erstellt: ' + new Date().toLocaleString('de-DE'),
       'Gespeicherte Fehler dieses Geräts (alle Bereiche).',
       'Ohne private Inhalte (keine E-Mail, kein Passwort, ' +
@@ -367,7 +374,9 @@
     var omitted = 0;
     all.forEach(function (e) {
       var line = new Date(e.at).toLocaleString('de-DE') +
-        ' · ' + e.area + ' · ' + e.kind + ': ' + e.msg +
+        ' · ' + e.area + ' · ' + e.kind +
+        (e.version ? ' · Version ' + e.version : '') +
+        (e.device ? ' · ' + e.device : '') + ': ' + e.msg +
         (e.count > 1 ? ' (' + e.count + '×)' : '');
       if (maxLen && lines.join('\n').length + line.length + 40 >
           maxLen) { omitted++; return; }
@@ -2811,6 +2820,8 @@
     });
     var note = view.querySelector('#flv-stats-note');
     if (!missing && note) note.remove();
+    if (!missing) { var sb = view.querySelector('.flv-stats');
+      if (sb) sb.removeAttribute('aria-busy'); } /*144/9856*/
   }
   function statsAutoTick() {
     if (statsAuto.stopped || statsAuto.busy) return;
@@ -2961,7 +2972,7 @@
             if (st[k] === undefined) st[k] = fb[k];
           });
         });
-      var num = function (v) { var n = st ? countVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* 1663 + 107/6151 */
+      var num = function (v) { var n = st ? countVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '…'; }; /*144/9856 Zahlen laden, kein '-'*/
       /* Snapshot 95 (4951): Standort nie im Profil (auch nicht
          Opt-in-Stadt im Kopf) - Stadt nur im Dating-Bereich. */
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
@@ -3069,16 +3080,15 @@
             }).join('') + '</div>' : '') +
           /* 113/6755: data-stat = Auto-Aktualisierung tauscht
              nur die Zahl in place (kein Neuaufbau/Scrollsprung). */
-          '<div class="flv-stats" data-auto-stats="1">' +
+          '<div class="flv-stats" data-auto-stats="1"' +
+          ((!st || st.following === undefined ||
+            st.followers === undefined) ? ' aria-busy="true"' : '') + '>' +
             '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b data-stat="following" title="' + num(st && st.following) + '">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
             '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b data-stat="followers" title="' + num(st && st.followers) + '">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
           '</div>' +
           ((!st || ['following', 'followers'].some( /* 132/8681: geloeschte Beitrags-Zahlen loesen keine Warnung aus */
               function (k) { return !st || st[k] === undefined; }))
-            ? '<p class="flv-note" id="flv-stats-note">⚠️ ' + (st
-              ? 'Einige Zahlen konnten nicht geladen werden'
-              : 'Deine Zahlen konnten nicht geladen werden') +
-              ' – „–“ heißt unbekannt, nicht 0. ' +
+            ? '<p class="flv-note" id="flv-stats-note">⚠️ Zahlen laden … ' + /*144/9856 kurz*/
               '<button type="button" class="flv-btn sm alt" ' +
               'data-profile-retry>Erneut versuchen</button></p>' : '') +
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
@@ -5603,8 +5613,8 @@
          einer Billion. Nur sichere ganze Zahlen. */
       if (!isFinite(n) || n <= 0 || n > Number.MAX_SAFE_INTEGER) {
         out.textContent = amt.value.trim() !== ''
-          ? 'Bitte einen Betrag über 0 eingeben (Komma und Tausender-Punkte gehen, z. B. 1.000 oder 10,5).'
-          : 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
+          ? 'Betrag über 0, z. B. 1.000 oder 10,5.'
+          : 'Betrag eingeben.'; /*144/9860*/
         if (exBtn) exBtn.disabled = true;
         return null;
       }
@@ -5615,10 +5625,9 @@
       var cur = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
       var have = exchangeable(cur);
       if (have != null && n > have) {
-        out.textContent = 'So viel hast du nicht: dein voller ' +
-          'Stand ist ' + fmtNum(have) + ' ' +
+        out.textContent = 'Max. ' + fmtNum(have) + ' ' +
           (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') +
-          '. Tauschen geht komplett bis zum vollen Stand.';
+          ' (alles bis 0).'; /*144/9860*/
         if (exBtn) exBtn.disabled = true;
         return null;
       }
@@ -7013,15 +7022,13 @@
       flagTrue(topup.real_money_topup_enabled) ||
       (walletState.wallet &&
        flagTrue(walletState.wallet.real_money_topup_enabled));
-    var topupHtml = '<h3>💳 Coins/Diamanten mit echtem Geld</h3>' +
+    var topupHtml = '<h3>💳 Echtgeld</h3>' + /*144/9860 kurz*/
       '<p class="flv-note">🚫 ' + (topupEnabled
-        ? 'Echtgeld-Kauf ist in dieser Ansicht noch nicht verfügbar – ' +
-          'hier wird nichts abgebucht und nichts gutgeschrieben.'
-        : 'Noch nicht aktiviert – es wird nichts abgebucht ' +
-          'und nichts gutgeschrieben.') +
+        ? 'Hier noch nicht verfügbar. Nichts wird abgebucht.'
+        : 'Aus. Nichts wird abgebucht.') +
       /* Snapshot 68 (2268): Server-Text nicht ungeprueft daneben -
          er koennte einen Kauf versprechen, den es hier nicht gibt. */
-      ' Hier kaufst du nur mit Coins/Diamanten.</p>' +
+      ' Nur Coins/Diamanten.</p>' +
       (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
         esc(providers.map(function (pr) {
           /* Auch ein 'enabled'-Anbieter ist hier kein Kaufweg. */
@@ -7954,8 +7961,13 @@
     return user || fallback || '';
   }
   function testBotBadge(u) {
-    return isTestBotUser(u) /* 129/8343 */
-      ? ' <span class="flv-bot-badge">🤖 Test-Bot</span>' : '';
+    if (!isTestBotUser(u)) return ''; /* 129/8343 */
+    /* 144/9866: Name traegt schon 🤖 - Badge ohne zweites. */
+    var nm = u && typeof u.display_name === 'string'
+      ? u.display_name : '';
+    return ' <span class="flv-bot-badge">' +
+      (nm.indexOf('🤖') >= 0 ? 'Test-Bot' : '🤖 Test-Bot') +
+      '</span>';
   }
   /* 109/6357: Feld-Aliase sind dieselbe Meldung (eigene +
      Admin-Liste/Status-Knoepfe), sonst fehlten Titel/Text/
@@ -8683,8 +8695,9 @@
           dtBox.innerHTML =
             '<p><strong>' + esc(pr.display_name || '🤖 TEST') +
             '</strong>, ' + esc(pr.age) + ' · ' +
-            esc(pr.city || 'Test-Stadt') + ' · ' +
-            esc(pr.distance_km) + ' km</p>' +
+            esc(pr.city || 'Test-Stadt') +
+            (datingCardDistance(pr) ? ' · ' +
+              esc(datingCardDistance(pr)) : '') + '</p>' + /*144 nur grob*/
             '<p class="flv-note">' + esc(pr.bio || '') + '</p>' +
             '<div class="flv-row">' +
             '<button type="button" class="flv-btn" data-dt="left">✕ Nein</button>' +
@@ -11349,10 +11362,14 @@
   /* ---------- Dating ---------- */
   function datingActive(p) {
     /* Snapshot 78 (3262): 'false'-Strings sind kein Profil/
-       keine Stadt/kein Standort - nur echtes true/1 zaehlt. */
-    return !!(p && flagTrue(p.profile_created) &&
+       keine Stadt/kein Standort - nur echtes true/1 zaehlt.
+       144/9812 Stadt echt + nicht pausiert + kein Bot:
+       sonst Discover->Gate->refresh Endlos-Schleife. */
+    return !!(p && !isTestBotUser(p) &&
+      flagTrue(p.profile_created) &&
       flagTrue(p.dating_visible) && flagTrue(p.show_city) &&
-      flagTrue(p.has_location));
+      flagTrue(p.has_location) && safeCityName(p.city) &&
+      !legacyBotFlag(p.dating_suspended));
   }
   /* Snapshot 92 (4655): Dating-Karten nur echt (gueltige ID,
      Name, Alter 18-120 falls angegeben), Dubletten einmal. */
@@ -11394,20 +11411,27 @@
         !flagTrue(c.show_distance) && !legacyBotFlag(c.show_distance))) { /* 129/8343 */
       return '';
     }
-    /* 129/8343 grobes Server-Label unveraendert ('Weniger als
-       ca. 10 km'/'über 50 km' nicht zu 'ca. .. km' faelschen) */
+    /*144/9813 nur grobe Stufen wie Chat/Server - 'ca. 3 km'/
+       'unter 5 km'/distance_km exakt verraten Naehe zu genau. */
     if (typeof c.distance_label === 'string') {
-      var lab = c.distance_label.trim().replace(/\s+/g, ' ');
-      if (/^(weniger als\s+)?(ca\.?\s*)?\d{1,4}\s*km$/i.test(lab) ||
-          /^(unter|über|ueber)\s+(ca\.?\s*)?\d{1,4}\s*km$/i.test(lab)) {
-        return lab.replace(/^ueber/i, 'über');
-      }
+      var lab = c.distance_label.trim().replace(/\s+/g, ' ')
+        .toLowerCase();
+      var buckets = {
+        'weniger als ca. 10 km': 'Weniger als ca. 10 km',
+        'ca. 10 km': 'ca. 10 km', 'ca. 25 km': 'ca. 25 km',
+        'ca. 50 km': 'ca. 50 km', 'über 50 km': 'über 50 km',
+        'in deiner nähe': 'In deiner Nähe'
+      };
+      if (Object.prototype.hasOwnProperty.call(buckets, lab))
+        return buckets[lab];
     }
     var n = numVal(c.distance_km);
     if (n == null || !isFinite(n) || n < 0) return '';
-    if (n <= 5) return 'unter 5 km';
-    if (n > 500) return 'über 500 km';
-    return 'ca. ' + (Math.ceil(n / 5) * 5) + ' km';
+    if (n < 7) return 'Weniger als ca. 10 km';
+    if (n < 17) return 'ca. 10 km';
+    if (n < 37) return 'ca. 25 km';
+    if (n < 75) return 'ca. 50 km';
+    return 'über 50 km';
   }
   function loadDating() {
     var el = $('#flv-view-dating'); loading(el);
@@ -11417,7 +11441,7 @@
         throw new Error('Dating konnte nicht geladen werden.');
       } /* 4655 */
       state.dating = r.profile;
-      $('#flv-dating-tab').hidden = !flagTrue(state.dating.profile_created); /* Dating unsichtbar ohne eigenes Profil */
+      $('#flv-dating-tab').hidden = !flagTrue(state.dating.profile_created) || isTestBotUser(state.dating); /*144 Dating unsichtbar ohne eigenes Profil, Bot nie*/
       if (!flagTrue(state.dating.profile_created)) return datingCreate(el, false);
       if (!datingActive(state.dating)) return datingCreate(el, true);
       datingDiscover(el);
@@ -11690,11 +11714,16 @@
           api('/dating/swipe', { method: 'POST', timeoutMs: 8000, body: {
             to_user_id: id, liked: liked, super_like: false } })
             .then(function (r2) {
-              if (!echoOk(r2)) throw new Error('Server hat deine Entscheidung nicht bestätigt.');
-              /* 4758: Match nur mit echter match_id, Flag allein
-                 ist kein Match-Beweis. */
-              toast(validId(r2.match_id)
-                ? '💘 Match! Schreiben + Sprachnachricht im Posteingang.' /* 142/9625 */
+              /*144/9813 Echo muss Person+Entscheidung meinen,
+                Match nur matched:true + echte match_id. */
+              if (!echoOk(r2) || intVal(r2.to_user_id) !== id ||
+                  flagTrue(r2.liked) !== !!liked ||
+                  (liked && flagTrue(r2.matched) &&
+                   !validId(r2.match_id)) ||
+                  (!liked && flagTrue(r2.matched)))
+                throw new Error('Server hat deine Entscheidung nicht bestätigt.');
+              toast(liked && flagTrue(r2.matched) && validId(r2.match_id)
+                ? '💘 Match! Schreiben + Sprachnachricht im Posteingang.'
                 : liked ? '❤️ Like gesendet.' : '✕ Weiter.');
               btn.click();
             }).catch(function (e) {
@@ -11772,8 +11801,15 @@
       }
       renderCard(el);
     }).catch(function (e) {
-      if (e.code === 'dating_profile_required' || e.code === 'dating_not_active' ||
-          e.code === 'dating_location_required') { refresh('dating'); return; }
+      /*144/9812 Gate ehrlich als Setup zeigen statt refresh
+        (Profil->Discover->Gate->Profil = Endlos-Laden). */
+      if (e.code && e.code.indexOf('dating_') === 0) {
+        toast(e.message || 'Dating ist gerade nicht aktiv.');
+        if (state.dating) state.dating.dating_visible = false;
+        datingCreate(el, !!(state.dating &&
+          flagTrue(state.dating.profile_created)));
+        return;
+      }
       fail(el, e, 'dating');
     });
   }
@@ -11834,7 +11870,12 @@
           safeImgUrl(ph.photo_url) : null);
     });
     var ownDatingImg143=function(u){return u&&/^\/(api\/)?(media|profile\/(avatar|banner))\//.test(u)?u:null}; /*143/9718 nur eigener Pfad*/
-    var photo = ownDatingImg143(photo142) || ownDatingImg143(avatarUrlOf(c));
+    /* 144/9854: ohne avatar_url ehrlich per Username laden
+       (profile_media), 404 -> Initiale unten, TEST nie. */
+    var photo = ownDatingImg143(photo142) || ownDatingImg143(avatarUrlOf(c)) ||
+      (!isTestBotUser(c) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+        .test(strVal(c.username).trim())
+        ? '/api/profile/avatar/' + strVal(c.username).trim() : null);
     var ageN = intVal(c.age);
     var cardCity = datingCardCity(c);
     var meta = [ageN != null && ageN >= 18 && ageN <= 120
@@ -11845,7 +11886,7 @@
     el.innerHTML =
       '<div class="flv-card flv-dcard"><div class="flv-dphoto">' +
       (photo
-        ? '<img alt="" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" data-initial="' +
+        ? '<img alt="" draggable="false" style="touch-action:none" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" data-initial="' + /*144 Hoch-Super ab Foto, kein Bild-Drag*/
           initial(c.display_name || c.username) + '" src="' + esc(photo) + '">'
         : initial(c.display_name || c.username)) + '</div>' +
       '<div class="flv-dbody"><div class="flv-name">' + esc(safeDisplayName(c)) + testBotBadge(c) + '</div>' + /* 107/6157 */
@@ -11869,13 +11910,18 @@
       api('/dating/swipe', { method: 'POST', timeoutMs: 8000, body: {
         to_user_id: Number(c.id || c.user_id), liked: liked, super_like: !!superLike } })
         .then(function (r) {
-          /* 87 (4158): match:'false' ist kein Match */
-          if (!echoOk(r)) {
+          /*144/9813 Echo Person/Entscheidung/Super pruefen,
+            Match nur matched:true + echte match_id (match_id
+            allein/'false' war Fake-Match). */
+          if (!echoOk(r) || intVal(r.to_user_id) !== intVal(c.id) ||
+              flagTrue(r.liked) !== !!liked ||
+              flagTrue(r.super_like) !== !!superLike ||
+              (liked && flagTrue(r.matched) && !validId(r.match_id)) ||
+              (!liked && flagTrue(r.matched))) {
             throw new Error('Server hat deine Entscheidung nicht bestätigt.');
           }
-          if (flagTrue(r.match) || flagTrue(r.matched) ||
-              validId(r.match_id)) {
-            toast('💘 Match! Schreiben + Sprachnachricht im Posteingang.'); /* 142/9625 */
+          if (liked && flagTrue(r.matched) && validId(r.match_id)) {
+            toast('💘 Match! Schreiben + Sprachnachricht im Posteingang.');
             state.loaded.inbox = false;
           }
           state.datingUndo143 = { id: intVal(c.id), idx: state.cardIdx }; /*143/9714*/

@@ -1038,3 +1038,47 @@ body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),tran
 .flv-card,.flv-row{-webkit-backdrop-filter:none;backdrop-filter:none}
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* ===== 144/KI2 Dating wie Bild: Hologramm/Glas/3D ===== */
+.flv-dcard{position:relative;isolation:isolate;overflow:visible;
+ padding:10px;border-radius:28px;
+ background:linear-gradient(160deg,rgba(56,38,120,.62),rgba(18,12,52,.80) 58%,rgba(8,6,34,.90));
+ border:1px solid rgba(255,150,215,.48);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 24px 54px rgba(0,0,0,.58),
+  0 0 34px rgba(255,46,136,.32),0 0 56px rgba(34,200,255,.16)}
+.flv-dcard::before,.flv-dcard::after{content:"";position:absolute;inset:0;
+ border-radius:28px;z-index:-1;pointer-events:none;
+ background:linear-gradient(160deg,rgba(34,200,255,.18),rgba(139,61,255,.14));
+ border:1px solid rgba(150,200,255,.28)}
+.flv-dcard::before{transform:rotate(-2deg) translateY(7px);opacity:.5}
+.flv-dcard::after{transform:rotate(1.6deg) translateY(12px);opacity:.32}
+.flv-dphoto{position:relative;border-radius:22px;overflow:hidden;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.36),0 18px 42px rgba(0,0,0,.52),
+  0 0 28px rgba(139,61,255,.32)}
+.flv-dphoto::after{content:"";position:absolute;inset:auto 0 0 0;height:38%;
+ background:linear-gradient(180deg,transparent,rgba(5,2,24,.78));pointer-events:none}
+.flv-dphoto img{-webkit-user-drag:none;user-select:none}
+.flv-dbody .flv-name{font-size:23px;text-shadow:0 0 18px rgba(255,46,136,.48)}
+.flv-swipe button{min-width:62px;min-height:62px;border-radius:999px;font-size:25px;
+ border:1px solid rgba(190,220,255,.42);color:#fff;
+ background:linear-gradient(155deg,rgba(56,42,120,.68),rgba(14,10,46,.80));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.36),0 14px 30px rgba(0,0,0,.48)}
+.flv-swipe .like{background:linear-gradient(120deg,#ff2e88,#8b3dff 58%,#2277ff);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.48),0 16px 34px rgba(0,0,0,.50),0 0 26px rgba(255,46,136,.56)}
+.flv-swipe .super{color:#7dd3fc;box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 0 20px rgba(56,189,248,.44)}
+.flv-dcard.swipe-like{outline:3px solid #2ee6a8;box-shadow:0 0 36px rgba(46,230,168,.52)}
+.flv-dcard.swipe-no{outline:3px solid #ff5470;box-shadow:0 0 36px rgba(255,84,112,.52)}
+.flv-dcard.swipe-super{outline:3px solid #38bdf8;box-shadow:0 0 40px rgba(56,189,248,.60)}
+@media(prefers-reduced-transparency:reduce){.flv-dcard{background:#141038}}
+@media(forced-colors:active){.flv-dcard,.flv-swipe button{background:Canvas;
+ border-color:ButtonText;box-shadow:none}.flv-dcard::before,.flv-dcard::after{display:none}}
+/*144/9855-9860 Maximum Glas/Neon, ordentlich: Banner/Avatar
+  Glas-Rahmen, Zahlen-Laden ruhig, Links Pillen, kein Overflow*/
+.flv-banner{background:linear-gradient(135deg,rgba(255,46,136,.35),rgba(139,61,255,.30),rgba(34,200,255,.28))}
+.flv-ava{background:linear-gradient(135deg,#ff2e88,#8b3dff,#22c8ff);color:#fff;overflow:hidden}
+.flv-ava img,.flv-banner img,.flv-dphoto img{width:100%;height:100%;object-fit:cover}
+.flv-stats[aria-busy="true"] b{opacity:.65}
+.flv-links a{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flv-plan{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+@media(prefers-reduced-transparency:reduce){.flv-banner{background:#1a1240}}
+@media(forced-colors:active){.flv-ava{background:Canvas;color:CanvasText}}
