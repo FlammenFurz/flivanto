@@ -1,3 +1,12 @@
+/* Snapshot 144/KI3 (9821-9830): Chat WhatsApp-Style.
+ Einzel+Gruppen kompakte Liste, Klappbereich standard ZU,
+ Gruppe nur kleines +, Kopf Avatar+Name, Text+Voice
+ (Senden bei Text, sonst gruenes Mikro als SVG statt Emoji),
+ Datum-Pille/Muster, Auto-Live ohne Flackern/Fokusverlust,
+ kein Endlos-Laden (Retry erst nach Wartezeit, API-Deadline),
+ Fehlerdatei (API/Timeout/Netz), Glas/Neon, Texte raus.
+ maxlength raus: zaehlte UTF-16 statt Codepoints (Server),
+ JS prueft codePointLen. Version/?v Integrator. */
 /* Snapshot 142/KI2 (9611-9620): Chat kompakt WhatsApp,
  Klappbereich bei jedem Start ZU (offen wird nicht mehr
  gemerkt), Gruppe nur +, Text+Voice Einzel/Gruppe/Raum/
@@ -2251,10 +2260,16 @@
     if (state.busy[key]) return Promise.resolve();
     state.busy[key] = true;
     var old = btn ? btn.textContent : null;
-    if (btn) { btn.disabled = true; if (label) btn.textContent = label; }
+    var iconBtn144 = !!(btn && btn.querySelector &&
+      btn.querySelector('svg')); /*144 SVG nie durch Text ersetzen*/
+    if (btn) { btn.disabled = true;
+      if (label && !iconBtn144) btn.textContent = label;
+      if (iconBtn144) btn.setAttribute('aria-busy', 'true'); }
     function done() {
       delete state.busy[key];
-      if (btn && btn.isConnected) { btn.disabled = false; if (label) btn.textContent = old; }
+      if (btn && btn.isConnected) { btn.disabled = false;
+        if (label && !iconBtn144) btn.textContent = old;
+        if (iconBtn144) btn.removeAttribute('aria-busy'); }
       /* 100/5444: Voice-Knoepfe nie pauschal aktiv zuruecklassen
          (Gate kann waehrend Beitritt/Senden geschlossen sein). */
       if (btn && [els.roomVoiceRecord, els.voiceRecord,
@@ -2295,8 +2310,9 @@
       ['partner', u.partner], ['other_user', u.other_user],
       ['match_user', u.match_user]];
     var fields = ['id', 'user_id', 'username', 'display_name', 'avatar_url',
-      'avatar', 'profile_picture_url', 'photo_url', 'image_url',
-      'banner_url', 'links', 'profile_links', 'bio', 'interests', 'city',
+      'avatar', 'profile_picture_url', 'profile_image_url', 'photo_url',
+      'image_url', 'banner_url', 'banner', 'cover_url', 'header_url',
+      'cover_image_url', 'links', 'profile_links', 'bio', 'interests', 'city',
       'premium', 'account_visibility', 'restricted', 'stats', 'age',
       'gender', 'looking_for', 'distance_label', 'show_city', 'show_distance',
       'is_test_bot', 'is_test_profile', 'test_profile',
@@ -2342,7 +2358,11 @@
     /* 3653: Mit user_id ist id oben die Objekt-ID (Nachricht/
        Aktivität), nicht die Person – Personen-ID bleibt user_id. */
     if (!out.avatar_url) out.avatar_url = out.avatar ||
-      out.profile_picture_url || out.photo_url || out.image_url || null; /*135*/
+      out.profile_picture_url || out.profile_image_url ||
+      out.photo_url || out.image_url || null; /*135+144/9853*/
+    if (!out.banner_url) out.banner_url = out.banner ||
+      out.cover_url || out.header_url || out.cover_image_url ||
+      null; /*144/9853 Banner-Aliase wie Profil*/
     if (u.user_id != null) out.id = u.user_id;
     else if (senderActorId != null) {
       out.id = senderActorId; out.user_id = senderActorId;
@@ -2415,6 +2435,18 @@
     }
     return url;
   }
+  /* 144/9851-9853: Payload ohne avatar_url (profile_media ist
+     Wahrheit, users.avatar_url-Kopie kann fehlen) - ehrlicher
+     Username-Fallback wie Live, 404 = Initialen + 5 Min. Ruhe
+     (kein Probe-Spam in Listen), TEST/Bot nie. */
+  var avatarMiss144 = {};
+  function avatarFallback144(person) {
+    var u = usernameOf(person && person.username);
+    if (!u || isDatingTestProfile(person) ||
+        isBotFlagValue(person && person.is_test_bot)) return null;
+    if ((avatarMiss144[u.toLowerCase()] || 0) > Date.now()) return null;
+    return safeImgUrl('/api/profile/avatar/' + u, u);
+  }
   function avatar(user, clickable) {
     var person = personLike(user) || {};
     var canOpen = !!clickable && (personIdOf(person) != null ||
@@ -2433,14 +2465,19 @@
       box.setAttribute('aria-hidden', 'true');
     }
     var url = isDatingTestProfile(person) ? null /* 133 kein echtes Foto */
-      : safeImgUrl(person.avatar_url, person.username); /* 2458 */
+      : safeImgUrl(person.avatar_url, person.username) ||
+        avatarFallback144(person); /* 2458+144/9853 */
     if (url) {
       var img = document.createElement('img');
       img.alt = '';
       img.loading = 'lazy'; img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
-      var avatarRetried135 = false;
+      var avatarRetried135 = url.indexOf('?v=') < 0 &&
+        url.indexOf('/api/profile/avatar/') === 0; /*144: Fallback-404 kein Retry*/
       img.addEventListener('error', function () {
+        if (avatarRetried135 && usernameOf(person.username))
+          avatarMiss144[usernameOf(person.username).toLowerCase()] =
+            Date.now() + 300000; /*144/9853*/
         /*135: kaputter Browser-Cache darf Bild nicht dauerhaft
            durch Initiale ersetzen: einmal frisch (?v= bzw. &r=),
            erst dann ehrlich Initialen. */
@@ -2820,9 +2857,9 @@
      nur die bereits geladene echte Liste, Suche bleibt serverseitig. */
   /* 114/6843: WhatsApp-Filter ueber der einen Chatliste. */
   var ROOM_FILTERS = [
-    ['all', 'Alle'], ['single', '👤 Einzel'], ['groups', '👥 Gruppen'],
-    ['matches', '💘 Matches'], ['unread', '🔔 Ungelesen'],
-    ['invites', '✉️ Eingeladen']
+    ['all', 'Alle'], ['single', 'Einzel'], ['groups', 'Gruppen'],
+    ['matches', 'Matches'], ['unread', 'Ungelesen'],
+    ['invites', 'Eingeladen']
   ];
   function roomMatchesFilter(room, filter) {
     if (filter === 'single' || filter === 'matches') return false;
@@ -3954,7 +3991,8 @@
     if (els.roomAva) els.roomAva.textContent =
       (Array.from(cleanDisplayText(room.name, 80))[0] || '👥').toUpperCase();
     els.roomMeta.textContent = cleanDisplayText(room.description, 200);
-    els.messages.replaceChildren(el('div', 'flvc-load', 'Lädt …'));
+    els.messages.replaceChildren(loadingBox('Lädt …', /*144*/
+      function () { loadMessages(true).catch(function () {}); }));
     setStatus(els.chatStatus, '');
     els.jump.hidden = true;
     showChat();
@@ -4587,7 +4625,8 @@
         retry.type = 'button';
         retry.style.marginTop = '14px';
         retry.addEventListener('click', function () {
-          els.messages.replaceChildren(el('div', 'flvc-load', 'Lädt …'));
+          els.messages.replaceChildren(loadingBox('Lädt …', /*144*/
+      function () { loadMessages(true).catch(function () {}); }));
           loadMessages(true).catch(function () {});
         });
         box.appendChild(retry);
@@ -4750,10 +4789,10 @@
       });
     if (combined.length === 0) {
       var empty = el('div', 'flvc-chat-empty');
-      empty.appendChild(el('span', 'big', '🎙️'));
+      empty.appendChild(el('span', 'big', '💬'));
       empty.appendChild(el('div', null, state.hasMoreOlder
         ? 'Keine Nachrichten sichtbar. Ältere oben laden.'
-        : 'Noch leer. Schreib oder nimm auf!'));
+        : 'Noch keine Nachrichten.')); /*144 kurz*/
       els.messages.appendChild(empty);
       els.jump.hidden = true; /* 119/7308: kein Jump ins Leere */
       restoreFocus(els.messages, savedFocus); /* 116/7047 */
@@ -6649,7 +6688,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-139', /*143/KI10*/
+        app_version: '2027.01.02-140', /*144/KI10*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -7110,15 +7149,21 @@
   function errorBox(message, retryFn) {
     return emptyBox('⚠️', safeUserMessage(message), /* 106/6043 */ retryFn ? 'Erneut versuchen' : null, retryFn);
   }
-  function loadingBox(text, retryFn) { /* 137/9121 Retry statt Endlos-Spinner */
+  function loadingBox(text, retryFn) { /* 137/9121, 144 */
     var box = el('div', 'flvc-load', text);
     box.setAttribute('role', 'status');
     if (retryFn) {
-      var b = el('button', 'flvc-btn ghost', 'Erneut versuchen');
-      b.type = 'button';
-      b.addEventListener('click', retryFn);
-      box.appendChild(document.createElement('br'));
-      box.appendChild(b);
+      /* 144: Retry nicht sofort (wirkt wie Fehler + Spam-Tipp
+         waehrend normalem Laden), erst wenn es echt haengt.
+         API-Deadline (8 s) ersetzt die Box sonst durch Fehler. */
+      setTimeout(function () {
+        if (!box.isConnected || box.querySelector('button')) return;
+        var b = el('button', 'flvc-btn ghost', 'Erneut versuchen');
+        b.type = 'button';
+        b.addEventListener('click', retryFn);
+        box.appendChild(document.createElement('br'));
+        box.appendChild(b);
+      }, 6000);
     }
     return box;
   }
@@ -8480,14 +8525,35 @@
         (r.messages || []).forEach(function (m) {
           var row = el('div', 'flvc-msg ' +
             (m.sender === 'admin' ? 'me' : 'other'));
-          if (m.kind === 'voice' && m.data_base64 &&
-              ['audio/webm', 'audio/ogg', 'audio/mp4']
-                .indexOf(m.mime) !== -1 &&
-              /^[A-Za-z0-9+/=]+$/.test(m.data_base64)) {
-            var audio = document.createElement('audio');
-            audio.controls = true; audio.preload = 'metadata';
-            audio.src = 'data:' + m.mime + ';base64,' + m.data_base64;
-            row.appendChild(audio);
+          if (m.kind === 'voice' && validId(m.id) != null) {
+            /*144/9815 Liste liefert nur Marker (kein Base64-
+              Berg) - Voice einzeln laden, sonst leere Blase. */
+            var vBtn = smallBtn('🎙️ Voice' +
+              (num(m.duration_ms) ? ' ' +
+                Math.max(1, Math.round(num(m.duration_ms) / 1000)) +
+                's' : ''), 'ghost', function () {
+              vBtn.disabled = true; vBtn.textContent = 'Lädt …';
+              api('/admin/dating-test/matches/' + matchId +
+                  '/chat?voice_id=' + encodeURIComponent(m.id),
+                  { timeoutMs: 10000 }).then(function (vr) {
+                var vm = vr && vr.message;
+                if (!vm || String(vm.id) !== String(m.id) ||
+                    ['audio/webm', 'audio/ogg', 'audio/mp4']
+                      .indexOf(vm.mime) === -1 ||
+                    !/^[A-Za-z0-9+/=]+$/.test(vm.data_base64 || ''))
+                  throw new Error('🤖 TEST Voice nicht verfügbar.');
+                var audio = document.createElement('audio');
+                audio.controls = true; audio.preload = 'metadata';
+                audio.src = 'data:' + vm.mime + ';base64,' +
+                  vm.data_base64;
+                row.replaceChildren(audio);
+              }).catch(function (e) {
+                vBtn.disabled = false;
+                vBtn.textContent = '🎙️ Voice erneut laden';
+                if (!datingTestFail134(e)) toast(e.message);
+              });
+            });
+            row.appendChild(vBtn);
           } else {
             row.appendChild(el('p', null,
               (m.sender === 'test' ? '🤖 ' : '') +
@@ -8657,8 +8723,14 @@
           ? ', ' + strictAge(card.age) : ''))); /*141*/
       c.appendChild(el('p', 'flvc-dating-meta',
         [textField(card.gender), safeCity(card.city),
-         num(card.distance_km) != null && num(card.distance_km) >= 0
-           ? 'ca. ' + Math.round(num(card.distance_km)) + ' km' : '',
+         coarseDistanceLabel(card.distance_label) ||
+         (num(card.distance_km) != null && num(card.distance_km) >= 0
+           ? coarseDistanceLabel(num(card.distance_km) < 7
+               ? 'weniger als ca. 10 km'
+               : num(card.distance_km) < 17 ? 'ca. 10 km'
+               : num(card.distance_km) < 37 ? 'ca. 25 km'
+               : num(card.distance_km) < 75 ? 'ca. 50 km'
+               : 'über 50 km') : ''), /*144 nur grob*/
          textField(card.interests)].filter(Boolean).join(' · ')));
       c.appendChild(el('p', 'flvc-dating-bio',
         textField(card.bio)));
@@ -8938,14 +9010,17 @@
       radiusRow.appendChild(label);
       body.appendChild(radiusRow);
     }
-    body.appendChild(datingFilterBox126());
-    body.appendChild(boostBox126());
-    body.appendChild(likesBoxEl());
+    /*144/9811 Karte zuerst (wie Bild: grosse Hologramm-Karte
+      oben, kein Scrollen an Filter/Boost/Likes vorbei);
+      Werkzeuge kompakt darunter, Funktion unveraendert. */
     var cardsBox = el('div');
     cardsBox.id = 'flvc-dating-cards';
     cardsBox.appendChild(loadingBox('Profile werden geladen …',
       loadDatingCards)); /*137*/
     body.appendChild(cardsBox);
+    body.appendChild(datingFilterBox126());
+    body.appendChild(boostBox126());
+    body.appendChild(likesBoxEl());
     /*135: bekannte Karten sofort statt Lade-Flackern. */
     if (state.datingCards.length || state.matchNotice)
       renderDatingCards();
@@ -8987,6 +9062,19 @@
       dist.appendChild(opt);
     });
     distLab.appendChild(dist); row.appendChild(distLab);
+    /*144/9818 Wen du suchst fehlte im Schnellfilter (nur im
+      Profil-Formular) - echt ueber preferences, mit Echo. */
+    var seekLab = el('label', null, 'Ich suche');
+    var seek = el('select');
+    seek.setAttribute('aria-label', 'Wen du suchst');
+    [['all', 'Alle'], ['female', 'Frauen'], ['male', 'Männer'],
+     ['diverse', 'Divers']].forEach(function (o) {
+      var opt = el('option', null, o[1]); opt.value = o[0];
+      if ((prefs.looking_for_gender || 'all') === o[0])
+        opt.selected = true;
+      seek.appendChild(opt);
+    });
+    seekLab.appendChild(seek); row.appendChild(seekLab);
     var save = el('button', 'flvc-btn primary', 'Filter anwenden');
     save.type = 'button';
     save.addEventListener('click', function () {
@@ -9000,17 +9088,20 @@
       save.disabled = true;
       api('/dating/preferences', { method: 'POST', timeoutMs: 8000, body: { /*137*/
         age_min: aMin, age_max: aMax,
-        max_distance_km: num(dist.value) || 0
+        max_distance_km: num(dist.value) || 0,
+        looking_for_gender: seek.value /*144/9818*/
       } }).then(function (r) {
         var rp = r && r.preferences;
         if (!rp || num(rp.age_min) !== aMin ||
             num(rp.age_max) !== aMax ||
+            rp.looking_for_gender !== seek.value ||
             num(rp.max_distance_km) !== (num(dist.value) || 0))
           throw new Error('Filter konnte nicht sicher gespeichert werden. Bitte erneut versuchen.');
         if (state.datingProfile) {
           state.datingProfile.preferences = Object.assign({},
             state.datingProfile.preferences,
             { age_min: aMin, age_max: aMax,
+              looking_for_gender: seek.value,
               max_distance_km: num(dist.value) || 0 });
         }
         toast('Filter gespeichert.');
@@ -9307,7 +9398,10 @@
       renderDatingCards();
       /* Leere gefilterte Seite mit Folgeseite: begrenzt
          automatisch weiter, statt Sackgasse. */
-      if (more && !fresh134.length &&
+      /*144/9817 auch erste Seite komplett herausgefiltert:
+        begrenzt automatisch weiter statt leerer Sackgasse
+        mit Knopf (max 2, danach ehrlich Knopf). */
+      if (!state.datingCards.length && !fresh134.length &&
           state.datingNextOffset != null && (auto134 || 0) < 2)
         return loadDatingCards(true, (auto134 || 0) + 1);
       /*137: max 2 Auto-Seiten, danach ehrlich Knopf statt
@@ -9655,7 +9749,8 @@
       src = safeImgUrl(photo, card.username);
     if (!src) {
       var person = personLike(card) || {};
-      src = safeImgUrl(person.avatar_url, person.username);
+      src = safeImgUrl(person.avatar_url, person.username) ||
+        avatarFallback144(person); /*144/9853*/
     }
     if (!src) return;
     var im = new Image(); im.decoding = 'async'; im.src = src;
@@ -9684,9 +9779,13 @@
     var menu = personMenuBtn({ kind: 'dating', userId: card.id, name: name });
     menu.style.marginLeft = 'auto';
     head.appendChild(menu);
-    wrap.appendChild(head);
+    /*144/9811 Hologramm-Stage wie Bild: grosses Foto, Glas-
+      Kopf (Name/Stadt/Distanz grob) als Overlay unten auf
+      dem Foto statt Zeilen darueber; TEST-Pille oben klar. */
+    var stage144 = el('div', 'flvc-dating-stage');
+    wrap.appendChild(stage144);
     if (isDatingTestProfile(card)) /* 133 klar gekennzeichnet */
-      wrap.appendChild(el('p', 'flvc-note flvc-test-note',
+      stage144.appendChild(el('p', 'flvc-note flvc-test-note flvc-test-pill',
         '🤖 TEST – keine echte Person.'));
 
     /* 4450: Kein Bild-Upload in Chat/Dating; Fotos nur eigene
@@ -9738,7 +9837,7 @@
     if (!datingPhotos141.length && !isDatingTestProfile(card)) {
       var person141 = personLike(card) || {};
       var avatar141 = safeImgUrl(person141.avatar_url,
-        person141.username);
+        person141.username) || avatarFallback144(person141); /*144*/
       if (avatar141) datingPhotos141 = [avatar141];
     }
     datingPhotos141.forEach(function (photo) {
@@ -9752,7 +9851,7 @@
       img.loading = isHero141 ? 'eager' : 'lazy';
       img.decoding = 'async';
       if (isHero141) img.fetchPriority = 'high';
-      img.style.marginTop = '14px';
+      if (!isHero141) img.style.marginTop = '14px'; /*144*/
       var heroRetried135 = false;
       img.addEventListener('error', function () {
         if (!heroRetried135) { heroRetried135 = true;
@@ -9781,7 +9880,7 @@
         openImageViewer(String(photo), img.alt);
       });
       img.src = String(photo);
-      wrap.appendChild(img);
+      (isHero141 ? stage144 : wrap).appendChild(img); /*144*/
     });
     if (!heroDone126) {
       /* Kein Foto: großer Initial-Platzhalter, kein Fake-Bild. */
@@ -9794,8 +9893,9 @@
       heroFallback.setAttribute('aria-label',
         isDatingTestProfile(card) ? '🤖 TEST-Profil, kein echtes Foto'
           : 'Kein Profilbild');
-      wrap.appendChild(heroFallback);
+      stage144.appendChild(heroFallback); /*144*/
     }
+    stage144.appendChild(head); /*144 Glas-Overlay unten*/
     if (textField(card.bio)) {
       wrap.appendChild(el('p', 'flvc-dating-bio', textField(card.bio)));
     }
@@ -11419,6 +11519,7 @@
     if (call) {
       if (call.poll) clearInterval(call.poll);
       if (call.disconnectTimer) clearTimeout(call.disconnectTimer);
+      if (call.connectTimer144) clearTimeout(call.connectTimer144); /*144*/
       if (call.stream) call.stream.getTracks().forEach(function (tr) {
         try { tr.stop(); } catch (e) {}
       });
@@ -11441,6 +11542,18 @@
     queued.forEach(function (cand) {
       call.pc.addIceCandidate(cand).catch(function () {});
     });
+  }
+  /*144/9814 ICE haengt (symmetrisches NAT, kein TURN):
+     nach 45s ehrlich beenden statt Mikro offen + 'laeuft'. */
+  function armCallConnectDeadline144(call) {
+    if (!call || call.connectTimer144) return;
+    call.connectTimer144 = setTimeout(function () {
+      call.connectTimer144 = null;
+      if (state.matchCall !== call || call.connected) return;
+      endMatchCall(false);
+      setStatus(els.matchStatus,
+        'Anruf-Verbindung geht in diesem Netz nicht (kein TURN-Server, nur direkte Verbindung). Bitte schreiben/Sprachnachricht senden oder anderes Netz versuchen.', true);
+    }, 45000);
   }
   function wireCallPc(pc, matchId, callId) {
     pc.ontrack = function (ev) {
@@ -11468,6 +11581,11 @@
     pc.onconnectionstatechange = function () {
       if (!state.matchCall || state.matchCall.pc !== pc) return;
       if (pc.connectionState === 'connected') {
+        state.matchCall.connected = true; /*144 echt*/
+        if (state.matchCall.connectTimer144) {
+          clearTimeout(state.matchCall.connectTimer144);
+          state.matchCall.connectTimer144 = null;
+        }
         if (state.matchCall.disconnectTimer) {
           clearTimeout(state.matchCall.disconnectTimer);
           state.matchCall.disconnectTimer = null;
@@ -11498,7 +11616,7 @@
                pc.connectionState === 'closed') {
         endMatchCall(false);
         setStatus(els.matchStatus,
-          'Die Anruf-Verbindung ist abgebrochen. Bitte erneut versuchen oder schreiben/Sprachnachricht senden.', true);
+          'Anruf-Verbindung geht in diesem Netz nicht (kein TURN-Server, nur direkte Verbindung). Bitte schreiben/Sprachnachricht senden oder anderes Netz versuchen.', true); /*144 ehrlich*/
       }
     };
   }
@@ -11510,9 +11628,9 @@
          muss weiter gepollt werden, sonst bleibt ein nach
          >2 Min. aufgelegter Anruf mit offenem Mikro stehen. */
       if (!state.matchCall || state.matchCall !== call ||
-          (tries > 60 && !call.connected)) {
+          (tries > 60 && !call.connected && !call.answered144)) { /*144*/
         clearInterval(call.poll);
-        if (state.matchCall === call && !call.connected) {
+        if (state.matchCall === call && !call.connected && !call.answered144) { /*144*/
           endMatchCall(false);
           setStatus(els.matchStatus,
             'Dein Match hat nicht geantwortet – kein Anruf aufgebaut. Schreiben/Sprachnachricht geht weiter.', true);
@@ -11539,9 +11657,10 @@
             call.pc.setRemoteDescription({ type: 'answer', sdp: s.payload.sdp })
               .then(function () {
                 if (!state.matchCall || state.matchCall !== call) return;
-                call.connected = true;
+                call.answered144 = true; /*144 SDP != ICE*/
                 flushCallIce(call);
-                setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
+                setStatus(els.matchStatus, 'Anruf verbindet …');
+                armCallConnectDeadline144(call);
               }).catch(function () {
                 if (!state.matchCall || state.matchCall !== call) return;
                 endMatchCall(false);
@@ -11624,7 +11743,9 @@
                   : 'Anruf wird angenommen …')
       : (useVideo ? 'Videoanruf wird aufgebaut …'
                   : 'Anruf wird aufgebaut …'));
-    navigator.mediaDevices.getUserMedia(useVideo
+    /*144/9814 Mikro/Kamera-Frage nie endlos (Buttons blieben
+      sonst fuer immer gesperrt) - wie Voice/TEST 30s. */
+    gumWithTimeout139(useVideo
       ? { audio: true,
           video: { facingMode: 'user', width: { ideal: 640 },
                    height: { ideal: 480 }, frameRate: { ideal: 24 } } }
@@ -11640,9 +11761,9 @@
           syncMatchCallBtn();
           return null;
         }
-        var pc = new RTCPeerConnection({ iceServers: [{urls:'stun:stun.l.google.com:19302'}] });
+        var pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] }); /*144 wie Server, kein TURN*/
         var call = myCall = { pc: pc, stream: stream, matchId: matchId,
-          callId: callId, cursor: 0, connected: !!accepting,
+          callId: callId, cursor: 0, connected: false, /*144 erst ICE connected*/
           pendingIce: [], remoteEnded: false,
           video: useVideo &&
             stream.getVideoTracks().length > 0 }; /* 115/6943 */
@@ -11665,7 +11786,9 @@
                   { sdp: answer.sdp });
               });
             }).then(function () {
-              setStatus(els.matchStatus, 'Anruf läuft – 📴 beendet ihn.');
+              /*144 Antwort gesendet != verbunden (kein TURN). */
+              setStatus(els.matchStatus, 'Anruf verbindet …');
+              armCallConnectDeadline144(myCall);
             });
         }
         return pc.createOffer().then(function (offer) {
@@ -12278,9 +12401,9 @@
     }
     if (!state.matchMessages.length) {
       var empty = el('div', 'flvc-chat-empty');
-      empty.appendChild(el('span', 'big', '💘'));
+      empty.appendChild(el('span', 'big', '💬'));
       empty.appendChild(el('div', null,
-        '💘 Schreib die erste Nachricht.' /* 133 */));
+        'Noch keine Nachrichten.')); /*144 kurz*/
       box.appendChild(empty);
       els.matchJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
@@ -12506,7 +12629,7 @@
   function renderFriendThreads(body) {
     var threads = state.friendThreads || [];
     if (!threads.length && !state.friendThreadsError) return;
-    body.appendChild(sectionHead('💬 Freunde-Chats')); /* 133 Text+Voice */
+    body.appendChild(sectionHead('Freunde-Chats')); /*144*/
     if (state.friendThreadsError && !threads.length) {
       body.appendChild(errorBox(
         'Freunde-Chats konnten nicht geladen werden: ' +
@@ -12912,9 +13035,9 @@
     box.replaceChildren();
     if (!state.friendMessages.length) {
       var empty = el('div', 'flvc-chat-empty');
-      empty.appendChild(el('span', 'big', '🎙️'));
+      empty.appendChild(el('span', 'big', '💬'));
       empty.appendChild(el('div', null,
-        'Noch leer. Schreib oder nimm auf!'));
+        'Noch keine Nachrichten.')); /*144 kurz*/
       box.appendChild(empty);
       els.friendJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
@@ -13297,11 +13420,21 @@
           !!(state.voicePending && !recording);
         /* 114/6846: runder Mikro-Knopf wie WhatsApp, Zustand
            per Icon + aria-label + Puls-Klasse, Timer daneben. */
-        ui.record.textContent = recording ? '⏹️'
-          : stopping ? '⏳'
-          : state.busy['admin-room-join'] && kind === 'room' ? '…'
+        /*144: SVG statt Emoji, nur bei Zustandswechsel tauschen
+          (syncVoiceUi laeuft oft - kein Flackern/Neuzeichnen).*/
+        var icon144 = recording ? 'stop'
+          : stopping ? 'wait'
+          : state.busy['admin-room-join'] && kind === 'room' ? 'wait'
           : state.voicePending && state.voicePendingKind === kind
-          ? '⏳' : '🎙️';
+          ? 'wait' : 'mic';
+        if (ui.record.dataset.icon144 !== icon144) {
+          ui.record.dataset.icon144 = icon144;
+          ui.record.innerHTML = icon144 === 'stop'
+            ? '<svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>'
+            : icon144 === 'wait'
+            ? '<svg class="flvc-btn-svg flvc-spin144" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/></svg>'
+            : '<svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 1 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path d="M17.5 11.5a.75.75 0 0 1 1.5 0 7 7 0 0 1-6.25 6.96V21h2.5a.75.75 0 0 1 0 1.5h-6.5a.75.75 0 0 1 0-1.5H11.25v-2.54A7 7 0 0 1 5 11.5a.75.75 0 0 1 1.5 0 5.5 5.5 0 0 0 11 0Z"/></svg>';
+        }
         ui.record.setAttribute('aria-label', recording
           ? 'Aufnahme stoppen'
           : stopping ? 'Aufnahme wird beendet'
@@ -14778,7 +14911,7 @@
           ui.input.value = ui.input.value.slice(raw.length)
             .replace(/^\s+/, '');
         saveTextDraft(kind); syncTextUi(kind);
-        if (textViewVisible(kind)) ui.input.focus();
+        if (textViewVisible(kind)) { try { ui.input.focus({ preventScroll: true }); } catch (e144) { ui.input.focus(); } } /*144*/
         /* 129/8304: POST ok, Reload-Fehler ist KEIN
            Sende-Fehler (kein Toast, Feld/ID bleiben
            erledigt, kein Doppel durch Neutippen).
@@ -14802,7 +14935,9 @@
       /* Entwurf + client_msg_id bleiben fuer ehrlichen Retry. */
       toast(e.message || 'Nachricht konnte nicht gesendet werden.');
       if (String(textTargetId(kind)) === String(targetId) &&
-          textViewVisible(kind)) ui.input.focus();
+          textViewVisible(kind)) {
+        try { ui.input.focus({ preventScroll: true }); }
+        catch (e144) { ui.input.focus(); } } /*144*/
     }).then(function () {
       state.busy[busyKey] = false; syncTextUi(kind);
     });

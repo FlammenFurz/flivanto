@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="de">
-<head><style>html{background:#0b0618;color-scheme:dark}</style><script src="/fehler.js?v=139"></script>
+<head><style>html{background:#0b0618;color-scheme:dark}</style><script src="/fehler.js?v=140"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=139" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=139"><link rel="manifest" href="/manifest.webmanifest?v=139">
-<link rel="stylesheet" href="chat.css?v=139">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=140" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=140"><link rel="manifest" href="/manifest.webmanifest?v=140">
+<link rel="stylesheet" href="chat.css?v=140">
 </head>
 <body>
 <!-- Flivanto Chat/Dating. Dating nur eigenes Profil, TEST nur Haupt-Admin, Text+Voice. -->
@@ -14,10 +14,10 @@
 
   <!-- ===== Bereiche ===== -->
   <nav id="flvc-tabs" class="flvc-tabs" aria-label="Bereiche">
-    <button type="button" class="flvc-tab on" data-tab="rooms" aria-pressed="true">💬 Chats<span class="flvc-tab-badge" id="flvc-badge-rooms" hidden></span></button>
-    <button type="button" class="flvc-tab" data-tab="friends" aria-pressed="false">👥 Kontakte<span class="flvc-tab-badge" id="flvc-badge-friends" hidden></span></button>
+    <button type="button" class="flvc-tab on" data-tab="rooms" aria-pressed="true">Chats<span class="flvc-tab-badge" id="flvc-badge-rooms" hidden></span></button>
+    <button type="button" class="flvc-tab" data-tab="friends" aria-pressed="false">Kontakte<span class="flvc-tab-badge" id="flvc-badge-friends" hidden></span></button>
     <!-- Snapshot 55: Dating-Tab erst sichtbar, wenn ein eigenes Dating-Profil existiert (JS schaltet frei). -->
-    <button type="button" class="flvc-tab" data-tab="dating" aria-pressed="false" hidden>💘 Dating</button>
+    <button type="button" class="flvc-tab" data-tab="dating" aria-pressed="false" hidden>Dating</button>
   </nav>
 
   <!-- ===== Raumliste ===== -->
@@ -45,8 +45,8 @@
         </div>
         <div id="flvc-filters" class="flvc-filters" role="group" aria-label="Chats filtern"></div>
         <div class="flvc-top-menu">
-          <button type="button" id="flvc-admin-open" class="flvc-btn ghost flvc-top-menu-btn" hidden>🛡️ Meldungen</button>
-          <button type="button" class="flvc-btn ghost flvc-support-open flvc-top-menu-btn">🛟 Support</button>
+          <button type="button" id="flvc-admin-open" class="flvc-btn ghost flvc-top-menu-btn" hidden>Meldungen</button>
+          <button type="button" class="flvc-btn ghost flvc-support-open flvc-top-menu-btn">Support</button>
         </div>
       </div>
     </header>
@@ -85,21 +85,21 @@
         <div class="flvc-msg-pill">
           <label class="flvc-sr" for="flvc-room-text-input">Nachricht schreiben</label>
           <textarea id="flvc-room-text-input" class="flvc-text-input" rows="1"
-                 placeholder="Nachricht …" maxlength="500"
+                 placeholder="Nachricht …"
                  autocomplete="off" enterkeyhint="send"></textarea>
         </div>
-        <button type="button" id="flvc-room-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
+        <button type="button" id="flvc-room-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
         <span id="flvc-room-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-room-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" aria-label="Aufnahme verwerfen" title="Aufnahme verwerfen" hidden>✕</button>
-        <button type="button" id="flvc-room-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
+        <button type="button" id="flvc-room-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 1 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path d="M17.5 11.5a.75.75 0 0 1 1.5 0 7 7 0 0 1-6.25 6.96V21h2.5a.75.75 0 0 1 0 1.5h-6.5a.75.75 0 0 1 0-1.5H11.25v-2.54A7 7 0 0 1 5 11.5a.75.75 0 0 1 1.5 0 5.5 5.5 0 0 0 11 0Z"/></svg></button>
       </div>
       <div id="flvc-room-voice-preview" class="flvc-voice-preview" hidden>
         <audio id="flvc-room-voice-preview-audio" controls preload="metadata"
                aria-label="Aufgenommene Sprachnachricht anhören"></audio>
         <span id="flvc-room-voice-preview-info" class="flvc-voice-timer"></span>
-        <button type="button" id="flvc-room-voice-send" class="flvc-btn primary" aria-label="Sprachnachricht senden" title="Sprachnachricht senden">➤</button>
-        <button type="button" id="flvc-room-voice-discard" class="flvc-btn ghost flvc-voice-discard" aria-label="Sprachnachricht löschen" title="Sprachnachricht löschen">🗑️</button>
+        <button type="button" id="flvc-room-voice-send" class="flvc-btn primary" aria-label="Sprachnachricht senden" title="Sprachnachricht senden"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
+        <button type="button" id="flvc-room-voice-discard" class="flvc-btn ghost flvc-voice-discard" aria-label="Sprachnachricht löschen" title="Sprachnachricht löschen"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg></button>
       </div>
     </div>
   </section>
@@ -116,20 +116,20 @@
       <!-- Snapshot 106: Kasten per X schliessbar, bleibt weg
            (Wieder-Oeffnen nur temporaer, Weg-Stand bleibt). -->
       <div class="flvc-top-actions">
-        <button type="button" id="flvc-friend-invite-open" class="flvc-btn ghost">📤 Freunde einladen</button>
+        <button type="button" id="flvc-friend-invite-open" class="flvc-btn ghost">Freunde einladen</button>
         
       </div>
       <section id="flvc-friend-invite" class="flvc-invite-card" aria-labelledby="flvc-friend-invite-title" hidden>
         <button type="button" id="flvc-friend-invite-close" class="flvc-invite-close"
                 aria-label="Freunde-einladen-Kasten schließen" title="Schließen">✕</button>
-        <h2 id="flvc-friend-invite-title">📤 Freunde einladen</h2>
+        <h2 id="flvc-friend-invite-title">Freunde einladen</h2>
         <p>Person registriert sich selbst. Freunde erst durch gegenseitiges Folgen.</p>
         <label class="flvc-sr" for="flvc-friend-invite-link">Einladungslink</label>
         <input id="flvc-friend-invite-link" class="flvc-input flvc-invite-link" type="text" readonly
                autocomplete="off" spellcheck="false">
         <div class="flvc-invite-actions">
-          <button type="button" id="flvc-friend-invite-share" class="flvc-btn primary">📤 Link teilen</button>
-          <button type="button" id="flvc-friend-invite-copy" class="flvc-btn ghost">🔗 Link kopieren</button>
+          <button type="button" id="flvc-friend-invite-share" class="flvc-btn primary">Link teilen</button>
+          <button type="button" id="flvc-friend-invite-copy" class="flvc-btn ghost">Link kopieren</button>
         </div>
         <p id="flvc-friend-invite-status" class="flvc-invite-status" role="status" aria-live="polite"></p>
       </section>
@@ -210,21 +210,21 @@
         <div class="flvc-msg-pill">
           <label class="flvc-sr" for="flvc-match-text-input">Nachricht schreiben</label>
           <textarea id="flvc-match-text-input" class="flvc-text-input" rows="1"
-                 placeholder="Nachricht …" maxlength="1000"
+                 placeholder="Nachricht …"
                  autocomplete="off" enterkeyhint="send"></textarea>
         </div>
-        <button type="button" id="flvc-match-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
+        <button type="button" id="flvc-match-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
         <span id="flvc-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" aria-label="Aufnahme verwerfen" title="Aufnahme verwerfen" hidden>✕</button>
-        <button type="button" id="flvc-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
+        <button type="button" id="flvc-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 1 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path d="M17.5 11.5a.75.75 0 0 1 1.5 0 7 7 0 0 1-6.25 6.96V21h2.5a.75.75 0 0 1 0 1.5h-6.5a.75.75 0 0 1 0-1.5H11.25v-2.54A7 7 0 0 1 5 11.5a.75.75 0 0 1 1.5 0 5.5 5.5 0 0 0 11 0Z"/></svg></button>
       </div>
       <div id="flvc-voice-preview" class="flvc-voice-preview" hidden>
         <audio id="flvc-voice-preview-audio" controls preload="metadata"
                aria-label="Aufgenommene Sprachnachricht anhören"></audio>
         <span id="flvc-voice-preview-info" class="flvc-voice-timer"></span>
-        <button type="button" id="flvc-voice-send" class="flvc-btn primary" aria-label="Sprachnachricht senden" title="Sprachnachricht senden">➤</button>
-        <button type="button" id="flvc-voice-discard" class="flvc-btn ghost flvc-voice-discard" aria-label="Sprachnachricht löschen" title="Sprachnachricht löschen">🗑️</button>
+        <button type="button" id="flvc-voice-send" class="flvc-btn primary" aria-label="Sprachnachricht senden" title="Sprachnachricht senden"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
+        <button type="button" id="flvc-voice-discard" class="flvc-btn ghost flvc-voice-discard" aria-label="Sprachnachricht löschen" title="Sprachnachricht löschen"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg></button>
       </div>
     </div>
   </section>
@@ -251,21 +251,21 @@
         <div class="flvc-msg-pill">
           <label class="flvc-sr" for="flvc-friend-text-input">Nachricht schreiben</label>
           <textarea id="flvc-friend-text-input" class="flvc-text-input" rows="1"
-                 placeholder="Nachricht …" maxlength="1000"
+                 placeholder="Nachricht …"
                  autocomplete="off" enterkeyhint="send"></textarea>
         </div>
-        <button type="button" id="flvc-friend-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
+        <button type="button" id="flvc-friend-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
         <span id="flvc-friend-voice-timer" class="flvc-voice-timer" role="timer"
               aria-live="off" hidden>0:00 / 2:00</span>
         <button type="button" id="flvc-friend-voice-cancel" class="flvc-btn ghost flvc-voice-cancel" aria-label="Aufnahme verwerfen" title="Aufnahme verwerfen" hidden>✕</button>
-        <button type="button" id="flvc-friend-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen">🎙️</button>
+        <button type="button" id="flvc-friend-voice-record" class="flvc-btn primary flvc-mic" aria-label="Sprachnachricht aufnehmen"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 1 0-7 0v5A3.5 3.5 0 0 0 12 15Z"/><path d="M17.5 11.5a.75.75 0 0 1 1.5 0 7 7 0 0 1-6.25 6.96V21h2.5a.75.75 0 0 1 0 1.5h-6.5a.75.75 0 0 1 0-1.5H11.25v-2.54A7 7 0 0 1 5 11.5a.75.75 0 0 1 1.5 0 5.5 5.5 0 0 0 11 0Z"/></svg></button>
       </div>
       <div id="flvc-friend-voice-preview" class="flvc-voice-preview" hidden>
         <audio id="flvc-friend-voice-preview-audio" controls preload="metadata"
                aria-label="Aufgenommene Sprachnachricht anhören"></audio>
         <span id="flvc-friend-voice-preview-info" class="flvc-voice-timer"></span>
-        <button type="button" id="flvc-friend-voice-send" class="flvc-btn primary" aria-label="Sprachnachricht senden" title="Sprachnachricht senden">➤</button>
-        <button type="button" id="flvc-friend-voice-discard" class="flvc-btn ghost flvc-voice-discard" aria-label="Sprachnachricht löschen" title="Sprachnachricht löschen">🗑️</button>
+        <button type="button" id="flvc-friend-voice-send" class="flvc-btn primary" aria-label="Sprachnachricht senden" title="Sprachnachricht senden"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
+        <button type="button" id="flvc-friend-voice-discard" class="flvc-btn ghost flvc-voice-discard" aria-label="Sprachnachricht löschen" title="Sprachnachricht löschen"><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg></button>
       </div>
     </div>
   </section>
@@ -369,10 +369,10 @@
            aria-labelledby="flvc-support-title" hidden>
     <div class="flvc-sheet-grip" aria-hidden="true"></div>
     <header class="flvc-sheet-head">
-      <h2 id="flvc-support-title">🛟 Support / Bug melden</h2>
+      <h2 id="flvc-support-title">Support</h2>
       <button type="button" id="flvc-support-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <p class="flvc-note">🤖 Test-Bots sind kein Support. Keine Passwörter/Adressen.</p>
+    <p class="flvc-note">Keine Passwörter/Adressen.</p>
     <form id="flvc-support-form" novalidate>
       <label class="flvc-label" for="flvc-support-category">Art</label>
       <select id="flvc-support-category" class="flvc-input">
@@ -393,7 +393,7 @@
       <textarea id="flvc-support-description" class="flvc-input" rows="4" maxlength="2000"
                 placeholder="Wo warst du, was hast du getan, was ist stattdessen passiert?"></textarea>
       <p id="flvc-support-error" class="flvc-error" role="alert" hidden></p>
-      <button type="submit" id="flvc-support-submit" class="flvc-btn primary block">🐞 Meldung senden</button>
+      <button type="submit" id="flvc-support-submit" class="flvc-btn primary block">Senden</button>
     </form>
     <h3 class="flvc-subhead">Deine Meldungen</h3>
     <div id="flvc-support-list" class="flvc-admin-list"></div>
@@ -428,7 +428,7 @@
            aria-labelledby="flvc-admin-title" hidden>
     <div class="flvc-sheet-grip" aria-hidden="true"></div>
     <header class="flvc-sheet-head">
-      <h2 id="flvc-admin-title">🛡️ Meldungen</h2>
+      <h2 id="flvc-admin-title">Meldungen</h2>
       <button type="button" id="flvc-admin-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
     
@@ -542,6 +542,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=139" defer></script>
+<script src="chat.js?v=140" defer></script>
 </body>
 </html>
