@@ -1,5 +1,14 @@
-// Snapshot 146: Version 2027.01.02-142,
-// Logo/Icon/Fehlerdatei ?v=142. Shell netz-zuerst nur
+// Snapshot 147: Version 2027.01.02-144,
+// Logo/Icon/Fehlerdatei ?v=144. Shell netz-zuerst nur
+// Snapshot 147 (KI9 10181-10190): Version 2027.01.02-144,
+// Snapshot 148 (KI2 10211-10220): Version 2027.01.02-144,
+// Dating/Lupe, Refs ?v=144 (Integrator: Live/Spiele/Backend).
+// Snapshot 147: Version 2027.01.02-143,
+// Logo/Icon/Fehlerdatei ?v=144. Shell netz-zuerst nur
+// Snapshot 147 (KI9 10181-10190): Version 2027.01.02-143,
+// Snapshot 148 (KI9 10281-10290): Version 2027.01.02-144,
+// Logo/Icon/Fehlerdatei ?v=144, ehrliche Offline-Seite.
+// Logo/Icon/Fehlerdatei ?v=144, neues Logo. Shell netz-zuerst nur
 // beim Start/Neustart, Bereiche+Version-Assets cache-
 // zuerst: kein Versions-Mix/Banner/Pause waehrend Nutzung.
 // Web-Update nur bei App-Neustart automatisch ohne
@@ -7,9 +16,22 @@
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-142';
+const VERSION='2027.01.02-144';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest?v=142','/fehler.js?v=142','/ui146.js?v=142','/ui146.css?v=142','/recht.html','/logo.svg?v=142','/icon.svg?v=142','/icon-maskable.svg?v=142','/icon-192.png?v=142','/icon-512.png?v=142','/icon-maskable-512.png?v=142','/icon-180.png?v=142','/chat/index.html','/chat/chat.css?v=142','/chat/chat.js?v=142','/profile/index.html','/profile/profile.css?v=142','/profile/profile.js?v=142','/profile/assistant.js?v=142']; /*146 Offline: Shell+ui146/Recht+Chat/Dating+Profil precached, /api nie*/
+const CORE=['/','/index.html','/manifest.webmanifest?v=144','/fehler.js?v=144','/ui148.js?v=144','/ui148.css?v=144','/recht.html','/logo.svg?v=144','/icon.svg?v=144','/icon-192.png?v=144','/icon-512.png?v=144','/icon-maskable-512.png?v=144','/icon-180.png?v=144','/chat/index.html','/chat/chat.css?v=144','/chat/chat.js?v=144','/profile/index.html','/profile/profile.css?v=144','/profile/profile.js?v=144']; /*146 Offline: Shell+ui147/Recht+Chat/Dating+Profil precached, /api nie*/
+/*148/KI9: Offline-Navigation ehrlich mit Rueckweg statt
+   nacktem Text; Nicht-Navigation bleibt schlicht 503. */
+const offlineResp=req=>req.mode==='navigate'
+ ?new Response('<!doctype html><html lang="de"><head><meta charset="utf-8">'
+  +'<meta name="viewport" content="width=device-width,initial-scale=1">'
+  +'<title>Flivanto offline</title></head>'
+  +'<body style="margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;padding:24px">'
+  +'<h1>Offline</h1><p>Diese Seite ist noch nicht gespeichert und braucht Internet. '
+  +'Gespeicherte Seiten (Start, Chat, Profil, Recht) gehen auch offline.</p>'
+  +'<p><a href="/" style="color:#00F5D4;font-weight:800">Zur Startseite</a></p></body></html>',
+  {status:503,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}})
+ :new Response('Offline – diese Seite ist noch nicht gespeichert.',
+  {status:503,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -78,8 +100,12 @@ self.addEventListener('fetch',e=>{
      damit der App-Neustart die neue Version laedt. */
   const area=/^\/(chat|live|games|profile)\//.test(u.pathname)
     ||/[?&]v=\d+/.test(u.search);
+  /*147/KI9: nur eigener Versions-Cache, nie global (s. oben).*/
+  const own=async(req,opts)=>{
+    const c=await caches.open(CACHE);
+    return c.match(req,opts)};
   if(area){
-    e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).then(r=>{
+    e.respondWith(own(e.request).then(hit=>hit||fetch(e.request).then(r=>{
       const cc=r.headers.get('cache-control')||'';
       const ct=r.headers.get('content-type')||'';
       if(r.ok&&r.status===200&&!/no-store|private/i.test(cc)
@@ -92,10 +118,19 @@ self.addEventListener('fetch',e=>{
       }
       return r;
     }).catch(async()=>{
-      const hit=await caches.match(e.request,{ignoreSearch:true});
+      const hit=await own(e.request,{ignoreSearch:true});
       if(hit)return hit;
-      return new Response('Offline – diese Seite ist noch nicht gespeichert.',
-        {status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
+      /*147/KI9: /chat/ bzw. /profile/ (ohne index.html, z. B.
+         PWA-Shortcut/Direktstart) offline auf die precachte
+         Bereichs-Shell - vorher ehrlich, aber nutzlos 503,
+         obwohl Chat/Profil im Cache lagen. Daten (/api/)
+         bleiben Netz, die Shell sagt das selbst ehrlich. */
+      if(e.request.mode==='navigate'){
+        const m=/^\/(chat|profile|live|games)\/?$/.exec(u.pathname);
+        if(m){const shell=await own('/'+m[1]+'/index.html');
+          if(shell)return shell}
+      }
+      return offlineResp(e.request);
     })));
     return;
   }
@@ -130,23 +165,22 @@ self.addEventListener('fetch',e=>{
        Seite zeigen statt Fehler-Seite, wenn es eine gibt. */
     if(!r.ok&&e.request.mode==='navigate'
        &&u.origin===self.location.origin){
-      const hit=await caches.match(e.request,{ignoreSearch:true})
+      const hit=await own(e.request,{ignoreSearch:true})
         ||((u.pathname==='/'||u.pathname==='/index.html')
-          ?await caches.match('/index.html')||await caches.match('/')
+          ?await own('/index.html')||await own('/')
           :null);
       if(hit)return hit;
     }
     return r;
   }).catch(async()=>{
-    const hit=await caches.match(e.request,{ignoreSearch:true});
+    const hit=await own(e.request,{ignoreSearch:true});
     if(hit)return hit;
     // Offline ohne Cache: nur die Shell selbst aus dem Cache, keine
     // Shell in einem Unterbereich verschachteln; sonst ehrlich 503.
     if(e.request.mode==='navigate'&&(u.pathname==='/'||u.pathname==='/index.html')){
-      const shell=await caches.match('/index.html')||await caches.match('/');
+      const shell=await own('/index.html')||await own('/');
       if(shell)return shell;
     }
-    return new Response('Offline – diese Seite ist noch nicht gespeichert.',
-      {status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
+    return offlineResp(e.request);
   }));
 });

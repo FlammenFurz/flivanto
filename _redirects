@@ -183,7 +183,7 @@
 /TESTS145*  /  302
 # Snapshot 146: Arbeitsordner/Audit nie deployen
 # (403/410 per Firewall, 302 nur Defense).
-# /app-version.json + aktuelle mensch3d146.js bewusst
+# /app-version.json + aktuelle mensch3d147.js bewusst
 # KEIN Redirect (oeffentlich bzw. Kern-Datei).
 /s146-ki8/*  /  302
 /snapshot146-ki*/*  /  302
@@ -192,3 +192,21 @@
 /AUDIT146*  /  302
 /TESTS146*  /  302
 /CLEANUP146*  /  302
+# Snapshot 147: Arbeitsordner/Audit nie deployen
+/s147-ki10/*  /  302
+/snapshot147-ki*/*  /  302
+/deploy-snapshot147/*  /  302
+/AUDIT147*  /  302
+/TESTS147*  /  302
+/CLEANUP147*  /  302
+
+# Snapshot 147 KI5: Arbeitsordner/Audit nie deployen
+# (403/410 per Firewall, 302 nur Defense).
+
+# Snapshot 148: Arbeitsordner/Audit nie deployen
+/s148-ki10/*  /  302
+/snapshot148-ki*/*  /  302
+/deploy-snapshot148/*  /  302
+/AUDIT148*  /  302
+/TESTS148*  /  302
+/CLEANUP148*  /  302

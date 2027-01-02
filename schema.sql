@@ -4432,3 +4432,71 @@ CREATE TABLE IF NOT EXISTS live_kicks (room_id TEXT NOT NULL,user_id INTEGER NOT
 CREATE TABLE IF NOT EXISTS live_admin_bans (user_id INTEGER PRIMARY KEY,until_at TEXT,reason TEXT NOT NULL DEFAULT '',created_by INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO operator_migrations(name)
   VALUES('snapshot146-aufgaben-10001-10100');
+-- Snapshot147 KI3 (10121): Daily-Wahl persistiert, idempotent.
+CREATE TABLE IF NOT EXISTS dating_daily_picks147 (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,pick_date TEXT NOT NULL,to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,pick_date),CHECK(user_id<>to_user_id));
+CREATE INDEX IF NOT EXISTS idx_dating_daily_picks147_to ON dating_daily_picks147(to_user_id,pick_date);
+INSERT OR IGNORE INTO operator_migrations(name)
+  VALUES('snapshot147-aufgaben-10121-10130');
+
+-- Snapshot 147 KI6 (10151-10160), Zielversion 2027.01.02-144.
+-- Wallet/Premium/Invite/Events: kein neues Guthaben, kein
+-- Floor/Refill, Highlight ist nur ein Shop-Entitlement
+-- (user_entitlements.item_id='highlight_profile_7d').
+-- Idempotent, kein Seed, Bestand/Wallet nie anfassen.
+CREATE TABLE IF NOT EXISTS invite_codes146(user_id INTEGER PRIMARY KEY,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS referrals146(invitee_id INTEGER PRIMARY KEY,inviter_id INTEGER NOT NULL,code TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','rewarded')),reward_coins INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,rewarded_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_referrals146_inviter ON referrals146(inviter_id,status);
+CREATE TABLE IF NOT EXISTS dating_events (id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,city TEXT,starts_at TEXT NOT NULL,capacity INTEGER NOT NULL DEFAULT 20 CHECK(capacity BETWEEN 2 AND 50),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS dating_event_participants (event_id INTEGER NOT NULL REFERENCES dating_events(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(event_id,user_id));
+CREATE INDEX IF NOT EXISTS idx_dating_events_starts ON dating_events(starts_at,id);
+CREATE INDEX IF NOT EXISTS idx_dating_event_part_user ON dating_event_participants(user_id,event_id);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_kind147 ON wallet_transactions(user_id,kind,id DESC);
+INSERT OR IGNORE INTO operator_migrations(name)
+  VALUES('snapshot147-aufgaben-10151-10160');
+  VALUES('snapshot147-aufgaben-10151-10160'); /*148/10262 Schema war hier abgeschnitten*/
+
+-- 147/10153 Highlight in Entitlement-Allowlist (134-Trigger ersetzen)
+DROP TRIGGER IF EXISTS trg_entitlements_guard134_ins;
+DROP TRIGGER IF EXISTS trg_entitlements_guard134_upd;
+CREATE TRIGGER IF NOT EXISTS trg_entitlements_guard147_ins
+BEFORE INSERT ON user_entitlements
+WHEN typeof(NEW.user_id)<>'integer' OR NEW.user_id<=0
+  OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.user_id)
+  OR NEW.category NOT IN ('premium','boosts','profile_effects','live_effects','gifts')
+  OR typeof(NEW.quantity) NOT IN ('integer','real')
+  OR NEW.quantity<0 OR NEW.quantity>9007199254740991
+  OR NEW.quantity<>CAST(NEW.quantity AS INTEGER)
+  OR (NEW.category='premium' AND NEW.quantity>0 AND NEW.item_id NOT IN ('premium_7d','premium_30d','premium_90d'))
+  OR (NEW.category='boosts' AND NEW.quantity>0 AND NEW.item_id NOT IN ('boost_profile_24h','boost_dating_7d'))
+  OR (NEW.category='profile_effects' AND NEW.quantity>0 AND NEW.item_id NOT IN ('profile_frame_neon','profile_name_flame','profile_badge_king','highlight_profile_7d'))
+  OR (NEW.category='live_effects' AND NEW.quantity>0 AND NEW.item_id NOT IN ('live_hearts','live_fire','live_crown'))
+  OR (NEW.category IN ('premium','boosts','profile_effects','live_effects') AND NEW.quantity>0 AND datetime(NEW.expires_at) IS NULL)
+  OR (NEW.cancelled_at IS NOT NULL AND datetime(NEW.cancelled_at) IS NULL)
+BEGIN SELECT RAISE(ABORT,'entitlement_invalid147'); END;
+-- 148/KI1 (10201): Schema-Ende war abgeschnitten (Trigger
+-- unvollstaendig, verwaiste VALUES-Zeile) - aus KI6-Migration
+-- vervollstaendigt, schema.sql wieder ausfuehrbar.
+CREATE TRIGGER IF NOT EXISTS trg_entitlements_guard147_upd
+BEFORE UPDATE ON user_entitlements
+WHEN (NEW.user_id<>OLD.user_id AND NOT EXISTS(SELECT 1 FROM users u WHERE u.id=NEW.user_id))
+  OR NEW.category NOT IN ('premium','boosts','profile_effects','live_effects','gifts')
+  OR typeof(NEW.quantity) NOT IN ('integer','real')
+  OR NEW.quantity<0 OR NEW.quantity>9007199254740991
+  OR NEW.quantity<>CAST(NEW.quantity AS INTEGER)
+  OR (NEW.category='premium' AND NEW.quantity>0 AND NEW.item_id NOT IN ('premium_7d','premium_30d','premium_90d'))
+  OR (NEW.category='boosts' AND NEW.quantity>0 AND NEW.item_id NOT IN ('boost_profile_24h','boost_dating_7d'))
+  OR (NEW.category='profile_effects' AND NEW.quantity>0 AND NEW.item_id NOT IN ('profile_frame_neon','profile_name_flame','profile_badge_king','highlight_profile_7d'))
+  OR (NEW.category='live_effects' AND NEW.quantity>0 AND NEW.item_id NOT IN ('live_hearts','live_fire','live_crown'))
+  OR (NEW.category IN ('premium','boosts','profile_effects','live_effects') AND NEW.quantity>0 AND datetime(NEW.expires_at) IS NULL)
+  OR (NEW.cancelled_at IS NOT NULL AND datetime(NEW.cancelled_at) IS NULL)
+BEGIN SELECT RAISE(ABORT,'entitlement_invalid147'); END;
+-- 148/10226: Trigger war in Snapshot147 am Dateiende abgeschnitten
+-- (schema.sql nicht ausfuehrbar), aus legacy.js vervollstaendigt.
+
+-- Snapshot148 KI7 (10261-10270), Version 2027.01.02-144.
+-- Wallet/Premium/Geschenke/Referral/Share/Events: Refund-
+-- Marker fuer atomare Erstattung, kein Echtgeld, kein Floor.
+CREATE TABLE IF NOT EXISTS coin_refund_revokes148(purchase_id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL,token TEXT NOT NULL,cap_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_kind148 ON wallet_transactions(user_id,kind,id DESC);
+INSERT OR IGNORE INTO operator_migrations(name)
+  VALUES('snapshot148-aufgaben-10261-10270');

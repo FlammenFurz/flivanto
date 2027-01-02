@@ -214,10 +214,10 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 146 (KI8 10071-10080): Version
-# 2027.01.02-142, mensch3d146 aktuell
+# Snapshot 147 (KI10 10191-10200): Version
+# 2027.01.02-143, mensch3d147 aktuell
 # (no-cache wie andere JS, nie no-store/410),
-# mensch3d143/144/145 + alt = 410 per Firewall (Defense
+# mensch3d143/144/145/146 + alt = 410 per Firewall (Defense
 # hier nur no-store/noindex, kein 302 in _redirects).
 # /app-version.json exakt oeffentlich (APK-Check),
 # no-store damit Versions-Check nie veraltet.
@@ -236,7 +236,10 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /games/mensch3d146.js
-  Cache-Control: no-cache
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d147.js
+  Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /AUDIT144-KI8.md
   Cache-Control: no-store
@@ -245,6 +248,9 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /AUDIT146-KI8.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT147-KI5.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /TESTS145.md
@@ -263,10 +269,10 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-/ui146.js
+/ui148.js
   Cache-Control: no-cache
   X-Robots-Tag: noindex, nofollow
-/ui146.css
+/ui148.css
   Cache-Control: no-cache
   X-Robots-Tag: noindex, nofollow
 /recht.html
@@ -279,5 +285,33 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /CLEANUP146.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT147-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS147-KI10.md
+/CLEANUP147-PLAN.md
+
+# Snapshot 147 (KI9 10181-10190): Version 2027.01.02-143,
+# neues Logo, APK unveraendert 5.7/50 selten kein Zwang,
+# Update nur App-Neustart (sw.js/app-version no-store oben).
+/AUDIT147-KI9.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Snapshot 148 (KI10 10291-10300): Version 2027.01.02-144,
+# mensch3d148 aktuell no-cache, mensch3d147/alt 410 per
+# Firewall (hier nur no-store/noindex, kein 302).
+/games/mensch3d148.js
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+/AUDIT148-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS148-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/CLEANUP148-PLAN.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow

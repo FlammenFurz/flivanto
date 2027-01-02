@@ -1,5 +1,20 @@
-/* Flivanto Fehlerdatei 146: Version 2027.01.02-142,
+/* Flivanto Fehlerdatei 147: Version 2027.01.02-144,
+/* Flivanto Fehlerdatei 148 (KI4 10231-10240): Version
+   2027.01.02-144. Scrub neu: Kennwort/Sicherheits-
+   antwort, Chatverlauf/Transkript/schrieb mir, Gruppen-/
+   Raum-/Chatname, Benutzer:/Nutzer Name, Geburtstag als
+   Textdatum, Adresse/Wohnadresse, API-IDs in chat-rooms/
+   friends/blocks/profile/support-Pfaden (Route bleibt
+   lesbar, ID/Name raus). Keine Passwoerter/Inhalte. */
+/* Flivanto Fehlerdatei 147: Version 2027.01.02-143,
    Summary ohne Inhalte (flvErrorSummary), Clean wie 145. */
+/* Flivanto Fehlerdatei 147 (KI7 10161-10170): Version
+   2027.01.02-144. Scrub neu: api key (Leerzeichen),
+   Passphrase/Wiederherstellungs-/Recovery-Code, private
+   key, TOTP, otp ist <Code>, message is/war, DM/
+   Direktnachricht, Name:/Vorname/Nachname, Stadt/Wohnort,
+   Raum-/Support-/Admin-ID in API-Pfaden. Geraet auch
+   Windows/Mac ehrlich statt Web. Summary wie 146. */
 /* Flivanto Fehlerdatei 145 (KI7 9961-9970, Zielversion
    2027.01.02-141 Integrator, NICHT veroeffentlicht):
    [dot]/Leerzeichen-Mail, Nachricht lautet/ist, Zugangs-
@@ -33,16 +48,23 @@
    Auch alte Eintraege
    werden beim Laden/Export erneut bereinigt und zurueck-
    geschrieben, damit nichts Privates in der Datei bleibt. */
-(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-142',timer=0,queue=[];
+(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-144',timer=0,queue=[];
 var AREAS=['Home','Chat/Dating','Live','Spiele','Profil','Wallet','Support','Admin','News'];
+function scrubPath148(m){var keep={me:1,self:1,discover:1,matches:1,nearby:1,messages:1,voice:1,join:1,report:1,visibility:1,blocks:1,admin:1,reports:1,action:1,'friend-text':1,'friend-voice':1,'bug-reports':1,avatar:1,banner:1,invite:1,requests:1,members:1,leave:1,delete:1,read:1,typing:1};
+ var coll={users:1,user:1,avatar:1,banner:1,profile:1,friends:1,blocks:1,'chat-rooms':1,rooms:1,room:1,matches:1,live:1,events:1,'bug-reports':1,reports:1,support:1,wallet:1,shop:1,games:1,news:1,gifts:1,subscriptions:1,sessions:1,dating:1,inbox:1,chat:1};
+ var seg=m.split('/');return seg.map(function(x,i){var prev=seg[i-1]||'';
+  if(!x||x==='api')return x;
+  if(/^\d+$/.test(x))return '[ID]';
+  if(x.indexOf('@')>=0||/%40/i.test(x))return '[Name]';
+  if(coll[prev]&&!keep[x])return (prev==='users'||prev==='user'||prev==='avatar'||prev==='banner'||prev==='profile')?'[Name]':'[ID]';
+  return x}).join('/')} /*148 ID/Name raus, Route lesbar*/
 function clean(v){var s=String(v==null?'':v),paths142=[];
  s=s.replace(/[\u0000-\u001f\u007f]/g,' ')
  /* 142 API-Route ist kein Token: Lang-Token-Regel unten
     frass /api/chat-rooms/123/messages komplett. Route
     (Nutzer-Segment schon ersetzt) schuetzen, Rest reinigen. */
  .replace(/\/api\/[A-Za-z0-9._~\/-]{1,80}/g,function(m){
-  paths142.push(m.replace(/(\/(?:users|avatar|banner)\/)[^\/]+/gi,'$1[Name]')
-   .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi,'$1[entfernt]')); /* 143 Token nie in Route */
+  paths142.push(scrubPath148(m.replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi,'$1[entfernt]'))); /*148 chat-rooms/friends/blocks/profile-ID privat*/
   return '\u0001'+(paths142.length-1)+'\u0002'})
  .replace(/https?:\/\/\S+/gi,'[Link]').replace(/\bwww\.\S+/gi,'[Link]')
  .replace(/([\w-])\s*(?:\[dot\]|\(dot\)|\{dot\})\s*([\w-])/gi,'$1.$2') /* 145 [dot]-Mail */
@@ -50,6 +72,19 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g,'[E-Mail]')
  .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi,'$1=[entfernt]') /* 145 mehrwortig bis Zeilenende */
  .replace(/\bzugangsdaten\b\s*[:=]?\s*\S+(?:\s*\/\s*\S+)?/gi,'Zugangsdaten=[entfernt]') /* 143 Paar ganz */
+ .replace(/\b(passphrase|wiederherstellungscode|recovery[\s_-]?code|private[\s_-]?key|api[\s_-]?key|totp)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])?\s*[^\n]*/gi,'$1=[entfernt]') /* 147 mehrwortig bis Zeilenende */
+ .replace(/\b(otp|einmalcode|sicherheitscode|verifizierungscode|bestätigungscode|bestaetigungscode|pin|code)\b\s+(?:ist|lautet|heißt|heisst|is)\s*[:=]?\s*\S+/gi,'$1=[entfernt]') /* 147 otp ist 123456: Code blieb stehen */
+ .replace(/\b(dm|direktnachricht|privatnachricht|nachricht|message)\s*(?:[:=]|ist|lautet|war|is)\s+[^\n]{4,}/gi,'$1: [Inhalt]') /* 147 DM/message is, Chat ist kaputt bleibt */
+ .replace(/\b(vorname|nachname|name|stadt|wohnort|ort)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1: [entfernt]') /* 147 Name/Stadt privat */
+ .replace(/\b([Vv]orname|[Nn]achname|[Ww]ohnort|[Ss]tadt)\s+(?:ist\s+)?[A-ZÄÖÜ][a-zäöüß-]{2,}/g,'$1 [entfernt]') /* 147 ohne Doppelpunkt, ein Wort (Vorname X Nachname Y), Wert gross = Eigenname */
+ .replace(/\b(kennwort|passwort|password|sicherheitsantwort|sicherheitsfrage|antwort auf (?:die )?sicherheitsfrage)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi,'$1=[entfernt]') /*148 Kennwort/Sicherheitsantwort*/
+ .replace(/\b(chatverlauf|transkript|voice[- ]?inhalt|sprachnachricht[- ]?inhalt|nachrichteninhalt)\s*(?:[:=]|ist|lautet|war)\s+[^\n]{4,}/gi,'$1: [Inhalt]') /*148 Verlauf/Transkript*/
+ .replace(/\b(schrieb(?: mir| dir| uns)?|geschrieben|zitiert)\s*[:=]\s*[^\n]{4,}/gi,'$1: [Inhalt]') /*148 schrieb mir: ...*/
+ .replace(/\b(gruppenname|raumname|chatname|gruppe|raum|chat)\s*(?:[:=]|ist|lautet)\s+[^\n]{2,}/gi,function(m,k){return /^(gruppe|raum|chat)$/i.test(k)&&/fehlgeschlagen|kaputt|laedt|lädt|erstellen|voll|offline|leer|geschlossen|nicht|weg|bereit|aktiv/i.test(m)?m:k+': [entfernt]'}) /*148 Gruppenname privat, Fehlertext bleibt*/
+ .replace(/\b(benutzer|nutzer|user|konto)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1: [Name]') /*148 Benutzer: Max Mustermann*/
+ .replace(/\b([Nn]utzer|[Bb]enutzer)\s+[A-ZÄÖÜ][a-zäöüß-]{2,}(?:\s+[A-ZÄÖÜ][a-zäöüß-]{2,})?/g,'$1 [Name]') /*148 Nutzer Max Mustermann*/
+ .replace(/\b(geburtstag|geboren|geburtsdatum)\b[^\n]{0,24}?\b\d{1,2}\.\s*(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+\d{4}\b/gi,'$1 [Datum]') /*148 Textdatum*/
+ .replace(/\b(wohnadresse|adresse|anschrift)\b\s*(?:ist|lautet|[:=])\s*[^\n]*/gi,'$1: [Adresse]') /*148 Adresse ganz, nicht nur Strasse*/
  .replace(/Bearer\s+\S+/gi,'Bearer [entfernt]')
  .replace(/\b(authorization|basic)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi,'$1=[entfernt]') /* 142 Basic-Zugangsdaten */
  .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w-]+(?:\s*\.\s*[\w-]+)+/gi,'[E-Mail]') /* 142/145 [at]-Mail */
@@ -93,14 +128,14 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
  s=s.replace(/\u0001(\d+)\u0002/g,function(m,i){return paths142[+i]||''});
  return s.slice(0,300)}
 function area(){var p=location.pathname,seg=function(x){return p===x||p.indexOf(x+'/')===0};return seg('/chat')||seg('/dating')?'Chat/Dating':seg('/live')?'Live':seg('/games')?'Spiele':seg('/profile')?'Profil':seg('/wallet')?'Wallet':seg('/support')?'Support':seg('/admin')?'Admin':seg('/news')?'News':'Home'} /* 142 Segmentgrenze, /livexyz ist Home */
-function device(){var ua=navigator.userAgent||'';return (/Android/i.test(ua)?'Android':/iPhone|iPad/i.test(ua)?'iOS':'Web')+' '+(screen.width||0)+'x'+(screen.height||0)+' '+(navigator.onLine?'online':'offline')}
+function device(){var ua=navigator.userAgent||'';return (/Android/i.test(ua)?'Android':/iPhone|iPad/i.test(ua)?'iOS':/Windows/i.test(ua)?'Windows':/Macintosh|Mac OS/i.test(ua)?'Mac':'Web') /* 147 ehrlich statt Web */+' '+(screen.width||0)+'x'+(screen.height||0)+' '+(navigator.onLine?'online':'offline')}
 function sane(e){if(!e||typeof e!=='object')return null;
  var msg=clean(e.msg);if(!msg)return null;
  var t=new Date(e.t);if(isNaN(t))t=new Date();
  return{t:t.toISOString(),area:AREAS.indexOf(e.area)>=0?e.area:'Home',
   kind:/^[a-z0-9_-]{1,20}$/i.test(e.kind||'')?String(e.kind):'fehler',
   msg:msg,version:String(e.version||'')===V.slice(-3)?V:/^[\d.-]{1,20}$/.test(e.version||'')?String(e.version):V, /* 142 Profil-?v=138 */
-  device:/^(Android|iOS|Web) \d+x\d+ (online|offline)$/.test(e.device||'')?String(e.device):device(),
+  device:/^(Android|iOS|Web|Windows|Mac) \d+x\d+ (online|offline)$/.test(e.device||'')?String(e.device):device(),
   n:Math.min(9999,Math.max(1,parseInt(e.n,10)||1))}}
 function load(){try{var raw=localStorage.getItem(K)||'[]',a=JSON.parse(raw);
  if(!Array.isArray(a))a=[];a=a.map(sane).filter(Boolean).slice(-100);
@@ -184,7 +219,7 @@ if(window.fetch&&!window.fetch.__flv142){var origFetch142=window.fetch;
   try{var u=new URL(typeof arguments[0]==='string'?arguments[0]:
     (arguments[0]&&arguments[0].url)||'',location.href);
    if(u.origin===location.origin&&u.pathname.indexOf('/api/')===0)
-    path=u.pathname.replace(/(\/(?:users|avatar|banner)\/)[^\/]+/gi,'$1[Name]')}catch(e){}
+    path=scrubPath148(u.pathname) /*148 Dedupe+Log gleiche Route ohne ID*/}catch(e){}
   var result=origFetch142.apply(this,arguments);
   if(path&&result&&result.then)result.then(function(r){
    if(r&&r.status>=400&&[401,403,404].indexOf(r.status)<0)apiLog(path,'HTTP '+r.status)} /* 143 API-Fehler auch 4xx, Auth/Versteckt kein Laerm */,

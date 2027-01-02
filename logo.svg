@@ -1,16 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200" role="img" aria-label="Flivanto – Dating, Chat, Live, Spiele"><defs><linearGradient id="word144" x1="0" x2="1"><stop offset="0" stop-color="#22c8ff"/><stop offset=".5" stop-color="#f107a3"/><stop offset="1" stop-color="#ff7518"/></linearGradient></defs><g transform="translate(4 4) scale(.375)">
-<defs><linearGradient id="bg144" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d2a7a"/><stop offset=".52" stop-color="#070222"/><stop offset="1" stop-color="#57004a"/></linearGradient>
-<linearGradient id="tile144" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7deeff"/><stop offset=".32" stop-color="#7c3aed"/><stop offset=".68" stop-color="#f107a3"/><stop offset="1" stop-color="#ff7518"/></linearGradient>
-<radialGradient id="glow144"><stop offset="0" stop-color="#8b3dff" stop-opacity=".65"/><stop offset="1" stop-color="#f107a3" stop-opacity="0"/></radialGradient>
-<clipPath id="clip144"><rect x="146" y="128" width="220" height="220" rx="60"/></clipPath></defs>
-<rect width="512" height="512" rx="112" fill="url(#bg144)"/><circle cx="200" cy="150" r="215" fill="url(#glow144)"/>
-<g fill="none" stroke-linecap="round"><ellipse cx="256" cy="398" rx="178" ry="42" stroke="#22c8ff" stroke-width="7" opacity=".75"/><ellipse cx="256" cy="398" rx="132" ry="30" stroke="#ff2e88" stroke-width="6" opacity=".7"/><ellipse cx="256" cy="398" rx="86" ry="19" stroke="#30d158" stroke-width="5" opacity=".65"/></g>
-<ellipse cx="256" cy="372" rx="105" ry="17" fill="#000" opacity=".5"/>
-<g transform="rotate(-3 256 238)"><rect x="146" y="128" width="220" height="220" rx="60" fill="url(#tile144)" stroke="#fff" stroke-width="11"/>
-<g clip-path="url(#clip144)"><path d="M146 128h220v66l-110 48-110-48Z" fill="#fff" opacity=".28"/><path d="M180 348 300 128h42L222 348Z" fill="#fff" opacity=".16"/></g>
-<path d="M212 170h98v44h-48v26h40v42h-40v50h-50Z" fill="#fff"/></g>
-<circle cx="106" cy="106" r="42" fill="#1a0b3d" stroke="#ff2e88" stroke-width="8"/><path d="M106 126C88 112 82 102 82 94c0-8 6-13 13-13 5 0 9 3 11 7 2-4 6-7 11-7 7 0 13 5 13 13 0 8-6 18-24 32Z" fill="#ff2e88"/>
-<circle cx="406" cy="106" r="42" fill="#1a0b3d" stroke="#fff" stroke-width="7"/><circle cx="406" cy="106" r="15" fill="#e60023"/><path d="M424 84a30 30 0 0 1 0 44M388 84a30 30 0 0 0 0 44" fill="none" stroke="#ff5a6e" stroke-width="7" stroke-linecap="round"/>
-<rect x="62" y="352" width="96" height="62" rx="20" fill="#0a84ff" stroke="#fff" stroke-width="7"/><path d="M84 414l-4 30 34-22Z" fill="#0a84ff"/><circle cx="88" cy="383" r="7" fill="#fff"/><circle cx="110" cy="383" r="7" fill="#fff"/><circle cx="132" cy="383" r="7" fill="#fff"/>
-<rect x="354" y="352" width="100" height="62" rx="31" fill="#30d158" stroke="#fff" stroke-width="7"/><path d="M380 367v32M364 383h32" stroke="#06351a" stroke-width="10" stroke-linecap="round"/><circle cx="422" cy="373" r="7" fill="#fff"/><circle cx="436" cy="390" r="7" fill="#fff"/>
-<path d="M256 18l5 17 17 5-17 5-5 17-5-17-17-5 17-5Z" fill="#ffd60a"/></g><text x="212" y="108" font-family="Arial,Helvetica,sans-serif" font-size="86" font-weight="900" letter-spacing="-2" fill="url(#word144)">Flivanto</text><ellipse cx="400" cy="140" rx="170" ry="14" fill="none" stroke="#22c8ff" stroke-width="4" opacity=".7"/><ellipse cx="400" cy="140" rx="118" ry="9" fill="none" stroke="#ff2e88" stroke-width="3" opacity=".65"/><text x="218" y="184" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="700" letter-spacing="3" fill="#cfd6ff">DATING · CHAT · LIVE · SPIELE</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200" role="img" aria-label="Flivanto – Dating, Chat, Live, Spiele"><defs><linearGradient id="word147" x1="0" x2="1"><stop offset="0" stop-color="#00F5D4"/><stop offset=".45" stop-color="#9D4EDD"/><stop offset="1" stop-color="#FF2E93"/></linearGradient></defs><g transform="translate(2 2) scale(.383)">
+<defs>
+<linearGradient id="bg147l" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#12083d"/><stop offset=".55" stop-color="#070222"/><stop offset="1" stop-color="#2b0650"/></linearGradient>
+<linearGradient id="tile147l" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#00F5D4"/><stop offset=".38" stop-color="#2D7DFF"/><stop offset=".72" stop-color="#9D4EDD"/><stop offset="1" stop-color="#FF2E93"/></linearGradient>
+<radialGradient id="glow147l"><stop offset="0" stop-color="#9D4EDD" stop-opacity=".55"/><stop offset="1" stop-color="#FF2E93" stop-opacity="0"/></radialGradient>
+<clipPath id="clip147l"><rect x="126" y="96" width="260" height="260" rx="72"/></clipPath>
+</defs>
+<rect width="512" height="512" rx="112" fill="url(#bg147l)"/>
+<circle cx="256" cy="226" r="230" fill="url(#glow147l)"/>
+<ellipse cx="256" cy="392" rx="176" ry="40" fill="none" stroke="#00F5D4" stroke-width="9" opacity=".8"/>
+<ellipse cx="256" cy="392" rx="118" ry="25" fill="none" stroke="#FF2E93" stroke-width="7" opacity=".75"/>
+<g transform="rotate(-3 256 226)">
+<rect x="126" y="96" width="260" height="260" rx="72" fill="url(#tile147l)" stroke="#fff" stroke-width="12"/>
+<g clip-path="url(#clip147l)"><path d="M126 96h260v78l-130 54-130-54Z" fill="#fff" opacity=".26"/><path d="M176 356 316 96h48L224 356Z" fill="#fff" opacity=".15"/></g>
+<path d="M196 150h126v52h-66v34h54v50h-54v66h-60Z" fill="#fff"/>
+</g>
+<circle cx="104" cy="108" r="46" fill="#160a3d" stroke="#FF2E93" stroke-width="9"/>
+<path d="M104 132C82 114 74 102 74 92c0-10 7-16 15-16 6 0 12 3 15 9 3-6 9-9 15-9 8 0 15 6 15 16 0 10-8 22-30 40Z" fill="#FF2E93"/>
+<circle cx="408" cy="108" r="46" fill="#160a3d" stroke="#fff" stroke-width="8"/>
+<circle cx="408" cy="108" r="16" fill="#FF2E93"/>
+<path d="M430 82a36 36 0 0 1 0 52M386 82a36 36 0 0 0 0 52" fill="none" stroke="#00F5D4" stroke-width="8" stroke-linecap="round"/>
+<path d="M256 22l6 20 20 6-20 6-6 20-6-20-20-6 20-6Z" fill="#FFD60A"/></g><text x="216" y="106" font-family="Arial,Helvetica,sans-serif" font-size="88" font-weight="900" letter-spacing="-2" fill="url(#word147)">Flivanto</text><ellipse cx="404" cy="138" rx="168" ry="13" fill="none" stroke="#00F5D4" stroke-width="4" opacity=".75"/><ellipse cx="404" cy="138" rx="112" ry="8" fill="none" stroke="#FF2E93" stroke-width="3" opacity=".7"/><text x="222" y="182" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="700" letter-spacing="3" fill="#cfd6ff">DATING · CHAT · LIVE · SPIELE</text></svg>

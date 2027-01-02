@@ -1,0 +1,416 @@
+/* Snapshot146 KI2 Zusatz: eigenes CSS, kein CDN.
+   Sprache/Kontrast/Schrift/Dezent/Ruhezeit, Share-Card,
+   Offline-Banner, Gate-Tabs/Chips/Staerke. Kein Blur auf
+   Scroll-Flaechen, kein Filter auf der Seite (bricht fixed). */
+:root{--flv-pink:#FF2E93;--flv-lila:#9D4EDD;--flv-cyan:#00F5D4;
+ --flv-blau:#2D7DFF;--flv-glass:rgba(26,15,66,.72);
+ --flv-line:rgba(255,255,255,.22)}
+:focus-visible{outline:3px solid var(--flv-cyan)!important;
+ outline-offset:2px}
+/* --- Schriftgroesse (rem-Regeln schlagen Einzel-Klassen,
+   IDs/Spielfeld-Spezialregeln bleiben fuehrend) --- */
+html[data-flv-font="large"]{font-size:18px}
+html[data-flv-font="xlarge"]{font-size:20px}
+html[data-flv-font="large"] :where(p,label,li,input,select,textarea),
+html[data-flv-font="xlarge"] :where(p,label,li,input,select,textarea)
+ {font-size:1rem}
+html[data-flv-font="large"] :where(button),
+html[data-flv-font="xlarge"] :where(button){font-size:1rem}
+/* --- Kontrast --- */
+html[data-flv-contrast="on"] body{background:#000!important;color:#fff}
+html[data-flv-contrast="on"] :where(.card,.panel,.flvc-card,.flv-card)
+ {background:#050510!important;border:2px solid #fff!important;
+  box-shadow:none!important}
+html[data-flv-contrast="on"] :where(input,select,textarea)
+ {background:#000!important;color:#fff!important;
+  border:2px solid #fff!important}
+html[data-flv-contrast="on"] a{color:var(--flv-cyan)!important;
+ text-decoration:underline}
+html[data-flv-contrast="on"] :where(.sub,.gateNote,.ver,.fieldHint)
+ {opacity:1!important;color:#fff!important}
+html[data-flv-contrast="on"] :focus-visible
+ {outline:3px solid #FFD60A!important;outline-offset:3px}
+/* --- Dezent: kein Glow/Puls, Fotos unberuehrt --- */
+html[data-flv-discreet="on"]:not([data-flv-page="games"]):not([data-flv-page="live"]) *,
+html[data-flv-discreet="on"]:not([data-flv-page="games"]):not([data-flv-page="live"]) *::before,
+html[data-flv-discreet="on"]:not([data-flv-page="games"]):not([data-flv-page="live"]) *::after{animation:none!important;
+ transition:none!important;text-shadow:none!important}
+html[data-flv-discreet="on"] :where(.card,.panel,button,.homeCards button)
+ {box-shadow:none!important}
+html[data-flv-discreet="on"] :where(.logoImg,.brandImg,.drawerLogo)
+ {filter:grayscale(.7);opacity:.85}
+/* --- Ruhezeit aktiv: keine Hinweis-Punkte/Pulse --- */
+html[data-flv-quiet="on"] :where(.newsDot,.badge,[class*="pulse"])
+ {display:none!important}
+html[data-flv-quiet="on"]:not([data-flv-page="games"]):not([data-flv-page="live"]) *{animation-duration:0s!important}
+/* --- Gate: Glass-Neon Tabs --- */
+#gate .card{background:linear-gradient(160deg,rgba(255,46,147,.14),
+ rgba(157,78,221,.16) 45%,rgba(45,125,255,.14)),var(--flv-glass);
+ border:1px solid var(--flv-line);border-radius:24px;
+ box-shadow:0 0 0 1px rgba(0,245,212,.12),0 18px 50px rgba(0,0,0,.45),
+ 0 0 34px rgba(157,78,221,.35)}
+#gate .two{background:rgba(0,0,0,.38);border:1px solid var(--flv-line);
+ border-radius:999px;padding:4px;gap:4px}
+#gate .two button{min-height:48px;border-radius:999px;background:transparent;
+ color:#EDE9FF}
+#gate .two button.primary{background:linear-gradient(90deg,var(--flv-pink),
+ var(--flv-lila),var(--flv-blau));color:#fff;
+ box-shadow:0 0 18px rgba(255,46,147,.45)}
+#gate input{min-height:50px}
+#gate input:focus{border-color:var(--flv-cyan);
+ box-shadow:0 0 0 2px rgba(0,245,212,.35);outline:none}
+#gate .pwToggle{min-width:52px;min-height:48px;display:inline-flex;
+ align-items:center;justify-content:center;gap:6px}
+#gate .pwToggle svg{width:22px;height:22px;flex:none}
+.flv-age18{display:inline-flex;align-items:center;gap:8px;font-weight:800;
+ color:#fff;background:rgba(255,46,147,.18);
+ border:1px solid var(--flv-pink);border-radius:999px;padding:6px 12px}
+.flv-mail-note{font-size:14px;color:#EDE9FF;margin:0}
+.flv-legal{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:center;
+ margin-top:14px;font-size:14px}
+.flv-legal a{color:var(--flv-cyan);min-height:44px;display:inline-flex;
+ align-items:center}
+/* Passwort-Staerke */
+.flv-pw-meter{height:8px;border-radius:99px;background:rgba(255,255,255,.16);
+ overflow:hidden}
+.flv-pw-meter i{display:block;height:100%;width:0;border-radius:99px;
+ background:var(--flv-pink);transition:width .2s}
+.flv-pw-meter[data-score="2"] i{background:#FFD60A}
+.flv-pw-meter[data-score="3"] i{background:var(--flv-blau)}
+.flv-pw-meter[data-score="4"] i{background:var(--flv-cyan)}
+.flv-pw-label{font-size:13px;color:#EDE9FF;margin:0}
+/* Interessen-Chips */
+.flv-chips{display:flex;flex-wrap:wrap;gap:8px;border:0;padding:0;margin:0}
+.flv-chips legend{font-weight:700;margin-bottom:8px}
+.flv-chip{min-height:44px;padding:9px 14px;border-radius:999px;
+ border:1px solid var(--flv-line);background:rgba(255,255,255,.08);
+ color:#fff;font-weight:700;cursor:pointer}
+.flv-chip[aria-pressed="true"]{background:linear-gradient(90deg,
+ var(--flv-pink),var(--flv-lila));border-color:transparent;
+ box-shadow:0 0 14px rgba(255,46,147,.45)}
+.flv-chip:disabled{opacity:.45;cursor:not-allowed}
+/* --- Einstellungen / Schnellleiste --- */
+.flv-quick{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;
+ margin:12px 0 0}
+.flv-quick button,.flv-set button{min-height:44px}
+.flv-set{display:grid;gap:12px;text-align:left}
+.flv-set h3{margin:8px 0 0}
+.flv-set label{display:flex;justify-content:space-between;align-items:center;
+ gap:12px;font-weight:700}
+.flv-set select,.flv-set input[type="time"]{min-height:48px;border-radius:12px;
+ padding:8px 10px;background:#140b33;color:#fff;
+ border:1px solid var(--flv-line);font:inherit}
+.flv-set input[type="checkbox"]{width:26px;height:26px;flex:none}
+.flv-set .flv-note{font-size:13px;opacity:.88;margin:0}
+.flv-lang{display:inline-flex;border:1px solid var(--flv-line);
+ border-radius:999px;overflow:hidden}
+.flv-lang button{background:transparent;color:#fff;padding:10px 16px;
+ border:0;font-weight:800;cursor:pointer}
+.flv-lang button[aria-pressed="true"]{background:linear-gradient(90deg,
+ var(--flv-pink),var(--flv-lila))}
+/* --- Share-Card --- */
+.flv-share-back{position:fixed;inset:0;z-index:9999;display:flex;
+ align-items:center;justify-content:center;padding:18px;
+ background:rgba(3,0,18,.72)}
+.flv-share-card{width:min(420px,100%);border-radius:26px;padding:24px;
+ color:#fff;text-align:center;border:1px solid var(--flv-line);
+ background:linear-gradient(155deg,rgba(255,46,147,.32),
+ rgba(157,78,221,.34) 48%,rgba(0,245,212,.22)),#140b33;
+ box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 36px rgba(157,78,221,.4)}
+.flv-share-card .flv-share-ico{font-size:52px;line-height:1}
+.flv-share-card h2{margin:10px 0 6px;font-size:26px}
+.flv-share-card p{margin:6px 0;overflow-wrap:anywhere}
+.flv-share-card .flv-share-url{font-size:13px;opacity:.9}
+.flv-share-actions{display:grid;gap:10px;margin-top:16px}
+.flv-share-actions button{min-height:52px;border-radius:999px;border:0;
+ font-weight:900;font-size:16px;cursor:pointer}
+.flv-share-go{background:linear-gradient(90deg,var(--flv-pink),
+ var(--flv-lila),var(--flv-blau));color:#fff}
+.flv-share-copy,.flv-share-close{background:rgba(255,255,255,.14);color:#fff}
+.flv-share-status{min-height:20px;font-size:14px}
+/* --- Offline-Banner --- */
+.flv-offline{position:fixed;left:12px;right:12px;bottom:calc(12px +
+ env(safe-area-inset-bottom));z-index:9998;border-radius:16px;
+ padding:12px 16px;background:#1c103f;color:#fff;text-align:center;
+ border:1px solid var(--flv-cyan);box-shadow:0 12px 34px rgba(0,0,0,.5)}
+@media(prefers-reduced-motion:reduce){
+ .flv-pw-meter i{transition:none}}
+@media(forced-colors:active){
+ .flv-chip,.flv-share-card,.flv-offline,#gate .card
+  {border:1px solid ButtonText}}
+
+/* ===== Snapshot147 KI2 (10111-10120) Maximum Glass-Neon =====
+   Presets nur CSS-Variablen der Oberflaeche (kein Filter auf
+   Fotos/Seite, bricht keine fixed-Overlays). Kein Blur auf
+   Scroll-Listen/Karten, Blur nur kleine fixe Topbar/Nav.
+   Keine Streifen, keine Fake-Nutzer/Zahlen/Bilder. */
+html[data-flv-preset="neon"]{--flv-pink:#FF2E93;--flv-violet:#9D4EDD;
+ --flv-cyan:#00F5D4;--flv-blue:#2D7DFF}
+html[data-flv-preset="pink"]{--flv-pink:#FF2E93;--flv-violet:#C86DD7;
+ --flv-cyan:#FF8FBE;--flv-blue:#9D4EDD}
+html[data-flv-preset="purple"]{--flv-pink:#C77DFF;--flv-violet:#7B2CBF;
+ --flv-cyan:#E0AAFF;--flv-blue:#5A189A}
+html[data-flv-preset="cyan"]{--flv-pink:#00C2FF;--flv-violet:#4361EE;
+ --flv-cyan:#00F5D4;--flv-blue:#2D7DFF}
+/* Preset sichtbar an Header/Premium/Karten (Variablen, kein Foto) */
+html[data-flv-preset] #premiumBtn145{background:linear-gradient(100deg,
+ color-mix(in srgb,var(--flv-pink) 58%,transparent),
+ color-mix(in srgb,var(--flv-violet) 55%,transparent) 55%,
+ color-mix(in srgb,var(--flv-blue) 55%,transparent))}
+html[data-flv-preset] #avatarBtn{background:conic-gradient(from 210deg,var(--flv-pink),
+ var(--flv-violet),var(--flv-cyan),var(--flv-blue),var(--flv-pink))}
+html[data-flv-preset] #homeSearch button{background:linear-gradient(100deg,var(--flv-pink),
+ var(--flv-violet) 60%,var(--flv-blue))}
+html[data-flv-preset] #nav button.on{background:linear-gradient(160deg,
+ color-mix(in srgb,var(--flv-pink) 58%,transparent),
+ color-mix(in srgb,var(--flv-violet) 52%,transparent) 60%,
+ color-mix(in srgb,var(--flv-cyan) 40%,transparent))}
+/* --- Header: nie ueberlagern/ueberlaufen, auch 320px + XL-Schrift --- */
+#topbar{flex-wrap:nowrap;overflow:hidden;max-width:100%}
+#topbar .brand{flex:1 1 auto;min-width:0;overflow:hidden}
+.brandImg{max-width:100%}
+#livePill{max-width:30vw;overflow:hidden;text-overflow:ellipsis;
+ white-space:nowrap}
+#premiumBtn145{white-space:nowrap}
+@media(max-width:360px){#topbar{gap:4px;padding-inline:6px}
+ .brandImg{width:min(84px,26vw)}#livePill{padding-inline:7px;
+ max-width:24vw}#premiumBtn145{padding-inline:8px}}
+html[data-flv-font="xlarge"] #premiumBtn145 .premiumLbl{display:none}
+html[data-flv-font="large"] #nav .lbl,
+html[data-flv-font="xlarge"] #nav .lbl{font-size:11px}
+/* --- Bottom-Nav: Labels nie ueber Icon/Badge, kein Overflow --- */
+#nav{max-width:100%}
+#nav button{min-width:0;padding-inline:2px;position:relative}
+#nav .lbl{max-width:100%;overflow:hidden;text-overflow:ellipsis;
+ white-space:nowrap}
+#nav button[hidden]{display:none!important}
+/* --- Profilbild-Fallback: Buchstabe bleibt, Bild deckt erst
+   nach echtem Load (opacity), kaputtes Icon nie sichtbar --- */
+#avatarTop,#avatarMenu{position:relative}
+#avatarTop img.flv-avatar-img,#avatarMenu img.flv-avatar-img{
+ position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+ border-radius:50%;opacity:0;pointer-events:none}
+#avatarTop img.flv-avatar-img.flv-loaded,
+#avatarMenu img.flv-avatar-img.flv-loaded{opacity:1}
+#nav .ico{position:relative}
+#nav .ico img.flv-avatar-img{position:absolute;inset:0;margin:auto;
+ width:24px;height:24px;object-fit:cover;border-radius:50%;
+ opacity:0;pointer-events:none}
+#nav .ico img.flv-avatar-img.flv-loaded{opacity:1}
+/* --- Stories: ehrlich leer, kein Fake-Ring mit Person --- */
+.flv-stories{display:flex;align-items:center;gap:12px;margin:0 0 12px;
+ padding:12px 14px;border-radius:22px;color:#fff;
+ background:linear-gradient(150deg,rgba(255,255,255,.13),
+ rgba(255,255,255,.04)),rgba(16,10,44,.82);
+ border:1px solid var(--flv-line);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 12px 26px rgba(0,0,0,.42)}
+.flv-stories-ring{flex:0 0 auto;width:54px;height:54px;border-radius:50%;
+ display:grid;place-items:center;padding:3px;
+ background:conic-gradient(from 210deg,var(--flv-pink),var(--flv-violet),
+ var(--flv-cyan),var(--flv-blue),var(--flv-pink))}
+.flv-stories-ring i{width:100%;height:100%;border-radius:50%;
+ display:grid;place-items:center;background:#160b3d;font-style:normal}
+.flv-stories-ring svg{width:26px;height:26px;opacity:.85}
+.flv-stories-txt{min-width:0}
+.flv-stories-txt b{display:block;font-size:16px}
+.flv-stories-txt span{display:block;font-size:13px;line-height:1.4;
+ color:#EDE9FF;overflow-wrap:anywhere}
+/* --- Suche: Leeren-Knopf >=44px, Input schrumpft statt Overflow --- */
+#homeSearchClear{flex:0 0 auto;width:44px;height:44px;min-height:44px;
+ padding:0;border-radius:50%;display:grid;place-items:center;
+ background:rgba(255,255,255,.12);color:#fff;font-size:18px}
+#homeSearchClear[hidden]{display:none!important}
+#homeSearchClear svg{width:18px;height:18px}
+/* --- Entdecken/Filter + Daily-Banner (nur mit Dating-Profil,
+   homeDiscover hidden-Logik unveraendert) --- */
+#homeDiscover{grid-template-columns:repeat(3,minmax(0,1fr))}
+.homeDiscover .flv-discover-title{grid-column:1/-1;margin:2px 2px 0;
+ font-size:14px;font-weight:900;letter-spacing:.02em;color:#EDE9FF}
+.homeDiscover button{min-width:0}
+.homeDiscover button .lbl{overflow-wrap:anywhere;line-height:1.15}
+.homeDiscover button.daily147{grid-column:1/-1;min-height:64px;
+ justify-content:flex-start;text-align:left;gap:12px;
+ padding:10px 16px;border-radius:22px;
+ background:linear-gradient(115deg,
+  color-mix(in srgb,var(--flv-pink) 42%,transparent),
+  color-mix(in srgb,var(--flv-violet) 40%,transparent) 55%,
+  color-mix(in srgb,var(--flv-cyan) 30%,transparent)),
+  rgba(16,10,44,.85);
+ border-color:color-mix(in srgb,var(--flv-pink) 70%,#fff 10%);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 14px 30px rgba(0,0,0,.45),
+  0 0 26px color-mix(in srgb,var(--flv-pink) 45%,transparent)}
+.homeDiscover button.daily147 svg{width:30px;height:30px}
+.homeDiscover button.daily147 .dailyTxt{min-width:0}
+.homeDiscover button.daily147 b{display:block;font-size:17px}
+.homeDiscover button.daily147 small{display:block;font-size:12.5px;
+ font-weight:700;color:#EDE9FF;overflow-wrap:anywhere}
+.homeDiscover button.daily147 .dailyGo{margin-left:auto;flex:0 0 auto;
+ font-size:20px}
+/* Glas-Karten: ausdruecklich kein Blur (Scroll-Perf Handy) */
+.homeCards button,.homeQuick button,.flv-stories,
+.homeDiscover button,#homeSearch,#homeNews{
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.homeCards button .lbl{overflow-wrap:anywhere;line-height:1.15}
+/* --- Dezent: Glow/Blur/Puls komplett aus, Preset bleibt Farbe --- */
+html[data-flv-discreet="on"] :where(#topbar,#nav,#premiumBtn145,
+ #avatarBtn,#livePill,#bellDot,.flv-stories,.homeDiscover button,
+ #homeSearch,#homeNews,.homeCards button,.homeQuick button,
+ #nav button.on){box-shadow:none!important}
+html[data-flv-discreet="on"] :where(#topbar,#nav){
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ background:#140b33!important}
+html[data-flv-discreet="on"] .flv-stories-ring{background:#3a2a6b}
+/* --- Kontrast schlaegt Preset/Glow --- */
+html[data-flv-contrast="on"] :where(.flv-stories,#topbar,#nav,
+ #premiumBtn145,.homeDiscover button,.homeCards button,
+ .homeQuick button,#homeNews,#homeSearch){
+ background:#050510!important;border:2px solid #fff!important;
+ box-shadow:none!important;backdrop-filter:none!important;
+ -webkit-backdrop-filter:none!important}
+html[data-flv-contrast="on"] .flv-stories-ring{background:#fff}
+html[data-flv-contrast="on"] .flv-stories-ring i{background:#000}
+html[data-flv-contrast="on"] :where(.flv-stories-txt span,
+ .homeDiscover button.daily147 small){color:#fff!important}
+html[data-flv-contrast="on"] #avatarBtn{background:#fff!important;
+ box-shadow:none!important}
+html[data-flv-contrast="on"] #homeSearchClear{
+ background:#000;border:2px solid #fff}
+/* --- Reduced Motion / Transparency / Forced Colors --- */
+@media(prefers-reduced-motion:reduce){
+ html:not([data-flv-page="games"]):not([data-flv-page="live"]) *,
+ html:not([data-flv-page="games"]):not([data-flv-page="live"]) *::before,
+ html:not([data-flv-page="games"]):not([data-flv-page="live"]) *::after{
+  animation:none!important;transition:none!important}}
+@media(prefers-reduced-transparency:reduce){
+ .flv-stories,.homeDiscover button.daily147{background:#1a0f42}}
+@media(forced-colors:active){
+ .flv-stories,.homeDiscover button.daily147,#homeSearchClear{
+  border:1px solid ButtonText}}
+
+/*148/KI2 Profilbild-Lupe/Lightbox (ui147, Profil-Seite).
+  Eigene Klassen, kein CDN, kein Blur auf Scroll-Listen.*/
+.flv-lupe148{position:absolute;top:10px;right:10px;z-index:3;
+ width:48px;height:48px;border-radius:50%;
+ border:2px solid rgba(255,255,255,.85);
+ background:rgba(10,6,36,.72);color:#fff;font-size:21px;line-height:1;
+ display:grid;place-items:center;cursor:pointer;padding:0;
+ box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.flv-lupe148:focus-visible{outline:3px solid #00f5d4;outline-offset:2px}
+.flv-lupe-row148{display:flex;gap:8px;flex-wrap:wrap;
+ justify-content:center;margin:8px 0 2px}
+.flv-lupe-row148 button{min-height:48px;border-radius:999px;
+ border:1px solid rgba(255,255,255,.4);background:rgba(10,6,36,.55);
+ color:#fff;font:inherit;font-weight:800;padding:8px 16px;cursor:pointer}
+.flv-lupe-row148 button:focus-visible{outline:3px solid #00f5d4;outline-offset:2px}
+.flv-zoom148{position:fixed;inset:0;z-index:9990;overflow:hidden;
+ background:rgba(2,2,12,.94);display:grid;place-items:center;
+ padding:56px 14px calc(20px + env(safe-area-inset-bottom))}
+.flv-zoom148[hidden]{display:none!important}
+.flv-zoom-img148{max-width:100%;max-height:100%;object-fit:contain;
+ border-radius:16px;touch-action:none;user-select:none;
+ -webkit-user-drag:none;transition:transform .18s ease;
+ will-change:transform}
+.flv-zoom-img148.zoomed148{cursor:grab}
+.flv-zoom-img148.dragging148{cursor:grabbing;transition:none}
+.flv-zoom-img148.loading148{opacity:.35}
+.flv-zoom-close148{position:absolute;z-index:2;
+ top:calc(10px + env(safe-area-inset-top));right:14px;
+ width:48px;height:48px;border-radius:50%;border:0;
+ background:rgba(255,255,255,.14);color:#fff;font-size:20px;
+ font-weight:900;cursor:pointer}
+.flv-zoom-close148:focus-visible{outline:3px solid #00f5d4;outline-offset:1px}
+.flv-zoom-bar148{position:absolute;left:50%;transform:translateX(-50%);
+ bottom:calc(34px + env(safe-area-inset-bottom));z-index:2;display:flex;
+ align-items:center;gap:6px;padding:6px;border-radius:999px;
+ background:rgba(10,6,36,.82);border:1px solid rgba(255,255,255,.35)}
+.flv-zoom-bar148 button{width:48px;height:48px;border-radius:50%;
+ border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;
+ font-weight:900;cursor:pointer;padding:0}
+.flv-zoom-bar148 button:disabled{opacity:.35;cursor:default}
+.flv-zoom-bar148 button:focus-visible{outline:3px solid #00f5d4;outline-offset:1px}
+.flv-zoom-pct148{min-width:58px;text-align:center;color:#fff;
+ font-weight:900;font-variant-numeric:tabular-nums}
+.flv-zoom-status148{position:absolute;left:16px;right:16px;top:45%;
+ z-index:2;margin:0;text-align:center;color:#fff;font-weight:800;
+ font-size:16px;line-height:1.4}
+.flv-zoom-status148[hidden],.flv-zoom-retry148[hidden]{display:none!important}
+.flv-zoom-retry148{position:absolute;left:50%;transform:translateX(-50%);
+ top:calc(45% + 64px);z-index:2;min-height:48px;border-radius:999px;
+ border:0;background:linear-gradient(90deg,#ff2e93,#9d4edd);color:#fff;
+ font:inherit;font-weight:900;padding:10px 20px;cursor:pointer}
+.flv-zoom-hint148{position:absolute;left:0;right:0;
+ bottom:calc(8px + env(safe-area-inset-bottom));margin:0;text-align:center;
+ color:rgba(255,255,255,.75);font-size:12px;font-weight:700;pointer-events:none}
+html[data-flv-contrast="on"] .flv-lupe148,
+html[data-flv-contrast="on"] .flv-lupe-row148 button,
+html[data-flv-contrast="on"] .flv-zoom-bar148,
+html[data-flv-contrast="on"] .flv-zoom-bar148 button,
+html[data-flv-contrast="on"] .flv-zoom-close148{
+ background:#000;color:#fff;border:2px solid #fff;box-shadow:none}
+@media(forced-colors:active){
+ .flv-lupe148,.flv-lupe-row148 button,.flv-zoom-bar148,
+ .flv-zoom-bar148 button,.flv-zoom-close148{
+  background:ButtonFace;color:ButtonText;border:1px solid ButtonText;
+  box-shadow:none}}
+/* ===== Snapshot148 KI9 (10281-10290) =====
+   Preset-Variablen auch ohne data-flv-preset (vor ui147.js
+   kein ungueltiges var()), Preset wirkt in Chat/Live/Profil,
+   Filterfarben nach Titel+Daily, Offline verdeckt nie Nav. */
+:root{--flv-violet:#9D4EDD;--flv-blue:#2D7DFF}
+/* Entdecken-Buttons: nth-child war durch Titel/Daily versetzt */
+.homeDiscover button:not(.daily147):nth-of-type(2){
+ border-color:color-mix(in srgb,var(--flv-pink) 65%,transparent);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.4),
+ 0 0 16px color-mix(in srgb,var(--flv-pink) 35%,transparent)}
+.homeDiscover button:not(.daily147):nth-of-type(3){
+ border-color:color-mix(in srgb,var(--flv-cyan) 60%,transparent);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.4),
+ 0 0 16px color-mix(in srgb,var(--flv-cyan) 30%,transparent)}
+.homeDiscover button:not(.daily147):nth-of-type(4){
+ border-color:color-mix(in srgb,var(--flv-violet) 70%,transparent);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.4),
+ 0 0 16px color-mix(in srgb,var(--flv-violet) 40%,transparent)}
+/* Suche: nur ein Fokus-Ring (Formular), nicht doppelt */
+#homeSearchInput:focus-visible{outline:none!important}
+#homeSearch:focus-within{outline:3px solid var(--flv-cyan);
+ outline-offset:2px}
+/* Preset in Bereichen (hoehere Spezifitaet als Bereichs-CSS,
+   nur Oberflaeche, nie Fotos; kein Blur auf Scroll-Listen) */
+html[data-flv-preset][data-flv-page="chat"] .flvc-tab.on,
+html[data-flv-preset][data-flv-page="profile"] .flv-tabs button.on{
+ background:linear-gradient(100deg,
+  color-mix(in srgb,var(--flv-pink) 72%,transparent),
+  color-mix(in srgb,var(--flv-violet) 68%,transparent) 55%,
+  color-mix(in srgb,var(--flv-blue) 62%,transparent));
+ color:#fff;border-color:transparent;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.45),
+ 0 0 18px color-mix(in srgb,var(--flv-pink) 40%,transparent)}
+html[data-flv-preset][data-flv-page="live"] .topbar{
+ border-bottom:1px solid color-mix(in srgb,var(--flv-violet) 65%,transparent);
+ box-shadow:0 10px 28px rgba(0,0,0,.42),
+ 0 1px 18px color-mix(in srgb,var(--flv-pink) 35%,transparent)}
+html[data-flv-preset][data-flv-page="live"] .brand-word span{
+ color:var(--flv-pink)}
+/* Dezent: Bereichs-Glow aus, Farbe bleibt dezent */
+html[data-flv-discreet="on"][data-flv-page="chat"] .flvc-tab.on,
+html[data-flv-discreet="on"][data-flv-page="profile"] .flv-tabs button.on,
+html[data-flv-discreet="on"][data-flv-page="live"] .topbar{
+ box-shadow:none!important}
+html[data-flv-discreet="on"] .homeDiscover button{
+ box-shadow:none!important}
+/* Kontrast schlaegt Preset auch in Bereichen */
+html[data-flv-contrast="on"][data-flv-page="chat"] .flvc-tab.on,
+html[data-flv-contrast="on"][data-flv-page="profile"] .flv-tabs button.on,
+html[data-flv-contrast="on"][data-flv-page="live"] .topbar{
+ background:#050510!important;color:#fff!important;
+ border:2px solid #fff!important;box-shadow:none!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-flv-contrast="on"] .homeDiscover button{
+ box-shadow:none!important}
+/* Offline-Hinweis: reine Statusmeldung, nie Tipp-Blocker,
+   ueber der Bottom-Nav statt darauf */
+.flv-offline{pointer-events:none}
+body:has(#nav) .flv-offline{
+ bottom:calc(92px + env(safe-area-inset-bottom))}
+@media(forced-colors:active){
+ .homeDiscover button:not(.daily147){border:1px solid ButtonText}}
