@@ -1,10 +1,16 @@
+// Snapshot 146 (KI6 10051-10060): genau 8 Spiele,
+// Melden/Blockieren im Spiele-Raum (echte Menschen,
+// nie Bot/selbst, 2-Schritt, Server-ok zaehlt), Shell-
+// Leave auch open-/leave- mit _/Ziffern (Spiele selbst
+// nie), Avatar decoding async. Version/mensch3d145
+// unveraendert (Integrator ->146). Basis 145:
 // Snapshot 145 (KI6 9951-9960): genau 8 Spiele, EIN
 // Zauber-Wuerfel Mitte (145-Klassen/data-center-die145,
 // Modul FlivantoMensch3D145, rollCenterDie145/knock145/
 // cancel145), gerade ueber Brett+zurueck, Figuren um+
 // gleiches Feld auf, sequentiell, 10s, Haus-Wuerfel weg,
 // Raum Tab/App/Back beendet genau 1, mensch3d145.js
-// statt 144, Version -141, Refs ?v=141. Basis 144:
+// statt 144, Version -141, Refs ?v=142. Basis 144:
 // Snapshot 144 (KI5, 9841-9850): genau 8 Spiele,
 // EIN Zauber-Wuerfel Mitte (144-Klassen/data-center-
 // die144, Modul FlivantoMensch3D144, rollCenterDie144/
@@ -4568,17 +4574,23 @@
       // die Shell Spiele ausdruecklich verliess/oeffnete
       // einen anderen Bereich. Nur tab/area-change mit
       // Ziel Spiele selbst beendet nie.
+      // 146: Suffix mit _/Ziffern (open-mein_profil,
+      // open-wallet2, leave-spiele_raum) beendete den
+      // Raum nicht (Regex nur [a-z-]). Normalisiert
+      // vergleichen: open-<Spiele> nie, sonst immer;
+      // leave/leave-<x> immer.
+      var suffix146 = function (pre146) {
+        return type129.indexOf(pre146) === 0
+          ? type129.slice(pre146.length)
+              .replace(/[-_\s]+/g, '') : null; };
+      var openSuffix146 = suffix146('flivanto:open-');
       var leaveGames142 =
-        type129 === 'flivanto:leave-games' ||
-        /^flivanto:open-(home|dating|chat|live|profile|news|wallet|support|admin|settings)$/
+        /^flivanto:leave([-_][a-z0-9][a-z0-9_-]*)?$/
           .test(type129) ||
-        // 143: generisch - open-<jeder andere Bereich>
-        // (gifts/goals/...) + leave/leave-<x> ohne target
-        // beendeten den Raum nicht. Spiele selbst nie.
-        (/^flivanto:open-[a-z][a-z-]*$/.test(type129) &&
-          !/^flivanto:open-(games|spiele|game|games-room|spiele-raum)$/
-            .test(type129)) ||
-        /^flivanto:leave(-[a-z][a-z-]*)?$/.test(type129);
+        (openSuffix146 !== null && openSuffix146 !== '' &&
+          ['games','spiele','game','gamesroom',
+           'spieleraum','gameroom']
+            .indexOf(openSuffix146) < 0);
       if (leaveGames142 ||
           ((type129 === 'flivanto:tab-change' ||
             type129 === 'flivanto:area-change')
@@ -5680,7 +5692,7 @@
     var url = safeAvatarUrl(p.avatar_url || p.host_avatar_url);
     if (!url) return '<span class="' + cls + '" aria-hidden="true">' + initial + '</span>';
     return '<span class="' + cls + '"><img data-avatar="1" data-initial="' + initial +
-      '" src="' + esc(url) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
+      '" src="' + esc(url) + '" alt="" loading="lazy" decoding="async" width="64" height="64" referrerpolicy="no-referrer"></span>';
   }
   // Kaputtes/fehlendes Bild ehrlich durch Initiale ersetzen.
   document.addEventListener('error', function (e) {
@@ -6612,6 +6624,27 @@
     // einen Bot-Platz uebernehmen – dann bleibt sie sichtbar.
     if (box.classList) box.classList.toggle('has-takeover',
       !!(canTakeover && bots.length));
+    // 146 Melden/Blockieren im Raum (Zusatz Bauplan):
+    // nur echte andere Menschen mit user_id+username,
+    // nie Bot/Test-Fake/selbst. 2-Schritt wie Live,
+    // Erfolg nur bei Server-ok, Meldung blockiert nicht
+    // und ist nicht anonym, Blockieren dauerhaft.
+    var safety146 = function (p146) {
+      var uid146 = Number(p146 && p146.user_id);
+      if (!p146 || p146.kind === 'ai' || p146.is_ai ||
+          !p146.username || p146.id === roomMeId ||
+          !Number.isSafeInteger(uid146) || uid146 <= 0)
+        return '';
+      var nm146 = esc(displayName(p146));
+      return ' <button type="button" class="detailbtn safety146" data-safety146="report" data-uid146="' +
+        uid146 + '" data-un146="' + esc(p146.username) +
+        '" data-name146="' + nm146 + '" aria-label="' + nm146 +
+        ' melden">🚩 Melden</button>' +
+        ' <button type="button" class="detailbtn safety146" data-safety146="block" data-uid146="' +
+        uid146 + '" data-un146="' + esc(p146.username) +
+        '" data-name146="' + nm146 + '" aria-label="' + nm146 +
+        ' blockieren">⛔ Blockieren</button>';
+    };
     var seatHtml = seated.slice(0, 20).map(function (p, seatIdx73) {
       return '<li class="' + (p.kind === 'ai' ? 'botseat' : '') + '"><span class="person">' +
         avatarHtml(p) + '<span>' + esc(displayName(p)) +
@@ -6628,7 +6661,8 @@
               ' übernehmen (Punkte/' + seatKeepWord(room.gameType) + ' bleiben)</button>'
             : '<button type="button" class="detailbtn" data-focus-key="takeover-wait-' + seatIdx73 + '" data-takeover-seat="" data-takeover-bot=""' +
               (roomBusy ? ' disabled' : '') + '>' +
-              'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') + '</li>';
+              'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') +
+        safety146(p) + '</li>';
     }).join('');
     for (var i = 0; i < free; i++)
       seatHtml += '<li class="freeseat"><span>○ Freier Platz – Code teilen oder Bot hinzufügen</span></li>';
@@ -6638,13 +6672,25 @@
     setHtml($('spectatorList'), spectators.slice(0, 100).map(function (p) {
       return '<li><span class="person">' + avatarHtml(p) + '<span>' +
         esc(displayName(p)) + ' 👁️ Zuschauer' +
-        (p.id === roomMeId ? ' (du)' : '') + '</span></span></li>';
+        (p.id === roomMeId ? ' (du)' : '') + '</span></span>' +
+        safety146(p) + '</li>';
     }).join('') + (cnt102.spectators > Math.min(100, spectators.length)
       ? '<li>… und ' + (cnt102.spectators -
           Math.min(100, spectators.length)) + ' weitere Zuschauer.</li>'
       : '') || '<li>Noch keine Zuschauer.</li>');
     $('playerList').querySelectorAll('[data-takeover-seat]').forEach(function (b) {
       b.onclick = function () { return takeoverSeat(b.dataset.takeoverSeat, b.dataset.takeoverBot); };
+    });
+    // 146: Melden/Blockieren verdrahten (beide Listen).
+    [ $('playerList'), $('spectatorList') ].forEach(function (list146) {
+      if (!list146 || !list146.querySelectorAll) return;
+      list146.querySelectorAll('[data-safety146]').forEach(function (b146) {
+        b146.onclick = function () {
+          return safetyAction146(b146.dataset.safety146,
+            Number(b146.dataset.uid146), b146.dataset.un146,
+            b146.dataset.name146, b146);
+        };
+      });
     });
     // 524: Host steuert Bots nur im Warteraum (Server-Regel).
     var hostBots = $('hostBots');
@@ -6731,6 +6777,68 @@
         pendingFocusKey70 = null;
       }
     }
+  }
+  // 146 Melden/Blockieren: 1. Tipp scharf + ehrliche
+  // Folge, 2. Tipp sendet an echte Endpunkte
+  // (/api/report bzw. /api/block, CSRF-Header wie
+  // roomApi). Kein Fake-Erfolg: nur Server-ok meldet
+  // Erfolg, Fehler ehrlich, Doppel-Tipp gesperrt.
+  var safetyArm146 = { kind: '', uid: 0, at: 0 };
+  var safetyBusy146 = Object.create(null);
+  async function safetyAction146(kind, uid, username, name, btn) {
+    if ((kind !== 'report' && kind !== 'block') ||
+        !Number.isSafeInteger(uid) || uid <= 0 || !username ||
+        safetyBusy146[uid]) return;
+    if (safetyArm146.kind !== kind || safetyArm146.uid !== uid ||
+        Date.now() - safetyArm146.at > 6000) {
+      safetyArm146 = { kind: kind, uid: uid, at: Date.now() };
+      if (btn) btn.textContent = kind === 'report'
+        ? '🚩 Wirklich melden?' : '⛔ Wirklich blockieren?';
+      roomMsg(kind === 'report'
+        ? '🚩 ' + name + ' melden? Nochmal tippen. Die Meldung geht ans Team, ist nicht anonym und blockiert niemanden.'
+        : '⛔ ' + name + ' blockieren? Nochmal tippen. Gilt dauerhaft, bis du es im Profil aufhebst, und trennt komplett.');
+      return;
+    }
+    safetyArm146 = { kind: '', uid: 0, at: 0 };
+    safetyBusy146[uid] = true;
+    if (btn) btn.disabled = true;
+    try {
+      var roomId146 = currentRoom && currentRoom.id;
+      var game146 = currentRoom && currentRoom.gameType;
+      var r146 = await fetch(kind === 'report'
+        ? '/api/report' : '/api/block', {
+        method: 'POST', credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json',
+          'x-flivanto-csrf': '1' },
+        body: JSON.stringify(kind === 'report' ? {
+          reason: 'Verhalten im Spiele-Raum',
+          details: 'Meldung aus dem Spiele-Raum' +
+            (game146 ? ' (' + game146 + ')' : '') +
+            (roomId146 ? ', Raum ' + roomId146 : '') + '.',
+          target_username: username, target_type: 'user',
+          context: 'chat'
+        } : { target_user_id: uid })
+      });
+      var d146 = {};
+      try { d146 = await r146.json(); } catch (e146) {}
+      if (!r146.ok || d146.ok === false)
+        throw new Error(d146.error ||
+          ('Server-Antwort ' + r146.status));
+      roomMsg(kind === 'report'
+        ? '🚩 Meldung zu ' + name + ' erhalten – das Team prüft sie. Niemand wurde dadurch blockiert.'
+        : '⛔ ' + name + ' blockiert. Aufheben geht im Profil unter Blockierte.');
+      if (kind === 'block' && typeof loadPublicRooms === 'function')
+        loadPublicRooms(true);
+    } catch (e146b) {
+      roomMsg('⚠️ ' + (kind === 'report' ? 'Melden' : 'Blockieren') +
+        ' ging gerade nicht: ' +
+        (e146b && e146b.message ? e146b.message : 'Netzwerkfehler') +
+        ' – es wurde nichts gesendet/geändert.');
+      if (btn) { btn.disabled = false;
+        btn.textContent = kind === 'report'
+          ? '🚩 Melden' : '⛔ Blockieren'; }
+    } finally { delete safetyBusy146[uid]; }
   }
   function seatPerson(room, seat, extra) {
     // 121: Sitz-Typ Zahl vs String (turn_seat 0) fand die
@@ -7963,8 +8071,8 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
-        '<div class="mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d142="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d146-wrap mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d146="1" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d146-wrap mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d146="1" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d142="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -14797,6 +14905,27 @@
     var text = '🎮 Spiel mit mir bei Flivanto! Raum-Code: ' + shareCode79 +
       (link ? '\n' + link : '');
     try {
+      /*146 Wuerfel/Spiele-Share-Card: echtes Bild mit Spiel
+         + Raum-Code (Einladung ist der Zweck), sonst Dialog,
+         sonst Text-Fallback unten. */
+      try {
+        if (window.parent !== window && window.parent.flvShareCard146) {
+          var g146 = games.find(function (x) { return currentRoom && x.type === currentRoom.gameType; });
+          var gameTitle146 = g146 ? g146.title : 'Flivanto Spiel';
+          var r146 = await window.parent.flvShareCard146({ kind: 'spiel', emoji: '🎲',
+            title: 'Spiel mit mir bei Flivanto',
+            lines: [String(gameTitle146), 'Raum-Code: ' + shareCode79],
+            url: link || location.origin + '/' });
+          if (r146 === 'downloaded' && currentRoom)
+            roomMsg('✓ Spiel-Karte heruntergeladen, Einladung kopiert.');
+          return;
+        }
+      } catch (e146) { /* Dialog/Text-Fallback unten */ }
+      if (window.flvShareCard) {
+        await window.flvShareCard({ icon: '🎲',
+          title: 'Spiele-Raum', text: '🎮 Spiel mit mir bei Flivanto! Raum-Code: ' + shareCode79, url: link || undefined });
+        return;
+      }
       if (navigator.share) { await navigator.share({ title: 'Flivanto Spiele-Raum', text: text, url: link || undefined }); return; }
       throw new Error('no share');
     } catch (e) {
@@ -16357,7 +16486,27 @@
         mensch3d120.knockPose145(240, 0).lean === 0 &&
         games.length === 8 && catalogOk;
     }
-    var ok = catalogOk && games.length === 8 && ludoOk145 &&
+    // Snapshot 146: mensch3d146 + 145-Aliase.
+    var ludoOk146 = false;
+    if (mensch3d120 && mensch3d120.diceRollPlan146) {
+      var plan146 = mensch3d120.diceRollPlan146(1, 360);
+      ludoOk146 =
+        mensch3d120.version146 === 146 &&
+        mensch3d120.appVersion146 === '2027.01.02-142' &&
+        mensch3d120.version145 === 145 &&
+        mensch3d120.boardDice146 === false &&
+        mensch3d120.houseDice146 === false &&
+        mensch3d120.dice146.count === 1 &&
+        mensch3d120.dice146.position === 'center' &&
+        mensch3d120.turn146.turnMs === 10000 &&
+        mensch3d120.touch146.minPx >= 48 &&
+        typeof mensch3d120.rollCenterDie146 === 'function' &&
+        typeof mensch3d120.knock146 === 'function' &&
+        typeof mensch3d120.cancelDieRoll146 === 'function' &&
+        plan146.straight === true && plan146.orbit === false &&
+        games.length === 8 && catalogOk;
+    }
+    var ok = catalogOk && games.length === 8 && ludoOk146 && ludoOk145 &&
       ludoOk144 &&
       ludoOk143 &&
       ludoOk141 &&
