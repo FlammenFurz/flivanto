@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="de">
-<head><script src="/fehler.js?v=141"></script>
+<head><script src="/fehler.js?v=142"></script><link rel="stylesheet" href="/ui146.css?v=142"><script src="/ui146.js?v=142" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#060218">
   <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=141" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=141"><link rel="manifest" href="/manifest.webmanifest?v=141">
-  <link rel="stylesheet" href="./live.css?v=141">
-  <!-- Snapshot 145 (KI5, 9941-9950): Fullscreen-Methode frisch + WebKit-Fallback, F nie bei IME/Textbox, Grid20 Avatar/Label an Buehnenbreite, 71 Geschenke stabiler Retry + Konto-Pending, Auto-Live kaputte Zeile killt Liste nicht, TURN eingerichtet statt aktiv + Env-Validierung, Chat-Eingabe min. 72px auf 320px. ?v=141 Integrator bumpt. -->
+  <link rel="icon" href="/icon.svg?v=142" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=142"><link rel="manifest" href="/manifest.webmanifest?v=142">
+  <link rel="stylesheet" href="./live.css?v=142">
+  <!-- Snapshot 146 (KI5, 10041-10050): Fullscreen-Fehler nur eigenes Element + Dock an 9:16-Buehne, Follow nur Symbol, Grid-Kacheln min-width:0 bis 20, Geschenk-/Herz-Echo strikt, Auto-Liste ohne ended/Junk-ID, Zuschauer nur echte Zahlen, Shell-versteckt stoppt Kamera/Mikro (Intersection), TURN turns nur TCP + Zugangsdaten ohne Steuerzeichen, Lobby-Avatar nur host_id. ?v=142 Integrator bumpt auf 142. -->
+  <!-- Snapshot 145 (KI5, 9941-9950): Fullscreen-Methode frisch + WebKit-Fallback, F nie bei IME/Textbox, Grid20 Avatar/Label an Buehnenbreite, 71 Geschenke stabiler Retry + Konto-Pending, Auto-Live kaputte Zeile killt Liste nicht, TURN eingerichtet statt aktiv + Env-Validierung, Chat-Eingabe min. 72px auf 320px. ?v=142 Integrator bumpt. -->
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -31,6 +32,7 @@
           </ul>
         </section>
         <button id="liveExplainerShowBtn" class="secondary compact live-explainer-show" type="button" hidden>❓ Live kurz erklärt</button>
+        <section id="liveEvents146" class="live-events146" aria-labelledby="liveEventsHeading146"><h2 id="liveEventsHeading146">📅 Live-Events</h2><div id="liveEventsList146"><p class="empty">Events werden geladen …</p></div></section>
         <div class="preview-wrap" id="previewWrap" role="button" tabindex="0" aria-label="Kamera und Mikrofon für die Vorschau einschalten" title="Kamera antippen">
           <video id="localPreviewBg" class="preview-bg" autoplay muted playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
           <video id="localPreview" autoplay muted playsinline disablepictureinpicture aria-label="Kamera-Bild"></video>
@@ -68,7 +70,7 @@
                 <div class="host-pill">
                   <span class="host-avatar" id="hostAvatar" aria-hidden="true">F</span>
                   <span class="host-meta"><strong id="hostName">Host</strong><small id="hostHearts">♥ 0</small></span>
-                  <button id="followHostBtn" class="follow-btn" type="button" hidden>Folgen</button>
+                  <button id="followHostBtn" class="follow-btn" type="button" hidden aria-label="Host folgen" title="Folgen">➕</button>
                 </div>
                 <div class="stage-top-right">
                   <button class="viewer-pill" id="viewerPill" type="button" title="Zuschauer anzeigen" aria-label="Zuschauer anzeigen">👁 0</button>
@@ -193,6 +195,7 @@
             <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
               <div class="panel-head"><h2 id="playersHeading" tabindex="-1">🙋 Gäste &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
               <button id="guestRequestBtn" class="primary compact" type="button" hidden>🙋 Gast werden</button>
+              <div id="liveKeywordsWrap146" class="live-keywords146" hidden><label>🚫 Stichwort-Filter <input id="liveKeywords146" maxlength="1000" placeholder="Wort1, Wort2" autocomplete="off" aria-label="Stichworte, durch Komma getrennt"></label><button id="liveKeywordsSave146" class="mini" type="button">Speichern</button><small>Nachrichten mit diesen Stichworten werden gestoppt (Host ausgenommen).</small></div>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
               <h3 class="viewer-heading">👁 Zuschauer <span id="viewerCount" class="badge">0</span></h3>
@@ -224,7 +227,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=141"></script>
-  <script src="./live.js?v=141"></script>
+  <script src="./games.js?v=142"></script>
+  <script src="./live.js?v=142"></script>
 </body>
 </html>

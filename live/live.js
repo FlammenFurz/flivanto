@@ -47,6 +47,7 @@
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
+    modArm146:{kind:'',id:0,at:0}, modBusy146:new Set(), eventsAt146:0, eventsLoading146:false, // 146 Zusatz Host/Mod + Events
     mediaAutoRetryAt:0, hintTimer:null, giftArm:{name:'',at:0}, giftArmTimer:null,
     chatNew140:0, roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, roomsNextAttemptAt:0, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
@@ -125,7 +126,9 @@
   // 93 100x: Zaehler vom Server nie als NaN/negativ anzeigen - ein
   // kaputter likes_count machte likesShown per Math.max(NaN) fuer die
   // ganze Sitzung zu "♥ NaN".
-  function countOf(v){ const n = Number(v); return Number.isFinite(n) ? Math.max(0,Math.floor(n)) : 0; }
+  function countOf(v){ // 146 (10046): nur echte Zahlen zaehlen - true/'7'/[] waren Fake-Zaehler (1/7/0)
+    return typeof v === 'number' && Number.isFinite(v)
+      ? Math.min(Number.MAX_SAFE_INTEGER,Math.max(0,Math.floor(v))) : 0; }
   /* 114 (6816): Zaehler/Status quasi live, aber ohne Flackern -
      Poll (2 s) / Auto-Liste (5 s) schreiben Text/Aria nur bei
      echter Aenderung ins DOM. */
@@ -198,7 +201,7 @@
   function avatarHtml(p, cls = 'player-avatar'){
     const url = avatarUrlOf(p);
     return `<div class="${cls}" aria-hidden="true">${url
-      ? `<img src="${esc(url)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial(p))}">`
+      ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-img data-initial="${esc(initial(p))}">`
       : esc(initial(p))}</div>`;
   }
   /* Kaputtes/fehlendes Bild -> Initialen statt leerem Kreis oder
@@ -860,7 +863,7 @@
     const out = [];
     for(const srv of (Array.isArray(list) ? list : [])){
       const urls = (Array.isArray(srv?.urls) ? srv.urls : [srv?.urls])
-        .filter(u=>typeof u === 'string' && !/^turns?:/.test(u));
+        .filter(u=>typeof u === 'string' && !/^turns?:/i.test(u)); // 146 (10048) TURN: gross zaehlt auch
       if(urls.length) out.push({urls: urls.length === 1 ? urls[0] : urls});
     }
     return out;
@@ -904,6 +907,8 @@
       const m = /^(stun|turn|turns):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/i.exec(u);
       if(!m) return false;
       if(m[1].toLowerCase() === 'stun' && m[4]) return false; // STUN kennt kein ?transport
+      // 146 (10048): turns (TLS) nur TCP - udp wirft in RTCPeerConnection
+      if(m[1].toLowerCase() === 'turns' && /transport=udp/i.test(m[4] || '')) return false;
       if(m[3] !== undefined && (Number(m[3]) < 1 || Number(m[3]) > 65535)) return false;
       return !m[2].includes('..');
     };
@@ -913,9 +918,9 @@
     for(const srv of servers.slice(0,128)){ // 145 (9945) TURN auch hinter 32 STUN-Zeilen finden, Liste bleibt gedeckelt
       if(!srv || typeof srv !== 'object') continue;
       const hasCred138 = typeof srv.username === 'string' && srv.username.length >= 1
-        && srv.username.length <= 512
+        && srv.username.length <= 512 && !/[\u0000-\u001f\u007f]/.test(srv.username) // 146 (10048)
         && typeof srv.credential === 'string' && srv.credential.length >= 1
-        && srv.credential.length <= 512;
+        && srv.credential.length <= 512 && !/[\u0000-\u001f\u007f]/.test(srv.credential);
       const urls = [...new Set((Array.isArray(srv.urls) ? srv.urls : [srv.urls])
         .filter(u=>iceUrlOk138(u) && (hasCred138 || !/^turns?:/i.test(u)))
         .map(iceNorm145))].slice(0,8); // 145 Dubletten fressen keine der 8 Plaetze
@@ -1724,11 +1729,20 @@
       // 145 (9944): Eine kaputte Zeile (Alt-/Teilantwort) darf
       // nicht die ganze Auto-Liste als Fehler loeschen - sie
       // faellt unten raus, echte Lives bleiben quasi live.
+      // 146 (10045): Beendete/kaputte Zeilen sind kein Live - Status
+      // ended, Bool-/Objekt-ID oder Leer-ID fliegen raus, echte bleiben.
       data.live = data.live.filter(r=>r && typeof r === 'object'
-        && r.id != null && String(r.id) !== '');
+        && (typeof r.id === 'string' ? r.id.trim() !== ''
+          : Number.isSafeInteger(r.id) && r.id > 0)
+        && (r.status == null || r.status === 'live'));
       if(data.current_live != null
-         && (typeof data.current_live !== 'object' || data.current_live.id == null))
-        data.current_live = null; // kein Fake-Rejoin aus kaputter Zeile
+         && (typeof data.current_live !== 'object'
+           || !(typeof data.current_live.id === 'string'
+             ? data.current_live.id.trim() !== ''
+             : Number.isSafeInteger(data.current_live.id) && data.current_live.id > 0)
+           || (data.current_live.status != null
+             && data.current_live.status !== 'live')))
+        data.current_live = null; // 146 (10045) kein Fake-Rejoin aus kaputter/beendeter Zeile
       rememberIce(data);
       // 113: Doppelte Server-Zeilen desselben Lives zaehlen/zeigen
       // nur einmal, sonst stimmte die Zahl oben nicht zur Liste.
@@ -1760,6 +1774,7 @@
       // den laufenden Vorgang schreiben ("Live wird geoeffnet …").
       if(!state.room && !state.busy) setConnection(true,'Verbunden');
       renderRooms();
+      window.FlivantoLiveEvents146?.(); // 146 Events quasi live, gedrosselt
       state.currentLive = data.current_live || null;
       if(els.rejoinBtn){
         const show = !!state.currentLive && !state.room;
@@ -1837,13 +1852,18 @@
     // Fehlt die Teilnehmerliste, ist die Zahl unbekannt – dann
     // ehrlich weglassen statt eine erfundene 0 anzuzeigen.
     const hasParts = Array.isArray(room.participants);
-    const viewersTxt = hasParts || (room.viewer_count != null && Number.isFinite(Number(room.viewer_count)))
+    const viewersTxt = hasParts || (Number.isSafeInteger(room.viewer_count) && room.viewer_count >= 0) // 146 (10046)
       ? ' · ' + viewerCountOf(room) + ' Zuschauer' : '';
     const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Live' : '';
     const hostPerson = {display_name: room.host_display_name, username: room.host_username,
       is_test_bot: room.host_is_test_bot,
+      // 146 (10049): Avatar nur von der host_id-Zeile - eine Extra-
+      // Host-Zeile (andere ID) zeigte sonst ein fremdes Bild als Host.
       avatar_url: room.host_avatar_url
-        || (Array.isArray(room.participants) ? room.participants : []).find(x=>x?.role === 'host')?.avatar_url}; // 102 Nicht-Array crasht Lobby nicht
+        || (Array.isArray(room.participants) ? room.participants : [])
+          .find(x=>x && typeof x === 'object'
+            && Number(x.user_id) === Number(room.host_id)
+            && Number(room.host_id) > 0)?.avatar_url}; // 102 Nicht-Array crasht Lobby nicht
     return {
       title: capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80),
       meta: nameOf(hostPerson) + viewersTxt + videoTxt,
@@ -1854,7 +1874,7 @@
     wrap.textContent = '';
     if(!data.avatarUrl){ wrap.textContent = data.initial; return; }
     const img = document.createElement('img');
-    img.src = data.avatarUrl; img.alt = ''; img.loading = 'lazy';
+    img.src = data.avatarUrl; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer'; /*146*/
     img.setAttribute('data-avatar-img','');
     img.dataset.initial = data.initial; // kaputtes Bild -> Initialen (globaler Handler)
     wrap.appendChild(img);
@@ -2133,8 +2153,9 @@
     // Host/Gaeste zaehlen nicht mit). Kein max() mit viewer_count: ein
     // groesserer Zaehler wuerde Leute zeigen, die nicht (mehr) da sind.
     if(Array.isArray(room?.participants)) return viewers(room).length;
-    const counted = Number(room?.viewer_count);
-    return Number.isFinite(counted) ? Math.max(0,Math.floor(counted)) : 0;
+    // 146 (10046): Fallback nur sichere ganze Zahl, nie true/'7'/1e20
+    return Number.isSafeInteger(room?.viewer_count) && room.viewer_count >= 0
+      ? room.viewer_count : 0;
   }
   function showReconnect(on,text){
     if(!els.reconnectBar) return;
@@ -2706,6 +2727,13 @@
     state.likesShown = Math.max(state.likesShown,countOf(room.likes_count)); // 93
     setText(els.likeCount,'♥ ' + state.likesShown.toLocaleString('de-DE'));
     renderHostPill(room);
+    // 146 Zusatz Wortfilter: nur Host sieht/setzt Stichworte (Server
+    // liefert keywords nur dem Host); Tippen wird nie ueberschrieben.
+    const kw146 = $('#liveKeywords146'), kwWrap146 = $('#liveKeywordsWrap146');
+    if(kwWrap146) kwWrap146.hidden = !isHost();
+    if(kw146 && isHost() && document.activeElement !== kw146
+       && typeof room.keywords === 'string' && kw146.value !== room.keywords)
+      kw146.value = room.keywords;
     setText(els.viewerPill,'👁 ' + viewerCountOf(room).toLocaleString('de-DE'));
     setAriaLabel(els.viewerPill,viewerCountOf(room) + ' Zuschauer anzeigen');
     const ogb = $('#overlayGuestsBtn');
@@ -2881,7 +2909,11 @@
     els.followHostBtn.disabled = requested || state.followBusy;
     els.followHostBtn.classList.toggle('is-busy',state.followBusy);
     els.followHostBtn.classList.toggle('is-following', following === true || requested);
-    setText(els.followHostBtn,requested ? 'Angefragt' : following ? 'Folge ich' : 'Folgen');
+    // 146 (10042): kleines textfreies Symbol, Text nur Aria/Title
+    setText(els.followHostBtn,requested ? '⏳' : following ? '✓' : '➕');
+    setAriaLabel(els.followHostBtn,requested ? 'Follow angefragt'
+      : following ? 'Du folgst dem Host, tippen zum Entfolgen' : 'Host folgen');
+    els.followHostBtn.title = requested ? 'Angefragt' : following ? 'Folge ich' : 'Folgen';
     els.followHostBtn.dataset.following = following ? '1' : '0';
   }
   async function toggleFollowHost(){
@@ -2980,7 +3012,7 @@
              && Date.now() >= Number(tileAvatar.dataset.avatarRetryAt || 0))){
         tileAvatar.dataset.key = tileKey;
         tileAvatar.innerHTML = tileUrl
-          ? `<img src="${esc(tileUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial(person))}">`
+          ? `<img src="${esc(tileUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-img data-initial="${esc(initial(person))}">`
           : esc(initial(person));
       }
       setText(tile.querySelector('.tile-label'),nameOf(person) + premiumMark(person) + (person.role === 'host' ? ' · Host' : ''));
@@ -3090,6 +3122,79 @@
       }
     }
   }
+  /* 146 Zusatz: Mute/Kick echt fuer Host/Mod, Mod ernennen nur Host.
+     Server prueft Rechte/D1 (live/mute, live/kick, live/moderator);
+     Erfolg nur mit passendem Echo, zwei Schritte wie Melden. */
+  function moderatorIds146(){
+    return new Set((Array.isArray(state.room?.moderator_ids)
+      ? state.room.moderator_ids : [])
+      .map(Number).filter(id=>Number.isSafeInteger(id) && id > 0));
+  }
+  function modButtons146(p){
+    const id = Number(p?.user_id);
+    if(!canModerate() || !p || p.is_me || id === Number(state.me?.user_id)
+       || id === Number(state.room?.host_id)
+       || !(Number.isSafeInteger(id) && id > 0)) return '';
+    const busy = state.modBusy146.has(id);
+    const armed = kind => state.modArm146.kind === kind
+      && state.modArm146.id === id && Date.now() - state.modArm146.at < 6000;
+    const isMod = moderatorIds146().has(id);
+    return `<button class="mini safety-btn${armed('mute') ? ' is-armed' : ''}" type="button" data-mod-mute="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} 10 Minuten stummschalten" title="10 Min. stumm" ${busy ? 'disabled aria-busy="true"' : ''}>${armed('mute') ? 'Stumm?' : '🔇'}</button>`
+      + `<button class="mini safety-btn${armed('kick') ? ' is-armed' : ''}" type="button" data-mod-kick="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} aus diesem Live werfen" title="Rauswerfen" ${busy ? 'disabled aria-busy="true"' : ''}>${armed('kick') ? 'Raus?' : '🚪'}</button>`
+      + (isHost() ? `<button class="mini safety-btn" type="button" data-mod-toggle="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} ${isMod ? 'als Moderator entfernen' : 'zum Moderator machen'}" title="${isMod ? 'Mod entfernen' : 'Mod machen'}" ${busy ? 'disabled aria-busy="true"' : ''}>${isMod ? '🛡️✓' : '🛡️'}</button>` : '');
+  }
+  function bindModButtons146(root){
+    if(!root) return;
+    $$('[data-mod-mute]',root).forEach(b=>b.onclick=()=>modAction146('mute',Number(b.dataset.modMute),b.dataset.modName || ''));
+    $$('[data-mod-kick]',root).forEach(b=>b.onclick=()=>modAction146('kick',Number(b.dataset.modKick),b.dataset.modName || ''));
+    $$('[data-mod-toggle]',root).forEach(b=>b.onclick=()=>modAction146('mod',Number(b.dataset.modToggle),b.dataset.modName || ''));
+  }
+  async function modAction146(kind,userId,name){
+    if(!state.room || !canModerate() || state.modBusy146.has(userId)
+       || !(Number.isSafeInteger(userId) && userId > 0)
+       || userId === Number(state.room.host_id)
+       || userId === Number(state.me?.user_id)) return;
+    if(kind === 'mod' && !isHost()) return;
+    if(kind !== 'mod' && !(state.modArm146.kind === kind
+        && state.modArm146.id === userId
+        && Date.now() - state.modArm146.at < 6000)){
+      state.modArm146 = {kind,id:userId,at:Date.now()};
+      state.playersSig = ''; renderPlayers();
+      toast(kind === 'mute'
+        ? `🔇 ${name} 10 Minuten stummschalten (kein Chat, keine Sprachnachricht)? Nochmal tippen.`
+        : `🚪 ${name} aus diesem Live werfen? Die Person kann diesem Live nicht wieder beitreten. Nochmal tippen.`);
+      return;
+    }
+    state.modArm146 = {kind:'',id:0,at:0};
+    state.modBusy146.add(userId);
+    const roomId = state.room.id, gen = state.roomGen;
+    const wasMod = moderatorIds146().has(userId);
+    state.playersSig = ''; renderPlayers();
+    try{
+      const data = kind === 'mute'
+        ? await api('/live/mute',{method:'POST',body:{room_id:roomId,user_id:userId,minutes:10}})
+        : kind === 'kick'
+        ? await api('/live/kick',{method:'POST',body:{room_id:roomId,user_id:userId}})
+        : await api('/live/moderator',{method:'POST',body:{room_id:roomId,user_id:userId,remove:wasMod}});
+      if(echoBad(data)
+         || (kind === 'mute' && data.minutes !== 10)
+         || (kind === 'kick' && (data.kicked !== true || Number(data.user_id) !== userId)))
+        throw new Error('Nicht bestätigt – bitte erneut tippen.');
+      if(sameSession(roomId,gen)){
+        toast(kind === 'mute' ? `🔇 ${name} ist 10 Minuten stumm.`
+          : kind === 'kick' ? `🚪 ${name} wurde aus dem Live geworfen.`
+          : wasMod ? `🛡️ ${name} ist kein Moderator mehr.`
+          : `🛡️ ${name} ist jetzt Moderator.`);
+        pollRoom();
+      }
+    }catch(e){ if(sameSession(roomId,gen)) toast(e.message); }
+    finally{
+      if(!state.room || sameSession(roomId,gen)){
+        state.modBusy146.delete(userId);
+        state.playersSig = ''; if(state.room) renderPlayers();
+      }
+    }
+  }
   function renderPlayers(){
     const list = players();
     const viewerList = viewers();
@@ -3104,6 +3209,7 @@
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
       [...state.safetyBusy],[...state.reportedIds],state.safetyArm.kind,state.safetyArm.id, // 97 Melden/Blockieren-Zustand
+      canModerate(),isHost(),[...moderatorIds146()],state.modArm146.kind,state.modArm146.id,[...state.modBusy146], // 146 Mod-UI
       reqsSorted.slice(0,50).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true,!!r.is_me]),reqsSorted.length,guestSlotsUsed() >= MAX_PEOPLE - 1]); // 102 Sig gedeckelt
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
@@ -3115,7 +3221,7 @@
     const focusBtn120 = document.activeElement?.closest?.('#playerList,#viewerList,#guestRequests,#guestReqBar')
       ? document.activeElement : null;
     const focusKey120 = focusBtn120 ? ['data-invite-game','data-remove-guest',
-      'data-safety-report','data-safety-block','data-approve','data-decline',
+      'data-safety-report','data-safety-block','data-mod-mute','data-mod-kick','data-mod-toggle','data-approve','data-decline',
       'data-approve-bar','data-decline-bar']
       .map(a=>focusBtn120.getAttribute(a) ? a + '=' + focusBtn120.getAttribute(a) : '')
       .find(Boolean) || '' : '';
@@ -3142,6 +3248,7 @@
         <div><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}" aria-label="${esc(nameOf(p))} zum Spiel einladen" ${state.gameBusy ? 'disabled aria-busy="true"' : ''}>🎮 Einladen</button>` : ''}
+          ${modButtons146(p)}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" aria-label="${esc(nameOf(p))} als Gast entfernen${state.removeArm.id === Number(p.user_id) ? ', nochmal tippen zum Bestätigen' : ''}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
           ${safetyButtons(p)}
         </div>
@@ -3153,18 +3260,18 @@
       : '<p class="empty">Noch keine Spieler im Live.</p>';
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
-    bindSafetyButtons(els.playerList); // 97
+    bindSafetyButtons(els.playerList); bindModButtons146(els.playerList); // 97 + 146
     if(els.viewerCount) setText(els.viewerCount,String(viewerCountOf()));
     // 101 (5511): Zuschauerliste deckeln (100) statt tausende Zeilen
     // bei jedem Poll neu zu bauen; Gesamtzahl steht oben, Rest rueckt nach.
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
       ? viewerList.slice(0,100).map(p=>`
         <div class="viewer-row">${avatarHtml(p)}
-        <span class="viewer-meta"><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></span><span class="player-actions">${safetyButtons(p)}</span></div>`).join('')
+        <span class="viewer-meta"><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></span><span class="player-actions">${modButtons146(p)}${safetyButtons(p)}</span></div>`).join('')
         + (viewerList.length > 100 ? `<p class="empty">+${viewerList.length - 100} weitere Zuschauer – die Liste zeigt die ersten 100.</p>` : '')
 
       : '<p class="empty">Gerade keine Zuschauer.</p>';
-    if(els.viewerList) bindSafetyButtons(els.viewerList); // 97
+    if(els.viewerList){ bindSafetyButtons(els.viewerList); bindModButtons146(els.viewerList); } // 97 + 146
 
     const reqs = reqsSorted; // 4217 Premium zuerst, stabil (102 oben sortiert)
     // 141 (9536/9537): Reservierte Annahme ehrlich deaktiviert
@@ -3250,7 +3357,7 @@
       || avatarUrlOf((Array.isArray(state.room?.participants) ? state.room.participants : [])
         .find(x=>x && typeof x === 'object' && String(x.user_id) === String(m.user_id))); // 104
     const avatar = chatUrl
-      ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
+      ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
     div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(typeof m.body === 'string' ? capText(m.body,2000) : '')}</span>`; // 102 Riesen-Body deckeln
     const voiceId = Number(m.voice_id);
@@ -3884,9 +3991,9 @@
         // Bewusst kein Retry bei Netzfehler: ohne serverseitige
         // Batch-Idempotenz koennte ein Retry doppelt zaehlen.
         const data = await api('/live/like',{method:'POST',body:{room_id:roomId,count}});
-        if(echoBad(data) || !Number.isFinite(Number(data.likes_count))) throw new Error('Herzen nicht bestätigt.'); // 4115
+        if(echoBad(data) || !(Number.isSafeInteger(data.likes_count) && data.likes_count >= 0)) throw new Error('Herzen nicht bestätigt.'); // 4115 + 146 (10044) true/'7' ist kein Echo
         if(!sameSession(roomId,likeGen)) return; // Snapshot 85: Alt-Stand nicht in neue Sitzung
-        state.likesShown = Math.max(state.likesShown,Number(data.likes_count || 0));
+        state.likesShown = Math.max(state.likesShown,countOf(data.likes_count)); // 146 (10046)
         setText(els.likeCount,'♥ ' + state.likesShown.toLocaleString('de-DE'));
         setText(els.hostHearts,els.likeCount.textContent);
       }catch(e){
@@ -4098,8 +4205,8 @@
       // gleiches Geschenk, gleicher Preis, Buchungs-ID. Widerspruch/
       // Fremd-Echo: Idempotency-Key behalten (Retry bucht nie doppelt,
       // Wallet bleibt sicher), ehrlich melden statt "gesendet".
-      if(echoBad(data) || data.gift_name !== name || Number(data.coins) !== coins
-        || !(Number(data.gift_event_id) > 0)){
+      if(echoBad(data) || data.gift_name !== name || data.coins !== coins
+        || !(Number.isSafeInteger(data.gift_event_id) && data.gift_event_id > 0)){ // 146 (10044) striktes Echo
         const msg = 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.';
         if(sameSession(giftRoomId,giftGen)) els.giftMessage.textContent = safeErrorText(msg); // 109 (6311)
         toast(msg); return false;
@@ -4114,7 +4221,7 @@
       const sameRoom = sameSession(giftRoomId,giftGen); // Snapshot 84
       // Snapshot 70 (KI2, 2413): Fehlt coins in der Antwort, den
       // echten Katalogpreis zeigen statt „undefined Coins“.
-      const shownCoins = Number(data.coins) > 0 ? Number(data.coins) : coins;
+      const shownCoins = coins; // 146 (10044) Echo oben strikt geprueft = Katalogpreis
       if(sameRoom) els.giftMessage.textContent = data.duplicate
         ? `${name} war schon gesendet · ${shownCoins.toLocaleString('de-DE')} Coins, nicht doppelt abgebucht`
         : `${name} gesendet · ${shownCoins.toLocaleString('de-DE')} Coins`;
@@ -4204,7 +4311,7 @@
     if(name === 'Musikwunsch' || String(name || '').startsWith('Song: ')) return 'song';
     return null;
   }
-  function canModerate(){ return isHost() || !!state.room?.is_moderator; }
+  function canModerate(){ return isHost() || state.room?.is_moderator === true; } // 146 strikt, 'false' ist kein Mod
   function forceOpenSheet(sel){
     const el = $(sel); if(!el) return;
     // Snapshot 78 (KI2, 3211-3220): Auto-Panel (Gluecksrad/Song/
@@ -8342,7 +8449,10 @@
       document.addEventListener('webkitfullscreenchange',syncFs);
       // 130 (8421): Browser lehnt Vollbild ohne Tipp-Fehler ab
       // (z. B. iframe ohne Erlaubnis) - ehrlich sagen statt still.
-      document.addEventListener('fullscreenerror',()=>{
+      document.addEventListener('fullscreenerror',e146=>{
+        // 146 (10041): Fremdes Vollbild (Shell/Video) meldet keinen
+        // Live-Fehler und haengt Toast/Dialog nicht um.
+        if(e146?.target && e146.target !== els.roomView) return;
         if(state.room) toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.');
         syncFs(); });
       syncFs();
@@ -8363,11 +8473,42 @@
       setBusy($('#overlayShareBtn'),true);
       const shareRoomId = state.room.id, shareGen = state.roomGen; // Snapshot 82/84: altes Teilen loest keine neue Sperre
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room.id);
+      // 146 Zusatz Share-Card echt: Titel/Host/Zahlen aus dem
+      // laufenden Live, nichts erfunden (Zuschauer nur echt gezaehlt).
+      const room146 = state.room;
+      const title146 = capText(typeof room146.title === 'string' && room146.title.trim()
+        ? room146.title : 'Flivanto Live',80);
+      const host146 = nameOf({display_name:room146.host_display_name,
+        username:room146.host_username,is_test_bot:room146.host_is_test_bot});
+      const card146 = `🔴 ${title146} – ${host146} ist live auf Flivanto`
+        + ` · ${viewerCountOf(room146).toLocaleString('de-DE')} Zuschauer`
+        + ` · ${players(room146).length}/20 im Video`;
       try{
-        if(navigator.share) await navigator.share({title:'Flivanto Live',url});
-        else if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); }
-        else toast('Live-Link: ' + url);
-      }catch(e){ if(e?.name !== 'AbortError') toast('Live-Link: ' + url); }
+        /*146 Live-Share-Card: echtes Bild mit Host/Titel/
+           Zuschauern, Fallback Link wie bisher. */
+        let card146=false;
+        try{ if(window.parent!==window && window.parent.flvShareCard146){
+          const r146=await window.parent.flvShareCard146({kind:'live',emoji:'🔴',
+            title:String(state.room.title||'Flivanto Live').slice(0,80),
+            lines:['Live bei Flivanto – komm dazu!',
+              state.room.host_display_name?('Host: '+state.room.host_display_name):'',
+              Number.isFinite(Number(state.room.viewer_count))?(Number(state.room.viewer_count)+' Zuschauer'):''].filter(Boolean),
+            url});
+          card146=r146!=='aborted';
+          if(r146==='downloaded') toast('Live-Karte heruntergeladen, Link kopiert.');
+        }}catch(e146){ card146=false; }
+        if(card146){ /* fertig */ }
+        else if(window.flvShareCard) await window.flvShareCard({
+          icon:'🔴', title:String(state.room.title||'Flivanto Live').slice(0,80),
+          text:'Ich bin live bei Flivanto – komm dazu!', url});
+        else if(navigator.share) await navigator.share({title:title146,text:card146,url});
+        else if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(card146 + '\n' + url); toast('Live-Karte kopiert.'); }
+        else toast(card146 + ' ' + url);
+      }catch(e){
+        if(e?.name === 'AbortError') return;
+        try{ await navigator.clipboard.writeText(card146 + '\n' + url); toast('Live-Karte kopiert.'); }
+        catch(e2){ toast(card146 + ' ' + url); }
+      }
       finally{ if(!state.room || sameSession(shareRoomId,shareGen)){ state.shareBusy = false; setBusy($('#overlayShareBtn'),false); } } // Snapshot 82
     }
     $('#overlayShareBtn').onclick = shareLive;
@@ -8884,6 +9025,59 @@
     const syncTitleCount = () => { if(titleCount) titleCount.textContent = els.title.value.length + '/80'; };
     els.title.addEventListener('input',syncTitleCount); syncTitleCount();
     els.title.addEventListener('keydown',e=>{ if(e.key === 'Enter'){ e.preventDefault(); startLive(); } });
+    // 146 Zusatz Events ehrlich: echte Liste vom Server, leer =
+    // leer, Fehler = Fehler (nie Fake-Events, nie geraten leer).
+    async function loadEvents146(force = false){
+      const list146 = $('#liveEventsList146');
+      if(!list146 || state.eventsLoading146 || state.room) return;
+      if(!force && Date.now() - state.eventsAt146 < 30000) return;
+      state.eventsLoading146 = true;
+      try{
+        const data = await api('/live/events');
+        if(echoBad(data) || !Array.isArray(data.events))
+          throw new Error('Events nicht bestätigt.');
+        state.eventsAt146 = Date.now();
+        const evs146 = data.events.filter(e=>e && typeof e === 'object'
+          && Number.isSafeInteger(e.id) && e.id > 0).slice(0,10);
+        list146.innerHTML = evs146.length ? evs146.map(e=>{
+          const when146 = Number.isFinite(Date.parse(e.starts_at))
+            ? new Date(e.starts_at).toLocaleString('de-DE',
+              {weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
+            : '';
+          return `<div class="request"><span class="request-name"><strong>${esc(capText(typeof e.title === 'string' ? e.title : 'Live-Event',80))}</strong> <span class="request-want">${esc(nameOf(e))}${when146 ? ' · ' + esc(when146) : ''}</span></span>`
+            + `<button class="mini" type="button" data-event-remind146="${e.id}" ${e.reminded === true ? 'disabled aria-pressed="true"' : ''} aria-label="Event merken">${e.reminded === true ? '🔔✓' : '🔔'}</button></div>`;
+        }).join('') : '<p class="empty">Keine Live-Events geplant.</p>';
+        $$('[data-event-remind146]',list146).forEach(b=>b.onclick=async()=>{
+          setBusy(b,true);
+          try{
+            const d146 = await api('/live/events/remind',{method:'POST',
+              body:{event_id:Number(b.dataset.eventRemind146)}});
+            if(echoBad(d146)) throw new Error('Nicht bestätigt.');
+            b.disabled = true; b.textContent = '🔔✓';
+            b.setAttribute('aria-pressed','true'); toast('🔔 Event gemerkt.');
+          }catch(err){ setBusy(b,false); toast(err.message); }
+        });
+      }catch(e){
+        list146.innerHTML = '<p class="empty">Events konnten nicht geladen werden – automatischer neuer Versuch.</p>';
+      }finally{ state.eventsLoading146 = false; }
+    }
+    window.FlivantoLiveEvents146 = loadEvents146;
+    loadEvents146(true);
+    // 146 Zusatz Wortfilter speichern (nur Host, Server prueft).
+    const kwSave146 = $('#liveKeywordsSave146');
+    if(kwSave146) kwSave146.onclick = async () => {
+      if(!state.room || !isHost()){ toast('Stichworte setzt nur der Host.'); return; }
+      const kw146 = $('#liveKeywords146');
+      const roomId = state.room.id, gen = state.roomGen;
+      setBusy(kwSave146,true);
+      try{
+        const data = await api('/live/settings',{method:'POST',
+          body:{room_id:roomId,keywords:String(kw146?.value || '').slice(0,1000)}});
+        if(echoBad(data)) throw new Error('Nicht bestätigt.');
+        if(sameSession(roomId,gen)) toast('🚫 Stichwort-Filter gespeichert.');
+      }catch(e){ if(sameSession(roomId,gen)) toast(e.message); }
+      finally{ setBusy(kwSave146,false); }
+    };
     function applyHash(){
       const h = location.hash.slice(1);
       // Geteilter Live-Link (#live/<id>): direkt als Zuschauer beitreten,
@@ -9002,6 +9196,32 @@
     // Handler blieben sie nach dem Auftauen aus (visibilitychange
     // feuert dann nicht immer) bzw. Lobby-Liste blieb pausiert.
     document.addEventListener('resume', onForeground130);
+    // 146 (10047): Shell-Tabwechsel versteckt das Live-iframe oft
+    // ohne visibilitychange (document.hidden bleibt false) -
+    // Kamera/Mikro liefen dann im Hintergrund weiter. Buehne
+    // dauerhaft unsichtbar (Intersection 0, 300 ms entprellt) =
+    // Hintergrund-Stopp wie visibilitychange; sichtbar zurueck =
+    // Vordergrund-Neustart mit gemerktem Stumm-Stand. Nur im Raum,
+    // Lobby-Vorschau bleibt unberuehrt.
+    let shellHidden146 = false, shellHideTimer146 = null;
+    if(typeof IntersectionObserver !== 'undefined' && els.stage){
+      new IntersectionObserver(entries146=>{
+        const vis146 = entries146.some(en=>en.isIntersecting
+          && en.intersectionRatio > 0);
+        if(vis146){
+          clearTimeout(shellHideTimer146); shellHideTimer146 = null;
+          if(shellHidden146){ shellHidden146 = false;
+            if(state.room && !document.hidden) onForeground130(); }
+          return;
+        }
+        if(!state.room || shellHidden146 || shellHideTimer146) return;
+        shellHideTimer146 = setTimeout(()=>{
+          shellHideTimer146 = null;
+          if(!state.room || document.hidden) return; // hidden = onBackground schon gelaufen
+          shellHidden146 = true; onBackground();
+        },300);
+      },{threshold:[0,0.01]}).observe(els.stage);
+    }
     window.addEventListener('focus',()=>{ // 113
       if(lobbyAutoActive() && !state.busy && !state.roomsLoading
          && Date.now() >= (state.roomsNextAttemptAt || 0) // 114 429/Auth-Backoff auch bei Fokus
