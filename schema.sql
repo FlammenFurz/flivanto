@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- traegt ihre eigene Kopie (messages/live_messages.bubble_design).
   bubble_design TEXT,
   bubble_design_valid_from TEXT,
+  -- 146/10002: AGB/Datenschutz-Zustimmung echt mit Zeitstempel
+  -- (NULL = Altbestand ohne gespeicherte Zustimmung, nie faken).
+  terms_accepted_at TEXT,
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -4391,3 +4394,41 @@ CREATE INDEX IF NOT EXISTS idx_support_bug_user145
   ON support_bug_reports(user_id,id DESC);
 INSERT OR IGNORE INTO operator_migrations(name)
   VALUES('snapshot145-aufgaben-9961-9970');
+
+-- Snapshot 146 KI1 (10001-10010), Zielversion 2027.01.02-142
+-- (Version/News/Logo/APK: Integrator, hier NICHT gebumpt).
+-- Interessen: profiles.interests existiert bereits (Chips
+-- werden dort echt gespeichert), AGB: users.terms_accepted_at
+-- oben in der ersten users-Definition + Auto-Heal im Code.
+-- Migration-Datei: migrations/migration-snapshot146-aufgaben-10001-10100.sql (zusammengefuehrt, ersetzt 
+-- aufgaben-10001-10010.sql (nur Datei, NICHT live ausfuehren,
+-- vor D1-Migration Backup machen, kein Staging behauptet).
+-- Snapshot146 KI7 Zusatz (Invite/Privacy/Flags/Refund/Thumbs)
+CREATE TABLE IF NOT EXISTS invite_codes146(user_id INTEGER PRIMARY KEY,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS referrals146(invitee_id INTEGER PRIMARY KEY,inviter_id INTEGER NOT NULL,code TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','rewarded')),reward_coins INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,rewarded_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_referrals146_inviter ON referrals146(inviter_id,status);
+CREATE TABLE IF NOT EXISTS user_privacy146(user_id INTEGER PRIMARY KEY,discreet_mode INTEGER NOT NULL DEFAULT 0 CHECK(discreet_mode IN (0,1)),prev_visibility TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS feature_flags146(key TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),rollout_percent INTEGER NOT NULL DEFAULT 100 CHECK(rollout_percent BETWEEN 0 AND 100),description TEXT NOT NULL DEFAULT '',updated_by INTEGER,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS coin_refunds146(purchase_id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,completed_at TEXT);
+CREATE TABLE IF NOT EXISTS profile_thumbs146(user_id INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('avatar','banner')),mime TEXT NOT NULL,data_base64 TEXT NOT NULL,byte_size INTEGER NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,etag TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,kind));
+-- Snapshot 146 KI10 (10091-10100) Zielversion 2027.01.02-142.
+-- Idempotent (2x OK), kein Seed/keine Nutzer, Bestand nie
+-- anfassen: nur Support-Indizes falls fehlend + Marker.
+CREATE INDEX IF NOT EXISTS idx_support_fehlerdatei146
+  ON support_bug_reports(category,id DESC);
+CREATE INDEX IF NOT EXISTS idx_support_bug_user146
+  ON support_bug_reports(user_id,id DESC);
+CREATE TABLE IF NOT EXISTS operator_migrations(
+  name TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO operator_migrations(name)
+  VALUES('snapshot146-aufgaben-10091-10100');
+-- Snapshot146 KI4/KI5: Speed-Dating-Events + Live-Kick/Bann
+CREATE TABLE IF NOT EXISTS dating_events (id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,city TEXT,starts_at TEXT NOT NULL,capacity INTEGER NOT NULL DEFAULT 20 CHECK(capacity BETWEEN 2 AND 50),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS dating_event_participants (event_id INTEGER NOT NULL REFERENCES dating_events(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(event_id,user_id));
+CREATE INDEX IF NOT EXISTS idx_dating_events_starts ON dating_events(starts_at,id);
+CREATE INDEX IF NOT EXISTS idx_dating_event_part_user ON dating_event_participants(user_id,event_id);
+CREATE TABLE IF NOT EXISTS live_kicks (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
+CREATE TABLE IF NOT EXISTS live_admin_bans (user_id INTEGER PRIMARY KEY,until_at TEXT,reason TEXT NOT NULL DEFAULT '',created_by INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO operator_migrations(name)
+  VALUES('snapshot146-aufgaben-10001-10100');

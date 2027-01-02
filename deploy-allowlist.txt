@@ -1,12 +1,13 @@
-# Snapshot 145 (KI10 9891-9900): nur diese Pfade
+# Snapshot 146 Version 2027.01.02-142 Aufgaben10001-10100
+# NICHT veroeffentlicht. Nur diese Pfade deployen
 # (schema/migrations/*.md/MANIFEST bleiben draussen).
 # src -> functions/_src (keine Pages-Route, nie /src),
 # functions/_src im Deploy Pflicht. games: genau
-# mensch3d145 (143/alt verboten, make-deploy prueft hart:
-# Version -141 ueberall, APK 5.7/50 Hash, Update nur
-# Neustart, News 145, Beta/Domain/Spam sichtbar ehrlich,
-# functions/_src=src, genau 8 Spiele, Geloeschtes 410,
-# nur Roboter-Haken).
+# mensch3d146 (145/alt verboten, make-deploy prueft hart:
+# Version -142, ?v=142, APK 5.7/50 Hash, Update nur
+# Neustart, News 146, Beta/Domain/Spam, functions/_src=src,
+# genau 8 Spiele, Geloeschtes 410, nur Roboter-Haken,
+# ui146.js/css + recht.html Pflicht).
 _headers
 _redirects
 app-version.json
@@ -28,3 +29,6 @@ games
 live
 profile
 src -> functions/_src
+ui146.js
+ui146.css
+recht.html

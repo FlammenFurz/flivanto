@@ -1,5 +1,5 @@
-// Snapshot 145 (KI1 9901-9910): Version 2027.01.02-141,
-// Logo/Icon/Fehlerdatei ?v=141. Shell netz-zuerst nur
+// Snapshot 146: Version 2027.01.02-142,
+// Logo/Icon/Fehlerdatei ?v=142. Shell netz-zuerst nur
 // beim Start/Neustart, Bereiche+Version-Assets cache-
 // zuerst: kein Versions-Mix/Banner/Pause waehrend Nutzung.
 // Web-Update nur bei App-Neustart automatisch ohne
@@ -7,9 +7,9 @@
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-141';
+const VERSION='2027.01.02-142';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest?v=141','/fehler.js?v=141','/logo.svg?v=141','/icon.svg?v=141','/icon-maskable.svg?v=141','/icon-192.png?v=141','/icon-512.png?v=141','/icon-maskable-512.png?v=141','/icon-180.png?v=141'];
+const CORE=['/','/index.html','/manifest.webmanifest?v=142','/fehler.js?v=142','/ui146.js?v=142','/ui146.css?v=142','/recht.html','/logo.svg?v=142','/icon.svg?v=142','/icon-maskable.svg?v=142','/icon-192.png?v=142','/icon-512.png?v=142','/icon-maskable-512.png?v=142','/icon-180.png?v=142','/chat/index.html','/chat/chat.css?v=142','/chat/chat.js?v=142','/profile/index.html','/profile/profile.css?v=142','/profile/profile.js?v=142','/profile/assistant.js?v=142']; /*146 Offline: Shell+ui146/Recht+Chat/Dating+Profil precached, /api nie*/
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

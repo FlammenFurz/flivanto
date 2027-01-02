@@ -214,26 +214,70 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 145 (KI10 9891-9900): Version 2027.01.02-141,
-# mensch3d145 aktuell, mensch3d143 alt = 410 per Firewall.
+# Snapshot 146 (KI8 10071-10080): Version
+# 2027.01.02-142, mensch3d146 aktuell
+# (no-cache wie andere JS, nie no-store/410),
+# mensch3d143/144/145 + alt = 410 per Firewall (Defense
+# hier nur no-store/noindex, kein 302 in _redirects).
+# /app-version.json exakt oeffentlich (APK-Check),
+# no-store damit Versions-Check nie veraltet.
+/app-version.json
+  Cache-Control: no-store
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow
+  Content-Type: application/json; charset=utf-8
 /games/mensch3d143.js
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
-/AUDIT144-KI10.md
-# Snapshot 145 (KI8 9871-9880): Version 2027.01.02-141,
-# mensch3d145 aktuell, mensch3d143/alt = 410 per
-# Middleware/Firewall (Scanner/Source statisch 403).
-/AUDIT144-KI8.md
-/TESTS144.md
+/games/mensch3d144.js
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
-# Snapshot 145 (KI8 9971-9980): Version 2027.01.02-141,
-# mensch3d145 aktuell, mensch3d144/alt = 410 per Firewall.
 /games/mensch3d145.js
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
+/games/mensch3d146.js
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
 /AUDIT144-KI8.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
 /AUDIT145-KI8.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT146-KI8.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
 /TESTS145.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/.git/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/.env
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/wrangler.toml
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/package.json
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+/ui146.js
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+/ui146.css
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+/recht.html
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+/AUDIT146.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS146.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/CLEANUP146.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow

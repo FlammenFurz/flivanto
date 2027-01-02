@@ -1,3 +1,5 @@
+/* Flivanto Fehlerdatei 146: Version 2027.01.02-142,
+   Summary ohne Inhalte (flvErrorSummary), Clean wie 145. */
 /* Flivanto Fehlerdatei 145 (KI7 9961-9970, Zielversion
    2027.01.02-141 Integrator, NICHT veroeffentlicht):
    [dot]/Leerzeichen-Mail, Nachricht lautet/ist, Zugangs-
@@ -31,7 +33,7 @@
    Auch alte Eintraege
    werden beim Laden/Export erneut bereinigt und zurueck-
    geschrieben, damit nichts Privates in der Datei bleibt. */
-(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-141',timer=0,queue=[];
+(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-142',timer=0,queue=[];
 var AREAS=['Home','Chat/Dating','Live','Spiele','Profil','Wallet','Support','Admin','News'];
 function clean(v){var s=String(v==null?'':v),paths142=[];
  s=s.replace(/[\u0000-\u001f\u007f]/g,' ')
@@ -116,6 +118,16 @@ function fmt(x){if(x==null)return String(x);
  if(typeof x==='string'||typeof x==='number'||typeof x==='boolean')return String(x);
  if(x.message)return String(x.message);if(x.name)return String(x.name);return '[Objekt]'}
 window.flvCleanError=clean;window.flvErrorList=load;
+/* 146 Monitoring: echte lokale Zaehlung je Bereich/Art/Version,
+   keine Inhalte, nichts wird gesendet. */
+window.flvErrorSummary=function(){var a=load(),byArea={},byKind={},byVersion={},total=0;
+ a.forEach(function(e){total+=e.n||1;
+  byArea[e.area]=(byArea[e.area]||0)+(e.n||1);
+  byKind[e.kind]=(byKind[e.kind]||0)+(e.n||1);
+  byVersion[e.version]=(byVersion[e.version]||0)+(e.n||1)});
+ return{entries:a.length,occurrences:total,by_area:byArea,
+  by_kind:byKind,by_version:byVersion,
+  note:'Nur lokal auf diesem Geraet, keine privaten Inhalte.'}};
 window.flvErrorClear=function(){queue=[];try{localStorage.removeItem(K)}catch(e){}
  var b=document.getElementById('errCount');if(b)b.textContent=''}; /* 143 Queue leert mit, kein Wiederauferstehen */
 window.flvLogError=function(kind,msg,areaOpt){try{var m=clean(msg)||'Unbekannter Fehler';
