@@ -518,8 +518,7 @@ const botName138=(name,username,bot)=>{
  return '🤖 '+(clean||'Test-Bot');};
 const notBotSql104=a=>`(NOT ${flagSql122(a+'.is_test_bot')})`;
 // 133: Test-Dating nur Haupt-Admin, sonst wie bisher nie.
-const testDatingSql133=(user,a='u')=>(isMainAdmin(user)&&adminModeOn(user))?'(1=1)':notBotSql104(a); /*143/9711 TEST nur Haupt-Admin+Modus, wie /me+dating-test*/
-const testLabel133=(name,isBot)=>strictBot104(isBot)&&!/^TEST\b/.test(String(name||''))?'TEST · '+(name||'Testprofil'):name;
+const testDatingSql133=(user,a='u')=>notBotSql104(a); /*145/9921 Bots nie echtes Dating, auch Haupt-Admin+Modus nicht; 50 TEST nur eigene dating_test_*-Tabellen*/
 const legacyEnsureByDb=new WeakMap();
 function legacyEnsureState(env,key){
   let m=legacyEnsureByDb.get(env.DB);
@@ -778,6 +777,7 @@ async function ensureDatingTables(env){return legacyEnsureOnce(env,'dating',asyn
     'CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER REFERENCES matches(id) ON DELETE CASCADE,sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,read_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
     `CREATE TABLE IF NOT EXISTS blocks (blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY (blocker_id,blocked_id),CHECK (blocker_id<>blocked_id))`,
     `CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT,reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,reported_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,context TEXT NOT NULL,reason TEXT NOT NULL,details TEXT,message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,resolved_at TEXT,resolved_by INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS profile_media (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('avatar','banner')),mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp','image/gif')),data_base64 TEXT NOT NULL,byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 16 AND 614400),width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 4096),height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 4096),etag TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(user_id,kind))`, /*145/9928*/
     'CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id,action,window_start))',
     `CREATE TABLE IF NOT EXISTS dating_preferences (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,looking_for_gender TEXT NOT NULL DEFAULT 'all',age_min INTEGER NOT NULL DEFAULT 18,age_max INTEGER NOT NULL DEFAULT 120,max_distance_km INTEGER NOT NULL DEFAULT 50,goal TEXT,interests TEXT,smoking TEXT,alcohol TEXT,children TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`
   ];
@@ -785,7 +785,8 @@ async function ensureDatingTables(env){return legacyEnsureOnce(env,'dating',asyn
     profiles:[['gender','TEXT'],['dating_visible','INTEGER NOT NULL DEFAULT 0'],['dating_suspended','INTEGER NOT NULL DEFAULT 0'],['account_visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(account_visibility IN ('public','followers','private'))"],['show_city','INTEGER NOT NULL DEFAULT 0 CHECK(show_city IN (0,1))'],['show_distance','INTEGER NOT NULL DEFAULT 0 CHECK(show_distance IN (0,1))'],['coarse_lat','REAL'],['coarse_lon','REAL'],['last_active_at','TEXT'],['location_updated_at','TEXT'],['dating_profile_created_at','TEXT'],['dating_bio','TEXT'],['dating_photos','TEXT']],
     swipes:[['super_like','INTEGER NOT NULL DEFAULT 0'],['updated_at','TEXT']],
     matches:[['unmatched_at','TEXT'],['unmatched_by','INTEGER']],
-    messages:[['client_msg_id','TEXT'],['bubble_design','TEXT']]
+    messages:[['client_msg_id','TEXT'],['bubble_design','TEXT']],
+    profile_media:[['user_id','INTEGER'],['kind','TEXT'],['etag','TEXT']] /*145/9928 Alt-Tabelle*/
   };
   const indexes=[
     'CREATE INDEX IF NOT EXISTS idx_profiles_dating ON profiles(dating_profile_created_at,dating_visible,dating_suspended)',
@@ -798,7 +799,7 @@ async function ensureDatingTables(env){return legacyEnsureOnce(env,'dating',asyn
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client ON messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL'
   ];
   // 99: gesund = 1 Probe, Heilung gebatcht statt ~26 Calls.
-  const tables=['profiles','swipes','matches','messages','blocks','reports','rate_limit_counters','dating_preferences'];
+  const tables=['profiles','swipes','matches','messages','blocks','reports','rate_limit_counters','dating_preferences','profile_media']; /*145/9928*/
   const wantCols=Object.entries(wanted).flatMap(([t,cols])=>cols.map(([c,ty])=>[t,c,ty]));
   const idxNames=['idx_profiles_dating','idx_swipes_to','idx_swipes_from_updated130','idx_messages_match','idx_reports_status','idx_reports_pair_status','idx_reports_reported_reason','idx_msg_client'];
   let st=await legacyProbe(env,tables,wantCols,idxNames);
@@ -1671,8 +1672,8 @@ function datingCard(row,myProfile){
   // Opt-in). Koordinaten stehen nie in der Antwort; _km wird vor dem
   // Senden entfernt. Alle anderen sehen keinen Standort.
   const km=myProfile?distanceKm(myProfile.coarse_lat,myProfile.coarse_lon,row.coarse_lat,row.coarse_lon):null; // Snapshot 72 (KI6): intern immer, Label nur Opt-in
-  return {id:row.id,username:safeUsername(row.username),display_name:testLabel133(safeProfileName(row.display_name,row.username),row.is_test_bot),is_test_profile:strictBot104(row.is_test_bot),age:ageFromBirthdate(row.birthdate),
-    avatar_url:safeStoredAvatarUrl(row.avatar_url,row.username),
+  return {id:row.id,username:safeUsername(row.username),display_name:botName138(row.display_name,row.username,row.is_test_bot),is_test_profile:false /*145/9921 echte Karte ist nie TEST-Profil*/,age:ageFromBirthdate(row.birthdate),
+    avatar_url:row._avatar_etag145&&/^[0-9a-f]{8,64}$/.test(row._avatar_etag145)&&/^[A-Za-z0-9._-]+$/.test(row.username||'')?`/api/profile/avatar/${row.username}?v=${row._avatar_etag145}`:safeStoredAvatarUrl(row.avatar_url,row.username), /*145/9928*/
     bio:safeProfileBio(row.dating_bio||row.bio||'')||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?safeCity(row.city):null,gender:['female','male','diverse'].includes(row.gender)?row.gender:null,
     looking_for:safePublicText(row.looking_for,60,null,'dating'),interests:safePublicText(row.interests,200,null,'dating'),
     distance_label:isOptIn(row.show_distance)?distanceBucket(km):null,email_verified:true,
@@ -1822,7 +1823,7 @@ async function datingUndoState130(env,meId){
   try{
     const last=await env.DB.prepare(`SELECT to_user_id,liked,super_like
       FROM swipes WHERE from_user_id=?
-      ORDER BY COALESCE(updated_at,created_at) DESC,to_user_id DESC LIMIT 1`)
+      ORDER BY COALESCE(updated_at,created_at) DESC,rowid DESC LIMIT 1`) /*145/9925*/
       .bind(meId).first();
     if(!last)return {can_undo:false,last_swipe:null};
     const a=Math.min(meId,last.to_user_id),b=Math.max(meId,last.to_user_id);
@@ -2074,6 +2075,13 @@ function walletView(w,user){ // 110/6453: user nur fuer Spread wie Tausch-API
  const spendableCoins=coins,spendableDiamonds=diamonds;
  const totalEur=(coinsEur==null||diamondsEur==null)?null:Math.round((coinsEur+diamondsEur)*100)/100;
  return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:totalEur,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false,
+  /* 145/9984: wie app.js walletView - Katalog-Wallet meldete
+     die Premium-Kauf-Felder gar nicht, ein Leser musste
+     'nicht kaufbar' raten. Extras per Coins/Diamanten kaufbar,
+     Echtgeld aus, Basis gratis. */
+  premium_purchase_enabled:true,premium_extras_purchase_enabled:true,
+  premium_purchase_currency:'coins_or_diamonds',
+  premium_real_money_purchase_enabled:false,
   premium_extras_only:true,premium_required_for_basic:false,
   spendable_coins:spendableCoins,spendable_diamonds:spendableDiamonds,
   protected_coins:0,protected_diamonds:0,
@@ -2234,6 +2242,18 @@ async function handleShopPurchase(request,env,user){
  // (coupon:'FREE'/discount_percent:90 meldeten ok zum Vollpreis).
  if(['price_coins','price_diamonds','coins','diamonds','discount','discount_percent','coupon','coupon_code','promo_code','voucher'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==''&&body[f]!==0))
   return json({ok:false,code:'shop_amount_invalid',error:'Der Preis steht im Shop fest; Rabatte oder Gutscheine gibt es nicht. Es wurde nichts abgebucht.'},400);
+ /* 145/9983: unbekannte Angaben (eur/payment_method/free/
+    premium/...) wurden still ignoriert und mit Coins gekauft.
+    Nur bekannte Felder; die oben einzeln abgelehnten behalten
+    ihre eigene Meldung. Frontend sendet nur die ersten drei. */
+ if(Object.keys(body).some(k=>!['item_id','pay_currency',
+   'idempotency_key','quantity','qty','count','currency','amount',
+   'price','gift_to_user_id','recipient_id','recipient_user_id',
+   'to_user_id','duration_days','duration','expires_at',
+   'price_coins','price_diamonds','coins','diamonds','discount',
+   'discount_percent','coupon','coupon_code','promo_code',
+   'voucher'].includes(k)))
+  return json({ok:false,code:'shop_field_unsupported',error:'Diese Angabe gibt es beim Kauf nicht. Es wurde nichts abgebucht.'},400);
  if(typeof body.item_id!=='string')return json({ok:false,code:'shop_item_invalid',error:'Ungültiger Artikel.'},400); // Snapshot 74 (KI8, 2879)
  const item=SHOP_CATALOG.find(x=>x.id===body.item_id);
  const currency=body.pay_currency;
@@ -2244,7 +2264,6 @@ async function handleShopPurchase(request,env,user){
  if(!Number.isFinite(price)||price<=0)return json({ok:false,code:'shop_currency_not_available',error:currency==='coins'?'Dieser Artikel kann nur mit Diamanten gekauft werden.':'Dieser Artikel kann nur mit Coins gekauft werden.'},400);
  if(item.purchasable===false)return json({ok:false,code:'gifts_live_only',error:item.name+' gibt es nur im Flivanto Live, nicht als Shop-Inventar. Es wurde nichts abgebucht.'},403);
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey))return json({ok:false,code:'idempotency_key_invalid',error:'Kauf konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
- if(!await rateLimit(env,user.id,'shop_purchase',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Käufe in kurzer Zeit. Bitte kurz warten.'},429);
  await ensureShopTables(env);
  const existing=await env.DB.prepare('SELECT id,item_id,pay_currency,price_amount,applied FROM shop_purchases WHERE user_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
  if(existing){
@@ -2252,6 +2271,11 @@ async function handleShopPurchase(request,env,user){
    if(!existing.applied)return json({ok:false,code:'purchase_incomplete',error:'Dieser Kauf wurde nicht abgeschlossen. Es wird nichts erneut abgebucht; bitte versuche es mit einem neuen Kauf erneut.'},409);
    return json({ok:true,already_purchased:true,purchase_id:existing.id,item:shopItemView(item),paid:{currency:existing.pay_currency,amount:existing.price_amount},wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)}); // Snapshot 72: Duplicate-Echo
  }
+ /* 145/9982: Rate-Limit erst NACH dem Duplicate-Echo (wie
+    Tausch 100/5465) - ein Retry desselben Kaufs bekam nach
+    30 Versuchen 429 statt 'schon gekauft', obwohl nichts
+    neu gebucht wird. Neue Kaeufe bleiben gedrosselt. */
+ if(!await rateLimit(env,user.id,'shop_purchase',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Käufe in kurzer Zeit. Bitte kurz warten.'},429);
  const walletBefore=await loadWallet(env,user.id,user); // Wallet-Zeile (0 falls neu) vor der Pruefung
  // 120/7441: Gutschrift darf nie ueber Safe-Integer laufen
  // (sonst meldete loadWallet danach unavailable, Stand kaputt).
@@ -2683,8 +2707,21 @@ async function ensureLiveTables(env){return legacyEnsureOnce(env,'live',async()=
 })}
 function liveIceServers(env){
  const servers=[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}];
- const urls=String(env.TURN_URLS||'').split(',').map(x=>x.trim()).filter(x=>/^turns?:/.test(x));
- if(urls.length&&env.TURN_USERNAME&&env.TURN_CREDENTIAL)servers.push({urls,username:String(env.TURN_USERNAME),credential:String(env.TURN_CREDENTIAL)});
+ // 145 (9945) TURN ehrlich: turn_configured nur bei wirklich
+ // nutzbarer URL (Host/Port/Transport wie Client-Pruefung) +
+ // Zugangsdaten ohne Steuerzeichen, gedeckelt/dedupliziert.
+ // Vorher meldete turn:!!! oder Port 99999 TURN als aktiv,
+ // RTCPeerConnection warf und Video scheiterte still.
+ const urlOk145=u=>{const m=/^(turn|turns):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/i.exec(u);
+  return !!m&&!m[2].includes('..')&&(m[3]===undefined||(Number(m[3])>=1&&Number(m[3])<=65535))};
+ const urls=[...new Set(String(env.TURN_URLS||'').split(',').map(x=>x.trim()).filter(urlOk145)
+  .map(u=>u.replace(/^(turn|turns):([^?]+)(\?transport=(?:udp|tcp))?$/i,
+   (a,s,h,tr)=>s.toLowerCase()+':'+h.toLowerCase()+(tr?tr.toLowerCase():''))))].slice(0,8);
+ const username=typeof env.TURN_USERNAME==='string'?env.TURN_USERNAME:'';
+ const credential=typeof env.TURN_CREDENTIAL==='string'?env.TURN_CREDENTIAL:'';
+ const credOk145=s=>s.length>=1&&s.length<=512&&!/[\u0000-\u001f\u007f]/.test(s);
+ if(urls.length&&credOk145(username)&&credOk145(credential))
+  servers.push({urls,username,credential});
  return {ice_servers:servers,turn_configured:servers.length>1};
 }
 async function liveCleanup(env){
@@ -5859,13 +5896,13 @@ async function handleApiRequest(context){
         truncated:totalLikes>50,profiles:[],limit:lLimit,offset:lOffset,
         has_more:totalLikes>50,next_offset:null});
       const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,u.birthdate,u.avatar_url,
-          p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.last_active_at,
+          pm145.etag AS _avatar_etag145,p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.last_active_at,
           sw.super_like AS liked_super,sw.created_at AS liked_at
-        FROM swipes sw JOIN users u ON u.id=sw.from_user_id JOIN profiles p ON p.user_id=u.id
+        FROM swipes sw JOIN users u ON u.id=sw.from_user_id JOIN profiles p ON p.user_id=u.id LEFT JOIN profile_media pm145 ON pm145.user_id=u.id AND pm145.kind='avatar' /*145/9928*/
         WHERE ${likesWhere}
         ORDER BY sw.super_like DESC,sw.created_at DESC,sw.from_user_id DESC LIMIT ? OFFSET ?`)
         .bind(me.id,me.id,likesAgeWin144.earliest,likesAgeWin144.latest,me.id,me.id,me.id,lLimit,lOffset).all(); /*144*/
-      const rows=(results||[]).filter(r=>{const a=ageFromBirthdate(r.birthdate);return a!==null&&a>=18&&a<=120});
+      const rows=results||[]; /*145/9926 SQL-Altersfenster kanonisch, Count=Zeilen*/
       const effects=await activeEffectsFor(env,rows.map(r=>r.id));
       const profiles=rows.map(r=>{const e=effects.get(r.id);
         r.premium=!!(e&&e.premium);r.profile_effects=(e&&e.profile_effects)||[];r._boost=false;
@@ -5904,8 +5941,8 @@ async function handleApiRequest(context){
       while(results.length<need130&&scanned130<5000&&!exhausted130){
         const batch130=Math.min(201,5000-scanned130);
         const q130=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN ${flagSql122('p.show_city')} THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
-            p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
-          FROM users u JOIN profiles p ON p.user_id=u.id
+            pm145.etag AS _avatar_etag145,p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
+          FROM users u JOIN profiles p ON p.user_id=u.id LEFT JOIN profile_media pm145 ON pm145.user_id=u.id AND pm145.kind='avatar' /*145/9928*/
           WHERE u.id<>? AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')} /*133 Test nur Haupt-Admin*/
             AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
             AND COALESCE(p.account_visibility,'public') IN ('public','followers')
@@ -5942,7 +5979,7 @@ async function handleApiRequest(context){
       const undo130=await datingUndoState130(env,me.id);
       return json({ok:true,profiles:cards,truncated:hasMore76,
         has_more:hasMore76,limit:dLimit,offset:dOffset,
-        next_offset:hasMore76?dOffset+cards.length:null,
+        next_offset:hasMore76&&cards.length?dOffset+cards.length:null, /*145/9927 kein Endlos*/
         can_undo:undo130.can_undo,last_swipe:undo130.last_swipe});
     }
     if(request.method==='POST'&&path==='dating/swipe'){
@@ -5968,12 +6005,12 @@ async function handleApiRequest(context){
       const liked=body.liked?1:0,superLike=liked&&body.super_like?1:0;
       if(!Number.isSafeInteger(toId)||toId<1||toId===me.id)return json({ok:false,error:'Ungültiges Profil'},400);
       const prev=await env.DB.prepare('SELECT liked,super_like FROM swipes WHERE from_user_id=? AND to_user_id=?').bind(me.id,toId).first();
-      if(prev&&prev.liked!==liked)return json({ok:false,error:'Deine Entscheidung steht schon'},409);
+      if(prev&&(strictFlag122(prev.liked)?1:0)!==liked)return json({ok:false,error:'Deine Entscheidung steht schon'},409); /*145/9925 Alt-Flag*/
       // Snapshot 71 (KI8, 2580): Super-Herz nachtraeglich auf einen
       // normalen Like war Fake-Erfolg (ok, aber super_like blieb 0
       // und kein Limit verbraucht). Ehrlich 409; Wiederholung
       // derselben Entscheidung (inkl. schon Super) bleibt ok.
-      if(prev&&superLike&&!prev.super_like)
+      if(prev&&superLike&&!strictFlag122(prev.super_like)) /*145/9925*/
         return json({ok:false,code:'decision_already_made',error:'Deine Entscheidung steht schon – ein Super-Herz kann nicht nachträglich gesetzt werden.'},409);
       /*144/9816 Wiederholung auf inzwischen Bot (normaler
         Nutzer)/blockiert/privat/pausiert/ohne Dating-Profil
@@ -6031,7 +6068,7 @@ async function handleApiRequest(context){
                   AND NOT EXISTS (SELECT 1 FROM messages WHERE match_id=matches.id)`)
                 .bind(a,b,me.id).run().catch(()=>null)}}
           }
-          const testMatch133=isMainAdmin(me)&&adminModeOn(me)&&strictBot104(other.is_test_bot); /*143/9711*/ // 133 Haupt-Admin testet, kein Gegen-Swipe noetig
+          const testMatch133=false; /*145/9922 kein Bot-Auto-Match, TEST nur dating_test_matches*/
           await env.DB.prepare(`INSERT INTO matches (user_a_id,user_b_id)
             SELECT ?,? WHERE ${testMatch133?'1=1':'EXISTS (SELECT 1 FROM swipes WHERE from_user_id=? AND to_user_id=? AND liked=1)'}
               AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND ${flagSql122('show_city')} AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND abs(coarse_lat*20-round(coarse_lat*20))<0.001 AND abs(coarse_lon*20-round(coarse_lon*20))<0.001 AND ${flagSql122('dating_visible')} AND (NOT ${flagSql122('dating_suspended')}) AND COALESCE(account_visibility,'public')<>'private')
@@ -6058,7 +6095,7 @@ async function handleApiRequest(context){
       let toId=body.to_user_id;
       if(toId!==undefined&&toId!==null&&(!Number.isSafeInteger(toId)||toId<1||toId===me.id))
         return json({ok:false,error:'Ungültiges Profil'},400);
-      const prev=await env.DB.prepare('SELECT to_user_id,liked,super_like,created_at FROM swipes WHERE from_user_id=? ORDER BY COALESCE(updated_at,created_at) DESC,to_user_id DESC LIMIT 1').bind(me.id).first();
+      const prev=await env.DB.prepare('SELECT to_user_id,liked,super_like,created_at FROM swipes WHERE from_user_id=? ORDER BY COALESCE(updated_at,created_at) DESC,rowid DESC LIMIT 1') /*145/9925*/.bind(me.id).first();
       if(!prev)return json({ok:false,code:'nothing_to_undo',error:'Keine Entscheidung zum Zurücknehmen.'},404);
       if(toId&&toId!==prev.to_user_id)
         return json({ok:false,code:'undo_not_last',error:'Zurück geht nur für deine letzte Entscheidung. Es wurde nichts geändert.'},409);
@@ -6179,8 +6216,8 @@ async function handleApiRequest(context){
       while(results.length<need130&&scanned130<5000&&!exhausted130){
         const batch130=Math.min(201,5000-scanned130);
         const q130=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN ${flagSql122('p.show_city')} THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
-            p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
-          FROM users u JOIN profiles p ON p.user_id=u.id
+            pm145.etag AS _avatar_etag145,p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
+          FROM users u JOIN profiles p ON p.user_id=u.id LEFT JOIN profile_media pm145 ON pm145.user_id=u.id AND pm145.kind='avatar' /*145/9928*/
           WHERE u.id<>? AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')} /*133 Test nur Haupt-Admin*/
             AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
             AND COALESCE(p.account_visibility,'public') IN ('public','followers')
@@ -6218,7 +6255,7 @@ async function handleApiRequest(context){
       return json({ok:true,people,truncated:hasMore76,
         has_more:hasMore76,limit:nLimit,offset:nOffset,
         radius_km:radius,requested_radius_km:radiusReq,
-        next_offset:hasMore76?nOffset+people.length:null,
+        next_offset:hasMore76&&people.length?nOffset+people.length:null, /*145/9927*/
         can_undo:undo130.can_undo,last_swipe:undo130.last_swipe});
     }
     if(request.method==='GET'&&path==='inbox'){
@@ -6235,7 +6272,7 @@ async function handleApiRequest(context){
       const iOffset=Math.min(10000,Number(iOffRaw)||0);
       if(!await rateLimit(env,me.id,'inbox',120,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const {results}=await env.DB.prepare(`SELECT m.id AS match_id,m.created_at AS matched_at,
-          u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot,
+          u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot,pm145.etag AS _avatar_etag145, /*145/9928*/
           (SELECT body FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_body,
           (SELECT created_at FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_at,
           (SELECT sender_id FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_sender_id,
@@ -6245,6 +6282,7 @@ async function handleApiRequest(context){
         JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
         LEFT JOIN profiles p ON p.user_id=u.id
         LEFT JOIN profiles mp ON mp.user_id=?
+        LEFT JOIN profile_media pm145 ON pm145.user_id=u.id AND pm145.kind='avatar' /*145/9928*/
         WHERE (m.user_a_id=? OR m.user_b_id=?) AND m.unmatched_at IS NULL
           AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')} AND (NOT ${flagSql122('p.dating_suspended')}) /* 133 Test-Inbox nur Haupt-Admin */
           AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND (datetime(mp.dating_profile_created_at) IS NOT NULL AND datetime(mp.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND ${flagSql122('mp.show_city')} AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001 AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND ${flagSql122('mp.dating_visible')}
@@ -6255,8 +6293,8 @@ async function handleApiRequest(context){
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,iLimit+1,iOffset).all(); /*143/9717 +1 = has_more-Beweis*/
       const inboxEffects=await activeEffectsFor(env,results.map(r=>r.id));
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
-        user:{id:r.id,username:safeUsername(r.username),display_name:testLabel133(safeProfileName(r.display_name,r.username),r.is_test_bot),is_test_bot:strictBot104(r.is_test_bot),is_test_profile:strictBot104(r.is_test_bot),
-          avatar_url:safeStoredAvatarUrl(r.avatar_url,r.username),...effectView(inboxEffects.get(r.id))},
+        user:{id:r.id,username:safeUsername(r.username),display_name:botName138(r.display_name,r.username,r.is_test_bot),is_test_bot:strictBot104(r.is_test_bot),is_test_profile:false /*145/9921*/,
+          avatar_url:r._avatar_etag145&&/^[0-9a-f]{8,64}$/.test(r._avatar_etag145)&&/^[A-Za-z0-9._-]+$/.test(r.username||'')?`/api/profile/avatar/${r.username}?v=${r._avatar_etag145}`:safeStoredAvatarUrl(r.avatar_url,r.username),...effectView(inboxEffects.get(r.id))}, /*145/9928*/
         last_body:r.last_body?safePublicText(r.last_body,200,'','chat'):r.last_body,last_kind:r.last_body?'text':null,preview_text:r.last_body?safePublicText(r.last_body,80,'','chat'):null,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
       // Snapshot 87: Dating-Voice in Inbox mitzaehlen (Badge/Vorschau).
       // Tabelle legt chatrooms.js an; fehlt sie, bleibt Alt-Text ehrlich.
