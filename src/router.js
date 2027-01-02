@@ -1,4 +1,4 @@
-// Snapshot 134 / KI5 (8841-8850), Zielversion 2027.01.01-130:
+// Snapshot 134 / KI5 (8841-8850), Zielversion 2027.01.02-132:
 // Test-Bot-Match-Guard kennt alle Bot-Flag-Schreibweisen
 // (yes/ja/on/2/aktiv wie Handler, vorher nur 1/true).
 // Snapshot 129 / KI7 (8361-8370) + Hats-Spiele-Regel 23:08:
@@ -444,7 +444,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.01-130'; // 134/8851-8860 KI6
+export const FLIVANTO_VERSION = '2027.01.02-132'; // 134/8851-8860 KI6
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,

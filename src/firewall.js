@@ -1,5 +1,5 @@
-// Flivanto Firewall (Snapshot 135, KI10, Aufgaben 8991-9000,
-// Version 2027.01.02-131): starke App-Schicht vor allen
+// Flivanto Firewall (Snapshot 136, KI10, Aufgaben 8991-9000,
+// Version 2027.01.02-132): starke App-Schicht vor allen
 // API-Handlern (Netzwerk-DDoS macht Cloudflare davor, ehrlich
 // kein absoluter Schutz). Scanner/Angriffsmuster/Credential-
 // Stuffing/Floods/kaputte Requests stoppen, bevor sie Handler
@@ -19,14 +19,14 @@
 // Angriffstext zitieren (Melder nie bestraft), Struktur-
 // Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben zu.
 // Geloeschte Bereiche ehrlich 410 (isStaticGonePath, auch
-// statisch per Middleware), games/mensch3d135.js erlaubt,
+// statisch per Middleware), games/mensch3d136.js erlaubt,
 // mensch3d134/alt 410. Kein Captcha (nur 'Ich bin kein
 // Roboter' in der App). Keine rohe IP gespeichert/geloggt,
 // nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
 export const FIREWALL_VERSION = '135.1'; // 135/8991-9000
-export const FLIVANTO_VERSION = '2027.01.02-131'; // 135/8991-9000
+export const FLIVANTO_VERSION = '2027.01.02-132'; // 135/8991-9000
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -391,7 +391,7 @@ function isOpenRedirect129(key, value) {
 // haengt; Integrator muss statische Gone-Pfade per Function/
 // Middleware hierher routen (functions/ ist nicht KI6-Datei),
 // sonst faellt Pages auf die SPA zurueck (s. AUDIT129-KI6).
-// Aktuelle Dateien (mensch3d135.js, chat/live/games/profile)
+// Aktuelle Dateien (mensch3d136.js, chat/live/games/profile)
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
   let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/')
@@ -419,7 +419,7 @@ export function isStaticGonePath(pathname) {
     // 132/8671: Endungen wiederholt + jede Datei-Endung
     // (feed.html.html, feed.htm.json, feed.js/css/php5/jsp/
     // xml/txt waren SPA statt 410). Kern-Dateien wie
-    // mensch3d135.js/chat.js werden unten nie Gone, weil
+    // mensch3d136.js/chat.js werden unten nie Gone, weil
     // ihr erstes Segment Kern ist.
     for (let i = 0; i < 4; i++) {
       const z = y.replace(/\.+$/, '')
@@ -515,12 +515,12 @@ export function isStaticGonePath(pathname) {
       || /^(?:dating|chat|live)-videochat\d*$/.test(first)
       || ['video-telefonie','video-telefonat','chat-videochat'].includes(first))
     return true;
-  // 135/8991: aktuelle mensch3d135.js erlaubt, nie 410.
+  // 135/8991: aktuelle mensch3d136.js erlaubt, nie 410.
   // Alte/Alt-Formen (134/133, Grossschreibung, .min.js,
   // ohne Punkt, ;-Param, Extra-Segment) ehrlich 410.
   if (first === 'games' && rawSegs[1]
       && /^mensch3d\d+(?:\.min)?(?:\.js|js)(?:;.*)?$/i.test(rawSegs[1])
-      && !(rawSegs[1] === 'mensch3d135.js' && rawSegs.length === 2))
+      && !(rawSegs[1] === 'mensch3d136.js' && rawSegs.length === 2))
     return true;
   return false;
 }
