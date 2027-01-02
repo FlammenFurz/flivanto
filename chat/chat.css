@@ -811,10 +811,7 @@ button.flvc-ava img{border-radius:50%}
 .flvc-h1{margin:0;font-size:20px}
 .flvc-sub{margin:2px 0 0;font-size:12.5px;line-height:1.35}
 .flvc-list-bar{display:flex;align-items:center;gap:8px;min-height:44px}
-.flvc-list-title{flex:0 0 auto}
-.flvc-list-bar .flvc-room-count{flex:1;min-width:0;margin:0;
- white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
- font-size:12.5px}
+.flvc-list-title{flex:1;min-width:0} /* 138/9221 */
 .flvc-plus-btn,.flvc-top-toggle{flex:0 0 auto;width:44px;height:44px;
  min-width:44px;border-radius:50%;cursor:pointer;display:grid;
  place-items:center;font-size:20px;font-weight:900;color:#fff}
@@ -1029,3 +1026,48 @@ body{min-height:100dvh}
 .flvc-load .flvc-btn{min-height:44px;margin-top:12px}
 .flvc-swipe-actions .flvc-btn:disabled{opacity:.45}
 .flvc-dating-filters .flvc-btn:disabled{opacity:.45}
+
+/* 138/KI3 (9221-9230): kompakt WhatsApp, Texte weg.
+   Leere Vorschau/Kopf-Meta nimmt keine Zeile, Voice-
+   Symbolknoepfe rund wie Text-Senden/Mikro. */
+.flvc-room-preview:empty,.flvc-inbox-preview:empty{display:none}
+.flvc-chat-title p:empty{display:none}
+.flvc-voice-cancel{width:48px;height:48px;min-width:48px;
+ border-radius:50%;padding:0;font-size:18px}
+.flvc-voice-preview .flvc-btn{min-width:48px;min-height:48px;
+ border-radius:50%;padding:0;font-size:19px}
+
+/* ===== 139/KI2 Maximum Glas Neon 3D-Hologramm =====
+ Nur Paint, kein Layout/keine Funktion. Handy schnell:
+ kein Blur auf Scroll-Listen, Blur nur kleine fixe/
+ klebende Leisten, keine Dauer-Animation. */
+:root{color-scheme:dark;--holo-blue:#22c8ff;--glass:rgba(24,18,58,.62);--glass2:rgba(38,28,86,.55);--glass-line:rgba(160,190,255,.28)}
+html{background:#050214}
+body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),transparent 62%),radial-gradient(560px 320px at 92% 0%,rgba(34,200,255,.24),transparent 62%),radial-gradient(700px 420px at 50% 112%,rgba(139,61,255,.26),transparent 65%),repeating-linear-gradient(0deg,rgba(160,200,255,.028) 0 1px,transparent 1px 4px),linear-gradient(180deg,#0a0524,#050214 55%,#07031a);background-attachment:fixed}
+:focus-visible{outline:2px solid var(--holo-blue);outline-offset:2px}
+@media(prefers-reduced-transparency:reduce){body{background:#07031a}}
+@media(forced-colors:active){body{background:Canvas}}
+.flvc{background:transparent}
+.flvc-tabs,.flvc-chat-head{background:linear-gradient(180deg,rgba(18,12,52,.90),rgba(9,5,32,.84));border-bottom:1px solid var(--glass-line);box-shadow:0 10px 28px rgba(0,0,0,.42);backdrop-filter:blur(12px) saturate(1.35);-webkit-backdrop-filter:blur(12px) saturate(1.35)}
+.flvc-tab.on{background:linear-gradient(135deg,rgba(255,46,136,.34),rgba(139,61,255,.34),rgba(34,200,255,.26));border:1px solid var(--glass-line);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 16px rgba(255,46,136,.35)}
+.flvc-card,.flvc-empty,.flvc-invite-card,.flvc-location-box{background:linear-gradient(155deg,var(--glass2),var(--glass) 55%,rgba(10,8,36,.72));border:1px solid var(--glass-line);border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 34px rgba(0,0,0,.45),0 0 22px rgba(139,61,255,.20)}
+.flvc-room,.flvc-wa-row,.flvc-inbox-row{border-bottom:1px solid rgba(150,180,255,.16)}
+.flvc-room:active,.flvc-wa-row:active,.flvc-inbox-row:active{background:linear-gradient(90deg,rgba(255,46,136,.16),rgba(34,200,255,.12))}
+.flvc-room-ava,.flvc-inbox-row .flvc-ava,.flvc-head-ava{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(0,0,0,.45),0 0 16px rgba(255,46,136,.42)}
+.flvc-msg{background:linear-gradient(155deg,rgba(42,52,84,.78),rgba(24,32,58,.82));border:1px solid rgba(160,200,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 20px rgba(0,0,0,.34)}
+.flvc-msg-row.mine .flvc-msg{background:linear-gradient(145deg,rgba(0,120,92,.88),rgba(0,74,66,.92));border-color:rgba(46,230,168,.48);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 8px 22px rgba(0,0,0,.36),0 0 16px rgba(46,230,168,.22)}
+.flvc-msg-pill{background:linear-gradient(155deg,rgba(40,32,92,.72),rgba(18,14,52,.78));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 28px rgba(0,0,0,.46),0 0 18px rgba(139,61,255,.24);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.flvc-search,.flvc-input{background:rgba(10,8,36,.66);border:1px solid var(--glass-line);box-shadow:inset 0 8px 18px rgba(0,0,0,.28)}
+.flvc-btn.primary{background:linear-gradient(100deg,#ff2e88,#8b3dff 55%,#2277ff);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 10px 24px rgba(0,0,0,.42),0 0 20px rgba(255,46,136,.42)}
+.flvc-btn.ghost{background:var(--glass);border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.flvc-btn:active,.flvc-tab:active{transform:translateY(1px) scale(.985)}
+.flvc-sheet{background:linear-gradient(180deg,rgba(34,24,84,.92),rgba(12,8,40,.96));border-top:1px solid var(--glass-line);box-shadow:0 -22px 54px rgba(0,0,0,.58),0 0 30px rgba(139,61,255,.28);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3)}
+.flvc-dating-hero{border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 20px 44px rgba(0,0,0,.52),0 0 30px rgba(255,46,136,.30);max-height:56dvh}
+.flvc-swipe-actions .flvc-btn{border:1px solid var(--glass-line);background:var(--glass);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 10px 24px rgba(0,0,0,.42),0 0 16px rgba(139,61,255,.24)}
+.flvc-load{color:#cfd8ff;text-shadow:0 0 14px rgba(34,200,255,.45)}
+.flvc-view{padding-left:8px;padding-right:8px}
+.flvc-room,.flvc-wa-row,.flvc-inbox-row{min-height:60px;padding:6px 2px}
+.flvc-messages{gap:6px;padding-top:10px;padding-bottom:10px}
+.flvc-msg{padding:8px 11px;line-height:1.38}
+.flvc-h1{font-size:19px}.flvc-card{padding:14px}
+@media(prefers-reduced-transparency:reduce){.flvc-tabs,.flvc-chat-head,.flvc-sheet,.flvc-msg-pill{backdrop-filter:none;-webkit-backdrop-filter:none;background:#141038}}

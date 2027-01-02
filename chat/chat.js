@@ -1,3 +1,11 @@
+/* Snapshot 139/KI2 (9311-9320): Maximum Glas/Neon/3D-
+ Hologramm ganze App (nur Paint, chat.css+Shell/Live/
+ Spiele/Profil), kompakt WhatsApp, Text+Voice, Dating-
+ Swipe/Matches, kein Endlos: harte API-Deadline auch
+ ohne AbortController/bei haengendem Body, Freunde/
+ Aktivitaeten/Badges kurz statt 30s x3, Mikro-Frage
+ 30s-Deadline (Spaet-Stream stoppt), Sende-Timeouts,
+ Ladebox-Retry, Timeout/Netz in Fehlerdatei (nur Pfad). */
 /* Snapshot 137 / KI3 (9121-9130): Dating/Matches kein
    Endlosladen - alle Dating-/Match-/TEST-Calls mit kurzem
    Timeout (statt 30 s Default), Ladeboxen mit Retry,
@@ -790,7 +798,7 @@
     listView: $('flvc-list-view'), chatView: $('flvc-chat-view'),
     rooms: $('flvc-rooms'), listStatus: $('flvc-list-status'),
     search: $('flvc-search'), searchClear: $('flvc-search-clear'),
-    filters: $('flvc-filters'), roomCount: $('flvc-room-count'),
+    filters: $('flvc-filters'),
     createOpen: $('flvc-create-open'),
     topToggle: $('flvc-top-toggle'), topPanel: $('flvc-top-panel'), /* 125/7902 */
     roomName: $('flvc-room-name'), roomMeta: $('flvc-room-meta'),
@@ -1041,6 +1049,7 @@
       setTopPanelOpen(!topPanelOpen);
     });
   }
+  applyTopPanel(); /* 138/9222 Standard ZU auch ohne Inline-Script */
   /* 126/8002: anderer Tab klappt um -> hier mitziehen,
      ohne erneut zu speichern (keine Schleife). Auto-Live
      bleibt aussen vor. */
@@ -2008,10 +2017,17 @@
     var apiSeq = ++state.apiSeq;
     /* Haengende Anfrage darf Buttons/Polling nicht ewig sperren. */
     var ctrl = window.AbortController ? new AbortController() : null;
-    /* 4943: Timeout erst nach dem Body-Lesen loeschen – Header
-       allein beenden eine haengende Antwort nicht (Busy haengt). */
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); },
-      Math.min(30000, Math.max(1000, num(opts.timeoutMs) || 30000))) : null; /*135*/
+    /* 4943+139/9318: harte Deadline auch ohne AbortController
+       und bei haengendem fetch/Body; spaete Antwort verworfen
+       (expired139, keine Session-/Cache-Spaeteffekte), 304-
+       Nachholen teilt dieselbe Deadline. */
+    var timeoutMs139=Math.min(30000,Math.max(1000,num(opts.timeoutMs)||30000));
+    if(opts.__deadlineAt139)timeoutMs139=Math.max(250,Math.min(timeoutMs139,opts.__deadlineAt139-Date.now()));
+    var deadlineAt139=Date.now()+timeoutMs139,expired139=false,rejectDeadline139=null;
+    var timer=setTimeout(function(){expired139=true;
+      if(ctrl){try{ctrl.abort()}catch(e){}}
+      if(rejectDeadline139){var t=new Error('Die Anfrage hat zu lange gedauert. Bitte versuche es erneut.');t.timeout=true;rejectDeadline139(t)}
+    },timeoutMs139);
     function clearTimer() { if (timer) clearTimeout(timer); }
     var bodyText;
     try {
@@ -2043,7 +2059,8 @@
       return Promise.reject(new Error(
         'Die Anfrage konnte nicht abgeschlossen werden. Bitte prüfe deine Verbindung und versuche es erneut.'));
     }
-    return fetchPromise.then(function (r) {
+    var result139 = fetchPromise.then(function (r) {
+      if (expired139) return new Promise(function () {}); /*139*/
       if (r.status === 304 && isGet) { /* 123/7709 */
         clearTimer();
         if (etagHit && apiEtagCache[path] === etagHit) {
@@ -2060,9 +2077,10 @@
         /* 304 ohne eigenen Cache (Server/Browser-Cache):
            einmal ehrlich ohne ETag neu holen statt Fehler. */
         if (!opts.__noEtag)
-          return api(path, Object.assign({}, opts, { __noEtag: true }));
+          return api(path, Object.assign({}, opts, { __noEtag: true, __deadlineAt139: deadlineAt139 }));
       }
       return r.text().then(function (txt) {
+        if (expired139) return new Promise(function () {}); /*139*/
         clearTimer();
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { /* kein JSON */ }
@@ -2156,7 +2174,19 @@
          (Server/CORS/Abbruch sehen gleich aus) – ehrlich offen. */
       throw new Error('Die Anfrage konnte nicht abgeschlossen werden. Bitte prüfe deine Verbindung und versuche es erneut.');
     });
+    return Promise.race([result139,new Promise(function(res,rej){
+      rejectDeadline139=rej;
+      if(expired139){var t=new Error('Die Anfrage hat zu lange gedauert. Bitte versuche es erneut.');t.timeout=true;rej(t)}
+    })]).then(function(v){clearTimer();return v},function(e){clearTimer();
+      if(e&&!e.status&&window.flvLogError)window.flvLogError(e.timeout?'timeout':'netz',path.split('?')[0]+' '+e.message);
+      throw e});
   }
+  /*139/9315 Mikro-Frage nie endlos: 30s, Spaet-Stream stoppt.*/
+  function gumWithTimeout139(c){var to=false,g;
+    try{g=navigator.mediaDevices.getUserMedia(c)}catch(e){return Promise.reject(e)}
+    g.then(function(st){if(to&&st&&st.getTracks)st.getTracks().forEach(function(t){t.stop()})},function(){});
+    return Promise.race([g,new Promise(function(res,rej){setTimeout(function(){
+      to=true;var e=new Error('Mikrofon-Frage zu lange offen.');e.name='AbortError';rej(e)},30000)})])}
 
   /* 103/5741: "Gerade nicht moeglich" (503 vom Router/Backend,
      z. B. Compat-/Ensure-Heilung oder DB-Lock beim parallelen
@@ -2802,14 +2832,9 @@
     if (!els.filters) return;
     els.filters.replaceChildren();
     ROOM_FILTERS.forEach(function (f) {
-      var filterCount = waEntries(f[0]).length; /* 114/6843 */
+      /* 138/9228: nur Wort, keine (N+)-Klammern wie WhatsApp. */
       var b = el('button', 'flvc-filter' + (state.filter === f[0] ? ' on' : ''),
-                 f[1] + ' (' + filterCount +
-                 /* 116/7042: '+' nur, wo weitere Gruppen-Seiten
-                    fehlen koennen - nicht bei Einzel/Matches. */
-                 (state.roomsHasMore &&
-                   ['all', 'groups', 'unread', 'invites'].indexOf(f[0]) !== -1
-                   ? '+' : '') + ')');
+                 f[1]);
       b.type = 'button';
       b.setAttribute('aria-pressed', state.filter === f[0] ? 'true' : 'false');
       b.addEventListener('click', function () {
@@ -2996,7 +3021,7 @@
       'flvc-inbox-preview' + (friendDraft ? ' draft' : '') +
         (unread ? ' unread' : ''),
       friendDraft || cleanDisplayText(t.preview_text, 90) ||
-        '🎙️ Sprachnachricht'));
+        (t.last_at ? '🎙️ Sprachnachricht' : ''))); /* 138 ehrlich */
     row.appendChild(main);
     var side = el('div', 'flvc-inbox-side');
     side.appendChild(el('div',
@@ -3040,14 +3065,7 @@
     var rooms = entries.filter(function (e) {
       return e.kind === 'group';
     }).map(function (e) { return e.room; });
-    if (els.roomCount) {
-      els.roomCount.textContent = !state.roomsLoaded ? ''
-        : entries.length + /* 126/8006 kurz: N+ Chats */
-          (state.roomsHasMore &&
-            (state.filter === 'all' || state.filter === 'groups')
-            ? '+' : '') +
-          (entries.length === 1 ? ' Chat' : ' Chats');
-    }
+    /* 138/9221: kein "N Chats" neben "Chats" (Filter/Liste zeigen es). */
     /* Echte Badge: ungelesene Nachrichten + offene Einladungen.
        Nicht aus Suchergebnissen rechnen (gefilterte Teilmenge). */
     if (state.roomsBadgeUnknown && !state.roomsError) {
@@ -3083,13 +3101,13 @@
          Leer statt echter naechster Seite. */
       if (!state.roomsHasMore) return;
       var more = el('button', 'flvc-btn ghost flvc-load-more',
-        'Mehr Gruppen laden');
+        'Mehr laden');
       more.type = 'button';
       more.addEventListener('click', function () { loadRooms(more, true); });
       els.rooms.appendChild(more);
     }
     if (!state.roomsLoaded && !entries.length) {
-      els.rooms.appendChild(el('div', 'flvc-load', 'Chats werden geladen …'));
+      els.rooms.appendChild(el('div', 'flvc-load', 'Lädt …'));
       return;
     }
     if (!entries.length) {
@@ -3118,7 +3136,7 @@
       if (searching || (state.filter !== 'all' &&
           state.filter !== 'groups')) {
         var b = el('button', 'flvc-btn primary',
-          searching ? 'Suche löschen' : 'Alle Chats zeigen');
+          searching ? 'Suche löschen' : 'Alle zeigen');
         b.type = 'button';
         b.addEventListener('click', function () {
           if (searching) {
@@ -3138,7 +3156,7 @@
       if (state.friendThreadsError &&
           (state.filter === 'all' || state.filter === 'single')) {
         els.rooms.appendChild(el('p', 'flvc-note',
-          'Einzel-Chats konnten nicht geladen werden: ' +
+          'Einzel-Chats nicht geladen: ' +
           safeUserMessage(state.friendThreadsError)));
       }
       appendLoadMore();
@@ -3166,7 +3184,7 @@
       var roomFull = maxMembers != null && maxMembers > 0 && memberCount != null &&
         memberCount >= maxMembers && !room.joined;
       if (roomFull) title.appendChild(el('span', 'flvc-badge full', 'Voll'));
-      if (room.my_invite && !room.joined) title.appendChild(el('span', 'flvc-badge invite', '✉️ Eingeladen'));
+      /* 138/9226 Einladung steht in Vorschau+Knoepfen, kein Badge doppelt. */
       /* 115/6941: Ungelesen nur als gruene Pille rechts. */
       main.appendChild(title);
       /* 114/6842: Voice-Vorschau wie WhatsApp. Backend liefert
@@ -3174,12 +3192,12 @@
          ehrlich nur Art + Zeit, nichts erfunden. */
       var waPreview = room.joined
         ? (cleanDisplayText(room.preview_text, 90) ||
-            (room.last_message_at ? '🎙️ Sprachnachricht'
-            : 'Noch keine Nachricht'))
-
+            (room.last_message_at ? '🎙️ Sprachnachricht' : ''))
+        : room.room_banned && !isTrue(room.can_send_voice)
+          ? '⛔ Gesperrt' /* 138/9226 statt totem Knopf */
         : room.my_invite ? '✉️ Du bist eingeladen'
-        : room.my_join_request ? '⏳ Beitrittsanfrage läuft'
-        : '👥 Gruppe';
+        : room.my_join_request ? '⏳ Anfrage läuft'
+        : ''; /* 138/9226 Entdecken-Kopf sagt schon Gruppe */
       /* 132: Entwurf auch Creator/Admin/Haupt-Admin ohne joined
          (Text-Gate offen), nicht nur Mitgliedern zeigen. */
       var roomDraft = roomVoiceGateOpen(room)
@@ -3195,14 +3213,14 @@
       var parts = [];
       if (memberCount != null) {
         parts.push(maxMembers != null && maxMembers > 0
-          ? memberCount + ' / ' + maxMembers + ' Teilnehmer'
+          ? memberCount + '/' + maxMembers + ' Teilnehmer'
           : (memberCount === 1 ? '1 Teilnehmer' : memberCount + ' Teilnehmer'));
       }
       /* Ersteller mit Profilbild/Initialen statt nur Name (falls
          die API creator.avatar_url liefert; sonst ehrlich Initialen). */
       /* 102/5641: Kaputtes Datum nie als "zuletzt aktiv " leer. */
       if (room.last_message_at && relativeLabel(room.last_message_at)) {
-        parts.push('zuletzt aktiv ' + relativeLabel(room.last_message_at));
+        parts.push('aktiv ' + relativeLabel(room.last_message_at));
       }
       meta.textContent = parts.join(' · ');
       var creator = room.creator || (str(room.owner_name).trim()
@@ -3256,10 +3274,8 @@
         return b;
       }
       if (room.room_banned && !isTrue(room.can_send_voice)) {
-        /* 3756: Bann echt, kein Öffnen (5042: Haupt-Admin mit
-           can_send_voice darf dagegen oeffnen/senden). */
-        var bannedBtn = roomBtn('⛔ Du bist gesperrt', 'ghost', function () {});
-        bannedBtn.disabled = true;
+        /* 3756 Bann echt, kein Öffnen; 138/9226 Sperre steht
+           in der Vorschau, kein toter Knopf darunter. */
       } else if (isTrue(room.can_send_voice) && !room.joined) {
         /* 115/6941: kein Oeffnen-Knopf, ganze Zeile oeffnet. */
       } else if (room.joined) {
@@ -3269,32 +3285,27 @@
         if (room.my_invite) {
           roomBtn('Ablehnen', 'ghost', function (b) { declineInvite(room, b); });
         } else if (room.my_join_request) {
-          roomBtn('Anfrage zurückziehen', 'ghost', function (b) { withdrawRequest(room, b); });
-        } else {
-          var blockedBtn = roomBtn('⛔ Ersteller blockiert', 'ghost', function () {});
-          blockedBtn.disabled = true;
-        }
+          roomBtn('Zurückziehen', 'ghost', function (b) { withdrawRequest(room, b); });
+        } /* 138/9226 Block steht in Meta, kein toter Knopf. */
       } else if (room.my_invite && roomFull) {
-        var fullInvite = roomBtn('Raum voll', 'ghost', function () {});
-        fullInvite.disabled = true;
+        /* 138/9226 Voll-Badge reicht, kein toter Knopf. */
         roomBtn('Ablehnen', 'ghost', function (b) { declineInvite(room, b); });
       } else if (room.my_invite) {
-        roomBtn('Einladung annehmen', 'primary', function (b) { acceptInvite(room, b); });
+        roomBtn('Annehmen', 'primary', function (b) { acceptInvite(room, b); });
         roomBtn('Ablehnen', 'ghost', function (b) { declineInvite(room, b); });
       } else if (room.is_private && state.isAdminGlobal) {
         /* 4941: Admin braucht keine Beitrittsanfrage (Backend
            laesst Admin/Mod in private Raeume) – direkt beitreten. */
-        roomBtn('Beitreten (Admin)', 'primary', function (b) { joinRoom(room, b); });
+        roomBtn('Beitreten', 'primary', function (b) { joinRoom(room, b); });
       } else if (room.is_private && room.my_join_request) {
-        roomBtn('Anfrage zurückziehen', 'ghost', function (b) { withdrawRequest(room, b); });
+        roomBtn('Zurückziehen', 'ghost', function (b) { withdrawRequest(room, b); });
       } else if (room.is_private) {
         /* Auch bei vollem Raum anfragbar: Freigabe prueft Kapazitaet
            serverseitig, die Anfrage ist die Warteschlange. */
-        roomBtn(roomFull ? 'Beitritt anfragen (Raum voll)' : 'Beitritt anfragen',
+        roomBtn('Anfragen', /* 138/9226 Voll steht als Badge */
           'ghost', function (b) { requestJoin(room, b); });
       } else if (roomFull) {
-        var fullBtn = roomBtn('Raum voll', 'ghost', function () {});
-        fullBtn.disabled = true;
+        /* 138/9226 Voll-Badge reicht, kein toter Knopf. */
       } else {
         roomBtn('Beitreten', 'ghost', function (b) { joinRoom(room, b); });
       }
@@ -3357,7 +3368,7 @@
       if (e.discover && !discoverHeadDone &&
           (state.filter === 'all' || state.filter === 'groups')) {
         els.rooms.appendChild(sectionHead(
-          '👥 Gruppen entdecken / beitreten'));
+          'Gruppen entdecken'));
         discoverHeadDone = true;
       }
       if (e.kind === 'group') {
@@ -3372,9 +3383,8 @@
     if (state.friendThreadsError &&
         (state.filter === 'all' || state.filter === 'single')) {
       els.rooms.appendChild(el('p', 'flvc-note',
-        'Einzel-Chats konnten nicht aktualisiert werden: ' +
-        safeUserMessage(state.friendThreadsError) +
-        ' Angezeigt wird der letzte bekannte Stand.'));
+        'Einzel-Chats nicht aktualisiert: ' +
+        safeUserMessage(state.friendThreadsError)));
     }
     appendLoadMore();
   }
@@ -3756,7 +3766,7 @@
      Klick auf widersprüchliche Knöpfe sendet nur eine Aktion. */
   function joinRoom(room, btn) {
     return withBusy('room-membership-' + room.id, btn, 'Beitritt …', function () {
-      return api('/chat-rooms/' + encodeURIComponent(room.id) + '/join', { method: 'POST', body: {} })
+      return api('/chat-rooms/' + encodeURIComponent(room.id) + '/join', { method: 'POST', timeoutMs: 8000, body: {} }) /*139*/
         .then(function (data) {
           if (!roomEchoMatches(data, room.id) ||
               (data && 'joined' in data && data.joined != null &&
@@ -3919,7 +3929,7 @@
     if (els.roomAva) els.roomAva.textContent =
       (Array.from(cleanDisplayText(room.name, 80))[0] || '👥').toUpperCase();
     els.roomMeta.textContent = cleanDisplayText(room.description, 200);
-    els.messages.replaceChildren(el('div', 'flvc-load', 'Nachrichten werden geladen …'));
+    els.messages.replaceChildren(el('div', 'flvc-load', 'Lädt …'));
     setStatus(els.chatStatus, '');
     els.jump.hidden = true;
     showChat();
@@ -4552,7 +4562,7 @@
         retry.type = 'button';
         retry.style.marginTop = '14px';
         retry.addEventListener('click', function () {
-          els.messages.replaceChildren(el('div', 'flvc-load', 'Nachrichten werden geladen …'));
+          els.messages.replaceChildren(el('div', 'flvc-load', 'Lädt …'));
           loadMessages(true).catch(function () {});
         });
         box.appendChild(retry);
@@ -4696,7 +4706,7 @@
     els.messages.replaceChildren();
     if (state.hasMoreOlder &&
         (state.messages.length || state.oldestFetchedId != null)) {
-      var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere Nachrichten laden');
+      var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere laden');
       older.type = 'button';
       older.addEventListener('click', function () { loadOlder(older); });
       els.messages.appendChild(older);
@@ -4717,8 +4727,8 @@
       var empty = el('div', 'flvc-chat-empty');
       empty.appendChild(el('span', 'big', '🎙️'));
       empty.appendChild(el('div', null, state.hasMoreOlder
-        ? 'Hier sind gerade keine Nachrichten sichtbar (z. B. von blockierten Personen). Ältere kannst du oben laden.'
-        : 'Noch keine Nachrichten in diesem Raum. Schreib die erste oder nimm eine Sprachnachricht auf!'));
+        ? 'Keine Nachrichten sichtbar. Ältere oben laden.'
+        : 'Noch leer. Schreib oder nimm auf!'));
       els.messages.appendChild(empty);
       els.jump.hidden = true; /* 119/7308: kein Jump ins Leere */
       restoreFocus(els.messages, savedFocus); /* 116/7047 */
@@ -7712,13 +7722,13 @@
        Lade-/Fehleransicht ersetzen. */
     if (!state.friends) {
       invalidateLiveSig('friends'); /* 113/6744 */
-      els.friendsBody.replaceChildren(loadingBox('Freunde werden geladen …'));
+      els.friendsBody.replaceChildren(loadingBox('Freunde werden geladen …', loadFriends) /*139*/);
     }
     return Promise.all([
-      apiGetShared('/friends').catch(function (e) { return { loadError: e.message }; }),
-      apiGetShared('/follow-requests').catch(function (e) { return { loadError: e.message }; }),
-      apiGetShared('/chat-rooms/blocks').catch(function (e) { return { loadError: e.message }; }),
-      apiGetShared('/chat-rooms/friend-voice').catch(function (e) { return { loadError: e.message }; })
+      apiGetShared('/friends', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.catch(function (e) { return { loadError: e.message }; }),
+      apiGetShared('/follow-requests', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.catch(function (e) { return { loadError: e.message }; }),
+      apiGetShared('/chat-rooms/blocks', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.catch(function (e) { return { loadError: e.message }; }),
+      apiGetShared('/chat-rooms/friend-voice', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.catch(function (e) { return { loadError: e.message }; })
     ]).then(function (all) {
       if (seq !== state.friendsSeq) return; /* veraltete Antwort */
       /* 99/5345: ok:true ohne die versprochenen Arrays ist ein
@@ -8465,7 +8475,7 @@
             toast('Voice hier nicht möglich.'); return;
           }
           recBtn.disabled = true;
-          navigator.mediaDevices.getUserMedia({ audio: true })
+          gumWithTimeout139({ audio: true }) /*139*/
             .then(function (stream) {
               var chunks = [], started = Date.now();
               var rec = new MediaRecorder(stream);
@@ -10414,7 +10424,7 @@
       if (!(els.inboxBody.dataset &&
           els.inboxBody.dataset.liveRendered === 'inboxLocked')) {
         invalidateLiveSig('inbox');
-        els.inboxBody.replaceChildren(loadingBox('Postfach wird geladen …'));
+        els.inboxBody.replaceChildren(loadingBox('Postfach wird geladen …', loadInbox) /*139*/);
       }
     }
     syncInboxControls();
@@ -10575,11 +10585,11 @@
         String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
         cleanDisplayText(conv.last_body, 90);
     } else if (conv.last_kind === 'voice' || conv.last_voice) {
-      preview = '🎙️ Sprachnachricht im Match-Chat';
+      preview = '🎙️ Sprachnachricht';
     } else if (str(conv.last_body).trim()) {
-      preview = 'Nachricht im Match-Chat';
+      preview = 'Nachricht';
     } else {
-      preview = '💘 Match! Noch keine Nachricht';
+      preview = '💘 Neues Match';
     }
     var matchDraft = draftPreview('match', conv.match_id);
     main.appendChild(el('div', 'flvc-inbox-preview' +
@@ -10760,7 +10770,7 @@
     var body = els.inboxBody;
     body.replaceChildren();
     if (!state.inboxLoaded) {
-      body.appendChild(loadingBox('Postfach wird geladen …'));
+      body.appendChild(loadingBox('Postfach wird geladen …', loadInbox) /*139*/);
       return;
     }
     renderFriendThreads(body);
@@ -10973,9 +10983,9 @@
     /* 99/5345: Echte Liste gleichen Filters behalten. */
     if (!(state.activity && state.activity.filter === filterAtStart)) {
       invalidateLiveSig('activity'); /* 113/6744 */
-      els.activityBody.replaceChildren(loadingBox('Aktivitäten werden geladen …'));
+      els.activityBody.replaceChildren(loadingBox('Aktivitäten werden geladen …', loadActivity) /*139*/);
     }
-    return apiGetShared('/me/activity?type=' + encodeURIComponent(state.activityFilter))
+    return apiGetShared('/me/activity?type=' + encodeURIComponent(state.activityFilter), { timeoutMs: 8000, maxAttempt: 1 }) /*139*/
       .then(function (data) {
         if (seq !== state.activitySeq) return;
         if (!Array.isArray(data.activity)) throw unexpectedError();
@@ -11028,7 +11038,7 @@
             state.activityBadgePlus = true;
           }
           renderActivity();
-          apiGetShared('/me/activity?type=all').then(function (allData) {
+          apiGetShared('/me/activity?type=all', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.then(function (allData) {
             if (seq !== state.activitySeq) return;
             state.activity.unread = updateActivityBadge(allData, false);
             renderActivity();
@@ -11667,13 +11677,11 @@
         'Profil von ' + nameOf(conv.user) + ' anzeigen');
       els.matchAva.title = 'Profil von ' + nameOf(conv.user) + ' anzeigen';
     }
-    els.matchMeta.textContent =
-      (isDatingTestProfile(conv.user)
-        ? '🤖 TEST-Profil · keine echte Person' /* 133 */
-        : 'Ihr habt ein Match 💘') +
-      (conv.user && usernameLabel(conv.user.username)
-        ? ' · ' + usernameLabel(conv.user.username) : '');
-    els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
+    els.matchMeta.textContent = isDatingTestProfile(conv.user)
+      ? '🤖 TEST-Profil · keine echte Person' /* 133 bleibt */
+      : (conv.user && usernameLabel(conv.user.username)) || '';
+      /* 138/9227 kein "Ihr habt ein Match" unter dem Namen */
+    els.matchMessages.replaceChildren(loadingBox('Lädt …', function () { loadMatchMessages(true); })); /*139*/
     setStatus(els.matchStatus, '');
     els.matchJump.hidden = true;
     syncVoiceUi(); syncMatchCallBtn(); /* 112/6641 */
@@ -12000,7 +12008,7 @@
         if (e.status === 403 || e.status === 404) { matchGone(e.message); return; }
         if (initial) {
           els.matchMessages.replaceChildren(errorBox(e.message, function () {
-            els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
+            els.matchMessages.replaceChildren(loadingBox('Lädt …', function () { loadMatchMessages(true); })); /*139*/
             loadMatchMessages(true).catch(function () {});
           }));
         } else {
@@ -12105,7 +12113,7 @@
     if (state.matchHasOlder &&
         (state.matchMessages.length ||
          state.matchOldestFetchedId != null)) {
-      var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere Nachrichten laden');
+      var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere laden');
       older.type = 'button';
       older.addEventListener('click', function () { loadOlderMatch(older); });
       box.appendChild(older);
@@ -12114,7 +12122,7 @@
       var empty = el('div', 'flvc-chat-empty');
       empty.appendChild(el('span', 'big', '💘'));
       empty.appendChild(el('div', null,
-        '💘 Match! Schreib die erste Nachricht.' /* 133 */));
+        '💘 Schreib die erste Nachricht.' /* 133 */));
       box.appendChild(empty);
       els.matchJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
@@ -12309,7 +12317,7 @@
   }
   function loadFriendThreads() {
     var seq = ++state.friendThreadsSeq;
-    return apiGetShared('/chat-rooms/friend-voice').then(function (data) {
+    return apiGetShared('/chat-rooms/friend-voice', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.then(function (data) {
       if (seq !== state.friendThreadsSeq) return;
       if (!Array.isArray(data.threads)) throw new Error(
         'Freunde-Chats konnten nicht geladen werden (unerwartete Server-Antwort).');
@@ -12380,7 +12388,8 @@
         'flvc-inbox-preview' + (inboxFriendDraft ? ' draft' : '') +
           (unread ? ' unread' : ''),
         inboxFriendDraft ||
-          cleanDisplayText(t.preview_text, 90) || '🎙️ Sprachnachricht'));
+          cleanDisplayText(t.preview_text, 90) ||
+          (t.last_at ? '🎙️ Sprachnachricht' : ''))); /* 138 */
       row.appendChild(main);
       var side = el('div', 'flvc-inbox-side');
       side.appendChild(el('div',
@@ -12457,12 +12466,11 @@
       els.friendAva.title = 'Profil von ' + nameOf(person) + ' anzeigen';
     }
     /* 100x: „Ihr seid Freunde“ erst nach Mutual-Bestaetigung. */
-    els.friendMeta.textContent = (state.friend.mutualConfirmed
-        ? 'Ihr seid Freunde 🤝' : 'Freunde-Chat wird geprüft …') +
-      (usernameLabel(person.username)
-        ? ' · ' + usernameLabel(person.username) : '');
+    els.friendMeta.textContent = state.friend.mutualConfirmed
+      ? (usernameLabel(person.username) || '')
+      : 'Wird geprüft …'; /* 138/9227 kein Freunde-Satz */
     els.friendMessages.replaceChildren(
-      loadingBox('Nachrichten werden geladen …'));
+      loadingBox('Lädt …', function () { loadFriendMessages(true); })); /*139*/
     setStatus(els.friendStatus, '');
     els.friendJump.hidden = true;
     syncVoiceUi();
@@ -12699,9 +12707,8 @@
            Mutual serverseitig bestaetigt (Teilfehler sperrt
            die andere Nachrichtenart nicht falsch zu). */
         state.friend.mutualConfirmed = true;
-        els.friendMeta.textContent = 'Ihr seid Freunde 🤝' +
-          (usernameLabel(state.friend.user.username)
-            ? ' · ' + usernameLabel(state.friend.user.username) : '');
+        els.friendMeta.textContent =
+          usernameLabel(state.friend.user.username) || ''; /* 138 */
         if (!voiceError)
           changed = mergeFriendMessages(pair[0]) || changed;
       }
@@ -12723,7 +12730,7 @@
         els.friendMessages.replaceChildren(errorBox(e.message,
           function () {
             els.friendMessages.replaceChildren(
-              loadingBox('Nachrichten werden geladen …'));
+              loadingBox('Lädt …'));
             loadFriendMessages(true).catch(function () {});
           }));
       } else setStatus(els.friendStatus, e.message, true);
@@ -12748,7 +12755,7 @@
       var empty = el('div', 'flvc-chat-empty');
       empty.appendChild(el('span', 'big', '🎙️'));
       empty.appendChild(el('div', null,
-        'Noch keine Nachricht – schreib die erste oder nimm eine Sprachnachricht auf.'));
+        'Noch leer. Schreib oder nimm auf!'));
       box.appendChild(empty);
       els.friendJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
@@ -13284,9 +13291,9 @@
         if (state.busy['admin-room-join']) return;
         var joinRoomId = state.room.id;
         withBusy('admin-room-join', voiceUi('room').record,
-          'Beitritt …', function () {
+          '…', function () { /* 138 Mikro-Kreis */
           return api('/chat-rooms/' + encodeURIComponent(joinRoomId) +
-            '/join', { method: 'POST', body: {} }).then(function (data) {
+            '/join', { method: 'POST', timeoutMs: 8000, body: {} }) /*139*/.then(function (data) {
             if (!roomEchoMatches(data, joinRoomId) ||
                 (data && 'joined' in data && data.joined != null &&
                  !isTrue(data.joined) && !isTrue(data.already_member)))
@@ -13350,7 +13357,7 @@
     var gen = ++state.voiceGen;
     state.voicePending = true; state.voicePendingKind = kind;
     syncVoiceUi();
-    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+    gumWithTimeout139({ audio: true, video: false }) /*139*/
       .then(function (stream) {
         if (gen !== state.voiceGen) {
           stream.getTracks().forEach(function (tr) { tr.stop(); });
@@ -13539,7 +13546,7 @@
       return;
     }
     var targetId = preview.targetId;
-    withBusy('voice-send', voiceUi(kind).send, 'Senden …', function () {
+    withBusy('voice-send', voiceUi(kind).send, '…', function () { /* 138 Symbol-Knopf */
       return blobToBase64(preview.blob).then(function (b64) {
         /* 99/5348: Gate kann waehrend Base64 verloren gehen
            (Block/Bann/Admin-Modus AUS/Session weg) – direkt
@@ -13561,13 +13568,13 @@
         /* 4348: Raum flach {audio_base64,mime,duration_ms,
            client_msg_id}, Match wie bisher verschachtelt. */
         return kind === 'friend'
-          ? api('/chat-rooms/friend-voice', { method: 'POST', body: {
+          ? api('/chat-rooms/friend-voice', { method: 'POST', timeoutMs: 20000, body: { /*139*/
               user_id: idNum(targetId), client_msg_id: preview.clientMsgId,
               audio: { mime: preview.mime, data_base64: b64,
                        duration_ms: preview.durationMs } } })
           : kind === 'room'
           ? api('/chat-rooms/' + encodeURIComponent(targetId) + '/voice',
-              { method: 'POST', body: {
+              { method: 'POST', timeoutMs: 20000, body: { /*139*/
                 audio_base64: b64, mime: preview.mime,
                 duration_ms: preview.durationMs,
                 client_msg_id: preview.clientMsgId } })
@@ -13939,7 +13946,7 @@
        Parallel gestartet zählten Freunde-/Aktivitäten-/Postfach-
        Badges Blockierte mit, wenn ihre Antwort vor der Blockliste
        da war – und niemand rechnete danach neu. */
-    return apiGetShared('/chat-rooms/blocks').then(function (data) {
+    return apiGetShared('/chat-rooms/blocks', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.then(function (data) {
       if (!fresh()) return;
       /* 99/5346: kaputte Blockliste loescht keine Blocks. */
       if (!Array.isArray(data.blocks)) throw unexpectedError();
@@ -14103,7 +14110,7 @@
               state.datingMode !== 'test') renderDatingCards();
         }
       }).catch(function () { /* Initialen-Fallback bleibt */ }));
-      badgeJobs.push(apiGetShared('/follow-requests').then(function (data) {
+      badgeJobs.push(apiGetShared('/follow-requests', { timeoutMs: 8000, maxAttempt: 1 }) /*139*/.then(function (data) {
         if (!fresh() || friendsSeq !== state.friendsSeq) return;
         if (!Array.isArray(data.incoming)) throw unexpectedError();
         var rawIncoming = data.incoming;
@@ -14500,9 +14507,14 @@
     var voiceBusy = textVoiceBusy(kind); /* 129/8303 */
     var busyKey = 'text-send-' + kind + ':' + String(textTargetId(kind));
     ui.input.disabled = !gate || voiceBusy;
-    ui.input.placeholder = gate ? 'Nachricht schreiben …'
-      : 'Hier kannst du gerade nicht schreiben';
+    ui.input.placeholder = gate ? 'Nachricht …'
+      : 'Schreiben nicht möglich'; /* 138/9224 kurz */
     ui.send.hidden = !gate || voiceBusy || !ui.input.value.trim();
+    /* 138/9224 WhatsApp: Text da = Senden statt Mikro (nie
+       beide Kreise), Aufnahme/Vorschau behaelt Mikro/Stopp. */
+    var mic138 = voiceUi(kind).record;
+    if (mic138) mic138.hidden = gate && !voiceBusy &&
+      !!ui.input.value.trim();
     ui.send.disabled = !!state.busy[busyKey];
     /* 130/8408: mehrzeilig wie WhatsApp, Feld waechst bis
        120px mit (versteckt: keine Hoehe festnageln). */
@@ -14572,7 +14584,7 @@
         (state.isAdminGlobal || isTrue(state.room.is_creator))) {
       var joinRoomId = targetId;
       preJoin = api('/chat-rooms/' + encodeURIComponent(joinRoomId) +
-        '/join', { method: 'POST', body: {} }).then(function (data) {
+        '/join', { method: 'POST', timeoutMs: 8000, body: {} }) /*139*/.then(function (data) {
         if (!roomEchoMatches(data, joinRoomId) ||
             (data && 'joined' in data && data.joined != null &&
              !isTrue(data.joined) && !isTrue(data.already_member)))
@@ -14589,7 +14601,7 @@
       });
     }
     preJoin.then(function () {
-      return api(path, { method: 'POST', body: payload });
+      return api(path, { method: 'POST', timeoutMs: 10000, body: payload }); /*139*/
     }).then(function () {
       delete state.textPendingIds[draftKey];
       var stillHere = String(textTargetId(kind)) === String(targetId);
