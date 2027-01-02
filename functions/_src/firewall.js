@@ -1,3 +1,13 @@
+// Flivanto Firewall (Snapshot 146, KI8, Aufgaben
+// 10071-10080, Version 2027.01.02-142, mensch3d146
+// aktuell, mensch3d145/alt 410):
+// /app-version.json exakt oeffentlich (APK-Check), andere
+// .json weiter 403; isStaticGonePath strippt Query/Fragment
+// (aktuelle Datei mit ?v= nie 410); CURRENT_MENSCH_FILE als
+// einzige Code-Stelle; JSON-Antworten mit HSTS/noindex/
+// COOP+ CORP same-origin/CSP base+form 'none'. Melder nie
+// bestraft, CSAM permanent (Moderation), Haupt-Admin nie
+// ausgesperrt, Health/Logout frei, keine rohe IP.
 // Flivanto Firewall (Snapshot 145, KI8, Aufgaben
 // 9971-9980, Version 2027.01.02-141): mensch3d145.js
 // erlaubt, mensch3d144/alt in jeder Form 410. Melder/
@@ -78,7 +88,14 @@
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
 export const FIREWALL_VERSION = '145.1'; // 145/9971-9980
-export const FLIVANTO_VERSION = '2027.01.02-141'; // 145/9971-9980
+export const FLIVANTO_VERSION = '2027.01.02-142'; // 145/9971-9980
+// 146/10071-10080: einzige Code-Stelle fuer die aktuelle
+// Mensch-Datei (nicht umbenennen, Version nicht bumpen).
+export const CURRENT_MENSCH_FILE = 'mensch3d146.js';
+// 146: exakt diese eine oeffentliche JSON-Datei (APK-/
+// Versions-Check, deploy-allowlist) ist kein Scanner;
+// jede andere .json-Datei bleibt scanner_path 403.
+export const PUBLIC_APP_VERSION_PATH = '/app-version.json';
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -447,7 +464,11 @@ function isOpenRedirect129(key, value) {
 // Aktuelle Dateien (mensch3d139.js, chat/live/games/profile)
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
-  let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/')
+  // 146/10073: Query/Fragment gehoeren nie zum Pfad -
+  // aktuelle Datei mit ?v=142/#x war faelschlich Gone,
+  // geloeschte Bereiche mit Query bleiben Gone.
+  let p = String(pathname || '').split(/[?#]/)[0]
+    .normalize('NFKC').replace(/\\/g, '/')
     // 132/8671: Zero-Width/Bidi + Homoglyphen wie Moderation,
     // sonst war /fe<ZWSP>ed bzw. /f<kyrill-e>ed kein Gone-Pfad.
     .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
@@ -456,7 +477,7 @@ export function isStaticGonePath(pathname) {
     try { const d = decodeURIComponent(p); if (d === p) break; p = d; }
     catch { break; }
   }
-  p = p.normalize('NFKC')
+  p = p.split(/[?#]/)[0].normalize('NFKC') // 146 auch %3F/%23 dekodiert
     .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
     .replace(/[\u0000-\u0020\u007f]/g, ''); // 133 feed%00/%09
   // 132/8671: Punkt-Segmente wie der Browser aufloesen
@@ -615,7 +636,7 @@ export function isStaticGonePath(pathname) {
         'gesichtsfilter'].includes(segs[1])
       || /^(?:feeds|videochats|youtubes|socials|filters|templates|vorlagen|effekte|effects|stickers|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|videos|comments)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|\d+)$/.test(segs[1] || '')))
     return true;
-  // 145/9971: aktuelle mensch3d145.js erlaubt, nie 410.
+  // 145/9971+146: CURRENT_MENSCH_FILE erlaubt, nie 410.
   // Alte/Alt-Formen (144/143/alt, Grossschreibung, .min.js,
   // ohne Endung/Punkt, .json/.css/.bak, ;-Param, Extra-
   // Segment, Root-/Fremdpfad) ehrlich 410. Nutzername-
@@ -624,7 +645,7 @@ export function isStaticGonePath(pathname) {
       && (/^mensch3d\d+(?:[._-].*)?$/i.test(seg)
         || /^mensch3d\d+js$/i.test(seg)))
       && !(first === 'games' && rawSegs.length === 2
-        && rawSegs[1] === 'mensch3d145.js'))
+        && rawSegs[1] === CURRENT_MENSCH_FILE))
     return true;
   return false;
 }
@@ -688,11 +709,18 @@ function jsonResponse(status, code, error, retryAfterSec) {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'x-frame-options': 'DENY',
-    // 109/6375: Security-Header auch ohne Router-finalize.
-    'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
-    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-    'cross-origin-opener-policy': 'same-origin-allow-popups',
-    'cross-origin-resource-policy': 'same-site',
+    // 109/6375+146/10075: Security-Header auch ohne Router-
+    // finalize; Fehler-JSON braucht nie Popup/Subresource.
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    'x-robots-tag': 'noindex, nofollow, noarchive',
+    'x-dns-prefetch-control': 'off',
+    'origin-agent-cluster': '?1',
+    'x-download-options': 'noopen',
+    'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), hid=(), midi=(), display-capture=(), fullscreen=(), autoplay=(), encrypted-media=(), picture-in-picture=(), clipboard-read=(), clipboard-write=(), web-share=(), screen-wake-lock=(), accelerometer=(), gyroscope=(), magnetometer=(), gamepad=(), xr-spatial-tracking=(), interest-cohort=(), browsing-topics=(), local-fonts=(), window-management=(), idle-detection=(), publickey-credentials-get=(), publickey-credentials-create=(), document-domain=(), sync-xhr=(), speaker-selection=(), unload=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), shared-storage=(), identity-credentials-get=(), otp-credentials=(), ambient-light-sensor=(), compute-pressure=(), keyboard-map=(), smart-card=(), local-network-access=(), loopback-network=(), private-network-access=(), cross-origin-isolated=()',
+    'cross-origin-opener-policy': 'same-origin',
+    'cross-origin-resource-policy': 'same-origin',
+    'cross-origin-embedder-policy': 'require-corp',
     'x-permitted-cross-domain-policies': 'none',
   };
   if (status === 405) headers.allow = 'GET, POST, PUT, PATCH, DELETE, HEAD'; // 109/6378
@@ -1682,7 +1710,11 @@ export async function firewallGuard(request, env, opts = {}) {
       || /^\.[a-z]/.test(n) // 120/7473 Dotfile in jedem Segment
       || SCANNER_SUFFIX.test(n);
   });
-  if (!neverBlock && (segments.some((s) => s === '..') || laterScanner
+  // 146/10071: exakt PUBLIC_APP_VERSION_PATH statisch frei
+  // (Query egal, Pfad kanonisch); Grossschreibung/Unterpfad/
+  // Suffix/API-Form bleiben scanner_path 403 wie jede .json.
+  const publicAppVersion = !isApi && rawPath === PUBLIC_APP_VERSION_PATH;
+  if (!neverBlock && !publicAppVersion && (segments.some((s) => s === '..') || laterScanner
       || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
         && (SCANNER_SEGMENTS.has(firstSeg) || SCANNER_SEGMENTS.has((effective[0] || '').replace(/\.+$/, '')) // 115 id_rsa
         || SCANNER_SEGMENTS.has(firstSeg.replace(/\d+/g, '')) // 120/7473 wp2admin/php2info

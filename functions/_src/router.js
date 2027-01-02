@@ -459,7 +459,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-141'; // 143/KI10
+export const FLIVANTO_VERSION = '2027.01.02-142'; // 143/KI10
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -1843,8 +1843,20 @@ export async function handleRequest(request,env){
         .toLowerCase().split('/').map(s=>s.split(';')[0]
           .replace(/\.+$/,'')).filter(Boolean);
       const guardSegs=guardPath.split('/');
+      /* 146/10061: Namens-Segment (profile/avatar|banner/<name>,
+         users/<name>) case-exakt erhalten - Guard lowercased,
+         Serve verlangt exakt (145/9930), sonst 404/kaputtes Bild
+         fuer jeden Mixed-Case-Namen (auch MrFlammenfurz). */
+      const origSegs146=decodedRaw.split('/').map(x=>x.split(';')[0]
+        .replace(/\.+$/,'')).filter(Boolean);
       const rewriteSegs=guardSegs.map((seg,i)=>{
         const raw=rawSegs[i];
+        const isName146=(guardSegs[0]==='users'&&i===1)
+          ||(guardSegs[0]==='profile'
+            &&['avatar','banner'].includes(guardSegs[1])&&i===2);
+        if(isName146&&/^[A-Za-z0-9._-]+$/.test(origSegs146[i]||'')
+          &&origSegs146[i].toLowerCase().replace(/[_+]/g,'-')===seg)
+          return origSegs146[i];
         // 109: Nutzername mit _ oder + bleibt exakt (kein Alias).
         return raw&&/[_+]/.test(raw)&&!LITERAL_SEGS.has(seg)
           &&raw.replace(/[_+]/g,'-')===seg?raw:seg;});
