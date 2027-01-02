@@ -1043,7 +1043,7 @@ body{min-height:100dvh}
  klebende Leisten, keine Dauer-Animation. */
 :root{color-scheme:dark;--holo-blue:#22c8ff;--glass:rgba(24,18,58,.62);--glass2:rgba(38,28,86,.55);--glass-line:rgba(160,190,255,.28)}
 html{background:#050214}
-body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),transparent 62%),radial-gradient(560px 320px at 92% 0%,rgba(34,200,255,.24),transparent 62%),radial-gradient(700px 420px at 50% 112%,rgba(139,61,255,.26),transparent 65%),repeating-linear-gradient(0deg,rgba(160,200,255,.028) 0 1px,transparent 1px 4px),linear-gradient(180deg,#0a0524,#050214 55%,#07031a);background-attachment:fixed}
+body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),transparent 62%),radial-gradient(560px 320px at 92% 0%,rgba(34,200,255,.24),transparent 62%),radial-gradient(700px 420px at 50% 112%,rgba(139,61,255,.26),transparent 65%),linear-gradient(180deg,#0a0524,#050214 55%,#07031a);background-attachment:fixed}
 :focus-visible{outline:2px solid var(--holo-blue);outline-offset:2px}
 @media(prefers-reduced-transparency:reduce){body{background:#07031a}}
 @media(forced-colors:active){body{background:Canvas}}
@@ -1122,3 +1122,67 @@ body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),tran
 @media(max-width:380px){.flvc-btn.flvc-mic,.flvc-btn.flvc-text-send{width:50px;height:50px;min-width:50px}.flvc-sheet{padding-left:12px;padding-right:12px}}
 @media(prefers-reduced-transparency:reduce){.flvc-day,.flvc-toast,.flvc-radio,.flvc-check,.flvc-action,.flvc-admin-card,.flvc-dating-card{background:#141038}}
 @media(forced-colors:active){.flvc-day,.flvc-jump,.flvc-toast,.flvc-radio,.flvc-check,.flvc-action,.flvc-admin-card,.flvc-dating-card{background:Canvas;border-color:ButtonText;box-shadow:none;text-shadow:none}}
+
+/* ===== 142/KI2 Maximum Glas/Neon, kompakt =====
+ Paint+Kompakt nur Chat/Dating. Kein Blur auf Scroll-
+ Listen, keine Dauer-Animation, Touch >=44px bleibt.
+ Filter/Boost/Likes waren drei grosse Karten ueber der
+ Swipe-Karte (Karte erst nach Scrollen sichtbar) -
+ jetzt schmale Glas-Zeilen, Karte rueckt nach oben. */
+.flvc-dating-tool{margin-top:8px;padding:10px 12px;border-radius:16px}
+.flvc-dating-tool h2{font-size:15px;margin:0 0 6px}
+.flvc-dating-tool .flvc-dating-filters{margin:0;gap:6px}
+.flvc-dating-tool .flvc-btn{min-height:44px}
+.flvc-dating-card{border:1px solid rgba(255,120,200,.38);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.28),
+ 0 18px 44px rgba(0,0,0,.52),0 0 26px rgba(255,46,136,.26),
+ 0 0 44px rgba(34,200,255,.14);padding:12px;margin-top:10px}
+.flvc-swipe-actions{margin-top:10px}
+.flvc-swipe-actions .pass{background:rgba(255,84,112,.16);
+ border-color:rgba(255,84,112,.55);box-shadow:0 0 16px rgba(255,84,112,.35)}
+.flvc-swipe-actions .super{background:rgba(56,189,248,.16);
+ border-color:rgba(56,189,248,.60);box-shadow:0 0 16px rgba(56,189,248,.40)}
+.flvc-swipe-actions .like{box-shadow:inset 0 1px 0 rgba(255,255,255,.40),
+ 0 10px 24px rgba(0,0,0,.42),0 0 18px rgba(34,197,94,.50)}
+.flvc-swipe-actions .undo{background:rgba(250,204,21,.13);
+ border-color:rgba(250,204,21,.50);box-shadow:0 0 14px rgba(250,204,21,.30)}
+.flvc-dating-card.swipe-like{outline:3px solid #22c55e}
+.flvc-dating-card.swipe-no{outline:3px solid #ff5470}
+.flvc-top-toggle[aria-expanded="true"]{background:linear-gradient(135deg,
+ rgba(255,46,136,.40),rgba(139,61,255,.40),rgba(34,200,255,.32));
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 16px rgba(255,46,136,.45)}
+.flvc-wa-row .flvc-ava,.flvc-room .flvc-ava{border:1px solid var(--glass-line)}
+.flvc-msg-pill:focus-within{border-color:rgba(46,230,168,.75);
+ box-shadow:0 0 0 2px rgba(46,230,168,.30),0 0 18px rgba(46,230,168,.28)}
+@media(prefers-reduced-transparency:reduce){
+ .flvc-dating-tool,.flvc-dating-card{background:#141038}}
+@media(forced-colors:active){
+ .flvc-dating-tool,.flvc-dating-card,.flvc-swipe-actions .pass,
+ .flvc-swipe-actions .super,.flvc-swipe-actions .undo{
+  background:Canvas;border-color:ButtonText;box-shadow:none;outline:none}}
+
+/* ===== 143/KI3 (9721-9730) WhatsApp-Chat, Handy schnell =====
+   Glas-Neon bleibt, teure Paints raus: background-attachment
+   fixed zwang Mobil-Browser beim Scrollen zum Neuzeichnen
+   der ganzen Glas-Flaeche; die Nachrichten-Pille blurte
+   zusaetzlich INNERHALB der schon geblurten Voice-Leiste
+   (Doppel-Blur je Frame). Listen-Zeilen ausserhalb des
+   Sichtfelds werden nicht gerendert (content-visibility),
+   Nachrichten bewusst nicht (Scrollhoehe/Ans Ende springen). */
+body{background-attachment:scroll}
+.flvc-tabs,.flvc-chat-head,.flvc-voice-bar{
+ backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.flvc-msg-pill{backdrop-filter:none;-webkit-backdrop-filter:none}
+.flvc-top-panel{backdrop-filter:none;-webkit-backdrop-filter:none}
+.flvc-sheet{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.flvc-room,.flvc-wa-row{content-visibility:auto;
+ contain-intrinsic-size:auto 60px}
+@media(prefers-reduced-transparency:reduce){
+ .flvc-tabs,.flvc-chat-head,.flvc-voice-bar,.flvc-sheet{
+  backdrop-filter:none;-webkit-backdrop-filter:none;background:#141038}}
+
+/* 143/KI9: kein Blur auf Scroll-Listen, Reduced-Motion gilt
+   fuer die ganze Seite (Deko-Animation/Transition aus). */
+.flvc-wa-row,.flvc-room,.flvc-msg,.flvc-inbox-row{-webkit-backdrop-filter:none;backdrop-filter:none}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

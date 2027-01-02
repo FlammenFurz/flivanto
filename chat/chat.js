@@ -1,3 +1,10 @@
+/* Snapshot 142/KI2 (9611-9620): Chat kompakt WhatsApp,
+ Klappbereich bei jedem Start ZU (offen wird nicht mehr
+ gemerkt), Gruppe nur +, Text+Voice Einzel/Gruppe/Raum/
+ Dating, Swipe l/r/hoch+Undo+Filter, Matches/Raumliste
+ kein Endlos (kurze Retry-Kette + Ladebox-Retry ueberall),
+ Maximum Glas/Neon, doppelte/unnuetzige Texte weg.
+ Version/?v unveraendert (Integrator), nicht veroeffentlicht. */
 /* Snapshot 141/KI3 (9521-9530): Dating-Swipe/Matches,
  50 TEST nur Haupt-Admin (fail-closed, Aktionen erneut
  geprueft), Profilbild laedt: Avatar als Hero-Fallback
@@ -996,24 +1003,14 @@
      Nur der Pfeil (oder Suche-Loeschen aus der Leerliste)
      aendert den Zustand. */
   var TOP_PANEL_KEY = 'flvc-chat-top-open-v1';
-  var topPanelOpen = (function () {
-    /* 129/8301: localStorage lesbar aber leer (removeItem/
-       clear) = Standard ZU. Session-Fallback NUR wenn
-       localStorage wirft (blockiert), sonst oeffnete ein
-       alter Session-Stand das Panel wieder. */
-    var v = null;
-    try { v = window.localStorage.getItem(TOP_PANEL_KEY);
-      /* 133/8712: leer + schreibbar = standard ZU; erst wenn
-         Schreiben wirft, ist Session der Fallback. */
-      if (v === null) {
-        window.localStorage.setItem(TOP_PANEL_KEY, '0'); v = '0';
-      }
-    } catch (e) {
-      try { return window.sessionStorage.getItem(TOP_PANEL_KEY) === '1'; }
-      catch (e2) { return false; }
-    }
-    return v === '1';
-  })();
+  /*142/9612: Standard ZU bei JEDEM Start, damit die Chats
+    voll sichtbar sind. Frueher wurde "offen" gemerkt und
+    das Panel stand nach Reload wieder offen ueber der
+    Liste. Offen gilt jetzt nur in dieser Ansicht; ein
+    alter gemerkter Stand wird weggeraeumt, nie geoeffnet. */
+  var topPanelOpen = false;
+  try { window.localStorage.removeItem(TOP_PANEL_KEY); } catch (e) {}
+  try { window.sessionStorage.removeItem(TOP_PANEL_KEY); } catch (e) {}
   function applyTopPanel() {
     if (els.topPanel) els.topPanel.hidden = !topPanelOpen;
     if (els.topToggle) {
@@ -1022,19 +1019,8 @@
       syncTopPanelActive();
     }
   }
-  function setTopPanelOpen(open, persist) {
+  function setTopPanelOpen(open) { /*142/9612 nie merken*/
     topPanelOpen = !!open;
-    if (persist !== false) {
-      try { window.localStorage.setItem(TOP_PANEL_KEY,
-          topPanelOpen ? '1' : '0');
-        /* 133/8712: local gilt, alter Session-Stand weg. */
-        try { window.sessionStorage.removeItem(TOP_PANEL_KEY); }
-        catch (e2) {}
-      } catch (e) {
-        try { window.sessionStorage.setItem(TOP_PANEL_KEY,
-          topPanelOpen ? '1' : '0'); } catch (e3) {}
-      }
-    }
     /* Fokus nie in verstecktem Panel verlieren. */
     if (!topPanelOpen && els.topPanel && document.activeElement &&
         els.topPanel.contains(document.activeElement) &&
@@ -1078,13 +1064,13 @@
         ev.newValue === null)) {
       try { window.sessionStorage.removeItem(TOP_PANEL_KEY); }
       catch (e) {}
-      if (topPanelOpen) setTopPanelOpen(false, false);
+      if (topPanelOpen) setTopPanelOpen(false); /*142*/
       return;
     }
-    if (ev.key !== TOP_PANEL_KEY) return;
-    if (ev.newValue !== '1' && ev.newValue !== '0') return;
-    var open = ev.newValue === '1';
-    if (open !== topPanelOpen) setTopPanelOpen(open, false);
+    /*142/9612: Fremder/alter Stand oeffnet hier nie;
+      nur Schliessen (oben) wird uebernommen. */
+    if (ev.key === TOP_PANEL_KEY && ev.newValue === '0' &&
+        topPanelOpen) setTopPanelOpen(false);
   });
   /* 126/8003: Esc schliesst den Klappbereich (Fokus geht
      zum Pfeil). In der Suche mit Text loescht Esc erst
@@ -2850,17 +2836,30 @@
   }
   function renderFilters() {
     if (!els.filters) return;
-    els.filters.replaceChildren();
-    ROOM_FILTERS.forEach(function (f) {
-      /* 138/9228: nur Wort, keine (N+)-Klammern wie WhatsApp. */
-      var b = el('button', 'flvc-filter' + (state.filter === f[0] ? ' on' : ''),
-                 f[1]);
-      b.type = 'button';
-      b.setAttribute('aria-pressed', state.filter === f[0] ? 'true' : 'false');
-      b.addEventListener('click', function () {
-        state.filter = f[0]; renderRooms();
+    /* 143/9727: Chips wiederverwenden statt bei jedem
+       Auto-Live-/Minuten-Render neu zu bauen - sonst gingen
+       Fokus und ein laufender Tipp auf dem Chip verloren
+       (Flackern). Nur Klasse/aria am Bestand nachziehen. */
+    var chips = els.filters.children;
+    if (chips.length !== ROOM_FILTERS.length) {
+      els.filters.replaceChildren();
+      ROOM_FILTERS.forEach(function (f) {
+        /* 138/9228: nur Wort, keine (N+)-Klammern wie WhatsApp. */
+        var b = el('button', 'flvc-filter', f[1]);
+        b.type = 'button';
+        b.dataset.filter = f[0];
+        b.addEventListener('click', function () {
+          state.filter = f[0]; renderRooms();
+        });
+        els.filters.appendChild(b);
       });
-      els.filters.appendChild(b);
+      chips = els.filters.children;
+    }
+    ROOM_FILTERS.forEach(function (f, i) {
+      var b = chips[i]; if (!b) return;
+      var on = state.filter === f[0];
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     syncTopPanelActive(); /* 125/7902 Punkt am Pfeil */
   }
@@ -3127,7 +3126,8 @@
       els.rooms.appendChild(more);
     }
     if (!state.roomsLoaded && !entries.length) {
-      els.rooms.appendChild(el('div', 'flvc-load', 'Lädt …'));
+      els.rooms.appendChild(loadingBox('Chats laden …', /*142 Retry statt totem Spinner*/
+        function () { loadRooms(); }));
       return;
     }
     if (!entries.length) {
@@ -3553,7 +3553,8 @@
      sofort "Gerade nicht moeglich" + Alle (0) zu zeigen.
      401/403/429 nie automatisch wiederholen (ehrlich/Backoff). */
   /* 103/5741: Raumliste nutzt denselben GET-Retry wie alle Tabs. */
-  function apiRoomsWithRetry(url) { return apiGetWithRetry(url); }
+  function apiRoomsWithRetry(url) { /*142/9616: war 3x8s=~26s Spinner*/
+    return apiGetWithRetry(url, 0, { timeoutMs: 6000, maxAttempt: 1 }); }
 
   function loadRooms(showBusyBtn, append) {
     if (state.busy['load-rooms']) {
@@ -3882,6 +3883,10 @@
     state.hasMoreOlder = false; state.lastReadSent = 0;
     state.oldestFetchedId = null;
     setView('rooms');
+    /* 143/9722: Zurueck zur Liste = Klappbereich wieder zu
+       (Standard), Chats voll sichtbar. Aktive Suche/Filter
+       bleibt am Pfeil-Punkt erkennbar, wird nicht geloescht. */
+    if (topPanelOpen) setTopPanelOpen(false);
     els.jump.hidden = true;
     setStatus(els.chatStatus, '');
     renderRooms();
@@ -6544,7 +6549,8 @@
     fixed: 'Behoben', closed: 'Geschlossen' };
   var SUPPORT_CATS = { bug: 'Fehler (Bug)', login: 'Anmeldung / Konto',
     wallet: 'Wallet / Shop', live: 'Live', chat: 'Chat / Freunde / Dating',
-    spiele: 'Spiele', profil: 'Profil', sonstiges: 'Sonstiges' };
+    spiele: 'Spiele', profil: 'Profil', fehlerdatei: 'Fehlerdatei',
+    sonstiges: 'Sonstiges' }; /* 143 Kategorie wie Backend */
   var supportSeq = 0;
   function supportNorm(v) {
     return str(v).replace(/\s+/g, ' ').trim();
@@ -6586,7 +6592,8 @@
     if (!box) return Promise.resolve();
     var seq = ++supportSeq;
     box.replaceChildren(el('p', 'flvc-note', 'Meldungen werden geladen …'));
-    return apiGetWithRetry('/support/bug-reports').then(function (data) {
+    return apiGetWithRetry('/support/bug-reports', 0,
+      { timeoutMs: 6000, maxAttempt: 1 }).then(function (data) { /*142*/
       if (seq !== supportSeq || state.openSheet !== 'support') return;
       if (!Array.isArray(data.bug_reports)) throw unexpectedError();
       var seen = Object.create(null);
@@ -6642,7 +6649,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-136', /*141 Integrator zieht mit Version mit*/
+        app_version: '2027.01.02-139', /*143/KI10*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -8461,7 +8468,8 @@
     if (!canSeeDatingTestProfiles() || validId(matchId) == null) {
       toast('🤖 TEST nur Haupt-Admin.'); return;
     }
-    box.replaceChildren(loadingBox('🤖 TEST-Chat lädt …'));
+    box.replaceChildren(loadingBox('🤖 TEST-Chat lädt …', /*142*/
+      function () { datingTestChat134(matchId, box); }));
     api('/admin/dating-test/matches/' + matchId + '/chat',
       { timeoutMs: 8000 }) /*137*/
       .then(function (r) {
@@ -8627,8 +8635,7 @@
         wrap.appendChild(errorBox(state.datingTestError135,
           function () { loadDatingTest134(); renderDating(); }));
       } else {
-        wrap.appendChild(loadingBox('🤖 TEST lädt …'));
-        wrap.appendChild(smallBtn('Erneut versuchen', 'ghost',
+        wrap.appendChild(loadingBox('🤖 TEST lädt …', /*142 ein Retry, nicht zwei*/
           function () { loadDatingTest134(); }));
         loadDatingTest134();
       }
@@ -8795,12 +8802,8 @@
     }
     if (state.datingMode === 'test') state.datingMode = 'discover';
     if (!p) {
-      body.appendChild(loadingBox('Dating wird geladen …'));
-      var retry135 = el('button', 'flvc-btn primary',
-        'Erneut versuchen');
-      retry135.type = 'button';
-      retry135.addEventListener('click', loadDating);
-      body.appendChild(retry135); /*135*/
+      body.appendChild(loadingBox('Dating wird geladen …', /*142 ein Retry*/
+        loadDating));
       return;
     }
 
@@ -8957,7 +8960,7 @@
   function datingFilterBox126() {
     var prefs = (state.datingProfile &&
       state.datingProfile.preferences) || {};
-    var box = el('div', 'flvc-card');
+    var box = el('div', 'flvc-card flvc-dating-tool'); /*142 kompakt*/
     box.appendChild(el('h2', null, '🎛️ Filter'));
     var row = el('div', 'flvc-dating-filters');
     function numField(label, value, min, max) {
@@ -9023,7 +9026,7 @@
   /* 126 DATING: Boost ehrlich – echter Stand vom Server,
      Kauf nur im Shop mit Coins/Diamanten, Echtgeld aus. */
   function boostBox126() {
-    var box = el('div', 'flvc-card');
+    var box = el('div', 'flvc-card flvc-dating-tool'); /*142 kompakt*/
     var btn = el('button', 'flvc-btn ghost', '🚀 Boost');
     btn.type = 'button';
     var info = el('div');
@@ -9346,7 +9349,7 @@
   /* Snapshot 88 (4243/4245): Premium "Wer mag mich" + Swipe-Geste.
      Ohne Premium nur Anzahl, keine Namen (Server). */
   function likesBoxEl() {
-    var box = el('div', 'flvc-card');
+    var box = el('div', 'flvc-card flvc-dating-tool'); /*142 kompakt*/
     var btn = el('button', 'flvc-btn ghost', '💘 Wer mag mich?');
     btn.type = 'button';
     var list = el('div');
@@ -9494,7 +9497,11 @@
       if (dy126 > 90 && Math.abs(dx) < 30) {
         dragging = false; activePointer = null;
         state.datingDragging126 = false;
-        wrap.classList.remove('dragging', 'swipe-super');
+        /*142: Abbruch raeumt ALLE Richtungs-Klassen + Capture,
+          sonst blieb Like/Nein-Farbe an der Karte kleben.*/
+        wrap.classList.remove('dragging', 'swipe-super',
+          'swipe-like', 'swipe-no');
+        try { wrap.releasePointerCapture(ev.pointerId); } catch (e) {}
         wrap.style.transform = ''; return;
       }
       var up = dy126 < -40 && Math.abs(dy126) > Math.abs(dx);
@@ -9521,6 +9528,10 @@
         : (dx < -90 && dy < Math.abs(dx)) ? false : null;
       dx = 0;
       if (decide == null) { wrap.style.transform = ''; return; }
+      /*142: Laeuft schon eine Aktion fuer diese Person, Karte
+        nicht erst rausfliegen lassen und zurueckspringen.*/
+      if (state.busy['person-' + card.id]) {
+        wrap.style.transform = ''; personBusy(card.id); return; }
       /* 108/6243: Animationen nacheinander - Karte erst
          sichtbar raus/snap animieren, DANACH Entscheidung
          senden (nicht zeitgleich). Reduced-motion: sofort. */
@@ -9612,9 +9623,7 @@
       matchBox.appendChild(openInbox);
       box.appendChild(matchBox);
     }
-    var countEl = el('p', 'flvc-room-count',
-      (state.datingCards.length === 1 ? '1 Profil' : state.datingCards.length + ' Profile')); /* 133 kurz */
-    box.appendChild(countEl);
+    /*142/9618: "x Profile"-Zeile weg (unnuetz, Karte zaehlt).*/
     /* 126 DATING: Kartenstapel – nur oberste Karte groß,
        Rest als Anzahl (kein endloses Scrollen, kein Fake). */
     box.appendChild(datingCardEl(state.datingCards[0]));
@@ -10812,8 +10821,10 @@
         var emptySig = liveSigOf(['empty', state.inboxRawCapped]);
         if (liveRenderSkip('datingMatches', box, emptySig)) return;
         box.replaceChildren();
-        box.appendChild(emptyBox('💬',
-          'Noch keine Matches. Chat erst nach gegenseitigem Like.' /* 133 */,
+        box.appendChild(emptyBox('💬', /*142 Kappung ehrlich wie Cache-Zweig*/
+          state.inboxRawCapped
+            ? 'Hier gerade kein Match sichtbar. Ältere können dahinter stehen.'
+            : 'Noch keine Matches. Chat erst nach gegenseitigem Like.',
           '💘 Entdecken', function () {
             state.datingMode = 'discover'; renderDating(); loadDatingCards();
           }));
@@ -12877,7 +12888,8 @@
         els.friendMessages.replaceChildren(errorBox(e.message,
           function () {
             els.friendMessages.replaceChildren(
-              loadingBox('Lädt …'));
+              loadingBox('Lädt …', function () { /*142*/
+                loadFriendMessages(true).catch(function () {}); }));
             loadFriendMessages(true).catch(function () {});
           }));
       } else setStatus(els.friendStatus, e.message, true);
