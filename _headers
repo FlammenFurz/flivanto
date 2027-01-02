@@ -269,11 +269,15 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-/ui150.js
-  Cache-Control: no-cache
+# 155/KI46 13353: Snapshot-Dateinamen + ?v= = immutable
+# (neuer Snapshot = neuer Name/?v=, nie gleicher Inhalt neu)
+/ui155.js
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
   X-Robots-Tag: noindex, nofollow
-/ui150.css
-  Cache-Control: no-cache
+/ui155.css
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
   X-Robots-Tag: noindex, nofollow
 /recht.html
   Cache-Control: no-cache
@@ -291,7 +295,11 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /TESTS147-KI10.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
 /CLEANUP147-PLAN.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
 
 # Snapshot 147 (KI9 10181-10190): Version 2027.01.02-143,
 # neues Logo, APK unveraendert 5.7/50 selten kein Zwang,
@@ -301,10 +309,11 @@
   X-Robots-Tag: noindex, nofollow
 
 # Snapshot 148 (KI10 10291-10300): Version 2027.01.02-145,
-# mensch3d150 aktuell no-cache, mensch3d147/alt 410 per
+# mensch3d152 aktuell no-cache, mensch3d147/alt 410 per
 # Firewall (hier nur no-store/noindex, kein 302).
-/games/mensch3d150.js
-  Cache-Control: no-cache
+/games/mensch3d155.js
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
   X-Robots-Tag: noindex, nofollow
 /AUDIT148-KI10.md
   Cache-Control: no-store
@@ -317,16 +326,10 @@
   X-Robots-Tag: noindex, nofollow
 
 # Snapshot 149 (KI10 10391-10400): Version 2027.01.02-145,
-# mensch3d150/ui149 aktuell no-cache, mensch3d148/ui148
+# mensch3d152/ui149 aktuell no-cache, mensch3d148/ui148
 # alt 410 per Firewall (hier nur no-store/noindex, kein 302).
 # Update nur App-Neustart, APK 5.7/50 selten kein Zwang.
 /games/mensch3d148.js
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/ui150.js
-  Cache-Control: no-store
-  X-Robots-Tag: noindex, nofollow
-/ui150.css
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /AUDIT149-KI10.md
@@ -336,5 +339,56 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /CLEANUP149-PLAN.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Snapshot 153 KI30 (12191-12200): Version unveraendert
+# 2027.01.02-151, ui152/mensch3d152 aktuell, alt 410 per
+# Firewall (hier nur no-store/noindex, kein 302).
+/REPORT.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT150*.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT151*.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT152*.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT153*.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/snapshot153-work/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/deploy-snapshot152/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+# Snapshot 153 KI46: Arbeitsordner/Report no-store
+/deploy-snapshot153/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# Snapshot 155 KI50 (13391-13400): Arbeitsordner/Audit 154+155
+# no-store (Firewall blockt generisch snapshot*/deploy-*,
+# hier nur Defense; Version weiter -149 bis Integrator -151).
+/AUDIT154*.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT155*.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/snapshot154-work/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/snapshot155-work/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/deploy-snapshot154/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/deploy-snapshot155/*
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow

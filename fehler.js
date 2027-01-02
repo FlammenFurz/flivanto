@@ -1,3 +1,8 @@
+/* Flivanto Fehlerdatei 153 (KI29 12181-12190): Scrub-
+   Luecken (pw/credentials/Seed/CVV/Token-Praefixe/Bio-
+   Titel-Labels/Name/Chat-mit/IPv6/MAC/SSID), XHR-Timeout,
+   fetch-Sync-Fehler, console.warn-Fehler, Export-JSON
+   (flvErrorExport) ohne UA/privat. Version unveraendert. */
 /* Flivanto Fehlerdatei 149 (KI7 10361-10370): Version
    2027.01.02-145. Automatisch JS/Lade/Promise/Konsole/CSP/
    Offline/API (fetch+XHR, nur Route+Status, nie Body).
@@ -55,7 +60,7 @@
    Auch alte Eintraege
    werden beim Laden/Export erneut bereinigt und zurueck-
    geschrieben, damit nichts Privates in der Datei bleibt. */
-(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-146',timer=0,queue=[];
+(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-151',timer=0,queue=[];
 var AREAS=['Home','Chat/Dating','Live','Spiele','Profil','Wallet','Support','Admin','News'];
 function scrubPath148(m){var keep={me:1,self:1,discover:1,matches:1,nearby:1,messages:1,voice:1,join:1,report:1,visibility:1,blocks:1,admin:1,reports:1,action:1,'friend-text':1,'friend-voice':1,'bug-reports':1,avatar:1,banner:1,invite:1,requests:1,members:1,leave:1,delete:1,read:1,typing:1};
  var coll={users:1,user:1,avatar:1,banner:1,profile:1,friends:1,blocks:1,'chat-rooms':1,rooms:1,room:1,matches:1,live:1,events:1,'bug-reports':1,reports:1,support:1,wallet:1,shop:1,games:1,news:1,gifts:1,subscriptions:1,sessions:1,dating:1,inbox:1,chat:1};
@@ -66,7 +71,36 @@ function scrubPath148(m){var keep={me:1,self:1,discover:1,matches:1,nearby:1,mes
   if(coll[prev]&&!keep[x])return (prev==='users'||prev==='user'||prev==='avatar'||prev==='banner'||prev==='profile')?'[Name]':'[ID]';
   return x}).join('/')} /*148 ID/Name raus, Route lesbar*/
 function clean(v){var s=String(v==null?'':v),paths142=[];
- s=s.replace(/[\u0000-\u001f\u007f]/g,' ')
+ s=s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]/g,'').replace(/[\u0000-\u001f\u007f]/g,' ')
+ /*153/KI29 12181: Luecken zu - pw/Einmalpasswort/Zugangs-/
+   Freischaltcode/client_secret/csrf/2FA/credentials/Seed/CVV,
+   Token-Praefixe (sk-/ghp_/xox/AKIA/AIza), Private-Key-Block,
+   Inhalts-Labels (Bio/Titel/Live-Titel/Beschreibung/Kommentar/
+   Beitrag/Status-Text), Name/Profilname/Vor-/Nachname auch
+   ohne Doppelpunkt+paarweise, Chat/Avatar/Sprachnachricht
+   mit/von Name, sagte..., Medien-Dateiname, Upload-Pfad,
+   IPv6/MAC/SSID/Geraet-von/Kontoinhaber/Geburtsort. */
+ .replace(/-----BEGIN[^-]*PRIVATE KEY-----[\s\S]*?(?:-----END[^-]*PRIVATE KEY-----|$)/gi,'[entfernt]')
+ .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|sk_live_[A-Za-z0-9]{8,}|rk_live_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|xkeysib-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{10,}|glpat-[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9]{10,}|npm_[A-Za-z0-9]{10,})/g,'[entfernt]')
+ .replace(/\b(seed[\s_-]?phrase|mnemonic|wiederherstellungsphrase)\b\s*(?:ist|lautet|[:=])?\s*[^\n]*/gi,'$1=[entfernt]')
+ .replace(/\b(cvv|cvc|kartenprüfnummer|kartenpruefnummer)\b\s*(?:ist|[:=])?\s*\d{3,4}\b/gi,'$1=[entfernt]')
+ .replace(/\b(credentials|anmeldedaten|login[\s_-]?daten)\b\s*(?:ist|sind|[:=])?\s*[^\n]*/gi,'$1=[entfernt]')
+ .replace(/\blogin\s+\S+@\S+\s*\/\s*\S+/gi,'login [E-Mail] / [entfernt]')
+ .replace(/\b(pw|pass|einmalpasswort|app[\s_-]?passwort|zugangscode|freischaltcode|aktivierungscode|authcode|auth[\s_-]?code|verification[\s_-]?code|client[\s_-]?secret|csrf[\s_-]?token|_csrf|2fa|mfa)\b\s*(?:code\s+)?(?:ist|lautet|heißt|heisst|is|[:=])?\s*("[^"]*"|'[^']*'|\S+)/gi,'$1=[entfernt]')
+ .replace(/\b(bio|profiltext|headline|about|live[\s_-]?titel|titel|beschreibung|kommentar|beitrag|status)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*([^\n]{2,})/gi,function(m,k,v){return /^status$/i.test(k)&&/^\d{3}\b/.test(v)?m:k+': [Inhalt]'})
+ .replace(/\b(profilname|anzeigename|display[\s_-]?name|kontoinhaber|empfänger|empfaenger|geburtsort|schule|arbeitgeber|ssid|wlan[\s_-]?name)\b\s*(?:ist|lautet|[:=])?\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+(?!(?:vorname|nachname)\b)[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 [entfernt]')
+ .replace(/\b([Vv]orname|[Nn]achname|[Nn]ame)\b\s*(?:ist|lautet|[:=])?\s*[A-ZÄÖÜ][a-zäöüß-]{1,}(?:\s+(?!(?:[Vv]orname|[Nn]achname|[Nn]ame)\b)[A-ZÄÖÜ][a-zäöüß-]{1,})?/g,'$1 [Name]')
+ .replace(/\b(chat|gespräch|gespraech|unterhaltung|voice|avatar|profilbild)\s+(mit|von)\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?\s*:\s*[^\n]*/gi,'$1 $2 [Name]: [Inhalt]')
+ .replace(/\b(chat|gespräch|gespraech|unterhaltung|avatar|profilbild)\s+(mit|von)\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 $2 [Name]')
+ .replace(/\b(dm|nachricht|sprachnachricht|privatnachricht)\s+von\s+[A-ZÄÖÜ][\wäöüß-]*\s+([^\n]{2,})/gi,function(m,k,v){return /kaputt|fehler|lädt|laedt|nicht|offline|fehlt/i.test(v)?k+' von [Name] '+v:k+' von [Name]: [Inhalt]'})
+ .replace(/\b(sagte|sagt|geschrieben hat)\s+[^\n]{4,}/gi,'$1 [Inhalt]')
+ .replace(/\/(uploads?|media|avatars?|images?|files?)\/[^\s'"]+/gi,'/[Datei]')
+ .replace(/\b[\w-]+\.(jpe?g|png|gif|webp|mp4|mp3|wav|ogg|pdf|docx?|xlsx?)\b/gi,'Datei (.$1)')
+ .replace(/\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\b/gi,function(m){return /[a-f]|::/i.test(m)?'[IP]':m})
+ .replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi,'[Gerät]')
+ .replace(/\b(gerät|geraet|handy|watch|uhr|device)\b([^\n]{0,40}?)\bvon\s+[A-ZÄÖÜ][\wäöüß-]*/gi,'$1$2von [Name]')
+ .replace(/\b(wohne|wohnt|lebe|lebt)\b[^\n]{0,40}?\bin\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 in [Ort]')
+
  /* 142 API-Route ist kein Token: Lang-Token-Regel unten
     frass /api/chat-rooms/123/messages komplett. Route
     (Nutzer-Segment schon ersetzt) schuetzen, Rest reinigen. */
@@ -77,24 +111,24 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
  .replace(/([\w-])\s*(?:\[dot\]|\(dot\)|\{dot\})\s*([\w-])/gi,'$1.$2') /* 145 [dot]-Mail */
  .replace(/[\w.+-]+\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)+/g,'[E-Mail]') /* 145 Mail Leerzeichen/Punkte */
  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g,'[E-Mail]')
- .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi,'$1=[entfernt]') /* 145 mehrwortig bis Zeilenende */
+ .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b(?!\s+(?:vergessen|ändern|aendern|zurücksetzen|zuruecksetzen|falsch|geht|kaputt|feld)\b)\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi,'$1=[entfernt]') /* 145 mehrwortig, 153 vergessen/aendern bleibt */
  .replace(/\bzugangsdaten\b\s*[:=]?\s*\S+(?:\s*\/\s*\S+)?/gi,'Zugangsdaten=[entfernt]') /* 143 Paar ganz */
  .replace(/\b(passphrase|wiederherstellungscode|recovery[\s_-]?code|private[\s_-]?key|api[\s_-]?key|totp)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])?\s*[^\n]*/gi,'$1=[entfernt]') /* 147 mehrwortig bis Zeilenende */
  .replace(/\b(otp|einmalcode|sicherheitscode|verifizierungscode|bestätigungscode|bestaetigungscode|pin|code)\b\s+(?:ist|lautet|heißt|heisst|is)\s*[:=]?\s*\S+/gi,'$1=[entfernt]') /* 147 otp ist 123456: Code blieb stehen */
- .replace(/\b(dm|direktnachricht|privatnachricht|nachricht|message)\s*(?:[:=]|ist|lautet|war|is)\s+[^\n]{4,}/gi,'$1: [Inhalt]') /* 147 DM/message is, Chat ist kaputt bleibt */
+ .replace(/\b(dm|direktnachricht|privatnachricht|nachricht|message)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*[^\n]{4,}/gi,'$1: [Inhalt]') /* 147 DM/message is, Chat ist kaputt bleibt */
  .replace(/\b(vorname|nachname|name|stadt|wohnort|ort)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1: [entfernt]') /* 147 Name/Stadt privat */
  .replace(/\b([Vv]orname|[Nn]achname|[Ww]ohnort|[Ss]tadt)\s+(?:ist\s+)?[A-ZÄÖÜ][a-zäöüß-]{2,}/g,'$1 [entfernt]') /* 147 ohne Doppelpunkt, ein Wort (Vorname X Nachname Y), Wert gross = Eigenname */
  .replace(/\b(kennwort|passwort|password|sicherheitsantwort|sicherheitsfrage|antwort auf (?:die )?sicherheitsfrage)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi,'$1=[entfernt]') /*148 Kennwort/Sicherheitsantwort*/
- .replace(/\b(chatverlauf|transkript|voice[- ]?inhalt|sprachnachricht[- ]?inhalt|nachrichteninhalt)\s*(?:[:=]|ist|lautet|war)\s+[^\n]{4,}/gi,'$1: [Inhalt]') /*148 Verlauf/Transkript*/
+ .replace(/\b(chatverlauf|transkript|voice[- ]?inhalt|sprachnachricht[- ]?inhalt|nachrichteninhalt)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*[^\n]{4,}/gi,'$1: [Inhalt]') /*148 Verlauf/Transkript*/
  .replace(/\b(schrieb(?: mir| dir| uns)?|geschrieben|zitiert)\s*[:=]\s*[^\n]{4,}/gi,'$1: [Inhalt]') /*148 schrieb mir: ...*/
- .replace(/\b(gruppenname|raumname|chatname|gruppe|raum|chat)\s*(?:[:=]|ist|lautet)\s+[^\n]{2,}/gi,function(m,k){return /^(gruppe|raum|chat)$/i.test(k)&&/fehlgeschlagen|kaputt|laedt|lädt|erstellen|voll|offline|leer|geschlossen|nicht|weg|bereit|aktiv/i.test(m)?m:k+': [entfernt]'}) /*148 Gruppenname privat, Fehlertext bleibt*/
+ .replace(/\b(gruppenname|raumname|chatname|gruppe|raum|chat)\s*(?:\s*[:=]|\s+(?:ist|lautet|war|is)\s*[:=]?)\s*[^\n]{2,}/gi,function(m,k){return /^(gruppe|raum|chat)$/i.test(k)&&/fehlgeschlagen|kaputt|laedt|lädt|erstellen|voll|offline|leer|geschlossen|nicht|weg|bereit|aktiv/i.test(m)?m:k+': [entfernt]'}) /*148 Gruppenname privat, Fehlertext bleibt*/
  .replace(/\b(benutzer|nutzer|user|konto)\s*[:=]\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1: [Name]') /*148 Benutzer: Max Mustermann*/
  .replace(/\b([Nn]utzer|[Bb]enutzer)\s+[A-ZÄÖÜ][a-zäöüß-]{2,}(?:\s+[A-ZÄÖÜ][a-zäöüß-]{2,})?/g,'$1 [Name]') /*148 Nutzer Max Mustermann*/
  .replace(/\b(geburtstag|geboren|geburtsdatum)\b[^\n]{0,24}?\b\d{1,2}\.\s*(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+\d{4}\b/gi,'$1 [Datum]') /*148 Textdatum*/
  .replace(/\b(wohnadresse|adresse|anschrift)\b\s*(?:ist|lautet|[:=])\s*[^\n]*/gi,'$1: [Adresse]') /*148 Adresse ganz, nicht nur Strasse*/
  .replace(/\b(kennwort|sicherheitsantwort|sicherheitsfrage)\b\s+(?!(?:vergessen|falsch|geht|kaputt|aendern|ändern|zuruecksetzen|zurücksetzen)\b)[^\n]*/gi,'$1=[entfernt]') /*149 ohne ist/:, Fehlerwort bleibt*/
  .replace(/\b(schrieb(?: mir| dir| uns)?)\s+(?!nicht\b|keine\b)[^\n]{4,}/gi,'$1: [Inhalt]') /*149 ohne Doppelpunkt*/
- .replace(/\b(nachricht|dm|privatnachricht|direktnachricht)\s+von\s+[^:\n]{1,40}:\s*[^\n]*/gi,'$1: [Inhalt]') /*149 Nachricht von X:*/
+ .replace(/\b(sprachnachricht|nachricht|dm|privatnachricht|direktnachricht|voice)\s+von\s+[^:\n]{1,40}:\s*[^\n]*/gi,'$1: [Inhalt]') /*149 Nachricht von X:*/
  .replace(/\b(wohne|wohnt|lebe|lebt)\s+in\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 in [Ort]') /*149 Wohnort*/
  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,'[entfernt]') /*149 JWT ganz*/
  .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g,'[Karte]') /*149 Amex*/
@@ -114,7 +148,7 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
  .replace(/\b(nachricht|privatnachricht|message)\s+(?:ist|lautet|war)\s+[^\n]{4,}/gi,'$1: [Inhalt]') /* 145 ohne Doppelpunkt */
  .replace(/\bchat\s+lautet\s+[^\n]{4,}/gi,'chat: [Inhalt]') /* 145 Chat ist kaputt bleibt lesbar */
  .replace(/\+?\b0\d{2,4}(?:\.\d{3,}){1,3}\b/g,function(m){return m.replace(/\D/g,'').length>=9?'[Telefon]':m}) /* 141/KI7 Telefon Punkte */
- .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|geheim|zugangsdaten|api[_-]?key|auth|authorization|cookie|session[_-]?id|sessionid|session|sid|jwt|otp|csrf|xsrf|pin|sicherheitscode|iban|telefon|phone|handy|geburtsdatum|birthdate|e-?mail|benutzername|username|(?:bestaetigungs|bestätigungs|verifizierungs|reset|einmal)code)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?![\]\[])\S+)/gi,'$1=[entfernt]') /* 142 sessionid/jwt/otp/csrf/Code */
+ .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|geheim|zugangsdaten|api[_-]?key|auth|authorization|cookie|session[_-]?id|sessionid|session|sid|jwt|otp|csrf|xsrf|pin|sicherheitscode|iban|telefon|phone|handy|geburtsdatum|birthdate|e-?mail|benutzername|username|(?:bestaetigungs|bestätigungs|verifizierungs|reset|einmal)code)\b(?!\s+(?:vergessen|ändern|aendern|zurücksetzen|zuruecksetzen|falsch|geht|kaputt|feld)\b)\s*[:=]?\s*("[^"]*"|'[^']*'|(?![\]\[])\S+)/gi,'$1=[entfernt]') /* 142 sessionid/jwt/otp/csrf/Code */
  .replace(/\b(code|user|uid|id|konto|account)\s*[:=]\s*(?![\]\[])\S+/gi,'$1=[entfernt]')
  .replace(/"[^"\n]*"/g,'"[Inhalt]"').replace(/„[^“\n]*“/g,'„[Inhalt]“')
  .replace(/«[^»\n]*»/g,'«[Inhalt]»')
@@ -205,6 +239,9 @@ document.addEventListener('visibilitychange',function(){if(document.hidden)flush
 var ce=console.error;console.error=function(){try{
  window.flvLogError('console',Array.prototype.map.call(arguments,fmt).join(' '))
  }catch(e){}return ce.apply(console,arguments)};
+var cw=console.warn;console.warn=function(){try{var t=Array.prototype.map.call(arguments,fmt).join(' ');
+ if(/\b(error|fehler|failed|exception|absturz)\b/i.test(t))window.flvLogError('console',t)}catch(e){}
+ return cw.apply(console,arguments)}; /*153 nur Fehler-Warnungen, scrubbt*/
 document.addEventListener('securitypolicyviolation',function(e){try{
  var d=String(e&&e.violatedDirective||'Regel').split(/\s+/)[0];
  if(!/^[a-z-]{1,40}$/i.test(d))d='Regel';
@@ -233,7 +270,8 @@ if(window.fetch&&!window.fetch.__flv142){var origFetch142=window.fetch;
     (arguments[0]&&arguments[0].url)||'',location.href);
    if(u.origin===location.origin&&u.pathname.indexOf('/api/')===0)
     path=scrubPath148(u.pathname) /*148 Dedupe+Log gleiche Route ohne ID*/}catch(e){}
-  var result=origFetch142.apply(this,arguments);
+  var result;try{result=origFetch142.apply(this,arguments)}
+  catch(e){if(path)apiLog(path,'keine Verbindung');throw e} /*153 Sync-Fehler*/
   if(path&&result&&result.then)result.then(function(r){
    if(r&&r.status>=400&&[401,403,404].indexOf(r.status)<0)apiLog(path,'HTTP '+r.status)} /* 143 API-Fehler auch 4xx, Auth/Versteckt kein Laerm */,
    function(e){if(e&&e.name!=='AbortError')apiLog(path,'keine Verbindung')});
@@ -252,9 +290,15 @@ if(window.XMLHttpRequest&&!window.XMLHttpRequest.__flv149){var X149=window.XMLHt
     if(self149.status>=400&&[401,403,404].indexOf(self149.status)<0)
      apiLog(self149.__flv149,'HTTP '+self149.status)});
    self149.addEventListener('error',function(){
+    apiLog(self149.__flv149,'keine Verbindung')});
+   self149.addEventListener('timeout',function(){ /*153*/
     apiLog(self149.__flv149,'keine Verbindung')})}
   return send149.apply(this,arguments)};
  X149.__flv149=1}
+window.flvErrorExport=function(){var a=load();return{app:'Flivanto',
+ version:V,created:new Date().toISOString(),device:device(),
+ summary:window.flvErrorSummary(),entries:a,
+ note:'Keine Passwoerter, keine privaten Inhalte, kein User-Agent.'}}; /*153 strukturierter Export, Eintraege schon scrubbt*/
 window.flvErrorText=function(maxLen){var a=load();
  var head='Flivanto Fehlerdatei\nVersion: '+V+'\nGerät: '+device()+
   '\nErstellt: '+new Date().toLocaleString('de-DE')+
@@ -269,7 +313,8 @@ window.flvErrorText=function(maxLen){var a=load();
  if(maxLen&&head.length+lines.join('\n\n').length>maxLen){
   var out=[],used=head.length+60;
   for(var i=0;i<lines.length;i++){
-   if(used+lines[i].length+2>maxLen)break;
+   if(used+lines[i].length+2>maxLen){if(!out.length&&maxLen-used>20)
+    out.push(lines[i].slice(0,maxLen-used-2)+'…');break} /*153 neuester Eintrag gekuerzt statt ganz weg*/
    out.push(lines[i]);used+=lines[i].length+2}
   var omitted=lines.length-out.length;
   return head+out.join('\n\n')+(omitted?

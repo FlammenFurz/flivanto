@@ -2,16 +2,16 @@
 // Update nur App-Neustart, APK 5.7/50 selten kein Zwang,
 // PWA Offline-Queue Sync-Anstoss, alte Caches weg.
 // Snapshot 147: Version 2027.01.02-145,
-// Logo/Icon/Fehlerdatei ?v=146. Shell netz-zuerst nur
+// Logo/Icon/Fehlerdatei ?v=151. Shell netz-zuerst nur
 // Snapshot 147 (KI9 10181-10190): Version 2027.01.02-145,
 // Snapshot 148 (KI2 10211-10220): Version 2027.01.02-145,
-// Dating/Lupe, Refs ?v=146 (Integrator: Live/Spiele/Backend).
+// Dating/Lupe, Refs ?v=151 (Integrator: Live/Spiele/Backend).
 // Snapshot 147: Version 2027.01.02-143,
-// Logo/Icon/Fehlerdatei ?v=146. Shell netz-zuerst nur
+// Logo/Icon/Fehlerdatei ?v=151. Shell netz-zuerst nur
 // Snapshot 147 (KI9 10181-10190): Version 2027.01.02-143,
 // Snapshot 148 (KI9 10281-10290): Version 2027.01.02-145,
-// Logo/Icon/Fehlerdatei ?v=146, ehrliche Offline-Seite.
-// Logo/Icon/Fehlerdatei ?v=146, neues Logo. Shell netz-zuerst nur
+// Logo/Icon/Fehlerdatei ?v=151, ehrliche Offline-Seite.
+// Logo/Icon/Fehlerdatei ?v=151, neues Logo. Shell netz-zuerst nur
 // beim Start/Neustart, Bereiche+Version-Assets cache-
 // zuerst: kein Versions-Mix/Banner/Pause waehrend Nutzung.
 // Web-Update nur bei App-Neustart automatisch ohne
@@ -19,9 +19,13 @@
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-146';
+const VERSION='2027.01.02-151';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest?v=146','/fehler.js?v=146','/ui150.js?v=146','/ui150.css?v=146','/recht.html','/logo.svg?v=146','/icon.svg?v=146','/icon-192.png?v=146','/icon-512.png?v=146','/icon-maskable-512.png?v=146','/icon-180.png?v=146','/chat/index.html','/chat/chat.css?v=146','/chat/chat.js?v=146','/profile/index.html','/profile/profile.css?v=146','/profile/profile.js?v=146']; /*149 Offline: Shell+ui149/Recht+Chat/Profil precached, /api nie*/
+/*155/KI46 13351: '/' nicht doppelt precachen (=/index.html,
+   ~525KB je Update), icon-180/maskable nicht offline-kritisch
+   (Browser holt sie bei Installation; 192/512 bleiben).
+   Offline-'/' faellt unten auf /index.html zurueck. */
+const CORE=['/index.html','/manifest.webmanifest?v=151','/fehler.js?v=151','/ui155.js?v=151','/ui155.css?v=151','/recht.html','/logo.svg?v=151','/icon.svg?v=151','/icon-192.png?v=151','/icon-512.png?v=151','/chat/index.html','/chat/chat.css?v=151','/chat/chat.js?v=151','/profile/index.html','/profile/profile.css?v=151','/profile/profile.js?v=151']; /*149 Offline: Shell+ui149/Recht+Chat/Profil precached, /api nie*/
 /*148/KI9: Offline-Navigation ehrlich mit Rueckweg statt
    nacktem Text; Nicht-Navigation bleibt schlicht 503. */
 const offlineResp=req=>req.mode==='navigate'
@@ -50,7 +54,7 @@ self.addEventListener('install',e=>{
         const ct=r.headers.get('content-type')||'';
         if(r.ok&&!(/\.(svg|png|webmanifest|js|css|json)(\?|$)/.test(u)
           &&/text\/html/i.test(ct))){await c.put(u,r);
-          if(u==='/'||u==='/index.html')shell=true}
+          if(u==='/index.html')shell=true}
       }).catch(()=>{})));
     /*141/KI9 9582: Ohne Shell im neuen Cache Install ehrlich
        scheitern lassen - alter SW/Offline bleibt aktiv, neuer
@@ -100,24 +104,40 @@ self.addEventListener('sync',e=>{
     cs.map(c=>{try{c.postMessage(
       {type:'flivanto:queue-flush149'})}catch(_){}}))));
 });
+let ownCacheP155=null;
+const ownCache155=()=>ownCacheP155||(ownCacheP155=
+  caches.open(CACHE).catch(e=>{ownCacheP155=null;throw e}));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
   /* 113 (6707): API, Versionsdateien und der Worker selbst gehen
      IMMER ans Netz und werden nie gecacht – sonst zeigte die App
      alte Live-Zaehler bzw. saehe ein Update nie. */
+  /*153/11959: Profilbild/Banner auch ohne /api-Praefix
+    (/profile/avatar/<name> aus Altbestand) nie cache-zuerst -
+    private Bilder gehoeren nicht in den SW-Cache, sonst
+    steht nach Wechsel/Entfernen das alte Bild da. */
   if(e.request.method!=='GET'||u.origin!==self.location.origin||
      u.pathname==='/api'||u.pathname.startsWith('/api/')||
+     /^\/(api\/)?profile\/(avatar|banner)\//.test(u.pathname)||
      u.pathname==='/sw.js'||
      u.pathname.endsWith('.apk')||u.pathname==='/app-version.json')return;
   /* 143/KI10: Bereiche + ?v=-Assets cache-zuerst (alter
      Stand bleibt waehrend Nutzung komplett alt, kein Mix
      nach Deploy). Nur Shell (/ + /index.html) netz-zuerst,
      damit der App-Neustart die neue Version laedt. */
+  /*153/12339: statische Bilder (Icons/Logo) cache-zuerst
+     im Versions-Cache statt Netz-Revalidierung je Start;
+     neue Version = neuer Cache-Name beim App-Neustart,
+     /api/-Profilbilder bleiben oben immer Netz+HTTP-Cache.*/
   const area=/^\/(chat|live|games|profile)\//.test(u.pathname)
-    ||/[?&]v=\d+/.test(u.search);
-  /*147/KI9: nur eigener Versions-Cache, nie global (s. oben).*/
+    ||/[?&]v=\d+/.test(u.search)
+    ||/\.(png|svg|webp|jpe?g|gif|avif)$/i.test(u.pathname);
+  /*147/KI9: nur eigener Versions-Cache, nie global (s. oben).
+    155/KI46 13352: caches.open je Request (Match+Put) war
+    doppelte Storage-Arbeit je Asset; ein Promise je
+    SW-Lebensdauer, bei Fehler zurueckgesetzt. */
   const own=async(req,opts)=>{
-    const c=await caches.open(CACHE);
+    const c=await ownCache155();
     return c.match(req,opts)};
   if(area){
     e.respondWith(own(e.request).then(hit=>hit||fetch(e.request).then(r=>{
@@ -129,7 +149,7 @@ self.addEventListener('fetch',e=>{
         &&!/[?&](token|code|password|secret|auth|session|confirm|reset)=/i.test(u.search)
         &&!r.headers.has('set-cookie')&&!e.request.headers.has('range')){
         const copy=r.clone();
-        e.waitUntil(caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{}));
+        e.waitUntil(ownCache155().then(c=>c.put(e.request,copy)).catch(()=>{}));
       }
       return r;
     }).catch(async()=>{
@@ -171,7 +191,7 @@ self.addEventListener('fetch',e=>{
          .test(u.search)&&!r.headers.has('set-cookie')&&
        !e.request.headers.has('range')){
       const copy=r.clone();
-      return caches.open(CACHE)
+      return ownCache155()
         .then(cache=>cache.put(e.request,copy)).catch(()=>{});
     }
   }).catch(()=>{}));

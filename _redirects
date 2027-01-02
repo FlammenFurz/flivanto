@@ -218,3 +218,56 @@
 /AUDIT149*  /  302
 /TESTS149*  /  302
 /CLEANUP149*  /  302
+
+# Snapshot 153 KI3: Arbeitsordner/Audit nie deployen
+# (403/410 per Firewall, 302 nur Defense wie oben).
+/snapshot150-ki*/*  /  302
+/snapshot151-ki*/*  /  302
+/snapshot152-ki*/*  /  302
+/snapshot153-work/*  /  302
+/deploy-snapshot150/*  /  302
+/deploy-snapshot151/*  /  302
+/deploy-snapshot152/*  /  302
+/AUDIT150*  /  302
+/AUDIT151*  /  302
+/AUDIT152*  /  302
+/TESTS150*  /  302
+/TESTS151*  /  302
+/TESTS152*  /  302
+# Snapshot 150-153: Arbeitsordner/Audit/Report nie deployen
+# (403/410 per Firewall, 302 hier nur Verteidigung).
+# /app-version.json + /ui155.js|css + mensch3d152 bewusst
+# KEIN Redirect (oeffentlich bzw. Kern-Dateien).
+/s150-ki*/*  /  302
+/CLEANUP150*  /  302
+/s151-ki*/*  /  302
+/CLEANUP151*  /  302
+/s152-ki*/*  /  302
+/snapshot152-work/*  /  302
+/CLEANUP152*  /  302
+/s153-ki*/*  /  302
+/snapshot153-ki*/*  /  302
+/deploy-snapshot153/*  /  302
+/AUDIT153*  /  302
+/TESTS153*  /  302
+/CLEANUP153*  /  302
+# Snapshot 153 KI46: Arbeitsordner/Report nie deployen
+# (403/410 per Firewall, 302 nur Defense; src/migrations
+# bleiben 403, Geloeschtes ehrlich 410 ohne 302).
+/REPORT.md  /  302
+# Snapshot 155 KI50 (13391-13400): Arbeitsordner/Audit 154+155
+# nie deployen (403/410 per Firewall, 302 nur Defense).
+/snapshot154-work/*  /  302
+/snapshot155-work/*  /  302
+/snapshot154-ki*/*  /  302
+/snapshot155-ki*/*  /  302
+/s154-ki*/*  /  302
+/s155-ki*/*  /  302
+/deploy-snapshot154/*  /  302
+/deploy-snapshot155/*  /  302
+/AUDIT154*  /  302
+/AUDIT155*  /  302
+/TESTS154*  /  302
+/TESTS155*  /  302
+/CLEANUP154*  /  302
+/CLEANUP155*  /  302
