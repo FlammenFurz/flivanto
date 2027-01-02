@@ -1,3 +1,17 @@
+/* Snapshot 145/KI4 (9931-9940): Chat WhatsApp kompakt.
+ 9931 Liste Zukunfts-Zeit/Fokus Entwurf+Ungelesen/Leerstand
+ mit weiteren Seiten ehrlich/Tastatur-Oeffnen Creator-Admin-
+ Gruppe, 9932 Klappbereich zu + nur kleines + (Touch/Dot),
+ 9933 Name oben auch nach Umbenennen + Gruppeninfo-Name,
+ 9934 Text+Voice: Entwurf-Hoehe nach Sichtbar, Sende-Fokus
+ nur wenn er im Feld war, Bubbles kompakt (Gruppierung 1:1,
+ Aktionen hinter ... statt Dauer-Knoepfen je Nachricht),
+ Jump-Pille ueber der echten Composer-Hoehe, 9935 Gruppen,
+ 9936 Auto-Live Fokus/Scroll, 9937 Maximum Glas/Neon,
+ alte Voice-only-Kommentare raus, 9938 Profilbild Kopf
+ eager/Fehlerdatei, 9939 Bots/Wallet/Firewall/8 Spiele
+ unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=141,
+ nicht veroeffentlicht. Backend unveraendert. */
 /* Snapshot 144/KI3 (9821-9830): Chat WhatsApp-Style.
  Einzel+Gruppen kompakte Liste, Klappbereich standard ZU,
  Gruppe nur kleines +, Kopf Avatar+Name, Text+Voice
@@ -999,7 +1013,8 @@
     textDrafts: {}, textPendingIds: {}, /* 127/8103-8105 Entwurf je Chat */
     canSeeDatingTestProfiles: null, /* 133: null=unbekannt, Server entscheidet */
     datingTest134: null, datingTestSeq134: 0, /* 134 TEST-Modus */
-    datingTestDeniedUntil137: 0, datingCardsLoading137: false
+    datingTestDeniedUntil137: 0, datingCardsLoading137: false,
+    msgActionsOpen145: {} /*145 Aktionen je Nachricht offen*/
   };
 
   /* 125/7902: Oberer Bereich (Suche/Filter/Meldungen/
@@ -1142,8 +1157,10 @@
   function focusKeyOf(node) {
     var key = node.getAttribute('aria-label') ||
       (node.textContent || '').trim().slice(0, 80) || '';
+    /*145: Ungelesen+Entwurf in beliebiger Reihenfolge raus.*/
     return key.replace(/\s*\(\d+\+?\)$/, '')
-      .replace(/, \d+ ungelesen$/, '') || null;
+      .replace(/, \d+ ungelesen/g, '')
+      .replace(/, Entwurf vorhanden/g, '') || null;
   }
   function captureFocus(container) {
     var ae = document.activeElement;
@@ -1741,7 +1758,11 @@
     'dating_test_profile', 'is_dating_test_profile'];
   function isDatingTestProfile(u) {
     var p = personLike(u);
+    /*145/9924: nur echte TEST-Profile (Slot 1-50, kein Username).*/
+    var slot145 = p ? num(p.slot) : null;
     return !!(p && isBotFlagValue(p.is_test_bot) &&
+      slot145 != null && slot145 >= 1 && slot145 <= 50 &&
+      slot145 % 1 === 0 && !usernameOf(p.username) &&
       DATING_TEST_FLAGS.some(function (k) {
         return isBotFlagValue(p[k]);
       }));
@@ -1753,9 +1774,6 @@
     return !!(!state.sessionLost &&
       state.canSeeDatingTestProfiles === true &&
       Date.now() >= (state.datingTestDeniedUntil137 || 0));
-  }
-  function datingTestVisible(u) {
-    return isDatingTestProfile(u) && canSeeDatingTestProfiles();
   }
   /* Match-Zeile: Flag darf auf Zeile oder User stehen. */
   function datingTestMatchVisible(conv, user) {
@@ -2447,7 +2465,19 @@
     if ((avatarMiss144[u.toLowerCase()] || 0) > Date.now()) return null;
     return safeImgUrl('/api/profile/avatar/' + u, u);
   }
-  function avatar(user, clickable) {
+  function testAvatarSvg145(person) {
+    /*145/9929 nur kanonisches Server-SVG der TEST-Profile.*/
+    if (!isDatingTestProfile(person)) return null;
+    var url = typeof person.avatar_url === 'string' ? person.avatar_url.trim() : '';
+    if (url.length > 4096 || url.indexOf('data:image/svg+xml;charset=utf-8,') !== 0) return null;
+    var svg = '';
+    try { svg = decodeURIComponent(url.slice(33)); } catch (e) { return null; }
+    if (!/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="400" height="400"><rect width="400" height="400" fill="hsl\(\d{1,3},70%,45%\)"\/><text [^<>]*>T\d{1,2}<\/text><text [^<>]*>\u{1F916} TEST<\/text><\/svg>$/u.test(svg)) return null;
+    var m145 = />T(\d{1,2})</.exec(svg);
+    if (!m145 || Number(m145[1]) !== num(person.slot)) return null;
+    return url;
+  }
+  function avatar(user, clickable, eager145) {
     var person = personLike(user) || {};
     var canOpen = !!clickable && (personIdOf(person) != null ||
       usernameOf(person.username));
@@ -2464,13 +2494,16 @@
     } else {
       box.setAttribute('aria-hidden', 'true');
     }
-    var url = isDatingTestProfile(person) ? null /* 133 kein echtes Foto */
+    var url = isDatingTestProfile(person)
+      ? testAvatarSvg145(person) /*145/9929 TEST-SVG, kein Foto*/
       : safeImgUrl(person.avatar_url, person.username) ||
         avatarFallback144(person); /* 2458+144/9853 */
     if (url) {
       var img = document.createElement('img');
       img.alt = '';
-      img.loading = 'lazy'; img.decoding = 'async';
+      img.loading = eager145 ? 'eager' : 'lazy';
+      if (eager145) img.fetchPriority = 'high';
+      img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
       var avatarRetried135 = url.indexOf('?v=') < 0 &&
         url.indexOf('/api/profile/avatar/') === 0; /*144: Fallback-404 kein Retry*/
@@ -2920,7 +2953,7 @@
     var today = new Date(); today.setHours(0,0,0,0);
     var that = new Date(d); that.setHours(0,0,0,0);
     var diff = Math.round((today - that) / 86400000);
-    if (diff === 0) return timeLabel(ts);
+    if (diff <= 0) return timeLabel(ts); /*145 Zukunft=Uhrzeit*/
     if (diff === 1) return 'Gestern';
     if (diff > 1 && diff < 7)
       return d.toLocaleDateString('de-DE', { weekday: 'short' });
@@ -3171,7 +3204,12 @@
       var empty = el('div', 'flvc-empty');
       empty.appendChild(el('span', 'big',
         state.query.trim() ? '🔎' : '💬'));
-      empty.appendChild(el('div', null, state.query.trim()
+      /*145: Filter leer, weitere Gruppen-Seiten offen = ehrlich.*/
+      var emptyMore145 = !state.query.trim() && state.roomsHasMore &&
+        ['all', 'groups', 'unread', 'invites'].indexOf(state.filter) !== -1;
+      empty.appendChild(el('div', null, emptyMore145
+        ? 'Hier noch nichts geladen. Weitere Gruppen können folgen.'
+        : state.query.trim()
         ? 'Kein Treffer.'
         : state.filter === 'single'
           ? 'Noch keine Einzel-Chats.'
@@ -3232,8 +3270,10 @@
 
       var main = el('div', 'flvc-room-main');
       var title = el('h2', 'flvc-room-name');
-      title.appendChild(el('span', 'flvc-room-name-txt',
-        cleanDisplayText(room.name, 80) || 'Chatraum')); /* 118/7241 */
+      var roomNameTxt145 = el('span', 'flvc-room-name-txt',
+        cleanDisplayText(room.name, 80) || 'Chatraum');
+      roomNameTxt145.title = roomNameTxt145.textContent; /*145*/
+      title.appendChild(roomNameTxt145); /* 118/7241 */
       if (room.is_creator) title.appendChild(el('span', 'flvc-badge own', 'Dein Raum'));
       if (room.is_private) title.appendChild(el('span', 'flvc-badge', '🔒 Privat'));
       var maxMembers = count(room.max_members);
@@ -3415,6 +3455,18 @@
               ev.preventDefault(); openRoom(room);
             }
           });
+        } else if (room.joined || isTrue(room.can_send_voice)) {
+          /*145: Creator/Admin ohne joined hat Chip-Knoepfe in der
+            Karte (kein role=button), Tastatur konnte nie oeffnen.
+            Sichtbar erst bei Fokus, Zeilen-Tipp oeffnet weiter.*/
+          var openBtn145 = el('button', 'flvc-room-open145',
+            'Gruppen-Chat ' +
+            (cleanDisplayText(room.name, 80) || 'Chatraum') + ' öffnen');
+          openBtn145.type = 'button';
+          openBtn145.addEventListener('click', function (ev) {
+            ev.stopPropagation(); openRoom(room);
+          });
+          card.appendChild(openBtn145);
         }
       }
       cardByRoom[String(room.id)] = card;
@@ -3698,6 +3750,7 @@
           })[0];
           if (openEntry) {
             state.room = mergeRoomDetail(state.room, openEntry);
+            syncRoomHead145(); /*145 Name oben frisch*/
           }
         }
         if (!append) state.roomsBadgeUnknown = false; /* frischer Stand */
@@ -3984,18 +4037,14 @@
     state.hasMoreOlder = false; state.lastReadSent = 0;
     state.oldestFetchedId = null;
     syncVoiceUi();
-    els.roomName.textContent = cleanDisplayText(room.name, 80) || 'Chatraum';
-    if (els.roomName.parentElement) els.roomName.parentElement
-      .setAttribute('aria-label', 'Gruppeninfo und Mitglieder von ' +
-        els.roomName.textContent + ' anzeigen'); /* 122/7604 */
-    if (els.roomAva) els.roomAva.textContent =
-      (Array.from(cleanDisplayText(room.name, 80))[0] || '👥').toUpperCase();
+    syncRoomHead145(); /*145 Name/Avatar/Aria aus einem Stand*/
     els.roomMeta.textContent = cleanDisplayText(room.description, 200);
     els.messages.replaceChildren(loadingBox('Lädt …', /*144*/
       function () { loadMessages(true).catch(function () {}); }));
     setStatus(els.chatStatus, '');
     els.jump.hidden = true;
     showChat();
+    syncTextUi('room'); /*145 Entwurf-Hoehe erst sichtbar messbar*/
     loadMessages(true).then(
       function () { if (state.room) startPolling(); },
       function () { if (state.room) startPolling(); });
@@ -4499,7 +4548,7 @@
         var detailRoom = detailResp.room;
         /* 3557/3657/3955: Merge ehrlich + fail-closed (s. o.). */
         state.room = mergeRoomDetail(state.room, detailRoom);
-        els.roomName.textContent = cleanDisplayText(state.room.name, 80) || 'Chatraum'; /* 2358 */
+        syncRoomHead145(); /*145 Umbenennen: Name+Aria+Avatar*/
       }
       /* Eigene Rolle: aus der Teilnehmerliste; globale Moderation ohne
          Mitgliedschaft (Meldungs-Ansicht) bekommt Moderator-Rechte in
@@ -4721,6 +4770,19 @@
     }).catch(function (e) { toast(e.message); });
   }
 
+  /*145/9933: Gruppenname oben - ein Sync fuer Kopf-Name,
+     Titel (Ellipsis), Avatar-Initiale und Aria-Labels.*/
+  function syncRoomHead145() {
+    if (!state.room) return;
+    var name145 = cleanDisplayText(state.room.name, 80) || 'Chatraum';
+    els.roomName.textContent = name145;
+    els.roomName.title = name145;
+    if (els.roomName.parentElement) els.roomName.parentElement
+      .setAttribute('aria-label', 'Gruppeninfo und Mitglieder von ' +
+        name145 + ' anzeigen');
+    if (els.roomAva) els.roomAva.textContent =
+      (Array.from(name145)[0] || '👥').toUpperCase();
+  }
   function updateRoomMeta() {
     var bits = [];
     /* Teilnehmerliste kann Inaktive ausblenden: groesseren echten Wert zeigen. */
@@ -4733,8 +4795,9 @@
     /* 115/6943: Avatar-Knopf bleibt Avatar, Zahl steht in der
        Meta-Zeile + im aria-label. */
     if (els.membersOpen) els.membersOpen.setAttribute('aria-label',
-      'Gruppeninfo und Mitglieder anzeigen' +
-      (total ? ' (' + total + ' Teilnehmer)' : ''));
+      'Gruppeninfo und Mitglieder von ' +
+      (cleanDisplayText(state.room && state.room.name, 80) || 'Chatraum') +
+      ' anzeigen' + (total ? ' (' + total + ' Teilnehmer)' : '')); /*145*/
     if (els.roomAva && state.room) els.roomAva.textContent =
       (Array.from(cleanDisplayText(state.room.name, 80))[0] || '👥')
         .toUpperCase();
@@ -4833,7 +4896,10 @@
 
       var wrap = el('div', 'flvc-msg-wrap');
       var who = nameOf(m) + (mine ? ' (du)' : '');
-      wrap.appendChild(el('p', 'flvc-msg-who', who));
+      /*145: eigener Name visuell weg (rechts=ich), SR behaelt ihn.*/
+      wrap.appendChild(el('p', 'flvc-msg-who' +
+        (mine ? ' flvc-msg-who-mine145' : ''), who));
+      var roomVoiceActs145 = null;
       var bubble = el('div', 'flvc-msg' +
         (m.kind === 'voice' ? ' flvc-msg-voice' : ''));
       if (m.kind === 'voice') {
@@ -4870,7 +4936,10 @@
               });
           }));
         }
-        if (vActs.childNodes.length) bubble.appendChild(vActs);
+        if (vActs.childNodes.length) {
+          bubble.appendChild(vActs);
+          roomVoiceActs145 = vActs; /*145 hinter ...*/
+        }
       } else if (isTrue(m.deleted)) {
         bubble.textContent = 'Nachricht gelöscht';
       } else if (isTrue(m.moderated)) {
@@ -4916,8 +4985,12 @@
       if (t) wrap.appendChild(el('p', 'flvc-msg-time', t));
       row.appendChild(wrap);
 
-      /* Voice hat eigene Aktionen in der Bubble (kein Text-Menü,
-         dessen Löschen die falsche ID treffen würde). */
+      /*145: Voice-Aktionen hinter ... wie Text-Menue.*/
+      if (roomVoiceActs145) {
+        var vMenu145 = msgActions145('room-voice', m.voice_id,
+          roomVoiceActs145, nameOf(m));
+        if (vMenu145) row.appendChild(vMenu145);
+      }
       if (m.kind !== 'voice' && !isTrue(m.deleted) && !isTrue(m.moderated)) {
         var menu = el('button', 'flvc-msg-menu', '⋯');
         menu.type = 'button';
@@ -4959,10 +5032,8 @@
     return null;
   }
 
-  /* ================= Senden: nur Sprachnachricht =================
-     4346: Kein Textfeld/Emoji/Bild-Senden in Chaträumen und
-     Dating (Alt-Text/-Bild nur Verlauf). Recorder unten bei
-     Dating, generisch für Raum + Match. */
+  /* ================= Senden: Text + Sprachnachricht ======
+     145: Textfeld + Mikro in Einzel/Gruppe/Raum/Match. */
   function clientMsgId() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -5360,8 +5431,11 @@
   function renderMembers() {
     var memberTotal = Math.max(state.members.length,
       state.room ? (count(state.room.member_count) || 0) : 0);
-    els.membersTitle.textContent = memberTotal
-      ? 'Teilnehmer (' + memberTotal + ')' : 'Teilnehmer';
+    /*145/9933: Gruppeninfo zeigt den Gruppennamen oben.*/
+    els.membersTitle.textContent =
+      (cleanDisplayText(state.room && state.room.name, 80) || 'Gruppe') +
+      (memberTotal ? ' · ' + memberTotal + ' Teilnehmer' : '');
+    els.membersTitle.title = els.membersTitle.textContent;
     els.members.replaceChildren();
     if (!state.members.length) {
       els.members.appendChild(el('p', 'flvc-note',
@@ -6175,6 +6249,33 @@
     b.addEventListener('click', function () { fn(b); });
     return b;
   }
+  /*145/9934: Aktionen hinter kleinem ... statt 48px Dauer-
+     Knoepfen in jeder Bubble. Offen-Stand bleibt ueber
+     Auto-Live-Re-Render, gedeckelt, Funktionen echt.*/
+  function msgActions145(kind, id, actions, whoLabel) {
+    if (!actions || !actions.childNodes.length || id == null)
+      return null;
+    var key = kind + ':' + String(id);
+    var open = !!state.msgActionsOpen145[key];
+    actions.hidden = !open;
+    var b = el('button', 'flvc-msg-menu', '⋯');
+    b.type = 'button';
+    b.setAttribute('aria-label',
+      'Aktionen zur Nachricht von ' + whoLabel);
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    b.addEventListener('click', function () {
+      var nowOpen = !state.msgActionsOpen145[key];
+      if (nowOpen) {
+        var keys = Object.keys(state.msgActionsOpen145);
+        if (keys.length >= 100)
+          delete state.msgActionsOpen145[keys[0]];
+        state.msgActionsOpen145[key] = true;
+      } else delete state.msgActionsOpen145[key];
+      actions.hidden = !nowOpen;
+      b.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+    });
+    return b;
+  }
   /* Snapshot 60: Sichtbare Suchtreffer nach einer Aktion frisch
      laden, statt veraltete Folgen-/Einladen-Knöpfe stehen zu lassen. */
   function refreshPeopleSearch() {
@@ -6688,7 +6789,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-140', /*144/KI10*/
+        app_version: '2027.01.02-141', /*145/KI4 Ziel*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -8713,10 +8814,19 @@
     var card = t.profiles[0];
     if (card) {
       var c = el('article', 'flvc-dating-card');
-      var hero = el('div',
-        'flvc-dating-hero flvc-dating-hero-fallback flvc-test-hero',
-        '🤖 ' + (textField(card.initials).slice(0, 4) || 'TEST')); /*141*/
-      c.appendChild(hero);
+      var heroSvg145 = testAvatarSvg145(card); /*145/9929*/
+      if (heroSvg145) {
+        var heroImg145 = document.createElement('img');
+        heroImg145.className = 'flvc-dating-hero flvc-test-hero';
+        heroImg145.alt = '🤖 TEST-Profil, keine echte Person';
+        heroImg145.loading = 'eager'; heroImg145.decoding = 'async';
+        heroImg145.draggable = false; heroImg145.style.touchAction = 'pan-y';
+        heroImg145.src = heroSvg145; c.appendChild(heroImg145);
+      } else {
+        var hero = el('div','flvc-dating-hero flvc-dating-hero-fallback flvc-test-hero',
+          '🤖 ' + (textField(card.initials).slice(0, 4) || 'TEST'));
+        c.appendChild(hero);
+      }
 
       c.appendChild(el('h2', 'flvc-dating-name',
         nameOf(card) + (strictAge(card.age) != null
@@ -9161,8 +9271,7 @@
   }
   function datingCardVisible(card, mode) {
     if (!card || validId(card.id) == null || state.swipedIds[String(card.id)]) return false; /* 2357 */
-    if (isTestBot(card) && !datingTestVisible(card))
-      return false; /* 108/6241+133 TEST nur Admin */
+    if (isTestBot(card)) return false; /*145/9924 Bots nie echte Karte*/
     /* Snapshot 80 (3451/3452): ID-Konflikt (id/user_id/verschachtelt)
        oder explizit unverifiziert/deaktiviert/suspendiert: keine Karte,
        kein Swipe an eine andere Person als die gezeigte. */
@@ -9300,8 +9409,7 @@
       if (currentCard130 && currentId &&
           !state.swipedIds[currentId] &&
           !blockedIdSet()[currentId] &&
-          (!isTestBot(currentCard130) ||
-           datingTestVisible(currentCard130))) { /* 133 */
+          !isTestBot(currentCard130)) { /*145/9924*/
         fresh = [currentCard130].concat(fresh.filter(function (c) {
           return String(c.id) !== currentId;
         }));
@@ -10007,7 +10115,7 @@
       return Promise.resolve(false);
     }
     if (blockedIdSet()[String(card.id)] ||
-        (isTestBot(card) && !datingTestVisible(card))) {
+        isTestBot(card)) { /*145/9924*/
       /* 108/6241+133: Bot nie swipen, TEST nur Admin. */
       state.datingCards = state.datingCards.filter(function (c) {
         return String(c.id) !== String(card.id);
@@ -11947,13 +12055,14 @@
     state.matchHasOlder = true;
     state.matchNearBottom = true;
     els.matchName.textContent = nameOf(conv.user);
+    els.matchName.title = nameOf(conv.user); /*145 Ellipsis*/
     if (els.matchName.parentElement)
       els.matchName.parentElement.setAttribute('aria-label',
         'Profil von ' + nameOf(conv.user) + ' anzeigen'); /* 119/7302 */
     /* 119/7302: kein Button im Button (doppelter Tab-Stopp) –
        der Kopf-Knopf selbst oeffnet das Profil. */
     if (els.matchAva) {
-      els.matchAva.replaceChildren(avatar(conv.user));
+      els.matchAva.replaceChildren(avatar(conv.user, false, true)); /*145*/
       els.matchAva.setAttribute('aria-label',
         'Profil von ' + nameOf(conv.user) + ' anzeigen');
       els.matchAva.title = 'Profil von ' + nameOf(conv.user) + ' anzeigen';
@@ -11967,6 +12076,7 @@
     els.matchJump.hidden = true;
     syncVoiceUi(); syncMatchCallBtn(); /* 112/6641 */
     setView('match');
+    syncTextUi('match'); /*145 Entwurf-Hoehe sichtbar messen*/
     window.scrollTo(0, 0);
     loadMatchMessages(true).then(startMatchPolling, startMatchPolling);
   }
@@ -12412,20 +12522,35 @@
     var lastMineId = null;
     state.matchMessages.forEach(function (m) { if (isTrue(m.mine)) lastMineId = m.id; });
     var lastDay = '';
+    var prevMatch145 = null; /*145 Gruppierung wie Gruppe*/
     state.matchMessages.forEach(function (m) {
       var day = dayLabel(m.created_at);
-      if (day && day !== lastDay) {
+      var newDay145 = !!(day && day !== lastDay);
+      if (newDay145) {
         lastDay = day;
         box.appendChild(el('div', 'flvc-day', day));
       }
-      var row = el('div', 'flvc-msg-row' + (isTrue(m.mine) ? ' mine' : ''));
+      var mine145 = isTrue(m.mine);
+      var grouped145 = false;
+      if (prevMatch145 && !newDay145 &&
+          isTrue(prevMatch145.mine) === mine145) {
+        var tp145 = parseDate(prevMatch145.created_at);
+        var tn145 = parseDate(m.created_at);
+        grouped145 = !!(tp145 && tn145 && tn145 - tp145 >= 0 &&
+          tn145 - tp145 <= 300000);
+      }
+      prevMatch145 = m;
+      var row = el('div', 'flvc-msg-row one145' +
+        (mine145 ? ' mine' : '') + (grouped145 ? ' grouped' : ''));
       row.dataset.msgId = String(m.id); /* 119/7308 */
-      row.appendChild(avatar(isTrue(m.mine)
+      row.appendChild(avatar(mine145
         ? (state.myPerson || { display_name: 'Du' })
-        : state.match.user, !isTrue(m.mine)));
+        : state.match.user, !mine145 && !grouped145));
       var wrap = el('div', 'flvc-msg-wrap');
-      wrap.appendChild(el('p', 'flvc-msg-who',
-        isTrue(m.mine) ? 'Du' : nameOf(state.match.user)));
+      /*145: Name steht oben im Kopf, je Bubble nur fuer SR.*/
+      wrap.appendChild(el('p', 'flvc-msg-who flvc-msg-who-1to1',
+        mine145 ? 'Du' : nameOf(state.match.user)));
+      var matchActs145 = null;
       if (m.kind === 'voice') {
         var voiceBox = el('div', 'flvc-msg flvc-msg-voice');
         voiceBox.appendChild(el('span', 'flvc-voice-meta',
@@ -12465,6 +12590,7 @@
             }));
         }
         voiceBox.appendChild(vActions);
+        matchActs145 = vActions; /*145*/
         wrap.appendChild(voiceBox);
       } else {
         /* 130/8406: Text-Bubble wie Voice: eigene loeschen,
@@ -12493,7 +12619,10 @@
                 });
             }));
         }
-        if (tActions.childNodes.length) textBox.appendChild(tActions);
+        if (tActions.childNodes.length) {
+          textBox.appendChild(tActions);
+          matchActs145 = tActions; /*145*/
+        }
         wrap.appendChild(textBox);
       }
       var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
@@ -12505,6 +12634,11 @@
       }
       wrap.appendChild(time);
       row.appendChild(wrap);
+      if (matchActs145) {
+        var mMenu145 = msgActions145('match', m.id, matchActs145,
+          mine145 ? 'dir' : nameOf(state.match.user));
+        if (mMenu145) row.appendChild(mMenu145);
+      }
       box.appendChild(row);
     });
     var grew = state.matchMessages.some(function (m) {
@@ -12536,9 +12670,9 @@
     markMatchRead();
   });
 
-  /* ================= Freunde-Voice (4541–4550) =================
-     1:1 nur zwischen gegenseitigen Freunden, nur Sprachnachricht.
-     Kein Textfeld/Emoji/Bild-Senden; Alt-Text nur als Verlauf.
+  /* ================= Freunde-Chat (4541–4550) =================
+     1:1 nur zwischen gegenseitigen Freunden, Text + Voice
+     (Composer unten), kein Emoji-/Bild-Senden.
      Vertrag: GET /chat-rooms/friend-voice?user_id=<id>
        -> {voice_messages:[{id,sender_id,receiver_id,duration_ms,
            audio_url:/api/chat-rooms/friend-voice/<id>/audio,
@@ -12737,11 +12871,12 @@
     state.friendReadSentId = 0;
     state.friendTextReadSentId = 0; /* 129/8305 Alt-ID sperrt Read nicht */
     els.friendName.textContent = nameOf(person);
+    els.friendName.title = nameOf(person); /*145 Ellipsis*/
     if (els.friendName.parentElement)
       els.friendName.parentElement.setAttribute('aria-label',
         'Profil von ' + nameOf(person) + ' anzeigen'); /* 119/7302 */
     if (els.friendAva) { /* 119/7302 s. Match-Kopf */
-      els.friendAva.replaceChildren(avatar(person));
+      els.friendAva.replaceChildren(avatar(person, false, true)); /*145*/
       els.friendAva.setAttribute('aria-label',
         'Profil von ' + nameOf(person) + ' anzeigen');
       els.friendAva.title = 'Profil von ' + nameOf(person) + ' anzeigen';
@@ -12756,6 +12891,7 @@
     els.friendJump.hidden = true;
     syncVoiceUi();
     setView('friend');
+    syncTextUi('friend'); /*145 Entwurf-Hoehe sichtbar messen*/
     window.scrollTo(0, 0);
     loadFriendMessages(true).then(startFriendPolling, startFriendPolling);
   }
@@ -13048,20 +13184,34 @@
       if (isTrue(m.mine)) lastMineId = m.id;
     });
     var lastDay = '';
+    var prevFriend145 = null; /*145 Gruppierung wie Gruppe*/
     state.friendMessages.forEach(function (m) {
       var day = dayLabel(m.created_at);
-      if (day && day !== lastDay) {
+      var newDayF145 = !!(day && day !== lastDay);
+      if (newDayF145) {
         lastDay = day;
         box.appendChild(el('div', 'flvc-day', day));
       }
-      var row = el('div', 'flvc-msg-row' + (isTrue(m.mine) ? ' mine' : ''));
+      var mineF145 = isTrue(m.mine);
+      var groupedF145 = false;
+      if (prevFriend145 && !newDayF145 &&
+          isTrue(prevFriend145.mine) === mineF145) {
+        var tpF145 = parseDate(prevFriend145.created_at);
+        var tnF145 = parseDate(m.created_at);
+        groupedF145 = !!(tpF145 && tnF145 && tnF145 - tpF145 >= 0 &&
+          tnF145 - tpF145 <= 300000);
+      }
+      prevFriend145 = m;
+      var row = el('div', 'flvc-msg-row one145' +
+        (mineF145 ? ' mine' : '') + (groupedF145 ? ' grouped' : ''));
       row.dataset.msgId = String(m.id); /* 119/7308 */
-      row.appendChild(avatar(isTrue(m.mine)
+      row.appendChild(avatar(mineF145
         ? (state.myPerson || { display_name: 'Du' })
-        : state.friend.user, !isTrue(m.mine)));
+        : state.friend.user, !mineF145 && !groupedF145));
       var wrap = el('div', 'flvc-msg-wrap');
-      wrap.appendChild(el('p', 'flvc-msg-who',
-        isTrue(m.mine) ? 'Du' : nameOf(state.friend.user)));
+      wrap.appendChild(el('p', 'flvc-msg-who flvc-msg-who-1to1',
+        mineF145 ? 'Du' : nameOf(state.friend.user))); /*145*/
+      var friendActs145 = null;
       if (m.kind === 'voice') {
         var voiceBox = el('div', 'flvc-msg flvc-msg-voice');
         voiceBox.appendChild(el('span', 'flvc-voice-meta',
@@ -13101,6 +13251,7 @@
             }));
         }
         voiceBox.appendChild(vActions);
+        friendActs145 = vActions; /*145*/
         wrap.appendChild(voiceBox);
       } else {
         /* 130/8404: Text-Bubble wie Voice (s. Match). */
@@ -13128,7 +13279,10 @@
                 });
             }));
         }
-        if (fActions.childNodes.length) fTextBox.appendChild(fActions);
+        if (fActions.childNodes.length) {
+          fTextBox.appendChild(fActions);
+          friendActs145 = fActions; /*145*/
+        }
         wrap.appendChild(fTextBox);
       }
       var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
@@ -13140,6 +13294,11 @@
       }
       wrap.appendChild(time);
       row.appendChild(wrap);
+      if (friendActs145) {
+        var fMenu145 = msgActions145('friend', m.id, friendActs145,
+          mineF145 ? 'dir' : nameOf(state.friend.user));
+        if (fMenu145) row.appendChild(fMenu145);
+      }
       box.appendChild(row);
     });
     if (wasNear) {
@@ -13226,8 +13385,8 @@
     });
   }
 
-  /* Dating nur Sprachnachricht: Aufnahme (MediaRecorder),
-     Vorschau, Senden nur mit Server-Bestätigung. Kein Textpfad. */
+  /* Aufnahme (MediaRecorder), Vorschau, Senden nur mit
+     Server-Bestätigung. Text laeuft ueber den Composer unten. */
   /* 4446: Nur ein Audio gleichzeitig (Voice-Bubbles + Vorschau). */
   /* 4947: Re-Render (Polling/neue Nachricht) darf eine laufende
      Sprachnachricht nicht abbrechen und den Fokus nicht klauen:
@@ -14130,9 +14289,7 @@
   });
   /* 124/7807: Fake-Icons (Emoji/Anhang/Kamera, Gruppe/
      Freund Video/Anruf) komplett entfernt - kein Handler. */
-  /* 117/7146+7147: Nachrichten-Leiste antippen erklaert
-     Voice-only ehrlich (kein verstecktes Textfeld, Text nur
-     Live/Spiele) und zeigt auf den gruenen Mikro-Knopf. */
+  /* 145: alter Voice-only-Hinweis entfernt, Textfeld ist echt. */
   /* 126 TEXT: Pille antippen setzt Fokus ins Nachrichtenfeld
      (schreiben wie WhatsApp), Mikro bleibt daneben. */
   document.querySelectorAll('.flvc-msg-pill').forEach(function (pill) {
@@ -14797,6 +14954,16 @@
       : kind === 'match' ? els.matchView : els.friendView;
     return !!(view && !view.hidden);
   }
+  /*145: Jump-Pille ueber der echten Composer-Hoehe.*/
+  function syncJump145(kind) {
+    var jump = kind === 'room' ? els.jump
+      : kind === 'match' ? els.matchJump : els.friendJump;
+    var ui = textUi(kind);
+    var bar = ui.input && ui.input.closest
+      ? ui.input.closest('.flvc-voice-bar') : null;
+    if (jump && bar && bar.offsetHeight > 0)
+      jump.style.bottom = (bar.offsetHeight + 10) + 'px';
+  }
   function syncTextUi(kind) {
     var ui = textUi(kind);
     if (!ui.input || !ui.send) return;
@@ -14821,6 +14988,7 @@
         ui.input.style.height =
           Math.min(ui.input.scrollHeight, 120) + 'px';
     }
+    syncJump145(kind); /*145*/
   }
   function sendTextMessage(kind) {
     var ui = textUi(kind);
@@ -14846,6 +15014,9 @@
       toast('Nachricht zu lang (max. ' + max + ' Zeichen). Es wurde nichts gesendet.');
       return;
     }
+    /*145: Fokus nur zurueck, wenn er im Composer war.*/
+    var focusComposer145 = document.activeElement === ui.input ||
+      document.activeElement === ui.send;
     var draftKey = textDraftKey(kind, targetId);
     var pending = state.textPendingIds[draftKey];
     if (!pending || pending.body !== body) {
@@ -14911,7 +15082,8 @@
           ui.input.value = ui.input.value.slice(raw.length)
             .replace(/^\s+/, '');
         saveTextDraft(kind); syncTextUi(kind);
-        if (textViewVisible(kind)) { try { ui.input.focus({ preventScroll: true }); } catch (e144) { ui.input.focus(); } } /*144*/
+        if (focusComposer145 && !state.openSheet &&
+            textViewVisible(kind)) { try { ui.input.focus({ preventScroll: true }); } catch (e144) { ui.input.focus(); } } /*144+145*/
         /* 129/8304: POST ok, Reload-Fehler ist KEIN
            Sende-Fehler (kein Toast, Feld/ID bleiben
            erledigt, kein Doppel durch Neutippen).
@@ -14934,8 +15106,9 @@
       /* 129/8304: hier landen nur Join-/POST-Fehler. */
       /* Entwurf + client_msg_id bleiben fuer ehrlichen Retry. */
       toast(e.message || 'Nachricht konnte nicht gesendet werden.');
-      if (String(textTargetId(kind)) === String(targetId) &&
-          textViewVisible(kind)) {
+      if (focusComposer145 && !state.openSheet &&
+          String(textTargetId(kind)) === String(targetId) &&
+          textViewVisible(kind)) { /*145*/
         try { ui.input.focus({ preventScroll: true }); }
         catch (e144) { ui.input.focus(); } } /*144*/
     }).then(function () {

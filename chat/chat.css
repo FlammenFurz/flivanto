@@ -1327,3 +1327,136 @@ body{background-attachment:scroll}
 .flvc-text-input{caret-color:#2ee6a8}
 @media(forced-colors:active){
  .flvc-plus-btn{background:ButtonFace;color:ButtonText;border:1px solid ButtonText;box-shadow:none}}
+
+/* ===== 145/KI4 (9931-9940) WhatsApp kompakt, Maximum Glas/Neon
+   Kein Blur auf Scroll-Listen, keine Dauer-Animation.
+   Klappbereich scrollt intern, Filter/Aktionen echte 44px,
+   Aktiv-Punkt als ::before (verdraengte 48px-Trefferflaeche),
+   Bubbles 1:1 ohne Namens-/Avatar-Wiederholung, Aktionen
+   hinter ..., Jump-Pille kurz ueber dem Composer. */
+.flvc-top-panel{max-height:70dvh;overflow-y:auto}
+.flvc-top-panel .flvc-filter{min-height:44px}
+.flvc-room-actions .flvc-btn.sm{min-height:44px}
+.flvc-top-toggle.has-active::after{content:"";position:absolute;
+ inset:-2px;top:auto;right:auto;width:auto;height:auto;
+ border-radius:50%;background:transparent;border:0}
+.flvc-top-toggle.has-active::before{content:"";position:absolute;
+ top:5px;right:5px;width:9px;height:9px;border-radius:50%;
+ background:var(--ok);border:2px solid var(--bg);z-index:1}
+@media(max-width:340px){.flvc-top-toggle.has-active::after{inset:-4px}}
+.flvc-room{position:relative}
+.flvc-room-open145{position:absolute;left:8px;bottom:8px;z-index:2;
+ min-height:44px;padding:10px 14px;border-radius:999px;cursor:pointer;
+ color:#fff;font-weight:800;opacity:0;pointer-events:none;
+ background:linear-gradient(100deg,#ff2e88,#8b3dff 55%,#2277ff);
+ border:1px solid rgba(190,220,255,.55);
+ box-shadow:0 10px 24px rgba(0,0,0,.48),0 0 16px rgba(255,46,136,.42)}
+.flvc-room-open145:focus-visible{opacity:1;pointer-events:auto}
+.flvc-msg-who-1to1,.flvc-msg-who-mine145{position:absolute;width:1px;
+ height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;
+ margin:0}
+.flvc-msg-row.one145.mine>.flvc-ava{display:none}
+.flvc-msg-row.one145 .flvc-msg-wrap{max-width:min(82%,480px)}
+.flvc-jump{min-width:48px;min-height:44px;padding:10px 16px;
+ background:linear-gradient(100deg,#0e9f6e,#22c55e);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 10px 24px rgba(0,0,0,.48),
+  0 0 18px rgba(46,230,168,.45)}
+#flvc-members-title{min-width:0;overflow:hidden;
+ text-overflow:ellipsis;white-space:nowrap}
+.flvc-chat-head .flvc-head-ava{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),
+ 0 6px 18px rgba(0,0,0,.45),0 0 18px rgba(255,46,136,.48)}
+@media(forced-colors:active){
+ .flvc-room-open145{background:ButtonFace;color:ButtonText;
+  border:1px solid ButtonText;box-shadow:none}
+ .flvc-jump{background:ButtonFace;color:ButtonText;
+  border:1px solid ButtonText;box-shadow:none}}
+
+/* ===== 145/KI4 Zusatz: Hats Vorlage Glass-Neon =====
+   Design-Ideen der HTML-Vorlage (Glass-Karten, Neon Pink/
+   Purple/Cyan, runde Karten/Pillen, Glow) als eigenes CSS
+   in den Chat uebernommen, soweit passend: Klapp-Panel,
+   Leer-/Lade-/Sheet-Karten und Dating-Karte als Glas-Karten
+   mit Gradient-Rand, Liste bleibt WhatsApp-kompakt flach
+   (nur Neon-Linie/Aktiv-Glas/Ungelesen-Balken), Kopf mit
+   Gradient-Linie, Composer/Bubbles Glas-Neon. Kein CDN,
+   keine externen Bilder/Fonts, keine Fake-Nutzer/Zahlen,
+   alle Funktionen/Knoepfe bleiben die echten. Kein Blur
+   auf Scroll-Listen, keine Dauer-Animation. */
+.flvc{--neon-pink:#ff2e88;--neon-purple:#8b3dff;--neon-cyan:#22c8ff;
+ --neon-grad:linear-gradient(100deg,var(--neon-pink),var(--neon-purple) 55%,var(--neon-cyan))}
+.flvc-list-title{background:var(--neon-grad);-webkit-background-clip:text;
+ background-clip:text;color:transparent;text-shadow:none}
+.flvc-tab.on{background:var(--neon-grad);color:#fff;
+ border-color:rgba(255,255,255,.38);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 8px 22px rgba(0,0,0,.42),
+  0 0 18px rgba(255,46,136,.45),0 0 26px rgba(34,200,255,.28)}
+.flvc-top-panel,.flvc-empty,.flvc-load,.flvc-invite-card,.flvc-card{
+ border:1px solid transparent;border-radius:20px;
+ background:linear-gradient(160deg,rgba(56,38,120,.58),rgba(12,8,40,.72)) padding-box,
+  linear-gradient(135deg,rgba(255,46,136,.75),rgba(139,61,255,.65) 52%,rgba(34,200,255,.75)) border-box;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 16px 36px rgba(0,0,0,.46),
+  0 0 24px rgba(139,61,255,.30)}
+.flvc-filter.on{background:var(--neon-grad);color:#fff;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 8px 20px rgba(0,0,0,.40),
+  0 0 16px rgba(255,46,136,.42),0 0 20px rgba(34,200,255,.26)}
+.flvc-search:focus,.flvc-input:focus{border-color:rgba(34,200,255,.85);
+ box-shadow:0 0 0 2px rgba(34,200,255,.32),0 0 18px rgba(255,46,136,.30)}
+.flvc-room,.flvc-wa-row,.flvc-inbox-row{
+ border-bottom:1px solid rgba(139,61,255,.28)}
+.flvc-room:active,.flvc-wa-row:active,.flvc-inbox-row:active,
+.flvc-room:focus-visible,.flvc-wa-row:focus-visible{
+ background:linear-gradient(90deg,rgba(255,46,136,.16),rgba(139,61,255,.14) 55%,rgba(34,200,255,.14))}
+.flvc-room:has(.flvc-unread-dot),.flvc-wa-row:has(.flvc-unread-dot){
+ box-shadow:inset 3px 0 0 var(--neon-pink),inset 6px 0 12px -6px rgba(34,200,255,.65)}
+.flvc-room-ava,.flvc-wa-row .flvc-ava,.flvc-inbox-row .flvc-ava{
+ border:2px solid rgba(139,61,255,.75);
+ box-shadow:0 0 0 1px rgba(34,200,255,.45),0 6px 18px rgba(0,0,0,.45),
+  0 0 16px rgba(255,46,136,.42)}
+.flvc-chat-head{
+ background-image:linear-gradient(180deg,rgba(18,12,52,.92),rgba(9,5,32,.88)),
+  linear-gradient(90deg,var(--neon-pink),var(--neon-purple),var(--neon-cyan));
+ background-size:100% calc(100% - 2px),100% 2px;
+ background-position:top left,bottom left;background-repeat:no-repeat;
+ border-bottom:0}
+.flvc-chat-title h2{text-shadow:0 0 16px rgba(139,61,255,.60)}
+.flvc-subhead{background:var(--neon-grad);-webkit-background-clip:text;
+ background-clip:text;color:transparent;text-shadow:none}
+.flvc-day{border:1px solid transparent;
+ background:linear-gradient(155deg,rgba(38,28,86,.78),rgba(12,8,40,.82)) padding-box,
+  linear-gradient(100deg,rgba(255,46,136,.70),rgba(34,200,255,.70)) border-box;
+ box-shadow:0 8px 20px rgba(0,0,0,.42),0 0 14px rgba(139,61,255,.32)}
+.flvc-msg{border-color:rgba(139,61,255,.42);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 8px 20px rgba(0,0,0,.34),
+  0 0 14px rgba(34,200,255,.16)}
+.flvc-msg-row.mine .flvc-msg{border-color:rgba(46,230,168,.50);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 8px 22px rgba(0,0,0,.36),
+  0 0 16px rgba(46,230,168,.24),0 0 22px rgba(34,200,255,.16)}
+.flvc-msg-pill{border:1px solid transparent;
+ background:linear-gradient(155deg,rgba(40,32,92,.78),rgba(18,14,52,.84)) padding-box,
+  linear-gradient(100deg,rgba(255,46,136,.65),rgba(139,61,255,.55) 52%,rgba(34,200,255,.65)) border-box}
+.flvc-msg-pill:focus-within{
+ box-shadow:0 0 0 2px rgba(46,230,168,.30),0 0 20px rgba(255,46,136,.34),
+  0 0 24px rgba(34,200,255,.28)}
+.flvc-btn.primary{background:var(--neon-grad);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 10px 24px rgba(0,0,0,.42),
+  0 0 18px rgba(255,46,136,.45),0 0 22px rgba(34,200,255,.24)}
+.flvc-sheet{border-top:2px solid transparent;
+ background:linear-gradient(180deg,rgba(34,24,84,.94),rgba(12,8,40,.97)) padding-box,
+  linear-gradient(90deg,var(--neon-pink),var(--neon-purple),var(--neon-cyan)) border-box}
+.flvc-dating-card{box-shadow:inset 0 1px 0 rgba(255,255,255,.34),
+ 0 24px 54px rgba(0,0,0,.58),0 0 34px rgba(255,46,136,.38),
+  0 0 58px rgba(34,200,255,.24)}
+.flvc-unread-dot{background:linear-gradient(135deg,#2ee6a8,var(--neon-cyan));
+ color:#03251a;box-shadow:0 0 12px rgba(46,230,168,.55),0 0 16px rgba(34,200,255,.35)}
+@media(prefers-reduced-transparency:reduce){
+ .flvc-top-panel,.flvc-empty,.flvc-load,.flvc-invite-card,.flvc-card,
+ .flvc-day,.flvc-msg-pill,.flvc-sheet{background:#141038}
+ .flvc-list-title,.flvc-subhead{background:none;color:#fff}}
+@media(forced-colors:active){
+ .flvc-list-title,.flvc-subhead{background:none;color:CanvasText}
+ .flvc-tab.on,.flvc-filter.on,.flvc-btn.primary{background:ButtonFace;
+  color:ButtonText;border:1px solid ButtonText;box-shadow:none}
+ .flvc-top-panel,.flvc-empty,.flvc-load,.flvc-day,.flvc-msg-pill,
+ .flvc-sheet{background:Canvas;border:1px solid ButtonText;box-shadow:none}
+ .flvc-room:has(.flvc-unread-dot),.flvc-wa-row:has(.flvc-unread-dot){
+  box-shadow:inset 3px 0 0 ButtonText}}
