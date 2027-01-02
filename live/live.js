@@ -10,6 +10,8 @@
      Wortfilter Alt-1-Zeichen wirkungslos, Rate auch Lobby/
      Poll/Events + Aktions-429 pausiert nur Poll/Heartbeat,
      Mute/Kick-Textflaechen + Aufraeumen, TURN-Host/IPv6/
+     153 KI17: Unmute-Knopf (muted_ids nur Host/Mod),
+     Haupt-Admin-Name NFKC/Zero-Width, Mute-Heartbeat ehrlich.
      Credential streng, Mic/Cam-Tipp schaltet ehrlich an,
      Shell-versteckt bleibt auch nach App-Vordergrund aus.
      TURN fehlt weiter ehrlich (kein Server eingerichtet). */
@@ -56,7 +58,7 @@
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
-    modArm146:{kind:'',id:0,at:0}, modBusy146:new Set(), eventsAt146:0, eventsLoading146:false, // 146 Zusatz Host/Mod + Events
+    modArm146:{kind:'',id:0,at:0}, modBusy146:new Set(), myMuted155:false, eventsAt146:0, eventsLoading146:false, // 146 Zusatz Host/Mod + Events
     mediaAutoRetryAt:0, hintTimer:null, giftArm:{name:'',at:0}, giftArmTimer:null,
     chatNew140:0, roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, roomsNextAttemptAt:0, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, shellHidden149:false, pollRateUntil149:0, heartbeatRateUntil149:0, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
@@ -106,6 +108,22 @@
      damit nichts Unsichtbares weiterwirkt. */
   try{ localStorage.removeItem('flivantoCameraFilter'); }catch(e){}
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  /*153/12071-12078 BlindCoHost/PublikumsRegie/Highlight ehrlich:
+    lokaler Speicher flv:ideen152 (wie Home), kein Server-Flag,
+    keine Fake-Stimmen/Clips. TURN fehlt weiter (syncTurnHint135).*/
+  function ideen153Load(){ try{ const v=JSON.parse(localStorage.getItem('flv:ideen152')||'{}');
+    return v&&typeof v==='object'&&!Array.isArray(v)?v:{}; }catch(e){ return {}; } }
+  function ideen153Save(o){ try{ localStorage.setItem('flv:ideen152',JSON.stringify(o)); return true; }catch(e){ return false; } }
+  function blind153(){ return ideen153Load().blindCohost===true; }
+  function regieDraft153(){ const d=ideen153Load().regie;
+    if(!d||typeof d!=='object'||Array.isArray(d)) return null;
+    const q=String(d.q||'').trim().slice(0,120);
+    const opts=(Array.isArray(d.opts)?d.opts:[]).map(x=>String(x||'').trim().slice(0,40)).filter(Boolean).slice(0,4);
+    const low=opts.map(x=>x.toLowerCase());
+    return q.length>=3&&opts.length>=2&&new Set(low).size===low.length?{q,opts}:null; }
+  function syncBlindBtn153(){ const b=document.getElementById('blindBtn153'); if(!b) return;
+    const on=blind153(); b.setAttribute('aria-pressed',String(on));
+    const sp=b.querySelector('span'); if(sp) sp.textContent=on?'Blind-CoHost: an (Kamera aus)':'Blind-CoHost: aus'; }
   const escAttr141 = v => String(v ?? '').replace(/["\\]/g,'\\$&'); // 141 Selector-sicher ohne CSS.escape (alte WebViews)
   /* 118 (7217): Jeden Track einzeln stoppen - ein werfender Track
      darf die restlichen (Kamera/Mikro/Bildschirm/Voice) nicht
@@ -212,8 +230,13 @@
       premium: p.premium === true || part.premium === true}; // 4216
   }
   function premiumMark(p){ return p?.premium === true ? ' ⭐' : ''; }
+  /*153/12332: kleine Avatare (28-46px) als 96px-Thumbnail,
+     grosse Kachel (bis 190px) behaelt das Hauptbild.*/
+  const thumb153 = u => u && /\/profile\/avatar\//.test(u)
+    && !/[?&]thumb=/.test(u)
+    ? u + (u.includes('?') ? '&' : '?') + 'thumb=1' : u;
   function avatarHtml(p, cls = 'player-avatar'){
-    const url = avatarUrlOf(p);
+    const url = thumb153(avatarUrlOf(p));
     return `<div class="${cls}" aria-hidden="true">${url
       ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-img data-initial="${esc(initial(p))}">`
       : esc(initial(p))}</div>`;
@@ -243,10 +266,15 @@
       || img.parentElement.matches('.host-avatar,.room-avatar,.avatar') ? 2 : 0;
     if(tries < maxTries135 && src){
       img.dataset.avatarRetry = String(tries + 1);
-      const base = src.replace(/([?&])r=\d+&?/,'$1').replace(/[?&]$/,'');
+      /*153/11957: r= kannte der Server nicht - die Retry-URL
+        galt mit ?v=<ETag> weiter als versioniert/immutable.
+        flvretry= ist der bekannte Einmal-Buster (nie immutable),
+        alte r=/flvbust= gleich mit raus. */
+      const base = src.replace(/([?&])(r|flvretry|flvbust)=\d+&?/g,'$1')
+        .replace(/[?&]$/,'');
       setTimeout(()=>{ if(img.isConnected)
         img.src = base + (base.includes('?') ? '&' : '?')
-          + 'r=' + Date.now(); }, tries ? 3000 : 800);
+          + 'flvretry=' + Date.now(); }, tries ? 3000 : 800);
       return;
     }
     const m135 = /^\/api\/profile\/avatar\/([A-Za-z0-9][A-Za-z0-9._-]*)(\?|$)/.exec(src);
@@ -1663,7 +1691,7 @@
       : Math.min(30000, ROOMS_AUTO_MS * 2 ** Math.min(n, 3)); // 10/20/30 s
   }
   function lobbyAutoActive(){
-    return !document.hidden && !state.room
+    return !document.hidden && !state.shellHidden149 && !state.room // 153 (12044): Shell-versteckt = Pause, kein Auto-Takt unsichtbar
       && !!els.lobby && !els.lobby.hidden;
   }
   function stopRoomsAuto(){
@@ -1686,7 +1714,7 @@
   function setRoomsAutoStatus(mode){
     const el = els.roomsAutoStatus; if(!el) return;
     el.hidden = false; // 137 (9185) Badge war hidden, nie sichtbar
-    if(mode === 'auto' && document.hidden) mode = 'paused'; // 120 (7418): im Hintergrund nie "Auto" behaupten
+    if(mode === 'auto' && (document.hidden || state.shellHidden149)) mode = 'paused'; // 153 (12044) // 120 (7418): im Hintergrund nie "Auto" behaupten
     const label = mode === 'stale' ? '⚪ Veraltet' // 144 (9835) 🟢/⚪/🔴
       : mode === 'error' ? '🔴 Fehler'
       : mode === 'loading' ? '⚪ Lädt' // 142 (9639) erster Ladevorgang
@@ -1831,9 +1859,10 @@
       // Beitritt laden, aber Status/Meldung der Lobby nicht ueber
       // den laufenden Vorgang schreiben ("Live wird geoeffnet …").
       if(!state.room && !state.busy) setConnection(true,'Verbunden');
+      state.currentLive = data.current_live || null; // 153 (12045): vor Render, sonst 'niemand live' trotz eigenem Live
+      if(!state.currentLive) state.startArmAt = 0; // 153 (12041) kein Alt-Arm ohne eigenes Live
       renderRooms();
       window.FlivantoLiveEvents146?.(); // 146 Events quasi live, gedrosselt
-      state.currentLive = data.current_live || null;
       if(els.rejoinBtn){
         const show = !!state.currentLive && !state.room;
         els.rejoinBtn.hidden = !show;
@@ -1925,7 +1954,7 @@
     return {
       title: capText(typeof room.title === 'string' && room.title.trim() ? room.title : 'Flivanto Live',80),
       meta: nameOf(hostPerson) + viewersTxt + videoTxt,
-      avatarUrl: avatarUrlOf(hostPerson), initial: initial(hostPerson)
+      avatarUrl: thumb153(avatarUrlOf(hostPerson)), initial: initial(hostPerson)
     };
   }
   function fillRoomAvatar(wrap, data){
@@ -1982,6 +2011,10 @@
       // Ehrlich: ohne je geladene Liste ist "niemand live" geraten.
       const emptyTxt = state.roomsAuthBlocked
         ? 'Melde dich an, dann erscheinen hier die echten Lives.'
+        : state.currentLive // 153 (12045): eigenes laufendes Live ist nicht 'niemand live'
+        ? 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.'
+        : state.busy
+        ? 'Einen Moment …'
         : state.roomsLoadedOnce && !state.roomsStale && !state.roomsErrorShown
         ? 'Gerade ist niemand live. Starte das erste Live.'
         : state.roomsLoadedOnce || state.roomsErrorShown
@@ -2145,7 +2178,7 @@
        ersten Gaeste nicht, rueckte ein 20. Gast in Kachel/Peer/
        Zaehler nach, obwohl Liste/Spiele ihn ehrlich als
        Zuschauer fuehren und canSendMedia ihn sperrt. */
-    return players(room).filter(p=>p.publishing);
+    return players(room).filter(p=>p.publishing === true || p.publishing === 1); // 153 (12043): 'false'-String ist kein Sender/Kachelplatz
   }
   function players(room = state.room){
     const hostId = Number(room?.host_id);
@@ -2267,6 +2300,7 @@
       toast('Altes Live läuft noch. Nochmal tippen startet neu.');
       return;
     }
+    state.startArmAt = 0; // 153 (12041): Bestaetigung verbraucht - nie in spaeteren Start/Rejoin mitnehmen
     state.busy = true;
     const hadMedia = !!state.localStream?.active;
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
@@ -2372,7 +2406,7 @@
     state.battleRooms = []; state.battleRoomsAt = 0; state.battleRoomsError125 = ''; state.gameSig = ''; state.catalogSig = ''; // 125
     state.prevBoard = null; state.prevBoardType = ''; state.prevGameKey = ''; state.ludoCaptureSeen = null; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
-    state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
+    state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.myMuted155 = false; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.guestCheckAt = 0; state.mediaAutoRetryAt = 0; // 4025 alte Cooldowns blockieren neue Sitzung nicht
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
     state.removeArm = {id:0,at:0}; clearTimeout(state.removeArmTimer); state.removeArmTimer = null; // Snapshot 85: Alt-Timer loescht keine neue Bestaetigung
@@ -2622,6 +2656,7 @@
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'live_kicked'){ toast('Du wurdest aus diesem Live geworfen. Kamera und Mikrofon sind aus.'); leaveRoom(false,true); } // 147
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
+      else if(e.status === 403 && e.code === 'live_muted'){ toast('Du bist in diesem Live stummgeschaltet. Kamera und Mikrofon sind aus.'); pollRoom(); } // 153
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
       else if(e.status === 429){ // 98 ehrliche Pause statt Fake-verbunden
         // 149: Aktions-429 (live_action) pausiert global nichts -
@@ -2815,6 +2850,14 @@
     // Gast-Status vom Server, sobald das Backend ihn liefert
     // (my_guest_status: pending|approved|declined). Bis dahin greift
     // der Heartbeat-Probe-Flow unten unveraendert.
+    // 155: eigenes Stumm ehrlich anzeigen (vorher erst beim
+    // Sendeversuch), einmal je Wechsel, Haupt-Admin nie (Server).
+    const myMuted155 = room.my_muted === true;
+    if(myMuted155 !== state.myMuted155){
+      state.myMuted155 = myMuted155;
+      if(myMuted155) toast('🔇 Du bist in diesem Live stummgeschaltet. Kamera und Mikrofon sind aus.');
+      else if(state.room) toast('🔊 Du bist nicht mehr stummgeschaltet.');
+    }
     const guestStatus = room.my_guest_status || room.guest_request_status || null;
     if(guestStatus && guestStatus !== state.guestStatusSeen){
       state.guestStatusSeen = guestStatus;
@@ -2956,9 +2999,9 @@
     // davor zeigte sonst fremdes Avatar als Host.
     const hostPart = (room.participants || []).find(x=>String(x.user_id) === String(room.host_id))
       || (room.participants || []).find(x=>x.role === 'host');
-    const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart)
+    const url = thumb153(safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart)
       || avatarFallback135({username:room.host_username,
-        is_test_bot:room.host_is_test_bot}); // 135 Profilbild statt nur F
+        is_test_bot:room.host_is_test_bot})); // 135+153/12332 Host-Pille 38px = Thumb
     const hostAvatarKey122 = url + '|' + initial({display_name:name}); // 122 (7618)
     if(url){
       // Nur URL als Schluessel liess nach Bild-Fehler (Initialen im
@@ -2968,8 +3011,8 @@
          || (!els.hostAvatar.querySelector('img') // 135 Fehler-F nicht cachen
              && Date.now() >= Number(els.hostAvatar.dataset.avatarRetryAt || 0))){
         els.hostAvatar.dataset.url = hostAvatarKey122;
-        els.hostAvatar.innerHTML = '<img alt="" data-avatar-img data-initial="'
-          + esc(initial({display_name:name})) + '" src="' + esc(url) + '">';
+        els.hostAvatar.innerHTML = '<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-img data-initial="'
+          + esc(initial({display_name:name})) + '" src="' + esc(url) + '">'; /*153/12335*/
       }
     }else{
       delete els.hostAvatar.dataset.url;
@@ -3136,6 +3179,25 @@
     $$('[data-safety-report]',root).forEach(b=>b.onclick=()=>safetyAction('report',Number(b.dataset.safetyReport),b.dataset.safetyName || ''));
     $$('[data-safety-block]',root).forEach(b=>b.onclick=()=>safetyAction('block',Number(b.dataset.safetyBlock),b.dataset.safetyName || ''));
   }
+  /* 153/KI38: Chat-Knoepfe folgen Arm/Busy/Gemeldet wie die Listen
+     (renderPlayers baut nur Listen neu, Chat bleibt stehen). */
+  function syncChatSafety153(userId){
+    if(!els.chatList) return;
+    const busy153 = state.safetyBusy.has(userId);
+    const reported153 = state.reportedIds.has(userId);
+    $$('[data-safety-report="' + userId + '"]',els.chatList).forEach(b=>{
+      const armed153 = state.safetyArm.kind === 'report' && state.safetyArm.id === userId;
+      b.disabled = busy153 || reported153;
+      b.classList.toggle('is-armed',armed153);
+      b.textContent = reported153 ? '🚩✓' : armed153 ? 'Melden?' : '🚩';
+    });
+    $$('[data-safety-block="' + userId + '"]',els.chatList).forEach(b=>{
+      const armed153 = state.safetyArm.kind === 'block' && state.safetyArm.id === userId;
+      b.disabled = busy153;
+      b.classList.toggle('is-armed',armed153);
+      b.textContent = armed153 ? 'Blockieren?' : '⛔';
+    });
+  }
   async function safetyAction(kind,userId,name){
     if(!state.room || !(Number.isSafeInteger(userId) && userId > 0)
        || userId === Number(state.me?.user_id) || state.safetyBusy.has(userId)) return; // 100: nie sich selbst
@@ -3156,13 +3218,13 @@
         : isHostTarget
           ? `⛔ Host ${name} blockieren? Nochmal tippen. Gilt dauerhaft, trennt komplett und du gehst aus diesem Live raus.`
           : `⛔ ${name} blockieren? Nochmal tippen. Gilt dauerhaft, trennt komplett und die Person fliegt aus diesem Live.`);
-      state.playersSig = ''; renderPlayers();
+      state.playersSig = ''; renderPlayers(); syncChatSafety153(userId); /*153/KI38*/
       return;
     }
     state.safetyArm = {kind:'',id:0,at:0}; clearTimeout(state.safetyArmTimer);
     state.safetyBusy.add(userId);
     const roomId = state.room.id, gen = state.roomGen;
-    state.playersSig = ''; renderPlayers();
+    state.playersSig = ''; renderPlayers(); syncChatSafety153(userId); /*153/KI38*/
     try{
       const data = await api(kind === 'report' ? '/live/report' : '/live/block',
         {method:'POST',body:kind === 'report'
@@ -3193,6 +3255,7 @@
       if(!state.room || sameSession(roomId,gen)){
         state.safetyBusy.delete(userId);
         state.playersSig = ''; if(state.room) renderPlayers();
+        syncChatSafety153(userId); /*153/KI38*/
       }
     }
   }
@@ -3208,19 +3271,24 @@
     const id = Number(p?.user_id);
     if(!canModerate() || !p || p.is_me || id === Number(state.me?.user_id)
        || id === Number(state.room?.host_id)
-       || String(p.username || '').trim().toLowerCase() === 'mrflammenfurz' // 148 Haupt-Admin nie Mute/Kick (Server auch)
+       || String(p.username || '').normalize('NFKC').replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'').trim().toLowerCase() === 'mrflammenfurz' // 153 wie Server (148 Haupt-Admin nie Mute/Kick)
        || !(Number.isSafeInteger(id) && id > 0)) return '';
     const busy = state.modBusy146.has(id);
     const armed = kind => state.modArm146.kind === kind
       && state.modArm146.id === id && Date.now() - state.modArm146.at < 6000;
     const isMod = moderatorIds146().has(id);
-    return `<button class="mini safety-btn${armed('mute') ? ' is-armed' : ''}" type="button" data-mod-mute="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} 10 Minuten stummschalten" title="10 Min. stumm" ${busy ? 'disabled aria-busy="true"' : ''}>${armed('mute') ? 'Stumm?' : '🔇'}</button>`
+    if(isMod && !isHost()) return ''; // 155 Mod stummt/wirft keinen Mod (Server), keine tote Taste
+    const isMuted153 = (Array.isArray(state.room?.muted_ids) ? state.room.muted_ids : []).map(Number).includes(id); // 153 nur Host/Mod vom Server
+    return (isMuted153
+      ? `<button class="mini safety-btn${armed('unmute') ? ' is-armed' : ''}" type="button" data-mod-unmute="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} Stummschaltung aufheben" title="Stumm aufheben" ${busy ? 'disabled aria-busy="true"' : ''}>${armed('unmute') ? 'Laut?' : '🔊'}</button>`
+      : `<button class="mini safety-btn${armed('mute') ? ' is-armed' : ''}" type="button" data-mod-mute="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} 10 Minuten stummschalten" title="10 Min. stumm" ${busy ? 'disabled aria-busy="true"' : ''}>${armed('mute') ? 'Stumm?' : '🔇'}</button>`)
       + `<button class="mini safety-btn${armed('kick') ? ' is-armed' : ''}" type="button" data-mod-kick="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} aus diesem Live werfen" title="Rauswerfen" ${busy ? 'disabled aria-busy="true"' : ''}>${armed('kick') ? 'Raus?' : '🚪'}</button>`
       + (isHost() ? `<button class="mini safety-btn" type="button" data-mod-toggle="${id}" data-mod-name="${esc(nameOf(p))}" aria-label="${esc(nameOf(p))} ${isMod ? 'als Moderator entfernen' : 'zum Moderator machen'}" title="${isMod ? 'Mod entfernen' : 'Mod machen'}" ${busy ? 'disabled aria-busy="true"' : ''}>${isMod ? '🛡️✓' : '🛡️'}</button>` : '');
   }
   function bindModButtons146(root){
     if(!root) return;
     $$('[data-mod-mute]',root).forEach(b=>b.onclick=()=>modAction146('mute',Number(b.dataset.modMute),b.dataset.modName || ''));
+    $$('[data-mod-unmute]',root).forEach(b=>b.onclick=()=>modAction146('unmute',Number(b.dataset.modUnmute),b.dataset.modName || '')); // 153
     $$('[data-mod-kick]',root).forEach(b=>b.onclick=()=>modAction146('kick',Number(b.dataset.modKick),b.dataset.modName || ''));
     $$('[data-mod-toggle]',root).forEach(b=>b.onclick=()=>modAction146('mod',Number(b.dataset.modToggle),b.dataset.modName || ''));
   }
@@ -3236,7 +3304,8 @@
       state.modArm146 = {kind,id:userId,at:Date.now()};
       state.playersSig = ''; renderPlayers();
       toast(kind === 'mute'
-        ? `🔇 ${name} 10 Minuten stummschalten (kein Chat, keine Sprachnachricht, keine Frage/Geschenk-Text)? Nochmal tippen.`
+        ? `🔇 ${name} 10 Minuten stummschalten (kein Chat, keine Sprachnachricht, keine Frage/Geschenk-Text, kein Gast-Mikro)? Nochmal tippen.`
+        : kind === 'unmute' ? `🔊 Stummschaltung von ${name} aufheben? Nochmal tippen.` // 153
         : `🚪 ${name} aus diesem Live werfen? Die Person kann diesem Live nicht wieder beitreten. Nochmal tippen.`);
       return;
     }
@@ -3246,17 +3315,19 @@
     const wasMod = moderatorIds146().has(userId);
     state.playersSig = ''; renderPlayers();
     try{
-      const data = kind === 'mute'
-        ? await api('/live/mute',{method:'POST',body:{room_id:roomId,user_id:userId,minutes:10}})
+      const data = kind === 'mute' || kind === 'unmute'
+        ? await api('/live/mute',{method:'POST',body:{room_id:roomId,user_id:userId,minutes:kind === 'unmute' ? 0 : 10}}) // 153 Unmute
         : kind === 'kick'
         ? await api('/live/kick',{method:'POST',body:{room_id:roomId,user_id:userId}})
         : await api('/live/moderator',{method:'POST',body:{room_id:roomId,user_id:userId,remove:wasMod}});
       if(echoBad(data)
          || (kind === 'mute' && data.minutes !== 10)
+         || (kind === 'unmute' && (data.minutes !== 0 || data.unmuted !== true)) // 153
          || (kind === 'kick' && (data.kicked !== true || Number(data.user_id) !== userId)))
         throw new Error('Nicht bestätigt – bitte erneut tippen.');
       if(sameSession(roomId,gen)){
         toast(kind === 'mute' ? `🔇 ${name} ist 10 Minuten stumm.`
+          : kind === 'unmute' ? `🔊 ${name} ist nicht mehr stumm.` // 153
           : kind === 'kick' ? `🚪 ${name} wurde aus dem Live geworfen.`
           : wasMod ? `🛡️ ${name} ist kein Moderator mehr.`
           : `🛡️ ${name} ist jetzt Moderator.`);
@@ -3284,7 +3355,7 @@
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
       [...state.safetyBusy],[...state.reportedIds],state.safetyArm.kind,state.safetyArm.id, // 97 Melden/Blockieren-Zustand
-      canModerate(),isHost(),[...moderatorIds146()],state.modArm146.kind,state.modArm146.id,[...state.modBusy146], // 146 Mod-UI
+      canModerate(),isHost(),[...moderatorIds146()],(Array.isArray(state.room?.muted_ids)?state.room.muted_ids:[]),state.modArm146.kind,state.modArm146.id,[...state.modBusy146], // 153 muted_ids in Sig
       reqsSorted.slice(0,50).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true,!!r.is_me]),reqsSorted.length,guestSlotsUsed() >= MAX_PEOPLE - 1]); // 102 Sig gedeckelt
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
@@ -3296,7 +3367,7 @@
     const focusBtn120 = document.activeElement?.closest?.('#playerList,#viewerList,#guestRequests,#guestReqBar')
       ? document.activeElement : null;
     const focusKey120 = focusBtn120 ? ['data-invite-game','data-remove-guest',
-      'data-safety-report','data-safety-block','data-mod-mute','data-mod-kick','data-mod-toggle','data-approve','data-decline',
+      'data-safety-report','data-safety-block','data-mod-mute','data-mod-unmute','data-mod-kick','data-mod-toggle','data-approve','data-decline',
       'data-approve-bar','data-decline-bar']
       .map(a=>focusBtn120.getAttribute(a) ? a + '=' + focusBtn120.getAttribute(a) : '')
       .find(Boolean) || '' : '';
@@ -3428,13 +3499,25 @@
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '') + (own140 ? ' own140' : ''); // 140 (9445) eigene Nachricht erkennbar
     if(m.id != null) div.dataset.messageId = m.id;
     const name = nameOf(m); // 96 nie [object Object] als Name
-    const chatUrl = safeAvatarUrl(m.avatar_url)
+    const chatUrl = thumb153(safeAvatarUrl(m.avatar_url)
       || avatarUrlOf((Array.isArray(state.room?.participants) ? state.room.participants : [])
-        .find(x=>x && typeof x === 'object' && String(x.user_id) === String(m.user_id))); // 104
+        .find(x=>x && typeof x === 'object' && String(x.user_id) === String(m.user_id)))); // 104+153/12332 Chat-Avatar 28px = Thumb
     const avatar = chatUrl
       ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
     div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(typeof m.body === 'string' ? capText(m.body,2000) : '')}</span>`; // 102 Riesen-Body deckeln
+    /* 153/KI38 12273-12274: Autor direkt an der Live-Chatnachricht
+       melden/blockieren (Zuschauerliste zeigt nur 100, Autor kann
+       schon gegangen sein). Nur fremde echte Chat-/Voice-Autoren,
+       nie System/Geschenk/eigene Nachricht. */
+    if(!own140 && m.kind !== 'gift' && m.kind !== 'system'){
+      const safety153 = safetyButtons({user_id:m.user_id,display_name:name});
+      if(safety153){
+        const span153 = document.createElement('span');
+        span153.className = 'chat-safety153'; span153.innerHTML = safety153;
+        div.appendChild(span153); bindSafetyButtons(span153);
+      }
+    }
     const voiceId = Number(m.voice_id);
     if(Number.isSafeInteger(voiceId)&&voiceId>0){ // 88/89/90: Sprachnachricht abspielen/pausieren, ID auch als String
       const voiceRoomId = state.room?.id; // Raum der Nachricht, nicht spaeterer Raum
@@ -3846,7 +3929,10 @@
         throw Object.assign(new Error('Gast-Freigabe nicht bestätigt. Bitte erneut tippen.'),{code:'unconfirmed'});
       const hadMedia = !!state.localStream?.active;
       let mediaError = null;
-      try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
+      /*153/12072 Blind: Kamera VOR Medienstart aus und bleibt aus,
+        Mikro an; 📷-Tipp schaltet sie spaeter selbst ein.*/
+      if(blind153()) state.cameraOn=false;
+      try{ await enableMedia(); state.cameraOn = blind153() ? false : state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
       catch(e){ if(!hadMedia) stopMedia(); mediaError = e; }
       if(!sameSession(roomId,guestGen)){ if(!state.room || !isPublisher()) stopMedia(); return; } // Snapshot 85
       // Snapshot 69 (KI2, 2316): Gast ohne Kamera/Mikro bleibt Gast
@@ -3856,6 +3942,7 @@
       // darf nicht abstuerzen (updateRoom(undefined)); Poll holt ihn.
       if(data.room) updateRoom(data.room); else pollRoom();
       toast(mediaError ? 'Du bist Gast ohne Kamera und kannst mitspielen. Kamera/Mikro geht hier gerade nicht.'
+        : blind153() ? '🎭 Blind-CoHost: Du bist Gast, Kamera bleibt aus, Mikro an. 📷 schaltet die Kamera ein.'
         : (state.mediaNotice || 'Du bist jetzt Gast im Live.'));
     }catch(e){
       if(sameSession(roomId,guestGen)) toast(isUnsure(e) // Snapshot 85/90
@@ -3902,7 +3989,10 @@
         throw Object.assign(new Error('Gast-Freigabe nicht bestätigt.'),{code:'unconfirmed'});
       const hadMedia = !!state.localStream?.active;
       let mediaError = null;
-      try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
+      /*153/12072 Blind: Kamera VOR Medienstart aus und bleibt aus,
+        Mikro an; 📷-Tipp schaltet sie spaeter selbst ein.*/
+      if(blind153()) state.cameraOn=false;
+      try{ await enableMedia(); state.cameraOn = blind153() ? false : state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
       catch(e){ if(!hadMedia) stopMedia(); mediaError = e; }
       if(!sameSession(roomId,guestGen)){ if(!state.room || !isPublisher()) stopMedia(); return; } // Snapshot 85
       // Snapshot 69 (2316): Freigabe gilt auch ohne Kamera/Mikro.
@@ -3911,6 +4001,7 @@
       // darf nicht abstuerzen (updateRoom(undefined)); Poll holt ihn.
       if(data.room) updateRoom(data.room); else pollRoom();
       toast(mediaError ? 'Der Host hat dich als Gast angenommen – ohne Kamera kannst du mitspielen.'
+        : blind153() ? '🎭 Blind-CoHost: Host hat dich angenommen, Kamera bleibt aus, Mikro an. 📷 schaltet die Kamera ein.'
         : (state.mediaNotice || 'Der Host hat dich als Gast angenommen.'));
     }catch(e){
       if(!sameSession(roomId,guestGen)) return; // Snapshot 85 // 2919 alter Fehler loescht keine neue Anfrage
@@ -4189,6 +4280,26 @@
     syncBackStack(); // 71: Dialog ueber dem Geschenk-Panel
   }
   function giftCoins(name){ const g = gifts.find(x=>x[0] === name); return g ? g[2] : 0; }
+  // 153/12055: Unsicherer Gift-Vorgang (Key+Angaben-Sig) persistent
+  // auf diesem Geraet - Reload/App-Neustart erzeugte sonst einen
+  // neuen Key und konnte doppelt abbuchen. Key enthaelt Konto-ID,
+  // fremdes Konto nutzt ihn nie. Nur Key/Sig, keine Texte.
+  const GIFT_PENDING_KEY153 = 'flivanto-gift-pending153';
+  function giftPendingLoad153(){
+    try{ const o = JSON.parse(localStorage.getItem(GIFT_PENDING_KEY153) || '{}');
+      if(o && typeof o === 'object' && !Array.isArray(o))
+        for(const [k,v] of Object.entries(o))
+          if(v && typeof v.key === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(v.key)
+             && typeof v.sig === 'string' && v.sig.length <= 2000
+             && !state.giftPending[k]) state.giftPending[k] = {key:v.key,sig:v.sig};
+    }catch(e){}
+  }
+  function giftPendingSave153(){
+    try{ localStorage.setItem(GIFT_PENDING_KEY153, JSON.stringify(state.giftPending)); }catch(e){}
+  }
+  function giftPendingDelete153(k,obj){
+    if(state.giftPending[k] === obj){ delete state.giftPending[k]; giftPendingSave153(); }
+  }
   function disarmGift(){
     state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     $$('[data-gift],[data-strip-gift]').forEach(b=>b.classList.remove('is-armed'));
@@ -4252,6 +4363,7 @@
     // 145 (9948): Pending gehoert zum Konto - Konto-Wechsel im
     // selben Tab darf fremden Idempotency-Key nie wiederverwenden.
     const pendingKey = (Number(state.me?.user_id) || 0) + '|' + giftRoomId + '|' + name;
+    giftPendingLoad153(); // 153/12055 Reload-Race
     const pending = state.giftPending[pendingKey];
     if(pending && pending.sig !== fieldsSig){
       // Ausgang des ersten Versuchs ist unsicher (Netzfehler /
@@ -4268,7 +4380,7 @@
       || 'live-' + Date.now() + '-' + (globalThis.crypto?.randomUUID
         ? globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,24)
         : Math.random().toString(36).slice(2,14)); // 145 (9948) Kollision = fremdes Duplicate
-    const pendingObj = {key,sig:fieldsSig}; state.giftPending[pendingKey] = pendingObj; // 2911 Identitaet merken
+    const pendingObj = {key,sig:fieldsSig}; state.giftPending[pendingKey] = pendingObj; giftPendingSave153(); // 2911+153/12055
     // 141 (9534): Fokus-Quelle merken - Deaktivieren aller Karten
     // wirft Tastatur/Screenreader sonst auf body (71er-Grid weg).
     const focusGift141 = document.activeElement?.dataset?.gift
@@ -4295,7 +4407,7 @@
       // 2911: Nur eigenen Vorgang loeschen – bei Rejoin ins selbe Live
       // kann ein zweites Senden denselben Key nutzen; dessen unsicherer
       // Ausgang braucht den Key weiter gegen Doppelabbuchung (Wallet).
-      if(state.giftPending[pendingKey] === pendingObj) delete state.giftPending[pendingKey];
+      giftPendingDelete153(pendingKey,pendingObj); // 153/12055 auch persistent weg
       sent = data;
       // Raumwechsel waehrend des Sendens: Buchung ist echt (Toast),
       // aber Effekt/Sheet/Message duerfen nicht im neuen Raum landen.
@@ -4325,13 +4437,17 @@
       const unsure = e.code === 'network' || e.code === 'gift_in_progress'
         || e.code === 'idempotency_conflict'
         || ![400,401,402,403,404,410,422].includes(Number(e.status)); // 124 (7812) 410 sicher nichts gebucht
-      if(!unsure && state.giftPending[pendingKey] === pendingObj) delete state.giftPending[pendingKey]; // 2911
+      if(!unsure) giftPendingDelete153(pendingKey,pendingObj); // 2911+153/12055
       // 99 Wallet: Kompletter Stand nutzbar, darf 0 werden, nie
       // negativ, kein Auto-Auffuellen. Bei 402 immer eigener
       // sauberer Text statt Server-Wortlaut.
       const notEnough = Number(e.status) === 402
         || /insufficient|nicht genug|zu wenig/i.test(String(e.code || '') + ' ' + String(e.message || ''));
-      const msg = (e.code === 'network' || (unsure && e.code !== 'gift_in_progress'))
+      const msg = Number(e.status) === 429
+        ? 'Zu viele Aktionen gerade. Warte kurz und tippe dann dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.' // 153/12056 429 = nicht gebucht, Key bleibt
+        : e.code === 'idempotency_conflict'
+          ? 'Dieser Sende-Vorgang widerspricht einem früheren Versuch. Es wurde nichts erneut abgebucht – bitte nicht mit anderen Angaben weiterprobieren, sondern den Support fragen.'
+        : (e.code === 'network' || (unsure && e.code !== 'gift_in_progress'))
         ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
         : e.code === 'gift_in_progress'
           ? 'Dieses Geschenk wird gerade gebucht. Tippe gleich mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
@@ -4635,7 +4751,9 @@
     try{
       const pollData = await api('/live/poll/create',{method:'POST',body:{room_id:roomId,question,options}});
       if(echoBad(pollData) || !(Number(pollData.poll_id) > 0)) throw new Error('Umfrage nicht bestätigt.'); // 4116
-      if(sameSession(roomId,gen)){ toast('📊 Umfrage läuft: ' + question); pollRoom(); }
+      if(sameSession(roomId,gen)){ const d153=regieDraft153();
+        if(d153&&d153.q===question){ const o153=ideen153Load(); delete o153.regie; ideen153Save(o153); }
+        toast('📊 Umfrage läuft: ' + question); pollRoom(); }
       return sameSession(roomId,gen); // Snapshot 84: Eingaben neuer Sitzung nicht leeren
     }catch(e){
       if(sameSession(roomId,gen)) toast('Umfrage konnte nicht starten: ' + e.message);
@@ -4836,6 +4954,7 @@
       ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy,ia.ready,
       state.giftSending, // Snapshot 81: Poll-Geschenk-Knoepfe folgen der Buchung
       state.giftArm.name, // 143 (9734) >=100-Bestaetigung am Poll-Knopf sichtbar
+      JSON.stringify(regieDraft153()), // 153 Regie-Entwurf zeichnet Formular neu
       !!els.interactivePanel?.classList.contains('sheet-open'),!!els.giftDialog?.open]); // Snapshot 81: Gluecksrad-Animation erst bei sichtbarem Panel, Sig-Wechsel beim Oeffnen zeichnet neu
     if(sig === ia.sig && els.interactiveBody.innerHTML) return;
     // Eingaben (Antwort/Host-Umfrage) beim Neuzeichnen behalten.
@@ -4949,12 +5068,17 @@
         + '</div>';
     }
     if(isHost()){
-      html += '<details class="interactive-host-form"' + (hostPollOpen ? ' open' : '') + '><summary>📊 Eigene Umfrage starten</summary><div class="host-poll-form" id="hostPollForm">'
-        + '<input data-keep="hostPollQ" maxlength="120" placeholder="Umfrage-Frage" aria-label="Umfrage-Frage">'
-        + '<input data-keep="hostPoll1" maxlength="40" placeholder="Antwort 1" aria-label="Antwort 1">'
-        + '<input data-keep="hostPoll2" maxlength="40" placeholder="Antwort 2" aria-label="Antwort 2">'
-        + '<input data-keep="hostPoll3" maxlength="40" placeholder="Antwort 3 (optional)" aria-label="Antwort 3 optional">'
-        + '<input data-keep="hostPoll4" maxlength="40" placeholder="Antwort 4 (optional)" aria-label="Antwort 4 optional">'
+      /*153/12075 PublikumsRegie-Entwurf vorbefuellen, aber nie
+        getippte Eingaben (kept) ueberschreiben; Werte esc()t.*/
+      const regie153 = regieDraft153();
+      const pre153 = (keptKey,idx) => kept[keptKey] ? ''
+        : regie153 ? ' value="' + esc(idx<0 ? regie153.q : (regie153.opts[idx]||'')) + '"' : '';
+      html += '<details class="interactive-host-form"' + (hostPollOpen||regie153 ? ' open' : '') + '><summary>📊 Eigene Umfrage starten' + (regie153 ? ' (🎬 Regie-Entwurf)' : '') + '</summary><div class="host-poll-form" id="hostPollForm">'
+        + '<input data-keep="hostPollQ" maxlength="120" placeholder="Umfrage-Frage" aria-label="Umfrage-Frage"' + pre153('hostPollQ',-1) + '>'
+        + '<input data-keep="hostPoll1" maxlength="40" placeholder="Antwort 1" aria-label="Antwort 1"' + pre153('hostPoll1',0) + '>'
+        + '<input data-keep="hostPoll2" maxlength="40" placeholder="Antwort 2" aria-label="Antwort 2"' + pre153('hostPoll2',1) + '>'
+        + '<input data-keep="hostPoll3" maxlength="40" placeholder="Antwort 3 (optional)" aria-label="Antwort 3 optional"' + pre153('hostPoll3',2) + '>'
+        + '<input data-keep="hostPoll4" maxlength="40" placeholder="Antwort 4 (optional)" aria-label="Antwort 4 optional"' + pre153('hostPoll4',3) + '>'
         + '<button class="primary compact" type="button" data-host-poll-start' + (ia.busy ? ' disabled aria-busy="true"' : '') + '>📊 Umfrage starten</button>' // Snapshot 80
         + '</div></details>'
         + '<p class="panel-note">Geschenk-Aktionen starten serverseitig automatisch: '
@@ -4993,6 +5117,10 @@
       }});
     });
     $$('[data-keep]',els.interactiveBody).forEach(el=>{
+      /*153/12075: leeres kept-Feld darf Regie-Vorbefuellung nicht
+        bei jedem Neuzeichnen loeschen (Entwurf loeschen = Home).*/
+      if(kept[el.dataset.keep] === '' && el.dataset.keep.startsWith('hostPoll')
+         && el.value && regieDraft153()) return;
       if(kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep];
     });
     if(focusPollGift143 && (!document.activeElement
@@ -5883,7 +6011,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=146" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=147" alt="" loading="lazy" decoding="async" width="512" height="512">' /*153/12335*/
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -8434,6 +8562,32 @@
     $('#flipBtn').onclick = () => { if(!viewerMediaBlocked()) flipCamera(); };
     $('#screenBtn').onclick = () => { if(!viewerMediaBlocked()) toggleScreen(); };
     els.guestBtn.onclick = becomeGuest;
+    /*153/12073+12078 Tools: Blind-Schalter (wirkt sofort: Kamera
+      aus) + Highlight-Marker (nur Zeit, kein Clip/Upload).*/
+    syncBlindBtn153();
+    const blindBtn153=document.getElementById('blindBtn153');
+    if(blindBtn153) blindBtn153.onclick=()=>{ const o=ideen153Load();
+      o.blindCohost=!(o.blindCohost===true);
+      if(!ideen153Save(o)){ toast('⚠️ Blind-Einstellung konnte nicht gespeichert werden.'); return; }
+      syncBlindBtn153();
+      if(o.blindCohost&&state.room&&['host','guest'].includes(state.me?.role)&&state.cameraOn){
+        state.cameraOn=false; applyMediaState(); renderTiles(); attachPreview(); }
+      toast(o.blindCohost?(state.screenStream?'🎭 Blind an, Kamera aus – Bildschirm wird aber weiter geteilt (🖥️ beendet das).'
+          :'🎭 Blind-CoHost an: Kamera bleibt als Gast aus, Mikro an. Nicht anonym – Host sieht Name/Avatar.')
+        :'🎭 Blind-CoHost aus: Kamera startet als Gast normal.'); };
+    const hlBtn153=document.getElementById('highlightBtn153');
+    if(hlBtn153) hlBtn153.onclick=()=>{ if(!state.room){ toast('⭐ Highlight geht nur in einem Live.'); return; }
+      const o=ideen153Load();
+      const hs=(Array.isArray(o.highlights)?o.highlights:[]).slice(-50);
+      const last=hs[hs.length-1];
+      if(last&&typeof last==='object'&&last.at&&Date.now()-Date.parse(last.at)<3000){
+        toast('⭐ Schon gerade markiert (kein Doppel).'); return; }
+      const now=new Date();
+      hs.push({at:now.toISOString(),label:now.toLocaleString('de-DE'),
+        room:String(state.room.title||'Live').slice(0,80)});
+      o.highlights=hs.slice(-50);
+      toast(ideen153Save(o)?'⭐ Moment markiert (nur Zeit-Marker lokal, kein Video-Clip).'
+        :'⚠️ Highlight konnte nicht gespeichert werden.'); };
     if(els.guestRequestBtn) els.guestRequestBtn.onclick = becomeGuest;
     if(els.fullscreenBtn){
       const fsEl = () => (document.fullscreenElement || document.webkitFullscreenElement) === els.roomView ? els.roomView : null; // 143 (9731) nur Raum-Vollbild zaehlt
@@ -8459,7 +8613,10 @@
       // schon in der Buehne. Beim Verlassen zurueck in die App (Lobby-
       // Toasts brauchen sie ausserhalb des versteckten Raums).
       const syncFs = () => {
-        const on = !!fsEl();
+        let on = !!fsEl();
+        // 153 (12042): Anfrage loest erst nach Verlassen auf - versteckter
+        // Raum darf die Lobby nicht im Vollbild einsperren.
+        if(on && (!state.room || els.roomView.hidden)){ exitFs(); on = false; }
         document.body.classList.toggle('fs140',on); // 140 (9443) CSS fuer Dialog/Chat/Dock im echten Vollbild
         document.body.classList.toggle('fs141',on); // 141 (9533) Gast-Balken/Tools/Querformat
         els.fullscreenBtn.setAttribute('aria-pressed',String(on));
@@ -8517,6 +8674,7 @@
         els.fullscreenBtn.classList.add('is-busy');
         els.fullscreenBtn.setAttribute('aria-busy','true');
         try{
+          if(!state.room || els.roomView.hidden){ syncFs(); return; } // 153 (12042)
           if(fsEl()){ await exitFs(); await waitFs141(false); syncFs(); return; }
           const method145 = fsMethod145();
           els.fullscreenBtn.dataset.fullscreenSupported = method145 ? '1' : '0';
@@ -8598,18 +8756,18 @@
       try{
         /*146 Live-Share-Card: echtes Bild mit Host/Titel/
            Zuschauern, Fallback Link wie bisher. */
-        let card146=false;
+        let done146=false; /*151 kein Shadowing der Karte*/
         try{ if(window.parent!==window && window.parent.flvShareCard146){
           const r146=await window.parent.flvShareCard146({kind:'live',emoji:'🔴',
-            title:String(state.room.title||'Flivanto Live').slice(0,80),
+            title:[...String(state.room.title||'Flivanto Live')].slice(0,80).join(''),
             lines:['Live bei Flivanto – komm dazu!',
-              state.room.host_display_name?('Host: '+state.room.host_display_name):'',
-              Number.isFinite(Number(state.room.viewer_count))?(Number(state.room.viewer_count)+' Zuschauer'):''].filter(Boolean),
+              state.room.host_display_name?('Host: '+[...String(state.room.host_display_name)].slice(0,40).join('')):'',
+              Number.isSafeInteger(state.room.viewer_count)&&state.room.viewer_count>=0?(state.room.viewer_count+' Zuschauer'):''].filter(Boolean), /*153/12289 null != 0 Zuschauer*/
             url});
-          card146=r146!=='aborted';
-          if(r146==='downloaded') toast('Live-Karte heruntergeladen, Link kopiert.');
-        }}catch(e146){ card146=false; }
-        if(card146){ /* fertig */ }
+          done146=r146!=='aborted';
+          if(r146==='downloaded') toast('Live-Karte heruntergeladen – bitte selbst senden.');
+        }}catch(e146){ done146=false; }
+        if(done146){ /* fertig */ }
         else if(window.flvShareCard) await window.flvShareCard({
           icon:'🔴', title:String(state.room.title||'Flivanto Live').slice(0,80),
           text:'Ich bin live bei Flivanto – komm dazu!', url});
@@ -9152,8 +9310,9 @@
         if(echoBad(data) || !Array.isArray(data.events))
           throw new Error('Events nicht bestätigt.');
         state.eventsAt146 = Date.now();
-        const evs146 = data.events.filter(e=>e && typeof e === 'object'
-          && Number.isSafeInteger(e.id) && e.id > 0).slice(0,10);
+        const evsAll153 = data.events.filter(e=>e && typeof e === 'object'
+          && Number.isSafeInteger(e.id) && e.id > 0);
+        const evs146 = evsAll153.slice(0,10); /*153/12286 Kappung ehrlich unten*/
         list146.innerHTML = evs146.length ? evs146.map(e=>{
           const when146 = Number.isFinite(Date.parse(e.starts_at))
             ? new Date(e.starts_at).toLocaleString('de-DE',
@@ -9161,13 +9320,19 @@
             : '';
           return `<div class="request"><span class="request-name"><strong>${esc(capText(typeof e.title === 'string' ? e.title : 'Live-Event',80))}</strong> <span class="request-want">${esc(nameOf(e))}${when146 ? ' · ' + esc(when146) : ''}</span></span>`
             + `<button class="mini" type="button" data-event-remind146="${e.id}" ${e.reminded === true ? 'disabled aria-pressed="true"' : ''} aria-label="Event merken">${e.reminded === true ? '🔔✓' : '🔔'}</button></div>`;
-        }).join('') : '<p class="empty">Keine Live-Events geplant.</p>';
+        }).join('') + ((data.truncated===true||evsAll153.length>10)
+          ? '<p class="empty">Es gibt weitere Live-Events – gezeigt werden die nächsten 10.</p>' : '')
+          + (evsAll153.length<data.events.length
+          ? '<p class="empty">Einige Events konnten nicht sicher angezeigt werden.</p>' : '')
+          : (data.events.length
+            ? '<p class="empty">Events konnten nicht sicher angezeigt werden.</p>'
+            : '<p class="empty">Keine Live-Events geplant.</p>'); /*153 nie fake-leer*/
         $$('[data-event-remind146]',list146).forEach(b=>b.onclick=async()=>{
           setBusy(b,true);
           try{
             const d146 = await api('/live/events/remind',{method:'POST',
               body:{event_id:Number(b.dataset.eventRemind146)}});
-            if(echoBad(d146)) throw new Error('Nicht bestätigt.');
+            if(echoBad(d146)||d146.event_id!==Number(b.dataset.eventRemind146)||d146.reminded!==true) throw new Error('Nicht bestätigt.'); /*153 Echo echt*/
             b.disabled = true; b.textContent = '🔔✓';
             b.setAttribute('aria-pressed','true'); toast('🔔 Event gemerkt.');
           }catch(err){ setBusy(b,false); toast(err.message); }
