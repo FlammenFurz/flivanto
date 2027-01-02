@@ -1,3 +1,13 @@
+// Snapshot 142 / KI10 (9691-9700, Integrator-Version
+// 2027.01.02-138): geloeschte Bereiche ehrlich 410 -
+// Rest-Aliase feeds/videochats/youtubes/socials, my-
+// videos-app/video-upload-app/face-filters-app und
+// Provider-Login-App waren direkt 503 statt 410, dito
+// live/games/support/admin + feed/videochat/social/
+// social-login/youtube/create-menu/captcha/turnstile
+// (Segment-Regel liess Kern-Praefixe aus). Kern Dating/
+// Chat/Live/Spiele/Wallet/News/Support-Bug-Reports und
+// users/<name> (Profil) unveraendert, ohne DB 503.
 // Snapshot 138 / KI7 (9261-9270): Bot-Anzeige genau 1x 🤖
 // (Trigger-Ketten schrieben 🤖🤖🤖), Admin-Update Bot nie
 // Fake-Moderator, Wallet-Adjust Diamanten-Bruch bis 0 +
@@ -508,7 +518,7 @@ const botName138=(name,username,bot)=>{
  return '🤖 '+(clean||'Test-Bot');};
 const notBotSql104=a=>`(NOT ${flagSql122(a+'.is_test_bot')})`;
 // 133: Test-Dating nur Haupt-Admin, sonst wie bisher nie.
-const testDatingSql133=(user,a='u')=>isMainAdmin(user)?'(1=1)':notBotSql104(a);
+const testDatingSql133=(user,a='u')=>(isMainAdmin(user)&&adminModeOn(user))?'(1=1)':notBotSql104(a); /*143/9711 TEST nur Haupt-Admin+Modus, wie /me+dating-test*/
 const testLabel133=(name,isBot)=>strictBot104(isBot)&&!/^TEST\b/.test(String(name||''))?'TEST · '+(name||'Testprofil'):name;
 const legacyEnsureByDb=new WeakMap();
 function legacyEnsureState(env,key){
@@ -4825,6 +4835,13 @@ async function handleApiRequest(context){
    ||(/^admin\/content(\/|$)/.test(gone111)&&gone111!=='admin/content/voice-audio')
    ||/^users\/[^/]+\/(videos|video|highlights|posts|beitrag|kommentare)(\/|$)/.test(gone111))
   return json({ok:false,code:'feature_removed',error:'Entfernt.'},410);
+ // 142/9699: Rest-Aliase + geloeschtes Segment unter
+ // Kern-Praefix ehrlich 410 vor CSRF/DB (war 503).
+ if(/^(feeds|videochats|youtubes|socials|my-videos-app|video-upload-app|upload-video-app|face-filters-app|google-login-app|login-google-app)(\/|$)/.test(gone111)
+   ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-(login|signin|sign-in)-(app|beta|alpha|pro|plus|new|test|dev)(\/|$)/.test(gone111)
+   ||/^(login|auth|signin|sign-in)-(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-(app|beta|alpha|pro|plus|new|test|dev)(\/|$)/.test(gone111)
+   ||/^(live|games|game-rooms|support|admin)\/(feed|videochat|video-chat|social|social-login|youtube|create-menu|captcha|turnstile)(\/|$)/.test(gone111))
+  return json({ok:false,code:'feature_removed',error:'Entfernt.'},410);
  // 126/8082: Segment-Aliase wie Router (me/feed, dating/
  // create, me/social, upload/x, media, telefonat u. a.
  // waren direkt 503 statt 410). Kern-Ausnahmen wie Router.
@@ -5564,12 +5581,12 @@ async function handleApiRequest(context){
       if(!hasDatingProfile(p)){
         // Nichts vom Dating zeigen: keine Altwerte, keine Profile, keine
         // Matches. Nur der Erstellen-Hinweis ist im Frontend sichtbar.
-        return json({ok:true,can_see_dating_test_profiles:!!(auth.user.is_main_admin||auth.user.username==='MrFlammenfurz'),profile:{profile_created:false,dating_visible:false,
+        return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user) /*143/9711 kein Username/'false'-Flag*/,profile:{profile_created:false,dating_visible:false,
           dating_suspended:strictFlag122(p.dating_suspended),show_city:false,show_distance:false,
           city:safeCity(p.own_city),has_location:false,photos:[]}});
       }
       const prefs=await getDatingPrefs(env,auth.user.id);
-      return json({ok:true,can_see_dating_test_profiles:!!(auth.user.is_main_admin||auth.user.username==='MrFlammenfurz'),profile:{profile_created:true,gender:p.gender||null,
+      return json({ok:true,can_see_dating_test_profiles:isMainAdmin(auth.user)&&adminModeOn(auth.user) /*143/9711 kein Username/'false'-Flag*/,profile:{profile_created:true,gender:p.gender||null,
         looking_for:p.looking_for||null,bio:p.dating_bio||null,photos:parseDatingPhotos(p.dating_photos),
         interests:p.interests||null,dating_visible:strictFlag122(p.dating_visible),
         dating_suspended:strictFlag122(p.dating_suspended),show_city:isOptIn(p.show_city),
@@ -6001,7 +6018,7 @@ async function handleApiRequest(context){
                   AND NOT EXISTS (SELECT 1 FROM messages WHERE match_id=matches.id)`)
                 .bind(a,b,me.id).run().catch(()=>null)}}
           }
-          const testMatch133=isMainAdmin(me)&&strictBot104(other.is_test_bot); // 133 Haupt-Admin testet, kein Gegen-Swipe noetig
+          const testMatch133=isMainAdmin(me)&&adminModeOn(me)&&strictBot104(other.is_test_bot); /*143/9711*/ // 133 Haupt-Admin testet, kein Gegen-Swipe noetig
           await env.DB.prepare(`INSERT INTO matches (user_a_id,user_b_id)
             SELECT ?,? WHERE ${testMatch133?'1=1':'EXISTS (SELECT 1 FROM swipes WHERE from_user_id=? AND to_user_id=? AND liked=1)'}
               AND EXISTS (SELECT 1 FROM profiles WHERE user_id=? AND (datetime(dating_profile_created_at) IS NOT NULL AND datetime(dating_profile_created_at)>='2000-01-01') AND ${flagSql122('show_city')} AND coarse_lat IS NOT NULL AND coarse_lon IS NOT NULL AND abs(coarse_lat*20-round(coarse_lat*20))<0.001 AND abs(coarse_lon*20-round(coarse_lon*20))<0.001 AND ${flagSql122('dating_visible')} AND (NOT ${flagSql122('dating_suspended')}) AND COALESCE(account_visibility,'public')<>'private')
@@ -6193,6 +6210,16 @@ async function handleApiRequest(context){
     }
     if(request.method==='GET'&&path==='inbox'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      /*143/9717 Pagination vor DB/Rate: ungueltig = 400 ohne
+        schwere Query; Fenster echt per SQL statt fix 501
+        (Offset>500 war trotz next_offset unerreichbar).*/
+      const iOffRaw=url.searchParams.get('offset');
+      const iLimRaw=url.searchParams.get('limit');
+      if((iOffRaw!==null&&!/^\d{1,6}$/.test(iOffRaw))
+         ||(iLimRaw!==null&&!/^[1-9]\d{0,5}$/.test(iLimRaw)))
+        return json({ok:false,code:'invalid_pagination',error:'Limit/Offset bitte als ganze Zahlen angeben.'},400);
+      const iLimit=Math.min(100,Number(iLimRaw)||100);
+      const iOffset=Math.min(10000,Number(iOffRaw)||0);
       if(!await rateLimit(env,me.id,'inbox',120,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const {results}=await env.DB.prepare(`SELECT m.id AS match_id,m.created_at AS matched_at,
           u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot,
@@ -6211,8 +6238,8 @@ async function handleApiRequest(context){
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
           AND (NOT ${flagSql122('mp.dating_suspended')})
           AND ${NO_BLOCK_WITH_ME}
-        ORDER BY COALESCE(last_at,m.created_at) DESC LIMIT 501`)
-        .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id).all();
+        ORDER BY COALESCE(last_at,m.created_at) DESC,m.id DESC LIMIT ? OFFSET ?`)
+        .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,iLimit+1,iOffset).all(); /*143/9717 +1 = has_more-Beweis*/
       const inboxEffects=await activeEffectsFor(env,results.map(r=>r.id));
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:safeUsername(r.username),display_name:testLabel133(safeProfileName(r.display_name,r.username),r.is_test_bot),is_test_bot:strictBot104(r.is_test_bot),is_test_profile:strictBot104(r.is_test_bot),
@@ -6242,7 +6269,7 @@ async function handleApiRequest(context){
         conversations.sort((a,b)=>String(b.last_at||b.matched_at||'').localeCompare(String(a.last_at||a.matched_at||'')));
       }catch(e){}
       // Snapshot 72 (KI6): unread_total ueber alle Matches, truncated ehrlich.
-      let unreadTotal=conversations.reduce((n,c)=>n+c.unread,0),totalConv=conversations.length;
+      let unreadTotal=conversations.reduce((n,c)=>n+c.unread,0),totalConv=iOffset+conversations.length; /*143/9717 Fenster-Fallback*/
       try{const agg=await env.DB.prepare(`SELECT COUNT(*) AS conv,COALESCE(SUM((SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL)+(SELECT COUNT(*) FROM dating_voice_messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL AND deleted_at IS NULL AND mime IN ('audio/webm','audio/ogg','audio/mp4') AND duration_ms BETWEEN 500 AND 120000 AND byte_size BETWEEN 512 AND 1000000 AND length(data_base64)>0)),0) AS unread /* 110/6447 Voice-Ungelesene in Badge */
         FROM matches m JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
         LEFT JOIN profiles p ON p.user_id=u.id LEFT JOIN profiles mp ON mp.user_id=?
@@ -6253,17 +6280,10 @@ async function handleApiRequest(context){
           AND (NOT ${flagSql122('mp.dating_suspended')}) AND ${NO_BLOCK_WITH_ME}`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id,me.id).first(); /* 110/6447 +Voice-Bind */
        if(agg){unreadTotal=Number(agg.unread||0);totalConv=Number(agg.conv||0)}}catch(e){}
-      // 129/8363: Offset/Limit echt statt fixer 100 ohne Weg.
-      const iOffRaw=url.searchParams.get('offset');
-      const iLimRaw=url.searchParams.get('limit');
-      if((iOffRaw!==null&&!/^\d{1,6}$/.test(iOffRaw))
-         ||(iLimRaw!==null&&!/^[1-9]\d{0,5}$/.test(iLimRaw)))
-        return json({ok:false,code:'invalid_pagination',error:'Limit/Offset bitte als ganze Zahlen angeben.'},400);
-      const iLimit=Math.min(100,Number(iLimRaw)||100);
-      const iOffset=Math.min(10000,Number(iOffRaw)||0);
-      const iPage=conversations.slice(iOffset,iOffset+iLimit);
+      // 143/9717: Seite ist schon das SQL-Fenster (limit+1).
+      const iPage=conversations.slice(0,iLimit);
       const iHasMore=totalConv>iOffset+iPage.length
-        ||conversations.length>iOffset+iPage.length;
+        ||conversations.length>iLimit;
       return json({ok:true,conversations:iPage,unread_total:unreadTotal,
         truncated:iHasMore,has_more:iHasMore,limit:iLimit,offset:iOffset,
         next_offset:iHasMore?iOffset+iPage.length:null,

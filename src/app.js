@@ -20,6 +20,26 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 143 (KI1, 9701-9710), Version 2027.01.02-139:
+// Login/DB/Registrierung pingelig: Extra-UNIQUE-Spalte mit
+// Default + Cache nach Schema-Aenderung, Register-Race
+// Trenner-Variante, Token-Orphan bei kaputter APP_ORIGIN,
+// Logout/Passwortwechsel/Sessions-Liste+Revoke bei Alt-
+// Session id NULL (per token_hash/rowid statt id).
+// Snapshot 143 (KI6, 9751-9760): Wallet bis 0/Premium nur
+// Extras/Echtgeld aus/Admin nur MrFlammenfurz versteckt DB-
+// Modus/50 Bots/Support geprueft ok; Fehlerdatei-Kategorie
+// wird serverseitig als zweite Linie von Passwort/Token/
+// Bearer/Basic/E-Mail bereinigt (Client fehler.js zuerst),
+// Frontends senden jetzt echt category=fehlerdatei statt bug.
+// Snapshot 142 (KI7, 9661-9670): Reports-/Wallet-Ledger-Drop
+// heilt statt dauerhaft 503/partial, Geburtsdatum Offset
+// +14:01/Jahr<100 ehrlich, Token-Kopie mit Rand-Whitespace,
+// Bot-Name nie fremde Bot-Nummer, Support Seed-/Fake-🤖-Titel
+// (Surrogat-Regex 🤖? + Unicode-Varianten) ehrlich 400 statt
+// DB-503/Fake-Bot, TEST-Sichtbarkeit nur Modus an, Normale nie
+// 🤖 im Anzeigenamen, Premium buy-/shop-premium ehrlich,
+// Haupt-Admin Soft-Hyphen in Router-Compat (s. router.js).
 // Snapshot 141 (KI7, 9561-9570): Doppelte JSON-Schluessel
 // (auch \u-escaped/verschachtelt) ehrlich 400 statt still
 // letzter Wert gewinnt (Login als zweites Konto, Seed/
@@ -460,6 +480,10 @@ function tableInfo104FromSql(sql) {
       dflt_value: /\bDEFAULT\b/i.test(rest) ? 'x' : null,
       generated: /\bGENERATED\s+ALWAYS\b/i.test(rest) ? 1 : 0,
       checkVals: checkVals138 && checkVals138.length ? checkVals138 : null,
+      // 143/9701: Inline-UNIQUE erkennen (Extra-Spalte mit
+      // DEFAULT '' + UNIQUE liess jeden Register/Login an
+      // ''-Dublette scheitern, ehrlich falsch als 409).
+      unique: /\bUNIQUE\b/i.test(rest) ? 1 : 0,
       pk: /\bPRIMARY\s+KEY\b/i.test(rest) ? 1 : 0 });
   }
   return out;
@@ -468,7 +492,24 @@ async function tableInfo104(env, table) {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return { results: [] };
   const row = await env.DB.prepare(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
-  return { results: row ? tableInfo104FromSql(row.sql) : [],
+  const results = row ? tableInfo104FromSql(row.sql) : [];
+  // 143/9701: Unique-Index-Spalten (einspaltig) markieren -
+  // Extra-Spalte DEFAULT ''/0 + UNIQUE-Index war fuer
+  // extraNotNullCols unsichtbar (Default vorhanden), der
+  // zweite Insert kollidierte auf dem Default-Wert.
+  try {
+    const idx = (await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=?")
+      .bind(table).all()).results || [];
+    for (const r of idx) {
+      const info = indexInfo138(r.sql);
+      if (info.unique && info.cols.length === 1 && !info.where) {
+        const c = results.find((x) => x.name === info.cols[0]);
+        if (c) c.unique = 1;
+      }
+    }
+  } catch { /* Index-Probe darf nie kippen */ }
+  return { results,
     withoutRowid: !!row && /\bWITHOUT\s+ROWID\b/i.test(String(row.sql || '')) }; // 138/9204
 }
 
@@ -566,7 +607,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.02-134'; // 138/9201 Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.02-139'; // 143/KI10 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -899,9 +940,14 @@ function parseBirthdate(birthdate) {
   let m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):?(\d{2}))?)?$/.exec(s);
   // 133/8770: Uhrzeit 99:99 / Offset +99:99 war gueltiges
   // Geburtsdatum (nur Datum zaehlt, Junk bleibt trotzdem Junk).
+  // 142/9662: Offset +14:01..+14:59/-12:01.. ist kein echter
+  // Zeitzonen-Offset (max +14:00, min -12:00) - Junk-Datum.
+  const off142 = m && m[7] !== undefined
+    ? (s.includes('-', 11) && /-\d{2}:?\d{2}$/.test(s) ? -1 : 1)
+      * (+m[7] * 60 + +m[8]) : 0;
   if (m && ((m[4] !== undefined && +m[4] > 23) || (m[5] !== undefined && +m[5] > 59)
       || (m[6] !== undefined && +m[6] > 59)
-      || (m[7] !== undefined && (+m[7] > 14 || +m[8] > 59)))) return null;
+      || off142 > 14 * 60 || off142 < -12 * 60)) return null;
   let y, mo, d;
   if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   else {
@@ -911,9 +957,12 @@ function parseBirthdate(birthdate) {
         || (m[6] !== undefined && +m[6] > 59)) return null; // 133/8770
     [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
   }
-  const probe = new Date(Date.UTC(y, mo - 1, d));
+  // 142/9662: Date.UTC(1,..) meint 1901 - Jahr 0001-0099 war
+  // 'ungueltig' statt ehrlich Alter>120. Echtes Jahr setzen.
+  const probe = new Date(Date.UTC(2000, mo - 1, d));
+  probe.setUTCFullYear(y);
   if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null;
-  return { y, mo, d, iso: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` };
+  return { y, mo, d, iso: `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` };
 }
 export function ageFromBirthdate(birthdate, today = berlinToday()) {
   const p = parseBirthdate(birthdate);
@@ -982,11 +1031,19 @@ async function extraNotNullCols(env, table, known) {
       // ROWID (dort NOT NULL ohne Rowid-Alias, Insert ohne id
       // scheiterte), sonst fuellt SQLite PK/Rowid selbst.
       .filter((c) => !known.includes(c.name) && !c.generated
-        && (c.notnull || (c.pk && have.withoutRowid)) && c.dflt_value == null
+        // 143/9701: UNIQUE-Extra-Spalte auch MIT Default fuellen
+        // (Default ''/0 kollidiert sonst ab der zweiten Zeile).
+        && ((c.notnull && c.dflt_value == null) || c.unique
+          || (c.pk && have.withoutRowid))
         && (!c.pk || have.withoutRowid)
         && /^[A-Za-z_][A-Za-z0-9_]*$/.test(c.name))
       .map((c) => ({ name: c.name, checkVals: c.checkVals || null,
+        // 143/9701: UNIQUE-Spalte gleich zufaellig fuellen,
+        // nicht erst per Retry (Datum/''/0 kollidiert sicher).
         value: c.checkVals?.length ? c.checkVals[0]
+          : c.unique && /INT|REAL|NUM|DEC|DOUB|FLOA/i.test(c.type || '')
+            ? 1 + Math.floor(Math.random() * 1e9)
+          : c.unique ? 'x' + randomToken(12)
           : /DATE|TIME/i.test(c.type || '') ? '2000-01-01T00:00:00Z'
           : /UUID|GUID/i.test(c.type || '') ? randomToken(16)
           : /INT|REAL|NUM|DEC|DOUB|FLOA|BOOL/i.test(c.type || '') ? 0 : '' }));
@@ -1016,26 +1073,37 @@ async function manualId137(env, table) {
   perDb.set(table, manual); return manual;
 }
 async function insertRow137(env, table, cols, vals, known = cols, orIgnore = false) {
-  const extra = await extraNotNullCols(env, table, known);
-  const allCols = [...cols, ...extra.map((c) => c.name)];
-  const allVals = [...vals, ...extra.map((c) => c.value)];
-  const manual = !allCols.includes('id') && await manualId137(env, table);
-  const sql = `INSERT ${orIgnore ? 'OR IGNORE ' : ''}INTO ${table}(${manual ? 'id,' : ''}${allCols.join(',')}) VALUES(${manual ? `(SELECT COALESCE(MAX(id),0)+1 FROM ${table}),` : ''}${allCols.map((_, i) => '?' + (i + 1)).join(',')})`;
-  try { return await run(env, sql, ...allVals); }
+  const attempt143 = async (extra, manual, randomFill) => {
+    const allCols = [...cols, ...extra.map((c) => c.name)];
+    const fill = (c) => !randomFill || c.checkVals?.length ? c.value
+      : typeof c.value === 'number' ? 1 + Math.floor(Math.random() * 1e9)
+      : 'x' + randomToken(12);
+    const allVals = [...vals, ...extra.map(fill)];
+    const sql = `INSERT ${orIgnore ? 'OR IGNORE ' : ''}INTO ${table}(${manual ? 'id,' : ''}${allCols.join(',')}) VALUES(${manual ? `(SELECT COALESCE(MAX(id),0)+1 FROM ${table}),` : ''}${allCols.map((_, i) => '?' + (i + 1)).join(',')})`;
+    return run(env, sql, ...allVals);
+  };
+  let extra = await extraNotNullCols(env, table, known);
+  let manual = ![...cols, ...extra.map((c) => c.name)].includes('id')
+    && await manualId137(env, table);
+  try { return await attempt143(extra, manual, false); }
   catch (e) {
     // 138/9204: Unique-/CHECK-Extra-Spalte (device UNIQUE,
     // level>0, length(kind)>0) - 1 Retry mit Zufalls-Fill statt
     // dauerhaft 503 bei jedem zweiten Login/Register.
-    if (/unique|check constraint|not null/i.test(String(e?.message || ''))
-        && (manual || extra.length)) {
-      const retryVals = [...vals, ...extra.map((c) => c.checkVals?.length
-        ? c.value
-        : typeof c.value === 'number' ? 1 + Math.floor(Math.random() * 1e9)
-        : /DATE|TIME/i.test(String(c.value)) || c.value === '2000-01-01T00:00:00Z'
-          ? c.value : 'x' + randomToken(12))];
-      return run(env, sql, ...retryVals);
-    }
-    throw e; }
+    // 143/9707: Schema kann sich NACH dem Cache-Fuellen geaendert
+    // haben (Migration: Extra-UNIQUE-Spalte mit DEFAULT '') -
+    // Cache verwerfen, frisch proben, dann erst Retry. Echte
+    // Duplikate (Username/E-Mail) scheitern auch im Retry ehrlich.
+    if (!/unique|check constraint|not null/i.test(String(e?.message || '')))
+      throw e;
+    extraColsByDb.get(env.DB)?.delete(table);
+    manualIdByDb.get(env.DB)?.delete(table);
+    const freshExtra = await extraNotNullCols(env, table, known);
+    const freshManual = ![...cols, ...freshExtra.map((c) => c.name)].includes('id')
+      && await manualId137(env, table);
+    if (!freshManual && !freshExtra.length && !manual && !extra.length) throw e;
+    return attempt143(freshExtra, freshManual, true);
+  }
 }
 
 async function rateLimit(env, bucket, limit, windowSec) {
@@ -1749,7 +1817,12 @@ async function mailTokenLink(env, user, purpose) {
   // Link bleibt, s. u.) statt ein nie bestaetigbares Konto zu erzeugen.
   const origin = canonicalAppOrigin(env);
   if (!origin) { const e = new Error('app_origin_not_configured');
-    e.reason107 = 'email_not_configured'; e.retryable107 = false; throw e; } // 107/6161
+    e.reason107 = 'email_not_configured'; e.retryable107 = false;
+    // 143/9703: nie angekommener Token darf nicht als Orphan
+    // stehen bleiben (recentMailToken sperrte den Haupt-Admin
+    // sonst 10 Min. fuer einen Link, den niemand bekam).
+    try { await run(env, 'DELETE FROM email_tokens WHERE token_hash=?1', tokenHash); } catch { /* egal */ }
+    throw e; } // 107/6161
   const path = purpose === 'verify' ? '/api/verify-email' : '/api/password-reset/confirm-page';
   const link = `${origin}${path}?token=${encodeURIComponent(token)}`;
   const subject = purpose === 'verify'
@@ -2001,7 +2074,8 @@ async function register(env, req, body) {
       { reason: 'invalid_email', retryable: false, account_created: false });
   if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.', { reason: 'invalid_name', retryable: false, account_created: false }); // 110/6466
   // 133/8765: 🤖 nur echte Test-Bots/Test-Profile, nie Registrierung.
-  if (/^🤖/.test(displayName)) return fail(400, 'invalid_name', '🤖 nur für Test-Bots.', { reason: 'invalid_name', retryable: false, account_created: false });
+  // 142/9667: auch 'x🤖 Bot' - Normale nie als Bot erkennbar.
+  if (displayName.includes('🤖')) return fail(400, 'invalid_name', '🤖 nur für Test-Bots.', { reason: 'invalid_name', retryable: false, account_created: false });
   // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
   // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
   if (classifyText(username + ' ' + displayName, 'profile').action !== 'allow')
@@ -2069,6 +2143,20 @@ async function register(env, req, body) {
         'SELECT * FROM users WHERE username=?1 AND email=?2 ORDER BY id DESC LIMIT 1',
         username, email) || await first(env, 'SELECT * FROM users WHERE id=?1', id);
       if (!user?.id) throw new Error('user_missing_after_register');
+      // 143/9702: Race zweier Registrierungen mit Trenner-
+      // Variante (race-user + raceuser) - Vorab-Check sah noch
+      // kein Konto, Unique-Index kennt nur die exakte Schreib-
+      // weise, beide Konten entstanden. Nach dem Insert gilt:
+      // aeltere Zeile (kleinere id) gewinnt, die eigene wird
+      // ehrlich zurueckgenommen (409 unten per unique).
+      const dup143 = await first(env,
+        `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1
+          AND id IS NOT NULL AND id<?2 LIMIT 1`,
+        usernameKey(username), user.id).catch(() => null);
+      if (dup143) {
+        await run(env, 'DELETE FROM users WHERE id=?1', user.id).catch(() => {});
+        throw new Error('unique username_key race143');
+      }
       try { await insertRowWithDefaults(env, 'wallets',
         ['user_id', 'coins', 'diamonds'], [user.id, 0, 0]); }
       catch (e3) { await ensureWalletTables(env, true); // 137 Force-Heal+Retry
@@ -2150,6 +2238,9 @@ else{const s=document.getElementById('s');s.textContent=d.error||'Link ungültig
 // sonst verbrannte ein gesperrtes/deaktiviertes Konto seinen Link und
 // kam nach Entsperrung/Reaktivierung nie mehr rein.
 async function peekEmailToken(env, token, purpose) {
+  // 142/9663: kopierter Link mit Rand-Whitespace/Newline ist
+  // derselbe Token (innen bleibt exakt, Gross/Klein zaehlt).
+  if (typeof token === 'string') token = token.trim();
   if (!token || typeof token !== 'string' || token.length > 200) return null;
   const hash = await sha256hex(token);
   // 138/9207: Hash-Dubletten (Alt ohne Unique): aelteste gueltige
@@ -2206,6 +2297,7 @@ async function unconsumeEmailToken(env, row, usedAt) {
 // dann atomar verbrauchen, direkt eingeloggt, Replay nur duplicate
 // mit eigener Session. Fehlende Tabelle = kein Legacy-Token.
 async function peekLegacyVerifyToken(env, token) {
+  if (isStr(token)) token = token.trim(); // 142/9663 s. oben
   if (!isStr(token) || !/^[a-f0-9]{64}$/.test(token)) return null;
   try {
     const hash = await sha256hex(token);
@@ -2287,8 +2379,8 @@ async function verifyEmail(env, req, body) {
     // Kontos ist die Wiederholung ehrlich ok (duplicate, keine neue
     // Session) - ohne/fremde Session bleibt der verbrauchte Link
     // tot, er wird kein wiederverwendbarer Login-Link.
-    if (isStr(body.token) && body.token.length <= 200) {
-      const tokenHash = await sha256hex(body.token);
+    if (isStr(body.token) && body.token.trim().length <= 200) {
+      const tokenHash = await sha256hex(body.token.trim()); // 142/9663
       const used = await first(env,
         `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='verify' AND used_at IS NOT NULL`,
         tokenHash).catch(() => null)
@@ -2833,8 +2925,20 @@ async function patchProfile(env, req, user, body) {
     if (!v || [...v].length > 50 || hasControlChars(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
     if (isImpersonatingName(v, user.username) && !isMainAdmin(user)) return fail(400, 'name_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
     // 133/8765: 🤖 nur echte Test-Bots, kein Fake-Bot per Umbenennen.
-    if (!strictFlag(user.is_test_bot) && /^🤖/.test(v))
+    // 142/9667: auch 'x🤖' bei Normalen nie.
+    if (!strictFlag(user.is_test_bot) && v.includes('🤖'))
       return fail(400, 'invalid_name', '🤖 nur für Test-Bots.');
+    // 142/9664: Bot darf sich nicht als andere Bot-Nummer/
+    // TEST-Profil ausgeben (TestBot1 hiess '🤖 Test-Bot 99').
+    if (strictFlag(user.is_test_bot)) {
+      const own142 = /^testbot([1-9]|[1-4]\d|50)$/i
+        .exec(String(user.username || '').trim());
+      const claim142 = /(?:test[\s._-]*bot|test\s+profil)\s*0*(\d{1,3})/i
+        .exec(v.normalize('NFKC'));
+      if (claim142 && (!own142 || Number(claim142[1]) !== Number(own142[1])))
+        return fail(400, 'invalid_name',
+          'Test-Bot darf nur seine eigene Bot-Nummer im Namen tragen. Es wurde nichts geändert.');
+    }
     // 120/7462: Test-Bot bleibt 🤖-erkennbar, auch nach
     // eigenem Umbenennen (nie als echter Mensch auftreten).
     // 139/9366: Schreibpfad kanonisch - 🤖🤖🤖 Anna wird
@@ -3621,12 +3725,18 @@ async function changePassword(env, req, user, body) {
   // Snapshot 88 (KI7, 4263): 0 Zeilen = kein Fake-"Passwort geändert".
   const pwUpd = await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), user.id);
   if (!pwUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts geändert.');
-  await run(env, 'DELETE FROM sessions WHERE user_id=?1 AND id<>?2', user.id, user.session_id);
+  // 143/9704: per token_hash statt session_id - Alt-Session
+  // mit id NULL: id<>NULL loeschte KEIN anderes Geraet und
+  // die Rotation traf 0 Zeilen (Passwort geaendert, altes
+  // Cookie + alle Geraete blieben gueltig, ehrlich 409).
+  const curToken143 = readCookie(req);
+  const curHash143 = curToken143 ? await sha256hex(curToken143) : '';
+  await run(env, 'DELETE FROM sessions WHERE user_id=?1 AND token_hash<>?2', user.id, curHash143);
   // Snapshot 50: auch die eigene Sitzung rotieren - ein vorher
   // abgegriffenes Cookie wird mit dem Passwortwechsel wertlos.
   const freshToken = randomToken();
-  const rotated = await run(env, 'UPDATE sessions SET token_hash=?1, last_seen_at=?2 WHERE id=?3',
-    await sha256hex(freshToken), nowIso(), user.session_id);
+  const rotated = await run(env, 'UPDATE sessions SET token_hash=?1, last_seen_at=?2 WHERE user_id=?3 AND token_hash=?4',
+    await sha256hex(freshToken), nowIso(), user.id, curHash143);
   if (!rotated.meta?.changes) return fail(409, 'session_gone', 'Passwort geändert, aber diese Sitzung ist nicht mehr gültig. Bitte neu anmelden.'); // 88/4263 kein ok ohne Cookie
   // 121/7563: nie Mail an Test-Bot/.invalid (unzustellbar,
   // Brevo-Kontingent) - wie Reset/Resend seit 120/7466.
@@ -4319,17 +4429,22 @@ async function createReport(env, req, user, body) {
     if (!t || t.id === user.id) return json(202, { ok: true }); // generic, no leak
     targetId = t.id;
   }
-  try {
-    // Snapshot 48: reported_id/context sind NOT NULL im Schema - ohne
-    // sie endete jede Meldung hier mit 500 statt 202.
-    await run(env,
-      `INSERT INTO reports(reporter_id, reported_id, context, target_user_id, target_type, target_id, reason, details)
-       VALUES(?1,?2,?3,?2,?4,?5,?6,?7)`,
-      user.id, targetId, context, targetType,
-      body.target_id != null ? String(body.target_id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 100) || null : null,
-      reason, details);
-  } catch (e) {
-    if (!String(e?.message || '').includes('UNIQUE')) throw e; // duplicate open report: silently ok
+  // 142/9661: reports nach Ready gedroppt = jede Meldung
+  // dauerhaft 503 (kein Heal im Handler). Force-Reheal+Retry.
+  const insertReport142 = () => run(env,
+    `INSERT INTO reports(reporter_id, reported_id, context, target_user_id, target_type, target_id, reason, details)
+     VALUES(?1,?2,?3,?2,?4,?5,?6,?7)`,
+    user.id, targetId, context, targetType,
+    body.target_id != null ? String(body.target_id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 100) || null : null,
+    reason, details);
+  try { await insertReport142(); } catch (e) {
+    if (String(e?.message || '').includes('UNIQUE')) { /* duplicate open report: silently ok */ }
+    else if (/no such (table|column)|has no column/i.test(String(e?.message || ''))) {
+      await ensureAuthTables(env, true);
+      try { await insertReport142(); } catch (e2) {
+        if (!String(e2?.message || '').includes('UNIQUE')) throw e2;
+      }
+    } else throw e;
   }
   return json(202, { ok: true, message: 'Meldung erhalten.' });
 }
@@ -6367,6 +6482,15 @@ const cleanSupportText = (v, max) => sliceSafe122(String(v ?? '')
   .replace(/\s+/g, ' ').trim(), max);
 /* 108/6256: Beschreibung behaelt Absaetze (CSS pre-wrap),
    Titel bleibt einzeilig. Steuer-/Bidi-Zeichen weiter raus. */
+/* 143/KI6: Fehlerdatei enthaelt nie Passwoerter - Client
+   bereinigt (fehler.js), Server als zweite Linie nur fuer
+   diese Kategorie (normale Support-Texte bleiben Wort fuer
+   Wort, Nutzer darf dort z. B. Login-Probleme beschreiben). */
+const scrubFehlerdatei143 = (v) => String(v ?? '')
+  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[E-Mail]')
+  .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
+  .replace(/\b(passwort|password|passwd|pwd|token|secret|geheimnis|api[_-]?key|pin|code|sicherheitscode|einmalcode|verifizierungscode)\b\s+(ist|lautet|heißt|heisst|is)\s*[:=]?\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]')
+  .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|api[_-]?key|authorization|cookie|session[_-]?id|sessionid|jwt|otp|csrf|pin|sicherheitscode|benutzername|username)\b\s*[:=]\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]');
 const cleanSupportDesc = (v, max) => sliceSafe122(String(v ?? '')
   .replace(/\r\n?/g, '\n')
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, ' ')
@@ -6435,8 +6559,15 @@ function supportView(r) {
         : null),
     is_test_bot: bot119,
     category: supportCatKey(r.category) || 'unknown', /* 108/6256 */
-    title: cleanSupportText(r.title, 120),
-    description: cleanSupportDesc(r.description, 2000),
+    // 142/9665: Alt-Fake-🤖-Titel Normaler nie als Bot zeigen.
+    title: bot119 ? cleanSupportText(r.title, 120)
+      : cleanSupportText(r.title, 120).replace(/🤖️?\s*/g, '').trim(),
+    /* 143: Alt-Fehlerdatei (bis 142 als bug + schwache
+       Client-Bereinigung) auch beim Lesen bereinigt. */
+    description: cleanSupportDesc(
+      (supportCatKey(r.category) === 'fehlerdatei'
+        || /^(Fehlerdatei |Fehlerliste \(App\))/.test(String(r.title || '')))
+        ? scrubFehlerdatei143(r.description) : r.description, 2000),
     app_version: r.app_version ? cleanSupportText(r.app_version, 40) : null,
     platform: r.platform ? cleanSupportText(r.platform, 40) : null,
     status: supportStatusKey(r.status) || 'unknown', /* 108/6256 */
@@ -6469,8 +6600,10 @@ async function createBugReport(env, user, body) {
   // 122/7666: category:''/null war still 'bug' - nur fehlend
   // darf Default sein, explizit leer ist ehrlich 400 unten.
   const category = supportCatKey(body.category === undefined ? 'bug' : body.category);
-  const title = cleanSupportText(body.title, 100000);
-  const description = cleanSupportDesc(body.description, 100000);
+  const title = cleanSupportText(category === 'fehlerdatei'
+    ? scrubFehlerdatei143(body.title) : body.title, 100000); /* 143 */
+  const description = cleanSupportDesc(category === 'fehlerdatei'
+    ? scrubFehlerdatei143(body.description) : body.description, 100000);
   const appVersion130 = cleanSupportText(body.app_version, 100000) || null;
   const platform130 = cleanSupportText(body.platform, 100000) || null;
   // 130/8465: Zeichen = Codepoints wie SQLite length() und
@@ -6481,13 +6614,27 @@ async function createBugReport(env, user, body) {
     return fail(400, 'invalid_bug_report', 'Titel max. 120, Beschreibung max. 2000 Zeichen. Es wurde nichts gesendet.');
   // 134/8862: auch 🤖-/Klein-/Leerzeichen-Variante reserviert;
   // nur exakter Bot mit eigener Nummer + kanonischem Titel.
-  const seedTitle134 = /^🤖?\s*test-bot\s+([1-9]|[1-4]\d|50)\s+meldung:\s*support-funktion\s+prüfen$/i
-    .exec(String(title || '').trim());
-  if (seedTitle134 && !(strictFlag(user.is_test_bot)
+  // 142/9665: /^🤖?/ machte nur das 2. Surrogat optional -
+  // Titel OHNE 🤖 rutschte in den DB-Trigger (503 statt 400),
+  // NFD-/Vollbreite-/pruefen-Varianten kamen als Fake durch.
+  const titleNorm142 = String(title || '').normalize('NFKC')
+    .replace(/\u2011/g, '-').replace(/\ufe0f/g, '').trim();
+  const seedTitle134 = /^(?:🤖\s*)?test-bot\s+0*([1-9]|[1-4]\d|50)\s+meldung\s*:\s*support-funktion\s+pr(?:ü|ue)fen$/i
+    .exec(titleNorm142);
+  const dtTitle142 = /^(?:🤖\s*)?test\s+dating\s*:\s*support\s+pr(?:ü|ue)fen$/i
+    .test(titleNorm142);
+  if ((seedTitle134 && !(strictFlag(user.is_test_bot)
       && String(user.username || '').toLowerCase()
         === `testbot${seedTitle134[1]}`
       && title === `Test-Bot ${seedTitle134[1]} Meldung: Support-Funktion prüfen`))
-    return fail(400,'title_reserved','Dieser Titel ist für Test-Bots reserviert.');
+      || (dtTitle142 && !(isMainAdmin(user)
+        && title === '🤖 TEST Dating: Support prüfen')))
+    return fail(400,'title_reserved','Dieser Titel ist für Test-Bots reserviert. Es wurde nichts gesendet.');
+  // 142/9665: Fake-🤖-Titel bei Normalen nie (Bot-Meldung
+  // vortaeuschen); echte Bots/TEST bleiben erkennbar.
+  if (!strictFlag(user.is_test_bot) && !isMainAdmin(user)
+      && title.includes('🤖'))
+    return fail(400,'title_reserved','🤖 nur für Test-Bots. Es wurde nichts gesendet.');
   if (!category)
     return fail(400, 'invalid_category', 'Bitte eine Kategorie wählen: ' + SUPPORT_CATEGORIES.join(', ') + '.');
   if (cp130(title) < 3 || cp130(description) < 5)
@@ -8047,7 +8194,7 @@ async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   try { if (req && queryBad140(new URL(req.url)))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es beim Status nicht.'); } catch { /* unten ehrlich */ }
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 138, db: false, counts: null, test_bots_ready: false, // 138/9201
+    snapshot: 143, db: false, counts: null, test_bots_ready: false, // 138/9201
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -8381,8 +8528,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // 100/5466: auch buy/coins, kaufen/*, wallet/premium u. ae.
     if (/^\/api\/(premium|subscription|subscribe|checkout|billing|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|pay|purchase|kaufen|bezahlen|zahlung|topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|coins\/topup|diamonds\/topup|buy\/(premium|coins|diamonds|diamanten)|kaufen\/(premium|coins|diamonds|diamanten)|premium\/kaufen|shop\/(premium|coins|diamonds|diamanten|topup|top-up|aufladen|kaufen|buy|upgrade|stripe|paypal)|upgrade|stripe|paypal|klarna|sepa|kreditkarte|credit-?card|credits?|guthaben|coinshop|diamondshop|premiumshop|me\/(premium|upgrade|subscription|abo|vip))s?(\/|$|[-_.])/.test(path) // 102/5666 Upgrade/Stripe/PayPal/me-Premium ehrlich 503
         || /^\/api\/(premium|abo|vip)(kaufen|buy)(\/|$|[-_.])/.test(path)
+        || /^\/api\/(buy|kaufen)[-_.]?(premium|abo|vip)(\/|$|[-_.])/.test(path) // 142/9669 buy-premium war 404
         || /^\/api\/wallet\/(topup|top-up|aufladen|buy|kaufen|payment|bezahlen|purchase|premium|subscription|abo|vip|pro|plus|membership|mitgliedschaft|paywall|upgrade|stripe|paypal|klarna)(\/|$|[-_.])/.test(path)) {
-      if (method === 'GET' && (/^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|kaufen|topup|top-up|aufladen|buy-coins|buy-diamonds|upgrade|stripe|paypal|klarna|credits?|guthaben)s?([-/_](status|info))?$/.test(path) || /^\/api\/me\/(premium|upgrade|abo|vip)([-/_](status|info))?$/.test(path))) // 102/5666
+      if (method === 'GET' && (/^\/api\/(premium|subscription|abo|abonnement|vip|pro|plus|membership|mitgliedschaft|paywall|payment|kaufen|topup|top-up|aufladen|buy-coins|buy-diamonds|upgrade|stripe|paypal|klarna|credits?|guthaben)s?([-/_](status|info))?$/.test(path) || /^\/api\/me\/(premium|upgrade|abo|vip)([-/_](status|info))?$/.test(path) || /^\/api\/shop\/premium([-/_](status|info))?$/.test(path))) // 102/5666, 142/9669 shop/premium Status wie premium
         return json(200, { ok: true, premium_extras_only: true,
           premium_required_for_basic: false,
           premium_purchase_enabled: true, // 118/7267 Shop per Coins/Diamanten
@@ -8520,7 +8668,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
 
     if (path === '/api/me' && method === 'GET') {
       await attachProfileMedia(env, user);
-      return json(200, { ok: true, can_see_dating_test_profiles: isMainAdmin(user), user: publicUser(user, { self: true }) });
+      // 142/9666: Modus AUS = TEST unsichtbar (API 404), Flag
+      // darf der UI dann auch keine TEST-Sichtbarkeit melden.
+      return json(200, { ok: true, can_see_dating_test_profiles: isMainAdmin(user) && adminModeOn(user), user: publicUser(user, { self: true }) });
     }
     // Snapshot 88: Admin-Modus an/aus, nur MrFlammenfurz selbst.
     // Fremde sehen 404 (kein Oracle), Schalter geht auch im AUS
@@ -8581,7 +8731,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return fail(400, 'logout_unsupported', 'Hier wird nur dieses Gerät abgemeldet; alle Geräte geht über „Überall abmelden“. Du bist noch angemeldet.');
       if (hasForeignField(body, ['all', 'all_sessions', 'all_devices', 'other_devices']))
         return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Du bist noch angemeldet.');
-      const lo = await run(env, 'DELETE FROM sessions WHERE id=?1', user.session_id); // 88/4265 ehrliches revoked-Echo
+      // 143/9705: per token_hash - Alt-Session id NULL wurde
+      // per id=? nie geloescht (revoked:0, Sitzung blieb
+      // gueltig, Fake-Logout). Hash-Dubletten gleich mit weg.
+      const loToken143 = readCookie(req);
+      const lo = loToken143
+        ? await run(env, 'DELETE FROM sessions WHERE user_id=?1 AND token_hash=?2',
+            user.id, await sha256hex(loToken143))
+        : await run(env, 'DELETE FROM sessions WHERE id=?1', user.session_id); // 88/4265 ehrliches revoked-Echo
       return json(200, { ok: true, revoked: lo.meta?.changes || 0 }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
     if (path === '/api/logout-all' && method === 'POST') {
@@ -8595,11 +8752,21 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return json(200, { ok: true, revoked: loa.meta?.changes || 0 }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
     if (path === '/api/me/sessions' && method === 'GET') {
-      const rows = (await all(env,
-        "SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 ORDER BY CASE WHEN id=?2 THEN 0 ELSE 1 END, id DESC LIMIT 201", user.id, user.session_id))
-        .filter((s) => parseTsMs(s.expires_at) > Date.now()); // 96/5070 korrupt/abgelaufen nie als aktiv
+      // 143/9706: Alt-Session id NULL - Liste zeigte id:null
+      // und JEDE Zeile als current (null===null), widerrufbar
+      // war keine. id = COALESCE(id,rowid), current per Hash.
+      const curTok143 = readCookie(req);
+      const curHash143 = curTok143 ? await sha256hex(curTok143) : '';
+      const list143 = (withRowid) => all(env,
+        `SELECT ${withRowid ? 'COALESCE(id,rowid)' : 'id'} AS id, user_agent, created_at, last_seen_at, expires_at, (token_hash=?2) AS is_cur143 FROM sessions WHERE user_id=?1 ORDER BY is_cur143 DESC, ${withRowid ? 'COALESCE(id,rowid)' : 'id'} DESC LIMIT 201`, user.id, curHash143);
+      let raw143;
+      try { raw143 = await list143(true); }
+      catch (e) { if (!/no such column: rowid|has no column named rowid/i.test(String(e?.message || ''))) throw e;
+        raw143 = await list143(false); }
+      const rows = raw143.filter((s) => parseTsMs(s.expires_at) > Date.now()); // 96/5070 korrupt/abgelaufen nie als aktiv
       return json(200, { ok: true, truncated: rows.length > 100,
-        sessions: rows.slice(0, 100).map((s) => ({ ...s, user_agent: safeAltText(s.user_agent, 300, '', 'profile'), last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
+        sessions: rows.slice(0, 100).map((s) => { const { is_cur143, ...rest } = s;
+          return { ...rest, user_agent: safeAltText(s.user_agent, 300, '', 'profile'), last_seen_at: s.last_seen_at || s.created_at, current: !!is_cur143 }; }) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
       if (!(await rateOk(env, user, `session-revoke:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
@@ -8610,7 +8777,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (hasForeignField(body, ['id', 'all', 'all_sessions', 'revoke_all']))
         return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts abgemeldet.');
       if (!Number.isSafeInteger(body.id) || body.id <= 0) return fail(400, 'invalid_id', 'Ungültige Sitzung.');
-      const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', body.id, user.id);
+      let r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', body.id, user.id);
+      // 143/9706: Liste meldet Alt-Zeilen per rowid (id NULL) -
+      // Widerruf muss dieselbe Zeile treffen, sonst 404-Fake.
+      if (!r.meta?.changes) {
+        try { r = await run(env, 'DELETE FROM sessions WHERE rowid=?1 AND id IS NULL AND user_id=?2', body.id, user.id); }
+        catch { /* WITHOUT ROWID: id oben war die Wahrheit */ }
+      }
       if (!r.meta?.changes) return fail(404, 'not_found', 'Sitzung nicht gefunden.');
       return json(200, { ok: true });
     }
@@ -8663,6 +8836,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if ((kind && !TX_KINDS.includes(kind))
           || ['limit', 'offset', 'cursor', 'page'].some((f) => url.searchParams.has(f)))
         return fail(400, 'transactions_unsupported', 'Unbekannte Buchungsart oder Seitenangabe; die Liste zeigt fest die neuesten 200 Buchungen.');
+      // 142/9668: wallet_transactions nach Ready gedroppt =
+      // Verlauf dauerhaft partial/unavailable. Erst heilen
+      // (Stand wird nie angefasst), dann ehrlich lesen.
+      try { const wt142 = await first(env,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='wallet_transactions'");
+        if (!wt142) await ensureWalletTables(env, true);
+      } catch { /* Quelle meldet unten ehrlich partial */ }
       // 93/4765: fehlende Quelle nicht als "keine Buchungen"
       // verkaufen - Teilstand ehrlich als partial melden.
       const unavailable = [];
@@ -8693,10 +8873,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const extra = want('live_extra') ? await src('live-extra', `SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,action AS detail
         FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
-      const treasure = want('live_treasure') ? await src('treasure', `SELECT id,'live_treasure' AS kind,coins AS coins_delta,
+      // 142/9668: live_treasure_claims hat keine id-Spalte -
+      // Verlauf war immer partial/unavailable. rowid ist die ID.
+      const treasure = want('live_treasure') ? await src('treasure', `SELECT rowid AS id,'live_treasure' AS kind,coins AS coins_delta,
         0 AS diamonds_delta,NULL AS coins_after,NULL AS diamonds_after,created_at,
         'Schatztruhe' AS detail
-        FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+        FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY rowid DESC LIMIT 201`, user.id) : [];
       // Snapshot 42: Geschenk-Events (0 Delta, Entitlement) und alte
       // Legacy-Admin-Anpassungen gehoeren auch in den Verlauf.
       const giftSent = want('gift_sent') ? await src('gift', `SELECT id,'gift_sent' AS kind,0 AS coins_delta,0 AS diamonds_delta,
@@ -8802,6 +8984,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         // ungedrosselt - grosszuegig, Panel laedt mehrere auf einmal.
         if (!(await rateOk(env, user, `admin-read:${user.id}`, 120, 60)))
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.', { retry_after_seconds: 60 }); // 125/7955
+        // 142/9661: reports-Drop heilen statt Liste dauerhaft 503.
+        try { const rp142 = await first(env,
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='reports'");
+          if (!rp142) await ensureAuthTables(env, true);
+        } catch { /* Query unten meldet ehrlich */ }
         const rows = await all(env,
           `SELECT r.id,r.reason,r.details,r.context,r.target_type,r.target_id,r.status,r.created_at,
                   rep.username AS reporter, tgt.username AS target,

@@ -1,3 +1,8 @@
+// Snapshot 142 / KI7 (9661-9670): Haupt-Admin-Name in Compat
+// mit allen Unsichtbar-Zeichen wie app.js (Soft-Hyphen & Co.
+// degradierten MrFlammenfurz in der DB auf Moderator) +
+// Dirty-Probe konvergiert fuer diese Schreibweisen;
+// shop/premium ans app.js (Premium-Status/503 statt Legacy-404).
 // Snapshot 138 / KI1 (9201-9210), Zielversion 2027.01.02-134
 // (globale Version-Dateien: Integrator): View statt Kern-
 // Tabelle und Junk-Index (nicht unique/falsche Spalten/WHERE)
@@ -454,7 +459,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-134'; // 138/9201 KI1
+export const FLIVANTO_VERSION = '2027.01.02-139'; // 143/KI10
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -728,6 +733,19 @@ function compatColumnsFromSql(sql){
   }
   return cols;
 }
+// 142/9670: exakt app.js-isMainAdmin-Schreibweisen (NFKC-
+// Vollbreite + alle Unsichtbar-Zeichen inkl. Soft-Hyphen
+// U+00AD/Arabic/Combining/Bidi) - sonst degradierte die
+// Normalisierung den echten Haupt-Admin in der DB.
+function compatMainNameSql142(){
+  let e=`CAST(COALESCE(username,'') AS TEXT)`;
+  for(const cp of [173,1564,6158,8203,8204,8205,8206,8207,8288,65279,
+    8234,8235,8236,8237,8238,8294,8295,8296,8297])
+    e=`replace(${e},char(${cp}),'')`;
+  for(const ch of 'mrflaenuz'){const i=ch.charCodeAt(0)-97;
+    e=`replace(${e},'${String.fromCharCode(0xff41+i)}','${ch}')`;
+    e=`replace(${e},'${String.fromCharCode(0xff21+i)}','${ch}')`;}
+  return `lower(trim(${e}))`;}
 async function compatState(env,withDirty){
   const names=[...new Set([...COMPAT_DDL.map(d=>d[0]),...COMPAT_PROBE_TABLES])];
   const {results}=await env.DB.prepare(
@@ -749,7 +767,7 @@ async function compatState(env,withDirty){
     try{
       // 134/8866: fremdes is_admin/is_main_admin/admin_mode=1
       // und Bot-Flag-Junk sind auch dirty (blieben sonst stehen).
-      const row=await env.DB.prepare(`SELECT 1 AS d WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (COALESCE(lower(trim(username)),'')<>'mrflammenfurz' AND (role IN ('admin','superadmin') OR is_admin<>0 OR is_main_admin<>0)) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1) OR typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(username)) NOT GLOB 'testbot*[^0-9]*' AND CAST(substr(lower(trim(username)),8) AS INTEGER) BETWEEN 1 AND 50 AND lower(trim(username))='testbot'||CAST(substr(lower(trim(username)),8) AS INTEGER) AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid')))`).first();
+      const row=await env.DB.prepare(`SELECT 1 AS d WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (COALESCE(${compatMainNameSql142()},'')<>'mrflammenfurz' AND (role IN ('admin','superadmin') OR is_admin<>0 OR is_main_admin<>0)) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1) OR typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(username)) NOT GLOB 'testbot*[^0-9]*' AND CAST(substr(lower(trim(username)),8) AS INTEGER) BETWEEN 1 AND 50 AND lower(trim(username))='testbot'||CAST(substr(lower(trim(username)),8) AS INTEGER) AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid')))`).first();
       dirty=!!row;
     }catch(e){dirty=true;}
   }
@@ -791,12 +809,7 @@ function compatNormalizeSqls(){
       AND CAST(${c} AS REAL)>0))`};
   // 97/5161: Haupt-Admin-Name jede Schreibweise (Vollbreite der
   // Buchstaben von mrflammenfurz, Zero-Width, Trenner/Leerzeichen).
-  const mainName=(()=>{let e=`CAST(COALESCE(username,'') AS TEXT)`;
-    for(const cp of [8203,8204,8205,8206,8207,8288,65279])e=`replace(${e},char(${cp}),'')`;
-    for(const ch of 'mrflaenuz'){const i=ch.charCodeAt(0)-97;
-      e=`replace(${e},'${String.fromCharCode(0xff41+i)}','${ch}')`;
-      e=`replace(${e},'${String.fromCharCode(0xff21+i)}','${ch}')`;}
-    return `lower(trim(${e}))`})(); /* 108/6257 Trenner bleiben */
+  const mainName=compatMainNameSql142(); /* 108/6257 Trenner bleiben, 142/9670 alle Unsichtbar-Zeichen */
   const roleText=`trim(lower(trim(COALESCE(role,''))),'._- ')`;
   const roleNum=(n)=>`((${roleText} GLOB '[0-9]*' OR ${roleText} GLOB '+[0-9]*')
     AND ${roleText} NOT GLOB '*[^0-9.+]*' AND ${roleText} NOT GLOB '*.*.*'
@@ -2619,6 +2632,9 @@ export async function handleRequest(request,env){
     // (dortige Route ^/api/(dating/)?matches/...), LEGACY_PREFIX
     // 'dating/' schluckte ihn vorher als Legacy-404.
     if(/^dating\/matches\/\d+\//.test(guardPath)) return handleNew(req,env);
+    // 142/9669: shop/premium* ist Premium-Status/503 (app.js),
+    // Legacy-shop/ schluckte es als generisches 404.
+    if(/^shop\/premium([-/_]|$)/.test(guardPath)) return handleNew(req,env);
     if(LEGACY_EXACT.has(guardPath)||LEGACY_ADMIN_EXACT.has(guardPath)||LEGACY_PREFIX.some(p=>guardPath.startsWith(p))) return handleLegacy({request:req,env});
     return handleNew(req,env);};
   let response=await dispatch(dispatchReq135);
