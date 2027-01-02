@@ -1,3 +1,10 @@
+// Snapshot 145 (KI6 9951-9960): genau 8 Spiele, EIN
+// Zauber-Wuerfel Mitte (145-Klassen/data-center-die145,
+// Modul FlivantoMensch3D145, rollCenterDie145/knock145/
+// cancel145), gerade ueber Brett+zurueck, Figuren um+
+// gleiches Feld auf, sequentiell, 10s, Haus-Wuerfel weg,
+// Raum Tab/App/Back beendet genau 1, mensch3d145.js
+// statt 144, Version -141, Refs ?v=141. Basis 144:
 // Snapshot 144 (KI5, 9841-9850): genau 8 Spiele,
 // EIN Zauber-Wuerfel Mitte (144-Klassen/data-center-
 // die144, Modul FlivantoMensch3D144, rollCenterDie144/
@@ -6295,7 +6302,7 @@
       // neuen Raum (Morph-Knoten). Modul-Cancel macht reset().
       if (typeof cancelCenterDieRoll137 === 'function')
         cancelCenterDieRoll137(document);
-      document.querySelectorAll('.magic-spark144,.magic-spark143,' +
+      document.querySelectorAll('.magic-spark145,.magic-spark144,.magic-spark143,' +
         '.magic-spark142,.magic-spark141,' +
         '.magic-spark140,.magic-spark139,' +
         '.magic-spark138,.magic-spark137,.magic-spark135').forEach(function (sp137) {
@@ -6313,7 +6320,7 @@
           tok.classList.remove('kicking106');
           tok.classList.remove('blitz-hit106');
           // 137: Knock-Klassen/Delay nie in neuen Raum.
-          tok.classList.remove('dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141'); // 141
+          tok.classList.remove('dice-knocked145','dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141'); // 141
           tok.classList.remove('dice-knocked140');
           tok.classList.remove('dice-knocked139');
           tok.classList.remove('dice-knocked134');
@@ -6322,7 +6329,7 @@
           tok._knock130Gen = (tok._knock130Gen || 0) + 1;
           tok._knock133Gen = (tok._knock133Gen || 0) + 1;
           if (tok.style && tok.style.removeProperty) {
-            tok.style.removeProperty('--knock144-delay'); tok.style.removeProperty('--knock143-delay'); tok.style.removeProperty('--knock142-delay'); tok.style.removeProperty('--knock141-delay');
+            tok.style.removeProperty('--knock145-delay'); tok.style.removeProperty('--knock144-delay'); tok.style.removeProperty('--knock143-delay'); tok.style.removeProperty('--knock142-delay'); tok.style.removeProperty('--knock141-delay');
             tok.style.removeProperty('--knock140-delay');
             tok.style.removeProperty('--knock139-delay');
             tok.style.removeProperty('--knock130-delay');
@@ -6819,7 +6826,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D144 || // 144
+  var mensch3d120 = window.FlivantoMensch3D145 || // 145
+    window.FlivantoMensch3D144 || // 144
     window.FlivantoMensch3D143 ||
     window.FlivantoMensch3D142 ||
     window.FlivantoMensch3D141 || // 141
@@ -7955,8 +7963,8 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
-        '<div class="mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d142="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d145-wrap mensch3d144-wrap mensch3d143-wrap mensch3d142-wrap mensch3d141-wrap mensch3d140-wrap mensch3d139-wrap mensch3d138-wrap mensch3d137-wrap mensch3d134-wrap mensch3d133-wrap mensch3d132-wrap mensch3d130-wrap mensch3d129-wrap mensch3d128-wrap mensch3d125-wrap mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d145="1" data-mensch3d144="1" data-mensch3d143="1" data-mensch3d142="1" data-mensch3d141="1" data-mensch3d140="1" data-mensch3d139="1" data-mensch3d138="1" data-mensch3d137="1" data-mensch3d134="1" data-mensch3d133="1" data-mensch3d132="1" data-mensch3d130="1" data-mensch3d129="1" data-mensch3d128="1" data-mensch3d125="1" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -8130,7 +8138,7 @@
   // dabei exakt auf ihrem Feld (left/top nie angefasst).
   function cancelCenterDieRoll137(root137) {
     if (!root137 || !root137.querySelectorAll) return;
-    root137.querySelectorAll('.ludo-center-die144,.ludo-center-die143,' +
+    root137.querySelectorAll('.ludo-center-die145,.ludo-center-die144,.ludo-center-die143,' +
         '.ludo-center-die142,.ludo-center-die141,' +
       '.ludo-center-die140,.ludo-center-die139,' +
       '.ludo-center-die138,.ludo-center-die137,' +
@@ -8156,7 +8164,7 @@
           tok137._knock133Gen =
             (tok137._knock133Gen || 0) + 1;
           if (tok137.classList) {
-            tok137.classList.remove('dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
+            tok137.classList.remove('dice-knocked145','dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
             tok137.classList.remove('dice-knocked140');
             tok137.classList.remove('dice-knocked139');
             tok137.classList.remove('dice-knocked134');
@@ -8164,7 +8172,7 @@
             tok137.classList.remove('dice-knocked129');
           }
           if (tok137.style && tok137.style.removeProperty) {
-            tok137.style.removeProperty('--knock144-delay'); tok137.style.removeProperty('--knock143-delay'); tok137.style.removeProperty('--knock142-delay'); tok137.style.removeProperty('--knock141-delay');
+            tok137.style.removeProperty('--knock145-delay'); tok137.style.removeProperty('--knock144-delay'); tok137.style.removeProperty('--knock143-delay'); tok137.style.removeProperty('--knock142-delay'); tok137.style.removeProperty('--knock141-delay');
             tok137.style.removeProperty('--knock140-delay');
             tok137.style.removeProperty('--knock139-delay');
             tok137.style.removeProperty('--knock130-delay');
@@ -8172,7 +8180,7 @@
         });
         c137._dieKnockToks137 = [];
         if (c137.classList) {
-          c137.classList.remove('dice-rolling144','dice-rolling143','dice-rolling142','dice-rolling141');
+          c137.classList.remove('dice-rolling145','dice-rolling144','dice-rolling143','dice-rolling142','dice-rolling141');
           c137.classList.remove('dice-rolling140');
           c137.classList.remove('dice-rolling139');
           c137.classList.remove('dice-rolling134');
@@ -8219,7 +8227,10 @@
     // lokaler Fallback unten, gleiche Linie/Zeit. Vorher
     // gab das blinde return false den Roll einfach auf.
     var rolled138 = false;
-    if (mensch3d120 && mensch3d120.rollCenterDie144)
+    if (mensch3d120 && mensch3d120.rollCenterDie145)
+      rolled138 = mensch3d120.rollCenterDie145(box,
+        { reduced: reducedMotion() });
+    else if (mensch3d120 && mensch3d120.rollCenterDie144)
       rolled138 = mensch3d120.rollCenterDie144(box,
         { reduced: reducedMotion() });
     else if (mensch3d120 && mensch3d120.rollCenterDie142)
@@ -8251,7 +8262,7 @@
         { reduced: reducedMotion() });
     if (rolled138) return true;
     var center134 = box && box.querySelector(
-      '.ludo-center-die144,.ludo-center-die143,.ludo-center-die142,' +
+      '.ludo-center-die145,.ludo-center-die144,.ludo-center-die143,.ludo-center-die142,' +
       '.ludo-center-die141,.ludo-center-die140,' +
       '.ludo-center-die139,.ludo-center-die138,' +
       '.ludo-center-die137,.ludo-center-die135,' +
@@ -8264,7 +8275,7 @@
     // wieder sichtbar (Morph-Dupe war display:none,
     // sonst NULL statt EIN Wuerfel in der Mitte).
     if (box.querySelectorAll)
-      box.querySelectorAll('.ludo-center-die144,.ludo-center-die143,' +
+      box.querySelectorAll('.ludo-center-die145,.ludo-center-die144,.ludo-center-die143,' +
         '.ludo-center-die142,.ludo-center-die141,' +
         '.ludo-center-die140,.ludo-center-die139,' +
         '.ludo-center-die138,.ludo-center-die137,' +
@@ -8362,7 +8373,7 @@
       center134._dieRollTimers137.push(id137);
       return id137;
     };
-    center134.classList.add('dice-rolling144','dice-rolling143','dice-rolling142','dice-rolling141');
+    center134.classList.add('dice-rolling145','dice-rolling144','dice-rolling143','dice-rolling142','dice-rolling141');
     center134.classList.add('dice-rolling140');
     center134.classList.add('dice-rolling139');
     center134.classList.add('dice-rolling138');
@@ -8402,7 +8413,7 @@
     }
     timer137(function () {
       if (die134._rollGen117 !== gen134) return;
-      center134.classList.remove('dice-rolling144','dice-rolling143','dice-rolling142','dice-rolling141');
+      center134.classList.remove('dice-rolling145','dice-rolling144','dice-rolling143','dice-rolling142','dice-rolling141');
       center134.classList.remove('dice-rolling140');
       center134.classList.remove('dice-rolling139');
       center134.classList.remove('dice-rolling138');
@@ -8432,7 +8443,7 @@
         var sf134 = st134 <= LEG134 ? ease134(slu134)
           : 1 - ease134(slu134);
         var spark134 = document.createElement('span');
-        spark134.className = 'magic-spark144 magic-spark143 magic-spark142 ' +
+        spark134.className = 'magic-spark145 magic-spark144 magic-spark143 magic-spark142 ' +
           'magic-spark141 magic-spark140 ' +
           'magic-spark139 magic-spark138 magic-spark137 ' +
           'magic-spark135 ' +
@@ -8503,19 +8514,19 @@
         timer137(function () {
           if (tok._knock130Gen !== genTok134) return;
           if (tok.style.setProperty) {
-            tok.style.setProperty('--knock144-delay', '0ms'); tok.style.setProperty('--knock143-delay', '0ms'); tok.style.setProperty('--knock142-delay', '0ms'); tok.style.setProperty('--knock141-delay', '0ms');
+            tok.style.setProperty('--knock145-delay', '0ms'); tok.style.setProperty('--knock144-delay', '0ms'); tok.style.setProperty('--knock143-delay', '0ms'); tok.style.setProperty('--knock142-delay', '0ms'); tok.style.setProperty('--knock141-delay', '0ms');
             tok.style.setProperty('--knock140-delay', '0ms');
             tok.style.setProperty('--knock139-delay', '0ms');
             tok.style.setProperty('--knock130-delay', '0ms');
           }
-          tok.classList.remove('dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
+          tok.classList.remove('dice-knocked145','dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
           tok.classList.remove('dice-knocked140');
           tok.classList.remove('dice-knocked139');
           tok.classList.remove('dice-knocked134');
           tok.classList.remove('dice-knocked130');
           tok.classList.remove('dice-knocked129');
           void tok.offsetWidth; // Animations-Neustart
-          tok.classList.add('dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
+          tok.classList.add('dice-knocked145','dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
           tok.classList.add('dice-knocked140');
           tok.classList.add('dice-knocked139');
           tok.classList.add('dice-knocked134');
@@ -8524,14 +8535,14 @@
         }, delay134);
         timer137(function () {
           if (tok._knock130Gen !== genTok134) return;
-          tok.classList.remove('dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
+          tok.classList.remove('dice-knocked145','dice-knocked144','dice-knocked143','dice-knocked142','dice-knocked141');
           tok.classList.remove('dice-knocked140');
           tok.classList.remove('dice-knocked139');
           tok.classList.remove('dice-knocked134');
           tok.classList.remove('dice-knocked130');
           tok.classList.remove('dice-knocked129');
           if (tok.style.removeProperty) {
-            tok.style.removeProperty('--knock144-delay'); tok.style.removeProperty('--knock143-delay'); tok.style.removeProperty('--knock142-delay'); tok.style.removeProperty('--knock141-delay');
+            tok.style.removeProperty('--knock145-delay'); tok.style.removeProperty('--knock144-delay'); tok.style.removeProperty('--knock143-delay'); tok.style.removeProperty('--knock142-delay'); tok.style.removeProperty('--knock141-delay');
             tok.style.removeProperty('--knock140-delay');
             tok.style.removeProperty('--knock139-delay');
             tok.style.removeProperty('--knock130-delay');
@@ -12471,10 +12482,11 @@
       // Vorher fehlte der Wuerfel dann ganz auf dem Brett.
       var diceLayer109 = '<div class="ludo-dice-layer109" ' +
         'aria-label="Ein Würfel in der Brettmitte in der Farbe des Spielers, der dran ist">' +
-        ('<div class="ludo-house-die109 ludo-center-die144 ludo-center-die143 ludo-center-die142 ludo-center-die141 ludo-center-die140 ludo-center-die139 ludo-center-die138 ludo-center-die137 ludo-center-die135 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
+        ('<div class="ludo-house-die109 ludo-center-die145 ludo-center-die144 ludo-center-die143 ludo-center-die142 ludo-center-die141 ludo-center-die140 ludo-center-die139 ludo-center-die138 ludo-center-die137 ludo-center-die135 ludo-center-die134 ludo-center-die130 ludo-center-die129' +
             (centerGlow137 ? ' active' : ' inactive') +
             (centerMine129 ? ' mine' : '') +
-            '" data-center-die144="1"' +
+            '" data-center-die145="1"' +
+            ' data-center-die144="1"' +
             ' data-center-die143="1"' +
             ' data-center-die142="1"' +
             ' data-center-die141="1"' +
@@ -16305,7 +16317,48 @@
         hits144[1] === 540 &&
         games.length === 8 && catalogOk;
     }
-    var ok = catalogOk && games.length === 8 && ludoOk144 &&
+    // Snapshot 145: mensch3d145 + 144-Aliase + Node-Stubs.
+    var ludoOk145 = false;
+    if (mensch3d120 && mensch3d120.diceRollPlan145) {
+      var plan145 = mensch3d120.diceRollPlan145(1, 360);
+      var hits145 = mensch3d120.diceHitTimes145(
+        plan145, 64.5, 38.5);
+      var f145 = mensch3d120.diceFaces145;
+      ludoOk145 =
+        mensch3d120.version145 === 145 &&
+        mensch3d120.appVersion145 === '2027.01.02-141' &&
+        mensch3d120.version144 === 144 &&
+        mensch3d120.boardDice145 === false &&
+        mensch3d120.houseDice145 === false &&
+        mensch3d120.dice145.count === 1 &&
+        mensch3d120.dice145.position === 'center' &&
+        mensch3d120.turn145.turnMs === 10000 &&
+        mensch3d120.touch145.minPx >= 48 &&
+        typeof mensch3d120.rollCenterDie145 ===
+          'function' &&
+        typeof mensch3d120.rollCenterDie144 ===
+          'function' &&
+        typeof mensch3d120.knock145 === 'function' &&
+        typeof mensch3d120.cancelDieRoll145 ===
+          'function' &&
+        typeof mensch3d120.sync === 'function' &&
+        typeof mensch3d120.queueState === 'function' &&
+        f145.front + f145.back === 7 &&
+        f145.left + f145.right === 7 &&
+        f145.top + f145.bottom === 7 &&
+        plan145.straight === true &&
+        plan145.orbit === false &&
+        plan145.travelMs + plan145.settleMs === 980 &&
+        plan145.samples[0].x === 50 &&
+        plan145.samples[plan145.samples.length - 1].x ===
+          50 &&
+        hits145.length === 2 && hits145[0] === 180 &&
+        hits145[1] === 540 &&
+        mensch3d120.knockPose145(240, 0).lean === 0 &&
+        games.length === 8 && catalogOk;
+    }
+    var ok = catalogOk && games.length === 8 && ludoOk145 &&
+      ludoOk144 &&
       ludoOk143 &&
       ludoOk141 &&
       ludoOk138 &&
@@ -16339,6 +16392,7 @@
       ludoOk122: ludoOk122, ludoOk123: ludoOk123,
       ludoOk124: ludoOk124, ludoOk125: ludoOk125,
       ludoOk126: ludoOk126, ludoOk138: ludoOk138,
+      ludoOk145: ludoOk145, ludoOk144: ludoOk144,
       ludoOk143: ludoOk143, ludoOk141: ludoOk141,
       webgl107: mensch3d120 ? mensch3d120.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
