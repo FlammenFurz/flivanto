@@ -1094,3 +1094,7 @@ body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),trans
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 .card,button{border-radius:18px}
+/*146 Match-Modal Glas-Neon kein CDN*/
+.flv-match-modal146{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(5,2,20,.72);backdrop-filter:blur(10px)}
+.flv-match-modal-box146{width:min(420px,100%);text-align:center;padding:26px 20px;border-radius:26px;color:#fff;background:linear-gradient(155deg,rgba(255,46,136,.28),rgba(139,29,255,.24) 55%,rgba(34,200,255,.20));border:1px solid rgba(255,150,210,.55);box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 34px rgba(255,46,136,.35)}
+@media(prefers-reduced-transparency:reduce){.flv-match-modal146{backdrop-filter:none}.flv-match-modal-box146{background:#1b0f3d}}

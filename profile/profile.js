@@ -745,6 +745,10 @@
   function avatar(u, sm) {
     var name = safeDisplayName(u) || '?'; /* 122/7645 kein Schild-Initial */
     var url = avatarUrlOf(u);
+    /* 146: kleine Avatare als echtes Thumbnail (?thumb=1,
+       Server faellt ehrlich aufs Hauptbild zurueck) + lazy. */
+    if (sm && url && /\/profile\/avatar\//.test(url))
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + 'thumb=1';
     /* 137/9135: kein Referrer an fremde Bild-Hosts, kleine
        Avatare lazy (Hero gross bleibt sofort). */
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
@@ -2324,7 +2328,17 @@
         return;
       }
       var kb = Math.max(1, Math.round(dataUrl.length * 3 / 4 / 1024));
-      onUpload(dataUrl).then(function (msg) {
+      /* 146: kleines WebP-Thumbnail (96px) aus demselben
+         Zuschnitt, damit Listen nicht das grosse Bild laden. */
+      var thumbDataUrl = null;
+      try {
+        var tc = document.createElement('canvas');
+        tc.width = 96;
+        tc.height = Math.max(1, Math.round(96 * canvas.height / canvas.width));
+        tc.getContext('2d').drawImage(canvas, 0, 0, tc.width, tc.height);
+        thumbDataUrl = canvasDataUrl(tc, 80000);
+      } catch (e) { thumbDataUrl = null; }
+      onUpload(dataUrl, thumbDataUrl).then(function (msg) {
         status.textContent = msg + ' (' + kb + ' KB hochgeladen)';
       }).catch(function (e) {
         /* 1816: "laut Server gespeichert, laedt nicht" nicht als
@@ -2399,7 +2413,7 @@
   }
   /* Vertrag: POST /profile/avatar|banner {data_url}; die Antwort muss
      die neue avatar_url/banner_url liefern, sonst kein Erfolg. */
-  function uploadProfileImage(kind, dataUrl) {
+  function uploadProfileImage(kind, dataUrl, thumbDataUrl) {
     var key = kind === 'avatar' ? 'avatar_url' : 'banner_url';
     /* Snapshot 80 (3463): Gesendet wird nur das lokal per Canvas
        neu kodierte WebP/JPEG - nie die Originaldatei und nie ein
@@ -2412,8 +2426,13 @@
       return Promise.reject(new Error(
         'Bild konnte nicht sicher vorbereitet werden.'));
     }
+    var uploadBody146 = { data_url: dataUrl };
+    if (typeof thumbDataUrl === 'string' &&
+        /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
+          .test(thumbDataUrl))
+      uploadBody146.thumb_data_url = thumbDataUrl;
     return api('/profile/' + kind, { method: 'POST', timeoutMs: 20000,
-      body: { data_url: dataUrl } }).then(function (data) {
+      body: uploadBody146 }).then(function (data) {
         /* Snapshot 61 (1561): alle Echo-Quellen pruefen - eine
            fremde/kaputte Erstquelle darf das eigene gueltige Echo
            aus profile/user nicht verdecken. */
@@ -3130,13 +3149,10 @@
         /* 114/6859: immer die echte Adresse teilen, nie
            location.origin (fremde/gespiegelte Domain wuerde
            sonst weiterverbreitet; eigene Domain gibt es nicht). */
-        var shareUrl = 'https://flivanto.pages.dev/';
-        var text = 'Ich bin @' + (me.username || '') + ' auf Flivanto 🔥 ' + shareUrl;
-        /* 121/7542: wie Einladung - Fehler nicht stumm. */
-        if (typeof shareOrCopy === 'function') {
-          shareOrCopy('Flivanto', text, shareUrl,
-            'Profil-Link kopiert.');
-        } else toast(text);
+        /* 146 Zusatz: echte Share-Card (Canvas-PNG, Glass-Neon,
+           Wuerfel-Pips, nur echte Zahlen) statt nur Text;
+           Fallback Download, dann Text/Kopieren wie bisher. */
+        shareProfileCard146(me, st);
       });
       el.querySelectorAll('[data-profile-retry]').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -3477,16 +3493,16 @@
        sichtbar genau den Editor (genau eins zurueck). */
     navPrune();
     bindCounters(slot);
-    bindImagePicker('avatar', 512, 512, function (dataUrl) {
-      return uploadProfileImage('avatar', dataUrl).then(function () {
+    bindImagePicker('avatar', 512, 512, function (dataUrl, thumbDataUrl) {
+      return uploadProfileImage('avatar', dataUrl, thumbDataUrl).then(function () {
         toast('✅ Profilbild gespeichert.');
         stashEditDraft();
         refresh('profile');
         return '✅ Profilbild gespeichert.';
       });
     });
-    bindImagePicker('banner', 1280, 427, function (dataUrl) {
-      return uploadProfileImage('banner', dataUrl).then(function () {
+    bindImagePicker('banner', 1280, 427, function (dataUrl, thumbDataUrl) {
+      return uploadProfileImage('banner', dataUrl, thumbDataUrl).then(function () {
         toast('✅ Banner gespeichert.');
         stashEditDraft();
         refresh('profile');
@@ -3819,11 +3835,11 @@
   function fmtNum(v) {
     var n = numVal(v);
     /* 132/8682: negativ ist kein Stand/Preis/Zaehler. */
-    if (n != null && n < 0) return '–';
+    if (n != null && n < 0) return '…'; /*146/10061 Zahlen kein '-'*/
     /* 129/8341 Overflow: >MAX_SAFE ehrlich unbekannt statt gerundeter Riesen-Zahl */
-    if (n != null && Math.abs(n) > Number.MAX_SAFE_INTEGER) return '–';
+    if (n != null && Math.abs(n) > Number.MAX_SAFE_INTEGER) return '…';
     if (n === 0) n = 0; /* 125/7942: -0 ist 0, nie negativ zeigen */
-    if (n == null) return '–';
+    if (n == null) return '…';
     var s = n.toLocaleString('de-DE',
       { maximumFractionDigits: 15 }); /* 5754: Kleinststand != 0 */
     /* 122/7642: 4e-16 rundete auf '0', obwohl Stand >0 und
@@ -3835,8 +3851,8 @@
     var n = numVal(v);
     /* 132/8682: unbekannt (null/NaN/Text) war 0,00 EUR,
        weil Math.round(null*100)===0 - nie Fake-0. */
-    if (n == null || n < 0) return '–';
-    if (Math.abs(n) > Number.MAX_SAFE_INTEGER) return '–'; /* 129/8341 */
+    if (n == null || n < 0) return '…';
+    if (Math.abs(n) > Number.MAX_SAFE_INTEGER) return '…'; /* 129/8341 */
     if (n === 0 || Math.round(n * 100) === 0) n = 0; /* 125/7942 + 126/8042 kein -0,00 */
     return n.toLocaleString('de-DE',
       { style: 'currency', currency: 'EUR' });
@@ -4463,7 +4479,7 @@
   }
   function fmtCount(v) {
     var n = countVal(v); /* 122/7641 dt. Tausender wie statsFrom */
-    return n != null && n >= 0 ? fmtNum(n) : '–';
+    return n != null && n >= 0 ? fmtNum(n) : '…'; /*146/10061*/
   }
   /* Snapshot 101 (5551): Coins ganz, Diamanten auch Bruchteil,
      nie negativ - sonst unbekannt ('–'), nie Guthaben. */
@@ -5279,6 +5295,8 @@
       '<p class="flv-note">Andere Geräte werden dabei abgemeldet.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-pw-save">Passwort ändern</button></div>' +
       '</div></details>' +
+      '<details class="flv-acc" id="flv-zusatz146-acc"><summary>🎁 Freunde einladen · Tipps · Dezent · Datenschutz</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
       '<div class="flv-row"><button class="flv-btn alt" id="flv-export-btn">⬇️ Meine Daten exportieren</button></div>' +
       '<div class="flv-row"><button class="flv-btn alt" id="flv-logout-btn">🚪 Abmelden</button>' +
       '<button class="flv-btn alt" id="flv-logout-all-btn">🚪 Überall abmelden</button></div>' +
@@ -5340,6 +5358,14 @@
           '<details class="flv-acc" id="flv-admin-mod-acc"><summary>⚠️ Verwarnungen, Sperren &amp; Einsprüche</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
           '<details class="flv-acc" id="flv-admin-support-acc"><summary>🛟 Support &amp; Bug-Reports</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-kpi146-acc"><summary>📊 KPI (echte DB-Zahlen)</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-flags146-acc"><summary>🚩 Feature-Flags / A-B</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-live146-acc"><summary>🔴 Live verwalten</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-retention146-acc"><summary>🧹 Löschfristen / Fehler-Monitoring</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
           '<details class="flv-acc" id="flv-admin-audit-acc"><summary>📜 Admin-Protokoll</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details></div>'
@@ -6308,7 +6334,7 @@
             t.detail !== strVal(t.title)
             ? ' · ' + t.detail.replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
-          '</span><b>' + esc(parts.join(' · ') || (decVal(t.coins_delta) != null && decVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
+          '</span><b>' + esc(parts.join(' · ') || (decVal(t.coins_delta) != null && decVal(t.diamonds_delta) != null ? '0' : '…')) + '</b></div>';
       }).join('') + (isTrunc(r)
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
         : '<p class="flv-note">' + (txKind
@@ -7598,8 +7624,8 @@
           : 'keine') +
         (nextStrike ? kvRow('Nächste mögliche Sperre',
           flagTrue(nextStrike.permanent) ? 'dauerhaft'
-            : fmtCount(nextStrike.days) !== '–' && numVal(nextStrike.days) > 0
-              ? fmtCount(nextStrike.days) + ' Tage' : '–') : '') +
+            : fmtCount(nextStrike.days) !== '…' && numVal(nextStrike.days) > 0
+              ? fmtCount(nextStrike.days) + ' Tage' : '…') : '') +
         (warnings.length ? warnings.map(function (w) {
           return '<div class="flv-kv"><span>⚠️ ' + esc(strVal(w.category) || 'Verwarnung') +
             (w.expires_at && fmtDate(w.expires_at)
@@ -9164,6 +9190,7 @@
     lazyDetails('flv-subs-acc', 'Abos', loadSubs);
     lazyDetails('flv-sessions-acc', 'Geräte', loadSessions);
     lazyDetails('flv-support-acc', 'Support', loadSupport);
+    lazyDetails('flv-zusatz146-acc', 'Einladen', loadZusatz146);
     var pw = $('#flv-pw-save');
     if (pw) pw.addEventListener('click', function () {
       var cur = $('#flv-pw-cur').value, n1 = $('#flv-pw-new').value,
@@ -10038,7 +10065,7 @@
           s.revoked_at !== 'false' && !!fmtDate(s.revoked_at);
         return '<div class="flv-kv"><span>🚫 @' + esc(strVal(s.username)) + ' · ' +
           (flagTrue(s.permanent) ? 'dauerhaft'
-            : validPrice(s.days) ? fmtNum(intVal(s.days)) + ' Tage' : '–') +
+            : validPrice(s.days) ? fmtNum(intVal(s.days)) + ' Tage' : '…') +
           (revoked ? ' · aufgehoben' : '') + '</span><b>' +
           esc(fmtDate(strVal(s.created_at)).split(',')[0]) + '</b></div>' +
           (!revoked
@@ -10260,6 +10287,278 @@
         else navRemove('acc:' + d.id);
       });
   }
+  /* 146 Zusatz: Invite/Tipps/Dezent/DSGVO/Creator/Refund +
+     Admin KPI/Flags/Live/Retention/Fehler-Monitoring.
+     Nur Server-Zahlen, null/unbekannt nie als 0 zeigen. */
+  function num146(v) {
+    return (typeof v === 'number' && isFinite(v))
+      ? v.toLocaleString('de-DE') : '…';
+  }
+  function loadZusatz146(body) {
+    var seq = accSeq(body);
+    Promise.all([
+      api('/me/referral').catch(function (e) { return { error: e }; }),
+      api('/me/profile-tips').catch(function (e) { return { error: e }; }),
+      api('/me/privacy').catch(function (e) { return { error: e }; }),
+      api('/wallet/refunds').catch(function (e) { return { error: e }; })
+    ]).then(function (r) {
+      if (accStale(body, seq)) return;
+      var ref = r[0], tips = r[1], priv = r[2], refunds = r[3];
+      var html = '';
+      if (ref && !ref.error && ref.code) {
+        html += '<h3>🎁 Freunde einladen</h3>' +
+          '<p class="flv-note">' + esc(ref.rule || '') + '</p>' +
+          kvRow('Dein Code', ref.code) +
+          kvRow('Belohnung', num146(ref.reward_coins) + ' Coins' +
+            (ref.reward_active ? '' : ' (gerade nicht aktiv)')) +
+          kvRow('Offen / bestätigt', num146(ref.pending) + ' / ' +
+            num146(ref.rewarded)) +
+          kvRow('Verdient', num146(ref.coins_earned) + ' Coins') +
+          '<div class="flv-row"><button class="flv-btn" ' +
+          'id="flv-ref-share146">Invite-Link teilen</button></div>';
+      } else {
+        html += '<p class="flv-note">🎁 Einladen lädt gerade nicht.</p>';
+      }
+      if (tips && !tips.error && tips.enabled) {
+        html += '<h3>✨ Profil-Tipps (' +
+          num146(tips.completeness_percent) + ' % komplett)</h3>' +
+          (arrOf(tips.fields).map(function (f) {
+            return kvRow((f.done ? '✅ ' : '⬜ ') + f.label,
+              f.done ? 'da' : 'offen');
+          }).join('')) +
+          (Array.isArray(tips.tips) && tips.tips.length
+            ? '<p class="flv-note">' + tips.tips.map(esc).join('<br>') + '</p>'
+            : '<p class="flv-note">✅ Profil komplett.</p>');
+      }
+      if (priv && !priv.error) {
+        html += '<h3>🕶️ Dezent-Modus &amp; Datenschutz</h3>' +
+          '<label class="flv-check"><input type="checkbox" ' +
+          'id="flv-discreet146"' + (priv.discreet_mode ? ' checked' : '') +
+          (priv.discreet_available ? '' : ' disabled') +
+          '> Dezent-Modus (Profil privat)</label>' +
+          '<p class="flv-note">Daten-Download: unten „Meine Daten ' +
+          'exportieren“. Konto löschen: unten mit Passwort + LÖSCHEN, ' +
+          'danach sind Konto und Sitzungen weg.</p>' +
+          '<h3>🧹 Löschfristen</h3>' +
+          arrOf(priv.retention).map(function (x) {
+            return kvRow(x.data, x.rule);
+          }).join('') +
+          '<h3>🎬 Creator</h3><p class="flv-note">' +
+          esc((priv.creator && priv.creator.message) ||
+            'Creator-Auszahlung ist nicht aktiv.') + '</p>';
+      }
+      if (refunds && !refunds.error) {
+        var list = arrOf(refunds.purchases);
+        html += '<h3>↩️ Coin-Erstattung</h3>' +
+          '<p class="flv-note">' + esc(refunds.note || '') + '</p>' +
+          (list.length ? list.map(function (p) {
+            return '<div class="flv-row"><span>' + esc(p.item_id) +
+              ' · ' + num146(p.price_amount) + ' ' +
+              esc(p.pay_currency) + '</span>' +
+              (p.refundable
+                ? '<button class="flv-btn sm alt" data-refund146="' +
+                  p.id + '">Coins zurück</button>'
+                : '<span class="flv-note">' +
+                  esc(p.refund_status || 'nicht erstattbar') +
+                  '</span>') + '</div>';
+          }).join('') : '<p class="flv-note">Keine Käufe.</p>');
+      }
+      body.innerHTML = html || '<p class="flv-note">Gerade nicht verfügbar.</p>';
+      var share = body.querySelector('#flv-ref-share146');
+      if (share && ref && ref.invite_link) {
+        share.addEventListener('click', function () {
+          var text = 'Komm zu Flivanto: ' + ref.invite_link +
+            ' (Code ' + ref.code + ')';
+          if (navigator.share) {
+            navigator.share({ title: 'Flivanto', text: text,
+              url: ref.invite_link }).catch(function () {});
+          } else if (navigator.clipboard) {
+            navigator.clipboard.writeText(text).then(function () {
+              toast('Invite-Link kopiert.');
+            }).catch(function () { toast(text); });
+          } else toast(text);
+        });
+      }
+      var disc = body.querySelector('#flv-discreet146');
+      if (disc) disc.addEventListener('change', function () {
+        var want = disc.checked; disc.disabled = true;
+        api('/me/privacy', { method: 'POST',
+          body: { discreet_mode: want } }).then(function (res) {
+          if (!echoOk(res) || res.discreet_mode !== want)
+            throw new Error('Server hat den Dezent-Modus nicht bestätigt.');
+          toast(res.message || 'Gespeichert.');
+        }).catch(function (e) {
+          disc.checked = !want; toast(e.message);
+        }).then(function () { disc.disabled = false; });
+      });
+      body.querySelectorAll('[data-refund146]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api('/wallet/refund', { method: 'POST',
+            body: { purchase_id: Number(b.getAttribute('data-refund146')) } })
+            .then(function (res) {
+              if (!echoOk(res)) throw new Error('Erstattung nicht bestätigt.');
+              toast('↩️ ' + num146(res.refunded_coins) +
+                ' Coins zurückgebucht.');
+              refreshAcc('flv-zusatz146-acc');
+              refreshAcc('flv-tx-acc');
+            }).catch(function (e) {
+              b.disabled = false; toast(e.message);
+            });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function kpiRows146(obj, labels) {
+    return labels.map(function (pair) {
+      var v = obj ? obj[pair[0]] : null;
+      return kvRow(pair[1], (typeof v === 'number' && isFinite(v))
+        ? v.toLocaleString('de-DE') +
+          (/%|percent/.test(pair[0]) ? ' %' : '') : '…');
+    }).join('');
+  }
+  function loadAdminKpi146(body) {
+    var seq = accSeq(body);
+    api('/admin/kpi').then(function (r) {
+      if (accStale(body, seq)) return;
+      body.innerHTML = '<p class="flv-note">' + esc(r.note || '') + '</p>' +
+        '<h3>Onboarding</h3>' + kpiRows146(r.onboarding, [
+          ['registered', 'Registriert (echt)'], ['verified', 'Bestätigt'],
+          ['verified_percent', 'Bestätigt %'],
+          ['dating_profiles', 'Dating-Profile'],
+          ['with_avatar', 'Mit Profilbild']]) +
+        '<h3>Match &amp; Chat</h3>' + kpiRows146(r.match, [
+          ['matches_total', 'Matches gesamt'],
+          ['matches_active', 'Matches aktiv'], ['likes', 'Likes']]) +
+        kpiRows146(r.chat, [
+          ['match_messages', 'Match-Nachrichten'],
+          ['room_messages', 'Raum-Nachrichten'],
+          ['active_senders_7d', 'Aktive Sender 7 Tage'],
+          ['active_senders_30d', 'Aktive Sender 30 Tage']]) +
+        '<h3>Retention &amp; Conversion</h3>' +
+        kpiRows146(r.retention, [
+          ['cohort_registered_7d_ago', 'Kohorte ≥7 Tage'],
+          ['active_last_7d', 'Aktiv letzte 7 Tage'],
+          ['retention_7d_percent', 'Retention 7 Tage %']]) +
+        '<p class="flv-note">' +
+        esc((r.retention && r.retention.definition) || '') + '</p>' +
+        kpiRows146(r.conversion, [
+          ['purchasers', 'Käufer'], ['premium_active', 'Premium aktiv'],
+          ['referrals_pending', 'Invite offen'],
+          ['referrals_rewarded', 'Invite belohnt']]) +
+        kpiRows146(r.live, [['live_now', 'Live jetzt']]) +
+        kpiRows146(r.support, [['support_open', 'Support offen'],
+          ['reports_open', 'Meldungen offen']]);
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadAdminFlags146(body) {
+    var seq = accSeq(body);
+    api('/admin/feature-flags').then(function (r) {
+      if (accStale(body, seq)) return;
+      body.innerHTML = '<p class="flv-note">' + esc(r.note || '') + '</p>' +
+        arrOf(r.flags).map(function (f) {
+          return '<div class="flv-row"><span><b>' + esc(f.key) +
+            '</b> ' + (f.enabled ? 'an' : 'aus') + ' · Rollout ' +
+            num146(f.rollout_percent) + ' % · A ' + num146(f.assigned_a) +
+            ' / B ' + num146(f.assigned_b) + '</span></div>' +
+            '<div class="flv-row">' +
+            '<button class="flv-btn sm alt" data-flag146="' + esc(f.key) +
+            '" data-on="1">An 100 %</button>' +
+            '<button class="flv-btn sm alt" data-flag146="' + esc(f.key) +
+            '" data-on="0">Aus</button></div>';
+        }).join('');
+      body.querySelectorAll('[data-flag146]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var on = b.getAttribute('data-on') === '1';
+          b.disabled = true;
+          api('/admin/feature-flags', { method: 'POST', body: {
+            key: b.getAttribute('data-flag146'), enabled: on,
+            rollout_percent: on ? 100 : 0 } }).then(function (res) {
+            if (!echoOk(res)) throw new Error('Flag nicht bestätigt.');
+            toast('🚩 Flag gespeichert.');
+            refreshAcc('flv-admin-flags146-acc');
+          }).catch(function (e) {
+            b.disabled = false; toast(e.message);
+          });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadAdminLive146(body) {
+    var seq = accSeq(body);
+    api('/admin/live').then(function (r) {
+      if (accStale(body, seq)) return;
+      var rooms = arrOf(r.rooms);
+      body.innerHTML = r.live_unavailable
+        ? '<p class="flv-note">Live gerade nicht verfügbar.</p>'
+        : (rooms.length ? rooms.map(function (room) {
+            return '<div class="flv-row"><span>🔴 ' + esc(room.title) +
+              ' · @' + esc(room.host) + ' · ' +
+              num146(room.participants) + ' dabei · ' +
+              num146(room.gift_coins) + ' Gift-Coins</span>' +
+              '<button class="flv-btn sm danger" data-live-end146="' +
+              esc(room.id) + '">Beenden</button></div>';
+          }).join('')
+          : '<p class="flv-note">Kein Live läuft gerade.</p>');
+      body.querySelectorAll('[data-live-end146]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api('/admin/live/' +
+            encodeURIComponent(b.getAttribute('data-live-end146')) +
+            '/end', { method: 'POST', body: {} }).then(function (res) {
+            if (!echoOk(res) || !res.ended)
+              throw new Error('Live-Beenden nicht bestätigt.');
+            toast('Live beendet.');
+            refreshAcc('flv-admin-live146-acc');
+          }).catch(function (e) {
+            b.disabled = false; toast(e.message);
+          });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadAdminRetention146(body) {
+    var seq = accSeq(body);
+    Promise.all([
+      api('/admin/retention').catch(function (e) { return { error: e }; }),
+      api('/admin/error-monitoring').catch(function (e) {
+        return { error: e }; })
+    ]).then(function (r) {
+      if (accStale(body, seq)) return;
+      var ret = r[0], mon = r[1];
+      body.innerHTML =
+        arrOf(ret.retention).map(function (x) {
+          return kvRow(x.data, x.rule);
+        }).join('') +
+        '<div class="flv-row"><button class="flv-btn" ' +
+        'id="flv-retention-run146">Fristen jetzt ausführen</button></div>' +
+        '<p class="flv-note" id="flv-retention-out146"></p>' +
+        '<h3>🧾 Fehler-Monitoring</h3>' +
+        (mon && !mon.error
+          ? kvRow('Fehlerdateien im Support',
+              num146(mon.fehlerdatei_total)) +
+            Object.keys(mon.by_status || {}).map(function (k) {
+              return kvRow('Status ' + k, num146(mon.by_status[k]));
+            }).join('') +
+            '<p class="flv-note">' + esc(mon.note || '') + '</p>'
+          : '<p class="flv-note">Monitoring lädt gerade nicht.</p>');
+      var btn = body.querySelector('#flv-retention-run146');
+      if (btn) btn.addEventListener('click', function () {
+        btn.disabled = true;
+        api('/admin/retention/run', { method: 'POST', body: {} })
+          .then(function (res) {
+            if (!echoOk(res)) throw new Error('Lauf nicht bestätigt.');
+            var out = body.querySelector('#flv-retention-out146');
+            if (out) out.textContent = 'Gelöscht: ' +
+              Object.keys(res.deleted || {}).map(function (k) {
+                return k + ' ' + num146(res.deleted[k]);
+              }).join(' · ');
+            toast('🧹 Löschfristen ausgeführt.');
+          }).catch(function (e) { toast(e.message); })
+          .then(function () { btn.disabled = false; });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
   function bindAccountSections(me) {
     root.querySelectorAll('#flv-view-profile details.flv-acc')
       .forEach(function (d) {
@@ -10330,6 +10629,10 @@
       lazyDetails('flv-admin-mod-acc', 'Verwarnungen', loadAdminMod);
       lazyDetails('flv-admin-support-acc', 'Support', loadAdminSupport);
       lazyDetails('flv-admin-audit-acc', 'Protokoll', loadAdminAudit);
+      lazyDetails('flv-admin-kpi146-acc', 'KPI', loadAdminKpi146);
+      lazyDetails('flv-admin-flags146-acc', 'Flags', loadAdminFlags146);
+      lazyDetails('flv-admin-live146-acc', 'Live', loadAdminLive146);
+      lazyDetails('flv-admin-retention146-acc', 'Loeschfristen', loadAdminRetention146);
     }
   }
 
@@ -10447,6 +10750,100 @@
   /* 121/7542: Teilen-Fehler (ausser Abbrechen) darf nicht
      stumm enden - dann Link kopieren bzw. ehrlich zeigen.
      Abbrechen (AbortError) bleibt still. */
+  /* 146 Zusatz Share-Card echt: 1080x1350 Canvas, kein CDN,
+     keine Fake-Zahlen (Follower/Gefolgt nur wenn echt bekannt),
+     Wuerfel mit echten Pips (6+1), Avatar-Buchstabe statt
+     fremdem Bild. Teilen als Datei, sonst Download, sonst Text. */
+  function shareProfileCard146(me, st) {
+    var shareUrl = 'https://flivanto.pages.dev/';
+    var uname = strVal(me && me.username).trim();
+    var text = 'Ich bin @' + uname + ' auf Flivanto \u{1F525} ' + shareUrl;
+    var fallback = function () {
+      if (typeof shareOrCopy === 'function')
+        shareOrCopy('Flivanto', text, shareUrl, 'Profil-Link kopiert.');
+      else toast(text);
+    };
+    try {
+      var c = document.createElement('canvas');
+      c.width = 1080; c.height = 1350;
+      var x = c.getContext('2d');
+      if (!x) return fallback();
+      if (!x.roundRect) x.roundRect = function (a, b, w, h) {
+        this.rect(a, b, w, h); }; /*146 alte Browser: Karte statt Text*/
+      var g = x.createLinearGradient(0, 0, 1080, 1350);
+      g.addColorStop(0, '#160a33'); g.addColorStop(0.55, '#0b0618');
+      g.addColorStop(1, '#2a0a3d');
+      x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+      x.strokeStyle = 'rgba(160,120,255,.55)'; x.lineWidth = 4;
+      x.beginPath(); x.roundRect(60, 60, 960, 1230, 48);
+      x.fillStyle = 'rgba(255,255,255,.07)'; x.fill(); x.stroke();
+      var die = function (cx, cy, size, val, col) {
+        x.save(); x.translate(cx, cy); x.rotate(-0.12);
+        x.beginPath(); x.roundRect(-size / 2, -size / 2, size, size, size * 0.22);
+        x.fillStyle = 'rgba(255,255,255,.12)'; x.fill();
+        x.strokeStyle = col; x.lineWidth = 5; x.stroke();
+        var pos = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]],
+          3: [[-1, -1], [0, 0], [1, 1]],
+          4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+          5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
+          6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] }[val];
+        x.fillStyle = col;
+        pos.forEach(function (q) {
+          x.beginPath();
+          x.arc(q[0] * size * 0.26, q[1] * size * 0.26, size * 0.085, 0, 7);
+          x.fill();
+        });
+        x.restore();
+      };
+      die(880, 230, 170, 6, '#ff4fd8');
+      die(720, 360, 120, 1, '#37e0ff');
+      x.textAlign = 'center'; x.fillStyle = '#ffffff';
+      x.font = '800 92px system-ui,sans-serif';
+      x.fillText('Flivanto', 540, 300);
+      x.font = '600 40px system-ui,sans-serif'; x.fillStyle = '#c9b8ff';
+      x.fillText('Dating \u00B7 Chat \u00B7 Live \u00B7 Spiele', 540, 365);
+      var letter = ([...strVal(me && (me.display_name || uname)).trim()][0] || 'F').toUpperCase();
+      x.beginPath(); x.arc(540, 620, 150, 0, 7);
+      x.fillStyle = 'rgba(124,58,237,.35)'; x.fill();
+      x.strokeStyle = '#a78bfa'; x.lineWidth = 6; x.stroke();
+      x.fillStyle = '#fff'; x.font = '800 150px system-ui,sans-serif';
+      x.fillText(letter, 540, 675);
+      x.font = '800 64px system-ui,sans-serif';
+      x.fillText('@' + uname, 540, 880);
+      var fol = st ? countVal(st.followers) : null;
+      var ing = st ? countVal(st.following) : null;
+      if (fol != null && fol >= 0 && ing != null && ing >= 0) {
+        x.font = '600 42px system-ui,sans-serif'; x.fillStyle = '#e9e4ff';
+        x.fillText(fol.toLocaleString('de-DE') + ' Follower \u00B7 ' +
+          ing.toLocaleString('de-DE') + ' Gefolgt', 540, 960);
+      }
+      x.font = '600 44px system-ui,sans-serif'; x.fillStyle = '#37e0ff';
+      x.fillText('flivanto.pages.dev', 540, 1130);
+      x.font = '500 34px system-ui,sans-serif'; x.fillStyle = '#b8aee0';
+      x.fillText('Beta \u00B7 18+ \u00B7 Basis gratis', 540, 1195);
+      if (!c.toBlob) return fallback();
+      c.toBlob(function (blob) {
+        if (!blob) return fallback();
+        var file = null;
+        try { file = new File([blob], 'flivanto-profilkarte.png',
+          { type: 'image/png' }); } catch (e) {}
+        if (file && navigator.canShare &&
+            navigator.canShare({ files: [file] }) && navigator.share) {
+          navigator.share({ title: 'Flivanto', text: text,
+            url: shareUrl, files: [file] }).catch(function (e) {
+            if (!e || e.name !== 'AbortError') fallback();
+          });
+          return;
+        }
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'flivanto-profilkarte.png';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        toast('Profilkarte als Bild heruntergeladen.');
+      }, 'image/png');
+    } catch (e) { fallback(); }
+  }
   function shareOrCopy(title, text, url, okMsg) {
     var copy = function () {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -11464,6 +11861,46 @@
     if (n < 75) return 'ca. 50 km';
     return 'über 50 km';
   }
+  /*146/10024 Match-Modal auch in Profil-Dating (Glas-Neon,
+    kein CDN): nur nach bestaetigtem Match, Chat erst im
+    Posteingang (Server-Gate), Weiter/ESC schliesst. */
+  function showMatchModal146(name, matchId) {
+    if (!validId(matchId)) return;
+    var old = document.querySelector('.flv-match-modal146');
+    if (old) old.remove();
+    var overlay = document.createElement('div');
+    overlay.className = 'flv-match-modal146';
+    overlay.innerHTML = '<div class="flv-match-modal-box146" ' +
+      'role="dialog" aria-modal="true" aria-label="Match">' +
+      '<div style="font-size:52px">💘</div><h2>Match mit ' +
+      esc(name || '') + '</h2><p class="flv-note">Text + ' +
+      'Sprachnachricht gehen jetzt. Anruf direkt, kein ' +
+      'TURN-Server.</p><div class="flv-row">' +
+      '<button type="button" class="flv-btn" ' +
+      'id="flv-match-chat146">💬 Chat öffnen</button>' +
+      '<button type="button" class="flv-btn alt" ' +
+      'id="flv-match-more146">💘 Weiter swipen</button>' +
+      '</div></div>';
+    function close() {
+      overlay.remove();
+      document.removeEventListener('keydown', key, true);
+    }
+    function key(ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); close(); }
+    }
+    overlay.addEventListener('click', function (ev) {
+      if (ev.target === overlay) close();
+    });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(overlay);
+    overlay.querySelector('#flv-match-more146')
+      .addEventListener('click', close);
+    var chatBtn = overlay.querySelector('#flv-match-chat146');
+    chatBtn.addEventListener('click', function () {
+      close(); state.loaded.inbox = false; show('inbox');
+    });
+    chatBtn.focus();
+  }
   function loadDating() {
     var el = $('#flv-view-dating'); loading(el);
     api('/dating/profile', { timeoutMs: 8000 }).then(function (r) {
@@ -11734,7 +12171,11 @@
               esc(meta || ('@' + (c.username || ''))) + '</span></div>' +
               '<button class="flv-btn sm" data-like-back="' + intVal(c.id) +
               '">❤️</button><button class="flv-btn sm alt" data-like-no="' +
-              intVal(c.id) + '">✕</button></div>';
+              intVal(c.id) + '">✕</button>' +
+              '<button class="flv-btn sm alt" data-like-report="' +
+              intVal(c.id) + '" aria-label="Melden">🚩</button>' +
+              '<button class="flv-btn sm alt" data-like-block="' +
+              intVal(c.id) + '" aria-label="Blockieren">⛔</button></div>'; /*146 Melden/Blockieren*/
           }).join('');
         var decide = function (id, liked, b) {
           /* 5156: beide Knoepfe dieser Person sperren, kein
@@ -11753,6 +12194,13 @@
                    !validId(r2.match_id)) ||
                   (!liked && flagTrue(r2.matched)))
                 throw new Error('Server hat deine Entscheidung nicht bestätigt.');
+              if (liked && flagTrue(r2.matched) &&
+                  validId(r2.match_id)) {
+                var pc146 = profiles.filter(function (x) {
+                  return intVal(x.id) === id; })[0];
+                showMatchModal146(pc146
+                  ? safeDisplayName(pc146) : '', r2.match_id);
+              } /*146*/
               toast(liked && flagTrue(r2.matched) && validId(r2.match_id)
                 ? '💘 Match! Schreiben + Sprachnachricht im Posteingang.'
                 : liked ? '❤️ Like gesendet.' : '✕ Weiter.');
@@ -11771,6 +12219,41 @@
         list.querySelectorAll('[data-like-no]').forEach(function (b) {
           b.addEventListener('click', function () {
             decide(Number(b.getAttribute('data-like-no')), false, b); });
+        });
+        /*146 Melden/Blockieren auch in Wer-mag-mich*/
+        list.querySelectorAll('[data-like-report]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var id = Number(b.getAttribute('data-like-report'));
+            var reason = prompt('Warum meldest du dieses Profil?');
+            if (!reason) return;
+            b.disabled = true;
+            api('/report', { method: 'POST', timeoutMs: 8000, body: {
+              target_user_id: id, reason: 'other',
+              details: reason.slice(0, 500), context: 'dating' } })
+              .then(function (r3) {
+                if (!echoOk(r3)) throw new Error(
+                  'Server hat die Meldung nicht bestätigt.');
+                toast('Meldung gesendet. Danke.');
+              }).catch(function (e) {
+                b.disabled = false; toast(e.message);
+              });
+          });
+        });
+        list.querySelectorAll('[data-like-block]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var id = Number(b.getAttribute('data-like-block'));
+            if (!confirm('Diese Person blockieren?')) return;
+            b.disabled = true;
+            api('/block', { method: 'POST', timeoutMs: 8000,
+              body: { target_user_id: id } })
+              .then(function (r3) {
+                if (!echoOk(r3)) throw new Error(
+                  'Server hat das Blockieren nicht bestätigt.');
+                toast('Blockiert.'); btn.click();
+              }).catch(function (e) {
+                b.disabled = false; toast(e.message);
+              });
+          });
         });
       }).catch(function (e) {
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
@@ -11856,7 +12339,8 @@
       b.disabled = true;
       api('/dating/swipe/undo', { method: 'POST', timeoutMs: 8000,
         body: { to_user_id: u.id } }).then(function (r) {
-        if (!echoOk(r) || r.undone !== true) {
+        if (!echoOk(r) || r.undone !== true ||
+            intVal(r.to_user_id) !== u.id) { /*146 Echo Person*/
           throw new Error('Server hat das Zurücknehmen nicht bestätigt.');
         }
         state.datingUndo143 = null;
@@ -11952,6 +12436,7 @@
             throw new Error('Server hat deine Entscheidung nicht bestätigt.');
           }
           if (liked && flagTrue(r.matched) && validId(r.match_id)) {
+            showMatchModal146(safeDisplayName(c), r.match_id); /*146*/
             toast('💘 Match! Schreiben + Sprachnachricht im Posteingang.');
             state.loaded.inbox = false;
           }
@@ -12191,7 +12676,7 @@
       [/download|herunterladen|apk|app installieren|app von anderer seite|iphone|ipad|ios|safari|home-bildschirm|play ?store|app ?store|(mail|e-mail|bestätigungsmail|bestaetigungsmail).*(nicht angekommen|fehlt|kommt nicht)|domain|flivanto[.-][a-z]{2,}|flivantoapp|flivanto\.pages\.dev\.[a-z]|pages\.dev|(spam|junk)[- ]?ordner|(mail|e-mail|bestätig|bestaetig|passwort).*(spam|junk)|(spam|junk).*(mail|bestätig|bestaetig|passwort)|bestätigungsmail|bestaetigungsmail|mail kommt nicht/, 'Ehrlich: Die echte Flivanto-Adresse ist flivanto.pages.dev – eine eigene Domain gibt es noch nicht – nur genau flivanto.pages.dev ist echt, flivanto.de/.com/.app, flivanto-de.com oder flivanto.pages.dev mit Anhang gehören nicht zu Flivanto (dort nie dein Passwort eingeben). Die Android-App (APK) gibt es nur direkt auf flivanto.pages.dev, nie aus Chats oder von anderen Seiten. iPhone/iOS: flivanto.pages.dev in Safari öffnen, Teilen → „Zum Home-Bildschirm“. Die Bestätigungs- und Passwort-E-Mail kann im Spam-/Junk-Ordner landen – bitte auch dort prüfen.',
         { label: '👤 Profil / App & Adresse öffnen', view: 'profile' }],
       [/registrier|anmeld|login|konto erstellen|geburtstag.*18|18.*geburtstag|roboter|captcha|turnstile|passwort vergessen/, '„Registrierung“ und „Anmeldung“ sind getrennt. Registrierung 18–120 mit Geburtstag + Haken „Ich bin kein Roboter“; der Link in der Bestätigungs-Mail (evtl. Spam) meldet dich direkt an. Anmelden mit E-Mail/Benutzername, auch auf mehreren Geräten.', null], /* 126/8049 + 132/8686 */
-      [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „–“ heißt unbekannt, nicht 0.',
+      [/zahlen.*(aktualisier|automatisch|live|flacker)|flacker|guthaben.*aktualisier/, 'Deine Profil-Zahlen, dein Wallet-Guthaben und der Status deiner Support-Meldungen aktualisieren sich automatisch und sanft im Hintergrund, solange du im Profil bist – nur geänderte Werte werden ersetzt, du musst nichts manuell neu laden. „…“ heißt unbekannt/lädt, nicht 0.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/(admin|owner|chef|boss|inhaber).*(badge|abzeichen|erkennen|schalter|versteckt|rang|krone|sichtbar|symbol|zeichen|stern|schild)|(badge|abzeichen|krone|symbol).*(admin|owner|chef)/ /* 127/8145 */, /* 126/8045 */ 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich und den Schalter dafür gibt es nur im eigenen Profil des berechtigten Kontos, nie öffentlich und nie bei anderen.', null], /* 117/7156 */
       /* 118/7257: 'Betrueger/Spam im Chat melden' ist
