@@ -1,3 +1,12 @@
+// Snapshot 142 (KI8, 9671-9680): Leave-Beacon (Tab/App/Back)
+// kommt an (same-origin Origin statt CSRF-Header, text/plain
+// {}), Leave idempotent + Solo-Ersteller loescht, Raum genau
+// 1 Ersteller-Mitglied bei jedem Zugriff geheilt, Doppelraum/
+// Doppelgruppe ohne client_room_id (15s) + Echo, Match-Text/
+// Voice nur Paar-Zeilen, Read-Race Text gebunden, Bot ohne
+// Flag (TestBot-Name/.invalid) nie Normal-Dating, TEST-Marker
+// nie im Normal-Match (TEST-Dating nur Admin in app.js),
+// Dating-Vorschau/Ungelesen nur Paar, Direkt-Chat Text+Voice.
 // Snapshot 140 (KI9, 9481-9490): 'Allgemein' genau 1 -
 // Reservierung auch gegen Homoglyphen (kyrillisch/griechisch),
 // Diakritika und Satzzeichen ('Allgemein!'/'Аllgemein' war
@@ -772,6 +781,19 @@ const flagSql119 = col => { const t = `lower(trim(CAST(COALESCE(${col},'') AS TE
       AND length(${t})-length(replace(${t},'e',''))<=1
       AND CAST(${col} AS REAL)>0))`; };
 const notBotSql119 = col => `(NOT ${flagSql119(col)})`;
+// 142/9678: Bot auch ohne is_test_bot-Flag (Alt-Seed): reservierter
+// TestBot-Name oder .invalid-Mail ist nie Normal-Dating, auch
+// nicht fuer Haupt-Admin. TEST-Dating bleibt Admin-Route (app.js).
+const isBotIdentity142 = u => !!u && (strictBot104(u.is_test_bot)
+  || /^testbot\d*$/i.test(String(u.username || '').replace(/[._\- ]/g, ''))
+  || /\.invalid\s*$/i.test(String(u.email || '')));
+const botNameSql142 = a =>
+  `replace(replace(replace(replace(lower(COALESCE(${a}.username,'')),'.',''),'_',''),'-',''),' ','')`;
+const notBotIdentitySql142 = alias => `(${notBotSql119(alias + '.is_test_bot')}
+  AND NOT (${botNameSql142(alias)}='testbot'
+    OR (${botNameSql142(alias)} GLOB 'testbot[0-9]*'
+      AND ${botNameSql142(alias)} NOT GLOB 'testbot*[^0-9]*'))
+  AND lower(trim(COALESCE(${alias}.email,''))) NOT LIKE '%.invalid')`;
 function clampLimit(v, def, max) {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 1) return def;
@@ -940,7 +962,7 @@ async function getSessionUser(request, env) {
   try {
     user = await env.DB.prepare(
       `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-              u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at,u.suspended_until,u.admin_mode,u.is_test_bot
+              u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at,u.suspended_until,u.admin_mode,u.is_test_bot,u.email
          FROM sessions s JOIN users u ON u.id=s.user_id
         WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
   } catch (e) {
@@ -948,13 +970,13 @@ async function getSessionUser(request, env) {
     try {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-                u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode,NULL AS is_test_bot
+                u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode,NULL AS is_test_bot,NULL AS email
            FROM sessions s JOIN users u ON u.id=s.user_id
           WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
     } catch (e2) {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-                u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode,NULL AS is_test_bot
+                u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until,NULL AS admin_mode,NULL AS is_test_bot,NULL AS email
            FROM sessions s JOIN users u ON u.id=s.user_id
           WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
     }
@@ -1025,7 +1047,17 @@ async function requireAdult(request, env) {
 
 // ---------- CSRF (Header + Origin + Sec-Fetch-Site) ----------
 function csrfOk(request, env) {
-  if (request.headers.get('x-flivanto-csrf') !== '1') return false;
+  // 142/9671: sendBeacon (Tab/App/Back) kann keinen CSRF-Header
+  // setzen. Nur Leave, nur mit echtem same-origin Origin und
+  // Sec-Fetch-Site same-origin/none - Cross-Site bleibt zu.
+  if (request.headers.get('x-flivanto-csrf') !== '1') {
+    let u142; try { u142 = new URL(request.url); } catch { return false; }
+    const leave142 = request.method.toUpperCase() === 'POST'
+      && /^\/(api\/)?chat-rooms\/\d+\/leave\/?$/i.test(u142.pathname);
+    const sfs142 = request.headers.get('sec-fetch-site');
+    return leave142 && request.headers.get('origin') === u142.origin
+      && (!sfs142 || sfs142 === 'same-origin' || sfs142 === 'none');
+  }
   if (request.headers.get('sec-fetch-site') === 'cross-site') return false;
   const allowed = new Set([new URL(request.url).origin]);
   // Snapshot 59 (1385): APP_ORIGIN strikt wie app.js statt roh.
@@ -1068,6 +1100,9 @@ async function readBody(request, maxBytes = MAX_BODY_BYTES) {
   }
   if (!text) return { body: {} };
   const ctype = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  // 142/9671: Beacon sendet text/plain - nur leeres {} zaehlt.
+  if (ctype === 'text/plain' && /^\{\s*\}$/.test(text.trim()))
+    return { body: {} };
   if (ctype !== 'application/json') return { error: fail(415, 'unsupported_media_type', 'Bitte JSON senden.') };
   try {
     const body = JSON.parse(text);
@@ -2493,8 +2528,13 @@ function roomView(r, meId, me = null) {
     creator: { id: r.creator_id, username: safeUsername(r.creator_username), display_name: botDisplay126(r.creator_display_name, r.creator_username, r.creator_is_test_bot), avatar_url: safeAvatarUrl(r.creator_avatar_url, r.creator_username), is_test_bot: strictBot104(r.creator_is_test_bot) }, // Snapshot 53: avatar_url auch beim Ersteller
     is_creator: r.creator_id === meId,
     joined: ['creator', 'moderator', 'member'].includes(r.my_role),
-    my_role: ['creator', 'moderator', 'member'].includes(r.my_role)
-      ? r.my_role : null,
+    // 142/9673: Alt-Doppel-creator (nicht creator_id) ist member.
+    my_role: !['creator', 'moderator', 'member'].includes(r.my_role)
+      ? null : (r.my_role === 'creator' && r.creator_id !== meId
+        ? 'member' : r.my_role),
+    // 142/9674: Idempotenz-Echo nur an den Ersteller selbst.
+    client_room_id: r.creator_id === meId
+      ? (r.client_room_id || null) : null,
     // 95/4971: Aufnehmen darf nicht grau bleiben, nur weil der
     // Haupt-Admin (Modus AN) den Raum in Moderations-Ansicht
     // ohne Mitgliedschaft oeffnet. Nur eigenes Recht, keine
@@ -2544,7 +2584,7 @@ function roomView(r, meId, me = null) {
 // Kommentaren), also zählen sie auch nicht ungelesen; Raum-/
 // globale Moderation sieht sie weiter zur Moderation.
 const ROOM_SELECT = `
-  SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.visibility,r.last_message_at,r.created_at,
+  SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.visibility,r.last_message_at,r.created_at,r.client_room_id,
          EXISTS(SELECT 1 FROM chat_room_invites iv JOIN users iu ON iu.id=iv.invited_by
            WHERE iv.room_id=r.id AND iv.user_id=? AND ${'ELIGIBLE_IU'}
            AND iv.invited_by<>iv.user_id
@@ -2631,6 +2671,43 @@ const roomSelectSql = () => ROOM_SELECT
   .replace('ELIGIBLE_MU', eligibleSql('mu'))
   .replace('ELIGIBLE_SU', eligibleSql('su'));
 
+// 142/9673: genau 1 Ersteller-Mitglied in JEDEM Raum (nicht nur
+// Allgemein-Liste): falsche creator demotieren, Ersteller
+// promoten/eintragen, Ersteller-Bann (Alt) entfernen.
+async function healRoomCreator142(env, room) {
+  if (!room || !room.id || !room.creator_id) return false;
+  try {
+    const probe142 = await env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM chat_room_members
+                WHERE room_id=? AND role='creator') AS creators,
+              (SELECT COUNT(*) FROM chat_room_members
+                WHERE room_id=? AND user_id=? AND role='creator') AS mine,
+              (SELECT COUNT(*) FROM chat_room_bans
+                WHERE room_id=? AND user_id=?) AS banned`)
+      .bind(room.id, room.id, room.creator_id, room.id, room.creator_id)
+      .first().catch(() => null);
+    if (probe142 && probe142.creators === 1 && probe142.mine === 1
+        && !probe142.banned) return false; // gesund: kein Write
+
+    const r = await env.DB.batch([
+      env.DB.prepare(`UPDATE chat_room_members SET role='member'
+        WHERE room_id=? AND role='creator' AND user_id<>?`)
+        .bind(room.id, room.creator_id),
+      env.DB.prepare(`UPDATE chat_room_members SET role='creator'
+        WHERE room_id=? AND user_id=? AND role<>'creator'`)
+        .bind(room.id, room.creator_id),
+      env.DB.prepare(`INSERT OR IGNORE INTO chat_room_members
+        (room_id,user_id,role,last_read_message_id,last_read_voice_id)
+        SELECT ?,?,'creator',
+          COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0),
+          COALESCE((SELECT MAX(id) FROM chatroom_voice_messages WHERE room_id=?),0)`)
+        .bind(room.id, room.creator_id, room.id, room.id),
+      env.DB.prepare('DELETE FROM chat_room_bans WHERE room_id=? AND user_id=?')
+        .bind(room.id, room.creator_id),
+    ]);
+    return (r || []).some(x => x && x.meta && x.meta.changes);
+  } catch { return false; }
+}
 async function loadRoom(env, roomId, me) {
   const meId = me && typeof me === 'object' ? me.id : me;
   const globalMod = me && typeof me === 'object' &&
@@ -3375,8 +3452,8 @@ const VOICE_GATE_FROM = `
    AND NOT EXISTS (SELECT 1 FROM blocks bk
      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
         OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-   AND ${notBotSql119('u.is_test_bot')}
-   AND ${notBotSql119('mu.is_test_bot')}`; // 109/6363+119 Bots nie Dating
+   AND ${notBotIdentitySql142('u')}
+   AND ${notBotIdentitySql142('mu')}`; // 142/9678 Bots nie Dating
 const voiceGateSql = (select) =>
   `SELECT ${select}` + VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u'))
     .replace('OPTIN_OP_CITY', optInSql('op.show_city'))
@@ -3392,7 +3469,7 @@ const voiceGateBinds = (meId, matchId) =>
 async function datingVoiceGate(env, me, matchId) {
   // 109/6363: Test-Bots nie Dating - weder als Absender noch als
   // Match-Partner, auch nicht mit Alt-Dating-Profil/Match in der DB.
-  if (strictBot104(me && me.is_test_bot)) return null;
+  if (isBotIdentity142(me)) return null; // 142/9678 auch ohne Flag
   try {
     return await env.DB.prepare(voiceGateSql(
       'm.id AS match_id, u.id AS other_id'))
@@ -4400,7 +4477,7 @@ async function handleChatRoomsInner(request, env, path) {
         }
       }
       if ((!typeFilter || typeFilter === 'dating')
-          && !strictBot104(me.is_test_bot)) { // Bots nie Dating
+          && !isBotIdentity142(me)) { // Bots nie Dating
         // 125/7953: Kandidaten in Batches scannen, bis
         // fetchN+1 Gate-gueltige da sind oder alle durch sind.
         // Vorher Deckel 501: >500 ungueltige Matches = has_more
@@ -4436,7 +4513,7 @@ async function handleChatRoomsInner(request, env, path) {
             WHERE mt.unmatched_at IS NULL
               AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
               AND ${eligibleSql('u')}
-              AND ${notBotSql119('u.is_test_bot')}
+              AND ${notBotIdentitySql142('u')}
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
@@ -4581,22 +4658,34 @@ async function handleChatRoomsInner(request, env, path) {
             unreadText126.direct.set(r.k, Number(r.n) || 0);
         }
         if ((!typeFilter || typeFilter === 'dating') &&
-            !strictBot104(me.is_test_bot)) {
+            !isBotIdentity142(me)) {
           const lt = await env.DB.prepare(
             `SELECT t.match_id AS k,t.id,t.sender_id,t.body,t.created_at
                FROM messages t JOIN matches mt ON mt.id=t.match_id
               WHERE mt.unmatched_at IS NULL
                 AND (mt.user_a_id=? OR mt.user_b_id=?)
+                AND trim(t.body)<>'' -- 142/9679 nur Paar-Vorschau
+                AND t.sender_id IN (mt.user_a_id,mt.user_b_id)
+                AND t.receiver_id IN (mt.user_a_id,mt.user_b_id)
+                AND t.sender_id<>t.receiver_id
                 AND t.id=(SELECT t2.id FROM messages t2
                            WHERE t2.match_id=t.match_id
+                             AND trim(t2.body)<>''
+                             AND t2.sender_id IN (mt.user_a_id,mt.user_b_id)
+                             AND t2.receiver_id IN (mt.user_a_id,mt.user_b_id)
+                             AND t2.sender_id<>t2.receiver_id
                            ORDER BY COALESCE(julianday(t2.created_at),0) DESC,
                                     t2.id DESC LIMIT 1)`)
             .bind(me.id, me.id).all();
           for (const r of lt.results || []) lastText126.dating.set(r.k, r);
           const un = await env.DB.prepare(
-            `SELECT match_id AS k,COUNT(*) AS n FROM messages
-              WHERE receiver_id=? AND read_at IS NULL
-              GROUP BY match_id`).bind(me.id).all();
+            `SELECT t.match_id AS k,COUNT(*) AS n FROM messages t
+               JOIN matches mt ON mt.id=t.match_id
+              WHERE t.receiver_id=? AND t.read_at IS NULL
+                AND trim(t.body)<>'' AND mt.unmatched_at IS NULL
+                AND t.sender_id IN (mt.user_a_id,mt.user_b_id)
+                AND t.sender_id<>t.receiver_id
+              GROUP BY t.match_id`).bind(me.id).all();
           for (const r of un.results || [])
             unreadText126.dating.set(r.k, Number(r.n) || 0);
         }
@@ -4691,7 +4780,7 @@ async function handleChatRoomsInner(request, env, path) {
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))`,
           me.id, me.id, me.id, me.id, me.id, me.id);
       if ((!typeFilter || typeFilter === 'dating')
-          && !strictBot104(me.is_test_bot))
+          && !isBotIdentity142(me))
         unreadTotal116 += await countQ116(
           `SELECT COUNT(*) AS n FROM dating_voice_messages v
              JOIN matches mt ON mt.id=v.match_id
@@ -4706,7 +4795,7 @@ async function handleChatRoomsInner(request, env, path) {
               AND mt.unmatched_at IS NULL
               AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
               AND ${eligibleSql('u')}
-              AND ${notBotSql119('u.is_test_bot')}
+              AND ${notBotIdentitySql142('u')}
               AND datetime(op.dating_profile_created_at)>='2000-01-01'
               AND datetime(mp.dating_profile_created_at)>='2000-01-01'
               AND ${optInSql('op.dating_visible')}
@@ -4727,7 +4816,7 @@ async function handleChatRoomsInner(request, env, path) {
                     IN ('public','followers')
               AND COALESCE(mp.account_visibility,'public')
                     IN ('public','followers')
-              AND ${notBotSql119('mu.is_test_bot')}
+              AND ${notBotIdentitySql142('mu')}
               AND mt.user_a_id<>mt.user_b_id -- 117/7161 Count=Gate
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
@@ -4774,7 +4863,7 @@ async function handleChatRoomsInner(request, env, path) {
                                     OR (bk.blocker_id=u.id AND bk.blocked_id=?))`,
             me.id, me.id, me.id, me.id, me.id, me.id);
         if ((!typeFilter || typeFilter === 'dating') &&
-            !strictBot104(me.is_test_bot))
+            !isBotIdentity142(me))
           unreadTotal116 += await countQ116(
             `SELECT COUNT(*) AS n FROM messages t
                JOIN matches mt ON mt.id=t.match_id
@@ -4788,7 +4877,7 @@ async function handleChatRoomsInner(request, env, path) {
                 AND mt.unmatched_at IS NULL
                 AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
                 AND ${eligibleSql('u')}
-                AND ${notBotSql119('u.is_test_bot')}
+                AND ${notBotIdentitySql142('u')}
                 AND datetime(op.dating_profile_created_at)>='2000-01-01'
                 AND datetime(mp.dating_profile_created_at)>='2000-01-01'
                 AND ${optInSql('op.dating_visible')}
@@ -4809,7 +4898,7 @@ async function handleChatRoomsInner(request, env, path) {
                       IN ('public','followers')
                 AND COALESCE(mp.account_visibility,'public')
                       IN ('public','followers')
-                AND ${notBotSql119('mu.is_test_bot')}
+                AND ${notBotIdentitySql142('mu')}
                 AND mt.user_a_id<>mt.user_b_id
                 AND NOT EXISTS (SELECT 1 FROM blocks bk
                       WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
@@ -5030,7 +5119,12 @@ async function handleChatRoomsInner(request, env, path) {
           }
           if (dup) return json({ ok: true, duplicate: true, type: 'group',
             id: dup.id, room_id: dup.id, voice_only: false, text_and_voice: true,
-            voice_url: `/api/chat-rooms/${dup.id}/voice` });
+            voice_url: `/api/chat-rooms/${dup.id}/voice`,
+            // 142/9675: Duplicate wie Erstellung mit Chat-Objekt,
+            // sonst zeigte der Client eine leere Gruppe.
+            chat: { type: 'group', id: dup.id, room_id: dup.id,
+              title: dup.name, name: dup.name, my_role: 'creator',
+              member_count: memberIds.length + 1 } });
         }
         let memberRows;
         try {
@@ -5055,6 +5149,34 @@ async function handleChatRoomsInner(request, env, path) {
             'Mindestens ein Mitglied ist nicht verfügbar.',
             { invalid_member_ids: memberIds.filter(id =>
                 !memberRows.some(r => r.id === id)) });
+        // 142/9675: Doppel-Tap ohne client_room_id = keine
+        // zweite identische Gruppe (<15s, gleiche Mitglieder).
+        if (!clientRoomId) {
+          const cand142 = await env.DB.prepare(
+            `SELECT id FROM chat_rooms WHERE creator_id=? AND name=?
+               AND COALESCE(description,'')=? AND visibility='private'
+               AND julianday('now')-julianday(created_at) < 15.0/86400
+              ORDER BY id DESC LIMIT 5`)
+            .bind(me.id, nameRaw, descRaw).all().catch(() => null);
+          for (const c142 of (cand142?.results || [])) {
+            const mem142 = await env.DB.prepare(
+              `SELECT user_id FROM chat_room_members WHERE room_id=?
+                 AND role IN ('creator','moderator','member')`)
+              .bind(c142.id).all().catch(() => null);
+            const have142 = new Set((mem142?.results || [])
+              .map(x => x.user_id));
+            if (have142.size === memberIds.length + 1
+                && have142.has(me.id)
+                && memberIds.every(id => have142.has(id)))
+              return json({ ok: true, duplicate: true, type: 'group',
+                id: c142.id, room_id: c142.id, voice_only: false,
+                text_and_voice: true,
+                voice_url: `/api/chat-rooms/${c142.id}/voice`,
+                chat: { type: 'group', id: c142.id, room_id: c142.id,
+                  title: nameRaw, name: nameRaw, my_role: 'creator',
+                  member_count: have142.size } });
+          }
+        }
         const modBlock = await moderationBlockFields(env, me,
           [nameRaw, descRaw], 'room');
         if (modBlock) return modBlock;
@@ -5149,7 +5271,7 @@ async function handleChatRoomsInner(request, env, path) {
         if (gate && gate.unavailable) return waUnavailable();
         if (!gate) return fail(404, 'friend_not_found',
           'Freundschaft nicht gefunden. Einzel-Chats gehen nur an gegenseitige Freunde.');
-        let last = null, unread = 0;
+        let last = null, unread = 0, lastText142 = null; // 142/9680
         try {
           last = await env.DB.prepare(
             `SELECT id,sender_id,mime,duration_ms,created_at
@@ -5166,6 +5288,23 @@ async function handleChatRoomsInner(request, env, path) {
                 AND deleted_at IS NULL AND ${validVoiceSql('')}`)
             .bind(otherId, me.id).first();
           unread = Math.max(0, Math.floor(Number(u?.n) || 0));
+          // 142/9680: Direkt-Chat oeffnen zeigte nur Voice -
+          // neuerer Text fehlte in Vorschau/Zeit/Ungelesen.
+          lastText142 = await env.DB.prepare(
+            `SELECT id,sender_id,body,created_at FROM friend_text_messages
+              WHERE ((sender_id=? AND receiver_id=?)
+                  OR (sender_id=? AND receiver_id=?))
+                AND deleted_at IS NULL AND trim(body)<>''
+              ORDER BY COALESCE(julianday(created_at),0) DESC,
+                       id DESC LIMIT 1`)
+            .bind(me.id, otherId, otherId, me.id).first()
+            .catch(() => null);
+          const ut142 = await env.DB.prepare(
+            `SELECT COUNT(*) AS n FROM friend_text_messages
+              WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
+                AND deleted_at IS NULL`).bind(otherId, me.id)
+            .first().catch(() => null);
+          unread += Math.max(0, Math.floor(Number(ut142?.n) || 0));
         } catch (e) { return waUnavailable(); }
         const otherRow = await env.DB.prepare(
           'SELECT is_test_bot FROM users WHERE id=?').bind(otherId)
@@ -5184,10 +5323,27 @@ async function handleChatRoomsInner(request, env, path) {
             last_at: last ? safeTimestamp(last.created_at) : null,
             unread_count: unread, voice_only: false, text_and_voice: true,
             call_available: false, // 115: Anruf nur Dating-Match
-            voice_url: `/api/chat-rooms/friend-voice?user_id=${otherId}` },
+            voice_url: `/api/chat-rooms/friend-voice?user_id=${otherId}`,
+            text_url: `/api/chat-rooms/friend-text?user_id=${otherId}` },
             other.avatar_url,
             last && last.sender_id !== me.id
-              ? (other.display_name || other.username) : null) });
+              ? (other.display_name || other.username) : null),
+          // 142/9680 Vorschau/Zeit = neuere von Text/Voice.
+          ...(lastText142 && (!last
+              || epochMs(lastText142.created_at) >= epochMs(last.created_at))
+            ? { last_text: { id: lastText142.id, kind: 'text',
+                  sender_id: lastText142.sender_id,
+                  mine: lastText142.sender_id === me.id,
+                  body: ['warn', 'permanent'].includes(
+                      classifyText(lastText142.body || '', 'chat').action)
+                    ? null : redactCoordinatesText(lastText142.body || ''),
+                  created_at: safeTimestamp(lastText142.created_at) },
+                preview_text: (lastText142.sender_id === me.id ? 'Du: ' : '')
+                  + [...redactCoordinatesText(lastText142.body || '')]
+                    .slice(0, 80).join(''),
+                last_at: safeTimestamp(lastText142.created_at),
+                time: safeTimestamp(lastText142.created_at) }
+            : {}) });
       }
       // read
       if (unknownOption(body, ['type', 'chat_type', 'id', 'room_id',
@@ -5284,10 +5440,16 @@ async function handleChatRoomsInner(request, env, path) {
                 AND id<=?
                 AND deleted_at IS NULL AND ${validVoiceSql('')}`)
             .bind(id, me.id, Math.max(0, Number(mxD125?.max_id) || 0)).run();
+          const mxT142 = await env.DB.prepare(
+            `SELECT MAX(id) AS m FROM friend_text_messages
+              WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
+                AND deleted_at IS NULL`).bind(id, me.id)
+            .first().catch(() => null);
           const updT126 = await env.DB.prepare(
             `UPDATE friend_text_messages SET read_at=CURRENT_TIMESTAMP
               WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
-                AND deleted_at IS NULL`).bind(id, me.id).run()
+                AND deleted_at IS NULL AND id<=?`)
+            .bind(id, me.id, Math.max(0, Number(mxT142?.m) || 0)).run() // 142/9677
             .catch(() => null);
           markedText126 = Math.max(0,
             Math.floor(Number(updT126?.meta?.changes) || 0));
@@ -5308,10 +5470,18 @@ async function handleChatRoomsInner(request, env, path) {
                 AND deleted_at IS NULL AND ${validVoiceSql('')}`)
             .bind(id, me.id, gate.other_id,
               Math.max(0, Number(mxM125?.max_id) || 0)).run(); // 125/7956
+          const mxT142 = await env.DB.prepare(
+            `SELECT MAX(id) AS m FROM messages WHERE match_id=?
+               AND sender_id=? AND receiver_id=? AND read_at IS NULL
+               AND trim(body)<>''`).bind(id, gate.other_id, me.id)
+            .first().catch(() => null);
           const updT126 = await env.DB.prepare(
             `UPDATE messages SET read_at=CURRENT_TIMESTAMP
-              WHERE match_id=? AND receiver_id=? AND read_at IS NULL`)
-            .bind(id, me.id).run().catch(() => null);
+              WHERE match_id=? AND sender_id=? AND receiver_id=?
+                AND read_at IS NULL AND id<=?`)
+            .bind(id, gate.other_id, me.id,
+              Math.max(0, Number(mxT142?.m) || 0)).run()
+            .catch(() => null); // 142/9676+9677
           markedText126 = Math.max(0,
             Math.floor(Number(updT126?.meta?.changes) || 0));
         }
@@ -5336,6 +5506,11 @@ async function handleChatRoomsInner(request, env, path) {
       (['friend-voice', 'match-voice'].includes(seg[0]) &&
        seg.length === 2 && seg[1] === 'text' && method === 'POST')) {
     const isMatch = seg[0].startsWith('match');
+    // 142/9678: TEST-Dating (nur Haupt-Admin, app.js admin/
+    // dating-test) nie ueber Normal-Match-Routen vermischen.
+    if (isMatch && [...url.searchParams.keys()].some(k =>
+        /test|slot/i.test(k)))
+      return fail(404, 'match_not_found', 'Chat nicht gefunden. Text geht nur nach einem Match.');
     const unavailable = () => fail(503, 'text_unavailable',
       'Textnachrichten sind gerade nicht verfügbar. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
@@ -5372,7 +5547,9 @@ async function handleChatRoomsInner(request, env, path) {
                   su.avatar_url AS sender_avatar_url,
                   su.is_test_bot AS sender_is_test_bot
              FROM messages t JOIN users su ON su.id=t.sender_id
-            WHERE t.match_id=? AND trim(t.body)<>''`
+            WHERE t.match_id=? AND trim(t.body)<>''
+              AND ((t.sender_id=? AND t.receiver_id=?)
+                OR (t.sender_id=? AND t.receiver_id=?))`
         : `SELECT t.id,t.sender_id,t.receiver_id,t.body,
                   t.client_msg_id,t.read_at,t.created_at,
                   su.username AS sender_username,
@@ -5384,7 +5561,8 @@ async function handleChatRoomsInner(request, env, path) {
             WHERE t.deleted_at IS NULL
               AND ((t.sender_id=? AND t.receiver_id=?)
                 OR (t.sender_id=? AND t.receiver_id=?))`;
-      const binds = isMatch ? [id] : [me.id, id, id, me.id];
+      const binds = isMatch ? [id, me.id, gate.other_id, gate.other_id, me.id] // 142/9676 nur Paar
+        : [me.id, id, id, me.id];
       try {
         if (afterRaw !== null) {
           const after = afterRaw === '0' ? 0 : posInt(afterRaw);
@@ -5552,16 +5730,29 @@ async function handleChatRoomsInner(request, env, path) {
       const rl = await rateLimit(env, me.id, 'text_read', 180, 60);
       if (rl) return rl;
       try {
+        // 142/9677: nur bis jetzt sichtbare ID lesen + nur Paar.
+        const mx142 = await env.DB.prepare(isMatch
+          ? `SELECT MAX(id) AS m FROM messages WHERE match_id=?
+               AND sender_id=? AND receiver_id=? AND read_at IS NULL
+               AND trim(body)<>''`
+          : `SELECT MAX(id) AS m FROM friend_text_messages
+              WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
+                AND deleted_at IS NULL`)
+          .bind(...(isMatch ? [id, gate.other_id, me.id] : [id, me.id]))
+          .first().catch(() => null);
         const upd = isMatch
           ? await env.DB.prepare(
               `UPDATE messages SET read_at=CURRENT_TIMESTAMP
-                WHERE match_id=? AND receiver_id=? AND read_at IS NULL`)
-              .bind(id, me.id).run()
+                WHERE match_id=? AND sender_id=? AND receiver_id=?
+                  AND read_at IS NULL AND id<=?`)
+              .bind(id, gate.other_id, me.id,
+                Math.max(0, Number(mx142?.m) || 0)).run()
           : await env.DB.prepare(
               `UPDATE friend_text_messages
                   SET read_at=CURRENT_TIMESTAMP
                 WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
-                  AND deleted_at IS NULL`).bind(id, me.id).run();
+                  AND deleted_at IS NULL AND id<=?`)
+              .bind(id, me.id, Math.max(0, Number(mx142?.m) || 0)).run();
         return json({ ok: true,
           marked_read: (upd.meta && upd.meta.changes) || 0 });
       } catch (e) { return unavailable(); }
@@ -5983,6 +6174,8 @@ async function handleChatRoomsInner(request, env, path) {
 
   // ----- Dating-Sprachnachrichten (nur Voice nach Match) -----
   if (seg[0] === 'match-voice') {
+    if ([...url.searchParams.keys()].some(k => /test|slot/i.test(k)))
+      return fail(404, 'match_not_found', 'Chat nicht gefunden'); // 142/9678 TEST nur Admin
     const voiceUnavailable = () => fail(503, 'voice_unavailable',
       'Dating-Sprachnachrichten sind gerade nicht verfügbar. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
@@ -6033,12 +6226,14 @@ async function handleChatRoomsInner(request, env, path) {
       const base = `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
            FROM dating_voice_messages
           WHERE match_id=? AND deleted_at IS NULL
-            AND ${validVoiceSql('')}`;
+            AND ((sender_id=? AND receiver_id=?)
+              OR (sender_id=? AND receiver_id=?))
+            AND ${validVoiceSql('')}`; // 142/9676 nur Paar-Zeilen
       if (afterRaw !== null) {
         const after = afterRaw === '0' ? 0 : posInt(afterRaw);
         const { results } = await env.DB.prepare(
           base + ' AND id>? ORDER BY id ASC LIMIT ?')
-          .bind(matchId, after, limit + 1).all();
+          .bind(matchId, me.id, gate.other_id, gate.other_id, me.id, after, limit + 1).all();
         const page = (results || []).slice(0, limit);
         return json({ ok: true, has_more: (results || []).length > limit,
           next_after_id: page.length ? page[page.length - 1].id : after,
@@ -6050,7 +6245,7 @@ async function handleChatRoomsInner(request, env, path) {
       const { results } = await env.DB.prepare(
         base + (before !== null ? ' AND id<?' : '') +
         ' ORDER BY id DESC LIMIT ?')
-        .bind(matchId, ...(before !== null ? [before] : []), limit + 1).all();
+        .bind(matchId, me.id, gate.other_id, gate.other_id, me.id, ...(before !== null ? [before] : []), limit + 1).all();
       const rows = (results || []).slice(0, limit).reverse();
       return json({ ok: true, has_more: (results || []).length > limit,
         next_before_id: rows.length ? rows[0].id : null,
@@ -6150,10 +6345,17 @@ async function handleChatRoomsInner(request, env, path) {
       if (!gate) return fail(404, 'match_not_found', 'Chat nicht gefunden');
       const rl = await rateLimit(env, me.id, 'dating_voice_read', 120, 60);
       if (rl) return rl;
+      const mxV142 = await env.DB.prepare(
+        `SELECT MAX(id) AS m FROM dating_voice_messages
+          WHERE match_id=? AND sender_id=? AND receiver_id=?
+            AND read_at IS NULL AND deleted_at IS NULL`)
+        .bind(matchId, gate.other_id, me.id).first().catch(() => null);
       const upd = await env.DB.prepare(
         `UPDATE dating_voice_messages SET read_at=CURRENT_TIMESTAMP
-          WHERE match_id=? AND receiver_id=? AND read_at IS NULL
-            AND deleted_at IS NULL`).bind(matchId, me.id).run();
+          WHERE match_id=? AND sender_id=? AND receiver_id=?
+            AND read_at IS NULL AND deleted_at IS NULL AND id<=?`)
+        .bind(matchId, gate.other_id, me.id,
+          Math.max(0, Number(mxV142?.m) || 0)).run(); // 142/9676+9677
       return json({ ok: true, marked_read: (upd.meta && upd.meta.changes) || 0 });
     }
     if (method === 'GET' && seg.length === 3 && seg[2] === 'audio') {
@@ -7071,6 +7273,32 @@ async function handleChatRoomsInner(request, env, path) {
           return json({ ok: true, duplicate: true, room: roomView(room, me.id, me) });
         }
       }
+      // 142/9674: Doppel-Tap ohne client_room_id (alter Client/
+      // Retry) legte 2 identische leere Raeume an. Gleicher
+      // Ersteller+Angaben, <15s, nur Ersteller, keine Nachricht
+      // = derselbe Raum (duplicate), kein Doppelraum.
+      if (!clientRoomId) {
+        const recent142 = await env.DB.prepare(
+          `SELECT id FROM chat_rooms WHERE creator_id=? AND name=?
+             AND COALESCE(description,'')=? AND visibility=?
+             AND max_members=?
+             AND julianday('now')-julianday(created_at) < 15.0/86400
+             AND (SELECT COUNT(*) FROM chat_room_members m
+                   WHERE m.room_id=chat_rooms.id
+                     AND m.role IN ('creator','moderator','member'))=1
+             AND NOT EXISTS (SELECT 1 FROM chat_room_messages t
+                              WHERE t.room_id=chat_rooms.id)
+             AND NOT EXISTS (SELECT 1 FROM chatroom_voice_messages v
+                              WHERE v.room_id=chat_rooms.id)
+            ORDER BY id DESC LIMIT 1`)
+          .bind(me.id, name, description, visibility, maxMembers)
+          .first().catch(() => null);
+        if (recent142) {
+          const room = await loadRoom(env, recent142.id, me);
+          if (room) return json({ ok: true, duplicate: true,
+            room: roomView(room, me.id, me) });
+        }
+      }
       const modBlock = await moderationBlockFields(env, me, [nameRaw, descriptionRaw], 'room');
       if (modBlock) return modBlock;
       // Rate-Limit erst nach der Validierung (Tippfehler zählen nicht),
@@ -7120,7 +7348,14 @@ async function handleChatRoomsInner(request, env, path) {
   // ----- Alles ab hier: /chat-rooms/:id/... -----
   const roomId = posInt(seg[0]);
   if (!roomId) return fail(404, 'not_found', 'Route nicht gefunden');
-  const room = await loadRoom(env, roomId, me);
+  let room = await loadRoom(env, roomId, me);
+  // 142/9673+9672: heilen vor jeder Raum-Aktion; Leave eines
+  // schon geloeschten Raums (Tab+Back doppelt) ist Erfolg.
+  if (room && await healRoomCreator142(env, room))
+    room = await loadRoom(env, roomId, me);
+  if (!room && method === 'POST' && seg.length === 2
+      && seg[1] === 'leave')
+    return json({ ok: true, left_room_id: roomId, already_left: true });
   const membership = room ? await myMembership(env, roomId, me.id) : null;
   const power = room ? actorPower(me, room, membership) : null;
 
@@ -7252,10 +7487,28 @@ async function handleChatRoomsInner(request, env, path) {
       const raw = await env.DB.prepare(
         'SELECT role FROM chat_room_members WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).first().catch(() => null);
-      if (!raw) return fail(409, 'not_member', 'Du bist nicht in diesem Raum.');
+      // 142/9672: Tab+Back/App senden Leave doppelt - zweites
+      // Leave ist Erfolg (already_left), kein Fehler-Flackern.
+      if (!raw) return json({ ok: true, left_room_id: roomId,
+        already_left: true });
     }
-    if (power.isCreator)
+    if (power.isCreator) {
+      // 142/9672: Solo-Ersteller (kein anderes Mitglied) beendet
+      // den Raum mit Leave echt (Tab/App zu); mit Mitgliedern
+      // bleibt Loeschen der ehrliche Weg (kein stiller Transfer).
+      const others142 = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM chat_room_members
+          WHERE room_id=? AND user_id<>?
+            AND role IN ('creator','moderator','member')`)
+        .bind(roomId, me.id).first().catch(() => null);
+      if (others142 && !others142.n) {
+        await env.DB.prepare('DELETE FROM chat_rooms WHERE id=?')
+          .bind(roomId).run();
+        return json({ ok: true, left_room_id: roomId,
+          deleted_room_id: roomId, room_ended: true });
+      }
       return fail(409, 'creator_must_delete', 'Als Ersteller kannst du den Raum nur löschen, nicht verlassen.');
+    }
     { const rl = await rateLimit(env, me.id, 'membership', 30, 60);
       if (rl) return rl; } // 4146
     // Snapshot 54 (852): alte Einladung/Anfrage mitlöschen – privater

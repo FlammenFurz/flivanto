@@ -1,5 +1,24 @@
+// Flivanto Firewall (Snapshot 143, KI8, Aufgaben
+// 9771-9780, Version 2027.01.02-139): mensch3d143.js
+// erlaubt, mensch3d142/alt in jeder Form 410. Plural-
+// App-Aliase (feeds-app/videochats2/sociallogins/
+// auth-google2) und geloeschtes Segment unter Kern-
+// Praefix (live/feeds, chat/filters, profile/effects)
+// 410; Kern (dating/filter, chat/create, live/gifts/
+// effects) nie. Melder/Opfer nie bestraft, Haupt-Admin
+// nie ausgesperrt, keine privaten Daten oeffentlich.
+// Flivanto Firewall (Snapshot 142, KI10, Aufgaben
+// 9691-9700, Integrator-Version 2027.01.02-138):
+// mensch3d142.js erlaubt, mensch3d141/alt in jeder Form
+// (ohne Endung, .json/.css/.bak, Root-/Fremdpfad) 410.
+// Geloeschte Rest-Aliase feeds/videochats/youtubes,
+// video-upload-app, face-filters-app, Provider-Login-App
+// und live/games/chat/profile+feed/videochat/social/
+// youtube 410, Kern (Dating-Filter, Chat-Create) nie.
+// Melder-Zitat Support/Report ok, Struktur zu, Haupt-
+// Admin nie Strike/Bann, Health nie blockiert.
 // Flivanto Firewall (Snapshot 141, KI8, Aufgaben 9571-9580:
-// mensch3d141.js erlaubt, mensch3d140/alt ehrlich 410.
+// mensch3d142.js erlaubt, mensch3d140/alt ehrlich 410.
 // Melder nie bestraft, Haupt-Admin nie ausgesperrt.
 // Flivanto Firewall (Snapshot 140, KI8, Aufgaben 9471-9480:
 // mensch3d140.js erlaubt, mensch3d139/alt ehrlich 410.
@@ -41,8 +60,8 @@
 // nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
-export const FIREWALL_VERSION = '141.1'; // 141/9571-9580
-export const FLIVANTO_VERSION = '2027.01.02-133'; // 135/8991-9000
+export const FIREWALL_VERSION = '143.1'; // 143/9771-9780
+export const FLIVANTO_VERSION = '2027.01.02-139'; // 143/9771-9780
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -531,12 +550,52 @@ export function isStaticGonePath(pathname) {
       || /^(?:dating|chat|live)-videochat\d*$/.test(first)
       || ['video-telefonie','video-telefonat','chat-videochat'].includes(first))
     return true;
-  // 141/9571: aktuelle mensch3d141.js erlaubt, nie 410.
-  // Alte/Alt-Formen (140/139/138, Grossschreibung, .min.js,
-  // ohne Punkt, ;-Param, Extra-Segment) ehrlich 410.
-  if (first === 'games' && rawSegs[1]
-      && /^mensch3d\d+(?:\.min)?(?:\.js|js)(?:;.*)?$/i.test(rawSegs[1])
-      && !(rawSegs[1] === 'mensch3d141.js' && rawSegs.length === 2))
+  // 142/9695: Rest-Aliase geloeschter Bereiche (Plural,
+  // -app-Formen, Provider-Login-App) ehrlich 410.
+  if (/^(?:feeds|videochats|youtubes|socials|video-upload-app|upload-video-app|face-filters-app|my-videos-app|own-videos-app)$/.test(first)
+      || /^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-(?:login|signin|sign-in)-(?:app|beta|alpha|pro|plus|new|test|dev)\d*$/.test(first)
+      || /^(?:login|auth|signin|sign-in)-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-(?:app|beta|alpha|pro|plus|new|test|dev)\d*$/.test(first))
+    return true;
+  // 142/9699: geloeschtes Segment unter Kern-Praefix
+  // (live/feed, games/videochat, chat/social) 410.
+  // Dating-Filter und Chat-Create sind Kern, nie hier.
+  if (['live', 'games', 'chat', 'profile', 'dating',
+        'wallet', 'support', 'admin', 'news', 'me'].includes(first)
+      && ['feed', 'videochat', 'video-chat', 'social',
+        'social-login', 'youtube', 'yt', 'captcha',
+        'turnstile'].includes(segs[1]))
+    return true;
+  // 143/9772+9773: Plural-Aliase mit Suffix/Ziffer und
+  // Provider-Login-Ziffernformen ehrlich 410 (feeds-app,
+  // videochats2, sociallogins, auth-google2, auth2-google
+  // waren SPA statt 410). Kern nie: dating/filter,
+  // chat/create, live/gifts/effects (segs[1]=gifts).
+  if (/^(?:feeds|videochats|youtubes|socials|sociallogins)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|-alt|-old|-test|-dev|-live|-x|\d+)?$/.test(first)
+      || /^(?:auth|login|signin|sign-in)-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)\d+$/.test(first)
+      || /^(?:auth|login|signin)\d+-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)$/.test(first))
+    return true;
+  if (['live', 'games', 'chat', 'profile', 'wallet',
+        'support', 'admin', 'news', 'me'].includes(first)
+      && ['feeds', 'videochats', 'youtubes', 'socials',
+        'filters', 'templates', 'vorlagen', 'effekte',
+        'effects', 'stickers', 'sticker', 'template',
+        'effekt', 'effect', 'posts', 'highlights',
+        'stories', 'reels', 'shorts', 'explore', 'studio',
+        'creator', 'upload', 'media', 'videos', 'comments',
+        'own-videos', 'my-videos', 'face-filters',
+        'gesichtsfilter'].includes(segs[1])
+      || /^(?:feeds|videochats|youtubes|socials|filters|templates|vorlagen|effekte|effects|stickers|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|videos|comments)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|\d+)$/.test(segs[1] || ''))
+    return true;
+  // 143/9771: aktuelle mensch3d143.js erlaubt, nie 410.
+  // Alte/Alt-Formen (142/141/140/alt, Grossschreibung, .min.js,
+  // ohne Endung/Punkt, .json/.css/.bak, ;-Param, Extra-
+  // Segment, Root-/Fremdpfad) ehrlich 410. Nutzername-
+  // Segment users/<name> bleibt Profil.
+  if (rawSegs.some((seg, i) => !(first === 'users' && i === 1)
+      && (/^mensch3d\d+(?:[._-].*)?$/i.test(seg)
+        || /^mensch3d\d+js$/i.test(seg)))
+      && !(first === 'games' && rawSegs.length === 2
+        && rawSegs[1] === 'mensch3d143.js'))
     return true;
   return false;
 }
@@ -742,7 +801,9 @@ export function classifyRoute(method, path) {
     || /^(?:login|auth)-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)(?:\/|$)/.test(p) // 133
     || /^(?:loginwith|signinwith)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(?:\/|$)/.test(p)
     || /^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|$)/.test(p)
-    || /^(?:signin|sign-in)(?:-|\/|$)/.test(p)) routeClass = 'unknown';
+    || /^(?:signin|sign-in)(?:-|\/|$)/.test(p)
+    || /^(?:feeds|videochats|youtubes|socials|sociallogins)(?:-|\/|\d|$)/.test(p) // 143/9774 Plural eng
+    || /^(?:live|games|chat|chat-rooms|profile|wallet|support|admin|news|me)\/(?:feeds?|videochats?|video-chat|youtubes?|yt|socials?|social-login|filters|templates|vorlagen|effekte|effects|stickers?|captcha|turnstile|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|videos|comments|own-videos|my-videos)(?:\/|-|\d|$)/.test(p)) routeClass = 'unknown'; // 143/9774 Kern-Praefix+Geloescht eng statt live/write
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
   else if (mutation && (/(^|[/+-])(voice(-audio|-note|-chat)?|voice2(note|audio)|friend2voice|sprach2nachricht|voicenote|friendvoice|matchvoice|sprachnachricht|sprach-nachricht)([/+-]|$)/.test(p) // 108/6275 // 104 friend-/match-voice, 107 friend+voice

@@ -1,3 +1,15 @@
+// Snapshot 142 (KI9, Aufgaben 9681-9690): Genau 8 Spiele
+// doppelt gesperrt (ACTIVE-Liste UND Katalog), Mensch
+// Pflichtwurf/Blitz auch fuer gegangene/beendete Sitze leer,
+// Live-Quiz-Timeout laeuft serverseitig ohne Bot-Antwort,
+// Server-Wuerfel auch ueber 2^32 unverzerrt, Cleanup loescht
+// aktives Solo-Spiel (frischer State) nicht mehr als stale,
+// neuerer leerer Doppel-Warteraum weicht aktivem Spiel mit
+// Gaesten (genau 1 Raum), Leave-Plan kennt finished/lobby,
+// Live-Marker-Varianten (live_game/live-game/invited) erkannt
+// und gameInit startet Live nur mit Host/Gaesten (kein Bot-
+// Sitz, Marker bleibt im Zustand), Geheimnis-Alt-Felder
+// (answer_key/opponent_hand/...) erben nie in Neustart/View.
 // Snapshot 140 (KI9, Aufgaben 9481-9490): Raum genau 1 auch
 // bei already_left-Retry (andere Raeume werden mit verlassen,
 // ehrlich gezaehlt statt 0), Gast-Leave ohne Bot/left-Erfolg
@@ -1146,6 +1158,9 @@ for (const meta of Object.values(GAMES)) Object.freeze(meta);
 Object.freeze(GAMES);
 export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel ist gerade nicht spielbar.';
 export function isActiveGameType(type) { return typeof type === 'string' // Snapshot 80: ['ludo']/{toString} coercierte sonst zu true
+  // 142: doppelte Sperre - nur IDs, die in BEIDEN eingefrorenen
+  // Listen stehen, sind aktiv (genau 8, nie ein neuntes Spiel).
+  && ACTIVE_GAME_TYPES.includes(type)
   && Object.prototype.hasOwnProperty.call(GAMES, type); }
 // Snapshot 112 (KI4, 6639): Ehrliche Fehler an jeder Stelle -
 // reason ist immer der echte Code, retryable nur, wenn derselbe
@@ -1192,10 +1207,16 @@ export function isLiveGameContext(st) {
     const flag = (v) => v === true || v === 1 || v === '1'
       || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
     const ctx = (v) => typeof v === 'string'
-      && ['live', 'stream'].includes(v.trim().toLowerCase());
+      && ['live', 'stream', 'live-game', 'live_game',
+        'livestream', 'live-stream'].includes(v.trim().toLowerCase());
+    // 142: Legacy-Live-Zustand traegt invited[] (Einladungen an
+    // Gaeste) statt eines live-Flags - auch das ist Live, sonst
+    // zoege ein Bot-Sitz im Live-Spiel doch noch. Spiele-Raeume
+    // setzen invited nie.
     return !!st && typeof st === 'object' && (flag(st.live)
-      || flag(st.is_live) || ctx(st.context) || ctx(st.mode)
-      || ctx(st.room_type));
+      || flag(st.is_live) || flag(st.live_game)
+      || ctx(st.context) || ctx(st.mode) || ctx(st.room_type)
+      || ctx(st.source) || Array.isArray(st.invited));
   } catch { return false; }
 }
 export const LUDO_TURN_MS = 10000; // Snapshot 106: max. 10 s je Zug
@@ -1541,11 +1562,23 @@ export function gameRandom(max) {
   if (!Number.isFinite(n) || n < 1) return 0;
   // 140: Rejection-Sampling - a % n verzerrt kleine Werte
   // (Wuerfel 1..6 minimal haeufiger), Server-Wurf muss fair sein.
+  // 142: auch n > 2^32 unverzerrt (53-Bit-Rejection statt
+  // Modulo-Bias aus einem einzigen 32-Bit-Wert); ueber 2^53
+  // ehrlich 0 wie kaputte Eingaben, kein Aufrufer braucht das.
+  if (n > 9007199254740992) return 0;
+  if (n > 4294967296) {
+    const b = new Uint32Array(2);
+    const limit53 = Math.floor(9007199254740992 / n) * n;
+    let v;
+    do {
+      crypto.getRandomValues(b);
+      v = (b[0] % 2097152) * 4294967296 + b[1]; // 21+32 Bit
+    } while (v >= limit53);
+    return v % n;
+  }
   const a = new Uint32Array(1);
   const limit = Math.floor(4294967296 / n) * n;
-  if (limit > 0) {
-    do { crypto.getRandomValues(a); } while (a[0] >= limit);
-  } else crypto.getRandomValues(a); // n > 2^32: kein Aufrufer
+  do { crypto.getRandomValues(a); } while (a[0] >= limit);
   return a[0] % n;
 }
 // Snapshot 85 (KI4): Deterministisches Mischen NUR fuer Altbestand-
@@ -1770,7 +1803,13 @@ const isQuiz = (st) => st?.type === 'quiz';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
 // Startversuch aus dem Zustand entfernt. Domino: Haende, Stapel
 // (boneyard) und Eroeffnungsstein (liegt noch auf fremder Hand).
-const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen', 'quiz_secret', 'quiz_answers', 'quiz_bot_plan', 'quiz_used', 'pending_awards', 'last_move_ids'];
+const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen', 'quiz_secret', 'quiz_answers', 'quiz_bot_plan', 'quiz_used', 'pending_awards', 'last_move_ids',
+  // 142: Geheimnis-Alt-Felder fremder/alter Spielstaende nie
+  // in View oder Neustart erben (Whitelist fing sie in der
+  // View schon, im gespeicherten Zustand blieben sie liegen).
+  'answer_key', 'correct_answer_key', 'opponent_hand',
+  'opponent_hands', 'hidden_cards', 'hidden_hand', 'deck_order',
+  'memory_solution', 'quiz_solution', 'correct_option'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 // Snapshot 90 (KI4): Alle spiel-spezifischen Felder der 8 Spiele
 // an einer Stelle. gameInit loescht sie komplett und jeder Zweig
@@ -1813,6 +1852,12 @@ const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
   'animation_queue', // Snapshot 113
   // Snapshot 111: Spruch-Event gehoert zum alten Spiel.
   'last_spruch', 'spruch_last_id',
+  // 142: Geheimnis-Alt-Felder (s. SECRET_KEYS) + rohe
+  // Geheimnis-Container gehoeren nie in den Neustart.
+  'secret', 'solution', 'ships', 'seen', 'q_index', 'last_tick',
+  'stock', 'answer_key', 'correct_answer_key', 'opponent_hand',
+  'opponent_hands', 'hidden_cards', 'hidden_hand', 'deck_order',
+  'memory_solution', 'quiz_solution', 'correct_option',
   'wished_suit'];
 function clearGameFields(st) { for (const k of GAME_FIELDS) delete st[k]; }
 // Snapshot 84 (KI4): Beendetes Spiel hat keinen offenen Zug mehr.
@@ -1892,7 +1937,10 @@ export function ludoMovable(st, idx, dice) {
   if (!Number.isInteger(idx) || idx < 0 || idx > 3) return []; // Snapshot 103: s. ludoAbsolute
   const p = Array.isArray(st?.players) ? st.players[idx] : null;
   // Snapshot 75 (KI4): Bruch-Wuerfel (2.5) machte Figuren "ziehbar".
-  if (!p || !Number.isInteger(dice) || dice < 1 || dice > 6) return [];
+  // 142: Gegangene/beendete Sitze haben keine ziehbaren Figuren
+  // (Direktaufruf/View-Highlight, nicht nur gamePlay-Gate).
+  if (!p || p.left || st.game_over
+    || !Number.isInteger(dice) || dice < 1 || dice > 6) return [];
   const rawTokens = Array.isArray(st.tokens?.[p.seat]) ? st.tokens[p.seat] : [];
   const tokens = rawTokens.slice(0, LUDO.tokens)
     .map((pos) => (Number.isInteger(pos) && pos >= LUDO.house
@@ -5605,7 +5653,12 @@ export function gameInit(st) {
   // Mensch/Kniffel/Quiz (View meldete undefined), closed/invited
   // (Live) und dice_seat gehoeren zum alten Spiel.
   st.tied_seats = []; st.move_count = 0;
+  // 142: Live-Kontext VOR dem Loeschen von invited erkennen
+  // (Legacy-Marker) und als st.live festhalten, damit Bot-Wege
+  // auch nach dem Start verweigern (Live nur Host+Gaeste).
+  const live142 = isLiveGameContext(st);
   delete st.closed; delete st.invited; delete st.dice_seat;
+  if (live142) st.live = true;
   if (isActive(st)) st.title = GAMES[st.type].title;
   delete st.pending_awards;
   if (!isActive(st)) { // deaktiviert/geloescht: ehrlich nicht startbar
@@ -5623,7 +5676,10 @@ export function gameInit(st) {
   // Snapshot 69 (KI4): Gegangene Sitze starten nicht mit - vorher
   // startete gameInit ein Solo-Spiel, das beim ersten Zug sofort
   // als beendet galt. Nur Aktive zaehlen fuer min/max.
-  st.players = st.players.filter((p) => !p.left);
+  // 142: Im Live starten Bot-Sitze nie mit (nur Host+Gaeste),
+  // auch wenn ein Altbestand/Kaputt-Zustand einen traegt.
+  st.players = st.players.filter((p) => !p.left
+    && !(live142 && p.is_ai));
   if (st.players.length < meta.min || st.players.length > meta.max) {
     st.game_over = true; st.phase = 'ended';
     st.movable = []; st.legal_columns = []; st.legal_cells = [];
@@ -8977,6 +9033,18 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
       const out = ludoTimeoutAdvance(st, awards, 1, strength);
       moves.push(...out.moves);
     }
+    // 142: Live-Quiz laeuft serverseitig weiter (Deadline =
+    // Aufloesung, Reveal vorbei = naechste Frage), aber nie mit
+    // Bot-Antwort: traegt der Zustand doch einen KI-Sitz, bleibt
+    // er ehrlich stehen statt fuer ihn zu antworten.
+    if (isQuiz(st) && !st.players.some((p) => p.is_ai && !p.left)) {
+      const out = quizAdvance(st, Date.now(), strength, awards, cap);
+      moves.push(...out.moves);
+      if (out.changed && !moves.length) {
+        moves.push({ seat: null, name: null, action: 'tick',
+          phase: st.phase, round: st.round });
+      }
+    }
     return { moves, awards, status: st.game_over ? 'ended' : null };
   }
   if (st.phase === 'waiting' || st.phase === 'lobby') {
@@ -10172,10 +10240,18 @@ export const GAME_ROOM_LEAVE = deepFreeze({
 export function gameRoomLeavePlan({ isHost, status, role } = {}) {
   // 133: Schon beendet = nur Mitgliedschaft weg, Chat/Verlauf
   // bleibt bis Cleanup (>24h) fuer die anderen lesbar.
-  if (status === 'ended') return 'member_removed';
+  // 142: Status-/Rollen-Varianten aus Altbestand ehrlich
+  // lesen ('finished' wie 'ended' - Host loescht sonst Chat/
+  // Verlauf eines beendeten Raums; 'lobby' wie 'waiting').
+  const st142 = typeof status === 'string'
+    ? status.trim().toLowerCase() : '';
+  const role142 = typeof role === 'string'
+    ? role.trim().toLowerCase() : '';
+  if (st142 === 'ended' || st142 === 'finished') return 'member_removed';
   if (isHost === true) return 'room_ended_and_deleted';
-  if (status === 'playing' && role === 'player') return 'bot_takes_seat';
-  if (role === 'spectator') return 'member_removed';
+  if ((st142 === 'playing' || st142 === 'active')
+    && role142 === 'player') return 'bot_takes_seat';
+  if (role142 === 'spectator') return 'member_removed';
   return 'seat_free';
 }
 const grNowIso = () => new Date().toISOString();
@@ -10274,15 +10350,20 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   // 130/KI6: >2h nur ohne andere Menschen; mit Gaesten erst
   // >24h ohne Raum-/State-Aktivitaet (aktive Spiele nie weg).
   await collect(
+    // 142: Solo-Raum nur stale, wenn auch der Spielstand alt
+    // ist - room.updated_at bewegt sich bei Zuegen nicht, ein
+    // aktives Solo-Spiel gegen Bots (frischer State) wurde
+    // sonst nach 2 h mitten im Spiel geloescht.
     `SELECT r.id FROM game_rooms r
       LEFT JOIN game_room_state st ON st.room_id=r.id
       WHERE r.status IN ('waiting','playing')
         AND ((replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
+              AND replace(COALESCE(st.updated_at,r.updated_at,r.created_at),' ','T') < ?
               AND NOT EXISTS(SELECT 1 FROM game_room_members m
                              WHERE m.room_id=r.id AND m.user_id<>r.host_id))
              OR (replace(COALESCE(r.updated_at,r.created_at),' ','T') < ?
                  AND replace(COALESCE(st.updated_at,r.created_at),' ','T') < ?))
-      ORDER BY r.id ASC LIMIT 200`, [cutoff, dayCutoff, dayCutoff]);
+      ORDER BY r.id ASC LIMIT 200`, [cutoff, cutoff, dayCutoff, dayCutoff]);
   // 133: Beendete Raeume >24h endgueltig weg (Liste/DB keine Leichen).
   await collect(
     `SELECT id FROM game_rooms WHERE status='ended'
@@ -10330,6 +10411,24 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   // alt ist (Host ist im neueren Raum). Aktiv spielender
   // Doppelraum mit frischem State wird nicht gekickt; die
   // Migration erzwingt genau 1 aktiven Raum je Ersteller.
+  // 142: Genau 1 Raum auch umgekehrt - steht neben einem aktiv
+  // spielenden Raum mit Gaesten+frischem State ein neuerer
+  // leerer Warteraum desselben Hosts (Altbestand/Race), weicht
+  // der leere Warteraum statt beide stehen zu lassen; Gaeste
+  // im aktiven Spiel werden nie gekickt.
+  await collect(
+    `SELECT r.id FROM game_rooms r
+      WHERE r.status='waiting'
+        AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                       WHERE m.room_id=r.id AND m.user_id<>r.host_id)
+        AND EXISTS(SELECT 1 FROM game_rooms o
+                    LEFT JOIN game_room_state st ON st.room_id=o.id
+                   WHERE o.host_id=r.host_id AND o.id<r.id
+                     AND o.status='playing'
+                     AND replace(COALESCE(st.updated_at,o.updated_at,o.created_at),' ','T') >= ?
+                     AND EXISTS(SELECT 1 FROM game_room_members g
+                                WHERE g.room_id=o.id AND g.user_id<>o.host_id))
+      ORDER BY r.id ASC LIMIT 200`, [orphanCutoff]);
   const list = [...ids].slice(0, 200);
   // 137: Ein Loeschfehler (z. B. eine kaputte Kinder-Tabelle)
   // darf die restlichen alten Raeume nicht stehen lassen;
@@ -10346,7 +10445,8 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
 async function grLeaveOne(env, me, room, role) {
   const plan = gameRoomLeavePlan({
     isHost: room.host_id === me.id, status: room.status, role });
-  if (plan === 'member_removed' && room.status === 'ended') {
+  if (plan === 'member_removed'
+    && (room.status === 'ended' || room.status === 'finished')) {
     // 133: Beendeten Raum nicht loeschen (Chat fuer andere).
     await env.DB.prepare(
       'DELETE FROM game_room_members WHERE room_id=? AND user_id=?')
@@ -10456,7 +10556,8 @@ async function grLeaveOne(env, me, room, role) {
     `SELECT (SELECT COUNT(*) FROM game_room_members WHERE room_id=?) AS members,
             host_id FROM game_rooms WHERE id=?`)
     .bind(room.id, room.id).first().catch(() => null);
-  if (left && !left.members && room.status !== 'ended') {
+  if (left && !left.members && room.status !== 'ended'
+    && room.status !== 'finished') { // 142: s. oben
     await grDeleteRoom(env, room.id);
     return { room_id: room.id, plan, room_ended: true,
       room_deleted: true, bot_took_seat: !!botSeat,
