@@ -38,7 +38,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, turnConfigured: null, turnHintGen: -1, /* 132 (8621) KRITISCH: 130-Kommentar fraß Rest der Zeile (layout/boardView/kniffelKept/ludoClock/lastDice/battleRooms u.a. fehlten -> Crash bei Spiel/Kniffel/Wuerfel, bei gespeichertem boardView schon beim Laden). TURN ehrlich: null=unbekannt, false=kein TURN. */ layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', prevGameKey:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, ludoClock:{key:'',deadline:0,firedKey:'',tick:null,retries:0}, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0, battleRoomsError125:'',
+    guestRequested: false, hostFollow: null, turnConfigured: null, turnHintGen: -1, iceFailed145: '', /* 132 (8621) KRITISCH: 130-Kommentar fraß Rest der Zeile (layout/boardView/kniffelKept/ludoClock/lastDice/battleRooms u.a. fehlten -> Crash bei Spiel/Kniffel/Wuerfel, bei gespeichertem boardView schon beim Laden). TURN ehrlich: null=unbekannt, false=kein TURN. */ layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', prevGameKey:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, ludoClock:{key:'',deadline:0,firedKey:'',tick:null,retries:0}, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0, battleRoomsError125:'',
     leaving:false, rejoining:false, rejoinToken:null, heartbeatPromise:null, heartbeatRoomId:null, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), decideApproving:new Set(), gameInvited:new Set(), gameInvitedKey:'', flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -831,7 +831,7 @@
     const txt139 = state.turnConfigured === null
       ? 'wird geprüft – ohne TURN kann Video in manchen Netzen scheitern.'
       : state.turnConfigured
-        ? 'TURN aktiv.'
+        ? 'TURN eingerichtet.' // 145 (9945) eingerichtet != Relay erreicht/geprueft
         : 'kein TURN – Video kann in manchen Netzen scheitern.';
     const el = document.getElementById('explainerTurn');
     if(el && el.textContent !== txt139) el.textContent = txt139; // 143 (9737) kein DOM-Schreiben je Poll
@@ -898,20 +898,27 @@
     // Zugangsdaten bis 512 (ephemere Tokens >200 gingen verloren).
     const iceUrlOk138 = u => {
       if(typeof u !== 'string' || u.length > 300) return false;
-      const m = /^(stun|turn|turns):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/.exec(u);
+      // 145 (9945): Schema/Host/Transport sind case-insensitiv
+      // (TURN:HOST:3478?transport=UDP aus Env ist gueltig und
+      // wurde vorher ehrlich falsch als kein TURN verworfen).
+      const m = /^(stun|turn|turns):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/i.exec(u);
       if(!m) return false;
-      if(m[1] === 'stun' && m[4]) return false; // STUN kennt kein ?transport
+      if(m[1].toLowerCase() === 'stun' && m[4]) return false; // STUN kennt kein ?transport
       if(m[3] !== undefined && (Number(m[3]) < 1 || Number(m[3]) > 65535)) return false;
       return !m[2].includes('..');
     };
-    for(const srv of servers.slice(0,32)){ // 133 erst sammeln, TURN darf nicht hinter Platz 8 wegfallen
+    const iceNorm145 = u => u.replace(/^(stun|turn|turns):([^?]+)(\?transport=(?:udp|tcp))?$/i,
+      (all,scheme,host,transport)=>scheme.toLowerCase() + ':' + host.toLowerCase()
+        + (transport ? transport.toLowerCase() : ''));
+    for(const srv of servers.slice(0,128)){ // 145 (9945) TURN auch hinter 32 STUN-Zeilen finden, Liste bleibt gedeckelt
       if(!srv || typeof srv !== 'object') continue;
       const hasCred138 = typeof srv.username === 'string' && srv.username.length >= 1
         && srv.username.length <= 512
         && typeof srv.credential === 'string' && srv.credential.length >= 1
         && srv.credential.length <= 512;
-      const urls = (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
-        .filter(u=>iceUrlOk138(u) && (hasCred138 || !/^turns?:/.test(u))).slice(0,8);
+      const urls = [...new Set((Array.isArray(srv.urls) ? srv.urls : [srv.urls])
+        .filter(u=>iceUrlOk138(u) && (hasCred138 || !/^turns?:/i.test(u)))
+        .map(iceNorm145))].slice(0,8); // 145 Dubletten fressen keine der 8 Plaetze
       if(!urls.length) continue;
       const entry = {urls: urls.length === 1 ? urls[0] : urls};
       if(hasCred138 && urls.some(u=>/^turns?:/.test(u))){
@@ -942,6 +949,16 @@
     if(data?.turn_configured === false){
       state.turnConfigured = false;
       state.iceServers = stripTurn144(state.iceServers); // 144 (9837)
+      if(!state.iceServers.length)
+        state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
+    }
+    // 145 (9945): Liste, mit der RTCPeerConnection schon geworfen
+    // hat, nicht bei jedem Poll erneut als TURN einrichten -
+    // sonst Peer-Fehler im Takt und Anzeige falsch. Andere/
+    // rotierte Zugangsdaten (anderer Fingerabdruck) duerfen wieder.
+    if(state.iceFailed145 && JSON.stringify(state.iceServers) === state.iceFailed145){
+      state.turnConfigured = false;
+      state.iceServers = stripTurn144(state.iceServers);
       if(!state.iceServers.length)
         state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
     }
@@ -1599,7 +1616,9 @@
       // Vorgang hinein zu laden oder Anfragen zu stapeln.
       if(state.busy || state.roomsLoading){ scheduleRoomsAuto(1000); return; }
       loadRooms(false, {auto:true});
-    }, Math.max(250, Number(delay) || ROOMS_AUTO_MS));
+    // 145 (9944): Infinity/NaN aus Backoff-Werten darf den Takt
+    // weder sofort feuern lassen (setTimeout-Overflow) noch toeten.
+    }, Math.min(120000, Math.max(250, Number(delay) || ROOMS_AUTO_MS)));
   }
   function setRoomsAutoStatus(mode){
     const el = els.roomsAutoStatus; if(!el) return;
@@ -1700,9 +1719,16 @@
       const data = await api('/live');
       // 93: Ohne echte Liste kein "Verbunden"/"niemand live" raten -
       // alte Liste bleibt, Fehler wird ehrlich gezeigt.
-      if(!Array.isArray(data.live) || data.live.some(r=>!r || r.id == null || String(r.id) === '')
-         || (data.current_live != null && (typeof data.current_live !== 'object' || data.current_live.id == null)))
+      if(!Array.isArray(data.live))
         throw Object.assign(new Error('Live-Liste nicht bestätigt.'),{code:'unconfirmed'});
+      // 145 (9944): Eine kaputte Zeile (Alt-/Teilantwort) darf
+      // nicht die ganze Auto-Liste als Fehler loeschen - sie
+      // faellt unten raus, echte Lives bleiben quasi live.
+      data.live = data.live.filter(r=>r && typeof r === 'object'
+        && r.id != null && String(r.id) !== '');
+      if(data.current_live != null
+         && (typeof data.current_live !== 'object' || data.current_live.id == null))
+        data.current_live = null; // kein Fake-Rejoin aus kaputter Zeile
       rememberIce(data);
       // 113: Doppelte Server-Zeilen desselben Lives zaehlen/zeigen
       // nur einmal, sonst stimmte die Zahl oben nicht zur Liste.
@@ -3314,6 +3340,7 @@
       // nicht mitreissen. Ehrlich auf STUN zurueck, TURN aus,
       // Hinweis einmal pro Sitzung - Video kann dann in
       // manchen Netzen scheitern, Rest laeuft weiter.
+      state.iceFailed145 = JSON.stringify(state.iceServers); // 145 (9945) s. rememberIce
       state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
       state.turnConfigured = false; syncTurnHint135();
       if(state.turnHintGen !== state.roomGen && state.room){
@@ -4026,9 +4053,17 @@
     // Effekt atomar mit der Buchung erzeugt. Kein zweiter Aufruf.
     const effectFields = (opts.effectFields && typeof opts.effectFields === 'object')
       ? opts.effectFields : {};
-    const fieldsSig = JSON.stringify(effectFields);
+    // 145 (9943): Schluessel-Reihenfolge ist keine andere Angabe -
+    // stabil sortiert, sonst blockierte derselbe Retry als
+    // "geaendert" und der unsichere Vorgang blieb ungeklaert.
+    const stable145 = v => Array.isArray(v) ? v.map(stable145)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable145(v[k])])) : v;
+    const fieldsSig = JSON.stringify(stable145(effectFields));
     const giftRoomId = state.room.id, giftGen = state.roomGen; // Snapshot 84: Session, nicht nur Raum-ID
-    const pendingKey = giftRoomId + '|' + name;
+    // 145 (9948): Pending gehoert zum Konto - Konto-Wechsel im
+    // selben Tab darf fremden Idempotency-Key nie wiederverwenden.
+    const pendingKey = (Number(state.me?.user_id) || 0) + '|' + giftRoomId + '|' + name;
     const pending = state.giftPending[pendingKey];
     if(pending && pending.sig !== fieldsSig){
       // Ausgang des ersten Versuchs ist unsicher (Netzfehler /
@@ -4042,7 +4077,9 @@
       return false; // 114 (6813): geaenderte Angaben nie mit altem Key senden
     }
     const key = pending?.key
-      || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
+      || 'live-' + Date.now() + '-' + (globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID().replace(/-/g,'').slice(0,24)
+        : Math.random().toString(36).slice(2,14)); // 145 (9948) Kollision = fremdes Duplicate
     const pendingObj = {key,sig:fieldsSig}; state.giftPending[pendingKey] = pendingObj; // 2911 Identitaet merken
     // 141 (9534): Fokus-Quelle merken - Deaktivieren aller Karten
     // wirft Tastatur/Screenreader sonst auf body (71er-Grid weg).
@@ -8202,17 +8239,20 @@
       // 139 (9321): Standard- und WebKit-Weg getrennt pruefen -
       // vorher sperrte ein false-Flag des ANDEREN Wegs echtes
       // Vollbild aus (Knopf sagte faelschlich "geht hier nicht").
-      const fsOk = (!!els.roomView.requestFullscreen
-          && document.fullscreenEnabled !== false)
-        || (!!els.roomView.webkitRequestFullscreen
-          && document.webkitFullscreenEnabled !== false);
+      // 145 (9941): Erlaubnis kann sich aendern (iframe/Shell) -
+      // Methode bei jedem Tipp frisch waehlen, nicht beim Binden.
+      const fsMethod145 = () => (!!els.roomView.requestFullscreen
+          && document.fullscreenEnabled !== false) ? 'standard'
+        : (!!els.roomView.webkitRequestFullscreen
+          && document.webkitFullscreenEnabled !== false) ? 'webkit' : '';
+      const fsOk = !!fsMethod145();
       // 107 (6111): Symbol bleibt immer sichtbar (klein, ohne
       // Text). Wo echtes Fullscreen fehlt (z. B. iPhone-Safari
       // fuer Elemente), fuellt das Live schon den ganzen Schirm
       // (immersives CSS) und der Tipp sagt das ehrlich, statt
       // dass der Knopf spurlos fehlt.
       els.fullscreenBtn.hidden = false;
-      els.fullscreenBtn.dataset.fullscreenSupported = fsOk ? '1' : '0';
+      els.fullscreenBtn.dataset.fullscreenSupported = fsOk ? '1' : '0'; // 145 Anzeige, Tipp prueft frisch
       // Toast + Geschenk-Dialog liegen sonst ausserhalb des Vollbild-
       // Elements und waeren im Vollbild unsichtbar; Chat-Overlay ist
       // schon in der Buehne. Beim Verlassen zurueck in die App (Lobby-
@@ -8239,11 +8279,15 @@
       const waitFs141 = wantOn => new Promise(resolve=>{
         if(!!fsEl() === wantOn){ resolve(); return; }
         let done = false;
-        const fin = ()=>{ if(done) return; done = true;
+        const fin = ()=>{ if(done) return;
+          // 145 (9941): Fremdes Vollbild-Event (Shell/Video) ist
+          // nicht unser Zielzustand - weiter warten bis Timeout.
+          if(!!fsEl() !== wantOn && !fin.timedOut145) return;
+          done = true;
           document.removeEventListener('fullscreenchange',fin);
           document.removeEventListener('webkitfullscreenchange',fin);
           clearTimeout(timer141); resolve(); };
-        const timer141 = setTimeout(fin,700);
+        const timer141 = setTimeout(()=>{ fin.timedOut145 = true; fin(); },700); // 145
         document.addEventListener('fullscreenchange',fin);
         document.addEventListener('webkitfullscreenchange',fin);
       });
@@ -8255,16 +8299,25 @@
         els.fullscreenBtn.setAttribute('aria-busy','true');
         try{
           if(fsEl()){ await exitFs(); await waitFs141(false); syncFs(); return; }
-          if(!fsOk) throw new Error('fullscreen-unsupported');
-          if(els.roomView.requestFullscreen){
+          const method145 = fsMethod145();
+          els.fullscreenBtn.dataset.fullscreenSupported = method145 ? '1' : '0';
+          if(!method145) throw new Error('fullscreen-unsupported');
+          if(method145 === 'standard'){
             // navigationUI nur als Wunsch: lehnt der Browser die
             // Option ab, plain erneut versuchen statt aufgeben.
+            // 145 (9941): Standard da, aber deaktiviert/abgelehnt
+            // und WebKit erlaubt = WebKit-Fallback statt Fehler.
             try{ await els.roomView.requestFullscreen({navigationUI:'hide'}); }
-            catch(e1){ if(!fsEl()) await els.roomView.requestFullscreen(); }
+            catch(e1){ if(!fsEl()){
+              try{ await els.roomView.requestFullscreen(); }
+              catch(e2){ if(!fsEl() && els.roomView.webkitRequestFullscreen
+                  && document.webkitFullscreenEnabled !== false)
+                els.roomView.webkitRequestFullscreen(); else throw e2; }
+            } }
           }else els.roomView.webkitRequestFullscreen();
           await waitFs141(true); syncFs();
           // 141: spaetes WebKit-Event (>700ms) synct per Listener nach, kein Fehl-Toast
-        }catch(e){ syncFs(); toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
+        }catch(e){ syncFs(); if(!fsEl()) toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); } // 145 spaetes Enter != Fehler
         finally{ fsBusy139 = false;
           els.fullscreenBtn.classList.remove('is-busy');
           els.fullscreenBtn.removeAttribute('aria-busy'); }
@@ -8277,12 +8330,12 @@
         // Vollbild im Sekundentakt an/aus (Busy-Sperre endet
         // nach jedem Wechsel). Sheet/Emoji sind Ebenen wie
         // Dialog/Menue: F darf nicht unter ihnen umschalten.
-        if(e.repeat || e.key?.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey
+        if(e.repeat || e.isComposing || e.key?.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey // 145 (9941) IME-F ist Tippen
            || !state.room || els.giftDialog?.open || !els.toolsMenu?.hidden
            || document.querySelector('.panel.sheet-open') || state.arrangeMode
            || !document.getElementById('emojiPicker')?.hidden) return; // 143 (9731) Anordnen ist eigene Ebene
         const t = e.target;
-        if(t?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+        if(t?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"]')) return; // 145 (9941) plaintext-only/Textbox
         e.preventDefault(); toggleFs141();
       });
       document.addEventListener('fullscreenchange',syncFs);
