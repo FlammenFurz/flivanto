@@ -809,12 +809,20 @@
       return unlocked;
     }finally{ state.premiumCheckBusy = false; }
   }
-  function syncTurnHint135(){ // 135 Explainer folgt Server-Wahrheit
-    const el = document.getElementById('explainerTurn');
-    if(el && state.turnConfigured !== null)
-      el.textContent = state.turnConfigured
+  function syncTurnHint135(){ // 135/138/139 folgt Server-Wahrheit
+    // 138 (9247): null = noch nicht geprueft (Liste/API-Fehler),
+    // nicht "kein TURN" behaupten, bevor der Server geantwortet hat.
+    // 139 (9329): gleicher ehrlicher Stand im Raum (⋯-Menue),
+    // vorher sah man TURN im Live erst beim Fehler-Toast.
+    const txt139 = state.turnConfigured === null
+      ? 'wird geprüft – ohne TURN kann Video in manchen Netzen scheitern.'
+      : state.turnConfigured
         ? 'TURN aktiv.'
         : 'kein TURN – Video kann in manchen Netzen scheitern.';
+    const el = document.getElementById('explainerTurn');
+    if(el) el.textContent = txt139;
+    const menu139 = document.getElementById('turnStatus139');
+    if(menu139) menu139.textContent = 'Verbindung: ' + txt139;
   }
   function rememberIce(data){
     // 102 (5612): ICE-Liste pruefen, bevor sie in RTCPeerConnection
@@ -826,7 +834,11 @@
       // 130 (8429): Server sagt ehrlich turn_configured:false, aber
       // keine Liste - alte TURN-Eintraege einer frueheren Sitzung
       // duerfen nicht als vorhanden weiterleben.
-      if(data?.turn_configured === false){
+      // 139 (9328): Auch turn_configured:true ohne nutzbare Liste
+      // ist ehrlich KEIN TURN (alte Zugangsdaten koennen abgelaufen
+      // sein) - vorher blieb null/Alt-Stand stehen und die Anzeige
+      // sagte weiter "wird geprueft"/"aktiv", obwohl nichts nutzbar war.
+      if(data?.turn_configured === false || data?.turn_configured === true){
         state.turnConfigured = false;
         state.iceServers = state.iceServers.filter(srv=>
           !(Array.isArray(srv.urls) ? srv.urls : [srv.urls])
@@ -838,14 +850,33 @@
       return;
     }
     const clean = [];
+    // 138 (9248): URL wirklich pruefen (Host/Port/Transport).
+    // Vorher liess [^\s] z. B. turn:!!! oder Port 99999 durch -
+    // RTCPeerConnection wirft dann und riss syncPeers/Poll mit.
+    // TURN ohne username+credential wirft im Browser ebenfalls:
+    // solche TURN-URLs raus, STUN desselben Eintrags bleibt.
+    // Zugangsdaten bis 512 (ephemere Tokens >200 gingen verloren).
+    const iceUrlOk138 = u => {
+      if(typeof u !== 'string' || u.length > 300) return false;
+      const m = /^(stun|turn|turns):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/.exec(u);
+      if(!m) return false;
+      if(m[1] === 'stun' && m[4]) return false; // STUN kennt kein ?transport
+      if(m[3] !== undefined && (Number(m[3]) < 1 || Number(m[3]) > 65535)) return false;
+      return !m[2].includes('..');
+    };
     for(const srv of servers.slice(0,32)){ // 133 erst sammeln, TURN darf nicht hinter Platz 8 wegfallen
       if(!srv || typeof srv !== 'object') continue;
+      const hasCred138 = typeof srv.username === 'string' && srv.username.length >= 1
+        && srv.username.length <= 512
+        && typeof srv.credential === 'string' && srv.credential.length >= 1
+        && srv.credential.length <= 512;
       const urls = (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
-        .filter(u=>typeof u === 'string' && /^(stun|turn|turns):[^\s]{1,300}$/.test(u)).slice(0,4);
+        .filter(u=>iceUrlOk138(u) && (hasCred138 || !/^turns?:/.test(u))).slice(0,8);
       if(!urls.length) continue;
       const entry = {urls: urls.length === 1 ? urls[0] : urls};
-      if(typeof srv.username === 'string' && srv.username.length <= 200) entry.username = srv.username;
-      if(typeof srv.credential === 'string' && srv.credential.length <= 200) entry.credential = srv.credential;
+      if(hasCred138 && urls.some(u=>/^turns?:/.test(u))){
+        entry.username = srv.username; entry.credential = srv.credential;
+      }
       clean.push(entry);
     }
     // 130 (8429): Leere/kaputte Liste = kein TURN (und kein alter
@@ -2467,10 +2498,13 @@
       // fehlender Raum darf weder Chat noch "Live verbunden" ausloesen.
       if(!sameRoomId(data.room?.id,roomId))
         throw Object.assign(new Error('Live nicht bestätigt.'),{code:'unconfirmed'});
-      rememberIce(data);
       // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
       // nicht im neuen Raum landen und afterMessage nicht verstellen.
+      // 139 (9327): ICE/TURN erst NACH dem Session-Guard - ein alter
+      // Poll ueberschrieb sonst den frischen TURN-Stand der neuen
+      // Sitzung (Anzeige + Peer-ICE falsch).
       if(!sameSession(roomId,gen) || state.leaving) return;
+      rememberIce(data);
       // 124 (7814): Null-Zeilen crashen den Poll nicht mehr,
       // Sortierung vor dem 200er-Deckel, sonst uebersprang der
       // Cursor unsortierte Rest-Nachrichten fuer immer.
@@ -3167,7 +3201,22 @@
     peerId = Number(peerId);
     let peer = state.peers.get(peerId);
     if(peer){ peer.incoming = peer.incoming || incoming; return peer; }
-    const pc = new RTCPeerConnection({iceServers:state.iceServers,bundlePolicy:'max-bundle'});
+    let pc;
+    try{
+      pc = new RTCPeerConnection({iceServers:state.iceServers,bundlePolicy:'max-bundle'});
+    }catch(e){
+      // 138 (9249): Kaputte ICE-Liste darf Live/Chat/Geschenke
+      // nicht mitreissen. Ehrlich auf STUN zurueck, TURN aus,
+      // Hinweis einmal pro Sitzung - Video kann dann in
+      // manchen Netzen scheitern, Rest laeuft weiter.
+      state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
+      state.turnConfigured = false; syncTurnHint135();
+      if(state.turnHintGen !== state.roomGen && state.room){
+        state.turnHintGen = state.roomGen;
+        toast('Video-Verbindung nur direkt (kein TURN). Chat/Spiele gehen.');
+      }
+      pc = new RTCPeerConnection({iceServers:state.iceServers,bundlePolicy:'max-bundle'});
+    }
     const peerRoomId = state.room?.id, peerGen = state.roomGen; // Snapshot 82/85: Signale gehoeren zu Raum+Sitzung
     peer = {pc,stream:null,pendingIce:[],incoming,makingOffer:false,ignoreOffer:false,polite:Number(state.me?.user_id || 0) > peerId};
     state.peers.set(peerId,peer);
@@ -3581,6 +3630,12 @@
     // (sonst reservierte eine Host-Annahme einen Gaesteplatz).
     if(!state.room || !isHost() || Number(userId) === Number(state.room.host_id)
        || state.decideBusy.has(Number(userId))) return;
+    // 138 (9242): Schon angenommene/unsichere Annahme haelt ihren
+    // Platz (s. finally) - kein zweites Decide, kein Doppelplatz.
+    if(approve && state.decideApproving.has(Number(userId))){
+      toast('Annahme schon gesendet – der Gästeplatz ist reserviert. Die Liste wird aktualisiert.');
+      pollRoom(); return;
+    }
     if(approve && guestSlotsUsed() >= MAX_PEOPLE - 1){
       toast('Alle 19 Gästeplätze sind belegt. Erst einen Gast entfernen, dann annehmen.');
       return;
@@ -3590,13 +3645,18 @@
     const decideRoomId = state.room.id, decideGen = state.roomGen; // Snapshot 70/84: Raum-/Sessionwechsel
     $$(`[data-approve="${userId}"],[data-decline="${userId}"],[data-approve-bar="${userId}"],[data-decline-bar="${userId}"],[data-remove-guest="${userId}"]`)
       .forEach(b=>setBusy(b,true));
+    let decideOutcome138 = 'no'; // ok | unsure | no (sicheres Nein)
     try{
       const decideData = await api('/live/guest/decide',{method:'POST',body:{room_id:decideRoomId,user_id:userId,approve}});
-      if(echoBad(decideData)) throw new Error('Entscheidung nicht bestätigt. Die Liste wird aktualisiert.'); // 4117/4118 kein Fake bei Host+19
-      if(sameSession(decideRoomId,decideGen)) toast(approve ? 'Gast angenommen. Die Kamera der Person startet jetzt.'
+      if(echoBad(decideData)) throw Object.assign(new Error('Entscheidung nicht bestätigt. Die Liste wird aktualisiert.'),{code:'unconfirmed'}); // 4117/4118 + 138 Ausgang unsicher, nicht sicher Nein
+      decideOutcome138 = 'ok';
+      // 138 (9242): Kamera-Start nicht versprechen (keine Kamera/
+      // abgelehnt/Hintergrund moeglich) - Platz ist reserviert.
+      if(sameSession(decideRoomId,decideGen)) toast(approve ? 'Gast angenommen. Der Platz ist reserviert – die Person kann jetzt Kamera/Mikro starten.'
         : kind === 'remove' ? 'Gast entfernt. Die Person ist jetzt Zuschauer.'
         : 'Gast-Anfrage abgelehnt.');
     }catch(e){
+      if(isUnsure(e)) decideOutcome138 = 'unsure';
       if(sameSession(decideRoomId,decideGen)) toast(isUnsure(e)
         ? 'Nicht sicher, ob die Entscheidung angekommen ist. Die Liste wird aktualisiert.'
         : e.message);
@@ -3605,7 +3665,16 @@
       // 2813: Antwort aus altem Live darf Reservierung/Busy einer
       // neuen Entscheidung (gleiche Person, neues Live) nicht loeschen.
       if(!state.room || sameSession(decideRoomId,decideGen)){ // Snapshot 84: Alt-Entscheidung loescht neue Reservierung nicht
-        state.decideBusy.delete(Number(userId)); state.decideApproving.delete(Number(userId));
+        state.decideBusy.delete(Number(userId));
+        // 138 (9242): Server zaehlt approved als belegten Platz,
+        // auch bevor die Person als Gast in participants steht.
+        // Reservierung deshalb nach ok/unsicher behalten (sonst
+        // zeigte die App freie Plaetze und der Host ueberbuchte,
+        // bis der Server 409 meldet). Sicheres Nein, Ablehnen
+        // und Entfernen geben den Platz frei. Ist die Person
+        // erst Gast, zaehlt guestSlotsUsed sie nicht doppelt.
+        if(!(approve && decideOutcome138 !== 'no'))
+          state.decideApproving.delete(Number(userId));
         state.playersSig = ''; if(state.room) renderPlayers();
       }
       if(sameSession(decideRoomId,decideGen)) pollRoom(); // Snapshot 84
@@ -3689,13 +3758,19 @@
       : isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"'
       : state.giftSending ? ' disabled aria-disabled="true" title="Geschenk wird gerade gesendet"' : '';
     const hint = INTERACTIVE_GIFT_HINTS[giftActionKind(name)] || '';
-    const premiumGift = coins >= 500; // 4219
-    return `<button class="gift-card${premiumGift ? ' is-premium-gift' : ''}" type="button" data-${attr}="${esc(name)}"${off} aria-label="${esc(name)}, ${coins.toLocaleString('de-DE')} Coins${hint ? ', ' + esc(hint) : premiumGift ? ', Premium' : ''}">
-        <span class="gift-icon" aria-hidden="true">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : premiumGift ? '<em>⭐ Premium</em>' : ''}
+    const premiumGift = coins >= 500; // 4219 nur Optik-Klasse
+    // 138 (9246): "Premium" suggerierte Mitgliedschaft/Kauf -
+    // serverseitig gibt es kein Premium-Gate, nur Coins zaehlen.
+    return `<button class="gift-card${premiumGift ? ' is-premium-gift' : ''}" type="button" data-${attr}="${esc(name)}"${off} aria-label="${esc(name)}, ${coins.toLocaleString('de-DE')} Coins${hint ? ', ' + esc(hint) : premiumGift ? ', großes Geschenk, kein Premium nötig' : ''}">
+        <span class="gift-icon" aria-hidden="true">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : premiumGift ? '<em>⭐ Großes Geschenk</em>' : ''}
       </button>`;
   }
   function renderGiftStrip(){
     if(!els.giftStrip) return;
+    // 139 (9325): Schnellleiste ist Auswahl (12), alle 71 im Dialog -
+    // Screenreader hoert das, Zahl aus echtem Katalog.
+    els.giftStrip.setAttribute('aria-label',
+      'Geschenk-Schnellauswahl, alle ' + gifts.length + ' über den Alle-Knopf');
     els.giftStrip.innerHTML = gifts.slice(0,12).map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'strip-gift')).join('');
     $$('[data-strip-gift]',els.giftStrip).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.stripGift));
     const note = $('#giftPanelNote');
@@ -3714,6 +3789,11 @@
     if(!force && sig === state.giftSig && els.giftGrid.children.length){
       // 118: Sperre immer frisch (nur Live/Host/Senden), auch ohne Neuzeichnen
       $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = !state.room || isHost() || state.giftSending);
+      // 139 (9325): Alle-Zaehler auch ohne Neuzeichnen aus Katalog.
+      const ab139 = $('#allGiftsBtn'); if(ab139) ab139.textContent = 'Alle ' + gifts.length;
+      const hd139 = $('#giftDialogHeading');
+      if(hd139) hd139.textContent = 'Geschenk senden · ' + gifts.length;
+      const gc139 = $('#giftCount'); if(gc139) gc139.textContent = String(gifts.length);
       renderGiftLabels(); return; }
     state.giftSig = sig;
     renderGiftStrip();
@@ -5357,7 +5437,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=133" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=134" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5472,7 +5552,9 @@
         ? `Dein ${activeColor129[1]}er Würfel Mitte – antippen`
         : `${activeColor129[1]}er Würfel in der Mitte, ${nameOf(active129)} ist dran`
           + (centerVal129 ? ': ' + centerVal129 : ''))
-      : 'Würfel in der Mitte';
+      // 139 (9326): Wert auch ohne aktiven Spieler ansagen
+      // (Spielende) - inneres role=img wird im aeusseren verschluckt.
+      : 'Würfel in der Mitte' + (centerVal129 ? ': ' + centerVal129 : '');
     const centerDice129 = canRoll129
       ? `<button type="button" class="${centerCls129}" data-center-die data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
       : `<span class="${centerCls129}" data-center-die${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
@@ -7883,9 +7965,13 @@
     if(els.guestRequestBtn) els.guestRequestBtn.onclick = becomeGuest;
     if(els.fullscreenBtn){
       const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
-      const fsOk = !!(els.roomView.requestFullscreen || els.roomView.webkitRequestFullscreen)
-        && document.fullscreenEnabled !== false
-        && document.webkitFullscreenEnabled !== false;
+      // 139 (9321): Standard- und WebKit-Weg getrennt pruefen -
+      // vorher sperrte ein false-Flag des ANDEREN Wegs echtes
+      // Vollbild aus (Knopf sagte faelschlich "geht hier nicht").
+      const fsOk = (!!els.roomView.requestFullscreen
+          && document.fullscreenEnabled !== false)
+        || (!!els.roomView.webkitRequestFullscreen
+          && document.webkitFullscreenEnabled !== false);
       // 107 (6111): Symbol bleibt immer sichtbar (klein, ohne
       // Text). Wo echtes Fullscreen fehlt (z. B. iPhone-Safari
       // fuer Elemente), fuellt das Live schon den ganzen Schirm
@@ -7907,7 +7993,9 @@
         if(host && els.toast.parentElement !== host) host.appendChild(els.toast);
         if(host && els.giftDialog.parentElement !== host && !els.giftDialog.open) host.appendChild(els.giftDialog);
       };
+      let fsBusy139 = false; // 139 (9321) Doppel-Tipp-Rennen
       els.fullscreenBtn.onclick = async () => {
+        if(fsBusy139) return; fsBusy139 = true;
         try{
           if(fsEl()){ exitFs(); return; }
           if(!fsOk) throw new Error('fullscreen-unsupported');
@@ -7918,6 +8006,7 @@
             catch(e1){ await els.roomView.requestFullscreen(); }
           }else els.roomView.webkitRequestFullscreen();
         }catch(e){ toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
+        finally{ fsBusy139 = false; }
       };
       document.addEventListener('fullscreenchange',syncFs);
       document.addEventListener('webkitfullscreenchange',syncFs);

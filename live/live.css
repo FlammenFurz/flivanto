@@ -1800,3 +1800,159 @@ body.in-room .video-tile.local.screen-share .tile-bg{transform:none}
 /* 137 KI9: Auto-Badge sichtbar, kompakt; Explainer kurz. */
 .rooms-auto{min-width:0;padding-inline:8px}
 .live-explainer-list{font-size:13.5px}
+
+/* ===== Snapshot 139 KI3 (9321-9330) Maximum Design =====
+   Glas + Neon + 3D-Hologramm, fullscreen, uebersichtlich,
+   handy-schnell: Blur NUR auf wenigen Flaechen (Panel/Dialog/
+   Menue/Pillen), Rest Verlaeufe+Raender+Schatten (kein
+   Dauer-Filter auf Video/Chat-Liste). Keine Funktion geaendert:
+   nur Optik + Trefferflaeche Wuerfel-Mitte. Fallbacks unten:
+   ohne backdrop-filter / reduzierte Transparenz = deckend,
+   reduzierte Bewegung = keine Hover-/Glow-Animation. */
+:root{
+  --holo139:linear-gradient(120deg,#ff2e88,#7c3aed 45%,#00cfff);
+  --glass139:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.04) 55%,rgba(0,207,255,.07));
+  --neon-line139:rgba(103,232,249,.38);
+  --neon-glow139:0 0 0 1px rgba(103,232,249,.16),0 0 22px rgba(124,58,237,.35),0 18px 44px rgba(0,0,0,.5);
+}
+html,body{background:
+  radial-gradient(820px 460px at 12% -8%,rgba(255,46,136,.34),transparent 62%),
+  radial-gradient(820px 460px at 92% -4%,rgba(0,207,255,.28),transparent 58%),
+  radial-gradient(700px 520px at 50% 112%,rgba(124,58,237,.30),transparent 62%),
+  var(--bg)}
+.topbar{background:linear-gradient(180deg,rgba(18,14,48,.88),rgba(18,14,48,.58));
+  -webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);
+  border-bottom:1px solid var(--neon-line139)}
+.brand-mark{box-shadow:0 0 24px rgba(255,46,136,.65),0 0 42px rgba(0,207,255,.35),
+  inset 0 1px 0 rgba(255,255,255,.55)}
+.brand-word span{background:var(--holo139);-webkit-background-clip:text;
+  background-clip:text;color:transparent}
+.panel,.gift-dialog,.tools-menu,.emoji-picker{
+  background:var(--glass139),rgba(16,14,42,.90);
+  border-color:var(--neon-line139);box-shadow:var(--neon-glow139),
+  inset 0 1px 0 rgba(255,255,255,.18)}
+body.in-room .panel{background:var(--glass139),rgba(14,12,38,.90);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);
+  backdrop-filter:blur(18px) saturate(160%)}
+.gift-dialog,.tools-menu{-webkit-backdrop-filter:blur(18px) saturate(160%);
+  backdrop-filter:blur(18px) saturate(160%)}
+.gift-dialog::backdrop{background:rgba(3,2,16,.66);
+  -webkit-backdrop-filter:blur(8px) saturate(140%);
+  backdrop-filter:blur(8px) saturate(140%)}
+.primary{background:var(--holo139);background-size:180% 100%;
+  box-shadow:0 10px 30px rgba(255,46,136,.42),0 0 26px rgba(0,207,255,.28),
+  inset 0 1px 0 rgba(255,255,255,.5)}
+.primary:active,.secondary:active{transform:scale(.98)}
+.secondary{background:var(--glass139),rgba(255,255,255,.06);
+  border-color:var(--neon-line139)}
+.stage{box-shadow:var(--neon-glow139),inset 0 0 0 1px rgba(103,232,249,.22)}
+body.in-room .stage{box-shadow:inset 0 0 90px rgba(124,58,237,.28),
+  inset 0 0 0 1px rgba(103,232,249,.14)}
+.video-tile{box-shadow:inset 0 0 0 1px rgba(255,255,255,.10)}
+.tile-label,.tile-state{background:rgba(8,7,26,.62);
+  border:1px solid rgba(103,232,249,.30);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.host-pill,.viewer-pill,.close-live,.rank-chip,.guest-req-chip,
+.interactive-chip,.reconnect-bar{
+  background:var(--glass139),rgba(10,9,30,.62);
+  border-color:var(--neon-line139);
+  -webkit-backdrop-filter:blur(12px) saturate(160%);
+  backdrop-filter:blur(12px) saturate(160%);
+  box-shadow:0 6px 20px rgba(0,0,0,.38),0 0 16px rgba(124,58,237,.30)}
+.host-avatar,.player-avatar{box-shadow:0 0 14px rgba(255,46,136,.55),
+  inset 0 1px 0 rgba(255,255,255,.55)}
+.live-badge{background:linear-gradient(90deg,#ef4444,#ff2e88);
+  box-shadow:0 0 16px rgba(239,68,68,.65)}
+.overlay-chat-list .chat-message,.overlay-chat-list .empty{
+  background:rgba(8,7,26,.54);border:1px solid rgba(255,255,255,.14);
+  -webkit-backdrop-filter:blur(8px) saturate(140%);
+  backdrop-filter:blur(8px) saturate(140%)}
+.overlay-icon-btn,body.in-room .control{
+  background:var(--glass139),rgba(10,9,30,.52);
+  border-color:rgba(103,232,249,.36);
+  -webkit-backdrop-filter:blur(10px) saturate(160%);
+  backdrop-filter:blur(10px) saturate(160%);
+  box-shadow:0 6px 18px rgba(0,0,0,.36),0 0 14px rgba(0,207,255,.20)}
+.overlay-icon-btn:active,body.in-room .control:active{transform:scale(.94)}
+.overlay-heart{box-shadow:0 6px 18px rgba(0,0,0,.36),
+  0 0 18px rgba(255,46,136,.55)}
+.overlay-input-wrap input{background:rgba(8,7,26,.56);
+  border-color:rgba(103,232,249,.36)}
+.tool-item{border-radius:14px}
+.tool-item:active{background:rgba(124,58,237,.30)}
+.tool-status139{cursor:default;min-height:0;padding-block:8px;
+  border-top:1px solid rgba(103,232,249,.22);border-radius:0}
+.tool-status139 span:last-child{font-size:12.5px;color:var(--muted);
+  line-height:1.35;overflow-wrap:anywhere}
+.room-card,.game-card,.gift-card{
+  background:var(--glass139),rgba(16,14,42,.72);
+  border-color:rgba(103,232,249,.26);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),
+  0 10px 26px rgba(0,0,0,.34)}
+.game-card .icon,.gift-card .gift-icon{display:block;
+  filter:drop-shadow(0 4px 10px rgba(255,46,136,.45))}
+.gift-grid{grid-template-columns:repeat(auto-fill,minmax(min(104px,100%),1fr));
+  gap:9px;max-height:min(58dvh,560px);overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:rgba(0,207,255,.55) transparent}
+.gift-card{min-height:104px;padding:13px 7px;border-radius:20px}
+.gift-card strong{font-size:13.5px;line-height:1.25;overflow-wrap:anywhere}
+.gift-card:active:not(:disabled){transform:scale(.96)}
+.gift-card.is-armed{outline-color:#fbbf24;
+  box-shadow:0 0 22px rgba(251,191,36,.55)}
+.gift-strip{scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+.gift-strip .gift-card{scroll-snap-align:start}
+@media(hover:hover) and (pointer:fine){
+  .room-card:hover,.game-card:hover:not(:disabled),
+  .gift-card:hover:not(:disabled){
+    transform:translateY(-3px) perspective(600px) rotateX(3deg);
+    border-color:rgba(103,232,249,.65);
+    box-shadow:0 16px 34px rgba(0,0,0,.42),0 0 24px rgba(0,207,255,.30)}}
+.ludo-board{box-shadow:0 18px 44px rgba(0,0,0,.55),
+  0 0 30px rgba(124,58,237,.42),inset 0 0 0 1px rgba(103,232,249,.25)}
+/* 9326: Wuerfel-Mitte bleibt klein (30px/6,8%), Trefferflaeche
+   aber >=44px auch auf schmalem Brett (vorher ~40px). Nur
+   can-roll-Knopf, in phase roll zieht keine Figur darunter. */
+button.ludo-center-die::after{inset:-12px}
+button.ludo-center-die.can-roll{filter:drop-shadow(0 0 12px var(--active-die,#4ade80))}
+button:focus-visible,input:focus-visible,select:focus-visible,
+a:focus-visible,.preview-wrap:focus-visible{
+  outline:2px solid #67e8f9;outline-offset:2px;
+  box-shadow:0 0 0 4px rgba(255,46,136,.45),0 0 18px rgba(0,207,255,.55)}
+@media(max-height:500px){
+  .gift-dialog{max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - 16px)}
+  .gift-grid{max-height:52dvh}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .panel,.gift-dialog,.tools-menu,.emoji-picker,body.in-room .panel,
+  .host-pill,.viewer-pill,.close-live,.rank-chip,.guest-req-chip,
+  .overlay-icon-btn,body.in-room .control,.topbar{
+    background:rgba(16,14,42,.97)}}
+@media(prefers-reduced-transparency:reduce){
+  .panel,.gift-dialog,.tools-menu,.emoji-picker,body.in-room .panel,
+  .host-pill,.viewer-pill,.close-live,.rank-chip,.guest-req-chip,
+  .overlay-icon-btn,body.in-room .control,.topbar,
+  .overlay-chat-list .chat-message,.overlay-chat-list .empty{
+    background:rgba(14,12,38,.98);
+    -webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){
+  .room-card:hover,.game-card:hover,.gift-card:hover,
+  .gift-card:active,.primary:active,.secondary:active,
+  .overlay-icon-btn:active,body.in-room .control:active{transform:none}
+  button.ludo-center-die.can-roll{filter:none}}
+@media(forced-colors:active){
+  .panel,.gift-dialog,.tools-menu,.room-card,.game-card,.gift-card,
+  .host-pill,.viewer-pill,.overlay-icon-btn,body.in-room .control{
+    border:1px solid ButtonText;box-shadow:none}
+  .brand-word span{color:CanvasText;background:none}}
+
+/* ===== 139/KI2 Maximum Glas Neon 3D-Hologramm ===== Nur Paint, kein Layout/keine Funktion. Handy schnell: kein Blur auf Scroll-Listen, Blur nur kleine fixe/klebende Leisten, keine Dauer-Animation. */
+:root{color-scheme:dark;--holo-blue:#22c8ff;--glass:rgba(24,18,58,.62);--glass2:rgba(38,28,86,.55);--glass-line:rgba(160,190,255,.28)}
+html{background:#050214}
+body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),transparent 62%),radial-gradient(560px 320px at 92% 0%,rgba(34,200,255,.24),transparent 62%),radial-gradient(700px 420px at 50% 112%,rgba(139,61,255,.26),transparent 65%),repeating-linear-gradient(0deg,rgba(160,200,255,.028) 0 1px,transparent 1px 4px),linear-gradient(180deg,#0a0524,#050214 55%,#07031a);background-attachment:fixed}
+:focus-visible{outline:2px solid var(--holo-blue);outline-offset:2px}
+@media(prefers-reduced-transparency:reduce){body{background:#07031a}}
+@media(forced-colors:active){body{background:Canvas}}
+.topbar{background:linear-gradient(180deg,rgba(18,12,52,.90),rgba(9,5,32,.84));border-bottom:1px solid var(--glass-line);box-shadow:0 10px 28px rgba(0,0,0,.42);backdrop-filter:blur(12px) saturate(1.35);-webkit-backdrop-filter:blur(12px) saturate(1.35)}
+.game-card,.gift-card{background:linear-gradient(155deg,var(--glass2),var(--glass) 55%,rgba(10,8,36,.72));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 34px rgba(0,0,0,.45),0 0 22px rgba(139,61,255,.20)}
+.viewer-pill,.guest-req-chip,.overlay-icon-btn{background:rgba(14,10,44,.72);border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 8px 20px rgba(0,0,0,.40)}
+input,select,textarea{background-color:rgba(10,8,36,.66)}
+@media(prefers-reduced-transparency:reduce){.topbar{backdrop-filter:none;-webkit-backdrop-filter:none;background:#12082e}}
