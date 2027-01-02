@@ -213,6 +213,16 @@
        der Kopie stehen jetzt auch in fehler.js. Fallback unten. */
     if (window.flvCleanError) return window.flvCleanError(v);
     return String(v == null ? '' : v)
+
+      .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{10,})/g,'[entfernt]') /*153*/
+      .replace(/\b(seed[\s_-]?phrase|mnemonic|credentials|anmeldedaten)\b\s*(?:ist|lautet|[:=])?\s*[^\n]*/gi,'$1=[entfernt]')
+      .replace(/\b(pw|einmalpasswort|zugangscode|freischaltcode|authcode|client[\s_-]?secret|csrf[\s_-]?token|_csrf|2fa|mfa|cvv|cvc)\b\s*(?:code\s+)?(?:ist|lautet|[:=])?\s*\S+/gi,'$1=[entfernt]')
+      .replace(/\b(bio|profiltext|live[\s_-]?titel|titel|beschreibung|kommentar|beitrag)\s*(?:[:=]|ist|lautet)\s+[^\n]{2,}/gi,'$1: [Inhalt]')
+      .replace(/\b(profilname|anzeigename|vorname|nachname|name|kontoinhaber|geburtsort|ssid)\b\s*(?:ist|lautet|[:=])?\s*[A-ZÄÖÜ][\wäöüß-]*(?:\s+(?!(?:vorname|nachname)\b)[A-ZÄÖÜ][\wäöüß-]*)?/gi,'$1 [Name]')
+      .replace(/\b(chat|dm|sprachnachricht|avatar|profilbild)\s+(mit|von)\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?(?:\s*:\s*[^\n]*)?/gi,'$1 $2 [Name]')
+      .replace(/\/(uploads?|media|avatars?|images?|files?)\/[^\s'"]+/gi,'/[Datei]')
+      .replace(/\b[\w-]+\.(jpe?g|png|gif|webp|mp4|mp3|pdf)\b/gi,'Datei (.$1)')
+      .replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi,'[Gerät]')
       .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[E-Mail]')
       .replace(/https?:\/\/[^\s'"]+/g, '[Link]')
       .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[…]')
@@ -701,10 +711,33 @@
         !im.closest || !im.closest('.flv-ava,.flv-dphoto') ||
         im.closest('#flv-hero-avatar-btn')) return;
     if (retryImg(im)) return;
+    /*155/12999 Thumbnail-URL kaputt != kein Bild: einmal das
+      Hauptbild ohne thumb=1 versuchen, erst dann Initiale.
+      (Server faellt sonst selbst aufs Hauptbild zurueck;
+      dies faengt Thumb-spezifische Fehler ab.) */
+    var src155 = im.getAttribute('src') || '';
+    if (/[?&]thumb=1(&|$)/.test(src155) &&
+        !im.getAttribute('data-main-tried155')) {
+      im.setAttribute('data-main-tried155', '1');
+      im.removeAttribute('data-img-retry');
+      im.src = src155.replace(/([?&])thumb=1&?/g, '$1')
+        .replace(/[?&]$/, '');
+      return;
+    }
     flvLogError('Bild', 'Bild lädt nicht: ' +
       (im.getAttribute('src') || '').split('?')[0]);
     var ava = im.parentNode;
     if (ava) ava.textContent = im.getAttribute('data-initial') || '?';
+    /*155/KI11 13007: Lupe aufs endgueltig kaputte Bild ist
+      Sackgasse (bisher nur Hero) - Personen-Knopf entpacken
+      (Initiale bleibt), Dating-Lupe entfernen.*/
+    var lupeBtn155 = im.closest('.flv-ava-lupe148');
+    if (lupeBtn155 && ava && lupeBtn155.parentNode)
+      lupeBtn155.parentNode.replaceChild(ava, lupeBtn155);
+    var dphoto155 = im.closest('.flv-dphoto');
+    if (dphoto155) dphoto155.querySelectorAll(
+      '[data-flv-zoom155],[data-flv-zoom148]')
+      .forEach(function (b) { b.remove(); });
   }, true);
   /* 109/6353: Bild-Aliase sind dasselbe gespeicherte Bild -
      sonst stand 'einrichten', obwohl Profilbild/Banner da ist.
@@ -744,13 +777,22 @@
           !pv.avatar_url.trim()))) return null;
     return avatarUrlOf(pv) || avatarUrlOf(me) || null;
   }
+  /*155/KI11 13008: thumb=1 vor Fragment (sonst landet er
+    im Fragment und Server liefert das volle Bild), nie doppelt.*/
+  function withThumb155(url) {
+    if (!url || /[?&]thumb=/.test(url)) return url;
+    var h = url.indexOf('#');
+    var base = h >= 0 ? url.slice(0, h) : url;
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') +
+      'thumb=1' + (h >= 0 ? url.slice(h) : '');
+  }
   function avatar(u, sm) {
     var name = safeDisplayName(u) || '?'; /* 122/7645 kein Schild-Initial */
     var url = avatarUrlOf(u);
     /* 146: kleine Avatare als echtes Thumbnail (?thumb=1,
        Server faellt ehrlich aufs Hauptbild zurueck) + lazy. */
     if (sm && url && /\/profile\/avatar\//.test(url))
-      url += (url.indexOf('?') >= 0 ? '&' : '?') + 'thumb=1';
+      url = withThumb155(url);
     /* 137/9135: kein Referrer an fremde Bild-Hosts, kleine
        Avatare lazy (Hero gross bleibt sofort). */
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
@@ -771,22 +813,44 @@
     if (!u || u.indexOf('data:') === 0) return u;
     return u.replace(/([?&])thumb=1&?/g, '$1').replace(/[?&]$/, '');
   }
-  function openAvatarLupe148(url, name, trigger) {
+  function openAvatarLupe148(url, name, trigger, altLabel) {
     var u = lupeUrl148(url);
     if (!u) return toast('Kein Profilbild vorhanden.');
     closeAvatarLupe148();
+    /*155/KI11 13006: eigene/data-Bilder einheitlich in die
+      Zoom-Lightbox (Personen-Lupe hatte gar keinen Zoom,
+      Hero/Dating keine Zurueck-Ebene + Doppel-Escape).
+      navPush schliesst genau die Lupe; Schliessen per
+      Knopf/Hintergrund verbraucht die Ebene (onClose).
+      Fremdes https bleibt ehrlich statisch unten.*/
+    if (window.flvZoom148 && window.flvZoomClose148 &&
+        (/^\/(api|media|profile)\//.test(u) ||
+         u.indexOf('data:image/') === 0) &&
+        window.flvZoom148(u,
+          altLabel || ('Profilbild von ' + (name || 'Nutzer')),
+          trigger, function () { navRemove('lupe148'); })) {
+      navPush('lupe148', navCurrentView || 'profile',
+        function () { window.flvZoomClose148(true); },
+        function () {
+          var ov = document.querySelector('.flv-zoom148');
+          return !!ov && !ov.hidden;
+        });
+      return;
+    }
     var box = document.createElement('div');
-    box.className = 'flv-lupe148';
+    box.className = 'flv-lupe-overlay151'; /*151 Overlay != Knopf*/
     box.id = 'flv-lupe148';
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label',
-      'Profilbild von ' + (name || 'Nutzer') + ' gross');
+      (altLabel || ('Profilbild von ' + (name || 'Nutzer'))) +
+      ' gross');
     box.innerHTML =
       '<button type="button" class="flv-lupe-close148" ' +
       'aria-label="Lupe schließen">✕</button>' +
-      '<img alt="" decoding="async" referrerpolicy="no-referrer" src="' +
-      esc(u) + '">' +
+      '<img alt="' + esc(altLabel || name || '') +
+      '" draggable="false" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" src="' +
+      esc(u) + '">' + /*153/12335 Lupe sofort*/
       '<p class="flv-lupe-name148">' + esc(name || '') + '</p>' +
       '<p class="flv-lupe-note148" role="status" hidden>' +
       '⚠️ Bild lädt gerade nicht.</p>';
@@ -817,11 +881,30 @@
     if (im.complete && im.naturalWidth === 0 && im.getAttribute('src')) {
       im.dispatchEvent(new Event('error'));
     }
+    /*155: Fokus bleibt im modalen Dialog (nur Schliessen).*/
+    box.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Tab') {
+        ev.preventDefault();
+        box.querySelector('.flv-lupe-close148').focus();
+      }
+    });
     box.querySelector('.flv-lupe-close148').focus();
   }
+  /*155/KI11 13006: Hero-/Dating-Lupe ueber dieselbe
+    navPush-Zoom-Lupe statt ui153-Direktklick ohne Ebene.*/
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest &&
+      ev.target.closest('[data-flv-zoom155]');
+    if (!b) return;
+    ev.preventDefault();
+    openAvatarLupe148(b.getAttribute('data-flv-zoom155'),
+      b.getAttribute('data-lupe-name155') || '', b,
+      b.getAttribute('data-flv-zoom-alt155') || 'Bild');
+  });
   function closeAvatarLupe148() {
     var old = document.getElementById('flv-lupe148');
     if (old) { navRemove('lupe148'); old.remove(); }
+    if (window.flvZoomClose148) window.flvZoomClose148(true);
   }
   function when(ts) {
     if (!ts) return '';
@@ -2087,7 +2170,7 @@
   /* Canvas -> data_url, WebP bevorzugt, Qualitaet/Groesse so lange
      senken, bis die Datei klein bleibt (Avatar <= ~450 KB,
      Banner <= ~900 KB als data_url-Laenge). */
-  function canvasDataUrl(canvas, maxChars) {
+  function canvasDataUrl(canvas, maxChars, minW155) { /*155/12995*/
     var qualities = [0.85, 0.75, 0.65, 0.55, 0.45];
     var src = canvas;
     for (var round = 0; round < 7; round++) {
@@ -2104,6 +2187,11 @@
       /* 137/9133: Seitenverhaeltnis halten (Banner wurde am
          64px-Boden sonst gestaucht), nie unter 32px kuerzere Seite. */
       var shrink = Math.max(0.75, 32 / Math.min(src.width, src.height));
+      /*155/12995 Mindestbreite halten (Banner-Thumb >=320px,
+        sonst verwirft der Server ihn und Listen laden das
+        grosse Hauptbild): lieber ehrlich kein Thumb als ein
+        zu kleines, das nie benutzt wird. */
+      if (minW155 && src.width * shrink < minW155) return null;
       if (shrink >= 1) return null; /* kleiner geht nicht, nie oversize */
       smaller.width = Math.max(1, Math.round(src.width * shrink));
       smaller.height = Math.max(1, Math.round(src.height * shrink));
@@ -2393,15 +2481,24 @@
         return;
       }
       var kb = Math.max(1, Math.round(dataUrl.length * 3 / 4 / 1024));
-      /* 146: kleines WebP-Thumbnail (96px) aus demselben
-         Zuschnitt, damit Listen nicht das grosse Bild laden. */
+      /* 146: kleines WebP-Thumbnail aus demselben Zuschnitt,
+         damit Listen nicht das grosse Bild laden.
+         153/12334: Banner-Thumb 480px statt 96px - 96px war
+         fuer die ~400px breite Banner-Zeile unbrauchbar und
+         wurde nirgends geladen (toter Upload). Server-Kappe
+         Thumb <=512px/64KB bleibt eingehalten. */
       var thumbDataUrl = null;
       try {
         var tc = document.createElement('canvas');
-        tc.width = 96;
-        tc.height = Math.max(1, Math.round(96 * canvas.height / canvas.width));
+        tc.width = kind === 'banner' ? 480 : 96;
+        tc.height = Math.max(1, Math.round(tc.width * canvas.height / canvas.width));
         tc.getContext('2d').drawImage(canvas, 0, 0, tc.width, tc.height);
-        thumbDataUrl = canvasDataUrl(tc, 80000);
+        /*155/12995 Server-Kappe Thumb 64 KB roh = ~87381
+          Base64-Zeichen; 86000 nutzt sie aus, statt frueh zu
+          schrumpfen. Banner-Thumb nie unter 320px breit,
+          Avatar-Thumb nie unter 64px. */
+        thumbDataUrl = canvasDataUrl(tc, 86000,
+          kind === 'banner' ? 320 : 64);
       } catch (e) { thumbDataUrl = null; }
       onUpload(dataUrl, thumbDataUrl).then(function (msg) {
         status.textContent = msg + ' (' + kb + ' KB hochgeladen)';
@@ -2497,7 +2594,18 @@
           .test(thumbDataUrl))
       uploadBody146.thumb_data_url = thumbDataUrl;
     return api('/profile/' + kind, { method: 'POST', timeoutMs: 20000,
-      body: uploadBody146 }).then(function (data) {
+      body: uploadBody146 }).catch(function (e) {
+        /*155/12996 Netz/Timeout/5xx: der Server kann das Bild
+          schon gespeichert haben - ehrlich 'unklar, bitte
+          pruefen' statt falsch 'NICHT gespeichert'. Echte
+          4xx-Ablehnung (Validierung/Rate/Auth) bleibt klar. */
+        if (!e.status || e.status >= 500) {
+          var u155 = new Error('Unklar, ob gespeichert – ' +
+            'bitte Profil neu laden und prüfen.');
+          u155.savedButBroken = true; throw u155;
+        }
+        throw e;
+      }).then(function (data) {
         /* Snapshot 61 (1561): alle Echo-Quellen pruefen - eine
            fremde/kaputte Erstquelle darf das eigene gueltige Echo
            aus profile/user nicht verdecken. */
@@ -2531,7 +2639,11 @@
             echoUrls.some(function (u) {
               return canonImg(u) !== canonImg(echoUrls[0]);
             })) {
-          throw new Error('Server hat das Bild nicht eindeutig bestätigt.');
+          /*155/12996 HTTP 200 ohne eindeutiges Echo: evtl.
+            gespeichert - unklar statt 'nicht gespeichert'. */
+          var e155 = new Error('Server hat das Bild nicht ' +
+            'eindeutig bestätigt – bitte Profil neu laden und prüfen.');
+          e155.savedButBroken = true; throw e155;
         }
         /* Snapshot 57 (1161): Echo muss der eigene Server-Pfad zum
            Bildtyp sein (/api/profile/avatar|banner/<name>) - eine
@@ -2559,7 +2671,9 @@
         });
         /* Ohne bekannten eigenen Namen ist kein Echo beweisbar. */
         if (!url) {
-          throw new Error('Server hat keine neue Bild-URL zurückgegeben.');
+          var e155b = new Error('Server hat keine neue Bild-URL ' +
+            'zurückgegeben – bitte Profil neu laden und prüfen.');
+          e155b.savedButBroken = true; throw e155b; /*155/12996*/
         }
         /* 76: Etag muss zum hochgeladenen Bild gehoeren (Alt-Echo
            des alten Bilds ist kein Erfolg). */
@@ -2575,10 +2689,20 @@
           new TextEncoder().encode(b64)).then(function (buf) {
             var hex = Array.prototype.map.call(new Uint8Array(buf),
               function (x) { return x.toString(16).padStart(2, '0'); }).join('');
-            if (hex.slice(0, 32) !== echoEtag)
-              throw new Error('Server hat das neue Bild nicht bestätigt.');
+            if (hex.slice(0, 32) !== echoEtag) {
+              var e155c = new Error('Server hat das neue Bild nicht ' +
+                'bestätigt – bitte Profil neu laden und prüfen.');
+              e155c.savedButBroken = true; throw e155c; /*155/12996*/
+            }
             imgBust = Date.now();
             return verifyImageLoads(url);
+          }).then(function () {
+            /*155/12999 Auch die Listen-URL (?thumb=1) muss echt
+              laden - sonst Erfolg im Profil, Initialen in
+              Chat/Listen. Server liefert ohne Thumb ehrlich
+              das Hauptbild, also muss diese URL laden. */
+            return verifyImageLoads(url +
+              (url.indexOf('?') >= 0 ? '&' : '?') + 'thumb=1');
           }).then(function () {
             if (kind === 'avatar') notifyShellAvatar(url);
             return url;
@@ -2636,6 +2760,22 @@
       })
       .catch(function (e) {
         btn.disabled = false;
+        /*155/12996 404 = schon weg (z. B. anderes Geraet):
+          ehrlich neu laden statt 'NICHT entfernt'. Netz/
+          Timeout/5xx: unklar, ob entfernt - pruefen statt
+          falscher Sicherheit. Nur echte 4xx = nicht entfernt. */
+        if (e.status === 404 || e.code === 'image_not_found') {
+          toast(label + ' war schon entfernt.');
+          imgBust = Date.now();
+          if (kind === 'avatar') notifyShellAvatar(null);
+          stashEditDraft(); refresh('profile');
+          return;
+        }
+        if (!e.status || e.status >= 500) {
+          toast('⚠️ Unklar, ob ' + label + ' entfernt wurde – ' +
+            'bitte Profil neu laden und prüfen.');
+          return;
+        }
         toast('⚠️ ' + e.message + ' ' + label + ' wurde NICHT entfernt.');
       }).then(function () {
         imgOpBusy = false;
@@ -2854,6 +2994,28 @@
      Fremdkonto-/Widerspruchs-Antwort (statsFrom=null) wird
      verworfen, nie geraten; fehlendes Feld = ehrlich '–'. */
   var STAT_KEYS = ['following', 'followers']; /* 124: Beitrags-Zahlen weg */
+  /* 153/11963 Zahlen kurz: ab 10.000 als Tsd./Mio./Mrd.
+     (keine Ellipsis, die Ziffern versteckt); volle Zahl
+     bleibt in title + aria-label (11964, Touch/Screenreader). */
+  function fmtShort153(n) {
+    if (n == null || n < 0) return '…';
+    if (n < 10000) return n.toLocaleString('de-DE');
+    var units = [[1e9, ' Mrd.'], [1e6, ' Mio.'], [1e3, ' Tsd.']];
+    for (var i = 0; i < units.length; i++) {
+      if (n >= units[i][0]) {
+        var v = Math.round(n / units[i][0] * 10) / 10;
+        if (v >= 1000 && i > 0) return '1' + units[i - 1][1]; /* 999.950 -> 1 Mio. */
+        return v.toLocaleString('de-DE',
+          { maximumFractionDigits: 1 }) + units[i][1];
+      }
+    }
+    return n.toLocaleString('de-DE');
+  }
+  function statLabel153(k, n) {
+    var name = k === 'followers' ? 'Follower' : 'Gefolgt';
+    return n == null || n < 0 ? name + ' laden'
+      : n.toLocaleString('de-DE') + ' ' + name + ' anzeigen';
+  }
   var statsAuto = { timer: null, busy: false, fails: 0,
     last: 0, stopped: false };
   function statsAutoSchedule(ms) {
@@ -2891,15 +3053,16 @@
       if (!nodes.length) return;
       var n = st ? countVal(st[k]) : null;
       if (n == null || n < 0) { missing = true; return; }
-      var txt = n.toLocaleString('de-DE');
-      /* 123/7741+7748: alle Anzeige-Knoten in place,
-         Titel traegt die volle Zahl (Ellipsis bei
-         Overflow versteckt keine Ziffern endgueltig). */
+      var txt = fmtShort153(n); /* 153/11963 kurz */
+      var full = n.toLocaleString('de-DE');
       nodes.forEach(function (b) {
         if (b.textContent !== txt) b.textContent = txt;
-        if (b.getAttribute('title') !== txt) {
-          b.setAttribute('title', txt);
+        if (b.getAttribute('title') !== full) {
+          b.setAttribute('title', full);
         }
+        var btn = b.closest && b.closest('[data-goto-friends]');
+        if (btn) btn.setAttribute('aria-label',
+          statLabel153(k, n)); /* 153/11964 volle Zahl */
       });
     });
     var note = view.querySelector('#flv-stats-note');
@@ -3056,7 +3219,9 @@
             if (st[k] === undefined) st[k] = fb[k];
           });
         });
-      var num = function (v) { var n = st ? countVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '…'; }; /*144/9856 Zahlen laden, kein '-'*/
+      var num = function (v) { var n = st ? countVal(v) : null; return fmtShort153(n != null && n >= 0 ? n : null); }; /*153/11963 kurz, laden='…'*/
+      var numFull = function (v) { var n = st ? countVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '…'; };
+      var numLabel = function (k, v) { var n = st ? countVal(v) : null; return statLabel153(k, n != null && n >= 0 ? n : null); };
       /* Snapshot 95 (4951): Standort nie im Profil (auch nicht
          Opt-in-Stadt im Kopf) - Stadt nur im Dating-Bereich. */
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
@@ -3128,6 +3293,12 @@
       };
       var lupeAva148 = lupeSrc148(bustUrl(avatarUrl2(pv, me)));
       var lupeBan148 = lupeSrc148(bustUrl(banner));
+      /*153/12334: Hero-Banner (88-150px hoch) als 480px-Thumb,
+         Lupe oben behaelt das volle Banner. Alt-96px-Thumb
+         liefert der Server nicht als Thumb (Hauptbild).*/
+      var heroBanner153 = bustUrl(banner);
+      if (heroBanner153 && /\/profile\/banner\//.test(heroBanner153))
+        heroBanner153 = withThumb155(heroBanner153); /*155/13008*/
       el.innerHTML =
         '<div class="flv-card flv-hero' +
           (plan && plan.premium ? ' flv-hero-premium' : '') + '">' +
@@ -3135,9 +3306,10 @@
           (banner ? '' : ' flv-banner-empty') +
           '" aria-label="Banner ' + (banner ? 'ändern' : 'einrichten') + '">' +
           (banner ? '<img alt="" decoding="async" fetchpriority="low" referrerpolicy="no-referrer" data-hero-img="banner" src="' +
-            esc(bustUrl(banner)) + '">' : '') +
-          '<span class="flv-banner-cta">🌄 Banner ' +
-          (banner ? 'ändern' : 'einrichten') + '</span></button>' +
+            esc(heroBanner153) + '">' : '') +
+          '<span class="flv-banner-cta">🌄 ' +
+          (banner ? 'Banner ändern' : '+ Banner') +
+          '</span></button>' + /* 153/11961 kurz + 12334 Thumb */
           '<button type="button" id="flv-hero-avatar-btn" ' +
           'aria-label="Profilbild ' +
           ((avatarUrl2(pv, me))
@@ -3151,21 +3323,23 @@
           (!isTestBotUser(me) && (lupeAva148 || lupeBan148)
             ? '<div class="flv-lupe-row148">' +
               (lupeAva148
-                ? '<button type="button" data-flv-zoom148="' +
+                ? '<button type="button" data-lupe-kind="avatar" data-flv-zoom155="' +
                   esc(lupeAva148) +
-                  '" data-flv-zoom-alt148="Mein Profilbild">' +
+                  '" data-flv-zoom-alt155="Mein Profilbild">' +
                   '🔍 Profilbild groß</button>' : '') +
               (lupeBan148
-                ? '<button type="button" data-flv-zoom148="' +
+                ? '<button type="button" data-lupe-kind="banner" data-flv-zoom155="' +
                   esc(lupeBan148) +
-                  '" data-flv-zoom-alt148="Mein Banner">' +
+                  '" data-flv-zoom-alt155="Mein Banner">' +
                   '🔍 Banner groß</button>' : '') +
               '</div>' : '') +
-          ((avatarUrl2(pv, me))
+          ((avatarUrl2(pv, me)) && !lupeAva148 &&
+            !isTestBotUser(me)
             ? '<div class="flv-row flv-lupe-row148">' +
               '<button type="button" class="flv-btn sm alt" ' +
-              'id="flv-hero-lupe148">🔍 Profilbild groß ansehen</button></div>'
-            : '') +
+              'data-lupe-kind="avatar" ' +
+              'id="flv-hero-lupe148">🔍 Profilbild groß</button></div>'
+            : '') + /* 153/11962 keine Doppel-Lupe */
           '<p class="flv-note" id="flv-hero-img-note" ' +
           'role="status" hidden></p>' +
           '<div class="flv-name">' + esc(heroName) + '</div>' +
@@ -3197,8 +3371,8 @@
           '<div class="flv-stats" data-auto-stats="1"' +
           ((!st || st.following === undefined ||
             st.followers === undefined) ? ' aria-busy="true"' : '') + '>' +
-            '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b data-stat="following" title="' + num(st && st.following) + '">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
-            '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers"><b data-stat="followers" title="' + num(st && st.followers) + '">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
+            '<div><button type="button" class="flv-stat-btn" data-goto-friends="following" aria-label="' + numLabel('following', st && st.following) + '"><b data-stat="following" title="' + numFull(st && st.following) + '">' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
+            '<div><button type="button" class="flv-stat-btn" data-goto-friends="followers" aria-label="' + numLabel('followers', st && st.followers) + '"><b data-stat="followers" title="' + numFull(st && st.followers) + '">' + num(st && st.followers) + '</b><span>Follower</span></button></div>' +
           '</div>' +
           ((!st || ['following', 'followers'].some( /* 132/8681: geloeschte Beitrags-Zahlen loesen keine Warnung aus */
               function (k) { return !st || st[k] === undefined; }))
@@ -3336,6 +3510,11 @@
               loadProfile();
             });
           }
+          /* 153/11968: Lupe aufs kaputte Bild ist eine
+             Sackgasse - Knopf weg, Retry-Notiz bleibt. */
+          el.querySelectorAll('[data-lupe-kind="' +
+            (isBanner ? 'banner' : 'avatar') + '"]')
+            .forEach(function (lb) { lb.remove(); });
           if (isBanner) {
             im.parentNode.classList.add('flv-banner-empty');
             var cta = im.parentNode.querySelector('.flv-banner-cta');
@@ -4303,10 +4482,10 @@
        oder 'Premium' raten. Basis bleibt gratis, Premium
        nur Extra, Echtgeld aus; Retry laedt das Profil neu. */
     if (!plan || plan.unknown) return '<div class="flv-plan flv-plan-basis">' +
-      '<span class="flv-plan-pill">Premium-Status unbekannt</span>' +
-      '<span>Basis gratis · Premium nur Extra.</span>' +
+      '<span class="flv-plan-pill">⭐ Premium ?</span>' +
+      '<span>Status unbekannt · Basis gratis.</span>' +
       '<button type="button" class="flv-btn sm alt" ' +
-      'data-profile-retry>Erneut versuchen</button></div>';
+      'data-profile-retry>Erneut</button></div>'; /*153/11965 kurz*/
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
@@ -4318,13 +4497,13 @@
            Extras/Verlaengerung erreichbar (kein Sackgassen-
            Kopf), Basis bleibt gratis, Echtgeld aus. */
         '<button type="button" class="flv-btn sm alt" ' +
-        'id="flv-plan-premium-btn">⭐ Premium-Extras ansehen</button></div>';
+        'id="flv-plan-premium-btn">⭐ Extras</button></div>'; /*153/11965*/
     }
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
       '<span>Premium nur Extra.</span>' + /* 142/9627 */
       '<button type="button" class="flv-btn sm" ' +
-      'id="flv-plan-premium-btn">⭐ Premium ansehen</button></div>';
+      'id="flv-plan-premium-btn">⭐ Premium</button></div>'; /*153/11965*/
   }
   function openPremiumShop() {
     /* 4252: direkt in die Premium-Kategorie, Katalog laedt lazy.
@@ -4929,20 +5108,28 @@
     var d = document.getElementById(id);
     if (!d) return;
     accLoaders[id] = loader;
-    d.addEventListener('toggle', function () {
+    /* 155/12934: offen gerendertes Akkordeon (Admin-Meldungen
+       oben) loest kein toggle aus - sonst ewig 'Laedt …'.
+       data-loaded verhindert Doppel-Laden bei erneutem Binden. */
+    var load155 = function () {
       if (!d.open || d.getAttribute('data-loaded')) return;
+      var body = d.querySelector('.flv-acc-body');
+      if (!body) return;
       d.setAttribute('data-loaded', '1');
-      loader(d.querySelector('.flv-acc-body'));
-    });
+      loader(body);
+    };
+    d.addEventListener('toggle', load155);
+    load155();
   }
   /* Nach Tausch/Kauf/Admin-Anpassung: offene Liste sofort neu laden,
      geschlossene beim naechsten Oeffnen (sonst veraltete Buchungen). */
   function refreshAcc(id) {
     var d = document.getElementById(id);
     if (!d) return;
-    if (d.open && accLoaders[id]) {
+    var body155 = d.querySelector('.flv-acc-body');
+    if (d.open && accLoaders[id] && body155) {
       d.setAttribute('data-loaded', '1');
-      accLoaders[id](d.querySelector('.flv-acc-body'));
+      accLoaders[id](body155);
     } else d.removeAttribute('data-loaded');
   }
   function accFail(body, e) {
@@ -5315,6 +5502,13 @@
         : (me.email_verified === false || me.email_verified === 0 ||
             me.email_verified === 'false' || me.email_verified === '0'
           ? ' (nicht bestätigt)' : '')));
+    /* 153/KI38 12271-12272: Verifizierung kostenlos + ehrlich
+       direkt am Konto, nicht nur im Datenschutz-Text. */
+    if (strVal(me.email)) info += '<p class="flv-note">📧 ' +
+      'E-Mail-Bestätigung: kostenlos für alle (kein Abo, keine ' +
+      'Coins). Sie beweist nur den Zugriff auf dein Postfach – ' +
+      'keine Ausweis-/Selfie-Prüfung und kein Verifiziert-Haken.' +
+      '</p>';
     if (me.birthdate) {
       /* Snapshot 52 (658): Nur echte Kalenderdaten zeigen,
          kein 45.13.2026 aus kaputten Serverdaten. */
@@ -5448,26 +5642,65 @@
       adminModeSwitchHtml(me) +
       (canAdmin(me)
         ? '<div class="flv-card" id="flv-admin-card"><h2>🛡️ Admin</h2>' +
-          '<p class="flv-note">Nur für dich – öffentlich kein Rang.</p>' +
-          '<div id="flv-admin-overview"><p class="flv-note">Lädt …</p></div>' +
-          '<details class="flv-acc" id="flv-admin-users-acc"><summary>👥 Nutzer verwalten</summary>' +
+          '<p class="flv-note">Nur für dich – öffentlich kein Rang. ' +
+          'Meldungen &amp; Sperren stehen oben. ' +
+          'Admin hinzufügen geht nicht (nur du), Moderator geht ' +
+          'über Nutzer verwalten.</p>' +
+          /* 155/12933: Schnellaktionen Prioritaet Meldungen,
+             Sperren (fehlte bisher) zuerst, Rest danach. */
+          '<div class="flv-admin-quick" role="group" ' +
+          'aria-label="Admin Schnellaktionen">' +
+          [['flv-admin-reports-acc','🚩 Meldungen'],
+           ['flv-admin-mod-acc','🚫 Sperren'],
+           ['flv-admin-group-kpi','📊 Kennzahlen'],
+           ['flv-admin-security154-acc','🧩 BugCluster'],
+           ['flv-admin-users-acc','👥 Nutzer'],
+           ['flv-admin-live146-acc','🔴 Live'],
+           ['flv-admin-group-security','🔐 Sicherheit'],
+           ['flv-admin-audit-acc','📜 Audit'],
+           ['refresh','↻ Aktualisieren']].map(function (q, qi) {
+            return '<button type="button" class="flv-btn sm ' +
+              (qi < 2 ? 'flv-admin-quick-prio155' : 'alt') + '" ' +
+              'data-admin-quick="' + q[0] + '">' + q[1] + '</button>';
+          }).join('') + '</div>' +
+          /* 155/12931+12932: Moderation erste Gruppe und offen,
+             darin Meldungen offen zuerst, Sperren direkt danach.
+             Kennzahlen erst darunter und geschlossen (Uebersicht
+             laedt weiter echt im Hintergrund, keine Fake-Zahl). */
+          '<details class="flv-acc flv-admin-group flv-admin-prio155" id="flv-admin-group-mod" open>' +
+          '<summary>🛡️ Moderation – Meldungen &amp; Sperren zuerst</summary><div class="flv-acc-body">' +
+          '<details class="flv-acc flv-admin-prio155" id="flv-admin-reports-acc" open><summary>🚩 Offene Meldungen</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
-          '<details class="flv-acc" id="flv-admin-reports-acc"><summary>🚩 Offene Meldungen</summary>' +
+          '<details class="flv-acc flv-admin-prio155" id="flv-admin-mod-acc"><summary>🚫 Sperren, Verwarnungen &amp; Einsprüche</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
-          '<details class="flv-acc" id="flv-admin-mod-acc"><summary>⚠️ Verwarnungen, Sperren &amp; Einsprüche</summary>' +
-          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
-          '<details class="flv-acc" id="flv-admin-support-acc"><summary>🛟 Support &amp; Bug-Reports</summary>' +
-          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
-          '<details class="flv-acc" id="flv-admin-kpi146-acc"><summary>📊 KPI (echte DB-Zahlen)</summary>' +
-          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
-          '<details class="flv-acc" id="flv-admin-flags146-acc"><summary>🚩 Feature-Flags / A-B</summary>' +
+          '<details class="flv-acc" id="flv-admin-users-acc"><summary>👥 Nutzer verwalten (Moderator hinzufügen/entfernen)</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
           '<details class="flv-acc" id="flv-admin-live146-acc"><summary>🔴 Live verwalten</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-support-acc"><summary>🛟 Support &amp; Bug-Reports</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '</div></details>' +
+          '<details class="flv-acc flv-admin-group" id="flv-admin-group-kpi">' +
+          '<summary>📊 Kennzahlen</summary><div class="flv-acc-body">' +
+          '<div id="flv-admin-overview"><p class="flv-note">Lädt …</p></div>' +
+          '<details class="flv-acc" id="flv-admin-kpi146-acc"><summary>📊 KPI (echte DB-Zahlen)</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '</div></details>' +
+          '<details class="flv-acc flv-admin-group" id="flv-admin-group-security">' +
+          '<summary>🔐 Sicherheit · Meta · Echtgeld · BugCluster</summary>' +
+          '<div class="flv-acc-body">' +
+          '<details class="flv-acc" id="flv-admin-security154-acc"><summary>🔐 Sicherheit, Meta, Echtgeld &amp; BugCluster</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-flags146-acc"><summary>🚩 Feature-Flags / A-B</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
           '<details class="flv-acc" id="flv-admin-retention146-acc"><summary>🧹 Löschfristen / Fehler-Monitoring</summary>' +
           '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '</div></details>' +
+          '<details class="flv-acc flv-admin-group" id="flv-admin-group-audit">' +
+          '<summary>📜 Audit</summary><div class="flv-acc-body">' +
           '<details class="flv-acc" id="flv-admin-audit-acc"><summary>📜 Admin-Protokoll</summary>' +
-          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details></div>'
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '</div></details></div>'
         : '');
   }
 
@@ -5698,14 +5931,14 @@
           ' Letzter bestätigter Stand bleibt stehen.</p>' : '') +
       '' +
       '<h3>👑 Abo-Stufen</h3>' +
-      '<table class="flv-paywall150"><thead><tr><th>Stufe</th><th>Preis/Monat</th><th>Coins</th><th>Boost</th><th>SuperLike/Tag</th></tr></thead><tbody>' +
-      '<tr><td>Free</td><td>0 €</td><td>–</td><td>–</td><td>1</td></tr>' +
-      '<tr><td>Plus</td><td>9,99 €</td><td>500</td><td>✓</td><td>5</td></tr>' +
-      '<tr><td>Premium</td><td>19,99–24,99 €</td><td>1.500</td><td>✓</td><td>10</td></tr>' +
-      '<tr><td>VIP</td><td>39,99–49,99 €</td><td>4.000</td><td>✓</td><td>25</td></tr>' +
+      '<table class="flv-paywall150" aria-label="Geplante Abo-Stufen, noch nicht kaufbar, Echtgeld aus"><thead><tr><th scope="col">Stufe</th><th scope="col">Preis/Monat (geplant)</th><th scope="col">Coins/Monat (geplant)</th><th scope="col">Boost (geplant)</th><th scope="col">SuperLike/Tag (geplant)</th></tr></thead><tbody>' +
+      '<tr><th scope="row">Free (aktiv)</th><td>0 €</td><td>–</td><td>–</td><td>1</td></tr>' +
+      '<tr><th scope="row">Plus (geplant)</th><td>9,99 €</td><td>500</td><td>✓</td><td>5</td></tr>' +
+      '<tr><th scope="row">Premium (geplant)</th><td>19,99–24,99 €</td><td>1.500</td><td>✓</td><td>10</td></tr>' +
+      '<tr><th scope="row">VIP (geplant)</th><td>39,99–49,99 €</td><td>4.000</td><td>✓</td><td>25</td></tr>' +
       '</tbody></table>' +
-      '<p class="flv-note">✅ Verifizierung kostenlos für alle Stufen. Echtgeld ist aus: Abo noch nicht kaufbar, es wird nichts abgebucht. Coins, Boost und SuperLike gehen schon per Coins/Diamanten im Shop. Basis bleibt gratis.</p>' +
-      '<div class="flv-row"><button type="button" class="flv-btn" disabled aria-disabled="true">Upgrade – Echtgeld aus, noch nicht kaufbar</button></div>' +
+      '<p class="flv-note">Geplante Stufen, noch nicht aktiv: Echtgeld ist aus, Abo noch nicht kaufbar, es wird nichts abgebucht und keine Coins gutgeschrieben. E-Mail-Bestätigung ist kostenlos für alle; eine Selfie-/Ausweis-Verifizierung gibt es noch nicht. Basis bleibt gratis. Aktuell kaufbar ist nur das Premium-Extra im Shop mit Coins/Diamanten: Wer mag mich, 5 Super-Herzen/Tag statt 1 und 50 Dating-Profile pro Laden statt 20; Boost ist ein eigenes Shop-Extra und nicht in Premium enthalten. Die 10/25 SuperLikes und Coins der geplanten Premium-/VIP-Stufen werden aktuell nicht gewährt.</p>' + /*153/12153*/
+      '<div class="flv-row"><button type="button" class="flv-btn" id="flv-abo-upgrade153" disabled aria-disabled="true">Upgrade – Echtgeld aus, noch nicht kaufbar</button></div>' +
       '<h3>🔁 Coins ⇄ Diamanten tauschen</h3>' +
       '<label class="flv-label" for="flv-ex-dir">Richtung</label>' +
       '<select class="flv-select" id="flv-ex-dir">' +
@@ -8172,6 +8405,16 @@
     var authors = [o.username, o.author, o.user, o.reporter]
       .map(authorOf).filter(Boolean);
     o.username = authors.length && !authors.some(function (x) { return x !== authors[0]; }) ? authors[0] : '';
+    /* 153/12180: Anzeigename (Bot erkennbar) wurde nie
+       gezeigt; Alias-Widerspruch = unbekannt wie Autor. */
+    var dispOf = function (v) {
+      return strVal(v && typeof v === 'object'
+        ? v.display_name : v).trim();
+    };
+    var disps = [o.display_name, o.author, o.user, o.reporter]
+      .map(dispOf).filter(Boolean);
+    o.display_name = disps.length && !disps.some(
+      function (x) { return x !== disps[0]; }) ? disps[0] : '';
     /* 126/8047: gleicher Zeitpunkt in anderer Form
        (ISO vs Epoch-ms) ist kein Widerspruch. */
     var dateMs = function (x) {
@@ -8232,8 +8475,13 @@
         .slice(0, 120).join('')) + '</b>' + /* 104/5849 */
       (validId(t.id) ? ' <small>#' + intVal(t.id) + '</small>'
         : '') +
-      (admin && strVal(t.username)
-        ? ' · @' + esc(strVal(t.username)) : '') + /* 106/6055 */
+      (admin && (strVal(t.display_name) || strVal(t.username))
+        ? ' · ' + esc(Array.from(strVal(t.display_name)
+            .replace(/🤖️?\s*/g, '').trim()).slice(0, 60)
+            .join('') || ('@' + strVal(t.username))) +
+          (strVal(t.display_name) && strVal(t.username)
+            ? ' @' + esc(strVal(t.username)) : '')
+        : '') + /* 106/6055 + 153/12180 Name, 🤖 nur Badge */
       testBotBadge(t) +
       '</span><b>' + esc(supportStatus(t.status)) +
       '</b></div>' +
@@ -8317,6 +8565,36 @@
       return m ? 'profil-v' + m[1] : null;
     } catch (e) { return null; }
   }
+  /* 153/12173: Server scrubbt Geheimnisse (Router+app.js),
+     Echo-Vergleich roh lehnte die gespeicherte Meldung als
+     'nicht bestaetigt' ab, Entwurf blieb, Retry ewig gleich.
+     Spiegel der Scrub-Formen nur fuer den Echo-Vergleich. */
+  function supportScrubMirror153(v) {
+    return String(v == null ? '' : v)
+      .replace(/\b(passwort|password|passwd|pwd|kennwort|zugangsdaten|sicherheitsantwort|passphrase)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*("[^"]*"|'[^']*'|\S+)/gi, '$1: [entfernt]')
+      .replace(/\b(kennwort|sicherheitsantwort)\b\s+(?!(?:vergessen|falsch|geht|kaputt)\b)\S+/gi, '$1: [entfernt]')
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[entfernt]')
+      .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,6}(?:\s?[A-Z0-9]{1,4})?\b/gi, '[IBAN entfernt]')
+      .replace(/\b(?:\d{4}[ -]){3}\d{4}\b/g, '[Karte entfernt]')
+      .replace(/\b\d{4}[ -]\d{6}[ -]\d{5}\b/g, '[Karte entfernt]')
+      .replace(/(?<!\d)(?:\+|00|0)\d[\d\s\/()-]{6,}\d(?!\d)(?!\s*(?:Coins|Diamanten)\b)/g,
+        function (m) { return m.replace(/\D/g, '').length >= 7 ? '[Telefon entfernt]' : m; })
+      .replace(/\b(passwort|password|passwd|pwd|token|secret|api[-_ ]?key|authorization|cookie|session|pin|code)\b\s*[:=]\s*\S+/gi, '$1: [entfernt]')
+      .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+/g, 'Bearer [entfernt]')
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+        function (m) { return /\.invalid$/i.test(m) ? m : '[E-Mail entfernt]'; })
+      /* app.js zweite Linie auf der Router-Form */
+      .replace(/\b(passwort|password|passwd|pwd|kennwort|zugangsdaten|geheimnis|geheim|passphrase|wiederherstellungscode|recovery[\s_-]?code|private[\s_-]?key|api[\s_-]?key|sicherheitsantwort)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]')
+      .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
+      .replace(/\b(token|secret|authorization|cookie|session[_-]?id|sessionid|session|jwt|otp|csrf|xsrf|totp)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]');
+  }
+  function supportEchoTextOk153(repText, sentText) {
+    var norm = function (x) {
+      return strVal(x).replace(/\s+/g, ' ').trim();
+    };
+    return norm(repText) === norm(sentText) ||
+      norm(repText) === norm(supportScrubMirror153(sentText));
+  }
   function loadSupport(body) {
     var seq = accSeq(body);
     /* 5857: Entwurf nur fuer das eigene Konto - ein gemeinsamer
@@ -8343,23 +8621,26 @@
        120/2000 Emoji (Codepoints) sprengten das Feld
        und den Zaehler; am Codepoint kuerzen, bis die
        Feldlaenge ehrlich passt. */
+    /* 153/12174: Server zaehlt Codepoints (120/2000),
+       maxlength/Zaehler UTF-16 halbierte Emoji-Limits. */
     var cutDraft = function (txt, max) {
-      var out = '';
-      Array.from(txt).forEach(function (ch) {
-        if (out.length + ch.length <= max) out += ch;
-      });
-      return out;
+      return Array.from(txt).slice(0, max).join('');
     };
     var dTitle = cutDraft(strVal(draft.title) ||
       strVal(draft.subject), 120);
     var dDesc = cutDraft(strVal(draft.description) ||
       strVal(draft.message), 2000);
-    var dCat = Object.prototype.hasOwnProperty.call(
-        SUPPORT_CATS, draft.category) ? draft.category : 'bug'; /* 106/6055 */
+    /* 153/12175: Fehlerdatei nur ueber den Fehlerliste-Knopf,
+       nicht als Hand-Kategorie (Admin-Filter sonst Fake). */
+    var dCat = draft.category !== 'fehlerdatei' &&
+      Object.prototype.hasOwnProperty.call(
+        SUPPORT_CATS, draft.category) ? draft.category : 'bug';
     body.innerHTML =
       '<label class="flv-label" for="flv-support-cat">Art</label>' +
       '<select class="flv-select" id="flv-support-cat">' +
-      Object.keys(SUPPORT_CATS).map(function (k) {
+      Object.keys(SUPPORT_CATS).filter(function (k) {
+        return k !== 'fehlerdatei'; /* 153/12175 */
+      }).map(function (k) {
         return '<option value="' + k + '"' +
           (dCat === k ? ' selected' : '') + '>' +
           SUPPORT_CATS[k] + '</option>';
@@ -8367,12 +8648,12 @@
       '<label class="flv-label" for="flv-support-title">' +
       'Kurzer Titel (max. 120 Zeichen)</label>' +
       '<input class="flv-input" id="flv-support-title" ' +
-      'maxlength="120" placeholder="z. B. Profilbild lädt ' +
+      'placeholder="z. B. Profilbild lädt ' +
       'nicht" value="' + esc(dTitle) + '">' +
       '<label class="flv-label" for="flv-support-desc">' +
       'Was ist passiert? (max. 2000 Zeichen)</label>' +
       '<textarea class="flv-input flv-support-text" ' +
-      'id="flv-support-desc" maxlength="2000" rows="4" ' +
+      'id="flv-support-desc" rows="4" ' +
       'placeholder="Beschreibe den Fehler: wo, was du getan ' +
       'hast, was stattdessen passiert ist.">' +
       esc(dDesc) + '</textarea>' +
@@ -8411,7 +8692,8 @@
     var send = body.querySelector('#flv-support-send');
     var count = body.querySelector('#flv-support-count');
     var saveDraft = function () {
-      count.textContent = desc.value.length + '/2000 Zeichen';
+      count.textContent = Array.from(desc.value).length +
+        '/2000 Zeichen'; /* 153/12174 Codepoints wie Server */
       if (!draftKey) return; /* 121/7545 */
       try { sessionStorage.setItem(draftKey,
         JSON.stringify({ category: cat.value,
@@ -8559,11 +8841,29 @@
         return toast('Konto gewechselt – bitte Support neu laden. ' +
           'Es wurde nichts gesendet.');
       errSending = true; errAdminBtn.disabled = true;
+      /* 153/12178: Pending-Key je Text+Konto, Retry nach
+         verlorener Antwort dupliziert nicht. */
+      var errDesc153 = flvErrText(1900);
+      var errHash153 = 5381;
+      for (var ei153 = 0; ei153 < errDesc153.length; ei153++) {
+        errHash153 = ((errHash153 * 33) ^
+          errDesc153.charCodeAt(ei153)) | 0;
+      }
+      var errPend153 = 'flv-errlog-pending:' + supportOwner +
+        ':' + (errHash153 >>> 0).toString(16);
+      var errIdem153 = '';
+      try { errIdem153 = sessionStorage.getItem(errPend153) || ''; }
+      catch (e) {}
+      if (!errIdem153) {
+        errIdem153 = idemKey('errlog138');
+        try { sessionStorage.setItem(errPend153, errIdem153); }
+        catch (e) {}
+      }
       var payload = { category: 'fehlerdatei', /* 143 Admin-Filter */
         title: 'Fehlerliste (App)',
-        description: flvErrText(1900),
+        description: errDesc153,
         platform: supportPlatform(),
-        idempotency_key: idemKey('errlog138') };
+        idempotency_key: errIdem153 };
       var ver2 = supportAppVersion();
       if (ver2) payload.app_version = ver2;
       api('/support/bug-reports', { method: 'POST', body: payload })
@@ -8574,6 +8874,8 @@
               strVal(rep2.title).trim() !== payload.title)
             throw new Error('Server hat die Fehlerliste nicht ' +
               'bestätigt – bitte erneut versuchen.');
+          try { sessionStorage.removeItem(errPend153); }
+          catch (e) {} /* 153/12178 */
           errDone('✅ Fehlerliste an Admin gesendet (Meldung #' +
             intVal(rep2.id) + '). Die Liste bleibt auf deinem ' +
             'Gerät, bis du sie leerst.');
@@ -8589,43 +8891,73 @@
     var listSeq = 0; /* 104/5848: alte Liste ueberschreibt neue nie */
     var supportOwner = ownKey(); /* 114/6856 */
     var supportFails = 0, supportNextAt = 0; /* 116/7056 */
-    var renderList = function (quiet) {
+    /* 153/12171: eigene Liste hatte Cursor im Backend, aber
+       keinen 'Aeltere laden'-Knopf (>100 unerreichbar) und
+       Auto-Live haette geladene aeltere Seiten verworfen.
+       Jetzt mergen (Status frisch, aeltere bleiben). */
+    var ownReports153 = [], ownCursor153 = null;
+    var ownLoaded153 = false;
+    var renderList = function (quiet, append153) {
       var list = body.querySelector('#flv-support-list');
       if (!list) return;
       var mySeq = ++listSeq;
-      apiRetry('/support/bug-reports', 2).then(function (r) {
+      var url153 = '/support/bug-reports' + (append153 &&
+        ownCursor153 ? '?before_id=' + ownCursor153 : '');
+      apiRetry(url153, 2).then(function (r) {
         if (accStale(body, seq) || mySeq !== listSeq) return;
         var reports = supportList(r);
-        if (!reports) { /* 105/5958 + 107/6158 readList prueft */
+        if (!reports) {
           throw new Error(
             'Meldungen konnten nicht geladen werden.');
         }
-        var html = (reports.length
-          ? reports.map(function (t) {
+        var byId153 = Object.create(null);
+        ownReports153.forEach(function (t) {
+          if (validId(t.id)) byId153[intVal(t.id)] = t;
+        });
+        reports.forEach(function (t) {
+          if (validId(t.id) && byId153[intVal(t.id)]) {
+            ownReports153[ownReports153.indexOf(
+              byId153[intVal(t.id)])] = t;
+          } else if (validId(t.id)) {
+            byId153[intVal(t.id)] = t; ownReports153.push(t);
+          } else if (!append153 && !ownLoaded153) {
+            ownReports153.push(t);
+          }
+        });
+        ownReports153.sort(function (a, b) {
+          return (validId(b.id) ? intVal(b.id) : 0) -
+            (validId(a.id) ? intVal(a.id) : 0);
+        });
+        if (append153 || !ownLoaded153) {
+          var next153 = intVal(wrapField(r, 'next_before_id'));
+          ownCursor153 = isTrunc(r) && next153 > 0
+            ? next153 : null;
+        }
+        ownLoaded153 = true;
+        var html = (ownReports153.length
+          ? ownReports153.map(function (t) {
               return supportReportHtml(t, false);
             }).join('')
           : '<p class="flv-note">Noch keine Meldungen.</p>') +
-          (isTrunc(r)
-            ? '<p class="flv-note">Nur die neuesten 100 ' +
-              'Meldungen gezeigt.</p>' : '');
-        /* 114/6858 + 116/7056: Auto-Live ohne Flackern -
-           nur bei echter Aenderung ersetzen. Vergleich
-           gegen das zuletzt gesetzte HTML, nicht gegen
-           list.innerHTML: der Browser serialisiert
-           &quot;/&#39; in Textknoten anders, sonst wurde
-           die Liste bei Titeln mit Anfuehrungszeichen
-           alle 45 s neu aufgebaut (Flackern/Auswahl weg). */
+          (ownCursor153
+            ? '<div class="flv-row"><button type="button" ' +
+              'class="flv-btn alt" data-support-older-own>' +
+              'Ältere Meldungen laden</button></div>'
+            : '');
         supportFails = 0; supportNextAt = 0;
-        /* 122/7647: Auto-Live ersetzt Liste nicht, solange
-           Fokus darin steht (Retry-Knopf/Auswahl bleibt). */
         if (quiet && list.contains(document.activeElement)) return;
         if (list._flvHtml !== html) {
           list._flvHtml = html; list.innerHTML = html;
+          var ob153 = list.querySelector(
+            '[data-support-older-own]');
+          if (ob153) ob153.addEventListener('click',
+            function () {
+              ob153.disabled = true;
+              renderList(false, true);
+            });
         }
       }).catch(function (e) {
         if (accStale(body, seq) || mySeq !== listSeq) return;
-        /* 116/7056: stiller Auto-Lauf mit Backoff statt
-           alle 45 s gegen 429/Fehler zu laufen. */
         supportFails++;
         var swait = Math.min(300000,
           45000 * Math.pow(2, supportFails));
@@ -8633,7 +8965,14 @@
           swait = Math.max(swait, e.retryAfterSec * 1000 + 100);
         }
         supportNextAt = Date.now() + swait;
-        if (quiet) return; /* 114/6858: alter Stand bleibt */
+        if (quiet || append153) {
+          if (append153) toast('Ältere Meldungen konnten ' +
+            'nicht geladen werden – Liste bleibt stehen.');
+          var ob2 = list.querySelector(
+            '[data-support-older-own]');
+          if (ob2) ob2.disabled = false;
+          return;
+        } /* 114/6858 + 153/12171 alter Stand bleibt */
         list.innerHTML = '<p class="flv-note">⚠️ ' +
           (e.status === 404 || e.status === 405 ||
            e.status === 501
@@ -8677,11 +9016,16 @@
         return toast('Konto gewechselt – bitte Support neu laden. Es wurde nichts gesendet.');
       }
       var t = title.value.trim(), d = desc.value.trim();
-      if (t.length < 3) {
+      if (Array.from(t).length > 120 ||
+          Array.from(d).length > 2000) {
+        return toast('Titel max. 120, Beschreibung max. ' +
+          '2000 Zeichen. Es wurde nichts gesendet.');
+      } /* 153/12174 */
+      if (Array.from(t).length < 3) {
         return toast(
           'Bitte kurzen Titel eingeben (mind. 3 Zeichen).');
       }
-      if (d.length < 5) {
+      if (Array.from(d).length < 5) {
         return toast('Bitte Fehler kurz beschreiben ' +
           '(mind. 5 Zeichen).');
       }
@@ -8758,11 +9102,9 @@
             (!fehlerEcho145 &&
              supportCatKey(rep.category) !== payload.category) ||
             (!fehlerEcho145 &&
-             strVal(rep.title).replace(/\s+/g, ' ').trim() !==
-              t.replace(/\s+/g, ' ')) ||
+             !supportEchoTextOk153(rep.title, t)) ||
             (!fehlerEcho145 &&
-             strVal(rep.description).replace(/\s+/g, ' ').trim() !==
-              d.replace(/\s+/g, ' ')) ||
+             !supportEchoTextOk153(rep.description, d)) || /*153/12173*/
             (strVal(rep.username).trim() &&
              strVal(rep.username).trim().toLowerCase() !==
                ownKey())) { /* 111/6554: fehlend != fremd */
@@ -8844,6 +9186,19 @@
         return '<option value="' + s + '">' +
           SUPPORT_STATUS[s] + '</option>';
       }).join('') + '</select>' +
+      /* 153/12172: Kategorie-Filter + ehrliche Zaehler
+         (Backend konnte es, UI zeigte es nie). */
+      '<label class="flv-label" ' +
+      'for="flv-admin-support-catfilter">Art-Filter</label>' +
+      '<select class="flv-select" ' +
+      'id="flv-admin-support-catfilter">' +
+      '<option value="">Alle Arten</option>' +
+      Object.keys(SUPPORT_CATS).map(function (k) {
+        return '<option value="' + k + '">' +
+          SUPPORT_CATS[k] + '</option>';
+      }).join('') + '</select>' +
+      '<p class="flv-note" id="flv-admin-support-counts" ' +
+      'role="status"></p>' +
       '<div id="flv-admin-support-list">' +
       '<p class="flv-note">Lädt …</p></div>';
     /* 133 Integrator: TEST-Dating Swipe/Match/Chat/Call */
@@ -8968,12 +9323,99 @@
     });
     var filter = body.querySelector(
       '#flv-admin-support-filter');
+    var catFilter153 = body.querySelector(
+      '#flv-admin-support-catfilter'); /* 153/12172 */
     var listSeq = 0; /* 104/5848: Filter-Race */
     /* 120/7464: Cursor-Pagination - Admin erreicht auch
        Meldungen jenseits der neuesten 200 (50 Bot-Meldungen
        + Spam verdraengten sonst echte Meldungen). */
     var adminReports = [], adminCursor = null;
     var adminFocusSel = ''; /* 122/7647 Fokus nach Aktion */
+    /* 153/12176: Zeichnen getrennt vom Laden - Statuswechsel
+       aktualisiert die Meldung an Ort und Stelle, geladene
+       aeltere Seiten/Cursor bleiben (vorher renderList()
+       warf alles auf Seite 1 zurueck). */
+    var paintAdmin153 = function () {
+      var list = body.querySelector(
+        '#flv-admin-support-list');
+      if (!list) return;
+      list.innerHTML = (adminReports.length
+        ? adminReports.map(function (t) {
+            return supportReportHtml(t, true);
+          }).join('')
+        : '<p class="flv-note">Keine Support-/Bug-' +
+          'Meldungen. 👍</p>') +
+        (adminCursor
+          ? '<div class="flv-row"><button type="button" ' +
+            'class="flv-btn alt" data-support-older>' +
+            'Ältere Meldungen laden</button></div>'
+          : '');
+      if (adminFocusSel) {
+        var af = list.querySelector(adminFocusSel) || filter;
+        adminFocusSel = '';
+        if (af && !af.disabled) {
+          af.focus({ preventScroll: true });
+        }
+      }
+      var olderBtn = list.querySelector(
+        '[data-support-older]');
+      if (olderBtn) olderBtn.addEventListener('click',
+        function () {
+          olderBtn.disabled = true;
+          adminFocusSel = '[data-support-older]';
+          renderList(true);
+        });
+      list.querySelectorAll('[data-support-status-btn]')
+      .forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!canAdmin(state.me)) return;
+          b.disabled = true;
+          var id = Number(b.getAttribute(
+            'data-support-status-btn'));
+          var want = b.getAttribute('data-status');
+          api('/admin/support/bug-reports/' + id +
+            '/status', { method: 'POST',
+            body: { status: want } })
+          .then(function (r2) {
+            var stEcho = wrapField(r2, 'status') !== undefined
+              ? wrapField(r2, 'status') : wrapField(r2, 'state');
+            var repEcho = supportNorm(wrapField(r2, 'bug_report') ||
+              wrapField(r2, 'report') || wrapField(r2, 'ticket'));
+            var idEcho = wrapField(r2, 'id') !== undefined
+              ? wrapField(r2, 'id')
+              : repEcho && repEcho.id;
+            if (!echoOk(r2) ||
+                supportStatusKey(stEcho) !== want ||
+                (idEcho !== undefined && idEcho !== null &&
+                 intVal(idEcho) !== id) ||
+                (repEcho && repEcho.status &&
+                 supportStatusKey(repEcho.status) !== want)) {
+              throw new Error(
+                'Server hat das nicht bestätigt.');
+            }
+            toast('Meldung #' + id + ': ' +
+              supportStatus(want) + '.');
+            adminReports.forEach(function (t) {
+              if (validId(t.id) && intVal(t.id) === id) {
+                t.status = want;
+              }
+            });
+            if (filter.value && filter.value !== want) {
+              adminReports = adminReports.filter(
+                function (t) {
+                  return !(validId(t.id) &&
+                    intVal(t.id) === id);
+                });
+            }
+            adminFocusSel = '[data-support-status-btn="' +
+              id + '"]';
+            paintAdmin153(); /* 153/12176 Seiten bleiben */
+          }).catch(function (e) {
+            b.disabled = false; toast(e.message);
+          });
+        });
+      });
+    };
     var renderList = function (appendArg) {
       var append = appendArg === true; /* 120: Event != append */
       var list = body.querySelector(
@@ -8984,6 +9426,10 @@
       var st = filter.value;
       var qs = [];
       if (st) qs.push('status=' + encodeURIComponent(st));
+      if (catFilter153 && catFilter153.value) {
+        qs.push('category=' +
+          encodeURIComponent(catFilter153.value));
+      } /* 153/12172 */
       if (append && adminCursor)
         qs.push('before_id=' + adminCursor);
       apiRetry('/admin/support/bug-reports' +
@@ -8996,79 +9442,45 @@
           throw new Error('Support-Meldungen konnten ' +
             'nicht geladen werden.');
         }
+        /* 153/12179: Meldungen ohne gueltige ID kollidierten
+           auf seen[null] und verschwanden still. */
         var seen = Object.create(null); /* 122/7647 */
-        adminReports.forEach(function (t) { seen[t.id] = 1; });
+        adminReports.forEach(function (t) {
+          if (validId(t.id)) seen[intVal(t.id)] = 1;
+        });
         reports.forEach(function (t) {
-          if (!seen[t.id]) adminReports.push(t);
+          if (!validId(t.id) || !seen[intVal(t.id)]) {
+            if (validId(t.id)) seen[intVal(t.id)] = 1;
+            adminReports.push(t);
+          }
         });
         var nextCur = intVal(wrapField(r, 'next_before_id'));
         adminCursor = isTrunc(r) && nextCur > 0 ? nextCur : null;
-        list.innerHTML = (adminReports.length
-          ? adminReports.map(function (t) {
-              return supportReportHtml(t, true);
-            }).join('')
-          : '<p class="flv-note">Keine Support-/Bug-' +
-            'Meldungen. 👍</p>') +
-          (adminCursor
-            ? '<div class="flv-row"><button type="button" ' +
-              'class="flv-btn alt" data-support-older>' +
-              'Ältere Meldungen laden</button></div>'
-            : '');
-        if (adminFocusSel) {
-          var af = list.querySelector(adminFocusSel) || filter;
-          adminFocusSel = '';
-          if (af && !af.disabled) {
-            af.focus({ preventScroll: true });
-          }
+        /* 153/12172: Zaehler gesamt + davon 🤖 Test-Bots,
+           nur echte Zahlen vom Server, sonst nichts zeigen. */
+        var countsEl153 = body.querySelector(
+          '#flv-admin-support-counts');
+        var sc153 = wrapField(r, 'status_counts');
+        var sb153 = wrapField(r, 'status_counts_test_bots');
+        if (countsEl153 && sc153 &&
+            typeof sc153 === 'object') {
+          var num153 = function (o, k) {
+            var n = o && o[k];
+            return Number.isSafeInteger(n) && n >= 0 ? n : null;
+          };
+          var parts153 = Object.keys(SUPPORT_STATUS)
+            .map(function (k) {
+              var n = num153(sc153, k);
+              if (n === null) return '';
+              var bn = num153(sb153, k);
+              return SUPPORT_STATUS[k] + ': ' + n +
+                (bn ? ' (davon 🤖 ' + bn + ')' : '');
+            }).filter(Boolean);
+          countsEl153.textContent = parts153.length
+            ? 'Meldungen gesamt: ' + parts153.join(' · ')
+            : '';
         }
-        var olderBtn = list.querySelector(
-          '[data-support-older]');
-        if (olderBtn) olderBtn.addEventListener('click',
-          function () {
-            olderBtn.disabled = true;
-            adminFocusSel = '[data-support-older]';
-            renderList(true);
-          });
-        list.querySelectorAll('[data-support-status-btn]')
-        .forEach(function (b) {
-          b.addEventListener('click', function () {
-            if (!canAdmin(state.me)) return;
-            b.disabled = true;
-            var id = Number(b.getAttribute(
-              'data-support-status-btn'));
-            var want = b.getAttribute('data-status');
-            api('/admin/support/bug-reports/' + id +
-              '/status', { method: 'POST',
-              body: { status: want } })
-            .then(function (r2) {
-              /* 111/6554: Status-Alias + Meldungs-ID muessen
-                 passen, sonst Aktion auf falscher Meldung. */
-              var stEcho = wrapField(r2, 'status') !== undefined
-                ? wrapField(r2, 'status') : wrapField(r2, 'state');
-              var repEcho = supportNorm(wrapField(r2, 'bug_report') ||
-                wrapField(r2, 'report') || wrapField(r2, 'ticket'));
-              var idEcho = wrapField(r2, 'id') !== undefined
-                ? wrapField(r2, 'id')
-                : repEcho && repEcho.id;
-              if (!echoOk(r2) ||
-                  supportStatusKey(stEcho) !== want ||
-                  (idEcho !== undefined && idEcho !== null &&
-                   intVal(idEcho) !== id) ||
-                  (repEcho && repEcho.status &&
-                   supportStatusKey(repEcho.status) !== want)) {
-                throw new Error(
-                  'Server hat das nicht bestätigt.');
-              }
-              toast('Meldung #' + id + ': ' +
-                supportStatus(want) + '.');
-              adminFocusSel = '[data-support-status-btn="' +
-                id + '"]'; /* 122/7647 */
-              renderList();
-            }).catch(function (e) {
-              b.disabled = false; toast(e.message);
-            });
-          });
-        });
+        paintAdmin153();
       }).catch(function (e) {
         if (!accStale(body, seq) && mySeq === listSeq) {
           /* 121/7545: 'Aeltere laden' fehlgeschlagen wischt
@@ -9091,6 +9503,9 @@
       });
     };
     filter.addEventListener('change', renderList);
+    if (catFilter153) {
+      catFilter153.addEventListener('change', renderList);
+    } /* 153/12172 */
     var seedBtn = body.querySelector('#flv-testbot-seed');
     seedBtn.addEventListener('click', function () {
       if (!canAdmin(state.me)) return;
@@ -9391,6 +9806,7 @@
               !echoNoContradiction(r, ['ok'])) {
             throw new Error('Server hat das Abmelden nicht bestätigt.');
           }
+          clearLocal153(); /*153/12269*/
           reloadTop();
         })
         .catch(function (e) {
@@ -9408,6 +9824,7 @@
               !echoNoContradiction(r, ['ok'])) {
             throw new Error('Server hat das Abmelden nicht bestätigt.');
           }
+          clearLocal153(); /*153/12269*/
           reloadTop();
         })
         .catch(function (e) {
@@ -9415,6 +9832,24 @@
           toast(e.message);
         });
     });
+    /* 153/12269: Nach Loeschen/Deaktivieren/Abmelden blieben
+       Entwuerfe, Fehlerdatei, Support-Entwurf und Prefs lokal
+       auf dem Geraet (naechster Nutzer am selben Handy sah
+       Reste). Nur eigene flv/flivanto-Schluessel entfernen. */
+    var clearLocal153 = function () {
+      [window.localStorage, window.sessionStorage].forEach(function (st) {
+        try {
+          var keys = [];
+          for (var i = 0; i < st.length; i++) {
+            var k = st.key(i);
+            if (k && (k.indexOf('flv') === 0 ||
+                k.indexOf('flivanto') === 0)) keys.push(k);
+          }
+          keys.forEach(function (k) { st.removeItem(k); });
+        } catch (e) {}
+      });
+      try { if (window.flvErrorClear) window.flvErrorClear(); } catch (e) {}
+    };
     var danger = function (mode, word, path, btn) {
       if (isMainAdminMe() || isMainAdminName()) {
         return toast('🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt.');
@@ -9447,6 +9882,7 @@
             throw new Error('Server hat den Vorgang nicht bestätigt.');
           }
           toast(mode === 'delete' ? 'Konto gelöscht.' : 'Konto deaktiviert.');
+          clearLocal153(); /*153/12269 lokale Reste weg*/
           reloadTop();
         })
         .catch(function (e) {
@@ -9639,10 +10075,17 @@
         throw new Error('Admin-Übersicht konnte nicht geladen werden.');
       }
       var s = hasStats ? wrapField(r, 'stats') : {};
+      /* 153/12215: KPI echt ohne Bots - s.users/verified/banned
+         zaehlen die 50 Test-Bots mit, Anzeige nimmt die
+         *_without_test_bots-Werte, Bots nur eigene Zeile. */
       el.innerHTML =
-        kvRow('Nutzer gesamt', fmtCount(s.users)) +
-        kvRow('E-Mail bestätigt', fmtCount(s.verified)) +
-        kvRow('Gesperrt', fmtCount(s.banned)) +
+        kvRow('Nutzer gesamt (echt, ohne Test-Bots)',
+          fmtCount(s.users_without_test_bots)) +
+        (intVal(s.test_bots) != null && intVal(s.test_bots) >= 0
+          ? kvRow('🤖 Test-Bots (getrennt)', fmtCount(s.test_bots)) : '') +
+        kvRow('E-Mail bestätigt (echt)',
+          fmtCount(s.verified_without_test_bots)) +
+        kvRow('Gesperrt (echt)', fmtCount(s.banned_without_test_bots)) +
         kvRow('Offene Meldungen', fmtCount(s.open_reports)) +
         kvRow('Aktive Sitzungen', fmtCount(s.active_sessions)) +
         /* Snapshot 88 (4260): Premium/Geschenke nur zeigen, wenn
@@ -10159,24 +10602,10 @@
           '"' + (validId(uid) ? '' : ' disabled') +
           '>Verwarnungen/Sperre aufheben</button>';
       };
-      var html = '<h3>Einsprüche (' + appeals.length + ')</h3>' +
-        (appeals.length ? appeals.map(function (a) {
-          return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">✉️ @' +
-            esc(strVal(a.username)) + ': ' + esc(strVal(a.text)) + '</p>' +
-            '<div class="flv-row">' + revokeBtn(a.user_id, a.username) +
-            (isMainMod(a.user_id, a.username)
-              ? '' : '<button class="flv-btn sm danger" data-mod-reject="' +
-            Number(a.user_id) + '"' + (validId(a.user_id) ? '' : ' disabled') +
-            '>Einspruch ablehnen</button>') + '</div></div>';
-        }).join('') : '<p class="flv-note">Keine offenen Einsprüche.</p>');
-      html += '<h3>Verwarnungen</h3>' + (warnings.length ? warnings.map(function (w) {
-        return '<div class="flv-kv"><span>@' + esc(strVal(w.username)) + ' · ' +
-          esc(strVal(w.category)) + ' · ' + esc(strVal(w.status)) + '</span><b>' +
-          esc(fmtDate(strVal(w.created_at)).split(',')[0]) + '</b></div>' +
-          (w.status === 'active'
-            ? '<div class="flv-row">' + revokeBtn(w.user_id, w.username) + '</div>' : '');
-      }).join('') : '<p class="flv-note">Keine Verwarnungen.</p>');
-      html += '<h3>Sperren</h3>' + (strikes.length ? strikes.map(function (s) {
+      /* 155/12937 ehrlich: Server LIMIT 100/50, Zahl = gezeigt. */
+      var strikesHtml155 = '<h3>Sperren (' +
+        (strikes.length >= 100 ? '100+ gezeigt' : strikes.length) +
+        ')</h3>' + (strikes.length ? strikes.map(function (s) {
         /* Snapshot 61 (1570): 'false' ist weder dauerhaft noch
            aufgehoben; Tage nur ganze positive Zahl. */
         var revoked = !!strVal(s.revoked_at).trim() &&
@@ -10189,7 +10618,29 @@
           (!revoked
             ? '<div class="flv-row">' + revokeBtn(s.user_id, s.username) + '</div>' : '');
       }).join('') : '<p class="flv-note">Keine Sperren.</p>');
-      body.innerHTML = html;
+      /* 155/12937: Sperren auch innen zuerst, dann Einsprueche,
+         Verwarnungen. revokeBtn-seen bleibt: 1 Knopf pro Nutzer. */
+      var appealsHtml155 = '<h3>Einsprüche (' +
+        (appeals.length >= 50 ? '50+ gezeigt' : appeals.length) +
+        ')</h3>' +
+        (appeals.length ? appeals.map(function (a) {
+          return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">✉️ @' +
+            esc(strVal(a.username)) + ': ' + esc(strVal(a.text)) + '</p>' +
+            '<div class="flv-row">' + revokeBtn(a.user_id, a.username) +
+            (isMainMod(a.user_id, a.username)
+              ? '' : '<button class="flv-btn sm danger" data-mod-reject="' +
+            Number(a.user_id) + '"' + (validId(a.user_id) ? '' : ' disabled') +
+            '>Einspruch ablehnen</button>') + '</div></div>';
+        }).join('') : '<p class="flv-note">Keine offenen Einsprüche.</p>');
+      var warningsHtml155 = '<h3>Verwarnungen</h3>' + (warnings.length ? warnings.map(function (w) {
+        return '<div class="flv-kv"><span>@' + esc(strVal(w.username)) + ' · ' +
+          esc(strVal(w.category)) + ' · ' + esc(strVal(w.status)) + '</span><b>' +
+          esc(fmtDate(strVal(w.created_at)).split(',')[0]) + '</b></div>' +
+          (w.status === 'active'
+            ? '<div class="flv-row">' + revokeBtn(w.user_id, w.username) + '</div>' : '');
+      }).join('') : '<p class="flv-note">Keine Verwarnungen.</p>');
+      body.innerHTML = strikesHtml155 + appealsHtml155 +
+        warningsHtml155;
       var lockModBtns = function () {
         /* Snapshot 69 (2369, Nachpruefung): nur vorher freie
            Knoepfe spaeter wieder freigeben - ein Knopf mit
@@ -10250,7 +10701,7 @@
               toast(r.still_banned
                 ? 'Verwarnungen aufgehoben – manuelle Sperre bleibt bestehen.'
                 : 'Aufgehoben.');
-              loadAdminMod(body);
+              loadAdminMod(body); loadAdminOverview(); /*155/12938*/
             })
             .catch(function (e) {
               modBtns2.forEach(function (x) { x.disabled = false; });
@@ -10412,6 +10863,10 @@
     return (typeof v === 'number' && isFinite(v))
       ? v.toLocaleString('de-DE') : '…';
   }
+  function count153(v) { /*153/12288 keine Fake-/Minus-/Bruch-Zahlen*/
+    return Number.isSafeInteger(v) && v >= 0
+      ? v.toLocaleString('de-DE') : '…';
+  }
   function loadZusatz146(body) {
     var seq = accSeq(body);
     Promise.all([
@@ -10423,15 +10878,17 @@
       if (accStale(body, seq)) return;
       var ref = r[0], tips = r[1], priv = r[2], refunds = r[3];
       var html = '';
-      if (ref && !ref.error && ref.code) {
+      if (ref && !ref.error && /^[A-Z0-9-]{4,32}$/.test(ref.code || '') &&
+          ref.invite_link ===
+            'https://flivanto.pages.dev/?ref=' + ref.code) { /*153 Code/Link echt*/
         html += '<h3>🎁 Freunde einladen</h3>' +
           '<p class="flv-note">' + esc(ref.rule || '') + '</p>' +
           kvRow('Dein Code', ref.code) +
-          kvRow('Belohnung', num146(ref.reward_coins) + ' Coins' +
-            (ref.reward_active ? '' : ' (gerade nicht aktiv)')) +
-          kvRow('Offen / bestätigt', num146(ref.pending) + ' / ' +
-            num146(ref.rewarded)) +
-          kvRow('Verdient', num146(ref.coins_earned) + ' Coins') +
+          kvRow('Belohnung', count153(ref.reward_coins) + ' Coins' +
+            (ref.reward_active === true ? '' : ' (gerade nicht aktiv)')) +
+          kvRow('Offen / bestätigt', count153(ref.pending) + ' / ' +
+            count153(ref.rewarded)) +
+          kvRow('Verdient', count153(ref.coins_earned) + ' Coins') +
           '<div class="flv-row"><button class="flv-btn" ' +
           'id="flv-ref-share146">Invite-Link teilen</button></div>';
       } else {
@@ -10459,8 +10916,12 @@
           (priv.discreet_available ? '' : ' disabled') +
           '> Dezent-Modus (Profil privat, Dating versteckt, Matches pausiert)</label>' + /*147*/
           '<p class="flv-note">Daten-Download: unten „Meine Daten ' +
-          'exportieren“. Konto löschen: unten mit Passwort + LÖSCHEN, ' +
-          'danach sind Konto und Sitzungen weg.</p>' +
+          'exportieren“ (JSON; gekürzte/fehlende Bereiche stehen ' +
+          'in der Datei, Standort nur grob als Raster-Stand ohne ' +
+          'Koordinaten). Konto löschen: unten mit Passwort + ' +
+          'LÖSCHEN, danach sind Konto, Sitzungen und lokale ' +
+          'Entwürfe auf diesem Gerät weg. Standort gibt es nur ' +
+          'grob im Dating-Swipe, nie exakt.</p>' +
           '<h3>🧹 Löschfristen</h3>' +
           arrOf(priv.retention).map(function (x) {
             return kvRow(x.data, x.rule);
@@ -10547,24 +11008,36 @@
   function kpiRows146(obj, labels) {
     return labels.map(function (pair) {
       var v = obj ? obj[pair[0]] : null;
-      return kvRow(pair[1], (typeof v === 'number' && isFinite(v))
-        ? v.toLocaleString('de-DE') +
-          (/%|percent/.test(pair[0]) ? ' %' : '') : '…');
+      /* 153/12217+155/12927: null = nicht verfuegbar ('–',
+         keine Fake-0); Minus/Bruch-Zähler und Prozent
+         ausserhalb 0–100 sind Widerspruch, nie anzeigen. */
+      var pct = /%|percent/.test(pair[0]);
+      var ok = pct
+        ? (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100)
+        : (Number.isSafeInteger(v) && v >= 0);
+      return kvRow(pair[1], ok
+        ? v.toLocaleString('de-DE') + (pct ? ' %' : '') : '–');
     }).join('');
   }
   function loadAdminKpi146(body) {
+    if (!canAdmin(state.me)) return; /*155/12927 Admin versteckt*/
     var seq = accSeq(body);
     api('/admin/kpi').then(function (r) {
-      if (accStale(body, seq)) return;
+      /*155/12927 Konto-Wechsel: KPI nie ins fremde Konto malen*/
+      if (accStale(body, seq) || !canAdmin(state.me)) return;
+      if (!readOk(r)) throw new Error('KPI konnte nicht geladen werden.');
       body.innerHTML = '<p class="flv-note">' + esc(r.note || '') + '</p>' +
         '<h3>Onboarding</h3>' + kpiRows146(r.onboarding, [
           ['registered', 'Registriert (echt)'], ['verified', 'Bestätigt'],
           ['verified_percent', 'Bestätigt %'],
           ['dating_profiles', 'Dating-Profile'],
-          ['with_avatar', 'Mit Profilbild']]) +
+          ['dating_percent_of_verified', 'Dating % von bestätigt'],
+          ['with_avatar', 'Mit Profilbild'],
+          ['test_bots', '🤖 Test-Bots (getrennt, nicht in echt)']]) +
         '<h3>Match &amp; Chat</h3>' + kpiRows146(r.match, [
           ['matches_total', 'Matches gesamt'],
-          ['matches_active', 'Matches aktiv'], ['likes', 'Likes']]) +
+          ['matches_active', 'Matches aktiv'], ['likes', 'Likes'],
+          ['super_likes', 'davon Super-Likes']]) +
         kpiRows146(r.chat, [
           ['match_messages', 'Match-Nachrichten'],
           ['room_messages', 'Raum-Nachrichten'],
@@ -10578,15 +11051,25 @@
         '<p class="flv-note">' +
         esc((r.retention && r.retention.definition) || '') + '</p>' +
         kpiRows146(r.conversion, [
-          ['purchasers', 'Käufer'], ['premium_active', 'Premium aktiv'],
+          ['purchasers', 'Käufer (Coins/Diamanten)'],
+          ['purchaser_percent_of_verified', 'Käufer % von bestätigt'],
+          ['premium_active', 'Premium aktiv'],
+          ['premium_percent_of_verified', 'Premium % von bestätigt'],
           ['referrals_pending', 'Invite offen'],
           ['referrals_rewarded', 'Invite belohnt']]) +
         kpiRows146(r.live, [['live_now', 'Live jetzt (echt)'],
           ['live_now_test_bots', 'Live jetzt 🤖 Test-Bots']]) +
         kpiRows146(r.support, [['support_open', 'Support offen (echt)'],
           ['support_open_test_bots', 'Support offen 🤖 Test-Bots'],
-          ['reports_open', 'Meldungen offen (echt)']]); /* 147 */
-    }).catch(function (e) { accFail(body, e); });
+          ['reports_open', 'Meldungen offen (echt)']]) +
+        kvRow('Stand', fmtDate(strVal(r.generated_at)) || '–') +
+        kvRow('Echtgeld', (r.real_money &&
+          r.real_money.enabled === true) ? 'aktiv' : 'AUS') +
+        '<p class="flv-note">' +
+        esc((r.real_money && r.real_money.note) || '') + '</p>'; /*155/12928*/
+    }).catch(function (e) {
+      if (!accStale(body, seq) && canAdmin(state.me)) accFail(body, e);
+    });
   }
   function loadAdminFlags146(body) {
     var seq = accSeq(body);
@@ -10702,6 +11185,182 @@
       });
     }).catch(function (e) { accFail(body, e); });
   }
+
+  /* 154: Sicherheit/Meta/Echtgeld/BugCluster echt vom Server.
+     null = nicht verfuegbar ('–'), nie Fake-0. Echtgeld AUS. */
+  function loadAdminSecurity154(body) {
+    if (!canAdmin(state.me)) return;
+    var seq = accSeq(body);
+    api('/admin/security').then(function (r) {
+      if (accStale(body, seq) || !canAdmin(state.me)) return;
+      if (!readOk(r)) throw new Error('Sicherheit konnte nicht geladen werden.');
+      var m = r.moderation || {}, s = r.security || {},
+        a = r.audit || {}, k = r.kennzahlen || {},
+        meta = r.meta || {}, money = meta.real_money || {};
+      var clusters = Array.isArray(r.bug_clusters)
+        ? r.bug_clusters : null;
+      var clusterScan155 = (r.bug_cluster_scan
+        && typeof r.bug_cluster_scan === 'object')
+        ? r.bug_cluster_scan : null; /* 155/KI49 */
+      body.innerHTML =
+        '<p class="flv-note">' + esc(r.note || '') + '</p>' +
+        '<h3>🛡️ Moderation</h3>' +
+        kvRow('Meldungen offen (echt)', count153(m.reports_open)) +
+        kvRow('Chatraum-Meldungen offen', count153(m.chat_room_reports_open)) +
+        kvRow('Live-Meldungen 7 Tage', count153(m.live_reports_7d)) +
+        kvRow('Verwarnungen aktiv / 30 Tage',
+          count153(m.warnings_active) + ' / ' + count153(m.warnings_30d)) +
+        kvRow('Strikes aktiv', count153(m.strikes_active)) +
+        kvRow('Einsprüche offen', count153(m.appeals_open)) +
+        kvRow('Gesperrt / pausiert (echt)',
+          count153(m.banned_real) + ' / ' + count153(m.suspended_real)) +
+        kvRow('Support offen (echt)', count153(m.support_open)) +
+        '<h3>🔐 Sicherheit</h3>' +
+        kvRow('E-Mail offen (echt)', count153(s.unverified_real)) +
+        kvRow('Deaktiviert (echt)', count153(s.deactivated_real)) +
+        kvRow('Moderatoren', count153(s.moderators)) +
+        kvRow('Fremde Admin-Flags (muss 0 sein)',
+          count153(s.foreign_admin_flags)) +
+        kvRow('Fremder Admin-Modus AN (muss 0 sein)',
+          count153(s.foreign_admin_mode_on)) +
+        kvRow('Login-Versuche 24 Std.', count153(s.login_attempts_24h)) +
+        kvRow('Aktive Sitzungen (echt)',
+          count153(s.active_sessions_real)) +
+        '<p class="flv-note">' + esc(s.admin_note || '') + '</p>' +
+        firewallHtml(r.security ? { firewall: s.firewall } : r) +
+        '<h3>📜 Audit</h3>' +
+        kvRow('Einträge gesamt / 24 Std. / 7 Tage',
+          count153(a.total) + ' / ' + count153(a.last_24h) +
+          ' / ' + count153(a.last_7d)) +
+        kvRow('Letzter Eintrag', fmtDate(strVal(a.last_at)) || '–') +
+        (Array.isArray(a.by_action_7d) && a.by_action_7d.length
+          ? a.by_action_7d.map(function (x) {
+              return kvRow('· ' + strVal(x.action),
+                count153(x.count_7d) + '× in 7 Tagen');
+            }).join('') : '') +
+        '<h3>📊 Kennzahlen</h3>' +
+        kvRow('Nutzer echt / bestätigt',
+          count153(k.users_real) + ' / ' + count153(k.verified_real)) +
+        kvRow('🤖 Test-Bots (getrennt)', count153(k.test_bots)) +
+        kvRow('Live jetzt / Matches aktiv',
+          count153(k.live_now) + ' / ' + count153(k.matches_active)) +
+        '<h3>🧩 BugCluster (offen, gleicher Fehler = ein Fingerprint)</h3>' +
+        (clusterScan155 && clusterScan155.truncated === true
+          ? '<p class="flv-note">⚠️ ' +
+            esc(strVal(clusterScan155.note)) + '</p>' : '') +
+        (clusters === null
+          ? '<p class="flv-note">BugCluster gerade nicht verfügbar – keine erfundene 0.</p>'
+          : clusters.length ? clusters.map(function (c) {
+              /* 155/KI49: Fingerprint nur in Server-Form zeigen,
+                 Occurrences/Reporter/First-/Last-Seen echt,
+                 fehlende Zahlen als … statt Fake-0. */
+              var fp155 = /^fp_[0-9a-f]{16}$/.test(strVal(c.fingerprint))
+                ? c.fingerprint : 'fp_–';
+              var vers155 = (Array.isArray(c.versions) ? c.versions : [])
+                .filter(function (v) { return v && strVal(v.value); })
+                .map(function (v) {
+                  return strVal(v.value) + '×' + count153(v.count);
+                }).join(', ');
+              var plats155 = (Array.isArray(c.platforms)
+                  ? c.platforms : [])
+                .filter(function (v) { return v && strVal(v.value); })
+                .map(function (v) {
+                  return strVal(v.value) + '×' + count153(v.count);
+                }).join(', ');
+              var ids155 = (Array.isArray(c.sample_report_ids)
+                  ? c.sample_report_ids : [])
+                .filter(function (id) { return intVal(id) > 0; })
+                .map(function (id) { return '#' + id; }).join(' ');
+              /* Alte Server-Antwort (154) ehrlich weiter zeigen. */
+              var occ155 = intVal(c.occurrences) !== null
+                ? c.occurrences : c.open;
+              return kvRow(strVal(c.category) + ' · ' + fp155,
+                count153(occ155) + '× gemeldet' +
+                (intVal(c.reporters_real) !== null
+                  ? ' · ' + count153(c.reporters_real) +
+                    ' Nutzer echt' : '') +
+                (intVal(c.test_bots) > 0
+                  ? ' · davon 🤖 ' + count153(c.test_bots) : '') +
+                (intVal(c.orphan_occurrences) > 0
+                  ? ' · ohne Konto ' +
+                    count153(c.orphan_occurrences) : '') +
+                (intVal(c.occurrences_24h) !== null
+                  ? ' · 24 Std. ' + count153(c.occurrences_24h) : '') +
+                (intVal(c.occurrences_7d) !== null
+                  ? ' · 7 Tage ' + count153(c.occurrences_7d) : '') +
+                (intVal(c.error_occurrences_reported) > 0
+                  ? ' · Fehler lokal ' +
+                    count153(c.error_occurrences_reported) + '×' : '') +
+                (fmtDate(strVal(c.first_seen_at))
+                  ? ' · zuerst ' + fmtDate(strVal(c.first_seen_at))
+                  : '') +
+                (fmtDate(strVal(c.last_seen_at))
+                  ? ' · zuletzt ' + fmtDate(strVal(c.last_seen_at))
+                  : '') +
+                (vers155 ? ' · Versionen ' + vers155 +
+                  (intVal(c.versions_total) > 5
+                    ? ' (+' + (intVal(c.versions_total) - 5) +
+                      ' weitere)' : '') : '') +
+                (plats155 ? ' · ' + plats155 : '') +
+                (ids155 ? ' · Meldung ' + ids155 : ''));
+            }).join('')
+          : '<p class="flv-note">Keine offenen Bug-Reports. ✅</p>') +
+        '<h3>🧾 Meta &amp; Echtgeld</h3>' +
+        kvRow('App-Version (Server)', strVal(meta.app_version) || '–') +
+        kvRow('Bestätigungs-Mail bereit',
+          meta.email_verification_ready === true ? 'ja' : '–') +
+        kvRow('Echtgeld-Aufladung',
+          money.topup_enabled === true ? 'aktiv' : 'AUS') +
+        kvRow('Creator-Auszahlung',
+          money.payout_enabled === true ? 'aktiv' : 'AUS') +
+        kvRow('Zahlungsanbieter verbunden',
+          money.provider_connected === true ? 'ja' : 'nein') +
+        '<p class="flv-note">' + esc(money.note || '') + '</p>' +
+        '<div class="flv-row"><button class="flv-btn alt" ' +
+        'id="flv-admin-security-refresh">↻ Sicherheit aktualisieren</button></div>';
+      var b = body.querySelector('#flv-admin-security-refresh');
+      if (b) b.addEventListener('click', function () {
+        refreshAcc('flv-admin-security154-acc'); loadAdminOverview();
+      });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
+  }
+  function bindAdminQuick154() {
+    document.querySelectorAll('[data-admin-quick]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!canAdmin(state.me)) return;
+        var id = b.getAttribute('data-admin-quick');
+        if (id === 'refresh') {
+          loadAdminOverview();
+          /* 155/12935: Meldungen+Sperren zuerst aktualisieren,
+             Sperren fehlte in der Refresh-Liste bisher ganz. */
+          ['flv-admin-reports-acc','flv-admin-mod-acc',
+           'flv-admin-security154-acc','flv-admin-kpi146-acc',
+           'flv-admin-audit-acc']
+            .forEach(refreshAcc);
+          toast('↻ Admin-Zahlen werden aktualisiert.');
+          return;
+        }
+        var d = document.getElementById(id);
+        if (!d) return;
+        /* Eltern-Gruppe mit oeffnen, sonst bleibt Ziel versteckt. */
+        var p = d.parentElement;
+        while (p) {
+          if (p.tagName === 'DETAILS') p.open = true;
+          p = p.parentElement;
+        }
+        d.open = true;
+        /* 155/12936: schon offen, aber nie/fehlgeschlagen
+           geladen (kein toggle) - Schnellaktion laedt dann echt
+           nach statt auf Fehler/'Laedt …' stehen zu bleiben. */
+        if (accLoaders[id] && !d.getAttribute('data-loaded'))
+          refreshAcc(id);
+        navSyncAccordions();
+        d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        var sum = d.querySelector('summary');
+        if (sum) sum.focus({ preventScroll: true });
+      });
+    });
+  }
   function bindAccountSections(me) {
     root.querySelectorAll('#flv-view-profile details.flv-acc')
       .forEach(function (d) {
@@ -10776,6 +11435,8 @@
       lazyDetails('flv-admin-flags146-acc', 'Flags', loadAdminFlags146);
       lazyDetails('flv-admin-live146-acc', 'Live', loadAdminLive146);
       lazyDetails('flv-admin-retention146-acc', 'Loeschfristen', loadAdminRetention146);
+      lazyDetails('flv-admin-security154-acc', 'Sicherheit', loadAdminSecurity154);
+      bindAdminQuick154();
     }
   }
 
@@ -12313,12 +12974,16 @@
                 'schon entschieden hast.') + '</p>';
           return;
         }
-        /* 4758/5056/5156: gezeigte Zahl = gezeigte Profile;
-           '50+' nur, wenn auch wirklich 50 gezeigt werden. */
-        countLabel = (isTrunc(r) && count > 50 &&
-          profiles.length >= 50) ? '50+' : String(profiles.length);
+        /*153/11932 Echte Server-Zahl zeigen, nicht nur die
+           gezeigte Teilmenge (30 von 73 war falsch exakt). */
+        countLabel = String(count);
         list.innerHTML = '<p class="flv-note">⭐ Premium: ' + countLabel +
-          ' mögen dich. ❤️ zurück = Match, dann Text und Sprachnachricht.</p>' +
+          ' mögen dich.' +
+          (profiles.length < count
+            ? ' Gezeigt: ' + profiles.length + ' von ' + count +
+              ' (weitere in Dating unter „Wer mag mich?“).'
+            : '') +
+          ' ❤️ zurück = Match, dann Text und Sprachnachricht.</p>' +
           profiles.map(function (c) {
             var meta = [intVal(c.age) != null && intVal(c.age) >= 18 &&
               intVal(c.age) <= 120 ? intVal(c.age) + ' Jahre' : '',
@@ -12503,7 +13168,9 @@
           throw new Error('Server hat das Zurücknehmen nicht bestätigt.');
         }
         state.datingUndo143 = null;
-        toast('↩️ Entscheidung zurückgenommen.');
+        toast(r.match_kept_started === true
+          ? '↩️ Entscheidung zurückgenommen. Match-Chat bleibt (Nachrichten vorhanden).'
+          : '↩️ Entscheidung zurückgenommen.'); /*153/11933*/
         if (u.idx != null && state.cards[u.idx] &&
             intVal(state.cards[u.idx].id) === u.id) {
           state.cardIdx = u.idx; renderCard(el);
@@ -12577,8 +13244,9 @@
           /*148/KI2 Lupe auf der Dating-Karte (Knopf, Swipe
             startet nie darauf; Bot-Karten gibt es hier nicht)*/
           '<button type="button" class="flv-lupe148" ' +
-          'data-flv-zoom148="' + esc(photo) + '" ' +
-          'data-flv-zoom-alt148="Foto von ' +
+          'data-flv-zoom155="' + esc(photo) + '" ' +
+          'data-lupe-name155="' + esc(safeDisplayName(c)) + '" ' +
+          'data-flv-zoom-alt155="Foto von ' +
           esc(safeDisplayName(c)) + '" aria-label="Foto von ' +
           esc(safeDisplayName(c)) +
           ' groß ansehen" title="Foto groß ansehen">🔍</button>'
@@ -13147,9 +13815,9 @@
     { id: 'gifts', keys: ['geschenk', 'gift', 'coins', 'diamant', 'shop', 'aufladen', 'kaufen', 'guthaben', 'wallet', 'paypal', 'stripe', 'echtgeld', 'kreditkarte', 'sepa', 'klarna', 'tauschen', 'max', 'alles benutzen', 'alles ausgeben', 'ausgeben bis 0', 'bis 0 ausgeben', 'kein schutz', 'geschuetzt', 'geschützt', 'floor', 'mindestguthaben', 'restguthaben', 'max alles', 'guthaben leer', 'stand 0', 'coins leer', 'diamanten leer', 'wallet max', 'alles tauschen', 'rest 0', 'tausche', 'bis 0', 'bis null', 'auf null', 'stand null', 'komplett tauschen', 'alles weg', 'spread' /* 117/7152 */, 'tausch-abstand', 'tauschabstand', 'mindeststand', 'reststand', 'split guthaben', 'available coins', 'wallet overflow', 'overflow', 'guthaben-limit', 'guthaben limit', 'limit erreicht', 'zu gross tauschen', 'zu groß tauschen', 'wallet_limit', 'schutzgrenze'] /* 129/8341 */ /* 118/7259 */ /* 110/6460 */ /* 107/6160 + 108/6260 */,
       title: 'Geschenke, Coins & Diamanten',
       text: 'Geschenke nur im Live. Coins/Diamanten im Profil unter „Wallet“: tauschen (Max = voller Stand, bis 0, keine Schutzgrenze, kein Mindestguthaben), Buchungen, Shop. Echtgeld aus – nichts wird abgebucht. Basis gratis, ⭐ Premium nur Extra.' },
-    { id: 'premium', keys: ['premium', 'abo premium', 'wer mag mich', 'goldring', 'basis gratis', 'gratis basis', 'premium extra', 'premium kaufen', 'basis kostenlos', 'premium abgelaufen', 'premium nur extra', 'basis bleibt gratis', 'echtgeld aus', 'premium bis 0', 'premium volles guthaben', 'premium alles ausgeben'] /* 114/6855 */ /* 110/6460 */ /* 107/6160 + 108/6260 */,
+    { id: 'premium', keys: ['premium', 'abo premium', 'abo', 'abo-stufen', 'abo stufen', 'plus', 'vip', 'paywall', 'was kostet premium', 'was kostet vip', 'was kostet plus', 'wer mag mich', 'goldring', 'basis gratis', 'gratis basis', 'premium extra', 'premium kaufen', 'basis kostenlos', 'premium abgelaufen', 'premium nur extra', 'basis bleibt gratis', 'echtgeld aus', 'premium bis 0', 'premium volles guthaben', 'premium alles ausgeben'] /* 114/6855 */ /* 110/6460 */ /* 107/6160 + 108/6260 */,
       title: 'Premium',
-      text: 'Basis gratis. ⭐ Premium nur Extra: Goldring + „Wer mag mich“. Nur Coins/Diamanten (voller Stand bis 0), Echtgeld aus, keine automatische Verlängerung.' }, /* 118/7258 + 122/7649 */
+      text: 'Basis (Free) gratis. Abo-Stufen Plus 9,99 €, Premium 19,99–24,99 € und VIP 39,99–49,99 € pro Monat sind nur geplant und noch nicht kaufbar: Echtgeld aus, nichts wird abgebucht, keine Coins gutgeschrieben. ⭐ Premium-Extras (Goldring + „Wer mag mich“) gibt es nur mit Coins/Diamanten (voller Stand bis 0), keine automatische Verlängerung.' }, /* 118/7258 + 122/7649 */
     { id: 'dating', keys: ['dating', 'match', 'flirt', 'kennenlernen', 'partner'],
       title: 'Dating',
       text: 'Dating ist nur für Erwachsene (18+) und funktioniert erst, wenn du selbst ein Dating-Profil erstellt und deine Stadt nur im Dating zeigst – im Profil steht nie ein Standort und genaue Koordinaten werden nie gezeigt. Nach einem Match geht Text und Sprachnachricht. Ohne eigenes Dating-Profil ist Dating unsichtbar – auch oben in der Navigation.' },
@@ -13183,6 +13851,9 @@
     { id: 'domain', keys: ['domain', 'adresse von flivanto', 'webseite', 'website', 'flivanto.de', 'flivanto.com', 'flivanto.app', 'pages.dev', 'echte adresse', 'bestaetigungsmail', 'bestätigungsmail', 'mail kommt nicht', 'e-mail kommt nicht', 'spam-ordner', 'junk', 'mail im spam', 'e-mail im spam', 'spam ordner', 'mail kommt nicht an', 'bestaetigung kommt nicht', 'mail spam', 'spam mail', 'bestaetigungsmail spam', 'bestätigungsmail spam', 'falsche domain', 'fake seite', 'echte webseite', 'fake domain', 'falsche adresse', 'echte domain', 'mail nicht angekommen', 'mail fehlt', 'e-mail nicht angekommen', 'e-mail fehlt', 'bestaetigungsmail fehlt', 'bestätigungsmail fehlt', 'mail kommt nicht an', 'junk-ordner', 'junk ordner', 'mail im junk', 'passwortmail spam', 'passwort-mail spam', 'bestaetigungslink fehlt', 'bestätigungslink fehlt'] /* 129/8350 */ /* 127/8150 */ /* 118/7259 */ /* 114/6859 */ /* 111/6560 */,
       title: 'Domain & Bestätigungsmail',
       text: 'Ehrlich: Flivanto hat noch keine eigene Domain. Die echte, aktuelle Adresse ist flivanto.pages.dev – nur dort meldest du dich an und lädst du die App herunter. Nur genau flivanto.pages.dev ist echt: Adressen wie flivanto.de, flivanto.com, flivanto.app, flivanto-de.com oder flivanto.pages.dev mit Anhang dahinter (z. B. flivanto.pages.dev.evil.com) gehören nicht zu Flivanto; gib dort nie dein Passwort ein, auch wenn eine Seite echt aussieht. Die Bestätigungs- und Passwort-E-Mail kann derzeit im Spam-/Junk-Ordner deines E-Mail-Postfachs landen – prüfe bitte auch dort, bevor du dich erneut registrierst.' },
+    { id: 'verification153', keys: ['verifizierung', 'verifiziert', 'verifiziert haken', 'haken', 'ausweis', 'selfie verifizierung', 'identitaet pruefen', 'identität prüfen', 'e-mail bestaetigung kostenlos', 'email bestaetigung kostenlos', 'bestaetigung kosten', 'bestätigung kosten'] /* 153/KI38 12271-12272 */,
+      title: 'Verifizierung: kostenlos & ehrlich',
+      text: 'Die E-Mail-Bestätigung ist kostenlos für alle – kein Abo und keine Coins nötig, auch das erneute Senden bei der Anmeldung kostet nichts. Ehrlich: Sie beweist nur, dass du Zugriff auf dein Postfach hast. Eine Ausweis- oder Selfie-Prüfung gibt es nicht und es wird kein Verifiziert-Haken vorgetäuscht; das Alter (18–120) ist selbst angegeben. Melden und Blockieren geht überall: Dating-Karte und Wer-mag-mich, Chat (Person, Nachricht, Raum, Match), Live (Teilnehmer, Zuschauer, Gast-Anfragen und Chat-Nachrichten) und Spiele (Spieler, Zuschauer und Spiel-Chat, auch während des Spiels über „Melden / Blockieren“). Eine Meldung ist nicht anonym gegenüber dem Team und blockiert niemanden – Blockieren bitte getrennt antippen, aufheben geht im Profil unter Blockierte.' },
     { id: 'safety', keys: ['melden', 'blockieren', 'sicherheit', 'privat', 'stadt', 'standort', 'sichtbarkeit', 'spam', 'spammt', 'spammer', 'werbung', 'betrug', 'phishing', 'fake account', 'fake-account', 'verdaechtiger link', 'verdächtiger link', 'betrueger', 'betrüger', 'abzocke', 'scam', 'passwort verlangt', 'geld verlangt'] /* 111/6560 */,
       title: 'Melden, Blockieren & Privatsphäre',
       text: 'Spam, Betrug oder störende Leute: Melde die Person bzw. den Inhalt und blockiere sie – dann kann sie dich nicht mehr anschreiben. Klicke keine verdächtigen Links in Chats oder Profilen an und lade nichts von Fremden herunter; die echte App gibt es nur auf flivanto.pages.dev. Flivanto fragt dich nie im Chat nach Passwort, Adresse oder Geld – wer das tut, ist ein Betrüger, auch wenn er sich „Admin“ oder „Support“ nennt (Admins sind öffentlich nicht erkennbar). Deine Stadt wird automatisch erkannt, ist nicht änderbar und wird nur im Dating und nur mit deiner ausdrücklichen Erlaubnis gezeigt, nie im Profil; fürs Dating muss der grobe Standort aktiv sein, genaue Koordinaten sieht niemand. Gib in Chats keine privaten Daten wie Adresse oder Passwort weiter – auch nicht an Flivo.' }
