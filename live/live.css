@@ -2187,3 +2187,21 @@ body.fs141 .stage-top{
  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(prefers-reduced-transparency:reduce){
  .overlay-chat-list .chat-message,.tile-label,.tile-state{background:#140b33}}
+
+/* ===== Snapshot 144 KI4 (9831-9840) Live =====
+   9835 Auto-Status woertlich 🟢 Auto / ⚪ Pause-Veraltet-Laedt /
+   🔴 Fehler (Text bleibt, nie Farbe allein).
+   9832 Chat-Neu-Pille nur noch ↓+Zahl (textfrei, Aria traegt Text),
+   kleiner ueber dem Video.
+   9833 Grid bis 20: Host-Status-Pille oben rechts lag unter der
+   Stage-Top-Leiste und doppelte das Label (· Host) - ab 2 Kacheln
+   weg, Label bleibt. Kein neuer Blur (9739/9783 bleibt). */
+.rooms-auto{color:#4ade80}
+.rooms-auto.is-stale{color:#e5e7eb}
+.rooms-auto.is-error{color:#f87171}
+.chat-new140{min-height:34px;padding:5px 11px;font-size:13px}
+.stage:not([data-count="1"]) .tile-state{display:none}
+@media(prefers-reduced-transparency:reduce){
+  .rooms-auto{background:#100c2c}}
+@media(forced-colors:active){
+  .rooms-auto,.chat-new140{border:2px solid ButtonText;box-shadow:none}}

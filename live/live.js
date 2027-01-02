@@ -110,8 +110,8 @@
   // ueberall als Bot erkennbar sein (Kachel/Liste/Chat/Spiel/
   // Anfrage/Rangliste laufen alle ueber nameOf), nie als Mensch
   // oder Support. Nur echtes true/1 zaehlt (kein "false"-String).
-  function isTestBot(p){ return p?.is_test_bot === true || p?.is_test_bot === 1
-    || p?.host_is_test_bot === true || p?.host_is_test_bot === 1; }
+  function isTestBot(p){ const f=v=>v===true||v===1||v==='1'||v==='true'; /* 144 DB-Text-Flag */
+    return f(p?.is_test_bot) || f(p?.host_is_test_bot); }
   function capText(v,max){ const s = String(v ?? '').slice(0,max);
     return /[\ud800-\udbff]$/.test(s) ? s.slice(0,-1) : s; } // 104 kein halbes Emoji
   function nameOf(p){ // 95: nur echte Strings, sonst crashte initial().trim()
@@ -119,8 +119,8 @@
       : typeof p?.username === 'string' && p.username.trim() ? p.username : '';
     const baseName = capText(n || 'Flivanto',80); // 102 Riesen-Name deckeln
     // Anzeigename "🤖 Test-Bot N" ist schon gekennzeichnet - nicht doppeln.
-    return isTestBot(p) && !/🤖\s*Test-Bot/i.test(baseName)
-      ? baseName + ' · 🤖 Test-Bot' : baseName;
+    if(!isTestBot(p) || /🤖\s*Test-Bot/i.test(baseName)) return baseName;
+    return baseName + (baseName.includes('🤖') ? ' · Test-Bot' : ' · 🤖 Test-Bot'); /* 144 nur 1x */
   }
   // 93 100x: Zaehler vom Server nie als NaN/negativ anzeigen - ein
   // kaputter likes_count machte likesShown per Math.max(NaN) fuer die
@@ -151,12 +151,15 @@
     const letters = words.slice(0,2).map(w=>[...w][0] || '').join('').toUpperCase();
     return letters || 'F';
   }
-  function safeAvatarUrl(u){ // 104: wie Feed 103 - kein Userinfo/Steuerzeichen/Backslash/Riesen-URL
+  function safeAvatarUrl(u){ // 104+144/9854: nur eigener Pfad, fremdes https = Tracking-Abruf
     const v = String(u ?? '').trim();
     if(!v || v.length > 2048 || /[\u0000-\u0020\u007f\\]/.test(v)) return '';
-    if(/^\/(?!\/)/.test(v)) return v;
+    if(/^\/(?!\/)/.test(v))
+      return /^\/(api\/)?(media|profile\/(avatar|banner))\/[A-Za-z0-9]/.test(v)
+        && !v.includes('//') && !v.split('/').includes('..') ? v : '';
     try{ const url = new URL(v);
-      return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? v : '';
+      if(url.origin !== location.origin || url.username || url.password) return '';
+      return safeAvatarUrl(url.pathname + url.search);
     }catch(e){ return ''; }
   }
   /* 135 (8951, Hats: Profilbild nur F): Live-Payload traegt
@@ -401,6 +404,13 @@
     // Animation des neuen Lives weiter.
     try{ els.hearts?.replaceChildren();
       els.activeGame?.querySelectorAll('.blitz108,.ludo-magic-sparks').forEach(el=>el.remove()); }catch(e){} // 129 Zauber-Funken nie in neue Sitzung
+  }
+  function clearFsState144(){ // 144 (9831) s. leaveRoom/pagehide
+    document.body.classList.remove('fs140','fs141');
+    const b = els.fullscreenBtn;
+    if(b){ b.setAttribute('aria-pressed','false'); b.textContent = '⛶';
+      b.setAttribute('aria-label','Vollbild'); b.title = 'Vollbild (F)';
+      b.classList.remove('is-busy'); b.removeAttribute('aria-busy'); }
   }
   function exitFs(){ // 143 (9731): nur eigenes Live-Vollbild beenden, nie ein fremdes Element (z. B. Shell/Video) aus dem Vollbild werfen
     const fsEl143 = document.fullscreenElement || document.webkitFullscreenElement;
@@ -844,6 +854,17 @@
         bundlePolicy:'max-bundle'}); }catch(e){}
     });
   }
+  function stripTurn144(list){ // 144 (9837): TURN-URLs raus, STUN
+    // desselben gemischten Eintrags bleibt (vorher flog der ganze
+    // Eintrag und nur der Google-STUN-Fallback blieb uebrig).
+    const out = [];
+    for(const srv of (Array.isArray(list) ? list : [])){
+      const urls = (Array.isArray(srv?.urls) ? srv.urls : [srv?.urls])
+        .filter(u=>typeof u === 'string' && !/^turns?:/.test(u));
+      if(urls.length) out.push({urls: urls.length === 1 ? urls[0] : urls});
+    }
+    return out;
+  }
   function rememberIce(data){
     const prevIceJson142 = JSON.stringify(state.iceServers); // 142 (9637)
     // 102 (5612): ICE-Liste pruefen, bevor sie in RTCPeerConnection
@@ -861,9 +882,7 @@
       // sagte weiter "wird geprueft"/"aktiv", obwohl nichts nutzbar war.
       if(data?.turn_configured === false || data?.turn_configured === true){
         state.turnConfigured = false;
-        state.iceServers = state.iceServers.filter(srv=>
-          !(Array.isArray(srv.urls) ? srv.urls : [srv.urls])
-            .some(u=>/^turns?:/.test(String(u))));
+        state.iceServers = stripTurn144(state.iceServers); // 144 (9837)
         if(!state.iceServers.length)
           state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
         syncTurnHint135(); applyIceToPeers142(prevIceJson142); // 142 (9637)
@@ -922,9 +941,7 @@
        es verneint (und Peers versuchten tote Relay-Server). */
     if(data?.turn_configured === false){
       state.turnConfigured = false;
-      state.iceServers = state.iceServers.filter(srv=>
-        !(Array.isArray(srv.urls) ? srv.urls : [srv.urls])
-          .some(u=>/^turns?:/.test(String(u))));
+      state.iceServers = stripTurn144(state.iceServers); // 144 (9837)
       if(!state.iceServers.length)
         state.iceServers = [{urls:'stun:stun.l.google.com:19302'}];
     }
@@ -1588,10 +1605,10 @@
     const el = els.roomsAutoStatus; if(!el) return;
     el.hidden = false; // 137 (9185) Badge war hidden, nie sichtbar
     if(mode === 'auto' && document.hidden) mode = 'paused'; // 120 (7418): im Hintergrund nie "Auto" behaupten
-    const label = mode === 'stale' ? '● Veraltet'
-      : mode === 'error' ? '● Fehler'
-      : mode === 'loading' ? '● Lädt' // 142 (9639) erster Ladevorgang
-      : mode === 'paused' ? '● Pause' : '● Auto';
+    const label = mode === 'stale' ? '⚪ Veraltet' // 144 (9835) 🟢/⚪/🔴
+      : mode === 'error' ? '🔴 Fehler'
+      : mode === 'loading' ? '⚪ Lädt' // 142 (9639) erster Ladevorgang
+      : mode === 'paused' ? '⚪ Pause' : '🟢 Auto';
     if(el.textContent !== label) el.textContent = label;
     el.classList.toggle('is-stale', mode === 'stale' || mode === 'paused');
     el.classList.toggle('is-error', mode === 'error');
@@ -1612,7 +1629,7 @@
     // sich bei jedem 5-s-Poll und Screenreader meldeten den
     // Auto-Status staendig neu, obwohl sich nichts geaendert
     // hatte. Die Uhrzeit bleibt im title (Hover/langer Tipp).
-    const aria137 = label.replace('● ','') + ': '
+    const aria137 = label.replace(/^[🟢⚪🔴] /u,'') + ': ' // 144 (9835)
       + title114.replace(/ Stand [^.]*\.$/,'');
     if(el.getAttribute('aria-label') !== aria137)
       el.setAttribute('aria-label',aria137); // 137 kein 5s-Spam
@@ -2307,6 +2324,7 @@
     setImmersive(false); setArrangeMode(false); showReconnect(false); state.pollFails = 0;
     clearTimeout(state.hintTimer);
     if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
+    clearFsState144(); // 144 (9831) kein fs-CSS in der Lobby
     stopPolling(); closeAllPeers(); stopMedia();
     clearTimeout(state.ensureRetry125); state.ensureRetry125 = null; // 125 kein Alt-Retry in Lobby/neues Live
     clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0; els.hearts.innerHTML = ''; clearAnimQueue(); // 92/107
@@ -3186,7 +3204,10 @@
     const b = $('#chatNewBtn140'); if(!b) return;
     const n = state.chatNew140 || 0;
     b.hidden = !n;
-    if(n) b.textContent = '↓ ' + n + (n === 1 ? ' neue Nachricht' : ' neue Nachrichten');
+    if(n){ b.textContent = '↓ ' + n; // 144 (9832) kleines textfreies Symbol
+      const lbl144 = n + (n === 1 ? ' neue Nachricht' : ' neue Nachrichten') + ' anzeigen';
+      if(b.getAttribute('aria-label') !== lbl144) b.setAttribute('aria-label',lbl144);
+      b.title = lbl144; }
   }
   function addChat(m){
     // Nur mit echter ID deduplizieren: ohne ID wuerden alle weiteren
@@ -8851,6 +8872,8 @@
       if(window.parent!==window)
         window.parent.postMessage({type:'flivanto:live-immersive',on:false},location.origin);
       if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
+      clearFsState144(); // 144 (9831) Bfcache-Rueckkehr ohne fs-CSS-Rest
+      clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0; // 144 (9840) keine Alt-Herzen nach App-Wechsel senden
       cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90
       stopRoomsAuto(); // 113 Liste pausiert, Rueckkehr laedt sofort
       // 143 (9736): Stumm/Kamera-aus merken wie visibilitychange -
@@ -8898,8 +8921,13 @@
         // merken (Rueckkehr stellt ihn wieder her); der Start selbst
         // wird beim Fertigwerden im Hintergrund gestoppt (gum/
         // finishMedia), statt hier den Erlaubnis-Dialog abzuwuergen.
-        if(!state.bgMediaToggles) state.bgMediaToggles = {mic:state.micOn, cam:state.cameraOn,
-          roomId:state.room?.id || null, gen:state.roomGen};
+        // 144 (9836): Alt-Stand anderer Sitzung ueberschreiben,
+        // sonst stellte die Rueckkehr fremdes Stumm/Kamera-aus her
+        // bzw. ensurePublisherMedia sah keine Hintergrund-Sitzung.
+        if(!state.bgMediaToggles
+           || !sameSession(state.bgMediaToggles.roomId,state.bgMediaToggles.gen))
+          state.bgMediaToggles = {mic:state.micOn, cam:state.cameraOn,
+            roomId:state.room?.id || null, gen:state.roomGen};
       }
     };
     const onForeground130 = ()=>{ // 130 (8428) auch nach freeze/resume
