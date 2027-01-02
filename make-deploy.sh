@@ -1,11 +1,15 @@
 #!/bin/sh
-# Snapshot 137 (KI9 8981-8990): sauberer Deploy aus der
+# Snapshot 139 (KI10 9391-9400): sauberer Deploy aus der
 # Allowlist (nie Arbeitsordner: schema/migrations/Doku
 # bleiben draussen). src -> functions/_src (Unterstrich =
 # keine Route, nie oeffentlich /src), Entry-Import
 # ../_src/router.js hart verifiziert, functions/_src im
 # Arbeitsordner muss exakt src entsprechen. games: genau
-# mensch3d137, 134/alt verboten. Fehler loescht den
+# mensch3d139, 138/alt verboten. Hart geprueft:
+# functions/_src=src (genau 7 Module), genau 8 Spiele,
+# Geloeschtes bleibt 410 (kein Deploy-Ordner/302 dafuer),
+# nur Roboter-Haken (kein Captcha-Widget), Download/
+# Domain/Spam ehrlich im Text. Fehler loescht den
 # halben Deploy-Ordner. Aufruf: ./make-deploy.sh <ziel>
 # (Ziel leer/neu, nicht im Snapshot-Ordner).
 set -eu
@@ -62,8 +66,16 @@ while IFS= read -r line || [ -n "$line" ]; do
     exit 1
   fi
   case "$p" in
-    create|create/*|feed|feed/*)
-      echo "FEHLER: create/feed geloescht, nicht deployen: $p" >&2; exit 1 ;;
+    create|create/*|feed|feed/*|youtube|youtube/*|yt|yt/*|\
+    filter|filter/*|filters|filters/*|vorlagen|vorlagen/*|\
+    templates|templates/*|effekte|effekte/*|effects|effects/*|\
+    videochat|videochat/*|social|social/*|social-login|\
+    social-login/*|captcha|captcha/*|turnstile|turnstile/*|\
+    posts|posts/*|highlights|highlights/*|videos|videos/*|\
+    own-videos|own-videos/*|studio|studio/*|explore|explore/*|\
+    shorts|shorts/*|reels|reels/*|stories|stories/*|\
+    upload|upload/*|schema.sql|migrations|migrations/*)
+      echo "FEHLER: geloescht (410), nicht deployen: $p" >&2; exit 1 ;;
   esac
   if [ "$p" = 'src' ] && [ "$dest" = 'src' ]; then
     echo "FEHLER: src darf nie als /src deployed werden" >&2
@@ -118,29 +130,99 @@ done
 if [ -e "$OUT/src" ]; then
   echo "FEHLER: /src darf nie im Deploy sein" >&2; exit 1
 fi
-# 135: Web-Version ueberall 2027.01.02-133 (SW + app-version).
-if ! grep -q "VERSION='2027.01.02-133'" "$OUT/sw.js" \
-    || ! grep -q '"webVersion": "2027.01.02-133"' "$OUT/app-version.json"; then
-  echo "FEHLER: Version nicht 2027.01.02-133 (sw.js/app-version.json)" >&2
+# 138/KI10: Middleware muss _src/firewall importieren und
+# functions/_src im Deploy byte-genau src entsprechen.
+if ! grep -q "from './_src/firewall.js'" "$OUT/functions/_middleware.js"; then
+  echo "FEHLER: _middleware importiert nicht ./_src/firewall.js" >&2; exit 1
+fi
+if ! diff -qr "$SRC/src" "$OUT/functions/_src" >/dev/null 2>&1; then
+  echo "FEHLER: Deploy functions/_src != src" >&2; exit 1
+fi
+# 139: Web-Version ueberall 2027.01.02-135 (SW + app-version).
+if ! grep -q "VERSION='2027.01.02-135'" "$OUT/sw.js" \
+    || ! grep -q '"webVersion": "2027.01.02-135"' "$OUT/app-version.json"; then
+  echo "FEHLER: Version nicht 2027.01.02-135 (sw.js/app-version.json)" >&2
   exit 1
 fi
 # 126/8098: Spiele genau eine mensch3d-Version (125 oder
 # 126, je nachdem ob die Spiele-KI schon umgestellt hat),
 # nie beide, nie keine, nie das alte 124.
-for old130 in 124 125 126 127 128 129 130 131 132 133 134 135; do
+for old130 in 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138; do
   if [ -e "$OUT/games/mensch3d$old130.js" ]; then
-    echo "FEHLER: Deploy darf kein games/mensch3d$old130.js enthalten (135 statt 134)" >&2
+    echo "FEHLER: Deploy darf kein games/mensch3d$old130.js enthalten (139 statt alt)" >&2
     exit 1
   fi
 done
-if [ ! -f "$OUT/games/mensch3d137.js" ]; then
-  echo "FEHLER: Deploy braucht genau games/mensch3d137.js" >&2
+if [ ! -f "$OUT/games/mensch3d139.js" ]; then
+  echo "FEHLER: Deploy braucht genau games/mensch3d139.js" >&2
   exit 1
 fi
-# 135: genau eine mensch3d*.js insgesamt (kein 136+/Duplikat).
+# 139: genau eine mensch3d*.js insgesamt (kein 140+/Duplikat).
 n133=$(find "$OUT/games" -maxdepth 1 -name 'mensch3d*.js' | wc -l | tr -d ' ')
 if [ "$n133" != 1 ]; then
   echo "FEHLER: Deploy braucht genau eine games/mensch3d*.js, gefunden: $n133" >&2
+  exit 1
+fi
+
+# 139/KI10 9391: functions/_src genau die 7 Module, kein Extra.
+n_src=$(find "$OUT/functions/_src" -type f | wc -l | tr -d ' ')
+if [ "$n_src" != 7 ]; then
+  echo "FEHLER: functions/_src braucht genau 7 Dateien, gefunden: $n_src" >&2
+  exit 1
+fi
+# 139/KI10 9392: genau 8 Spiele (Engine + Live-Allowlist exakt,
+# kein 9. Spiel wie Poker/Slots im aktiven Katalog).
+if ! grep -qF "ACTIVE_GAME_TYPES = Object.freeze(['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino', 'memory', 'quiz'])" "$OUT/functions/_src/game-engine.js" \
+    || ! grep -qF "LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory','quiz']" "$OUT/functions/_src/legacy.js"; then
+  echo "FEHLER: Spiele-Katalog ist nicht genau die 8 aktiven Spiele" >&2
+  exit 1
+fi
+# 139/KI10 9393: Geloeschtes bleibt 410 - kein Deploy-Ordner
+# dafuer, Firewall/Router antworten feature_removed/410, und
+# _redirects maskiert Geloeschtes nie mit 302.
+for gone in create feed youtube yt filter filters vorlagen \
+    templates effekte effects videochat social social-login \
+    captcha turnstile posts highlights videos own-videos \
+    studio explore shorts reels stories upload; do
+  if [ -e "$OUT/$gone" ]; then
+    echo "FEHLER: Geloeschter Bereich im Deploy (muss 410 bleiben): $gone" >&2
+    exit 1
+  fi
+done
+if ! grep -q "feature_removed" "$OUT/functions/_src/firewall.js" \
+    || ! grep -q "410" "$OUT/functions/_src/firewall.js" \
+    || ! grep -q "feature_removed" "$OUT/functions/_src/router.js"; then
+  echo "FEHLER: 410/feature_removed fehlt in Firewall/Router" >&2
+  exit 1
+fi
+if grep -E '^/(youtube|yt|feed|create|filter|filters|vorlagen|templates|effekte|effects|videochat|social|social-login|captcha|turnstile|posts|highlights|videos|own-videos|studio|explore|shorts|reels|stories|upload)(/|\*| )' "$OUT/_redirects" >/dev/null; then
+  echo "FEHLER: _redirects maskiert Geloeschtes (muss 410 bleiben)" >&2
+  exit 1
+fi
+# 139/KI10 9394: nur "Ich bin kein Roboter" (Registrierung +
+# Anmeldung), kein Captcha-/Turnstile-Widget oder -Script.
+n_robot=$(grep -c 'name="human"' "$OUT/index.html" || true)
+if [ "$n_robot" -lt 2 ] \
+    || ! grep -q 'Ich bin kein Roboter' "$OUT/index.html"; then
+  echo "FEHLER: Roboter-Haken fehlt (Registrierung/Anmeldung)" >&2
+  exit 1
+fi
+if grep -R -i -E 'cf-turnstile|g-recaptcha|h-captcha|challenges\.cloudflare\.com|google\.com/recaptcha|hcaptcha\.com' \
+    "$OUT/index.html" "$OUT/chat" "$OUT/live" "$OUT/games" "$OUT/profile" >/dev/null; then
+  echo "FEHLER: Captcha/Turnstile-Widget im Deploy (nur Roboter-Haken)" >&2
+  exit 1
+fi
+# 139/KI10 9395: Download/Domain/Spam ehrlich - APK-Link +
+# Datei, iOS Home-Bildschirm, keine eigene Domain
+# (flivanto.pages.dev), Bestaetigungsmail kann im Spam landen.
+if [ ! -s "$OUT/flivanto.apk" ] \
+    || ! grep -q 'href="/flivanto.apk"' "$OUT/index.html" \
+    || ! grep -q 'Zum Home-Bildschirm' "$OUT/index.html" \
+    || ! grep -q 'flivanto.pages.dev' "$OUT/index.html" \
+    || ! grep -q -i 'keine eigene Domain' "$OUT/index.html" \
+    || ! grep -q 'kann im Spam landen' "$OUT/index.html" \
+    || ! grep -q '"apkUrl": "https://flivanto.pages.dev/flivanto.apk"' "$OUT/app-version.json"; then
+  echo "FEHLER: Download/Domain/Spam-Text oder APK fehlt/unehrlich" >&2
   exit 1
 fi
 awk '{ gsub(/\.\.\/\.\.\/src\/router\.js/, "../_src/router.js"); print }' \
@@ -154,7 +236,7 @@ fi
 for bad in schema.sql migrations src create feed DEPLOY.md TESTS.md \
     AUDIT114.md AUDIT115.md AUDIT116.md AUDIT117.md AUDIT118.md \
     AUDIT119.md AUDIT120.md AUDIT121-KI8.md AUDIT121.md AUDIT121-KI10.md \
-    AUDIT122-KI10.md AUDIT122.md AUDIT123-KI10.md AUDIT123.md AUDIT124-KI10.md AUDIT124.md AUDIT125-KI10.md AUDIT125.md AUDIT126-KI10.md AUDIT126.md AUDIT127-KI10.md AUDIT127.md AUDIT128.md AUDIT129-KI10.md AUDIT129.md AUDIT130-KI10.md AUDIT130.md AUDIT131.md AUDIT132-KI10.md AUDIT132.md AUDIT133-KI10.md AUDIT133.md AUDIT134-KI9.md AUDIT134.md AUDIT135-KI9.md AUDIT135.md TESTS134.md TESTS135.md TESTS136.md AUDIT136.md TESTS129.md TESTS130.md TESTS131.md TESTS132.md TESTS133.md games/mensch3d132.js games/mensch3d133.js games/mensch3d134.js TESTS126.md TESTS125.md TESTS124.md games/mensch3d124.js TESTS123.md TESTS122.md TESTS117.md TESTS118.md TESTS119.md TESTS121.md \
+    AUDIT122-KI10.md AUDIT122.md AUDIT123-KI10.md AUDIT123.md AUDIT124-KI10.md AUDIT124.md AUDIT125-KI10.md AUDIT125.md AUDIT126-KI10.md AUDIT126.md AUDIT127-KI10.md AUDIT127.md AUDIT128.md AUDIT129-KI10.md AUDIT129.md AUDIT130-KI10.md AUDIT130.md AUDIT131.md AUDIT132-KI10.md AUDIT132.md AUDIT133-KI10.md AUDIT133.md AUDIT134-KI9.md AUDIT134.md AUDIT135-KI9.md AUDIT135.md TESTS134.md TESTS135.md TESTS136.md AUDIT136.md AUDIT137.md TESTS137.md AUDIT138-KI10.md AUDIT139-KI10.md TESTS138.md TESTS139.md AUDIT138.md AUDIT139.md TESTS129.md TESTS130.md TESTS131.md TESTS132.md TESTS133.md games/mensch3d132.js games/mensch3d133.js games/mensch3d134.js TESTS126.md TESTS125.md TESTS124.md games/mensch3d124.js TESTS123.md TESTS122.md TESTS117.md TESTS118.md TESTS119.md TESTS121.md \
     TESTS120.md TESTS120-KI7.md KI3-120.md MANIFEST.sha256 deploy-allowlist.txt make-deploy.sh \
     dockerfile package-lock.json terraform.tfstate; do
   if [ -e "$OUT/$bad" ]; then
@@ -162,7 +244,7 @@ for bad in schema.sql migrations src create feed DEPLOY.md TESTS.md \
     exit 1
   fi
 done
-BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d125.js -o -iname mensch3d126.js -o -iname mensch3d127.js -o -iname mensch3d128.js -o -iname mensch3d129.js -o -iname mensch3d130.js -o -iname mensch3d131.js -o -iname mensch3d132.js -o -iname mensch3d133.js -o -iname mensch3d134.js -o -iname mensch3d135.js'
+BADFIND='-iname *.sql -o -iname *.md -o -iname *.sha256 -o -iname *.env -o -iname .env* -o -iname .dev.vars* -o -iname *.pem -o -iname *.key -o -iname *.p12 -o -iname *.pfx -o -iname *.ppk -o -iname id_rsa* -o -iname id_ed25519* -o -iname *credentials* -o -iname *secrets* -o -iname *.toml -o -iname *.yml -o -iname *.yaml -o -iname *.ini -o -iname *.log -o -iname *.bak -o -iname *.orig -o -iname *.swp -o -iname *.dump -o -iname *.backup -o -iname *.sqlite -o -iname *.sqlite3 -o -iname *.db -o -iname *.tfstate -o -iname wrangler.* -o -iname .git -o -iname .ssh -o -iname *.zip -o -iname *.tar -o -iname *.gz -o -iname *.tgz -o -iname *.7z -o -iname *.rar -o -iname *.crt -o -iname *.cer -o -iname *.der -o -iname *.kdbx -o -iname *.ovpn -o -iname *.jks -o -iname *.keystore -o -iname *.lock -o -iname *.har -o -iname *.pcap -o -iname *.mdb -o -iname *.sh -o -iname *.py -o -iname *.php -o -iname *.txt -o -iname *.xml -o -iname *.csv -o -iname config.json -o -iname settings.json -o -iname appsettings.json -o -iname package.json -o -iname package-lock.json -o -iname composer.json -o -iname composer.lock -o -iname openapi.json -o -iname dockerfile -o -iname jenkinsfile -o -iname gemfile* -o -iname *.sql.* -o -iname *.md.* -o -iname *.env.* -o -iname *.key.* -o -iname *.pem.* -o -iname *.txt.* -o -iname *.zip.* -o -iname *.bak.* -o -iname *.dump.* -o -iname *.backup.* -o -iname *.sqlite.* -o -iname *.db.* -o -iname *.toml.* -o -iname *.yaml.* -o -iname *.yml.* -o -iname *.ini.* -o -iname *.log.* -o -iname *.sh.* -o -iname *.py.* -o -iname *.php.* -o -iname *.xml.* -o -iname *.csv.* -o -iname *.har.* -o -iname *.pcap.* -o -iname *.lock.* -o -iname *.tfstate.* -o -iname *.crt.* -o -iname *.kdbx.* -o -iname *.ovpn.* -o -iname *.jks.* -o -iname *.map -o -iname *.wasm -o -iname node_modules -o -iname vendor -o -iname .git -o -iname .svn -o -iname .hg -o -iname .aws -o -iname .ssh -o -iname migrations -o -iname schema.sql -o -iname audit*.md -o -iname tests*.md -o -iname deploy-allowlist.txt -o -iname make-deploy.sh -o -iname manifest.sha256 -o -iname mensch3d124.js -o -iname mensch3d125.js -o -iname mensch3d126.js -o -iname mensch3d127.js -o -iname mensch3d128.js -o -iname mensch3d129.js -o -iname mensch3d130.js -o -iname mensch3d131.js -o -iname mensch3d132.js -o -iname mensch3d133.js -o -iname mensch3d134.js -o -iname mensch3d135.js -o -iname mensch3d136.js -o -iname mensch3d137.js -o -iname mensch3d138.js'
 # shellcheck disable=SC2086
 if find "$OUT" \( $BADFIND \) | grep -q .; then
   echo "FEHLER: Verbotene Datei im Deploy-Ordner gefunden" >&2

@@ -148,7 +148,7 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 135 (KI9): Version 2027.01.02-131, mensch3d135
+# Snapshot 138: Version 2027.01.02-134, mensch3d138
 # aktuell, mensch3d134 alt = 410 per Middleware/Firewall
 # (kein 302). Kein Captcha/Turnstile in CSP (nur 'self').
 /games/mensch3d134.js
@@ -167,3 +167,26 @@
   Cache-Control: no-store
 /TESTS136.md
   Cache-Control: no-store
+
+# Snapshot 139 (KI9 9381-9390): Version 2027.01.02-135.
+# Update nur bei App-Neustart (sw.js no-store oben,
+# app-version.json/*.json no-store, APK no-cache ohne
+# Zwang). Alte mensch3d136-138 + Audit/Test no-store.
+/games/mensch3d136.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d137.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/games/mensch3d138.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT139-KI9.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT139.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/TESTS139.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow

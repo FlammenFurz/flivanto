@@ -3504,3 +3504,246 @@ CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_id137
 
 -- 9170: keine weiteren Schreibzugriffe. Pruef-Queries und
 -- offene Integrator-Punkte stehen in AUDIT137-KI7.md.
+-- Snapshot 138 (KI1, 9201-9210), Zielversion 2027.01.02-134:
+-- Login/DB/Registrierung idempotent haerten. Nur Datei,
+-- NICHT live ausfuehren (Integrator). Keine Nutzer/Bots
+-- anlegen, kein Seed, Wallet-Stand nie senken/auffuellen
+-- (nur fehlende 0-Zeile + Max-Dedupe), keine echten Konten
+-- loeschen, Dating-Profil nie erzeugen. Nur "Ich bin kein
+-- Roboter" (App-Checkbox, keine Captcha-Spalte/-Tabelle),
+-- Alter 18-120 prueft der Server nach Europe/Berlin (kein
+-- UTC-CHECK hier, der 18./120. Geburtstag wuerde sonst
+-- stundenweise falsch abgelehnt). Idempotent: 2x ausfuehrbar
+-- auf leerer DB, frischem schema.sql und nach Snapshot 137.
+-- Voraussetzung bei Alt-DB: Kernspalten users/sessions/
+-- email_tokens/rate_limits/profiles/wallets (Code-Auto-Heal
+-- legt sie an; SQLite kennt kein ADD COLUMN IF NOT EXISTS).
+-- View statt Kern-Tabelle heilt der Code zur Laufzeit
+-- (DROP VIEW), SQL kann hier nicht verzweigen.
+
+-- 9201/9202 Kern-Tabellen auf leerer DB anlegen (137-Migration
+-- scheiterte leer an fehlendem users). IF NOT EXISTS =
+-- Bestand unveraendert.
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL DEFAULT '',
+  email TEXT UNIQUE,password_hash TEXT,birthdate TEXT,city TEXT,
+  email_verified_at TEXT,role TEXT NOT NULL DEFAULT 'user',
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  is_main_admin INTEGER NOT NULL DEFAULT 0,
+  admin_mode INTEGER NOT NULL DEFAULT 1,
+  is_banned INTEGER NOT NULL DEFAULT 0,
+  deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,
+  ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT,
+  show_city INTEGER NOT NULL DEFAULT 0,
+  show_distance INTEGER NOT NULL DEFAULT 0,
+  is_test_bot INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT,updated_at TEXT);
+CREATE TABLE IF NOT EXISTS sessions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS email_tokens(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+  purpose TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS rate_limits(
+  bucket TEXT NOT NULL,window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(bucket,window_start));
+CREATE TABLE IF NOT EXISTS profiles(
+  user_id INTEGER PRIMARY KEY,
+  account_visibility TEXT NOT NULL DEFAULT 'public',
+  show_city INTEGER NOT NULL DEFAULT 0,
+  show_distance INTEGER NOT NULL DEFAULT 0,
+  dating_visible INTEGER NOT NULL DEFAULT 0,
+  dating_suspended INTEGER NOT NULL DEFAULT 0,
+  coarse_lat REAL,coarse_lon REAL,location_updated_at TEXT,
+  dating_profile_created_at TEXT,dating_bio TEXT,dating_photos TEXT,
+  looking_for TEXT,interests TEXT,gender TEXT,
+  is_visible INTEGER NOT NULL DEFAULT 0,last_active_at TEXT);
+CREATE TABLE IF NOT EXISTS wallets(
+  user_id INTEGER PRIMARY KEY,coins INTEGER NOT NULL DEFAULT 0,
+  diamonds REAL NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
+-- 9203 Junk-Index (nicht unique/falsche Spalten) mit Heilungs-
+-- Namen taeuschte Heilung vor: Indizes hier immer droppen und
+-- nach Dedupe korrekt neu anlegen (idempotent, nur Index).
+DROP INDEX IF EXISTS idx_rate_limits_bucket_window;
+DROP INDEX IF EXISTS idx_profiles_user_unique;
+DROP INDEX IF EXISTS idx_wallets_user_unique;
+DROP INDEX IF EXISTS idx_sessions_token_unique138;
+DROP INDEX IF EXISTS idx_email_tokens_hash_unique138;
+
+-- 9204/9207 Alt-user id NULL (id-Spalte per ALTER geheilt,
+-- Zeile blieb NULL, Login-Session scheiterte): echte id
+-- vergeben, nie bestehende id aendern. rowid-basiert, jede
+-- neue id liegt ueber dem bisherigen Maximum.
+UPDATE users SET id=(SELECT COALESCE(MAX(id),0) FROM users)+rowid
+ WHERE id IS NULL;
+
+-- 9205 Login-Identitaet: leere Mail = NULL (mehrere '' waren
+-- keine Identitaet, Unique-Index wuerde sonst kollidieren).
+-- Bestand wird nicht geloescht/umbenannt, darum kein Unique
+-- auf lower(username)/lower(email) (Alt-Dubletten klaert der
+-- Integrator, Login waehlt Haupt-Admin > bestaetigt > alt).
+UPDATE users SET email=NULL
+ WHERE email IS NOT NULL AND trim(email)='';
+
+-- 9206 Sessions: Orphan/Junk raus (nie gueltig nutzbar),
+-- Hash-Dublette: neueste Zeile bleibt (137-Regel).
+DELETE FROM sessions
+ WHERE NOT EXISTS(SELECT 1 FROM users u WHERE u.id=sessions.user_id)
+    OR datetime(expires_at) IS NULL
+    OR length(trim(COALESCE(token_hash,''))) NOT BETWEEN 32 AND 128
+    OR token_hash<>trim(token_hash)
+    OR token_hash GLOB '*[^0-9a-fA-F]*';
+DELETE FROM sessions WHERE EXISTS(
+  SELECT 1 FROM sessions o WHERE o.token_hash=sessions.token_hash
+    AND o.rowid>sessions.rowid);
+CREATE UNIQUE INDEX idx_sessions_token_unique138
+  ON sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_expires138
+  ON sessions(user_id,expires_at);
+
+-- 9207 Mail-Token: Orphan/Junk raus, Hash+Zweck-Dublette:
+-- aelteste Zeile bleibt (Token gehoert dem zuerst
+-- ausgestellten Konto).
+DELETE FROM email_tokens
+ WHERE NOT EXISTS(SELECT 1 FROM users u WHERE u.id=email_tokens.user_id)
+    OR purpose NOT IN ('verify','password_reset')
+    OR datetime(expires_at) IS NULL
+    OR length(trim(COALESCE(token_hash,''))) NOT BETWEEN 32 AND 128
+    OR token_hash<>trim(token_hash)
+    OR token_hash GLOB '*[^0-9a-fA-F]*';
+DELETE FROM email_tokens WHERE EXISTS(
+  SELECT 1 FROM email_tokens o WHERE o.token_hash=email_tokens.token_hash
+    AND o.purpose=email_tokens.purpose AND o.rowid<email_tokens.rowid);
+CREATE UNIQUE INDEX idx_email_tokens_hash_unique138
+  ON email_tokens(token_hash,purpose);
+CREATE INDEX IF NOT EXISTS idx_email_tokens_user_purpose138
+  ON email_tokens(user_id,purpose,used_at,expires_at);
+
+-- 9208 Rate-Limits: Junk-Zeilen raus, Dublette je
+-- Bucket+Fenster auf hoechsten Count (Limit nie senken),
+-- dann Unique fuer ON CONFLICT(bucket,window_start).
+DELETE FROM rate_limits
+ WHERE bucket IS NULL OR trim(bucket)='' OR window_start IS NULL;
+DELETE FROM rate_limits WHERE EXISTS(
+  SELECT 1 FROM rate_limits o
+   WHERE o.bucket=rate_limits.bucket
+     AND o.window_start=rate_limits.window_start
+     AND (COALESCE(o.count,0)>COALESCE(rate_limits.count,0)
+       OR (COALESCE(o.count,0)=COALESCE(rate_limits.count,0)
+           AND o.rowid>rate_limits.rowid)));
+CREATE UNIQUE INDEX idx_rate_limits_bucket_window
+  ON rate_limits(bucket,window_start);
+
+-- 9209 Profiles/Wallets: Orphan raus, Dublette je Konto auf
+-- eine Zeile (Wallet-Keeper erst auf Max je Waehrung heben,
+-- Stand sinkt nie, alles bis 0 bleibt, kein Refill).
+DELETE FROM profiles
+ WHERE NOT EXISTS(SELECT 1 FROM users u WHERE u.id=profiles.user_id);
+DELETE FROM profiles WHERE EXISTS(
+  SELECT 1 FROM profiles o WHERE o.user_id=profiles.user_id
+    AND o.rowid<profiles.rowid);
+CREATE UNIQUE INDEX idx_profiles_user_unique ON profiles(user_id);
+DELETE FROM wallets
+ WHERE NOT EXISTS(SELECT 1 FROM users u WHERE u.id=wallets.user_id);
+UPDATE wallets SET
+  coins=COALESCE((SELECT MAX(o.coins) FROM wallets o
+    WHERE o.user_id=wallets.user_id
+      AND typeof(o.coins) IN ('integer','real')),coins),
+  diamonds=COALESCE((SELECT MAX(o.diamonds) FROM wallets o
+    WHERE o.user_id=wallets.user_id
+      AND typeof(o.diamonds) IN ('integer','real')),diamonds)
+ WHERE user_id IS NOT NULL AND rowid=(SELECT MIN(o2.rowid)
+   FROM wallets o2 WHERE o2.user_id=wallets.user_id);
+DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
+  SELECT 1 FROM wallets o WHERE o.user_id=wallets.user_id
+    AND o.rowid<wallets.rowid);
+CREATE UNIQUE INDEX idx_wallets_user_unique ON wallets(user_id);
+INSERT OR IGNORE INTO wallets(user_id,coins,diamonds)
+  SELECT id,0,0 FROM users;
+
+-- 9210 Geburtsdatum-Format-Guard (nur geaenderte Werte,
+-- Altbestand bleibt lesbar) + Login-Indizes. Alter 18-120
+-- bleibt Server-Regel (Berlin), kein UTC-CHECK.
+DROP TRIGGER IF EXISTS trg_users_birthdate_format138_ins;
+DROP TRIGGER IF EXISTS trg_users_birthdate_format138_upd;
+CREATE TRIGGER trg_users_birthdate_format138_ins
+BEFORE INSERT ON users
+WHEN NEW.birthdate IS NOT NULL AND NOT (
+  length(NEW.birthdate)=10
+  AND NEW.birthdate GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+  AND date(NEW.birthdate) IS NOT NULL
+  AND date(NEW.birthdate)=NEW.birthdate)
+BEGIN SELECT RAISE(ABORT,'birthdate_format_invalid138'); END;
+CREATE TRIGGER trg_users_birthdate_format138_upd
+BEFORE UPDATE ON users
+WHEN COALESCE(NEW.birthdate,'')<>COALESCE(OLD.birthdate,'')
+  AND NEW.birthdate IS NOT NULL AND NOT (
+  length(NEW.birthdate)=10
+  AND NEW.birthdate GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+  AND date(NEW.birthdate) IS NOT NULL
+  AND date(NEW.birthdate)=NEW.birthdate)
+BEGIN SELECT RAISE(ABORT,'birthdate_format_invalid138'); END;
+CREATE INDEX IF NOT EXISTS idx_users_login_name138
+  ON users(lower(trim(username)),id);
+CREATE INDEX IF NOT EXISTS idx_users_login_email138
+  ON users(lower(trim(email)),id) WHERE email IS NOT NULL;
+
+-- 9391-9400 Snapshot139/KI10 (nur schema.sql geprueft):
+-- Genau 8 Spiele auch in der DB: game_rooms/live_games
+-- duerfen nur die 8 aktiven Typen neu anlegen/aendern
+-- (ludo, vier-gewinnt, tic-tac-toe, kniffel, mau-mau,
+-- domino, memory, quiz; 'tictactoe' ist der gespeicherte
+-- Engine-Alias fuer tic-tac-toe, kein 9. Spiel). Poker/
+-- Slots/Roulette o. Ae. scheitern hart statt still einen
+-- Raum zu bekommen. Alt-Zeilen bleiben lesbar: der
+-- UPDATE-Guard greift nur bei geaendertem Typ, andere
+-- Updates (Status/Titel) an Alt-Raeumen bleiben moeglich.
+-- Geloeschtes bleibt 410 (Router/Firewall, nicht DB):
+-- dieses Schema legt KEINE youtube-/captcha-/turnstile-/
+-- social-login-Route an und keine neue Tabelle dafuer;
+-- Alt-Tabellen (videos/social_*/feed_feedback/studio_*)
+-- bleiben nur Altbestand und werden hier nicht geloescht
+-- (Datenverlust) und nicht wieder aktiviert. Nur
+-- "Ich bin kein Roboter": keine Captcha-/Turnstile-
+-- Spalte/Tabelle noetig oder erlaubt. Download/Domain/
+-- Spam ist ehrlicher Web-Text (APK/Home-Bildschirm/
+-- keine eigene Domain/Mail im Spam), keine DB-Einstellung.
+DROP TRIGGER IF EXISTS trg_game_rooms_type8_139_ins;
+DROP TRIGGER IF EXISTS trg_game_rooms_type8_139_upd;
+DROP TRIGGER IF EXISTS trg_live_games_type8_139_ins;
+DROP TRIGGER IF EXISTS trg_live_games_type8_139_upd;
+CREATE TRIGGER trg_game_rooms_type8_139_ins
+BEFORE INSERT ON game_rooms
+WHEN NEW.game_type NOT IN ('ludo','vier-gewinnt',
+  'tic-tac-toe','tictactoe','kniffel','mau-mau','domino',
+  'memory','quiz')
+BEGIN SELECT RAISE(ABORT,'game_type_not_in_8_139'); END;
+CREATE TRIGGER trg_game_rooms_type8_139_upd
+BEFORE UPDATE ON game_rooms
+WHEN COALESCE(NEW.game_type,'')<>COALESCE(OLD.game_type,'')
+  AND NEW.game_type NOT IN ('ludo','vier-gewinnt',
+  'tic-tac-toe','tictactoe','kniffel','mau-mau','domino',
+  'memory','quiz')
+BEGIN SELECT RAISE(ABORT,'game_type_not_in_8_139'); END;
+CREATE TRIGGER trg_live_games_type8_139_ins
+BEFORE INSERT ON live_games
+WHEN NEW.type NOT IN ('ludo','vier-gewinnt',
+  'tic-tac-toe','tictactoe','kniffel','mau-mau','domino',
+  'memory','quiz')
+BEGIN SELECT RAISE(ABORT,'game_type_not_in_8_139'); END;
+CREATE TRIGGER trg_live_games_type8_139_upd
+BEFORE UPDATE ON live_games
+WHEN COALESCE(NEW.type,'')<>COALESCE(OLD.type,'')
+  AND NEW.type NOT IN ('ludo','vier-gewinnt',
+  'tic-tac-toe','tictactoe','kniffel','mau-mau','domino',
+  'memory','quiz')
+BEGIN SELECT RAISE(ABORT,'game_type_not_in_8_139'); END;
