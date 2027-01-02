@@ -1071,3 +1071,54 @@ body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),tran
 .flvc-msg{padding:8px 11px;line-height:1.38}
 .flvc-h1{font-size:19px}.flvc-card{padding:14px}
 @media(prefers-reduced-transparency:reduce){.flvc-tabs,.flvc-chat-head,.flvc-sheet,.flvc-msg-pill{backdrop-filter:none;-webkit-backdrop-filter:none;background:#141038}}
+
+/* ===== 140/KI2 Maximum Glas/Neon nur Chat/Dating =====
+ Paint+Kompakt, keine Funktion/Layout-Logik geaendert.
+ Kein Blur auf Scroll-Listen (Handy schnell), Blur nur
+ kleine klebende Voice-Leiste+Klapp-Panel. */
+.flvc-plus-btn,.flvc-top-toggle{background:linear-gradient(155deg,var(--glass2),var(--glass));border:1px solid var(--glass-line);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 8px 20px rgba(0,0,0,.40),0 0 14px rgba(139,61,255,.28)}
+.flvc-top-panel{background:linear-gradient(160deg,rgba(38,28,86,.58),rgba(12,8,40,.62));border:1px solid var(--glass-line);border-radius:16px;padding:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 14px 30px rgba(0,0,0,.42);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.flvc-filter{background:var(--glass);border:1px solid var(--glass-line);color:#dbe4ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.flvc-filter.on{background:linear-gradient(100deg,#ff2e88,#8b3dff 55%,#2277ff);border-color:rgba(255,255,255,.35);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 8px 20px rgba(0,0,0,.38),0 0 16px rgba(255,46,136,.40)}
+.flvc-match-list{gap:6px}
+.flvc-match-list .flvc-inbox-row{min-height:60px;padding:6px 10px;border:1px solid rgba(150,180,255,.18);border-radius:16px;background:linear-gradient(155deg,rgba(38,28,86,.42),rgba(12,8,40,.48));box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 8px 20px rgba(0,0,0,.32)}
+.flvc-match-list .flvc-inbox-row:active{background:linear-gradient(90deg,rgba(255,46,136,.22),rgba(34,200,255,.16))}
+.flvc-subhead{color:#fff;text-shadow:0 0 14px rgba(139,61,255,.55)}
+.flvc-unread-dot{background:linear-gradient(135deg,#2ee6a8,#0e9f6e);color:#03251a;box-shadow:0 0 12px rgba(46,230,168,.50)}
+.flvc-voice-bar{background:linear-gradient(180deg,rgba(18,12,52,.72),rgba(9,5,32,.88));border-top:1px solid var(--glass-line);box-shadow:0 -12px 30px rgba(0,0,0,.42);backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3)}
+.flvc-btn.flvc-mic,.flvc-btn.flvc-text-send{box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 10px 24px rgba(0,0,0,.42),0 0 18px rgba(34,197,94,.48)}
+.flvc-dating-filters input,.flvc-dating-filters select{background:rgba(10,8,36,.66);border:1px solid var(--glass-line);box-shadow:inset 0 8px 18px rgba(0,0,0,.28)}
+.flvc-load{background:linear-gradient(155deg,var(--glass2),var(--glass));border:1px solid var(--glass-line);border-radius:16px;padding:16px 12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.20),0 12px 28px rgba(0,0,0,.40)}
+@media(prefers-reduced-transparency:reduce){.flvc-top-panel,.flvc-voice-bar{backdrop-filter:none;-webkit-backdrop-filter:none;background:#141038}}
+@media(forced-colors:active){.flvc-top-panel,.flvc-match-list .flvc-inbox-row,.flvc-load{background:Canvas;border-color:ButtonText;box-shadow:none}}
+
+/* ===== 141/KI2 Maximum Glas/Neon, kompakt =====
+ Paint+Kompakt nur Chat/Dating. Kein Blur auf Scroll-
+ Listen, keine Dauer-Animation, Touch bleibt >=48px
+ (Kopf/Liste 44px + Trefferflaeche wie Bestand). */
+.flvc-list-title,.flvc-chat-title h2{text-shadow:0 0 16px rgba(139,61,255,.55)}
+.flvc-tab-badge{background:linear-gradient(135deg,#2ee6a8,#0e9f6e);color:#03251a;box-shadow:0 0 10px rgba(46,230,168,.55)}
+.flvc-day{background:linear-gradient(155deg,var(--glass2),var(--glass));border:1px solid var(--glass-line);color:#dbe4ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 16px rgba(0,0,0,.36);padding:4px 11px}
+.flvc-jump{background:linear-gradient(100deg,#ff2e88,#8b3dff 55%,#2277ff);border:1px solid rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 12px 28px rgba(0,0,0,.50),0 0 18px rgba(255,46,136,.42);min-height:44px;padding:8px 14px}
+.flvc-toast{background:linear-gradient(155deg,rgba(38,28,86,.96),rgba(12,8,40,.97));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 16px 38px rgba(0,0,0,.58),0 0 20px rgba(139,61,255,.34);padding:10px 14px}
+.flvc-msg-menu{min-width:44px;min-height:44px;color:#aebcff}
+.flvc-msg-menu:active{background:rgba(139,61,255,.28);color:#fff}
+.flvc-voice-bar{padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.flvc-msg-pill{min-height:52px}
+.flvc-btn.flvc-mic,.flvc-btn.flvc-text-send{width:52px;height:52px;min-width:52px}
+.flvc-voice-preview{margin-top:6px}
+.flvc-voice-preview audio{border-radius:999px;box-shadow:0 0 14px rgba(34,200,255,.28)}
+.flvc-sheet{padding:8px 16px calc(16px + env(safe-area-inset-bottom))}
+.flvc-sheet-grip{background:linear-gradient(90deg,#ff2e88,#8b3dff,#22c8ff);box-shadow:0 0 12px rgba(139,61,255,.55)}
+.flvc-input:focus,.flvc-search:focus{border-color:rgba(34,200,255,.75);box-shadow:0 0 0 2px rgba(34,200,255,.30),inset 0 8px 18px rgba(0,0,0,.28)}
+.flvc-radio,.flvc-check{background:var(--glass);border:1px solid var(--glass-line);border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.16)}
+.flvc-radio:has(input:checked),.flvc-check:has(input:checked){background:linear-gradient(120deg,rgba(255,46,136,.26),rgba(139,61,255,.26),rgba(34,200,255,.20));border-color:rgba(255,255,255,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 0 16px rgba(255,46,136,.30)}
+.flvc-member{padding:8px 0}
+.flvc-action{background:linear-gradient(155deg,var(--glass2),var(--glass));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);min-height:48px;padding:11px 14px}
+.flvc-admin-card,.flvc-dating-card{background:linear-gradient(155deg,var(--glass2),var(--glass) 55%,rgba(10,8,36,.72));border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 34px rgba(0,0,0,.45),0 0 22px rgba(139,61,255,.20)}
+.flvc-tag,.flvc-role{background:rgba(34,200,255,.14);border:1px solid rgba(34,200,255,.45);color:#bfeaff}
+.flvc-dating-name{text-shadow:0 2px 18px rgba(0,0,0,.65),0 0 16px rgba(255,46,136,.45)}
+.flvc-search-clear{background:var(--glass);border:1px solid var(--glass-line);color:#fff;border-radius:50%}
+@media(max-width:380px){.flvc-btn.flvc-mic,.flvc-btn.flvc-text-send{width:50px;height:50px;min-width:50px}.flvc-sheet{padding-left:12px;padding-right:12px}}
+@media(prefers-reduced-transparency:reduce){.flvc-day,.flvc-toast,.flvc-radio,.flvc-check,.flvc-action,.flvc-admin-card,.flvc-dating-card{background:#141038}}
+@media(forced-colors:active){.flvc-day,.flvc-jump,.flvc-toast,.flvc-radio,.flvc-check,.flvc-action,.flvc-admin-card,.flvc-dating-card{background:Canvas;border-color:ButtonText;box-shadow:none;text-shadow:none}}

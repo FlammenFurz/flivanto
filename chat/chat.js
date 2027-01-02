@@ -1,3 +1,19 @@
+/* Snapshot 141/KI3 (9521-9530): Dating-Swipe/Matches,
+ 50 TEST nur Haupt-Admin (fail-closed, Aktionen erneut
+ geprueft), Profilbild laedt: Avatar als Hero-Fallback
+ ohne Dating-Fotos, Hero eager, Fehler-Platzhalter statt
+ Luecke, naechste Karte vorgeladen. Nur chat.js (KI2
+ parallel in chat/*), kein ?v/Version (Integrator). */
+/* Snapshot 141/KI2 (9511-9520): Maximum Glas/Neon nur
+ chat/*, kompakt zuklappbar, Text+Voice, Gruppe nur +.
+ Kein API-Call mehr 30s-Default (8s, explizit Voice 20s/
+ Text 10s bleibt), Support 2000 statt still 1000 gekappt,
+ Entwurf-Slice codepoint-sicher (kein halbes Emoji). */
+/* Snapshot 140/KI2 (9411-9420): Maximum Glas/Neon nur
+ chat/*, kompakt zuklappbar, Text+Voice, Dating-
+ Matches nie endlos (9s-UI-Deadline + Retry, Cache
+ bleibt, Dating-Fehler-Reload mit Catch statt Spinner,
+ Moderation/Voice-Vorbereitung/Loeschen gedeckelt). */
 /* Snapshot 139/KI2 (9311-9320): Maximum Glas/Neon/3D-
  Hologramm ganze App (nur Paint, chat.css+Shell/Live/
  Spiele/Profil), kompakt WhatsApp, Text+Voice, Dating-
@@ -2021,7 +2037,10 @@
        und bei haengendem fetch/Body; spaete Antwort verworfen
        (expired139, keine Session-/Cache-Spaeteffekte), 304-
        Nachholen teilt dieselbe Deadline. */
-    var timeoutMs139=Math.min(30000,Math.max(1000,num(opts.timeoutMs)||30000));
+    /*141/9516 Default 8s statt 30s: Gruppe+/Beitritt/Einladung/
+     Raum-Laden/Suche/Support/Admin/Badges nie endlos;
+     explizit laenger (Voice-Upload 20s, Text 10s) bleibt. */
+    var timeoutMs139=Math.min(30000,Math.max(1000,num(opts.timeoutMs)||8000));
     if(opts.__deadlineAt139)timeoutMs139=Math.max(250,Math.min(timeoutMs139,opts.__deadlineAt139-Date.now()));
     var deadlineAt139=Date.now()+timeoutMs139,expired139=false,rejectDeadline139=null;
     var timer=setTimeout(function(){expired139=true;
@@ -2236,8 +2255,9 @@
   function checkTextModeration(text, context) {
     var clean = str(text);
     if (!clean.trim()) return Promise.resolve();
-    return api('/moderation/check-text',
-      { method: 'POST', body: { text: clean, context: context || 'chat' } });
+    return api('/moderation/check-text', /*140/9414 nie 30s*/
+      { method: 'POST', timeoutMs: 6000,
+        body: { text: clean, context: context || 'chat' } });
   }
 
   /* Busy-Schutz: gleiche Aktion nicht doppelt ausführen, Button sperren. */
@@ -6622,7 +6642,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-133', /* 134/8820 */
+        app_version: '2027.01.02-136', /*141 Integrator zieht mit Version mit*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -8382,17 +8402,22 @@
         return;
       }
       var seenSlot137 = Object.create(null);
+      var seenMatch141 = Object.create(null); /*141*/
       state.datingTest134 = {
         /* 137/9128: hoechstens 50, jeder Slot einmal. */
-        profiles: (r[0].profiles || []).filter(function (pr) {
+        profiles: (Array.isArray(r[0].profiles) ? r[0].profiles : []).filter(function (pr) {
           if (!isDatingTestProfile(pr)) return false;
           var k = String(pr.slot != null ? pr.slot : pr.id);
           if (seenSlot137[k]) return false;
           seenSlot137[k] = true; return true;
         }).slice(0, 50),
-        matches: (r[1].matches || []).filter(function (m) {
-          return m && isDatingTestProfile(m.profile);
-        }).slice(0, 50),
+        matches: (Array.isArray(r[1].matches) ? r[1].matches : [])
+          .filter(function (m) { /*141/9523 Dedupe+echte ID*/
+            if (!m || !isDatingTestProfile(m.profile) ||
+                validId(m.match_id) == null ||
+                seenMatch141[String(m.match_id)]) return false;
+            seenMatch141[String(m.match_id)] = true; return true;
+          }).slice(0, 50),
         seeded: Math.min(50, Math.max(0, num(r[2].seeded) || 0))
       };
       if (state.datingMode === 'test' && state.tab === 'dating')
@@ -8411,20 +8436,31 @@
     });
   }
   function datingTestSwipe134(dir) {
+    /*141/9523: Recht bei jeder Aktion erneut pruefen. */
+    if (!canSeeDatingTestProfiles()) {
+      toast('🤖 TEST nur Haupt-Admin.'); return;
+    }
     var t = state.datingTest134;
     var card = t && t.profiles[0];
-    if (!card || state.busy['dating-test']) return;
+    if (!card || state.busy['dating-test'] ||
+        !(num(card.slot) >= 1 && num(card.slot) <= 50 &&
+          num(card.slot) % 1 === 0) ||
+        ['left', 'right', 'up'].indexOf(dir) === -1) return; /*141*/
     state.busy['dating-test'] = true;
     api('/admin/dating-test/swipe', { method: 'POST', timeoutMs: 8000,
       body: { slot: card.slot, direction: dir } }) /*137*/
       .then(function (r) {
-        toast(r.matched ? '🤖 TEST Match!' :
+        toast(isTrue(r && r.matched) ? '🤖 TEST Match!' : /*141 strikt*/
           dir === 'up' ? '⭐ Super-Like (TEST)' : 'Gespeichert (TEST).');
         return loadDatingTest134();
       }).catch(datingTestFail134)
       .then(function () { state.busy['dating-test'] = false; });
   }
   function datingTestChat134(matchId, box) {
+    /*141/9523: Kein TEST-Chat ohne aktuelles Server-Ja. */
+    if (!canSeeDatingTestProfiles() || validId(matchId) == null) {
+      toast('🤖 TEST nur Haupt-Admin.'); return;
+    }
     box.replaceChildren(loadingBox('🤖 TEST-Chat lädt …'));
     api('/admin/dating-test/matches/' + matchId + '/chat',
       { timeoutMs: 8000 }) /*137*/
@@ -8538,29 +8574,52 @@
       '🤖 TEST – keine echten Personen/Fotos. Normale Nutzer ' +
       'sehen das nie.'));
     var t = state.datingTest134;
+    /*141/9523: Seed/Undo/Loeschen nur mit aktuellem
+       Server-Ja und nie doppelt (Doppelklick-Undo nahm
+       sonst zwei Entscheidungen zurueck). */
+    function testAction141(fn) {
+      if (!canSeeDatingTestProfiles()) {
+        toast('🤖 TEST nur Haupt-Admin.'); return;
+      }
+      if (state.busy['dating-test-action141']) return;
+      state.busy['dating-test-action141'] = true;
+      Promise.resolve().then(fn).catch(datingTestFail134)
+        .then(function () {
+          state.busy['dating-test-action141'] = false;
+        });
+    }
     var bar = el('div', 'flvc-dating-filters');
     bar.appendChild(smallBtn('🌱 50 TEST seeden', 'primary',
       function () {
-        api('/admin/dating-test/seed', { method: 'POST', timeoutMs: 10000,
-          body: { count: 50 } }) /*137*/.then(function (r) {
-          toast('🤖 ' + r.seeded + ' TEST bereit.');
-          return loadDatingTest134();
-        }).catch(datingTestFail134);
+        testAction141(function () {
+          return api('/admin/dating-test/seed',
+            { method: 'POST', timeoutMs: 10000,
+              body: { count: 50 } }) /*137*/.then(function (r) {
+            toast('🤖 ' + Math.min(50, Math.max(0,
+              num(r && r.seeded) || 0)) + ' TEST bereit.'); /*141*/
+            return loadDatingTest134();
+          });
+        });
       }));
     bar.appendChild(smallBtn('↩️ Undo', 'ghost', function () {
-      api('/admin/dating-test/undo', { method: 'POST', timeoutMs: 8000, body: {} })
-        .then(function () { return loadDatingTest134(); })
-        .catch(datingTestFail134);
+      testAction141(function () {
+        return api('/admin/dating-test/undo',
+          { method: 'POST', timeoutMs: 8000, body: {} })
+          .then(function () { return loadDatingTest134(); });
+      });
     }));
     bar.appendChild(smallBtn('🗑️ TEST löschen', 'ghost',
       function () {
         if (!window.confirm('Alle 🤖 TEST-Profile löschen?'))
           return;
-        api('/admin/dating-test/delete', { method: 'POST', timeoutMs: 10000,
-          body: {} }) /*137*/.then(function () {
-          toast('🤖 TEST gelöscht.');
-          return loadDatingTest134();
-        }).catch(datingTestFail134);
+        testAction141(function () {
+          return api('/admin/dating-test/delete',
+            { method: 'POST', timeoutMs: 10000,
+              body: {} }) /*137*/.then(function () {
+            toast('🤖 TEST gelöscht.');
+            return loadDatingTest134();
+          });
+        });
       }));
     wrap.appendChild(bar);
     if (!t) {
@@ -8583,20 +8642,23 @@
       var c = el('article', 'flvc-dating-card');
       var hero = el('div',
         'flvc-dating-hero flvc-dating-hero-fallback flvc-test-hero',
-        '🤖 ' + String(card.initials || 'TEST'));
+        '🤖 ' + (textField(card.initials).slice(0, 4) || 'TEST')); /*141*/
       c.appendChild(hero);
 
       c.appendChild(el('h2', 'flvc-dating-name',
-        nameOf(card) + ', ' + card.age));
+        nameOf(card) + (strictAge(card.age) != null
+          ? ', ' + strictAge(card.age) : ''))); /*141*/
       c.appendChild(el('p', 'flvc-dating-meta',
-        [card.gender, card.city,
-         'ca. ' + card.distance_km + ' km',
-         card.interests].filter(Boolean).join(' · ')));
+        [textField(card.gender), safeCity(card.city),
+         num(card.distance_km) != null && num(card.distance_km) >= 0
+           ? 'ca. ' + Math.round(num(card.distance_km)) + ' km' : '',
+         textField(card.interests)].filter(Boolean).join(' · ')));
       c.appendChild(el('p', 'flvc-dating-bio',
-        String(card.bio || '')));
+        textField(card.bio)));
       var startX = null, startY = null;
       c.style.touchAction = 'pan-y'; /*135 Scroll bleibt Scroll*/
       c.addEventListener('pointerdown', function (e) {
+        if (e.button != null && e.button !== 0) return; /*141*/
         if (e.target.closest('button, a, input, select, textarea'))
           return;
         startX = e.clientX; startY = e.clientY;
@@ -8634,7 +8696,8 @@
       t.matches.forEach(function (m) {
         var row = el('div', 'flvc-dating-filters');
         row.appendChild(el('span', null,
-          nameOf(m.profile) + ', ' + m.profile.age));
+          nameOf(m.profile) + (strictAge(m.profile.age) != null
+            ? ', ' + strictAge(m.profile.age) : ''))); /*141*/
         var chatBox = el('div');
         row.appendChild(smallBtn('💬 Chat', 'ghost', function () {
           datingTestChat134(m.match_id, chatBox);
@@ -9412,6 +9475,7 @@
       }
     }, true);
     wrap.addEventListener('pointerdown', function (ev) {
+      if (ev.button != null && ev.button !== 0) return; /*141 Rechts-/Mittelklick wischt nie*/
       if (dragging) return;
       if (ev.target.closest('button, a, input, select, textarea')) return;
       dragging = true; dx = 0; dy126 = 0;
@@ -9554,6 +9618,7 @@
     /* 126 DATING: Kartenstapel – nur oberste Karte groß,
        Rest als Anzahl (kein endloses Scrollen, kein Fake). */
     box.appendChild(datingCardEl(state.datingCards[0]));
+    preloadDating141(state.datingCards[1]); /*141 naechstes Profilbild bereit*/
 
     if (state.datingNextOffset != null &&
         state.datingCards.length <= 2) { /* 134 Folgeseite */
@@ -9565,6 +9630,26 @@
       box.appendChild(moreStack134);
     }
     /* 133/8711: kein zweites Undo unter der Karte (↩️ in der Karte). */
+  }
+  /*141/9524: Naechste Karte Bild vorladen (nur eigene
+     Flivanto-Pfade, TEST nie, Datensparmodus respektiert),
+     damit das Profilbild nach dem Swipe nicht erst laedt. */
+  function preloadDating141(card) {
+    if (!card || isDatingTestProfile(card)) return;
+    if (navigator.connection && navigator.connection.saveData) return;
+    var src = null;
+    var photo = Array.isArray(card.photos) ? card.photos[0] : null;
+    if (photo && typeof photo === 'object' &&
+        !conflictingIds([card.id, photo.user_id, photo.owner_id]))
+      src = safeImgUrl(textField(photo.url || photo.href), card.username);
+    else if (typeof photo === 'string')
+      src = safeImgUrl(photo, card.username);
+    if (!src) {
+      var person = personLike(card) || {};
+      src = safeImgUrl(person.avatar_url, person.username);
+    }
+    if (!src) return;
+    var im = new Image(); im.decoding = 'async'; im.src = src;
   }
   function datingCardEl(card) {
     var wrap = el('article', 'flvc-dating-card');
@@ -9605,7 +9690,7 @@
        Profilbild-/Banner-Pfade (/api/profile/avatar|banner/…),
        nicht nur /api/media/ – dieselbe Prüfung wie Profilbilder,
        sonst fehlen echte Fotos auf der Karte. */
-    (isDatingTestProfile(card) ? [] /* 133 keine echten Fotos */
+    var datingPhotos141 = (isDatingTestProfile(card) ? [] /* 133 keine echten Fotos */
       : Array.isArray(card.photos) ? card.photos : []).map(function (photo) {
       /* Snapshot 80 (3456): Objekt-Foto mit fremder user_id/
          username ist nicht das Foto dieser Karte. */
@@ -9637,13 +9722,27 @@
     }).filter(function (src) {
       if (!src || seenPhoto[src]) return false;
       seenPhoto[src] = true; return true;
-    }).slice(0, 6).forEach(function (photo) {
+    }).slice(0, 6);
+    /*141/9524: Nur Profilbild, keine Dating-Fotos (Backend
+       liefert avatar_url getrennt von photos): Profilbild
+       gross als Hero statt Initiale. TEST nie echtes Foto. */
+    if (!datingPhotos141.length && !isDatingTestProfile(card)) {
+      var person141 = personLike(card) || {};
+      var avatar141 = safeImgUrl(person141.avatar_url,
+        person141.username);
+      if (avatar141) datingPhotos141 = [avatar141];
+    }
+    datingPhotos141.forEach(function (photo) {
       var img = document.createElement('img');
       /* 126: erstes Foto groß als Hero, Rest klein darunter. */
-      img.className = heroDone126 ? 'flvc-msg-img' : 'flvc-dating-hero';
+      var isHero141 = !heroDone126;
+      img.className = isHero141 ? 'flvc-dating-hero' : 'flvc-msg-img';
       heroDone126 = true;
       img.alt = 'Foto von ' + name;
-      img.loading = 'lazy';
+      /*141/9524: Hero sofort laden, Rest lazy. */
+      img.loading = isHero141 ? 'eager' : 'lazy';
+      img.decoding = 'async';
+      if (isHero141) img.fetchPriority = 'high';
       img.style.marginTop = '14px';
       var heroRetried135 = false;
       img.addEventListener('error', function () {
@@ -9651,7 +9750,17 @@
           img.src = String(photo) +
             (String(photo).indexOf('?') === -1 ? '?' : '&') +
             'r=' + Date.now(); return; }
-        img.remove(); }); /*135*/
+        /*141/9524: Kaputtes Hero = Platzhalter statt Luecke. */
+        if (img.classList.contains('flvc-dating-hero') &&
+            img.parentNode) {
+          var heroFallback141 = el('div',
+            'flvc-dating-hero flvc-dating-hero-fallback',
+            (name || '?').trim().charAt(0).toUpperCase() || '?');
+          heroFallback141.style.touchAction = 'none';
+          heroFallback141.setAttribute('aria-label',
+            'Profilbild konnte nicht geladen werden');
+          img.replaceWith(heroFallback141);
+        } else img.remove(); }); /*135*/
       img.title = 'Foto groß ansehen (in Flivanto)';
       img.tabIndex = 0; img.setAttribute('role', 'button');
       img.draggable = false; /* 102/5645: Swipe statt Bild-Drag */
@@ -9864,7 +9973,7 @@
           renderDating();
         });
         toast(e.message);
-        return;
+        return false; /*141 Gate-Fehler ist kein Erfolg (Likes-Zeile bleibt)*/
       }
       /* Profil weg (404) oder Entscheidung steht schon (409, z. B.
          über Nearby erneut gesehen): Karte ehrlich entfernen statt
@@ -10534,7 +10643,8 @@
       if (e.code && e.code.indexOf('dating_') === 0) {
         clearMatchBadge();
         state.datingProfile = undefined;
-        loadDatingProfile().then(function (p) {
+        loadDatingProfile().then(function (p) { /*140/9417*/
+          if (seq !== state.inboxSeq) return;
           renderInboxLocked(p, e.message);
           if (!(els.inboxBody.dataset &&
               els.inboxBody.dataset.liveError === e.message)) {
@@ -10543,6 +10653,11 @@
             if (els.inboxBody.dataset)
               els.inboxBody.dataset.liveError = e.message;
           }
+        }).catch(function (e2) { /*140/9417 kein Endlos-Spinner*/
+          if (seq !== state.inboxSeq) return;
+          invalidateLiveSig('inbox');
+          els.inboxBody.replaceChildren(errorBox(
+            (e2 && e2.message) || e.message, loadInbox));
         });
         return;
       }
@@ -10644,7 +10759,38 @@
         liveRenderDone('datingMatches', box, cacheSig137);
       }
     }
+    /*141/9522: Bekannt leer sofort zeigen statt Spinner,
+       frischer Stand laedt dahinter (Erfolg ersetzt). */
+    if (state.inboxLoaded && Array.isArray(state.inbox) &&
+        state.inbox.length === 0 && box.isConnected) {
+      box.replaceChildren();
+      if (state.inboxRawCapped)
+        box.appendChild(el('p', 'flvc-note',
+          'Nur 100 neueste Match-Chats.'));
+      box.appendChild(emptyBox('💬',
+        state.inboxRawCapped
+          ? 'Hier gerade kein Match sichtbar. Ältere können dahinter stehen.'
+          : 'Noch keine Matches. Chat erst nach gegenseitigem Like.',
+        '💘 Entdecken', function () {
+          state.datingMode = 'discover'; renderDating(); loadDatingCards();
+        }));
+    }
+    /*140/9417 harte UI-Deadline: Profil+Inbox je 2x6s
+      wirkten endlos. Nach 9s ohne echten Stand Fehler+
+      Retry statt Spinner; Cache-Liste bleibt stehen,
+      spaeter Erfolg darf den Fehler noch ersetzen. */
+    var deadline140=setTimeout(function(){
+      if(seq!==state.datingMatchesSeq||!box.isConnected||
+         state.datingMode!=='matches')return;
+      if(state.inboxLoaded&&Array.isArray(state.inbox))
+        return; /*141 bekannter Stand (auch leer) bleibt*/
+      invalidateLiveSig('datingMatches');
+      box.replaceChildren(errorBox(
+        'Deine Matches laden zu lange. Bitte versuche es erneut.',
+        function(){renderDating();}));
+    },9000);
     return loadInbox().then(function () {
+      clearTimeout(deadline140); /*140*/
       if (seq !== state.datingMatchesSeq || !box.isConnected ||
           state.datingMode !== 'matches') return;
       if (!datingActive(state.datingProfile)) { renderDating(); return; }
@@ -10691,6 +10837,7 @@
       });
       liveRenderDone('datingMatches', box, sig);
     }).catch(function (e) {
+      clearTimeout(deadline140); /*140*/
       if (seq !== state.datingMatchesSeq || !box.isConnected) return;
       if (state.autoLiveQuiet && box.dataset &&
           box.dataset.liveRendered === 'datingMatches') return;
@@ -12884,7 +13031,8 @@
       'Diese Textnachricht wird für beide entfernt.',
       'Ja, löschen', function () {
         return api('/chat-rooms/' + kind + '-text/' +
-          encodeURIComponent(textId), { method: 'DELETE' })
+          encodeURIComponent(textId),
+          { method: 'DELETE', timeoutMs: 8000 }) /*140/9414*/
           .then(function (data) {
             if (!actionIdMatches(data,
                   ['deleted_text_id', 'deleted_id', 'text_id', 'id'],
@@ -12910,7 +13058,8 @@
       'Diese Sprachnachricht wird für beide entfernt.',
       'Ja, löschen', function () {
         return api('/chat-rooms/friend-voice/' +
-          encodeURIComponent(m.voice_id), { method: 'DELETE' })
+          encodeURIComponent(m.voice_id),
+          { method: 'DELETE', timeoutMs: 8000 }) /*140/9415*/
           .then(function (data) {
             if (!actionIdMatches(data,
                   ['deleted_voice_id', 'deleted_id', 'voice_id', 'id'],
@@ -13516,8 +13665,9 @@
       });
   }
   function blobToBase64(blob) {
-    /* 101/5548: Technischer Lesefehler nie roh an den Nutzer. */
-    return Promise.resolve().then(function () {
+    /* 101/5548+140/9415: Lesefehler ehrlich, haengendes
+       arrayBuffer (alte WebView) sperrt Senden nie endlos. */
+    return Promise.race([Promise.resolve().then(function () {
       return blob.arrayBuffer();
     }).then(function (buf) {
       var bytes = new Uint8Array(buf), bin = '';
@@ -13525,7 +13675,8 @@
         bin += String.fromCharCode.apply(null,
           Array.from(bytes.subarray(i, i + 0x8000)));
       return btoa(bin);
-    }).catch(function () {
+    }),new Promise(function(res,rej){setTimeout(function(){
+      rej(new Error('timeout140'));},10000);})]).catch(function () {
       throw new Error('Aufnahme konnte nicht vorbereitet werden. Es wurde nichts gesendet, bitte erneut versuchen.');
     });
   }
@@ -13712,7 +13863,8 @@
       'Diese Sprachnachricht wird für alle im Raum entfernt.',
       'Ja, löschen', function () {
         return api('/chat-rooms/voice/' +
-          encodeURIComponent(m.voice_id), { method: 'DELETE' })
+          encodeURIComponent(m.voice_id),
+          { method: 'DELETE', timeoutMs: 8000 }) /*140/9415*/
           .then(function (data) {
             if (!actionIdMatches(data,
                   ['deleted_voice_id', 'deleted_id', 'voice_id', 'id'],
@@ -14421,7 +14573,7 @@
       }
       var out = {};
       keys.forEach(function (k) {
-        out[k] = state.textDrafts[k].slice(0, 1000); });
+        out[k] = Array.from(state.textDrafts[k]).slice(0, 1000).join(''); }); /*141 kein halbes Emoji*/
       window.sessionStorage.setItem(DRAFT_KEY134,
         JSON.stringify({ uid: String(state.myId), drafts: out }));
     } catch (e) { /* Speicher zu: Entwurf bleibt Sitzung */ }
@@ -14443,7 +14595,7 @@
             typeof data.drafts[k] === 'string' &&
             data.drafts[k].trim() &&
             !state.textDrafts[k])
-          state.textDrafts[k] = data.drafts[k].slice(0, 1000);
+          state.textDrafts[k] = Array.from(data.drafts[k]).slice(0, 1000).join(''); /*141*/
       });
     } catch (e) { /* kaputt/blockiert: ehrlich ohne Entwurf */ }
   }
