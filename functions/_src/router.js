@@ -459,7 +459,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-140'; // 143/KI10
+export const FLIVANTO_VERSION = '2027.01.02-141'; // 143/KI10
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -2562,7 +2562,7 @@ export async function handleRequest(request,env){
   if(testMatch133&&env.DB&&request.headers.get('cookie')){
     try{
       const me133=await sessionUser(env,request).catch(()=>null);
-      if(me133&&!(await isMainAdminSession(request,env))){
+      if(me133){ /*145/9923 Bot-Match nie, auch Haupt-Admin nicht*/
         const row133=await env.DB.prepare(`SELECT u.is_test_bot FROM matches m
           JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
           WHERE m.id=? AND (m.user_a_id=? OR m.user_b_id=?)`)

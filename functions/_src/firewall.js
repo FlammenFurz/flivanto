@@ -1,5 +1,13 @@
+// Flivanto Firewall (Snapshot 145, KI8, Aufgaben
+// 9971-9980, Version 2027.01.02-141): mensch3d145.js
+// erlaubt, mensch3d144/alt in jeder Form 410. Melder/
+// Opfer nie bestraft, CSAM permanent (Moderation),
+// Admin versteckt (DB), Haupt-Admin nie ausgesperrt,
+// Kern (Login/Dating/Chat/Live/Spiele/Wallet/News/
+// Profil/Support) nie Gone, Geloeschtes 410, Scanner/
+// Source/Migrationen/Audit statisch 403, keine rohe IP.
 // Flivanto Firewall (Snapshot 144, KI8, Aufgaben
-// 9871-9880, Version 2027.01.02-140): mensch3d144.js
+// 9871-9880, Version 2027.01.02-141): mensch3d144.js
 // erlaubt, mensch3d143/alt in jeder Form 410. Middleware
 // routet Statik durch den Guard: Scanner/Source/
 // Migrationen/Doku statisch 403, Geloeschtes 410, Kern
@@ -69,8 +77,8 @@
 // nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
-export const FIREWALL_VERSION = '144.1'; // 144/9871-9880
-export const FLIVANTO_VERSION = '2027.01.02-140'; // 144/9871-9880
+export const FIREWALL_VERSION = '145.1'; // 145/9971-9980
+export const FLIVANTO_VERSION = '2027.01.02-141'; // 145/9971-9980
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -519,6 +527,15 @@ export function isStaticGonePath(pathname) {
   if (['oauth','sso','google-login','explore','entdecken','for-you','newsfeed','timeline','comments','kommentare','likes','upload','media','profile-videos','videocall','video-call','calls','call','roulette','slot','slots','poker','schach','chess','bingo','blackjack','facefilter','beauty','skin','wallpaper','hintergrund','reels','stories','pinwand','studio','creator','kurzvideos','clips','hochladen','erstellen'].includes(first)) return true;
   if (first==='auth'&&segs[1]) return true;
   if (/^(?:feed|posts|videochat|social|create|social-login|own-videos)\d+$/.test(first)) return true;
+  // 145/9978: Ziffernformen geloeschter Bereiche waren
+  // trotz 144-Kopf statisch SPA statt 410 (stories2/
+  // reels2/sso2/signin2, chat/feed2). Kern nie: Login/
+  // Dating-Filter/Chat-Create/Live-Gifts bleiben frei,
+  // users/<name> bleibt Profil.
+  if (/^(?:stories|reels|shorts|sso|signin|sign-in|oauth|explore|studio|creator|comments|videos|media|upload|highlights|captcha|turnstile|templates|vorlagen|effekte|effects|stickers)\d+$/.test(first)) return true;
+  if (['live','games','chat','profile','wallet','support','admin','news','me'].includes(first)
+      && /^(?:feed|stories|reels|shorts|videochat|social|youtube|yt|captcha|turnstile|sso|oauth|signin)\d+$/.test(segs[1] || ''))
+    return true;
   // 132/8671: Suffix-Formen (feed-2, feed-beta, youtube-app,
   // filter-pro, signin-google, sign-in-with-google).
   if (/^(?:feed|create|youtube|yt|filter|filters|vorlagen|templates|effekte|effects|sticker|stickers|videochat|video-chat|social|social-login|posts|highlights|stories|reels|shorts|explore|studio|creator|captcha|turnstile|upload|media|comments|videos|own-videos|my-videos|oauth|sso|facetime|zoom|skype)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|-alt|-old|-test|-dev|-live|-x)$/.test(first)) return true;
@@ -584,7 +601,9 @@ export function isStaticGonePath(pathname) {
       || /^(?:auth|login|signin|sign-in)-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)\d+$/.test(first)
       || /^(?:auth|login|signin)\d+-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)$/.test(first))
     return true;
-  if (['live', 'games', 'chat', 'profile', 'wallet',
+  // 145/9978: users/<name> ist Profil, nie Gone (auch
+  // videos2/feed2 als Nutzername); Klammern explizit.
+  if (first !== 'users' && (['live', 'games', 'chat', 'profile', 'wallet',
         'support', 'admin', 'news', 'me'].includes(first)
       && ['feeds', 'videochats', 'youtubes', 'socials',
         'filters', 'templates', 'vorlagen', 'effekte',
@@ -594,10 +613,10 @@ export function isStaticGonePath(pathname) {
         'creator', 'upload', 'media', 'videos', 'comments',
         'own-videos', 'my-videos', 'face-filters',
         'gesichtsfilter'].includes(segs[1])
-      || /^(?:feeds|videochats|youtubes|socials|filters|templates|vorlagen|effekte|effects|stickers|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|videos|comments)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|\d+)$/.test(segs[1] || ''))
+      || /^(?:feeds|videochats|youtubes|socials|filters|templates|vorlagen|effekte|effects|stickers|posts|highlights|stories|reels|shorts|explore|studio|creator|upload|media|videos|comments)(?:-\d+|-beta|-alpha|-app|-pro|-plus|-new|\d+)$/.test(segs[1] || '')))
     return true;
-  // 144/KI10: aktuelle mensch3d144.js erlaubt, nie 410.
-  // Alte/Alt-Formen (143/142/141/alt, Grossschreibung, .min.js,
+  // 145/9971: aktuelle mensch3d145.js erlaubt, nie 410.
+  // Alte/Alt-Formen (144/143/alt, Grossschreibung, .min.js,
   // ohne Endung/Punkt, .json/.css/.bak, ;-Param, Extra-
   // Segment, Root-/Fremdpfad) ehrlich 410. Nutzername-
   // Segment users/<name> bleibt Profil.
@@ -605,7 +624,7 @@ export function isStaticGonePath(pathname) {
       && (/^mensch3d\d+(?:[._-].*)?$/i.test(seg)
         || /^mensch3d\d+js$/i.test(seg)))
       && !(first === 'games' && rawSegs.length === 2
-        && rawSegs[1] === 'mensch3d144.js'))
+        && rawSegs[1] === 'mensch3d145.js'))
     return true;
   return false;
 }

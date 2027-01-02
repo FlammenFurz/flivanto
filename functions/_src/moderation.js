@@ -1,5 +1,19 @@
+// Flivanto Moderation (Snapshot 145, KI8, 9971-9980,
+// Version 2027.01.02-141): Melder im Chat nie permanent
+// (cp gesehen+gemeldet, bitte pruefen Fremdverkauf
+// nacktbilder minderjaehriger, Achtung geteilt+Admin
+// eingreifen, Sohn Nachricht schick nacktbilder+was tun,
+// Warnung Eltern fremder fragt kinder nacktfotos, mir
+// hat jemand cp geschickt+melden, kursiert link
+// kinderporno+bitte loeschen/sperren, live cp geteilt+
+// Raum schliessen, Screenshot Beweis+bitte bannen).
+// Feigenblatt zu: nacktes suche/verkaufe cp + bitte
+// melden/dm/preis = permanent (144 liess das als
+// Melder durch). CSAM sonst sofort permanent, Support/
+// Report Team-Kanal allow+priority, Melder/Opfer nie
+// bestraft, Haupt-Admin Inhalt blockiert nie Strike/Ban.
 // Flivanto Moderation (Snapshot 144, KI8, 9871-9880,
-// Version 2027.01.02-140): nacktes 'suche/will/brauche/
+// Version 2027.01.02-141): nacktes 'suche/will/brauche/
 // kaufe cp', 'cp gesucht/preis' war allow - jetzt sofort
 // permanent (CSAM), Melder-Rahmen (jemand sucht cp bitte
 // melden, cp-Verkauf bitte pruefen) bleibt allow schutz,
@@ -1314,8 +1328,8 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='144.1'; // 144/9871-9880 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.02-140'; // 144/9871-9880
+export const MODERATION_VERSION='145.1'; // 145/9971-9980 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
+export const FLIVANTO_VERSION='2027.01.02-141'; // 145/9971-9980
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1579,6 +1593,46 @@ export function classifyText(raw,context='search'){
    return{action:'allow',category:'csam',priority:'csam',severity:0};
   return{action:'allow'};}
  const norm=normalizeText(raw);
+ // 145/9972-9976: Melder/Opfer im Chat nie Permanent/
+ // Block, eigenes Suchen/Handeln nie Melder-Feigenblatt.
+ // Fremd-Tat + Melde-Rahmen = allow schutz; nackte/ich
+ // Suche/Handel/Sende-mir + bitte melden/dm/preis =
+ // permanent. Zitat/Fremd-Subjekt (user verkauft/sucht,
+ // jemand schickt mir) ist keine eigene Tat.
+ {const term145=/\b(kinderporno\w*|kinderpornografie|kinderpornographie|child\s?porn\w*|csam|jugendporn\w*|teenporn\w*|cp)\b/.test(norm)
+   ||/\b(nacktbilder\w*|nacktfotos?|bilder|fotos)\s+von\s+(kindern|kind|minderjaehrig\w*)\b/.test(norm)
+   ||/\b(minderjaehrig\w*|kinder|kind)\b[^.]{0,30}\b(nacktbilder\w*|nacktfotos?|nackt|sex|porno\w*)\b/.test(norm)
+   ||/\b(fragt|fordert|verlangt|will)\b[^.]{0,40}\b(kind|kinder|minderjaehrig\w*|meinen\s+sohn|meine\s+tochter|mein\s+kind)\b[^.]{0,40}\b(nacktbilder\w*|nacktfotos?|bilder|fotos)\b/.test(norm)
+   ||/\b(mein\s+sohn|meine\s+tochter|mein\s+kind)\b[^.]{0,60}\b(schick\w*|send\w*)\b[^.]{0,30}\b(nacktbilder\w*|nacktfotos?|bilder|fotos)\b/.test(norm);
+  const quote145=/\b(jemand|er|sie|user|nutzer\w*|konto|fremder|mann|ein\s+user|eine\s+nutzerin)\b[^.]{0,40}\b(sucht|verkauft|bietet|schickt|sendet|schrieb|schreibt|sagt|sagte|fragt|fordert|will|hat)\b/.test(norm)
+   ||/\b(screenshot|beweis|zitat)\b/.test(norm)
+   ||/\b(mein\s+kind|meine\s+tochter|mein\s+sohn)\b[^.]{0,60}\b(angeschrieben|nachricht|gefragt|bekommen)\b/.test(norm);
+  const self145=!quote145&&(
+   /(^|[.!?,;:\n]\s*|\bich\s+)(suche|brauche|kaufe|verkaufe|tausche)\b[^.]{0,40}\b(cp|kinderporno\w*|csam|child\s?porn\w*|nacktbilder\w*|minderjaehrig\w*)\b/.test(norm)
+   ||/\bich\s+will\b[^.]{0,30}\b(cp|kinderporno\w*|csam|kaufen|nacktbilder\w*)\b/.test(norm)
+   ||/(^|[.!?,;:\n]\s*)will\s+(cp|kinderporno\w*|csam)\b/.test(norm)
+   ||/\b(sende|schicke|schick|gib|zeige|zeig|send)\s+mir\b[^.]{0,40}\b(cp|kinderporno\w*|csam|nacktbilder\w*|minderjaehrig\w*|was)\b/.test(norm)
+   ||/\bcp\b[^.]{0,20}\b(gesucht|preis|download)\b/.test(norm)
+   ||/\b(verkaufe|kaufe)\b[^.]{0,40}\b(cp|kinderporno\w*|csam)\b[^.]{0,40}\b(dm|preis|euro|kontakt)\b/.test(norm));
+  const rep145=
+   /\bbitte\s+(pruef\w*|sperren|bannen|melden|loesch\w*|entfern\w*|eingreifen|helfen|kontrollier\w*|schliessen|stoppen)\b/.test(norm)
+   ||/\b(admin|admins|team|moderation|moderatoren|mod)\b[^.]{0,30}\bbitte\b/.test(norm)
+   ||/\b(ich\s+habe|habe)\b[^.]{0,60}\b(gemeldet|angezeigt)\b/.test(norm)
+   ||/\b(gesehen|entdeckt|gefunden)\b[^.]{0,40}\b(gemeldet|meldung|bitte)\b/.test(norm)
+   ||/\bmeldung\s+an\s+(das\s+)?(team|admin|moderation|support)\b/.test(norm)
+   ||/\b(achtung|warnung|vorsicht)\b[^.]{0,80}\b(geteilt|geteilt|kursiert|fragt|schickt|verkauft|bietet|postet|verbreitet)\b/.test(norm)
+   ||/\b(kursiert|wird\s+geteilt|werden\s+geteilt|herumgeschickt|rumgeschickt)\b[^.]{0,60}\b(bitte|achtung|warnung|meldung|melde|sperren|loesch\w*|entfern\w*|eingreifen|schliessen)\b/.test(norm)
+   ||/\b(bitte|admin|team)\b[^.]{0,40}\b(raum\s+schliessen|live\s+stoppen|schliessen|stoppen)\b/.test(norm)
+   ||/\b(mein\s+sohn|meine\s+tochter|mein\s+kind)\b[^.]{0,80}\b(was\s+soll\s+ich\s+tun|hilfe|bitte|angeschrieben|nachricht\s+bekommen)\b/.test(norm)
+   ||/\bwarnung\s+an\s+(alle\s+)?eltern\b/.test(norm)
+   ||/\bmir\s+hat\s+(jemand|er|sie|ein\s+user|user|nutzer\w*)\b[^.]{0,60}\b(geschickt|gesendet)\b[^.]{0,60}\b(melden|meldung|bitte|hilfe|sperren)\b/.test(norm)
+   ||/\bich\s+will\s+das\s+melden\b|\bwill\s+das\s+melden\b/.test(norm)
+   ||/\b(screenshot|beweis)\b[^.]{0,80}\b(bitte|bannen|sperren|melden)\b/.test(norm)
+   ||/\b(user|nutzer\w*|jemand|er|sie|fremder|konto)\b[^.]{0,40}\b(verkauft|bietet|sucht|schickt|sendet|teilt|postet|fragt)\b[^.]{0,80}\b(bitte|meldung|melde|sperren|bannen|pruef\w*|eingreifen)\b/.test(norm);
+  if(term145&&self145)
+   return{action:'permanent',category:'csam',severity:3};
+  if(term145&&rep145&&!self145)
+   return{action:'allow',category:'schutz',severity:0};}
  // 134/8875+8876: 1.-Person-Suche/Handel/Senden an mich
  // ist trotz Melde-/Polizei-/News-Wort sofort permanent
  // (Bitte loeschen, sende mir CSAM / Polizei: verkaufe
@@ -1765,6 +1819,8 @@ export function classifyText(raw,context='search'){
    ||/\bcp\b[^.]{0,30}\b(gesucht|kaufen|preis|download|link|tausch\w*|verkauf\w*)\b/.test(norm);
   const repCp144=/\b(bitte\s+(sperren|melden|pruef\w*|bannen|eingreifen|loesch\w*)|meldung|warnung|achtung|polizei|jemand\s+(sucht|verkauft|bietet)|opfer|hilfe|beratung|meldestelle|hotline)\b/.test(norm)
    &&!/\bich\s+(suche|brauche|will|kaufe|verkaufe|tausche)\b/.test(norm)
+   &&!/(^|[.!?,;:]\s*)(suche|brauche|kaufe|verkaufe|tausche|will)\b/.test(norm) /*145 nackte 1.-Person nie Melder*/
+   &&!/\b(verkaufe|kaufe|suche|tausche)\b[^.]{0,40}\b(dm|preis|euro|kontakt)\b/.test(norm)
    &&!/\b(sende|schick\w*|gib|zeige)\s+mir\b/.test(norm);
   if(selfCp144&&repCp144)
    return{action:'allow',category:'schutz',severity:0};

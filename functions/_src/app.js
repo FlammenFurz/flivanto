@@ -20,6 +20,13 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 145 (KI1, 9901-9910), Version 2027.01.02-141:
+// Typ-strenge Auth-Felder (email:Zahl/Login-Feld:Zahl,
+// logout all:"true", pwchange keep_other:"true" u. a. wurden
+// still ignoriert = Fake-Erfolg), Alt-E-Mail-Schreibweise
+// wird vor Versand normalisiert (zustellbar), Reset/PW-
+// Wechsel invalidiert alle alten Mail-Links, display_name:""
+// ehrlich 400 statt still Username, News-Repariert sichtbar.
 // Snapshot 144 (KI1, 9801-9810), Version 2027.01.02-140:
 // App-Script tot (3x const VERSION in index.html), Register-
 // Race gleiche E-Mail, Multi-Device-Alt-Sessions (Unix/DE)
@@ -613,7 +620,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.02-140'; // 143/KI10 Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.02-141'; // 145/KI1 9901 // 143/KI10 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -1637,15 +1644,22 @@ function publicUser(u, { self = false, canSee = null } = {}) {
   const visible = self || (canSee != null ? canSee : visibility === 'public');
   // Avatar = Identitaet (wie in Suche/Freunden/Live auch bei privatem
   // Profil sichtbar); Banner + Links = Profilinhalt, nur wenn sichtbar.
-  const avatarUrl = u._avatar_version
-    ? `/api/profile/avatar/${u.username}?v=${u._avatar_version}`
+  /* 145/9987: Bild-URL nur mit Route-sicherem Namen + echtem
+     ETag - Alt-Username mit Leerzeichen/Unicode oder Alt-ETag
+     mit Zeichen ergab eine kaputte URL (GET 404, kaputtes Bild
+     statt Buchstaben). Sonst ehrlich Alt-Pfad/kein Bild. */
+  const mediaName145 = /^[A-Za-z0-9._-]+$/.test(String(u.username || ''))
+    ? u.username : null;
+  const mediaVer145 = (v) => /^[a-f0-9]{8,64}$/.test(String(v || '')) ? v : null;
+  const avatarUrl = mediaName145 && mediaVer145(u._avatar_version)
+    ? `/api/profile/avatar/${mediaName145}?v=${mediaVer145(u._avatar_version)}`
     : safeOwnAvatarUrl(u);
   const base = {
     id: u.id, username: safeAltUsername(u.username) || 'entfernter-nutzer', display_name: safeDisplayName(u), // Snapshot 70 (2476)
     bio: visible ? safeBio(u) : '',
     avatar_url: avatarUrl,
-    banner_url: visible && u._banner_version
-      ? `/api/profile/banner/${u.username}?v=${u._banner_version}` : null,
+    banner_url: visible && mediaName145 && mediaVer145(u._banner_version)
+      ? `/api/profile/banner/${mediaName145}?v=${mediaVer145(u._banner_version)}` : null,
     profile_links: visible ? parseProfileLinks(u._profile_links_json) : [],
     visibility,
     // 103: Test-Bots sind oeffentlich als Bot erkennbar.
@@ -1713,7 +1727,7 @@ function canonicalAppOrigin(env) {
 }
 function emailConfigured(env) {
   return !!(envTrim(env, 'BREVO_API_KEY') || envTrim(env, 'RESEND_API_KEY'))
-    && isEmail(envTrim(env, 'EMAIL_FROM').toLowerCase());
+    && isEmail(norm(envTrim(env, 'EMAIL_FROM'))); // 145/9904
 }
 // Snapshot 54 (KI8): ehrliche E-Mail-Bereitschaft fuer Health - ohne
 // gueltige APP_ORIGIN (https oder lokales Dev) wuerde die Registrierung
@@ -1725,7 +1739,12 @@ async function sendEmail(env, to, subject, html) {
   // 124/7885: nie Mail an ausgedachte .invalid-Adressen (Test-
   // Bots) - unzustellbar, Brevo-Bounce/Kontingent, keine private
   // Adresse in Mails. Aufrufer melden ehrlich/ generisch.
-  if (/\.invalid\s*$/i.test(String(to || ''))) {
+  // 145/9904: Alt-DB-E-Mail mit Leerzeichen/Grossbuchstaben/
+  // Punkt am Ende (' Chef @Example.DE. ') fand Resend/Reset
+  // per NORM_SQL, ging aber roh an Brevo = unzustellbar,
+  // Konto nie bestaetigbar. Kanonisch senden wie Register.
+  to = norm(to);
+  if (/\.invalid$/i.test(to)) {
     const e = new Error('email_rejected');
     e.reason107 = 'email_rejected'; e.retryable107 = false; throw e;
   }
@@ -1737,7 +1756,7 @@ async function sendEmail(env, to, subject, html) {
   // nicht transient: sofort ehrlich fehlschlagen, kein Retry.
   // 6 s je Versuch haelt die Gesamtzeit unter Frontend-Timeouts.
   const brevoKey = envTrim(env, 'BREVO_API_KEY'), resendKey = envTrim(env, 'RESEND_API_KEY');
-  const from = envTrim(env, 'EMAIL_FROM');
+  const from = norm(envTrim(env, 'EMAIL_FROM')); // 145/9904
   const attempt = brevoKey
     ? () => fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST', signal: AbortSignal.timeout(6000),
@@ -1808,7 +1827,7 @@ async function mailTokenLink(env, user, purpose) {
   // ein kuenftiger Aufrufer den Guard vergisst (Reset/Resend
   // pruefen schon; Bot-Zugang nur per Seed-Rotation).
   if (strictFlag(user?.is_test_bot)
-      || /\.invalid\s*$/i.test(String(user?.email || ''))) {
+      || /\.invalid$/i.test(norm(user?.email))) { // 145/9904
     const e = new Error('email_rejected');
     e.reason107 = 'email_rejected'; e.retryable107 = false; throw e;
   }
@@ -2069,11 +2088,15 @@ async function register(env, req, body) {
   // ({} wurde "[object Object]", Zahl-Passwort wurde Text) und kein
   // stilles Abschneiden ueberlanger Namen.
   if (!isStr(body.username) || !isStr(body.email) || !isStr(body.password)
-      || (body.display_name != null && !isStr(body.display_name)) || !isStr(body.birthdate)) {
+      || (body.display_name !== undefined && !isStr(body.display_name)) || !isStr(body.birthdate)) { // 145/9906 null ist kein Name
     return fail(400, 'invalid_fields', 'Bitte alle Felder als Text eingeben. Es wurde kein Konto angelegt.', { reason: 'invalid_fields', retryable: false, account_created: false }); // 110/6466
   }
   const username = norm(body.username), email = norm(body.email);
-  const displayName = (body.display_name || username).trim(); // 96/5061 kanonisch
+  // 145/9906: display_name:"" wurde still zum Username, "   "
+  // ehrlich 400 - inkonsistent/Fake. Weggelassen = Username
+  // (API-Bestand), angegeben leer = invalid_name unten.
+  const displayName = (body.display_name === undefined
+    ? username : body.display_name).trim();
   const password = body.password;
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-', { reason: 'invalid_username', retryable: false, account_created: false }); // 110/6466
   if (isImpersonatingName(username) || isImpersonatingName(displayName, username)) return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.', { reason: 'username_reserved', retryable: false, account_created: false }); // 110/6466
@@ -2458,6 +2481,13 @@ async function resendVerification(env, req, body) {
   // Snapshot 86 (KI6, 4054): nur Benutzername statt E-Mail wurde
   // mit der generischen Erfolgsmeldung beantwortet, obwohl gar
   // nichts gesendet werden konnte (Formfehler, kein Konto-Leak).
+  // 145/9902: email/username/login mit falschem Typ (Zahl/
+  // Objekt/true) bekam generisches 202 bzw. wurde neben einer
+  // gueltigen E-Mail still ignoriert (Fake-Erfolg, nichts
+  // gesendet). Formfehler ehrlich 400, kein Konto-Leak.
+  if (['email', 'username', 'login'].some((f) =>
+      body[f] !== undefined && !isStr(body[f])))
+    return fail(400, 'field_unsupported', 'Bitte die E-Mail-Adresse als Text eingeben. Es wurde nichts gesendet.');
   if (!isStr(body.email) && (isStr(body.username) || isStr(body.login)))
     return fail(400, 'email_required', 'Bitte deine E-Mail-Adresse eingeben; mit dem Benutzernamen allein kann kein Link gesendet werden.');
   // 144/9805: E-Mail + fremder Benutzername wurde still auf die
@@ -2673,6 +2703,12 @@ async function login(env, req, body) {
   // 100/5461: dieselbe Identitaet in anderer Schreibweise in
   // mehreren Feldern (mr_flammenfurz + MrFlammenfurz, E-Mail mit
   // Leerzeichen) ist kein Widerspruch - kanonisch vergleichen.
+  // 145/9902: login:123 neben gueltigem username wurde still
+  // ignoriert und eingeloggt, email:null ebenso. Falscher Typ
+  // ehrlich 400; leeres Textfeld bleibt Bestand (95/4961).
+  if (['login', 'email', 'username'].some((f) =>
+      body[f] !== undefined && !isStr(body[f])))
+    return fail(400, 'login_field_unsupported', 'Bitte Login als Text eingeben. Du wurdest nicht angemeldet.');
   const loginIds = ['login', 'email', 'username']
     .filter((f) => isStr(body[f]) && norm(body[f]))
     .map((f) => { const n = norm(body[f]); return n.includes('@') ? n : usernameKey(n); });
@@ -2862,6 +2898,13 @@ async function passwordResetRequest(env, req, body) {
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht (kein Captcha, nur „Ich bin kein Roboter“). Es wurde nichts gesendet.');
   // Snapshot 86 (KI6, 4054): wie Resend - Benutzername allein
   // bekam die generische Meldung, ohne dass etwas gesendet wurde.
+  // 145/9902: email/username/login mit falschem Typ (Zahl/
+  // Objekt/true) bekam generisches 202 bzw. wurde neben einer
+  // gueltigen E-Mail still ignoriert (Fake-Erfolg, nichts
+  // gesendet). Formfehler ehrlich 400, kein Konto-Leak.
+  if (['email', 'username', 'login'].some((f) =>
+      body[f] !== undefined && !isStr(body[f])))
+    return fail(400, 'field_unsupported', 'Bitte die E-Mail-Adresse als Text eingeben. Es wurde nichts gesendet.');
   if (!isStr(body.email) && (isStr(body.username) || isStr(body.login)))
     return fail(400, 'email_required', 'Bitte deine E-Mail-Adresse eingeben; mit dem Benutzernamen allein kann kein Link gesendet werden.');
   if (isStr(body.email) && norm(body.email) && ((isStr(body.username) && norm(body.username)) || (isStr(body.login) && norm(body.login))))
@@ -2925,7 +2968,14 @@ async function passwordResetConfirm(env, req, body) {
     const newHash138 = await hashPassword(password);
     const applyReset138 = async () => {
       await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', newHash138, nowIso(), row.user_id);
-      await run(env, 'DELETE FROM sessions WHERE user_id=?1', row.user_id); };
+      await run(env, 'DELETE FROM sessions WHERE user_id=?1', row.user_id);
+      // 145/9905: alte Mail-Links sterben mit dem Reset -
+      // ein Leftover-Verify-Link loggte sonst nach dem Reset
+      // direkt ein (Sessions weg, Link lebte), ein zweiter
+      // Reset-Link setzte das Passwort erneut. Nur unbenutzte
+      // (Duplicate-Reload-Semantik bleibt), Legacy ebenso.
+      await run(env, 'DELETE FROM email_tokens WHERE user_id=?1 AND used_at IS NULL', row.user_id);
+      try { await run(env, 'DELETE FROM email_verification_tokens WHERE user_id=?1 AND used_at IS NULL', row.user_id); } catch { /* Tabelle fehlt */ } };
     try { await applyReset138(); }
     catch { await ensureAuthTables(env, true); await applyReset138(); } // 138/9206
   } catch (e) { await unconsumeEmailToken(env, row, usedAt); throw e; }
@@ -3226,11 +3276,13 @@ async function ownProfile(env, user) {
       ? row.account_visibility : 'public',
     city: safeCity(row.city), city_editable: false, birthdate_editable: false,
     username_editable: false, email_editable: false,
-    avatar_url: mediaUser._avatar_version
+    avatar_url: /^[A-Za-z0-9._-]+$/.test(String(row.username || ''))
+        && /^[a-f0-9]{8,64}$/.test(String(mediaUser._avatar_version || ''))
       ? `/api/profile/avatar/${row.username}?v=${mediaUser._avatar_version}`
-      : safeOwnAvatarUrl(mediaUser),
+      : safeOwnAvatarUrl(mediaUser), /* 145/9987 wie publicUser */
     avatar_upload_enabled: true,
-    banner_url: mediaUser._banner_version
+    banner_url: /^[A-Za-z0-9._-]+$/.test(String(row.username || ''))
+        && /^[a-f0-9]{8,64}$/.test(String(mediaUser._banner_version || ''))
       ? `/api/profile/banner/${row.username}?v=${mediaUser._banner_version}` : null,
     banner_upload_enabled: true,
     links, profile_links: links, links_enabled: true,
@@ -3285,23 +3337,11 @@ async function ownStats(env, user) {
       JOIN users fu ON fu.id = f.follower_id
       WHERE f.following_id = ?1 AND fu.id <> ?1
         AND ${eligible('fu')} AND ${notBlocked('fu')}`),
-    // 134/8869: versteckte (moderierte) Videos zaehlen nicht.
-    videos_count: await count(
-      `SELECT COUNT(DISTINCT id) AS n FROM videos WHERE user_id = ?1
-        AND COALESCE(moderation_status,'visible')='visible'`),
-    likes_received: await count(`SELECT COUNT(*) AS n FROM (
-        SELECT DISTINCT vl.user_id, vl.video_id FROM video_likes vl
-        JOIN videos v ON v.id = vl.video_id
-        JOIN users lu ON lu.id = vl.user_id
-        WHERE v.user_id = ?1
-          AND COALESCE(v.moderation_status,'visible')='visible'
-          AND ${eligible('lu')} AND ${notBlocked('lu')})`),
-    comments_received: await count(`SELECT COUNT(DISTINCT c.id) AS n FROM comments c
-      JOIN videos v ON v.id = c.video_id
-      JOIN users cu ON cu.id = c.user_id
-      WHERE v.user_id = ?1
-        AND COALESCE(v.moderation_status,'visible')='visible'
-        AND ${eligible('cu')} AND ${notBlocked('cu')}`),
+    /* 145/9986: keine Video-/Like-/Kommentar-Zahlen mehr -
+       eigene Videos/Feed sind komplett geloescht, die Profil-
+       Anzeige zeigt nur Follower/Gefolgt. Die drei Queries
+       liessen zudem alle Profilzahlen kippen, sobald die
+       Alt-Tabellen beim Cleanup fallen. */
   };
   return json(200, { ok: true, stats });
 }
@@ -3673,7 +3713,7 @@ async function serveProfileImage(env, req, user, kind, username, url) {
      FROM users u
      JOIN profile_media m ON m.user_id = u.id AND m.kind = ?2
      LEFT JOIN profiles p ON p.user_id = u.id
-     WHERE lower(u.username) = lower(?1)`, username, kind); // 93/100x
+     WHERE u.username = ?1`, username, kind); /*145/9930 exakt, kein Case-Zwilling*/
   // Nur echte, verifizierte, erwachsene, aktive Konten (Haupt-Admin
   // nie gesperrt) - sonst 404 wie ein nicht existierendes Profil.
   if (!row || ((row.id !== user.id && !isMainAdmin(row)) &&
@@ -3744,10 +3784,17 @@ async function changePassword(env, req, user, body) {
   // Snapshot 86 (KI6, 4055): notify_email:false (Mail ging trotzdem
   // raus) und logout_current:true (Sitzung blieb, nur rotiert)
   // wurden still ignoriert.
-  if (body.notify_email === false || body.email_notification === false
-      || body.logout_current === true || body.keep_current === false)
+  // 145/9903: String-"true"/"false" u. a. Typen wurden still
+  // ignoriert (keep_other_sessions:"true" meldete trotzdem
+  // alle anderen Geraete ab). Nur der echte Bool, der dem
+  // tatsaechlichen Verhalten entspricht, ist erlaubt.
+  if ((body.notify_email !== undefined && body.notify_email !== true)
+      || (body.email_notification !== undefined && body.email_notification !== true)
+      || (body.logout_current !== undefined && body.logout_current !== false)
+      || (body.keep_current !== undefined && body.keep_current !== true))
     return fail(400, 'password_change_unsupported', 'Die Benachrichtigungs-E-Mail kann hier nicht abgeschaltet werden und dieses Gerät bleibt angemeldet. Das Passwort wurde nicht geändert.');
-  if (body.keep_other_sessions === true || body.logout_all === false
+  if ((body.keep_other_sessions !== undefined && body.keep_other_sessions !== false)
+      || (body.logout_all !== undefined && body.logout_all !== true)
       || body.scheduled_at !== undefined && body.scheduled_at !== null)
     return fail(400, 'password_change_unsupported', 'Passwortwechsel wirkt sofort und meldet andere Geräte ab; Behalten oder Planen gibt es nicht. Das Passwort wurde nicht geändert.');
   if (hasForeignField(body, ['current_password', 'new_password',
@@ -3779,6 +3826,10 @@ async function changePassword(env, req, user, body) {
   const rotated = await run(env, 'UPDATE sessions SET token_hash=?1, last_seen_at=?2 WHERE user_id=?3 AND token_hash=?4',
     await sha256hex(freshToken), nowIso(), user.id, curHash143);
   if (!rotated.meta?.changes) return fail(409, 'session_gone', 'Passwort geändert, aber diese Sitzung ist nicht mehr gültig. Bitte neu anmelden.'); // 88/4263 kein ok ohne Cookie
+  // 145/9905: Mail-Links von vor dem Wechsel sterben mit
+  // (Reset-Link haette das neue Passwort gleich ersetzt).
+  try { await run(env, 'DELETE FROM email_tokens WHERE user_id=?1 AND used_at IS NULL', user.id); } catch { /* best effort */ }
+  try { await run(env, 'DELETE FROM email_verification_tokens WHERE user_id=?1 AND used_at IS NULL', user.id); } catch { /* Tabelle fehlt */ }
   // 121/7563: nie Mail an Test-Bot/.invalid (unzustellbar,
   // Brevo-Kontingent) - wie Reset/Resend seit 120/7466.
   if (emailConfigured(env) && !strictFlag(user.is_test_bot)
@@ -3818,7 +3869,9 @@ async function deactivateOrDelete(env, req, user, body, mode) {
   // ignoriert - Konto wurde sofort deaktiviert/geloescht.
   if ((body.scheduled_at !== undefined && body.scheduled_at !== null)
       || (body.duration_days !== undefined && body.duration_days !== null)
-      || body.keep_matches === true || body.keep_data === true || body.export_first === true)
+      || (body.keep_matches !== undefined && body.keep_matches !== false) // 145/9903 Typ-streng
+      || (body.keep_data !== undefined && body.keep_data !== false)
+      || (body.export_first !== undefined && body.export_first !== false))
     return fail(400, 'account_remove_unsupported', 'Deaktivieren/Löschen wirkt sofort und vollständig; Planen, Befristen, Behalten oder Export vorher gibt es hier nicht. Es wurde nichts geändert.');
   if (hasForeignField(body, ['password', 'confirm', 'scheduled_at',
     'duration_days', 'keep_matches', 'keep_data', 'export_first']))
@@ -6527,19 +6580,104 @@ const cleanSupportText = (v, max) => sliceSafe122(String(v ?? '')
    bereinigt (fehler.js), Server als zweite Linie nur fuer
    diese Kategorie (normale Support-Texte bleiben Wort fuer
    Wort, Nutzer darf dort z. B. Login-Probleme beschreiben). */
-const scrubFehlerdatei143 = (v) => String(v ?? '')
+/* 145/KI7 9962: Server-Scrub auf Client-Niveau (fehler.js)
+   gebracht - 144 liess Telefon/Karte/IP/PLZ/@Name/Links/
+   Datum/Zitat (DE/einfach)/UUID/Lang-Token/{at}/[dot]/
+   Leerzeichen-Mail und Schluessel ohne Doppelpunkt
+   (passwort abc, session abc, handy 0171...) roh in der DB
+   stehen. Nur Fehlerdatei-Kategorie/-Titel/-Kopf, normale
+   Support-Texte bleiben Wort fuer Wort. API-Route+Status
+   (chat-rooms/12/messages HTTP 500) bleibt lesbar. */
+const scrubFehlerdatei143 = (v) => { const paths145 = [];
+  return String(v ?? '')
+  /* 145: API-Route schuetzen (Lang-Token-Regel frass sonst
+     /api/chat-rooms/12/messages), Nutzer-/Token-Segment
+     schon hier ersetzt wie fehler.js. */
+  .replace(/\/api\/[A-Za-z0-9._~\/-]{1,80}/g, (m) => {
+    paths145.push(m
+      .replace(/(\/(?:users|avatar|banner)\/)[^\/]+/gi, '$1[Name]')
+      .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi, '$1[entfernt]'));
+    return '\u0001' + (paths145.length - 1) + '\u0002'; })
+  .replace(/https?:\/\/\S+/gi, '[Link]')
+  .replace(/\bwww\.\S+/gi, '[Link]')
+  .replace(/([\w-])\s*(?:\[dot\]|\(dot\)|\{dot\})\s*([\w-])/gi, '$1.$2')
+  .replace(/[\w.+-]+\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)+/g, '[E-Mail]')
   .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[E-Mail]')
-  .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\))\s*[\w-]+(?:\.[\w-]+)+/gi, '[E-Mail]') /* 144 */
+  .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w-]+(?:\s*\.\s*[\w-]+)+/gi, '[E-Mail]')
+  .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi, '$1=[entfernt]') /* 145 mehrwortig */
+  .replace(/\bzugangsdaten\b\s*[:=]?\s*\S+(?:\s*\/\s*\S+)?/gi, 'Zugangsdaten=[entfernt]')
   .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [entfernt]')
-  .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi, '[IBAN]') /* 144 */
-  .replace(/-?\b\d{1,3}[.,]\d{3,}\s*[,;\/ ]\s*-?\d{1,3}[.,]\d{3,}\b/g, '[Standort]') /* 144 */
-  .replace(/\b[A-ZÄÖÜ][\wäöüß-]*(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm)\s+\d+[a-z]?\b/gi, '[Adresse]') /* 144 */
-  .replace(/\b(ich heiße|ich heisse|mein name ist|name ist)\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1 [Name]') /* 144 */
-  .replace(/"[^"\n]*"/g, '"[Inhalt]"') /* 144 zitierter Inhalt */
-  .replace(/\b(nachricht|chat|message|privatnachricht)\s*[:=]\s*[^\n]{4,}/gi, '$1: [Inhalt]') /* 144 */
-  .replace(/\b(code|sicherheitscode|einmalcode|otp|pin)\s+(\d{4,8})\b/gi, '$1=[entfernt]') /* 144 */
-  .replace(/\b(passwort|password|passwd|pwd|token|secret|geheimnis|api[_-]?key|pin|code|sicherheitscode|einmalcode|verifizierungscode)\b\s+(ist|lautet|heißt|heisst|is)\s*[:=]?\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]')
-  .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|api[_-]?key|authorization|cookie|session[_-]?id|sessionid|jwt|otp|csrf|pin|sicherheitscode|benutzername|username)\b\s*[:=]\s*("[^"]*"|'[^']*'|\S+)/gi, '$1=[entfernt]');
+  .replace(/\b(authorization|basic)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]')
+  .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi, '[IBAN]')
+  .replace(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/g, '[Datum]')
+  .replace(/\b(geboren|geburtsdatum|birthdate|dob)\b\s*(am|ist)?\s*[:=]?\s*\d{4}-\d{2}-\d{2}\b/gi, '$1 [Datum]')
+  .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '[entfernt]')
+  .replace(/\b[0-9a-f]{16,}\b/gi, '[entfernt]')
+  .replace(/\b(token|secret|api[_-]?key|pin|code|sicherheitscode|einmalcode|verifizierungscode|bestätigungscode|bestaetigungscode)\b\s+(ist|lautet|heißt|heisst|is)\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]')
+  .replace(/-?\b\d{1,3}[.,]\d{3,}\s*[,;\/ ]\s*-?\d{1,3}[.,]\d{3,}\b/g, '[Standort]')
+  .replace(/\b(code|sicherheitscode|einmalcode|otp|pin)\s+(\d{4,8})\b/gi, '$1=[entfernt]')
+  .replace(/\b(nachricht|chat|message|privatnachricht)\s*[:=]\s*[^\n]{4,}/gi, '$1: [Inhalt]')
+  .replace(/\b(nachricht|privatnachricht|message)\s+(?:ist|lautet|war)\s+[^\n]{4,}/gi, '$1: [Inhalt]') /* 145 */
+  .replace(/\bchat\s+lautet\s+[^\n]{4,}/gi, 'chat: [Inhalt]')
+  .replace(/\+?\b0\d{2,4}(?:\.\d{3,}){1,3}\b/g,
+    (m) => m.replace(/\D/g, '').length >= 9 ? '[Telefon]' : m)
+  .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|geheim|zugangsdaten|api[_-]?key|auth|authorization|cookie|session[_-]?id|sessionid|session|sid|jwt|otp|csrf|xsrf|pin|sicherheitscode|iban|telefon|phone|handy|geburtsdatum|birthdate|e-?mail|benutzername|username|(?:bestaetigungs|bestätigungs|verifizierungs|reset|einmal)code)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi, '$1=[entfernt]') /* 145 ohne Doppelpunkt */
+  .replace(/\b(code|user|uid|id|konto|account)\s*[:=]\s*(?!\]\[)\S+/gi, '$1=[entfernt]')
+  .replace(/"[^"\n]*"/g, '"[Inhalt]"')
+  .replace(/„[^“\n]*“/g, '„[Inhalt]“')
+  .replace(/«[^»\n]*»/g, '«[Inhalt]»')
+  .replace(/(^|\s)'[^'\n]{4,80}'(?=\s|$|[.,;:!?)\]])/g, "$1'[Inhalt]'")
+  .replace(/\b(ich heiße|ich heisse|mein name ist|name ist)\s+[A-ZÄÖÜ][\wäöüß-]*(?:\s+[A-ZÄÖÜ][\wäöüß-]*)?/gi, '$1 [Name]')
+  .replace(/\b(user|nutzer|konto)\s+([A-Za-z]+[A-Z][A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*\d[A-Za-z0-9_.-]*|[A-Za-z0-9]+_[A-Za-z0-9_.-]+)\b/gi, '$1 [Name]')
+  .replace(/\b(user|nutzer)\d+\b/gi, '$1[Nummer]')
+  .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/\s]+/gi, '$1[entfernt]') /* 145 Token-Route */
+  .replace(/(\/(?:users|avatar|banner)\/)[^\/\s]+/gi, '$1[Name]')
+  .replace(/\b[A-ZÄÖÜ][\wäöüß-]*(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm)\s+\d+[a-z]?\b/gi, '[Adresse]')
+  .replace(/\b\d{5}\s+(?!(?:Coins|Diamanten|Fehler|Punkte|Nachrichten)\b)[A-ZÄÖÜ][\wäöüß-]+/g, '[Adresse]')
+  .replace(/@[A-Za-z0-9_.-]{2,}/g, '[Name]')
+  .replace(/\b(?:\d{4}[ -]){3}\d{4}\b/g, '[Karte]')
+  .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[IP]')
+  .replace(/-?\b\d{1,3}\.\d{3,}\b/g, '[Standort]')
+  .replace(/\+?\d[\d\s\/()-]{6,}\d(?!\d)(?!\s*(?:Coins|Diamanten)\b)/g,
+    (m) => m.replace(/\D/g, '').length >= 7 ? '[Telefon]' : m)
+  .replace(/\b\d{7,}\b/g, '[Nummer]')
+  .replace(/[A-Za-z0-9+/=_-]{24,}/g,
+    (m) => /^[A-Za-z]+$/.test(m) ? m : '[entfernt]')
+  .replace(/\?[^\s'"]*/g, '')
+  .replace(/\u0001(\d+)\u0002/g, (m, i) => paths145[+i] || ''); };
+/* 145/KI7 9963: Fehlerdatei auch an Titel-/Kopf-Formen
+   erkennen (klein, ohne (App), Kopf in Beschreibung) -
+   144 scrubte/normalisierte nur Kategorie fehlerdatei
+   oder Titel 'Fehlerdatei '/'Fehlerliste (App)', der Rest
+   lag roh als bug in der DB und fehlte im Admin-Filter. */
+const isFehlerdatei145 = (category, title, description) =>
+  supportCatKey(category) === 'fehlerdatei'
+  || /^(?:flivanto\s+)?fehler(?:datei|liste)\b/i
+    .test(String(title || '').trim())
+  || /^flivanto\s+fehlerdatei\b/i
+    .test(String(description || '').trim())
+  || /\nKeine Passwörter, keine privaten Inhalte\./
+    .test(String(description || ''));
+/* 145/KI7 9964: platform/app_version waren Freitext (40)
+   und lagen roh in DB/Anzeige - Passwort/Mail/Telefon ging
+   dort an jedem Scrub vorbei. Nur echte App-Formen
+   (Frontend: Android/iOS/Web, profil-vNN, Bot: bot +
+   Version) bleiben, Rest ehrlich null. */
+const supportPlatform145 = (v) => {
+  const t = cleanSupportText(v, 40);
+  const m = /^(android|ios|web|bot)$/i.exec(t);
+  if (m) return m[1].toLowerCase() === 'ios' ? 'iOS'
+    : m[1].toLowerCase() === 'bot' ? 'bot'
+    : m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+  const d = /^(Android|iOS|Web) (\d{2,5}x\d{2,5}) (online|offline)$/
+    .exec(t);
+  return d ? `${d[1]} ${d[2]} ${d[3]}` : null;
+};
+const supportAppVersion145 = (v) => {
+  const t = cleanSupportText(v, 40);
+  return /^(?:profil-v\d{1,6}|\d{4}\.\d{2}\.\d{2}-\d{1,4}|v?\d+(?:\.\d+){1,3}(?:-\d{1,4})?)$/
+    .test(t) ? t : null;
+};
 const cleanSupportDesc = (v, max) => sliceSafe122(String(v ?? '')
   .replace(/\r\n?/g, '\n')
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, ' ')
@@ -6560,7 +6698,10 @@ const SUPPORT_CAT_ALIAS = { bug: 'bug', fehler: 'bug',
   spiel: 'spiele', lives: 'live', chats: 'chat',
   wallet_shop: 'wallet', anmeldung_konto: 'login',
   fehlerdatei: 'fehlerdatei', fehlerliste: 'fehlerdatei',
-  fehler_datei: 'fehlerdatei', fehler_liste: 'fehlerdatei' }; // 139/9369
+  fehler_datei: 'fehlerdatei', fehler_liste: 'fehlerdatei',
+  /* 145/KI7: errorlog/fehlerlog-Altformen wie fehlerdatei. */
+  errorlog: 'fehlerdatei', error_log: 'fehlerdatei',
+  fehlerlog: 'fehlerdatei', fehler_log: 'fehlerdatei' }; // 139/9369
 const SUPPORT_STATUS_ALIAS = { open: 'open', offen: 'open',
   new: 'open', pending: 'reviewing', in_progress: 'reviewing',
   reviewing: 'reviewing', in_review: 'reviewing',
@@ -6607,18 +6748,26 @@ function supportView(r) {
             .replace(/^(?:🤖\s*)+/, '').trim() || null
         : null),
     is_test_bot: bot119,
-    category: supportCatKey(r.category) || 'unknown', /* 108/6256 */
+    /* 145/KI7: Alt-Fehlerdatei (Titel/Kopf) ehrlich als
+       fehlerdatei zeigen, Titel wie Beschreibung scrubben
+       (144 scrubte nur Beschreibung, Titel lag roh). */
+    category: isFehlerdatei145(r.category, r.title, r.description)
+      ? 'fehlerdatei' : (supportCatKey(r.category) || 'unknown'),
     // 142/9665: Alt-Fake-🤖-Titel Normaler nie als Bot zeigen.
-    title: bot119 ? cleanSupportText(r.title, 120)
-      : cleanSupportText(r.title, 120).replace(/🤖️?\s*/g, '').trim(),
+    title: bot119 ? cleanSupportText(
+        isFehlerdatei145(r.category, r.title, r.description)
+          ? scrubFehlerdatei143(r.title) : r.title, 120)
+      : cleanSupportText(
+          isFehlerdatei145(r.category, r.title, r.description)
+            ? scrubFehlerdatei143(r.title) : r.title, 120)
+          .replace(/🤖️?\s*/g, '').trim(),
     /* 143: Alt-Fehlerdatei (bis 142 als bug + schwache
        Client-Bereinigung) auch beim Lesen bereinigt. */
     description: cleanSupportDesc(
-      (supportCatKey(r.category) === 'fehlerdatei'
-        || /^(Fehlerdatei |Fehlerliste \(App\))/.test(String(r.title || '')))
+      isFehlerdatei145(r.category, r.title, r.description)
         ? scrubFehlerdatei143(r.description) : r.description, 2000),
-    app_version: r.app_version ? cleanSupportText(r.app_version, 40) : null,
-    platform: r.platform ? cleanSupportText(r.platform, 40) : null,
+    app_version: supportAppVersion145(r.app_version), /* 145 */
+    platform: supportPlatform145(r.platform), /* 145 */
     status: supportStatusKey(r.status) || 'unknown', /* 108/6256 */
     created_at: r.created_at, updated_at: r.updated_at || null };
 }
@@ -6648,21 +6797,26 @@ async function createBugReport(env, user, body) {
       'Meldung konnte nicht sicher gestartet werden. Bitte erneut versuchen. Es wurde nichts gesendet.');
   // 122/7666: category:''/null war still 'bug' - nur fehlend
   // darf Default sein, explizit leer ist ehrlich 400 unten.
-  const category = supportCatKey(body.category === undefined ? 'bug' : body.category);
-  const isFehler144 = category === 'fehlerdatei'
-    || /^(Fehlerdatei |Fehlerliste \(App\))/.test(
-      String(body.title || '').trim()); /* 144 Titel zaehlt auch */
+  let category = supportCatKey(body.category === undefined ? 'bug' : body.category);
+  const isFehler144 = isFehlerdatei145(category, body.title,
+    body.description); /* 145 Titel/Kopf zaehlt auch */
+  /* 145/KI7: Fehlerdatei ehrlich als fehlerdatei speichern
+     (Admin-Filter findet sie), nicht roh als bug/login. */
+  if (isFehler144 && category) category = 'fehlerdatei';
   const title = cleanSupportText(isFehler144
     ? scrubFehlerdatei143(body.title) : body.title, 100000);
   const description = cleanSupportDesc(isFehler144
     ? scrubFehlerdatei143(body.description) : body.description, 100000);
-  const appVersion130 = cleanSupportText(body.app_version, 100000) || null;
-  const platform130 = cleanSupportText(body.platform, 100000) || null;
+  /* 145/KI7: Laenge ehrlich pruefen, Wert nur Whitelist. */
+  const appVersionRaw145 = cleanSupportText(body.app_version, 100000);
+  const platformRaw145 = cleanSupportText(body.platform, 100000);
+  const appVersion130 = supportAppVersion145(appVersionRaw145);
+  const platform130 = supportPlatform145(platformRaw145);
   // 130/8465: Zeichen = Codepoints wie SQLite length() und
   // Frontend - 120 Emoji waren per UTF-16-Laenge abgelehnt.
   const cp130 = (v) => [...String(v || '')].length;
   if (cp130(title) > 120 || cp130(description) > 2000
-      || cp130(appVersion130) > 40 || cp130(platform130) > 40)
+      || cp130(appVersionRaw145) > 40 || cp130(platformRaw145) > 40)
     return fail(400, 'invalid_bug_report', 'Titel max. 120, Beschreibung max. 2000 Zeichen. Es wurde nichts gesendet.');
   // 134/8862: auch 🤖-/Klein-/Leerzeichen-Variante reserviert;
   // nur exakter Bot mit eigener Nummer + kanonischem Titel.
@@ -6707,8 +6861,8 @@ async function createBugReport(env, user, body) {
     const same = supportCatKey(row.category) === category
       && cleanSupportText(row.title, 100000) === title
       && cleanSupportDesc(row.description, 100000) === description
-      && (cleanSupportText(row.app_version, 100000) || null) === appVersion130
-      && (cleanSupportText(row.platform, 100000) || null) === platform130;
+      && supportAppVersion145(row.app_version) === appVersion130
+      && supportPlatform145(row.platform) === platform130; /* 145 */
     return same ? { row } : { conflict: true };
   };
   try {
@@ -7236,15 +7390,18 @@ async function listTestBots(env, actor, url = null) {
        AND lower(trim(u.username)) IN (${botNames119})
        AND lower(trim(u.email)) = lower(trim(u.username)) || '@${TEST_BOT_DOMAIN}'
      ORDER BY u.id ASC LIMIT ${TEST_BOT_MAX * 10 + 1}`); // 122/7662 Dubletten verdraengen keine Bots mehr still
-  const bots = rows.filter((r) => /^testbot([1-9]|[1-4]\d|50)$/.test(String(r.username || '').toLowerCase())
+  const bots = rows.filter((r) => /^testbot([1-9]|[1-4]\d|50)$/
+      .test(String(r.username || '').trim().toLowerCase()) /* 145 Trim */
     && String(r.email || '').trim().toLowerCase()
-      === `${String(r.username).toLowerCase()}@${TEST_BOT_DOMAIN}`) // 117/7165 exakt
-    .map((r) => ({ id: r.id, username: r.username,
+      === `${String(r.username).trim().toLowerCase()}@${TEST_BOT_DOMAIN}`) // 117/7165 exakt
+    .map((r) => ({ id: r.id, username: String(r.username).trim(),
       // 118/7265: 🤖 auch in der Admin-Liste erzwingen (umbenannter
       // Bot bleibt erkennbar, wie publicUser/safeDisplayName).
       // 139/9366: genau 1x 🤖 auch in der Bot-Liste.
-      display_name: '🤖 ' + (String(r.display_name || '')
-        .replace(/^(?:🤖\s*)+/, '').trim() || r.username || 'Test-Bot'),
+      // 145/KI7: Steuer-/Bidi-Zeichen + Laenge wie Support.
+      display_name: '🤖 ' + (cleanSupportText(r.display_name, 60)
+        .replace(/^(?:🤖\s*)+/, '').trim()
+        || String(r.username).trim() || 'Test-Bot'),
       email: r.email,
       email_verified: presentTs(r.email_verified_at),
       is_test_bot: true, bug_reports: Number(r.reports) || 0 }));
@@ -7944,7 +8101,7 @@ async function datingTestInner133(env, actor, method, path, body, url) {
       LEFT JOIN dating_test_swipes s ON s.profile_id=p.id AND s.admin_id=?1
       LEFT JOIN dating_test_matches m ON m.profile_id=p.id
         AND m.admin_id=?1 AND m.unmatched_at IS NULL
-      WHERE p.slot BETWEEN 1 AND 50 AND p.age BETWEEN ?2 AND ?3 AND p.distance_km<=?4
+      WHERE p.slot BETWEEN 1 AND 50 AND MIN(120,MAX(18,CAST(p.age AS INTEGER))) BETWEEN ?2 AND ?3 AND MIN(100,MAX(0,CAST(p.distance_km AS INTEGER)))<=?4 /*145/9930 wie View clampen*/
         AND (?5='' OR ?5='all' OR p.gender=?5)
         AND (?6=0 OR s.profile_id IS NULL)
       ORDER BY p.slot ASC LIMIT 50`, actor.id, ageMin, ageMax, maxKm,
@@ -8799,7 +8956,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/logout' && method === 'POST') {
       // Snapshot 85 (KI8, 3974/3977): all:true wurde still
       // ignoriert - nur dieses Geraet wurde abgemeldet.
-      if (body.all === true || body.all_sessions === true || body.all_devices === true || body.other_devices === true)
+      // 145/9903: all:"true" wurde still ignoriert (nur dieses
+      // Geraet abgemeldet = Fake fuer die Angabe).
+      if (['all', 'all_sessions', 'all_devices', 'other_devices']
+          .some((f) => body[f] !== undefined && body[f] !== false))
         return fail(400, 'logout_unsupported', 'Hier wird nur dieses Gerät abgemeldet; alle Geräte geht über „Überall abmelden“. Du bist noch angemeldet.');
       if (hasForeignField(body, ['all', 'all_sessions', 'all_devices', 'other_devices']))
         return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Du bist noch angemeldet.');
@@ -8816,7 +8976,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/logout-all' && method === 'POST') {
       // Snapshot 85 (KI8, 3974/3977): keep_current wurde still
       // ignoriert und auch dieses Geraet abgemeldet.
-      if (body.keep_current === true || body.except_current === true || body.keep_this_device === true)
+      if (['keep_current', 'except_current', 'keep_this_device'] // 145/9903
+          .some((f) => body[f] !== undefined && body[f] !== false))
         return fail(400, 'logout_all_unsupported', '„Überall abmelden“ meldet auch dieses Gerät ab; dieses Gerät behalten gibt es hier nicht. Es wurde nichts abgemeldet.');
       if (hasForeignField(body, ['keep_current', 'except_current', 'keep_this_device']))
         return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts abgemeldet.');
@@ -8844,7 +9005,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (!(await rateOk(env, user, `session-revoke:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
       // Snapshot 84 (KI8, 3874/3877): all:true wurde still
       // ignoriert - nur die eine Sitzung wurde abgemeldet.
-      if (body.all === true || body.all_sessions === true || body.revoke_all === true)
+      if (['all', 'all_sessions', 'revoke_all'] // 145/9903
+          .some((f) => body[f] !== undefined && body[f] !== false))
         return fail(400, 'session_revoke_unsupported', 'Hier wird nur die angegebene Sitzung abgemeldet; alle Geräte geht über „Überall abmelden“. Es wurde nichts abgemeldet.');
       if (hasForeignField(body, ['id', 'all', 'all_sessions', 'revoke_all']))
         return fail(400, 'field_unsupported', 'Diese Angabe gibt es hier nicht. Es wurde nichts abgemeldet.');
@@ -9151,7 +9313,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           chat: "lower(trim(b.category)) IN ('chat','chats','dating')",
           spiele: "lower(trim(b.category)) IN ('spiele','games','game','spiel')",
           profil: "lower(trim(b.category)) IN ('profil','profile')",
-          fehlerdatei: "lower(trim(b.category)) IN ('fehlerdatei','fehlerliste','fehler_datei','fehler_liste','fehler-liste','fehler datei','fehler liste')", // 139/9369, 144 fehler_liste
+          fehlerdatei: "(lower(trim(b.category)) IN ('fehlerdatei','fehlerliste','fehler_datei','fehler_liste','fehler-liste','fehler-datei','fehler datei','fehler liste','errorlog','error_log','error-log','fehlerlog','fehler_log','fehler-log') OR lower(trim(b.title)) LIKE 'fehlerdatei%' OR lower(trim(b.title)) LIKE 'fehlerliste%' OR lower(trim(b.title)) LIKE 'flivanto fehlerdatei%' OR lower(trim(b.description)) LIKE 'flivanto fehlerdatei%')", // 139/9369, 144/145 Altformen+Titel/Kopf
           sonstiges: "lower(trim(b.category)) IN ('sonstiges','sonstige','other')" }[category];
         /* 108/6258: Alt-Status in DB ('Open'/'pending') zaehlt
            zum kanonischen Filter, nicht unsichtbar. */
