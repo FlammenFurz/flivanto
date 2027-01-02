@@ -11,7 +11,7 @@
   var API = (root.getAttribute('data-api-base') || '/api').replace(/\/$/, '');
   var $ = function (s, el) { return (el || root).querySelector(s); };
   var state = { me: null, dating: null, friendsTab: 'friends', inboxTab: 'activity',
-                chat: null, chatPoll: null, cards: [], cardIdx: 0, loaded: {} };
+                chat: null, chatPoll: null, cards: [], cardIdx: 0, loaded: {}, datingUndo143: null }; /*143/9714*/
 
   /* ---------- Snapshot 71 (2561-2570): Zurueck = ein Schritt ----------
      Hats-Regel: Zurueck einmal schliesst genau eine Ebene
@@ -207,6 +207,11 @@
   var flvErrLog = [];
   var FLV_ERR_KEY = 'flivanto:errorLog:v1';
   function flvErrClean(v) {
+    /* 143/KI6: eine Bereinigung (fehler.js, im Head geladen) -
+       die Profil-Kopie liess Passwort lautet:, zitierte Inhalte,
+       Adresse, mein Name ist und [at]-Mail durch. Pfad-Regeln
+       der Kopie stehen jetzt auch in fehler.js. Fallback unten. */
+    if (window.flvCleanError) return window.flvCleanError(v);
     return String(v == null ? '' : v)
       .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[E-Mail]')
       .replace(/https?:\/\/[^\s'"]+/g, '[Link]')
@@ -374,7 +379,8 @@
   }
   function flvErrClear() {
     flvErrLog.length = 0;
-    try { localStorage.removeItem(FLV_ERR_KEY); } catch (e) {}
+    try { if (window.flvErrorClear) window.flvErrorClear();
+      else localStorage.removeItem(FLV_ERR_KEY); } catch (e) {} /* 143 */
     try { /* Zaehler im Hauptmenue (Eltern-Dokument) ehrlich 0 */
       var b = window.parent && window.parent !== window &&
         window.parent.document.getElementById('errCount');
@@ -1967,7 +1973,7 @@
       '" tabindex="-1">' +
       '<label class="flv-label" for="flv-img-file-' + kind + '">' + label +
       '</label><p class="flv-note">' + hint + '</p>' +
-      (cur ? '<div class="flv-img-current"><img alt="Aktuelles Bild" decoding="async" referrerpolicy="no-referrer" src="' +
+      (cur ? '<div class="flv-img-current"><img alt="Aktuelles Bild" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" src="' +
         esc(bustUrl(cur)) + '"' +
         (alt && alt !== cur ? ' data-alt-src="' + esc(bustUrl(alt)) + '"' : '') +
         '><span>Aktuell gespeichert</span></div>' : '') +
@@ -2076,7 +2082,7 @@
     /* 1813: Zuschnitt direkt ziehen (Touch/Maus) statt nur Regler. */
     var drag = null;
     canvas.addEventListener('pointerdown', function (ev) {
-      if (!img || busy) return;
+      if (!img || busy || ev.button > 0 || ev.isPrimary === false) return; /* 142/9623 Rechts-/Mittelklick zieht nicht */
       drag = { x: ev.clientX, y: ev.clientY,
         sx: Number(wrap.querySelector('[data-crop=x]').value),
         sy: Number(wrap.querySelector('[data-crop=y]').value) };
@@ -2146,11 +2152,11 @@
       }
       curImg.remove();
     });
-    /* 140/9452: wie Hero - Cache-404 ohne error-Event. */
+    /* 140/9452 + 142/9622: Cache-404 ohne error-Event -
+       auch externe https-URL (safeImgUrl laesst sie zu),
+       sonst bleibt kaputtes Icon statt Fallback/Retry. */
     if (curImg && curImg.complete && curImg.naturalWidth === 0 &&
-        (/^\/(api\/)?profile\/(avatar|banner)\//.test(
-          curImg.getAttribute('src') || '') ||
-         (curImg.getAttribute('src') || '').indexOf('data:') === 0)) {
+        curImg.getAttribute('src')) {
       curImg.dispatchEvent(new Event('error'));
     }
     function onPick(input) {
@@ -2333,7 +2339,17 @@
      Kopfleiste zeigte bis zum Neuladen das alte Bild. Nur nach
      geprueftem Server-Echo senden, nie optimistisch. */
   function notifyShellAvatar(url) {
+    /* 142/9623: ueberall frisch - Shell (iframe), gleiche
+       Seite (Event) und gecachte Freunde/Post/Dating-
+       Ansichten neu laden statt altes Bild zeigen. Nur
+       nach geprueftem Server-Echo (Aufrufer). */
+    state.loaded.friends = false;
+    state.loaded.inbox = false;
+    state.loaded.dating = false;
     try {
+      window.dispatchEvent(new CustomEvent(
+        'flivanto:avatar-updated',
+        { detail: { avatar_url: url || null } }));
       if (window.parent && window.parent !== window) {
         window.parent.postMessage(
           { type: 'flivanto:avatar-updated', avatar_url: url || null },
@@ -2387,7 +2403,7 @@
       return Promise.reject(new Error(
         'Bild konnte nicht sicher vorbereitet werden.'));
     }
-    return api('/profile/' + kind, { method: 'POST',
+    return api('/profile/' + kind, { method: 'POST', timeoutMs: 20000,
       body: { data_url: dataUrl } }).then(function (data) {
         /* Snapshot 61 (1561): alle Echo-Quellen pruefen - eine
            fremde/kaputte Erstquelle darf das eigene gueltige Echo
@@ -2494,7 +2510,7 @@
       (kind === 'avatar' ? '#flv-banner-remove' : '#flv-avatar-remove')))
       .filter(function (x) { return !x.disabled; });
     rmLocked.forEach(function (x) { x.disabled = true; });
-    api('/profile/' + kind, { method: 'DELETE' })
+    api('/profile/' + kind, { method: 'DELETE', timeoutMs: 8000 })
       .then(function (data) {
         var imgKey = kind === 'avatar' ? 'avatar_url' : 'banner_url';
         /* Snapshot 56 (1071/1072): ohne Echo-Feld kein Erfolgs-Toast. */
@@ -3014,7 +3030,7 @@
           '<button type="button" id="flv-hero-banner-btn" class="flv-banner' +
           (banner ? '' : ' flv-banner-empty') +
           '" aria-label="Banner ' + (banner ? 'ändern' : 'einrichten') + '">' +
-          (banner ? '<img alt="" decoding="async" referrerpolicy="no-referrer" data-hero-img="banner" src="' +
+          (banner ? '<img alt="" decoding="async" fetchpriority="low" referrerpolicy="no-referrer" data-hero-img="banner" src="' +
             esc(bustUrl(banner)) + '">' : '') +
           '<span class="flv-banner-cta">🌄 Banner ' +
           (banner ? 'ändern' : 'einrichten') + '</span></button>' +
@@ -3067,16 +3083,14 @@
               'data-profile-retry>Erneut versuchen</button></p>' : '') +
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
-          '<div class="flv-row"><button class="flv-btn' +
-          ((avatarUrl2(pv, me)) ? ' alt' : '') +
-          '" id="flv-avatar-btn">' +
-          ((avatarUrl2(pv, me))
-            ? '🖼️ Profilbild ändern / entfernen'
-            : '📷 Profilbild einrichten') +
-          '</button></div>' +
-          '' +
+          /* 142/9624: keine doppelte Profilbild-Zeile -
+             Hero-Bild (📷) + Profil bearbeiten reichen. */
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
-          ((state.dating && flagTrue(state.dating.profile_created)) || flagTrue(pv.dating_profile_created) ? 'Dating öffnen' : 'Dating-Profil erstellen') +
+          /* 142/9625: Status unbekannt (p fehlt) nie
+             'erstellen' behaupten - neutral oeffnen. */
+          ((state.dating && flagTrue(state.dating.profile_created)) || flagTrue(pv.dating_profile_created) ? 'Dating öffnen'
+            : !p && !(state.dating && 'profile_created' in state.dating)
+              ? 'Dating' : 'Dating-Profil erstellen') +
           '</button></div>' +
           '' +
           (!p ? '<p class="flv-note">⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt. <button type="button" class="flv-btn sm alt" data-profile-retry>Erneut versuchen</button></p>' : '') +
@@ -3125,9 +3139,6 @@
       var planBtn = $('#flv-plan-premium-btn');
       if (planBtn) planBtn.addEventListener('click', openPremiumShop);
       $('#flv-dating-btn').addEventListener('click', function () { show('dating'); });
-      $('#flv-avatar-btn').addEventListener('click', function () {
-        openProfileSetup('avatar');
-      });
       var heroBan = $('#flv-hero-banner-btn');
       if (heroBan) heroBan.addEventListener('click', function () {
         openProfileSetup('banner');
@@ -3220,10 +3231,10 @@
          eigenes Bild (Cache-404) meldet kein error mehr -
          ehrlich Retry/Notiz statt kaputtem Icon. */
       el.querySelectorAll('.flv-hero img').forEach(function (im) {
-        var isrc = im.getAttribute('src') || '';
+        /* 142/9622: auch externe https-Cache-404 ehrlich
+           in Retry/Fallback/Notiz, kein kaputtes Icon. */
         if (im.complete && im.naturalWidth === 0 &&
-            (/^\/(api\/)?profile\/(avatar|banner)\//.test(isrc) ||
-             isrc.indexOf('data:') === 0)) {
+            im.getAttribute('src')) {
           im.dispatchEvent(new Event('error'));
         }
       });
@@ -3411,7 +3422,7 @@
       (opts.imagesOnly
         ? '<p class="flv-note">⚠️ Details laden nicht – Bilder gehen trotzdem.</p>' : '') +
       imagePickerHtml('avatar', '🖼️ Profilbild',
-        'Max. 15 MB, quadratisch.',
+        'Quadratisch · max. 15 MB.',
         curAvatar, altAvatar) +
       (curAvatar
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
@@ -3429,12 +3440,11 @@
       '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(strVal(me.display_name).trim() ? me.display_name : strVal(p.display_name)) + '">' + /* 141/9551 */
       '<label class="flv-label" for="flv-f-bio">Bio <span class="flv-count" data-count-for="flv-f-bio"></span></label>' +
       '<textarea class="flv-textarea" id="flv-f-bio" maxlength="200">' + esc(bioText(me, p)) + '</textarea>' +
-      '<p class="flv-note">Max. 200 Zeichen, Zeilenumbrüche bleiben. Leer speichern entfernt die Bio.</p>' +
       '<label class="flv-label" for="flv-f-interests">Interessen (mit Komma trennen) <span class="flv-count" data-count-for="flv-f-interests"></span></label>' +
       '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(strVal(p.interests)) + '">' +
       '<label class="flv-label">🔗 Links <span class="flv-count" ' +
       'id="flv-links-count"></span></label>' +
-      '<p class="flv-note">Max. 5, nur https, neuer Tab.</p>' +
+      '<p class="flv-note">Max. 5 · nur https.</p>' +
       '<div id="flv-link-rows">' +
       (curLinks.length ? curLinks.map(linkRowHtml).join('') : linkRowHtml(null)) +
       '</div>' +
@@ -3449,7 +3459,6 @@
       '<label class="flv-check"><input type="checkbox" id="flv-f-distance"' +
       (optInFlag([p, me], 'show_distance') ? ' checked' : '') +
       '> Grobe Entfernung anderen zeigen (sonst versteckt)</label>' +
-      '<p class="flv-note">Benutzername/Geburtstag fest. Standort nie im Profil.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-f-save">Speichern</button>' +
       '<button class="flv-btn alt" id="flv-f-cancel">Abbrechen</button></div>'));
     /* Snapshot 83 (3770): Editor neu geoeffnet ersetzt den
@@ -4176,7 +4185,7 @@
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
-        '<span>Goldring + „Wer mag mich“ aktiv' +
+        '<span>Extras aktiv' + /* 142/9627 */
         (plan.until ? ' · bis ' +
           esc(fmtDate(new Date(plan.until).toISOString()).split(',')[0])
           : '') + '.</span>' +
@@ -4188,7 +4197,7 @@
     }
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
-      '<span>Nur Extra: Goldring + „Wer mag mich“.</span>' +
+      '<span>Premium nur Extra.</span>' + /* 142/9627 */
       '<button type="button" class="flv-btn sm" ' +
       'id="flv-plan-premium-btn">⭐ Premium ansehen</button></div>';
   }
@@ -5532,14 +5541,13 @@
       ? [oldAmt.selectionStart, oldAmt.selectionEnd] : null;
     walletState.clearExchange = false;
     body.innerHTML =
-      kvRow('🪙 Coins gesamt', fmtNum(w.coins),
+      kvRow('🪙 Coins', fmtNum(w.coins), /* 142/9626 */
         'data-wallet-val="coins"') +
-      kvRow('💎 Diamanten gesamt', fmtNum(w.diamonds),
+      kvRow('💎 Diamanten', fmtNum(w.diamonds),
         'data-wallet-val="diamonds"') +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur),
         'data-wallet-val="total"') +
-      '<p class="flv-note">Alles bis 0 nutzbar. Echtgeld aus – ' +
-      'Geschenke nur im Live.</p>' +
+      '<p class="flv-note">Alles bis 0 nutzbar · Echtgeld aus.</p>' + /* 142/9626 */
       /* 114/6858: kein manuelles Neuladen noetig, Zahlen
          kommen quasi live in place; Retry nur bei Fehler. */
       '' +
@@ -5557,8 +5565,8 @@
       '<select class="flv-select" id="flv-ex-dir">' +
       '<option value="coins_to_diamonds">Coins → Diamanten</option>' +
       '<option value="diamonds_to_coins">Diamanten → Coins</option></select>' +
-      '<label class="flv-label" for="flv-ex-amount">Betrag (Komma und Tausender-Punkte gehen, z. B. 1.000 oder 10,5)</label>' +
-      '<input class="flv-input" id="flv-ex-amount" type="text" inputmode="decimal" autocomplete="off">' + /* 5552 */
+      '<label class="flv-label" for="flv-ex-amount">Betrag</label>' +
+      '<input class="flv-input" id="flv-ex-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="z. B. 1.000 oder 10,5">' + /* 5552 + 142/9626 */
       /* Schnellbetraege; 'Max (alles)' = voller Stand. */
       '<div class="flv-chips flv-ex-quick">' +
       [10, 100, 1000].map(function (q) {
@@ -7045,7 +7053,7 @@
     var shopBal = function (cur, icon) {
       var total = usable(cur);
       if (total === null) return icon + ' –';
-      return icon + ' ' + fmtNum(total) + ' gesamt · alles benutzbar';
+      return icon + ' ' + fmtNum(total) + ' · bis 0 nutzbar'; /* 142/9626 */
     };
     var shopBalanceHtml = '<div class="flv-kv" id="flv-shop-balance">' +
       '<span>Dein Guthaben</span><b data-shop-balance>' +
@@ -7850,7 +7858,8 @@
   var SUPPORT_CATS = { bug: '🐞 Bug / Fehler',
     login: '🔑 Anmeldung / Konto', wallet: '🪙 Wallet / Shop',
     live: '🔴 Live', chat: '💬 Chat', spiele: '🎮 Spiele',
-    profil: '👤 Profil', sonstiges: '💬 Sonstiges' };
+    profil: '👤 Profil', fehlerdatei: '🗂️ Fehlerdatei',
+    sonstiges: '💬 Sonstiges' }; /* 143 */
   var SUPPORT_STATUS = { open: 'offen',
     reviewing: 'wird geprüft', fixed: 'behoben',
     closed: 'geschlossen' };
@@ -7909,7 +7918,9 @@
       banner: 'profil', profilbild: 'profil',
       freunde: 'chat', download: 'sonstiges',
       admin: 'sonstiges', news: 'sonstiges',
-      einstellungen: 'profil' };
+      einstellungen: 'profil', fehlerdatei: 'fehlerdatei',
+      fehlerliste: 'fehlerdatei', fehler_datei: 'fehlerdatei',
+      fehler_liste: 'fehlerdatei' }; /* 143 wie Backend */
     return Object.prototype.hasOwnProperty.call(alias, k)
       ? alias[k] : null;
   }
@@ -8381,7 +8392,7 @@
         return toast('Konto gewechselt – bitte Support neu laden. ' +
           'Es wurde nichts gesendet.');
       errSending = true; errAdminBtn.disabled = true;
-      var payload = { category: 'bug',
+      var payload = { category: 'fehlerdatei', /* 143 Admin-Filter */
         title: 'Fehlerliste (App)',
         description: flvErrText(1900),
         platform: supportPlatform(),
@@ -11306,7 +11317,7 @@
           if (!uid) return toast('Melden gerade nicht möglich.');
           var reason = prompt('Warum meldest du diese Person?');
           if (!reason) return;
-          api('/report', { method: 'POST', body: {
+          api('/report', { method: 'POST', timeoutMs: 8000, body: {
             target_user_id: uid, reason: 'other',
             details: reason.slice(0, 500), context: 'chat' } })
             .then(function (r2) {
@@ -11320,7 +11331,7 @@
             ? intVal((conv.user || {}).id) : null;
           if (!uid) return toast('Blockieren gerade nicht möglich.');
           if (!confirm('Diese Person blockieren? Match und Chat enden.')) return;
-          api('/block', { method: 'POST', body: { target_user_id: uid } })
+          api('/block', { method: 'POST', timeoutMs: 8000, body: { target_user_id: uid } })
             .then(function (r2) {
               if (!echoOk(r2)) throw new Error('Server hat das Blockieren nicht bestätigt.');
               toast('Blockiert.'); closeChat();
@@ -11345,7 +11356,7 @@
   }
   /* Snapshot 92 (4655): Dating-Karten nur echt (gueltige ID,
      Name, Alter 18-120 falls angegeben), Dubletten einmal. */
-  function datingCards(list) {
+  function datingCards(list, allowNoCity143) { /*143/9712*/
     var seen = {};
     return arrOf(list).filter(function (c) {
       var id = validId(c.id) ? intVal(c.id)
@@ -11363,7 +11374,7 @@
         legacyBotFlag(c.blocked_by_me) || legacyBotFlag(c.is_blocked);
       if (!id || seen[id] || !strVal(c.username).trim() || ineligible ||
           age == null || age < 18 || age > 120 ||
-          !datingCardCity(c)) return false;
+          (!allowNoCity143 && !datingCardCity(c))) return false; /*143/9712*/
       seen[id] = true; c.id = id; return true;
     });
   }
@@ -11400,7 +11411,7 @@
   }
   function loadDating() {
     var el = $('#flv-view-dating'); loading(el);
-    api('/dating/profile').then(function (r) {
+    api('/dating/profile', { timeoutMs: 8000 }).then(function (r) {
       if (!echoOk(r) || !r.profile || typeof r.profile !== 'object' ||
           Array.isArray(r.profile)) {
         throw new Error('Dating konnte nicht geladen werden.');
@@ -11520,7 +11531,7 @@
         /* Grober Standort ist schon gespeichert: ein Schritt, kein GPS. */
         btn.disabled = true; btn.textContent = 'Wird gespeichert …';
         fields.dating_visible = true;
-        api('/dating/profile', { method: 'POST', body: fields })
+        api('/dating/profile', { method: 'POST', timeoutMs: 8000, body: fields })
           .then(function (r) {
             /* 87 (4156): an nur mit Echo profile_created+visible */
             if (!echoOk(r) || r.profile_created !== true ||
@@ -11539,7 +11550,7 @@
       navigator.geolocation.getCurrentPosition(function (pos) {
         btn.textContent = 'Wird gespeichert …';
         fields.dating_visible = false;
-        api('/dating/profile', { method: 'POST', body: fields })
+        api('/dating/profile', { method: 'POST', timeoutMs: 8000, body: fields })
           .then(function (r) {
             if (!echoOk(r) || r.profile_created !== true) {
               throw new Error('Server hat das Dating-Profil nicht bestätigt.');
@@ -11552,7 +11563,7 @@
             if (!isFinite(lat110) || !isFinite(lon110) ||
                 lat110 < -90 || lat110 > 90 || lon110 < -180 || lon110 > 180)
               throw new Error('Standort gerade nicht verfügbar. Es wurde kein Standort gespeichert.');
-            return api('/dating/location', { method: 'POST', body: {
+            return api('/dating/location', { method: 'POST', timeoutMs: 8000, body: {
               latitude: coarse(lat110), longitude: coarse(lon110) } });
           })
           .then(function (r) {
@@ -11560,7 +11571,7 @@
               throw new Error('Server hat den Standort nicht bestätigt.');
             }
             stage = 2;
-            return api('/dating/profile', { method: 'POST', body: { dating_visible: true } });
+            return api('/dating/profile', { method: 'POST', timeoutMs: 8000, body: { dating_visible: true } });
           })
           .then(function (r) {
             if (!echoOk(r) || r.profile_created !== true ||
@@ -11588,7 +11599,7 @@
     var del = $('#flv-d-delete');
     if (del) del.addEventListener('click', function () {
       if (!confirm('Dating-Profil wirklich löschen? Matches und Chats enden.')) return;
-      api('/dating/profile', { method: 'DELETE' })
+      api('/dating/profile', { method: 'DELETE', timeoutMs: 8000 })
         .then(function (r) {
           if (!echoOk(r) || r.profile_created !== false ||
               r.dating_visible !== false) {
@@ -11614,7 +11625,7 @@
     btn.addEventListener('click', function () {
       var list = $('#flv-likes-list', el);
       btn.disabled = true; btn.textContent = 'Lädt …';
-      api('/dating/likes').then(function (r) {
+      api('/dating/likes', { timeoutMs: 8000 }).then(function (r) {
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
         if (!echoOk(r)) throw new Error('Server hat das nicht bestätigt.');
         var countN = intVal(r.count);
@@ -11636,7 +11647,7 @@
         if (!Array.isArray(r.profiles)) {
           throw new Error('Server hat das nicht bestätigt.');
         }
-        var profiles = datingCards(r.profiles); /* 4656 */
+        var profiles = datingCards(r.profiles, true); /*143/9712 Likes Stadt=null*/ /* 4656 */
         if (profiles.length > count && !isTrunc(r)) {
           count = profiles.length; countLabel = String(count);
         }
@@ -11660,8 +11671,7 @@
           profiles.map(function (c) {
             var meta = [intVal(c.age) != null && intVal(c.age) >= 18 &&
               intVal(c.age) <= 120 ? intVal(c.age) + ' Jahre' : '',
-              datingCardCity(c) ? '📍 ' + datingCardCity(c) : '',
-              datingCardDistance(c)].filter(Boolean).join(' · ');
+              ].filter(Boolean) /*143/9712 Standort nur Swipe*/.join(' · ');
             return '<div class="flv-person">' + avatar(c, true) +
               '<div class="who"><b>' + esc(safeDisplayName(c)) +
               (flagTrue(c.super_like) ? ' 💘' : '') + '</b>' +
@@ -11677,14 +11687,14 @@
           list.querySelectorAll('[data-like-back="' + id + '"],' +
             '[data-like-no="' + id + '"]')
             .forEach(function (x) { x.disabled = true; });
-          api('/dating/swipe', { method: 'POST', body: {
+          api('/dating/swipe', { method: 'POST', timeoutMs: 8000, body: {
             to_user_id: id, liked: liked, super_like: false } })
             .then(function (r2) {
               if (!echoOk(r2)) throw new Error('Server hat deine Entscheidung nicht bestätigt.');
               /* 4758: Match nur mit echter match_id, Flag allein
                  ist kein Match-Beweis. */
               toast(validId(r2.match_id)
-                ? '💘 Match! Sprachnachrichten gehen im Posteingang.'
+                ? '💘 Match! Schreiben + Sprachnachricht im Posteingang.' /* 142/9625 */
                 : liked ? '❤️ Like gesendet.' : '✕ Weiter.');
               btn.click();
             }).catch(function (e) {
@@ -11716,7 +11726,7 @@
     var dragId = null; /* 129/8344 ein Finger, Cancel != Entscheidung */
     card.style.touchAction = 'pan-y'; /* 129/8344 Seite scrollt weiter */
     card.addEventListener('pointerdown', function (ev) {
-      if (dragging) return;
+      if (dragging || ev.button > 0 || ev.isPrimary === false) return; /* 142/9623 */
       if (ev.target.closest('button, a, input, select, textarea')) return;
       dragging = true; dragId = ev.pointerId;
       dx = 0; dy = 0; startX = ev.clientX; startY = ev.clientY;
@@ -11748,17 +11758,55 @@
   }
   function datingDiscover(el) {
     loading(el);
-    api('/dating/discover').then(function (r) {
+    api('/dating/discover', { timeoutMs: 8000 }).then(function (r) {
       if (!echoOk(r) || !Array.isArray(r.profiles)) {
         throw new Error('Dating-Profile konnten nicht geladen werden.');
       } /* 4655 */
       state.cards = datingCards(r.profiles); state.cardIdx = 0;
+      /*143/9714 Undo auch nach Reload (Server-Stand), nur
+        wenn lokal keine frischere Entscheidung steht.*/
+      if (!state.datingUndo143 && flagTrue(r.can_undo) &&
+          r.last_swipe && validId(r.last_swipe.to_user_id)) {
+        state.datingUndo143 = { id: intVal(r.last_swipe.to_user_id),
+          idx: null };
+      }
       renderCard(el);
     }).catch(function (e) {
       if (e.code === 'dating_profile_required' || e.code === 'dating_not_active' ||
           e.code === 'dating_location_required') { refresh('dating'); return; }
       fail(el, e, 'dating');
     });
+  }
+  /*143/9714 Undo fehlte in der Profil-Dating-Ansicht komplett
+    (Chat hatte es). Nur letzte Entscheidung, Server prueft
+    Match-Start; Erfolg erst mit Echo undone:true.*/
+  function bindDatingUndo143(el) {
+    var b = $('#flv-sw-undo', el);
+    if (!b) return;
+    b.addEventListener('click', function () {
+      var u = state.datingUndo143;
+      if (!u || b.disabled) return;
+      b.disabled = true;
+      api('/dating/swipe/undo', { method: 'POST', timeoutMs: 8000,
+        body: { to_user_id: u.id } }).then(function (r) {
+        if (!echoOk(r) || r.undone !== true) {
+          throw new Error('Server hat das Zurücknehmen nicht bestätigt.');
+        }
+        state.datingUndo143 = null;
+        toast('↩️ Entscheidung zurückgenommen.');
+        if (u.idx != null && state.cards[u.idx] &&
+            intVal(state.cards[u.idx].id) === u.id) {
+          state.cardIdx = u.idx; renderCard(el);
+        } else refresh('dating');
+      }).catch(function (e) {
+        b.disabled = false; toast(e.message);
+      });
+    });
+  }
+  function datingUndoHtml143() {
+    return '<div class="flv-row"><button class="flv-btn alt" ' +
+      'id="flv-sw-undo"' + (state.datingUndo143 ? '' : ' disabled') +
+      '>↩️ Letzte Entscheidung zurück</button></div>';
   }
   function renderCard(el) {
     var c = state.cards[state.cardIdx];
@@ -11767,14 +11815,26 @@
       el.innerHTML = empty('💘', 'Gerade keine weiteren Profile in deiner Nähe.') +
         likesBoxHtml() +
         '<div class="flv-card"><div class="flv-row">' +
-        '<button class="flv-btn" id="flv-d-reload">Neu laden</button></div>' + off + '</div>';
+        '<button class="flv-btn" id="flv-d-reload">Neu laden</button></div>' +
+        datingUndoHtml143() + off + '</div>'; /*143/9714*/
       $('#flv-d-reload', el).addEventListener('click', function () { refresh('dating'); });
-      bindLikes(el);
+      bindLikes(el); bindDatingUndo143(el);
       return bindDatingOff(el);
     }
     /* Snapshot 70 (2461): Dating-Foto nur als gepruefte Bild-URL
        (kein lokaler/fremder Probe-Abruf ueber photos[0]). */
-    var photo = safeImgUrl((c.photos && c.photos[0]) || c.avatar_url);
+    /* 142/9621: kaputtes photos[0] (Junk/Objekt) darf das
+       echte Profilbild nicht verstecken - alle Fotos, dann
+       Avatar-Aliase; erst dann ehrlich Initiale. */
+    var photo142 = null;
+    (Array.isArray(c.photos) ? c.photos : []).forEach(function (ph) {
+      if (photo142) return;
+      photo142 = safeImgUrl(ph) || (ph && typeof ph === 'object'
+        ? safeImgUrl(ph.url) || safeImgUrl(ph.avatar_url) ||
+          safeImgUrl(ph.photo_url) : null);
+    });
+    var ownDatingImg143=function(u){return u&&/^\/(api\/)?(media|profile\/(avatar|banner))\//.test(u)?u:null}; /*143/9718 nur eigener Pfad*/
+    var photo = ownDatingImg143(photo142) || ownDatingImg143(avatarUrlOf(c));
     var ageN = intVal(c.age);
     var cardCity = datingCardCity(c);
     var meta = [ageN != null && ageN >= 18 && ageN <= 120
@@ -11785,7 +11845,7 @@
     el.innerHTML =
       '<div class="flv-card flv-dcard"><div class="flv-dphoto">' +
       (photo
-        ? '<img alt="" decoding="async" referrerpolicy="no-referrer" data-initial="' +
+        ? '<img alt="" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" data-initial="' +
           initial(c.display_name || c.username) + '" src="' + esc(photo) + '">'
         : initial(c.display_name || c.username)) + '</div>' +
       '<div class="flv-dbody"><div class="flv-name">' + esc(safeDisplayName(c)) + testBotBadge(c) + '</div>' + /* 107/6157 */
@@ -11797,15 +11857,16 @@
       '<div class="flv-swipe"><button id="flv-sw-no" aria-label="Nein">✕</button>' +
       '<button id="flv-sw-super" class="super" aria-label="Super-Herz">⭐</button>' +
       '<button id="flv-sw-yes" class="like" aria-label="Gefällt mir">❤️</button></div>' +
+      datingUndoHtml143() + /*143/9714*/
       '<div class="flv-row"><button class="flv-btn alt" id="flv-sw-report">Melden</button>' +
       '<button class="flv-btn alt" id="flv-sw-block">Blockieren</button></div>' +
-      '<p class="flv-note">Karte ziehen: rechts ❤️ Like, links ✕ Nein. Sprachnachricht geht erst nach Match, Text nie.</p>' +
+      '<p class="flv-note">Ziehen: → ❤️ · ← ✕ · ↑ ⭐</p>' + /* 142/9625 Text+Voice nach Match, kein 'Text nie' */
       off + '</div></div>' + likesBoxHtml();
     var swipe = function (liked, superLike) {
       ['#flv-sw-no', '#flv-sw-super', '#flv-sw-yes'].forEach(function (id) {
         var b = $(id, el); if (b) b.disabled = true;
       });
-      api('/dating/swipe', { method: 'POST', body: {
+      api('/dating/swipe', { method: 'POST', timeoutMs: 8000, body: {
         to_user_id: Number(c.id || c.user_id), liked: liked, super_like: !!superLike } })
         .then(function (r) {
           /* 87 (4158): match:'false' ist kein Match */
@@ -11814,16 +11875,17 @@
           }
           if (flagTrue(r.match) || flagTrue(r.matched) ||
               validId(r.match_id)) {
-            toast('💘 Match! Ihr könnt jetzt im Posteingang Sprachnachrichten senden.');
+            toast('💘 Match! Schreiben + Sprachnachricht im Posteingang.'); /* 142/9625 */
             state.loaded.inbox = false;
           }
+          state.datingUndo143 = { id: intVal(c.id), idx: state.cardIdx }; /*143/9714*/
           state.cardIdx++; renderCard(el);
         }).catch(function (e) {
-          if (e.status === 409) {
+          if (e.status === 409) { state.datingUndo143 = null; /*143/9714*/
             toast('Deine Entscheidung zu diesem Profil steht schon.');
             state.cardIdx++; renderCard(el); return;
           }
-          if (e.status === 404) { /* 129/8344 veraltete Karte weg */
+          if (e.status === 404) { state.datingUndo143 = null; /*143/9714 129/8344 veraltete Karte weg*/
             toast('Dieses Profil ist nicht mehr verfügbar.');
             state.cardIdx++; renderCard(el); return;
           }
@@ -11838,13 +11900,13 @@
         });
     };
     bindSwipeGesture($('.flv-dcard', el), swipe);
-    bindLikes(el);
+    bindLikes(el); bindDatingUndo143(el); /*143/9714*/
     $('#flv-sw-no').addEventListener('click', function () { swipe(false); });
     $('#flv-sw-yes').addEventListener('click', function () { swipe(true); });
     $('#flv-sw-super').addEventListener('click', function () { swipe(true, true); });
     $('#flv-sw-block').addEventListener('click', function () {
       if (!confirm('Diese Person blockieren?')) return;
-      api('/block', { method: 'POST', body: { target_user_id: Number(c.id || c.user_id) } })
+      api('/block', { method: 'POST', timeoutMs: 8000, body: { target_user_id: Number(c.id || c.user_id) } })
         .then(function (r) {
           if (!echoOk(r)) throw new Error('Server hat das Blockieren nicht bestätigt.');
           toast('Blockiert.'); state.cardIdx++; renderCard(el);
@@ -11854,7 +11916,7 @@
     $('#flv-sw-report').addEventListener('click', function () {
       var reason = prompt('Warum meldest du dieses Profil?');
       if (!reason) return;
-      api('/report', { method: 'POST', body: {
+      api('/report', { method: 'POST', timeoutMs: 8000, body: {
         target_user_id: Number(c.id || c.user_id), reason: 'other',
         details: reason.slice(0, 500), context: 'dating' } })
         .then(function (r) {
@@ -11870,7 +11932,7 @@
     if (!b) return;
     b.addEventListener('click', function () {
       if (!confirm('Dating ausschalten? Matches und Chats enden und dein grober Standort wird gelöscht.')) return;
-      api('/dating/profile', { method: 'POST', body: { dating_visible: false } })
+      api('/dating/profile', { method: 'POST', timeoutMs: 8000, body: { dating_visible: false } })
         .then(function (r) {
           if (!echoOk(r) || r.dating_visible !== false) {
             throw new Error('Server hat Dating-aus nicht bestätigt.');
@@ -12239,7 +12301,7 @@
 
   /* ---------- Start: Dating nur mit eigenem Dating-Profil sichtbar ---------- */
   $('#flv-dating-tab').hidden = true;
-  api('/dating/profile').then(function (r) {
+  api('/dating/profile', { timeoutMs: 8000 }).then(function (r) {
     if (!echoOk(r)) return; /* 4655: Tab nur mit ok-Echo */
     /* 133/8785: spaete Start-Antwort ueberschreibt keinen
        neueren Stand (Loeschen/Erstellen/Konto-Wechsel). */
