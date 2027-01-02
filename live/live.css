@@ -1,4 +1,4 @@
-/* 148 (KI5 10241): Fullscreen-Desktop Panel an 9:16-Buehne verankert, Grid20/71 Geschenke nur Live unveraendert. */
+/* 149 (KI4 10331-10340): Ziel -145. Overlay: Tools-Menue/Gast-Balken nie unter Dock-Spalte bzw. aus dem Bild. */
 :root{
   color-scheme:dark;
   --bg:#080716;--panel:#121126;--panel2:#191736;--line:rgba(255,255,255,.12);
@@ -2301,4 +2301,19 @@ body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),trans
    9:16-Buehne statt am Fensterrand (Chat/Dock schon dort). */
 @media (min-width:900px){
   body.in-room .panel{right:calc((100vw - min(100vw,56.25dvh))/2 + 8px)}
+}
+/* 149 (10334 Overlay): Tools-Menue haengt links an der Dock-Spalte
+   (rechts 8px + 40px Knopf + 10px Abstand) - feste 300px ragten
+   auf 320px-Geraeten links aus dem Bild (Inhalt abgeschnitten).
+   Gast-Balken/Reconnect enden vor der Symbol-Spalte statt darunter
+   (Annehmen/Ablehnen sonst verdeckt). Kleine Symbole unveraendert. */
+body.in-room .tools-menu{width:min(300px,calc(100vw - 66px))}
+body.in-room .guest-req-bar{right:calc(var(--sar,0px) + 58px)}
+body.in-room .reconnect-bar{max-width:calc(100% - 82px)}
+@media(max-height:500px){
+  /* Querformat: 6 Symbole + Chat + Stage-Top muessen in ~360px
+     Hoehe passen, sonst deckt die Spalte Zuschauer/X oben rechts. */
+  body.in-room .controls{gap:4px}
+  body.in-room .control{flex-basis:30px;width:30px;height:30px;font-size:14px}
+  body.in-room .control-dock{bottom:calc(var(--sab,0px) + var(--kb,0px) + 52px)}
 }

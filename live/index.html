@@ -1,18 +1,14 @@
 <!doctype html>
 <html lang="de">
-<head><script src="/fehler.js?v=144"></script><link rel="stylesheet" href="/ui148.css?v=144"><script src="/ui148.js?v=144" defer></script>
-<head><link rel="stylesheet" href="/ui148.css?v=144">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<head><meta charset="utf-8"><link rel="stylesheet" href="/ui148.css?v=144">
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta name="theme-color" content="#060218">
-  <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=144" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=144"><link rel="manifest" href="/manifest.webmanifest?v=144">
-  <link rel="stylesheet" href="./live.css?v=144">
-  <!-- Snapshot 147 (KI5, 10141-10150): Version 2027.01.02-143, Refs ?v=144, Fullscreen Chat-Overlay kleine Symbole Grid bis 20, 71 Geschenke nur Live, Wortfilter normalisiert/Rate-Limit/Mute/Kick sofort, TURN ehrlich (turns nur TCP), Kamera/Mic Hintergrund-Stopp, genau 1 Live. -->
-  <!-- Snapshot 146 (KI5, 10041-10050): Fullscreen-Fehler nur eigenes Element + Dock an 9:16-Buehne, Follow nur Symbol, Grid-Kacheln min-width:0 bis 20, Geschenk-/Herz-Echo strikt, Auto-Liste ohne ended/Junk-ID, Zuschauer nur echte Zahlen, Shell-versteckt stoppt Kamera/Mikro (Intersection), TURN turns nur TCP + Zugangsdaten ohne Steuerzeichen, Lobby-Avatar nur host_id. ?v=144 Integrator bumpt auf 142. -->
-  <!-- Snapshot 145 (KI5, 9941-9950): Fullscreen-Methode frisch + WebKit-Fallback, F nie bei IME/Textbox, Grid20 Avatar/Label an Buehnenbreite, 71 Geschenke stabiler Retry + Konto-Pending, Auto-Live kaputte Zeile killt Liste nicht, TURN eingerichtet statt aktiv + Env-Validierung, Chat-Eingabe min. 72px auf 320px. ?v=144 Integrator bumpt. -->
+<head><meta charset="utf-8">
+<!-- Snapshot149 KI9 10381-10390: Kopf repariert (1x head/Charset/Viewport, ui150.css 1x statt 3x), Ziel -145 Integrator. -->
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#060218">
+<title>Flivanto Live · Spiele</title>
+<style>html{background:#0b0618;color-scheme:dark}</style><script>/*149/KI9 Anzeige frueh (Prefs inkl. Preset/Kontrast/Dezent, kein Flackern)*/try{var s149=JSON.parse(localStorage.getItem('flv:prefs146:v1')||'{}');var h149=document.documentElement;if(['normal','large','xlarge'].includes(s149.font))h149.dataset.flvFont=s149.font;h149.dataset.flvContrast=s149.contrast?'on':'off';h149.dataset.flvDiscreet=s149.discreet?'on':'off';if(['neon','pink','purple','cyan'].includes(s149.preset))h149.dataset.flvPreset=s149.preset}catch(e){}</script>
+<script src="/fehler.js?v=146"></script><link rel="stylesheet" href="/ui150.css?v=146"><script src="/ui150.js?v=146" defer></script>
+<link rel="icon" href="/icon.svg?v=146" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=146"><link rel="manifest" href="/manifest.webmanifest?v=146">
+<link rel="stylesheet" href="./live.css?v=146">
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -231,16 +227,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="../games/mensch3d148.js?v=144"></script>
-  
-  <script src="./games.js?v=144"></script>
-  <script src="./live.js?v=144"></script>
-  
-  <!-- 148: totes ./games.js entfernt (Datei in 147 geloescht, 404; Spiele-Katalog kommt aus mensch3d148.js, genau 8 Spiele) -->
-  
-  
-  
-  
-  
+  <script src="../games/mensch3d150.js?v=146"></script>
+  <script src="./live.js?v=146"></script>
 </body>
 </html>

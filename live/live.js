@@ -4,11 +4,15 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  /* 148 (KI5 10241-10250): Fullscreen/Grid20/71 nur Live,
-     Wortfilter/Mute auch Frage+Geschenk-Text, Rate-429
-     aktionsspezifisch ohne Global-Pause, Haupt-Admin nie
-     Mute/Kick, Kamera/Mic Hintergrund auch Lobby-Vorschau,
-     TURN-Credentials nie aus Lobby, TURN fehlt ehrlich. */
+  /* 149 (KI4 10331-10340, Ziel -145): Fullscreen-Dialog-Umzug
+     ohne Arm-/Fokus-Verlust, Grid20 stale Gast zaehlt nie als
+     20.+1 (Server), 71 nur Live, Overlay-Tools/Gast-Balken,
+     Wortfilter Alt-1-Zeichen wirkungslos, Rate auch Lobby/
+     Poll/Events + Aktions-429 pausiert nur Poll/Heartbeat,
+     Mute/Kick-Textflaechen + Aufraeumen, TURN-Host/IPv6/
+     Credential streng, Mic/Cam-Tipp schaltet ehrlich an,
+     Shell-versteckt bleibt auch nach App-Vordergrund aus.
+     TURN fehlt weiter ehrlich (kein Server eingerichtet). */
   const MAX_PEOPLE = 20; // Snapshot 127 (KI2, 8111-8120), Version 2027.01.01-123 (unveraendert)
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
@@ -54,7 +58,7 @@
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
     modArm146:{kind:'',id:0,at:0}, modBusy146:new Set(), eventsAt146:0, eventsLoading146:false, // 146 Zusatz Host/Mod + Events
     mediaAutoRetryAt:0, hintTimer:null, giftArm:{name:'',at:0}, giftArmTimer:null,
-    chatNew140:0, roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, roomsNextAttemptAt:0, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
+    chatNew140:0, roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, roomsNextAttemptAt:0, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, shellHidden149:false, pollRateUntil149:0, heartbeatRateUntil149:0, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -922,8 +926,27 @@
       const m = /^(stun|turn|turns):(\[(?:[0-9a-fA-F:]+|::ffff:(?:\d{1,3}\.){3}\d{1,3})\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?(\?transport=(?:udp|tcp))?$/i.exec(u);
       if(!m) return false;
       // 148: IPv4-Oktette 0-255 wie Server (999... kein TURN)
+      // 149: Hostname-Labels + IPv6-Gruppen echt pruefen wie
+      // Server - a.-b.com / [1::2::3] / [:::] meldeten TURN,
+      // RTCPeerConnection warf bzw. DNS scheiterte still.
       const host148 = m[2].replace(/^\[|\]$/g,'').replace(/^::ffff:/i,'');
-      if(/^[0-9.]+$/.test(host148) && !(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host148) && host148.split('.').every(o=>Number(o)<=255))) return false;
+      if(m[2].startsWith('[')){
+        const v6 = m[2].slice(1,-1).toLowerCase();
+        const v4tail = v6.startsWith('::ffff:') ? v6.slice(7) : '';
+        if(v4tail){ if(!(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v4tail)
+          && v4tail.split('.').every(o=>Number(o)<=255))) return false; }
+        else{
+          const halves = v6.split('::');
+          if(halves.length > 2) return false;
+          const groups = halves.flatMap(h=>h ? h.split(':') : []);
+          if(groups.some(g=>!/^[0-9a-f]{1,4}$/.test(g))) return false;
+          if(halves.length === 1 && groups.length !== 8) return false;
+          if(halves.length === 2 && groups.length > 7) return false;
+        }
+      }else if(/^[0-9.]+$/.test(host148)){
+        if(!(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host148) && host148.split('.').every(o=>Number(o)<=255))) return false;
+      }else if(host148.length > 253 || host148.split('.').some(l=>!l
+          || l.length > 63 || l.startsWith('-') || l.endsWith('-'))) return false;
       if(m[1].toLowerCase() === 'stun' && m[4]) return false; // STUN kennt kein ?transport
       // 146 (10048): turns (TLS) nur TCP - udp wirft in RTCPeerConnection
       if(m[1].toLowerCase() === 'turns' && /transport=udp/i.test(m[4] || '')) return false;
@@ -935,10 +958,12 @@
         + (transport ? transport.toLowerCase() : ''));
     for(const srv of servers.slice(0,128)){ // 145 (9945) TURN auch hinter 32 STUN-Zeilen finden, Liste bleibt gedeckelt
       if(!srv || typeof srv !== 'object') continue;
-      const hasCred138 = typeof srv.username === 'string' && srv.username.trim().length >= 1
-        && srv.username.length <= 512 && !/[\u0000-\u001f\u007f]/.test(srv.username) // 146 (10048)
-        && typeof srv.credential === 'string' && srv.credential.trim().length >= 1
-        && srv.credential.length <= 512 && !/[\u0000-\u001f\u007f]/.test(srv.credential);
+      // 149: Leerzeichen am Rand = kaputte Zugangsdaten (Auth
+      // scheitert, Anzeige sagte trotzdem TURN eingerichtet).
+      const credOk149 = s => typeof s === 'string' && s.length >= 1
+        && s.length <= 512 && s === s.trim()
+        && !/[\u0000-\u001f\u007f]/.test(s);
+      const hasCred138 = credOk149(srv.username) && credOk149(srv.credential);
       const urls = [...new Set((Array.isArray(srv.urls) ? srv.urls : [srv.urls])
         .filter(u=>iceUrlOk138(u) && (hasCred138 || !/^turns?:/i.test(u)))
         .map(iceNorm145))].slice(0,8); // 145 Dubletten fressen keine der 8 Plaetze
@@ -1034,6 +1059,16 @@
     if(level === 0) return {echoCancellation:true,noiseSuppression:true,autoGainControl:true};
     return true;
   }
+  // 149: Shell-versteckt synchron pruefen - der Intersection-
+  // Timer kann im App-Hintergrund verfallen (document.hidden),
+  // danach zeigte die Shell weiter Home (iframe display:none)
+  // und Vordergrund startete Kamera unsichtbar. display:none
+  // am iframe = keine Client-Rects im Live-Dokument.
+  function shellGone149(){
+    if(state.shellHidden149) return true;
+    try{ return !!app && app.getClientRects().length === 0; }
+    catch(e){ return false; }
+  }
   function backgroundMediaError(){ return Object.assign(
     new Error('Kamera und Mikrofon bleiben im Hintergrund aus. Komm zurück ins Live und tippe erneut.'),
     {name:'AbortError',code:'background'}); }
@@ -1042,13 +1077,13 @@
     // Schleifen (tryAudio/tryVideo) und Direktwege riefen sonst
     // getUserMedia erneut auf, wenn der erste Versuch erst nach
     // dem App-Wechsel mit einem anderen Fehler endete.
-    if(document.hidden) throw backgroundMediaError();
+    if(document.hidden || shellGone149()) throw backgroundMediaError(); // 149 Shell-versteckt = Hintergrund
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
     // 100 (5418): Start, der erst im Hintergrund fertig wird
     // (Erlaubnis-Dialog/App-Wechsel waehrend getUserMedia), darf
     // Kamera/Mikro dort nicht anschalten. Tracks sofort stoppen,
     // kein Retry im Hintergrund (tryAudio/tryVideo brechen ab).
-    if(document.hidden){
+    if(document.hidden || shellGone149()){
       stopAllTracks118(stream); // 120 (7413) jeder Track einzeln
       throw backgroundMediaError();
     }
@@ -1151,7 +1186,7 @@
   function finishMedia(stream, notice = ''){
     // 100 (5418): Auch direkte Wege (Flip/Neustart) enden hier -
     // im Hintergrund wird nichts als laufend uebernommen.
-    if(document.hidden){
+    if(document.hidden || shellGone149()){
       stopAllTracks118(stream); // 120 (7413)
       if(state.localStream === stream) state.localStream = null;
       state.micAvailable = false; state.cameraAvailable = false;
@@ -1571,7 +1606,7 @@
       await replaceVideoTrack(state.localStream?.getVideoTracks()[0] || null);
       if(gen === state.mediaGen) toast('Bildschirmfreigabe beendet.'); return; // Snapshot 85
     }
-    if(document.hidden) return; // 101 (5518): Freigabe nie im Hintergrund starten
+    if(document.hidden || shellGone149()) return; // 101/149: Freigabe nie im Hintergrund starten
     // 123 (7712): Ohne Sende-Recht (publishing=false/20. Gast)
     // wuerde die Aufnahme nur lokal laufen und nie gesendet -
     // ehrlich gar nicht erst starten statt "wird geteilt".
@@ -1580,7 +1615,7 @@
     try{
       state.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
       // 100 (5418): Freigabe, die erst im Hintergrund startet, sofort aus.
-      if(gen !== state.mediaGen || document.hidden || !canSendMedia()){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118); return; } // 123 (7712) Recht waehrend Auswahl verloren
+      if(gen !== state.mediaGen || document.hidden || shellGone149() || !canSendMedia()){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118); return; } // 123/149 Recht/Hintergrund waehrend Auswahl verloren
       const track = state.screenStream.getVideoTracks()[0]; // 115 (6917) kein Gesichtsfilter/Composite
       if(!track){ const dead118 = state.screenStream; state.screenStream = null; stopAllTracks118(dead118);
         if(gen === state.mediaGen) toast('Bildschirmfreigabe nicht möglich.'); return; } // 118 kein Crash ohne Video-Track
@@ -2467,7 +2502,7 @@
     // stehen zu bleiben. Cooldown verhindert Erlaubnis-Spam, wenn die
     // Kamera abgelehnt wird; manuell geht es jederzeit ueber 📷/🎙️.
     if(!state.room || state.leaving || !isPublisher()) return;
-    if(document.hidden) return; // 98: im Hintergrund nie Kamera/Mikro starten
+    if(document.hidden || shellGone149()) return; // 98/149: im Hintergrund nie Kamera/Mikro starten
     if(state.localStream?.active) return;
     if(state.mediaPromise || state.mediaRestarting || state.flipBusy){
       // 125 (7924): Rueckkehr aus dem Hintergrund, waehrend der
@@ -2512,14 +2547,14 @@
      pollRoom()/heartbeat()-Aufruf setzt den Takt neu, statt
      zusaetzliche Timer zu stapeln. */
   function nextPollDelay(){
-    const wait = rateLimitWaitMs();
+    const wait = Math.max(rateLimitWaitMs(), state.pollRateUntil149 - Date.now()); // 149 Aktions-429 nur Poll
     if(wait > 0) return wait + 250 + Math.random() * 500;
     if(state.pollFails > 0)
       return Math.min(30000, 2000 * 2 ** Math.min(state.pollFails,4)) + Math.random() * 500;
     return 2000;
   }
   function nextHeartbeatDelay(){
-    const wait = rateLimitWaitMs();
+    const wait = Math.max(rateLimitWaitMs(), state.heartbeatRateUntil149 - Date.now()); // 149 Aktions-429 nur Heartbeat
     if(wait > 0) return wait + 250 + Math.random() * 500;
     return document.hidden ? 20000 : 15000;
   }
@@ -2589,6 +2624,11 @@
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
       else if(e.status === 429){ // 98 ehrliche Pause statt Fake-verbunden
+        // 149: Aktions-429 (live_action) pausiert global nichts -
+        // Heartbeat selbst wartet retry_after statt alle 15 s
+        // erneut gegen das Limit zu feuern.
+        if(e.retryAfterMs) state.heartbeatRateUntil149 =
+          Math.max(state.heartbeatRateUntil149, Date.now() + e.retryAfterMs);
         setConnection(false,'Kurze Pause');
         showReconnect(true,'Zu viele Anfragen gerade – kurze Pause, es geht automatisch weiter.');
       }
@@ -2675,9 +2715,15 @@
       if(!sameSession(roomId,gen) || state.leaving || seq < roomFetchApplied) return;
       if(e.status === 410){ toast(e.message); leaveRoom(false,true); return; } // 125 (7926) s. Heartbeat
       if(e.status === 429){ // 98: Backoff laeuft, ehrlich zeigen, kein Fehlerzaehler-Sturm
+        // 149: Aktions-429 meldete "1 s" und pollte nach 2 s
+        // weiter gegen das Limit. Jetzt echte Restzeit, nur
+        // Poll pausiert (Chat/Geschenke bleiben moeglich).
+        if(e.retryAfterMs) state.pollRateUntil149 =
+          Math.max(state.pollRateUntil149, Date.now() + e.retryAfterMs);
         setConnection(false,'Kurze Pause');
         showReconnect(true,'Zu viele Anfragen gerade – kurze Pause ('
-          + Math.max(1,Math.ceil(rateLimitWaitMs()/1000))
+          + Math.max(1,Math.ceil(Math.max(rateLimitWaitMs(),
+              state.pollRateUntil149 - Date.now())/1000))
           + ' s), es geht automatisch weiter.');
         return;
       }
@@ -3404,7 +3450,10 @@
         const stillHere = () => sameSession(voiceRoomId,voiceGen) && play.isConnected;
         if(au && !au.paused){ au.pause(); play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht weiter abspielen'); return; }
         if(au){ stopVoicePreview127?.(); if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; play.dataset.activeVoice121='1'; try{ await au.play(); if(!stillHere()){ resetPlay(); return; } play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); if(stillHere()) toast('Sprachnachricht nicht verfügbar.'); } return; }
-        if(play.dataset.busy)return; stopVoicePreview127?.(); stopVoicePlayback(); const voiceSeq124 = ++voicePlaySeq124; play.dataset.busy='1';play.textContent='…'; // 124 (7813)
+        if(play.dataset.busy)return;
+        // 149: Direkt-Fetch umging die Firewall-429-Pause (api()).
+        if(rateLimitWaitMs() > 0){ toast(rateLimitError().message); return; }
+        stopVoicePreview127?.(); stopVoicePlayback(); const voiceSeq124 = ++voicePlaySeq124; play.dataset.busy='1';play.textContent='…'; // 124 (7813)
         const voiceCtrl121 = typeof AbortController !== 'undefined' ? new AbortController() : null; // 121 (7518) Lade-Haenger sperrt Knopf nicht ewig
         const voiceTimer121 = voiceCtrl121 ? setTimeout(()=>voiceCtrl121.abort(),15000) : null;
         try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store',signal:voiceCtrl121?.signal}); // 91 apiBase statt hart /api
@@ -5834,7 +5883,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=144" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=146" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5940,7 +5989,10 @@
       && Number(active129.user_id) === Number(state.me?.user_id)
       && ludoCanRoll(game) && !state.gameBusy;
     const centerDie129 = dieHtml(centerVal129,'die-small ' + centerAnim129,activeColor129);
-    const centerCls129 = 'ludo-center-die ludo-center-die148 ludo-center-die147 ludo-center-die146 ludo-center-die139 ludo-center-die140' // 147 genau EIN Mitte-Wuerfel + (active129 ? ' is-active' : '') // 140 (9448) 139-Modul findet Mitte zuerst, kein Zweit-Wuerfel
+    // 149: is-active stand hinter // im Kommentar und wurde
+    // nie gesetzt (aktive Farbe ohne Outline im Live).
+    const centerCls129 = 'ludo-center-die ludo-center-die149 ludo-center-die148 ludo-center-die147 ludo-center-die146 ludo-center-die139 ludo-center-die140'
+      + (active129 ? ' is-active' : '')
       + (canRoll129 ? ' can-roll' : '');
     const centerStyle129 = activeColor129
       ? ` style="--active-die:${activeColor129[0]};--pc:${activeColor129[0]}"` : ''; // 140 (9448) --pc fuer Funken/Ring in aktiver Farbe
@@ -5953,8 +6005,8 @@
       // (Spielende) - inneres role=img wird im aeusseren verschluckt.
       : 'Würfel in der Mitte' + (centerVal129 ? ': ' + centerVal129 : '');
     const centerDice129 = canRoll129
-      ? `<button type="button" class="${centerCls129}" data-center-die data-center-die148 data-center-die147 data-center-die140 data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
-      : `<span class="${centerCls129}" data-center-die data-center-die148 data-center-die147 data-center-die140${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
+      ? `<button type="button" class="${centerCls129}" data-center-die data-center-die149 data-center-die148 data-center-die147 data-center-die140 data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
+      : `<span class="${centerCls129}" data-center-die data-center-die149 data-center-die148 data-center-die147 data-center-die140${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
     return boardViewHtml(`<div class="ludo-board board-3d" role="group" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}${centerDice129}</div>`,'Mensch ärgere dich nicht Brett')
       + dice + ludoClockHtml(game) + ludoRulesHtml(game,captured);
   }
@@ -8351,7 +8403,13 @@
       if(viewerMediaBlocked(true)) return;
       if(!mediaTapGuard(els.micBtn)) return;
       try{
-        if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Mikrofon ist an.'); }
+        if(!state.localStream?.active){ await enableMedia();
+          // 149: Tipp heisst an - gemerkter Stumm-Stand aus dem
+          // Hintergrund liess das Mikro aus, Toast sagte "an".
+          state.micOn = state.micAvailable; applyMediaState(); attachPreview();
+          const a149 = liveTrack('audio');
+          toast(state.mediaNotice || (a149 && !a149.muted && state.micOn
+            ? 'Mikrofon ist an.' : 'Mikrofon ist gerade nicht verfügbar.')); }
         else await retryMicrophone();
         state.guestWaitCancelledFor = null; // Snapshot 70 (2412): selbst gestartet = Abbruch-Sperre erledigt
         viewerHint();
@@ -8362,7 +8420,11 @@
       if(viewerMediaBlocked(true)) return;
       if(!mediaTapGuard(els.cameraBtn)) return;
       try{
-        if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Kamera ist an.'); }
+        if(!state.localStream?.active){ await enableMedia();
+          state.cameraOn = state.cameraAvailable; applyMediaState(); attachPreview(); renderTiles();
+          const v149 = liveTrack('video');
+          toast(state.mediaNotice || (v149 && !v149.muted && state.cameraOn
+            ? 'Kamera ist an.' : 'Kamera ist gerade nicht verfügbar.')); }
         else await retryCamera();
         state.guestWaitCancelledFor = null; // Snapshot 70 (2412): selbst gestartet = Abbruch-Sperre erledigt
         viewerHint();
@@ -8409,10 +8471,21 @@
         if(host && els.giftDialog.parentElement !== host){
           // 148: offener Dialog zieht mit um (sonst unsichtbar im/
           // ausserhalb Vollbild), Formular-Stand bleibt im DOM.
+          // 149: close() feuert den Close-Handler (async) - der
+          // entwaffnete die >=100-Bestaetigung und schrieb den
+          // Zurueck-Stack um, Fokus fiel auf body. Umzug markieren,
+          // Handler ueberspringt ihn einmal, Fokus wiederherstellen.
           const wasOpen148 = els.giftDialog.open;
-          if(wasOpen148) els.giftDialog.close();
+          const focus149 = wasOpen148 && els.giftDialog.contains(document.activeElement)
+            ? document.activeElement : null;
+          if(wasOpen148){ state.fsDialogMove149 = true; els.giftDialog.close(); }
           host.appendChild(els.giftDialog);
-          if(wasOpen148 && !els.giftDialog.open) els.giftDialog.showModal();
+          if(wasOpen148 && !els.giftDialog.open){
+            try{ els.giftDialog.showModal(); }
+            catch(e){ state.fsDialogMove149 = false; }
+            if(focus149 && focus149.isConnected && !focus149.disabled)
+              focus149.focus({preventScroll:true});
+          }
         }
       };
       let fsBusy139 = false; // 139 (9321) Doppel-Tipp-Rennen
@@ -8697,6 +8770,9 @@
     try{ history.replaceState({flvLive:1,depth:0,level:'lobby'},''); }catch(e){}
     addEventListener('popstate',onLivePopState);
     els.giftDialog.addEventListener('close',()=>{
+      // 149: Nur Vollbild-Umzug (Dialog gleich wieder offen) -
+      // kein echtes Schliessen, Arm/Zurueck-Stack bleiben.
+      if(state.fsDialogMove149){ state.fsDialogMove149 = false; return; }
       // 141 (9535): Dialog zu = Bestaetigung abgebrochen. Sonst
       // sendete Wieder-Oeffnen+Tipp innerhalb 4 s ein >=100-
       // Geschenk ohne frischen Warnhinweis (Meldung war geleert).
@@ -8968,7 +9044,7 @@
       if(voicePreview){ toast('Vorschau offen – erst ➤ senden oder ✕ verwerfen.'); return; }
       if(voiceStarting || voiceSending){ toast('Einen Moment, Sprachnachricht läuft schon …'); return; }
       if(!state.room){ toast('Erst einem Live beitreten.'); return; }
-      if(document.hidden) return; // 102 (5618): Mikro nie im Hintergrund starten, auch nicht per Alt-Tipp
+      if(document.hidden || shellGone149()) return; // 102/149: Mikro nie im Hintergrund starten, auch nicht per Alt-Tipp
       if(state.chatSending){ toast('Text wird gerade gesendet – einen Moment.'); return; } // 90
       if(els.chatInput.value.trim()){ toast('Text steht noch im Feld – erst ➤ senden oder löschen, dann 🎙️.'); els.chatInput.focus({preventScroll:true}); return; } // 90 Text ODER Sprache
       stopVoicePlayback(); // 127 (8116) Aufnahme nie ueber laufender Sprachnachricht (Echo)
@@ -8986,8 +9062,8 @@
       try{ // 97 wie Live-Mikro: Echo/Rauschen unterdruecken (sonst
         // hoert man das Live in der Sprachnachricht), Fallback pur.
         try{ stream = await navigator.mediaDevices.getUserMedia({audio:audioConstraints(0)}); }
-        catch(e1){ if(e1?.name === 'NotAllowedError' || document.hidden
-            || startSeq !== voiceStartSeq) throw e1; // 101 (5518): kein Mikro-Fallback im Hintergrund/nach Abbruch
+        catch(e1){ if(e1?.name === 'NotAllowedError' || document.hidden || shellGone149()
+            || startSeq !== voiceStartSeq) throw e1; // 101/149: kein Mikro-Fallback im Hintergrund/nach Abbruch
           stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
       }
       catch(e){
@@ -9005,7 +9081,7 @@
           : 'Mikrofon ist nicht verfügbar.') + ' Es wurde nichts aufgenommen. Text geht weiter.');
         return;
       }
-      if(startSeq !== voiceStartSeq || document.hidden){ stopAllTracks118(stream); // 100: nie Aufnahme im Hintergrund
+      if(startSeq !== voiceStartSeq || document.hidden || shellGone149()){ stopAllTracks118(stream); // 100/149: nie Aufnahme im Hintergrund
         if(startSeq === voiceStartSeq){ voiceStarting = false; syncVoiceUi(); } return; }
       voiceStarting = false;
       if(!sameSession(roomId,gen)){
@@ -9217,7 +9293,10 @@
       }
     };
     const onForeground130 = ()=>{ // 130 (8428) auch nach freeze/resume
-      if(document.hidden) return;
+      // 149: App-Vordergrund, aber Shell zeigt weiter Home
+      // (iframe display:none) - Kamera/Mikro duerfen nicht
+      // unsichtbar starten, Intersection feuert nicht erneut.
+      if(document.hidden || shellGone149()) return;
       refreshPremiumExtras(); // 93 Premium-Kauf/Ablauf nach Rueckkehr pruefen
       if(state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); renderTiles(); } // 121 Rueckkehr: Kacheln spielen wieder
       else { state.bgMediaToggles = null;
@@ -9253,6 +9332,7 @@
           && en.intersectionRatio > 0);
         if(vis146){
           clearTimeout(shellHideTimer146); shellHideTimer146 = null;
+          state.shellHidden149 = false; // 149
           if(shellHidden146){ shellHidden146 = false;
             if(!document.hidden) onForeground130(); } // 148 Lobby: Vorschau bleibt aus, Liste frisch
           return;
@@ -9261,7 +9341,7 @@
         shellHideTimer146 = setTimeout(()=>{
           shellHideTimer146 = null;
           if(document.hidden) return; // hidden = onBackground schon gelaufen
-          shellHidden146 = true; onBackground();
+          shellHidden146 = true; state.shellHidden149 = true; onBackground(); // 149
         },300);
       },{threshold:[0,0.01]}).observe(app || els.stage);
     }
