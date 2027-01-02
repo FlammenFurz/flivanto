@@ -4109,3 +4109,47 @@ body.chat-closed71 .quickrow{display:none!important}
 .game-card,.room-card{-webkit-backdrop-filter:none;backdrop-filter:none}
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Snapshot 144 (KI5 9841-9850): EIN Zauber-Wuerfel Mitte
+   (144=143-Regeln), Haus-Wuerfel weg, Ziel-Tanz bleibt,
+   Treffer >=48px (Figur/Ziel-Hitflaeche 56px oben). */
+.ludo-center-die144{left:50%!important;top:50%!important;
+ right:auto!important;bottom:auto!important;
+ transform:translate(-50%,-50%);width:64px;height:64px;
+ min-width:64px;min-height:64px;padding:12px;z-index:21}
+.ludo-center-die144 .dice-scene{width:40px!important;
+ height:40px!important;min-width:40px!important;
+ min-height:40px!important;opacity:1!important}
+.ludo-center-die144.active .dice-scene{
+ box-shadow:0 0 0 3px #07031a,0 0 16px var(--pc),
+  0 0 34px var(--pc)}
+.ludo-center-die144.inactive .dice-scene{box-shadow:none}
+.ludo-center-die144.dice-rolling144{pointer-events:none}
+.ludo-center-die144.dice-rolling144 .dice-scene{
+ animation:none;will-change:transform;
+ box-shadow:0 0 0 3px #07031a,0 0 22px var(--pc),
+  0 0 48px var(--pc)}
+.ludo-token.dice-knocked144 .pawn3d{
+ animation:diceKnock129 .24s ease-in-out both!important;
+ animation-delay:var(--knock144-delay,0ms)!important;
+ transform-origin:50% 92%}
+.ludo-token.dice-knocked144::after{content:"✦";
+ animation:magicSpark129 .24s ease-out both;
+ animation-delay:var(--knock144-delay,0ms)}
+.magic-spark144{animation-duration:.3s}
+.mensch3d144-wrap{position:absolute;inset:0;
+ overflow:hidden;pointer-events:none}
+.mensch3d144-canvas{touch-action:none;
+ overscroll-behavior:contain}
+.board3d-scene.webgl144-on .ludo-token.in-goal .pawn3d{
+ animation:none!important}
+.board3d-scene.webgl144-on .ludo-dice-layer109{z-index:20}
+.ludo-house-die109:not(.ludo-center-die144):not(.ludo-center-die143),
+.ludo-house-die109.die-0,.ludo-house-die109.die-1,
+.ludo-house-die109.die-2,.ludo-house-die109.die-3,
+.die-name109{display:none!important}
+@media(prefers-reduced-motion:reduce){
+ .ludo-token.dice-knocked144 .pawn3d{animation:none!important}
+ .magic-spark144,.ludo-token.dice-knocked144::after{
+  display:none}}
+@media print{.mensch3d144-wrap{display:none!important}}
