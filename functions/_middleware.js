@@ -1,5 +1,5 @@
 import { firewallGuard } from './_src/firewall.js';
-// 147/10191-10200, Version 2027.01.02-144:
+// 147/10191-10200, Version 2027.01.02-145:
 // Statik durch den Firewall-Guard - Scanner/Source/
 // Migrationen/Doku 403, geloeschte Bereiche + alte
 // Mensch-Dateien ehrlich 410, Kern + aktuelle Mensch-
