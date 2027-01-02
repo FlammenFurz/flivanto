@@ -2598,7 +2598,7 @@ CREATE INDEX IF NOT EXISTS idx_dating_test_msg133
 CREATE INDEX IF NOT EXISTS idx_dating_test_signal133
   ON dating_test_call_signals(match_id,id);
 
--- Snapshot 134 (KI7, 8861-8870), Zielversion 2027.01.01-130:
+-- Snapshot 134 (KI7, 8861-8870), Zielversion 2027.01.02-132:
 -- Backend/DB: 50 Test-Bots erkennbar + Support-Bug-Reports,
 -- Wallet alles Coins+Diamanten bis 0 (kein Schutz/Floor,
 -- kein Auto-Refill, nie negativ), Premium nur Extras/Basis
@@ -3041,11 +3041,11 @@ CREATE INDEX IF NOT EXISTS idx_entitlements_active134
   ON user_entitlements(user_id,category,expires_at)
   WHERE quantity>0;
 
--- Snapshot 135 (KI3, 8921-8930): 50 🤖 TEST-Dating-Profile
+-- Snapshot 136 (KI3, 8921-8930): 50 🤖 TEST-Dating-Profile
 -- nur Haupt-Admin (Code-Gate 404 sonst), eigene Tabellen,
 -- nie echtes Dating/Test-Bots, keine echten Personen/Fotos.
 -- Ungueltige/Doppel-Slots + Orphans weg, Guards+Indizes.
--- Idempotent. Migration: migration-snapshot135-... (Datei).
+-- Idempotent. Migration: migration-snapshot136-... (Datei).
 DELETE FROM dating_test_call_signals WHERE match_id IN
   (SELECT m.id FROM dating_test_matches m
     JOIN dating_test_profiles p ON p.id=m.profile_id

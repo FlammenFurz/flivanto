@@ -1,8 +1,8 @@
-# Snapshot 135 (KI9 8981-8990): nur diese Pfade deployen
+# Snapshot 136 (KI9 8981-8990): nur diese Pfade deployen
 # (schema/migrations/*.md/MANIFEST bleiben draussen).
 # src -> functions/_src (keine Pages-Route, nie /src),
 # functions/_src im Deploy Pflicht. games: genau
-# mensch3d135 (134 verboten, make-deploy prueft hart).
+# mensch3d136 (134 verboten, make-deploy prueft hart).
 _headers
 _redirects
 app-version.json
@@ -14,6 +14,7 @@ icon-maskable-512.png
 icon-maskable.svg
 icon.svg
 index.html
+fehler.js
 logo.svg
 manifest.webmanifest
 sw.js

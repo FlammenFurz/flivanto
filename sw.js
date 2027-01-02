@@ -1,13 +1,13 @@
-// Snapshot 135 (KI9 8981-8990): Version 2027.01.02-131,
-// Logo/Icon ?v=131, mensch3d135 (Integrator benennt um).
+// Snapshot 136 (KI9 8981-8990): Version 2027.01.02-132,
+// Logo/Icon ?v=132, mensch3d136 (Integrator benennt um).
 // Web-Update nur bei App-Neustart automatisch ohne
 // Bestaetigung: kein skipWaiting/claim, kein Broadcast/
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-131';
+const VERSION='2027.01.02-132';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=131','/icon.svg?v=131','/icon-maskable.svg?v=131','/icon-192.png?v=131','/icon-512.png?v=131','/icon-maskable-512.png?v=131','/icon-180.png?v=131'];
+const CORE=['/','/index.html','/manifest.webmanifest','/fehler.js?v=132','/logo.svg?v=132','/icon.svg?v=132','/icon-maskable.svg?v=132','/icon-192.png?v=132','/icon-512.png?v=132','/icon-maskable-512.png?v=132','/icon-180.png?v=132'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
