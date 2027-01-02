@@ -1,3 +1,7 @@
+// Snapshot 138 / KI1 (9201-9210), Zielversion 2027.01.02-134
+// (globale Version-Dateien: Integrator): View statt Kern-
+// Tabelle und Junk-Index (nicht unique/falsche Spalten/WHERE)
+// mit Compat-Namen blockierten/taeuschten Heilung (Login 503).
 // Snapshot 137 / KI1 (9101-9110): Login/DB Auto-Heal idempotent:
 // fehlende users-Tabelle wird angelegt statt dauerhaft 503,
 // Compat-Parser quote-sicher (DEFAULT 'a,b' zerlegte Spalten),
@@ -450,7 +454,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-133'; // 134/8851-8860 KI6
+export const FLIVANTO_VERSION = '2027.01.02-134'; // 138/9201 KI1
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -727,11 +731,13 @@ function compatColumnsFromSql(sql){
 async function compatState(env,withDirty){
   const names=[...new Set([...COMPAT_DDL.map(d=>d[0]),...COMPAT_PROBE_TABLES])];
   const {results}=await env.DB.prepare(
-    `SELECT name,type,sql FROM sqlite_master WHERE type IN ('table','index') AND name IN (${names.map(n=>`'${n}'`).join(',')})`).all();
-  const have=new Set();
+    `SELECT name,type,sql FROM sqlite_master WHERE type IN ('table','index','view') AND name IN (${names.map(n=>`'${n}'`).join(',')})`).all();
+  const have=new Set();const indexSql138=new Map();
   for(const r of results||[]){
     // 137/9108: Index gleichen Namens ist keine Tabelle.
-    have.add((r.type==='table'?'t:':'i:')+r.name);
+    // 138/9202: View ebenso wenig (blockierte CREATE TABLE).
+    have.add((r.type==='table'?'t:':r.type==='view'?'v:':'i:')+r.name);
+    if(r.type==='index')indexSql138.set(r.name,String(r.sql||''));
     if(r.type==='table')
       for(const c of compatColumnsFromSql(r.sql))have.add(`c:${r.name}.${c}`);
   }
@@ -748,12 +754,18 @@ async function compatState(env,withDirty){
     }catch(e){dirty=true;}
   }
   const tablesMissing=COMPAT_DDL.filter(d=>d[1]==='table'&&!have.has('t:'+d[0])).map(d=>d[0]);
-  const indexMissing=COMPAT_DDL.filter(d=>d[1]==='index'&&!have.has('i:'+d[0])).map(d=>d[0]); // 137
+  // 138/9203: Index-Name allein heilt nicht - Unique/Spalten/
+  // Partial-WHERE muessen zur DDL passen, sonst fehlt er.
+  const normIdx138=sql=>String(sql||'').toLowerCase().replace(/\s+/g,' ')
+    .replace(' if not exists','').replace(/["`\[\]]/g,'').trim();
+  const indexMissing=COMPAT_DDL.filter(d=>d[1]==='index'
+    &&normIdx138(indexSql138.get(d[0]))!==normIdx138(d[2])).map(d=>d[0]);
+  const indexJunk138=indexMissing.filter(n=>have.has('i:'+n));
   const colsMissing=COMPAT_ADD_COLUMNS.filter(([t,n])=>have.has('t:'+t)&&!have.has(`c:${t}.${n}`));
   const coreMissing=[];
   for(const [t,cols] of Object.entries(COMPAT_CORE))
     for(const c of cols)if(!have.has(`c:${t}.${c}`))coreMissing.push(`c:${t}.${c}`);
-  return {have,tablesMissing,indexMissing,colsMissing,coreMissing,dirty};
+  return {have,tablesMissing,indexMissing,indexJunk138,colsMissing,coreMissing,dirty};
 }
 // Batch = 1 D1-Call. Scheitert er (Alt-Duplikat am Unique-Index),
 // tolerant je Statement wie bisher (86), nie alles verlieren.
@@ -876,8 +888,17 @@ async function ensureCompatOnce(env){
   // statt dauerhaft 503 auf leerer DB.
   const want=new Set([...state.tablesMissing,...state.indexMissing]);
   // 137/9108: Index gleichen Namens blockiert CREATE TABLE.
-  await compatBatch(env,state.tablesMissing.filter(t=>state.have.has('i:'+t))
-    .map(t=>`DROP INDEX IF EXISTS ${t}`),'drop-index');
+  // 138/9202/9203: View gleichen Namens und Junk-Index mit
+  // Compat-Index-Namen ebenso droppen (keine Daten).
+  await compatBatch(env,[
+    ...state.tablesMissing.filter(t=>state.have.has('v:'+t))
+      .map(t=>`DROP VIEW IF EXISTS ${t}`),
+    ...state.tablesMissing.filter(t=>state.have.has('i:'+t))
+      .map(t=>`DROP INDEX IF EXISTS ${t}`),
+    ...state.indexMissing.filter(n=>state.have.has('v:'+n))
+      .map(n=>`DROP VIEW IF EXISTS ${n}`),
+    ...(state.indexJunk138||[]).map(n=>`DROP INDEX IF EXISTS ${n}`),
+  ],'drop-junk');
   await compatBatch(env,COMPAT_DDL.filter(d=>want.has(d[0])).map(d=>d[2]),'ddl');
   let after=await compatState(env,false);
   const alters=COMPAT_ADD_COLUMNS

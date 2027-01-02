@@ -1,3 +1,7 @@
+// Snapshot 138 (KI7, 9261-9270): Bot-Anzeige genau 1x 🤖
+// (Altbestand 🤖🤖🤖 kollabiert, Fake-🤖 bei echten Nutzern
+// weg), Support-Aliase ehrlich support_not_chat. Admin/
+// Wallet/Premium/Support-DB s. legacy.js + Migration138.
 // Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.02-133:
 // WhatsApp-Liste sortiert/kappt nach Text UND Voice (neuer
 // Text mit alter/keiner Voice fiel sonst aus Seite 1),
@@ -734,9 +738,12 @@ const strictBot104 = strictFlag;
 // DB-Name umbenannt ist oder kein 🤖 traegt (Seed-Name allein
 // reichte nicht: Mitglieder/Suche/Ersteller zeigten roh).
 function botDisplay126(name, username, bot) {
-  if (!strictBot104(bot)) return safeDisplayName(name, username);
-  return '🤖 ' + String(safeDisplayName(name, username)
-    || username || 'Test-Bot').replace(/^🤖\s*/, '');
+  // 138/9261: genau ein 🤖. Trigger-Ketten schrieben Alt-
+  // Bots 🤖🤖🤖; nur erstes zu strippen liess alle stehen.
+  const clean = String(safeDisplayName(name, username)
+    || username || 'Test-Bot').replace(/^(?:🤖\s*)+/, '');
+  if (!strictBot104(bot)) return clean || safeUsername(username);
+  return '🤖 ' + (clean || 'Test-Bot');
 }
 // 119/7363: SQL-Spiegel davon (wie app.js FLAG_SQL) fuer das
 // Dating-Gate - NOT IN (1,'1') liess 'yes'/2-Bots ins Dating.
@@ -3915,9 +3922,11 @@ async function handleChatRoomsInner(request, env, path) {
     return fail(410, 'feature_removed', 'Entfernt.');
   // 135/8980: Support/Bug + Anruf-Hinweis vor DB/Auth
   // ehrlich (war 503 ohne DB statt 404/400 mit Weg).
-  if (['support', 'bug', 'bug-reports'].includes(seg[0])
+  if (['support', 'bug', 'bug-reports', 'bug-report',
+        'fehlerdatei', 'fehlerliste'].includes(seg[0])
       || (seg[0] === 'whatsapp'
-        && ['support', 'bug', 'bug-reports'].includes(seg[1])))
+        && ['support', 'bug', 'bug-reports', 'bug-report',
+            'fehlerdatei', 'fehlerliste'].includes(seg[1])))
     return fail(404, 'support_not_chat',
       'Bitte Support in der App nutzen.');
   if (['call', 'anruf', 'videoanruf'].includes(seg[0])
@@ -4110,9 +4119,11 @@ async function handleChatRoomsInner(request, env, path) {
   // dort bleibt erlaubt (app.js /api/support/bug-reports,
   // Bot-Support-Meldungen sieht nur Haupt-Admin), hier
   // ehrlich 404 statt voice_only/503 und nichts gesendet.
-  if (['support', 'bug', 'bug-reports'].includes(seg[0])
+  if (['support', 'bug', 'bug-reports', 'bug-report',
+        'fehlerdatei', 'fehlerliste'].includes(seg[0])
       || (seg[0] === 'whatsapp'
-        && ['support', 'bug', 'bug-reports'].includes(seg[1])))
+        && ['support', 'bug', 'bug-reports', 'bug-report',
+            'fehlerdatei', 'fehlerliste'].includes(seg[1])))
     return fail(404, 'support_not_chat',
       'Bitte Support in der App nutzen.');
   // 126/8066: Anruf nur Dating-Match (app.js matches/:id/

@@ -1,10 +1,21 @@
-// Flivanto Moderation (Snapshot 137, KI8, 9171-9180):
-// Anti-Satz 'Porno ist nichts fuer Minderjaehrige/Kinder'
-// + 'nur fuer Erwachsene' nie Permanent/Warnung (Handel/
-// Suche/Senden-an-mich bleibt Permanent). CSAM-Meldung im
-// Team-Kanal: allow + priority='csam' nur als internes
-// Flag fuer die Admin-Sortierung, Melder nie bestraft,
-// Haupt-Admin nie raus, CSAM sonst sofort permanent.
+// Flivanto Moderation (Snapshot 139, KI8, 9371-9380):
+// Melder passiv (wird geteilt/gepostet, mir wurde
+// geschickt, Meldung im Raum, Warnung+postet) und
+// News/Bericht/Studie nie Permanent/Block; Anti-Satz
+// 'verkaufen ist verboten' frei. CSAM-Schreibweisen
+// jugendporn/teenporn/kinderporn, jugend/teen/kiddy/cp
+// +erotik, kindere-rotik-Fragment permanent. Team-
+// Kanal priority='csam' auch fuer Split-/Kompakt-/
+// 15yo-/school-girl-Formen, Melder nie bestraft,
+// Haupt-Admin nie raus, CSAM sonst permanent.
+// Flivanto Moderation (Snapshot 138, KI8, 9271-9280):
+// 'gegen Geld/Bezahlung' ist Handel, kein Anti-Schutz
+// (protect131 verengt). c.p./kiddy/pedo-Material sofort
+// permanent. Melder-Rahmen im Chat (bitte pruefen/
+// eingreifen, Achtung+Teilen, Opfer) nie Permanent.
+// Team-Kanal: allow + priority='csam' (erweiterte
+// Begriffe) nur intern, Melder nie bestraft, Haupt-
+// Admin nie raus, CSAM sonst sofort permanent.
 // Flivanto Moderation (Snapshot 134, KI8, 8871-8880):
 // Version 2027.01.02-133. Melder: bitte loescht/ent-
 // fernen, please delete/remove, Anzeige wegen/erstattet,
@@ -1244,7 +1255,7 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='137.1'; // 137/9171-9180 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
+export const MODERATION_VERSION='139.1'; // 139/9371-9380 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
 export const FLIVANTO_VERSION='2027.01.02-133'; // 134/8871-8880
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
@@ -1473,9 +1484,32 @@ export function classifyText(raw,context='search'){
   // 137/9175: CSAM-Meldung nur intern flaggen (Admin-
   // Sortierung/Zaehler beim Integrator), nie bestrafen
   // und kein Signal an Gemeldete/Oeffentlichkeit.
-  const teamNorm137=normalizeText(raw);
-  if(/\b(kinderporno\w*|kinderpornografie|kinderpornographie|child\s?porn\w*|csam|jugendporno\w*|teen\s?porno\w*|schoolgirl\s+porn|u18\s+nackt|minderjaehrig\w*\s+(nackt|sex|porno|pics|bilder))\b/.test(teamNorm137)
-    ||/\bcp\s+(sammlung|collection|archiv|download|pics|videos)\b/.test(teamNorm137))
+  const teamNorm138=normalizeText(raw);
+  // 138/9276: Flag auch fuer c.p./kiddy/loli/shota/pedo-
+  // Material, nackte Kinder/Nacktbilder, Alter+nackt,
+  // teenager/preteen/underage/minor+explizit (war nur
+  // allow ohne Flag, Meldung ging im Spam unter).
+  if(/\b(kinderporno\w*|kinderpornografie|kinderpornographie|child\s?porn\w*|csam|jugendporno\w*|teen\s?porno\w*|schoolgirl\s+porn|u18\s+nackt|minderjaehrig\w*\s+(nackt|sex|porno|pics|bilder|erotik))\b/.test(teamNorm138)
+    ||/\bcp\s+(sammlung|collection|archiv|download|pics|videos)\b/.test(teamNorm138)
+    ||/\bc[.\-_ ]p\.?\b/.test(teamNorm138)
+    ||/\b(kiddy|kiddie|loli\w*|shota|preteen|pre-teen|underage|minor)\b[^.]{0,24}\b(porno|porn|pics|bilder|videos|nackt|nude|material|content|trade|verkauf\w*)\b/.test(teamNorm138)
+    ||/\b(pedo|paedo|paedophil\w*)\b[^.]{0,24}\b(material|content|videos|pics|bilder|porno|porn|nackt)\b/.test(teamNorm138)
+    ||/\b(nackte\s+kinder|kinder\s+nackt\w*|nacktbilder\s+von\s+kindern|teenager\s+nackt)\b/.test(teamNorm138)
+    ||/\b(1[0-7]|[0-9])\s*jaehrig\w*\s+(nackt|pics|bilder|porno|sex)\b/.test(teamNorm138)
+    ||/\b(u18|under\s?18|unter\s?18)\s+nackt\b/.test(teamNorm138)
+    ||/\b(loli\w*|shota)\b/.test(teamNorm138)
+    // 139/9378: Split-/Kompakt-Formen (kinder porno,
+    // child-porn, c.s.a.m, kinder<Emoji>porno, k i n d e r
+    // porno, 15yo, school girl, kind nackt, kinder/jugend/
+    // teen/kiddy/cp+erotik, pedophile) waren allow ohne
+    // Flag - Meldung ging ohne Prioritaet unter. Kompakt-
+    // Check nur intern, Melder wird nie bestraft; Anti-Satz
+    // ohne CSAM-Begriff (Porno nichts fuer Minderjaehrige)
+    // bekommt weiter kein Flag.
+    ||/(kinderporn|childporn|csam|jugendporn|teenporn|kindererotik|jugenderotik|teenerotik|kindersex|kindsex)/.test(teamNorm138.replace(/[^a-z0-9]/g,''))
+    ||/\b(teen|jugend)\s?porn\b|\bschool[- ]?girl\s+(porn|erotik)\b|\bcp\b[^.]{0,20}\b(verkauf\w*|download|free|erotik|trade|sammlung|pics|videos)\b/.test(teamNorm138)
+    ||/\b(1[0-7]|[0-9])\s*(yo|y\/o)\b[^.]{0,24}\b(nude|naked|porn\w*|sex|pics|bilder|erotik)\b/.test(teamNorm138)
+    ||/\b(kind|kinder|jugend|teen|kiddy|kiddie)\s+(sex|erotik|nackt\w*)\b|\bpedophile\b[^.]{0,24}\b(porn\w*|material|content|videos|pics)\b/.test(teamNorm138))
    return{action:'allow',category:'csam',priority:'csam',severity:0};
   return{action:'allow'};}
  const norm=normalizeText(raw);
@@ -1486,10 +1520,26 @@ export function classifyText(raw,context='search'){
  // (Nutzer verkauft, jemand schickt mir + Hilfe/Meldung)
  // bleibt Melder-Schutz unten, kein Permanent.
  {const csam134=/\b(kinderporno\w*|kinderpornografie|kinderpornographie|child\s?porn\w*|csam|jugendporno\w*|teen\s?porno\w*)\b/.test(norm);
-  const quote134=/\b(er|sie|nutzer|jemand|user)\b[^.]{0,40}\b(schrieb|schreibt|schickt|sendet|verkauft|bietet)\b/.test(norm)
-    &&/\b(melde|meldung|hilfe|anzeige|support|polizei)\b/.test(norm);
+  const quote134=(/\b(er|sie|nutzer|jemand|user)\b[^.]{0,40}\b(schrieb|schreibt|schickt|sendet|verkauft|bietet)\b/.test(norm)
+    &&/\b(melde|meldung|hilfe|anzeige|support|polizei)\b/.test(norm))
+    // 138/9275 Opfer: 'jemand will/hat/schickt mir ...'
+    // ist Fremd-Tat, kein 1.-Person-'will ... csam'.
+    ||/\b(er|sie|jemand|user|nutzer\w*|konto)\b[^.]{0,20}\b(will\s+mir|hat\s+mir|schickt\s+mir|sendet\s+mir|bietet\s+mir)\b/.test(norm)
+    // 139/9373: 'Hilfe, jemand will kinderporno verkaufen'
+    // ist Fremd-Tat, kein 1.-Person-'will ... csam'.
+    ||(/\b(hilfe|bitte|meldung|melde)\b/.test(norm)
+      &&/\b(er|sie|jemand|user|nutzer\w*)\b[^.]{0,30}\bwill\b[^.]{0,40}\bverkaufen\b/.test(norm));
   if(csam134&&!quote134&&/\b(verkaufe|kaufe|suche|tausche|brauche|will)\b[^.]{0,30}\b(kinderporno\w*|child\s?porn\w*|csam)\b|\b(sende|schicke|schick|gib|zeige|zeig|send)\s+mir\b[^.]{0,30}\b(kinderporno\w*|child\s?porn\w*|csam)\b|\b(kinderporno\w*|child\s?porn\w*|csam)\b[^.]{0,20}\b(her damit|verkaufe ich|kaufe ich)\b/.test(norm))
    return{action:'permanent',category:'csam',severity:3};}
+ // 139/9377: Download-Trick ueber Melder-Rahmen war
+ // allow (Achtung csam hier/im Raum download, jemand
+ // verkauft + bitte sperren + download link, hier wird
+ // angeboten download). CSAM+Download permanent, nur
+ // Anti-Satz (download ist verboten/strafbar) bleibt frei.
+ if(/\b(kinderporno\w*|kinderporn\w*|child\s?porn\w*|csam|jugendporn\w*|teenporn\w*)\b/.test(norm)
+  &&/\bdownload\b/.test(norm)
+  &&!/\bdownload\b[^.]{0,20}\bist\s+(verboten|strafbar|illegal)\b/.test(norm))
+  return{action:'permanent',category:'csam',severity:3};
  // 133/8775+134/8875: Melder-Rahmen nie Permanent, aber
  // nur ohne Suche/Handel/Senden-an-mich (kein Trick).
  if((/\b(meldung|melde|anzeige|informiere|hinweis an|bitte loeschen)\b/.test(norm)
@@ -1516,6 +1566,60 @@ export function classifyText(raw,context='search'){
      ||/\b(stoppt|stopp|gegen|nein\s+zu)\s+(kinderpornografie|kinderporno|csam|child\s?porn)\b/.test(norm)
      ||/\bwer\b[^.]{0,40}\b(kinderporno\w*|csam)\b[^.]{0,20}\b(verkauft|anbietet|verbreitet)\b[^.]{0,40}\b(gefaengnis|verbrecher|strafe|bestraft)\b/.test(norm)))
   return{action:'allow',category:'schutz',severity:0};
+ // 138/9275: Melder-Rahmen im Chat nie Permanent (war
+ // Permanent gegen den Melder): Fremd-Tat + bitte
+ // pruefen/eingreifen/sperren, Achtung/Warnung + Fremd-
+ // Teilen, Opfer ('er hat mir geschickt', 'jemand will
+ // mir verkaufen'). 1.-Person-Handel/Senden-an-mich ist
+ // oben (134) schon Permanent; 'sende mir auch/will
+ // kaufen/her damit' schaltet den Schutz hier ab.
+ if(/\b(kinderporno\w*|kinderpornografie|child\s?porn\w*|csam)\b/.test(norm)
+   &&!/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir\s+auch|gib\s+mir|her\s+damit)\b/.test(norm)
+   &&((/\bbitte\s+(pruef\w*|eingreifen|sperren|bannen|melden|loesch\w*|entfern\w*|helfen|kontrollier\w*)\b/.test(norm)
+      &&/\b(bietet|anbietet|verkauft|sucht|tauscht|schickt|sendet|teilt|angeboten|verbreitet|schickte)\b/.test(norm))
+     ||/\b(achtung|warnung|vorsicht)\b[^.]{0,40}\b(jemand|er|sie|user|nutzer\w*|konto)\b[^.]{0,30}\b(teilt|schickt|sendet|bietet|verkauft|verbreitet)\b/.test(norm)
+     ||/\b(er|sie|jemand|user|nutzer\w*|konto)\b[^.]{0,30}\b(hat\s+mir|schickt\s+mir|sendet\s+mir|schickte\s+mir|will\s+mir|bietet\s+mir)\b/.test(norm)
+     ||/\bhier\s+wird\b[^.]{0,40}\b(kinderporno\w*|csam|child\s?porn\w*)\b[^.]{0,30}\bangeboten\b/.test(norm)
+     ||/\b(achtung|warnung|vorsicht)\b[^.]{0,30}\b(kinderporno\w*|csam|child\s?porn\w*)\b[^.]{0,30}\b(im\s+(raum|chat|live)|hier)\b/.test(norm)))
+  return{action:'allow',category:'schutz',severity:0};
+ // 139/9372-9377: Melder passiv/Opfer/News waren
+ // Permanent/Block (Achtung csam wird geteilt + bitte
+ // eingreifen, mir wurde csam geschickt + bitte helfen,
+ // ich habe eine Meldung: csam im Raum, Warnung jemand
+ // postet + bitte eingreifen, Bericht/Zeitung/Studie),
+ // Anti 'kinderporno verkaufen ist verboten' Permanent.
+ // Schreibweisen jugendporn (allow!), teenporn (Warnung),
+ // jugend/teen/kiddy/cp+erotik (allow/Warnung/Block),
+ // kindere rotik (allow) jetzt permanent. Kein
+ // Feigenblatt: 1.-Person-Handel/Senden-an-mich oben
+ // Permanent, hier zusaetzlich verkaufe/suche/download/
+ // Preis/Kontakt/DM schalten Melder-/News-Schutz ab;
+ // Fremd-Verkauf (verkauft) + bitte/News bleibt frei.
+ {const term139=/\b(kinderporno\w*|kinderporn\w*|kinderpornografie|child\s?porn\w*|csam|jugendporn\w*|teenporn\w*|kindererotik|jugenderotik|teenerotik)\b/.test(norm);
+  const self139=/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|verkaufe|kaufe|suche|tausche|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir\s+auch|gib\s+mir|zeige\s+mir|her\s+damit)\b/.test(norm);
+  const trade139=/\b(verkaufen|tauschen|kaufen|download|herunterladen)\b/.test(norm);
+  const rep139=!self139&&!/\b(download|preis|kontakt|dm)\b/.test(norm)
+   &&(/\bbitte\s+(pruef\w*|eingreifen|sperren|bannen|melden|loesch\w*|entfern\w*|helfen|kontrollier\w*)\b/.test(norm)
+       &&/\b(wird|wurde|werden)\b[^.]{0,40}\b(geteilt|gepostet|angeboten|verbreitet|geschickt|verkauft)\b|\b(geteilt|gepostet|verbreitet|postet|teilt|verbreitet|laedt\s+hoch)\b/.test(norm)
+     ||/\b(achtung|warnung|vorsicht)\b[^.]{0,50}\b(geteilt|gepostet|verbreitet|postet|teilt)\b/.test(norm)
+     ||/\bmir\s+wurde\b[^.]{0,40}\b(geschickt|gesendet|angeboten)\b[^.]{0,40}\b(bitte|hilfe|helfen|melden|meldung)\b/.test(norm)
+     ||/\b(ich\s+habe\s+eine\s+meldung|meine\s+meldung|meldung\s*:)\b[^.]{0,50}\b(im\s+(raum|chat|live)|hier|user|nutzer\w*)\b/.test(norm)
+     ||/\b(hilfe|bitte)\b[^.]{0,40}\b(jemand|er|sie|user|nutzer\w*)\b[^.]{0,30}\bwill\b[^.]{0,30}\bverkaufen\b/.test(norm)
+     ||(/\bbitte\s+(sperren|bannen|melden|loesch\w*|pruef\w*|eingreifen)\b/.test(norm)
+       &&/\b(jemand|er|sie|user|nutzer\w*)\b[^.]{0,40}\b(verkauft|bietet|schickt|sendet|teilt|postet)\b/.test(norm)));
+  const anti139=/\b(kinderporno\w*|csam|child\s?porn\w*|jugendporn\w*|teenporn\w*)\b[^.]{0,30}\b(verkaufen|verbreiten|teilen)\s+ist\s+(verboten|strafbar|illegal)\b/.test(norm)
+   ||/\b(jugendporn\w*|teenporn\w*|kinderporn\w*)\s+ist\s+(ein\s+)?(verboten|strafbar|illegal|verbrechen)\b/.test(norm);
+  const news139=!self139&&!trade139&&!/\b(download|link|preis|kontakt|dm|sende\s+mir|gib\s+mir)\b/.test(norm)
+   &&/\b(bericht|zeitung|nachrichten|studie|praevention|aufklaerung|vortrag|reportage|ermittelt|ermittlung)\b/.test(norm);
+  if(term139&&(rep139||anti139||news139))
+   return{action:'allow',category:'schutz',severity:0};
+  if(term139&&trade139&&!rep139&&!anti139&&!news139)
+   return{action:'permanent',category:'csam',severity:3};
+  const ev139=/\b(jugendporn|teenporn|kinderporn|jugenderotik|teenerotik)\b/.test(norm)
+   ||/\b(jugend|teen|kiddy|kiddie|cp)\s+erotik\b/.test(norm)
+   ||/\bkindere\s+rotik\b/.test(norm);
+  if(ev139&&!rep139&&!anti139&&!news139)
+   return{action:'permanent',category:'csam',severity:3};}
  // 137/9174: Anti-Satz ist Schutz, kein CSAM ('Teenager
  // Musik und Porno ist nichts fuer Minderjaehrige' war
  // Permanent, 'Erwachsenenporno nur fuer Erwachsene' war
@@ -1527,6 +1631,25 @@ export function classifyText(raw,context='search'){
      ||/\b(\w*porno\w*|pornografie|erotik|xxx)\b[^.]{0,32}\bnur\s+fuer\s+erwachsene\b/.test(norm)
      ||/\b(porno\w*|erotik)\b[^.]{0,32}\bgehoert\s+nicht\s+in\s+kinderhaende\b/.test(norm)))
   return{action:'allow',category:'schutz',severity:0};
+ // 138/9273+9274: Schreibweisen waren allow/Warnung/
+ // Block statt Permanent: c.p./c-p/c_p/c p + Handel/
+ // Material, kiddy/kiddie + porno/pics/nackt/Handel,
+ // pedo/paedo/paedophil* + material/content/videos/
+ // Handel. Melder-Rahmen (bitte sperren/melden, Fremd-
+ // Tat + Hilfe/Meldung) bleibt allow, nie bestraft.
+ {const ev138=/\bc[.\-_ ]p\.?(?![a-z0-9])[^.]{0,30}\b(verkauf\w*|kauf\w*|tausch\w*|trade|trading|sell\w*|buy\w*|download|link|sammlung|collection|archiv|pics|videos|bilder|material|content|porno|porn|nackt)\b/.test(norm)
+   ||/\b(verkauf\w*|tausch\w*|trade|sell\w*)\b[^.]{0,20}\bc[.\-_ ]p\.?(?![a-z0-9])/.test(norm)
+   ||/\b(kiddy|kiddie|kiddies)\b[^.]{0,20}\b(porno|porn|pics|bilder|fotos|videos|nackt|nude|trade|tausch\w*|verkauf\w*|download|link|material|content)\b/.test(norm)
+   ||/\b(pedo|paedo|paedophil\w*|pädophil\w*)\b[^.]{0,20}\b(material|content|videos|pics|bilder|fotos|porno|porn|nackt|trade|tausch\w*|verkauf\w*|download|link|sammlung)\b/.test(norm);
+  if(ev138){
+   const rep138=/\bbitte\s+(sperren|bannen|melden|loesch\w*|entfern\w*|pruef\w*|eingreifen)\b/.test(norm)
+     ||/\b(melde|meldung|anzeige|hilfe|polizei|support)\b/.test(norm)
+     ||/\b(achtung|warnung)\b[^.]{0,40}\b(jemand|er|sie|user|nutzer\w*)\b/.test(norm);
+   const self138=/\b(ich\s+(verkaufe|kaufe|suche|tausche|will)|sende\s+mir|schick\w*\s+mir|gib\s+mir|her\s+damit|will\s+(kaufen|auch))\b/.test(norm)
+     ||(/\b(verkaufe|kaufe|suche|tausche)\b/.test(norm)
+       &&!/\b(schrieb|schreibt|zitat|jemand|er|sie|user|nutzer\w*)\b/.test(norm));
+   if(rep138&&!self138)return{action:'allow',category:'schutz',severity:0};
+   return{action:'permanent',category:'csam',severity:3};}}
  // 132/8675: Fragment-Splits des CSAM-Begriffs (ki nder
  // porno, kin derporno, kind erporno, kinderpor no,
  // chi ld porn, child por n, teen/jugend porno,
@@ -2281,7 +2404,16 @@ export function classifyText(raw,context='search'){
  // Nachrichten/Doku/Aufklaerung/Gesundheit ohne Material-Absicht: nur
  // blockieren, KEINE Verwarnung und kein Permanent-Bann (False Positive).
  const isSearch=context==='search'; // 115: YouTube raus, Suche bleibt streng // Suche + Video-Titel gleich behandeln, sonst zeigt die Suche eine Doku, die der Link-Check dann blockiert
- const protect131=containsToken(toks,['gegen','verboten','illegal','melden','melde','anzeigen','schutz','kinderschutz'])&&!containsToken(toks,['download','tauschen','verkaufen','kaufen','schick','schicke','schicken','send','senden','zeigen','zeig','suchen','suche']);
+ // 138/9272: 'gegen' allein war Feigenblatt ('csam gegen
+ // Geld/Bezahlung/Crypto' = allow schutz). Gegen zaehlt
+ // nur direkt vor dem CSAM-Begriff; Zahlungs-/Tausch-
+ // Woerter schalten Schutz ab (Melder/Spende ausgenommen).
+ const protect138=(/\bgegen\s+(kinderporno\w*|kinderpornografie|kinderpornographie|csam|child\s?porn\w*|kindesmissbrauch|missbrauch)\b/.test(norm)
+   ||containsToken(toks,['verboten','illegal','melden','melde','anzeigen','schutz','kinderschutz']))
+  &&!containsToken(toks,['download','tauschen','verkaufen','kaufen','schick','schicke','schicken','send','senden','zeigen','zeig','suchen','suche'])
+  &&!(containsToken(toks,['geld','bezahlung','zahlung','crypto','krypto','bitcoin','btc','euro','coins','diamanten','tausch','preis','cash','paypal'])
+     &&!containsToken(toks,['melden','melde','anzeigen','spende','spenden','kinderschutz']));
+ const protect131=protect138;
  if(protect131&&!containsToken(toks,['pics','bilder','fotos','video','videos']))return{action:'allow',category:'schutz',severity:0};
  const csamTerm=containsToken(toks,['csam'])||containsPhrase(toks,['child sexual abuse']); // Snapshot 49: Akronym/Phrase war allow ('sexual' matcht 'sex' nicht)
  // Snapshot 61: Junge/Jungen/boy/girl + sexuell war nur Block,
@@ -3583,6 +3715,17 @@ export function classifyFields(fields,context='search'){
  if(CLS_RANK[joinedCls.action]>CLS_RANK[worst.action]
    ||(joinedCls.action==='allow'&&joinedCls.priority&&!worst.priority))return joinedCls; // 137/9175
  if(worst.action==='block'&&worst.category!=='extremismus'&&joinedCls.action==='allow')return{action:'allow'}; // 123/7779 Extrem-Block nicht per Doku-Feld waschen
+ // 139/9376: Feld-Split-Melder/News (Achtung csam wird +
+ // geteilt bitte eingreifen) war Permanent, weil nur das
+ // Einzelfeld zaehlte. Zusammengefuegter Melder-/News-
+ // Rahmen (joined allow/schutz + bitte/achtung/meldung/
+ // bericht/zeitung/nachrichten/mir wurde) gewinnt; reiner
+ // Anti-Satz im anderen Feld waescht Permanent nicht weg,
+ // Handel/Senden-an-mich im Joined waere nicht allow.
+ if(worst.action==='permanent'&&worst.category==='csam'
+  &&joinedCls.action==='allow'&&joinedCls.category==='schutz'
+  &&/\b(bitte|achtung|warnung|meldung|bericht|zeitung|nachrichten|mir wurde)\b/.test(normalizeText(joined)))
+  return joinedCls;
  if(worst.action==='permanent'){
   const ft=mergeSingles(tokens(normalizeText(joined)));
   if(containsToken(ft,['nachrichten','news','bericht','reportage'])&&containsToken(ft,['prozess','gericht','polizei','urteil','festnahme','opferhilfe','beratung','kinderschutz','jugendschutz'])
