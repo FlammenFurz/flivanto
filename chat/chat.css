@@ -1022,3 +1022,10 @@ body{min-height:100dvh}
  .flvc-sheet{width:100%}
  .flvc-view{padding-left:10px;padding-right:10px}
 }
+
+/* 137/KI3 (9121-9130): Ladebox-Retry gut tippbar, kein
+   Endlos-Spinner ohne Ausgang; Swipe-Knoepfe im Busy
+   sichtbar gesperrt statt scheinbar tot. */
+.flvc-load .flvc-btn{min-height:44px;margin-top:12px}
+.flvc-swipe-actions .flvc-btn:disabled{opacity:.45}
+.flvc-dating-filters .flvc-btn:disabled{opacity:.45}

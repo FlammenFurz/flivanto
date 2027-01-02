@@ -1,4 +1,13 @@
-/* Snapshot 134 / KI5 (8841-8850): Swipe-Geste laesst Seite
+/* Snapshot 137 / KI3 (9121-9130): Dating/Matches kein
+   Endlosladen - alle Dating-/Match-/TEST-Calls mit kurzem
+   Timeout (statt 30 s Default), Ladeboxen mit Retry,
+   Matches aus Cache sofort + frisch dahinter, Karten-
+   Auto-Folgeseiten gedeckelt, TEST-Chat-Fehler ersetzt
+   Spinner, 50 TEST nur bei explizitem Server-Ja
+   (fail-closed, kein is_admin-Fallback, 404 sperrt 60 s
+   gegen Wiederauftauchen), Swipe/Undo/Likes/Filter/
+   Boost/Match-Nachrichten zeitlich gedeckelt.
+   Snapshot 134 / KI5 (8841-8850): Swipe-Geste laesst Seite
    scrollen (pan-y, Hoch-Super nur ab Foto/Platzhalter),
    Discover/Nearby + Wer-mag-mich laden Folgeseiten echt
    (next_offset, dedupliziert, leere gefilterte Seite blockiert
@@ -19,7 +28,7 @@
    Fotos/Banner/Links bei TEST, Swipe/Match/Chat/Call
    testbar. Lange Erklaertexte entfernt/gekuerzt, kurze
    Sicherheits-/Datenschutz-/Fehlerhinweise bleiben.
-   Version 2027.01.02-132, ?v=130, kein mensch in chat/.
+   Version 2027.01.02-133, ?v=130, kein mensch in chat/.
    Snapshot 129 / KI1 (8301-8310) - Audit128-Chat-Detailfehler
    gefixt: 8301 kompakt zuklappbar standard ZU (removeItem/
    clear = zu, Session-Fallback nur bei localStorage-Fehler),
@@ -949,7 +958,8 @@
     autoLiveForcePending: false,
     textDrafts: {}, textPendingIds: {}, /* 127/8103-8105 Entwurf je Chat */
     canSeeDatingTestProfiles: null, /* 133: null=unbekannt, Server entscheidet */
-    datingTest134: null, datingTestSeq134: 0 /* 134 TEST-Modus */
+    datingTest134: null, datingTestSeq134: 0, /* 134 TEST-Modus */
+    datingTestDeniedUntil137: 0, datingCardsLoading137: false
   };
 
   /* 125/7902: Oberer Bereich (Suche/Filter/Meldungen/
@@ -1717,10 +1727,12 @@
       }));
   }
   function canSeeDatingTestProfiles() {
+    /* 137/9127: NUR explizites Server-Ja. Kein is_admin-
+       Fallback (Moderator/Alt-Admin sah TEST-Knopf/-Karten,
+       Server-404 liess ihn per Profil-Flag wiederkommen). */
     return !!(!state.sessionLost &&
-      (state.canSeeDatingTestProfiles === true ||
-       (state.canSeeDatingTestProfiles == null &&
-        state.isAdminGlobal)));
+      state.canSeeDatingTestProfiles === true &&
+      Date.now() >= (state.datingTestDeniedUntil137 || 0));
   }
   function datingTestVisible(u) {
     return isDatingTestProfile(u) && canSeeDatingTestProfiles();
@@ -1756,6 +1768,19 @@
           if (k in src && src[k] != null)
             state.canSeeDatingTestProfiles = isTrue(src[k]);
         });
+        /* 137/9127: Server-Nein schliesst TEST sofort. */
+        if (state.canSeeDatingTestProfiles === false &&
+            (state.datingTest134 || state.datingMode === 'test')) {
+          state.datingTest134 = null;
+          if (state.datingMode === 'test')
+            state.datingMode = 'discover';
+          if (typeof syncDatingTab === 'function')
+            syncDatingTab();
+          if (state.tab === 'dating' &&
+              typeof renderDating === 'function' &&
+              els.datingView && !els.datingView.hidden)
+            renderDating();
+        }
       });
   }
   function nameOf(u) {
@@ -6587,7 +6612,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-132', /* 134/8820 */
+        app_version: '2027.01.02-133', /* 134/8820 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -7048,7 +7073,18 @@
   function errorBox(message, retryFn) {
     return emptyBox('⚠️', safeUserMessage(message), /* 106/6043 */ retryFn ? 'Erneut versuchen' : null, retryFn);
   }
-  function loadingBox(text) { return el('div', 'flvc-load', text); }
+  function loadingBox(text, retryFn) { /* 137/9121 Retry statt Endlos-Spinner */
+    var box = el('div', 'flvc-load', text);
+    box.setAttribute('role', 'status');
+    if (retryFn) {
+      var b = el('button', 'flvc-btn ghost', 'Erneut versuchen');
+      b.type = 'button';
+      b.addEventListener('click', retryFn);
+      box.appendChild(document.createElement('br'));
+      box.appendChild(b);
+    }
+    return box;
+  }
   function sectionHead(text) { return el('h2', 'flvc-subhead', text); }
 
   /* Person-Aktionen ausserhalb von Räumen (Freunde/Dating/Match).
@@ -8268,8 +8304,8 @@
     confirmAction('Dating pausieren?',
       'Unsichtbar, Matches enden endgültig, Standort wird gelöscht.' /* 133 */,
       'Ja, pausieren', function () {
-        return api('/dating/profile', { method: 'POST',
-          body: { dating_visible: false } }).then(function () {
+        return api('/dating/profile', { method: 'POST', timeoutMs: 8000,
+          body: { dating_visible: false } }) /*137*/.then(function () {
             invalidateDatingViews();
             state.datingGateError = null;
             clearMatchBadge();
@@ -8304,6 +8340,7 @@
   function datingTestFail134(e) {
     if (e && (e.status === 404 || e.status === 401)) {
       state.canSeeDatingTestProfiles = false;
+      state.datingTestDeniedUntil137 = Date.now() + 60000; /*137*/
       state.datingTest134 = null;
       if (state.datingMode === 'test') state.datingMode = 'discover';
       syncDatingTab(); renderDating();
@@ -8327,12 +8364,26 @@
     ]).then(function (r) {
       if (seq !== state.datingTestSeq134) return;
       captureDatingTestAccess(r[2]);
+      if (!canSeeDatingTestProfiles()) { /*137 Server-Nein gewinnt*/
+        state.datingTest134 = null;
+        if (state.datingMode === 'test') state.datingMode = 'discover';
+        syncDatingTab();
+        if (state.tab === 'dating') renderDating();
+        return;
+      }
+      var seenSlot137 = Object.create(null);
       state.datingTest134 = {
-        profiles: (r[0].profiles || []).filter(isDatingTestProfile),
+        /* 137/9128: hoechstens 50, jeder Slot einmal. */
+        profiles: (r[0].profiles || []).filter(function (pr) {
+          if (!isDatingTestProfile(pr)) return false;
+          var k = String(pr.slot != null ? pr.slot : pr.id);
+          if (seenSlot137[k]) return false;
+          seenSlot137[k] = true; return true;
+        }).slice(0, 50),
         matches: (r[1].matches || []).filter(function (m) {
           return m && isDatingTestProfile(m.profile);
-        }),
-        seeded: num(r[2].seeded) || 0
+        }).slice(0, 50),
+        seeded: Math.min(50, Math.max(0, num(r[2].seeded) || 0))
       };
       if (state.datingMode === 'test' && state.tab === 'dating')
         renderDating();
@@ -8354,8 +8405,8 @@
     var card = t && t.profiles[0];
     if (!card || state.busy['dating-test']) return;
     state.busy['dating-test'] = true;
-    api('/admin/dating-test/swipe', { method: 'POST',
-      body: { slot: card.slot, direction: dir } })
+    api('/admin/dating-test/swipe', { method: 'POST', timeoutMs: 8000,
+      body: { slot: card.slot, direction: dir } }) /*137*/
       .then(function (r) {
         toast(r.matched ? '🤖 TEST Match!' :
           dir === 'up' ? '⭐ Super-Like (TEST)' : 'Gespeichert (TEST).');
@@ -8365,7 +8416,8 @@
   }
   function datingTestChat134(matchId, box) {
     box.replaceChildren(loadingBox('🤖 TEST-Chat lädt …'));
-    api('/admin/dating-test/matches/' + matchId + '/chat')
+    api('/admin/dating-test/matches/' + matchId + '/chat',
+      { timeoutMs: 8000 }) /*137*/
       .then(function (r) {
         captureDatingTestAccess(r);
         box.replaceChildren();
@@ -8398,7 +8450,7 @@
           if (!text) return;
           send.disabled = true;
           api('/admin/dating-test/matches/' + matchId + '/chat',
-            { method: 'POST', body: { body: text } })
+            { method: 'POST', timeoutMs: 8000, body: { body: text } })
             .then(function () { datingTestChat134(matchId, box); })
             .catch(function (e) {
               send.disabled = false; datingTestFail134(e);
@@ -8434,7 +8486,7 @@
                   var b64 = String(reader.result || '')
                     .split(',')[1] || '';
                   api('/admin/dating-test/matches/' + matchId +
-                      '/voice', { method: 'POST', body: {
+                      '/voice', { method: 'POST', timeoutMs: 15000, body: {
                     duration_ms: Math.max(500,
                       Date.now() - started),
                     mime: mime, data_base64: b64 } })
@@ -8460,7 +8512,14 @@
         row2.appendChild(input); row2.appendChild(send);
         row2.appendChild(recBtn);
         box.appendChild(row2);
-      }).catch(function (e) { datingTestFail134(e); });
+      }).catch(function (e) {
+        /* 137/9126: Fehler ersetzt Ladebox (war Endlos-Spinner). */
+        if (!datingTestFail134(e) && box.isConnected)
+          box.replaceChildren(errorBox(
+            e && e.message ? e.message
+              : '🤖 TEST-Chat konnte nicht geladen werden.',
+            function () { datingTestChat134(matchId, box); }));
+      });
   }
   function datingTestPanel134() {
     var wrap = el('div', 'flvc-card');
@@ -8472,14 +8531,14 @@
     var bar = el('div', 'flvc-dating-filters');
     bar.appendChild(smallBtn('🌱 50 TEST seeden', 'primary',
       function () {
-        api('/admin/dating-test/seed', { method: 'POST',
-          body: { count: 50 } }).then(function (r) {
+        api('/admin/dating-test/seed', { method: 'POST', timeoutMs: 10000,
+          body: { count: 50 } }) /*137*/.then(function (r) {
           toast('🤖 ' + r.seeded + ' TEST bereit.');
           return loadDatingTest134();
         }).catch(datingTestFail134);
       }));
     bar.appendChild(smallBtn('↩️ Undo', 'ghost', function () {
-      api('/admin/dating-test/undo', { method: 'POST', body: {} })
+      api('/admin/dating-test/undo', { method: 'POST', timeoutMs: 8000, body: {} })
         .then(function () { return loadDatingTest134(); })
         .catch(datingTestFail134);
     }));
@@ -8487,8 +8546,8 @@
       function () {
         if (!window.confirm('Alle 🤖 TEST-Profile löschen?'))
           return;
-        api('/admin/dating-test/delete', { method: 'POST',
-          body: {} }).then(function () {
+        api('/admin/dating-test/delete', { method: 'POST', timeoutMs: 10000,
+          body: {} }) /*137*/.then(function () {
           toast('🤖 TEST gelöscht.');
           return loadDatingTest134();
         }).catch(datingTestFail134);
@@ -8593,7 +8652,7 @@
       state.datingMode = 'test'; renderDating();
     } else {
       els.datingBody.replaceChildren(
-        loadingBox('Dating wird geladen …'));
+        loadingBox('Dating wird geladen …', loadDating)); /*137*/
     }
     loadDatingProfile().then(function (p) {
       if (loadSeq !== state.datingLoadSeq) return; /* neuerer Stand gewinnt */
@@ -8777,7 +8836,8 @@
 
       var matchBox = el('div', 'flvc-match-list');
       matchBox.id = 'flvc-dating-matches';
-      matchBox.appendChild(loadingBox('Matches werden geladen …'));
+      matchBox.appendChild(loadingBox('Matches werden geladen …',
+        function () { renderDating(); })); /*137*/
       body.appendChild(matchBox);
       loadDatingMatches(matchBox);
       return;
@@ -8807,7 +8867,8 @@
     body.appendChild(likesBoxEl());
     var cardsBox = el('div');
     cardsBox.id = 'flvc-dating-cards';
-    cardsBox.appendChild(loadingBox('Profile werden geladen …'));
+    cardsBox.appendChild(loadingBox('Profile werden geladen …',
+      loadDatingCards)); /*137*/
     body.appendChild(cardsBox);
     /*135: bekannte Karten sofort statt Lade-Flackern. */
     if (state.datingCards.length || state.matchNotice)
@@ -8861,7 +8922,7 @@
         return;
       }
       save.disabled = true;
-      api('/dating/preferences', { method: 'POST', body: {
+      api('/dating/preferences', { method: 'POST', timeoutMs: 8000, body: { /*137*/
         age_min: aMin, age_max: aMax,
         max_distance_km: num(dist.value) || 0
       } }).then(function (r) {
@@ -8895,7 +8956,7 @@
     var info = el('div');
     btn.addEventListener('click', function () {
       btn.disabled = true; btn.textContent = 'Lädt …';
-      api('/dating/boost').then(function (r) {
+      api('/dating/boost', { timeoutMs: 8000 }).then(function (r) { /*137*/
         btn.disabled = false; btn.textContent = '🚀 Boost';
         info.replaceChildren();
         info.appendChild(el('p', 'flvc-note',
@@ -9085,6 +9146,14 @@
   function loadDatingCards(more134, auto134) {
     if (!datingActive(state.datingProfile)) return Promise.resolve();
     var more = more134 === true; /* Klick-Event ist kein more */
+    /* 137/9122: Doppelklick stapelt keine Requests, aber
+       Modus-/Radiuswechsel darf nie am Guard haengen. */
+    var loadKey137 = state.datingMode + ':' +
+      state.nearbyRadius + ':' +
+      (more ? state.datingNextOffset : 0);
+    if (state.datingCardsLoading137 && !auto134 &&
+        state.datingCardsLoadingKey137 === loadKey137)
+      return Promise.resolve();
     if (more && state.datingNextOffset == null)
       return Promise.resolve();
     if (!more) { state.matchNotice = null; state.matchNoticeId = null; }
@@ -9098,6 +9167,8 @@
       (offset134 > 0
         ? (mode === 'nearby' ? '&offset=' : '?offset=') + offset134
         : '');
+    state.datingCardsLoading137 = true; /*137*/
+    state.datingCardsLoadingKey137 = loadKey137;
     return apiGetWithRetry(url, 0,
       { timeoutMs: 6000, maxAttempt: 1 }).then(function (data) { /*135*/
       /* Veraltete Antwort (Modus/Radius gewechselt oder Dating inzwischen
@@ -9161,8 +9232,10 @@
       /* Leere gefilterte Seite mit Folgeseite: begrenzt
          automatisch weiter, statt Sackgasse. */
       if (more && !fresh134.length &&
-          state.datingNextOffset != null && (auto134 || 0) < 5)
+          state.datingNextOffset != null && (auto134 || 0) < 2)
         return loadDatingCards(true, (auto134 || 0) + 1);
+      /*137: max 2 Auto-Seiten, danach ehrlich Knopf statt
+        bis zu ~72 s Ladezeit (6 Seiten x Retry). */
     }).catch(function (e) {
       if (seq !== state.datingSeq) return;
       /* 99/5345: Echte Karten bei transientem Fehler behalten
@@ -9186,6 +9259,14 @@
           renderDating();
         });
       }
+    }).then(function (v) {
+      if (seq === state.datingSeq)
+        state.datingCardsLoading137 = false; /*137*/
+      return v;
+    }, function (e) {
+      if (seq === state.datingSeq)
+        state.datingCardsLoading137 = false;
+      throw e;
     });
   }
 
@@ -9206,7 +9287,8 @@
       }
       btn.disabled = true; btn.textContent = 'Lädt …';
       api('/dating/likes' + (offset134 > 0
-        ? '?offset=' + offset134 : '')).then(function (r) {
+        ? '?offset=' + offset134 : ''), { timeoutMs: 8000 })
+        .then(function (r) { /*137*/
         captureDatingTestAccess(r); /* 133 vor Filter */
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
         if (!append134) {
@@ -9656,8 +9738,8 @@
     if (state.busy['dating-undo']) return Promise.resolve(false);
     state.busy['dating-undo'] = true;
     if (btn) btn.disabled = true;
-    return api('/dating/swipe/undo', { method: 'POST',
-      body: { to_user_id: idNum(last.card.id) } }).then(function (r) {
+    return api('/dating/swipe/undo', { method: 'POST', timeoutMs: 8000,
+      body: { to_user_id: idNum(last.card.id) } }) /*137*/.then(function (r) {
       if (!r || String(r.to_user_id) !== String(last.card.id))
         throw new Error('Zurücknehmen konnte nicht sicher bestätigt werden. Bitte Ansicht aktualisieren.');
       delete state.swipedIds[String(last.card.id)];
@@ -9716,9 +9798,9 @@
     }
     if (personBusy(card.id)) return Promise.resolve(false);
     return withBusy('person-' + card.id, btn, '…', function () {
-      return api('/dating/swipe', { method: 'POST', body: {
+      return api('/dating/swipe', { method: 'POST', timeoutMs: 8000, body: {
         to_user_id: idNum(card.id), liked: liked, super_like: superLike
-      } }).then(function (data) {
+      } }) /*137: Karte haengt nie 30 s; Timeout=ehrlich, 409 raeumt auf*/.then(function (data) {
         /* 4744: Bestaetigung muss diese Person + diese Entscheidung
            meinen. Unklares Match ist kein „nur Like“ und kein
            Match-Erfolg, sondern ehrlich Postfach pruefen. */
@@ -9851,7 +9933,7 @@
         confirmAction('Standort entfernen?',
           'Dating aus, Matches enden.' /* 133 */,
           'Ja, entfernen', function () {
-            return api('/dating/location', { method: 'DELETE' }).then(function () {
+            return api('/dating/location', { method: 'DELETE', timeoutMs: 8000 }) /*137*/.then(function () {
               invalidateDatingViews();
               state.datingGateError = null;
               clearMatchBadge();
@@ -9953,7 +10035,7 @@
             lat < -90 || lat > 90 || lon < -180 || lon > 180) {
           throw new Error('Standort gerade nicht verfügbar. Bitte versuche es draußen oder später erneut.');
         }
-        return api('/dating/location', { method: 'POST', body: {
+        return api('/dating/location', { method: 'POST', timeoutMs: 8000, body: { /*137*/
           latitude: coarseCoordClient(lat),
           longitude: coarseCoordClient(lon)
         } });
@@ -10056,7 +10138,7 @@
     withBusy('dating-profile-save', $('flvc-dp-submit'), 'Wird gespeichert …', function () {
       return checkTextModeration(bio + '\n' + interests + '\n' + looking, 'dating')
         .then(function () {
-      return api('/dating/profile', { method: 'POST', body: {
+      return api('/dating/profile', { method: 'POST', timeoutMs: 10000, body: { /*137*/
         gender: gender, bio: bio, interests: interests, looking_for: looking,
         looking_for_gender: lookingGender, age_min: ageMin, age_max: ageMax,
         max_distance_km: dpField('flvc-dp-distance').value === ''
@@ -10147,7 +10229,7 @@
     confirmAction('Dating-Profil löschen?',
       'Profil, Standort, Swipes und Matches werden gelöscht/beendet. Blockierungen/Meldungen bleiben.' /* 133 */,
       'Ja, löschen', function () {
-        return api('/dating/profile', { method: 'DELETE' }).then(function () {
+        return api('/dating/profile', { method: 'DELETE', timeoutMs: 10000 }) /*137*/.then(function () {
           invalidateDatingViews();
           state.datingGateError = null;
           state.swipedIds = {};
@@ -10533,6 +10615,24 @@
     var seq = ++state.datingMatchesSeq;
     if (!datingActive(state.datingProfile)) {
       renderDating(); return Promise.resolve();
+    }
+    /* 137/9123: bekannte Matches sofort zeigen, frisch
+       dahinter laden - kein Spinner ueber echtem Stand. */
+    if (state.inboxLoaded && Array.isArray(state.inbox) &&
+        state.inbox.length && box.isConnected) {
+      var cacheSig137 = liveSigOf([liveMinute(), state.inbox,
+        state.inboxRawCapped, state.canSeeDatingTestProfiles,
+        state.textDrafts]);
+      if (!liveRenderSkip('datingMatches', box, cacheSig137)) {
+        box.replaceChildren();
+        if (state.inboxRawCapped)
+          box.appendChild(el('p', 'flvc-note',
+            'Nur 100 neueste Match-Chats.'));
+        state.inbox.forEach(function (conv) {
+          box.appendChild(matchChatRow(conv, 'dating'));
+        });
+        liveRenderDone('datingMatches', box, cacheSig137);
+      }
     }
     return loadInbox().then(function () {
       if (seq !== state.datingMatchesSeq || !box.isConnected ||
@@ -11141,7 +11241,7 @@
   }
   function callSignal(matchId, kind, callId, payload) {
     return api('/matches/' + encodeURIComponent(matchId) + '/call/signal',
-      { method: 'POST', body: { kind: kind, call_id: callId,
+      { method: 'POST', timeoutMs: 8000, body: { kind: kind, call_id: callId, /*137*/
         payload: payload || null } });
   }
   function endMatchCall(notify) {
@@ -11252,7 +11352,8 @@
         return;
       }
       api('/matches/' + encodeURIComponent(call.matchId) +
-        '/call/signals?after_id=' + (call.cursor || 0)).then(function (data) {
+        '/call/signals?after_id=' + (call.cursor || 0),
+        { timeoutMs: 6000 }).then(function (data) { /*137*/
         if (!state.matchCall || state.matchCall !== call) return;
         /* 124/7805: Cursor nur monoton numerisch, Signal-Junk
            (null/String) darf den Poll nicht crashen. */
@@ -11456,8 +11557,8 @@
         Date.now() < state.pollBackoffUntil) return;
     if (!datingActive(state.datingProfile)) return;
     api('/matches/' + encodeURIComponent(conv.match_id) +
-      '/call/signals?after_id=' + (state.matchCallCursor || 0))
-      .then(function (data) {
+      '/call/signals?after_id=' + (state.matchCallCursor || 0),
+      { timeoutMs: 6000 }).then(function (data) { /*137*/
         /* 120/7406: Match inzwischen gewechselt/geschlossen -
            Cursor/Angebot des alten Matches hier nie setzen. */
         if (!state.match || String(state.match.match_id) !==
@@ -11767,9 +11868,9 @@
     if (latestIncoming && latestIncoming <= state.matchReadSentId &&
         !(count(conv.unread) > 0)) return;
     state.matchReadSentId = Math.max(state.matchReadSentId, latestIncoming);
-    api('/chat-rooms/match-voice/read', { method: 'POST',
+    api('/chat-rooms/match-voice/read', { method: 'POST', timeoutMs: 6000,
       body: { match_id: idNum(conv.match_id) } }).catch(function () {});
-    api('/messages/read', { method: 'POST',
+    api('/messages/read', { method: 'POST', timeoutMs: 6000, /*137*/
       body: { match_id: idNum(conv.match_id) } }).then(function () {
       /* Snapshot 62: Ältere Postfach-/Badge-Antworten dürfen die
          gerade gelesenen Ungelesenen nicht wieder hochsetzen. */
@@ -11824,7 +11925,8 @@
        Teilfehler loescht den anderen nicht und wird nicht
        vom Erfolgs-Status ueberschrieben. Kaputt != leer. */
     var voicePromise = api('/chat-rooms/match-voice?match_id=' +
-      encodeURIComponent(matchId)).then(function (vd) {
+      encodeURIComponent(matchId), { timeoutMs: 8000 })
+      .then(function (vd) { /*137*/
         if (!Array.isArray(vd.voice_messages)) {
           return { voiceError: unexpectedError() };
         }
@@ -11832,8 +11934,8 @@
       }, function (e) { return { voiceError: e }; });
     var matchVoiceError = null, matchVoiceChanged = false;
     return Promise.all([
-      api('/messages?match_id=' + encodeURIComponent(matchId))
-        .then(function (d) {
+      api('/messages?match_id=' + encodeURIComponent(matchId),
+        { timeoutMs: 8000 }).then(function (d) { /*137*/
           if (!Array.isArray(d.messages)) throw unexpectedError();
           return d;
         }).catch(function (e) { return { __messagesError: e }; }),
@@ -11933,7 +12035,8 @@
       return Promise.resolve(false);
     }
     return api('/messages?match_id=' + encodeURIComponent(matchId) +
-      '&before_id=' + encodeURIComponent(cursor)).then(function (data) {
+      '&before_id=' + encodeURIComponent(cursor),
+      { timeoutMs: 8000 }).then(function (data) { /*137*/
         if (!state.match || String(state.match.match_id) !== String(matchId)) return false;
         if (!Array.isArray(data.messages)) throw unexpectedError();
         var list = data.messages;
@@ -11965,7 +12068,8 @@
     if (oldest == null) return;
     withBusy('match-older', btn, 'Lädt …', function () {
       return api('/messages?match_id=' + encodeURIComponent(matchId) +
-        '&before_id=' + encodeURIComponent(oldest)).then(function (data) {
+        '&before_id=' + encodeURIComponent(oldest),
+        { timeoutMs: 8000 }).then(function (data) { /*137*/
           if (!state.match || String(state.match.match_id) !== String(matchId)) return;
           if (!Array.isArray(data.messages)) throw unexpectedError();
           var list = data.messages;
@@ -13467,7 +13571,7 @@
                 audio_base64: b64, mime: preview.mime,
                 duration_ms: preview.durationMs,
                 client_msg_id: preview.clientMsgId } })
-          : api('/chat-rooms/match-voice', { method: 'POST', body: {
+          : api('/chat-rooms/match-voice', { method: 'POST', timeoutMs: 20000, body: { /*137 Upload gedeckelt*/
               match_id: idNum(targetId), client_msg_id: preview.clientMsgId,
               audio: { mime: preview.mime, data_base64: b64,
                        duration_ms: preview.durationMs } } });
@@ -13577,7 +13681,8 @@
       'Diese Sprachnachricht wird für beide entfernt.',
       'Ja, löschen', function () {
         return api('/chat-rooms/match-voice/' +
-          encodeURIComponent(m.voice_id), { method: 'DELETE' })
+          encodeURIComponent(m.voice_id),
+          { method: 'DELETE', timeoutMs: 8000 }) /*137*/
           .then(function (data) {
             if (!actionIdMatches(data,
                   ['deleted_voice_id', 'deleted_id', 'voice_id', 'id'],
@@ -13783,7 +13888,7 @@
         confirmAction('Match aufheben?',
           'Das Match mit „' + nameOf(conv.user) + '“ wird beendet und der Chat geschlossen.',
           'Ja, aufheben', function () {
-            return api('/unmatch', { method: 'POST',
+            return api('/unmatch', { method: 'POST', timeoutMs: 8000, /*137*/
               body: { match_id: idNum(conv.match_id) } }).then(function (data) {
                 /* 4746: Gelieferte Match-ID muss dieses Match sein,
                    sonst kein „aufgehoben“/Chat-Schliessen. */
