@@ -1,4 +1,9 @@
-/* Flivanto Fehlerdatei 143 (KI10 9791-9800, Version
+/* Flivanto Fehlerdatei 145 (KI7 9961-9970, Zielversion
+   2027.01.02-141 Integrator, NICHT veroeffentlicht):
+   [dot]/Leerzeichen-Mail, Nachricht lautet/ist, Zugangs-
+   daten-Paar mit Doppelpunkt, mehrwortiges Passwort bis
+   Zeilenende entfernt (privat vor Diagnose).
+   Flivanto Fehlerdatei 143 (KI10 9791-9800, Version
    2027.01.02-139): Version mitgezogen. 142 (9691-9700): JS-/API-/Lade-/Promise-/
 /* Flivanto Fehlerdatei 143 (KI6 9751-9760, Version
    2027.01.02-139): Code ist/lautet, mein Name ist (gross),
@@ -26,7 +31,7 @@
    Auch alte Eintraege
    werden beim Laden/Export erneut bereinigt und zurueck-
    geschrieben, damit nichts Privates in der Datei bleibt. */
-(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-140',timer=0,queue=[];
+(function(){'use strict';var K='flivanto:errorLog:v1',V='2027.01.02-141',timer=0,queue=[];
 var AREAS=['Home','Chat/Dating','Live','Spiele','Profil','Wallet','Support','Admin','News'];
 function clean(v){var s=String(v==null?'':v),paths142=[];
  s=s.replace(/[\u0000-\u001f\u007f]/g,' ')
@@ -38,11 +43,14 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
    .replace(/(\/(?:verify|reset|confirm|activate|invite|token)\/)[^\/]+/gi,'$1[entfernt]')); /* 143 Token nie in Route */
   return '\u0001'+(paths142.length-1)+'\u0002'})
  .replace(/https?:\/\/\S+/gi,'[Link]').replace(/\bwww\.\S+/gi,'[Link]')
+ .replace(/([\w-])\s*(?:\[dot\]|\(dot\)|\{dot\})\s*([\w-])/gi,'$1.$2') /* 145 [dot]-Mail */
+ .replace(/[\w.+-]+\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)+/g,'[E-Mail]') /* 145 Mail Leerzeichen/Punkte */
  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g,'[E-Mail]')
+ .replace(/\b(passwort|password|passwd|pwd|zugangsdaten|geheimnis|geheim)\b\s*(?:ist|lautet|heißt|heisst|is|[:=])\s*[^\n]*/gi,'$1=[entfernt]') /* 145 mehrwortig bis Zeilenende */
  .replace(/\bzugangsdaten\b\s*[:=]?\s*\S+(?:\s*\/\s*\S+)?/gi,'Zugangsdaten=[entfernt]') /* 143 Paar ganz */
  .replace(/Bearer\s+\S+/gi,'Bearer [entfernt]')
  .replace(/\b(authorization|basic)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?!\]\[)\S+)/gi,'$1=[entfernt]') /* 142 Basic-Zugangsdaten */
- .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w-]+(?:\.[\w-]+)+/gi,'[E-Mail]') /* 142 [at]-Mail */
+ .replace(/\b[\w.+-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w-]+(?:\s*\.\s*[\w-]+)+/gi,'[E-Mail]') /* 142/145 [at]-Mail */
  .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,6}(?:[ ]?[A-Z0-9]{1,4})?\b/gi,'[IBAN]') /* 143 IBAN ganz, kein Rest */
  .replace(/\b[\w.+-]+\s+@\s+[\w-]+(\.[\w-]+)+/g,'[E-Mail]') /* 143 Mail mit Leerzeichen */
  .replace(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/g,'[Datum]') /* 142 Geburts-/Privatdatum */
@@ -53,6 +61,8 @@ function clean(v){var s=String(v==null?'':v),paths142=[];
  .replace(/-?\b\d{1,3},\d{3,}\s*[,;\/ ]\s*-?\d{1,3},\d{3,}\b/g,'[Standort]') /* 141/KI7, 144 auch Leerzeichen-Trenner */
  .replace(/\b(code|sicherheitscode|einmalcode|otp|pin)\s+(\d{4,8})\b/gi,'$1=[entfernt]') /* 144 Code ohne Doppelpunkt */
  .replace(/\b(nachricht|chat|message|privatnachricht)\s*[:=]\s*[^\n]{4,}/gi,'$1: [Inhalt]') /* 144 privater Inhalt ohne Anfuehrung */
+ .replace(/\b(nachricht|privatnachricht|message)\s+(?:ist|lautet|war)\s+[^\n]{4,}/gi,'$1: [Inhalt]') /* 145 ohne Doppelpunkt */
+ .replace(/\bchat\s+lautet\s+[^\n]{4,}/gi,'chat: [Inhalt]') /* 145 Chat ist kaputt bleibt lesbar */
  .replace(/\+?\b0\d{2,4}(?:\.\d{3,}){1,3}\b/g,function(m){return m.replace(/\D/g,'').length>=9?'[Telefon]':m}) /* 141/KI7 Telefon Punkte */
  .replace(/\b(passwort|password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|secret|geheimnis|geheim|zugangsdaten|api[_-]?key|auth|authorization|cookie|session[_-]?id|sessionid|session|sid|jwt|otp|csrf|xsrf|pin|sicherheitscode|iban|telefon|phone|handy|geburtsdatum|birthdate|e-?mail|benutzername|username|(?:bestaetigungs|bestätigungs|verifizierungs|reset|einmal)code)\b\s*[:=]?\s*("[^"]*"|'[^']*'|(?![\]\[])\S+)/gi,'$1=[entfernt]') /* 142 sessionid/jwt/otp/csrf/Code */
  .replace(/\b(code|user|uid|id|konto|account)\s*[:=]\s*(?![\]\[])\S+/gi,'$1=[entfernt]')

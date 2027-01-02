@@ -1,5 +1,5 @@
-// Snapshot 144 (KI9 9881-9890): Version 2027.01.02-140,
-// Logo/Icon/Fehlerdatei ?v=140. Shell netz-zuerst nur
+// Snapshot 145 (KI1 9901-9910): Version 2027.01.02-141,
+// Logo/Icon/Fehlerdatei ?v=141. Shell netz-zuerst nur
 // beim Start/Neustart, Bereiche+Version-Assets cache-
 // zuerst: kein Versions-Mix/Banner/Pause waehrend Nutzung.
 // Web-Update nur bei App-Neustart automatisch ohne
@@ -7,9 +7,9 @@
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-140';
+const VERSION='2027.01.02-141';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest?v=140','/fehler.js?v=140','/logo.svg?v=140','/icon.svg?v=140','/icon-maskable.svg?v=140','/icon-192.png?v=140','/icon-512.png?v=140','/icon-maskable-512.png?v=140','/icon-180.png?v=140'];
+const CORE=['/','/index.html','/manifest.webmanifest?v=141','/fehler.js?v=141','/logo.svg?v=141','/icon.svg?v=141','/icon-maskable.svg?v=141','/icon-192.png?v=141','/icon-512.png?v=141','/icon-maskable-512.png?v=141','/icon-180.png?v=141'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

@@ -175,3 +175,9 @@
 /TESTS144.md  /  302
 /snapshot144-ki*/*  /  302
 /deploy-snapshot144/*  /  302
+# Snapshot 145 KI8: Arbeitsordner nie deployen (410/403
+# per Firewall, 302 hier nur Verteidigung wie oben).
+/s145-ki8/*  /  302
+/snapshot145-ki8/*  /  302
+/AUDIT145*  /  302
+/TESTS145*  /  302

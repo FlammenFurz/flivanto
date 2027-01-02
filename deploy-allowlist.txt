@@ -1,10 +1,10 @@
-# Snapshot 144 (KI10 9891-9900): nur diese Pfade
+# Snapshot 145 (KI10 9891-9900): nur diese Pfade
 # (schema/migrations/*.md/MANIFEST bleiben draussen).
 # src -> functions/_src (keine Pages-Route, nie /src),
 # functions/_src im Deploy Pflicht. games: genau
-# mensch3d144 (143/alt verboten, make-deploy prueft hart:
-# Version -140 ueberall, APK 5.7/50 Hash, Update nur
-# Neustart, News 144, Beta/Domain/Spam sichtbar ehrlich,
+# mensch3d145 (143/alt verboten, make-deploy prueft hart:
+# Version -141 ueberall, APK 5.7/50 Hash, Update nur
+# Neustart, News 145, Beta/Domain/Spam sichtbar ehrlich,
 # functions/_src=src, genau 8 Spiele, Geloeschtes 410,
 # nur Roboter-Haken).
 _headers

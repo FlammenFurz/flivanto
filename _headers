@@ -214,16 +214,26 @@
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 
-# Snapshot 144 (KI10 9891-9900): Version 2027.01.02-140,
-# mensch3d144 aktuell, mensch3d143 alt = 410 per Firewall.
+# Snapshot 145 (KI10 9891-9900): Version 2027.01.02-141,
+# mensch3d145 aktuell, mensch3d143 alt = 410 per Firewall.
 /games/mensch3d143.js
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
 /AUDIT144-KI10.md
-# Snapshot 144 (KI8 9871-9880): Version 2027.01.02-140,
-# mensch3d144 aktuell, mensch3d143/alt = 410 per
+# Snapshot 145 (KI8 9871-9880): Version 2027.01.02-141,
+# mensch3d145 aktuell, mensch3d143/alt = 410 per
 # Middleware/Firewall (Scanner/Source statisch 403).
 /AUDIT144-KI8.md
 /TESTS144.md
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+# Snapshot 145 (KI8 9971-9980): Version 2027.01.02-141,
+# mensch3d145 aktuell, mensch3d144/alt = 410 per Firewall.
+/games/mensch3d145.js
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+/AUDIT144-KI8.md
+/AUDIT145-KI8.md
+/TESTS145.md
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow

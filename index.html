@@ -1,10 +1,10 @@
-<!doctype html><html lang="de"><head><script src="/fehler.js?v=140"></script><meta charset="utf-8">
+<!doctype html><html lang="de"><head><script src="/fehler.js?v=141"></script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Dating. Chat. Live. Spiele.</title>
-<link rel="manifest" href="/manifest.webmanifest?v=140">
+<link rel="manifest" href="/manifest.webmanifest?v=141">
 <meta name="description" content="Flivanto – Dating, Chat, Live und Spiele in einer App. Beta, 18+.">
-<link rel="icon" href="/icon.svg?v=140" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=140">
+<link rel="icon" href="/icon.svg?v=141" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=141">
 <meta name="theme-color" content="#060218">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Dating. Chat. Live. Spiele.">
 <meta property="og:description" content="Dating, Chat, Live und Spiele in einer App. Beta, 18+.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=140">
+<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=141">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
@@ -711,7 +711,7 @@ body.immersive-live #homeHub{display:none!important}
 .homeQuick button[hidden]{display:none!important}
 .homeNote{padding:11px 13px;margin-top:10px;font-size:13.5px}
 
-/* Snapshot 139 (9301-9310, KI1, Version 2027.01.02-135, ?v=140):
+/* Snapshot 139 (9301-9310, KI1, Version 2027.01.02-135, ?v=141):
    Maximum Grafik: krasses Glas-Neon-3D, uebersichtlich.
    Home Dating/Chat/Live/Spiele als grosse 2x2-Glaskarten mit
    eigener Neonfarbe, Tiefe, Glanz; Nav schwebende Glasleiste;
@@ -982,16 +982,78 @@ body{background:radial-gradient(520px 340px at 8% -4%,rgba(255,46,136,.34),trans
 @media(prefers-reduced-motion:reduce){.homeCards button,.homeCards button:hover,.homeCards button:active{transform:none;transition:none}}
 @media(prefers-reduced-transparency:reduce){#topbar,#nav{backdrop-filter:none;-webkit-backdrop-filter:none;background:#140b33}.homeCards button,#gate .card{background:#1a0f42}}
 @media(forced-colors:active){.homeCards button,#topbar,#nav,#gate .card{border:1px solid ButtonText}}
+
+/* ===== Snapshot 145 (9911-9920, KI2) MAXIMUM Home/Login wie Bild =====
+   Glas/Neon/3D/Hologramm, uebersichtlich, Handy schnell.
+   Repariert: 144-Karten 176px + News + Quick + Kopf/Nav sprengten
+   kleine Handys (Quick/Support unter der Falz, Scrollen noetig);
+   dlBtn-Blur auf Scrollflaeche; flache Emojis HomeQuick/News/
+   Download/Wallet; Passwort sichtbar schaltbar, aber beim
+   Formularwechsel sicher geloescht+versteckt (name statt type). */
+#homeHub{padding:12px 14px 12px}
+#homeNews{min-height:48px;padding:9px 12px;margin-bottom:12px}
+.homeCards{gap:12px}
+.homeCards button{min-height:clamp(118px,21dvh,176px);padding:10px 8px 8px}
+.obj144{width:clamp(64px,12dvh,96px);height:clamp(64px,12dvh,96px)}
+.homeCards button .lbl{font-size:clamp(17px,2.6dvh,21px)}
+.homeQuick{gap:8px;margin-top:12px}
+.homeQuick button{min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.qobj145{width:20px;height:20px;flex:0 0 auto;filter:drop-shadow(0 3px 6px rgba(0,0,0,.55))}
+#homeNews .qobj145{width:22px;height:22px}
+#walletBtn{display:inline-flex;align-items:center;gap:6px}
+#walletBtn .qobj145{width:18px;height:18px}
+@media(max-height:700px){
+ .homeCards button{box-shadow:inset 0 2px 0 rgba(255,255,255,.7),inset 0 -18px 28px rgba(0,0,0,.4),0 14px 28px rgba(0,0,0,.55),0 0 22px var(--c144glow)}
+ #homeNews{margin-bottom:10px}.homeQuick{margin-top:10px}
+ #topbar{margin-top:calc(4px + env(safe-area-inset-top))}
+}
+@media(max-width:360px){.homeCards button{min-height:clamp(112px,20dvh,150px)}.obj144{width:clamp(58px,11dvh,78px);height:clamp(58px,11dvh,78px)}}
+/* Login/Gate: alles Wichtige ohne Scrollen auf kurzen Handys */
+#gate{justify-content:flex-start;padding-top:calc(14px + env(safe-area-inset-top))}
+.logoImg{width:min(300px,80vw)}
+.corePills{margin:8px 0 16px}
+.dlBtn{backdrop-filter:none;-webkit-backdrop-filter:none;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px}
+.gateDownload{margin-top:14px}
+@media(max-height:760px){
+ .logoImg{width:min(230px,64vw)}
+ .corePills{margin:6px 0 12px}.corePills span{padding:6px 11px;font-size:13px}
+ #gate .card{padding:14px 14px}
+ #gate form{gap:9px;margin-top:12px}
+ #gate input:not([type=checkbox]){min-height:48px}
+ .gateNote{font-size:12.5px;line-height:1.45}
+}
+@media(max-height:600px){.logoImg{width:min(190px,56vw)}.corePills span{padding:5px 9px;font-size:12.5px}}
+/* Passwort anzeigen/verbergen: Glas-Knopf in der Zeile, 48px Ziel */
+.pwRow{display:flex;gap:8px;align-items:stretch}
+.pwRow input{flex:1 1 auto;min-width:0}
+.pwToggle{flex:0 0 auto;min-width:52px;min-height:48px;padding:8px 10px;border-radius:16px;font-size:13px;font-weight:900;color:#fff;background:linear-gradient(160deg,rgba(255,255,255,.18),rgba(255,255,255,.05));border:1px solid rgba(170,195,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 8px 18px rgba(0,0,0,.38)}
+.pwToggle[aria-pressed="true"]{background:linear-gradient(160deg,rgba(48,209,88,.42),rgba(34,200,255,.24));border-color:rgba(48,209,88,.65)}
+.pwToggle:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+#drawer .grid button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+@media(prefers-reduced-transparency:reduce){.pwToggle,.dlBtn{background:#140b33}}
+@media(prefers-reduced-motion:reduce){.homeCards button,.pwToggle{transition:none}}
+@media(forced-colors:active){.pwToggle,.dlBtn,.homeQuick button{border:1px solid ButtonText}}
 /*144/9851: Nav-Icon feste Hoehe, F/Initial/Bild nie ueber Label*/
 #nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 #nav .ico{height:26px;line-height:26px;display:grid;place-items:center;overflow:hidden;flex:0 0 26px}
 #nav .ico img{width:24px;height:24px}
 #nav button.on .ico{transform:none}
 #nav .lbl{line-height:1.2;flex:0 0 auto}
+
+/*145 Glass Neon Pink Purple Cyan eigenes CSS kein CDN*/
+:root{--g145p:#ff2e9a;--g145v:#8b5cf6;--g145c:#22d3ee}
+body{background:radial-gradient(600px 400px at 15% 0%,rgba(255,46,154,.28),transparent 60%),radial-gradient(600px 400px at 85% 10%,rgba(34,211,238,.22),transparent 60%),linear-gradient(160deg,#12071f,#070312 70%)!important}
+.homeCards>*{background:linear-gradient(145deg,rgba(255,46,154,.24),rgba(139,92,246,.18) 55%,rgba(34,211,238,.20))!important;border:1px solid rgba(255,255,255,.28)!important;box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35),0 0 24px rgba(139,92,246,.35)!important;backdrop-filter:blur(14px) saturate(1.4);border-radius:26px!important}
+.homeCards>*:nth-child(2){background:linear-gradient(145deg,rgba(34,211,238,.26),rgba(139,92,246,.16))!important}
+.homeCards>*:nth-child(3){background:linear-gradient(145deg,rgba(255,46,154,.30),rgba(255,90,90,.16))!important}
+.homeCards>*:nth-child(4){background:linear-gradient(145deg,rgba(139,92,246,.30),rgba(34,211,238,.20))!important}
+#topbar,#bottomNav,.panel,.card{background:rgba(20,10,40,.62)!important;border:1px solid rgba(255,255,255,.20)!important;backdrop-filter:blur(16px) saturate(1.4);box-shadow:0 12px 32px rgba(0,0,0,.4),0 0 20px rgba(255,46,154,.18)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.concept145{display:flex;gap:8px;overflow-x:auto;padding:10px 2px}.concept145 button{flex:0 0 auto;min-height:48px;padding:8px 14px;border-radius:999px;color:#fff;background:linear-gradient(135deg,rgba(255,46,154,.35),rgba(139,92,246,.30),rgba(34,211,238,.30));border:1px solid rgba(255,255,255,.35);font-weight:800}.stories145{display:flex;gap:10px;align-items:center;padding:6px 2px;color:#fff}.story145{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.08);border:2px dashed rgba(255,46,154,.7);font-size:22px}html[data-preset145='cyan'] body{filter:hue-rotate(35deg)}html[data-preset145='pink'] body{filter:hue-rotate(-25deg) saturate(1.2)}
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=140" alt="" width="680" height="200"></div>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=141" alt="" width="680" height="200"></div>
  <div class="sub corePills" aria-hidden="true"><span><svg class="nobj144" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20C6 15.5 3.5 12 3.5 8.8 3.5 6 5.6 4 8 4c1.7 0 3.2 1 4 2.4C12.8 5 14.3 4 16 4c2.4 0 4.5 2 4.5 4.8 0 3.2-2.5 6.7-8.5 11.2Z" fill="none" stroke="#ff2e88" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> Dating</span><span><svg class="nobj144" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v11H9l-5 4Z" fill="none" stroke="#22c8ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> Chat</span><span><svg class="nobj144" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="#ff3b30" stroke="#fff" stroke-width="1.6"/><path d="M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="#ff5a6e" stroke-width="2.2" stroke-linecap="round"/></svg> Live</span><span><svg class="nobj144" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 8h10a5 5 0 0 1 5 5c0 2-1.4 3-3 3-1.2 0-2-.7-3-1.6H8C7 15.3 6.2 16 5 16c-1.6 0-3-1-3-3a5 5 0 0 1 5-5Z M7.5 11v4M5.5 13h4" fill="none" stroke="#30d158" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> Spiele</span></div>
  <div class="card">
   <div class="two">
@@ -999,19 +1061,19 @@ body{background:radial-gradient(520px 340px at 8% -4%,rgba(255,46,136,.34),trans
    <button type="button" class="ghost" id="bLogin" aria-expanded="false" aria-controls="fLogin">Anmeldung</button>
   </div>
   <form id="fReg" aria-label="Registrierung" aria-describedby="msg">
-   <input name="display_name" placeholder="Name" aria-label="Name, 1 bis 50 Zeichen" autocomplete="name" maxlength="50" required>
-   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich, beginnt und endet mit Buchstabe oder Zahl" autocomplete="username" minlength="3" maxlength="30" pattern="(?=.{3,30}$)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich; beginnt und endet mit Buchstabe oder Zahl, kein Trennzeichen doppelt" aria-describedby="usernameHint" required>
+   <input name="display_name" enterkeyhint="next" placeholder="Name" aria-label="Name, 1 bis 50 Zeichen" autocomplete="name" maxlength="50" required>
+   <input name="username" enterkeyhint="next" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich, beginnt und endet mit Buchstabe oder Zahl" autocomplete="username" minlength="3" maxlength="30" pattern="(?=.{3,30}$)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich; beginnt und endet mit Buchstabe oder Zahl, kein Trennzeichen doppelt" aria-describedby="usernameHint" required>
    <p class="fieldHint" id="usernameHint">3–30 Zeichen · . _ - erlaubt</p>
-   <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" maxlength="254" required>
+   <input name="email" type="email" enterkeyhint="next" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" maxlength="254" required>
    <label for="birthdate">Geburtstag · 18–120</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" autocomplete="bday" required>
-   <input name="password" type="password" placeholder="Passwort (mind. 8 Zeichen)" aria-label="Passwort, mindestens 8 Zeichen" autocomplete="new-password" minlength="8" maxlength="200" required>
+   <div class="pwRow"><input name="password" type="password" enterkeyhint="go" placeholder="Passwort (mind. 8 Zeichen)" aria-label="Passwort, mindestens 8 Zeichen" autocomplete="new-password" minlength="8" maxlength="200" required><button type="button" class="pwToggle" aria-pressed="false" aria-label="Passwort anzeigen">Zeigen</button></div>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button type="submit" class="primary">Registrieren</button>
   </form>
   <form id="fLogin" aria-label="Anmeldung" aria-describedby="msg">
-   <input name="login" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" aria-label="Benutzername oder E-Mail" autocomplete="username" maxlength="254" required>
-   <input name="password" type="password" placeholder="Passwort" aria-label="Passwort" autocomplete="current-password" maxlength="200" required>
+   <input name="login" enterkeyhint="next" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" aria-label="Benutzername oder E-Mail" autocomplete="username" maxlength="254" required>
+   <div class="pwRow"><input name="password" type="password" enterkeyhint="go" placeholder="Passwort" aria-label="Passwort" autocomplete="current-password" maxlength="200" required><button type="button" class="pwToggle" aria-pressed="false" aria-label="Passwort anzeigen">Zeigen</button></div>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button type="submit" class="primary">Anmelden</button>
    <div class="helpRow"><button type="button" class="ghost" id="bForgot">Passwort vergessen?</button><button type="button" class="ghost" id="bResend">Bestätigung erneut senden</button></div>
@@ -1019,13 +1081,13 @@ body{background:radial-gradient(520px 340px at 8% -4%,rgba(255,46,136,.34),trans
   <div id="msg" role="status" aria-live="polite" tabindex="-1"></div>
  </div>
  <div class="gateDownload" aria-label="App herunterladen">
-  <a class="dlBtn" data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK</a>
+  <a class="dlBtn" data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="#30d158" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Android-APK</a>
   <p class="gateNote" style="margin-top:0">Beta · Android-APK nur für Android · iOS: Safari → Teilen → Zum Home-Bildschirm · Keine eigene Domain: flivanto.pages.dev · Bestätigungsmail kann im Spam landen</p>
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=140" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=140" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=141" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=141" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -1033,24 +1095,25 @@ body{background:radial-gradient(520px 340px at 8% -4%,rgba(255,46,136,.34),trans
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=140" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=141" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">F</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="premiumBtn145" data-home-go="profile/index.html?view=profile" aria-label="Premium öffnen">👑 Premium</button><button type="button" class="ghost" id="walletBtn"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#ffd60a" stroke-width="2.2"/><path d="M12 7v10M15 9.2c-.7-1-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.9 6 1.4 6 4 0 1.2-1.3 2.1-3 2.1-1.3 0-2.4-.5-3.1-1.5" fill="none" stroke="#ffd60a" stroke-width="2" stroke-linecap="round"/></svg>Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <!-- 124: Feed/Create komplett geloescht - Home ist dieser
       Shell-Hub (Kern-Karten + News), kein Feed-iframe mehr. -->
  <section id="homeHub" aria-label="Home: Hauptbereiche" hidden>
-  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 144? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neu in 144</b></span><span class="homeNewsGo" aria-hidden="true">→</span></button>
-  <div class="homeCards noDating">
+  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 145? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neu in 145</b></span><span class="homeNewsGo" aria-hidden="true">→</span></button>
+  <div class="stories145" aria-label="Stories"><span class="story145" aria-hidden="true">＋</span><span><b>Stories</b><br><small>Noch keine echten Stories</small></span></div><div class="concept145" aria-label="Entdecken"><button type="button" data-home-go="chat/index.html?view=dating">🔎 Suche & Filter</button><button type="button" data-home-go="chat/index.html?view=dating">💘 Daily Match</button><button type="button" data-home-go="live/index.html#gifts">🎁 Geschenke</button><button type="button" data-home-go="profile/index.html?view=profile">👑 Premium</button><button type="button" id="preset145">🎨 Glas-Neon Preset</button></div>
+<div class="homeCards noDating">
   <button type="button" id="homeDating" hidden data-home-go="chat/index.html?view=dating" aria-label="Dating öffnen"><span class="ico" aria-hidden="true"><svg class="obj144" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><linearGradient id="h144a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd1e8"/><stop offset=".35" stop-color="#ff2e88"/><stop offset="1" stop-color="#8b1dff"/></linearGradient></defs><ellipse cx="60" cy="104" rx="38" ry="8" fill="none" stroke="#ff2e88" stroke-width="3" opacity=".85"/><ellipse cx="60" cy="104" rx="26" ry="5" fill="none" stroke="#22c8ff" stroke-width="2" opacity=".7"/><path d="M60 92C28 68 18 50 18 36c0-13 10-22 22-22 9 0 17 5 20 12 3-7 11-12 20-12 12 0 22 9 22 22 0 14-10 32-42 56Z" fill="url(#h144a)" stroke="#fff" stroke-width="3"/><ellipse cx="42" cy="34" rx="13" ry="8" fill="#fff" opacity=".55" transform="rotate(-24 42 34)"/></svg></span><span class="lbl">Dating</span></button>
   <button type="button" data-home-go="chat/index.html" aria-label="Chat öffnen"><span class="ico" aria-hidden="true"><svg class="obj144" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><linearGradient id="c144a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9f6ff"/><stop offset=".4" stop-color="#22c8ff"/><stop offset="1" stop-color="#2255ff"/></linearGradient></defs><ellipse cx="60" cy="106" rx="38" ry="8" fill="none" stroke="#22c8ff" stroke-width="3" opacity=".85"/><ellipse cx="60" cy="106" rx="26" ry="5" fill="none" stroke="#ff2e88" stroke-width="2" opacity=".6"/><path d="M24 22h72a10 10 0 0 1 10 10v38a10 10 0 0 1-10 10H52L30 98V80h-6A10 10 0 0 1 14 70V32a10 10 0 0 1 10-10Z" fill="url(#c144a)" stroke="#fff" stroke-width="3"/><path d="M22 30h66" stroke="#fff" stroke-width="6" opacity=".35" stroke-linecap="round"/><circle cx="40" cy="54" r="7" fill="#fff"/><circle cx="60" cy="54" r="7" fill="#fff"/><circle cx="80" cy="54" r="7" fill="#fff"/></svg></span><span class="lbl">Chat</span></button>
   <button type="button" data-home-go="live/index.html#live" aria-label="Live öffnen"><span class="ico" aria-hidden="true"><svg class="obj144" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><radialGradient id="l144a" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="#ffe1e1"/><stop offset=".4" stop-color="#ff3b30"/><stop offset="1" stop-color="#c4006b"/></radialGradient></defs><ellipse cx="60" cy="106" rx="38" ry="8" fill="none" stroke="#ff3b30" stroke-width="3" opacity=".85"/><ellipse cx="60" cy="106" rx="26" ry="5" fill="none" stroke="#ffd60a" stroke-width="2" opacity=".65"/><circle cx="60" cy="56" r="34" fill="none" stroke="#ff5a6e" stroke-width="4" opacity=".55"/><circle cx="60" cy="56" r="25" fill="none" stroke="#fff" stroke-width="3" opacity=".8"/><circle cx="60" cy="56" r="16" fill="url(#l144a)" stroke="#fff" stroke-width="3"/><ellipse cx="54" cy="49" rx="6" ry="4" fill="#fff" opacity=".8" transform="rotate(-24 54 49)"/><path d="M18 34a34 34 0 0 0 0 44M102 34a34 34 0 0 1 0 44" fill="none" stroke="#ff5a6e" stroke-width="5" stroke-linecap="round"/></svg></span><span class="lbl">Live</span><small id="homeLiveMeta"></small></button>
   <button type="button" data-home-go="games/index.html" aria-label="Spiele öffnen: 8 Spiele"><span class="ico" aria-hidden="true"><svg class="obj144" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><linearGradient id="g144a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6ffe2"/><stop offset=".4" stop-color="#30d158"/><stop offset="1" stop-color="#7b2bff"/></linearGradient><linearGradient id="g144b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#b9c6ff"/></linearGradient></defs><ellipse cx="60" cy="106" rx="40" ry="8" fill="none" stroke="#30d158" stroke-width="3" opacity=".85"/><ellipse cx="60" cy="106" rx="27" ry="5" fill="none" stroke="#22c8ff" stroke-width="2" opacity=".6"/><path d="M34 38h52c14 0 24 12 26 30 1 12-4 20-12 20-6 0-10-4-15-10H35c-5 6-9 10-15 10-8 0-13-8-12-20 2-18 12-30 26-30Z" fill="url(#g144a)" stroke="#fff" stroke-width="3"/><path d="M20 46h62" stroke="#fff" stroke-width="6" opacity=".3" stroke-linecap="round"/><path d="M36 56v22M25 67h22" stroke="#06351a" stroke-width="7" stroke-linecap="round"/><circle cx="82" cy="58" r="6" fill="#fff"/><circle cx="94" cy="70" r="6" fill="#ffd60a"/><circle cx="70" cy="70" r="6" fill="#ff2e88"/><g transform="rotate(-12 96 26)"><rect x="80" y="10" width="32" height="32" rx="8" fill="url(#g144b)" stroke="#7b2bff" stroke-width="3"/><circle cx="90" cy="20" r="4" fill="#ff2e88"/><circle cx="102" cy="32" r="4" fill="#22c8ff"/><circle cx="96" cy="26" r="4" fill="#30d158"/></g></svg></span><span class="lbl">Spiele</span></button>
   </div>
   <div class="homeQuick" aria-label="Weitere Hauptbereiche">
-   <button type="button" id="homeProfil" data-home-go="profile/index.html?view=profile" aria-label="Profil öffnen">👤 Profil</button>
-   <button type="button" id="homeWallet" aria-label="Wallet öffnen">🪙 Wallet</button>
-   <button type="button" data-home-go="live/index.html#gifts" aria-label="Geschenke öffnen: 71 Geschenke nur im Live">🎁 Geschenke</button>
-   <button type="button" id="homeSupport" aria-label="Support öffnen und Fehler melden">🆘 Support</button>
-   <button type="button" id="homeAdmin" hidden aria-label="Admin öffnen">🛡️ Admin</button>
+   <button type="button" id="homeProfil" data-home-go="profile/index.html?view=profile" aria-label="Profil öffnen"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M4.5 20c1.5-3.5 4.2-5 7.5-5s6 1.5 7.5 5" fill="none" stroke="#c9b8ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Profil</button>
+   <button type="button" id="homeWallet" aria-label="Wallet öffnen"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#ffd60a" stroke-width="2.2"/><path d="M12 7v10M15 9.2c-.7-1-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.9 6 1.4 6 4 0 1.2-1.3 2.1-3 2.1-1.3 0-2.4-.5-3.1-1.5" fill="none" stroke="#ffd60a" stroke-width="2" stroke-linecap="round"/></svg>Wallet</button>
+   <button type="button" data-home-go="live/index.html#gifts" aria-label="Geschenke öffnen: 71 Geschenke nur im Live"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="10" width="16" height="10" rx="2" fill="none" stroke="#ff8fbf" stroke-width="2.2"/><path d="M12 10v10M4 14h16M12 10c-4 0-5-1.4-5-3 0-1.4 1-2.4 2.3-2.4C11 4.6 12 7 12 10Zm0 0c4 0 5-1.4 5-3 0-1.4-1-2.4-2.3-2.4C13 4.6 12 7 12 10Z" fill="none" stroke="#ff8fbf" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Geschenke</button>
+   <button type="button" id="homeSupport" aria-label="Support öffnen und Fehler melden"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#22c8ff" stroke-width="2.2"/><path d="M12 11v5M12 8h.01" fill="none" stroke="#22c8ff" stroke-width="2.6" stroke-linecap="round"/></svg>Support</button>
+   <button type="button" id="homeAdmin" hidden aria-label="Admin öffnen"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 3v6c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V6Z" fill="none" stroke="#30d158" stroke-width="2.2" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="#30d158" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Admin</button>
   </div>
  </section>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;geolocation;display-capture;autoplay;fullscreen;encrypted-media;accelerometer;gyroscope;clipboard-read;clipboard-write;web-share"></iframe>
@@ -1067,22 +1130,22 @@ body{background:radial-gradient(520px 340px at 8% -4%,rgba(255,46,136,.34),trans
      Auto-Neustart waehrend der Nutzung. Neues Web-Update
      nur bei App-Neustart automatisch, ohne Bestaetigung. -->
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=140" alt="Flivanto" width="680" height="200"></h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕</button></div>
-<button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=141" alt="Flivanto" width="680" height="200"></h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕</button></div>
+<button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">F</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 112 (KI1): Menue ohne Doppelungen – Hauptbereiche
      stehen in Navigation + Home-Karten, hier nur der Rest. -->
 <!-- 124 Kern: kein Videochat-/Start-Hub-/Erste-Schritte-/
      Freunde-/Posteingang-Menueweg mehr (doppelt/nicht Kern);
      Posteingang steht im Profil, Bereiche in Nav/Home. -->
 <h3>Konto</h3><div class="grid">
-<button type="button" id="mWallet">🪙 Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSupport" aria-label="Support öffnen und Fehler melden">🆘 Support</button>
+<button type="button" id="mWallet"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#ffd60a" stroke-width="2.2"/><path d="M12 7v10" stroke="#ffd60a" stroke-width="2" stroke-linecap="round"/></svg> Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSupport" aria-label="Support öffnen und Fehler melden"><svg class="qobj145" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#22c8ff" stroke-width="2.2"/><path d="M12 11v5M12 8h.01" fill="none" stroke="#22c8ff" stroke-width="2.6" stroke-linecap="round"/></svg> Support</button>
 <button type="button" id="mNews">📰 News<span class="newsDot" id="newsDot" hidden aria-hidden="true"></span></button><button type="button" id="mErrors" aria-label="Fehlerdatei öffnen: gespeicherte Fehler ansehen, senden oder herunterladen">🗂️ Fehlerdatei<span id="errCount"></span></button><!-- 130: Update-Knopf entfernt --><button type="button" class="wide" id="mLogout">🚪 Abmelden</button></div>
-<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta · <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK</a><br>iOS: Safari → Teilen → Zum Home-Bildschirm · Keine eigene Domain: flivanto.pages.dev · Bestätigungsmail kann im Spam landen</p>
+<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta · <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">Android-APK</a><br>iOS: Safari → Teilen → Zum Home-Bildschirm · Keine eigene Domain: flivanto.pages.dev · Bestätigungsmail kann im Spam landen</p>
 </div></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.02-140'; /* 144/KI9 9881-9890: Maximum Design wie Bild, neues Logo, News 144. Repariert: 143 hatte 3x const VERSION = Syntaxfehler, Hauptscript tot. */
+const VERSION='2027.01.02-141'; /* 145/KI1 9901-9910: Login/DB/Registrierung, News-Repariert sichtbar. */
 const $=s=>document.querySelector(s);
 
 /* 135/KI5 Fehlerdatei: JS-/API-/Ladefehler automatisch erfassen
@@ -1306,7 +1369,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=140';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=141';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username:''); /*134 kein Deko-Text*/
   $('#bootActions').classList.remove('on')},
@@ -1617,9 +1680,12 @@ function paintAvatar(el,user,url,fallback){
  const raw=user&&(typeof user.display_name==='string'&&user.display_name
   ?user.display_name:user.username);
  const name=typeof raw==='string'?raw:'';
- const letter=([...name.trim()][0]||'').toUpperCase()||fallback||'👤'; /* 75 (2908): Emoji nicht halbieren */
+ const letter=([...name.trim()][0]||'').toUpperCase()||fallback||'F'; /*145/KI2 kein flaches Emoji*/ /* 75 (2908): Emoji nicht halbieren */
  /* 120: gleicher Avatar wird beim 60-s-Auto-Stand nicht neu
     gebaut (Bild-Flackern in Kopfleiste/Menue/Nav). */
+ if(!url&&!name.trim()&&el.closest&&el.closest('#nav')){ /*145/KI2 abgemeldet: SVG statt Buchstabe/Emoji*/
+  if(el.dataset.flvAvatarSig==='|svg145')return;el.dataset.flvAvatarSig='|svg145';
+  el.innerHTML='<svg class="nobj144" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M4.5 20c1.5-3.5 4.2-5 7.5-5s6 1.5 7.5 5" fill="none" stroke="#c9b8ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';return}
  const sig=(url||'')+'|'+letter;
  if(el.dataset.flvAvatarSig===sig
   &&(url?el.querySelector('img'):el.textContent===letter))return;
@@ -1673,10 +1739,10 @@ function setShellUser(user,profile){
  const profLabel='Mein Profil öffnen'+(who?': '+who:'');
  $('#drawerUser').setAttribute('aria-label',profLabel);
  $('#avatarBtn').setAttribute('aria-label',profLabel);
- paintAvatar($('#avatarTop'),u,shellAvatarUrl,'👤');
- paintAvatar($('#avatarMenu'),u,shellAvatarUrl,'👤');
+ paintAvatar($('#avatarTop'),u,shellAvatarUrl,'F');
+ paintAvatar($('#avatarMenu'),u,shellAvatarUrl,'F');
  paintAvatar(document.querySelector(
-  '#nav button[data-nav="profil"] .ico'),u,shellAvatarUrl,'👤')}
+  '#nav button[data-nav="profil"] .ico'),u,shellAvatarUrl,'F')}
 let datingMenuLoading=false,datingMenuQueued=false,
  datingRetryAt=0; /* 123: 429-Wartezeit auch fuer Dating-Stand */
 async function refreshDatingMenu(){if(!currentUser)return;
@@ -1787,7 +1853,7 @@ function gateDirtyClearIfEmpty(){/* 126: nur Passwort getippt und
   .some(i=>i.type!=='checkbox'&&String(i.value||'').trim()))
   gateDirty=false}
 function showFormNone(){
- document.querySelectorAll('#gate input[type=password]').forEach(x=>x.value='');
+ document.querySelectorAll('#gate input[name=password]').forEach(x=>{x.value='';x.type='password'});document.querySelectorAll('#gate .pwToggle').forEach(x=>{x.setAttribute('aria-pressed','false');x.setAttribute('aria-label','Passwort anzeigen');x.textContent='Zeigen'}); /*145/KI2 sichtbares PW nie stehen lassen*/
  document.querySelectorAll('#gate input[name=human]').forEach(x=>x.checked=false);
  gateDirtyClearIfEmpty();
  $('#fReg').classList.remove('on');$('#fLogin').classList.remove('on');
@@ -1808,7 +1874,7 @@ function showForm(which,focus=true,opts){$('#msg').textContent='';
    navReplace({kind:'form',area:'gate',form:which});
   else navPush({kind:'form',area:'gate',form:which})}
  // Passwoerter beim Wechsel Reg<->Login nicht stehen lassen.
- document.querySelectorAll('#gate input[type=password]').forEach(x=>x.value='');
+ document.querySelectorAll('#gate input[name=password]').forEach(x=>{x.value='';x.type='password'});document.querySelectorAll('#gate .pwToggle').forEach(x=>{x.setAttribute('aria-pressed','false');x.setAttribute('aria-label','Passwort anzeigen');x.textContent='Zeigen'}); /*145/KI2 sichtbares PW nie stehen lassen*/
  /* 66 (2002): „Ich bin kein Roboter“ nie gesetzt stehen lassen –
     nach erfolgreicher Registrierung blieb der Haken gesetzt und
     galt beim Zurueckwechseln ohne neues Tippen weiter. Jeder
@@ -1828,6 +1894,9 @@ function showForm(which,focus=true,opts){$('#msg').textContent='';
    Passwort/Roboter-Haken im schon offenen Formular. */
 $('#bReg').onclick=()=>{if(!$('#fReg').classList.contains('on'))showForm('reg')};
 $('#bLogin').onclick=()=>{if(!$('#fLogin').classList.contains('on'))showForm('login')};
+function hidePw145(form){if(!form)return;const i=form.querySelector('input[name=password]');if(i){i.value='';i.type='password'}const b=form.querySelector('.pwToggle');if(b){b.setAttribute('aria-pressed','false');b.setAttribute('aria-label','Passwort anzeigen');b.textContent='Zeigen'}}
+/*145/KI2 Passwort zeigen/verbergen, Fokus bleibt, kein Submit*/
+document.querySelectorAll('#gate .pwToggle').forEach(btn=>{btn.onclick=()=>{const inp=btn.parentElement.querySelector('input[name=password]');if(!inp)return;const show=inp.type==='password';inp.type=show?'text':'password';btn.setAttribute('aria-pressed',String(show));btn.setAttribute('aria-label',show?'Passwort verbergen':'Passwort anzeigen');btn.textContent=show?'Verbergen':'Zeigen';inp.focus({preventScroll:true})}});
 // Geburtstag: nur 18-120 (Server prueft verbindlich), Datum wie
 // der Server nach Europe/Berlin statt Geraete-Zeitzone - sonst war
 // man am 18. Geburtstag (Berlin) in einer Zone dahinter noch
@@ -1969,12 +2038,12 @@ $('#fLogin').onsubmit=async e=>{e.preventDefault();
  $('#msg').textContent='Anmelden …';
  try{const d=await api('/api/login',{login:String(f.get('login')||'').trim(),
    password:f.get('password'),human:f.get('human')==='on'});
-  e.target.querySelector('[name=password]').value='';
+  hidePw145(e.target); /*145/KI2*/
   e.target.querySelector('[name=human]').checked=false;
   gateDirty=false; /* 123: Erfolg, keine offene Eingabe mehr */
   // Erst jetzt eingeloggt: nur Ladebalken, dann Willkommensnachricht.
   await boot(true,d&&d.user?d.user:null);
- }catch(err){e.target.querySelector('[name=password]').value='';
+ }catch(err){hidePw145(e.target); /*145/KI2*/
   /* 123: wie Registrierung - Roboter-Haken bleibt bei
      429/Offline/Serverfehler stehen, weg nur bei echter
      Ablehnung (falsches Passwort/Konto). Passwort geht
@@ -3224,6 +3293,7 @@ function checkUpdate(restore){
 /* 143 News-Eintrag 2027.01.02-139 oben (KI10 9791-9800): Entfernt/Hinzugefuegt/Repariert, Integrator ergaenzt Kern KI1-KI9. Darunter 142 unveraendert. */
 /* 144 News 2027.01.02-140 oben (KI9 9881-9890), Integrator ergaenzt KI1-KI10. Darunter 143. */
 const NEWS=[
+ {"date": "02.01.2027", "version": "2027.01.02-141", "title": "Aufgaben 9901–10000: Glass-Neon Pink Purple Cyan, Login/Dating/Chat/Live/Spiele repariert", "removed": ["Alte Spiele-Datei mensch3d144, alte Audit-/Test-Dateien und unnötige Texte entfernt, Speicher gespart", "Dauer-Knöpfe in Chat-Bubbles, Namens-Wiederholung und flache Emojis entfernt", "YouTube, Filter, Vorlagen, Videos, Beiträge, Feed, Create, Videochat und Social bleiben gelöscht, genau 8 Spiele, kein Captcha nur Ich bin kein Roboter"], "added": ["Glass-Neon-Design Pink Purple Cyan wie Vorlage, eigenes CSS ohne CDN: Glas-Karten Dating Chat Live Spiele Würfel, Neon-Ränder, keine Fake-Nutzer, Zahlen oder Bilder, Funktionen echt", "50 TEST-Dating nur Haupt-Admin, 50 Bots Support, Fehlerdatei ohne Passwörter/private Inhalte", "Beta ehrlich: Android APK, iOS Safari Home-Bildschirm, keine eigene Domain flivanto.pages.dev, Mail kann Spam"], "fixed": ["Login/Registrierung 18–120, alte Mail-Links ungültig, News Repariert sichtbar, Passwort zeigen/verbergen sicher", "Dating: Bots nie echtes Dating, TEST nur Admin, Swipe/Matches/Undo, Profilbild", "Chat WhatsApp kompakt Text+Voice, Klappbereich zu, Gruppe nur +, Name oben", "Live Fullscreen Grid 20, 71 Geschenke nur Live, TURN ehrlich", "Zauber-Würfel nur Mitte aktive Farbe rollt über Brett, Figuren gleiches Feld, Raum Tab/App beendet genau 1", "Wallet alles bis 0, Premium nur Extras, Firewall Melder nie bestraft CSAM permanent, Admin versteckt", "Update nur App-Neustart, APK 5.7 unverändert selten kein Zwang"]},
  {"date": "02.01.2027", "version": "2027.01.02-140", "title": "Aufgaben 9801–9900: Maximum Design wie Bild, Login/Dating/Profilbild repariert", "removed": ["Dunkle flache Streifen-Karten und flache Emojis auf Home, Navigation und Start entfernt – das war nicht das Design wie Bild", "Alte Spiele-Datei mensch3d143, doppelte Skripte/Links, alte Audit-/Test-Dateien und unnötige Texte entfernt, Speicher gespart", "YouTube, Filter, Vorlagen, Videos, Beiträge, Feed, Create, Videochat und Social bleiben komplett gelöscht, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Maximum Design wie Bild: schwebende Hologramm-Glas-Karten mit Tiefe, Neon-Kanten, Reflexion und Ringen, Herz/Chat/Live/Gamepad mit Zauber-Würfel als 3D-Glas-Objekte, neues besseres Logo, Glas-Kopfleiste, Glas-Navigation, Login als Glas-Karte", "Dating-Karte groß zuerst mit Hologramm-Foto, Glas-Overlay, Kartenstapel, JA/NEIN/SUPER-Stempel und runden Glas-Aktionen", "50 TEST-Dating-Profile nur Haupt-Admin, 50 Bots mit Support-Bug-Reports, Fehlerdatei ohne Passwörter oder private Inhalte", "Auto-Live Status und Listen quasi live ohne manuell Aktualisieren, Beta-Download ehrlich: Android-APK, iOS Safari Zum Home-Bildschirm, keine eigene Domain flivanto.pages.dev, Bestätigungsmail kann im Spam landen"], "repaired": ["Kritisch: App-Start repariert, doppelte Versions-Zeile aus 143 hatte das Hauptscript gestoppt", "Login/Datenbank, Registrierung 18–120, Bestätigungslink direkt eingeloggt, fremder Name mit Admin-Passwort kommt nicht als Admin rein, Haupt-Admin nie ausgesperrt", "Dating/Matches kein Endlos-Laden, Swipe links/rechts/hoch, Undo, Filter, Matches, Match-Chat Text+Voice und Anruf ehrlich ohne TURN", "Chat wie WhatsApp kompakt, Klappbereich standard zu, Gruppe nur kleines +, Text und Sprachnachricht, Name oben", "Profilbild lädt überall statt nur F, Zahlen laden, Wallet alles bis exakt 0, Premium nur Extras Basis gratis", "Live Fullscreen bis 20, 71 Geschenke nur Live, Zauber-Würfel nur Mitte aktive Farbe rollt gerade über Brett, Figuren stehen gleiches Feld auf, Arschtritt/Scherben/Blitz/Ziel-Tanz nacheinander, Raum genau 1 und endet bei Tab/App/Zurück", "Firewall/Moderation stärker, Scanner und alte Dateien ehrlich 403/410, Melder nie bestraft, CSAM sofort permanent, Admin versteckt", "Update nur beim App-Neustart automatisch ohne Bestätigung, kein Banner/Pause während Nutzung, APK unverändert 5.7 nur selten und ohne Zwang"]},
  {"date": "02.01.2027", "version": "2027.01.02-139", "title": "Aufgaben 9701–9800: Maximum Design wie Bild, Login/Dating/Profilbild repariert", "removed": ["Alte Spiele-Datei mensch3d142, alte Dateien und unnötige Texte entfernt, Speicher gespart", "YouTube, Filter, Vorlagen, Videos, Feed, Create, Videochat und Social bleiben komplett gelöscht, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Maximum Glas-Neon-3D-Design: große 3D-Karten Herz/Dating, Chat, Live und Spiele mit Hologramm, keine Streifen, übersichtlich auf dem Handy, neues Logo", "50 TEST-Dating-Profile nur für Haupt-Admin, Fehlerdatei, Chat Text+Voice, Dating Swipe/Matches, Auto-Live, 50 Bots mit Support-Meldungen"], "repaired": ["Login/Datenbank, Dating/Matches ohne Endlos-Laden, Profilbild, Zauber-Würfel Mitte rollt über Brett, Raum endet bei Tab/App-Wechsel", "Wallet alles bis 0, Admin versteckt, Firewall/Moderation, Update nur beim App-Neustart, APK unverändert selten"]},
  {"date": "02.01.2027", "version": "2027.01.02-138", "title": "Aufgaben 9601–9700: Maximum Design, Login, Dating, Profilbild, Fehlerdatei", "removed": ["Alte Dateien und unnötige Texte entfernt, Speicher gespart", "Haus-Würfel und Endlos-Laden bei Dating/Matches entfernt", "YouTube, Filter, Vorlagen, Videos, Feed, Create, Videochat und Social bleiben komplett gelöscht", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Maximum Glas-Neon-3D-Design wie Bild: Home 2×2 Dating/Chat/Live/Spiele, schwebende Glas-Navigation", "50 TEST-Dating-Profile nur für Haupt-Admin, normale Nutzer sehen sie nie", "Fehlerdatei sammelt Fehler automatisch ohne Passwörter oder private Inhalte"], "fixed": ["Login/Datenbank, Registrierung 18–120 und Bestätigungslink repariert", "Dating Swipe/Matches und Chat Text+Voice repariert, Klappbereich startet zu", "Profilbild lädt überall, Upload und Cache repariert", "Zauber-Würfel nur Mitte, aktive Farbe, rollt über Brett, Figuren stehen gleiches Feld auf", "Raum genau 1, Tab/App/Back beendet Raum, Live und Spiele repariert", "Web-Update nur beim App-Neustart automatisch, APK unverändert selten und ohne Zwang"]},
@@ -3335,7 +3405,7 @@ function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'
  const iso=d=>{const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d||'');return m?m[3]+'-'+m[2]+'-'+m[1]:''};
  return NEWS.map((n,i)=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)
   +(i===0?'<span class="newsNew">Neueste Version</span>':'')+'</div><h3>'+esc(n.title)+'</h3>'
- +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</article>').join('')}
+ +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed||n.repaired) /* 145/9908: 139/140 nutzten repaired, Abschnitt war unsichtbar */+'</article>').join('')}
 /* 69 (2305): Ein News-Oeffnungsweg fuer Menue, Home-Knopf, #news,
    Start-Wunsch und Onboarding – mit Suche ueber alle Eintraege
    (Titel, Version, Entfernt/Hinzugefuegt/Repariert), ehrlicher
@@ -3790,4 +3860,5 @@ if('serviceWorker' in navigator){
    flvCheckUpdate()}).catch(()=>{});
 }
 window.__flvUpdateBusy=function(){return false}; /* 133: kein Update-Reload waehrend Nutzung, also nie busy */
-window.__flvReady=true;</script><script>/* 103 Watchdog: Script-Fehler darf nie leeren Start hinterlassen */setTimeout(function(){if(window.__flvReady)return;var a=document.getElementById('authAnim');if(a)a.className='';['gate','app','drawer','sheet'].forEach(function(id){var e=document.getElementById(id);if(e)e.inert=false});var m=document.getElementById('msg');if(m)m.textContent='Der Start hat nicht geklappt. Bitte Seite neu laden.'},12000)</script></body></html>
+window.__flvReady=true;</script><script>/* 103 Watchdog: Script-Fehler darf nie leeren Start hinterlassen */setTimeout(function(){if(window.__flvReady)return;var a=document.getElementById('authAnim');if(a)a.className='';['gate','app','drawer','sheet'].forEach(function(id){var e=document.getElementById(id);if(e)e.inert=false});var m=document.getElementById('msg');if(m)m.textContent='Der Start hat nicht geklappt. Bitte Seite neu laden.'},12000)</script><script>document.getElementById('preset145')?.addEventListener('click',()=>{const h=document.documentElement;const n=h.dataset.preset145==='pink'?'cyan':h.dataset.preset145==='cyan'?'':'pink';h.dataset.preset145=n;try{localStorage.setItem('flivanto-preset145',n)}catch(e){}});try{document.documentElement.dataset.preset145=localStorage.getItem('flivanto-preset145')||''}catch(e){}</script>
+</body></html>
