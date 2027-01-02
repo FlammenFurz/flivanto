@@ -735,7 +735,7 @@ function effectiveRole(u){
   return (['moderator','admin','superadmin'].includes(roleNorm95(u))||flagTrue(u&&u.is_admin)||flagTrue(u&&u.is_main_admin))?'moderator':'user'; // 120/7487 fremder DB-Admin max Moderator wie app/moderation/chatrooms (war user, inkonsistent); nie Admin
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
-function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:botName138(u.display_name,u.username,u.is_test_bot), /* 138/9261 genau 1x 🤖 */email:u.email,city:safeCity(u.city),email_verified:true /* 116: keine Koordinaten/Adresse als Stadt */,...(isMainAdmin(u)?{admin_mode:modeOn}:{}),is_test_bot:strictBot104(u.is_test_bot),friend_invite_dismissed:flagTrue(u.friend_invite_dismissed),capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
+function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:botName138(u.display_name,u.username,u.is_test_bot), /* 138/9261 genau 1x 🤖 */email:u.email,city:safeCity(u.city),email_verified:!!(u.email_verified_at&&!['','0','false','null','no','off'].includes(String(u.email_verified_at).trim().toLowerCase())) /* 146/10006 echt aus DB, kein Fake-Haken; Haupt-Admin unverifiziert bleibt ehrlich false */,...(isMainAdmin(u)?{admin_mode:modeOn}:{}),is_test_bot:strictBot104(u.is_test_bot),friend_invite_dismissed:flagTrue(u.friend_invite_dismissed),capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
 // Stadt-Sichtbarkeit (Runde 16): Opt-in ist nur der ausdruecklich gespeicherte
 // Wert 1 (bzw. echtes true). NULL/fehlend/0/2/'1' heisst privat (Default AUS).
 // selfUser geht nur an den Inhaber selbst (me/Login/Social-Complete)
@@ -779,7 +779,11 @@ async function ensureDatingTables(env){return legacyEnsureOnce(env,'dating',asyn
     `CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT,reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,reported_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,context TEXT NOT NULL,reason TEXT NOT NULL,details TEXT,message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,resolved_at TEXT,resolved_by INTEGER)`,
     `CREATE TABLE IF NOT EXISTS profile_media (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('avatar','banner')),mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp','image/gif')),data_base64 TEXT NOT NULL,byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 16 AND 614400),width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 4096),height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 4096),etag TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(user_id,kind))`, /*145/9928*/
     'CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id,action,window_start))',
-    `CREATE TABLE IF NOT EXISTS dating_preferences (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,looking_for_gender TEXT NOT NULL DEFAULT 'all',age_min INTEGER NOT NULL DEFAULT 18,age_max INTEGER NOT NULL DEFAULT 120,max_distance_km INTEGER NOT NULL DEFAULT 50,goal TEXT,interests TEXT,smoking TEXT,alcohol TEXT,children TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`
+    `CREATE TABLE IF NOT EXISTS dating_preferences (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,looking_for_gender TEXT NOT NULL DEFAULT 'all',age_min INTEGER NOT NULL DEFAULT 18,age_max INTEGER NOT NULL DEFAULT 120,max_distance_km INTEGER NOT NULL DEFAULT 50,goal TEXT,interests TEXT,smoking TEXT,alcohol TEXT,children TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    // 146 Zusatz: Speed-Dating-Events echt in D1, nur echte
+    // Termine/Teilnehmer, leer ehrlich, 18+ ueber Dating-Gate.
+    `CREATE TABLE IF NOT EXISTS dating_events (id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,city TEXT,starts_at TEXT NOT NULL,capacity INTEGER NOT NULL DEFAULT 20 CHECK(capacity BETWEEN 2 AND 50),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS dating_event_participants (event_id INTEGER NOT NULL REFERENCES dating_events(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(event_id,user_id))`
   ];
   const wanted={
     profiles:[['gender','TEXT'],['dating_visible','INTEGER NOT NULL DEFAULT 0'],['dating_suspended','INTEGER NOT NULL DEFAULT 0'],['account_visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(account_visibility IN ('public','followers','private'))"],['show_city','INTEGER NOT NULL DEFAULT 0 CHECK(show_city IN (0,1))'],['show_distance','INTEGER NOT NULL DEFAULT 0 CHECK(show_distance IN (0,1))'],['coarse_lat','REAL'],['coarse_lon','REAL'],['last_active_at','TEXT'],['location_updated_at','TEXT'],['dating_profile_created_at','TEXT'],['dating_bio','TEXT'],['dating_photos','TEXT']],
@@ -796,7 +800,9 @@ async function ensureDatingTables(env){return legacyEnsureOnce(env,'dating',asyn
     'CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status,created_at)',
     'CREATE INDEX IF NOT EXISTS idx_reports_pair_status ON reports(reporter_id,reported_id,status)',
     'CREATE INDEX IF NOT EXISTS idx_reports_reported_reason ON reports(reported_id,reason,status,created_at)',
-    'CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client ON messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL'
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client ON messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL',
+    'CREATE INDEX IF NOT EXISTS idx_dating_events_starts ON dating_events(starts_at,id)',
+    'CREATE INDEX IF NOT EXISTS idx_dating_event_part_user ON dating_event_participants(user_id,event_id)'
   ];
   // 99: gesund = 1 Probe, Heilung gebatcht statt ~26 Calls.
   const tables=['profiles','swipes','matches','messages','blocks','reports','rate_limit_counters','dating_preferences','profile_media']; /*145/9928*/
@@ -1676,7 +1682,7 @@ function datingCard(row,myProfile){
     avatar_url:row._avatar_etag145&&/^[0-9a-f]{8,64}$/.test(row._avatar_etag145)&&/^[A-Za-z0-9._-]+$/.test(row.username||'')?`/api/profile/avatar/${row.username}?v=${row._avatar_etag145}`:safeStoredAvatarUrl(row.avatar_url,row.username), /*145/9928*/
     bio:safeProfileBio(row.dating_bio||row.bio||'')||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?safeCity(row.city):null,gender:['female','male','diverse'].includes(row.gender)?row.gender:null,
     looking_for:safePublicText(row.looking_for,60,null,'dating'),interests:safePublicText(row.interests,200,null,'dating'),
-    distance_label:isOptIn(row.show_distance)?distanceBucket(km):null,email_verified:true,
+    distance_label:isOptIn(row.show_distance)?distanceBucket(km):null,/* 146/10006 kein Fake-Verifiziert-Feld an fremder Karte */
     premium:!!row.premium,is_test_bot:strictBot104(row.is_test_bot),profile_effects:row.profile_effects||[],_km:km,_boost:!!row._boost};
 }
 const NO_BLOCK_WITH_ME=`NOT EXISTS (SELECT 1 FROM blocks bl WHERE
@@ -2657,6 +2663,8 @@ async function ensureLiveTables(env){return legacyEnsureOnce(env,'live',async()=
   `CREATE TABLE IF NOT EXISTS live_room_settings (room_id TEXT PRIMARY KEY,goal_label TEXT NOT NULL DEFAULT '',goal_coins INTEGER NOT NULL DEFAULT 0,keywords TEXT NOT NULL DEFAULT '',pinned_message_id INTEGER,guest_mode TEXT NOT NULL DEFAULT 'request' CHECK(guest_mode IN ('request','open','followers','off')))`,
   `CREATE TABLE IF NOT EXISTS live_moderators (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id))`,
   `CREATE TABLE IF NOT EXISTS live_mutes (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,until_at TEXT NOT NULL,PRIMARY KEY(room_id,user_id))`,
+  `CREATE TABLE IF NOT EXISTS live_kicks (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id))`, /* 146 Kick: kein Wiederbeitritt in dieses Live */
+  `CREATE TABLE IF NOT EXISTS live_admin_bans (user_id INTEGER PRIMARY KEY,until_at TEXT,reason TEXT NOT NULL DEFAULT '',created_by INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`, /* 146 Admin-Live-Sperre, until_at NULL=dauerhaft */
   `CREATE TABLE IF NOT EXISTS live_guest_requests (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','declined')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id))`,
   `CREATE TABLE IF NOT EXISTS live_battles (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,opponent_room_id TEXT NOT NULL,mode TEXT NOT NULL DEFAULT 'solo',status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','ended','declined')),ends_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS live_polls (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,question TEXT NOT NULL,options TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',kind TEXT NOT NULL DEFAULT 'poll',gift_event_id INTEGER UNIQUE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
@@ -2864,6 +2872,14 @@ async function liveRate(env,me,action,limit){
 async function liveBlocked(env,a,b){
  try{const r=await env.DB.prepare('SELECT 1 AS x FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1').bind(a,b,b,a).first();return !!r}catch(e){return false}
 }
+// 146 Zusatz Admin-Live-Sperren echt: Start/Beitritt geprueft,
+// Haupt-Admin nie gesperrt, abgelaufene Sperre wirkt nicht.
+async function liveAdminBanned146(env,user){
+ if(!user||isMainAdminName(user))return false;
+ try{await env.DB.prepare('CREATE TABLE IF NOT EXISTS live_admin_bans (user_id INTEGER PRIMARY KEY,until_at TEXT,reason TEXT NOT NULL DEFAULT \'\',created_by INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
+  const r=await env.DB.prepare("SELECT 1 x FROM live_admin_bans WHERE user_id=? AND (until_at IS NULL OR julianday(until_at)>julianday('now'))").bind(user.id).first();
+  return !!r}catch(e){return false}
+}
 
 // --- Live-Spiele: Engine in game-engine.js (Snapshot 51, KI4) ---
 // Gleiche Engine wie Spiele-Raeume ohne Stream; hier nur DB-Anbindung
@@ -3069,8 +3085,12 @@ async function handleSearchBuild(request,env,url,path){
   if(!await rateLimit(env,me.id,'data_export',30,'day'))
    return json({ok:false,code:'rate_limited',error:'Zu viele Exporte. Bitte später erneut.'},429);
   await ensureDatingTables(env);await ensureShopTables(env);await ensureBubbleDesignColumns(env);
-  const safe=async p=>{try{const r=await p;return r.results||[]}catch(e){return[]}};
-  const one=async p=>{try{return await p}catch(e){return null}};
+  // 146/10006 DSGVO: fehlende/fehlerhafte Bereiche ehrlich
+  // ausweisen statt 'Vollstaendig' zu faken (Tabelle weg =
+  // Bereich fehlt im Export, wird unten benannt).
+  const fehlend146=[];
+  const safe=async(p,label)=>{try{const r=await p;return r.results||[]}catch(e){if(label)fehlend146.push(label);return[]}};
+  const one=async(p,label)=>{try{return await p}catch(e){if(label)fehlend146.push(label);return null}};
   // Snapshot 47: Export-Kappungen ehrlich ausweisen (LIMIT+1-Probe).
   const kommentareAlle=await safe(env.DB.prepare('SELECT id,video_id,body,created_at FROM comments WHERE user_id=? ORDER BY created_at DESC LIMIT 1001').bind(me.id).all());
   const nachrichtenAlle=await safe(env.DB.prepare('SELECT id,match_id,sender_id,receiver_id,body,read_at,created_at,bubble_design FROM messages WHERE sender_id=? OR receiver_id=? ORDER BY created_at LIMIT 2001').bind(me.id,me.id).all());
@@ -3079,7 +3099,7 @@ async function handleSearchBuild(request,env,url,path){
   // Videos = 1005 Zeilen + falsches 'Vollstaendig'). Jetzt je
   // 1001er-Probe, Kappung auf 1000 und ehrlicher Hinweis.
   const capped=async(label,sql,...binds)=>{
-   const rows=await safe(env.DB.prepare(sql+' LIMIT 1001').bind(...binds).all());
+   const rows=await safe(env.DB.prepare(sql+' LIMIT 1001').bind(...binds).all(),label);
    if(rows.length>1000)gekuerzt.push(label+' (nur 1000)');
    return rows.slice(0,1000)};
   const gekuerzt=[];
@@ -3096,11 +3116,29 @@ async function handleSearchBuild(request,env,url,path){
   const meineMeldungen=await capped('meine_meldungen','SELECT id,reported_id,context,reason,details,status,created_at FROM reports WHERE reporter_id=?',me.id);
   const matches=await capped('matches','SELECT id,user_a_id,user_b_id,created_at,unmatched_at FROM matches WHERE user_a_id=? OR user_b_id=?',me.id,me.id);
   const sitzungen=await capped('sitzungen','SELECT id,created_at,expires_at,last_seen_at FROM sessions WHERE user_id=?',me.id);
+  // 146 Zusatz DSGVO: Support/Invite/Privacy/Refund/Chat/Live/
+  // Profilbilder (nur Metadaten, keine Passwoerter/Token-Hashes).
+  const supportMeldungen=await capped('support_meldungen','SELECT id,category,title,description,status,app_version,platform,created_at FROM support_bug_reports WHERE user_id=? ORDER BY id DESC',me.id);
+  const raumNachrichten=await capped('raum_nachrichten','SELECT id,room_id,body,created_at FROM chat_room_messages WHERE sender_id=? ORDER BY id DESC',me.id);
+  const freundeNachrichten=await capped('freunde_nachrichten','SELECT id,sender_id,receiver_id,body,created_at FROM friend_text_messages WHERE sender_id=? OR receiver_id=? ORDER BY id DESC',me.id,me.id);
+  const liveNachrichten=await capped('live_nachrichten','SELECT id,room_id,kind,body,coins,created_at FROM live_messages WHERE user_id=? ORDER BY id DESC',me.id);
+  const kaeufe=await capped('kaeufe','SELECT id,item_id,category,pay_currency,price_amount,created_at FROM shop_purchases WHERE user_id=? ORDER BY id DESC',me.id);
+  const profilbilder=await capped('profilbilder','SELECT kind,mime,byte_size,width,height,updated_at FROM profile_media WHERE user_id=?',me.id);
+  const inviteAlsEinlader=await capped('invite_eingeladen','SELECT invitee_id,status,reward_coins,created_at,rewarded_at FROM referrals146 WHERE inviter_id=?',me.id);
+  const inviteAlsEingeladener=await capped('invite_einladung','SELECT inviter_id,status,reward_coins,created_at,rewarded_at FROM referrals146 WHERE invitee_id=?',me.id);
+  const coinErstattungen=await capped('coin_erstattungen','SELECT purchase_id,coins,status,created_at,completed_at FROM coin_refunds146 WHERE user_id=?',me.id);
+  const profilLinks=await capped('profil_links','SELECT label,url,created_at FROM profile_links WHERE user_id=?',me.id);
+  const swipes146=await capped('swipes','SELECT to_user_id,liked,created_at FROM swipes WHERE from_user_id=?',me.id);
+  const einstellungen146=await one(env.DB.prepare('SELECT friend_invite_dismissed,updated_at FROM user_ui_preferences WHERE user_id=?').bind(me.id).first(),'einstellungen');
   const data={
-   vollstaendigkeit:gekuerzt.length?('Gekuerzt: '+gekuerzt.join(', ')):'Vollstaendig, nichts gekuerzt.',
-   gekuerzt,
+   vollstaendigkeit:(gekuerzt.length||fehlend146.length)
+     ?('Nicht vollstaendig: '+[...gekuerzt.map(x=>'gekuerzt '+x),
+        ...fehlend146.map(x=>'Bereich fehlt '+x)].join(', '))
+     :'Vollstaendig, nichts gekuerzt.',
+   gekuerzt,fehlende_bereiche:fehlend146,
    exportiert_am:new Date().toISOString(),app:'Flivanto',
-   konto:await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first()),
+   konto:await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,terms_accepted_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first())
+     ||await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first(),'konto'),
    profil:await one(env.DB.prepare('SELECT interests,gender,account_visibility,show_city,show_distance,dating_visible,dating_profile_created_at,dating_bio,last_active_at FROM profiles WHERE user_id=?').bind(me.id).first()),
    dating_einstellungen:await one(env.DB.prepare('SELECT looking_for_gender,age_min,age_max,max_distance_km,goal,interests,smoking,alcohol,children,updated_at FROM dating_preferences WHERE user_id=?').bind(me.id).first()),
    eigene_videos:eigeneVideos,
@@ -3117,7 +3155,30 @@ async function handleSearchBuild(request,env,url,path){
    wallet:await loadWallet(env,me.id,me),
    transaktionen:walletTx.transactions,
    inventar:await loadInventory(env,me.id),
-   sitzungen
+   sitzungen,
+   support_meldungen:supportMeldungen,
+   raum_nachrichten:raumNachrichten,
+   freunde_nachrichten:freundeNachrichten,
+   live_nachrichten:liveNachrichten,
+   kaeufe,
+   profilbilder_metadaten:profilbilder,
+   invite_eingeladen:inviteAlsEinlader,
+   invite_einladung:inviteAlsEingeladener,
+   coin_erstattungen:coinErstattungen,
+   profil_links:profilLinks,
+   swipes:swipes146,
+   einstellungen:einstellungen146,
+   datenschutz:{
+     download:'Dieser Export ist deine Datenkopie (JSON).',
+     loeschen:'Konto loeschen geht in den Einstellungen mit Passwort + LÖSCHEN; danach sind Konto und Sitzungen weg.',
+     loeschfristen:[
+       'Abgelaufene Sitzungen: 7 Tage nach Ablauf',
+       'Verbrauchte/abgelaufene E-Mail-Links: 30 Tage',
+       'Rate-Limit-Zaehler: 7 Tage',
+       'Live-Signaling: 7 Tage',
+       'Offene Invite-Zuordnung ohne Bestaetigung: 180 Tage',
+       'Konto-Daten: bis du das Konto loeschst'],
+     creator:'Creator-Auszahlung/KYC/Steuern/Rechnungen sind nicht aktiv, kein Echtgeld.'}
   };
   return new Response(JSON.stringify(data,null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="flivanto-meine-daten.json"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  }
@@ -3166,7 +3227,25 @@ async function handleSearchBuild(request,env,url,path){
    'DELETE FROM video_saves WHERE user_id=?',
    'DELETE FROM video_reposts WHERE user_id=?',
    'DELETE FROM video_shares WHERE user_id=?',
-   'DELETE FROM feed_feedback WHERE user_id=? OR creator_id=?'
+   'DELETE FROM feed_feedback WHERE user_id=? OR creator_id=?',
+   // 146 Zusatz: Sitzungen/Tokens/Wallet/Profil + neue Tabellen
+   'DELETE FROM sessions WHERE user_id=?',
+   'DELETE FROM email_tokens WHERE user_id=?',
+   'DELETE FROM email_verification_tokens WHERE user_id=?',
+   'DELETE FROM wallet_transactions WHERE user_id=?',
+   'DELETE FROM wallets WHERE user_id=?',
+   'DELETE FROM profiles WHERE user_id=?',
+   'DELETE FROM profile_media WHERE user_id=?',
+   'DELETE FROM profile_links WHERE user_id=?',
+   'DELETE FROM profile_thumbs146 WHERE user_id=?',
+   'DELETE FROM support_bug_idempotency WHERE user_id=?',
+   'DELETE FROM support_bug_reports WHERE user_id=?',
+   'DELETE FROM invite_codes146 WHERE user_id=?',
+   'DELETE FROM referrals146 WHERE invitee_id=? OR inviter_id=?',
+   'DELETE FROM user_privacy146 WHERE user_id=?',
+   'DELETE FROM coin_refunds146 WHERE user_id=?',
+   'DELETE FROM shop_purchases WHERE user_id=?',
+   'DELETE FROM user_entitlements WHERE user_id=?'
   ];
   for(const sql of cleanup){
    try{
@@ -3283,7 +3362,7 @@ async function handleLive(request,env,url,path){
  const me=auth.user;await liveCleanup(env);await ensureBubbleDesignColumns(env);
  if(request.method==='GET'&&path==='live'){
   const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url,u.is_test_bot AS host_is_test_bot FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND julianday(r.heartbeat_at)>julianday('now','-60 seconds') AND julianday(r.heartbeat_at)<=julianday('now','+60 seconds') AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
-  const live=[];const seenHost135=new Set();for(const room of rows.results||[]){if(seenHost135.has(room.host_id))continue;seenHost135.add(room.host_id);if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))} // 135 genau 1 je Host
+  const live=[];const seenHost135=new Set();for(const room of rows.results||[]){if(seenHost135.has(room.host_id))continue;seenHost135.add(room.host_id);const kicked146=await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(room.id,me.id).first().catch(()=>null);if(kicked146)continue;if(await liveAdminBanned146(env,{id:room.host_id,username:room.host_username}))continue;if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))} // 135 genau 1 je Host + 146 Kick/Admin-Sperre nicht listen
   const mine=live.find(r=>r.participants.some(p=>p.is_me))||null;
   return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
  }
@@ -3301,6 +3380,7 @@ async function handleLive(request,env,url,path){
 
  if(request.method==='POST'&&path==='live/start'){
   {const rl=await liveRate(env,me,'start',10);if(rl)return rl}
+  if(await liveAdminBanned146(env,me))return json({ok:false,code:'live_banned',error:'Du bist für Live gesperrt. Ein Live wurde nicht gestartet.'},403); // 146
   // Snapshot 75 (KI8, 2971): Titel/force_new strikt - Array-Titel
   // startete echt, Objekt wurde '[object Object]'.
   if((body.title!==undefined&&body.title!==null&&typeof body.title!=='string')
@@ -3434,6 +3514,9 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/join'){
   {const rl=await liveRate(env,me,'join',30);if(rl)return rl}
   if(!room||room.status!=='live')return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet.'},404);
+  if(room.host_id!==me.id&&await liveAdminBanned146(env,me))return json({ok:false,code:'live_banned',error:'Du bist für Live gesperrt.'},403); // 146
+  if(room.host_id!==me.id&&await env.DB.prepare('SELECT 1 x FROM live_kicks WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null))
+   return json({ok:false,code:'live_kicked',error:'Du wurdest aus diesem Live geworfen und kannst ihm nicht wieder beitreten.'},403); // 146 Kick echt
   if(await liveBlocked(env,me.id,room.host_id))return json({ok:false,code:'live_unavailable',error:'Dieses Live ist nicht verfügbar.'},404);
   // Snapshot 83 (KI8, 3774/3777): anonymous/invisible/ghost/
   // password und Rollen moderator/cohost/host (Nicht-Host) wurden
@@ -3982,7 +4065,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/mute'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
   {const rl=await liveRate(env,me,'mute',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const uid=body.user_id;if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id)return json({ok:false,error:'Host kann nicht stummgeschaltet werden.'},400);
+  const uid=body.user_id;if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id||uid===me.id)return json({ok:false,error:'Host und du selbst können nicht stummgeschaltet werden.'},400); // 146
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer stummschalten.
   if(!(await liveParticipant(env,roomId,uid)))
    return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
@@ -4002,6 +4085,29 @@ async function handleLive(request,env,url,path){
    return json({ok:false,error:'Stummschalten bitte 1 bis 1440 Minuten.'},400);
   await env.DB.prepare("INSERT INTO live_mutes (room_id,user_id,until_at) VALUES (?,?,datetime('now',?)) ON CONFLICT(room_id,user_id) DO UPDATE SET until_at=excluded.until_at").bind(roomId,uid,'+'+mins+' minutes').run();
   return json({ok:true,minutes:mins});
+ }
+ if(request.method==='POST'&&path==='live/kick'){ // 146 Zusatz Kick echt Host/Mod
+  if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  {const rl=await liveRate(env,me,'kick',30);if(rl)return rl}
+  const uid=body.user_id;
+  if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id||uid===me.id)
+   return json({ok:false,error:'Host und du selbst können nicht rausgeworfen werden.'},400);
+  if(body.ban===true||body.block===true||body.delete_messages===true)
+   return json({ok:false,code:'kick_unsupported',error:'Rauswerfen gilt nur für dieses Live; Bannen/Blockieren geht getrennt. Es wurde niemand rausgeworfen.'},400);
+  if(!(await liveParticipant(env,roomId,uid)))
+   return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
+  // Moderator wirft keinen anderen Moderator raus (nur Host).
+  if(!isHost&&await env.DB.prepare('SELECT 1 x FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,uid).first().catch(()=>null))
+   return json({ok:false,error:'Moderatoren kann nur der Host rauswerfen.'},403);
+  await liveGamePlayerLeft(env,roomId,uid).catch(()=>{});
+  await env.DB.batch([
+   env.DB.prepare('INSERT OR IGNORE INTO live_kicks (room_id,user_id) VALUES (?,?)').bind(roomId,uid),
+   env.DB.prepare('DELETE FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,uid),
+   env.DB.prepare('DELETE FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(roomId,uid),
+   env.DB.prepare('DELETE FROM live_play_queue WHERE room_id=? AND user_id=?').bind(roomId,uid),
+   env.DB.prepare('DELETE FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,uid),
+  ]);
+  return json({ok:true,kicked:true,user_id:uid});
  }
  if(request.method==='POST'&&path==='live/message/delete'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
@@ -5864,6 +5970,99 @@ async function handleApiRequest(context){
           prefText('children')).run();
       return json({ok:true,preferences:{looking_for_gender:gender,age_min:ageMin,age_max:ageMax,max_distance_km:dist,goal:prefText('goal'),interests:prefText('interests'),smoking:prefText('smoking'),alcohol:prefText('alcohol'),children:prefText('children')}}); /*130/8413 voller Stand*/
     }
+    // 146 Zusatz Events/Speed-Dating echt: nur echte
+    // Termine + echte Teilnehmer aus D1, leer = leere Liste,
+    // 18+/Dating-Profil/Stadt/grob ueber requireDatingOptIn,
+    // Bots nie, Blockierte nie, Stadt nur Host-Stadt (grob,
+    // nie Adresse/Koordinaten), kein Preis/Echtgeld.
+    if(request.method==='GET'&&path==='dating/events'){
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
+      const me=auth.user;
+      if(!await rateLimit(env,me.id,'dating_events',60,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
+      const rows=await env.DB.prepare(`SELECT e.id,e.host_id,e.title,e.city,e.starts_at,e.capacity,
+          u.username AS host_username,u.display_name AS host_display_name,u.is_test_bot AS host_is_test_bot,
+          (SELECT COUNT(*) FROM dating_event_participants dp WHERE dp.event_id=e.id) AS participant_count,
+          EXISTS(SELECT 1 FROM dating_event_participants dp WHERE dp.event_id=e.id AND dp.user_id=?) AS joined
+        FROM dating_events e JOIN users u ON u.id=e.host_id JOIN profiles p ON p.user_id=u.id
+        WHERE e.starts_at>datetime('now','-1 hour') AND e.starts_at<datetime('now','+91 days')
+          AND ${eligibleTarget('u')} AND ${testDatingSql133(me,'u')}
+          AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
+          AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
+        ORDER BY e.starts_at,e.id LIMIT 30`).bind(me.id,me.id,me.id).all();
+      return json({ok:true,events:(rows.results||[]).map(e=>({
+        id:e.id,host_id:e.host_id,
+        title:safePublicText(e.title,80,'Speed-Dating','dating'),
+        city:e.city||null,starts_at:e.starts_at,
+        capacity:e.capacity,
+        participant_count:Number(e.participant_count||0),
+        joined:!!e.joined,is_host:e.host_id===me.id,
+        host_username:safeUsername(e.host_username),
+        host_display_name:botName138(e.host_display_name,e.host_username,e.host_is_test_bot)}))});
+    }
+    if(request.method==='POST'&&path==='dating/events'){
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
+      const me=auth.user,body=await safeBody(request);
+      if(!await rateLimit(env,me.id,'dating_event_create',10,'day'))return json({ok:false,error:'Bitte kurz warten'},429);
+      if(['price','price_coins','ticket_price','amount','coins','address','street','latitude','longitude','lat','lon'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0&&body[f]!==''))
+        return json({ok:false,code:'event_unsupported',error:'Speed-Dating ist kostenlos, nur Stadt (keine Adresse/Koordinaten). Es wurde nichts erstellt.'},400);
+      const title=cleanText(body.title,80);
+      const startsMs=typeof body.starts_at==='string'?Date.parse(body.starts_at):NaN;
+      const capacity=body.capacity===undefined?20:body.capacity;
+      if(!title||[...title].length>80||Number.isNaN(startsMs)
+         ||startsMs<Date.now()+5*60000||startsMs>Date.now()+90*86400e3
+         ||!Number.isSafeInteger(capacity)||capacity<2||capacity>50)
+        return json({ok:false,error:'Titel, Start in der Zukunft (max. 90 Tage) und 2–50 Plätze nötig.'},400);
+      const modErr=await moderateDatingBio(env,me,title,'Das Event');if(modErr)return modErr;
+      // Lokaler Launch ehrlich: Stadt = echte Profil-Stadt des
+      // Creators, nie Wunsch-/Fake-Stadt aus dem Request.
+      const city=(auth.profile&&auth.profile.own_city)||null;
+      const startsIso=new Date(startsMs).toISOString();
+      const dup=await env.DB.prepare('SELECT id FROM dating_events WHERE host_id=? AND title=? AND starts_at=?')
+        .bind(me.id,title,startsIso).first();
+      if(dup)return json({ok:true,duplicate:true,event_id:dup.id});
+      const r=await env.DB.prepare('INSERT INTO dating_events (host_id,title,city,starts_at,capacity) VALUES (?,?,?,?,?)')
+        .bind(me.id,title,city,startsIso,capacity).run();
+      const eventId=r.meta?.last_row_id;
+      await env.DB.prepare('INSERT OR IGNORE INTO dating_event_participants (event_id,user_id) VALUES (?,?)')
+        .bind(eventId,me.id).run();
+      return json({ok:true,duplicate:false,event_id:eventId,participant_count:1,joined:true});
+    }
+    if(request.method==='POST'&&(path==='dating/events/join'||path==='dating/events/leave')){
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
+      const me=auth.user,body=await safeBody(request);
+      if(!await rateLimit(env,me.id,'dating_event_join',60,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
+      const eventId=body.event_id;
+      if(!Number.isSafeInteger(eventId)||eventId<1)return json({ok:false,error:'Event fehlt.'},400);
+      const ev=await env.DB.prepare(`SELECT e.id,e.host_id,e.capacity,e.starts_at,
+          (SELECT COUNT(*) FROM dating_event_participants dp WHERE dp.event_id=e.id) AS participant_count
+        FROM dating_events e JOIN users u ON u.id=e.host_id JOIN profiles p ON p.user_id=u.id
+        WHERE e.id=? AND e.starts_at>datetime('now','-1 hour')
+          AND ${eligibleTarget('u')} AND ${testDatingSql133(me,'u')}
+          AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
+          AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))`)
+        .bind(eventId,me.id,me.id).first();
+      if(!ev)return json({ok:false,error:'Event nicht gefunden.'},404);
+      if(path==='dating/events/leave'){
+        if(ev.host_id===me.id){
+          await env.DB.prepare('DELETE FROM dating_events WHERE id=? AND host_id=?').bind(eventId,me.id).run();
+          return json({ok:true,event_id:eventId,joined:false,cancelled:true,participant_count:0});
+        }
+        await env.DB.prepare('DELETE FROM dating_event_participants WHERE event_id=? AND user_id=?')
+          .bind(eventId,me.id).run();
+        const c=await env.DB.prepare('SELECT COUNT(*) AS n FROM dating_event_participants WHERE event_id=?')
+          .bind(eventId).first();
+        return json({ok:true,event_id:eventId,joined:false,participant_count:Number(c?.n||0)});
+      }
+      const already=await env.DB.prepare('SELECT 1 AS x FROM dating_event_participants WHERE event_id=? AND user_id=?')
+        .bind(eventId,me.id).first();
+      if(!already&&Number(ev.participant_count||0)>=ev.capacity)
+        return json({ok:false,code:'event_full',error:'Dieses Speed-Dating ist voll. Es wurde nichts gebucht.'},409);
+      await env.DB.prepare('INSERT OR IGNORE INTO dating_event_participants (event_id,user_id) VALUES (?,?)')
+        .bind(eventId,me.id).run();
+      const c2=await env.DB.prepare('SELECT COUNT(*) AS n FROM dating_event_participants WHERE event_id=?')
+        .bind(eventId).first();
+      return json({ok:true,event_id:eventId,joined:true,duplicate:!!already,participant_count:Number(c2?.n||0)});
+    }
     if(request.method==='GET'&&path==='dating/likes'){
       // 130/8415+8418: Premium "Wer mag mich". Ohne Premium nur
       // echte Anzahl, keine Namen/Bilder/Stadt/Entfernung. Mit
@@ -5915,6 +6114,81 @@ async function handleApiRequest(context){
         truncated:hasMoreLikes,has_more:hasMoreLikes,profiles,
         limit:lLimit,offset:lOffset,
         next_offset:hasMoreLikes?lOffset+profiles.length:null});
+    }
+    if(request.method==='GET'&&path==='dating/daily-match'){
+      /*146/10025 Daily Match echt: genau ein echtes Profil pro
+        Berliner Tag, deterministisch aus Nutzer+Datum, nur aus
+        dem Discover-Pool (eigene Filter Alter/Geschlecht/
+        Distanz, Stadt+grober Standort, sichtbar, 18-120, kein
+        Bot/TEST, kein Block). Keine Match-%/Online-Zahl/Fake.
+        Schon entschiedene Tageswahl bleibt dieselbe (ehrlich
+        already_decided + Match-Stand), statt still zu wechseln.
+        Standort nur grob auf dieser Swipe-Karte. */
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
+      const me=auth.user,myProfile=auth.profile;
+      if(!await rateLimit(env,me.id,'dating_daily_match',60,'minute'))
+        return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
+      const prefs=await getDatingPrefs(env,me.id);
+      const ageWin=birthdateWindowForAge(prefs.age_min,prefs.age_max);
+      const date146=formatYmd(berlinToday());
+      let pool146=[],scanned146=0,exhausted146=false;
+      while(scanned146<5000&&!exhausted146){
+        const batch146=Math.min(201,5000-scanned146);
+        const q146=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN ${flagSql122('p.show_city')} THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+            pm145.etag AS _avatar_etag145,p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
+          FROM users u JOIN profiles p ON p.user_id=u.id LEFT JOIN profile_media pm145 ON pm145.user_id=u.id AND pm145.kind='avatar'
+          WHERE u.id<>? AND ${eligibleTarget()} AND ${testDatingSql133(me,'u')}
+            AND (datetime(p.dating_profile_created_at) IS NOT NULL AND datetime(p.dating_profile_created_at)>='2000-01-01') AND ${flagSql122('p.show_city')} AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND abs(p.coarse_lat*20-round(p.coarse_lat*20))<0.001 AND abs(p.coarse_lon*20-round(p.coarse_lon*20))<0.001 AND ${flagSql122('p.dating_visible')} AND (NOT ${flagSql122('p.dating_suspended')})
+            AND COALESCE(p.account_visibility,'public') IN ('public','followers')
+            AND (?='all' OR p.gender=?)
+            AND u.birthdate BETWEEN ? AND ?
+            AND ${NO_BLOCK_WITH_ME}
+          ORDER BY u.id ASC LIMIT ? OFFSET ?`)
+          .bind(me.id,prefs.looking_for_gender,prefs.looking_for_gender,ageWin.earliest,ageWin.latest,me.id,me.id,batch146,scanned146).all();
+        const rows146=q146.results||[];
+        scanned146+=rows146.length;
+        if(rows146.length<batch146)exhausted146=true;
+        for(const r of rows146){
+          const c=datingCard(r,myProfile);
+          if(c.age===null||c.age<prefs.age_min||c.age>prefs.age_max)continue;
+          if(prefs.max_distance_km>0&&(c._km===null||c._km>prefs.max_distance_km))continue;
+          r._card146=c;pool146.push(r);
+        }
+      }
+      const undo146=await datingUndoState130(env,me.id);
+      if(!pool146.length)
+        return json({ok:true,date:date146,profile:null,
+          reason:'no_profile_for_filters',
+          note:'Heute kein echtes Profil zu deinen Filtern. Filter ändern oder morgen erneut prüfen.',
+          can_undo:undo146.can_undo,last_swipe:undo146.last_swipe});
+      let hash146=2166136261;
+      const seed146=me.id+':'+date146;
+      for(let i=0;i<seed146.length;i++){
+        hash146^=seed146.charCodeAt(i);
+        hash146=Math.imul(hash146,16777619)>>>0;
+      }
+      const pick146=pool146[hash146%pool146.length];
+      const eff146=(await activeEffectsFor(env,[pick146.id])).get(pick146.id);
+      pick146._card146.premium=!!(eff146&&eff146.premium);
+      pick146._card146.profile_effects=(eff146&&eff146.profile_effects)||[];
+      const {_km,_boost,...card146}=pick146._card146;
+      const swipe146=await env.DB.prepare(
+        'SELECT liked,super_like FROM swipes WHERE from_user_id=? AND to_user_id=?')
+        .bind(me.id,pick146.id).first();
+      let match146=null;
+      if(swipe146&&strictFlag122(swipe146.liked)){
+        const a146=Math.min(me.id,pick146.id),b146=Math.max(me.id,pick146.id);
+        match146=await env.DB.prepare(
+          'SELECT id FROM matches WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL')
+          .bind(a146,b146).first();
+      }
+      return json({ok:true,date:date146,profile:card146,
+        already_decided:!!swipe146,
+        liked:swipe146?!!strictFlag122(swipe146.liked):null,
+        super_like:swipe146?!!strictFlag122(swipe146.super_like):null,
+        matched:!!match146,match_id:match146?match146.id:null,
+        note:'Ein echtes Profil für heute (Europe/Berlin), zu deinen Filtern. Keine Prozent-Angabe.',
+        can_undo:undo146.can_undo,last_swipe:undo146.last_swipe});
     }
     if(request.method==='GET'&&path==='dating/discover'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
@@ -6272,7 +6546,7 @@ async function handleApiRequest(context){
       const iOffset=Math.min(10000,Number(iOffRaw)||0);
       if(!await rateLimit(env,me.id,'inbox',120,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const {results}=await env.DB.prepare(`SELECT m.id AS match_id,m.created_at AS matched_at,
-          u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot,pm145.etag AS _avatar_etag145, /*145/9928*/
+          u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot,p.interests AS dating_interests146,pm145.etag AS _avatar_etag145, /*145+146 Eisbrecher echte Interessen*/
           (SELECT body FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_body,
           (SELECT created_at FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_at,
           (SELECT sender_id FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_sender_id,
@@ -6294,7 +6568,7 @@ async function handleApiRequest(context){
       const inboxEffects=await activeEffectsFor(env,results.map(r=>r.id));
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:safeUsername(r.username),display_name:botName138(r.display_name,r.username,r.is_test_bot),is_test_bot:strictBot104(r.is_test_bot),is_test_profile:false /*145/9921*/,
-          avatar_url:r._avatar_etag145&&/^[0-9a-f]{8,64}$/.test(r._avatar_etag145)&&/^[A-Za-z0-9._-]+$/.test(r.username||'')?`/api/profile/avatar/${r.username}?v=${r._avatar_etag145}`:safeStoredAvatarUrl(r.avatar_url,r.username),...effectView(inboxEffects.get(r.id))}, /*145/9928*/
+          avatar_url:r._avatar_etag145&&/^[0-9a-f]{8,64}$/.test(r._avatar_etag145)&&/^[A-Za-z0-9._-]+$/.test(r.username||'')?`/api/profile/avatar/${r.username}?v=${r._avatar_etag145}`:safeStoredAvatarUrl(r.avatar_url,r.username),interests:safePublicText(r.dating_interests146,200,null,'dating'),...effectView(inboxEffects.get(r.id))}, /*145+146*/
         last_body:r.last_body?safePublicText(r.last_body,200,'','chat'):r.last_body,last_kind:r.last_body?'text':null,preview_text:r.last_body?safePublicText(r.last_body,80,'','chat'):null,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
       // Snapshot 87: Dating-Voice in Inbox mitzaehlen (Badge/Vorschau).
       // Tabelle legt chatrooms.js an; fehlt sie, bleibt Alt-Text ehrlich.
@@ -6591,6 +6865,53 @@ async function handleApiRequest(context){
       return json(await adminOverview(env,admin));
     }
 
+    if(request.method==='POST'&&path==='admin/live-ban'){ // 146 Zusatz Admin-Live-Sperre echt
+      const body=await safeBody(request);
+      const targetId=body?.user_id;
+      if(!Number.isSafeInteger(targetId)||targetId<1||(body.remove!==undefined&&typeof body.remove!=='boolean')
+         ||(body.minutes!==undefined&&body.minutes!==null&&(!Number.isSafeInteger(body.minutes)||body.minutes<1||body.minutes>43200)))
+       return json({ok:false,error:'Ungültige Live-Sperre (Nutzer, optional 1 bis 43200 Minuten oder dauerhaft).'},400);
+      const target=await env.DB.prepare('SELECT id,username,is_main_admin,is_test_bot FROM users WHERE id=?').bind(targetId).first().catch(()=>null);
+      if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
+      if(isMainAdminName(target)||targetId===admin.id)
+       return json({ok:false,code:'main_admin_protected',error:'Haupt-Admin und du selbst können nicht für Live gesperrt werden.'},403);
+      await ensureLiveTables(env);
+      if(body.remove){
+       const del=await env.DB.prepare('DELETE FROM live_admin_bans WHERE user_id=?').bind(targetId).run();
+       if(!del.meta?.changes)return json({ok:false,error:'Keine Live-Sperre für diesen Nutzer.'},404);
+       await audit('live_ban_remove',targetId,'');
+       return json({ok:true,removed:true,user_id:targetId});
+      }
+      const reason=typeof body.reason==='string'?stripInvisible(body.reason).trim().slice(0,300):'';
+      await env.DB.prepare(`INSERT INTO live_admin_bans (user_id,until_at,reason,created_by)
+        VALUES (?,${body.minutes?"datetime('now',?)" :'NULL'},?,?)
+        ON CONFLICT(user_id) DO UPDATE SET until_at=excluded.until_at,reason=excluded.reason,created_by=excluded.created_by`)
+       .bind(...(body.minutes?[targetId,'+'+body.minutes+' minutes',reason,admin.id]:[targetId,reason,admin.id])).run();
+      // Echt wirksam sofort: eigenes Live endet, Teilnahme endet.
+      const hosted=await env.DB.prepare("SELECT id FROM live_rooms WHERE host_id=? AND status='live'").bind(targetId).all().catch(()=>({results:[]}));
+      for(const r of hosted.results||[])
+       await env.DB.batch([
+        env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").bind(r.id),
+        env.DB.prepare('DELETE FROM live_participants WHERE room_id=?').bind(r.id),
+        env.DB.prepare('DELETE FROM live_signals WHERE room_id=?').bind(r.id)]).catch(()=>{});
+      await env.DB.prepare('DELETE FROM live_participants WHERE user_id=?').bind(targetId).run().catch(()=>{});
+      await audit('live_ban',targetId,reason);
+      return json({ok:true,banned:true,user_id:targetId,minutes:body.minutes||null,ended_lives:(hosted.results||[]).length});
+    }
+    if(request.method==='POST'&&path==='admin/live-end'){ // 146 Admin beendet Live echt
+      const body=await safeBody(request);
+      const roomId146=typeof body?.room_id==='string'?body.room_id.slice(0,80):'';
+      if(!roomId146)return json({ok:false,error:'Live fehlt.'},400);
+      await ensureLiveTables(env);
+      const room146=await env.DB.prepare("SELECT id FROM live_rooms WHERE id=? AND status='live'").bind(roomId146).first().catch(()=>null);
+      if(!room146)return json({ok:false,error:'Live nicht gefunden oder schon beendet.'},404);
+      await env.DB.batch([
+       env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").bind(roomId146),
+       env.DB.prepare('DELETE FROM live_participants WHERE room_id=?').bind(roomId146),
+       env.DB.prepare('DELETE FROM live_signals WHERE room_id=?').bind(roomId146)]);
+      await audit('live_end',null,roomId146);
+      return json({ok:true,ended:true,room_id:roomId146});
+    }
     if(request.method==='GET'&&path==='admin/users'){
       const limit=adminLimit(url,100),offset=adminOffset(url),like=adminSearch(url);
       const canSearchEmail=actorRole==='superadmin';

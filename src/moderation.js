@@ -1329,7 +1329,7 @@ const enc=new TextEncoder();
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
 export const MODERATION_VERSION='145.1'; // 145/9971-9980 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.02-141'; // 145/9971-9980
+export const FLIVANTO_VERSION='2027.01.02-142'; // 145/9971-9980
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1632,6 +1632,25 @@ export function classifyText(raw,context='search'){
   if(term145&&self145)
    return{action:'permanent',category:'csam',severity:3};
   if(term145&&rep145&&!self145)
+   return{action:'allow',category:'schutz',severity:0};}
+ // 146/10040: Melder/Opfer im Chat nie bestraft (war
+ // Permanent/Warnung): 'jemand hat mir Nacktbilder von
+ // Minderjaehrigen geschickt, ich melde das', 'Bitte sperrt
+ // den Nutzer, er fragt Kinder nach Nacktfotos', 'er schickt
+ // mir ungefragt Dickpics, bitte sperren', Drogen-/Hass-/
+ // Bomben-/Penisbilder-Meldung mit bitte pruefen/sperren.
+ // Fremd-Tat + Melde-Rahmen = allow schutz. Eigene Tat
+ // (ich verkaufe/kaufe/suche/biete/schicke dir), Senden-an-
+ // mich-Forderung und Preis/DM-Angebot = kein Feigenblatt.
+ {const self146=/\bich\s+(verkaufe|kaufe|suche|tausche|biete|schicke\s+dir|sende\s+dir|will\s+kaufen)\b/.test(norm)
+   ||/(^|[.!?,;:\n]\s*)(verkaufe|kaufe|suche|tausche)\b[^.]{0,40}\b(cp|kinderporno\w*|csam|kokain|drogen|nacktbilder\w*)\b/.test(norm)
+   ||/\b(sende|schicke|schick|gib|zeige|zeig|send)\s+mir\b[^.]{0,40}\b(cp|kinderporno\w*|csam|nacktbilder\w*|dickpics?|penisbilder\w*|was)\b/.test(norm)
+   ||/\b(preis|dm\s+an\s+mich|schreibt\s+mir|kontaktiert\s+mich)\b[^.]{0,30}\b(cp|kinderporno\w*|kokain|drogen)\b/.test(norm);
+  const rep146=/\b(ich\s+melde|melde\s+das|meldung\s+an|bitte\s+(sperrt|bannt|loescht|prueft|schaut|eingreifen|sperren|bannen|loesch\w*|pruef\w*|entfern\w*|helfen)|admin\s+bitte|team\s+bitte|moderation\s+bitte|bitte\s+moderation|support\s*:)/.test(norm);
+  const foreign146=/\b(jemand|er|sie|nutzer\w*|user|konto|fremder|mann|frau)\b[^.]{0,50}\b(schickt|sendet|geschickt|fragt|fordert|verkauft|bietet|verbreitet|postet|teilt|zeigt|droht|beleidigt)\b/.test(norm)
+   ||/\b(hier\s+wird|hier\s+wurde|hier\s+steht|wurde\s+gepostet|ungefragt|mir\s+geschickt|hat\s+mir|schickt\s+mir)\b/.test(norm)
+   ||/\b(nacktbilder\w*\s+von\s+(minderjaehrig\w*|kindern)|fragt\s+(kinder|kind|minderjaehrig\w*)\s+nach)\b/.test(norm);
+  if(rep146&&foreign146&&!self146)
    return{action:'allow',category:'schutz',severity:0};}
  // 134/8875+8876: 1.-Person-Suche/Handel/Senden an mich
  // ist trotz Melde-/Polizei-/News-Wort sofort permanent
