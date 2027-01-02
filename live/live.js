@@ -48,7 +48,7 @@
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     safetyBusy:new Set(), safetyArm:{kind:'',id:0,at:0}, safetyArmTimer:null, reportedIds:new Set(), // 97 Melden/Blockieren im Live
     mediaAutoRetryAt:0, hintTimer:null, giftArm:{name:'',at:0}, giftArmTimer:null,
-    roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, roomsNextAttemptAt:0, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
+    chatNew140:0, roomsRetryCount:0, roomsRetryTimer:null, roomsRetryPending:false, roomsAutoTimer:null, roomsUpdatedAt:0, roomsLoadedOnce:false, roomsRenderedOnce:false, roomsStale:false, roomsErrorShown:false, roomsAuthBlocked:false, roomsNextDelay:5000, roomsNextAttemptAt:0, lastPollErrorCode:'', premiumExtra:false, premiumCheckBusy:false, premiumCheckedAt:0, bgMediaToggles:null, rateLimitUntil:0, rateLimitStreak:0, pollingActive:false, voiceRecording:false, voiceStarting:false, voicePreview:false, voiceSending:false, // Snapshot 88/89/92/93
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -96,6 +96,7 @@
      damit nichts Unsichtbares weiterwirkt. */
   try{ localStorage.removeItem('flivantoCameraFilter'); }catch(e){}
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  const escAttr141 = v => String(v ?? '').replace(/["\\]/g,'\\$&'); // 141 Selector-sicher ohne CSS.escape (alte WebViews)
   /* 118 (7217): Jeden Track einzeln stoppen - ein werfender Track
      darf die restlichen (Kamera/Mikro/Bildschirm/Voice) nicht
      weiterlaufen lassen. */
@@ -401,7 +402,7 @@
     try{ els.hearts?.replaceChildren();
       els.activeGame?.querySelectorAll('.blitz108,.ludo-magic-sparks').forEach(el=>el.remove()); }catch(e){} // 129 Zauber-Funken nie in neue Sitzung
   }
-  function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); r?.catch?.(()=>{}); }catch(e){} }
+  function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); return r?.catch ? r.catch(()=>{}) : Promise.resolve(); }catch(e){ return Promise.resolve(); } } // 140 (9442) awaitbar, Aufrufer ohne await unveraendert
   function setBusy(btn,on){
     if(!btn) return;
     btn.disabled = !!on;
@@ -2232,7 +2233,7 @@
     const ep0 = $('#emojiPicker'); if(ep0) ep0.hidden = true;
     $('#emojiBtn')?.setAttribute('aria-expanded','false');
     const sb0 = $('#overlaySendBtn'); if(sb0) sb0.hidden = true;
-    els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">💬</p>'; state.battleSig='';
+    els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">💬</p>'; state.battleSig=''; state.chatNew140 = 0; syncChatNew140(); // 140 (9444) keine Neu-Pille aus altem Live
     if(els.stageHint){ els.stageHint.hidden = false;
       clearTimeout(state.hintTimer);
       state.hintTimer = setTimeout(()=>{ if(els.stageHint) els.stageHint.hidden = true; },4500); }
@@ -2661,7 +2662,17 @@
       }
     }
     els.endBtn.hidden = !isHost();
-    els.guestBtn.hidden = isHost() || state.me?.role === 'guest';
+    // 141 (9538): 20. Gast (role=guest, aber ausserhalb Host+19)
+    // sah nur "Zuschauer" und gar keinen Gast-Knopf - unerkaerlich.
+    // Jetzt sichtbar, deaktiviert und ehrlich beschriftet; rueckt
+    // ein Platz frei (in den 20), versteckt er sich wie bisher.
+    // Nur bei echt gelisteter eigener Zeile (unvollstaendige Liste
+    // darf niemanden als 20. Gast abstempeln).
+    const meListed141 = !!state.me && (room.participants || [])
+      .some(x=>Number(x?.user_id) === Number(state.me.user_id));
+    const guestOutside141 = meListed141 && state.me?.role === 'guest'
+      && !inLiveVideo(state.me.user_id,room);
+    els.guestBtn.hidden = isHost() || (state.me?.role === 'guest' && !guestOutside141);
     // Snapshot 49: 20 im Video = Host + 19 Gaeste. Sind alle
     // Gaesteplaetze belegt, ist auch der ⋯-Menue-Knopf ehrlich aus
     // (wie der Knopf im Gaeste-Bereich), statt erst nach dem Tippen
@@ -2673,23 +2684,25 @@
     // beide Knoepfe aktiv, der Tipp lief stumm in den Guard und das
     // "Einen Moment …" wurde ueberschrieben. Busy-Klasse/Aria hier
     // mitsyncen, damit ein Raumwechsel keine alte Sperre stehen laesst.
-    els.guestBtn.disabled = state.guestBusy || (guestsFull && !state.guestRequested);
+    els.guestBtn.disabled = state.guestBusy || guestOutside141 || (guestsFull && !state.guestRequested);
     els.guestBtn.classList.toggle('is-busy',state.guestBusy);
     if(state.guestBusy) els.guestBtn.setAttribute('aria-busy','true');
     else els.guestBtn.removeAttribute('aria-busy');
     setText(els.guestBtn.querySelector('span'),state.guestBusy
       ? 'Einen Moment …'
+      : guestOutside141 ? 'Plätze voll · du schaust zu'
       : state.guestRequested
       ? 'Anfrage läuft · abbrechen'
       : guestsFull ? 'Alle 19 Gästeplätze belegt' : 'Gast werden');
     if(els.guestRequestBtn){
-      els.guestRequestBtn.hidden = isHost() || state.me?.role === 'guest';
-      els.guestRequestBtn.disabled = state.guestBusy || (guestsFull && !state.guestRequested);
+      els.guestRequestBtn.hidden = isHost() || (state.me?.role === 'guest' && !guestOutside141);
+      els.guestRequestBtn.disabled = state.guestBusy || guestOutside141 || (guestsFull && !state.guestRequested);
       els.guestRequestBtn.classList.toggle('is-busy',state.guestBusy);
       if(state.guestBusy) els.guestRequestBtn.setAttribute('aria-busy','true');
       else els.guestRequestBtn.removeAttribute('aria-busy');
       setText(els.guestRequestBtn,state.guestBusy
         ? '⏳ Einen Moment …'
+        : guestOutside141 ? '🙋 Alle 19 Gästeplätze belegt · du schaust zu'
         : state.guestRequested
         ? '⏳ Anfrage läuft · Warten abbrechen'
         : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden'));
@@ -3029,8 +3042,8 @@
         ${avatarHtml(p)}
         <div><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
-          ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}" ${state.gameBusy ? 'disabled aria-busy="true"' : ''}>🎮 Einladen</button>` : ''}
-          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
+          ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}" aria-label="${esc(nameOf(p))} zum Spiel einladen" ${state.gameBusy ? 'disabled aria-busy="true"' : ''}>🎮 Einladen</button>` : ''}
+          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" aria-label="${esc(nameOf(p))} als Gast entfernen${state.removeArm.id === Number(p.user_id) ? ', nochmal tippen zum Bestätigen' : ''}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
           ${safetyButtons(p)}
         </div>
       </div>`).join('')
@@ -3055,12 +3068,15 @@
     if(els.viewerList) bindSafetyButtons(els.viewerList); // 97
 
     const reqs = reqsSorted; // 4217 Premium zuerst, stabil (102 oben sortiert)
+    // 141 (9536/9537): Reservierte Annahme ehrlich deaktiviert
+    // ("Angenommen ✓" statt aktivem Annehmen+Toast), alle Gast-
+    // Knoepfe mit Namen im Aria-Label, Ablehnen bleibt Ausweg.
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
     // 100 (5413): Anzeige deckeln (Chip zeigt Gesamtzahl), Rest rueckt nach.
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.slice(0,50).map(r=>`
-      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
-      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button>${safetyButtons(r)}</div>`).join('')
+      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span class="request-name"><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> <span class="request-want">möchte Gast werden</span></span>
+      <button class="mini" data-approve="${r.user_id}" aria-label="${esc(nameOf(r))} als Gast annehmen" ${state.decideBusy.has(Number(r.user_id)) || state.decideApproving.has(Number(r.user_id)) ? 'disabled aria-busy="true" title="Annahme gesendet, Gästeplatz reserviert"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${state.decideApproving.has(Number(r.user_id)) ? 'Angenommen ✓' : approveFull ? 'Plätze voll' : 'Annehmen'}</button>
+      <button class="mini" data-decline="${r.user_id}" aria-label="${esc(nameOf(r))} als Gast ablehnen" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button>${safetyButtons(r)}</div>`).join('')
       + (reqs.length > 50 ? `<p class="empty">+${reqs.length - 50} weitere Anfragen – sie rücken nach, sobald oben Plätze frei werden.</p>` : '');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
@@ -3068,11 +3084,13 @@
     const reqsAll = reqs;
     els.guestReqChip.hidden = !isHost() || !reqsAll.length;
     setText(els.guestReqChip,'🙋 ' + reqsAll.length);
+    setAriaLabel(els.guestReqChip,reqsAll.length + (reqsAll.length === 1 ? ' Gast-Anfrage' : ' Gast-Anfragen')
+      + ', ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei, Gäste-Bereich öffnen'); // 141 (9537)
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
-      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
-      <button class="mini" data-decline-bar="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
+      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span class="request-name"><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> <span class="request-want">möchte Gast werden</span></span>
+      <button class="mini" data-approve-bar="${r.user_id}" aria-label="${esc(nameOf(r))} als Gast annehmen" ${state.decideBusy.has(Number(r.user_id)) || state.decideApproving.has(Number(r.user_id)) ? 'disabled aria-busy="true" title="Annahme gesendet, Gästeplatz reserviert"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${state.decideApproving.has(Number(r.user_id)) ? 'Angenommen ✓' : approveFull ? 'Plätze voll' : 'Annehmen'}</button>
+      <button class="mini" data-decline-bar="${r.user_id}" aria-label="${esc(nameOf(r))} als Gast ablehnen" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
       + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
     $$('[data-approve-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.approveBar), true, 'approve'));
     $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false, 'decline'));
@@ -3109,6 +3127,12 @@
         ? '🎯 ' + goal.label + ' ' + countOf(goal.progress).toLocaleString('de-DE') + '/' + countOf(goal.coins).toLocaleString('de-DE')
         : '🎁 0');
   }
+  function syncChatNew140(){ // 140 (9444) Neu-Pille nur wenn hochgescrollt
+    const b = $('#chatNewBtn140'); if(!b) return;
+    const n = state.chatNew140 || 0;
+    b.hidden = !n;
+    if(n) b.textContent = '↓ ' + n + (n === 1 ? ' neue Nachricht' : ' neue Nachrichten');
+  }
   function addChat(m){
     // Nur mit echter ID deduplizieren: ohne ID wuerden alle weiteren
     // Nachrichten als Duplikat von "undefined" verworfen.
@@ -3116,7 +3140,8 @@
       .some(el=>el.dataset.messageId === String(m.id)))) return;
     $('#chatEmpty',els.chatList)?.remove();
     const div = document.createElement('div');
-    div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
+    const own140 = Number(m.user_id) > 0 && Number(m.user_id) === Number(state.me?.user_id);
+    div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '') + (own140 ? ' own140' : ''); // 140 (9445) eigene Nachricht erkennbar
     if(m.id != null) div.dataset.messageId = m.id;
     const name = nameOf(m); // 96 nie [object Object] als Name
     const chatUrl = safeAvatarUrl(m.avatar_url)
@@ -3163,7 +3188,7 @@
       div.appendChild(play);
     }
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
-    const own = Number(m.user_id) === Number(state.me?.user_id);
+    const own = own140;
     els.chatList.appendChild(div);
     // 120 (7420): Alte Nachrichten oben wegwerfen darf den
     // Lese-Stand nicht springen lassen (Scroll um entfernte
@@ -3176,6 +3201,10 @@
       if(!nearBottom && !own && h120)
         els.chatList.scrollTop = Math.max(0,els.chatList.scrollTop - h120);
     }
+    // 140 (9444): Hochgescrollt = Lese-Stand bleibt, Neu-Pille zaehlt;
+    // unten/eigene Nachricht = ans Ende + Pille weg (nie still verpassen).
+    if(nearBottom || own) state.chatNew140 = 0; else state.chatNew140 = (state.chatNew140 || 0) + 1;
+    syncChatNew140();
     if(nearBottom || own){ const chatRoomId = state.room?.id, chatGen = state.roomGen; // 4029
       requestAnimationFrame(()=>{ if(sameSession(chatRoomId,chatGen)) els.chatList.scrollTop = els.chatList.scrollHeight; }); }
   }
@@ -3462,7 +3491,12 @@
   }
 
   async function becomeGuest(){
-    if(!state.room || isHost() || state.me?.role === 'guest' || state.guestBusy) return;
+    if(!state.room || isHost() || state.guestBusy) return;
+    if(state.me?.role === 'guest'){ // 141 (9538) nie stiller toter Tipp
+      if(!inLiveVideo(state.me.user_id))
+        toast('Alle 19 Gästeplätze sind belegt – du schaust zu. Wird ein Platz frei, rückst du nach.');
+      return;
+    }
     if(state.guestRequested){
       // Warten abbrechen statt Sackgasse: Probe stoppt sofort lokal
       // (kein Auto-Beitritt mehr), Kamera bleibt aus. Ob der Server
@@ -3640,6 +3674,12 @@
       toast('Alle 19 Gästeplätze sind belegt. Erst einen Gast entfernen, dann annehmen.');
       return;
     }
+    // 141 (9539): Fokus-Knopf merken, BEVOR Busy ihn deaktiviert
+    // (deaktiviert = Fokus faellt auf body, renderPlayers findet
+    // danach nichts mehr zum Wiederherstellen).
+    const focusAttr141 = ['data-approve','data-decline','data-approve-bar',
+      'data-decline-bar','data-remove-guest']
+      .find(a=>document.activeElement?.getAttribute?.(a) === String(userId)) || '';
     state.decideBusy.add(Number(userId));
     if(approve) state.decideApproving.add(Number(userId)); // 2712 Platz reserviert
     const decideRoomId = state.room.id, decideGen = state.roomGen; // Snapshot 70/84: Raum-/Sessionwechsel
@@ -3676,6 +3716,18 @@
         if(!(approve && decideOutcome138 !== 'no'))
           state.decideApproving.delete(Number(userId));
         state.playersSig = ''; if(state.room) renderPlayers();
+        // 141 (9539): Tastatur/Screenreader behaelt den Platz:
+        // gleicher Knopf, sonst naechste Anfrage, sonst Chip/Kopf.
+        // Nur wenn der Fokus wirklich auf dem Knopf war (kein
+        // Fokus-Klau nach Maus-/Touch-Tipp ohne Fokus).
+        if(focusAttr141 && sameSession(decideRoomId,decideGen)
+           && (!document.activeElement || document.activeElement === document.body)){
+          const again141 = document.querySelector('[' + focusAttr141 + '="' + userId + '"]:not(:disabled)')
+            || document.querySelector('#guestRequests [data-approve]:not(:disabled),#guestReqBar [data-approve-bar]:not(:disabled)')
+            || (!els.guestReqChip.hidden ? els.guestReqChip : null)
+            || $('#playersHeading');
+          again141?.focus?.({preventScroll:true});
+        }
       }
       if(sameSession(decideRoomId,decideGen)) pollRoom(); // Snapshot 84
     }
@@ -3761,7 +3813,9 @@
     const premiumGift = coins >= 500; // 4219 nur Optik-Klasse
     // 138 (9246): "Premium" suggerierte Mitgliedschaft/Kauf -
     // serverseitig gibt es kein Premium-Gate, nur Coins zaehlen.
-    return `<button class="gift-card${premiumGift ? ' is-premium-gift' : ''}" type="button" data-${attr}="${esc(name)}"${off} aria-label="${esc(name)}, ${coins.toLocaleString('de-DE')} Coins${hint ? ', ' + esc(hint) : premiumGift ? ', großes Geschenk, kein Premium nötig' : ''}">
+    const label140 = name + ', ' + coins.toLocaleString('de-DE') + ' Coins'
+      + (hint ? ', ' + hint : premiumGift ? ', großes Geschenk, kein Premium nötig' : '');
+    return `<button class="gift-card${premiumGift ? ' is-premium-gift' : ''}" type="button" data-${attr}="${esc(name)}" data-gift-label="${esc(label140)}"${off} aria-label="${esc(label140)}">
         <span class="gift-icon" aria-hidden="true">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : premiumGift ? '<em>⭐ Großes Geschenk</em>' : ''}
       </button>`;
   }
@@ -3780,6 +3834,13 @@
       ? 'Du bist Host – Geschenke bekommst du.'
       : 'Geschenke = Battle-Punkte. Coins bis 0.'; // 99 voller Stand nutzbar
   }
+  function syncGiftDialogNote141(){ // 141 (9535)
+    const note = els.giftDialogNote; if(!note) return;
+    const txt = !state.room ? 'Geschenke gibt es nur im Live.'
+      : isHost() ? 'Du bist Host – Geschenke bekommst du von Zuschauern und Gästen. An dich selbst senden geht nicht.'
+      : 'Nur an Host. Coins bis 0. Ab 100: 2× tippen.';
+    if(note.textContent !== txt) note.textContent = txt;
+  }
   function renderGifts(force = false){
     /* 71 Karten nicht bei jedem Oeffnen neu bauen (Flackern/Scroll-
        Sprung): nur bei Raum-/Host-Wechsel oder erzwungen. */
@@ -3794,8 +3855,11 @@
       const hd139 = $('#giftDialogHeading');
       if(hd139) hd139.textContent = 'Geschenk senden · ' + gifts.length;
       const gc139 = $('#giftCount'); if(gc139) gc139.textContent = String(gifts.length);
+      syncGiftDialogNote141(); // 141 (9535) auch ohne Neuzeichnen
       renderGiftLabels(); return; }
     state.giftSig = sig;
+    const gridTop140 = els.giftGrid.scrollTop || 0; // 140 (9447) Neuzeichnen != Scroll-Sprung
+    const stripLeft140 = els.giftStrip?.scrollLeft || 0;
     renderGiftStrip();
     const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length; // 137 kurz
     const heading = $('#giftDialogHeading'); if(heading) heading.textContent = 'Geschenk senden · ' + gifts.length;
@@ -3804,7 +3868,10 @@
     // Neu gezeichnete Karten (Schnellleiste -> Dialog) muessen eine
     // laufende >=100-Coins-Bestaetigung sichtbar behalten, sonst
     // sendet der naechste Tipp ohne sichtbaren Warnhinweis.
+    syncGiftDialogNote141(); // 141 (9535)
     renderGiftLabels();
+    if(gridTop140) els.giftGrid.scrollTop = gridTop140;
+    if(stripLeft140 && els.giftStrip) els.giftStrip.scrollLeft = stripLeft140;
   }
   function openGiftDialog(){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
@@ -3812,6 +3879,7 @@
     renderGifts();
     els.giftMessage.textContent = isHost() ? 'Du bist Host – Geschenke bekommst du.' : '';
     if(!els.giftDialog.open) els.giftDialog.showModal();
+    els.giftGrid.focus({preventScroll:true}); // 140 (9447) Tastatur/Screenreader startet bei den 71, nicht nur beim X
     syncBackStack(); // 71: Dialog ueber dem Geschenk-Panel
   }
   function giftCoins(name){ const g = gifts.find(x=>x[0] === name); return g ? g[2] : 0; }
@@ -3828,6 +3896,15 @@
       const label120 = armed ? 'Nochmal tippen zum Senden' : giftCoins(name).toLocaleString('de-DE') + ' Coins';
       if(small.textContent !== label120) small.textContent = label120; // 120 (7420)
       b.classList.toggle('is-armed',armed);
+      // 140 (9446): Bestaetigung auch fuer Screenreader, nicht nur sichtbar.
+      // 141 (9535): Sperr-Grund ebenfalls ins Label (title allein
+      // wird von Screenreadern oft nicht vorgelesen).
+      const offWhy141 = !state.room ? ', nur im Live sendbar'
+        : isHost() ? ', im eigenen Live nicht an dich selbst sendbar'
+        : state.giftSending ? ', ein Geschenk wird gerade gesendet' : '';
+      b.setAttribute('aria-label',(armed
+        ? name + ', ' + giftCoins(name).toLocaleString('de-DE') + ' Coins, nochmal tippen zum Senden'
+        : (b.dataset.giftLabel || name)) + offWhy141);
     });
   }
   async function sendGift(name,opts = {}){
@@ -3873,8 +3950,15 @@
     const key = pending?.key
       || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
     const pendingObj = {key,sig:fieldsSig}; state.giftPending[pendingKey] = pendingObj; // 2911 Identitaet merken
+    // 141 (9534): Fokus-Quelle merken - Deaktivieren aller Karten
+    // wirft Tastatur/Screenreader sonst auf body (71er-Grid weg).
+    const focusGift141 = document.activeElement?.dataset?.gift
+      ? '[data-gift="' + escAttr141(document.activeElement.dataset.gift) + '"]'
+      : document.activeElement?.dataset?.stripGift
+      ? '[data-strip-gift="' + escAttr141(document.activeElement.dataset.stripGift) + '"]' : '';
     state.giftSending = true;
     $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = true);
+    renderGiftLabels(); // 141 Sperr-Grund sofort im Label
     let sent = false;
     try{
       const data = await api('/live/gifts/send',{method:'POST',
@@ -3946,6 +4030,16 @@
         $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost() || !state.room);
         renderGifts(); // Snapshot 85: Signatur/Sperre ehrlich neu
         if(state.room) renderInteractive(); // Snapshot 81: Poll-Geschenk-Knoepfe sofort freigeben
+        // 141 (9534): Fokus zurueck auf dieselbe Karte, wenn er
+        // durchs Deaktivieren verloren ging und sie sichtbar ist
+        // (Dialog offen bzw. Schnellleiste im offenen Sheet).
+        if(focusGift141 && sameSession(giftRoomId,giftGen)
+           && (!document.activeElement || document.activeElement === document.body
+               || document.activeElement === els.giftDialog)){
+          const card141 = document.querySelector(focusGift141);
+          if(card141 && !card141.disabled && card141.getClientRects().length)
+            card141.focus({preventScroll:true});
+        }
       }
     }
     return sent;
@@ -4086,11 +4180,19 @@
     renderInteractive();
   }
   function closeGiftActionForm(){
+    const wasForm141 = state.interactive.formGift; // 141 (9534)
     state.interactive.formGift = '';
     if(els.giftAction) els.giftAction.hidden = true;
     if(els.giftGrid) els.giftGrid.hidden = false;
     if(els.giftDialogNote) els.giftDialogNote.hidden = false;
     syncBackStack(); // 71: Formular-Ebene weg, Dialog bleibt
+    // 141 (9534): Nur bei offenem Dialog (Abbrechen/Escape/Host-
+    // Wechsel) Fokus auf die Karte zurueck; Raumwechsel/Erfolg
+    // (Dialog schon zu) klaut keinen Fokus.
+    if(wasForm141 && els.giftDialog?.open){
+      const card141 = document.querySelector('[data-gift="' + escAttr141(wasForm141) + '"]');
+      (card141 && !card141.disabled ? card141 : els.giftGrid)?.focus?.({preventScroll:true});
+    }
   }
   function openGiftActionForm(name){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
@@ -4195,6 +4297,11 @@
         state.interactive.busy = '';
         setBusy(submitBtn,false); setBusy(cancelBtn,false);
         state.interactive.sig = ''; renderInteractive();
+        // 141 (9534): Fehler = Formular bleibt, Fokus zurueck auf
+        // Senden (war deaktiviert), Eingaben bleiben stehen.
+        if(state.interactive.formGift && els.giftDialog?.open
+           && (!document.activeElement || document.activeElement === document.body))
+          submitBtn?.focus?.({preventScroll:true});
       }
     }
   }
@@ -5543,10 +5650,10 @@
       && Number(active129.user_id) === Number(state.me?.user_id)
       && ludoCanRoll(game) && !state.gameBusy;
     const centerDie129 = dieHtml(centerVal129,'die-small ' + centerAnim129,activeColor129);
-    const centerCls129 = 'ludo-center-die' + (active129 ? ' is-active' : '')
+    const centerCls129 = 'ludo-center-die ludo-center-die139 ludo-center-die140' + (active129 ? ' is-active' : '') // 140 (9448) 139-Modul findet Mitte zuerst, kein Zweit-Wuerfel
       + (canRoll129 ? ' can-roll' : '');
     const centerStyle129 = activeColor129
-      ? ` style="--active-die:${activeColor129[0]}"` : '';
+      ? ` style="--active-die:${activeColor129[0]};--pc:${activeColor129[0]}"` : ''; // 140 (9448) --pc fuer Funken/Ring in aktiver Farbe
     const centerLabel129 = active129
       ? (canRoll129
         ? `Dein ${activeColor129[1]}er Würfel Mitte – antippen`
@@ -5556,8 +5663,8 @@
       // (Spielende) - inneres role=img wird im aeusseren verschluckt.
       : 'Würfel in der Mitte' + (centerVal129 ? ': ' + centerVal129 : '');
     const centerDice129 = canRoll129
-      ? `<button type="button" class="${centerCls129}" data-center-die data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
-      : `<span class="${centerCls129}" data-center-die${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
+      ? `<button type="button" class="${centerCls129}" data-center-die data-center-die140 data-game-action="roll"${centerStyle129} aria-label="${esc(centerLabel129)}">${centerDie129}</button>`
+      : `<span class="${centerCls129}" data-center-die data-center-die140${centerStyle129} role="img" aria-label="${esc(centerLabel129)}">${centerDie129}</span>`;
     return boardViewHtml(`<div class="ludo-board board-3d" role="group" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}${centerDice129}</div>`,'Mensch ärgere dich nicht Brett')
       + dice + ludoClockHtml(game) + ludoRulesHtml(game,captured);
   }
@@ -5983,8 +6090,13 @@
             setTimeout(()=>{ if(el.isConnected) showFace133(finalVal133); },
               LUDO_ROLL_MS129 - 60); // Ergebnis sicher = Server
           }
-          anim133.finished.then(()=>ludoMagicSparks129())
-            .then(()=>ludoKnockDown129(hits129)).catch(()=>{});
+          // 140 (9449): Abgebrochen/neu gezeichnet/Raumwechsel = keine
+          // Geister-Funken oder Umfaller auf dem neuen Brett.
+          anim133.finished.then(()=>{
+              if(el.isConnected && center129.isConnected
+                && els.activeGame?.contains(center129)) return ludoMagicSparks129();
+            }).then(()=>{ if(el.isConnected) return ludoKnockDown129(hits129); })
+            .catch(()=>{});
         }catch(e){ if(cells133.length === 9) showFace133(finalVal133); }
       }else{
         try{ el.animate([
@@ -7985,29 +8097,66 @@
       // Toasts brauchen sie ausserhalb des versteckten Raums).
       const syncFs = () => {
         const on = !!fsEl();
+        document.body.classList.toggle('fs140',on); // 140 (9443) CSS fuer Dialog/Chat/Dock im echten Vollbild
+        document.body.classList.toggle('fs141',on); // 141 (9533) Gast-Balken/Tools/Querformat
         els.fullscreenBtn.setAttribute('aria-pressed',String(on));
         els.fullscreenBtn.textContent = on ? '🗗' : '⛶';
         els.fullscreenBtn.setAttribute('aria-label', on ? 'Vollbild beenden' : 'Vollbild');
-        els.fullscreenBtn.title = on ? 'Vollbild beenden' : 'Vollbild';
+        els.fullscreenBtn.title = on ? 'Vollbild beenden (F)' : 'Vollbild (F)'; // 141
         const host = on ? els.roomView : app;
         if(host && els.toast.parentElement !== host) host.appendChild(els.toast);
         if(host && els.giftDialog.parentElement !== host && !els.giftDialog.open) host.appendChild(els.giftDialog);
       };
       let fsBusy139 = false; // 139 (9321) Doppel-Tipp-Rennen
-      els.fullscreenBtn.onclick = async () => {
+      // 140 (9442): WebKit meldet Vollbild nur per Event (kein Promise) -
+      // Sperre bis zum Event (max. 700ms), sonst Doppel-Tipp = Fehler-Toast.
+      // 141 (9532): Zielzustand pruefen - Standard-Browser feuern das
+      // Event oft VOR Promise-Ende, dann wartete der Knopf trotzdem
+      // volle 700ms (Sperre+Listener-Leiche bis zum naechsten Event).
+      // Jetzt: schon erreicht = sofort fertig, Listener immer aufgeraeumt.
+      const waitFs141 = wantOn => new Promise(resolve=>{
+        if(!!fsEl() === wantOn){ resolve(); return; }
+        let done = false;
+        const fin = ()=>{ if(done) return; done = true;
+          document.removeEventListener('fullscreenchange',fin);
+          document.removeEventListener('webkitfullscreenchange',fin);
+          clearTimeout(timer141); resolve(); };
+        const timer141 = setTimeout(fin,700);
+        document.addEventListener('fullscreenchange',fin);
+        document.addEventListener('webkitfullscreenchange',fin);
+      });
+      const toggleFs141 = async () => {
         if(fsBusy139) return; fsBusy139 = true;
+        // 141 (9532): Busy sichtbar/hoerbar, aber Knopf nicht
+        // deaktivieren (Fokus bliebe sonst auf body haengen).
+        els.fullscreenBtn.classList.add('is-busy');
+        els.fullscreenBtn.setAttribute('aria-busy','true');
         try{
-          if(fsEl()){ exitFs(); return; }
+          if(fsEl()){ await exitFs(); await waitFs141(false); syncFs(); return; }
           if(!fsOk) throw new Error('fullscreen-unsupported');
           if(els.roomView.requestFullscreen){
             // navigationUI nur als Wunsch: lehnt der Browser die
             // Option ab, plain erneut versuchen statt aufgeben.
             try{ await els.roomView.requestFullscreen({navigationUI:'hide'}); }
-            catch(e1){ await els.roomView.requestFullscreen(); }
+            catch(e1){ if(!fsEl()) await els.roomView.requestFullscreen(); }
           }else els.roomView.webkitRequestFullscreen();
-        }catch(e){ toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
-        finally{ fsBusy139 = false; }
+          await waitFs141(true); syncFs();
+          // 141: spaetes WebKit-Event (>700ms) synct per Listener nach, kein Fehl-Toast
+        }catch(e){ syncFs(); toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
+        finally{ fsBusy139 = false;
+          els.fullscreenBtn.classList.remove('is-busy');
+          els.fullscreenBtn.removeAttribute('aria-busy'); }
       };
+      els.fullscreenBtn.onclick = toggleFs141;
+      // 141 (9532): F = Vollbild an/aus (Desktop/Tastatur), nie
+      // beim Tippen, nie ueber Dialog/Menue, nie mit Modifier.
+      document.addEventListener('keydown',e=>{
+        if(e.key?.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey
+           || !state.room || els.giftDialog?.open || !els.toolsMenu?.hidden) return;
+        const t = e.target;
+        if(t?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+        e.preventDefault(); toggleFs141();
+      });
       document.addEventListener('fullscreenchange',syncFs);
       document.addEventListener('webkitfullscreenchange',syncFs);
       // 130 (8421): Browser lehnt Vollbild ohne Tipp-Fehler ab
@@ -8186,7 +8335,22 @@
        mit), ausser waehrend des Sendens (cancel verhindert das). */
     try{ history.replaceState({flvLive:1,depth:0,level:'lobby'},''); }catch(e){}
     addEventListener('popstate',onLivePopState);
-    els.giftDialog.addEventListener('close',()=>syncBackStack());
+    els.giftDialog.addEventListener('close',()=>{
+      // 141 (9535): Dialog zu = Bestaetigung abgebrochen. Sonst
+      // sendete Wieder-Oeffnen+Tipp innerhalb 4 s ein >=100-
+      // Geschenk ohne frischen Warnhinweis (Meldung war geleert).
+      if(state.giftArm.name && !state.giftSending) disarmGift();
+      syncBackStack();
+    });
+    // 140 (9444): Neu-Pille tippen = ans Ende; selbst runter = Pille weg.
+    $('#chatNewBtn140')?.addEventListener('click',()=>{
+      state.chatNew140 = 0; syncChatNew140();
+      els.chatList.scrollTop = els.chatList.scrollHeight;
+    });
+    els.chatList.addEventListener('scroll',()=>{
+      if(state.chatNew140 && els.chatList.scrollHeight - els.chatList.scrollTop
+        - els.chatList.clientHeight < 90){ state.chatNew140 = 0; syncChatNew140(); }
+    },{passive:true});
     els.chatInput.addEventListener('focus',()=>{
       setTimeout(()=>{ els.chatList.scrollTop = els.chatList.scrollHeight; syncKeyboardInset(); },80);
     });

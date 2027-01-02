@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="de">
-<head><script src="/fehler.js?v=135"></script>
+<head><script src="/fehler.js?v=137"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#060218">
   <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=135" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=135"><link rel="manifest" href="/manifest.webmanifest?v=135">
-  <link rel="stylesheet" href="./live.css?v=135">
-  <!-- Snapshot 139 (KI3, 9321-9330): Maximum Design Glas/Neon/3D-Hologramm fullscreen, 71 Geschenke nur Live an Host, Wuerfel Mitte, TURN unbekannt/kein/aktiv ehrlich (auch im ⋯-Menue). ?v=135 Integrator. -->
+  <link rel="icon" href="/icon.svg?v=137" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=137"><link rel="manifest" href="/manifest.webmanifest?v=137">
+  <link rel="stylesheet" href="./live.css?v=137">
+  <!-- Snapshot 141 (KI4, 9531-9540): Live Maximum Design ohne Doppel-Blur, Fullscreen ohne 700ms-Wartefalle + F-Taste, Geschenke Fokus/Arm, Gast angenommen/20.-Gast/Fokus. ?v=137 Integrator. -->
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -76,7 +76,7 @@
                 </div>
                 <div class="stage-subrow">
                   <button id="rankChip" class="rank-chip" type="button" aria-label="Rangliste" title="Rangliste">🎁 0</button>
-                  <button id="guestReqChip" class="guest-req-chip" type="button" hidden aria-label="Gast-Anfragen" title="Gast-Anfragen">🙋 0</button>
+                  <button id="guestReqChip" class="guest-req-chip" type="button" hidden aria-label="Gast-Anfragen, Gäste-Bereich öffnen" title="Gast-Anfragen">🙋 0</button>
                   <button id="interactiveChip" class="interactive-chip" type="button" hidden aria-label="Aktion öffnen" title="Aktion öffnen">🗳️</button>
                 </div>
               </div>
@@ -86,7 +86,8 @@
                 <button id="reconnectBtn" class="mini" type="button">Erneut verbinden</button>
               </div>
               <div id="liveChatOverlay" class="live-chat-overlay">
-                <div id="chatList" class="chat-list overlay-chat-list" aria-live="polite"><p class="empty" id="chatEmpty">💬</p></div>
+                <div id="chatList" class="chat-list overlay-chat-list" role="log" aria-label="Live-Chat" aria-live="polite"><p class="empty" id="chatEmpty">💬</p></div>
+                <button id="chatNewBtn140" class="chat-new140" type="button" hidden>↓ Neue Nachrichten</button>
                 <div id="emojiPicker" class="emoji-picker" hidden>
                   <button type="button" data-emoji="😀" aria-label="Emoji grinsend einfügen">😀</button>
                   <button type="button" data-emoji="😂" aria-label="Emoji lachend einfügen">😂</button>
@@ -145,7 +146,7 @@
                 <button id="cameraBtn" type="button" class="control" aria-label="Kamera" aria-pressed="false" title="Kamera">📷</button>
                 <button id="flipBtn" type="button" class="control" aria-label="Kamera drehen" title="Kamera drehen">🔄</button>
                 <button id="toolsBtn" type="button" class="control" aria-haspopup="menu" aria-expanded="false" aria-controls="toolsMenu" aria-label="Weitere Funktionen" title="Weitere Funktionen">⋯</button>
-                <button id="fullscreenBtn" type="button" class="control" aria-label="Vollbild" aria-pressed="false" title="Vollbild" hidden>⛶</button>
+                <button id="fullscreenBtn" type="button" class="control" aria-label="Vollbild" aria-pressed="false" aria-keyshortcuts="f" title="Vollbild (F)" hidden>⛶</button>
                 <button id="endBtn" type="button" class="control danger" aria-label="Live beenden" title="Live beenden" hidden>⏹️</button>
               </div>
             </div>
@@ -190,7 +191,7 @@
 
           <aside class="side-column">
             <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
-              <div class="panel-head"><h2 id="playersHeading">🙋 Gäste &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
+              <div class="panel-head"><h2 id="playersHeading" tabindex="-1">🙋 Gäste &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
               <button id="guestRequestBtn" class="primary compact" type="button" hidden>🙋 Gast werden</button>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
@@ -208,7 +209,7 @@
       </section>
     </main>
 
-    <dialog id="giftDialog" class="gift-dialog">
+    <dialog id="giftDialog" class="gift-dialog" aria-labelledby="giftDialogHeading" aria-describedby="giftDialogNote">
       <form method="dialog" class="dialog-head"><h2 id="giftDialogHeading">Geschenk senden · 71</h2><button class="icon-button" type="submit" aria-label="Schließen">×</button></form>
       <p class="dialog-note" id="giftDialogNote">Nur an Host. Coins bis 0. Ab 100: 2× tippen.</p>
       <div id="giftAction" class="gift-action" hidden>
@@ -217,13 +218,13 @@
         <form id="giftActionForm"></form>
         <p id="giftActionError" class="message" role="status"></p>
       </div>
-      <div id="giftGrid" class="gift-grid"></div>
+      <div id="giftGrid" class="gift-grid" tabindex="-1" aria-label="Alle Geschenke, nur im Live an den Host"></div>
       <p id="giftMessage" class="message" role="status"></p>
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=135"></script>
-  <script src="./live.js?v=135"></script>
+  <script src="./games.js?v=137"></script>
+  <script src="./live.js?v=137"></script>
 </body>
 </html>

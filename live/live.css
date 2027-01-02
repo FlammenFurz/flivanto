@@ -1956,3 +1956,143 @@ body{background:radial-gradient(560px 320px at 12% -6%,rgba(255,46,136,.30),tran
 .viewer-pill,.guest-req-chip,.overlay-icon-btn{background:rgba(14,10,44,.72);border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 8px 20px rgba(0,0,0,.40)}
 input,select,textarea{background-color:rgba(10,8,36,.66)}
 @media(prefers-reduced-transparency:reduce){.topbar{backdrop-filter:none;-webkit-backdrop-filter:none;background:#12082e}}
+
+/* ===== Snapshot 140 KI5 (9441-9450) Maximum Design =====
+   Glas/Neon/3D-Hologramm, uebersichtlich, handy-schnell.
+   Nur Paint/Layout-Schutz, keine Funktion entfernt:
+   - Kein background-attachment:fixed (Handy-Scroll-Ruckeln),
+     kein Blur je Chat-Nachricht (bis 120) / kein Drop-Shadow
+     je Geschenk-Icon (71): Glas kommt aus Verlaeufen.
+   - Blur bleibt auf wenigen Flaechen (Panel/Dialog/Pillen). */
+:root{
+  --holo140:linear-gradient(120deg,#ff2e88,#7c3aed 48%,#00cfff);
+  --glass140:linear-gradient(155deg,rgba(255,255,255,.14),rgba(255,255,255,.04) 55%,rgba(0,207,255,.08));
+  --neon140:rgba(103,232,249,.42);
+}
+body{background-attachment:scroll}
+.overlay-chat-list .chat-message,.overlay-chat-list .empty{
+  background:var(--glass140),rgba(8,7,26,.62);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  border:1px solid rgba(255,255,255,.16);
+  border-left:3px solid rgba(103,232,249,.55);
+  box-shadow:0 6px 18px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.16)}
+.overlay-chat-list .chat-message.own140{
+  border-left-color:#ff2e88;
+  background:linear-gradient(155deg,rgba(255,46,136,.30),rgba(124,58,237,.22)),rgba(8,7,26,.62)}
+.overlay-chat-list .chat-message.gift{
+  border-left-color:#fbbf24;
+  background:linear-gradient(155deg,rgba(251,191,36,.28),rgba(255,46,136,.24)),rgba(8,7,26,.62)}
+.overlay-chat-list .chat-message.system{border-left-color:rgba(167,139,250,.65)}
+.chat-new140{pointer-events:auto;justify-self:start;min-height:38px;
+  padding:7px 13px;border-radius:999px;border:1px solid var(--neon140);
+  background:var(--holo140);color:#fff;font-weight:900;font-size:13px;
+  box-shadow:0 8px 22px rgba(255,46,136,.45),0 0 18px rgba(0,207,255,.30)}
+.chat-new140[hidden]{display:none!important}
+.chat-new140:active{transform:scale(.96)}
+.game-card .icon,.gift-card .gift-icon{filter:none}
+.gift-strip{mask-image:linear-gradient(90deg,#000 92%,transparent);
+  -webkit-mask-image:linear-gradient(90deg,#000 92%,transparent)}
+.gift-grid:focus-visible{outline:2px solid #67e8f9;outline-offset:3px;border-radius:16px}
+.gift-card.is-armed{border-color:#fbbf24;background:linear-gradient(155deg,rgba(251,191,36,.34),rgba(255,46,136,.22)),rgba(16,14,42,.82)}
+/* 9443 echtes Vollbild: Chat ueber Tastatur, Dialog/Panel/Dock
+   mit Safe-Area, nichts unter Notch/Home-Balken. */
+#roomView:fullscreen,#roomView:-webkit-full-screen{background:#000}
+body.fs140 .live-chat-overlay{bottom:calc(var(--sab,0px) + var(--kb,0px) + 10px)}
+body.fs140 .control-dock{bottom:calc(var(--sab,0px) + var(--kb,0px) + 62px)}
+body.fs140 .panel{max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - var(--kb,0px) - 140px)}
+body.fs140 .gift-dialog{width:min(760px,calc(100vw - var(--sal,0px) - var(--sar,0px) - 24px));
+  max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - var(--kb,0px) - 24px)}
+body.fs140 .gift-grid{max-height:min(58dvh,560px)}
+body.fs140 .toast{bottom:calc(var(--sab,0px) + var(--kb,0px) + 126px)}
+/* 9448 EIN Zauber-Wuerfel Mitte: Neon-Doppelring in aktiver
+   Farbe (--pc), klein bleibt klein, Trefferflaeche wie 139.
+   139-Klassen (mensch3d139) haben jetzt auch im Live Paint. */
+.ludo-center-die140::before{content:"";position:absolute;inset:-7px;
+  border-radius:30%;pointer-events:none;
+  border:2px solid var(--pc,var(--active-die,#4ade80));
+  box-shadow:0 0 0 3px rgba(7,3,26,.55),0 0 16px var(--pc,var(--active-die,#4ade80)),
+    inset 0 0 10px var(--pc,var(--active-die,#4ade80));opacity:.9}
+.ludo-center-die140 .die3d{position:relative;z-index:1}
+button.ludo-center-die140.can-roll{filter:drop-shadow(0 0 12px var(--pc,var(--active-die,#4ade80)))}
+.ludo-center-die140.dice-rolling139,.ludo-center-die140.dice-rolling140{pointer-events:none}
+.magic-spark139,.magic-spark140{position:absolute;width:11px;height:11px;
+  margin:-5px 0 0 -5px;border-radius:50%;pointer-events:none;z-index:9;
+  background:radial-gradient(circle,#fff 0 18%,var(--pc,#facc15) 42%,transparent 72%);
+  filter:drop-shadow(0 0 6px var(--pc,#facc15));
+  animation:magicSpark140 .3s ease-out both}
+@keyframes magicSpark140{from{transform:scale(.4);opacity:1}to{transform:scale(1.7);opacity:0}}
+.ludo-token.dice-knocked139 .pawn,.ludo-token.dice-knocked140 .pawn{
+  animation:diceKnocked140 .24s ease-in-out}
+@keyframes diceKnocked140{40%{transform:rotate(72deg) translateY(6%)}75%{transform:rotate(-8deg)}}
+@media(prefers-reduced-motion:reduce){
+  .chat-new140:active{transform:none}
+  .magic-spark139,.magic-spark140{display:none}
+  .ludo-token.dice-knocked139 .pawn,.ludo-token.dice-knocked140 .pawn{animation:none}
+  button.ludo-center-die140.can-roll{filter:none}}
+@media(prefers-reduced-transparency:reduce){
+  .overlay-chat-list .chat-message,.overlay-chat-list .empty{background:#100c2c}
+  .ludo-center-die140::before{box-shadow:none}}
+@media(forced-colors:active){
+  .chat-new140,.ludo-center-die140::before{border:2px solid ButtonText;box-shadow:none}
+  .magic-spark139,.magic-spark140{display:none}}
+
+/* ===== Snapshot 141 KI4 (9531-9540) Live Maximum Design =====
+   Glas/Neon/3D-Hologramm bleibt, Handy schnell, uebersichtlich:
+   - Kein Backdrop-Blur je Video-Kachel-Label (bis 20 Kacheln x2
+     ueber laufendem Video = Dauer-Repaint), Glas aus Verlauf.
+   - Kein Doppel-Blur Dialog+Backdrop, Tools-Blur kleiner.
+   - 71 Geschenk-Karten: content-visibility (nur Sichtbares
+     rendern), Schatten bleibt Neon, Scrollen bleibt leicht.
+   - Gast-Anfragen: Melden/Blockieren eigene Zeile rechts statt
+     unter Avatar/Name zu rutschen; Name kuerzt sauber.
+   - Echtes Vollbild (fs141): Gast-Balken/Tools/Panel auch im
+     Querformat + mit Tastatur erreichbar, Safe-Area ueberall. */
+.tile-label,.tile-state{
+  background:linear-gradient(155deg,rgba(24,18,58,.82),rgba(8,7,26,.78));
+  -webkit-backdrop-filter:none;backdrop-filter:none}
+.gift-dialog{-webkit-backdrop-filter:none;backdrop-filter:none}
+.tools-menu{-webkit-backdrop-filter:blur(12px) saturate(140%);
+  backdrop-filter:blur(12px) saturate(140%)}
+.gift-grid .gift-card{content-visibility:auto;
+  contain-intrinsic-size:auto 118px}
+.gift-strip .gift-card{content-visibility:auto;
+  contain-intrinsic-size:auto 104px}
+.request-name{min-width:0;overflow-wrap:anywhere}
+#guestRequests .request{
+  grid-template-columns:34px minmax(0,1fr) auto auto;
+  grid-template-areas:"av name ok no" ". . rep block"}
+#guestRequests .request .request-avatar{grid-area:av}
+#guestRequests .request .request-name{grid-area:name}
+#guestRequests .request [data-approve]{grid-area:ok}
+#guestRequests .request [data-decline]{grid-area:no}
+#guestRequests .request [data-safety-report]{grid-area:rep;justify-self:end}
+#guestRequests .request [data-safety-block]{grid-area:block;justify-self:end}
+.guest-req-bar .request-name strong{overflow-wrap:anywhere}
+@media(max-width:480px){
+  /* Balken ueber Video: Name + Annehmen/Ablehnen muessen passen,
+     der Erklaer-Zusatz steht im Aria-Label + Gaeste-Bereich. */
+  .guest-req-bar .request-want{display:none}
+  .guest-req-bar .request{grid-template-columns:34px minmax(0,1fr) auto auto}}
+body.fs141 .guest-req-bar{
+  left:calc(var(--sal,0px) + 10px);right:calc(var(--sar,0px) + 10px);
+  top:calc(var(--sat,0px) + 118px);max-height:38dvh;overflow-y:auto;
+  overscroll-behavior:contain}
+body.fs141 .tools-menu{
+  max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - var(--kb,0px) - 140px);
+  max-width:calc(100vw - var(--sal,0px) - var(--sar,0px) - 66px)}
+body.fs141 .panel{
+  left:calc(var(--sal,0px) + 8px);right:calc(var(--sar,0px) + 8px);
+  bottom:calc(var(--sab,0px) + var(--kb,0px) + 122px)}
+body.fs141 .stage-top{
+  padding-top:calc(var(--sat,0px) + 10px);
+  padding-left:calc(var(--sal,0px) + 10px);
+  padding-right:calc(var(--sar,0px) + 10px)}
+@media(max-height:500px){
+  body.fs141 .guest-req-bar{top:calc(var(--sat,0px) + 84px);max-height:44dvh}
+  body.fs141 .panel{max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - var(--kb,0px) - 140px)}
+  body.fs141 .gift-grid{max-height:46dvh}}
+@media(prefers-reduced-transparency:reduce){
+  .tile-label,.tile-state{background:#100c2c}
+  .tools-menu{-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(forced-colors:active){
+  .tile-label,.tile-state{border:1px solid ButtonText;box-shadow:none}}
