@@ -5532,12 +5532,12 @@ async function handleApiRequest(context){
       if(!hasDatingProfile(p)){
         // Nichts vom Dating zeigen: keine Altwerte, keine Profile, keine
         // Matches. Nur der Erstellen-Hinweis ist im Frontend sichtbar.
-        return json({ok:true,profile:{profile_created:false,dating_visible:false,
+        return json({ok:true,can_see_dating_test_profiles:!!(auth.user.is_main_admin||auth.user.username==='MrFlammenfurz'),profile:{profile_created:false,dating_visible:false,
           dating_suspended:strictFlag122(p.dating_suspended),show_city:false,show_distance:false,
           city:safeCity(p.own_city),has_location:false,photos:[]}});
       }
       const prefs=await getDatingPrefs(env,auth.user.id);
-      return json({ok:true,profile:{profile_created:true,gender:p.gender||null,
+      return json({ok:true,can_see_dating_test_profiles:!!(auth.user.is_main_admin||auth.user.username==='MrFlammenfurz'),profile:{profile_created:true,gender:p.gender||null,
         looking_for:p.looking_for||null,bio:p.dating_bio||null,photos:parseDatingPhotos(p.dating_photos),
         interests:p.interests||null,dating_visible:strictFlag122(p.dating_visible),
         dating_suspended:strictFlag122(p.dating_suspended),show_city:isOptIn(p.show_city),

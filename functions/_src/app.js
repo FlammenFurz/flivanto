@@ -20,13 +20,13 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
-// Snapshot 135 (KI3, 8921-8930): 50 🤖 TEST-Dating nur
+// Snapshot 136 (KI3, 8921-8930): 50 🤖 TEST-Dating nur
 // Haupt-Admin+Modus (sonst 404), eigene Tabellen, nie echtes
 // Dating/Test-Bots. Laden haengt nicht: kein Ensure-Probe je
 // Lesen (nur bei fehlender Tabelle), 1 Query Liste/Status,
 // Doppel-Auth je Request weg, 10s-Timeout ehrlich 503+Retry.
 // Seed/Loeschen idempotent, Voice nur echt, Name kanonisch TEST.
-// Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.01-130
+// Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.02-132
 // (Version/News/Logo/APK: Integrator): Dating-Match-Insert
 // spiegelt Haupt-Admin-Gate (Bann-Flag sperrt Haupt-Admin nie:
 // Lesen ging, Senden war 404), 50 TEST-Dating treu wie echt
@@ -34,7 +34,7 @@
 // Richtung/Liked-Konflikt 400, Filter-Geschlecht female/male/
 // diverse + 0 km = ueberall, Seed exakt count + Support-Dedupe,
 // Match-Chat neueste 200 + after_id, Voice-Base64 echt).
-// Snapshot 134 (KI7, 8861-8870), Zielversion 2027.01.01-130
+// Snapshot 134 (KI7, 8861-8870), Zielversion 2027.01.02-132
 // (Version/News/Logo/APK: Integrator): Bot-Flag exakt nur
 // TestBot1..50+.invalid, Support-Seed-Titel auch 🤖-/Klein-
 // Variante reserviert, Bruch-Coins nie spendable (Migration
@@ -42,7 +42,7 @@
 // Refill), Premium-Kategorie/Item kanonisch nur Extras,
 // Admin nur MrFlammenfurz superadmin DB, Profilzahlen ohne
 // Bots/versteckte Videos. Migration nur Datei, NICHT live.
-// Snapshot 133 (KI7, 8761-8770), Zielversion 2027.01.01-130
+// Snapshot 133 (KI7, 8761-8770), Zielversion 2027.01.02-132
 // (Version/News/Logo/APK: Integrator): Dating-Match-Gate auch
 // eigene Sperre/Verifizierung/Alter frisch aus DB, Fake-🤖 nur
 // echte Bots (Register/Profil/Ausgabe), Support-Seed-Titel
@@ -473,7 +473,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-130'; // 134/8811 Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.02-132'; // 134/8811 Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -2222,17 +2222,25 @@ async function login(env, req, body) {
   // das echte Konto bei >5 Alt-Dubletten aus dem LIMIT-5-Fenster.
   let cands;
   try {
+    /*136 Login-Prioritaet: einfache Query zuerst (riesige NORM-
+      Replace-Kette konnte D1-Expression-Limit sprengen = Health ok,
+      Anmeldung Datenbank-Fehler). Schreibweise in JS normalisieren.*/
     cands = await all(env,
-      `SELECT * FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2
-       ORDER BY CASE WHEN ${MAIN_SQL('users')} THEN 0 ELSE 1 END,
-         CASE WHEN ${VERIFIED_SQL('email_verified_at')} THEN 0 ELSE 1 END, id ASC LIMIT 5`,
-      usernameKey(loginId), loginId); // 97/5161 jede Schreibweise/Trenner
+      `SELECT * FROM users WHERE lower(trim(username)) IN (?1,?2,'mrflammenfurz')
+       OR lower(trim(email))=?3 ORDER BY id ASC LIMIT 20`,
+      loginId, usernameKey(loginId), loginId);
+    cands = cands.filter((u)=>usernameKey(u.username)===usernameKey(loginId)
+      || norm(u.email)===loginId || isMainAdmin(u));
   } catch (e) {
+    try { await ensureAuthTables(env);
+      cands = await all(env,'SELECT * FROM users WHERE lower(trim(username))=?1 OR lower(trim(email))=?1 LIMIT 5',loginId);
+    } catch (e2) { e=e2;
     // 107/6162: DB-Ausfall ist nie 'Passwort falsch' und nie
     // 500 'Interner Fehler' - ehrlich 503 + Retry-Grund.
     console.error('login db', e && e.message);
     return fail(503, 'temporarily_unavailable', 'Anmeldung gerade nicht möglich (Datenbank). Du wurdest nicht angemeldet, bitte gleich noch einmal versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+    }
   }
   let user = null;
   const pickUser = async () => {
@@ -3102,8 +3110,9 @@ async function serveProfileImage(env, req, user, kind, username, url) {
      WHERE lower(u.username) = lower(?1)`, username, kind); // 93/100x
   // Nur echte, verifizierte, erwachsene, aktive Konten (Haupt-Admin
   // nie gesperrt) - sonst 404 wie ein nicht existierendes Profil.
-  if (!row || !verifiedAt(row) || presentTs(row.deactivated_at) || !adultOk(row.birthdate)
-      || (strictFlag(row.is_banned) && !isMainAdmin(row))) {
+  if (!row || ((row.id !== user.id && !isMainAdmin(row)) &&
+      (!verifiedAt(row) || presentTs(row.deactivated_at) || !adultOk(row.birthdate)))
+      || (strictFlag(row.is_banned) && !isMainAdmin(row))) { /*136 Profilbild*/
     return fail(404, 'image_not_found', 'Bild nicht gefunden.');
   }
   // Snapshot 70 (KI8, 2479): Block umging die Bild-Sichtbarkeit -
@@ -7855,7 +7864,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Router-Gate) - bestehende Sitzung darf nicht weiter alles nutzen.
     // /api/me (Sperr-Anzeige/Einspruch) und Logout bleiben offen.
     const gateOpen = (path === '/api/me' && method === 'GET') || path === '/api/logout' || path === '/api/logout-all'
-      || (method === 'GET' && /^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path));
+      || (method === 'GET' && /^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path))
+      || path.startsWith('/api/support/') || path==='/api/report'; /*136*/
     // Snapshot 58 (KI8, 1277): Permanent-Sperre auch hier (Defense in
     // Depth zum Router-Gate wie bei Strike-Sperre) - die fuer den
     // Einspruch behaltene Sitzung darf nicht Wallet/Profil/Spiele
@@ -7870,7 +7880,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
 
     if (path === '/api/me' && method === 'GET') {
       await attachProfileMedia(env, user);
-      return json(200, { ok: true, user: publicUser(user, { self: true }) });
+      return json(200, { ok: true, can_see_dating_test_profiles: isMainAdmin(user), user: publicUser(user, { self: true }) });
     }
     // Snapshot 88: Admin-Modus an/aus, nur MrFlammenfurz selbst.
     // Fremde sehen 404 (kein Oracle), Schalter geht auch im AUS

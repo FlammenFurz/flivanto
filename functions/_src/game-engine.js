@@ -1,4 +1,4 @@
-// Snapshot 135 (KI2, Aufgaben 8911-8920): Mensch: genau EIN
+// Snapshot 136 (KI2, Aufgaben 8911-8920): Mensch: genau EIN
 // gemeinsamer Wuerfel (Mitte, ludoSharedDie/die/shared_die,
 // dice_count 1; dice_by_player nur noch Alt-Daten, keine
 // Anzeige-Wuerfel je Spieler). 10 s erst NACH Animation:
@@ -13,11 +13,11 @@
 // Spieler-Mitglied, loescht aeltere Doppelraeume auch mit
 // Gaesten wenn wartend/State alt (aktiv spielend nie
 // gekickt), verwaist nur bei altem State. Texte kurz.
-// Snapshot 134 (KI6, Aufgaben 8851-8860), Version 2027.01.01-130,
+// Snapshot 134 (KI6, Aufgaben 8851-8860), Version 2027.01.02-132,
 // Router delegiert Leave/Cleanup hierher (eine Wahrheit, s.
 // AUDIT134-KI6). Leave ohne Eligibility-Gate: wer drin ist,
 // muss immer raus koennen (sonst bleibt Host-Raum als Leiche).
-// Snapshot 133 (KI6, Aufgaben 8751-8760), Version 2027.01.01-130,
+// Snapshot 133 (KI6, Aufgaben 8751-8760), Version 2027.01.02-132,
 // Frontend games/mensch3d133.js: Genau 8 Spiele, Server entscheidet,
 // Mensch Safe/Arschtritt/Blitz/10s/Ziel-Tanz. Repariert: Cleanup
 // loescht auch beendete Raeume >24h, verwaiste Raeume ohne Host-
@@ -2389,7 +2389,7 @@ function ludoNormalizeAnimation(st, isLobby, now = Date.now()) {
   }
   ludoNormalizeAnimationQueue(st, isLobby); // Snapshot 113
 }
-// Snapshot 135: 10 s erst nach der Wuerfel-Animation, voll.
+// Snapshot 136: 10 s erst nach der Wuerfel-Animation, voll.
 // Vorher (110) blieb nur die Restzeit von vor dem Wurf - wer
 // 9 s brauchte, hatte nach der Animation 1 s zum Ziehen.
 // Jetzt: Zieh-Fenster = Animationsende + 10 s (auch Haus-
@@ -2402,7 +2402,7 @@ function ludoResetDeadlineAfterRollAnimation(st, seat) {
   st.turn_started_at = st.animation_until;
   st.turn_deadline_at = st.animation_until + LUDO_TURN_MS;
 }
-// Snapshot 135: Genau ein gemeinsamer Wuerfel (Brettmitte),
+// Snapshot 136: Genau ein gemeinsamer Wuerfel (Brettmitte),
 // leuchtet in der Farbe des Spielers am Zug. Wert = letzter
 // Wurf (st.dice), rolled_by = wer ihn geworfen hat. Kein
 // Wuerfel je Spieler in der Anzeige.
@@ -2495,7 +2495,7 @@ function ludoNormalizeDeadline(st, isLobby, now = Date.now()) {
     && st.animation_starts_turn !== true
     && st.turn_system_rolled !== true
     && st.animation_seat === current.seat) {
-    // Snapshot 135: Altbestand mit Restzeit-Fenster (110) wird
+    // Snapshot 136: Altbestand mit Restzeit-Fenster (110) wird
     // geheilt - volle 10 s ab Animationsende, idempotent.
     // System-Wurf (turn_system_rolled) bleibt abgelaufen.
     st.turn_started_at = st.animation_until;
@@ -7343,7 +7343,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       die: null, shared_die: null, dice_count: 1 }; // 135 unten gefuellt
     if (st.movable.length) {
       // Snapshot 107: Erst Wuerfel-Animation fertig, dann ziehen.
-      // Snapshot 135: volle 10 s erst nach der Animation.
+      // Snapshot 136: volle 10 s erst nach der Animation.
       ludoSetAnimation(st, { kind: 'roll', seat: me.seat,
         nextSeat: me.seat, startsTurn: false,
         durationMs: ludoAnimationDuration('roll') });

@@ -1,5 +1,5 @@
 // Flivanto Moderation (Snapshot 134, KI8, 8871-8880):
-// Version 2027.01.01-130. Melder: bitte loescht/ent-
+// Version 2027.01.02-132. Melder: bitte loescht/ent-
 // fernen, please delete/remove, Anzeige wegen/erstattet,
 // gefunden+entfernen, Hilfe+jemand schickt mir nie
 // Permanent. Melde-Trick sende/gib/zeige mir, verkaufe/
@@ -1238,7 +1238,7 @@ const enc=new TextEncoder();
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
 export const MODERATION_VERSION='134.1'; // 134/8871-8880 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.01-130'; // 134/8871-8880
+export const FLIVANTO_VERSION='2027.01.02-132'; // 134/8871-8880
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
