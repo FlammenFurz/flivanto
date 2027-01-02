@@ -1,5 +1,11 @@
-// Flivanto Firewall (Snapshot 136, KI10, Aufgaben 8991-9000,
-// Version 2027.01.02-132): starke App-Schicht vor allen
+// Flivanto Firewall (Snapshot 137, KI8, Aufgaben 9171-9180:
+// mensch3d137.js erlaubt, mensch3d137/alt ehrlich 410.
+// Melder-Aliase wie suspensionGate duerfen Angriffstext
+// zitieren (kein 403/Strike), Struktur-Angriffe bleiben zu.
+// 'drop table tennis' ist Sport, kein SQLi. Haupt-Admin nie
+// raus, Melder nie bestraft.
+// Flivanto Firewall (Snapshot 137, KI10, Aufgaben 8991-9000,
+// Version 2027.01.02-133): starke App-Schicht vor allen
 // API-Handlern (Netzwerk-DDoS macht Cloudflare davor, ehrlich
 // kein absoluter Schutz). Scanner/Angriffsmuster/Credential-
 // Stuffing/Floods/kaputte Requests stoppen, bevor sie Handler
@@ -19,14 +25,14 @@
 // Angriffstext zitieren (Melder nie bestraft), Struktur-
 // Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben zu.
 // Geloeschte Bereiche ehrlich 410 (isStaticGonePath, auch
-// statisch per Middleware), games/mensch3d136.js erlaubt,
-// mensch3d134/alt 410. Kein Captcha (nur 'Ich bin kein
+// statisch per Middleware), games/mensch3d137.js erlaubt,
+// mensch3d137/alt 410. Kein Captcha (nur 'Ich bin kein
 // Roboter' in der App). Keine rohe IP gespeichert/geloggt,
 // nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
 // DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
 // CSRF bleiben fail-closed blockiert.
-export const FIREWALL_VERSION = '135.1'; // 135/8991-9000
-export const FLIVANTO_VERSION = '2027.01.02-132'; // 135/8991-9000
+export const FIREWALL_VERSION = '137.1'; // 137/9171-9180
+export const FLIVANTO_VERSION = '2027.01.02-133'; // 135/8991-9000
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -176,7 +182,7 @@ const PATTERNS = [
   ['xss', /\bon(repeat|activate|beforeactivate|beforecopy|beforecut|beforepaste|command|interest|open|animationiteration|transitionrun|transitionstart|transitioncancel|scrollend|selectstart|selectionchange|fullscreenerror|webkitfullscreenchange|mozfullscreenchange|orientationchange|devicemotion|deviceorientation|languagechange|unhandledrejection|rejectionhandled|enterpictureinpicture|leavepictureinpicture|beforexrselect|scrollsnapchange|scrollsnapchanging)\s*=\s*["'`\w(]/i], // 128+129/8352 Handler-Rest
   ['xss', /\b(?:eval\s*\(\s*(?:atob|unescape|decodeURIComponent|String\.fromCharCode)\s*\(|set(?:Timeout|Interval)\s*\(\s*['"`]|Function\s*\(\s*['"`][^'"`]{0,120}(?:alert|document|cookie|location|fetch|eval))/i], // 129/8352 eval(atob)/setTimeout('..')/Function('alert..'), 'eval ist Englisch' frei
   ['sqli', /\bunion[\s(]+(all[\s(]+)?select\b/i], // 111/6572 UNION(SELECT
-  ['sqli', /\b(drop|truncate)\s+table\b/i],
+  ['sqli', /\b(drop|truncate)\s+table(?:\s+(?!tennis\b)[\w`\"']|\s*(?:;|$))/im], // 137/9173 drop table tennis=Sport
   ['sqli', /;\s*(delete\s+from|insert\s+into|update\s+\w+\s+set|drop\s+|alter\s+table|create\s+table)\b/i],
   ['sqli', /['"]\s*(or|and)\s+['"]?\d+['"]?\s*=\s*['"]?\d+/i],
   ['sqli', /['"]\s*(or|and)\s+['"][a-z0-9_]+['"]\s*=\s*['"][a-z0-9_]+['"]?/i], // 106 'or'a'='a
@@ -391,7 +397,7 @@ function isOpenRedirect129(key, value) {
 // haengt; Integrator muss statische Gone-Pfade per Function/
 // Middleware hierher routen (functions/ ist nicht KI6-Datei),
 // sonst faellt Pages auf die SPA zurueck (s. AUDIT129-KI6).
-// Aktuelle Dateien (mensch3d136.js, chat/live/games/profile)
+// Aktuelle Dateien (mensch3d137.js, chat/live/games/profile)
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
   let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/')
@@ -419,7 +425,7 @@ export function isStaticGonePath(pathname) {
     // 132/8671: Endungen wiederholt + jede Datei-Endung
     // (feed.html.html, feed.htm.json, feed.js/css/php5/jsp/
     // xml/txt waren SPA statt 410). Kern-Dateien wie
-    // mensch3d136.js/chat.js werden unten nie Gone, weil
+    // mensch3d137.js/chat.js werden unten nie Gone, weil
     // ihr erstes Segment Kern ist.
     for (let i = 0; i < 4; i++) {
       const z = y.replace(/\.+$/, '')
@@ -515,12 +521,12 @@ export function isStaticGonePath(pathname) {
       || /^(?:dating|chat|live)-videochat\d*$/.test(first)
       || ['video-telefonie','video-telefonat','chat-videochat'].includes(first))
     return true;
-  // 135/8991: aktuelle mensch3d136.js erlaubt, nie 410.
-  // Alte/Alt-Formen (134/133, Grossschreibung, .min.js,
+  // 137/9171: aktuelle mensch3d137.js erlaubt, nie 410.
+  // Alte/Alt-Formen (136/135/134, Grossschreibung, .min.js,
   // ohne Punkt, ;-Param, Extra-Segment) ehrlich 410.
   if (first === 'games' && rawSegs[1]
       && /^mensch3d\d+(?:\.min)?(?:\.js|js)(?:;.*)?$/i.test(rawSegs[1])
-      && !(rawSegs[1] === 'mensch3d136.js' && rawSegs.length === 2))
+      && !(rawSegs[1] === 'mensch3d137.js' && rawSegs.length === 2))
     return true;
   return false;
 }
@@ -980,7 +986,9 @@ function inspectJson(value, depth, state, quote = false) { // 135 quote=Support/
           '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
       if (keySegs.some((s) => s.startsWith('$'))) return 'nosql_injection'; // 102/5668
       // 100/5468: Angriffsmuster auch im Feldnamen, nicht nur Wert.
-      const kc = inspectText(k); if (kc) return kc;
+      // 137/9172: Melder-Zitat auch im Feldnamen kein 403/
+      // Strike (Proto/NoSQL-Keys oben bleiben blockiert).
+      const kc = quote ? null : inspectText(k); if (kc) return kc;
       const lk = k.normalize('NFKC') // 122/7673 Fullwidth-/Zero-Width-Key wie ASCII
         .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
         .trim().toLowerCase();
@@ -1008,7 +1016,8 @@ function inspectJson(value, depth, state, quote = false) { // 135 quote=Support/
               if (segs2.some((s) => ['__proto__', 'constructor', 'prototype',
                   '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
               if (segs2.some((s) => s.startsWith('$'))) return 'nosql_injection';
-              const kc2 = inspectText(ok); if (kc2) return kc2;
+              const kc2 = quote ? null : inspectText(ok); // 137/9172
+              if (kc2) return kc2;
               stack.push(ov);
             }
             continue; }
@@ -1814,9 +1823,26 @@ export async function firewallGuard(request, env, opts = {}) {
   // 135/8994: Support/Report-Text darf zitieren, Struktur-
   // Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben
   // blockiert - vorher war der ganze Body ungeprueft.
-  const reporter135 = isApi && ['report', 'support/bug-reports'].includes(path);
+  // 137/9172: Melder-Aliase exakt wie suspensionGate
+  // (moderation.js) - vorher 403 xss/sqli + Strike gegen
+  // den Melder auf meldung/beschwerde (Klasse unknown).
+  // Handler antwortet dort ehrlich 404/410, nur kein
+  // Strike/403 fuer das Zitat; Struktur bleibt blockiert.
+  const reporter137 = isApi && (['report', 'support/bug-reports',
+    'support/bug-report', 'support/bugreports', 'bug-report',
+    'support/report', 'support/meldung', 'meldung',
+    'beschwerde', 'einspruch', 'anzeige', 'strafanzeige',
+    'sicherheitsteam', 'meldestelle', 'hinweisgeber',
+    'whistleblower', 'ombudsstelle', 'seelsorge',
+    'hilfetelefon', 'onlinewache', 'internetwache',
+    'hinweisportal', 'meldeportal', 'zeugenschutz',
+    'opferanwalt', 'giftnotruf', 'seniorennotruf',
+    'schutzhaus', 'meldeteam', 'klage', 'beschweren']
+    .includes(path)
+    || path.startsWith('support/bug-reports/')
+    || path.startsWith('support/bug-report/'));
   if (parsedBody && !neverBlock) {
-    const category = inspectJson(parsedBody, 0, { nodes: 0 }, reporter135);
+    const category = inspectJson(parsedBody, 0, { nodes: 0 }, reporter137);
     if (category) {
       const severe = ['auth', 'admin', 'upload', 'unknown'].includes(routeClass)
         || category === 'proto_pollution' || category === 'json_bomb';

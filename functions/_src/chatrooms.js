@@ -1,9 +1,9 @@
-// Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.02-132:
+// Snapshot 134 (KI5, 8841-8850), Zielversion 2027.01.02-133:
 // WhatsApp-Liste sortiert/kappt nach Text UND Voice (neuer
 // Text mit alter/keiner Voice fiel sonst aus Seite 1),
 // unread_total Text mit denselben Sichtbarkeits-Gates wie
 // Liste/Voice (Dating-Pause/Block/Bot zaehlte sonst mit).
-// Snapshot 133 (KI6, 8751-8760), Version 2027.01.02-132: Raum
+// Snapshot 133 (KI6, 8751-8760), Version 2027.01.02-133: Raum
 // genau 1 Ersteller-Mitglied echt geheilt (falsche creator-Rollen
 // demotet, Ersteller promoviert/eingetragen), Doppel-Allgemein mit
 // ALLEN Kindern geloescht (Banns/Einladungen/Anfragen/Reports/

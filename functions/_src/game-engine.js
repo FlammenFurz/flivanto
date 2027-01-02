@@ -1,4 +1,22 @@
-// Snapshot 136 (KI2, Aufgaben 8911-8920): Mensch: genau EIN
+// Snapshot 137 (KI6, Aufgaben 9151-9160): Spiele/Raum.
+// Genau 8 Spiele (Katalog eingefroren), Raum bei Tab/App weg
+// beendet (Leave unten), genau 1 Raum je Nutzer, Ersteller
+// ist Spieler-Mitglied. Repariert: (1) Ersteller-Heilung im
+// Cleanup griff nur bei leerem frischem Warteraum - fehlte
+// die Mitgliedschaft bei Gaesten oder im laufenden Spiel
+// (Erstell-Race), blieb der Ersteller draussen und der Raum
+// wurde spaeter als Waise geloescht; jetzt Heilung bei
+// frischem Raum ODER frischem Spielstand (waiting/playing,
+// alte Waise wird weiter nicht wiederbelebt). (2) Ein
+// Loeschfehler im Cleanup brach alle weiteren Raeume ab -
+// jetzt je Raum ehrlich weiter, room_ids = echt geloescht.
+// (3) Fehler beim Mit-Verlassen eines anderen eigenen Raums
+// gab 503 und liess die restlichen Raeume stehen (Retry traf
+// already_left und raeumte nie nach) - jetzt je Raum weiter,
+// other_rooms_failed meldet den Rest ehrlich. (4) Bot-
+// Uebernahme bei Gast-Leave: 12 statt 4 Versions-Retrys,
+// sonst Geist-Sitz bei gleichzeitigen Quiz-Antworten.
+// Snapshot 137 (KI2, Aufgaben 8911-8920): Mensch: genau EIN
 // gemeinsamer Wuerfel (Mitte, ludoSharedDie/die/shared_die,
 // dice_count 1; dice_by_player nur noch Alt-Daten, keine
 // Anzeige-Wuerfel je Spieler). 10 s erst NACH Animation:
@@ -13,11 +31,11 @@
 // Spieler-Mitglied, loescht aeltere Doppelraeume auch mit
 // Gaesten wenn wartend/State alt (aktiv spielend nie
 // gekickt), verwaist nur bei altem State. Texte kurz.
-// Snapshot 134 (KI6, Aufgaben 8851-8860), Version 2027.01.02-132,
+// Snapshot 134 (KI6, Aufgaben 8851-8860), Version 2027.01.02-133,
 // Router delegiert Leave/Cleanup hierher (eine Wahrheit, s.
 // AUDIT134-KI6). Leave ohne Eligibility-Gate: wer drin ist,
 // muss immer raus koennen (sonst bleibt Host-Raum als Leiche).
-// Snapshot 133 (KI6, Aufgaben 8751-8760), Version 2027.01.02-132,
+// Snapshot 133 (KI6, Aufgaben 8751-8760), Version 2027.01.02-133,
 // Frontend games/mensch3d133.js: Genau 8 Spiele, Server entscheidet,
 // Mensch Safe/Arschtritt/Blitz/10s/Ziel-Tanz. Repariert: Cleanup
 // loescht auch beendete Raeume >24h, verwaiste Raeume ohne Host-
@@ -2389,7 +2407,7 @@ function ludoNormalizeAnimation(st, isLobby, now = Date.now()) {
   }
   ludoNormalizeAnimationQueue(st, isLobby); // Snapshot 113
 }
-// Snapshot 136: 10 s erst nach der Wuerfel-Animation, voll.
+// Snapshot 137: 10 s erst nach der Wuerfel-Animation, voll.
 // Vorher (110) blieb nur die Restzeit von vor dem Wurf - wer
 // 9 s brauchte, hatte nach der Animation 1 s zum Ziehen.
 // Jetzt: Zieh-Fenster = Animationsende + 10 s (auch Haus-
@@ -2402,7 +2420,7 @@ function ludoResetDeadlineAfterRollAnimation(st, seat) {
   st.turn_started_at = st.animation_until;
   st.turn_deadline_at = st.animation_until + LUDO_TURN_MS;
 }
-// Snapshot 136: Genau ein gemeinsamer Wuerfel (Brettmitte),
+// Snapshot 137: Genau ein gemeinsamer Wuerfel (Brettmitte),
 // leuchtet in der Farbe des Spielers am Zug. Wert = letzter
 // Wurf (st.dice), rolled_by = wer ihn geworfen hat. Kein
 // Wuerfel je Spieler in der Anzeige.
@@ -2495,7 +2513,7 @@ function ludoNormalizeDeadline(st, isLobby, now = Date.now()) {
     && st.animation_starts_turn !== true
     && st.turn_system_rolled !== true
     && st.animation_seat === current.seat) {
-    // Snapshot 136: Altbestand mit Restzeit-Fenster (110) wird
+    // Snapshot 137: Altbestand mit Restzeit-Fenster (110) wird
     // geheilt - volle 10 s ab Animationsende, idempotent.
     // System-Wurf (turn_system_rolled) bleibt abgelaufen.
     st.turn_started_at = st.animation_until;
@@ -7343,7 +7361,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       die: null, shared_die: null, dice_count: 1 }; // 135 unten gefuellt
     if (st.movable.length) {
       // Snapshot 107: Erst Wuerfel-Animation fertig, dann ziehen.
-      // Snapshot 136: volle 10 s erst nach der Animation.
+      // Snapshot 137: volle 10 s erst nach der Animation.
       ludoSetAnimation(st, { kind: 'roll', seat: me.seat,
         nextSeat: me.seat, startsTurn: false,
         durationMs: ludoAnimationDuration('roll') });
@@ -10171,12 +10189,14 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   const orphanCutoff = new Date(nowMs
     - GAME_ROOM_LEAVE.orphan_grace_ms).toISOString();
   const ids = new Set();
-  // 135: Ersteller ist genau ein Spieler-Mitglied. Altbestand
-  // mit Ersteller als Zuschauer wird geheilt; frischer leerer
-  // Warteraum ohne Mitglieder (Erstell-Race, Mitgliedschaft
-  // fehlgeschlagen) bekommt den Ersteller als Mitglied statt
-  // spaeter als Waise geloescht zu werden. Aeltere Raeume
-  // ohne Ersteller-Mitglied bleiben Waise (Host ist weg,
+  // 135/137: Ersteller ist genau ein Spieler-Mitglied.
+  // Altbestand mit Ersteller als Zuschauer wird geheilt;
+  // fehlt die Mitgliedschaft ganz (Erstell-Race), wird der
+  // Ersteller Mitglied, solange Raum oder Spielstand frisch
+  // sind - auch mit Gaesten und im laufenden Spiel (137:
+  // vorher nur leerer Warteraum, Raum wurde dann als Waise
+  // geloescht). Aeltere Raeume ohne Ersteller-Mitglied und
+  // ohne frischen Spielstand bleiben Waise (Host ist weg,
   // kein Wiederbeleben). Tolerant bei Alt-Schema.
   let healedHostMembers = 0;
   try {
@@ -10196,16 +10216,35 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
     const ins = await env.DB.prepare(
       `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role)
        SELECT r.id,r.host_id,'player' FROM game_rooms r
-        WHERE r.status='waiting'
-          AND replace(COALESCE(r.updated_at,r.created_at),' ','T') >= ?
+       LEFT JOIN game_room_state st ON st.room_id=r.id
+        WHERE r.status IN ('waiting','playing')
+          AND (replace(COALESCE(r.updated_at,r.created_at),' ','T') >= ?
+               OR replace(COALESCE(st.updated_at,''),' ','T') >= ?)
           AND NOT EXISTS(SELECT 1 FROM game_room_members m
-                          WHERE m.room_id=r.id)
+                          WHERE m.room_id=r.id AND m.user_id=r.host_id)
           AND EXISTS(SELECT 1 FROM users u WHERE u.id=r.host_id)`)
-      .bind(orphanCutoff).run();
+      .bind(orphanCutoff, orphanCutoff).run();
     healedHostMembers += ins.meta?.changes || 0;
   } catch (e) {
     if (!/no such (table|column)/i.test(String(e?.message || e)))
       throw e;
+    // Alt-Schema ohne State-Tabelle: Heilung nur ueber den
+    // frischen Raum, statt gar nicht zu heilen.
+    try {
+      const ins = await env.DB.prepare(
+        `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role)
+         SELECT r.id,r.host_id,'player' FROM game_rooms r
+          WHERE r.status IN ('waiting','playing')
+            AND replace(COALESCE(r.updated_at,r.created_at),' ','T') >= ?
+            AND NOT EXISTS(SELECT 1 FROM game_room_members m
+                            WHERE m.room_id=r.id AND m.user_id=r.host_id)
+            AND EXISTS(SELECT 1 FROM users u WHERE u.id=r.host_id)`)
+        .bind(orphanCutoff).run();
+      healedHostMembers += ins.meta?.changes || 0;
+    } catch (e2) {
+      if (!/no such (table|column)/i.test(String(e2?.message || e2)))
+        throw e2;
+    }
   }
   // Jede Abfrage einzeln tolerant: Alt-Schema ohne ended_at darf
   // nicht den ganzen Cleanup (und damit die Liste) kippen.
@@ -10274,9 +10313,16 @@ export async function cleanupStaleGameRooms(env, now = Date.now()) {
   // Doppelraum mit frischem State wird nicht gekickt; die
   // Migration erzwingt genau 1 aktiven Raum je Ersteller.
   const list = [...ids].slice(0, 200);
-  let deleted = 0;
-  for (const id of list) { await grDeleteRoom(env, id); deleted++; }
-  return { deleted, room_ids: list.slice(0, deleted),
+  // 137: Ein Loeschfehler (z. B. eine kaputte Kinder-Tabelle)
+  // darf die restlichen alten Raeume nicht stehen lassen;
+  // room_ids meldet nur echt Geloeschte, Rest beim naechsten
+  // Cleanup erneut versucht.
+  const deletedIds = [];
+  for (const id of list) {
+    try { await grDeleteRoom(env, id); deletedIds.push(id); }
+    catch { /* naechster Cleanup versucht es erneut */ }
+  }
+  return { deleted: deletedIds.length, room_ids: deletedIds,
     healed_host_members: healedHostMembers };
 }
 async function grLeaveOne(env, me, room, role) {
@@ -10299,7 +10345,10 @@ async function grLeaveOne(env, me, room, role) {
   if (plan === 'bot_takes_seat') {
     // Sitz an Bot geben, Zustand versioniert speichern (Retry bei
     // parallelem Zug), Spiel laeuft ohne den Gast weiter.
-    for (let attempt = 0; attempt < 4 && !botSeat; attempt++) {
+    // 137: 12 statt 4 Versuche - bei Quiz/Memory antworten alle
+    // gleichzeitig, 4 Versionskonflikte liessen einen Geist-Sitz
+    // (Mensch weg, kein Bot, Zug haengt) zurueck.
+    for (let attempt = 0; attempt < 12 && !botSeat; attempt++) {
       let row = null;
       try {
         row = await env.DB.prepare(
@@ -10442,7 +10491,7 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
       return gvJson({ ok: true, left: true, already_left: true,
         room_id: roomId, room_ended: true, room_deleted: true,
         bot_took_seat: false, seat_free: true,
-        other_rooms_left: 0, reason });
+        other_rooms_left: 0, other_rooms_failed: 0, reason });
     }
     const result = await grLeaveOne(env, me, room, mine?.role || 'player');
     // Genau 1 Raum: alle anderen eigenen Spielraeume mit verlassen.
@@ -10455,13 +10504,21 @@ export async function handleGameRoomLeave(request, env, path, options = {}) {
         WHERE r.id<>? AND r.status IN ('waiting','playing')
           AND (m.user_id IS NOT NULL OR r.host_id=?)`) // 130 beendete Raeume/Chat nie mitloeschen
       .bind(me.id, roomId, me.id).all().catch(() => ({ results: [] }));
+    // 137: Fehler bei einem anderen Raum darf die restlichen
+    // nicht stehen lassen (genau 1 Raum) und das schon
+    // erfolgreiche Verlassen nicht in 503 verwandeln - ein
+    // Retry traefe sonst already_left und raeumte nie nach.
+    let otherRoomsFailed = 0;
     for (const other of others.results || []) {
-      await grLeaveOne(env, me, other, other.role || 'player');
-      otherRoomsLeft++;
+      try {
+        await grLeaveOne(env, me, other, other.role || 'player');
+        otherRoomsLeft++;
+      } catch { otherRoomsFailed++; }
     }
     await cleanupStaleGameRooms(env).catch(() => {});
     return gvJson({ ok: true, left: true, already_left: false,
-      ...result, other_rooms_left: otherRoomsLeft, reason });
+      ...result, other_rooms_left: otherRoomsLeft,
+      other_rooms_failed: otherRoomsFailed, reason });
   } catch (e) {
     console.error('game-room-leave', e && e.message);
     return unavailable();

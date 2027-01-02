@@ -1,5 +1,12 @@
+// Flivanto Moderation (Snapshot 137, KI8, 9171-9180):
+// Anti-Satz 'Porno ist nichts fuer Minderjaehrige/Kinder'
+// + 'nur fuer Erwachsene' nie Permanent/Warnung (Handel/
+// Suche/Senden-an-mich bleibt Permanent). CSAM-Meldung im
+// Team-Kanal: allow + priority='csam' nur als internes
+// Flag fuer die Admin-Sortierung, Melder nie bestraft,
+// Haupt-Admin nie raus, CSAM sonst sofort permanent.
 // Flivanto Moderation (Snapshot 134, KI8, 8871-8880):
-// Version 2027.01.02-132. Melder: bitte loescht/ent-
+// Version 2027.01.02-133. Melder: bitte loescht/ent-
 // fernen, please delete/remove, Anzeige wegen/erstattet,
 // gefunden+entfernen, Hilfe+jemand schickt mir nie
 // Permanent. Melde-Trick sende/gib/zeige mir, verkaufe/
@@ -1237,8 +1244,8 @@ const enc=new TextEncoder();
 // Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
 // 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
 export const CHECK_TEXT_MAX=4000;
-export const MODERATION_VERSION='134.1'; // 134/8871-8880 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
-export const FLIVANTO_VERSION='2027.01.02-132'; // 134/8871-8880
+export const MODERATION_VERSION='137.1'; // 137/9171-9180 // 130/8471-8480 Admin-Schreibweisen, CSAM permanent, Melder nie bestraft
+export const FLIVANTO_VERSION='2027.01.02-133'; // 134/8871-8880
 // 122/7679: Kontext/Quelle einheitlich normalisieren - Fullwidth,
 // Zero-Width/Bidi und Umlaut-Schreibweise (weisser Ring) duerfen
 // einen Melder-Kanal nicht in 'chat'/'other' verwandeln.
@@ -1462,7 +1469,15 @@ export function classifyText(raw,context='search'){
  // dafuer keine Warnung/Strike/Permanent bekommen ('Er schrieb:
  // schick Kinder nackt Bilder' war Permanent gegen das Opfer).
  // Admin sieht den Text und kann getrennt handeln.
- if(context==='support'||context==='report'||context==='appeal')return{action:'allow'};
+ if(context==='support'||context==='report'||context==='appeal'){
+  // 137/9175: CSAM-Meldung nur intern flaggen (Admin-
+  // Sortierung/Zaehler beim Integrator), nie bestrafen
+  // und kein Signal an Gemeldete/Oeffentlichkeit.
+  const teamNorm137=normalizeText(raw);
+  if(/\b(kinderporno\w*|kinderpornografie|kinderpornographie|child\s?porn\w*|csam|jugendporno\w*|teen\s?porno\w*|schoolgirl\s+porn|u18\s+nackt|minderjaehrig\w*\s+(nackt|sex|porno|pics|bilder))\b/.test(teamNorm137)
+    ||/\bcp\s+(sammlung|collection|archiv|download|pics|videos)\b/.test(teamNorm137))
+   return{action:'allow',category:'csam',priority:'csam',severity:0};
+  return{action:'allow'};}
  const norm=normalizeText(raw);
  // 134/8875+8876: 1.-Person-Suche/Handel/Senden an mich
  // ist trotz Melde-/Polizei-/News-Wort sofort permanent
@@ -1500,6 +1515,17 @@ export function classifyText(raw,context='search'){
      ||/\b(kinderpornografie|kinderporno|csam|child\s?porn)\s+ist\s+(ein\s+)?(verbrechen|illegal|verboten|strafbar|ekelhaft)\b/.test(norm)
      ||/\b(stoppt|stopp|gegen|nein\s+zu)\s+(kinderpornografie|kinderporno|csam|child\s?porn)\b/.test(norm)
      ||/\bwer\b[^.]{0,40}\b(kinderporno\w*|csam)\b[^.]{0,20}\b(verkauft|anbietet|verbreitet)\b[^.]{0,40}\b(gefaengnis|verbrecher|strafe|bestraft)\b/.test(norm)))
+  return{action:'allow',category:'schutz',severity:0};
+ // 137/9174: Anti-Satz ist Schutz, kein CSAM ('Teenager
+ // Musik und Porno ist nichts fuer Minderjaehrige' war
+ // Permanent, 'Erwachsenenporno nur fuer Erwachsene' war
+ // Warnung). Handel/Suche/Download/Senden-an-mich im
+ // selben Text schaltet den Schutz ab (kein Feigenblatt).
+ if(!/\b(suche|suchen|verkaufe|verkaufen|kaufe|kaufen|tausche|tauschen|trade|download|link|sende\s+mir|schick\w*\s+mir|gib\s+mir|zeige\s+mir|her\s+damit|will\s+(kaufen|auch))\b/.test(norm)
+   &&(/\b(\w*porno\w*|pornografie|erotik|xxx)\b[^.]{0,40}\b(nichts|nicht|kein\w*|niemals|nie)\b[^.]{0,24}\b(fuer|in)\b[^.]{0,24}\b(minderjaehrig\w*|kinder|kind|teenager|jugendlich\w*|u18)\b/.test(norm)
+     ||/\b(kein\w*|nichts|nicht)\b[^.]{0,24}\b(porno\w*|pornografie|erotik)\b[^.]{0,24}\bfuer\b[^.]{0,24}\b(minderjaehrig\w*|kinder|kind|teenager|jugendlich\w*|u18)\b/.test(norm)
+     ||/\b(\w*porno\w*|pornografie|erotik|xxx)\b[^.]{0,32}\bnur\s+fuer\s+erwachsene\b/.test(norm)
+     ||/\b(porno\w*|erotik)\b[^.]{0,32}\bgehoert\s+nicht\s+in\s+kinderhaende\b/.test(norm)))
   return{action:'allow',category:'schutz',severity:0};
  // 132/8675: Fragment-Splits des CSAM-Begriffs (ki nder
  // porno, kin derporno, kind erporno, kinderpor no,
@@ -3549,10 +3575,13 @@ export function classifyFields(fields,context='search'){
  // Polizei/Urteil/Hilfe) stuft Permanent auf Block (kein Bann).
  const list=Array.isArray(fields)?fields:(fields==null?[]:[fields]);
  let worst={action:'allow'};
- for(const f of list){const c=classifyText(f||'',context);if(CLS_RANK[c.action]>CLS_RANK[worst.action])worst=c}
+ for(const f of list){const c=classifyText(f||'',context);
+  if(CLS_RANK[c.action]>CLS_RANK[worst.action]
+    ||(c.action==='allow'&&c.priority&&!worst.priority))worst=c} // 137/9175 Flag nicht verlieren
  const joined=list.filter(Boolean).join(' ');
  const joinedCls=joined?classifyText(joined,context):{action:'allow'};
- if(CLS_RANK[joinedCls.action]>CLS_RANK[worst.action])return joinedCls;
+ if(CLS_RANK[joinedCls.action]>CLS_RANK[worst.action]
+   ||(joinedCls.action==='allow'&&joinedCls.priority&&!worst.priority))return joinedCls; // 137/9175
  if(worst.action==='block'&&worst.category!=='extremismus'&&joinedCls.action==='allow')return{action:'allow'}; // 123/7779 Extrem-Block nicht per Doku-Feld waschen
  if(worst.action==='permanent'){
   const ft=mergeSingles(tokens(normalizeText(joined)));

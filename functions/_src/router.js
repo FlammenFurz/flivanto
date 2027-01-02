@@ -1,4 +1,10 @@
-// Snapshot 134 / KI5 (8841-8850), Zielversion 2027.01.02-132:
+// Snapshot 137 / KI1 (9101-9110): Login/DB Auto-Heal idempotent:
+// fehlende users-Tabelle wird angelegt statt dauerhaft 503,
+// Compat-Parser quote-sicher (DEFAULT 'a,b' zerlegte Spalten),
+// Index/Tabelle getrennte Namensraeume, Normalisierung konver-
+// giert (Rolle 'owner'/fremdes admin_mode=2/TestBot51 blieben
+// dirty = Normalize-Batch bei jedem Request), Dirty-Recheck.
+// Snapshot 134 / KI5 (8841-8850), Zielversion 2027.01.02-133:
 // Test-Bot-Match-Guard kennt alle Bot-Flag-Schreibweisen
 // (yes/ja/on/2/aktiv wie Handler, vorher nur 1/true).
 // Snapshot 129 / KI7 (8361-8370) + Hats-Spiele-Regel 23:08:
@@ -444,7 +450,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice, handleGameRoomLeave, cleanupStaleGameRooms } from './game-engine.js'; // 134/KI6 eine Leave-/Cleanup-Wahrheit
-export const FLIVANTO_VERSION = '2027.01.02-132'; // 134/8851-8860 KI6
+export const FLIVANTO_VERSION = '2027.01.02-133'; // 134/8851-8860 KI6
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -585,6 +591,7 @@ const compatFailByDb=new WeakMap(); // 101: Kern-Fehler-Cooldown (kein Probe-Stu
 // Kern fehlt nach Heilung = ehrlich 503 (Eintritt/Health nie
 // blockiert, siehe Aufrufer).
 const COMPAT_DDL=[
+ ['users','table',`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,password_hash TEXT,birthdate TEXT,city TEXT,email_verified_at TEXT,role TEXT NOT NULL DEFAULT 'user',is_admin INTEGER NOT NULL DEFAULT 0,is_main_admin INTEGER NOT NULL DEFAULT 0,admin_mode INTEGER NOT NULL DEFAULT 1,is_banned INTEGER NOT NULL DEFAULT 0,deactivated_at TEXT,suspended_until TEXT,suspension_kind TEXT,ban_reason TEXT,bio TEXT,avatar_url TEXT,visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0,is_test_bot INTEGER NOT NULL DEFAULT 0,created_at TEXT,updated_at TEXT)`], // 137/9101
  ['email_tokens','table',`CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL CHECK(purpose IN ('verify','password_reset')),token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')))`],
  ['idx_email_tokens_user','index',`CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose)`],
  ['rate_limits','table',`CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`],
@@ -682,25 +689,36 @@ function compatStripComments(sql){
     out+=ch;}
   return out;}
 function compatColumnsFromSql(sql){
+  // 137/9108: quote-sicher wie app.js - DEFAULT 'a,b'/'(x)' oder
+  // "spalte,mit,komma" zerlegte sonst Spaltenliste/Tiefe.
   const cols=new Set();
   const body=compatStripComments(String(sql||''));
   const start=body.indexOf('('); if(start<0)return cols;
-  let depth=0,end=-1;
+  let depth=0,end=-1,q=null;
   for(let i=start;i<body.length;i++){
-    if(body[i]==='(')depth++;
-    else if(body[i]===')'&&--depth===0){end=i;break;}
+    const ch=body[i];
+    if(q){if(ch===q){if(body[i+1]===q)i++;else q=null;}continue;}
+    if(ch==="'"||ch==='"'||ch==='`'){q=ch;continue;}
+    if(ch==='['){q=']';continue;}
+    if(ch==='(')depth++;
+    else if(ch===')'&&--depth===0){end=i;break;}
   }
   if(end<0)return cols;
-  let cur='',d=0;const parts=[];
-  for(const ch of body.slice(start+1,end)){
-    if(ch==='(')d++; else if(ch===')')d--;
+  let cur='',d=0;const parts=[];q=null;
+  const inner=body.slice(start+1,end);
+  for(let i=0;i<inner.length;i++){
+    const ch=inner[i];
+    if(q){cur+=ch;if(ch===q){if(inner[i+1]===q)cur+=inner[++i];else q=null;}continue;}
+    if(ch==="'"||ch==='"'||ch==='`'){q=ch;cur+=ch;continue;}
+    if(ch==='['){q=']';cur+=ch;continue;}
+    if(ch==='(')d++;else if(ch===')')d--;
     if(ch===','&&d===0){parts.push(cur);cur='';}else cur+=ch;
   }
   if(cur.trim())parts.push(cur);
   for(const part of parts){
-    const m=part.trim().match(/^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
+    const m=part.trim().match(/^(?:"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/);
     if(!m)continue;
-    const name=(m[1]||m[2]||m[3]||m[4]||'').toLowerCase();
+    const name=(m[1]||m[2]||m[3]||m[4]||'').replace(/""/g,'"').replace(/``/g,'`').toLowerCase();
     if(['constraint','primary','foreign','unique','check','key'].includes(name))continue;
     if(name)cols.add(name);
   }
@@ -712,7 +730,8 @@ async function compatState(env,withDirty){
     `SELECT name,type,sql FROM sqlite_master WHERE type IN ('table','index') AND name IN (${names.map(n=>`'${n}'`).join(',')})`).all();
   const have=new Set();
   for(const r of results||[]){
-    have.add('t:'+r.name);
+    // 137/9108: Index gleichen Namens ist keine Tabelle.
+    have.add((r.type==='table'?'t:':'i:')+r.name);
     if(r.type==='table')
       for(const c of compatColumnsFromSql(r.sql))have.add(`c:${r.name}.${c}`);
   }
@@ -724,12 +743,12 @@ async function compatState(env,withDirty){
     try{
       // 134/8866: fremdes is_admin/is_main_admin/admin_mode=1
       // und Bot-Flag-Junk sind auch dirty (blieben sonst stehen).
-      const row=await env.DB.prepare(`SELECT 1 AS d WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (lower(trim(username))<>'mrflammenfurz' AND (role IN ('admin','superadmin') OR is_admin<>0 OR is_main_admin<>0)) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1) OR typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid')))`).first();
+      const row=await env.DB.prepare(`SELECT 1 AS d WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (COALESCE(lower(trim(username)),'')<>'mrflammenfurz' AND (role IN ('admin','superadmin') OR is_admin<>0 OR is_main_admin<>0)) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1) OR typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(username)) NOT GLOB 'testbot*[^0-9]*' AND CAST(substr(lower(trim(username)),8) AS INTEGER) BETWEEN 1 AND 50 AND lower(trim(username))='testbot'||CAST(substr(lower(trim(username)),8) AS INTEGER) AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid')))`).first();
       dirty=!!row;
     }catch(e){dirty=true;}
   }
   const tablesMissing=COMPAT_DDL.filter(d=>d[1]==='table'&&!have.has('t:'+d[0])).map(d=>d[0]);
-  const indexMissing=COMPAT_DDL.filter(d=>d[1]==='index'&&!have.has('t:'+d[0])).map(d=>d[0]);
+  const indexMissing=COMPAT_DDL.filter(d=>d[1]==='index'&&!have.has('i:'+d[0])).map(d=>d[0]); // 137
   const colsMissing=COMPAT_ADD_COLUMNS.filter(([t,n])=>have.has('t:'+t)&&!have.has(`c:${t}.${n}`));
   const coreMissing=[];
   for(const [t,cols] of Object.entries(COMPAT_CORE))
@@ -779,7 +798,7 @@ function compatNormalizeSqls(){
       WHEN ${roleText} IN ('mod','moderator') OR ${roleNum(1)} THEN 'moderator'
       WHEN ${roleText} IN ('user','') OR ${roleNum(0)} THEN 'user'
       WHEN ${mainName}<>'mrflammenfurz' AND (${superRole} OR ${adminRole}) THEN 'moderator'
-      ELSE role END`;
+      ELSE 'user' END`; // 137/9109 unbekannte Rolle konvergiert fail-closed
   // 99: Wallet bleibt hier voellig unangetastet.
   return [
    // Rang kanonisch; fremdes DB-Admin max Moderator (auch in der
@@ -796,7 +815,8 @@ function compatNormalizeSqls(){
    `UPDATE users SET is_main_admin=CASE WHEN ${flagPos('is_main_admin')} THEN 1 ELSE 0 END WHERE ${mainName}='mrflammenfurz' AND (typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1))`,
    `UPDATE users SET is_banned=CASE WHEN ${flagPos('is_banned')} THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
    `UPDATE users SET admin_mode=CASE WHEN admin_mode IS NULL OR trim(CAST(admin_mode AS TEXT))='' THEN 1 WHEN ${flagPos('admin_mode')} THEN 1 ELSE 0 END WHERE ${mainName}='mrflammenfurz' AND (typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`,
-   `UPDATE users SET is_test_bot=CASE WHEN lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(username)) NOT GLOB 'testbot*[^0-9]*' AND CAST(substr(lower(trim(username)),8) AS INTEGER) BETWEEN 1 AND 50 AND lower(trim(username))='testbot'||CAST(substr(lower(trim(username)),8) AS INTEGER) AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid' AND ${flagPos('is_test_bot')} THEN 1 ELSE 0 END WHERE typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid'))`,
+   `UPDATE users SET admin_mode=0 WHERE ${mainName}<>'mrflammenfurz' AND (admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`, // 137/9109 fremdes admin_mode konvergiert
+   `UPDATE users SET is_test_bot=CASE WHEN lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(username)) NOT GLOB 'testbot*[^0-9]*' AND CAST(substr(lower(trim(username)),8) AS INTEGER) BETWEEN 1 AND 50 AND lower(trim(username))='testbot'||CAST(substr(lower(trim(username)),8) AS INTEGER) AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid' AND ${flagPos('is_test_bot')} THEN 1 ELSE 0 END WHERE typeof(is_test_bot)<>'integer' OR is_test_bot NOT IN (0,1) OR (is_test_bot=1 AND NOT (lower(trim(username)) GLOB 'testbot[0-9]*' AND lower(trim(username)) NOT GLOB 'testbot*[^0-9]*' AND CAST(substr(lower(trim(username)),8) AS INTEGER) BETWEEN 1 AND 50 AND lower(trim(username))='testbot'||CAST(substr(lower(trim(username)),8) AS INTEGER) AND lower(trim(COALESCE(email,'')))=lower(trim(username))||'@flivanto-test.invalid'))`,
   ];
 }
 async function ensureCompat(env){
@@ -835,7 +855,10 @@ async function ensureCompatOnce(env){
     // generisch 500 im Handler (Shop/Wallet).
     if(state.coreMissing.length)
       throw new Error('compat core missing: '+state.coreMissing.join(','));
-    if(state.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
+    if(state.dirty){await compatBatch(env,compatNormalizeSqls(),'normalize');
+      // 137/9110: erst ready, wenn Normalisierung konvergiert ist.
+      const chk=await compatState(env,true).catch(()=>null);
+      if(chk&&chk.dirty)return false;}
     return;
   }
   const lastHeal=compatHealByDb.get(env.DB)||0;
@@ -849,11 +872,12 @@ async function ensureCompatOnce(env){
     return false; // 101: Heilung offen, nicht fuer immer ready
   }
   compatHealByDb.set(env.DB,Date.now());
-  // users-Tabelle kann Compat nicht heilen (kein DDL dafuer):
-  // ehrlich 503 statt DDL-/Alter-Sturm gegen eine Kern-lose DB.
-  if(!state.have.has('t:users'))
-    throw new Error('compat core missing: t:users');
+  // 137/9101: users fehlt -> DDL unten legt sie an (idempotent)
+  // statt dauerhaft 503 auf leerer DB.
   const want=new Set([...state.tablesMissing,...state.indexMissing]);
+  // 137/9108: Index gleichen Namens blockiert CREATE TABLE.
+  await compatBatch(env,state.tablesMissing.filter(t=>state.have.has('i:'+t))
+    .map(t=>`DROP INDEX IF EXISTS ${t}`),'drop-index');
   await compatBatch(env,COMPAT_DDL.filter(d=>want.has(d[0])).map(d=>d[2]),'ddl');
   let after=await compatState(env,false);
   const alters=COMPAT_ADD_COLUMNS
@@ -864,7 +888,9 @@ async function ensureCompatOnce(env){
   catch(e){after=await compatState(env,false);after.dirty=true;}
   if(after.coreMissing.length)
     throw new Error('compat core missing: '+after.coreMissing.join(','));
-  if(after.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
+  if(after.dirty){await compatBatch(env,compatNormalizeSqls(),'normalize');
+    const chk=await compatState(env,true).catch(()=>null);
+    if(chk&&chk.dirty)return false;} // 137/9110
   // 101: Index/Spalte trotz Heilung offen (Alt-Duplikat o. ae.) -
   // nicht ready melden, sonst heilt dieses Isolate nie wieder.
   const still=await compatState(env,false);
