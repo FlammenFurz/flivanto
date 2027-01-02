@@ -3747,3 +3747,174 @@ WHEN COALESCE(NEW.type,'')<>COALESCE(OLD.type,'')
   'tic-tac-toe','tictactoe','kniffel','mau-mau','domino',
   'memory','quiz')
 BEGIN SELECT RAISE(ABORT,'game_type_not_in_8_139'); END;
+
+-- ===== Snapshot 141 (KI7, 9561-9570) =====
+-- Snapshot 141 (KI7, 9561-9570): Login/DB-Auto-Heal,
+-- Dating/Matches, Bots, Support/Fehlerdatei. Idempotent
+-- (2x OK). Keine Nutzer/Bots/Profile anlegen, kein Seed,
+-- keine Passwoerter, Wallet-Stand nie senken (Dedupe hebt
+-- Keeper auf Max je Waehrung, alles bis 0, kein Refill).
+-- NICHT live ausfuehren (Integrator: Migrationen bis 140
+-- zuerst, dann diese, dann Deploy; Block ans Ende von
+-- schema.sql). Code heilt dieselben Tabellen zur Laufzeit
+-- (141 Wallet-Force-Reheal, 140 Support/Dating/Test).
+
+-- 9562 Wallet: Tabellen + Unique-Indizes (Drop/Alt-DB).
+CREATE TABLE IF NOT EXISTS wallets(
+  user_id INTEGER PRIMARY KEY,
+  coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),
+  diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS wallet_transactions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,
+  diamonds_delta REAL NOT NULL DEFAULT 0,
+  coins_after INTEGER,diamonds_after REAL,
+  idempotency_key TEXT,meta TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+UPDATE wallets SET
+  coins=COALESCE((SELECT MAX(o.coins) FROM wallets o
+    WHERE o.user_id=wallets.user_id
+      AND typeof(o.coins) IN ('integer','real')),coins),
+  diamonds=COALESCE((SELECT MAX(o.diamonds) FROM wallets o
+    WHERE o.user_id=wallets.user_id
+      AND typeof(o.diamonds) IN ('integer','real')),diamonds)
+ WHERE user_id IS NOT NULL AND rowid=(SELECT MIN(o2.rowid)
+   FROM wallets o2 WHERE o2.user_id=wallets.user_id);
+DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
+  SELECT 1 FROM wallets o WHERE o.user_id=wallets.user_id
+    AND o.rowid<wallets.rowid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallets_user_unique141
+  ON wallets(user_id);
+DELETE FROM wallet_transactions
+ WHERE idempotency_key IS NOT NULL AND EXISTS(
+  SELECT 1 FROM wallet_transactions o
+   WHERE o.user_id=wallet_transactions.user_id
+     AND o.idempotency_key=wallet_transactions.idempotency_key
+     AND o.rowid<wallet_transactions.rowid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem141
+  ON wallet_transactions(user_id,idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+-- 9565 Support/Fehlerdatei: Tabellen + Indizes.
+CREATE TABLE IF NOT EXISTS support_bug_reports(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
+  category TEXT NOT NULL DEFAULT 'bug',title TEXT NOT NULL,
+  description TEXT NOT NULL,app_version TEXT,platform TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT);
+CREATE TABLE IF NOT EXISTS support_bug_idempotency(
+  user_id INTEGER NOT NULL,idempotency_key TEXT NOT NULL,
+  report_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id,idempotency_key));
+CREATE INDEX IF NOT EXISTS idx_support_bug_user141
+  ON support_bug_reports(user_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_support_bug_status141
+  ON support_bug_reports(status,id DESC);
+
+-- 9563 Dating/Matches: Text/Voice/Signal-Tabellen + Indizes.
+CREATE TABLE IF NOT EXISTS matches(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_a_id INTEGER NOT NULL,user_b_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,unmatched_at TEXT,
+  UNIQUE(user_a_id,user_b_id));
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+  sender_id INTEGER NOT NULL,receiver_id INTEGER NOT NULL,
+  body TEXT NOT NULL DEFAULT '',client_msg_id TEXT,
+  bubble_design TEXT,read_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_messages_match141 ON messages(match_id,id);
+CREATE TABLE IF NOT EXISTS dating_voice_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+  sender_id INTEGER NOT NULL,receiver_id INTEGER NOT NULL,
+  mime TEXT NOT NULL DEFAULT 'audio/webm',
+  data_base64 TEXT NOT NULL DEFAULT '',
+  byte_size INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  client_msg_id TEXT,audio_hash TEXT,read_at TEXT,deleted_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_dating_voice_match141
+  ON dating_voice_messages(match_id,id);
+CREATE TABLE IF NOT EXISTS dating_call_signals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+  sender_id INTEGER NOT NULL,receiver_id INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'ring',call_id TEXT NOT NULL DEFAULT '',
+  payload TEXT,media TEXT NOT NULL DEFAULT 'audio',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_dating_call_match141
+  ON dating_call_signals(match_id,id);
+
+-- 9567 50 TEST-Dating (nur Haupt-Admin, eigene Tabellen,
+-- nie echtes Dating): Tabellen + Slot-Eindeutigkeit.
+CREATE TABLE IF NOT EXISTS dating_test_profiles(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slot INTEGER NOT NULL UNIQUE CHECK(slot BETWEEN 1 AND 50),
+  display_name TEXT NOT NULL DEFAULT '🤖 TEST',
+  initials TEXT NOT NULL DEFAULT 'T',
+  avatar_hue INTEGER NOT NULL DEFAULT 320,
+  age INTEGER NOT NULL DEFAULT 30,
+  gender TEXT NOT NULL DEFAULT 'divers',
+  city TEXT NOT NULL DEFAULT 'Test-Stadt',
+  distance_km INTEGER NOT NULL DEFAULT 5,
+  bio TEXT NOT NULL DEFAULT '🤖 TEST',
+  interests TEXT NOT NULL DEFAULT 'TEST',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT);
+CREATE TABLE IF NOT EXISTS dating_test_swipes(
+  admin_id INTEGER NOT NULL,profile_id INTEGER NOT NULL,
+  liked INTEGER NOT NULL DEFAULT 0,
+  super_like INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT,
+  PRIMARY KEY(admin_id,profile_id));
+CREATE TABLE IF NOT EXISTS dating_test_matches(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,admin_id INTEGER NOT NULL,
+  profile_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,unmatched_at TEXT,
+  UNIQUE(admin_id,profile_id));
+CREATE TABLE IF NOT EXISTS dating_test_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+  sender TEXT NOT NULL DEFAULT 'test',
+  kind TEXT NOT NULL DEFAULT 'text',body TEXT NOT NULL DEFAULT '',
+  mime TEXT,data_base64 TEXT,duration_ms INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT);
+CREATE TABLE IF NOT EXISTS dating_test_call_signals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,match_id INTEGER NOT NULL,
+  sender TEXT NOT NULL DEFAULT 'test',
+  kind TEXT NOT NULL DEFAULT 'ended',call_id TEXT NOT NULL DEFAULT '',
+  payload TEXT,media TEXT NOT NULL DEFAULT 'audio',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+DELETE FROM dating_test_profiles
+ WHERE slot NOT BETWEEN 1 AND 50
+    OR EXISTS(SELECT 1 FROM dating_test_profiles o
+       WHERE o.slot=dating_test_profiles.slot
+         AND o.rowid<dating_test_profiles.rowid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_test_slot141
+  ON dating_test_profiles(slot);
+CREATE INDEX IF NOT EXISTS idx_dating_test_match141
+  ON dating_test_matches(admin_id,unmatched_at,id DESC);
+CREATE INDEX IF NOT EXISTS idx_dating_test_msg141
+  ON dating_test_messages(match_id,id);
+CREATE INDEX IF NOT EXISTS idx_dating_test_signal141
+  ON dating_test_call_signals(match_id,id);
+
+-- 9564/9569 Bots nie echtes Dating: Alt-Dating-Profil/Match
+-- eines Bots aufloesen (nur Flag-Konten, echte Nutzer
+-- unberuehrt). Voraussetzung users/profiles-Kernspalten
+-- (Code heilt sie); profiles nur anlegen, wenn sie fehlt.
+CREATE TABLE IF NOT EXISTS profiles(
+  user_id INTEGER PRIMARY KEY,
+  dating_visible INTEGER NOT NULL DEFAULT 0,
+  dating_suspended INTEGER NOT NULL DEFAULT 0,
+  dating_profile_created_at TEXT,dating_bio TEXT,dating_photos TEXT,
+  show_city INTEGER NOT NULL DEFAULT 0,
+  show_distance INTEGER NOT NULL DEFAULT 0,
+  coarse_lat REAL,coarse_lon REAL,location_updated_at TEXT);
+UPDATE profiles SET dating_visible=0,dating_profile_created_at=NULL,
+  dating_bio=NULL,dating_photos=NULL,show_city=0,show_distance=0,
+  coarse_lat=NULL,coarse_lon=NULL,location_updated_at=NULL
+ WHERE user_id IN (SELECT id FROM users WHERE is_test_bot=1);
+UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP
+ WHERE unmatched_at IS NULL
+   AND (user_a_id IN (SELECT id FROM users WHERE is_test_bot=1)
+     OR user_b_id IN (SELECT id FROM users WHERE is_test_bot=1));

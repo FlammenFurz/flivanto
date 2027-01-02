@@ -1,8 +1,8 @@
-# Snapshot 139 (KI10 9391-9400): nur diese Pfade deployen
+# Snapshot 141 (KI10 9591-9600): nur diese Pfade
 # (schema/migrations/*.md/MANIFEST bleiben draussen).
 # src -> functions/_src (keine Pages-Route, nie /src),
 # functions/_src im Deploy Pflicht. games: genau
-# mensch3d139 (138/alt verboten, make-deploy prueft hart:
+# mensch3d141 (140/alt verboten, make-deploy prueft hart:
 # functions/_src=src, genau 8 Spiele, Geloeschtes bleibt
 # 410, nur Roboter-Haken, Download/Domain/Spam ehrlich).
 _headers

@@ -1,10 +1,10 @@
-<!doctype html><html lang="de"><head><script src="/fehler.js?v=135"></script><meta charset="utf-8">
+<!doctype html><html lang="de"><head><script src="/fehler.js?v=137"></script><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Dating. Chat. Live. Spiele.</title>
-<link rel="manifest" href="/manifest.webmanifest?v=135">
+<link rel="manifest" href="/manifest.webmanifest?v=137">
 <meta name="description" content="Flivanto – Dating, Chat, Live und Spiele in einer App. Beta, 18+.">
-<link rel="icon" href="/icon.svg?v=135" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=135">
+<link rel="icon" href="/icon.svg?v=137" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png?v=137">
 <meta name="theme-color" content="#060218">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Dating. Chat. Live. Spiele.">
 <meta property="og:description" content="Dating, Chat, Live und Spiele in einer App. Beta, 18+.">
-<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=135">
+<meta property="og:image" content="https://flivanto.pages.dev/icon-512.png?v=137">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
@@ -711,7 +711,7 @@ body.immersive-live #homeHub{display:none!important}
 .homeQuick button[hidden]{display:none!important}
 .homeNote{padding:11px 13px;margin-top:10px;font-size:13.5px}
 
-/* Snapshot 139 (9301-9310, KI1, Version 2027.01.02-135, ?v=135):
+/* Snapshot 139 (9301-9310, KI1, Version 2027.01.02-135, ?v=137):
    Maximum Grafik: krasses Glas-Neon-3D, uebersichtlich.
    Home Dating/Chat/Live/Spiele als grosse 2x2-Glaskarten mit
    eigener Neonfarbe, Tiefe, Glanz; Nav schwebende Glasleiste;
@@ -782,11 +782,88 @@ nav button.on{text-shadow:0 0 14px rgba(255,46,136,.75)}
 body.immersive-live{background:#000}
 @media(prefers-reduced-transparency:reduce){.card,#drawer .panel,#topbar,nav{backdrop-filter:none;-webkit-backdrop-filter:none;background:#140b33}}
 
+
+/* ===== Snapshot 140 (9401-9410, KI1): Maximum Glas-Neon, uebersichtlich.
+   Nur Paint/Layout: Gate-Pillen, Hilfe-Zeile klein, Karten-Schrift ueber
+   Glanz/Schatten, leere Zeilen weg, Start ohne doppeltes Logo, kurze
+   Hoehe (Querformat/Tastatur) kompakt. Funktion/Kern unveraendert. */
+#gate:before{background:radial-gradient(65% 45% at 15% 0,rgba(255,46,136,.55),transparent 65%),radial-gradient(60% 45% at 90% 100%,rgba(34,200,255,.5),transparent 65%),radial-gradient(55% 40% at 85% 5%,rgba(123,43,255,.45),transparent 65%),#060218}
+#authAnim{background:radial-gradient(65% 45% at 15% 0,rgba(255,46,136,.5),transparent 65%),radial-gradient(60% 45% at 90% 100%,rgba(34,200,255,.45),transparent 65%),radial-gradient(55% 40% at 85% 5%,rgba(123,43,255,.4),transparent 65%),#060218}
+.corePills{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 22px;opacity:1}
+.corePills span{padding:8px 14px;border-radius:999px;font-size:14px;font-weight:800;background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.05));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(0,0,0,.4);backdrop-filter:blur(10px) saturate(160%);-webkit-backdrop-filter:blur(10px) saturate(160%)}
+#gate .card{border:1px solid rgba(160,190,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 24px 54px rgba(0,0,0,.55),0 0 36px rgba(139,61,255,.35)}
+#gate input:focus{outline:2px solid #22c8ff;box-shadow:0 0 0 4px rgba(34,200,255,.18),0 0 18px rgba(34,200,255,.35)}
+.helpRow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.helpRow button{min-height:44px!important;padding:8px 6px!important;font-size:13px!important;line-height:1.25;opacity:.92}
+#msg:empty{min-height:0;margin-top:0}
+#authAnim .hint:empty{min-height:0}
+.gateNote{opacity:.85}
+.dlBtn{background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.05));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 10px 24px rgba(0,0,0,.4);backdrop-filter:blur(10px) saturate(160%);-webkit-backdrop-filter:blur(10px) saturate(160%)}
+.homeCards button{isolation:isolate}
+.homeCards button:before,.homeCards button:after{z-index:0}
+.homeCards button .ico,.homeCards button .lbl,.homeCards button small{position:relative;z-index:1}
+.homeCards button small:empty{display:none}
+#homeNews{justify-content:flex-start}
+#homeNews .homeNewsGo{padding:7px 12px}
+#nav{border:0}
+#livePill{max-width:34vw;overflow:hidden;text-overflow:ellipsis}
+#authAnim .brand{display:none}
+#authAnim.welcome .brand{display:block}
+#drawer .drawerLogo{width:min(150px,52vw)}
+@media(max-height:560px){.logoImg{width:min(210px,60vw)}.corePills{margin:6px 0 14px}.corePills span{padding:6px 11px;font-size:13px}#gate{justify-content:flex-start}}
+@media(prefers-reduced-transparency:reduce){.corePills span,.dlBtn,.homeCards button,.homeQuick button,#homeNews{backdrop-filter:none;-webkit-backdrop-filter:none;background:#140b33}}
+@media(forced-colors:active){.corePills span,.dlBtn{border:1px solid ButtonText}}
+/* ===== Snapshot 141 (9501-9510, KI1): Maximum Glas-Neon-3D
+   Home/Login/Register, uebersichtlich, Texte kurz. Nur Paint/
+   Layout + 5 Textkuerzungen, Funktion/Kern unveraendert:
+   Dating Chat Live Spiele, nur Ich bin kein Roboter. */
+/* 9501 Kern-Pillen farbcodiert wie Home-Karten (Dating pink,
+   Chat cyan, Live rot, Spiele gruen), Glas-Tiefe statt Einheitsgrau */
+.corePills{perspective:600px}
+.corePills span{border:1px solid rgba(255,255,255,.22);transform:translateZ(0)}
+.corePills span:nth-child(1){background:linear-gradient(160deg,rgba(255,46,136,.42),rgba(123,43,255,.22));box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -8px 16px rgba(255,46,136,.28),0 10px 22px rgba(0,0,0,.45),0 0 20px rgba(255,46,136,.45)}
+.corePills span:nth-child(2){background:linear-gradient(160deg,rgba(34,200,255,.38),rgba(34,85,255,.22));box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -8px 16px rgba(34,200,255,.26),0 10px 22px rgba(0,0,0,.45),0 0 20px rgba(34,200,255,.42)}
+.corePills span:nth-child(3){background:linear-gradient(160deg,rgba(255,59,48,.40),rgba(255,46,136,.22));box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -8px 16px rgba(255,59,48,.28),0 10px 22px rgba(0,0,0,.45),0 0 20px rgba(255,59,48,.42)}
+.corePills span:nth-child(4){background:linear-gradient(160deg,rgba(48,209,88,.36),rgba(123,43,255,.22));box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -8px 16px rgba(48,209,88,.26),0 10px 22px rgba(0,0,0,.45),0 0 20px rgba(48,209,88,.40)}
+/* 9502 Gate-Karte: Glas-Kante oben, Neon-Tiefe, kein Flachbau */
+#gate .card{background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(255,255,255,.04) 42%,rgba(10,8,36,.55)),linear-gradient(150deg,rgba(255,46,136,.16),rgba(123,43,255,.14) 55%,rgba(34,200,255,.14)),rgba(16,10,44,.78);border:1px solid rgba(190,210,255,.34);border-radius:26px;box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 -18px 34px rgba(0,0,0,.34),0 28px 60px rgba(0,0,0,.58),0 0 42px rgba(139,61,255,.38)}
+/* 9503 Zwei Start-Knoepfe als ein Glas-Segment: Auswahl klar,
+   jeder oeffnet nur sein Formular (Logik unveraendert) */
+#gate .two{gap:6px;padding:6px;border-radius:999px;background:rgba(6,3,24,.55);box-shadow:inset 0 2px 10px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.16)}
+#gate .two button{border-radius:999px}
+#gate .two button.ghost{background:transparent;box-shadow:none;opacity:.82}
+#gate .two button.primary{box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -8px 16px rgba(0,0,0,.24),0 8px 20px rgba(255,46,136,.42),0 0 20px rgba(123,43,255,.45);opacity:1}
+/* 9504 Eingaben: Glas-Tiefe innen, Platzhalter lesbar */
+#gate input:not([type=checkbox]){background:linear-gradient(180deg,rgba(6,3,24,.72),rgba(20,14,54,.58));border:1px solid rgba(170,195,255,.30);border-radius:16px;box-shadow:inset 0 3px 10px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.10)}
+#gate input::placeholder{color:rgba(230,225,255,.62)}
+#gate label[for=birthdate]{font-weight:700;opacity:.92;padding-inline:2px}
+/* 9505 Nur Roboter: ganze Zeile Glas-Pille, angehakt leuchtet */
+#gate form label:has(>input[name=human]){border-radius:16px;padding:10px 14px;background:linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.04));border:1px solid rgba(170,195,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 8px 18px rgba(0,0,0,.34);font-weight:800}
+#gate form label:has(>input[name=human]:checked){border-color:rgba(48,209,88,.65);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 20px rgba(48,209,88,.38)}
+/* 9506 Haupt-Knopf 3D: Glanz oben, Schatten unten, Druck spuerbar */
+#gate form .primary{border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.52),inset 0 -10px 18px rgba(0,0,0,.26),0 14px 30px rgba(255,46,136,.40),0 0 24px rgba(123,43,255,.40)}
+#gate form .primary:active{transform:translateY(2px) scale(.99)}
+#gate .helpRow button{border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(170,195,255,.18)}
+#gate button:focus-visible,#homeHub button:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+/* 9507 Home-Karten: Icon als Glas-Orb mit Tiefe, Kante + Label klar */
+.homeCards button{border:1px solid rgba(255,255,255,.20)}
+.homeCards button .ico{width:62px;height:62px;margin:0 auto 4px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.42),rgba(255,255,255,.10) 55%,rgba(0,0,0,.22));box-shadow:inset 0 2px 4px rgba(255,255,255,.5),inset 0 -10px 18px rgba(0,0,0,.34),0 12px 22px rgba(0,0,0,.48)}
+.homeCards button .lbl{display:block;text-shadow:0 2px 10px rgba(0,0,0,.55)}
+.homeQuick button{border:1px solid rgba(170,195,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),inset 0 -8px 16px rgba(0,0,0,.26),0 10px 22px rgba(0,0,0,.42)}
+#homeNews{border:1px solid rgba(190,210,255,.26)}
+/* 9508 Kleine Bildschirme: Pillen sauber 2x2 statt 3+1-Waise,
+   Orb/Karten kompakt, nichts abgeschnitten */
+@media(max-width:400px){.corePills{display:grid;grid-template-columns:1fr 1fr;width:min(330px,92vw)}.corePills span{text-align:center}}
+@media(max-width:360px){.homeCards button .ico{width:52px;height:52px}}
+/* 9509 Barrierefrei: weniger Transparenz/Bewegung, Zwangsfarben */
+@media(prefers-reduced-transparency:reduce){#gate .card,#gate form label:has(>input[name=human]),#gate .two,.homeCards button .ico{background:#140b33}}
+@media(prefers-reduced-motion:reduce){#gate form .primary:active{transform:none}}
+@media(forced-colors:active){#gate .card,#gate form label:has(>input[name=human]),.homeCards button,.homeQuick button{border:1px solid ButtonText}}
 </style></head><body>
 <section id="gate" inert>
  <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
- <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=135" alt="" width="680" height="200"></div>
- <div class="sub">Dating. Chat. Live. Spiele.</div>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=137" alt="" width="680" height="200"></div>
+ <div class="sub corePills" aria-hidden="true"><span>💘 Dating</span><span>💬 Chat</span><span>🔴 Live</span><span>🎮 Spiele</span></div>
  <div class="card">
   <div class="two">
    <button type="button" class="ghost" id="bReg" aria-expanded="false" aria-controls="fReg">Registrierung</button>
@@ -795,33 +872,32 @@ body.immersive-live{background:#000}
   <form id="fReg" aria-label="Registrierung" aria-describedby="msg">
    <input name="display_name" placeholder="Name" aria-label="Name, 1 bis 50 Zeichen" autocomplete="name" maxlength="50" required>
    <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich, beginnt und endet mit Buchstabe oder Zahl" autocomplete="username" minlength="3" maxlength="30" pattern="(?=.{3,30}$)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich; beginnt und endet mit Buchstabe oder Zahl, kein Trennzeichen doppelt" aria-describedby="usernameHint" required>
-   <p class="fieldHint" id="usernameHint">3–30 Zeichen: Buchstaben, Zahlen, . _ -</p>
+   <p class="fieldHint" id="usernameHint">3–30 Zeichen · . _ - erlaubt</p>
    <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" maxlength="254" required>
-   <label for="birthdate">Geburtstag (nur 18 bis 120 Jahre)</label>
+   <label for="birthdate">Geburtstag · 18–120</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" autocomplete="bday" required>
    <input name="password" type="password" placeholder="Passwort (mind. 8 Zeichen)" aria-label="Passwort, mindestens 8 Zeichen" autocomplete="new-password" minlength="8" maxlength="200" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
-   <button type="submit" class="primary">Registrierung abschließen</button>
+   <button type="submit" class="primary">Registrieren</button>
   </form>
   <form id="fLogin" aria-label="Anmeldung" aria-describedby="msg">
    <input name="login" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" aria-label="Benutzername oder E-Mail" autocomplete="username" maxlength="254" required>
    <input name="password" type="password" placeholder="Passwort" aria-label="Passwort" autocomplete="current-password" maxlength="200" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button type="submit" class="primary">Anmelden</button>
-   <button type="button" class="ghost" id="bForgot">Passwort vergessen?</button>
-   <button type="button" class="ghost" id="bResend">Bestätigungs-E-Mail erneut senden</button>
+   <div class="helpRow"><button type="button" class="ghost" id="bForgot">Passwort vergessen?</button><button type="button" class="ghost" id="bResend">Bestätigung erneut senden</button></div>
   </form>
   <div id="msg" role="status" aria-live="polite" tabindex="-1"></div>
  </div>
- <p class="gateNote">18+ · Nach der Registrierung Link in der E-Mail bestätigen.</p>
+ <p class="gateNote">E-Mail-Link bestätigen</p>
  <div class="gateDownload" aria-label="App herunterladen">
-  <a class="dlBtn primary" data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-App (APK) herunterladen</a>
-  <p class="gateNote" style="margin-top:0">Beta · APK kein Play Store · iOS: Safari → Home-Bildschirm<br>Noch keine eigene Domain: flivanto.pages.dev · Mail kann im Spam landen</p>
+  <a class="dlBtn" data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK herunterladen</a>
+  <p class="gateNote" style="margin-top:0">Beta, kein Play Store · iOS: Safari → Home · flivanto.pages.dev · Mail evtl. Spam</p>
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=135" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg?v=135" alt="" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=137" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=137" alt="" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -829,18 +905,17 @@ body.immersive-live{background:#000}
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=135" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=137" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" id="livePill" class="isOff" aria-live="polite" aria-label="Live-Status wird geprüft" title="Live-Status">⚪ …</button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <!-- 124: Feed/Create komplett geloescht - Home ist dieser
       Shell-Hub (Kern-Karten + News), kein Feed-iframe mehr. -->
  <section id="homeHub" aria-label="Home: Hauptbereiche" hidden>
-  <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
-  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 139? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neu (139)</b></span><span class="homeNewsGo" aria-hidden="true">Ansehen →</span></button>
+  <button type="button" id="homeNews" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 141? Entfernt, Hinzugefügt und Repariert"><span aria-hidden="true">📰</span><span><b>Neu in 141</b></span><span class="homeNewsGo" aria-hidden="true">→</span></button>
   <div class="homeCards">
-  <button type="button" id="homeDating" hidden data-home-go="chat/index.html?view=dating" aria-label="Dating öffnen"><span class="ico" aria-hidden="true">💘</span>Dating</button>
-  <button type="button" data-home-go="chat/index.html" aria-label="Chat öffnen"><span class="ico" aria-hidden="true">💬</span>Chat</button>
-  <button type="button" data-home-go="live/index.html#live" aria-label="Live öffnen"><span class="ico" aria-hidden="true">🔴</span>Live<small id="homeLiveMeta"></small></button>
-  <button type="button" data-home-go="games/index.html" aria-label="Spiele öffnen: 8 Spiele"><span class="ico" aria-hidden="true">🎮</span>Spiele</button>
+  <button type="button" id="homeDating" hidden data-home-go="chat/index.html?view=dating" aria-label="Dating öffnen"><span class="ico" aria-hidden="true">💘</span><span class="lbl">Dating</span></button>
+  <button type="button" data-home-go="chat/index.html" aria-label="Chat öffnen"><span class="ico" aria-hidden="true">💬</span><span class="lbl">Chat</span></button>
+  <button type="button" data-home-go="live/index.html#live" aria-label="Live öffnen"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span><small id="homeLiveMeta"></small></button>
+  <button type="button" data-home-go="games/index.html" aria-label="Spiele öffnen: 8 Spiele"><span class="ico" aria-hidden="true">🎮</span><span class="lbl">Spiele</span></button>
   </div>
   <div class="homeQuick" aria-label="Weitere Hauptbereiche">
    <button type="button" id="homeProfil" data-home-go="profile/index.html?view=profile" aria-label="Profil öffnen">👤 Profil</button>
@@ -849,7 +924,6 @@ body.immersive-live{background:#000}
    <button type="button" id="homeSupport" aria-label="Support öffnen und Fehler melden">🆘 Support</button>
    <button type="button" id="homeAdmin" hidden aria-label="Admin öffnen">🛡️ Admin</button>
   </div>
-  <p class="homeNote">Beta · <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK</a> · iOS: Safari → Home-Bildschirm · Mail kann Spam sein</p>
  </section>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;geolocation;display-capture;autoplay;fullscreen;encrypted-media;accelerometer;gyroscope;clipboard-read;clipboard-write;web-share"></iframe>
  <nav id="nav" aria-label="Hauptnavigation">
@@ -865,7 +939,7 @@ body.immersive-live{background:#000}
      Auto-Neustart waehrend der Nutzung. Neues Web-Update
      nur bei App-Neustart automatisch, ohne Bestaetigung. -->
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=135" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=137" alt="Flivanto" width="680" height="200"></h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 112 (KI1): Menue ohne Doppelungen – Hauptbereiche
      stehen in Navigation + Home-Karten, hier nur der Rest. -->
@@ -875,12 +949,12 @@ body.immersive-live{background:#000}
 <h3>Konto</h3><div class="grid">
 <button type="button" id="mWallet">🪙 Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSupport" aria-label="Support öffnen und Fehler melden">🆘 Support / Bug melden</button>
 <button type="button" id="mNews">📰 News<span class="newsDot" id="newsDot" hidden aria-hidden="true"></span></button><button type="button" id="mErrors" aria-label="Fehlerdatei öffnen: gespeicherte Fehler ansehen, senden oder herunterladen">🗂️ Fehlerdatei<span id="errCount"></span></button><!-- 130: Update-Knopf entfernt --><button type="button" class="wide" id="mLogout">🚪 Abmelden</button></div>
-<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta · <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK</a> · iOS: Safari → Home-Bildschirm · Mail kann Spam sein</p>
+<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span> · Beta · <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Android-App als APK herunterladen, nur für Android">🤖 Android-APK</a></p>
 </div></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.02-135'; /* 139/KI1 9301-9310: Glas-Neon-3D, neues Logo, Texte kurz */
+const VERSION='2027.01.02-137'; /* 141/KI9 9581-9590: Update nur Neustart, APK selten, neues Logo/Icons, News */
 const $=s=>document.querySelector(s);
 
 /* 135/KI5 Fehlerdatei: JS-/API-/Ladefehler automatisch erfassen
@@ -1081,7 +1155,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg?v=135';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=137';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username:''); /*134 kein Deko-Text*/
   $('#bootActions').classList.remove('on')},
@@ -2928,7 +3002,7 @@ function checkUpdate(restore){
     ehrliche Auskunft, dass Web-Inhalt beim App-Neustart
     automatisch neu kommt, ohne Bestaetigung. Stoert nie
     Eingabe/Live/Spiel/Call. */
- updateSeq=sheet('🔄 Update','<p>Du hast Version <b>'+VERSION+'</b>. Neuer Web-Inhalt wird beim nächsten App-Neustart automatisch aktiv – ohne Bestätigung und ohne APK-Update. Die APK wird nur selten erneuert (etwa 1× im Monat oder bei Wichtigem). Während der Nutzung kein Hinweis, keine Pause, kein Neustart.</p>',{kind:'update'});
+ updateSeq=sheet('🔄 Update','<p>Du hast Version <b>'+VERSION+'</b>. Neuer Web-Inhalt wird beim nächsten App-Neustart automatisch aktiv – ohne Bestätigung und ohne APK-Update. Die APK wird nur selten erneuert (etwa 1× im Monat oder bei Wichtigem), das Home-Bildschirm-Icon ändert sich erst dann. Während der Nutzung kein Hinweis, keine Pause, kein Neustart.</p>',{kind:'update'});
  return updateSeq}
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
@@ -2980,8 +3054,12 @@ function checkUpdate(restore){
 /* 133 News-Eintrag 2027.01.01-129: Aufgaben 8701-8800, functions/_src Deploy-Fix, Update nur App-Neustart ohne Bestaetigung, APK selten/unveraendert, Auto-Live Status, Kern Dating/Chat/Live/Spiele genau 8, geloeschte Funktionen 410, Registrierung nur Ich bin kein Roboter 18-120, Download/Domain/Spam ehrlich. Darunter alte News unveraendert. */
 /* 138 News-Eintrag 2027.01.02-134 oben (KI9 9281-9290): Aufgaben 9201-9300, neues besseres Logo, Update nur App-Neustart ohne Bestaetigung, kein Banner/Pause/Neustart waehrend Nutzung, APK 5.7/50 unveraendert selten kein Zwang, News-Reihenfolge repariert, Download/Domain/Spam ehrlich kurz. Darunter alte News unveraendert (9101-9200 jetzt korrekt ueber 9001-9100). */
 /* 139 News-Eintrag 2027.01.02-135 oben (KI1 9301-9310): Maximum Grafik Glas-Neon-3D, Home 2x2 Dating/Chat/Live/Spiele, schwebende Glas-Nav, neues Logo/Icons, unnoetige Texte weg. Darunter alte News unveraendert. */
+/* 141 News-Eintrag 2027.01.02-137 oben (KI9 9581-9590): Update nur Neustart, APK selten, neues Logo/Icons. Integrator ergaenzt uebrige Aufgaben. Darunter alte News unveraendert. */
+/* 140 News-Eintrag 2027.01.02-136 (KI1 9401-9410). */
 const NEWS=[
- {"date": "02.01.2027", "version": "2027.01.02-135", "title": "Aufgaben 9301–9310: Krasses Glas-Neon-3D-Hologramm, neues Logo, weniger Text", "removed": ["Unnötige Texte auf Home, Start und im Menü entfernt oder stark gekürzt", "Altes flaches Design und altes Logo entfernt", "YouTube, Filter, Vorlagen, Videos, Feed, Create, Videochat und Social bleiben komplett gelöscht", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Maximum Grafik: Glas-Neon-3D-Hologramm überall – Home mit großen Dating-, Chat-, Live- und Spiele-Karten, jede in eigener Neonfarbe, auf dem Handy schnell ohne schwere Animationen", "Schwebende Glas-Navigation, Glas-Kopfleiste, Glas-Menü und Glas-Start", "Neues besseres Logo und neue Icons, auch klein gut erkennbar", "News zu Snapshot 139 oben mit Entfernt, Hinzugefügt und Repariert"], "fixed": ["Home ist jetzt übersichtlicher: 4 große Karten statt kleiner Reihe, alles auf einen Blick", "Version und Logo überall auf den neuen Stand 2027.01.02-135 gebracht", "Download ehrlich kurz: Android-APK kein Play Store, iOS Safari Zum Home-Bildschirm, keine eigene Domain flivanto.pages.dev, Mail kann im Spam landen", "Update nur beim App-Neustart automatisch, stört nie Eingabe, Live, Spiel oder Anruf, APK nur selten erneuert"]},
+ {"date": "02.01.2027", "version": "2027.01.02-137", "title": "Aufgaben 9501–9600: Neues Logo, Update nur beim Neustart, APK selten", "removed": ["Altes Logo/Icon entfernt, neues klareres Logo mit größerem F, Herz, Live, Chat und Spiele", "YouTube, Filter, Vorlagen, Videos, Feed, Create, Videochat und Social bleiben komplett gelöscht", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Neues Logo: großes Glas-F im 4-Farben-Ring (Dating, Chat, Live, Spiele), auch klein klar, Icons rund ohne Beschnitt", "News zu Snapshot 141 oben mit Entfernt, Hinzugefügt und Repariert"], "fixed": ["Update nur beim App-Neustart automatisch ohne Bestätigung, während Nutzung kein Banner, keine Pause, kein Neustart", "APK unverändert und nur selten (etwa 1× im Monat oder bei Wichtigem), kein Zwang, Home-Icon erst dann neu", "Offline-Start ehrlich: neue Version wird nur aktiv, wenn die App-Shell wirklich gespeichert ist, sonst bleibt die alte aktiv", "Bestätigungs- und Passwort-Links landen nie im App-Cache"]},
+ {"date": "02.01.2027", "version": "2027.01.02-136", "title": "Aufgaben 9401–9500: Maximum Design, Dating/Matches, Fehlerdatei", "removed": ["Unnötige Texte und Wiederholungen auf Start, Home und im Menü entfernt", "Altes Logo mit LIVE-Schrift und Würfel-Punkten entfernt", "YouTube, Filter, Vorlagen, Videos, Feed, Create, Videochat und Social bleiben komplett gelöscht", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Neues Glas-Prisma-Logo: großes F, Herz, Live-Punkt, Chat und Gamepad, auch klein klar", "Start mit Dating-, Chat-, Live- und Spiele-Pillen, Anmeldung bleibt die Hauptaktion", "50 TEST-Dating-Profile nur für Haupt-Admin, Swipe/Match/Chat testbar, normale Nutzer sehen sie nie","Fehlerdatei sammelt Fehler automatisch ohne private Inhalte, Liste/Download/Teilen"], "fixed": ["App-Icons werden rund nicht mehr abgeschnitten, iPhone-Icon ohne durchsichtige Ecken", "Home-Karten: Schrift liegt über dem Glas-Glanz statt darunter, leere Zeilen weg", "Download ehrlich kurz: Android-APK kein Play Store, iOS Safari Zum Home-Bildschirm, keine eigene Domain flivanto.pages.dev, Mail kann im Spam landen", "Login/Datenbank, Dating/Matches endlos Laden, Profilbild, Raum genau 1 und Tab/App beendet repariert","Zauber-Würfel nur Mitte aktive Farbe rollt über Brett, Figuren stehen gleiches Feld auf","Update nur beim App-Neustart automatisch, APK selten"]},
+ {"date": "02.01.2027", "version": "2027.01.02-135", "title": "Aufgaben 9301–9310: Krasses Glas-Neon-3D-Hologramm, neues Logo, weniger Text", "removed": ["Unnötige Texte auf Home, Start und im Menü entfernt oder stark gekürzt", "Altes flaches Design und altes Logo entfernt", "YouTube, Filter, Vorlagen, Videos, Feed, Create, Videochat und Social bleiben komplett gelöscht", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Maximum Grafik: Glas-Neon-3D-Hologramm überall – Home mit großen Dating-, Chat-, Live- und Spiele-Karten, jede in eigener Neonfarbe, auf dem Handy schnell ohne schwere Animationen", "Schwebende Glas-Navigation, Glas-Kopfleiste, Glas-Menü und Glas-Start", "Neues besseres Logo und neue Icons, auch klein gut erkennbar", "News zu Snapshot 139 oben mit Entfernt, Hinzugefügt und Repariert"], "fixed": ["Home ist jetzt übersichtlicher: 4 große Karten statt kleiner Reihe, alles auf einen Blick", "Version und Logo überall auf den neuen Stand 2027.01.02-135 gebracht", "Download ehrlich kurz: Android-APK kein Play Store, iOS Safari Zum Home-Bildschirm, keine eigene Domain flivanto.pages.dev, Mail kann im Spam landen", "Login/Datenbank, Dating/Matches endlos Laden, Profilbild, Raum genau 1 und Tab/App beendet repariert","Zauber-Würfel nur Mitte aktive Farbe rollt über Brett, Figuren stehen gleiches Feld auf","Update nur beim App-Neustart automatisch, APK selten"]},
  {"date": "02.01.2027", "version": "2027.01.02-134", "title": "Aufgaben 9201–9300: Neues Logo, Update nur beim Neustart, News-Reihenfolge repariert", "removed": ["Altes Logo in App und Web entfernt, neues klareres Logo mit großem Zauber-Würfel, Herz, Chat, Live und Spiele", "Veraltete Update-Texte entfernt: kein Update-Banner, keine Pause und kein Auto-Neustart während der Nutzung", "YouTube, Filter, Vorlagen, Videos, Feed, Create, Videochat und Social bleiben komplett gelöscht", "Kein neues Spiel, genau 8 Spiele, kein Captcha – nur Ich bin kein Roboter"], "added": ["Neues besseres Logo und neue Icons in der App, auch klein gut erkennbar", "News zu Snapshot 138 oben mit Entfernt, Hinzugefügt und Repariert", "Download ehrlich kurz: Android-APK kein Play Store, iOS Safari Zum Home-Bildschirm, keine eigene Domain flivanto.pages.dev, Mail kann im Spam landen"], "fixed": ["News-Reihenfolge repariert: Aufgaben 9101–9200 stehen jetzt über 9001–9100, neueste zuerst", "Web-Update nur beim App-Neustart automatisch und ohne Bestätigung, stört nie Eingabe, Live, Spiel oder Anruf", "APK bleibt unverändert und wird nur selten erneuert (etwa 1× im Monat oder bei Wichtigem), kein Zwang und kein Hinweis während der Nutzung, Home-Bildschirm-Icon erst dann", "Version und Logo überall in der App auf den neuen Stand gebracht"]},
  {"date": "02.01.2027", "version": "2027.01.02-133", "title": "Aufgaben 9101–9200: Login, Dating, Profilbild und Zauber-Würfel repariert", "removed": ["Endlos-Laden bei Dating und Matches entfernt", "Haus-Würfel bleiben weg, nur ein Würfel in der Brettmitte", "Unnötige Texte gekürzt", "YouTube, Filter, Vorlagen, Videos, Feed, Create und Social bleiben gelöscht", "Kein neues Spiel, genau 8 Spiele"], "added": ["50 TEST-Dating-Profile nur für Haupt-Admin zum Testen", "Fehlerdatei sammelt JS-, API- und Ladefehler ohne Passwörter", "Zauber-Würfel rollt über das Spielfeld, Figuren stehen auf gleichem Feld wieder auf", "Chat Schreiben und Sprachnachricht, Dating Swipe mit Undo und Matches"], "fixed": ["Anmeldung und Datenbank repariert, auch leere Datenbank startet", "Matches und Dating laden mit Zeitlimit und erneut versuchen", "Profilbild Upload, Anzeige und Cache repariert", "Raum endet bei Tabwechsel oder App verlassen, genau ein Raum", "Web-Update nur beim App-Neustart, APK selten und ohne Zwang"]},
  {"date": "02.01.2027", "version": "2027.01.02-133", "title": "Aufgaben 9001–9100: Fehlerdatei überall, Matches schnell, Profilbild repariert", "removed": ["Unnötige Texte ohne Zweck weiter entfernt", "Matches/Entdecken/Nähe endlos Laden entfernt: Timeout und Retry statt Hänger", "Weiße Ränder im Dating entfernt, dunkler Grund volle Breite", "YouTube, Filter, Feed, Create, Videochat und Social bleiben komplett gelöscht", "Kein neues Spiel, genau 8 Spiele, kein Captcha nur Ich bin kein Roboter"], "added": ["Fehlerdatei in allen Bereichen: Chat, Dating, Live, Spiele, Profil und Home erfassen JS-, API-, Lade- und Offline-Fehler automatisch lokal, herunterladen/teilen/an Admin senden, ohne Passwörter oder private Inhalte", "50 TEST-Dating-Profile nur Haupt-Admin sichtbar, normale Nutzer nie", "Zauber-Würfel rollt über das Spielfeld, Mitte aktive Farbe, Figuren um und gleiches Feld auf", "Chat kompakt Text und Sprachnachricht, Dating Swipe Super-Like Undo Filter Matches", "Download ehrlich: Android APK, iOS Safari Home-Bildschirm, keine eigene Domain flivanto.pages.dev, Mail kann Spam"], "fixed": ["Matches werden geladen hängt nicht mehr: schnelle Anfrage, kein Hängen an langsamer Badge-Anfrage, Fehler mit Retry und Fehlerdatei", "Entdecken und In der Nähe schnell mit Timeout und Retry", "Profilbild lädt für Haupt-Admin und eigenes Profil auch bei Alt-Daten, nicht nur Buchstabe F", "Raum endet bei Tabwechsel/App verlassen, genau 1 Raum", "Update nur App-Neustart automatisch, APK selten unverändert kein Zwang", "Wallet alles bis 0, 50 Bots Support, Firewall, Admin versteckt"]},

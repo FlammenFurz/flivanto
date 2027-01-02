@@ -1,13 +1,13 @@
-// Snapshot 139 (KI9 9381-9390): Version 2027.01.02-135,
-// Logo/Icon ?v=135 (neues Logo, Integrator).
+// Snapshot 141 (KI9 9581-9590): Version 2027.01.02-137,
+// Logo/Icon/Fehlerdatei ?v=137.
 // Web-Update nur bei App-Neustart automatisch ohne
 // Bestaetigung: kein skipWaiting/claim, kein Broadcast/
 // Banner/Pause/Reload waehrend Nutzung (nur get-version-
 // Antwort an den Fragenden). APK selten/unveraendert
 // 5.7/50, kein Zwang (app-version.json). /api/ nie Cache.
-const VERSION='2027.01.02-135';
+const VERSION='2027.01.02-137';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/fehler.js?v=135','/logo.svg?v=135','/icon.svg?v=135','/icon-maskable.svg?v=135','/icon-192.png?v=135','/icon-512.png?v=135','/icon-maskable-512.png?v=135','/icon-180.png?v=135'];
+const CORE=['/','/index.html','/manifest.webmanifest?v=137','/fehler.js?v=137','/logo.svg?v=137','/icon.svg?v=137','/icon-maskable.svg?v=137','/icon-192.png?v=137','/icon-512.png?v=137','/icon-maskable-512.png?v=137','/icon-180.png?v=137'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
@@ -21,11 +21,14 @@ self.addEventListener('install',e=>{
            Logo/Manifest cachen – sonst steht offline ein
            kaputtes Logo, obwohl der Server gesund ist. */
         const ct=r.headers.get('content-type')||'';
-        if(r.ok&&!(/\.(svg|png|webmanifest)(\?|$)/.test(u)
+        if(r.ok&&!(/\.(svg|png|webmanifest|js|css|json)(\?|$)/.test(u)
           &&/text\/html/i.test(ct))){await c.put(u,r);
           if(u==='/'||u==='/index.html')shell=true}
       }).catch(()=>{})));
-    /*131 update nur Neustart: kein skipWaiting*/
+    /*141/KI9 9582: Ohne Shell im neuen Cache Install ehrlich
+       scheitern lassen - alter SW/Offline bleibt aktiv, neuer
+       Versuch beim naechsten App-Neustart. Kein skipWaiting. */
+    if(!shell)throw new Error('shell missing');
   }));
 });
 self.addEventListener('activate',e=>{
@@ -80,8 +83,13 @@ self.addEventListener('fetch',e=>{
     if(r.ok&&r.status===200&&u.origin===self.location.origin&&
        !/no-store|private/i.test(cc)&&
        /* 100 (5409): wie Install – kein HTML als Asset cachen. */
-       !(/\.(svg|png|css|js|webmanifest)$/.test(u.pathname)
+       !(/\.(svg|png|css|js|webmanifest|json)$/.test(u.pathname)
          &&/text\/html/i.test(ct))&&
+       /*141/KI9 9583: Bestaetigungs-/Reset-Links (?token=...)
+          und Antworten mit Set-Cookie nie in den Cache - sonst
+          laege der Token als Cache-Schluessel auf dem Geraet. */
+       !/[?&](token|code|password|secret|auth|session|confirm|reset)=/i
+         .test(u.search)&&!r.headers.has('set-cookie')&&
        !e.request.headers.has('range')){
       const copy=r.clone();
       return caches.open(CACHE)
