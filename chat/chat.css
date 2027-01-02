@@ -1498,3 +1498,87 @@ body{background-attachment:scroll}
 @media(forced-colors:active){
  .flvc-vp-play{background:ButtonFace;color:ButtonText;border:1px solid ButtonText;box-shadow:none}
  .flvc-vp-bar{background:GrayText}.flvc-vp-bar.on{background:ButtonText;box-shadow:none}}
+
+/*147/KI4 Uebersetzung kompakt im Composer + Queue-Status*/
+.flvc-translate147{flex:0 0 auto;width:44px;height:44px;border:0;border-radius:50%;background:transparent;font-size:19px;cursor:pointer}
+.flvc-translate147:focus-visible{outline:2px solid var(--neon-cyan,#22c8ff);outline-offset:1px}
+.flvc-queue147{margin:6px 12px;padding:8px 12px;border-radius:14px;font-size:13px;font-weight:700;color:#fff;background:rgba(90,50,180,.45);border:1px solid rgba(190,160,255,.45)}
+.flvc-queue147[hidden]{display:none}
+@media(forced-colors:active){.flvc-queue147{background:Canvas;color:CanvasText;border-color:ButtonText}}
+/*147/10153 Profil-Highlight (Shop-Extra, nur Optik)*/
+.flvc-dating-card.flvc-highlight147{outline:3px solid #00f5d4;box-shadow:0 0 24px rgba(0,245,212,.45),0 0 48px rgba(255,46,147,.25)}
+
+/*148/KI2 Profilbild-Lupe + Lightbox-Zoom (Dating/Profil).
+  Lupe ist ein echter 48px-Knopf (Swipe-Geste startet nie
+  auf Knoepfen), Zoom-Leiste unten, kein Blur auf Listen.*/
+.flvc-lupe148{position:absolute;top:10px;right:10px;z-index:3;
+ width:48px;height:48px;border-radius:50%;border:2px solid rgba(255,255,255,.85);
+ background:rgba(10,6,36,.72);color:#fff;font-size:21px;line-height:1;
+ display:grid;place-items:center;cursor:pointer;padding:0;
+ box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.flvc-lupe148:focus-visible{outline:3px solid #00f5d4;outline-offset:2px}
+.flvc-zoom-wrap148{position:relative;display:block;margin-top:14px}
+.flvc-zoom-wrap148 .flvc-msg-img{margin-top:0!important}
+.flvc-lupe-row148{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.flvc-lupe-row148 .flvc-btn{min-height:48px}
+.flvc-imgview{overflow:hidden}
+.flvc-imgview img{touch-action:none;user-select:none;-webkit-user-drag:none;
+ transition:transform .18s ease;will-change:transform}
+.flvc-imgview img.zoomed148{cursor:grab}
+.flvc-imgview img.dragging148{cursor:grabbing;transition:none}
+.flvc-imgview img.loading148{opacity:.35}
+.flvc-imgview-bar148{position:absolute;left:50%;transform:translateX(-50%);
+ bottom:calc(34px + env(safe-area-inset-bottom));z-index:2;display:flex;
+ align-items:center;gap:6px;padding:6px;border-radius:999px;
+ background:rgba(10,6,36,.82);border:1px solid rgba(255,255,255,.35)}
+.flvc-imgview-bar148 button{width:48px;height:48px;border-radius:50%;
+ border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;
+ font-weight:900;cursor:pointer;padding:0}
+.flvc-imgview-bar148 button:disabled{opacity:.35;cursor:default}
+.flvc-imgview-bar148 button:focus-visible{outline:3px solid #00f5d4;outline-offset:1px}
+#flvc-imgview-pct{min-width:58px;text-align:center;color:#fff;
+ font-weight:900;font-variant-numeric:tabular-nums}
+.flvc-imgview-status148{position:absolute;left:16px;right:16px;top:45%;
+ z-index:2;margin:0;text-align:center;color:#fff;font-weight:800;
+ font-size:16px;line-height:1.4}
+.flvc-imgview-status148[hidden],.flvc-imgview-retry148[hidden]{display:none!important}
+.flvc-imgview-retry148{position:absolute;left:50%;transform:translateX(-50%);
+ top:calc(45% + 64px);z-index:2;min-height:48px}
+.flvc-imgview-hint148{position:absolute;left:0;right:0;
+ bottom:calc(8px + env(safe-area-inset-bottom));margin:0;text-align:center;
+ color:rgba(255,255,255,.75);font-size:12px;font-weight:700;pointer-events:none}
+@media(prefers-reduced-motion:reduce){
+ .flvc-imgview img{transition:none}}
+@media(forced-colors:active){
+ .flvc-lupe148,.flvc-imgview-bar148,.flvc-imgview-bar148 button{
+  background:ButtonFace;color:ButtonText;border:1px solid ButtonText;box-shadow:none}
+ #flvc-imgview-pct,.flvc-imgview-status148{color:CanvasText}}
+/* ===== 148/KI4 (10231-10240) WhatsApp kompakt, pingelig
+   Nur Paint/Touch: +/Pfeil auch auf 320px echte 44px,
+   Klappbereich-Suche-X/Filter/Menue 44px, Kopf Name oben
+   bekommt Platz (Match-Kopf schmal: Aktionen 44 statt 48,
+   Avatar 40), Composer/Voice-Vorschau 48px, Melden-/
+   Support-Eingaben 48px, Aktions-Sheet 52px. Liste bleibt
+   flach kompakt, kein Blur auf Scroll-Listen. ===== */
+.flvc-plus-btn,.flvc-top-toggle{width:44px;height:44px;min-width:44px;min-height:44px}
+.flvc-top-panel .flvc-search-clear{width:44px;height:44px}
+.flvc-top-panel .flvc-filter,.flvc-top-menu-btn{min-height:44px}
+.flvc-chat-title{min-width:0}
+.flvc-chat-title h2,.flvc-chat-title p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-action{min-height:52px}
+#flvc-report-sheet .flvc-input,#flvc-support-sheet .flvc-input{min-height:48px}
+.flvc-voice-preview .flvc-btn{min-width:48px;min-height:48px}
+@media(max-width:380px){
+ .flvc-chat-head{gap:2px}
+ .flvc-head-back{width:44px;min-width:44px}
+ .flvc-head-act{width:44px;min-width:44px;height:48px}
+ .flvc-match-ava .flvc-ava,.flvc-chat-head .flvc-ava{width:40px;height:40px}
+ .flvc-msg-pill{padding:3px 8px}
+}
+@media(max-width:340px){
+ .flvc-plus-btn,.flvc-top-toggle{width:44px;height:44px;min-width:44px}
+ .flvc-h1{font-size:18px}
+}
+@media(forced-colors:active){
+ .flvc-plus-btn,.flvc-top-toggle{border:1px solid ButtonText}
+ .flvc-action{border:1px solid ButtonText}}

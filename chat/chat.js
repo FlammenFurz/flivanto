@@ -1,3 +1,39 @@
+/* Snapshot148 KI2 (10211-10220): Dating-Iframe/Entdecken/
+   Matches/Swipe/Undo/Filter geprueft, kein Endlos-Laden
+   (Lightbox 12s-Timeout+Retry), 50 TEST nur Haupt-Admin+
+   Modus, Bots nie echtes Dating, Standort grob nur Swipe,
+   Profilbild-Lupe mit Zoom (Dating-Fotos + Profil-Sheet).
+   Shell-Duplikate (Topbar/Suche/Entdecken) in index.html weg. */
+/* Snapshot 148/KI4 (10231-10240): Chat WhatsApp kompakt.
+ 10231 Liste Einzel+Gruppen kompakt Bestand, 10232 Klapp-
+ bereich standard ZU auch nach Tab-Rueckkehr (Suche/Filter/
+ Meldungen/Support drin), 10233 Gruppe nur kleines +,
+ 10234 Name+Avatar oben Raum/Match/Freund inkl. Umbenennen
+ (Meta/Aria mit), 10235 Text+Voice alle Composer Bestand,
+ 10236 Melden: Grund-Allowlist + kein Passwort/Kennwort in
+ Ergaenzung, 10237 Blockieren/Entblocken Bestand,
+ 10238 Support: stabiles Idempotency-Key (Retry kein
+ Duplikat), app_version einmal 2027.01.02-144, kein
+ Passwort in Titel/Beschreibung, 10239 Fehlerdatei-Scrub
+ (fehler.js 148), 10240 Tests. Refs ?v=144 Chat/Fehler,
+ nicht veroeffentlicht, keine Fake-Nutzer/Chats. */
+/* Snapshot 147/KI4 (10131-10140): Chat WhatsApp-Style.
+ 10131 Einzel+Gruppen kompakte Liste Bestand, 10132 Klapp-
+ bereich standard ZU (Suche/Filter/kleines +/Meldungen/
+ Support), 10133 Name+Avatar oben (Raum/Match/Freund),
+ 10134 Text+Voice Einzel/Gruppe/Raum/Dating-Match Bestand,
+ 10135 Wellenform echt + Fetch-/Decode-Timeout + Groessen-
+ limit (kein Endlos-Pending), eindeutiger Fokus-Schluessel,
+ 10136 Uebersetzung ehrlich lokal jetzt in ALLEN Composern
+ (Raum/Freund/Match) mit Undo statt irreversibel,
+ 10137 Offline-Queue konto-gebunden (fremdes Konto sendet
+ nie fremde Texte, Alt-Eintraege ohne Konto werden nie
+ gesendet), begrenzter Retry-Backoff, Status in Liste/
+ Raum/Freund/Match, offener Chat laedt nach Flush frisch,
+ 10138 Melden/Blockieren Bestand, 10139 Auto-Live ohne
+ Flackern/Fokusverlust Bestand, 10140 kein Endlos-Laden
+ (s. 10135/10137) + Tests. Version 2027.01.02-144,
+ Refs ?v=144, nicht veroeffentlicht, keine Fake-Nutzer. */
 /* Snapshot 146/KI4 (10031-10040): Chat WhatsApp kompakt.
  10031 Liste Einzel+Gruppen Bestand, 10032 Klappbereich
  standard ZU (Suche/Filter/kleines +/Meldungen/Support),
@@ -12,7 +48,7 @@
  10038 Auto-Live: offener Chat bei Sichtbar/Online/
  Fokus sofort frisch, 10039 Melden/Blockieren Bestand,
  10040 Melder nie bestraft (moderation.js 146-Block).
- Ziel 2027.01.02-142, Version/?v Integrator (141 bleibt),
+ Ziel 2027.01.02-144, Version/?v Integrator (141 bleibt),
  nicht veroeffentlicht. Genau 8 Spiele, Geloeschtes 410,
  kein CDN, keine Fake-Chats/Zahlen. */
 /* Snapshot 145/KI4 (9931-9940): Chat WhatsApp kompakt.
@@ -27,7 +63,7 @@
  9936 Auto-Live Fokus/Scroll, 9937 Maximum Glas/Neon,
  alte Voice-only-Kommentare raus, 9938 Profilbild Kopf
  eager/Fehlerdatei, 9939 Bots/Wallet/Firewall/8 Spiele
- unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=142,
+ unberuehrt, 9940 Tests. Ziel 2027.01.02-141, ?v=144,
  nicht veroeffentlicht. Backend unveraendert. */
 /* Snapshot 144/KI3 (9821-9830): Chat WhatsApp-Style.
  Einzel+Gruppen kompakte Liste, Klappbereich standard ZU,
@@ -2482,6 +2518,14 @@
      (kein Probe-Spam in Listen), TEST/Bot nie. */
   var avatarMiss144 = {};
   function avatarFallback144(person) {
+    /*147 Explizites avatar_url=null/'' (entfernt/privat)
+      schlaegt den Username-Fallback - sonst kam das Bild
+      in Chat/Dating zurueck, obwohl die API es entfernt
+      meldet. Fehlendes Feld darf weiter probieren. */
+    if (person && 'avatar_url' in person &&
+        (person.avatar_url === null ||
+         (typeof person.avatar_url === 'string' &&
+          !person.avatar_url.trim()))) return null;
     var u = usernameOf(person && person.username);
     if (!u || isDatingTestProfile(person) ||
         isBotFlagValue(person && person.is_test_bot)) return null;
@@ -2716,6 +2760,34 @@
     }
     head.appendChild(titleBox);
     body.appendChild(head);
+    /*148/KI2 Lupe im Profil-Sheet: Profilbild/Banner gross
+      mit Zoom. Blockiert/TEST: keine Lupe (kein Bild-Detail
+      ueber die Block-Grenze, TEST ohne echtes Foto). */
+    if (!blockedProfile && !isDatingTestProfile(p)) {
+      var lupeRow148 = el('div', 'flvc-lupe-row148');
+      var avaSrc148 = safeImgUrl(p.avatar_url, p.username) ||
+        avatarFallback144(p);
+      if (avaSrc148) {
+        var avaBtn148 = el('button', 'flvc-btn ghost',
+          '\u{1F50D} Profilbild groß');
+        avaBtn148.type = 'button';
+        avaBtn148.addEventListener('click', function () {
+          openImageViewer(avaSrc148, 'Profilbild von ' + nameOf(p));
+        });
+        lupeRow148.appendChild(avaBtn148);
+      }
+      var banSrc148 = safeImgUrl(p.banner_url, p.username);
+      if (banSrc148) {
+        var banBtn148 = el('button', 'flvc-btn ghost',
+          '\u{1F50D} Banner groß');
+        banBtn148.type = 'button';
+        banBtn148.addEventListener('click', function () {
+          openImageViewer(banSrc148, 'Banner von ' + nameOf(p));
+        });
+        lupeRow148.appendChild(banBtn148);
+      }
+      if (lupeRow148.childNodes.length) body.appendChild(lupeRow148);
+    }
     if (isDatingTestProfile(p)) /* 133 kurz + klar */
       body.appendChild(el('p', 'flvc-note flvc-test-note',
         '🤖 TEST – keine echte Person.' /*135*/));
@@ -3720,6 +3792,7 @@
         if (data.me && validId(data.me.id) != null) {
           state.myId = validId(data.me.id);
           restoreTextDrafts134(); /* 134 Entwurf nach Reload */
+          queue146Flush(); /*147 Queue erst mit Konto senden*/
         }
         var seenRoom = Object.create(null);
         var mapped = raw.filter(function (r) {
@@ -5138,35 +5211,219 @@
       closeSheets();
     });
   });
-  /* Bildansicht in der App (Snapshot 44): Chat- und Dating-Bilder
-     oeffnen hier statt in neuem Tab/externer App. */
+  /* Bildansicht/Lightbox in der App (Snapshot 44): Chat- und
+     Dating-Bilder oeffnen hier statt in neuem Tab/externer App.
+     148/KI2 (10220): echte Lupe mit Zoom (+/-, Doppeltipp,
+     Ziehen, Pinch, Mausrad, Tastatur +/-/0, Prozent, Reset)
+     und kein Endlos-Laden: Ladeanzeige, nach 12 s ehrlicher
+     Fehler mit Retry in der Ansicht (vorher: haengendes Bild
+     = leerer Bildschirm ohne Meldung, Fehler schloss sofort). */
   var imgViewReturnFocus = null;
+  var imgZoom148 = { scale: 1, x: 0, y: 0, src: '', timer: null,
+    pointers: {}, pinchDist: 0, pinchScale: 1, lastTap: 0,
+    downAt: 0, downX: 0, downY: 0 };
+  function imgZoomClamp148() {
+    var img = $('flvc-imgview-img');
+    imgZoom148.scale = Math.min(4, Math.max(1, imgZoom148.scale));
+    if (imgZoom148.scale <= 1) { imgZoom148.x = 0; imgZoom148.y = 0; }
+    else if (img) {
+      var mx = (imgZoom148.scale - 1) * (img.clientWidth || 0) / 2;
+      var my = (imgZoom148.scale - 1) * (img.clientHeight || 0) / 2;
+      imgZoom148.x = Math.min(mx, Math.max(-mx, imgZoom148.x));
+      imgZoom148.y = Math.min(my, Math.max(-my, imgZoom148.y));
+    }
+  }
+  function imgZoomApply148() {
+    var img = $('flvc-imgview-img');
+    if (!img) return;
+    imgZoomClamp148();
+    img.style.transform = 'translate(' + imgZoom148.x + 'px,' +
+      imgZoom148.y + 'px) scale(' + imgZoom148.scale + ')';
+    img.classList.toggle('zoomed148', imgZoom148.scale > 1);
+    var pct = $('flvc-imgview-pct');
+    if (pct) pct.textContent =
+      Math.round(imgZoom148.scale * 100) + ' %';
+    var out = $('flvc-imgview-out'), inn = $('flvc-imgview-in');
+    if (out) out.disabled = imgZoom148.scale <= 1;
+    if (inn) inn.disabled = imgZoom148.scale >= 4;
+  }
+  function imgZoomSet148(scale) {
+    imgZoom148.scale = scale;
+    if (scale <= 1) { imgZoom148.x = 0; imgZoom148.y = 0; }
+    imgZoomApply148();
+  }
+  function imgViewStatus148(text, retry) {
+    var st = $('flvc-imgview-status'), rb = $('flvc-imgview-retry');
+    if (st) { st.textContent = text || ''; st.hidden = !text; }
+    if (rb) rb.hidden = !retry;
+  }
+  function imgViewLoad148(src) {
+    var view = $('flvc-imgview'), img = $('flvc-imgview-img');
+    if (!view || !img) return;
+    clearTimeout(imgZoom148.timer);
+    imgZoom148.src = src;
+    img.classList.add('loading148');
+    imgViewStatus148('Bild lädt …', false);
+    img.onload = function () {
+      if (view.hidden) return;
+      clearTimeout(imgZoom148.timer);
+      img.classList.remove('loading148');
+      imgViewStatus148('', false);
+      imgZoomApply148();
+    };
+    img.onerror = function () {
+      if (view.hidden) return;
+      clearTimeout(imgZoom148.timer);
+      img.classList.remove('loading148');
+      imgViewStatus148(
+        'Bild konnte nicht geladen werden. Bitte Verbindung prüfen.', true);
+    };
+    imgZoom148.timer = setTimeout(function () {
+      if (view.hidden || !img.classList.contains('loading148')) return;
+      img.classList.remove('loading148');
+      imgViewStatus148(
+        'Bild lädt zu lange. Bitte erneut versuchen.', true);
+    }, 12000); /*148 kein Endlos-Laden in der Lightbox*/
+    img.src = src;
+    if (img.complete && img.naturalWidth > 0) img.onload();
+  }
   function openImageViewer(src, alt) {
     var view = $('flvc-imgview'), img = $('flvc-imgview-img');
     if (!view || !img || !src) return;
     imgViewReturnFocus = document.activeElement;
     img.alt = alt || 'Bild';
-    img.onerror = function () {
-      if (view.hidden) return;
-      closeImageViewer();
-      toast('Bild konnte nicht geladen werden.');
-    };
-    img.src = src;
+    imgZoom148.scale = 1; imgZoom148.x = 0; imgZoom148.y = 0;
+    imgZoom148.pointers = {};
     view.hidden = false;
+    imgZoomApply148();
+    imgViewLoad148(String(src));
     queueBackSync(); /* 2552 */
     $('flvc-imgview-close').focus();
   }
   function closeImageViewer() {
     var view = $('flvc-imgview');
     if (!view || view.hidden) return false;
+    clearTimeout(imgZoom148.timer);
     view.hidden = true;
     queueBackSync(); /* 2557 */
-    $('flvc-imgview-img').removeAttribute('src');
+    var img = $('flvc-imgview-img');
+    img.removeAttribute('src');
+    img.style.transform = '';
+    img.classList.remove('loading148', 'zoomed148', 'dragging148');
+    imgZoom148.scale = 1; imgZoom148.x = 0; imgZoom148.y = 0;
+    imgZoom148.pointers = {};
+    imgViewStatus148('', false);
     if (imgViewReturnFocus && imgViewReturnFocus.isConnected) {
       imgViewReturnFocus.focus();
     }
     return true;
   }
+  /*148 Lupe-Knopf fuer Dating-/Profilbilder (echter Knopf,
+     Swipe-Geste startet nie darauf, TEST/Bot nie). */
+  function lupeBtn148(src, alt, label) {
+    var b = el('button', 'flvc-lupe148', '\u{1F50D}');
+    b.type = 'button';
+    b.setAttribute('aria-label', label || 'Bild groß ansehen');
+    b.title = label || 'Bild groß ansehen';
+    b.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      openImageViewer(src, alt);
+    });
+    return b;
+  }
+  (function bindImgZoom148() {
+    var view = $('flvc-imgview'), img = $('flvc-imgview-img');
+    if (!view || !img) return;
+    $('flvc-imgview-in').addEventListener('click', function () {
+      imgZoomSet148(imgZoom148.scale + 0.5); });
+    $('flvc-imgview-out').addEventListener('click', function () {
+      imgZoomSet148(imgZoom148.scale - 0.5); });
+    $('flvc-imgview-reset').addEventListener('click', function () {
+      imgZoomSet148(1); });
+    $('flvc-imgview-retry').addEventListener('click', function () {
+      if (!imgZoom148.src) return;
+      var base = imgZoom148.src.replace(/([?&])r=\d+(&|$)/, '$1')
+        .replace(/[?&]$/, '');
+      imgViewLoad148(base + (base.indexOf('?') === -1 ? '?' : '&') +
+        'r=' + Date.now());
+    });
+    img.addEventListener('dblclick', function (ev) {
+      ev.preventDefault();
+      imgZoomSet148(imgZoom148.scale > 1 ? 1 : 2);
+    });
+    img.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      imgZoomSet148(imgZoom148.scale + (ev.deltaY < 0 ? 0.25 : -0.25));
+    }, { passive: false });
+    img.addEventListener('pointerdown', function (ev) {
+      imgZoom148.pointers[ev.pointerId] =
+        { x: ev.clientX, y: ev.clientY };
+      imgZoom148.downAt = Date.now();
+      imgZoom148.downX = ev.clientX; imgZoom148.downY = ev.clientY;
+      var ids = Object.keys(imgZoom148.pointers);
+      if (ids.length === 2) {
+        var a = imgZoom148.pointers[ids[0]];
+        var b = imgZoom148.pointers[ids[1]];
+        imgZoom148.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+        imgZoom148.pinchScale = imgZoom148.scale;
+      }
+      img.classList.add('dragging148');
+      try { img.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    img.addEventListener('pointermove', function (ev) {
+      var prev = imgZoom148.pointers[ev.pointerId];
+      if (!prev) return;
+      var dx = ev.clientX - prev.x, dy = ev.clientY - prev.y;
+      imgZoom148.pointers[ev.pointerId] =
+        { x: ev.clientX, y: ev.clientY };
+      imgZoom148.downAt = Date.now();
+      imgZoom148.downX = ev.clientX; imgZoom148.downY = ev.clientY;
+      var ids = Object.keys(imgZoom148.pointers);
+      if (ids.length === 2 && imgZoom148.pinchDist > 0) {
+        var a = imgZoom148.pointers[ids[0]];
+        var b = imgZoom148.pointers[ids[1]];
+        var dist = Math.hypot(a.x - b.x, a.y - b.y);
+        imgZoom148.scale = imgZoom148.pinchScale *
+          (dist / imgZoom148.pinchDist);
+        imgZoomApply148();
+      } else if (ids.length === 1 && imgZoom148.scale > 1) {
+        imgZoom148.x += dx; imgZoom148.y += dy;
+        imgZoomApply148();
+      }
+    });
+    function imgPointerEnd148(ev) {
+      var wasSingle = Object.keys(imgZoom148.pointers).length === 1 &&
+        !!imgZoom148.pointers[ev.pointerId];
+      delete imgZoom148.pointers[ev.pointerId];
+      if (!Object.keys(imgZoom148.pointers).length)
+        img.classList.remove('dragging148');
+      /*148 Doppeltipp (Touch) wie Doppeltklick, nur ohne
+        Ziehen: kurzer Tipp zweimal hintereinander. */
+      if (wasSingle && ev.type === 'pointerup' &&
+          ev.pointerType === 'touch' &&
+          Date.now() - imgZoom148.downAt < 300 &&
+          Math.hypot(ev.clientX - imgZoom148.downX,
+            ev.clientY - imgZoom148.downY) < 12) {
+        var now = Date.now();
+        if (now - imgZoom148.lastTap < 350) {
+          imgZoom148.lastTap = 0;
+          imgZoomSet148(imgZoom148.scale > 1 ? 1 : 2);
+        } else imgZoom148.lastTap = now;
+      }
+    }
+    img.addEventListener('pointerup', imgPointerEnd148);
+    img.addEventListener('pointercancel', imgPointerEnd148);
+    document.addEventListener('keydown', function (ev) {
+      if (view.hidden) return;
+      if (ev.key === '+' || ev.key === '=') {
+        ev.preventDefault(); imgZoomSet148(imgZoom148.scale + 0.5);
+      } else if (ev.key === '-') {
+        ev.preventDefault(); imgZoomSet148(imgZoom148.scale - 0.5);
+      } else if (ev.key === '0') {
+        ev.preventDefault(); imgZoomSet148(1);
+      }
+    });
+  })();
   $('flvc-imgview-close').addEventListener('click', closeImageViewer);
   $('flvc-imgview').addEventListener('click', function (e) {
     if (e.target === e.currentTarget) closeImageViewer();
@@ -5726,6 +5983,15 @@
     openActionMenu({ kind: 'room' });
   });
 
+  /*148/10236+10238: Passwort/Kennwort nie in Meldung/
+     Support senden (Moderation braucht es nie). Nur
+     eindeutige Muster, normaler Text ("Passwort vergessen")
+     bleibt erlaubt. */
+  function hasSecretText148(text) {
+    return /\b(passwort|kennwort|password|sicherheitsantwort|otp|einmalcode)\b\s*(?:ist|lautet|heißt|heisst|[:=])\s*\S+/i
+      .test(String(text || '')) ||
+      /\b(?:bearer|authorization)\s*[:=]?\s*\S+/i.test(String(text || ''));
+  }
   /* ================= Melden ================= */
   function openReport(ctx) {
     /* 101/5546: Raum beim Oeffnen festhalten – ein Raumwechsel
@@ -5825,10 +6091,18 @@
       $('flvc-report-note').focus();
       return;
     }
-    if (!reason) {
+    if (!reason || ['harassment', 'spam', 'sexual_content',
+        'scam', 'fake_profile', 'underage_suspected', 'other']
+        .indexOf(reason) === -1) { /*148 Allowlist wie Select*/
       errBox.textContent = 'Bitte wähle einen Grund aus.';
       errBox.hidden = false;
       $('flvc-report-reason').focus();
+      return;
+    }
+    if (hasSecretText148(note)) { /*148*/
+      errBox.textContent = 'Bitte kein Passwort/Kennwort in die Ergänzung schreiben. Es wurde nichts gesendet.';
+      errBox.hidden = false;
+      $('flvc-report-note').focus();
       return;
     }
     errBox.hidden = true;
@@ -6814,26 +7088,59 @@
         fail('Bitte keine genauen Koordinaten in die Meldung schreiben. Es wurde nichts gesendet.');
         return;
       }
+      if (hasSecretText148(title) || hasSecretText148(desc)) { /*148*/
+        fail('Bitte kein Passwort/Kennwort in die Meldung schreiben. Es wurde nichts gesendet.');
+        return;
+      }
+      /*148/10238: Idempotency-Key stabil fuer genau diesen
+        Text (Retry nach verlorener Antwort = kein Duplikat);
+        erst Erfolg oder Textaenderung gibt einen neuen Key.
+        147 erzeugte ihn bei jedem Absenden neu. */
+      var supportSig148 = cat + '\n' + title + '\n' + desc;
+      if (!supportForm._idem148 ||
+          supportForm._idemSig148 !== supportSig148) {
+        supportForm._idemSig148 = supportSig148;
+        supportForm._idem148 = 'chat-support-' +
+          Date.now().toString(36) + '-' +
+          Math.random().toString(36).slice(2, 10);
+      }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.02-142', /*146*/
+        app_version: '2027.01.02-144', /*147*/
+        app_version: '2027.01.02-144', /*147 KI3*/
+        app_version: '2027.01.02-144', /*147 KI7*/
+        app_version: '2027.01.02-144', /*148 einmal statt 3x*/
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
-          ? 'iOS' : 'Web' };
+          ? 'iOS' : 'Web',
+        idempotency_key: supportForm._idem148 };
       withBusy('support-send', $('flvc-support-submit'),
         'Wird gesendet …', function () {
         return api('/support/bug-reports',
           { method: 'POST', body: payload }).then(function (data) {
           var rep = data && data.bug_report;
           /* Echo muss meine Meldung sein, sonst kein Erfolg. */
+          /* 147: Fehlerdatei wird serverseitig scrubbt -
+             Echo darf dann abweichen (Meldung steht in DB,
+             UI sagte sonst 'nicht gesendet' + Retry-Duplikat). */
+          var fehlerEcho147 = rep
+            && rep.category === 'fehlerdatei'
+            && (payload.category === 'fehlerdatei'
+              || /^(?:flivanto\s+)?fehler(?:datei|liste)\b/i
+                .test(title));
           if (!rep || validId(rep.id) == null ||
-              rep.category !== payload.category ||
-              supportNorm(rep.title) !== supportNorm(title) ||
-              supportNorm(rep.description) !== supportNorm(desc)) {
+              (!fehlerEcho147 && rep.category !== payload.category) ||
+              (!fehlerEcho147
+                && supportNorm(rep.title) !== supportNorm(title)) ||
+              (!fehlerEcho147
+                && supportNorm(rep.description)
+                  !== supportNorm(desc))) {
             throw new Error('Der Support hat die Meldung nicht ' +
               'bestätigt – dein Text bleibt stehen.');
           }
           $('flvc-support-subject').value = '';
           $('flvc-support-description').value = '';
+          supportForm._idem148 = null; /*148 naechste Meldung neu*/
+          supportForm._idemSig148 = null;
           toast('✅ Meldung #' + rep.id + ' gesendet – Status: ' +
             (ownLabel(SUPPORT_STATUS, rep.status) || 'Offen') + '.');
           loadSupportReports();
@@ -7239,6 +7546,10 @@
     if (name !== 'rooms') stopPolling();
     setView(name);
     window.scrollTo(0, 0);
+    /*148/10232: Rueckkehr zu Chats = Klappbereich standard
+      ZU (offen blieb sonst ueber der Liste stehen). Aktive
+      Suche/Filter bleibt am Pfeil-Punkt erkennbar. */
+    if (name === 'rooms' && topPanelOpen) setTopPanelOpen(false);
     if (name === 'rooms') { renderRooms(); loadRooms();
       loadFriendThreads(); /* 114/6841 */
       if (datingActive(state.datingProfile)) loadInbox(); }
@@ -7525,12 +7836,56 @@
   }
 
   /* ================= Freunde einladen (Snapshot 64) =================
-     Ehrlich leicht: Link zur Startseite (Registrierung/Anmeldung)
-     teilen oder kopieren. Kein Referral-Code, keine Belohnung,
-     kein automatischer Freund und keine Fake-Person – Freund wird
-     man erst nach echter Registrierung + gegenseitigem Folgen.
-     Einladen verändert keine Badge und keinen Zähler. */
+     148/10266-10267: echter Invite-Code/Link vom Server
+     (/me/referral), Belohnung nur wenn reward_active und erst
+     nach bestaetigter Registrierung. Ohne Code ehrlich ohne
+     Belohnung. Kein automatischer Freund, keine Fake-Person –
+     Freund wird man erst nach echter Registrierung +
+     gegenseitigem Folgen. Konto-gebunden: Code eines anderen
+     Kontos (Wechsel im selben Tab) wird nie geteilt. */
+  var friendInviteRef148 = null;
+  var friendInviteRefPromise148 = null;
+  var friendInviteRefAt148 = 0;
+  function friendInviteRefValid148() {
+    var username = friendInviteUsername();
+    return !!(friendInviteRef148 && username &&
+      friendInviteRef148.owner === username &&
+      friendInviteRef148.code && friendInviteRef148.link);
+  }
+  function loadFriendInviteRef148(force148) {
+    var username = friendInviteUsername();
+    if (!username) return Promise.resolve(null);
+    if (friendInviteRefValid148()) return Promise.resolve(friendInviteRef148);
+    if (friendInviteRefPromise148) return friendInviteRefPromise148;
+    if (!force148 && Date.now() - friendInviteRefAt148 < 60000)
+      return Promise.resolve(null);
+    friendInviteRefAt148 = Date.now();
+    friendInviteRefPromise148 = api('/me/referral', { timeoutMs: 8000 })
+      .then(function (r) {
+        friendInviteRefPromise148 = null;
+        var code = r && typeof r.code === 'string' &&
+          /^[A-Z0-9-]{4,32}$/.test(r.code) ? r.code : '';
+        var link = r && typeof r.invite_link === 'string' &&
+          /^https:\/\/flivanto\.pages\.dev\/\?ref=[A-Z0-9-]{4,32}$/
+            .test(r.invite_link) ? r.invite_link : '';
+        if (!code || !link || friendInviteUsername() !== username) {
+          friendInviteRef148 = null;
+          return null;
+        }
+        friendInviteRef148 = { owner: username, code: code, link: link,
+          rewardActive: r.reward_active === true,
+          rewardCoins: Number.isSafeInteger(r.reward_coins) &&
+            r.reward_coins > 0 ? r.reward_coins : 0 };
+        syncFriendInvite();
+        return friendInviteRef148;
+      }, function () {
+        friendInviteRefPromise148 = null;
+        return null;
+      });
+    return friendInviteRefPromise148;
+  }
   function friendInviteLink() {
+    if (friendInviteRefValid148()) return friendInviteRef148.link;
     try {
       var u = new URL(window.location.href);
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
@@ -7546,8 +7901,13 @@
   function friendInviteText(includeLink) {
     var link = friendInviteLink();
     var username = friendInviteUsername();
+    var ref148 = friendInviteRefValid148() ? friendInviteRef148 : null;
     return 'Komm zu Flivanto! Registriere dich hier' +
       (includeLink === false ? '.' : ': ' + link) +
+      (ref148 ? ' Invite-Code: ' + ref148.code + '.' : '') +
+      (ref148 && ref148.rewardActive && ref148.rewardCoins
+        ? ' Belohnung gibt es erst nach bestaetigter Registrierung.'
+        : '') +
       (username
         ? ' Danach findest du mich bei Freunde über die Personensuche als @' +
           username + '. Freunde werden wir, wenn wir uns gegenseitig folgen.'
@@ -7619,6 +7979,7 @@
     if (els.peopleSearch) els.peopleSearch.focus({ preventScroll: true });
   }
   function syncFriendInvite() {
+    loadFriendInviteRef148(false); /*148/10266 echten Code laden*/
     syncFriendInviteVisibility(); /* 105/5942: nie wieder aufklappen */
     if (!els.friendInviteLink) return;
     var link = friendInviteLink();
@@ -7702,6 +8063,11 @@
     return Promise.resolve(done(legacyCopy()));
   }
   function shareFriendInvite(btn) {
+    return loadFriendInviteRef148(true).then(function () {
+      return shareFriendInviteNow148(btn);
+    });
+  }
+  function shareFriendInviteNow148(btn) {
     var link = friendInviteLink();
     if (!link) { syncFriendInvite(); return Promise.resolve(); }
     return withBusy('friend-invite-share', btn, 'Teilen …', function () {
@@ -7756,12 +8122,15 @@
   }
   if (els.friendInviteCopy) {
     els.friendInviteCopy.addEventListener('click', function () {
-      withBusy('friend-invite-copy', els.friendInviteCopy, 'Kopieren …',
-        copyFriendInvite);
+      loadFriendInviteRef148(true).then(function () {
+        withBusy('friend-invite-copy', els.friendInviteCopy, 'Kopieren …',
+          copyFriendInvite);
+      }); /*148/10266 erst Code, dann kopieren*/
     });
   }
-  if (els.friendInviteCard) { /*146 Invite-Karte, keine Belohnung*/
+  if (els.friendInviteCard) { /*148 Invite-Karte mit echtem Code*/
     els.friendInviteCard.addEventListener('click', function () {
+      loadFriendInviteRef148(true).then(function () {
       var link = friendInviteLink(); if (!link) { syncFriendInvite(); return; }
       var username = friendInviteUsername();
       var btn = els.friendInviteCard; btn.disabled = true;
@@ -7772,7 +8141,15 @@
             title: 'Komm zu Flivanto',
             lines: ['Dating, Chat, Live und Spiele.',
               username ? 'Finde mich als @' + username : '',
-              'Keine Belohnung – einfach dabei sein.'].filter(Boolean),
+              friendInviteRefValid148()
+                ? 'Code: ' + friendInviteRef148.code : '',
+              friendInviteRefValid148() &&
+                friendInviteRef148.rewardActive &&
+                friendInviteRef148.rewardCoins
+                ? friendInviteRef148.rewardCoins +
+                  ' Coins nach bestaetigter Registrierung.'
+                : 'Ohne Code keine Belohnung – einfach dabei sein.'
+              ].filter(Boolean), /*148/10267 ehrlich*/
             url: link }).then(function (r) { done146();
               setFriendInviteStatus(r === 'aborted' ? 'Teilen abgebrochen.'
                 : r === 'downloaded' ? 'Karte heruntergeladen, Link kopiert.'
@@ -7782,6 +8159,7 @@
         }
       } catch (e) { /* Fallback */ }
       done146(); shareFriendInvite(els.friendInviteShare);
+      }); /*148/10267*/
     });
   }
   if (els.friendInviteLink) {
@@ -8557,7 +8935,10 @@
       !explicitlyIneligible(p)); /* 3652 eigenes Gate ehrlich */
   }
   function pauseDating() {
-    confirmAction('Dezent-Modus an?',
+    /*147 Heisst ehrlich Dating pausieren: der Dezent-Modus
+      im Profil ist ein anderer, umkehrbarer Modus (privat,
+      Matches nur pausiert). Hier enden Matches endgueltig. */
+    confirmAction('Dating pausieren?',
       'Du bist im Dating versteckt, Matches enden endgültig, Standort wird gelöscht.' /*146*/,
       'Ja, pausieren', function () {
         return api('/dating/profile', { method: 'POST', timeoutMs: 8000,
@@ -9151,7 +9532,7 @@
     editBtn.type = 'button';
     editBtn.addEventListener('click', openDatingProfileForm);
     bar.appendChild(editBtn);
-    var pauseBtn = el('button', 'flvc-filter', '🙈 Dezent-Modus'); /*146*/
+    var pauseBtn = el('button', 'flvc-filter', '🙈 Dating pausieren'); /*147 ehrlich statt Dezent*/
     pauseBtn.type = 'button';
     pauseBtn.addEventListener('click', pauseDating);
     bar.appendChild(pauseBtn);
@@ -9224,6 +9605,16 @@
       });
       label.appendChild(select);
       radiusRow.appendChild(label);
+      /*148/KI2 Server begrenzt Radius auf gespeicherten
+        Entfernungs-Filter - ehrlich zeigen statt still
+        weniger Treffer bei grossem Radius zu liefern.*/
+      var capKm148 = num(state.datingProfile &&
+        state.datingProfile.preferences &&
+        state.datingProfile.preferences.max_distance_km);
+      if (capKm148 > 0 && capKm148 < state.nearbyRadius)
+        radiusRow.appendChild(el('span', 'flvc-note',
+          'Dein Filter begrenzt auf ' + capKm148 +
+          ' km (unten bei Filter änderbar).'));
       body.appendChild(radiusRow);
     }
     /*144/9811 Karte zuerst (wie Bild: grosse Hologramm-Karte
@@ -9271,8 +9662,17 @@
     var distLab = el('label', null, 'Entfernung');
     var dist = el('select');
     dist.setAttribute('aria-label', 'Maximale Entfernung');
-    [[5, '5 km'], [10, '10 km'], [25, '25 km'], [50, '50 km'],
-     [100, '100 km'], [0, 'Überall']].forEach(function (o) {
+    var distOpts148 = [[5, '5 km'], [10, '10 km'], [25, '25 km'],
+     [50, '50 km'], [100, '100 km'], [0, 'Überall']];
+    /*148/KI2 Alt-Wert ausserhalb der Liste (z. B. 30 km) ehrlich
+      als gespeicherte Option zeigen statt still 5 km zu waehlen;
+      Anwenden meldet dann ehrlich den Server-Fehler.*/
+    if (num(prefs.max_distance_km) != null &&
+        !distOpts148.some(function (o) {
+          return o[0] === num(prefs.max_distance_km); }))
+      distOpts148.unshift([num(prefs.max_distance_km),
+        num(prefs.max_distance_km) + ' km (gespeichert)']);
+    distOpts148.forEach(function (o) {
       var opt = el('option', null, o[1]); opt.value = String(o[0]);
       if (num(prefs.max_distance_km) === o[0] ||
           (prefs.max_distance_km == null && o[0] === 50)) opt.selected = true;
@@ -9284,11 +9684,15 @@
     var seekLab = el('label', null, 'Ich suche');
     var seek = el('select');
     seek.setAttribute('aria-label', 'Wen du suchst');
+    /*148/KI2 DB-Altwerte weiblich/maennlich/divers auf UI-Werte
+      abbilden statt still Alle zu zeigen.*/
+    var seekCur148 = { weiblich: 'female', 'männlich': 'male',
+      maennlich: 'male', divers: 'diverse' }[prefs.looking_for_gender] ||
+      prefs.looking_for_gender || 'all';
     [['all', 'Alle'], ['female', 'Frauen'], ['male', 'Männer'],
      ['diverse', 'Divers']].forEach(function (o) {
       var opt = el('option', null, o[1]); opt.value = o[0];
-      if ((prefs.looking_for_gender || 'all') === o[0])
-        opt.selected = true;
+      if (seekCur148 === o[0]) opt.selected = true;
       seek.appendChild(opt);
     });
     seekLab.appendChild(seek); row.appendChild(seekLab);
@@ -9322,7 +9726,12 @@
               max_distance_km: num(dist.value) || 0 });
         }
         toast('Filter gespeichert.');
-        loadDatingCards();
+        /*147 Im Daily-Modus laedt loadDatingCards nichts -
+          Daily blieb mit alten Filtern stehen. Tageswahl
+          bleibt stabil, neue Filter gelten fuer Entdecken
+          und die naechste Tageswahl. */
+        if (state.datingMode === 'daily') loadDailyMatch146();
+        else loadDatingCards();
       }).catch(function (e) { toast(e.message); })
         .then(function () { save.disabled = false; });
     });
@@ -9730,7 +10139,6 @@
   (function bindIceTranslate146() {
     var iceBtn146 = $('flvc-ice-btn146');
     var iceList146 = $('flvc-ice-list146');
-    var trBtn146 = $('flvc-translate-btn146');
     if (iceBtn146 && iceList146)
       iceBtn146.addEventListener('click', function () {
         var sugg146 = icebreakerSuggestions146();
@@ -9743,8 +10151,9 @@
           return;
         }
         iceList146.appendChild(el('p', 'flvc-note',
-          'Nur Vorschläge aus echten Interessen. ' +
-          'Tippen füllt das Feld, senden musst du selbst.'));
+          'Regelbasierte Vorschläge aus echten Interessen ' +
+          '(keine KI). Tippen füllt das Feld, senden ' +
+          'musst du selbst.')); /*147 ehrlich*/
         sugg146.forEach(function (s) {
           var b146 = el('button', 'flvc-btn ghost', s);
           b146.type = 'button';
@@ -9762,10 +10171,31 @@
           iceList146.appendChild(b146);
         });
       });
-    if (trBtn146)
-      trBtn146.addEventListener('click', function () {
-        var input146 = $('flvc-match-text-input');
-        if (!input146 || !input146.value.trim()) {
+    /*147: Uebersetzung in allen Composern (Raum/Freund/
+      Match), ehrlich nur feste Wendungen lokal. Zweiter
+      Tipp stellt den Originaltext wieder her (Undo),
+      geaenderter Text wird nie ueberschrieben. */
+    var trUndo147 = {};
+    document.querySelectorAll('[data-translate147]')
+      .forEach(function (btn147) {
+      var kind147 = btn147.getAttribute('data-translate147');
+      btn147.addEventListener('mousedown', function (ev) {
+        ev.preventDefault(); /* Fokus/Tastatur bleibt */
+      });
+      btn147.addEventListener('click', function () {
+        var input146 = $('flvc-' + kind147 + '-text-input');
+        if (!input146 || input146.disabled) return;
+        var undo147 = trUndo147[kind147];
+        if (undo147 && input146.value === undo147.to) {
+          input146.value = undo147.from;
+          delete trUndo147[kind147];
+          input146.dispatchEvent(new Event('input',
+            { bubbles: true }));
+          syncTextUi(kind147);
+          toast('Originaltext wiederhergestellt.');
+          return;
+        }
+        if (!input146.value.trim()) {
           toast('Erst Text schreiben, dann 🌐 DE↔EN. ' +
             'Nur feste Wendungen lokal.');
           return;
@@ -9776,13 +10206,16 @@
             '(nur feste Wendungen, kein Fake). Text bleibt.');
           return;
         }
+        trUndo147[kind147] = { from: input146.value,
+          to: r146.text };
         input146.value = r146.text;
         input146.dispatchEvent(new Event('input',
           { bubbles: true }));
-        syncTextUi('match');
+        syncTextUi(kind147);
         toast('Lokal übersetzt (' + r146.dir + '). ' +
-          'Prüfen und selbst senden.');
+          '🌐 nochmal = Original. Prüfen und selbst senden.');
       });
+    });
   })();
   /*146/10024 Match-Modal (Glas-Neon, eigenes CSS, kein CDN):
     nur bei bestaetigtem Match (matched:true + echte ID, vom
@@ -9891,8 +10324,11 @@
       box146.replaceChildren();
       if (!data.profile) {
         box146.appendChild(emptyBox('🌅',
-          'Heute kein echtes Profil zu deinen Filtern. ' +
-          'Filter ändern oder morgen erneut prüfen.',
+          /*147 Server-Grund ehrlich (unverfuegbar != Filter). */
+          (typeof data.note === 'string' && data.note.trim()
+            ? cleanDisplayText(data.note, 240)
+            : 'Heute kein echtes Profil zu deinen Filtern. ' +
+              'Filter ändern oder morgen erneut prüfen.'),
           '💘 Entdecken', function () {
             state.datingMode = 'discover'; renderDating();
             loadDatingCards();
@@ -10101,8 +10537,10 @@
             { day: '2-digit', month: '2-digit', hour: '2-digit',
               minute: '2-digit' }) + ' Uhr' : '',
           safeCity(ev.city) ? '📍 ' + safeCity(ev.city) : '',
-          (count(ev.participant_count) || 0) + '/' +
-            (count(ev.capacity) || 0) + ' dabei',
+          (count(ev.participant_count) == null ? '…' :
+            count(ev.participant_count)) + '/' +
+            (count(ev.capacity) == null ? '…' : count(ev.capacity)) +
+            ' dabei', /*147/10158 unbekannt nie 0*/
           ev.host_display_name
             ? 'von ' + cleanDisplayText(ev.host_display_name, 40) : ''
         ].filter(Boolean).join(' · ')));
@@ -10196,6 +10634,9 @@
     box.appendChild(whenIn);
     box.appendChild(capIn);
     box.appendChild(createBtn);
+    box.appendChild(el('p', 'flvc-note',
+      'Kostenlos, nur echte Termine/Teilnehmer. Quiz läuft in ' +
+      'Spiele/Live um Punkte – keine Coins versprochen.')); /*147/10158*/
     return box;
   }
   /* Karte ziehen: rechts Like, links Nein. Knoepfe bleiben. */
@@ -10440,6 +10881,10 @@
   }
   function datingCardEl(card) {
     var wrap = el('article', 'flvc-dating-card');
+    /*147/10153 Highlight-Extra echt vom Server, nur Optik*/
+    var hl147 = Array.isArray(card.profile_effects) &&
+      card.profile_effects.indexOf('highlight_profile_7d') !== -1;
+    if (hl147) wrap.classList.add('flvc-highlight147');
     /* Fremdes Profil: Banner oben, Links unten – nur falls geliefert. */
     var banner = bannerEl(card);
     if (banner) { banner.classList.add('dating'); wrap.appendChild(banner); }
@@ -10450,7 +10895,8 @@
     var age = strictAge(card.age);
     var datingTitle = el('h2', 'flvc-dating-name');
     datingTitle.appendChild(nameButton(card,
-      name + (age != null ? ', ' + age : '') + (isTrue(card.premium) ? ' ⭐' : '')));
+      name + (age != null ? ', ' + age : '') +
+      (isTrue(card.premium) ? ' ⭐' : '') + (hl147 ? ' ✨' : ''))); /*147/10153*/
     titleBox.appendChild(datingTitle);
     var meta = [];
     if (usernameLabel(card.username)) meta.push(usernameLabel(card.username));
@@ -10541,6 +10987,7 @@
           img.src = String(photo) +
             (String(photo).indexOf('?') === -1 ? '?' : '&') +
             'r=' + Date.now(); return; }
+        var lupeParent148 = img.parentNode; /*148 vor Entfernen*/
         /*141/9524: Kaputtes Hero = Platzhalter statt Luecke. */
         if (img.classList.contains('flvc-dating-hero') &&
             img.parentNode) {
@@ -10551,7 +10998,11 @@
           heroFallback141.setAttribute('aria-label',
             'Profilbild konnte nicht geladen werden');
           img.replaceWith(heroFallback141);
-        } else img.remove(); }); /*135*/
+        } else img.remove();
+        /*148 Lupe zum kaputten Foto mit weg (kein toter Knopf).*/
+        var lupeGone148 = lupeParent148 &&
+          lupeParent148.querySelector('.flvc-lupe148');
+        if (lupeGone148) lupeGone148.remove(); }); /*135*/
       img.title = 'Foto groß ansehen (in Flivanto)';
       img.tabIndex = 0; img.setAttribute('role', 'button');
       img.draggable = false; /* 102/5645: Swipe statt Bild-Drag */
@@ -10563,7 +11014,20 @@
         openImageViewer(String(photo), img.alt);
       });
       img.src = String(photo);
-      (isHero141 ? stage144 : wrap).appendChild(img); /*144*/
+      /*148/KI2 Lupe auf jedem Dating-Foto (Hero + weitere),
+        TEST hat nie echte Fotos und bekommt keine Lupe.
+        Knopf statt nur Tipp aufs Bild: Swipe bleibt Swipe. */
+      if (isHero141) {
+        stage144.appendChild(img);
+        stage144.appendChild(lupeBtn148(String(photo), img.alt,
+          'Foto von ' + name + ' groß ansehen'));
+      } else {
+        var zoomWrap148 = el('div', 'flvc-zoom-wrap148');
+        zoomWrap148.appendChild(img);
+        zoomWrap148.appendChild(lupeBtn148(String(photo), img.alt,
+          'Foto von ' + name + ' groß ansehen'));
+        wrap.appendChild(zoomWrap148);
+      }
     });
     if (!heroDone126) {
       /* Kein Foto: großer Initial-Platzhalter, kein Fake-Bild. */
@@ -10674,7 +11138,10 @@
       return true;
     }).catch(function (e) {
       toast(e.message || 'Zurücknehmen geht gerade nicht.');
-      if (e.status === 409) state.lastSwipe126 = null;
+      /*148 404 (nichts mehr ruecknehmbar) wie 409: kein toter
+        Undo-Knopf, der endlos denselben Fehler anbietet.*/
+      if (e.status === 409 || e.status === 404)
+        state.lastSwipe126 = null;
       renderDatingCards();
       return false;
     }).then(function (v) {
@@ -13349,8 +13816,15 @@
           state.friend.user, freshFriend146.user);
         els.friendName.textContent = nameOf(freshFriend146.user);
         els.friendName.title = nameOf(freshFriend146.user);
-        if (els.friendAva) els.friendAva.replaceChildren(
-          avatar(freshFriend146.user, false, true));
+        if (els.friendAva) { /*148/10234 Aria mit*/
+          els.friendAva.replaceChildren(
+            avatar(freshFriend146.user, false, true));
+          els.friendAva.setAttribute('aria-label',
+            'Profil von ' + nameOf(freshFriend146.user) +
+            ' anzeigen');
+          els.friendAva.title = 'Profil von ' +
+            nameOf(freshFriend146.user) + ' anzeigen';
+        }
       }
     }
     updateInboxBadge();
@@ -14092,21 +14566,51 @@
     (Codec/Browser): ehrlich flache Linie + Hinweis, die
     Wiedergabe ueber das echte Audio-Element geht weiter.
     Play/Pause, Seek per Tipp/Tastatur, Zeit echt. */
+  /*147: Fokus-Schluessel aus der GANZEN Quelle (Hash),
+    nicht nur Praefix - Data-URLs teilen den Anfang. */
+  function voiceSrcKey147(src) {
+    var h147 = 5381;
+    for (var i147 = 0; i147 < src.length; i147++)
+      h147 = ((h147 << 5) + h147 + src.charCodeAt(i147)) | 0;
+    return src.length + ':' + (h147 >>> 0).toString(36);
+  }
   var voicePeaksCache146 = Object.create(null);
   var voicePeaksKeys146 = [];
   var voiceAudioCtx146 = null;
   function voicePeaks146(src) {
     if (src.length < 2000 && voicePeaksCache146[src])
       return voicePeaksCache146[src];
-    var job = fetch(src, { credentials: 'same-origin' })
+    /*147: kein Endlos-Pending - Fetch-Timeout 10 s,
+      Groessenlimit 8 MB, Decode-Timeout 8 s. Danach
+      ehrlich flache Linie, Wiedergabe geht weiter. */
+    var ctrl147 = typeof AbortController !== 'undefined'
+      ? new AbortController() : null;
+    var fetchTimer147 = ctrl147 ? setTimeout(function () {
+      try { ctrl147.abort(); } catch (e147) {}
+    }, 10000) : null;
+    var job = fetch(src, { credentials: 'same-origin',
+        signal: ctrl147 ? ctrl147.signal : undefined })
       .then(function (r) {
+        if (fetchTimer147) clearTimeout(fetchTimer147);
         if (!r.ok) throw new Error('audio ' + r.status);
+        var len147 = Number(r.headers &&
+          r.headers.get && r.headers.get('content-length'));
+        if (len147 > 8 * 1024 * 1024)
+          throw new Error('audio too large');
         return r.arrayBuffer();
       }).then(function (buf) {
+        if (buf.byteLength > 8 * 1024 * 1024)
+          throw new Error('audio too large');
         var AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) throw new Error('no webaudio');
         if (!voiceAudioCtx146) voiceAudioCtx146 = new AC();
-        return voiceAudioCtx146.decodeAudioData(buf);
+        return Promise.race([
+          voiceAudioCtx146.decodeAudioData(buf),
+          new Promise(function (_, reject147) {
+            setTimeout(function () {
+              reject147(new Error('decode timeout'));
+            }, 8000);
+          })]);
       }).then(function (decoded) {
         var ch = decoded.getChannelData(0);
         var bars = 36, peaks = [], per = Math.max(1,
@@ -14126,6 +14630,9 @@
           return Math.max(0.06, Math.sqrt(v / top));
         });
       });
+    job.catch(function () {
+      if (fetchTimer147) clearTimeout(fetchTimer147);
+    });
     if (src.length < 2000) {
       voicePeaksCache146[src] = job;
       voicePeaksKeys146.push(src);
@@ -14148,7 +14655,7 @@
     audio.src = src;
     var play = el('button', 'flvc-vp-play');
     play.type = 'button';
-    play.dataset.focusKey = 'vp-play:' + src.slice(0, 120);
+    play.dataset.focusKey = 'vp-play:' + voiceSrcKey147(src);
     play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>';
     var wave = el('div', 'flvc-vp-wave');
     wave.tabIndex = 0;
@@ -14157,7 +14664,7 @@
     wave.setAttribute('aria-valuemin', '0');
     wave.setAttribute('aria-valuemax', '100');
     wave.setAttribute('aria-valuenow', '0');
-    wave.dataset.focusKey = 'vp-wave:' + src.slice(0, 120);
+    wave.dataset.focusKey = 'vp-wave:' + voiceSrcKey147(src);
     var bars = [];
     for (var i = 0; i < 36; i++) {
       var bar = el('span', 'flvc-vp-bar pending');
@@ -15579,8 +16086,19 @@
               els.matchName.textContent =
                 nameOf(freshMatch146.user);
               els.matchName.title = nameOf(freshMatch146.user);
-              if (els.matchAva) els.matchAva.replaceChildren(
-                avatar(freshMatch146.user, false, true));
+              /*148/10234: Meta/Aria oben mit umbenennen*/
+              if (!isDatingTestProfile(freshMatch146.user))
+                els.matchMeta.textContent =
+                  usernameLabel(freshMatch146.user.username) || '';
+              if (els.matchAva) {
+                els.matchAva.replaceChildren(
+                  avatar(freshMatch146.user, false, true));
+                els.matchAva.setAttribute('aria-label',
+                  'Profil von ' + nameOf(freshMatch146.user) +
+                  ' anzeigen');
+                els.matchAva.title = 'Profil von ' +
+                  nameOf(freshMatch146.user) + ' anzeigen';
+              }
             }
           }
           state.inboxUnread = inboxUnreadTotal(data);
@@ -15953,7 +16471,13 @@
     verwerfen + melden, 401/429/Netz = behalten. Voice wird
     NICHT geparkt (kein Fake), nur Text. */
   var QUEUE146_KEY = 'flivanto:msgQueue146';
-  function queue146Load() {
+  /*147: Queue ist konto-gebunden. Eintraege eines anderen
+    Kontos (oder Alt-Eintraege ohne Konto aus 146) werden
+    auf diesem Geraet NIE gesendet und beim Speichern auch
+    nicht geloescht (fremdes Konto kann sie spaeter selbst
+    senden; Alt-Eintraege laufen nach 7 Tagen ab). Vor
+    bekannter eigener ID wird nichts gesendet. */
+  function queue147LoadAll() {
     try {
       var a146 = JSON.parse(localStorage.getItem(QUEUE146_KEY) || '[]');
       if (!Array.isArray(a146)) return [];
@@ -15966,33 +16490,66 @@
           typeof q.client_msg_id === 'string' &&
           /^[A-Za-z0-9._:-]{1,64}$/.test(q.client_msg_id) &&
           num(q.queued_at) > cut146;
-      }).slice(0, 20);
+      }).slice(0, 40);
     } catch (e) { return []; }
   }
+  function queue146Load() {
+    if (state.myId == null) return [];
+    return queue147LoadAll().filter(function (q) {
+      return q.owner != null &&
+        String(q.owner) === String(state.myId);
+    }).slice(0, 20);
+  }
   function queue146Save(list146) {
+    var mine147 = list146.slice(0, 20);
     try {
+      var foreign147 = queue147LoadAll().filter(function (q) {
+        return state.myId == null || q.owner == null ||
+          String(q.owner) !== String(state.myId);
+      }).slice(0, 20);
       localStorage.setItem(QUEUE146_KEY,
-        JSON.stringify(list146.slice(0, 20)));
+        JSON.stringify(foreign147.concat(mine147)));
     } catch (e) {}
-    var el146 = $('flvc-queue146');
-    if (el146) el146.textContent = list146.length
-      ? '📥 ' + list146.length + ' Nachricht(en) geparkt – ' +
-        'werden bei Verbindung gesendet (noch nicht gesendet).'
-      : '';
+    /*147: Status in Liste/Raum/Freund/Match sichtbar. */
+    document.querySelectorAll('[data-queue147]')
+      .forEach(function (el146) {
+        el146.hidden = !mine147.length;
+        el146.textContent = mine147.length
+          ? '📥 ' + mine147.length + ' Nachricht(en) geparkt – ' +
+            'werden bei Verbindung gesendet (noch nicht gesendet).'
+          : '';
+      });
   }
   function queue146Add(kind, targetId, body, clientId) {
+    if (state.myId == null) return false; /*147 ohne Konto nie parken*/
     var list146 = queue146Load();
     if (list146.some(function (q) {
       return q.client_msg_id === clientId; })) return true;
     if (list146.length >= 20) return false;
     list146.push({ kind: kind, targetId: targetId, body: body,
-      client_msg_id: clientId, queued_at: Date.now() });
+      client_msg_id: clientId, queued_at: Date.now(),
+      owner: String(state.myId) });
     queue146Save(list146);
     return true;
   }
   var queue146Flushing = false;
+  /*147: begrenzter Retry (15 s, Verdopplung, max. 2 Min,
+    max. 8 Versuche) statt ewig geparkt bis zum Neustart;
+    danach ehrlich geparkt, neuer Versuch bei online/Start. */
+  var queue147Attempts = {};
+  var queue147Timer = null;
+  function queue147ScheduleRetry(clientId) {
+    var n147 = (queue147Attempts[clientId] || 0) + 1;
+    queue147Attempts[clientId] = n147;
+    if (n147 > 8 || queue147Timer) return;
+    queue147Timer = setTimeout(function () {
+      queue147Timer = null;
+      queue146Flush();
+    }, Math.min(15000 * Math.pow(2, n147 - 1), 120000));
+  }
   function queue146Flush() {
-    if (queue146Flushing || !navigator.onLine) return;
+    if (queue146Flushing || !navigator.onLine ||
+        state.myId == null) return; /*147 erst mit Konto*/
     var list146 = queue146Load();
     queue146Save(list146);
     if (!list146.length) return;
@@ -16011,26 +16568,43 @@
       : { body: q146.body, client_msg_id: q146.client_msg_id };
     api(path146, { method: 'POST', timeoutMs: 10000,
       body: payload146 }).then(function () {
+      delete queue147Attempts[q146.client_msg_id];
       queue146Save(queue146Load().filter(function (x) {
         return x.client_msg_id !== q146.client_msg_id; }));
       toast('📥 Geparkte Nachricht gesendet.');
       queue146Flushing = false;
+      /*147: offener Ziel-Chat zeigt sie sofort (Auto-Live),
+        anderer Chat/Fokus bleibt unberuehrt. */
+      if (String(textTargetId(q146.kind)) ===
+            String(q146.targetId) && textViewVisible(q146.kind)) {
+        var reload147 = q146.kind === 'room' ? loadMessages
+          : q146.kind === 'match' ? loadMatchMessages
+          : loadFriendMessages;
+        reload147(false).catch(function () {});
+      }
       queue146Flush();
     }).catch(function (e) {
       queue146Flushing = false;
       if (e && e.status >= 400 && e.status < 500 &&
           e.status !== 401 && e.status !== 408 &&
           e.status !== 429) {
+        delete queue147Attempts[q146.client_msg_id];
         queue146Save(queue146Load().filter(function (x) {
           return x.client_msg_id !== q146.client_msg_id; }));
         toast('Geparkte Nachricht nicht gesendet: ' +
           (e.message || 'abgelehnt.'));
         queue146Flush();
+      } else if (!e || e.status !== 401) {
+        /* Netz/408/429/5xx: begrenzt erneut versuchen.
+           401: ehrlich geparkt, kein Retry-Sturm. */
+        queue147ScheduleRetry(q146.client_msg_id);
       }
-      /* Netz/401/429: ehrlich geparkt lassen. */
     });
   }
-  window.addEventListener('online', queue146Flush);
+  window.addEventListener('online', function () {
+    queue147Attempts = {}; /*147 frische Verbindung, frisch zaehlen*/
+    queue146Flush();
+  });
   function sendTextMessage(kind) {
     var ui = textUi(kind);
     if (!ui.input) return;
@@ -16088,7 +16662,7 @@
         saveTextDraft(kind); syncTextUi(kind);
         toast('📥 Offline geparkt – wird bei Verbindung ' +
           'gesendet. Noch nicht gesendet.');
-      } else toast('Queue voll (20). Nachricht bleibt im Feld.');
+      } else toast('Konnte nicht geparkt werden (Queue voll?). Nachricht bleibt im Feld.');
       return;
     }
     state.busy[busyKey] = true; syncTextUi(kind);

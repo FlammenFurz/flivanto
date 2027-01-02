@@ -1,11 +1,21 @@
 <!doctype html>
 <html lang="de">
-<head><style>html{background:#0b0618;color-scheme:dark}</style><script src="/fehler.js?v=142"></script><link rel="stylesheet" href="/ui146.css?v=142"><script src="/ui146.js?v=142" defer></script>
+<head><style>html{background:#0b0618;color-scheme:dark}</style><script src="/fehler.js?v=144"></script><link rel="stylesheet" href="/ui148.css?v=144"><script src="/ui148.js?v=144" defer></script>
+<head><style>html{background:#0b0618;color-scheme:dark}</style><link rel="stylesheet" href="/ui148.css?v=144">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=142" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=142"><link rel="manifest" href="/manifest.webmanifest?v=142">
-<link rel="stylesheet" href="chat.css?v=142">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=144" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=144"><link rel="manifest" href="/manifest.webmanifest?v=144">
+<head><style>html{background:#0b0618;color-scheme:dark}</style><link rel="stylesheet" href="/ui148.css?v=144">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#060218">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=144" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=144"><link rel="manifest" href="/manifest.webmanifest?v=144">
+<head><meta charset="utf-8"><style>html{background:#0b0618;color-scheme:dark}</style><link rel="stylesheet" href="/ui148.css?v=144">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#060218">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=144" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=144"><link rel="manifest" href="/manifest.webmanifest?v=144">
+<link rel="stylesheet" href="chat.css?v=144">
 </head>
 <body>
 <!-- Flivanto Chat/Dating. Dating nur eigenes Profil, TEST nur Haupt-Admin, Text+Voice. -->
@@ -24,7 +34,7 @@
   <section id="flvc-list-view" class="flvc-view" aria-label="Chats">
     <!-- 125/7901: kompakt wie WhatsApp. Schmale Zeile immer
          sichtbar, Suche/Filter/Menue im Klappbereich darunter
-         (standardmaessig zu, JS merkt den Zustand). -->
+         (standardmaessig zu, auch nach Tab-Rueckkehr). -->
     <header class="flvc-top flvc-top-compact">
       <div class="flvc-list-bar">
         <h1 class="flvc-h1 flvc-list-title">Chats</h1>
@@ -53,6 +63,7 @@
 
     <script>/*142/9612 Klappbereich bei jedem Start ZU (Chats voll sichtbar); alter gemerkter Offen-Stand wird weggeraeumt, nie geoeffnet*/try{try{localStorage.removeItem('flvc-chat-top-open-v1')}catch(e1){}try{sessionStorage.removeItem('flvc-chat-top-open-v1')}catch(e2){}document.getElementById('flvc-top-panel').hidden=true;var t=document.getElementById('flvc-top-toggle');t.setAttribute('aria-expanded','false')}catch(e){}</script>
     <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+    <p class="flvc-queue147" data-queue147 role="status" hidden></p>
     <div id="flvc-rooms" class="flvc-rooms" aria-live="off"></div>
   </section>
 
@@ -72,6 +83,7 @@
     </header>
 
     <p id="flvc-chat-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+    <p class="flvc-queue147" data-queue147 role="status" hidden></p>
 
     <div id="flvc-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Nachrichten im Chatraum"></div>
@@ -87,6 +99,7 @@
           <textarea id="flvc-room-text-input" class="flvc-text-input" rows="1"
                  placeholder="Nachricht …"
                  autocomplete="off" enterkeyhint="send"></textarea>
+          <button type="button" class="flvc-translate147" data-translate147="room" aria-label="Text lokal DE-EN übersetzen (nur feste Wendungen)" title="Nur feste Wendungen lokal, sonst ehrlich nicht verfügbar">🌐</button>
         </div>
         <button type="button" id="flvc-room-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
         <span id="flvc-room-voice-timer" class="flvc-voice-timer" role="timer"
@@ -209,9 +222,9 @@
     <!-- 146 Eisbrecher (nur echte Interessen, senden nur Nutzer) + Uebersetzung ehrlich lokal -->
     <div class="flvc-ice146" aria-label="Eisbrecher und Übersetzung">
       <button type="button" id="flvc-ice-btn146" class="flvc-btn ghost">💡 Eisbrecher</button>
-      <button type="button" id="flvc-translate-btn146" class="flvc-btn ghost" title="Nur feste Wendungen lokal, sonst ehrlich nicht verfügbar">🌐 DE↔EN</button>
+      <button type="button" id="flvc-translate-btn146" class="flvc-btn ghost" data-translate147="match" title="Nur feste Wendungen lokal, sonst ehrlich nicht verfügbar">🌐 DE↔EN</button>
       <div id="flvc-ice-list146" class="flvc-ice-list146" hidden></div>
-      <span id="flvc-queue146" class="flvc-note" role="status"></span>
+      <span id="flvc-queue146" class="flvc-note" data-queue147 role="status" hidden></span>
       <span class="flvc-note">🔕 Push aus (kein Push-Server) · Quiet Hours aus</span>
     </div>
     <div class="flvc-voice-bar" aria-label="Nachricht schreiben oder Sprachnachricht aufnehmen">
@@ -251,6 +264,7 @@
               aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
     </header>
     <p id="flvc-friend-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+    <p class="flvc-queue147" data-queue147 role="status" hidden></p>
     <div id="flvc-friend-messages" class="flvc-messages" role="log" aria-live="off"
          aria-label="Nachrichten mit deinem Freund"></div>
     <button type="button" id="flvc-friend-jump" class="flvc-jump" hidden aria-label="Zu neuen Nachrichten springen" title="Zu neuen Nachrichten">↓ Neu</button>
@@ -262,6 +276,7 @@
           <textarea id="flvc-friend-text-input" class="flvc-text-input" rows="1"
                  placeholder="Nachricht …"
                  autocomplete="off" enterkeyhint="send"></textarea>
+          <button type="button" class="flvc-translate147" data-translate147="friend" aria-label="Text lokal DE-EN übersetzen (nur feste Wendungen)" title="Nur feste Wendungen lokal, sonst ehrlich nicht verfügbar">🌐</button>
         </div>
         <button type="button" id="flvc-friend-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden><svg class="flvc-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87Z"/></svg></button>
         <span id="flvc-friend-voice-timer" class="flvc-voice-timer" role="timer"
@@ -352,6 +367,7 @@
     </header>
     <form id="flvc-report-form" novalidate>
       <p id="flvc-report-who" class="flvc-note"></p>
+      <p class="flvc-note">Keine Passwörter/Adressen.</p> <!--148-->
       
       <label class="flvc-label" for="flvc-report-reason">Grund *</label>
       <select id="flvc-report-reason" class="flvc-input" required>
@@ -366,7 +382,7 @@
       </select>
       <label class="flvc-label" for="flvc-report-note">Ergänzung (optional)</label>
       <textarea id="flvc-report-note" class="flvc-input" rows="2"
-                placeholder="Was ist passiert?"></textarea>
+                placeholder="Was ist passiert?" autocomplete="off"></textarea>
       <p id="flvc-report-error" class="flvc-error" role="alert" hidden></p>
       <button type="submit" id="flvc-report-submit" class="flvc-btn primary block">Meldung senden</button>
     </form>
@@ -400,7 +416,7 @@
              placeholder="z. B. Chaträume laden nicht" autocomplete="off">
       <label class="flvc-label" for="flvc-support-description">Was ist passiert? (max. 2000 Zeichen) *</label>
       <textarea id="flvc-support-description" class="flvc-input" rows="4" maxlength="2000"
-                placeholder="Wo warst du, was hast du getan, was ist stattdessen passiert?"></textarea>
+                placeholder="Wo warst du, was hast du getan, was ist stattdessen passiert?" autocomplete="off"></textarea>
       <p id="flvc-support-error" class="flvc-error" role="alert" hidden></p>
       <button type="submit" id="flvc-support-submit" class="flvc-btn primary block">Senden</button>
     </form>
@@ -541,16 +557,29 @@
     <div id="flvc-person-body"></div>
   </section>
 
-  <!-- Bildansicht in der App (kein neuer Tab / keine externe App) -->
+  <!-- Bildansicht/Lightbox in der App (kein neuer Tab / keine
+       externe App). 148/KI2: Zoom +/-, Doppeltipp, Ziehen,
+       Pinch, Lade-Timeout mit Retry statt Endlos-Leer. -->
   <div id="flvc-imgview" class="flvc-imgview" role="dialog" aria-modal="true"
-       aria-label="Bildansicht" hidden>
+       aria-label="Bildansicht mit Zoom" hidden>
     <button type="button" id="flvc-imgview-close" class="flvc-icon flvc-imgview-close"
             aria-label="Bildansicht schließen">✕</button>
-    <img id="flvc-imgview-img" alt="">
+    <img id="flvc-imgview-img" alt="" draggable="false">
+    <p id="flvc-imgview-status" class="flvc-imgview-status148"
+       role="status" aria-live="polite" hidden></p>
+    <button type="button" id="flvc-imgview-retry" class="flvc-btn primary flvc-imgview-retry148"
+            hidden>Erneut versuchen</button>
+    <div class="flvc-imgview-bar148" role="group" aria-label="Bild zoomen">
+      <button type="button" id="flvc-imgview-out" aria-label="Bild verkleinern">−</button>
+      <span id="flvc-imgview-pct" aria-live="polite">100&nbsp;%</span>
+      <button type="button" id="flvc-imgview-in" aria-label="Bild vergrößern">+</button>
+      <button type="button" id="flvc-imgview-reset" aria-label="Zoom zurücksetzen">⟲</button>
+    </div>
+    <p class="flvc-imgview-hint148" aria-hidden="true">Doppeltipp = Zoom · Ziehen = bewegen · ✕ = zu</p>
   </div>
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=142" defer></script>
+<script src="chat.js?v=144" defer></script>
 </body>
 </html>
